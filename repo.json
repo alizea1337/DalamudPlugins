@@ -40,7 +40,7 @@
     "InternalName": "Provenance",
     "Punchline": "Turns a Teamcraft list into finished items: gathers, fishes, buys and crafts every material for you.",
     "Description": "Provenance takes a Teamcraft list (link, copied text or import string) or items you pick in its recipe browser, works out every material down to the crystals, then gets everything and crafts it in one run: items from your retainers, master books and folklore tomes from scrip exchanges (earning the scrips with collectables when needed), vendors, monster drops with a basic combo, its own gathering including timed nodes and collectables, its own fishing and spearfishing including mooch chains, Fisher's Intuition and fish windows, and crafting with Raphael rotations. No market board. Requires vnavmesh. Open /provenance to get started.",
-    "Changelog": "- Sidebar: click a group's heading (Status, Expeditions, Tools, Settings) to fold its pages away, and again to\n  bring them back. The page you have open stays in view, a dot beside the arrow shows a run or a count in a folded\n  group, and which groups are folded is remembered.\n- A small bug icon beside the version number copies the bug report, the same as the button in Settings.\r\n",
+    "Changelog": "- Sidebar: Expeditions and Settings are now rows of their own that open their pages underneath (indented, with a\n  line joining them) and close them again, with a short slide. The page you're on is marked; a closed group shows\n  a dot when one of its pages has a run going or a count. The group of the page you go to opens by itself, and\n  which groups are open is remembered. Browse, Plan, Run and Character sit at the top.\n- Bug reports are now copied compressed: a first line saying which version it's from, then one block of letters,\n  about seven times shorter, with nothing left out. Paste all of it. It still has no character, world or retainer\n  names, and it isn't encrypted: the developer unpacks it to read it.\r\n",
     "Tags": [
       "crafting",
       "gathering",
@@ -62,12 +62,12 @@
     "FeedbackMessage": null,
     "IsHide": false,
     "IsTestingExclusive": false,
-    "AssemblyVersion": "0.25.4.0",
-    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.25.4/latest.zip",
-    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.25.4/latest.zip",
+    "AssemblyVersion": "0.25.5.0",
+    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.25.5/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.25.5/latest.zip",
     "TestingAssemblyVersion": null,
     "TestingDalamudApiLevel": null,
     "DownloadLinkTesting": null,
-    "LastUpdate": 1795896412
+    "LastUpdate": 1795897737
   }
 ]
