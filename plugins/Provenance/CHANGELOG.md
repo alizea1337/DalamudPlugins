@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.25.6
+
+- A boxed P in the server info bar (top right, next to the clocks) opens and closes Provenance with a click.
+  Hovering it says whether a run is going or paused and what it's doing. Dalamud's own Server Info Bar settings
+  can hide or move it.
+
 ## 0.25.5
 
 - Sidebar: Expeditions and Settings are now rows of their own that open their pages underneath (indented, with a

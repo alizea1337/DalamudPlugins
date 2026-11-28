@@ -39,6 +39,8 @@ public sealed class Plugin : IDalamudPlugin
     internal RunEngine Runs { get; }
     private readonly Run.Guard guard;
     internal MainWindow Main { get; }
+    /// <summary>The entry in the server info bar that opens and closes the window.</summary>
+    private ServerBar? serverBar;
 
     private readonly WindowSystem windows = new("Provenance");
     private readonly Fonts fonts;
@@ -94,6 +96,8 @@ public sealed class Plugin : IDalamudPlugin
             }, FontAwesomeIcon.Cog),
         });
         windows.AddWindow(Main);
+        try { serverBar = new ServerBar(this); }
+        catch (Exception e) { Services.Log.Error(e, "Adding the server info bar entry failed"); }
 
         var help = new CommandInfo(OnCommand) { HelpMessage = "Open Provenance. /provenance plan | browse | import | character | settings | start | pause | stop | compact | bugreport | tp <aetheryte> | flag" };
         Services.Commands.AddHandler(Command, help);
@@ -217,6 +221,7 @@ public sealed class Plugin : IDalamudPlugin
             CosmicLoop.Tick();
             DeliveryLoop.Tick();
             TribeLoop.Tick();
+            serverBar?.Update();
             guard.Tick();
             Integrations.Deliveries.Observe(Plans.Catalog?.Deliveries);
             Integrations.Tribes.Observe(Plans.Catalog?.Tribes);
@@ -246,6 +251,8 @@ public sealed class Plugin : IDalamudPlugin
         Services.PluginInterface.UiBuilder.OpenConfigUi -= OpenSettings;
         Services.Commands.RemoveHandler(Command);
         Services.Commands.RemoveHandler(Alias);
+        try { serverBar?.Dispose(); }
+        catch (Exception e) { Services.Log.Error(e, "Removing the server info bar entry failed"); }
         Config.Save();
         windows.RemoveAllWindows();
         // The run owns the fishing hooks; whatever happens there, the rest still unloads.
