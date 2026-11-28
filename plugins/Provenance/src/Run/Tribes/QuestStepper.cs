@@ -1641,6 +1641,9 @@ internal sealed unsafe class QuestStepper
                 Wait(0.8);
                 return true;
             }
+            // The reward warning not taken: what it was compared with, for the debug log.
+            if (question.Split('\n')[0].Trim() is var first && QuestSteps.RewardWarning.Split('\n')[0].Trim() == first)
+                Note($"reward warning not answered: setting {options.TomestonesLost}, prompt [{question.Replace("\n", "|")}], template [{QuestSteps.RewardWarning.Replace("\n", "|")}]");
             AskUser($"The game asks “{question}”; answer it yourself, then resume.");
             return true;
         }

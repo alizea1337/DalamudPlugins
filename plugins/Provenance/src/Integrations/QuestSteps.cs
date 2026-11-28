@@ -1119,7 +1119,29 @@ internal static unsafe class QuestSteps
     /// <summary>The warning before a reward the game can't give (Addon 4609), as a template: see <see cref="StepRules.OnlyReputationLost"/>.</summary>
     public static string RewardWarning => rewardWarning.Value;
 
-    private static readonly Lazy<string> rewardWarning = new(() => Services.Data.GetExcelSheet<Addon>().GetRowOrDefault(4609) is { } row ? WithBranches(row.Text) : "");
+    private static readonly Lazy<string> rewardWarning = new(RewardWarningTemplate);
+
+    /// <summary>
+    /// The reward warning with all three rewards listed: the game's own evaluation of the text with each reward counted
+    /// (lnum1 to 3 set), else its conditions read one after the other. Noted in the debug log once.
+    /// </summary>
+    private static string RewardWarningTemplate()
+    {
+        string evaluated = "";
+        try
+        {
+            evaluated = Services.SeStrings.EvaluateFromAddon(4609, new Dalamud.Game.Text.Evaluator.SeStringParameter[] { 1u, 1u, 1u }).ExtractText();
+        }
+        catch (Exception e)
+        {
+            Services.Log.Debug("Couldn't evaluate the reward warning: {Message}", e.Message);
+        }
+        var read = Services.Data.GetExcelSheet<Addon>().GetRowOrDefault(4609) is { } row ? WithBranches(row.Text) : "";
+        static int Lines(string s) => s.Split('\n').Count(l => l.Trim().Length > 0);
+        var template = Lines(evaluated) >= 5 ? evaluated : read;
+        DebugLog.Write("steps", $"reward warning template ({(Lines(evaluated) >= 5 ? "evaluated" : "read")}): [{template.Replace("\n", "|")}]; evaluated [{evaluated.Replace("\n", "|")}], read [{read.Replace("\n", "|")}]");
+        return template;
+    }
 
     /// <summary>
     /// A sheet text with each condition's text kept, one after the other (the plain text drops them): the reward warning

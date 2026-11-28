@@ -149,18 +149,26 @@ public sealed class Plugin : IDalamudPlugin
         var word = rest.ToLowerInvariant();
         if (word == "list")
         {
-            if (Config.Landings.Count == 0) { Services.Chat.Print("[Provenance] No landing spots saved. Stand where a trip should end, target the NPC and type /prov landing."); return; }
+            if (Config.Landings.Count == 0) { Services.Chat.Print("[Provenance] No landing spots saved. Stand where a trip should end, target the NPC or object and type /prov landing."); return; }
             foreach (var l in Config.Landings.OrderBy(l => l.Territory).ThenBy(l => l.Name))
                 Services.Chat.Print($"[Provenance] {l.Name} in {Integrations.Travel.Place(l.Territory)}: X {l.X:0.0}, Y {l.Y:0.0}, Z {l.Z:0.0}");
             return;
         }
         var me = Services.Objects.LocalPlayer;
         if (me == null) { Services.Chat.PrintError("[Provenance] Log in first."); return; }
-        var npc = Services.Targets.Target is { ObjectKind: Dalamud.Game.ClientState.Objects.Enums.ObjectKind.EventNpc } t ? t
-            : Integrations.Interact.Nearest(Dalamud.Game.ClientState.Objects.Enums.ObjectKind.EventNpc, _ => true);
+        // An NPC or a quest object (a pot, a crate): the target, else the nearest of either.
+        static bool Kind(Dalamud.Game.ClientState.Objects.Types.IGameObject o)
+            => o.ObjectKind is Dalamud.Game.ClientState.Objects.Enums.ObjectKind.EventNpc or Dalamud.Game.ClientState.Objects.Enums.ObjectKind.EventObj;
+        var npc = Services.Targets.Target is { } t && Kind(t) ? t
+            : new[]
+                {
+                    Integrations.Interact.Nearest(Dalamud.Game.ClientState.Objects.Enums.ObjectKind.EventNpc, _ => true),
+                    Integrations.Interact.Nearest(Dalamud.Game.ClientState.Objects.Enums.ObjectKind.EventObj, _ => true),
+                }
+                .Where(o => o != null).OrderBy(o => System.Numerics.Vector3.Distance(o!.Position, me.Position)).FirstOrDefault();
         if (npc == null || System.Numerics.Vector3.Distance(npc.Position, me.Position) > LandingReach)
         {
-            Services.Chat.PrintError($"[Provenance] Target the NPC (or stand next to it, within {LandingReach:0} yalms) first.");
+            Services.Chat.PrintError($"[Provenance] Target the NPC or object (or stand next to it, within {LandingReach:0} yalms) first.");
             return;
         }
         var territory = Services.ClientState.TerritoryType;
@@ -172,7 +180,7 @@ public sealed class Plugin : IDalamudPlugin
             Services.Chat.Print(removed > 0 ? $"[Provenance] Forgot the landing spot for {name}." : $"[Provenance] No landing spot was saved for {name}.");
             return;
         }
-        if (word.Length > 0) { Services.Chat.PrintError("[Provenance] /prov landing saves a spot for the targeted NPC; /prov landing remove forgets it; /prov landing list shows them."); return; }
+        if (word.Length > 0) { Services.Chat.PrintError("[Provenance] /prov landing saves a spot for the targeted NPC or object; /prov landing remove forgets it; /prov landing list shows them."); return; }
         Core.Run.SavedLandings.Save(Config.Landings, new Core.Run.SavedLanding
         {
             Npc = npc.BaseId, Name = name, Territory = territory,

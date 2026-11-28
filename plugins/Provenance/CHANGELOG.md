@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.26.2
+
+- `/prov landing` also works for quest objects (a pot, a crate), not only NPCs.
+- Tribes: the tomestone warning is now read the way the game fills it in. Should it still not be answered with
+  "Hand in even when tomestones would be lost" on, the debug log now says what it was compared with.
+
 ## 0.26.1
 
 - Tribes: "Hand in even when tomestones would be lost" now works. The game's warning was never recognised, so

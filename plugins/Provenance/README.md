@@ -269,7 +269,7 @@ shorter, with nothing left out: paste all of it. *Open on GitHub* next to it cop
 Commands: `/prov`, `/prov start`, `/prov pause` (again to resume), `/prov stop`, `/prov bugreport`, `/prov tp <name>`,
 `/prov flag`, `/prov plan | browse | character | settings` to open a page (settings opens General),
 `/prov import` to open the Teamcraft import on the Browse page, and `/prov landing` to save where trips to the
-targeted NPC end (`/prov landing remove` forgets it, `/prov landing list` shows them).
+targeted NPC or object end (`/prov landing remove` forgets it, `/prov landing list` shows them).
 
 ## Planned
 
