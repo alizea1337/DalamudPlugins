@@ -69,8 +69,8 @@ internal sealed class CosmicPage : Page
     {
         var s = Ui.S;
         var w = MathF.Min(ImGui.GetContentRegionAvail().X, 760 * s);
-        Ui.Heading("Cosmic Exploration", "Stellar missions on the planets. The loop takes the best-paying mission each ticked crafter reliably golds with "
-                                         + "its gear (silver when none does), crafts it and reports it, until the goal is met.");
+        Ui.Heading("Cosmic Exploration", "Stellar missions on the planets. The loop takes the mission that brings the goal the most among those each ticked "
+                                         + "crafter reliably golds with its gear (silver when none does), crafts it and reports it, until the goal is met.");
         ImGui.Dummy(new Vector2(0, 2 * s));
         OtherPluginsNotice.Draw(Plugin, w);
         if (startProblem != null && !Loop.Active)
@@ -83,6 +83,7 @@ internal sealed class CosmicPage : Page
         if (Loop.Active || Loop.Lines.Count > 0) DrawProgress(w);
         DrawWhere(w);
         DrawGoal(w);
+        if (CosmicPlanner.ByClass(S.Goal)) DrawClasses(w);
         DrawExtras(w);
         DrawShopping(w);
     }
@@ -128,6 +129,14 @@ internal sealed class CosmicPage : Page
         Ui.BeginCard(width: w);
         using (Ui.F.Strong.Push()) Ui.Text("Planet");
         var here = Cosmic.CurrentPlanet;
+        if (S.Goal == CosmicGoal.Tools)
+        {
+            Ui.Wrapped("For the cosmic tools the loop picks the planet itself: whichever open planet's missions bring the class it's on the most research it still needs.", Palette.TextMuted);
+            if (here is { } now)
+                using (Ui.F.Small.Push()) Ui.Wrapped($"You're on {now.Name()}: {Cosmic.Credits:N0} of {Planets.CosmocreditCap:N0} Cosmocredits.", Palette.TextMuted);
+            Ui.EndCard();
+            return;
+        }
         var shown = S.Planet is >= 0 and <= 3 ? ((Planet)S.Planet).Name() : "Where you are";
         var detail = S.Planet < 0 ? CosmicPlanner.TargetPlanet(S) is { } t ? t.Name() : null : null;
         if (Ui.DropdownField("##planet", shown, "Pick a planet", 320 * s, FontAwesomeIcon.GlobeAmericas, detail: detail))
@@ -155,6 +164,7 @@ internal sealed class CosmicPage : Page
             using (Ui.F.Small.Push()) Ui.Wrapped(string.Join(", ", parts) + ".", Palette.TextMuted);
         }
 
+        if (CosmicPlanner.ByClass(S.Goal)) { Ui.EndCard(); return; }
         ImGui.Dummy(new Vector2(0, 4 * s));
         using (Ui.F.Strong.Push()) Ui.Text("Crafters");
         using (Ui.F.Small.Push()) Ui.Wrapped("The loop switches gearsets between the ticked ones, to whichever has the best mission on the board.", Palette.TextMuted);
@@ -214,7 +224,8 @@ internal sealed class CosmicPage : Page
 
     // ------------------------------------------------------------------ goal
 
-    private static readonly string[] Goals = { "Cosmocredits", "Shopping list", "Until stopped" };
+    private static readonly string[] Goals = { "Cosmocredits", "Shopping list", "Until stopped", "Cosmic tools", "Class score" };
+    private List<DropdownItem>? goalItems;
 
     private void DrawGoal(float w)
     {
@@ -222,7 +233,20 @@ internal sealed class CosmicPage : Page
         Ui.BeginCard(width: w);
         using (Ui.F.Strong.Push()) Ui.Text("Goal");
         var goal = (int)S.Goal;
-        if (Ui.Segmented("##cosmicgoal", Goals, ref goal, 440 * s)) { S.Goal = (CosmicGoal)goal; Config.Save(); }
+        // Five goals side by side when they fit; a list in a narrow window or at a large text size.
+        float wide;
+        using (Ui.F.Strong.Push()) wide = Goals.Sum(g => ImGui.CalcTextSize(g).X + 28 * s) + 8 * s;
+        if (wide <= Ui.CardInnerWidth)
+        {
+            if (Ui.Segmented("##cosmicgoal", Goals, ref goal)) { S.Goal = (CosmicGoal)goal; Config.Save(); }
+        }
+        else
+        {
+            if (Ui.DropdownField("##cosmicgoallist", Goals[Math.Clamp(goal, 0, Goals.Length - 1)], "Pick a goal", 260 * s, FontAwesomeIcon.Flag))
+                goalItems = Goals.Select(g => new DropdownItem(g)).ToList();
+            var picked = Ui.DropdownList("##cosmicgoallist", goalItems, goal, "");
+            if (picked >= 0) { S.Goal = (CosmicGoal)picked; Config.Save(); }
+        }
         ImGui.Dummy(new Vector2(0, 2 * s));
         switch (S.Goal)
         {
@@ -241,6 +265,24 @@ internal sealed class CosmicPage : Page
             case CosmicGoal.ShoppingList:
                 Ui.Wrapped("Earns what the shopping list below costs, buys it from the Cosmocredit trader, and stops.", Palette.TextMuted);
                 break;
+            case CosmicGoal.Tools:
+                DrawToolGoal();
+                break;
+            case CosmicGoal.ClassScore:
+            {
+                Ui.Text("Stop at");
+                ImGui.SameLine(0, 10 * s);
+                var target = S.ScoreTarget;
+                ImGui.SetNextItemWidth(170 * s);
+                if (ImGui.InputInt("##scoretarget", ref target, 10000, 50000)) { S.ScoreTarget = Math.Clamp(target, 1000, 10_000_000); Config.Save(); }
+                ImGui.SameLine(0, 10 * s);
+                ImGui.SetCursorPosY(ImGui.GetCursorPosY() + 6 * s);
+                Ui.Muted("class score for each ticked class");
+                using (Ui.F.Small.Push())
+                    Ui.Wrapped($"{CosmicTools.ScoreTitle:N0} earns a class its \"of the Stars\" title. Each class is raised in turn, by the weights below, "
+                               + "on the missions that bring it the most score an hour.", Palette.TextMuted);
+                break;
+            }
             default:
                 Ui.Wrapped("Keeps going until you stop it (or the time limit below).", Palette.TextMuted);
                 break;
@@ -264,6 +306,194 @@ internal sealed class CosmicPage : Page
         }
         Ui.EndCard();
     }
+
+    // ------------------------------------------------------------------ tools and classes
+
+    private List<DropdownItem>? stageItems;
+
+    /// <summary>The tool goal's target stage and the two upgrade settings.</summary>
+    private void DrawToolGoal()
+    {
+        var s = Ui.S;
+        Ui.Text("Raise the tools to");
+        ImGui.SameLine(0, 10 * s);
+        ImGui.SetCursorPosY(ImGui.GetCursorPosY() - 4 * s);
+        var target = Math.Clamp(S.ToolTarget, 0, CosmicTools.FinalStage);
+        if (Ui.DropdownField("##tooltarget", Run.Cosmic.CosmicRun.ToolName(target), "Pick a stage", 220 * s, FontAwesomeIcon.Tools))
+            stageItems = Enumerable.Range(0, CosmicTools.FinalStage + 1)
+                .Select(i => new DropdownItem(Run.Cosmic.CosmicRun.ToolName(i), i == CosmicTools.FinalStage ? "the final tool" : null)).ToList();
+        var pick = Ui.DropdownList("##tooltarget", stageItems, target, "");
+        if (pick >= 0) { S.ToolTarget = pick; Config.Save(); }
+        using (Ui.F.Small.Push())
+            Ui.Wrapped("Each class is raised in turn, by the weights below, on the missions that bring it the most research it still needs. "
+                       + "Later stages need research only later planets pay, so the loop flies between the planets you've opened.", Palette.TextMuted);
+        ImGui.Dummy(new Vector2(0, 2 * s));
+        var upgrade = S.UpgradeTools;
+        if (Ui.Checkbox("Upgrade tools at Researchingway", ref upgrade,
+                "As soon as a ticked class's tool has the research for its next stage, the loop goes to Researchingway and upgrades it. Research comes in "
+                + "whether the tool is worn or not, so the new tool only goes on (and into the gearset) once it beats the main hand you use. "
+                + "Off: the loop stops and tells you."))
+        {
+            S.UpgradeTools = upgrade;
+            Config.Save();
+        }
+        var materia = S.UpgradeWithMateria;
+        if (Ui.Checkbox("Upgrade tools that have materia in them", ref materia,
+                "What an upgrade does with melded materia isn't known yet. Off: the loop stops first and asks."))
+        {
+            S.UpgradeWithMateria = materia;
+            Config.Save();
+        }
+    }
+
+    /// <summary>
+    /// The tool and score goals' classes: tick, the tool's stage with a bar per research type towards the next stage
+    /// (or the class score towards the target), the weight, and where the class stands in the order.
+    /// </summary>
+    private void DrawClasses(float w)
+    {
+        var s = Ui.S;
+        var tools = S.Goal == CosmicGoal.Tools;
+        var table = Plans.Catalog?.Cosmic.Tools;
+        var plan = Plugin.CosmicPlanner.Plan();
+        var order = plan.Order;
+        var focus = plan.Focus;
+        Ui.BeginCard(width: w);
+        using (Ui.F.Strong.Push()) Ui.Text("Classes");
+        using (Ui.F.Small.Push())
+            Ui.Wrapped("Tick the classes to raise and give each a weight: the highest goes first, classes of the same weight take turns, the one furthest behind first. "
+                       + "Miner, Botanist and Fisher get their tools upgraded when the research is there; their own missions come in a later version.", Palette.TextMuted);
+        if (!CosmicResearch.Loaded)
+            using (Ui.F.Small.Push()) Ui.Wrapped("Each class's tool and score show once you're on a Cosmic Exploration planet.", Palette.TextFaint);
+        ImGui.Dummy(new Vector2(0, 4 * s));
+
+        var inner = Ui.CardInnerWidth;
+        var progressX = 190 * s;
+        var weightW = 110 * s;
+        var progressW = inner - progressX - weightW - 16 * s;
+        var head = ImGui.GetCursorScreenPos();
+        using (Ui.F.Small.Push())
+        {
+            var dl = ImGui.GetWindowDrawList();
+            dl.AddText(head + new Vector2(progressX, 0), Palette.U32(Palette.TextFaint), tools ? "Tool, and research towards the next stage" : "Class score");
+            dl.AddText(head + new Vector2(inner - weightW, 0), Palette.U32(Palette.TextFaint), "Weight");
+            ImGui.Dummy(new Vector2(inner, ImGui.GetTextLineHeight() + 4 * s));
+        }
+
+        for (uint job = 8; job <= 18; job++)
+        {
+            var name = CosmicPlanner.JobName(job);
+            var row = ImGui.GetCursorScreenPos();
+            var on = S.Classes.Contains(job);
+            if (Ui.ToggleChip("##tc" + job, name, Palette.ClassJobColor(job), on, job))
+            {
+                if (on) S.Classes.Remove(job);
+                else S.Classes.Add(job);
+                Config.Save();
+            }
+
+            ImGui.SetCursorScreenPos(row + new Vector2(progressX, 0));
+            if (tools) DrawToolProgress(job, table, progressW);
+            else DrawScoreProgress(job, progressW);
+
+            ImGui.SetCursorScreenPos(row + new Vector2(inner - weightW, 0));
+            var weight = S.Weight(job);
+            ImGui.SetNextItemWidth(weightW);
+            if (ImGui.InputInt("##weight" + job, ref weight, 10, 50))
+            {
+                S.Weights[job] = Math.Clamp(weight, 1, 100);
+                Config.Save();
+            }
+            Ui.Tooltip("Higher goes first (1 to 100). Classes of the same weight take turns.");
+
+            ImGui.SetCursorScreenPos(row + new Vector2(0, 34 * s));
+            if (on && order?.FirstOrDefault(c => c.ClassJob == job) is { } where)
+            {
+                var (note, color) = where.Done ? ("At the goal.", Palette.Accent)
+                    : job == focus ? ("Next up.", Palette.Accent)
+                    : where.Blocked != null ? (Capital(where.Blocked) + ".", Palette.TextMuted)
+                    : ("Waits its turn.", Palette.TextFaint);
+                ImGui.SetCursorScreenPos(row + new Vector2(progressX, 32 * s));
+                using (Ui.F.Small.Push()) Ui.Wrapped(note, color, progressX + progressW);
+            }
+            ImGui.Dummy(new Vector2(inner, 6 * s));
+        }
+        Ui.EndCard();
+    }
+
+    /// <summary>The tool's stage and, per research type the next stage needs, a short bar of how much is there.</summary>
+    private static void DrawToolProgress(uint job, ToolTable? table, float width)
+    {
+        var s = Ui.S;
+        var start = ImGui.GetCursorScreenPos();
+        var dl = ImGui.GetWindowDrawList();
+        var tool = CosmicResearch.Tool(job);
+        if (tool == null || table == null)
+        {
+            using (Ui.F.Small.Push()) dl.AddText(start + new Vector2(0, 8 * s), Palette.U32(Palette.TextFaint), CosmicResearch.Loaded ? "No tool yet" : "Not read yet");
+            ImGui.Dummy(new Vector2(width, 30 * s));
+            return;
+        }
+        var labelW = 92 * s;
+        using (Ui.F.Strong.Push())
+            dl.AddText(start + new Vector2(0, (30 * s - ImGui.GetTextLineHeight()) / 2), Palette.U32(Palette.Text), Run.Cosmic.CosmicRun.ToolName(tool.Held));
+        if (tool.Held >= CosmicTools.FinalStage)
+        {
+            using (Ui.F.Small.Push()) dl.AddText(start + new Vector2(labelW, 8 * s), Palette.U32(Palette.Accent), "The final tool");
+            ImGui.Dummy(new Vector2(width, 30 * s));
+            return;
+        }
+        var next = tool.Held + 1;
+        var types = Enumerable.Range(0, CosmicTools.Types).Where(i => table.Required(next, i) > 0).ToList();
+        var x = labelW;
+        var cell = types.Count == 0 ? 0 : MathF.Min(64 * s, (width - labelW) / types.Count);
+        var tip = new List<string>();
+        foreach (var i in types)
+        {
+            var need = table.Required(next, i);
+            var have = tool.Have(i);
+            var numeral = CosmicTools.Numeral(i + 1);
+            using (Ui.F.Small.Push())
+            {
+                dl.AddText(start + new Vector2(x, 1 * s), Palette.U32(have >= need ? Palette.Accent : Palette.TextFaint), numeral);
+            }
+            // Too narrow for bars (a small window): the numerals alone, the numbers on hover.
+            if (cell - 8 * s >= 10 * s)
+            {
+                ImGui.SetCursorScreenPos(start + new Vector2(x, 20 * s));
+                Ui.Bar($"##research{job}_{i}", need == 0 ? 1f : (float)have / need, have >= need ? Palette.Accent : Palette.ClassJobColor(job), cell - 8 * s, 5);
+            }
+            tip.Add($"Type {numeral}: {have:N0} of {need:N0} (holds up to {table.Max(tool.Held, i):N0})");
+            x += cell;
+        }
+        ImGui.SetCursorScreenPos(start);
+        ImGui.Dummy(new Vector2(width, 30 * s));
+        if (tip.Count > 0) Ui.Tooltip($"Towards {Run.Cosmic.CosmicRun.ToolName(next)}:\n" + string.Join("\n", tip));
+    }
+
+    /// <summary>The class score and a bar towards the target.</summary>
+    private void DrawScoreProgress(uint job, float width)
+    {
+        var s = Ui.S;
+        var start = ImGui.GetCursorScreenPos();
+        var dl = ImGui.GetWindowDrawList();
+        var score = CosmicResearch.Score(job);
+        if (score < 0)
+        {
+            using (Ui.F.Small.Push()) dl.AddText(start + new Vector2(0, 8 * s), Palette.U32(Palette.TextFaint), "Not read yet");
+            ImGui.Dummy(new Vector2(width, 30 * s));
+            return;
+        }
+        using (Ui.F.Strong.Push())
+            dl.AddText(start + new Vector2(0, 2 * s), Palette.U32(score >= S.ScoreTarget ? Palette.Accent : Palette.Text), $"{score:N0}");
+        ImGui.SetCursorScreenPos(start + new Vector2(0, 22 * s));
+        Ui.Bar("##score" + job, (float)score / Math.Max(1, S.ScoreTarget), score >= S.ScoreTarget ? Palette.Accent : Palette.ClassJobColor(job), MathF.Min(width, 260 * s), 5);
+        ImGui.SetCursorScreenPos(start);
+        ImGui.Dummy(new Vector2(width, 30 * s));
+        Ui.Tooltip($"{score:N0} of {S.ScoreTarget:N0} class score.");
+    }
+
+    private static string Capital(string text) => text.Length == 0 ? text : char.ToUpperInvariant(text[0]) + text[1..];
 
     // ------------------------------------------------------------------ extras
 

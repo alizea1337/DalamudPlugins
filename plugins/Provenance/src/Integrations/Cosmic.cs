@@ -38,6 +38,9 @@ internal static unsafe class Cosmic
     public static uint ActiveMission => Manager == null ? 0u : Manager->State.CurrentMission.MissionUnitRowId;
     public static uint Score => Manager == null ? 0u : Manager->State.CurrentMission.ScoreUInt;
 
+    /// <summary>Golds in a row on this planet (the gold count), or -1 while unknown.</summary>
+    public static int GoldStreak => Manager == null || !Manager->IsLoaded ? -1 : Manager->State.ConsecutiveGoldCount;
+
     /// <summary>The tier the mission under way has reached so far.</summary>
     public static Tier Rank => Manager == null ? Tier.None : (int)Manager->State.CurrentMission.Rank switch
     {

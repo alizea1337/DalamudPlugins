@@ -31,6 +31,9 @@ public sealed class MissionRecord
     public int[] Runs { get; set; } = new int[4];
     /// <summary>Cosmocredits those runs paid, per tier.</summary>
     public int[] Credits { get; set; } = new int[4];
+    /// <summary>Cosmic class score those runs earned, per tier, and how many runs of each tier it was measured on.</summary>
+    public int[] Score { get; set; } = new int[4];
+    public int[] ScoreRuns { get; set; } = new int[4];
     public double Seconds { get; set; }
 
     /// <summary>Lowest final-craft quality that reached gold (0: none seen), and the highest that didn't.</summary>
@@ -39,6 +42,20 @@ public sealed class MissionRecord
     /// <summary>The same for silver.</summary>
     public int MinSilverQuality { get; set; }
     public int MaxBelowSilverQuality { get; set; }
+    /// <summary>
+    /// With Material Miracle used: the lowest rotation quality that still reached gold, and the highest that didn't (its
+    /// conditions add quality the rotation alone doesn't have).
+    /// </summary>
+    public int MiracleGoldQuality { get; set; }
+    public int MiracleBelowGoldQuality { get; set; }
+
+    /// <summary>Notes what a run with Material Miracle came to, by the quality its rotation alone was planned to reach.</summary>
+    public void AddMiracle(Tier tier, int quality)
+    {
+        if (quality <= 0) return;
+        if (tier == Tier.Gold) MiracleGoldQuality = MiracleGoldQuality == 0 ? quality : Math.Min(MiracleGoldQuality, quality);
+        else MiracleBelowGoldQuality = Math.Max(MiracleBelowGoldQuality, quality);
+    }
 
     public int Total => Runs.Sum();
     public double AverageSeconds => Total == 0 ? 0 : Seconds / Total;
@@ -46,13 +63,25 @@ public sealed class MissionRecord
     /// <summary>Average Cosmocredits of the runs that ended in <paramref name="tier"/>, or null with none.</summary>
     public double? CreditsAt(Tier tier) => Runs[(int)tier] == 0 ? null : (double)Credits[(int)tier] / Runs[(int)tier];
 
+    /// <summary>Average class score of the runs measured at <paramref name="tier"/>, or null with none.</summary>
+    public double? ScoreAt(Tier tier)
+        => ScoreRuns is { Length: 4 } runs && Score is { Length: 4 } && runs[(int)tier] > 0 ? (double)Score[(int)tier] / runs[(int)tier] : null;
+
     /// <summary>Notes a finished run: the tier, what it paid, how long it took and its final craft's quality (0: no craft).</summary>
-    public void Add(Tier tier, int credits, double seconds, int quality)
+    /// <param name="score">The class score it earned, or null when it wasn't measured.</param>
+    public void Add(Tier tier, int credits, double seconds, int quality, int? score = null)
     {
         if (tier == Tier.None) return;
         Runs[(int)tier]++;
         Credits[(int)tier] += credits;
         Seconds += seconds;
+        if (score is > 0 and var earned)
+        {
+            if (Score is not { Length: 4 }) Score = new int[4];
+            if (ScoreRuns is not { Length: 4 }) ScoreRuns = new int[4];
+            Score[(int)tier] += earned;
+            ScoreRuns[(int)tier]++;
+        }
         if (quality <= 0) return;
         if (tier == Tier.Gold) MinGoldQuality = MinGoldQuality == 0 ? quality : Math.Min(MinGoldQuality, quality);
         else MaxBelowGoldQuality = Math.Max(MaxBelowGoldQuality, quality);
@@ -67,7 +96,12 @@ public sealed class MissionRecord
 public sealed record Judgement(Tier Tier, Basis Basis, string Reason, double Seconds);
 
 /// <param name="CreditsPerHour">Cosmocredits per hour at <see cref="Judgement.Tier"/>.</param>
-public sealed record MissionChoice(CosmicMission Mission, Judgement Judgement, double Credits, double CreditsPerHour);
+/// <param name="Value">What the run is after, at that tier: Cosmocredits, useful research or class score.</param>
+public sealed record MissionChoice(CosmicMission Mission, Judgement Judgement, double Credits, double CreditsPerHour, double Value = 0, double ValuePerHour = 0)
+{
+    /// <summary>How long a run of it takes, in seconds (from the value per hour).</summary>
+    public double Seconds => ValuePerHour > 0 ? Value * 3600 / ValuePerHour : CreditsPerHour > 0 ? Credits * 3600 / CreditsPerHour : 0;
+}
 
 public sealed record SkippedMission(CosmicMission Mission, string Reason);
 
@@ -94,6 +128,38 @@ public static class CosmicPicker
     };
 
     /// <summary>
+    /// The gold count's bonus on Cosmocredits for the <paramref name="nth"/> gold in a row (counted per planet): 5% for the
+    /// second, 10% the third, 15% the fourth, 20% the fifth, 30% for the sixth ("Super Star", after which the count starts
+    /// again). Measured: research and class score don't get it, Cosmocredits do.
+    /// </summary>
+    public static double StreakBonus(int nth) => nth switch
+    {
+        <= 1 => 0,
+        2 => 0.05,
+        3 => 0.10,
+        4 => 0.15,
+        5 => 0.20,
+        _ => 0.30,
+    };
+
+    /// <summary>A mission that keeps the gold count going when it ends in gold: class A and up (anything below resets it).</summary>
+    public static bool KeepsStreak(MissionRank rank) => rank >= MissionRank.A;
+
+    /// <summary>
+    /// Cosmocredits a run at a tier is worth with the gold count in mind: class A and up at gold earns the next bonus; anything
+    /// that ends the count (a mission below class A, or silver or bronze) loses what the next class A gold would have
+    /// earned (<paramref name="bestA"/>, its base, times the next bonus). With no count going it's just the Cosmocredits.
+    /// </summary>
+    public static double CreditsWithStreak(CosmicMission mission, Tier tier, MissionRecord? record, int streak, double bestA)
+    {
+        var credits = Credits(mission, tier, record);
+        if (streak < 0) return credits;
+        var next = StreakBonus(streak % 6 + 1);
+        if (tier == Tier.Gold && KeepsStreak(mission.Rank)) return credits * (1 + next);
+        return streak > 0 ? Math.Max(0, credits - bestA * next) : credits;
+    }
+
+    /// <summary>
     /// Whether a mission class is open to a class: its level, and missions of the class below (C needs 3 different D
     /// missions done, B 4 different C, A and its EX ranks 5 different B with 3 of them gold).
     /// </summary>
@@ -118,9 +184,12 @@ public static class CosmicPicker
     /// The tier a craft mission comes to when its final craft reaches <paramref name="quality"/>: from what runs of it
     /// scored when there are any that settle it, else from the quality alone (all of it for gold, 70% for silver).
     /// </summary>
-    public static (Tier Tier, Basis Basis) PredictCraft(int quality, int maxQuality, MissionRecord? record)
+    /// <param name="miracle">The mission lends Material Miracle: runs with it that reached gold from this rotation quality count.</param>
+    public static (Tier Tier, Basis Basis) PredictCraft(int quality, int maxQuality, MissionRecord? record, bool miracle = false)
     {
         var estimate = Estimate(quality, maxQuality);
+        if (miracle && record is { MiracleGoldQuality: > 0 } r && quality >= r.MiracleGoldQuality && quality > r.MiracleBelowGoldQuality)
+            return (Tier.Gold, Basis.Learned);
         if (record != null)
         {
             if (record.MinGoldQuality > 0 && quality >= record.MinGoldQuality) return (Tier.Gold, Basis.Learned);
@@ -140,12 +209,21 @@ public static class CosmicPicker
     public static double Credits(CosmicMission mission, Tier tier, MissionRecord? record)
         => record?.CreditsAt(tier) ?? mission.Reward.Cosmocredits * Multiplier(tier);
 
+    /// <summary>Class score a run at <paramref name="tier"/> earns: what runs at that tier earned, else the measured base times the multiplier.</summary>
+    public static double Score(CosmicMission mission, Tier tier, MissionRecord? record)
+        => record?.ScoreAt(tier) ?? mission.Reward.Score * Multiplier(tier);
+
     /// <summary>
-    /// Ranks missions for a class by Cosmocredits per hour: every one that reliably reaches gold, or, when none does,
-    /// every one that reaches silver. The rest are skipped, each with its reason.
+    /// Ranks missions for a class by what the run is after per hour (Cosmocredits unless <paramref name="value"/> says
+    /// otherwise): every one that reliably reaches gold, or, when none does, every one that reaches silver. The rest
+    /// are skipped, each with its reason.
     /// </summary>
     /// <param name="judge">The judgement for a mission with the class's gear, or null while it's still being worked out.</param>
-    public static MissionRanking Rank(IEnumerable<CosmicMission> missions, Func<CosmicMission, Judgement?> judge, Func<uint, MissionRecord?> record)
+    /// <param name="value">What a run at a tier is worth to the goal; Cosmocredits when null.</param>
+    /// <param name="silverToo">Silver missions compete with gold ones on <paramref name="value"/> (the tool and score goals,
+    /// where silver pays four fifths of gold and the gold count doesn't matter); otherwise gold first, silver only when none golds.</param>
+    public static MissionRanking Rank(IEnumerable<CosmicMission> missions, Func<CosmicMission, Judgement?> judge, Func<uint, MissionRecord?> record,
+        Func<CosmicMission, Tier, MissionRecord?, double>? value = null, bool silverToo = false)
     {
         var judged = new List<MissionChoice>();
         var skipped = new List<SkippedMission>();
@@ -157,15 +235,17 @@ public static class CosmicPicker
             var rec = record(m.Id);
             var seconds = rec is { Total: > 0 } ? rec.AverageSeconds : j.Seconds;
             var credits = Credits(m, j.Tier, rec);
-            judged.Add(new MissionChoice(m, j, credits, seconds <= 0 ? 0 : credits * 3600 / seconds));
+            var worth = value?.Invoke(m, j.Tier, rec) ?? credits;
+            judged.Add(new MissionChoice(m, j, credits, seconds <= 0 ? 0 : credits * 3600 / seconds, worth, seconds <= 0 ? 0 : worth * 3600 / seconds));
         }
         var gold = judged.Where(c => c.Judgement.Tier == Tier.Gold).ToList();
-        var pool = gold.Count > 0 ? gold : judged.Where(c => c.Judgement.Tier == Tier.Silver).ToList();
+        var pool = silverToo ? judged.Where(c => c.Judgement.Tier >= Tier.Silver).ToList()
+            : gold.Count > 0 ? gold : judged.Where(c => c.Judgement.Tier == Tier.Silver).ToList();
         foreach (var c in judged.Except(pool))
             skipped.Add(new SkippedMission(c.Mission, c.Judgement.Tier == Tier.Silver
                 ? "Only silver with this gear: " + c.Judgement.Reason
                 : "Only bronze with this gear: " + c.Judgement.Reason));
-        return new MissionRanking(pool.OrderByDescending(c => c.CreditsPerHour).ThenByDescending(c => c.Credits).ToList(), skipped,
+        return new MissionRanking(pool.OrderByDescending(c => c.ValuePerHour).ThenByDescending(c => c.Value).ThenByDescending(c => c.CreditsPerHour).ToList(), skipped,
             gold.Count == 0 && pool.Count > 0);
     }
 

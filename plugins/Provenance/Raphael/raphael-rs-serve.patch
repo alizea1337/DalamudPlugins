@@ -12,10 +12,10 @@ index 7c0a3db..92db36d 100644
  #[derive(Copy, Clone, clap::ValueEnum, Debug)]
 diff --git a/raphael-cli/src/commands/serve.rs b/raphael-cli/src/commands/serve.rs
 new file mode 100644
-index 0000000..660d9a8
+index 0000000..480cbb9
 --- /dev/null
 +++ b/raphael-cli/src/commands/serve.rs
-@@ -0,0 +1,353 @@
+@@ -0,0 +1,361 @@
 +//! `serve`: a long-running solver for re-planning the rest of a craft.
 +//!
 +//! A line protocol on stdin/stdout. Once started it prints `serve 1` (the protocol version). Then:
@@ -30,8 +30,10 @@ index 0000000..660d9a8
 +//!   trained_perfection_available=0|1 heart_and_soul_available=0|1 quick_innovation_available=0|1
 +//!   trained_perfection_active=0|1 heart_and_soul_active=0|1 combo=none|begin|basic|standard`:
 +//!   the rest of the rotation from that state, where the next step has `<condition>` (normal, good,
-+//!   excellent, poor) and every later one is assumed Normal. `quality` doesn't count the initial
-+//!   quality (as the simulator has it). Answers `solved <id> <ms> [<action ids>]` (ids as `solve`'s
++//!   excellent, poor, centered, sturdy, pliant, malleable, primed) and every later one is assumed
++//!   Normal. `quality` doesn't count the initial quality (as the simulator has it). Effect
++//!   durations go up to their Primed lengths (waste_not 10, innovation 6, veneration 6,
++//!   great_strides 5, muscle_memory 7, manipulation 10). Answers `solved <id> <ms> [<action ids>]` (ids as `solve`'s
 +//!   `action_ids`), `nosolution <id> <ms>` or `error <id> <message>`.
 +//! * `cancel <id>`: interrupts that solve if it is still running (it then answers `error <id> Interrupted`).
 +//! * `quit`, or the end of stdin: exits at once.
@@ -291,6 +293,11 @@ index 0000000..660d9a8
 +        "good" => Condition::Good,
 +        "excellent" => Condition::Excellent,
 +        "poor" => Condition::Poor,
++        "centered" => Condition::Centered,
++        "sturdy" => Condition::Sturdy,
++        "pliant" => Condition::Pliant,
++        "malleable" => Condition::Malleable,
++        "primed" => Condition::Primed,
 +        other => return Err(format!("unknown condition '{other}'")),
 +    };
 +    const KEYS: [&str; 17] = [
@@ -343,12 +350,13 @@ index 0000000..660d9a8
 +    };
 +    let effects = Effects::new()
 +        .with_inner_quiet(small(4, 10)?)
-+        .with_waste_not(small(5, 8)?)
-+        .with_innovation(small(6, 4)?)
-+        .with_veneration(small(7, 4)?)
-+        .with_great_strides(small(8, 3)?)
-+        .with_muscle_memory(small(9, 5)?)
-+        .with_manipulation(small(10, 8)?)
++        // Up to the Primed durations (2 steps longer than usual).
++        .with_waste_not(small(5, 10)?)
++        .with_innovation(small(6, 6)?)
++        .with_veneration(small(7, 6)?)
++        .with_great_strides(small(8, 5)?)
++        .with_muscle_memory(small(9, 7)?)
++        .with_manipulation(small(10, 10)?)
 +        .with_trained_perfection_available(flag(get(11)?)?)
 +        .with_heart_and_soul_available(flag(get(12)?)?)
 +        .with_quick_innovation_available(flag(get(13)?)?)
@@ -622,13 +630,697 @@ index fddff0c..766cbaf 100644
 +        Commands::Serve(args) => commands::serve::execute(args),
      }
  }
+diff --git a/raphael-sim/src/actions.rs b/raphael-sim/src/actions.rs
+index 41f16a8..000ea7d 100755
+--- a/raphael-sim/src/actions.rs
++++ b/raphael-sim/src/actions.rs
+@@ -26,10 +26,20 @@ pub trait ActionImpl {
+     }
+ 
+     #[inline]
+-    fn progress_increase(state: &SimulationState, settings: &Settings) -> u16 {
+-        let action_mod = Self::progress_modifier(state, settings);
++    fn progress_increase(
++        state: &SimulationState,
++        settings: &Settings,
++        condition: Condition,
++    ) -> u16 {
++        let action_mod = Self::progress_modifier(state, settings, condition);
+         let effect_mod = state.effects.progress_modifier();
+-        let progress = u32::from(settings.base_progress) * action_mod * effect_mod / 1000;
++        // Malleable: Progress x1.5.
++        let condition_mod = match condition {
++            Condition::Malleable => 3,
++            _ => 2,
++        };
++        let progress =
++            u32::from(settings.base_progress) * action_mod * effect_mod * condition_mod / 2000;
+         progress.try_into().unwrap_or(u16::MAX)
+     }
+ 
+@@ -38,7 +48,12 @@ pub trait ActionImpl {
+         let action_mod = Self::quality_modifier(state, settings);
+         let effect_mod = state.effects.quality_modifier();
+         let condition_mod = match condition {
+-            Condition::Normal => 2,
++            Condition::Normal
++            | Condition::Centered
++            | Condition::Sturdy
++            | Condition::Pliant
++            | Condition::Malleable
++            | Condition::Primed => 2,
+             Condition::Good => 3,
+             Condition::Excellent => 8,
+             Condition::Poor => 1,
+@@ -48,21 +63,36 @@ pub trait ActionImpl {
+         quality.try_into().unwrap_or(u16::MAX)
+     }
+ 
+-    fn durability_cost(state: &SimulationState, settings: &Settings, _condition: Condition) -> u16 {
++    fn durability_cost(state: &SimulationState, settings: &Settings, condition: Condition) -> u16 {
+         if state.effects.trained_perfection_active() {
+             return 0;
+         }
+-        match state.effects.waste_not() {
+-            0 => Self::base_durability_cost(state, settings),
+-            _ => Self::base_durability_cost(state, settings).div_ceil(2),
++        let base = Self::base_durability_cost(state, settings);
++        // Waste Not and Sturdy each halve the cost; both together quarter it (rounded up once).
++        match (
++            state.effects.waste_not() != 0,
++            condition == Condition::Sturdy,
++        ) {
++            (false, false) => base,
++            (true, true) => base.div_ceil(4),
++            _ => base.div_ceil(2),
+         }
+     }
+ 
+-    fn cp_cost(state: &SimulationState, settings: &Settings, _condition: Condition) -> u16 {
+-        Self::base_cp_cost(state, settings)
++    fn cp_cost(state: &SimulationState, settings: &Settings, condition: Condition) -> u16 {
++        let base = Self::base_cp_cost(state, settings);
++        // Pliant: CP cost halved, rounded up.
++        match condition {
++            Condition::Pliant => base.div_ceil(2),
++            _ => base,
++        }
+     }
+ 
+-    fn progress_modifier(_state: &SimulationState, _settings: &Settings) -> u32 {
++    fn progress_modifier(
++        _state: &SimulationState,
++        _settings: &Settings,
++        _condition: Condition,
++    ) -> u32 {
+         0
+     }
+     fn quality_modifier(_state: &SimulationState, _settings: &Settings) -> u32 {
+@@ -88,7 +118,11 @@ impl ActionImpl for BasicSynthesis {
+         .with_trained_perfection_active(false);
+     const EFFECT_SET_MASK: Effects = Effects::new();
+ 
+-    fn progress_modifier(_state: &SimulationState, settings: &Settings) -> u32 {
++    fn progress_modifier(
++        _state: &SimulationState,
++        settings: &Settings,
++        _condition: Condition,
++    ) -> u32 {
+         if settings.job_level < 31 { 100 } else { 120 }
+     }
+ 
+@@ -458,7 +492,11 @@ impl ActionImpl for MuscleMemory {
+         Ok(())
+     }
+ 
+-    fn progress_modifier(_state: &SimulationState, _settings: &Settings) -> u32 {
++    fn progress_modifier(
++        _state: &SimulationState,
++        _settings: &Settings,
++        _condition: Condition,
++    ) -> u32 {
+         300
+     }
+ 
+@@ -481,7 +519,11 @@ impl ActionImpl for CarefulSynthesis {
+         .with_trained_perfection_active(false);
+     const EFFECT_SET_MASK: Effects = Effects::new();
+ 
+-    fn progress_modifier(_state: &SimulationState, settings: &Settings) -> u32 {
++    fn progress_modifier(
++        _state: &SimulationState,
++        settings: &Settings,
++        _condition: Condition,
++    ) -> u32 {
+         match settings.job_level {
+             0..82 => 150,
+             82.. => 180,
+@@ -682,12 +724,16 @@ impl ActionImpl for Groundwork {
+         .with_trained_perfection_active(false);
+     const EFFECT_SET_MASK: Effects = Effects::new();
+ 
+-    fn progress_modifier(state: &SimulationState, settings: &Settings) -> u32 {
++    fn progress_modifier(
++        state: &SimulationState,
++        settings: &Settings,
++        condition: Condition,
++    ) -> u32 {
+         let base = match settings.job_level {
+             0..86 => 300,
+             86.. => 360,
+         };
+-        if Self::durability_cost(state, settings, Condition::Normal) > state.durability {
++        if Self::durability_cost(state, settings, condition) > state.durability {
+             return base / 2;
+         }
+         base
+@@ -725,7 +771,11 @@ impl ActionImpl for DelicateSynthesis {
+         }
+     }
+ 
+-    fn progress_modifier(_state: &SimulationState, settings: &Settings) -> u32 {
++    fn progress_modifier(
++        _state: &SimulationState,
++        settings: &Settings,
++        _condition: Condition,
++    ) -> u32 {
+         match settings.job_level {
+             0..94 => 100,
+             94.. => 150,
+@@ -769,7 +819,11 @@ impl ActionImpl for IntensiveSynthesis {
+         Ok(())
+     }
+ 
+-    fn progress_modifier(_state: &SimulationState, _settings: &Settings) -> u32 {
++    fn progress_modifier(
++        _state: &SimulationState,
++        _settings: &Settings,
++        _condition: Condition,
++    ) -> u32 {
+         400
+     }
+ 
+@@ -876,7 +930,11 @@ impl ActionImpl for PrudentSynthesis {
+         Ok(())
+     }
+ 
+-    fn progress_modifier(_state: &SimulationState, _settings: &Settings) -> u32 {
++    fn progress_modifier(
++        _state: &SimulationState,
++        _settings: &Settings,
++        _condition: Condition,
++    ) -> u32 {
+         180
+     }
+ 
+@@ -1085,7 +1143,11 @@ impl ActionImpl for RapidSynthesis {
+         Ok(())
+     }
+ 
+-    fn progress_modifier(_state: &SimulationState, settings: &Settings) -> u32 {
++    fn progress_modifier(
++        _state: &SimulationState,
++        settings: &Settings,
++        _condition: Condition,
++    ) -> u32 {
+         match settings.job_level {
+             0..63 => 250,
+             63.. => 500,
+diff --git a/raphael-sim/src/conditions.rs b/raphael-sim/src/conditions.rs
+index 8f0ad4e..0dba257 100755
+--- a/raphael-sim/src/conditions.rs
++++ b/raphael-sim/src/conditions.rs
+@@ -4,4 +4,14 @@ pub enum Condition {
+     Good,
+     Excellent,
+     Poor,
++    /// Raises the success rate of actions below 100%. No effect in the simulator.
++    Centered,
++    /// Durability cost halved (rounded up).
++    Sturdy,
++    /// CP cost halved (rounded up).
++    Pliant,
++    /// Progress x1.5.
++    Malleable,
++    /// The step-duration effect applied on this step lasts 2 steps longer.
++    Primed,
+ }
+diff --git a/raphael-sim/src/effects.rs b/raphael-sim/src/effects.rs
+index 9bea3d2..5d1b223 100755
+--- a/raphael-sim/src/effects.rs
++++ b/raphael-sim/src/effects.rs
+@@ -11,7 +11,8 @@ pub struct Effects {
+     pub innovation: u8,
+     #[bits(3)]
+     pub veneration: u8,
+-    #[bits(2)]
++    /// 3 bits: Great Strides lasts 5 steps when used under the Primed condition.
++    #[bits(3)]
+     pub great_strides: u8,
+     #[bits(3)]
+     pub muscle_memory: u8,
+@@ -31,7 +32,6 @@ pub struct Effects {
+     #[bits(2)]
+     pub combo: Combo,
+ 
+-    // 32-bit boundary
+     /// Remaining usages of the Stellar Steady Hand action.
+     pub stellar_steady_hand_charges: u8,
+     #[bits(2)]
+@@ -41,7 +41,7 @@ pub struct Effects {
+     /// Combo effect from Hasty Touch that enables usage of Daring Touch.
+     pub expedience: bool,
+ 
+-    #[bits(21)]
++    #[bits(20)]
+     pub _padding: u32,
+ }
+ 
+@@ -104,6 +104,33 @@ impl Effects {
+         Self::from_bits(self.into_bits() - effects_tick)
+     }
+ 
++    /// The Primed condition: every step-duration effect the action just applied (`applied`, the
++    /// action's effect set mask) lasts 2 steps longer. Quick Innovation, Heart and Soul and Trained
++    /// Perfection aren't step durations and are left alone by the caller.
++    #[must_use]
++    pub const fn extend_primed(self, applied: Self) -> Self {
++        let mut effects = self;
++        if applied.waste_not() != 0 {
++            effects = effects.with_waste_not(effects.waste_not() + 2);
++        }
++        if applied.innovation() != 0 {
++            effects = effects.with_innovation(effects.innovation() + 2);
++        }
++        if applied.veneration() != 0 {
++            effects = effects.with_veneration(effects.veneration() + 2);
++        }
++        if applied.great_strides() != 0 {
++            effects = effects.with_great_strides(effects.great_strides() + 2);
++        }
++        if applied.muscle_memory() != 0 {
++            effects = effects.with_muscle_memory(effects.muscle_memory() + 2);
++        }
++        if applied.manipulation() != 0 {
++            effects = effects.with_manipulation(effects.manipulation() + 2);
++        }
++        effects
++    }
++
+     /// Removes all effects that are only relevant for Quality.
+     #[must_use]
+     pub const fn strip_quality_effects(self) -> Self {
+@@ -142,6 +169,7 @@ const EFFECTS_BIT_2: u64 = Effects::new()
+     .with_waste_not(4)
+     .with_innovation(4)
+     .with_veneration(4)
++    .with_great_strides(4)
+     .with_muscle_memory(4)
+     .with_manipulation(4)
+     .into_bits();
+diff --git a/raphael-sim/src/state.rs b/raphael-sim/src/state.rs
+index 7e865ba..e96ac23 100755
+--- a/raphael-sim/src/state.rs
++++ b/raphael-sim/src/state.rs
+@@ -123,7 +123,7 @@ impl SimulationState {
+                 .set_inner_quiet(std::cmp::min(10, state.effects.inner_quiet() + 1));
+         }
+ 
+-        let progress_increase = A::progress_increase(self, settings);
++        let progress_increase = A::progress_increase(self, settings, condition);
+         state.progress = state.progress.saturating_add(progress_increase);
+ 
+         if state.is_final(settings) {
+@@ -151,6 +151,10 @@ impl SimulationState {
+ 
+         state.effects =
+             Effects::from_bits(state.effects.into_bits() | A::EFFECT_SET_MASK.into_bits());
++        if condition == Condition::Primed && A::INCREASES_STEP_COUNT {
++            // Quick Innovation and Heart and Soul don't use a step and aren't extended.
++            state.effects = state.effects.extend_primed(A::EFFECT_SET_MASK);
++        }
+ 
+         if progress_increase != 0 && settings.backload_progress {
+             state.effects = state.effects.strip_quality_effects();
+diff --git a/raphael-sim/tests/condition_tests.rs b/raphael-sim/tests/condition_tests.rs
+new file mode 100644
+index 0000000..182bbca
+--- /dev/null
++++ b/raphael-sim/tests/condition_tests.rs
+@@ -0,0 +1,351 @@
++//! Crafting conditions beyond Normal/Good/Excellent/Poor (Material Miracle and expert recipes).
++
++use raphael_sim::*;
++
++const SETTINGS: Settings = Settings {
++    max_cp: 600,
++    max_durability: 80,
++    max_progress: 9000,
++    max_quality: 40000,
++    base_progress: 100,
++    base_quality: 100,
++    job_level: 100,
++    allowed_actions: ActionMask::all(),
++    adversarial: false,
++    backload_progress: false,
++    stellar_steady_hand_charges: 0,
++};
++
++const NEW_CONDITIONS: [Condition; 5] = [
++    Condition::Centered,
++    Condition::Sturdy,
++    Condition::Pliant,
++    Condition::Malleable,
++    Condition::Primed,
++];
++
++fn use_actions(state: SimulationState, actions: &[(Action, Condition)]) -> SimulationState {
++    actions.iter().fold(state, |state, &(action, condition)| {
++        state.use_action(action, condition, &SETTINGS).unwrap()
++    })
++}
++
++fn durability_used(action: Action, condition: Condition, state: SimulationState) -> u16 {
++    let after = state.use_action(action, condition, &SETTINGS).unwrap();
++    state.durability - after.durability
++}
++
++fn cp_used(action: Action, condition: Condition, state: SimulationState) -> u16 {
++    let after = state.use_action(action, condition, &SETTINGS).unwrap();
++    state.cp - after.cp
++}
++
++#[test]
++fn test_sturdy_durability_cost() {
++    let initial = SimulationState::new(&SETTINGS);
++    assert_eq!(
++        durability_used(Action::BasicSynthesis, Condition::Normal, initial),
++        10
++    );
++    assert_eq!(
++        durability_used(Action::BasicSynthesis, Condition::Sturdy, initial),
++        5
++    );
++    assert_eq!(
++        durability_used(Action::Groundwork, Condition::Sturdy, initial),
++        10
++    );
++    assert_eq!(
++        durability_used(Action::PrudentSynthesis, Condition::Sturdy, initial),
++        3
++    );
++    assert_eq!(
++        durability_used(Action::PrudentTouch, Condition::Sturdy, initial),
++        3
++    );
++    assert_eq!(
++        durability_used(Action::PreparatoryTouch, Condition::Sturdy, initial),
++        10
++    );
++
++    // Waste Not and Sturdy together: a quarter, rounded up once.
++    let waste_not = use_actions(initial, &[(Action::WasteNot, Condition::Normal)]);
++    assert_eq!(
++        durability_used(Action::BasicSynthesis, Condition::Normal, waste_not),
++        5
++    );
++    assert_eq!(
++        durability_used(Action::BasicSynthesis, Condition::Sturdy, waste_not),
++        3
++    );
++    assert_eq!(
++        durability_used(Action::Groundwork, Condition::Sturdy, waste_not),
++        5
++    );
++    assert_eq!(
++        durability_used(Action::PreparatoryTouch, Condition::Sturdy, waste_not),
++        5
++    );
++    assert_eq!(
++        durability_used(Action::BasicTouch, Condition::Sturdy, waste_not),
++        3
++    );
++
++    // Trained Perfection still makes it free.
++    let trained = use_actions(initial, &[(Action::TrainedPerfection, Condition::Normal)]);
++    assert_eq!(
++        durability_used(Action::Groundwork, Condition::Sturdy, trained),
++        0
++    );
++}
++
++#[test]
++fn test_sturdy_groundwork_full_efficiency() {
++    // 10 durability left: Groundwork (20) is halved under Normal, but Sturdy makes it cost 10.
++    let state = SimulationState {
++        durability: 10,
++        ..SimulationState::new(&SETTINGS)
++    };
++    let normal = state
++        .use_action(Action::Groundwork, Condition::Normal, &SETTINGS)
++        .unwrap();
++    assert_eq!(normal.progress, 180);
++    let sturdy = state
++        .use_action(Action::Groundwork, Condition::Sturdy, &SETTINGS)
++        .unwrap();
++    assert_eq!(sturdy.progress, 360);
++    assert_eq!(sturdy.durability, 0);
++}
++
++#[test]
++fn test_pliant_cp_cost() {
++    let initial = SimulationState::new(&SETTINGS);
++    assert_eq!(cp_used(Action::BasicTouch, Condition::Normal, initial), 18);
++    assert_eq!(cp_used(Action::BasicTouch, Condition::Pliant, initial), 9);
++    assert_eq!(cp_used(Action::Observe, Condition::Pliant, initial), 4); // 7 -> 3.5, rounded up
++    assert_eq!(
++        cp_used(Action::CarefulSynthesis, Condition::Pliant, initial),
++        4
++    );
++    assert_eq!(
++        cp_used(Action::Manipulation, Condition::Pliant, initial),
++        48
++    );
++    assert_eq!(cp_used(Action::WasteNot2, Condition::Pliant, initial), 49);
++    assert_eq!(
++        cp_used(Action::AdvancedTouch, Condition::Pliant, initial),
++        23
++    );
++    assert_eq!(cp_used(Action::MuscleMemory, Condition::Pliant, initial), 3);
++    assert_eq!(
++        cp_used(Action::BasicSynthesis, Condition::Pliant, initial),
++        0
++    );
++
++    // The combo-reduced costs are halved too.
++    let basic = use_actions(initial, &[(Action::BasicTouch, Condition::Normal)]);
++    assert_eq!(cp_used(Action::StandardTouch, Condition::Normal, basic), 18);
++    assert_eq!(cp_used(Action::StandardTouch, Condition::Pliant, basic), 9);
++    let standard = use_actions(basic, &[(Action::StandardTouch, Condition::Normal)]);
++    assert_eq!(
++        cp_used(Action::AdvancedTouch, Condition::Pliant, standard),
++        9
++    );
++
++    // The CP check uses the halved cost.
++    let low_cp = SimulationState { cp: 9, ..initial };
++    assert_eq!(
++        low_cp.use_action(Action::BasicTouch, Condition::Normal, &SETTINGS),
++        Err(ActionError::InsufficientCP)
++    );
++    assert_eq!(
++        low_cp
++            .use_action(Action::BasicTouch, Condition::Pliant, &SETTINGS)
++            .unwrap()
++            .cp,
++        0
++    );
++}
++
++#[test]
++fn test_malleable_progress() {
++    let initial = SimulationState::new(&SETTINGS);
++    let progress =
++        |state: SimulationState, action: Action, condition: Condition, settings: &Settings| {
++            state
++                .use_action(action, condition, settings)
++                .unwrap()
++                .progress
++                - state.progress
++        };
++    assert_eq!(
++        progress(
++            initial,
++            Action::BasicSynthesis,
++            Condition::Normal,
++            &SETTINGS
++        ),
++        120
++    );
++    assert_eq!(
++        progress(
++            initial,
++            Action::BasicSynthesis,
++            Condition::Malleable,
++            &SETTINGS
++        ),
++        180
++    );
++    assert_eq!(
++        progress(initial, Action::Groundwork, Condition::Malleable, &SETTINGS),
++        540
++    );
++
++    // Rounding: 333 * 120% = 399.6 -> 399; x1.5 = 599.4 -> 599.
++    let odd = Settings {
++        base_progress: 333,
++        ..SETTINGS
++    };
++    let odd_initial = SimulationState::new(&odd);
++    assert_eq!(
++        progress(odd_initial, Action::BasicSynthesis, Condition::Normal, &odd),
++        399
++    );
++    assert_eq!(
++        progress(
++            odd_initial,
++            Action::BasicSynthesis,
++            Condition::Malleable,
++            &odd
++        ),
++        599
++    );
++
++    // With Veneration: 100 * 180% * 1.5 * 1.5 = 405.
++    let veneration = use_actions(initial, &[(Action::Veneration, Condition::Normal)]);
++    assert_eq!(
++        progress(
++            veneration,
++            Action::CarefulSynthesis,
++            Condition::Normal,
++            &SETTINGS
++        ),
++        270
++    );
++    assert_eq!(
++        progress(
++            veneration,
++            Action::CarefulSynthesis,
++            Condition::Malleable,
++            &SETTINGS
++        ),
++        405
++    );
++}
++
++#[test]
++fn test_primed_durations() {
++    let initial = SimulationState::new(&SETTINGS);
++    let after = |action: Action, condition: Condition| {
++        initial
++            .use_action(action, condition, &SETTINGS)
++            .unwrap()
++            .effects
++    };
++    assert_eq!(after(Action::WasteNot, Condition::Normal).waste_not(), 4);
++    assert_eq!(after(Action::WasteNot, Condition::Primed).waste_not(), 6);
++    assert_eq!(after(Action::WasteNot2, Condition::Primed).waste_not(), 10);
++    assert_eq!(after(Action::Veneration, Condition::Primed).veneration(), 6);
++    assert_eq!(
++        after(Action::GreatStrides, Condition::Primed).great_strides(),
++        5
++    );
++    assert_eq!(after(Action::Innovation, Condition::Primed).innovation(), 6);
++    assert_eq!(
++        after(Action::Manipulation, Condition::Primed).manipulation(),
++        10
++    );
++    assert_eq!(
++        after(Action::MuscleMemory, Condition::Normal).muscle_memory(),
++        5
++    );
++    assert_eq!(
++        after(Action::MuscleMemory, Condition::Primed).muscle_memory(),
++        7
++    );
++    // Not step durations: unchanged.
++    assert_eq!(
++        after(Action::QuickInnovation, Condition::Primed).innovation(),
++        1
++    );
++    assert!(after(Action::HeartAndSoul, Condition::Primed).heart_and_soul_active());
++    assert!(after(Action::TrainedPerfection, Condition::Primed).trained_perfection_active());
++    // Effects the action didn't apply aren't extended.
++    let veneration = use_actions(initial, &[(Action::Veneration, Condition::Normal)]);
++    let effects = veneration
++        .use_action(Action::Innovation, Condition::Primed, &SETTINGS)
++        .unwrap()
++        .effects;
++    assert_eq!(effects.veneration(), 3);
++    assert_eq!(effects.innovation(), 6);
++}
++
++#[test]
++fn test_primed_great_strides_ticks_down() {
++    // Great Strides 5 needs the wider bit field: check every tick down to 0.
++    let mut state = SimulationState::new(&SETTINGS)
++        .use_action(Action::GreatStrides, Condition::Primed, &SETTINGS)
++        .unwrap();
++    for expected in [4, 3, 2, 1, 0] {
++        state = state
++            .use_action(Action::Veneration, Condition::Normal, &SETTINGS)
++            .unwrap();
++        assert_eq!(state.effects.great_strides(), expected);
++    }
++    // Manipulation 10 restores durability on all 10 steps.
++    let mut state = SimulationState {
++        durability: 30,
++        ..SimulationState::new(&SETTINGS)
++    }
++    .use_action(Action::Manipulation, Condition::Primed, &SETTINGS)
++    .unwrap();
++    for _ in 0..10 {
++        state = state
++            .use_action(Action::Observe, Condition::Normal, &SETTINGS)
++            .unwrap();
++    }
++    assert_eq!(state.durability, 80);
++    assert_eq!(state.effects.manipulation(), 0);
++}
++
++#[test]
++fn test_new_conditions_quality_and_preconditions() {
++    let initial = SimulationState::new(&SETTINGS);
++    let normal = initial
++        .use_action(Action::BasicTouch, Condition::Normal, &SETTINGS)
++        .unwrap();
++    for condition in NEW_CONDITIONS {
++        let state = initial
++            .use_action(Action::BasicTouch, condition, &SETTINGS)
++            .unwrap();
++        assert_eq!(state.quality, normal.quality, "{condition:?}");
++        for action in [
++            Action::PreciseTouch,
++            Action::IntensiveSynthesis,
++            Action::TricksOfTheTrade,
++        ] {
++            assert_eq!(
++                initial.use_action(action, condition, &SETTINGS),
++                Err(ActionError::SpecialConditionNotMet),
++                "{action:?} under {condition:?}"
++            );
++        }
++    }
++    // Centered changes nothing in the simulator.
++    for action in [Action::BasicSynthesis, Action::WasteNot, Action::Groundwork] {
++        assert_eq!(
++            initial.use_action(action, Condition::Centered, &SETTINGS),
++            initial.use_action(action, Condition::Normal, &SETTINGS)
++        );
++    }
++}
 diff --git a/raphael-solver/src/actions.rs b/raphael-solver/src/actions.rs
-index 675d677..e690e0d 100644
+index 675d677..93cf943 100644
 --- a/raphael-solver/src/actions.rs
 +++ b/raphael-solver/src/actions.rs
-@@ -184,12 +184,23 @@ pub const PROGRESS_ONLY_SEARCH_ACTIONS: [ActionCombo; 16] = [
+@@ -183,13 +183,38 @@ pub const PROGRESS_ONLY_SEARCH_ACTIONS: [ActionCombo; 16] = [
+     ActionCombo::Single(Action::StellarSteadyHand),
  ];
  
++/// Actions only usable under some conditions: searched (in addition to `FULL_SEARCH_ACTIONS`)
++/// for the first step when it has that condition.
++pub fn condition_only_actions(condition: Condition) -> &'static [ActionCombo] {
++    const GOOD_ONLY: [ActionCombo; 3] = [
++        ActionCombo::Single(Action::PreciseTouch),
++        ActionCombo::Single(Action::TricksOfTheTrade),
++        ActionCombo::Single(Action::IntensiveSynthesis),
++    ];
++    match condition {
++        Condition::Good | Condition::Excellent => &GOOD_ONLY,
++        _ => &[],
++    }
++}
++
  pub fn use_action_combo(
 +    settings: &SolverSettings,
 +    state: SimulationState,
@@ -652,6 +1344,161 @@ index 675d677..e690e0d 100644
      }
      // All combos are already implemented as ActionCombo, so we reset the combo to None for cases
      // where the full combo is not used, reducing state space.
+diff --git a/raphael-solver/src/finish_solver.rs b/raphael-solver/src/finish_solver.rs
+index dfee8e0..87c4a99 100644
+--- a/raphael-solver/src/finish_solver.rs
++++ b/raphael-solver/src/finish_solver.rs
+@@ -4,7 +4,10 @@ use rustc_hash::{FxHashMap, FxHashSet};
+ 
+ use crate::{
+     SolverException, SolverSettings,
+-    actions::{FULL_SEARCH_ACTIONS, PROGRESS_ONLY_SEARCH_ACTIONS, use_action_combo},
++    actions::{
++        FULL_SEARCH_ACTIONS, PROGRESS_ONLY_SEARCH_ACTIONS, condition_only_actions,
++        use_action_combo, use_action_combo_in,
++    },
+     macros::internal_error,
+ };
+ 
+@@ -101,7 +104,65 @@ impl FinishSolver {
+     }
+ 
+     pub fn precompute(&mut self) -> Result<(), SolverException> {
+-        let mut templates = generate_templates(&self.settings);
++        let templates = generate_templates(&self.settings);
++        self.solve_templates(templates)?;
++        self.set_cp_for_guaranteed_finish();
++        Ok(())
++    }
++
++    /// Like `can_finish`, but the next step has `condition` (later steps are Normal).
++    pub fn can_finish_from(
++        &self,
++        state: &SimulationState,
++        condition: Condition,
++    ) -> Result<bool, SolverException> {
++        if self.can_finish(state)? {
++            return Ok(true);
++        }
++        if condition == Condition::Normal {
++            return Ok(false);
++        }
++        let mut seed = *state;
++        seed.effects = seed
++            .effects
++            .strip_quality_effects()
++            .with_special_quality_state(SpecialQualityState::Normal);
++        let extra = condition_only_actions(condition);
++        for &action in FULL_SEARCH_ACTIONS.iter().chain(extra) {
++            if let Ok(child) = use_action_combo_in(&self.settings, seed, action, condition) {
++                if child.progress >= self.settings.max_progress() {
++                    return Ok(true);
++                }
++                if !child.is_final(&self.settings.simulator_settings) && self.can_finish(&child)? {
++                    return Ok(true);
++                }
++            }
++        }
++        Ok(false)
++    }
++
++    /// Adds the states reachable from `state` (whose next step has `condition`, every later one
++    /// Normal) that the precompute didn't cover: a mid-craft state from the game, or the first
++    /// step under Sturdy or Primed, can reach durabilities and effect durations that a craft under
++    /// Normal conditions never has. Does nothing when they are all known already.
++    pub fn extend_from(
++        &mut self,
++        state: &SimulationState,
++        condition: Condition,
++    ) -> Result<(), SolverException> {
++        let templates = generate_templates_from(&self.settings, state, condition, |key| {
++            self.solved_states.contains_key(key)
++        });
++        if templates.is_empty() {
++            return Ok(());
++        }
++        self.solve_templates(templates)?;
++        self.cp_for_guaranteed_finish = None;
++        self.set_cp_for_guaranteed_finish();
++        Ok(())
++    }
++
++    fn solve_templates(&mut self, mut templates: Vec<Template>) -> Result<(), SolverException> {
+         while !templates.is_empty() {
+             templates
+                 .par_iter_mut()
+@@ -130,7 +191,6 @@ impl FinishSolver {
+                     && template.current_max_progress < Some(self.settings.max_progress())
+             });
+         }
+-        self.set_cp_for_guaranteed_finish();
+         Ok(())
+     }
+ 
+@@ -231,3 +291,63 @@ fn generate_templates(settings: &SolverSettings) -> Vec<Template> {
+         })
+         .collect()
+ }
++
++/// The templates reachable from `state` (first step under `condition`, then Normal) for which
++/// `known` is false. Known templates are not explored further: the precomputed set is closed under
++/// every search action, so everything reachable from a known template is known too.
++fn generate_templates_from(
++    settings: &SolverSettings,
++    state: &SimulationState,
++    condition: Condition,
++    known: impl Fn(&(u16, Effects)) -> bool,
++) -> Vec<Template> {
++    let mut seed = *state;
++    seed.progress = 0;
++    seed.quality = 0;
++    seed.unreliable_quality = 0;
++    seed.cp = 1000;
++    seed.effects = seed.effects.strip_quality_effects();
++    let mut templates = FxHashSet::default();
++    let mut stack = Vec::new();
++    if seed.durability > 0 && !known(&(seed.durability, seed.effects)) {
++        templates.insert((seed.durability, seed.effects));
++        stack.push(seed);
++    }
++    let mut explore = |mut state: SimulationState,
++                       condition: Condition,
++                       stack: &mut Vec<SimulationState>| {
++        state
++            .effects
++            .set_special_quality_state(SpecialQualityState::Normal);
++        let extra = condition_only_actions(condition);
++        for &action in FULL_SEARCH_ACTIONS.iter().chain(extra) {
++            if let Ok(mut new_state) = use_action_combo_in(settings, state, action, condition)
++                && new_state.durability > 0
++            {
++                new_state.progress = 0;
++                new_state.cp = 1000;
++                new_state.effects = new_state.effects.strip_quality_effects();
++                let key = (new_state.durability, new_state.effects);
++                if !known(&key) && templates.insert(key) {
++                    stack.push(new_state);
++                }
++            }
++        }
++    };
++    // The seed's children under `condition` (the search's first step), even when the seed itself
++    // is known. An unknown seed is also in the stack for its Normal children (its own template is
++    // solved with Normal steps).
++    explore(seed, condition, &mut stack);
++    while let Some(state) = stack.pop() {
++        explore(state, Condition::Normal, &mut stack);
++    }
++    templates
++        .into_iter()
++        .map(|(durability, effects)| Template {
++            durability,
++            effects,
++            current_cp: 0,
++            current_max_progress: None,
++        })
++        .collect()
++}
 diff --git a/raphael-solver/src/lib.rs b/raphael-solver/src/lib.rs
 index 05f676a..e180856 100644
 --- a/raphael-solver/src/lib.rs
@@ -742,19 +1589,21 @@ index a8684e7..832b91a 100644
              })
              .collect();
 diff --git a/raphael-solver/src/macro_solver/solver.rs b/raphael-solver/src/macro_solver/solver.rs
-index 6c8e0f8..ef92151 100644
+index 6c8e0f8..acce35c 100644
 --- a/raphael-solver/src/macro_solver/solver.rs
 +++ b/raphael-solver/src/macro_solver/solver.rs
-@@ -3,7 +3,7 @@ use raphael_sim::*;
+@@ -3,7 +3,9 @@ use raphael_sim::*;
  use rayon::prelude::*;
  
  use super::search_queue::{SearchQueueStats, SearchScore};
 -use crate::actions::{ActionCombo, FULL_SEARCH_ACTIONS, use_action_combo};
-+use crate::actions::{ActionCombo, FULL_SEARCH_ACTIONS, use_action_combo_in};
++use crate::actions::{
++    ActionCombo, FULL_SEARCH_ACTIONS, condition_only_actions, use_action_combo_in,
++};
  use crate::finish_solver::FinishSolverStats;
  use crate::macro_solver::search_queue::{Batch, Candidate, SearchQueue};
  use crate::quality_upper_bound_solver::{
-@@ -74,25 +74,34 @@ impl<'a> MacroSolver<'a> {
+@@ -74,25 +76,34 @@ impl<'a> MacroSolver<'a> {
      }
  
      pub fn solve(&mut self) -> Result<Vec<Action>, SolverException> {
@@ -794,7 +1643,7 @@ index 6c8e0f8..ef92151 100644
              self.last_solve_runtime_stats.finish_solver_stats = self.finish_solver.runtime_stats();
              return Err(SolverException::NoSolution);
          }
-@@ -114,15 +123,11 @@ impl<'a> MacroSolver<'a> {
+@@ -114,15 +125,11 @@ impl<'a> MacroSolver<'a> {
              step_lb_solver.precompute()?;
          }
  
@@ -815,7 +1664,7 @@ index 6c8e0f8..ef92151 100644
      }
  
      fn do_solve<'alloc>(
-@@ -130,8 +135,10 @@ impl<'a> MacroSolver<'a> {
+@@ -130,8 +137,10 @@ impl<'a> MacroSolver<'a> {
          quality_ub_solver: &mut QualityUbSolver<'alloc>,
          step_lb_solver: &mut StepLbSolver<'alloc>,
          state: SimulationState,
@@ -827,7 +1676,7 @@ index 6c8e0f8..ef92151 100644
          let mut solution: Option<Solution> = None;
          let mut min_accepted_score = SearchScore::MIN;
  
-@@ -163,7 +170,7 @@ impl<'a> MacroSolver<'a> {
+@@ -163,7 +172,7 @@ impl<'a> MacroSolver<'a> {
                  .map(|chunk| {
                      let mut worker_data = create_worker_data();
                      for &(state, backtrack_id) in chunk {
@@ -836,7 +1685,7 @@ index 6c8e0f8..ef92151 100644
                      }
                      Ok(worker_data)
                  })
-@@ -211,6 +218,7 @@ impl<'a> MacroSolver<'a> {
+@@ -211,6 +220,7 @@ impl<'a> MacroSolver<'a> {
              }
  
              (self.progress_callback)(search_queue.runtime_stats().processed_nodes);
@@ -844,7 +1693,7 @@ index 6c8e0f8..ef92151 100644
          }
  
          self.last_solve_runtime_stats = MacroSolverStats {
-@@ -235,6 +243,46 @@ impl<'a> MacroSolver<'a> {
+@@ -235,6 +245,50 @@ impl<'a> MacroSolver<'a> {
      }
  }
  
@@ -861,8 +1710,9 @@ index 6c8e0f8..ef92151 100644
 +    }
 +
 +    /// Solves from `state` where the next step has `condition` (Good/Excellent also enable
-+    /// Precise Touch, Tricks of the Trade and Intensive Synthesis); later steps are assumed Normal.
-+    /// The first returned action is meant to be used under `condition`.
++    /// Precise Touch, Tricks of the Trade and Intensive Synthesis; Sturdy, Pliant, Malleable and
++    /// Primed change that step's costs, Progress or effect durations); later steps are assumed
++    /// Normal. The first returned action is meant to be used under `condition`.
 +    pub fn solve_from_condition(
 +        &mut self,
 +        state: SimulationState,
@@ -876,7 +1726,10 @@ index 6c8e0f8..ef92151 100644
 +        if finish_state.effects.combo() != Combo::SynthesisBegin {
 +            finish_state.effects.set_combo(Combo::None);
 +        }
-+        if !solver.finish_solver.can_finish(&finish_state)? {
++        // A mid-craft state, or the first step's condition (Sturdy, Primed), can lead to
++        // durability/effect states the precompute never saw.
++        solver.finish_solver.extend_from(&finish_state, condition)?;
++        if !solver.finish_solver.can_finish_from(&finish_state, condition)? {
 +            solver.last_solve_runtime_stats.finish_solver_stats =
 +                solver.finish_solver.runtime_stats();
 +            return Err(SolverException::NoSolution);
@@ -891,7 +1744,7 @@ index 6c8e0f8..ef92151 100644
  struct WorkerResult<'alloc> {
      quality_ub_states: QualityUbStates<'alloc>,
      step_lb_states: StepLbStates<'alloc>,
-@@ -303,9 +351,19 @@ impl<'main, 'alloc> WorkerData<'main, 'alloc> {
+@@ -303,9 +357,11 @@ impl<'main, 'alloc> WorkerData<'main, 'alloc> {
          state: SimulationState,
          score: SearchScore,
          backtrack_id: usize,
@@ -899,17 +1752,69 @@ index 6c8e0f8..ef92151 100644
      ) -> Result<(), SolverException> {
 -        for action in FULL_SEARCH_ACTIONS {
 -            if let Ok(state) = use_action_combo(self.settings, state, action) {
-+        const GOOD_ONLY: [ActionCombo; 3] = [
-+            ActionCombo::Single(Action::PreciseTouch),
-+            ActionCombo::Single(Action::TricksOfTheTrade),
-+            ActionCombo::Single(Action::IntensiveSynthesis),
-+        ];
-+        let extra: &[ActionCombo] = match condition {
-+            Condition::Good | Condition::Excellent => &GOOD_ONLY,
-+            _ => &[],
-+        };
++        let extra = condition_only_actions(condition);
 +        for &action in FULL_SEARCH_ACTIONS.iter().chain(extra) {
 +            if let Ok(state) = use_action_combo_in(self.settings, state, action, condition) {
                  if !state.is_final(&self.settings.simulator_settings) {
                      if !self.finish_solver.can_finish(&state)? {
                          continue;
+diff --git a/raphael-solver/src/quality_upper_bound_solver/state.rs b/raphael-solver/src/quality_upper_bound_solver/state.rs
+index 1c19c78..7eb79b9 100644
+--- a/raphael-solver/src/quality_upper_bound_solver/state.rs
++++ b/raphael-solver/src/quality_upper_bound_solver/state.rs
+@@ -25,7 +25,10 @@ impl ReducedState {
+         // The +5 extra durability is to account for the possibility of a 10-durability action being used at the end while at 5 durability, resulting in -5 durability.
+         // A final value of -10 durability isn't considered because the last action has to be a Progress-increasing action, and the only Progress action with more than 10 durability cost is Groundwork.
+         // However, Groundwork has its efficiency halved when there is not enough durability to cover the full cost, which makes CarefulSynthesis a better option.
+-        let mut refunded_durability = state.durability / 5 + 1;
++        // Durability that isn't a multiple of 5 (Sturdy, Waste Not + Sturdy, or a mid-craft state from
++        // the game) is rounded up, which keeps the bound an upper bound and never makes a state that
++        // can still act look final (a 10-durability action can still be used at 1 to 4 durability).
++        let mut refunded_durability = state.durability.div_ceil(5) + 1;
+ 
+         // Assume Manipulation effect can be used to its full potential (each tick restores 5 durability).
+         refunded_durability += u16::from(state.effects.manipulation());
+diff --git a/raphael-solver/src/utils/mod.rs b/raphael-solver/src/utils/mod.rs
+index 418b871..022e660 100644
+--- a/raphael-solver/src/utils/mod.rs
++++ b/raphael-solver/src/utils/mod.rs
+@@ -83,32 +83,32 @@ pub fn maximum_muscle_memory_utilization(settings: &Settings) -> u16 {
+     let mut state = SimulationState::new(settings);
+     let mut result = 0;
+     if settings.is_action_allowed::<BasicSynthesis>() {
+-        result = result.max(BasicSynthesis::progress_increase(&state, settings));
++        result = result.max(BasicSynthesis::progress_increase(&state, settings, Condition::Normal));
+     }
+     if settings.is_action_allowed::<CarefulSynthesis>() {
+-        result = result.max(CarefulSynthesis::progress_increase(&state, settings));
++        result = result.max(CarefulSynthesis::progress_increase(&state, settings, Condition::Normal));
+     }
+     if settings.is_action_allowed::<Groundwork>() {
+         // Prevent Groundwork efficiency from halving in very-low durability settings.
+         state.effects.set_trained_perfection_active(true);
+-        result = result.max(Groundwork::progress_increase(&state, settings));
++        result = result.max(Groundwork::progress_increase(&state, settings, Condition::Normal));
+     }
+     if settings.is_action_allowed::<PrudentSynthesis>() {
+-        result = result.max(PrudentSynthesis::progress_increase(&state, settings));
++        result = result.max(PrudentSynthesis::progress_increase(&state, settings, Condition::Normal));
+     }
+     if settings.is_action_allowed::<DelicateSynthesis>() {
+-        result = result.max(DelicateSynthesis::progress_increase(&state, settings));
++        result = result.max(DelicateSynthesis::progress_increase(&state, settings, Condition::Normal));
+     }
+     if settings.is_action_allowed::<HeartAndSoul>()
+         && settings.is_action_allowed::<IntensiveSynthesis>()
+     {
+-        result = result.max(IntensiveSynthesis::progress_increase(&state, settings));
++        result = result.max(IntensiveSynthesis::progress_increase(&state, settings, Condition::Normal));
+     }
+     if settings.stellar_steady_hand_charges != 0
+         && settings.is_action_allowed::<StellarSteadyHand>()
+         && settings.is_action_allowed::<RapidSynthesis>()
+     {
+-        result = result.max(RapidSynthesis::progress_increase(&state, settings));
++        result = result.max(RapidSynthesis::progress_increase(&state, settings, Condition::Normal));
+     }
+     result
+ }

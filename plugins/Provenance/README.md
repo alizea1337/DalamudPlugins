@@ -104,6 +104,18 @@ keeps it from sliding things around.
   Two-class missions on Sinus Ardorum (a miner, botanist or fisher gathers, the crafter makes) and Cosmic
   Fortunes (spending the planet's credits) are extras; Drone Modules can go on the shopping list. The
   gatherers' and fisher's own missions come later.
+  - *Cosmic tools*: raises the ticked classes' cosmic tools to the stage you pick. Each class gets a weight:
+    the highest goes first, classes of the same weight take turns. Missions are picked by the research they
+    pay that the next tool still needs (silver ones too, when they pay more of it), and the loop flies to
+    whichever open planet's missions pay it most. As soon as a tool has the research, the loop upgrades it at
+    Researchingway; the new tool only goes on when it beats the main hand in the class's gearset (research
+    comes in either way). Miner, Botanist and Fisher get their tools upgraded too; their own missions come
+    later.
+  - *Class score*: raises the ticked classes' cosmic class score to a target (500,000 earns a class its
+    title), on the missions that bring the most score an hour.
+  - For Cosmocredits, missions of class A and up that keep the gold count going count with its bonus.
+  - Material Miracle is used on crafts whose rotation alone doesn't reach full quality; each of its
+    conditions is then re-planned on from the game's numbers.
 - **Custom Deliveries** (*Expeditions*): the week's custom deliveries for crafted and gathered requests,
   planned, made and handed in. The page shows the deliveries left of the 12 a week and when they reset, the
   bonus requests, and each client's level, this week's requests and what the next level brings; a locked
@@ -255,8 +267,9 @@ shorter, with nothing left out: paste all of it. *Open on GitHub* next to it cop
 [bug report](https://github.com/alizea1337/DalamudPlugins/issues/new/choose) with the plugin and version filled in.
 
 Commands: `/prov`, `/prov start`, `/prov pause` (again to resume), `/prov stop`, `/prov bugreport`, `/prov tp <name>`,
-`/prov flag`, `/prov plan | browse | character | settings` to open a page (settings opens General), and
-`/prov import` to open the Teamcraft import on the Browse page.
+`/prov flag`, `/prov plan | browse | character | settings` to open a page (settings opens General),
+`/prov import` to open the Teamcraft import on the Browse page, and `/prov landing` to save where trips to the
+targeted NPC end (`/prov landing remove` forgets it, `/prov landing list` shows them).
 
 ## Planned
 
@@ -269,7 +282,7 @@ Commands: `/prov`, `/prov start`, `/prov pause` (again to resume), `/prov stop`,
 | M6 | Monster drops with a basic combo on a job you choose, chocobo companion (done) |
 | Scrips | Buying books and materials at scrip exchanges, earning scrips with collectables (done) |
 | Fishing | Rod fishing and spearfishing of its own, ported from AutoHook and GatherBuddy Reborn (done; since 0.8) |
-| Cosmic Exploration | Crafting missions (done; since 0.18), two-class missions and Cosmic Fortunes (done; since 0.19), then gathering missions with critical missions and red alerts, then fishing missions, then Master missions and token shopping, and orders buying cosmic items; later the cosmic tools (relic), Artifact Search, class levels and mech ops |
+| Cosmic Exploration | Crafting missions (done; since 0.18), two-class missions and Cosmic Fortunes (done; since 0.19), then gathering missions with critical missions and red alerts, then fishing missions, then Master missions and token shopping, and orders buying cosmic items; cosmic tools and class score for the crafters (done; since 0.26), the gatherers' and fisher's with their own missions; later Artifact Search, class levels and mech ops |
 | Custom Deliveries | The page with the week and every client (done; since 0.20), the run for crafted and gathered requests (done; since 0.21), then fish and spearfishing requests, a shopping list for scrips at the cap and a trip after the run; later making items ahead and a Levelling goal |
 | Tribes | The page and the run for the crafter and gatherer societies' dailies (done; since 0.22), the battle societies' dailies and the Ixal's dailies with a fight or a password (new; still being tested), then rank quests and the intersocietal quests by button, then a shopping list for the society shops |
 

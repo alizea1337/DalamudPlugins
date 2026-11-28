@@ -34,8 +34,9 @@ namespace Provenance.Run;
 /// been synced to your current level"): its numbers are read from the game and logged next to the sheet's, and the
 /// rotation is worked out for the game's when they differ.
 /// </param>
+/// <param name="MaterialMiracle">Material Miracle uses the Cosmic mission still lends (one per craft whose rotation doesn't reach full quality).</param>
 internal sealed record CraftJob(RecipeInfo Recipe, int Crafts, bool Hq, int? Quality = null, bool Cosmic = false, int SteadyHand = 0, bool UseConsumables = true,
-    bool LiveRecipe = false);
+    bool LiveRecipe = false, int MaterialMiracle = 0);
 
 /// <summary>
 /// Crafts a queue of recipes, one synthesis at a time: right job and gearset, repair, food and
@@ -180,7 +181,14 @@ internal sealed unsafe class Crafter
     /// <summary>Stellar Steady Hand used since <see cref="Begin"/>: a mission lends its uses for all its crafts together.</summary>
     public int SteadyHandUsed { get; private set; }
 
+    /// <summary>Material Miracle used since <see cref="Begin"/> (a mission lends its uses for all its crafts together).</summary>
+    public int MiracleUsed { get; private set; }
+
     private const uint StellarSteadyHand = 46843;
+    private const uint MaterialMiracle = 41269;
+    /// <summary>Material Miracle was used this craft, or isn't wanted (decided before its first step).</summary>
+    private bool miracleDecided;
+    private DateTime miracleWaitUntil;
     public List<(CraftJob Job, int Done, string? Skipped)> History { get; } = new();
 
     public bool Finished => step is Step.Finished or Step.Failed;
@@ -225,6 +233,7 @@ internal sealed unsafe class Crafter
         qualityNote = null;
         LastQuality = -1;
         SteadyHandUsed = 0;
+        MiracleUsed = 0;
         ForgetLive();
         Go(Step.NextRecipe);
     }
@@ -857,6 +866,8 @@ internal sealed unsafe class Crafter
             if (watch != null) WarmReplanner();
             differsSince = default;
             seenQuality = seenStep = -1;
+            miracleDecided = false;
+            miracleWaitUntil = default;
             DebugLog.Write("crafter", $"synthesis started: recipe {Current!.Recipe.RecipeId}, craft {doneThisJob + 1} of {Current.Crafts}, rotation {macro.Count} steps; "
                                       + (watch != null ? "reacting to Good and Excellent steps" : "not reacting: " + notWatching));
             Status = $"Crafting {plugin.Plans.Catalog!.ItemName(Current!.Recipe.ItemId)}";
@@ -947,6 +958,9 @@ internal sealed unsafe class Crafter
             windowChecked = true;
             CheckSynthesisWindow(synth);
         }
+
+        // Material Miracle before the first step, when the rotation doesn't reach full quality.
+        if (actionIndex == 0 && !fallback && !miracleDecided && !TryMiracle()) return;
 
         // Reacting to Good and Excellent steps: the game's numbers first, then maybe a change to the rest of the rotation.
         if (replanning != null && !ReplanArrived()) return;
@@ -1060,7 +1074,7 @@ internal sealed unsafe class Crafter
             // numbers hold as long as they matched the game's.
             var updated = seenStep != stepIndexBefore;
             var final = updated ? seenQuality : w.Active ? w.PredictedQuality : -1;
-            DebugLog.Write("crafter", $"reacted {w.GoodReactions}× on Good, {w.ExcellentReactions}× on Excellent ({w.Replans} re-planned); final quality {final} (window {seenQuality}{(updated ? "" : " from before the last action")}, "
+            DebugLog.Write("crafter", $"reacted {w.GoodReactions}× on Good, {w.ExcellentReactions}× on Excellent{(w.Miracle ? $", {w.MiracleReactions}× on Material Miracle's others" : "")} ({w.Replans} re-planned); final quality {final} (window {seenQuality}{(updated ? "" : " from before the last action")}, "
                                       + $"simulator {w.PredictedQuality}{(w.Active ? "" : ", stopped: " + w.Stopped)}), planned {rotationQuality}");
             if (ConditionReaction.Summary(w.GoodReactions, w.ExcellentReactions, final, rotationQuality, w.Replans) is { } reacted) log(reacted, false);
         }
@@ -1112,7 +1126,8 @@ internal sealed unsafe class Crafter
         var job = Current!;
         why = "";
         if (!plugin.Config.Crafting.ReactToConditions) { why = "turned off"; return false; }
-        if (job.Cosmic || job.SteadyHand > 0) { why = "a Cosmic Exploration mission"; return false; }
+        if (job.SteadyHand > 0) { why = "a mission lending Stellar Steady Hand"; return false; }
+        if (job.Cosmic && job.MaterialMiracle == 0) { why = "a Cosmic Exploration mission"; return false; }
         if ((job.Quality ?? (job.Hq ? -1 : 0)) == 0) { why = "no quality wanted"; return false; }
         if (!CraftActions.NormalConditions(job.Recipe.RecipeId)) { why = "an expert recipe, or one with other conditions"; return false; }
         if (planned is not { Simulable: true } solution || !solution.Actions.SequenceEqual(macro))
@@ -1121,6 +1136,53 @@ internal sealed unsafe class Crafter
             return false;
         }
         return true;
+    }
+
+    /// <summary>
+    /// Material Miracle (Cosmic Exploration): a good condition every step for 45 seconds. Used before a craft's first step
+    /// only when its rotation falls short of full quality (crafts that already get there stay as they are), the mission
+    /// still lends a use, the step watch follows the craft and the re-planner is ready, so every one of its conditions is
+    /// re-planned on from the game's real numbers. False while waiting for the re-planner (a few seconds at most).
+    /// </summary>
+    private bool TryMiracle()
+    {
+        var job = Current!;
+        // Not wanted: no use left, or the rotation reaches full quality without it.
+        if (job.MaterialMiracle <= MiracleUsed || planned is not { } p || rotationQuality < 0 || rotationQuality >= p.MaxQuality)
+        {
+            miracleDecided = true;
+            return true;
+        }
+        var skip = watch is not { Active: true } ? "the step watch isn't following this craft"
+            : serveKey == null ? "the re-planner isn't set up for this rotation" : null;
+        if (skip == null && raphael.Server.NotReady(serveKey!) != null)
+        {
+            if (miracleWaitUntil == default) miracleWaitUntil = DateTime.UtcNow.AddSeconds(5);
+            if (DateTime.UtcNow < miracleWaitUntil) { Wait(0.1); return false; }
+            skip = "the re-planner wasn't ready in time";
+        }
+        miracleDecided = true;
+        if (skip != null)
+        {
+            DebugLog.Write("crafter", $"Material Miracle not used: {skip} (rotation quality {rotationQuality} of {p.MaxQuality})");
+            return true;
+        }
+        if (!GameState.CanUse(ActionType.Action, MaterialMiracle))
+        {
+            DebugLog.Write("crafter", $"Material Miracle not used: the game says {GameState.ActionStatus(ActionType.Action, MaterialMiracle)}");
+            return true;
+        }
+        if (!GameState.Use(ActionType.Action, MaterialMiracle))
+        {
+            DebugLog.Write("crafter", "Material Miracle not used: the game didn't take it");
+            return true;
+        }
+        MiracleUsed++;
+        watch!.Miracle = true;
+        DebugLog.Write("crafter", $"Material Miracle used ({MiracleUsed} of {job.MaterialMiracle}): rotation quality {rotationQuality} of {p.MaxQuality}; re-planning on its conditions");
+        log($"Used Material Miracle: the rotation alone reaches {rotationQuality:N0} of {p.MaxQuality:N0} quality.", false);
+        Wait(1);
+        return false;
     }
 
     /// <summary>

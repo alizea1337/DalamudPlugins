@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using System.Text.Json;
 using Lumina.Excel.Sheets;
 using Provenance.Core.Cosmic;
 
@@ -19,7 +20,9 @@ internal sealed record CosmicShopItem(uint ShopId, int Index, uint ItemId, strin
 }
 
 /// <summary>An NPC on a planet the loop walks to.</summary>
-internal sealed record CosmicNpc(uint Id, uint Territory, Vector3 Position);
+/// <param name="Stand">Where a player stands to talk to it, when it's behind a counter with no floor at its own feet
+/// (walking to the NPC itself would end on whatever floor is nearest, a balcony above it for one).</param>
+internal sealed record CosmicNpc(uint Id, uint Territory, Vector3 Position, Vector3? Stand = null);
 
 /// <summary>
 /// Cosmic Exploration from the game data: the stellar missions with their recipes, supplies and rewards, the
@@ -65,6 +68,28 @@ internal sealed class CosmicData
     /// <summary>Every NPC id Orbitingway has (Sinus Ardorum swaps hers as it's built up).</summary>
     public static readonly HashSet<uint> FortuneIds = new() { 1052590, 1052602, 1052611, 1052612, 1052642, 1052652, 1056826 };
 
+    /// <summary>Researchingway, who upgrades cosmic tools for the research data (one per planet).</summary>
+    public static CosmicNpc Researcher(Planet p) => p switch
+    {
+        Planet.SinusArdorum => new CosmicNpc(1052605, 1237, new Vector3(-18.9f, 2.2f, 18.8f), new Vector3(-16.0f, 1.7f, 16.1f)),
+        Planet.Phaenna => new CosmicNpc(1052629, 1291, new Vector3(321.2f, 53.2f, -401.2f), new Vector3(323.9f, 52.7f, -404.1f)),
+        Planet.Oizys => new CosmicNpc(1052647, 1310, new Vector3(-202.3f, 1.2f, 122.0f), new Vector3(-199.1f, 0.5f, 122.0f)),
+        _ => new CosmicNpc(1056821, 1319, new Vector3(291.0f, 206.2f, 402.6f), new Vector3(291.1f, 205.6f, 399.6f)),
+    };
+
+    /// <summary>Every NPC id Researchingway has (found by his name, so a planet's later phases count too).</summary>
+    public HashSet<uint> ResearcherIds { get; } = new();
+
+    /// <summary>The research each tool stage needs (the same for every class); null when it couldn't be read.</summary>
+    public ToolTable? Tools { get; private set; }
+
+    /// <summary>Per class (8 … 18), the item of each tool stage (index = stage).</summary>
+    private readonly Dictionary<uint, uint[]> toolItems = new();
+
+    /// <summary>The item of a class's tool at a stage, or 0.</summary>
+    public uint ToolItem(uint classJob, int stage)
+        => toolItems.TryGetValue(classJob, out var items) && stage >= 0 && stage < items.Length ? items[stage] : 0;
+
     private readonly Dictionary<uint, CosmicMission> missions = new();
     private readonly Dictionary<(Planet, uint), List<CosmicMission>> byClass = new();
 
@@ -106,8 +131,9 @@ internal sealed class CosmicData
         var d = new CosmicData();
         try
         {
-            d.IndexMissions();
+            d.IndexMissions(LoadScores());
             d.IndexShop();
+            d.IndexTools();
         }
         catch (Exception e)
         {
@@ -116,7 +142,30 @@ internal sealed class CosmicData
         return d;
     }
 
-    private void IndexMissions()
+    /// <summary>Class score per mission at bronze, from the shipped table (measured runs; the game data doesn't say).</summary>
+    private static Dictionary<uint, int> LoadScores()
+    {
+        var scores = new Dictionary<uint, int>();
+        try
+        {
+            using var stream = typeof(CosmicData).Assembly.GetManifestResourceStream("Provenance.Resources.cosmicscores.json");
+            if (stream == null)
+            {
+                Services.Log.Warning("cosmicscores.json is missing from the plugin; the class score goal only knows what runs measure");
+                return scores;
+            }
+            using var doc = JsonDocument.Parse(stream);
+            foreach (var e in doc.RootElement.GetProperty("scores").EnumerateObject())
+                if (uint.TryParse(e.Name, out var id)) scores[id] = e.Value.GetInt32();
+        }
+        catch (Exception e)
+        {
+            Services.Log.Warning(e, "Couldn't read cosmicscores.json");
+        }
+        return scores;
+    }
+
+    private void IndexMissions(IReadOnlyDictionary<uint, int> scores)
     {
         var recipes = Services.Data.GetExcelSheet<Recipe>();
         foreach (var row in Services.Data.GetExcelSheet<WKSMissionUnit>())
@@ -190,7 +239,11 @@ internal sealed class CosmicData
 
             var reward = row.MissionReward.ValueNullable is { } rw
                 ? new MissionReward(rw.CosmoCredits, rw.PlanetCredits, rw.BaseDronebits, rw.Item.RowId, rw.Item.RowId != 0 ? rw.ItemCount : 0)
+                {
+                    Research = Research(rw),
+                }
                 : new MissionReward(0, 0, 0);
+            reward = reward with { Score = scores.GetValueOrDefault(row.RowId) };
 
             var mission = new CosmicMission(row.RowId, name, Planets.OfMission(row.RowId), first - 1, second,
                 (MissionRank)Math.Clamp((int)row.LevelGroup, 1, 6), kinds, row.MissionTime, (int)row.SilverStarRequirement,
@@ -200,6 +253,44 @@ internal sealed class CosmicData
             if (second != 0) Note(mission.Planet, second, mission);
         }
         Services.Log.Information("Cosmic Exploration: {Missions} missions, {Crafts} of them crafting", missions.Count, missions.Values.Count(m => m.IsCraft));
+    }
+
+    /// <summary>The research a mission pays: up to three entries, each a class's tool (rows 1 to 11 = job 8 to 18), a type and an amount.</summary>
+    private static IReadOnlyList<ResearchGain> Research(WKSMissionReward rw)
+    {
+        var gains = new List<ResearchGain>(3);
+        for (var i = 0; i < rw.Tool.Count && i < rw.TypeIndex.Count && i < rw.ResearchReward.Count; i++)
+        {
+            var tool = rw.Tool[i].RowId;
+            if (tool is < 1 or > 11 || rw.TypeIndex[i] is < 1 or > CosmicTools.Types || rw.ResearchReward[i] == 0) continue;
+            gains.Add(new ResearchGain(tool + 7, rw.TypeIndex[i], rw.ResearchReward[i]));
+        }
+        return gains.Count == 0 ? Array.Empty<ResearchGain>() : gains;
+    }
+
+    /// <summary>The tool stages: what each needs (one table for every class), each class's tool items, and Researchingway's ids.</summary>
+    private void IndexTools()
+    {
+        var classes = Services.Data.GetExcelSheet<WKSCosmoToolClass>();
+        foreach (var row in classes)
+        {
+            if (row.RowId is < 1 or > 11) continue;
+            toolItems[row.RowId + 7] = row.Stages.Select(st => st.Item.RowId).ToArray();
+            if (Tools == null && row.DataAmount.ValueNullable is { } amount)
+            {
+                var required = amount.Stages.Select(st => st.RequiredAmount.Take(CosmicTools.Types).Select(v => (int)v).ToArray()).ToArray();
+                var max = amount.Stages.Select(st => st.MaxAmount.Take(CosmicTools.Types).Select(v => (int)v).ToArray()).ToArray();
+                Tools = new ToolTable(required, max);
+            }
+        }
+        // Researchingway by name: each planet's own, and any later phase's.
+        var residents = Services.Data.GetExcelSheet<ENpcResident>();
+        var name = residents.GetRowOrDefault(Researcher(Planet.SinusArdorum).Id)?.Singular.ExtractText() ?? "";
+        foreach (var p in Planets.All) ResearcherIds.Add(Researcher(p).Id);
+        if (name.Length > 0)
+            foreach (var r in residents)
+                if (r.Singular.ExtractText() == name) ResearcherIds.Add(r.RowId);
+        Services.Log.Information("Cosmic tools: {Stages} stages, {Classes} classes, Researchingway ids {Ids}", Tools?.Stages ?? 0, toolItems.Count, ResearcherIds.Count);
     }
 
     private void Note(Planet planet, uint classJob, CosmicMission mission)

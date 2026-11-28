@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.26.0
+
+- Cosmic Exploration: two new goals.
+  - *Cosmic tools* raises the ticked classes' cosmic tools to the stage you pick. Each class has a weight (the
+    highest goes first, the same weight takes turns). The loop takes the missions that pay the most research
+    the next tool still needs (silver ones too when they pay more of it), flies to the planet whose missions
+    pay it best, and upgrades the tool at Researchingway as soon as the research is there. The new tool only
+    goes on when it beats your main hand; research comes in either way. Miner, Botanist and Fisher get their
+    tools upgraded too.
+  - *Class score* raises the ticked classes' cosmic class score to a target (500,000 by default).
+  - The page lists every class with its tool, a bar per research type towards the next stage (or its class
+    score), its weight, and where it stands in the order.
+- Cosmic Exploration, Cosmocredits: missions of class A and up that keep the gold count going count with its
+  bonus, and missions that would end it count that much less.
+- Cosmic Exploration: Material Miracle is used on crafts whose rotation alone doesn't reach full quality, and
+  every condition it brings is re-planned on. Missions that reach gold that way count as gold from then on.
+- `/prov landing`: target an NPC and stand where trips to it should end; from then on they end there.
+  `/prov landing remove` forgets it, `/prov landing list` shows them.
+- Travel: a target on a raised floor (a hut, a platform) is reached by the floor at its height, round by the
+  stairs, instead of pushing into the wall below it; when no way up is found and it's close, the item is used
+  from there. Landing gives up sooner when it can't come down.
+
 ## 0.25.6
 
 - A boxed P in the server info bar (top right, next to the clocks) opens and closes Provenance with a click.

@@ -18,7 +18,10 @@ namespace Provenance.Run.Cosmic;
 /// </summary>
 internal sealed unsafe class CosmicRun
 {
-    private enum Step { Idle, Travel, Choose, SwitchJob, OpenBoard, ReadBoard, Accept, Gather, Craft, Report, Buy, Fortunes, Home, Finished }
+    private enum Step { Idle, Travel, Choose, SwitchJob, OpenBoard, ReadBoard, Accept, Gather, Craft, Report, Buy, Fortunes, Upgrade, Home, Finished }
+
+    /// <summary>For the tool and score goals: missions taken in a row only to bring new ones onto a class's board, before it rests.</summary>
+    private const int MaxFillers = 3;
 
     /// <summary>A two-class mission starts another round only with this much of its time left (gathering, then crafting).</summary>
     private const int RoundSeconds = 300;
@@ -27,6 +30,9 @@ internal sealed unsafe class CosmicRun
     private int extraCrafts;
     /// <summary>Stellar Steady Hand uses the mission still has (it lends them for all its crafts together).</summary>
     private int steadyHandLeft;
+    /// <summary>Material Miracle uses the mission still has, and whether any was used on it (its record notes runs with it apart).</summary>
+    private int miracleLeft;
+    private bool miracleUsed;
 
     /// <summary>At most this many rounds of a two-class mission.</summary>
     private const int MaxRounds = 2 * CosmicPlanner.TwoClassRounds;
@@ -44,6 +50,21 @@ internal sealed unsafe class CosmicRun
     private readonly BookBuyer buyer;
     private readonly FortuneDrawer fortunes;
     private readonly CosmicGatherer gatherer;
+    private readonly ToolUpgrade upgrade;
+    /// <summary>Per class: missions taken in a row that brought nothing the goal needs (only new ones onto the board).</summary>
+    private readonly Dictionary<uint, int> fillers = new();
+    /// <summary>The mission under way was taken only to bring new ones onto the board.</summary>
+    private bool filler;
+    /// <summary>The class's tool and score when the mission was taken, to see what it brought; and when the report's numbers are read.</summary>
+    private ToolProgress? toolBefore;
+    private long scoreBefore = -1;
+    private DateTime measureAt;
+    /// <summary>When the run started waiting for the tools' research to show.</summary>
+    private DateTime researchSince;
+    /// <summary>The gold count when the mission was taken (-1: unknown), so what it paid can be noted without the count's bonus.</summary>
+    private int streakBefore = -1;
+    /// <summary>The planet the trip under way goes to (a paused trip starts again for it).</summary>
+    private Planet? tripTo;
     /// <summary>The trip to the "After the order" place, when that's set to follow the loop too.</summary>
     private readonly Homecoming home;
     /// <summary>Where the loop was started from (for "Where it started").</summary>
@@ -97,6 +118,7 @@ internal sealed unsafe class CosmicRun
         buyer = new BookBuyer(plugin, Log);
         fortunes = new FortuneDrawer(Log);
         gatherer = new CosmicGatherer(plugin, Log);
+        upgrade = new ToolUpgrade(Log);
         home = new Homecoming(plugin, Log);
     }
 
@@ -127,6 +149,7 @@ internal sealed unsafe class CosmicRun
         buyer.Cancel();
         fortunes.Cancel();
         gatherer.Cancel();
+        upgrade.Cancel();
         if (step == Step.Home) home.Cancel();
         Paused = true;
         Status = "Paused";
@@ -145,13 +168,16 @@ internal sealed unsafe class CosmicRun
         switch (step)
         {
             case Step.Travel:
-                if (CosmicPlanner.TargetPlanet(Settings) is { } planet) trip.Begin(planet);
+                if ((tripTo ?? CosmicPlanner.TargetPlanet(Settings)) is { } planet) BeginTrip(planet);
                 break;
             case Step.Gather:
                 if (Mission is { } m) StartRound2(m);
                 break;
             case Step.Home:
                 if (!home.Begin(plugin.Config.AfterOrder, startedFrom)) { var r = finishAfterHome ?? "Done."; finishAfterHome = null; Finish(r, false); }
+                break;
+            case Step.Upgrade:
+                Go(Step.Choose, 0.5);
                 break;
             case Step.Fortunes:
             case Step.Buy:
@@ -186,7 +212,10 @@ internal sealed unsafe class CosmicRun
         if (!Services.ClientState.IsLoggedIn || Services.Objects.LocalPlayer == null) return "Log in first.";
         if (!Vnav.Available) return "vnavmesh isn't loaded; it walks to the aetheryte, Cruisingway and the trader.";
         if (Data == null) return "Still reading the game data.";
-        if (!Settings.Classes.Any(c => c is >= 8 and <= 15)) return "Tick at least one crafter to work with.";
+        if (!Settings.Classes.Any(c => c is >= 8 and <= 15))
+            return CosmicPlanner.ByClass(Settings.Goal)
+                ? "Tick at least one crafter: Miner, Botanist and Fisher missions come in a later version."
+                : "Tick at least one crafter to work with.";
         if (CosmicPlanner.TargetPlanet(Settings) is not { } planet)
             return $"Cosmic Exploration isn't open yet: it starts with the quest \"{Integrations.Cosmic.UnlockQuestName(Planet.SinusArdorum)}\".";
         if (!Integrations.Cosmic.Unlocked(planet)) return $"{planet.Name()} isn't open yet: it opens with the quest \"{Integrations.Cosmic.UnlockQuestName(planet)}\".";
@@ -198,9 +227,14 @@ internal sealed unsafe class CosmicRun
         log.Clear();
         saidOnce.Clear();
         emptyBoards.Clear();
+        fillers.Clear();
+        plugin.CosmicPlanner.ClearRunState();
+        researchSince = default;
+        ResetMeasure();
         DebugLog.BeginSession("cosmic");
         DebugLog.Write("cosmic", $"planet {planet}, classes {string.Join("/", Settings.Classes)}, goal {Settings.Goal} {Settings.CreditsTarget}, time limit {Settings.TimeLimitMinutes}, "
                                  + $"extras {Settings.Extras}, no EX {Settings.NoExMissions}, shopping {Settings.Shopping.Count}, consumables {Settings.UseConsumables}, credits {Integrations.Cosmic.Credits}");
+        if (CosmicPlanner.ByClass(Settings.Goal)) LogTools();
         Problem = null;
         Missions = Golds = 0;
         spent = 0;
@@ -211,8 +245,10 @@ internal sealed unsafe class CosmicRun
         finishAfterHome = null;
         creditsAtStart = Integrations.Cosmic.Credits;
         stopAfterCraft = false;
+        // The tool and score goals pick their planet once the run is on one: start from where you are.
+        if (CosmicPlanner.ByClass(Settings.Goal) && Integrations.Cosmic.CurrentPlanet is { } here) planet = here;
         Log($"Started on {planet.Name()}: {GoalText()}.", false);
-        trip.Begin(planet);
+        BeginTrip(planet);
         Go(Step.Travel);
         return null;
     }
@@ -264,7 +300,9 @@ internal sealed unsafe class CosmicRun
         buyer.Cancel();
         fortunes.Cancel();
         gatherer.Cancel();
+        upgrade.Cancel();
         afterSwitch = null;
+        plugin.CosmicPlanner.ClearRunState();
         Integrations.Cosmic.CloseBoard();
         Interact.Close("WKSRecipeNotebook");
         if (problem) Problem = reason;
@@ -303,6 +341,7 @@ internal sealed unsafe class CosmicRun
                 case Step.Report: Report(); break;
                 case Step.Buy: TickBuy(); break;
                 case Step.Fortunes: TickFortunes(); break;
+                case Step.Upgrade: TickUpgrade(); break;
                 case Step.Home: TickHome(); break;
             }
         }
@@ -341,6 +380,8 @@ internal sealed unsafe class CosmicRun
                 missionStarted = DateTime.UtcNow;
                 creditsBefore = Integrations.Cosmic.Credits;
                 reportSent = false;
+                ResetMeasure();
+                LendMiracle(tc);
                 Log($"Carrying on with \"{tc.Name}\", already under way.", false);
                 StartRound(tc);
                 return;
@@ -351,6 +392,8 @@ internal sealed unsafe class CosmicRun
                 Mission = m;
                 expected = Tier.Bronze;
                 resumed = true;
+                ResetMeasure();
+                LendMiracle(m);
                 Log($"Carrying on with \"{m.Name}\", already under way.", false);
                 if (GameState.CurrentJob != classJob) { EquipFor(classJob); return; }
                 BeginCraft(m);
@@ -438,6 +481,8 @@ internal sealed unsafe class CosmicRun
             }
         }
 
+        if (CosmicPlanner.ByClass(Settings.Goal) && ChooseByClass()) return;
+
         var plan = plugin.CosmicPlanner.Plan(fresh: true);
         var usable = plan.Classes.Where(c => c.Problem == null && c.Ranking.Best != null).Select(c => c.ClassJob).ToList();
         if (usable.Count > 0) replans = 0;
@@ -453,6 +498,17 @@ internal sealed unsafe class CosmicRun
                 }
                 Status = "Working out rotations";
                 Wait(1);
+                return;
+            }
+            // The tool and score goals: this class reaches nothing here with its gear; another planet for it, else another class.
+            if (CosmicPlanner.ByClass(Settings.Goal) && plan.Focus is { } stuck && plan.Planet is { } there)
+            {
+                // The score goal stays on its planet, so that class rests (another class goes on, or the run ends with why).
+                if (Settings.Goal == CosmicGoal.Tools) plugin.CosmicPlanner.Avoid.Add((stuck, there));
+                else plugin.CosmicPlanner.Resting[stuck] = "none of its missions here reaches silver with its gear; it gets another look after another class's mission";
+                Log($"{CosmicPlanner.JobName(stuck)}: none of the missions that bring what it needs on {there.Name()} reaches silver with its gear; "
+                    + (Settings.Goal == CosmicGoal.Tools ? "looking elsewhere." : "resting it."), false);
+                Go(Step.Choose, 0.5);
                 return;
             }
             Finish(why.Length > 0 ? why : "None of the ticked crafters can take a mission.", true);
@@ -542,9 +598,31 @@ internal sealed unsafe class CosmicRun
         if (job == null) { Finish($"{CosmicPlanner.JobName(classJob)}'s stats aren't known. Check your character on the Character page.", true); return; }
         var candidates = offered.Distinct().Select(data.Mission).OfType<CosmicMission>().Where(m => m.IsCraft && m.ClassJob == classJob && Allowed(m)).ToList();
         var consumables = CosmicPlanner.InUse(plugin);
-        var ranking = CosmicPicker.Rank(candidates,
-            m => m.Is(MissionKind.TwoClass) ? plugin.CosmicPlanner.JudgeTwoClass(m) : plugin.CosmicPlanner.Judge(m, job.Level, job.Stats, job.Manipulation, consumables),
-            plugin.CosmicPlanner.Record);
+        var byClass = CosmicPlanner.ByClass(Settings.Goal);
+        var worth = plugin.CosmicPlanner.Worth(Settings, data, classJob, candidates);
+        Judgement? JudgeOne(CosmicMission m)
+            => m.Is(MissionKind.TwoClass) ? plugin.CosmicPlanner.JudgeTwoClass(m) : plugin.CosmicPlanner.Judge(m, job.Level, job.Stats, job.Manipulation, consumables);
+        var useful = !byClass || worth == null ? candidates : candidates.Where(m => worth(m, Tier.Gold, plugin.CosmicPlanner.Record(m.Id)) > 0).ToList();
+        var ranking = CosmicPicker.Rank(useful, JudgeOne, plugin.CosmicPlanner.Record, worth, silverToo: byClass);
+        // Nothing on the board brings what the goal needs: the quickest mission it golds brings new ones (no abandoning, so
+        // the gold streak holds), a few times; then the class rests and another one goes on.
+        filler = false;
+        if (byClass && ranking.Best == null && !ranking.Skipped.Any(x => x.Reason == CosmicPlanner.StillWorking))
+        {
+            if (fillers.GetValueOrDefault(classJob) >= MaxFillers)
+            {
+                plugin.CosmicPlanner.Resting[classJob] = "its board has had nothing it needs for a while; it gets another look after another class's mission";
+                Log($"{CosmicPlanner.JobName(classJob)}: the board still has nothing it needs; resting it until another class has done a mission.", false);
+                Go(Step.Choose, 0.5);
+                return;
+            }
+            var quick = CosmicPicker.Rank(candidates, JudgeOne, plugin.CosmicPlanner.Record, (_, _, _) => 1);
+            if (quick.Best != null)
+            {
+                ranking = quick;
+                filler = true;
+            }
+        }
         // Every offered mission judged before picking, so a better one still being worked out isn't passed over; after
         // a minute the best of those judged, and with none judged at all, more waiting (up to five minutes).
         var solving = ranking.Skipped.Count(x => x.Reason == CosmicPlanner.StillWorking);
@@ -564,12 +642,25 @@ internal sealed unsafe class CosmicRun
                                  + "; skipped: " + string.Join("; ", ranking.Skipped.Take(6).Select(x => $"{x.Mission.Id} {x.Reason}")));
         if (ranking.Best is not { } best)
         {
+            if (byClass)
+            {
+                plugin.CosmicPlanner.Resting[classJob] = "nothing on its board reaches silver with its gear right now; it gets another look after another class's mission";
+                Log($"{CosmicPlanner.JobName(classJob)}: nothing on the board it reliably reaches silver on with this gear; resting it for now.", false);
+                Go(Step.Choose, 0.5);
+                return;
+            }
             Log($"{CosmicPlanner.JobName(classJob)}: nothing on the board it reliably reaches silver on with this gear; trying another crafter.", false);
             emptyBoards.Add(classJob);
             classIndex = 0;
             Go(Step.Choose, 0.5);
             return;
         }
+        if (filler)
+        {
+            fillers[classJob] = fillers.GetValueOrDefault(classJob) + 1;
+            Log($"{CosmicPlanner.JobName(classJob)}: nothing on the board brings what it needs; taking the quickest mission to bring new ones.", false);
+        }
+        else if (byClass) fillers[classJob] = 0;
         Mission = best.Mission;
         expected = best.Judgement.Tier;
         Status = $"Taking {best.Mission.Label}";
@@ -594,6 +685,11 @@ internal sealed unsafe class CosmicRun
         if (Integrations.Cosmic.ActiveMission == m.Id)
         {
             Integrations.Cosmic.CloseBoard();
+            toolBefore = CosmicResearch.Tool(m.ClassJob);
+            scoreBefore = CosmicResearch.Score(m.ClassJob);
+            measureAt = default;
+            streakBefore = Integrations.Cosmic.GoldStreak;
+            LendMiracle(m);
             Log($"Took {m.Label} (expecting {expected.ToString().ToLowerInvariant()}).", false);
             if (m.Is(MissionKind.TwoClass))
             {
@@ -626,6 +722,8 @@ internal sealed unsafe class CosmicRun
             if (crafts[i] <= 0 || (catalog.CosmicRecipe(m.Steps[i].RecipeId) ?? catalog.Recipe(m.Steps[i].RecipeId)) is not { } recipe) continue;
             jobs.Add(new CraftJob(recipe, crafts[i], true, null, Cosmic: true,
                 SteadyHand: m.Action == StellarAction.SteadyHand ? m.ActionCharges : 0, UseConsumables: Settings.UseConsumables));
+        // Material Miracle: what the mission still lends, for all its crafts together (set when it was taken).
+        jobs = jobs.Select(j => j with { MaterialMiracle = miracleLeft }).ToList();
         }
         if (jobs.Count == 0) { Finish($"The recipes of \"{m.Name}\" weren't found.", true); return; }
         if (!m.Is(MissionKind.TwoClass))
@@ -669,6 +767,8 @@ internal sealed unsafe class CosmicRun
             return;
         }
         steadyHandLeft = Math.Max(0, steadyHandLeft - crafter.SteadyHandUsed);
+        if (crafter.MiracleUsed > 0) miracleUsed = true;
+        miracleLeft = Math.Max(0, miracleLeft - crafter.MiracleUsed);
         // Short of gold with supplies left: one more of the final item (score adds up per item), while it still adds.
         if (Mission is { } more && !more.Is(MissionKind.TwoClass) && Integrations.Cosmic.ActiveMission == more.Id && Integrations.Cosmic.Rank < Tier.Gold)
         {
@@ -719,7 +819,8 @@ internal sealed unsafe class CosmicRun
         var jobs = new List<CraftJob>();
         for (var i = 0; i < m.Steps.Count; i++)
             if (crafts[i] > 0 && (catalog.CosmicRecipe(m.Steps[i].RecipeId) ?? catalog.Recipe(m.Steps[i].RecipeId)) is { } recipe)
-                jobs.Add(new CraftJob(recipe, crafts[i], true, null, Cosmic: true, SteadyHand: steadyHandLeft, UseConsumables: Settings.UseConsumables));
+                jobs.Add(new CraftJob(recipe, crafts[i], true, null, Cosmic: true, SteadyHand: steadyHandLeft, UseConsumables: Settings.UseConsumables,
+                    MaterialMiracle: miracleLeft));
         return jobs;
     }
 
@@ -774,27 +875,43 @@ internal sealed unsafe class CosmicRun
             {
                 // Gone before the loop reported it (its time ran out, or it was ended by hand): nothing to note.
                 Log($"\"{m.Name}\" ended before it was reported.", true);
+                ResetMeasure();
                 Mission = null;
                 resumed = craftFailed = false;
                 Go(Step.Choose, 1.5);
                 return;
             }
-            // Reported: note what it came to.
+            // Reported: the class's research and score are read a moment later, once the game has counted them.
+            if (measureAt == default) { measureAt = DateTime.UtcNow.AddSeconds(1.5); Wait(1.5); return; }
             var gained = Integrations.Cosmic.Credits - creditsBefore;
+            var (research, scoreGained) = Brought(m);
             var seconds = (DateTime.UtcNow - missionStarted).TotalSeconds;
             var tier = reportedTier;
             if (!resumed)
             {
                 if (!Settings.Records.TryGetValue(m.Id, out var record)) Settings.Records[m.Id] = record = new MissionRecord();
-                record.Add(tier, Math.Max(0, gained), seconds, craftFailed ? 0 : crafter.LastQuality);
+                // Noted without the gold count's bonus, which depends on the golds before it, not on the mission.
+                var bonus = tier == Tier.Gold && CosmicPicker.KeepsStreak(m.Rank) && streakBefore >= 0 ? CosmicPicker.StreakBonus(streakBefore % 6 + 1) : 0;
+                if (bonus > 0) DebugLog.Write("cosmic", $"gold count {streakBefore} -> {Integrations.Cosmic.GoldStreak}: +{bonus:P0} on {gained} Cosmocredits, noted as {gained / (1 + bonus):0}");
+                // With Material Miracle the tier says what the rotation and its conditions came to together: noted apart.
+                var quality = craftFailed ? 0 : crafter.LastQuality;
+                record.Add(tier, (int)Math.Round(Math.Max(0, gained) / (1 + bonus)), seconds, miracleUsed ? 0 : quality, scoreGained);
+                if (miracleUsed) record.AddMiracle(tier, quality);
             }
             resumed = craftFailed = false;
             Missions++;
             if (tier == Tier.Gold) Golds++;
             var note = tier < expected ? $" (expected {expected.ToString().ToLowerInvariant()}; noted for next time)" : "";
-            Log($"{tier}: {m.Label}, +{Math.Max(0, gained):N0} Cosmocredits in {seconds / 60:0.0} min{note}.", tier < expected);
+            Log($"{tier}: {m.Label}, +{Math.Max(0, gained):N0} Cosmocredits{research}{(scoreGained is > 0 ? $", +{scoreGained:N0} class score" : "")} in {seconds / 60:0.0} min{note}.", tier < expected);
             plugin.Config.Save();
             emptyBoards.Clear();
+            // Another class did a mission: the ones resting get another look, with their boards' fillers counted afresh.
+            foreach (var c in plugin.CosmicPlanner.Resting.Keys.Where(c => c != m.ClassJob).ToList())
+            {
+                plugin.CosmicPlanner.Resting.Remove(c);
+                fillers[c] = 0;
+            }
+            measureAt = default;
             Mission = null;
             if (stopAfterCraft) { Finish("Stopped.", false); return; }
             Go(Step.Choose, 1.5);
@@ -1010,8 +1127,183 @@ internal sealed unsafe class CosmicRun
     {
         CosmicGoal.Cosmocredits => $"up to {Settings.CreditsTarget:N0} Cosmocredits",
         CosmicGoal.ShoppingList => "the shopping list",
+        CosmicGoal.Tools => $"cosmic tools up to {ToolName(Settings.ToolTarget)}",
+        CosmicGoal.ClassScore => $"class score up to {Settings.ScoreTarget:N0}",
         _ => "until stopped",
     } + (Settings.TimeLimitMinutes > 0 ? $", for at most {Settings.TimeLimitMinutes} minutes" : "");
+
+    /// <summary>A stage's name as players know it, the same for every class ("v0.4", "Cosmic v1.2", "Stellar", "of Stars").</summary>
+    public static string ToolName(int stage) => stage switch
+    {
+        <= 7 => $"v0.{stage + 1}",
+        8 => "Cosmic",
+        <= 12 => $"Cosmic v1.{stage - 8}",
+        13 => "Stellar",
+        <= 15 => $"Stellar v1.{stage - 13}",
+        16 => "Hyper",
+        <= 18 => $"Hyper v1.{stage - 16}",
+        _ => "of Stars",
+    };
+
+    /// <summary>
+    /// The tool and class score goals before the board: wait for the tools' numbers, upgrade any ticked class's tool
+    /// that has the research, stop at the goal, then the class and the planet the planner picked (flying there when
+    /// it's another). True when it took the step; false: the class is picked and the board comes next.
+    /// </summary>
+    private bool ChooseByClass()
+    {
+        var data = Data!;
+        var tools = Settings.Goal == CosmicGoal.Tools;
+        var known = tools ? CosmicResearch.Loaded : Settings.Classes.Any(c => c is >= 8 and <= 18 && CosmicResearch.Score(c) >= 0);
+        if (!known)
+        {
+            if (researchSince == default) researchSince = DateTime.UtcNow;
+            if (DateTime.UtcNow - researchSince > TimeSpan.FromSeconds(20))
+            {
+                Finish(tools
+                    ? "The cosmic tools' research didn't show. Open the Cosmic Research window once (on the planet's panel), then start again."
+                    : "The class scores didn't show. Open the Class Tracker once (on the planet's panel), then start again.", true);
+                return true;
+            }
+            Status = tools ? "Reading the cosmic tools" : "Reading the class scores";
+            Wait(1);
+            return true;
+        }
+        researchSince = default;
+
+        if (Settings.Goal == CosmicGoal.Tools && data.Tools is { } table)
+        {
+            var target = Math.Clamp(Settings.ToolTarget, 0, CosmicTools.FinalStage);
+            foreach (var c in Settings.Classes.Where(c => c is >= 8 and <= 18).Distinct().OrderByDescending(Settings.Weight))
+            {
+                if (plugin.CosmicPlanner.Barred.ContainsKey(c) || CosmicResearch.Tool(c) is not { } tool || tool.Held >= target || !CosmicTools.Ready(tool, table)) continue;
+                var name = CosmicPlanner.JobName(c);
+                if (!Settings.UpgradeTools)
+                {
+                    FinishAfterFortunes($"{name}'s tool has all the research for its next stage. Upgrade it at Researchingway, then start again.");
+                    return true;
+                }
+                if (!Settings.UpgradeWithMateria && ToolUpgrade.HasMateria(data, tool))
+                {
+                    Finish($"{name}'s tool has materia melded and is ready to upgrade. What the upgrade does with materia isn't known yet: "
+                           + "take the materia out or upgrade it yourself, or turn on \"Upgrade tools that have materia in them\".", true);
+                    return true;
+                }
+                Integrations.Cosmic.CloseBoard();
+                Log($"{name}'s tool has the research for {ToolName(tool.Held + 1)}: upgrading it at Researchingway.", false);
+                upgrade.Begin(data, c, Integrations.Cosmic.CurrentPlanet ?? Planet.SinusArdorum, tool);
+                Go(Step.Upgrade);
+                return true;
+            }
+        }
+
+        var plan = plugin.CosmicPlanner.Plan(fresh: true);
+        if (plan.AllDone)
+        {
+            FinishAfterFortunes(Settings.Goal == CosmicGoal.Tools
+                ? $"Goal reached: every ticked class's tool is at {ToolName(Settings.ToolTarget)} or past it."
+                : $"Goal reached: every ticked class has {Settings.ScoreTarget:N0} class score or more.");
+            return true;
+        }
+        if (plan.Focus is not { } focus || plan.Planet is not { } where)
+        {
+            if (plan.Problem != null) { Finish(plan.Problem, true); return true; }
+            Status = "Working out the next class";
+            Wait(1);
+            return true;
+        }
+        if (Integrations.Cosmic.CurrentPlanet != where)
+        {
+            Integrations.Cosmic.CloseBoard();
+            Log($"{CosmicPlanner.JobName(focus)}: going to {where.Name()}, where its missions bring the most.", false);
+            BeginTrip(where);
+            Go(Step.Travel);
+            return true;
+        }
+        return false;
+    }
+
+    private void TickUpgrade()
+    {
+        upgrade.Tick();
+        Status = upgrade.Status;
+        if (!upgrade.Finished) return;
+        if (upgrade.Failure is { } why)
+        {
+            var name = CosmicPlanner.JobName(upgrade.ClassJob);
+            plugin.CosmicPlanner.Barred[upgrade.ClassJob] = "its tool upgrade didn't go through this run: " + why.TrimEnd('.');
+            Log($"{name}'s tool upgrade didn't go through: {why} {name} is left out for the rest of this run.", true);
+            Go(Step.Choose, 1);
+            return;
+        }
+        // The new tool changes the class's stats: read the character again before the missions are judged.
+        plugin.Plans.CheckCharacter();
+        plugin.CosmicPlanner.Replan();
+        Go(Step.Choose, 1);
+    }
+
+    /// <summary>A mission taken (or carried on with): the Material Miracle uses it lends, none used yet.</summary>
+    private void LendMiracle(CosmicMission m)
+    {
+        miracleLeft = m.Action == StellarAction.MaterialMiracle ? m.ActionCharges : 0;
+        miracleUsed = false;
+    }
+
+    private void BeginTrip(Planet planet)
+    {
+        tripTo = planet;
+        trip.Begin(planet);
+    }
+
+    /// <summary>No tool or score to compare with (a mission the run didn't take itself, or one that's over).</summary>
+    private void ResetMeasure()
+    {
+        toolBefore = null;
+        scoreBefore = -1;
+        measureAt = default;
+        streakBefore = -1;
+    }
+
+    /// <summary>What a reported mission brought the class: its research (", research II +60, III +45") and class score.</summary>
+    private (string Research, int? Score) Brought(CosmicMission m)
+    {
+        var text = "";
+        if (toolBefore is { } before && CosmicResearch.Tool(m.ClassJob) is { } after && after.Held == before.Held)
+        {
+            var parts = Enumerable.Range(0, CosmicTools.Types).Where(i => after.Have(i) != before.Have(i))
+                .Select(i => $"{CosmicTools.Numeral(i + 1)} {after.Have(i) - before.Have(i):+#;-#}").ToList();
+            if (parts.Count > 0) text = ", research " + string.Join(", ", parts);
+            var expectedResearch = string.Join(", ", m.Reward.Research.Where(g => g.ClassJob == m.ClassJob)
+                .Select(g => $"{CosmicTools.Numeral(g.Type)} {g.Amount}x{CosmicPicker.Multiplier(reportedTier)}"));
+            DebugLog.Write("tools", $"{m.Id} {reportedTier}: research expected [{expectedResearch}], got [{string.Join(", ", parts)}]; "
+                                    + $"stage {after.Held}, now [{string.Join(",", after.Current)}]");
+        }
+        int? score = null;
+        if (scoreBefore >= 0 && CosmicResearch.Score(m.ClassJob) is >= 0 and var now && now >= scoreBefore)
+        {
+            score = (int)(now - scoreBefore);
+            DebugLog.Write("tools", $"{m.Id} {reportedTier}: class score {scoreBefore} -> {now} (+{score}), table {m.Reward.Score}x{CosmicPicker.Multiplier(reportedTier)}{(filler ? ", filler" : "")}");
+        }
+        toolBefore = null;
+        scoreBefore = -1;
+        return (text, score);
+    }
+
+    /// <summary>Each ticked class's tool and score at the start, with the game's next-stage needs against the shipped table.</summary>
+    private void LogTools()
+    {
+        var table = Data?.Tools;
+        foreach (var c in Settings.Classes.Where(c => c is >= 8 and <= 18).Distinct().OrderBy(c => c))
+        {
+            var tool = CosmicResearch.Tool(c);
+            var needs = string.Join(",", Enumerable.Range(1, CosmicTools.Types).Select(t => CosmicResearch.Needed(c, t)));
+            var tableNeeds = tool != null && table != null ? string.Join(",", Enumerable.Range(0, CosmicTools.Types).Select(i => table.Required(tool.Held + 1, i))) : "?";
+            var raw = CosmicResearch.Raw(c);
+            DebugLog.Write("tools", $"class {c}, weight {Settings.Weight(c)}: stage {tool?.Held.ToString() ?? "?"} (open up to {tool?.Unlocked.ToString() ?? "?"}; game {raw.Held}/{raw.Unlocked}), "
+                                    + $"research [{(tool == null ? "?" : string.Join(",", tool.Current))}], game needs [{needs}], table needs [{tableNeeds}], score {CosmicResearch.Score(c)}");
+        }
+        DebugLog.Write("tools", $"goal {Settings.Goal}, tool target {Settings.ToolTarget}, score target {Settings.ScoreTarget}, upgrade {Settings.UpgradeTools}, with materia {Settings.UpgradeWithMateria}");
+    }
 
     private void Log(string text, bool problem)
     {

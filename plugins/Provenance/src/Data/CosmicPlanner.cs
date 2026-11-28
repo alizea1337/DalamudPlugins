@@ -21,13 +21,19 @@ internal sealed record CosmicClassPlan(uint ClassJob, int Level, MissionRanking 
 /// <param name="ToGoal">Time left to the goal at the best class's pace; null when the goal has no end or nothing can be done.</param>
 /// <param name="Settled">The rotations are worked out (or the time for it is up): the ranking holds until something changes.</param>
 /// <param name="SecondsLeft">While working out: how long until the best found so far is taken.</param>
+/// <param name="Order">For the tool and class score goals: every ticked class with its weight, progress and why it waits.</param>
+/// <param name="Focus">For those goals: the class worked on next (its plan is the only one in <paramref name="Classes"/>), or null.</param>
 internal sealed record CosmicPlan(Planet? Planet, IReadOnlyList<CosmicClassPlan> Classes, double CreditsPerHour, TimeSpan? ToGoal,
-    int CreditsNeeded, string? Problem, bool RanksKnown, bool Settled = true, double SecondsLeft = 0)
+    int CreditsNeeded, string? Problem, bool RanksKnown, bool Settled = true, double SecondsLeft = 0,
+    IReadOnlyList<WeightedClass>? Order = null, uint? Focus = null)
 {
     public int Judged => Classes.Sum(c => c.Judged);
     public int Total => Classes.Sum(c => c.Total);
 
-    public CosmicClassPlan? Best => Classes.Where(c => c.Ranking.Best != null).MaxBy(c => c.Ranking.Best!.CreditsPerHour);
+    public CosmicClassPlan? Best => Classes.Where(c => c.Ranking.Best != null).MaxBy(c => c.Ranking.Best!.ValuePerHour);
+
+    /// <summary>Every ticked class reached the tool or score target.</summary>
+    public bool AllDone => Order is { Count: > 0 } o && o.All(c => c.Done);
 }
 
 /// <summary>
@@ -70,6 +76,29 @@ internal sealed class CosmicPlanner
 
     public CosmicPlanner(Plugin plugin) => this.plugin = plugin;
 
+    /// <summary>
+    /// Classes the run rests for a while, with why: their board offered nothing the goal needs a few times running, or
+    /// nothing they reliably reach silver on. They get another look once another class has done a mission.
+    /// </summary>
+    public Dictionary<uint, string> Resting { get; } = new();
+
+    /// <summary>Classes set aside for the rest of the run, with why (their tool upgrade didn't go through).</summary>
+    public Dictionary<uint, string> Barred { get; } = new();
+
+    /// <summary>Planets a class reached nothing on with its gear this run: the tool goal looks elsewhere for it.</summary>
+    public HashSet<(uint ClassJob, Planet Planet)> Avoid { get; } = new();
+
+    /// <summary>What a run noted about its classes, cleared when it starts and ends.</summary>
+    public void ClearRunState()
+    {
+        Resting.Clear();
+        Barred.Clear();
+        Avoid.Clear();
+    }
+
+    /// <summary>The tool and class score goals: one class at a time, by weight and progress.</summary>
+    public static bool ByClass(CosmicGoal goal) => goal is CosmicGoal.Tools or CosmicGoal.ClassScore;
+
     /// <summary>The planet the loop works on: the one picked, else the one you're on, else the newest unlocked.</summary>
     public static Planet? TargetPlanet(CosmicSettings s)
     {
@@ -107,9 +136,26 @@ internal sealed class CosmicPlanner
         if (Raphael.ExecutablePath() == null)
             return new CosmicPlan(planet, Array.Empty<CosmicClassPlan>(), 0, null, 0, "Provenance's crafting solver (raphael-cli.exe) is missing next to it, so missions can't be worked out. Reinstalling Provenance brings it back.", ranksKnown);
 
+        // The tool and class score goals: the class and planet first, then that class's missions by what they bring.
+        IReadOnlyList<WeightedClass>? order = null;
+        uint? focus = null;
+        if (ByClass(s.Goal))
+        {
+            var pick = PickClass(s, catalog.Cosmic);
+            order = pick.Order;
+            if (pick.Next is not { } next || pick.Planet is not { } where)
+            {
+                var problem = order.Count == 0 ? "Tick at least one class." : order.All(c => c.Done) ? null
+                    : string.Join(" ", order.Where(c => !c.Done && c.Blocked != null).Select(c => $"{JobName(c.ClassJob)}: {c.Blocked}."));
+                return new CosmicPlan(planet, Array.Empty<CosmicClassPlan>(), 0, null, 0, problem, ranksKnown, Order: order);
+            }
+            focus = next.ClassJob;
+            planet = where;
+        }
+
         // The ranking is worked out once (up to ThinkSeconds) and then kept until what it depends on changes, so it doesn't
         // jump around while late rotations come in.
-        var key = Key(s, planet.Value);
+        var key = Key(s, planet.Value, focus);
         if (key != frozenKey)
         {
             frozenKey = key;
@@ -126,12 +172,14 @@ internal sealed class CosmicPlanner
                 if (classes[i] is { Pending: true, Ranking.Best: null } stuck)
                     classes[i] = stuck.ClassJob >= 16
                         ? PlanTwoClass(catalog.Cosmic, planet.Value, stuck.ClassJob, ranksKnown)
-                        : PlanClass(catalog.Cosmic, planet.Value, stuck.ClassJob, ranksKnown);
+                        : PlanClass(catalog.Cosmic, planet.Value, stuck.ClassJob, ranksKnown, Worth(s, catalog.Cosmic, stuck.ClassJob));
         }
         else
         {
-            classes = s.Classes.Where(c => c is >= 8 and <= 18).Distinct()
-                .Select(c => c >= 16 ? PlanTwoClass(catalog.Cosmic, planet.Value, c, ranksKnown) : PlanClass(catalog.Cosmic, planet.Value, c, ranksKnown)).ToList();
+            classes = focus is { } only
+                ? new List<CosmicClassPlan> { PlanClass(catalog.Cosmic, planet.Value, only, ranksKnown, Worth(s, catalog.Cosmic, only)) }
+                : s.Classes.Where(c => c is >= 8 and <= 18).Distinct()
+                    .Select(c => c >= 16 ? PlanTwoClass(catalog.Cosmic, planet.Value, c, ranksKnown) : PlanClass(catalog.Cosmic, planet.Value, c, ranksKnown)).ToList();
             var elapsed = (DateTime.UtcNow - planningSince).TotalSeconds;
             settled = !classes.Any(c => c.Pending) && DateTime.UtcNow >= showPlanningUntil || elapsed >= ThinkSeconds;
             if (settled)
@@ -141,8 +189,10 @@ internal sealed class CosmicPlanner
             }
         }
         var secondsLeft = settled ? 0 : Math.Max(0, ThinkSeconds - (DateTime.UtcNow - planningSince).TotalSeconds);
-        var best = classes.Where(c => c.Ranking.Best != null).Select(c => c.Ranking.Best!.CreditsPerHour).DefaultIfEmpty(0).Max();
+        var best = classes.Where(c => c.Ranking.Best != null).Select(c => c.Ranking.Best!.ValuePerHour).DefaultIfEmpty(0).Max();
         var needed = CreditsNeeded(s, catalog.Cosmic);
+        if (s.Goal == CosmicGoal.ClassScore && focus is { } scored && CosmicResearch.Score(scored) is >= 0 and var have)
+            needed = (int)Math.Max(0, s.ScoreTarget - have);
         TimeSpan? toGoal = null;
         if (best > 0)
         {
@@ -150,18 +200,132 @@ internal sealed class CosmicPlanner
             else if (s.Goal == CosmicGoal.UntilStopped && s.TimeLimitMinutes > 0) toGoal = TimeSpan.FromMinutes(s.TimeLimitMinutes);
             if (toGoal is { } t && s.TimeLimitMinutes > 0 && t.TotalMinutes > s.TimeLimitMinutes) toGoal = TimeSpan.FromMinutes(s.TimeLimitMinutes);
         }
-        if (withHints) foreach (var c in classes) WithHint(c, needed, s);
+        // The food suggestion is worked out in Cosmocredits: not for the tool and score goals.
+        if (withHints && !ByClass(s.Goal)) foreach (var c in classes) WithHint(c, needed, s);
         else hints.Clear();
-        return new CosmicPlan(planet, classes.OrderByDescending(c => c.Ranking.Best?.CreditsPerHour ?? -1).ToList(), best, toGoal, needed, null, ranksKnown,
-            settled, secondsLeft);
+        return new CosmicPlan(planet, classes.OrderByDescending(c => c.Ranking.Best?.ValuePerHour ?? -1).ToList(), best, toGoal, needed, null, ranksKnown,
+            settled, secondsLeft, order, focus);
     }
 
-    /// <summary>Everything the ranking depends on: planet, crafters, their levels and stats, the food in use.</summary>
-    private string Key(CosmicSettings s, Planet planet)
+    /// <summary>Everything the ranking depends on: planet, crafters, their levels and stats, the food in use, and for the tool goal the class's research.</summary>
+    private string Key(CosmicSettings s, Planet planet, uint? focus)
     {
         var profile = plugin.Plans.Profile;
         var jobs = string.Join(";", s.Classes.OrderBy(c => c).Select(c => profile?.Job(c) is { } j ? $"{c}:{j.Level}:{string.Join(",", j.Stats)}" : c.ToString()));
-        return $"{planet}|{jobs}|{InUse(plugin)}|{s.Extras}|{s.NoExMissions}|{Cosmic.Loaded}|{s.Records.Values.Sum(r => r.Total)}";
+        var goal = "";
+        if (focus is { } f)
+        {
+            var research = s.Goal == CosmicGoal.Tools && CosmicResearch.Tool(f) is { } t ? $"{t.Held}:{string.Join(",", t.Current)}:{s.ToolTarget}" : "";
+            goal = $"{s.Goal}:{f}:{research}";
+        }
+        return $"{planet}|{jobs}|{InUse(plugin)}|{s.Extras}|{s.NoExMissions}|{Cosmic.Loaded}|{s.Records.Values.Sum(r => r.Total)}|{goal}|{Cosmic.GoldStreak}";
+    }
+
+    /// <summary>
+    /// What a run of a mission at a tier is worth to the goal, for a class: useful research, class score, or Cosmocredits
+    /// with the gold count in mind (<paramref name="among"/>: the missions in the running, for what the next class A gold
+    /// would earn). Null: plain Cosmocredits.
+    /// </summary>
+    public Func<CosmicMission, Tier, MissionRecord?, double>? Worth(CosmicSettings s, CosmicData data, uint classJob, IReadOnlyCollection<CosmicMission>? among = null)
+    {
+        if (!ByClass(s.Goal))
+        {
+            var streak = Cosmic.GoldStreak;
+            if (streak < 0 || among == null) return null;
+            var bestA = among.Where(m => CosmicPicker.KeepsStreak(m.Rank)).Select(m => CosmicPicker.Credits(m, Tier.Gold, Record(m.Id))).DefaultIfEmpty(0).Max();
+            return (m, tier, record) => CosmicPicker.CreditsWithStreak(m, tier, record, streak, bestA);
+        }
+        // A mission not in the score table counts for a token amount: taken only when nothing measured is there, so it gets measured.
+        if (s.Goal == CosmicGoal.ClassScore) return (m, tier, record) => Math.Max(CosmicPicker.Score(m, tier, record), 0.01);
+        if (s.Goal == CosmicGoal.Tools && data.Tools is { } table && CosmicResearch.Tool(classJob) is { } tool)
+        {
+            var target = Math.Clamp(s.ToolTarget, 0, CosmicTools.FinalStage);
+            return (m, tier, _) => CosmicTools.Useful(tool, table, target, m.Reward.Research, CosmicPicker.Multiplier(tier));
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// The tool and class score goals' choice: every ticked class with its weight, progress and why it waits, the one
+    /// to work on next (highest weight, furthest behind), and the open planet whose missions pay it the most.
+    /// </summary>
+    public (IReadOnlyList<WeightedClass> Order, WeightedClass? Next, Planet? Planet) PickClass(CosmicSettings s, CosmicData data)
+    {
+        var tools = s.Goal == CosmicGoal.Tools;
+        var target = Math.Clamp(s.ToolTarget, 0, CosmicTools.FinalStage);
+        var open = Planets.All.Where(Cosmic.Unlocked).ToList();
+        var here = Cosmic.CurrentPlanet;
+        var planets = new Dictionary<uint, Planet>();
+        var order = new List<WeightedClass>();
+        foreach (var c in s.Classes.Where(c => c is >= 8 and <= 18).Distinct().OrderBy(c => c))
+        {
+            string? blocked = null;
+            long progress;
+            bool done;
+            if (tools)
+            {
+                var tool = CosmicResearch.Tool(c);
+                progress = tool?.Held ?? -1;
+                done = tool != null && tool.Held >= target;
+                if (tool == null) blocked = CosmicResearch.Loaded ? "has no cosmic tool yet" : "its tool shows once you're on a Cosmic Exploration planet";
+                else if (!done && data.Tools is { } table)
+                {
+                    var complete = Enumerable.Range(0, CosmicTools.Types).All(i => tool.Have(i) >= table.Required(tool.Held + 1, i));
+                    if (complete && tool.Held >= tool.Unlocked) blocked = "has the research for its next tool, which a later planet opens";
+                    else if (complete && !s.UpgradeTools) blocked = "has the research for its next tool: upgrade it at Researchingway";
+                }
+            }
+            else
+            {
+                progress = CosmicResearch.Score(c);
+                done = progress >= s.ScoreTarget;
+                if (progress < 0) blocked = "its score shows once you're on a Cosmic Exploration planet";
+            }
+            if (!done && blocked == null && Barred.TryGetValue(c, out var barred)) blocked = barred;
+            if (!done && blocked == null && c >= 16) blocked = "its own missions come in a later version";
+            if (!done && blocked == null && Resting.TryGetValue(c, out var resting)) blocked = resting;
+            if (!done && blocked == null)
+            {
+                if (tools)
+                {
+                    blocked = BestPlanetFor(data, c, open, here, target, out var p);
+                    if (blocked == null) planets[c] = p;
+                }
+                else if (TargetPlanet(s) is { } p) planets[c] = p;
+                else blocked = "no planet is open";
+            }
+            order.Add(new WeightedClass(c, s.Weight(c), progress, done, blocked));
+        }
+        var next = CosmicTools.Next(order);
+        return (order, next, next != null && planets.TryGetValue(next.ClassJob, out var planet) ? planet : null);
+    }
+
+    /// <summary>
+    /// The open planet whose missions pay a class the most useful research (staying put unless another pays clearly
+    /// more): null when there is one, else why none does.
+    /// </summary>
+    private string? BestPlanetFor(CosmicData data, uint classJob, List<Planet> open, Planet? here, int target, out Planet planet)
+    {
+        planet = here ?? Planet.SinusArdorum;
+        if (data.Tools is null) return "the cosmic tools couldn't be read from the game data";
+        if (CosmicResearch.Tool(classJob) is not { } tool) return "its tool isn't known yet";
+        var table = data.Tools;
+        var level = plugin.Plans.Profile?.Job(classJob)?.Level ?? 0;
+        var value = new Dictionary<Planet, double>();
+        var avoided = false;
+        foreach (var p in open)
+        {
+            // Nothing reached silver there with this gear earlier in the run: another planet for this class.
+            if (Avoid.Contains((classJob, p))) { avoided = true; continue; }
+            value[p] = Candidates(data, p, classJob, level, Cosmic.Loaded, out _)
+                .Select(m => CosmicTools.Useful(tool, table, target, m.Reward.Research, CosmicPicker.Multiplier(Tier.Gold)))
+                .DefaultIfEmpty(0).Max();
+        }
+        if (CosmicTools.BestPlanet(here, value) is { } best) { planet = best; return null; }
+        if (avoided) return "where missions pay the research it still needs, none reaches silver with its gear";
+        var missing = Enumerable.Range(0, CosmicTools.Types).Where(i => CosmicTools.Missing(tool, table, i) > 0).Select(i => CosmicTools.Numeral(i + 1)).ToList();
+        return missing.Count == 0 ? "none of the missions it can open pay research it still needs"
+            : $"none of the missions it can open pay the research it still needs (type {string.Join(", ", missing)})";
     }
 
     /// <summary>Cosmocredits still to earn for the goal (0 when it has no amount, or it's reached).</summary>
@@ -184,7 +348,8 @@ internal sealed class CosmicPlanner
     public static int DronebitCost(CosmicSettings s, CosmicData data, Planet planet)
         => s.Shopping.Sum(w => data.Shop.FirstOrDefault(x => x.ItemId == w.ItemId) is { Dronebits: true } item && item.Planet == planet ? w.Count * item.Cost : 0);
 
-    private CosmicClassPlan PlanClass(CosmicData data, Planet planet, uint classJob, bool ranksKnown)
+    private CosmicClassPlan PlanClass(CosmicData data, Planet planet, uint classJob, bool ranksKnown,
+        Func<CosmicMission, Tier, MissionRecord?, double>? worth = null)
     {
         var name = JobName(classJob);
         var job = plugin.Plans.Profile?.Job(classJob);
@@ -195,10 +360,17 @@ internal sealed class CosmicPlanner
         if (job.Level < MissionRank.D.Level()) return new CosmicClassPlan(classJob, job.Level, empty, $"{name} is level {job.Level}; stellar missions start at level 10.", null);
 
         var candidates = Candidates(data, planet, classJob, job.Level, ranksKnown, out var closed);
+        var byClass = worth != null;
+        // The Cosmocredits goals: credits with the gold count in mind.
+        worth ??= Worth(plugin.Config.Cosmic, data, classJob, candidates);
+        // For the tool and score goals: the missions that bring the most first, and only those that bring anything.
+        if (byClass && worth is { } brings)
+            candidates = candidates.Select(m => (Mission: m, Value: brings(m, Tier.Gold, Record(m.Id)))).Where(x => x.Value > 0)
+                .OrderByDescending(x => x.Value).ThenByDescending(x => x.Mission.Rank).Select(x => x.Mission).ToList();
         var limit = judgeLimit.GetValueOrDefault(classJob, JudgeFirst);
         var judged = candidates.Take(limit).ToList();
         var consumables = InUse(plugin);
-        var ranking = CosmicPicker.Rank(judged, m => Judge(m, job.Level, job.Stats, job.Manipulation, consumables), Record);
+        var ranking = CosmicPicker.Rank(judged, m => Judge(m, job.Level, job.Stats, job.Manipulation, consumables), Record, worth, silverToo: byClass);
         var solving = ranking.Skipped.Any(x => x.Reason == StillWorking);
         // Nothing worth taking among the best-paying ones, and every one of them settled: look further down (to a point).
         var widened = false;
@@ -366,12 +538,14 @@ internal sealed class CosmicPlanner
             final = task.Result;
         }
         if (final == null) return new Judgement(Tier.None, Basis.Estimated, "Not a crafting mission", 0);
-        var (tier, basis) = CosmicPicker.PredictCraft(final.FinalQuality, final.MaxQuality, Record(m.Id));
+        var (tier, basis) = CosmicPicker.PredictCraft(final.FinalQuality, final.MaxQuality, Record(m.Id), m.Action == StellarAction.MaterialMiracle);
         var reason = final.MaxQuality <= 0 ? "finishing is all it takes"
             : (final.FinalQuality >= final.MaxQuality
                 ? $"best rotation reaches full quality ({final.MaxQuality:N0})"
                 : $"best rotation reaches {final.FinalQuality:N0} of {final.MaxQuality:N0} quality")
-              + (basis == Basis.Learned ? ", judged from earlier runs" : "");
+              + (basis == Basis.Learned && tier == Tier.Gold && final.FinalQuality < final.MaxQuality && m.Action == StellarAction.MaterialMiracle
+                  ? ", gold with Material Miracle in earlier runs"
+                  : basis == Basis.Learned ? ", judged from earlier runs" : "");
         return new Judgement(tier, basis, reason, CosmicPicker.CraftSeconds(m, steps));
     }
 

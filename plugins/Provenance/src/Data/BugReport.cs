@@ -278,6 +278,11 @@ internal static class BugReport
                      + $"classes {string.Join("/", cosmic.Classes.Select(Core.Character.ClassJobs.Abbreviation))}, goal {cosmic.Goal} {(cosmic.Goal == CosmicGoal.Cosmocredits ? cosmic.CreditsTarget.ToString() : "")}, "
                      + $"time limit {cosmic.TimeLimitMinutes} min, extras {cosmic.Extras}, shopping {cosmic.Shopping.Count}, consumables {cosmic.UseConsumables}, missions learned {cosmic.Records.Count}");
                 Line($"Loop: {(plugin.CosmicLoop.Active ? "running" : "idle")}, {plugin.CosmicLoop.Status}; mission under way {Integrations.Cosmic.ActiveMission}, score {Integrations.Cosmic.Score}, rank {Integrations.Cosmic.Rank}");
+                // Each class's cosmic tool and class score, for the tool and score goals.
+                if (Integrations.CosmicResearch.Loaded)
+                    for (uint job = 8; job <= 18; job++)
+                        if (Integrations.CosmicResearch.Tool(job) is { } t)
+                            Line($"Class {job}: tool stage {t.Held} (open up to {t.Unlocked}), research [{string.Join(",", t.Current)}], score {Integrations.CosmicResearch.Score(job)}, weight {cosmic.Weight(job)}");
                 foreach (var e in plugin.CosmicLoop.Lines.Reverse().Take(25)) Line($"{e.At:HH:mm:ss} {(e.Problem ? "[!] " : "")}{e.Text}");
             }
         });

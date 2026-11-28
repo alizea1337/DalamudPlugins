@@ -60,6 +60,9 @@ internal sealed unsafe partial class Travel
 
     /// <summary>From the Security tab: escalating unstuck steps, and how long without progress counts as stuck.</summary>
     public static bool AdvancedUnstuck { get; set; } = true;
+
+    /// <summary>The spots saved with /provenance landing (set by the plugin): a trip to one of those NPCs ends at its spot.</summary>
+    public static Func<IReadOnlyList<Core.Run.SavedLanding>>? Landings { get; set; }
     public static TimeSpan StuckAfter { get; set; } = TimeSpan.FromSeconds(6);
     private const uint Jump = 2;
     /// <summary>Further than this, mount up first (where the zone allows mounts).</summary>
@@ -194,6 +197,16 @@ internal sealed unsafe partial class Travel
     /// </param>
     public void GoTo(string description, uint territoryId, Vector2 approximateXz, float withinYalms, Func<Vector3?>? exactPosition, float? height = null)
     {
+        // A spot the player saved for this NPC: the trip ends there, at its height (walked to like any known spot).
+        var saved = Landings?.Invoke() is { Count: > 0 } all ? Core.Run.SavedLandings.For(all, territoryId, approximateXz) : null;
+        if (saved != null)
+        {
+            var spot = saved.Spot;
+            approximateXz = new Vector2(spot.X, spot.Z);
+            height = spot.Y;
+            exactPosition = () => spot;
+            withinYalms = Math.Min(withinYalms, 1.5f);
+        }
         what = description;
         territory = territoryId;
         approx = approximateXz;
@@ -213,6 +226,7 @@ internal sealed unsafe partial class Travel
         viaFoundation = false;
         firmamentHop = false;
         landingSince = default;
+        raisedNoted = false;
         dismountTried = false;
         airArrivalSince = default;
         airArrivalPress = default;
@@ -228,7 +242,8 @@ internal sealed unsafe partial class Travel
         noPath = false;
         ResetIndoors(trip: true);
         Current = State.Idle;
-        Note($"trip to {what} in {Place(territory)} (zone {territory}), within {range:0.#} yalms, from {Place(Services.ClientState.TerritoryType)} (zone {Services.ClientState.TerritoryType})");
+        Note($"trip to {what} in {Place(territory)} (zone {territory}), within {range:0.#} yalms, from {Place(Services.ClientState.TerritoryType)} (zone {Services.ClientState.TerritoryType})"
+             + (saved != null ? $"; to the spot saved for {saved.Name}, {Where(saved.Spot)}" : ""));
         if (Services.ClientState.TerritoryType == territory) { Enter(State.WaitingForMap); return; }
         if (OnFoot) { Fail($"{what} is in another zone, and what you carry doesn't go along on a teleport."); return; }
         if (territory == Firmament) { StartFirmament(); return; }
@@ -524,8 +539,19 @@ internal sealed unsafe partial class Travel
                     StartDescent(floor, $"in the air {flat:0.0} yalms beside the target, not right above it; coming down on the floor at it, {Where(floor)}, then walking");
                     return;
                 }
-                Vnav.MoveTo(target, Services.Condition[ConditionFlag.InFlight] || Services.Condition[ConditionFlag.Diving]);
-                walkingTo = target;
+                var goal = RaisedGoal(me, target, maxRise);
+                Vnav.MoveTo(goal, Services.Condition[ConditionFlag.InFlight] || Services.Condition[ConditionFlag.Diving]);
+                walkingTo = goal;
+                return;
+            }
+            // On foot below a raised target and no way up found in a while: close enough to use or talk from here, try it.
+            if (!Services.Condition[ConditionFlag.Mounted] && me.Y < target.Y && DateTime.UtcNow - landingSince > RaisedPatience
+                && Vector3.Distance(me, target) <= RaisedReach)
+            {
+                Vnav.Stop();
+                Note($"{what}: no way up found to the target {rise:0} yalms above in {RaisedPatience.TotalSeconds:0} seconds; {Vector3.Distance(me, target):0.0} yalms away, trying it from here");
+                Current = State.Arrived;
+                Status = "Arrived at " + what;
                 return;
             }
             // Flying and still above it after a while: land (dismounting brings the mount straight down), then walk the
@@ -555,8 +581,9 @@ internal sealed unsafe partial class Travel
             }
             if (!Vnav.Busy && DateTime.UtcNow - landingSince > TimeSpan.FromSeconds(2))
             {
-                Vnav.MoveTo(target, Services.Condition[ConditionFlag.InFlight] || Services.Condition[ConditionFlag.Diving]);
-                walkingTo = target;
+                var goal = RaisedGoal(me, target, maxRise);
+                Vnav.MoveTo(goal, Services.Condition[ConditionFlag.InFlight] || Services.Condition[ConditionFlag.Diving]);
+                walkingTo = goal;
             }
             if (DateTime.UtcNow - landingSince > TimeSpan.FromSeconds(30)) { Vnav.Stop(); Fail($"Couldn't get down (or up) to {what}."); }
             return;
@@ -865,6 +892,30 @@ internal sealed unsafe partial class Travel
     }
 
     /// <summary>The walkable point near the known X/Z (height from the mesh, near the target's height when known, else near where the player is).</summary>
+    /// <summary>On foot below a raised target this long without getting up to it: tried from below when close enough.</summary>
+    private static readonly TimeSpan RaisedPatience = TimeSpan.FromSeconds(10);
+    /// <summary>How close (straight line) a raised target must be to be tried from below.</summary>
+    private const float RaisedReach = 5f;
+
+    /// <summary>
+    /// Where to walk to reach a target above or below: on foot below a raised one (a hut floor, a platform), the walkable
+    /// floor at its own height, so vnavmesh finds the way round by the stairs or ramp instead of stopping at the nearest
+    /// point it reaches (right under it, against the wall). Otherwise the target itself.
+    /// </summary>
+    private Vector3 RaisedGoal(Vector3 me, Vector3 target, float maxRise)
+    {
+        if (Services.Condition[ConditionFlag.InFlight] || Services.Condition[ConditionFlag.Diving] || me.Y >= target.Y - maxRise) return target;
+        if (FloorAt(target) is not { } floor || MathF.Abs(floor.Y - target.Y) > 1.5f) return target;
+        if (!raisedNoted)
+        {
+            raisedNoted = true;
+            Note($"{what}: the target is {target.Y - me.Y:0} yalms up; walking to the floor at its height, {Where(floor)}");
+        }
+        return floor;
+    }
+
+    private bool raisedNoted;
+
     private Vector3 Approximate(Vector3 me) => FloorNear(new Vector3(approx.X, approxHeight ?? me.Y, approx.Y));
 
     /// <summary>
@@ -1090,6 +1141,6 @@ internal sealed unsafe partial class Travel
 
     private static string Where(Vector3 p) => $"{p.X:0},{p.Y:0},{p.Z:0}";
 
-    private static string Place(uint territoryId)
+    internal static string Place(uint territoryId)
         => Services.Data.GetExcelSheet<Lumina.Excel.Sheets.TerritoryType>().GetRowOrDefault(territoryId)?.PlaceName.ValueNullable?.Name.ExtractText() ?? "that area";
 }

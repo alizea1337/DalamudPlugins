@@ -6,7 +6,7 @@ namespace Provenance.Core.Crafting;
 
 /// <summary>
 /// What the game shows at one step of a synthesis: the Synthesis window's progress, quality, durability and condition
-/// (the game's condition code: 0 Normal, 1 Good, 2 Excellent, 3 Poor, anything else is another condition), the
+/// (the game's condition code: 0 Normal, 1 Good, 2 Excellent, 3 Poor, 4 to 8 Material Miracle's, see <see cref="CraftCondition"/>), the
 /// crafter's CP, and the crafting buffs on the player.
 /// </summary>
 public readonly record struct CraftReading(int Progress, int Quality, int Durability, int Cp, int ConditionCode,
@@ -51,7 +51,18 @@ public sealed class CraftWatch
     public string? Stopped { get; private set; }
     public int GoodReactions { get; private set; }
     public int ExcellentReactions { get; private set; }
-    public int Reactions => GoodReactions + ExcellentReactions;
+    /// <summary>Re-plans on Material Miracle's other conditions (Sturdy, Pliant, Malleable, Centered, Primed).</summary>
+    public int MiracleReactions { get; private set; }
+    public int Reactions => GoodReactions + ExcellentReactions + MiracleReactions;
+
+    /// <summary>
+    /// Material Miracle was used this craft: every step may now have any of its conditions, after any other, and each of
+    /// them is one to re-plan on (the crafter sets it when it uses the action).
+    /// </summary>
+    public bool Miracle { get; set; }
+
+    /// <summary>A condition worth reacting to: Good and Excellent, and with Material Miracle on, its other conditions too.</summary>
+    public bool Special(CraftCondition c) => ConditionReaction.IsSpecial(c) || Miracle && c >= CraftCondition.Centered;
     /// <summary>Of the reactions, the ones where Raphael worked out the rest of the rotation afresh (<see cref="Replanning"/>).</summary>
     public int Replans { get; private set; }
     public SimState Predicted => predicted;
@@ -104,9 +115,13 @@ public sealed class CraftWatch
     public string? Compare(CraftReading r, out CraftCondition condition)
     {
         condition = CraftCondition.Normal;
-        if (r.ConditionCode is < 0 or > 3) return $"condition code {r.ConditionCode} isn't Normal, Good, Excellent or Poor";
+        var highest = Miracle ? (int)CraftCondition.Primed : (int)CraftCondition.Poor;
+        if (r.ConditionCode < 0 || r.ConditionCode > highest)
+            return Miracle ? $"condition code {r.ConditionCode} isn't one this simulator knows" : $"condition code {r.ConditionCode} isn't Normal, Good, Excellent or Poor";
         condition = (CraftCondition)r.ConditionCode;
-        if (lastCondition is not { } last)
+        // With Material Miracle on, any of its conditions may follow any other: only the numbers are checked.
+        if (Miracle) { }
+        else if (lastCondition is not { } last)
         {
             if (condition != CraftCondition.Normal) return $"condition {condition} on the first step";
         }
@@ -143,7 +158,7 @@ public sealed class CraftWatch
     /// step (not Heart and Soul or Quick Innovation, as with <see cref="ConditionReaction.Choose"/>).
     /// </summary>
     public bool CanReact(CraftCondition condition, IReadOnlyList<uint> rest)
-        => Active && ConditionReaction.IsSpecial(condition) && rest.Count > 0 && RaphaelSim.FromId(rest[0]) is { } first && RaphaelSim.UsesStep(first)
+        => Active && Special(condition) && rest.Count > 0 && RaphaelSim.FromId(rest[0]) is { } first && RaphaelSim.UsesStep(first)
            && RaphaelSim.FromIds(rest) != null;
 
     /// <summary>
@@ -172,7 +187,8 @@ public sealed class CraftWatch
     private void Count(CraftCondition condition)
     {
         if (condition == CraftCondition.Good) GoodReactions++;
-        else ExcellentReactions++;
+        else if (condition == CraftCondition.Excellent) ExcellentReactions++;
+        else MiracleReactions++;
     }
 
     /// <summary>

@@ -32,7 +32,7 @@ internal sealed unsafe partial class Travel
     private static readonly TimeSpan WalkOutLimit = TimeSpan.FromSeconds(45);
     private static readonly TimeSpan OutLookEvery = TimeSpan.FromSeconds(1.5);
     /// <summary>Coming down on a floor point: at most this long, and paths there at most this often.</summary>
-    private static readonly TimeSpan DescentPatience = TimeSpan.FromSeconds(20);
+    private static readonly TimeSpan DescentPatience = TimeSpan.FromSeconds(12);
     private const int DescentPaths = 4;
     /// <summary>Getting off right above the floor point again after this long, when the first didn't take.</summary>
     private static readonly TimeSpan DropAgainAfter = TimeSpan.FromSeconds(3);

@@ -142,9 +142,21 @@ public sealed record MissionTarget(uint ItemId, int Count);
 /// <summary>Where a mission happens: the middle of its map marker in world coordinates (x, z), and how far it reaches.</summary>
 public sealed record MissionMarker(float X, float Z, float Radius);
 
+/// <summary>Research data a mission pays towards a class's cosmic tool, at bronze (silver pays four times, gold five).</summary>
+/// <param name="ClassJob">The class whose tool gets it (8 Carpenter … 18 Fisher).</param>
+/// <param name="Type">The research type, 1 to 7 (I to VII).</param>
+public sealed record ResearchGain(uint ClassJob, int Type, int Amount);
+
 /// <param name="Cosmocredits">Base amounts: a better score pays more (learned per mission, see <see cref="MissionRecord"/>).</param>
 /// <param name="TokenItem">Exploration Tokens on later planets' harder missions, or 0.</param>
-public sealed record MissionReward(int Cosmocredits, int PlanetCredits, int Dronebits, uint TokenItem = 0, int Tokens = 0);
+public sealed record MissionReward(int Cosmocredits, int PlanetCredits, int Dronebits, uint TokenItem = 0, int Tokens = 0)
+{
+    /// <summary>The research data it pays, per class and type (none on missions that pay none).</summary>
+    public IReadOnlyList<ResearchGain> Research { get; init; } = Array.Empty<ResearchGain>();
+
+    /// <summary>Cosmic class score at bronze, from measured runs (the game data doesn't say); 0 when unknown.</summary>
+    public int Score { get; init; }
+}
 
 /// <summary>A stellar mission (WKSMissionUnit row) with what the loop needs to judge and do it.</summary>
 /// <param name="ClassJob">ClassJob row (8 Carpenter … 18 Fisher); <paramref name="SecondClassJob"/> on two-class missions.</param>

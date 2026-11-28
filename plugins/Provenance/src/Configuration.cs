@@ -23,6 +23,8 @@ public sealed class Configuration : IPluginConfiguration
     public WindowSettings Window { get; set; } = new();
     /// <summary>The Cosmic Exploration loop: planet, classes, goal, extras, shopping list, and what runs of each mission came to.</summary>
     public CosmicSettings Cosmic { get; set; } = new();
+    /// <summary>Spots saved for NPCs with /provenance landing: trips to those NPCs end there.</summary>
+    public List<Core.Run.SavedLanding> Landings { get; set; } = new();
     public DeliverySettings Deliveries { get; set; } = new();
     /// <summary>Allied societies (the Tribes page): the day's goal, which societies, and how.</summary>
     public TribeSettings Tribes { get; set; } = new();
@@ -398,6 +400,10 @@ public enum CosmicGoal
     ShoppingList,
     /// <summary>Keep going until stopped (or the time limit).</summary>
     UntilStopped,
+    /// <summary>Raise the ticked classes' cosmic tools to the target stage, upgrading them at Researchingway.</summary>
+    Tools,
+    /// <summary>Raise the ticked classes' cosmic class score to the target.</summary>
+    ClassScore,
 }
 
 /// <summary>The extras the loop may take on, picked on the Cosmic Exploration page.</summary>
@@ -494,6 +500,21 @@ public sealed class CosmicSettings
     public int RecordsVersion { get; set; }
     /// <summary>What runs of each mission came to (keyed by WKSMissionUnit row).</summary>
     public Dictionary<uint, Core.Cosmic.MissionRecord> Records { get; set; } = new();
+
+    /// <summary>For the tool and class score goals: how much each class matters (ClassJob row → weight; higher goes first).</summary>
+    public Dictionary<uint, int> Weights { get; set; } = new();
+    /// <summary>For the tool goal: the stage to raise the tools to (0 the first prototype … 19 the final tool).</summary>
+    public int ToolTarget { get; set; } = Core.Cosmic.CosmicTools.FinalStage;
+    /// <summary>For the class score goal: the score to raise each class to.</summary>
+    public int ScoreTarget { get; set; } = Core.Cosmic.CosmicTools.ScoreTitle;
+    /// <summary>Upgrade a tool at Researchingway as soon as it has the research (off: the run stops and says so).</summary>
+    public bool UpgradeTools { get; set; } = true;
+    /// <summary>Upgrade tools that have materia melded too (off: the run stops first and asks).</summary>
+    public bool UpgradeWithMateria { get; set; }
+
+    /// <summary>A class's weight (50 when it hasn't been set).</summary>
+    public int Weight(uint classJob) => Weights.TryGetValue(classJob, out var w) ? w : DefaultWeight;
+    public const int DefaultWeight = 50;
 
     public bool Has(CosmicExtra extra) => (Extras & extra) != 0;
 }

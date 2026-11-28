@@ -14,7 +14,12 @@ namespace Provenance.Core.Crafting;
 // kept; Rapid Synthesis and Hasty Touch, the other level-dependent ones, aren't simulated.
 
 /// <summary>The condition of a crafting step on a normal (non-expert) recipe.</summary>
-public enum CraftCondition { Normal, Good, Excellent, Poor }
+/// <summary>
+/// A step's condition, numbered as the Synthesis window gives it. Centered to Primed come with Material Miracle (Cosmic
+/// Exploration): Sturdy halves durability use, Pliant halves CP, Malleable adds half again to progress, Primed makes the
+/// status an action applies last two steps longer, Centered only helps actions with a success chance (none planned).
+/// </summary>
+public enum CraftCondition { Normal, Good, Excellent, Poor, Centered, Sturdy, Pliant, Malleable, Primed }
 
 /// <summary>The crafting actions Raphael plans with (the ones this simulator knows).</summary>
 public enum SimAction : byte
@@ -166,10 +171,22 @@ public static class RaphaelSim
         _ => 0,
     };
 
-    private static int DurabilityCost(in SimState st, int baseCost)
-        => st.TrainedPerfectionActive ? 0 : st.WasteNot == 0 ? baseCost : (baseCost + 1) / 2;
+    /// <summary>Durability an action uses: halved by Waste Not and by a Sturdy step (both: a quarter), rounded up.</summary>
+    private static int DurabilityCost(in SimState st, int baseCost, CraftCondition c)
+    {
+        if (st.TrainedPerfectionActive) return 0;
+        var halves = (st.WasteNot > 0 ? 1 : 0) + (c == CraftCondition.Sturdy ? 1 : 0);
+        return halves switch { 0 => baseCost, 1 => (baseCost + 1) / 2, _ => (baseCost + 3) / 4 };
+    }
 
-    private static int CpCost(in SimState st, SimAction a) => a switch
+    /// <summary>CP an action costs: halved on a Pliant step, rounded up.</summary>
+    private static int CpCost(in SimState st, SimAction a, CraftCondition c)
+    {
+        var cost = BaseCpCost(st, a);
+        return c == CraftCondition.Pliant ? (cost + 1) / 2 : cost;
+    }
+
+    private static int BaseCpCost(in SimState st, SimAction a) => a switch
     {
         SimAction.BasicTouch => 18,
         SimAction.MasterMend => 88,
@@ -226,13 +243,13 @@ public static class RaphaelSim
     };
 
     /// <summary>Progress efficiency of the action in percent (0: no progress); some grow with the crafter's level (traits).</summary>
-    private static int ProgressModifier(in SimState st, SimAction a, SimSettings s) => a switch
+    private static int ProgressModifier(in SimState st, SimAction a, SimSettings s, CraftCondition c) => a switch
     {
         SimAction.BasicSynthesis => s.JobLevel < 31 ? 100 : 120,
         SimAction.MuscleMemory => 300,
         SimAction.CarefulSynthesis => s.JobLevel < 82 ? 150 : 180,
         SimAction.PrudentSynthesis => 180,
-        SimAction.Groundwork => (s.JobLevel < 86 ? 300 : 360) / (DurabilityCost(st, 20) > st.Durability ? 2 : 1),
+        SimAction.Groundwork => (s.JobLevel < 86 ? 300 : 360) / (DurabilityCost(st, 20, c) > st.Durability ? 2 : 1),
         SimAction.DelicateSynthesis => s.JobLevel < 94 ? 100 : 150,
         SimAction.IntensiveSynthesis => 400,
         _ => 0,
@@ -246,12 +263,12 @@ public static class RaphaelSim
     {
         next = st;
         if (s.JobLevel < LevelRequirement(a) || !Allowed(a, s) || st.IsFinal(s)) return false;
-        var cp = CpCost(st, a);
+        var cp = CpCost(st, a, c);
         if (cp > st.Cp || !Precondition(st, a, c)) return false;
 
         var n = st;
         var baseDurability = BaseDurabilityCost(a);
-        if (baseDurability != 0) n.Durability = Math.Max(0, n.Durability - DurabilityCost(st, baseDurability));
+        if (baseDurability != 0) n.Durability = Math.Max(0, n.Durability - DurabilityCost(st, baseDurability, c));
         n.Cp -= cp;
 
         var qualityIncrease = 0;
@@ -264,10 +281,11 @@ public static class RaphaelSim
         if (qualityIncrease != 0 && s.JobLevel >= 11) n.InnerQuiet = Math.Min(10, n.InnerQuiet + 1);
 
         var progressIncrease = 0;
-        if (ProgressModifier(st, a, s) is var pm and > 0)
+        if (ProgressModifier(st, a, s, c) is var pm and > 0)
         {
             long efficiency = 10 + (st.MuscleMemory > 0 ? 10 : 0) + (st.Veneration > 0 ? 5 : 0);
-            progressIncrease = (int)((long)s.BaseProgress * pm * efficiency / 1000);
+            // A Malleable step adds half again: * 3 / 2000 instead of * 2 / 2000 (the same as / 1000 otherwise).
+            progressIncrease = (int)((long)s.BaseProgress * pm * efficiency * (c == CraftCondition.Malleable ? 3 : 2) / 2000);
         }
         n.Progress = Math.Min(65535, n.Progress + progressIncrease);
 
@@ -366,6 +384,17 @@ public static class RaphaelSim
             case SimAction.QuickInnovation: n.Innovation = 1; break;
             case SimAction.TrainedPerfection: n.TrainedPerfectionActive = true; break;
         }
+        // A Primed step: the status the action applies lasts two steps longer.
+        if (c == CraftCondition.Primed)
+            switch (a)
+            {
+                case SimAction.WasteNot or SimAction.WasteNot2: n.WasteNot += 2; break;
+                case SimAction.Veneration: n.Veneration += 2; break;
+                case SimAction.GreatStrides: n.GreatStrides += 2; break;
+                case SimAction.Innovation: n.Innovation += 2; break;
+                case SimAction.MuscleMemory: n.MuscleMemory += 2; break;
+                case SimAction.Manipulation: n.Manipulation += 2; break;
+            }
         next = n;
         return true;
     }

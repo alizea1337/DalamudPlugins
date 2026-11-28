@@ -187,6 +187,30 @@ Every mission a crafter could take is judged with a full rotation, and the plan 
 minute. Rotations are kept between sessions, so it comes up much faster after the first time; it then stays
 as it is until the planet, crafters, gear or food change, or until *Work it out again*.
 
+### How does the cosmic tools goal work?
+
+Tick the classes and give each a weight (the highest goes first; the same weight takes turns, the one
+furthest behind first) and pick the stage to reach. For the class it's on, the loop takes the mission that
+pays the most research its next tool still needs, per hour; research only needed for later stages counts a
+little, and research over the tool's cap counts for nothing. Silver missions count too when they pay more of
+what's needed. When the planet it's on pays nothing the class needs, it flies to an open planet that does.
+As soon as a tool has the research, it goes to Researchingway and upgrades it. Research comes in whether the
+tool is worn or not, so the new tool only goes on when it beats the main hand in the class's gearset. A tool
+with materia in it isn't upgraded unless *Upgrade tools that have materia in them* is on.
+
+### Why does it take missions below class A when the gold count resets?
+
+For the cosmic tools and class score goals the gold count doesn't matter: its bonus only adds Cosmocredits,
+not research or class score. For the Cosmocredits goal it does: missions of class A and up that keep the count
+going count with its next bonus, and a mission that ends it counts that much less.
+
+### Does it use Material Miracle?
+
+On crafts whose rotation alone doesn't reach full quality, before the first step, as long as the mission still
+lends a use. Each step's condition is then re-planned on from the game's numbers (Sturdy uses half the
+durability, Pliant half the CP, Malleable adds half again to progress, Primed makes buffs last longer). Once a
+mission has reached gold this way, the plan counts it as gold from then on.
+
 ### Does it do gathering and fishing missions?
 
 Not their own missions yet: Miner, Botanist and Fisher only take part in two-class missions on Sinus Ardorum

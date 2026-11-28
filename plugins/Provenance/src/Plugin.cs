@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Reflection;
 using Dalamud.Game.Command;
 using Dalamud.Interface;
@@ -71,6 +72,7 @@ public sealed class Plugin : IDalamudPlugin
         Plans.RunActive = () => Runs.Active;
         Plans.RunCrafting = () => Runs.Active && Runs.Crafting;
         guard = new Run.Guard(this);
+        Integrations.Travel.Landings = () => Config.Landings;
         Main = new MainWindow(this, new NavGroup[]
         {
             new(null, new Page[] { new BrowsePage(this), new PlanPage(this), new RunPage(this) }),
@@ -99,7 +101,7 @@ public sealed class Plugin : IDalamudPlugin
         try { serverBar = new ServerBar(this); }
         catch (Exception e) { Services.Log.Error(e, "Adding the server info bar entry failed"); }
 
-        var help = new CommandInfo(OnCommand) { HelpMessage = "Open Provenance. /provenance plan | browse | import | character | settings | start | pause | stop | compact | bugreport | tp <aetheryte> | flag" };
+        var help = new CommandInfo(OnCommand) { HelpMessage = "Open Provenance. /provenance plan | browse | import | character | settings | start | pause | stop | compact | bugreport | landing | tp <aetheryte> | flag" };
         Services.Commands.AddHandler(Command, help);
         Services.Commands.AddHandler(Alias, new CommandInfo(OnCommand) { ShowInHelp = false });
         pluginInterface.UiBuilder.Draw += windows.Draw;
@@ -135,6 +137,53 @@ public sealed class Plugin : IDalamudPlugin
         }
     }
 
+    /// <summary>NPCs a landing spot can be saved for: this close to the player.</summary>
+    private const float LandingReach = 10f;
+
+    /// <summary>
+    /// /provenance landing: saves where you stand as the spot trips to the targeted NPC end at (the nearest NPC when
+    /// nothing is targeted). "remove" forgets the spot for that NPC, "list" says which are saved.
+    /// </summary>
+    private void LandingCommand(string rest)
+    {
+        var word = rest.ToLowerInvariant();
+        if (word == "list")
+        {
+            if (Config.Landings.Count == 0) { Services.Chat.Print("[Provenance] No landing spots saved. Stand where a trip should end, target the NPC and type /prov landing."); return; }
+            foreach (var l in Config.Landings.OrderBy(l => l.Territory).ThenBy(l => l.Name))
+                Services.Chat.Print($"[Provenance] {l.Name} in {Integrations.Travel.Place(l.Territory)}: X {l.X:0.0}, Y {l.Y:0.0}, Z {l.Z:0.0}");
+            return;
+        }
+        var me = Services.Objects.LocalPlayer;
+        if (me == null) { Services.Chat.PrintError("[Provenance] Log in first."); return; }
+        var npc = Services.Targets.Target is { ObjectKind: Dalamud.Game.ClientState.Objects.Enums.ObjectKind.EventNpc } t ? t
+            : Integrations.Interact.Nearest(Dalamud.Game.ClientState.Objects.Enums.ObjectKind.EventNpc, _ => true);
+        if (npc == null || System.Numerics.Vector3.Distance(npc.Position, me.Position) > LandingReach)
+        {
+            Services.Chat.PrintError($"[Provenance] Target the NPC (or stand next to it, within {LandingReach:0} yalms) first.");
+            return;
+        }
+        var territory = Services.ClientState.TerritoryType;
+        var name = npc.Name.TextValue;
+        if (word == "remove")
+        {
+            var removed = Config.Landings.RemoveAll(l => l.Npc == npc.BaseId && l.Territory == territory);
+            Config.Save();
+            Services.Chat.Print(removed > 0 ? $"[Provenance] Forgot the landing spot for {name}." : $"[Provenance] No landing spot was saved for {name}.");
+            return;
+        }
+        if (word.Length > 0) { Services.Chat.PrintError("[Provenance] /prov landing saves a spot for the targeted NPC; /prov landing remove forgets it; /prov landing list shows them."); return; }
+        Core.Run.SavedLandings.Save(Config.Landings, new Core.Run.SavedLanding
+        {
+            Npc = npc.BaseId, Name = name, Territory = territory,
+            NpcX = npc.Position.X, NpcY = npc.Position.Y, NpcZ = npc.Position.Z,
+            X = me.Position.X, Y = me.Position.Y, Z = me.Position.Z,
+        });
+        Config.Save();
+        DebugLog.Write("travel", $"landing spot saved for {name} ({npc.BaseId}) in zone {territory}: {me.Position.X:0.0},{me.Position.Y:0.0},{me.Position.Z:0.0} (NPC at {npc.Position.X:0.0},{npc.Position.Y:0.0},{npc.Position.Z:0.0})");
+        Services.Chat.Print($"[Provenance] Landing spot saved: trips to {name} now end here (X {me.Position.X:0.0}, Y {me.Position.Y:0.0}, Z {me.Position.Z:0.0}). /prov landing remove forgets it.");
+    }
+
     private void OpenSettings()
     {
         Main.IsOpen = true;
@@ -163,6 +212,7 @@ public sealed class Plugin : IDalamudPlugin
                 return;
             }
             case "readreport": ReadReportCommand(); return;
+            case "landing": LandingCommand(rest); return;
         }
         switch (trimmed.ToLowerInvariant())
         {

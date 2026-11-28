@@ -32,8 +32,9 @@ internal sealed partial class PlanPage
             if (loop.Active) return ("Cosmic Exploration: " + loop.Status, Palette.Accent);
             var plan = Plugin.CosmicPlanner.Plan();
             if (!plan.Settled) return ("Cosmic Exploration: working out the missions", Palette.TextMuted);
+            if (plan.AllDone) return ("Cosmic Exploration: every ticked class is at the goal", Palette.Accent);
             return plan.Best is { Ranking.Best: { } } best
-                ? ($"Cosmic Exploration: about {plan.CreditsPerHour:N0} Cosmocredits an hour with {CosmicPlanner.JobName(best.ClassJob)}", Palette.Accent)
+                ? ($"Cosmic Exploration: about {plan.CreditsPerHour:N0} {Unit(Config.Cosmic.Goal)} an hour with {CosmicPlanner.JobName(best.ClassJob)}", Palette.Accent)
                 : ("Cosmic Exploration: no crafter has a mission it can do yet", Palette.Warn);
         }
     }
@@ -85,6 +86,17 @@ internal sealed partial class PlanPage
             Ui.BeginCard(Palette.WithAlpha(Palette.Warn, 0.08f), width: w);
             Ui.Wrapped(plan.Problem, Palette.Warn);
             Ui.EndCard();
+            if (plan.Order != null) DrawCosmicOrder(plan, w);
+            return;
+        }
+        if (plan.AllDone)
+        {
+            Ui.BeginCard(width: w);
+            Ui.Wrapped(cs.Goal == CosmicGoal.Tools
+                ? $"Every ticked class's tool is at {Run.Cosmic.CosmicRun.ToolName(cs.ToolTarget)} or past it."
+                : $"Every ticked class has {cs.ScoreTarget:N0} class score or more.", Palette.Accent);
+            Ui.EndCard();
+            DrawCosmicOrder(plan, w);
             return;
         }
 
@@ -98,10 +110,13 @@ internal sealed partial class PlanPage
         Ui.BeginCard(width: w);
         if (plan.Best is { Ranking.Best: { } top } best)
         {
-            using (Ui.F.Strong.Push()) Ui.Text($"About {plan.CreditsPerHour:N0} Cosmocredits an hour");
+            using (Ui.F.Strong.Push()) Ui.Text($"About {plan.CreditsPerHour:N0} {Unit(cs.Goal)} an hour");
             var line = $"with {CosmicPlanner.JobName(best.ClassJob)} on {top.Mission.Label}";
             if (plan.ToGoal is { } t) line += plan.CreditsNeeded > 0 ? $", so about {CosmicPage.Duration(t)} for the {plan.CreditsNeeded:N0} still to earn" : $", for {CosmicPage.Duration(t)}";
             Ui.Wrapped(line + ".", Palette.TextMuted);
+            if (cs.Goal == CosmicGoal.Tools)
+                using (Ui.F.Small.Push())
+                    Ui.Wrapped("Useful research: what fits under the tool's cap, research for the next stage in full and research only needed for later stages at a tenth.", Palette.TextFaint);
             using (Ui.F.Small.Push())
                 Ui.Wrapped("Estimates until the missions have been done a few times; after that they go by what runs of them paid and took.", Palette.TextFaint);
         }
@@ -136,7 +151,44 @@ internal sealed partial class PlanPage
         Ui.EndCard();
 
         foreach (var c in plan.Classes) DrawCosmicClass(c, w);
+        if (plan.Order != null) DrawCosmicOrder(plan, w);
     }
+
+    /// <summary>The tool and score goals: every ticked class in the order the run takes them, with where each stands.</summary>
+    private void DrawCosmicOrder(CosmicPlan plan, float w)
+    {
+        var s = Ui.S;
+        var cs = Config.Cosmic;
+        Ui.BeginCard(width: w);
+        using (Ui.F.Strong.Push()) Ui.Text("Order");
+        using (Ui.F.Small.Push())
+            Ui.Wrapped("Highest weight first; classes of the same weight take turns, the one furthest behind first.", Palette.TextMuted);
+        ImGui.Dummy(new Vector2(0, 2 * s));
+        foreach (var c in plan.Order!.OrderBy(c => c.Done).ThenByDescending(c => c.Weight).ThenBy(c => c.Progress))
+        {
+            var name = CosmicPlanner.JobName(c.ClassJob);
+            var where = cs.Goal == CosmicGoal.Tools
+                ? c.Progress >= 0 ? Run.Cosmic.CosmicRun.ToolName((int)c.Progress) : "no tool"
+                : c.Progress >= 0 ? $"{c.Progress:N0} class score" : "score not read yet";
+            var (note, color) = c.Done ? ("at the goal", Palette.Accent)
+                : c.ClassJob == plan.Focus ? ("next" + (plan.Planet is { } p ? $", on {p.Name()}" : ""), Palette.Accent)
+                : c.Blocked != null ? (c.Blocked, Palette.TextMuted)
+                : ("waits its turn", Palette.TextMuted);
+            Ui.Chip(name, Palette.ClassJobColor(c.ClassJob), job: c.ClassJob);
+            ImGui.SameLine(0, 10 * s);
+            ImGui.SetCursorPosY(ImGui.GetCursorPosY() + 6 * s);
+            using (Ui.F.Small.Push()) Ui.Wrapped($"{where}, weight {c.Weight}: {note}.", color);
+        }
+        Ui.EndCard();
+    }
+
+    /// <summary>What the pace counts in, by goal.</summary>
+    private static string Unit(CosmicGoal goal) => goal switch
+    {
+        CosmicGoal.Tools => "useful research",
+        CosmicGoal.ClassScore => "class score",
+        _ => "Cosmocredits",
+    };
 
     /// <summary>
     /// While Raphael works the rotations out: a small orbit, what's done of what, and how long until the best found so far
@@ -199,7 +251,8 @@ internal sealed partial class PlanPage
             Ui.Text(best.Mission.Label, Palette.Text);
             ImGui.SameLine(0, 10 * s);
             Ui.Chip(tier.ToString(), tier == Tier.Gold ? Palette.Warn : Palette.TextMuted);
-            Ui.Wrapped($"About {best.CreditsPerHour:N0} Cosmocredits an hour ({best.Credits:N0} a mission). {Capital(best.Judgement.Reason)}.", Palette.TextMuted);
+            var unit = Unit(Config.Cosmic.Goal);
+            Ui.Wrapped($"About {best.ValuePerHour:N0} {unit} an hour ({best.Value:N0} a mission). {Capital(best.Judgement.Reason)}.", Palette.TextMuted);
             if (c.Ranking.SilverOnly)
                 using (Ui.F.Small.Push()) Ui.Wrapped("No mission reaches gold reliably with this gear, so the loop takes silver ones for now.", Palette.Warn);
         }
@@ -255,6 +308,8 @@ internal sealed partial class PlanPage
     {
         CosmicGoal.Cosmocredits => $"up to {s.CreditsTarget:N0} Cosmocredits",
         CosmicGoal.ShoppingList => "the shopping list",
+        CosmicGoal.Tools => $"cosmic tools up to {Run.Cosmic.CosmicRun.ToolName(s.ToolTarget)}",
+        CosmicGoal.ClassScore => $"class score up to {s.ScoreTarget:N0}",
         _ => "until stopped",
     } + (s.TimeLimitMinutes > 0 ? $", for at most {CosmicPage.Duration(TimeSpan.FromMinutes(s.TimeLimitMinutes))}" : "");
 
