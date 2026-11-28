@@ -40,7 +40,7 @@
     "InternalName": "Provenance",
     "Punchline": "Turns a Teamcraft list into finished items: gathers, fishes, buys and crafts every material for you.",
     "Description": "Provenance takes a Teamcraft list (link, copied text or import string) or items you pick in its recipe browser, works out every material down to the crystals, then gets everything and crafts it in one run: items from your retainers, master books and folklore tomes from scrip exchanges (earning the scrips with collectables when needed), vendors, monster drops with a basic combo, its own gathering including timed nodes and collectables, its own fishing and spearfishing including mooch chains, Fisher's Intuition and fish windows, and crafting with Raphael rotations. No market board. Requires vnavmesh. Open /provenance to get started.",
-    "Changelog": "- Fixed a game crash: Provenance could ask the game for your aetheryte list while the character was still\n  loading (after logging in or changing zone), which crashed the game. It only asks once the character is fully\n  there now.\n- Crafting: a craft now only counts once the game confirms it (\"You synthesize …\"); before every click the\n  crafter checks that the recipe and your stats are still the ones the rotation was planned for. When the game\n  reports a failed or cancelled synthesis, or a result can't be confirmed, Custom Deliveries, Tribes and Cosmic\n  Exploration stop and hand over to you instead of carrying on.\n- Releases are now built from exactly the tagged version, with the solver tests run against the solver that\n  ships.\n- Tribes, battle societies (A Realm Reborn especially):\n  - Key items: the run no longer tries to use a key item where the quest wants it collected, handed over or\n    reported (the Sylphs' \"Feed Me\", the Kobolds' \"Bo Zu's Blown Cover\", the Sahagin's \"A Quick Snip\" and others).\n    When to use an item now comes from the quest's own data; if the game still answers \"Invalid target\", the\n    run talks to that person or examines that object instead.\n  - Travel to a quest spot now uses the spot's own height, so the run no longer flies to the floor below a\n    raised area and gets stuck against a cliff (\"Mothers of All Bombs\").\n  - Fights: when the enemy is out of sight or reach, the character walks closer (it stood still before, for\n    example below deck); casters stop again once the enemy is in sight. The same fix applies to monster drops in\n    orders.\n  - Leaving a cave or building on foot now heads for the nearest open spot, and a walk that makes no headway is\n    noticed after a few seconds instead of pushing into a wall. When an NPC can't be reached on foot from where\n    you are (an island reached by a quest ride), the run teleports to the zone's aetheryte first.\n  - The quest's own transport questions (\"Ride the elbst to Moonshade Isle?\") are answered when the step needs\n    the ride.\n  - While carrying a quest item, the run no longer goes back to whoever gave it before heading on.\n  - New setting *Hand in even when tomestones would be lost* (Tribes page, off): for players at their tomestone\n    cap, whose hand-ins would otherwise stop the run to ask.\n- All runs: a walk that keeps being sent without moving now counts as stuck, and the \"start over from the zone's\n  aetheryte\" step of getting unstuck really teleports (it only planned the walk again before).\r\n",
+    "Changelog": "- Custom Deliveries: when the last hand-in to a client raised their level, the run could stand still after\n  accepting the rewards, waiting for a cutscene that only ends once the delivery window is closed. It now closes\n  the window and goes on to the next client, then plans again with the client's new requests. Leaving a client\n  also has a time limit now, so the run can't wait there forever.\n- Your character's gearsets and stats are now read by themselves on a character Provenance hasn't seen yet, also\n  when Provenance was loaded or updated while you were already logged in, and again when Custom Deliveries starts.\n  Before, a second character could show \"stats aren't known yet\" until you changed job.\r\n",
     "Tags": [
       "crafting",
       "gathering",
@@ -62,12 +62,12 @@
     "FeedbackMessage": null,
     "IsHide": false,
     "IsTestingExclusive": false,
-    "AssemblyVersion": "0.25.2.0",
-    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.25.2/latest.zip",
-    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.25.2/latest.zip",
+    "AssemblyVersion": "0.25.3.0",
+    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.25.3/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.25.3/latest.zip",
     "TestingAssemblyVersion": null,
     "TestingDalamudApiLevel": null,
     "DownloadLinkTesting": null,
-    "LastUpdate": 1795876480
+    "LastUpdate": 1795890222
   }
 ]
