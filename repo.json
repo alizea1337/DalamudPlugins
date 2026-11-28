@@ -40,7 +40,7 @@
     "InternalName": "Provenance",
     "Punchline": "Turns a Teamcraft list into finished items: gathers, fishes, buys and crafts every material for you.",
     "Description": "Provenance takes a Teamcraft list (link, copied text or import string) or items you pick in its recipe browser, works out every material down to the crystals, then gets everything and crafts it in one run: items from your retainers, master books and folklore tomes from scrip exchanges (earning the scrips with collectables when needed), vendors, monster drops with a basic combo, its own gathering including timed nodes and collectables, its own fishing and spearfishing including mooch chains, Fisher's Intuition and fish windows, and crafting with Raphael rotations. No market board. Requires vnavmesh. Open /provenance to get started.",
-    "Changelog": "- A boxed P in the server info bar (top right, next to the clocks) opens and closes Provenance with a click.\n  Hovering it says whether a run is going or paused and what it's doing. Dalamud's own Server Info Bar settings\n  can hide or move it.\r\n",
+    "Changelog": "- Cosmic Exploration: two new goals.\n  - *Cosmic tools* raises the ticked classes' cosmic tools to the stage you pick. Each class has a weight (the\n    highest goes first, the same weight takes turns). The loop takes the missions that pay the most research\n    the next tool still needs (silver ones too when they pay more of it), flies to the planet whose missions\n    pay it best, and upgrades the tool at Researchingway as soon as the research is there. The new tool only\n    goes on when it beats your main hand; research comes in either way. Miner, Botanist and Fisher get their\n    tools upgraded too.\n  - *Class score* raises the ticked classes' cosmic class score to a target (500,000 by default).\n  - The page lists every class with its tool, a bar per research type towards the next stage (or its class\n    score), its weight, and where it stands in the order.\n- Cosmic Exploration, Cosmocredits: missions of class A and up that keep the gold count going count with its\n  bonus, and missions that would end it count that much less.\n- Cosmic Exploration: Material Miracle is used on crafts whose rotation alone doesn't reach full quality, and\n  every condition it brings is re-planned on. Missions that reach gold that way count as gold from then on.\n- `/prov landing`: target an NPC and stand where trips to it should end; from then on they end there.\n  `/prov landing remove` forgets it, `/prov landing list` shows them.\n- Travel: a target on a raised floor (a hut, a platform) is reached by the floor at its height, round by the\n  stairs, instead of pushing into the wall below it; when no way up is found and it's close, the item is used\n  from there. Landing gives up sooner when it can't come down.\r\n",
     "Tags": [
       "crafting",
       "gathering",
@@ -62,12 +62,12 @@
     "FeedbackMessage": null,
     "IsHide": false,
     "IsTestingExclusive": false,
-    "AssemblyVersion": "0.25.6.0",
-    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.25.6/latest.zip",
-    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.25.6/latest.zip",
+    "AssemblyVersion": "0.26.0.0",
+    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.26.0/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.26.0/latest.zip",
     "TestingAssemblyVersion": null,
     "TestingDalamudApiLevel": null,
     "DownloadLinkTesting": null,
-    "LastUpdate": 1795898179
+    "LastUpdate": 1795906142
   }
 ]
