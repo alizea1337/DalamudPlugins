@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.25.3
+
+- Custom Deliveries: when the last hand-in to a client raised their level, the run could stand still after
+  accepting the rewards, waiting for a cutscene that only ends once the delivery window is closed. It now closes
+  the window and goes on to the next client, then plans again with the client's new requests. Leaving a client
+  also has a time limit now, so the run can't wait there forever.
+- Your character's gearsets and stats are now read by themselves on a character Provenance hasn't seen yet, also
+  when Provenance was loaded or updated while you were already logged in, and again when Custom Deliveries starts.
+  Before, a second character could show "stats aren't known yet" until you changed job.
+
 ## 0.25.2
 
 - Fixed a game crash: Provenance could ask the game for your aetheryte list while the character was still
