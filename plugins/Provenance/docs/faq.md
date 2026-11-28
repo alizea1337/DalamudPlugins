@@ -515,6 +515,10 @@ nearby gathering nodes, your zone, position and levels, and the plugins loaded. 
 world or retainer names in it. *Open on GitHub* copies it too and opens a new bug report with the plugin and
 version filled in; paste the report into it.
 
+The copy is compressed: a line saying which version it's from, then one long block of letters, about seven
+times shorter than the plain text and with nothing left out. Paste all of it. It isn't encrypted or secret:
+the developer unpacks it to read it, and anyone with the same unpacking step could too.
+
 ### Does Provenance send anything over the internet?
 
 Only when you import a Teamcraft list by its link: it downloads the list from Teamcraft's public database.

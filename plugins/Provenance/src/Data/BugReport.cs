@@ -329,6 +329,20 @@ internal static class BugReport
         return sb.ToString();
     }
 
+    /// <summary>
+    /// The report as players copy it: compressed (<see cref="Core.Diagnostics.ReportCodec"/>), with how many lines
+    /// the plain report has and how long the copy is, for the "Copied" note.
+    /// </summary>
+    public static (string Text, int Lines, int Length) BuildCompressed(Plugin plugin)
+    {
+        var plain = Build(plugin);
+        var packed = Core.Diagnostics.ReportCodec.Encode(plain, Plugin.Version);
+        return (packed, plain.Count(c => c == '\n') + 1, packed.Length);
+    }
+
+    /// <summary>A size in plain words: "840 characters", "21 KB".</summary>
+    public static string Size(int length) => length < 1024 ? $"{length} characters" : $"{Math.Max(1, (int)Math.Round(length / 1024.0))} KB";
+
     private static readonly JsonSerializerOptions Json = new() { Converters = { new JsonStringEnumConverter() } };
 
     private static string Xyz(Vector3 p) => $"X {p.X:0.0}, Y {p.Y:0.0}, Z {p.Z:0.0}";

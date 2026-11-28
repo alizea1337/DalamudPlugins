@@ -340,8 +340,8 @@ public sealed class WindowSettings
     public string LastPage { get; set; } = "";
     /// <summary>Show the small run strip instead of the full window.</summary>
     public bool Compact { get; set; } = false;
-    /// <summary>Sidebar groups folded away, by caption (the open page's row stays in view).</summary>
-    public List<string> CollapsedNav { get; set; } = new();
+    /// <summary>Sidebar groups opened, by name (Expeditions, Settings); the rest show only their own row.</summary>
+    public List<string> OpenNav { get; set; } = new();
     /// <summary>Size of the full window, restored when leaving the compact strip.</summary>
     public float FullWidth { get; set; } = 1100;
     public float FullHeight { get; set; } = 720;

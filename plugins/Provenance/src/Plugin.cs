@@ -71,8 +71,7 @@ public sealed class Plugin : IDalamudPlugin
         guard = new Run.Guard(this);
         Main = new MainWindow(this, new NavGroup[]
         {
-            new(null, new Page[] { new BrowsePage(this), new PlanPage(this) }),
-            new("Status", new Page[] { new RunPage(this) }),
+            new(null, new Page[] { new BrowsePage(this), new PlanPage(this), new RunPage(this) }),
             new("Expeditions", new Page[]
             {
                 new CosmicPage(this),
@@ -80,8 +79,8 @@ public sealed class Plugin : IDalamudPlugin
                 new DeliveriesPage(this),
                 new PlaceholderPage(this, "The Diadem", FontAwesomeIcon.Cloud, "gathering in the Diadem"),
                 new PlaceholderPage(this, "Ocean Fishing", FontAwesomeIcon.Ship, "ocean fishing voyages"),
-            }),
-            new("Tools", new Page[] { new CharacterPage(this) }),
+            }, FontAwesomeIcon.Compass),
+            new(null, new Page[] { new CharacterPage(this) }),
             new("Settings", new Page[]
             {
                 new SettingsPage(this, SettingsSection.General),
@@ -92,7 +91,7 @@ public sealed class Plugin : IDalamudPlugin
                 new SettingsPage(this, SettingsSection.MonsterDrops),
                 new SettingsPage(this, SettingsSection.AfterOrder),
                 new SecurityPage(this),
-            }),
+            }, FontAwesomeIcon.Cog),
         });
         windows.AddWindow(Main);
 
@@ -109,6 +108,28 @@ public sealed class Plugin : IDalamudPlugin
     private void OpenMain() => Main.IsOpen = true;
 
     private static void ImGuiCopy(string text) => Dalamud.Bindings.ImGui.ImGui.SetClipboardText(text);
+
+    /// <summary>
+    /// For the developer: the compressed bug report on the clipboard, unpacked into a file in the logs folder and
+    /// opened (not in the command help).
+    /// </summary>
+    private static void ReadReportCommand()
+    {
+        try
+        {
+            var plain = Core.Diagnostics.ReportCodec.Decode(Dalamud.Bindings.ImGui.ImGui.GetClipboardText() ?? "");
+            var dir = System.IO.Path.Combine(Services.PluginInterface.ConfigDirectory.FullName, "logs");
+            System.IO.Directory.CreateDirectory(dir);
+            var file = System.IO.Path.Combine(dir, $"report-{DateTime.Now:yyyy-MM-dd_HH-mm-ss}.log");
+            System.IO.File.WriteAllText(file, plain);
+            Services.Chat.Print($"[Provenance] Bug report unpacked into {file}.");
+            Dalamud.Utility.Util.OpenLink(file);
+        }
+        catch (Exception e) when (e is FormatException or System.IO.IOException or UnauthorizedAccessException)
+        {
+            Services.Chat.PrintError("[Provenance] Couldn't read the bug report on the clipboard: " + e.Message);
+        }
+    }
 
     private void OpenSettings()
     {
@@ -131,9 +152,13 @@ public sealed class Plugin : IDalamudPlugin
             case "flag": FlagCommand(); return;
             case "compact": Main.IsOpen = true; Main.SetCompact(!Main.Compact); return;
             case "bugreport":
-                ImGuiCopy(Data.BugReport.Build(this));
-                Services.Chat.Print("[Provenance] Bug report copied to the clipboard. Paste it into your report.");
+            {
+                var (text, lines, length) = Data.BugReport.BuildCompressed(this);
+                ImGuiCopy(text);
+                Services.Chat.Print($"[Provenance] Bug report copied to the clipboard ({lines:N0} lines in {Data.BugReport.Size(length)}). Paste all of it into your report.");
                 return;
+            }
+            case "readreport": ReadReportCommand(); return;
         }
         switch (trimmed.ToLowerInvariant())
         {

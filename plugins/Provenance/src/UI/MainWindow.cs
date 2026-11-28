@@ -11,7 +11,7 @@ using Provenance.UI.Theme;
 namespace Provenance.UI;
 
 /// <summary>A group in the sidebar: an optional caption over its pages.</summary>
-internal sealed record NavGroup(string? Caption, Page[] Pages);
+internal sealed record NavGroup(string? Caption, Page[] Pages, FontAwesomeIcon Icon = FontAwesomeIcon.None);
 
 /// <summary>
 /// Window shell: a sidebar on the left (wordmark, then the pages in groups), the selected page in a
@@ -21,7 +21,7 @@ internal sealed record NavGroup(string? Caption, Page[] Pages);
 /// Motion, all answering a click: the selection pill slides to the picked row and stretches along the way
 /// (its leading edge runs ahead of the trailing one), rows fade their hover in and out, and a page enters
 /// with a short fade while rising from below (picked further down the list) or settling from above. A group's
-/// caption folds its rows away: they close up and fade while the chevron turns.
+/// row opens its pages under it (revealed top down, fading in, the chevron turning) and closes them again.
 /// "Reduce motion" keeps the fades and drops the movement.
 /// </remarks>
 internal sealed class MainWindow : Window
@@ -37,6 +37,9 @@ internal sealed class MainWindow : Window
     /// <summary>How fast a sidebar group folds or opens (settles in about a fifth of a second).</summary>
     private const float CollapseSpeed = 16f;
     private const double CopiedSeconds = 2.5;
+    /// <summary>How far a group's pages sit in from the group's row, and where the guide line joining them runs.</summary>
+    private const float ChildIndent = 24f;
+    private const float GuideX = 20f;
 
     private readonly Plugin plugin;
     private readonly List<NavGroup> groups;
@@ -54,6 +57,9 @@ internal sealed class MainWindow : Window
     // The selection pill, relative to the top of the list; null until the list has been laid out once.
     private float? pillTop;
     private float pillBottom;
+    private float pillLeft;
+    // The page whose group was last opened for it (a page picked inside a closed group opens it once).
+    private int openedFor = -1;
 
     // When the bug report was last copied from the sidebar (the button says so for a moment).
     private DateTime reportCopiedAt = DateTime.MinValue;
@@ -362,7 +368,7 @@ internal sealed class MainWindow : Window
         ImGui.SetCursorScreenPos(bmin);
         if (ImGui.InvisibleButton("##sidebarbugreport", new Vector2(d)))
         {
-            ImGui.SetClipboardText(Data.BugReport.Build(plugin));
+            ImGui.SetClipboardText(Data.BugReport.BuildCompressed(plugin).Text);
             reportCopiedAt = DateTime.UtcNow;
         }
         var hovered = ImGui.IsItemHovered();
@@ -400,58 +406,89 @@ internal sealed class MainWindow : Window
         var x0 = origin.X + 12 * s;
         var rowW = w - 24 * s;
         var rowH = RowHeight * s;
-        var collapsed = plugin.Config.Window.CollapsedNav;
+        var step = rowH + RowGap * s;
+        var indent = ChildIndent * s;
+        var open = plugin.Config.Window.OpenNav;
 
-        // Layout first, so the pill can be drawn under the rows. A folded group's rows close up one by one (each
-        // eases its own height), and the open page's row stays: the pill always has a row to sit on.
+        // A page picked inside a closed group (a command, Settings from Dalamud's list) opens its group.
+        if (selected != openedFor)
+        {
+            openedFor = selected;
+            if (groups[GroupOf(selected)].Caption is { } home && !open.Contains(home)) { open.Add(home); plugin.Config.Save(); }
+        }
+
+        // Layout first, so the pill can be drawn under the rows. A group is a row of its own; its pages sit indented
+        // under it and are revealed top down as it opens. The pill sits on the open page, or on its group's row
+        // while the group is closed.
         var rowY = new float[pages.Count];
-        var rowOpen = new float[pages.Count];
-        var headers = new List<(int Group, float Y)>();
-        var dividers = new List<float>();
+        var parents = new List<(float Y, float Open, bool HasSelected)>();
+        var pillY = 0f;
+        var pillX = x0;
         var y = 0f;
         var index = 0;
         for (var g = 0; g < groups.Count; g++)
         {
-            if (g > 0)
+            var group = groups[g];
+            if (group.Caption is not { } caption)
             {
-                y += 9 * s;
-                dividers.Add(y);
-                y += 10 * s;
+                foreach (var _ in group.Pages)
+                {
+                    if (index == selected) pillY = y;
+                    rowY[index++] = y;
+                    y += step;
+                }
+                continue;
             }
-            var folded = false;
-            if (groups[g].Caption is { } caption)
+            var parentY = y;
+            y += step;
+            var opened = Ui.Ease(ImGui.GetID("##navgroup" + g), open.Contains(caption) ? 1f : 0f, CollapseSpeed);
+            var hasSelected = false;
+            for (var k = 0; k < group.Pages.Length; k++)
             {
-                headers.Add((g, y));
-                folded = collapsed.Contains(caption);
-                y += 26 * s;
+                if (index == selected)
+                {
+                    hasSelected = true;
+                    if (opened > 0.5f) { pillY = y + k * step; pillX = x0 + indent; }
+                    else pillY = parentY;
+                }
+                rowY[index++] = y + k * step;
             }
-            foreach (var _ in groups[g].Pages)
-            {
-                var open = Ui.Ease(ImGui.GetID("##navopen" + index), !folded || index == selected ? 1f : 0f, CollapseSpeed);
-                rowOpen[index] = open;
-                rowY[index++] = y;
-                y += (rowH + RowGap * s) * open;
-            }
+            y += group.Pages.Length * step * opened;
+            parents.Add((parentY, opened, hasSelected));
         }
 
-        foreach (var d in dividers)
-            dl.AddLine(new Vector2(x0 + 4 * s, origin.Y + d), new Vector2(x0 + rowW - 4 * s, origin.Y + d), Palette.U32(Palette.Line), 1 * s);
-        foreach (var (g, hy) in headers)
-            DrawGroupHeader(dl, g, new Vector2(x0, origin.Y + hy), new Vector2(rowW, 26 * s), s);
+        DrawPill(dl, origin, pillX, x0 + rowW, pillY, rowH, s);
 
-        DrawPill(dl, origin, x0, rowW, rowY[selected], rowH, s);
-
-        for (var i = 0; i < pages.Count; i++)
+        index = 0;
+        var p = 0;
+        for (var g = 0; g < groups.Count; g++)
         {
-            var open = rowOpen[i];
-            if (open < 0.01f) continue;
-            var min = new Vector2(x0, origin.Y + rowY[i]);
-            if (open >= 0.99f) { DrawRow(dl, i, min, new Vector2(rowW, rowH), s, true); continue; }
-            // Closing or opening: the row shows through its shrinking slot and fades with it; no clicks meanwhile.
-            ImGui.PushClipRect(min, new Vector2(min.X + rowW, min.Y + rowH * open), true);
-            var first = dl.VtxBuffer.Size;
-            DrawRow(dl, i, min, new Vector2(rowW, rowH), s, false);
-            Shift(dl, first, 0f, open * open);
+            var group = groups[g];
+            if (group.Caption == null)
+            {
+                foreach (var _ in group.Pages)
+                {
+                    DrawRow(dl, index, new Vector2(x0, origin.Y + rowY[index]), new Vector2(rowW, rowH), s, true, false);
+                    index++;
+                }
+                continue;
+            }
+            var (parentY, opened, hasSelected) = parents[p++];
+            DrawParentRow(dl, g, new Vector2(x0, origin.Y + parentY), new Vector2(rowW, rowH), s, opened, hasSelected);
+            var first = index;
+            index += group.Pages.Length;
+            if (opened < 0.01f) continue;
+
+            // The pages, shown through the opening; a guide line on the left joins them to their group.
+            var top = origin.Y + parentY + step;
+            var full = group.Pages.Length * step - RowGap * s;
+            ImGui.PushClipRect(new Vector2(x0, top), new Vector2(x0 + rowW, top + full * opened), true);
+            var vtx = dl.VtxBuffer.Size;
+            var guideX = x0 + GuideX * s;
+            dl.AddLine(new Vector2(guideX, top + 2 * s), new Vector2(guideX, top + full - 2 * s), Palette.U32(Palette.Line), 1 * s);
+            for (var i = first; i < index; i++)
+                DrawRow(dl, i, new Vector2(x0 + indent, origin.Y + rowY[i]), new Vector2(rowW - indent, rowH), s, opened >= 0.99f, true);
+            if (opened < 0.99f) Shift(dl, vtx, 0f, opened);
             ImGui.PopClipRect();
         }
 
@@ -459,58 +496,78 @@ internal sealed class MainWindow : Window
         ImGui.Dummy(new Vector2(1, 6 * s));
     }
 
+    /// <summary>The group a page is in.</summary>
+    private int GroupOf(int page)
+    {
+        var n = 0;
+        for (var g = 0; g < groups.Count; g++)
+        {
+            n += groups[g].Pages.Length;
+            if (page < n) return g;
+        }
+        return groups.Count - 1;
+    }
+
     /// <summary>
-    /// A group's caption, which folds the group away or opens it again: the caption brightens on hover, the chevron
-    /// turns from pointing down (open) to pointing right (folded). Folded, a dot in the colour of a live run or a
-    /// count in the group still shows there.
+    /// A group's row: its icon and name like a page, and a chevron that turns from pointing right (closed) to down
+    /// (open). A click opens or closes it. Holding the open page, its icon takes the accent; closed, a dot beside the
+    /// chevron shows a run going or a count on one of its pages.
     /// </summary>
-    private void DrawGroupHeader(ImDrawListPtr dl, int g, Vector2 min, Vector2 size, float s)
+    private void DrawParentRow(ImDrawListPtr dl, int g, Vector2 min, Vector2 size, float s, float opened, bool hasSelected)
     {
         var group = groups[g];
         var caption = group.Caption!;
-        var collapsed = plugin.Config.Window.CollapsedNav;
-        var folded = collapsed.Contains(caption);
+        var open = plugin.Config.Window.OpenNav;
+        var max = min + size;
 
         ImGui.SetCursorScreenPos(min);
-        if (ImGui.InvisibleButton("##navgroup" + g, size))
+        if (ImGui.InvisibleButton("##navparent" + g, size))
         {
-            if (folded) collapsed.Remove(caption); else collapsed.Add(caption);
-            folded = !folded;
+            if (!open.Remove(caption)) open.Add(caption);
             plugin.Config.Save();
         }
         var hovered = ImGui.IsItemHovered();
+        var held = ImGui.IsItemActive();
         if (hovered) ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
 
-        var lift = Ui.Fade(ImGui.GetID("##navgrouphover" + g), hovered ? 1f : 0f, 22f);
-        var color = Palette.Mix(Palette.TextFaint, Palette.TextMuted, lift);
-        float midY;
-        using (Ui.F.Small.Push())
-        {
-            dl.AddText(new Vector2(min.X + 12 * s, min.Y + 4 * s), Palette.U32(color), caption);
-            midY = min.Y + 4 * s + ImGui.GetTextLineHeight() / 2;
-        }
+        // The pill is on this row while the group is closed over the open page: no hover fill on top of it then.
+        var underPill = hasSelected && opened <= 0.5f;
+        var hover = Ui.Fade(ImGui.GetID("##navparenthover" + g), hovered && !underPill ? (held ? 1f : 0.6f) : 0f, 22f);
+        if (hover > 0.01f)
+            dl.AddRectFilled(min, max, Palette.U32(Palette.WithAlpha(Palette.Raised, hover)), Ui.InputRadius * s);
+        var on = Ui.Fade(ImGui.GetID("##navparenton" + g), hasSelected ? 1f : 0f, 16f);
+        var lift = Math.Clamp(hover / 0.6f, 0f, 1f);
 
-        // The chevron, drawn as a line so it can turn: 0 points down, 1 points right.
-        var turn = Ui.Ease(ImGui.GetID("##navchevron" + g), folded ? 1f : 0f, CollapseSpeed);
-        var c = new Vector2(min.X + size.X - 14 * s, midY);
-        var angle = -MathF.PI / 2 * turn;
-        var (sin, cos) = MathF.SinCos(angle);
-        Vector2 P(float x, float y) => c + new Vector2(x * cos - y * sin, x * sin + y * cos) * s;
+        var midY = min.Y + size.Y / 2;
+        using (Ui.F.IconSmall.Push())
+        {
+            var glyph = group.Icon.ToIconString();
+            var gs = ImGui.CalcTextSize(glyph);
+            dl.AddText(new Vector2(min.X + 20 * s - gs.X / 2, midY - gs.Y / 2),
+                Palette.U32(Palette.Mix(Palette.Mix(Palette.TextFaint, Palette.TextMuted, lift), Palette.Accent, on)), glyph);
+        }
+        dl.AddText(new Vector2(min.X + 38 * s, midY - ImGui.GetTextLineHeight() / 2),
+            Palette.U32(Palette.Mix(Palette.Mix(Palette.TextMuted, Palette.Text, lift), Palette.Text, on)), caption);
+
+        // The chevron, drawn as a line so it can turn: 0 points right, 1 points down.
+        var c = new Vector2(max.X - 14 * s, midY);
+        var (sin, cos) = MathF.SinCos(MathF.PI / 2 * (opened - 1f));
+        Vector2 P(float x, float yy) => c + new Vector2(x * cos - yy * sin, x * sin + yy * cos) * s;
         var points = new[] { P(-3.5f, -1.75f), P(0f, 1.75f), P(3.5f, -1.75f) };
         dl.AddPolyline(ref points[0], points.Length, Palette.U32(Palette.Mix(Palette.TextFaint, Palette.TextMuted, lift)), ImDrawFlags.None, 1.5f * s);
 
-        // Folded: what the hidden rows would have shown (a live run, a count), as one dot beside the chevron.
-        if (turn > 0.01f)
+        // Closed: what its pages would show (a run going, a count), as one dot beside the chevron.
+        var closed = 1f - opened;
+        if (closed > 0.01f)
         {
             Vector4? signal = null;
             foreach (var page in group.Pages)
             {
-                if (pages.IndexOf(page) == selected) continue;
                 if (page.Live is { } live) { signal = live.Color; break; }
                 if (page.Badge is { Count: > 0 } badge) signal ??= badge.Color;
             }
             if (signal is { } dot)
-                dl.AddCircleFilled(new Vector2(c.X - 13 * s, midY), 3f * s, Palette.U32(Palette.WithAlpha(dot, turn)));
+                dl.AddCircleFilled(new Vector2(c.X - 14 * s, midY), 3f * s, Palette.U32(Palette.WithAlpha(dot, closed)));
         }
     }
 
@@ -518,13 +575,14 @@ internal sealed class MainWindow : Window
     /// The raised pill behind the selected row. On its way to a new row the leading edge moves faster than the
     /// trailing one, so it stretches toward where it's going and settles back to a row's height on arrival.
     /// </summary>
-    private void DrawPill(ImDrawListPtr dl, Vector2 origin, float x0, float rowW, float targetTop, float rowH, float s)
+    private void DrawPill(ImDrawListPtr dl, Vector2 origin, float left, float right, float targetTop, float rowH, float s)
     {
         var targetBottom = targetTop + rowH;
         if (pillTop is not { } top || Ui.ReduceMotion)
         {
             top = targetTop;
             pillBottom = targetBottom;
+            pillLeft = left;
         }
         else
         {
@@ -536,16 +594,20 @@ internal sealed class MainWindow : Window
             pillBottom += (targetBottom - pillBottom) * (down ? lead : trail);
             if (MathF.Abs(targetTop - top) < 0.25f) top = targetTop;
             if (MathF.Abs(targetBottom - pillBottom) < 0.25f) pillBottom = targetBottom;
+            // Into a group's indented pages and back out: the left edge slides along.
+            pillLeft += (left - pillLeft) * lead;
+            if (MathF.Abs(left - pillLeft) < 0.25f) pillLeft = left;
         }
         pillTop = top;
-        var min = new Vector2(x0, origin.Y + top);
-        var max = new Vector2(x0 + rowW, origin.Y + pillBottom);
+        var min = new Vector2(pillLeft, origin.Y + top);
+        var max = new Vector2(right, origin.Y + pillBottom);
         dl.AddRectFilled(min, max, Palette.U32(Palette.Raised), Ui.InputRadius * s);
         // A hairline of light along the top edge, so it reads as raised rather than painted on.
         dl.AddLine(min + new Vector2(Ui.InputRadius * s, 0.5f * s), new Vector2(max.X - Ui.InputRadius * s, min.Y + 0.5f * s), Palette.U32(Palette.WithAlpha(Palette.Text, 0.05f)), 1 * s);
     }
 
-    private void DrawRow(ImDrawListPtr dl, int i, Vector2 min, Vector2 size, float s, bool clickable)
+    /// <summary>A page's row; a group's page (<paramref name="child"/>) goes without its icon, with an accent mark on the guide line when open.</summary>
+    private void DrawRow(ImDrawListPtr dl, int i, Vector2 min, Vector2 size, float s, bool clickable, bool child)
     {
         var page = pages[i];
         var max = min + size;
@@ -569,18 +631,31 @@ internal sealed class MainWindow : Window
         var lift = Math.Clamp(hover / 0.6f, 0f, 1f);
 
         var midY = min.Y + size.Y / 2;
-        var iconColor = Palette.Mix(Palette.Mix(Palette.TextFaint, Palette.TextMuted, lift), Palette.Accent, on);
-        using (Ui.F.IconSmall.Push())
+        if (child)
         {
-            var glyph = page.Icon.ToIconString();
-            var gs = ImGui.CalcTextSize(glyph);
-            dl.AddText(new Vector2(min.X + 20 * s - gs.X / 2, midY - gs.Y / 2), Palette.U32(iconColor), glyph);
+            // The open page's mark: a short accent bar over the guide line, growing from the middle.
+            if (on > 0.01f)
+            {
+                var half = (size.Y / 2 - 7 * s) * on;
+                var gx = min.X - (ChildIndent - GuideX) * s;
+                dl.AddLine(new Vector2(gx, midY - half), new Vector2(gx, midY + half), Palette.U32(Palette.WithAlpha(Palette.Accent, on)), 2 * s);
+            }
+        }
+        else
+        {
+            var iconColor = Palette.Mix(Palette.Mix(Palette.TextFaint, Palette.TextMuted, lift), Palette.Accent, on);
+            using (Ui.F.IconSmall.Push())
+            {
+                var glyph = page.Icon.ToIconString();
+                var gs = ImGui.CalcTextSize(glyph);
+                dl.AddText(new Vector2(min.X + 20 * s - gs.X / 2, midY - gs.Y / 2), Palette.U32(iconColor), glyph);
+            }
         }
         // A page not built yet sits a step quieter (still readable: about 5:1 on the sidebar) and says so on hover.
         var idleText = page.Placeholder ? Palette.Mix(Palette.TextMuted, Palette.TextFaint, 0.35f) : Palette.TextMuted;
         var textColor = Palette.Mix(Palette.Mix(idleText, Palette.Text, lift), Palette.Text, on);
         if (page.Placeholder && hovered) Ui.ShowTooltip("Not built yet: this page is a placeholder.");
-        dl.AddText(new Vector2(min.X + 38 * s, midY - ImGui.GetTextLineHeight() / 2), Palette.U32(textColor), page.Title);
+        dl.AddText(new Vector2(min.X + (child ? 14 : 38) * s, midY - ImGui.GetTextLineHeight() / 2), Palette.U32(textColor), page.Title);
 
         var right = max.X - 10 * s;
         if (page.Badge is { Count: > 0 } badge)

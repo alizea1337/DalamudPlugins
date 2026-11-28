@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.25.5
+
+- Sidebar: Expeditions and Settings are now rows of their own that open their pages underneath (indented, with a
+  line joining them) and close them again, with a short slide. The page you're on is marked; a closed group shows
+  a dot when one of its pages has a run going or a count. The group of the page you go to opens by itself, and
+  which groups are open is remembered. Browse, Plan, Run and Character sit at the top.
+- Bug reports are now copied compressed: a first line saying which version it's from, then one block of letters,
+  about seven times shorter, with nothing left out. Paste all of it. It still has no character, world or retainer
+  names, and it isn't encrypted: the developer unpacks it to read it.
+
 ## 0.25.4
 
 - Sidebar: click a group's heading (Status, Expeditions, Tools, Settings) to fold its pages away, and again to

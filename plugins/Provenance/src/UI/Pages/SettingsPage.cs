@@ -656,14 +656,14 @@ internal sealed class SettingsPage : Page
     }
 
     /// <summary>The last copy of the bug report: when, how long, and whether the GitHub form was opened with it.</summary>
-    private (DateTime At, int Lines, bool Opened)? reportCopied;
+    private (DateTime At, int Lines, int Length, bool Opened)? reportCopied;
 
     /// <summary>Copies what Provenance knows right now, to paste into a bug report.</summary>
     private void CopyBugReport(bool opened)
     {
-        var text = Data.BugReport.Build(Plugin);
+        var (text, lines, length) = Data.BugReport.BuildCompressed(Plugin);
         ImGui.SetClipboardText(text);
-        reportCopied = (DateTime.UtcNow, text.Split('\n').Length, opened);
+        reportCopied = (DateTime.UtcNow, lines, length, opened);
     }
 
     private void DrawBugReport(float w)
@@ -673,6 +673,7 @@ internal sealed class SettingsPage : Page
         using (Ui.F.Strong.Push()) Ui.Text("Bug report");
         Ui.Wrapped("Copies what Provenance knows right now: the settings, the order and its plan, what the run is doing and its log, "
                    + "the gathering nodes around you and where you stand. Your character's name, world and retainers aren't in it. "
+                   + "It's compressed into one block of letters, about seven times shorter, with nothing left out; paste all of it. "
                    + "Open on GitHub also opens a new bug report with the plugin and version filled in, to paste it into. "
                    + "For Discord, copying is enough: a long one becomes a text file.");
         ImGui.Dummy(new Vector2(0, 2 * s));
@@ -688,7 +689,8 @@ internal sealed class SettingsPage : Page
         }
         if (reportCopied is { } copied && DateTime.UtcNow - copied.At < TimeSpan.FromSeconds(copied.Opened ? 12 : 6))
         {
-            var note = copied.Opened ? $"Copied, {copied.Lines} lines. Paste it into the page that just opened." : $"Copied, {copied.Lines} lines";
+            var size = $"{copied.Lines:N0} lines in {Data.BugReport.Size(copied.Length)}";
+            var note = copied.Opened ? $"Copied, {size}. Paste it into the page that just opened." : $"Copied, {size}";
             // Beside the buttons when it fits; on the line below when the card is narrow or the text large.
             var width = 18 * s + ImGui.CalcTextSize(note).X;
             if (ImGui.GetItemRectMax().X - lineStart + 12 * s + width <= Ui.CardInnerWidth)
