@@ -20,7 +20,8 @@ internal sealed record NavGroup(string? Caption, Page[] Pages);
 /// <remarks>
 /// Motion, all answering a click: the selection pill slides to the picked row and stretches along the way
 /// (its leading edge runs ahead of the trailing one), rows fade their hover in and out, and a page enters
-/// with a short fade while rising from below (picked further down the list) or settling from above.
+/// with a short fade while rising from below (picked further down the list) or settling from above. A group's
+/// caption folds its rows away: they close up and fade while the chevron turns.
 /// "Reduce motion" keeps the fades and drops the movement.
 /// </remarks>
 internal sealed class MainWindow : Window
@@ -33,6 +34,9 @@ internal sealed class MainWindow : Window
     private const double EnterSeconds = 0.26;
     private const double FadeSeconds = 0.14;
     private const float EnterRise = 14f;
+    /// <summary>How fast a sidebar group folds or opens (settles in about a fifth of a second).</summary>
+    private const float CollapseSpeed = 16f;
+    private const double CopiedSeconds = 2.5;
 
     private readonly Plugin plugin;
     private readonly List<NavGroup> groups;
@@ -50,6 +54,9 @@ internal sealed class MainWindow : Window
     // The selection pill, relative to the top of the list; null until the list has been laid out once.
     private float? pillTop;
     private float pillBottom;
+
+    // When the bug report was last copied from the sidebar (the button says so for a moment).
+    private DateTime reportCopiedAt = DateTime.MinValue;
 
     public MainWindow(Plugin plugin, IEnumerable<NavGroup> groups) : base("Provenance###ProvenanceMain")
     {
@@ -333,8 +340,57 @@ internal sealed class MainWindow : Window
         ImGui.EndChild();
         ImGui.PopStyleVar();
 
+        DrawVersionLine(dl, new Vector2(pos.X + 26 * s, pos.Y + size.Y - 20 * s), s);
+    }
+
+    /// <summary>
+    /// The version, and beside it a small bug that copies the bug report (the debug log and what the run is doing),
+    /// the same as the button in Settings; for a moment after, it turns into a tick and says it's copied.
+    /// </summary>
+    private void DrawVersionLine(ImDrawListPtr dl, Vector2 start, float s)
+    {
+        float textW;
         using (Ui.F.Small.Push())
-            dl.AddText(new Vector2(pos.X + 26 * s, pos.Y + size.Y - 20 * s - ImGui.GetTextLineHeight() / 2), Palette.U32(Palette.TextFaint), "Version " + Plugin.Version);
+        {
+            var version = "Version " + Plugin.Version;
+            textW = ImGui.CalcTextSize(version).X;
+            dl.AddText(new Vector2(start.X, start.Y - ImGui.GetTextLineHeight() / 2), Palette.U32(Palette.TextFaint), version);
+        }
+
+        var d = 22 * s;
+        var bmin = new Vector2(start.X + textW + 6 * s, start.Y - d / 2);
+        ImGui.SetCursorScreenPos(bmin);
+        if (ImGui.InvisibleButton("##sidebarbugreport", new Vector2(d)))
+        {
+            ImGui.SetClipboardText(Data.BugReport.Build(plugin));
+            reportCopiedAt = DateTime.UtcNow;
+        }
+        var hovered = ImGui.IsItemHovered();
+        if (hovered) ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+        var copied = (DateTime.UtcNow - reportCopiedAt).TotalSeconds < CopiedSeconds;
+        Ui.Tooltip(copied ? "Bug report copied. Paste it into your report."
+            : "Copy bug report: the debug log and what Provenance is doing right now, without your character's name, world or retainers.");
+
+        var hover = Ui.Fade(ImGui.GetID("##sidebarbughover"), hovered ? 1f : 0f, 22f);
+        var c = bmin + new Vector2(d / 2);
+        if (hover > 0.01f) dl.AddCircleFilled(c, d / 2, Palette.U32(Palette.WithAlpha(Palette.Raised, hover)));
+        var done = Ui.Fade(ImGui.GetID("##sidebarbugdone"), copied ? 1f : 0f, 18f);
+        using (Ui.F.IconSmall.Push())
+        {
+            // The bug fades out as the tick fades in, and back.
+            var bug = FontAwesomeIcon.Bug.ToIconString();
+            var bs = ImGui.CalcTextSize(bug);
+            dl.AddText(c - bs / 2, Palette.U32(Palette.WithAlpha(Palette.Mix(Palette.TextFaint, Palette.Text, hover), 1f - done)), bug);
+            if (done > 0.01f)
+            {
+                var tick = FontAwesomeIcon.Check.ToIconString();
+                var ts = ImGui.CalcTextSize(tick);
+                dl.AddText(c - ts / 2, Palette.U32(Palette.WithAlpha(Palette.Accent, done)), tick);
+            }
+        }
+        if (done > 0.01f)
+            using (Ui.F.Small.Push())
+                dl.AddText(new Vector2(bmin.X + d + 4 * s, start.Y - ImGui.GetTextLineHeight() / 2), Palette.U32(Palette.WithAlpha(Palette.Accent, done)), "Copied");
     }
 
     private void DrawNav(float w, float s)
@@ -344,10 +400,13 @@ internal sealed class MainWindow : Window
         var x0 = origin.X + 12 * s;
         var rowW = w - 24 * s;
         var rowH = RowHeight * s;
+        var collapsed = plugin.Config.Window.CollapsedNav;
 
-        // Layout first, so the pill can be drawn under the rows.
+        // Layout first, so the pill can be drawn under the rows. A folded group's rows close up one by one (each
+        // eases its own height), and the open page's row stays: the pill always has a row to sit on.
         var rowY = new float[pages.Count];
-        var captions = new List<(string Text, float Y)>();
+        var rowOpen = new float[pages.Count];
+        var headers = new List<(int Group, float Y)>();
         var dividers = new List<float>();
         var y = 0f;
         var index = 0;
@@ -359,31 +418,100 @@ internal sealed class MainWindow : Window
                 dividers.Add(y);
                 y += 10 * s;
             }
+            var folded = false;
             if (groups[g].Caption is { } caption)
             {
-                captions.Add((caption, y + 4 * s));
+                headers.Add((g, y));
+                folded = collapsed.Contains(caption);
                 y += 26 * s;
             }
             foreach (var _ in groups[g].Pages)
             {
+                var open = Ui.Ease(ImGui.GetID("##navopen" + index), !folded || index == selected ? 1f : 0f, CollapseSpeed);
+                rowOpen[index] = open;
                 rowY[index++] = y;
-                y += rowH + RowGap * s;
+                y += (rowH + RowGap * s) * open;
             }
         }
 
         foreach (var d in dividers)
             dl.AddLine(new Vector2(x0 + 4 * s, origin.Y + d), new Vector2(x0 + rowW - 4 * s, origin.Y + d), Palette.U32(Palette.Line), 1 * s);
-        using (Ui.F.Small.Push())
-            foreach (var (text, cy) in captions)
-                dl.AddText(new Vector2(x0 + 12 * s, origin.Y + cy), Palette.U32(Palette.TextFaint), text);
+        foreach (var (g, hy) in headers)
+            DrawGroupHeader(dl, g, new Vector2(x0, origin.Y + hy), new Vector2(rowW, 26 * s), s);
 
         DrawPill(dl, origin, x0, rowW, rowY[selected], rowH, s);
 
         for (var i = 0; i < pages.Count; i++)
-            DrawRow(dl, i, new Vector2(x0, origin.Y + rowY[i]), new Vector2(rowW, rowH), s);
+        {
+            var open = rowOpen[i];
+            if (open < 0.01f) continue;
+            var min = new Vector2(x0, origin.Y + rowY[i]);
+            if (open >= 0.99f) { DrawRow(dl, i, min, new Vector2(rowW, rowH), s, true); continue; }
+            // Closing or opening: the row shows through its shrinking slot and fades with it; no clicks meanwhile.
+            ImGui.PushClipRect(min, new Vector2(min.X + rowW, min.Y + rowH * open), true);
+            var first = dl.VtxBuffer.Size;
+            DrawRow(dl, i, min, new Vector2(rowW, rowH), s, false);
+            Shift(dl, first, 0f, open * open);
+            ImGui.PopClipRect();
+        }
 
         ImGui.SetCursorScreenPos(origin + new Vector2(0, y));
         ImGui.Dummy(new Vector2(1, 6 * s));
+    }
+
+    /// <summary>
+    /// A group's caption, which folds the group away or opens it again: the caption brightens on hover, the chevron
+    /// turns from pointing down (open) to pointing right (folded). Folded, a dot in the colour of a live run or a
+    /// count in the group still shows there.
+    /// </summary>
+    private void DrawGroupHeader(ImDrawListPtr dl, int g, Vector2 min, Vector2 size, float s)
+    {
+        var group = groups[g];
+        var caption = group.Caption!;
+        var collapsed = plugin.Config.Window.CollapsedNav;
+        var folded = collapsed.Contains(caption);
+
+        ImGui.SetCursorScreenPos(min);
+        if (ImGui.InvisibleButton("##navgroup" + g, size))
+        {
+            if (folded) collapsed.Remove(caption); else collapsed.Add(caption);
+            folded = !folded;
+            plugin.Config.Save();
+        }
+        var hovered = ImGui.IsItemHovered();
+        if (hovered) ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+
+        var lift = Ui.Fade(ImGui.GetID("##navgrouphover" + g), hovered ? 1f : 0f, 22f);
+        var color = Palette.Mix(Palette.TextFaint, Palette.TextMuted, lift);
+        float midY;
+        using (Ui.F.Small.Push())
+        {
+            dl.AddText(new Vector2(min.X + 12 * s, min.Y + 4 * s), Palette.U32(color), caption);
+            midY = min.Y + 4 * s + ImGui.GetTextLineHeight() / 2;
+        }
+
+        // The chevron, drawn as a line so it can turn: 0 points down, 1 points right.
+        var turn = Ui.Ease(ImGui.GetID("##navchevron" + g), folded ? 1f : 0f, CollapseSpeed);
+        var c = new Vector2(min.X + size.X - 14 * s, midY);
+        var angle = -MathF.PI / 2 * turn;
+        var (sin, cos) = MathF.SinCos(angle);
+        Vector2 P(float x, float y) => c + new Vector2(x * cos - y * sin, x * sin + y * cos) * s;
+        var points = new[] { P(-3.5f, -1.75f), P(0f, 1.75f), P(3.5f, -1.75f) };
+        dl.AddPolyline(ref points[0], points.Length, Palette.U32(Palette.Mix(Palette.TextFaint, Palette.TextMuted, lift)), ImDrawFlags.None, 1.5f * s);
+
+        // Folded: what the hidden rows would have shown (a live run, a count), as one dot beside the chevron.
+        if (turn > 0.01f)
+        {
+            Vector4? signal = null;
+            foreach (var page in group.Pages)
+            {
+                if (pages.IndexOf(page) == selected) continue;
+                if (page.Live is { } live) { signal = live.Color; break; }
+                if (page.Badge is { Count: > 0 } badge) signal ??= badge.Color;
+            }
+            if (signal is { } dot)
+                dl.AddCircleFilled(new Vector2(c.X - 13 * s, midY), 3f * s, Palette.U32(Palette.WithAlpha(dot, turn)));
+        }
     }
 
     /// <summary>
@@ -417,14 +545,19 @@ internal sealed class MainWindow : Window
         dl.AddLine(min + new Vector2(Ui.InputRadius * s, 0.5f * s), new Vector2(max.X - Ui.InputRadius * s, min.Y + 0.5f * s), Palette.U32(Palette.WithAlpha(Palette.Text, 0.05f)), 1 * s);
     }
 
-    private void DrawRow(ImDrawListPtr dl, int i, Vector2 min, Vector2 size, float s)
+    private void DrawRow(ImDrawListPtr dl, int i, Vector2 min, Vector2 size, float s, bool clickable)
     {
         var page = pages[i];
         var max = min + size;
-        ImGui.SetCursorScreenPos(min);
-        if (ImGui.InvisibleButton("##navrow" + i, size)) selected = i;
-        var hovered = ImGui.IsItemHovered();
-        var held = ImGui.IsItemActive();
+        var hovered = false;
+        var held = false;
+        if (clickable)
+        {
+            ImGui.SetCursorScreenPos(min);
+            if (ImGui.InvisibleButton("##navrow" + i, size)) selected = i;
+            hovered = ImGui.IsItemHovered();
+            held = ImGui.IsItemActive();
+        }
         if (hovered) ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
         var isSelected = i == selected;
 
