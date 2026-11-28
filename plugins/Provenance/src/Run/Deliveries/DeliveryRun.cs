@@ -79,6 +79,10 @@ internal sealed unsafe class DeliveryRun
     private DateTime handedAt;
     /// <summary>Leaving a client: windows close once the game is between script steps.</summary>
     private DateTime leaveBy;
+    /// <summary>Since when the run holds still for a scene outside the hand-over (bounded).</summary>
+    private DateTime sceneWaitSince;
+    /// <summary>That wait ran out for this visit (noted once in the debug log).</summary>
+    private bool sceneWaitOver;
 
     public DeliveryRun(Plugin plugin)
     {
@@ -146,6 +150,8 @@ internal sealed unsafe class DeliveryRun
                                      + $"anyway {Settings.DeliverAnywayWhileRanking}, pause for cutscenes {Settings.PauseForCutscenes}, consumables {Settings.UseConsumables}, "
                                      + $"{Deliver.Remaining} left, seed {Deliver.Seed}, cutscene skipper hooked {SkipperText()}");
         Log("Started.", false);
+        // Gearsets saved or changed since the last character check count from the start.
+        plugin.Plans.CheckCharacter();
         BeginRound();
         return null;
     }
@@ -469,6 +475,9 @@ internal sealed unsafe class DeliveryRun
         var (d, count) = tour[tourIndex];
         deliveredHere = 0;
         tries = 0;
+        rankedUp = false;
+        sceneWaitSince = default;
+        sceneWaitOver = false;
         Log($"To {d.Client.Name}: {count}x {Catalog!.ItemName(d.Request.Item.ItemId)}.", false);
         travel.GoTo(d.Client.Name, d.Client.Territory, new Vector2(d.Client.Position.X, d.Client.Position.Z), 3.5f,
             () => Interact.Nearest(ObjectKind.EventNpc, id => id == d.Client.NpcId)?.Position);
@@ -490,6 +499,22 @@ internal sealed unsafe class DeliveryRun
     /// </summary>
     private void TickLeave()
     {
+        // A rank-up the game counted only after the last hand-in was seen (the round plans again either way).
+        var client = tour[tourIndex].Delivery.Client;
+        if (deliveredHere > 0 && !rankedUp && Deliver.Rank(client.Id) != rankBefore)
+        {
+            rankedUp = true;
+            Log($"{client.Name} reached level {Deliver.Rank(client.Id)}: their requests change, so the run plans again after this round.", false);
+        }
+        // Half a minute past the deadline, whatever is still on screen: on to the next client.
+        if (DateTime.UtcNow > leaveBy.AddSeconds(30))
+        {
+            DebugLog.Write("deliveries", $"{client.Name}: leaving took too long (windows {string.Join(",", new[] { "SatisfactionSupply", "Request", "Talk", "SelectString", "SelectYesno" }.Where(Interact.IsOpen))}); going on");
+            tourIndex++;
+            Wait(0.5);
+            BeginVisit();
+            return;
+        }
         if (Interact.SkipTalk()) { Wait(0.3); return; }
         var timedOut = DateTime.UtcNow > leaveBy;
         if (!timedOut && (DeliveryWindow.SceneBusy || Interact.Ready("SelectYesno") != null)) { Wait(0.3); return; }
@@ -676,13 +701,20 @@ internal sealed unsafe class DeliveryRun
         }
         rewardsSeen = default;
 
-        var inCutscene = Services.Condition[ConditionFlag.OccupiedInCutSceneEvent] || Services.Condition[ConditionFlag.WatchingCutscene]
-                         || Services.Condition[ConditionFlag.WatchingCutscene78];
-        if (!inCutscene) return false;
+        var playing = Services.Condition[ConditionFlag.WatchingCutscene] || Services.Condition[ConditionFlag.WatchingCutscene78];
+        var inCutscene = playing || Services.Condition[ConditionFlag.OccupiedInCutSceneEvent];
+        if (!inCutscene) { sceneWaitSince = default; return false; }
         if (!cutsceneSeen)
         {
             cutsceneSeen = true;
             DebugLog.Write("deliveries", $"{client.Name}'s cutscene ({visit}): skip {SkipCutscenesNow}, cutscene skipper hooked {SkipperText()}");
+        }
+        // After a rank-up on the last hand-in the client's conversation comes back (the delivery window, talk, its
+        // menu) and the event flag stays up until it ends: leaving ends it, so leaving goes on.
+        if (visit == Visit.Leave && !playing && ClientConversation())
+        {
+            leaveBy = DateTime.UtcNow.AddSeconds(30);
+            return false;
         }
         // The skipped cutscene asks "Skip cutscene?" (and a rank-up scene can ask a question of its own): the first answer.
         if (!Settings.PauseForCutscenes && Interact.Menu() is { Count: >= 2 } prompt)
@@ -697,10 +729,31 @@ internal sealed unsafe class DeliveryRun
         // Not on the move while it plays (a teleport is refused, and leaving would answer the scene's menus). The
         // hand-over steps go on as before: the aftermath may pause for it.
         if (visit is not (Visit.Travel or Visit.SwitchJob or Visit.Leave)) return false;
+        // Bounded: two minutes at most, then the step goes on with its own checks.
+        if (sceneWaitSince == default) sceneWaitSince = DateTime.UtcNow;
+        if (DateTime.UtcNow - sceneWaitSince > TimeSpan.FromMinutes(2))
+        {
+            if (!sceneWaitOver)
+            {
+                sceneWaitOver = true;
+                DebugLog.Write("deliveries", $"{client.Name}: the scene flag is still up after two minutes ({visit}; watching {playing}, "
+                                             + $"windows {string.Join(",", new[] { "SatisfactionSupply", "Request", "Talk", "SelectString", "SelectYesno", "SatisfactionSupplyResult" }.Where(Interact.IsOpen))}): going on");
+            }
+            return false;
+        }
+        if (visit == Visit.Leave) leaveBy = DateTime.UtcNow.AddSeconds(30);
         Status = $"{client.Name}'s cutscene";
         Wait(0.5);
         return true;
     }
+
+    /// <summary>
+    /// The client's own conversation is on screen, not a scene: the delivery window, the hand-over, talk, or the
+    /// client's menu (its first entry, "Make a delivery (N remaining).", carries the count).
+    /// </summary>
+    private static bool ClientConversation()
+        => Interact.Ready("SatisfactionSupply") != null || Interact.Ready("Request") != null || Interact.Ready("Talk") != null
+           || Interact.Menu() is { Count: > 0 } menu && menu[0].Text.Any(char.IsDigit);
 
     private static string SkipperText() => DeliveryWindow.CutsceneSkipperHooked?.ToString() ?? "unknown";
 

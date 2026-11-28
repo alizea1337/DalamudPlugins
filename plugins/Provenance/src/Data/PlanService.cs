@@ -79,6 +79,8 @@ internal sealed class PlanService : IDisposable
         Services.ClientState.ClassJobChanged += OnClassJobChanged;
         Services.ClientState.LevelChanged += OnLevelChanged;
         Services.ClientState.Login += OnLogin;
+        // Loaded or updated while already logged in: no login comes, so look shortly.
+        if (Services.ClientState.IsLoggedIn) autoCheckAt = DateTime.UtcNow.AddSeconds(5);
     }
 
     /// <summary>When to check the character by itself: shortly after a job change, a level-up or a login.</summary>
@@ -102,8 +104,8 @@ internal sealed class PlanService : IDisposable
             autoCheckAt = DateTime.UtcNow.AddSeconds(2);
             return;
         }
-        autoCheckAt = null;
-        CheckCharacter();
+        // Not ready yet (the catalog still loading, the character half loaded): again in a moment.
+        autoCheckAt = CheckCharacter() == null ? DateTime.UtcNow.AddSeconds(5) : null;
     }
 
     public GameCatalog? Catalog => loading.IsCompletedSuccessfully ? loading.Result : null;
@@ -162,6 +164,9 @@ internal sealed class PlanService : IDisposable
     {
         var catalog = Catalog;
         if (catalog == null) return;
+        // A character never checked here (a second character, say) is checked by itself too.
+        if (autoCheckAt == null && Services.ClientState.IsLoggedIn && Services.PlayerState.IsLoaded && Profile == null)
+            autoCheckAt = DateTime.UtcNow.AddSeconds(5);
         if (autoCheckAt is { } at && DateTime.UtcNow >= at) AutoCheck();
 
         if (DateTime.UtcNow >= nextStockCheck && Services.ClientState.IsLoggedIn)
