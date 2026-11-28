@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.25.4
+
+- Sidebar: click a group's heading (Status, Expeditions, Tools, Settings) to fold its pages away, and again to
+  bring them back. The page you have open stays in view, a dot beside the arrow shows a run or a count in a folded
+  group, and which groups are folded is remembered.
+- A small bug icon beside the version number copies the bug report, the same as the button in Settings.
+
 ## 0.25.3
 
 - Custom Deliveries: when the last hand-in to a client raised their level, the run could stand still after
