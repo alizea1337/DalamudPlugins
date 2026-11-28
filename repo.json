@@ -40,7 +40,7 @@
     "InternalName": "Provenance",
     "Punchline": "Turns a Teamcraft list into finished items: gathers, fishes, buys and crafts every material for you.",
     "Description": "Provenance takes a Teamcraft list (link, copied text or import string) or items you pick in its recipe browser, works out every material down to the crystals, then gets everything and crafts it in one run: items from your retainers, master books and folklore tomes from scrip exchanges (earning the scrips with collectables when needed), vendors, monster drops with a basic combo, its own gathering including timed nodes and collectables, its own fishing and spearfishing including mooch chains, Fisher's Intuition and fish windows, and crafting with Raphael rotations. No market board. Requires vnavmesh. Open /provenance to get started.",
-    "Changelog": "- Custom Deliveries: when the last hand-in to a client raised their level, the run could stand still after\n  accepting the rewards, waiting for a cutscene that only ends once the delivery window is closed. It now closes\n  the window and goes on to the next client, then plans again with the client's new requests. Leaving a client\n  also has a time limit now, so the run can't wait there forever.\n- Your character's gearsets and stats are now read by themselves on a character Provenance hasn't seen yet, also\n  when Provenance was loaded or updated while you were already logged in, and again when Custom Deliveries starts.\n  Before, a second character could show \"stats aren't known yet\" until you changed job.\r\n",
+    "Changelog": "- Sidebar: click a group's heading (Status, Expeditions, Tools, Settings) to fold its pages away, and again to\n  bring them back. The page you have open stays in view, a dot beside the arrow shows a run or a count in a folded\n  group, and which groups are folded is remembered.\n- A small bug icon beside the version number copies the bug report, the same as the button in Settings.\r\n",
     "Tags": [
       "crafting",
       "gathering",
@@ -62,12 +62,12 @@
     "FeedbackMessage": null,
     "IsHide": false,
     "IsTestingExclusive": false,
-    "AssemblyVersion": "0.25.3.0",
-    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.25.3/latest.zip",
-    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.25.3/latest.zip",
+    "AssemblyVersion": "0.25.4.0",
+    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.25.4/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.25.4/latest.zip",
     "TestingAssemblyVersion": null,
     "TestingDalamudApiLevel": null,
     "DownloadLinkTesting": null,
-    "LastUpdate": 1795890222
+    "LastUpdate": 1795896412
   }
 ]
