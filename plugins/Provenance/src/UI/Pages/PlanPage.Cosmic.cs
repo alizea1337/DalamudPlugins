@@ -135,6 +135,13 @@ internal sealed partial class PlanPage
                 "Judges the missions again, with what Provenance has worked out since (the plan otherwise stays as it is until the planet, crafters, gear or food change).",
                 "##replan"))
             Plugin.CosmicPlanner.Replan();
+        if (!cs.UseConsumables && cs.EatsConsumables && CosmicPlanner.InUse(Plugin) != null)
+        {
+            ImGui.Dummy(new Vector2(0, 2 * s));
+            Ui.Icon(FontAwesomeIcon.Utensils, Palette.Accent, small: true);
+            ImGui.SameLine(0, 8 * s);
+            Ui.Wrapped("Using the food and medicine picked on the Character page, from your bags, while they last.", Palette.Text);
+        }
         if (cs.UseConsumables)
         {
             ImGui.Dummy(new Vector2(0, 2 * s));

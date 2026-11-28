@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.26.1
+
+- Tribes: "Hand in even when tomestones would be lost" now works. The game's warning was never recognised, so
+  the run stopped and asked even with the setting on; the same went for the warning when only reputation would
+  be lost, which is now answered by itself again.
+- Cosmic Exploration, cosmic tools and class score goals: the food and medicine picked on the Character page
+  are used while they're in your bags, and missions are judged with them.
+- Cosmic Exploration, cosmic tools goal: a mission that pays the research the next tool still lacks is taken
+  even at bronze, rather than gold missions that pay none of it.
+
 ## 0.26.0
 
 - Cosmic Exploration: two new goals.

@@ -370,7 +370,7 @@ internal sealed class CosmicPlanner
         var limit = judgeLimit.GetValueOrDefault(classJob, JudgeFirst);
         var judged = candidates.Take(limit).ToList();
         var consumables = InUse(plugin);
-        var ranking = CosmicPicker.Rank(judged, m => Judge(m, job.Level, job.Stats, job.Manipulation, consumables), Record, worth, silverToo: byClass);
+        var ranking = CosmicPicker.Rank(judged, m => Judge(m, job.Level, job.Stats, job.Manipulation, consumables), Record, worth, anyTier: byClass);
         var solving = ranking.Skipped.Any(x => x.Reason == StillWorking);
         // Nothing worth taking among the best-paying ones, and every one of them settled: look further down (to a point).
         var widened = false;
@@ -504,7 +504,7 @@ internal sealed class CosmicPlanner
     /// </summary>
     public static (uint Food, bool FoodHq, uint Potion, bool PotionHq)? InUse(Plugin plugin)
     {
-        if (!plugin.Config.Cosmic.UseConsumables) return null;
+        if (!plugin.Config.Cosmic.EatsConsumables) return null;
         var (food, medicine) = plugin.Config.Consumables.For(Core.Character.Discipline.Hand);
         var f = food.ItemId != 0 && GameState.BagCount(food.ItemId) > 0 ? food.ItemId : 0;
         var p = medicine.ItemId != 0 && GameState.BagCount(medicine.ItemId) > 0 ? medicine.ItemId : 0;

@@ -233,7 +233,7 @@ internal sealed unsafe class CosmicRun
         ResetMeasure();
         DebugLog.BeginSession("cosmic");
         DebugLog.Write("cosmic", $"planet {planet}, classes {string.Join("/", Settings.Classes)}, goal {Settings.Goal} {Settings.CreditsTarget}, time limit {Settings.TimeLimitMinutes}, "
-                                 + $"extras {Settings.Extras}, no EX {Settings.NoExMissions}, shopping {Settings.Shopping.Count}, consumables {Settings.UseConsumables}, credits {Integrations.Cosmic.Credits}");
+                                 + $"extras {Settings.Extras}, no EX {Settings.NoExMissions}, shopping {Settings.Shopping.Count}, consumables {Settings.EatsConsumables} (suggestion taken {Settings.UseConsumables}), credits {Integrations.Cosmic.Credits}");
         if (CosmicPlanner.ByClass(Settings.Goal)) LogTools();
         Problem = null;
         Missions = Golds = 0;
@@ -603,7 +603,7 @@ internal sealed unsafe class CosmicRun
         Judgement? JudgeOne(CosmicMission m)
             => m.Is(MissionKind.TwoClass) ? plugin.CosmicPlanner.JudgeTwoClass(m) : plugin.CosmicPlanner.Judge(m, job.Level, job.Stats, job.Manipulation, consumables);
         var useful = !byClass || worth == null ? candidates : candidates.Where(m => worth(m, Tier.Gold, plugin.CosmicPlanner.Record(m.Id)) > 0).ToList();
-        var ranking = CosmicPicker.Rank(useful, JudgeOne, plugin.CosmicPlanner.Record, worth, silverToo: byClass);
+        var ranking = CosmicPicker.Rank(useful, JudgeOne, plugin.CosmicPlanner.Record, worth, anyTier: byClass);
         // Nothing on the board brings what the goal needs: the quickest mission it golds brings new ones (no abandoning, so
         // the gold streak holds), a few times; then the class rests and another one goes on.
         filler = false;
@@ -721,7 +721,7 @@ internal sealed unsafe class CosmicRun
         {
             if (crafts[i] <= 0 || (catalog.CosmicRecipe(m.Steps[i].RecipeId) ?? catalog.Recipe(m.Steps[i].RecipeId)) is not { } recipe) continue;
             jobs.Add(new CraftJob(recipe, crafts[i], true, null, Cosmic: true,
-                SteadyHand: m.Action == StellarAction.SteadyHand ? m.ActionCharges : 0, UseConsumables: Settings.UseConsumables));
+                SteadyHand: m.Action == StellarAction.SteadyHand ? m.ActionCharges : 0, UseConsumables: Settings.EatsConsumables));
         // Material Miracle: what the mission still lends, for all its crafts together (set when it was taken).
         jobs = jobs.Select(j => j with { MaterialMiracle = miracleLeft }).ToList();
         }
@@ -819,7 +819,7 @@ internal sealed unsafe class CosmicRun
         var jobs = new List<CraftJob>();
         for (var i = 0; i < m.Steps.Count; i++)
             if (crafts[i] > 0 && (catalog.CosmicRecipe(m.Steps[i].RecipeId) ?? catalog.Recipe(m.Steps[i].RecipeId)) is { } recipe)
-                jobs.Add(new CraftJob(recipe, crafts[i], true, null, Cosmic: true, SteadyHand: steadyHandLeft, UseConsumables: Settings.UseConsumables,
+                jobs.Add(new CraftJob(recipe, crafts[i], true, null, Cosmic: true, SteadyHand: steadyHandLeft, UseConsumables: Settings.EatsConsumables,
                     MaterialMiracle: miracleLeft));
         return jobs;
     }

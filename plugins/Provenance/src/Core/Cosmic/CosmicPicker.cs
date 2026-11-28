@@ -220,10 +220,10 @@ public static class CosmicPicker
     /// </summary>
     /// <param name="judge">The judgement for a mission with the class's gear, or null while it's still being worked out.</param>
     /// <param name="value">What a run at a tier is worth to the goal; Cosmocredits when null.</param>
-    /// <param name="silverToo">Silver missions compete with gold ones on <paramref name="value"/> (the tool and score goals,
-    /// where silver pays four fifths of gold and the gold count doesn't matter); otherwise gold first, silver only when none golds.</param>
+    /// <param name="anyTier">Silver and bronze missions compete with gold ones on <paramref name="value"/> (the tool and score
+    /// goals: each tier pays its share, and the gold count doesn't matter there); otherwise gold first, silver only when none golds.</param>
     public static MissionRanking Rank(IEnumerable<CosmicMission> missions, Func<CosmicMission, Judgement?> judge, Func<uint, MissionRecord?> record,
-        Func<CosmicMission, Tier, MissionRecord?, double>? value = null, bool silverToo = false)
+        Func<CosmicMission, Tier, MissionRecord?, double>? value = null, bool anyTier = false)
     {
         var judged = new List<MissionChoice>();
         var skipped = new List<SkippedMission>();
@@ -239,10 +239,11 @@ public static class CosmicPicker
             judged.Add(new MissionChoice(m, j, credits, seconds <= 0 ? 0 : credits * 3600 / seconds, worth, seconds <= 0 ? 0 : worth * 3600 / seconds));
         }
         var gold = judged.Where(c => c.Judgement.Tier == Tier.Gold).ToList();
-        var pool = silverToo ? judged.Where(c => c.Judgement.Tier >= Tier.Silver).ToList()
+        var pool = anyTier ? judged.Where(c => c.Judgement.Tier >= Tier.Bronze && c.Value > 0).ToList()
             : gold.Count > 0 ? gold : judged.Where(c => c.Judgement.Tier == Tier.Silver).ToList();
         foreach (var c in judged.Except(pool))
-            skipped.Add(new SkippedMission(c.Mission, c.Judgement.Tier == Tier.Silver
+            skipped.Add(new SkippedMission(c.Mission, anyTier ? "Brings nothing the goal still needs at the tier it reaches: " + c.Judgement.Reason
+                : c.Judgement.Tier == Tier.Silver
                 ? "Only silver with this gear: " + c.Judgement.Reason
                 : "Only bronze with this gear: " + c.Judgement.Reason));
         return new MissionRanking(pool.OrderByDescending(c => c.ValuePerHour).ThenByDescending(c => c.Value).ThenByDescending(c => c.CreditsPerHour).ToList(), skipped,

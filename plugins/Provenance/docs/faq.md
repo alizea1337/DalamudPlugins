@@ -193,7 +193,9 @@ Tick the classes and give each a weight (the highest goes first; the same weight
 furthest behind first) and pick the stage to reach. For the class it's on, the loop takes the mission that
 pays the most research its next tool still needs, per hour; research only needed for later stages counts a
 little, and research over the tool's cap counts for nothing. Silver missions count too when they pay more of
-what's needed. When the planet it's on pays nothing the class needs, it flies to an open planet that does.
+what's needed, and bronze ones when only they pay the type the next tool still lacks. The food and medicine
+picked on the Character page are used while they last. When the planet it's on pays nothing the class needs,
+it flies to an open planet that does.
 As soon as a tool has the research, it goes to Researchingway and upgrades it. Research comes in whether the
 tool is worn or not, so the new tool only goes on when it beats the main hand in the class's gearset. A tool
 with materia in it isn't upgraded unless *Upgrade tools that have materia in them* is on.

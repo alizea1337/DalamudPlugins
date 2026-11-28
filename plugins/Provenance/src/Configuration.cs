@@ -512,6 +512,12 @@ public sealed class CosmicSettings
     /// <summary>Upgrade tools that have materia melded too (off: the run stops first and asks).</summary>
     public bool UpgradeWithMateria { get; set; }
 
+    /// <summary>
+    /// Food and medicine are used: the plan's suggestion was taken, or the goal is the cosmic tools or class score
+    /// (there the ones picked on the Character page are used while they last).
+    /// </summary>
+    public bool EatsConsumables => UseConsumables || Goal is CosmicGoal.Tools or CosmicGoal.ClassScore;
+
     /// <summary>A class's weight (50 when it hasn't been set).</summary>
     public int Weight(uint classJob) => Weights.TryGetValue(classJob, out var w) ? w : DefaultWeight;
     public const int DefaultWeight = 50;

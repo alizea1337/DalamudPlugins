@@ -176,7 +176,7 @@ public class CosmicToolsTests
         Judgement? Judge(CosmicMission m) => m.Id == 1 ? silver : gold;
         // Gold first (the Cosmocredits way) would take the gold mission that brings no type II.
         Assert.Equal(2u, CosmicPicker.Rank(new[] { needed, nothing }, Judge, _ => null, worth).Best!.Mission.Id);
-        Assert.Equal(1u, CosmicPicker.Rank(new[] { needed, nothing }, Judge, _ => null, worth, silverToo: true).Best!.Mission.Id);
+        Assert.Equal(1u, CosmicPicker.Rank(new[] { needed, nothing }, Judge, _ => null, worth, anyTier: true).Best!.Mission.Id);
     }
 
     [Fact]
@@ -191,5 +191,19 @@ public class CosmicToolsTests
         // No count going: plain Cosmocredits.
         Assert.Equal(550, CosmicPicker.CreditsWithStreak(b, Tier.Gold, null, 0, 500), 6);
         Assert.Equal(0.30, CosmicPicker.StreakBonus(6), 6);
+    }
+
+    [Fact]
+    public void ForToolsEvenBronzeBeatsGoldWhenOnlyItPaysTheTypeStillMissing()
+    {
+        var needed = Mission(1, 10, 0, new ResearchGain(8, 2, 30));
+        var nothing = Mission(2, 50, 0, new ResearchGain(8, 1, 30));
+        var tool = Tool(3, 1000, 700);
+        Func<CosmicMission, Tier, MissionRecord?, double> worth = (m, t, _) => CosmicTools.Useful(tool, Table, 4, m.Reward.Research, CosmicPicker.Multiplier(t));
+        Judgement? Judge(CosmicMission m) => new(m.Id == 1 ? Tier.Bronze : Tier.Gold, Basis.Estimated, "", 60);
+        var ranking = CosmicPicker.Rank(new[] { needed, nothing }, Judge, _ => null, worth, anyTier: true);
+        Assert.Equal(1u, ranking.Best!.Mission.Id);
+        // The gold one brings nothing towards stage 4: left out, with why.
+        Assert.Contains(ranking.Skipped, x => x.Mission.Id == 2);
     }
 }

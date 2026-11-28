@@ -1119,7 +1119,27 @@ internal static unsafe class QuestSteps
     /// <summary>The warning before a reward the game can't give (Addon 4609), as a template: see <see cref="StepRules.OnlyReputationLost"/>.</summary>
     public static string RewardWarning => rewardWarning.Value;
 
-    private static readonly Lazy<string> rewardWarning = new(() => AddonTexts(4609).FirstOrDefault() ?? "");
+    private static readonly Lazy<string> rewardWarning = new(() => Services.Data.GetExcelSheet<Addon>().GetRowOrDefault(4609) is { } row ? WithBranches(row.Text) : "");
+
+    /// <summary>
+    /// A sheet text with each condition's text kept, one after the other (the plain text drops them): the reward warning
+    /// lists its rewards that way, "&lt;if(...)&gt;&lt;br&gt;  Allagan Tomestones&lt;/if&gt;", so the template has every line the game may show.
+    /// </summary>
+    private static string WithBranches(Lumina.Text.ReadOnly.ReadOnlySeString text)
+    {
+        var sb = new System.Text.StringBuilder();
+        void Walk(Lumina.Text.ReadOnly.ReadOnlySeString s)
+        {
+            foreach (var p in s)
+            {
+                if (p.Type == Lumina.Text.ReadOnly.ReadOnlySePayloadType.Text) { sb.Append(System.Text.Encoding.UTF8.GetString(p.Body.Span)); continue; }
+                if (p.MacroCode == Lumina.Text.Payloads.MacroCode.NewLine) { sb.Append('\n'); continue; }
+                if (p.MacroCode == Lumina.Text.Payloads.MacroCode.If && p.TryGetExpression(out _, out var then, out _) && then.TryGetString(out var branch)) Walk(branch);
+            }
+        }
+        Walk(text);
+        return sb.ToString();
+    }
 
     /// <summary>The cutscene's "Skip cutscene?" question (Addon 281, 5882).</summary>
     public static IReadOnlyList<string> SkipQuestions => skip.Value;
