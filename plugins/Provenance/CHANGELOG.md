@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.29.0
+
+- New page under Character: **Places**. Save inn rooms, your houses and apartments, and spots out in the world
+  (with a name and how far from the exact spot the run may stop), each ticked "Craft here" and/or "Go here when
+  a run ends". "Go" travels there now to check that the run gets there.
+- The run crafts at the nearest ticked place, places in the zone you're in first, and picks at random among
+  places about as near. With no place in the zone it crafts where it's safe (an aetheryte, a city or inn, a
+  housing district, a house or apartment), or travels to the nearest place in another zone if you choose so.
+  Cosmic Exploration never leaves the planet to craft. The plan says when a run will craft somewhere with no
+  place set.
+- Your earlier crafting spot and end-of-run inn or house aren't moved over: add them again on the Places page.
+  "After the order" now offers "A saved place"; an earlier inn, house or crafting spot choice counts as "Stay"
+  until you pick it.
+- Entering inn rooms, houses and apartments answers only the game's own questions and picks menu entries by the
+  game's own text; a house is matched by its ward and plot, and its own door is used.
+- Search box at the top of the sidebar: finds any setting and page by its name or explanation, small typos
+  forgiven. Picking one opens the page and lights the setting up.
+- A short tour for new players: what other plugins are needed, gearsets, where the run crafts, supplies, safety
+  and the interface, using the real settings. Take it again under Settings › General. New players start with
+  the recommended safety settings switched on.
+- Allied society quests: the dailies taken at a giver are done together: every objective first (nearest first),
+  then all the turn-ins in one visit. Crafting they need is done in one go at the giver.
+- Enemies a daily calls up, and anything attacking you, are fought down before the run travels, mounts or
+  teleports, also on the way between givers (Luring Lacovie, for example). On your own mount the run still
+  rides past a mob that isn't the quest's for up to 20 seconds.
+- A daily that fails or is left to you no longer holds up the others. When a run stops or pauses, it says how
+  many dailies are done and waiting to be handed in, and where.
+
 ## 0.28.0
 
 - Cosmic Exploration: Fisher now does its own stellar missions, in every goal (Cosmocredits, cosmic tools and
