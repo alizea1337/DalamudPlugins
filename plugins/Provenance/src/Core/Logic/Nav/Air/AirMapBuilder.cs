@@ -450,8 +450,10 @@ public static class AirMapBuilder
     /// <summary>
     /// A surface that faces up and yet is no floor: it carries no kind of surface at all (the lowest five bits name
     /// one on everything a character walks on) and may not be landed on. The flat sheets that lie under whole zones,
-    /// far below their real ground, are made of it. The space under such a sheet is the inside of the ground like
-    /// under any floor; the space over it, where something else closes it above, is not somewhere to be either.
+    /// far below their real ground, are made of it; so are the sheets some zones lay a hand's breadth over ground
+    /// one may not land on. The space under such a sheet is the inside of the ground like under any floor. The
+    /// space over it is free like over any floor, with one exception: where the underside of another floor closes
+    /// it above, it is the gap between a zone's bottom sheet and its real ground, not a level of the zone.
     /// A reading from where the material turns up, not a fact from the game.
     /// </summary>
     public static bool IsDeadFloor(ulong material) => (material & Surfaces.KindMask) == 0 && (material & Surfaces.LandingBarred) != 0;
@@ -543,6 +545,7 @@ public static class AirMapBuilder
     {
         var free = new FreeSet(solid.Head.Length, solid.Head.Length + solid.Count / 2);
         var tops = new List<AirFacing>();
+        var deadTops = new List<bool>(); // the top is a floor nobody can be on
         var unders = new List<AirFacing>();
         var spans = new List<int>();
         for (var column = 0; column < solid.Head.Length; column++)
@@ -558,13 +561,16 @@ public static class AirMapBuilder
             stats.SolidColumns++;
             spans.Clear();
             tops.Clear();
+            deadTops.Clear();
             unders.Clear();
             for (var s = head; s >= 0; s = solid.Pool[s].Next)
             {
                 ref readonly var span = ref solid.Pool[s];
                 spans.Add(s);
-                bool up = span.TopUp > float.NegativeInfinity, down = span.TopDown > float.NegativeInfinity;
-                tops.Add(!up && !down ? AirFacing.Side : up && span.TopUp >= span.TopDown - Near ? AirFacing.Up : AirFacing.Down);
+                bool up = span.TopUp > float.NegativeInfinity, down = span.TopDown > float.NegativeInfinity, dead = span.TopDead > float.NegativeInfinity;
+                var live = up && span.TopUp >= MathF.Max(span.TopDown, span.TopDead) - Near;
+                tops.Add(!up && !down && !dead ? AirFacing.Side : live || (dead && span.TopDead >= span.TopDown - Near) ? AirFacing.Up : AirFacing.Down);
+                deadTops.Add(!live && dead && span.TopDead >= span.TopDown - Near);
                 bool hasFloor = span.BotUp < float.PositiveInfinity, hasUnder = span.BotDown < float.PositiveInfinity;
                 unders.Add(!hasFloor && !hasUnder ? AirFacing.Side : hasUnder && span.BotDown <= span.BotUp + Near ? AirFacing.Down : AirFacing.Up);
             }
@@ -577,6 +583,12 @@ public static class AirMapBuilder
                 for (var s = gap - 1; s >= 0; s--)
                     if (tops[s] != AirFacing.Side) return tops[s];
                 return AirFacing.Side;
+            }
+            bool DeadBelow(int gap)
+            {
+                for (var s = gap - 1; s >= 0; s--)
+                    if (tops[s] != AirFacing.Side) return deadTops[s];
+                return false;
             }
             AirFacing Above(int gap)
             {
@@ -604,9 +616,13 @@ public static class AirMapBuilder
                 }
                 var below = Below(gap);
                 // With nothing below but sheets that only bar the way, the gap is the space under the column's lowest
-                // solid over again, and free on the same terms.
-                if (below == AirFacing.Down || (below == AirFacing.Side && (Above(gap) == AirFacing.Up
-                    || (solid.GroundFloor![column] < float.PositiveInfinity && !(solid.GroundUnder![column] <= ceiling + Near)))))
+                // solid over again, and free on the same terms. Over a floor nobody can be on it is free under a real
+                // ceiling or the sky, but under the underside of another floor it is the inside of the ground: the
+                // flat sheet under a whole zone and the zone's real ground have just that between them.
+                if (below == AirFacing.Down
+                    || (below == AirFacing.Up && DeadBelow(gap) && Above(gap) == AirFacing.Up)
+                    || (below == AirFacing.Side && (Above(gap) == AirFacing.Up
+                        || (solid.GroundFloor![column] < float.PositiveInfinity && !(solid.GroundUnder![column] <= ceiling + Near)))))
                 {
                     stats.GapsBadFloor++;
                     continue;
@@ -622,7 +638,7 @@ public static class AirMapBuilder
                 {
                     ref readonly var span = ref solid.Pool[spans[s]];
                     text += $" [{span.Lo:0.0}..{span.Hi:0.0} under {unders[s]} top {tops[s]}]";
-                    if (s < last) text += solid.Pool[spans[s + 1]].Lo - span.Hi < settings.MinGap ? " low" : Below(s + 1) == AirFacing.Down ? " shut" : Below(s + 1) == AirFacing.Side ? " free-unless-under-ground" : " free";
+                    if (s < last) text += solid.Pool[spans[s + 1]].Lo - span.Hi < settings.MinGap ? " low" : Below(s + 1) == AirFacing.Down ? " shut" : Below(s + 1) == AirFacing.Side ? " free-unless-under-ground" : DeadBelow(s + 1) ? " free-unless-roofed" : " free";
                 }
                 stats.Watched.Add(text + $"; ground floor {solid.GroundFloor![column]:0.0}, ground underside {solid.GroundUnder![column]:0.0}");
             }
@@ -728,6 +744,8 @@ public static class AirMapBuilder
             public float Lo, Hi;
             /// <summary>The highest point of any triangle in it that faces up, and of any that faces down.</summary>
             public float TopUp, TopDown;
+            /// <summary>The highest point of any triangle in it that faces up but is no floor to be on.</summary>
+            public float TopDead;
             /// <summary>The lowest point of any triangle in it that faces up, and of any that faces down.</summary>
             public float BotUp, BotDown;
             public int Next;
@@ -751,9 +769,9 @@ public static class AirMapBuilder
         }
 
         public int Count { get; private set; }
-        public long Bytes => Head.Length * 4L + Pool.Length * 28L + (GroundFloor == null ? 0 : Head.Length * 8L);
+        public long Bytes => Head.Length * 4L + Pool.Length * 32L + (GroundFloor == null ? 0 : Head.Length * 8L);
 
-        /// <param name="dead">The piece faces up but is no floor to be on: what lies over it is treated as over the back of an underside.</param>
+        /// <param name="dead">The piece faces up but is no floor to be on.</param>
         public void Add(int column, float lo, float hi, AirFacing facing, bool dead, bool ground)
         {
             if (ground && GroundFloor != null)
@@ -762,10 +780,10 @@ public static class AirMapBuilder
                 else if (facing == AirFacing.Down) GroundUnder![column] = MathF.Min(GroundUnder[column], lo);
             }
 
-            float topUp = float.NegativeInfinity, topDown = float.NegativeInfinity, botUp = float.PositiveInfinity, botDown = float.PositiveInfinity;
+            float topUp = float.NegativeInfinity, topDown = float.NegativeInfinity, topDead = float.NegativeInfinity, botUp = float.PositiveInfinity, botDown = float.PositiveInfinity;
             if (facing == AirFacing.Up)
             {
-                if (dead) topDown = hi;
+                if (dead) topDead = hi;
                 else topUp = hi;
                 botUp = lo;
             }
@@ -791,6 +809,7 @@ public static class AirMapBuilder
                     // Inside a span that is already there (the usual case): nothing moves, it only learns what faces where.
                     span.TopUp = MathF.Max(topUp, span.TopUp);
                     span.TopDown = MathF.Max(topDown, span.TopDown);
+                    span.TopDead = MathF.Max(topDead, span.TopDead);
                     span.BotUp = MathF.Min(botUp, span.BotUp);
                     span.BotDown = MathF.Min(botDown, span.BotDown);
                     return;
@@ -799,6 +818,7 @@ public static class AirMapBuilder
                 hi = MathF.Max(hi, span.Hi);
                 topUp = MathF.Max(topUp, span.TopUp);
                 topDown = MathF.Max(topDown, span.TopDown);
+                topDead = MathF.Max(topDead, span.TopDead);
                 botUp = MathF.Min(botUp, span.BotUp);
                 botDown = MathF.Min(botDown, span.BotDown);
                 var next = span.Next;
@@ -821,7 +841,7 @@ public static class AirMapBuilder
                 if (used == Pool.Length) Array.Resize(ref Pool, used * 2);
                 slot = used++;
             }
-            Pool[slot] = new Span { Lo = lo, Hi = hi, TopUp = topUp, TopDown = topDown, BotUp = botUp, BotDown = botDown, Next = at };
+            Pool[slot] = new Span { Lo = lo, Hi = hi, TopUp = topUp, TopDown = topDown, TopDead = topDead, BotUp = botUp, BotDown = botDown, Next = at };
             if (before < 0) Head[column] = slot;
             else Pool[before].Next = slot;
             Count++;

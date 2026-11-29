@@ -212,6 +212,14 @@ public class NavAirMapTests
         Assert.True(map.RegionAt(new Vector3(30, 10, 30)) >= 0);
         Assert.True(map.RegionAt(new Vector3(-20, -10, 30)) >= 0); // beside the ground, over the sheet under the open sky
 
+        // The same sheet a hand's breadth over the ground (some zones mark ground one may not land on that way)
+        // shuts nothing, lid or no lid over the zone.
+        var marked = Ground().Floor(0, 0, 60, 60, 0.3f, sheet);
+        marked.Place(marked.Mesh(
+                new[] { new Vector3(-20, 80, -20), new Vector3(80, 80, -20), new Vector3(80, 80, 80), new Vector3(-20, 80, 80) },
+                new[] { 0, 2, 1, 0, 3, 2 }, ZoneWall), Matrix4x4.Identity, origin: ColliderOrigin.Invisible);
+        Assert.True(AirMapBuilder.Build(marked.Build()).RegionAt(new Vector3(30, 10, 30)) >= 0);
+
         // The same sheet as a floor one can be on makes a level of its own under the ground.
         var level = AirMapBuilder.Build(Ground().Floor(-40, -40, 100, 100, -20).Build());
         Assert.True(level.RegionAt(new Vector3(30, -10, 30)) >= 0);
