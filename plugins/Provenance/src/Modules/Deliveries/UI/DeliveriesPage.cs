@@ -89,7 +89,7 @@ internal sealed unsafe class DeliveriesPage : Page
         {
             // Read unseen by the search: the settings alone, nothing of the week or the plan worked out. Until the
             // client list is read they don't show; picking one then points at the card that says so.
-            using (Ui.Reveal(Plans.Catalog != null && Deliver.Loaded, NotRead, "Shows once the client list has been read."))
+            using (Ui.Reveal(Data is { Clients.Count: > 0 } && Deliver.Loaded, NotRead, "Shows once the client list has been read."))
                 DrawSettings(null, w);
             return;
         }

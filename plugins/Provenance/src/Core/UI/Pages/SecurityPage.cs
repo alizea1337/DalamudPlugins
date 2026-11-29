@@ -87,12 +87,13 @@ internal sealed class SecurityPage : Page
         if (Ui.Checkbox("Stop when a player appears close by", ref v,
                 "Someone who didn't walk there. Arrivals at an aetheryte don't count, but in busy places players also log in or come back from a duty right next to you."))
         { c.StopWhenPlayerAppears = v; Save(); }
+        var appears = Ui.Last;
         v = c.StopForHiddenPlayer;
         if (Ui.Checkbox("Stop when a hidden player is close by", ref v,
                 "Someone the game knows is there but doesn't draw, for 3 seconds. A low character display limit hides players in busy places too. "
                 + "A game master the game doesn't send to you at all can't be seen by any plugin."))
         { c.StopForHiddenPlayer = v; Save(); }
-        using (var watching = Ui.Reveal(c.StopWhenPlayerAppears || c.StopForHiddenPlayer, Ui.Last))
+        using (var watching = Ui.Reveal(c.StopWhenPlayerAppears || c.StopForHiddenPlayer, appears))
             if (watching)
                 Slider("Close by", "##nearby", c.NearbyYalms, 5, 50, "within %d yalms", x => c.NearbyYalms = x,
                     "How near, in yalms, a player has to be for the two settings above to count them.");

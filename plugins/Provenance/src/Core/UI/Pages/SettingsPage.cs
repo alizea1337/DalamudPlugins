@@ -387,8 +387,9 @@ internal sealed class SettingsPage : Page
             var col = i % columns;
             if (col == 0 && i > 0) y = rowBottom + 12 * s;
             ImGui.SetCursorScreenPos(new Vector2(origin.X + col * (colW + gap), y));
-            ImGui.BeginGroup();
-            var save = i switch
+            bool save;
+            using (Ui.Group())
+            save = i switch
             {
                 0 => ColorCell("Accent", "Primary buttons, switches, the open page and progress.", "##accent", colors.Accent, v => colors.Accent = v,
                     ThemeColors.DefaultAccent, AccentSwatches, fieldW, colW),
@@ -399,7 +400,6 @@ internal sealed class SettingsPage : Page
                 _ => ColorCell("Text", "Muted text and hints are shades of it.", "##text", colors.Text, v => colors.Text = v,
                     ThemeColors.DefaultText, TextSwatches, fieldW, colW),
             };
-            ImGui.EndGroup();
             rowBottom = MathF.Max(rowBottom, ImGui.GetItemRectMax().Y);
             if (save) Config.Save();
         }
@@ -455,11 +455,12 @@ internal sealed class SettingsPage : Page
         Ui.DropdownField("##tooltipsize", TooltipSizeNames[current], "Pick a size", 220 * s, FontAwesomeIcon.CommentAlt);
         ImGui.SameLine(0, 14 * s);
         ImGui.SetCursorPosY(ImGui.GetCursorPosY() + (34 * s - ImGui.GetTextLineHeight()) / 2);
-        ImGui.BeginGroup();
-        Ui.Icon(FontAwesomeIcon.InfoCircle, Palette.TextFaint, small: true);
-        ImGui.SameLine(0, 6 * s);
-        Ui.Muted("Hover for a sample");
-        ImGui.EndGroup();
+        using (Ui.Group())
+        {
+            Ui.Icon(FontAwesomeIcon.InfoCircle, Palette.TextFaint, small: true);
+            ImGui.SameLine(0, 6 * s);
+            Ui.Muted("Hover for a sample");
+        }
         Ui.Tooltip("Tooltips look like this. They explain the chips, buttons and plan rows you hover across Provenance.");
         var pick = Ui.DropdownList("##tooltipsize", TooltipSizeItems, current, "");
         if (pick >= 0) { Config.Window.TooltipSize = (TooltipSize)pick; Config.Save(); }
@@ -679,12 +680,13 @@ internal sealed class SettingsPage : Page
             var (label, color) = installed == null ? ("not installed", Palette.Danger)
                 : installed.IsLoaded ? ($"loaded, {installed.Version}", Palette.Accent)
                 : ("installed but disabled", Palette.Warn);
-            ImGui.BeginGroup();
-            using (Ui.F.Strong.Push()) Ui.Text(dep.Name);
-            ImGui.SameLine(0, 10 * s);
-            Ui.Chip(label, color);
-            using (Ui.F.Small.Push()) Ui.Muted(dep.Role);
-            ImGui.EndGroup();
+            using (Ui.Group())
+            {
+                using (Ui.F.Strong.Push()) Ui.Text(dep.Name);
+                ImGui.SameLine(0, 10 * s);
+                Ui.Chip(label, color);
+                using (Ui.F.Small.Push()) Ui.Muted(dep.Role);
+            }
         }
         Ui.EndCard();
 

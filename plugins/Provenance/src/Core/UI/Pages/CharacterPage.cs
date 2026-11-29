@@ -73,14 +73,30 @@ internal sealed class CharacterPage : Page
         });
     }
 
+    /// <summary>The part the page shows before the character is checked; its settings point the search there meanwhile.</summary>
+    private static readonly Ui.SettingRef NotChecked = new("The character isn't checked yet");
+
     public override void Draw()
     {
         var s = Ui.S;
         var p = Plans.Profile;
         var catalog = Plans.Catalog;
 
+        if (Ui.Collecting)
+        {
+            // Read unseen by the search: the food and medicine pickers are this page's settings. Until the character
+            // is checked they don't show; picking one then points at the part that says so.
+            using (Ui.Reveal(p != null && catalog != null, NotChecked, "Shows once your character has been checked."))
+            {
+                ConsumableRow(Discipline.Hand);
+                ConsumableRow(Discipline.Land);
+            }
+            return;
+        }
+
         if (p == null)
         {
+            using var waiting = Ui.Anchor(NotChecked);
             Ui.Heading("Your character", "Check your character to read its gearsets, crafting and gathering stats, master books and folklore tomes. The plan uses them to tell which recipes and legendary nodes are open to you.");
             ImGui.Dummy(new Vector2(0, 4 * s));
             if (error != null) Ui.Wrapped(error, Palette.Danger);
@@ -88,13 +104,6 @@ internal sealed class CharacterPage : Page
             return;
         }
 
-        if (Ui.Collecting)
-        {
-            // Read unseen by the search: the food and medicine pickers are this page's settings.
-            ConsumableRow(Discipline.Hand);
-            ConsumableRow(Discipline.Land);
-            return;
-        }
         Ui.Heading(p.World.Length > 0 ? $"{p.Name} of {p.World}" : p.Name, $"Checked {Ago(p.CheckedAtUtc)}, and again by itself shortly after every job change. Each job shows its highest item level gearset, the one a run would equip.");
         if (error != null) Ui.Wrapped(error, Palette.Danger);
         if (p.Note != null)
@@ -426,11 +435,13 @@ internal sealed class CharacterPage : Page
     {
         var s = Ui.S;
         var catalog = Plans.Catalog;
-        if (catalog == null) return;
+        // The search reads the picker's name before the game data is there too.
+        if (catalog == null && !Ui.Collecting) return;
         var group = d == Discipline.Hand ? "crafters" : "gatherers";
         var noun = label.ToLowerInvariant();
         using var setting = Ui.Setting($"{label} for {group}",
             $"The {noun} picked for your {group}. The list ranks each {noun} by what it adds at your stats and marks the best three.");
+        if (catalog == null) return;
         var current = catalog.Consumable(choice.ItemId);
         if (Ui.DropdownField(id, current?.Name, "None", prefix: label, gameIcon: current?.Icon ?? 0, hq: choice.Hq && current is { CanBeHq: true }))
         {

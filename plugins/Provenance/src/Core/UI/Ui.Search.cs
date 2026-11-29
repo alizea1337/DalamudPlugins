@@ -56,16 +56,43 @@ internal static partial class Ui
     /// </summary>
     internal static IReadOnlyList<SettingMark> EndCollect()
     {
-        while (Cards.Count > cardsBeforeCollect)
+        UnwindCards(cardsBeforeCollect);
+        Collecting = false;
+        Revealing.Clear();
+        return Marks.ToArray();
+    }
+
+    /// <summary>How many cards are open: what <see cref="UnwindCards"/> goes back to.</summary>
+    internal static int CardDepth => Cards.Count;
+
+    /// <summary>
+    /// Closes the cards a page left open when it threw half-way through one, back to <paramref name="depth"/>, so the
+    /// next frame and the next page start with the card stack as it was.
+    /// </summary>
+    internal static void UnwindCards(int depth)
+    {
+        while (Cards.Count > depth)
         {
             Cards.Pop();
             ImGui.PopTextWrapPos();
             ImGui.EndGroup();
             ImGui.GetWindowDrawList().ChannelsMerge();
         }
-        Collecting = false;
-        Revealing.Clear();
-        return Marks.ToArray();
+    }
+
+    /// <summary>
+    /// <c>ImGui.BeginGroup</c> to the end of the <c>using</c>: the group is closed even when the page throws inside it.
+    /// </summary>
+    public static GroupScope Group()
+    {
+        ImGui.BeginGroup();
+        return default;
+    }
+
+    /// <summary>The end of a <see cref="Group"/>.</summary>
+    public readonly struct GroupScope : IDisposable
+    {
+        public void Dispose() => ImGui.EndGroup();
     }
 
     /// <summary>Looks for these on the page while it draws this frame; <see cref="FoundAt"/> says where they were.</summary>

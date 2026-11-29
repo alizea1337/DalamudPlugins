@@ -109,7 +109,7 @@ internal sealed class TribesPage : Page
             // Read unseen by the search: the settings alone, nothing read or planned and nothing changed (the page
             // doesn't count as opened). Until the societies are read they don't show; picking one then points at
             // the part that says so.
-            using (Ui.Reveal(Plans.Catalog?.TribesRead() == true && Game.Tribes.Ready, NotRead, "Shows once your societies have been read."))
+            using (Ui.Reveal(Data is { Tribes.Count: > 0 } && Game.Tribes.Ready, NotRead, "Shows once your societies have been read."))
                 DrawSettings(null, w);
             return;
         }

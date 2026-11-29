@@ -285,9 +285,12 @@ internal sealed class MainWindow : Window
             var dl = ImGui.GetWindowDrawList();
             var first = dl.VtxBuffer.Size;
             search.BeforePage(current);
+            var cards = Ui.CardDepth;
             try { pages[current].Draw(); }
             catch (Exception e)
             {
+                // The cards it left open are closed, so later frames and pages start with the card stack as it was.
+                Ui.UnwindCards(cards);
                 Services.Log.Error(e, "Page {Page} failed to draw", pages[current].Title);
                 Ui.Wrapped("This page hit an error and couldn't be drawn: " + e.Message, Palette.Danger);
             }
