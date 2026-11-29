@@ -2,39 +2,69 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Dalamud.Game.ClientState.Conditions;
+using Provenance.Core;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Planning;
 using Provenance.Core.Logic.Run;
+using Provenance.Modules.Orders.Logic;
 
 namespace Provenance.Modules.Orders.Run;
 
-// The order run: why a run can't start now.
-internal sealed partial class RunEngine
+/// <summary>
+/// Why an order run can't start now. The pages ask every frame (for the Start button), and the run asks once more
+/// as it starts; the first check that applies gives the message. The checks that go by the order and its plan alone
+/// are <see cref="StartRules"/>; the ones here look at the game. The slow ones (teleport data) are looked at every
+/// few seconds and remembered in between.
+/// </summary>
+internal sealed class StartChecks
 {
+    private readonly CoreContext core;
+    private readonly IActivity run;
+    private readonly Func<Plan> activePlan;
+    private readonly Func<int> retainerStops;
+    private readonly Func<uint?> dropWithoutSpot;
+
+    /// <param name="run">The order run as the activity it is, to ask whether another activity is under way.</param>
+    /// <param name="activePlan">The plan the run's stages work on (the run's <c>ActivePlan</c>).</param>
+    /// <param name="retainerStops">How many retainers the run would take items from (the run's <c>RetainerWork</c>).</param>
+    /// <param name="dropWithoutSpot">
+    /// A monster drop without a spawn area the combat job can handle and the character can reach, or null (the run's
+    /// <c>HuntOrders</c>).
+    /// </param>
+    public StartChecks(CoreContext core, IActivity run, Func<Plan> activePlan, Func<int> retainerStops, Func<uint?> dropWithoutSpot)
+    {
+        this.core = core;
+        this.run = run;
+        this.activePlan = activePlan;
+        this.retainerStops = retainerStops;
+        this.dropWithoutSpot = dropWithoutSpot;
+    }
+
+    private int MinFreeSlots => core.Config.Security.MinFreeSlots;
+    private Plan ActivePlan => activePlan();
+
     /// <summary>Why a run can't start now, or null when it can.</summary>
-    public string? StartBlocker()
+    /// <param name="active">A run is under way.</param>
+    public string? StartBlocker(bool active)
     {
         var plan = core.Plans.Plan;
-        if (Active) return "A run is already going.";
-        if (core.Activities.Blocker(this) is { } busy) return busy;
+        if (active) return "A run is already going.";
+        if (core.Activities.Blocker(run) is { } busy) return busy;
         if (OtherPlugins.StartBlocker() is { } inTheWay) return inTheWay;
-        if (core.Plans.Catalog == null) return "Still reading game data.";
-        if (core.Config.Order.IsEmpty) return "Add items to the order first.";
-        if (!plan.CanStart) return "Get the missing items first; they are listed at the top of the plan.";
-        if (!core.Plans.Ready) return "Your character can't do everything in this order yet; the plan lists what's in the way.";
-        if (!core.Plans.ScripPlan.CanStart && core.Plans.ScripTasks.Count > 0) return "The collectables for scrips need items you have to get yourself; they are listed in the plan.";
+        if (StartRules.OrderBlocker(core.Plans.Catalog != null, core.Config.Order.IsEmpty, plan.CanStart, core.Plans.Ready,
+                core.Plans.ScripPlan.CanStart, core.Plans.ScripTasks.Count) is { } order) return order;
         if (!Services.ClientState.IsLoggedIn) return "Log in first.";
         if (Services.Condition[ConditionFlag.Fishing]) return "Put the fishing rod away first (Quit).";
         if (Stock.FreeSlots() <= MinFreeSlots) return $"Your inventory has {MinFreeSlots} or fewer free slots.";
-        var gather = GatherTargets.Build(plan, BagNq).Count > 0;
-        var scripGather = core.Plans.ScripTasks.Count > 0 && GatherTargets.Build(core.Plans.ScripPlan, BagNq).Count > 0;
+        var gather = GatherTargets.Build(plan, GameState.GatheredInBags).Count > 0;
+        var scripGather = core.Plans.ScripTasks.Count > 0 && GatherTargets.Build(core.Plans.ScripPlan, GameState.GatheredInBags).Count > 0;
         var craft = plan.CraftSteps.Any(l => l.Crafts > 0);
-        if (!gather && !craft && plan.Learn.Count == 0 && plan.Count(Supply.Vendor) == 0 && plan.Count(Supply.Drop) == 0) return "Nothing to gather, buy or craft for this order.";
+        if (StartRules.NothingToDo(plan, gather, craft) is { } nothing) return nothing;
 
         if ((gather || scripGather) && !Vnav.Available) return "vnavmesh isn't loaded.";
         if (FishBlocker() is { } fish) return fish;
-        if ((plan.Count(Supply.Vendor) > 0 || plan.Learn.Any(l => l.WillBuy) || (core.Config.Stock.Retainers && RetainerWork().Count > 0)) && !Vnav.Available)
+        if ((plan.Count(Supply.Vendor) > 0 || plan.Learn.Any(l => l.WillBuy) || (core.Config.Stock.Retainers && retainerStops() > 0)) && !Vnav.Available)
             return "vnavmesh isn't loaded; it walks to vendors, exchanges and summoning bells.";
         if (HuntBlocker() is { } hunt) return hunt;
         if (UnreachableVendorItem() is { } unreachable)
@@ -94,8 +124,7 @@ internal sealed partial class RunEngine
         if (!Vnav.Available) return huntResult = "vnavmesh isn't loaded; it walks to the monsters.";
         var noMobs = drops.FirstOrDefault(l => catalog.Mobs.For(l.ItemId).Count == 0);
         if (noMobs != null) return huntResult = $"Provenance doesn't know where monsters that drop {catalog.ItemName(noMobs.ItemId)} spawn; get it yourself.";
-        HuntOrders(out var noSpot);
-        if (noSpot is { } item)
+        if (dropWithoutSpot() is { } item)
             return huntResult = $"The monsters that drop {catalog.ItemName(item)} are too strong for your {Core.Logic.Character.ClassJobs.Abbreviation(job)} or in zones you can't teleport to yet.";
         return null;
     }

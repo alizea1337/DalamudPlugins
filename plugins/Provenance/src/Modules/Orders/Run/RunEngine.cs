@@ -66,6 +66,7 @@ internal sealed partial class RunEngine : IDisposable, IActivity
     private static readonly TimeSpan CheckEvery = TimeSpan.FromMilliseconds(500);
 
     private readonly CoreContext core;
+    private readonly StartChecks startChecks;
 
     private readonly List<RunLogEntry> log = new();
     private readonly Queue<uint> toLearn = new();
@@ -199,6 +200,7 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         Gather = new Core.Workers.Gathering.Gatherer(core, Add);
         Fish = new Core.Workers.Fishing.Fisher(core, Add, () => GilLeft, angler);
         cleanup = new ExtrasCleanup(Add, id => core.Plans.Catalog?.ItemName(id) ?? "item " + id);
+        startChecks = new StartChecks(core, this, () => ActivePlan, () => RetainerWork().Count, () => { HuntOrders(out var noSpot); return noSpot; });
     }
 
     public RunPhase Phase { get; private set; } = RunPhase.Idle;
@@ -260,6 +262,9 @@ internal sealed partial class RunEngine : IDisposable, IActivity
 
     /// <summary>The plan the stages work on: the collectables for scrips first, then the order.</summary>
     private Plan ActivePlan => scripPhase ? core.Plans.ScripPlan : core.Plans.Plan;
+
+    /// <summary>Why a run can't start now, or null when it can.</summary>
+    public string? StartBlocker() => startChecks.StartBlocker(Active);
 
     // ------------------------------------------------------------------ start / stages
 
