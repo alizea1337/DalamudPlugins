@@ -65,12 +65,20 @@ internal sealed class MainWindow : Window
     // When the bug report was last copied from the sidebar (the button says so for a moment).
     private DateTime reportCopiedAt = DateTime.MinValue;
 
+    /// <summary>The search box at the top of the sidebar.</summary>
+    private readonly SettingsSearch search;
+
     public MainWindow(CoreContext core, IEnumerable<NavGroup> groups) : base("Provenance###ProvenanceMain")
     {
         this.core = core;
         this.groups = groups.ToList();
         pages = this.groups.SelectMany(g => g.Pages).ToList();
         selected = Math.Max(0, pages.FindIndex(p => p.Title == core.Config.Window.LastPage));
+        search = new SettingsSearch(pages, i => this.groups[GroupOf(i)].Caption, i =>
+        {
+            selected = i;
+            openedFor = -1; // its group unfolds, even when it's the page already open
+        });
         appliedScale = Ui.Scale;
         Flags = ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse | ImGuiWindowFlags.NoCollapse;
         RespectCloseHotkey = true;
@@ -276,23 +284,27 @@ internal sealed class MainWindow : Window
         {
             var dl = ImGui.GetWindowDrawList();
             var first = dl.VtxBuffer.Size;
+            search.BeforePage(current);
             try { pages[current].Draw(); }
             catch (Exception e)
             {
                 Services.Log.Error(e, "Page {Page} failed to draw", pages[current].Title);
                 Ui.Wrapped("This page hit an error and couldn't be drawn: " + e.Message, Palette.Danger);
             }
+            search.AfterPage(current, alpha >= 1f && rise == 0f);
             ImGui.Dummy(new Vector2(0, 12 * s));
             Shift(dl, first, rise, alpha);
         }
         ImGui.EndChild();
         ImGui.PopStyleVar();
+        // The box was just opened: every page's settings, read unseen.
+        search.CollectIfAsked(pos, width);
 
         DrawFooter(pages[current], new Vector2(left, pos.Y), new Vector2(width, size.Y), s, alpha);
 
-        // A dialog over the window (the Teamcraft import). While it's up, and a frame after, Escape is its own.
+        // A dialog over the window (the Teamcraft import), or the search's list. While it's up, and a frame after, Escape is its own.
         var overlay = pages[current].DrawOverlay(pos, size, new Vector2(left, pos.Y + top), new Vector2(width, size.Y - top - footer));
-        overlayHold = overlay ? 2 : Math.Max(0, overlayHold - 1);
+        overlayHold = overlay || search.Open ? 2 : Math.Max(0, overlayHold - 1);
         RespectCloseHotkey = overlayHold == 0;
     }
 
@@ -344,8 +356,12 @@ internal sealed class MainWindow : Window
         using (Ui.F.Title.Push())
             dl.AddText(pos + new Vector2(48 * s, (h - ImGui.GetTextLineHeight()) / 2), Palette.U32(Palette.Text), "Provenance");
 
+        // The search box under the wordmark, as wide as the rows.
+        var boxTop = pos.Y + h - 4 * s;
+        search.DrawBox(new Vector2(pos.X + 12 * s, boxTop), w - 24 * s);
+
         // The list scrolls with the wheel when the window is too short for it; the version stays at the bottom.
-        var listTop = pos.Y + h + 2 * s;
+        var listTop = boxTop + 34 * s + 10 * s;
         var listBottom = pos.Y + size.Y - 40 * s;
         ImGui.SetCursorScreenPos(new Vector2(pos.X, listTop));
         ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, Vector2.Zero);

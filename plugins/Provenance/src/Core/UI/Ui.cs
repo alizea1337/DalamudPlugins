@@ -140,6 +140,8 @@ internal static partial class Ui
 
     public static void Heading(string text, string? sub = null)
     {
+        // The page's explanation is what the search matches the page by, beside its title.
+        if (Collecting && sub != null) pageText ??= sub;
         using (F.Title.Push()) Text(text);
         if (sub == null) return;
         ImGui.SetCursorPosY(ImGui.GetCursorPosY() - 6 * S);
@@ -325,7 +327,9 @@ internal static partial class Ui
     // ------------------------------------------------------------------ inputs
 
     /// <summary>A rounded checkbox with an optional muted description under the label.</summary>
-    public static bool Checkbox(string label, ref bool value, string? description = null, bool enabled = true)
+    /// <param name="search">The settings search finds it by its label and description; false for a tick that belongs to
+    /// one row of a list (a client, a society) rather than to the page.</param>
+    public static bool Checkbox(string label, ref bool value, string? description = null, bool enabled = true, bool search = true)
     {
         var s = S;
         var box = 18 * s;
@@ -340,6 +344,7 @@ internal static partial class Ui
 
         var clicked = ImGui.InvisibleButton("##cb" + label, new Vector2(avail, rowH)) && enabled;
         var hovered = ImGui.IsItemHovered() && enabled;
+        if (search) Mark(label, description, start, start + new Vector2(avail, rowH), toggle: true);
         if (clicked) value = !value;
 
         var dl = ImGui.GetWindowDrawList();

@@ -25,6 +25,9 @@ internal sealed class RunPage : Page
     public override string Title => "Run";
     public override FontAwesomeIcon Icon => FontAwesomeIcon.Running;
 
+    /// <summary>No settings here: the search finds the page by its title only.</summary>
+    public override bool InSearch => false;
+
     public override (Vector4 Color, bool Pulse)? Live => Runs.Phase switch
     {
         RunPhase.Running => (Palette.Accent, true),

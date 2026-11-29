@@ -142,30 +142,34 @@ internal sealed unsafe class DeliveriesPage : Page
     {
         var s = Ui.S;
         Ui.BeginCard(width: w);
-        using (Ui.F.Strong.Push()) Ui.Text("Goal");
-        var effective = module.Planning.Goal(weeks);
-        var goal = (int)effective;
-        var canRank = DeliveryPlanning.CanRankUp(weeks);
-        var off = canRank ? null : new[] { "Every client is at the top level, so there's nothing left to rank up.", null, null };
-        if (Ui.Segmented("##deliverygoal", Goals, ref goal, 360 * s, off)) { S.Goal = (DeliveryGoal)goal; Config.Save(); }
-        ImGui.Dummy(new Vector2(0, 2 * s));
-        if (!canRank && S.Goal == DeliveryGoal.RankUp)
-            Ui.Wrapped("Every client is at the top level, so Rank up has nothing to do: the run goes for scrips instead.", Palette.TextFaint);
-        Ui.Wrapped(effective switch
+        const string title = "Goal";
+        using (Ui.Setting(title, string.Join(", ", Goals)))
         {
-            DeliveryGoal.RankUp => "Clients below the top level first, the lowest first, up to their next level each round, at the lowest collectability "
-                                   + "tier (satisfaction is the same at every tier). Deliveries left over go to clients at the top level, bonus requests first.",
-            DeliveryGoal.Scrips => "The most scrips per delivery, at the best collectability tier your gear reliably reaches. Bonus requests come first.",
-            _ => "The most gil per delivery, at the best collectability tier your gear reliably reaches. Bonus requests come first.",
-        }, Palette.TextMuted);
-        if (S.Goal == null)
-        {
-            Ui.Wrapped("Picked for you: Rank up while a client is below the top level, then Scrips. Choosing a goal keeps it.", Palette.TextFaint);
-        }
-        else if (Ui.LinkButton("Pick the goal for me again", Palette.Accent, FontAwesomeIcon.Undo, "Rank up while a client is below the top level, then Scrips."))
-        {
-            S.Goal = null;
-            Config.Save();
+            using (Ui.F.Strong.Push()) Ui.Text(title);
+            var effective = module.Planning.Goal(weeks);
+            var goal = (int)effective;
+            var canRank = DeliveryPlanning.CanRankUp(weeks);
+            var off = canRank ? null : new[] { "Every client is at the top level, so there's nothing left to rank up.", null, null };
+            if (Ui.Segmented("##deliverygoal", Goals, ref goal, 360 * s, off)) { S.Goal = (DeliveryGoal)goal; Config.Save(); }
+            ImGui.Dummy(new Vector2(0, 2 * s));
+            if (!canRank && S.Goal == DeliveryGoal.RankUp)
+                Ui.Wrapped("Every client is at the top level, so Rank up has nothing to do: the run goes for scrips instead.", Palette.TextFaint);
+            Ui.Wrapped(effective switch
+            {
+                DeliveryGoal.RankUp => "Clients below the top level first, the lowest first, up to their next level each round, at the lowest collectability "
+                                       + "tier (satisfaction is the same at every tier). Deliveries left over go to clients at the top level, bonus requests first.",
+                DeliveryGoal.Scrips => "The most scrips per delivery, at the best collectability tier your gear reliably reaches. Bonus requests come first.",
+                _ => "The most gil per delivery, at the best collectability tier your gear reliably reaches. Bonus requests come first.",
+            }, Palette.TextMuted);
+            if (S.Goal == null)
+            {
+                Ui.Wrapped("Picked for you: Rank up while a client is below the top level, then Scrips. Choosing a goal keeps it.", Palette.TextFaint);
+            }
+            else if (Ui.LinkButton("Pick the goal for me again", Palette.Accent, FontAwesomeIcon.Undo, "Rank up while a client is below the top level, then Scrips."))
+            {
+                S.Goal = null;
+                Config.Save();
+            }
         }
 
         ImGui.Dummy(new Vector2(0, 6 * s));
@@ -470,7 +474,7 @@ internal sealed unsafe class DeliveriesPage : Page
         {
             var include = !S.LeftOut.Contains(c.Id);
             ImGui.PushID((int)c.Id);
-            if (Ui.Checkbox("Include in the run", ref include, "Left out, the run skips this client."))
+            if (Ui.Checkbox("Include in the run", ref include, "Left out, the run skips this client.", search: false))
             {
                 if (include) S.LeftOut.Remove(c.Id);
                 else S.LeftOut.Add(c.Id);

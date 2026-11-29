@@ -420,6 +420,10 @@ internal sealed class CharacterPage : Page
         var s = Ui.S;
         var catalog = Plans.Catalog;
         if (catalog == null) return;
+        var group = d == Discipline.Hand ? "crafters" : "gatherers";
+        var noun = label.ToLowerInvariant();
+        using var setting = Ui.Setting($"{label} for {group}",
+            $"The {noun} picked for your {group}. The list ranks each {noun} by what it adds at your stats and marks the best three.");
         var current = catalog.Consumable(choice.ItemId);
         if (Ui.DropdownField(id, current?.Name, "None", prefix: label, gameIcon: current?.Icon ?? 0, hq: choice.Hq && current is { CanBeHq: true }))
         {

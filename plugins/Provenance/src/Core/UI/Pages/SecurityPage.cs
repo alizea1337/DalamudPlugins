@@ -46,7 +46,8 @@ internal sealed class SecurityPage : Page
         ImGui.Dummy(new Vector2(0, 2 * s));
         v = c.DeclineTrades;
         if (Ui.Checkbox("Refuse trade requests", ref v)) { c.DeclineTrades = v; Save(); }
-        if (c.DeclineTrades)
+        using (var refusing = Ui.Reveal(c.DeclineTrades, "Refuse trade requests"))
+        if (refusing)
         {
             ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 30 * s);
             v = c.TradesOnlyDuringRuns;
@@ -90,8 +91,8 @@ internal sealed class SecurityPage : Page
                 "Someone the game knows is there but doesn't draw, for 3 seconds. A low character display limit hides players in busy places too. "
                 + "A game master the game doesn't send to you at all can't be seen by any plugin."))
         { c.StopForHiddenPlayer = v; Save(); }
-        if (c.StopWhenPlayerAppears || c.StopForHiddenPlayer)
-            Slider("Close by", "##nearby", c.NearbyYalms, 5, 50, "within %d yalms", x => c.NearbyYalms = x);
+        using (var watching = Ui.Reveal(c.StopWhenPlayerAppears || c.StopForHiddenPlayer, "Stop when a player appears close by"))
+            if (watching) Slider("Close by", "##nearby", c.NearbyYalms, 5, 50, "within %d yalms", x => c.NearbyYalms = x);
         Ui.EndCard();
 
         // Limits
@@ -162,6 +163,7 @@ internal sealed class SecurityPage : Page
     private void Slider(string label, string id, int value, int min, int max, string format, Action<int> set)
     {
         var s = Ui.S;
+        using var setting = Ui.Setting(label);
         Ui.Text(label);
         ImGui.SameLine(130 * s);
         ImGui.SetNextItemWidth(260 * s);
@@ -171,6 +173,7 @@ internal sealed class SecurityPage : Page
     private void Input(string label, string id, int value, int min, int max, string hint, Action<int> set)
     {
         var s = Ui.S;
+        using var setting = Ui.Setting(label, hint);
         Ui.Text(label);
         ImGui.SameLine(130 * s);
         ImGui.SetNextItemWidth(160 * s);

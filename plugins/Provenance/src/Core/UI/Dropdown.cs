@@ -67,6 +67,8 @@ internal static partial class Ui
     public static bool DropdownField(string id, string? value, string placeholder, float width = 0, FontAwesomeIcon? icon = null,
         Vector4? dot = null, uint gameIcon = 0, bool hq = false, string? prefix = null, string? detail = null, uint job = 0)
     {
+        // Read unseen by the search: nothing to lay out, and the open list's place stays where it is.
+        if (Collecting) return false;
         var s = S;
         var h = 34 * s;
         var st = DropdownOf(id);
@@ -150,6 +152,7 @@ internal static partial class Ui
     /// <returns>The index of the item picked this frame, or -1.</returns>
     public static int DropdownList(string id, IReadOnlyList<DropdownItem>? items, int selected, string empty, float minWidth = 0, Func<int, bool>? multi = null)
     {
+        if (Collecting) return -1;
         var st = DropdownOf(id);
         if (!ImGui.IsPopupOpen(st.PopupId)) return -1;
         items ??= Array.Empty<DropdownItem>();

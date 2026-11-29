@@ -39,6 +39,13 @@ internal abstract class Page
     /// <summary>Not built yet: its sidebar row sits a step quieter (with a hover note) and the page only says so.</summary>
     public virtual bool Placeholder => false;
 
+    /// <summary>
+    /// The search in the sidebar finds its settings: it draws the page once, unseen, to read them each time the search
+    /// opens (<see cref="Ui.Collecting"/>). False for a page with no settings, whose drawing is heavy (the plan); the
+    /// search still finds it by its title.
+    /// </summary>
+    public virtual bool InSearch => true;
+
     /// <summary>A dot on the sidebar row for something under way; it pulses while it works.</summary>
     public virtual (Vector4 Color, bool Pulse)? Live => null;
 

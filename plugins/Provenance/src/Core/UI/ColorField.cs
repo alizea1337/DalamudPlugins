@@ -45,6 +45,8 @@ internal static partial class Ui
     /// default picked, the panel closed.</returns>
     public static bool ColorField(string id, ref uint rgb, uint fallback, float width, IReadOnlyList<ColorSwatch>? swatches = null)
     {
+        // Read unseen by the search: the open panel's place stays where it is.
+        if (Collecting) return false;
         var s = S;
         var h = 34 * s;
         if (!ColorFields.TryGetValue(id, out var st)) ColorFields[id] = st = new ColorFieldState { PopupId = id + "_colors" };

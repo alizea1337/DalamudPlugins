@@ -65,6 +65,9 @@ internal sealed partial class BrowsePage : Page
     public override string Title => "Browse";
     public override FontAwesomeIcon Icon => FontAwesomeIcon.Search;
 
+    /// <summary>No settings here: the search finds the page by its title only.</summary>
+    public override bool InSearch => false;
+
     public override (string Text, Vector4 Color)? Status
         => (ImportDialog.OrderSummary(Config.Order), Config.Order.IsEmpty ? Palette.TextFaint : Palette.Accent);
 

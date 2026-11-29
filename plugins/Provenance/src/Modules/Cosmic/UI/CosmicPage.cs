@@ -90,7 +90,8 @@ internal sealed class CosmicPage : Page
         if (Loop.Active || Loop.Lines.Count > 0) DrawProgress(w);
         DrawWhere(w);
         DrawGoal(w);
-        if (CosmicPlanner.ByClass(S.Goal)) DrawClasses(w);
+        using (var byClass = Ui.Reveal(CosmicPlanner.ByClass(S.Goal), Goal))
+            if (byClass) DrawClasses(w);
         DrawExtras(w);
         DrawShopping(w);
     }
@@ -132,18 +133,33 @@ internal sealed class CosmicPage : Page
 
     private void DrawWhere(float w)
     {
-        var s = Ui.S;
         Ui.BeginCard(width: w);
-        using (Ui.F.Strong.Push()) Ui.Text("Planet");
         var here = Game.Cosmic.CurrentPlanet;
         if (S.Goal == CosmicGoal.Tools)
         {
+            using (Ui.F.Strong.Push()) Ui.Text("Planet");
             Ui.Wrapped("For the cosmic tools the loop picks the planet itself: whichever open planet's missions bring the class it's on the most research it still needs.", Palette.TextMuted);
             if (here is { } now)
                 using (Ui.F.Small.Push()) Ui.Wrapped($"You're on {now.Name()}: {Game.Cosmic.Credits:N0} of {Planets.CosmocreditCap:N0} Cosmocredits.", Palette.TextMuted);
-            Ui.EndCard();
-            return;
         }
+        // The planet to pick and the classes to switch between: not for the cosmic tools, which pick both themselves.
+        using (var picking = Ui.Reveal(S.Goal != CosmicGoal.Tools, Goal))
+            if (picking) DrawPlanet(here);
+        Ui.EndCard();
+    }
+
+    /// <summary>The planet picked, what's at hand there, and (for goals that aren't by class) the classes and missions.</summary>
+    private void DrawPlanet(Planet? here)
+    {
+        using (Ui.Section("Planet"))
+            DrawPlanetPicker(here);
+        using (var crafters = Ui.Reveal(!CosmicPlanner.ByClass(S.Goal), Goal))
+            if (crafters) DrawCrafters();
+    }
+
+    private void DrawPlanetPicker(Planet? here)
+    {
+        var s = Ui.S;
         var shown = S.Planet is >= 0 and <= 3 ? ((Planet)S.Planet).Name() : "Where you are";
         var detail = S.Planet < 0 ? CosmicPlanner.TargetPlanet(S) is { } t ? t.Name() : null : null;
         if (Ui.DropdownField("##planet", shown, "Pick a planet", 320 * s, FontAwesomeIcon.GlobeAmericas, detail: detail))
@@ -170,11 +186,31 @@ internal sealed class CosmicPage : Page
             if (at.Dronebit() is var bit and not 0) parts.Add($"{GameState.CurrencyCount(bit):N0} of {Planets.DronebitCap:N0} dronebits");
             using (Ui.F.Small.Push()) Ui.Wrapped(string.Join(", ", parts) + ".", Palette.TextMuted);
         }
+    }
 
-        if (CosmicPlanner.ByClass(S.Goal)) { Ui.EndCard(); return; }
+    /// <summary>The crafters (and gatherers) the loop switches between, and the missions it leaves out.</summary>
+    private void DrawCrafters()
+    {
+        var s = Ui.S;
         ImGui.Dummy(new Vector2(0, 4 * s));
-        using (Ui.F.Strong.Push()) Ui.Text("Classes");
-        using (Ui.F.Small.Push()) Ui.Wrapped("The loop switches gearsets between the ticked ones, to whichever has the best mission on the board.", Palette.TextMuted);
+        using (Ui.Section("Classes", "The loop switches gearsets between the ticked ones, to whichever has the best mission on the board.", small: true))
+            DrawClassChips();
+        ImGui.Dummy(new Vector2(0, 2 * s));
+        DrawSkippedKinds();
+        var noEx = S.NoExMissions;
+        if (Ui.Checkbox("Leave out EX and EX+ missions", ref noEx,
+                "Takes nothing above class A, even when EX or EX+ missions would reliably reach gold. Classes that haven't opened class A yet take their own class as usual. "
+                + "Sinus Ardorum's two-class missions are all EX or EX+, so they're left out too."))
+        {
+            S.NoExMissions = noEx;
+            Config.Save();
+        }
+    }
+
+    /// <summary>A chip for each class to tick, in rows; Miner, Botanist and Fisher say on hover how they take part.</summary>
+    private void DrawClassChips()
+    {
+        var s = Ui.S;
         ImGui.Dummy(new Vector2(0, 2 * s));
         var start = ImGui.GetCursorScreenPos();
         var inner = Ui.CardInnerWidth;
@@ -199,6 +235,7 @@ internal sealed class CosmicPage : Page
                 else S.Classes.Add(job);
                 Config.Save();
             }
+            Ui.Found(name, "Tick it and the loop takes this class's missions too.");
         }
         // Miner, Botanist and Fisher: their own missions, and two-class ones.
         for (uint job = 16; job <= 18; job++)
@@ -212,90 +249,92 @@ internal sealed class CosmicPage : Page
                 else S.Classes.Add(job);
                 Config.Save();
             }
-            Ui.Tooltip($"{name} takes its own missions: it {(job == 18 ? "fishes at the mission's fishing hole" : "gathers in the mission's area")} and reports as soon as "
-                       + "the mission is gold, or when its time is nearly up" + (job == 18 ? " or its bait runs out" : "") + ". If it hasn't reached bronze by then, "
-                       + "the mission is given up. With \"Two-class missions\" on under Extras it takes those too on Sinus Ardorum, when the crafter it pairs with is ticked.");
+            var tip = $"{name} takes its own missions: it {(job == 18 ? "fishes at the mission's fishing hole" : "gathers in the mission's area")} and reports as soon as "
+                      + "the mission is gold, or when its time is nearly up" + (job == 18 ? " or its bait runs out" : "") + ". If it hasn't reached bronze by then, "
+                      + "the mission is given up. With \"Two-class missions\" on under Extras it takes those too on Sinus Ardorum, when the crafter it pairs with is ticked.";
+            Ui.Tooltip(tip);
+            Ui.Found(name, tip);
         }
         ImGui.SetCursorScreenPos(start + new Vector2(0, y + 30 * s));
         ImGui.Dummy(new Vector2(inner, 0));
-        ImGui.Dummy(new Vector2(0, 2 * s));
-        DrawSkippedKinds();
-        var noEx = S.NoExMissions;
-        if (Ui.Checkbox("Leave out EX and EX+ missions", ref noEx,
-                "Takes nothing above class A, even when EX or EX+ missions would reliably reach gold. Classes that haven't opened class A yet take their own class as usual. "
-                + "Sinus Ardorum's two-class missions are all EX or EX+, so they're left out too."))
-        {
-            S.NoExMissions = noEx;
-            Config.Save();
-        }
-        Ui.EndCard();
     }
 
     // ------------------------------------------------------------------ goal
 
     private static readonly string[] Goals = { "Cosmocredits", "Shopping list", "Until stopped", "Cosmic tools", "Class score" };
+
+    /// <summary>The goal's name for the search: the settings that only show with some goals are hidden under it.</summary>
+    private const string Goal = "Goal";
     private List<DropdownItem>? goalItems;
 
     private void DrawGoal(float w)
     {
         var s = Ui.S;
         Ui.BeginCard(width: w);
-        using (Ui.F.Strong.Push()) Ui.Text("Goal");
         var goal = (int)S.Goal;
-        // Five goals side by side when they fit; a list in a narrow window or at a large text size.
-        float wide;
-        using (Ui.F.Strong.Push()) wide = Goals.Sum(g => ImGui.CalcTextSize(g).X + 28 * s) + 8 * s;
-        if (wide <= Ui.CardInnerWidth)
+        using (Ui.Setting(Goal, string.Join(", ", Goals)))
         {
-            if (Ui.Segmented("##cosmicgoal", Goals, ref goal)) { S.Goal = (CosmicGoal)goal; Config.Save(); }
-        }
-        else
-        {
-            if (Ui.DropdownField("##cosmicgoallist", Goals[Math.Clamp(goal, 0, Goals.Length - 1)], "Pick a goal", 260 * s, FontAwesomeIcon.Flag))
-                goalItems = Goals.Select(g => new DropdownItem(g)).ToList();
-            var picked = Ui.DropdownList("##cosmicgoallist", goalItems, goal, "");
-            if (picked >= 0) { S.Goal = (CosmicGoal)picked; Config.Save(); }
+            using (Ui.F.Strong.Push()) Ui.Text(Goal);
+            // Five goals side by side when they fit; a list in a narrow window or at a large text size.
+            float wide;
+            using (Ui.F.Strong.Push()) wide = Goals.Sum(g => ImGui.CalcTextSize(g).X + 28 * s) + 8 * s;
+            if (wide <= Ui.CardInnerWidth)
+            {
+                if (Ui.Segmented("##cosmicgoal", Goals, ref goal)) { S.Goal = (CosmicGoal)goal; Config.Save(); }
+            }
+            else
+            {
+                if (Ui.DropdownField("##cosmicgoallist", Goals[Math.Clamp(goal, 0, Goals.Length - 1)], "Pick a goal", 260 * s, FontAwesomeIcon.Flag))
+                    goalItems = Goals.Select(g => new DropdownItem(g)).ToList();
+                var picked = Ui.DropdownList("##cosmicgoallist", goalItems, goal, "");
+                if (picked >= 0) { S.Goal = (CosmicGoal)picked; Config.Save(); }
+            }
         }
         ImGui.Dummy(new Vector2(0, 2 * s));
-        switch (S.Goal)
+        // What each goal asks for; the search reads them all.
+        using (var credits = Ui.Reveal(S.Goal == CosmicGoal.Cosmocredits, Goal))
         {
-            case CosmicGoal.Cosmocredits:
+            if (credits)
             {
-                Ui.Text("Stop at");
-                ImGui.SameLine(0, 10 * s);
-                var target = S.CreditsTarget;
-                ImGui.SetNextItemWidth(150 * s);
-                if (ImGui.InputInt("##creditstarget", ref target, 500, 5000)) { S.CreditsTarget = Math.Clamp(target, 100, Planets.CosmocreditCap); Config.Save(); }
-                ImGui.SameLine(0, 10 * s);
-                ImGui.SetCursorPosY(ImGui.GetCursorPosY() + 6 * s);
-                Ui.Muted(string.Create(CultureInfo.InvariantCulture, $"Cosmocredits (you have {Game.Cosmic.Credits:N0}; they cap at {Planets.CosmocreditCap:N0})"));
-                break;
+                using (Ui.Setting("Cosmocredits to stop at", "The loop stops once you have this many Cosmocredits."))
+                {
+                    Ui.Text("Stop at");
+                    ImGui.SameLine(0, 10 * s);
+                    var target = S.CreditsTarget;
+                    ImGui.SetNextItemWidth(150 * s);
+                    if (ImGui.InputInt("##creditstarget", ref target, 500, 5000)) { S.CreditsTarget = Math.Clamp(target, 100, Planets.CosmocreditCap); Config.Save(); }
+                    ImGui.SameLine(0, 10 * s);
+                    ImGui.SetCursorPosY(ImGui.GetCursorPosY() + 6 * s);
+                    Ui.Muted(string.Create(CultureInfo.InvariantCulture, $"Cosmocredits (you have {Game.Cosmic.Credits:N0}; they cap at {Planets.CosmocreditCap:N0})"));
+                }
             }
-            case CosmicGoal.ShoppingList:
-                Ui.Wrapped("Earns what the shopping list below costs, buys it from the Cosmocredit trader, and stops.", Palette.TextMuted);
-                break;
-            case CosmicGoal.Tools:
-                DrawToolGoal();
-                break;
-            case CosmicGoal.ClassScore:
-            {
-                Ui.Text("Stop at");
-                ImGui.SameLine(0, 10 * s);
-                var target = S.ScoreTarget;
-                ImGui.SetNextItemWidth(170 * s);
-                if (ImGui.InputInt("##scoretarget", ref target, 10000, 50000)) { S.ScoreTarget = Math.Clamp(target, 1000, 10_000_000); Config.Save(); }
-                ImGui.SameLine(0, 10 * s);
-                ImGui.SetCursorPosY(ImGui.GetCursorPosY() + 6 * s);
-                Ui.Muted("class score for each ticked class");
-                using (Ui.F.Small.Push())
-                    Ui.Wrapped($"{CosmicTools.ScoreTitle:N0} earns a class its \"of the Stars\" title. Each class is raised in turn, by the weights below, "
-                               + "on the missions that bring it the most score an hour.", Palette.TextMuted);
-                break;
-            }
-            default:
-                Ui.Wrapped("Keeps going until you stop it (or the time limit below).", Palette.TextMuted);
-                break;
         }
+        if (S.Goal == CosmicGoal.ShoppingList)
+            Ui.Wrapped("Earns what the shopping list below costs, buys it from the Cosmocredit trader, and stops.", Palette.TextMuted);
+        using (var tools = Ui.Reveal(S.Goal == CosmicGoal.Tools, Goal))
+            if (tools) DrawToolGoal();
+        using (var score = Ui.Reveal(S.Goal == CosmicGoal.ClassScore, Goal))
+        {
+            if (score)
+            {
+                var title = $"{CosmicTools.ScoreTitle:N0} earns a class its \"of the Stars\" title. Each class is raised in turn, by the weights below, "
+                            + "on the missions that bring it the most score an hour.";
+                using (Ui.Setting("Class score to stop at", title))
+                {
+                    Ui.Text("Stop at");
+                    ImGui.SameLine(0, 10 * s);
+                    var target = S.ScoreTarget;
+                    ImGui.SetNextItemWidth(170 * s);
+                    if (ImGui.InputInt("##scoretarget", ref target, 10000, 50000)) { S.ScoreTarget = Math.Clamp(target, 1000, 10_000_000); Config.Save(); }
+                    ImGui.SameLine(0, 10 * s);
+                    ImGui.SetCursorPosY(ImGui.GetCursorPosY() + 6 * s);
+                    Ui.Muted("class score for each ticked class");
+                    using (Ui.F.Small.Push()) Ui.Wrapped(title, Palette.TextMuted);
+                }
+            }
+        }
+        if (S.Goal == CosmicGoal.UntilStopped)
+            Ui.Wrapped("Keeps going until you stop it (or the time limit below).", Palette.TextMuted);
         ImGui.Dummy(new Vector2(0, 2 * s));
         var limited = S.TimeLimitMinutes > 0;
         if (Ui.Checkbox("Stop after a set time", ref limited, "Whatever the goal, the loop stops once this much time has gone by, after the mission under way."))
@@ -303,15 +342,21 @@ internal sealed class CosmicPage : Page
             S.TimeLimitMinutes = limited ? 60 : 0;
             Config.Save();
         }
-        if (limited)
+        using (var timed = Ui.Reveal(limited, "Stop after a set time"))
         {
-            ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 30 * s);
-            var minutes = S.TimeLimitMinutes;
-            ImGui.SetNextItemWidth(150 * s);
-            if (ImGui.InputInt("##timelimit", ref minutes, 15, 60)) { S.TimeLimitMinutes = Math.Clamp(minutes, 5, 24 * 60); Config.Save(); }
-            ImGui.SameLine(0, 10 * s);
-            ImGui.SetCursorPosY(ImGui.GetCursorPosY() + 6 * s);
-            Ui.Muted("minutes");
+            if (timed)
+            {
+                ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 30 * s);
+                using (Ui.Setting("Time limit in minutes", "How long the loop goes on before it stops."))
+                {
+                    var minutes = S.TimeLimitMinutes;
+                    ImGui.SetNextItemWidth(150 * s);
+                    if (ImGui.InputInt("##timelimit", ref minutes, 15, 60)) { S.TimeLimitMinutes = Math.Clamp(minutes, 5, 24 * 60); Config.Save(); }
+                    ImGui.SameLine(0, 10 * s);
+                    ImGui.SetCursorPosY(ImGui.GetCursorPosY() + 6 * s);
+                    Ui.Muted("minutes");
+                }
+            }
         }
         Ui.EndCard();
     }
@@ -324,18 +369,19 @@ internal sealed class CosmicPage : Page
     private void DrawToolGoal()
     {
         var s = Ui.S;
-        Ui.Text("Raise the tools to");
-        ImGui.SameLine(0, 10 * s);
-        ImGui.SetCursorPosY(ImGui.GetCursorPosY() - 4 * s);
-        var target = Math.Clamp(S.ToolTarget, 0, CosmicTools.FinalStage);
-        if (Ui.DropdownField("##tooltarget", Run.CosmicRun.ToolName(target), "Pick a stage", 220 * s, FontAwesomeIcon.Tools))
-            stageItems = Enumerable.Range(0, CosmicTools.FinalStage + 1)
-                .Select(i => new DropdownItem(Run.CosmicRun.ToolName(i), i == CosmicTools.FinalStage ? "the final tool" : null)).ToList();
-        var pick = Ui.DropdownList("##tooltarget", stageItems, target, "");
-        if (pick >= 0) { S.ToolTarget = pick; Config.Save(); }
-        using (Ui.F.Small.Push())
-            Ui.Wrapped("Each class is raised in turn, by the weights below, on the missions that bring it the most research it still needs. "
-                       + "Later stages need research only later planets pay, so the loop flies between the planets you've opened.", Palette.TextMuted);
+        const string text = "Each class is raised in turn, by the weights below, on the missions that bring it the most research it still needs. "
+                            + "Later stages need research only later planets pay, so the loop flies between the planets you've opened.";
+        using (Ui.Setting("Raise the tools to", text, label: true))
+        {
+            ImGui.SetCursorPosY(ImGui.GetCursorPosY() - 4 * s);
+            var target = Math.Clamp(S.ToolTarget, 0, CosmicTools.FinalStage);
+            if (Ui.DropdownField("##tooltarget", Run.CosmicRun.ToolName(target), "Pick a stage", 220 * s, FontAwesomeIcon.Tools))
+                stageItems = Enumerable.Range(0, CosmicTools.FinalStage + 1)
+                    .Select(i => new DropdownItem(Run.CosmicRun.ToolName(i), i == CosmicTools.FinalStage ? "the final tool" : null)).ToList();
+            var pick = Ui.DropdownList("##tooltarget", stageItems, target, "");
+            if (pick >= 0) { S.ToolTarget = pick; Config.Save(); }
+            using (Ui.F.Small.Push()) Ui.Wrapped(text, Palette.TextMuted);
+        }
         ImGui.Dummy(new Vector2(0, 2 * s));
         var upgrade = S.UpgradeTools;
         if (Ui.Checkbox("Upgrade tools at Researchingway", ref upgrade,
@@ -368,10 +414,8 @@ internal sealed class CosmicPage : Page
         var order = plan.Order;
         var focus = plan.Focus;
         Ui.BeginCard(width: w);
-        using (Ui.F.Strong.Push()) Ui.Text("Classes");
-        using (Ui.F.Small.Push())
-            Ui.Wrapped("Tick the classes to raise and give each a weight: the highest goes first, classes of the same weight take turns, the one furthest behind first. "
-                       + "Miner, Botanist and Fisher take their own missions.", Palette.TextMuted);
+        using (Ui.Section("Classes", "Tick the classes to raise and give each a weight: the highest goes first, classes of the same weight take turns, the one furthest behind first. "
+                                     + "Miner, Botanist and Fisher take their own missions.", small: true)) { }
         DrawSkippedKinds();
         if (!CosmicResearch.Loaded)
             using (Ui.F.Small.Push()) Ui.Wrapped("Each class's tool and score show once you're on a Cosmic Exploration planet.", Palette.TextFaint);
@@ -401,6 +445,7 @@ internal sealed class CosmicPage : Page
                 else S.Classes.Add(job);
                 Config.Save();
             }
+            Ui.Found(name, tools ? "Tick it to raise this class's tool, by its weight." : "Tick it to raise this class's score, by its weight.");
 
             ImGui.SetCursorScreenPos(row + new Vector2(progressX, 0));
             if (tools) DrawToolProgress(job, table, progressW);
@@ -550,22 +595,25 @@ internal sealed class CosmicPage : Page
     {
         var s = Ui.S;
         Ui.BeginCard(width: w);
-        using (Ui.F.Strong.Push()) Ui.Text("Extras");
-        using (Ui.F.Small.Push()) Ui.Wrapped("What the loop may take on besides basic missions. Hover one for what it does.", Palette.TextMuted);
-        ImGui.Dummy(new Vector2(0, 2 * s));
-        var on = Extras.Count(e => e.Ready && S.Has(e.Flag));
-        var ready = Extras.Count(e => e.Ready);
-        if (Ui.DropdownField("##extras", $"{on} of {ready} on", "Pick extras", 320 * s, FontAwesomeIcon.Star))
-            extraItems = Extras.Select(e => new DropdownItem(e.Label, e.Ready ? null : "later", Disabled: !e.Ready, Tooltip: e.Tooltip)).ToList();
-        var pick = Ui.DropdownList("##extras", extraItems, -1, "", 380 * s, i => S.Has(Extras[i].Flag));
-        if (pick >= 0)
+        using (Ui.Section("Extras", "What the loop may take on besides basic missions. Hover one for what it does.", small: true))
         {
-            S.Extras ^= Extras[pick].Flag;
-            Config.Save();
+            ImGui.Dummy(new Vector2(0, 2 * s));
+            var on = Extras.Count(e => e.Ready && S.Has(e.Flag));
+            var ready = Extras.Count(e => e.Ready);
+            if (Ui.DropdownField("##extras", $"{on} of {ready} on", "Pick extras", 320 * s, FontAwesomeIcon.Star))
+                extraItems = Extras.Select(e => new DropdownItem(e.Label, e.Ready ? null : "later", Disabled: !e.Ready, Tooltip: e.Tooltip)).ToList();
+            // Each extra is ticked in the list: the search finds it there, by its name and what it does.
+            foreach (var e in Extras.Where(e => e.Ready)) Ui.Found(e.Label, e.Tooltip);
+            var pick = Ui.DropdownList("##extras", extraItems, -1, "", 380 * s, i => S.Has(Extras[i].Flag));
+            if (pick >= 0)
+            {
+                S.Extras ^= Extras[pick].Flag;
+                Config.Save();
+            }
+            var names = Extras.Where(e => e.Ready && S.Has(e.Flag)).Select(e => e.Label).ToList();
+            if (names.Count > 0)
+                using (Ui.F.Small.Push()) Ui.Wrapped("On: " + string.Join(", ", names) + ".", Palette.TextMuted);
         }
-        var names = Extras.Where(e => e.Ready && S.Has(e.Flag)).Select(e => e.Label).ToList();
-        if (names.Count > 0)
-            using (Ui.F.Small.Push()) Ui.Wrapped("On: " + string.Join(", ", names) + ".", Palette.TextMuted);
         Ui.EndCard();
     }
 
@@ -579,10 +627,8 @@ internal sealed class CosmicPage : Page
         var s = Ui.S;
         if (Plans.Catalog?.Cosmic() is not { } data) return;
         Ui.BeginCard(width: w);
-        using (Ui.F.Strong.Push()) Ui.Text("Shopping list");
-        using (Ui.F.Small.Push())
-            Ui.Wrapped("Things from the Cosmocredit trader. With the shopping list as the goal the loop earns what they cost and buys them; "
-                       + "at the Cosmocredit cap it buys them first, whatever the goal.", Palette.TextMuted);
+        using (Ui.Section("Shopping list", "Things from the Cosmocredit trader. With the shopping list as the goal the loop earns what they cost and buys them; "
+                                           + "at the Cosmocredit cap it buys them first, whatever the goal.", small: true)) { }
         ImGui.Dummy(new Vector2(0, 2 * s));
         CosmicWish? remove = null;
         foreach (var wish in S.Shopping)

@@ -104,8 +104,9 @@ internal sealed class TribesPage : Page
     {
         var s = Ui.S;
         var w = MathF.Min(ImGui.GetContentRegionAvail().X, 760 * s);
-        // Until the page has been opened once, nothing of Tribes runs in the background (the watch).
-        if (!S.Seen)
+        // Until the page has been opened once, nothing of Tribes runs in the background (the watch). The search reading
+        // the page unseen doesn't count.
+        if (!S.Seen && !Ui.Collecting)
         {
             S.Seen = true;
             Config.Save();
@@ -363,26 +364,30 @@ internal sealed class TribesPage : Page
     {
         var s = Ui.S;
         Ui.BeginCard(width: w);
-        using (Ui.F.Strong.Push()) Ui.Text("Goal");
+        const string title = "Goal";
         var taking = TribeGoals.Taking(snap.Days, S.LeftOut);
         var effective = TribeGoals.Effective(S.Goal, snap.Days, S.LeftOut, snap.Who, S.LeaveOutSay);
-        var shown = Goals.First(g => g.Goal == effective).Label;
-        if (Ui.DropdownField("##tribegoal", shown, "Pick a goal", 320 * s, FontAwesomeIcon.Flag, detail: S.Goal == null ? "picked for you" : null))
+        using (Ui.Setting(title, string.Join(", ", Goals.Select(g => g.Label))))
         {
-            goalItems = new List<DropdownItem>
+            using (Ui.F.Strong.Push()) Ui.Text(title);
+            var shown = Goals.First(g => g.Goal == effective).Label;
+            if (Ui.DropdownField("##tribegoal", shown, "Pick a goal", 320 * s, FontAwesomeIcon.Flag, detail: S.Goal == null ? "picked for you" : null))
             {
-                new("Pick for me", Sub: "Rank up while a society whose dailies the run can do is below its top rank, then Currency"),
-            };
-            goalItems.AddRange(Goals.Select(g => new DropdownItem(g.Label, Sub: g.Text)));
+                goalItems = new List<DropdownItem>
+                {
+                    new("Pick for me", Sub: "Rank up while a society whose dailies the run can do is below its top rank, then Currency"),
+                };
+                goalItems.AddRange(Goals.Select(g => new DropdownItem(g.Label, Sub: g.Text)));
+            }
+            var pick = Ui.DropdownList("##tribegoal", goalItems, S.Goal is { } chosen ? 1 + Array.FindIndex(Goals, g => g.Goal == chosen) : 0, "");
+            if (pick >= 0)
+            {
+                S.Goal = pick == 0 ? null : Goals[pick - 1].Goal;
+                Config.Save();
+            }
+            ImGui.Dummy(new Vector2(0, 2 * s));
+            Ui.Wrapped(Goals.First(g => g.Goal == effective).Text, Palette.TextMuted);
         }
-        var pick = Ui.DropdownList("##tribegoal", goalItems, S.Goal is { } chosen ? 1 + Array.FindIndex(Goals, g => g.Goal == chosen) : 0, "");
-        if (pick >= 0)
-        {
-            S.Goal = pick == 0 ? null : Goals[pick - 1].Goal;
-            Config.Save();
-        }
-        ImGui.Dummy(new Vector2(0, 2 * s));
-        Ui.Wrapped(Goals.First(g => g.Goal == effective).Text, Palette.TextMuted);
 
         DrawCombatJob(snap, taking, effective == TribeGoal.Levelling);
 
@@ -623,7 +628,7 @@ internal sealed class TribesPage : Page
         {
             var include = !S.LeftOut.Contains(t.Id);
             ImGui.PushID((int)t.Id);
-            if (Ui.Checkbox("Include in the run", ref include, "Left out, the run doesn't visit this society."))
+            if (Ui.Checkbox("Include in the run", ref include, "Left out, the run doesn't visit this society.", search: false))
             {
                 if (include) S.LeftOut.Remove(t.Id);
                 else S.LeftOut.Add(t.Id);

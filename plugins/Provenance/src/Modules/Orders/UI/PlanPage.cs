@@ -38,6 +38,9 @@ internal sealed class PlanPage : Page
     public override string Title => "Plan";
     public override FontAwesomeIcon Icon => FontAwesomeIcon.Sitemap;
 
+    /// <summary>No settings here: the search finds the page by its title only.</summary>
+    public override bool InSearch => false;
+
     public override (int Count, Vector4 Color)? Badge
     {
         get
