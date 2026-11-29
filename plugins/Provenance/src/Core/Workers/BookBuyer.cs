@@ -26,7 +26,7 @@ internal sealed unsafe class BookBuyer
     private static readonly string[] Windows = { "InclusionShop", "ShopExchangeCurrency", "ShopExchangeItem" };
     private static readonly string[] Dialogs = { "ShopExchangeItemDialog", "ShopExchangeCurrencyDialog" };
 
-    private readonly Plugin plugin;
+    private readonly CoreContext core;
     private readonly Action<string, bool> log;
     /// <summary>Vendors stand in shops and under roofs: the buildings rules are on.</summary>
     private readonly Travel travel = new() { RoofAware = true };
@@ -46,9 +46,9 @@ internal sealed unsafe class BookBuyer
     /// <summary>The exchange window hands over at most this many in one go.</summary>
     private const int MaxPerExchange = 99;
 
-    public BookBuyer(Plugin plugin, Action<string, bool> log)
+    public BookBuyer(CoreContext core, Action<string, bool> log)
     {
-        this.plugin = plugin;
+        this.core = core;
         this.log = log;
     }
 
@@ -73,7 +73,7 @@ internal sealed unsafe class BookBuyer
     }
 
     private BookOrder Current => orders.Peek();
-    private string Name(uint item) => plugin.Plans.Catalog?.ItemName(item) ?? "item " + item;
+    private string Name(uint item) => core.Plans.Catalog?.ItemName(item) ?? "item " + item;
 
     private void StartOrder()
     {
@@ -159,7 +159,7 @@ internal sealed unsafe class BookBuyer
         if (got >= order.Amount)
         {
             log(order.Amount == 1 ? $"Bought {name} for {o.Cost:N0} {o.CurrencyName}."
-                : $"Bought {got:N0} {name} for {(long)got * o.Cost:N0} {plugin.Plans.Catalog?.ItemNamePlural(o.CurrencyItemId) ?? o.CurrencyName}.", false);
+                : $"Bought {got:N0} {name} for {(long)got * o.Cost:N0} {core.Plans.Catalog?.ItemNamePlural(o.CurrencyItemId) ?? o.CurrencyName}.", false);
             step = Step.Closing;
             return;
         }

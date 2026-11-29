@@ -141,13 +141,13 @@ internal sealed unsafe class CosmicRun : IActivity
     public CosmicRun(Plugin plugin, Core.Game.Fishing.Angler angler)
     {
         this.plugin = plugin;
-        crafter = new Crafter(plugin, Log);
-        buyer = new BookBuyer(plugin, Log);
+        crafter = new Crafter(plugin.Context, Log);
+        buyer = new BookBuyer(plugin.Context, Log);
         fortunes = new FortuneDrawer(Log);
         gatherer = new CosmicGatherer(plugin, Log, angler);
         upgrade = new ToolUpgrade(Log);
         stellar = new StellarGatherer(plugin, Log);
-        home = new Homecoming(plugin, Log);
+        home = new Homecoming(plugin.Context, Log);
     }
 
     // ------------------------------------------------------------------ as an activity

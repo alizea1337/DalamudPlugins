@@ -17,7 +17,7 @@ internal sealed class PlaceholderPage : Page
     private readonly string plannedFor;
 
     /// <param name="plannedFor">What the page will do, as the end of "Planned for a later version: …".</param>
-    public PlaceholderPage(Plugin plugin, string title, FontAwesomeIcon icon, string plannedFor) : base(plugin)
+    public PlaceholderPage(CoreContext core, string title, FontAwesomeIcon icon, string plannedFor) : base(core)
     {
         this.title = title;
         this.icon = icon;

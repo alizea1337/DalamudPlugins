@@ -46,7 +46,7 @@ internal sealed unsafe class Gatherer
     private const int ApproachWalks = 2;
     private static readonly TimeSpan Retry = TimeSpan.FromSeconds(5);
 
-    private readonly Plugin plugin;
+    private readonly CoreContext core;
     private readonly Action<string, bool> log;
     private readonly Travel travel = new();
     private readonly Upkeep upkeep;
@@ -107,11 +107,11 @@ internal sealed unsafe class Gatherer
     private bool luckUsed;
     private bool collectableFull;
 
-    public Gatherer(Plugin plugin, Action<string, bool> log)
+    public Gatherer(CoreContext core, Action<string, bool> log)
     {
-        this.plugin = plugin;
+        this.core = core;
         this.log = log;
-        upkeep = new Upkeep(plugin, log);
+        upkeep = new Upkeep(core, log);
     }
 
     public string Status { get; private set; } = "";
@@ -133,7 +133,7 @@ internal sealed unsafe class Gatherer
     public IReadOnlyCollection<uint> Unreachable => unreachable;
     private readonly HashSet<uint> unreachable = new();
 
-    private GameCatalog Catalog => plugin.Plans.Catalog!;
+    private GameCatalog Catalog => core.Plans.Catalog!;
     private Func<IReadOnlySet<uint>> reduceNow = () => new HashSet<uint>();
 
     /// <summary>Why the collectables gathered for reduction can't be reduced now (see <see cref="Upkeep.ReduceBlocked"/>).</summary>
@@ -714,7 +714,7 @@ internal sealed unsafe class Gatherer
         if (NeedsGpFirst() is { } gp)
         {
             gpWaitSince ??= DateTime.UtcNow;
-            if (plugin.Config.Run.UseCordials && !noCordialThisVisit && Cordials.AnyInBags)
+            if (core.Config.Run.UseCordials && !noCordialThisVisit && Cordials.AnyInBags)
             {
                 if (c[ConditionFlag.InFlight] || c[ConditionFlag.Mounted])
                 {
@@ -794,7 +794,7 @@ internal sealed unsafe class Gatherer
         var now = DateTime.UtcNow;
         if (visitStart is { } v && Services.Objects.LocalPlayer is { } p)
         {
-            var t = plugin.Config.Timings;
+            var t = core.Config.Timings;
             var gained = GameState.GatheredInBags(v.ItemId) - v.Items;
             if (gained > 0)
             {
@@ -806,7 +806,7 @@ internal sealed unsafe class Gatherer
                 // Pauses, stops and waits clear lastVisitEnd, so idle time never gets in.
                 var cycle = lastVisitEnd is { } last ? (now - last).TotalSeconds - gpWaitedThisCycle : 0;
                 if (cycle is >= 10 and <= 240) t.SecondsPerCollectableVisit = Math.Clamp(Timings.Blend(t.SecondsPerCollectableVisit, cycle), 15, 240);
-                plugin.Config.Save();
+                core.Config.Save();
             }
         }
         visitStart = null;
@@ -816,7 +816,7 @@ internal sealed unsafe class Gatherer
 
     private (uint Have, int Need, int Max)? NeedsGpFirst()
     {
-        if (!plugin.Config.Run.WaitForCollectableGp || node is not { Timed: false } || current is not { } cur || !GameState.GatheredAsCollectable(cur.ItemId)) return null;
+        if (!core.Config.Run.WaitForCollectableGp || node is not { Timed: false } || current is not { } cur || !GameState.GatheredAsCollectable(cur.ItemId)) return null;
         if (Services.Objects.LocalPlayer is not { } p) return null;
         var need = GpBudget.Need((int)p.MaxGp);
         return need > 0 && p.CurrentGp < need ? (p.CurrentGp, need, (int)p.MaxGp) : null;

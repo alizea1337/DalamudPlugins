@@ -57,7 +57,7 @@ public sealed class Plugin : IDalamudPlugin
     internal Core.Logic.Run.ActivityHost Activities { get; } = new();
     private readonly Core.Workers.Guard guard;
     /// <summary>Trying out the trip to the crafting spot (Settings), outside a run.</summary>
-    internal Core.Workers.CraftingSpotTest SpotTest { get; }
+    internal Core.Workers.CraftingSpotTest SpotTest => Context.SpotTest;
     internal MainWindow Main { get; }
     /// <summary>The entry in the server info bar that opens and closes the window.</summary>
     private ServerBar? serverBar;
@@ -103,10 +103,9 @@ public sealed class Plugin : IDalamudPlugin
         Plans.KeepScripTasks = () => Runs.EarningScrips;
         Plans.RunActive = () => Runs.Active;
         Plans.RunCrafting = () => Runs.Active && Runs.Crafting;
-        guard = new Core.Workers.Guard(this);
-        SpotTest = new Core.Workers.CraftingSpotTest(this);
+        guard = new Core.Workers.Guard(Context);
         Core.Game.Travel.Landings = () => Config.Landings;
-        Main = new MainWindow(this, new NavGroup[]
+        Main = new MainWindow(Context, new NavGroup[]
         {
             new(null, new Page[] { new BrowsePage(this), Orders.PlanPage, Orders.RunPage }),
             new("Expeditions", new Page[]
@@ -114,27 +113,27 @@ public sealed class Plugin : IDalamudPlugin
                 new CosmicPage(this),
                 new TribesPage(this),
                 new DeliveriesPage(this),
-                new PlaceholderPage(this, "The Diadem", FontAwesomeIcon.Cloud, "gathering in the Diadem"),
-                new PlaceholderPage(this, "Ocean Fishing", FontAwesomeIcon.Ship, "ocean fishing voyages"),
+                new PlaceholderPage(Context, "The Diadem", FontAwesomeIcon.Cloud, "gathering in the Diadem"),
+                new PlaceholderPage(Context, "Ocean Fishing", FontAwesomeIcon.Ship, "ocean fishing voyages"),
             }, FontAwesomeIcon.Compass),
-            new(null, new Page[] { new CharacterPage(this) }),
+            new(null, new Page[] { new CharacterPage(Context) }),
             new("Settings", new Page[]
             {
-                new SettingsPage(this, SettingsSection.General),
-                new SettingsPage(this, SettingsSection.Interface),
-                new SettingsPage(this, SettingsSection.Crafting),
-                new SettingsPage(this, SettingsSection.Gathering),
-                new SettingsPage(this, SettingsSection.Fishing),
-                new SettingsPage(this, SettingsSection.MonsterDrops),
-                new SettingsPage(this, SettingsSection.AfterOrder),
-                new SecurityPage(this),
+                new SettingsPage(Context, SettingsSection.General),
+                new SettingsPage(Context, SettingsSection.Interface),
+                new SettingsPage(Context, SettingsSection.Crafting),
+                new SettingsPage(Context, SettingsSection.Gathering),
+                new SettingsPage(Context, SettingsSection.Fishing),
+                new SettingsPage(Context, SettingsSection.MonsterDrops),
+                new SettingsPage(Context, SettingsSection.AfterOrder),
+                new SecurityPage(Context),
             }, FontAwesomeIcon.Cog),
         });
         Context.Attach(Main);
         // "The plan" for the other modules: the Plan page, which they know only through the core.
         Context.PlanPage = Orders.PlanPage;
         windows.AddWindow(Main);
-        try { serverBar = new ServerBar(this); }
+        try { serverBar = new ServerBar(Context); }
         catch (Exception e) { Services.Log.Error(e, "Adding the server info bar entry failed"); }
 
         var help = new CommandInfo(OnCommand) { HelpMessage = "Open Provenance. /provenance plan | browse | import | character | settings | start | pause | stop | compact | bugreport | landing | tp <aetheryte> | flag" };
@@ -250,7 +249,7 @@ public sealed class Plugin : IDalamudPlugin
             case "compact": Main.IsOpen = true; Main.SetCompact(!Main.Compact); return;
             case "bugreport":
             {
-                var (text, lines, length) = Core.Data.BugReport.BuildCompressed(this);
+                var (text, lines, length) = Core.Data.BugReport.BuildCompressed(Context);
                 ImGuiCopy(text);
                 Services.Chat.Print($"[Provenance] Bug report copied to the clipboard ({lines:N0} lines in {Core.Data.BugReport.Size(length)}). Paste all of it into your report.");
                 return;
@@ -312,7 +311,7 @@ public sealed class Plugin : IDalamudPlugin
         try
         {
             // First: YesAlready and TextAdvance stand aside before a run that just started or resumed does anything.
-            OtherPlugins.Tick(this);
+            OtherPlugins.Tick(Context);
             Plans.Tick();
             SpotTest.Tick();
             Activities.Tick();
@@ -327,11 +326,7 @@ public sealed class Plugin : IDalamudPlugin
     }
 
     /// <summary>Saves the settings and rebuilds the plan; pages call this after any change.</summary>
-    internal void Changed()
-    {
-        Config.Save();
-        Plans.Invalidate();
-    }
+    internal void Changed() => Context.Changed();
 
     public void Dispose()
     {

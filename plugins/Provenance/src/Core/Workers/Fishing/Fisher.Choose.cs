@@ -79,10 +79,10 @@ internal sealed partial class Fisher
     /// window (<see cref="SpotChoice.Lead"/>). Zero for an item that isn't a known fish.
     /// </summary>
     public TimeSpan LeadFor(uint itemId)
-        => plugin.Plans.Catalog?.Gather.Fish(itemId) is { } f ? Lead(f) : TimeSpan.Zero;
+        => core.Plans.Catalog?.Gather.Fish(itemId) is { } f ? Lead(f) : TimeSpan.Zero;
 
     private TimeSpan Lead(FishInfo f)
-        => SpotChoice.Lead(f, Settings.WindowLeadMinutes, Data.Fish, 60.0 / Math.Max(0.2, plugin.Config.Timings.FishPerMinute));
+        => SpotChoice.Lead(f, Settings.WindowLeadMinutes, Data.Fish, 60.0 / Math.Max(0.2, core.Config.Timings.FishPerMinute));
 
     private FishPlaces Places(uint itemId)
     {
@@ -180,7 +180,7 @@ internal sealed partial class Fisher
     /// <summary>The run's wait for a fish (see <see cref="WaitFor"/>), with resting spots counted from the end of their rest.</summary>
     private TimeSpan? WindowWait(uint itemId)
     {
-        if (plugin.Plans.Catalog == null || Data.Fish(itemId) is not { } f) return null;
+        if (core.Plans.Catalog == null || Data.Fish(itemId) is not { } f) return null;
         var p = Places(itemId);
         if (!p.Windowed) return null;
         if (FishingUnderIntuition(itemId)) return TimeSpan.Zero;
@@ -283,7 +283,7 @@ internal sealed partial class Fisher
     {
         if (!fresh && ranked is { } r && DateTime.UtcNow - r.At < TimeSpan.FromSeconds(1)) return r.Picks;
         var picks = new List<Pick>();
-        if (plugin.Plans.Catalog == null) return picks;
+        if (core.Plans.Catalog == null) return picks;
         var now = DateTimeOffset.UtcNow;
         var here = Services.ClientState.TerritoryType;
         var best = new List<Pick>();

@@ -244,16 +244,16 @@ internal sealed class RunEngine : IDisposable, IActivity
     public RunEngine(Plugin plugin, Core.Game.Fishing.Angler angler)
     {
         this.plugin = plugin;
-        Crafter = new Crafter(plugin, Add);
+        Crafter = new Crafter(plugin.Context, Add);
         Crafter.Crafted += OnCrafted;
-        Shopper = new Shopper(plugin, Add, () => GilLeft);
-        Retainers = new RetainerRun(plugin, Add);
-        Books = new BookBuyer(plugin, Add);
-        TurnIn = new Appraiser(plugin, Add);
-        Hunt = new Hunter(plugin, Add);
-        Home = new Homecoming(plugin, Add);
-        Gather = new Core.Workers.Gathering.Gatherer(plugin, Add);
-        Fish = new Core.Workers.Fishing.Fisher(plugin, Add, () => GilLeft, angler);
+        Shopper = new Shopper(plugin.Context, Add, () => GilLeft);
+        Retainers = new RetainerRun(plugin.Context, Add);
+        Books = new BookBuyer(plugin.Context, Add);
+        TurnIn = new Appraiser(plugin.Context, Add);
+        Hunt = new Hunter(plugin.Context, Add);
+        Home = new Homecoming(plugin.Context, Add);
+        Gather = new Core.Workers.Gathering.Gatherer(plugin.Context, Add);
+        Fish = new Core.Workers.Fishing.Fisher(plugin.Context, Add, () => GilLeft, angler);
         cleanup = new ExtrasCleanup(Add, id => plugin.Plans.Catalog?.ItemName(id) ?? "item " + id);
     }
 

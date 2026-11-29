@@ -131,9 +131,9 @@ internal sealed unsafe class TribeRun : IActivity
     {
         this.plugin = plugin;
         stepper = new QuestStepper(plugin, Log);
-        crafter = new Crafter(plugin, Log);
-        gatherer = new Gatherer(plugin, Log);
-        retainers = new RetainerRun(plugin, Log);
+        crafter = new Crafter(plugin.Context, Log);
+        gatherer = new Gatherer(plugin.Context, Log);
+        retainers = new RetainerRun(plugin.Context, Log);
     }
 
     // ------------------------------------------------------------------ as an activity

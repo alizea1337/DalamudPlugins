@@ -17,7 +17,9 @@ namespace Provenance.Modules.Orders.UI;
 /// <summary>The run: what it is doing now, how far along it is, and what happened so far.</summary>
 internal sealed class RunPage : Page
 {
-    public RunPage(Plugin plugin) : base(plugin) { }
+    private readonly Plugin Plugin;
+
+    public RunPage(Plugin plugin) : base(plugin.Context) => Plugin = plugin;
 
     public override string Title => "Run";
     public override FontAwesomeIcon Icon => FontAwesomeIcon.Running;
@@ -135,7 +137,7 @@ internal sealed class RunPage : Page
         var left = Runs.TimeLeft();
         Ui.Muted(Elapsed().TrimStart(',', ' ') + (left is { } l && l > TimeSpan.Zero ? ", " + Core.Logic.Estimating.Estimator.Describe(l) + " left" : ""));
         Ui.EndCard();
-        OtherPluginsNotice.Draw(Plugin);
+        OtherPluginsNotice.Draw(Plugin.Context);
 
         if (Runs.Stage == RunStage.Gather)
         {
@@ -477,7 +479,7 @@ internal sealed class RunPage : Page
         var s = Ui.S;
         Ui.Heading("Run", "A run takes the order from start to finish in these steps and stops on its own when the order is done.");
         ImGui.Dummy(new Vector2(0, 4 * s));
-        OtherPluginsNotice.Draw(Plugin, startBlockerShown: true);
+        OtherPluginsNotice.Draw(Plugin.Context, startBlockerShown: true);
 
         var why = Runs.StartBlocker();
         Ui.BeginCard(Palette.WithAlpha(why == null ? Palette.Accent : Palette.Warn, 0.07f));

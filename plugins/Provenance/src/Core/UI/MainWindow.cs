@@ -42,7 +42,7 @@ internal sealed class MainWindow : Window
     private const float ChildIndent = 24f;
     private const float GuideX = 20f;
 
-    private readonly Plugin plugin;
+    private readonly CoreContext core;
     private readonly List<NavGroup> groups;
     private readonly List<Page> pages;
     private int selected;
@@ -65,12 +65,12 @@ internal sealed class MainWindow : Window
     // When the bug report was last copied from the sidebar (the button says so for a moment).
     private DateTime reportCopiedAt = DateTime.MinValue;
 
-    public MainWindow(Plugin plugin, IEnumerable<NavGroup> groups) : base("Provenance###ProvenanceMain")
+    public MainWindow(CoreContext core, IEnumerable<NavGroup> groups) : base("Provenance###ProvenanceMain")
     {
-        this.plugin = plugin;
+        this.core = core;
         this.groups = groups.ToList();
         pages = this.groups.SelectMany(g => g.Pages).ToList();
-        selected = Math.Max(0, pages.FindIndex(p => p.Title == plugin.Config.Window.LastPage));
+        selected = Math.Max(0, pages.FindIndex(p => p.Title == core.Config.Window.LastPage));
         appliedScale = Ui.Scale;
         Flags = ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse | ImGuiWindowFlags.NoCollapse;
         RespectCloseHotkey = true;
@@ -88,13 +88,13 @@ internal sealed class MainWindow : Window
     /// <summary>The interface size the window's size was last set for.</summary>
     private float appliedScale = 1f;
 
-    public bool Compact => plugin.Config.Window.Compact;
+    public bool Compact => core.Config.Window.Compact;
 
     /// <summary>Switches between the full window and the small run strip, remembering the full size.</summary>
     public void SetCompact(bool compact)
     {
         if (compact == Compact) return;
-        var w = plugin.Config.Window;
+        var w = core.Config.Window;
         if (compact)
         {
             // Measured while drawing: commands run outside the window, where ImGui can't be asked.
@@ -102,7 +102,7 @@ internal sealed class MainWindow : Window
             if (size.X >= FullMinimum.X && size.Y >= FullMinimum.Y) { w.FullWidth = size.X; w.FullHeight = size.Y; }
         }
         w.Compact = compact;
-        plugin.Config.Save();
+        core.Config.Save();
         ApplyMode();
         if (!compact) shown = -1; // back in the full window: the page comes in again
     }
@@ -113,7 +113,7 @@ internal sealed class MainWindow : Window
         get
         {
             var d = new WindowSettings();
-            return new Vector2(d.FullWidth, d.FullHeight) * plugin.Config.Window.ScaleFactor;
+            return new Vector2(d.FullWidth, d.FullHeight) * core.Config.Window.ScaleFactor;
         }
     }
 
@@ -122,7 +122,7 @@ internal sealed class MainWindow : Window
     {
         get
         {
-            var w = plugin.Config.Window;
+            var w = core.Config.Window;
             var size = Compact || lastFullSize.X <= 0 ? new Vector2(w.FullWidth, w.FullHeight) : lastFullSize;
             return Vector2.Distance(size, DefaultFullSize) < 2f;
         }
@@ -134,7 +134,7 @@ internal sealed class MainWindow : Window
     /// </summary>
     public void ResetSize()
     {
-        var w = plugin.Config.Window;
+        var w = core.Config.Window;
         var size = DefaultFullSize;
         w.FullWidth = size.X;
         w.FullHeight = size.Y;
@@ -145,7 +145,7 @@ internal sealed class MainWindow : Window
 
     private void ApplyMode()
     {
-        var w = plugin.Config.Window;
+        var w = core.Config.Window;
         if (Compact)
         {
             Size = CompactSize;
@@ -186,9 +186,9 @@ internal sealed class MainWindow : Window
         // The interface size: layout and window change at once, the fonts for the size are built meanwhile (the
         // text is stretched to the size until they're ready, see Draw).
         // The colours picked in the settings, for everything drawn from here on.
-        Palette.Apply(plugin.Config.Window.Colors);
-        Ui.Scale = plugin.Config.Window.ScaleFactor;
-        Ui.TextScale = plugin.Config.Window.TextScaleFactor;
+        Palette.Apply(core.Config.Window.Colors);
+        Ui.Scale = core.Config.Window.ScaleFactor;
+        Ui.TextScale = core.Config.Window.TextScaleFactor;
         Ui.F.SetScale(Ui.TextScale, Ui.Scale);
         Ui.F.Update();
         if (MathF.Abs(Ui.Scale - appliedScale) > 0.001f)
@@ -197,9 +197,9 @@ internal sealed class MainWindow : Window
             appliedScale = Ui.Scale;
             if (!Compact && lastFullSize.X > 0)
             {
-                plugin.Config.Window.FullWidth = lastFullSize.X * ratio;
-                plugin.Config.Window.FullHeight = lastFullSize.Y * ratio;
-                plugin.Config.Save();
+                core.Config.Window.FullWidth = lastFullSize.X * ratio;
+                core.Config.Window.FullHeight = lastFullSize.Y * ratio;
+                core.Config.Save();
             }
             ApplyMode();
         }
@@ -220,8 +220,8 @@ internal sealed class MainWindow : Window
 
     public override void OnClose()
     {
-        plugin.Config.Window.LastPage = pages[selected].Title;
-        plugin.Config.Save();
+        core.Config.Window.LastPage = pages[selected].Title;
+        core.Config.Save();
     }
 
     public override void Draw()
@@ -231,8 +231,8 @@ internal sealed class MainWindow : Window
         ImGui.SetWindowFontScale(Ui.TextScale / Ui.F.Scale);
         using var style = Ui.PushStyle();
         using var body = Ui.F.Body.Push();
-        Ui.ReduceMotion = plugin.Config.Window.ReduceMotion;
-        Ui.TooltipSize = plugin.Config.Window.TooltipSize;
+        Ui.ReduceMotion = core.Config.Window.ReduceMotion;
+        Ui.TooltipSize = core.Config.Window.TooltipSize;
         var s = Ui.S;
         var pos = ImGui.GetWindowPos();
         var size = ImGui.GetWindowSize();
@@ -366,7 +366,7 @@ internal sealed class MainWindow : Window
         float textW;
         using (Ui.F.Small.Push())
         {
-            var version = "Version " + Plugin.Version;
+            var version = "Version " + CoreContext.Version;
             textW = ImGui.CalcTextSize(version).X;
             dl.AddText(new Vector2(start.X, start.Y - ImGui.GetTextLineHeight() / 2), Palette.U32(Palette.TextFaint), version);
         }
@@ -376,7 +376,7 @@ internal sealed class MainWindow : Window
         ImGui.SetCursorScreenPos(bmin);
         if (ImGui.InvisibleButton("##sidebarbugreport", new Vector2(d)))
         {
-            ImGui.SetClipboardText(Data.BugReport.BuildCompressed(plugin).Text);
+            ImGui.SetClipboardText(Data.BugReport.BuildCompressed(core).Text);
             reportCopiedAt = DateTime.UtcNow;
         }
         var hovered = ImGui.IsItemHovered();
@@ -416,13 +416,13 @@ internal sealed class MainWindow : Window
         var rowH = RowHeight * s;
         var step = rowH + RowGap * s;
         var indent = ChildIndent * s;
-        var open = plugin.Config.Window.OpenNav;
+        var open = core.Config.Window.OpenNav;
 
         // A page picked inside a closed group (a command, Settings from Dalamud's list) opens its group.
         if (selected != openedFor)
         {
             openedFor = selected;
-            if (groups[GroupOf(selected)].Caption is { } home && !open.Contains(home)) { open.Add(home); plugin.Config.Save(); }
+            if (groups[GroupOf(selected)].Caption is { } home && !open.Contains(home)) { open.Add(home); core.Config.Save(); }
         }
 
         // Layout first, so the pill can be drawn under the rows. A group is a row of its own; its pages sit indented
@@ -525,14 +525,14 @@ internal sealed class MainWindow : Window
     {
         var group = groups[g];
         var caption = group.Caption!;
-        var open = plugin.Config.Window.OpenNav;
+        var open = core.Config.Window.OpenNav;
         var max = min + size;
 
         ImGui.SetCursorScreenPos(min);
         if (ImGui.InvisibleButton("##navparent" + g, size))
         {
             if (!open.Remove(caption)) open.Add(caption);
-            plugin.Config.Save();
+            core.Config.Save();
         }
         var hovered = ImGui.IsItemHovered();
         var held = ImGui.IsItemActive();
@@ -774,8 +774,8 @@ internal sealed class MainWindow : Window
     /// <summary>The module's strip that shows now: the one under way, else the one that still has something to show (<see cref="CompactStrip.Pick"/>).</summary>
     private ICompactView? CompactView()
     {
-        var views = plugin.Context.CompactViews;
-        var pick = CompactStrip.Pick(views.Select(v => v.Claim).ToList(), plugin.Config.LastLoop);
+        var views = core.CompactViews;
+        var pick = CompactStrip.Pick(views.Select(v => v.Claim).ToList(), core.Config.LastLoop);
         return pick < 0 ? null : views[pick];
     }
 

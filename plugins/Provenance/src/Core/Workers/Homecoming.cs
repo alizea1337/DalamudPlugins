@@ -26,7 +26,7 @@ internal sealed unsafe class Homecoming
     /// <summary>Legs of a trip to the crafting spot before it counts as going round in circles.</summary>
     private const int MaxLegs = 6;
 
-    private readonly Plugin plugin;
+    private readonly CoreContext core;
     private readonly Action<string, bool> log;
     private readonly Travel travel = new();
     private Step step = Step.Idle;
@@ -46,9 +46,9 @@ internal sealed unsafe class Homecoming
     private int tries;
     private int menuTry;
 
-    public Homecoming(Plugin plugin, Action<string, bool> log)
+    public Homecoming(CoreContext core, Action<string, bool> log)
     {
-        this.plugin = plugin;
+        this.core = core;
         this.log = log;
     }
 
@@ -76,7 +76,7 @@ internal sealed unsafe class Homecoming
         Reset();
         noted = Step.Idle;
         DebugLog.Write("travel", $"trip back after the order: {settings.Place}");
-        var catalog = plugin.Plans.Catalog!;
+        var catalog = core.Plans.Catalog!;
         var territories = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.TerritoryType>();
         switch (settings.Place)
         {
@@ -113,8 +113,8 @@ internal sealed unsafe class Homecoming
                 return true;
 
             case AfterOrderPlace.CraftingSpot:
-                if (!plugin.Config.CraftingSpot.IsSet) { log("No crafting spot saved (Settings, Crafting); staying here.", true); return false; }
-                return BeginSpot(plugin.Config.CraftingSpot);
+                if (!core.Config.CraftingSpot.IsSet) { log("No crafting spot saved (Settings, Crafting); staying here.", true); return false; }
+                return BeginSpot(core.Config.CraftingSpot);
 
             default:
                 return false;
@@ -156,7 +156,7 @@ internal sealed unsafe class Homecoming
         switch (s.Kind)
         {
             case CraftingSpotKind.InnRoom:
-                inn = plugin.Plans.Catalog?.Inns.FirstOrDefault(i => i.RoomTerritory == s.Territory);
+                inn = core.Plans.Catalog?.Inns.FirstOrDefault(i => i.RoomTerritory == s.Territory);
                 if (inn == null) { Fail("The inn of the saved room isn't known."); return; }
                 StartInn();
                 return;

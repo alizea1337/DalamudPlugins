@@ -22,26 +22,26 @@ namespace Provenance.Core.Workers;
 /// </summary>
 internal sealed unsafe class Guard
 {
-    private readonly Plugin plugin;
+    private readonly CoreContext core;
     private DateTime lastTrade;
     private readonly MoveWatch moves = new();
     private readonly PlayerWatch players = new();
     private bool watching;
 
-    public Guard(Plugin plugin) => this.plugin = plugin;
+    public Guard(CoreContext core) => this.core = core;
 
     public void Tick()
     {
         WatchOtherPlugins();
         Watch();
-        var s = plugin.Config.Security;
-        if (!s.DeclineTrades || (s.TradesOnlyDuringRuns && !plugin.Activities.AnyActive)) return;
+        var s = core.Config.Security;
+        if (!s.DeclineTrades || (s.TradesOnlyDuringRuns && !core.Activities.AnyActive)) return;
         if (!GenericHelpers.TryGetAddonByName<AtkUnitBase>("Trade", out var trade) || !trade->IsVisible) return;
         if (DateTime.UtcNow - lastTrade < TimeSpan.FromSeconds(1)) return;
         lastTrade = DateTime.UtcNow;
         Callback.Fire(trade, true, -1);
         trade->Close(true);
-        plugin.Activities.Note("Declined a trade request.");
+        core.Activities.Note("Declined a trade request.");
         Services.Chat.Print("[Provenance] Declined a trade request (Security tab).");
     }
 
@@ -51,7 +51,7 @@ internal sealed unsafe class Guard
     /// </summary>
     private void WatchOtherPlugins()
     {
-        var working = plugin.Activities.AnyWorking;
+        var working = core.Activities.AnyWorking;
         if (OtherPlugins.StopReason(working) is { } reason) StopAll(reason, "Questionable is running");
     }
 
@@ -62,10 +62,10 @@ internal sealed unsafe class Guard
     /// </summary>
     private void Watch()
     {
-        var sec = plugin.Config.Security;
+        var sec = core.Config.Security;
         var look = new WatchFor(sec.StopForGameMaster, sec.StopWhenPlayerAppears, sec.StopForHiddenPlayer, Math.Clamp(sec.NearbyYalms, 5, 50));
         var lookAround = look.GameMasters || look.Appearing || look.Hidden;
-        var working = (sec.StopWhenMoved || lookAround) && plugin.Activities.AnyWorking;
+        var working = (sec.StopWhenMoved || lookAround) && core.Activities.AnyWorking;
         if (!working)
         {
             if (watching) { moves.Reset(); players.Reset(); }
@@ -156,8 +156,8 @@ internal sealed unsafe class Guard
         moves.Reset();
         players.Reset();
         watching = false;
-        DebugLog.Write("guard", $"[!] {forLog}; {plugin.Activities.DescribeWorking()}");
-        plugin.Activities.StopWorking(reason);
+        DebugLog.Write("guard", $"[!] {forLog}; {core.Activities.DescribeWorking()}");
+        core.Activities.StopWorking(reason);
         Vnav.Stop();
         Services.Chat.PrintError("[Provenance] " + reason);
     }

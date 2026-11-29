@@ -19,7 +19,7 @@ internal sealed unsafe class Shopper
 {
     private enum Step { Idle, Travel, Talk, Menu, Buying, Closing, Done, Failed }
 
-    private readonly Plugin plugin;
+    private readonly CoreContext core;
     private readonly Action<string, bool> log;
     /// <summary>Gil this shopper may still spend (null: no limit), asked from whoever owns it before each purchase.</summary>
     private readonly Func<long?> gilBudget;
@@ -36,9 +36,9 @@ internal sealed unsafe class Shopper
     private bool pauseRequested;
 
     /// <param name="gilBudget">Gil this shopper may still spend under its owner's limit (null: no limit).</param>
-    public Shopper(Plugin plugin, Action<string, bool> log, Func<long?> gilBudget)
+    public Shopper(CoreContext core, Action<string, bool> log, Func<long?> gilBudget)
     {
-        this.plugin = plugin;
+        this.core = core;
         this.log = log;
         this.gilBudget = gilBudget;
     }
@@ -199,15 +199,15 @@ internal sealed unsafe class Shopper
             if (amount <= 0)
             {
                 Fail(BudgetLeft is { } budgetLeft && budgetLeft < GameState.BagCount(1)
-                    ? $"The run reached its gil limit (Security tab) before buying {plugin.Plans.Catalog!.ItemName(next.ItemId)}."
-                    : $"Not enough gil for {plugin.Plans.Catalog!.ItemName(next.ItemId)}.");
+                    ? $"The run reached its gil limit (Security tab) before buying {core.Plans.Catalog!.ItemName(next.ItemId)}."
+                    : $"Not enough gil for {core.Plans.Catalog!.ItemName(next.ItemId)}.");
                 return;
             }
         }
-        Status = $"Buying {amount}× {plugin.Plans.Catalog!.ItemName(next.ItemId)}";
+        Status = $"Buying {amount}× {core.Plans.Catalog!.ItemName(next.ItemId)}";
         var before = GameState.BagCount(next.ItemId);
         items[index].Select(amount);
-        log($"Bought {amount}× {plugin.Plans.Catalog!.ItemName(next.ItemId)} from {next.Offer.NpcName}.", false);
+        log($"Bought {amount}× {core.Plans.Catalog!.ItemName(next.ItemId)} from {next.Offer.NpcName}.", false);
         deadline = DateTime.UtcNow.AddSeconds(6);
         Wait(1.2);
     }

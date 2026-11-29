@@ -124,7 +124,7 @@ internal sealed unsafe partial class Fisher
         var name = baitId == 0 ? "bait" : Name(baitId);
         var why = unbuyable.TryGetValue(baitId, out var failed) ? $"no {name} in your bags, and buying it failed ({failed.TrimEnd('.')})"
             : !Settings.BuyBait ? $"no {name} in your bags, and buying bait is off in Settings"
-            : $"no {name} in your bags, and no vendor you can reach sells it for gil{(plugin.Config.Buying.VendorMaxPrice > 0 ? " under your price cap" : "")}";
+            : $"no {name} in your bags, and no vendor you can reach sells it for gil{(core.Config.Buying.VendorMaxPrice > 0 ? " under your price cap" : "")}";
         return Settings.VersatileLureFallback && baitId != FishAccess.VersatileLure ? why + "; no Versatile Lure either" : why;
     }
 

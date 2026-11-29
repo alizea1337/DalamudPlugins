@@ -30,7 +30,7 @@ internal sealed unsafe class RetainerRun
 
     private static readonly InventoryType[] Bags = { InventoryType.Inventory1, InventoryType.Inventory2, InventoryType.Inventory3, InventoryType.Inventory4 };
 
-    private readonly Plugin plugin;
+    private readonly CoreContext core;
     private readonly Action<string, bool> log;
     private readonly Travel travel = new();
     private readonly Queue<(ulong Retainer, string Name, List<(uint Item, int Amount)> Items)> work = new();
@@ -48,9 +48,9 @@ internal sealed unsafe class RetainerRun
     private bool pauseRequested;
     private bool travelledByTeleport;
 
-    public RetainerRun(Plugin plugin, Action<string, bool> log)
+    public RetainerRun(CoreContext core, Action<string, bool> log)
     {
-        this.plugin = plugin;
+        this.core = core;
         this.log = log;
     }
 
@@ -120,7 +120,7 @@ internal sealed unsafe class RetainerRun
     }
 
     private Dalamud.Game.ClientState.Objects.Types.IGameObject? Bell()
-        => Interact.Nearest(ObjectKind.EventObj, plugin.Plans.Catalog!.SummoningBells.Contains);
+        => Interact.Nearest(ObjectKind.EventObj, core.Plans.Catalog!.SummoningBells.Contains);
 
     private void FindBell()
     {
@@ -133,7 +133,7 @@ internal sealed unsafe class RetainerRun
             return;
         }
         if (travelledByTeleport) { Fail("There's no summoning bell near the aetheryte set in Settings; pick another one."); return; }
-        var aetheryte = plugin.Config.Run.BellAetheryte;
+        var aetheryte = core.Config.Run.BellAetheryte;
         var row = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Aetheryte>().GetRowOrDefault(aetheryte);
         var at = Teleporter.Position(aetheryte);
         if (row == null || at == null) { Fail("The aetheryte set for summoning bells isn't known; pick another one in Settings."); return; }
@@ -217,11 +217,11 @@ internal sealed unsafe class RetainerRun
                     if (slot == null || slot->GetBaseItemId() != item || slot->GetQuantity() == 0) continue;
                     var (dstType, dstSlot) = crystal ? (InventoryType.Crystals, (int)item - 2) : EmptyBagSlot();
                     if (dstSlot < 0) { Fail("Your bags are full; make room and start again."); return; }
-                    Status = $"Taking {plugin.Plans.Catalog!.ItemName(item)} from retainer {number}";
+                    Status = $"Taking {core.Plans.Catalog!.ItemName(item)} from retainer {number}";
                     var qty = (int)slot->GetQuantity();
                     inv->MoveItemSlot(page, (ushort)s, dstType, (ushort)dstSlot, true);
                     movedThisRetainer[item] = movedThisRetainer.GetValueOrDefault(item) + qty;
-                    log($"Took {qty}× {plugin.Plans.Catalog!.ItemName(item)} from retainer {number}.", false);
+                    log($"Took {qty}× {core.Plans.Catalog!.ItemName(item)} from retainer {number}.", false);
                     Wait(0.6);
                     return; // one move per tick, so the game keeps up
                 }

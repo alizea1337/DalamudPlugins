@@ -14,16 +14,16 @@ internal sealed class ServerBar : IDisposable
 {
     private const string Name = "Provenance";
 
-    private readonly Plugin plugin;
+    private readonly CoreContext core;
     private readonly IDtrBarEntry entry;
     private DateTime nextUpdate = DateTime.MinValue;
     private string shown = "";
 
-    public ServerBar(Plugin plugin)
+    public ServerBar(CoreContext core)
     {
-        this.plugin = plugin;
+        this.core = core;
         entry = Services.DtrBar.Get(Name);
-        entry.OnClick = _ => plugin.Main.IsOpen = !plugin.Main.IsOpen;
+        entry.OnClick = _ => core.Main.IsOpen = !core.Main.IsOpen;
         Update(force: true);
     }
 
@@ -34,7 +34,7 @@ internal sealed class ServerBar : IDisposable
         nextUpdate = DateTime.UtcNow.AddSeconds(1);
 
         // "running" or "paused" with the run's own status line, or nothing while no run is going.
-        var (state, status) = plugin.Activities.Status;
+        var (state, status) = core.Activities.Status;
         var key = state + "|" + status;
         if (key == shown) return;
         shown = key;

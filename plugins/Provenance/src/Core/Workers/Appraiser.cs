@@ -20,7 +20,7 @@ internal sealed unsafe class Appraiser
     private enum Step { Idle, Travel, Talk, Menu, Window, Closing, Done, Failed }
     private const string Window = "CollectablesShop";
 
-    private readonly Plugin plugin;
+    private readonly CoreContext core;
     private readonly Action<string, bool> log;
     /// <summary>Appraisers stand in shops and under roofs: the buildings rules are on.</summary>
     private readonly Travel travel = new() { RoofAware = true };
@@ -37,9 +37,9 @@ internal sealed unsafe class Appraiser
     /// <summary>0: pick the tab, 1: pick the row, 2: submit.</summary>
     private int phase;
 
-    public Appraiser(Plugin plugin, Action<string, bool> log)
+    public Appraiser(CoreContext core, Action<string, bool> log)
     {
-        this.plugin = plugin;
+        this.core = core;
         this.log = log;
     }
 
@@ -60,7 +60,7 @@ internal sealed unsafe class Appraiser
         Problem = null;
         Capped = false;
         turnedIn = 0;
-        var catalog = plugin.Plans.Catalog!;
+        var catalog = core.Plans.Catalog!;
         var low = new List<string>();
         foreach (var item in collectables.Distinct())
         {
@@ -150,7 +150,7 @@ internal sealed unsafe class Appraiser
 
     private void Trade()
     {
-        var catalog = plugin.Plans.Catalog!;
+        var catalog = core.Plans.Catalog!;
         // A yes/no right after submitting: scrips are capped.
         if (Interact.Ready("SelectYesno") is var yesno && yesno != null)
         {
@@ -219,7 +219,7 @@ internal sealed unsafe class Appraiser
     /// <summary>Collectables of an item in the bags at or above the appraiser's minimum.</summary>
     private int Eligible(uint item)
     {
-        var min = plugin.Plans.Catalog?.Collectable(item)?.LowCollectability ?? 0;
+        var min = core.Plans.Catalog?.Collectable(item)?.LowCollectability ?? 0;
         return GameState.Collectables(item).Count(c => c >= min);
     }
 

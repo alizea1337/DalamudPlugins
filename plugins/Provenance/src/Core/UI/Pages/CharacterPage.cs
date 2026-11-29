@@ -25,7 +25,7 @@ internal sealed class CharacterPage : Page
     private bool checking;
     private string? error;
 
-    public CharacterPage(Plugin plugin) : base(plugin) { }
+    public CharacterPage(CoreContext core) : base(core) { }
 
     public override string Title => "Character";
     public override FontAwesomeIcon Icon => FontAwesomeIcon.User;

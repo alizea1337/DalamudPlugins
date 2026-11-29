@@ -40,7 +40,7 @@ internal sealed partial class BrowsePage : Page
     private readonly Dictionary<string, bool> hqChoice = new();
     private readonly ImportDialog import;
 
-    public BrowsePage(Plugin plugin) : base(plugin)
+    public BrowsePage(Plugin plugin) : base(plugin.Context)
     {
         import = new ImportDialog(plugin);
         query = plugin.Config.Browse.Query ?? "";

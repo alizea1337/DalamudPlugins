@@ -81,7 +81,7 @@ internal sealed unsafe partial class Fisher : IDisposable
     /// </summary>
     private const uint CollectStatus = 805;
 
-    private readonly Plugin plugin;
+    private readonly CoreContext core;
     private readonly Action<string, bool> log;
     /// <summary>Gil the bait buying may still spend under its owner's limit (null: no limit).</summary>
     private readonly Func<long?> gilBudget;
@@ -129,15 +129,15 @@ internal sealed unsafe partial class Fisher : IDisposable
 
     /// <param name="gilBudget">Gil the bait buying may still spend under its owner's limit (null: no limit).</param>
     /// <param name="angler">The plugin's rod-fishing session runner; the plugin removes its hooks on unload.</param>
-    public Fisher(Plugin plugin, Action<string, bool> log, Func<long?> gilBudget, Angler angler)
+    public Fisher(CoreContext core, Action<string, bool> log, Func<long?> gilBudget, Angler angler)
     {
-        this.plugin = plugin;
+        this.core = core;
         this.log = log;
         this.gilBudget = gilBudget;
         this.angler = angler;
-        upkeep = new Upkeep(plugin, log);
-        shopper = new Shopper(plugin, log, gilBudget);
-        baitShop = new BaitShop(plugin);
+        upkeep = new Upkeep(core, log);
+        shopper = new Shopper(core, log, gilBudget);
+        baitShop = new BaitShop(core);
         angler.Caught += OnCaught;
         angler.UsedAsBait += OnUsedAsBait;
         spear.Caught += OnSpearCaught;
@@ -188,7 +188,7 @@ internal sealed unsafe partial class Fisher : IDisposable
         yield return $"step {step}, status \"{Status}\", waiting {Waiting}, busy {Busy}, rod out {RodOut}";
         if (current is { } t) yield return $"target: {Name(t.ItemId)} ({t.ItemId}), {left(t)} left, collect {collect(t.ItemId)}";
         if (spot is { } s) yield return $"spot: {SpotLabel(s)} ({s.Id}, territory {s.TerritoryId}, {(s.Spear ? "spearfishing" : "rod")}), bait {bait}";
-        if (fish is { } f && plugin.Config.Timings.BaitUse.TryGetValue(f.ItemId, out var seen))
+        if (fish is { } f && core.Config.Timings.BaitUse.TryGetValue(f.ItemId, out var seen))
             yield return $"bait seen for {Name(f.ItemId)}: {seen.Bait:0} bait for {seen.Catches} catches";
         if (RestockBait != 0) yield return $"waiting for the run to buy more {Name(RestockBait)} ({RestockBait}) at a scrip exchange";
         yield return "targets: " + string.Join("; ", targets.Select(x => $"{Name(x.ItemId)} ({x.ItemId}), {left(x)} left"));
@@ -218,9 +218,9 @@ internal sealed unsafe partial class Fisher : IDisposable
         }
     }
 
-    private GameCatalog Catalog => plugin.Plans.Catalog!;
+    private GameCatalog Catalog => core.Plans.Catalog!;
     private GatherData Data => Catalog.Gather;
-    private FishingSettings Settings => plugin.Config.Fishing;
+    private FishingSettings Settings => core.Config.Fishing;
     private static bool RodOut => Services.Condition[ConditionFlag.Fishing];
 
     /// <summary>
@@ -302,7 +302,7 @@ internal sealed unsafe partial class Fisher : IDisposable
     /// caught along, or a predator's (caught first for Fisher's Intuition, or gigged first for its swimming
     /// shadows). False for an item that isn't a known fish.
     /// </summary>
-    public bool Windowed(uint itemId) => plugin.Plans.Catalog != null && Data.Fish(itemId) != null && Places(itemId).Windowed;
+    public bool Windowed(uint itemId) => core.Plans.Catalog != null && Data.Fish(itemId) != null && Places(itemId).Windowed;
 
     /// <summary>
     /// Every frame while fishing is the active work, and whenever <see cref="Busy"/> (a pause or a stop reels in
@@ -567,11 +567,11 @@ internal sealed unsafe partial class Fisher : IDisposable
         var used = s.InBags - GameState.BagCount(s.Bait);
         var landed = caught.GetValueOrDefault(s.Fish) - s.Caught;
         if (used < 0 || (used == 0 && landed <= 0)) return; // bought some meanwhile, or nothing happened
-        var learned = plugin.Config.Timings.BaitUse;
+        var learned = core.Config.Timings.BaitUse;
         if (!learned.TryGetValue(s.Fish, out var seen)) learned[s.Fish] = seen = new Logic.Fishing.BaitUse();
         seen.Bait += used;
         seen.Catches += Math.Max(0, landed);
-        plugin.Config.Save();
+        core.Config.Save();
     }
 
     private void SettleTick()
@@ -716,7 +716,7 @@ internal sealed unsafe partial class Fisher : IDisposable
     private bool Needed(uint itemId)
     {
         if (targets.Any(t => t.ItemId == itemId) || neededCollectables().Contains(itemId)) return true;
-        return plugin.Plans.Plan.Lines.Any(l => l.ItemId == itemId) || plugin.Plans.ScripPlan.Lines.Any(l => l.ItemId == itemId);
+        return core.Plans.Plan.Lines.Any(l => l.ItemId == itemId) || core.Plans.ScripPlan.Lines.Any(l => l.ItemId == itemId);
     }
 
     private void OnCaught(FishCatch c) => Landed(c.ItemId, c.Amount);

@@ -28,7 +28,7 @@ internal sealed unsafe class Hunter
     private static readonly TimeSpan SearchFor = TimeSpan.FromSeconds(25);
     private static readonly TimeSpan FightFor = TimeSpan.FromSeconds(120);
 
-    private readonly Plugin plugin;
+    private readonly CoreContext core;
     private readonly Action<string, bool> log;
     private readonly Travel travel = new();
     private readonly Queue<HuntOrder> orders = new();
@@ -48,9 +48,9 @@ internal sealed unsafe class Hunter
     private bool pauseRequested;
     private int kills;
 
-    public Hunter(Plugin plugin, Action<string, bool> log)
+    public Hunter(CoreContext core, Action<string, bool> log)
     {
-        this.plugin = plugin;
+        this.core = core;
         this.log = log;
     }
 
@@ -97,7 +97,7 @@ internal sealed unsafe class Hunter
     private HuntOrder Current => orders.Peek();
     private MobSpot Spot => Current.Spots[spotIndex % Current.Spots.Count];
     private int Got(uint item) => GameState.BagCount(item) - startCounts.GetValueOrDefault(item);
-    private string Name(uint item) => plugin.Plans.Catalog?.ItemName(item) ?? "item " + item;
+    private string Name(uint item) => core.Plans.Catalog?.ItemName(item) ?? "item " + item;
 
     public void Tick()
     {
@@ -157,7 +157,7 @@ internal sealed unsafe class Hunter
     /// <summary>Summons the chocobo and sets its stance. True while that is still going on.</summary>
     private bool Chocobos()
     {
-        var c = plugin.Config.Combat;
+        var c = core.Config.Combat;
         if (!c.Chocobo) return false;
         if (!Chocobo.Out)
         {
@@ -245,7 +245,7 @@ internal sealed unsafe class Hunter
         if (Services.Condition[ConditionFlag.Casting]) return;
 
         // Low on health: the job's heal or defensive action first.
-        var c = plugin.Config.Combat;
+        var c = core.Config.Combat;
         if (me is IBattleChara self && self.MaxHp > 0 && self.CurrentHp * 100 / self.MaxHp < c.HealBelow && kit!.Heal != 0
             && BasicCombo.Learned(kit.Heal, GameState.JobLevel(GameState.CurrentJob)))
         {

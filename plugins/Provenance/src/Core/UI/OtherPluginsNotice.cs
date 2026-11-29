@@ -16,9 +16,9 @@ internal static class OtherPluginsNotice
 {
     /// <param name="width">The card's width, as the page's other cards have it; 0 for the full width.</param>
     /// <param name="startBlockerShown">The page says itself, right below, why a run can't start: that isn't said twice.</param>
-    public static void Draw(Plugin plugin, float width = 0, bool startBlockerShown = false)
+    public static void Draw(CoreContext core, float width = 0, bool startBlockerShown = false)
     {
-        var notices = PluginConflicts.Notices(OtherPlugins.State, plugin.Config.Security.PauseOtherPlugins);
+        var notices = PluginConflicts.Notices(OtherPlugins.State, core.Config.Security.PauseOtherPlugins);
         if (notices.Count == 0) return;
         var s = Ui.S;
         foreach (var notice in notices)
@@ -35,7 +35,7 @@ internal static class OtherPluginsNotice
                 // The link's text starts 10 px inside its box: moved out so it lines up with the text above.
                 ImGui.SetCursorPosX(ImGui.GetCursorPosX() - 10 * s);
                 if (Ui.LinkButton("Open Security", Palette.Accent, FontAwesomeIcon.ShieldAlt, id: "##otherpluginssecurity"))
-                    plugin.Main.Select<SecurityPage>();
+                    core.Main.Select<SecurityPage>();
             }
             ImGui.EndGroup();
             Ui.EndCard();

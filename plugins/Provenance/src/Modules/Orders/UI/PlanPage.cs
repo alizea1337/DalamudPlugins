@@ -31,7 +31,9 @@ internal sealed class PlanPage : Page
     private static string CraftTime(RecipeInfo recipe)
         => currentEstimate.Crafts.FirstOrDefault(c => c.Recipe.RecipeId == recipe.RecipeId) is { } c ? ", " + Estimator.Describe(c.Duration) : "";
 
-    public PlanPage(Plugin plugin) : base(plugin) { }
+    private readonly Plugin Plugin;
+
+    public PlanPage(Plugin plugin) : base(plugin.Context) => Plugin = plugin;
 
     public override string Title => "Plan";
     public override FontAwesomeIcon Icon => FontAwesomeIcon.Sitemap;

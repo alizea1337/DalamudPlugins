@@ -32,7 +32,7 @@ internal sealed unsafe class Upkeep
 
     private enum Step { Idle, Materia, Reduce, Dismount, Done }
 
-    private readonly Plugin plugin;
+    private readonly CoreContext core;
     private readonly Action<string, bool> log;
     private Step step = Step.Idle;
     private DateTime waitUntil;
@@ -41,9 +41,9 @@ internal sealed unsafe class Upkeep
     /// <summary>Times "Automatic" was pressed in this reduction (it reduces the rest in one go).</summary>
     private int automatics;
 
-    public Upkeep(Plugin plugin, Action<string, bool> log)
+    public Upkeep(CoreContext core, Action<string, bool> log)
     {
-        this.plugin = plugin;
+        this.core = core;
         this.log = log;
     }
 
@@ -101,7 +101,7 @@ internal sealed unsafe class Upkeep
     {
         if (Busy) return true;
         needed = neededCollectables;
-        var s = plugin.Config.Run;
+        var s = core.Config.Run;
         var c = Services.Condition;
         // Never with the rod out: extraction and reduction with the fishing stance up aren't checked in game.
         if (c[ConditionFlag.Gathering] || c[ConditionFlag.Fishing] || c[ConditionFlag.InCombat] || c[ConditionFlag.BetweenAreas]) return false;

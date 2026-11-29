@@ -32,7 +32,7 @@ internal sealed class SettingsPage : Page
 
     private readonly SettingsSection section;
 
-    public SettingsPage(Plugin plugin, SettingsSection section) : base(plugin) => this.section = section;
+    public SettingsPage(CoreContext core, SettingsSection section) : base(core) => this.section = section;
 
     public override string Title => section switch
     {
@@ -189,7 +189,7 @@ internal sealed class SettingsPage : Page
         }
         else Ui.Muted("No spot saved yet.");
         ImGui.Dummy(new Vector2(0, 2 * s));
-        var test = Plugin.SpotTest;
+        var test = Context.SpotTest;
         if (Ui.Button("Save where I'm standing", Ui.Kind.Secondary, FontAwesomeIcon.MapMarkerAlt, enabled: !test.Running, id: "##savespot"))
         {
             var (captured, why) = Workers.CraftingSpots.Capture(Plans.Catalog);
@@ -252,14 +252,14 @@ internal sealed class SettingsPage : Page
 
         Ui.BeginCard(width: w);
         // The sharp fonts for a new size are being built meanwhile; the text is stretched to it until then.
-        if (CardHeader("Size", win.Scale != 100 || win.TextScale != 100 || win.TooltipSize != TooltipSize.Normal || !Plugin.Main.AtDefaultSize,
+        if (CardHeader("Size", win.Scale != 100 || win.TextScale != 100 || win.TooltipSize != TooltipSize.Normal || !Context.Main.AtDefaultSize,
                 "Interface scale and text size back to 100%, tooltips to Normal, and the window to its first size. Colours and Reduce motion stay as they are.",
                 "##resetinterface", Ui.F.Building ? "sharpening the text…" : null))
         {
             win.Scale = 100;
             win.TextScale = 100;
             win.TooltipSize = TooltipSize.Normal;
-            Plugin.Main.ResetSize();
+            Context.Main.ResetSize();
             Config.Save();
         }
         ImGui.Dummy(new Vector2(0, 2 * s));
@@ -661,7 +661,7 @@ internal sealed class SettingsPage : Page
     /// <summary>Copies what Provenance knows right now, to paste into a bug report.</summary>
     private void CopyBugReport(bool opened)
     {
-        var (text, lines, length) = Data.BugReport.BuildCompressed(Plugin);
+        var (text, lines, length) = Data.BugReport.BuildCompressed(Context);
         ImGui.SetClipboardText(text);
         reportCopied = (DateTime.UtcNow, lines, length, opened);
     }

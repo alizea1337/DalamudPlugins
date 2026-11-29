@@ -50,13 +50,13 @@ internal static class OtherPlugins
     /// stops working or the setting changes. About once a second the three plugins are looked at again, and an entry
     /// a plugin cleared meanwhile is put back (TextAdvance empties its list when it loads).
     /// </summary>
-    public static void Tick(Plugin plugin)
+    public static void Tick(CoreContext core)
     {
         try
         {
             var now = DateTime.UtcNow;
-            var setting = plugin.Config.Security.PauseOtherPlugins;
-            var working = plugin.Activities.AnyWorking;
+            var setting = core.Config.Security.PauseOtherPlugins;
+            var working = core.Activities.AnyWorking;
             var due = now >= nextLook;
             if (!due && setting == pauseOthers && working == runWorking) return;
             pauseOthers = setting;

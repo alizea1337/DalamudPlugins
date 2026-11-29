@@ -23,7 +23,9 @@ internal sealed class CosmicPage : Page
 {
     private string? startProblem;
 
-    public CosmicPage(Plugin plugin) : base(plugin) { }
+    private readonly Plugin Plugin;
+
+    public CosmicPage(Plugin plugin) : base(plugin.Context) => Plugin = plugin;
 
     public override string Title => "Cosmic Exploration";
     public override FontAwesomeIcon Icon => FontAwesomeIcon.Rocket;
@@ -76,7 +78,7 @@ internal sealed class CosmicPage : Page
         Ui.Heading("Cosmic Exploration", "Stellar missions on the planets. The loop takes the mission that brings the goal the most among those each ticked "
                                          + "class reliably golds with its gear (silver when none does), crafts or gathers it and reports it, until the goal is met.");
         ImGui.Dummy(new Vector2(0, 2 * s));
-        OtherPluginsNotice.Draw(Plugin, w);
+        OtherPluginsNotice.Draw(Plugin.Context, w);
         if (startProblem != null && !Loop.Active)
         {
             Ui.Icon(FontAwesomeIcon.ExclamationTriangle, Palette.Warn, small: true);

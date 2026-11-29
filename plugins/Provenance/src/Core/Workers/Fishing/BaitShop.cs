@@ -16,10 +16,10 @@ internal sealed class BaitShop
 {
     private static readonly TimeSpan Keep = TimeSpan.FromMinutes(1);
 
-    private readonly Plugin plugin;
+    private readonly CoreContext core;
     private readonly Dictionary<uint, (DateTime At, VendorOffer? Offer)> offers = new();
 
-    public BaitShop(Plugin plugin) => this.plugin = plugin;
+    public BaitShop(CoreContext core) => this.core = core;
 
     public void Clear() => offers.Clear();
 
@@ -35,8 +35,8 @@ internal sealed class BaitShop
 
     private VendorOffer? Find(uint itemId)
     {
-        if (plugin.Plans.Catalog is not { } catalog) return null;
-        var cap = plugin.Config.Buying.VendorMaxPrice;
+        if (core.Plans.Catalog is not { } catalog) return null;
+        var cap = core.Config.Buying.VendorMaxPrice;
         var reach = new Dictionary<uint, bool>();
         var candidates = catalog.Vendors.For(itemId)
             .Where(o => cap == 0 || o.Price <= cap)

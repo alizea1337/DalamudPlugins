@@ -50,8 +50,8 @@ internal sealed unsafe class Crafter
     private const uint BasicSynthesis = 100001;
     private const uint RepairAction = 6;
 
-    private readonly Plugin plugin;
-    private Raphael raphael => plugin.Raphael;
+    private readonly CoreContext core;
+    private Raphael raphael => core.Raphael;
     private DateTime synthStarted;
     private DateTime lastCraftEnded;
     private int actionsUsed;
@@ -153,9 +153,9 @@ internal sealed unsafe class Crafter
     /// <summary>Raised after every finished craft, so the run can account for the materials it used.</summary>
     public event Action<RecipeInfo>? Crafted;
 
-    public Crafter(Plugin plugin, Action<string, bool> log)
+    public Crafter(CoreContext core, Action<string, bool> log)
     {
-        this.plugin = plugin;
+        this.core = core;
         this.log = log;
     }
 
@@ -316,7 +316,7 @@ internal sealed unsafe class Crafter
         // Crafting: the serve process stays (it ends a few minutes after the last tick in a pause, and when the run stops).
         if (serveKey != null && step != Step.WaitingForMaterials)
         {
-            if (!plugin.Config.Crafting.ReactToConditions) DropReplanner("reacting to Good and Excellent steps was turned off");
+            if (!core.Config.Crafting.ReactToConditions) DropReplanner("reacting to Good and Excellent steps was turned off");
             else if (!raphael.Server.KeepAlive(serveKey)) raphael.Server.Prepare(serveRequest!, serveSim!, serveKey);
         }
         if (DateTime.UtcNow < waitUntil) return;
@@ -363,7 +363,7 @@ internal sealed unsafe class Crafter
         {
             History.Add((Current, doneThisJob, null));
             Current = null;
-            plugin.Config.Save();
+            core.Config.Save();
         }
         if (Current == null)
         {
@@ -391,7 +391,7 @@ internal sealed unsafe class Crafter
             DropReplanner("another recipe");
         }
 
-        var catalog = plugin.Plans.Catalog!;
+        var catalog = core.Plans.Catalog!;
         if (Missing(Current) is { } missing)
         {
             var reason = $"missing {missing.Amount}× {catalog.ItemName(missing.ItemId)} in your bags";
@@ -458,7 +458,7 @@ internal sealed unsafe class Crafter
 
     private void Repair()
     {
-        var threshold = plugin.Config.Crafting.RepairBelow;
+        var threshold = core.Config.Crafting.RepairBelow;
         if (threshold <= 0 || GameState.LowestGearCondition() >= threshold)
         {
             CloseIfOpen("Repair");
@@ -497,7 +497,7 @@ internal sealed unsafe class Crafter
     private void Consumables()
     {
         if (Current is { UseConsumables: false }) { Go(Step.Solve); return; }
-        var (food, medicine) = plugin.Config.Consumables.For(Discipline.Hand);
+        var (food, medicine) = core.Config.Consumables.For(Discipline.Hand);
         foreach (var (choice, isMedicine) in new[] { (food, false), (medicine, true) })
         {
             if (choice.ItemId == 0 || GameState.BuffSecondsLeft(isMedicine) > BuffNeeded())
@@ -510,7 +510,7 @@ internal sealed unsafe class Crafter
             if (GameState.BagCount(choice.ItemId, hq) == 0)
             {
                 if (warnedOnce.Add("none" + choice.ItemId))
-                    log($"No {plugin.Plans.Catalog!.ItemName(choice.ItemId)} left; crafting without it.", true);
+                    log($"No {core.Plans.Catalog!.ItemName(choice.ItemId)} left; crafting without it.", true);
                 continue;
             }
             // One try at a time; if the buff doesn't show up, carry on rather than loop.
@@ -536,7 +536,7 @@ internal sealed unsafe class Crafter
     /// How long food and medicine must last for the next craft not to lose them partway: the craft's steps at the time
     /// an action takes here, and half a minute more (at least a minute and a half).
     /// </summary>
-    private double BuffNeeded() => Math.Max(90, plugin.Config.Timings.SecondsPerAction * Math.Max(macro.Count, 25) + 30);
+    private double BuffNeeded() => Math.Max(90, core.Config.Timings.SecondsPerAction * Math.Max(macro.Count, 25) + 30);
 
     /// <summary>
     /// Before the next craft: food or medicine picked and in the bags would run out during it, or the stats are no longer
@@ -545,7 +545,7 @@ internal sealed unsafe class Crafter
     private bool RefreshDue()
     {
         if (Current is not { UseConsumables: true } || Current.Cosmic) return false;
-        var (food, medicine) = plugin.Config.Consumables.For(Discipline.Hand);
+        var (food, medicine) = core.Config.Consumables.For(Discipline.Hand);
         var need = BuffNeeded();
         foreach (var (choice, isMedicine) in new[] { (food, false), (medicine, true) })
             if (choice.ItemId != 0 && GameState.BuffSecondsLeft(isMedicine) <= need && GameState.BagCount(choice.ItemId) > 0)
@@ -583,15 +583,15 @@ internal sealed unsafe class Crafter
                 macro.Clear();
             }
             Services.Log.Information("Solving {Recipe} at Craftsmanship {C}, Control {Co}, CP {Cp}, level {L}", r.RecipeId, stats[0], stats[1], stats[2], GameState.JobLevel(r.Job.ClassJobId()));
-            var c = plugin.Config.Crafting;
-            var manipulation = plugin.Plans.Catalog!.ManipulationQuest.TryGetValue(r.Job.ClassJobId(), out var quest) && QuestManager.IsQuestComplete(quest);
+            var c = core.Config.Crafting;
+            var manipulation = core.Plans.Catalog!.ManipulationQuest.TryGetValue(r.Job.ClassJobId(), out var quest) && QuestManager.IsQuestComplete(quest);
             var hqIn = Current.Cosmic ? null : HqIngredients(Current);
             var specialist = c.UseSpecialistActions && GameState.SpecialistEquipped() && !Current.Cosmic && !specialistRefused;
             if (specialist && GameState.Delineations < DelineationsPerCraft)
             {
                 specialist = false;
                 if (warnedOnce.Add("delineations"))
-                    log($"Fewer than {DelineationsPerCraft} {plugin.Plans.Catalog!.ItemName(GameState.Delineation)} in the bags ({GameState.Delineations}): "
+                    log($"Fewer than {DelineationsPerCraft} {core.Plans.Catalog!.ItemName(GameState.Delineation)} in the bags ({GameState.Delineations}): "
                         + "specialist actions use one each, so the rotations leave them out.", true);
             }
             macroStats = stats;
@@ -600,7 +600,7 @@ internal sealed unsafe class Crafter
                 Current.Quality ?? (Current.Hq ? null : 0), hqIn, Math.Max(0, Current.SteadyHand - SteadyHandUsed),
                 Live: Current.LiveRecipe ? live : null);
             Status = "Working out the rotation";
-            DebugLog.Write("crafter", $"solve recipe {r.RecipeId} ({plugin.Plans.Catalog!.ItemName(r.ItemId)}), level {request.Level}, stats {request.Craftsmanship}/{request.Control}/{request.Cp}, "
+            DebugLog.Write("crafter", $"solve recipe {r.RecipeId} ({core.Plans.Catalog!.ItemName(r.ItemId)}), level {request.Level}, stats {request.Craftsmanship}/{request.Control}/{request.Cp}, "
                                       + $"Steady Hand {request.SteadyHand}, target {request.TargetQuality?.ToString() ?? "max"}, specialist {request.Specialist}, manipulation {request.Manipulation}, cosmic {Current.Cosmic}"
                                       + (request.Live is { } l ? $", the game's numbers ({l})" : ""));
             raphael.ForgetFailure(request);
@@ -619,7 +619,7 @@ internal sealed unsafe class Crafter
             // No quality wanted: Basic Synthesis finishes the item just the same.
             if ((Current.Quality ?? (Current.Hq ? -1 : 0)) == 0)
             {
-                log($"{why} Finishing {plugin.Plans.Catalog!.ItemName(r.ItemId)} with Basic Synthesis instead.", true);
+                log($"{why} Finishing {core.Plans.Catalog!.ItemName(r.ItemId)} with Basic Synthesis instead.", true);
                 macro = new List<uint> { BasicSynthesis };
                 planned = null;
                 plannedFor = null;
@@ -637,7 +637,7 @@ internal sealed unsafe class Crafter
         WarmReplanner();
         LastQuality = solution.FinalQuality;
         DebugLog.Write("crafter", $"rotation {macro.Count} steps, quality {solution.FinalQuality} of {solution.MaxQuality}: {string.Join(" ", macro)}");
-        var name = plugin.Plans.Catalog!.ItemName(r.ItemId);
+        var name = core.Plans.Catalog!.ItemName(r.ItemId);
         if (solvingFor is { } asked)
             LastSolve = $"{name} (recipe {r.RecipeId}{(Current.Hq ? ", HQ" : "")}): Craftsmanship {asked.Craftsmanship}, Control {asked.Control}, CP {asked.Cp}, level {asked.Level}, "
                         + $"HQ ingredients {(asked.AnyHqIngredients ? string.Join("/", asked.HqIngredients!) : "none")}, {solution.Actions.Count} steps, quality {solution.FinalQuality} of {solution.MaxQuality}";
@@ -650,7 +650,7 @@ internal sealed unsafe class Crafter
             var hint = allHq ? "Food and medicine (Character page) or better gear raise it." : "More HQ ingredients, food and medicine (Character page) or better gear raise it.";
             // How often it comes out HQ with Good and Excellent steps is worked out in the background; said once it's known.
             if (solvingFor is { } asked2 && solution.Simulable && CraftActions.NormalConditions(r.RecipeId))
-                qualityNote = (asked2, solution, head, hint, plugin.Config.Crafting.ReactToConditions, DateTime.UtcNow);
+                qualityNote = (asked2, solution, head, hint, core.Config.Crafting.ReactToConditions, DateTime.UtcNow);
             else log($"{head}, so it comes out HQ only sometimes. {hint}", true);
         }
         Go(Step.OpenRecipe);
@@ -769,7 +769,7 @@ internal sealed unsafe class Crafter
         if (!Ready("RecipeNote") || SelectedRecipe() != Current!.Recipe.RecipeId) { Go(Step.OpenRecipe); return; }
         if (Missing(Current) is { } missing)
         {
-            var catalog = plugin.Plans.Catalog!;
+            var catalog = core.Plans.Catalog!;
             if (DeferMissing)
             {
                 // More is still being gathered: come back to the rest of this recipe later.
@@ -844,7 +844,7 @@ internal sealed unsafe class Crafter
             // Time between two crafts of the same recipe, for estimates.
             if (lastCraftEnded != default && doneThisJob > 0 && synthStarted - lastCraftEnded < TimeSpan.FromSeconds(30))
             {
-                var t = plugin.Config.Timings;
+                var t = core.Config.Timings;
                 t.SecondsBetweenCrafts = Math.Clamp(Timings.Blend(t.SecondsBetweenCrafts, (synthStarted - lastCraftEnded).TotalSeconds), 1, 20);
             }
             actionIndex = 0;
@@ -869,7 +869,7 @@ internal sealed unsafe class Crafter
             miracleWaitUntil = default;
             DebugLog.Write("crafter", $"synthesis started: recipe {Current!.Recipe.RecipeId}, craft {doneThisJob + 1} of {Current.Crafts}, rotation {macro.Count} steps; "
                                       + (watch != null ? "reacting to Good and Excellent steps" : "not reacting: " + notWatching));
-            Status = $"Crafting {plugin.Plans.Catalog!.ItemName(Current!.Recipe.ItemId)}";
+            Status = $"Crafting {core.Plans.Catalog!.ItemName(Current!.Recipe.ItemId)}";
             Go(Step.Acting);
             return;
         }
@@ -1060,11 +1060,11 @@ internal sealed unsafe class Crafter
         if (actionsUsed > 0 && synthStarted != default)
         {
             // Seconds per action, measured on this craft, for estimates.
-            var t = plugin.Config.Timings;
+            var t = core.Config.Timings;
             var perAction = (lastCraftEnded - synthStarted).TotalSeconds / actionsUsed;
             if (perAction is > 0.5 and < 10) t.SecondsPerAction = Timings.Blend(t.SecondsPerAction, perAction);
         }
-        var name = plugin.Plans.Catalog!.ItemName(Current!.Recipe.ItemId);
+        var name = core.Plans.Catalog!.ItemName(Current!.Recipe.ItemId);
         log($"Crafted {name} ({doneThisJob} of {Current.Crafts}).", false);
         if (watch is { } w)
         {
@@ -1124,7 +1124,7 @@ internal sealed unsafe class Crafter
     {
         var job = Current!;
         why = "";
-        if (!plugin.Config.Crafting.ReactToConditions) { why = "turned off"; return false; }
+        if (!core.Config.Crafting.ReactToConditions) { why = "turned off"; return false; }
         if (job.SteadyHand > 0) { why = "a mission lending Stellar Steady Hand"; return false; }
         if (job.Cosmic && job.MaterialMiracle == 0) { why = "a Cosmic Exploration mission"; return false; }
         if ((job.Quality ?? (job.Hq ? -1 : 0)) == 0) { why = "no quality wanted"; return false; }

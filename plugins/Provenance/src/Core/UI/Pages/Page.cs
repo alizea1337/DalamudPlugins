@@ -12,12 +12,13 @@ internal sealed record FooterAction(string Label, Ui.Kind Kind, FontAwesomeIcon?
 /// <summary>One page of the sidebar. Pages draw into the scrolling content area; the window owns the sidebar and action bar.</summary>
 internal abstract class Page
 {
-    protected readonly Plugin Plugin;
+    /// <summary>The core: the settings, the plan, the activities, the window.</summary>
+    protected readonly CoreContext Context;
 
-    protected Page(Plugin plugin) => Plugin = plugin;
+    protected Page(CoreContext core) => Context = core;
 
-    protected Configuration Config => Plugin.Config;
-    protected PlanService Plans => Plugin.Plans;
+    protected Configuration Config => Context.Config;
+    protected PlanService Plans => Context.Plans;
 
     public abstract string Title { get; }
 
@@ -47,7 +48,7 @@ internal abstract class Page
     /// </summary>
     public virtual bool DrawOverlay(Vector2 windowPos, Vector2 windowSize, Vector2 pageMin, Vector2 pageSize) => false;
 
-    protected void Go<T>() where T : Page => Plugin.Main.Select<T>();
+    protected void Go<T>() where T : Page => Context.Main.Select<T>();
 
-    protected void Changed() => Plugin.Changed();
+    protected void Changed() => Context.Changed();
 }

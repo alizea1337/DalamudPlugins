@@ -29,12 +29,12 @@ internal static class BugReport
     /// for a link: it's pasted into the form.
     /// </summary>
     public static string IssueFormUrl()
-        => $"{IssueForm}&plugin=Provenance&version={Uri.EscapeDataString(Plugin.Version)}";
+        => $"{IssueForm}&plugin=Provenance&version={Uri.EscapeDataString(CoreContext.Version)}";
 
     /// <summary>Gathering nodes this close are listed.</summary>
     private const float NodesWithin = 120f;
 
-    public static string Build(Plugin plugin)
+    public static string Build(CoreContext core)
     {
         var report = new ReportWriter();
         void Line(string text = "") => report.Line(text);
@@ -42,17 +42,17 @@ internal static class BugReport
         // Each part is written on its own: one that fails says so, and the rest of the report still comes.
         void Part(string what, Action body) => report.Part(what, body);
 
-        var catalog = plugin.Plans.Catalog;
+        var catalog = core.Plans.Catalog;
         string Name(uint id) => catalog?.ItemName(id) ?? "item " + id;
         var now = DateTimeOffset.UtcNow;
 
         Line("Provenance bug report");
         Part("The header", () =>
         {
-            Line($"Version {Plugin.Version}, game language {Services.ClientState.ClientLanguage}, made {DateTime.Now:yyyy-MM-dd HH:mm} local ({now:HH:mm} UTC), Eorzea {EorzeaTime(now)}");
+            Line($"Version {CoreContext.Version}, game language {Services.ClientState.ClientLanguage}, made {DateTime.Now:yyyy-MM-dd HH:mm} local ({now:HH:mm} UTC), Eorzea {EorzeaTime(now)}");
             Line("No character name, world or retainer names are in this report.");
-            Line($"Interface scale {plugin.Config.Window.Scale}%, text size {plugin.Config.Window.TextScale}%, Dalamud scale {Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale:0.00}; fonts: {UI.Ui.F.Describe()}");
-            var colors = plugin.Config.Window.Colors;
+            Line($"Interface scale {core.Config.Window.Scale}%, text size {core.Config.Window.TextScale}%, Dalamud scale {Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale:0.00}; fonts: {UI.Ui.F.Describe()}");
+            var colors = core.Config.Window.Colors;
             if (!colors.IsDefault)
                 Line($"Colours: accent {Logic.Appearance.ThemeColors.ToHex(colors.Accent)}, background {Logic.Appearance.ThemeColors.ToHex(colors.Background)}, "
                      + $"cards {Logic.Appearance.ThemeColors.ToHex(colors.Cards)}, text {Logic.Appearance.ThemeColors.ToHex(colors.Text)}");
@@ -107,19 +107,19 @@ internal static class BugReport
         // ---------------------------------------------------------------- the order and its plan
         Part("The order", () =>
         {
-            var order = plugin.Config.Order;
+            var order = core.Config.Order;
             Section($"Order \"{order.Name}\"");
             if (order.IsEmpty) Line("Empty.");
             foreach (var l in order.Lines.Where(l => l.Quantity > 0))
                 Line($"- {l.Quantity}x {Name(l.ItemId)} ({l.ItemId}){(l.Hq ? ", HQ" : "")}{(l.RecipeId != 0 ? $", recipe {l.RecipeId}" : "")}");
-            Line($"Favourite orders saved: {plugin.Config.Favourites.Count}");
+            Line($"Favourite orders saved: {core.Config.Favourites.Count}");
         });
 
         Part("The plan", () =>
         {
             Section("Plan");
-            var plan = plugin.Plans.Plan;
-            if (plugin.Plans.LoadError is { } loadError) Line("Game data couldn't be read: " + loadError);
+            var plan = core.Plans.Plan;
+            if (core.Plans.LoadError is { } loadError) Line("Game data couldn't be read: " + loadError);
             foreach (var l in plan.Lines.OrderBy(l => l.Supply).ThenBy(l => Name(l.ItemId)))
             {
                 var extra = new List<string>();
@@ -132,16 +132,16 @@ internal static class BugReport
                 Line($"- {Name(l.ItemId)} ({l.ItemId}): {l.Supply}{(l.IsTarget ? ", ordered" : "")}, needs {l.Needed}, has {l.FromStock}, still {l.Remaining}"
                      + (extra.Count > 0 ? "; " + string.Join("; ", extra) : ""));
             }
-            foreach (var issue in plugin.Plans.Readiness)
+            foreach (var issue in core.Plans.Readiness)
                 Line($"Readiness{(issue.Blocking ? " (blocks the start)" : "")}: {(issue.ItemId != 0 ? Name(issue.ItemId) + ": " : "")}{issue.Text}");
-            foreach (var t in plugin.Plans.ScripTasks)
+            foreach (var t in core.Plans.ScripTasks)
                 Line($"Scrips to earn: {t.Count}x {Name(t.Option.ItemId)} for about {t.Expected} {Name(t.Option.Currency)}");
-            Line($"Estimate: {Logic.Estimating.Estimator.Describe(plugin.Plans.Estimate.Total)}");
+            Line($"Estimate: {Logic.Estimating.Estimator.Describe(core.Plans.Estimate.Total)}");
         });
 
         // ---------------------------------------------------------------- the modules
         // Each module writes its own part: the order run, the custom deliveries, the allied societies, Cosmic Exploration.
-        foreach (var section in plugin.Context.ReportSections) section.Write(report);
+        foreach (var section in core.ReportSections) section.Write(report);
 
         Part("The debug log", () =>
         {
@@ -164,7 +164,7 @@ internal static class BugReport
         Part("The settings", () =>
         {
             Section("Settings");
-            var c = plugin.Config;
+            var c = core.Config;
             var settings = new Dictionary<string, object?>
             {
                 ["Stock"] = c.Stock, ["Buying"] = c.Buying, ["Crafting"] = c.Crafting, ["Run"] = c.Run, ["Fishing"] = c.Fishing,
@@ -185,7 +185,7 @@ internal static class BugReport
             Section("Plugins loaded");
             Line(string.Join(", ", Services.PluginInterface.InstalledPlugins.Where(p => p.IsLoaded).OrderBy(p => p.InternalName).Select(p => $"{p.InternalName} {p.Version}")));
             // The ones a run pauses or steps aside for: as last looked at (about once a second), and whether Provenance is in their stop lists.
-            Line(OtherPlugins.Describe(plugin.Config.Security.PauseOtherPlugins));
+            Line(OtherPlugins.Describe(core.Config.Security.PauseOtherPlugins));
         });
         return report.ToString();
     }
@@ -194,10 +194,10 @@ internal static class BugReport
     /// The report as players copy it: compressed (<see cref="Logic.Diagnostics.ReportCodec"/>), with how many lines
     /// the plain report has and how long the copy is, for the "Copied" note.
     /// </summary>
-    public static (string Text, int Lines, int Length) BuildCompressed(Plugin plugin)
+    public static (string Text, int Lines, int Length) BuildCompressed(CoreContext core)
     {
-        var plain = Build(plugin);
-        var packed = Logic.Diagnostics.ReportCodec.Encode(plain, Plugin.Version);
+        var plain = Build(core);
+        var packed = Logic.Diagnostics.ReportCodec.Encode(plain, CoreContext.Version);
         return (packed, plain.Count(c => c == '\n') + 1, packed.Length);
     }
 

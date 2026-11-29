@@ -11,10 +11,10 @@ namespace Provenance.Core.Workers;
 /// </summary>
 internal sealed class CraftingSpotTest
 {
-    private readonly Plugin plugin;
+    private readonly CoreContext core;
     private Homecoming? trip;
 
-    public CraftingSpotTest(Plugin plugin) => this.plugin = plugin;
+    public CraftingSpotTest(CoreContext core) => this.core = core;
 
     /// <summary>The trip to the crafting spot is being tried out.</summary>
     public bool Running => trip != null;
@@ -26,18 +26,18 @@ internal sealed class CraftingSpotTest
     public bool Failed { get; private set; }
 
     /// <summary>An activity is under way: the trip can't be tried now.</summary>
-    public bool Blocked => plugin.Activities.AnyActive;
+    public bool Blocked => core.Activities.AnyActive;
 
     /// <summary>Goes to the crafting spot now, the way a run would before crafting. Null when it set off, else why not.</summary>
     public string? Begin()
     {
         if (Blocked) return "A run is going; stop it first.";
-        var spot = plugin.Config.CraftingSpot;
+        var spot = core.Config.CraftingSpot;
         if (!spot.IsSet) return "Save a spot first.";
         if (!Services.ClientState.IsLoggedIn || Services.Objects.LocalPlayer == null) return "Log in first.";
-        Travel.AdvancedUnstuck = plugin.Config.Security.AdvancedUnstuck;
-        Travel.StuckAfter = TimeSpan.FromSeconds(Math.Clamp(plugin.Config.Security.StuckSeconds, 3, 30));
-        trip = new Homecoming(plugin, (_, _) => { });
+        Travel.AdvancedUnstuck = core.Config.Security.AdvancedUnstuck;
+        Travel.StuckAfter = TimeSpan.FromSeconds(Math.Clamp(core.Config.Security.StuckSeconds, 3, 30));
+        trip = new Homecoming(core, (_, _) => { });
         Failed = false;
         if (!trip.BeginSpot(spot))
         {

@@ -27,7 +27,9 @@ internal sealed unsafe class DeliveriesPage : Page
     private readonly HashSet<uint> open = new();
     private string? startProblem;
 
-    public DeliveriesPage(Plugin plugin) : base(plugin) { }
+    private readonly Plugin Plugin;
+
+    public DeliveriesPage(Plugin plugin) : base(plugin.Context) => Plugin = plugin;
 
     private DeliveryRun Loop => Plugin.DeliveryLoop;
     private DeliverySettings S => Config.Deliveries;
@@ -79,7 +81,7 @@ internal sealed unsafe class DeliveriesPage : Page
         Ui.Heading("Custom Deliveries", "Collectables for the clients below, 12 a week between them. Start makes what this week's plan needs "
                                         + "(crafted and gathered requests for now), then hands it all in.");
         ImGui.Dummy(new Vector2(0, 2 * s));
-        OtherPluginsNotice.Draw(Plugin, w);
+        OtherPluginsNotice.Draw(Plugin.Context, w);
         if (startProblem != null && !Loop.Active)
         {
             Ui.Icon(FontAwesomeIcon.ExclamationTriangle, Palette.Warn, small: true);

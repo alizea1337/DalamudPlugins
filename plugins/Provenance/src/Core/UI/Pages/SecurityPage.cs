@@ -14,7 +14,7 @@ namespace Provenance.Core.UI.Pages;
 /// </summary>
 internal sealed class SecurityPage : Page
 {
-    public SecurityPage(Plugin plugin) : base(plugin) { }
+    public SecurityPage(CoreContext core) : base(core) { }
 
     public override string Title => "Security";
     public override FontAwesomeIcon Icon => FontAwesomeIcon.ShieldAlt;

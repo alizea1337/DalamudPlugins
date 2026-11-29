@@ -64,7 +64,7 @@ internal static class DebugLog
                 current = null;
             }
         }
-        Write("session", $"{what} started, Provenance {Plugin.Version}");
+        Write("session", $"{what} started, Provenance {CoreContext.Version}");
     }
 
     /// <summary>The last lines in memory, oldest first.</summary>
