@@ -278,6 +278,10 @@ internal static class BugReport
                      + $"classes {string.Join("/", cosmic.Classes.Select(Core.Character.ClassJobs.Abbreviation))}, goal {cosmic.Goal} {(cosmic.Goal == CosmicGoal.Cosmocredits ? cosmic.CreditsTarget.ToString() : "")}, "
                      + $"time limit {cosmic.TimeLimitMinutes} min, extras {cosmic.Extras}, shopping {cosmic.Shopping.Count}, consumables {cosmic.UseConsumables}, missions learned {cosmic.Records.Count}");
                 Line($"Loop: {(plugin.CosmicLoop.Active ? "running" : "idle")}, {plugin.CosmicLoop.Status}; mission under way {Integrations.Cosmic.ActiveMission}, score {Integrations.Cosmic.Score}, rank {Integrations.Cosmic.Rank}");
+                if (Integrations.Cosmic.ActiveMission is var under and not 0 && plugin.Plans.Catalog?.Cosmic.Mission(under) is { IsGatherMission: true } gm)
+                    Line($"Gatherer mission {gm.Id}: {gm.Goal}, gold {gm.Gold}, time left {Integrations.Cosmic.GameSecondsLeft(gm.TimeLimitSeconds)?.ToString("0") ?? "?"} s by the game's timer, "
+                         + $"collected {Integrations.Cosmic.Collected.Total}/{Integrations.Cosmic.Collected.Individual}");
+                foreach (var l in plugin.CosmicLoop.DescribeGathering()) Line(l);
                 // Each class's cosmic tool and class score, for the tool and score goals.
                 if (Integrations.CosmicResearch.Loaded)
                     for (uint job = 8; job <= 18; job++)

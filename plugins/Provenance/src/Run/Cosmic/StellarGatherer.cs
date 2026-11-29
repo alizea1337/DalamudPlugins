@@ -1,0 +1,761 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
+using System.Threading.Tasks;
+using Dalamud.Game.ClientState.Conditions;
+using Dalamud.Game.ClientState.Objects.Enums;
+using Dalamud.Game.ClientState.Objects.Types;
+using FFXIVClientStructs.FFXIV.Client.Game;
+using Provenance.Core.Catalog;
+using Provenance.Core.Cosmic;
+using Provenance.Core.Gathering;
+using Provenance.Data;
+using Provenance.Integrations;
+using Provenance.Run.Gathering;
+
+namespace Provenance.Run.Cosmic;
+
+/// <summary>
+/// A miner's or botanist's own stellar mission, from taking it to the moment it's reported or given up: round the
+/// mission area's gathering points in the shortest order (the shipped route, else the points found by searching the
+/// area), skipping the ones used up, and in each point the actions for the mission's kind (chains and boons by the
+/// mission-score planner after every action, item counts and time attack by the yield planner, collectables by the
+/// collectable rotation with Collector's Stellar Standard, Greater Reach when it lights up). It stops by the agreed
+/// rules (<see cref="StellarGathering.Decide"/>) and says whether to report or abandon; <see cref="CosmicRun"/> does
+/// that. Every wait is bounded. Ticked on the framework thread; game objects are looked up fresh each tick.
+/// </summary>
+internal sealed unsafe class StellarGatherer
+{
+    public enum Result { None, Report, Abandon, Failed }
+
+    private enum Step { Idle, Prepare, Choose, Travel, Search, Open, Node, Leave, Done }
+
+    /// <summary>Greater Reach is usable while this status is on (ICE's reading).</summary>
+    private const uint GreaterReachStatus = 4437;
+    private const uint LandOrDismount = 23;
+    /// <summary>A live gathering point this close to a route point is that point.</summary>
+    private const float SamePoint = 12f;
+    /// <summary>Closer than this to a point with no live node there: it's used up (gathering points show from much further).</summary>
+    private const float SeenFrom = 40f;
+    /// <summary>Rounds of the route without one point opening before the mission is given up on.</summary>
+    private const int EmptyRounds = 2;
+    /// <summary>Aim for collectables whose window shows no tiers.</summary>
+    private const int CollectableFallbackAim = 1000;
+
+    private readonly Plugin plugin;
+    private readonly Action<string, bool> log;
+    private readonly Travel travel = new();
+
+    private Step step = Step.Idle;
+    private DateTime waitUntil;
+    private DateTime deadline;
+
+    private CosmicMission mission = null!;
+    private CosmicRoute? route;
+    private readonly List<RouteNode> points = new();
+    private MissionRoute tour = new(Array.Empty<Vector3>());
+    /// <summary>When the mission was taken (null: taken before this run, so the time it has left is only known from the game).</summary>
+    private DateTime? takenAt;
+    private string timeSource = "";
+
+    private int target = -1;
+    private int visits;
+    private int openedThisRound;
+    private int emptyRounds;
+    private int travelFails;
+    private int searches;
+    private int interactTries;
+    private int approachWalks;
+    private DateTime walkUntil;
+    private bool cordialTried;
+    private DateTime prospectAt;
+
+    // In a gathering point.
+    private int chain;
+    private int nodeHits;
+    private int lastIntegrity;
+    private uint lastScore;
+    private uint nodeScoreAtOpen;
+    private DateTime? noWindowSince;
+    private IEnumerator<GatherAction>? plan;
+    private Task<IReadOnlyList<GatherAction>>? solving;
+    private bool collectableFull;
+    private bool fallbackAimNoted;
+    private readonly Dictionary<GatherAction, DateTime> usedAt = new();
+    private DateTime standardAt;
+    private Result pending;
+    private string pendingReason = "";
+
+    public StellarGatherer(Plugin plugin, Action<string, bool> log)
+    {
+        this.plugin = plugin;
+        this.log = log;
+    }
+
+    public string Status { get; private set; } = "";
+    public string? Failure { get; private set; }
+    public Result Outcome { get; private set; }
+    /// <summary>Why it stopped (for the loop's log).</summary>
+    public string Reason { get; private set; } = "";
+    public bool Finished => step == Step.Done;
+    public int Visits => visits;
+
+    private CosmicSettings Settings => plugin.Config.Cosmic;
+    private GameCatalog? Catalog => plugin.Plans.Catalog;
+
+    /// <param name="taken">When the mission was taken; null when it was under way before the run took it up.</param>
+    public void Begin(CosmicMission m, DateTime? taken)
+    {
+        mission = m;
+        takenAt = taken;
+        timeSource = "";
+        Failure = null;
+        Outcome = Result.None;
+        Reason = "";
+        visits = openedThisRound = emptyRounds = travelFails = searches = 0;
+        chain = nodeHits = lastIntegrity = 0;
+        target = -1;
+        plan = null;
+        solving = null;
+        usedAt.Clear();
+        fallbackAimNoted = false;
+        lastScore = Integrations.Cosmic.Score;
+        points.Clear();
+        route = CosmicRoutes.For(m);
+        if (route != null) points.AddRange(route.Nodes);
+        else if (Settings.MarkerPoints.TryGetValue(m.MapMarker, out var found) && Catalog != null)
+            foreach (var id in found.Distinct())
+                foreach (var pos in Catalog.Gather.Positions(id))
+                    points.Add(new RouteNode(id, pos, pos));
+        tour = new MissionRoute(points.Select(p => p.Position).ToList());
+        var left = SecondsLeft();
+        DebugLog.Write("stellar", $"mission {m.Id} {m.Label}: goal {m.Goal} (text {m.Objective?.Text}), class {m.ClassJob}, marker {m.MapMarker}, "
+                                  + $"{(route != null ? $"route of {route.Nodes.Count} points" : $"no route, {points.Count} points found before")}, bronze/silver/gold {m.Bronze}/{m.Silver}/{m.Gold}, "
+                                  + $"targets [{string.Join(", ", (m.Objective?.Targets ?? m.Targets).Select(t => $"{t.ItemId}x{t.Count}"))}], scored [{string.Join(",", m.ScoredItems)}], "
+                                  + $"action {m.Action} x{m.ActionCharges}, time left {left?.ToString("0") ?? "?"} s ({timeSource}), score {lastScore}, rank {Integrations.Cosmic.Rank}, "
+                                  + $"duty actions: {DutyActions.Describe()}, resumed {taken == null}");
+        step = Step.Prepare;
+        Status = "Starting the mission";
+    }
+
+    public void Cancel()
+    {
+        travel.Cancel();
+        Vnav.Stop();
+        if (!Finished) step = Step.Idle;
+    }
+
+    /// <summary>What it's doing, for a bug report (no names).</summary>
+    public IEnumerable<string> Describe()
+    {
+        if (step == Step.Idle && mission == null) yield break;
+        yield return $"gatherer mission: step {step}, {mission?.Id} goal {mission?.Goal}, score {Integrations.Cosmic.Score}, rank {Integrations.Cosmic.Rank}, "
+                     + $"time left {SecondsLeft()?.ToString("0") ?? "?"} s ({timeSource}), visits {visits}, round {tour.Rounds}, empty rounds {emptyRounds}, "
+                     + $"points {points.Count} ({(route != null ? "route" : "found")}), target {target}, chain {chain}, outcome {Outcome} {Reason}";
+    }
+
+    /// <summary>Seconds the mission has left: the game's own timer, else counted from when it was taken; null when neither is known.</summary>
+    private double? SecondsLeft()
+    {
+        if (mission == null) return null;
+        var game = Integrations.Cosmic.GameSecondsLeft(mission.TimeLimitSeconds);
+        string source;
+        double? left;
+        if (game != null) { source = "game"; left = game; }
+        else if (takenAt is { } at && mission.TimeLimitSeconds > 0) { source = "local clock"; left = mission.TimeLimitSeconds - (DateTime.UtcNow - at).TotalSeconds; }
+        else { source = "unknown"; left = null; }
+        if (source != timeSource)
+        {
+            if (timeSource.Length > 0) DebugLog.Write("stellar", $"time left now from the {source} (was {timeSource})");
+            timeSource = source;
+        }
+        return left;
+    }
+
+    public void Tick()
+    {
+        if (step is Step.Idle or Step.Done || DateTime.UtcNow < waitUntil) return;
+        var me = Services.Objects.LocalPlayer;
+        if (me == null || Services.Condition[ConditionFlag.BetweenAreas]) return;
+        if (Services.Condition[ConditionFlag.ExecutingGatheringAction] || Services.Condition[ConditionFlag.Casting]) { Wait(0.1); return; }
+        if (step == Step.Leave) { Leave(); return; }
+        if (Integrations.Cosmic.ActiveMission != mission.Id) { Fail("The mission ended before it was reported."); return; }
+        if (Integrations.Cosmic.Failed) { Fail("The mission failed."); return; }
+        var (verdict, why) = StellarGathering.Decide(new StellarState
+        {
+            Goal = mission.Goal,
+            Rank = Integrations.Cosmic.Rank,
+            SecondsLeft = SecondsLeft(),
+            // The point that's open counts once it's done (a limited-points mission's last one is still worked).
+            Visits = step == Step.Node ? visits - 1 : visits,
+            MaxVisits = StellarGathering.MaxVisits(mission.Goal),
+            NoPointsLeft = emptyRounds >= EmptyRounds,
+        });
+        if (verdict != StellarVerdict.KeepGathering)
+        {
+            DebugLog.Write("stellar", $"stop: {verdict}, {why}; score {Integrations.Cosmic.Score}, rank {Integrations.Cosmic.Rank}, visits {visits}, time left {SecondsLeft()?.ToString("0") ?? "?"} s ({timeSource})");
+            StartLeaving(verdict == StellarVerdict.Report ? Result.Report : Result.Abandon, why);
+            return;
+        }
+
+        switch (step)
+        {
+            case Step.Prepare: Prepare(); return;
+            case Step.Choose: Choose(me); return;
+            case Step.Travel: TravelTick(); return;
+            case Step.Search: SearchTick(me); return;
+            case Step.Open: OpenTick(me); return;
+            case Step.Node: NodeTick(); return;
+        }
+    }
+
+    // ------------------------------------------------------------------ getting round the points
+
+    /// <summary>Prospect / Triangulate first (the mission's gathering points only show with it), on foot.</summary>
+    private void Prepare()
+    {
+        Prospect();
+        step = Step.Choose;
+        Wait(0.5);
+    }
+
+    private static bool Prospected => GatherActions.HasStatus(GatherActions.Prospect(GameState.CurrentJob).Status);
+
+    private void Prospect()
+    {
+        if (Services.Condition[ConditionFlag.Mounted] || DateTime.UtcNow < prospectAt) return;
+        prospectAt = DateTime.UtcNow.AddSeconds(10);
+        var (action, status) = GatherActions.Prospect(GameState.CurrentJob);
+        if (!GatherActions.HasStatus(status) && GameState.CanUse(ActionType.Action, action)) GatherActions.Use(action);
+    }
+
+    /// <summary>The live gathering point at route point <paramref name="i"/> (by its data id, near its position), targetable or not.</summary>
+    private IGameObject? LiveAt(int i)
+    {
+        if (i < 0 || i >= points.Count) return null;
+        var p = points[i];
+        return Services.Objects
+            .Where(o => o.ObjectKind == ObjectKind.GatheringPoint && o.BaseId == p.Id && Vector3.Distance(o.Position, p.Position) < SamePoint)
+            .OrderBy(o => o.IsTargetable ? 0 : 1)
+            .FirstOrDefault();
+    }
+
+    private void Choose(IGameObject me)
+    {
+        if (points.Count == 0) { StartSearch(); return; }
+        // Used up: a point in view whose node isn't targetable, or that isn't there at all though it would show from here
+        // (only judged with Prospect / Triangulate on, without which the points don't show).
+        var prospected = Prospected;
+        for (var i = 0; i < points.Count; i++)
+        {
+            if (tour.IsDone(i)) continue;
+            var live = LiveAt(i);
+            if (live is { IsTargetable: true }) continue;
+            if (live != null || prospected && Vector3.Distance(me.Position, points[i].Position) < SeenFrom)
+            {
+                tour.Done(i);
+                DebugLog.Write("stellar", $"point {i} ({points[i].Id}) skipped: {(live != null ? "used up (not targetable)" : "not there")}");
+            }
+        }
+        var next = tour.Next(me.Position);
+        if (next < 0)
+        {
+            emptyRounds = openedThisRound == 0 ? emptyRounds + 1 : 0;
+            DebugLog.Write("stellar", $"round {tour.Rounds} done: {openedThisRound} opened, empty rounds {emptyRounds}");
+            openedThisRound = 0;
+            tour.NewRound();
+            if (emptyRounds >= EmptyRounds) return; // the stop rules end it on the next tick
+            Wait(1);
+            return;
+        }
+        target = next;
+        DebugLog.Write("stellar", $"next point {target} ({points[target].Id}); order [{string.Join(",", tour.Order(me.Position))}], round {tour.Rounds}");
+        var landing = points[target].Landing;
+        var dest = landing;
+        travel.GoTo("a gathering point", mission.Planet.Territory(), new Vector2(landing.X, landing.Z), 3f, () => dest, landing.Y);
+        step = Step.Travel;
+        Status = "Going to a gathering point";
+    }
+
+    private void TravelTick()
+    {
+        travel.Tick();
+        Status = travel.Status.Length > 0 ? travel.Status : "Going to a gathering point";
+        if (travel.Current == Travel.State.Failed)
+        {
+            log($"Couldn't get to a gathering point: {travel.Failure}", true);
+            if (target >= 0) tour.Done(target);
+            if (++travelFails > 3) { Fail("Couldn't get to the mission's gathering points."); return; }
+            step = Step.Choose;
+            Wait(1);
+            return;
+        }
+        if (travel.Current != Travel.State.Arrived) return;
+        travelFails = 0;
+        interactTries = approachWalks = 0;
+        cordialTried = false;
+        deadline = DateTime.UtcNow.AddSeconds(25);
+        step = Step.Open;
+    }
+
+    /// <summary>No route and no point found yet: around the mission area until gathering points show.</summary>
+    private void StartSearch()
+    {
+        if (mission.Marker is not { } marker) { Fail("The mission's area isn't known, and there's no route for it."); return; }
+        if (++searches > 6) { emptyRounds = EmptyRounds; DebugLog.Write("stellar", "searched the area 6 times without a gathering point"); return; }
+        var centre = new Vector2(marker.X, marker.Z);
+        var to = searches == 1 ? centre : centre + new Vector2(MathF.Cos(searches * 2.1f), MathF.Sin(searches * 2.1f)) * marker.Radius * 0.6f;
+        travel.GoTo("the mission area", mission.Planet.Territory(), to, 15f, null);
+        step = Step.Search;
+        Status = "Looking for the mission's gathering points";
+    }
+
+    private void SearchTick(IGameObject me)
+    {
+        if (FindInArea(me)) { step = Step.Choose; return; }
+        travel.Tick();
+        Status = travel.Status.Length > 0 ? travel.Status : "Looking for the mission's gathering points";
+        if (travel.Current == Travel.State.Failed) { Fail("Couldn't get to the mission area: " + travel.Failure); return; }
+        if (travel.Current != Travel.State.Arrived) return;
+        Prospect();
+        if (!FindInArea(me)) StartSearch();
+        else step = Step.Choose;
+    }
+
+    /// <summary>Gathering points in view in the mission's area that aren't known yet: added (and remembered for next time).</summary>
+    private bool FindInArea(IGameObject me)
+    {
+        if (route != null || mission.Marker is not { } marker || Catalog is not { } catalog) return false;
+        var centre = new Vector2(marker.X, marker.Z);
+        var added = false;
+        foreach (var o in Services.Objects.Where(o => o.ObjectKind == ObjectKind.GatheringPoint && o.IsTargetable
+                                                      && Vector2.Distance(new Vector2(o.Position.X, o.Position.Z), centre) <= marker.Radius + 40))
+        {
+            if (points.Any(p => p.Id == o.BaseId && Vector3.Distance(p.Position, o.Position) < SamePoint)) continue;
+            points.Add(new RouteNode(o.BaseId, o.Position, o.Position));
+            catalog.Gather.Learn(o.BaseId, o.Position);
+            if (!Settings.MarkerPoints.TryGetValue(mission.MapMarker, out var ids)) Settings.MarkerPoints[mission.MapMarker] = ids = new List<uint>();
+            if (!ids.Contains(o.BaseId)) ids.Add(o.BaseId);
+            added = true;
+        }
+        if (!added) return false;
+        catalog.Gather.SaveLearned();
+        plugin.Config.Save();
+        // The new points join the route, the ones done so far stay done.
+        var done = Enumerable.Range(0, tour.Count).Where(tour.IsDone).ToList();
+        tour = new MissionRoute(points.Select(p => p.Position).ToList());
+        foreach (var i in done) tour.Done(i);
+        DebugLog.Write("stellar", $"found points in the area: now {points.Count} ({string.Join(",", points.Select(p => p.Id))})");
+        return true;
+    }
+
+    /// <summary>The game opens a point from under 3.5 yalms across and 3 up or down (a little margin kept).</summary>
+    private static bool InReach(Vector3 node, Vector3 me)
+        => Vector2.Distance(new Vector2(node.X, node.Z), new Vector2(me.X, me.Z)) < 3.2f && MathF.Abs(node.Y - me.Y) < 2.7f;
+
+    /// <summary>At the point: land, walk up to it, top up GP with a cordial when that's on, and open it.</summary>
+    private void OpenTick(IGameObject me)
+    {
+        if (GatheringWindow.Open() != null || CollectableWindow.Open() != null || Services.Condition[ConditionFlag.Gathering])
+        {
+            Vnav.Stop();
+            OnPointOpened();
+            return;
+        }
+        var live = LiveAt(target);
+        var c = Services.Condition;
+        var mounted = c[ConditionFlag.InFlight] || c[ConditionFlag.Mounted];
+        if (live == null && !Prospected && DateTime.UtcNow < deadline)
+        {
+            // The points only show with Prospect / Triangulate, which works on foot.
+            if (mounted) ActionManager.Instance()->UseAction(ActionType.GeneralAction, LandOrDismount);
+            else Prospect();
+            Status = "Looking for the gathering point";
+            Wait(1);
+            return;
+        }
+        if (live is not { IsTargetable: true })
+        {
+            DebugLog.Write("stellar", $"point {target} ({points[target].Id}) {(live == null ? "isn't there" : "is used up")} on arrival");
+            tour.Done(target);
+            step = Step.Choose;
+            return;
+        }
+        if (DateTime.UtcNow > deadline)
+        {
+            log("Couldn't open a gathering point in time; on to the next.", false);
+            tour.Done(target);
+            step = Step.Choose;
+            return;
+        }
+        if (InReach(live.Position, me.Position))
+        {
+            if (mounted && interactTries >= 2)
+            {
+                // Opening didn't land us: land first.
+                ActionManager.Instance()->UseAction(ActionType.GeneralAction, LandOrDismount);
+                Status = "Landing";
+                Wait(1.2);
+                return;
+            }
+            if (!mounted && !cordialTried && TopUpGp()) return;
+            if (!mounted) Prospect();
+            if (++interactTries > 5) { log("A gathering point wouldn't open; on to the next.", false); tour.Done(target); step = Step.Choose; return; }
+            Status = "Opening the gathering point";
+            Interact.With(live);
+            Wait(1.2);
+            return;
+        }
+        if (mounted)
+        {
+            ActionManager.Instance()->UseAction(ActionType.GeneralAction, LandOrDismount);
+            Status = "Landing";
+            Wait(1.2);
+            return;
+        }
+        if (Vnav.Busy && DateTime.UtcNow < walkUntil) return;
+        Vnav.Stop();
+        if (approachWalks >= 2)
+        {
+            // As close as the ground gets: try opening from here.
+            if (++interactTries > 5) { tour.Done(target); step = Step.Choose; return; }
+            Interact.With(live);
+            Wait(1.2);
+            return;
+        }
+        approachWalks++;
+        Status = "Walking up to the gathering point";
+        var goal = Vnav.NearestPoint(live.Position, 3f, 4f) ?? live.Position;
+        if (!Vnav.MoveCloseTo(goal, false, 0.8f)) Vnav.MoveTo(goal, false);
+        walkUntil = DateTime.UtcNow.AddSeconds(8);
+        Wait(0.5);
+    }
+
+    /// <summary>
+    /// A cordial before opening, when that's on and one closes a GP gap without much going to waste (chains, boons and
+    /// collectables spend GP; the other kinds barely do). True when one was drunk.
+    /// </summary>
+    private bool TopUpGp()
+    {
+        cordialTried = true;
+        if (!plugin.Config.Run.UseCordials || !(mission.Goal.Estimable() || mission.Goal.HasCollectables()) || Services.Objects.LocalPlayer is not { } p) return false;
+        if (GpBudget.Pick(Cordials.Ready(), (int)p.CurrentGp, (int)p.MaxGp, (int)p.MaxGp) is not { } cordial || !Cordials.Drink(cordial)) return false;
+        log($"Drank a {Cordials.Name(cordial)} (+{cordial.Gp} GP) before the gathering point.", false);
+        Wait(1.5);
+        return true;
+    }
+
+    private void OnPointOpened()
+    {
+        visits++;
+        openedThisRound++;
+        emptyRounds = 0;
+        nodeHits = 0;
+        lastIntegrity = 0;
+        plan = null;
+        solving = null;
+        noWindowSince = null;
+        collectableFull = Services.Objects.LocalPlayer is { } p && p.CurrentGp >= CollectableRotation.FullRotationGp;
+        nodeScoreAtOpen = Integrations.Cosmic.Score;
+        var (total, single) = Integrations.Cosmic.Collected;
+        DebugLog.Write("stellar", $"opened point {target} ({(target >= 0 ? points[target].Id : 0)}), visit {visits}: GP {Services.Objects.LocalPlayer?.CurrentGp}, "
+                                  + $"chain so far {chain}, Greater Reach lit {GatherActions.HasStatus(GreaterReachStatus)}, score {nodeScoreAtOpen}, rank {Integrations.Cosmic.Rank}, "
+                                  + $"collected {total}/{single}, time left {SecondsLeft()?.ToString("0") ?? "?"} s");
+        step = Step.Node;
+        Status = "Gathering";
+    }
+
+    private void OnPointClosed()
+    {
+        var (total, single) = Integrations.Cosmic.Collected;
+        DebugLog.Write("stellar", $"left point {target}: {nodeHits} gathers, score {nodeScoreAtOpen} -> {Integrations.Cosmic.Score}, rank {Integrations.Cosmic.Rank}, "
+                                  + $"chain {chain}, collected {total}/{single}");
+        if (target >= 0) tour.Done(target);
+        plan = null;
+        solving = null;
+        step = Step.Choose;
+        Wait(0.5);
+    }
+
+    // ------------------------------------------------------------------ in a gathering point
+
+    private void NodeTick()
+    {
+        NoteScore();
+        if (CollectableWindow.Open() is { } masterpiece) { noWindowSince = null; WorkCollectable(masterpiece); return; }
+        if (GatheringWindow.Open() is { } window) { noWindowSince = null; WorkGathering(window); return; }
+        if (Services.Condition[ConditionFlag.Gathering])
+        {
+            // Still at the point with neither window there: give it a moment, then close what's open and move on.
+            noWindowSince ??= DateTime.UtcNow;
+            var waited = (DateTime.UtcNow - noWindowSince.Value).TotalSeconds;
+            if (waited > 12) { DebugLog.Write("stellar", "no gathering window for 12 s while at a point; moving on"); OnPointClosed(); return; }
+            if (waited > 6)
+            {
+                Interact.Close("GatheringMasterpiece");
+                Interact.Close("Gathering");
+            }
+            Wait(0.3);
+            return;
+        }
+        OnPointClosed();
+    }
+
+    /// <summary>Score changes in the debug log, with what came before them (the open questions: per gather, per item, does a chain carry on).</summary>
+    private void NoteScore()
+    {
+        var score = Integrations.Cosmic.Score;
+        if (score == lastScore) return;
+        var (total, single) = Integrations.Cosmic.Collected;
+        DebugLog.Write("stellar", $"score {lastScore} -> {score} (+{(long)score - lastScore}), rank {Integrations.Cosmic.Rank}, chain {chain}, gathers here {nodeHits}, collected {total}/{single}");
+        lastScore = score;
+    }
+
+    private void WorkGathering(GatheringWindow window)
+    {
+        var integrity = window.Integrity;
+        // Gathers take an attempt each; Solid Reason, Wise to the World and Greater Reach give them back.
+        if (lastIntegrity > 0 && integrity < lastIntegrity)
+        {
+            var hits = lastIntegrity - integrity;
+            chain += hits;
+            nodeHits += hits;
+        }
+        if (lastIntegrity > 0 && integrity > lastIntegrity + 1) plan = null;
+        if (lastIntegrity == 0 && window.MaxIntegrity > 0 && Settings.GatherAttempts.GetValueOrDefault(mission.ClassJob) != window.MaxIntegrity)
+        {
+            Settings.GatherAttempts[mission.ClassJob] = window.MaxIntegrity;
+            plugin.Config.Save();
+        }
+        lastIntegrity = integrity;
+        if (integrity <= 0) { Wait(0.2); return; }
+
+        var slots = window.Slots();
+        var wanted = StellarGathering.Wanted(mission, id => GameState.BagCount(id));
+        var index = StellarGathering.PickSlot(mission.Goal, slots.Select(s => new MissionSlot(s.Index, s.ItemId, s.BoonChance, s.Collectable)).ToList(), wanted);
+        if (index < 0)
+        {
+            DebugLog.Write("stellar", $"nothing to gather at point {target}: slots [{string.Join(", ", slots.Select(s => $"{s.ItemId}{(s.Collectable ? " collectable" : "")} boon {s.BoonChance}"))}], "
+                                      + $"wanted [{string.Join(",", wanted)}]");
+            Interact.Close("Gathering");
+            Wait(1);
+            return;
+        }
+        var slot = slots.First(s => s.Index == index);
+        NoteBoon(slot);
+        if (slot.Collectable)
+        {
+            Status = "Gathering a collectable";
+            window.Gather(slot.Index);
+            Wait(0.8);
+            return;
+        }
+        if (mission.Goal.Estimable()) ScoreAction(window, slot);
+        else ItemAction(window, slot);
+    }
+
+    /// <summary>The boon chance the point shows without the Gifts, for the next estimate.</summary>
+    private void NoteBoon(GatherSlot slot)
+    {
+        if (!mission.Goal.ScoresBoons() || slot.BoonChance <= 0 || Active(GatherAction.Gift1) || Active(GatherAction.Gift2)) return;
+        if (Settings.BoonSeen.GetValueOrDefault(mission.Id) == slot.BoonChance) return;
+        Settings.BoonSeen[mission.Id] = slot.BoonChance;
+        plugin.Config.Save();
+    }
+
+    /// <summary>A Gift's buff is on, or was given a moment ago (its status can take a moment to show).</summary>
+    private bool Active(GatherAction a)
+        => GatherActions.HasStatus(GatherActions.Status(a)) || usedAt.TryGetValue(a, out var at) && DateTime.UtcNow - at < TimeSpan.FromSeconds(3);
+
+    /// <summary>Chains and boons: the mission-score planner's action for the live state, after every action.</summary>
+    private void ScoreAction(GatheringWindow window, GatherSlot slot)
+    {
+        var p = Services.Objects.LocalPlayer!;
+        var job = GameState.CurrentJob;
+        var active = new HashSet<GatherAction>();
+        foreach (var a in new[] { GatherAction.Gift1, GatherAction.Gift2 })
+            if (Active(a)) active.Add(a);
+        var onMission = mission.Action == StellarAction.GreaterReach;
+        var reachLit = onMission && GatherActions.HasStatus(GreaterReachStatus);
+        var state = new ScoreNodeState
+        {
+            Goal = mission.Goal,
+            Integrity = window.Integrity,
+            MaxIntegrity = window.MaxIntegrity,
+            Gp = (int)p.CurrentGp,
+            MaxGp = (int)p.MaxGp,
+            BoonChance = Math.Max(0, slot.BoonChance),
+            Chain = nodeHits,
+            Eureka = GatherActions.HasStatus(GatherActions.EurekaMoment),
+            GreaterReachOnMission = onMission,
+            GreaterReachReady = reachLit,
+            Active = active,
+            Learned = GatherActions.LearnedForScore(GameState.JobLevel(job)),
+        };
+        var action = MissionScorePlanner.Next(state);
+        // The game lights Greater Reach up by its own chain count: trust it over ours when they differ.
+        if (action != GatherAction.GreaterReach && reachLit && MissionScorePlanner.GreaterReachWorthIt(state.Integrity, state.MaxIntegrity, state.Gp, state.MaxGp))
+        {
+            DebugLog.Write("stellar", $"Greater Reach lit at our chain {nodeHits} (whole mission {chain}): using it");
+            action = GatherAction.GreaterReach;
+        }
+        DebugLog.Write("stellar", $"point {target}: attempts {state.Integrity}/{state.MaxIntegrity}, GP {state.Gp}/{state.MaxGp}, boon {state.BoonChance}%, chain {nodeHits} "
+                                  + $"(mission {chain}), eureka {state.Eureka}, reach lit {reachLit}, gifts [{string.Join(",", active)}], score {Integrations.Cosmic.Score} -> {action}");
+        Status = $"Gathering (score {Integrations.Cosmic.Score:N0}, {RankText()})";
+        switch (action)
+        {
+            case GatherAction.Gather:
+                window.Gather(slot.Index);
+                Wait(0.5);
+                return;
+            case GatherAction.GreaterReach:
+                if (!DutyActions.Use(CosmicData.GreaterReach))
+                {
+                    DebugLog.Write("stellar", $"Greater Reach didn't go off ({DutyActions.Describe()}); gathering instead");
+                    window.Gather(slot.Index);
+                }
+                Wait(0.8);
+                return;
+            default:
+                if (GatherActions.Use(action, job)) usedAt[action] = DateTime.UtcNow;
+                else window.Gather(slot.Index);
+                Wait(0.6);
+                return;
+        }
+    }
+
+    /// <summary>Item counts, limited points and time attack: the yield planner, spending GP freely (every item counts).</summary>
+    private void ItemAction(GatheringWindow window, GatherSlot slot)
+    {
+        var job = GameState.CurrentJob;
+        Status = mission.Goal == GatherGoal.TimeAttack ? "Gathering against the clock" : $"Gathering (score {Integrations.Cosmic.Score:N0}, {RankText()})";
+        if (window.Integrity < window.MaxIntegrity && GatherActions.HasStatus(GatherActions.EurekaMoment) && GatherActions.Learned(GatherAction.Wise, GameState.JobLevel(job)))
+        {
+            plan = null;
+            if (GatherActions.Use(GatherAction.Wise, job)) { Wait(0.6); return; }
+        }
+        if (plan == null)
+        {
+            if (solving == null && Catalog is { } catalog)
+            {
+                var input = MissionScorePlanner.ForItems(NodeInput.For(slot, window, false,
+                    catalog.Gather.BaseStats(StellarGathering.GatheringItemLevel(mission.Rank)), Items.IsCrystal(slot.ItemId)));
+                solving = GatherSolver.SolveAsync(input);
+            }
+            if (solving == null) { window.Gather(slot.Index); Wait(0.5); return; }
+            if (!solving.IsCompleted) { Status = "Working out the best actions"; Wait(0.05); return; }
+            var actions = solving.IsCompletedSuccessfully ? solving.Result : Array.Empty<GatherAction>();
+            DebugLog.Write("stellar", $"point {target}, item {slot.ItemId}: plan [{string.Join(",", actions)}] at attempts {window.Integrity}/{window.MaxIntegrity}, GP {Services.Objects.LocalPlayer?.CurrentGp}");
+            plan = actions.GetEnumerator();
+            solving = null;
+        }
+        if (!plan.MoveNext())
+        {
+            // Plan used up (attempts left over after a proc): gather, and plan again next time.
+            plan = null;
+            window.Gather(slot.Index);
+            Wait(0.5);
+            return;
+        }
+        if (plan.Current == GatherAction.Gather)
+        {
+            window.Gather(slot.Index);
+            Wait(0.5);
+            return;
+        }
+        if (!GatherActions.Use(plan.Current, job)) window.Gather(slot.Index);
+        Wait(0.6);
+    }
+
+    /// <summary>
+    /// A collectable: the collectable rotation towards the window's top tier, with Collector's Stellar Standard (the
+    /// next Brazen reaches the most) while it has charges and a single step won't reach the tier.
+    /// </summary>
+    private void WorkCollectable(CollectableWindow w)
+    {
+        var p = Services.Objects.LocalPlayer!;
+        var job = GameState.CurrentJob;
+        if (w.Integrity <= 0) { Wait(0.2); return; }
+        var (low, mid, high) = (w.Low, w.Mid, w.High);
+        if (low == 0 && mid == 0 && high == 0)
+        {
+            low = 1;
+            mid = high = CollectableFallbackAim;
+            if (!fallbackAimNoted) DebugLog.Write("stellar", $"collectable {w.ItemId} shows no tiers; aiming as high as it goes");
+            fallbackAimNoted = true;
+        }
+        var highStandard = GatherActions.HasStatus(GatherActions.CollectorsHighStandard);
+        var state = new CollectableState(w.Collectability, w.Integrity, w.MaxIntegrity, w.ScourGain, w.MeticulousGain, w.BrazenGainMax,
+            low, mid, high, (int)p.CurrentGp, GameState.JobLevel(job),
+            GatherActions.HasStatus(GatherActions.EurekaMoment), GatherActions.HasStatus(GatherActions.Status(GatherAction.Scrutiny)),
+            highStandard, GatherActions.HasStatus(GatherActions.CollectorsStandard), 99);
+        var (aim, _) = CollectableRotation.Scores(state);
+        var charges = mission.Action == StellarAction.CollectorsStandard ? DutyActions.Charges(CosmicData.CollectorsStellarStandard) : 0;
+        Status = $"Collectable: {w.Collectability} of {aim} (score {Integrations.Cosmic.Score:N0}, {RankText()})";
+        if (DateTime.UtcNow - standardAt > TimeSpan.FromSeconds(2)
+            && StellarGathering.UseStellarStandard(charges, highStandard, w.Collectability, aim, w.Integrity, w.MeticulousGain, w.ScourGain))
+        {
+            standardAt = DateTime.UtcNow;
+            var used = DutyActions.Use(CosmicData.CollectorsStellarStandard);
+            DebugLog.Write("stellar", $"Collector's Stellar Standard at {w.Collectability} of {aim} ({charges} charges): {(used ? "used" : "didn't go off, " + DutyActions.Describe())}");
+            if (used) { Wait(0.8); return; }
+        }
+        var next = CollectableRotation.Next(state, GatherActions.ForCollectables(), collectableFull);
+        DebugLog.Write("stellar", $"collectable {w.ItemId}: {w.Collectability} (tiers {low}/{mid}/{high}), attempts {w.Integrity}/{w.MaxIntegrity}, GP {p.CurrentGp}, "
+                                  + $"high standard {highStandard}, score {Integrations.Cosmic.Score} -> {next}");
+        if (!GatherActions.Use(next, job)) GatherActions.Use(GatherAction.Collect, job);
+        Wait(0.6);
+    }
+
+    private static string RankText() => Integrations.Cosmic.Rank == Tier.None ? "no medal yet" : Integrations.Cosmic.Rank.ToString().ToLowerInvariant();
+
+    // ------------------------------------------------------------------ ending
+
+    /// <summary>Closes the gathering windows (waiting out an action under way), then ends with <paramref name="result"/>.</summary>
+    private void StartLeaving(Result result, string why)
+    {
+        travel.Cancel();
+        Vnav.Stop();
+        pending = result;
+        pendingReason = why;
+        deadline = DateTime.UtcNow.AddSeconds(10);
+        step = Step.Leave;
+        Status = result == Result.Report ? "Leaving the gathering point to report" : "Leaving the gathering point";
+        Leave();
+    }
+
+    private void Leave()
+    {
+        var open = Integrations.Cosmic.GatheringWindowOpen;
+        if ((open || Services.Condition[ConditionFlag.Gathering]) && DateTime.UtcNow < deadline)
+        {
+            Interact.Close("GatheringMasterpiece");
+            Interact.Close("Gathering");
+            Wait(0.5);
+            return;
+        }
+        if (open) DebugLog.Write("stellar", "a gathering window was still open after 10 s");
+        Finish(pending, pendingReason);
+    }
+
+    private void Fail(string why)
+    {
+        Failure = why;
+        DebugLog.Write("stellar", "failed: " + why);
+        if (Integrations.Cosmic.GatheringWindowOpen || Services.Condition[ConditionFlag.Gathering]) { StartLeaving(Result.Failed, why); return; }
+        Finish(Result.Failed, why);
+    }
+
+    private void Finish(Result result, string why)
+    {
+        travel.Cancel();
+        Vnav.Stop();
+        Outcome = result;
+        Reason = why;
+        step = Step.Done;
+        Status = result switch { Result.Report => "Reporting", Result.Abandon => "Giving the mission up", _ => why };
+    }
+
+    private void Wait(double seconds) => waitUntil = DateTime.UtcNow.AddSeconds(seconds);
+}

@@ -215,9 +215,23 @@ mission has reached gold this way, the plan counts it as gold from then on.
 
 ### Does it do gathering and fishing missions?
 
-Not their own missions yet: Miner, Botanist and Fisher only take part in two-class missions on Sinus Ardorum
-(an extra), gathering what the crafter makes the item from. Gathering missions with critical missions and red
-alerts come next, then fishing missions.
+Miner and Botanist take their own missions: limited gathering points, item counts, time attack, chains,
+Gatherer's Boon and collectables. Reduction and Tool Mastery missions come later; red alert missions are left
+out (they end in gold or nothing). Fisher only takes part in two-class missions on Sinus Ardorum (an extra) for
+now; its own missions come later.
+
+### How does it judge a gathering mission?
+
+Chain and boon missions are worked out from your GP, Perception and the actions you've learned: the plan says
+the score it expects against gold. Item counts, time attack and collectables have no score to work out ahead,
+so each is tried once and then judged by what your runs of it scored. A mission that misses gold twice in its
+last five runs drops down the list.
+
+### When does it hand a gathering mission in?
+
+As soon as it's gold; a time attack as soon as the items are in. With only a few seconds of the mission left it
+reports whatever medal it has, and it abandons the mission only when it's below bronze then. It reports only
+once the gathering window is closed and nothing else is under way.
 
 ## Custom Deliveries
 

@@ -44,7 +44,7 @@ internal sealed class CosmicPage : Page
                 yield break;
             }
             yield return new FooterAction("See the plan", Ui.Kind.Secondary, FontAwesomeIcon.ListUl, Go<PlanPage>,
-                Tooltip: "Which mission each crafter would take, what it pays an hour, and how long the goal takes.");
+                Tooltip: "Which mission each class would take, what it pays an hour, and how long the goal takes.");
             yield return new FooterAction("Start", Ui.Kind.Primary, FontAwesomeIcon.Play, () => startProblem = Loop.Start());
         }
     }
@@ -70,7 +70,7 @@ internal sealed class CosmicPage : Page
         var s = Ui.S;
         var w = MathF.Min(ImGui.GetContentRegionAvail().X, 760 * s);
         Ui.Heading("Cosmic Exploration", "Stellar missions on the planets. The loop takes the mission that brings the goal the most among those each ticked "
-                                         + "crafter reliably golds with its gear (silver when none does), crafts it and reports it, until the goal is met.");
+                                         + "class reliably golds with its gear (silver when none does), crafts or gathers it and reports it, until the goal is met.");
         ImGui.Dummy(new Vector2(0, 2 * s));
         OtherPluginsNotice.Draw(Plugin, w);
         if (startProblem != null && !Loop.Active)
@@ -166,7 +166,7 @@ internal sealed class CosmicPage : Page
 
         if (CosmicPlanner.ByClass(S.Goal)) { Ui.EndCard(); return; }
         ImGui.Dummy(new Vector2(0, 4 * s));
-        using (Ui.F.Strong.Push()) Ui.Text("Crafters");
+        using (Ui.F.Strong.Push()) Ui.Text("Classes");
         using (Ui.F.Small.Push()) Ui.Wrapped("The loop switches gearsets between the ticked ones, to whichever has the best mission on the board.", Palette.TextMuted);
         ImGui.Dummy(new Vector2(0, 2 * s));
         var start = ImGui.GetCursorScreenPos();
@@ -193,7 +193,7 @@ internal sealed class CosmicPage : Page
                 Config.Save();
             }
         }
-        // Gatherers and the fisher: two-class missions for now (Sinus Ardorum, with the crafter they pair with).
+        // Miner and Botanist: their own missions, and two-class ones. The fisher: two-class missions only for now.
         for (uint job = 16; job <= 18; job++)
         {
             var name = CosmicPlanner.JobName(job);
@@ -205,15 +205,19 @@ internal sealed class CosmicPage : Page
                 else S.Classes.Add(job);
                 Config.Save();
             }
-            Ui.Tooltip($"For now {name} takes two-class missions on Sinus Ardorum: it {(job == 18 ? "fishes" : "gathers")} the material and a crafter makes the item. "
-                       + $"Needs \"Two-class missions\" on under Extras and the crafter it pairs with ticked too. Its own missions come in a later version.");
+            Ui.Tooltip(job == 18
+                ? "For now Fisher only takes two-class missions on Sinus Ardorum: it fishes the material and a crafter makes the item. "
+                  + "Needs \"Two-class missions\" on under Extras and the crafter it pairs with ticked too. Fisher missions come next."
+                : $"{name} takes its own missions: it gathers in the mission's area until gold, then reports. With \"Two-class missions\" on under Extras "
+                  + "it takes those too on Sinus Ardorum, when the crafter it pairs with is ticked.");
         }
         ImGui.SetCursorScreenPos(start + new Vector2(0, y + 30 * s));
         ImGui.Dummy(new Vector2(inner, 0));
         ImGui.Dummy(new Vector2(0, 2 * s));
+        DrawSkippedKinds();
         var noEx = S.NoExMissions;
         if (Ui.Checkbox("Leave out EX and EX+ missions", ref noEx,
-                "Takes nothing above class A, even when EX or EX+ missions would reliably reach gold. Crafters that haven't opened class A yet take their own class as usual. "
+                "Takes nothing above class A, even when EX or EX+ missions would reliably reach gold. Classes that haven't opened class A yet take their own class as usual. "
                 + "Sinus Ardorum's two-class missions are all EX or EX+, so they're left out too."))
         {
             S.NoExMissions = noEx;
@@ -362,7 +366,8 @@ internal sealed class CosmicPage : Page
         using (Ui.F.Strong.Push()) Ui.Text("Classes");
         using (Ui.F.Small.Push())
             Ui.Wrapped("Tick the classes to raise and give each a weight: the highest goes first, classes of the same weight take turns, the one furthest behind first. "
-                       + "Miner, Botanist and Fisher get their tools upgraded when the research is there; their own missions come in a later version.", Palette.TextMuted);
+                       + "Miner and Botanist take their own missions. Fisher only gets its tool upgraded when the research is there: Fisher missions come next.", Palette.TextMuted);
+        DrawSkippedKinds();
         if (!CosmicResearch.Loaded)
             using (Ui.F.Small.Push()) Ui.Wrapped("Each class's tool and score show once you're on a Cosmic Exploration planet.", Palette.TextFaint);
         ImGui.Dummy(new Vector2(0, 4 * s));
@@ -495,6 +500,15 @@ internal sealed class CosmicPage : Page
 
     private static string Capital(string text) => text.Length == 0 ? text : char.ToUpperInvariant(text[0]) + text[1..];
 
+    /// <summary>The Miner and Botanist mission kinds the loop never takes, with why, in one small line.</summary>
+    private static void DrawSkippedKinds()
+    {
+        var reasons = new[] { GatherGoal.Reduction, GatherGoal.ToolMastery, GatherGoal.Critical }
+            .Select(g => g.SkipReason()).OfType<string>().Select(r => char.ToLowerInvariant(r[0]) + r[1..]);
+        using (Ui.F.Small.Push()) Ui.Wrapped("Miner and Botanist missions the loop leaves out: " + string.Join("; ", reasons) + ".", Palette.TextFaint);
+        ImGui.Dummy(new Vector2(0, 2 * Ui.S));
+    }
+
     // ------------------------------------------------------------------ extras
 
     /// <param name="Ready">Built in this version; the others say when they come.</param>
@@ -512,9 +526,9 @@ internal sealed class CosmicPage : Page
             "When Cosmocredits reach the 30,000 cap (within a mission's worth) and the shopping list is empty, buys the top crafter and gatherer materia, one of each in turn, until 5,000 are left. "
             + "Off, the loop keeps going and what's beyond the cap is lost.", true),
         new(CosmicExtra.CriticalMissions, "Critical missions",
-            "A red alert's missions, with big rewards. They come with gathering missions in the next version.", false),
+            "A red alert's missions, with big rewards. They come in a later version.", false),
         new(CosmicExtra.RedAlerts, "Red alerts",
-            "Going to a red alert's sites when one starts on the planet. Comes with gathering missions in the next version.", false),
+            "Going to a red alert's sites when one starts on the planet. Comes in a later version.", false),
         new(CosmicExtra.TwoClassMissions, "Two-class missions",
             "Sinus Ardorum missions where a miner, botanist or fisher gathers the material and a crafter makes the item, in rounds until gold. "
             + "Tick both: the gatherer and the crafter it pairs with.", true),

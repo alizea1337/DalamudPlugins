@@ -72,6 +72,26 @@ internal static unsafe class GatherActions
                    GatherAction.Gift2, GatherAction.Tidings, GatherAction.Bountiful, GatherAction.GivingLand }
             .Where(a => Learned(a, level)).ToDictionary(a => a, Cost);
 
+    /// <summary>Levels and GP costs of the collectable actions, for <see cref="CollectableRotation"/>.</summary>
+    public static CollectableActions ForCollectables() => new(
+        Level(GatherAction.Scour), Cost(GatherAction.Scour),
+        Level(GatherAction.Brazen), Cost(GatherAction.Brazen),
+        Level(GatherAction.Meticulous), Cost(GatherAction.Meticulous),
+        Level(GatherAction.Scrutiny), Cost(GatherAction.Scrutiny),
+        Level(GatherAction.SolidAge), Cost(GatherAction.SolidAge),
+        Level(GatherAction.Wise));
+
+    /// <summary>
+    /// The actions the mission-score planner weighs, learned at <paramref name="level"/>, with their GP cost: Solid Reason
+    /// / Ageless Words, the Gifts, and Wise to the World (no GP; <see cref="LearnedForSolver"/> leaves it out).
+    /// </summary>
+    public static Dictionary<GatherAction, int> LearnedForScore(int level)
+    {
+        var learned = new[] { GatherAction.SolidAge, GatherAction.Gift1, GatherAction.Gift2 }.Where(a => Learned(a, level)).ToDictionary(a => a, Cost);
+        if (Learned(GatherAction.Wise, level)) learned[GatherAction.Wise] = 0;
+        return learned;
+    }
+
     /// <summary>Bountiful's extra yield: 1 until Bountiful II's quest, then 1–3 by Gathering against the item's base.</summary>
     public static int BountifulBonus(int gathering, int baseGathering)
     {

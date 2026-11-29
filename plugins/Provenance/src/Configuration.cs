@@ -501,6 +501,13 @@ public sealed class CosmicSettings
     /// <summary>What runs of each mission came to (keyed by WKSMissionUnit row).</summary>
     public Dictionary<uint, Core.Cosmic.MissionRecord> Records { get; set; } = new();
 
+    /// <summary>Miners' and botanists' missions: gathering points found in mission areas the shipped routes don't cover (map marker row → point ids; their positions are learned with the order run's).</summary>
+    public Dictionary<uint, List<uint>> MarkerPoints { get; set; } = new();
+    /// <summary>Attempts a mission's gathering point last opened with, per class (16, 17), for the score estimate.</summary>
+    public Dictionary<uint, int> GatherAttempts { get; set; } = new();
+    /// <summary>The boon chance last seen on a mission's gathering points, without the Gifts (WKSMissionUnit row → percent).</summary>
+    public Dictionary<uint, int> BoonSeen { get; set; } = new();
+
     /// <summary>For the tool and class score goals: how much each class matters (ClassJob row → weight; higher goes first).</summary>
     public Dictionary<uint, int> Weights { get; set; } = new();
     /// <summary>For the tool goal: the stage to raise the tools to (0 the first prototype … 19 the final tool).</summary>

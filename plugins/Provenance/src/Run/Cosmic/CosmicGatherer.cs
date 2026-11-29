@@ -7,6 +7,7 @@ using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.ClientState.Objects.Types;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using Provenance.Core.Cosmic;
+using Provenance.Core.Gathering;
 using Provenance.Integrations;
 using Provenance.Core.Fishing;
 using Provenance.Integrations.Fishing;
@@ -39,6 +40,8 @@ internal sealed unsafe class CosmicGatherer
     private int searches;
     private int stand;
     private Angler? angler;
+    /// <summary>At a point with no gathering window showing since then (null: a window is there).</summary>
+    private DateTime? noWindowSince;
     /// <summary>Stopped while fishing: the rod still has to come in (see <see cref="WindDown"/>).</summary>
     private bool windingDown;
     private DateTime windDownUntil;
@@ -62,6 +65,7 @@ internal sealed unsafe class CosmicGatherer
         Failure = null;
         windingDown = false;
         visited.Clear();
+        noWindowSince = null;
         searches = 0;
         stand = 0;
         if (Have >= wanted) { step = Step.Done; return; }
@@ -185,16 +189,36 @@ internal sealed unsafe class CosmicGatherer
 
     private void Gathering()
     {
+        // A collectable window instead of the plain one (the item came up as a collectable): collect it as it is.
+        if (CollectableWindow.Open() is { } masterpiece)
+        {
+            noWindowSince = null;
+            if (masterpiece.Integrity > 0) GatherActions.Use(GatherAction.Collect, GameState.CurrentJob);
+            Wait(0.8);
+            return;
+        }
         var window = GatheringWindow.Open();
         if (window == null)
         {
-            // The point is spent (or closed): the next one, unless that's enough.
-            if (Services.Condition[ConditionFlag.Gathering]) { Wait(0.3); return; }
+            // The point is spent (or closed): the next one, unless that's enough. Still at the point with no window
+            // there (another window on top): a moment, then close what's open and move on, rather than wait for ever.
+            if (Services.Condition[ConditionFlag.Gathering])
+            {
+                noWindowSince ??= DateTime.UtcNow;
+                var waited = (DateTime.UtcNow - noWindowSince.Value).TotalSeconds;
+                if (waited < 6) { Wait(0.3); return; }
+                Interact.Close("GatheringMasterpiece");
+                Interact.Close("Gathering");
+                if (waited < 12) { Wait(0.5); return; }
+                Services.Log.Debug("Two-class gathering: no gathering window for 12 s at a point; moving on");
+            }
+            noWindowSince = null;
             if (node != null) visited.Add(node.GameObjectId);
             step = Step.FindNode;
             Wait(0.5);
             return;
         }
+        noWindowSince = null;
         if (Have >= wanted) { Interact.Close("Gathering"); Done(); return; }
         if (Services.Condition[ConditionFlag.ExecutingGatheringAction]) { Wait(0.2); return; }
         var slot = window.Slots().FirstOrDefault(s => s.ItemId == item);

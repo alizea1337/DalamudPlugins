@@ -10,13 +10,13 @@ using Provenance.UI.Theme;
 
 namespace Provenance.UI.Pages;
 
-/// <summary>The Cosmic Exploration plan: per ticked crafter, the mission it takes and why, the pace, and the food suggestion.</summary>
+/// <summary>The Cosmic Exploration plan: per ticked class, the mission it takes and why, the pace, and the food suggestion.</summary>
 internal sealed partial class PlanPage
 {
     private readonly HashSet<uint> openSkipped = new();
 
-    /// <summary>Shown when crafters are ticked for Cosmic Exploration and the order is empty, or while the loop runs.</summary>
-    private bool ShowsCosmic => Config.Cosmic.Classes.Any(c => c is >= 8 and <= 15) && (Config.Order.IsEmpty || Plugin.CosmicLoop.Active);
+    /// <summary>Shown when crafters, miners or botanists are ticked for Cosmic Exploration and the order is empty, or while the loop runs.</summary>
+    private bool ShowsCosmic => Config.Cosmic.Classes.Any(c => c is >= 8 and <= 17) && (Config.Order.IsEmpty || Plugin.CosmicLoop.Active);
 
     /// <summary>The page is the Cosmic plan (no order): the action bar starts and clears that instead of the order.</summary>
     private bool CosmicMode => ShowsCosmic && Config.Order.IsEmpty;
@@ -35,7 +35,7 @@ internal sealed partial class PlanPage
             if (plan.AllDone) return ("Cosmic Exploration: every ticked class is at the goal", Palette.Accent);
             return plan.Best is { Ranking.Best: { } } best
                 ? ($"Cosmic Exploration: about {plan.CreditsPerHour:N0} {Unit(Config.Cosmic.Goal)} an hour with {CosmicPlanner.JobName(best.ClassJob)}", Palette.Accent)
-                : ("Cosmic Exploration: no crafter has a mission it can do yet", Palette.Warn);
+                : ("Cosmic Exploration: no class has a mission it can do yet", Palette.Warn);
         }
     }
 
@@ -62,7 +62,7 @@ internal sealed partial class PlanPage
                     cosmicStartProblem = loop.Start();
                     if (cosmicStartProblem == null) Go<CosmicPage>();
                 },
-                Tooltip: "Starts the Cosmic Exploration loop with this plan: the missions each crafter reliably golds, until the goal is met.");
+                Tooltip: "Starts the Cosmic Exploration loop with this plan: the missions each class reliably golds, until the goal is met.");
         }
     }
 
@@ -120,7 +120,7 @@ internal sealed partial class PlanPage
             using (Ui.F.Small.Push())
                 Ui.Wrapped("Estimates until the missions have been done a few times; after that they go by what runs of them paid and took.", Palette.TextFaint);
         }
-        else Ui.Wrapped("No ticked crafter has a mission it can do yet; see below.", Palette.TextMuted);
+        else Ui.Wrapped("No ticked class has a mission it can do yet; see below.", Palette.TextMuted);
         if (!plan.RanksKnown)
             using (Ui.F.Small.Push())
                 Ui.Wrapped("Which mission classes you've opened is read once you're on a planet; until then it goes by level.", Palette.TextFaint);
@@ -229,7 +229,7 @@ internal sealed partial class PlanPage
         ImGui.BeginGroup();
         var textW = Ui.CardInnerWidth - size - 18 * s;
         using (Ui.F.Strong.Push()) Ui.Text("Working out the best missions");
-        Ui.Wrapped($"Provenance works out how each mission crafts with your crafters' gear. The best it finds within {CosmicPlanner.ThinkSeconds} seconds is used, "
+        Ui.Wrapped($"Provenance works out how each mission goes with your classes' gear. The best it finds within {CosmicPlanner.ThinkSeconds} seconds is used, "
                    + "and the plan stays as it is after that.", Palette.TextMuted, textW);
         ImGui.Dummy(new Vector2(0, 2 * s));
         var fraction = plan.Total == 0 ? 0f : (float)plan.Judged / plan.Total;

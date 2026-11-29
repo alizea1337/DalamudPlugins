@@ -905,40 +905,8 @@ internal sealed unsafe class Gatherer
 
     private GatherSolverInput SolverInput(GatherSlot slot, GatheringWindow window, bool timedNode)
     {
-        var p = Services.Objects.LocalPlayer!;
-        var job = GameState.CurrentJob;
-        var level = GameState.JobLevel(job);
-        var stats = GameState.LiveStats(Discipline.Land);
         var glvl = (int)(Catalog.GatherPoints(slot.ItemId).FirstOrDefault()?.GatheringItemLevel ?? 0);
-        var (baseGathering, basePerception) = Catalog.Gather.BaseStats(glvl);
-        var bountiful = GatherActions.BountifulBonus(stats[0], baseGathering);
-        var active = new HashSet<GatherAction>();
-        foreach (var a in new[] { GatherAction.TwelvesBounty, GatherAction.Bountiful, GatherAction.Yield1, GatherAction.Yield2, GatherAction.GivingLand,
-                     GatherAction.Gift1, GatherAction.Gift2, GatherAction.Tidings })
-            if (GatherActions.HasStatus(GatherActions.Status(a))) active.Add(a);
-        var bountifulOn = GatherActions.HasStatus(GatherActions.BountifulIIStatus) || active.Contains(GatherAction.Bountiful);
-        if (bountifulOn) active.Add(GatherAction.Bountiful);
-        return new GatherSolverInput
-        {
-            PlayerLevel = level,
-            MaxGp = (int)p.MaxGp,
-            Gp = (int)p.CurrentGp,
-            MaxIntegrity = window.MaxIntegrity,
-            Integrity = window.Integrity,
-            Yield = slot.Yield - (bountifulOn ? bountiful : 0) + (slot.GivingLand ? 20 : 0) - (slot.Bonus ? 1 : 0),
-            BoonChance = Math.Max(0, slot.BoonChance),
-            BaseBoonChance = slot.BoonChance > 0 ? GatherActions.BaseBoonChance(stats[1], basePerception) : 0,
-            BoonYield = active.Contains(GatherAction.Tidings) ? 2 : 1,
-            BountifulYield = bountiful,
-            IsCrystal = Items.IsCrystal(slot.ItemId),
-            IsRare = slot.Rare,
-            RegularNode = !timedNode,
-            GpRegenPerHit = level >= 80 ? 6 : 5,
-            GpRegenPerTick = level >= 83 ? 8 : level >= 80 ? 7 : 6,
-            GivingLandCooldown = GatherActions.GivingLandCooldown(job),
-            Learned = GatherActions.LearnedForSolver(level),
-            Active = active,
-        };
+        return NodeInput.For(slot, window, timedNode, Catalog.Gather.BaseStats(glvl), Items.IsCrystal(slot.ItemId));
     }
 
     private void WorkCollectable(CollectableWindow w)
@@ -955,14 +923,7 @@ internal sealed unsafe class Gatherer
             low, mid, high, (int)p.CurrentGp, level,
             GatherActions.HasStatus(GatherActions.EurekaMoment), GatherActions.HasStatus(GatherActions.Status(GatherAction.Scrutiny)),
             GatherActions.HasStatus(GatherActions.CollectorsHighStandard), GatherActions.HasStatus(GatherActions.CollectorsStandard), itemsLeft);
-        var acts = new CollectableActions(
-            GatherActions.Level(GatherAction.Scour), GatherActions.Cost(GatherAction.Scour),
-            GatherActions.Level(GatherAction.Brazen), GatherActions.Cost(GatherAction.Brazen),
-            GatherActions.Level(GatherAction.Meticulous), GatherActions.Cost(GatherAction.Meticulous),
-            GatherActions.Level(GatherAction.Scrutiny), GatherActions.Cost(GatherAction.Scrutiny),
-            GatherActions.Level(GatherAction.SolidAge), GatherActions.Cost(GatherAction.SolidAge),
-            GatherActions.Level(GatherAction.Wise));
-        var next = CollectableRotation.Next(state, acts, collectableFull);
+        var next = CollectableRotation.Next(state, GatherActions.ForCollectables(), collectableFull);
         Status = $"Collectable {Catalog.ItemName(w.ItemId)}: {w.Collectability}";
         if (!GatherActions.Use(next, job)) GatherActions.Use(GatherAction.Collect, job);
         Wait(0.6);

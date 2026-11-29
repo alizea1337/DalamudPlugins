@@ -1,0 +1,224 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
+using Provenance.Core.Gathering;
+
+namespace Provenance.Core.Cosmic;
+
+/// <summary>What a miner's or botanist's own mission does next.</summary>
+public enum StellarVerdict : byte
+{
+    KeepGathering,
+    Report,
+    Abandon,
+}
+
+/// <summary>A gatherer's mission as the stop rules see it, live from the game.</summary>
+public sealed record StellarState
+{
+    public GatherGoal Goal { get; init; }
+    /// <summary>The tier the mission has reached so far (the game's own).</summary>
+    public Tier Rank { get; init; }
+    /// <summary>Seconds the mission still has; null when that isn't known (no time limit read).</summary>
+    public double? SecondsLeft { get; init; }
+    /// <summary>Gathering points opened so far, and how many the mission allows (0: no limit).</summary>
+    public int Visits { get; init; }
+    public int MaxVisits { get; init; }
+    /// <summary>No gathering point is left to open (the route went round without one opening).</summary>
+    public bool NoPointsLeft { get; init; }
+}
+
+/// <summary>One slot of the gathering window, as the slot choice sees it.</summary>
+public readonly record struct MissionSlot(int Index, uint ItemId, int BoonChance, bool Collectable);
+
+/// <summary>
+/// The rules of a miner's or botanist's own stellar mission (pure): when to stop and report or give it up, which slot
+/// to gather for the kind of mission, when Collector's Stellar Standard is worth a charge, and what has to be clear
+/// before a mission can be reported or abandoned.
+/// </summary>
+public static class StellarGathering
+{
+    /// <summary>Gathering stops with this much of the mission's time left, so the report still goes in.</summary>
+    public const double ReportMarginSeconds = 15;
+
+    /// <summary>Gathering points a limited-points mission allows (ICE's measurement; the game doesn't say).</summary>
+    public const int LimitedPointsVisits = 8;
+
+    /// <summary>The visits a mission allows: limited points <see cref="LimitedPointsVisits"/>, every other kind no limit (0).</summary>
+    public static int MaxVisits(GatherGoal goal) => goal == GatherGoal.LimitedPoints ? LimitedPointsVisits : 0;
+
+    /// <summary>
+    /// The stop rules agreed for gatherers' missions: report as soon as it's gold; a time attack the moment the items are
+    /// in (the game shows bronze then); with the time nearly up, or the gathering points spent, report whatever it
+    /// reached, or abandon it below bronze. Otherwise keep gathering.
+    /// </summary>
+    public static (StellarVerdict Verdict, string Reason) Decide(StellarState s)
+    {
+        if (s.Rank == Tier.Gold) return (StellarVerdict.Report, "gold reached");
+        if (s.Goal == GatherGoal.TimeAttack && s.Rank >= Tier.Bronze) return (StellarVerdict.Report, "the items are in");
+        string? end = null;
+        if (s.SecondsLeft is { } left && left <= ReportMarginSeconds) end = $"only {Math.Max(0, left):0} seconds left";
+        else if (s.MaxVisits > 0 && s.Visits >= s.MaxVisits) end = $"all {s.MaxVisits} gathering points used";
+        else if (s.NoPointsLeft) end = "no gathering point is left to open";
+        if (end == null) return (StellarVerdict.KeepGathering, "");
+        return s.Rank >= Tier.Bronze
+            ? (StellarVerdict.Report, $"{end}, reporting {s.Rank.ToString().ToLowerInvariant()}")
+            : (StellarVerdict.Abandon, $"{end}, below bronze");
+    }
+
+    /// <summary>
+    /// The items worth gathering, best first: those the objective still needs (most missing first), then, except for a
+    /// time attack (only the items count there), every other item it scores or names.
+    /// </summary>
+    /// <param name="have">How many of an item are at hand (bags and Cosmopouch).</param>
+    public static List<uint> Wanted(CosmicMission mission, Func<uint, int> have)
+    {
+        var list = new List<uint>();
+        var targets = mission.Objective?.Targets ?? mission.Targets;
+        foreach (var t in targets.Where(t => have(t.ItemId) < t.Count).OrderByDescending(t => t.Count - have(t.ItemId)))
+            if (!list.Contains(t.ItemId)) list.Add(t.ItemId);
+        if (mission.Goal == GatherGoal.TimeAttack) return list;
+        foreach (var id in mission.ScoredItems.Concat(targets.Select(t => t.ItemId)))
+            if (!list.Contains(id)) list.Add(id);
+        return list;
+    }
+
+    /// <summary>
+    /// The slot to gather for the mission's kind, or -1 to leave the point: collectables take the collectable slot of a
+    /// wanted item; item counts and time attack the wanted items in order; chains any item (wanted ones first); boons the
+    /// slot with the best boon chance. With nothing named (<paramref name="wanted"/> empty) any plain slot does, except
+    /// for a time attack, whose items are all in by then.
+    /// </summary>
+    public static int PickSlot(GatherGoal goal, IReadOnlyList<MissionSlot> slots, IReadOnlyList<uint> wanted)
+    {
+        int Rank(MissionSlot s)
+        {
+            var i = -1;
+            for (var k = 0; k < wanted.Count; k++)
+                if (wanted[k] == s.ItemId) { i = k; break; }
+            return i;
+        }
+        MissionSlot? First(Func<MissionSlot, bool> which)
+        {
+            MissionSlot? best = null;
+            foreach (var s in slots)
+            {
+                if (!which(s)) continue;
+                var r = Rank(s);
+                if (wanted.Count > 0 && r < 0) continue;
+                if (best is not { } b || r < Rank(b)) best = s;
+            }
+            return best;
+        }
+        switch (goal)
+        {
+            case GatherGoal.Collectables:
+                return First(s => s.Collectable)?.Index ?? -1;
+            case GatherGoal.CollectablesAndItems:
+                return (First(s => s.Collectable) ?? First(s => !s.Collectable))?.Index ?? -1;
+            case GatherGoal.TimeAttack:
+                return wanted.Count == 0 ? -1 : First(s => !s.Collectable)?.Index ?? -1;
+            case GatherGoal.LimitedPoints:
+            case GatherGoal.Items:
+                return First(s => !s.Collectable)?.Index ?? -1;
+            case GatherGoal.Chains:
+            case GatherGoal.Boons:
+            case GatherGoal.ChainsAndBoons:
+            {
+                var plain = slots.Where(s => !s.Collectable).ToList();
+                if (plain.Count == 0) return -1;
+                if (goal == GatherGoal.Chains)
+                    return (plain.Where(s => Rank(s) >= 0).OrderBy(Rank).Cast<MissionSlot?>().FirstOrDefault() ?? plain[0]).Index;
+                // Boons score: the best chance, a wanted item on a tie.
+                return plain.OrderByDescending(s => s.BoonChance).ThenBy(s => Rank(s) < 0 ? int.MaxValue : Rank(s)).First().Index;
+            }
+            default:
+                return -1;
+        }
+    }
+
+    /// <summary>
+    /// Collector's Stellar Standard (the next Brazen reaches the most collectability) is worth one of its charges: it isn't
+    /// on already, the collectable is short of the top tier and one Meticulous or Scour won't get it there, and there's
+    /// an attempt left after the Brazen to collect it.
+    /// </summary>
+    public static bool UseStellarStandard(int charges, bool highStandardOn, int collectability, int target, int integrity, int meticulousGain, int scourGain)
+        => charges > 0 && !highStandardOn && target > 0 && collectability < target && integrity > 1
+           && collectability + Math.Max(meticulousGain, scourGain) < target;
+
+    /// <summary>Why the mission can't be reported right now, or null when it can.</summary>
+    /// <param name="windowOpen">A gathering window ("Gathering", "GatheringMasterpiece") is open.</param>
+    /// <param name="busy">Gathering, casting, mid-action or in an event.</param>
+    /// <param name="sceneBusy">The game is between event-script steps.</param>
+    public static string? ReportBlocker(bool windowOpen, bool busy, bool sceneBusy, Tier rank)
+        => AbandonBlocker(windowOpen, busy, sceneBusy) ?? (rank < Tier.Bronze ? "it's below bronze" : null);
+
+    /// <summary>Why the mission can't be abandoned right now, or null when it can.</summary>
+    public static string? AbandonBlocker(bool windowOpen, bool busy, bool sceneBusy)
+        => windowOpen ? "a gathering window is open"
+            : busy ? "the character is busy (gathering, casting or talking)"
+            : sceneBusy ? "the game is in the middle of something"
+            : null;
+
+    /// <summary>
+    /// The gathering item level of a mission's items by its class, for the boon chance before a run has seen one: their
+    /// points don't name them (D 10, C 50, B 560, A 690, EX 700, EX+ 730, as the GatheringItem rows of the Sinus Ardorum
+    /// items show).
+    /// </summary>
+    public static int GatheringItemLevel(MissionRank rank) => rank switch
+    {
+        MissionRank.D => 10,
+        MissionRank.C => 50,
+        MissionRank.B => 560,
+        MissionRank.A => 690,
+        MissionRank.EX => 700,
+        _ => 730,
+    };
+
+    /// <summary>
+    /// Seconds a mission has left from the game's end time and the server's clock, or null when that can't be the
+    /// mission's (none, or further off than its time limit).
+    /// </summary>
+    public static double? SecondsLeft(long endTimestamp, long serverNow, int timeLimitSeconds)
+    {
+        if (endTimestamp <= 0 || serverNow <= 0) return null;
+        var left = endTimestamp - serverNow;
+        if (left < -5 || timeLimitSeconds > 0 && left > timeLimitSeconds + 30) return null;
+        return Math.Max(0, left);
+    }
+}
+
+/// <summary>
+/// The gathering points of a mission area and which of them are done this round: the next one is the first of the
+/// shortest way through those left (<see cref="NodeTour"/>); once all are done a new round starts.
+/// </summary>
+public sealed class MissionRoute
+{
+    private readonly IReadOnlyList<Vector3> points;
+    private readonly HashSet<int> done = new();
+
+    public MissionRoute(IReadOnlyList<Vector3> points) => this.points = points;
+
+    public int Count => points.Count;
+    /// <summary>Rounds started after the first.</summary>
+    public int Rounds { get; private set; }
+    public bool IsDone(int i) => done.Contains(i);
+    public void Done(int i) => done.Add(i);
+
+    /// <summary>The next point to go to from <paramref name="from"/>, or -1 when every one is done this round.</summary>
+    public int Next(Vector3 from)
+    {
+        var order = NodeTour.Order(from, points, done);
+        return order.Length > 0 ? order[0] : -1;
+    }
+
+    /// <summary>The points left in the order they'd be visited (for the debug log).</summary>
+    public int[] Order(Vector3 from) => NodeTour.Order(from, points, done);
+
+    public void NewRound()
+    {
+        done.Clear();
+        Rounds++;
+    }
+}

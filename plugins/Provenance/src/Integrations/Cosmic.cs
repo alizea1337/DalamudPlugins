@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Dalamud.Game.ClientState.Conditions;
 using ECommons.UIHelpers.AddonMasterImplementations;
 using FFXIVClientStructs.FFXIV.Client.Game;
+using FFXIVClientStructs.FFXIV.Client.Game.UI;
 using FFXIVClientStructs.FFXIV.Client.Game.WKS;
 using Provenance.Core.Cosmic;
 
@@ -50,6 +52,64 @@ internal static unsafe class Cosmic
         _ => Tier.None,
     };
 
+    /// <summary>The mission under way failed (its time ran out below bronze, as the game counts it).</summary>
+    public static bool Failed => Manager != null && (int)Manager->State.CurrentMission.Rank == 4;
+
+    /// <summary>The mission's collected counters (what they count isn't known yet: logged for the first runs).</summary>
+    public static (int Total, int Individual) Collected
+        => Manager == null ? (0, 0) : (Manager->State.CurrentMission.CollectedTotal, Manager->State.CurrentMission.CollectedIndividual);
+
+    /// <summary>
+    /// Seconds the mission under way has left by the game's own clock: the end time of its timer in the planet's
+    /// content director (where ICE reads it too, checked against the installed FFXIVClientStructs) against the server
+    /// time. Null when it can't be read or doesn't fit the mission's time limit; the run then counts from when it took it.
+    /// </summary>
+    public static double? GameSecondsLeft(int timeLimitSeconds)
+    {
+        var ui = UIState.Instance();
+        if (ui == null || ActiveMission == 0) return null;
+        var director = ui->MassivePcContentTodo.Director;
+        if (director == null) return null;
+        var sets = director->MassivePcContentTodos;
+        if (sets.Length < 2) return null;
+        var todos = sets[1];
+        var count = todos.LongCount;
+        if (count <= 0 || count > 16) return null;
+        var now = FFXIVClientStructs.FFXIV.Client.System.Framework.Framework.GetServerTime();
+        // The mission's timer is the second entry of the second set; any other enabled one with an end time will do.
+        for (var pass = 0; pass < 2; pass++)
+            for (long i = 0; i < count; i++)
+            {
+                if (pass == 0 && i != 1 || pass == 1 && i == 1) continue;
+                ref var t = ref todos[i];
+                if (!t.Enabled || t.EndTimestamp <= 0) continue;
+                if (Core.Cosmic.StellarGathering.SecondsLeft(t.EndTimestamp, now, timeLimitSeconds) is { } left) return left;
+            }
+        return null;
+    }
+
+    /// <summary>The gathering windows are open ("Gathering", "GatheringMasterpiece").</summary>
+    public static bool GatheringWindowOpen => Interact.IsOpen("Gathering") || Interact.IsOpen("GatheringMasterpiece");
+
+    /// <summary>Gathering, casting, mid-action, in an event or a cutscene, or between areas.</summary>
+    public static bool Busy
+    {
+        get
+        {
+            var c = Services.Condition;
+            return c[ConditionFlag.Gathering] || c[ConditionFlag.ExecutingGatheringAction] || c[ConditionFlag.Casting] || c[ConditionFlag.ExecutingCraftingAction]
+                   || c[ConditionFlag.OccupiedInEvent] || c[ConditionFlag.OccupiedInQuestEvent] || c[ConditionFlag.OccupiedInCutSceneEvent] || c[ConditionFlag.BetweenAreas];
+        }
+    }
+
+    /// <summary>Why the mission can't be reported now (a window open, busy, the game mid-scene, below bronze), or null.</summary>
+    public static string? ReportBlocker()
+        => Core.Cosmic.StellarGathering.ReportBlocker(GatheringWindowOpen, Busy, DeliveryWindow.SceneBusy, Rank);
+
+    /// <summary>Why the mission can't be abandoned now, or null.</summary>
+    public static string? AbandonBlocker()
+        => Core.Cosmic.StellarGathering.AbandonBlocker(GatheringWindowOpen, Busy, DeliveryWindow.SceneBusy);
+
     public static bool Completed(uint mission) => Manager != null && Manager->IsMissionCompleted(mission);
     public static bool Golded(uint mission) => Manager != null && Manager->IsMissionGolded(mission);
 
@@ -62,16 +122,18 @@ internal static unsafe class Cosmic
         return true;
     }
 
+    /// <summary>Reports the mission under way; false (nothing sent) while <see cref="ReportBlocker"/> says why not.</summary>
     public static bool Report()
     {
-        if (Manager == null || Manager->MissionModule == null) return false;
+        if (Manager == null || Manager->MissionModule == null || ReportBlocker() != null) return false;
         Manager->MissionModule->ReportMission();
         return true;
     }
 
+    /// <summary>Abandons the mission under way; false (nothing sent) while <see cref="AbandonBlocker"/> says why not.</summary>
     public static bool Abandon()
     {
-        if (Manager == null || Manager->MissionModule == null) return false;
+        if (Manager == null || Manager->MissionModule == null || AbandonBlocker() != null) return false;
         Manager->MissionModule->AbandonMission();
         return true;
     }
