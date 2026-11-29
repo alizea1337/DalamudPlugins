@@ -217,17 +217,26 @@ mission has reached gold this way, the plan counts it as gold from then on.
 
 Miner and Botanist take their own missions: limited gathering points, item counts, time attack, chains,
 Gatherer's Boon and collectables. Reduction and Tool Mastery missions come later; red alert missions are left
-out (they end in gold or nothing). Fisher only takes part in two-class missions on Sinus Ardorum (an extra) for
-now; its own missions come later.
+out (they end in gold or nothing).
+
+Fisher takes its own missions too: a variety of fish, the fish asked for or so many fish as quickly as possible,
+a variety of fish with limited bait, the largest fish, collectables, size, and number and size. It fishes at the
+mission's fishing hole from a recorded place to stand, with the mission's bait, and hooks only the fish that
+still count. It reports as soon as the mission is gold (a quick one as soon as its fish are in); when time is
+nearly up or the limited bait runs out it reports whatever medal it has, and abandons it only below bronze.
+Missions whose fish aren't in Provenance's fish data are left out, and so are Fisher's Tool Mastery and red
+alert missions. Miner, Botanist and Fisher also take part in two-class missions on Sinus Ardorum (an extra).
 
 ### How does it judge a gathering mission?
 
 Chain and boon missions are worked out from your GP, Perception and the actions you've learned: the plan says
 the score it expects against gold. Item counts, time attack and collectables have no score to work out ahead,
-so each is tried once and then judged by what your runs of it scored. A mission that misses gold twice in its
+so each is tried once and then judged by what your runs of it scored, and so is every Fisher mission (the fish
+data has no bite times to work a score out from). A mission that misses gold twice in its
 last five runs drops down the list, judged by the best medal those runs reached. One that didn't even reach
 bronze is left out, and tried again an hour after its last miss (better gear may get it there). Runs that
-stopped because of a problem on Provenance's side, such as a gathering point it couldn't get to, aren't counted.
+stopped because of a problem on Provenance's side, such as a gathering point or a place to stand it couldn't get
+to, aren't counted.
 
 ### When does it hand a gathering mission in?
 

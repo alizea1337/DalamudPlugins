@@ -95,9 +95,9 @@ keeps it from sliding things around.
   or teleport to your house or apartment (Settings).
 - **Security**: advanced unstuck, refusing trade requests, and limits for a run (gil, time,
   knock-outs, free inventory slots).
-- **Cosmic Exploration** (*Expeditions*): a loop of stellar missions with your crafters, Miner and Botanist,
-  on the planet you pick. It takes the best-paying mission each ticked class reliably golds with its gearset
-  (silver when none does), crafts it with a Raphael rotation or gathers it, reports it, and goes on until the
+- **Cosmic Exploration** (*Expeditions*): a loop of stellar missions with your crafters, Miner, Botanist and
+  Fisher, on the planet you pick. It takes the best-paying mission each ticked class reliably golds with its gearset
+  (silver when none does), crafts it with a Raphael rotation, gathers it or fishes it, reports it, and goes on until the
   goal: a number of
   Cosmocredits, a shopping list from the Cosmocredit trader (bought when the credits are there), or until
   stopped, with an optional time limit. The Plan page shows which mission each class takes, Cosmocredits
@@ -113,14 +113,25 @@ keeps it from sliding things around.
     gold (a time attack as soon as the items are in), reports whatever medal it has when time is nearly up,
     and abandons it only below bronze. Chain and boon missions are judged from your GP and Perception; the
     others are tried once, then judged by what your runs scored. Reduction, Tool Mastery and red alert
-    missions are left out; Fisher missions come later.
+    missions are left out.
+  - Fisher missions: a variety of fish, the fish asked for or so many fish as quickly as possible, a variety
+    of fish with limited bait, the largest fish (with limited bait or within the time limit), collectables
+    (with limited bait or within the time limit), size, and number and size. The loop flies to the mission's
+    fishing hole, steps onto one of its recorded places to stand (the one that worked last time first),
+    faces the water and fishes with the mission's bait, hooking only the fish that still count (on a variety
+    mission, kinds not caught yet; on "so many fish", whatever bites). Collect is on for collectables,
+    Patience for the size missions, and Stellar Hookset and Multihook go on the mission's fish when the
+    mission lends them. Wary fish, or a place the line can't be cast from, move it to another place to stand.
+    It reports as soon as the mission is gold (a quick one as soon as its fish are in), reports whatever
+    medal it has when time is nearly up or the limited bait runs out, and abandons it only below bronze.
+    Fisher missions are tried once, then judged by what your runs scored. Missions whose fish aren't in
+    Provenance's fish data, Tool Mastery and red alert missions are left out.
   - *Cosmic tools*: raises the ticked classes' cosmic tools to the stage you pick. Each class gets a weight:
     the highest goes first, classes of the same weight take turns. Missions are picked by the research they
     pay that the next tool still needs (silver ones too, when they pay more of it), and the loop flies to
     whichever open planet's missions pay it most. As soon as a tool has the research, the loop upgrades it at
     Researchingway; the new tool only goes on when it beats the main hand in the class's gearset (research
-    comes in either way). Miner and Botanist work through their own missions; Fisher gets its tool upgraded
-    too, but its own missions come later.
+    comes in either way). Miner, Botanist and Fisher work through their own missions.
   - *Class score*: raises the ticked classes' cosmic class score to a target (500,000 earns a class its
     title), on the missions that bring the most score an hour.
   - For Cosmocredits, missions of class A and up that keep the gold count going count with its bonus.
@@ -292,7 +303,7 @@ targeted NPC or object end (`/prov landing remove` forgets it, `/prov landing li
 | M6 | Monster drops with a basic combo on a job you choose, chocobo companion (done) |
 | Scrips | Buying books and materials at scrip exchanges, earning scrips with collectables (done) |
 | Fishing | Rod fishing and spearfishing of its own, ported from AutoHook and GatherBuddy Reborn (done; since 0.8) |
-| Cosmic Exploration | Crafting missions (done; since 0.18), two-class missions and Cosmic Fortunes (done; since 0.19), Miner and Botanist missions (new; still being tested), then critical missions and red alerts, then fishing missions, then Master missions and token shopping, and orders buying cosmic items; cosmic tools and class score for the crafters (done; since 0.26), for Miner and Botanist (new), the fisher's with its own missions; later Artifact Search, class levels and mech ops |
+| Cosmic Exploration | Crafting missions (done; since 0.18), two-class missions and Cosmic Fortunes (done; since 0.19), Miner and Botanist missions (new; still being tested), Fisher missions (new; still being tested), then critical missions and red alerts, then Master missions and token shopping, and orders buying cosmic items; cosmic tools and class score for the crafters (done; since 0.26), for Miner, Botanist and Fisher (new); later Artifact Search, class levels and mech ops |
 | Custom Deliveries | The page with the week and every client (done; since 0.20), the run for crafted and gathered requests (done; since 0.21), then fish and spearfishing requests, a shopping list for scrips at the cap and a trip after the run; later making items ahead and a Levelling goal |
 | Tribes | The page and the run for the crafter and gatherer societies' dailies (done; since 0.22), the battle societies' dailies and the Ixal's dailies with a fight or a password (new; still being tested), then rank quests and the intersocietal quests by button, then a shopping list for the society shops |
 

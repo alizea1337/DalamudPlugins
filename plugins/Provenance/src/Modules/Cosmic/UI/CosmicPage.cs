@@ -68,7 +68,7 @@ internal sealed class CosmicPage : Page
             yield return new FooterAction("Keep going", Ui.Kind.Secondary, FontAwesomeIcon.Play, loop.Resume, Tooltip: "Never mind the pause.");
         else
             yield return new FooterAction("Pause", Ui.Kind.Secondary, FontAwesomeIcon.Pause, loop.Pause,
-                Tooltip: "Pauses after the item being crafted, otherwise right away (a trip, buying, fortunes or gathering stop where they are). "
+                Tooltip: "Pauses after the item being crafted, otherwise right away (a trip, buying, fortunes or gathering stop where they are; fishing reels in). "
                          + "A mission's own time limit keeps running meanwhile.");
     }
 
@@ -77,7 +77,7 @@ internal sealed class CosmicPage : Page
         var s = Ui.S;
         var w = MathF.Min(ImGui.GetContentRegionAvail().X, 760 * s);
         Ui.Heading("Cosmic Exploration", "Stellar missions on the planets. The loop takes the mission that brings the goal the most among those each ticked "
-                                         + "class reliably golds with its gear (silver when none does), crafts or gathers it and reports it, until the goal is met.");
+                                         + "class reliably golds with its gear (silver when none does), crafts, gathers or fishes it and reports it, until the goal is met.");
         ImGui.Dummy(new Vector2(0, 2 * s));
         OtherPluginsNotice.Draw(Context, w);
         if (startProblem != null && !Loop.Active)
@@ -200,7 +200,7 @@ internal sealed class CosmicPage : Page
                 Config.Save();
             }
         }
-        // Miner and Botanist: their own missions, and two-class ones. The fisher: two-class missions only for now.
+        // Miner, Botanist and Fisher: their own missions, and two-class ones.
         for (uint job = 16; job <= 18; job++)
         {
             var name = CosmicPlanner.JobName(job);
@@ -212,12 +212,9 @@ internal sealed class CosmicPage : Page
                 else S.Classes.Add(job);
                 Config.Save();
             }
-            Ui.Tooltip(job == 18
-                ? "For now Fisher only takes two-class missions on Sinus Ardorum: it fishes the material and a crafter makes the item. "
-                  + "Needs \"Two-class missions\" on under Extras and the crafter it pairs with ticked too. Fisher missions come next."
-                : $"{name} takes its own missions: it gathers in the mission's area and reports as soon as the mission is gold, or when its time is "
-                  + "nearly up. If it hasn't reached bronze by then, the mission is given up. With \"Two-class missions\" on under Extras it takes those "
-                  + "too on Sinus Ardorum, when the crafter it pairs with is ticked.");
+            Ui.Tooltip($"{name} takes its own missions: it {(job == 18 ? "fishes at the mission's fishing hole" : "gathers in the mission's area")} and reports as soon as "
+                       + "the mission is gold, or when its time is nearly up" + (job == 18 ? " or its bait runs out" : "") + ". If it hasn't reached bronze by then, "
+                       + "the mission is given up. With \"Two-class missions\" on under Extras it takes those too on Sinus Ardorum, when the crafter it pairs with is ticked.");
         }
         ImGui.SetCursorScreenPos(start + new Vector2(0, y + 30 * s));
         ImGui.Dummy(new Vector2(inner, 0));
@@ -374,7 +371,7 @@ internal sealed class CosmicPage : Page
         using (Ui.F.Strong.Push()) Ui.Text("Classes");
         using (Ui.F.Small.Push())
             Ui.Wrapped("Tick the classes to raise and give each a weight: the highest goes first, classes of the same weight take turns, the one furthest behind first. "
-                       + "Miner and Botanist take their own missions. Fisher only gets its tool upgraded when the research is there: Fisher missions come next.", Palette.TextMuted);
+                       + "Miner, Botanist and Fisher take their own missions.", Palette.TextMuted);
         DrawSkippedKinds();
         if (!CosmicResearch.Loaded)
             using (Ui.F.Small.Push()) Ui.Wrapped("Each class's tool and score show once you're on a Cosmic Exploration planet.", Palette.TextFaint);
@@ -508,12 +505,12 @@ internal sealed class CosmicPage : Page
 
     private static string Capital(string text) => text.Length == 0 ? text : char.ToUpperInvariant(text[0]) + text[1..];
 
-    /// <summary>The Miner and Botanist mission kinds the loop never takes, in one small line (the plan says why per mission).</summary>
+    /// <summary>The Miner, Botanist and Fisher mission kinds the loop never takes, in one small line (the plan says why per mission).</summary>
     private static void DrawSkippedKinds()
     {
         using (Ui.F.Small.Push())
-            Ui.Wrapped("Miner and Botanist leave out reduction and Tool Mastery missions, which come later, and red alert missions, which end in gold or nothing.",
-                Palette.TextFaint);
+            Ui.Wrapped("Miner, Botanist and Fisher leave out Tool Mastery missions (and Miner and Botanist reduction missions), which come later, "
+                       + "and red alert missions, which end in gold or nothing.", Palette.TextFaint);
         ImGui.Dummy(new Vector2(0, 2 * Ui.S));
     }
 
