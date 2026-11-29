@@ -17,6 +17,9 @@
     <AssemblyName>navlab</AssemblyName>
     <ServerGarbageCollector>false</ServerGarbageCollector>
     <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- Every method is compiled at full strength the first time it runs. With the usual two-step compiling the
+         first second or two of a run are several times slower, which would spoil every time measured here. -->
+    <TieredCompilation>false</TieredCompilation>
     <MSBuildWarningsAsMessages>$(MSBuildWarningsAsMessages);MSB3277</MSBuildWarningsAsMessages>
   </PropertyGroup>
   <ItemGroup>
