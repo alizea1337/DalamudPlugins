@@ -40,7 +40,7 @@
     "InternalName": "Provenance",
     "Punchline": "Turns a Teamcraft list into finished items: gathers, fishes, buys and crafts every material for you.",
     "Description": "Provenance takes a Teamcraft list (link, copied text or import string) or items you pick in its recipe browser, works out every material down to the crystals, then gets everything and crafts it in one run: items from your retainers, master books and folklore tomes from scrip exchanges (earning the scrips with collectables when needed), vendors, monster drops with a basic combo, its own gathering including timed nodes and collectables, its own fishing and spearfishing including mooch chains, Fisher's Intuition and fish windows, and crafting with Raphael rotations. No market board. Requires vnavmesh. Open /provenance to get started.",
-    "Changelog": "- Cosmic Exploration, cosmic tools goal: upgrades that enhance the tool you have (the v1.1 and v1.2 tools) work.\n  The game won't take a tool you're wearing, so the run now puts on another class's gearset first, and the\n  enhanced tool goes back into the gearset that held the old one. Before, the upgrade failed and the class was\n  left out for the rest of the run.\n- Cosmic Exploration: an upgrade that hands over a new tool checks first for a free bag slot.\n- \"Upgrade tools that have materia in them\" now says what the game says: enhancing a tool loses its materia.\r\n",
+    "Changelog": "- Cosmic Exploration: Miner and Botanist now do their own stellar missions, in every goal (Cosmocredits,\n  cosmic tools and class score). Tick them like the crafters; a run can have only gatherers ticked.\n- Missions they take: gather a set number of items (within the time limit or from a limited number of points),\n  as fast as possible, chains, Gatherer's Boon, and collectables. Reduction and Tool Mastery missions come\n  later, and red alert missions are left out. Fisher missions come next.\n- The run flies to the mission's gathering points in the shortest order, picks its actions for the mission\n  (Solid Reason and Ageless Words for chains, the Gifts for boons, King's Yield and Bountiful Yield for item\n  counts, and the collectable actions with Collector's Stellar Standard), and uses Greater Reach when it lights up.\n  Before a chain or boon mission it waits for full GP (at most 2 minutes, with cordials if you use them).\n- It reports as soon as the mission is gold, or when its time is nearly up, and gives a mission up if it hasn't\n  reached bronze by then. Missions that keep missing gold drop down the list; one that never reached bronze is\n  tried again after an hour.\n- Missions are reported only once no gathering window or cutscene is in the way.\n- The gathering for two-class missions no longer gets stuck when a collectable window opens.\r\n",
     "Tags": [
       "crafting",
       "gathering",
@@ -62,12 +62,12 @@
     "FeedbackMessage": null,
     "IsHide": false,
     "IsTestingExclusive": false,
-    "AssemblyVersion": "0.26.3.0",
-    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.26.3/latest.zip",
-    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.26.3/latest.zip",
+    "AssemblyVersion": "0.27.0.0",
+    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.27.0/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.27.0/latest.zip",
     "TestingAssemblyVersion": null,
     "TestingDalamudApiLevel": null,
     "DownloadLinkTesting": null,
-    "LastUpdate": 1795911376
+    "LastUpdate": 1795913887
   }
 ]
