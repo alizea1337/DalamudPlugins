@@ -280,7 +280,7 @@ internal static class BugReport
             {
                 Section("Cosmic Exploration");
                 Line($"Planet {(cosmic.Planet < 0 ? "where you are" : ((Modules.Cosmic.Logic.Planet)cosmic.Planet).ToString())} (on {Modules.Cosmic.Game.Cosmic.CurrentPlanet?.ToString() ?? "none"}), "
-                     + $"classes {string.Join("/", cosmic.Classes.Select(Logic.Character.ClassJobs.Abbreviation))}, goal {cosmic.Goal} {(cosmic.Goal == CosmicGoal.Cosmocredits ? cosmic.CreditsTarget.ToString() : "")}, "
+                     + $"classes {string.Join("/", cosmic.Classes.Select(Logic.Character.ClassJobs.Abbreviation))}, goal {cosmic.Goal} {(cosmic.Goal == Modules.Cosmic.CosmicGoal.Cosmocredits ? cosmic.CreditsTarget.ToString() : "")}, "
                      + $"time limit {cosmic.TimeLimitMinutes} min, extras {cosmic.Extras}, shopping {cosmic.Shopping.Count}, consumables {cosmic.UseConsumables}, missions learned {cosmic.Records.Count}");
                 Line($"Loop: {(plugin.CosmicLoop.Active ? "running" : "idle")}, {plugin.CosmicLoop.Status}; mission under way {Modules.Cosmic.Game.Cosmic.ActiveMission}, score {Modules.Cosmic.Game.Cosmic.Score}, rank {Modules.Cosmic.Game.Cosmic.Rank}");
                 if (Modules.Cosmic.Game.Cosmic.ActiveMission is var under and not 0 && plugin.Plans.Catalog?.Cosmic.Mission(under) is { IsGatherMission: true } gm)

@@ -22,12 +22,12 @@ public sealed class Configuration : IPluginConfiguration
     public BrowseSettings Browse { get; set; } = new();
     public WindowSettings Window { get; set; } = new();
     /// <summary>The Cosmic Exploration loop: planet, classes, goal, extras, shopping list, and what runs of each mission came to.</summary>
-    public CosmicSettings Cosmic { get; set; } = new();
+    public Modules.Cosmic.CosmicSettings Cosmic { get; set; } = new();
     /// <summary>Spots saved for NPCs with /provenance landing: trips to those NPCs end there.</summary>
     public List<Core.Logic.Run.SavedLanding> Landings { get; set; } = new();
-    public DeliverySettings Deliveries { get; set; } = new();
+    public Modules.Deliveries.DeliverySettings Deliveries { get; set; } = new();
     /// <summary>Allied societies (the Tribes page): the day's goal, which societies, and how.</summary>
-    public TribeSettings Tribes { get; set; } = new();
+    public Modules.Tribes.TribeSettings Tribes { get; set; } = new();
     /// <summary>What was started last ("order", "cosmic", "deliveries", "tribes"): the compact strip shows that one when nothing runs.</summary>
     public string LastLoop { get; set; } = "";
     public ConsumableSettings Consumables { get; set; } = new();
@@ -389,145 +389,4 @@ public sealed class ColorSettings
         Cards = ThemeColors.DefaultCards;
         Text = ThemeColors.DefaultText;
     }
-}
-
-/// <summary>What the Cosmic Exploration loop works toward.</summary>
-public enum CosmicGoal
-{
-    /// <summary>Earn a set number of Cosmocredits.</summary>
-    Cosmocredits,
-    /// <summary>Earn what the shopping list costs, then buy it.</summary>
-    ShoppingList,
-    /// <summary>Keep going until stopped (or the time limit).</summary>
-    UntilStopped,
-    /// <summary>Raise the ticked classes' cosmic tools to the target stage, upgrading them at Researchingway.</summary>
-    Tools,
-    /// <summary>Raise the ticked classes' cosmic class score to the target.</summary>
-    ClassScore,
-}
-
-/// <summary>The extras the loop may take on, picked on the Cosmic Exploration page.</summary>
-[Flags]
-public enum CosmicExtra
-{
-    None = 0,
-    CriticalMissions = 1 << 0,
-    RedAlerts = 1 << 1,
-    ChainedMissions = 1 << 2,
-    WeatherTimeMissions = 1 << 3,
-    TwoClassMissions = 1 << 4,
-    MasterMissions = 1 << 5,
-    CosmicFortunes = 1 << 6,
-    MechOps = 1 << 7,
-    MateriaAtCap = 1 << 8,
-}
-
-/// <summary>Something on the Cosmic Exploration shopping list.</summary>
-[Serializable]
-public sealed class CosmicWish
-{
-    public uint ItemId { get; set; }
-    public int Count { get; set; } = 1;
-}
-
-/// <summary>Custom deliveries (Expeditions): what the week's deliveries aim for, which clients, and how.</summary>
-[Serializable]
-public sealed class DeliverySettings
-{
-    /// <summary>The goal picked; null: "Rank up" while any client is below the top level, otherwise "Scrips".</summary>
-    public Modules.Deliveries.Logic.DeliveryGoal? Goal { get; set; }
-    /// <summary>Clients left out (SatisfactionNpc rows); every other client takes part.</summary>
-    public HashSet<uint> LeftOut { get; set; } = new();
-    /// <summary>Fish only when neither the crafted nor the gathered request can be done.</summary>
-    public bool PreferCraftGather { get; set; } = true;
-    /// <summary>Under "Rank up", deliver to clients below the top level even when the scrips would go over the cap.</summary>
-    public bool DeliverAnywayWhileRanking { get; set; }
-    /// <summary>Pause the run for a client's rank-up cutscene, so it can be watched; otherwise the run carries on after it.</summary>
-    public bool PauseForCutscenes { get; set; }
-    /// <summary>Food and medicine may be used to reach a higher collectability tier (not when ranking up: any tier does).</summary>
-    public bool UseConsumables { get; set; } = true;
-}
-
-/// <summary>Allied societies (Expeditions, Tribes): what the day's dailies aim for, which societies, and how.</summary>
-[Serializable]
-public sealed class TribeSettings
-{
-    /// <summary>The goal picked; null: "Rank up" while any ticked society is below its top rank, otherwise "Currency".</summary>
-    public Modules.Tribes.Logic.TribeGoal? Goal { get; set; }
-    /// <summary>Societies left out (BeastTribe rows); every other unlocked society takes part, battle societies included.</summary>
-    public HashSet<uint> LeftOut { get; set; } = new();
-    /// <summary>Pause the run for quest cutscenes, so they can be watched; otherwise the run skips them.</summary>
-    public bool PauseForCutscenes { get; set; }
-    /// <summary>
-    /// Leave out dailies that say a phrase in /say (public chat). Otherwise the run says only the quest's own phrase, once
-    /// per step and never again: if the game misses it, the run asks the player to do that step.
-    /// </summary>
-    public bool LeaveOutSay { get; set; }
-    /// <summary>
-    /// Hand in a daily even when the game warns that Allagan Tomestones would be lost (a character at the tomestone cap):
-    /// the warning is answered Yes when it lists only tomestones and reputation. Off: only a warning about reputation
-    /// alone is answered; anything else stops the run to ask.
-    /// </summary>
-    public bool HandInLosingTomestones { get; set; }
-    /// <summary>
-    /// While you do a society quest yourself (no Provenance loop going), note in the debug log what the run would do,
-    /// for bug reports (the Tribes page's options). Only once the Tribes page has been opened (<see cref="Seen"/>).
-    /// </summary>
-    public bool WatchByHand { get; set; } = true;
-    /// <summary>The Tribes page has been opened (or its run started) at least once: until then nothing of Tribes runs in the background.</summary>
-    public bool Seen { get; set; }
-}
-
-[Serializable]
-public sealed class CosmicSettings
-{
-    /// <summary>The planet the loop works on (Core.Cosmic.Planet), or -1: the one you're on, else the newest unlocked.</summary>
-    public int Planet { get; set; } = -1;
-    /// <summary>ClassJob rows the loop may use.</summary>
-    public List<uint> Classes { get; set; } = new();
-    public CosmicGoal Goal { get; set; } = CosmicGoal.Cosmocredits;
-    /// <summary>For the Cosmocredits goal: stop once you have this many.</summary>
-    public int CreditsTarget { get; set; } = 10000;
-    /// <summary>Stop after this many minutes, whatever the goal (0: no limit).</summary>
-    public int TimeLimitMinutes { get; set; }
-    /// <summary>Take nothing above class A: no EX or EX+ missions, even when they'd reach gold.</summary>
-    public bool NoExMissions { get; set; }
-    public CosmicExtra Extras { get; set; } = CosmicExtra.CriticalMissions | CosmicExtra.RedAlerts | CosmicExtra.ChainedMissions | CosmicExtra.WeatherTimeMissions;
-    public List<CosmicWish> Shopping { get; set; } = new();
-    /// <summary>The plan's food and medicine suggestion was taken: use the crafting food and medicine while they last.</summary>
-    public bool UseConsumables { get; set; }
-    /// <summary>Which way <see cref="Records"/> were learned; older ones are dropped on load (they stopped after one craft).</summary>
-    public int RecordsVersion { get; set; }
-    /// <summary>What runs of each mission came to (keyed by WKSMissionUnit row).</summary>
-    public Dictionary<uint, Modules.Cosmic.Logic.MissionRecord> Records { get; set; } = new();
-
-    /// <summary>Miners' and botanists' missions: gathering points found in mission areas the shipped routes don't cover (map marker row → point ids; their positions are learned with the order run's).</summary>
-    public Dictionary<uint, List<uint>> MarkerPoints { get; set; } = new();
-    /// <summary>Attempts a mission's gathering point last opened with, per class (16, 17), for the score estimate.</summary>
-    public Dictionary<uint, int> GatherAttempts { get; set; } = new();
-    /// <summary>The boon chance last seen on a mission's gathering points, without the Gifts (WKSMissionUnit row → percent).</summary>
-    public Dictionary<uint, int> BoonSeen { get; set; } = new();
-
-    /// <summary>For the tool and class score goals: how much each class matters (ClassJob row → weight; higher goes first).</summary>
-    public Dictionary<uint, int> Weights { get; set; } = new();
-    /// <summary>For the tool goal: the stage to raise the tools to (0 the first prototype … 19 the final tool).</summary>
-    public int ToolTarget { get; set; } = Modules.Cosmic.Logic.CosmicTools.FinalStage;
-    /// <summary>For the class score goal: the score to raise each class to.</summary>
-    public int ScoreTarget { get; set; } = Modules.Cosmic.Logic.CosmicTools.ScoreTitle;
-    /// <summary>Upgrade a tool at Researchingway as soon as it has the research (off: the run stops and says so).</summary>
-    public bool UpgradeTools { get; set; } = true;
-    /// <summary>Upgrade tools that have materia melded too (off: the run stops first and asks).</summary>
-    public bool UpgradeWithMateria { get; set; }
-
-    /// <summary>
-    /// Food and medicine are used: the plan's suggestion was taken, or the goal is the cosmic tools or class score
-    /// (there the ones picked on the Character page are used while they last).
-    /// </summary>
-    public bool EatsConsumables => UseConsumables || Goal is CosmicGoal.Tools or CosmicGoal.ClassScore;
-
-    /// <summary>A class's weight (50 when it hasn't been set).</summary>
-    public int Weight(uint classJob) => Weights.TryGetValue(classJob, out var w) ? w : DefaultWeight;
-    public const int DefaultWeight = 50;
-
-    public bool Has(CosmicExtra extra) => (Extras & extra) != 0;
 }

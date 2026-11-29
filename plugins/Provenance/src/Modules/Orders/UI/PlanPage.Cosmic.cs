@@ -8,6 +8,7 @@ using Provenance.Core.Data;
 using Provenance.Core.UI;
 using Provenance.Core.UI.Pages;
 using Provenance.Core.UI.Theme;
+using Provenance.Modules.Cosmic;
 using Provenance.Modules.Cosmic.Data;
 using Provenance.Modules.Cosmic.Logic;
 using Provenance.Modules.Cosmic.UI;

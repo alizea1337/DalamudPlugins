@@ -797,8 +797,8 @@ internal sealed class MainWindow : Window
         var loop = plugin.CosmicLoop;
         var s = plugin.Config.Cosmic;
         var credits = Modules.Cosmic.Game.Cosmic.Credits;
-        float? fraction = s.Goal == CosmicGoal.Cosmocredits && s.CreditsTarget > 0 ? Math.Clamp((float)credits / s.CreditsTarget, 0f, 1f) : null;
-        var goal = s.Goal == CosmicGoal.Cosmocredits ? $"{credits:N0} of {s.CreditsTarget:N0} Cosmocredits" : $"{credits:N0} Cosmocredits";
+        float? fraction = s.Goal == Modules.Cosmic.CosmicGoal.Cosmocredits && s.CreditsTarget > 0 ? Math.Clamp((float)credits / s.CreditsTarget, 0f, 1f) : null;
+        var goal = s.Goal == Modules.Cosmic.CosmicGoal.Cosmocredits ? $"{credits:N0} of {s.CreditsTarget:N0} Cosmocredits" : $"{credits:N0} Cosmocredits";
         if (!loop.Active)
             return (Palette.TextFaint, "Cosmic Exploration", "not running", fraction, goal);
         var detail = loop.Paused ? "paused" : loop.Pausing ? "pausing after this craft" : loop.Mission is { } m ? m.Label : loop.Status;
