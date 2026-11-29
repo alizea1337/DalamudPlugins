@@ -125,12 +125,16 @@ public enum MissionKind
     TwoClass = 1 << 5,
 }
 
-/// <summary>The special action a mission lends its crafter.</summary>
+/// <summary>The special action a mission lends (a duty action for gatherers).</summary>
 public enum StellarAction : byte
 {
     None,
     MaterialMiracle,
     SteadyHand,
+    /// <summary>Collector's Stellar Standard (gatherers' collectables): the next Brazen or Meticulous works better.</summary>
+    CollectorsStandard,
+    /// <summary>Greater Reach (gatherers, Oizys and Auxesia): lights up on chain 4, 8, 12 and 16; no fixed count of uses.</summary>
+    GreaterReach,
 }
 
 /// <param name="IngredientId">The one ingredient a mission recipe takes (the mission's Cosmic Containers, or an earlier step's result).</param>
@@ -141,6 +145,27 @@ public sealed record MissionTarget(uint ItemId, int Count);
 
 /// <summary>Where a mission happens: the middle of its map marker in world coordinates (x, z), and how far it reaches.</summary>
 public sealed record MissionMarker(float X, float Z, float Radius);
+
+/// <summary>
+/// One objective of a mission (a WKSMissionToDo row). Most missions have one; Tool Mastery missions have three in a row
+/// (each with its own score to reach) and a red alert's missions two (gather, then deliver).
+/// </summary>
+/// <param name="Text">Its WKSMissionText row, which says what is scored (<see cref="GatherGoals.FromText"/>).</param>
+/// <param name="Type">The game's MissionType (1 items or score, 3 chains, 4 boons, 5 both, 8 time attack, 10 red alert, …).</param>
+/// <param name="Bronze">The score for bronze; 0 where bronze is bringing the items asked for.</param>
+/// <param name="MapMarker">Its WKSMissionMapMarker row (the key of the shipped gathering routes), or 0.</param>
+/// <param name="ScoredItems">The items whose number or collectability is scored, where the objective names them.</param>
+public sealed record MissionObjective(
+    uint Text,
+    GatherGoal Goal,
+    int Type,
+    int Bronze,
+    uint MapMarker,
+    MissionMarker? Marker,
+    IReadOnlyList<MissionTarget> Targets,
+    IReadOnlyList<uint> ScoredItems,
+    StellarAction Action,
+    int ActionCharges);
 
 /// <summary>Research data a mission pays towards a class's cosmic tool, at bronze (silver pays four times, gold five).</summary>
 /// <param name="ClassJob">The class whose tool gets it (8 Carpenter … 18 Fisher).</param>
@@ -166,6 +191,7 @@ public sealed record MissionReward(int Cosmocredits, int PlanetCredits, int Dron
 /// <param name="Previous">The mission before it in its chain, or 0.</param>
 /// <param name="Marker">Where gatherers (and fishers) work, from the mission's map marker; null for crafting missions.</param>
 /// <param name="Bait">The bait a fishing mission hands out, or 0.</param>
+/// <param name="Objectives">Every objective in order (empty when the data had none); the first decides <see cref="Goal"/>.</param>
 public sealed record CosmicMission(
     uint Id,
     string Name,
@@ -186,9 +212,31 @@ public sealed record CosmicMission(
     MissionReward Reward,
     uint Previous = 0,
     MissionMarker? Marker = null,
-    uint Bait = 0)
+    uint Bait = 0,
+    IReadOnlyList<MissionObjective>? Objectives = null)
 {
     public bool IsCraft => Steps.Count > 0;
+
+    /// <summary>The first objective, or null.</summary>
+    public MissionObjective? Objective => Objectives is { Count: > 0 } o ? o[0] : null;
+
+    /// <summary>What the mission scores (from its first objective); <see cref="GatherGoal.None"/> for crafting missions.</summary>
+    public GatherGoal Goal => IsCraft ? GatherGoal.None : Objective?.Goal ?? GatherGoal.None;
+
+    /// <summary>The score for bronze (first objective); 0 where bronze is bringing the items asked for.</summary>
+    public int Bronze => Objective?.Bronze ?? 0;
+
+    /// <summary>The WKSMissionMapMarker row of the first objective (the shipped routes' key), or 0.</summary>
+    public uint MapMarker => Objective?.MapMarker ?? 0;
+
+    /// <summary>The items the first objective scores, where it names them.</summary>
+    public IReadOnlyList<uint> ScoredItems => Objective?.ScoredItems ?? Array.Empty<uint>();
+
+    /// <summary>A miner's or botanist's own mission (not two-class) of a kind the loop does.</summary>
+    public bool IsGatherMission => ClassJob is 16 or 17 && SecondClassJob == 0 && Goal.Supported();
+
+    /// <summary>The tier a mission score comes to here (bronze from <see cref="Bronze"/>, or from any score above 0 when it's 0).</summary>
+    public Tier TierOf(int score) => MissionScore.TierOf(score, Bronze, Silver, Gold);
 
     /// <summary>The recipe whose result the objective counts.</summary>
     public MissionStep? Final => Steps.Count == 0 ? null : Steps[^1];

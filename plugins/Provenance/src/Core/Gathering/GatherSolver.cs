@@ -29,6 +29,8 @@ public enum GatherAction
     Brazen,
     Meticulous,
     Scrutiny,
+    /// <summary>Greater Reach: a stellar mission's duty action (not a MIN/BTN action), planned by <see cref="MissionScorePlanner"/>.</summary>
+    GreaterReach,
 }
 
 /// <summary>What the solver needs to know about the node slot, the player and the actions they have.</summary>

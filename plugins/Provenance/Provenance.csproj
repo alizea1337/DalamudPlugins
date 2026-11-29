@@ -38,6 +38,7 @@
     <EmbeddedResource Include="Resources/ilvconvert.csv" LogicalName="Provenance.Resources.ilvconvert.csv" />
     <EmbeddedResource Include="Resources/portals.json" LogicalName="Provenance.Resources.portals.json" />
     <EmbeddedResource Include="Resources/cosmicscores.json" LogicalName="Provenance.Resources.cosmicscores.json" />
+    <EmbeddedResource Include="Resources/cosmicroutes.json" LogicalName="Provenance.Resources.cosmicroutes.json" />
     <Content Include="NOTICE.md">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <Visible>false</Visible>

@@ -20,6 +20,15 @@ public enum Basis : byte
     Learned,
 }
 
+/// <summary>One finished run of a gatherer's mission: its tier (None: abandoned below bronze), the mission score and its length.</summary>
+[Serializable]
+public sealed class GatherRun
+{
+    public Tier Tier { get; set; }
+    public int Score { get; set; }
+    public double Seconds { get; set; }
+}
+
 /// <summary>
 /// What runs of one mission came to so far: tries per tier, what they paid, how long they took, and the quality of
 /// the final craft that did or didn't reach gold. Kept in the configuration; the picker trusts it over estimates.
@@ -56,6 +65,40 @@ public sealed class MissionRecord
         if (tier == Tier.Gold) MiracleGoldQuality = MiracleGoldQuality == 0 ? quality : Math.Min(MiracleGoldQuality, quality);
         else MiracleBelowGoldQuality = Math.Max(MiracleBelowGoldQuality, quality);
     }
+
+    /// <summary>A gatherer's mission: its latest runs, newest last (at most <see cref="RecentLimit"/>).</summary>
+    public List<GatherRun> Recent { get; set; } = new();
+    /// <summary>A gatherer's mission: every run that ended below gold, abandoned ones included.</summary>
+    public int GoldMisses { get; set; }
+
+    /// <summary>How many of a gatherer mission's latest runs are kept and judged by.</summary>
+    public const int RecentLimit = 5;
+    /// <summary>Misses among the latest runs after which a gatherer's mission is judged by what it reaches instead of gold.</summary>
+    public const int MissesToDrop = 2;
+
+    /// <summary>
+    /// Notes a gatherer mission's run (alongside <see cref="Add"/>, which keeps what it paid): its tier, even None
+    /// when it was abandoned below bronze, the mission score the game showed at the end, and how long it took.
+    /// </summary>
+    public void AddGatherRun(Tier tier, int missionScore, double seconds)
+    {
+        Recent ??= new List<GatherRun>();
+        Recent.Add(new GatherRun { Tier = tier, Score = Math.Max(0, missionScore), Seconds = Math.Max(0, seconds) });
+        if (Recent.Count > RecentLimit) Recent.RemoveRange(0, Recent.Count - RecentLimit);
+        if (tier < Tier.Gold) GoldMisses++;
+    }
+
+    /// <summary>A gatherer's mission no run has been noted for yet.</summary>
+    public bool Untried => (Recent?.Count ?? 0) == 0 && Total == 0;
+
+    /// <summary>Latest runs that ended below gold.</summary>
+    public int RecentGoldMisses => Recent?.Count(r => r.Tier < Tier.Gold) ?? 0;
+
+    /// <summary>Missed gold <see cref="MissesToDrop"/> times among the latest runs: it drops down the list.</summary>
+    public bool MissesGold => RecentGoldMisses >= MissesToDrop;
+
+    /// <summary>The best mission score among the latest runs, or null with none.</summary>
+    public int? BestScore => Recent is { Count: > 0 } r ? r.Max(x => x.Score) : null;
 
     public int Total => Runs.Sum();
     public double AverageSeconds => Total == 0 ? 0 : Seconds / Total;
@@ -249,6 +292,61 @@ public static class CosmicPicker
         return new MissionRanking(pool.OrderByDescending(c => c.ValuePerHour).ThenByDescending(c => c.Value).ThenByDescending(c => c.CreditsPerHour).ToList(), skipped,
             gold.Count == 0 && pool.Count > 0);
     }
+
+    /// <summary>
+    /// A miner's or botanist's own mission judged: kinds the loop doesn't do are skipped with the reason. Chains and boons
+    /// go by the score estimate from GP and stats until runs say otherwise; item counts, collectables and time attack are
+    /// tried once (judged gold until then) and then go by what runs scored. Either way, a mission that missed gold
+    /// <see cref="MissionRecord.MissesToDrop"/> times among its latest runs is judged by the best tier those misses
+    /// reached, which drops it below the missions that reach gold (<see cref="Rank"/>).
+    /// </summary>
+    /// <param name="estimate">The score estimate for a chain or boon mission (<see cref="MissionScore.Estimate"/>); null when the character's GP or stats aren't known.</param>
+    public static Judgement JudgeGatherer(CosmicMission mission, MissionRecord? record, ScoreEstimate? estimate, double margin = MissionScore.DefaultMargin)
+    {
+        var goal = mission.Goal;
+        if (!goal.Supported()) return new Judgement(Tier.None, Basis.Estimated, goal.SkipReason() ?? "Not a gathering mission", 0);
+        var seconds = GatherSeconds(mission, record);
+        if (record is { Recent.Count: > 0 } r)
+        {
+            if (r.MissesGold)
+            {
+                var reached = r.Recent.Where(x => x.Tier < Tier.Gold).Max(x => x.Tier);
+                var why = $"missed gold in {r.RecentGoldMisses} of the last {r.Recent.Count} runs";
+                return reached == Tier.None
+                    ? new Judgement(Tier.None, Basis.Learned, "Didn't reach bronze in earlier runs: " + why, seconds)
+                    : new Judgement(reached, Basis.Learned, why, seconds);
+            }
+            if (r.Recent.Any(x => x.Tier == Tier.Gold)) return new Judgement(Tier.Gold, Basis.Learned, "gold in earlier runs", seconds);
+        }
+        if (goal.Estimable())
+        {
+            if (estimate == null) return new Judgement(Tier.None, Basis.Estimated, "GP and Perception aren't known; check your character on the Character page", 0);
+            var tier = MissionScore.EstimatedTier(mission, estimate, margin);
+            var reason = $"expected score about {estimate.Score:N0}, gold at {mission.Gold:N0}";
+            return tier == Tier.None
+                ? new Judgement(Tier.None, Basis.Estimated, "Can't reach bronze: " + reason, seconds)
+                : new Judgement(tier, Basis.Estimated, reason, seconds);
+        }
+        return record is { RecentGoldMisses: 1 }
+            ? new Judgement(Tier.Gold, Basis.Estimated, "missed gold once; trying again", seconds)
+            : new Judgement(Tier.Gold, Basis.Estimated, "not tried yet: one run will tell", seconds);
+    }
+
+    /// <summary>
+    /// How long a gatherer's mission takes: the average of its runs, else its time limit (a time attack: the time gold
+    /// leaves over), plus getting there and reporting.
+    /// </summary>
+    public static double GatherSeconds(CosmicMission mission, MissionRecord? record)
+    {
+        if (record is { Recent.Count: > 0 } r && r.Recent.Average(x => x.Seconds) is var avg and > 0) return avg;
+        if (record is { Total: > 0 }) return record.AverageSeconds;
+        var limit = Math.Max(0, mission.TimeLimitSeconds);
+        var used = mission.Goal == GatherGoal.TimeAttack && mission.Gold > 0 ? Math.Max(30, limit - MissionScore.SecondsLeftFor(mission.Gold)) : limit;
+        return used + GatherOverheadSeconds;
+    }
+
+    /// <summary>Seconds around a gatherer's mission: flying to its area, and reporting.</summary>
+    public const double GatherOverheadSeconds = 40;
 
     /// <summary>How many crafts of each step make what the objective asks for, in crafting order (steps in between first).</summary>
     public static int[] Crafts(CosmicMission mission)

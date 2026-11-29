@@ -132,6 +132,7 @@ internal sealed class CosmicData
         try
         {
             d.IndexMissions(LoadScores());
+            d.CheckRoutes();
             d.IndexShop();
             d.IndexTools();
         }
@@ -168,6 +169,7 @@ internal sealed class CosmicData
     private void IndexMissions(IReadOnlyDictionary<uint, int> scores)
     {
         var recipes = Services.Data.GetExcelSheet<Recipe>();
+        var evaluation = Services.Data.GetSubrowExcelSheet<WKSMissionToDoEvalutionItem>();
         foreach (var row in Services.Data.GetExcelSheet<WKSMissionUnit>())
         {
             var name = CleanName(row.Name.ExtractText());
@@ -200,23 +202,15 @@ internal sealed class CosmicData
                 }
             steps = Ordered(steps);
 
-            var todo = row.MissionToDo.Count > 0 ? row.MissionToDo[0].ValueNullable : null;
-            var targets = new List<MissionTarget>();
-            var action = StellarAction.None;
-            var charges = 0;
-            if (todo is { } t)
-            {
-                for (var i = 0; i < t.RequiredItem.Count && i < t.RequiredItemQuantity.Count; i++)
-                    if (t.RequiredItem[i].ValueNullable?.Item.RowId is > 0 and var item && t.RequiredItemQuantity[i] > 0)
-                        targets.Add(new MissionTarget(item, t.RequiredItemQuantity[i]));
-                action = t.TemporaryAction.RowId switch
-                {
-                    MaterialMiracle => StellarAction.MaterialMiracle,
-                    StellarSteadyHand => StellarAction.SteadyHand,
-                    _ => StellarAction.None,
-                };
-                charges = action == StellarAction.None ? 0 : Math.Max(1, (int)t.Unknown14);
-            }
+            // Every objective (Tool Mastery has three, a red alert's missions two); the first one is what the mission is.
+            var objectives = new List<MissionObjective>(row.MissionToDo.Count);
+            foreach (var todoRef in row.MissionToDo)
+                if (todoRef.RowId != 0 && todoRef.ValueNullable is { } t)
+                    objectives.Add(Objective(t, evaluation));
+            var lead = objectives.Count > 0 ? objectives[0] : null;
+            var targets = lead != null ? new List<MissionTarget>(lead.Targets) : new List<MissionTarget>();
+            var action = lead?.Action ?? StellarAction.None;
+            var charges = lead?.ActionCharges ?? 0;
             // A crafting mission with no item named: whatever its last recipe makes, once.
             if (targets.Count == 0 && steps.Count > 0) targets.Add(new MissionTarget(steps[^1].ItemId, 1));
 
@@ -233,9 +227,7 @@ internal sealed class CosmicData
                     supplied = info.Item.RowId;
                     suppliedCount = i < supply.ItemCount.Count ? supply.ItemCount[i] : 0;
                 }
-            MissionMarker? marker = null;
-            if (todo is { } withMarker && withMarker.MapMarker.ValueNullable is { } m && (m.X != 0 || m.Y != 0))
-                marker = new MissionMarker(m.X - 1024f, m.Y - 1024f, m.Radius);
+            var marker = lead?.Marker;
 
             var reward = row.MissionReward.ValueNullable is { } rw
                 ? new MissionReward(rw.CosmoCredits, rw.PlanetCredits, rw.BaseDronebits, rw.Item.RowId, rw.Item.RowId != 0 ? rw.ItemCount : 0)
@@ -247,12 +239,62 @@ internal sealed class CosmicData
 
             var mission = new CosmicMission(row.RowId, name, Planets.OfMission(row.RowId), first - 1, second,
                 (MissionRank)Math.Clamp((int)row.LevelGroup, 1, 6), kinds, row.MissionTime, (int)row.SilverStarRequirement,
-                (int)row.GoldStarRequirement, steps, supplied, suppliedCount, targets, action, charges, reward, row.LockedBehind.RowId, marker, bait);
+                (int)row.GoldStarRequirement, steps, supplied, suppliedCount, targets, action, charges, reward, row.LockedBehind.RowId, marker, bait, objectives);
             missions[row.RowId] = mission;
             Note(mission.Planet, mission.ClassJob, mission);
             if (second != 0) Note(mission.Planet, second, mission);
         }
         Services.Log.Information("Cosmic Exploration: {Missions} missions, {Crafts} of them crafting", missions.Count, missions.Values.Count(m => m.IsCraft));
+    }
+
+    /// <summary>Collector's Stellar Standard and Greater Reach, the gatherers' mission actions.</summary>
+    public const uint CollectorsStellarStandard = 41307;
+    public const uint GreaterReach = 42060;
+
+    /// <summary>
+    /// One WKSMissionToDo row. Field names as in Dalamud's Lumina: the bronze score is <c>Unknown2</c>, the action's
+    /// charges <c>Unknown14</c>, and the scored items' WKSMissionToDoEvalutionItem row <c>Unknown10</c>.
+    /// </summary>
+    private static MissionObjective Objective(WKSMissionToDo t, Lumina.Excel.SubrowExcelSheet<WKSMissionToDoEvalutionItem> evaluation)
+    {
+        var targets = new List<MissionTarget>();
+        for (var i = 0; i < t.RequiredItem.Count && i < t.RequiredItemQuantity.Count; i++)
+            if (t.RequiredItem[i].ValueNullable?.Item.RowId is > 0 and var item && t.RequiredItemQuantity[i] > 0)
+                targets.Add(new MissionTarget(item, t.RequiredItemQuantity[i]));
+        var scored = new List<uint>();
+        if (t.Unknown10 != 0 && evaluation.HasRow(t.Unknown10))
+            foreach (var e in evaluation.GetRow(t.Unknown10))
+                if (e.Item.ValueNullable?.Item.RowId is > 0 and var item && !scored.Contains(item)) scored.Add(item);
+        var action = t.TemporaryAction.RowId switch
+        {
+            MaterialMiracle => StellarAction.MaterialMiracle,
+            StellarSteadyHand => StellarAction.SteadyHand,
+            CollectorsStellarStandard => StellarAction.CollectorsStandard,
+            GreaterReach => StellarAction.GreaterReach,
+            _ => StellarAction.None,
+        };
+        // Greater Reach has no count (it lights up on chains); the others have one charge at least.
+        var charges = action switch
+        {
+            StellarAction.None => 0,
+            StellarAction.GreaterReach => t.Unknown14,
+            _ => Math.Max(1, (int)t.Unknown14),
+        };
+        MissionMarker? marker = null;
+        if (t.MapMarker.ValueNullable is { } m && (m.X != 0 || m.Y != 0))
+            marker = new MissionMarker(m.X - 1024f, m.Y - 1024f, m.Radius);
+        var text = t.WKSMissionText.RowId;
+        return new MissionObjective(text, GatherGoals.FromText(text), t.MissionType, (int)t.Unknown2, t.MapMarker.RowId, marker, targets, scored, action, charges);
+    }
+
+    /// <summary>Notes how many of the miner's and botanist's missions the shipped routes cover (the rest search the area).</summary>
+    private void CheckRoutes()
+    {
+        var table = CosmicRoutes.Table;
+        var gather = missions.Values.Where(m => m.IsGatherMission).ToList();
+        var uncovered = gather.Where(m => table.Route(m.MapMarker) == null).Select(m => m.MapMarker).Distinct().ToList();
+        Services.Log.Information("Cosmic routes: {Routes} areas from {Generated}; {Gather} gathering missions, {Uncovered} areas without a route{List}",
+            table.Routes.Count, table.Generated, gather.Count, uncovered.Count, uncovered.Count == 0 ? "" : " (" + string.Join(", ", uncovered) + ")");
     }
 
     /// <summary>The research a mission pays: up to three entries, each a class's tool (rows 1 to 11 = job 8 to 18), a type and an amount.</summary>
