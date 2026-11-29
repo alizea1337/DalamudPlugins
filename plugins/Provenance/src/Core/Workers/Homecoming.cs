@@ -47,6 +47,14 @@ internal sealed unsafe class Homecoming
     private DateTime waitUntil;
     private int tries;
     private int teleportTries;
+    /// <summary>When the trip last clicked a door, an innkeeper or a menu entry: a question soon after is the answer to that.</summary>
+    private DateTime clickedAt;
+    /// <summary>Since when a Yes/No the trip didn't open has stood in the way.</summary>
+    private DateTime foreignSince;
+    /// <summary>A question this soon after the trip's own click came from it.</summary>
+    private static readonly TimeSpan OwnQuestionWithin = TimeSpan.FromSeconds(5);
+    /// <summary>How long a window the trip didn't open may stand in the way before the trip stops.</summary>
+    private static readonly TimeSpan ForeignWait = TimeSpan.FromSeconds(15);
     /// <summary>Whether the place still wants the trip (still in the list, still ticked for it); checked every tick.</summary>
     private Func<SavedPlace, bool>? stillWanted;
 
@@ -77,6 +85,8 @@ internal sealed unsafe class Homecoming
         legs = 0;
         tries = 0;
         teleportTries = 0;
+        clickedAt = default;
+        foreignSince = default;
         stillWanted = null;
         Dropped = false;
         CancelNote = "";
@@ -373,12 +383,17 @@ internal sealed unsafe class Homecoming
         var i = inn!;
         Status = "Asking " + i.NpcName + " for a room";
         if (Loading()) return;
-        // An innkeeper asks nothing before the room: any question is declined.
-        if (PlaceDoors.AnswerQuestion(_ => false) == PlaceDoors.Answer.Declined) { Fail($"{i.NpcName} asked something unexpected, so it was declined."); return; }
+        // An innkeeper asks nothing before the room: a question after the trip's click is declined, anyone else's left alone.
+        switch (PlaceDoors.AnswerQuestion(_ => false, FromOurClick))
+        {
+            case PlaceDoors.Answer.Declined: Fail($"{i.NpcName} asked something unexpected, so it was declined."); return;
+            case PlaceDoors.Answer.NotOurs: WaitOutForeign(); return;
+        }
+        foreignSince = default;
         if (Interact.Menu() is { Count: > 0 })
         {
             if (PlaceDoors.InnRoomEntry(i) is not { } entry) { Fail($"Couldn't read what {i.NpcName} offers, so the room wasn't asked for."); return; }
-            if (PlaceDoors.ChooseExactly(new[] { entry })) { Wait(1); return; }
+            if (PlaceDoors.ChooseExactly(new[] { entry })) { clickedAt = DateTime.UtcNow; Wait(1); return; }
             core.PlaceWatch.MarkInnClosed(i.NpcId);
             Interact.Close("SelectString");
             Fail($"{i.NpcName} didn't offer a room: this inn room isn't open to you yet.");
@@ -386,7 +401,7 @@ internal sealed unsafe class Homecoming
         }
         if (Interact.SkipTalk()) { Wait(0.3); return; }
         if (DateTime.UtcNow > deadline || ++tries > 8) { Fail($"{i.NpcName} didn't let you in."); return; }
-        if (Interact.Nearest(ObjectKind.EventNpc, id => id == i.NpcId) is { } npc) Interact.With(npc, travels: true);
+        if (Interact.Nearest(ObjectKind.EventNpc, id => id == i.NpcId) is { } npc && Interact.With(npc, travels: true)) clickedAt = DateTime.UtcNow;
         Wait(1.5);
     }
 
@@ -400,20 +415,34 @@ internal sealed unsafe class Homecoming
         Status = "Going inside";
         arriveIn = s.Kind == PlaceKind.House && s.HasPoint ? s.Territory : 0;
         if (Loading()) return;
-        var answer = PlaceDoors.AnswerQuestion(s.Kind == PlaceKind.Apartment ? PlaceDoors.IsApartmentQuestion : PlaceDoors.IsHouseQuestion);
+        var answer = PlaceDoors.AnswerQuestion(s.Kind == PlaceKind.Apartment ? PlaceDoors.IsApartmentQuestion : PlaceDoors.IsHouseQuestion, FromOurClick);
         if (answer == PlaceDoors.Answer.Declined) { Fail("The door asked something unexpected, so it was declined."); return; }
+        if (answer == PlaceDoors.Answer.NotOurs) { WaitOutForeign(); return; }
+        foreignSince = default;
         if (answer == PlaceDoors.Answer.Yes) { Wait(1); return; }
         if (Interact.Menu() is { Count: > 0 })
         {
-            if (s.Kind == PlaceKind.Apartment && PlaceDoors.ChooseExactly(PlaceDoors.ApartmentEntry())) { Wait(1); return; }
+            if (s.Kind == PlaceKind.Apartment && PlaceDoors.ChooseExactly(PlaceDoors.ApartmentEntry())) { clickedAt = DateTime.UtcNow; Wait(1); return; }
             Interact.Close("SelectString");
             Fail(s.Kind == PlaceKind.Apartment ? "The entrance didn't offer \"Go to your apartment\"." : "The door showed a menu instead of asking to enter.");
             return;
         }
         if (Interact.SkipTalk()) { Wait(0.3); return; }
         if (DateTime.UtcNow > deadline || ++tries > 8) { Fail("The door didn't open (no access to this house any more?)."); return; }
-        if (PlaceDoors.Door(s) is { } door) Interact.With(door, travels: true);
+        if (PlaceDoors.Door(s) is { } door && Interact.With(door, travels: true)) clickedAt = DateTime.UtcNow;
         Wait(1.5);
+    }
+
+    /// <summary>A question this soon after the trip's own click (a door, an innkeeper, a menu entry) is the answer to it.</summary>
+    private bool FromOurClick => clickedAt != default && DateTime.UtcNow - clickedAt < OwnQuestionWithin;
+
+    /// <summary>A Yes/No the trip didn't open is up: left alone; still there after a while, the trip stops.</summary>
+    private void WaitOutForeign()
+    {
+        if (foreignSince == default) foreignSince = DateTime.UtcNow;
+        Status = "Waiting for a window the run didn't open";
+        if (DateTime.UtcNow - foreignSince > ForeignWait) { Fail("A Yes/No window the run didn't open stayed in the way, so the trip stopped."); return; }
+        Wait(0.5);
     }
 
     /// <summary>A loading screen started (into the inn room or the house): wait for the arrival.</summary>

@@ -209,6 +209,7 @@ internal sealed partial class RunEngine
             var next = decision.NextWindow ?? TimeSpan.Zero;
             if (MeanwhilePlace(next) is { } place && Home.BeginSpot(place, p => p.CraftHere))
             {
+                placeBetweenId = place.Id;
                 GoCraftAt(PlaceWords.Describe(place), next);
                 return;
             }
@@ -219,6 +220,7 @@ internal sealed partial class RunEngine
             }
             if (next >= SafeTripWait && SafePlace() is { } safe && Home.BeginSpot(safe))
             {
+                placeBetweenId = 0;
                 GoCraftAt(safe.Zone, next);
                 return;
             }

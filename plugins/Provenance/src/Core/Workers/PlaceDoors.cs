@@ -142,13 +142,14 @@ internal static unsafe class PlaceDoors
     public static bool IsApartmentQuestion(string text) => ApartmentQuestion.Value.Length > 0 && Squash(text).Contains(ApartmentQuestion.Value, StringComparison.Ordinal);
 
     /// <summary>What a Yes/No that's up came to.</summary>
-    public enum Answer { NoQuestion, Yes, Declined }
+    public enum Answer { NoQuestion, Yes, Declined, NotOurs }
 
     /// <summary>
-    /// Answers a Yes/No that's up: Yes only when its text is one of ours (from the game's own texts), otherwise No. The
-    /// text itself is never logged (it can name a player).
+    /// Answers a Yes/No that's up: Yes only when its text is one of ours (from the game's own texts). Any other is
+    /// declined only when it came from the trip's own click (<paramref name="fromOurClick"/>); one the player or
+    /// something else opened is left alone (<see cref="Answer.NotOurs"/>). The text itself is never logged (it can name a player).
     /// </summary>
-    public static Answer AnswerQuestion(Func<string, bool> ours)
+    public static Answer AnswerQuestion(Func<string, bool> ours, bool fromOurClick)
     {
         var yesno = Interact.Ready("SelectYesno");
         if (yesno == null) return Answer.NoQuestion;
@@ -160,6 +161,7 @@ internal static unsafe class PlaceDoors
             new AddonMaster.SelectYesno((nint)yesno).Yes();
             return Answer.Yes;
         }
+        if (!fromOurClick) return Answer.NotOurs;
         new AddonMaster.SelectYesno((nint)yesno).No();
         DebugLog.Write("travel", "[!] a question that isn't on the list was declined");
         return Answer.Declined;

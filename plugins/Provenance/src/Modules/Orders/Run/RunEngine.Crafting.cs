@@ -32,7 +32,7 @@ internal sealed partial class RunEngine
         if (!placeTried && CraftingLeft())
         {
             placeTried = true;
-            var (at, place) = PlaceChooser.ForCrafting(core, cosmic: false);
+            var (at, place) = PlaceChooser.ForCrafting(core, cosmic: false, skip: placesFailed);
             if (at == CraftAt.Place && place != null && Home.BeginSpot(place, p => p.CraftHere))
             {
                 Stage = RunStage.ToPlace;
@@ -93,7 +93,17 @@ internal sealed partial class RunEngine
             StartCrafting();
             return;
         }
-        if (Home.Failure is { } why) Add($"Couldn't get to {toPlaceWhat}: {why} Crafting here instead.", true);
+        if (Home.Failure is { } why)
+        {
+            if (toPlace is { Id: not 0 } failed)
+            {
+                // Left out from now on, and the rules choose again without it.
+                Add($"Couldn't get to {toPlaceWhat}: {why} Choosing again.", true);
+                NoteFailed(failed.Id, toPlaceWhat);
+                placeTried = false;
+            }
+            else Add($"Couldn't get to {toPlaceWhat}: {why} Crafting here instead.", true);
+        }
         StartCrafting();
     }
 

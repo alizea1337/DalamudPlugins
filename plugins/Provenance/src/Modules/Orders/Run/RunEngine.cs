@@ -97,6 +97,10 @@ internal sealed partial class RunEngine : IDisposable, IActivity
     private string toPlaceWhat = "the crafting place";
     /// <summary>The place the trip before crafting goes to (a crafting place, or a spot by an aetheryte), to start over after a knock-out.</summary>
     private Core.Logic.SavedPlaces.SavedPlace? toPlace;
+    /// <summary>The crafting place the trip to craft meanwhile goes to (0: a spot by an aetheryte).</summary>
+    private int placeBetweenId;
+    /// <summary>Crafting places a trip failed to reach this session: the rules choose without them from then on.</summary>
+    private readonly HashSet<int> placesFailed = new();
     /// <summary>"Too soon to go to a crafting place" was said for this wait.</summary>
     private bool safeWaitSaid;
     /// <summary>Long enough until the next window to go to a crafting place, craft, and be back in time.</summary>

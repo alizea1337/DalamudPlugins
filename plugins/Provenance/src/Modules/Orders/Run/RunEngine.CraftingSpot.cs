@@ -16,7 +16,7 @@ internal sealed partial class RunEngine
     private SavedPlace? MeanwhilePlace(TimeSpan? next)
     {
         if (!Settings.CraftWhileWaiting || next is not { } n || n < PlaceTripWait || !Crafter.HasReadyWork()) return null;
-        var (at, place) = PlaceChooser.ForCrafting(core, cosmic: false);
+        var (at, place) = PlaceChooser.ForCrafting(core, cosmic: false, skip: placesFailed);
         return at == CraftAt.Place && place != null && !PlaceReach.IsAt(place) ? place : null;
     }
 
@@ -43,6 +43,13 @@ internal sealed partial class RunEngine
     private bool WillCraftMeanwhile(TimeSpan next)
         => Settings.CraftWhileWaiting && Crafter.HasReadyWork()
            && (MeanwhilePlace(next) != null || SafeHere() || (next >= SafeTripWait && SafePlace() != null));
+
+    /// <summary>A crafting place a trip couldn't reach: left out of the choice for the rest of the session (a spot by an aetheryte isn't a place).</summary>
+    private void NoteFailed(int placeId, string what)
+    {
+        if (placeId == 0 || !placesFailed.Add(placeId)) return;
+        Add($"{Capital(what)} is left out for the rest of this session.", false);
+    }
 
     /// <summary>Sets off to craft somewhere safe while the nodes are closed (the trip is ticked by <see cref="TickPlaceBetween"/>).</summary>
     private void GoCraftAt(string label, TimeSpan next)
@@ -102,6 +109,7 @@ internal sealed partial class RunEngine
         if (Home.Failure is { } why)
         {
             Add($"Couldn't get to {placeBetweenWhat}: {why} Waiting for the window instead.", true);
+            NoteFailed(placeBetweenId, placeBetweenWhat);
             safeWaitSaid = true;
             HandBackToGathering(log: false);
             return;
