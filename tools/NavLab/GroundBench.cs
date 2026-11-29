@@ -1,0 +1,326 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Numerics;
+using System.Text.Json;
+using Lumina.Excel.Sheets;
+using Provenance.Core.Logic.Nav;
+using Provenance.Core.Logic.Nav.Ground;
+
+namespace NavLab;
+
+/// <summary>A place someone wants to get to, from Provenance's own tables or the game's sheets.</summary>
+/// <param name="Kind">aetheryte, shard, node, fishing, vendor or mob.</param>
+/// <param name="HasHeight">False where the table gives only X and Z (vendors, mobs): any floor in that column counts.</param>
+public readonly record struct Target(string Kind, string Id, Vector3 At, bool HasHeight)
+{
+    public override string ToString() => $"{Kind} {Id} at {GroundBench.Show(At)}{(HasHeight ? "" : " (no height)")}";
+}
+
+/// <summary>What the ground commands share: their switches, the zones and targets they work on, building a whole zone.</summary>
+public static class GroundBench
+{
+    /// <summary>The zones the stage-1 measurements are taken on (Limsa to the Diadem).</summary>
+    public static readonly uint[] Listed = { 129, 128, 130, 132, 478, 962, 1185, 1186, 134, 141, 398, 401, 614, 816, 961, 959, 1187, 1191, 1192, 1237, 1291, 886, 901 };
+
+    public static string Out => Path.Combine(Path.GetTempPath(), "navlab");
+
+    public static string Show(Vector3 v) => string.Create(CultureInfo.InvariantCulture, $"({v.X:0.0}, {v.Y:0.0}, {v.Z:0.0})");
+
+    /// <summary>The settings named on the command line: the game's, with --tile YALMS, --ch CELLHEIGHT, --partition NAME.</summary>
+    public static GroundSettings Settings(string[] args)
+    {
+        var tile = Array.IndexOf(args, "--tile");
+        var size = tile >= 0 && tile + 1 < args.Length && float.TryParse(args[tile + 1].Split(',')[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var t) ? t : 32;
+        var s = GroundSettings.Game.WithTileSize(size);
+        if (Number(args, "--ch") is { } ch) s = s with { CellHeight = ch };
+        if (Number(args, "--radius") is { } radius) s = s with { AgentRadius = radius };
+        var at = Array.IndexOf(args, "--partition");
+        if (at >= 0 && at + 1 < args.Length)
+            s = s with { Partition = Enum.TryParse<GroundPartition>(args[at + 1], true, out var p) ? p : throw new BenchException("--partition takes watershed, monotone or layers.") };
+        return s;
+    }
+
+    public static float? Number(string[] args, string name)
+    {
+        var at = Array.IndexOf(args, name);
+        if (at < 0) return null;
+        if (at + 1 >= args.Length || !float.TryParse(args[at + 1], NumberStyles.Float, CultureInfo.InvariantCulture, out var value))
+            throw new BenchException($"{name} takes a number.");
+        return value;
+    }
+
+    public static int Threads(string[] args) => (int?)Number(args, "--threads") ?? Math.Max(1, Environment.ProcessorCount / 2);
+
+    /// <summary>The zones a command names: one number, "list" (the stage-1 zones) or "all" (every zone navlab zones lists).</summary>
+    public static List<ZoneInfo> Zones(Bench bench, string which)
+        => which switch
+        {
+            "list" => Listed.Select(t => bench.Zone(t) ?? throw new BenchException($"Territory {t} is gone.")).ToList(),
+            "all" => bench.Zones().ToList(),
+            _ => new List<ZoneInfo> { bench.Need(which) },
+        };
+
+    /// <summary>
+    /// Loads the zone as the commands want it. Cosmic Exploration zones are loaded with their first stage (their
+    /// bases), unless --stage names another or --no-stage asks for only what all stages share.
+    /// </summary>
+    public static ZoneScene Load(Bench bench, ZoneInfo zone, string[] args)
+    {
+        var options = SceneCommand.Options(args);
+        if (options.Stage == null && !args.Contains("--no-stage") && zone.Use == 60)
+        {
+            var files = bench.LoadZone(zone.Territory, options).Files;
+            var first = files.Variants.Where(v => v.Territory == 0).Select(v => (uint?)v.Key).FirstOrDefault();
+            if (first != null) options = options with { Stage = first };
+        }
+        return bench.Load(zone.Territory, options);
+    }
+
+    /// <summary>Every place Provenance or the game names in a territory.</summary>
+    public static List<Target> Targets(Bench bench, uint territory)
+    {
+        var list = new List<Target>();
+        list.AddRange(Aetherytes(bench, territory));
+        var resources = Resources();
+
+        using (var nodes = JsonDocument.Parse(File.ReadAllText(Path.Combine(resources, "nodes.json"))))
+        {
+            var points = bench.Game.GetExcelSheet<GatheringPoint>()!;
+            foreach (var p in nodes.RootElement.GetProperty("points").EnumerateObject())
+            {
+                if (!uint.TryParse(p.Name, out var id) || points.GetRowOrDefault(id) is not { } row || row.TerritoryType.RowId != territory) continue;
+                var k = 0;
+                foreach (var at in p.Value.EnumerateArray()) list.Add(new Target("node", $"{id}.{k++}", V3(at), true));
+            }
+        }
+        using (var spots = JsonDocument.Parse(File.ReadAllText(Path.Combine(resources, "fishspots.json"))))
+            foreach (var s in spots.RootElement.GetProperty("spots").EnumerateObject())
+            {
+                if (s.Value.GetProperty("territory").GetUInt32() != territory || !s.Value.TryGetProperty("stand", out var stand)) continue;
+                var k = 0;
+                foreach (var at in stand.EnumerateArray()) list.Add(new Target("fishing", $"{s.Name}.{k++}", V3(at), true));
+            }
+        using (var vendors = JsonDocument.Parse(File.ReadAllText(Path.Combine(resources, "vendors.json"))))
+            foreach (var v in vendors.RootElement.GetProperty("vendors").EnumerateObject())
+            {
+                var a = v.Value.EnumerateArray().Select(x => x.GetSingle()).ToArray();
+                if ((uint)a[0] == territory) list.Add(new Target("vendor", v.Name, new Vector3(a[1], 0, a[2]), false));
+            }
+        using (var mobs = JsonDocument.Parse(File.ReadAllText(Path.Combine(resources, "mobs.json"))))
+            foreach (var m in mobs.RootElement.GetProperty("mobs").EnumerateObject())
+            {
+                var k = 0;
+                foreach (var spawn in m.Value.EnumerateArray())
+                {
+                    var a = spawn.EnumerateArray().Select(x => x.GetSingle()).ToArray();
+                    if ((uint)a[0] == territory) list.Add(new Target("mob", $"{m.Name}.{k}", new Vector3(a[1], 0, a[2]), false));
+                    k++;
+                }
+            }
+        return list;
+    }
+
+    /// <summary>
+    /// The aetherytes of a territory and its aethernet shards (a town may have only shards): from the Level sheet
+    /// where the row is in the files, otherwise from the zone map's marker for it (as the plugin does), which has
+    /// no height.
+    /// </summary>
+    public static List<Target> Aetherytes(Bench bench, uint territory)
+    {
+        var list = new List<Target>();
+        var levels = bench.Game.GetExcelSheet<Level>()!;
+        var markers = bench.Game.GetSubrowExcelSheet<MapMarker>()!;
+        foreach (var row in bench.Game.GetExcelSheet<Aetheryte>()!)
+        {
+            if (row.Territory.RowId != territory) continue;
+            var kind = row.IsAetheryte ? "aetheryte" : "shard";
+            var id = row.RowId.ToString(CultureInfo.InvariantCulture);
+            if (row.Level.Count > 0 && levels.GetRowOrDefault(row.Level[0].RowId) is { } l)
+            {
+                list.Add(new Target(kind, id, new Vector3(l.X, l.Y, l.Z), true));
+                continue;
+            }
+            if (row.Territory.ValueNullable?.Map.ValueNullable is not { } map || !markers.HasRow(map.MapMarkerRange)) continue;
+            foreach (var m in markers.GetRow(map.MapMarkerRange))
+            {
+                var match = (m.DataType == 3 && m.DataKey.RowId == row.RowId) || (m.DataType == 4 && row.AethernetName.RowId != 0 && m.DataKey.RowId == row.AethernetName.RowId);
+                if (!match) continue;
+                var c = map.SizeFactor / 100f;
+                list.Add(new Target(kind, id, new Vector3((m.X - 1024f) / c - map.OffsetX, 0, (m.Y - 1024f) / c - map.OffsetY), false));
+                break;
+            }
+        }
+        return list;
+    }
+
+    private static Vector3 V3(JsonElement e)
+    {
+        var a = e.EnumerateArray().Select(x => x.GetSingle()).ToArray();
+        return new Vector3(a[0], a[1], a[2]);
+    }
+
+    /// <summary>The plugin's Resources folder, found from where the bench runs or where its sources were compiled.</summary>
+    private static string Resources([System.Runtime.CompilerServices.CallerFilePath] string source = "")
+    {
+        foreach (var start in new[] { AppContext.BaseDirectory, Path.GetDirectoryName(source) ?? "" })
+        for (var dir = new DirectoryInfo(start); dir != null; dir = dir.Parent)
+        {
+            var path = Path.Combine(dir.FullName, "plugins", "Provenance", "Resources");
+            if (Directory.Exists(path)) return path;
+        }
+        throw new BenchException("The plugin's Resources folder was not found above the bench.");
+    }
+
+    /// <summary>
+    /// A point on the ground near a target: within 3 yalms across (6 for an aetheryte, whose crystal stands on a wide
+    /// base) and 5 up or down; for a target with no height, on any floor of its column. The walkable points round the
+    /// target are looked for on small rings, nearest first; given <paramref name="from"/>, the nearest one with a
+    /// complete path from there wins (a vendor behind a counter is reached from the customer's side), else the
+    /// nearest of all.
+    /// </summary>
+    public static Vector3? Ground(GroundMap map, ZoneScene scene, Target t, Vector3? from = null)
+    {
+        var reach = t.Kind is "aetheryte" or "shard" ? 6f : 3f;
+        var candidates = new List<Vector3>();
+        var heights = t.HasHeight ? new[] { t.At.Y } : Enumerable.Range(0, (int)((scene.Bounds.Max.Y - scene.Bounds.Min.Y) / 3) + 1).Select(i => scene.Bounds.Max.Y - i * 3f).ToArray();
+        var halfY = t.HasHeight ? 5f : 1.5f;
+        foreach (var y in heights)
+            for (var r = 0f; r <= reach; r += reach / 2)
+                for (var k = 0; k < (r == 0 ? 1 : 8); k++)
+                {
+                    var probe = new Vector3(t.At.X + r * MathF.Cos(k * MathF.PI / 4), y, t.At.Z + r * MathF.Sin(k * MathF.PI / 4));
+                    if (map.Nearest(probe, reach / 2, halfY) is not { } q) continue;
+                    if (Vector2.Distance(new Vector2(q.X, q.Z), new Vector2(t.At.X, t.At.Z)) > reach || (t.HasHeight && MathF.Abs(q.Y - t.At.Y) > 5)) continue;
+                    if (!candidates.Any(c => Vector3.Distance(c, q) < 0.5f)) candidates.Add(q);
+                }
+        if (candidates.Count == 0) return null;
+        var ordered = candidates.OrderBy(c => t.HasHeight ? Vector3.Distance(c, t.At) : Vector2.Distance(new Vector2(c.X, c.Z), new Vector2(t.At.X, t.At.Z))).ToList();
+        if (from == null) return ordered[0];
+        foreach (var c in ordered)
+            if (map.FindPath(from.Value, c, 1, 1).IsComplete) return c;
+        return ordered[0];
+    }
+
+    /// <summary>What a whole-zone build measured.</summary>
+    public sealed class ZoneBuild
+    {
+        public required GroundMap Map;
+        public required List<GroundTile> Tiles;
+        public required double[] TileMs;
+        public required TimeSpan Wall;
+        public required long PeakBytes;
+        public required int Threads;
+    }
+
+    /// <summary>
+    /// Builds every tile that can hold ground, on <paramref name="threads"/> threads, each with its own builder,
+    /// and adds them to a new map. Measures each tile, the whole, and the managed memory at its peak (sampled every
+    /// few milliseconds while the build runs, less what was in use before it).
+    /// </summary>
+    public static ZoneBuild BuildZone(ZoneScene scene, GroundSettings settings, int threads, List<TileCoord>? only = null)
+    {
+        var coords = only ?? GroundTileBuilder.TilesToBuild(scene, settings);
+        var tiles = new GroundTile[coords.Count];
+        var ms = new double[coords.Count];
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+        var baseline = GC.GetTotalMemory(true);
+        long peak = baseline;
+        using var stop = new CancellationTokenSource();
+        var sampler = new Thread(() =>
+        {
+            while (!stop.IsCancellationRequested)
+            {
+                var now = GC.GetTotalMemory(false);
+                if (now > Interlocked.Read(ref peak)) Interlocked.Exchange(ref peak, now);
+                Thread.Sleep(2);
+            }
+        }) { IsBackground = true };
+        sampler.Start();
+
+        var wall = Stopwatch.StartNew();
+        Parallel.For(0, coords.Count, new ParallelOptions { MaxDegreeOfParallelism = threads },
+            () => new GroundTileBuilder(settings),
+            (i, _, builder) =>
+            {
+                var watch = Stopwatch.StartNew();
+                tiles[i] = builder.Build(scene, coords[i]);
+                ms[i] = watch.Elapsed.TotalMilliseconds;
+                return builder;
+            },
+            _ => { });
+        wall.Stop();
+        stop.Cancel();
+        sampler.Join();
+
+        var map = new GroundMap(settings, Math.Max(1 << 14, coords.Count * 2));
+        foreach (var tile in tiles) map.Add(tile);
+        return new ZoneBuild { Map = map, Tiles = tiles.ToList(), TileMs = ms, Wall = wall.Elapsed, PeakBytes = peak - baseline, Threads = threads };
+    }
+
+    /// <summary>What it took to get the first path on a zone nobody has built yet.</summary>
+    public sealed record FirstPath(GroundPath Path, TimeSpan Time, int Tiles, int Rounds, GroundMap Map);
+
+    /// <summary>
+    /// The player's first trip in a zone: build the tiles the straight line from <paramref name="from"/> to
+    /// <paramref name="to"/> crosses, widened by one tile, search, and while the search says it needs more tiles,
+    /// build the most promising of them (as many as there are threads, at least four) and search again. Stops when the
+    /// path is complete or can't be, or after 400 rounds.
+    /// </summary>
+    public static FirstPath TimeToFirstPath(ZoneScene scene, GroundSettings settings, Vector3 from, Vector3 to, int threads)
+    {
+        var watch = Stopwatch.StartNew();
+        var map = new GroundMap(settings);
+        var builders = new System.Collections.Concurrent.ConcurrentBag<GroundTileBuilder>();
+        var built = 0;
+        void Build(IEnumerable<TileCoord> coords)
+        {
+            var todo = coords.Where(c => !map.Has(c)).Distinct().ToList();
+            Parallel.ForEach(todo, new ParallelOptions { MaxDegreeOfParallelism = threads }, c =>
+            {
+                var b = builders.TryTake(out var x) ? x : new GroundTileBuilder(settings);
+                map.Add(b.Build(scene, c));
+                builders.Add(b);
+            });
+            built += todo.Count;
+        }
+
+        Build(Widened(Line(settings, from, to)));
+        var rounds = 1;
+        var path = map.FindPath(from, to);
+        var batch = Math.Max(4, threads);
+        while (path.End == PathEnd.NeedsTiles && rounds < 400)
+        {
+            Build(path.Needed.Take(batch));
+            rounds++;
+            path = map.FindPath(from, to);
+        }
+        return new FirstPath(path, watch.Elapsed, built, rounds, map);
+    }
+
+    /// <summary>The tiles a straight line crosses (seen from above), walked in small steps.</summary>
+    public static IEnumerable<TileCoord> Line(GroundSettings settings, Vector3 from, Vector3 to)
+    {
+        var length = Vector2.Distance(new Vector2(from.X, from.Z), new Vector2(to.X, to.Z));
+        var steps = Math.Max(1, (int)(length / (settings.TileSize / 8)));
+        var seen = new HashSet<TileCoord>();
+        for (var i = 0; i <= steps; i++)
+            if (seen.Add(settings.TileOf(Vector3.Lerp(from, to, i / (float)steps)))) yield return settings.TileOf(Vector3.Lerp(from, to, i / (float)steps));
+    }
+
+    /// <summary>The tiles and their eight neighbours.</summary>
+    public static IEnumerable<TileCoord> Widened(IEnumerable<TileCoord> tiles)
+    {
+        var seen = new HashSet<TileCoord>();
+        foreach (var t in tiles)
+            for (var dz = -1; dz <= 1; dz++)
+                for (var dx = -1; dx <= 1; dx++)
+                    if (seen.Add(new TileCoord(t.X + dx, t.Z + dz))) yield return new TileCoord(t.X + dx, t.Z + dz);
+    }
+
+    public static double Percentile(IReadOnlyList<double> sorted, double p)
+        => sorted.Count == 0 ? double.NaN : sorted[Math.Min(sorted.Count - 1, (int)Math.Ceiling(p * sorted.Count) - 1 < 0 ? 0 : (int)Math.Ceiling(p * sorted.Count) - 1)];
+
+    public static string Mb(long bytes) => $"{bytes / 1048576.0:N1} MB";
+}

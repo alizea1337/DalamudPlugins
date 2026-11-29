@@ -35,12 +35,13 @@ public sealed class GroundPath
     private static readonly IReadOnlyList<Vector3> NoCorners = Array.Empty<Vector3>();
     private static readonly IReadOnlyList<TileCoord> NoTiles = Array.Empty<TileCoord>();
 
-    public GroundPath(PathEnd end, IReadOnlyList<Vector3>? corners = null, IReadOnlyList<TileCoord>? needed = null, int polygons = 0)
+    public GroundPath(PathEnd end, IReadOnlyList<Vector3>? corners = null, IReadOnlyList<TileCoord>? needed = null, int polygons = 0, int searched = 0)
     {
         End = end;
         Corners = corners ?? NoCorners;
         Needed = needed ?? NoTiles;
         Polygons = polygons;
+        Searched = searched;
         var length = 0f;
         for (var i = 1; i < Corners.Count; i++) length += Vector3.Distance(Corners[i - 1], Corners[i]);
         Length = length;
@@ -62,6 +63,12 @@ public sealed class GroundPath
 
     /// <summary>How many polygons the path runs through (for statistics).</summary>
     public int Polygons { get; }
+
+    /// <summary>
+    /// How many polygons the search looked at. When the goal is out of reach that is every polygon reachable from
+    /// the start (as far as the map is built): the size of the start's island.
+    /// </summary>
+    public int Searched { get; }
 
     public bool IsComplete => End == PathEnd.Complete;
 

@@ -1,0 +1,577 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.IO.Compression;
+using System.Numerics;
+using Provenance.Core.Logic.Nav;
+using Provenance.Core.Logic.Nav.Ground;
+
+namespace NavLab;
+
+/// <summary>Builds a whole zone's ground map and prints what it cost.</summary>
+public sealed class GroundCommand : ICommand
+{
+    public string Name => "ground";
+
+    public string Help => "ground <territory|list> [--tile N[,N...]] [--threads N] [--ch H] [--partition P] [stage options]\n"
+        + "Builds every tile of the zone that can hold ground and prints: tiles, polygons, time per tile (median, 90th\n"
+        + "percentile, worst), the whole zone on one thread and on --threads (half the cores unless given), managed memory\n"
+        + "at the peak of each build, tile data raw and after Brotli, and how well the tiles join at their borders.\n"
+        + "--tile takes the side of a tile in yalms (32 unless given); several, comma-separated, are run one after another.\n"
+        + "Cosmic Exploration zones are loaded with their first stage unless --stage or --no-stage is given.";
+
+    public int Run(string[] args, Bench bench)
+    {
+        if (args.Length == 0) throw new BenchException(Help.Split('\n')[0]);
+        var sizes = new List<float> { 32 };
+        var at = Array.IndexOf(args, "--tile");
+        if (at >= 0 && at + 1 < args.Length)
+            sizes = args[at + 1].Split(',').Select(s => float.Parse(s, CultureInfo.InvariantCulture)).ToList();
+        var threads = GroundBench.Threads(args);
+        var both = !args.Contains("--threads");
+        Console.WriteLine($"{Environment.ProcessorCount} logical cores; builds on 1 and {threads} threads");
+        Console.WriteLine("zone\ttile\ttiles\tempty\tpolys\tmedian ms\tp90 ms\tworst ms\t1 thread s\tN threads s\tpeak 1\tpeak N\traw\tbrotli\tborder edges\tunjoined\tpartly\tgap yalms");
+        foreach (var zone in GroundBench.Zones(bench, args[0]))
+        {
+            var scene = GroundBench.Load(bench, zone, args);
+            foreach (var size in sizes)
+            {
+                var settings = GroundBench.Settings(args) with { TileCells = (int)MathF.Round(size / GroundSettings.Game.CellSize) };
+                GroundBench.ZoneBuild? single = null;
+                if (both)
+                {
+                    single = GroundBench.BuildZone(scene, settings, 1);
+                    single.Map.Dispose();
+                }
+                var many = GroundBench.BuildZone(scene, settings, threads);
+                var timed = single ?? many;
+                var sorted = timed.TileMs.OrderBy(x => x).ToList();
+                long raw = 0;
+                using var all = new MemoryStream();
+                foreach (var tile in many.Tiles)
+                {
+                    var bytes = tile.ToBytes();
+                    raw += bytes.Length;
+                    all.Write(bytes);
+                }
+                var packed = Brotli(all.ToArray());
+                var borders = many.Map.CheckBorders();
+                Console.WriteLine(string.Join('\t',
+                    $"{zone.Territory} {zone.Name}", $"{settings.TileSize:0}", many.Tiles.Count, many.Tiles.Count(t => t.IsEmpty), many.Tiles.Sum(t => t.PolygonCount),
+                    $"{GroundBench.Percentile(sorted, 0.5):0.0}", $"{GroundBench.Percentile(sorted, 0.9):0.0}", $"{sorted.LastOrDefault():0.0}",
+                    single != null ? $"{single.Wall.TotalSeconds:0.00}" : "-", $"{many.Wall.TotalSeconds:0.00}",
+                    single != null ? GroundBench.Mb(single.PeakBytes) : "-", GroundBench.Mb(many.PeakBytes),
+                    GroundBench.Mb(raw), GroundBench.Mb(packed),
+                    borders.PortalEdges, borders.Unjoined, borders.PartlyJoined, borders.Broken, $"{borders.BrokenLength:0.0}"));
+                many.Map.Dispose();
+            }
+        }
+        return 0;
+    }
+
+    public static long Brotli(byte[] data)
+    {
+        using var output = new MemoryStream();
+        using (var brotli = new BrotliStream(output, CompressionLevel.SmallestSize, leaveOpen: true)) brotli.Write(data);
+        return output.Length;
+    }
+}
+
+/// <summary>One path on a zone built only as far as the path needs.</summary>
+public sealed class GroundPathCommand : ICommand
+{
+    public string Name => "groundpath";
+
+    public string Help => "groundpath <territory> <x y z> <x y z> [--png out.png] [--tile N] [--threads N] [stage options]\n"
+        + "Builds the tiles along the straight line between the two points (widened by one tile), searches, builds what\n"
+        + "the search says it needs next, and so on until the path is complete or can't be: the time to the first path\n"
+        + "on a zone nobody has built. Prints the path; --png draws it over the tiles that were built.";
+
+    public int Run(string[] args, Bench bench)
+    {
+        if (args.Length < 7) throw new BenchException(Help.Split('\n')[0]);
+        var zone = bench.Need(args[0]);
+        float F(int i) => float.Parse(args[i], CultureInfo.InvariantCulture);
+        var from = new Vector3(F(1), F(2), F(3));
+        var to = new Vector3(F(4), F(5), F(6));
+        var settings = GroundBench.Settings(args);
+        var scene = GroundBench.Load(bench, zone, args);
+        var first = GroundBench.TimeToFirstPath(scene, settings, from, to, GroundBench.Threads(args));
+        var path = first.Path;
+        Console.WriteLine($"{zone.Territory} {zone.Name}, tiles of {settings.TileSize:0} yalms: {path} after {first.Time.TotalMilliseconds:N0} ms, {first.Tiles} tiles built in {first.Rounds} rounds; {path.Polygons} polygons, {path.Searched} searched");
+        foreach (var c in path.Corners) Console.WriteLine("  " + GroundBench.Show(c));
+        var png = Array.IndexOf(args, "--png");
+        if (png >= 0 && png + 1 < args.Length)
+        {
+            var tiles = first.Map.Tiles();
+            var minX = tiles.Min(t => t.X) * settings.TileSize;
+            var minZ = tiles.Min(t => t.Z) * settings.TileSize;
+            var maxX = (tiles.Max(t => t.X) + 1) * settings.TileSize;
+            var maxZ = (tiles.Max(t => t.Z) + 1) * settings.TileSize;
+            var picture = new GroundPicture(minX, minZ, maxX, maxZ, 2048);
+            picture.Scene(scene);
+            picture.Map(first.Map);
+            picture.Path(path.Corners, from, to);
+            picture.Save(args[png + 1]);
+            Console.WriteLine($"  -> {Path.GetFullPath(args[png + 1])}");
+        }
+        first.Map.Dispose();
+        return 0;
+    }
+}
+
+/// <summary>How fast the questions are on a zone that is fully built, and how long first paths take on one that isn't.</summary>
+public sealed class GroundBenchCommand : ICommand
+{
+    public string Name => "groundbench";
+
+    public string Help => "groundbench <territory|list> [--requests N] [--first N] [--tile N] [--threads N] [stage options]\n"
+        + "Builds the zone, then times --requests (1000 unless given) searches between real places (aetheryte to target and\n"
+        + "target to target) and as many nearest-point questions round them: median, 99th percentile, worst. Then times\n"
+        + "--first (15) first paths from the nearest aetheryte to a target on an empty map (see groundpath).";
+
+    public int Run(string[] args, Bench bench)
+    {
+        if (args.Length == 0) throw new BenchException(Help.Split('\n')[0]);
+        var requests = (int?)GroundBench.Number(args, "--requests") ?? 1000;
+        var firsts = (int?)GroundBench.Number(args, "--first") ?? 15;
+        var threads = GroundBench.Threads(args);
+        Console.WriteLine("zone\ttile\tplaces\tpath median ms\tp99\tworst\tcomplete\tnearest median ms\tp99\tworst\tfirst path median ms\tp90\tworst\ttiles median\tfirst complete");
+        foreach (var zone in GroundBench.Zones(bench, args[0]))
+        {
+            var settings = GroundBench.Settings(args);
+            var scene = GroundBench.Load(bench, zone, args);
+            var build = GroundBench.BuildZone(scene, settings, threads);
+            using var map = build.Map;
+            var targets = GroundBench.Targets(bench, zone.Territory);
+            var places = targets.Select(t => (t, at: GroundBench.Ground(map, scene, t))).Where(p => p.at != null).Select(p => (p.t, at: p.at!.Value)).ToList();
+            var aetherytes = places.Where(p => p.t.Kind is "aetheryte" or "shard").ToList();
+            if (places.Count < 2)
+            {
+                Console.WriteLine($"{zone.Territory} {zone.Name}\t{settings.TileSize:0}\t{places.Count}\t(too few places on the ground to time)");
+                continue;
+            }
+
+            var random = new Random(1);
+            var pathMs = new List<double>();
+            var complete = 0;
+            for (var i = 0; i < requests; i++)
+            {
+                var from = aetherytes.Count > 0 && i % 2 == 0 ? aetherytes[random.Next(aetherytes.Count)].at : places[random.Next(places.Count)].at;
+                var to = places[random.Next(places.Count)].at;
+                var watch = Stopwatch.StartNew();
+                var path = map.FindPath(from, to);
+                pathMs.Add(watch.Elapsed.TotalMilliseconds);
+                if (path.IsComplete) complete++;
+            }
+            var nearMs = new List<double>();
+            for (var i = 0; i < requests; i++)
+            {
+                var p = places[random.Next(places.Count)].at + new Vector3(random.NextSingle() * 6 - 3, random.NextSingle() * 6 - 3, random.NextSingle() * 6 - 3);
+                var watch = Stopwatch.StartNew();
+                map.Nearest(p, 3, 5);
+                nearMs.Add(watch.Elapsed.TotalMilliseconds);
+            }
+
+            var firstMs = new List<double>();
+            var firstTiles = new List<double>();
+            var firstComplete = 0;
+            var goals = places.Where(p => p.t.Kind is not ("aetheryte" or "shard")).OrderBy(_ => random.Next()).Take(firsts).ToList();
+            foreach (var goal in goals)
+            {
+                if (aetherytes.Count == 0) break;
+                var start = aetherytes.MinBy(a => Vector2.Distance(new Vector2(a.at.X, a.at.Z), new Vector2(goal.at.X, goal.at.Z))).at;
+                var first = GroundBench.TimeToFirstPath(scene, settings, start, goal.at, threads);
+                firstMs.Add(first.Time.TotalMilliseconds);
+                firstTiles.Add(first.Tiles);
+                if (first.Path.IsComplete) firstComplete++;
+                first.Map.Dispose();
+            }
+
+            pathMs.Sort();
+            nearMs.Sort();
+            firstMs.Sort();
+            firstTiles.Sort();
+            Console.WriteLine(string.Join('\t', $"{zone.Territory} {zone.Name}", $"{settings.TileSize:0}", places.Count,
+                $"{GroundBench.Percentile(pathMs, 0.5):0.00}", $"{GroundBench.Percentile(pathMs, 0.99):0.00}", $"{pathMs[^1]:0.00}", $"{complete}/{requests}",
+                $"{GroundBench.Percentile(nearMs, 0.5):0.000}", $"{GroundBench.Percentile(nearMs, 0.99):0.000}", $"{nearMs[^1]:0.000}",
+                firstMs.Count > 0 ? $"{GroundBench.Percentile(firstMs, 0.5):0}" : "-", firstMs.Count > 0 ? $"{GroundBench.Percentile(firstMs, 0.9):0}" : "-", firstMs.Count > 0 ? $"{firstMs[^1]:0}" : "-",
+                firstTiles.Count > 0 ? $"{GroundBench.Percentile(firstTiles, 0.5):0}" : "-", $"{firstComplete}/{goals.Count}"));
+        }
+        return 0;
+    }
+}
+
+/// <summary>Whether the places people go to can be reached on foot from the zone's aetheryte.</summary>
+public sealed class ReachCommand : ICommand
+{
+    public string Name => "reach";
+
+    public string Help => "reach <territory|list|all> [--tile N] [--threads N] [stage options]\n"
+        + "For each real place in the zone (aetherytes and shards, gathering nodes, fishing spots, vendors, mobs): is there\n"
+        + "walkable ground within 3 yalms (6 for aetherytes), and a complete path to it from the nearest aetheryte? Prints\n"
+        + "a table by zone and every miss with its coordinates and a first guess at why.";
+
+    public int Run(string[] args, Bench bench)
+    {
+        if (args.Length == 0) throw new BenchException(Help.Split('\n')[0]);
+        var threads = GroundBench.Threads(args);
+        var misses = new List<string>();
+        int allTargets = 0, allGround = 0, allPaths = 0;
+        Console.WriteLine("zone\ttargets\tground within 3\tcomplete path\tmisses");
+        foreach (var zone in GroundBench.Zones(bench, args[0]))
+        {
+            var targets = GroundBench.Targets(bench, zone.Territory);
+            if (targets.Count == 0) continue;
+            var settings = GroundBench.Settings(args);
+            var scene = GroundBench.Load(bench, zone, args);
+            var build = GroundBench.BuildZone(scene, settings, threads);
+            using var map = build.Map;
+            var result = Reach.Of(map, scene, targets);
+            allTargets += result.Count;
+            allGround += result.Count(r => r.Ground != null);
+            allPaths += result.Count(r => r.Complete);
+            var zoneMisses = result.Where(r => !r.Complete).ToList();
+            Console.WriteLine($"{zone.Territory} {zone.Name}\t{result.Count}\t{result.Count(r => r.Ground != null) * 100.0 / result.Count:0.0}%\t{result.Count(r => r.Complete) * 100.0 / result.Count:0.0}%\t{zoneMisses.Count}");
+            foreach (var m in zoneMisses) misses.Add($"{zone.Territory} {zone.Name}\t{m.Target}\t{m.Why}");
+        }
+        Console.WriteLine($"all\t{allTargets}\t{allGround * 100.0 / Math.Max(1, allTargets):0.0}%\t{allPaths * 100.0 / Math.Max(1, allTargets):0.0}%\t{allTargets - allPaths}");
+        Console.WriteLine();
+        Console.WriteLine("misses:");
+        foreach (var m in misses) Console.WriteLine("  " + m);
+        return 0;
+    }
+}
+
+/// <summary>The reach of each target, and the first guess at why a miss is one.</summary>
+public static class Reach
+{
+    public sealed record Result(Target Target, Vector3? Ground, Vector3? From, bool Complete, string Why);
+
+    public static List<Result> Of(GroundMap map, ZoneScene scene, List<Target> targets)
+    {
+        var s = map.Settings;
+        var sample = targets.Where(t => t.HasHeight && t.Kind is not ("aetheryte" or "shard")).Select(t => map.Nearest(t.At, 3, 5)).OfType<Vector3>().Take(24).ToList();
+        var starts = targets.Where(t => t.Kind == "aetheryte").Select(t => (t, at: Start(map, scene, t, sample))).Where(p => p.at != null).ToList();
+        if (starts.Count == 0) starts = targets.Where(t => t.Kind == "shard").Select(t => (t, at: Start(map, scene, t, sample))).Where(p => p.at != null).ToList();
+        var results = new List<Result>();
+        foreach (var t in targets)
+        {
+            Vector3? from = starts.Count == 0 ? null
+                : starts.Where(a => !(a.t.Kind == t.Kind && a.t.Id == t.Id) || starts.Count == 1)
+                    .MinBy(a => Vector2.Distance(new Vector2(a.at!.Value.X, a.at.Value.Z), new Vector2(t.At.X, t.At.Z))).at;
+            var ground = GroundBench.Ground(map, scene, t, from);
+            if (ground == null)
+            {
+                results.Add(new Result(t, null, from, false, NoGround(scene, s, t)));
+                continue;
+            }
+            if (from == null)
+            {
+                results.Add(new Result(t, ground, null, false, "the zone has no aetheryte on the ground to start from"));
+                continue;
+            }
+            var path = map.FindPath(from.Value, ground.Value, 1, 1);
+            if (path.IsComplete)
+            {
+                results.Add(new Result(t, ground, from, true, ""));
+                continue;
+            }
+            var end = path.Corners.Count > 0 ? path.Corners[^1] : from.Value;
+            var across = Vector2.Distance(new Vector2(end.X, end.Z), new Vector2(ground.Value.X, ground.Value.Z));
+            var back = map.FindPath(ground.Value, from.Value, 1, 1);
+            var island = back.Searched;
+            var why = path.End != PathEnd.Unreachable ? $"search ended {path.End}"
+                : across < 8 && MathF.Abs(end.Y - ground.Value.Y) > s.AgentClimb
+                    ? $"a step of {end.Y - ground.Value.Y:+0.0;-0.0} yalms between the nearest reachable point {GroundBench.Show(end)} and the target's ground: a drop, a jump or flying"
+                    : $"on an island of {island} polygons; the nearest reachable point {GroundBench.Show(end)} is {across:0} yalms across and {ground.Value.Y - end.Y:+0;-0} up";
+            results.Add(new Result(t, ground, from, false, why));
+        }
+        return results;
+    }
+
+    /// <summary>
+    /// Where a player stands at an aetheryte. Without a height (from the map's marker) every floor round the column
+    /// is a candidate (looked for on rings up to 9 yalms out, at every height), and the one wins from which the most of
+    /// a sample of the zone's places can be reached: the plaza, not the top of the crystal's pedestal, a roof above
+    /// it or the closed space right round the crystal.
+    /// </summary>
+    private static Vector3? Start(GroundMap map, ZoneScene scene, Target t, List<Vector3> sample)
+    {
+        if (t.HasHeight) return GroundBench.Ground(map, scene, t);
+        var candidates = new List<Vector3>();
+        for (var y = scene.Bounds.Max.Y; y >= scene.Bounds.Min.Y; y -= 2)
+            for (var r = 0; r <= 9; r += 3)
+                for (var k = 0; k < (r == 0 ? 1 : 8); k++)
+                {
+                    var probe = new Vector3(t.At.X + r * MathF.Cos(k * MathF.PI / 4), y, t.At.Z + r * MathF.Sin(k * MathF.PI / 4));
+                    if (map.Nearest(probe, 1.5f, 1.5f) is { } q && !candidates.Any(c => Vector3.Distance(c, q) < 2)) candidates.Add(q);
+                }
+        Vector3? best = null;
+        var bestScore = -1;
+        var few = sample.Take(8).ToList();
+        foreach (var q in candidates.OrderBy(c => Vector2.Distance(new Vector2(c.X, c.Z), new Vector2(t.At.X, t.At.Z))))
+        {
+            var score = few.Count(p => map.FindPath(q, p, 1, 1).IsComplete);
+            if (score > bestScore) (best, bestScore) = (q, score);
+            if (bestScore >= few.Count * 3 / 4 && bestScore > 0) break;
+        }
+        return best;
+    }
+
+    /// <summary>Why there is no walkable ground near a target: what solid surface lies there, if any.</summary>
+    private static string NoGround(ZoneScene scene, GroundSettings s, Target t)
+    {
+        var y0 = t.HasHeight ? t.At.Y - 5 : scene.Bounds.Min.Y;
+        var y1 = t.HasHeight ? t.At.Y + 5 : scene.Bounds.Max.Y;
+        var box = new Box3(new Vector3(t.At.X - 3, y0, t.At.Z - 3), new Vector3(t.At.X + 3, y1, t.At.Z + 3));
+        int up = 0, steep = 0, water = 0, barred = 0;
+        var slope = MathF.Cos(s.MaxSlope / 180f * MathF.PI);
+        scene.Triangles(box, (in Vector3 a, in Vector3 b, in Vector3 c, ulong material) =>
+        {
+            if (MathF.Max(a.X, MathF.Max(b.X, c.X)) < box.Min.X || MathF.Min(a.X, MathF.Min(b.X, c.X)) > box.Max.X
+                || MathF.Max(a.Z, MathF.Max(b.Z, c.Z)) < box.Min.Z || MathF.Min(a.Z, MathF.Min(b.Z, c.Z)) > box.Max.Z
+                || MathF.Max(a.Y, MathF.Max(b.Y, c.Y)) < box.Min.Y || MathF.Min(a.Y, MathF.Min(b.Y, c.Y)) > box.Max.Y) return;
+            var surface = Surfaces.Of(material);
+            var n = Vector3.Cross(b - a, c - a);
+            var facing = n.Length() > 0 && n.Y / n.Length() >= slope;
+            if ((surface & (Surface.DiveWater | Surface.SolidWater)) != 0) water++;
+            else if ((surface & (Surface.NoWalking | Surface.ZoneWall)) != 0 || (material & Surfaces.WalkersOnly) != 0) barred++;
+            else if (facing) up++;
+            else steep++;
+        });
+        if (up + steep + water + barred == 0) return "not on the ground: no solid surface within 3 yalms";
+        if (up > 0) return $"walkable surface nearby ({up} triangles facing up, {steep} steep) but no polygon: a patch too small or narrow, too close under a roof or to a wall, or cut by the ledge filter";
+        if (water > 0) return $"only water nearby ({water} triangles) and no polygon on it";
+        return $"only steep or barred surfaces nearby ({steep} steep, {barred} barred)";
+    }
+}
+
+/// <summary>Draws the ground map from above.</summary>
+public sealed class GroundRenderCommand : ICommand
+{
+    public string Name => "groundrender";
+
+    public string Help => "groundrender <territory> <out.png> [--area X0 Z0 X1 Z1] [--size N] [--tile N] [--threads N] [--no-reach] [stage options]\n"
+        + "A picture from above, north at the top: the zone's solid surfaces dark, the ground map's polygons over them lighter\n"
+        + "the higher they lie (water tinted blue, \"no landing\" tinted warm), polygon edges where the scale allows, tile\n"
+        + "borders grey, borders that don't join red, and the real places: green where reached, a red cross where missed.\n"
+        + "--area draws only that part of the zone (and builds only its tiles).";
+
+    public int Run(string[] args, Bench bench)
+    {
+        if (args.Length < 2) throw new BenchException(Help.Split('\n')[0]);
+        var zone = bench.Need(args[0]);
+        var settings = GroundBench.Settings(args);
+        var scene = GroundBench.Load(bench, zone, args);
+        var size = (int?)GroundBench.Number(args, "--size") ?? 2048;
+        float minX = scene.Bounds.Min.X, minZ = scene.Bounds.Min.Z, maxX = scene.Bounds.Max.X, maxZ = scene.Bounds.Max.Z;
+        var at = Array.IndexOf(args, "--area");
+        List<TileCoord>? only = null;
+        if (at >= 0)
+        {
+            if (at + 4 >= args.Length) throw new BenchException("--area takes X0 Z0 X1 Z1.");
+            float F(int i) => float.Parse(args[at + i], CultureInfo.InvariantCulture);
+            (minX, minZ, maxX, maxZ) = (MathF.Min(F(1), F(3)), MathF.Min(F(2), F(4)), MathF.Max(F(1), F(3)), MathF.Max(F(2), F(4)));
+            var lo = settings.TileOf(minX, minZ);
+            var hi = settings.TileOf(maxX, maxZ);
+            var wanted = new HashSet<TileCoord>();
+            for (var z = lo.Z; z <= hi.Z; z++) for (var x = lo.X; x <= hi.X; x++) wanted.Add(new TileCoord(x, z));
+            only = GroundTileBuilder.TilesToBuild(scene, settings).Where(wanted.Contains).ToList();
+        }
+        else
+        {
+            // Draw only where there are tiles: a zone's bounds can be far larger than its ground.
+            var tiles = GroundTileBuilder.TilesToBuild(scene, settings);
+            minX = tiles.Min(t => t.X) * settings.TileSize; maxX = (tiles.Max(t => t.X) + 1) * settings.TileSize;
+            minZ = tiles.Min(t => t.Z) * settings.TileSize; maxZ = (tiles.Max(t => t.Z) + 1) * settings.TileSize;
+        }
+        var build = GroundBench.BuildZone(scene, settings, GroundBench.Threads(args), only);
+        using var map = build.Map;
+        var picture = new GroundPicture(minX, minZ, maxX, maxZ, size);
+        picture.Scene(scene);
+        picture.Map(map);
+        picture.Gaps(map.CheckBorders());
+        if (!args.Contains("--no-reach") && only == null)
+        {
+            var results = Reach.Of(map, scene, GroundBench.Targets(bench, zone.Territory));
+            foreach (var r in results) picture.Mark(r.Ground ?? r.Target.At, r.Complete);
+            Console.WriteLine($"  {results.Count(r => r.Complete)}/{results.Count} places reached");
+        }
+        picture.Save(args[1]);
+        Console.WriteLine($"{zone.Territory} {zone.Name}: {build.Tiles.Count} tiles, {build.Tiles.Sum(t => t.PolygonCount):N0} polygons, {picture.Scale:0.###} yalms per pixel -> {Path.GetFullPath(args[1])}");
+        return 0;
+    }
+}
+
+/// <summary>A top-down picture of a zone's solid surfaces with the ground map drawn over them.</summary>
+public sealed class GroundPicture
+{
+    private readonly float minX, minZ;
+    private readonly float[] sceneTop, mapTop;
+    private readonly byte[] mapKind;    // 0 none, 1 walk, 2 swim; +4 no landing
+    private readonly byte[] lines;      // 1 polygon edge, 2 tile border, 4 gap, 8 path, 16 reached, 32 missed
+    private float mapLow = float.PositiveInfinity, mapHigh = float.NegativeInfinity;
+
+    public GroundPicture(float minX, float minZ, float maxX, float maxZ, int longerSide)
+    {
+        this.minX = minX;
+        this.minZ = minZ;
+        Scale = MathF.Max(maxX - minX, maxZ - minZ) / longerSide;
+        Width = Math.Max(1, (int)MathF.Ceiling((maxX - minX) / Scale));
+        Height = Math.Max(1, (int)MathF.Ceiling((maxZ - minZ) / Scale));
+        sceneTop = new float[Width * Height];
+        mapTop = new float[Width * Height];
+        mapKind = new byte[Width * Height];
+        lines = new byte[Width * Height];
+        Array.Fill(sceneTop, float.NegativeInfinity);
+        Array.Fill(mapTop, float.NegativeInfinity);
+    }
+
+    public int Width { get; }
+    public int Height { get; }
+    public float Scale { get; }
+
+    public void Scene(ZoneScene scene)
+    {
+        var box = new Box3(new Vector3(minX, scene.Bounds.Min.Y, minZ), new Vector3(minX + Width * Scale, scene.Bounds.Max.Y, minZ + Height * Scale));
+        scene.Triangles(box, (in Vector3 a, in Vector3 b, in Vector3 c, ulong material) =>
+        {
+            if ((Surfaces.Of(material) & Surface.ZoneWall) != 0) return;
+            Fill(a, b, c, (at, y) => { if (y > sceneTop[at]) sceneTop[at] = y; });
+        });
+    }
+
+    public void Map(GroundMap map)
+    {
+        var s = map.Settings;
+        foreach (var coord in map.Tiles())
+        {
+            var tile = map.Tile(coord)!;
+            tile.DetailTriangles((tri, flags) =>
+            {
+                var kind = (byte)(((flags & GroundFlags.Swim) != 0 ? 2 : 1) | ((flags & GroundFlags.NoLanding) != 0 ? 4 : 0));
+                Fill(tri[0], tri[1], tri[2], (at, y) =>
+                {
+                    if (y <= mapTop[at]) return;
+                    mapTop[at] = y;
+                    mapKind[at] = kind;
+                    mapLow = MathF.Min(mapLow, y);
+                    mapHigh = MathF.Max(mapHigh, y);
+                });
+            });
+            if (Scale <= 0.35f)
+                tile.Polygons((corners, _) =>
+                {
+                    for (var i = 0; i < corners.Length; i++) Line(corners[i], corners[(i + 1) % corners.Length], 1);
+                });
+            var (x0, z0, x1, z1) = s.TileArea(coord);
+            Line(new Vector3(x0, 0, z0), new Vector3(x1, 0, z0), 2);
+            Line(new Vector3(x0, 0, z0), new Vector3(x0, 0, z1), 2);
+        }
+    }
+
+    public void Gaps(BorderCheck borders)
+    {
+        foreach (var (a, b) in borders.Gaps) Line(a, b, 4, thick: true);
+    }
+
+    public void Path(IReadOnlyList<Vector3> corners, Vector3 from, Vector3 to)
+    {
+        for (var i = 1; i < corners.Count; i++) Line(corners[i - 1], corners[i], 8, thick: true);
+        Mark(from, true);
+        Mark(to, corners.Count > 0 && Vector3.Distance(corners[^1], to) < 3);
+    }
+
+    public void Mark(Vector3 at, bool reached)
+    {
+        var r = 3;
+        int cx = (int)((at.X - minX) / Scale), cz = (int)((at.Z - minZ) / Scale);
+        for (var d = -r; d <= r; d++)
+        {
+            if (reached)
+            {
+                for (var e = -r; e <= r; e++) Set(cx + d, cz + e, 16);
+            }
+            else
+            {
+                Set(cx + d, cz + d, 32); Set(cx + d, cz - d, 32);
+                Set(cx + d + 1, cz + d, 32); Set(cx + d + 1, cz - d, 32);
+            }
+        }
+    }
+
+    private void Set(int x, int z, byte mark)
+    {
+        if (x >= 0 && x < Width && z >= 0 && z < Height) lines[z * Width + x] |= mark;
+    }
+
+    private void Line(Vector3 from, Vector3 to, byte mark, bool thick = false)
+    {
+        float fx = (from.X - minX) / Scale, fz = (from.Z - minZ) / Scale, tx = (to.X - minX) / Scale, tz = (to.Z - minZ) / Scale;
+        var steps = Math.Min(200_000, (int)MathF.Ceiling(MathF.Max(MathF.Abs(tx - fx), MathF.Abs(tz - fz)) * 2) + 1);
+        for (var i = 0; i <= steps; i++)
+        {
+            int x = (int)(fx + (tx - fx) * i / steps), z = (int)(fz + (tz - fz) * i / steps);
+            Set(x, z, mark);
+            if (thick) { Set(x + 1, z, mark); Set(x, z + 1, mark); Set(x - 1, z, mark); Set(x, z - 1, mark); }
+        }
+    }
+
+    private void Fill(in Vector3 a, in Vector3 b, in Vector3 c, Action<int, float> put)
+    {
+        float ax = (a.X - minX) / Scale, az = (a.Z - minZ) / Scale, bx = (b.X - minX) / Scale, bz = (b.Z - minZ) / Scale, cx = (c.X - minX) / Scale, cz = (c.Z - minZ) / Scale;
+        var area = (bx - ax) * (cz - az) - (bz - az) * (cx - ax);
+        if (MathF.Abs(area) < 1e-6f) return;
+        int x0 = Math.Max(0, (int)MathF.Floor(MathF.Min(ax, MathF.Min(bx, cx)))), x1 = Math.Min(Width - 1, (int)MathF.Ceiling(MathF.Max(ax, MathF.Max(bx, cx))));
+        int z0 = Math.Max(0, (int)MathF.Floor(MathF.Min(az, MathF.Min(bz, cz)))), z1 = Math.Min(Height - 1, (int)MathF.Ceiling(MathF.Max(az, MathF.Max(bz, cz))));
+        for (var z = z0; z <= z1; z++)
+            for (var x = x0; x <= x1; x++)
+            {
+                float px = x + 0.5f, pz = z + 0.5f;
+                var wa = ((bx - px) * (cz - pz) - (bz - pz) * (cx - px)) / area;
+                var wb = ((cx - px) * (az - pz) - (cz - pz) * (ax - px)) / area;
+                var wc = 1 - wa - wb;
+                if (wa < 0 || wb < 0 || wc < 0) continue;
+                put(z * Width + x, wa * a.Y + wb * b.Y + wc * c.Y);
+            }
+    }
+
+    public void Save(string path)
+    {
+        var known = sceneTop.Where(h => !float.IsNegativeInfinity(h)).ToArray();
+        Array.Sort(known);
+        var low = known.Length == 0 ? 0 : known[(int)(known.Length * 0.01)];
+        var high = known.Length == 0 ? 1 : known[Math.Min(known.Length - 1, (int)(known.Length * 0.99))];
+        var span = MathF.Max(high - low, 0.001f);
+        var rgb = new byte[Width * Height * 3];
+        for (var at = 0; at < Width * Height; at++)
+        {
+            Vector3 colour;
+            var t = Math.Clamp(((float.IsNegativeInfinity(mapTop[at]) ? sceneTop[at] : mapTop[at]) - low) / span, 0, 1);
+            if (!float.IsNegativeInfinity(mapTop[at]))
+            {
+                colour = new Vector3(0.35f + 0.6f * t, 0.45f + 0.5f * t, 0.30f + 0.45f * t);
+                if ((mapKind[at] & 3) == 2) colour = Vector3.Lerp(colour, new Vector3(0.15f, 0.45f, 1.0f), 0.6f);
+                if ((mapKind[at] & 4) != 0) colour = Vector3.Lerp(colour, new Vector3(1.0f, 0.75f, 0.35f), 0.3f);
+                // A polygon well under the highest solid surface lies under a roof or a bridge: drawn darker.
+                if (sceneTop[at] > mapTop[at] + 2.5f) colour *= 0.6f;
+            }
+            else if (!float.IsNegativeInfinity(sceneTop[at])) colour = new Vector3(0.12f + 0.18f * t, 0.10f + 0.14f * t, 0.12f + 0.16f * t);
+            else colour = new Vector3(0.03f, 0.03f, 0.05f);
+
+            var mark = lines[at];
+            if ((mark & 1) != 0) colour *= 0.7f;
+            if ((mark & 2) != 0) colour = Vector3.Lerp(colour, new Vector3(0.6f), 0.5f);
+            if ((mark & 8) != 0) colour = new Vector3(1.0f, 0.9f, 0.1f);
+            if ((mark & 4) != 0) colour = new Vector3(1.0f, 0.1f, 0.1f);
+            if ((mark & 16) != 0) colour = new Vector3(0.1f, 0.95f, 0.2f);
+            if ((mark & 32) != 0) colour = new Vector3(1.0f, 0.0f, 0.6f);
+            rgb[at * 3] = (byte)(Math.Clamp(colour.X, 0, 1) * 255);
+            rgb[at * 3 + 1] = (byte)(Math.Clamp(colour.Y, 0, 1) * 255);
+            rgb[at * 3 + 2] = (byte)(Math.Clamp(colour.Z, 0, 1) * 255);
+        }
+        var folder = System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(path));
+        if (folder != null) Directory.CreateDirectory(folder);
+        Png.Write(path, Width, Height, rgb);
+    }
+}

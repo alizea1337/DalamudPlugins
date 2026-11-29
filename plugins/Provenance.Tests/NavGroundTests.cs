@@ -108,6 +108,21 @@ public class NavGroundTests
     }
 
     [Fact]
+    public void ASimpleShapeIsSolidThroughAndThrough()
+    {
+        // A floor running through a box, as the plaza floor runs through the tall box round an aetheryte's crystal.
+        var builder = new ZoneScene.Builder().Floor(0, 0, 16, 16, 0);
+        builder.Place(builder.Mesh(UnitShapes.Box), Matrix4x4.CreateScale(2) * Matrix4x4.CreateTranslation(8, 1, 8));
+        builder.Place(builder.Mesh(UnitShapes.Cylinder), Matrix4x4.CreateScale(1.5f) * Matrix4x4.CreateTranslation(3, 0.5f, 3));
+        using var map = BuildAll(builder.Build());
+
+        Assert.Null(map.Nearest(new Vector3(8, 0, 8), 0.5f, 0.5f));
+        Assert.Null(map.Nearest(new Vector3(3, 0, 3), 0.3f, 0.5f));
+        Assert.NotNull(map.Nearest(new Vector3(8, 3, 8), 0.5f, 0.5f));
+        Assert.NotNull(map.Nearest(new Vector3(13, 0, 13), 0.5f, 0.5f));
+    }
+
+    [Fact]
     public void APathIntoATileNotBuiltNamesItAndCompletesOnceItIs()
     {
         var scene = new ZoneScene.Builder().Floor(0, 0, 48, 16, 0).Build();
@@ -178,6 +193,7 @@ public class NavGroundTests
         Near(24, path.Length, 0.3f, "length");
         Assert.True(borders.PortalEdges > 0);
         Assert.Equal(0, borders.Unjoined);
+        Assert.Equal(0, borders.Broken);
         Assert.True(map.Walkable(new Vector3(4, 0, 8), new Vector3(28, 0, 8)));
     }
 

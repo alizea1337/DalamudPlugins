@@ -13,9 +13,14 @@ namespace Provenance.Core.Logic.Nav.Ground;
 /// <param name="Joined">Of those, the edges joined to the neighbour along their whole length.</param>
 /// <param name="PartlyJoined">Joined along part of their length only.</param>
 /// <param name="Unjoined">Not joined at all.</param>
-/// <param name="GapLength">The length of border, in yalms, that is open on one side and not joined.</param>
-/// <param name="Gaps">The stretches of border that are not joined, for pictures.</param>
-public sealed record BorderCheck(int PortalEdges, int Joined, int PartlyJoined, int Unjoined, float GapLength, IReadOnlyList<(Vector3 A, Vector3 B)> Gaps);
+/// <param name="Broken">
+/// Of the edges not wholly joined, those with walkable ground just across the border in the neighbour at the same
+/// height: true gaps a path can't cross. The rest end where the ground ends anyway (a floor that stops a cell or two
+/// past the border, which one tile keeps as a sliver and the other drops).
+/// </param>
+/// <param name="BrokenLength">The length of the broken edges, in yalms.</param>
+/// <param name="Gaps">The broken edges, for pictures.</param>
+public sealed record BorderCheck(int PortalEdges, int Joined, int PartlyJoined, int Unjoined, int Broken, float BrokenLength, IReadOnlyList<(Vector3 A, Vector3 B)> Gaps);
 
 /// <summary>
 /// The ground map of a zone: the tiles built so far, joined into one mesh, and the questions asked of it (nearest
@@ -243,9 +248,10 @@ public sealed class GroundMap : IDisposable
         if (!reached && s.Query.ClosestPointOnPoly(s.Path[count - 1], Rc(goal), out var closest, out _).Succeeded()) end = V(closest);
 
         var corners = Corners(s, start, end, count);
-        if (reached) return new GroundPath(PathEnd.Complete, corners, polygons: count);
+        var searched = s.Query.GetNodePool().GetNodeCount();
+        if (reached) return new GroundPath(PathEnd.Complete, corners, polygons: count, searched: searched);
         var needed = MissingFromSearch(s, goal);
-        return new GroundPath(needed.Count > 0 ? PathEnd.NeedsTiles : PathEnd.Unreachable, corners, needed, count);
+        return new GroundPath(needed.Count > 0 ? PathEnd.NeedsTiles : PathEnd.Unreachable, corners, needed, count, searched);
     }
 
     /// <summary>The corridor pulled tight into corners, each set on the true height of the ground (the detail mesh).</summary>
@@ -319,17 +325,20 @@ public sealed class GroundMap : IDisposable
     /// <summary>
     /// Goes over every border edge between built tiles and says how much of it is joined: Recast builds each tile on
     /// its own, and where the two sides disagree (a patch too small to keep on one side, heights a step apart) the
-    /// map has a gap along the border.
+    /// map has a gap along the border. An edge not wholly joined counts as broken when the neighbour has walkable
+    /// ground half a yalm across from its middle at about the same height.
     /// </summary>
     public BorderCheck CheckBorders()
     {
         gate.EnterReadLock();
+        var s = Rent();
         try
         {
-            int portals = 0, joined = 0, partly = 0, unjoined = 0;
-            var gapLength = 0f;
+            int portals = 0, joined = 0, partly = 0, unjoined = 0, broken = 0;
+            var brokenLength = 0f;
             var gaps = new List<(Vector3, Vector3)>();
             Span<bool> covered = stackalloc bool[256];
+            var reach = new RcVec3f(0.4f, Settings.AgentClimb + Settings.CellHeight * 2, 0.4f);
             foreach (var (coord, (tile, reference)) in tiles)
             {
                 if (reference == 0) continue;
@@ -358,17 +367,48 @@ public sealed class GroundMap : IDisposable
                         }
                         var share = 0;
                         foreach (var c in covered) if (c) share++;
+                        if (any && share >= 250)
+                        {
+                            joined++;
+                            continue;
+                        }
+                        if (any) partly++;
+                        else unjoined++;
+                        // Every stretch of the edge with no link, tried in its middle for ground just across.
                         var a = Corner(data, poly.verts[j]);
                         var bEnd = Corner(data, poly.verts[(j + 1) % poly.vertCount]);
-                        if (!any) { unjoined++; gapLength += Vector3.Distance(a, bEnd); gaps.Add((a, bEnd)); }
-                        else if (share < 250) { partly++; gapLength += Vector3.Distance(a, bEnd) * (1 - share / 256f); }
-                        else joined++;
+                        var edgeBroken = false;
+                        for (var start = 0; start < 256;)
+                        {
+                            if (covered[start]) { start++; continue; }
+                            var end = start;
+                            while (end < 256 && !covered[end]) end++;
+                            var from = Vector3.Lerp(a, bEnd, start / 255f);
+                            var to = Vector3.Lerp(a, bEnd, (end - 1) / 255f);
+                            var length = Vector3.Distance(from, to);
+                            start = end;
+                            if (length < 0.3f) continue;
+                            var across = (from + to) / 2 + new Vector3(SideX[side], 0, SideZ[side]) * 0.5f;
+                            if (s.Query.FindNearestPoly(Rc(across), reach, filter, out var found, out _, out _).Succeeded() && found != 0
+                                && mesh.GetTileAndPolyByRef(found, out var foundTile, out _).Succeeded()
+                                && foundTile.data.header.x == next.X && foundTile.data.header.y == next.Z)
+                            {
+                                edgeBroken = true;
+                                brokenLength += length;
+                                gaps.Add((from, to));
+                            }
+                        }
+                        if (edgeBroken) broken++;
                     }
                 }
             }
-            return new BorderCheck(portals, joined, partly, unjoined, gapLength, gaps);
+            return new BorderCheck(portals, joined, partly, unjoined, broken, brokenLength, gaps);
         }
-        finally { gate.ExitReadLock(); }
+        finally
+        {
+            searchers.Add(s);
+            gate.ExitReadLock();
+        }
     }
 
     private static Vector3 Corner(DtMeshData data, int index) => new(data.verts[index * 3], data.verts[index * 3 + 1], data.verts[index * 3 + 2]);

@@ -24,6 +24,8 @@ namespace Provenance.Core.Logic.Nav.Ground;
 /// priced higher by the search; where water lies within a step of the bottom, the bottom wins (wading), and ground
 /// further under water than that is dropped, since a character there swims at the top;</item>
 /// <item>the unseen roofs and exits of diving zones are left out (flying and diving pass through them);</item>
+/// <item>a surface one can fish into that is not water (a harbour one can't swim in, the clouds of sky fishing) is
+/// solid but never walkable;</item>
 /// <item>everything else is solid, walkable where it faces up and is no steeper than the settings allow;
 /// "no landing" is kept on the polygons as <see cref="GroundFlags.NoLanding"/>.</item>
 /// </list>
@@ -122,6 +124,9 @@ public sealed class GroundTileBuilder
         if ((surface & (Surface.DiveWater | Surface.SolidWater)) != 0)
             return up ? (noLanding ? AreaWaterNoLanding : AreaWater) : Skip;
         if ((material & Surfaces.WalkersOnly) != 0) return AreaObstacle;
+        // A surface one casts a line into without its being water: the harbour of a town one can't swim in, the
+        // clouds of sky fishing. Not walked on.
+        if ((surface & Surface.Fishable) != 0) return AreaObstacle;
         if (!up) return AreaObstacle;
         return noLanding ? AreaGroundNoLanding : AreaGround;
     }
@@ -169,10 +174,14 @@ public sealed class GroundTileBuilder
         // 1. The height field: every triangle as solid columns of cells, the walkable ones marked by their area.
         var border = s.BorderCells;
         var cells = s.TileCells + border * 2;
-        var bmin = new RcVec3f(box.Min.X, lowest - 1, box.Min.Z);
+        // The bottom of the height field sits on a whole number of cell heights, the same grid for every tile, so that
+        // two tiles round a surface to the same cell where they meet.
+        var bottom = MathF.Floor((lowest - 1) / s.CellHeight) * s.CellHeight;
+        var bmin = new RcVec3f(box.Min.X, bottom, box.Min.Z);
         var bmax = new RcVec3f(box.Max.X, highest + 1, box.Max.Z);
         var solid = new RcHeightfield(cells, cells, bmin, bmax, s.CellSize, s.CellHeight, border);
         RcRasterizations.RasterizeTriangles(context, verts, areas, found, solid, s.WalkableClimbCells);
+        FillSolids(scene, solid);
         DropGroundUnderWater(solid);
 
         // 2. What a character can't stand on: under low overhangs, on narrow ledges, too close under a roof.
@@ -226,6 +235,36 @@ public sealed class GroundTileBuilder
         var data = DtNavMeshBuilder.CreateNavMeshData(create)
                    ?? throw new InvalidOperationException($"Tile {tile} has too many corners for one Detour tile ({mesh.nverts}); use smaller tiles.");
         return new GroundTile(tile, fingerprint, data, found);
+    }
+
+    /// <summary>
+    /// Fills the simple shapes (boxes, cylinders, balls) through and through. Recast sees only surfaces, so a closed
+    /// shape is a hollow shell to it, and any floor running through the inside becomes a little walkable island no
+    /// one can get to (the plaza floor inside the tall box round an aetheryte's crystal, say). These shapes are
+    /// convex, so each column through one is solid from its bottom to its top; their top stays walkable where it
+    /// faces up gently enough, since the top's own span merges with the fill. Meshes of other shapes are left
+    /// hollow: whether a mesh is closed can't be told cheaply, and an open one filled would swallow the floor under it.
+    /// </summary>
+    private void FillSolids(ZoneScene scene, RcHeightfield solid)
+    {
+        foreach (var i in placements)
+        {
+            var at = scene.Instances[i];
+            var mesh = scene.Meshes[at.Mesh];
+            if (mesh.Hash != UnitShapes.Box.Hash && mesh.Hash != UnitShapes.Cylinder.Hash && mesh.Hash != UnitShapes.Sphere.Hash) continue;
+            var material = at.Material(mesh.Materials.Length > 0 ? mesh.Materials[0] : 0);
+            var area = AreaOf(Vector3.Zero, Vector3.UnitZ, Vector3.UnitX, material, at.Origin, Settings.WalkableSlopeCos);
+            if (area is Skip or AreaWater or AreaWaterNoLanding) continue;
+            var corners = new float[mesh.Vertices.Length * 3];
+            for (var v = 0; v < mesh.Vertices.Length; v++)
+            {
+                var p = Vector3.Transform(mesh.Vertices[v], at.World);
+                corners[v * 3] = p.X;
+                corners[v * 3 + 1] = p.Y;
+                corners[v * 3 + 2] = p.Z;
+            }
+            RcFilledVolumeRasterization.RasterizeConvex(solid, corners, mesh.Indices, AreaObstacle, Settings.WalkableClimbCells, context);
+        }
     }
 
     /// <summary>
