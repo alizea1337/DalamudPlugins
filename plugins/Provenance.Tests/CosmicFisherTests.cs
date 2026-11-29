@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Provenance.Core.Logic.Fishing;
 using Provenance.Modules.Cosmic.Logic;
 using Xunit;
 
@@ -231,5 +232,156 @@ public class CosmicFisherTests
             new SpotObjective(3, 5, 5207, Array.Empty<uint>()),
         }, Holes);
         Assert.All(new uint[] { 1, 2, 3 }, todo => Assert.Equal(10044u, found[todo]));
+    }
+
+    // ------------------------------------------------------------------ what counts, what's known
+
+    private const uint Bait1 = 45947, Bait2 = 45948;
+    private static readonly FishInfo A = FishCases.Fish(45693, Tug.Weak, HookSet.Precise, bait: Bait1);
+    private static readonly FishInfo B = FishCases.Fish(45694, Tug.Strong, HookSet.Powerful, bait: Bait2);
+    private static readonly FishInfo C = FishCases.Fish(45695, Tug.Legendary, HookSet.Powerful, bait: 0);
+    private static readonly FishInfo Chained = FishCases.Fish(45696, Tug.Strong, HookSet.Powerful, bait: 0, mooch: new uint[] { 45694 });
+    private static readonly uint[] Hole3 = { 45693, 45694, 45695 };
+
+    private static FishInfo? Data(uint id) => new[] { A, B, C, Chained }.FirstOrDefault(f => f.ItemId == id);
+
+    [Theory]
+    [InlineData(GatherGoal.FishVariety)]
+    [InlineData(GatherGoal.FishVarietyLimitedBait)]
+    [InlineData(GatherGoal.FishLargest)]
+    [InlineData(GatherGoal.FishSize)]
+    public void Kinds_naming_no_fish_count_every_fish_at_the_hole(GatherGoal goal)
+    {
+        var m = Fisher(1, goal, area: Hole3, variety: 3);
+        Assert.Equal(Hole3, FisherMissions.CountingFish(m));
+        var plan = FisherMissions.Plan(m, Data);
+        Assert.Null(plan.SkipReason);
+        Assert.False(plan.Catch.AnyFish);
+        Assert.Equal(Hole3, plan.Catch.TargetIds);
+        Assert.Equal(goal.CountsVariety(), plan.Catch.Variety);
+        Assert.Equal(goal.ScoresSize(), plan.Catch.Large);
+    }
+
+    [Fact]
+    public void So_many_fish_hooks_whatever_bites_on_the_missions_bait()
+    {
+        var plan = FisherMissions.Plan(Fisher(1, GatherGoal.FishAny, area: Hole3, count: 18), Data);
+        Assert.Null(plan.SkipReason);
+        Assert.True(plan.Catch.AnyFish);
+        Assert.Equal(Bait1, plan.Catch.Bait);
+        Assert.Empty(plan.Catch.Targets);
+    }
+
+    [Fact]
+    public void Named_fish_are_what_counts_specified_scored_or_collectable()
+    {
+        var specified = Fisher(1, GatherGoal.FishSpecified, required: new[] { new MissionTarget(45694, 2) }, area: Hole3);
+        Assert.Equal(new uint[] { 45694 }, FisherMissions.CountingFish(specified));
+        var collectables = FisherMissions.Plan(Fisher(2, GatherGoal.FishCollectables, scored: new uint[] { 45693, 45695 }, area: Hole3,
+            action: StellarAction.StellarHookset), Data);
+        Assert.Equal(new uint[] { 45693, 45695 }, collectables.Counting);
+        Assert.True(collectables.Catch.KeepCollectables);
+        Assert.True(collectables.Catch.StellarHookset);
+        Assert.False(collectables.Catch.Large);
+        // A size kind with a scored list counts that list, not the hole.
+        Assert.Equal(new uint[] { 45695 }, FisherMissions.CountingFish(Fisher(3, GatherGoal.FishLargestLimitedBait, scored: new uint[] { 45695 }, area: Hole3)));
+        var multihook = FisherMissions.Plan(Fisher(4, GatherGoal.FishSpecified, required: new[] { new MissionTarget(45693, 3) }, action: StellarAction.Multihook, charges: 2), Data);
+        Assert.True(multihook.Catch.Multihook);
+        Assert.False(multihook.Catch.StellarHookset);
+    }
+
+    [Fact]
+    public void Missions_whose_fish_we_dont_know_are_skipped_with_a_reason()
+    {
+        Assert.Equal("The fish it asks for aren't in Provenance's fish data",
+            FisherMissions.Plan(Fisher(1, GatherGoal.FishSpecified, required: new[] { new MissionTarget(45693, 1), new MissionTarget(99999, 1) }), Data).SkipReason);
+        Assert.Equal("The fish it scores aren't in Provenance's fish data",
+            FisherMissions.Plan(Fisher(2, GatherGoal.FishNumberAndSize, scored: new uint[] { 99998, 99999 }, area: Hole3), Data).SkipReason);
+        // Some of a scored list known: those are fished.
+        var partly = FisherMissions.Plan(Fisher(3, GatherGoal.FishNumberAndSize, scored: new uint[] { 45693, 99999 }), Data);
+        Assert.Null(partly.SkipReason);
+        Assert.Equal(new uint[] { 99999 }, partly.Unknown);
+        Assert.Equal("No bait is known for its fish",
+            FisherMissions.Plan(Fisher(4, GatherGoal.FishSize, scored: new uint[] { 45695 }, baits: Array.Empty<MissionBait>()), Data).SkipReason);
+        Assert.Equal("Tool Mastery missions for fishers come in a later version", FisherMissions.Plan(Fisher(5, GatherGoal.FishToolMastery, area: Hole3), Data).SkipReason);
+        Assert.Equal("Red alert missions are left out: they end in gold or nothing", FisherMissions.Plan(Fisher(6, GatherGoal.Critical, area: Hole3), Data).SkipReason);
+        Assert.Equal("Not a fisher mission", FisherMissions.Plan(Fisher(7, GatherGoal.FishVariety, second: 9, area: Hole3), Data).SkipReason);
+    }
+
+    [Fact]
+    public void A_hole_known_too_little_for_a_variety_mission_hooks_whatever_bites()
+    {
+        var m = Fisher(1, GatherGoal.FishVariety, area: new uint[] { 45693, 99998, 99999 }, variety: 2);
+        var plan = FisherMissions.Plan(m, Data);
+        Assert.Null(plan.SkipReason);
+        Assert.True(plan.Catch.AnyFish);
+        // Known well enough: the known ones (still preferring kinds not caught).
+        Assert.False(FisherMissions.Plan(m with { Objectives = new[] { m.Objective! with { FishVariety = 1 } } }, Data).Catch.AnyFish);
+        // A hole whose fish aren't known at all: any fish.
+        Assert.True(FisherMissions.Plan(Fisher(2, GatherGoal.FishLargest), Data).Catch.AnyFish);
+    }
+
+    [Fact]
+    public void Bait_is_the_missions_own_matching_the_fish_when_it_hands_out_two()
+    {
+        var two = Fisher(1, GatherGoal.FishVariety, area: Hole3, baits: new[] { new MissionBait(Bait1, 999), new MissionBait(Bait2, 999) });
+        Assert.Equal(Bait1, FisherMissions.BaitFor(two, A, Data));
+        Assert.Equal(Bait2, FisherMissions.BaitFor(two, B, Data));
+        // Unknown bait in our data: the mission's first.
+        Assert.Equal(Bait1, FisherMissions.BaitFor(two, C, Data));
+        // A mooched fish: the bait of its chain's first fish.
+        Assert.Equal(Bait2, FisherMissions.BaitFor(two, Chained, Data));
+        // The mission hands out none: the fish's own.
+        Assert.Equal(Bait2, FisherMissions.BaitFor(Fisher(2, GatherGoal.FishSize, baits: Array.Empty<MissionBait>()), B, Data));
+        var limited = FisherMissions.Plan(Fisher(3, GatherGoal.FishVarietyLimitedBait, area: Hole3, variety: 3, baits: new[] { new MissionBait(Bait1, 20) }), Data);
+        Assert.True(limited.Catch.LimitedBait);
+        Assert.All(limited.Catch.Targets, t => Assert.Equal(Bait1, t.Bait));
+    }
+
+    // ------------------------------------------------------------------ the tally
+
+    [Fact]
+    public void A_variety_tally_counts_each_kind_once()
+    {
+        var tally = new FisherTally(Fisher(1, GatherGoal.FishVariety, area: Hole3, variety: 2));
+        Assert.Equal(2, tally.Left);
+        Assert.True(tally.Add(45693, 1));
+        Assert.False(tally.Counts(45693));
+        Assert.False(tally.Add(45693, 2));
+        Assert.False(tally.Add(12345, 1));
+        Assert.Equal(1, tally.Left);
+        Assert.True(tally.Add(45695, 1));
+        Assert.Equal(0, tally.Left);
+        Assert.Equal("2 of 2 kinds", tally.Describe());
+    }
+
+    [Fact]
+    public void A_specified_tally_counts_each_fish_up_to_what_is_asked()
+    {
+        var tally = new FisherTally(Fisher(1, GatherGoal.FishSpecified, required: new[] { new MissionTarget(45693, 2), new MissionTarget(45694, 1) }, area: Hole3));
+        Assert.Equal(3, tally.Left);
+        Assert.False(tally.Add(45695, 1));
+        tally.Add(45693, 2);
+        Assert.False(tally.Counts(45693));
+        Assert.True(tally.Counts(45694));
+        Assert.Equal(1, tally.Left);
+        Assert.Equal("2 of 3 asked for", tally.Describe());
+    }
+
+    [Fact]
+    public void A_so_many_fish_tally_counts_every_catch_and_collectables_only_collectables()
+    {
+        var any = new FisherTally(Fisher(1, GatherGoal.FishAny, area: Hole3, count: 5));
+        any.Add(45693, 2);
+        any.Add(45694, 1);
+        Assert.Equal(2, any.Left);
+        Assert.Equal("3 of 5 fish", any.Describe());
+        var unknownHole = new FisherTally(Fisher(2, GatherGoal.FishAny, count: 2));
+        Assert.True(unknownHole.Add(77777, 1));
+        var collectables = new FisherTally(Fisher(3, GatherGoal.FishCollectables, scored: new uint[] { 45693 }, area: Hole3));
+        Assert.False(collectables.Add(45693, 1));
+        Assert.True(collectables.Add(45693, 1, collectable: true));
+        Assert.Equal(int.MaxValue, collectables.Left);
+        Assert.Equal("1 caught", collectables.Describe());
     }
 }
