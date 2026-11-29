@@ -4,6 +4,7 @@ using System.Linq;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
+using Provenance.Core;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Catalog;
 using Provenance.Core.Logic.Planning;
@@ -17,9 +18,9 @@ namespace Provenance.Modules.Orders.UI;
 /// <summary>The run: what it is doing now, how far along it is, and what happened so far.</summary>
 internal sealed class RunPage : Page
 {
-    private readonly Plugin Plugin;
+    private readonly OrdersModule module;
 
-    public RunPage(Plugin plugin) : base(plugin.Context) => Plugin = plugin;
+    public RunPage(CoreContext core, OrdersModule module) : base(core) => this.module = module;
 
     public override string Title => "Run";
     public override FontAwesomeIcon Icon => FontAwesomeIcon.Running;
@@ -31,7 +32,7 @@ internal sealed class RunPage : Page
         _ => null,
     };
 
-    private RunEngine Runs => Plugin.Runs;
+    private RunEngine Runs => module.Runs;
 
     public override (int Count, Vector4 Color)? Badge => null;
 
@@ -137,7 +138,7 @@ internal sealed class RunPage : Page
         var left = Runs.TimeLeft();
         Ui.Muted(Elapsed().TrimStart(',', ' ') + (left is { } l && l > TimeSpan.Zero ? ", " + Core.Logic.Estimating.Estimator.Describe(l) + " left" : ""));
         Ui.EndCard();
-        OtherPluginsNotice.Draw(Plugin.Context);
+        OtherPluginsNotice.Draw(Context);
 
         if (Runs.Stage == RunStage.Gather)
         {
@@ -479,7 +480,7 @@ internal sealed class RunPage : Page
         var s = Ui.S;
         Ui.Heading("Run", "A run takes the order from start to finish in these steps and stops on its own when the order is done.");
         ImGui.Dummy(new Vector2(0, 4 * s));
-        OtherPluginsNotice.Draw(Plugin.Context, startBlockerShown: true);
+        OtherPluginsNotice.Draw(Context, startBlockerShown: true);
 
         var why = Runs.StartBlocker();
         Ui.BeginCard(Palette.WithAlpha(why == null ? Palette.Accent : Palette.Warn, 0.07f));

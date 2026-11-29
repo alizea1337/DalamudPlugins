@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Dalamud.Interface.ImGuiNotification;
+using Provenance.Core;
 using Provenance.Core.Logic.Orders;
 using Provenance.Core.UI;
 using Provenance.Core.UI.Theme;
@@ -30,7 +31,7 @@ internal sealed class ImportDialog
     private const float Slide = 10f;
     private static readonly string[] ModeLabels = { "Replace the order", "Add to the order" };
 
-    private readonly Plugin plugin;
+    private readonly CoreContext core;
     private string input = "";
     private Task<ImportResult>? pending;
     private CancellationTokenSource? cancel;
@@ -42,9 +43,9 @@ internal sealed class ImportDialog
     // The panel's height as last drawn: child windows can't size themselves, so the next frame takes it.
     private float panelHeight;
 
-    public ImportDialog(Plugin plugin) => this.plugin = plugin;
+    public ImportDialog(CoreContext core) => this.core = core;
 
-    private Configuration Config => plugin.Config;
+    private Configuration Config => core.Config;
 
     /// <summary>Opens the dialog on the next frame, with a fresh form after a finished import.</summary>
     public void Open()
@@ -161,16 +162,16 @@ internal sealed class ImportDialog
         if (Ui.Checkbox("Ignore Teamcraft progress", ref ignore, "Make the full amounts, even for items the list marks as done. Applies to list links."))
         {
             Config.Import.IgnoreTeamcraftProgress = ignore;
-            plugin.Changed();
+            core.Changed();
         }
         var mode = Config.Import.Replace ? 0 : 1;
-        if (Ui.Segmented("##importmode", ModeLabels, ref mode)) { Config.Import.Replace = mode == 0; plugin.Changed(); }
+        if (Ui.Segmented("##importmode", ModeLabels, ref mode)) { Config.Import.Replace = mode == 0; core.Changed(); }
 
         if (last is { Ok: false } failed) DrawFailure(failed, width);
 
         // Footer: Cancel on the left of the primary action, both on the right edge.
         ImGui.Dummy(new Vector2(0, 2 * s));
-        var ready = plugin.Plans.Catalog != null;
+        var ready = core.Plans.Catalog != null;
         var canImport = pending == null && ready && input.Trim().Length > 0;
         var importLabel = pending != null ? "Importing" : "Import";
         var cancelW = Ui.ButtonWidth("Cancel");
@@ -245,7 +246,7 @@ internal sealed class ImportDialog
     private void DrawImported(ImportResult r, float width)
     {
         var s = Ui.S;
-        var catalog = plugin.Plans.Catalog;
+        var catalog = core.Plans.Catalog;
         Header(r.ListName.Length > 0 ? $"Imported {r.Lines.Count} items from “{r.ListName}”" : $"Imported {r.Lines.Count} items", width);
         var notes = new List<string>();
         if (r.MaterialsSkipped > 0) notes.Add($"{r.MaterialsSkipped} pasted materials were left out because the final items already need them.");
@@ -286,7 +287,7 @@ internal sealed class ImportDialog
         if (Ui.Button("Open plan", Ui.Kind.Primary, FontAwesomeIcon.Sitemap, id: "##importplan"))
         {
             Close();
-            plugin.Main.Select<PlanPage>();
+            core.Main.Select<PlanPage>();
         }
         if (ImGui.IsKeyPressed(ImGuiKey.Escape)) Close();
     }
@@ -295,7 +296,7 @@ internal sealed class ImportDialog
 
     private void StartImport()
     {
-        var catalog = plugin.Plans.Catalog;
+        var catalog = core.Plans.Catalog;
         if (catalog == null || pending != null || input.Trim().Length == 0) return;
         cancel?.Dispose();
         cancel = new CancellationTokenSource(TimeSpan.FromSeconds(30));
@@ -319,7 +320,7 @@ internal sealed class ImportDialog
             Config.Order.Name = last.ListName;
         foreach (var line in last.Lines) line.Hq = Config.Crafting.AimForHq;
         Config.Order.Merge(last.Lines);
-        plugin.Changed();
+        core.Changed();
         Services.Notifications.AddNotification(new Notification
         {
             Title = "Provenance",

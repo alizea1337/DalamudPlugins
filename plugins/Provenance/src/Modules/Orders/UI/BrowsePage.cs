@@ -4,6 +4,7 @@ using System.Linq;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
+using Provenance.Core;
 using Provenance.Core.Data;
 using Provenance.Core.Logic.Catalog;
 using Provenance.Core.Logic.Character;
@@ -40,10 +41,10 @@ internal sealed partial class BrowsePage : Page
     private readonly Dictionary<string, bool> hqChoice = new();
     private readonly ImportDialog import;
 
-    public BrowsePage(Plugin plugin) : base(plugin.Context)
+    public BrowsePage(CoreContext core) : base(core)
     {
-        import = new ImportDialog(plugin);
-        query = plugin.Config.Browse.Query ?? "";
+        import = new ImportDialog(core);
+        query = core.Config.Browse.Query ?? "";
     }
 
     /// <summary>Puts text in the search (an example, a fix, a reset) and saves it now.</summary>

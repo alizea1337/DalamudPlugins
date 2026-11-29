@@ -1,5 +1,4 @@
 using Provenance.Core;
-using Provenance.Core.Game.Fishing;
 using Provenance.Core.Logic.Diagnostics;
 using Provenance.Core.Logic.Run;
 using Provenance.Modules.Orders.Run;
@@ -7,24 +6,29 @@ using Provenance.Modules.Orders.UI;
 
 namespace Provenance.Modules.Orders;
 
-/// <summary>The order run as a module: it owns the run and plugs it into the core.</summary>
+/// <summary>
+/// The order run as a module: it owns the run and its pages (Browse, Plan, Run) and plugs them into the core. The
+/// module's own classes get the core object and this one, for their siblings.
+/// </summary>
 internal sealed class OrdersModule : IModule
 {
-    private readonly Plugin plugin;
+    private readonly CoreContext core;
+    private BrowsePage? browsePage;
     private PlanPage? planPage;
     private RunPage? runPage;
 
-    public OrdersModule(Plugin plugin, Angler angler)
+    public OrdersModule(CoreContext core)
     {
-        this.plugin = plugin;
-        Runs = new RunEngine(plugin, angler);
-        ReportSection = new OrdersReport(plugin);
-        CompactView = new RunCompact(plugin, () => RunPage);
+        this.core = core;
+        Runs = new RunEngine(core, core.Angler);
+        ReportSection = new OrdersReport(core, this);
+        CompactView = new RunCompact(core, this);
     }
 
     // The pages are made when they are first asked for: Plugin.cs does, where it lists the window's pages.
-    public PlanPage PlanPage => planPage ??= new PlanPage(plugin);
-    public RunPage RunPage => runPage ??= new RunPage(plugin);
+    public BrowsePage BrowsePage => browsePage ??= new BrowsePage(core);
+    public PlanPage PlanPage => planPage ??= new PlanPage(core, this);
+    public RunPage RunPage => runPage ??= new RunPage(core, this);
 
     /// <summary>The order run.</summary>
     public RunEngine Runs { get; }

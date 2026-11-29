@@ -85,7 +85,7 @@ public sealed class Plugin : IDalamudPlugin
         });
         angler = new Core.Game.Fishing.Angler();
         Context = new Core.CoreContext(Config, Plans, Raphael, Activities, angler);
-        Orders = new Modules.Orders.OrdersModule(this, angler);
+        Orders = new Modules.Orders.OrdersModule(Context);
         Cosmic = new Modules.Cosmic.CosmicModule(Context);
         Deliveries = new Modules.Deliveries.DeliveriesModule(Context);
         Tribes = new Modules.Tribes.TribesModule(Context);
@@ -107,7 +107,7 @@ public sealed class Plugin : IDalamudPlugin
         Core.Game.Travel.Landings = () => Config.Landings;
         Main = new MainWindow(Context, new NavGroup[]
         {
-            new(null, new Page[] { new BrowsePage(this), Orders.PlanPage, Orders.RunPage }),
+            new(null, new Page[] { Orders.BrowsePage, Orders.PlanPage, Orders.RunPage }),
             new("Expeditions", new Page[]
             {
                 Cosmic.Page,

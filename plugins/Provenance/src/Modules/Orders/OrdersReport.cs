@@ -1,4 +1,5 @@
 using System.Linq;
+using Provenance.Core;
 using Provenance.Core.Logic.Diagnostics;
 
 namespace Provenance.Modules.Orders;
@@ -6,21 +7,26 @@ namespace Provenance.Modules.Orders;
 /// <summary>The order run's part of the bug report: what the run, its gatherer and its fisher are doing, and the run's log.</summary>
 internal sealed class OrdersReport : IReportSection
 {
-    private readonly Plugin plugin;
+    private readonly CoreContext core;
+    private readonly OrdersModule module;
 
-    public OrdersReport(Plugin plugin) => this.plugin = plugin;
+    public OrdersReport(CoreContext core, OrdersModule module)
+    {
+        this.core = core;
+        this.module = module;
+    }
 
     public int Order => 10;
 
     public void Write(ReportWriter r)
     {
-        var runs = plugin.Runs;
+        var runs = module.Runs;
         r.Part("The run", () =>
         {
             r.Section("Run");
             foreach (var l in runs.Describe()) r.Line(l);
             // The crafting-spot test (Settings) makes its own trip, outside the order run: while it's under way, and how the last one ended.
-            var test = plugin.SpotTest;
+            var test = core.SpotTest;
             if (test.Running || test.Status.Length > 0)
                 r.Line($"trip: crafting-spot test {(test.Running ? "under way" : "ended")}: {test.Status}{(test.Failed ? " (failed)" : "")}");
         });

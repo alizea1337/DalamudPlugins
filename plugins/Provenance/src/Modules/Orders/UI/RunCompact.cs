@@ -16,31 +16,30 @@ namespace Provenance.Modules.Orders.UI;
 /// </summary>
 internal sealed class RunCompact : ICompactView
 {
-    private readonly Plugin plugin;
-    private readonly Func<RunPage> page;
+    private readonly CoreContext core;
+    private readonly OrdersModule module;
 
-    /// <param name="page">The Run page: the strip has the same buttons.</param>
-    public RunCompact(Plugin plugin, Func<RunPage> page)
+    public RunCompact(CoreContext core, OrdersModule module)
     {
-        this.plugin = plugin;
-        this.page = page;
+        this.core = core;
+        this.module = module;
     }
 
-    public CompactClaim Claim => new(plugin.Runs.Active, Holds: plugin.Runs.Phase != RunPhase.Idle, LastLoop: null, SetUp: true);
+    public CompactClaim Claim => new(module.Runs.Active, Holds: module.Runs.Phase != RunPhase.Idle, LastLoop: null, SetUp: true);
 
     public CompactState State
     {
         get
         {
-            var runs = plugin.Runs;
-            var catalog = plugin.Plans.Catalog;
-            var plan = plugin.Plans.Plan;
+            var runs = module.Runs;
+            var catalog = core.Plans.Catalog;
+            var plan = core.Plans.Plan;
             if (runs.Phase == RunPhase.Idle)
             {
-                var order = plugin.Config.Order;
+                var order = core.Config.Order;
                 return new(Palette.TextFaint, "Not running", order.IsEmpty ? "the order is empty" : order.Name,
                     null, order.IsEmpty ? "" : plan.Missing.Count > 0 ? $"{plan.Missing.Count} items to get yourself first"
-                        : $"{plan.CraftSteps.Sum(l => l.Crafts)} crafts planned, " + Estimator.Describe(plugin.Plans.Estimate.Total));
+                        : $"{plan.CraftSteps.Sum(l => l.Crafts)} crafts planned, " + Estimator.Describe(core.Plans.Estimate.Total));
             }
 
             var dot = runs.Phase switch
@@ -70,7 +69,8 @@ internal sealed class RunCompact : ICompactView
     }
 
     private string TimeLeftText()
-        => plugin.Runs.TimeLeft() is { } left && left > TimeSpan.Zero ? ", " + Estimator.Describe(left).Replace("about ", "") + " left" : "";
+        => module.Runs.TimeLeft() is { } left && left > TimeSpan.Zero ? ", " + Estimator.Describe(left).Replace("about ", "") + " left" : "";
 
-    public IReadOnlyList<FooterAction> Actions => page().Actions.ToList();
+    /// <summary>The same buttons the Run page offers.</summary>
+    public IReadOnlyList<FooterAction> Actions => module.RunPage.Actions.ToList();
 }

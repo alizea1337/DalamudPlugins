@@ -7,6 +7,7 @@ using Dalamud.Interface.ImGuiNotification;
 using ECommons;
 using ECommons.UIHelpers.AddonMasterImplementations;
 using FFXIVClientStructs.FFXIV.Component.GUI;
+using Provenance.Core;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Catalog;
@@ -59,20 +60,20 @@ internal sealed class RunEngine : IDisposable, IActivity
     /// <summary>The two workers of the gathering stage; only one works at a time (the fisher keeps its ticks while it reels in).</summary>
     private enum Worker { Land, Fish }
 
-    private int MinFreeSlots => plugin.Config.Security.MinFreeSlots;
-    private int MaxKnockOuts => plugin.Config.Security.MaxKnockOuts;
+    private int MinFreeSlots => core.Config.Security.MinFreeSlots;
+    private int MaxKnockOuts => core.Config.Security.MaxKnockOuts;
     /// <summary>Gil in the bags when the run started, for the Security tab's spending limit.</summary>
     private long startGil;
 
     /// <summary>Gil a vendor stop may still spend under the Security tab's limit; null when there's no limit.</summary>
-    private long? GilLeft => plugin.Config.Security.MaxGilPerRun <= 0 ? null
-        : Math.Max(0, plugin.Config.Security.MaxGilPerRun - (startGil - Core.Game.GameState.BagCount(1)));
+    private long? GilLeft => core.Config.Security.MaxGilPerRun <= 0 ? null
+        : Math.Max(0, core.Config.Security.MaxGilPerRun - (startGil - Core.Game.GameState.BagCount(1)));
 
     /// <summary>A line in the run log from outside the run (the security checks), through <see cref="ActivityHost.Note"/>.</summary>
     void IActivity.Note(string text) => Add(text, true);
     private static readonly TimeSpan CheckEvery = TimeSpan.FromMilliseconds(500);
 
-    private readonly Plugin plugin;
+    private readonly CoreContext core;
 
     private readonly List<RunLogEntry> log = new();
     private readonly Queue<uint> toLearn = new();
@@ -109,7 +110,7 @@ internal sealed class RunEngine : IDisposable, IActivity
     private static readonly TimeSpan SpotTripWait = TimeSpan.FromMinutes(10);
 
     /// <summary>The crafting spot, when one is saved and switched on: crafting happens there.</summary>
-    private CraftingSpotSettings? CraftSpot => plugin.Config.CraftingSpot is { Enabled: true, IsSet: true } s ? s : null;
+    private CraftingSpotSettings? CraftSpot => core.Config.CraftingSpot is { Enabled: true, IsSet: true } s ? s : null;
 
     /// <summary>With a crafting spot, crafting while the nodes are closed happens there, when the wait is long enough to go.</summary>
     private bool CraftAtSpotMeanwhile(TimeSpan? next)
@@ -241,20 +242,20 @@ internal sealed class RunEngine : IDisposable, IActivity
     private Dictionary<uint, int> bagsAtStart = new();
 
     /// <param name="angler">The plugin's rod-fishing session runner, for the run's fisher.</param>
-    public RunEngine(Plugin plugin, Core.Game.Fishing.Angler angler)
+    public RunEngine(CoreContext core, Core.Game.Fishing.Angler angler)
     {
-        this.plugin = plugin;
-        Crafter = new Crafter(plugin.Context, Add);
+        this.core = core;
+        Crafter = new Crafter(core, Add);
         Crafter.Crafted += OnCrafted;
-        Shopper = new Shopper(plugin.Context, Add, () => GilLeft);
-        Retainers = new RetainerRun(plugin.Context, Add);
-        Books = new BookBuyer(plugin.Context, Add);
-        TurnIn = new Appraiser(plugin.Context, Add);
-        Hunt = new Hunter(plugin.Context, Add);
-        Home = new Homecoming(plugin.Context, Add);
-        Gather = new Core.Workers.Gathering.Gatherer(plugin.Context, Add);
-        Fish = new Core.Workers.Fishing.Fisher(plugin.Context, Add, () => GilLeft, angler);
-        cleanup = new ExtrasCleanup(Add, id => plugin.Plans.Catalog?.ItemName(id) ?? "item " + id);
+        Shopper = new Shopper(core, Add, () => GilLeft);
+        Retainers = new RetainerRun(core, Add);
+        Books = new BookBuyer(core, Add);
+        TurnIn = new Appraiser(core, Add);
+        Hunt = new Hunter(core, Add);
+        Home = new Homecoming(core, Add);
+        Gather = new Core.Workers.Gathering.Gatherer(core, Add);
+        Fish = new Core.Workers.Fishing.Fisher(core, Add, () => GilLeft, angler);
+        cleanup = new ExtrasCleanup(Add, id => core.Plans.Catalog?.ItemName(id) ?? "item " + id);
     }
 
     public RunPhase Phase { get; private set; } = RunPhase.Idle;
@@ -283,10 +284,10 @@ internal sealed class RunEngine : IDisposable, IActivity
     /// </summary>
     private IReadOnlySet<uint> NeededCollectables()
     {
-        var set = plugin.Plans.ScripTasks.Select(t => t.Option.ItemId).ToHashSet();
+        var set = core.Plans.ScripTasks.Select(t => t.Option.ItemId).ToHashSet();
         foreach (var t in Targets) set.Add(t.ItemId);
-        foreach (var l in plugin.Config.Order.Lines) set.Add(l.ItemId);
-        foreach (var l in plugin.Plans.Plan.Lines.Where(l => l.IsTarget)) set.Add(l.ItemId);
+        foreach (var l in core.Config.Order.Lines) set.Add(l.ItemId);
+        foreach (var l in core.Plans.Plan.Lines.Where(l => l.IsTarget)) set.Add(l.ItemId);
         return set;
     }
     /// <summary>Where the run was started (for "back to where the run started").</summary>
@@ -325,7 +326,7 @@ internal sealed class RunEngine : IDisposable, IActivity
         return fish == 0 ? "gathered" : fish == targets.Count ? "caught" : "gathered or caught";
     }
 
-    private RunSettings Settings => plugin.Config.Run;
+    private RunSettings Settings => core.Config.Run;
 
     /// <summary>Earning scrips with collectables before the order itself.</summary>
     private bool scripPhase;
@@ -341,7 +342,7 @@ internal sealed class RunEngine : IDisposable, IActivity
     public Appraiser TurnIn { get; private set; } = null!;
 
     /// <summary>The plan the stages work on: the collectables for scrips first, then the order.</summary>
-    private Plan ActivePlan => scripPhase ? plugin.Plans.ScripPlan : plugin.Plans.Plan;
+    private Plan ActivePlan => scripPhase ? core.Plans.ScripPlan : core.Plans.Plan;
 
     /// <summary>
     /// Recipes to craft; what the plan makes in high quality (ordered items marked HQ and the crafted materials
@@ -349,7 +350,7 @@ internal sealed class RunEngine : IDisposable, IActivity
     /// </summary>
     private List<CraftJob> CraftJobs()
     {
-        var catalog = plugin.Plans.Catalog!;
+        var catalog = core.Plans.Catalog!;
         return ActivePlan.CraftSteps.Where(l => l.Recipe != null && l.Crafts > 0)
             .Select(l => scripPhase && l.IsTarget && catalog.Collectable(l.ItemId) is { } c
                 // Collectables: quality for the top collectability (collectability is quality / 10).
@@ -360,30 +361,30 @@ internal sealed class RunEngine : IDisposable, IActivity
     /// <summary>Why a run can't start now, or null when it can.</summary>
     public string? StartBlocker()
     {
-        var plan = plugin.Plans.Plan;
+        var plan = core.Plans.Plan;
         if (Active) return "A run is already going.";
-        if (plugin.Activities.Blocker(this) is { } busy) return busy;
+        if (core.Activities.Blocker(this) is { } busy) return busy;
         if (OtherPlugins.StartBlocker() is { } inTheWay) return inTheWay;
-        if (plugin.Plans.Catalog == null) return "Still reading game data.";
-        if (plugin.Config.Order.IsEmpty) return "Add items to the order first.";
+        if (core.Plans.Catalog == null) return "Still reading game data.";
+        if (core.Config.Order.IsEmpty) return "Add items to the order first.";
         if (!plan.CanStart) return "Get the missing items first; they are listed at the top of the plan.";
-        if (!plugin.Plans.Ready) return "Your character can't do everything in this order yet; the plan lists what's in the way.";
-        if (!plugin.Plans.ScripPlan.CanStart && plugin.Plans.ScripTasks.Count > 0) return "The collectables for scrips need items you have to get yourself; they are listed in the plan.";
+        if (!core.Plans.Ready) return "Your character can't do everything in this order yet; the plan lists what's in the way.";
+        if (!core.Plans.ScripPlan.CanStart && core.Plans.ScripTasks.Count > 0) return "The collectables for scrips need items you have to get yourself; they are listed in the plan.";
         if (!Services.ClientState.IsLoggedIn) return "Log in first.";
         if (Services.Condition[ConditionFlag.Fishing]) return "Put the fishing rod away first (Quit).";
         if (Stock.FreeSlots() <= MinFreeSlots) return $"Your inventory has {MinFreeSlots} or fewer free slots.";
         var gather = GatherTargets.Build(plan, BagNq).Count > 0;
-        var scripGather = plugin.Plans.ScripTasks.Count > 0 && GatherTargets.Build(plugin.Plans.ScripPlan, BagNq).Count > 0;
+        var scripGather = core.Plans.ScripTasks.Count > 0 && GatherTargets.Build(core.Plans.ScripPlan, BagNq).Count > 0;
         var craft = plan.CraftSteps.Any(l => l.Crafts > 0);
         if (!gather && !craft && plan.Learn.Count == 0 && plan.Count(Supply.Vendor) == 0 && plan.Count(Supply.Drop) == 0) return "Nothing to gather, buy or craft for this order.";
 
         if ((gather || scripGather) && !Vnav.Available) return "vnavmesh isn't loaded.";
         if (FishBlocker() is { } fish) return fish;
-        if ((plan.Count(Supply.Vendor) > 0 || plan.Learn.Any(l => l.WillBuy) || (plugin.Config.Stock.Retainers && RetainerWork().Count > 0)) && !Vnav.Available)
+        if ((plan.Count(Supply.Vendor) > 0 || plan.Learn.Any(l => l.WillBuy) || (core.Config.Stock.Retainers && RetainerWork().Count > 0)) && !Vnav.Available)
             return "vnavmesh isn't loaded; it walks to vendors, exchanges and summoning bells.";
         if (HuntBlocker() is { } hunt) return hunt;
         if (UnreachableVendorItem() is { } unreachable)
-            return $"No vendor you can reach sells {plugin.Plans.Catalog!.ItemName(unreachable)} under your price cap; get it yourself, or attune to more aetherytes and aethernet shards.";
+            return $"No vendor you can reach sells {core.Plans.Catalog!.ItemName(unreachable)} under your price cap; get it yourself, or attune to more aetherytes and aethernet shards.";
         if (craft && Raphael.ExecutablePath() == null) return "raphael-cli.exe wasn't found; reinstall Provenance.";
         return null;
     }
@@ -401,7 +402,7 @@ internal sealed class RunEngine : IDisposable, IActivity
         if (DateTime.UtcNow - fishCheckedAt < TimeSpan.FromSeconds(3)) return fishResult;
         fishCheckedAt = DateTime.UtcNow;
         fishResult = null;
-        var plans = plugin.Plans;
+        var plans = core.Plans;
         var fish = plans.Plan.Lines.Concat(plans.ScripTasks.Count > 0 ? plans.ScripPlan.Lines : Enumerable.Empty<PlanLine>())
             .Where(l => l.Supply == Supply.Fish && l.Remaining > 0).Select(l => l.ItemId).Distinct().ToList();
         if (fish.Count == 0) return null;
@@ -430,9 +431,9 @@ internal sealed class RunEngine : IDisposable, IActivity
             Notify("Can't start: " + why, true);
             return;
         }
-        plugin.Config.LastLoop = "order";
+        core.Config.LastLoop = "order";
         DebugLog.BeginSession("order");
-        DebugLog.Write("run", $"order \"{plugin.Config.Order.Name}\": " + string.Join(", ", plugin.Config.Order.Lines.Select(l => $"{l.Quantity}x {l.ItemId}{(l.Hq ? " HQ" : "")}")));
+        DebugLog.Write("run", $"order \"{core.Config.Order.Name}\": " + string.Join(", ", core.Config.Order.Lines.Select(l => $"{l.Quantity}x {l.ItemId}{(l.Hq ? " HQ" : "")}")));
 
         log.Clear();
         consumed.Clear();
@@ -466,34 +467,34 @@ internal sealed class RunEngine : IDisposable, IActivity
         spotBetween = false;
         spotWaitSaid = false;
         startGil = Core.Game.GameState.BagCount(1);
-        Core.Game.Travel.AdvancedUnstuck = plugin.Config.Security.AdvancedUnstuck;
-        Core.Game.Travel.StuckAfter = TimeSpan.FromSeconds(Math.Clamp(plugin.Config.Security.StuckSeconds, 3, 30));
-        scripPhase = plugin.Plans.ScripTasks.Count > 0;
+        Core.Game.Travel.AdvancedUnstuck = core.Config.Security.AdvancedUnstuck;
+        Core.Game.Travel.StuckAfter = TimeSpan.FromSeconds(Math.Clamp(core.Config.Security.StuckSeconds, 3, 30));
+        scripPhase = core.Plans.ScripTasks.Count > 0;
         bookStop = false;
         if (scripPhase && ScripBuysNow() > 0)
         {
             // The scrips at hand buy some books or materials now; buying them first leaves room under the cap for the round.
             BeginBookStop();
-            if (Active) Notify("Run started for " + plugin.Config.Order.Name + ".", false);
+            if (Active) Notify("Run started for " + core.Config.Order.Name + ".", false);
             return;
         }
         if (scripPhase) LogScripRound("Earning scrips first: ");
 
         // Retainers first (a book may be with a retainer), then books, vendors, gathering, crafting.
         StartRetainers();
-        if (Active) Notify("Run started for " + plugin.Config.Order.Name + ".", false);
+        if (Active) Notify("Run started for " + core.Config.Order.Name + ".", false);
     }
 
     /// <summary>Books and tomes from the bags come before buying and gathering: recipes and legendary nodes need them.</summary>
     private void StartLearning()
     {
-        plugin.Plans.Invalidate();
+        core.Plans.Invalidate();
         // What an exchange sells and the scrips at hand pay for: books and tomes not in the bags, and materials sold
         // for scrips. Buy them first, then read the books. The rest waits for the next round of collectables.
-        var books = LearnPlan.Learn.Where(l => l.WillBuy && plugin.Plans.BuyNow(l.ItemId))
-            .Select(l => plugin.Plans.BookOffer(l.ItemId) is { } offer ? new BookOrder(l.ItemId, offer) : null);
-        var materials = LearnPlan.Lines.Where(l => l.Supply == Supply.Exchange && l.WillBuy && plugin.Plans.BuyNowAmount(l.ItemId) > 0)
-            .Select(l => plugin.Plans.BookOffer(l.ItemId) is { } offer ? new BookOrder(l.ItemId, offer, Math.Min(l.Remaining, plugin.Plans.BuyNowAmount(l.ItemId))) : null);
+        var books = LearnPlan.Learn.Where(l => l.WillBuy && core.Plans.BuyNow(l.ItemId))
+            .Select(l => core.Plans.BookOffer(l.ItemId) is { } offer ? new BookOrder(l.ItemId, offer) : null);
+        var materials = LearnPlan.Lines.Where(l => l.Supply == Supply.Exchange && l.WillBuy && core.Plans.BuyNowAmount(l.ItemId) > 0)
+            .Select(l => core.Plans.BookOffer(l.ItemId) is { } offer ? new BookOrder(l.ItemId, offer, Math.Min(l.Remaining, core.Plans.BuyNowAmount(l.ItemId))) : null);
         var buy = books.Concat(materials).OfType<BookOrder>().ToList();
         if (buy.Count > 0)
         {
@@ -502,7 +503,7 @@ internal sealed class RunEngine : IDisposable, IActivity
             buyingBooks = true;
             learnDeadline = default;
             Books.Begin(buy);
-            Add($"Buying with scrips first: {string.Join(", ", buy.Select(b => (b.Amount > 1 ? $"{b.Amount:N0}× " : "") + plugin.Plans.Catalog!.ItemName(b.ItemId)))}.", false);
+            Add($"Buying with scrips first: {string.Join(", ", buy.Select(b => (b.Amount > 1 ? $"{b.Amount:N0}× " : "") + core.Plans.Catalog!.ItemName(b.ItemId)))}.", false);
             return;
         }
         ReadBooks();
@@ -527,20 +528,20 @@ internal sealed class RunEngine : IDisposable, IActivity
     }
 
     /// <summary>The plan whose books are bought and read now: the order's during a book stop, else the active one.</summary>
-    private Plan LearnPlan => bookStop ? plugin.Plans.Plan : ActivePlan;
+    private Plan LearnPlan => bookStop ? core.Plans.Plan : ActivePlan;
 
     /// <summary>Books and materials from scrip exchanges that the scrips at hand pay for now (some at least).</summary>
     private int ScripBuysNow()
     {
-        var plan = plugin.Plans.Plan;
-        return plan.Learn.Count(l => l.Remaining > 0 && l.WillBuy && plugin.Plans.BuyNow(l.ItemId))
-               + plan.Lines.Count(l => l.Supply == Supply.Exchange && l.WillBuy && plugin.Plans.BuyNowAmount(l.ItemId) > 0);
+        var plan = core.Plans.Plan;
+        return plan.Learn.Count(l => l.Remaining > 0 && l.WillBuy && core.Plans.BuyNow(l.ItemId))
+               + plan.Lines.Count(l => l.Supply == Supply.Exchange && l.WillBuy && core.Plans.BuyNowAmount(l.ItemId) > 0);
     }
 
     /// <summary>What's still to buy with scrips: books not learned, and materials still missing (counted one by one).</summary>
     private int ScripBuysLeft()
     {
-        var plan = plugin.Plans.Plan;
+        var plan = core.Plans.Plan;
         return plan.Learn.Count(l => l.Remaining > 0) + plan.Lines.Where(l => l.Supply == Supply.Exchange && l.Remaining > 0).Sum(l => l.Remaining);
     }
 
@@ -558,12 +559,12 @@ internal sealed class RunEngine : IDisposable, IActivity
         bookStop = false;
         scripPhase = false;
         var progress = ScripBuysLeft() < booksBeforeStop;
-        plugin.Plans.Rebuild();
-        if (plugin.Plans.ScripTasks.Count > 0)
+        core.Plans.Rebuild();
+        if (core.Plans.ScripTasks.Count > 0)
         {
             if (progress) scripRounds = 0;
             scripPhase = true;
-            LogScripRound($"{plugin.Plans.PurchasesForLater} more to buy with scrips: ");
+            LogScripRound($"{core.Plans.PurchasesForLater} more to buy with scrips: ");
         }
         else Add("Bought with scrips; on to the order.", false);
         StartRetainers();
@@ -574,7 +575,7 @@ internal sealed class RunEngine : IDisposable, IActivity
     private const int MaxRestocks = 3;
 
     /// <summary>Bait the fisher may wait for the run to buy at a scrip exchange instead of falling back to Versatile Lure.</summary>
-    private bool CanRestock(uint bait) => restocks.GetValueOrDefault(bait) < MaxRestocks && plugin.Plans.CanBuyWithScrips(bait);
+    private bool CanRestock(uint bait) => restocks.GetValueOrDefault(bait) < MaxRestocks && core.Plans.CanBuyWithScrips(bait);
 
     /// <summary>
     /// The fisher ran out of bait only a scrip exchange sells. The plan, rebuilt from the bags, wants it again (for
@@ -587,8 +588,8 @@ internal sealed class RunEngine : IDisposable, IActivity
         Gather.Pause();
         Gather.Stop();
         StopFisher();
-        plugin.Plans.Rebuild();
-        scripPhase = plugin.Plans.ScripTasks.Count > 0;
+        core.Plans.Rebuild();
+        scripPhase = core.Plans.ScripTasks.Count > 0;
         bookStop = false;
         Add($"Out of {ItemName(bait)}: {(scripPhase ? "earning scrips, then buying more" : "buying more")} at the scrip exchange.", false);
         if (scripPhase && ScripBuysNow() > 0) { BeginBookStop(); return; }
@@ -597,12 +598,12 @@ internal sealed class RunEngine : IDisposable, IActivity
     }
 
     private void LogScripRound(string lead)
-        => Add(lead + string.Join(", ", plugin.Plans.ScripTasks.Select(t =>
-            $"{t.Count}× {plugin.Plans.Catalog!.ItemName(t.Option.ItemId)} for about {t.Expected:N0} {plugin.Plans.Catalog!.ItemNamePlural(t.Option.Currency)}")) + ".", false);
+        => Add(lead + string.Join(", ", core.Plans.ScripTasks.Select(t =>
+            $"{t.Count}× {core.Plans.Catalog!.ItemName(t.Option.ItemId)} for about {t.Expected:N0} {core.Plans.Catalog!.ItemNamePlural(t.Option.Currency)}")) + ".", false);
 
     private void StartRetainers()
     {
-        var work = plugin.Config.Stock.Retainers ? RetainerWork() : new();
+        var work = core.Config.Stock.Retainers ? RetainerWork() : new();
         if (work.Count == 0) { StartLearning(); return; }
         Stage = RunStage.Retainers;
         Headline = "Taking items from retainers";
@@ -612,7 +613,7 @@ internal sealed class RunEngine : IDisposable, IActivity
 
     private void StartVendors()
     {
-        plugin.Plans.Invalidate();
+        core.Plans.Invalidate();
         var purchases = Purchases();
         if (purchases.Count == 0) { StartHunt(); return; }
         Stage = RunStage.Vendors;
@@ -626,8 +627,8 @@ internal sealed class RunEngine : IDisposable, IActivity
     private List<HuntOrder> HuntOrders(out uint? noSpot)
     {
         noSpot = null;
-        var catalog = plugin.Plans.Catalog!;
-        var job = plugin.Config.Combat.ClassJob;
+        var catalog = core.Plans.Catalog!;
+        var job = core.Config.Combat.ClassJob;
         var level = job == 0 ? 0 : GameState.JobLevel(job);
         var reach = new Dictionary<uint, bool>();
         var orders = new List<HuntOrder>();
@@ -652,11 +653,11 @@ internal sealed class RunEngine : IDisposable, IActivity
         if (DateTime.UtcNow - huntCheckedAt < TimeSpan.FromSeconds(3)) return huntResult;
         huntCheckedAt = DateTime.UtcNow;
         huntResult = null;
-        var plan = plugin.Plans.Plan;
+        var plan = core.Plans.Plan;
         var drops = plan.Lines.Where(l => l.Supply == Supply.Drop && l.Remaining > 0).ToList();
         if (drops.Count == 0) return null;
-        var catalog = plugin.Plans.Catalog!;
-        var job = plugin.Config.Combat.ClassJob;
+        var catalog = core.Plans.Catalog!;
+        var job = core.Config.Combat.ClassJob;
         if (job == 0) return huntResult = "This order has monster drops; pick a combat job in Settings.";
         if (Core.Workers.Combat.BasicCombo.For(job) == null) return huntResult = "Provenance has no combo for the combat job picked in Settings.";
         if (GameState.BestGearset(job) < 0) return huntResult = $"No gearset saved for {Core.Logic.Character.ClassJobs.Abbreviation(job)}, the combat job picked in Settings.";
@@ -676,13 +677,13 @@ internal sealed class RunEngine : IDisposable, IActivity
         if (orders.Count == 0) { StartGatherOrCraft(); return; }
         Stage = RunStage.Hunt;
         Headline = "Farming monster drops";
-        Hunt.Begin(orders, plugin.Config.Combat.ClassJob);
-        Add($"Farming {string.Join(", ", orders.Select(o => $"{o.Amount}× {plugin.Plans.Catalog!.ItemName(o.ItemId)}"))} as {Core.Logic.Character.ClassJobs.Abbreviation(plugin.Config.Combat.ClassJob)}.", false);
+        Hunt.Begin(orders, core.Config.Combat.ClassJob);
+        Add($"Farming {string.Join(", ", orders.Select(o => $"{o.Amount}× {core.Plans.Catalog!.ItemName(o.ItemId)}"))} as {Core.Logic.Character.ClassJobs.Abbreviation(core.Config.Combat.ClassJob)}.", false);
     }
 
     private void StartGatherOrCraft()
     {
-        plugin.Plans.Invalidate();
+        core.Plans.Invalidate();
         var targets = GatherTargets.Build(ActivePlan, BagNq);
         if (targets.Count > 0) StartGathering(targets);
         else StartCrafting();
@@ -695,8 +696,8 @@ internal sealed class RunEngine : IDisposable, IActivity
     private List<(ulong Retainer, string Name, List<(uint Item, int Amount)> Items)> RetainerWork()
     {
         var result = new Dictionary<ulong, (string Name, List<(uint, int)> Items)>();
-        if (!Services.PlayerState.IsLoaded || RetainerCache.For(plugin.Config, Services.PlayerState.ContentId) is not { } retainers) return new();
-        var onHand = Stock.OnHand(plugin.Config);
+        if (!Services.PlayerState.IsLoaded || RetainerCache.For(core.Config, Services.PlayerState.ContentId) is not { } retainers) return new();
+        var onHand = Stock.OnHand(core.Config);
         foreach (var line in ActivePlan.Lines)
         {
             var need = Math.Min(line.Needed, line.FromStock) - onHand.GetValueOrDefault(line.ItemId);
@@ -722,12 +723,12 @@ internal sealed class RunEngine : IDisposable, IActivity
     {
         if (DateTime.UtcNow - reachCheckedAt < TimeSpan.FromSeconds(3)) return reachResult;
         reachCheckedAt = DateTime.UtcNow;
-        var cap = plugin.Config.Buying.VendorMaxPrice;
+        var cap = core.Config.Buying.VendorMaxPrice;
         var areas = new Dictionary<uint, bool>();
         reachResult = null;
         foreach (var line in ActivePlan.Lines.Where(l => l.Supply == Supply.Vendor && l.Remaining > 0))
         {
-            var ok = plugin.Plans.Catalog!.Vendors.For(line.ItemId).Where(o => cap == 0 || o.Price <= cap)
+            var ok = core.Plans.Catalog!.Vendors.For(line.ItemId).Where(o => cap == 0 || o.Price <= cap)
                 .Any(o => areas.TryGetValue(o.TerritoryId, out var r) ? r : areas[o.TerritoryId] = Teleporter.CanReach(o.TerritoryId));
             if (!ok) { reachResult = line.ItemId; break; }
         }
@@ -740,8 +741,8 @@ internal sealed class RunEngine : IDisposable, IActivity
     /// </summary>
     private List<Purchase> Purchases()
     {
-        var catalog = plugin.Plans.Catalog!;
-        var cap = plugin.Config.Buying.VendorMaxPrice;
+        var catalog = core.Plans.Catalog!;
+        var cap = core.Config.Buying.VendorMaxPrice;
         var unlocked = Teleporter.Unlocked();
         var here = Services.ClientState.TerritoryType;
         float Score(VendorOffer o)
@@ -933,7 +934,7 @@ internal sealed class RunEngine : IDisposable, IActivity
         else if (Stage == RunStage.Retainers) Retainers.Resume();
         else if (Stage == RunStage.Hunt) Hunt.Resume();
         else if (Stage == RunStage.Craft || craftingBetween) Crafter.Resume();
-        else if (Stage == RunStage.Return && wasPaused && !Home.Begin(plugin.Config.AfterOrder, startedAt) && pendingEnd is { } end)
+        else if (Stage == RunStage.Return && wasPaused && !Home.Begin(core.Config.AfterOrder, startedAt) && pendingEnd is { } end)
         {
             pendingEnd = null;
             End(RunPhase.Finished, end.Headline, end.Detail, end.Problem);
@@ -1007,7 +1008,7 @@ internal sealed class RunEngine : IDisposable, IActivity
             Crafter.FinalPass();
             Stage = RunStage.Craft;
             Headline = "Crafting more collectables";
-            Add($"Materials left for {extra.Sum(j => j.Crafts)} more {plugin.Plans.Catalog!.ItemName(extra[0].Recipe.ItemId)}; crafting them too.", false);
+            Add($"Materials left for {extra.Sum(j => j.Crafts)} more {core.Plans.Catalog!.ItemName(extra[0].Recipe.ItemId)}; crafting them too.", false);
             return;
         }
         if (scripPhase) { StartTurnIn(); return; }
@@ -1018,9 +1019,9 @@ internal sealed class RunEngine : IDisposable, IActivity
         var skipped = Crafter.History.Where(h => h.Skipped != null).ToList();
         var detail = skipped.Count == 0
             ? "Everything for this order is gathered and crafted."
-            : $"Done, but {skipped.Count} {(skipped.Count == 1 ? "recipe was" : "recipes were")} skipped: " + string.Join("; ", skipped.Select(h => $"{plugin.Plans.Catalog!.ItemName(h.Job.Recipe.ItemId)} ({h.Skipped})")) + ".";
+            : $"Done, but {skipped.Count} {(skipped.Count == 1 ? "recipe was" : "recipes were")} skipped: " + string.Join("; ", skipped.Select(h => $"{core.Plans.Catalog!.ItemName(h.Job.Recipe.ItemId)} ({h.Skipped})")) + ".";
         var headline = skipped.Count > 0 ? "Order not finished" : "Order done";
-        if (Home.Begin(plugin.Config.AfterOrder, startedAt))
+        if (Home.Begin(core.Config.AfterOrder, startedAt))
         {
             pendingEnd = (headline, detail, skipped.Count > 0);
             Stage = RunStage.Return;
@@ -1046,9 +1047,9 @@ internal sealed class RunEngine : IDisposable, IActivity
     /// <summary>More of each scrip collectable the bags still hold every ingredient for (at most 20).</summary>
     private List<CraftJob> ExtraCollectables()
     {
-        var catalog = plugin.Plans.Catalog!;
+        var catalog = core.Plans.Catalog!;
         var jobs = new List<CraftJob>();
-        foreach (var task in plugin.Plans.ScripTasks.Where(t => t.Option.Crafted))
+        foreach (var task in core.Plans.ScripTasks.Where(t => t.Option.Crafted))
         {
             if (catalog.RecipesFor(task.Option.ItemId).FirstOrDefault() is not { } recipe) continue;
             var more = recipe.Ingredients.Min(i => GameState.BagCount(i.ItemId) / Math.Max(1, i.Amount));
@@ -1067,7 +1068,7 @@ internal sealed class RunEngine : IDisposable, IActivity
         Stage = RunStage.TurnIn;
         spotTried = false; // the next round's crafting goes back to the spot
         Headline = "Turning in collectables";
-        TurnIn.Begin(plugin.Plans.ScripTasks.Select(t => t.Option.ItemId));
+        TurnIn.Begin(core.Plans.ScripTasks.Select(t => t.Option.ItemId));
         Add("Collectables done; turning them in for scrips.", false);
     }
 
@@ -1081,10 +1082,10 @@ internal sealed class RunEngine : IDisposable, IActivity
             return;
         }
         scripPhase = false;
-        plugin.Plans.Rebuild();
+        core.Plans.Rebuild();
         ResetForNextPlan();
         extrasCrafted = false;
-        if (plugin.Plans.ScripTasks.Count > 0)
+        if (core.Plans.ScripTasks.Count > 0)
         {
             // Rounds that buy no book in between go nowhere; a batch of books that needs several rounds is fine.
             if (++scripRounds >= 3) { Stop("Still short of scrips after three rounds of collectables without buying anything with them; the plan says how many are missing.", true, now: true); return; }
@@ -1121,7 +1122,7 @@ internal sealed class RunEngine : IDisposable, IActivity
         Detail = detail;
         NextWindow = null;
         Add(detail, problem);
-        Notify(phase == RunPhase.Finished ? headline + " for " + plugin.Config.Order.Name + ". " + detail : detail, problem);
+        Notify(phase == RunPhase.Finished ? headline + " for " + core.Config.Order.Name + ". " + detail : detail, problem);
     }
 
     // ------------------------------------------------------------------ tick
@@ -1157,7 +1158,7 @@ internal sealed class RunEngine : IDisposable, IActivity
         if (HandleKnockOut(player.IsDead)) return;
         if (Stock.FreeSlots() <= MinFreeSlots && Phase != RunPhase.Stopping) { Stop($"Only {MinFreeSlots} inventory slots left.", true); return; }
         if (HandleDuty()) return;
-        var maxMinutes = plugin.Config.Security.MaxRunMinutes;
+        var maxMinutes = core.Config.Security.MaxRunMinutes;
         if (maxMinutes > 0 && StartedAt is { } began && DateTime.Now - began > TimeSpan.FromMinutes(maxMinutes) && Phase == RunPhase.Running)
         {
             Stop($"The run reached its time limit of {maxMinutes} minutes (Security tab).", true);
@@ -1235,7 +1236,7 @@ internal sealed class RunEngine : IDisposable, IActivity
         revivedAt = default;
         Add("Back up; carrying on.", false);
         if (Phase == RunPhase.Running && Stage == RunStage.Gather && !craftingBetween) HandBackToGathering(log: false);
-        else if (Stage == RunStage.ToSpot && !Home.BeginSpot(toSpot ?? plugin.Config.CraftingSpot, toSpot?.Kind == CraftingSpotKind.OpenWorld && toSpot.Aetheryte == 0 && toSpot != plugin.Config.CraftingSpot ? 8f : 1.5f)) StartCrafting(); // up again: the trip starts over from here
+        else if (Stage == RunStage.ToSpot && !Home.BeginSpot(toSpot ?? core.Config.CraftingSpot, toSpot?.Kind == CraftingSpotKind.OpenWorld && toSpot.Aetheryte == 0 && toSpot != core.Config.CraftingSpot ? 8f : 1.5f)) StartCrafting(); // up again: the trip starts over from here
         return false;
     }
 
@@ -1258,7 +1259,7 @@ internal sealed class RunEngine : IDisposable, IActivity
         pausedForDuty = false;
         Add("Duty over; carrying on.", false);
         if (Phase == RunPhase.Running && Stage == RunStage.Gather && !craftingBetween) HandBackToGathering(log: false);
-        else if (Stage == RunStage.ToSpot && !Home.BeginSpot(toSpot ?? plugin.Config.CraftingSpot, toSpot?.Kind == CraftingSpotKind.OpenWorld && toSpot.Aetheryte == 0 && toSpot != plugin.Config.CraftingSpot ? 8f : 1.5f)) StartCrafting(); // back from the duty: the trip starts over from here
+        else if (Stage == RunStage.ToSpot && !Home.BeginSpot(toSpot ?? core.Config.CraftingSpot, toSpot?.Kind == CraftingSpotKind.OpenWorld && toSpot.Aetheryte == 0 && toSpot != core.Config.CraftingSpot ? 8f : 1.5f)) StartCrafting(); // back from the duty: the trip starts over from here
         return false;
     }
 
@@ -1281,14 +1282,14 @@ internal sealed class RunEngine : IDisposable, IActivity
             if (Books.Failure is { } why) { Stop(why, true, now: true); return; }
             if (Phase == RunPhase.Stopping) { Stop(pendingStop ?? "Stopped.", pendingStopProblem, now: true); return; }
             if (!Books.Finished) return; // a pause waits until the books are bought
-            plugin.Plans.Invalidate();
+            core.Plans.Invalidate();
             ReadBooks();
             return;
         }
         if (Phase is RunPhase.Pausing) { Phase = RunPhase.Paused; Headline = "Paused"; return; }
         if (Phase != RunPhase.Running) return;
-        if (!toLearn.TryPeek(out var item)) { plugin.Plans.Invalidate(); StartAfterLearning(); return; }
-        var name = plugin.Plans.Catalog!.ItemName(item);
+        if (!toLearn.TryPeek(out var item)) { core.Plans.Invalidate(); StartAfterLearning(); return; }
+        var name = core.Plans.Catalog!.ItemName(item);
         Headline = "Learning";
         Detail = "Reading " + name;
 
@@ -1297,7 +1298,7 @@ internal sealed class RunEngine : IDisposable, IActivity
             Add($"Learned {name}.", false);
             toLearn.Dequeue();
             learnDeadline = default;
-            plugin.Plans.Invalidate();
+            core.Plans.Invalidate();
             return;
         }
         if (GenericHelpers.TryGetAddonByName<AtkUnitBase>("SelectYesno", out var yesno) && GenericHelpers.IsAddonReady(yesno))
@@ -1318,7 +1319,7 @@ internal sealed class RunEngine : IDisposable, IActivity
     /// <summary>Master books by their recipe book flag, folklore tomes by the item's learned state.</summary>
     private bool Learned(uint item)
     {
-        var book = plugin.Plans.Catalog!.MasterBooks.FirstOrDefault(b => b.ItemId == item);
+        var book = core.Plans.Catalog!.MasterBooks.FirstOrDefault(b => b.ItemId == item);
         return book != null ? PlanService.IsBookLearned(book.Id) : ItemUnlocks.IsLearned(item);
     }
 
@@ -1592,7 +1593,7 @@ internal sealed class RunEngine : IDisposable, IActivity
     /// </summary>
     private bool TickNodeTrip(GatherDecision decision, bool busy)
     {
-        var catalog = plugin.Plans.Catalog!;
+        var catalog = core.Plans.Catalog!;
         if (tripSpot is { } spot)
         {
             var name = catalog.ItemName(tripItem);
@@ -1644,7 +1645,7 @@ internal sealed class RunEngine : IDisposable, IActivity
     /// <summary>The spawn area of the soonest timed node still needed, among zones the character can reach.</summary>
     private (uint ItemId, TimedSpot Spot, TimeSpan Wait)? NextTimedSpot()
     {
-        var catalog = plugin.Plans.Catalog!;
+        var catalog = core.Plans.Catalog!;
         var now = DateTimeOffset.UtcNow;
         var reach = new Dictionary<uint, bool>();
         (uint, TimedSpot, TimeSpan)? best = null;
@@ -1696,7 +1697,7 @@ internal sealed class RunEngine : IDisposable, IActivity
 
     private GatherDecision Decide()
     {
-        var catalog = plugin.Plans.Catalog!;
+        var catalog = core.Plans.Catalog!;
         // Targets neither worker can get don't hold the stage in gathering (their worker reports them).
         var targets = workTargets.Select(t => new ScheduledTarget(t.ItemId,
             t.Supply == Supply.Fish ? Supply.Fish : Timed(t) ? Supply.GatherTimed : Supply.Gather,
@@ -1764,7 +1765,7 @@ internal sealed class RunEngine : IDisposable, IActivity
     /// </summary>
     private void LearnRates()
     {
-        var t = plugin.Config.Timings;
+        var t = core.Config.Timings;
         var changed = false;
         var land = Targets.Where(x => x.Supply != Supply.Fish).ToList();
         var gathered = land.Sum(x => x.Remaining);
@@ -1773,26 +1774,26 @@ internal sealed class RunEngine : IDisposable, IActivity
             t.GatheredPerMinute = Math.Clamp(Timings.Blend(t.GatheredPerMinute, gathered / (landActiveSeconds / 60)), 1, 120);
             changed = true;
         }
-        var catalog = plugin.Plans.Catalog;
+        var catalog = core.Plans.Catalog;
         var caught = Targets.Where(x => x.Supply == Supply.Fish && catalog?.Gather.Fish(x.ItemId) is { Spear: false }).Sum(x => x.Remaining);
         if (fishActiveSeconds >= 120 && caught >= 3)
         {
             t.FishPerMinute = Math.Clamp(Timings.Blend(t.FishPerMinute, caught / (fishActiveSeconds / 60)), 0.1, 20);
             changed = true;
         }
-        if (changed) plugin.Config.Save();
+        if (changed) core.Config.Save();
     }
 
     /// <summary>Estimated time until the run is done, or null when not running.</summary>
     public TimeSpan? TimeLeft()
     {
         if (!Active) return null;
-        var plans = plugin.Plans;
+        var plans = core.Plans;
         var crafting = TimeSpan.Zero;
         if (Crafter.Current is { } cur) crafting += plans.PerCraft(cur.Recipe, cur.Hq) * Math.Max(0, cur.Crafts - Crafter.DoneThisRecipe);
         foreach (var job in Crafter.Upcoming) crafting += plans.PerCraft(job.Recipe, job.Hq) * job.Crafts;
         if (Stage == RunStage.Craft || !Crafter.Started) return Stage == RunStage.Craft ? crafting : crafting + plans.Estimate.Crafting;
-        var t = plugin.Config.Timings;
+        var t = core.Config.Timings;
         var gather = Targets.Where(x => x.Supply != Supply.Fish).ToList();
         var left = gather.Where(x => !GameState.GatheredAsCollectable(x.ItemId)).Sum(Left);
         var fish = Targets.Where(x => x.Supply == Supply.Fish).Sum(Left);
@@ -1818,7 +1819,7 @@ internal sealed class RunEngine : IDisposable, IActivity
         var gatherer = job is 16 or 17;
         var p = Services.Objects.LocalPlayer;
         var maxGp = gatherer && p != null ? (int)p.MaxGp
-            : new uint[] { 16, 17 }.Max(j => plugin.Plans.Profile?.Job(j) is { Stats.Length: >= 3 } js ? js.Stats[2] : 0);
+            : new uint[] { 16, 17 }.Max(j => core.Plans.Profile?.Job(j) is { Stats.Length: >= 3 } js ? js.Stats[2] : 0);
         if (maxGp <= 0) maxGp = Core.Logic.Gathering.CollectableRotation.FullRotationGp;
         // A collectable node open right now counts as a normal visit, from the GP it was opened with.
         var gp = Gather.VisitStartGp is { } opened ? (int)opened : gatherer && p != null ? (int)p.CurrentGp : maxGp;
@@ -1923,7 +1924,7 @@ internal sealed class RunEngine : IDisposable, IActivity
     /// <summary>A land target is up now or opens within the lead, going by the targets alone.</summary>
     private bool LandWorkByTargets()
     {
-        var catalog = plugin.Plans.Catalog!;
+        var catalog = core.Plans.Catalog!;
         var now = DateTimeOffset.UtcNow;
         var lead = TimeSpan.FromMinutes(Settings.TimedLeadMinutes);
         foreach (var t in workTargets)
@@ -1942,7 +1943,7 @@ internal sealed class RunEngine : IDisposable, IActivity
     /// </summary>
     private TimeSpan? LandNextWindow(bool closed = false)
     {
-        var catalog = plugin.Plans.Catalog!;
+        var catalog = core.Plans.Catalog!;
         var now = DateTimeOffset.UtcNow;
         TimeSpan? best = null;
         foreach (var t in workTargets.Where(t => Timed(t) && WorkLeft(t) > 0 && !Gather.Unreachable.Contains(t.ItemId)))
@@ -1983,7 +1984,7 @@ internal sealed class RunEngine : IDisposable, IActivity
     private void UpdateFishWaits()
     {
         fishWaits.Clear();
-        var perMinute = Math.Max(0.05, plugin.Config.Timings.FishPerMinute);
+        var perMinute = Math.Max(0.05, core.Config.Timings.FishPerMinute);
         var end = TimeSpan.Zero;
         foreach (var t in workTargets)
         {
@@ -2287,10 +2288,10 @@ internal sealed class RunEngine : IDisposable, IActivity
     /// </summary>
     public IReadOnlyList<ReductionSource> SourcesOf(GatherTarget target)
     {
-        var catalog = plugin.Plans.Catalog;
+        var catalog = core.Plans.Catalog;
         if (catalog == null || target.Supply != Supply.Reduce) return Array.Empty<ReductionSource>();
         var ids = reduceFor.Where(kv => kv.Value.ItemId == target.ItemId).Select(kv => kv.Key).ToList();
-        if (ids.Count == 0) ids = Reduction.Sources(catalog, target.ItemId, plugin.Config.Fishing.FishForReduction).ToList();
+        if (ids.Count == 0) ids = Reduction.Sources(catalog, target.ItemId, core.Config.Fishing.FishForReduction).ToList();
         var now = DateTimeOffset.UtcNow;
         var list = new List<ReductionSource>();
         foreach (var id in ids)
@@ -2354,9 +2355,9 @@ internal sealed class RunEngine : IDisposable, IActivity
             {
                 var job = Core.Logic.Character.ClassJobs.Abbreviation(src.ClassJobId);
                 var where = src.Zone.Length > 0 ? ", " + src.Zone : "";
-                var mask = plugin.Plans.Catalog!.TimedMask(src.ItemId);
+                var mask = core.Plans.Catalog!.TimedMask(src.ItemId);
                 var how = src.ClassJobId == FishAccess.Fisher ? "fished"
-                    : mask != 0 && !plugin.Plans.Catalog!.Sources(src.ItemId).Has(Obtain.Gather) ? $"node {Hours(mask)} ET" : "regular nodes";
+                    : mask != 0 && !core.Plans.Catalog!.Sources(src.ItemId).Has(Obtain.Gather) ? $"node {Hours(mask)} ET" : "regular nodes";
                 return $"{ItemName(src.ItemId)} ({job}{where}, {how})";
             }).ToList();
             if (parts.Count > 0)
@@ -2399,13 +2400,13 @@ internal sealed class RunEngine : IDisposable, IActivity
     private List<GatherTarget> GathererTargets(List<GatherTarget> targets)
     {
         reduceFor.Clear();
-        var catalog = plugin.Plans.Catalog!;
+        var catalog = core.Plans.Catalog!;
         var direct = targets.Where(t => t.Supply != Supply.Reduce).Select(t => t.ItemId).ToHashSet();
         var list = new List<GatherTarget>();
         foreach (var t in targets)
         {
             if (t.Supply != Supply.Reduce) { list.Add(t); continue; }
-            foreach (var source in Reduction.Sources(catalog, t.ItemId, plugin.Config.Fishing.FishForReduction))
+            foreach (var source in Reduction.Sources(catalog, t.ItemId, core.Config.Fishing.FishForReduction))
             {
                 if (direct.Contains(source) || reduceFor.ContainsKey(source)) continue;
                 reduceFor[source] = t;
@@ -2447,9 +2448,9 @@ internal sealed class RunEngine : IDisposable, IActivity
     /// </summary>
     private IEnumerable<(uint ItemId, int Keep)> ByCatchToDiscard()
     {
-        if (!plugin.Config.Fishing.DiscardByCatch) yield break;
+        if (!core.Config.Fishing.DiscardByCatch) yield break;
         var needed = NeededCollectables();
-        var plans = plugin.Plans;
+        var plans = core.Plans;
         foreach (var (id, caught) in Fish.ByCatch)
         {
             if (caught <= 0 || needed.Contains(id) || plans.Plan[id] != null || plans.ScripPlan[id] != null) continue;
@@ -2506,7 +2507,7 @@ internal sealed class RunEngine : IDisposable, IActivity
         return (fish != null ? "Only timed nodes and fish with time or weather windows left" : "Only timed nodes left") + $" and the next opens in {Short(next)}";
     }
 
-    private string ItemName(uint itemId) => plugin.Plans.Catalog?.ItemName(itemId) ?? "item " + itemId;
+    private string ItemName(uint itemId) => core.Plans.Catalog?.ItemName(itemId) ?? "item " + itemId;
 
     /// <summary>"12 min", "under a minute": <see cref="Estimator.Describe"/> without "about".</summary>
     private static string Short(TimeSpan span) => Estimator.Describe(span).Replace("about ", "");

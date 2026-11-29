@@ -31,9 +31,9 @@ internal sealed class PlanPage : Page
     private static string CraftTime(RecipeInfo recipe)
         => currentEstimate.Crafts.FirstOrDefault(c => c.Recipe.RecipeId == recipe.RecipeId) is { } c ? ", " + Estimator.Describe(c.Duration) : "";
 
-    private readonly Plugin Plugin;
+    private readonly OrdersModule module;
 
-    public PlanPage(Plugin plugin) : base(plugin.Context) => Plugin = plugin;
+    public PlanPage(CoreContext core, OrdersModule module) : base(core) => this.module = module;
 
     public override string Title => "Plan";
     public override FontAwesomeIcon Icon => FontAwesomeIcon.Sitemap;
@@ -75,7 +75,7 @@ internal sealed class PlanPage : Page
     {
         get
         {
-            var runs = Plugin.Runs;
+            var runs = module.Runs;
             if (Takeover is { } lead)
             {
                 foreach (var a in lead.Actions) yield return a;
@@ -148,7 +148,7 @@ internal sealed class PlanPage : Page
     /// The module's plan that leads the page right now, if any (Cosmic Exploration's, while crafters or gatherers are
     /// ticked for it and there is no order, or while its loop runs).
     /// </summary>
-    private IPlanLead? Lead => Plugin.Context.PlanSections.OfType<IPlanLead>().FirstOrDefault(s => s.Shows);
+    private IPlanLead? Lead => Context.PlanSections.OfType<IPlanLead>().FirstOrDefault(s => s.Shows);
 
     /// <summary>The page is a module's plan (no order): the action bar starts and clears that instead of the order.</summary>
     private IPlanLead? Takeover => Config.Order.IsEmpty ? Lead : null;
@@ -156,7 +156,7 @@ internal sealed class PlanPage : Page
     /// <summary>With no order: the other modules' plans, each when it has one (this week's custom deliveries, today's allied societies).</summary>
     private void DrawSections(GameCatalog catalog)
     {
-        foreach (var section in Plugin.Context.PlanSections)
+        foreach (var section in Context.PlanSections)
         {
             if (section is IPlanLead || !section.Shows) continue;
             ImGui.Dummy(new Vector2(0, 8 * Ui.S));
@@ -172,7 +172,7 @@ internal sealed class PlanPage : Page
         if (Ui.Button("Import a list", Ui.Kind.Primary, FontAwesomeIcon.FileImport))
         {
             Go<BrowsePage>();
-            Plugin.Main.Page<BrowsePage>()?.OpenImport();
+            Context.Main.Page<BrowsePage>()?.OpenImport();
         }
         ImGui.SameLine(0, 10 * s);
         if (Ui.Button("Browse recipes", Ui.Kind.Secondary, FontAwesomeIcon.Search)) Go<BrowsePage>();
