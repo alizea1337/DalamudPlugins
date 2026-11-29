@@ -50,7 +50,7 @@ internal sealed class ServerBar : IDisposable
         if (plugin.DeliveryLoop.Active) return (plugin.DeliveryLoop.Paused ? "paused" : "running", plugin.DeliveryLoop.Status);
         if (plugin.TribeLoop.Active) return (plugin.TribeLoop.Paused ? "paused" : "running", plugin.TribeLoop.Status);
         if (plugin.CosmicLoop.Active) return (plugin.CosmicLoop.Paused ? "paused" : "running", plugin.CosmicLoop.Status);
-        if (plugin.Runs.Active) return (plugin.Runs.Phase == Run.RunPhase.Paused ? "paused" : "running", null);
+        if (plugin.Runs.Active) return (plugin.Runs.Phase == Modules.Orders.Run.RunPhase.Paused ? "paused" : "running", null);
         return (null, null);
     }
 

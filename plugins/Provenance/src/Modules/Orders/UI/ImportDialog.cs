@@ -8,11 +8,11 @@ using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Dalamud.Interface.ImGuiNotification;
 using Provenance.Core.Orders;
-using Provenance.Core.Teamcraft;
-using Provenance.UI.Pages;
+using Provenance.Modules.Orders.Logic;
+using Provenance.UI;
 using Provenance.UI.Theme;
 
-namespace Provenance.UI;
+namespace Provenance.Modules.Orders.UI;
 
 /// <summary>
 /// Bringing in a Teamcraft list, as a dialog over the Browse page: paste a list link, an import string or

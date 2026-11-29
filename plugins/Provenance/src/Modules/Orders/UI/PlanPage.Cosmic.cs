@@ -8,9 +8,11 @@ using Provenance.Data;
 using Provenance.Modules.Cosmic.Data;
 using Provenance.Modules.Cosmic.Logic;
 using Provenance.Modules.Cosmic.UI;
+using Provenance.UI;
+using Provenance.UI.Pages;
 using Provenance.UI.Theme;
 
-namespace Provenance.UI.Pages;
+namespace Provenance.Modules.Orders.UI;
 
 /// <summary>The Cosmic Exploration plan: per ticked class, the mission it takes and why, the pace, and the food suggestion.</summary>
 internal sealed partial class PlanPage

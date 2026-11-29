@@ -9,6 +9,7 @@ using Provenance.Integrations;
 using Provenance.Modules.Cosmic.Data;
 using Provenance.Modules.Cosmic.Game;
 using Provenance.Modules.Cosmic.Logic;
+using Provenance.Modules.Orders.UI;
 using Provenance.UI;
 using Provenance.UI.Pages;
 using Provenance.UI.Theme;

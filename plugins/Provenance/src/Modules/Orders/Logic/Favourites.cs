@@ -1,8 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Provenance.Core.Orders;
 
-namespace Provenance.Core.Orders;
+namespace Provenance.Modules.Orders.Logic;
 
 /// <summary>An order kept to use again: its name, what's on it, and when it was saved.</summary>
 [Serializable]

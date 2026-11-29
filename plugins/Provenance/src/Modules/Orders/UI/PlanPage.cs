@@ -11,9 +11,11 @@ using Provenance.Data;
 using Provenance.Integrations;
 using Provenance.Modules.Deliveries.UI;
 using Provenance.Modules.Tribes.UI;
+using Provenance.UI;
+using Provenance.UI.Pages;
 using Provenance.UI.Theme;
 
-namespace Provenance.UI.Pages;
+namespace Provenance.Modules.Orders.UI;
 
 /// <summary>
 /// The order as totals: what is being made, then every material once, summed over the whole order and

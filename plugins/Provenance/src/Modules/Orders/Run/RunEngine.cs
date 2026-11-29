@@ -13,8 +13,10 @@ using Provenance.Core.Planning;
 using Provenance.Core.Run;
 using Provenance.Data;
 using Provenance.Integrations;
+using Provenance.Modules.Orders.Logic;
+using Provenance.Run;
 
-namespace Provenance.Run;
+namespace Provenance.Modules.Orders.Run;
 
 internal enum RunPhase
 {
@@ -250,8 +252,8 @@ internal sealed class RunEngine : IDisposable, IActivity
         TurnIn = new Appraiser(plugin, Add);
         Hunt = new Hunter(plugin, Add);
         Home = new Homecoming(plugin, Add);
-        Gather = new Gathering.Gatherer(plugin, Add);
-        Fish = new Fishing.Fisher(plugin, Add, () => GilLeft, angler);
+        Gather = new Provenance.Run.Gathering.Gatherer(plugin, Add);
+        Fish = new Provenance.Run.Fishing.Fisher(plugin, Add, () => GilLeft, angler);
         cleanup = new ExtrasCleanup(Add, id => plugin.Plans.Catalog?.ItemName(id) ?? "item " + id);
     }
 
@@ -270,9 +272,9 @@ internal sealed class RunEngine : IDisposable, IActivity
     public Homecoming Home { get; }
 
     /// <summary>Provenance's own gatherer (nodes, the gathering window, collectables, upkeep).</summary>
-    public Gathering.Gatherer Gather { get; }
+    public Provenance.Run.Gathering.Gatherer Gather { get; }
     /// <summary>Provenance's own fishing (rod fishing and spearfishing) for the fish targets of the gathering stage.</summary>
-    public Fishing.Fisher Fish { get; }
+    public Provenance.Run.Fishing.Fisher Fish { get; }
 
     /// <summary>
     /// Collectables the order or the scrip earning needs: never aetherially reduced. Every ordered
@@ -1382,7 +1384,7 @@ internal sealed class RunEngine : IDisposable, IActivity
                 Detail = "The order's amount is in; closing the aetherial reduction.";
                 return;
             }
-            Gathering.Upkeep.CloseReductionWindows();
+            Provenance.Run.Gathering.Upkeep.CloseReductionWindows();
             // The fisher's by-catch tally is read before it stops.
             var byCatch = fishBegun ? ByCatchToDiscard().ToList() : new List<(uint, int)>();
             Gather.Pause();
@@ -1972,7 +1974,7 @@ internal sealed class RunEngine : IDisposable, IActivity
     /// <summary>
     /// How early the fisher takes over for a fish with a window: its own lead (the minutes to be at the spot
     /// before it opens, and catching the fish for Fisher's Intuition first, as early as the angler starts on them;
-    /// <see cref="Fishing.Fisher.LeadFor"/>) and the trip there.
+    /// <see cref="Provenance.Run.Fishing.Fisher.LeadFor"/>) and the trip there.
     /// </summary>
     private TimeSpan FishLead(uint itemId) => Fish.LeadFor(itemId) + FishTrip;
 
@@ -2248,7 +2250,7 @@ internal sealed class RunEngine : IDisposable, IActivity
 
     /// <summary>
     /// Timed nodes, and fish that only bite at some hours or in some weather: their own, their mooch chain's, or a
-    /// predator's (<see cref="Fishing.Fisher.Windowed"/>; "Also from timed nodes and rare fish").
+    /// predator's (<see cref="Provenance.Run.Fishing.Fisher.Windowed"/>; "Also from timed nodes and rare fish").
     /// </summary>
     private bool Windowed(GatherTarget t)
         => t.Supply == Supply.GatherTimed || (t.Supply == Supply.Fish && Fish.Windowed(t.ItemId));

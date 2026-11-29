@@ -4,7 +4,7 @@ using System.Linq;
 using Provenance.Core.Planning;
 using Provenance.Core.Timing;
 
-namespace Provenance.Core.Run;
+namespace Provenance.Modules.Orders.Logic;
 
 public enum GatherMode
 {

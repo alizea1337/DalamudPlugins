@@ -7,9 +7,11 @@ using Dalamud.Interface;
 using Provenance.Core.Catalog;
 using Provenance.Core.Character;
 using Provenance.Data;
+using Provenance.UI;
+using Provenance.UI.Pages;
 using Provenance.UI.Theme;
 
-namespace Provenance.UI.Pages;
+namespace Provenance.Modules.Orders.UI;
 
 /// <summary>
 /// Search recipes and gatherables by name and filters (<see cref="BrowseQuery"/>: <c>job:fsh level:50-70</c>),
@@ -410,7 +412,7 @@ internal sealed partial class BrowsePage : Page
         var hq = e.CanHq && hqChoice.GetValueOrDefault(e.Key, Config.Crafting.AimForHq);
 
         // The star: this item as a favourite order of its own, with the amount and quality set here.
-        var starred = Config.Favourites.FirstOrDefault(f => Core.Orders.Favourites.IsJust(f, e.ItemId));
+        var starred = Config.Favourites.FirstOrDefault(f => Logic.Favourites.IsJust(f, e.ItemId));
         ImGui.SetCursorScreenPos(new Vector2(right - addW - qtyW - 8 * s - hqW - starW, y + (34 * s - starD) / 2));
         var amount = quantities.GetValueOrDefault(e.Key, 1);
         if (StarButton("##star" + e.Key, starred != null, starred != null
@@ -420,8 +422,8 @@ internal sealed partial class BrowsePage : Page
             if (starred != null) Config.Favourites.Remove(starred);
             else
             {
-                var name = Core.Orders.Favourites.UniqueName(e.Name, Config.Favourites.Select(f => f.Name));
-                Config.Favourites.Insert(0, Core.Orders.Favourites.OfItem(e.ItemId, amount, e.RecipeId, hq, name, DateTime.UtcNow));
+                var name = Logic.Favourites.UniqueName(e.Name, Config.Favourites.Select(f => f.Name));
+                Config.Favourites.Insert(0, Logic.Favourites.OfItem(e.ItemId, amount, e.RecipeId, hq, name, DateTime.UtcNow));
             }
             Config.Save();
         }

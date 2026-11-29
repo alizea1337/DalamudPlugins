@@ -4,11 +4,12 @@ using System.Linq;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
-using Provenance.Core.Orders;
 using Provenance.Data;
+using Provenance.Modules.Orders.Logic;
+using Provenance.UI;
 using Provenance.UI.Theme;
 
-namespace Provenance.UI.Pages;
+namespace Provenance.Modules.Orders.UI;
 
 /// <summary>
 /// Favourite orders on the Browse page, shown instead of the items while the Favourites chip is on: orders saved to

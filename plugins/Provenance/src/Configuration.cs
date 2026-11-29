@@ -15,7 +15,7 @@ public sealed class Configuration : IPluginConfiguration
 
     public Order Order { get; set; } = new();
     /// <summary>Orders saved to use again (Browse, Favourites), newest first.</summary>
-    public List<Core.Orders.FavouriteOrder> Favourites { get; set; } = new();
+    public List<Modules.Orders.Logic.FavouriteOrder> Favourites { get; set; } = new();
     public StockSettings Stock { get; set; } = new();
     public BuyingSettings Buying { get; set; } = new();
     public ImportSettings Import { get; set; } = new();

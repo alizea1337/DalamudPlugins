@@ -4,7 +4,7 @@ using Dalamud.Game.ClientState.Conditions;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using Provenance.Integrations;
 
-namespace Provenance.Run;
+namespace Provenance.Modules.Orders.Run;
 
 /// <summary>
 /// Throws away what gathering brought in over the order's amount (a node is always finished, so the

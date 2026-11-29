@@ -6,7 +6,7 @@ using System.Threading.Tasks;
 using Provenance.Core.Catalog;
 using Provenance.Core.Orders;
 
-namespace Provenance.Core.Teamcraft;
+namespace Provenance.Modules.Orders.Logic;
 
 public sealed class ImportResult
 {

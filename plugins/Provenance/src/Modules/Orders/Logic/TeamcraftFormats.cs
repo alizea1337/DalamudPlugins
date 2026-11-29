@@ -6,7 +6,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Provenance.Core.Orders;
 
-namespace Provenance.Core.Teamcraft;
+namespace Provenance.Modules.Orders.Logic;
 
 public enum InputKind
 {

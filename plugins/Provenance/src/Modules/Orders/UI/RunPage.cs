@@ -7,10 +7,12 @@ using Dalamud.Interface;
 using Provenance.Core.Catalog;
 using Provenance.Core.Planning;
 using Provenance.Integrations;
-using Provenance.Run;
+using Provenance.Modules.Orders.Run;
+using Provenance.UI;
+using Provenance.UI.Pages;
 using Provenance.UI.Theme;
 
-namespace Provenance.UI.Pages;
+namespace Provenance.Modules.Orders.UI;
 
 /// <summary>The run: what it is doing now, how far along it is, and what happened so far.</summary>
 internal sealed class RunPage : Page
@@ -414,7 +416,7 @@ internal sealed class RunPage : Page
         Ui.EndCard();
     }
 
-    private static void RecipeRow(Run.CraftJob job, int done, string? skipped, Data.GameCatalog catalog, TimeSpan? duration)
+    private static void RecipeRow(Provenance.Run.CraftJob job, int done, string? skipped, Data.GameCatalog catalog, TimeSpan? duration)
     {
         var s = Ui.S;
         var start = ImGui.GetCursorScreenPos();

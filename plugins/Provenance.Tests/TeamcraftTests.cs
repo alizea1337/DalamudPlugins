@@ -3,7 +3,7 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
-using Provenance.Core.Teamcraft;
+using Provenance.Modules.Orders.Logic;
 using Xunit;
 using static Provenance.Tests.FakeCatalog;
 

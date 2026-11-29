@@ -750,7 +750,7 @@ internal sealed class MainWindow : Window
         }
 
         // Buttons: the same ones the Run page offers (the Cosmic loop's while that's what's going, or set up with no order).
-        var run = pages.OfType<Pages.RunPage>().FirstOrDefault();
+        var run = pages.OfType<Modules.Orders.UI.RunPage>().FirstOrDefault();
         if (run == null) return;
         var actions = TribeCompact ? TribeCompactActions()
             : DeliveryCompact ? DeliveryCompactActions()
@@ -769,15 +769,15 @@ internal sealed class MainWindow : Window
 
     /// <summary>The compact strip shows the Cosmic loop: it's going, or it's set up, there's no order run or order, and it was run last (or nothing else was).</summary>
     private bool CosmicCompact => plugin.CosmicLoop.Active
-        || !DeliveryCompact && !TribeCompact && plugin.Runs.Phase == Run.RunPhase.Idle && plugin.Config.Order.IsEmpty && plugin.Config.Cosmic.Classes.Any(c => c is >= 8 and <= 15);
+        || !DeliveryCompact && !TribeCompact && plugin.Runs.Phase == Modules.Orders.Run.RunPhase.Idle && plugin.Config.Order.IsEmpty && plugin.Config.Cosmic.Classes.Any(c => c is >= 8 and <= 15);
 
     /// <summary>The compact strip shows the custom deliveries: they're going, or they were run last and nothing else is going.</summary>
     private bool DeliveryCompact => plugin.DeliveryLoop.Active
-        || !plugin.CosmicLoop.Active && !plugin.TribeLoop.Active && plugin.Runs.Phase == Run.RunPhase.Idle && plugin.Config.LastLoop == "deliveries";
+        || !plugin.CosmicLoop.Active && !plugin.TribeLoop.Active && plugin.Runs.Phase == Modules.Orders.Run.RunPhase.Idle && plugin.Config.LastLoop == "deliveries";
 
     /// <summary>The compact strip shows the allied society run: it's going, or it was run last and nothing else is going.</summary>
     private bool TribeCompact => plugin.TribeLoop.Active
-        || !plugin.CosmicLoop.Active && !plugin.DeliveryLoop.Active && plugin.Runs.Phase == Run.RunPhase.Idle && plugin.Config.LastLoop == "tribes";
+        || !plugin.CosmicLoop.Active && !plugin.DeliveryLoop.Active && plugin.Runs.Phase == Modules.Orders.Run.RunPhase.Idle && plugin.Config.LastLoop == "tribes";
 
     private List<Pages.FooterAction> CosmicCompactActions()
     {
@@ -867,7 +867,7 @@ internal sealed class MainWindow : Window
         var runs = plugin.Runs;
         var catalog = plugin.Plans.Catalog;
         var plan = plugin.Plans.Plan;
-        if (runs.Phase == Run.RunPhase.Idle)
+        if (runs.Phase == Modules.Orders.Run.RunPhase.Idle)
         {
             var order = plugin.Config.Order;
             return (Palette.TextFaint, "Not running", order.IsEmpty ? "the order is empty" : order.Name,
@@ -877,9 +877,9 @@ internal sealed class MainWindow : Window
 
         var dot = runs.Phase switch
         {
-            Run.RunPhase.Running => Palette.Accent,
-            Run.RunPhase.Pausing or Run.RunPhase.Paused or Run.RunPhase.Stopping => Palette.Warn,
-            Run.RunPhase.Finished => Palette.Accent,
+            Modules.Orders.Run.RunPhase.Running => Palette.Accent,
+            Modules.Orders.Run.RunPhase.Pausing or Modules.Orders.Run.RunPhase.Paused or Modules.Orders.Run.RunPhase.Stopping => Palette.Warn,
+            Modules.Orders.Run.RunPhase.Finished => Palette.Accent,
             _ => Palette.Danger,
         };
         if (runs.Crafting && runs.Crafter.CraftsTotal > 0)
@@ -895,7 +895,7 @@ internal sealed class MainWindow : Window
         {
             // Kinds of materials done: "2 of 3 gathered", "1 of 2 caught", "3 of 5 gathered or caught".
             var got = targets.Count(t => runs.Left(t) == 0);
-            return (dot, runs.Headline, runs.Detail, got / (float)targets.Count, $"{got} of {targets.Count} {Run.RunEngine.GotWord(targets)}" + TimeLeftText());
+            return (dot, runs.Headline, runs.Detail, got / (float)targets.Count, $"{got} of {targets.Count} {Modules.Orders.Run.RunEngine.GotWord(targets)}" + TimeLeftText());
         }
         return (dot, runs.Headline, runs.Detail, null, "");
     }
