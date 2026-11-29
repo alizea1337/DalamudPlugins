@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Linq;
 using ECommons;
 using Provenance.Core.Logic.Catalog;
+using Provenance.Core.Logic.SavedPlaces;
 using Provenance.Core.Workers;
 
 namespace Provenance.Modules.Orders.Run;
@@ -26,30 +27,28 @@ internal sealed partial class RunEngine
     /// <summary>Everything gathered: craft whatever is left (or all of it when nothing was gathered).</summary>
     private void StartCrafting()
     {
-        // To the crafting spot first, when one is saved and there's something to craft. Without one, never out in the
-        // field where monsters attack: to the nearest aetheryte of the zone first.
+        // To a crafting place first, when there's something to craft (the Places page's rules pick it). Without one,
+        // never out in the field where monsters attack: to the nearest aetheryte of the zone first.
         if (!spotTried && CraftingLeft())
         {
             spotTried = true;
-            if (CraftSpot is { } spot)
-            {
-                if (Home.BeginSpot(spot))
-                {
-                    Stage = RunStage.ToSpot;
-                    toSpot = spot;
-                    toSpotWhat = "the crafting spot";
-                    Headline = "Going to the crafting spot";
-                    Add($"Going to the crafting spot ({spot.Label}).", false);
-                    return;
-                }
-            }
-            else if (!SafeHere() && SafePlace() is { } safe && Home.BeginSpot(safe, 8f))
+            var (at, place) = PlaceTrips.ForCrafting(core, cosmic: false);
+            if (at == CraftAt.Place && place != null && Home.BeginSpot(place))
             {
                 Stage = RunStage.ToSpot;
-                toSpot = safe;
-                toSpotWhat = safe.Label;
-                Headline = "Going to craft at " + safe.Label;
-                Add($"Going to {safe.Label} to craft, away from monsters.", false);
+                toSpot = place;
+                toSpotWhat = PlaceTrips.Describe(place);
+                Headline = "Going to the crafting place";
+                Add($"Going to craft at {toSpotWhat}.", false);
+                return;
+            }
+            if (at == CraftAt.Aetheryte && place != null && !SafeHere() && Home.BeginSpot(place))
+            {
+                Stage = RunStage.ToSpot;
+                toSpot = place;
+                toSpotWhat = place.Zone;
+                Headline = "Going to craft at " + place.Zone;
+                Add($"No crafting place in {PlaceTrips.ZoneName(place.Territory)}: going to {place.Zone} to craft, away from monsters.", false);
                 return;
             }
         }
@@ -80,7 +79,7 @@ internal sealed partial class RunEngine
     /// <summary>Crafts still to do: the queue's rest once it's built, else whether the plan has any.</summary>
     private bool CraftingLeft() => craftQueueBuilt ? Crafter.CraftsDone < Crafter.CraftsTotal : CraftJobs().Count > 0;
 
-    /// <summary>On the way to the crafting spot: once there (or once it turned out it can't get there), craft.</summary>
+    /// <summary>On the way to the crafting place: once there (or once it turned out it can't get there), craft.</summary>
     private void TickToSpot()
     {
         Detail = Home.Status;

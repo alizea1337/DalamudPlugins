@@ -1,0 +1,416 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
+using Dalamud.Bindings.ImGui;
+using Dalamud.Interface;
+using Provenance.Core.Game;
+using Provenance.Core.Logic.SavedPlaces;
+using Provenance.Core.UI.Theme;
+using Provenance.Core.Workers;
+
+namespace Provenance.Core.UI.Pages;
+
+/// <summary>
+/// The places a run crafts at and goes to when it ends: inn rooms, houses and apartments from the teleport list, and
+/// spots saved where the character stood. Each has two ticks (what it's for), Go (the trip now, to watch it) and
+/// Remove. Under them: adding a place, and what a run does in a zone with no crafting place. What each place comes to
+/// (reachable, how far) is worked out on the framework thread (<see cref="PlaceTrips.Last"/>); drawing only reads it.
+/// </summary>
+internal sealed class PlacesPage : Page
+{
+    private const float LabelColumn = 170f;
+    private const float RowIcon = 34f;
+    private static readonly string[] Rules = { "Craft where it's safe", "Go to the nearest place" };
+
+    private string spotName = "";
+    private int spotRadius = (int)SavedPlace.DefaultRadius;
+    /// <summary>What the last add or Go did: the text, whether it's a problem, and until when it shows.</summary>
+    private (string Text, bool Problem, DateTime Until)? note;
+    /// <summary>Remove was clicked once on this place: a second click within a few seconds removes it.</summary>
+    private (int Id, DateTime Until)? removeArmed;
+    private List<GameCatalogInns>? inns;
+    private List<DropdownItem>? innItems;
+    private List<Teleporter.Destination>? homes;
+    private List<DropdownItem>? homeItems;
+
+    public PlacesPage(CoreContext core) : base(core) { }
+
+    public override string Title => "Places";
+    public override FontAwesomeIcon Icon => FontAwesomeIcon.MapMarkedAlt;
+
+    private List<SavedPlace> List => Config.Places.List;
+    private PlaceTest Test => Context.PlaceTest;
+
+    public override (string Text, Vector4 Color)? Status
+    {
+        get
+        {
+            if (Test.Running) return ("Going to a place", Palette.Accent);
+            if (List.Count == 0) return ("No places yet", Palette.TextFaint);
+            var craft = List.Count(p => p.CraftHere);
+            return ($"{Count(List.Count, "place")}, {craft} to craft at", Palette.TextFaint);
+        }
+    }
+
+    private static string Count(int n, string what) => n == 1 ? $"1 {what}" : $"{n} {what}s";
+
+    public override void Draw()
+    {
+        var s = Ui.S;
+        var w = MathF.Min(ImGui.GetContentRegionAvail().X, 760 * s);
+        if (!Ui.Collecting)
+        {
+            Ui.Heading("Places", "Where the run crafts, and where it goes when it ends. It picks the nearest place ticked for the job, one in the zone "
+                                 + "it's in first, and takes turns between places about as near.");
+            ImGui.Dummy(new Vector2(0, 2 * s));
+        }
+        // With nothing saved yet, adding comes first; after that the list is what the page is for.
+        if (List.Count > 0 || Ui.Collecting) DrawList(w);
+        DrawAdd(w);
+        DrawRule(w);
+    }
+
+    // ------------------------------------------------------------------ the list
+
+    private void DrawList(float w)
+    {
+        var s = Ui.S;
+        Ui.BeginCard(width: w);
+        using (Ui.Section("Your places", "Tick \"Craft here\" where the run may craft and \"Go here when a run ends\" where it may go afterwards. "
+                                         + "Go makes the trip now, the way a run would, so you can watch it.", small: true))
+        {
+            if (!Ui.Collecting)
+            {
+                ImGui.Dummy(new Vector2(0, 6 * s));
+                var list = List.ToList();
+                for (var i = 0; i < list.Count; i++)
+                {
+                    if (i > 0) Separator();
+                    DrawPlace(list[i]);
+                }
+            }
+        }
+        Ui.EndCard();
+    }
+
+    private static void Separator()
+    {
+        var s = Ui.S;
+        ImGui.Dummy(new Vector2(0, 6 * s));
+        var p = ImGui.GetCursorScreenPos();
+        ImGui.GetWindowDrawList().AddLine(p + new Vector2(RowIcon * s + 12 * s, 0), p + new Vector2(Ui.CardInnerWidth, 0), Palette.U32(Palette.Line), 1 * s);
+        ImGui.Dummy(new Vector2(0, 8 * s));
+    }
+
+    private void DrawPlace(SavedPlace p)
+    {
+        var s = Ui.S;
+        var inner = Ui.CardInnerWidth;
+        var start = ImGui.GetCursorScreenPos();
+        var dl = ImGui.GetWindowDrawList();
+        var state = PlaceTrips.Last.GetValueOrDefault(p.Id);
+        var why = state?.Why;
+        var reachable = why == null;
+        var mine = Test.PlaceId == p.Id;
+        var going = mine && Test.Running;
+
+        // The kind, in a tinted circle: accent while it can be reached, faint while it can't.
+        var d = RowIcon * s;
+        var tint = reachable ? Palette.Accent : Palette.TextFaint;
+        var circle = start + new Vector2(d / 2, d / 2 + 2 * s);
+        var pulse = going ? 0.18f + 0.1f * MathF.Sin((float)ImGui.GetTime() * 4f) : 0.16f;
+        dl.AddCircleFilled(circle, d / 2, Palette.U32(Palette.WithAlpha(tint, pulse)));
+        var icon = KindIcon(p.Kind);
+        var isz = Ui.IconSize(icon, small: true);
+        using (Ui.F.IconSmall.Push()) dl.AddText(circle - isz / 2, Palette.U32(tint), icon.ToIconString());
+
+        // The buttons, from the right edge: Remove, then Go.
+        var armed = removeArmed is { } r && r.Id == p.Id && DateTime.UtcNow < r.Until;
+        var removeW = armed ? Ui.ButtonWidth("Remove?") : 30 * s;
+        var goLabel = going ? "Stop" : "Go";
+        var goIcon = going ? FontAwesomeIcon.Stop : FontAwesomeIcon.Route;
+        var goW = Ui.ButtonWidth(goLabel, goIcon);
+        var right = start.X + inner;
+        var buttonsY = start.Y + 3 * s;
+        ImGui.SetCursorScreenPos(new Vector2(right - removeW, armed ? buttonsY : buttonsY + 2 * s));
+        if (armed)
+        {
+            if (Ui.Button("Remove?", Ui.Kind.Danger, id: "##placeremove" + p.Id)) Remove(p);
+        }
+        else if (Ui.IconButton("##placeremove" + p.Id, FontAwesomeIcon.TrashAlt, "Remove this place", Ui.Kind.Danger))
+            removeArmed = (p.Id, DateTime.UtcNow.AddSeconds(3));
+        ImGui.SetCursorScreenPos(new Vector2(right - removeW - 8 * s - goW, buttonsY));
+        if (going)
+        {
+            if (Ui.Button(goLabel, Ui.Kind.Danger, goIcon, id: "##placego" + p.Id)) Test.Stop();
+        }
+        else
+        {
+            var goWhy = Test.Blocked ? "A run is going." : Test.Running ? "On the way to another place." : why;
+            if (Ui.Button(goLabel, Ui.Kind.Secondary, goIcon, enabled: goWhy == null,
+                    tooltip: goWhy ?? "Travels there now, the way a run would, so you can check that it gets there.", id: "##placego" + p.Id))
+                Go(p);
+        }
+        var textRight = right - removeW - 8 * s - goW - 14 * s;
+
+        // Name (and for a named place its kind and radius), then the zone and how far it is.
+        var x = start.X + d + 12 * s;
+        ImGui.SetCursorScreenPos(new Vector2(x, start.Y));
+        using (Ui.Group())
+        {
+            using (Ui.F.Strong.Push()) Ui.Text(Ui.Fit(PlaceTrips.Title(p), MathF.Max(60 * s, textRight - x)), reachable ? Palette.Text : Palette.TextMuted);
+            var chips = new List<string>();
+            if (p.Name.Trim().Length > 0) chips.Add(PlaceTrips.KindName(p.Kind));
+            if (p.HasPoint) chips.Add($"within {p.Radius:0.#} {(Math.Abs(p.Radius - 1) < 0.01f ? "yalm" : "yalms")}");
+            foreach (var chip in chips)
+            {
+                if (ImGui.GetItemRectMax().X + 8 * s + Ui.ChipWidth(chip) > textRight) break;
+                ImGui.SameLine(0, 8 * s);
+                ImGui.SetCursorPosY(ImGui.GetCursorPosY() + 1 * s);
+                Ui.Chip(chip, Palette.TextMuted);
+            }
+            using (Ui.F.Small.Push())
+            {
+                var zone = PlaceTrips.Describe(p);
+                var away = state == null || !reachable ? "" : state.There ? "Here now" : Away(state.Seconds);
+                var awayW = away.Length > 0 ? ImGui.CalcTextSize(away).X + 10 * s : 0;
+                Ui.Text(Ui.Fit(zone, MathF.Max(60 * s, textRight - x - awayW)), Palette.TextMuted);
+                if (away.Length > 0)
+                {
+                    ImGui.SameLine(0, 10 * s);
+                    Ui.Text(away, state!.There ? Palette.Accent : Palette.TextFaint);
+                }
+            }
+        }
+
+        // Can't be reached right now: why, under the zone, in the warning colour.
+        ImGui.SetCursorScreenPos(new Vector2(x, MathF.Max(ImGui.GetItemRectMax().Y, start.Y + d) + 4 * s));
+        if (why != null)
+        {
+            using (Ui.Group())
+            {
+                Ui.Icon(FontAwesomeIcon.ExclamationTriangle, Palette.Warn, small: true);
+                ImGui.SameLine(0, 6 * s);
+                using (Ui.F.Small.Push()) Ui.Wrapped(why, Palette.Warn);
+            }
+            ImGui.SetCursorScreenPos(new Vector2(x, ImGui.GetItemRectMax().Y + 4 * s));
+        }
+
+        // What it's for.
+        ImGui.PushID(p.Id);
+        var craft = p.CraftHere;
+        if (Ui.Checkbox("Craft here", ref craft, search: false, width: 150)) { p.CraftHere = craft; Config.Save(); }
+        ImGui.SameLine(0, 0);
+        ImGui.SetCursorScreenPos(new Vector2(x + 150 * s, ImGui.GetCursorScreenPos().Y));
+        var after = p.AfterRun;
+        if (Ui.Checkbox("Go here when a run ends", ref after, search: false, width: 240)) { p.AfterRun = after; Config.Save(); }
+        ImGui.PopID();
+
+        // The trip from Go: what it does, or how it ended.
+        if (mine && Test.Status.Length > 0)
+        {
+            ImGui.SetCursorScreenPos(new Vector2(x, ImGui.GetCursorScreenPos().Y + 2 * s));
+            var color = going ? Palette.Accent : Test.Failed ? Palette.Warn : Palette.TextMuted;
+            using (Ui.Group())
+            {
+                Ui.Icon(going ? FontAwesomeIcon.Route : Test.Failed ? FontAwesomeIcon.ExclamationTriangle : FontAwesomeIcon.CheckCircle, color, small: true);
+                ImGui.SameLine(0, 6 * s);
+                using (Ui.F.Small.Push()) Ui.Wrapped(Test.Status, going ? Palette.Text : color);
+            }
+        }
+        ImGui.SetCursorScreenPos(new Vector2(start.X, ImGui.GetCursorScreenPos().Y));
+    }
+
+    private static FontAwesomeIcon KindIcon(PlaceKind kind) => kind switch
+    {
+        PlaceKind.InnRoom => FontAwesomeIcon.Bed,
+        PlaceKind.House => FontAwesomeIcon.Home,
+        PlaceKind.Apartment => FontAwesomeIcon.Building,
+        _ => FontAwesomeIcon.MapMarkerAlt,
+    };
+
+    /// <summary>"about 40 s away", "about 3 min away".</summary>
+    private static string Away(double seconds)
+    {
+        if (seconds < 5) return "a few steps away";
+        if (seconds < 60) return $"about {Math.Round(seconds / 5) * 5:0} s away";
+        return $"about {Math.Max(1, Math.Round(seconds / 60)):0} min away";
+    }
+
+    /// <summary>Sets off for the place, on the framework thread (the trip reads the house and the character).</summary>
+    private void Go(SavedPlace p)
+    {
+        if (Ui.Collecting) return;
+        Services.Framework.RunOnFrameworkThread(() =>
+        {
+            var problem = Test.Begin(p);
+            if (problem != null) note = (problem, true, DateTime.UtcNow.AddSeconds(8));
+        });
+    }
+
+    private void Remove(SavedPlace p)
+    {
+        Test.Forget(p.Id);
+        List.Remove(p);
+        removeArmed = null;
+        Config.Save();
+    }
+
+    // ------------------------------------------------------------------ adding
+
+    private void DrawAdd(float w)
+    {
+        var s = Ui.S;
+        Ui.BeginCard(width: w);
+        using (Ui.Section("Add a place", List.Count == 0 && !Ui.Collecting
+                   ? "No places yet. Pick an inn room or one of your houses, or stand somewhere and save the spot."
+                   : "An inn room, a house or apartment, or the spot where you stand.", small: true))
+        { }
+        ImGui.Dummy(new Vector2(0, 6 * s));
+        var fieldW = MathF.Min(380 * s, Ui.CardInnerWidth - LabelColumn * s);
+
+        const string innText = "Inn rooms open to this character. The run talks to the innkeeper and takes the room.";
+        using (Ui.Setting("Inn room", innText))
+        {
+            Label("Inn room");
+            var catalog = Plans.Catalog;
+            if (Ui.DropdownField("##placeinn", null, "Pick an inn", fieldW, FontAwesomeIcon.Bed))
+            {
+                inns = (catalog?.Inns ?? Array.Empty<Data.GameCatalog.Inn>()).Where(i => PlaceTrips.OpenInns.Contains(i.NpcId))
+                    .Select(i => new GameCatalogInns(i, List.Any(p => p.Kind == PlaceKind.InnRoom && !p.HasPoint && p.InnNpc == i.NpcId))).ToList();
+                innItems = inns.Select(i => new DropdownItem(i.Inn.City, i.Inn.NpcName, Disabled: i.Listed, Tooltip: i.Listed ? "Already in your places." : null)).ToList();
+            }
+            var pick = Ui.DropdownList("##placeinn", innItems, -1, "No inn room is open to this character yet.");
+            if (pick >= 0 && inns != null && !inns[pick].Listed) Add(PlaceTrips.FromInn(inns[pick].Inn), "Inn room in " + inns[pick].Inn.City);
+        }
+        ImGui.Dummy(new Vector2(0, 6 * s));
+
+        const string homeText = "Your house, your free company's, a shared house or your apartment, from the teleport list. The run teleports there and goes in.";
+        using (Ui.Setting("House or apartment", homeText))
+        {
+            Label("House or apartment");
+            if (Ui.DropdownField("##placehome", null, "Pick from your teleport list", fieldW, FontAwesomeIcon.Home))
+            {
+                homes = Teleporter.Homes();
+                homeItems = homes.Select(h =>
+                {
+                    var listed = List.Any(p => p.IsHome && !p.HasPoint && p.Aetheryte == h.AetheryteId && p.SubIndex == h.SubIndex);
+                    var chambers = PlaceTrips.IsChambers(h);
+                    return new DropdownItem(h.Estate ?? h.Name, Disabled: listed || chambers,
+                        Tooltip: chambers ? "A run can't open private chambers yet; pick the free company house to craft in its main rooms."
+                            : listed ? "Already in your places." : null);
+                }).ToList();
+            }
+            var pick = Ui.DropdownList("##placehome", homeItems, -1, "No house or apartment in this character's teleport list.");
+            if (pick >= 0 && homes != null && homeItems != null && !homeItems[pick].Disabled) Add(PlaceTrips.FromHome(homes[pick]), homes[pick].Estate ?? homes[pick].Name);
+        }
+        ImGui.Dummy(new Vector2(0, 6 * s));
+
+        const string spotText = "Saves where you stand, inside a house or out in the world. The run stops anywhere within the distance picked, so it doesn't "
+                                + "stand on the same spot every time.";
+        using (Ui.Setting("This spot", spotText))
+        {
+            Label("This spot");
+            var nameW = MathF.Max(120 * s, fieldW - 150 * s);
+            ImGui.SetNextItemWidth(nameW);
+            using (Ui.F.Body.Push()) ImGui.InputTextWithHint("##placename", "Name it, e.g. Market bench", ref spotName, 40);
+            ImGui.SameLine(0, 10 * s);
+            ImGui.SetNextItemWidth(140 * s);
+            ImGui.SliderInt("##placeradius", ref spotRadius, 1, 10, spotRadius == 1 ? "within 1 yalm" : "within %d yalms");
+            Ui.Tooltip("How far from the exact spot the run may stop.");
+            ImGui.Dummy(new Vector2(0, 2 * s));
+            ImGui.SetCursorPosX(ImGui.GetCursorPosX() + LabelColumn * s);
+            var named = spotName.Trim().Length > 0;
+            var blocked = Test.Running ? "Wait for the trip to end." : !named ? "Give the spot a name first." : null;
+            if (Ui.Button("Save where I'm standing", Ui.Kind.Secondary, FontAwesomeIcon.MapMarkerAlt, enabled: blocked == null,
+                    tooltip: blocked ?? "Saves your position now as a place.", id: "##placesave") && !Ui.Collecting)
+                SaveSpot();
+        }
+
+        if (note is { } n && DateTime.UtcNow < n.Until)
+        {
+            ImGui.Dummy(new Vector2(0, 4 * s));
+            Ui.Icon(n.Problem ? FontAwesomeIcon.ExclamationTriangle : FontAwesomeIcon.CheckCircle, n.Problem ? Palette.Warn : Palette.Accent, small: true);
+            ImGui.SameLine(0, 8 * s);
+            Ui.Wrapped(n.Text, n.Problem ? Palette.Warn : Palette.Text);
+        }
+        Ui.EndCard();
+    }
+
+    /// <summary>A field's name in the label column, its field after it on the same line.</summary>
+    private static void Label(string text)
+    {
+        var s = Ui.S;
+        var y = ImGui.GetCursorPosY();
+        ImGui.SetCursorPosY(y + 7 * s);
+        Ui.Text(text);
+        ImGui.SameLine(LabelColumn * s);
+        ImGui.SetCursorPosY(y);
+    }
+
+    /// <summary>Saves where the character stands, on the framework thread (it reads the house and the teleport list).</summary>
+    private void SaveSpot()
+    {
+        var name = spotName.Trim();
+        var radius = spotRadius;
+        Services.Framework.RunOnFrameworkThread(() =>
+        {
+            var (place, why) = PlaceTrips.Capture(Plans.Catalog, name, radius);
+            if (place == null) { note = (why ?? "Couldn't save it here.", true, DateTime.UtcNow.AddSeconds(10)); return; }
+            Add(place, $"\"{name}\"");
+            spotName = "";
+        });
+    }
+
+    /// <summary>Adds a place, ticked to craft at (what places are mostly for); the note says so.</summary>
+    private void Add(SavedPlace place, string what)
+    {
+        place.CraftHere = true;
+        PlaceList.Add(List, place);
+        Config.Save();
+        note = ($"Added {what}, ticked \"Craft here\".", false, DateTime.UtcNow.AddSeconds(8));
+    }
+
+    // ------------------------------------------------------------------ a zone with no crafting place
+
+    private void DrawRule(float w)
+    {
+        var s = Ui.S;
+        var places = Config.Places;
+        Ui.BeginCard(width: w);
+        var a = "Right there when it's safe already: in a city, an inn room, a housing district or a house, or by an aetheryte. Out in the field, at the zone's nearest aetheryte.";
+        var b = "Travels to the nearest place ticked \"Craft here\" in another zone. With none it can reach, it crafts where it's safe.";
+        using (Ui.Setting("When this zone has no crafting place", $"{Rules[0]}: {a} {Rules[1]}: {b}"))
+        {
+            using (Ui.F.Strong.Push()) Ui.Text("When this zone has no crafting place");
+            ImGui.Dummy(new Vector2(0, 4 * s));
+            var rule = (int)places.WhenNoPlace;
+            if (Ui.Segmented("##noplace", Rules, ref rule, 440 * s)) { places.WhenNoPlace = (NoPlaceRule)rule; Config.Save(); }
+            ImGui.Dummy(new Vector2(0, 4 * s));
+            Ui.Wrapped(places.WhenNoPlace == NoPlaceRule.TravelToNearest ? b : a, Palette.TextMuted);
+            using (Ui.F.Small.Push())
+                Ui.Wrapped("Cosmic Exploration always crafts on the planet it's on: at a place there, otherwise where the character stands.", Palette.TextFaint);
+        }
+        Ui.EndCard();
+    }
+
+    /// <summary>
+    /// The plan's note when a run will craft somewhere with no crafting place (<see cref="PlaceTrips.CraftNote"/>): one
+    /// short, muted line with a map pin, and the way to the Places page.
+    /// </summary>
+    public static void DrawCraftNote(CoreContext core, string text, string id)
+    {
+        var s = Ui.S;
+        ImGui.Dummy(new Vector2(0, 2 * s));
+        Ui.Icon(FontAwesomeIcon.MapMarkerAlt, Palette.TextFaint, small: true);
+        ImGui.SameLine(0, 8 * s);
+        using (Ui.F.Small.Push()) Ui.Text(text, Palette.TextMuted);
+        ImGui.SameLine(0, 4 * s);
+        ImGui.SetCursorPosY(ImGui.GetCursorPosY() - 4 * s);
+        if (Ui.LinkButton("Places", Palette.TextMuted, null, "Opens the Places page.", id)) core.Main.Select<PlacesPage>();
+    }
+
+    /// <summary>An inn for the drop-down, and whether it's in the list already.</summary>
+    private sealed record GameCatalogInns(Data.GameCatalog.Inn Inn, bool Listed);
+}

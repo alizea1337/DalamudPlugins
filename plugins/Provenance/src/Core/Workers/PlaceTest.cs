@@ -1,45 +1,49 @@
 using System;
 using Dalamud.Game.ClientState.Conditions;
 using Provenance.Core.Game;
+using Provenance.Core.Logic.SavedPlaces;
 
 namespace Provenance.Core.Workers;
 
 /// <summary>
-/// Trying out the trip to the crafting spot from the settings, outside a run: the way a run makes it before
-/// crafting. Never alongside an activity: it doesn't start while one is under way, and stops when one starts.
-/// Ticked on the framework thread, every frame.
+/// "Go" on the Places page: the trip to one place outside a run, the way a run makes it, to check that it gets there.
+/// Never alongside an activity: it doesn't start while one is under way, and stops when one starts. Ticked on the
+/// framework thread, every frame.
 /// </summary>
-internal sealed class CraftingSpotTest
+internal sealed class PlaceTest
 {
     private readonly CoreContext core;
     private Homecoming? trip;
 
-    public CraftingSpotTest(CoreContext core) => this.core = core;
+    public PlaceTest(CoreContext core) => this.core = core;
 
-    /// <summary>The trip to the crafting spot is being tried out.</summary>
+    /// <summary>A trip is under way.</summary>
     public bool Running => trip != null;
 
-    /// <summary>What the try is doing, or how it ended.</summary>
+    /// <summary>The place gone to last (or now); 0 for none.</summary>
+    public int PlaceId { get; private set; }
+
+    /// <summary>What the trip is doing, or how it ended.</summary>
     public string Status { get; private set; } = "";
 
-    /// <summary>Whether the last try ended in a problem.</summary>
+    /// <summary>Whether the last trip ended in a problem.</summary>
     public bool Failed { get; private set; }
 
-    /// <summary>An activity is under way: the trip can't be tried now.</summary>
+    /// <summary>An activity is under way: no trip now.</summary>
     public bool Blocked => core.Activities.AnyActive;
 
-    /// <summary>Goes to the crafting spot now, the way a run would before crafting. Null when it set off, else why not.</summary>
-    public string? Begin()
+    /// <summary>Goes to the place now, the way a run would. Null when it set off (or is there already), else why not.</summary>
+    public string? Begin(SavedPlace place)
     {
         if (Blocked) return "A run is going; stop it first.";
-        var spot = core.Config.CraftingSpot;
-        if (!spot.IsSet) return "Save a spot first.";
+        if (Running) return "Already on the way to a place.";
         if (!Services.ClientState.IsLoggedIn || Services.Objects.LocalPlayer == null) return "Log in first.";
         Travel.AdvancedUnstuck = core.Config.Security.AdvancedUnstuck;
         Travel.StuckAfter = TimeSpan.FromSeconds(Math.Clamp(core.Config.Security.StuckSeconds, 3, 30));
-        trip = new Homecoming(core, (_, _) => { });
+        PlaceId = place.Id;
         Failed = false;
-        if (!trip.BeginSpot(spot))
+        trip = new Homecoming(core, (_, _) => { });
+        if (!trip.BeginSpot(place))
         {
             trip = null;
             Status = "Already there.";
@@ -58,6 +62,16 @@ internal sealed class CraftingSpotTest
         Status = "Stopped.";
     }
 
+    /// <summary>Forgets the last trip's outcome when its place is removed.</summary>
+    public void Forget(int placeId)
+    {
+        if (PlaceId != placeId) return;
+        Stop();
+        PlaceId = 0;
+        Status = "";
+        Failed = false;
+    }
+
     public void Tick()
     {
         if (trip == null) return;
@@ -70,7 +84,7 @@ internal sealed class CraftingSpotTest
         trip = null;
         Failed = going.Failure != null;
         Status = going.Failure is { } why ? "Couldn't get there: " + why : "Arrived.";
-        if (Failed) Services.Chat.PrintError("[Provenance] Crafting spot: " + Status);
-        else Services.Chat.Print("[Provenance] At the crafting spot.");
+        if (Failed) Services.Chat.PrintError("[Provenance] Places: " + Status);
+        else Services.Chat.Print("[Provenance] Arrived at the place.");
     }
 }

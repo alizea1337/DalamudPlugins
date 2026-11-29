@@ -327,12 +327,13 @@ internal static partial class Ui
     /// <summary>A rounded checkbox with an optional muted description under the label.</summary>
     /// <param name="search">The settings search finds it by its label and description; false for a tick that belongs to
     /// one row of a list (a client, a society) rather than to the page.</param>
-    public static bool Checkbox(string label, ref bool value, string? description = null, bool enabled = true, bool search = true)
+    /// <param name="width">How wide it is (before scaling), so another can follow on the same line; 0: to the end of the line.</param>
+    public static bool Checkbox(string label, ref bool value, string? description = null, bool enabled = true, bool search = true, float width = 0)
     {
         var s = S;
         var box = 18 * s;
         var start = ImGui.GetCursorScreenPos();
-        var avail = RemainingWidth();
+        var avail = width > 0 ? MathF.Min(width * s, RemainingWidth()) : RemainingWidth();
         float labelH;
         using (F.Body.Push()) labelH = ImGui.GetTextLineHeight();
         var descH = 0f;

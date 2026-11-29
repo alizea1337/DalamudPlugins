@@ -32,7 +32,7 @@ internal sealed class CoreContext
         Raphael = raphael;
         Activities = activities;
         Angler = angler;
-        SpotTest = new CraftingSpotTest(this);
+        PlaceTest = new PlaceTest(this);
     }
 
     /// <summary>Provenance's version, as in the window and the bug report: "1.2.3".</summary>
@@ -51,8 +51,8 @@ internal sealed class CoreContext
     /// </summary>
     public Angler Angler { get; }
 
-    /// <summary>Trying out the trip to the crafting spot (Settings), outside a run.</summary>
-    public CraftingSpotTest SpotTest { get; }
+    /// <summary>"Go" on the Places page: the trip to one place, outside a run.</summary>
+    public PlaceTest PlaceTest { get; }
 
     /// <summary>The window, once <c>Plugin.cs</c> has made it (after the modules): for going to a page, opening and closing.</summary>
     public MainWindow Main { get; private set; } = null!;

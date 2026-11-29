@@ -28,10 +28,10 @@ internal sealed class OrdersReport : IReportSection
         {
             r.Section("Run");
             foreach (var l in runs.Describe()) r.Line(l);
-            // The crafting-spot test (Settings) makes its own trip, outside the order run: while it's under way, and how the last one ended.
-            var test = core.SpotTest;
+            // Go on the Places page makes its own trip, outside the order run: while it's under way, and how the last one ended.
+            var test = core.PlaceTest;
             if (test.Running || test.Status.Length > 0)
-                r.Line($"trip: crafting-spot test {(test.Running ? "under way" : "ended")}: {test.Status}{(test.Failed ? " (failed)" : "")}");
+                r.Line($"trip: Go to a place {(test.Running ? "under way" : "ended")}: {test.Status}{(test.Failed ? " (failed)" : "")}");
         });
         r.Part("The gatherer", () =>
         {

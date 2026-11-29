@@ -8,6 +8,7 @@ using Provenance.Core;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Run;
+using Provenance.Core.Logic.SavedPlaces;
 using Provenance.Core.Workers;
 using Provenance.Modules.Cosmic.Data;
 using Provenance.Modules.Cosmic.Game;
@@ -23,7 +24,10 @@ namespace Provenance.Modules.Cosmic.Run;
 /// </summary>
 internal sealed unsafe class CosmicRun : IActivity
 {
-    private enum Step { Idle, Travel, Choose, SwitchJob, OpenBoard, ReadBoard, Accept, Gather, Craft, Stellar, Report, Abandon, Buy, Fortunes, Upgrade, Home, Finished }
+    private enum Step { Idle, Travel, Choose, SwitchJob, OpenBoard, ReadBoard, Accept, Gather, Craft, Stellar, Report, Abandon, Buy, Fortunes, Upgrade, Home, ToPlace, Finished }
+
+    /// <summary>For this mission the walk to a crafting place on the planet was made (or wasn't needed).</summary>
+    private bool placeTried;
 
     /// <summary>The longest the loop waits for GP before a chain or boon mission (it's taken with what's there then).</summary>
     private const int GpWaitSeconds = 120;
@@ -199,7 +203,7 @@ internal sealed unsafe class CosmicRun : IActivity
         upgrade.Cancel();
         stellar.Cancel();
         fisher.Cancel();
-        if (step == Step.Home) home.Cancel();
+        if (step is Step.Home or Step.ToPlace) home.Cancel();
         Paused = true;
         Status = "Paused";
         Log("Paused.", false);
@@ -232,6 +236,10 @@ internal sealed unsafe class CosmicRun : IActivity
                 break;
             case Step.Home:
                 if (!home.Begin(core.Config.AfterOrder, startedFrom)) { var r = finishAfterHome ?? "Done."; finishAfterHome = null; Finish(r, false); }
+                break;
+            case Step.ToPlace:
+                placeTried = false;
+                Go(Step.OpenBoard);
                 break;
             case Step.Upgrade:
                 Go(Step.Choose, 0.5);
@@ -315,7 +323,7 @@ internal sealed unsafe class CosmicRun : IActivity
     public void Stop(string reason = "Stopped.", bool problem = false)
     {
         if (!Active) return;
-        if (step == Step.Home)
+        if (step is Step.Home or Step.ToPlace)
         {
             home.Cancel();
             finishAfterHome = null;
@@ -363,6 +371,7 @@ internal sealed unsafe class CosmicRun : IActivity
         upgrade.Cancel();
         stellar.Cancel();
         fisher.Cancel();
+        if (step == Step.ToPlace) home.Cancel();
         afterSwitch = null;
         module.Planner.ClearRunState();
         Game.Cosmic.CloseBoard();
@@ -412,6 +421,7 @@ internal sealed unsafe class CosmicRun : IActivity
                 case Step.Fortunes: TickFortunes(); break;
                 case Step.Upgrade: TickUpgrade(); break;
                 case Step.Home: TickHome(); break;
+                case Step.ToPlace: TickToPlace(); break;
             }
         }
         catch (Exception e)
@@ -435,6 +445,7 @@ internal sealed unsafe class CosmicRun : IActivity
     private void Choose()
     {
         var data = Data!;
+        placeTried = false;
         // A mission already under way (taken by hand, or before a restart): craft it, when it's a crafting one.
         if (Game.Cosmic.ActiveMission is var active and not 0)
         {
@@ -634,6 +645,7 @@ internal sealed unsafe class CosmicRun : IActivity
 
     private void OpenBoard()
     {
+        if (ToCraftingPlace()) return;
         if (Game.Cosmic.BoardOpen) { tab = 0; offered.Clear(); Go(Step.ReadBoard, 0.6); return; }
         if (deadline == default) deadline = DateTime.UtcNow.AddSeconds(12);
         if (DateTime.UtcNow > deadline) { Finish("The mission board didn't open. Is the planet's mission panel showing?", true); return; }
@@ -1352,6 +1364,33 @@ internal sealed unsafe class CosmicRun : IActivity
             return;
         }
         Finish(reason, false, goHome: true);
+    }
+
+    /// <summary>
+    /// Before a crafter takes a mission: to the crafting place on this planet, when one is ticked and the character isn't
+    /// there (the Places page's rules, always on this planet: never off it to craft). Without one it crafts where it
+    /// stands, as before: no monsters attack on the planets. The mission's time starts once it's taken, so the walk
+    /// comes first. True when the walk set off.
+    /// </summary>
+    private bool ToCraftingPlace()
+    {
+        if (placeTried || classJob is < 8 or > 15) return false;
+        placeTried = true;
+        var (at, place) = PlaceTrips.ForCrafting(core, cosmic: true);
+        if (at != CraftAt.Place || place == null || !home.BeginSpot(place)) return false;
+        Log($"Going to the crafting place ({PlaceTrips.Describe(place)}) before taking the mission.", false);
+        Status = "Going to the crafting place";
+        Go(Step.ToPlace);
+        return true;
+    }
+
+    private void TickToPlace()
+    {
+        home.Tick();
+        Status = home.Status.Length > 0 ? home.Status : "Going to the crafting place";
+        if (!home.Finished) return;
+        if (home.Failure is { } why) Log("Couldn't get to the crafting place: " + why + " Crafting here instead.", true);
+        Go(Step.OpenBoard, 0.5);
     }
 
     private void TickHome()

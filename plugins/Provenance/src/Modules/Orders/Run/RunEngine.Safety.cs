@@ -48,7 +48,7 @@ internal sealed partial class RunEngine
         revivedAt = default;
         Add("Back up; carrying on.", false);
         if (Phase == RunPhase.Running && Stage == RunStage.Gather && !craftingBetween) HandBackToGathering(log: false);
-        else if (Stage == RunStage.ToSpot && !Home.BeginSpot(toSpot ?? core.Config.CraftingSpot, toSpot?.Kind == CraftingSpotKind.OpenWorld && toSpot.Aetheryte == 0 && toSpot != core.Config.CraftingSpot ? 8f : 1.5f)) StartCrafting(); // up again: the trip starts over from here
+        else if (Stage == RunStage.ToSpot && (toSpot == null || !Home.BeginSpot(toSpot))) StartCrafting(); // up again: the trip starts over from here
         return false;
     }
 
@@ -71,7 +71,7 @@ internal sealed partial class RunEngine
         pausedForDuty = false;
         Add("Duty over; carrying on.", false);
         if (Phase == RunPhase.Running && Stage == RunStage.Gather && !craftingBetween) HandBackToGathering(log: false);
-        else if (Stage == RunStage.ToSpot && !Home.BeginSpot(toSpot ?? core.Config.CraftingSpot, toSpot?.Kind == CraftingSpotKind.OpenWorld && toSpot.Aetheryte == 0 && toSpot != core.Config.CraftingSpot ? 8f : 1.5f)) StartCrafting(); // back from the duty: the trip starts over from here
+        else if (Stage == RunStage.ToSpot && (toSpot == null || !Home.BeginSpot(toSpot))) StartCrafting(); // back from the duty: the trip starts over from here
         return false;
     }
 }

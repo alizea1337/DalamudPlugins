@@ -170,7 +170,14 @@ internal static class BugReport
             var settings = new Dictionary<string, object?>
             {
                 ["Stock"] = c.Stock, ["Buying"] = c.Buying, ["Crafting"] = c.Crafting, ["Run"] = c.Run, ["Fishing"] = c.Fishing,
-                ["Combat"] = c.Combat, ["AfterOrder"] = c.AfterOrder, ["CraftingSpot"] = c.CraftingSpot, ["Security"] = c.Security,
+                // Places by kind and zone only: their names and labels can hold a house's world or the player's own words.
+                ["Combat"] = c.Combat, ["AfterOrder"] = new { c.AfterOrder.Place, c.AfterOrder.AfterCosmic },
+                ["Places"] = new
+                {
+                    c.Places.WhenNoPlace,
+                    List = c.Places.List.Select(p => new { p.Id, p.Kind, p.Territory, p.District, p.HasPoint, p.Radius, p.CraftHere, p.AfterRun }).ToList(),
+                },
+                ["Security"] = c.Security,
                 ["Consumables"] = c.Consumables, ["Import"] = c.Import, ["Browse"] = c.Browse, ["Window"] = c.Window, ["Timings"] = c.Timings,
             };
             foreach (var (name, value) in settings)

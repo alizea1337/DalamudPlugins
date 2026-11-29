@@ -80,11 +80,10 @@ internal sealed class SettingsPage : Page
         => Services.Data.GetExcelSheet<Lumina.Excel.Sheets.TerritoryType>().GetRowOrDefault(territoryId)?.PlaceName.ValueNullable?.Name.ExtractText() is { Length: > 0 } n ? n : null;
 
     private static readonly string[] Stances = { "Free", "Defender", "Attacker", "Healer" };
-    private static readonly string[] AfterPlaces = { "Stay", "Where it started", "Inn room", "Home", "Crafting spot" };
-    private List<Game.Teleporter.Destination>? homes;
-    private List<DropdownItem>? homeItems, innItems;
+    private static readonly string[] AfterPlaces = { "Stay", "Where it started", "A saved place" };
+    private static readonly AfterOrderPlace[] AfterPlaceValues = { AfterOrderPlace.Stay, AfterOrderPlace.WhereStarted, AfterOrderPlace.SavedPlace };
 
-    /// <summary>Where to go once an order is finished: stay, back to the start, an inn room, or a house or apartment.</summary>
+    /// <summary>Where to go once an order is finished: stay, back to the start, or the nearest place ticked on the Places page.</summary>
     private void DrawAfterOrder(float w)
     {
         var s = Ui.S;
@@ -96,69 +95,26 @@ internal sealed class SettingsPage : Page
         using (var choice = Ui.Setting("Where to go", string.Join(", ", AfterPlaces)))
         {
             where = choice.Ref;
-            var place = (int)a.Place;
-            if (Ui.Segmented("##afterplace", AfterPlaces, ref place, 560 * s)) { a.Place = (AfterOrderPlace)place; Config.Save(); }
+            // The inn, home and crafting spot of before the Places page count as a saved place (they were carried over).
+            var place = a.Place switch { AfterOrderPlace.Stay => 0, AfterOrderPlace.WhereStarted => 1, _ => 2 };
+            if (Ui.Segmented("##afterplace", AfterPlaces, ref place, 480 * s)) { a.Place = AfterPlaceValues[place]; Config.Save(); }
             ImGui.Dummy(new Vector2(0, 4 * s));
-            switch (a.Place)
+            switch (place)
             {
-                case AfterOrderPlace.Stay:
+                case 0:
                     Ui.Wrapped("The character stays wherever the last step ended.", Palette.TextMuted);
                     break;
-                case AfterOrderPlace.WhereStarted:
+                case 1:
                     Ui.Wrapped("Teleports and walks back to the spot where you pressed Start. Started in an inn room: back into that inn.", Palette.TextMuted);
                     break;
-                case AfterOrderPlace.CraftingSpot:
-                    if (Config.CraftingSpot.IsSet)
-                        Ui.Wrapped($"Goes back to the crafting spot: {Config.CraftingSpot.Label}, through the door when it's in a house or apartment.", Palette.TextMuted);
-                    else
-                        Ui.Wrapped("No crafting spot saved yet. Save one on the Crafting page.", Palette.Warn);
+                default:
+                    var ticked = Config.Places.List.Count(p => p.AfterRun);
+                    Ui.Wrapped(ticked == 0
+                        ? "No place is ticked \"Go here when a run ends\" yet: the run stays where it ends until one is."
+                        : $"Goes to the nearest of the {(ticked == 1 ? "place" : $"{ticked} places")} ticked \"Go here when a run ends\", one in the zone it's in first.",
+                        ticked == 0 ? Palette.Warn : Palette.TextMuted);
+                    PlacesLink("##afterplaces");
                     break;
-            }
-        }
-        var catalog = Plans.Catalog;
-        using (var inn = Ui.Reveal(a.Place == AfterOrderPlace.Inn, where))
-        {
-            if (inn)
-            {
-                const string innText = "Travels to the innkeeper and takes a room.";
-                using (Ui.Setting("Inn", innText))
-                {
-                    var inns = catalog?.Inns ?? Array.Empty<Data.GameCatalog.Inn>();
-                    var current = inns.FirstOrDefault(i => i.NpcId == a.InnNpc);
-                    if (Ui.DropdownField("##inn", current?.City, "Pick an inn", 380 * s, FontAwesomeIcon.Bed, detail: current?.NpcName))
-                        innItems = inns.Select(i => new DropdownItem(i.City, i.NpcName)).ToList();
-                    var pick = Ui.DropdownList("##inn", innItems, inns.ToList().FindIndex(i => i.NpcId == a.InnNpc), "No inns found in the game data.");
-                    if (pick >= 0) { a.InnNpc = inns[pick].NpcId; Config.Save(); }
-                    ImGui.Dummy(new Vector2(0, 2 * s));
-                    Ui.Wrapped(innText, Palette.TextMuted);
-                }
-            }
-        }
-        using (var home = Ui.Reveal(a.Place == AfterOrderPlace.Home, where))
-        {
-            if (home)
-            {
-                const string homeText = "Teleports to the house or apartment entrance (any house or apartment in your teleport list).";
-                using (Ui.Setting("House or apartment", homeText))
-                {
-                    if (Ui.DropdownField("##home", a.HomeAetheryte == 0 ? null : a.HomeLabel, "Pick a house or apartment", 380 * s, FontAwesomeIcon.Home))
-                    {
-                        homes = Game.Teleporter.Homes();
-                        homeItems = homes.Select(h => new DropdownItem(h.Estate ?? h.Name)).ToList();
-                    }
-                    var pick = Ui.DropdownList("##home", homeItems, homes?.FindIndex(h => h.AetheryteId == a.HomeAetheryte && h.SubIndex == a.HomeSubIndex) ?? -1,
-                        "No house or apartment in your teleport list.");
-                    if (pick >= 0 && homes != null)
-                    {
-                        var h = homes[pick];
-                        a.HomeAetheryte = h.AetheryteId;
-                        a.HomeSubIndex = h.SubIndex;
-                        a.HomeLabel = h.Estate ?? h.Name;
-                        Config.Save();
-                    }
-                    ImGui.Dummy(new Vector2(0, 2 * s));
-                    Ui.Wrapped(homeText, Palette.TextMuted);
-                }
             }
         }
         using var afterCosmic = Ui.Reveal(a.Place != AfterOrderPlace.Stay, where);
@@ -177,75 +133,21 @@ internal sealed class SettingsPage : Page
         Ui.EndCard();
     }
 
-    private string? spotProblem;
+    /// <summary>The way to the Places page from a setting that depends on it.</summary>
+    private void PlacesLink(string id)
+    {
+        if (Ui.LinkButton("Places are managed on the Places page", Palette.Accent, FontAwesomeIcon.MapMarkerAlt, null, id) && !Ui.Collecting) Go<PlacesPage>();
+    }
 
-    /// <summary>The crafting spot: saved where you stand, gone to before the run crafts.</summary>
-    private void DrawCraftingSpot(float w)
+    /// <summary>Where the run crafts: a short line, since the places have a page of their own.</summary>
+    private void DrawCraftingPlaces(float w)
     {
         var s = Ui.S;
-        var spot = Config.CraftingSpot;
         Ui.BeginCard(width: w);
-        Ui.SettingRef title;
-        using (var section = Ui.Section("Crafting spot", "Where the run goes before it crafts: a corner of your house or apartment, an inn room, or anywhere a teleport and a walk reach. "
-                                 + "Stand there and save it. Crafting while waiting for timed nodes goes there too when there's time to come back; "
-                                 + "otherwise it happens by an aetheryte in the node's zone, away from monsters."))
+        using (Ui.Section("Where the run crafts", "At the nearest place ticked \"Craft here\", one in the zone it's in first; without one, somewhere safe from monsters."))
         {
-            title = section.Ref;
             ImGui.Dummy(new Vector2(0, 2 * s));
-            if (spot.IsSet)
-            {
-                var icon = spot.Kind switch
-                {
-                    CraftingSpotKind.House => FontAwesomeIcon.Home,
-                    CraftingSpotKind.Apartment => FontAwesomeIcon.Building,
-                    CraftingSpotKind.InnRoom => FontAwesomeIcon.Bed,
-                    _ => FontAwesomeIcon.MapMarkerAlt,
-                };
-                Ui.Icon(icon, Palette.Accent);
-                ImGui.SameLine(0, 10 * s);
-                Ui.Text(spot.Label);
-            }
-            else Ui.Muted("No spot saved yet.");
-        }
-        using (var saved = Ui.Reveal(spot.IsSet, title))
-        {
-            var v = spot.Enabled;
-            if (saved && Ui.Checkbox("Go there before crafting", ref v, "Off keeps the spot saved, and the run crafts wherever it is.")) { spot.Enabled = v; Config.Save(); }
-        }
-        ImGui.Dummy(new Vector2(0, 2 * s));
-        var test = Context.SpotTest;
-        if (Ui.Button("Save where I'm standing", Ui.Kind.Secondary, FontAwesomeIcon.MapMarkerAlt, enabled: !test.Running, id: "##savespot"))
-        {
-            var (captured, why) = Workers.CraftingSpots.Capture(Plans.Catalog);
-            spotProblem = why;
-            if (captured != null) { Config.CraftingSpot = captured; Config.Save(); }
-        }
-        if (spot.IsSet)
-        {
-            // Trying it out: the trip alone, the way a run makes it before crafting.
-            ImGui.SameLine(0, 10 * s);
-            if (test.Running)
-            {
-                if (Ui.Button("Stop", Ui.Kind.Danger, FontAwesomeIcon.Stop, id: "##stopspot")) test.Stop();
-            }
-            else if (Ui.Button("Go there now", Ui.Kind.Secondary, FontAwesomeIcon.Play, enabled: !test.Blocked,
-                         tooltip: test.Blocked ? "A run is going." : "Makes the trip a run makes before crafting, so you can watch it.", id: "##testspot"))
-                spotProblem = test.Begin();
-            ImGui.SameLine(0, 10 * s);
-            if (Ui.Button("Forget it", Ui.Kind.Ghost, enabled: !test.Running, id: "##forgetspot")) { Config.CraftingSpot = new CraftingSpotSettings(); spotProblem = null; Config.Save(); }
-        }
-        if (test.Running || test.Status.Length > 0)
-        {
-            var color = test.Running ? Palette.Accent : test.Failed ? Palette.Warn : Palette.TextMuted;
-            Ui.Icon(test.Running ? FontAwesomeIcon.Route : test.Failed ? FontAwesomeIcon.ExclamationTriangle : FontAwesomeIcon.CheckCircle, color, small: true);
-            ImGui.SameLine(0, 8 * s);
-            Ui.Wrapped(test.Status.Length > 0 ? test.Status : "Setting off", test.Running ? Palette.Text : color);
-        }
-        if (spotProblem != null)
-        {
-            Ui.Icon(FontAwesomeIcon.ExclamationTriangle, Palette.Warn, small: true);
-            ImGui.SameLine(0, 8 * s);
-            Ui.Wrapped(spotProblem, Palette.Warn);
+            PlacesLink("##craftplaces");
         }
         Ui.EndCard();
     }
@@ -767,7 +669,7 @@ internal sealed class SettingsPage : Page
                 "Self-repair needs Dark Matter of a high enough grade in your bags."))
         { cr.RepairBelow = repair; Config.Save(); }
         Ui.EndCard();
-        DrawCraftingSpot(w);
+        DrawCraftingPlaces(w);
     }
 
     /// <summary>Timed nodes and waiting, extras, collectables, materia and reduction.</summary>
@@ -783,7 +685,7 @@ internal sealed class SettingsPage : Page
         if (Ui.Checkbox("Craft while waiting for timed nodes and fish windows", ref v)) { rs.CraftWhileWaiting = v; Config.Save(); }
         v = rs.TravelAhead;
         if (Ui.Checkbox("Go to the next timed node while waiting", ref v, "Teleports to its zone and rides to where it spawns, then waits there on the mount. "
-                + "When there's crafting to do meanwhile, it's done somewhere safe from monsters instead: the crafting spot, or an aetheryte in the node's zone.")) { rs.TravelAhead = v; Config.Save(); }
+                + "When there's crafting to do meanwhile, it's done somewhere safe from monsters instead: a crafting place from the Places page, or an aetheryte in the node's zone.")) { rs.TravelAhead = v; Config.Save(); }
         var lead = rs.TimedLeadMinutes;
         if (Ui.SliderSetting("Back to gathering", "##lead", ref lead, 1, 10, "%d min before",
                 "Real minutes before a timed node or fish window opens; enough for the craft under way and the trip there. "

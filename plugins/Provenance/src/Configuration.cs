@@ -36,7 +36,10 @@ public sealed class Configuration : IPluginConfiguration
     public FishingSettings Fishing { get; set; } = new();
     public CombatSettings Combat { get; set; } = new();
     public AfterOrderSettings AfterOrder { get; set; } = new();
+    /// <summary>Before the Places page: the one crafting spot. Carried over into <see cref="Places"/> once, then left as it was.</summary>
     public CraftingSpotSettings CraftingSpot { get; set; } = new();
+    /// <summary>The Places page: inn rooms, houses and spots to craft at and to go to when a run ends.</summary>
+    public PlacesSettings Places { get; set; } = new();
     public SecuritySettings Security { get; set; } = new();
     /// <summary>Timing figures for estimates, adjusted by every run.</summary>
     public Core.Logic.Estimating.Timings Timings { get; set; } = new();
@@ -84,6 +87,14 @@ public sealed class Configuration : IPluginConfiguration
         c.Combat ??= new();
         c.AfterOrder ??= new();
         c.CraftingSpot ??= new();
+        c.Places ??= new();
+        c.Places.List ??= new();
+        if (!c.Places.Migrated)
+        {
+            c.Places.Migrated = true;
+            PlacesSettings.CarryOver(c);
+            c.Save();
+        }
         c.Favourites ??= new();
         c.Security ??= new();
         c.Retainers ??= new();
@@ -231,7 +242,8 @@ public sealed class SecuritySettings
     public int MinFreeSlots { get; set; } = 2;
 }
 
-public enum AfterOrderPlace { Stay, WhereStarted, Inn, Home, CraftingSpot }
+/// <summary>Where to go after an order. Inn, Home and CraftingSpot are from before the Places page: carried over into <see cref="SavedPlace"/>.</summary>
+public enum AfterOrderPlace { Stay, WhereStarted, Inn, Home, CraftingSpot, SavedPlace }
 
 /// <summary>What kind of place a crafting spot is in, which decides how a run gets there.</summary>
 public enum CraftingSpotKind { OpenWorld, InnRoom, House, Apartment }
@@ -264,6 +276,48 @@ public sealed class CraftingSpotSettings
     public byte SubIndex { get; set; }
 
     public bool IsSet => Territory != 0;
+}
+
+/// <summary>The Places page: the places, and what a run does in a zone with no crafting place.</summary>
+[Serializable]
+public sealed class PlacesSettings
+{
+    public List<Core.Logic.SavedPlaces.SavedPlace> List { get; set; } = new();
+    /// <summary>When the zone the run crafts in has no crafting place (Cosmic Exploration always crafts where it's safe).</summary>
+    public Core.Logic.SavedPlaces.NoPlaceRule WhenNoPlace { get; set; } = Core.Logic.SavedPlaces.NoPlaceRule.CraftWhereSafe;
+    /// <summary>The crafting spot and the after-order inn or house were carried over into the list (once).</summary>
+    public bool Migrated { get; set; }
+
+    /// <summary>
+    /// The crafting spot and the inn or house picked under "After the order" become places in the list, ticked for what
+    /// they were for. Their own fields stay as they were (the saved file is matched by them).
+    /// </summary>
+    internal static void CarryOver(Configuration c)
+    {
+        var list = c.Places.List;
+        var after = c.AfterOrder;
+        var spot = c.CraftingSpot;
+        if (spot.IsSet)
+        {
+            var zone = spot.Label.StartsWith("Inside ", StringComparison.Ordinal) ? spot.Label["Inside ".Length..] : spot.Label;
+            Core.Logic.SavedPlaces.PlaceList.Add(list, new Core.Logic.SavedPlaces.SavedPlace
+            {
+                Kind = (Core.Logic.SavedPlaces.PlaceKind)(int)spot.Kind, Name = "Crafting spot", Zone = zone, Territory = spot.Territory,
+                HasPoint = true, X = spot.X, Y = spot.Y, Z = spot.Z, District = spot.District, Ward = spot.Ward, Plot = spot.Plot,
+                Room = spot.Kind == CraftingSpotKind.Apartment ? spot.Room : -1, World = spot.World, Aetheryte = spot.Aetheryte, SubIndex = spot.SubIndex,
+                CraftHere = spot.Enabled, AfterRun = after.Place == AfterOrderPlace.CraftingSpot,
+            });
+        }
+        if (after.Place == AfterOrderPlace.Inn && after.InnNpc != 0)
+            Core.Logic.SavedPlaces.PlaceList.Add(list, new Core.Logic.SavedPlaces.SavedPlace { Kind = Core.Logic.SavedPlaces.PlaceKind.InnRoom, InnNpc = after.InnNpc, AfterRun = true });
+        if (after.Place == AfterOrderPlace.Home && after.HomeAetheryte != 0)
+            Core.Logic.SavedPlaces.PlaceList.Add(list, new Core.Logic.SavedPlaces.SavedPlace
+            {
+                Kind = after.HomeLabel.Contains("apartment", StringComparison.OrdinalIgnoreCase) ? Core.Logic.SavedPlaces.PlaceKind.Apartment : Core.Logic.SavedPlaces.PlaceKind.House,
+                Aetheryte = after.HomeAetheryte, SubIndex = after.HomeSubIndex, Zone = after.HomeLabel, AfterRun = true,
+            });
+        if (after.Place is AfterOrderPlace.Inn or AfterOrderPlace.Home or AfterOrderPlace.CraftingSpot) after.Place = AfterOrderPlace.SavedPlace;
+    }
 }
 
 /// <summary>Text size of the tooltips (12, 14, 16, 18 and 20 px).</summary>

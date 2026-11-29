@@ -5,13 +5,14 @@ using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
+using Provenance.Core.Logic.SavedPlaces;
 
 namespace Provenance.Core.Workers;
 
 /// <summary>
-/// Trips the run makes for you: after a finished order, back to where it started, into an inn room (talk to the
-/// innkeeper), to a house or apartment from the teleport list, or to the crafting spot; and before crafting, to
-/// the crafting spot (through the door of a house or apartment when it's inside one). Ticked on the framework thread.
+/// Trips the run makes for you: after a finished order, back to where it started or to the nearest place ticked for
+/// it; and before crafting, to a place (an inn room through its innkeeper, a house or apartment through its door, a
+/// spot out in the world, a spot by an aetheryte). Ticked on the framework thread.
 /// </summary>
 internal sealed unsafe class Homecoming
 {
@@ -23,7 +24,7 @@ internal sealed unsafe class Homecoming
     // "Retire to an inn room." and its translations; the menu entry that leads into the room.
     private static readonly string[] InnEntry = { "inn room", "Retire", "Gästezimmer", "Zimmer", "chambre", "宿屋", "部屋" };
 
-    /// <summary>Legs of a trip to the crafting spot before it counts as going round in circles.</summary>
+    /// <summary>Legs of a trip to a place before it counts as going round in circles.</summary>
     private const int MaxLegs = 6;
 
     private readonly CoreContext core;
@@ -34,11 +35,13 @@ internal sealed unsafe class Homecoming
     private Then then;
     private GameCatalog.Inn? inn;
     private Teleporter.Destination? home;
-    private CraftingSpotSettings? spot;
+    private SavedPlace? spot;
     private bool teleported;
     private int legs;
-    /// <summary>How close the last walk gets to the spot: right onto a saved spot, near enough to an aetheryte.</summary>
+    /// <summary>Where the last walk ends: somewhere within the place's radius of its point, and how close to get to that.</summary>
+    private Vector2 spotTarget;
     private float spotWithin = 1.5f;
+    private static readonly Random Chance = new();
     private uint arriveIn;
     private bool sawLoading;
     private DateTime deadline;
@@ -70,7 +73,10 @@ internal sealed unsafe class Homecoming
         waitUntil = default;
     }
 
-    /// <summary>Starts the trip after an order. False when there is nowhere to go (Stay, or nothing picked).</summary>
+    /// <summary>
+    /// Starts the trip after an order. False when there is nowhere to go (Stay, no place ticked "Go here when a run
+    /// ends" that can be reached, or already there).
+    /// </summary>
     public bool Begin(AfterOrderSettings settings, (uint Territory, Vector3 Position)? start)
     {
         Reset();
@@ -97,24 +103,16 @@ internal sealed unsafe class Homecoming
                 Walk("where the run started", s.Territory, new Vector2(s.Position.X, s.Position.Z), 4f, Then.Done);
                 return true;
 
-            case AfterOrderPlace.Inn:
-                inn = catalog.Inns.FirstOrDefault(i => i.NpcId == settings.InnNpc);
-                if (inn == null) { log("No inn picked in Settings; staying here.", true); return false; }
-                if (Services.ClientState.TerritoryType == inn.RoomTerritory) return false;
-                StartInn();
-                return true;
-
-            case AfterOrderPlace.Home:
-                home = Teleporter.Homes().FirstOrDefault(d => d.AetheryteId == settings.HomeAetheryte && d.SubIndex == settings.HomeSubIndex);
-                if (home == null) { log("The home picked in Settings isn't in your teleport list; staying here.", true); return false; }
-                arriveIn = home.TerritoryId;
-                step = Step.Teleport;
-                deadline = DateTime.UtcNow.AddSeconds(30);
-                return true;
-
-            case AfterOrderPlace.CraftingSpot:
-                if (!core.Config.CraftingSpot.IsSet) { log("No crafting spot saved (Settings, Crafting); staying here.", true); return false; }
-                return BeginSpot(core.Config.CraftingSpot);
+            // Inn, Home and CraftingSpot are from before the Places page: carried over into saved places.
+            case AfterOrderPlace.SavedPlace or AfterOrderPlace.Inn or AfterOrderPlace.Home or AfterOrderPlace.CraftingSpot:
+                if (PlaceTrips.ForAfterRun(core) is not { } place)
+                {
+                    log(core.Config.Places.List.Any(p => p.AfterRun)
+                        ? "None of the places ticked \"Go here when a run ends\" can be reached from here; staying here."
+                        : "No place is ticked \"Go here when a run ends\" on the Places page; staying here.", true);
+                    return false;
+                }
+                return BeginSpot(place);
 
             default:
                 return false;
@@ -122,41 +120,59 @@ internal sealed unsafe class Homecoming
     }
 
     /// <summary>
-    /// Starts the trip to the crafting spot. False when already there. A failure shows in <see cref="Failure"/>
-    /// once <see cref="Finished"/>.
+    /// Starts the trip to a place. False when already there. A failure shows in <see cref="Failure"/> once
+    /// <see cref="Finished"/>. The walk ends somewhere within the place's radius of its point, not on the same spot every time.
     /// </summary>
-    /// <param name="within">How close to get (a saved spot exactly; somewhere safe by an aetheryte, within a few yalms).</param>
-    public bool BeginSpot(CraftingSpotSettings s, float within = 1.5f)
+    public bool BeginSpot(SavedPlace s)
     {
         Reset();
         noted = Step.Idle;
-        DebugLog.Write("travel", $"trip to the crafting spot ({s.Kind}), within {within:0.#} yalms");
-        if (!s.IsSet || CraftingSpots.IsAt(s)) return false;
+        PlaceTrips.Resolve(s, core.Plans.Catalog, Teleporter.Homes());
+        DebugLog.Write("travel", "trip to a place: " + PlaceTrips.Trace(s));
+        if (PlaceTrips.IsAt(s)) return false;
         spot = s;
-        spotWithin = within;
+        if (s.Id == 0)
+        {
+            // A spot by an aetheryte (not a saved place): near enough to the crystal, never aimed into it.
+            spotTarget = new Vector2(s.X, s.Z);
+            spotWithin = s.Radius;
+        }
+        else
+        {
+            // A saved place: somewhere within its radius, half of it off the point and half of it as the stopping distance.
+            var half = Math.Max(0.75f, s.Radius / 2);
+            var angle = Chance.NextDouble() * Math.PI * 2;
+            var off = (float)(Chance.NextDouble() * half);
+            spotTarget = new Vector2(s.X + off * (float)Math.Cos(angle), s.Z + off * (float)Math.Sin(angle));
+            spotWithin = half;
+        }
         NextLeg();
         return true;
     }
 
     /// <summary>
-    /// The next leg toward the crafting spot, from wherever the character is now: a walk when it's already in the
-    /// right zone (and house); else the inn, the estate's door, or a teleport to the estate first.
+    /// The next leg toward the place, from wherever the character is now: a walk when it's already in the right zone
+    /// (and house); else the inn, the estate's door, or a teleport to the estate first. Inside an inn room or house
+    /// without a point, that's it.
     /// </summary>
     private void NextLeg()
     {
         var s = spot!;
         if (++legs > MaxLegs) { Fail("Couldn't get there: every way in led somewhere else."); return; }
-        var outInWard = CraftingSpots.InHousingWard(s);
-        if (CraftingSpots.InPlace(s) || (s.Kind == CraftingSpotKind.OpenWorld && !outInWard))
+        var outInWard = s.InHousingWard;
+        var inPlace = PlaceTrips.InPlace(s);
+        if (inPlace && !s.HasPoint) { Done($"At {PlaceTrips.Describe(s)}."); return; }
+        if (inPlace || (s.Kind == PlaceKind.Spot && !outInWard))
         {
-            if (!CraftingSpots.InPlace(s) && !Teleporter.CanReach(s.Territory)) { Fail("No unlocked aetheryte leads there any more."); return; }
-            Walk(s.Label.Length > 0 ? s.Label : "the crafting spot", s.Territory, new Vector2(s.X, s.Z), spotWithin, Then.Done);
+            if (!inPlace && !Teleporter.CanReach(s.Territory)) { Fail("No unlocked aetheryte leads there any more."); return; }
+            Walk(PlaceTrips.Describe(s), outInWard ? s.District : inPlace && s.IsHome ? Services.ClientState.TerritoryType : s.Territory,
+                spotTarget, spotWithin, Then.Done);
             return;
         }
         switch (s.Kind)
         {
-            case CraftingSpotKind.InnRoom:
-                inn = core.Plans.Catalog?.Inns.FirstOrDefault(i => i.RoomTerritory == s.Territory);
+            case PlaceKind.InnRoom:
+                inn = PlaceTrips.InnOf(s, core.Plans.Catalog);
                 if (inn == null) { Fail("The inn of the saved room isn't known."); return; }
                 StartInn();
                 return;
@@ -165,9 +181,9 @@ internal sealed unsafe class Homecoming
                 // A house or an apartment: through its door, from outside in its ward; else teleport there first. Out in
                 // a housing ward: the estate's teleport lands in the ward, and the walk follows.
                 if (outInWard && teleported) { Fail("The teleport didn't land in the spot's ward."); return; }
-                if (!outInWard && CraftingSpots.OutsideInWard(s) && CraftingSpots.Door(s) is { } door)
+                if (!outInWard && PlaceTrips.OutsideInWard(s) && PlaceTrips.Door(s) is { } door)
                 {
-                    Walk("the entrance", s.District, new Vector2(door.Position.X, door.Position.Z), 2.5f, Then.Door, () => CraftingSpots.Door(s)?.Position);
+                    Walk("the entrance", s.District, new Vector2(door.Position.X, door.Position.Z), 2.5f, Then.Door, () => PlaceTrips.Door(s)?.Position);
                     return;
                 }
                 if (teleported)
@@ -246,7 +262,7 @@ internal sealed unsafe class Homecoming
                         deadline = DateTime.UtcNow.AddSeconds(20);
                         return;
                     default:
-                        Done(spot != null ? $"At {spot.Label}." : "Back where the run started.");
+                        Done(spot != null ? $"At {PlaceTrips.Describe(spot)}." : "Back where the run started.");
                         return;
                 }
 
@@ -264,14 +280,14 @@ internal sealed unsafe class Homecoming
 
             case Step.FindDoor:
                 Status = "Looking for the entrance";
-                if (CraftingSpots.OutsideInWard(spot!) && CraftingSpots.Door(spot!) is not null) { NextLeg(); return; }
-                if (DateTime.UtcNow > deadline) { Fail(spot!.Kind == CraftingSpotKind.Apartment ? "Couldn't find the apartment building's entrance." : "Couldn't find the house's entrance."); return; }
+                if (PlaceTrips.OutsideInWard(spot!) && PlaceTrips.Door(spot!) is not null) { NextLeg(); return; }
+                if (DateTime.UtcNow > deadline) { Fail(spot!.Kind == PlaceKind.Apartment ? "Couldn't find the apartment building's entrance." : "Couldn't find the house's entrance."); return; }
                 Wait(0.5);
                 return;
 
             case Step.Teleport:
                 Status = spot != null ? "Teleporting to " + (home!.Estate ?? home.Name) : "Teleporting home";
-                // Already in the zone: done for a trip home; the crafting spot still needs its ward and plot.
+                // Already in the zone: done for a trip home; a house or apartment still needs its ward and plot.
                 if (spot == null && Services.ClientState.TerritoryType == arriveIn) { Arrived(); return; }
                 if (Teleporter.Teleport(home!) is { } why)
                 {
@@ -286,9 +302,10 @@ internal sealed unsafe class Homecoming
 
             case Step.Arriving:
                 if (Services.Condition[ConditionFlag.BetweenAreas] || Services.Condition[ConditionFlag.BetweenAreas51]) { sawLoading = true; return; }
-                // To the crafting spot the zone may not change (a teleport within the housing district), so only a
-                // loading screen counts as arriving there.
-                if (Services.ClientState.TerritoryType == arriveIn && Services.Objects.LocalPlayer != null && (sawLoading || spot == null))
+                // To a place the zone may not change (a teleport within the housing district), so only a loading screen
+                // counts as arriving there. Through the door of a house whose inside zone isn't known yet: inside one.
+                var landed = arriveIn == 0 ? sawLoading && PlaceTrips.InsideAHouse() : Services.ClientState.TerritoryType == arriveIn;
+                if (landed && Services.Objects.LocalPlayer != null && (sawLoading || spot == null))
                 {
                     Arrived();
                     return;
@@ -350,13 +367,13 @@ internal sealed unsafe class Homecoming
         if (Interact.Yes()) { Wait(1); return; }
         if (Interact.Menu() is { Count: > 0 })
         {
-            if (Interact.Choose(CraftingSpots.ApartmentEntry())) { Wait(1); return; }
+            if (Interact.Choose(PlaceTrips.ApartmentEntry())) { Wait(1); return; }
             Fail("The entrance didn't offer \"Go to your apartment\".");
             return;
         }
         if (Interact.SkipTalk()) { Wait(0.3); return; }
         if (DateTime.UtcNow > deadline || ++tries > 8) { Fail("The door didn't open (no access to this house any more?)."); return; }
-        if (CraftingSpots.Door(s) is { } door) Interact.With(door, travels: true);
+        if (PlaceTrips.Door(s) is { } door) Interact.With(door, travels: true);
         Wait(1.5);
     }
 

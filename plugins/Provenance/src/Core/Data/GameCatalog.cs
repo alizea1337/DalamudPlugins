@@ -519,7 +519,8 @@ internal sealed class GameCatalog : IGameCatalog
     }
 
     /// <summary>An innkeeper: the NPC, where they stand, and the inn room zone they lead to.</summary>
-    internal sealed record Inn(uint NpcId, string NpcName, uint TerritoryId, System.Numerics.Vector2 Position, uint RoomTerritory, string City);
+    /// <param name="UnlockQuest">The quest that opens the room to you (0: open from the start, or not known).</param>
+    internal sealed record Inn(uint NpcId, string NpcName, uint TerritoryId, System.Numerics.Vector2 Position, uint RoomTerritory, string City, uint UnlockQuest = 0);
 
     public IReadOnlyList<Inn> Inns { get; private set; } = Array.Empty<Inn>();
 
@@ -541,14 +542,23 @@ internal sealed class GameCatalog : IGameCatalog
             if (topics.GetRowOrDefault(id) is { } t) return t.Shop.Select(s => Room(s.RowId, depth + 1)).FirstOrDefault(r => r != 0);
             return 0;
         }
+        // The quest the innkeeper asks for before offering the room: on the way to the room's warp, the first handler that names one.
+        uint Quest(uint id, int depth)
+        {
+            if (id == 0 || depth > 2 || warps.ContainsKey(id)) return 0;
+            if (pre.GetRowOrDefault(id) is { } p) return p.UnlockQuest.RowId != 0 && Room(p.Target.RowId, depth + 1) != 0 ? p.UnlockQuest.RowId : Quest(p.Target.RowId, depth + 1);
+            if (topics.GetRowOrDefault(id) is { } t) return t.Shop.Where(s => Room(s.RowId, depth + 1) != 0).Select(s => Quest(s.RowId, depth + 1)).FirstOrDefault();
+            return 0;
+        }
         var found = new List<Inn>();
         foreach (var (npcId, (territory, position)) in VendorIndex.LoadPositions())
         {
             if (npcs.GetRowOrDefault(npcId) is not { } npc) continue;
-            var room = npc.ENpcData.Select(d => Room(d.RowId, 0)).FirstOrDefault(r => r != 0);
+            var data = npc.ENpcData.FirstOrDefault(d => Room(d.RowId, 0) != 0);
+            var room = data.RowId == 0 ? 0 : Room(data.RowId, 0);
             if (room == 0 || found.Any(f => f.RoomTerritory == room)) continue;
             var city = territories.GetRowOrDefault(territory)?.PlaceName.ValueNullable?.Name.ExtractText() ?? "";
-            found.Add(new Inn(npcId, names.GetRowOrDefault(npcId)?.Singular.ExtractText() ?? "innkeeper", territory, position, room, city));
+            found.Add(new Inn(npcId, names.GetRowOrDefault(npcId)?.Singular.ExtractText() ?? "innkeeper", territory, position, room, city, Quest(data.RowId, 0)));
         }
         Inns = found.OrderBy(i => i.City).ToList();
     }

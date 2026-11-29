@@ -588,7 +588,21 @@ internal sealed class PlanPage : Page
             }
             ImGui.SetCursorScreenPos(new Vector2(start.X, start.Y + h + 4 * s));
         }
+        DrawCraftPlace(plan);
         Ui.EndCard();
+    }
+
+    /// <summary>
+    /// Where the crafting happens, when that's somewhere with no crafting place: the zone the character is in when the
+    /// run only crafts, or (with gathering first, so the zone isn't known yet) only when no crafting place is set at all.
+    /// </summary>
+    private void DrawCraftPlace(Plan plan)
+    {
+        if (plan.CraftSteps.Sum(l => l.Crafts) == 0) return;
+        var gathersFirst = plan.Lines.Any(l => l.Remaining > 0 && l.Supply is Supply.Gather or Supply.GatherTimed or Supply.Fish or Supply.Reduce or Supply.Drop);
+        var here = Core.Workers.PlaceTrips.LastTerritory;
+        uint? zone = gathersFirst || here == 0 ? null : here;
+        if (Core.Workers.PlaceTrips.CraftNote(Context, zone, cosmic: false) is { } note) PlacesPage.DrawCraftNote(Context, note, "##planplaces");
     }
 
     /// <summary>"ready in about 12 min", counted from the start of the run in the order it works.</summary>

@@ -47,7 +47,7 @@ public sealed class Plugin : IDalamudPlugin
     internal Core.Logic.Run.ActivityHost Activities { get; } = new();
     private readonly Core.Workers.Guard guard;
     /// <summary>Trying out the trip to the crafting spot (Settings), outside a run.</summary>
-    private Core.Workers.CraftingSpotTest SpotTest => Context.SpotTest;
+    private Core.Workers.PlaceTest PlaceTest => Context.PlaceTest;
     internal MainWindow Main { get; }
     /// <summary>The entry in the server info bar that opens and closes the window.</summary>
     private ServerBar? serverBar;
@@ -106,7 +106,7 @@ public sealed class Plugin : IDalamudPlugin
                 new PlaceholderPage(Context, "The Diadem", FontAwesomeIcon.Cloud, "gathering in the Diadem"),
                 new PlaceholderPage(Context, "Ocean Fishing", FontAwesomeIcon.Ship, "ocean fishing voyages"),
             }, FontAwesomeIcon.Compass),
-            new(null, new Page[] { new CharacterPage(Context) }),
+            new(null, new Page[] { new CharacterPage(Context), new PlacesPage(Context) }),
             new("Settings", new Page[]
             {
                 new SettingsPage(Context, SettingsSection.General),
@@ -277,9 +277,9 @@ public sealed class Plugin : IDalamudPlugin
     {
         var walking = Vnav.Available && Vnav.Busy;
         if (walking) Vnav.Stop();
-        // The test never runs alongside an activity; its own status (Settings) says it was stopped.
-        var testing = SpotTest.Running;
-        if (testing) SpotTest.Stop();
+        // A trip from the Places page never runs alongside an activity; its own status there says it was stopped.
+        var testing = PlaceTest.Running;
+        if (testing) PlaceTest.Stop();
         if (Activities.StopCurrent() || testing) return;
         if (walking) Services.Chat.Print("[Provenance] Stopped moving.");
         else Services.Chat.Print("[Provenance] Nothing to stop.");
@@ -303,7 +303,8 @@ public sealed class Plugin : IDalamudPlugin
             // First: YesAlready and TextAdvance stand aside before a run that just started or resumed does anything.
             OtherPlugins.Tick(Context);
             Plans.Tick();
-            SpotTest.Tick();
+            PlaceTest.Tick();
+            if (Main.IsOpen && Services.ClientState.IsLoggedIn) Core.Workers.PlaceTrips.Refresh(Context);
             Activities.Tick();
             serverBar?.Update();
             guard.Tick();
@@ -330,9 +331,9 @@ public sealed class Plugin : IDalamudPlugin
         catch (Exception e) { Services.Log.Error(e, "Removing the server info bar entry failed"); }
         Config.Save();
         windows.RemoveAllWindows();
-        // A crafting-spot test under way ends with the plugin, before the activities let go.
-        try { SpotTest.Stop(); }
-        catch (Exception e) { Services.Log.Error(e, "Stopping the crafting-spot test on unload failed"); }
+        // A trip from the Places page ends with the plugin, before the activities let go.
+        try { PlaceTest.Stop(); }
+        catch (Exception e) { Services.Log.Error(e, "Stopping the trip to a place on unload failed"); }
         // Last added first. Whatever happens in one, the rest still unloads.
         Activities.Unload((a, e) => Services.Log.Error(e, "Stopping {Activity} on unload failed", a.Name));
         // The fishing hooks go once every activity has let go: the order run's fisher and the Cosmic loop fish with them.

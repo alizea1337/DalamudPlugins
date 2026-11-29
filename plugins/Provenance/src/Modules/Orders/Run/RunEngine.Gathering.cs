@@ -204,12 +204,12 @@ internal sealed partial class RunEngine
         if (TickNodeTrip(decision, busy)) return;
         if (decision.Mode == GatherMode.CraftMeanwhile && !work && !busy && !Fish.Busy)
         {
-            // Crafting meanwhile never happens out in the field, where monsters attack: at the crafting spot when there's
+            // Crafting meanwhile never happens out in the field, where monsters attack: at a crafting place when there's
             // time to go there and back, here when it's safe already, else by an aetheryte in the next node's zone.
             var next = decision.NextWindow ?? TimeSpan.Zero;
-            if (CraftSpot is { } spot && CraftAtSpotMeanwhile(next) && Home.BeginSpot(spot))
+            if (MeanwhilePlace(next) is { } place && Home.BeginSpot(place))
             {
-                GoCraftAt(spot.Label, next);
+                GoCraftAt(PlaceTrips.Describe(place), next);
                 return;
             }
             if (SafeHere())
@@ -217,9 +217,9 @@ internal sealed partial class RunEngine
                 StartCraftingBetween(next);
                 return;
             }
-            if (next >= SafeTripWait && SafePlace() is { } safe && Home.BeginSpot(safe, 8f))
+            if (next >= SafeTripWait && SafePlace() is { } safe && Home.BeginSpot(safe))
             {
-                GoCraftAt(safe.Label, next);
+                GoCraftAt(safe.Zone, next);
                 return;
             }
             if (!spotWaitSaid)

@@ -89,25 +89,23 @@ internal sealed partial class RunEngine : IDisposable, IActivity
 
     /// <summary>The crafter got this run's recipes; never build them twice (ordered items would be crafted again).</summary>
     private bool craftQueueBuilt;
-    /// <summary>The crafting spot was already gone to (or tried) for this stretch of crafting.</summary>
+    /// <summary>The crafting place was already gone to (or tried) for this stretch of crafting.</summary>
     private bool spotTried;
-    /// <summary>On the way to the crafting spot to craft while the timed nodes are closed.</summary>
+    /// <summary>On the way to a crafting place to craft while the timed nodes are closed.</summary>
     private bool spotBetween;
-    /// <summary>Where the trip before crafting goes ("the crafting spot", "the Leynode Mnemo aetheryte").</summary>
-    private string toSpotWhat = "the crafting spot";
-    /// <summary>The spot the trip before crafting goes to (the crafting spot, or an aetheryte), to start over after a knock-out.</summary>
-    private CraftingSpotSettings? toSpot;
-    /// <summary>"Too soon to go to the crafting spot" was said for this wait.</summary>
+    /// <summary>Where the trip before crafting goes ("Inn room in Limsa Lominsa", "the Leynode Mnemo aetheryte").</summary>
+    private string toSpotWhat = "the crafting place";
+    /// <summary>The place the trip before crafting goes to (a crafting place, or a spot by an aetheryte), to start over after a knock-out.</summary>
+    private Core.Logic.SavedPlaces.SavedPlace? toSpot;
+    /// <summary>"Too soon to go to a crafting place" was said for this wait.</summary>
     private bool spotWaitSaid;
-    /// <summary>Long enough until the next window to go to the crafting spot, craft, and be back in time.</summary>
+    /// <summary>Long enough until the next window to go to a crafting place, craft, and be back in time.</summary>
     private static readonly TimeSpan SpotTripWait = TimeSpan.FromMinutes(10);
 
     /// <summary>Long enough until the next window to fly to an aetheryte nearby, craft a little, and be back in time.</summary>
     private static readonly TimeSpan SafeTripWait = TimeSpan.FromMinutes(4);
-    /// <summary>Within this of an aetheryte counts as safe to craft (settlements and camps keep monsters away).</summary>
-    private const float AetheryteSafe = 25f;
 
-    /// <summary>The label the trip to craft meanwhile goes by ("the crafting spot", "the Leynode Mnemo aetheryte").</summary>
+    /// <summary>The label the trip to craft meanwhile goes by ("Inn room in Limsa Lominsa", "the Leynode Mnemo aetheryte").</summary>
     private string spotBetweenWhat = "";
 
     /// <summary>Trip to the next timed node's spawn area while it's still closed.</summary>
