@@ -24,6 +24,8 @@ internal enum StepperState
     NeedsGather,
     /// <summary>The player has to do something (<see cref="QuestStepper.Problem"/> says what); Resume carries on.</summary>
     WaitingForUser,
+    /// <summary>Only the report is left, and <see cref="StepOptions.StopAtReport"/> said to stop there: the run turns it in later.</summary>
+    AtReport,
     Done,
     Failed,
 }
@@ -39,7 +41,11 @@ internal enum StepperState
 /// The Tribes setting "Hand in even when tomestones would be lost": the reward warning is answered Yes when it lists
 /// only Allagan Tomestones and Reputation (Reputation alone always is).
 /// </param>
-internal sealed record StepOptions(bool PauseForCutscenes, bool LeaveOutSay, uint CombatJob = 0, bool TomestonesLost = false);
+/// <param name="StopAtReport">
+/// Stop where only the report is left (<see cref="StepperState.AtReport"/>): the run does every accepted daily's
+/// objectives first and turns them in together afterwards (Begin again without it for the report).
+/// </param>
+internal sealed record StepOptions(bool PauseForCutscenes, bool LeaveOutSay, uint CombatJob = 0, bool TomestonesLost = false, bool StopAtReport = false);
 
 /// <summary>What the quest wants crafted.</summary>
 /// <param name="Product">The item to craft (its recipe for <paramref name="ClassJob"/>, the class the quest was accepted as).</param>
@@ -296,7 +302,7 @@ internal sealed unsafe class QuestStepper
              + $"key items [{string.Join(",", script.KeyItems.Select(k => $"{k.Id}{(k.Usable ? $" act {k.Action} {(k.Ground ? "ground" : k.Self ? "self" : "target")} r{k.Range}" : "")}"))}], "
              + $"mount {(script.Mount is { } m ? $"{m.Mount} action {m.Action} r{m.Range} e{m.EffectRange}{(m.Line ? " line" : "")}{(m.CanFly ? " flies" : "")}" : "none")}, "
              + $"say [{string.Join(",", script.Say.Select(kv => $"{kv.Key}:\"{kv.Value}\""))}], emotes [{string.Join(",", script.Emotes.Select(kv => $"{kv.Key}:{kv.Value.Command}"))}], "
-             + $"carry {script.CarryStatus}, rewards [{string.Join(",", script.OptionalRewards)}], options cutscenes {(options.PauseForCutscenes ? "pause" : "skip")}, say {(options.LeaveOutSay ? "off" : "on")}");
+             + $"carry {script.CarryStatus}, rewards [{string.Join(",", script.OptionalRewards)}], options cutscenes {(options.PauseForCutscenes ? "pause" : "skip")}, say {(options.LeaveOutSay ? "off" : "on")}{(options.StopAtReport ? ", stops before the report" : "")}");
         if (script.Enemies.Count > 0)
             Note($"enemies [{QuestSteps.EnemyData(script)}], key item on objects [{string.Join(",", script.ItemObjects.Select(o => $"{o.Object}@{o.Sequence}"))}], "
                  + $"combat job for a quest accepted as a crafter or gatherer {options.CombatJob}, now on {GameState.CurrentJob} (fights: {QuestFighter.CanFight})");
@@ -304,7 +310,7 @@ internal sealed unsafe class QuestStepper
 
     public void Pause()
     {
-        if (State is StepperState.Idle or StepperState.Done or StepperState.Failed || Paused) return;
+        if (State is StepperState.Idle or StepperState.AtReport or StepperState.Done or StepperState.Failed || Paused) return;
         Paused = true;
         HoldAfterFight = false;
         pendingAsk = null;
@@ -322,7 +328,7 @@ internal sealed unsafe class QuestStepper
     /// </summary>
     public void Resume()
     {
-        if (State is StepperState.Idle or StepperState.Done or StepperState.Failed) return;
+        if (State is StepperState.Idle or StepperState.AtReport or StepperState.Done or StepperState.Failed) return;
         Paused = false;
         HoldAfterFight = false;
         cutscenePaused = false;
@@ -457,7 +463,7 @@ internal sealed unsafe class QuestStepper
 
     public void Tick()
     {
-        if (script == null || Paused || State is StepperState.Idle or StepperState.Done or StepperState.Failed or StepperState.WaitingForUser) return;
+        if (script == null || Paused || State is StepperState.Idle or StepperState.AtReport or StepperState.Done or StepperState.Failed or StepperState.WaitingForUser) return;
         if (!Services.ClientState.IsLoggedIn || Services.Objects.LocalPlayer is not { } me) return;
         // Knocked out: nothing is done and no window is answered here. The run gets the character back up and plans again.
         if (me.IsDead)
@@ -575,7 +581,7 @@ internal sealed unsafe class QuestStepper
 
     private void Decide(StepSnapshot snap, DateTime now)
     {
-        var next = StepRules.Decide(script!, snap, memory, now, options.LeaveOutSay, options.CombatJob);
+        var next = StepRules.Decide(script!, snap, memory, now, options.LeaveOutSay, options.CombatJob, options.StopAtReport);
         hqProduct = StepRules.WantsHq(script!, snap) ? script!.Product : 0;
         NoteEnemies(snap);
         var text = next.ToString();
@@ -600,6 +606,9 @@ internal sealed unsafe class QuestStepper
                 return;
             case StepKind.Failed:
                 Finish(StepperState.Failed, next.What);
+                return;
+            case StepKind.ReportLater:
+                Finish(StepperState.AtReport, null);
                 return;
             case StepKind.AskUser:
                 AskUser(next.What);
@@ -1940,7 +1949,7 @@ internal sealed unsafe class QuestStepper
         fighter.Stop();
         State = state;
         Problem = problem;
-        Status = state == StepperState.Done ? "Done" : problem ?? "Failed";
+        Status = state switch { StepperState.Done => "Done", StepperState.AtReport => "Only the report is left", _ => problem ?? "Failed" };
         Note($"{state}{(problem != null ? ": " + problem : "")}");
         if (problem != null) Log(problem, true);
     }

@@ -33,6 +33,11 @@ public enum StepKind
     Go,
     /// <summary>Fight an enemy: one of the quest's, or whatever attacks. The quest's item goes on it when it wants one.</summary>
     Fight,
+    /// <summary>
+    /// Only the report is left, and the stepper was asked to stop there (<see cref="StepRules.ReadyToReport"/>): the
+    /// run turns several dailies in together once all of them got that far.
+    /// </summary>
+    ReportLater,
 }
 
 /// <summary>How a key item is used.</summary>
@@ -430,7 +435,11 @@ public static class StepRules
     /// look. Whoever calls this while in
     /// combat holds a returned <see cref="StepKind.AskUser"/> back until the fight is over (the stepper does).
     /// </remarks>
-    public static StepPlan Decide(QuestScript q, StepSnapshot s, StepMemory m, DateTime now, bool leaveOutSay = false, uint combatJob = 0)
+    /// <param name="stopAtReport">
+    /// Stop where only the report is left (<see cref="StepKind.ReportLater"/>, <see cref="ReadyToReport"/>), for the run
+    /// to turn several dailies in together.
+    /// </param>
+    public static StepPlan Decide(QuestScript q, StepSnapshot s, StepMemory m, DateTime now, bool leaveOutSay = false, uint combatJob = 0, bool stopAtReport = false)
     {
         if (!s.Accepted)
             return s.Completed ? new StepPlan(StepKind.Done, "The quest is complete.") : new StepPlan(StepKind.Failed, "The quest isn't in the journal any more.");
@@ -492,6 +501,7 @@ public static class StepRules
                     : new StepPlan(StepKind.Wait, "in combat");
         }
         if (!s.ScriptRead) return new StepPlan(StepKind.Wait, "busy");
+        if (stopAtReport && ReadyToReport(q, s)) return new StepPlan(StepKind.ReportLater, "only the report is left: it's done with the other dailies' turn-ins");
 
         var fights = EnemyRules.Fights(q, s.Sequence);
         // A quest accepted as a crafter or gatherer with a fight at this sequence (the Ixal's): the fight is done on the
@@ -510,6 +520,22 @@ public static class StepRules
         // accepted as any combat class): the player's, before anything calls the enemy.
         if (fights && !s.Fighter) return Ask(NoActions);
         return Careful(q, s, m, now, Step(q, s, m, now, leaveOutSay, riding, fights), fights);
+    }
+
+    /// <summary>
+    /// Only the report is left: the quest is at its report sequence (255), out of combat, with its script read now, and
+    /// nothing of its crafting or gathering is still to do there (41 gatherer dailies gather at 255; a crafting line can
+    /// be there too). Not on the quest mount and not carrying something: another quest's trip would lose either, so such
+    /// a quest is reported straight away.
+    /// </summary>
+    public static bool ReadyToReport(QuestScript q, StepSnapshot s)
+    {
+        if (!s.Accepted || s.Sequence != 255 || !s.ScriptRead || s.Remembered || s.InCombat || s.Busy) return false;
+        if (q.Mount is { } qm && s.Mounted && s.Mount == qm.Mount) return false;
+        if (q.CarryStatus != 0 && s.Statuses.Contains(q.CarryStatus)) return false;
+        if (Craft(q, s) is { Count: > 0 } || Gather(q, s) is { Count: > 0 }) return false;
+        // The crafting line is at the report itself: its items made (and its materials fetched) first.
+        return CraftLine(q, s) == null || Supplied(q, s);
     }
 
     /// <summary>The wait while something attacks that the run couldn't reach or hurt just now.</summary>
