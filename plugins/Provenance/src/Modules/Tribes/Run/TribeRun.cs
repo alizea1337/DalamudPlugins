@@ -90,6 +90,8 @@ internal sealed unsafe class TribeRun : IActivity
     private int progressAtVisit;
     /// <summary>Trips back to the giver while accepting, this visit (one that isn't found where the data puts them ends it).</summary>
     private int giverTrips;
+    /// <summary>Since when the trip to the giver has waited for a fight to end (default: it doesn't).</summary>
+    private DateTime combatHoldSince;
     /// <summary>Dailies left over from before the reset when the visit began (a new one found on the way plans the day again).</summary>
     private HashSet<uint> leftoversAtVisit = new();
     /// <summary>The visit ends to plan again, not for want of progress: its quests aren't left out.</summary>
@@ -774,6 +776,7 @@ internal sealed unsafe class TribeRun : IActivity
 
     private void TravelToGiver(Visit then)
     {
+        combatHoldSince = default;
         // No visit under way (it ended with a knock-out): the day is planned again.
         if (visit == null)
         {
@@ -812,9 +815,38 @@ internal sealed unsafe class TribeRun : IActivity
     private void TickTravel()
     {
         if (QuestSteps.InCutscene) { Wait(0.5); return; }
+        var g = visit!.Giver;
+        // In combat the game mounts and teleports nobody: the trip waits for it to end (the fights are the stepper's,
+        // and a quest's fight ends before the stepper lets go). Bounded as the stepper's busy watch: then the player.
+        var now = DateTime.UtcNow;
+        if (QuestSteps.InCombat && !travel.AtPortal)
+        {
+            if (combatHoldSince == default)
+            {
+                combatHoldSince = now;
+                travel.Cancel();
+                Vnav.Stop();
+                DebugLog.Write("tribes", $"in combat on the way to {g.Name}: the trip waits until that's over");
+            }
+            Status = $"In combat: the trip to {g.Name} waits until that's over";
+            if (now - combatHoldSince > BlockWatch.Limit)
+            {
+                combatHoldSince = default;
+                AwaitUser($"You've been in combat for over {BlockWatch.Limit.TotalSeconds:0} seconds on the way to {g.Name}; deal with it yourself, then resume.");
+                return;
+            }
+            Wait(0.5);
+            return;
+        }
+        if (combatHoldSince != default)
+        {
+            combatHoldSince = default;
+            DebugLog.Write("tribes", $"out of combat: on to {g.Name}");
+            TravelToGiver(afterTravel);
+            return;
+        }
         travel.Tick();
         Status = travel.Status;
-        var g = visit!.Giver;
         if (travel.Current == QuestTravel.State.Failed)
         {
             var why = $"Couldn't get to {g.Name}: {travel.Failure}";

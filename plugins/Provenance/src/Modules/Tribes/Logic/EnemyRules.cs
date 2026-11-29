@@ -291,7 +291,7 @@ public static class EnemyRules
     /// ones, then its field mobs; the nearest of each. The one being fought (<paramref name="keep"/>) stays the target
     /// until it's done, unless something else attacks while it doesn't. Those given up on are left out, but never one
     /// that attacks: that one is left out only while it can't be reached or hurt (<see cref="StepMemory.CantHit"/>),
-    /// and the step goes on meanwhile.
+    /// and the rules start nothing else meanwhile.
     /// </summary>
     public static StepEnemy? Next(QuestScript q, StepSnapshot s, StepMemory m, ulong keep = 0)
     {
@@ -345,8 +345,8 @@ public static class EnemyRules
     }
 
     /// <summary>
-    /// Something attacks the character or the chocobo that the run couldn't reach or hurt (and so leaves for now): the
-    /// step goes on, by the last calm look, instead of the character standing there.
+    /// Something attacks the character or the chocobo that the run couldn't reach or hurt (and so leaves for now): on
+    /// a combat job the rules start no trip and no other fight while it does (a bounded wait).
     /// </summary>
     public static bool AttackedBeyondReach(StepSnapshot s, StepMemory m)
         => s.Hostiles.Any(e => e.Hostile && e.Targetable && e.AttacksMe && m.CantHit.Contains(e.Id));

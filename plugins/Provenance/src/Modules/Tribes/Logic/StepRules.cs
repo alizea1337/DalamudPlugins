@@ -165,7 +165,7 @@ public sealed class StepMemory
     public HashSet<ulong> GivenUp { get; } = new();
     /// <summary>
     /// Enemies that attack but couldn't be reached or hurt (on a ledge, behind something, invulnerable), left for now:
-    /// the step goes on meanwhile. The stepper puts them here, and takes them out again after a while for another try.
+    /// nothing else is started while they attack. The stepper puts them here, and takes them out again after a while for another try.
     /// </summary>
     public HashSet<ulong> CantHit { get; } = new();
     /// <summary>
@@ -423,9 +423,11 @@ public static class StepRules
     /// The order around fights. What attacks the character or the chocobo is answered first, before any reason to ask
     /// the player (a run that asks stops, and a stopped run doesn't defend itself); on the quest mount that's its
     /// action, on the quest's own enemies only. Then the reasons to ask (nothing changed for long, fights given up,
-    /// defeats that didn't count). Then the quest's own enemies in view, once the character has its health back. In
-    /// combat with nothing the run can fight, a combat job waits it out, unless what attacks can't be reached or hurt:
-    /// then, as for a class that doesn't fight, the step goes on by the last calm look. Whoever calls this while in
+    /// defeats that didn't count). On a combat job, while something attacks that couldn't be reached or hurt just now,
+    /// nothing else is started (no trip, no other fight): the run waits for it to be tried again, bounded by the busy
+    /// watch. Then the quest's own enemies in view, once the character has its health back. In combat with nothing
+    /// the run can fight, a combat job waits it out; a class that doesn't fight goes on with its step by the last calm
+    /// look. Whoever calls this while in
     /// combat holds a returned <see cref="StepKind.AskUser"/> back until the fight is over (the stepper does).
     /// </remarks>
     public static StepPlan Decide(QuestScript q, StepSnapshot s, StepMemory m, DateTime now, bool leaveOutSay = false, uint combatJob = 0)
@@ -463,6 +465,13 @@ public static class StepRules
         if (m.Kills >= MaxIdleKills)
             return Ask($"{m.Kills} enemies were defeated without the quest moving on; do this step yourself, then resume.");
 
+        // On a combat job, something still attacks that couldn't be reached or hurt just now (the stepper tries it again
+        // shortly): no trip is started and no other fight picked while it's on the character. A trip can't mount or
+        // teleport in combat, and walking off to the next place (or the report) with it attached is what left the run
+        // stuck in combat. The busy watch bounds the wait: the player is asked after it.
+        if (s.Fighter && !riding && EnemyRules.AttackedBeyondReach(s, m))
+            return new StepPlan(StepKind.Wait, HeldByAttacker);
+
         if (enemy != null)
         {
             // One that isn't attacking is the run's choice: not while weak from a knock-out, nor on low health.
@@ -474,8 +483,7 @@ public static class StepRules
         if (s.InCombat)
         {
             // Nothing of the run's to fight (the end of a fight, or someone else's): wait it out. The busy watch bounds it.
-            // Not when what attacks couldn't be reached or hurt: standing there helps nothing, so the step goes on.
-            if (s.Fighter && !riding && !EnemyRules.AttackedBeyondReach(s, m)) return new StepPlan(StepKind.Wait, "in combat");
+            if (s.Fighter && !riding) return new StepPlan(StepKind.Wait, "in combat");
             // A class that doesn't fight carries on: by the last calm look when the quest hasn't moved since (below),
             // else on to the next marked place, away from whatever attacks.
             if (!s.ScriptRead)
@@ -504,7 +512,17 @@ public static class StepRules
         return Careful(q, s, m, now, Step(q, s, m, now, leaveOutSay, riding, fights), fights);
     }
 
-    private const string NoActions = "This step has a fight, and Provenance's basic combat has no actions for the class you're on; do the fight yourself, then resume.";
+    /// <summary>The wait while something attacks that the run couldn't reach or hurt just now.</summary>
+    public const string HeldByAttacker = "in combat: what attacks can't be reached or hurt for now; no trip is started while it's on you";
+
+    /// <summary>
+    /// A trip under way to anything but the enemy being gone for is held while this is true: on a combat job (not on the
+    /// quest mount), something attacks the character or the chocobo. It's fought first; the trip comes after.
+    /// </summary>
+    public static bool AttackedOnCombatJob(StepSnapshot s, bool riding)
+        => s.Fighter && !riding && s.Hostiles.Any(e => e.Hostile && e.Targetable && e.AttacksMe);
+
+    private const string NoActions ="This step has a fight, and Provenance's basic combat has no actions for the class you're on; do the fight yourself, then resume.";
 
     private static string Stale() => $"Nothing has changed for {NoProgressLimit.TotalMinutes:0} minutes; do this step yourself, then resume.";
 

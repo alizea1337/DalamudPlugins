@@ -262,9 +262,11 @@ public class FightRulesTests
     }
 
     [Fact]
-    public void AnAttackerThatCantBeHitDoesntKeepACombatJobStanding()
+    public void WhileSomethingAttacksACombatJobStartsNoTripEvenWhenItCantBeHitForNow()
     {
-        // The stepper found it couldn't reach or hurt what attacks. Nothing read (in combat): on to the next marked place.
+        // The stepper found it couldn't reach or hurt what attacks (it's tried again later). Walking on with it on the
+        // character can't mount or teleport (the game allows neither in combat): the run stays and waits, which the
+        // busy watch bounds (the player is asked after it).
         var q = Errand();
         var mob = Mob(7, 9999, 1, 2, 2, EnemyTarget.You);
         var marker = new StepMarker(813, new Vector3(40, 0, 0), 1, 71223, 8368200, 0);
@@ -272,16 +274,80 @@ public class FightRulesTests
         var unread = Snap(q, 1, 813, Vector3.Zero, new[] { mob }, markers: new[] { marker }, combat: true, read: false);
         Assert.Equal(StepKind.Fight, StepRules.Decide(q, unread, m, T0).Kind);
         m.CantHit.Add(7);
-        var on = StepRules.Decide(q, unread, m, T0);
-        Assert.Equal(StepKind.Go, on.Kind);
-        Assert.StartsWith("carry on while attacked", on.What);
-        // By the last calm look, when the quest hasn't moved since: the step itself.
+        var held = StepRules.Decide(q, unread, m, T0);
+        Assert.Equal(StepKind.Wait, held.Kind);
+        Assert.Contains("can't be reached or hurt", held.What);
+        // By the last calm look the step would be a talk some way off: not while it attacks either.
         var tinkerer = Obj(1, 1034103, 40, 0, StepObjectKind.Npc, 71223, "dwarven tinkerer");
         var remembered = Snap(q, 1, 813, Vector3.Zero, new[] { mob }, new[] { tinkerer }, combat: true, remembered: true);
-        Assert.Equal(StepKind.Talk, StepRules.Decide(q, remembered, m, T0).Kind);
+        Assert.Equal(StepKind.Wait, StepRules.Decide(q, remembered, m, T0).Kind);
         // In combat with nothing known to attack (the tail of a fight): still the wait.
         var tail = Snap(q, 1, 813, Vector3.Zero, new[] { mob with { Target = EnemyTarget.None } }, markers: new[] { marker }, combat: true, read: false);
         Assert.Equal(StepKind.Wait, StepRules.Decide(q, tail, m, T0).Kind);
+        // A class that doesn't fight still carries on (it can't fight back).
+        var crafter = Snap(q, 1, 813, Vector3.Zero, new[] { mob }, markers: new[] { marker }, job: Crp, accept: Crp, combat: true, read: false);
+        Assert.Equal(StepKind.Go, StepRules.Decide(q, crafter, m, T0).Kind);
+    }
+
+    // ------------------------------------------------------------------ 1225 "Luring Lacovie": what the kills call up
+
+    private static readonly ScriptSpot LacovieArea = new(4534606, Thanalan, new Vector3(-105.1f, -12.5f, 16.7f), 0, true);
+    private static readonly ScriptSpot Fibubb = new(4496854, Thanalan, new Vector3(105.3f, 15.4f, -357.4f), 1005550, false);
+    private static readonly Vector3 InZanrak = new(-110, -3, 20);
+
+    /// <summary>
+    /// The game data (7.58): three bronze tortoises (358, name 2511) are a field-mob line of sequence 1; once they're
+    /// down, Lacovie (2451) appears at Level 4534639 (-106.8, -2.4, 21.5), and the quest wants her defeated too. Then the
+    /// report to Fibubb Gah, some 420 yalms off.
+    /// </summary>
+    private static QuestScript Lacovie() => new()
+    {
+        Quest = 65536 + 1225, Name = "Luring Lacovie", Giver = 1005550, TargetEnd = 1005550, GiverSpot = Fibubb,
+        Enemies = EnemyRules.Read(new[] { ("ENEMY0", 358u), ("ENEMY1", 4534639u) }, new[] { Row(358, 1, 2511, 5, 1), Row(2451, 3, 4534639, 5, 1) },
+            Levels((4534639, Thanalan, -106.8f, -2.4f, 21.5f, 2451))),
+        Todos = new[]
+        {
+            new ScriptTodo(0, 1, 0, new[] { LacovieArea }, "Slay three bronze tortoises, then defeat Lacovie when she appears."),
+            new ScriptTodo(1, 255, 0, new[] { Fibubb }, "Report to Fibubb Gah."),
+        },
+    };
+
+    [Fact]
+    public void WhatTheLastKillCallsUpIsFoughtBeforeAnyTripTowardsTheReport()
+    {
+        var q = Lacovie();
+        var giver = Obj(9, 1005550, 105, -357, StepObjectKind.Npc, 71225, "Fibubb Gah");
+        var lacovie = Mob(20, 2451, 0, -107, 22, EnemyTarget.You);
+        var other = Mob(21, 9998, 0, -104, 18, EnemyTarget.YourChocobo);
+        // Lacovie and whatever came with her attack while the quest is still at its fight: fought.
+        Assert.Equal(StepKind.Fight, Decide(q, Snap(q, 1, Thanalan, InZanrak, new[] { lacovie, other }, combat: true, read: false)).Kind);
+        // She's down and the quest is at its report, but the other one still attacks: fought, not the way to the report.
+        var atReport = Snap(q, 255, Thanalan, InZanrak, new[] { other }, new[] { giver }, combat: true, remembered: true);
+        var fight = Decide(q, atReport);
+        Assert.Equal(StepKind.Fight, fight.Kind);
+        Assert.Equal(21ul, fight.Enemy!.Id);
+        // It couldn't be reached or hurt just now: the run waits for it (it's tried again), it doesn't set off for the
+        // report with it on the character.
+        var m = new StepMemory();
+        m.CantHit.Add(21);
+        Assert.Equal(StepKind.Wait, StepRules.Decide(q, atReport, m, T0).Kind);
+        Assert.Equal(StepKind.Wait, StepRules.Decide(q, Snap(q, 255, Thanalan, InZanrak, new[] { other }, combat: true, read: false), m, T0).Kind);
+        // Nothing attacks any more: the report.
+        var calm = Snap(q, 255, Thanalan, InZanrak, objects: new[] { giver });
+        Assert.Equal(StepKind.Talk, Decide(q, calm).Kind);
+    }
+
+    [Fact]
+    public void WhileSomethingAttacksThatCantBeHitNoFightIsStartedWithAQuestEnemyThatIsntAttacking()
+    {
+        // A tortoise of the quest's further off isn't gone to while another mob is still on the character.
+        var q = Lacovie();
+        var tortoise = Mob(30, 358, 2511, -60, 60);
+        var onALedge = Mob(31, 9998, 0, -112, 25, EnemyTarget.You);
+        var m = new StepMemory();
+        m.CantHit.Add(31);
+        var s = Snap(q, 1, Thanalan, InZanrak, new[] { tortoise, onALedge }, markers: new[] { new StepMarker(Thanalan, LacovieArea.Position, 305, 60493, 4534606, 0) }, combat: true, read: false);
+        Assert.Equal(StepKind.Wait, StepRules.Decide(q, s, m, T0).Kind);
     }
 
     [Fact]

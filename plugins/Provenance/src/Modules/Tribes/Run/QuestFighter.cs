@@ -22,7 +22,7 @@ namespace Provenance.Modules.Tribes.Run;
 /// to say (<see cref="EnemyRules"/>); this only fights the one it's given. Every wait is bounded, and how it ends
 /// depends on whether the enemy attacks: one that doesn't is given up on when it can't be reached, can't be hurt or
 /// takes too long; one that attacks the character or the chocobo is fought for as long as it can be hit, and when it
-/// can't be reached or hurt the fight ends as <see cref="End.CantHit"/>, so the stepper can go on with its step instead
+/// can't be reached or hurt the fight ends as <see cref="End.CantHit"/>, so the stepper leaves it for a while (and starts nothing else while it attacks) instead
 /// of the character standing there. Ticked on the framework thread.
 /// </summary>
 internal sealed unsafe class QuestFighter
@@ -38,7 +38,7 @@ internal sealed unsafe class QuestFighter
         Gone,
         /// <summary>It wasn't attacking, and is left alone: <see cref="Why"/> says why.</summary>
         GaveUp,
-        /// <summary>It attacks, but couldn't be reached or hurt (<see cref="Why"/>): the step goes on, and it's tried again later.</summary>
+        /// <summary>It attacks, but couldn't be reached or hurt (<see cref="Why"/>): it's left for a while and tried again; nothing else is started meanwhile.</summary>
         CantHit,
         /// <summary>The game doesn't let the character attack it (another player's quest enemy): not the run's.</summary>
         NotOurs,
@@ -476,7 +476,7 @@ internal sealed unsafe class QuestFighter
     /// <summary>
     /// The game says the enemy isn't a target for the character ("Invalid target"): another player's quest enemy, which
     /// the filter can't tell from the run's own at the same place. Left alone, without counting as a fight given up.
-    /// Should it attack all the same, it's one that can't be hit (the step goes on).
+    /// Should it attack all the same, it's one that can't be hit (left for a while, tried again).
     /// </summary>
     private void NotOurs(IBattleNpc mob)
     {

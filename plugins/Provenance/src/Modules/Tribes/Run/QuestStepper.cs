@@ -81,8 +81,8 @@ internal sealed record GatherNeed(uint ItemId, int Remaining, uint PointBase, ui
 /// table; what attacks the character or the chocobo is always fought, and never left out for having been given up on;
 /// a fight with an enemy that isn't attacking is given up after three minutes (or when it can't be reached or hurt), and
 /// after two given up the player is asked; one that attacks is fought for as long as it can be hit (a notification
-/// after three minutes), and when it can't be reached or hurt the step goes on meanwhile, as it does for a class that
-/// doesn't fight; the player is asked only once the fight is over (<see cref="AskUser"/>), so a pause never leaves the
+/// after three minutes), and when it can't be reached or hurt it's left for a while and tried again, with no trip or other fight started meanwhile (a class that
+/// doesn't fight carries on); the player is asked only once the fight is over (<see cref="AskUser"/>), so a pause never leaves the
 /// character standing in a fight without defending itself.
 /// </remarks>
 internal sealed unsafe class QuestStepper
@@ -121,7 +121,7 @@ internal sealed unsafe class QuestStepper
     private static readonly TimeSpan SpawnWait = TimeSpan.FromSeconds(2.5);
     /// <summary>The next enemy further off than this is travelled to (mounted when it's a long way), not walked to in the fight.</summary>
     private const float FightOnWithin = StepRules.EngageWithin + 10f;
-    /// <summary>An enemy that attacks but couldn't be reached or hurt is left for this long (the step goes on), then tried again.</summary>
+    /// <summary>An enemy that attacks but couldn't be reached or hurt is left for this long (nothing else is started), then tried again.</summary>
     private static readonly TimeSpan CantHitFor = TimeSpan.FromSeconds(30);
     /// <summary>Tries at an enemy that attacks but can't be reached or hurt; after them it's left for good (until the player takes over).</summary>
     private const int CantHitTries = 3;
@@ -133,8 +133,6 @@ internal sealed unsafe class QuestStepper
     private static readonly TimeSpan AskWaitsFor = QuestFighter.FightFor;
     /// <summary>...and no longer than this once nothing attacks that the run can fight (there's nothing left to defend against).</summary>
     private static readonly TimeSpan AskQuietFor = TimeSpan.FromSeconds(10);
-    /// <summary>On one's own mount, attacked by something that isn't the quest's: the trip rides on for this long before the fight is taken up after all.</summary>
-    private static readonly TimeSpan RideOnFor = TimeSpan.FromSeconds(20);
     /// <summary>Refusals of the quest mount's action on one target (out of range, not ready for long) before the target is left.</summary>
     private const int MountRefusals = 8;
     private static readonly Random Rng = new();
@@ -229,8 +227,6 @@ internal sealed unsafe class QuestStepper
     /// <summary>The next enemy that isn't attacking, and when the fight with it starts (a breath after the last one).</summary>
     private ulong engageNext;
     private DateTime engageAt;
-    /// <summary>Since when the trip under way has ridden on past something that attacks.</summary>
-    private DateTime rodeOnSince;
     /// <summary>The quest mount's action last sent on an enemy: which, and its health just before.</summary>
     private ulong firedAt;
     private uint firedHp;
@@ -449,7 +445,6 @@ internal sealed unsafe class QuestStepper
         overtimeTold = false;
         notice = null;
         engageNext = 0;
-        rodeOnSince = default;
         firedAt = 0;
         firedSent = false;
         defeated.Clear();
@@ -675,7 +670,6 @@ internal sealed unsafe class QuestStepper
             : enemy != null ? () => QuestSteps.FindEnemy(enemy.Id)?.Position
             : null;
         tripInCombat = snap.InCombat;
-        rodeOnSince = default;
         // A trip to an enemy that gets stuck isn't started over from the aetheryte: the enemy is left instead.
         travel.FailFast = enemy != null;
         travel.GoTo(Describe(p), zone, to, within, seen, knownHeight: p.Target != null || p.Enemy != null || (p.Spot != null && p.Height));
@@ -689,31 +683,31 @@ internal sealed unsafe class QuestStepper
     {
         Status = travel.Status;
         var p = plan!;
-        // Attacked on the way, on a combat job: the fight comes first (not from the air: nothing follows there). On
-        // one's own mount the trip rides on past what isn't of the quest's kinds (it's soon left behind); that is
-        // fought once on foot, when it keeps up for long, or when it's still there on arrival.
-        if (!snap.InCombat) rodeOnSince = default;
+        // Attacked on the way, on a combat job: the fight comes first, on one's own mount too (off it first; not from
+        // the air: nothing follows there). A trip goes on under attack only when it's to the enemy that attacks: the
+        // game mounts and teleports nobody in combat, and walking on with something attached only drags it along.
         if (snap.InCombat && snap.Fighter && !snap.Flying && !travel.AtPortal)
         {
             var back = StepRules.Decide(script!, snap, memory, now, options.LeaveOutSay, options.CombatJob);
             if (back.Enemy != null && back.Enemy.Id != p.Enemy?.Id && back.Kind is StepKind.Fight or StepKind.MountAction)
             {
-                var ownMount = snap.Mounted && !(script!.Mount is { } ridden && snap.Mount == ridden.Mount);
-                var rideOn = ownMount && back.Kind == StepKind.Fight && !EnemyRules.OfQuest(script!, snap, back.Enemy);
-                if (rideOn && rodeOnSince == default)
-                {
-                    rodeOnSince = now;
-                    Note($"attacked on the way by {back.Enemy.Name} ({back.Enemy.BaseId}), not one of the quest's kinds: riding on");
-                }
-                if (!rideOn || now - rodeOnSince > RideOnFor)
-                {
-                    Note($"attacked on the way{(rideOn ? $" for over {RideOnFor.TotalSeconds:0} seconds" : "")}: {back}");
-                    NoteEnemies(snap);
-                    travel.Cancel();
-                    lastPlan = back.ToString();
-                    Approach(back, snap);
-                    return;
-                }
+                Note($"attacked on the way: {back}");
+                NoteEnemies(snap);
+                travel.Cancel();
+                lastPlan = back.ToString();
+                Approach(back, snap);
+                return;
+            }
+            var ridingQuest = script!.Mount is { } qm && snap.Mounted && snap.Mount == qm.Mount;
+            var toAttacker = p.Enemy != null && snap.Hostiles.Any(e => e.Id == p.Enemy.Id && e.AttacksMe);
+            if (!toAttacker && StepRules.AttackedOnCombatJob(snap, ridingQuest))
+            {
+                Note($"attacked on the way to {Describe(p)}: the trip stops ({back})");
+                NoteEnemies(snap);
+                travel.Cancel();
+                phase = Phase.Decide;
+                lastPlan = "";
+                return;
             }
         }
         if (p.Kind != StepKind.Go && (p.Target != null || p.Enemy != null) && !travel.AtPortal && snap.Territory == (p.Territory != 0 ? p.Territory : snap.Territory)
@@ -740,7 +734,7 @@ internal sealed unsafe class QuestStepper
         if (travel.Current == QuestTravel.State.Failed)
         {
             // An enemy that can't be got to is given up on (the next one, or the player after two); one that attacks
-            // is left for now, and the step goes on.
+            // is left for now (the rules wait while it attacks).
             if (p.Enemy != null)
             {
                 if (snap.Hostiles.Any(e => e.Id == p.Enemy.Id && e.AttacksMe)) CantHit(p.Enemy.Id, p.Enemy.Name, $"couldn't get to it ({travel.Failure})", now);
@@ -1226,7 +1220,7 @@ internal sealed unsafe class QuestStepper
                 memory.Striking = 0;
             }
             EndFight(EnemyRules.AttackedBeyondReach(snap, memory)
-                ? "what still attacks can't be reached or hurt for now; the step goes on meanwhile"
+                ? "what still attacks can't be reached or hurt for now; waiting for its next try"
                 : "none of the quest's enemies is left in view, and nothing attacks");
             return;
         }
@@ -1410,8 +1404,8 @@ internal sealed unsafe class QuestStepper
     }
 
     /// <summary>
-    /// An enemy that attacks but couldn't be reached or hurt: left for a while, during which the step goes on by the
-    /// last calm look (<see cref="StepRules.Decide"/>), then tried again; after <see cref="CantHitTries"/> tries it's
+    /// An enemy that attacks but couldn't be reached or hurt: left for a while, during which the rules start no trip and
+    /// no other fight (<see cref="StepRules.Decide"/>: a bounded wait), then tried again; after <see cref="CantHitTries"/> tries it's
     /// left for good. Not a fight given up: nothing here asks the player (a run that asks stops, and it's attacked).
     /// </summary>
     private void CantHit(ulong id, string name, string why, DateTime now)
@@ -1420,9 +1414,9 @@ internal sealed unsafe class QuestStepper
         cantHitRounds[id] = round;
         memory.CantHit.Add(id);
         cantHitUntil[id] = round >= CantHitTries ? DateTime.MaxValue : now + CantHitFor;
-        Note($"[!] {name} attacks but couldn't be fought: {why} (try {round} of {CantHitTries}); the step goes on meanwhile, "
+        Note($"[!] {name} attacks but couldn't be fought: {why} (try {round} of {CantHitTries}); nothing else is started while it attacks, "
              + (round >= CantHitTries ? "and it's left for good" : $"and it's tried again in {CantHitFor.TotalSeconds:0} seconds"));
-        Log($"Couldn't fight back against {name} ({why}); carrying on with the step.", true);
+        Log($"Couldn't fight back against {name} ({why}); trying again shortly.", true);
     }
 
     /// <summary>Enemies that attacked but couldn't be fought come up for another try once their time is over.</summary>

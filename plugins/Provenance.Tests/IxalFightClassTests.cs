@@ -197,7 +197,7 @@ public class IxalFightClassTests
         Assert.Equal(StepKind.Talk, remembered.Kind);
         Assert.StartsWith("on the way while attacked", remembered.What);
         Assert.Equal(Crp, remembered.Job);
-        // Nothing read: on to the marked place.
+        // Nothing read: on to the marked place (a crafter can't fight back).
         var unread = Decide(q, Snap(q, 2, Shroud, new Vector3(20, -52, 443), Crp, new[] { boar }, markers: new[] { HildeyerdMarker }, items: HasCrate, combat: true, read: false));
         Assert.Equal(StepKind.Go, unread.Kind);
         Assert.StartsWith("carry on while attacked", unread.What);
