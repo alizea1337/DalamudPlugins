@@ -11,13 +11,16 @@ namespace Provenance.Tests;
 /// <summary>
 /// The rules of the source tree, read from the files themselves: a core (<c>src/Core</c>) and the modules
 /// (<c>src/Modules/Orders|Cosmic|Tribes|Deliveries</c>). Modules never reference each other, the core never
-/// references a module, and the <c>Logic</c> folders stay free of Dalamud. Only <c>Plugin.cs</c>,
-/// <c>Services.cs</c> and <c>Configuration.cs</c> in the root may know everything.
+/// references a module, neither holds the plugin itself (they get the core object, <c>CoreContext</c>), and the
+/// <c>Logic</c> folders stay free of Dalamud. Only <c>Plugin.cs</c>, <c>Services.cs</c> and
+/// <c>Configuration.cs</c> in the root may know everything.
 /// <para>
-/// The check looks at namespaces (using lines and qualified names such as <c>Tribes.Run.X</c>) and at what is
-/// reached through the plugin object, never at bare type names. What still breaks a rule today is listed in
-/// <see cref="KnownExceptions"/>, one entry per file and thing referenced. The list can only shrink: a breach that
-/// isn't listed fails the test, and so does a listed one that no longer occurs.
+/// The check looks at namespaces (using lines and qualified names such as <c>Tribes.Run.X</c>), at the plugin type
+/// and what is reached through the plugin object, and at the two places a module's things can be reached without
+/// naming its namespace: its settings in the configuration (<c>Config.Cosmic</c>) and its data in the catalogue
+/// (<c>catalog.Cosmic()</c>). It never looks at bare type names. A breach that can't be removed yet is listed in
+/// <see cref="KnownExceptions"/>, one entry per file and thing referenced; the list is empty and can only shrink: a
+/// breach that isn't listed fails the test, and so does a listed one that no longer occurs.
 /// </para>
 /// </summary>
 public class ArchitectureTests
@@ -26,18 +29,15 @@ public class ArchitectureTests
     private sealed record Known(string File, string What, string Knot, string Why);
 
     // The knots of the restructuring brief were listed here; the connection points of stage 4 emptied the list.
-
-    private static readonly Known[] KnownExceptions =
-    {
-    };
+    private static readonly Known[] KnownExceptions = { };
 
     /// <summary>What the plugin object holds for each module: reaching one of these from elsewhere reaches that module.</summary>
     private static readonly (string Member, string Module)[] PluginMembers =
     {
-        ("Runs", "Orders"),
-        ("CosmicLoop", "Cosmic"), ("CosmicPlanner", "Cosmic"),
-        ("DeliveryLoop", "Deliveries"), ("DeliveryPlanning", "Deliveries"),
-        ("TribeLoop", "Tribes"), ("TribePlanning", "Tribes"),
+        ("Runs", "Orders"), ("Orders", "Orders"),
+        ("CosmicLoop", "Cosmic"), ("CosmicPlanner", "Cosmic"), ("Cosmic", "Cosmic"),
+        ("DeliveryLoop", "Deliveries"), ("DeliveryPlanning", "Deliveries"), ("Deliveries", "Deliveries"),
+        ("TribeLoop", "Tribes"), ("TribePlanning", "Tribes"), ("Tribes", "Tribes"),
     };
 
     /// <summary>The folders a module may have, each a namespace of its own.</summary>
@@ -64,7 +64,7 @@ public class ArchitectureTests
         var problems = new List<string>();
         if (unlisted.Count > 0)
             problems.Add("A rule of the source tree is broken (modules don't reference each other, the core references no module, "
-                         + "Logic folders use no game library):\n"
+                         + "neither holds the plugin, Logic folders use no game library):\n"
                          + string.Join("\n", unlisted.GroupBy(b => (b.File, b.What)).Select(g =>
                              $"  {g.Key.File} references {g.Key.What} (line {string.Join(", ", g.Select(b => b.Line).Distinct().Take(8))}): {g.First().Text}")));
         if (gone.Count > 0)
@@ -125,8 +125,25 @@ public class ArchitectureTests
     [InlineData("Core/UI/A.cs", "class A { bool b = Modules.Deliveries.Game.Deliveries.Loaded; }", "Modules.Deliveries")]
     [InlineData("Core/UI/A.cs", "class A { int n = registry.Modules.Count; }", "")]
     // Reaching another module through the plugin object.
-    [InlineData("Modules/Tribes/Run/A.cs", "class A { bool b = plugin.CosmicLoop.Active || Plugin.Runs.Active || plugin.TribeLoop.Active; }", "plugin.CosmicLoop|plugin.Runs")]
+    [InlineData("Modules/Tribes/Run/A.cs", "class A { bool b = plugin.CosmicLoop.Active || Plugin.Runs.Active || plugin.TribeLoop.Active; }", "Plugin|plugin.CosmicLoop|plugin.Runs")]
+    [InlineData("Modules/Tribes/Run/A.cs", "class A { bool b = plugin.Cosmic.Loop.Active || plugin.Tribes.Loop.Active; }", "plugin.Cosmic")]
     [InlineData("Core/Workers/A.cs", "class A { bool b = this.plugin.TribeLoop.Active; object p = plugin.Plans; }", "plugin.TribeLoop")]
+    // Neither the core nor a module holds the plugin: they get the core object.
+    [InlineData("Modules/Tribes/Run/A.cs", "class A { A(Plugin plugin) { } }", "Plugin")]
+    [InlineData("Core/Workers/A.cs", "class A { private readonly Plugin owner; }", "Plugin")]
+    [InlineData("Core/Data/A.cs", "class A { string v = Plugin.Version; }", "Plugin")]
+    [InlineData("Core/UI/A.cs", "class A { object o = (Plugin)x; object l = new List<Plugin>(); object t = typeof(Plugin); }", "Plugin")]
+    // Something merely called Plugin, another library's namespace, a comment and a text are no reference.
+    [InlineData("Core/Logic/Run/A.cs", "record S(string Plugin, int N);\nclass A { string n = s.Plugin; } // Plugin.cs lists them", "")]
+    [InlineData("Core/Game/A.cs", "using Dalamud.Plugin;\nusing Dalamud.Plugin.Services;\nclass A { string s = \"Plugin plugin\"; IDalamudPluginInterface i; OtherPlugins o; }", "")]
+    // A module's settings, reached through the configuration.
+    [InlineData("Core/UI/A.cs", "class A { bool b = core.Config.Cosmic.Classes.Count > 0; }", "Config.Cosmic")]
+    [InlineData("Core/Data/A.cs", "class A { int n = config().Favourites.Count + config().Stock.Count; }", "Config.Favourites")]
+    [InlineData("Modules/Orders/UI/A.cs", "class A { bool b = Context.Config.Tribes.Seen; int n = Config.Favourites.Count; }", "Config.Tribes")]
+    [InlineData("Modules/Cosmic/UI/A.cs", "class A { bool b = Config.Cosmic.Classes.Count > 0 && core.Config.Order.IsEmpty && core.Config.Crafting.Hq; }", "")]
+    // A module's game data, reached through the catalogue.
+    [InlineData("Modules/Tribes/Run/A.cs", "class A { object d = core.Plans.Catalog?.Cosmic(); object t = catalog.Tribes(); }", "Catalog.Cosmic")]
+    [InlineData("Core/Data/A.cs", "class A { object d = catalog.Deliveries; object r = catalog.CosmicRecipe(1); }", "Catalog.Deliveries")]
     // Logic folders use no game library.
     [InlineData("Core/Logic/Fishing/A.cs", "using Dalamud.Game;\nclass A { }", "Dalamud")]
     [InlineData("Modules/Cosmic/Logic/A.cs", "class A { object o = Lumina.Excel.Sheets.Item.Empty; }", "Lumina")]
@@ -137,7 +154,8 @@ public class ArchitectureTests
     {
         var modules = new[] { "Orders", "Cosmic", "Tribes", "Deliveries" };
         var rootTypes = new Dictionary<string, IReadOnlyCollection<string>> { ["Cosmic"] = new[] { "CosmicSettings" } };
-        var found = BreachesIn(file, source, modules, rootTypes).Select(b => b.What).Distinct().OrderBy(w => w, StringComparer.Ordinal);
+        var settings = new Dictionary<string, string> { ["Favourites"] = "Orders", ["Cosmic"] = "Cosmic", ["Deliveries"] = "Deliveries", ["Tribes"] = "Tribes" };
+        var found = BreachesIn(file, source, modules, rootTypes, settings).Select(b => b.What).Distinct().OrderBy(w => w, StringComparer.Ordinal);
         Assert.Equal(expected, string.Join("|", found));
     }
 
@@ -152,14 +170,45 @@ public class ArchitectureTests
             .SelectMany(f => Regex.Matches(CodeOnly(File.ReadAllText(f)), @"\b(?:class|struct|interface|enum|record)\s+(?:(?:struct|class)\s+)?([A-Za-z_]\w*)")
                 .Select(x => x.Groups[1].Value))
             .Distinct().ToList());
+        var settings = ModuleSettings(File.ReadAllText(Path.Combine(src, "Configuration.cs")), modules);
         var all = new List<Breach>();
         foreach (var path in Directory.EnumerateFiles(src, "*.cs", SearchOption.AllDirectories).OrderBy(p => p, StringComparer.Ordinal))
-            all.AddRange(BreachesIn(Path.GetRelativePath(src, path).Replace('\\', '/'), File.ReadAllText(path), modules, rootTypes));
+            all.AddRange(BreachesIn(Path.GetRelativePath(src, path).Replace('\\', '/'), File.ReadAllText(path), modules, rootTypes, settings));
         return all;
     }
 
+    /// <summary>
+    /// The settings each module owns: the properties of the configuration whose type comes from that module
+    /// (<c>public Modules.Cosmic.CosmicSettings Cosmic</c>), by name.
+    /// </summary>
+    private static Dictionary<string, string> ModuleSettings(string configuration, IReadOnlyList<string> modules)
+    {
+        var owned = new Dictionary<string, string>();
+        foreach (Match m in Regex.Matches(CodeOnly(configuration), @"\bpublic\s+([\w.<>,\s]+?)\s+([A-Za-z_]\w*)\s*\{\s*get\s*;"))
+            if (Regex.Match(m.Groups[1].Value, @"\bModules\s*\.\s*([A-Za-z_]\w*)") is { Success: true } type && modules.Contains(type.Groups[1].Value))
+                owned[m.Groups[2].Value] = type.Groups[1].Value;
+        return owned;
+    }
+
+    [Fact]
+    public void The_check_knows_the_settings_of_the_modules()
+    {
+        var src = SourceFolder();
+        var modules = Directory.GetDirectories(Path.Combine(src, "Modules")).Select(d => Path.GetFileName(d)!).ToArray();
+        var settings = ModuleSettings(File.ReadAllText(Path.Combine(src, "Configuration.cs")), modules);
+        Assert.Equal("Cosmic", settings.GetValueOrDefault("Cosmic"));
+        Assert.Equal("Deliveries", settings.GetValueOrDefault("Deliveries"));
+        Assert.Equal("Tribes", settings.GetValueOrDefault("Tribes"));
+        Assert.Equal("Orders", settings.GetValueOrDefault("Favourites"));
+        // The core's own settings are nobody's.
+        Assert.False(settings.ContainsKey("Order"));
+        Assert.False(settings.ContainsKey("Crafting"));
+    }
+
     /// <summary>The rules one file breaks. <paramref name="file"/> is its path below <c>src</c>, with forward slashes.</summary>
-    private static List<Breach> BreachesIn(string file, string source, IReadOnlyList<string> modules, IReadOnlyDictionary<string, IReadOnlyCollection<string>> rootTypes)
+    /// <param name="settings">The configuration's properties that are a module's settings, with the module (<see cref="ModuleSettings"/>).</param>
+    private static List<Breach> BreachesIn(string file, string source, IReadOnlyList<string> modules, IReadOnlyDictionary<string, IReadOnlyCollection<string>> rootTypes,
+        IReadOnlyDictionary<string, string> settings)
     {
         var found = new List<Breach>();
         var parts = file.Split('/');
@@ -199,6 +248,23 @@ public class ArchitectureTests
             var member = m.Groups[1].Value;
             var module = PluginMembers.First(p => p.Member == member).Module;
             if (inCore || module != own) Add("plugin." + member, m.Index);
+        }
+        // The plugin itself: as a type (a field, a parameter, a cast, a type argument) or by a static member. The core and
+        // the modules get the core object instead, which leads to no module.
+        foreach (Match m in Regex.Matches(code, notInAName + @"Plugin(?:\s+[A-Za-z_@]|\s*\.)|[(<]\s*Plugin\s*[)>]|\bnew\s+Plugin\b"))
+            Add("Plugin", m.Index);
+        // A module's settings in the configuration: Config.Cosmic, core.Config.Tribes, config().Deliveries ...
+        if (settings.Count > 0)
+            foreach (Match m in Regex.Matches(code, @"\b[Cc]onfig(?:\s*\(\s*\))?" + dot + "(" + string.Join("|", settings.Keys.Select(Regex.Escape)) + @")\b"))
+            {
+                var member = m.Groups[1].Value;
+                if (inCore || settings[member] != own) Add("Config." + member, m.Index);
+            }
+        // A module's game data in the catalogue: catalog.Cosmic(), Plans.Catalog?.Tribes() ...
+        foreach (Match m in Regex.Matches(code, @"\b[Cc]atalog\s*\??" + dot + "(" + string.Join("|", modules.Select(Regex.Escape)) + @")\b"))
+        {
+            var module = m.Groups[1].Value;
+            if (inCore || module != own) Add("Catalog." + module, m.Index);
         }
         // Logic folders: no game library, by using line or by full name.
         if (parts.Contains("Logic"))

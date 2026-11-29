@@ -9,11 +9,8 @@ using Provenance.Core.Game;
 using Provenance.Core.UI;
 using Provenance.Core.UI.Pages;
 using Provenance.Core.UI.Theme;
-using Provenance.Modules.Cosmic.UI;
-using Provenance.Modules.Deliveries.UI;
 using Provenance.Modules.Orders.Run;
 using Provenance.Modules.Orders.UI;
-using Provenance.Modules.Tribes.UI;
 
 namespace Provenance;
 
@@ -28,36 +25,29 @@ public sealed class Plugin : IDalamudPlugin
     internal Configuration Config { get; }
     internal PlanService Plans { get; }
     internal Raphael Raphael { get; } = new();
-    /// <summary>What the modules get instead of the plugin: the settings, the plan, the activities, the window.</summary>
+    /// <summary>
+    /// What the core's own classes and the modules get instead of the plugin: the settings, the plan, the activities,
+    /// the window, and what the modules registered.
+    /// </summary>
     internal Core.CoreContext Context { get; }
-    // The modules, in the order their activities tick. Only this file knows them by name.
+    // The modules, in the order their activities tick. Only this file knows them by name: each owns its run or
+    // loop, its plan and its pages, and plugs into the core through Context.Add.
     internal Modules.Orders.OrdersModule Orders { get; }
     internal Modules.Cosmic.CosmicModule Cosmic { get; }
     internal Modules.Deliveries.DeliveriesModule Deliveries { get; }
     internal Modules.Tribes.TribesModule Tribes { get; }
-    /// <summary>The Cosmic Exploration plan: per ticked crafter, the missions it reliably golds.</summary>
-    internal Modules.Cosmic.Data.CosmicPlanner CosmicPlanner => Cosmic.Planner;
-    /// <summary>The Cosmic Exploration mission loop.</summary>
-    internal Modules.Cosmic.Run.CosmicRun CosmicLoop => Cosmic.Loop;
-    /// <summary>The custom-delivery run.</summary>
-    internal Modules.Deliveries.Run.DeliveryRun DeliveryLoop => Deliveries.Loop;
-    /// <summary>The week's custom-delivery plan (for the page and the run).</summary>
-    internal Modules.Deliveries.Data.DeliveryPlanning DeliveryPlanning => Deliveries.Planning;
-    /// <summary>The allied society run (Tribes).</summary>
-    internal Modules.Tribes.Run.TribeRun TribeLoop => Tribes.Loop;
-    /// <summary>The day's allied society plan (for the pages and the run).</summary>
-    internal Modules.Tribes.Data.TribePlanning TribePlanning => Tribes.Planning;
-    internal RunEngine Runs => Orders.Runs;
+    /// <summary>The order run (the commands start, pause and stop it).</summary>
+    private RunEngine Runs => Orders.Runs;
     /// <summary>
-    /// The rod-fishing session runner with its fishing hooks: one for the plugin, handed to the order run's fisher and
-    /// to the Cosmic loop's fisher missions (only one activity is under way at a time).
+    /// The rod-fishing session runner with its fishing hooks: one for the plugin, shared through the core object by the
+    /// order run's fisher and the Cosmic loop's fisher missions (only one activity is under way at a time).
     /// </summary>
     private readonly Core.Game.Fishing.Angler angler;
     /// <summary>The order run and the three loops as one: only one is under way at a time.</summary>
     internal Core.Logic.Run.ActivityHost Activities { get; } = new();
     private readonly Core.Workers.Guard guard;
     /// <summary>Trying out the trip to the crafting spot (Settings), outside a run.</summary>
-    internal Core.Workers.CraftingSpotTest SpotTest => Context.SpotTest;
+    private Core.Workers.CraftingSpotTest SpotTest => Context.SpotTest;
     internal MainWindow Main { get; }
     /// <summary>The entry in the server info bar that opens and closes the window.</summary>
     private ServerBar? serverBar;
@@ -324,9 +314,6 @@ public sealed class Plugin : IDalamudPlugin
             Services.Log.Error(e, "Framework tick failed");
         }
     }
-
-    /// <summary>Saves the settings and rebuilds the plan; pages call this after any change.</summary>
-    internal void Changed() => Context.Changed();
 
     public void Dispose()
     {

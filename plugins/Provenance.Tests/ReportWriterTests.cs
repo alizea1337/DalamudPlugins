@@ -65,6 +65,27 @@ public class ReportWriterTests
         Assert.Equal(new[] { "first", "b", "a", "c" }, ReportOrder.Of(added).Cast<Fake>().Select(s => s.Name));
     }
 
+    private sealed class Keeper(string line) : IReportSection
+    {
+        public int Order => 10;
+        public void Write(ReportWriter report) { }
+        public void WriteWithOrder(ReportWriter report) => report.Line(line);
+    }
+
+    [Fact]
+    public void AModuleMayAddLinesToTheSectionAboutTheOrderAndMostAddNone()
+    {
+        var report = new ReportWriter();
+        report.Part("The order", () =>
+        {
+            report.Section("Order \"Tools\"");
+            report.Line("- 2x Pickaxe (1234)");
+            foreach (var section in ReportOrder.Of(new IReportSection[] { new Fake("cosmic", 40), new Keeper("Favourite orders saved: 3") }))
+                section.WriteWithOrder(report);
+        });
+        Assert.Equal($"{Nl}## Order \"Tools\"{Nl}- 2x Pickaxe (1234){Nl}Favourite orders saved: 3{Nl}", report.ToString());
+    }
+
     [Fact]
     public void EachPartWritesIntoTheOneReportInOrder()
     {

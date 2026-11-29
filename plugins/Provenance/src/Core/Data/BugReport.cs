@@ -112,7 +112,8 @@ internal static class BugReport
             if (order.IsEmpty) Line("Empty.");
             foreach (var l in order.Lines.Where(l => l.Quantity > 0))
                 Line($"- {l.Quantity}x {Name(l.ItemId)} ({l.ItemId}){(l.Hq ? ", HQ" : "")}{(l.RecipeId != 0 ? $", recipe {l.RecipeId}" : "")}");
-            Line($"Favourite orders saved: {core.Config.Favourites.Count}");
+            // What a module keeps about orders (the favourites saved).
+            foreach (var section in core.ReportSections) section.WriteWithOrder(report);
         });
 
         Part("The plan", () =>

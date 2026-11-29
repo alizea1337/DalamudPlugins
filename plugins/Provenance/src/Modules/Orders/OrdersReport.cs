@@ -18,6 +18,8 @@ internal sealed class OrdersReport : IReportSection
 
     public int Order => 10;
 
+    public void WriteWithOrder(ReportWriter r) => r.Line($"Favourite orders saved: {core.Config.Favourites.Count}");
+
     public void Write(ReportWriter r)
     {
         var runs = module.Runs;

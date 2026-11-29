@@ -12,14 +12,14 @@ using Provenance.Core.Workers;
 namespace Provenance.Core;
 
 /// <summary>
-/// The core as the modules get it, instead of the whole plugin: the settings, the plan, the activities, the crafting
-/// solver, the fishing hooks, the window, and what the modules registered. Nothing in it leads to another module's
-/// own objects: a module only meets the others through the core's connection points (<see cref="IModule"/>).
+/// The core as its own classes and the modules get it, instead of the whole plugin: the settings, the plan, the
+/// activities, the crafting solver, the fishing hooks, the window, and what the modules registered. Nothing in it
+/// leads to another module's own objects: a module only meets the others through the core's connection points
+/// (<see cref="IModule"/>), as an activity, a plan section, a compact strip, a part of the bug report.
 /// <c>Plugin.cs</c> makes it, then the modules with it.
 /// </summary>
 internal sealed class CoreContext
 {
-    private readonly List<IModule> modules = new();
     private readonly List<IFrameObserver> observers = new();
     private readonly List<IReportSection> reportSections = new();
     private readonly List<ICompactView> compactViews = new();
@@ -69,13 +69,9 @@ internal sealed class CoreContext
         if (PlanPage is { } page) Main.Select(page);
     }
 
-    /// <summary>The modules, in the order their activities tick.</summary>
-    public IReadOnlyList<IModule> Modules => modules;
-
     /// <summary>Takes a module in: its activity joins the others (they tick in the order the modules were added).</summary>
     public void Add(IModule module)
     {
-        modules.Add(module);
         Activities.Add(module.Activity);
         if (module.Observer is { } observer) observers.Add(observer);
         if (module.ReportSection is { } section) reportSections.Add(section);

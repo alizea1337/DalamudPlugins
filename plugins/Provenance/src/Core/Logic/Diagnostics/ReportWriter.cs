@@ -48,6 +48,12 @@ public interface IReportSection
 
     /// <summary>Writes its sections, each in a <see cref="ReportWriter.Part"/> of its own.</summary>
     void Write(ReportWriter report);
+
+    /// <summary>
+    /// Lines it adds at the end of the core's own section about the order, within that section's part (how many
+    /// orders are saved as favourites). Nothing by default.
+    /// </summary>
+    void WriteWithOrder(ReportWriter report) { }
 }
 
 public static class ReportOrder
