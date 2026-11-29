@@ -1,6 +1,7 @@
 using Provenance.Core;
 using Provenance.Core.Data;
 using Provenance.Core.Game.Fishing;
+using Provenance.Core.Logic.Diagnostics;
 using Provenance.Core.Logic.Run;
 using Provenance.Modules.Cosmic.Data;
 using Provenance.Modules.Cosmic.Run;
@@ -14,6 +15,7 @@ internal sealed class CosmicModule : IModule
     {
         Planner = new CosmicPlanner(plugin);
         Loop = new CosmicRun(plugin, angler);
+        ReportSection = new CosmicReport(plugin);
     }
 
     /// <summary>The Cosmic Exploration plan: per ticked crafter, the missions it reliably golds.</summary>
@@ -29,4 +31,5 @@ internal sealed class CosmicModule : IModule
 
     public string Name => "Cosmic";
     public IActivity Activity => Loop;
+    public IReportSection ReportSection { get; }
 }

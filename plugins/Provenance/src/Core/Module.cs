@@ -1,3 +1,4 @@
+using Provenance.Core.Logic.Diagnostics;
 using Provenance.Core.Logic.Run;
 
 namespace Provenance.Core;
@@ -18,6 +19,9 @@ internal interface IModule
 
     /// <summary>Its look at the game every frame, whether or not its activity is under way. Null: it has none.</summary>
     IFrameObserver? Observer => null;
+
+    /// <summary>Its own part of the bug report. Null: it has none.</summary>
+    IReportSection? ReportSection => null;
 }
 
 /// <summary>

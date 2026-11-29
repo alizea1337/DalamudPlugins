@@ -1,5 +1,6 @@
 using Provenance.Core;
 using Provenance.Core.Game.Fishing;
+using Provenance.Core.Logic.Diagnostics;
 using Provenance.Core.Logic.Run;
 using Provenance.Modules.Orders.Run;
 
@@ -11,6 +12,7 @@ internal sealed class OrdersModule : IModule
     public OrdersModule(Plugin plugin, Angler angler)
     {
         Runs = new RunEngine(plugin, angler);
+        ReportSection = new OrdersReport(plugin);
     }
 
     /// <summary>The order run.</summary>
@@ -18,4 +20,5 @@ internal sealed class OrdersModule : IModule
 
     public string Name => "Orders";
     public IActivity Activity => Runs;
+    public IReportSection ReportSection { get; }
 }

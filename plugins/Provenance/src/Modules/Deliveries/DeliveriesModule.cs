@@ -1,5 +1,6 @@
 using Provenance.Core;
 using Provenance.Core.Data;
+using Provenance.Core.Logic.Diagnostics;
 using Provenance.Core.Logic.Run;
 using Provenance.Modules.Deliveries.Data;
 using Provenance.Modules.Deliveries.Run;
@@ -16,6 +17,7 @@ internal sealed class DeliveriesModule : IModule, IFrameObserver
         this.plugin = plugin;
         Planning = new DeliveryPlanning(plugin);
         Loop = new DeliveryRun(plugin);
+        ReportSection = new DeliveriesReport(plugin);
     }
 
     /// <summary>The week's custom-delivery plan (for the page and the run).</summary>
@@ -32,6 +34,7 @@ internal sealed class DeliveriesModule : IModule, IFrameObserver
     public string Name => "Deliveries";
     public IActivity Activity => Loop;
     public IFrameObserver Observer => this;
+    public IReportSection ReportSection { get; }
 
     /// <summary>Every frame: a client's delivery window, when open, is compared with the requests worked out for the week.</summary>
     public void Observe() => Game.Deliveries.Observe(plugin.Plans.Catalog?.Deliveries());

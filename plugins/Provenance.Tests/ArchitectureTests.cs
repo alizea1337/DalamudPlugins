@@ -28,7 +28,6 @@ public class ArchitectureTests
     // The knots are the ones of the restructuring brief; stage 4 (connection points) empties this list.
     private const string Knot4 = "4: the Plan page draws the Deliveries, Tribes and Cosmic sections itself";
     private const string Knot5 = "5: the main window knows the order run and the loops";
-    private const string Knot6 = "6: the bug report writes every module's section itself";
     private const string Knot13 = "13: PlanPage is one class across two modules (PlanPage.Cosmic.cs sits in Orders)";
     private const string KnotGo = "not in the brief: a module's page names another module's page to go to it";
 
@@ -56,16 +55,6 @@ public class ArchitectureTests
         new("Core/UI/MainWindow.cs", "plugin.DeliveryLoop", Knot5, "DeliveryCompact"),
         new("Core/UI/MainWindow.cs", "Modules.Tribes", Knot5, "TribeCompact: the Tribes page's buttons, the allowances left"),
         new("Core/UI/MainWindow.cs", "plugin.TribeLoop", Knot5, "TribeCompact"),
-
-        // Knot 6
-        new("Core/Data/BugReport.cs", "plugin.Runs", Knot6, "the Run, Gatherer, Fisher and Run log sections"),
-        new("Core/Data/BugReport.cs", "Modules.Deliveries", Knot6, "the Custom deliveries section reads the game's delivery state"),
-        new("Core/Data/BugReport.cs", "plugin.DeliveryLoop", Knot6, "the Custom deliveries section: the run's state and log"),
-        new("Core/Data/BugReport.cs", "Modules.Tribes", Knot6, "the Tribes sections read the game's society state and the quest watch"),
-        new("Core/Data/BugReport.cs", "plugin.TribeLoop", Knot6, "the Tribes run section: its state and log"),
-        new("Core/Data/BugReport.cs", "plugin.TribePlanning", Knot6, "the Tribes run section: the plan it would go by"),
-        new("Core/Data/BugReport.cs", "Modules.Cosmic", Knot6, "the Cosmic Exploration section reads the mission state, the research and the goal"),
-        new("Core/Data/BugReport.cs", "plugin.CosmicLoop", Knot6, "the Cosmic Exploration section: the loop's state and log"),
 
         // Found by this check
         new("Modules/Cosmic/UI/CosmicPage.cs", "Modules.Orders", KnotGo, "\"See the plan\" opens the Plan page (Go<PlanPage>)"),

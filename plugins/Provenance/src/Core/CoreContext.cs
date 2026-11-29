@@ -3,6 +3,7 @@ using System.Reflection;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
 using Provenance.Core.Game.Fishing;
+using Provenance.Core.Logic.Diagnostics;
 using Provenance.Core.Logic.Run;
 using Provenance.Core.UI;
 
@@ -18,6 +19,7 @@ internal sealed class CoreContext
 {
     private readonly List<IModule> modules = new();
     private readonly List<IFrameObserver> observers = new();
+    private readonly List<IReportSection> reportSections = new();
 
     public CoreContext(Configuration config, PlanService plans, Raphael raphael, ActivityHost activities, Angler angler)
     {
@@ -56,7 +58,11 @@ internal sealed class CoreContext
         modules.Add(module);
         Activities.Add(module.Activity);
         if (module.Observer is { } observer) observers.Add(observer);
+        if (module.ReportSection is { } section) reportSections.Add(section);
     }
+
+    /// <summary>The modules' parts of the bug report, in the order the report has them.</summary>
+    public IReadOnlyList<IReportSection> ReportSections => ReportOrder.Of(reportSections);
 
     /// <summary>Every frame: the modules' own looks at the game, in the order the modules were added.</summary>
     public void Observe()

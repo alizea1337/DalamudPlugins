@@ -1,5 +1,6 @@
 using Provenance.Core;
 using Provenance.Core.Data;
+using Provenance.Core.Logic.Diagnostics;
 using Provenance.Core.Logic.Run;
 using Provenance.Modules.Tribes.Data;
 using Provenance.Modules.Tribes.Run;
@@ -16,6 +17,7 @@ internal sealed class TribesModule : IModule, IFrameObserver
         this.plugin = plugin;
         Planning = new TribePlanning(plugin);
         Loop = new TribeRun(plugin);
+        ReportSection = new TribesReport(plugin);
     }
 
     /// <summary>The day's allied society plan (for the pages and the run).</summary>
@@ -33,6 +35,7 @@ internal sealed class TribesModule : IModule, IFrameObserver
     public string Name => "Tribes";
     public IActivity Activity => Loop;
     public IFrameObserver Observer => this;
+    public IReportSection ReportSection { get; }
 
     /// <summary>
     /// Every frame: a society giver's list of dailies, when open, is compared with the offers worked out for today;

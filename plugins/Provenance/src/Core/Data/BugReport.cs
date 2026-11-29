@@ -2,15 +2,14 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Character;
+using Provenance.Core.Logic.Diagnostics;
 using Provenance.Core.Logic.Planning;
-using Provenance.Modules.Tribes.Game;
 
 namespace Provenance.Core.Data;
 
@@ -37,20 +36,11 @@ internal static class BugReport
 
     public static string Build(Plugin plugin)
     {
-        var sb = new StringBuilder();
-        void Line(string text = "") => sb.AppendLine(text);
-        void Section(string title)
-        {
-            Line();
-            Line("## " + title);
-        }
-
+        var report = new ReportWriter();
+        void Line(string text = "") => report.Line(text);
+        void Section(string title) => report.Section(title);
         // Each part is written on its own: one that fails says so, and the rest of the report still comes.
-        void Part(string what, Action body)
-        {
-            try { body(); }
-            catch (Exception e) { Line($"({what} couldn't be written: {e.GetType().Name}: {e.Message})"); }
-        }
+        void Part(string what, Action body) => report.Part(what, body);
 
         var catalog = plugin.Plans.Catalog;
         string Name(uint id) => catalog?.ItemName(id) ?? "item " + id;
@@ -149,152 +139,9 @@ internal static class BugReport
             Line($"Estimate: {Logic.Estimating.Estimator.Describe(plugin.Plans.Estimate.Total)}");
         });
 
-        // ---------------------------------------------------------------- the run
-        var runs = plugin.Runs;
-        Part("The run", () =>
-        {
-            Section("Run");
-            foreach (var l in runs.Describe()) Line(l);
-            // The crafting-spot test (Settings) makes its own trip, outside the order run: while it's under way, and how the last one ended.
-            var test = plugin.SpotTest;
-            if (test.Running || test.Status.Length > 0)
-                Line($"trip: crafting-spot test {(test.Running ? "under way" : "ended")}: {test.Status}{(test.Failed ? " (failed)" : "")}");
-        });
-        Part("The gatherer", () =>
-        {
-            Section("Gatherer");
-            foreach (var l in runs.Gather.Describe()) Line(l);
-        });
-        Part("The fisher", () =>
-        {
-            Section("Fisher");
-            foreach (var l in runs.Fish.Describe()) Line(l);
-        });
-        Part("The run log", () =>
-        {
-            Section("Run log (newest first)");
-            if (runs.Log.Count == 0) Line("Empty.");
-            foreach (var e in runs.Log.Take(40)) Line($"{e.Time:HH:mm:ss} {(e.Problem ? "[!] " : "")}{e.Text}");
-        });
-
-        // ---------------------------------------------------------------- Custom deliveries
-        Part("Custom deliveries", () =>
-        {
-            if (catalog?.Part<Modules.Deliveries.Data.DeliveryData>() is { Clients.Count: > 0 } deliveries)
-            {
-                Section("Custom deliveries");
-                Line($"Data from the game: {(Modules.Deliveries.Game.Deliveries.Loaded ? "yes" : "no")}, seed {Modules.Deliveries.Game.Deliveries.Seed}, bonus row {Modules.Deliveries.Game.Deliveries.GuaranteeRow(deliveries.GuaranteeRows)} of {deliveries.GuaranteeRows}, "
-                     + $"week {Modules.Deliveries.Game.Deliveries.WeekNumber}, {Modules.Deliveries.Game.Deliveries.Remaining} of {Modules.Deliveries.Game.Deliveries.WeeklyAllowance} left, resets {Modules.Deliveries.Game.Deliveries.NextReset:yyyy-MM-dd HH:mm}");
-                foreach (var client in deliveries.Clients)
-                {
-                    var w = Modules.Deliveries.Game.Deliveries.Week(deliveries, client);
-                    var checkedText = Modules.Deliveries.Game.Deliveries.Matches(client.Id) switch { true => "matches the game", false => "DIFFERS from the game", _ => "not checked" };
-                    Line($"{client.Id} {client.Name}: unlocked {Modules.Deliveries.Game.Deliveries.QuestDone(client.UnlockQuest)}, level {w.Rank}, satisfaction {w.Satisfaction}/{w.Required}, used {w.Used}/{client.PerWeek}, "
-                         + $"requests [{string.Join(", ", w.Requests.Select(r => r == null ? "-" : $"{r.Item.ItemId}{(r.Bonus ? " bonus" : "")}"))}], {checkedText}");
-                }
-            }
-
-            if (catalog?.Part<Modules.Deliveries.Data.DeliveryData>() is { Clients.Count: > 0 })
-            {
-                var d = plugin.Config.Deliveries;
-                Line($"Settings: goal {d.Goal?.ToString() ?? "automatic"}, left out [{string.Join(",", d.LeftOut)}], prefer craft/gather {d.PreferCraftGather}, "
-                     + $"anyway {d.DeliverAnywayWhileRanking}, pause for cutscenes {d.PauseForCutscenes}, consumables {d.UseConsumables}");
-                Line($"Run: {(plugin.DeliveryLoop.Active ? "running" : "idle")}, {plugin.DeliveryLoop.Status}; delivered {plugin.DeliveryLoop.Delivered}, planned {plugin.DeliveryLoop.Planned}");
-                foreach (var e in plugin.DeliveryLoop.Lines.Reverse().Take(25)) Line($"{e.At:HH:mm:ss} {(e.Problem ? "[!] " : "")}{e.Text}");
-            }
-        });
-
-        // ---------------------------------------------------------------- Allied societies (Tribes)
-        if (catalog?.Part<Modules.Tribes.Data.TribeCatalog>().Tribes is { Tribes.Count: > 0 } tribes)
-        {
-            Part("Tribes", () =>
-            {
-                Section("Tribes");
-                var ready = Modules.Tribes.Game.Tribes.Ready;
-                Line($"State from the game: {(ready ? "yes" : "no")}, seed {Modules.Tribes.Game.Tribes.Seed}, {Modules.Tribes.Game.Tribes.AllowancesLeft} of {Modules.Tribes.Game.Tribes.DailyAllowance} allowances left, "
-                     + $"day {Modules.Tribes.Game.Tribes.DayNumber}, resets {Modules.Tribes.Game.Tribes.NextReset:yyyy-MM-dd HH:mm}");
-                var t = plugin.Config.Tribes;
-                Line($"Settings: goal {t.Goal?.ToString() ?? "automatic"}, left out [{string.Join(",", t.LeftOut)}], pause for cutscenes {t.PauseForCutscenes}, leave out /say {t.LeaveOutSay}, hand in losing tomestones {t.HandInLosingTomestones}");
-                if (ready)
-                {
-                    var accepted = Modules.Tribes.Game.Tribes.Accepted(tribes);
-                    var slots = Modules.Tribes.Game.Tribes.DailySlots();
-                    Line($"Today's slots: [{string.Join(", ", slots.Select(x => $"{x.Row - 0x10000}{(x.Done ? " done" : "")}"))}]");
-                    foreach (var a in accepted)
-                        Line($"In the journal: {a.Quest.Number} \"{a.Quest.Name}\" ({a.Quest.Kind}), step {a.Sequence}, taken as {ClassJobs.Abbreviation(a.AcceptClassJob)}{(a.Leftover ? ", LEFT OVER from before the reset" : "")}");
-                    foreach (var society in tribes.Tribes)
-                    {
-                        var day = Modules.Tribes.Game.Tribes.Today(tribes, society, accepted, slots);
-                        if (!day.Unlocked)
-                        {
-                            Line($"{society.Id} {society.Name}: locked");
-                            continue;
-                        }
-                        Line($"{society.Id} {society.Name}: rank {day.Rank}{(day.RankedUpToday ? " (ranked up today)" : "")}, reputation {day.Value}/{day.Needed}{(day.BarFull ? ", bar full" : "")}{(day.Allied ? ", allied" : "")}, taken today {day.Taken}");
-                        foreach (var g in day.Givers.Where(g => g.Offers.Count > 0))
-                        {
-                            var check = Modules.Tribes.Game.Tribes.Matches(g.Giver.NpcId) switch { true => "matches the game", false => "DIFFERS from the game", _ => "not checked" };
-                            Line($"  giver {g.Giver.NpcId}: offers [{string.Join(", ", g.Offers.Select(o => $"{o.Quest.Number} {o.State}{(o.AcceptedAs != 0 ? " " + ClassJobs.Abbreviation(o.AcceptedAs) : "")}"))}], taken {g.Taken}, {check}");
-                        }
-                    }
-                }
-            });
-
-            Part("The Tribes run", () =>
-            {
-                // The run: its state, the plan it goes by (or would), the stepper, and its log.
-                Section("Tribes run");
-                var ready = Modules.Tribes.Game.Tribes.Ready;
-                var loop = plugin.TribeLoop;
-                foreach (var l in loop.Describe()) Line(l);
-                var tribePlan = loop.Active ? loop.Plan : ready ? plugin.TribePlanning.Build() : Modules.Tribes.Logic.TribePlan.Empty;
-                Line($"Plan{(loop.Active ? "" : " (if started now)")}: goal {tribePlan.Goal}, {tribePlan.Allowances} allowances, {tribePlan.ToAccept} to accept, {tribePlan.Count} in all"
-                     + (tribePlan.Blocked != null ? $"; no new dailies: {tribePlan.Blocked}" : ""));
-                foreach (var v in tribePlan.Visits)
-                    Line($"- {v.Tribe.Name}, giver {v.Giver.NpcId}, as {ClassJobs.Abbreviation(v.ClassJob)}: "
-                         + string.Join("; ", v.Quests.Select(q => $"{q.Quest.Number}{(q.Accepted ? $" in the journal as {ClassJobs.Abbreviation(q.ClassJob)}" : "")}{(q.Leftover ? " (left over)" : "")}"
-                                                                  + (q.Crystals.Count > 0 ? $", crystals {string.Join("+", q.Crystals.Select(c => $"{c.Amount}x{c.ItemId}"))}" : ""))));
-                foreach (var l in tribePlan.LeftOut) Line($"  left out {l.Quest.Number} ({l.Tribe.Name}): {l.Reason}");
-                foreach (var n in tribePlan.Notices) Line($"  notice {n.Tribe.Name}: {n.Text}");
-                foreach (var e in loop.Lines.Reverse().Take(25)) Line($"{e.At:HH:mm:ss} {(e.Problem ? "[!] " : "")}{e.Text}");
-            });
-
-            Part("The society quests' enemies", () =>
-            {
-                // The society quests in the journal that fight: their enemy data, and the mobs around with what the
-                // run's enemy filter makes of each, as the hand watch saw them at its last look (half a second old at
-                // most while it's on; "nothing seen yet" otherwise). Nothing is asked of a quest's script from here:
-                // the report is written from the window's draw. A report made next to them shows whether the filter holds.
-                var lines = QuestWatch.DescribeEnemies();
-                if (lines.Count == 0) return;
-                Section("Quest enemies (allied society quests in the journal)");
-                foreach (var l in lines) Line(l);
-            });
-        }
-
-        // ---------------------------------------------------------------- Cosmic Exploration
-        Part("Cosmic Exploration", () =>
-        {
-            var cosmic = plugin.Config.Cosmic;
-            if (cosmic.Classes.Count > 0 || plugin.CosmicLoop.Lines.Count > 0)
-            {
-                Section("Cosmic Exploration");
-                Line($"Planet {(cosmic.Planet < 0 ? "where you are" : ((Modules.Cosmic.Logic.Planet)cosmic.Planet).ToString())} (on {Modules.Cosmic.Game.Cosmic.CurrentPlanet?.ToString() ?? "none"}), "
-                     + $"classes {string.Join("/", cosmic.Classes.Select(Logic.Character.ClassJobs.Abbreviation))}, goal {cosmic.Goal} {(cosmic.Goal == Modules.Cosmic.CosmicGoal.Cosmocredits ? cosmic.CreditsTarget.ToString() : "")}, "
-                     + $"time limit {cosmic.TimeLimitMinutes} min, extras {cosmic.Extras}, shopping {cosmic.Shopping.Count}, consumables {cosmic.UseConsumables}, missions learned {cosmic.Records.Count}");
-                Line($"Loop: {(plugin.CosmicLoop.Active ? "running" : "idle")}, {plugin.CosmicLoop.Status}; mission under way {Modules.Cosmic.Game.Cosmic.ActiveMission}, score {Modules.Cosmic.Game.Cosmic.Score}, rank {Modules.Cosmic.Game.Cosmic.Rank}");
-                if (Modules.Cosmic.Game.Cosmic.ActiveMission is var under and not 0 && plugin.Plans.Catalog?.Part<Modules.Cosmic.Data.CosmicData>().Mission(under) is { IsGatherMission: true } gm)
-                    Line($"Gatherer mission {gm.Id}: {gm.Goal}, gold {gm.Gold}, time left {Modules.Cosmic.Game.Cosmic.GameSecondsLeft(gm.TimeLimitSeconds)?.ToString("0") ?? "?"} s by the game's timer, "
-                         + $"collected {Modules.Cosmic.Game.Cosmic.Collected.Total}/{Modules.Cosmic.Game.Cosmic.Collected.Individual}");
-                foreach (var l in plugin.CosmicLoop.DescribeGathering()) Line(l);
-                // Each class's cosmic tool and class score, for the tool and score goals.
-                if (Modules.Cosmic.Game.CosmicResearch.Loaded)
-                    for (uint job = 8; job <= 18; job++)
-                        if (Modules.Cosmic.Game.CosmicResearch.Tool(job) is { } t)
-                            Line($"Class {job}: tool stage {t.Held} (open up to {t.Unlocked}), research [{string.Join(",", t.Current)}], score {Modules.Cosmic.Game.CosmicResearch.Score(job)}, weight {cosmic.Weight(job)}");
-                foreach (var e in plugin.CosmicLoop.Lines.Reverse().Take(25)) Line($"{e.At:HH:mm:ss} {(e.Problem ? "[!] " : "")}{e.Text}");
-            }
-        });
+        // ---------------------------------------------------------------- the modules
+        // Each module writes its own part: the order run, the custom deliveries, the allied societies, Cosmic Exploration.
+        foreach (var section in plugin.Context.ReportSections) section.Write(report);
 
         Part("The debug log", () =>
         {
@@ -340,7 +187,7 @@ internal static class BugReport
             // The ones a run pauses or steps aside for: as last looked at (about once a second), and whether Provenance is in their stop lists.
             Line(OtherPlugins.Describe(plugin.Config.Security.PauseOtherPlugins));
         });
-        return sb.ToString();
+        return report.ToString();
     }
 
     /// <summary>
