@@ -151,3 +151,10 @@ internal sealed class DeliveryData
         Clients = clients;
     }
 }
+
+/// <summary>The custom deliveries' data as the Deliveries module asks a catalogue for it.</summary>
+internal static class DeliveryCatalogAccess
+{
+    /// <summary>Custom deliveries: clients, requests per level, rewards, the bonus rotation, as read with this catalogue.</summary>
+    public static DeliveryData Deliveries(this Core.Data.GameCatalog catalog) => catalog.Part<DeliveryData>();
+}

@@ -70,7 +70,7 @@ internal sealed unsafe class DeliveriesPage : Page
                 Tooltip: "Pauses after the item being crafted, otherwise right away. Resume plans again from what's in your bags.");
     }
 
-    private DeliveryData? Data => Plans.Catalog?.Deliveries;
+    private DeliveryData? Data => Plans.Catalog?.Deliveries();
 
     public override void Draw()
     {

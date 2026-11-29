@@ -139,7 +139,7 @@ internal sealed unsafe class DeliveryRun : IActivity
         if (OtherPlugins.StartBlocker(lookFirst: true) is { } inTheWay) return inTheWay;
         if (!Services.ClientState.IsLoggedIn || Services.Objects.LocalPlayer == null) return "Log in first.";
         if (!Vnav.Available) return "vnavmesh isn't loaded; it walks to the clients, the vendors and the nodes.";
-        if (Catalog?.Deliveries is not { Clients.Count: > 0 }) return "Still reading the game data.";
+        if (Catalog?.Deliveries() is not { Clients.Count: > 0 }) return "Still reading the game data.";
         if (!Deliver.Loaded) return "The game hasn't sent your delivery data yet: open its client list once (Timers, then Custom Deliveries).";
         if (Deliver.Remaining == 0) return "No deliveries left this week.";
         if (Raphael.ExecutablePath() == null) return "Provenance's crafting solver (raphael-cli.exe) is missing next to it. Reinstalling Provenance brings it back.";

@@ -26,7 +26,6 @@ public class ArchitectureTests
     private sealed record Known(string File, string What, string Knot, string Why);
 
     // The knots are the ones of the restructuring brief; stage 4 (connection points) empties this list.
-    private const string Knot3 = "3: the game catalogue builds the modules' data itself";
     private const string Knot4 = "4: the Plan page draws the Deliveries, Tribes and Cosmic sections itself";
     private const string Knot5 = "5: the main window knows the order run and the loops";
     private const string Knot6 = "6: the bug report writes every module's section itself";
@@ -35,11 +34,6 @@ public class ArchitectureTests
 
     private static readonly Known[] KnownExceptions =
     {
-        // Knot 3
-        new("Core/Data/GameCatalog.cs", "Modules.Cosmic", Knot3, "builds and holds CosmicData"),
-        new("Core/Data/GameCatalog.cs", "Modules.Deliveries", Knot3, "builds and holds DeliveryData"),
-        new("Core/Data/GameCatalog.cs", "Modules.Tribes", Knot3, "builds and holds TribeData"),
-
         // Knot 4
         new("Modules/Orders/UI/PlanPage.cs", "Modules.Deliveries", Knot4, "DrawDeliveries: the week's plan, drawn by DeliveriesPage's own code"),
         new("Modules/Orders/UI/PlanPage.cs", "plugin.DeliveryLoop", Knot4, "DrawDeliveries shows while the delivery run is under way"),

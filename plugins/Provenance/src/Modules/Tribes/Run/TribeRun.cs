@@ -189,7 +189,7 @@ internal sealed unsafe class TribeRun : IActivity
         if (OtherPlugins.StartBlocker(lookFirst: true) is { } inTheWay) return inTheWay;
         if (!Services.ClientState.IsLoggedIn || Services.Objects.LocalPlayer == null) return "Log in first.";
         if (!Vnav.Available) return "vnavmesh isn't loaded; it walks to the givers, the quests' targets and the nodes.";
-        if (Catalog?.Tribes is not { Tribes.Count: > 0 }) return "Still reading the game data.";
+        if (Catalog?.Tribes() is not { Tribes.Count: > 0 }) return "Still reading the game data.";
         if (!Game.Tribes.Ready) return "Your character's quest data isn't readable yet; try again in a moment.";
         var first = plugin.TribePlanning.Build();
         if (first.Count == 0) return NothingToDo(first);
@@ -904,7 +904,7 @@ internal sealed unsafe class TribeRun : IActivity
         // no new ones until it's done, so the day is planned again with it first.
         if (Leftovers().Except(leftoversAtVisit).ToList() is { Count: > 0 } left)
         {
-            var names = left.Select(r => Catalog?.Tribes is { } td && td.Quest(r) is { } tq ? $"\"{tq.Name}\"" : $"{r - 0x10000}");
+            var names = left.Select(r => Catalog?.Tribes() is { } td && td.Quest(r) is { } tq ? $"\"{tq.Name}\"" : $"{r - 0x10000}");
             Log($"{string.Join(", ", names)} {(left.Count == 1 ? "is" : "are")} left over from before the daily reset; planning again.", false);
             DebugLog.Write("tribes", $"leftover found at {g.Name}: [{string.Join(",", left.Select(r => r - 0x10000))}]; planning again");
             replanning = true;
@@ -1118,7 +1118,7 @@ internal sealed unsafe class TribeRun : IActivity
 
     /// <summary>The society dailies in the journal left over from before the reset (Quest sheet rows).</summary>
     private HashSet<uint> Leftovers()
-        => Catalog?.Tribes is { } data ? Game.Tribes.Accepted(data).Where(a => a.Leftover).Select(a => a.Quest.RowId).ToHashSet() : new HashSet<uint>();
+        => Catalog?.Tribes() is { } data ? Game.Tribes.Accepted(data).Where(a => a.Leftover).Select(a => a.Quest.RowId).ToHashSet() : new HashSet<uint>();
 
     private void AfterVisit()
     {

@@ -63,7 +63,7 @@ internal sealed class DeliveryPlanning
     }
 
     public List<ClientWeek> Weeks()
-        => plugin.Plans.Catalog?.Deliveries is { } data ? data.Clients.Select(c => Deliver.Week(data, c)).ToList() : new List<ClientWeek>();
+        => plugin.Plans.Catalog?.Deliveries() is { } data ? data.Clients.Select(c => Deliver.Week(data, c)).ToList() : new List<ClientWeek>();
 
     public DeliveryPlan Build()
     {

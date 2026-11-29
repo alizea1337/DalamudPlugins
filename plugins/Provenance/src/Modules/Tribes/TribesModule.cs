@@ -1,4 +1,5 @@
 using Provenance.Core;
+using Provenance.Core.Data;
 using Provenance.Core.Logic.Run;
 using Provenance.Modules.Tribes.Data;
 using Provenance.Modules.Tribes.Run;
@@ -19,6 +20,12 @@ internal sealed class TribesModule : IModule
 
     /// <summary>The allied society run.</summary>
     public TribeRun Loop { get; }
+
+    /// <summary>
+    /// The allied societies' game data: a part of the catalogue that is read on its own once the catalogue is ready
+    /// (asked of a catalogue as <c>catalog.Tribes()</c> and <c>catalog.TribesRead()</c>).
+    /// </summary>
+    public static CatalogPart GameData => CatalogPart.Of(() => new TribeCatalog(), later: part => part.ReadLater());
 
     public string Name => "Tribes";
     public IActivity Activity => Loop;

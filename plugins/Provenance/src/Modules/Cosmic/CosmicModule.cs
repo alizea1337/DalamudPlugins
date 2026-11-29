@@ -1,4 +1,5 @@
 using Provenance.Core;
+using Provenance.Core.Data;
 using Provenance.Core.Game.Fishing;
 using Provenance.Core.Logic.Run;
 using Provenance.Modules.Cosmic.Data;
@@ -20,6 +21,11 @@ internal sealed class CosmicModule : IModule
 
     /// <summary>The Cosmic Exploration mission loop.</summary>
     public CosmicRun Loop { get; }
+
+    /// <summary>
+    /// Cosmic Exploration's game data, read along with the catalogue (asked of a catalogue as <c>catalog.Cosmic()</c>).
+    /// </summary>
+    public static CatalogPart GameData => CatalogPart.Of(CosmicData.Build);
 
     public string Name => "Cosmic";
     public IActivity Activity => Loop;

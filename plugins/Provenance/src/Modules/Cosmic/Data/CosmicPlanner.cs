@@ -140,7 +140,7 @@ internal sealed class CosmicPlanner
         uint? focus = null;
         if (ByClass(s.Goal))
         {
-            var pick = PickClass(s, catalog.Cosmic);
+            var pick = PickClass(s, catalog.Cosmic());
             order = pick.Order;
             if (pick.Next is not { } next || pick.Planet is not { } where)
             {
@@ -169,14 +169,14 @@ internal sealed class CosmicPlanner
             // A crafter frozen without a mission, still being worked out (or just widened): keep at it.
             for (var i = 0; i < classes.Count; i++)
                 if (classes[i] is { Pending: true, Ranking.Best: null } stuck)
-                    classes[i] = PlanFor(catalog.Cosmic, planet.Value, stuck.ClassJob, ranksKnown,
-                        focus != null || stuck.ClassJob < 16 ? Worth(s, catalog.Cosmic, stuck.ClassJob) : null, focus != null);
+                    classes[i] = PlanFor(catalog.Cosmic(), planet.Value, stuck.ClassJob, ranksKnown,
+                        focus != null || stuck.ClassJob < 16 ? Worth(s, catalog.Cosmic(), stuck.ClassJob) : null, focus != null);
         }
         else
         {
             classes = focus is { } only
-                ? new List<CosmicClassPlan> { PlanFor(catalog.Cosmic, planet.Value, only, ranksKnown, Worth(s, catalog.Cosmic, only), true) }
-                : s.Classes.Where(c => c is >= 8 and <= 18).Distinct().Select(c => PlanFor(catalog.Cosmic, planet.Value, c, ranksKnown, null, false)).ToList();
+                ? new List<CosmicClassPlan> { PlanFor(catalog.Cosmic(), planet.Value, only, ranksKnown, Worth(s, catalog.Cosmic(), only), true) }
+                : s.Classes.Where(c => c is >= 8 and <= 18).Distinct().Select(c => PlanFor(catalog.Cosmic(), planet.Value, c, ranksKnown, null, false)).ToList();
             var elapsed = (DateTime.UtcNow - planningSince).TotalSeconds;
             settled = !classes.Any(c => c.Pending) && DateTime.UtcNow >= showPlanningUntil || elapsed >= Raphael.ThinkSeconds;
             if (settled)
@@ -187,7 +187,7 @@ internal sealed class CosmicPlanner
         }
         var secondsLeft = settled ? 0 : Math.Max(0, Raphael.ThinkSeconds - (DateTime.UtcNow - planningSince).TotalSeconds);
         var best = classes.Where(c => c.Ranking.Best != null).Select(c => c.Ranking.Best!.ValuePerHour).DefaultIfEmpty(0).Max();
-        var needed = CreditsNeeded(s, catalog.Cosmic);
+        var needed = CreditsNeeded(s, catalog.Cosmic());
         if (s.Goal == CosmicGoal.ClassScore && focus is { } scored && CosmicResearch.Score(scored) is >= 0 and var have)
             needed = (int)Math.Max(0, s.ScoreTarget - have);
         TimeSpan? toGoal = null;
@@ -697,7 +697,7 @@ internal sealed class CosmicPlanner
         var potionHq = medicine.Hq && GameState.BagCount(medicine.ItemId, true) > 0;
         var job = plugin.Plans.Profile?.Job(plan.ClassJob);
         if (job == null || plugin.Plans.Catalog is not { } catalog || TargetPlanet(s) is not { } planet) return;
-        var candidates = Candidates(catalog.Cosmic, planet, plan.ClassJob, job.Level, Game.Cosmic.Loaded, out _)
+        var candidates = Candidates(catalog.Cosmic(), planet, plan.ClassJob, job.Level, Game.Cosmic.Loaded, out _)
             .Take(judgeLimit.GetValueOrDefault(plan.ClassJob, JudgeFirst)).ToList();
         var with = CosmicPicker.Rank(candidates, m => Judge(m, job.Level, job.Stats, job.Manipulation, (foodId, foodHq, potionId, potionHq)), Record).Best;
         if (with == null || with.CreditsPerHour <= without.CreditsPerHour * 1.05) return;

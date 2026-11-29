@@ -54,7 +54,7 @@ internal sealed class TribePlanning
     {
         // A plan made while no run goes (the pages', and the one a run starts from) ends the last run's history.
         if (!Running) history.RunOver();
-        if (plugin.Plans.Catalog is not { } catalog || catalog.Tribes is not { Tribes.Count: > 0 } data || !Game.Tribes.Ready) return TribePlan.Empty;
+        if (plugin.Plans.Catalog is not { } catalog || catalog.Tribes() is not { Tribes.Count: > 0 } data || !Game.Tribes.Ready) return TribePlan.Empty;
         try
         {
             var accepted = Game.Tribes.Accepted(data);

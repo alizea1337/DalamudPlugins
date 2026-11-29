@@ -72,11 +72,12 @@ internal sealed class PlanService : IDisposable
     private DateTime nextRebuild = DateTime.MinValue;
     private bool dirty = true;
 
-    public PlanService(Func<Configuration> config, Raphael raphael)
+    /// <param name="moduleData">The modules' own game data, read along with the catalogue (which starts being read right here).</param>
+    public PlanService(Func<Configuration> config, Raphael raphael, IReadOnlyList<CatalogPart> moduleData)
     {
         this.config = config;
         this.raphael = raphael;
-        loading = Task.Run(GameCatalog.Build);
+        loading = Task.Run(() => GameCatalog.Build(moduleData));
         Services.ClientState.ClassJobChanged += OnClassJobChanged;
         Services.ClientState.LevelChanged += OnLevelChanged;
         Services.ClientState.Login += OnLogin;

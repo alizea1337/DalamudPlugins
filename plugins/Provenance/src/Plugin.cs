@@ -75,7 +75,14 @@ public sealed class Plugin : IDalamudPlugin
         Ui.Scale = Config.Window.ScaleFactor;
         Ui.TextScale = Config.Window.TextScaleFactor;
 
-        Plans = new PlanService(() => Config, Raphael);
+        // Each module's own game data is read along with the catalogue, which starts being read right here: in this
+        // order, as part of it (the allied societies only start theirs once it is ready).
+        Plans = new PlanService(() => Config, Raphael, new[]
+        {
+            Modules.Cosmic.CosmicModule.GameData,
+            Modules.Deliveries.DeliveriesModule.GameData,
+            Modules.Tribes.TribesModule.GameData,
+        });
         angler = new Core.Game.Fishing.Angler();
         Context = new Core.CoreContext(Config, Plans, Raphael, Activities, angler);
         Orders = new Modules.Orders.OrdersModule(this, angler);
@@ -309,8 +316,8 @@ public sealed class Plugin : IDalamudPlugin
             Activities.Tick();
             serverBar?.Update();
             guard.Tick();
-            Modules.Deliveries.Game.Deliveries.Observe(Plans.Catalog?.Deliveries);
-            Modules.Tribes.Game.Tribes.Observe(Plans.Catalog?.Tribes);
+            Modules.Deliveries.Game.Deliveries.Observe(Plans.Catalog?.Part<Modules.Deliveries.Data.DeliveryData>());
+            Modules.Tribes.Game.Tribes.Observe(Plans.Catalog?.Part<Modules.Tribes.Data.TribeCatalog>().Tribes);
             Modules.Tribes.Game.QuestWatch.Observe(this);
         }
         catch (Exception e)

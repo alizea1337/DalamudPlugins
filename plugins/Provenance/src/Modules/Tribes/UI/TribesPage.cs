@@ -36,7 +36,7 @@ internal sealed class TribesPage : Page
 
     private TribeSettings S => Config.Tribes;
     private TribeRun Loop => Plugin.TribeLoop;
-    private TribeData? Data => Plans.Catalog?.Tribes;
+    private TribeData? Data => Plans.Catalog?.Tribes();
 
     public override string Title => "Tribes";
     public override FontAwesomeIcon Icon => FontAwesomeIcon.Handshake;
@@ -121,7 +121,7 @@ internal sealed class TribesPage : Page
         if (Data is not { Tribes.Count: > 0 } data)
         {
             // The societies are read after the rest of the catalog.
-            Ui.Wrapped(Plans.Catalog is not { TribesRead: true } ? "Reading the game data…" : "The game data has no allied societies.", Palette.TextMuted);
+            Ui.Wrapped(Plans.Catalog?.TribesRead() != true ? "Reading the game data…" : "The game data has no allied societies.", Palette.TextMuted);
             return;
         }
         if (!Game.Tribes.Ready)
@@ -233,7 +233,7 @@ internal sealed class TribesPage : Page
     public static void DrawPlan(Plugin plugin, float w, bool fromPlanPage)
     {
         var s = Ui.S;
-        if (plugin.Plans.Catalog is not { } catalog || catalog.Tribes is not { Tribes.Count: > 0 } || !Game.Tribes.Ready) return;
+        if (plugin.Plans.Catalog is not { } catalog || catalog.Tribes() is not { Tribes.Count: > 0 } || !Game.Tribes.Ready) return;
         var loop = plugin.TribeLoop;
         var plan = loop.Active ? loop.Plan : plugin.TribePlanning.Current;
         Ui.BeginCard(width: w);

@@ -402,3 +402,10 @@ internal sealed class CosmicData
         TopMateria = stats.Select(p => stock.Where(s => s.MateriaParam == p && !s.Dronebits).MaxBy(s => s.MateriaGrade)).OfType<CosmicShopItem>().ToList();
     }
 }
+
+/// <summary>Cosmic Exploration's data as the Cosmic module asks a catalogue for it.</summary>
+internal static class CosmicCatalogAccess
+{
+    /// <summary>Cosmic Exploration's missions, trader stock and NPCs, as read with this catalogue.</summary>
+    public static CosmicData Cosmic(this Core.Data.GameCatalog catalog) => catalog.Part<CosmicData>();
+}

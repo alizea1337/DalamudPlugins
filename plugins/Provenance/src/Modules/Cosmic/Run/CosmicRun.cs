@@ -248,7 +248,7 @@ internal sealed unsafe class CosmicRun : IActivity
     public string CraftStatus => step == Step.Craft ? crafter.Status : "";
 
     private CosmicSettings Settings => plugin.Config.Cosmic;
-    private CosmicData? Data => plugin.Plans.Catalog?.Cosmic;
+    private CosmicData? Data => plugin.Plans.Catalog?.Cosmic();
 
     /// <summary>Why the loop can't start, or null when it did.</summary>
     public string? Start()

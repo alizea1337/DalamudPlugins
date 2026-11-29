@@ -364,7 +364,7 @@ internal sealed class CosmicPage : Page
     {
         var s = Ui.S;
         var tools = S.Goal == CosmicGoal.Tools;
-        var table = Plans.Catalog?.Cosmic.Tools;
+        var table = Plans.Catalog?.Cosmic().Tools;
         var plan = Plugin.CosmicPlanner.Plan();
         var order = plan.Order;
         var focus = plan.Focus;
@@ -578,7 +578,7 @@ internal sealed class CosmicPage : Page
     private void DrawShopping(float w)
     {
         var s = Ui.S;
-        if (Plans.Catalog?.Cosmic is not { } data) return;
+        if (Plans.Catalog?.Cosmic() is not { } data) return;
         Ui.BeginCard(width: w);
         using (Ui.F.Strong.Push()) Ui.Text("Shopping list");
         using (Ui.F.Small.Push())

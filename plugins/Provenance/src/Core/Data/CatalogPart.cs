@@ -1,0 +1,24 @@
+using System;
+
+namespace Provenance.Core.Data;
+
+/// <summary>
+/// A module's own game data, read along with the catalogue. The core doesn't know what it is: it keeps it with the
+/// catalogue it was read for and hands it back by its type (<see cref="GameCatalog.Part{T}"/>), so it is there
+/// whenever the catalogue is. <c>Plugin.cs</c> lists the modules' parts for the plan service, which starts reading
+/// the catalogue before the modules themselves are made.
+/// </summary>
+/// <param name="Type">What it is kept and asked for as.</param>
+/// <param name="Read">
+/// Reads it: on the catalogue's worker thread, once the core's own indexes are built, in the order the parts are
+/// listed. One that throws fails the catalogue as a whole (the pages then say the game data couldn't be read).
+/// </param>
+/// <param name="Later">
+/// Called with what <paramref name="Read"/> gave once the catalogue is ready (its log line is out), still on the
+/// worker thread: for data that takes long and is read on its own afterwards instead of holding the catalogue up.
+/// </param>
+internal sealed record CatalogPart(Type Type, Func<object> Read, Action<object>? Later = null)
+{
+    public static CatalogPart Of<T>(Func<T> read, Action<T>? later = null) where T : class
+        => new(typeof(T), read, later == null ? null : part => later((T)part));
+}

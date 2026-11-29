@@ -3,13 +3,9 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
-using System.Threading.Tasks;
 using Lumina.Excel.Sheets;
 using Provenance.Core.Logic.Catalog;
 using Provenance.Core.Logic.Character;
-using Provenance.Modules.Cosmic.Data;
-using Provenance.Modules.Deliveries.Data;
-using Provenance.Modules.Tribes.Data;
 
 namespace Provenance.Core.Data;
 
@@ -75,7 +71,8 @@ internal sealed class GameCatalog : IGameCatalog
     private readonly Dictionary<uint, uint> tomeByItem = new();
     private readonly HashSet<uint> tomeFree = new();
 
-    public static GameCatalog Build()
+    /// <param name="moduleData">The modules' own game data, read with the catalogue (<see cref="CatalogPart"/>).</param>
+    public static GameCatalog Build(IReadOnlyList<CatalogPart> moduleData)
     {
         var sw = Stopwatch.StartNew();
         var c = new GameCatalog();
@@ -97,37 +94,20 @@ internal sealed class GameCatalog : IGameCatalog
         // Tomes first: the browser rows carry the tome their nodes need.
         c.ApplyTomes();
         c.BuildBrowse();
-        c.Cosmic = CosmicData.Build();
-        c.Deliveries = DeliveryData.Build();
+        foreach (var part in moduleData) c.parts[part.Type] = part.Read();
         Services.Log.Information("Catalog ready: {Recipes} recipes, {Sources} sourced items, {Points} node points, {Fish} fish in {Ms} ms",
             c.recipesById.Count, c.sources.Count, c.Gather.PointCount, c.Gather.FishCount, sw.ElapsedMilliseconds);
-        c.ReadTribesLater();
+        foreach (var part in moduleData) part.Later?.Invoke(c.parts[part.Type]);
         return c;
     }
 
-    /// <summary>
-    /// The allied societies take a while to read (every society quest's script and text), and only the Tribes page and
-    /// its run need them, so they're read on their own after the catalog is ready instead of holding it up for everyone.
-    /// Until then <see cref="Tribes"/> is empty and <see cref="TribesRead"/> false.
-    /// </summary>
-    private void ReadTribesLater()
-        => Task.Run(() =>
-        {
-            var sw = Stopwatch.StartNew();
-            try
-            {
-                tribes = TribeData.Build();
-                Services.Log.Information("Allied societies read in {Ms} ms", sw.ElapsedMilliseconds);
-            }
-            catch (Exception e)
-            {
-                Services.Log.Error(e, "Couldn't read the allied societies");
-            }
-            finally
-            {
-                tribesRead = true;
-            }
-        });
+    /// <summary>The modules' own game data read with this catalogue, by type. Filled while it is built, only read after.</summary>
+    private readonly Dictionary<Type, object> parts = new();
+
+    /// <summary>A module's own game data, as it was read with this catalogue (<see cref="CatalogPart"/>).</summary>
+    public T Part<T>() where T : class
+        => parts.TryGetValue(typeof(T), out var part) ? (T)part
+            : throw new InvalidOperationException($"No {typeof(T).Name} was read with the catalogue: its module isn't listed in Plugin.cs.");
 
     // ------------------------------------------------------------------ IGameCatalog
 
@@ -765,24 +745,6 @@ internal sealed class GameCatalog : IGameCatalog
             if (items.GetRowOrDefault(item) is { IsUntradable: false } row && row.ItemSearchCategory.RowId != 0)
                 Note(item, new OtherSource(OtherWay.MarketBoard));
     }
-
-    /// <summary>Cosmic Exploration's missions, trader stock and NPCs.</summary>
-    public CosmicData Cosmic { get; private set; } = new();
-
-    /// <summary>Custom deliveries: clients, requests per level, rewards, the bonus rotation.</summary>
-    public DeliveryData Deliveries { get; private set; } = new();
-
-    private volatile TribeData tribes = new();
-    private volatile bool tribesRead;
-
-    /// <summary>
-    /// Allied societies: societies, givers, quests and what they ask, ranks, shops and achievements. Empty until they're
-    /// read, shortly after the rest of the catalog (<see cref="TribesRead"/>).
-    /// </summary>
-    public TribeData Tribes => tribes;
-
-    /// <summary>The allied societies have been read (or failed to be); until then <see cref="Tribes"/> is empty.</summary>
-    public bool TribesRead => tribesRead;
 
     /// <summary>Class quest that teaches Manipulation, per crafter ClassJob.</summary>
     public Dictionary<uint, uint> ManipulationQuest { get; } = new();

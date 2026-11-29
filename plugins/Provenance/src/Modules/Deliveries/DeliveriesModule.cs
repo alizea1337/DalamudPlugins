@@ -1,4 +1,5 @@
 using Provenance.Core;
+using Provenance.Core.Data;
 using Provenance.Core.Logic.Run;
 using Provenance.Modules.Deliveries.Data;
 using Provenance.Modules.Deliveries.Run;
@@ -19,6 +20,11 @@ internal sealed class DeliveriesModule : IModule
 
     /// <summary>The custom-delivery run.</summary>
     public DeliveryRun Loop { get; }
+
+    /// <summary>
+    /// The custom deliveries' game data, read along with the catalogue (asked of a catalogue as <c>catalog.Deliveries()</c>).
+    /// </summary>
+    public static CatalogPart GameData => CatalogPart.Of(DeliveryData.Build);
 
     public string Name => "Deliveries";
     public IActivity Activity => Loop;
