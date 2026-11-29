@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.27.0
+
+- Cosmic Exploration: Miner and Botanist now do their own stellar missions, in every goal (Cosmocredits,
+  cosmic tools and class score). Tick them like the crafters; a run can have only gatherers ticked.
+- Missions they take: gather a set number of items (within the time limit or from a limited number of points),
+  as fast as possible, chains, Gatherer's Boon, and collectables. Reduction and Tool Mastery missions come
+  later, and red alert missions are left out. Fisher missions come next.
+- The run flies to the mission's gathering points in the shortest order, picks its actions for the mission
+  (Solid Reason and Ageless Words for chains, the Gifts for boons, King's Yield and Bountiful Yield for item
+  counts, and the collectable actions with Collector's Stellar Standard), and uses Greater Reach when it lights up.
+  Before a chain or boon mission it waits for full GP (at most 2 minutes, with cordials if you use them).
+- It reports as soon as the mission is gold, or when its time is nearly up, and gives a mission up if it hasn't
+  reached bronze by then. Missions that keep missing gold drop down the list; one that never reached bronze is
+  tried again after an hour.
+- Missions are reported only once no gathering window or cutscene is in the way.
+- The gathering for two-class missions no longer gets stuck when a collectable window opens.
+
 ## 0.26.3
 
 - Cosmic Exploration, cosmic tools goal: upgrades that enhance the tool you have (the v1.1 and v1.2 tools) work.

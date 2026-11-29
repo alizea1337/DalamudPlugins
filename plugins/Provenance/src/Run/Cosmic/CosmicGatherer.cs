@@ -42,6 +42,9 @@ internal sealed unsafe class CosmicGatherer
     private Angler? angler;
     /// <summary>At a point with no gathering window showing since then (null: a window is there).</summary>
     private DateTime? noWindowSince;
+    /// <summary>The collectable window's attempts last seen (-1: none open), and since when they haven't changed.</summary>
+    private int collectableAttempts = -1;
+    private DateTime collectableSince;
     /// <summary>Stopped while fishing: the rod still has to come in (see <see cref="WindDown"/>).</summary>
     private bool windingDown;
     private DateTime windDownUntil;
@@ -189,14 +192,28 @@ internal sealed unsafe class CosmicGatherer
 
     private void Gathering()
     {
-        // A collectable window instead of the plain one (the item came up as a collectable): collect it as it is.
+        // A collectable window instead of the plain one (the item came up as a collectable): collect it as it is. Still
+        // open with no attempts changing for 12 s: close it and move on.
         if (CollectableWindow.Open() is { } masterpiece)
         {
             noWindowSince = null;
+            if (masterpiece.Integrity != collectableAttempts) { collectableAttempts = masterpiece.Integrity; collectableSince = DateTime.UtcNow; }
+            if ((DateTime.UtcNow - collectableSince).TotalSeconds > 12)
+            {
+                Services.Log.Debug("Two-class gathering: the collectable window made no progress for 12 s; moving on");
+                Interact.Close("GatheringMasterpiece");
+                Interact.Close("Gathering");
+                collectableAttempts = -1;
+                if (node != null) visited.Add(node.GameObjectId);
+                step = Step.FindNode;
+                Wait(1);
+                return;
+            }
             if (masterpiece.Integrity > 0) GatherActions.Use(GatherAction.Collect, GameState.CurrentJob);
             Wait(0.8);
             return;
         }
+        collectableAttempts = -1;
         var window = GatheringWindow.Open();
         if (window == null)
         {

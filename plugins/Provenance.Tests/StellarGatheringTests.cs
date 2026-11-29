@@ -147,15 +147,72 @@ public class StellarGatheringTests
     // ------------------------------------------------------------------ report and abandon guards
 
     [Fact]
-    public void Reporting_waits_for_windows_actions_scenes_and_bronze()
+    public void A_gatherer_report_waits_for_windows_actions_scenes_and_bronze()
     {
-        Assert.Null(StellarGathering.ReportBlocker(false, false, false, Tier.Bronze));
-        Assert.NotNull(StellarGathering.ReportBlocker(true, false, false, Tier.Gold));
-        Assert.NotNull(StellarGathering.ReportBlocker(false, true, false, Tier.Gold));
-        Assert.NotNull(StellarGathering.ReportBlocker(false, false, true, Tier.Gold));
-        Assert.NotNull(StellarGathering.ReportBlocker(false, false, false, Tier.None));
-        Assert.Null(StellarGathering.AbandonBlocker(false, false, false));
-        Assert.NotNull(StellarGathering.AbandonBlocker(false, false, true));
+        Assert.Null(StellarGathering.ReportBlocker(false, false, false, Tier.Bronze, true));
+        Assert.NotNull(StellarGathering.ReportBlocker(true, false, false, Tier.Gold, true));
+        Assert.NotNull(StellarGathering.ReportBlocker(false, true, false, Tier.Gold, true));
+        Assert.NotNull(StellarGathering.ReportBlocker(false, false, true, Tier.Gold, true));
+        Assert.NotNull(StellarGathering.ReportBlocker(false, false, false, Tier.None, true));
+        Assert.Null(StellarGathering.AbandonBlocker(false, false, false, true));
+        Assert.NotNull(StellarGathering.AbandonBlocker(false, true, false, true));
+        Assert.NotNull(StellarGathering.AbandonBlocker(false, false, true, true));
+    }
+
+    [Fact]
+    public void A_crafting_report_waits_only_for_windows_and_scenes()
+    {
+        // The crafting stance and the moment after a craft count as busy; they never held a crafting report up.
+        Assert.Null(StellarGathering.ReportBlocker(false, true, false, Tier.None, false));
+        Assert.NotNull(StellarGathering.ReportBlocker(true, false, false, Tier.Gold, false));
+        Assert.NotNull(StellarGathering.ReportBlocker(false, false, true, Tier.Gold, false));
+        Assert.Null(StellarGathering.AbandonBlocker(false, true, false, false));
+    }
+
+    [Fact]
+    public void The_games_timer_is_used_while_it_agrees_with_the_local_clock()
+    {
+        Assert.Equal((300.0, "game"), StellarGathering.PickSecondsLeft(300, 310, true));
+        var (left, source) = StellarGathering.PickSecondsLeft(300, 500, true);
+        Assert.Equal(500, left);
+        Assert.StartsWith("local clock", source);
+        // Counted from when the run took the mission up: the game's timer wins whatever it says.
+        Assert.Equal((300.0, "game"), StellarGathering.PickSecondsLeft(300, 590, false));
+        Assert.Equal(590, StellarGathering.PickSecondsLeft(null, 590, false).Seconds);
+        Assert.Equal(0, StellarGathering.PickSecondsLeft(null, -20, true).Seconds);
+        Assert.Equal((null, "unknown"), StellarGathering.PickSecondsLeft(null, null, true));
+    }
+
+    // ------------------------------------------------------------------ learning
+
+    [Fact]
+    public void Below_bronze_twice_leaves_a_mission_out_for_an_hour_then_tries_it_again()
+    {
+        var m = Mission(GatherGoal.Items, new[] { new MissionTarget(10, 25) }, new uint[] { 10 });
+        var record = new MissionRecord();
+        var t0 = new DateTime(2026, 11, 29, 12, 0, 0, DateTimeKind.Utc);
+        record.AddGatherRun(Tier.None, 0, 640, t0.AddMinutes(-20));
+        record.AddGatherRun(Tier.None, 0, 640, t0);
+        Assert.Equal(t0, record.LastMissUtc);
+        Assert.Equal(Tier.None, CosmicPicker.JudgeGatherer(m, record, null, now: t0.AddMinutes(30)).Tier);
+        var again = CosmicPicker.JudgeGatherer(m, record, null, now: t0 + MissionRecord.RetryAfter);
+        Assert.Equal(Tier.Gold, again.Tier);
+        Assert.Equal(Basis.Estimated, again.Basis);
+        // Another miss starts the hour again.
+        record.AddGatherRun(Tier.None, 0, 640, t0.AddHours(2));
+        Assert.Equal(Tier.None, CosmicPicker.JudgeGatherer(m, record, null, now: t0.AddHours(2.5)).Tier);
+    }
+
+    [Fact]
+    public void Missing_gold_with_a_medal_still_ranks_it_by_that_medal()
+    {
+        var m = Mission(GatherGoal.Items, new[] { new MissionTarget(10, 25) }, new uint[] { 10 });
+        var record = new MissionRecord();
+        record.AddGatherRun(Tier.Silver, 1600, 600);
+        record.AddGatherRun(Tier.None, 0, 640);
+        Assert.Equal(Tier.Silver, CosmicPicker.JudgeGatherer(m, record, null).Tier);
+        record.AddGatherRun(Tier.Gold, 1800, 600);
+        Assert.Null(new MissionRecord().LastMissUtc);
     }
 
     [Fact]

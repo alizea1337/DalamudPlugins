@@ -67,6 +67,12 @@ internal sealed unsafe class CosmicRun
     /// <summary>Why the mission is being abandoned, and whether the loop ends after it (with that as the reason).</summary>
     private string abandonWhy = "";
     private bool finishAfterAbandon;
+    /// <summary>The abandon is a gatherer mission's stop rule (below bronze at the end), so its record notes the run; never for the loop's own failures.</summary>
+    private bool recordAbandon;
+    /// <summary>The gatherer's mission stopped on the loop's own problem: what's reported isn't noted as a run.</summary>
+    private bool gatherFailed;
+    /// <summary>Where the time a mission has left came from last (for the debug log when it changes).</summary>
+    private string timeSource = "";
     /// <summary>Per class: missions taken in a row that brought nothing the goal needs (only new ones onto the board).</summary>
     private readonly Dictionary<uint, int> fillers = new();
     /// <summary>The mission under way was taken only to bring new ones onto the board.</summary>
@@ -192,7 +198,12 @@ internal sealed unsafe class CosmicRun
                 if (Mission is { } m) StartRound2(m);
                 break;
             case Step.Stellar:
-                if (Mission is { } sm) stellar.Begin(sm, resumed ? null : missionStarted);
+                if (Mission is { } sm) stellar.Resume(sm, missionStarted, !resumed);
+                break;
+            case Step.Report:
+            case Step.Abandon:
+                // A fresh wait for the mission to be clear.
+                clearWaitSince = default;
                 break;
             case Step.Home:
                 if (!home.Begin(plugin.Config.AfterOrder, startedFrom)) { var r = finishAfterHome ?? "Done."; finishAfterHome = null; Finish(r, false); }
@@ -878,8 +889,16 @@ internal sealed unsafe class CosmicRun
 
     /// <summary>Seconds a mission still has: the game's own timer, else its time limit since it was taken; plenty when it has none.</summary>
     private double TimeLeft(CosmicMission m)
-        => m.TimeLimitSeconds <= 0 ? double.MaxValue
-            : Integrations.Cosmic.GameSecondsLeft(m.TimeLimitSeconds) ?? m.TimeLimitSeconds - (DateTime.UtcNow - missionStarted).TotalSeconds;
+    {
+        if (m.TimeLimitSeconds <= 0) return double.MaxValue;
+        var (left, source) = Integrations.Cosmic.SecondsLeft(m.TimeLimitSeconds, missionStarted, !resumed);
+        if (source != timeSource)
+        {
+            DebugLog.Write("cosmic", $"time left of {m.Id} from the {source}");
+            timeSource = source;
+        }
+        return left ?? m.TimeLimitSeconds - (DateTime.UtcNow - missionStarted).TotalSeconds;
+    }
 
     /// <summary>A two-class round: the gatherer's gearset, the material for one craft, then the crafter crafts it.</summary>
     private void StartRound(CosmicMission m)
@@ -925,7 +944,10 @@ internal sealed unsafe class CosmicRun
         creditsBefore = Integrations.Cosmic.Credits;
         reportSent = false;
         reportedTier = Tier.None;
-        stellar.Begin(m, resumed ? null : missionStarted);
+        gatherFailed = false;
+        // Carried on with: the time limit counts from now, the latest it can end (the game's timer is used when there is one).
+        if (resumed) DebugLog.Write("cosmic", $"carried-on mission {m.Id}: its time left counts from now unless the game's timer can be read");
+        stellar.Begin(m, missionStarted, !resumed);
         Go(Step.Stellar);
     }
 
@@ -944,10 +966,12 @@ internal sealed unsafe class CosmicRun
                 Go(Step.Report, 0.5);
                 return;
             case StellarGatherer.Result.Abandon:
-                StartAbandon($"{m.Label}: {stellar.Reason}.", finish: false);
+                StartAbandon($"{m.Label}: {stellar.Reason}.", finish: false, record: true);
                 return;
             default:
+                // The loop's own problem (travel, the route, a window): not a run of the mission to learn from.
                 var why = stellar.Failure ?? "Gathering stopped.";
+                gatherFailed = true;
                 if (Integrations.Cosmic.Rank > Tier.None) { Log(why + " Reporting what's done.", true); Go(Step.Report, 1); return; }
                 StartAbandon(why, finish: true);
                 return;
@@ -955,10 +979,13 @@ internal sealed unsafe class CosmicRun
     }
 
     /// <summary>Gives the mission up once nothing's in the way (a window, a scene, an action under way); then the loop goes on, or ends.</summary>
-    private void StartAbandon(string why, bool finish)
+    /// <param name="record">A gatherer mission's stop rule gave it up: its record notes the run (with the score it had now).</param>
+    private void StartAbandon(string why, bool finish, bool record = false)
     {
         abandonWhy = why;
         finishAfterAbandon = finish;
+        recordAbandon = record;
+        reportedScore = (int)Integrations.Cosmic.Score;
         Go(Step.Abandon);
     }
 
@@ -967,14 +994,15 @@ internal sealed unsafe class CosmicRun
         var m = Mission;
         if (m == null || Integrations.Cosmic.ActiveMission != m.Id)
         {
-            if (m != null && m.IsGatherMission && !resumed)
+            if (m != null && m.IsGatherMission && recordAbandon && !resumed)
             {
                 if (!Settings.Records.TryGetValue(m.Id, out var record)) Settings.Records[m.Id] = record = new MissionRecord();
                 record.AddGatherRun(Tier.None, reportedScore, (DateTime.UtcNow - missionStarted).TotalSeconds);
                 plugin.Config.Save();
             }
+            recordAbandon = false;
             Mission = null;
-            resumed = craftFailed = false;
+            resumed = craftFailed = gatherFailed = false;
             ResetMeasure();
             if (finishAfterAbandon) { Finish(abandonWhy + " The mission was abandoned.", true, missionLeft: false); return; }
             Log(abandonWhy + " The mission was abandoned.", true);
@@ -982,7 +1010,7 @@ internal sealed unsafe class CosmicRun
             return;
         }
         if (deadline != default && DateTime.UtcNow < deadline) { Wait(0.3); return; }
-        if (Integrations.Cosmic.AbandonBlocker() is { } blocked)
+        if (Integrations.Cosmic.AbandonBlocker(m.IsGatherMission) is { } blocked)
         {
             if (clearWaitSince == default) clearWaitSince = DateTime.UtcNow;
             if (DateTime.UtcNow - clearWaitSince > TimeSpan.FromSeconds(ClearWaitSeconds))
@@ -994,11 +1022,11 @@ internal sealed unsafe class CosmicRun
             Wait(0.5);
             return;
         }
+        clearWaitSince = default;
         if (++tries > 3) { Finish($"{abandonWhy} Couldn't abandon the mission \"{m.Name}\".", true); return; }
-        reportedScore = (int)Integrations.Cosmic.Score;
         Status = "Abandoning the mission";
-        DebugLog.Write("cosmic", $"abandoning {m.Id}: {abandonWhy} (score {reportedScore}, rank {Integrations.Cosmic.Rank})");
-        Integrations.Cosmic.Abandon();
+        DebugLog.Write("cosmic", $"abandoning {m.Id}: {abandonWhy} (score {Integrations.Cosmic.Score}, rank {Integrations.Cosmic.Rank}, noted as a run {recordAbandon})");
+        Integrations.Cosmic.Abandon(m.IsGatherMission);
         deadline = DateTime.UtcNow.AddSeconds(5);
         Go(Step.Abandon, 0.5, keepDeadline: true);
     }
@@ -1057,7 +1085,7 @@ internal sealed unsafe class CosmicRun
                 Log($"\"{m.Name}\" ended before it was reported.", true);
                 ResetMeasure();
                 Mission = null;
-                resumed = craftFailed = false;
+                resumed = craftFailed = gatherFailed = false;
                 Go(Step.Choose, 1.5);
                 return;
             }
@@ -1077,9 +1105,9 @@ internal sealed unsafe class CosmicRun
                 var quality = craftFailed || m.IsGatherMission ? 0 : crafter.LastQuality;
                 record.Add(tier, (int)Math.Round(Math.Max(0, gained) / (1 + bonus)), seconds, miracleUsed ? 0 : quality, scoreGained);
                 if (miracleUsed) record.AddMiracle(tier, quality);
-                if (m.IsGatherMission) record.AddGatherRun(tier, reportedScore, seconds);
+                if (m.IsGatherMission && !gatherFailed) record.AddGatherRun(tier, reportedScore, seconds);
             }
-            resumed = craftFailed = false;
+            resumed = craftFailed = gatherFailed = false;
             Missions++;
             if (tier == Tier.Gold) Golds++;
             var note = tier < expected ? $" (expected {expected.ToString().ToLowerInvariant()}; noted for next time)" : "";
@@ -1100,7 +1128,7 @@ internal sealed unsafe class CosmicRun
         }
         if (deadline != default && DateTime.UtcNow < deadline) { Wait(0.3); return; }
         // Only with nothing in the way: no gathering window, nothing under way, no scene, and bronze at least.
-        if (Integrations.Cosmic.ReportBlocker() is { } blocked)
+        if (Integrations.Cosmic.ReportBlocker(m.IsGatherMission) is { } blocked)
         {
             if (clearWaitSince == default)
             {
@@ -1116,11 +1144,12 @@ internal sealed unsafe class CosmicRun
             Wait(0.5);
             return;
         }
+        clearWaitSince = default;
         if (++tries > 4) { Finish($"Couldn't report the mission \"{m.Name}\".", true); return; }
         reportedTier = Integrations.Cosmic.Rank;
         reportedScore = (int)Integrations.Cosmic.Score;
         Status = "Reporting";
-        Integrations.Cosmic.Report();
+        Integrations.Cosmic.Report(m.IsGatherMission);
         reportSent = true;
         deadline = DateTime.UtcNow.AddSeconds(5);
         Go(Step.Report, 0.5, keepDeadline: true);

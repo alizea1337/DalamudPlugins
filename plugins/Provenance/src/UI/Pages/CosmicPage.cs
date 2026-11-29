@@ -208,8 +208,9 @@ internal sealed class CosmicPage : Page
             Ui.Tooltip(job == 18
                 ? "For now Fisher only takes two-class missions on Sinus Ardorum: it fishes the material and a crafter makes the item. "
                   + "Needs \"Two-class missions\" on under Extras and the crafter it pairs with ticked too. Fisher missions come next."
-                : $"{name} takes its own missions: it gathers in the mission's area until gold, then reports. With \"Two-class missions\" on under Extras "
-                  + "it takes those too on Sinus Ardorum, when the crafter it pairs with is ticked.");
+                : $"{name} takes its own missions: it gathers in the mission's area and reports as soon as the mission is gold, or when its time is "
+                  + "nearly up. If it hasn't reached bronze by then, the mission is given up. With \"Two-class missions\" on under Extras it takes those "
+                  + "too on Sinus Ardorum, when the crafter it pairs with is ticked.");
         }
         ImGui.SetCursorScreenPos(start + new Vector2(0, y + 30 * s));
         ImGui.Dummy(new Vector2(inner, 0));
@@ -500,12 +501,12 @@ internal sealed class CosmicPage : Page
 
     private static string Capital(string text) => text.Length == 0 ? text : char.ToUpperInvariant(text[0]) + text[1..];
 
-    /// <summary>The Miner and Botanist mission kinds the loop never takes, with why, in one small line.</summary>
+    /// <summary>The Miner and Botanist mission kinds the loop never takes, in one small line (the plan says why per mission).</summary>
     private static void DrawSkippedKinds()
     {
-        var reasons = new[] { GatherGoal.Reduction, GatherGoal.ToolMastery, GatherGoal.Critical }
-            .Select(g => g.SkipReason()).OfType<string>().Select(r => char.ToLowerInvariant(r[0]) + r[1..]);
-        using (Ui.F.Small.Push()) Ui.Wrapped("Miner and Botanist missions the loop leaves out: " + string.Join("; ", reasons) + ".", Palette.TextFaint);
+        using (Ui.F.Small.Push())
+            Ui.Wrapped("Miner and Botanist leave out reduction and Tool Mastery missions, which come later, and red alert missions, which end in gold or nothing.",
+                Palette.TextFaint);
         ImGui.Dummy(new Vector2(0, 2 * Ui.S));
     }
 

@@ -147,19 +147,45 @@ public static class StellarGathering
         => charges > 0 && !highStandardOn && target > 0 && collectability < target && integrity > 1
            && collectability + Math.Max(meticulousGain, scourGain) < target;
 
-    /// <summary>Why the mission can't be reported right now, or null when it can.</summary>
+    /// <summary>
+    /// Why the mission can't be reported right now, or null when it can. Every mission waits for the gathering windows
+    /// and the game's scenes; a gatherer's mission also for the character to be free (no gathering, casting or event) and
+    /// for bronze. A crafting mission isn't held up by those (the crafting stance and the moment after a craft would
+    /// keep it waiting, and crafting missions were never checked for them).
+    /// </summary>
     /// <param name="windowOpen">A gathering window ("Gathering", "GatheringMasterpiece") is open.</param>
     /// <param name="busy">Gathering, casting, mid-action or in an event.</param>
     /// <param name="sceneBusy">The game is between event-script steps.</param>
-    public static string? ReportBlocker(bool windowOpen, bool busy, bool sceneBusy, Tier rank)
-        => AbandonBlocker(windowOpen, busy, sceneBusy) ?? (rank < Tier.Bronze ? "it's below bronze" : null);
+    /// <param name="gatherer">A miner's or botanist's own mission.</param>
+    public static string? ReportBlocker(bool windowOpen, bool busy, bool sceneBusy, Tier rank, bool gatherer)
+        => AbandonBlocker(windowOpen, busy, sceneBusy, gatherer) ?? (gatherer && rank < Tier.Bronze ? "it's below bronze" : null);
 
-    /// <summary>Why the mission can't be abandoned right now, or null when it can.</summary>
-    public static string? AbandonBlocker(bool windowOpen, bool busy, bool sceneBusy)
+    /// <summary>Why the mission can't be abandoned right now, or null when it can (the same checks as reporting, without the medal).</summary>
+    public static string? AbandonBlocker(bool windowOpen, bool busy, bool sceneBusy, bool gatherer)
         => windowOpen ? "a gathering window is open"
-            : busy ? "the character is busy (gathering, casting or talking)"
+            : gatherer && busy ? "the character is busy (gathering, casting or talking)"
             : sceneBusy ? "the game is in the middle of something"
             : null;
+
+    /// <summary>The game's timer and the local clock may differ by this much before the game's is doubted.</summary>
+    public const double TimerTolerance = 30;
+
+    /// <summary>
+    /// The seconds a mission has left, and where that came from: the game's timer when it agrees with the local clock
+    /// (within <see cref="TimerTolerance"/>, when the local clock is exact: the loop took the mission itself), else the
+    /// local clock. <paramref name="localExact"/> false: the clock counts from when the run took the mission up, which
+    /// can only overstate the time left, so the game's timer is preferred whenever there is one.
+    /// </summary>
+    public static (double? Seconds, string Source) PickSecondsLeft(double? game, double? local, bool localExact)
+    {
+        if (game is { } g)
+        {
+            if (localExact && local is { } l && Math.Abs(g - l) > TimerTolerance) return (Math.Max(0, l), "local clock (the game's timer disagreed)");
+            return (g, "game");
+        }
+        if (local is { } c) return (Math.Max(0, c), localExact ? "local clock" : "local clock from when the run took it up");
+        return (null, "unknown");
+    }
 
     /// <summary>
     /// The gathering item level of a mission's items by its class, for the boon chance before a run has seen one: their

@@ -55,8 +55,12 @@ internal sealed unsafe class StellarGatherer
     private CosmicRoute? route;
     private readonly List<RouteNode> points = new();
     private MissionRoute tour = new(Array.Empty<Vector3>());
-    /// <summary>When the mission was taken (null: taken before this run, so the time it has left is only known from the game).</summary>
-    private DateTime? takenAt;
+    /// <summary>
+    /// What the local clock counts the mission's time limit from: when it was taken (<see cref="takenExact"/>), or when the
+    /// run took it up (a mission already under way: the latest it can end, for when the game's timer can't be read).
+    /// </summary>
+    private DateTime takenAt;
+    private bool takenExact;
     private string timeSource = "";
 
     private int target = -1;
@@ -84,6 +88,15 @@ internal sealed unsafe class StellarGatherer
     private bool fallbackAimNoted;
     private readonly Dictionary<GatherAction, DateTime> usedAt = new();
     private DateTime standardAt;
+    /// <summary>No progress at the point (attempts, collectability, GP, score, which window) since then: after <see cref="StuckSeconds"/> it's left.</summary>
+    private DateTime progressAt;
+    private (bool Collectable, int Integrity, int Collectability, uint Gp, uint Score) progress;
+    private const double StuckSeconds = 12;
+    /// <summary>Greater Reach sent at this point without the attempts or GP changing; after two it isn't tried again here.</summary>
+    private int reachTries;
+    /// <summary>Times the window was closed with nothing to gather here.</summary>
+    private int closeTries;
+    private int lastGp;
     private Result pending;
     private string pendingReason = "";
 
@@ -104,11 +117,12 @@ internal sealed unsafe class StellarGatherer
     private CosmicSettings Settings => plugin.Config.Cosmic;
     private GameCatalog? Catalog => plugin.Plans.Catalog;
 
-    /// <param name="taken">When the mission was taken; null when it was under way before the run took it up.</param>
-    public void Begin(CosmicMission m, DateTime? taken)
+    /// <param name="taken">When the mission was taken, or (<paramref name="exact"/> false) when the run took it up, already under way.</param>
+    public void Begin(CosmicMission m, DateTime taken, bool exact)
     {
         mission = m;
         takenAt = taken;
+        takenExact = exact;
         timeSource = "";
         Failure = null;
         Outcome = Result.None;
@@ -134,9 +148,30 @@ internal sealed unsafe class StellarGatherer
                                   + $"{(route != null ? $"route of {route.Nodes.Count} points" : $"no route, {points.Count} points found before")}, bronze/silver/gold {m.Bronze}/{m.Silver}/{m.Gold}, "
                                   + $"targets [{string.Join(", ", (m.Objective?.Targets ?? m.Targets).Select(t => $"{t.ItemId}x{t.Count}"))}], scored [{string.Join(",", m.ScoredItems)}], "
                                   + $"action {m.Action} x{m.ActionCharges}, time left {left?.ToString("0") ?? "?"} s ({timeSource}), score {lastScore}, rank {Integrations.Cosmic.Rank}, "
-                                  + $"duty actions: {DutyActions.Describe()}, resumed {taken == null}");
+                                  + $"duty actions: {DutyActions.Describe()}, carried on {!exact}");
+        // No game counter of the points visited is known (what the collected counters count isn't confirmed): a mission
+        // carried on with counts its visits from here, and the time and empty-round rules end it otherwise.
+        if (!exact)
+            DebugLog.Write("stellar", $"carried on: visits counted from now (collected counters {Integrations.Cosmic.Collected.Total}/{Integrations.Cosmic.Collected.Individual})");
         step = Step.Prepare;
         Status = "Starting the mission";
+    }
+
+    /// <summary>
+    /// Carries on after a pause: the same mission keeps what it counted (visits, rounds, points done) and chooses its
+    /// next point afresh; another mission starts over (<see cref="Begin"/>).
+    /// </summary>
+    public void Resume(CosmicMission m, DateTime taken, bool exact)
+    {
+        if (mission?.Id != m.Id || Finished) { Begin(m, taken, exact); return; }
+        travel.Cancel();
+        Vnav.Stop();
+        plan = null;
+        solving = null;
+        target = -1;
+        DebugLog.Write("stellar", $"resumed mission {m.Id}: visits {visits}, round {tour.Rounds}, score {Integrations.Cosmic.Score}");
+        step = Step.Prepare;
+        Status = "Carrying on with the mission";
     }
 
     public void Cancel()
@@ -155,16 +190,11 @@ internal sealed unsafe class StellarGatherer
                      + $"points {points.Count} ({(route != null ? "route" : "found")}), target {target}, chain {chain}, outcome {Outcome} {Reason}";
     }
 
-    /// <summary>Seconds the mission has left: the game's own timer, else counted from when it was taken; null when neither is known.</summary>
+    /// <summary>Seconds the mission has left: the game's own timer while it agrees with the local clock, else the local clock.</summary>
     private double? SecondsLeft()
     {
         if (mission == null) return null;
-        var game = Integrations.Cosmic.GameSecondsLeft(mission.TimeLimitSeconds);
-        string source;
-        double? left;
-        if (game != null) { source = "game"; left = game; }
-        else if (takenAt is { } at && mission.TimeLimitSeconds > 0) { source = "local clock"; left = mission.TimeLimitSeconds - (DateTime.UtcNow - at).TotalSeconds; }
-        else { source = "unknown"; left = null; }
+        var (left, source) = Integrations.Cosmic.SecondsLeft(mission.TimeLimitSeconds, takenAt, takenExact);
         if (source != timeSource)
         {
             if (timeSource.Length > 0) DebugLog.Write("stellar", $"time left now from the {source} (was {timeSource})");
@@ -456,6 +486,9 @@ internal sealed unsafe class StellarGatherer
         plan = null;
         solving = null;
         noWindowSince = null;
+        progressAt = DateTime.UtcNow;
+        progress = default;
+        reachTries = closeTries = lastGp = 0;
         collectableFull = Services.Objects.LocalPlayer is { } p && p.CurrentGp >= CollectableRotation.FullRotationGp;
         nodeScoreAtOpen = Integrations.Cosmic.Score;
         var (total, single) = Integrations.Cosmic.Collected;
@@ -483,8 +516,11 @@ internal sealed unsafe class StellarGatherer
     private void NodeTick()
     {
         NoteScore();
-        if (CollectableWindow.Open() is { } masterpiece) { noWindowSince = null; WorkCollectable(masterpiece); return; }
-        if (GatheringWindow.Open() is { } window) { noWindowSince = null; WorkGathering(window); return; }
+        var masterpiece = CollectableWindow.Open();
+        var window = masterpiece == null ? GatheringWindow.Open() : null;
+        if ((masterpiece != null || window != null) && Stuck(masterpiece, window)) return;
+        if (masterpiece != null) { noWindowSince = null; WorkCollectable(masterpiece); return; }
+        if (window != null) { noWindowSince = null; WorkGathering(window); return; }
         if (Services.Condition[ConditionFlag.Gathering])
         {
             // Still at the point with neither window there: give it a moment, then close what's open and move on.
@@ -500,6 +536,28 @@ internal sealed unsafe class StellarGatherer
             return;
         }
         OnPointClosed();
+    }
+
+    /// <summary>
+    /// Nothing has changed at the point for <see cref="StuckSeconds"/> (an action that doesn't go off, a window at no
+    /// attempts that stays open): close the windows and move on. True when it did.
+    /// </summary>
+    private bool Stuck(CollectableWindow? masterpiece, GatheringWindow? window)
+    {
+        var now = (masterpiece != null, masterpiece?.Integrity ?? window!.Integrity, masterpiece?.Collectability ?? 0,
+            Services.Objects.LocalPlayer?.CurrentGp ?? 0, Integrations.Cosmic.Score);
+        if (now != progress)
+        {
+            progress = now;
+            progressAt = DateTime.UtcNow;
+            return false;
+        }
+        if ((DateTime.UtcNow - progressAt).TotalSeconds < StuckSeconds) return false;
+        DebugLog.Write("stellar", $"no progress at point {target} for {StuckSeconds:0} s ({(masterpiece != null ? "collectable" : "gathering")} window, attempts {now.Item2}); leaving it");
+        Interact.Close("GatheringMasterpiece");
+        Interact.Close("Gathering");
+        OnPointClosed();
+        return true;
     }
 
     /// <summary>Score changes in the debug log, with what came before them (the open questions: per gather, per item, does a chain carry on).</summary>
@@ -523,6 +581,10 @@ internal sealed unsafe class StellarGatherer
             nodeHits += hits;
         }
         if (lastIntegrity > 0 && integrity > lastIntegrity + 1) plan = null;
+        // Greater Reach went off (attempts or GP back): it may be tried again at the next lit chain.
+        var gp = (int)(Services.Objects.LocalPlayer?.CurrentGp ?? 0);
+        if (lastIntegrity > 0 && integrity > lastIntegrity || lastGp > 0 && gp >= lastGp + 150) reachTries = 0;
+        lastGp = gp;
         if (lastIntegrity == 0 && window.MaxIntegrity > 0 && Settings.GatherAttempts.GetValueOrDefault(mission.ClassJob) != window.MaxIntegrity)
         {
             Settings.GatherAttempts[mission.ClassJob] = window.MaxIntegrity;
@@ -536,6 +598,7 @@ internal sealed unsafe class StellarGatherer
         var index = StellarGathering.PickSlot(mission.Goal, slots.Select(s => new MissionSlot(s.Index, s.ItemId, s.BoonChance, s.Collectable)).ToList(), wanted);
         if (index < 0)
         {
+            if (++closeTries > 5) { DebugLog.Write("stellar", "the window wouldn't close with nothing to gather; moving on"); OnPointClosed(); return; }
             DebugLog.Write("stellar", $"nothing to gather at point {target}: slots [{string.Join(", ", slots.Select(s => $"{s.ItemId}{(s.Collectable ? " collectable" : "")} boon {s.BoonChance}"))}], "
                                       + $"wanted [{string.Join(",", wanted)}]");
             Interact.Close("Gathering");
@@ -577,7 +640,7 @@ internal sealed unsafe class StellarGatherer
         foreach (var a in new[] { GatherAction.Gift1, GatherAction.Gift2 })
             if (Active(a)) active.Add(a);
         var onMission = mission.Action == StellarAction.GreaterReach;
-        var reachLit = onMission && GatherActions.HasStatus(GreaterReachStatus);
+        var reachLit = onMission && reachTries < 2 && GatherActions.HasStatus(GreaterReachStatus);
         var state = new ScoreNodeState
         {
             Goal = mission.Goal,
@@ -610,6 +673,8 @@ internal sealed unsafe class StellarGatherer
                 Wait(0.5);
                 return;
             case GatherAction.GreaterReach:
+                // Counted until the attempts or GP show it worked (a lit status the game won't take isn't tried for ever).
+                reachTries++;
                 if (!DutyActions.Use(CosmicData.GreaterReach))
                 {
                     DebugLog.Write("stellar", $"Greater Reach didn't go off ({DutyActions.Describe()}); gathering instead");

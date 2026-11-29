@@ -225,7 +225,9 @@ now; its own missions come later.
 Chain and boon missions are worked out from your GP, Perception and the actions you've learned: the plan says
 the score it expects against gold. Item counts, time attack and collectables have no score to work out ahead,
 so each is tried once and then judged by what your runs of it scored. A mission that misses gold twice in its
-last five runs drops down the list.
+last five runs drops down the list, judged by the best medal those runs reached. One that didn't even reach
+bronze is left out, and tried again an hour after its last miss (better gear may get it there). Runs that
+stopped because of a problem on Provenance's side, such as a gathering point it couldn't get to, aren't counted.
 
 ### When does it hand a gathering mission in?
 

@@ -70,6 +70,11 @@ public sealed class MissionRecord
     public List<GatherRun> Recent { get; set; } = new();
     /// <summary>A gatherer's mission: every run that ended below gold, abandoned ones included.</summary>
     public int GoldMisses { get; set; }
+    /// <summary>A gatherer's mission: when the latest run below gold ended (UTC), or null.</summary>
+    public DateTime? LastMissUtc { get; set; }
+
+    /// <summary>A gatherer's mission that didn't reach bronze in its latest runs gets another try this long after its last miss (better gear may get it there).</summary>
+    public static readonly TimeSpan RetryAfter = TimeSpan.FromHours(1);
 
     /// <summary>How many of a gatherer mission's latest runs are kept and judged by.</summary>
     public const int RecentLimit = 5;
@@ -80,12 +85,15 @@ public sealed class MissionRecord
     /// Notes a gatherer mission's run (alongside <see cref="Add"/>, which keeps what it paid): its tier, even None
     /// when it was abandoned below bronze, the mission score the game showed at the end, and how long it took.
     /// </summary>
-    public void AddGatherRun(Tier tier, int missionScore, double seconds)
+    /// <param name="at">When it ended (UTC); now when not given.</param>
+    public void AddGatherRun(Tier tier, int missionScore, double seconds, DateTime? at = null)
     {
         Recent ??= new List<GatherRun>();
         Recent.Add(new GatherRun { Tier = tier, Score = Math.Max(0, missionScore), Seconds = Math.Max(0, seconds) });
         if (Recent.Count > RecentLimit) Recent.RemoveRange(0, Recent.Count - RecentLimit);
-        if (tier < Tier.Gold) GoldMisses++;
+        if (tier >= Tier.Gold) return;
+        GoldMisses++;
+        LastMissUtc = at ?? DateTime.UtcNow;
     }
 
     /// <summary>A gatherer's mission no run has been noted for yet.</summary>
@@ -301,23 +309,30 @@ public static class CosmicPicker
     /// reached, which drops it below the missions that reach gold (<see cref="Rank"/>).
     /// </summary>
     /// <param name="estimate">The score estimate for a chain or boon mission (<see cref="MissionScore.Estimate"/>); null when the character's GP or stats aren't known.</param>
-    public static Judgement JudgeGatherer(CosmicMission mission, MissionRecord? record, ScoreEstimate? estimate, double margin = MissionScore.DefaultMargin)
+    /// <param name="now">The time (UTC) for <see cref="MissionRecord.RetryAfter"/>; now when not given.</param>
+    public static Judgement JudgeGatherer(CosmicMission mission, MissionRecord? record, ScoreEstimate? estimate, double margin = MissionScore.DefaultMargin,
+        DateTime? now = null)
     {
         var goal = mission.Goal;
         if (!goal.Supported()) return new Judgement(Tier.None, Basis.Estimated, goal.SkipReason() ?? "Not a gathering mission", 0);
         var seconds = GatherSeconds(mission, record);
+        var retry = false;
         if (record is { Recent.Count: > 0 } r)
         {
             if (r.MissesGold)
             {
                 var reached = r.Recent.Where(x => x.Tier < Tier.Gold).Max(x => x.Tier);
                 var why = $"missed gold in {r.RecentGoldMisses} of the last {r.Recent.Count} runs";
-                return reached == Tier.None
-                    ? new Judgement(Tier.None, Basis.Learned, "Didn't reach bronze in earlier runs: " + why, seconds)
-                    : new Judgement(reached, Basis.Learned, why, seconds);
+                if (reached != Tier.None) return new Judgement(reached, Basis.Learned, why, seconds);
+                // Below bronze: left out for a while after the last miss, then tried again.
+                if (r.LastMissUtc is not { } last || (now ?? DateTime.UtcNow) - last < MissionRecord.RetryAfter)
+                    return new Judgement(Tier.None, Basis.Learned, $"Didn't reach bronze in earlier runs: {why}; tried again an hour after the last one", seconds);
+                retry = true;
             }
-            if (r.Recent.Any(x => x.Tier == Tier.Gold)) return new Judgement(Tier.Gold, Basis.Learned, "gold in earlier runs", seconds);
+            else if (r.Recent.Any(x => x.Tier == Tier.Gold)) return new Judgement(Tier.Gold, Basis.Learned, "gold in earlier runs", seconds);
         }
+        if (retry && !goal.Estimable())
+            return new Judgement(Tier.Gold, Basis.Estimated, "didn't reach bronze in earlier runs; trying again an hour on", seconds);
         if (goal.Estimable())
         {
             if (estimate == null) return new Judgement(Tier.None, Basis.Estimated, "GP and Perception aren't known; check your character on the Character page", 0);
