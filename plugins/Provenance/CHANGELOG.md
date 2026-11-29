@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.27.1
+
+- Internal restructuring into a core and feature modules; nothing changes in how it works.
+- Settings, crafting spot: "Go there now" waits while any run or loop is going, and `/prov stop` ends it.
+- A trade request declined while a loop is going is noted in that loop's log.
+- Reasons in the plan (vendor price cap, shop and scrip costs) write their numbers the English way on any
+  Windows language.
+- Bug report: one part that can't be written no longer keeps the rest from being written.
+
 ## 0.27.0
 
 - Cosmic Exploration: Miner and Botanist now do their own stellar missions, in every goal (Cosmocredits,
