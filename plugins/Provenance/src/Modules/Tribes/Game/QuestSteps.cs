@@ -19,7 +19,6 @@ using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using Lumina.Excel.Sheets;
 using Provenance.Core.Game;
-using Provenance.Modules.Deliveries.Game;
 using Provenance.Modules.Tribes.Data;
 using Provenance.Modules.Tribes.Logic;
 using GameObjectStruct = FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject;
@@ -42,7 +41,7 @@ namespace Provenance.Modules.Tribes.Game;
 /// journal from it); the map keeps the quest's markers. Key items whose <c>EventItem.Action</c> is 0 are handed over
 /// by talking; ground-targeted ones are used at a spot (as DailyRoutines does; facts only, no licence). Emotes and
 /// /say go through the chat box as a player types them (ECommons' <c>Chat</c>, MIT). The hand-over follows
-/// <see cref="DeliveryWindow"/> (PandorasBox's callbacks, BSD-3, as facts). Nothing that is an addon callback is sent
+/// <see cref="Deliveries.Game.DeliveryWindow"/> (PandorasBox's callbacks, BSD-3, as facts). Nothing that is an addon callback is sent
 /// while the game has scene tasks pending (<see cref="Scene.Busy"/>); clicks on enabled buttons are.
 /// A quest's enemies come from its listeners (<see cref="EnemyRules"/>); the mobs around are read from the object table
 /// with their own fields (FATE, nameplate icon, the "subdued" flag <c>Character.ActorControlFlags &amp; 0x40</c>:

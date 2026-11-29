@@ -6,7 +6,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
-using Provenance.Modules.Cosmic.Logic;
 
 namespace Provenance.Core.Logic.Gathering;
 
@@ -30,7 +29,7 @@ public enum GatherAction
     Brazen,
     Meticulous,
     Scrutiny,
-    /// <summary>Greater Reach: a stellar mission's duty action (not a MIN/BTN action), planned by <see cref="MissionScorePlanner"/>.</summary>
+    /// <summary>Greater Reach: a stellar mission's duty action (not a MIN/BTN action), planned by <see cref="Modules.Cosmic.Logic.MissionScorePlanner"/>.</summary>
     GreaterReach,
 }
 

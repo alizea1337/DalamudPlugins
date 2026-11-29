@@ -10,8 +10,7 @@
   <!-- The Logic folders (the core's and each module's) have no Dalamud dependency, so the tests compile
        their sources directly instead of referencing the plugin assembly (which needs a running Dalamud). -->
   <ItemGroup>
-    <Compile Include="..\Provenance\src\Core\Logic\**\*.cs" Link="Core\Logic\%(RecursiveDir)%(Filename)%(Extension)" />
-    <Compile Include="..\Provenance\src\Modules\**\Logic\**\*.cs" Link="Modules\%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="..\Provenance\src\**\Logic\**\*.cs" Link="src\%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>
