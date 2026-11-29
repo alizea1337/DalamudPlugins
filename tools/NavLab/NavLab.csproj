@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Offline test bench for Provenance's own pathfinding: reads any zone's collision from the installed game files
+    and lets the ground map and the flight map be built and measured without the game running. Not part of the
+    plugin build; it compiles the plugin's navigation logic (Core/Logic/Nav) straight from its sources.
+    Usage: navlab COMMAND [arguments]; "navlab help" lists the commands (run it with "dotnet run -c Release", the
+    command and its arguments after a double dash).
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>NavLab</RootNamespace>
+    <AssemblyName>navlab</AssemblyName>
+    <ServerGarbageCollector>false</ServerGarbageCollector>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <MSBuildWarningsAsMessages>$(MSBuildWarningsAsMessages);MSB3277</MSBuildWarningsAsMessages>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\..\plugins\Provenance\src\Core\Logic\Nav\**\*.cs" Link="Nav\%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The same Lumina the game's plugin loader ships, as the other tools use it: it always matches the installed game. -->
+    <Reference Include="Lumina"><HintPath>$(AppData)\XIVLauncher\addon\Hooks\dev\Lumina.dll</HintPath></Reference>
+    <Reference Include="Lumina.Excel"><HintPath>$(AppData)\XIVLauncher\addon\Hooks\dev\Lumina.Excel.dll</HintPath></Reference>
+    <PackageReference Include="DotRecast.Recast" Version="2026.3.1" />
+    <PackageReference Include="DotRecast.Detour" Version="2026.3.1" />
+  </ItemGroup>
+</Project>
