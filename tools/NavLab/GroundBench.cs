@@ -194,6 +194,30 @@ public static class GroundBench
         return list;
     }
 
+    /// <summary>
+    /// Where the cosmoliner stops of a Cosmic Exploration zone stand, with their names: the stops the game lists
+    /// (<c>WKSAetheryte</c>: each a named place and the event object that is the stop), found where the zone's layout
+    /// files place those event objects.
+    /// </summary>
+    public static List<(string Name, Vector3 At)> Cosmoliners(Bench bench, uint territory)
+    {
+        var places = bench.Game.GetExcelSheet<PlaceName>()!;
+        var groups = bench.Game.GetSubrowExcelSheet<WKSAetheryteObjectGroup>()!;
+        var stops = new Dictionary<uint, string>();
+        foreach (var stop in bench.Game.GetExcelSheet<WKSAetheryte>()!)
+        {
+            if (stop.Name.RowId == 0 || !groups.HasRow(stop.ObjectGroup.RowId)) continue;
+            var name = places.GetRowOrDefault(stop.Name.RowId)?.Name.ExtractText() ?? stop.Name.RowId.ToString(CultureInfo.InvariantCulture);
+            // The group's first column is the stop's event object (EObj row).
+            foreach (var member in groups.GetRow(stop.ObjectGroup.RowId)) stops.TryAdd(member.Unknown0, name);
+        }
+        var list = new List<(string, Vector3)>();
+        foreach (var (_, layer) in bench.LoadZone(territory).Layers)
+            foreach (var (id, at) in layer.EventObjects)
+                if (stops.TryGetValue(id, out var name)) list.Add((name, at.Translation));
+        return list;
+    }
+
     private static Vector3 V3(JsonElement e)
     {
         var a = e.EnumerateArray().Select(x => x.GetSingle()).ToArray();
@@ -214,11 +238,15 @@ public static class GroundBench
 
     /// <summary>
     /// A point on the ground near a target: within 3 yalms across (6 for an aetheryte, whose crystal stands on a wide
-    /// base) and 5 up or down; for a target with no height, on any floor of its column. The walkable points round the
+    /// base), on the floor nearest its height and no more than <see cref="StoreyOff"/> above or below it; for a target
+    /// with no height, on any floor of its column. The walkable points round the
     /// target are looked for on small rings, nearest first; given <paramref name="from"/>, the nearest one with a
     /// complete path from there wins (a vendor behind a counter is reached from the customer's side), else the
     /// nearest of all.
     /// </summary>
+    /// <summary>How far, in yalms, the ground nearest a place with a height may lie above or below it: further is another storey.</summary>
+    public const float StoreyOff = 2f;
+
     public static Vector3? Ground(GroundMap map, ZoneScene scene, Target t, Vector3? from = null)
     {
         var reach = t.Kind is "aetheryte" or "shard" ? 6f : 3f;
@@ -235,6 +263,14 @@ public static class GroundBench
                     if (!candidates.Any(c => Vector3.Distance(c, q) < 0.5f)) candidates.Add(q);
                 }
         if (candidates.Count == 0) return null;
+        if (t.HasHeight)
+        {
+            // The floor nearest the place's own height, and only that floor: a floor a storey above or below is
+            // not where the place is, even when a path happens to reach it.
+            var nearest = candidates.Min(c => MathF.Abs(c.Y - t.At.Y));
+            if (nearest > StoreyOff) return null;
+            candidates = candidates.Where(c => MathF.Abs(c.Y - t.At.Y) <= nearest + 0.5f).ToList();
+        }
         var ordered = candidates.OrderBy(c => t.HasHeight ? Vector3.Distance(c, t.At) : Vector2.Distance(new Vector2(c.X, c.Z), new Vector2(t.At.X, t.At.Z))).ToList();
         if (from == null) return ordered[0];
         foreach (var c in ordered)

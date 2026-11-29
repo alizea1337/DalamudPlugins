@@ -156,7 +156,7 @@ public sealed class GroundBenchCommand : ICommand
             var targets = GroundBench.Targets(bench, zone.Territory);
             // The places as the reach check finds them: aetherytes where a player stands, targets on the ground nearest
             // them that can be reached from there where there is such a point.
-            var reach = Reach.Of(map, scene, targets, cosmic: zone.Use == 60);
+            var reach = Reach.Of(map, scene, targets, zone.Use == 60 ? GroundBench.Cosmoliners(bench, zone.Territory) : null);
             var places = reach.Where(r => r.Ground != null).Select(r => (t: r.Target, at: r.Ground!.Value)).ToList();
             var aetherytes = Reach.Starts(map, scene, targets).Select(a => (t: a.Target, at: a.At)).ToList();
             if (places.Count < 2)
@@ -253,7 +253,8 @@ public sealed class ReachCommand : ICommand
             var scene = GroundBench.Load(bench, zone, args);
             var build = GroundBench.BuildZone(scene, settings, threads);
             using var map = build.Map;
-            var result = Reach.Of(map, scene, targets, zone.Use == 60, out var islands);
+            var stops = zone.Use == 60 ? GroundBench.Cosmoliners(bench, zone.Territory) : null;
+            var result = Reach.Of(map, scene, targets, stops, out var islands);
             allIslands += islands;
             foreach (var r in result) all[(r.Target.HasHeight, r.Kind)] = all.GetValueOrDefault((r.Target.HasHeight, r.Kind)) + 1;
             Console.WriteLine(Row($"{zone.Territory} {zone.Name}", classes, k => result.Count(r => r.Target.HasHeight && r.Kind == k), k => result.Count(r => !r.Target.HasHeight && r.Kind == k)) + $"\t{islands}");
@@ -294,9 +295,9 @@ public static class Reach
         OtherAetheryte,
         /// <summary>A complete path from one of the zone's aethernet shards: an interaction link.</summary>
         Shard,
-        /// <summary>A step of more than the climb between the place's ground and the nearest reachable point: a drop, a jump or flying.</summary>
+        /// <summary>A real drop or cliff (two yalms or more, nothing to stand on between) beside the place's ground: a drop, a jump or flying.</summary>
         Ledge,
-        /// <summary>In a Cosmic Exploration zone, on ground of its own: another area, reached by cosmoliner.</summary>
+        /// <summary>In a Cosmic Exploration zone, on ground of its own that a cosmoliner stop serves (the stop's ground is joined to it on foot).</summary>
         Cosmoliner,
         /// <summary>Under a water surface: the map keeps only the top of water deeper than a step.</summary>
         UnderWater,
@@ -334,12 +335,15 @@ public static class Reach
     }
 
     /// <param name="cosmic">A Cosmic Exploration zone: ground of its own is another area, joined by cosmoliners.</param>
-    public static List<Result> Of(GroundMap map, ZoneScene scene, List<Target> targets, bool cosmic = false) => Of(map, scene, targets, cosmic, out _);
+    public static List<Result> Of(GroundMap map, ZoneScene scene, List<Target> targets, IReadOnlyList<(string Name, Vector3 At)>? stops = null) => Of(map, scene, targets, stops, out _);
 
+    /// <param name="stops">A Cosmic Exploration zone's cosmoliner stops (<see cref="GroundBench.Cosmoliners"/>); null elsewhere.</param>
     /// <param name="startIslands">How many separate stretches of ground the zone's starts stand on (more than one: some
     /// places are reached only by teleporting to another aetheryte).</param>
-    public static List<Result> Of(GroundMap map, ZoneScene scene, List<Target> targets, bool cosmic, out int startIslands)
+    public static List<Result> Of(GroundMap map, ZoneScene scene, List<Target> targets, IReadOnlyList<(string Name, Vector3 At)>? stops, out int startIslands)
     {
+        // Where each stop's ground is: a place joined on foot to one is served by that cosmoliner.
+        var stopGround = (stops ?? Array.Empty<(string, Vector3)>()).Select(st => (st.Name, At: map.Nearest(st.At, 6, 6, walkOnly: true))).Where(st => st.At != null).ToList();
         var s = map.Settings;
         var starts = Starts(map, scene, targets);
         var shards = targets.Where(t => t.Kind == "shard" && !Broken(t)).Select(t => GroundBench.Ground(map, scene, t)).OfType<Vector3>().ToList();
@@ -358,6 +362,11 @@ public static class Reach
             // An aetheryte or shard known only from the map stands where a player stands at it (the plaza, found as for a
             // start), not on the top of its crystal right above the marker.
             var ground = t.Kind is "aetheryte" or "shard" && !t.HasHeight ? Start(map, scene, t) : GroundBench.Ground(map, scene, t, from);
+            if (ground == null && t.HasHeight && map.Nearest(t.At, 3, 5) is { } storey && MathF.Abs(storey.Y - t.At.Y) > GroundBench.StoreyOff)
+            {
+                results.Add(new Result(t, null, from, Class.NoPolygon, $"the nearest ground, {Text.Show(storey)}, is {storey.Y - t.At.Y:+0.0;-0.0} yalms from the place: another storey"));
+                continue;
+            }
             if (ground == null)
             {
                 var (kind, why) = NoGround(scene, s, t);
@@ -397,14 +406,14 @@ public static class Reach
             var island = map.Reachable(ground.Value);
             if (path.End != PathEnd.Unreachable)
                 results.Add(new Result(t, ground, from, Class.Island, $"the search ended {path.End}"));
-            else if (across < 8 && MathF.Abs(end.Y - ground.Value.Y) > s.AgentClimb)
+            else if (across < 8 && Cliff(scene, s, end, ground.Value) is { } cliff)
                 results.Add(new Result(t, ground, from, Class.Ledge,
-                    $"a step of {ground.Value.Y - end.Y:+0.0;-0.0} yalms from the nearest reachable point {Text.Show(end)} to the place's ground ({(ground.Value.Y < end.Y ? "a drop" : "a jump or flying")}); island of {island} polygons"));
-            else if (cosmic)
-                results.Add(new Result(t, ground, from, Class.Cosmoliner, $"on ground of its own (an island of {island} polygons): another area of the zone"));
-            else if (startGround.Closest(ground.Value) is var (near, step, distance) && distance <= 8 && MathF.Abs(step) > s.AgentClimb)
+                    $"a step of {ground.Value.Y - end.Y:+0.0;-0.0} yalms from the nearest reachable point {Text.Show(end)} to the place's ground ({(ground.Value.Y < end.Y ? "a drop" : "a jump or flying")}), {cliff}; island of {island} polygons"));
+            else if (stopGround.FirstOrDefault(st => map.FindPath(st.At!.Value, ground.Value, 1, 1).IsComplete) is { Name: { } stop })
+                results.Add(new Result(t, ground, from, Class.Cosmoliner, $"on ground of its own (an island of {island} polygons) that the cosmoliner stop {stop} serves"));
+            else if (startGround.Closest(ground.Value) is var (near, step, distance) && distance <= 8 && Cliff(scene, s, near, ground.Value) is { } wall)
                 results.Add(new Result(t, ground, from, Class.Ledge,
-                    $"on an island of {island} polygons whose ground comes within {distance:0.0} yalms across of an aetheryte's ground at {Text.Show(near)}, {step:+0.0;-0.0} yalms up from it: a cliff ({(step < 0 ? "a drop" : "a climb, a jump or flying")})"));
+                    $"on an island of {island} polygons whose ground comes within {distance:0.0} yalms across of an aetheryte's ground at {Text.Show(near)}, {step:+0.0;-0.0} yalms up from it: a cliff ({(step < 0 ? "a drop" : "a climb, a jump or flying")}), {wall}"));
             else
                 results.Add(new Result(t, ground, from, Class.Island,
                     $"on an island of {island} polygons; the nearest reachable point {Text.Show(end)} is {across:0} yalms across and {ground.Value.Y - end.Y:+0;-0} up; "
@@ -481,6 +490,40 @@ public static class Reach
             known[key] = best;
             return best;
         }
+    }
+
+    /// <summary>The least height, in yalms, a ledge or cliff must have to explain a gap: anything lower may be a stair the map lost.</summary>
+    private const float CliffHeight = 2f;
+
+    /// <summary>
+    /// Whether the way between two points of the ground is a real drop or cliff: at least <see cref="CliffHeight"/>
+    /// high, with no surface one could stand on between the two heights in the strip between them (a step or a stair
+    /// the map has lost would be one). A few words on it, or null when it is no cliff.
+    /// </summary>
+    private static string? Cliff(ZoneScene scene, GroundSettings s, Vector3 a, Vector3 b)
+    {
+        var low = MathF.Min(a.Y, b.Y);
+        var high = MathF.Max(a.Y, b.Y);
+        if (high - low < CliffHeight) return null;
+        var slope = MathF.Cos(s.MaxSlope / 180f * MathF.PI);
+        var flat = new Vector2(b.X - a.X, b.Z - a.Z);
+        var length = flat.Length();
+        var across = length > 1e-3f ? new Vector2(-flat.Y, flat.X) / length : Vector2.UnitX;
+        var box = new Box3(new Vector3(MathF.Min(a.X, b.X) - 1.5f, low, MathF.Min(a.Z, b.Z) - 1.5f), new Vector3(MathF.Max(a.X, b.X) + 1.5f, high, MathF.Max(a.Z, b.Z) + 1.5f));
+        var steps = 0;
+        scene.Triangles(box, (in Vector3 p, in Vector3 q, in Vector3 r, ulong material) =>
+        {
+            var n = Vector3.Cross(q - p, r - p);
+            if (n.Length() == 0 || n.Y / n.Length() < slope || (Surfaces.Of(material) & (Surface.ZoneWall | Surface.NoWalking)) != 0) return;
+            var centre = (p + q + r) / 3;
+            if (centre.Y <= low + 0.3f || centre.Y >= high - 0.3f) return;
+            // In the strip a yalm and a half either side of the straight way, between the two ends.
+            var d = new Vector2(centre.X - a.X, centre.Z - a.Z);
+            var along = length > 1e-3f ? Vector2.Dot(d, flat) / length : 0;
+            if (along < -0.5f || along > length + 0.5f || MathF.Abs(Vector2.Dot(d, across)) > 1.5f) return;
+            steps++;
+        });
+        return steps == 0 ? $"a cliff of {high - low:0.0} yalms with nothing to stand on between" : null;
     }
 
     /// <summary>An entry at the zone's origin: a table's row with no position.</summary>
@@ -627,7 +670,7 @@ public sealed class GroundRenderCommand : ICommand
         picture.Gaps(map.CheckBorders());
         if (!args.Contains("--no-reach") && only == null)
         {
-            var results = Reach.Of(map, scene, GroundBench.Targets(bench, zone.Territory), cosmic: zone.Use == 60);
+            var results = Reach.Of(map, scene, GroundBench.Targets(bench, zone.Territory), zone.Use == 60 ? GroundBench.Cosmoliners(bench, zone.Territory) : null);
             foreach (var r in results) picture.Mark(r.Ground ?? r.Target.At, r.Complete);
             Console.WriteLine($"  {results.Count(r => r.Complete)}/{results.Count} places reached");
         }
