@@ -39,7 +39,11 @@ public sealed record MissionCatch
     /// <summary>The mission lends Multihook: it hooks a counting fish's bite while it has charges, never on a mooch.</summary>
     public bool Multihook { get; init; }
 
-    /// <summary>The mission's bait is counted: when it runs out, the session ends (Rest on everything that doesn't count saves it).</summary>
+    /// <summary>
+    /// The mission's bait is counted. The decider fishes the same either way: a bite that doesn't count is always let go
+    /// (bait is only used up by a fish that is hooked), mooch chains are followed (a mooch takes no bait), and running out
+    /// ends the session (<see cref="CatchEnd.NoBait"/>). Kept for the run's stop rules and the log.
+    /// </summary>
     public bool LimitedBait { get; init; }
 
     /// <summary>Every fish named, by item id.</summary>
