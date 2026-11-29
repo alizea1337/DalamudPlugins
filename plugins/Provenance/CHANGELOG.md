@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.28.0
+
+- Cosmic Exploration: Fisher now does its own stellar missions, in every goal (Cosmocredits, cosmic tools and
+  class score). Tick it like the other classes; a run can have only Fisher ticked.
+- Missions it takes: a variety of fish, given fish, a number of any fish (as fast as possible or with limited
+  bait), the largest fish, the size of the fish, a number and size, and collectables. Tool Mastery missions come
+  later, and red alert missions are left out.
+- The run flies to one of the mission's places to stand, fishes with the bait the mission hands out, and moves
+  on when the fish get wary. It hooks only bites that could be a fish that still counts, keeps collectables on
+  collectable missions, and uses Stellar Hookset and Multihook when the mission lends them. It remembers where
+  it caught fish for each area.
+- It reports as soon as the mission is gold, as soon as the fish are in on missions scored by time, and when the
+  bait or the time runs out, giving the mission up if it hasn't reached bronze by then.
+- Fishing: the "keep this collectable?" question is answered only when it is the game's own question.
+
 ## 0.27.1
 
 - Internal restructuring into a core and feature modules; nothing changes in how it works.
