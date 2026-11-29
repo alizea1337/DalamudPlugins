@@ -5,10 +5,12 @@ crystals, shows where each one comes from, and then gets it all and crafts it fo
 books, vendors, monster drops, gathering, fishing and crafting in one run.
 
 Open it with `/provenance` (or `/prov`). The pages are in a sidebar: Browse and Plan on top, then
-Run under Status, Cosmic Exploration, Tribes and Custom Deliveries under Expeditions, Character under Tools, and the settings, one page each for General, Interface, Crafting,
-Gathering, Fishing, Monster drops, After the order and Security. A *crafting spot* (Settings, Crafting:
-stand there and save it) is where the run goes before it crafts: a corner of your house or apartment
-(through the door), an inn room, or anywhere a teleport and a walk reach. The Interface page sets how
+Run under Status, Cosmic Exploration, Tribes and Custom Deliveries under Expeditions, Character and Places under Tools, and the settings, one page each for General, Interface, Crafting,
+Gathering, Fishing, Monster drops, After the order and Security. The *Places* page lists where a run
+crafts and where it goes when it ends: inn rooms, houses and apartments from your teleport list, and spots
+saved where you stand (with a name and how close the run has to get). Each place has two ticks, *Craft here*
+and *Go here when a run ends*, plus *Go* (make the trip now, to watch it) and *Remove*; a place the
+character can't reach right now is greyed out with the reason. The Interface page sets how
 the window looks: *Interface scale* (75% to 150%) sizes the spacing, buttons, icons and the window,
 *Text size* (75% to 150%) sizes all its text, *Tooltip size* sets how big the hover texts are,
 *Colours* picks the accent, background, cards and text (colour wheel or hex code), and *Reduce motion*
@@ -91,8 +93,15 @@ keeps it from sliding things around.
   in Settings, in its highest item level gearset, one monster at a time. With Gysahl Greens in your
   bags the chocobo is called and put in the stance you pick (attacker by default). Spawn areas
   come from Teamcraft's crowd-sourced data, so not every drop is covered.
-- **After the order**: stay, go back to where the run started, take an inn room in a city you pick,
-  or teleport to your house or apartment (Settings).
+- **Where it crafts**: at the nearest place ticked *Craft here* by travel time, one in the zone it's in
+  first, picked at random when several are about as near. In a zone with no crafting place it crafts
+  where it's safe from monsters (right there in a city, an inn room, a housing district or a house,
+  otherwise at the zone's nearest aetheryte), or, with *Go to the nearest place* on the Places page,
+  travels to the nearest crafting place in another zone. The plan says when a run will craft somewhere
+  with no crafting place. Cosmic Exploration never leaves the planet to craft: it walks to a crafting
+  place on that planet before taking a crafting mission, otherwise it crafts where the character stands.
+- **After the order**: stay, go back to where the run started, or go to the nearest place ticked
+  *Go here when a run ends* (staying put when it's already at one) (Settings).
 - **Security**: advanced unstuck, refusing trade requests, and limits for a run (gil, time,
   knock-outs, free inventory slots).
 - **Cosmic Exploration** (*Expeditions*): a loop of stellar missions with your crafters, Miner, Botanist and
@@ -345,7 +354,7 @@ Fishing and the Diadem aren't covered: their fish are listed under "Get these yo
 
 ## Questions
 
-Why no market board? Why does it craft at a crafting spot and not out in the field? Why are some
+Why no market board? Why does it craft at a crafting place and not out in the field? Why are some
 allied society quests "do it yourself"? These and other common questions are answered in the
 [FAQ](docs/faq.md).
 
