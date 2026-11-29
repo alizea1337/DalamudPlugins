@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 
-namespace Provenance.Core.Tribes;
+namespace Provenance.Modules.Tribes.Logic;
 
 /// <summary>What the step engine does next.</summary>
 public enum StepKind

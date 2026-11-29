@@ -834,7 +834,7 @@ internal sealed class MainWindow : Window
     private List<Pages.FooterAction> TribeCompactActions()
     {
         var loop = plugin.TribeLoop;
-        if (loop.Active) return Pages.TribesPage.TribeRunActions(loop).ToList();
+        if (loop.Active) return Modules.Tribes.UI.TribesPage.TribeRunActions(loop).ToList();
         return new List<Pages.FooterAction>
         {
             new("Start", Ui.Kind.Primary, FontAwesomeIcon.Play, () =>
@@ -848,9 +848,9 @@ internal sealed class MainWindow : Window
     private (Vector4 Dot, string Headline, string Detail, float? Fraction, string Progress) TribeCompactState()
     {
         var loop = plugin.TribeLoop;
-        var left = $"{Integrations.Tribes.AllowancesLeft} of {Integrations.Tribes.DailyAllowance} allowances left today";
+        var left = $"{Modules.Tribes.Game.Tribes.AllowancesLeft} of {Modules.Tribes.Game.Tribes.DailyAllowance} allowances left today";
         if (!loop.Active)
-            return (Palette.TextFaint, "Tribes", "not running", null, Integrations.Tribes.Ready ? left : "");
+            return (Palette.TextFaint, "Tribes", "not running", null, Modules.Tribes.Game.Tribes.Ready ? left : "");
         var detail = loop.Waiting != null ? loop.WaitingForCutscene ? "paused for a cutscene" : "waiting for you"
             : loop.Paused ? "paused" : loop.Pausing ? "pausing after this craft or node" : loop.Visiting is { } t ? t.Name : loop.Status;
         var total = loop.Completed + loop.Plan.Count;

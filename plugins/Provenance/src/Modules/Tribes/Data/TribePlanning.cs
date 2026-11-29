@@ -2,11 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Provenance.Core.Character;
-using Provenance.Core.Tribes;
+using Provenance.Data;
 using Provenance.Integrations;
-using Game = Provenance.Integrations.Tribes;
+using Provenance.Modules.Tribes.Game;
+using Provenance.Modules.Tribes.Logic;
 
-namespace Provenance.Data;
+namespace Provenance.Modules.Tribes.Data;
 
 /// <summary>Where the crystals for the day's plan come from: how many it may use, how many are on hand, how many the retainers hold.</summary>
 /// <param name="OnHand">In the bags and the crystal bag.</param>
@@ -53,17 +54,17 @@ internal sealed class TribePlanning
     {
         // A plan made while no run goes (the pages', and the one a run starts from) ends the last run's history.
         if (!Running) history.RunOver();
-        if (plugin.Plans.Catalog is not { } catalog || catalog.Tribes is not { Tribes.Count: > 0 } data || !Game.Ready) return TribePlan.Empty;
+        if (plugin.Plans.Catalog is not { } catalog || catalog.Tribes is not { Tribes.Count: > 0 } data || !Game.Tribes.Ready) return TribePlan.Empty;
         try
         {
-            var accepted = Game.Accepted(data);
-            var slots = Game.DailySlots();
+            var accepted = Game.Tribes.Accepted(data);
+            var slots = Game.Tribes.DailySlots();
             var who = excluded != null && Running ? Record() : Who();
             return TribePlanner.Plan(new TribePlanInput
             {
-                Days = data.Tribes.Select(t => Game.Today(data, t, accepted, slots)).ToList(),
+                Days = data.Tribes.Select(t => Game.Tribes.Today(data, t, accepted, slots)).ToList(),
                 Accepted = accepted,
-                Allowances = Game.AllowancesLeft,
+                Allowances = Game.Tribes.AllowancesLeft,
                 Goal = Settings.Goal,
                 LeftOut = Settings.LeftOut,
                 LeaveOutSay = Settings.LeaveOutSay,
@@ -72,7 +73,7 @@ internal sealed class TribePlanning
                 CombatJob = who.CombatJob,
                 ClassHistory = who.History,
                 Territory = Services.ClientState.TerritoryType,
-                Owns = Game.Owns,
+                Owns = Game.Tribes.Owns,
                 ItemName = catalog.ItemName,
                 ItemNamePlural = catalog.ItemNamePlural,
                 ClassName = ClassJobs.Abbreviation,
@@ -97,11 +98,11 @@ internal sealed class TribePlanning
     private bool Running => plugin.TribeLoop is { Active: true };
 
     /// <summary>
-    /// The player's classes as the choice of one for a quest sees them (<see cref="Game.Who"/>), with the classes the
+    /// The player's classes as the choice of one for a quest sees them (<see cref="Game.Tribes.Who"/>), with the classes the
     /// run that's going has planned on (none outside a run). Only a look: nothing is noted here, so the page, which
     /// asks twice a second, doesn't put whatever class is on into the run's history.
     /// </summary>
-    public PlayerClasses Who() => Game.Who(plugin.Config) with { History = history.Seen(Running) };
+    public PlayerClasses Who() => Game.Tribes.Who(plugin.Config) with { History = history.Seen(Running) };
 
     /// <summary>
     /// <see cref="Who"/> for the run's planning, which also notes the class that's on. The run changes class from visit
@@ -112,7 +113,7 @@ internal sealed class TribePlanning
     /// </summary>
     private PlayerClasses Record()
     {
-        var who = Game.Who(plugin.Config);
+        var who = Game.Tribes.Who(plugin.Config);
         who = who with { History = history.Note(who.Current) };
         Note(who);
         return who;
@@ -163,7 +164,7 @@ internal sealed class TribePlanning
     {
         var retainers = plugin.Config.Stock.Retainers ? RetainerCache.Totals(plugin.Config) : new Dictionary<uint, int>();
         return plan.Crystals().OrderBy(kv => kv.Key)
-            .Select(kv => new CrystalNeed(kv.Key, kv.Value, Game.OnHand(kv.Key), retainers.GetValueOrDefault(kv.Key)))
+            .Select(kv => new CrystalNeed(kv.Key, kv.Value, Game.Tribes.OnHand(kv.Key), retainers.GetValueOrDefault(kv.Key)))
             .ToList();
     }
 }

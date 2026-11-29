@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-namespace Provenance.Core.Tribes;
+namespace Provenance.Modules.Tribes.Logic;
 
 /// <summary>A daily the day's run does: one to accept on the class it'll be taken on, or one already in the journal.</summary>
 /// <param name="ClassJob">

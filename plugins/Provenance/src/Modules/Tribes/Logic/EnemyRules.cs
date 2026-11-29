@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 
-namespace Provenance.Core.Tribes;
+namespace Provenance.Modules.Tribes.Logic;
 
 /// <summary>What the run makes of a mob near the character.</summary>
 public enum EnemyVerdict

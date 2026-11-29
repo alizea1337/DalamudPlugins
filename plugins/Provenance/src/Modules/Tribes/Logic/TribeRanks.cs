@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-namespace Provenance.Core.Tribes;
+namespace Provenance.Modules.Tribes.Logic;
 
 /// <summary>
 /// A society's reputation ladder, indexed by rank (index 0 unused): the reputation that fills each rank's bar, what a

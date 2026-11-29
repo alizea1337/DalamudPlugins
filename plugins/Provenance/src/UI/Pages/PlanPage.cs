@@ -10,6 +10,7 @@ using Provenance.Core.Planning;
 using Provenance.Data;
 using Provenance.Integrations;
 using Provenance.Modules.Deliveries.UI;
+using Provenance.Modules.Tribes.UI;
 using Provenance.UI.Theme;
 
 namespace Provenance.UI.Pages;
@@ -152,7 +153,7 @@ internal sealed partial class PlanPage : Page
     /// <summary>With no order: today's allied society plan, when there is one (or the run is going).</summary>
     private void DrawTribes()
     {
-        if (!Integrations.Tribes.Ready || !(Plugin.TribeLoop.Active || Plugin.TribePlanning.Current.Count > 0)) return;
+        if (!Modules.Tribes.Game.Tribes.Ready || !(Plugin.TribeLoop.Active || Plugin.TribePlanning.Current.Count > 0)) return;
         ImGui.Dummy(new Vector2(0, 8 * Ui.S));
         TribesPage.DrawPlan(Plugin, MathF.Min(ImGui.GetContentRegionAvail().X, 760 * Ui.S), true);
     }

@@ -453,7 +453,7 @@ public sealed class DeliverySettings
 public sealed class TribeSettings
 {
     /// <summary>The goal picked; null: "Rank up" while any ticked society is below its top rank, otherwise "Currency".</summary>
-    public Core.Tribes.TribeGoal? Goal { get; set; }
+    public Modules.Tribes.Logic.TribeGoal? Goal { get; set; }
     /// <summary>Societies left out (BeastTribe rows); every other unlocked society takes part, battle societies included.</summary>
     public HashSet<uint> LeftOut { get; set; } = new();
     /// <summary>Pause the run for quest cutscenes, so they can be watched; otherwise the run skips them.</summary>

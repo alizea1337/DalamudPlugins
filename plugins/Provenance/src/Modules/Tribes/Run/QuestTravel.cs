@@ -5,11 +5,12 @@ using System.Numerics;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Provenance.Core.Run;
-using Provenance.Core.Tribes;
-using Provenance.Data;
 using Provenance.Integrations;
+using Provenance.Modules.Tribes.Data;
+using Provenance.Modules.Tribes.Game;
+using Provenance.Modules.Tribes.Logic;
 
-namespace Provenance.Run.Tribes;
+namespace Provenance.Modules.Tribes.Run;
 
 /// <summary>
 /// Gets the character to a spot of an allied-society quest, through the portals the trip needs: into a sub-zone

@@ -1,7 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 
-namespace Provenance.Core.Tribes;
+namespace Provenance.Modules.Tribes.Logic;
 
 /// <summary>One of the rewards a quest's reward window asks you to choose from.</summary>
 /// <param name="Slot">Its place in the window (0 is the first listed).</param>

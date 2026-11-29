@@ -18,15 +18,16 @@ using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using Lumina.Excel.Sheets;
-using Provenance.Core.Tribes;
-using Provenance.Data;
+using Provenance.Integrations;
 using Provenance.Modules.Deliveries.Game;
+using Provenance.Modules.Tribes.Data;
+using Provenance.Modules.Tribes.Logic;
 using GameObjectStruct = FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject;
 using CsObjectKind = FFXIVClientStructs.FFXIV.Client.Game.Object.ObjectKind;
 using SheetAction = Lumina.Excel.Sheets.Action;
 using GameMap = FFXIVClientStructs.FFXIV.Client.Game.UI.Map;
 
-namespace Provenance.Integrations;
+namespace Provenance.Modules.Tribes.Game;
 
 /// <summary>
 /// A quest's steps as the game shows them, and what the step engine does on them: the quest's data for the engine

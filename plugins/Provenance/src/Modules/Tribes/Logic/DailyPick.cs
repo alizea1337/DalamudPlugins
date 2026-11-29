@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-namespace Provenance.Core.Tribes;
+namespace Provenance.Modules.Tribes.Logic;
 
 /// <summary>A daily as the pick sees it: its id (sheet row), the lowest rank that offers it, and whether it's in the "exclusive" pool.</summary>
 public readonly record struct DailyCandidate(uint QuestId, int Rank, bool Exclusive);

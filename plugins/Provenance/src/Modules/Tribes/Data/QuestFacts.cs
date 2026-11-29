@@ -4,9 +4,9 @@ using System.Linq;
 using System.Numerics;
 using System.Threading;
 using Lumina.Excel.Sheets;
-using Provenance.Core.Tribes;
+using Provenance.Modules.Tribes.Logic;
 
-namespace Provenance.Data;
+namespace Provenance.Modules.Tribes.Data;
 
 /// <summary>A spot a quest's to-do line points at (a <c>Level</c> row): where, how wide, and what stands there.</summary>
 /// <param name="Object">The ENpc, EObj or BNpc base the row places (0 when none).</param>

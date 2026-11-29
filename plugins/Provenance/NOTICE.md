@@ -127,7 +127,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 Ported logic:
 
-- `src/Core/Tribes/DailyPick.cs`: the generator and the pick of the daily quests a society's quest giver
+- `src/Modules/Tribes/Logic/DailyPick.cs`: the generator and the pick of the daily quests a society's quest giver
   offers, from `BossMod/Debug/DebugQuests.cs`. Changed to work on plain data and to include the
   "exclusive" pool (`Quest.DailyQuestPool` 3), which BossMod's copy leaves out.
 

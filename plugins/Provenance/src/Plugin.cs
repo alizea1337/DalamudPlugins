@@ -9,6 +9,7 @@ using Provenance.Data;
 using Provenance.Integrations;
 using Provenance.Modules.Cosmic.UI;
 using Provenance.Modules.Deliveries.UI;
+using Provenance.Modules.Tribes.UI;
 using Provenance.Run;
 using Provenance.UI;
 using Provenance.UI.Pages;
@@ -36,9 +37,9 @@ public sealed class Plugin : IDalamudPlugin
     /// <summary>The week's custom-delivery plan (for the page and the run).</summary>
     internal Modules.Deliveries.Data.DeliveryPlanning DeliveryPlanning { get; }
     /// <summary>The allied society run (Tribes).</summary>
-    internal Run.Tribes.TribeRun TribeLoop { get; }
+    internal Modules.Tribes.Run.TribeRun TribeLoop { get; }
     /// <summary>The day's allied society plan (for the pages and the run).</summary>
-    internal Data.TribePlanning TribePlanning { get; }
+    internal Modules.Tribes.Data.TribePlanning TribePlanning { get; }
     internal RunEngine Runs { get; }
     /// <summary>
     /// The rod-fishing session runner with its fishing hooks: one for the plugin, handed to the order run's fisher and
@@ -74,8 +75,8 @@ public sealed class Plugin : IDalamudPlugin
         CosmicLoop = new Modules.Cosmic.Run.CosmicRun(this, angler);
         DeliveryPlanning = new Modules.Deliveries.Data.DeliveryPlanning(this);
         DeliveryLoop = new Modules.Deliveries.Run.DeliveryRun(this);
-        TribePlanning = new Data.TribePlanning(this);
-        TribeLoop = new Run.Tribes.TribeRun(this);
+        TribePlanning = new Modules.Tribes.Data.TribePlanning(this);
+        TribeLoop = new Modules.Tribes.Run.TribeRun(this);
         // In the order they tick.
         Activities.Add(Runs);
         Activities.Add(CosmicLoop);
@@ -303,8 +304,8 @@ public sealed class Plugin : IDalamudPlugin
             serverBar?.Update();
             guard.Tick();
             Modules.Deliveries.Game.Deliveries.Observe(Plans.Catalog?.Deliveries);
-            Integrations.Tribes.Observe(Plans.Catalog?.Tribes);
-            Integrations.QuestWatch.Observe(this);
+            Modules.Tribes.Game.Tribes.Observe(Plans.Catalog?.Tribes);
+            Modules.Tribes.Game.QuestWatch.Observe(this);
         }
         catch (Exception e)
         {
@@ -323,7 +324,7 @@ public sealed class Plugin : IDalamudPlugin
     {
         Services.Framework.Update -= OnUpdate;
         // The watch's chat listener first: nothing below may keep it attached to a plugin that's gone.
-        try { Integrations.QuestWatch.Dispose(); }
+        try { Modules.Tribes.Game.QuestWatch.Dispose(); }
         catch (Exception e) { Services.Log.Error(e, "Stopping the quest watch failed"); }
         Services.PluginInterface.UiBuilder.Draw -= windows.Draw;
         Services.PluginInterface.UiBuilder.OpenMainUi -= OpenMain;

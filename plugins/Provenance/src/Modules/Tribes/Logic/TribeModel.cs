@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 
-namespace Provenance.Core.Tribes;
+namespace Provenance.Modules.Tribes.Logic;
 
 /// <summary>Which classes a society's quests take (<c>Quest.ClassJobCategory0</c> of its dailies).</summary>
 public enum TribeKind

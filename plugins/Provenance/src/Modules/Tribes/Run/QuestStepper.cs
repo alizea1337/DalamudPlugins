@@ -5,10 +5,11 @@ using System.Numerics;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Types;
 using Provenance.Core.Run;
-using Provenance.Core.Tribes;
 using Provenance.Integrations;
+using Provenance.Modules.Tribes.Game;
+using Provenance.Modules.Tribes.Logic;
 
-namespace Provenance.Run.Tribes;
+namespace Provenance.Modules.Tribes.Run;
 
 /// <summary>Where the stepper is with its quest.</summary>
 internal enum StepperState

@@ -9,6 +9,7 @@ using Provenance.Core.Catalog;
 using Provenance.Core.Character;
 using Provenance.Modules.Cosmic.Data;
 using Provenance.Modules.Deliveries.Data;
+using Provenance.Modules.Tribes.Data;
 
 namespace Provenance.Data;
 

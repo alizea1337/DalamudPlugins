@@ -4,7 +4,7 @@ using System.Globalization;
 using System.Linq;
 using Provenance.Core.Character;
 
-namespace Provenance.Core.Tribes;
+namespace Provenance.Modules.Tribes.Logic;
 
 /// <summary>
 /// What the player has of one class: its level, whether a gearset is saved for it, that gearset's item level, and for

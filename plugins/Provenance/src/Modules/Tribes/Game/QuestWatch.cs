@@ -7,9 +7,10 @@ using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.Text;
 using FFXIVClientStructs.FFXIV.Client.Game;
-using Provenance.Core.Tribes;
+using Provenance.Integrations;
+using Provenance.Modules.Tribes.Logic;
 
-namespace Provenance.Integrations;
+namespace Provenance.Modules.Tribes.Game;
 
 /// <summary>
 /// The step engine's watch: while the player does an allied-society quest by hand and no Provenance loop is working,

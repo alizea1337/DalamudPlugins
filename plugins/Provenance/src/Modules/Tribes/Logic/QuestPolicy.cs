@@ -1,6 +1,6 @@
 using System.Collections.Generic;
 
-namespace Provenance.Core.Tribes;
+namespace Provenance.Modules.Tribes.Logic;
 
 /// <summary>Why a quest is the player's to do (or nothing: the run can do it).</summary>
 public enum PolicyRule

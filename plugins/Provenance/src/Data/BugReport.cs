@@ -10,6 +10,7 @@ using Dalamud.Game.ClientState.Objects.Enums;
 using Provenance.Core.Character;
 using Provenance.Core.Planning;
 using Provenance.Integrations;
+using Provenance.Modules.Tribes.Game;
 
 namespace Provenance.Data;
 
@@ -209,21 +210,21 @@ internal static class BugReport
             Part("Tribes", () =>
             {
                 Section("Tribes");
-                var ready = Integrations.Tribes.Ready;
-                Line($"State from the game: {(ready ? "yes" : "no")}, seed {Integrations.Tribes.Seed}, {Integrations.Tribes.AllowancesLeft} of {Integrations.Tribes.DailyAllowance} allowances left, "
-                     + $"day {Integrations.Tribes.DayNumber}, resets {Integrations.Tribes.NextReset:yyyy-MM-dd HH:mm}");
+                var ready = Modules.Tribes.Game.Tribes.Ready;
+                Line($"State from the game: {(ready ? "yes" : "no")}, seed {Modules.Tribes.Game.Tribes.Seed}, {Modules.Tribes.Game.Tribes.AllowancesLeft} of {Modules.Tribes.Game.Tribes.DailyAllowance} allowances left, "
+                     + $"day {Modules.Tribes.Game.Tribes.DayNumber}, resets {Modules.Tribes.Game.Tribes.NextReset:yyyy-MM-dd HH:mm}");
                 var t = plugin.Config.Tribes;
                 Line($"Settings: goal {t.Goal?.ToString() ?? "automatic"}, left out [{string.Join(",", t.LeftOut)}], pause for cutscenes {t.PauseForCutscenes}, leave out /say {t.LeaveOutSay}, hand in losing tomestones {t.HandInLosingTomestones}");
                 if (ready)
                 {
-                    var accepted = Integrations.Tribes.Accepted(tribes);
-                    var slots = Integrations.Tribes.DailySlots();
+                    var accepted = Modules.Tribes.Game.Tribes.Accepted(tribes);
+                    var slots = Modules.Tribes.Game.Tribes.DailySlots();
                     Line($"Today's slots: [{string.Join(", ", slots.Select(x => $"{x.Row - 0x10000}{(x.Done ? " done" : "")}"))}]");
                     foreach (var a in accepted)
                         Line($"In the journal: {a.Quest.Number} \"{a.Quest.Name}\" ({a.Quest.Kind}), step {a.Sequence}, taken as {ClassJobs.Abbreviation(a.AcceptClassJob)}{(a.Leftover ? ", LEFT OVER from before the reset" : "")}");
                     foreach (var society in tribes.Tribes)
                     {
-                        var day = Integrations.Tribes.Today(tribes, society, accepted, slots);
+                        var day = Modules.Tribes.Game.Tribes.Today(tribes, society, accepted, slots);
                         if (!day.Unlocked)
                         {
                             Line($"{society.Id} {society.Name}: locked");
@@ -232,7 +233,7 @@ internal static class BugReport
                         Line($"{society.Id} {society.Name}: rank {day.Rank}{(day.RankedUpToday ? " (ranked up today)" : "")}, reputation {day.Value}/{day.Needed}{(day.BarFull ? ", bar full" : "")}{(day.Allied ? ", allied" : "")}, taken today {day.Taken}");
                         foreach (var g in day.Givers.Where(g => g.Offers.Count > 0))
                         {
-                            var check = Integrations.Tribes.Matches(g.Giver.NpcId) switch { true => "matches the game", false => "DIFFERS from the game", _ => "not checked" };
+                            var check = Modules.Tribes.Game.Tribes.Matches(g.Giver.NpcId) switch { true => "matches the game", false => "DIFFERS from the game", _ => "not checked" };
                             Line($"  giver {g.Giver.NpcId}: offers [{string.Join(", ", g.Offers.Select(o => $"{o.Quest.Number} {o.State}{(o.AcceptedAs != 0 ? " " + ClassJobs.Abbreviation(o.AcceptedAs) : "")}"))}], taken {g.Taken}, {check}");
                         }
                     }
@@ -243,10 +244,10 @@ internal static class BugReport
             {
                 // The run: its state, the plan it goes by (or would), the stepper, and its log.
                 Section("Tribes run");
-                var ready = Integrations.Tribes.Ready;
+                var ready = Modules.Tribes.Game.Tribes.Ready;
                 var loop = plugin.TribeLoop;
                 foreach (var l in loop.Describe()) Line(l);
-                var tribePlan = loop.Active ? loop.Plan : ready ? plugin.TribePlanning.Build() : Core.Tribes.TribePlan.Empty;
+                var tribePlan = loop.Active ? loop.Plan : ready ? plugin.TribePlanning.Build() : Modules.Tribes.Logic.TribePlan.Empty;
                 Line($"Plan{(loop.Active ? "" : " (if started now)")}: goal {tribePlan.Goal}, {tribePlan.Allowances} allowances, {tribePlan.ToAccept} to accept, {tribePlan.Count} in all"
                      + (tribePlan.Blocked != null ? $"; no new dailies: {tribePlan.Blocked}" : ""));
                 foreach (var v in tribePlan.Visits)

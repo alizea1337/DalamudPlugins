@@ -1,5 +1,5 @@
 using System;
-using Provenance.Core.Tribes;
+using Provenance.Modules.Tribes.Logic;
 using Xunit;
 
 namespace Provenance.Tests;

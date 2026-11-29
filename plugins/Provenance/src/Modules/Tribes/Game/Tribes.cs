@@ -9,12 +9,14 @@ using FFXIVClientStructs.FFXIV.Client.Game.UI;
 using FFXIVClientStructs.FFXIV.Client.UI.Misc;
 using FFXIVClientStructs.FFXIV.Component.Exd;
 using FFXIVClientStructs.FFXIV.Component.GUI;
-using Provenance.Core.Tribes;
 using Provenance.Data;
+using Provenance.Integrations;
+using Provenance.Modules.Tribes.Data;
+using Provenance.Modules.Tribes.Logic;
 using GameAchievement = FFXIVClientStructs.FFXIV.Client.Game.UI.Achievement;
-using Tribe = Provenance.Core.Tribes.Tribe;
+using Tribe = Provenance.Modules.Tribes.Logic.Tribe;
 
-namespace Provenance.Integrations;
+namespace Provenance.Modules.Tribes.Game;
 
 /// <summary>
 /// Allied societies in the game: rank, reputation and the "ranked up today" bit per society, the allowances left, the

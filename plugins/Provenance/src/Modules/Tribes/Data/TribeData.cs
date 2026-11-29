@@ -4,10 +4,10 @@ using System.Linq;
 using System.Numerics;
 using System.Text.RegularExpressions;
 using Lumina.Excel.Sheets;
-using Provenance.Core.Tribes;
-using Tribe = Provenance.Core.Tribes.Tribe;
+using Provenance.Modules.Tribes.Logic;
+using Tribe = Provenance.Modules.Tribes.Logic.Tribe;
 
-namespace Provenance.Data;
+namespace Provenance.Modules.Tribes.Data;
 
 /// <summary>
 /// Allied societies ("tribes") from the game data: the 20 societies (<c>BeastTribe</c>) with their givers, unlock and
