@@ -4,6 +4,7 @@ using System.Linq;
 using System.Numerics;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Enums;
+using Provenance.Core;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Catalog;
@@ -32,7 +33,8 @@ internal sealed unsafe class DeliveryRun : IActivity
     /// <summary>Rounds of plan, make and tour (each after rank-ups changed what the clients ask for).</summary>
     private const int MaxRounds = 3;
 
-    private readonly Plugin plugin;
+    private readonly CoreContext core;
+    private readonly DeliveriesModule module;
     private readonly Crafter crafter;
     private readonly Gatherer gatherer;
     private readonly Shopper shopper;
@@ -87,12 +89,13 @@ internal sealed unsafe class DeliveryRun : IActivity
     /// <summary>That wait ran out for this visit (noted once in the debug log).</summary>
     private bool sceneWaitOver;
 
-    public DeliveryRun(Plugin plugin)
+    public DeliveryRun(CoreContext core, DeliveriesModule module)
     {
-        this.plugin = plugin;
-        crafter = new Crafter(plugin.Context, Log);
-        gatherer = new Gatherer(plugin.Context, Log) { FallbackCollectability = id => aim.GetValueOrDefault(id) };
-        shopper = new Shopper(plugin.Context, Log, GilLeft);
+        this.core = core;
+        this.module = module;
+        crafter = new Crafter(core, Log);
+        gatherer = new Gatherer(core, Log) { FallbackCollectability = id => aim.GetValueOrDefault(id) };
+        shopper = new Shopper(core, Log, GilLeft);
     }
 
     // ------------------------------------------------------------------ as an activity
@@ -126,8 +129,8 @@ internal sealed unsafe class DeliveryRun : IActivity
     /// <summary>The client being visited on the tour, when there is one.</summary>
     public DeliveryClient? Visiting => step == Step.Tour && tourIndex < tour.Count ? tour[tourIndex].Delivery.Client : null;
 
-    private DeliverySettings Settings => plugin.Config.Deliveries;
-    private GameCatalog? Catalog => plugin.Plans.Catalog;
+    private DeliverySettings Settings => core.Config.Deliveries;
+    private GameCatalog? Catalog => core.Plans.Catalog;
 
     // ------------------------------------------------------------------ start, stop, pause
 
@@ -135,7 +138,7 @@ internal sealed unsafe class DeliveryRun : IActivity
     public string? Start()
     {
         if (Active) return null;
-        if (plugin.Activities.Blocker(this) is { } busy) return busy;
+        if (core.Activities.Blocker(this) is { } busy) return busy;
         if (OtherPlugins.StartBlocker(lookFirst: true) is { } inTheWay) return inTheWay;
         if (!Services.ClientState.IsLoggedIn || Services.Objects.LocalPlayer == null) return "Log in first.";
         if (!Vnav.Available) return "vnavmesh isn't loaded; it walks to the clients, the vendors and the nodes.";
@@ -144,8 +147,8 @@ internal sealed unsafe class DeliveryRun : IActivity
         if (Deliver.Remaining == 0) return "No deliveries left this week.";
         if (Raphael.ExecutablePath() == null) return "Provenance's crafting solver (raphael-cli.exe) is missing next to it. Reinstalling Provenance brings it back.";
 
-        plugin.Config.LastLoop = "deliveries";
-        plugin.Config.Save();
+        core.Config.LastLoop = "deliveries";
+        core.Config.Save();
         log.Clear();
         Problem = null;
         Delivered = 0;
@@ -153,15 +156,15 @@ internal sealed unsafe class DeliveryRun : IActivity
         Paused = Pausing = false;
         stopReason = null;
         startGil = GameState.BagCount(1);
-        Travel.AdvancedUnstuck = plugin.Config.Security.AdvancedUnstuck;
-        Travel.StuckAfter = TimeSpan.FromSeconds(Math.Clamp(plugin.Config.Security.StuckSeconds, 3, 30));
+        Travel.AdvancedUnstuck = core.Config.Security.AdvancedUnstuck;
+        Travel.StuckAfter = TimeSpan.FromSeconds(Math.Clamp(core.Config.Security.StuckSeconds, 3, 30));
         DebugLog.BeginSession("deliveries");
         DebugLog.Write("deliveries", $"goal {Settings.Goal?.ToString() ?? "automatic"}, left out [{string.Join(",", Settings.LeftOut)}], prefer craft/gather {Settings.PreferCraftGather}, "
                                      + $"anyway {Settings.DeliverAnywayWhileRanking}, pause for cutscenes {Settings.PauseForCutscenes}, consumables {Settings.UseConsumables}, "
                                      + $"{Deliver.Remaining} left, seed {Deliver.Seed}, cutscene skipper hooked {SkipperText()}");
         Log("Started.", false);
         // Gearsets saved or changed since the last character check count from the start.
-        plugin.Plans.CheckCharacter();
+        core.Plans.CheckCharacter();
         BeginRound();
         return null;
     }
@@ -306,7 +309,7 @@ internal sealed unsafe class DeliveryRun : IActivity
 
     private void TickPlanning()
     {
-        var planning = plugin.DeliveryPlanning;
+        var planning = module.Planning;
         plan = planning.Build();
         if (planning.Pending > 0 && DateTime.UtcNow < deadline)
         {
@@ -859,7 +862,7 @@ internal sealed unsafe class DeliveryRun : IActivity
         => plan.Deliveries.FirstOrDefault(d => d.Request.Item.ItemId == itemId) is { } d ? Usable(d.Request.Item) : 0;
 
     private long? GilLeft()
-        => plugin.Config.Security.MaxGilPerRun <= 0 ? null : Math.Max(0, plugin.Config.Security.MaxGilPerRun - (startGil - GameState.BagCount(1)));
+        => core.Config.Security.MaxGilPerRun <= 0 ? null : Math.Max(0, core.Config.Security.MaxGilPerRun - (startGil - GameState.BagCount(1)));
 
     public static string GoalName(DeliveryGoal goal) => goal switch
     {

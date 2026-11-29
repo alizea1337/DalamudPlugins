@@ -4,6 +4,7 @@ using System.Linq;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
+using Provenance.Core;
 using Provenance.Core.Data;
 using Provenance.Core.Logic.Character;
 using Provenance.Core.Logic.Planning;
@@ -27,11 +28,11 @@ internal sealed unsafe class DeliveriesPage : Page
     private readonly HashSet<uint> open = new();
     private string? startProblem;
 
-    private readonly Plugin Plugin;
+    private readonly DeliveriesModule module;
 
-    public DeliveriesPage(Plugin plugin) : base(plugin.Context) => Plugin = plugin;
+    public DeliveriesPage(CoreContext core, DeliveriesModule module) : base(core) => this.module = module;
 
-    private DeliveryRun Loop => Plugin.DeliveryLoop;
+    private DeliveryRun Loop => module.Loop;
     private DeliverySettings S => Config.Deliveries;
 
     public override string Title => "Custom Deliveries";
@@ -81,7 +82,7 @@ internal sealed unsafe class DeliveriesPage : Page
         Ui.Heading("Custom Deliveries", "Collectables for the clients below, 12 a week between them. Start makes what this week's plan needs "
                                         + "(crafted and gathered requests for now), then hands it all in.");
         ImGui.Dummy(new Vector2(0, 2 * s));
-        OtherPluginsNotice.Draw(Plugin.Context, w);
+        OtherPluginsNotice.Draw(Context, w);
         if (startProblem != null && !Loop.Active)
         {
             Ui.Icon(FontAwesomeIcon.ExclamationTriangle, Palette.Warn, small: true);
@@ -102,7 +103,7 @@ internal sealed unsafe class DeliveriesPage : Page
         if (Deliver.Loaded)
         {
             DrawSettings(weeks, w);
-            DrawPlan(Plugin, w, false);
+            DrawPlan(Context, module, w, false);
         }
         DrawClients(data, weeks, w);
     }
@@ -142,7 +143,7 @@ internal sealed unsafe class DeliveriesPage : Page
         var s = Ui.S;
         Ui.BeginCard(width: w);
         using (Ui.F.Strong.Push()) Ui.Text("Goal");
-        var effective = Plugin.DeliveryPlanning.Goal(weeks);
+        var effective = module.Planning.Goal(weeks);
         var goal = (int)effective;
         var canRank = DeliveryPlanning.CanRankUp(weeks);
         var off = canRank ? null : new[] { "Every client is at the top level, so there's nothing left to rank up.", null, null };
@@ -190,11 +191,11 @@ internal sealed unsafe class DeliveriesPage : Page
     // ------------------------------------------------------------------ the plan
 
     /// <summary>This week's plan: what goes to whom, and who gets nothing this time and why. Also on the Plan page.</summary>
-    public static void DrawPlan(Plugin plugin, float w, bool fromPlanPage)
+    public static void DrawPlan(CoreContext core, DeliveriesModule module, float w, bool fromPlanPage)
     {
         var s = Ui.S;
-        if (plugin.Plans.Catalog is not { } catalog) return;
-        var planning = plugin.DeliveryPlanning;
+        if (core.Plans.Catalog is not { } catalog) return;
+        var planning = module.Planning;
         var plan = planning.Current;
         Ui.BeginCard(width: w);
         using (Ui.F.Strong.Push()) Ui.Text("This week's plan");
@@ -224,7 +225,7 @@ internal sealed unsafe class DeliveriesPage : Page
         if (fromPlanPage)
         {
             ImGui.Dummy(new Vector2(0, 4 * s));
-            if (Ui.LinkButton("Open Custom Deliveries", Palette.Accent, FontAwesomeIcon.BoxOpen)) plugin.Main.Select<DeliveriesPage>();
+            if (Ui.LinkButton("Open Custom Deliveries", Palette.Accent, FontAwesomeIcon.BoxOpen)) core.Main.Select<DeliveriesPage>();
         }
         Ui.EndCard();
     }

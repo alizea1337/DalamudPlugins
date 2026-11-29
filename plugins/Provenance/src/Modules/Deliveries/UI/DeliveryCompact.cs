@@ -13,17 +13,17 @@ namespace Provenance.Modules.Deliveries.UI;
 /// <summary>The compact strip for the custom deliveries. It shows while they're going, or when they were run last and nothing else is going.</summary>
 internal sealed class DeliveryCompact : ICompactView
 {
-    private readonly Plugin plugin;
+    private readonly DeliveriesModule module;
 
-    public DeliveryCompact(Plugin plugin) => this.plugin = plugin;
+    public DeliveryCompact(DeliveriesModule module) => this.module = module;
 
-    public CompactClaim Claim => new(plugin.DeliveryLoop.Active, Holds: false, LastLoop: "deliveries", SetUp: false);
+    public CompactClaim Claim => new(module.Loop.Active, Holds: false, LastLoop: "deliveries", SetUp: false);
 
     public CompactState State
     {
         get
         {
-            var loop = plugin.DeliveryLoop;
+            var loop = module.Loop;
             if (!loop.Active)
                 return new(Palette.TextFaint, "Custom Deliveries", "not running", null, $"{Game.Deliveries.Remaining} of {Game.Deliveries.WeeklyAllowance} left this week");
             var detail = loop.Paused ? "paused" : loop.Pausing ? "pausing after this craft" : loop.Visiting is { } c ? c.Name : loop.Status;
@@ -37,7 +37,7 @@ internal sealed class DeliveryCompact : ICompactView
     {
         get
         {
-            var loop = plugin.DeliveryLoop;
+            var loop = module.Loop;
             if (loop.Active) return DeliveriesPage.DeliveryRunActions(loop).ToList();
             return new List<FooterAction>
             {

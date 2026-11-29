@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Provenance.Core;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Catalog;
@@ -17,11 +18,11 @@ namespace Provenance.Modules.Deliveries.Data;
 /// </summary>
 internal sealed class DeliveryPlanning
 {
-    private readonly Plugin plugin;
+    private readonly CoreContext core;
     private DeliveryPlan cached = DeliveryPlan.Empty;
     private DateTime builtAt;
 
-    public DeliveryPlanning(Plugin plugin) => this.plugin = plugin;
+    public DeliveryPlanning(CoreContext core) => this.core = core;
 
     /// <summary>Crafted requests still being worked out by Raphael in the last plan.</summary>
     public int Pending { get; private set; }
@@ -33,7 +34,7 @@ internal sealed class DeliveryPlanning
         [7] = 1035213, [8] = 1037054, [9] = 1044548, [10] = 1046406, [11] = 1048606, [12] = 1058168,
     };
 
-    private DeliverySettings Settings => plugin.Config.Deliveries;
+    private DeliverySettings Settings => core.Config.Deliveries;
 
     /// <summary>
     /// The goal in effect: the one picked, else "Rank up" while a client that takes deliveries is below the top level,
@@ -63,12 +64,12 @@ internal sealed class DeliveryPlanning
     }
 
     public List<ClientWeek> Weeks()
-        => plugin.Plans.Catalog?.Deliveries() is { } data ? data.Clients.Select(c => Deliver.Week(data, c)).ToList() : new List<ClientWeek>();
+        => core.Plans.Catalog?.Deliveries() is { } data ? data.Clients.Select(c => Deliver.Week(data, c)).ToList() : new List<ClientWeek>();
 
     public DeliveryPlan Build()
     {
         Pending = 0;
-        if (plugin.Plans.Catalog is not { } catalog || !Deliver.Loaded) return DeliveryPlan.Empty;
+        if (core.Plans.Catalog is not { } catalog || !Deliver.Loaded) return DeliveryPlan.Empty;
         var weeks = Weeks();
         var goal = Goal(weeks);
         var options = new DeliveryOptions(goal,
@@ -142,14 +143,14 @@ internal sealed class DeliveryPlanning
                 return DeliveryAbility.No($"needs {ing.Amount}x {catalog.ItemName(ing.ItemId)} a craft");
 
         var classJob = recipe.Job.ClassJobId();
-        var stats = plugin.Plans.Profile?.Job(classJob);
+        var stats = core.Plans.Profile?.Job(classJob);
         if (stats == null || stats.Source == Core.Logic.Character.StatSource.None || stats.Stats.Length < 3 || stats.Level <= 0)
             return DeliveryAbility.No($"{recipe.Job.Abbreviation()}'s stats aren't known yet (Character page)");
         var consumables = goal != DeliveryGoal.RankUp && Settings.UseConsumables ? Consumables() : null;
         var req = new RaphaelRequest(recipe.RecipeId, stats.Level, stats.Stats[0], stats.Stats[1], stats.Stats[2], stats.Manipulation,
-            plugin.Config.Crafting.UseSpecialistActions && stats.Specialist, null, null, 0,
+            core.Config.Crafting.UseSpecialistActions && stats.Specialist, null, null, 0,
             consumables?.Food ?? 0, consumables?.FoodHq ?? false, consumables?.Potion ?? 0, consumables?.PotionHq ?? false);
-        var task = plugin.Raphael.Solve(req);
+        var task = core.Raphael.Solve(req);
         if (!task.IsCompleted) return new DeliveryAbility(false, 0, classJob, StillWorking);
         if (task.IsFaulted || task.IsCanceled) return DeliveryAbility.No($"no rotation for {catalog.ItemName(item.ItemId)} with {recipe.Job.Abbreviation()}'s gear");
         var solution = task.Result;
@@ -162,7 +163,7 @@ internal sealed class DeliveryPlanning
     /// <summary>Crafting food and medicine from the Character page that are in the bags.</summary>
     private (uint Food, bool FoodHq, uint Potion, bool PotionHq)? Consumables()
     {
-        var (food, medicine) = plugin.Config.Consumables.For(Core.Logic.Character.Discipline.Hand);
+        var (food, medicine) = core.Config.Consumables.For(Core.Logic.Character.Discipline.Hand);
         var f = food.ItemId != 0 && GameState.BagCount(food.ItemId) > 0 ? food.ItemId : 0;
         var p = medicine.ItemId != 0 && GameState.BagCount(medicine.ItemId) > 0 ? medicine.ItemId : 0;
         if (f == 0 && p == 0) return null;

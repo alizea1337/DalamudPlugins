@@ -8,19 +8,23 @@ using Provenance.Modules.Deliveries.UI;
 
 namespace Provenance.Modules.Deliveries;
 
-/// <summary>The custom deliveries as a module: it owns the week's plan and the run and plugs them into the core.</summary>
+/// <summary>
+/// The custom deliveries as a module: it owns the week's plan, the run and the page, and plugs them into the core.
+/// The module's own classes get the core object and this one, for their siblings.
+/// </summary>
 internal sealed class DeliveriesModule : IModule, IFrameObserver
 {
-    private readonly Plugin plugin;
+    private readonly CoreContext core;
+    private DeliveriesPage? page;
 
-    public DeliveriesModule(Plugin plugin)
+    public DeliveriesModule(CoreContext core)
     {
-        this.plugin = plugin;
-        Planning = new DeliveryPlanning(plugin);
-        Loop = new DeliveryRun(plugin);
-        ReportSection = new DeliveriesReport(plugin);
-        CompactView = new DeliveryCompact(plugin);
-        PlanSection = new DeliveryPlanSection(plugin);
+        this.core = core;
+        Planning = new DeliveryPlanning(core);
+        Loop = new DeliveryRun(core, this);
+        ReportSection = new DeliveriesReport(core, this);
+        CompactView = new DeliveryCompact(this);
+        PlanSection = new DeliveryPlanSection(core, this);
     }
 
     /// <summary>The week's custom-delivery plan (for the page and the run).</summary>
@@ -28,6 +32,9 @@ internal sealed class DeliveriesModule : IModule, IFrameObserver
 
     /// <summary>The custom-delivery run.</summary>
     public DeliveryRun Loop { get; }
+
+    /// <summary>The Custom Deliveries page, made when it is first asked for: <c>Plugin.cs</c> does, where it lists the window's pages.</summary>
+    public DeliveriesPage Page => page ??= new DeliveriesPage(core, this);
 
     /// <summary>
     /// The custom deliveries' game data, read along with the catalogue (asked of a catalogue as <c>catalog.Deliveries()</c>).
@@ -42,5 +49,5 @@ internal sealed class DeliveriesModule : IModule, IFrameObserver
     public IPlanSection PlanSection { get; }
 
     /// <summary>Every frame: a client's delivery window, when open, is compared with the requests worked out for the week.</summary>
-    public void Observe() => Game.Deliveries.Observe(plugin.Plans.Catalog?.Deliveries());
+    public void Observe() => Game.Deliveries.Observe(core.Plans.Catalog?.Deliveries());
 }

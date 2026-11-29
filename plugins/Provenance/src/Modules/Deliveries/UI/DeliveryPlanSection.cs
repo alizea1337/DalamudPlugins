@@ -9,12 +9,17 @@ namespace Provenance.Modules.Deliveries.UI;
 /// <summary>On the Plan page, with no order: this week's custom-delivery plan, when there is one (or the run is going).</summary>
 internal sealed class DeliveryPlanSection : IPlanSection
 {
-    private readonly Plugin plugin;
+    private readonly CoreContext core;
+    private readonly DeliveriesModule module;
 
-    public DeliveryPlanSection(Plugin plugin) => this.plugin = plugin;
+    public DeliveryPlanSection(CoreContext core, DeliveriesModule module)
+    {
+        this.core = core;
+        this.module = module;
+    }
 
-    public bool Shows => Game.Deliveries.Loaded && (plugin.DeliveryLoop.Active || plugin.DeliveryPlanning.Current.Count > 0);
+    public bool Shows => Game.Deliveries.Loaded && (module.Loop.Active || module.Planning.Current.Count > 0);
 
     public void Draw(GameCatalog catalog)
-        => DeliveriesPage.DrawPlan(plugin, MathF.Min(ImGui.GetContentRegionAvail().X, 760 * Ui.S), true);
+        => DeliveriesPage.DrawPlan(core, module, MathF.Min(ImGui.GetContentRegionAvail().X, 760 * Ui.S), true);
 }

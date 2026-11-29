@@ -1,4 +1,5 @@
 using System.Linq;
+using Provenance.Core;
 using Provenance.Core.Logic.Diagnostics;
 using Provenance.Modules.Deliveries.Data;
 
@@ -10,15 +11,20 @@ namespace Provenance.Modules.Deliveries;
 /// </summary>
 internal sealed class DeliveriesReport : IReportSection
 {
-    private readonly Plugin plugin;
+    private readonly CoreContext core;
+    private readonly DeliveriesModule module;
 
-    public DeliveriesReport(Plugin plugin) => this.plugin = plugin;
+    public DeliveriesReport(CoreContext core, DeliveriesModule module)
+    {
+        this.core = core;
+        this.module = module;
+    }
 
     public int Order => 20;
 
     public void Write(ReportWriter r)
     {
-        var catalog = plugin.Plans.Catalog;
+        var catalog = core.Plans.Catalog;
         r.Part("Custom deliveries", () =>
         {
             if (catalog?.Deliveries() is { Clients.Count: > 0 } deliveries)
@@ -37,11 +43,11 @@ internal sealed class DeliveriesReport : IReportSection
 
             if (catalog?.Deliveries() is { Clients.Count: > 0 })
             {
-                var d = plugin.Config.Deliveries;
+                var d = core.Config.Deliveries;
                 r.Line($"Settings: goal {d.Goal?.ToString() ?? "automatic"}, left out [{string.Join(",", d.LeftOut)}], prefer craft/gather {d.PreferCraftGather}, "
                        + $"anyway {d.DeliverAnywayWhileRanking}, pause for cutscenes {d.PauseForCutscenes}, consumables {d.UseConsumables}");
-                r.Line($"Run: {(plugin.DeliveryLoop.Active ? "running" : "idle")}, {plugin.DeliveryLoop.Status}; delivered {plugin.DeliveryLoop.Delivered}, planned {plugin.DeliveryLoop.Planned}");
-                foreach (var e in plugin.DeliveryLoop.Lines.Reverse().Take(25)) r.Line($"{e.At:HH:mm:ss} {(e.Problem ? "[!] " : "")}{e.Text}");
+                r.Line($"Run: {(module.Loop.Active ? "running" : "idle")}, {module.Loop.Status}; delivered {module.Loop.Delivered}, planned {module.Loop.Planned}");
+                foreach (var e in module.Loop.Lines.Reverse().Take(25)) r.Line($"{e.At:HH:mm:ss} {(e.Problem ? "[!] " : "")}{e.Text}");
             }
         });
     }
