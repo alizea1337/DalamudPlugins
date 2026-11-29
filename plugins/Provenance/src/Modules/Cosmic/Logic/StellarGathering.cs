@@ -33,6 +33,11 @@ public sealed record StellarState
     public bool BaitOut { get; init; }
     /// <summary>A fisher's mission: no fish at the hole counts for it any more, yet it wants more.</summary>
     public bool NothingLeft { get; init; }
+    /// <summary>
+    /// A fisher's mission: its fish have been in by the tally long enough for the game's medal to show (the medal comes a
+    /// moment after the catch).
+    /// </summary>
+    public bool MedalWaitOver { get; init; }
 }
 
 /// <summary>One slot of the gathering window, as the slot choice sees it.</summary>
@@ -64,26 +69,25 @@ public static class StellarGathering
     public static double ReportMargin(GatherGoal goal) => goal.IsFishing() ? FisherReportMarginSeconds : ReportMarginSeconds;
 
     /// <summary>
-    /// The stop rules agreed for gatherers' and fishers' own missions: report as soon as it's gold; a time attack the
-    /// moment the items are in (a gatherer's: the game shows bronze then; a fisher's: the run's tally has every fish and
-    /// the game shows a medal); with the time nearly up, the gathering points spent, the mission's bait gone, nothing at
-    /// the hole counting any more, or every fish a non-time kind asks for caught, report whatever it reached, or abandon
-    /// it below bronze. Otherwise keep going. A fisher's time attack whose fish are in by the tally but shows no medal
-    /// yet keeps going too: the run decides how long it waits for the game.
+    /// The stop rules agreed for gatherers' and fishers' own missions: report as soon as it's gold; a time attack (a
+    /// gatherer's or a fisher's) the moment the game shows a medal, which it does once the items or fish are in; with the
+    /// time nearly up, the gathering points spent, the mission's bait gone, nothing at the hole counting any more, or every
+    /// fish a non-time kind asks for caught (once the game shows a medal for it, or after the wait for one), report
+    /// whatever it reached, or abandon it below bronze. Otherwise keep going. The run's tally of a time attack's fish only
+    /// serves to notice a miscount (every fish in by the tally, still no medal).
     /// </summary>
     public static (StellarVerdict Verdict, string Reason) Decide(StellarState s)
     {
         if (s.Rank == Tier.Gold) return (StellarVerdict.Report, "gold reached");
-        if (s.Goal == GatherGoal.TimeAttack && s.Rank >= Tier.Bronze) return (StellarVerdict.Report, "the items are in");
         var fishing = s.Goal.IsFishing();
-        if (fishing && s.Goal.ScoresTime() && s.FishIn && s.Rank >= Tier.Bronze) return (StellarVerdict.Report, "the fish are in");
+        if (s.Goal.ScoresTime() && s.Rank >= Tier.Bronze) return (StellarVerdict.Report, fishing ? "the fish are in" : "the items are in");
         string? end = null;
         if (s.SecondsLeft is { } left && left <= ReportMargin(s.Goal)) end = $"only {Math.Max(0, left):0} seconds left";
         else if (s.MaxVisits > 0 && s.Visits >= s.MaxVisits) end = $"all {s.MaxVisits} gathering points used";
         else if (s.NoPointsLeft) end = "no gathering point is left to open";
         else if (fishing && s.BaitOut) end = "the mission's bait ran out";
         else if (fishing && s.NothingLeft) end = "no fish left at the hole counts for it";
-        else if (fishing && s.FishIn && !s.Goal.ScoresTime()) end = "every fish it asks for is caught";
+        else if (fishing && s.FishIn && !s.Goal.ScoresTime() && (s.Rank >= Tier.Bronze || s.MedalWaitOver)) end = "every fish it asks for is caught";
         if (end == null) return (StellarVerdict.KeepGathering, "");
         return s.Rank >= Tier.Bronze
             ? (StellarVerdict.Report, $"{end}, reporting {s.Rank.ToString().ToLowerInvariant()}")

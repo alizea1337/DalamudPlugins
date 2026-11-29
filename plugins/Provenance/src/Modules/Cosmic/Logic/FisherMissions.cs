@@ -110,16 +110,19 @@ public static class FisherMissions
     /// <summary>The mission hands out bait that runs out (by its kind, or by the counts it hands out).</summary>
     public static bool HasLimitedBait(CosmicMission m) => m.Goal.LimitedBait() || m.BaitBudget > 0;
 
+    /// <summary>The bait the angler casts for a mission's fishing: the one bait of "any fish", else each target's.</summary>
+    public static IReadOnlyList<uint> CastBaits(MissionCatch c)
+        => (c.AnyFish ? new[] { c.Bait } : c.Targets.Select(t => t.Bait)).Where(b => b != 0).Distinct().ToList();
+
     /// <summary>
-    /// The mission's bait at hand (<paramref name="have"/>: bags and Cosmopouch), all of it together: the limited bait on a
-    /// limited-bait mission, every bait it hands out otherwise.
+    /// The bait at hand (<paramref name="have"/>: bags and Cosmopouch) that the angler can cast for the mission, all of it
+    /// together: only the baits its fishing uses (<see cref="CastBaits"/>), so a bait it hands out but never casts doesn't
+    /// count as bait left.
     /// </summary>
-    public static int BaitLeft(CosmicMission m, Func<uint, int> have)
-    {
-        var limited = m.Baits.Where(b => !b.Unlimited).ToList();
-        var counted = HasLimitedBait(m) && limited.Count > 0 ? limited : m.Baits.ToList();
-        return counted.Select(b => b.ItemId).Distinct().Sum(id => Math.Max(0, have(id)));
-    }
+    public static int BaitLeft(MissionCatch c, Func<uint, int> have) => CastBaits(c).Sum(id => Math.Max(0, have(id)));
+
+    /// <summary>The mission counts the fish of its hole (it names none), so a fish landed that isn't one of them says the hole may be the wrong one.</summary>
+    public static bool CountsHole(CosmicMission m) => !Named(m.Goal, m);
 
     /// <summary>The kind counts fish it names (the specified fish, or a scored list), rather than the hole's.</summary>
     private static bool Named(GatherGoal goal, CosmicMission m)

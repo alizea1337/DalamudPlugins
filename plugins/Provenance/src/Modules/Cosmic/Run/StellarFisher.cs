@@ -33,8 +33,13 @@ internal sealed unsafe class StellarFisher : IStellarWorker
     private const uint LandOrDismount = 23;
     /// <summary>A score change this soon after a catch is logged as that catch's.</summary>
     private const double CatchScoreSeconds = 60;
-    /// <summary>A time attack whose fish are in by the tally waits this long for the game's medal before it's called a miscount.</summary>
+    /// <summary>
+    /// Fish in by the tally wait this long for the game's medal (it comes a moment after the catch): then a kind that isn't
+    /// timed ends by the stop rules, and a time attack still without a medal is a miscount.
+    /// </summary>
     private const double MedalWaitSeconds = 8;
+    /// <summary>The rod comes in at once (a bite is let go) once the mission has fewer seconds left than this while winding down.</summary>
+    private const double LastSeconds = 10;
     /// <summary>The longest the rod gets to come in and be stowed before the mission ends anyway.</summary>
     private const double WindDownSeconds = 35;
 
@@ -77,7 +82,12 @@ internal sealed unsafe class StellarFisher : IStellarWorker
     private readonly List<string> signals = new();
     private bool baitOut;
     private bool nothingLeft;
-    private DateTime? fishInAt;
+    /// <summary>Since when every fish is in by the tally (null: not all in).</summary>
+    private DateTime? fishInSince;
+    /// <summary>The medal showed while the tally was still short (logged once).</summary>
+    private bool shortNoted;
+    /// <summary>Winding down with the bite let go (time nearly up).</summary>
+    private bool hurried;
     private uint lastScore;
     private string lastCatch = "";
     private DateTime lastCatchAt;
@@ -126,7 +136,8 @@ internal sealed unsafe class StellarFisher : IStellarWorker
         waryFrom = null;
         standRemembered = false;
         baitOut = nothingLeft = false;
-        fishInAt = null;
+        fishInSince = null;
+        shortNoted = hurried = false;
         lastCatch = "";
         lastScore = Game.Cosmic.Score;
         tally = new FisherTally(m);
@@ -146,6 +157,7 @@ internal sealed unsafe class StellarFisher : IStellarWorker
         Status = "Starting the mission";
         // Nothing to fish with or at: stop with the reason rather than guess.
         if (gather == null || plan == null) { Fail("The fish data isn't read yet."); return; }
+        if (m.FishingSpot == 0) { Fail("Its fishing hole couldn't be told from the game data."); return; }
         if (FisherMissions.SkipReason(plan, spot != null, area != null) is { } why) Fail(why + ".");
     }
 
@@ -200,6 +212,8 @@ internal sealed unsafe class StellarFisher : IStellarWorker
     public IEnumerable<string> Describe()
     {
         if (step == Step.Idle && mission == null) yield break;
+        // Over, and another mission (or none) under way now: nothing of this one is current any more.
+        if (step == Step.Done && Game.Cosmic.ActiveMission != mission?.Id) yield break;
         var stands = area?.Stands.Count ?? 0;
         yield return $"fisher mission: step {step}, {mission?.Id} goal {mission?.Goal}, {tally?.Describe() ?? "no tally"} (left {(tally?.Left is { } l && l != int.MaxValue ? l.ToString() : "-")}), "
                      + $"bait [{BaitText()}], stand {stand} of {stands} (moves {moves}, failed [{string.Join(",", failedStands)}]), sessions {sessions}, catches {catches}, "
@@ -242,22 +256,39 @@ internal sealed unsafe class StellarFisher : IStellarWorker
         if (Game.Cosmic.ActiveMission != mission.Id) { Fail("The mission ended before it was reported."); return; }
         if (Game.Cosmic.Failed) { Fail("The mission failed."); return; }
         NoteScore();
+        var fishIn = FishIn;
+        if (!fishIn) fishInSince = null;
+        else fishInSince ??= DateTime.UtcNow;
+        var medalWaitOver = fishInSince is { } since && (DateTime.UtcNow - since).TotalSeconds > MedalWaitSeconds;
         var (verdict, why) = StellarGathering.Decide(new StellarState
         {
             Goal = mission.Goal,
             Rank = Game.Cosmic.Rank,
             SecondsLeft = SecondsLeft(),
-            FishIn = FishIn,
+            FishIn = fishIn,
             BaitOut = baitOut,
             NothingLeft = nothingLeft,
+            MedalWaitOver = medalWaitOver,
         });
         if (verdict != StellarVerdict.KeepGathering)
         {
+            // A time attack's medal with the tally short: the tally missed a fish the game counted (logged to learn from).
+            if (mission.Goal.ScoresTime() && Game.Cosmic.Rank >= Tier.Bronze && !fishIn && !shortNoted)
+            {
+                shortNoted = true;
+                DebugLog.Write("stellar", $"the medal is up but the tally is short: {tally?.Describe()} (left {tally?.Left}), counting [{string.Join(",", plan?.Counting ?? Array.Empty<uint>())}]");
+            }
             DebugLog.Write("stellar", $"stop: {verdict}, {why}; {tally?.Describe()}, score {Game.Cosmic.Score}, rank {Game.Cosmic.Rank}, bait [{BaitText()}], "
                                       + $"time left {SecondsLeft()?.ToString("0") ?? "?"} s ({timeSource})");
             // With the time nearly up the bite on the line is let go: the report can't wait for it.
             var hurry = SecondsLeft() is { } left && left <= StellarGathering.ReportMargin(mission.Goal);
             StartLeaving(verdict == StellarVerdict.Report ? StellarResult.Report : StellarResult.Abandon, why, hurry);
+            return;
+        }
+        // Every fish of a time attack in by the tally, and still no medal after the wait: the tally counted something the game didn't.
+        if (mission.Goal.ScoresTime() && medalWaitOver)
+        {
+            Fail("Every fish the mission asks for is caught by Provenance's count, but the game doesn't count them all.");
             return;
         }
 
@@ -274,8 +305,8 @@ internal sealed unsafe class StellarFisher : IStellarWorker
         }
     }
 
-    /// <summary>Every fish the mission asks for is in by the tally; on a carried-on time attack (the tally started late) the game's medal says so.</summary>
-    private bool FishIn => tally is { } t && (t.Left == 0 || !takenExact && mission.Goal.ScoresTime());
+    /// <summary>Every fish the mission asks for is in by the tally (never on the kinds that go on until the stop rules end them).</summary>
+    private bool FishIn => tally is { Left: 0 };
 
     // ------------------------------------------------------------------ getting to a place to stand
 
@@ -401,7 +432,7 @@ internal sealed unsafe class StellarFisher : IStellarWorker
         combatSince = null;
         if (c[ConditionFlag.InFlight] || c[ConditionFlag.Mounted]) { landPresses = walks = 0; step = Step.Land; return; }
         if (GameState.CurrentJob != FishAccess.Fisher) { Fail("The character isn't a Fisher any more."); return; }
-        if (FisherMissions.BaitLeft(mission, Have) <= 0)
+        if (FisherMissions.BaitLeft(plan!.Catch, Have) <= 0)
         {
             DebugLog.Write("stellar", $"no mission bait at hand before casting: [{BaitText()}]");
             if (FisherMissions.HasLimitedBait(mission)) { baitOut = true; return; }
@@ -455,7 +486,7 @@ internal sealed unsafe class StellarFisher : IStellarWorker
         if (rod.Active) return;
         var signal = rod.Signal;
         signals.Add(signal.ToString());
-        var (next, why) = FisherStands.AfterSession(ToEnd(signal), tally.Left, FisherMissions.BaitLeft(mission, Have),
+        var (next, why) = FisherStands.AfterSession(ToEnd(signal), tally.Left, FisherMissions.BaitLeft(plan!.Catch, Have),
             FisherMissions.HasLimitedBait(mission), moves, restarts, rod.Failure);
         DebugLog.Write("stellar", $"session {sessions} over: {signal} after {rod.Casts} casts{(rod.Failure != null ? $" ({rod.Failure})" : "")}; {tally.Describe()}, bait [{BaitText()}], "
                                   + $"score {Game.Cosmic.Score}, rank {Game.Cosmic.Rank} -> {next} ({why})");
@@ -482,7 +513,7 @@ internal sealed unsafe class StellarFisher : IStellarWorker
                 nothingLeft = true;
                 return;
             case FisherNext.FishIn:
-                fishInAt = DateTime.UtcNow;
+                fishInSince ??= DateTime.UtcNow;
                 step = Step.AwaitMedal;
                 Status = "Waiting for the mission to count the fish";
                 return;
@@ -492,11 +523,16 @@ internal sealed unsafe class StellarFisher : IStellarWorker
         }
     }
 
-    /// <summary>The tally has every fish but the stop rules haven't ended it (no medal yet): a moment for the game, then a miscount.</summary>
+    /// <summary>
+    /// The session ended with every fish in by the tally: the stop rules end the mission once the game's medal shows, or
+    /// after the wait for it (<see cref="Tick"/>). Should neither happen (the tally changed), it fishes on.
+    /// </summary>
     private void AwaitMedal()
     {
-        if (fishInAt is { } at && (DateTime.UtcNow - at).TotalSeconds <= MedalWaitSeconds) { Wait(0.3); return; }
-        Fail("Every fish the mission asks for is caught by Provenance's count, but the game doesn't count them all.");
+        if (fishInSince is { } at && (DateTime.UtcNow - at).TotalSeconds <= MedalWaitSeconds + 5) { Wait(0.3); return; }
+        DebugLog.Write("stellar", $"waited for the medal without the stop rules ending it ({tally?.Describe()}, rank {Game.Cosmic.Rank}); fishing on");
+        deadline = DateTime.UtcNow.AddSeconds(4);
+        step = Step.CastCheck;
     }
 
     private static CatchEnd ToEnd(AnglerSignal signal) => signal switch
@@ -531,6 +567,8 @@ internal sealed unsafe class StellarFisher : IStellarWorker
         if (tally == null || mission == null) return;
         var counted = tally.Add(c.ItemId, c.Amount, c.Collectable);
         catches++;
+        if (FisherMissions.CountsHole(mission) && mission.AreaFish.Count > 0 && !mission.AreaFish.Contains(c.ItemId))
+            DebugLog.Write("stellar", $"landed {c.ItemId}, which isn't one of hole {mission.FishingSpot}'s fish [{string.Join(",", mission.AreaFish)}]: the hole may be the wrong one");
         var score = Game.Cosmic.Score;
         lastCatch = $"{c.ItemId} x{c.Amount}";
         lastCatchAt = DateTime.UtcNow;
@@ -577,6 +615,7 @@ internal sealed unsafe class StellarFisher : IStellarWorker
         deadline = DateTime.UtcNow.AddSeconds(WindDownSeconds);
         if (rod.Active)
         {
+            hurried = hurry;
             if (hurry) rod.Stop();
             else rod.RequestStop();
         }
@@ -587,6 +626,12 @@ internal sealed unsafe class StellarFisher : IStellarWorker
 
     private void Leave()
     {
+        if (rod.Active && !hurried && SecondsLeft() is { } left && left < LastSeconds)
+        {
+            DebugLog.Write("stellar", $"{left:0} seconds left while reeling in: letting the bite go");
+            hurried = true;
+            rod.Stop();
+        }
         if (rod.Active && DateTime.UtcNow < deadline) { rod.Tick(); return; }
         if (rod.Active)
         {
@@ -616,6 +661,13 @@ internal sealed unsafe class StellarFisher : IStellarWorker
 
     private void Finish(StellarResult result, string why)
     {
+        // The medal can come a moment after the last catch: one there by now is reported rather than given up.
+        if (result == StellarResult.Abandon && Game.Cosmic.ActiveMission == mission?.Id && Game.Cosmic.Rank >= Tier.Bronze)
+        {
+            DebugLog.Write("stellar", $"{Game.Cosmic.Rank} by the time the rod was in: reporting instead of giving it up");
+            result = StellarResult.Report;
+            why = why.Replace(", below bronze", "") + $", reporting {Game.Cosmic.Rank.ToString().ToLowerInvariant()}";
+        }
         travel.Cancel();
         Vnav.Stop();
         Unsubscribe();

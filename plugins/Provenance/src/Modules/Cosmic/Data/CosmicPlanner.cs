@@ -396,15 +396,20 @@ internal sealed class CosmicPlanner
     /// A miner's, botanist's or fisher's plan: its own missions on the planet (chains and boons judged by the score
     /// estimate from its GP and Perception, the other kinds, every fisher kind among them, by what runs of them scored),
     /// and its two-class missions when they're on (not for the tool and score goals). The kinds the loop doesn't do are
-    /// listed as skipped, with why.
+    /// listed as skipped, with why. A fisher needs only its level known (nothing of its own missions or its two-class ones
+    /// goes by its stats), takes its two-class missions whatever the goal, and says why it can't take them (the crafter
+    /// it pairs with not ticked, all of them EX).
     /// </summary>
     private CosmicClassPlan PlanGatherer(CosmicData data, Planet planet, uint classJob, bool ranksKnown, Func<CosmicMission, Tier, MissionRecord?, double>? worth)
     {
         var name = JobName(classJob);
         var job = core.Plans.Profile?.Job(classJob);
+        var fisher = classJob == 18;
         var empty = new MissionRanking(Array.Empty<MissionChoice>(), Array.Empty<SkippedMission>(), false);
         if (GameState.BestGearset(classJob) < 0) return new CosmicClassPlan(classJob, 0, empty, $"No gearset saved for {name}. Save one, then check your character on the Character page.", null);
-        if (job is not { Level: > 0 } || job.Stats.Length < 3 || job.Stats[2] <= 0)
+        if (fisher && job is not { Level: > 0 })
+            return new CosmicClassPlan(classJob, 0, empty, $"{name}'s level isn't known yet. Check your character on the Character page.", null);
+        if (job is not { Level: > 0 } || !fisher && (job.Stats.Length < 3 || job.Stats[2] <= 0))
             return new CosmicClassPlan(classJob, 0, empty, $"{name}'s stats aren't known yet. Check your character on the Character page.", null);
         if (job.Level < MissionRank.D.Level()) return new CosmicClassPlan(classJob, job.Level, empty, $"{name} is level {job.Level}; stellar missions start at level 10.", null);
 
@@ -413,7 +418,13 @@ internal sealed class CosmicPlanner
         worth ??= Worth(core.Config.Cosmic, data, classJob, candidates);
         if (byClass && worth is { } brings)
             candidates = candidates.Where(m => brings(m, Tier.Gold, Record(m.Id)) > 0).ToList();
-        var twoClass = byClass ? new List<CosmicMission>() : TwoClassCandidates(data, planet, classJob, job.Level, ranksKnown, closed, out _);
+        string? twoClassWhy = null;
+        var twoClass = byClass && !fisher ? new List<CosmicMission>() : TwoClassCandidates(data, planet, classJob, job.Level, ranksKnown, closed, out twoClassWhy);
+        // A fisher's two-class missions it can't take say why (as they did before Fisher had missions of its own).
+        if (!fisher) twoClassWhy = null;
+        if (twoClassWhy != null)
+            closed.AddRange(data.For(planet, classJob).Where(m => m.Kinds == MissionKind.TwoClass && m.ClassJob == classJob && m.IsCraft)
+                .Select(m => new SkippedMission(m, twoClassWhy.TrimEnd('.'))));
         var ranking = CosmicPicker.Rank(candidates.Concat(twoClass), m => m.Is(MissionKind.TwoClass) ? JudgeTwoClass(m) : JudgeGatherer(m), Record, worth, anyTier: byClass);
         // The kinds the loop doesn't do yet (or ever), so the plan says why they're never taken.
         var unsupported = data.For(planet, classJob)
@@ -422,7 +433,7 @@ internal sealed class CosmicPlanner
         var stillWorking = ranking.Skipped.Count(x => x.Reason == StillWorking);
         var total = candidates.Count + twoClass.Count;
         return new CosmicClassPlan(classJob, job.Level, ranking with { Skipped = ranking.Skipped.Concat(closed).Concat(unsupported).ToList() },
-            ranking.Best == null && total == 0 ? $"{name} has no missions it can take on {planet.Name()}." : null, null, stillWorking > 0, total - stillWorking, total);
+            ranking.Best == null && total == 0 ? twoClassWhy ?? $"{name} has no missions it can take on {planet.Name()}." : null, null, stillWorking > 0, total - stillWorking, total);
     }
 
     /// <summary>
@@ -446,6 +457,7 @@ internal sealed class CosmicPlanner
     {
         if (fisherSkips.TryGetValue(m.Id, out var known)) return known;
         if (core.Plans.Catalog?.Gather is not { } gather) return "The fish data isn't read yet";
+        if (m.FishingSpot == 0) return fisherSkips[m.Id] = "Its fishing hole couldn't be told from the game data";
         var why = FisherMissions.SkipReason(FisherMissions.Plan(m, gather.Fish), gather.Spot(m.FishingSpot) != null,
             m.MapMarker != 0 && CosmicRoutes.Table.FishingAt(m.MapMarker) != null);
         fisherSkips[m.Id] = why;

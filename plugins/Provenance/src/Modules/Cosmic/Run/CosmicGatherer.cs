@@ -87,7 +87,8 @@ internal sealed unsafe class CosmicGatherer
     public void Cancel()
     {
         travel.Cancel();
-        if (angler is { Active: true })
+        // Only a session of this gatherer's own (the angler is shared with the fisher's own missions, which wind theirs down themselves).
+        if (angler is { Active: true } && step is Step.Fishing or Step.Settle)
         {
             angler.RequestStop();
             windingDown = true;

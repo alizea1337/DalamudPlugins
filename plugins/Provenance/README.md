@@ -118,10 +118,11 @@ keeps it from sliding things around.
     of fish with limited bait, the largest fish (with limited bait or within the time limit), collectables
     (with limited bait or within the time limit), size, and number and size. The loop flies to the mission's
     fishing hole, steps onto one of its recorded places to stand (the one that worked last time first),
-    faces the water and fishes with the mission's bait, hooking only the fish that still count (on a variety
-    mission, kinds not caught yet; on "so many fish", whatever bites). Collect is on for collectables,
-    Patience for the size missions, and Stellar Hookset and Multihook go on the mission's fish when the
-    mission lends them. Wary fish, or a place the line can't be cast from, move it to another place to stand.
+    faces the water and fishes with the mission's bait. It hooks only bites that could be a fish that still
+    counts, by the tug and how long the bite took (on a variety mission, kinds not caught yet; on "so many
+    fish", whatever bites), so now and then something else comes in. Collect is on for collectables, and
+    Stellar Hookset and Multihook go on the mission's fish when the mission lends them. On the size missions
+    it uses Patience when *Use fishing buffs* is on and the right hookset is known for every fish that counts. Wary fish, or a place the line can't be cast from, move it to another place to stand.
     It reports as soon as the mission is gold (a quick one as soon as its fish are in), reports whatever
     medal it has when time is nearly up or the limited bait runs out, and abandons it only below bronze.
     Fisher missions are tried once, then judged by what your runs scored. Missions whose fish aren't in

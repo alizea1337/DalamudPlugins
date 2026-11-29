@@ -188,6 +188,8 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
     public IEnumerable<string> Describe()
     {
         if (step == Step.Idle && mission == null) yield break;
+        // Over, and another mission (or none) under way now: nothing of this one is current any more.
+        if (step == Step.Done && Game.Cosmic.ActiveMission != mission?.Id) yield break;
         yield return $"gatherer mission: step {step}, {mission?.Id} goal {mission?.Goal}, score {Game.Cosmic.Score}, rank {Game.Cosmic.Rank}, "
                      + $"time left {SecondsLeft()?.ToString("0") ?? "?"} s ({timeSource}), visits {visits}, round {tour.Rounds}, empty rounds {emptyRounds}, "
                      + $"points {points.Count} ({(route != null ? "route" : "found")}), target {target}, chain {chain}, outcome {Outcome} {Reason}";

@@ -1041,6 +1041,14 @@ internal sealed unsafe class CosmicRun : IActivity
             return;
         }
         if (deadline != default && DateTime.UtcNow < deadline) { Wait(0.3); return; }
+        // An own mission given up by its stop rules that has a medal by now (it can come a moment late): reported instead.
+        if (m.IsOwnMission && recordAbandon && tries == 0 && Game.Cosmic.Rank >= Tier.Bronze)
+        {
+            Log($"{m.Label}: {Game.Cosmic.Rank.ToString().ToLowerInvariant()} after all; reporting it instead of giving it up.", false);
+            recordAbandon = false;
+            Go(Step.Report, 0.5);
+            return;
+        }
         if (Game.Cosmic.AbandonBlocker(m.IsOwnMission) is { } blocked)
         {
             if (clearWaitSince == default) clearWaitSince = DateTime.UtcNow;

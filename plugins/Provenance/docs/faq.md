@@ -221,8 +221,10 @@ out (they end in gold or nothing).
 
 Fisher takes its own missions too: a variety of fish, the fish asked for or so many fish as quickly as possible,
 a variety of fish with limited bait, the largest fish, collectables, size, and number and size. It fishes at the
-mission's fishing hole from a recorded place to stand, with the mission's bait, and hooks only the fish that
-still count. It reports as soon as the mission is gold (a quick one as soon as its fish are in); when time is
+mission's fishing hole from a recorded place to stand, with the mission's bait, and hooks only bites that could
+be a fish that still counts (it goes by the tug and how long the bite took, so now and then something else comes
+in). On the size missions it uses Patience when *Use fishing buffs* is on and the right hookset is known for
+every fish that counts. It reports as soon as the mission is gold (a quick one as soon as its fish are in); when time is
 nearly up or the limited bait runs out it reports whatever medal it has, and abandons it only below bronze.
 Missions whose fish aren't in Provenance's fish data are left out, and so are Fisher's Tool Mastery and red
 alert missions. Miner, Botanist and Fisher also take part in two-class missions on Sinus Ardorum (an extra).
