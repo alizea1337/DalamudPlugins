@@ -244,18 +244,26 @@ public class BatchTurnInTests
     }
 
     [Fact]
-    public void WhatsWaitingToBeHandedInIsCountedPerGiver()
+    public void ADailyAtItsReportWithNothingLeftToMakeIsDoneAndWaitingToBeHandedIn()
     {
-        var batch = new TribeBatch(new uint[] { 1, 2, 3, 4 });
-        batch.AtReport(1);
-        batch.AtReport(2);
-        batch.AtReport(3);
-        batch.Done(3);
-        Func<uint, uint> turnIn = q => q == 2 ? 20u : 10u;
-        var waiting = batch.Waiting(turnIn);
-        Assert.Equal(new[] { (10u, 1), (20u, 1) }, waiting.OrderBy(w => w.Npc).ToArray());
-        batch.AtReport(4);
-        Assert.Equal(2, batch.Waiting(turnIn).Single(w => w.Npc == 10).Count);
+        // From the game data alone (the journal's sequence), for the message when the run stops or pauses.
+        Assert.True(StepRules.ReportOnly(TalkQuest(), 255, Crp));
+        Assert.False(StepRules.ReportOnly(TalkQuest(), 1, Crp));
+        Assert.True(StepRules.ReportOnly(CraftQuest(), 255, Crp));
+        // A gatherer daily with all its lines at the report gathers there first: not done yet.
+        var gather = new QuestScript
+        {
+            Quest = 65536 + 3806, Giver = Giver, TargetEnd = Giver, GatherItems = new Dictionary<uint, uint> { [16] = 5000 },
+            Todos = new[] { Line(0, 255, "Deliver ore.", Npc(Giver, 500)) },
+        };
+        Assert.False(StepRules.ReportOnly(gather, 255, 16));
+        // A crafting line at the report itself: not done yet either.
+        var craftAtReport = new QuestScript
+        {
+            Quest = 65536 + 3904, Giver = Giver, TargetEnd = Giver, Product = 31147, Materials = 31146,
+            Todos = new[] { Line(0, 255, "Synthesize .", Npc(1034104, 21), Npc(1034105, 22)) },
+        };
+        Assert.False(StepRules.ReportOnly(craftAtReport, 255, Crp));
     }
 
     [Fact]

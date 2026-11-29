@@ -94,10 +94,6 @@ public sealed class TribeBatch
     /// <summary>A turn-in at this giver starts: their other quests come next.</summary>
     public void TurningIn(uint npc) => lastTurnIn = npc;
 
-    /// <summary>How many quests wait to be handed in, per giver (for the message when the run stops or pauses).</summary>
-    public IReadOnlyList<(uint Npc, int Count)> Waiting(Func<uint, uint> turnInOf)
-        => quests.Where(q => q.State == BatchState.AtReport).GroupBy(q => turnInOf(q.Quest)).Select(g => (g.Key, g.Count())).ToList();
-
     /// <summary>
     /// Where the crafting in one go is done, once nothing but it and the turn-ins is left: at the nearest giver the
     /// batch turns in to (a safe place, where the hand-overs mostly are), not where the last objective left the

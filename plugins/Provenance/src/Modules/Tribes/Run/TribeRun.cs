@@ -321,6 +321,13 @@ internal sealed unsafe class TribeRun : IActivity
             Log("Pause asked for; finishing the enemy being fought first.", false);
             return;
         }
+        if (quest == null && defender.Fighting)
+        {
+            Pausing = true;
+            Status = "Pausing after this fight";
+            Log("Pause asked for; finishing the fight first.", false);
+            return;
+        }
         PauseNow();
     }
 
@@ -417,14 +424,18 @@ internal sealed unsafe class TribeRun : IActivity
     }
 
     /// <summary>
-    /// The batch's dailies done and waiting to be handed in, per giver, for the message when the run stops or pauses
-    /// (" 2 dailies are done and waiting to be handed in at Fibubb Gah."); empty when there are none.
+    /// The society dailies in the journal that are done and wait to be handed in, per giver, for every message when the
+    /// run stops, pauses or waits (" 2 dailies are done and waiting to be handed in at Fibubb Gah."); empty when there
+    /// are none. From the journal (at the report, nothing left to make or gather there), or the batch's own count.
     /// </summary>
     private string WaitingNote()
     {
-        if (batch == null) return "";
-        var parts = batch.Waiting(row => batchQuests.TryGetValue(row, out var pq) ? pq.Quest.TurnIn : 0u)
-            .Select(w => $"{w.Count} {(w.Count == 1 ? "daily is" : "dailies are")} done and waiting to be handed in at {GiverName(w.Npc)}.")
+        if (Catalog?.Tribes() is not { } data) return "";
+        bool AtReport(AcceptedTribeQuest a)
+            => batch?.Quests.Any(b => b.Quest == a.Quest.RowId && b.State == BatchState.AtReport) == true
+               || QuestSteps.Sequence(a.Quest.RowId) == 255 && QuestSteps.Script(a.Quest.RowId) is { } script && StepRules.ReportOnly(script, 255, a.AcceptClassJob);
+        var parts = Game.Tribes.Accepted(data).Where(AtReport).GroupBy(a => a.Quest.TurnIn)
+            .Select(g => $"{g.Count()} {(g.Count() == 1 ? "daily is" : "dailies are")} done and waiting to be handed in at {GiverName(g.Key)}.")
             .ToList();
         return parts.Count > 0 ? " " + string.Join(" ", parts) : "";
     }
@@ -448,7 +459,7 @@ internal sealed unsafe class TribeRun : IActivity
                 Pausing = false;
                 Paused = true;
                 Status = "Paused";
-                Log("Paused.", false);
+                Log("Paused." + WaitingNote(), false);
                 return;
             }
             if (Pausing && step == Step.Retainers)
@@ -469,7 +480,16 @@ internal sealed unsafe class TribeRun : IActivity
                 TickStepper();
                 return;
             }
+            if (Pausing && defender.Fighting)
+            {
+                // A pause asked for mid-fight on the run's own work: the fight is finished first, and what still attacks.
+                defender.Tick(DateTime.UtcNow, false);
+                return;
+            }
             if (Pausing) { PauseNow(); return; }
+
+            // Outside a quest's steps nothing else defends the character: the run's own work waits for the defender.
+            if (OwnWork() && Defend()) return;
 
             // The stepper, the crafter and the gatherer need every frame.
             if (step == Step.Tour && visitStep is Visit.Objectives or Visit.Crafts or Visit.Reports) { TickBatch(); return; }
@@ -833,7 +853,6 @@ internal sealed unsafe class TribeRun : IActivity
     private void TravelToGiver(Visit then)
     {
         defending = false;
-        defender.Reset();
         // No visit under way (it ended with a knock-out): the day is planned again.
         if (visit == null)
         {
@@ -870,20 +889,33 @@ internal sealed unsafe class TribeRun : IActivity
     }
 
     /// <summary>
-    /// What attacks on the run's own trip is fought first (<see cref="Defender"/>): the trip stops for it and starts
-    /// again (<paramref name="restart"/>) once nothing attacks; on one's own mount it rides on for a while first. True
-    /// while the trip waits.
+    /// The run's own work outside a quest's steps: a trip to a giver or to the crafting spot, the class change, the
+    /// accepts and leaving at the giver, and the planning between visits. Nothing else defends the character then.
     /// </summary>
-    private bool DefendTrip(Action restart)
+    private bool OwnWork()
+        => step == Step.Planning
+           || step == Step.Tour && (visitStep is Visit.Travel or Visit.SwitchJob or Visit.Accept or Visit.Leave
+                                    || visitStep == Visit.Crafts && craftTrip != null && !crafting);
+
+    /// <summary>
+    /// What attacks during the run's own work is fought first (<see cref="Defender"/>): the work stops for it, and goes
+    /// on once nothing attacks (a trip starts again; a part of the visit gets its time limit afresh, so a fight never
+    /// drops a giver's dailies). On a trip on the ground in this zone, on one's own mount, it rides on for a while first.
+    /// True while the work waits.
+    /// </summary>
+    private bool Defend()
     {
         if (travel.AtPortal) return false;
-        if (defender.Tick(DateTime.UtcNow))
+        var here = Services.ClientState.TerritoryType;
+        var ground = step == Step.Tour && (visitStep == Visit.Travel && visit?.Giver.Territory == here
+                                           || visitStep == Visit.Crafts && craftTrip?.Spot?.Territory == here);
+        if (defender.Tick(DateTime.UtcNow, ground))
         {
             if (!defending)
             {
                 defending = true;
                 travel.Cancel();
-                DebugLog.Write("tribes", "attacked on the run's own trip: fighting back first");
+                DebugLog.Write("tribes", $"attacked or in combat during the run's own work ({step}/{visitStep}): that comes first");
             }
             Status = defender.Status;
             if (defender.Ask is { } ask)
@@ -895,8 +927,13 @@ internal sealed unsafe class TribeRun : IActivity
         }
         if (!defending) return false;
         defending = false;
-        DebugLog.Write("tribes", "nothing attacks any more: the trip goes on");
-        restart();
+        DebugLog.Write("tribes", $"nothing attacks any more: on with {step}/{visitStep}");
+        if (step == Step.Tour && visit != null)
+        {
+            if (visitStep == Visit.Travel) TravelToGiver(afterTravel);
+            else if (visitStep == Visit.Crafts && craftTrip != null) GoToCraft(craftTrip);
+            else if (visitStep is Visit.SwitchJob or Visit.Accept or Visit.Leave) To(visitStep);
+        }
         return true;
     }
 
@@ -904,7 +941,6 @@ internal sealed unsafe class TribeRun : IActivity
     {
         if (QuestSteps.InCutscene) { Wait(0.5); return; }
         var g = visit!.Giver;
-        if (DefendTrip(() => TravelToGiver(afterTravel))) return;
         travel.Tick();
         Status = travel.Status;
         if (travel.Current == QuestTravel.State.Failed)
@@ -1133,7 +1169,12 @@ internal sealed unsafe class TribeRun : IActivity
         }
 
         // Nothing open: talk to the giver (once any event of the last talk is over).
-        if (QuestSteps.Busy) { Wait(0.3); return; }
+        if (QuestSteps.Busy)
+        {
+            if (DateTime.UtcNow > deadline) { FailAccepts("the game stayed busy at the giver"); return; }
+            Wait(0.3);
+            return;
+        }
         if (DateTime.UtcNow > deadline || ++tries > 6) { FailAccepts("the daily quest list didn't open"); return; }
         var npc = Interact.Nearest(ObjectKind.EventNpc, id => id == g.NpcId);
         if (npc == null || Interact.Distance(npc) > 6f)
@@ -1494,7 +1535,6 @@ internal sealed unsafe class TribeRun : IActivity
     {
         craftTrip = at;
         defending = false;
-        defender.Reset();
         var spot = at.Spot!;
         travel.OnFoot = travel.NoFly = travel.KeepMount = false;
         travel.GoTo(GiverName(at.Npc), spot.Territory, spot.Position, 6f, () => Interact.Nearest(ObjectKind.EventNpc, id => id == at.Npc)?.Position);
@@ -1506,7 +1546,6 @@ internal sealed unsafe class TribeRun : IActivity
     {
         if (craftTrip != null)
         {
-            if (DefendTrip(() => GoToCraft(craftTrip))) return;
             travel.Tick();
             Status = travel.Status;
             if (travel.Current == QuestTravel.State.Failed)

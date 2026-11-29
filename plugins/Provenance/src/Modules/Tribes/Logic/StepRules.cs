@@ -175,9 +175,14 @@ public sealed class StepMemory
     public HashSet<ulong> CantHit { get; } = new();
     /// <summary>
     /// Since when the run has held everything back for something that attacks and couldn't be hit (default: it
-    /// isn't). Not started over by the tries at it in between; over once out of combat with nothing attacking.
+    /// isn't). Not started over by the tries at it in between; over once out of combat with nothing attacking for
+    /// <see cref="StepRules.CalmFor"/>.
     /// </summary>
     public DateTime HeldSince { get; set; }
+    /// <summary>Since when the run has waited in combat for nothing it can fight (default: it isn't); over with a fight or the calm.</summary>
+    public DateTime CombatWaitSince { get; set; }
+    /// <summary>Since when the character has been out of combat with nothing attacking (default: it isn't).</summary>
+    public DateTime CalmSince { get; set; }
     /// <summary>
     /// The enemy the run's attack has just gone out on (0: none). In combat without a target yet, it's the run's all
     /// the same: the game takes a moment to show whom a mob turned on.
@@ -453,8 +458,8 @@ public static class StepRules
         if (s.Busy) return stale ? Ask(Stale()) : new StepPlan(StepKind.Wait, "busy");
 
         var riding = RidingQuestMount(q, s);
-        // Out of combat with nothing attacking: a hold for something that couldn't be hit is over.
-        if (!s.InCombat && !s.Hostiles.Any(e => e.Attacking)) m.HeldSince = default;
+        // Out of combat with nothing attacking for a few seconds: a hold for something that couldn't be hit is over.
+        Settle(s, m, now);
 
         // Enemies come before everything else, and before the wait while in combat (a run that is attacked mustn't
         // stand there). On a combat job: whatever attacks, and the quest's own enemies in view. On the quest mount its
@@ -563,6 +568,30 @@ public static class StepRules
         if (m.HeldSince == default) m.HeldSince = now;
         return now - m.HeldSince > BlockWatch.Limit ? Ask(HeldTooLong) : null;
     }
+
+    /// <summary>The character has been out of combat with nothing attacking for this long: the holds are over.</summary>
+    public static readonly TimeSpan CalmFor = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// Keeps the clock of the calm: once out of combat with nothing attacking for <see cref="CalmFor"/>, the holds are
+    /// over (a moment's drop out of combat doesn't start them over). True then.
+    /// </summary>
+    public static bool Settle(StepSnapshot s, StepMemory m, DateTime now)
+    {
+        if (s.InCombat || s.Hostiles.Any(e => e.Attacking))
+        {
+            m.CalmSince = default;
+            return false;
+        }
+        if (m.CalmSince == default) m.CalmSince = now;
+        if (now - m.CalmSince < CalmFor) return false;
+        m.HeldSince = default;
+        m.CombatWaitSince = default;
+        return true;
+    }
+
+    public static readonly string CombatTooLong =
+        $"You've been in combat for over {BlockWatch.Limit.TotalSeconds:0} seconds and the run can't end it; deal with it yourself, then resume.";
 
     public static readonly string HeldTooLong =
         $"Something has attacked you for over {BlockWatch.Limit.TotalSeconds:0} seconds that the run can't reach or hurt; deal with it yourself, then resume.";
@@ -1088,9 +1117,21 @@ public static class StepRules
     /// crate, a machine, the NPC handing them out). The game data has it so for every crafting daily of the societies;
     /// the line's text can't be gone by (it differs by language, and newer quests leave the item's name out of it).
     /// </summary>
-    public static ScriptTodo? CraftLine(QuestScript q, StepSnapshot s)
+    public static ScriptTodo? CraftLine(QuestScript q, StepSnapshot s) => CraftLine(q, s.Sequence);
+
+    /// <summary>The crafting line at a sequence (see <see cref="CraftLine(QuestScript, StepSnapshot)"/>).</summary>
+    public static ScriptTodo? CraftLine(QuestScript q, byte sequence)
         => q.Product == 0 ? null
-            : q.TodosAt(s.Sequence).FirstOrDefault(t => t.Spots.Count == 2 && t.Spots.All(p => p.Object != 0 && !p.Area) && t.Spots[0].Object != t.Spots[1].Object);
+            : q.TodosAt(sequence).FirstOrDefault(t => t.Spots.Count == 2 && t.Spots.All(p => p.Object != 0 && !p.Area) && t.Spots[0].Object != t.Spots[1].Object);
+
+    /// <summary>
+    /// By the game data alone (no script asked): the quest is at its report with nothing of it left to make or gather
+    /// there, so it's done and waits to be handed in. Not a crafting line at the report, nor a gatherer daily whose lines
+    /// are all at the report (it gathers there first). For the message when the run stops or pauses.
+    /// </summary>
+    public static bool ReportOnly(QuestScript q, byte sequence, uint acceptJob)
+        => sequence == 255 && CraftLine(q, sequence) == null
+           && !(q.GatherItems.GetValueOrDefault(acceptJob) != 0 && q.Todos.All(t => t.Sequence == 255));
 
     /// <summary>
     /// Before the report, the made (or gathered) items go to the crafting line's first place: talk to them when in view

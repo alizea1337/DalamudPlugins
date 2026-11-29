@@ -9,11 +9,13 @@ using Provenance.Modules.Tribes.Logic;
 namespace Provenance.Modules.Tribes.Run;
 
 /// <summary>
-/// The run's own trips (to a giver, to where the crafting in one go is done) have no quest's step to fight from: this
-/// fights what attacks the character or the chocobo on a combat job, with the stepper's fighter and the same filter
-/// (<see cref="Defence"/>), while the trip waits; on one's own mount the trip rides on for a while first. Something
-/// that can't be hit is left for a while and tried again, for <see cref="BlockWatch.Limit"/> in all, then
-/// <see cref="Ask"/> says what to tell the player. Ticked on the framework thread.
+/// The run's own work outside a quest's steps (a trip, the visit at the giver, between visits) has no quest's step to
+/// fight from: this fights what attacks the character or the chocobo on a combat job, with the stepper's fighter and
+/// the same filter (<see cref="Defence"/>), while the work waits; on a trip on the ground, on one's own mount, it rides
+/// on for a while first. Something that can't be hit is left for a while and tried again, for
+/// <see cref="BlockWatch.Limit"/> in all, and a wait in combat is bounded the same; then <see cref="Ask"/> says what to
+/// tell the player. What it learnt is kept across a trip's restarts until the calm has lasted
+/// (<see cref="StepRules.CalmFor"/>). Ticked on the framework thread.
 /// </summary>
 internal sealed class Defender
 {
@@ -33,6 +35,8 @@ internal sealed class Defender
     public string Status { get; private set; } = "";
     /// <summary>Held back too long by something that can't be hit: what to tell the player (null otherwise).</summary>
     public string? Ask { get; private set; }
+    /// <summary>A fight is under way.</summary>
+    public bool Fighting => fighter.Active;
 
     /// <summary>Forgets everything (a new trip, a resume, the run's end); a fight under way ends.</summary>
     public void Reset()
@@ -47,8 +51,9 @@ internal sealed class Defender
         Status = "";
     }
 
-    /// <summary>True while the trip waits (a fight, or a wait in combat); false when it goes on.</summary>
-    public bool Tick(DateTime now)
+    /// <summary>True while the run's own work waits (a fight, or a wait in combat); false when it goes on.</summary>
+    /// <param name="groundTrip">A trip on the ground in this zone is under way (it may ride on, or walk on for a class that doesn't fight).</param>
+    public bool Tick(DateTime now, bool groundTrip)
     {
         if (fighter.Active) fighter.Tick();
         if (now < nextLook) return holding;
@@ -65,7 +70,8 @@ internal sealed class Defender
         memory.Striking = fighter.Striking ? fighter.Target : 0;
         if (!s.InCombat) rodeOnSince = default;
 
-        var plan = Defence.Decide(s, memory, rodeOnSince, now);
+        var plan = Defence.Decide(s, memory, rodeOnSince, now, groundTrip);
+        if (memory.CantHit.Count == 0) cantHitUntil.Clear();
         switch (plan.Step)
         {
             case DefenceStep.RideOn:
