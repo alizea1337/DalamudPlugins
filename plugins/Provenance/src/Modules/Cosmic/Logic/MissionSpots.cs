@@ -21,7 +21,7 @@ public sealed record CosmicSpot(uint Id, uint Place, IReadOnlyList<uint> Fish);
 /// 10051 and 10053 on Phaenna, 10060 on Oizys, 10068 on Auxesia in patch 7.4's data). The offsets come from the data
 /// itself: an objective that names its fish is placed at the one hole of its area holding them all, and gives the
 /// offset; one that names none takes the offset of the nearest such objective below it, else above it, as long as that
-/// row is a hole of the same area with fish (objectives sharing an index, like Tool Mastery's, share the hole). Pure: the catalog hands the sheets' rows in.
+/// row is a hole of the same area with fish that no other index has (objectives sharing an index, like Tool Mastery's, share the hole). Pure: the catalog hands the sheets' rows in.
 /// </summary>
 public static class MissionSpots
 {
@@ -32,27 +32,40 @@ public static class MissionSpots
         foreach (var s in spots)
             if (s.Fish.Count > 0) byId[s.Id] = s;
 
-        // Objectives that name their fish: the one hole of their area holding every one of them.
-        var anchors = new List<(uint Index, long Offset)>();
-        var found = new Dictionary<uint, uint>();
+        // Objectives that name their fish: the one hole of their area holding every one of them. A hole two different
+        // indices would both claim tells neither: those objectives stay unresolved (each index has a hole of its own).
+        var named = new List<(SpotObjective Objective, uint Hole)>();
         foreach (var o in objectives)
         {
             if (o.Index == 0 || o.Wanted.Count == 0) continue;
             var holes = byId.Values.Where(s => s.Place == o.Place && o.Wanted.All(s.Fish.Contains)).Take(2).ToList();
-            if (holes.Count != 1) continue;
-            found[o.ToDo] = holes[0].Id;
-            anchors.Add((o.Index, (long)holes[0].Id - o.Index));
+            if (holes.Count == 1) named.Add((o, holes[0].Id));
+        }
+        var contested = named.GroupBy(n => n.Hole).Where(g => g.Select(n => n.Objective.Index).Distinct().Count() > 1).Select(g => g.Key).ToHashSet();
+        var anchors = new List<(uint Index, long Offset)>();
+        var found = new Dictionary<uint, uint>();
+        // Which index each hole went to.
+        var claimed = new Dictionary<uint, uint>();
+        foreach (var (o, hole) in named)
+        {
+            if (contested.Contains(hole)) continue;
+            found[o.ToDo] = hole;
+            claimed[hole] = o.Index;
+            anchors.Add((o.Index, (long)hole - o.Index));
         }
         anchors.Sort((a, b) => a.Index.CompareTo(b.Index));
 
-        // The rest: the nearest anchor's offset below, else above, when it lands on a hole of the same area.
-        foreach (var o in objectives)
+        // The rest, by index: the nearest anchor's offset below, else above, when it lands on a hole of the same area that
+        // no other index has (else the next offset; with none left the objective stays unresolved).
+        foreach (var o in objectives.Where(o => o.Index != 0).OrderBy(o => o.Index).ThenBy(o => o.ToDo))
         {
-            if (o.Index == 0 || found.ContainsKey(o.ToDo)) continue;
+            if (found.ContainsKey(o.ToDo)) continue;
             foreach (var offset in Offsets(anchors, o.Index))
-                if (o.Index + offset is var id and > 0 && byId.TryGetValue((uint)id, out var hole) && hole.Place == o.Place)
+                if (o.Index + offset is var id and > 0 && byId.TryGetValue((uint)id, out var hole) && hole.Place == o.Place
+                    && !contested.Contains(hole.Id) && (!claimed.TryGetValue(hole.Id, out var owner) || owner == o.Index))
                 {
                     found[o.ToDo] = hole.Id;
+                    claimed[hole.Id] = o.Index;
                     break;
                 }
         }

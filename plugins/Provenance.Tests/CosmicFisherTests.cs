@@ -234,6 +234,37 @@ public class CosmicFisherTests
         Assert.All(new uint[] { 1, 2, 3 }, todo => Assert.Equal(10044u, found[todo]));
     }
 
+    [Fact]
+    public void A_hole_two_indices_would_both_name_goes_to_neither()
+    {
+        var found = MissionSpots.Resolve(new[]
+        {
+            new SpotObjective(1, 6, 5208, new uint[] { 8 }),
+            new SpotObjective(2, 9, 5208, new uint[] { 7 }),
+            new SpotObjective(3, 7, 5209, new uint[] { 9 }),
+        }, Holes);
+        Assert.False(found.ContainsKey(1));
+        Assert.False(found.ContainsKey(2));
+        Assert.Equal(10046u, found[3]);
+    }
+
+    [Fact]
+    public void An_offset_landing_on_another_index_hole_is_passed_over()
+    {
+        var found = MissionSpots.Resolve(new[]
+        {
+            new SpotObjective(1, 2, 5206, new uint[] { 1 }),        // anchor: 10043 - 2 = 10041
+            new SpotObjective(2, 6, 5208, new uint[] { 8 }),        // anchor: 10045 - 6 = 10039
+            // Below: 4 + 10041 = 10045, another area. Above: 4 + 10039 = 10043, its area, but index 2's hole: left out.
+            new SpotObjective(3, 4, 5206, Array.Empty<uint>()),
+            // 8 + 10039 = 10047, its area and nobody's: placed.
+            new SpotObjective(4, 8, 5206, Array.Empty<uint>()),
+        }, Holes);
+        Assert.Equal(10043u, found[1]);
+        Assert.False(found.ContainsKey(3));
+        Assert.Equal(10047u, found[4]);
+    }
+
     // ------------------------------------------------------------------ what counts, what's known
 
     private const uint Bait1 = 45947, Bait2 = 45948;
