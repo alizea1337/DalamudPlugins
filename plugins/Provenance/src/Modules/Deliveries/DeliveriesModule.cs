@@ -20,6 +20,7 @@ internal sealed class DeliveriesModule : IModule, IFrameObserver
         Loop = new DeliveryRun(plugin);
         ReportSection = new DeliveriesReport(plugin);
         CompactView = new DeliveryCompact(plugin);
+        PlanSection = new DeliveryPlanSection(plugin);
     }
 
     /// <summary>The week's custom-delivery plan (for the page and the run).</summary>
@@ -38,6 +39,7 @@ internal sealed class DeliveriesModule : IModule, IFrameObserver
     public IFrameObserver Observer => this;
     public IReportSection ReportSection { get; }
     public ICompactView CompactView { get; }
+    public IPlanSection PlanSection { get; }
 
     /// <summary>Every frame: a client's delivery window, when open, is compared with the requests worked out for the week.</summary>
     public void Observe() => Game.Deliveries.Observe(plugin.Plans.Catalog?.Deliveries());

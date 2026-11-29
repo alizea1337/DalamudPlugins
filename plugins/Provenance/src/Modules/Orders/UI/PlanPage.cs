@@ -4,6 +4,7 @@ using System.Linq;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
+using Provenance.Core;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Catalog;
@@ -12,8 +13,6 @@ using Provenance.Core.Logic.Planning;
 using Provenance.Core.UI;
 using Provenance.Core.UI.Pages;
 using Provenance.Core.UI.Theme;
-using Provenance.Modules.Deliveries.UI;
-using Provenance.Modules.Tribes.UI;
 
 namespace Provenance.Modules.Orders.UI;
 
@@ -21,7 +20,7 @@ namespace Provenance.Modules.Orders.UI;
 /// The order as totals: what is being made, then every material once, summed over the whole order and
 /// grouped by how it is obtained (gather, fish, buy, monsters, craft first), with have/need for each.
 /// </summary>
-internal sealed partial class PlanPage : Page
+internal sealed class PlanPage : Page
 {
     private const float RowHeight = 36f;
 
@@ -51,7 +50,7 @@ internal sealed partial class PlanPage : Page
         get
         {
             var plan = Plans.Plan;
-            if (CosmicMode) return CosmicStatus;
+            if (Takeover is { } lead) return lead.Status;
             if (Config.Order.IsEmpty) return ("The order is empty", Palette.TextFaint);
             if (plan.Missing.Count > 0) return (plan.Missing.Count == 1 ? "1 item to get yourself before starting" : $"{plan.Missing.Count} items to get yourself before starting", Palette.Danger);
             var blocking = Plans.Readiness.Count(i => i.Blocking);
@@ -75,9 +74,9 @@ internal sealed partial class PlanPage : Page
         get
         {
             var runs = Plugin.Runs;
-            if (CosmicMode)
+            if (Takeover is { } lead)
             {
-                foreach (var a in CosmicActions) yield return a;
+                foreach (var a in lead.Actions) yield return a;
                 yield break;
             }
             if (runs.Active)
@@ -99,17 +98,16 @@ internal sealed partial class PlanPage : Page
             Ui.Heading("Plan", Plans.LoadError is { } err ? "Game data couldn't be read: " + err : "Reading recipes from the game data…");
             return;
         }
-        if (ShowsCosmic)
+        if (Lead is { } lead)
         {
-            DrawCosmic(catalog);
-            if (Config.Order.IsEmpty) { DrawDeliveries(); DrawTribes(); return; }
+            lead.Draw(catalog);
+            if (Config.Order.IsEmpty) { DrawSections(catalog); return; }
             ImGui.Dummy(new Vector2(0, 8 * Ui.S));
         }
         if (Config.Order.IsEmpty)
         {
             DrawEmpty();
-            DrawDeliveries();
-            DrawTribes();
+            DrawSections(catalog);
             return;
         }
 
@@ -144,20 +142,24 @@ internal sealed partial class PlanPage : Page
 
     // ------------------------------------------------------------------ header and checks
 
-    /// <summary>With no order: this week's custom-delivery plan, when there is one (or the run is going).</summary>
-    private void DrawDeliveries()
-    {
-        if (!Modules.Deliveries.Game.Deliveries.Loaded || !(Plugin.DeliveryLoop.Active || Plugin.DeliveryPlanning.Current.Count > 0)) return;
-        ImGui.Dummy(new Vector2(0, 8 * Ui.S));
-        DeliveriesPage.DrawPlan(Plugin, MathF.Min(ImGui.GetContentRegionAvail().X, 760 * Ui.S), true);
-    }
+    /// <summary>
+    /// The module's plan that leads the page right now, if any (Cosmic Exploration's, while crafters or gatherers are
+    /// ticked for it and there is no order, or while its loop runs).
+    /// </summary>
+    private IPlanLead? Lead => Plugin.Context.PlanSections.OfType<IPlanLead>().FirstOrDefault(s => s.Shows);
 
-    /// <summary>With no order: today's allied society plan, when there is one (or the run is going).</summary>
-    private void DrawTribes()
+    /// <summary>The page is a module's plan (no order): the action bar starts and clears that instead of the order.</summary>
+    private IPlanLead? Takeover => Config.Order.IsEmpty ? Lead : null;
+
+    /// <summary>With no order: the other modules' plans, each when it has one (this week's custom deliveries, today's allied societies).</summary>
+    private void DrawSections(GameCatalog catalog)
     {
-        if (!Modules.Tribes.Game.Tribes.Ready || !(Plugin.TribeLoop.Active || Plugin.TribePlanning.Current.Count > 0)) return;
-        ImGui.Dummy(new Vector2(0, 8 * Ui.S));
-        TribesPage.DrawPlan(Plugin, MathF.Min(ImGui.GetContentRegionAvail().X, 760 * Ui.S), true);
+        foreach (var section in Plugin.Context.PlanSections)
+        {
+            if (section is IPlanLead || !section.Shows) continue;
+            ImGui.Dummy(new Vector2(0, 8 * Ui.S));
+            section.Draw(catalog);
+        }
     }
 
     private void DrawEmpty()

@@ -25,25 +25,10 @@ public class ArchitectureTests
     /// <summary>A place where a rule is still broken: the file, what it references, the knot it belongs to and why it's there.</summary>
     private sealed record Known(string File, string What, string Knot, string Why);
 
-    // The knots are the ones of the restructuring brief; stage 4 (connection points) empties this list.
-    private const string Knot4 = "4: the Plan page draws the Deliveries, Tribes and Cosmic sections itself";
-    private const string Knot13 = "13: PlanPage is one class across two modules (PlanPage.Cosmic.cs sits in Orders)";
+    // The knots of the restructuring brief were listed here; the connection points of stage 4 emptied the list.
 
     private static readonly Known[] KnownExceptions =
     {
-        // Knot 4
-        new("Modules/Orders/UI/PlanPage.cs", "Modules.Deliveries", Knot4, "DrawDeliveries: the week's plan, drawn by DeliveriesPage's own code"),
-        new("Modules/Orders/UI/PlanPage.cs", "plugin.DeliveryLoop", Knot4, "DrawDeliveries shows while the delivery run is under way"),
-        new("Modules/Orders/UI/PlanPage.cs", "plugin.DeliveryPlanning", Knot4, "DrawDeliveries shows when the week has a plan"),
-        new("Modules/Orders/UI/PlanPage.cs", "Modules.Tribes", Knot4, "DrawTribes: the day's plan, drawn by TribesPage's own code"),
-        new("Modules/Orders/UI/PlanPage.cs", "plugin.TribeLoop", Knot4, "DrawTribes shows while the society run is under way"),
-        new("Modules/Orders/UI/PlanPage.cs", "plugin.TribePlanning", Knot4, "DrawTribes shows when the day has a plan"),
-
-        // Knot 13
-        new("Modules/Orders/UI/PlanPage.Cosmic.cs", "Modules.Cosmic", Knot13, "the Cosmic plan section: its data, logic, settings and page"),
-        new("Modules/Orders/UI/PlanPage.Cosmic.cs", "plugin.CosmicLoop", Knot13, "the section follows the loop while it's under way"),
-        new("Modules/Orders/UI/PlanPage.Cosmic.cs", "plugin.CosmicPlanner", Knot13, "the section draws the Cosmic plan"),
-
     };
 
     /// <summary>What the plugin object holds for each module: reaching one of these from elsewhere reaches that module.</summary>

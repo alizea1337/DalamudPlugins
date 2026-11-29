@@ -20,6 +20,7 @@ internal sealed class TribesModule : IModule, IFrameObserver
         Loop = new TribeRun(plugin);
         ReportSection = new TribesReport(plugin);
         CompactView = new TribeCompact(plugin);
+        PlanSection = new TribePlanSection(plugin);
     }
 
     /// <summary>The day's allied society plan (for the pages and the run).</summary>
@@ -39,6 +40,7 @@ internal sealed class TribesModule : IModule, IFrameObserver
     public IFrameObserver Observer => this;
     public IReportSection ReportSection { get; }
     public ICompactView CompactView { get; }
+    public IPlanSection PlanSection { get; }
 
     /// <summary>
     /// Every frame: a society giver's list of dailies, when open, is compared with the offers worked out for today;

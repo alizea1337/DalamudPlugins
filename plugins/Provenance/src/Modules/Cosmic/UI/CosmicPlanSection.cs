@@ -4,38 +4,46 @@ using System.Linq;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
+using Provenance.Core;
 using Provenance.Core.Data;
 using Provenance.Core.UI;
 using Provenance.Core.UI.Pages;
 using Provenance.Core.UI.Theme;
-using Provenance.Modules.Cosmic;
 using Provenance.Modules.Cosmic.Data;
 using Provenance.Modules.Cosmic.Logic;
-using Provenance.Modules.Cosmic.UI;
 
-namespace Provenance.Modules.Orders.UI;
+namespace Provenance.Modules.Cosmic.UI;
 
-/// <summary>The Cosmic Exploration plan: per ticked class, the mission it takes and why, the pace, and the food suggestion.</summary>
-internal sealed partial class PlanPage
+/// <summary>
+/// The Cosmic Exploration plan on the Plan page: per ticked class, the mission it takes and why, the pace, and the
+/// food suggestion. It leads the page: with no order the page is this plan, with its own status and buttons.
+/// </summary>
+internal sealed class CosmicPlanSection : IPlanLead
 {
+    private readonly Plugin plugin;
     private readonly HashSet<uint> openSkipped = new();
 
-    /// <summary>Shown when crafters, miners or botanists are ticked for Cosmic Exploration and the order is empty, or while the loop runs.</summary>
-    private bool ShowsCosmic => Config.Cosmic.Classes.Any(c => c is >= 8 and <= 17) && (Config.Order.IsEmpty || Plugin.CosmicLoop.Active);
+    public CosmicPlanSection(Plugin plugin) => this.plugin = plugin;
 
-    /// <summary>The page is the Cosmic plan (no order): the action bar starts and clears that instead of the order.</summary>
-    private bool CosmicMode => ShowsCosmic && Config.Order.IsEmpty;
+    private Configuration Config => plugin.Config;
+    private PlanService Plans => plugin.Plans;
+
+    /// <summary>Shown when crafters, miners or botanists are ticked for Cosmic Exploration and the order is empty, or while the loop runs.</summary>
+    public bool Shows => Config.Cosmic.Classes.Any(c => c is >= 8 and <= 17) && (Config.Order.IsEmpty || plugin.CosmicLoop.Active);
 
     /// <summary>Why the loop didn't start from here, shown above the plan.</summary>
     private string? cosmicStartProblem;
 
-    private (string Text, Vector4 Color) CosmicStatus
+    /// <summary>To the Cosmic Exploration page, where the loop shows what it does.</summary>
+    private void ShowLoop() => plugin.Main.Select<CosmicPage>();
+
+    public (string Text, Vector4 Color) Status
     {
         get
         {
-            var loop = Plugin.CosmicLoop;
+            var loop = plugin.CosmicLoop;
             if (loop.Active) return ("Cosmic Exploration: " + loop.Status, Palette.Accent);
-            var plan = Plugin.CosmicPlanner.Plan();
+            var plan = plugin.CosmicPlanner.Plan();
             if (!plan.Settled) return ("Cosmic Exploration: working out the missions", Palette.TextMuted);
             if (plan.AllDone) return ("Cosmic Exploration: every ticked class is at the goal", Palette.Accent);
             return plan.Best is { Ranking.Best: { } } best
@@ -44,14 +52,14 @@ internal sealed partial class PlanPage
         }
     }
 
-    private IEnumerable<FooterAction> CosmicActions
+    public IEnumerable<FooterAction> Actions
     {
         get
         {
-            var loop = Plugin.CosmicLoop;
+            var loop = plugin.CosmicLoop;
             if (loop.Active)
             {
-                yield return new FooterAction("Show the loop", Ui.Kind.Ghost, FontAwesomeIcon.Rocket, Go<CosmicPage>);
+                yield return new FooterAction("Show the loop", Ui.Kind.Ghost, FontAwesomeIcon.Rocket, ShowLoop);
                 foreach (var a in CosmicPage.CosmicRunActions(loop)) yield return a;
                 yield break;
             }
@@ -65,21 +73,21 @@ internal sealed partial class PlanPage
             yield return new FooterAction("Start", Ui.Kind.Primary, FontAwesomeIcon.Play, () =>
                 {
                     cosmicStartProblem = loop.Start();
-                    if (cosmicStartProblem == null) Go<CosmicPage>();
+                    if (cosmicStartProblem == null) ShowLoop();
                 },
                 Tooltip: "Starts the Cosmic Exploration loop with this plan: the missions each class reliably golds, until the goal is met.");
         }
     }
 
-    private void DrawCosmic(GameCatalog catalog)
+    public void Draw(GameCatalog catalog)
     {
         var s = Ui.S;
         var w = MathF.Min(ImGui.GetContentRegionAvail().X, 760 * s);
-        var plan = Plugin.CosmicPlanner.Plan(hints: true);
+        var plan = plugin.CosmicPlanner.Plan(hints: true);
         var cs = Config.Cosmic;
         Ui.Heading("Cosmic Exploration", plan.Planet is { } p ? $"On {p.Name()}: {GoalLine(cs)}." : null);
         ImGui.Dummy(new Vector2(0, 2 * s));
-        if (cosmicStartProblem != null && !Plugin.CosmicLoop.Active)
+        if (cosmicStartProblem != null && !plugin.CosmicLoop.Active)
         {
             Ui.Icon(FontAwesomeIcon.ExclamationTriangle, Palette.Warn, small: true);
             ImGui.SameLine(0, 8 * s);
@@ -98,7 +106,7 @@ internal sealed partial class PlanPage
         {
             Ui.BeginCard(width: w);
             Ui.Wrapped(cs.Goal == CosmicGoal.Tools
-                ? $"Every ticked class's tool is at {Modules.Cosmic.Run.CosmicRun.ToolName(cs.ToolTarget)} or past it."
+                ? $"Every ticked class's tool is at {Run.CosmicRun.ToolName(cs.ToolTarget)} or past it."
                 : $"Every ticked class has {cs.ScoreTarget:N0} class score or more.", Palette.Accent);
             Ui.EndCard();
             DrawCosmicOrder(plan, w);
@@ -129,7 +137,7 @@ internal sealed partial class PlanPage
         if (!plan.RanksKnown)
             using (Ui.F.Small.Push())
                 Ui.Wrapped("Which mission classes you've opened is read once you're on a planet; until then it goes by level.", Palette.TextFaint);
-        var workedOut = Plugin.CosmicPlanner.WorkedOutAt;
+        var workedOut = plugin.CosmicPlanner.WorkedOutAt;
         if (workedOut != default)
         {
             using (Ui.F.Small.Push()) Ui.Text($"Worked out at {workedOut:HH:mm}.", Palette.TextFaint);
@@ -139,8 +147,8 @@ internal sealed partial class PlanPage
         if (Ui.LinkButton("Work it out again", Palette.TextMuted, FontAwesomeIcon.Redo,
                 "Judges the missions again, with what Provenance has worked out since (the plan otherwise stays as it is until the planet, crafters, gear or food change).",
                 "##replan"))
-            Plugin.CosmicPlanner.Replan();
-        if (!cs.UseConsumables && cs.EatsConsumables && CosmicPlanner.InUse(Plugin) != null)
+            plugin.CosmicPlanner.Replan();
+        if (!cs.UseConsumables && cs.EatsConsumables && CosmicPlanner.InUse(plugin) != null)
         {
             ImGui.Dummy(new Vector2(0, 2 * s));
             Ui.Icon(FontAwesomeIcon.Utensils, Palette.Accent, small: true);
@@ -180,7 +188,7 @@ internal sealed partial class PlanPage
         {
             var name = CosmicPlanner.JobName(c.ClassJob);
             var where = cs.Goal == CosmicGoal.Tools
-                ? c.Progress >= 0 ? Modules.Cosmic.Run.CosmicRun.ToolName((int)c.Progress) : "no tool"
+                ? c.Progress >= 0 ? Run.CosmicRun.ToolName((int)c.Progress) : "no tool"
                 : c.Progress >= 0 ? $"{c.Progress:N0} class score" : "score not read yet";
             var (note, color) = c.Done ? ("at the goal", Palette.Accent)
                 : c.ClassJob == plan.Focus ? ("next" + (plan.Planet is { } p ? $", on {p.Name()}" : ""), Palette.Accent)
@@ -273,7 +281,7 @@ internal sealed partial class PlanPage
         else
             Ui.Wrapped("No mission it can open reaches silver with this gear.", Palette.Warn);
 
-        if (Plugin.CosmicPlanner.Hint(c.ClassJob) is { } hint) DrawHint(hint);
+        if (plugin.CosmicPlanner.Hint(c.ClassJob) is { } hint) DrawHint(hint);
 
         // The missions it won't take, with why: folded away.
         var skipped = c.Ranking.Skipped.Where(x => !x.Reason.StartsWith("Still working")).ToList();
@@ -320,7 +328,7 @@ internal sealed partial class PlanPage
     {
         CosmicGoal.Cosmocredits => $"up to {s.CreditsTarget:N0} Cosmocredits",
         CosmicGoal.ShoppingList => "the shopping list",
-        CosmicGoal.Tools => $"cosmic tools up to {Modules.Cosmic.Run.CosmicRun.ToolName(s.ToolTarget)}",
+        CosmicGoal.Tools => $"cosmic tools up to {Run.CosmicRun.ToolName(s.ToolTarget)}",
         CosmicGoal.ClassScore => $"class score up to {s.ScoreTarget:N0}",
         _ => "until stopped",
     } + (s.TimeLimitMinutes > 0 ? $", for at most {CosmicPage.Duration(TimeSpan.FromMinutes(s.TimeLimitMinutes))}" : "");

@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Numerics;
+using Provenance.Core.Data;
 using Provenance.Core.Logic.Diagnostics;
 using Provenance.Core.Logic.Run;
 using Provenance.Core.UI.Pages;
@@ -28,6 +29,35 @@ internal interface IModule
 
     /// <summary>Its strip for the compact window. Null: it has none.</summary>
     ICompactView? CompactView => null;
+
+    /// <summary>Its part of the Plan page. Null: it has none.</summary>
+    IPlanSection? PlanSection => null;
+}
+
+/// <summary>
+/// A module's part of the Plan page: its own plan (this week's deliveries, today's allied societies), drawn with the
+/// module's own code. The Plan page draws the sections of the modules in the order the modules were added, each
+/// while it <see cref="Shows"/>, under what the page has itself, and only while there is no order.
+/// </summary>
+internal interface IPlanSection
+{
+    /// <summary>It has something to show right now.</summary>
+    bool Shows { get; }
+
+    void Draw(GameCatalog catalog);
+}
+
+/// <summary>
+/// A plan section that leads the Plan page while it shows: it stands at the top, above the order. With no order it
+/// takes the place of "Nothing planned yet" and the page is its own, so the action bar has its status and buttons.
+/// </summary>
+internal interface IPlanLead : IPlanSection
+{
+    /// <summary>The action bar's line while the page is this section's.</summary>
+    (string Text, Vector4 Color) Status { get; }
+
+    /// <summary>The action bar's buttons while the page is this section's, primary last.</summary>
+    IEnumerable<FooterAction> Actions { get; }
 }
 
 /// <summary>What the compact window shows: a dot in a colour, a headline with a detail beside it, and under them a progress bar (null: none) with its text.</summary>

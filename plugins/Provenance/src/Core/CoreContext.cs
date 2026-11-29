@@ -22,6 +22,7 @@ internal sealed class CoreContext
     private readonly List<IFrameObserver> observers = new();
     private readonly List<IReportSection> reportSections = new();
     private readonly List<ICompactView> compactViews = new();
+    private readonly List<IPlanSection> planSections = new();
 
     public CoreContext(Configuration config, PlanService plans, Raphael raphael, ActivityHost activities, Angler angler)
     {
@@ -74,7 +75,11 @@ internal sealed class CoreContext
         if (module.Observer is { } observer) observers.Add(observer);
         if (module.ReportSection is { } section) reportSections.Add(section);
         if (module.CompactView is { } compact) compactViews.Add(compact);
+        if (module.PlanSection is { } plan) planSections.Add(plan);
     }
+
+    /// <summary>The modules' parts of the Plan page, in the order the modules were added.</summary>
+    public IReadOnlyList<IPlanSection> PlanSections => planSections;
 
     /// <summary>The modules' strips for the compact window, in the order the modules were added.</summary>
     public IReadOnlyList<ICompactView> CompactViews => compactViews;
