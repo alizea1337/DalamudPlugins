@@ -29,26 +29,26 @@ internal sealed partial class RunEngine
     {
         // To a crafting place first, when there's something to craft (the Places page's rules pick it). Without one,
         // never out in the field where monsters attack: to the nearest aetheryte of the zone first.
-        if (!spotTried && CraftingLeft())
+        if (!placeTried && CraftingLeft())
         {
-            spotTried = true;
-            var (at, place) = PlaceTrips.ForCrafting(core, cosmic: false);
-            if (at == CraftAt.Place && place != null && Home.BeginSpot(place))
+            placeTried = true;
+            var (at, place) = PlaceChooser.ForCrafting(core, cosmic: false);
+            if (at == CraftAt.Place && place != null && Home.BeginSpot(place, p => p.CraftHere))
             {
-                Stage = RunStage.ToSpot;
-                toSpot = place;
-                toSpotWhat = PlaceTrips.Describe(place);
+                Stage = RunStage.ToPlace;
+                toPlace = place;
+                toPlaceWhat = PlaceWords.Describe(place);
                 Headline = "Going to the crafting place";
-                Add($"Going to craft at {toSpotWhat}.", false);
+                Add($"Going to craft at {toPlaceWhat}.", false);
                 return;
             }
             if (at == CraftAt.Aetheryte && place != null && !SafeHere() && Home.BeginSpot(place))
             {
-                Stage = RunStage.ToSpot;
-                toSpot = place;
-                toSpotWhat = place.Zone;
+                Stage = RunStage.ToPlace;
+                toPlace = place;
+                toPlaceWhat = place.Zone;
                 Headline = "Going to craft at " + place.Zone;
-                Add($"No crafting place in {PlaceTrips.ZoneName(place.Territory)}: going to {place.Zone} to craft, away from monsters.", false);
+                Add($"No crafting place in {PlaceWords.ZoneName(place.Territory)}: going to {place.Zone} to craft, away from monsters.", false);
                 return;
             }
         }
@@ -80,13 +80,38 @@ internal sealed partial class RunEngine
     private bool CraftingLeft() => craftQueueBuilt ? Crafter.CraftsDone < Crafter.CraftsTotal : CraftJobs().Count > 0;
 
     /// <summary>On the way to the crafting place: once there (or once it turned out it can't get there), craft.</summary>
-    private void TickToSpot()
+    private void TickToPlace()
     {
         Detail = Home.Status;
         if (Phase == RunPhase.Stopping) { Stop(pendingStop ?? "Stopped.", pendingStopProblem, now: true); return; }
         if (!Home.Finished) return;
-        if (Home.Failure is { } why) Add($"Couldn't get to {toSpotWhat}: {why} Crafting here instead.", true);
+        if (Home.Dropped)
+        {
+            // Removed or unticked on the Places page on the way: the rules choose again.
+            Add($"{Capital(toPlaceWhat)} is no longer a crafting place; choosing again.", false);
+            placeTried = false;
+            StartCrafting();
+            return;
+        }
+        if (Home.Failure is { } why) Add($"Couldn't get to {toPlaceWhat}: {why} Crafting here instead.", true);
         StartCrafting();
+    }
+
+    private static string Capital(string text) => text.Length == 0 ? text : char.ToUpperInvariant(text[0]) + text[1..];
+
+    /// <summary>
+    /// Back from a knock-out or a duty on the way to a crafting place: the same place again while it's still in the list
+    /// and ticked (looked up again), otherwise the rules choose again.
+    /// </summary>
+    private void ResumeTripToPlace()
+    {
+        if (toPlace == null || !PlaceChooser.StillWanted(core, toPlace, p => p.CraftHere))
+        {
+            placeTried = false;
+            StartCrafting();
+            return;
+        }
+        if (!Home.BeginSpot(toPlace, p => p.CraftHere)) StartCrafting();
     }
 
     private void TickCrafting()

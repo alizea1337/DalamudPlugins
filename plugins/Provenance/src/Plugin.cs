@@ -46,7 +46,7 @@ public sealed class Plugin : IDalamudPlugin
     /// <summary>The order run and the three loops as one: only one is under way at a time.</summary>
     internal Core.Logic.Run.ActivityHost Activities { get; } = new();
     private readonly Core.Workers.Guard guard;
-    /// <summary>Trying out the trip to the crafting spot (Settings), outside a run.</summary>
+    /// <summary>"Go" on the Places page: the trip to one place, outside a run.</summary>
     private Core.Workers.PlaceTest PlaceTest => Context.PlaceTest;
     internal MainWindow Main { get; }
     /// <summary>The entry in the server info bar that opens and closes the window.</summary>
@@ -304,7 +304,7 @@ public sealed class Plugin : IDalamudPlugin
             OtherPlugins.Tick(Context);
             Plans.Tick();
             PlaceTest.Tick();
-            if (Main.IsOpen && Services.ClientState.IsLoggedIn) Core.Workers.PlaceTrips.Refresh(Context);
+            if (Main.IsOpen && Services.ClientState.IsLoggedIn) Context.PlaceWatch.Refresh();
             Activities.Tick();
             serverBar?.Update();
             guard.Tick();

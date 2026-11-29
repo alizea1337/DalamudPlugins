@@ -95,14 +95,16 @@ internal sealed class SettingsPage : Page
         using (var choice = Ui.Setting("Where to go", string.Join(", ", AfterPlaces)))
         {
             where = choice.Ref;
-            // The inn, home and crafting spot of before the Places page count as a saved place (they were carried over).
-            var place = a.Place switch { AfterOrderPlace.Stay => 0, AfterOrderPlace.WhereStarted => 1, _ => 2 };
+            // The inn, home and crafting spot of before the Places page behave as Stay until "A saved place" is picked.
+            var place = a.Place switch { AfterOrderPlace.WhereStarted => 1, AfterOrderPlace.SavedPlace => 2, _ => 0 };
             if (Ui.Segmented("##afterplace", AfterPlaces, ref place, 480 * s)) { a.Place = AfterPlaceValues[place]; Config.Save(); }
             ImGui.Dummy(new Vector2(0, 4 * s));
             switch (place)
             {
                 case 0:
-                    Ui.Wrapped("The character stays wherever the last step ended.", Palette.TextMuted);
+                    Ui.Wrapped(Workers.PlaceChooser.OldAfterOrder(Config)
+                        ? "The character stays wherever the last step ended. The inn or house picked before the Places page no longer applies: pick \"A saved place\" to go to one."
+                        : "The character stays wherever the last step ended.", Palette.TextMuted);
                     break;
                 case 1:
                     Ui.Wrapped("Teleports and walks back to the spot where you pressed Start. Started in an inn room: back into that inn.", Palette.TextMuted);
@@ -117,7 +119,7 @@ internal sealed class SettingsPage : Page
                     break;
             }
         }
-        using var afterCosmic = Ui.Reveal(a.Place != AfterOrderPlace.Stay, where);
+        using var afterCosmic = Ui.Reveal(a.Place is AfterOrderPlace.WhereStarted or AfterOrderPlace.SavedPlace, where);
         if (afterCosmic)
         {
             ImGui.Dummy(new Vector2(0, 4 * s));

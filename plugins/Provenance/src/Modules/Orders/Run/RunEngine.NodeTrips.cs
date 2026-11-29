@@ -46,7 +46,7 @@ internal sealed partial class RunEngine
         }
 
         if (busy || worker != Worker.Land || Fish.Busy || Fish.HasWorkNow || !Settings.TravelAhead || DateTime.UtcNow < nextTripCheck) return false;
-        // Crafting meanwhile somewhere safe instead (the crafting spot, or an aetheryte in the node's zone): no flight
+        // Crafting meanwhile somewhere safe instead (a crafting place, or an aetheryte in the node's zone): no flight
         // out to the node first.
         if (decision.Mode == GatherMode.CraftMeanwhile && WillCraftMeanwhile(decision.NextWindow ?? TimeSpan.Zero)) return false;
         // Only while nothing but closed windows is left.

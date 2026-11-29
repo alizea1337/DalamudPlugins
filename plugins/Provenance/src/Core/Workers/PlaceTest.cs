@@ -58,8 +58,8 @@ internal sealed class PlaceTest
         if (trip == null) return;
         trip.Cancel();
         Vnav.Stop();
+        Status = trip.CancelNote.Length > 0 ? "Stopped. " + trip.CancelNote : "Stopped.";
         trip = null;
-        Status = "Stopped.";
     }
 
     /// <summary>Forgets the last trip's outcome when its place is removed.</summary>

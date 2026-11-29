@@ -600,9 +600,11 @@ internal sealed class PlanPage : Page
     {
         if (plan.CraftSteps.Sum(l => l.Crafts) == 0) return;
         var gathersFirst = plan.Lines.Any(l => l.Remaining > 0 && l.Supply is Supply.Gather or Supply.GatherTimed or Supply.Fish or Supply.Reduce or Supply.Drop);
-        var here = Core.Workers.PlaceTrips.LastTerritory;
+        var here = Context.PlaceWatch.LastTerritory;
         uint? zone = gathersFirst || here == 0 ? null : here;
-        if (Core.Workers.PlaceTrips.CraftNote(Context, zone, cosmic: false) is { } note) PlacesPage.DrawCraftNote(Context, note, "##planplaces");
+        if (Core.Workers.PlaceChooser.CraftNote(Context, zone, cosmic: false) is { } note) PlacesPage.DrawCraftNote(Context, note, "##planplaces");
+        if (Core.Workers.PlaceChooser.OldAfterOrder(Config))
+            PlacesPage.DrawCraftNote(Context, "After the order the run stays where it ends: pick \"A saved place\" under After the order to go to one.", "##planafter");
     }
 
     /// <summary>"ready in about 12 min", counted from the start of the run in the order it works.</summary>

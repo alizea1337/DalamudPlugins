@@ -48,7 +48,7 @@ internal sealed partial class RunEngine
         revivedAt = default;
         Add("Back up; carrying on.", false);
         if (Phase == RunPhase.Running && Stage == RunStage.Gather && !craftingBetween) HandBackToGathering(log: false);
-        else if (Stage == RunStage.ToSpot && (toSpot == null || !Home.BeginSpot(toSpot))) StartCrafting(); // up again: the trip starts over from here
+        else if (Stage == RunStage.ToPlace) ResumeTripToPlace(); // up again: the trip starts over from here
         return false;
     }
 
@@ -71,7 +71,7 @@ internal sealed partial class RunEngine
         pausedForDuty = false;
         Add("Duty over; carrying on.", false);
         if (Phase == RunPhase.Running && Stage == RunStage.Gather && !craftingBetween) HandBackToGathering(log: false);
-        else if (Stage == RunStage.ToSpot && (toSpot == null || !Home.BeginSpot(toSpot))) StartCrafting(); // back from the duty: the trip starts over from here
+        else if (Stage == RunStage.ToPlace) ResumeTripToPlace(); // back from the duty: the trip starts over from here
         return false;
     }
 }

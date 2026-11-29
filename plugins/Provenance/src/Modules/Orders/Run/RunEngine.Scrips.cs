@@ -150,7 +150,7 @@ internal sealed partial class RunEngine
         Gather.Stop();
         StopFisher();
         Stage = RunStage.TurnIn;
-        spotTried = false; // the next round's crafting goes back to the spot
+        placeTried = false; // the next round's crafting goes back to a crafting place
         Headline = "Turning in collectables";
         TurnIn.Begin(core.Plans.ScripTasks.Select(t => t.Option.ItemId));
         Add("Collectables done; turning them in for scrips.", false);

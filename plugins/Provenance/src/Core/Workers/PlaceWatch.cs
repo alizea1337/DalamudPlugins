@@ -1,0 +1,65 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Provenance.Core.Game;
+
+namespace Provenance.Core.Workers;
+
+/// <summary>What a place comes to right now: whether a run can get there (and why not), how long that takes, and whether it's in this zone.</summary>
+/// <param name="Why">Why a run can't get there now ("That house's world isn't your current world."); null when it can.</param>
+/// <param name="Seconds">About how long the trip takes from here.</param>
+/// <param name="InThisZone">In the zone (or on the Cosmic planet) the character is in, or the character is in it.</param>
+/// <param name="There">Standing at it already.</param>
+/// <param name="Zones">The zones it counts as being in: its own, and for an inn room or house the city or district outside.</param>
+internal sealed record PlaceState(string? Why, double Seconds, bool InThisZone, bool There, IReadOnlyList<uint> Zones)
+{
+    public bool Reachable => Why == null;
+}
+
+/// <summary>
+/// The Places page's look at the game, kept for drawing: each place's state, the teleport list's estates and the world,
+/// as last read on the framework thread (<see cref="Refresh"/>). The window draws outside the framework update, so the
+/// page and the plan read only this; inn rooms the innkeeper wouldn't open are remembered here for the session.
+/// </summary>
+internal sealed class PlaceWatch
+{
+    private readonly CoreContext core;
+    private readonly HashSet<uint> closedInns = new();
+    private DateTime refreshedAt;
+
+    public PlaceWatch(CoreContext core) => this.core = core;
+
+    /// <summary>Each place's state as last worked out, by id.</summary>
+    public IReadOnlyDictionary<int, PlaceState> Last { get; private set; } = new Dictionary<int, PlaceState>();
+
+    /// <summary>The zone the character was in then.</summary>
+    public uint LastTerritory { get; private set; }
+
+    /// <summary>The houses and apartments in the teleport list then.</summary>
+    public IReadOnlyList<Teleporter.Destination> Homes { get; private set; } = Array.Empty<Teleporter.Destination>();
+
+    /// <summary>The world the character was on then (0 while logged out).</summary>
+    public uint World { get; private set; }
+
+    /// <summary>Picks among places about as near (a fresh pick for each stretch of crafting, each run's end).</summary>
+    public Random Chance { get; } = new();
+
+    /// <summary>The last crafting choice (<see cref="PlaceChooser.ForCrafting"/>), held for a second: the gathering loop asks every frame.</summary>
+    public (bool ForCosmic, uint Territory, int? Keep, int Skipped, DateTime Until, Logic.SavedPlaces.CraftAt At, Logic.SavedPlaces.SavedPlace? Place)? CraftCache { get; set; }
+
+    /// <summary>The innkeeper didn't offer the room this session: it isn't open to the character yet.</summary>
+    public bool InnClosed(uint npc) => closedInns.Contains(npc);
+
+    public void MarkInnClosed(uint npc) => closedInns.Add(npc);
+
+    /// <summary>Reads it all again, twice a second at most. Framework thread.</summary>
+    public void Refresh()
+    {
+        if (DateTime.UtcNow - refreshedAt < TimeSpan.FromMilliseconds(500)) return;
+        refreshedAt = DateTime.UtcNow;
+        Last = PlaceReach.States(core);
+        LastTerritory = Services.ClientState.TerritoryType;
+        Homes = Teleporter.Homes();
+        World = Services.Objects.LocalPlayer?.CurrentWorld.RowId ?? 0;
+    }
+}

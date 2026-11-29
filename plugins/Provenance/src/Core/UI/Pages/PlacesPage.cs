@@ -14,8 +14,14 @@ namespace Provenance.Core.UI.Pages;
 /// <summary>
 /// The places a run crafts at and goes to when it ends: inn rooms, houses and apartments from the teleport list, and
 /// spots saved where the character stood. Each has two ticks (what it's for), Go (the trip now, to watch it) and
-/// Remove. Under them: adding a place, and what a run does in a zone with no crafting place. What each place comes to
-/// (reachable, how far) is worked out on the framework thread (<see cref="PlaceTrips.Last"/>); drawing only reads it.
+/// Remove. Under them: adding a place, and what a run does in a zone with no crafting place.
+/// <para>
+/// Threads: Dalamud draws the window from its own draw event, outside the framework update, so nothing here reads the
+/// game while drawing. What each place comes to, the teleport list's estates and the world come from
+/// <see cref="PlaceWatch"/> (read on the framework thread); saving a spot, Go, Stop, adding and removing run on the
+/// framework thread (<c>RunOnFrameworkThread</c>), so the list never changes while a run reads it. The ticks only flip
+/// a flag the run reads afresh.
+/// </para>
 /// </summary>
 internal sealed class PlacesPage : Page
 {
@@ -33,6 +39,8 @@ internal sealed class PlacesPage : Page
     private List<DropdownItem>? innItems;
     private List<Teleporter.Destination>? homes;
     private List<DropdownItem>? homeItems;
+
+    private static void OnFramework(Action action) => Services.Framework.RunOnFrameworkThread(action);
 
     public PlacesPage(CoreContext core) : base(core) { }
 
@@ -62,13 +70,36 @@ internal sealed class PlacesPage : Page
         if (!Ui.Collecting)
         {
             Ui.Heading("Places", "Where the run crafts, and where it goes when it ends. It picks the nearest place ticked for the job, one in the zone "
-                                 + "it's in first, and takes turns between places about as near.");
+                                 + "it's in first, and picks at random when several are about as near.");
             ImGui.Dummy(new Vector2(0, 2 * s));
+            DrawOldNote(w);
         }
         // With nothing saved yet, adding comes first; after that the list is what the page is for.
         if (List.Count > 0 || Ui.Collecting) DrawList(w);
         DrawAdd(w);
         DrawRule(w);
+    }
+
+    /// <summary>
+    /// Once, when the crafting spot or end-of-run place of before the Places page was set: they weren't moved here. Gone
+    /// once a place is added, or dismissed.
+    /// </summary>
+    private void DrawOldNote(float w)
+    {
+        var places = Config.Places;
+        if (places.OldPlacesNoteDismissed || List.Count > 0) return;
+        if (!Config.CraftingSpot.IsSet && !PlaceChooser.OldAfterOrder(Config)) return;
+        var s = Ui.S;
+        Ui.BeginCard(width: w);
+        Ui.Icon(FontAwesomeIcon.InfoCircle, Palette.TextMuted, small: true);
+        ImGui.SameLine(0, 8 * s);
+        Ui.Wrapped("Your earlier crafting spot and end-of-run place weren't moved here: add them again.", Palette.TextMuted);
+        if (Ui.LinkButton("Dismiss", Palette.TextMuted, null, null, "##oldplaces"))
+        {
+            places.OldPlacesNoteDismissed = true;
+            Config.Save();
+        }
+        Ui.EndCard();
     }
 
     // ------------------------------------------------------------------ the list
@@ -109,7 +140,7 @@ internal sealed class PlacesPage : Page
         var inner = Ui.CardInnerWidth;
         var start = ImGui.GetCursorScreenPos();
         var dl = ImGui.GetWindowDrawList();
-        var state = PlaceTrips.Last.GetValueOrDefault(p.Id);
+        var state = Context.PlaceWatch.Last.GetValueOrDefault(p.Id);
         var why = state?.Why;
         var reachable = why == null;
         var mine = Test.PlaceId == p.Id;
@@ -143,7 +174,7 @@ internal sealed class PlacesPage : Page
         ImGui.SetCursorScreenPos(new Vector2(right - removeW - 8 * s - goW, buttonsY));
         if (going)
         {
-            if (Ui.Button(goLabel, Ui.Kind.Danger, goIcon, id: "##placego" + p.Id)) Test.Stop();
+            if (Ui.Button(goLabel, Ui.Kind.Danger, goIcon, id: "##placego" + p.Id)) OnFramework(Test.Stop);
         }
         else
         {
@@ -159,9 +190,9 @@ internal sealed class PlacesPage : Page
         ImGui.SetCursorScreenPos(new Vector2(x, start.Y));
         using (Ui.Group())
         {
-            using (Ui.F.Strong.Push()) Ui.Text(Ui.Fit(PlaceTrips.Title(p), MathF.Max(60 * s, textRight - x)), reachable ? Palette.Text : Palette.TextMuted);
+            using (Ui.F.Strong.Push()) Ui.Text(Ui.Fit(PlaceWords.Title(p), MathF.Max(60 * s, textRight - x)), reachable ? Palette.Text : Palette.TextMuted);
             var chips = new List<string>();
-            if (p.Name.Trim().Length > 0) chips.Add(PlaceTrips.KindName(p.Kind));
+            if (p.Name.Trim().Length > 0) chips.Add(PlaceWords.KindName(p.Kind));
             if (p.HasPoint) chips.Add($"within {p.Radius:0.#} {(Math.Abs(p.Radius - 1) < 0.01f ? "yalm" : "yalms")}");
             foreach (var chip in chips)
             {
@@ -172,7 +203,7 @@ internal sealed class PlacesPage : Page
             }
             using (Ui.F.Small.Push())
             {
-                var zone = PlaceTrips.Describe(p);
+                var zone = PlaceWords.Describe(p);
                 var away = state == null || !reachable ? "" : state.There ? "Here now" : Away(state.Seconds);
                 var awayW = away.Length > 0 ? ImGui.CalcTextSize(away).X + 10 * s : 0;
                 Ui.Text(Ui.Fit(zone, MathF.Max(60 * s, textRight - x - awayW)), Palette.TextMuted);
@@ -242,7 +273,7 @@ internal sealed class PlacesPage : Page
     private void Go(SavedPlace p)
     {
         if (Ui.Collecting) return;
-        Services.Framework.RunOnFrameworkThread(() =>
+        OnFramework(() =>
         {
             var problem = Test.Begin(p);
             if (problem != null) note = (problem, true, DateTime.UtcNow.AddSeconds(8));
@@ -251,10 +282,13 @@ internal sealed class PlacesPage : Page
 
     private void Remove(SavedPlace p)
     {
-        Test.Forget(p.Id);
-        List.Remove(p);
         removeArmed = null;
-        Config.Save();
+        OnFramework(() =>
+        {
+            Test.Forget(p.Id);
+            List.Remove(p);
+            Config.Save();
+        });
     }
 
     // ------------------------------------------------------------------ adding
@@ -270,19 +304,21 @@ internal sealed class PlacesPage : Page
         ImGui.Dummy(new Vector2(0, 6 * s));
         var fieldW = MathF.Min(380 * s, Ui.CardInnerWidth - LabelColumn * s);
 
-        const string innText = "Inn rooms open to this character. The run talks to the innkeeper and takes the room.";
+        const string innText = "The cities' inn rooms. The run talks to the innkeeper and takes the room; one the innkeeper doesn't offer yet shows here once that's known.";
         using (Ui.Setting("Inn room", innText))
         {
             Label("Inn room");
             var catalog = Plans.Catalog;
             if (Ui.DropdownField("##placeinn", null, "Pick an inn", fieldW, FontAwesomeIcon.Bed))
             {
-                inns = (catalog?.Inns ?? Array.Empty<Data.GameCatalog.Inn>()).Where(i => PlaceTrips.OpenInns.Contains(i.NpcId))
-                    .Select(i => new GameCatalogInns(i, List.Any(p => p.Kind == PlaceKind.InnRoom && !p.HasPoint && p.InnNpc == i.NpcId))).ToList();
-                innItems = inns.Select(i => new DropdownItem(i.Inn.City, i.Inn.NpcName, Disabled: i.Listed, Tooltip: i.Listed ? "Already in your places." : null)).ToList();
+                inns = (catalog?.Inns ?? Array.Empty<Data.GameCatalog.Inn>())
+                    .Select(i => new GameCatalogInns(i, List.Any(p => p.Kind == PlaceKind.InnRoom && !p.HasPoint && p.InnNpc == i.NpcId),
+                        Context.PlaceWatch.InnClosed(i.NpcId))).ToList();
+                innItems = inns.Select(i => new DropdownItem(i.Inn.City, i.Inn.NpcName, Disabled: i.Listed || i.Closed,
+                    Tooltip: i.Closed ? "The innkeeper didn't offer this room: it isn't open to you yet." : i.Listed ? "Already in your places." : null)).ToList();
             }
-            var pick = Ui.DropdownList("##placeinn", innItems, -1, "No inn room is open to this character yet.");
-            if (pick >= 0 && inns != null && !inns[pick].Listed) Add(PlaceTrips.FromInn(inns[pick].Inn), "Inn room in " + inns[pick].Inn.City);
+            var pick = Ui.DropdownList("##placeinn", innItems, -1, "No inns found in the game data.");
+            if (pick >= 0 && inns != null && !inns[pick].Listed && !inns[pick].Closed) Add(PlaceCapture.FromInn(inns[pick].Inn), "Inn room in " + inns[pick].Inn.City);
         }
         ImGui.Dummy(new Vector2(0, 6 * s));
 
@@ -292,18 +328,19 @@ internal sealed class PlacesPage : Page
             Label("House or apartment");
             if (Ui.DropdownField("##placehome", null, "Pick from your teleport list", fieldW, FontAwesomeIcon.Home))
             {
-                homes = Teleporter.Homes();
+                homes = Context.PlaceWatch.Homes.ToList();
                 homeItems = homes.Select(h =>
                 {
-                    var listed = List.Any(p => p.IsHome && !p.HasPoint && p.Aetheryte == h.AetheryteId && p.SubIndex == h.SubIndex);
-                    var chambers = PlaceTrips.IsChambers(h);
+                    var listed = List.Any(p => p.IsHome && !p.HasPoint && PlaceCapture.Matches(p, h));
+                    var chambers = PlaceCapture.IsChambers(h);
                     return new DropdownItem(h.Estate ?? h.Name, Disabled: listed || chambers,
                         Tooltip: chambers ? "A run can't open private chambers yet; pick the free company house to craft in its main rooms."
                             : listed ? "Already in your places." : null);
                 }).ToList();
             }
             var pick = Ui.DropdownList("##placehome", homeItems, -1, "No house or apartment in this character's teleport list.");
-            if (pick >= 0 && homes != null && homeItems != null && !homeItems[pick].Disabled) Add(PlaceTrips.FromHome(homes[pick]), homes[pick].Estate ?? homes[pick].Name);
+            if (pick >= 0 && homes != null && homeItems != null && !homeItems[pick].Disabled)
+                Add(PlaceCapture.FromHome(homes[pick], Context.PlaceWatch.World), homes[pick].Estate ?? homes[pick].Name);
         }
         ImGui.Dummy(new Vector2(0, 6 * s));
 
@@ -354,17 +391,19 @@ internal sealed class PlacesPage : Page
     {
         var name = spotName.Trim();
         var radius = spotRadius;
-        Services.Framework.RunOnFrameworkThread(() =>
+        OnFramework(() =>
         {
-            var (place, why) = PlaceTrips.Capture(Plans.Catalog, name, radius);
+            var (place, why) = PlaceCapture.Capture(Plans.Catalog, name, radius);
             if (place == null) { note = (why ?? "Couldn't save it here.", true, DateTime.UtcNow.AddSeconds(10)); return; }
-            Add(place, $"\"{name}\"");
+            AddNow(place, $"\"{name}\"");
             spotName = "";
         });
     }
 
-    /// <summary>Adds a place, ticked to craft at (what places are mostly for); the note says so.</summary>
-    private void Add(SavedPlace place, string what)
+    /// <summary>Adds a place (on the framework thread), ticked to craft at: what places are mostly for. The note says so.</summary>
+    private void Add(SavedPlace place, string what) => OnFramework(() => AddNow(place, what));
+
+    private void AddNow(SavedPlace place, string what)
     {
         place.CraftHere = true;
         PlaceList.Add(List, place);
@@ -396,7 +435,7 @@ internal sealed class PlacesPage : Page
     }
 
     /// <summary>
-    /// The plan's note when a run will craft somewhere with no crafting place (<see cref="PlaceTrips.CraftNote"/>): one
+    /// The plan's note when a run will craft somewhere with no crafting place (<see cref="PlaceChooser.CraftNote"/>): one
     /// short, muted line with a map pin, and the way to the Places page.
     /// </summary>
     public static void DrawCraftNote(CoreContext core, string text, string id)
@@ -411,6 +450,6 @@ internal sealed class PlacesPage : Page
         if (Ui.LinkButton("Places", Palette.TextMuted, null, "Opens the Places page.", id)) core.Main.Select<PlacesPage>();
     }
 
-    /// <summary>An inn for the drop-down, and whether it's in the list already.</summary>
-    private sealed record GameCatalogInns(Data.GameCatalog.Inn Inn, bool Listed);
+    /// <summary>An inn for the drop-down, whether it's in the list already, and whether the innkeeper refused it this session.</summary>
+    private sealed record GameCatalogInns(Data.GameCatalog.Inn Inn, bool Listed, bool Closed);
 }

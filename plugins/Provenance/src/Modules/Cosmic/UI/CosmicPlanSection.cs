@@ -154,8 +154,8 @@ internal sealed class CosmicPlanSection : IPlanLead
                 "##replan"))
             module.Planner.Replan();
         // Where the missions are crafted: a note when the planet has no crafting place (the run crafts where it stands).
-        if (plan.Planet is { } planet && cs.Classes.Any(c => c is >= 8 and <= 15)
-            && Core.Workers.PlaceTrips.CraftNote(core, planet.Territory(), cosmic: true) is { } placeNote)
+        if (plan.Planet is { } planet && cs.Classes.Any(Core.Logic.Character.ClassJobs.IsCrafter)
+            && Core.Workers.PlaceChooser.CraftNote(core, planet.Territory(), cosmic: true) is { } placeNote)
             Core.UI.Pages.PlacesPage.DrawCraftNote(core, placeNote, "##cosmicplaces");
         if (!cs.UseConsumables && cs.EatsConsumables && CosmicPlanner.InUse(core) != null)
         {

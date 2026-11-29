@@ -21,11 +21,10 @@ internal sealed unsafe class Homecoming
     /// <summary>What a finished walk leads to.</summary>
     private enum Then { Done, Talk, Door }
 
-    // "Retire to an inn room." and its translations; the menu entry that leads into the room.
-    private static readonly string[] InnEntry = { "inn room", "Retire", "Gästezimmer", "Zimmer", "chambre", "宿屋", "部屋" };
-
     /// <summary>Legs of a trip to a place before it counts as going round in circles.</summary>
     private const int MaxLegs = 6;
+    /// <summary>Teleports asked for whose cast never started, before the trip gives up.</summary>
+    private const int MaxTeleportTries = 3;
 
     private readonly CoreContext core;
     private readonly Action<string, bool> log;
@@ -47,7 +46,9 @@ internal sealed unsafe class Homecoming
     private DateTime deadline;
     private DateTime waitUntil;
     private int tries;
-    private int menuTry;
+    private int teleportTries;
+    /// <summary>Whether the place still wants the trip (still in the list, still ticked for it); checked every tick.</summary>
+    private Func<SavedPlace, bool>? stillWanted;
 
     public Homecoming(CoreContext core, Action<string, bool> log)
     {
@@ -59,6 +60,12 @@ internal sealed unsafe class Homecoming
     public string? Failure { get; private set; }
     public bool Finished => step is Step.Done or Step.Failed;
 
+    /// <summary>The trip ended because its place was removed or unticked on the way: choose again.</summary>
+    public bool Dropped { get; private set; }
+
+    /// <summary>What stopping the trip couldn't undo ("The teleport was already under way."); empty when nothing.</summary>
+    public string CancelNote { get; private set; } = "";
+
     private void Reset()
     {
         travel.Cancel();
@@ -69,7 +76,10 @@ internal sealed unsafe class Homecoming
         teleported = false;
         legs = 0;
         tries = 0;
-        menuTry = 0;
+        teleportTries = 0;
+        stillWanted = null;
+        Dropped = false;
+        CancelNote = "";
         waitUntil = default;
     }
 
@@ -103,17 +113,19 @@ internal sealed unsafe class Homecoming
                 Walk("where the run started", s.Territory, new Vector2(s.Position.X, s.Position.Z), 4f, Then.Done);
                 return true;
 
-            // Inn, Home and CraftingSpot are from before the Places page: carried over into saved places.
-            case AfterOrderPlace.SavedPlace or AfterOrderPlace.Inn or AfterOrderPlace.Home or AfterOrderPlace.CraftingSpot:
-                if (PlaceTrips.ForAfterRun(core) is not { } place)
+            case AfterOrderPlace.SavedPlace:
+                var (place, there) = PlaceChooser.ForAfterRun(core);
+                if (there) { log("Already at a place ticked \"Go here when a run ends\"; staying here.", false); return false; }
+                if (place == null)
                 {
                     log(core.Config.Places.List.Any(p => p.AfterRun)
                         ? "None of the places ticked \"Go here when a run ends\" can be reached from here; staying here."
                         : "No place is ticked \"Go here when a run ends\" on the Places page; staying here.", true);
                     return false;
                 }
-                return BeginSpot(place);
+                return BeginSpot(place, p => p.AfterRun);
 
+            // Inn, Home and CraftingSpot are from before the Places page: they behave as Stay until "A saved place" is picked.
             default:
                 return false;
         }
@@ -123,14 +135,16 @@ internal sealed unsafe class Homecoming
     /// Starts the trip to a place. False when already there. A failure shows in <see cref="Failure"/> once
     /// <see cref="Finished"/>. The walk ends somewhere within the place's radius of its point, not on the same spot every time.
     /// </summary>
-    public bool BeginSpot(SavedPlace s)
+    /// <param name="ticked">What the place has to stay ticked for ("Craft here", "Go here when a run ends"): removed or
+    /// unticked on the way, the trip ends with <see cref="Dropped"/>. Null: only that it stays in the list.</param>
+    public bool BeginSpot(SavedPlace s, Func<SavedPlace, bool>? ticked = null)
     {
         Reset();
         noted = Step.Idle;
-        PlaceTrips.Resolve(s, core.Plans.Catalog, Teleporter.Homes());
-        DebugLog.Write("travel", "trip to a place: " + PlaceTrips.Trace(s));
-        if (PlaceTrips.IsAt(s)) return false;
+        DebugLog.Write("travel", "trip to a place: " + PlaceWords.Trace(s));
+        if (PlaceReach.IsAt(s)) return false;
         spot = s;
+        stillWanted = p => PlaceChooser.StillWanted(core, p, ticked ?? (_ => true));
         if (s.Id == 0)
         {
             // A spot by an aetheryte (not a saved place): near enough to the crystal, never aimed into it.
@@ -160,19 +174,19 @@ internal sealed unsafe class Homecoming
         var s = spot!;
         if (++legs > MaxLegs) { Fail("Couldn't get there: every way in led somewhere else."); return; }
         var outInWard = s.InHousingWard;
-        var inPlace = PlaceTrips.InPlace(s);
-        if (inPlace && !s.HasPoint) { Done($"At {PlaceTrips.Describe(s)}."); return; }
+        var inPlace = PlaceReach.InPlace(s);
+        if (inPlace && !s.HasPoint) { Done($"At {PlaceWords.Describe(s)}."); return; }
         if (inPlace || (s.Kind == PlaceKind.Spot && !outInWard))
         {
             if (!inPlace && !Teleporter.CanReach(s.Territory)) { Fail("No unlocked aetheryte leads there any more."); return; }
-            Walk(PlaceTrips.Describe(s), outInWard ? s.District : inPlace && s.IsHome ? Services.ClientState.TerritoryType : s.Territory,
+            Walk(PlaceWords.Describe(s), outInWard ? s.District : inPlace && s.IsHome ? Services.ClientState.TerritoryType : s.Territory,
                 spotTarget, spotWithin, Then.Done);
             return;
         }
         switch (s.Kind)
         {
             case PlaceKind.InnRoom:
-                inn = PlaceTrips.InnOf(s, core.Plans.Catalog);
+                inn = PlaceReach.InnOf(s, core.Plans.Catalog);
                 if (inn == null) { Fail("The inn of the saved room isn't known."); return; }
                 StartInn();
                 return;
@@ -181,9 +195,9 @@ internal sealed unsafe class Homecoming
                 // A house or an apartment: through its door, from outside in its ward; else teleport there first. Out in
                 // a housing ward: the estate's teleport lands in the ward, and the walk follows.
                 if (outInWard && teleported) { Fail("The teleport didn't land in the spot's ward."); return; }
-                if (!outInWard && PlaceTrips.OutsideInWard(s) && PlaceTrips.Door(s) is { } door)
+                if (!outInWard && PlaceReach.OutsideInWard(s) && PlaceDoors.Door(s) is { } door)
                 {
-                    Walk("the entrance", s.District, new Vector2(door.Position.X, door.Position.Z), 2.5f, Then.Door, () => PlaceTrips.Door(s)?.Position);
+                    Walk("the entrance", s.District, new Vector2(door.Position.X, door.Position.Z), 2.5f, Then.Door, () => PlaceDoors.Door(s)?.Position);
                     return;
                 }
                 if (teleported)
@@ -193,8 +207,8 @@ internal sealed unsafe class Homecoming
                     deadline = DateTime.UtcNow.AddSeconds(15);
                     return;
                 }
-                home = Teleporter.Homes().FirstOrDefault(d => d.AetheryteId == s.Aetheryte && d.SubIndex == s.SubIndex);
-                if (home == null) { Fail("It isn't in your teleport list any more."); return; }
+                home = PlaceCapture.EstateOf(s, Teleporter.Homes());
+                if (home == null) { Fail("It isn't in this character's teleport list any more (or the estate moved)."); return; }
                 teleported = true;
                 arriveIn = home.TerritoryId;
                 step = Step.Teleport;
@@ -218,9 +232,17 @@ internal sealed unsafe class Homecoming
             () => Interact.Nearest(ObjectKind.EventNpc, id => id == i.NpcId)?.Position);
     }
 
+    /// <summary>
+    /// Stops the trip: the walk, and a teleport cast the trip started (as the game's own cancel does). Past the cast, in
+    /// the loading screen, the teleport can't be undone: <see cref="CancelNote"/> says so.
+    /// </summary>
     public void Cancel()
     {
+        var busy = !Finished && step != Step.Idle;
         travel.Cancel();
+        if (busy && Services.Condition[ConditionFlag.Casting]) PlaceDoors.CancelCast();
+        CancelNote = busy && (Services.Condition[ConditionFlag.BetweenAreas] || Services.Condition[ConditionFlag.BetweenAreas51])
+            ? "The teleport was already under way." : "";
         if (!Finished) step = Step.Idle;
     }
 
@@ -241,7 +263,15 @@ internal sealed unsafe class Homecoming
 
     private void TickStep()
     {
-        if (Finished || step == Step.Idle || DateTime.UtcNow < waitUntil) return;
+        if (Finished || step == Step.Idle) return;
+        // Removed or unticked on the way: not past a loading screen already under way, which can't be undone.
+        if (spot != null && stillWanted?.Invoke(spot) == false && !Services.Condition[ConditionFlag.BetweenAreas] && !Services.Condition[ConditionFlag.Casting])
+        {
+            Dropped = true;
+            Fail("The place was removed or unticked on the way.");
+            return;
+        }
+        if (DateTime.UtcNow < waitUntil) return;
         switch (step)
         {
             case Step.Travel:
@@ -258,11 +288,10 @@ internal sealed unsafe class Homecoming
                     case Then.Door:
                         step = Step.Door;
                         tries = 0;
-                        menuTry = 0;
                         deadline = DateTime.UtcNow.AddSeconds(20);
                         return;
                     default:
-                        Done(spot != null ? $"At {PlaceTrips.Describe(spot)}." : "Back where the run started.");
+                        Done(spot != null ? $"At {PlaceWords.Describe(spot)}." : "Back where the run started.");
                         return;
                 }
 
@@ -280,8 +309,8 @@ internal sealed unsafe class Homecoming
 
             case Step.FindDoor:
                 Status = "Looking for the entrance";
-                if (PlaceTrips.OutsideInWard(spot!) && PlaceTrips.Door(spot!) is not null) { NextLeg(); return; }
-                if (DateTime.UtcNow > deadline) { Fail(spot!.Kind == PlaceKind.Apartment ? "Couldn't find the apartment building's entrance." : "Couldn't find the house's entrance."); return; }
+                if (PlaceReach.OutsideInWard(spot!) && PlaceDoors.Door(spot!) is not null) { NextLeg(); return; }
+                if (DateTime.UtcNow > deadline) { Fail(spot!.Kind == PlaceKind.Apartment ? "Couldn't find the apartment building's entrance." : "Couldn't find that plot's own entrance."); return; }
                 Wait(0.5);
                 return;
 
@@ -304,7 +333,7 @@ internal sealed unsafe class Homecoming
                 if (Services.Condition[ConditionFlag.BetweenAreas] || Services.Condition[ConditionFlag.BetweenAreas51]) { sawLoading = true; return; }
                 // To a place the zone may not change (a teleport within the housing district), so only a loading screen
                 // counts as arriving there. Through the door of a house whose inside zone isn't known yet: inside one.
-                var landed = arriveIn == 0 ? sawLoading && PlaceTrips.InsideAHouse() : Services.ClientState.TerritoryType == arriveIn;
+                var landed = arriveIn == 0 ? sawLoading && PlaceReach.InsideAHouse() : Services.ClientState.TerritoryType == arriveIn;
                 if (landed && Services.Objects.LocalPlayer != null && (sawLoading || spot == null))
                 {
                     Arrived();
@@ -312,7 +341,9 @@ internal sealed unsafe class Homecoming
                 }
                 if (!sawLoading && home != null && !Services.Condition[ConditionFlag.Casting] && DateTime.UtcNow > deadline - TimeSpan.FromSeconds(35))
                 {
-                    step = Step.Teleport; // the cast didn't happen; try again
+                    // The cast didn't happen: try again, a few times at most.
+                    if (++teleportTries >= MaxTeleportTries) { Fail($"The teleport didn't start ({MaxTeleportTries} tries)."); return; }
+                    step = Step.Teleport;
                     deadline = DateTime.UtcNow.AddSeconds(20);
                     return;
                 }
@@ -333,22 +364,24 @@ internal sealed unsafe class Homecoming
         Done(inn != null ? $"Resting at the inn in {inn.City}." : $"Home: {home!.Estate}.");
     }
 
-    /// <summary>Talk to the innkeeper, pick the inn room, confirm.</summary>
+    /// <summary>
+    /// Talk to the innkeeper and pick the room: the menu entry is the innkeeper's own text for it. A menu without it means
+    /// the room isn't open to the character yet (remembered for the session); a question no inn asks is declined.
+    /// </summary>
     private void Talk()
     {
         var i = inn!;
         Status = "Asking " + i.NpcName + " for a room";
         if (Loading()) return;
-        if (Interact.Yes()) { Wait(1); return; }
-        if (Interact.Menu() is { Count: > 0 } menu)
+        // An innkeeper asks nothing before the room: any question is declined.
+        if (PlaceDoors.AnswerQuestion(_ => false) == PlaceDoors.Answer.Declined) { Fail($"{i.NpcName} asked something unexpected, so it was declined."); return; }
+        if (Interact.Menu() is { Count: > 0 })
         {
-            if (menuTry == 0 && Interact.Choose(InnEntry)) { menuTry = 1; Wait(1); return; }
-            // No match: the first entry is the room on most innkeepers.
-            var index = Math.Max(0, menuTry - 1);
-            if (index >= menu.Count - 1) { Fail($"Couldn't find the inn room in {i.NpcName}'s menu."); return; }
-            menu[index].Select();
-            menuTry = index + 2;
-            Wait(1);
+            if (PlaceDoors.InnRoomEntry(i) is not { } entry) { Fail($"Couldn't read what {i.NpcName} offers, so the room wasn't asked for."); return; }
+            if (PlaceDoors.ChooseExactly(new[] { entry })) { Wait(1); return; }
+            core.PlaceWatch.MarkInnClosed(i.NpcId);
+            Interact.Close("SelectString");
+            Fail($"{i.NpcName} didn't offer a room: this inn room isn't open to you yet.");
             return;
         }
         if (Interact.SkipTalk()) { Wait(0.3); return; }
@@ -357,23 +390,29 @@ internal sealed unsafe class Homecoming
         Wait(1.5);
     }
 
-    /// <summary>Through the door: "Enter the estate hall?" for a house, "Go to your apartment" for an apartment building.</summary>
+    /// <summary>
+    /// Through the door: Yes to "Enter the estate hall?" for a house, "Go to your apartment" (and "Enter your room?") for
+    /// an apartment building, each known by the game's own text; anything else is declined and the trip stops.
+    /// </summary>
     private void Door()
     {
         var s = spot!;
         Status = "Going inside";
-        arriveIn = s.Territory;
+        arriveIn = s.Kind == PlaceKind.House && s.HasPoint ? s.Territory : 0;
         if (Loading()) return;
-        if (Interact.Yes()) { Wait(1); return; }
+        var answer = PlaceDoors.AnswerQuestion(s.Kind == PlaceKind.Apartment ? PlaceDoors.IsApartmentQuestion : PlaceDoors.IsHouseQuestion);
+        if (answer == PlaceDoors.Answer.Declined) { Fail("The door asked something unexpected, so it was declined."); return; }
+        if (answer == PlaceDoors.Answer.Yes) { Wait(1); return; }
         if (Interact.Menu() is { Count: > 0 })
         {
-            if (Interact.Choose(PlaceTrips.ApartmentEntry())) { Wait(1); return; }
-            Fail("The entrance didn't offer \"Go to your apartment\".");
+            if (s.Kind == PlaceKind.Apartment && PlaceDoors.ChooseExactly(PlaceDoors.ApartmentEntry())) { Wait(1); return; }
+            Interact.Close("SelectString");
+            Fail(s.Kind == PlaceKind.Apartment ? "The entrance didn't offer \"Go to your apartment\"." : "The door showed a menu instead of asking to enter.");
             return;
         }
         if (Interact.SkipTalk()) { Wait(0.3); return; }
         if (DateTime.UtcNow > deadline || ++tries > 8) { Fail("The door didn't open (no access to this house any more?)."); return; }
-        if (PlaceTrips.Door(s) is { } door) Interact.With(door, travels: true);
+        if (PlaceDoors.Door(s) is { } door) Interact.With(door, travels: true);
         Wait(1.5);
     }
 

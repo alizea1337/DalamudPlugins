@@ -28,7 +28,7 @@ internal enum RunPhase
 /// Learn books, take items out of retainers, buy from vendors, gather and fish (crafting while timed
 /// nodes and fish windows are closed), then craft the rest.
 /// </summary>
-internal enum RunStage { Retainers, Learn, Vendors, Hunt, Gather, Craft, TurnIn, Return, ToSpot }
+internal enum RunStage { Retainers, Learn, Vendors, Hunt, Gather, Craft, TurnIn, Return, ToPlace }
 
 internal sealed record RunLogEntry(DateTime Time, string Text, bool Problem);
 
@@ -90,23 +90,23 @@ internal sealed partial class RunEngine : IDisposable, IActivity
     /// <summary>The crafter got this run's recipes; never build them twice (ordered items would be crafted again).</summary>
     private bool craftQueueBuilt;
     /// <summary>The crafting place was already gone to (or tried) for this stretch of crafting.</summary>
-    private bool spotTried;
+    private bool placeTried;
     /// <summary>On the way to a crafting place to craft while the timed nodes are closed.</summary>
-    private bool spotBetween;
+    private bool placeBetween;
     /// <summary>Where the trip before crafting goes ("Inn room in Limsa Lominsa", "the Leynode Mnemo aetheryte").</summary>
-    private string toSpotWhat = "the crafting place";
+    private string toPlaceWhat = "the crafting place";
     /// <summary>The place the trip before crafting goes to (a crafting place, or a spot by an aetheryte), to start over after a knock-out.</summary>
-    private Core.Logic.SavedPlaces.SavedPlace? toSpot;
+    private Core.Logic.SavedPlaces.SavedPlace? toPlace;
     /// <summary>"Too soon to go to a crafting place" was said for this wait.</summary>
-    private bool spotWaitSaid;
+    private bool safeWaitSaid;
     /// <summary>Long enough until the next window to go to a crafting place, craft, and be back in time.</summary>
-    private static readonly TimeSpan SpotTripWait = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan PlaceTripWait = TimeSpan.FromMinutes(10);
 
     /// <summary>Long enough until the next window to fly to an aetheryte nearby, craft a little, and be back in time.</summary>
     private static readonly TimeSpan SafeTripWait = TimeSpan.FromMinutes(4);
 
     /// <summary>The label the trip to craft meanwhile goes by ("Inn room in Limsa Lominsa", "the Leynode Mnemo aetheryte").</summary>
-    private string spotBetweenWhat = "";
+    private string placeBetweenWhat = "";
 
     /// <summary>Trip to the next timed node's spawn area while it's still closed.</summary>
     private readonly Travel nodeTrip = new();
@@ -307,9 +307,9 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         extrasCrafted = false;
         pendingEnd = null;
         startedAt = Services.Objects.LocalPlayer is { } me ? (Services.ClientState.TerritoryType, me.Position) : null;
-        spotTried = false;
-        spotBetween = false;
-        spotWaitSaid = false;
+        placeTried = false;
+        placeBetween = false;
+        safeWaitSaid = false;
         startGil = Core.Game.GameState.BagCount(1);
         Core.Game.Travel.AdvancedUnstuck = core.Config.Security.AdvancedUnstuck;
         Core.Game.Travel.StuckAfter = TimeSpan.FromSeconds(Math.Clamp(core.Config.Security.StuckSeconds, 3, 30));
@@ -357,7 +357,7 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         // closed it (and then pauses, as Pause() asked). Never twice in one frame.
         if (Stage == RunStage.Gather && !pausedForDuty && !knockedOut && !(workerTicked && worker == Worker.Fish)
             && (Fish.Busy || Services.Condition[ConditionFlag.Fishing])) TickWorker(Worker.Fish);
-        if ((Stage is RunStage.Return or RunStage.ToSpot || spotBetween) && !pausedForDuty && !knockedOut && !(Stage == RunStage.Return && Phase == RunPhase.Paused)) Home.Tick();
+        if ((Stage is RunStage.Return or RunStage.ToPlace || placeBetween) && !pausedForDuty && !knockedOut && !(Stage == RunStage.Return && Phase == RunPhase.Paused)) Home.Tick();
         if (working && Stage == RunStage.Learn && buyingBooks) Books.Tick();
         if (DateTime.UtcNow < nextCheck) return;
         nextCheck = DateTime.UtcNow + CheckEvery;
@@ -382,7 +382,7 @@ internal sealed partial class RunEngine : IDisposable, IActivity
             case RunStage.Vendors: TickErrand(Shopper.Finished, Shopper.Failure, Shopper.IsPaused, Shopper.Status, StartHunt); break;
             case RunStage.Hunt: TickErrand(Hunt.Finished, Hunt.Failure, Hunt.IsPaused, Hunt.Status, StartGatherOrCraft); break;
             case RunStage.Return: TickReturn(); break;
-            case RunStage.ToSpot: TickToSpot(); break;
+            case RunStage.ToPlace: TickToPlace(); break;
             case RunStage.Gather: TickGathering(); break;
             case RunStage.TurnIn: TickErrand(TurnIn.Finished, TurnIn.Failure, false, TurnIn.Status, AfterTurnIn); break;
             default: TickCrafting(); break;

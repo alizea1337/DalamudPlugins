@@ -7,6 +7,7 @@ using Dalamud.Game.ClientState.Objects.Enums;
 using Provenance.Core;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
+using Provenance.Core.Logic.Character;
 using Provenance.Core.Logic.Run;
 using Provenance.Core.Logic.SavedPlaces;
 using Provenance.Core.Workers;
@@ -28,6 +29,9 @@ internal sealed unsafe class CosmicRun : IActivity
 
     /// <summary>For this mission the walk to a crafting place on the planet was made (or wasn't needed).</summary>
     private bool placeTried;
+    /// <summary>The crafting place being walked to, and the ones the walk failed to reach this session (skipped from then on).</summary>
+    private int placeGoing;
+    private readonly HashSet<int> placesFailed = new();
 
     /// <summary>The longest the loop waits for GP before a chain or boon mission (it's taken with what's there then).</summary>
     private const int GpWaitSeconds = 120;
@@ -1374,11 +1378,12 @@ internal sealed unsafe class CosmicRun : IActivity
     /// </summary>
     private bool ToCraftingPlace()
     {
-        if (placeTried || classJob is < 8 or > 15) return false;
+        if (placeTried || !ClassJobs.IsCrafter(classJob)) return false;
         placeTried = true;
-        var (at, place) = PlaceTrips.ForCrafting(core, cosmic: true);
-        if (at != CraftAt.Place || place == null || !home.BeginSpot(place)) return false;
-        Log($"Going to the crafting place ({PlaceTrips.Describe(place)}) before taking the mission.", false);
+        var (at, place) = PlaceChooser.ForCrafting(core, cosmic: true, skip: placesFailed);
+        if (at != CraftAt.Place || place == null || !home.BeginSpot(place, p => p.CraftHere)) return false;
+        placeGoing = place.Id;
+        Log($"Going to the crafting place ({PlaceWords.Describe(place)}) before taking the mission.", false);
         Status = "Going to the crafting place";
         Go(Step.ToPlace);
         return true;
@@ -1389,7 +1394,17 @@ internal sealed unsafe class CosmicRun : IActivity
         home.Tick();
         Status = home.Status.Length > 0 ? home.Status : "Going to the crafting place";
         if (!home.Finished) return;
-        if (home.Failure is { } why) Log("Couldn't get to the crafting place: " + why + " Crafting here instead.", true);
+        if (home.Dropped)
+        {
+            // Removed or unticked on the Places page on the way: the rules choose again.
+            Log("The crafting place was removed or unticked on the way; choosing again.", false);
+            placeTried = false;
+        }
+        else if (home.Failure is { } why)
+        {
+            placesFailed.Add(placeGoing);
+            Log($"Couldn't get to the crafting place: {why} It's skipped for the rest of this session; crafting here instead.", true);
+        }
         Go(Step.OpenBoard, 0.5);
     }
 

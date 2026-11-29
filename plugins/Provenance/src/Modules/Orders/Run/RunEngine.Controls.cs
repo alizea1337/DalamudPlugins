@@ -23,7 +23,7 @@ internal sealed partial class RunEngine
         else if (Stage == RunStage.Vendors) { Shopper.RequestPause(); Headline = "Pausing after this vendor"; }
         else if (Stage == RunStage.Retainers) { Retainers.RequestPause(); Headline = "Pausing after this retainer"; }
         else if (Stage == RunStage.Hunt) { Hunt.RequestPause(); Headline = "Pausing after this fight"; }
-        else if (Stage == RunStage.ToSpot) Headline = "Pausing at " + toSpotWhat;
+        else if (Stage == RunStage.ToPlace) Headline = "Pausing at " + toPlaceWhat;
         else if (Stage == RunStage.Return)
         {
             // The trip after the order stops where it is; Resume sets off again.
@@ -73,7 +73,7 @@ internal sealed partial class RunEngine
             RunStage.Vendors => "Buying from vendors",
             RunStage.Hunt => "Farming monster drops",
             RunStage.Return => "Heading back",
-            RunStage.ToSpot => "Going to " + toSpotWhat,
+            RunStage.ToPlace => "Going to " + toPlaceWhat,
             RunStage.TurnIn => "Turning in collectables",
             RunStage.Gather when worker == Worker.Fish => "Fishing",
             _ => "Gathering",

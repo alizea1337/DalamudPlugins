@@ -162,11 +162,11 @@ internal sealed partial class RunEngine
             TickCraftingBetween();
             return;
         }
-        if (spotBetween)
+        if (placeBetween)
         {
             // Paused or stopped on the way: drop the trip, the handling below takes over.
-            if (Phase != RunPhase.Running) { Home.Cancel(); spotBetween = false; }
-            else { TickSpotBetween(); return; }
+            if (Phase != RunPhase.Running) { Home.Cancel(); placeBetween = false; }
+            else { TickPlaceBetween(); return; }
         }
 
         var busy = Services.Condition[ConditionFlag.Gathering] || Services.Condition[ConditionFlag.ExecutingGatheringAction]
@@ -207,9 +207,9 @@ internal sealed partial class RunEngine
             // Crafting meanwhile never happens out in the field, where monsters attack: at a crafting place when there's
             // time to go there and back, here when it's safe already, else by an aetheryte in the next node's zone.
             var next = decision.NextWindow ?? TimeSpan.Zero;
-            if (MeanwhilePlace(next) is { } place && Home.BeginSpot(place))
+            if (MeanwhilePlace(next) is { } place && Home.BeginSpot(place, p => p.CraftHere))
             {
-                GoCraftAt(PlaceTrips.Describe(place), next);
+                GoCraftAt(PlaceWords.Describe(place), next);
                 return;
             }
             if (SafeHere())
@@ -222,9 +222,9 @@ internal sealed partial class RunEngine
                 GoCraftAt(safe.Zone, next);
                 return;
             }
-            if (!spotWaitSaid)
+            if (!safeWaitSaid)
             {
-                spotWaitSaid = true;
+                safeWaitSaid = true;
                 Add($"The next window opens in {Short(next)}: too soon to go somewhere safe from monsters to craft, so waiting here.", false);
             }
         }
@@ -272,7 +272,7 @@ internal sealed partial class RunEngine
     /// <summary>Back from crafting between windows (or a pause, a duty, a knock-out): whoever has work carries on.</summary>
     private void HandBackToGathering(bool log)
     {
-        if (spotBetween) { Home.Cancel(); spotBetween = false; }
+        if (placeBetween) { Home.Cancel(); placeBetween = false; }
         craftingBetween = false;
         yielding = false;
         var (want, _) = WantedWorker();

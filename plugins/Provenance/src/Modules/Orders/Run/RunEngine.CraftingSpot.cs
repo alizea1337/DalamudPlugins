@@ -15,16 +15,16 @@ internal sealed partial class RunEngine
     /// </summary>
     private SavedPlace? MeanwhilePlace(TimeSpan? next)
     {
-        if (!Settings.CraftWhileWaiting || next is not { } n || n < SpotTripWait || !Crafter.HasReadyWork()) return null;
-        var (at, place) = PlaceTrips.ForCrafting(core, cosmic: false);
-        return at == CraftAt.Place && place != null && !PlaceTrips.IsAt(place) ? place : null;
+        if (!Settings.CraftWhileWaiting || next is not { } n || n < PlaceTripWait || !Crafter.HasReadyWork()) return null;
+        var (at, place) = PlaceChooser.ForCrafting(core, cosmic: false);
+        return at == CraftAt.Place && place != null && !PlaceReach.IsAt(place) ? place : null;
     }
 
     /// <summary>
     /// Crafting here can't be interrupted by monsters: at a crafting place, in a city, a housing district, an inn room
     /// or a house, or next to an aetheryte (out in the field, monsters attack while the character crafts).
     /// </summary>
-    private bool SafeHere() => PlaceTrips.SafeHere() || core.Config.Places.List.Any(p => p.CraftHere && PlaceTrips.IsAt(p));
+    private bool SafeHere() => PlaceReach.SafeHere() || core.Config.Places.List.Any(p => p.CraftHere && PlaceReach.IsAt(p));
 
     /// <summary>
     /// Somewhere safe to craft while waiting: the aetheryte in the zone of the next timed node that's nearest to where
@@ -36,7 +36,7 @@ internal sealed partial class RunEngine
         var territory = next?.Spot.TerritoryId ?? Services.ClientState.TerritoryType;
         var near = next is { } n ? n.Spot.Position
             : Services.Objects.LocalPlayer is { } me ? new System.Numerics.Vector2(me.Position.X, me.Position.Z) : System.Numerics.Vector2.Zero;
-        return PlaceTrips.AetheryteSpot(territory, near);
+        return PlaceReach.AetheryteSpot(territory, near);
     }
 
     /// <summary>Crafting meanwhile will happen: at a crafting place, here (safe already), or at an aetheryte with time to go.</summary>
@@ -44,14 +44,14 @@ internal sealed partial class RunEngine
         => Settings.CraftWhileWaiting && Crafter.HasReadyWork()
            && (MeanwhilePlace(next) != null || SafeHere() || (next >= SafeTripWait && SafePlace() != null));
 
-    /// <summary>Sets off to craft somewhere safe while the nodes are closed (the trip is ticked by <see cref="TickSpotBetween"/>).</summary>
+    /// <summary>Sets off to craft somewhere safe while the nodes are closed (the trip is ticked by <see cref="TickPlaceBetween"/>).</summary>
     private void GoCraftAt(string label, TimeSpan next)
     {
         CancelNodeTrip();
         Gather.Pause();
         Fish.Pause();
-        spotBetween = true;
-        spotBetweenWhat = label;
+        placeBetween = true;
+        placeBetweenWhat = label;
         Headline = "Going to craft at " + label;
         Add(CraftMeanwhileReason(next) + $"; crafting at {label} in the meantime, away from monsters.", false);
     }
@@ -66,7 +66,7 @@ internal sealed partial class RunEngine
         Fish.Pause();
         craftingBetween = true;
         yielding = false;
-        spotWaitSaid = false;
+        safeWaitSaid = false;
         Crafter.DeferMissing = true;
         Crafter.Resume();
         Headline = CraftingWhile();
@@ -77,26 +77,32 @@ internal sealed partial class RunEngine
     /// On the way to a place to craft while the nodes are closed: once there, craft; when the next window comes too
     /// close on the way, or the trip fails, back to gathering (waiting by the node).
     /// </summary>
-    private void TickSpotBetween()
+    private void TickPlaceBetween()
     {
         var decision = Decide();
         NextWindow = decision.NextWindow;
         Detail = Home.Status;
         if (!Home.Finished)
         {
-            Headline = "Going to craft at " + spotBetweenWhat;
+            Headline = "Going to craft at " + placeBetweenWhat;
             if (decision.Mode != GatherMode.CraftMeanwhile)
             {
-                Add($"A window opens soon; back to the nodes instead of crafting at {spotBetweenWhat}.", false);
+                Add($"A window opens soon; back to the nodes instead of crafting at {placeBetweenWhat}.", false);
                 HandBackToGathering(log: false);
             }
             return;
         }
-        spotBetween = false;
+        placeBetween = false;
+        if (Home.Dropped)
+        {
+            Add($"{Capital(placeBetweenWhat)} is no longer a crafting place; back to the nodes.", false);
+            HandBackToGathering(log: false);
+            return;
+        }
         if (Home.Failure is { } why)
         {
-            Add($"Couldn't get to {spotBetweenWhat}: {why} Waiting for the window instead.", true);
-            spotWaitSaid = true;
+            Add($"Couldn't get to {placeBetweenWhat}: {why} Waiting for the window instead.", true);
+            safeWaitSaid = true;
             HandBackToGathering(log: false);
             return;
         }

@@ -29,7 +29,7 @@ internal sealed partial class RunEngine
         yield return $"phase {Phase}, stage {Stage}, worker {worker}{(switchingTo is { } to ? $" (switching to {to})" : "")}, crafting meanwhile {craftingBetween}";
         yield return $"headline \"{Headline}\", detail \"{Detail}\"";
         if (StartedAt is { } began) yield return $"started {began:HH:mm:ss}{(EndedAt is { } ended ? $", ended {ended:HH:mm:ss}" : "")}";
-        yield return $"scrip phase {scripPhase}, book stop {bookStop}, scrip rounds {scripRounds}, crafting spot tried {spotTried}, going to craft at the spot {spotBetween}";
+        yield return $"scrip phase {scripPhase}, book stop {bookStop}, scrip rounds {scripRounds}, crafting place tried {placeTried}, going to craft at a place {placeBetween}";
         foreach (var t in Targets) yield return $"target: {ItemName(t.ItemId)} ({t.ItemId}), {t.Supply}, {Left(t)} of {t.Remaining} left, bags up to {t.Target}";
         foreach (var t in workTargets.Where(w => reduceFor.ContainsKey(w.ItemId)))
             yield return $"reduce from: {ItemName(t.ItemId)} ({t.ItemId}), {t.Supply}, {WorkLeft(t)} left, {GameState.Collectables(t.ItemId).Count} waiting, for {ItemName(reduceFor[t.ItemId].ItemId)}";
@@ -38,7 +38,7 @@ internal sealed partial class RunEngine
         foreach (var (id, wait) in fishWaits) yield return $"fish wait: {ItemName(id)} ({id}) {(wait is { } w ? w == TimeSpan.MaxValue ? "not within the forecast" : Short(w) : "any time")}";
         if (Crafter.Status.Length > 0) yield return $"crafter: {Crafter.Status}, {Crafter.CraftsDone} of {Crafter.CraftsTotal} crafts";
         if (Crafter.LastSolve.Length > 0) yield return "last rotation: " + Crafter.LastSolve;
-        if (Stage is RunStage.Return or RunStage.ToSpot) yield return $"trip: {Home.Status}{(Home.Failure is { } f ? ", failed: " + f : "")}";
+        if (Stage is RunStage.Return or RunStage.ToPlace) yield return $"trip: {Home.Status}{(Home.Failure is { } f ? ", failed: " + f : "")}";
     }
 
     /// <summary>
