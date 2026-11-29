@@ -363,7 +363,10 @@ internal sealed class PlacesPage : Page
             // The name field is in the body font, so it stands taller than a slider in the default font: give the
             // slider the same height so both sit on one line.
             var nameH = ImGui.GetItemRectSize().Y;
+            var nameTop = ImGui.GetItemRectMin().Y;
             ImGui.SameLine(0, 10 * s);
+            // SameLine goes back to the line's start, which Label left at its text, 7 px below the field's top.
+            ImGui.SetCursorScreenPos(new Vector2(ImGui.GetCursorScreenPos().X, nameTop));
             ImGui.SetNextItemWidth(140 * s);
             var pad = ImGui.GetStyle().FramePadding;
             ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(pad.X, pad.Y + MathF.Max(0, (nameH - ImGui.GetFrameHeight()) / 2)));
