@@ -54,8 +54,9 @@ public sealed class AirMap
 
     /// <summary>
     /// The map in the rough, for the search to plan with before it steps from place to place: the grid is cut into
-    /// blocks of <see cref="Block"/> columns a side, and the places of a block that hang together inside it are one
-    /// part. Per place its part; per part where its middle lies, whether it is water, and the parts it touches.
+    /// blocks of <see cref="Block"/> columns a side, and the places of a block that hang together inside it without
+    /// a step in their floors are one part. Per place its part; per part where its middle lies, whether it is water,
+    /// and the parts it touches.
     /// </summary>
     internal int[] PartOf = Array.Empty<int>();
     internal Vector3[] PartAt = Array.Empty<Vector3>();
@@ -64,6 +65,8 @@ public sealed class AirMap
     /// <summary>Per pair of touching parts the heights between which one passes from the one into the other.</summary>
     internal float[] PartPassLow = Array.Empty<float>(), PartPassHigh = Array.Empty<float>();
     internal const int Block = 16;
+    /// <summary>Places whose lowest heights differ by more than this from one column to the next are not one part, in yalms.</summary>
+    private const float PartStep = 8f;
     private volatile bool partsMade;
     private readonly object partsLock = new();
 
@@ -517,6 +520,7 @@ public sealed class AirMap
         var middles = new List<Vector3>();
         var water = new List<bool>();
         var stack = new Stack<(int Place, int Column)>();
+        var step = (int)(PartStep / Step);
         Span<int> beside = stackalloc int[4];
         for (var column = 0; column < First.Length - 1; column++)
             for (var seed = First[column]; seed < First[column + 1]; seed++)
@@ -547,6 +551,9 @@ public sealed class AirMap
                         {
                             if (PartOf[i] >= 0 || ((Info[i] ^ Info[place]) & WaterBit) != 0) continue;
                             if (Low[i] > High[place] || Low[place] > High[i]) continue;
+                            // The top of a wall and the ground at its foot hang together, but not as one part:
+                            // the plan must see that between them lies a climb.
+                            if (Math.Abs(Low[i] - Low[place]) > step) continue;
                             PartOf[i] = id;
                             stack.Push((i, next));
                         }

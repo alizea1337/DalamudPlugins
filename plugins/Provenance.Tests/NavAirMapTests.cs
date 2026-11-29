@@ -588,12 +588,12 @@ public class NavAirMapTests
     public void ASearchThatRunsOutSaysSoAndGivesNoPartOfAPath()
     {
         var scene = Tunnel(2.5f);
-        var map = AirMapBuilder.Build(scene, new AirSettings { SearchLimit = 50 });
+        var map = AirMapBuilder.Build(scene, new AirSettings { SearchLimit = 5 });
         var path = map.Find(new Vector3(10, 3, 12), new Vector3(50, 3, 48));
         Assert.Equal(AirEnd.NoRoute, path.End);
         Assert.Equal(AirReason.SearchLimit, path.Reason);
         Assert.Empty(path.Points);
-        Assert.Equal(50, path.Settled);
+        Assert.Equal(5, path.Settled);
     }
 
     [Fact]

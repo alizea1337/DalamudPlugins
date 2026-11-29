@@ -621,7 +621,8 @@ public sealed class AirBenchCommand : ICommand
 
             // Reach: can each target be got to by air from an aetheryte?
             var misses = new List<string>();
-            int reached = 0, reachedDiving = 0, counted = 0;
+            var divedKinds = new SortedDictionary<string, int>();
+            int reached = 0, reachedDiving = 0, counted = 0, divedIntoWater = 0;
             var lifts = new List<float>();
             var requests = new List<Request>();
             foreach (var target in targets)
@@ -650,6 +651,8 @@ public sealed class AirBenchCommand : ICommand
                 if (dived)
                 {
                     reachedDiving++;
+                    divedKinds[target.Kind] = divedKinds.GetValueOrDefault(target.Kind) + 1;
+                    if (map.Snap(target.At, AirMode.Either, out var wet) && map.Regions[map.RegionAt(wet)].Medium == AirMedium.Water) divedIntoWater++;
                     continue;
                 }
                 var why = !map.Snap(target.At, AirMode.Either, out var other) ? $"nothing free within {settings.SnapReach} yalms"
@@ -661,6 +664,8 @@ public sealed class AirBenchCommand : ICommand
                 lifts.Sort();
                 Console.WriteLine($"  reach: {reached} of {counted} targets by air from an aetheryte ({100.0 * reached / counted:0.0}%), {reachedDiving} more by diving too, {misses.Count} missed"
                     + (lifts.Count > 0 ? $"; a reached target is {lifts[lifts.Count / 2]:0.0} yalms from its free position in the middle case, {lifts[^1]:0.0} at most" : ""));
+                if (reachedDiving > 0)
+                    Console.WriteLine($"    by diving only: {string.Join(", ", divedKinds.Select(kv => $"{kv.Value} {kv.Key}"))}; {divedIntoWater} of them have water as their nearest free space, the others air that only a dive leads to");
                 foreach (var miss in misses.Take(showMisses)) Console.WriteLine("    miss: " + miss);
                 if (misses.Count > showMisses) Console.WriteLine($"    … and {misses.Count - showMisses} more");
             }

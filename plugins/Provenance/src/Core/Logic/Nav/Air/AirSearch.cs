@@ -196,10 +196,15 @@ internal sealed class AirSearch
                 float shareLow = MathF.Max(low, map.LowOf(i)), shareHigh = MathF.Min(high, map.HighOf(i));
                 if (shareLow > shareHigh) continue;
                 float tx = i == goal ? to.X : map.CentreX(nx), tz = i == goal ? to.Z : map.CentreZ(nz);
-                // The height of the straight line from the last corner to the goal over this spot, as far as the two places allow it.
+                // The height of the straight line from the last corner to the goal over this spot, as far as the two
+                // places allow it; where the rough plan has to pass at another height than the goal's (over a ridge
+                // that shuts the goal in, say), the line leads to that height over the goal instead, so that the
+                // climb is spread over the whole way and not left to the foot of the ridge.
                 float behind = MathF.Sqrt((tx - seenAt.X) * (tx - seenAt.X) + (tz - seenAt.Z) * (tz - seenAt.Z));
                 float ahead = MathF.Sqrt((to.X - tx) * (to.X - tx) + (to.Z - tz) * (to.Z - tz));
-                var aim = i != goal && behind + ahead > 1e-3f ? seenAt.Y + (to.Y - seenAt.Y) * (behind / (behind + ahead)) : to.Y;
+                var part = map.PartOf[i];
+                var wanted = part == goalPart || float.IsPositiveInfinity(planCost[part]) ? to.Y : planHeight[part];
+                var aim = i != goal && behind + ahead > 1e-3f ? seenAt.Y + (wanted - seenAt.Y) * (behind / (behind + ahead)) : to.Y;
                 var y = Math.Clamp(aim, shareLow, shareHigh);
                 // Across a corner of the grid only when the two columns it brushes are free there as well.
                 if (d >= 4 && (!map.Covers(cz * map.Width + nx, y, y, water) || !map.Covers(nz * map.Width + cx, y, y, water))) continue;
@@ -263,13 +268,12 @@ internal sealed class AirSearch
         planCost[goalPart] = 0;
         planNext[goalPart] = -1;
         planHeight[goalPart] = to.Y;
-        waiting = 0;
-        Push(0, 0, goalPart);
+        Leave(goal, to, mode);
         while (waiting > 0)
         {
             var (reached, part) = Pop();
             if (reached != planCost[part]) continue;
-            var here = part == goalPart ? to : map.PartAt[part];
+            var here = map.PartAt[part];
             for (var e = map.PartFirst[part]; e < map.PartFirst[part + 1]; e++)
             {
                 var beside = map.PartBeside[e];
@@ -284,6 +288,68 @@ internal sealed class AirSearch
                 Push(total, total, beside);
             }
         }
+    }
+
+    /// <summary>
+    /// The first step of the rough plan, done place by place: from the goal through its own part to every part
+    /// beside it, how far that is and at what height one arrives. A goal often lies shut in (a ledge behind a
+    /// ridge, a yard between roofs), and the way out of its part is then up and over; only the places themselves
+    /// tell. The parts found are put on the list for the plan to go on from.
+    /// </summary>
+    private void Leave(int goal, in Vector3 to, AirMode mode)
+    {
+        stamp++;
+        slots = 0;
+        waiting = 0;
+        var found = new List<int>();
+        var first = Slot(goal, map.ColumnAt(to.X, to.Z));
+        cost[first] = 0;
+        position[first] = to;
+        Push(0, 0, first);
+        while (waiting > 0)
+        {
+            var (reached, at) = Pop();
+            if (reached != cost[at]) continue;
+            int here = place[at], col = column[at], cx = col % map.Width, cz = col / map.Width;
+            float low = map.LowOf(here), high = map.HighOf(here), y = position[at].Y;
+            var water = map.IsWater(here);
+            void Offer(int other, int inColumn, float height, float total)
+            {
+                var part = map.PartOf[other];
+                if (part != goalPart)
+                {
+                    if (!(total < planCost[part])) return;
+                    if (float.IsPositiveInfinity(planCost[part])) found.Add(part);
+                    planCost[part] = total;
+                    planNext[part] = goalPart;
+                    planHeight[part] = height;
+                    return;
+                }
+                var next = Slot(other, inColumn);
+                if (!(total < cost[next])) return;
+                cost[next] = total;
+                position[next] = new Vector3(0, height, 0);
+                Push(total, total, next);
+            }
+            for (var d = 0; d < 4; d++)
+            {
+                int nx = cx + StepX[d], nz = cz + StepZ[d];
+                if ((uint)nx >= (uint)map.Width || (uint)nz >= (uint)map.Depth) continue;
+                var beside = nz * map.Width + nx;
+                for (var i = map.First[beside]; i < map.First[beside + 1]; i++)
+                {
+                    if (map.IsWater(i) != water) continue;
+                    float shareLow = MathF.Max(low, map.LowOf(i)), shareHigh = MathF.Min(high, map.HighOf(i));
+                    if (shareLow > shareHigh) continue;
+                    var height = Math.Clamp(y, shareLow, shareHigh);
+                    Offer(i, beside, height, reached + map.CellSize + MathF.Abs(height - y));
+                }
+            }
+            if (mode != AirMode.Either) continue;
+            if (water && (map.Info[here] & AirMap.PairAboveBit) != 0) Offer(here + 1, col, map.LowOf(here + 1), reached + MathF.Abs(map.LowOf(here + 1) - y));
+            else if (!water && here > map.First[col] && (map.Info[here - 1] & AirMap.PairAboveBit) != 0) Offer(here - 1, col, map.HighOf(here - 1), reached + MathF.Abs(map.HighOf(here - 1) - y));
+        }
+        foreach (var part in found) Push(planCost[part], planCost[part], part);
     }
 
     private static float Flat(in Vector3 a, in Vector3 b) => MathF.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Z - b.Z) * (a.Z - b.Z));
