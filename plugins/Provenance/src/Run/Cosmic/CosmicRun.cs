@@ -1185,7 +1185,7 @@ internal sealed unsafe class CosmicRun
                 }
                 if (!Settings.UpgradeWithMateria && ToolUpgrade.HasMateria(data, tool))
                 {
-                    Finish($"{name}'s tool has materia melded and is ready to upgrade. What the upgrade does with materia isn't known yet: "
+                    Finish($"{name}'s tool has materia melded and is ready to upgrade, which can lose the materia: "
                            + "take the materia out or upgrade it yourself, or turn on \"Upgrade tools that have materia in them\".", true);
                     return true;
                 }

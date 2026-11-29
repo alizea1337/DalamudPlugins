@@ -339,7 +339,7 @@ internal sealed class CosmicPage : Page
         }
         var materia = S.UpgradeWithMateria;
         if (Ui.Checkbox("Upgrade tools that have materia in them", ref materia,
-                "What an upgrade does with melded materia isn't known yet. Off: the loop stops first and asks."))
+                "Some upgrades enhance the tool you have, and that loses its materia. Off: the loop stops first and asks."))
         {
             S.UpgradeWithMateria = materia;
             Config.Save();

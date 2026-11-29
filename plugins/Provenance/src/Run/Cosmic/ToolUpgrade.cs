@@ -2,8 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Dalamud.Game.ClientState.Objects.Enums;
+using ECommons.Automation.UIInput;
 using FFXIVClientStructs.FFXIV.Client.Game;
+using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Client.UI.Misc;
+using FFXIVClientStructs.FFXIV.Component.GUI;
 using Lumina.Excel;
 using Provenance.Core.Cosmic;
 using Provenance.Data;
@@ -18,6 +21,13 @@ namespace Provenance.Run.Cosmic;
 /// new tool goes on (and the gearset is saved with it) only when its item level beats the gearset's main hand. Every
 /// wait is bounded and anything unexpected stops with the reason (and the texts seen, in the debug log). Ticked on the
 /// framework thread.
+/// <para>
+/// Two kinds of upgrade (his texts say which): most stages hand over a new tool ("obtain the corresponding cosmic tool",
+/// which needs a free bag slot), the v1.1 and v1.2 stages enhance the tool held ("have your hypersaw enhanced?"). An
+/// enhancement asks with a tick box that has to be ticked before Yes works, and the game refuses it while the tool is
+/// worn ("Unable to complete trade. The selected gear is currently equipped."), so a worn tool comes off first (another
+/// class's gearset). The enhanced tool replaces the old one, so it goes back into the gearset that held the old one.
+/// </para>
 /// </summary>
 /// <remarks>
 /// ICE's turn-in task was the reference for the order of the windows; the class is picked by its name here rather
@@ -25,7 +35,7 @@ namespace Provenance.Run.Cosmic;
 /// </remarks>
 internal sealed unsafe class ToolUpgrade
 {
-    private enum Step { Idle, Travel, Talk, Report, Class, Confirm, Wait, Gearset, Equip, Done, Failed }
+    private enum Step { Idle, Away, Travel, Talk, Report, Class, Confirm, Wait, Gearset, Equip, Done, Failed }
 
     private readonly Action<string, bool> log;
     private readonly Travel travel = new() { RoofAware = true };
@@ -34,6 +44,12 @@ internal sealed unsafe class ToolUpgrade
     private Planet planet;
     private int heldBefore;
     private uint newTool;
+    private uint oldTool;
+    /// <summary>The gearset whose main hand is the old tool, or -1: an enhancement takes the old tool away.</summary>
+    private int oldGearset = -1;
+    private int awayGearset = -1;
+    private bool awaySent;
+    private int ticks;
     private int gearset = -1;
     private DateTime waitUntil;
     private DateTime deadline;
@@ -49,7 +65,7 @@ internal sealed unsafe class ToolUpgrade
     public uint ClassJob => classJob;
     public bool Finished => step is Step.Done or Step.Failed;
 
-    /// <summary>The class's tool has materia melded in it (what an upgrade does with materia isn't known yet).</summary>
+    /// <summary>The class's tool has materia melded in it (an enhancement loses it, his question says).</summary>
     public static bool HasMateria(CosmicData data, ToolProgress tool)
     {
         var item = data.ToolItem(tool.ClassJob, tool.Held);
@@ -74,18 +90,88 @@ internal sealed unsafe class ToolUpgrade
         planet = where;
         heldBefore = tool.Held;
         newTool = data.ToolItem(job, tool.Held + 1);
+        oldTool = tool.Held >= 0 ? data.ToolItem(job, tool.Held) : 0;
+        oldGearset = GearsetHolding(job, oldTool);
+        awayGearset = -1;
+        awaySent = false;
+        ticks = 0;
         gearset = -1;
         tries = 0;
         Failure = null;
         giveUpAt = DateTime.UtcNow.AddMinutes(5);
-        // To the spot in front of his counter, at its height: there's no floor where he stands, and the floor nearest to
-        // him is the balcony above (on Sinus Ardorum), where a walk to him ends otherwise.
-        var npc = CosmicData.Researcher(where);
+        DebugLog.Write("tools", $"upgrade {classJob}: stage {heldBefore} -> {heldBefore + 1}, old tool {oldTool} (worn {GameState.Wearing(oldTool)}, "
+                                + $"gearset {(oldGearset < 0 ? "none" : (oldGearset + 1).ToString())}), new tool {newTool}, on {where}, free bag slots {Stock.FreeSlots()}");
+        if (Stock.FreeSlots() < 1) { Fail("There's no free bag slot for the new tool."); return; }
+        // The game won't enhance a tool that's worn: another class's gearset on first (not mounted, so before the walk).
+        if (GameState.Wearing(oldTool)) { To(Step.Away, 15); Status = "Taking the tool off"; return; }
+        StartTravel();
+    }
+
+    /// <summary>To the spot in front of his counter, at its height: there's no floor where he stands, and the floor nearest
+    /// to him is the balcony above (on Sinus Ardorum), where a walk to him ends otherwise.</summary>
+    private void StartTravel()
+    {
+        var npc = CosmicData.Researcher(planet);
         var stand = npc.Stand ?? npc.Position;
         travel.GoTo("Researchingway", npc.Territory, new System.Numerics.Vector2(stand.X, stand.Z), 1.5f, () => stand, stand.Y);
         step = Step.Travel;
         Status = "Going to Researchingway";
-        DebugLog.Write("tools", $"upgrade {classJob}: stage {heldBefore} -> {heldBefore + 1}, new tool {newTool}, on {where}");
+    }
+
+    /// <summary>Another class's gearset on, so the old tool isn't worn when he enhances it.</summary>
+    private void TakeOff()
+    {
+        if (!GameState.Wearing(oldTool) && !Services.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.Casting])
+        {
+            DebugLog.Write("tools", $"old tool {oldTool} off (gearset {awayGearset + 1} on)");
+            StartTravel();
+            return;
+        }
+        var name = CosmicPlanner.JobName(classJob);
+        if (awayGearset < 0) awayGearset = OtherGearset(classJob, oldTool);
+        if (awayGearset < 0)
+        {
+            Fail($"{name}'s tool is worn, and Researchingway can't enhance a tool in use: save a gearset for another crafting or gathering class.");
+            return;
+        }
+        var busy = DeliveryWindow.SceneBusy || Services.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.OccupiedInEvent]
+                   || Services.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.Mounted] || GameState.InCraftingStance;
+        if (!awaySent && !busy)
+        {
+            GameState.EquipGearset(awayGearset);
+            awaySent = true;
+        }
+        if (DateTime.UtcNow > deadline) { Fail($"Couldn't take {name}'s tool off (Researchingway can't enhance a tool in use)."); return; }
+        Wait(0.5);
+    }
+
+    /// <summary>The class's gearset whose main hand is this item, or -1.</summary>
+    private static int GearsetHolding(uint job, uint item)
+    {
+        var module = RaptureGearsetModule.Instance();
+        if (module == null || item == 0) return -1;
+        for (var i = 0; i < 100; i++)
+        {
+            var e = module->Entries[i];
+            if ((e.Flags & RaptureGearsetModule.GearsetFlag.Exists) != 0 && e.ClassJob == job && e.Items[0].ItemId % 1_000_000 == item) return i;
+        }
+        return -1;
+    }
+
+    /// <summary>The best gearset of another crafting or gathering class that doesn't hold this item, or -1.</summary>
+    private static int OtherGearset(uint job, uint item)
+    {
+        var module = RaptureGearsetModule.Instance();
+        if (module == null) return -1;
+        var best = -1;
+        for (var i = 0; i < 100; i++)
+        {
+            var e = module->Entries[i];
+            if ((e.Flags & RaptureGearsetModule.GearsetFlag.Exists) == 0 || e.ClassJob == job || e.ClassJob is < 8 or > 18) continue;
+            if (e.Items[0].ItemId % 1_000_000 == item) continue;
+            if (best < 0 || e.ItemLevel > module->Entries[best].ItemLevel) best = i;
+        }
+        return best;
     }
 
     public void Cancel()
@@ -102,6 +188,7 @@ internal sealed unsafe class ToolUpgrade
         if (DateTime.UtcNow > giveUpAt) { Fail("The upgrade took far too long."); return; }
         switch (step)
         {
+            case Step.Away: TakeOff(); return;
             case Step.Travel:
                 travel.Tick();
                 Status = travel.Status;
@@ -193,14 +280,45 @@ internal sealed unsafe class ToolUpgrade
             var text = new ECommons.UIHelpers.AddonMasterImplementations.AddonMaster.SelectYesno((nint)yn).Text ?? "";
             if (DeliveryWindow.SceneBusy) { Wait(0.3); return; }
             var row = OwnQuestion(text);
+            var key = row >= 0 ? OwnQuestions()[row].Key : "";
             var named = text.Contains(CosmicPlanner.JobName(classJob), StringComparison.CurrentCultureIgnoreCase);
             var known = row >= 0 && named;
-            DebugLog.Write("tools", $"confirmation: \"{text.Trim()}\" -> {(known ? $"yes (his text {row})" : $"not on the list (his text {row}, names the class {named})")}");
+            if (ticks == 0)
+                DebugLog.Write("tools", $"confirmation: \"{text.Trim()}\" -> {(known ? $"yes (his text {row}, {key})" : $"not on the list (his text {row}, names the class {named})")}");
             if (!known)
             {
-                if (row < 0) DebugLog.Write("tools", "his texts: " + string.Join(" | ", OwnQuestions().Select((q, i) => $"{i}: {string.Join(" ~ ", q)}")));
+                if (row < 0) DebugLog.Write("tools", "his texts: " + string.Join(" | ", OwnQuestions().Select((q, i) => $"{i}: {string.Join(" ~ ", q.Pieces)}")));
                 Interact.No();
                 Fail("Researchingway asked something unexpected, so it was declined (see the debug log).");
+                return;
+            }
+            // An enhancement's question has a tick box ("Report research data.") that Yes waits for.
+            var addon = (AddonSelectYesno*)yn;
+            var box = addon->ConfirmCheckBox;
+            var boxShown = box != null && box->OwnerNode != null && box->OwnerNode->AtkResNode.IsVisible();
+            if (boxShown && !box->IsChecked)
+            {
+                if (++ticks > 4)
+                {
+                    Interact.No();
+                    Fail("The tick box on Researchingway's question wouldn't tick, so it was declined.");
+                    return;
+                }
+                DebugLog.Write("tools", $"ticking the box on his question (try {ticks})");
+                box->ClickCheckBox((AtkUnitBase*)addon);
+                Wait(0.4);
+                return;
+            }
+            if (addon->YesButton != null && !addon->YesButton->IsEnabled)
+            {
+                if (DateTime.UtcNow > deadline)
+                {
+                    DebugLog.Write("tools", $"[!] Yes stayed greyed out (tick box shown {boxShown}, ticked {(box != null && box->IsChecked)})");
+                    Interact.No();
+                    Fail("Yes stayed greyed out on Researchingway's question, so it was declined (see the debug log).");
+                    return;
+                }
+                Wait(0.3);
                 return;
             }
             Interact.Yes();
@@ -221,7 +339,9 @@ internal sealed unsafe class ToolUpgrade
         {
             if (Interact.SkipTalk()) { Wait(0.3); return; }
             log($"Upgraded {CosmicPlanner.JobName(classJob)}'s tool to {ItemName(newTool)}.", false);
-            gearset = GameState.BestGearset(classJob);
+            // An enhancement takes the old tool away: the gearset that held it gets the new one, whatever its item level.
+            var replaced = oldGearset >= 0 && !Holds(oldTool);
+            gearset = replaced ? oldGearset : GameState.BestGearset(classJob);
             if (gearset < 0 || newTool == 0)
             {
                 log($"The new tool isn't in a gearset ({(gearset < 0 ? "no gearset saved for the class" : "its item wasn't found")}); research comes in all the same.", false);
@@ -230,7 +350,8 @@ internal sealed unsafe class ToolUpgrade
             }
             // Research comes in whether the tool is worn or not: the new one goes on only when it beats the gearset's main hand
             // (the early prototypes are far below the tools crafters use, and wearing one would cost golds).
-            if (!BeatsGearset(gearset, newTool)) { Done(); return; }
+            if (!replaced && !BeatsGearset(gearset, newTool)) { Done(); return; }
+            if (replaced) DebugLog.Write("tools", $"old tool {oldTool} is gone (enhanced): new tool {newTool} into gearset {gearset + 1}");
             To(Step.Gearset, 15);
             switchSent = false;
             Wait(1);
@@ -239,7 +360,7 @@ internal sealed unsafe class ToolUpgrade
         if (Interact.SkipTalk()) { Wait(0.3); return; }
         if (DateTime.UtcNow > deadline)
         {
-            Fail($"{CosmicPlanner.JobName(classJob)}'s tool didn't change at Researchingway (is all the research there?).");
+            Fail($"{CosmicPlanner.JobName(classJob)}'s tool didn't change at Researchingway (see the debug log).");
             return;
         }
         Wait(0.3);
@@ -335,7 +456,23 @@ internal sealed unsafe class ToolUpgrade
     private static string ItemName(uint id)
         => id == 0 ? "" : Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Item>().GetRowOrDefault(id)?.Name.ExtractText() ?? "";
 
-    private static List<string[]>? ownQuestions;
+    /// <summary>The item is worn, in the armoury chest or in the bags.</summary>
+    private static bool Holds(uint item)
+    {
+        var inv = InventoryManager.Instance();
+        if (inv == null || item == 0) return false;
+        foreach (var place in new[] { InventoryType.EquippedItems, InventoryType.ArmoryMainHand, InventoryType.Inventory1, InventoryType.Inventory2,
+                     InventoryType.Inventory3, InventoryType.Inventory4 })
+        {
+            var c = inv->GetInventoryContainer(place);
+            if (c == null || !c->IsLoaded) continue;
+            for (var i = 0; i < c->Size; i++)
+                if (c->GetInventorySlot(i) is var s && s != null && s->GetBaseItemId() == item) return true;
+        }
+        return false;
+    }
+
+    private static List<(string Key, string[] Pieces)>? ownQuestions;
 
     /// <summary>Which of his texts a question is (its fixed pieces all there, in order, enough of them to tell), or -1.</summary>
     private static int OwnQuestion(string text)
@@ -343,7 +480,7 @@ internal sealed unsafe class ToolUpgrade
         var all = OwnQuestions();
         for (var i = 0; i < all.Count; i++)
         {
-            var pieces = all[i];
+            var pieces = all[i].Pieces;
             if (pieces.Sum(p => p.Length) < 15) continue;
             var at = 0;
             var found = true;
@@ -362,10 +499,10 @@ internal sealed unsafe class ToolUpgrade
     /// Researchingway's own texts (his talk sheet, in the game's language), each as its fixed pieces: the game fills the
     /// gaps between them (a dataset's name, a class).
     /// </summary>
-    private static List<string[]> OwnQuestions()
+    private static List<(string Key, string[] Pieces)> OwnQuestions()
     {
         if (ownQuestions != null) return ownQuestions;
-        ownQuestions = new List<string[]>();
+        ownQuestions = new List<(string Key, string[] Pieces)>();
         try
         {
             var sheet = Services.Data.Excel.GetSheet<RawRow>(Dalamud.Utility.ClientLanguageExtensions.ToLumina(Services.Data.Language), "custom/009/CtsWksSdgAttendant_00920");
@@ -384,7 +521,7 @@ internal sealed unsafe class ToolUpgrade
                     piece.Clear();
                 }
                 if (piece.ToString().Trim() is { Length: > 0 } last) pieces.Add(last);
-                if (pieces.Count > 0) ownQuestions.Add(pieces.ToArray());
+                if (pieces.Count > 0) ownQuestions.Add((row.ReadStringColumn(0).ExtractText(), pieces.ToArray()));
             }
         }
         catch (Exception e)
