@@ -1,6 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
-using Provenance.Core.Scrips;
+using Provenance.Core.Logic.Scrips;
 using Xunit;
 
 namespace Provenance.Tests;

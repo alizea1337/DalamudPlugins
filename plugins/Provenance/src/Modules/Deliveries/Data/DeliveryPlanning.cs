@@ -1,10 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using Provenance.Core.Catalog;
-using Provenance.Core.Crafting;
-using Provenance.Data;
-using Provenance.Integrations;
+using Provenance.Core.Data;
+using Provenance.Core.Game;
+using Provenance.Core.Logic.Catalog;
+using Provenance.Core.Logic.Crafting;
 using Provenance.Modules.Deliveries.Logic;
 using Deliver = Provenance.Modules.Deliveries.Game.Deliveries;
 
@@ -108,7 +108,7 @@ internal sealed class DeliveryPlanning
 
     private static bool OnHomeWorld => Services.Objects.LocalPlayer is { } me && me.CurrentWorld.RowId == me.HomeWorld.RowId;
 
-    private static int BestLevel => Core.Character.ClassJobs.Crafters.Concat(Core.Character.ClassJobs.Gatherers).Max(j => PlanService.JobLevel(j));
+    private static int BestLevel => Core.Logic.Character.ClassJobs.Crafters.Concat(Core.Logic.Character.ClassJobs.Gatherers).Max(j => PlanService.JobLevel(j));
 
     /// <summary>Whether a request can be made and delivered, by which class, and the best tier reached reliably.</summary>
     public DeliveryAbility Judge(GameCatalog catalog, ClientWeek week, DeliveryRequest request, DeliveryGoal goal)
@@ -143,7 +143,7 @@ internal sealed class DeliveryPlanning
 
         var classJob = recipe.Job.ClassJobId();
         var stats = plugin.Plans.Profile?.Job(classJob);
-        if (stats == null || stats.Source == Core.Character.StatSource.None || stats.Stats.Length < 3 || stats.Level <= 0)
+        if (stats == null || stats.Source == Core.Logic.Character.StatSource.None || stats.Stats.Length < 3 || stats.Level <= 0)
             return DeliveryAbility.No($"{recipe.Job.Abbreviation()}'s stats aren't known yet (Character page)");
         var consumables = goal != DeliveryGoal.RankUp && Settings.UseConsumables ? Consumables() : null;
         var req = new RaphaelRequest(recipe.RecipeId, stats.Level, stats.Stats[0], stats.Stats[1], stats.Stats[2], stats.Manipulation,
@@ -162,7 +162,7 @@ internal sealed class DeliveryPlanning
     /// <summary>Crafting food and medicine from the Character page that are in the bags.</summary>
     private (uint Food, bool FoodHq, uint Potion, bool PotionHq)? Consumables()
     {
-        var (food, medicine) = plugin.Config.Consumables.For(Core.Character.Discipline.Hand);
+        var (food, medicine) = plugin.Config.Consumables.For(Core.Logic.Character.Discipline.Hand);
         var f = food.ItemId != 0 && GameState.BagCount(food.ItemId) > 0 ? food.ItemId : 0;
         var p = medicine.ItemId != 0 && GameState.BagCount(medicine.ItemId) > 0 ? medicine.ItemId : 0;
         if (f == 0 && p == 0) return null;

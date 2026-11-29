@@ -1,8 +1,8 @@
 using System.Collections.Generic;
 using System.Linq;
-using Provenance.Core.Orders;
-using Provenance.Core.Planning;
-using Provenance.Core.Run;
+using Provenance.Core.Logic.Orders;
+using Provenance.Core.Logic.Planning;
+using Provenance.Core.Logic.Run;
 using Xunit;
 using static Provenance.Tests.FakeCatalog;
 

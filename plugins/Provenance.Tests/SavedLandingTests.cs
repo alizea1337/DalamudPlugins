@@ -1,6 +1,6 @@
 using System.Collections.Generic;
 using System.Numerics;
-using Provenance.Core.Run;
+using Provenance.Core.Logic.Run;
 using Xunit;
 
 namespace Provenance.Tests;

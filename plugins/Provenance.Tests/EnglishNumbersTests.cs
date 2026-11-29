@@ -1,8 +1,8 @@
 using System;
 using System.Globalization;
-using Provenance.Core.Catalog;
-using Provenance.Core.Crafting;
-using Provenance.Core.Planning;
+using Provenance.Core.Logic.Catalog;
+using Provenance.Core.Logic.Crafting;
+using Provenance.Core.Logic.Planning;
 using Provenance.Modules.Cosmic.Logic;
 using Xunit;
 

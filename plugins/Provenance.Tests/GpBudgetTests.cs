@@ -1,9 +1,9 @@
 using System;
 using System.Collections.Generic;
-using Provenance.Core.Estimating;
-using Provenance.Core.Gathering;
-using Provenance.Core.Orders;
-using Provenance.Core.Planning;
+using Provenance.Core.Logic.Estimating;
+using Provenance.Core.Logic.Gathering;
+using Provenance.Core.Logic.Orders;
+using Provenance.Core.Logic.Planning;
 using Xunit;
 
 namespace Provenance.Tests;

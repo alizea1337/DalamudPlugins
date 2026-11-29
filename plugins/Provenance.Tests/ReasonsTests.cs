@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
-using Provenance.Core.Catalog;
-using Provenance.Core.Planning;
+using Provenance.Core.Logic.Catalog;
+using Provenance.Core.Logic.Planning;
 using Xunit;
 
 namespace Provenance.Tests;
@@ -11,7 +11,7 @@ public class ReasonsTests
     private static readonly OtherSource Gemstones = new(OtherWay.Shop, "Bicolor Gemstones", "Bicolor Gemstones", 3, "the gemstone trader in Old Sharlayan");
 
     private static Plan Build(FakeCatalog catalog, uint item)
-        => Planner.Build(new Core.Orders.Order { Lines = { new Core.Orders.OrderLine { ItemId = item, Quantity = 1 } } },
+        => Planner.Build(new Core.Logic.Orders.Order { Lines = { new Core.Logic.Orders.OrderLine { ItemId = item, Quantity = 1 } } },
             catalog, new Dictionary<uint, int>(), new PlannerOptions());
 
     [Fact]
@@ -76,7 +76,7 @@ public class ReasonsTests
     {
         var catalog = new FakeCatalog();
         catalog.SetOthers(FakeCatalog.BruteLeech, new OtherSource(OtherWay.Shop, "Cosmocredits", "Cosmocredits", 10, ""));
-        var plan = Planner.Build(new Core.Orders.Order { Lines = { new Core.Orders.OrderLine { ItemId = FakeCatalog.OldLord, Quantity = 1 } } },
+        var plan = Planner.Build(new Core.Logic.Orders.Order { Lines = { new Core.Logic.Orders.OrderLine { ItemId = FakeCatalog.OldLord, Quantity = 1 } } },
             catalog, new Dictionary<uint, int>(), new PlannerOptions
             {
                 VendorMaxPrice = 2000,

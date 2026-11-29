@@ -4,16 +4,16 @@ using System.Linq;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
-using Provenance.Core.Catalog;
-using Provenance.Core.Estimating;
-using Provenance.Core.Planning;
-using Provenance.Data;
-using Provenance.Integrations;
+using Provenance.Core.Data;
+using Provenance.Core.Game;
+using Provenance.Core.Logic.Catalog;
+using Provenance.Core.Logic.Estimating;
+using Provenance.Core.Logic.Planning;
+using Provenance.Core.UI;
+using Provenance.Core.UI.Pages;
+using Provenance.Core.UI.Theme;
 using Provenance.Modules.Deliveries.UI;
 using Provenance.Modules.Tribes.UI;
-using Provenance.UI;
-using Provenance.UI.Pages;
-using Provenance.UI.Theme;
 
 namespace Provenance.Modules.Orders.UI;
 
@@ -317,7 +317,7 @@ internal sealed partial class PlanPage : Page
             ImGui.BeginGroup();
             Ui.Text($"{t.Count}× {catalog.ItemName(t.Option.ItemId)}");
             ImGui.SameLine(0, 8 * s);
-            Ui.Chip(Core.Character.ClassJobs.Abbreviation(t.Option.ClassJobId), Palette.ClassJobColor(t.Option.ClassJobId), job: t.Option.ClassJobId);
+            Ui.Chip(Core.Logic.Character.ClassJobs.Abbreviation(t.Option.ClassJobId), Palette.ClassJobColor(t.Option.ClassJobId), job: t.Option.ClassJobId);
             using (Ui.F.Small.Push())
                 Ui.Muted($"At least {t.Expected:N0} {catalog.ItemNamePlural(t.Option.Currency)} (collectability {t.Option.LowCollectability}+), " +
                          $"{t.Option.HighReward * t.Count:N0} at {t.Option.HighCollectability}+. Leftover materials become more collectables.");
@@ -434,7 +434,7 @@ internal sealed partial class PlanPage : Page
                     if (issue.ClassJobId != 0)
                     {
                         ImGui.SameLine(0, 8 * s);
-                        Ui.Chip(Core.Character.ClassJobs.Abbreviation(issue.ClassJobId), Palette.ClassJobColor(issue.ClassJobId), job: issue.ClassJobId);
+                        Ui.Chip(Core.Logic.Character.ClassJobs.Abbreviation(issue.ClassJobId), Palette.ClassJobColor(issue.ClassJobId), job: issue.ClassJobId);
                     }
                 }
                 using (Ui.F.Small.Push()) Ui.Wrapped(issue.Text, issue.Blocking ? Palette.Text : Palette.TextMuted, width - (issue.ItemId != 0 ? 38 * s : 0));
@@ -775,7 +775,7 @@ internal sealed partial class PlanPage : Page
     /// The bait a fish is cast with first: its own tackle, or Versatile Lure when that stands in for all of it
     /// (none in the bags and no vendor sells it under the cap). Null when there's no bait to show.
     /// </summary>
-    private uint? CastWith(uint fishId, Core.Fishing.FishInfo fish, GameCatalog catalog)
+    private uint? CastWith(uint fishId, Core.Logic.Fishing.FishInfo fish, GameCatalog catalog)
     {
         if (fish.Bait == 0) return null;
         var plan = Plans.Plan;
@@ -927,7 +927,7 @@ internal sealed partial class PlanPage : Page
         };
 
     /// <summary>"Mistbeard Cove, Western La Noscea" (the zone alone when the spot has no name of its own).</summary>
-    private static string SpotName(Core.Fishing.FishingSpotInfo spot)
+    private static string SpotName(Core.Logic.Fishing.FishingSpotInfo spot)
     {
         var zone = FishAccess.Zone(spot.TerritoryId);
         if (spot.Name.Length == 0 || spot.Name == zone) return zone.Length > 0 ? zone : "an unnamed spot";
@@ -938,7 +938,7 @@ internal sealed partial class PlanPage : Page
     /// When a fish bites, in words, with the hours or weather of the links of its mooch chain it has none of its own
     /// (<see cref="PlanService.Rule"/>); worked out once per fish (weather names come from the game data).
     /// </summary>
-    private BiteRuleText Rule(Core.Fishing.FishInfo fish, IReadOnlyList<Core.Fishing.FishInfo> links)
+    private BiteRuleText Rule(Core.Logic.Fishing.FishInfo fish, IReadOnlyList<Core.Logic.Fishing.FishInfo> links)
     {
         if (biteRules.TryGetValue(fish.ItemId, out var rule)) return rule;
         rule = PlanService.Rule(fish, links);
@@ -984,12 +984,12 @@ internal sealed partial class PlanPage : Page
     {
         var now = DateTimeOffset.UtcNow;
         if (mask == 0) return new[] { "timed node" };
-        if (Core.Timing.Eorzea.IsUp(mask, now))
+        if (Core.Logic.Timing.Eorzea.IsUp(mask, now))
         {
-            var up = "up for " + Short(Core.Timing.Eorzea.UpFor(mask, now));
+            var up = "up for " + Short(Core.Logic.Timing.Eorzea.UpFor(mask, now));
             return new[] { "timed node, " + up, up };
         }
-        if (Core.Timing.Eorzea.UntilOpen(mask, now) is not { } wait) return new[] { "timed node" };
+        if (Core.Logic.Timing.Eorzea.UntilOpen(mask, now) is not { } wait) return new[] { "timed node" };
         var opens = "opens in " + Short(wait);
         return new[] { "timed node, " + opens, opens };
     }

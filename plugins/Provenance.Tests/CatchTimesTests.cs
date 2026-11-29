@@ -1,8 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using Provenance.Core.Estimating;
-using Provenance.Core.Fishing;
+using Provenance.Core.Logic.Estimating;
+using Provenance.Core.Logic.Fishing;
 using Xunit;
 using static Provenance.Tests.FishCases;
 

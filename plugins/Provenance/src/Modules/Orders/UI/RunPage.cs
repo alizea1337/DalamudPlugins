@@ -4,13 +4,13 @@ using System.Linq;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
-using Provenance.Core.Catalog;
-using Provenance.Core.Planning;
-using Provenance.Integrations;
+using Provenance.Core.Game;
+using Provenance.Core.Logic.Catalog;
+using Provenance.Core.Logic.Planning;
+using Provenance.Core.UI;
+using Provenance.Core.UI.Pages;
+using Provenance.Core.UI.Theme;
 using Provenance.Modules.Orders.Run;
-using Provenance.UI;
-using Provenance.UI.Pages;
-using Provenance.UI.Theme;
 
 namespace Provenance.Modules.Orders.UI;
 
@@ -133,7 +133,7 @@ internal sealed class RunPage : Page
             Ui.Muted($"{c.CraftsDone} of {c.CraftsTotal} crafts done");
         }
         var left = Runs.TimeLeft();
-        Ui.Muted(Elapsed().TrimStart(',', ' ') + (left is { } l && l > TimeSpan.Zero ? ", " + Core.Estimating.Estimator.Describe(l) + " left" : ""));
+        Ui.Muted(Elapsed().TrimStart(',', ' ') + (left is { } l && l > TimeSpan.Zero ? ", " + Core.Logic.Estimating.Estimator.Describe(l) + " left" : ""));
         Ui.EndCard();
         OtherPluginsNotice.Draw(Plugin);
 
@@ -274,7 +274,7 @@ internal sealed class RunPage : Page
             // No window to count down to yet (its spot is resting, say): weather only when the fish has a weather rule.
             { } w when w == TimeSpan.MaxValue => label + (fish is { } f && (f.Weather.Count > 0 || f.PreviousWeather.Count > 0)
                 ? ", waiting for its weather" : ", waiting for its window"),
-            { } w => label + ", bites in " + Core.Estimating.Estimator.Describe(w).Replace("about ", ""),
+            { } w => label + ", bites in " + Core.Logic.Estimating.Estimator.Describe(w).Replace("about ", ""),
         };
     }
 
@@ -335,7 +335,7 @@ internal sealed class RunPage : Page
     /// Under an item from aetherial reduction: each collectable it comes from, the job and zone, what's going on with
     /// it now (node up, opens in, bites, or why it can't be had), and how many wait in the bags to be reduced.
     /// </summary>
-    private void DrawSources(Core.Run.GatherTarget t, float width)
+    private void DrawSources(Core.Logic.Run.GatherTarget t, float width)
     {
         var s = Ui.S;
         var catalog = Plans.Catalog!;
@@ -355,7 +355,7 @@ internal sealed class RunPage : Page
             var name = catalog.ItemName(src.ItemId);
             dl.AddText(new Vector2(x, ty), Palette.U32(Palette.Text), name);
             x += ImGui.CalcTextSize(name).X + 10 * s;
-            var job = Core.Character.ClassJobs.Abbreviation(src.ClassJobId);
+            var job = Core.Logic.Character.ClassJobs.Abbreviation(src.ClassJobId);
             dl.AddText(new Vector2(x, ty), Palette.U32(Palette.ClassJobColor(src.ClassJobId)), job);
             x += ImGui.CalcTextSize(job).X + 8 * s;
             var right = start.X + width;
@@ -416,7 +416,7 @@ internal sealed class RunPage : Page
         Ui.EndCard();
     }
 
-    private static void RecipeRow(Provenance.Run.CraftJob job, int done, string? skipped, Data.GameCatalog catalog, TimeSpan? duration)
+    private static void RecipeRow(Core.Workers.CraftJob job, int done, string? skipped, Core.Data.GameCatalog catalog, TimeSpan? duration)
     {
         var s = Ui.S;
         var start = ImGui.GetCursorScreenPos();
@@ -428,7 +428,7 @@ internal sealed class RunPage : Page
         var finished = skipped == null && done >= job.Crafts;
         dl.AddText(new Vector2(start.X + 32 * s, ty), Palette.U32(finished ? Palette.TextMuted : Palette.Text), catalog.ItemName(job.Recipe.ItemId));
         var label = skipped != null ? "skipped: " + skipped : finished ? $"{done} crafted" : $"{done} of {job.Crafts}";
-        if (duration is { } d && !finished && skipped == null) label += ", " + Core.Estimating.Estimator.Describe(d);
+        if (duration is { } d && !finished && skipped == null) label += ", " + Core.Logic.Estimating.Estimator.Describe(d);
         var col = skipped != null ? Palette.Warn : finished ? Palette.Accent : Palette.TextMuted;
         using (Ui.F.Small.Push())
         {
@@ -507,7 +507,7 @@ internal sealed class RunPage : Page
                 ? $"{scripItems} {(scripItems == 1 ? "item" : "items")} from scrip exchanges" + (Plans.ScripTasks.Count > 0 ? ", with scrips earned from collectables first." : ".")
                 : "Nothing to buy with scrips.", plan.Count(Supply.Exchange) > 0, true),
             (FontAwesomeIcon.Store, "Buy from vendors", plan.Count(Supply.Vendor) > 0 ? $"{plan.Count(Supply.Vendor)} items for about {plan.VendorGil:N0} gil." : "Nothing to buy for this order.", plan.Count(Supply.Vendor) > 0, true),
-            (FontAwesomeIcon.Paw, "Farm monster drops", plan.Count(Supply.Drop) > 0 ? $"{plan.Count(Supply.Drop)} items from monsters, fought as {(Config.Combat.ClassJob == 0 ? "the combat job picked in Settings" : Core.Character.ClassJobs.Abbreviation(Config.Combat.ClassJob))}." : "No monster drops needed.", plan.Count(Supply.Drop) > 0, true),
+            (FontAwesomeIcon.Paw, "Farm monster drops", plan.Count(Supply.Drop) > 0 ? $"{plan.Count(Supply.Drop)} items from monsters, fought as {(Config.Combat.ClassJob == 0 ? "the combat job picked in Settings" : Core.Logic.Character.ClassJobs.Abbreviation(Config.Combat.ClassJob))}." : "No monster drops needed.", plan.Count(Supply.Drop) > 0, true),
             (fish > 0 && land == 0 ? FontAwesomeIcon.Fish : FontAwesomeIcon.Leaf, fish == 0 ? "Gather" : land == 0 ? "Fish" : "Gather and fish",
                 gatherDetail, land + fish > 0, true),
             (FontAwesomeIcon.Hammer, "Craft", crafts > 0 ? $"{crafts} crafts with Raphael rotations, ingredients first."

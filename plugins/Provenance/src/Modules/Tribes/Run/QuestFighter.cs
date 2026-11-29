@@ -5,11 +5,11 @@ using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.ClientState.Objects.Types;
 using FFXIVClientStructs.FFXIV.Client.Game;
-using Provenance.Combat;
-using Provenance.Integrations;
+using Provenance.Core.Game;
+using Provenance.Core.Workers;
+using Provenance.Core.Workers.Combat;
 using Provenance.Modules.Tribes.Game;
 using Provenance.Modules.Tribes.Logic;
-using Provenance.Run;
 
 namespace Provenance.Modules.Tribes.Run;
 

@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using Dalamud.Game.ClientState.Conditions;
 using FFXIVClientStructs.FFXIV.Client.Game;
-using Provenance.Integrations;
+using Provenance.Core.Game;
 
 namespace Provenance.Modules.Orders.Run;
 

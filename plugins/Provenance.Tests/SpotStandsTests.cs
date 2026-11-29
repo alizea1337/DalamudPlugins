@@ -1,6 +1,6 @@
 using System;
 using System.Numerics;
-using Provenance.Core.Fishing;
+using Provenance.Core.Logic.Fishing;
 using Xunit;
 
 namespace Provenance.Tests;

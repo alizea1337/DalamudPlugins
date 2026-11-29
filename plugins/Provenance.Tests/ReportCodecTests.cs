@@ -1,7 +1,7 @@
 using System;
 using System.Linq;
 using System.Text;
-using Provenance.Core.Diagnostics;
+using Provenance.Core.Logic.Diagnostics;
 using Xunit;
 
 namespace Provenance.Tests;

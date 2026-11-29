@@ -1,9 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using Provenance.Core.Character;
-using Provenance.Data;
-using Provenance.Integrations;
+using Provenance.Core.Data;
+using Provenance.Core.Game;
+using Provenance.Core.Logic.Character;
 using Provenance.Modules.Tribes.Game;
 using Provenance.Modules.Tribes.Logic;
 

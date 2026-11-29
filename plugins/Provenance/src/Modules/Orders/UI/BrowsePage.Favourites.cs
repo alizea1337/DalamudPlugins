@@ -4,10 +4,10 @@ using System.Linq;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
-using Provenance.Data;
+using Provenance.Core.Data;
+using Provenance.Core.UI;
+using Provenance.Core.UI.Theme;
 using Provenance.Modules.Orders.Logic;
-using Provenance.UI;
-using Provenance.UI.Theme;
 
 namespace Provenance.Modules.Orders.UI;
 

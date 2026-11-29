@@ -7,17 +7,17 @@ using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.Text.SeStringHandling;
 using Dalamud.Interface.ImGuiNotification;
-using Provenance.Core.Catalog;
-using Provenance.Core.Character;
-using Provenance.Core.Planning;
-using Provenance.Core.Run;
-using Provenance.Data;
-using Provenance.Integrations;
+using Provenance.Core.Data;
+using Provenance.Core.Game;
+using Provenance.Core.Logic.Catalog;
+using Provenance.Core.Logic.Character;
+using Provenance.Core.Logic.Planning;
+using Provenance.Core.Logic.Run;
+using Provenance.Core.Workers;
+using Provenance.Core.Workers.Gathering;
 using Provenance.Modules.Tribes.Data;
 using Provenance.Modules.Tribes.Game;
 using Provenance.Modules.Tribes.Logic;
-using Provenance.Run;
-using Provenance.Run.Gathering;
 
 namespace Provenance.Modules.Tribes.Run;
 

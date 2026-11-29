@@ -9,8 +9,8 @@ using FFXIVClientStructs.FFXIV.Client.Game.UI;
 using FFXIVClientStructs.FFXIV.Client.UI.Misc;
 using FFXIVClientStructs.FFXIV.Component.Exd;
 using FFXIVClientStructs.FFXIV.Component.GUI;
-using Provenance.Data;
-using Provenance.Integrations;
+using Provenance.Core.Data;
+using Provenance.Core.Game;
 using Provenance.Modules.Tribes.Data;
 using Provenance.Modules.Tribes.Logic;
 using GameAchievement = FFXIVClientStructs.FFXIV.Client.Game.UI.Achievement;
@@ -145,7 +145,7 @@ internal static unsafe class Tribes
                                  + $"slots [{string.Join(", ", slots.Select(s => $"{s.Row - 0x10000}{(s.Done ? " done" : "")}"))}]"
                                  + (before != null ? $", already there before the reset [{string.Join(", ", before)}]" : "")
                                  + $"; society quests in the journal [{string.Join(", ", journal.Select(a => $"{a.Quest.Number} {a.Quest.Kind} step {a.Sequence} "
-                                     + $"as {Core.Character.ClassJobs.Abbreviation(a.AcceptClassJob)}, {(rows.Contains(a.Quest.RowId) ? "has a slot" : "no slot")}"
+                                     + $"as {Core.Logic.Character.ClassJobs.Abbreviation(a.AcceptClassJob)}, {(rows.Contains(a.Quest.RowId) ? "has a slot" : "no slot")}"
                                      + (a.Leftover ? ", left over" : "")))}]");
     }
 
@@ -240,9 +240,9 @@ internal static unsafe class Tribes
                 if ((e.Flags & RaptureGearsetModule.GearsetFlag.Exists) == 0) continue;
                 if (!best.TryGetValue(e.ClassJob, out var level) || e.ItemLevel > level) best[e.ClassJob] = e.ItemLevel;
             }
-        foreach (var job in Core.Character.ClassJobs.Crafters.Concat(new uint[] { 16, 17 }))
+        foreach (var job in Core.Logic.Character.ClassJobs.Crafters.Concat(new uint[] { 16, 17 }))
             list.Add(new ClassInfo(job, PlanService.JobLevel(job), best.ContainsKey(job), best.GetValueOrDefault(job)));
-        var combos = Combat.BasicCombo.Jobs;
+        var combos = Core.Workers.Combat.BasicCombo.Jobs;
         foreach (var job in CombatClasses.Value)
             list.Add(new ClassInfo(job, PlanService.JobLevel(job), best.ContainsKey(job), best.GetValueOrDefault(job), combos.Contains(job)));
         return list;

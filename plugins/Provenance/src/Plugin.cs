@@ -5,16 +5,16 @@ using Dalamud.Game.Command;
 using Dalamud.Interface;
 using Dalamud.Interface.Windowing;
 using Dalamud.Plugin;
-using Provenance.Data;
-using Provenance.Integrations;
+using Provenance.Core.Data;
+using Provenance.Core.Game;
+using Provenance.Core.UI;
+using Provenance.Core.UI.Pages;
+using Provenance.Core.UI.Theme;
 using Provenance.Modules.Cosmic.UI;
 using Provenance.Modules.Deliveries.UI;
 using Provenance.Modules.Orders.Run;
 using Provenance.Modules.Orders.UI;
 using Provenance.Modules.Tribes.UI;
-using Provenance.UI;
-using Provenance.UI.Pages;
-using Provenance.UI.Theme;
 
 namespace Provenance;
 
@@ -46,12 +46,12 @@ public sealed class Plugin : IDalamudPlugin
     /// The rod-fishing session runner with its fishing hooks: one for the plugin, handed to the order run's fisher and
     /// to the Cosmic loop's fisher missions (only one activity is under way at a time).
     /// </summary>
-    private readonly Integrations.Fishing.Angler angler;
+    private readonly Core.Game.Fishing.Angler angler;
     /// <summary>The order run and the three loops as one: only one is under way at a time.</summary>
-    internal Core.Run.ActivityHost Activities { get; } = new();
-    private readonly Run.Guard guard;
+    internal Core.Logic.Run.ActivityHost Activities { get; } = new();
+    private readonly Core.Workers.Guard guard;
     /// <summary>Trying out the trip to the crafting spot (Settings), outside a run.</summary>
-    internal Run.CraftingSpotTest SpotTest { get; }
+    internal Core.Workers.CraftingSpotTest SpotTest { get; }
     internal MainWindow Main { get; }
     /// <summary>The entry in the server info bar that opens and closes the window.</summary>
     private ServerBar? serverBar;
@@ -70,7 +70,7 @@ public sealed class Plugin : IDalamudPlugin
         Ui.TextScale = Config.Window.TextScaleFactor;
 
         Plans = new PlanService(() => Config, Raphael);
-        angler = new Integrations.Fishing.Angler();
+        angler = new Core.Game.Fishing.Angler();
         Runs = new RunEngine(this, angler);
         CosmicPlanner = new Modules.Cosmic.Data.CosmicPlanner(this);
         CosmicLoop = new Modules.Cosmic.Run.CosmicRun(this, angler);
@@ -92,9 +92,9 @@ public sealed class Plugin : IDalamudPlugin
         Plans.KeepScripTasks = () => Runs.EarningScrips;
         Plans.RunActive = () => Runs.Active;
         Plans.RunCrafting = () => Runs.Active && Runs.Crafting;
-        guard = new Run.Guard(this);
-        SpotTest = new Run.CraftingSpotTest(this);
-        Integrations.Travel.Landings = () => Config.Landings;
+        guard = new Core.Workers.Guard(this);
+        SpotTest = new Core.Workers.CraftingSpotTest(this);
+        Core.Game.Travel.Landings = () => Config.Landings;
         Main = new MainWindow(this, new NavGroup[]
         {
             new(null, new Page[] { new BrowsePage(this), new PlanPage(this), new RunPage(this) }),
@@ -145,7 +145,7 @@ public sealed class Plugin : IDalamudPlugin
     {
         try
         {
-            var plain = Core.Diagnostics.ReportCodec.Decode(Dalamud.Bindings.ImGui.ImGui.GetClipboardText() ?? "");
+            var plain = Core.Logic.Diagnostics.ReportCodec.Decode(Dalamud.Bindings.ImGui.ImGui.GetClipboardText() ?? "");
             var dir = System.IO.Path.Combine(Services.PluginInterface.ConfigDirectory.FullName, "logs");
             System.IO.Directory.CreateDirectory(dir);
             var file = System.IO.Path.Combine(dir, $"report-{DateTime.Now:yyyy-MM-dd_HH-mm-ss}.log");
@@ -173,7 +173,7 @@ public sealed class Plugin : IDalamudPlugin
         {
             if (Config.Landings.Count == 0) { Services.Chat.Print("[Provenance] No landing spots saved. Stand where a trip should end, target the NPC or object and type /prov landing."); return; }
             foreach (var l in Config.Landings.OrderBy(l => l.Territory).ThenBy(l => l.Name))
-                Services.Chat.Print($"[Provenance] {l.Name} in {Integrations.Travel.Place(l.Territory)}: X {l.X:0.0}, Y {l.Y:0.0}, Z {l.Z:0.0}");
+                Services.Chat.Print($"[Provenance] {l.Name} in {Core.Game.Travel.Place(l.Territory)}: X {l.X:0.0}, Y {l.Y:0.0}, Z {l.Z:0.0}");
             return;
         }
         var me = Services.Objects.LocalPlayer;
@@ -184,8 +184,8 @@ public sealed class Plugin : IDalamudPlugin
         var npc = Services.Targets.Target is { } t && Kind(t) ? t
             : new[]
                 {
-                    Integrations.Interact.Nearest(Dalamud.Game.ClientState.Objects.Enums.ObjectKind.EventNpc, _ => true),
-                    Integrations.Interact.Nearest(Dalamud.Game.ClientState.Objects.Enums.ObjectKind.EventObj, _ => true),
+                    Core.Game.Interact.Nearest(Dalamud.Game.ClientState.Objects.Enums.ObjectKind.EventNpc, _ => true),
+                    Core.Game.Interact.Nearest(Dalamud.Game.ClientState.Objects.Enums.ObjectKind.EventObj, _ => true),
                 }
                 .Where(o => o != null).OrderBy(o => System.Numerics.Vector3.Distance(o!.Position, me.Position)).FirstOrDefault();
         if (npc == null || System.Numerics.Vector3.Distance(npc.Position, me.Position) > LandingReach)
@@ -203,7 +203,7 @@ public sealed class Plugin : IDalamudPlugin
             return;
         }
         if (word.Length > 0) { Services.Chat.PrintError("[Provenance] /prov landing saves a spot for the targeted NPC or object; /prov landing remove forgets it; /prov landing list shows them."); return; }
-        Core.Run.SavedLandings.Save(Config.Landings, new Core.Run.SavedLanding
+        Core.Logic.Run.SavedLandings.Save(Config.Landings, new Core.Logic.Run.SavedLanding
         {
             Npc = npc.BaseId, Name = name, Territory = territory,
             NpcX = npc.Position.X, NpcY = npc.Position.Y, NpcZ = npc.Position.Z,
@@ -236,9 +236,9 @@ public sealed class Plugin : IDalamudPlugin
             case "compact": Main.IsOpen = true; Main.SetCompact(!Main.Compact); return;
             case "bugreport":
             {
-                var (text, lines, length) = Data.BugReport.BuildCompressed(this);
+                var (text, lines, length) = Core.Data.BugReport.BuildCompressed(this);
                 ImGuiCopy(text);
-                Services.Chat.Print($"[Provenance] Bug report copied to the clipboard ({lines:N0} lines in {Data.BugReport.Size(length)}). Paste all of it into your report.");
+                Services.Chat.Print($"[Provenance] Bug report copied to the clipboard ({lines:N0} lines in {Core.Data.BugReport.Size(length)}). Paste all of it into your report.");
                 return;
             }
             case "readreport": ReadReportCommand(); return;
@@ -351,7 +351,7 @@ public sealed class Plugin : IDalamudPlugin
         // The serve process (re-planning while crafting) ends with the plugin.
         try { Raphael.Dispose(); }
         catch (Exception e) { Services.Log.Error(e, "Ending Raphael's serve process on unload failed"); }
-        UI.JobIcons.Dispose();
+        Core.UI.JobIcons.Dispose();
         fonts.Dispose();
         ECommons.ECommonsMain.Dispose();
     }

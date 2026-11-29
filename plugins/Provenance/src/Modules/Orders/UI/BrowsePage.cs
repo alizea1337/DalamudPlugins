@@ -4,12 +4,12 @@ using System.Linq;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
-using Provenance.Core.Catalog;
-using Provenance.Core.Character;
-using Provenance.Data;
-using Provenance.UI;
-using Provenance.UI.Pages;
-using Provenance.UI.Theme;
+using Provenance.Core.Data;
+using Provenance.Core.Logic.Catalog;
+using Provenance.Core.Logic.Character;
+using Provenance.Core.UI;
+using Provenance.Core.UI.Pages;
+using Provenance.Core.UI.Theme;
 
 namespace Provenance.Modules.Orders.UI;
 
@@ -359,7 +359,7 @@ internal sealed partial class BrowsePage : Page
                 var names = string.Join(", ", from.Take(4).Select(cat.ItemName)) + (from.Count > 4 ? $" and {from.Count - 4} more" : "");
                 if (e.ReducedByRun)
                 {
-                    Ui.Chip("aetherial reduction", Palette.SupplyColor(Core.Planning.Supply.Reduce), FontAwesomeIcon.Magic);
+                    Ui.Chip("aetherial reduction", Palette.SupplyColor(Core.Logic.Planning.Supply.Reduce), FontAwesomeIcon.Magic);
                     Ui.Tooltip($"Comes from reducing collectables: {names}. A run gathers or fishes them as collectables and reduces them.");
                 }
                 else
@@ -371,11 +371,11 @@ internal sealed partial class BrowsePage : Page
             }
             case BrowseKind.Gather:
                 ImGui.SameLine(0, 6 * s);
-                Ui.Chip(e.TimedOnly ? "timed node" : "gather", e.TimedOnly ? Palette.SupplyColor(Core.Planning.Supply.GatherTimed) : Palette.SupplyColor(Core.Planning.Supply.Gather));
+                Ui.Chip(e.TimedOnly ? "timed node" : "gather", e.TimedOnly ? Palette.SupplyColor(Core.Logic.Planning.Supply.GatherTimed) : Palette.SupplyColor(Core.Logic.Planning.Supply.Gather));
                 break;
             case BrowseKind.Fish:
                 ImGui.SameLine(0, 6 * s);
-                Ui.Chip("fish", Palette.SupplyColor(Core.Planning.Supply.Fish));
+                Ui.Chip("fish", Palette.SupplyColor(Core.Logic.Planning.Supply.Fish));
                 break;
         }
         if (e.Places != Place.OpenWorld)

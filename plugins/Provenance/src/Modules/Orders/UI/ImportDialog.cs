@@ -7,10 +7,10 @@ using System.Threading.Tasks;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Dalamud.Interface.ImGuiNotification;
-using Provenance.Core.Orders;
+using Provenance.Core.Logic.Orders;
+using Provenance.Core.UI;
+using Provenance.Core.UI.Theme;
 using Provenance.Modules.Orders.Logic;
-using Provenance.UI;
-using Provenance.UI.Theme;
 
 namespace Provenance.Modules.Orders.UI;
 
@@ -300,7 +300,7 @@ internal sealed class ImportDialog
         cancel?.Dispose();
         cancel = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         last = null;
-        pending = TeamcraftImporter.ImportAsync(input, Config.Import.IgnoreTeamcraftProgress, catalog, Data.PlanService.FetchAsync, cancel.Token);
+        pending = TeamcraftImporter.ImportAsync(input, Config.Import.IgnoreTeamcraftProgress, catalog, Core.Data.PlanService.FetchAsync, cancel.Token);
     }
 
     /// <summary>Applies a finished import on the UI thread.</summary>

@@ -5,14 +5,14 @@ using System.Linq;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
-using Provenance.Integrations;
+using Provenance.Core.Game;
+using Provenance.Core.UI;
+using Provenance.Core.UI.Pages;
+using Provenance.Core.UI.Theme;
 using Provenance.Modules.Cosmic.Data;
 using Provenance.Modules.Cosmic.Game;
 using Provenance.Modules.Cosmic.Logic;
 using Provenance.Modules.Orders.UI;
-using Provenance.UI;
-using Provenance.UI.Pages;
-using Provenance.UI.Theme;
 
 namespace Provenance.Modules.Cosmic.UI;
 

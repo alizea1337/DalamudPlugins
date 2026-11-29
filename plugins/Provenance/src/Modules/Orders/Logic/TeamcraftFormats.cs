@@ -4,7 +4,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using Provenance.Core.Orders;
+using Provenance.Core.Logic.Orders;
 
 namespace Provenance.Modules.Orders.Logic;
 

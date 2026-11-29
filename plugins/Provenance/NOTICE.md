@@ -9,48 +9,48 @@ licenses.
 
 Adapted files:
 
-- `src/Data/GearStats.cs`: gear and materia stat sums with item-level caps, from
+- `src/Core/Data/GearStats.cs`: gear and materia stat sums with item-level caps, from
   `GatherBuddy/Crafting/GearsetStatsReader.cs` (Vulcan). Changed to cover gathering stats and to
   return plain arrays.
-- `src/Data/ExchangeIndex.cs`: the special-shop currency mapping and the inclusion shop
+- `src/Core/Data/ExchangeIndex.cs`: the special-shop currency mapping and the inclusion shop
   page/subpage routes, from `GatherBuddy/Vulcan/Vendors/VendorShopResolver.cs` (which mirrors
   AllaganLib's). Reduced to master books and folklore tomes.
-- `src/Run/BookBuyer.cs`: the exchange window callbacks (inclusion shop page, subpage and item;
+- `src/Core/Workers/BookBuyer.cs`: the exchange window callbacks (inclusion shop page, subpage and item;
   plain exchange rows; confirmation dialogs) and where the windows keep their item lists, from
   `GatherBuddy/Vulcan/Vendors/VendorInteractionHelper.cs` and `VendorPurchaseManager.cs`.
-- `src/Core/Gathering/GatherSolver.cs`: the gathering rotation solver, from
+- `src/Core/Logic/Gathering/GatherSolver.cs`: the gathering rotation solver, from
   `GatherBuddy/AutoGather/Helpers/RotationSolver.cs`. Changed to be pure and to leave out the Diadem.
-- `src/Core/Gathering/CollectableRotation.cs`: the collectable rotation, from
+- `src/Core/Logic/Gathering/CollectableRotation.cs`: the collectable rotation, from
   `GatherBuddy/AutoGather/AutoGather.Collectables.cs`.
-- `src/Run/Gathering/GatherActions.cs`, `GatheringWindows.cs`, `Upkeep.cs` and `Gatherer.cs`:
+- `src/Core/Workers/Gathering/GatherActions.cs`, `GatheringWindows.cs`, `Upkeep.cs` and `Gatherer.cs`:
   gathering action ids and statuses, the gathering and collectable window layouts, materia
   extraction and aetherial reduction, and the approach of the auto-gather loop, from
   `GatherBuddy/AutoGather/`.
 - `Resources/ilvconvert.csv`: base Gathering and Perception per gathering item level, from
   `GatherBuddy/CustomInfo/IlvConvertTable.csv`.
-- `src/Core/Run/Landing.cs` (`DoorOut`) and `src/Integrations/Travel.Indoors.cs`: landing on the
+- `src/Core/Logic/Run/Landing.cs` (`DoorOut`) and `src/Core/Game/Travel.Indoors.cs`: landing on the
   walking path to the target and walking the rest, and pressing Dismount when hovering low over
   the landing point, after `GatherBuddy/AutoGather/AutoGather.Movement.cs` (`FindCombinedPath`,
   `ForceLandAndDismount`). Written anew for targets under a roof: the landing is where the walking
   path comes out of the building.
-- `src/Run/Appraiser.cs`: the collectable appraiser window callbacks (job tab, row, submit, the
+- `src/Core/Workers/Appraiser.cs`: the collectable appraiser window callbacks (job tab, row, submit, the
   scrip-cap prompt) and reading its item list, from `GatherBuddy/AutoGather/Collectables/`.
 - `tools/VendorTable`: corrected positions of two collectable appraisers, from
   `GatherBuddy/Vulcan/Vendors/VendorNpcLocationCache.cs`.
-- `src/Run/Fishing/Fisher.cs`, `Fisher.Choose.cs`, `Fisher.Rod.cs` and `Fisher.Spear.cs` (the fishing
-  driver), with `src/Core/Fishing/SpotChoice.cs`, `SpotStands.cs` and `SpotNodes.cs`: choosing the
+- `src/Core/Workers/Fishing/Fisher.cs`, `Fisher.Choose.cs`, `Fisher.Rod.cs` and `Fisher.Spear.cs` (the fishing
+  driver), with `src/Core/Logic/Fishing/SpotChoice.cs`, `SpotStands.cs` and `SpotNodes.cs`: choosing the
   fish and its spot, the Fisher gearset, bait in the bags, travel to a recorded place to stand,
   landing, facing the water and checking that a cast works, moving on when the fish turn wary or
   sense something amiss, and going from node to node when spearfishing, from
   `GatherBuddy/AutoGather/` (`AutoGather.cs`, `AutoGather.Movement.cs`, `AutoGather.Actions.cs`,
   `AutoGather.FishingBuffs.cs`, `AutoGather.FishingCollectable.cs`, `AutoGather.Spearfishing.cs`).
-- `src/Core/Fishing/FishWindow.cs`: when a fish bites, from the time and weather rules in
+- `src/Core/Logic/Fishing/FishWindow.cs`: when a fish bites, from the time and weather rules in
   `GatherBuddy/Plugin/UptimeManager.cs`.
-- `src/Core/Fishing/CatchPlan.cs` (`CatchWindow`): narrowing a fish's window to the times the fish of its
+- `src/Core/Logic/Fishing/CatchPlan.cs` (`CatchWindow`): narrowing a fish's window to the times the fish of its
   mooch chain bite too, an idea from the mooch uptime intersection in
   `GatherBuddy/AutoGather/Lists/ActiveItemList.cs`. The code is new and searches the whole forecast.
-- `src/Integrations/Fishing/SpearGame.cs`: finding and recognising spearfishing nodes, from
-  `GatherBuddy/AutoGather/AutoGather.Spearfishing.cs`; and `src/Integrations/Fishing/RodMessages.cs`:
+- `src/Core/Game/Fishing/SpearGame.cs`: finding and recognising spearfishing nodes, from
+  `GatherBuddy/AutoGather/AutoGather.Spearfishing.cs`; and `src/Core/Game/Fishing/RodMessages.cs`:
   matching the wary and amiss warnings, from `GatherBuddy/AutoGather/AutoGather.cs`.
 
 Bundled data, built by `tools/GbrExport` from GatherBuddy Reborn's data (Apache License 2.0):
@@ -69,7 +69,7 @@ A copy of the Apache License 2.0 is at <https://www.apache.org/licenses/LICENSE-
 
 Ported logic:
 
-- `src/Integrations/Fishing/Angler.cs`, `RodHooks.cs`, `RodGame.cs` and `RodMessages.cs` (the rod
+- `src/Core/Game/Fishing/Angler.cs`, `RodHooks.cs`, `RodGame.cs` and `RodMessages.cs` (the rod
   engine): the fishing state the game keeps, the hooks on casting, the bite and the catch, the
   one-action-per-tick executor and its delays, changing bait, hooking by tug and bite time with the
   right hookset and resting on the rest, mooching, the buffs (Patience, Chum, Surface Slap, Identical
@@ -78,11 +78,11 @@ Ported logic:
   `AutoHook/Modules/FishingSessionManager.cs`, `AutoHook/Modules/AutoCollectables.cs`,
   `AutoHook/World/UpdateModules/` (`HooksUpdateModule.cs`, `FishingUpdateModule.cs`) and
   `AutoHook/Actions/`.
-- `src/Core/Fishing/FishingIds.cs`, `CatchPlan.cs`, `CatchPlanner.cs` and `CatchDecider.cs` (the catch
+- `src/Core/Logic/Fishing/FishingIds.cs`, `CatchPlan.cs`, `CatchPlanner.cs` and `CatchDecider.cs` (the catch
   planner and per-cast decisions): bait and mooch chains, the fish caught first for Fisher's
   Intuition, which tug and bite window to hook in each cast, and when the buffs pay off, from
   `AutoHook.FishSolver/`, `AutoHook/FishSolverIntegration/` and `AutoHook/Data/IDs.cs`.
-- `src/Integrations/Fishing/SpearGame.cs` with `src/Core/Fishing/SpearFish.cs`, `SpearAim.cs` and
+- `src/Core/Game/Fishing/SpearGame.cs` with `src/Core/Logic/Fishing/SpearFish.cs`, `SpearAim.cs` and
   `SpearCatches.cs` (AutoGig): recognising spearfish by size and speed, timing the gig and counting
   the catches, from `AutoHook/Spearfishing/AutoGig.cs`, `AutoHook/Modules/Gig/` and
   `AutoHook/World/UpdateModules/SpearfishingUpdateModule.cs`.
@@ -146,7 +146,7 @@ facts used (recipe ingredient counts, Synthesis window values) and the per-job m
 actions come from that work. Reacting to Good and Excellent steps reads the step's progress, quality,
 durability and condition from the Synthesis window and the crafting buffs by their status ids as
 Artisan does (`GameInterop/Crafting.cs`, `RawInformation/Character/Buffs.cs`), and the condition
-model in `src/Core/Crafting/ConditionReaction.cs` (`CraftConditions`) follows Artisan's
+model in `src/Core/Logic/Crafting/ConditionReaction.cs` (`CraftConditions`) follows Artisan's
 `Simulator.GetNextCondition` and `NormalCraftConditionProbabilities`.
 
 BSD 3-Clause License, Copyright (c) 2023, Puni.sh. Redistribution and use in source and binary
@@ -183,7 +183,7 @@ The patch changes these raphael-rs files:
 
 Adapted files:
 
-- `src/Core/Crafting/RaphaelSim.cs`: the crafting simulator (actions, their costs, effects and
+- `src/Core/Logic/Crafting/RaphaelSim.cs`: the crafting simulator (actions, their costs, effects and
   conditions, the quality and progress formulas, the HQ chance table), ported from raphael-rs at
   commit 9311b0d: `raphael-sim/src/state.rs`, `actions.rs`, `effects.rs`, `conditions.rs` and
   `settings.rs`, and `HQ_LOOKUP` in `raphael-data/src/lib.rs`. Changed to C#, and reduced to the

@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Numerics;
-using Provenance.Core.Gathering;
+using Provenance.Core.Logic.Gathering;
 using Provenance.Modules.Cosmic.Logic;
 using Xunit;
 

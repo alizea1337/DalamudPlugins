@@ -1,8 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using Provenance.Core.Planning;
-using Provenance.Core.Timing;
+using Provenance.Core.Logic.Planning;
+using Provenance.Core.Logic.Timing;
 
 namespace Provenance.Modules.Orders.Logic;
 

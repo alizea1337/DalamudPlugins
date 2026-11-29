@@ -4,13 +4,13 @@ using System.Linq;
 using System.Numerics;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Enums;
-using Provenance.Core.Run;
-using Provenance.Data;
-using Provenance.Integrations;
+using Provenance.Core.Data;
+using Provenance.Core.Game;
+using Provenance.Core.Logic.Run;
+using Provenance.Core.Workers;
 using Provenance.Modules.Cosmic.Data;
 using Provenance.Modules.Cosmic.Game;
 using Provenance.Modules.Cosmic.Logic;
-using Provenance.Run;
 
 namespace Provenance.Modules.Cosmic.Run;
 
@@ -138,7 +138,7 @@ internal sealed unsafe class CosmicRun : IActivity
     private int replans;
 
     /// <param name="angler">The plugin's rod-fishing session runner, for the fisher's half of a two-class mission.</param>
-    public CosmicRun(Plugin plugin, Integrations.Fishing.Angler angler)
+    public CosmicRun(Plugin plugin, Core.Game.Fishing.Angler angler)
     {
         this.plugin = plugin;
         crafter = new Crafter(plugin, Log);
@@ -1074,7 +1074,7 @@ internal sealed unsafe class CosmicRun : IActivity
             return true;
         }
         if (plugin.Config.Run.UseCordials && !Services.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.Mounted]
-            && Core.Gathering.GpBudget.Pick(Cordials.Ready(), (int)p.CurrentGp, (int)p.MaxGp, (int)p.MaxGp) is { } cordial && Cordials.Drink(cordial))
+            && Core.Logic.Gathering.GpBudget.Pick(Cordials.Ready(), (int)p.CurrentGp, (int)p.MaxGp, (int)p.MaxGp) is { } cordial && Cordials.Drink(cordial))
         {
             Log($"Drank a {Cordials.Name(cordial)} (+{cordial.Gp} GP) before the mission.", false);
             Wait(1.5);

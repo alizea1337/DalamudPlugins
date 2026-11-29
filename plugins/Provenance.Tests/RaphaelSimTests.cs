@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
-using Provenance.Core.Crafting;
+using Provenance.Core.Logic.Crafting;
 using Xunit;
 
 namespace Provenance.Tests;

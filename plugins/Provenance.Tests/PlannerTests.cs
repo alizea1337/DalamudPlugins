@@ -1,9 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using Provenance.Core.Catalog;
-using Provenance.Core.Orders;
-using Provenance.Core.Planning;
+using Provenance.Core.Logic.Catalog;
+using Provenance.Core.Logic.Orders;
+using Provenance.Core.Logic.Planning;
 using Xunit;
 using static Provenance.Tests.FakeCatalog;
 
@@ -288,7 +288,7 @@ public class PlannerTests
     public void Explicit_recipe_id_is_respected()
     {
         var catalog = new FakeCatalog();
-        var alt = catalog.AddRecipe(Lumber, Provenance.Core.Catalog.Job.Weaver, 90, 1, (Ore, 1));
+        var alt = catalog.AddRecipe(Lumber, Provenance.Core.Logic.Catalog.Job.Weaver, 90, 1, (Ore, 1));
         var order = new Order();
         order.Add(Lumber, 1, alt.RecipeId);
         var plan = Planner.Build(order, catalog, Nothing, new PlannerOptions());

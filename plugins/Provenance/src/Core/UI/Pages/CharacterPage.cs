@@ -1,0 +1,524 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
+using Dalamud.Bindings.ImGui;
+using Dalamud.Interface;
+using Provenance.Core.Logic.Character;
+using Provenance.Core.UI.Theme;
+
+namespace Provenance.Core.UI.Pages;
+
+/// <summary>
+/// What the character brings to a run: levels, the gearset each job would use with its stats, and the
+/// master books and folklore tomes that unlock recipes and legendary nodes. Read on "Check character".
+/// </summary>
+internal sealed class CharacterPage : Page
+{
+    private const float TileHeight = 156f;
+    private readonly HashSet<uint> expanded = new();
+    /// <summary>What the last "add to order" did, per book section, shown under its heading for a while.</summary>
+    private readonly Dictionary<string, (string Text, bool Problem, DateTime At)> addNotes = new();
+    private static readonly TimeSpan NoteFor = TimeSpan.FromSeconds(30);
+    /// <summary>Size of the round add button at the end of each book row (before scaling).</summary>
+    private const float AddButton = 28;
+    private bool checking;
+    private string? error;
+
+    public CharacterPage(Plugin plugin) : base(plugin) { }
+
+    public override string Title => "Character";
+    public override FontAwesomeIcon Icon => FontAwesomeIcon.User;
+
+    public override (string Text, Vector4 Color)? Status
+    {
+        get
+        {
+            if (!Services.ClientState.IsLoggedIn) return ("Log in to check your character", Palette.TextFaint);
+            var p = Plans.Profile;
+            return p == null ? ("Not checked yet", Palette.Warn) : ("Checked " + Ago(p.CheckedAtUtc), Palette.Accent);
+        }
+    }
+
+    public override IEnumerable<FooterAction> Actions
+    {
+        get
+        {
+            var ready = Services.ClientState.IsLoggedIn && Plans.Catalog != null && !checking;
+            yield return new FooterAction(checking ? "Checking" : "Check character", Ui.Kind.Primary, FontAwesomeIcon.UserCheck, Check,
+                Enabled: ready, Tooltip: !Services.ClientState.IsLoggedIn ? "Log in first" : Plans.Catalog == null ? "Still reading game data" : null);
+        }
+    }
+
+    private void Check()
+    {
+        checking = true;
+        error = null;
+        // Game memory is read on the framework thread.
+        Services.Framework.RunOnFrameworkThread(() =>
+        {
+            try
+            {
+                if (Plans.CheckCharacter() == null) error = "The character isn't fully loaded yet. Try again in a moment.";
+            }
+            catch (Exception e)
+            {
+                Services.Log.Error(e, "Character check failed");
+                error = "The check failed: " + e.Message;
+            }
+            finally
+            {
+                checking = false;
+            }
+        });
+    }
+
+    public override void Draw()
+    {
+        var s = Ui.S;
+        var p = Plans.Profile;
+        var catalog = Plans.Catalog;
+
+        if (p == null)
+        {
+            Ui.Heading("Your character", "Check your character to read its gearsets, crafting and gathering stats, master books and folklore tomes. The plan uses them to tell which recipes and legendary nodes are open to you.");
+            ImGui.Dummy(new Vector2(0, 4 * s));
+            if (error != null) Ui.Wrapped(error, Palette.Danger);
+            if (Services.ClientState.IsLoggedIn && catalog != null && Ui.Button(checking ? "Checking" : "Check character", Ui.Kind.Primary, FontAwesomeIcon.UserCheck, enabled: !checking, id: "##checkinline")) Check();
+            return;
+        }
+
+        Ui.Heading(p.World.Length > 0 ? $"{p.Name} of {p.World}" : p.Name, $"Checked {Ago(p.CheckedAtUtc)}, and again by itself shortly after every job change. Each job shows its highest item level gearset, the one a run would equip.");
+        if (error != null) Ui.Wrapped(error, Palette.Danger);
+        if (p.Note != null)
+        {
+            Ui.Icon(FontAwesomeIcon.InfoCircle, Palette.Warn, small: true);
+            ImGui.SameLine(0, 8 * s);
+            Ui.Wrapped(p.Note, Palette.Warn);
+        }
+        ImGui.Dummy(new Vector2(0, 4 * s));
+
+        SectionTitle("Crafters");
+        ConsumableRow(Discipline.Hand);
+        Grid(ClassJobs.Crafters, 4, p);
+        SectionTitle("Gatherers");
+        ConsumableRow(Discipline.Land);
+        Grid(ClassJobs.Gatherers, 3, p);
+
+        if (catalog == null) return;
+        var missingBooks = ClassJobs.Crafters.ToDictionary(job => job, job =>
+            catalog.MasterBooks.Where(b => b.Job.HasValue && (uint)b.Job.Value + 8 == job && !p.MasterBooks.Contains(b.Id)).Select(b => (b.ItemId, b.Name)).ToList());
+        BookSectionTitle("Master books", "master", missingBooks.Values.SelectMany(l => l.Select(b => b.ItemId)).ToList());
+        Ui.Wrapped("Master recipes can only be crafted once their book is learned.", Palette.TextMuted);
+        AddNote("master");
+        foreach (var job in ClassJobs.Crafters)
+        {
+            var books = catalog.MasterBooks.Where(b => b.Job.HasValue && (uint)b.Job.Value + 8 == job).ToList();
+            BookRow(job, books.Count, books.Count - missingBooks[job].Count, missingBooks[job], "master");
+        }
+        ImGui.Dummy(new Vector2(0, 6 * s));
+        var missingTomes = ClassJobs.Gatherers.ToDictionary(job => job, job =>
+            catalog.FolkloreTomes.Where(t => t.ClassJobId == job && !p.FolkloreTomes.Contains(t.ItemId)).Select(t => (t.ItemId, t.Name)).ToList());
+        BookSectionTitle("Folklore tomes", "folklore", missingTomes.Values.SelectMany(l => l.Select(t => t.ItemId)).ToList());
+        Ui.Wrapped("Legendary nodes and some fishing holes only appear once their tome is read.", Palette.TextMuted);
+        AddNote("folklore");
+        foreach (var job in ClassJobs.Gatherers)
+        {
+            var tomes = catalog.FolkloreTomes.Where(t => t.ClassJobId == job).ToList();
+            BookRow(job, tomes.Count, tomes.Count - missingTomes[job].Count, missingTomes[job], "folklore");
+        }
+    }
+
+    /// <summary>The order lines that are books (by item id), so rows can say what's already on it.</summary>
+    private HashSet<uint> Ordered() => Config.Order.Lines.Where(l => l.Quantity > 0).Select(l => l.ItemId).ToHashSet();
+
+    /// <summary>
+    /// A book section's heading with a quiet "Add all missing" on the right, lined up with the rows' round add
+    /// buttons (the end of the link text against the right edge of their icons).
+    /// </summary>
+    private void BookSectionTitle(string title, string section, IReadOnlyList<uint> missing)
+    {
+        var s = Ui.S;
+        ImGui.Dummy(new Vector2(0, 2 * s));
+        var start = ImGui.GetCursorScreenPos();
+        var width = ImGui.GetContentRegionAvail().X;
+        float titleH;
+        using (Ui.F.Strong.Push())
+        {
+            Ui.Text(title);
+            titleH = ImGui.GetTextLineHeight();
+        }
+        var ordered = Ordered();
+        var toAdd = missing.Where(id => !ordered.Contains(id)).ToList();
+        if (toAdd.Count == 0) return;
+        var after = ImGui.GetCursorScreenPos();
+        const string label = "Add all missing";
+        var size = Ui.LinkButtonSize(label, FontAwesomeIcon.Plus);
+        var iconInset = (AddButton * s - Ui.IconSize(FontAwesomeIcon.Plus).X) / 2;
+        // The link's text ends 10 px inside its box: line that end up with the right edge of the rows' plus icons.
+        var right = start.X + width - iconInset + 10 * s;
+        ImGui.SetCursorScreenPos(new Vector2(right - size.X, start.Y + (titleH - size.Y) / 2));
+        if (Ui.LinkButton(label, Palette.Accent, FontAwesomeIcon.Plus,
+                $"Puts the {toAdd.Count} missing {(section == "master" ? "master books" : "folklore tomes")} on the order. The run earns the scrips with collectables, buys them and reads them.",
+                "##addall" + section))
+            AddBooks(toAdd, section);
+        ImGui.SetCursorScreenPos(after);
+    }
+
+    /// <summary>The last add's result under a section's heading, for half a minute.</summary>
+    private void AddNote(string section)
+    {
+        if (!addNotes.TryGetValue(section, out var note)) return;
+        if (DateTime.UtcNow - note.At > NoteFor) { addNotes.Remove(section); return; }
+        ImGui.Dummy(new Vector2(0, 2 * Ui.S));
+        Ui.Wrapped(note.Text, note.Problem ? Palette.Warn : Palette.Accent);
+    }
+
+    /// <summary>
+    /// Puts books on the order (one each), leaving out those already on it and those a run can't get by itself,
+    /// and says which were left out and why.
+    /// </summary>
+    private void AddBooks(IReadOnlyList<uint> items, string section)
+    {
+        var catalog = Plans.Catalog;
+        if (catalog == null) return;
+        var ordered = Ordered();
+        var added = new List<uint>();
+        var skipped = new List<string>();
+        foreach (var id in items.Distinct())
+        {
+            if (ordered.Contains(id)) continue;
+            if (Plans.BookBlocker(id) is { } why) { skipped.Add($"{catalog.ItemName(id)} ({why})"); continue; }
+            Config.Order.Add(id, 1, 0, false);
+            added.Add(id);
+        }
+        if (added.Count > 0)
+        {
+            Config.Save();
+            Plans.Invalidate();
+        }
+        var text = added.Count switch
+        {
+            0 => "Nothing added.",
+            1 => $"Added {catalog.ItemName(added[0])} to the order.",
+            _ => $"Added {added.Count} books to the order.",
+        };
+        if (skipped.Count > 0)
+            text += $" Left out {skipped.Count}, which a run can't get: " + string.Join("; ", skipped.Take(6)) + (skipped.Count > 6 ? $"; and {skipped.Count - 6} more." : ".");
+        addNotes[section] = (text, added.Count == 0 || skipped.Count > 0, DateTime.UtcNow);
+    }
+
+    /// <summary>Narrowest a job tile gets before the grid drops to fewer columns (8 crafters: 4, then 2).</summary>
+    private const float MinTileWidth = 190f;
+
+    private static void SectionTitle(string text)
+    {
+        ImGui.Dummy(new Vector2(0, 2 * Ui.S));
+        using (Ui.F.Strong.Push()) Ui.Text(text);
+    }
+
+    private void Grid(uint[] jobs, int columns, CharacterProfile p)
+    {
+        var s = Ui.S;
+        var gap = 12 * s;
+        var avail = ImGui.GetContentRegionAvail().X;
+        while (columns > 1 && (avail - gap * (columns - 1)) / columns < MinTileWidth * s)
+            columns = columns % 2 == 0 && columns > 2 ? columns / 2 : columns - 1;
+        var w = (avail - gap * (columns - 1)) / columns;
+        var h = TileHeight * s;
+        var origin = ImGui.GetCursorScreenPos();
+        for (var i = 0; i < jobs.Length; i++)
+        {
+            var pos = origin + new Vector2((i % columns) * (w + gap), (i / columns) * (h + gap));
+            var js = p.Job(jobs[i]);
+            Tile(jobs[i], js, pos, w, h, js == null ? null : ConsumableBonus(ClassJobs.Of(jobs[i]), js.Stats));
+        }
+        var rows = (jobs.Length + columns - 1) / columns;
+        ImGui.SetCursorScreenPos(origin);
+        ImGui.Dummy(new Vector2(avail, rows * h + (rows - 1) * gap + 10 * s));
+    }
+
+    private static void Tile(uint job, JobStats? js, Vector2 pos, float w, float h, int[]? bonus)
+    {
+        var s = Ui.S;
+        var dl = ImGui.GetWindowDrawList();
+        var color = Palette.ClassJobColor(job);
+        dl.AddRectFilled(pos, pos + new Vector2(w, h), Palette.U32(Palette.Surface), Ui.CardRadius * s);
+        // A short stripe in the job's colour marks the tile without tinting the whole card.
+        dl.AddRectFilled(pos + new Vector2(14 * s, 0), pos + new Vector2(54 * s, 3 * s), Palette.U32(color), 2 * s);
+
+        var pad = 14 * s;
+        var x = pos.X + pad;
+        var y = pos.Y + 14 * s;
+        using (Ui.F.Strong.Push())
+        {
+            JobIcons.Draw(dl, job, new Vector2(x + 10 * s, y + ImGui.GetTextLineHeight() / 2), 20 * s);
+            dl.AddText(new Vector2(x + 26 * s, y), Palette.U32(color), ClassJobs.Abbreviation(job));
+        }
+        var level = js?.Level ?? 0;
+        var levelText = level > 0 ? "level " + level : "not unlocked";
+        float lw;
+        using (Ui.F.Small.Push())
+        {
+            lw = ImGui.CalcTextSize(levelText).X;
+            dl.AddText(new Vector2(pos.X + w - pad - lw, y + 2 * s), Palette.U32(level > 0 ? Palette.TextMuted : Palette.TextFaint), levelText);
+        }
+
+        y += 24 * s;
+        if (js == null || js.Source == StatSource.None)
+        {
+            using (Ui.F.Small.Push())
+                dl.AddText(ImGui.GetFont(), ImGui.GetFontSize(), new Vector2(x, y), Palette.U32(Palette.TextFaint), level > 0 ? "No gearset saved for this job." : "", w - pad * 2);
+            return;
+        }
+
+        using (Ui.F.Small.Push())
+        {
+            var set = js.GearsetName.Length > 0 ? js.GearsetName : "Gearset " + js.GearsetNumber;
+            var label = $"{set}, item level {js.ItemLevel}";
+            while (label.Length > 4 && ImGui.CalcTextSize(label).X > w - pad * 2) label = label[..^2] + "…";
+            dl.AddText(new Vector2(x, y), Palette.U32(Palette.TextMuted), label);
+        }
+
+        y += 22 * s;
+        var d = ClassJobs.Of(job);
+        for (var i = 0; i < 3; i++)
+        {
+            var name = ClassJobs.StatName(d, i);
+            var value = js.Stats.Length > i ? js.Stats[i].ToString("N0") : "–";
+            dl.AddText(new Vector2(x, y), Palette.U32(Palette.TextMuted), name);
+            // What the chosen food and medicine add, in brackets after the value.
+            var extra = bonus != null && bonus[i] > 0 ? $" (+{bonus[i]:N0})" : "";
+            var ew = extra.Length > 0 ? ImGui.CalcTextSize(extra).X : 0;
+            if (extra.Length > 0)
+                dl.AddText(new Vector2(pos.X + w - pad - ew, y), Palette.U32(Palette.Accent), extra);
+            using (Ui.F.Strong.Push())
+            {
+                var vw = ImGui.CalcTextSize(value).X;
+                dl.AddText(new Vector2(pos.X + w - pad - ew - vw, y), Palette.U32(Palette.Text), value);
+            }
+            y += 20 * s;
+        }
+
+        // Footer: how the numbers were found, plus specialist / Manipulation.
+        var (srcText, srcColor, srcTip) = js.Source switch
+        {
+            StatSource.Measured => ("measured", Palette.Accent, "Read from the game while on this job in this gearset."),
+            StatSource.GearAndBase => ("from gearset", Palette.TextMuted, "Gearset items and materia plus base stats measured on another job at the same level."),
+            _ => ("gear only", Palette.Warn, "Gear and materia only. Check again while on any job of this kind at this level to add base stats."),
+        };
+        ImGui.SetCursorScreenPos(new Vector2(x, pos.Y + h - 30 * s));
+        Ui.Chip(srcText, srcColor);
+        Ui.Tooltip(srcTip);
+        if (js.Specialist) { ImGui.SameLine(0, 6 * s); Ui.Chip("specialist", Palette.Accent); }
+        if (ClassJobs.IsCrafter(job) && !js.Manipulation && level > 0)
+        {
+            ImGui.SameLine(0, 6 * s);
+            Ui.Chip("no Manipulation", Palette.Warn);
+            Ui.Tooltip("Manipulation isn't learned on this crafter yet; it comes from a class quest.");
+        }
+    }
+
+    private void BookRow(uint job, int total, int have, List<(uint ItemId, string Name)> missing, string section)
+    {
+        if (total == 0) return;
+        var s = Ui.S;
+        var start = ImGui.GetCursorScreenPos();
+        var fullWidth = ImGui.GetContentRegionAvail().X;
+        // A column at the right end for the round add button; the row's own click (show the missing names)
+        // stops short of it, so the two never overlap.
+        var buttonCol = (AddButton + 10) * s;
+        var width = fullWidth - buttonCol;
+        var h = 32 * s;
+        var isOpen = expanded.Contains(job);
+        var canOpen = missing.Count > 0;
+        var ordered = Ordered();
+        var toAdd = missing.Where(b => !ordered.Contains(b.ItemId)).Select(b => b.ItemId).ToList();
+
+        if (ImGui.InvisibleButton("##books" + job, new Vector2(width, h)) && canOpen)
+        {
+            if (!expanded.Remove(job)) expanded.Add(job);
+        }
+        var hovered = ImGui.IsItemHovered() && canOpen;
+        var dl = ImGui.GetWindowDrawList();
+        if (hovered) dl.AddRectFilled(start, start + new Vector2(width, h), Palette.U32(Palette.Surface), Ui.InputRadius * s);
+
+        var color = Palette.ClassJobColor(job);
+        var textY = start.Y + (h - ImGui.GetTextLineHeight()) / 2;
+        using (Ui.F.Strong.Push())
+        {
+            JobIcons.Draw(dl, job, new Vector2(start.X + 19 * s, start.Y + h / 2), 18 * s);
+            dl.AddText(new Vector2(start.X + 34 * s, textY), Palette.U32(color), ClassJobs.Abbreviation(job));
+        }
+        var count = have == total ? $"all {total}" : $"{have} of {total}";
+        dl.AddText(new Vector2(start.X + 88 * s, textY), Palette.U32(have == total ? Palette.Accent : Palette.Text), count);
+        ImGui.SetCursorScreenPos(new Vector2(start.X + 174 * s, start.Y + (h - 6 * s) / 2));
+        Ui.Bar("##bookbar" + job, total == 0 ? 0 : have / (float)total, have == total ? Palette.Accent : color, MathF.Min(260 * s, width - 324 * s));
+        if (canOpen)
+        {
+            var onOrder = toAdd.Count == 0;
+            var hint = isOpen ? "hide missing" : onOrder ? $"{missing.Count} missing, on the order" : $"{missing.Count} missing";
+            using (Ui.F.Small.Push())
+            {
+                var hw = ImGui.CalcTextSize(hint).X;
+                var hintColor = hovered ? Palette.Text : onOrder && !isOpen ? Palette.Accent : Palette.TextMuted;
+                dl.AddText(new Vector2(start.X + width - hw - 10 * s, start.Y + (h - ImGui.GetTextLineHeight()) / 2), Palette.U32(hintColor), hint);
+            }
+        }
+        if (toAdd.Count > 0)
+        {
+            ImGui.SetCursorScreenPos(new Vector2(start.X + fullWidth - AddButton * s, start.Y + (h - AddButton * s) / 2));
+            var what = section == "master" ? (toAdd.Count == 1 ? "master book" : "master books") : (toAdd.Count == 1 ? "folklore tome" : "folklore tomes");
+            if (Ui.IconButton("##addbooks" + job, FontAwesomeIcon.Plus,
+                    $"Put the {toAdd.Count} missing {ClassJobs.Abbreviation(job)} {what} on the order: the run earns the scrips, buys them and reads them.",
+                    Ui.Kind.Ghost, AddButton))
+                AddBooks(toAdd, section);
+        }
+        ImGui.SetCursorScreenPos(new Vector2(start.X, start.Y + h + 2 * s));
+        if (isOpen && canOpen)
+        {
+            ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 88 * s);
+            Ui.Wrapped(string.Join(", ", missing.Select(b => ordered.Contains(b.ItemId) ? b.Name + " (on the order)" : b.Name)), Palette.TextMuted, width - 80 * s);
+            ImGui.Dummy(new Vector2(0, 2 * s));
+        }
+    }
+
+    // ------------------------------------------------------------------ food and medicine
+
+    private int[]? ConsumableBonus(Discipline d, int[] stats)
+    {
+        var catalog = Plans.Catalog;
+        if (catalog == null || stats.Length < 3) return null;
+        var (food, medicine) = Config.Consumables.For(d);
+        var total = new int[3];
+        foreach (var choice in new[] { food, medicine })
+        {
+            if (catalog.Consumable(choice.ItemId) is not { } c) continue;
+            var b = c.Bonus(stats, choice.Hq);
+            for (var i = 0; i < 3; i++) total[i] += b[i];
+        }
+        return total.Any(v => v > 0) ? total : null;
+    }
+
+    private void ConsumableRow(Discipline d)
+    {
+        var s = Ui.S;
+        var (food, medicine) = Config.Consumables.For(d);
+        ImGui.SetCursorPosY(ImGui.GetCursorPosY() - 2 * s);
+        Picker("##food" + d, "Food", ConsumableKind.Food, d, food);
+        ImGui.SameLine(0, 16 * s);
+        Picker("##med" + d, "Medicine", ConsumableKind.Medicine, d, medicine);
+        ImGui.Dummy(new Vector2(0, 2 * s));
+    }
+
+    private readonly Dictionary<string, List<ConsumableInfo>> pickerOptions = new();
+    private readonly Dictionary<string, List<DropdownItem>> pickerItems = new();
+
+    /// <summary>A field showing the current choice; it opens a searchable list of matching consumables.</summary>
+    private void Picker(string id, string label, ConsumableKind kind, Discipline d, ConsumableChoice choice)
+    {
+        var s = Ui.S;
+        var catalog = Plans.Catalog;
+        if (catalog == null) return;
+        var current = catalog.Consumable(choice.ItemId);
+        if (Ui.DropdownField(id, current?.Name, "None", prefix: label, gameIcon: current?.Icon ?? 0, hq: choice.Hq && current is { CanBeHq: true }))
+        {
+            var options = catalog.Consumables.Where(c => c.Kind == kind && c.Discipline == d).ToList();
+            var items = new List<DropdownItem> { new("None", Sub: "No " + label.ToLowerInvariant()) };
+            var best = Ranked(kind, d).Select(r => r.C.ItemId).ToList();
+            foreach (var c in options)
+            {
+                var owned = Plans.Owned.GetValueOrDefault(c.ItemId);
+                // The three that add the most at your stats wear a gold, silver or bronze pill (word and medal, not just colour).
+                (string, Vector4, FontAwesomeIcon)? pill = best.IndexOf(c.ItemId) switch
+                {
+                    0 => ("Best", Palette.Gold, FontAwesomeIcon.Medal),
+                    1 => ("2nd best", Palette.Silver, FontAwesomeIcon.Medal),
+                    2 => ("3rd best", Palette.Bronze, FontAwesomeIcon.Medal),
+                    _ => null,
+                };
+                items.Add(new DropdownItem(c.Name, Sub: Describe(c, choice.Hq, d), Badge: owned > 0 ? $"{owned} in your bags" : null,
+                    GameIcon: c.Icon, Hq: choice.Hq && c.CanBeHq, Pill: pill,
+                    Tooltip: pill == null ? null : $"{pill.Value.Item1} at your stats: ranked by what it adds, {ClassJobs.StatName(d, 2)} counting double."));
+            }
+            pickerOptions[id] = options;
+            pickerItems[id] = items;
+        }
+        Ui.Tooltip((current == null
+            ? $"No {label.ToLowerInvariant()} is used."
+            : $"Picked: {current.Name}: {Describe(current, choice.Hq, d)}.") + BestText(kind, d));
+
+        if (current is { CanBeHq: true })
+        {
+            ImGui.SameLine(0, 8 * s);
+            ImGui.SetCursorPosY(ImGui.GetCursorPosY() + 2 * s);
+            if (Ui.ToggleChip(id + "hq", "HQ", Palette.Accent, choice.Hq)) { choice.Hq = !choice.Hq; Config.Save(); }
+            Ui.Tooltip("Use the high-quality version, which adds more.");
+        }
+
+        var listed = pickerOptions.GetValueOrDefault(id);
+        var at = listed?.FindIndex(c => c.ItemId == choice.ItemId) ?? -1;
+        var selected = choice.ItemId == 0 ? 0 : at >= 0 ? at + 1 : -1;
+        var pick = Ui.DropdownList(id, pickerItems.GetValueOrDefault(id), selected, "Nothing of this kind in the game data.", 460 * s);
+        if (pick == 0) { choice.ItemId = 0; Config.Save(); }
+        else if (pick > 0 && listed != null) { choice.ItemId = listed[pick - 1].ItemId; Config.Save(); }
+    }
+
+    /// <summary>
+    /// The three foods (or medicines) that add the most at the strongest crafter's (or gatherer's) gearset stats, HQ where
+    /// they come HQ: the primary and secondary stats as they are, CP (or GP) counting double, as it's what runs out first.
+    /// </summary>
+    private List<(ConsumableInfo C, int[] Bonus, int[] Stats)> Ranked(ConsumableKind kind, Discipline d)
+    {
+        var catalog = Plans.Catalog;
+        var jobs = Plans.Profile?.Jobs.Where(j => d == Discipline.Hand ? ClassJobs.IsCrafter(j.ClassJobId) : !ClassJobs.IsCrafter(j.ClassJobId) && j.ClassJobId is >= 16 and <= 18)
+            .Where(j => j.Stats.Length >= 3 && j.Stats[0] > 0).ToList();
+        if (catalog == null || jobs is not { Count: > 0 }) return new();
+        var stats = jobs.MaxBy(j => j.Stats[0] + j.Stats[1] + j.Stats[2])!.Stats;
+        return catalog.Consumables.Where(c => c.Kind == kind && c.Discipline == d)
+            .Select(c => (C: c, Bonus: c.Bonus(stats, true), Stats: stats))
+            .OrderByDescending(r => r.Bonus[0] + r.Bonus[1] + 2 * r.Bonus[2])
+            .ThenByDescending(r => r.C.ItemLevel)
+            .Take(3).ToList();
+    }
+
+    /// <summary>"Best at your stats: 1. …, 2. …, 3. …" for the picker's tooltip.</summary>
+    private string BestText(ConsumableKind kind, Discipline d)
+    {
+        var ranked = Ranked(kind, d);
+        var nl = Environment.NewLine;
+        if (ranked.Count == 0) return nl + nl + "Check your character to see which add the most at your stats.";
+        var stats = ranked[0].Stats;
+        var lines = ranked.Select((r, i) =>
+        {
+            var gains = Enumerable.Range(0, 3).Where(k => r.Bonus[k] > 0).Select(k => $"{ClassJobs.StatName(d, k)} +{r.Bonus[k]}");
+            return $"{i + 1}. {r.C.Name}{(r.C.CanBeHq ? " (HQ)" : "")}: {string.Join(", ", gains)}";
+        });
+        var points = ClassJobs.StatName(d, 2);
+        return nl + nl + $"Best at your stats ({ClassJobs.StatName(d, 0)} {stats[0]:N0}, {ClassJobs.StatName(d, 1)} {stats[1]:N0}, {points} {stats[2]:N0}):"
+               + nl + string.Join(nl, lines)
+               + nl + nl + $"Ranked by what each adds at those stats, {points} counting double (it's what runs out first).";
+    }
+
+    private static string Describe(ConsumableInfo c, bool hq, Discipline d)
+    {
+        var useHq = hq && c.CanBeHq;
+        var parts = c.Params.Select(p =>
+        {
+            var value = useHq ? p.ValueHq : p.Value;
+            var max = useHq ? p.MaxHq : p.Max;
+            var stat = ClassJobs.StatName(d, p.StatIndex);
+            return p.Relative ? $"{stat} +{value}% (max {max})" : $"{stat} +{value}";
+        });
+        return string.Join(", ", parts) + (useHq ? ", HQ" : "");
+    }
+
+    private static string Ago(DateTime utc)
+    {
+        var span = DateTime.UtcNow - utc;
+        if (span.TotalMinutes < 1) return "just now";
+        if (span.TotalHours < 1) return $"{(int)span.TotalMinutes} min ago";
+        if (span.TotalDays < 1) return $"{(int)span.TotalHours} h ago";
+        return utc.ToLocalTime().ToString("d MMM, HH:mm");
+    }
+}

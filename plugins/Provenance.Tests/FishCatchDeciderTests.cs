@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
-using Provenance.Core.Fishing;
-using Provenance.Core.Gathering;
+using Provenance.Core.Logic.Fishing;
+using Provenance.Core.Logic.Gathering;
 using Xunit;
 using static Provenance.Tests.FishCases;
 

@@ -395,7 +395,7 @@ internal sealed class TribeData
                 var id = r.Ingredient[i].RowId;
                 var amount = r.AmountIngredient[i];
                 if (id == 0 || amount == 0) continue;
-                if (Core.Catalog.Items.IsCrystal(id)) crystals.Add((id, amount));
+                if (Core.Logic.Catalog.Items.IsCrystal(id)) crystals.Add((id, amount));
                 else if (materials == 0) materials = id;
             }
             canHq |= r.CanHq;

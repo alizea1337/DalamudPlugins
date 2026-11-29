@@ -1,9 +1,9 @@
 using System;
 using System.Collections.Generic;
 using Dalamud.Configuration;
-using Provenance.Core.Appearance;
-using Provenance.Core.Character;
-using Provenance.Core.Orders;
+using Provenance.Core.Logic.Appearance;
+using Provenance.Core.Logic.Character;
+using Provenance.Core.Logic.Orders;
 
 namespace Provenance;
 
@@ -24,7 +24,7 @@ public sealed class Configuration : IPluginConfiguration
     /// <summary>The Cosmic Exploration loop: planet, classes, goal, extras, shopping list, and what runs of each mission came to.</summary>
     public CosmicSettings Cosmic { get; set; } = new();
     /// <summary>Spots saved for NPCs with /provenance landing: trips to those NPCs end there.</summary>
-    public List<Core.Run.SavedLanding> Landings { get; set; } = new();
+    public List<Core.Logic.Run.SavedLanding> Landings { get; set; } = new();
     public DeliverySettings Deliveries { get; set; } = new();
     /// <summary>Allied societies (the Tribes page): the day's goal, which societies, and how.</summary>
     public TribeSettings Tribes { get; set; } = new();
@@ -39,11 +39,11 @@ public sealed class Configuration : IPluginConfiguration
     public CraftingSpotSettings CraftingSpot { get; set; } = new();
     public SecuritySettings Security { get; set; } = new();
     /// <summary>Timing figures for estimates, adjusted by every run.</summary>
-    public Core.Estimating.Timings Timings { get; set; } = new();
+    public Core.Logic.Estimating.Timings Timings { get; set; } = new();
     /// <summary>Last "Check character" result per character (content id).</summary>
     public Dictionary<ulong, CharacterProfile> Characters { get; set; } = new();
     /// <summary>Remembered retainer inventories per character (content id), then per retainer.</summary>
-    public Dictionary<ulong, Dictionary<ulong, Data.RetainerStock>> Retainers { get; set; } = new();
+    public Dictionary<ulong, Dictionary<ulong, Core.Data.RetainerStock>> Retainers { get; set; } = new();
 
     public void Save() => Services.PluginInterface.SavePluginConfig(this);
 
@@ -58,7 +58,7 @@ public sealed class Configuration : IPluginConfiguration
         c.Import ??= new();
         c.Browse ??= new();
         // "Quests & other" is no longer a filter; a saved pick of it would hide everything.
-        c.Browse.PlaceMask &= (int)(Core.Catalog.Place.OpenWorld | Core.Catalog.Place.Diadem | Core.Catalog.Place.CosmicExploration | Core.Catalog.Place.OceanFishing);
+        c.Browse.PlaceMask &= (int)(Core.Logic.Catalog.Place.OpenWorld | Core.Logic.Catalog.Place.Diadem | Core.Logic.Catalog.Place.CosmicExploration | Core.Logic.Catalog.Place.OceanFishing);
         c.Window ??= new();
         if (c.Window.TextScale <= 0) c.Window.TextScale = c.Window.Scale;
         c.Window.Colors ??= new();
@@ -129,7 +129,7 @@ public sealed class BrowseSettings
 {
     /// <summary>Bit per crafter (Carpenter = bit 0). 0 shows every job.</summary>
     public int JobMask { get; set; } = 0;
-    /// <summary>Bits of <see cref="Core.Catalog.Place"/>: the open world, the Diadem and so on. 0 shows everything.</summary>
+    /// <summary>Bits of <see cref="Core.Logic.Catalog.Place"/>: the open world, the Diadem and so on. 0 shows everything.</summary>
     public int PlaceMask { get; set; } = 0;
     public int MinLevel { get; set; } = 1;
     public int MaxLevel { get; set; } = 100;

@@ -18,7 +18,7 @@ using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using Lumina.Excel.Sheets;
-using Provenance.Integrations;
+using Provenance.Core.Game;
 using Provenance.Modules.Deliveries.Game;
 using Provenance.Modules.Tribes.Data;
 using Provenance.Modules.Tribes.Logic;
@@ -436,7 +436,7 @@ internal static unsafe class QuestSteps
             Flying = Services.Condition[ConditionFlag.InFlight],
             Busy = occupied,
             InCombat = inCombat,
-            Fighter = Combat.BasicCombo.For(player.ClassJob.RowId) != null,
+            Fighter = Core.Workers.Combat.BasicCombo.For(player.ClassJob.RowId) != null,
             Hp = player.MaxHp > 0 ? (int)(player.CurrentHp * 100 / player.MaxHp) : 100,
             ScriptRead = read,
             Remembered = remembered,

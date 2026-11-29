@@ -3,7 +3,7 @@ using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Enums;
 using ECommons.Automation;
 using Lumina.Excel;
-using Provenance.Integrations;
+using Provenance.Core.Game;
 using Provenance.Modules.Cosmic.Data;
 using Provenance.Modules.Cosmic.Logic;
 

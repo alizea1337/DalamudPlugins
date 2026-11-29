@@ -1,6 +1,6 @@
 using System;
-using Provenance.Core.Fishing;
-using Provenance.Core.Timing;
+using Provenance.Core.Logic.Fishing;
+using Provenance.Core.Logic.Timing;
 using Xunit;
 
 namespace Provenance.Tests;

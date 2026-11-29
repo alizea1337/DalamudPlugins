@@ -4,7 +4,7 @@ using System.Linq;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.UI;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
-using Provenance.Integrations;
+using Provenance.Core.Game;
 using Provenance.Modules.Deliveries.Data;
 using Provenance.Modules.Deliveries.Logic;
 

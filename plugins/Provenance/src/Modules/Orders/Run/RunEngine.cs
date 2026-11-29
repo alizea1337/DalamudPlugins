@@ -7,14 +7,14 @@ using Dalamud.Interface.ImGuiNotification;
 using ECommons;
 using ECommons.UIHelpers.AddonMasterImplementations;
 using FFXIVClientStructs.FFXIV.Component.GUI;
-using Provenance.Core.Catalog;
-using Provenance.Core.Estimating;
-using Provenance.Core.Planning;
-using Provenance.Core.Run;
-using Provenance.Data;
-using Provenance.Integrations;
+using Provenance.Core.Data;
+using Provenance.Core.Game;
+using Provenance.Core.Logic.Catalog;
+using Provenance.Core.Logic.Estimating;
+using Provenance.Core.Logic.Planning;
+using Provenance.Core.Logic.Run;
+using Provenance.Core.Workers;
 using Provenance.Modules.Orders.Logic;
-using Provenance.Run;
 
 namespace Provenance.Modules.Orders.Run;
 
@@ -66,7 +66,7 @@ internal sealed class RunEngine : IDisposable, IActivity
 
     /// <summary>Gil a vendor stop may still spend under the Security tab's limit; null when there's no limit.</summary>
     private long? GilLeft => plugin.Config.Security.MaxGilPerRun <= 0 ? null
-        : Math.Max(0, plugin.Config.Security.MaxGilPerRun - (startGil - Integrations.GameState.BagCount(1)));
+        : Math.Max(0, plugin.Config.Security.MaxGilPerRun - (startGil - Core.Game.GameState.BagCount(1)));
 
     /// <summary>A line in the run log from outside the run (the security checks), through <see cref="ActivityHost.Note"/>.</summary>
     void IActivity.Note(string text) => Add(text, true);
@@ -241,7 +241,7 @@ internal sealed class RunEngine : IDisposable, IActivity
     private Dictionary<uint, int> bagsAtStart = new();
 
     /// <param name="angler">The plugin's rod-fishing session runner, for the run's fisher.</param>
-    public RunEngine(Plugin plugin, Integrations.Fishing.Angler angler)
+    public RunEngine(Plugin plugin, Core.Game.Fishing.Angler angler)
     {
         this.plugin = plugin;
         Crafter = new Crafter(plugin, Add);
@@ -252,8 +252,8 @@ internal sealed class RunEngine : IDisposable, IActivity
         TurnIn = new Appraiser(plugin, Add);
         Hunt = new Hunter(plugin, Add);
         Home = new Homecoming(plugin, Add);
-        Gather = new Provenance.Run.Gathering.Gatherer(plugin, Add);
-        Fish = new Provenance.Run.Fishing.Fisher(plugin, Add, () => GilLeft, angler);
+        Gather = new Core.Workers.Gathering.Gatherer(plugin, Add);
+        Fish = new Core.Workers.Fishing.Fisher(plugin, Add, () => GilLeft, angler);
         cleanup = new ExtrasCleanup(Add, id => plugin.Plans.Catalog?.ItemName(id) ?? "item " + id);
     }
 
@@ -272,9 +272,9 @@ internal sealed class RunEngine : IDisposable, IActivity
     public Homecoming Home { get; }
 
     /// <summary>Provenance's own gatherer (nodes, the gathering window, collectables, upkeep).</summary>
-    public Provenance.Run.Gathering.Gatherer Gather { get; }
+    public Core.Workers.Gathering.Gatherer Gather { get; }
     /// <summary>Provenance's own fishing (rod fishing and spearfishing) for the fish targets of the gathering stage.</summary>
-    public Provenance.Run.Fishing.Fisher Fish { get; }
+    public Core.Workers.Fishing.Fisher Fish { get; }
 
     /// <summary>
     /// Collectables the order or the scrip earning needs: never aetherially reduced. Every ordered
@@ -464,9 +464,9 @@ internal sealed class RunEngine : IDisposable, IActivity
         spotTried = false;
         spotBetween = false;
         spotWaitSaid = false;
-        startGil = Integrations.GameState.BagCount(1);
-        Integrations.Travel.AdvancedUnstuck = plugin.Config.Security.AdvancedUnstuck;
-        Integrations.Travel.StuckAfter = TimeSpan.FromSeconds(Math.Clamp(plugin.Config.Security.StuckSeconds, 3, 30));
+        startGil = Core.Game.GameState.BagCount(1);
+        Core.Game.Travel.AdvancedUnstuck = plugin.Config.Security.AdvancedUnstuck;
+        Core.Game.Travel.StuckAfter = TimeSpan.FromSeconds(Math.Clamp(plugin.Config.Security.StuckSeconds, 3, 30));
         scripPhase = plugin.Plans.ScripTasks.Count > 0;
         bookStop = false;
         if (scripPhase && ScripBuysNow() > 0)
@@ -657,14 +657,14 @@ internal sealed class RunEngine : IDisposable, IActivity
         var catalog = plugin.Plans.Catalog!;
         var job = plugin.Config.Combat.ClassJob;
         if (job == 0) return huntResult = "This order has monster drops; pick a combat job in Settings.";
-        if (Combat.BasicCombo.For(job) == null) return huntResult = "Provenance has no combo for the combat job picked in Settings.";
-        if (GameState.BestGearset(job) < 0) return huntResult = $"No gearset saved for {Core.Character.ClassJobs.Abbreviation(job)}, the combat job picked in Settings.";
+        if (Core.Workers.Combat.BasicCombo.For(job) == null) return huntResult = "Provenance has no combo for the combat job picked in Settings.";
+        if (GameState.BestGearset(job) < 0) return huntResult = $"No gearset saved for {Core.Logic.Character.ClassJobs.Abbreviation(job)}, the combat job picked in Settings.";
         if (!Vnav.Available) return huntResult = "vnavmesh isn't loaded; it walks to the monsters.";
         var noMobs = drops.FirstOrDefault(l => catalog.Mobs.For(l.ItemId).Count == 0);
         if (noMobs != null) return huntResult = $"Provenance doesn't know where monsters that drop {catalog.ItemName(noMobs.ItemId)} spawn; get it yourself.";
         HuntOrders(out var noSpot);
         if (noSpot is { } item)
-            return huntResult = $"The monsters that drop {catalog.ItemName(item)} are too strong for your {Core.Character.ClassJobs.Abbreviation(job)} or in zones you can't teleport to yet.";
+            return huntResult = $"The monsters that drop {catalog.ItemName(item)} are too strong for your {Core.Logic.Character.ClassJobs.Abbreviation(job)} or in zones you can't teleport to yet.";
         return null;
     }
 
@@ -676,7 +676,7 @@ internal sealed class RunEngine : IDisposable, IActivity
         Stage = RunStage.Hunt;
         Headline = "Farming monster drops";
         Hunt.Begin(orders, plugin.Config.Combat.ClassJob);
-        Add($"Farming {string.Join(", ", orders.Select(o => $"{o.Amount}× {plugin.Plans.Catalog!.ItemName(o.ItemId)}"))} as {Core.Character.ClassJobs.Abbreviation(plugin.Config.Combat.ClassJob)}.", false);
+        Add($"Farming {string.Join(", ", orders.Select(o => $"{o.Amount}× {plugin.Plans.Catalog!.ItemName(o.ItemId)}"))} as {Core.Logic.Character.ClassJobs.Abbreviation(plugin.Config.Combat.ClassJob)}.", false);
     }
 
     private void StartGatherOrCraft()
@@ -1384,7 +1384,7 @@ internal sealed class RunEngine : IDisposable, IActivity
                 Detail = "The order's amount is in; closing the aetherial reduction.";
                 return;
             }
-            Provenance.Run.Gathering.Upkeep.CloseReductionWindows();
+            Core.Workers.Gathering.Upkeep.CloseReductionWindows();
             // The fisher's by-catch tally is read before it stops.
             var byCatch = fishBegun ? ByCatchToDiscard().ToList() : new List<(uint, int)>();
             Gather.Pause();
@@ -1596,7 +1596,7 @@ internal sealed class RunEngine : IDisposable, IActivity
         {
             var name = catalog.ItemName(tripItem);
             // The node's own window: other windows (fish) don't end this trip early.
-            if (Core.Timing.Eorzea.UntilOpen(spot.Mask, DateTimeOffset.UtcNow) is not { } left || left <= TripCutoff
+            if (Core.Logic.Timing.Eorzea.UntilOpen(spot.Mask, DateTimeOffset.UtcNow) is not { } left || left <= TripCutoff
                 || worker != Worker.Land || Fish.HasWorkNow)
             {
                 EndNodeTrip();
@@ -1651,7 +1651,7 @@ internal sealed class RunEngine : IDisposable, IActivity
         foreach (var t in workTargets.Where(t => Timed(t) && WorkLeft(t) > 0 && !Gather.Unreachable.Contains(t.ItemId)))
             foreach (var s in catalog.TimedSpots(t.ItemId))
             {
-                if (tripFailed.Contains(s) || Core.Timing.Eorzea.UntilOpen(s.Mask, now) is not { } wait) continue;
+                if (tripFailed.Contains(s) || Core.Logic.Timing.Eorzea.UntilOpen(s.Mask, now) is not { } wait) continue;
                 if (wait > bestWait || (wait == bestWait && s.TerritoryId != Services.ClientState.TerritoryType)) continue;
                 if (!(reach.TryGetValue(s.TerritoryId, out var ok) ? ok : reach[s.TerritoryId] = Teleporter.CanReach(s.TerritoryId))) continue;
                 best = (t.ItemId, s, wait);
@@ -1818,12 +1818,12 @@ internal sealed class RunEngine : IDisposable, IActivity
         var p = Services.Objects.LocalPlayer;
         var maxGp = gatherer && p != null ? (int)p.MaxGp
             : new uint[] { 16, 17 }.Max(j => plugin.Plans.Profile?.Job(j) is { Stats.Length: >= 3 } js ? js.Stats[2] : 0);
-        if (maxGp <= 0) maxGp = Core.Gathering.CollectableRotation.FullRotationGp;
+        if (maxGp <= 0) maxGp = Core.Logic.Gathering.CollectableRotation.FullRotationGp;
         // A collectable node open right now counts as a normal visit, from the GP it was opened with.
         var gp = Gather.VisitStartGp is { } opened ? (int)opened : gatherer && p != null ? (int)p.CurrentGp : maxGp;
-        var cordials = Settings.UseCordials ? Cordials.InBags() : new List<Core.Gathering.Cordial>();
+        var cordials = Settings.UseCordials ? Cordials.InBags() : new List<Core.Logic.Gathering.Cordial>();
         var readyIn = Settings.UseCordials ? Cordials.SecondsUntilReady() : 0;
-        return Core.Gathering.GpBudget.Simulate(visits, gp, maxGp, cordials, (int)t.GpPerCollectableVisit, t.SecondsPerCollectableVisit,
+        return Core.Logic.Gathering.GpBudget.Simulate(visits, gp, maxGp, cordials, (int)t.GpPerCollectableVisit, t.SecondsPerCollectableVisit,
             t.SecondsInCollectableNode, readyIn).Wait;
     }
 
@@ -1930,7 +1930,7 @@ internal sealed class RunEngine : IDisposable, IActivity
             if (t.Supply == Supply.Fish || WorkLeft(t) <= 0 || Gather.Unreachable.Contains(t.ItemId)) continue;
             if (!Timed(t)) return true;
             var mask = catalog.TimedMask(t.ItemId);
-            if (mask == 0 || Core.Timing.Eorzea.UntilOpen(mask, now) is { } w && w <= lead) return true;
+            if (mask == 0 || Core.Logic.Timing.Eorzea.UntilOpen(mask, now) is { } w && w <= lead) return true;
         }
         return false;
     }
@@ -1945,7 +1945,7 @@ internal sealed class RunEngine : IDisposable, IActivity
         var now = DateTimeOffset.UtcNow;
         TimeSpan? best = null;
         foreach (var t in workTargets.Where(t => Timed(t) && WorkLeft(t) > 0 && !Gather.Unreachable.Contains(t.ItemId)))
-            if (catalog.TimedMask(t.ItemId) is var mask and not 0 && Core.Timing.Eorzea.UntilOpen(mask, now) is { } w
+            if (catalog.TimedMask(t.ItemId) is var mask and not 0 && Core.Logic.Timing.Eorzea.UntilOpen(mask, now) is { } w
                 && (!closed || w > TimeSpan.Zero) && (best == null || w < best))
                 best = w;
         return best;
@@ -1974,7 +1974,7 @@ internal sealed class RunEngine : IDisposable, IActivity
     /// <summary>
     /// How early the fisher takes over for a fish with a window: its own lead (the minutes to be at the spot
     /// before it opens, and catching the fish for Fisher's Intuition first, as early as the angler starts on them;
-    /// <see cref="Provenance.Run.Fishing.Fisher.LeadFor"/>) and the trip there.
+    /// <see cref="Core.Workers.Fishing.Fisher.LeadFor"/>) and the trip there.
     /// </summary>
     private TimeSpan FishLead(uint itemId) => Fish.LeadFor(itemId) + FishTrip;
 
@@ -2250,7 +2250,7 @@ internal sealed class RunEngine : IDisposable, IActivity
 
     /// <summary>
     /// Timed nodes, and fish that only bite at some hours or in some weather: their own, their mooch chain's, or a
-    /// predator's (<see cref="Provenance.Run.Fishing.Fisher.Windowed"/>; "Also from timed nodes and rare fish").
+    /// predator's (<see cref="Core.Workers.Fishing.Fisher.Windowed"/>; "Also from timed nodes and rare fish").
     /// </summary>
     private bool Windowed(GatherTarget t)
         => t.Supply == Supply.GatherTimed || (t.Supply == Supply.Fish && Fish.Windowed(t.ItemId));
@@ -2297,7 +2297,7 @@ internal sealed class RunEngine : IDisposable, IActivity
             var waiting = GameState.Collectables(id).Count;
             if (catalog.Sources(id).Has(Obtain.Fish))
             {
-                var spot = catalog.Gather.Fish(id)?.Spots.Select(catalog.Gather.Spot).OfType<Core.Fishing.FishingSpotInfo>().FirstOrDefault();
+                var spot = catalog.Gather.Fish(id)?.Spots.Select(catalog.Gather.Spot).OfType<Core.Logic.Fishing.FishingSpotInfo>().FirstOrDefault();
                 var zone = spot != null ? FishAccess.Zone(spot.TerritoryId) : "";
                 if (Fish.Unreachable.Contains(id)) { list.Add(new ReductionSource(id, FishAccess.Fisher, zone, "the fisher can't get it (see the log)", true, waiting)); continue; }
                 var wait = fishWaits.TryGetValue(id, out var w) ? w : Fish.WaitFor(id);
@@ -2317,7 +2317,7 @@ internal sealed class RunEngine : IDisposable, IActivity
             if (Gather.Unreachable.Contains(id)) { list.Add(new ReductionSource(id, job, where, "no node the run can reach (see the log)", true, waiting)); continue; }
             var mask = catalog.TimedMask(id);
             if (mask == 0 || catalog.Sources(id).Has(Obtain.Gather)) { list.Add(new ReductionSource(id, job, where, "regular nodes", false, waiting)); continue; }
-            var opens = Core.Timing.Eorzea.UntilOpen(mask, now);
+            var opens = Core.Logic.Timing.Eorzea.UntilOpen(mask, now);
             var text = opens is not { } o ? "never up" : o <= TimeSpan.Zero ? "node up now" : $"node opens in {Short(o)}";
             list.Add(new ReductionSource(id, job, where, $"{text} ({Hours(mask)} ET)", opens == null, waiting));
         }
@@ -2351,7 +2351,7 @@ internal sealed class RunEngine : IDisposable, IActivity
         {
             var parts = SourcesOf(t).Select(src =>
             {
-                var job = Core.Character.ClassJobs.Abbreviation(src.ClassJobId);
+                var job = Core.Logic.Character.ClassJobs.Abbreviation(src.ClassJobId);
                 var where = src.Zone.Length > 0 ? ", " + src.Zone : "";
                 var mask = plugin.Plans.Catalog!.TimedMask(src.ItemId);
                 var how = src.ClassJobId == FishAccess.Fisher ? "fished"

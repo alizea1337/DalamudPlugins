@@ -1,6 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
-using Provenance.Core.Catalog;
+using Provenance.Core.Logic.Catalog;
 
 namespace Provenance.Tests;
 

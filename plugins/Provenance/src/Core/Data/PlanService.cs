@@ -1,0 +1,943 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Net.Http;
+using System.Threading;
+using System.Threading.Tasks;
+using Dalamud.Game.ClientState.Conditions;
+using Lumina.Excel.Sheets;
+using Provenance.Core.Game;
+using Provenance.Core.Logic.Catalog;
+using Provenance.Core.Logic.Character;
+using Provenance.Core.Logic.Crafting;
+using Provenance.Core.Logic.Estimating;
+using Provenance.Core.Logic.Fishing;
+using Provenance.Core.Logic.Planning;
+
+namespace Provenance.Core.Data;
+
+/// <summary>
+/// What a run faces fishing one item, as of <see cref="At"/>: whether this character can at all
+/// (<see cref="Blocker"/>), the spots it would fish at, and when the fish can be caught there.
+/// </summary>
+/// <param name="Blocker">Why this character can't fish it (level, reach, actions, no bait known), or null.</param>
+/// <param name="Spots">
+/// The spots a run can use, lowest level first; when there are none, the open-world spots the fish lives at
+/// (so its window can still be shown).
+/// </param>
+/// <param name="Times">
+/// When it can be caught from <see cref="At"/> on, over those spots (<see cref="FishSchedule.Times"/>): its own window
+/// narrowed by its mooch chain's, and the windows of the fish caught first for Fisher's Intuition there.
+/// </param>
+internal sealed record FishOutlook(FishInfo Fish, string? Blocker, IReadOnlyList<FishingSpotInfo> Spots, CatchTimes Times, DateTimeOffset At)
+{
+    /// <summary>When it can be caught, over those spots: null when it bites any time, empty when not within the forecast.</summary>
+    public IReadOnlyList<(DateTimeOffset Start, DateTimeOffset End)>? Windows => Times.Windows;
+
+    /// <summary>It only bites at some hours or in some weather: its own, or those of a link of its mooch chain.</summary>
+    public bool Restricted => Times.Restricted;
+
+    /// <summary>Time until it can be caught: zero when it bites now (or any time), null when not within the forecast.</summary>
+    public TimeSpan? OpensIn(DateTimeOffset now) => FishSchedule.OpensIn(Windows, now);
+
+    /// <summary>Time left in the window it bites in now: zero when closed, <see cref="TimeSpan.MaxValue"/> for fish that always bite.</summary>
+    public TimeSpan OpenFor(DateTimeOffset now) => FishSchedule.OpenFor(Windows, now);
+}
+
+/// <summary>When a fish bites, in words (<see cref="PlanService.Rule"/>), and what that rule keeps to.</summary>
+/// <param name="Text">"18:00–06:00 ET in Fog or Rain after Clear Skies"; "" for a fish that bites any time.</param>
+/// <param name="Hours">It keeps Eorzea hours.</param>
+/// <param name="Weather">It keeps a weather (the one now, or the one before).</param>
+/// <param name="From">The links of the mooch chain whose hours or weather it names, the fish having none of its own.</param>
+internal sealed record BiteRuleText(string Text, bool Hours, bool Weather, IReadOnlyList<FishInfo> From);
+
+/// <summary>
+/// Owns the catalog (built in the background at load), the owned-item snapshot and the current plan.
+/// The plan is rebuilt when the order, the settings or the bags change. Fish in the plan come with their
+/// bait (<see cref="BaitPerCatch"/>) and an <see cref="Outlook"/>: where this character can fish them and when they bite.
+/// </summary>
+internal sealed class PlanService : IDisposable
+{
+    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(15) };
+
+    private readonly Func<Configuration> config;
+    private readonly Raphael raphael;
+    private DateTime nextEstimate = DateTime.MinValue;
+    private readonly Task<GameCatalog> loading;
+    private Dictionary<uint, int> owned = new();
+    /// <summary>The high-quality part of <see cref="owned"/> (bags and saddlebag).</summary>
+    private Dictionary<uint, int> ownedHq = new();
+    private DateTime nextStockCheck = DateTime.MinValue;
+    private DateTime nextRebuild = DateTime.MinValue;
+    private bool dirty = true;
+
+    public PlanService(Func<Configuration> config, Raphael raphael)
+    {
+        this.config = config;
+        this.raphael = raphael;
+        loading = Task.Run(GameCatalog.Build);
+        Services.ClientState.ClassJobChanged += OnClassJobChanged;
+        Services.ClientState.LevelChanged += OnLevelChanged;
+        Services.ClientState.Login += OnLogin;
+        // Loaded or updated while already logged in: no login comes, so look shortly.
+        if (Services.ClientState.IsLoggedIn) autoCheckAt = DateTime.UtcNow.AddSeconds(5);
+    }
+
+    /// <summary>When to check the character by itself: shortly after a job change, a level-up or a login.</summary>
+    private DateTime? autoCheckAt;
+
+    // Only the job being played can be measured exactly, so a job change is the moment to look. The new
+    // gearset's stats need a moment to settle first.
+    private void OnClassJobChanged(uint classJobId) => autoCheckAt = DateTime.UtcNow.AddSeconds(2.5);
+    private void OnLevelChanged(uint classJobId, uint level) => autoCheckAt = DateTime.UtcNow.AddSeconds(2.5);
+    private void OnLogin() => autoCheckAt = DateTime.UtcNow.AddSeconds(5);
+
+    /// <summary>The automatic check, quietly; it waits while crafting, gathering, fishing or between areas.</summary>
+    private void AutoCheck()
+    {
+        var c = Services.Condition;
+        if (!Services.ClientState.IsLoggedIn || Services.Objects.LocalPlayer == null
+            || c[ConditionFlag.BetweenAreas] || c[ConditionFlag.BetweenAreas51] || c[ConditionFlag.OccupiedInCutSceneEvent]
+            || c[ConditionFlag.Crafting] || c[ConditionFlag.ExecutingCraftingAction] || c[ConditionFlag.Gathering] || c[ConditionFlag.ExecutingGatheringAction]
+            || c[ConditionFlag.Fishing])
+        {
+            autoCheckAt = DateTime.UtcNow.AddSeconds(2);
+            return;
+        }
+        // Not ready yet (the catalog still loading, the character half loaded): again in a moment.
+        autoCheckAt = CheckCharacter() == null ? DateTime.UtcNow.AddSeconds(5) : null;
+    }
+
+    public GameCatalog? Catalog => loading.IsCompletedSuccessfully ? loading.Result : null;
+    public string? LoadError => loading.IsFaulted ? loading.Exception?.GetBaseException().Message : null;
+    public Plan Plan { get; private set; } = Plan.Empty;
+    /// <summary>Collectables to make or gather for scrips before the order (empty when none are needed).</summary>
+    public Plan ScripPlan { get; private set; } = Plan.Empty;
+    /// <summary>What the scrip plan earns, per scrip.</summary>
+    public IReadOnlyList<Logic.Scrips.ScripTask> ScripTasks { get; private set; } = Array.Empty<Logic.Scrips.ScripTask>();
+
+    /// <summary>
+    /// Asked on every rebuild: true while a run is earning scrips with the current <see cref="ScripTasks"/> (its scrip
+    /// phase). Rebuilds then keep those collectables, still planned from the bags, instead of choosing again: another
+    /// pick halfway through a round would send the run to the appraiser with collectables it never made. Null: always choose.
+    /// </summary>
+    public Func<bool>? KeepScripTasks { get; set; }
+    /// <summary>A run is under way: the HQ crafts' rotations stay as they were planned (the bags, the plan and the food change as it goes).</summary>
+    public Func<bool>? RunActive { get; set; }
+    /// <summary>A run is crafting: the HQ notes stay as they were, nothing new is worked out for them.</summary>
+    public Func<bool>? RunCrafting { get; set; }
+    /// <summary>The rotation request per HQ recipe, kept while a run is under way.</summary>
+    private readonly Dictionary<uint, RaphaelRequest> hqRequests = new();
+    /// <summary>The last HQ note per recipe, kept while a run is crafting.</summary>
+    private readonly Dictionary<uint, string?> qualityNotes = new();
+    /// <summary>Scrips the scrip plan is expected to bring in, by scrip item.</summary>
+    private readonly Dictionary<uint, Logic.Scrips.ScripTask> earning = new();
+    /// <summary>
+    /// What the scrips at hand buy now (books, tomes, materials from scrip exchanges), and what the next round of
+    /// collectables earns for the rest.
+    /// </summary>
+    private Logic.Scrips.ScripBudget scripBudget = Logic.Scrips.ScripBudget.None;
+
+    /// <summary>The run buys this now: the scrips at hand pay for it (after the cheaper purchases in the plan).</summary>
+    public bool BuyNow(uint itemId) => scripBudget.BuyNow.ContainsKey(itemId);
+
+    /// <summary>How many of an item from a scrip exchange the scrips at hand pay for now.</summary>
+    public int BuyNowAmount(uint itemId) => scripBudget.BuyNow.GetValueOrDefault(itemId);
+
+    /// <summary>Books and materials still waiting (in whole or in part) for scrips from a later round of collectables.</summary>
+    public int PurchasesForLater => scripBudget.Later.Values.Sum();
+
+    /// <summary>What's bought with scrips costs more of one than the cap lets a character hold, so the run earns and buys in turns.</summary>
+    public bool SeveralScripRounds { get; private set; }
+    /// <summary>How long the order takes, refreshed every second.</summary>
+    public OrderEstimate Estimate { get; private set; } = OrderEstimate.Empty;
+    public IReadOnlyDictionary<uint, int> Owned => owned;
+    /// <summary>What the character can't do for this order yet, refreshed every second.</summary>
+    public IReadOnlyList<ReadinessIssue> Readiness { get; private set; } = Array.Empty<ReadinessIssue>();
+    public bool Ready => !Readiness.Any(i => i.Blocking);
+
+    /// <summary>Call after changing the order or any setting that affects planning.</summary>
+    public void Invalidate() => dirty = true;
+
+    /// <summary>Framework thread: refreshes the stock snapshot about once a second and rebuilds when needed.</summary>
+    public void Tick()
+    {
+        var catalog = Catalog;
+        if (catalog == null) return;
+        // A character never checked here (a second character, say) is checked by itself too.
+        if (autoCheckAt == null && Services.ClientState.IsLoggedIn && Services.PlayerState.IsLoaded && Profile == null)
+            autoCheckAt = DateTime.UtcNow.AddSeconds(5);
+        if (autoCheckAt is { } at && DateTime.UtcNow >= at) AutoCheck();
+
+        if (DateTime.UtcNow >= nextStockCheck && Services.ClientState.IsLoggedIn)
+        {
+            nextStockCheck = DateTime.UtcNow.AddSeconds(1);
+            RetainerCache.Tick(config());
+            var hq = new Dictionary<uint, int>();
+            var snapshot = Stock.Snapshot(config(), hq);
+            if (!SameCounts(snapshot, owned) || !SameCounts(hq, ownedHq))
+            {
+                owned = snapshot;
+                ownedHq = hq;
+                dirty = true;
+            }
+        }
+
+        // Levels and books change without touching the bags; rebuild now and then to pick them up.
+        if (DateTime.UtcNow >= nextRebuild) dirty = true;
+        // Where bait no gil vendor sells is exchanged instead: once known, the plan's reasons can name it.
+        if (baitExchanges is { IsCompleted: true } && !baitExchangesSeen)
+        {
+            baitExchangesSeen = true;
+            if (baitExchanges.IsFaulted) Services.Log.Warning(baitExchanges.Exception!.GetBaseException(), "Couldn't index where bait is exchanged");
+            dirty = true;
+        }
+        if (DateTime.UtcNow >= nextEstimate)
+        {
+            nextEstimate = DateTime.UtcNow.AddSeconds(1);
+            var cfg = config();
+            var hqItems = cfg.Order.Lines.Where(o => o.Hq).Select(o => o.ItemId).ToHashSet();
+            Estimate = Estimator.Estimate(Plan, cfg.Timings, Steps, hqItems.Contains, CollectableInputsFor(cfg), FishInputsFor());
+            Readiness = Data.Readiness.Check(Plan, catalog, Profile, cfg, RotationProblem, Outlook, QualityNote);
+        }
+        if (!dirty) return;
+        Rebuild();
+    }
+
+    /// <summary>Plans the order now (framework thread), and the scrips to earn first when books need more than you have.</summary>
+    public void Rebuild()
+    {
+        var catalog = Catalog;
+        if (catalog == null) return;
+        dirty = false;
+        nextRebuild = DateTime.UtcNow.AddSeconds(10);
+        var c = config();
+        reachable.Clear();
+        earning.Clear();
+        // A run in the middle of earning scrips keeps its collectables (see KeepScripTasks).
+        var held = KeepScripTasks?.Invoke() == true ? ScripTasks : Array.Empty<Logic.Scrips.ScripTask>();
+        Plan = BuildPlan(c.Order, catalog);
+        ScripTasks = Array.Empty<Logic.Scrips.ScripTask>();
+        ScripPlan = Plan.Empty;
+        var tasks = held.ToList();
+        // The books and materials still to buy, at their best exchange: the scrips at hand go to the cheapest first,
+        // and the next round of collectables earns for the rest, up to the scrip cap (a big batch takes several rounds).
+        var costs = ScripCosts().ToList();
+        scripBudget = Services.ClientState.IsLoggedIn
+            ? Logic.Scrips.ScripBudget.Allocate(costs, GameState.CurrencyCount, ScripCap)
+            : Logic.Scrips.ScripBudget.None;
+        if (tasks.Count == 0 && c.Run.EarnScrips && Services.ClientState.IsLoggedIn)
+            foreach (var (currency, missing) in scripBudget.ToEarn)
+                if (EasiestEarning(currency, missing, catalog) is { } task) tasks.Add(task);
+        foreach (var task in tasks) earning[task.Option.Currency] = task;
+        SeveralScripRounds = earning.Keys.Any(cur => ScripSpend(cur) > ScripCap(cur));
+        if (tasks.Count == 0)
+        {
+            Plan = BuildPlan(c.Order, catalog); // the books now know which the scrips at hand buy
+            return;
+        }
+        ScripTasks = tasks;
+        var scripOrder = new Logic.Orders.Order { Name = "Scrips" };
+        foreach (var t in tasks) scripOrder.Lines.Add(new Logic.Orders.OrderLine(t.Option.ItemId, t.Count, 0, false));
+        ScripPlan = BuildPlan(scripOrder, catalog);
+        Plan = BuildPlan(c.Order, catalog); // books now count the scrips the collectables bring in
+    }
+
+    /// <summary>
+    /// Among the collectables that earn the scrips, the one whose materials are least work: each
+    /// candidate is planned like an order. Candidates needing monster drops, books, items to get
+    /// yourself or fish this character can't catch are left out; crafts, gathering, timed nodes and
+    /// fishing (by the time a catch takes and the wait for its window) add to the effort.
+    /// </summary>
+    private Logic.Scrips.ScripTask? EasiestEarning(uint currency, int missing, GameCatalog catalog)
+    {
+        Logic.Scrips.ScripTask? best = null;
+        var bestEffort = double.MaxValue;
+        var now = DateTimeOffset.UtcNow;
+        var trip = config().Timings.SecondsPerFishingTrip;
+        foreach (var task in Logic.Scrips.ScripPlanner.Candidates(currency, missing, catalog.Collectables, JobLevel, o => CanEarnWith(o, catalog)).Take(40))
+        {
+            var order = new Logic.Orders.Order { Name = "Scrips" };
+            order.Lines.Add(new Logic.Orders.OrderLine(task.Option.ItemId, task.Count, 0, false));
+            var plan = BuildPlan(order, catalog);
+            if (plan.Missing.Count > 0 || plan.Learn.Count > 0) continue;
+            if (plan.Lines.Any(l => l.Supply == Supply.Drop && l.Remaining > 0)) continue;
+            // Fish the run can't catch for this character would leave the scrip phase waiting for ever.
+            var fish = plan.Lines.Where(l => l.Supply == Supply.Fish && l.Remaining > 0).ToList();
+            if (fish.Any(l => FishProblem(l.ItemId) != null || Outlook(l.ItemId)?.OpensIn(now) == null || BaitMissing(l.ItemId) != null)) continue;
+            // One effort point is about 5 seconds: a gathered item.
+            var effort = plan.CraftSteps.Sum(l => l.Crafts) * 6.0
+                         + plan.Lines.Where(l => l.Supply is Supply.Gather && !Items.IsCrystal(l.ItemId)).Sum(l => l.Remaining) * 1.0
+                         + plan.Lines.Where(l => l.Supply == Supply.GatherTimed).Sum(l => 60.0 + l.Remaining)
+                         + plan.Lines.Where(l => l.Supply == Supply.Vendor).Sum(l => 2.0)
+                         + plan.Lines.Where(l => l.Supply is Supply.Gather && Items.IsCrystal(l.ItemId)).Sum(l => l.Remaining) * 0.1
+                         + fish.Sum(l => (trip + l.Remaining * CatchSeconds(l.ItemId) + (Outlook(l.ItemId)?.OpensIn(now)?.TotalSeconds ?? 0)) / 5.0);
+            if (effort < bestEffort) { best = task; bestEffort = effort; }
+        }
+        return best;
+    }
+
+    /// <summary>A collectable the character can make or gather now: level, book, stats and folklore all fine; no fishing.</summary>
+    private bool CanEarnWith(Logic.Scrips.CollectableOption o, GameCatalog catalog)
+    {
+        if (o.ClassJobId == 18) return false;
+        if (o.Crafted)
+        {
+            var recipe = catalog.RecipesFor(o.ItemId).FirstOrDefault();
+            if (recipe == null || recipe.Expert || RecipeBlocker(recipe) != null || MissingBook(recipe, catalog) != 0) return false;
+            var needs = catalog.NeedsFor(recipe);
+            var job = Profile?.Job(recipe.Job.ClassJobId());
+            if (job == null || job.Source == StatSource.None) return needs == default;
+            return needs.Craftsmanship <= job.Stats[0] && needs.Control <= job.Stats[1] && (!needs.Specialist || job.Specialist);
+        }
+        var src = catalog.Sources(o.ItemId);
+        if (src.Tome != 0 && !HasTome(src.Tome)) return false;
+        if (catalog.GatherNeedsFor(o.ItemId, JobLevel) is { Perception: > 0 } g && Profile?.Job(g.ClassJobId) is { Source: not StatSource.None } gj)
+            return gj.Stats[1] >= g.Perception;
+        return true;
+    }
+
+    private Plan BuildPlan(Logic.Orders.Order order, GameCatalog catalog)
+    {
+        var c = config();
+        // Bait is planned and bought before fishing; with buying bait off the player brings their own
+        // (the readiness check looks at the bags instead).
+        var buyBait = c.Fishing.BuyBait;
+        return Planner.Build(order, catalog, owned, new PlannerOptions
+        {
+            CountOwnedTargets = c.Stock.CountFinishedItems,
+            FishForReduction = c.Fishing.FishForReduction,
+            ScripBait = CanBuyWithScrips,
+            HqOwned = id => ownedHq.GetValueOrDefault(id),
+            PreferVendor = c.Buying.PreferVendor,
+            VendorMaxPrice = c.Buying.VendorMaxPrice,
+            ChooseRecipe = ChooseRecipe,
+            RecipeBlocker = RecipeBlocker,
+            MissingBook = r => MissingBook(r, catalog),
+            HasTome = HasTome,
+            BuyBook = BuyBook,
+            BuyExchange = BuyExchange,
+            BookLearned = id => BookLearned(id, catalog),
+            FishBaits = buyBait ? BaitPerCatch : null,
+            SpareBait = Math.Max(0, c.Fishing.SpareBait),
+            FallbackBait = buyBait ? LureStandIn(catalog, c) : 0,
+            BaitOnHand = id => GameState.BagCount(id),
+            BaitSource = id => BaitSource(catalog, id),
+        });
+    }
+
+    // ------------------------------------------------------------------ fishing
+
+    /// <summary>How far ahead fish windows are looked for (the weather forecast is exact, a plan needs a limit).</summary>
+    public static readonly TimeSpan FishHorizon = Logic.Fishing.FishWindow.Forecast;
+
+    /// <summary>
+    /// How long a fish outlook is kept: reach and levels change now and then (checking reach reads the teleport
+    /// list, so not every frame). Its windows are absolute times, so countdowns from them stay right meanwhile.
+    /// </summary>
+    private static readonly TimeSpan OutlookFor = TimeSpan.FromSeconds(10);
+
+    private readonly Dictionary<uint, IReadOnlyList<(uint Bait, double PerCatch)>> baitPerCatch = new();
+    private readonly Dictionary<uint, double> catchSeconds = new();
+    private readonly Dictionary<uint, FishOutlook> outlooks = new();
+    private Task<ExchangeIndex>? baitExchanges;
+    private bool baitExchangesSeen;
+
+    /// <summary>
+    /// What a run faces fishing an item: whether this character can, where, and when it bites (worked out
+    /// every few seconds). Null for items Provenance has no fishing data for. Framework thread.
+    /// </summary>
+    public FishOutlook? Outlook(uint itemId)
+    {
+        if (Catalog is not { } catalog || catalog.Gather.Fish(itemId) is not { } fish) return null;
+        var now = DateTimeOffset.UtcNow;
+        if (outlooks.TryGetValue(itemId, out var known) && now - known.At < OutlookFor) return known;
+        var data = catalog.Gather;
+        string? blocker = null;
+        var spots = new List<FishingSpotInfo>();
+        if (Services.ClientState.IsLoggedIn && Services.PlayerState.IsLoaded)
+        {
+            var level = JobLevel(FishAccess.Fisher);
+            if (level > 0)
+                spots = fish.Spots.Select(data.Spot).OfType<FishingSpotInfo>()
+                    .Where(s => s.Spear == fish.Spear && SpotBlocker(data, s, level) == null)
+                    .OrderBy(s => s.Level).ThenBy(s => s.Id).ToList();
+            blocker = FishBlocker(data, fish, level, spots);
+        }
+        // None usable: the window is still worth showing, from every open-world spot it lives at.
+        if (spots.Count == 0)
+            spots = fish.Spots.Select(data.Spot).OfType<FishingSpotInfo>()
+                .Where(s => s.Spear == fish.Spear && FishAccess.OpenWorld(s.TerritoryId))
+                .OrderBy(s => s.Level).ThenBy(s => s.Id).ToList();
+        // The weather is the spot zone's: one table per zone. A fish mooched from a fish that keeps hours or weather is
+        // only caught while that one bites, and the fish caught first for Fisher's Intuition have to bite at the same spot.
+        var tables = spots.Select(s => s.TerritoryId).Distinct().Select(data.WeatherTable);
+        var outlook = new FishOutlook(fish, blocker, spots, FishSchedule.Times(fish, data.Fish, tables, now, FishHorizon), now);
+        outlooks[itemId] = outlook;
+        return outlook;
+    }
+
+    /// <summary>
+    /// <see cref="FishAccess.SpotBlocker"/> with the reach check kept until the next rebuild: reading the teleport
+    /// list is slow, and every fish of the plan asks about each of its spots when its outlook is refreshed.
+    /// </summary>
+    private string? SpotBlocker(GatherData data, FishingSpotInfo spot, int fisherLevel)
+    {
+        if (!FishAccess.OpenWorld(spot.TerritoryId)) return "not in the open world";
+        if (spot.Level > fisherLevel) return $"needs Fisher level {spot.Level}";
+        if (!CanReach(spot.TerritoryId))
+            return FishAccess.Zone(spot.TerritoryId) is { Length: > 0 } z ? $"{z} can't be reached (no aetheryte or house there)" : "can't be reached";
+        if (!FishAccess.HasPlaces(data, spot)) return spot.Spear ? "no known node position" : "no known place to stand";
+        return null;
+    }
+
+    /// <summary>
+    /// <see cref="FishAccess.Blocker"/> with the same checks in the same order, from the spots already found usable
+    /// (<paramref name="usable"/>, with the kept reach check) instead of checking every spot's reach again.
+    /// </summary>
+    private string? FishBlocker(GatherData data, FishInfo fish, int fisherLevel, IReadOnlyList<FishingSpotInfo> usable)
+    {
+        if (fisherLevel <= 0) return "Fisher isn't unlocked";
+        if (!fish.Spear && fish.Bait == 0) return "no known bait for it";
+        if (fish.Ocean) return "only caught on ocean fishing voyages";
+        if (usable.Count == 0)
+        {
+            var spots = fish.Spots.Select(data.Spot).OfType<FishingSpotInfo>().Where(s => s.Spear == fish.Spear).ToList();
+            if (spots.Count == 0) return "no known fishing spot";
+            // The easiest spot's reason says the most ("needs Fisher level 50" over "can't be reached").
+            var best = spots.OrderBy(s => s.Level).First();
+            var why = SpotBlocker(data, best, fisherLevel);
+            var name = best.Name.Length > 0 ? best.Name : FishAccess.Zone(best.TerritoryId);
+            return name.Length > 0 ? $"{name}: {why}" : why;
+        }
+        var missing = FishAccess.MissingActions(fish, fisherLevel);
+        return missing.Count > 0 ? "needs " + string.Join(" and ", missing) : null;
+    }
+
+    /// <summary>
+    /// Why a run can't fish an item for this character now (no fishing data, level, reach, actions, no
+    /// Fisher gearset), or null when it can. Framework thread.
+    /// </summary>
+    public string? FishProblem(uint itemId)
+    {
+        if (Outlook(itemId) is not { } o) return "Provenance has no fishing data for it";
+        if (o.Blocker != null) return o.Blocker;
+        if (Services.ClientState.IsLoggedIn && GameState.BestGearset(FishAccess.Fisher) < 0) return "no gearset saved for Fisher";
+        return null;
+    }
+
+    /// <summary>The bait one catch of a fish uses up, by bait (worked out once per fish).</summary>
+    public IReadOnlyList<(uint Bait, double PerCatch)> BaitPerCatch(uint fishId)
+    {
+        if (Catalog is not { } catalog) return Array.Empty<(uint, double)>();
+        if (!baitPerCatch.TryGetValue(fishId, out var list))
+            baitPerCatch[fishId] = list = catalog.Gather.Fish(fishId) is { } f ? BaitNeeds.PerCatch(f, catalog.Gather.Fish) : Array.Empty<(uint, double)>();
+        // The fish's own bait (first) as the runs found it: same-tug fish can take much more of it than the data says.
+        if (list.Count == 0 || !config().Timings.BaitUse.TryGetValue(fishId, out var seen) || catalog.Gather.Fish(fishId)?.Bait != list[0].Bait) return list;
+        var adjusted = list.ToList();
+        adjusted[0] = (list[0].Bait, BaitUse.Blend(list[0].PerCatch, seen));
+        return adjusted;
+    }
+
+    /// <summary>
+    /// An item a scrip exchange sells that the run can pay for now or earn the scrips for (Settings, Run: earn scrips
+    /// when short), such as bait no gil vendor sells. Decided apart from the scrip budget, which only counts what's
+    /// already on the plan.
+    /// </summary>
+    public bool CanBuyWithScrips(uint itemId)
+    {
+        if (Catalog is not { } catalog || !catalog.Sources(itemId).Has(Obtain.Exchange) || BookOffer(itemId) is not { } offer) return false;
+        // Earnable: a collectable this character can make or gather now pays that scrip (no planning here: this is
+        // asked while a plan is built).
+        return GameState.CurrencyCount(offer.CurrencyItemId) >= offer.Cost
+               || (config().Run.EarnScrips
+                   && Logic.Scrips.ScripPlanner.Candidates(offer.CurrencyItemId, offer.Cost, catalog.Collectables, JobLevel, o => CanEarnWith(o, catalog)).Any());
+    }
+
+    /// <summary>Fishing time one catch of a fish takes, in seconds (worked out once per fish; 0 without fish data).</summary>
+    public double CatchSeconds(uint fishId)
+    {
+        if (catchSeconds.TryGetValue(fishId, out var known)) return known;
+        if (Catalog is not { } catalog) return 0;
+        var seconds = catalog.Gather.Fish(fishId) is { } fish ? BaitNeeds.SecondsPerCatch(fish, catalog.Gather.Fish) : 0;
+        catchSeconds[fishId] = seconds;
+        return seconds;
+    }
+
+    /// <summary>
+    /// With buying bait off: a bait a fish needs that the bags hold none of (Versatile Lure in the bags counts
+    /// when it may stand in), or null. With buying on, the plan's bait lines take care of it.
+    /// </summary>
+    public uint? BaitMissing(uint fishId)
+    {
+        var c = config();
+        if (c.Fishing.BuyBait || !Services.ClientState.IsLoggedIn) return null;
+        if (c.Fishing.VersatileLureFallback && GameState.BagCount(FishAccess.VersatileLure) > 0) return null;
+        foreach (var (bait, _) in BaitPerCatch(fishId))
+            if (GameState.BagCount(bait) == 0) return bait;
+        return null;
+    }
+
+    /// <summary>Versatile Lure as the stand-in for bait no vendor sells, when the setting is on and it can be bought under the cap.</summary>
+    private static uint LureStandIn(GameCatalog catalog, Configuration c)
+    {
+        if (!c.Fishing.VersatileLureFallback) return 0;
+        var src = catalog.Sources(FishAccess.VersatileLure);
+        var cap = c.Buying.VendorMaxPrice;
+        return src.Has(Obtain.Vendor) && (cap == 0 || src.VendorPrice <= cap) ? FishAccess.VersatileLure : 0;
+    }
+
+    /// <summary>
+    /// Where a bait no gil vendor sells is exchanged instead ("Sold for 2 White Gatherers' Scrips by the scrip
+    /// exchange in Solution Nine, not for gil"), for the plan's reason; null until that is known, or when nowhere.
+    /// </summary>
+    private string? BaitSource(GameCatalog catalog, uint bait)
+    {
+        if (baitExchanges == null)
+        {
+            // Read once, in the background: the special shop sheets are big.
+            var baits = catalog.Gather.AllFish.Select(f => f.Bait).Where(b => b != 0 && catalog.Vendors.For(b).Count == 0).ToHashSet();
+            baitExchanges = Task.Run(() => ExchangeIndex.Build((IReadOnlySet<uint>)baits, VendorIndex.LoadPositions()));
+        }
+        if (!baitExchanges.IsCompletedSuccessfully) return null;
+        var offers = baitExchanges.Result.For(bait);
+        if (offers.Count == 0) return null;
+        var offer = offers.Where(o => CanReach(o.TerritoryId)).OrderBy(o => o.Cost).FirstOrDefault() ?? offers.OrderBy(o => o.Cost).First();
+        return $"Sold for {offer.Cost:N0} {offer.CurrencyName} by {offer.Who} in {offer.PlaceName}, not for gil";
+    }
+
+    /// <summary>The estimate's view of fish: catch time from the fish data, windows from the outlook.</summary>
+    private FishInputs FishInputsFor()
+        => new(id => Outlook(id) is { } o ? new FishTime(CatchSeconds(id), o.Windows) : null, DateTimeOffset.UtcNow);
+
+    /// <summary>"18:00–06:00 ET in Fog or Rain after Clear Skies": when a fish bites; "" for fish that bite any time.</summary>
+    public static string BiteRule(FishInfo fish) => Rule(fish, Array.Empty<FishInfo>()).Text;
+
+    /// <summary>
+    /// When a fish can be caught, in words: its own hours and weather (<see cref="BiteRule"/>), and those it has none of
+    /// from <paramref name="links"/>, the links of its mooch chain that keep some (<see cref="CatchTimes.Links"/>): it's
+    /// only caught while they bite. Nautilus bites any time, but only mooched from a Fullmoon Sardine: "18:00–06:00 ET".
+    /// </summary>
+    public static BiteRuleText Rule(FishInfo fish, IReadOnlyList<FishInfo> links)
+    {
+        // Each part from the fish itself, else from the first link that keeps one.
+        FishInfo? Of(Func<FishInfo, bool> keeps) => keeps(fish) ? fish : links.FirstOrDefault(keeps);
+        var hours = Of(f => f.Window is { On: > 0, Off: > 0 });
+        var weather = Of(f => f.Weather.Count > 0);
+        var previous = Of(f => f.PreviousWeather.Count > 0);
+        var parts = new List<string>(3);
+        if (hours?.Window is { } w) parts.Add($"{EorzeaClock(w.Shift)}–{EorzeaClock(w.Shift + w.On)} ET");
+        if (weather != null) parts.Add("in " + WeatherNames(weather.Weather));
+        if (previous != null) parts.Add("after " + WeatherNames(previous.PreviousWeather));
+        var from = new[] { hours, weather, previous }.OfType<FishInfo>().Where(f => f.ItemId != fish.ItemId).DistinctBy(f => f.ItemId).ToList();
+        return new BiteRuleText(string.Join(" ", parts), hours != null, weather != null || previous != null, from);
+    }
+
+    /// <summary>Eorzea time of day for a moment given in real milliseconds since the epoch ("18:00").</summary>
+    private static string EorzeaClock(long realMs)
+    {
+        const long day = 4_200_000; // one Eorzea day in real milliseconds
+        var minutes = (long)Math.Round((realMs % day + day) % day / (day / 1440.0)) % 1440;
+        return $"{minutes / 60:00}:{minutes % 60:00}";
+    }
+
+    /// <summary>"Fog", "Fog or Rain", "Fog, Rain or Showers" in the client's language.</summary>
+    public static string WeatherNames(IReadOnlyList<uint> weathers)
+    {
+        var sheet = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Weather>();
+        var names = weathers.Select(id => sheet.GetRowOrDefault(id)?.Name.ExtractText() is { Length: > 0 } n ? n : $"weather {id}").Distinct().ToList();
+        return names.Count <= 1 ? string.Join("", names) : string.Join(", ", names.Take(names.Count - 1)) + " or " + names[^1];
+    }
+
+    private readonly Dictionary<uint, bool> reachable = new();
+
+    private bool CanReach(uint territory)
+        => reachable.TryGetValue(territory, out var ok) ? ok : reachable[territory] = Teleporter.CanReach(territory);
+
+    private readonly Dictionary<uint, long> tripCosts = new();
+    /// <summary>The teleport list the costs in <see cref="tripCosts"/> are read from.</summary>
+    private List<Teleporter.Destination> tripList = new();
+    private uint tripCostsFrom;
+    private DateTime tripCostsUntil;
+
+    /// <summary>
+    /// What getting to an area costs from where the character stands (see <see cref="Teleporter.TripCost"/>), kept
+    /// for a few seconds and until the character changes areas: it reads the teleport list, and the plan page asks
+    /// every frame.
+    /// </summary>
+    private long TripCost(uint territory)
+    {
+        var here = (uint)Services.ClientState.TerritoryType;
+        if (here != tripCostsFrom || DateTime.UtcNow > tripCostsUntil)
+        {
+            tripCosts.Clear();
+            tripList = Teleporter.Unlocked();
+            tripCostsFrom = here;
+            tripCostsUntil = DateTime.UtcNow.AddSeconds(5);
+        }
+        return tripCosts.TryGetValue(territory, out var cost) ? cost : tripCosts[territory] = Teleporter.TripCost(territory, tripList) ?? long.MaxValue;
+    }
+
+    /// <summary>
+    /// The exchange to buy a book, tome or material at: one the character can reach, cheapest first, then the one
+    /// the trip costs the least to from here (this area or city first, then the cheapest teleport), then cities
+    /// before outlying zones. Null when no reachable exchange sells it.
+    /// </summary>
+    public ExchangeOffer? BookOffer(uint itemId)
+    {
+        var catalog = Catalog;
+        if (catalog == null) return null;
+        // Prices in different currencies don't compare: first what you can pay now, then a scrip the
+        // run can earn with collectables, then the most of the price you already have; cheapest within that.
+        var earnable = catalog.Collectables.Select(c => c.Currency).ToHashSet();
+        return catalog.Exchanges.For(itemId).Where(o => CanReach(o.TerritoryId))
+            .OrderByDescending(o => GameState.CurrencyCount(o.CurrencyItemId) >= o.Cost)
+            .ThenByDescending(o => earnable.Contains(o.CurrencyItemId))
+            .ThenByDescending(o => Math.Min(1.0, GameState.CurrencyCount(o.CurrencyItemId) / (double)Math.Max(1, o.Cost)))
+            .ThenBy(o => o.Cost)
+            // A dedicated exchange (one or two things on offer) opens straight away; among those the trip decides.
+            .ThenBy(o => o.NpcEntries <= 2 ? 0 : 1)
+            .ThenBy(o => TripCost(o.TerritoryId))
+            .ThenBy(o => o.NpcEntries)
+            .ThenBy(o => Services.Data.GetExcelSheet<TerritoryType>().GetRowOrDefault(o.TerritoryId)?.TerritoryIntendedUse.RowId == 0 ? 0 : 1)
+            .FirstOrDefault();
+    }
+
+    /// <summary>
+    /// Why a run can't get this master book or folklore tome by itself (not sold at an exchange it can reach, or
+    /// sold for something it can't earn), or null when it can: bought with what you have, or with scrips it earns.
+    /// </summary>
+    public string? BookBlocker(uint itemId)
+    {
+        var catalog = Catalog;
+        if (catalog == null) return "the game data isn't read yet";
+        var all = catalog.Exchanges.For(itemId);
+        if (all.Count == 0) return "not sold at a scrip or token exchange";
+        if (BookOffer(itemId) is not { } offer)
+            return $"sold by {all[0].Who} in {all[0].PlaceName}, which you can't teleport to yet";
+        if (GameState.CurrencyCount(offer.CurrencyItemId) >= offer.Cost) return null;
+        if (!catalog.Collectables.Any(c => c.Currency == offer.CurrencyItemId))
+            return string.Create(CultureInfo.InvariantCulture, $"sold for {offer.Cost:N0} {offer.CurrencyName}, which a run can't earn");
+        if (!config().Run.EarnScrips)
+            return string.Create(CultureInfo.InvariantCulture, $"costs {offer.Cost:N0} {offer.CurrencyName}; turn on \"Earn scrips when short\" in Settings to have the run earn them");
+        return null;
+    }
+
+    /// <summary>What the planner shows for a book that isn't in the bags: bought by the run, or why not.</summary>
+    private BookPurchase? BuyBook(uint itemId)
+    {
+        var catalog = Catalog;
+        if (catalog == null || !Services.ClientState.IsLoggedIn) return null;
+        var all = catalog.Exchanges.For(itemId);
+        if (all.Count == 0) return null;
+        if (BookOffer(itemId) is not { } offer)
+        {
+            var any = all.OrderBy(o => o.Cost).First();
+            return new BookPurchase(false, string.Create(CultureInfo.InvariantCulture, $"Sold for {any.Cost:N0} {any.CurrencyName} by {any.Who} in {any.PlaceName}, which you can't teleport to yet"));
+        }
+        var have = GameState.CurrencyCount(offer.CurrencyItemId);
+        if (scripBudget.BuyNow.ContainsKey(itemId))
+            return new BookPurchase(true, string.Create(CultureInfo.InvariantCulture, $"The run buys it for {offer.Cost:N0} {offer.CurrencyName} from {offer.Who} in {offer.PlaceName} (you have {have:N0})"));
+        if (earning.TryGetValue(offer.CurrencyItemId, out var task))
+        {
+            // Earned in rounds: each round of collectables fills the scrips up to the cap, then books are bought.
+            var cap = ScripCap(offer.CurrencyItemId);
+            var rounds = ScripSpend(offer.CurrencyItemId) > cap ? string.Create(CultureInfo.InvariantCulture, $" over several rounds (scrips stop at {cap:N0})") : "";
+            return new BookPurchase(true, string.Create(CultureInfo.InvariantCulture, $"Costs {offer.Cost:N0} {offer.CurrencyName} (you have {have:N0}); the run earns them with {catalog.ItemName(task.Option.ItemId)}{rounds}, then buys it from {offer.Who} in {offer.PlaceName}"));
+        }
+        var why = have >= offer.Cost ? string.Create(CultureInfo.InvariantCulture, $"your {have:N0} go to the cheaper purchases first") : string.Create(CultureInfo.InvariantCulture, $"you have {have:N0}");
+        return new BookPurchase(false, string.Create(CultureInfo.InvariantCulture, $"Costs {offer.Cost:N0} {offer.CurrencyName} from {offer.Who} in {offer.PlaceName}; {why}") +
+            (config().Run.EarnScrips ? "" : ". Turn on \"Earn scrips when short\" in Settings to have the run earn them"));
+    }
+
+    /// <summary>
+    /// What the planner shows for an item sold at a scrip exchange: bought by the run (with the scrips at hand, or
+    /// earned with collectables first), or why not.
+    /// </summary>
+    private BookPurchase? BuyExchange(uint itemId, int amount)
+    {
+        var catalog = Catalog;
+        if (catalog == null || !Services.ClientState.IsLoggedIn) return null;
+        var all = catalog.Exchanges.For(itemId);
+        if (all.Count == 0) return null;
+        if (BookOffer(itemId) is not { } offer)
+        {
+            var any = all.OrderBy(o => o.Cost).First();
+            return new BookPurchase(false, string.Create(CultureInfo.InvariantCulture, $"Sold for {any.Cost:N0} {any.CurrencyName} each by {any.Who} in {any.PlaceName}, which you can't teleport to yet"));
+        }
+        var have = GameState.CurrencyCount(offer.CurrencyItemId);
+        var each = string.Create(CultureInfo.InvariantCulture, $"{offer.Cost:N0} {offer.CurrencyName} each");
+        var total = (long)offer.Cost * amount;
+        var where = $"{offer.Who} in {offer.PlaceName}";
+        var now = scripBudget.BuyNow.GetValueOrDefault(itemId);
+        if (now >= amount)
+            return new BookPurchase(true, string.Create(CultureInfo.InvariantCulture, $"The run buys {amount:N0} for {each} from {where} ({total:N0} of your {have:N0})"));
+        if (earning.TryGetValue(offer.CurrencyItemId, out var task))
+        {
+            var cap = ScripCap(offer.CurrencyItemId);
+            var rounds = ScripSpend(offer.CurrencyItemId) > cap ? string.Create(CultureInfo.InvariantCulture, $" over several rounds (scrips stop at {cap:N0})") : "";
+            var first = now > 0 ? string.Create(CultureInfo.InvariantCulture, $"buys {now:N0} with what you have, ") : "";
+            return new BookPurchase(true, string.Create(CultureInfo.InvariantCulture, $"{Capital(each)}, {total:N0} for {amount:N0} (you have {have:N0}): the run {first}earns the rest with {catalog.ItemName(task.Option.ItemId)}{rounds}, then buys them from {where}"));
+        }
+        if (!catalog.Collectables.Any(c => c.Currency == offer.CurrencyItemId))
+            return new BookPurchase(false, $"Sold for {each} by {where}, which a run can't earn");
+        var why = have >= total ? string.Create(CultureInfo.InvariantCulture, $"your {have:N0} go to the cheaper purchases first") : string.Create(CultureInfo.InvariantCulture, $"you have {have:N0}");
+        return new BookPurchase(false, string.Create(CultureInfo.InvariantCulture, $"{Capital(each)} from {where}, {total:N0} for {amount:N0}; {why}") +
+            (config().Run.EarnScrips ? "" : ". Turn on \"Earn scrips when short\" in Settings to have the run earn them"));
+    }
+
+    private static string Capital(string s) => s.Length == 0 ? s : char.ToUpperInvariant(s[0]) + s[1..];
+
+    /// <summary>Everything the order still buys at exchanges, at the exchange the run would use: books and materials.</summary>
+    private IEnumerable<Logic.Scrips.ScripCost> ScripCosts()
+    {
+        foreach (var l in Plan.Learn.Where(l => l.Remaining > 0))
+            if (BookOffer(l.ItemId) is { } o) yield return new Logic.Scrips.ScripCost(l.ItemId, o.CurrencyItemId, o.Cost, 1);
+        foreach (var l in Plan.Lines.Where(l => l.Supply == Supply.Exchange && l.Remaining > 0))
+            if (BookOffer(l.ItemId) is { } o) yield return new Logic.Scrips.ScripCost(l.ItemId, o.CurrencyItemId, o.Cost, l.Remaining);
+    }
+
+    /// <summary>What every book and material still to buy costs in one currency.</summary>
+    private long ScripSpend(uint currency) => ScripCosts().Where(c => c.Currency == currency).Sum(c => (long)c.UnitCost * c.Amount);
+
+    /// <summary>The most of a currency a character can hold (4,000 for scrips); unlimited when the sheet has no cap.</summary>
+    public static int ScripCap(uint currency)
+        => Services.Data.GetExcelSheet<Item>().GetRowOrDefault(currency)?.StackSize is > 1 and var cap ? (int)cap : int.MaxValue;
+
+    /// <summary>
+    /// Null when the item isn't a master book or folklore tome; otherwise whether the character has learned it
+    /// (a book on the order is read, not made).
+    /// </summary>
+    public static bool? BookLearned(uint itemId, GameCatalog catalog)
+    {
+        if (catalog.MasterBooks.FirstOrDefault(b => b.ItemId == itemId) is { } book) return IsBookLearned(book.Id);
+        if (catalog.FolkloreTomes.Any(t => t.ItemId == itemId)) return HasTome(itemId);
+        return null;
+    }
+
+    /// <summary>
+    /// Rotation length for a recipe at the stats from the last character check. Asks Raphael in the
+    /// background the first time; null until it has answered (or when the character isn't checked).
+    /// </summary>
+    private int? Steps(RecipeInfo recipe, bool hq) => Request(recipe, hq) is { } r ? raphael.Solve(r) is { IsCompletedSuccessfully: true } t ? t.Result.Actions.Count : null : null;
+
+    /// <summary>Raphael's "no rotation" answer for a recipe at the checked stats; null when fine or not answered yet.</summary>
+    private string? RotationProblem(RecipeInfo recipe, bool hq)
+    {
+        if (Request(recipe, hq) is not { } r) return null;
+        var task = raphael.Solve(r);
+        return task.IsFaulted && task.Exception?.GetBaseException() is InvalidOperationException e ? e.Message.TrimEnd('.') + "." : null;
+    }
+
+    /// <summary>
+    /// For an HQ craft whose best rotation falls short of the recipe's most quality: how often it comes out HQ, estimated with
+    /// the Good and Excellent steps that come along (and the reactions to them when that setting is on). Uses the line's own
+    /// rotation (<see cref="Request"/>), once it's worked out. Null when it reaches the most quality or isn't worked out yet;
+    /// until the HQ chance is, the plain note. While a run is crafting, the note it had.
+    /// </summary>
+    private string? QualityNote(RecipeInfo recipe)
+    {
+        if (RunCrafting?.Invoke() == true) return qualityNotes.GetValueOrDefault(recipe.RecipeId);
+        var note = NewQualityNote(recipe);
+        qualityNotes[recipe.RecipeId] = note;
+        return note;
+    }
+
+    private string? NewQualityNote(RecipeInfo recipe)
+    {
+        if (recipe.Expert || Request(recipe, true) is not { } request) return null;
+        var task = raphael.Solve(request);
+        if (!task.IsCompletedSuccessfully || task.Result is not { FinalQuality: >= 0, MaxQuality: > 0 } solution) return null;
+        var missing = Catalog is { } catalog ? MissingConsumables(catalog, config()) : "";
+        var them = missing.Contains(" and ", StringComparison.Ordinal) ? "them" : "it";
+        if (solution.ReachesMax)
+            return missing.Length == 0 ? null
+                : $"The best rotation reaches full quality with {missing} as picked on the Character page, but you have none in your bags: "
+                  + $"the crafter goes without {them} and may fall short.";
+        var head = $"The best rotation reaches {solution.FinalQuality:N0} of {solution.MaxQuality:N0} quality";
+        var estimate = CraftActions.NormalConditions(recipe.RecipeId) ? raphael.HqEstimateFor(request, solution, config().Crafting.ReactToConditions) : null;
+        var note = estimate is { } e
+            ? $"{head}. Estimated with the Good and Excellent steps that come along: {HqChance.Describe(e.HqPercent, config().Crafting.ReactToConditions && raphael.Server.Works)}."
+            : $"{head}, so it comes out HQ only sometimes.";
+        return missing.Length == 0 ? note
+            : $"{note} This counts {missing} as picked on the Character page, but you have none in your bags: without {them} the crafter reaches less.";
+    }
+
+    /// <summary>
+    /// The rotation request for a recipe at the stats from the last character check. An HQ one is planned as the run will
+    /// craft it: with the food and medicine picked on the Character page (in the bags or not), the HQ ingredients the plan makes or you have, and
+    /// specialist actions only with enough Crafter's Delineations. Kept as it was while a run is under way.
+    /// </summary>
+    private RaphaelRequest? Request(RecipeInfo recipe, bool hq)
+    {
+        var job = Profile?.Job(recipe.Job.ClassJobId());
+        if (job == null || job.Source == StatSource.None || job.Stats.Length < 3 || job.Level <= 0) return null;
+        if (!hq)
+            return new RaphaelRequest(recipe.RecipeId, job.Level, job.Stats[0], job.Stats[1], job.Stats[2], job.Manipulation,
+                config().Crafting.UseSpecialistActions && job.Specialist, 0);
+        if (RunActive?.Invoke() == true && hqRequests.TryGetValue(recipe.RecipeId, out var kept)) return kept;
+        var cfg = config();
+        var stats = Catalog is { } catalog ? CraftStats(job.Stats, catalog, cfg) : job.Stats;
+        var hqIn = recipe.Ingredients.Where(i => !Items.IsCrystal(i.ItemId) && GameState.CanBeHq(i.ItemId))
+            .Select(i => Plan.CraftSteps.Any(l => l.ItemId == i.ItemId && l.Hq) ? i.Amount : Math.Min(i.Amount, ownedHq.GetValueOrDefault(i.ItemId)))
+            .ToArray();
+        // As the crafter: a rotation can use both specialist actions, one delineation each.
+        var specialist = cfg.Crafting.UseSpecialistActions && job.Specialist && (!Services.ClientState.IsLoggedIn || GameState.Delineations >= 2);
+        var request = new RaphaelRequest(recipe.RecipeId, job.Level, stats[0], stats[1], stats[2], job.Manipulation, specialist, null, hqIn);
+        hqRequests[recipe.RecipeId] = request;
+        return request;
+    }
+
+    /// <summary>
+    /// Gearset stats plus the crafting food and medicine picked on the Character page, in the quality picked, whether or not
+    /// they're in the bags (the note says so when they aren't: <see cref="MissingConsumables"/>).
+    /// </summary>
+    private static int[] CraftStats(int[] stats, GameCatalog catalog, Configuration cfg)
+    {
+        var result = (int[])stats.Clone();
+        var (food, medicine) = cfg.Consumables.For(Discipline.Hand);
+        foreach (var choice in new[] { food, medicine })
+        {
+            if (choice.ItemId == 0 || catalog.Consumable(choice.ItemId) is not { } info) continue;
+            var bonus = info.Bonus(stats, choice.Hq);
+            for (var i = 0; i < 3 && i < result.Length; i++) result[i] += bonus[i];
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// The crafting food and medicine picked that the bags don't hold in the quality picked ("Mate Cookie (HQ) and
+    /// Grade 2 Gemdraught of Craftsmanship"), empty when all are there. The crafter uses only what's in the bags.
+    /// </summary>
+    private static string MissingConsumables(GameCatalog catalog, Configuration cfg)
+    {
+        var (food, medicine) = cfg.Consumables.For(Discipline.Hand);
+        var missing = new List<string>();
+        foreach (var choice in new[] { food, medicine })
+        {
+            if (choice.ItemId == 0 || catalog.Consumable(choice.ItemId) == null) continue;
+            if (GameState.BagCount(choice.ItemId, choice.Hq) > 0) continue;
+            missing.Add(catalog.ItemName(choice.ItemId) + (choice.Hq ? " (HQ)" : ""));
+        }
+        return string.Join(" and ", missing);
+    }
+
+    /// <summary>For the estimate: items that only come as collectables, the gatherer's GP, the cordials in the bags.</summary>
+    private CollectableInputs CollectableInputsFor(Configuration cfg)
+    {
+        var catalog = Catalog;
+        var profile = Profile;
+        int MaxGp(uint itemId)
+            => catalog?.GatherNeedsFor(itemId, JobLevel) is { } g && profile?.Job(g.ClassJobId) is { Stats.Length: >= 3 } js ? js.Stats[2] : 0;
+        var cordials = cfg.Run.UseCordials ? Cordials.InBags() : new List<Logic.Gathering.Cordial>();
+        return new CollectableInputs(GameState.GatheredAsCollectable, MaxGp, cordials, cfg.Run.WaitForCollectableGp);
+    }
+
+    /// <summary>Time for one craft of a recipe, from the rotation length when known.</summary>
+    public TimeSpan PerCraft(RecipeInfo recipe, bool hq)
+    {
+        var t = config().Timings;
+        var steps = Steps(recipe, hq) ?? (hq ? Estimator.TypicalStepsHq : Estimator.TypicalStepsFast);
+        return TimeSpan.FromSeconds(steps * t.SecondsPerAction + t.SecondsBetweenCrafts);
+    }
+
+    /// <summary>The logged-in character's last check, if any.</summary>
+    public CharacterProfile? Profile
+        => Services.PlayerState.IsLoaded && config().Characters.TryGetValue(Services.PlayerState.ContentId, out var p) ? p : null;
+
+    /// <summary>Reads gearsets, stats, master books and folklore tomes now and stores them. Framework thread.</summary>
+    public CharacterProfile? CheckCharacter()
+    {
+        var catalog = Catalog;
+        if (catalog == null) return null;
+        var profile = CharacterReader.Read(catalog, Profile);
+        if (profile == null) return null;
+        var c = config();
+        c.Characters[profile.ContentId] = profile;
+        c.Save();
+        dirty = true;
+        return profile;
+    }
+
+    /// <summary>Live level check, so a level-up counts at once.</summary>
+    private static string? RecipeBlocker(RecipeInfo recipe)
+    {
+        if (!Services.PlayerState.IsLoaded) return null;
+        var level = JobLevel(recipe.Job);
+        if (level == 0) return $"Needs {recipe.Job}, which this character hasn't unlocked";
+        if (level < recipe.Level) return $"Needs {recipe.Job} level {recipe.Level}; yours is {level}";
+        return null;
+    }
+
+    /// <summary>The master book item a recipe needs and the character hasn't learned, or 0. Live check.</summary>
+    private static uint MissingBook(RecipeInfo recipe, GameCatalog catalog)
+        => recipe.MasterBook != 0 && !IsBookLearned(recipe.MasterBook) ? catalog.MasterBookItem(recipe.MasterBook) : 0;
+
+    public static unsafe bool IsBookLearned(uint secretRecipeBook)
+    {
+        if (!Services.PlayerState.IsLoaded) return true;
+        var ps = FFXIVClientStructs.FFXIV.Client.Game.UI.PlayerState.Instance();
+        return ps == null || ps->IsSecretRecipeBookUnlocked(secretRecipeBook);
+    }
+
+    /// <summary>
+    /// What the Browse search asks about the character, live: job levels (kept for this one search), learned master
+    /// books and folklore tomes, and specialists from the last character check.
+    /// </summary>
+    public BrowseCharacter BrowseCharacter()
+    {
+        var levels = new Dictionary<uint, int>();
+        var tomes = new Dictionary<uint, bool>();
+        var profile = Profile;
+        return new BrowseCharacter(
+            job => levels.TryGetValue(job, out var l) ? l : levels[job] = JobLevel(job),
+            IsBookLearned,
+            tome => tomes.TryGetValue(tome, out var t) ? t : tomes[tome] = HasTome(tome),
+            job => profile?.Job(job)?.Specialist == true);
+    }
+
+    private static bool HasTome(uint tomeItem)
+        => !Services.PlayerState.IsLoaded || ItemUnlocks.IsLearned(tomeItem);
+
+    /// <summary>Among several recipes for one item, take one the character can craft now on its best-levelled job.</summary>
+    private static RecipeInfo? ChooseRecipe(IReadOnlyList<RecipeInfo> recipes)
+    {
+        var usable = recipes.Where(r => JobLevel(r.Job) >= r.Level).ToList();
+        return usable.Count > 0
+            ? usable.OrderByDescending(r => JobLevel(r.Job)).ThenBy(r => r.RecipeId).First()
+            : recipes.OrderBy(r => r.Level).ThenBy(r => r.RecipeId).First();
+    }
+
+    public static int JobLevel(Job job) => JobLevel(job.ClassJobId());
+
+    /// <summary>Level of any job by ClassJob row (0 when not unlocked or not logged in).</summary>
+    public static int JobLevel(uint classJobId)
+    {
+        if (!Services.PlayerState.IsLoaded) return 0;
+        var row = Services.Data.GetExcelSheet<ClassJob>().GetRowOrDefault(classJobId);
+        return row is { } cj ? Services.PlayerState.GetClassJobLevel(cj) : 0;
+    }
+
+    public static async Task<string> FetchAsync(string url, CancellationToken ct)
+    {
+        // Firestore puts its error JSON in non-2xx bodies; the parser reports it, so always return the body.
+        using var response = await Http.GetAsync(url, ct).ConfigureAwait(false);
+        return await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+    }
+
+    private static bool SameCounts(Dictionary<uint, int> a, Dictionary<uint, int> b)
+    {
+        if (a.Count != b.Count) return false;
+        foreach (var (k, v) in a)
+            if (!b.TryGetValue(k, out var w) || w != v) return false;
+        return true;
+    }
+
+    public void Dispose()
+    {
+        Services.ClientState.ClassJobChanged -= OnClassJobChanged;
+        Services.ClientState.LevelChanged -= OnLevelChanged;
+        Services.ClientState.Login -= OnLogin;
+    }
+}

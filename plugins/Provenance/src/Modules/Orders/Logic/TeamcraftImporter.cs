@@ -3,8 +3,8 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using Provenance.Core.Catalog;
-using Provenance.Core.Orders;
+using Provenance.Core.Logic.Catalog;
+using Provenance.Core.Logic.Orders;
 
 namespace Provenance.Modules.Orders.Logic;
 

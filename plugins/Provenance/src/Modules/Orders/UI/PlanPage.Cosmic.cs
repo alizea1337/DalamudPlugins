@@ -4,13 +4,13 @@ using System.Linq;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
-using Provenance.Data;
+using Provenance.Core.Data;
+using Provenance.Core.UI;
+using Provenance.Core.UI.Pages;
+using Provenance.Core.UI.Theme;
 using Provenance.Modules.Cosmic.Data;
 using Provenance.Modules.Cosmic.Logic;
 using Provenance.Modules.Cosmic.UI;
-using Provenance.UI;
-using Provenance.UI.Pages;
-using Provenance.UI.Theme;
 
 namespace Provenance.Modules.Orders.UI;
 
@@ -233,7 +233,7 @@ internal sealed partial class PlanPage
         ImGui.BeginGroup();
         var textW = Ui.CardInnerWidth - size - 18 * s;
         using (Ui.F.Strong.Push()) Ui.Text("Working out the best missions");
-        Ui.Wrapped($"Provenance works out how each mission goes with your classes' gear. The best it finds within {Integrations.Raphael.ThinkSeconds} seconds is used, "
+        Ui.Wrapped($"Provenance works out how each mission goes with your classes' gear. The best it finds within {Core.Game.Raphael.ThinkSeconds} seconds is used, "
                    + "and the plan stays as it is after that.", Palette.TextMuted, textW);
         ImGui.Dummy(new Vector2(0, 2 * s));
         var fraction = plan.Total == 0 ? 0f : (float)plan.Judged / plan.Total;
@@ -268,7 +268,7 @@ internal sealed partial class PlanPage
                 using (Ui.F.Small.Push()) Ui.Wrapped("No mission reaches gold reliably with this gear, so the loop takes silver ones for now.", Palette.Warn);
         }
         else if (c.Ranking.Skipped.Any(x => x.Reason.StartsWith("Still working")))
-            Ui.Wrapped($"Provenance didn't finish working out these missions within {Integrations.Raphael.ThinkSeconds} seconds. \"Work it out again\" in a moment: the ones it finished meanwhile are kept.", Palette.TextMuted);
+            Ui.Wrapped($"Provenance didn't finish working out these missions within {Core.Game.Raphael.ThinkSeconds} seconds. \"Work it out again\" in a moment: the ones it finished meanwhile are kept.", Palette.TextMuted);
         else
             Ui.Wrapped("No mission it can open reaches silver with this gear.", Palette.Warn);
 

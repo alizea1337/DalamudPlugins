@@ -7,13 +7,13 @@ using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.ClientState.Objects.Types;
 using FFXIVClientStructs.FFXIV.Client.Game;
-using Provenance.Core.Catalog;
-using Provenance.Core.Gathering;
-using Provenance.Data;
-using Provenance.Integrations;
+using Provenance.Core.Data;
+using Provenance.Core.Game;
+using Provenance.Core.Logic.Catalog;
+using Provenance.Core.Logic.Gathering;
+using Provenance.Core.Workers.Gathering;
 using Provenance.Modules.Cosmic.Data;
 using Provenance.Modules.Cosmic.Logic;
-using Provenance.Run.Gathering;
 
 namespace Provenance.Modules.Cosmic.Run;
 

@@ -6,12 +6,12 @@ using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.ClientState.Objects.Types;
 using FFXIVClientStructs.FFXIV.Client.Game;
-using Provenance.Core.Gathering;
-using Provenance.Integrations;
-using Provenance.Core.Fishing;
-using Provenance.Integrations.Fishing;
+using Provenance.Core.Game;
+using Provenance.Core.Game.Fishing;
+using Provenance.Core.Logic.Fishing;
+using Provenance.Core.Logic.Gathering;
+using Provenance.Core.Workers.Gathering;
 using Provenance.Modules.Cosmic.Logic;
-using Provenance.Run.Gathering;
 using GameObjectStruct = FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject;
 
 namespace Provenance.Modules.Cosmic.Run;

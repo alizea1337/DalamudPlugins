@@ -1,4 +1,4 @@
-using Provenance.Core.Crafting;
+using Provenance.Core.Logic.Crafting;
 using Xunit;
 
 namespace Provenance.Tests;

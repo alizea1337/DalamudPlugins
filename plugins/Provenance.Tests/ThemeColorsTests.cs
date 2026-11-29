@@ -1,4 +1,4 @@
-using Provenance.Core.Appearance;
+using Provenance.Core.Logic.Appearance;
 using Xunit;
 
 namespace Provenance.Tests;

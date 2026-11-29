@@ -2,7 +2,7 @@ using ECommons.Automation;
 using ECommons.UIHelpers.AddonMasterImplementations;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
-using Provenance.Integrations;
+using Provenance.Core.Game;
 
 namespace Provenance.Modules.Deliveries.Game;
 

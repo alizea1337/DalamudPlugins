@@ -1,6 +1,6 @@
 using System;
-using Provenance.Core.Planning;
-using Provenance.Core.Timing;
+using Provenance.Core.Logic.Planning;
+using Provenance.Core.Logic.Timing;
 using Provenance.Modules.Orders.Logic;
 using Xunit;
 

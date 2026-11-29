@@ -1,5 +1,5 @@
 using System;
-using Provenance.Core.Fishing;
+using Provenance.Core.Logic.Fishing;
 using Xunit;
 
 namespace Provenance.Tests;

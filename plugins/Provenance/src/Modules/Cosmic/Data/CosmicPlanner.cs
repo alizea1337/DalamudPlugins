@@ -1,8 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using Provenance.Core.Crafting;
-using Provenance.Integrations;
+using Provenance.Core.Game;
+using Provenance.Core.Logic.Crafting;
 using Provenance.Modules.Cosmic.Game;
 using Provenance.Modules.Cosmic.Logic;
 
@@ -447,12 +447,12 @@ internal sealed class CosmicPlanner
         if (GameState.CurrentJob == m.ClassJob && Services.Objects.LocalPlayer is { } p)
         {
             maxGp = (int)p.MaxGp;
-            perception = GameState.LiveStats(Core.Character.Discipline.Land)[1];
+            perception = GameState.LiveStats(Core.Logic.Character.Discipline.Land)[1];
         }
         if (maxGp <= 0) return null;
         var s = plugin.Config.Cosmic;
         var boon = s.BoonSeen.TryGetValue(m.Id, out var seen) ? seen
-            : Provenance.Run.Gathering.GatherActions.BaseBoonChance(perception, plugin.Plans.Catalog?.Gather.BaseStats(StellarGathering.GatheringItemLevel(m.Rank)).Perception ?? 0);
+            : Core.Workers.Gathering.GatherActions.BaseBoonChance(perception, plugin.Plans.Catalog?.Gather.BaseStats(StellarGathering.GatheringItemLevel(m.Rank)).Perception ?? 0);
         return new ScoreEstimateInput
         {
             Goal = m.Goal,
@@ -468,13 +468,13 @@ internal sealed class CosmicPlanner
         };
     }
 
-    private readonly Dictionary<int, (DateTime At, Dictionary<Core.Gathering.GatherAction, int> Actions)> learnedCache = new();
+    private readonly Dictionary<int, (DateTime At, Dictionary<Core.Logic.Gathering.GatherAction, int> Actions)> learnedCache = new();
 
     /// <summary>The planner's actions learned at a level (read from the game at most every ten seconds).</summary>
-    private IReadOnlyDictionary<Core.Gathering.GatherAction, int> LearnedForScore(int level)
+    private IReadOnlyDictionary<Core.Logic.Gathering.GatherAction, int> LearnedForScore(int level)
     {
         if (learnedCache.TryGetValue(level, out var c) && DateTime.UtcNow - c.At < TimeSpan.FromSeconds(10)) return c.Actions;
-        var actions = Provenance.Run.Gathering.GatherActions.LearnedForScore(level);
+        var actions = Core.Workers.Gathering.GatherActions.LearnedForScore(level);
         learnedCache[level] = (DateTime.UtcNow, actions);
         return actions;
     }
@@ -485,7 +485,7 @@ internal sealed class CosmicPlanner
     private double HopSeconds(CosmicMission m)
     {
         if (hops.TryGetValue(m.MapMarker, out var known)) return known;
-        var seconds = CosmicRoutes.For(m) is { Nodes.Count: > 1 } r ? Core.Gathering.NodeTour.HopSeconds(r.Nodes.Select(n => n.Position).ToList()) : 15;
+        var seconds = CosmicRoutes.For(m) is { Nodes.Count: > 1 } r ? Core.Logic.Gathering.NodeTour.HopSeconds(r.Nodes.Select(n => n.Position).ToList()) : 15;
         hops[m.MapMarker] = seconds;
         return seconds;
     }
@@ -631,7 +631,7 @@ internal sealed class CosmicPlanner
     public static (uint Food, bool FoodHq, uint Potion, bool PotionHq)? InUse(Plugin plugin)
     {
         if (!plugin.Config.Cosmic.EatsConsumables) return null;
-        var (food, medicine) = plugin.Config.Consumables.For(Core.Character.Discipline.Hand);
+        var (food, medicine) = plugin.Config.Consumables.For(Core.Logic.Character.Discipline.Hand);
         var f = food.ItemId != 0 && GameState.BagCount(food.ItemId) > 0 ? food.ItemId : 0;
         var p = medicine.ItemId != 0 && GameState.BagCount(medicine.ItemId) > 0 ? medicine.ItemId : 0;
         if (f == 0 && p == 0) return null;
@@ -689,7 +689,7 @@ internal sealed class CosmicPlanner
     {
         hints.Remove(plan.ClassJob);
         if (s.UseConsumables || plan.Ranking.Best is not { } without || plan.Problem != null) return;
-        var (food, medicine) = plugin.Config.Consumables.For(Core.Character.Discipline.Hand);
+        var (food, medicine) = plugin.Config.Consumables.For(Core.Logic.Character.Discipline.Hand);
         var foodId = food.ItemId != 0 && GameState.BagCount(food.ItemId) > 0 ? food.ItemId : 0;
         var potionId = medicine.ItemId != 0 && GameState.BagCount(medicine.ItemId) > 0 ? medicine.ItemId : 0;
         if (foodId == 0 && potionId == 0) return;
@@ -719,7 +719,7 @@ internal sealed class CosmicPlanner
     public static string JobName(uint classJob)
     {
         var name = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.ClassJob>().GetRowOrDefault(classJob)?.Name.ExtractText() ?? "";
-        return name.Length == 0 ? Core.Character.ClassJobs.Abbreviation(classJob)
+        return name.Length == 0 ? Core.Logic.Character.ClassJobs.Abbreviation(classJob)
             : string.Join(' ', name.Split(' ').Select(w => w.Length == 0 ? w : char.ToUpperInvariant(w[0]) + w[1..]));
     }
 }

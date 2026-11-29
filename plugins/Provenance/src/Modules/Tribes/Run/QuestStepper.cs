@@ -4,8 +4,8 @@ using System.Linq;
 using System.Numerics;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Types;
-using Provenance.Core.Run;
-using Provenance.Integrations;
+using Provenance.Core.Game;
+using Provenance.Core.Logic.Run;
 using Provenance.Modules.Tribes.Game;
 using Provenance.Modules.Tribes.Logic;
 

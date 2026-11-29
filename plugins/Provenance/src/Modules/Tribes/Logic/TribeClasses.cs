@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
-using Provenance.Core.Character;
+using Provenance.Core.Logic.Character;
 
 namespace Provenance.Modules.Tribes.Logic;
 

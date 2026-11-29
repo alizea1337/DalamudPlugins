@@ -7,7 +7,7 @@ using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.Text;
 using FFXIVClientStructs.FFXIV.Client.Game;
-using Provenance.Integrations;
+using Provenance.Core.Game;
 using Provenance.Modules.Tribes.Logic;
 
 namespace Provenance.Modules.Tribes.Game;

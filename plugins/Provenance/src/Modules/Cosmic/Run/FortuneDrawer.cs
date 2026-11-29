@@ -5,7 +5,7 @@ using Dalamud.Game.ClientState.Objects.Enums;
 using ECommons.UIHelpers.AddonMasterImplementations;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using Lumina.Excel;
-using Provenance.Integrations;
+using Provenance.Core.Game;
 using Provenance.Modules.Cosmic.Data;
 using Provenance.Modules.Cosmic.Logic;
 

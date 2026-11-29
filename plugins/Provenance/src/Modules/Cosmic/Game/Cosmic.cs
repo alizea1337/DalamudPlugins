@@ -6,7 +6,7 @@ using ECommons.UIHelpers.AddonMasterImplementations;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.UI;
 using FFXIVClientStructs.FFXIV.Client.Game.WKS;
-using Provenance.Integrations;
+using Provenance.Core.Game;
 using Provenance.Modules.Cosmic.Logic;
 
 namespace Provenance.Modules.Cosmic.Game;

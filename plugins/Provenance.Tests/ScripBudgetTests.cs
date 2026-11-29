@@ -1,5 +1,5 @@
 using System.Collections.Generic;
-using Provenance.Core.Scrips;
+using Provenance.Core.Logic.Scrips;
 using Xunit;
 
 namespace Provenance.Tests;

@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using Provenance.Core.Orders;
+using Provenance.Core.Logic.Orders;
 
 namespace Provenance.Modules.Orders.Logic;
 

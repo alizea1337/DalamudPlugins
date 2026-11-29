@@ -5,7 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using Provenance.Core.Crafting;
+using Provenance.Core.Logic.Crafting;
 using Xunit;
 
 namespace Provenance.Tests;

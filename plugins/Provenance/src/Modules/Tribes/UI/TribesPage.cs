@@ -5,13 +5,13 @@ using System.Linq;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
-using Provenance.Core.Character;
-using Provenance.Data;
+using Provenance.Core.Data;
+using Provenance.Core.Logic.Character;
+using Provenance.Core.UI;
+using Provenance.Core.UI.Pages;
+using Provenance.Core.UI.Theme;
 using Provenance.Modules.Tribes.Data;
 using Provenance.Modules.Tribes.Logic;
-using Provenance.UI;
-using Provenance.UI.Pages;
-using Provenance.UI.Theme;
 using Tribe = Provenance.Modules.Tribes.Logic.Tribe;
 using TribeRun = Provenance.Modules.Tribes.Run.TribeRun;
 

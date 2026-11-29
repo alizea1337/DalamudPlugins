@@ -1,5 +1,5 @@
 using System.Linq;
-using Provenance.Core.Run;
+using Provenance.Core.Logic.Run;
 using Xunit;
 
 namespace Provenance.Tests;
