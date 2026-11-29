@@ -50,8 +50,8 @@ internal sealed class AirSearch
     private int[] cornerBefore = new int[1 << 10];
     private bool[] cornerWater = new bool[1 << 10];
 
-    // The rough plan: per part of the map how far it is from the goal, going from part to part, and which part comes next.
-    private float[] planCost = Array.Empty<float>();
+    // The rough plan: per part of the map how far it is from the goal, going from part to part, at what height, and which part comes next.
+    private float[] planCost = Array.Empty<float>(), planHeight = Array.Empty<float>();
     private int[] planNext = Array.Empty<int>();
     private int goalPart;
 
@@ -244,9 +244,10 @@ internal sealed class AirSearch
 
     /// <summary>
     /// The rough plan: from the goal outwards over the map's parts (those this way of moving may use), how far each
-    /// is from the goal going from the middle of one part to the middle of the next, and which part is next. Only
-    /// the way over the ground is reckoned: a part is as tall as the free space in it, and where in that height a
-    /// path should be is not the plan's business.
+    /// is from the goal going from the middle of one part to the middle of the next, which part is next, and at
+    /// what height the way passes through it: the goal's own height, moved up or down only as far as the heights
+    /// at which two parts touch demand (a part is as tall as the free space in it; where two parts touch only high
+    /// up, the way between them has to climb there, and the plan counts that climb).
     /// </summary>
     private void Plan(int goal, in Vector3 to, AirMode mode)
     {
@@ -255,11 +256,13 @@ internal sealed class AirSearch
         {
             planCost = new float[parts];
             planNext = new int[parts];
+            planHeight = new float[parts];
         }
         Array.Fill(planCost, float.PositiveInfinity, 0, parts);
         goalPart = map.PartOf[goal];
         planCost[goalPart] = 0;
         planNext[goalPart] = -1;
+        planHeight[goalPart] = to.Y;
         waiting = 0;
         Push(0, 0, goalPart);
         while (waiting > 0)
@@ -271,10 +274,13 @@ internal sealed class AirSearch
             {
                 var beside = map.PartBeside[e];
                 if (mode != AirMode.Either && map.PartWater[beside] != (mode == AirMode.Dive)) continue;
-                var total = reached + Flat(here, map.PartAt[beside]);
+                var height = Math.Clamp(planHeight[part], map.PartPassLow[e], MathF.Max(map.PartPassLow[e], map.PartPassHigh[e]));
+                var flat = Flat(here, map.PartAt[beside]);
+                var total = reached + MathF.Sqrt(flat * flat + (height - planHeight[part]) * (height - planHeight[part]));
                 if (!(total < planCost[beside])) continue;
                 planCost[beside] = total;
                 planNext[beside] = part;
+                planHeight[beside] = height;
                 Push(total, total, beside);
             }
         }
@@ -283,18 +289,17 @@ internal sealed class AirSearch
     private static float Flat(in Vector3 a, in Vector3 b) => MathF.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Z - b.Z) * (a.Z - b.Z));
 
     /// <summary>
-    /// A guess at how far it still is from a place to the goal. Over the ground: straight to the goal from the
-    /// goal's own part and from the parts beside it, else to the middle of the next part of the rough plan and on
-    /// from there as planned. However that way winds, the path also has to make up the difference in height, and
-    /// is no shorter than the straight line over both.
+    /// A guess at how far it still is from a place to the goal: straight to the goal from the goal's own part and
+    /// from the parts beside it, else to the middle of the next part of the rough plan, at the height the plan
+    /// passes through it, and on from there as planned.
     /// </summary>
     private float Remaining(int placeInMap, in Vector3 at, in Vector3 to)
     {
         var part = map.PartOf[placeInMap];
-        float over;
-        if (part == goalPart || planNext[part] == goalPart || float.IsPositiveInfinity(planCost[part])) over = Flat(at, to);
-        else over = Flat(at, map.PartAt[planNext[part]]) + planCost[planNext[part]];
-        return MathF.Sqrt(over * over + (to.Y - at.Y) * (to.Y - at.Y));
+        if (part == goalPart || planNext[part] == goalPart || float.IsPositiveInfinity(planCost[part])) return Vector3.Distance(at, to);
+        var next = planNext[part];
+        var flat = Flat(at, map.PartAt[next]);
+        return MathF.Sqrt(flat * flat + (planHeight[next] - at.Y) * (planHeight[next] - at.Y)) + planCost[next];
     }
 
     /// <summary>Reads the path back from the goal, corner by corner, and pulls it tight.</summary>

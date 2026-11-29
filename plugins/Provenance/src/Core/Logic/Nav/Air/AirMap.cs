@@ -61,6 +61,8 @@ public sealed class AirMap
     internal Vector3[] PartAt = Array.Empty<Vector3>();
     internal bool[] PartWater = Array.Empty<bool>();
     internal int[] PartFirst = Array.Empty<int>(), PartBeside = Array.Empty<int>();
+    /// <summary>Per pair of touching parts the heights between which one passes from the one into the other.</summary>
+    internal float[] PartPassLow = Array.Empty<float>(), PartPassHigh = Array.Empty<float>();
     internal const int Block = 16;
     private volatile bool partsMade;
     private readonly object partsLock = new();
@@ -119,7 +121,7 @@ public sealed class AirMap
     /// <summary>The regions, the largest first.</summary>
     public IReadOnlyList<AirRegion> Regions => regions;
     /// <summary>What the map holds in memory, in bytes.</summary>
-    public long MemoryBytes => First.Length * 4L + Low.Length * 12L + regions.Length * 12L + PartAt.Length * 21L + PartBeside.Length * 4L + 256;
+    public long MemoryBytes => First.Length * 4L + Low.Length * 12L + regions.Length * 12L + PartAt.Length * 21L + PartBeside.Length * 12L + 256;
     /// <summary>How many parts the search's rough plan of the map has.</summary>
     public int PartCount => PartAt.Length;
 
@@ -348,19 +350,23 @@ public sealed class AirMap
     /// space outside their walls, hollows inside rocks. A map of all of it is several times the size and of no
     /// use, so whoever builds a map names the places that matter (where the player stands, the zone's aetherytes,
     /// the places to be flown to) and keeps what belongs to them. Whatever is dropped counts as not free. The map
-    /// itself is returned when none of the points has free space near it.
+    /// itself is returned when none of the points has free space near it. <see cref="AirMapBuilder"/> does the
+    /// same while it builds, which is quicker than building everything first.
     /// </summary>
     public AirMap Keep(IEnumerable<Vector3> near)
     {
-        var keepGroup = new bool[regions.Length];
-        var any = false;
+        var votes = new int[regions.Length];
+        var most = 0;
         foreach (var point in near)
         {
             if (!Snap(point, AirMode.Either, out var free)) continue;
-            keepGroup[regions[RegionOf(Locate(free, AirMode.Either))].Group] = true;
-            any = true;
+            most = Math.Max(most, ++votes[regions[RegionOf(Locate(free, AirMode.Either))].Group]);
         }
-        if (!any) return this;
+        if (most == 0) return this;
+        // Among many points a stray one must not bring the whole outside of the zone with it: a space is kept only
+        // when at least a twentieth as many points belong to it as to the space most points belong to.
+        var keepGroup = new bool[regions.Length];
+        for (var r = 0; r < votes.Length; r++) keepGroup[r] = votes[r] > 0 && votes[r] * 20 >= most;
 
         var renumbered = new int[regions.Length];
         var kept = new List<AirRegion>();
@@ -552,20 +558,20 @@ public sealed class AirMap
         PartAt = middles.ToArray();
         PartWater = water.ToArray();
 
-        // Every pair of parts that touch, once each way.
-        var pairs = new List<long>();
-        void Touch(int a, int b)
+        // Every pair of parts that touch, once each way, with the heights at which they touch.
+        var pairs = new List<(long Pair, ushort Low, ushort High)>();
+        void Touch(int a, int b, ushort low, ushort high)
         {
             if (a == b) return;
-            pairs.Add((long)a << 32 | (uint)b);
-            pairs.Add((long)b << 32 | (uint)a);
+            pairs.Add(((long)a << 32 | (uint)b, low, high));
+            pairs.Add(((long)b << 32 | (uint)a, low, high));
         }
         for (var column = 0; column < First.Length - 1; column++)
         {
             int x = column % Width, z = column / Width;
             for (var place = First[column]; place < First[column + 1]; place++)
             {
-                if ((Info[place] & PairAboveBit) != 0) Touch(PartOf[place], PartOf[place + 1]);
+                if ((Info[place] & PairAboveBit) != 0) Touch(PartOf[place], PartOf[place + 1], High[place], Low[place + 1]);
                 for (var side = 0; side < 2; side++)
                 {
                     if (side == 0 ? x == Width - 1 : z == Depth - 1) continue;
@@ -574,7 +580,7 @@ public sealed class AirMap
                     {
                         if (PartOf[i] == PartOf[place] || ((Info[i] ^ Info[place]) & WaterBit) != 0) continue;
                         if (Low[i] > High[place] || Low[place] > High[i]) continue;
-                        Touch(PartOf[place], PartOf[i]);
+                        Touch(PartOf[place], PartOf[i], Math.Max(Low[i], Low[place]), Math.Min(High[i], High[place]));
                     }
                 }
             }
@@ -582,16 +588,28 @@ public sealed class AirMap
         pairs.Sort();
         PartFirst = new int[PartAt.Length + 1];
         var edges = new List<int>();
+        var passLow = new List<float>();
+        var passHigh = new List<float>();
         long before = -1;
-        foreach (var pair in pairs)
+        foreach (var (pair, low, high) in pairs)
         {
-            if (pair == before) continue;
+            if (pair == before)
+            {
+                // The same two parts touching at another spot: the heights of all their touching together.
+                passLow[^1] = MathF.Min(passLow[^1], YLow + low * Step);
+                passHigh[^1] = MathF.Max(passHigh[^1], YLow + high * Step);
+                continue;
+            }
             before = pair;
             PartFirst[(int)(pair >> 32) + 1]++;
             edges.Add((int)(uint)pair);
+            passLow.Add(YLow + low * Step);
+            passHigh.Add(YLow + high * Step);
         }
         for (var i = 0; i < PartAt.Length; i++) PartFirst[i + 1] += PartFirst[i];
         PartBeside = edges.ToArray();
+        PartPassLow = passLow.ToArray();
+        PartPassHigh = passHigh.ToArray();
     }
 
     /// <summary>
