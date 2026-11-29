@@ -21,11 +21,13 @@ namespace Provenance.Core.Logic.Nav.Ground;
 /// <item>the zone's outer wall, surfaces never walked on (holes in arena floors) and walls that only stop walkers are
 /// solid but never walkable;</item>
 /// <item>the top of water (diveable or not) is walkable ground of its own kind (<see cref="GroundFlags.Swim"/>),
-/// priced higher by the search; where water lies within a step of the bottom, the bottom wins (wading), and ground
-/// further under water than that is dropped, since a character there swims at the top;</item>
+/// priced higher by the search (to check in game: that every water top can be swum, and that water one can't dive
+/// into holds a character the same way); where water lies within a step of the bottom, the bottom wins (wading, to
+/// check in game: how deep a character wades before it swims), and the bottom right under water further down than
+/// that is dropped, since a character there swims at the top (to check in game);</item>
 /// <item>the unseen roofs and exits of diving zones are left out (flying and diving pass through them);</item>
 /// <item>a surface one can fish into that is not water (a harbour one can't swim in, the clouds of sky fishing) is
-/// solid but never walkable;</item>
+/// solid but never walkable (to check in game);</item>
 /// <item>everything else is solid, walkable where it faces up and is no steeper than the settings allow;
 /// "no landing" is kept on the polygons as <see cref="GroundFlags.NoLanding"/>.</item>
 /// </list>

@@ -64,7 +64,8 @@ public sealed record GroundSettings
 
     /// <summary>
     /// What a yalm of swimming costs against a yalm of walking. Only searches use it (it is not part of a tile), so it
-    /// can change without a rebuild. Never below 1, or the search stops heading for the goal.
+    /// can change without a rebuild. Never below 1, or the search stops heading for the goal. The 1.5 is a guess, to
+    /// check in game against how fast a character swims.
     /// </summary>
     public float SwimCost { get; init; } = 1.5f;
 
