@@ -13,8 +13,9 @@ namespace Provenance.Tests;
 /// <summary>A fisher's own mission under way: its stop rules, where it stands, and what follows a fishing session.</summary>
 public class StellarFishingTests
 {
-    private static StellarState State(GatherGoal goal, Tier rank, double? left = 900, bool fishIn = false, bool baitOut = false, bool nothingLeft = false)
-        => new() { Goal = goal, Rank = rank, SecondsLeft = left, FishIn = fishIn, BaitOut = baitOut, NothingLeft = nothingLeft };
+    private static StellarState State(GatherGoal goal, Tier rank, double? left = 900, bool fishIn = false, bool baitOut = false, bool nothingLeft = false,
+        bool medalWaitOver = false)
+        => new() { Goal = goal, Rank = rank, SecondsLeft = left, FishIn = fishIn, BaitOut = baitOut, NothingLeft = nothingLeft, MedalWaitOver = medalWaitOver };
 
     private static StellarVerdict Verdict(StellarState s) => StellarGathering.Decide(s).Verdict;
 
@@ -35,14 +36,15 @@ public class StellarFishingTests
     [InlineData(GatherGoal.FishVariety)]
     [InlineData(GatherGoal.FishSpecified)]
     [InlineData(GatherGoal.FishAny)]
-    public void A_fisher_time_attack_is_reported_the_moment_its_fish_are_in(GatherGoal goal)
+    public void A_fisher_time_attack_is_reported_the_moment_the_game_shows_a_medal(GatherGoal goal)
     {
         Assert.Equal((StellarVerdict.Report, "the fish are in"), StellarGathering.Decide(State(goal, Tier.Bronze, fishIn: true)));
         Assert.Equal(StellarVerdict.Report, Verdict(State(goal, Tier.Silver, fishIn: true)));
-        // A medal without the tally's fish in (the game counted something the tally didn't) waits for gold or the fish.
-        Assert.Equal(StellarVerdict.KeepGathering, Verdict(State(goal, Tier.Silver)));
-        // The tally's fish in but no medal yet: the run waits for the game, the rules don't abandon it.
+        // The medal goes, whatever the tally says (it may have missed a fish the game counted).
+        Assert.Equal((StellarVerdict.Report, "the fish are in"), StellarGathering.Decide(State(goal, Tier.Bronze)));
+        // The tally's fish in but no medal yet: the run waits for the game (and calls it a miscount after the wait), the rules don't abandon it.
         Assert.Equal(StellarVerdict.KeepGathering, Verdict(State(goal, Tier.None, fishIn: true)));
+        Assert.Equal(StellarVerdict.KeepGathering, Verdict(State(goal, Tier.None, fishIn: true, medalWaitOver: true)));
     }
 
     [Theory]
@@ -89,11 +91,14 @@ public class StellarFishingTests
     }
 
     [Fact]
-    public void A_variety_with_limited_bait_ends_once_every_kind_is_caught()
+    public void A_variety_with_limited_bait_ends_once_every_kind_is_caught_and_the_medal_had_time_to_show()
     {
         Assert.Equal((StellarVerdict.Report, "every fish it asks for is caught, reporting silver"),
             StellarGathering.Decide(State(GatherGoal.FishVarietyLimitedBait, Tier.Silver, fishIn: true)));
-        Assert.Equal(StellarVerdict.Abandon, Verdict(State(GatherGoal.FishVarietyLimitedBait, Tier.None, fishIn: true)));
+        // The medal comes a moment after the last catch: no medal yet is waited for, not given up on.
+        Assert.Equal(StellarVerdict.KeepGathering, Verdict(State(GatherGoal.FishVarietyLimitedBait, Tier.None, fishIn: true)));
+        Assert.Equal((StellarVerdict.Abandon, "every fish it asks for is caught, below bronze"),
+            StellarGathering.Decide(State(GatherGoal.FishVarietyLimitedBait, Tier.None, fishIn: true, medalWaitOver: true)));
     }
 
     [Theory]
@@ -104,7 +109,7 @@ public class StellarFishingTests
     public void The_fishers_flags_leave_a_gatherers_mission_as_it_was(GatherGoal goal)
     {
         foreach (var rank in new[] { Tier.None, Tier.Bronze, Tier.Silver })
-            Assert.Equal(StellarGathering.Decide(State(goal, rank)), StellarGathering.Decide(State(goal, rank, fishIn: true, baitOut: true, nothingLeft: true)));
+            Assert.Equal(StellarGathering.Decide(State(goal, rank)), StellarGathering.Decide(State(goal, rank, fishIn: true, baitOut: true, nothingLeft: true, medalWaitOver: true)));
     }
 
     // ------------------------------------------------------------------ places to stand
@@ -196,20 +201,45 @@ public class StellarFishingTests
     // ------------------------------------------------------------------ bait and skipping
 
     [Fact]
-    public void Bait_left_counts_the_limited_bait_on_a_limited_bait_mission()
+    public void Bait_left_counts_only_the_bait_the_fishing_casts()
     {
         var have = new Dictionary<uint, int> { [45947] = 3, [45948] = 40 };
         int Have(uint id) => have.GetValueOrDefault(id);
-        var limited = Fisher(1, GatherGoal.FishLargestLimitedBait, area: new uint[] { 1 }, baits: new[] { new MissionBait(45947, 5) });
-        Assert.True(FisherMissions.HasLimitedBait(limited));
-        Assert.Equal(3, FisherMissions.BaitLeft(limited, Have));
-        var mixed = Fisher(2, GatherGoal.FishVarietyLimitedBait, area: new uint[] { 1 }, baits: new[] { new MissionBait(45947, 5), new MissionBait(45948, MissionBait.UnlimitedCount) });
-        Assert.Equal(3, FisherMissions.BaitLeft(mixed, Have));
-        var unlimited = Fisher(3, GatherGoal.FishSize, area: new uint[] { 1 }, baits: new[] { new MissionBait(45947, MissionBait.UnlimitedCount), new MissionBait(45948, MissionBait.UnlimitedCount) });
-        Assert.False(FisherMissions.HasLimitedBait(unlimited));
-        Assert.Equal(43, FisherMissions.BaitLeft(unlimited, Have));
+        var a = FishCases.Fish(45693, Tug.Weak, HookSet.Precise, bait: 45947);
+        var b = FishCases.Fish(45694, Tug.Strong, HookSet.Powerful, bait: 45948);
+        FishInfo? Data(uint id) => new[] { a, b }.FirstOrDefault(f => f.ItemId == id);
+        var twoBaits = new[] { new MissionBait(45947, 5), new MissionBait(45948, 20) };
+        // "So many fish" casts the first bait only: the second, never cast, isn't bait left.
+        var any = FisherMissions.Plan(Fisher(1, GatherGoal.FishAny, count: 10, baits: twoBaits), Data).Catch;
+        Assert.Equal(new uint[] { 45947 }, FisherMissions.CastBaits(any));
+        Assert.Equal(3, FisherMissions.BaitLeft(any, Have));
+        have[45947] = 0;
+        Assert.Equal(0, FisherMissions.BaitLeft(any, Have));
+        // Named fish on their own bait each: both count.
+        have[45947] = 3;
+        var named = FisherMissions.Plan(Fisher(2, GatherGoal.FishVarietyLimitedBait, variety: 2, area: new uint[] { 45693, 45694 }, baits: twoBaits), Data).Catch;
+        Assert.Equal(new uint[] { 45947, 45948 }, FisherMissions.CastBaits(named).OrderBy(x => x));
+        Assert.Equal(43, FisherMissions.BaitLeft(named, Have));
+    }
+
+    [Fact]
+    public void Limited_bait_goes_by_the_kind_or_by_the_counts_handed_out()
+    {
+        Assert.True(FisherMissions.HasLimitedBait(Fisher(1, GatherGoal.FishLargestLimitedBait, area: new uint[] { 1 }, baits: new[] { new MissionBait(45947, 5) })));
+        Assert.True(FisherMissions.HasLimitedBait(Fisher(2, GatherGoal.FishSize, area: new uint[] { 1 }, baits: new[] { new MissionBait(45947, 20) })));
+        Assert.False(FisherMissions.HasLimitedBait(Fisher(3, GatherGoal.FishSize, area: new uint[] { 1 },
+            baits: new[] { new MissionBait(45947, MissionBait.UnlimitedCount), new MissionBait(45948, MissionBait.UnlimitedCount) })));
         // A kind with limited bait counts as such even if the counts read as unlimited.
         Assert.True(FisherMissions.HasLimitedBait(Fisher(4, GatherGoal.FishCollectablesLimitedBait, area: new uint[] { 1 })));
+    }
+
+    [Fact]
+    public void A_mission_counting_its_hole_can_tell_a_stray_fish()
+    {
+        Assert.True(FisherMissions.CountsHole(Fisher(1, GatherGoal.FishVariety, area: new uint[] { 1, 2 })));
+        Assert.True(FisherMissions.CountsHole(Fisher(2, GatherGoal.FishSize, area: new uint[] { 1, 2 })));
+        Assert.False(FisherMissions.CountsHole(Fisher(3, GatherGoal.FishSize, scored: new uint[] { 1 }, area: new uint[] { 1, 2 })));
+        Assert.False(FisherMissions.CountsHole(Fisher(4, GatherGoal.FishSpecified, required: new[] { new MissionTarget(1, 2) }, area: new uint[] { 1, 2 })));
     }
 
     [Fact]
