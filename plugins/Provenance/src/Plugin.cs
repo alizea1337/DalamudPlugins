@@ -108,7 +108,7 @@ public sealed class Plugin : IDalamudPlugin
         Core.Game.Travel.Landings = () => Config.Landings;
         Main = new MainWindow(this, new NavGroup[]
         {
-            new(null, new Page[] { new BrowsePage(this), new PlanPage(this), Orders.RunPage }),
+            new(null, new Page[] { new BrowsePage(this), Orders.PlanPage, Orders.RunPage }),
             new("Expeditions", new Page[]
             {
                 new CosmicPage(this),
@@ -131,6 +131,8 @@ public sealed class Plugin : IDalamudPlugin
             }, FontAwesomeIcon.Cog),
         });
         Context.Attach(Main);
+        // "The plan" for the other modules: the Plan page, which they know only through the core.
+        Context.PlanPage = Orders.PlanPage;
         windows.AddWindow(Main);
         try { serverBar = new ServerBar(this); }
         catch (Exception e) { Services.Log.Error(e, "Adding the server info bar entry failed"); }

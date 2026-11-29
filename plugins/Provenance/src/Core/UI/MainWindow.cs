@@ -172,6 +172,13 @@ internal sealed class MainWindow : Window
         if (i >= 0) selected = i;
     }
 
+    /// <summary>Shows this page (one of the pages the window was made with).</summary>
+    public void Select(Page page)
+    {
+        var i = pages.IndexOf(page);
+        if (i >= 0) selected = i;
+    }
+
     public override void OnOpen() => shown = -1;
 
     public override void PreDraw()

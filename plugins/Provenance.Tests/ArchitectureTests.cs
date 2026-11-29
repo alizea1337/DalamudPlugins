@@ -28,7 +28,6 @@ public class ArchitectureTests
     // The knots are the ones of the restructuring brief; stage 4 (connection points) empties this list.
     private const string Knot4 = "4: the Plan page draws the Deliveries, Tribes and Cosmic sections itself";
     private const string Knot13 = "13: PlanPage is one class across two modules (PlanPage.Cosmic.cs sits in Orders)";
-    private const string KnotGo = "not in the brief: a module's page names another module's page to go to it";
 
     private static readonly Known[] KnownExceptions =
     {
@@ -45,8 +44,6 @@ public class ArchitectureTests
         new("Modules/Orders/UI/PlanPage.Cosmic.cs", "plugin.CosmicLoop", Knot13, "the section follows the loop while it's under way"),
         new("Modules/Orders/UI/PlanPage.Cosmic.cs", "plugin.CosmicPlanner", Knot13, "the section draws the Cosmic plan"),
 
-        // Found by this check
-        new("Modules/Cosmic/UI/CosmicPage.cs", "Modules.Orders", KnotGo, "\"See the plan\" opens the Plan page (Go<PlanPage>)"),
     };
 
     /// <summary>What the plugin object holds for each module: reaching one of these from elsewhere reaches that module.</summary>

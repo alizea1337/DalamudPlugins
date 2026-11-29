@@ -11,6 +11,7 @@ namespace Provenance.Modules.Orders;
 internal sealed class OrdersModule : IModule
 {
     private readonly Plugin plugin;
+    private PlanPage? planPage;
     private RunPage? runPage;
 
     public OrdersModule(Plugin plugin, Angler angler)
@@ -21,7 +22,8 @@ internal sealed class OrdersModule : IModule
         CompactView = new RunCompact(plugin, () => RunPage);
     }
 
-    /// <summary>The Run page, made when it is first asked for (<c>Plugin.cs</c> does, where it lists the pages).</summary>
+    // The pages are made when they are first asked for: Plugin.cs does, where it lists the window's pages.
+    public PlanPage PlanPage => planPage ??= new PlanPage(plugin);
     public RunPage RunPage => runPage ??= new RunPage(plugin);
 
     /// <summary>The order run.</summary>

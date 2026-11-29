@@ -12,7 +12,6 @@ using Provenance.Core.UI.Theme;
 using Provenance.Modules.Cosmic.Data;
 using Provenance.Modules.Cosmic.Game;
 using Provenance.Modules.Cosmic.Logic;
-using Provenance.Modules.Orders.UI;
 
 namespace Provenance.Modules.Cosmic.UI;
 
@@ -48,7 +47,7 @@ internal sealed class CosmicPage : Page
                 foreach (var a in CosmicRunActions(Loop)) yield return a;
                 yield break;
             }
-            yield return new FooterAction("See the plan", Ui.Kind.Secondary, FontAwesomeIcon.ListUl, Go<PlanPage>,
+            yield return new FooterAction("See the plan", Ui.Kind.Secondary, FontAwesomeIcon.ListUl, Plugin.Context.ShowPlan,
                 Tooltip: "Which mission each class would take, what it pays an hour, and how long the goal takes.");
             yield return new FooterAction("Start", Ui.Kind.Primary, FontAwesomeIcon.Play, () => startProblem = Loop.Start());
         }

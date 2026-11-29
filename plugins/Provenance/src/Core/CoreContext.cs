@@ -6,6 +6,7 @@ using Provenance.Core.Game.Fishing;
 using Provenance.Core.Logic.Diagnostics;
 using Provenance.Core.Logic.Run;
 using Provenance.Core.UI;
+using Provenance.Core.UI.Pages;
 
 namespace Provenance.Core;
 
@@ -49,6 +50,18 @@ internal sealed class CoreContext
 
     /// <summary>The window, once <c>Plugin.cs</c> has made it (after the modules): for going to a page, opening and closing.</summary>
     public MainWindow Main { get; private set; } = null!;
+
+    /// <summary>
+    /// The page that shows the plan, with the modules' parts of it. The core knows it only as a page:
+    /// <c>Plugin.cs</c> names it once the pages are made.
+    /// </summary>
+    public Page? PlanPage { get; set; }
+
+    /// <summary>Goes to the page that shows the plan.</summary>
+    public void ShowPlan()
+    {
+        if (PlanPage is { } page) Main.Select(page);
+    }
 
     /// <summary>The modules, in the order their activities tick.</summary>
     public IReadOnlyList<IModule> Modules => modules;
