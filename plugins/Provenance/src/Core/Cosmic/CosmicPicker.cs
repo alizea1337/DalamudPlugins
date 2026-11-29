@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 
 namespace Provenance.Core.Cosmic;
@@ -337,7 +338,7 @@ public static class CosmicPicker
         {
             if (estimate == null) return new Judgement(Tier.None, Basis.Estimated, "GP and Perception aren't known; check your character on the Character page", 0);
             var tier = MissionScore.EstimatedTier(mission, estimate, margin);
-            var reason = $"expected score about {estimate.Score:N0}, gold at {mission.Gold:N0}";
+            var reason = string.Create(CultureInfo.InvariantCulture, $"expected score about {estimate.Score:N0}, gold at {mission.Gold:N0}");
             return tier == Tier.None
                 ? new Judgement(Tier.None, Basis.Estimated, "Can't reach bronze: " + reason, seconds)
                 : new Judgement(tier, Basis.Estimated, reason, seconds);

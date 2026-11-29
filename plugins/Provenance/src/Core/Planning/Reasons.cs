@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using Provenance.Core.Catalog;
 
@@ -34,7 +35,9 @@ public static class Reasons
     }
 
     /// <summary>"Vendor price 12,000 gil is above your cap of 10,000 (Settings, General)".</summary>
-    public static string VendorCap(uint price, uint cap) => $"Vendor price {price:N0} gil is above your cap of {cap:N0} (Settings, General)";
+    /// <remarks>The sentences are English, so their numbers are too ("12,000"), whatever language Windows is set to.</remarks>
+    public static string VendorCap(uint price, uint cap)
+        => string.Create(CultureInfo.InvariantCulture, $"Vendor price {price:N0} gil is above your cap of {cap:N0} (Settings, General)");
 
     /// <summary>"Only gathered in the Diadem, which Provenance doesn't support yet."</summary>
     public static string Elsewhere(ItemSources src)
@@ -59,8 +62,10 @@ public static class Reasons
     /// <summary>A way a run doesn't take, as a clause: "sold for 3 Bicolor Gemstones by …, and Provenance doesn't spend them".</summary>
     public static string Describe(OtherSource o) => o.Way switch
     {
-        OtherWay.Shop => $"sold for {o.Cost:N0} {o.Currency}{(o.Where.Length > 0 ? " by " + o.Where : "")}, and Provenance doesn't spend {o.CurrencyPlural}",
-        OtherWay.CompanySeals => $"sold for {o.Cost:N0} company seals at your Grand Company, and Provenance doesn't spend seals",
+        OtherWay.Shop => string.Create(CultureInfo.InvariantCulture,
+            $"sold for {o.Cost:N0} {o.Currency}{(o.Where.Length > 0 ? " by " + o.Where : "")}, and Provenance doesn't spend {o.CurrencyPlural}"),
+        OtherWay.CompanySeals => string.Create(CultureInfo.InvariantCulture,
+            $"sold for {o.Cost:N0} company seals at your Grand Company, and Provenance doesn't spend seals"),
         OtherWay.Venture => "brought back by retainers on ventures, which Provenance doesn't send",
         _ => "sold by other players on the market board, which Provenance doesn't use",
     };

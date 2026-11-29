@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Text.RegularExpressions;
 
@@ -169,8 +170,8 @@ public static class ConditionReaction
         if (replanned > 0) line += good + excellent == 1 ? " (re-planned)" : $" ({replanned} re-planned)";
         if (finalQuality < 0) return line + ".";
         return plannedQuality >= 0
-            ? $"{line}: quality {finalQuality:N0} instead of the planned {plannedQuality:N0}."
-            : $"{line}: quality {finalQuality:N0}.";
+            ? string.Create(CultureInfo.InvariantCulture, $"{line}: quality {finalQuality:N0} instead of the planned {plannedQuality:N0}.")
+            : string.Create(CultureInfo.InvariantCulture, $"{line}: quality {finalQuality:N0}.");
     }
 }
 

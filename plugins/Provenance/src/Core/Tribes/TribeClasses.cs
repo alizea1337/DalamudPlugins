@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using Provenance.Core.Character;
 
@@ -310,7 +311,7 @@ public static class TribeClasses
             if (missing.Count > 0)
                 return new QuestReadiness(job, NeedKind.Crystals,
                     "Needs up to " + string.Join(" and ", missing.Select(c => $"{c.Need} {plural(c.ItemId)}"))
-                    + $" (you have {string.Join(" and ", missing.Select(c => c.Have.ToString("N0")))})");
+                    + $" (you have {string.Join(" and ", missing.Select(c => c.Have.ToString("N0", CultureInfo.InvariantCulture)))})");
         }
         return new QuestReadiness(job, NeedKind.None, null);
     }

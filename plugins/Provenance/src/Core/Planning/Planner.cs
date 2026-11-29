@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using Provenance.Core.Catalog;
 using Provenance.Core.Orders;
@@ -226,7 +227,9 @@ public static class Planner
                         {
                             var src = catalog.Sources(id);
                             line.ManualReason = $"Crafted ({line.Recipe?.Job.Abbreviation()}) only after the fishing, so the run can't cast the ones it makes"
-                                                + (src.Has(Obtain.Vendor) ? $", and its vendor price {src.VendorPrice:N0} gil is above your cap of {options.VendorMaxPrice:N0}" : "");
+                                                + (src.Has(Obtain.Vendor)
+                                                    ? string.Create(CultureInfo.InvariantCulture, $", and its vendor price {src.VendorPrice:N0} gil is above your cap of {options.VendorMaxPrice:N0}")
+                                                    : "");
                         }
                         casts = 0;
                     }
