@@ -87,9 +87,10 @@ internal sealed record GatherNeed(uint ItemId, int Remaining, uint PointBase, ui
 /// table; what attacks the character or the chocobo is always fought, and never left out for having been given up on;
 /// a fight with an enemy that isn't attacking is given up after three minutes (or when it can't be reached or hurt), and
 /// after two given up the player is asked; one that attacks is fought for as long as it can be hit (a notification
-/// after three minutes), and when it can't be reached or hurt it's left for a while and tried again, with no trip or other fight started meanwhile (a class that
-/// doesn't fight carries on); the player is asked only once the fight is over (<see cref="AskUser"/>), so a pause never leaves the
-/// character standing in a fight without defending itself.
+/// after three minutes), and when it can't be reached or hurt it's left for a while and tried again, with no trip or
+/// other fight started meanwhile, for the busy watch's time in all (a class that doesn't fight carries on); the player
+/// is asked only once the fight is over (<see cref="AskUser"/>), so a pause never leaves the character standing in a
+/// fight without defending itself.
 /// </remarks>
 internal sealed unsafe class QuestStepper
 {
@@ -561,17 +562,17 @@ internal sealed unsafe class QuestStepper
     /// <summary>Getting on the quest mount, or picking something up to carry: counted (the rules cap getting them back), with who gave it.</summary>
     private void NoteHolds(StepSnapshot snap)
     {
-        var riding = script!.Mount is { } qm && snap.Mounted && snap.Mount == qm.Mount;
+        var riding = StepRules.RidingQuestMount(script!, snap);
         if (riding && !wasRiding)
         {
             memory.Mounts++;
             if (lastTalkedBase != 0) memory.MountGiver = lastTalkedBase;
-            Note($"on the quest mount {snap.Mount} (from {lastTalkedBase}, time {memory.Mounts}); flying allowed {script.Mount!.CanFly}");
+            Note($"on the quest mount {snap.Mount} (from {lastTalkedBase}, time {memory.Mounts}); flying allowed {script!.Mount!.CanFly}");
         }
         else if (!riding && wasRiding) Note($"off the quest mount at sequence {snap.Sequence}");
         wasRiding = riding;
 
-        var carrying = script.CarryStatus != 0 && snap.Statuses.Contains(script.CarryStatus);
+        var carrying = script!.CarryStatus != 0 && snap.Statuses.Contains(script.CarryStatus);
         if (carrying && !wasCarrying)
         {
             memory.Pickups++;
@@ -664,12 +665,12 @@ internal sealed unsafe class QuestStepper
     {
         plan = p;
         var zone = p.Territory != 0 ? p.Territory : snap.Territory;
-        var ridingOwn = script!.Mount is { } ridden && snap.Mounted && snap.Mount == ridden.Mount;
+        var ridingOwn = StepRules.RidingQuestMount(script!, snap);
         if (zone == snap.Territory && InReach(p, snap.Player, ridingOwn) && !WouldDropBeside(p, snap)) { Act(p, snap); return; }
         var to = p.Target?.Position ?? p.Spot ?? snap.Player;
         travel.OnFoot = p.OnFoot;
         travel.NoFly = p.NoFly;
-        travel.KeepMount = script!.Mount is { } m && snap.Mounted && snap.Mount == m.Mount;
+        travel.KeepMount = StepRules.RidingQuestMount(script!, snap);
         var target = p.Target;
         var enemy = p.Enemy;
         // For a step done at someone (talk, emote, item), the trip ends a little inside the reach: ending right on its
@@ -723,7 +724,7 @@ internal sealed unsafe class QuestStepper
                 Approach(back, snap);
                 return;
             }
-            var ridingQuest = script!.Mount is { } qm && snap.Mounted && snap.Mount == qm.Mount;
+            var ridingQuest = StepRules.RidingQuestMount(script!, snap);
             var toAttacker = p.Enemy != null && snap.Hostiles.Any(e => e.Id == p.Enemy.Id && e.AttacksMe);
             if (!toAttacker && StepRules.AttackedOnCombatJob(snap, ridingQuest))
             {
@@ -846,7 +847,7 @@ internal sealed unsafe class QuestStepper
 
         // Talking, emotes and key items don't work from one's own mount (the quest mount's action does), and no fight is
         // started from it.
-        var onOwnMount = snap.Mounted && !(script!.Mount is { } qm && snap.Mount == qm.Mount);
+        var onOwnMount = snap.Mounted && !StepRules.RidingQuestMount(script!, snap);
         if (onOwnMount && p.Kind is StepKind.Talk or StepKind.Emote or StepKind.UseItem or StepKind.Fight)
         {
             phase = Phase.GetOff;
@@ -1430,8 +1431,8 @@ internal sealed unsafe class QuestStepper
 
     /// <summary>
     /// An enemy that attacks but couldn't be reached or hurt: left for a while, during which the rules start no trip and
-    /// no other fight (<see cref="StepRules.Decide"/>: a bounded wait), then tried again; after <see cref="CantHitTries"/> tries it's
-    /// left for good. Not a fight given up: nothing here asks the player (a run that asks stops, and it's attacked).
+    /// no other fight (<see cref="StepRules.Decide"/>: a bounded wait), then tried again; after
+    /// <see cref="CantHitTries"/> tries it's left for good. Not a fight given up: nothing here asks the player (a run that asks stops, and it's attacked).
     /// </summary>
     private void CantHit(ulong id, string name, string why, DateTime now)
     {
@@ -1498,9 +1499,9 @@ internal sealed unsafe class QuestStepper
                 TellOvertime();
             }
             // On the quest mount nothing is fought on foot (getting off would lose it).
-            var riding = script!.Mount is { } qm && snap.Mounted && snap.Mount == qm.Mount;
-            var next = snap.Fighter && !riding ? EnemyRules.Next(script, snap, memory, fighter.Active ? fighter.Target : 0) : null;
-            if (next != null && EnemyRules.Judge(script, snap, next, memory).Verdict == EnemyVerdict.Attacker)
+            var riding = StepRules.RidingQuestMount(script!, snap);
+            var next = snap.Fighter && !riding ? EnemyRules.Next(script!, snap, memory, fighter.Active ? fighter.Target : 0) : null;
+            if (next != null && EnemyRules.Judge(script!, snap, next, memory).Verdict == EnemyVerdict.Attacker)
             {
                 pendingQuietSince = now;
                 if (!fighter.Active || fighter.Target != next.Id) Engage(next, snap);

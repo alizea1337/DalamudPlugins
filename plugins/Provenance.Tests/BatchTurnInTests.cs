@@ -154,9 +154,9 @@ public class BatchTurnInTests
     {
         var batch = new TribeBatch(new uint[] { 1, 2, 3 });
         Assert.True(batch.MayPark(1));
-        batch.Park(new BatchCraft(1, 500, 501, 3, Crp, false));
-        batch.Park(new BatchCraft(2, 600, 601, 2, Crp, true));
-        batch.Park(new BatchCraft(3, 500, 501, 1, Crp, false));
+        batch.Park(new BatchCraft(1, 500, 3, Crp, false));
+        batch.Park(new BatchCraft(2, 600, 2, Crp, true));
+        batch.Park(new BatchCraft(3, 500, 1, Crp, false));
         // Parked quests aren't picked for objectives until the crafting is done.
         Assert.Null(batch.NextObjective(Zone, Vector3.Zero, _ => null));
         var groups = batch.Crafts();
@@ -176,8 +176,8 @@ public class BatchTurnInTests
     public void CraftsOfTwoClassesAreTwoGoes()
     {
         var batch = new TribeBatch(new uint[] { 1, 2 });
-        batch.Park(new BatchCraft(1, 500, 501, 3, Crp, false));
-        batch.Park(new BatchCraft(2, 700, 701, 3, 9, false));
+        batch.Park(new BatchCraft(1, 500, 3, Crp, false));
+        batch.Park(new BatchCraft(2, 700, 3, 9, false));
         Assert.Equal(2, batch.Crafts().Count);
     }
 
@@ -191,11 +191,15 @@ public class BatchTurnInTests
         // 1 and 3 go to a giver 400 yalms off, 2 and 4 to one 100 yalms off.
         Func<uint, BatchTurnIn> turnIn = q => q is 1 or 3 ? new BatchTurnIn(10, new BatchSpot(Zone, new Vector3(400, 0, 0))) : new BatchTurnIn(20, new BatchSpot(Zone, new Vector3(100, 0, 0)));
         Assert.Equal(2u, batch.NextReport(Zone, Vector3.Zero, turnIn));
+        // Asking again changes nothing until a turn-in starts.
+        Assert.Equal(2u, batch.NextReport(Zone, Vector3.Zero, turnIn));
+        batch.TurningIn(20);
         batch.Done(2);
-        // At that giver: the other quest for the same one, before anything else.
-        Assert.Equal(4u, batch.NextReport(Zone, new Vector3(100, 0, 0), turnIn));
+        // At that giver: the other quest for the same one, before anything else (even from further off).
+        Assert.Equal(4u, batch.NextReport(Zone, new Vector3(400, 0, 0), turnIn));
         batch.Done(4);
         Assert.Equal(1u, batch.NextReport(Zone, new Vector3(100, 0, 0), turnIn));
+        batch.TurningIn(10);
         batch.Done(1);
         Assert.Equal(3u, batch.NextReport(Zone, new Vector3(400, 0, 0), turnIn));
         batch.Done(3);
@@ -230,12 +234,89 @@ public class BatchTurnInTests
         batch.AtReport(1);
         Func<uint, BatchTurnIn> turnIn = _ => new BatchTurnIn(10, null);
         Assert.False(batch.ReportsDue);
-        batch.Park(new BatchCraft(2, 500, 501, 1, Crp, false));
+        batch.Park(new BatchCraft(2, 500, 1, Crp, false));
         Assert.False(batch.ReportsDue);
         batch.Crafted();
         Assert.False(batch.ReportsDue);
         batch.AtReport(2);
         Assert.True(batch.ReportsDue);
         Assert.Equal(1u, batch.NextReport(Zone, Vector3.Zero, turnIn));
+    }
+
+    [Fact]
+    public void WhatsWaitingToBeHandedInIsCountedPerGiver()
+    {
+        var batch = new TribeBatch(new uint[] { 1, 2, 3, 4 });
+        batch.AtReport(1);
+        batch.AtReport(2);
+        batch.AtReport(3);
+        batch.Done(3);
+        Func<uint, uint> turnIn = q => q == 2 ? 20u : 10u;
+        var waiting = batch.Waiting(turnIn);
+        Assert.Equal(new[] { (10u, 1), (20u, 1) }, waiting.OrderBy(w => w.Npc).ToArray());
+        batch.AtReport(4);
+        Assert.Equal(2, batch.Waiting(turnIn).Single(w => w.Npc == 10).Count);
+    }
+
+    [Fact]
+    public void TheCraftingInOneGoIsDoneAtTheNearestGiverItsDailiesAreTurnedInTo()
+    {
+        var batch = new TribeBatch(new uint[] { 1, 2, 3 });
+        batch.Park(new BatchCraft(1, 500, 3, Crp, false));
+        batch.AtReport(2);
+        Func<uint, BatchTurnIn> turnIn = q => q == 1 ? new BatchTurnIn(10, new BatchSpot(Zone, new Vector3(300, 0, 0))) : new BatchTurnIn(20, new BatchSpot(Zone, new Vector3(50, 0, 0)));
+        // Quest 3 still has objectives: not yet.
+        Assert.Null(batch.CraftAt(Zone, Vector3.Zero, turnIn));
+        batch.AtReport(3);
+        // The first turn-in's giver: the nearest of those the batch goes to.
+        Assert.Equal(20u, batch.CraftAt(Zone, Vector3.Zero, turnIn)!.Npc);
+    }
+
+    [Fact]
+    public void ADailyTheRunDidntTurnInItselfStillCountsAsDone()
+    {
+        var batch = new TribeBatch(new uint[] { 1, 2 });
+        batch.Done(1);
+        batch.AtReport(2);
+        Assert.Empty(batch.Skipped);
+        Assert.True(batch.ReportsDue);
+    }
+
+    // ------------------------------------------------------------------ one giver's dailies on two classes, one batch
+
+    private static TribeQuest Daily(ushort number, uint giver)
+        => new(0x10000u + number, 1, $"Quest {number}", TribeQuestKind.Daily, 1, 1, giver, giver, TribeKind.Battle, 50, 60, StepKinds.Combat,
+            null, Array.Empty<QuestGather>(), 0, Array.Empty<uint>(), (0, 0), Array.Empty<uint>(), Array.Empty<uint>(), Array.Empty<uint>());
+
+    private static TribeGiver GiverAt(uint npc, float x = 0, uint zone = 100) => new(npc, $"Giver {npc}", zone, "Place", new Vector3(x, 0, 0), 1, 1);
+
+    private static Tribe Society(uint id, params TribeGiver[] givers)
+        => new(id, $"Society {id}", 0, TribeKind.Battle, 8, 1, 21000 + id, 100, "Place", 0, 41, givers, Array.Empty<TribeUnlockStep>(),
+            Array.Empty<TribeRankQuest>(), 0, "", Array.Empty<TribeShopItem>(), Array.Empty<TribeAchievement>(), Array.Empty<TribeQuest>());
+
+    [Fact]
+    public void TheSameGiversDailiesOnAnotherClassJoinTheVisitAndSoTheBatch()
+    {
+        var g = GiverAt(500);
+        var near = GiverAt(501, 40);
+        var far = GiverAt(502, 400);
+        var tribe = Society(1, g, near, far);
+        var asPld = new TribeVisit(tribe, g, Pld, new[] { new PlannedQuest(Daily(1, 500), Pld, false, false, null, 0) });
+        var asWar = new TribeVisit(tribe, g, 21, new[] { new PlannedQuest(Daily(2, 500), 21, false, false, null, 0) });
+        var nearby = new TribeVisit(tribe, near, Pld, new[] { new PlannedQuest(Daily(3, 501), Pld, false, false, null, 0) });
+        var farOff = new TribeVisit(tribe, far, Pld, new[] { new PlannedQuest(Daily(4, 502), Pld, false, false, null, 0) });
+        var visits = new[] { asPld, asWar, nearby, farOff };
+        var chained = new List<TribeVisit> { asPld };
+        bool Chained(TribeVisit v) => chained.Any(c => ReferenceEquals(c, v));
+        var next = VisitChain.Next(visits, asPld, Chained, _ => false, _ => true);
+        Assert.Same(asWar, next);
+        chained.Add(next!);
+        Assert.Same(nearby, VisitChain.Next(visits, asWar, Chained, _ => false, _ => true));
+        chained.Add(nearby);
+        // A giver far off isn't part of this visit.
+        Assert.Null(VisitChain.Next(visits, nearby, Chained, _ => false, _ => true));
+        // A giver left out today, or nothing left to accept: not chained.
+        Assert.Null(VisitChain.Next(visits, asPld, v => ReferenceEquals(v, asPld), npc => npc is 500 or 501, _ => true));
+        Assert.Null(VisitChain.Next(visits, asPld, v => ReferenceEquals(v, asPld), _ => false, _ => false));
     }
 }

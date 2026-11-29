@@ -259,6 +259,43 @@ internal static unsafe class QuestSteps
         return qm != null && qm->IsQuestAccepted((ushort)(questRow - 65536));
     }
 
+    /// <summary>Today's daily (or the quest) is completed: handed in, by the run or the player.</summary>
+    public static bool CompletedToday(uint questRow)
+    {
+        var qm = QuestManager.Instance();
+        return qm != null && qm->IsDailyQuestCompleted((ushort)(questRow - 65536));
+    }
+
+    /// <summary>
+    /// What the character and the mobs around show, with no quest (the run's own trips between quests): every hostile
+    /// mob in view, the character's mount, combat and class. The quest's script isn't asked anything. Null when not
+    /// logged in.
+    /// </summary>
+    public static StepSnapshot? Defence()
+    {
+        var player = Services.Objects.LocalPlayer;
+        if (player == null) return null;
+        var chara = (Character*)player.Address;
+        var mounted = Services.Condition[ConditionFlag.Mounted];
+        return new StepSnapshot
+        {
+            Territory = Services.ClientState.TerritoryType,
+            Player = player.Position,
+            Job = player.ClassJob.RowId,
+            Mounted = mounted,
+            Mount = mounted ? chara->Mount.MountId : 0u,
+            Flying = Services.Condition[ConditionFlag.InFlight],
+            Busy = Occupied,
+            InCombat = InCombat,
+            Fighter = Core.Workers.Combat.BasicCombo.For(player.ClassJob.RowId) != null,
+            Hp = player.MaxHp > 0 ? (int)(player.CurrentHp * 100 / player.MaxHp) : 100,
+            ScriptRead = false,
+            Hostiles = Mobs(NoQuest, player),
+        };
+    }
+
+    private static readonly QuestScript NoQuest = new();
+
     /// <summary>The class the quest was accepted as (0 when it isn't in the journal).</summary>
     public static uint AcceptJob(uint questRow)
     {

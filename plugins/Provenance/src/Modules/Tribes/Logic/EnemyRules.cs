@@ -349,7 +349,7 @@ public static class EnemyRules
     /// a combat job the rules start no trip and no other fight while it does (a bounded wait).
     /// </summary>
     public static bool AttackedBeyondReach(StepSnapshot s, StepMemory m)
-        => s.Hostiles.Any(e => e.Hostile && e.Targetable && e.AttacksMe && m.CantHit.Contains(e.Id));
+        => s.Hostiles.Any(e => e.Attacking && m.CantHit.Contains(e.Id));
 
     /// <summary>The mob is of one of the quest's kinds at this sequence (by its kind alone: nothing says yet it's this quest's).</summary>
     public static bool OfQuest(QuestScript q, StepSnapshot s, StepEnemy e) => q.Enemies.Any(x => x.Base == e.BaseId && ActiveIn(x, s.Sequence));

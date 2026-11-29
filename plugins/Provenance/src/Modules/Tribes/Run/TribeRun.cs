@@ -59,6 +59,7 @@ internal sealed unsafe class TribeRun : IActivity
     private readonly CoreContext core;
     private readonly TribesModule module;
     private readonly QuestStepper stepper;
+    private readonly Defender defender;
     private readonly QuestTravel travel = new();
     private readonly Crafter crafter;
     private readonly Gatherer gatherer;
@@ -93,22 +94,25 @@ internal sealed unsafe class TribeRun : IActivity
     /// <summary>The visit's dailies done together: all objectives, then all turn-ins (null before the accepts are over).</summary>
     private TribeBatch? batch;
     private readonly Dictionary<uint, PlannedQuest> batchQuests = new();
-    /// <summary>The stepper works on the quest's turn-in (not its objectives).</summary>
-    private bool reporting;
     /// <summary>The batch's crafting in one go: the classes still to do, and the one under way.</summary>
     private readonly Queue<IReadOnlyList<BatchCraft>> craftGroups = new();
     private IReadOnlyList<BatchCraft>? craftGroup;
     private readonly HashSet<uint> skippedHere = new();
-    /// <summary>Givers taken into this visit for their accepts (close by, same society: the Ixal have one per rank).</summary>
-    private readonly HashSet<uint> chainedGivers = new();
+    /// <summary>
+    /// The plan's visits taken into this one for their accepts (<see cref="VisitChain"/>: the same giver on another
+    /// class, the society's givers close by), so their dailies are one batch.
+    /// </summary>
+    private readonly List<TribeVisit> chainedVisits = new();
     private PlannedQuest? pendingAccept;
     private DateTime pendingSince;
     private int visits;
     private int progressAtVisit;
     /// <summary>Trips back to the giver while accepting, this visit (one that isn't found where the data puts them ends it).</summary>
     private int giverTrips;
-    /// <summary>Since when the trip to the giver has waited for a fight to end (default: it doesn't).</summary>
-    private DateTime combatHoldSince;
+    /// <summary>The run's own trip waits while the defender fights (it's started again afterwards).</summary>
+    private bool defending;
+    /// <summary>Where the batch's crafting in one go is done (the first turn-in's giver), while on the way there.</summary>
+    private BatchTurnIn? craftTrip;
     /// <summary>Dailies left over from before the reset when the visit began (a new one found on the way plans the day again).</summary>
     private HashSet<uint> leftoversAtVisit = new();
     /// <summary>The visit ends to plan again, not for want of progress: its quests aren't left out.</summary>
@@ -116,8 +120,6 @@ internal sealed unsafe class TribeRun : IActivity
 
     /// <summary>Trips back to the giver while accepting, per visit, before the giver is given up on for the day.</summary>
     private const int MaxGiverTrips = 2;
-    /// <summary>Givers of one society this close together (yalms, same zone) are all visited for their accepts before the quests start.</summary>
-    private const float NearbyGivers = 80f;
 
     // The quest under way.
     private PlannedQuest? quest;
@@ -153,6 +155,7 @@ internal sealed unsafe class TribeRun : IActivity
         this.core = core;
         this.module = module;
         stepper = new QuestStepper(core, Log);
+        defender = new Defender(core);
         crafter = new Crafter(core, Log);
         gatherer = new Gatherer(core, Log);
         retainers = new RetainerRun(core, Log);
@@ -326,11 +329,12 @@ internal sealed unsafe class TribeRun : IActivity
         travel.Cancel();
         stepper.Pause();
         if (gathering || step == Step.Gather) gatherer.Pause();
+        defender.Reset();
         Vnav.Stop();
         Pausing = false;
         Paused = true;
         Status = "Paused";
-        Log("Paused.", false);
+        Log("Paused." + WaitingNote(), false);
     }
 
     /// <summary>Carries on where it paused: the quest's step (after the player did it), the craft, the node, the trip.</summary>
@@ -356,6 +360,7 @@ internal sealed unsafe class TribeRun : IActivity
         if (gathering || step == Step.Gather) gatherer.Resume();
         if (step == Step.Retainers) retainers.Resume();
         if (step == Step.Tour && visitStep == Visit.Travel && visit != null) TravelToGiver(afterTravel);
+        else if (step == Step.Tour && visitStep == Visit.Crafts && craftTrip != null) GoToCraft(craftTrip);
         // The visit's step afresh: its tries and its time limit start over (a long pause isn't a giver that doesn't answer).
         else if (step == Step.Tour && visit != null && visitStep is Visit.SwitchJob or Visit.Accept or Visit.Leave) To(visitStep);
         Wait(0.3);
@@ -363,6 +368,8 @@ internal sealed unsafe class TribeRun : IActivity
 
     private void Finish(string reason, bool problem)
     {
+        reason += WaitingNote();
+        defender.Reset();
         Paused = Pausing = false;
         crafter.Release("the run ended");
         Waiting = null;
@@ -396,15 +403,36 @@ internal sealed unsafe class TribeRun : IActivity
     {
         travel.Cancel();
         if (gathering || step == Step.Gather) gatherer.Pause();
+        defender.Reset();
         Paused = true;
         Pausing = false;
-        Waiting = what;
+        var note = WaitingNote();
+        Waiting = what + note;
         WaitingForCutscene = cutscene;
         Status = cutscene ? "Paused for the cutscene" : "Waiting for you";
         DebugLog.Write("tribes", $"[!] waiting for the player{(quest != null ? $" ({quest.Quest.Number})" : "")}: {what}");
-        if (!logged) Log(what, !cutscene);
-        Notify(cutscene ? "Paused for a quest cutscene; Resume on the Tribes page carries on." : what, !cutscene);
+        if (!logged) Log(what + note, !cutscene);
+        else if (note.Length > 0) Log(note.Trim(), false);
+        Notify(cutscene ? "Paused for a quest cutscene; Resume on the Tribes page carries on." + note : what + note, !cutscene);
     }
+
+    /// <summary>
+    /// The batch's dailies done and waiting to be handed in, per giver, for the message when the run stops or pauses
+    /// (" 2 dailies are done and waiting to be handed in at Fibubb Gah."); empty when there are none.
+    /// </summary>
+    private string WaitingNote()
+    {
+        if (batch == null) return "";
+        var parts = batch.Waiting(row => batchQuests.TryGetValue(row, out var pq) ? pq.Quest.TurnIn : 0u)
+            .Select(w => $"{w.Count} {(w.Count == 1 ? "daily is" : "dailies are")} done and waiting to be handed in at {GiverName(w.Npc)}.")
+            .ToList();
+        return parts.Count > 0 ? " " + string.Join(" ", parts) : "";
+    }
+
+    private string GiverName(uint npc)
+        => visit?.Tribe.Givers.FirstOrDefault(g => g.NpcId == npc)?.Name
+           ?? Catalog?.Tribes()?.Tribes.SelectMany(t => t.Givers).FirstOrDefault(g => g.NpcId == npc)?.Name
+           ?? "the giver";
 
     public void Tick()
     {
@@ -495,8 +523,11 @@ internal sealed unsafe class TribeRun : IActivity
                                          + $"step {step}/{visitStep}, stepper {stepper.State} \"{stepper.Status}\""
                                          + (openWhenDown != null ? $", a question was open: \"{openWhenDown}\"" : ""));
                 foreach (var l in stepper.DescribeFight()) DebugLog.Write("tribes", "  " + l);
-                // The daily under way isn't tried a second time today: what knocked the character out is still there.
-                if (quest != null)
+                // The daily under way isn't tried a second time today: what knocked the character out is still there. One
+                // that had only its turn-in left isn't left to the player: the next plan turns it in with the others.
+                var atReport = quest != null && batch?.Quests.FirstOrDefault(b => b.Quest == quest.Quest.RowId)?.State == BatchState.AtReport;
+                if (quest != null && atReport) Log($"Knocked out while handing in \"{quest.Quest.Name}\"; it's handed in after getting back up.", true);
+                else if (quest != null)
                 {
                     excluded[quest.Quest.RowId] = "You were knocked out during it; it's left to you today";
                     Log($"You were knocked out during \"{quest.Quest.Name}\"; it's left to you today.", true);
@@ -508,9 +539,11 @@ internal sealed unsafe class TribeRun : IActivity
                 StopGatherer();
                 Vnav.Stop();
                 crafting = gathering = false;
+                var waiting = WaitingNote();
                 quest = null;
                 visit = null;
                 batch = null;
+                defender.Reset();
                 pauseWhenUp = Pausing;
                 Pausing = false;
                 if (stopReason is { } asked)
@@ -521,7 +554,7 @@ internal sealed unsafe class TribeRun : IActivity
                 }
                 if (knockOuts > max)
                 {
-                    Finish($"Knocked out {knockOuts} times; stopping.", true);
+                    Finish($"Knocked out {knockOuts} times; stopping.{waiting}", true);
                     return true;
                 }
                 Status = "Knocked out";
@@ -773,8 +806,8 @@ internal sealed unsafe class TribeRun : IActivity
         batch = null;
         batchQuests.Clear();
         skippedHere.Clear();
-        chainedGivers.Clear();
-        chainedGivers.Add(v.Giver.NpcId);
+        chainedVisits.Clear();
+        chainedVisits.Add(v);
         pendingAccept = null;
         quest = null;
         tries = 0;
@@ -799,7 +832,8 @@ internal sealed unsafe class TribeRun : IActivity
 
     private void TravelToGiver(Visit then)
     {
-        combatHoldSince = default;
+        defending = false;
+        defender.Reset();
         // No visit under way (it ended with a knock-out): the day is planned again.
         if (visit == null)
         {
@@ -835,39 +869,42 @@ internal sealed unsafe class TribeRun : IActivity
         }
     }
 
+    /// <summary>
+    /// What attacks on the run's own trip is fought first (<see cref="Defender"/>): the trip stops for it and starts
+    /// again (<paramref name="restart"/>) once nothing attacks; on one's own mount it rides on for a while first. True
+    /// while the trip waits.
+    /// </summary>
+    private bool DefendTrip(Action restart)
+    {
+        if (travel.AtPortal) return false;
+        if (defender.Tick(DateTime.UtcNow))
+        {
+            if (!defending)
+            {
+                defending = true;
+                travel.Cancel();
+                DebugLog.Write("tribes", "attacked on the run's own trip: fighting back first");
+            }
+            Status = defender.Status;
+            if (defender.Ask is { } ask)
+            {
+                defending = false;
+                AwaitUser(ask);
+            }
+            return true;
+        }
+        if (!defending) return false;
+        defending = false;
+        DebugLog.Write("tribes", "nothing attacks any more: the trip goes on");
+        restart();
+        return true;
+    }
+
     private void TickTravel()
     {
         if (QuestSteps.InCutscene) { Wait(0.5); return; }
         var g = visit!.Giver;
-        // In combat the game mounts and teleports nobody: the trip waits for it to end (the fights are the stepper's,
-        // and a quest's fight ends before the stepper lets go). Bounded as the stepper's busy watch: then the player.
-        var now = DateTime.UtcNow;
-        if (QuestSteps.InCombat && !travel.AtPortal)
-        {
-            if (combatHoldSince == default)
-            {
-                combatHoldSince = now;
-                travel.Cancel();
-                Vnav.Stop();
-                DebugLog.Write("tribes", $"in combat on the way to {g.Name}: the trip waits until that's over");
-            }
-            Status = $"In combat: the trip to {g.Name} waits until that's over";
-            if (now - combatHoldSince > BlockWatch.Limit)
-            {
-                combatHoldSince = default;
-                AwaitUser($"You've been in combat for over {BlockWatch.Limit.TotalSeconds:0} seconds on the way to {g.Name}; deal with it yourself, then resume.");
-                return;
-            }
-            Wait(0.5);
-            return;
-        }
-        if (combatHoldSince != default)
-        {
-            combatHoldSince = default;
-            DebugLog.Write("tribes", $"out of combat: on to {g.Name}");
-            TravelToGiver(afterTravel);
-            return;
-        }
+        if (DefendTrip(() => TravelToGiver(afterTravel))) return;
         travel.Tick();
         Status = travel.Status;
         if (travel.Current == QuestTravel.State.Failed)
@@ -1035,18 +1072,23 @@ internal sealed unsafe class TribeRun : IActivity
             if (pendingAccept != null) { Wait(0.3); return; }
             // The list closed before the quests start (the stepper would take it for a menu of the quest's).
             if (DateTime.UtcNow < deadline && CloseGiverWindows()) return;
-            // Another giver of the society close by with dailies to accept: those first, then all the quests.
-            if (Game.Tribes.AllowancesLeft > 0 && NextNearby(v) is { } more)
+            // The same giver's dailies on another class, or another giver of the society close by: those accepts first,
+            // then all the quests as one batch.
+            if (Game.Tribes.AllowancesLeft > 0
+                && VisitChain.Next(plan.Visits, v, w => chainedVisits.Any(c => ReferenceEquals(c, w)), excludedGivers.ContainsKey,
+                    q => !QuestSteps.Accepted(q.Quest.RowId) && !excluded.ContainsKey(q.Quest.RowId)) is { } more)
             {
-                chainedGivers.Add(more.Giver.NpcId);
-                Log($"Also to {more.Giver.Name} close by: accept {string.Join(", ", more.ToAccept.Select(q => $"\"{q.Quest.Name}\""))} as {ClassJobs.Abbreviation(more.ClassJob)}.", false);
+                chainedVisits.Add(more);
+                var sameGiver = more.Giver.NpcId == v.Giver.NpcId;
+                Log($"{(sameGiver ? $"Also at {more.Giver.Name}" : $"Also to {more.Giver.Name} close by")}: accept {string.Join(", ", more.ToAccept.Select(q => $"\"{q.Quest.Name}\""))} as {ClassJobs.Abbreviation(more.ClassJob)}.", false);
                 DebugLog.Write("tribes", $"visit goes on to giver {more.Giver.NpcId} ({Vector3.Distance(more.Giver.Position, v.Giver.Position):0} yalms away) to accept [{string.Join(",", more.ToAccept.Select(q => q.Quest.Number))}] "
                                          + $"before the quests; accepted so far [{string.Join(",", acceptedHere.Select(q => q.Quest.Number))}]");
                 visit = more;
                 skippedHere.Clear();
                 pendingAccept = null;
                 giverTrips = 0;
-                TravelToGiver(Visit.SwitchJob);
+                if (sameGiver) To(Visit.SwitchJob);
+                else TravelToGiver(Visit.SwitchJob);
                 return;
             }
             StartBatch();
@@ -1152,26 +1194,6 @@ internal sealed unsafe class TribeRun : IActivity
         return true;
     }
 
-    /// <summary>
-    /// The next visit of the plan to the same society whose giver stands close by in the same zone (the Ixal have one
-    /// giver per rank, side by side), with dailies to accept and nothing of its own in the journal: its accepts join
-    /// this visit, so the quests aren't fetched one giver at a time.
-    /// </summary>
-    private TribeVisit? NextNearby(TribeVisit v)
-    {
-        var after = false;
-        foreach (var w in plan.Visits)
-        {
-            if (!after) { after = ReferenceEquals(w, v); continue; }
-            if (chainedGivers.Contains(w.Giver.NpcId) || excludedGivers.ContainsKey(w.Giver.NpcId)) continue;
-            if (w.Tribe.Id != v.Tribe.Id || w.Giver.Territory != v.Giver.Territory) continue;
-            if (Vector3.Distance(w.Giver.Position, v.Giver.Position) > NearbyGivers) continue;
-            if (w.InJournal.Any() || !w.ToAccept.Any(q => !QuestSteps.Accepted(q.Quest.RowId) && !excluded.ContainsKey(q.Quest.RowId))) continue;
-            return w;
-        }
-        return null;
-    }
-
     /// <summary>The society dailies in the journal left over from before the reset (Quest sheet rows).</summary>
     private HashSet<uint> Leftovers()
         => Catalog?.Tribes() is { } data ? Game.Tribes.Accepted(data).Where(a => a.Leftover).Select(a => a.Quest.RowId).ToHashSet() : new HashSet<uint>();
@@ -1202,8 +1224,9 @@ internal sealed unsafe class TribeRun : IActivity
     // ------------------------------------------------------------------ the quests: the batch
 
     /// <summary>
-    /// The visit's dailies as one batch: the ones in the journal and the ones just accepted. Every one's objectives
-    /// first, nearest next; the crafting they ask for put off to one go; then the turn-ins, one giver's together.
+    /// The visit's dailies as one batch: the ones in the journal and the ones just accepted (on every class the giver
+    /// gave them on). Every one's objectives first, nearest next; the crafting they ask for put off to one go at the
+    /// first turn-in's giver; then the turn-ins, one giver's together.
     /// </summary>
     private void StartBatch()
     {
@@ -1213,8 +1236,8 @@ internal sealed unsafe class TribeRun : IActivity
         batch = new TribeBatch(all.Select(q => q.Quest.RowId));
         craftGroups.Clear();
         craftGroup = null;
+        craftTrip = null;
         quest = null;
-        reporting = false;
         if (all.Count == 0)
         {
             To(Visit.Leave);
@@ -1224,6 +1247,9 @@ internal sealed unsafe class TribeRun : IActivity
         DebugLog.Write("tribes", $"batch [{string.Join(",", all.Select(q => q.Quest.Number))}]");
         To(Visit.Objectives);
     }
+
+    /// <summary>A batch quest's number, for the log.</summary>
+    private string Number(uint row) => batchQuests.TryGetValue(row, out var pq) ? pq.Quest.Number.ToString(CultureInfo.InvariantCulture) : "?";
 
     /// <summary>Where a quest's next objective is: the nearest place its current to-do lines mark (this zone first).</summary>
     private static BatchSpot? ObjectiveSpot(uint row, uint territory, Vector3 at)
@@ -1249,13 +1275,14 @@ internal sealed unsafe class TribeRun : IActivity
     {
         if (batch == null) { To(Visit.Leave); return; }
         if (visitStep == Visit.Crafts) { TickBatchCrafts(); return; }
+        var reporting = visitStep == Visit.Reports;
         if (quest == null)
         {
             if (DateTime.UtcNow < waitUntil) return;
             if (Services.Objects.LocalPlayer is not { } me) return;
             var here = Services.ClientState.TerritoryType;
             var at = me.Position;
-            var next = visitStep == Visit.Reports
+            var next = reporting
                 ? batch.NextReport(here, at, TurnInOf)
                 : batch.NextObjective(here, at, r => ObjectiveSpot(r, here, at));
             if (next is not { } row)
@@ -1266,14 +1293,24 @@ internal sealed unsafe class TribeRun : IActivity
             var pq = batchQuests[row];
             if (!QuestSteps.Accepted(row))
             {
-                DebugLog.Write("tribes", $"{pq.Quest.Number} isn't in the journal any more; skipped");
-                batch.Skip(row, "it isn't in the journal any more");
+                // Handed in by the player meanwhile: done all the same. Otherwise abandoned: skipped.
+                if (QuestSteps.CompletedToday(row))
+                {
+                    Completed++;
+                    batch.Done(row);
+                    DebugLog.Write("tribes", $"{pq.Quest.Number} was handed in meanwhile; done");
+                }
+                else
+                {
+                    DebugLog.Write("tribes", $"{pq.Quest.Number} isn't in the journal any more; skipped");
+                    batch.Skip(row, "it isn't in the journal any more");
+                }
                 return;
             }
             quest = pq;
-            reporting = visitStep == Visit.Reports;
             lastState = StepperState.Idle;
             equipTries = 0;
+            if (reporting) batch.TurningIn(TurnInOf(row).Npc);
             // The combat job (Settings, Monster drops) is for a fight of a quest accepted as a crafter (the Ixal's).
             stepper.Begin(row, new StepOptions(Settings.PauseForCutscenes, Settings.LeaveOutSay, core.Config.Combat.ClassJob, Settings.HandInLosingTomestones,
                 StopAtReport: !reporting));
@@ -1305,7 +1342,7 @@ internal sealed unsafe class TribeRun : IActivity
                 if (!reporting && stepper.Craft is { RequiredStatus: 0, RequiredEquip: 0, Remaining: > 0 } need && batch.MayPark(number)
                     && batch.Quests.Any(q => q.Quest != number && q.State is BatchState.Objectives or BatchState.Crafting))
                 {
-                    batch.Park(new BatchCraft(number, need.Product, need.Materials, need.Remaining, need.ClassJob, need.Hq));
+                    batch.Park(new BatchCraft(number, need.Product, need.Remaining, need.ClassJob, need.Hq));
                     DebugLog.Write("tribes", $"{quest.Quest.Number}: crafting {need.Remaining}x {need.Product} put off to the batch's one go");
                     stepper.Stop();
                     quest = null;
@@ -1319,9 +1356,9 @@ internal sealed unsafe class TribeRun : IActivity
                 return;
             case StepperState.WaitingForUser:
                 // A daily left to the player stops none of the others: its turn-in is skipped. Unless the game itself is
-                // in the way (a cutscene, a fight, a window or an event): the next daily would only run into it, so the
-                // run pauses as before.
-                if (stepper.PausedForCutscene || GameWantsThePlayer())
+                // in the way (a cutscene, a fight, a window, an event, the quest's mount or what it has you carry): the
+                // next daily would only run into it, so the run pauses as before.
+                if (stepper.PausedForCutscene || GameWantsThePlayer(quest))
                 {
                     AwaitUser(stepper.Problem ?? "The quest needs you for a step; do it, then resume.", stepper.PausedForCutscene, logged: stepper.Problem != null);
                     return;
@@ -1344,18 +1381,30 @@ internal sealed unsafe class TribeRun : IActivity
                 return;
             case StepperState.Failed:
             {
-                // The stepper wrote why to the log; the quest isn't planned again today, and its turn-in is skipped.
+                // The stepper wrote why to the log; the quest isn't planned again today, and its turn-in is skipped. On
+                // its mount, or carrying what it hands over, the run pauses before the next daily.
                 var why = stepper.Problem ?? "The quest couldn't go on.";
+                var inTheWay = GameWantsThePlayer(quest);
+                var name = quest.Quest.Name;
                 excluded[number] = why;
                 batch.Skip(number, why);
-                if (stepper.Problem == null) Log($"\"{quest.Quest.Name}\" couldn't go on.", true);
+                if (stepper.Problem == null) Log($"\"{name}\" couldn't go on.", true);
                 stepper.Stop();
                 quest = null;
+                if (inTheWay)
+                {
+                    AwaitUser($"\"{name}\" couldn't go on, and the game still has something of it in the way; sort it out, then resume.");
+                    return;
+                }
                 Wait(1);
                 return;
             }
             default:
+                // The stepper let go without saying why (stopped from elsewhere): not picked again and again.
+                batch.Skip(number, "its steps stopped without a reason");
+                DebugLog.Write("tribes", $"[!] {quest.Quest.Number}: the stepper is {state}; skipped");
                 quest = null;
+                Wait(1);
                 return;
         }
     }
@@ -1371,24 +1420,32 @@ internal sealed unsafe class TribeRun : IActivity
             {
                 var due = b.Quests.Where(q => q.State == BatchState.AtReport).ToList();
                 if (due.Count > 1) Log($"Objectives done; turning in {due.Count} dailies.", false);
-                DebugLog.Write("tribes", $"batch: turn-ins [{string.Join(",", due.Select(q => q.Quest - 0x10000))}]"
-                                         + (b.Skipped.Any() ? $", skipped [{string.Join(", ", b.Skipped.Select(q => $"{q.Quest - 0x10000}: {q.Why}"))}]" : ""));
+                DebugLog.Write("tribes", $"batch: turn-ins [{string.Join(",", due.Select(q => Number(q.Quest)))}]"
+                                         + (b.Skipped.Any() ? $", skipped [{string.Join(", ", b.Skipped.Select(q => $"{Number(q.Quest)}: {q.Why}"))}]" : ""));
                 To(Visit.Reports);
                 return;
             }
         }
-        DebugLog.Write("tribes", $"batch over: {string.Join(", ", b.Quests.Select(q => $"{q.Quest - 0x10000} {q.State}"))}");
-        reporting = false;
+        DebugLog.Write("tribes", $"batch over: {string.Join(", ", b.Quests.Select(q => $"{Number(q.Quest)} {q.State}"))}");
         To(Visit.Leave);
     }
 
     /// <summary>
-    /// The game itself wants the player before anything else can be done: in combat, an event or cast, a question, a
-    /// menu, a quest's window. Another daily would only run into it.
+    /// The game itself wants the player before anything else can be done: in combat, an event, a cast or a cutscene, a
+    /// question, a menu, a quest's window, or (for <paramref name="q"/>) on its mount or carrying what it hands over.
+    /// Another daily would only run into it. The crafting log and a gathering node aren't in it: the run closes those.
     /// </summary>
-    private static bool GameWantsThePlayer()
-        => QuestSteps.Busy || QuestSteps.Question() != null || QuestSteps.Menu() != null || Interact.Ready("JournalResult") != null
-           || Interact.Ready("JournalAccept") != null || QuestSteps.TradeOpen || Interact.IsOpen("Talk");
+    private static bool GameWantsThePlayer(PlannedQuest? q)
+    {
+        var c = Services.Condition;
+        if (QuestSteps.InCombat || QuestSteps.InCutscene || c[ConditionFlag.OccupiedInEvent] || c[ConditionFlag.OccupiedInQuestEvent]
+            || c[ConditionFlag.Casting] || c[ConditionFlag.Casting87] || c[ConditionFlag.BetweenAreas] || c[ConditionFlag.BetweenAreas51])
+            return true;
+        if (QuestSteps.Question() != null || QuestSteps.Menu() != null || Interact.Ready("JournalResult") != null || Interact.Ready("JournalAccept") != null
+            || QuestSteps.TradeOpen || Interact.IsOpen("Talk"))
+            return true;
+        return q != null && QuestSteps.Script(q.Quest.RowId) is { } script && QuestSteps.Snapshot(script) is { } snap && StepRules.HoldsQuestThings(script, snap);
+    }
 
     /// <summary>A daily the stepper hands to the player: left to them for today, its turn-in skipped; the others go on.</summary>
     private void LeaveToPlayer(PlannedQuest q, string why)
@@ -1403,7 +1460,20 @@ internal sealed unsafe class TribeRun : IActivity
         Wait(1);
     }
 
-    /// <summary>The crafting put off by the batch's dailies, in one go per class.</summary>
+    /// <summary>
+    /// The daily under way can't have its crafting or gathering done: in a batch it's left to the player and the
+    /// others go on (<paramref name="why"/>), unless the game itself is in the way; then the run pauses (<paramref name="ask"/>).
+    /// </summary>
+    private void QuestProblem(string why, string ask)
+    {
+        if (quest != null && batch != null && !GameWantsThePlayer(quest)) LeaveToPlayer(quest, why);
+        else AwaitUser(ask);
+    }
+
+    /// <summary>
+    /// The crafting put off by the batch's dailies, in one go per class, at the first turn-in's giver (a safe place,
+    /// where the hand-overs mostly are), not wherever the last objective left the character.
+    /// </summary>
     private void StartBatchCrafts()
     {
         craftGroups.Clear();
@@ -1413,10 +1483,40 @@ internal sealed unsafe class TribeRun : IActivity
         var names = batch.Quests.Where(q => q.State == BatchState.Crafting).Select(q => $"\"{batchQuests[q.Quest].Quest.Name}\"");
         Log($"Crafting for {string.Join(", ", names)} in one go.", false);
         To(Visit.Crafts);
+        craftTrip = null;
+        if (Services.Objects.LocalPlayer is { } me && batch.CraftAt(Services.ClientState.TerritoryType, me.Position, TurnInOf) is { Spot: { } spot } at
+            && (spot.Territory != Services.ClientState.TerritoryType || Vector2.Distance(new Vector2(spot.Position.X, spot.Position.Z), new Vector2(me.Position.X, me.Position.Z)) > 15f))
+            GoToCraft(at);
+    }
+
+    /// <summary>On the way to where the crafting in one go is done.</summary>
+    private void GoToCraft(BatchTurnIn at)
+    {
+        craftTrip = at;
+        defending = false;
+        defender.Reset();
+        var spot = at.Spot!;
+        travel.OnFoot = travel.NoFly = travel.KeepMount = false;
+        travel.GoTo(GiverName(at.Npc), spot.Territory, spot.Position, 6f, () => Interact.Nearest(ObjectKind.EventNpc, id => id == at.Npc)?.Position);
+        Status = $"On the way to {GiverName(at.Npc)} to craft";
+        DebugLog.Write("tribes", $"batch craft: to {at.Npc} in {spot.Territory} first");
     }
 
     private void TickBatchCrafts()
     {
+        if (craftTrip != null)
+        {
+            if (DefendTrip(() => GoToCraft(craftTrip))) return;
+            travel.Tick();
+            Status = travel.Status;
+            if (travel.Current == QuestTravel.State.Failed)
+            {
+                DebugLog.Write("tribes", $"[!] batch craft: couldn't get to the giver ({travel.Failure}); crafting here");
+                craftTrip = null;
+            }
+            else if (travel.Current == QuestTravel.State.Arrived) craftTrip = null;
+            else return;
+        }
         if (!crafting)
         {
             if (DateTime.UtcNow < waitUntil) return;
@@ -1435,28 +1535,20 @@ internal sealed unsafe class TribeRun : IActivity
             }
             if (Catalog is not { } catalog) return;
             var job = craftGroup[0].ClassJob;
-            if (GameState.CurrentJob != job)
+            if (!OnCraftClass(job, out var cant))
             {
-                if (GameState.InCraftingStance) { Interact.Close("RecipeNote"); Wait(1); return; }
-                var set = GameState.BestGearset(job);
-                if (set < 0 || ++equipTries > 4)
-                {
-                    // Can't change: each daily crafts on its own (and asks the player if that fails too).
-                    DebugLog.Write("tribes", $"batch craft: couldn't change to {job}; the dailies craft on their own");
-                    craftGroup = null;
-                    return;
-                }
-                GameState.EquipGearset(set);
-                Wait(2);
+                if (cant == null) return;
+                // Can't change: each daily crafts on its own (and is left to the player if that fails too).
+                DebugLog.Write("tribes", $"batch craft: {cant}; the dailies craft on their own");
+                craftGroup = null;
                 return;
             }
             var jobs = new List<CraftJob>();
             foreach (var c in craftGroup)
             {
-                var recipe = catalog.RecipesFor(c.Product).FirstOrDefault(r => r.Job.ClassJobId() == job)
-                             ?? (batchQuests[c.Quest].Quest.Craft?.For(job) is { } qr ? catalog.Recipe(qr.RecipeId) : null);
-                // No recipe: that daily asks on its own (the stepper's crafting step says so to the player).
-                if (recipe != null) jobs.Add(new CraftJob(recipe, Math.Max(1, c.Remaining), c.Hq, Quality: c.Hq ? null : 0, UseConsumables: false, LiveRecipe: true));
+                // No recipe: that daily's own crafting step finds none either, and it's left to the player then.
+                if (RecipeFor(batchQuests[c.Quest], c.Product, job) is { } recipe)
+                    jobs.Add(new CraftJob(recipe, Math.Max(1, c.Remaining), c.Hq, Quality: c.Hq ? null : 0, UseConsumables: false, LiveRecipe: true));
             }
             var group = craftGroup;
             craftGroup = null;
@@ -1465,21 +1557,16 @@ internal sealed unsafe class TribeRun : IActivity
             crafting = true;
             yielding = false;
             Log($"Crafting {string.Join(", ", group.Select(c => $"{c.Remaining}x {catalog.ItemName(c.Product)}{(c.Hq ? " (high quality)" : "")}"))} as {ClassJobs.Abbreviation(job)}.", false);
-            DebugLog.Write("tribes", $"batch craft as {job}: {string.Join(", ", group.Select(c => $"{c.Remaining}x {c.Product} for {c.Quest - 0x10000}"))}");
+            DebugLog.Write("tribes", $"batch craft as {job}: {string.Join(", ", group.Select(c => $"{c.Remaining}x {c.Product} for {Number(c.Quest)}"))}");
             return;
         }
         crafter.Tick();
         Status = crafter.Status;
-        if (crafter.ResultNeedsReview && crafter.Failure is { } resultProblem)
-        {
-            EndCrafting();
-            AwaitUser(resultProblem);
-            return;
-        }
+        // Whatever went wrong, the dailies go on: the stepper's own crafting step tries again for any still short, and
+        // that daily is left to the player if it fails too.
+        if (CraftResultNeedsReview(p => Log($"Crafting in one go stopped: {p} Each daily tries its own crafting.", true))) return;
         if (!crafter.Finished) return;
         EndCrafting();
-        // Whatever went wrong, the dailies go on: the stepper's own crafting step tries again for any still short, and
-        // asks the player if that fails too.
         if (crafter.Failure is { } failure) Log($"Crafting in one go stopped: {failure} Each daily tries its own crafting.", true);
         else if (crafter.History.FirstOrDefault(h => h.Skipped != null) is { Skipped: { } skipped }) Log($"Crafting in one go skipped something: {skipped}. Each daily tries its own crafting.", true);
     }
@@ -1491,15 +1578,51 @@ internal sealed unsafe class TribeRun : IActivity
         if (stepper.TakeNotice() is { } notice) Notify(notice, true);
     }
 
+    /// <summary>The recipe for a quest's item on a class: the catalogue's, else the quest's own.</summary>
+    private RecipeInfo? RecipeFor(PlannedQuest q, uint product, uint job)
+        => Catalog is not { } catalog ? null
+            : catalog.RecipesFor(product).FirstOrDefault(r => r.Job.ClassJobId() == job)
+              ?? (q.Quest.Craft?.For(job) is { } qr ? catalog.Recipe(qr.RecipeId) : null);
+
+    /// <summary>
+    /// One step towards crafting as this class: out of the crafting log, then onto its gearset, four tries in all. True
+    /// once on it; false while changing (a wait is set), or when it can't (<paramref name="cant"/> says why).
+    /// </summary>
+    private bool OnCraftClass(uint job, out string? cant)
+    {
+        cant = null;
+        if (GameState.CurrentJob == job) return true;
+        if (++equipTries > 4) { cant = $"couldn't change to {ClassJobs.Abbreviation(job)}"; return false; }
+        if (GameState.InCraftingStance) { Interact.Close("RecipeNote"); Wait(1); return false; }
+        var set = GameState.BestGearset(job);
+        if (set < 0) { cant = $"there's no gearset for {ClassJobs.Abbreviation(job)}"; return false; }
+        GameState.EquipGearset(set);
+        Wait(2);
+        return false;
+    }
+
+    /// <summary>The crafter stopped with a result to look at: the crafting ends and <paramref name="problem"/> says what. True then.</summary>
+    private bool CraftResultNeedsReview(Action<string> problem)
+    {
+        if (!crafter.ResultNeedsReview || crafter.Failure is not { } p) return false;
+        EndCrafting();
+        problem(p);
+        return true;
+    }
+
     /// <summary>The quest wants its item crafted: the recipe of the class it was accepted as, fastest rotation, no food.</summary>
     private void StartCrafting()
     {
         var need = stepper.Craft;
         if (need == null || Catalog is not { } catalog) return;
         var name = catalog.ItemName(need.Product);
-        var recipe = catalog.RecipesFor(need.Product).FirstOrDefault(r => r.Job.ClassJobId() == need.ClassJob)
-                     ?? (quest!.Quest.Craft?.For(need.ClassJob) is { } qr ? catalog.Recipe(qr.RecipeId) : null);
-        if (recipe == null) { AwaitUser($"No recipe for {name} as {ClassJobs.Abbreviation(need.ClassJob)}; craft it yourself, then resume."); return; }
+        var recipe = RecipeFor(quest!, need.Product, need.ClassJob);
+        if (recipe == null)
+        {
+            QuestProblem($"there's no recipe for {name} as {ClassJobs.Abbreviation(need.ClassJob)}",
+                $"No recipe for {name} as {ClassJobs.Abbreviation(need.ClassJob)}; craft it yourself, then resume.");
+            return;
+        }
         // The facility access gone or about to run out: renewed first (the stepper talks to the supervisor).
         if (need.RequiredStatus != 0 && !QuestSteps.StatusLasts(need.RequiredStatus, StepRules.StatusRenewBelow))
         {
@@ -1508,20 +1631,17 @@ internal sealed unsafe class TribeRun : IActivity
             return;
         }
         // On the quest's class first (the crafter would change to its gearset, which takes the item to wear off).
-        if (GameState.CurrentJob != need.ClassJob)
+        if (!OnCraftClass(need.ClassJob, out var cant))
         {
-            if (GameState.InCraftingStance) { Interact.Close("RecipeNote"); Wait(1); return; }
-            var set = GameState.BestGearset(need.ClassJob);
-            if (set < 0 || ++equipTries > 4) { AwaitUser($"Change to {ClassJobs.Abbreviation(need.ClassJob)} to craft {name}, then resume."); return; }
-            GameState.EquipGearset(set);
-            Wait(2);
+            if (cant != null) QuestProblem($"{cant} to craft {name}", $"Change to {ClassJobs.Abbreviation(need.ClassJob)} to craft {name}, then resume.");
             return;
         }
         if (need.RequiredEquip != 0 && !GameState.Wearing(need.RequiredEquip))
         {
             var gear = catalog.ItemName(need.RequiredEquip);
+            if (++equipTries > 4) { QuestProblem($"couldn't put on the {gear} to craft {name}", $"Put on the {gear} to craft {name}, then resume."); return; }
             if (GameState.InCraftingStance) { Interact.Close("RecipeNote"); Wait(1); return; }
-            if (++equipTries > 4 || !GameState.Equip(need.RequiredEquip)) { AwaitUser($"Put on the {gear} to craft {name}, then resume."); return; }
+            if (!GameState.Equip(need.RequiredEquip)) { QuestProblem($"couldn't put on the {gear} to craft {name}", $"Put on the {gear} to craft {name}, then resume."); return; }
             DebugLog.Write("tribes", $"putting on {need.RequiredEquip} ({gear}) to craft");
             Log($"Put on the {gear}.", false);
             Wait(1.5);
@@ -1538,12 +1658,7 @@ internal sealed unsafe class TribeRun : IActivity
     private void TickCrafting()
     {
         crafter.Tick();
-        if (crafter.ResultNeedsReview && crafter.Failure is { } resultProblem)
-        {
-            EndCrafting();
-            AwaitUser(resultProblem);
-            return;
-        }
+        if (CraftResultNeedsReview(p => QuestProblem(p, p))) return;
         // The stepper looks at the counts (and the facility access) while it wants the craft; once it doesn't, it waits
         // until the crafter has stopped at a safe point and left the crafting log.
         if (stepper.State == StepperState.NeedsCraft) stepper.Tick();
@@ -1562,10 +1677,10 @@ internal sealed unsafe class TribeRun : IActivity
         if (!crafter.Finished) return;
         EndCrafting();
         var name = Catalog!.ItemName(stepper.Craft?.Product ?? 0);
-        if (crafter.Failure is { } why) { AwaitUser($"Crafting {name}: {why} Craft it yourself, then resume."); return; }
+        if (crafter.Failure is { } why) { QuestProblem($"crafting {name}: {why}", $"Crafting {name}: {why} Craft it yourself, then resume."); return; }
         if (crafter.History.FirstOrDefault(h => h.Skipped != null) is { Skipped: { } skipped })
         {
-            AwaitUser($"Couldn't craft {name}: {skipped}. Get what's missing, then resume.");
+            QuestProblem($"couldn't craft {name}: {skipped}", $"Couldn't craft {name}: {skipped}. Get what's missing, then resume.");
             return;
         }
         stepper.Supplied();
@@ -1587,7 +1702,7 @@ internal sealed unsafe class TribeRun : IActivity
         var name = catalog.ItemName(need.ItemId);
         var known = quest!.Quest.GatherFor(need.ClassJob);
         var pointBase = need.PointBase != 0 ? need.PointBase : known?.PointBase ?? 0;
-        if (pointBase == 0) { AwaitUser($"Couldn't tell where {name} is gathered; gather it yourself, then resume."); return; }
+        if (pointBase == 0) { QuestProblem($"couldn't tell where {name} is gathered", $"Couldn't tell where {name} is gathered; gather it yourself, then resume."); return; }
         var centre = need.Centre;
         var radius = need.Radius;
         if (new Vector2(centre.X, centre.Z) == Vector2.Zero && known != null)
@@ -1613,7 +1728,7 @@ internal sealed unsafe class TribeRun : IActivity
         {
             StopGatherer();
             gathering = false;
-            AwaitUser($"{why} Then resume.");
+            QuestProblem(why.TrimEnd('.'), $"{why} Then resume.");
             return;
         }
         var enough = stepper.State != StepperState.NeedsGather || (stepper.Gather?.Remaining ?? 0) <= 0;
@@ -1636,7 +1751,7 @@ internal sealed unsafe class TribeRun : IActivity
                      + $"knock-outs {knockOuts} of {core.Config.Security.MaxKnockOuts}{(knockedOut ? " (down now)" : "")}";
         if (visit is { } v) yield return $"visiting {v.Tribe.Name}, giver {v.Giver.NpcId}, class {v.ClassJob}, accepted here [{string.Join(",", acceptedHere.Select(q => q.Quest.Number))}]";
         if (batch is { } b)
-            yield return $"batch ({(reporting ? "turn-ins" : visitStep.ToString())}): {string.Join(", ", b.Quests.Select(q => $"{q.Quest - 0x10000} {q.State}{(q.Supplied ? " (crafted)" : "")}{(q.Why != null ? $" ({q.Why})" : "")}"))}";
+            yield return $"batch ({visitStep}): {string.Join(", ", b.Quests.Select(q => $"{Number(q.Quest)} {q.State}{(q.Supplied ? " (crafted)" : "")}{(q.Why != null ? $" ({q.Why})" : "")}"))}";
         yield return $"stepper: {stepper.State}{(stepper.Paused ? " (paused)" : "")}, quest {(stepper.Quest > 0 ? stepper.Quest - 0x10000 : 0)}, status \"{stepper.Status}\""
                      + (stepper.Problem != null ? $", problem \"{stepper.Problem}\"" : "") + (stepper.Plan != null ? $", plan {stepper.Plan}" : "");
         foreach (var l in stepper.DescribeFight()) yield return "stepper " + l;

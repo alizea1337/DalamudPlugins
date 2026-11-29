@@ -16,7 +16,7 @@ public sealed record BatchTurnIn(uint Npc, BatchSpot? Spot);
 /// <param name="Remaining">How many are still wanted.</param>
 /// <param name="ClassJob">The class it's crafted as (the one the quest was accepted as).</param>
 /// <param name="Hq">Only high-quality copies count.</param>
-public sealed record BatchCraft(uint Quest, uint Product, uint Materials, int Remaining, uint ClassJob, bool Hq);
+public sealed record BatchCraft(uint Quest, uint Product, int Remaining, uint ClassJob, bool Hq);
 
 /// <summary>Where a quest of the batch is.</summary>
 public enum BatchState
@@ -79,15 +79,37 @@ public sealed class TribeBatch
     public uint? NextObjective(uint territory, Vector3 at, Func<uint, BatchSpot?> spotOf)
         => Nearest(quests.Where(q => q.State == BatchState.Objectives).Select(q => q.Quest), territory, at, spotOf);
 
-    /// <summary>The quest to turn in next, or null when none is left: the giver of the last one first, else the nearest.</summary>
+    /// <summary>
+    /// The quest to turn in next, or null when none is left: one more for the giver a turn-in was last started at
+    /// (<see cref="TurningIn"/>), else the nearest giver's.
+    /// </summary>
     public uint? NextReport(uint territory, Vector3 at, Func<uint, BatchTurnIn> turnInOf)
     {
         if (!ReportsDue) return null;
         var due = quests.Where(q => q.State == BatchState.AtReport).Select(q => q.Quest).ToList();
         var same = due.FirstOrDefault(q => lastTurnIn != 0 && turnInOf(q).Npc == lastTurnIn);
-        var next = same != 0 ? same : Nearest(due, territory, at, q => turnInOf(q).Spot);
-        if (next is { } n) lastTurnIn = turnInOf(n).Npc;
-        return next;
+        return same != 0 ? same : Nearest(due, territory, at, q => turnInOf(q).Spot);
+    }
+
+    /// <summary>A turn-in at this giver starts: their other quests come next.</summary>
+    public void TurningIn(uint npc) => lastTurnIn = npc;
+
+    /// <summary>How many quests wait to be handed in, per giver (for the message when the run stops or pauses).</summary>
+    public IReadOnlyList<(uint Npc, int Count)> Waiting(Func<uint, uint> turnInOf)
+        => quests.Where(q => q.State == BatchState.AtReport).GroupBy(q => turnInOf(q.Quest)).Select(g => (g.Key, g.Count())).ToList();
+
+    /// <summary>
+    /// Where the crafting in one go is done, once nothing but it and the turn-ins is left: at the nearest giver the
+    /// batch turns in to (a safe place, where the hand-overs mostly are), not where the last objective left the
+    /// character. Null while objectives are left, or when no giver's place is known (it's done where the character is).
+    /// </summary>
+    public BatchTurnIn? CraftAt(uint territory, Vector3 at, Func<uint, BatchTurnIn> turnInOf)
+    {
+        if (quests.Any(q => q.State == BatchState.Objectives)) return null;
+        var going = quests.Where(q => q.State is BatchState.Crafting or BatchState.AtReport).Select(q => q.Quest).ToList();
+        if (Nearest(going, territory, at, q => turnInOf(q).Spot) is not { } first) return null;
+        var turnIn = turnInOf(first);
+        return turnIn.Spot != null ? turnIn : null;
     }
 
     /// <summary>The quest's crafting may be put off to the batch's one go (it wasn't once already).</summary>
@@ -112,7 +134,9 @@ public sealed class TribeBatch
                 .Select(p => p.First() with { Remaining = p.Sum(c => c.Remaining) }).ToList())
             .ToList();
 
-    /// <summary>The one go is over: those quests go on with their objectives (the hand-over), and craft on the spot if asked again.</summary>
+    /// <summary>
+    /// The one go is over: those quests go on with their objectives (the hand-over), and craft on the spot if asked again.
+    /// </summary>
     public void Crafted()
     {
         foreach (var q in quests.Where(q => q.State == BatchState.Crafting))

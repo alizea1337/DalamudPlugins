@@ -174,6 +174,11 @@ public sealed class StepMemory
     /// </summary>
     public HashSet<ulong> CantHit { get; } = new();
     /// <summary>
+    /// Since when the run has held everything back for something that attacks and couldn't be hit (default: it
+    /// isn't). Not started over by the tries at it in between; over once out of combat with nothing attacking.
+    /// </summary>
+    public DateTime HeldSince { get; set; }
+    /// <summary>
     /// The enemy the run's attack has just gone out on (0: none). In combat without a target yet, it's the run's all
     /// the same: the game takes a moment to show whom a mob turned on.
     /// </summary>
@@ -429,11 +434,11 @@ public static class StepRules
     /// the player (a run that asks stops, and a stopped run doesn't defend itself); on the quest mount that's its
     /// action, on the quest's own enemies only. Then the reasons to ask (nothing changed for long, fights given up,
     /// defeats that didn't count). On a combat job, while something attacks that couldn't be reached or hurt just now,
-    /// nothing else is started (no trip, no other fight): the run waits for it to be tried again, bounded by the busy
-    /// watch. Then the quest's own enemies in view, once the character has its health back. In combat with nothing
-    /// the run can fight, a combat job waits it out; a class that doesn't fight goes on with its step by the last calm
-    /// look. Whoever calls this while in
-    /// combat holds a returned <see cref="StepKind.AskUser"/> back until the fight is over (the stepper does).
+    /// nothing else is started (no trip, no other fight): the run waits for it to be tried again, for
+    /// <see cref="BlockWatch.Limit"/> in all, then asks the player. Then the quest's own enemies in view, once the
+    /// character has its health back. In combat with nothing the run can fight, a combat job waits it out; a class
+    /// that doesn't fight goes on with its step by the last calm look. Whoever calls this while in combat holds a
+    /// returned <see cref="StepKind.AskUser"/> back until the fight is over (the stepper does).
     /// </remarks>
     /// <param name="stopAtReport">
     /// Stop where only the report is left (<see cref="StepKind.ReportLater"/>, <see cref="ReadyToReport"/>), for the run
@@ -447,7 +452,9 @@ public static class StepRules
         // Before the wait for a busy game: a game that stays busy doesn't stop the clock.
         if (s.Busy) return stale ? Ask(Stale()) : new StepPlan(StepKind.Wait, "busy");
 
-        var riding = q.Mount is { } qm && s.Mounted && s.Mount == qm.Mount;
+        var riding = RidingQuestMount(q, s);
+        // Out of combat with nothing attacking: a hold for something that couldn't be hit is over.
+        if (!s.InCombat && !s.Hostiles.Any(e => e.Attacking)) m.HeldSince = default;
 
         // Enemies come before everything else, and before the wait while in combat (a run that is attacked mustn't
         // stand there). On a combat job: whatever attacks, and the quest's own enemies in view. On the quest mount its
@@ -477,9 +484,9 @@ public static class StepRules
         // On a combat job, something still attacks that couldn't be reached or hurt just now (the stepper tries it again
         // shortly): no trip is started and no other fight picked while it's on the character. A trip can't mount or
         // teleport in combat, and walking off to the next place (or the report) with it attached is what left the run
-        // stuck in combat. The busy watch bounds the wait: the player is asked after it.
+        // stuck in combat. The hold as a whole is bounded (each try at it starts the busy watch over): then the player.
         if (s.Fighter && !riding && EnemyRules.AttackedBeyondReach(s, m))
-            return new StepPlan(StepKind.Wait, HeldByAttacker);
+            return Held(m, now) ?? new StepPlan(StepKind.Wait, HeldByAttacker);
 
         if (enemy != null)
         {
@@ -531,8 +538,7 @@ public static class StepRules
     public static bool ReadyToReport(QuestScript q, StepSnapshot s)
     {
         if (!s.Accepted || s.Sequence != 255 || !s.ScriptRead || s.Remembered || s.InCombat || s.Busy) return false;
-        if (q.Mount is { } qm && s.Mounted && s.Mount == qm.Mount) return false;
-        if (q.CarryStatus != 0 && s.Statuses.Contains(q.CarryStatus)) return false;
+        if (HoldsQuestThings(q, s)) return false;
         if (Craft(q, s) is { Count: > 0 } || Gather(q, s) is { Count: > 0 }) return false;
         // The crafting line is at the report itself: its items made (and its materials fetched) first.
         return CraftLine(q, s) == null || Supplied(q, s);
@@ -546,9 +552,32 @@ public static class StepRules
     /// quest mount), something attacks the character or the chocobo. It's fought first; the trip comes after.
     /// </summary>
     public static bool AttackedOnCombatJob(StepSnapshot s, bool riding)
-        => s.Fighter && !riding && s.Hostiles.Any(e => e.Hostile && e.Targetable && e.AttacksMe);
+        => s.Fighter && !riding && s.Hostiles.Any(e => e.Attacking);
 
-    /// <summary>On one's own mount, attacked by something that isn't the quest's: the trip rides on for this long before the fight is taken up after all.</summary>
+    /// <summary>
+    /// The hold for something that attacks and can't be hit, from its start (<see cref="StepMemory.HeldSince"/>): over
+    /// <see cref="BlockWatch.Limit"/> the player is asked; null while it may go on.
+    /// </summary>
+    public static StepPlan? Held(StepMemory m, DateTime now)
+    {
+        if (m.HeldSince == default) m.HeldSince = now;
+        return now - m.HeldSince > BlockWatch.Limit ? Ask(HeldTooLong) : null;
+    }
+
+    public static readonly string HeldTooLong =
+        $"Something has attacked you for over {BlockWatch.Limit.TotalSeconds:0} seconds that the run can't reach or hurt; deal with it yourself, then resume.";
+
+    /// <summary>Riding the mount the quest lends (its action is the weapon then, and getting off would lose it).</summary>
+    public static bool RidingQuestMount(QuestScript q, StepSnapshot s) => q.Mount is { } qm && s.Mounted && s.Mount == qm.Mount;
+
+    /// <summary>On the quest's mount, or carrying what the quest hands over: another quest's trip would lose either.</summary>
+    public static bool HoldsQuestThings(QuestScript q, StepSnapshot s)
+        => RidingQuestMount(q, s) || q.CarryStatus != 0 && s.Statuses.Contains(q.CarryStatus);
+
+    /// <summary>
+    /// On one's own mount, attacked by something that isn't the quest's: the trip rides on for this long before the fight
+    /// is taken up after all.
+    /// </summary>
     public static readonly TimeSpan RideOnFor = TimeSpan.FromSeconds(20);
 
     /// <summary>
@@ -559,13 +588,13 @@ public static class StepRules
     /// </summary>
     public static bool RidesOn(QuestScript q, StepSnapshot s, DateTime since, DateTime now)
     {
-        if (!s.Mounted || q.Mount is { } qm && s.Mount == qm.Mount) return false;
-        var attackers = s.Hostiles.Where(e => e.Hostile && e.Targetable && e.AttacksMe).ToList();
+        if (!s.Mounted || RidingQuestMount(q, s)) return false;
+        var attackers = s.Hostiles.Where(e => e.Attacking).ToList();
         if (attackers.Count == 0 || attackers.Any(e => EnemyRules.OfQuest(q, s, e))) return false;
         return since == default || now - since <= RideOnFor;
     }
 
-    private const string NoActions ="This step has a fight, and Provenance's basic combat has no actions for the class you're on; do the fight yourself, then resume.";
+    private const string NoActions = "This step has a fight, and Provenance's basic combat has no actions for the class you're on; do the fight yourself, then resume.";
 
     private static string Stale() => $"Nothing has changed for {NoProgressLimit.TotalMinutes:0} minutes; do this step yourself, then resume.";
 

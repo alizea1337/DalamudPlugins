@@ -231,6 +231,8 @@ public sealed record StepEnemy(ulong Id, uint BaseId, uint NameId, string Name, 
 
     /// <summary>It fights the character or the character's chocobo.</summary>
     public bool AttacksMe => InCombat && Target is EnemyTarget.You or EnemyTarget.YourChocobo;
+    /// <summary>A hostile mob that can be targeted and fights the character or the chocobo: what the run fights back against.</summary>
+    public bool Attacking => Hostile && Targetable && AttacksMe;
     /// <summary>
     /// It fights someone else (its target says so): theirs, not the run's. One in combat without a target is judged by
     /// whether the run began that fight (<see cref="EnemyRules.Own"/>).

@@ -22,8 +22,8 @@ namespace Provenance.Modules.Tribes.Run;
 /// to say (<see cref="EnemyRules"/>); this only fights the one it's given. Every wait is bounded, and how it ends
 /// depends on whether the enemy attacks: one that doesn't is given up on when it can't be reached, can't be hurt or
 /// takes too long; one that attacks the character or the chocobo is fought for as long as it can be hit, and when it
-/// can't be reached or hurt the fight ends as <see cref="End.CantHit"/>, so the stepper leaves it for a while (and starts nothing else while it attacks) instead
-/// of the character standing there. Ticked on the framework thread.
+/// can't be reached or hurt the fight ends as <see cref="End.CantHit"/>: the stepper leaves it for a while and tries
+/// again, starting nothing else while it attacks. Ticked on the framework thread.
 /// </summary>
 internal sealed unsafe class QuestFighter
 {
@@ -38,7 +38,10 @@ internal sealed unsafe class QuestFighter
         Gone,
         /// <summary>It wasn't attacking, and is left alone: <see cref="Why"/> says why.</summary>
         GaveUp,
-        /// <summary>It attacks, but couldn't be reached or hurt (<see cref="Why"/>): it's left for a while and tried again; nothing else is started meanwhile.</summary>
+        /// <summary>
+        /// It attacks, but couldn't be reached or hurt (<see cref="Why"/>): it's left for a while and tried again; nothing
+        /// else is started meanwhile.
+        /// </summary>
         CantHit,
         /// <summary>The game doesn't let the character attack it (another player's quest enemy): not the run's.</summary>
         NotOurs,
