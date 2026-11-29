@@ -192,7 +192,20 @@ public sealed class GroundMap : IDisposable
     /// character's height up or down), counting up to <paramref name="limit"/>; 0 off the map. Tells a little island
     /// (the top of a crate, the closed space round a crystal) from the stretch of ground a place belongs to.
     /// </summary>
-    internal int Reachable(Vector3 point, int limit = 100_000)
+    internal int Reachable(Vector3 point, int limit = 100_000) => Island(point, limit, null);
+
+    /// <summary>
+    /// The corners of every polygon on the island <see cref="Reachable"/> counts (up to <paramref name="limit"/>
+    /// polygons), for the bench's look at where two islands come closest.
+    /// </summary>
+    internal List<Vector3> IslandCorners(Vector3 point, int limit = 100_000)
+    {
+        var corners = new List<Vector3>();
+        Island(point, limit, corners);
+        return corners;
+    }
+
+    private int Island(Vector3 point, int limit, List<Vector3>? corners)
         => Read(s =>
         {
             if (!Locate(s, point, 1f, Settings.AgentHeight, out var start, out _)) return 0;
@@ -202,6 +215,8 @@ public sealed class GroundMap : IDisposable
             while (queue.Count > 0 && seen.Count < limit)
             {
                 mesh.GetTileAndPolyByRefUnsafe(queue.Dequeue(), out var tile, out var poly);
+                if (corners != null)
+                    for (var v = 0; v < poly.vertCount; v++) corners.Add(Corner(tile.data, poly.verts[v]));
                 for (var k = poly.firstLink; k != DtDetour.DT_NULL_LINK; k = tile.links[k].next)
                 {
                     var next = tile.links[k].refs;

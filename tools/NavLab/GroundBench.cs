@@ -13,7 +13,7 @@ namespace NavLab;
 /// <param name="HasHeight">False where the table gives only X and Z (vendors, mobs): any floor in that column counts.</param>
 public readonly record struct Target(string Kind, string Id, Vector3 At, bool HasHeight)
 {
-    public override string ToString() => $"{Kind} {Id} at {GroundBench.Show(At)}{(HasHeight ? "" : " (no height)")}";
+    public override string ToString() => $"{Kind} {Id} at {Text.Show(At)}{(HasHeight ? "" : " (no height)")}";
 }
 
 /// <summary>What the ground commands share: their switches, the zones and targets they work on, building a whole zone.</summary>
@@ -23,8 +23,6 @@ public static class GroundBench
     public static readonly uint[] Listed = { 129, 128, 130, 132, 478, 962, 1185, 1186, 134, 141, 398, 401, 614, 816, 961, 959, 1187, 1191, 1192, 1237, 1291, 886, 901 };
 
     public static string Out => Path.Combine(Path.GetTempPath(), "navlab");
-
-    public static string Show(Vector3 v) => string.Create(CultureInfo.InvariantCulture, $"({v.X:0.0}, {v.Y:0.0}, {v.Z:0.0})");
 
     /// <summary>
     /// The settings named on the command line: the game's, with --tile YALMS, --ch CELLHEIGHT, --radius, --slope DEGREES,
@@ -387,5 +385,4 @@ public static class GroundBench
     public static double Percentile(IReadOnlyList<double> sorted, double p)
         => sorted.Count == 0 ? double.NaN : sorted[Math.Min(sorted.Count - 1, (int)Math.Ceiling(p * sorted.Count) - 1 < 0 ? 0 : (int)Math.Ceiling(p * sorted.Count) - 1)];
 
-    public static string Mb(long bytes) => $"{bytes / 1048576.0:N1} MB";
 }

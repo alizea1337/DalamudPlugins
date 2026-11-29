@@ -62,8 +62,8 @@ public sealed class GroundCommand : ICommand
                     $"{zone.Territory} {zone.Name}", $"{settings.TileSize:0}", many.Tiles.Count, many.Tiles.Count(t => t.IsEmpty), many.Tiles.Sum(t => t.PolygonCount),
                     $"{GroundBench.Percentile(sorted, 0.5):0.0}", $"{GroundBench.Percentile(sorted, 0.9):0.0}", $"{sorted.LastOrDefault():0.0}",
                     single != null ? $"{single.Wall.TotalSeconds:0.00}" : "-", $"{many.Wall.TotalSeconds:0.00}",
-                    single != null ? GroundBench.Mb(single.PeakBytes) : "-", GroundBench.Mb(many.PeakBytes),
-                    GroundBench.Mb(raw), GroundBench.Mb(packed),
+                    single != null ? Text.Mb(single.PeakBytes) : "-", Text.Mb(many.PeakBytes),
+                    Text.Mb(raw), Text.Mb(packed),
                     borders.PortalEdges, borders.Unjoined, borders.PartlyJoined, borders.Gaps.Count, $"{borders.BrokenLength:0.0}",
                     borders.Gaps.Count(g => GapLength(settings, g) >= 0.5f), $"{(borders.Gaps.Count == 0 ? 0 : borders.Gaps.Max(g => GapLength(settings, g))):0.0}",
                     many.Tiles.Count(t => t.Partition != null && t.Partition != settings.Partition),
@@ -108,7 +108,7 @@ public sealed class GroundPathCommand : ICommand
         var first = GroundBench.TimeToFirstPath(scene, settings, from, to, GroundBench.Threads(args));
         var path = first.Path;
         Console.WriteLine($"{zone.Territory} {zone.Name}, tiles of {settings.TileSize:0} yalms: {path} after {first.Time.TotalMilliseconds:N0} ms, {first.Tiles} tiles built in {first.Rounds} rounds; {path.Polygons} polygons, {path.Searched} searched");
-        foreach (var c in path.Corners) Console.WriteLine("  " + GroundBench.Show(c));
+        foreach (var c in path.Corners) Console.WriteLine("  " + Text.Show(c));
         var png = Array.IndexOf(args, "--png");
         if (png >= 0 && png + 1 < args.Length)
         {
@@ -156,7 +156,7 @@ public sealed class GroundBenchCommand : ICommand
             var targets = GroundBench.Targets(bench, zone.Territory);
             // The places as the reach check finds them: aetherytes where a player stands, targets on the ground nearest
             // them that can be reached from there where there is such a point.
-            var reach = Reach.Of(map, scene, targets);
+            var reach = Reach.Of(map, scene, targets, cosmic: zone.Use == 60);
             var places = reach.Where(r => r.Ground != null).Select(r => (t: r.Target, at: r.Ground!.Value)).ToList();
             var aetherytes = Reach.Starts(map, scene, targets).Select(a => (t: a.Target, at: a.At)).ToList();
             if (places.Count < 2)
@@ -229,8 +229,11 @@ public sealed class ReachCommand : ICommand
 
     public string Help => "reach <territory|list|all> [--tile N] [--threads N] [stage options]\n"
         + "For each real place in the zone (aetherytes and shards, gathering nodes, fishing spots, vendors, mobs): is there\n"
-        + "walkable ground within 3 yalms (6 for aetherytes), and a complete path to it from the nearest aetheryte? Prints\n"
-        + "a table by zone and every miss with its coordinates and a first guess at why.";
+        + "walkable ground within 3 yalms (6 for aetherytes), and a complete path to it from the nearest aetheryte, or from\n"
+        + "another of the zone's aetherytes? Each miss gets a class: via a shard, a ledge (a drop, a jump or flying), a\n"
+        + "cosmoliner (another area of a Cosmic zone), under water, not on the ground, or a fault of the map. Places the\n"
+        + "tables give no height for (vendors, mobs, aetherytes known only from the map) are counted apart, and entries at\n"
+        + "(0, 0) are left out as broken. Prints a table by zone and every miss with its coordinates.";
 
     public int Run(string[] args, Bench bench)
     {
@@ -238,8 +241,10 @@ public sealed class ReachCommand : ICommand
         if (args.Length == 0) throw new BenchException(Help.Split('\n')[0]);
         var threads = GroundBench.Threads(args);
         var misses = new List<string>();
-        int allTargets = 0, allGround = 0, allPaths = 0;
-        Console.WriteLine("zone\ttargets\tground within 3\tcomplete path\tmisses");
+        var classes = Enum.GetValues<Reach.Class>();
+        var all = new Dictionary<(bool, Reach.Class), int>();
+        var allIslands = 0;
+        Console.WriteLine("zone\twith height\treached %\t" + string.Join('\t', classes.Select(Reach.Name)) + "\tno height\tno height reached %\tstart islands");
         foreach (var zone in GroundBench.Zones(bench, args[0]))
         {
             var targets = GroundBench.Targets(bench, zone.Territory);
@@ -248,66 +253,238 @@ public sealed class ReachCommand : ICommand
             var scene = GroundBench.Load(bench, zone, args);
             var build = GroundBench.BuildZone(scene, settings, threads);
             using var map = build.Map;
-            var result = Reach.Of(map, scene, targets);
-            allTargets += result.Count;
-            allGround += result.Count(r => r.Ground != null);
-            allPaths += result.Count(r => r.Complete);
-            var zoneMisses = result.Where(r => !r.Complete).ToList();
-            Console.WriteLine($"{zone.Territory} {zone.Name}\t{result.Count}\t{result.Count(r => r.Ground != null) * 100.0 / result.Count:0.0}%\t{result.Count(r => r.Complete) * 100.0 / result.Count:0.0}%\t{zoneMisses.Count}");
-            foreach (var m in zoneMisses) misses.Add($"{zone.Territory} {zone.Name}\t{m.Target}\t{m.Why}");
+            var result = Reach.Of(map, scene, targets, zone.Use == 60, out var islands);
+            allIslands += islands;
+            foreach (var r in result) all[(r.Target.HasHeight, r.Kind)] = all.GetValueOrDefault((r.Target.HasHeight, r.Kind)) + 1;
+            Console.WriteLine(Row($"{zone.Territory} {zone.Name}", classes, k => result.Count(r => r.Target.HasHeight && r.Kind == k), k => result.Count(r => !r.Target.HasHeight && r.Kind == k)) + $"\t{islands}");
+            foreach (var m in result.Where(r => !r.Complete)) misses.Add($"{zone.Territory} {zone.Name}\t{m.Target}\t{Reach.Name(m.Kind)}\t{m.Why}");
         }
-        Console.WriteLine($"all\t{allTargets}\t{allGround * 100.0 / Math.Max(1, allTargets):0.0}%\t{allPaths * 100.0 / Math.Max(1, allTargets):0.0}%\t{allTargets - allPaths}");
+        Console.WriteLine(Row("all", classes, k => all.GetValueOrDefault((true, k)), k => all.GetValueOrDefault((false, k))) + $"\t{allIslands}");
         Console.WriteLine();
         Console.WriteLine("misses:");
         foreach (var m in misses) Console.WriteLine("  " + m);
         return 0;
     }
+
+    /// <summary>One row of the table: places with a height by class, then those without, broken entries left out of both.</summary>
+    private static string Row(string zone, Reach.Class[] classes, Func<Reach.Class, int> withHeight, Func<Reach.Class, int> without)
+    {
+        var counted = classes.Where(k => k != Reach.Class.Broken).ToArray();
+        var total = counted.Sum(withHeight);
+        var reached = withHeight(Reach.Class.Reached) + withHeight(Reach.Class.OtherAetheryte);
+        var totalNo = counted.Sum(without);
+        var reachedNo = without(Reach.Class.Reached) + without(Reach.Class.OtherAetheryte);
+        return string.Join('\t', new[] { zone, total.ToString(CultureInfo.InvariantCulture), Percent(reached, total) }
+            .Concat(classes.Select(k => (withHeight(k) + (k == Reach.Class.Broken ? without(k) : 0)).ToString(CultureInfo.InvariantCulture)))
+            .Concat(new[] { totalNo.ToString(CultureInfo.InvariantCulture), Percent(reachedNo, totalNo) }));
+    }
+
+    private static string Percent(int part, int whole) => whole == 0 ? "-" : string.Create(CultureInfo.InvariantCulture, $"{part * 100.0 / whole:0.0}%");
 }
 
-/// <summary>The reach of each target, and the first guess at why a miss is one.</summary>
+/// <summary>The reach of each target, and the class of a miss.</summary>
 public static class Reach
 {
-    public sealed record Result(Target Target, Vector3? Ground, Vector3? From, bool Complete, string Why);
+    /// <summary>How a place came out.</summary>
+    public enum Class
+    {
+        /// <summary>A complete path from the nearest aetheryte.</summary>
+        Reached,
+        /// <summary>A complete path from another of the zone's aetherytes (a player can teleport to any).</summary>
+        OtherAetheryte,
+        /// <summary>A complete path from one of the zone's aethernet shards: an interaction link.</summary>
+        Shard,
+        /// <summary>A step of more than the climb between the place's ground and the nearest reachable point: a drop, a jump or flying.</summary>
+        Ledge,
+        /// <summary>In a Cosmic Exploration zone, on ground of its own: another area, reached by cosmoliner.</summary>
+        Cosmoliner,
+        /// <summary>Under a water surface: the map keeps only the top of water deeper than a step.</summary>
+        UnderWater,
+        /// <summary>No solid surface within 3 yalms.</summary>
+        NotOnGround,
+        /// <summary>A fault: walkable surface near the place but no polygon of the map.</summary>
+        NoPolygon,
+        /// <summary>A fault: ground of its own the map can't join to an aetheryte, with no ledge to explain it.</summary>
+        Island,
+        /// <summary>The zone has no aetheryte (or start) on the ground.</summary>
+        NoStart,
+        /// <summary>A broken entry (at 0, 0): left out of the counts.</summary>
+        Broken,
+    }
 
-    public static List<Result> Of(GroundMap map, ZoneScene scene, List<Target> targets)
+    public static string Name(Class c) => c switch
+    {
+        Class.Reached => "reached",
+        Class.OtherAetheryte => "from another aetheryte",
+        Class.Shard => "via a shard",
+        Class.Ledge => "ledge",
+        Class.Cosmoliner => "cosmoliner",
+        Class.UnderWater => "under water",
+        Class.NotOnGround => "not on the ground",
+        Class.NoPolygon => "fault: no polygon",
+        Class.Island => "fault: island",
+        Class.NoStart => "no start",
+        _ => "broken entry",
+    };
+
+    public sealed record Result(Target Target, Vector3? Ground, Vector3? From, Class Kind, string Why)
+    {
+        /// <summary>Reached on foot from one of the zone's aetherytes.</summary>
+        public bool Complete => Kind is Class.Reached or Class.OtherAetheryte;
+    }
+
+    /// <param name="cosmic">A Cosmic Exploration zone: ground of its own is another area, joined by cosmoliners.</param>
+    public static List<Result> Of(GroundMap map, ZoneScene scene, List<Target> targets, bool cosmic = false) => Of(map, scene, targets, cosmic, out _);
+
+    /// <param name="startIslands">How many separate stretches of ground the zone's starts stand on (more than one: some
+    /// places are reached only by teleporting to another aetheryte).</param>
+    public static List<Result> Of(GroundMap map, ZoneScene scene, List<Target> targets, bool cosmic, out int startIslands)
     {
         var s = map.Settings;
-        var starts = Starts(map, scene, targets).Select(a => (t: a.Target, at: (Vector3?)a.At)).ToList();
+        var starts = Starts(map, scene, targets);
+        var shards = targets.Where(t => t.Kind == "shard" && !Broken(t)).Select(t => GroundBench.Ground(map, scene, t)).OfType<Vector3>().ToList();
+        var startGround = new StartGround(map, starts.Select(a => a.At));
+        startIslands = startGround.Islands;
         var results = new List<Result>();
         foreach (var t in targets)
         {
-            Vector3? from = starts.Count == 0 ? null
-                : starts.Where(a => !(a.t.Kind == t.Kind && a.t.Id == t.Id) || starts.Count == 1)
-                    .MinBy(a => Vector2.Distance(new Vector2(a.at!.Value.X, a.at.Value.Z), new Vector2(t.At.X, t.At.Z))).at;
-            var ground = GroundBench.Ground(map, scene, t, from);
+            if (Broken(t))
+            {
+                results.Add(new Result(t, null, null, Class.Broken, "at (0, 0): a broken entry of the table"));
+                continue;
+            }
+            var others = starts.Where(a => !(a.Target.Kind == t.Kind && a.Target.Id == t.Id) || starts.Count == 1).ToList();
+            Vector3? from = others.Count == 0 ? null : others.MinBy(a => Vector2.Distance(new Vector2(a.At.X, a.At.Z), new Vector2(t.At.X, t.At.Z))).At;
+            // An aetheryte or shard known only from the map stands where a player stands at it (the plaza, found as for a
+            // start), not on the top of its crystal right above the marker.
+            var ground = t.Kind is "aetheryte" or "shard" && !t.HasHeight ? Start(map, scene, t) : GroundBench.Ground(map, scene, t, from);
             if (ground == null)
             {
-                results.Add(new Result(t, null, from, false, NoGround(scene, s, t)));
+                var (kind, why) = NoGround(scene, s, t);
+                results.Add(new Result(t, null, from, kind, why));
                 continue;
             }
             if (from == null)
             {
-                results.Add(new Result(t, ground, null, false, "the zone has no aetheryte on the ground to start from"));
+                results.Add(new Result(t, ground, null, Class.NoStart, "the zone has no aetheryte on the ground to start from"));
                 continue;
             }
             var path = map.FindPath(from.Value, ground.Value, 1, 1);
             if (path.IsComplete)
             {
-                results.Add(new Result(t, ground, from, true, ""));
+                results.Add(new Result(t, ground, from, Class.Reached, ""));
+                continue;
+            }
+            if (starts.Any(a => a.Target == t))
+            {
+                results.Add(new Result(t, ground, ground, Class.OtherAetheryte, "a start of its own (a teleport destination) on ground the nearest other aetheryte can't reach on foot"));
+                continue;
+            }
+            var other = others.Select(a => (Vector3?)a.At).FirstOrDefault(a => a != from && map.FindPath(a!.Value, ground.Value, 1, 1).IsComplete);
+            if (other != null)
+            {
+                results.Add(new Result(t, ground, other, Class.OtherAetheryte, $"from the aetheryte at {Text.Show(other.Value)}"));
+                continue;
+            }
+            var shard = shards.Select(a => (Vector3?)a).FirstOrDefault(a => map.FindPath(a!.Value, ground.Value, 1, 1).IsComplete);
+            if (shard != null)
+            {
+                results.Add(new Result(t, ground, shard, Class.Shard, $"from the shard at {Text.Show(shard.Value)}"));
                 continue;
             }
             var end = path.Corners.Count > 0 ? path.Corners[^1] : from.Value;
             var across = Vector2.Distance(new Vector2(end.X, end.Z), new Vector2(ground.Value.X, ground.Value.Z));
-            var back = map.FindPath(ground.Value, from.Value, 1, 1);
-            var island = back.Searched;
-            var why = path.End != PathEnd.Unreachable ? $"search ended {path.End}"
-                : across < 8 && MathF.Abs(end.Y - ground.Value.Y) > s.AgentClimb
-                    ? $"a step of {end.Y - ground.Value.Y:+0.0;-0.0} yalms between the nearest reachable point {GroundBench.Show(end)} and the target's ground: a drop, a jump or flying"
-                    : $"on an island of {island} polygons; the nearest reachable point {GroundBench.Show(end)} is {across:0} yalms across and {ground.Value.Y - end.Y:+0;-0} up";
-            results.Add(new Result(t, ground, from, false, why));
+            var island = map.Reachable(ground.Value);
+            if (path.End != PathEnd.Unreachable)
+                results.Add(new Result(t, ground, from, Class.Island, $"the search ended {path.End}"));
+            else if (across < 8 && MathF.Abs(end.Y - ground.Value.Y) > s.AgentClimb)
+                results.Add(new Result(t, ground, from, Class.Ledge,
+                    $"a step of {ground.Value.Y - end.Y:+0.0;-0.0} yalms from the nearest reachable point {Text.Show(end)} to the place's ground ({(ground.Value.Y < end.Y ? "a drop" : "a jump or flying")}); island of {island} polygons"));
+            else if (cosmic)
+                results.Add(new Result(t, ground, from, Class.Cosmoliner, $"on ground of its own (an island of {island} polygons): another area of the zone"));
+            else if (startGround.Closest(ground.Value) is var (near, step, distance) && distance <= 8 && MathF.Abs(step) > s.AgentClimb)
+                results.Add(new Result(t, ground, from, Class.Ledge,
+                    $"on an island of {island} polygons whose ground comes within {distance:0.0} yalms across of an aetheryte's ground at {Text.Show(near)}, {step:+0.0;-0.0} yalms up from it: a cliff ({(step < 0 ? "a drop" : "a climb, a jump or flying")})"));
+            else
+                results.Add(new Result(t, ground, from, Class.Island,
+                    $"on an island of {island} polygons; the nearest reachable point {Text.Show(end)} is {across:0} yalms across and {ground.Value.Y - end.Y:+0;-0} up; "
+                    + (distance <= 16 ? $"the aetherytes' ground comes within {distance:0.0} yalms across, {step:+0.0;-0.0} up, at {Text.Show(near)}" : "no ground of the aetherytes' islands within 16 yalms across")));
         }
         return results;
     }
+
+    /// <summary>
+    /// The ground of the islands the zone's starts stand on, by squares of 8 yalms, and where another island comes
+    /// closest to it: the cliff or the gap between them.
+    /// </summary>
+    private sealed class StartGround
+    {
+        private const float Square = 8f;
+        private readonly GroundMap map;
+        private readonly Dictionary<(int, int), List<Vector3>> squares = new();
+        private readonly Dictionary<(int, Vector3), (Vector3, float, float)> known = new();
+
+        /// <summary>How many separate islands the starts stand on.</summary>
+        public int Islands { get; }
+
+        public StartGround(GroundMap map, IEnumerable<Vector3> starts)
+        {
+            this.map = map;
+            var seen = new HashSet<(int, Vector3)>();
+            foreach (var start in starts)
+            {
+                var corners = map.IslandCorners(start);
+                if (corners.Count == 0 || !seen.Add(Key(corners))) continue;
+                Islands++;
+                foreach (var c in corners)
+                {
+                    var key = ((int)MathF.Floor(c.X / Square), (int)MathF.Floor(c.Z / Square));
+                    if (!squares.TryGetValue(key, out var list)) squares[key] = list = new List<Vector3>();
+                    list.Add(c);
+                }
+            }
+        }
+
+        private static (int, Vector3) Key(List<Vector3> corners)
+        {
+            var low = corners[0];
+            foreach (var c in corners)
+                if (c.X < low.X || (c.X == low.X && (c.Z < low.Z || (c.Z == low.Z && c.Y < low.Y)))) low = c;
+            return (corners.Count, low);
+        }
+
+        /// <summary>
+        /// The point of the starts' ground nearest (across) to the island <paramref name="point"/> stands on, the
+        /// height from it to that island and the distance across; within 16 yalms, else an infinite distance.
+        /// </summary>
+        public (Vector3 Near, float Step, float Distance) Closest(Vector3 point)
+        {
+            var corners = map.IslandCorners(point);
+            if (corners.Count == 0) return (point, 0, float.PositiveInfinity);
+            var key = Key(corners);
+            if (known.TryGetValue(key, out var found)) return found;
+            var best = (Near: point, Step: 0f, Distance: float.PositiveInfinity);
+            foreach (var c in corners)
+            {
+                int sx = (int)MathF.Floor(c.X / Square), sz = (int)MathF.Floor(c.Z / Square);
+                for (var dz = -1; dz <= 1; dz++)
+                    for (var dx = -1; dx <= 1; dx++)
+                    {
+                        if (!squares.TryGetValue((sx + dx, sz + dz), out var list)) continue;
+                        foreach (var q in list)
+                        {
+                            var d = Vector2.Distance(new Vector2(c.X, c.Z), new Vector2(q.X, q.Z));
+                            if (d < best.Distance) best = (q, c.Y - q.Y, d);
+                        }
+                    }
+            }
+            known[key] = best;
+            return best;
+        }
+    }
+
+    /// <summary>An entry at the zone's origin: a table's row with no position.</summary>
+    private static bool Broken(Target t) => t.At.X == 0 && t.At.Z == 0;
 
     /// <summary>
     /// Where a player starts in the zone: at each aetheryte, or at each aethernet shard where the zone has no aetheryte
@@ -316,8 +493,8 @@ public static class Reach
     public static List<(Target Target, Vector3 At)> Starts(GroundMap map, ZoneScene scene, List<Target> targets)
     {
         var sample = targets.Where(t => t.HasHeight && t.Kind is not ("aetheryte" or "shard")).Select(t => map.Nearest(t.At, 3, 5)).OfType<Vector3>().Take(24).ToList();
-        var starts = targets.Where(t => t.Kind == "aetheryte").Select(t => (t, at: Start(map, scene, t, sample))).Where(p => p.at != null).ToList();
-        if (starts.Count == 0) starts = targets.Where(t => t.Kind == "shard").Select(t => (t, at: Start(map, scene, t, sample))).Where(p => p.at != null).ToList();
+        var starts = targets.Where(t => t.Kind == "aetheryte" && !Broken(t)).Select(t => (t, at: Start(map, scene, t))).Where(p => p.at != null).ToList();
+        if (starts.Count == 0) starts = targets.Where(t => t.Kind == "shard" && !Broken(t)).Select(t => (t, at: Start(map, scene, t))).Where(p => p.at != null).ToList();
         if (starts.Count == 0 && sample.Count == 0)
             sample = targets.Select(t => GroundBench.Ground(map, scene, t)).OfType<Vector3>().Take(24).ToList();
         if (starts.Count == 0 && sample.Count > 0)
@@ -332,20 +509,20 @@ public static class Reach
 
     /// <summary>
     /// Where a player stands at an aetheryte. Without a height (from the map's marker) every floor round the column
-    /// is a candidate (looked for on rings up to 9 yalms out, at every height), and the one on the largest stretch of
+    /// is a candidate (looked for on rings up to 15 yalms out, at every height), and the one on the largest stretch of
     /// walkable ground wins: the plaza, not the top of the crystal's pedestal, a roof above it or the closed space
     /// right round the crystal.
     /// </summary>
-    private static Vector3? Start(GroundMap map, ZoneScene scene, Target t, List<Vector3> sample)
+    private static Vector3? Start(GroundMap map, ZoneScene scene, Target t)
     {
         if (t.HasHeight) return GroundBench.Ground(map, scene, t);
         var candidates = new List<Vector3>();
         for (var y = scene.Bounds.Max.Y; y >= scene.Bounds.Min.Y; y -= 2)
-            for (var r = 0; r <= 9; r += 3)
+            for (var r = 0; r <= 15; r += 3)
                 for (var k = 0; k < (r == 0 ? 1 : 8); k++)
                 {
                     var probe = new Vector3(t.At.X + r * MathF.Cos(k * MathF.PI / 4), y, t.At.Z + r * MathF.Sin(k * MathF.PI / 4));
-                    if (map.Nearest(probe, 1.5f, 1.5f) is { } q && !candidates.Any(c => Vector3.Distance(c, q) < 2)) candidates.Add(q);
+                    if (map.Nearest(probe, 1.5f, 1.5f, walkOnly: true) is { } q && !candidates.Any(c => Vector3.Distance(c, q) < 2)) candidates.Add(q);
                 }
         // The candidate on the largest stretch of ground wins; between equals, the one nearest the crystal.
         Vector3? best = null;
@@ -358,10 +535,11 @@ public static class Reach
         return best;
     }
 
-    /// <summary>Why there is no walkable ground near a target: what solid surface lies there, if any.</summary>
-    private static string NoGround(ZoneScene scene, GroundSettings s, Target t)
+    /// <summary>Why there is no walkable ground near a target: what lies there, if anything.</summary>
+    private static (Class Kind, string Why) NoGround(ZoneScene scene, GroundSettings s, Target t)
     {
-        // Under a water surface: the map leaves the bottom out (a character swims at the top), so the target is for diving.
+        // Under a water surface: the map leaves the bottom of deep water out (a character swims at the top). Whether the
+        // zone lets one dive there is not in the data the bench reads: the label says only "under water".
         if (t.HasHeight)
         {
             var above = false;
@@ -374,7 +552,7 @@ public static class Reach
                     || MathF.Max(a.Z, MathF.Max(b.Z, c.Z)) < t.At.Z || MathF.Min(a.Z, MathF.Min(b.Z, c.Z)) > t.At.Z) return;
                 above = true;
             });
-            if (above) return "under water: for diving (the map keeps only the top of deep water)";
+            if (above) return (Class.UnderWater, "under a water surface (the map keeps only the top of deep water; whether one can dive here is not known to the bench)");
         }
         var y0 = t.HasHeight ? t.At.Y - 5 : scene.Bounds.Min.Y;
         var y1 = t.HasHeight ? t.At.Y + 5 : scene.Bounds.Max.Y;
@@ -394,10 +572,10 @@ public static class Reach
             else if (facing) up++;
             else steep++;
         });
-        if (up + steep + water + barred == 0) return "not on the ground: no solid surface within 3 yalms";
-        if (up > 0) return $"walkable surface nearby ({up} triangles facing up, {steep} steep) but no polygon: a patch too small or narrow, too close under a roof or to a wall, or cut by the ledge filter";
-        if (water > 0) return $"only water nearby ({water} triangles) and no polygon on it";
-        return $"only steep or barred surfaces nearby ({steep} steep, {barred} barred)";
+        if (up + steep + water + barred == 0) return (Class.NotOnGround, "no solid surface within 3 yalms");
+        if (up > 0) return (Class.NoPolygon, $"walkable surface nearby ({up} triangles facing up, {steep} steep) but no polygon: a patch too small or narrow, too close under a roof or to a wall, or cut by the ledge filter");
+        if (water > 0) return (Class.NoPolygon, $"only water nearby ({water} triangles) and no polygon on it");
+        return (Class.NotOnGround, $"only steep or barred surfaces nearby ({steep} steep, {barred} barred)");
     }
 }
 
@@ -449,7 +627,7 @@ public sealed class GroundRenderCommand : ICommand
         picture.Gaps(map.CheckBorders());
         if (!args.Contains("--no-reach") && only == null)
         {
-            var results = Reach.Of(map, scene, GroundBench.Targets(bench, zone.Territory));
+            var results = Reach.Of(map, scene, GroundBench.Targets(bench, zone.Territory), cosmic: zone.Use == 60);
             foreach (var r in results) picture.Mark(r.Ground ?? r.Target.At, r.Complete);
             Console.WriteLine($"  {results.Count(r => r.Complete)}/{results.Count} places reached");
         }

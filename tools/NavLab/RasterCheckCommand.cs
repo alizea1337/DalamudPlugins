@@ -151,9 +151,9 @@ public sealed class RasterCheckCommand : ICommand
             allFillUnexplained += fillUnexplained;
             Console.WriteLine(string.Join('\t', $"{zone.Territory} {zone.Name}", tiles.Count, triangles, columns, spans, differ, boundary, firstRow, unexplained,
                 fillDiffer, fillBoundary, fillUnexplained, $"{theirMs:0}", $"{ourMs:0}", $"{theirMs / Math.Max(ourMs, 1e-9):0.00}x", $"{theirFillMs:0}", $"{ourFillMs:0}",
-                GroundBench.Mb(theirBytes), GroundBench.Mb(ourBytes)));
+                Text.Mb(theirBytes), Text.Mb(ourBytes)));
             Console.WriteLine($"  of the columns that differ with the triangles: {oneCell} by one cell height, {areaOnly} in area only, {moreCells} by more or in the number of spans");
-            Console.WriteLine($"  filters and compact field on the same spans: {compactSpans} open spans, {compactDiffer} differences; DotRecast {theirCompactMs:0} ms {GroundBench.Mb(theirCompactBytes)}, ours {ourCompactMs:0} ms {GroundBench.Mb(ourCompactBytes)}");
+            Console.WriteLine($"  filters and compact field on the same spans: {compactSpans} open spans, {compactDiffer} differences; DotRecast {theirCompactMs:0} ms {Text.Mb(theirCompactBytes)}, ours {ourCompactMs:0} ms {Text.Mb(ourCompactBytes)}");
             allCompactDiffer += compactDiffer;
             foreach (var e in examples) Console.WriteLine(e);
         }

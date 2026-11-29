@@ -58,7 +58,7 @@ public sealed class SceneCommand : ICommand
         var stages = zone.Files.Variants.Where(v => v.Territory == 0).Select(v => v.Key.ToString("X")).ToList();
         if (stages.Count > 0 && options.Stage == null && !options.AllVariants)
             Console.WriteLine($"  the background has {stages.Count} stages the game picks as it runs (--stage {stages[0]} … {stages[^1]}); none is loaded, so only what all stages share is here");
-        Console.WriteLine($"  loaded in {zone.LoadTime.TotalMilliseconds:N0} ms; the scene holds {Mb(held)} of managed memory ({Mb(allocated)} allocated on the way); files read: {Mb(c.CollisionBytes)} collision, {Mb(c.LayoutBytes)} layout");
+        Console.WriteLine($"  loaded in {zone.LoadTime.TotalMilliseconds:N0} ms; the scene holds {Text.Mb(held)} of managed memory ({Text.Mb(allocated)} allocated on the way); files read: {Text.Mb(c.CollisionBytes)} collision, {Text.Mb(c.LayoutBytes)} layout");
         Console.WriteLine($"  layout: {c.LayoutFiles} files, {c.Layers:N0} layers, {c.LayoutInstances:N0} instances of every kind; prefabs {c.Prefabs:N0} (+{c.PrefabsNested:N0} inside prefabs) from {c.PrefabFiles:N0} files");
 
         Console.WriteLine($"  placements: {scene.Instances.Count:N0}");
@@ -73,7 +73,7 @@ public sealed class SceneCommand : ICommand
 
         Console.WriteLine($"  meshes: {scene.Meshes.Count:N0} distinct ({scene.Meshes.Sum(m => (long)m.TriangleCount):N0} triangles, {scene.Meshes.Sum(m => (long)m.Vertices.Length):N0} corners stored once)");
         Console.WriteLine($"  triangles as placed: {scene.TriangleCount:N0} (ground {c.TerrainTriangles:N0} in {c.TerrainPieces:N0} pieces)");
-        Console.WriteLine($"  bounds: {Show(scene.Bounds.Min)} to {Show(scene.Bounds.Max)}");
+        Console.WriteLine($"  bounds: {Text.Show(scene.Bounds.Min)} to {Text.Show(scene.Bounds.Max)}");
         Console.WriteLine($"  fairly flat ground triangles that face up: {FacingUp(scene):P1}");
 
         var tally = new MaterialTally();
@@ -111,7 +111,7 @@ public sealed class SceneCommand : ICommand
                 counts.Mirrored += c.Mirrored;
                 counts.OtherLayer += c.OtherLayer;
                 foreach (var (material, count) in c.SwitchedMaterials) counts.SwitchedMaterials[material] = counts.SwitchedMaterials.GetValueOrDefault(material) + count;
-                Console.WriteLine($"{info.Territory,5}  {info.Name,-34} {scene.Instances.Count,10:N0} {scene.Meshes.Count,7:N0} {scene.TriangleCount,11:N0} {zone.LoadTime.TotalMilliseconds,6:N0} {Mb(held),9}  {(zone.Notes.Count > 0 ? zone.Notes.Count + ": " + zone.Notes[0] : "")}");
+                Console.WriteLine($"{info.Territory,5}  {info.Name,-34} {scene.Instances.Count,10:N0} {scene.Meshes.Count,7:N0} {scene.TriangleCount,11:N0} {zone.LoadTime.TotalMilliseconds,6:N0} {Text.Mb(held),9}  {(zone.Notes.Count > 0 ? zone.Notes.Count + ": " + zone.Notes[0] : "")}");
             }
             catch (Exception e) when (e is not BenchException)
             {
@@ -122,12 +122,12 @@ public sealed class SceneCommand : ICommand
 
         Console.WriteLine();
         Console.WriteLine($"{rows.Count} of {zones.Count} zones loaded, {failed.Count} failed; {total.Elapsed.TotalSeconds:N1} s in all, {rows.Sum(r => r.Ms) / 1000:N1} s of it loading");
-        Console.WriteLine($"  placements {rows.Sum(r => (long)r.Placements):N0}; triangles {rows.Sum(r => r.Triangles):N0}; scene memory {Mb(rows.Sum(r => r.Held))} in total, {Mb(rows.Max(r => r.Held))} at most; process peak {Mb(Process.GetCurrentProcess().PeakWorkingSet64)}");
+        Console.WriteLine($"  placements {rows.Sum(r => (long)r.Placements):N0}; triangles {rows.Sum(r => r.Triangles):N0}; scene memory {Text.Mb(rows.Sum(r => r.Held))} in total, {Text.Mb(rows.Max(r => r.Held))} at most; process peak {Text.Mb(Process.GetCurrentProcess().PeakWorkingSet64)}");
         Console.WriteLine($"  left out: {counts.FestivalColliders:N0} colliders in seasonal layers, {counts.VariantColliders:N0} in layers of other variants, {counts.SwitchedOff:N0} switched off, {counts.Switched:N0} marked as switched; mirrored placements {counts.Mirrored:N0}; on the other layer {counts.OtherLayer:N0}");
         Console.WriteLine("  materials of the colliders marked as switched: " + string.Join(", ", counts.SwitchedMaterials.OrderByDescending(kv => kv.Value).Take(16).Select(kv => $"{kv.Key:X} ×{kv.Value}")));
         Console.WriteLine("  slowest: " + string.Join(", ", rows.OrderByDescending(r => r.Ms).Take(5).Select(r => $"{r.Zone.Name} ({r.Zone.Territory}) {r.Ms:N0} ms")));
         Console.WriteLine("  most triangles: " + string.Join(", ", rows.OrderByDescending(r => r.Triangles).Take(5).Select(r => $"{r.Zone.Name} ({r.Zone.Territory}) {r.Triangles:N0}")));
-        Console.WriteLine("  most memory: " + string.Join(", ", rows.OrderByDescending(r => r.Held).Take(5).Select(r => $"{r.Zone.Name} ({r.Zone.Territory}) {Mb(r.Held)}")));
+        Console.WriteLine("  most memory: " + string.Join(", ", rows.OrderByDescending(r => r.Held).Take(5).Select(r => $"{r.Zone.Name} ({r.Zone.Territory}) {Text.Mb(r.Held)}")));
         Console.WriteLine($"  zones with notes: {rows.Count(r => r.Notes > 0)}");
         tally.Print("  ");
         foreach (var f in failed) Console.WriteLine("  FAILED " + f);
@@ -162,8 +162,6 @@ public sealed class SceneCommand : ICommand
         return parts.Count == 0 ? "" : ": " + string.Join(", ", parts);
     }
 
-    private static string Show(Vector3 v) => $"({v.X:N1}, {v.Y:N1}, {v.Z:N1})";
-    private static string Mb(long bytes) => $"{Math.Max(0, bytes) / 1048576.0:N1} MB";
 }
 
 /// <summary>Counts triangles by the material they have where they are placed, over one zone or many.</summary>
