@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.26.3
+
+- Cosmic Exploration, cosmic tools goal: upgrades that enhance the tool you have (the v1.1 and v1.2 tools) work.
+  The game won't take a tool you're wearing, so the run now puts on another class's gearset first, and the
+  enhanced tool goes back into the gearset that held the old one. Before, the upgrade failed and the class was
+  left out for the rest of the run.
+- Cosmic Exploration: an upgrade that hands over a new tool checks first for a free bag slot.
+- "Upgrade tools that have materia in them" now says what the game says: enhancing a tool loses its materia.
+
 ## 0.26.2
 
 - `/prov landing` also works for quest objects (a pot, a crate), not only NPCs.
