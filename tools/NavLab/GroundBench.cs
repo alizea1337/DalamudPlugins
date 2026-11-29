@@ -26,7 +26,10 @@ public static class GroundBench
 
     public static string Show(Vector3 v) => string.Create(CultureInfo.InvariantCulture, $"({v.X:0.0}, {v.Y:0.0}, {v.Z:0.0})");
 
-    /// <summary>The settings named on the command line: the game's, with --tile YALMS, --ch CELLHEIGHT, --partition NAME.</summary>
+    /// <summary>
+    /// The settings named on the command line: the game's, with --tile YALMS, --ch CELLHEIGHT, --radius, --slope DEGREES,
+    /// --climb YALMS, --partition NAME.
+    /// </summary>
     public static GroundSettings Settings(string[] args)
     {
         var tile = Array.IndexOf(args, "--tile");
@@ -34,6 +37,8 @@ public static class GroundBench
         var s = GroundSettings.Game.WithTileSize(size);
         if (Number(args, "--ch") is { } ch) s = s with { CellHeight = ch };
         if (Number(args, "--radius") is { } radius) s = s with { AgentRadius = radius };
+        if (Number(args, "--slope") is { } slope) s = s with { MaxSlope = slope };
+        if (Number(args, "--climb") is { } climb) s = s with { AgentClimb = climb };
         var at = Array.IndexOf(args, "--partition");
         if (at >= 0 && at + 1 < args.Length)
             s = s with { Partition = Enum.TryParse<GroundPartition>(args[at + 1], true, out var p) ? p : throw new BenchException("--partition takes watershed, monotone or layers.") };
@@ -47,6 +52,19 @@ public static class GroundBench
         if (at + 1 >= args.Length || !float.TryParse(args[at + 1], NumberStyles.Float, CultureInfo.InvariantCulture, out var value))
             throw new BenchException($"{name} takes a number.");
         return value;
+    }
+
+    /// <summary>
+    /// --affinity HEX pins the bench to those logical processors (FFFF: the performance cores of a 12900K-like
+    /// processor), so that timings taken on a machine with fast and slow cores are steady and comparable.
+    /// </summary>
+    public static void Pin(string[] args)
+    {
+        var at = Array.IndexOf(args, "--affinity");
+        if (at < 0) return;
+        if (at + 1 >= args.Length || !long.TryParse(args[at + 1], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var mask) || mask == 0)
+            throw new BenchException("--affinity takes a mask of logical processors in hexadecimal (FFFF: the first sixteen).");
+        Process.GetCurrentProcess().ProcessorAffinity = (IntPtr)mask;
     }
 
     public static int Threads(string[] args) => (int?)Number(args, "--threads") ?? Math.Max(1, Environment.ProcessorCount / 2);
@@ -100,6 +118,31 @@ public static class GroundBench
                 var k = 0;
                 foreach (var at in stand.EnumerateArray()) list.Add(new Target("fishing", $"{s.Name}.{k++}", V3(at), true));
             }
+        // Cosmic Exploration's stellar missions: the gathering points of each route and the fishers' stands.
+        using (var cosmic = JsonDocument.Parse(File.ReadAllText(Path.Combine(resources, "cosmicroutes.json"))))
+        {
+            foreach (var r in cosmic.RootElement.GetProperty("routes").EnumerateObject())
+            {
+                if (r.Value.GetProperty("territory").GetUInt32() != territory) continue;
+                foreach (var n in r.Value.GetProperty("nodes").EnumerateArray())
+                {
+                    var a = n.EnumerateArray().Select(x => x.GetSingle()).ToArray();
+                    list.Add(new Target("cosmic node", $"{r.Name}.{(uint)a[0]}", new Vector3(a[1], a[2], a[3]), true));
+                }
+            }
+            var spot = 0;
+            foreach (var f in cosmic.RootElement.GetProperty("fishing").EnumerateArray())
+            {
+                spot++;
+                if (f.GetProperty("territory").GetUInt32() != territory) continue;
+                var k = 0;
+                foreach (var st in f.GetProperty("stands").EnumerateArray())
+                {
+                    var a = st.EnumerateArray().Select(x => x.GetSingle()).ToArray();
+                    list.Add(new Target("cosmic fishing", $"{spot}.{k++}", new Vector3(a[0], a[1], a[2]), true));
+                }
+            }
+        }
         using (var vendors = JsonDocument.Parse(File.ReadAllText(Path.Combine(resources, "vendors.json"))))
             foreach (var v in vendors.RootElement.GetProperty("vendors").EnumerateObject())
             {
@@ -260,14 +303,17 @@ public static class GroundBench
     }
 
     /// <summary>What it took to get the first path on a zone nobody has built yet.</summary>
-    public sealed record FirstPath(GroundPath Path, TimeSpan Time, int Tiles, int Rounds, GroundMap Map);
+    public sealed record FirstPath(GroundPath Path, TimeSpan Time, int Tiles, int Rounds, GroundMap Map, TimeSpan Searching);
 
     /// <summary>
     /// The player's first trip in a zone: build the tiles the straight line from <paramref name="from"/> to
     /// <paramref name="to"/> crosses, widened by one tile, search, and while the search says it needs more tiles,
-    /// build the most promising of them (as many as there are threads, at least four) and search again. Stops when the
-    /// path is complete or can't be, or after 400 rounds.
+    /// build the most promising of them and search again. Stops when the path is complete or can't be, or after
+    /// 400 rounds or <see cref="MaxFirstTiles"/> tiles.
     /// </summary>
+    /// <summary>The most tiles a first path may build before it is given up.</summary>
+    public const int MaxFirstTiles = 800;
+
     public static FirstPath TimeToFirstPath(ZoneScene scene, GroundSettings settings, Vector3 from, Vector3 to, int threads)
     {
         var watch = Stopwatch.StartNew();
@@ -286,17 +332,30 @@ public static class GroundBench
             built += todo.Count;
         }
 
+        var searching = new Stopwatch();
+        GroundPath Search()
+        {
+            searching.Start();
+            var found = map.FindPath(from, to);
+            searching.Stop();
+            return found;
+        }
+
         Build(Widened(Line(settings, from, to)));
         var rounds = 1;
-        var path = map.FindPath(from, to);
+        var path = Search();
+        // Each round builds the most promising of the tiles the search asks for, as many as there are threads (at
+        // least four). Larger rounds, growing by half each time, were tried: they built about twice the tiles for the
+        // same paths and took longer, because tiles cost far more than searches. A trip that would need more than
+        // MaxFirstTiles tiles is given up (the goal is very likely out of reach on foot).
         var batch = Math.Max(4, threads);
-        while (path.End == PathEnd.NeedsTiles && rounds < 400)
+        while (path.End == PathEnd.NeedsTiles && rounds < 400 && built < MaxFirstTiles)
         {
             Build(path.Needed.Take(batch));
             rounds++;
-            path = map.FindPath(from, to);
+            path = Search();
         }
-        return new FirstPath(path, watch.Elapsed, built, rounds, map);
+        return new FirstPath(path, watch.Elapsed, built, rounds, map, searching.Elapsed);
     }
 
     /// <summary>The tiles a straight line crosses (seen from above), walked in small steps.</summary>

@@ -192,26 +192,31 @@ public sealed class GroundTileBuilder
         // 3. The open space above each walkable cell, kept clear of walls by the character's width, cut into regions.
         var compact = RcCompacts.BuildCompactHeightfield(context, s.WalkableHeightCells, s.WalkableClimbCells, solid);
         RcAreas.ErodeWalkableArea(context, s.WalkableRadiusCells, compact);
-        switch (s.Partition)
+        // 4. Outlines, polygons, and the detail mesh that gives the true height on each polygon. DotRecast throws where
+        // Recast itself only warns and drops the outline (a region whose outline folds over itself, a polygon it
+        // can't cut into triangles); the tile is then cut into regions the next way (watershed, layers, monotone),
+        // so a rare odd spot costs a slower build of one tile, never the tile.
+        RcPolyMesh? mesh = null;
+        RcPolyMeshDetail? detail = null;
+        var partition = s.Partition;
+        for (var attempt = 0; ; attempt++)
         {
-            case GroundPartition.Monotone:
-                RcRegions.BuildRegionsMonotone(context, compact, s.RegionMinSize * s.RegionMinSize, s.RegionMergeSize * s.RegionMergeSize);
+            try
+            {
+                (mesh, detail) = Polygons(compact, partition);
                 break;
-            case GroundPartition.Layers:
-                RcRegions.BuildLayerRegions(context, compact, s.RegionMinSize * s.RegionMinSize);
-                break;
-            default:
-                RcRegions.BuildDistanceField(context, compact);
-                RcRegions.BuildRegions(context, compact, s.RegionMinSize * s.RegionMinSize, s.RegionMergeSize * s.RegionMergeSize);
-                break;
+            }
+            catch (Exception) when (attempt < 2)
+            {
+                partition = partition switch
+                {
+                    GroundPartition.Watershed => GroundPartition.Layers,
+                    GroundPartition.Layers => s.Partition == GroundPartition.Monotone ? GroundPartition.Watershed : GroundPartition.Monotone,
+                    _ => s.Partition == GroundPartition.Watershed ? GroundPartition.Layers : GroundPartition.Watershed,
+                };
+            }
         }
-
-        // 4. Outlines, polygons, and the detail mesh that gives the true height on each polygon.
-        var contours = RcContours.BuildContours(context, compact, s.MaxEdgeError, s.MaxEdgeCells, RcBuildContoursFlags.RC_CONTOUR_TESS_WALL_EDGES);
-        var mesh = RcMeshs.BuildPolyMesh(context, contours, s.VertsPerPoly);
-        if (mesh.npolys == 0) return new GroundTile(tile, fingerprint, null, found);
-        var sampleDistance = s.DetailSampleDistance * s.CellSize;
-        var detail = RcMeshDetails.BuildPolyMeshDetail(context, mesh, compact, sampleDistance < 0.9f ? 0 : sampleDistance, s.CellHeight * s.DetailMaxError);
+        if (mesh == null || mesh.npolys == 0) return new GroundTile(tile, fingerprint, null, found, partition);
 
         for (var p = 0; p < mesh.npolys; p++)
         {
@@ -234,8 +239,46 @@ public sealed class GroundTileBuilder
         };
         var data = DtNavMeshBuilder.CreateNavMeshData(create)
                    ?? throw new InvalidOperationException($"Tile {tile} has too many corners for one Detour tile ({mesh.nverts}); use smaller tiles.");
-        return new GroundTile(tile, fingerprint, data, found);
+        return new GroundTile(tile, fingerprint, data, found, partition);
     }
+
+    /// <summary>Cuts the open space into regions one way, and makes the polygons and their detail meshes from them.</summary>
+    private (RcPolyMesh Mesh, RcPolyMeshDetail? Detail) Polygons(RcCompactHeightfield compact, GroundPartition partition)
+    {
+        var s = Settings;
+        switch (partition)
+        {
+            case GroundPartition.Monotone:
+                RcRegions.BuildRegionsMonotone(context, compact, s.RegionMinSize * s.RegionMinSize, s.RegionMergeSize * s.RegionMergeSize);
+                break;
+            case GroundPartition.Layers:
+                RcRegions.BuildLayerRegions(context, compact, s.RegionMinSize * s.RegionMinSize);
+                break;
+            default:
+                RcRegions.BuildDistanceField(context, compact);
+                RcRegions.BuildRegions(context, compact, s.RegionMinSize * s.RegionMinSize, s.RegionMergeSize * s.RegionMergeSize);
+                break;
+        }
+        var contours = RcContours.BuildContours(context, compact, s.MaxEdgeError, s.MaxEdgeCells, RcBuildContoursFlags.RC_CONTOUR_TESS_WALL_EDGES);
+        var mesh = RcMeshs.BuildPolyMesh(context, contours, s.VertsPerPoly);
+        if (mesh.npolys == 0) return (mesh, null);
+        var sampleDistance = s.DetailSampleDistance * s.CellSize;
+        try
+        {
+            return (mesh, RcMeshDetails.BuildPolyMeshDetail(context, mesh, compact, sampleDistance < 0.9f ? 0 : sampleDistance, s.CellHeight * s.DetailMaxError));
+        }
+        catch (Exception)
+        {
+            // DotRecast's detail mesh can fail on an odd polygon (an index out of range in its hull triangulation).
+            // Detour then cuts each polygon into triangles by its corners: heights inside the polygon are less true,
+            // but the tile and its paths stay.
+            DetailDropped++;
+            return (mesh, null);
+        }
+    }
+
+    /// <summary>How many tiles this builder has made without a detail mesh because DotRecast failed on it.</summary>
+    public int DetailDropped { get; private set; }
 
     /// <summary>
     /// Fills the simple shapes (boxes, cylinders, balls) through and through. Recast sees only surfaces, so a closed

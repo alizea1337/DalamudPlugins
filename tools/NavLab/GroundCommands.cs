@@ -17,10 +17,12 @@ public sealed class GroundCommand : ICommand
         + "percentile, worst), the whole zone on one thread and on --threads (half the cores unless given), managed memory\n"
         + "at the peak of each build, tile data raw and after Brotli, and how well the tiles join at their borders.\n"
         + "--tile takes the side of a tile in yalms (32 unless given); several, comma-separated, are run one after another.\n"
-        + "Cosmic Exploration zones are loaded with their first stage unless --stage or --no-stage is given.";
+        + "Cosmic Exploration zones are loaded with their first stage unless --stage or --no-stage is given. Every ground\n"
+        + "command takes --affinity HEX to pin it to those logical processors (FFFF: the performance cores of a 12900K).";
 
     public int Run(string[] args, Bench bench)
     {
+        GroundBench.Pin(args);
         if (args.Length == 0) throw new BenchException(Help.Split('\n')[0]);
         var sizes = new List<float> { 32 };
         var at = Array.IndexOf(args, "--tile");
@@ -29,7 +31,7 @@ public sealed class GroundCommand : ICommand
         var threads = GroundBench.Threads(args);
         var both = !args.Contains("--threads");
         Console.WriteLine($"{Environment.ProcessorCount} logical cores; builds on 1 and {threads} threads");
-        Console.WriteLine("zone\ttile\ttiles\tempty\tpolys\tmedian ms\tp90 ms\tworst ms\t1 thread s\tN threads s\tpeak 1\tpeak N\traw\tbrotli\tborder edges\tunjoined\tpartly\tgap yalms");
+        Console.WriteLine("zone\ttile\ttiles\tempty\tpolys\tmedian ms\tp90 ms\tworst ms\t1 thread s\tN threads s\tpeak 1\tpeak N\traw\tbrotli\tborder edges\tunjoined\tpartly\tbroken\tbroken yalms\tother partition");
         foreach (var zone in GroundBench.Zones(bench, args[0]))
         {
             var scene = GroundBench.Load(bench, zone, args);
@@ -61,7 +63,8 @@ public sealed class GroundCommand : ICommand
                     single != null ? $"{single.Wall.TotalSeconds:0.00}" : "-", $"{many.Wall.TotalSeconds:0.00}",
                     single != null ? GroundBench.Mb(single.PeakBytes) : "-", GroundBench.Mb(many.PeakBytes),
                     GroundBench.Mb(raw), GroundBench.Mb(packed),
-                    borders.PortalEdges, borders.Unjoined, borders.PartlyJoined, borders.Broken, $"{borders.BrokenLength:0.0}"));
+                    borders.PortalEdges, borders.Unjoined, borders.PartlyJoined, borders.Broken, $"{borders.BrokenLength:0.0}",
+                    many.Tiles.Count(t => t.Partition != null && t.Partition != settings.Partition)));
                 many.Map.Dispose();
             }
         }
@@ -88,6 +91,7 @@ public sealed class GroundPathCommand : ICommand
 
     public int Run(string[] args, Bench bench)
     {
+        GroundBench.Pin(args);
         if (args.Length < 7) throw new BenchException(Help.Split('\n')[0]);
         var zone = bench.Need(args[0]);
         float F(int i) => float.Parse(args[i], CultureInfo.InvariantCulture);
@@ -131,11 +135,12 @@ public sealed class GroundBenchCommand : ICommand
 
     public int Run(string[] args, Bench bench)
     {
+        GroundBench.Pin(args);
         if (args.Length == 0) throw new BenchException(Help.Split('\n')[0]);
         var requests = (int?)GroundBench.Number(args, "--requests") ?? 1000;
         var firsts = (int?)GroundBench.Number(args, "--first") ?? 15;
         var threads = GroundBench.Threads(args);
-        Console.WriteLine("zone\ttile\tplaces\tpath median ms\tp99\tworst\tcomplete\tnearest median ms\tp99\tworst\tfirst path median ms\tp90\tworst\ttiles median\tfirst complete");
+        Console.WriteLine("zone\ttile\tplaces\tpath median ms\tp99\tworst\tcomplete\tcomplete median ms\tcomplete p99\tnearest median ms\tp99\tworst\tfirst path median ms\tp90\tworst\ttiles median\tfirst complete");
         foreach (var zone in GroundBench.Zones(bench, args[0]))
         {
             var settings = GroundBench.Settings(args);
@@ -143,8 +148,11 @@ public sealed class GroundBenchCommand : ICommand
             var build = GroundBench.BuildZone(scene, settings, threads);
             using var map = build.Map;
             var targets = GroundBench.Targets(bench, zone.Territory);
-            var places = targets.Select(t => (t, at: GroundBench.Ground(map, scene, t))).Where(p => p.at != null).Select(p => (p.t, at: p.at!.Value)).ToList();
-            var aetherytes = places.Where(p => p.t.Kind is "aetheryte" or "shard").ToList();
+            // The places as the reach check finds them: aetherytes where a player stands, targets on the ground nearest
+            // them that can be reached from there where there is such a point.
+            var reach = Reach.Of(map, scene, targets);
+            var places = reach.Where(r => r.Ground != null).Select(r => (t: r.Target, at: r.Ground!.Value)).ToList();
+            var aetherytes = Reach.Starts(map, scene, targets).Select(a => (t: a.Target, at: a.At)).ToList();
             if (places.Count < 2)
             {
                 Console.WriteLine($"{zone.Territory} {zone.Name}\t{settings.TileSize:0}\t{places.Count}\t(too few places on the ground to time)");
@@ -153,6 +161,7 @@ public sealed class GroundBenchCommand : ICommand
 
             var random = new Random(1);
             var pathMs = new List<double>();
+            var completeMs = new List<double>();
             var complete = 0;
             for (var i = 0; i < requests; i++)
             {
@@ -161,7 +170,11 @@ public sealed class GroundBenchCommand : ICommand
                 var watch = Stopwatch.StartNew();
                 var path = map.FindPath(from, to);
                 pathMs.Add(watch.Elapsed.TotalMilliseconds);
-                if (path.IsComplete) complete++;
+                if (path.IsComplete)
+                {
+                    complete++;
+                    completeMs.Add(watch.Elapsed.TotalMilliseconds);
+                }
             }
             var nearMs = new List<double>();
             for (var i = 0; i < requests; i++)
@@ -188,11 +201,13 @@ public sealed class GroundBenchCommand : ICommand
             }
 
             pathMs.Sort();
+            completeMs.Sort();
             nearMs.Sort();
             firstMs.Sort();
             firstTiles.Sort();
             Console.WriteLine(string.Join('\t', $"{zone.Territory} {zone.Name}", $"{settings.TileSize:0}", places.Count,
                 $"{GroundBench.Percentile(pathMs, 0.5):0.00}", $"{GroundBench.Percentile(pathMs, 0.99):0.00}", $"{pathMs[^1]:0.00}", $"{complete}/{requests}",
+                completeMs.Count > 0 ? $"{GroundBench.Percentile(completeMs, 0.5):0.00}" : "-", completeMs.Count > 0 ? $"{GroundBench.Percentile(completeMs, 0.99):0.00}" : "-",
                 $"{GroundBench.Percentile(nearMs, 0.5):0.000}", $"{GroundBench.Percentile(nearMs, 0.99):0.000}", $"{nearMs[^1]:0.000}",
                 firstMs.Count > 0 ? $"{GroundBench.Percentile(firstMs, 0.5):0}" : "-", firstMs.Count > 0 ? $"{GroundBench.Percentile(firstMs, 0.9):0}" : "-", firstMs.Count > 0 ? $"{firstMs[^1]:0}" : "-",
                 firstTiles.Count > 0 ? $"{GroundBench.Percentile(firstTiles, 0.5):0}" : "-", $"{firstComplete}/{goals.Count}"));
@@ -213,6 +228,7 @@ public sealed class ReachCommand : ICommand
 
     public int Run(string[] args, Bench bench)
     {
+        GroundBench.Pin(args);
         if (args.Length == 0) throw new BenchException(Help.Split('\n')[0]);
         var threads = GroundBench.Threads(args);
         var misses = new List<string>();
@@ -250,9 +266,7 @@ public static class Reach
     public static List<Result> Of(GroundMap map, ZoneScene scene, List<Target> targets)
     {
         var s = map.Settings;
-        var sample = targets.Where(t => t.HasHeight && t.Kind is not ("aetheryte" or "shard")).Select(t => map.Nearest(t.At, 3, 5)).OfType<Vector3>().Take(24).ToList();
-        var starts = targets.Where(t => t.Kind == "aetheryte").Select(t => (t, at: Start(map, scene, t, sample))).Where(p => p.at != null).ToList();
-        if (starts.Count == 0) starts = targets.Where(t => t.Kind == "shard").Select(t => (t, at: Start(map, scene, t, sample))).Where(p => p.at != null).ToList();
+        var starts = Starts(map, scene, targets).Select(a => (t: a.Target, at: (Vector3?)a.At)).ToList();
         var results = new List<Result>();
         foreach (var t in targets)
         {
@@ -290,10 +304,31 @@ public static class Reach
     }
 
     /// <summary>
+    /// Where a player starts in the zone: at each aetheryte, or at each aethernet shard where the zone has no aetheryte
+    /// on the ground (see <see cref="Start"/>).
+    /// </summary>
+    public static List<(Target Target, Vector3 At)> Starts(GroundMap map, ZoneScene scene, List<Target> targets)
+    {
+        var sample = targets.Where(t => t.HasHeight && t.Kind is not ("aetheryte" or "shard")).Select(t => map.Nearest(t.At, 3, 5)).OfType<Vector3>().Take(24).ToList();
+        var starts = targets.Where(t => t.Kind == "aetheryte").Select(t => (t, at: Start(map, scene, t, sample))).Where(p => p.at != null).ToList();
+        if (starts.Count == 0) starts = targets.Where(t => t.Kind == "shard").Select(t => (t, at: Start(map, scene, t, sample))).Where(p => p.at != null).ToList();
+        if (starts.Count == 0 && sample.Count == 0)
+            sample = targets.Select(t => GroundBench.Ground(map, scene, t)).OfType<Vector3>().Take(24).ToList();
+        if (starts.Count == 0 && sample.Count > 0)
+        {
+            // No aetheryte in the files (Cosmic Exploration, the Firmament, the Diadem): start where the most of the
+            // sample can be reached from, that is somewhere on the zone's largest stretch of ground.
+            var best = sample.MaxBy(a => map.Reachable(a));
+            starts.Add((new Target("start", "largest island", best, true), best));
+        }
+        return starts.Select(p => (p.t, p.at!.Value)).ToList();
+    }
+
+    /// <summary>
     /// Where a player stands at an aetheryte. Without a height (from the map's marker) every floor round the column
-    /// is a candidate (looked for on rings up to 9 yalms out, at every height), and the one wins from which the most of
-    /// a sample of the zone's places can be reached: the plaza, not the top of the crystal's pedestal, a roof above
-    /// it or the closed space right round the crystal.
+    /// is a candidate (looked for on rings up to 9 yalms out, at every height), and the one on the largest stretch of
+    /// walkable ground wins: the plaza, not the top of the crystal's pedestal, a roof above it or the closed space
+    /// right round the crystal.
     /// </summary>
     private static Vector3? Start(GroundMap map, ZoneScene scene, Target t, List<Vector3> sample)
     {
@@ -306,14 +341,13 @@ public static class Reach
                     var probe = new Vector3(t.At.X + r * MathF.Cos(k * MathF.PI / 4), y, t.At.Z + r * MathF.Sin(k * MathF.PI / 4));
                     if (map.Nearest(probe, 1.5f, 1.5f) is { } q && !candidates.Any(c => Vector3.Distance(c, q) < 2)) candidates.Add(q);
                 }
+        // The candidate on the largest stretch of ground wins; between equals, the one nearest the crystal.
         Vector3? best = null;
         var bestScore = -1;
-        var few = sample.Take(8).ToList();
         foreach (var q in candidates.OrderBy(c => Vector2.Distance(new Vector2(c.X, c.Z), new Vector2(t.At.X, t.At.Z))))
         {
-            var score = few.Count(p => map.FindPath(q, p, 1, 1).IsComplete);
+            var score = map.Reachable(q);
             if (score > bestScore) (best, bestScore) = (q, score);
-            if (bestScore >= few.Count * 3 / 4 && bestScore > 0) break;
         }
         return best;
     }
@@ -321,6 +355,21 @@ public static class Reach
     /// <summary>Why there is no walkable ground near a target: what solid surface lies there, if any.</summary>
     private static string NoGround(ZoneScene scene, GroundSettings s, Target t)
     {
+        // Under a water surface: the map leaves the bottom out (a character swims at the top), so the target is for diving.
+        if (t.HasHeight)
+        {
+            var above = false;
+            var column = new Box3(new Vector3(t.At.X - 0.5f, t.At.Y, t.At.Z - 0.5f), new Vector3(t.At.X + 0.5f, t.At.Y + 150, t.At.Z + 0.5f));
+            scene.Triangles(column, (in Vector3 a, in Vector3 b, in Vector3 c, ulong material) =>
+            {
+                if ((Surfaces.Of(material) & (Surface.DiveWater | Surface.SolidWater)) == 0) return;
+                if (MathF.Min(a.Y, MathF.Min(b.Y, c.Y)) < t.At.Y + 1) return;
+                if (MathF.Max(a.X, MathF.Max(b.X, c.X)) < t.At.X || MathF.Min(a.X, MathF.Min(b.X, c.X)) > t.At.X
+                    || MathF.Max(a.Z, MathF.Max(b.Z, c.Z)) < t.At.Z || MathF.Min(a.Z, MathF.Min(b.Z, c.Z)) > t.At.Z) return;
+                above = true;
+            });
+            if (above) return "under water: for diving (the map keeps only the top of deep water)";
+        }
         var y0 = t.HasHeight ? t.At.Y - 5 : scene.Bounds.Min.Y;
         var y1 = t.HasHeight ? t.At.Y + 5 : scene.Bounds.Max.Y;
         var box = new Box3(new Vector3(t.At.X - 3, y0, t.At.Z - 3), new Vector3(t.At.X + 3, y1, t.At.Z + 3));
@@ -359,6 +408,7 @@ public sealed class GroundRenderCommand : ICommand
 
     public int Run(string[] args, Bench bench)
     {
+        GroundBench.Pin(args);
         if (args.Length < 2) throw new BenchException(Help.Split('\n')[0]);
         var zone = bench.Need(args[0]);
         var settings = GroundBench.Settings(args);

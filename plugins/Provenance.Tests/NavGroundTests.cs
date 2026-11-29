@@ -168,6 +168,22 @@ public class NavGroundTests
     }
 
     [Fact]
+    public void ReachableCountsOnlyTheIslandOneStandsOn()
+    {
+        // A big floor and, across a gap, a small one: each counts its own polygons only.
+        var scene = new ZoneScene.Builder().Floor(0, 0, 30, 30, 0).Floor(34, 0, 38, 4, 0).Build();
+        using var map = BuildAll(scene);
+
+        var big = map.Reachable(new Vector3(10, 0, 10));
+        var small = map.Reachable(new Vector3(36, 0, 2));
+
+        Assert.True(small > 0);
+        Assert.True(big > small, $"big {big}, small {small}");
+        Assert.Equal(0, map.Reachable(new Vector3(10, 30, 10)));
+        Assert.Equal(1, map.Reachable(new Vector3(10, 0, 10), limit: 1));
+    }
+
+    [Fact]
     public void AStartOrGoalWithNoGroundNearIsSaidSo()
     {
         var scene = new ZoneScene.Builder().Floor(0, 0, 16, 16, 0).Build();

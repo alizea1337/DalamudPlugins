@@ -211,6 +211,43 @@ public sealed class GroundMap : IDisposable
     }
 
     /// <summary>
+    /// How many polygons can be walked to from the ground nearest <paramref name="point"/> (within a yalm across and a
+    /// character's height up or down), counting up to <paramref name="limit"/>; 0 off the map. Tells a little island
+    /// (the top of a crate, the closed space round a crystal) from the stretch of ground a place belongs to.
+    /// </summary>
+    public int Reachable(Vector3 point, int limit = 100_000)
+    {
+        gate.EnterReadLock();
+        var s = Rent();
+        try
+        {
+            if (!Locate(s, point, 1f, Settings.AgentHeight, out var start, out _)) return 0;
+            var seen = new HashSet<long> { start };
+            var queue = new Queue<long>();
+            queue.Enqueue(start);
+            while (queue.Count > 0 && seen.Count < limit)
+            {
+                mesh.GetTileAndPolyByRefUnsafe(queue.Dequeue(), out var tile, out var poly);
+                for (var k = poly.firstLink; k != DtDetour.DT_NULL_LINK; k = tile.links[k].next)
+                {
+                    var next = tile.links[k].refs;
+                    if (next == 0 || seen.Contains(next)) continue;
+                    mesh.GetTileAndPolyByRefUnsafe(next, out var nextTile, out var nextPoly);
+                    if (!filter.PassFilter(next, nextTile, nextPoly)) continue;
+                    seen.Add(next);
+                    queue.Enqueue(next);
+                }
+            }
+            return Math.Min(seen.Count, limit);
+        }
+        finally
+        {
+            searchers.Add(s);
+            gate.ExitReadLock();
+        }
+    }
+
+    /// <summary>
     /// A path on the ground from <paramref name="from"/> to <paramref name="to"/>. Both are first put on the ground:
     /// the nearest walkable point within <paramref name="reachXz"/> across and <paramref name="reachY"/> up or down.
     /// The path ends at the goal's point on the ground when it is reached, and otherwise at the reachable point

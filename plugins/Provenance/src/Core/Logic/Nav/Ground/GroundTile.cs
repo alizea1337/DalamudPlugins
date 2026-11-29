@@ -35,13 +35,20 @@ public sealed class GroundTile
     private const uint Magic = 0x31_54_47_50; // "PGT1"
     private const ushort Format = 1;
 
-    internal GroundTile(TileCoord coord, ulong fingerprint, DtMeshData? data, int sourceTriangles)
+    internal GroundTile(TileCoord coord, ulong fingerprint, DtMeshData? data, int sourceTriangles, GroundPartition? partition = null)
     {
         Coord = coord;
         Fingerprint = fingerprint;
         Data = data;
         SourceTriangles = sourceTriangles;
+        Partition = partition;
     }
+
+    /// <summary>
+    /// How the tile was cut into regions: the settings' way unless that failed on it and another had to be used.
+    /// Null for a loaded tile (not saved) or one with no triangles at all.
+    /// </summary>
+    public GroundPartition? Partition { get; }
 
     public TileCoord Coord { get; }
 
