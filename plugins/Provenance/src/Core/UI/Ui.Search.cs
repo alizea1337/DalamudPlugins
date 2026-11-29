@@ -6,30 +6,37 @@ using Dalamud.Bindings.ImGui;
 namespace Provenance.Core.UI;
 
 /// <summary>A setting as a page drew it during the search's unseen pass (<see cref="Ui.Collecting"/>).</summary>
-/// <param name="Parent">The setting it shows under (it's hidden until that one is on or set to it); null for none.</param>
-/// <param name="Hidden">It wasn't showing when it was read: another setting hides it right now.</param>
+/// <param name="Parent">What it shows under: a setting it's hidden behind, or the page's "not read yet" part; null for none.</param>
+/// <param name="Hidden">It wasn't showing when it was read: another setting, or the page's state, hides it right now.</param>
 /// <param name="Toggle">A tick: "on" says what it does to the settings under it.</param>
-internal sealed record SettingMark(string Name, string Text, string? Parent, bool Hidden, bool Toggle);
+/// <param name="Note">Why it's hidden, said under its parent when it's picked; null: worked out from the parent.</param>
+/// <param name="Indexed">Found by the search; false for a part a hidden setting points to, which isn't a setting itself.</param>
+internal sealed record SettingMark(string Name, string Text, string? Parent, bool Hidden, bool Toggle, string? Note, bool Indexed);
 
 /// <summary>
 /// The search's side of the widget kit. A setting's name and explanation are written once, where the page draws it:
 /// <see cref="Checkbox"/> says them itself, anything else says them through <see cref="Found"/>, <see cref="Setting"/>
-/// or <see cref="Section"/>. The settings search runs every page's drawing once without showing it to read them
+/// or <see cref="Section"/>. The settings search runs the pages' drawing once without showing it to read them
 /// (<see cref="Collecting"/>), and later asks the page it opens where one of them was drawn (<see cref="Seek"/>).
 /// </summary>
 internal static partial class Ui
 {
+    /// <summary>A setting, or a part of a page, that what only shows under it points to (<see cref="Reveal"/>).</summary>
+    public readonly record struct SettingRef(string Name);
+
     /// <summary>
     /// The pages are being drawn unseen so the search can read their settings: nothing shows and nothing can be
-    /// clicked. A page leaves out what changes anything while this is on (a "page was opened" flag), and
-    /// <see cref="Reveal"/> draws what's hidden behind another setting too.
+    /// clicked. While this is on a page draws its settings and nothing else: no plan worked out, no file read, nothing
+    /// asked of the game or another plugin, nothing changed. <see cref="Reveal"/> draws what's hidden too.
     /// </summary>
     public static bool Collecting { get; private set; }
 
+    /// <summary>The setting drawn last, for what shows under it: <c>Ui.Reveal(on, Ui.Last)</c> after a tick.</summary>
+    public static SettingRef Last { get; private set; }
+
     private static readonly List<SettingMark> Marks = new();
-    private static readonly Stack<(string? Parent, bool Hidden)> Revealing = new();
-    private static string? lastMark;
-    private static string? pageText;
+    private static readonly Stack<(string? Parent, bool Hidden, string? Note)> Revealing = new();
+    private static int cardsBeforeCollect;
 
     // Looking for settings on the page being drawn: by name, where each was drawn this frame.
     private static readonly Dictionary<string, (Vector2 Min, Vector2 Max)?> Sought = new();
@@ -40,19 +47,28 @@ internal static partial class Ui
         Collecting = true;
         Marks.Clear();
         Revealing.Clear();
-        lastMark = null;
-        pageText = null;
+        cardsBeforeCollect = Cards.Count;
     }
 
-    /// <summary>The page's settings in the order it drew them, and the explanation under its heading.</summary>
-    internal static (IReadOnlyList<SettingMark> Marks, string? Heading) EndCollect()
+    /// <summary>
+    /// The page's settings in the order it drew them. Whatever of the widget kit's own a page left open (it threw
+    /// half-way through a card) is closed first, so the window carries on as it was.
+    /// </summary>
+    internal static IReadOnlyList<SettingMark> EndCollect()
     {
+        while (Cards.Count > cardsBeforeCollect)
+        {
+            Cards.Pop();
+            ImGui.PopTextWrapPos();
+            ImGui.EndGroup();
+            ImGui.GetWindowDrawList().ChannelsMerge();
+        }
         Collecting = false;
         Revealing.Clear();
-        return (Marks.ToArray(), pageText);
+        return Marks.ToArray();
     }
 
-    /// <summary>Looks for these settings while the page draws this frame; <see cref="FoundAt"/> says where they were.</summary>
+    /// <summary>Looks for these on the page while it draws this frame; <see cref="FoundAt"/> says where they were.</summary>
     internal static void Seek(params string?[] names)
     {
         Sought.Clear();
@@ -60,21 +76,21 @@ internal static partial class Ui
             if (n != null) Sought[n] = null;
     }
 
-    /// <summary>Where a setting <see cref="Seek"/> asked for was drawn this frame, in screen space; null when it wasn't.</summary>
+    /// <summary>Where something <see cref="Seek"/> asked for was drawn this frame, in screen space; null when it wasn't.</summary>
     internal static (Vector2 Min, Vector2 Max)? FoundAt(string name) => Sought.GetValueOrDefault(name);
 
     internal static void StopSeeking() => Sought.Clear();
 
     /// <summary>The item just drawn is the setting <paramref name="name"/>, explained by <paramref name="text"/>.</summary>
-    public static void Found(string name, string? text = null) => Mark(name, text, ImGui.GetItemRectMin(), ImGui.GetItemRectMax(), false);
+    public static void Found(string name, string? text = null) => Mark(name, text, ImGui.GetItemRectMin(), ImGui.GetItemRectMax());
 
-    private static void Mark(string name, string? text, Vector2 min, Vector2 max, bool toggle)
+    private static void Mark(string name, string? text, Vector2 min, Vector2 max, bool toggle = false, bool indexed = true)
     {
+        Last = new SettingRef(name);
         if (Collecting)
         {
-            var (parent, hidden) = Revealing.Count > 0 ? Revealing.Peek() : (null, false);
-            Marks.Add(new SettingMark(name, text ?? "", parent, hidden, toggle));
-            lastMark = name;
+            var (parent, hidden, note) = Revealing.Count > 0 ? Revealing.Peek() : (null, false, null);
+            Marks.Add(new SettingMark(name, text ?? "", parent, hidden, toggle, note, indexed));
             return;
         }
         if (Sought.TryGetValue(name, out var at) && at == null) Sought[name] = (min, max);
@@ -93,7 +109,7 @@ internal static partial class Ui
             Text(name);
             ImGui.SameLine(0, 10 * S);
         }
-        return new SettingScope(name, text);
+        return new SettingScope(name, text, true);
     }
 
     /// <summary>
@@ -107,29 +123,42 @@ internal static partial class Ui
         if (text != null)
             using (small ? F.Small.Push() : F.Body.Push())
                 Wrapped(text);
-        return new SettingScope(title, text);
+        return new SettingScope(title, text, true);
     }
 
-    /// <summary>The end of a <see cref="Setting"/> or <see cref="Section"/>.</summary>
-    public readonly struct SettingScope(string name, string? text) : IDisposable
+    /// <summary>
+    /// A part of a page that isn't a setting but stands in for some while they can't show (the page's "not read yet"
+    /// card): picking one of them lights this up instead.
+    /// </summary>
+    public static SettingScope Anchor(SettingRef anchor)
     {
+        ImGui.BeginGroup();
+        return new SettingScope(anchor.Name, null, false);
+    }
+
+    /// <summary>The end of a <see cref="Setting"/>, <see cref="Section"/> or <see cref="Anchor"/>.</summary>
+    public readonly struct SettingScope(string name, string? text, bool indexed) : IDisposable
+    {
+        /// <summary>This setting, for what shows under it.</summary>
+        public SettingRef Ref => new(name);
+
         public void Dispose()
         {
             ImGui.EndGroup();
-            Found(name, text);
+            Mark(name, text, ImGui.GetItemRectMin(), ImGui.GetItemRectMax(), indexed: indexed);
         }
     }
 
     /// <summary>
-    /// What only shows while another setting allows it: <c>using (var on = Ui.Reveal(shown)) if (on) { … }</c>. While
-    /// the search reads the pages it shows anyway, so what's inside can be found, remembered as hidden under
-    /// <paramref name="under"/> (else the setting drawn just before).
+    /// What only shows while <paramref name="under"/> allows it: <c>using (var on = Ui.Reveal(shown, tick)) if (on) { … }</c>.
+    /// While the search reads the pages it shows anyway, so what's inside can be found, remembered as hidden under it.
     /// </summary>
-    public static Revealed Reveal(bool shown, string? under = null)
+    /// <param name="note">Why it's hidden, for the note under <paramref name="under"/> when it's picked; null works it out.</param>
+    public static Revealed Reveal(bool shown, SettingRef under, string? note = null)
     {
         if (!Collecting) return new Revealed(shown, false);
         var hidden = !shown || (Revealing.Count > 0 && Revealing.Peek().Hidden);
-        Revealing.Push((under ?? lastMark, hidden));
+        Revealing.Push((under.Name, hidden, note));
         return new Revealed(true, true);
     }
 
@@ -144,5 +173,23 @@ internal static partial class Ui
         {
             if (pushed && Revealing.Count > 0) Revealing.Pop();
         }
+    }
+
+    /// <summary>
+    /// A slider as one setting: its name before it (in a column <paramref name="labelWidth"/> wide, or just ahead of
+    /// it), and its explanation under it unless <paramref name="showText"/> is off (then only the search reads it).
+    /// </summary>
+    public static bool SliderSetting(string label, string id, ref int value, int min, int max, string format, string? text,
+        float labelWidth = 0, float width = 160, bool showText = true)
+    {
+        var s = S;
+        using var setting = Setting(label, text);
+        Text(label);
+        if (labelWidth > 0) ImGui.SameLine(labelWidth * s);
+        else ImGui.SameLine(0, 10 * s);
+        ImGui.SetNextItemWidth(width * s);
+        var changed = ImGui.SliderInt(id, ref value, min, max, format);
+        if (showText && text != null) Wrapped(text, Theme.Palette.TextMuted);
+        return changed;
     }
 }

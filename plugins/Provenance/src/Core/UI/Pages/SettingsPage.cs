@@ -92,9 +92,10 @@ internal sealed class SettingsPage : Page
         Ui.Heading("After the order", "Where to go once an order is finished. A stopped run stays where it is.");
         ImGui.Dummy(new Vector2(0, 2 * s));
         Ui.BeginCard(width: w);
-        const string where = "Where to go";
-        using (Ui.Setting(where, string.Join(", ", AfterPlaces)))
+        Ui.SettingRef where;
+        using (var choice = Ui.Setting("Where to go", string.Join(", ", AfterPlaces)))
         {
+            where = choice.Ref;
             var place = (int)a.Place;
             if (Ui.Segmented("##afterplace", AfterPlaces, ref place, 560 * s)) { a.Place = (AfterOrderPlace)place; Config.Save(); }
             ImGui.Dummy(new Vector2(0, 4 * s));
@@ -184,11 +185,12 @@ internal sealed class SettingsPage : Page
         var s = Ui.S;
         var spot = Config.CraftingSpot;
         Ui.BeginCard(width: w);
-        const string title = "Crafting spot";
-        using (Ui.Section(title, "Where the run goes before it crafts: a corner of your house or apartment, an inn room, or anywhere a teleport and a walk reach. "
+        Ui.SettingRef title;
+        using (var section = Ui.Section("Crafting spot", "Where the run goes before it crafts: a corner of your house or apartment, an inn room, or anywhere a teleport and a walk reach. "
                                  + "Stand there and save it. Crafting while waiting for timed nodes goes there too when there's time to come back; "
                                  + "otherwise it happens by an aetheryte in the node's zone, away from monsters."))
         {
+            title = section.Ref;
             ImGui.Dummy(new Vector2(0, 2 * s));
             if (spot.IsSet)
             {
@@ -505,7 +507,7 @@ internal sealed class SettingsPage : Page
                 ? $"Uses Gysahl Greens from your bags ({greens} there) and puts the chocobo in the stance below."
                 : "Needs Gysahl Greens in your bags; without them the run fights alone."))
         { c.Chocobo = v; Config.Save(); }
-        using (var chocobo = Ui.Reveal(c.Chocobo, "Call the chocobo"))
+        using (var chocobo = Ui.Reveal(c.Chocobo, Ui.Last))
         {
             if (chocobo)
             {
@@ -517,21 +519,10 @@ internal sealed class SettingsPage : Page
         }
         ImGui.Dummy(new Vector2(0, 2 * s));
         var heal = c.HealBelow;
-        if (SliderRow("Heal below", "##healbelow", ref heal, 10, 90, "%d%% health",
+        if (Ui.SliderSetting("Heal below", "##healbelow", ref heal, 10, 90, "%d%% health",
                 "The job's own heal (or Second Wind, or Rampart for tanks) when health drops under this."))
         { c.HealBelow = heal; Config.Save(); }
         Ui.EndCard();
-    }
-
-    /// <summary>A slider with its name before it and its explanation under it, as one setting for the search.</summary>
-    private static bool SliderRow(string label, string id, ref int value, int min, int max, string format, string text)
-    {
-        var s = Ui.S;
-        using var setting = Ui.Setting(label, text, label: true);
-        ImGui.SetNextItemWidth(160 * s);
-        var changed = ImGui.SliderInt(id, ref value, min, max, format);
-        Ui.Wrapped(text, Palette.TextMuted);
-        return changed;
     }
 
     /// <summary>Rod fishing and spearfishing in a run: buying bait, the Versatile Lure stand-in, buffs and cordials, fish windows, by-catch.</summary>
@@ -545,7 +536,7 @@ internal sealed class SettingsPage : Page
         var v = f.BuyBait;
         if (Ui.Checkbox("Buy bait", ref v, "Buys the bait each fish needs before fishing: from a gil vendor (up to the vendor price cap under General), "
                 + "or at a scrip exchange when only that sells it, with your scrips or ones the run earns first. More from a gil vendor if it runs out during the run.")) { f.BuyBait = v; Changed(); }
-        using (var buying = Ui.Reveal(f.BuyBait, "Buy bait"))
+        using (var buying = Ui.Reveal(f.BuyBait, Ui.Last))
         {
             if (buying)
             {
@@ -570,7 +561,7 @@ internal sealed class SettingsPage : Page
         v = f.UseCordials;
         if (Ui.Checkbox("Drink cordials for GP", ref v, "Uses a Hi-Cordial, Cordial or Watered Cordial from your bags when a buff the catch needs is short of GP. Never buys any.")) { f.UseCordials = v; Config.Save(); }
         var lead = f.WindowLeadMinutes;
-        if (SliderRow("Be at the fishing hole", "##fishlead", ref lead, 0, 30, "%d min before",
+        if (Ui.SliderSetting("Be at the fishing hole", "##fishlead", ref lead, 0, 30, "%d min before",
                 "Real minutes before a fish's time or weather window opens. Catching the fish for Fisher's Intuition comes on top. "
                 + "Crafting while waiting stops at the longer of this and \"Back to gathering\" under Gathering."))
         { f.WindowLeadMinutes = lead; Config.Save(); }
@@ -770,7 +761,7 @@ internal sealed class SettingsPage : Page
                 + "swaps in Precise Touch, Tricks of the Trade or Intensive Synthesis, or brings a later action forward, when that ends with more quality and still "
                 + "finishes the item. For HQ crafts and collectables; not for expert recipes or Cosmic Exploration missions.")) { cr.ReactToConditions = v; Config.Save(); }
         var repair = cr.RepairBelow;
-        if (SliderRow("Repair gear below", "##repair", ref repair, 0, 99, repair == 0 ? "never" : "%d%%",
+        if (Ui.SliderSetting("Repair gear below", "##repair", ref repair, 0, 99, repair == 0 ? "never" : "%d%%",
                 "Self-repair needs Dark Matter of a high enough grade in your bags."))
         { cr.RepairBelow = repair; Config.Save(); }
         Ui.EndCard();
@@ -792,14 +783,14 @@ internal sealed class SettingsPage : Page
         if (Ui.Checkbox("Go to the next timed node while waiting", ref v, "Teleports to its zone and rides to where it spawns, then waits there on the mount. "
                 + "When there's crafting to do meanwhile, it's done somewhere safe from monsters instead: the crafting spot, or an aetheryte in the node's zone.")) { rs.TravelAhead = v; Config.Save(); }
         var lead = rs.TimedLeadMinutes;
-        if (SliderRow("Back to gathering", "##lead", ref lead, 1, 10, "%d min before",
+        if (Ui.SliderSetting("Back to gathering", "##lead", ref lead, 1, 10, "%d min before",
                 "Real minutes before a timed node or fish window opens; enough for the craft under way and the trip there. "
                 + "For fish, \"Be at the fishing hole\" under Fishing counts instead when it is longer."))
         { rs.TimedLeadMinutes = lead; Config.Save(); }
         ImGui.Dummy(new Vector2(0, 4 * s));
         v = rs.DiscardExtras;
         if (Ui.Checkbox("Throw away extra gathered items", ref v, "A node is always gathered to the end, so the last one usually brings in a few more than the order needs. With this on, the run throws those away once gathering is done (normal quality only, never what you had before).")) { rs.DiscardExtras = v; Config.Save(); }
-        using (var discarding = Ui.Reveal(rs.DiscardExtras, "Throw away extra gathered items"))
+        using (var discarding = Ui.Reveal(rs.DiscardExtras, Ui.Last))
         if (discarding)
         {
             ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 30 * s);
@@ -808,7 +799,7 @@ internal sealed class SettingsPage : Page
         }
         v = rs.WaitForCollectableGp;
         if (Ui.Checkbox("Wait for GP before collectables", ref v, "The top reward needs the full collectable rotation (Scrutiny, Solid Reason), which takes 600 GP. On regular nodes the run waits next to the node until the GP is back; timed nodes are never waited for.")) { rs.WaitForCollectableGp = v; Config.Save(); }
-        using (var waiting = Ui.Reveal(rs.WaitForCollectableGp, "Wait for GP before collectables"))
+        using (var waiting = Ui.Reveal(rs.WaitForCollectableGp, Ui.Last))
         if (waiting)
         {
             ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 30 * s);

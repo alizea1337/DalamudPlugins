@@ -20,7 +20,7 @@ public sealed record SearchHit(int Index, SearchEntry Entry, IReadOnlyList<Highl
 /// Matching and ranking for the search box in the sidebar. Every word typed has to turn up in an entry's name or its
 /// explanation, in any order: as a whole word, the start of one, inside a longer one, or with a small typo.
 /// </summary>
-public static class SettingSearch
+public static class SettingMatcher
 {
     /// <summary>A word found in the explanation counts this much of one found in the name.</summary>
     private const float TextWeight = 0.4f;

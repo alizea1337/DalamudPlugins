@@ -75,6 +75,9 @@ internal sealed unsafe class DeliveriesPage : Page
 
     private DeliveryData? Data => Plans.Catalog?.Deliveries();
 
+    /// <summary>The part the page shows while the clients can't be read yet; the settings point the search there meanwhile.</summary>
+    private static readonly Ui.SettingRef NotRead = new("The client list isn't read yet");
+
     public override void Draw()
     {
         var s = Ui.S;
@@ -82,6 +85,14 @@ internal sealed unsafe class DeliveriesPage : Page
         Ui.Heading("Custom Deliveries", "Collectables for the clients below, 12 a week between them. Start makes what this week's plan needs "
                                         + "(crafted and gathered requests for now), then hands it all in.");
         ImGui.Dummy(new Vector2(0, 2 * s));
+        if (Ui.Collecting)
+        {
+            // Read unseen by the search: the settings alone, nothing of the week or the plan worked out. Until the
+            // client list is read they don't show; picking one then points at the card that says so.
+            using (Ui.Reveal(Plans.Catalog != null && Deliver.Loaded, NotRead, "Shows once the client list has been read."))
+                DrawSettings(null, w);
+            return;
+        }
         OtherPluginsNotice.Draw(Context, w);
         if (startProblem != null && !Loop.Active)
         {
@@ -92,14 +103,17 @@ internal sealed unsafe class DeliveriesPage : Page
         }
         if (Data is not { Clients.Count: > 0 } data)
         {
-            Ui.Wrapped(Plans.Catalog == null ? "Reading the game data…" : "The game data has no custom deliveries.", Palette.TextMuted);
+            using (Ui.Anchor(NotRead))
+                Ui.Wrapped(Plans.Catalog == null ? "Reading the game data…" : "The game data has no custom deliveries.", Palette.TextMuted);
             return;
         }
 
         var weeks = data.Clients.Select(c => Deliver.Week(data, c)).ToList();
         if (Loop.Active || Loop.Lines.Count > 0) DrawProgress(w);
         if (Deliver.Loaded) DrawWeek(weeks, w);
-        else DrawNotLoaded(w);
+        else
+            using (Ui.Anchor(NotRead))
+                DrawNotLoaded(w);
         if (Deliver.Loaded)
         {
             DrawSettings(weeks, w);
@@ -138,7 +152,8 @@ internal sealed unsafe class DeliveriesPage : Page
 
     private static readonly string[] Goals = { "Rank up", "Scrips", "Gil" };
 
-    private void DrawSettings(List<ClientWeek> weeks, float w)
+    /// <param name="weeks">This week's clients; null while the search reads the page (the goal shows as picked).</param>
+    private void DrawSettings(List<ClientWeek>? weeks, float w)
     {
         var s = Ui.S;
         Ui.BeginCard(width: w);
@@ -146,9 +161,9 @@ internal sealed unsafe class DeliveriesPage : Page
         using (Ui.Setting(title, string.Join(", ", Goals)))
         {
             using (Ui.F.Strong.Push()) Ui.Text(title);
-            var effective = module.Planning.Goal(weeks);
+            var effective = weeks == null ? S.Goal ?? DeliveryGoal.RankUp : module.Planning.Goal(weeks);
             var goal = (int)effective;
-            var canRank = DeliveryPlanning.CanRankUp(weeks);
+            var canRank = weeks == null || DeliveryPlanning.CanRankUp(weeks);
             var off = canRank ? null : new[] { "Every client is at the top level, so there's nothing left to rank up.", null, null };
             if (Ui.Segmented("##deliverygoal", Goals, ref goal, 360 * s, off)) { S.Goal = (DeliveryGoal)goal; Config.Save(); }
             ImGui.Dummy(new Vector2(0, 2 * s));

@@ -361,7 +361,7 @@ internal sealed class MainWindow : Window
         search.DrawBox(new Vector2(pos.X + 12 * s, boxTop), w - 24 * s);
 
         // The list scrolls with the wheel when the window is too short for it; the version stays at the bottom.
-        var listTop = boxTop + 34 * s + 10 * s;
+        var listTop = boxTop + SearchBox.Height * s + 10 * s;
         var listBottom = pos.Y + size.Y - 40 * s;
         ImGui.SetCursorScreenPos(new Vector2(pos.X, listTop));
         ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, Vector2.Zero);

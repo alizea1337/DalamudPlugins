@@ -88,6 +88,13 @@ internal sealed class CharacterPage : Page
             return;
         }
 
+        if (Ui.Collecting)
+        {
+            // Read unseen by the search: the food and medicine pickers are this page's settings.
+            ConsumableRow(Discipline.Hand);
+            ConsumableRow(Discipline.Land);
+            return;
+        }
         Ui.Heading(p.World.Length > 0 ? $"{p.Name} of {p.World}" : p.Name, $"Checked {Ago(p.CheckedAtUtc)}, and again by itself shortly after every job change. Each job shows its highest item level gearset, the one a run would equip.");
         if (error != null) Ui.Wrapped(error, Palette.Danger);
         if (p.Note != null)

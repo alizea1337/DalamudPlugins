@@ -104,9 +104,17 @@ internal sealed class TribesPage : Page
     {
         var s = Ui.S;
         var w = MathF.Min(ImGui.GetContentRegionAvail().X, 760 * s);
-        // Until the page has been opened once, nothing of Tribes runs in the background (the watch). The search reading
-        // the page unseen doesn't count.
-        if (!S.Seen && !Ui.Collecting)
+        if (Ui.Collecting)
+        {
+            // Read unseen by the search: the settings alone, nothing read or planned and nothing changed (the page
+            // doesn't count as opened). Until the societies are read they don't show; picking one then points at
+            // the part that says so.
+            using (Ui.Reveal(Plans.Catalog?.TribesRead() == true && Game.Tribes.Ready, NotRead, "Shows once your societies have been read."))
+                DrawSettings(null, w);
+            return;
+        }
+        // Until the page has been opened once, nothing of Tribes runs in the background (the watch).
+        if (!S.Seen)
         {
             S.Seen = true;
             Config.Save();
@@ -125,12 +133,14 @@ internal sealed class TribesPage : Page
         if (Data is not { Tribes.Count: > 0 } data)
         {
             // The societies are read after the rest of the catalog.
-            Ui.Wrapped(Plans.Catalog?.TribesRead() != true ? "Reading the game data…" : "The game data has no allied societies.", Palette.TextMuted);
+            using (Ui.Anchor(NotRead))
+                Ui.Wrapped(Plans.Catalog?.TribesRead() != true ? "Reading the game data…" : "The game data has no allied societies.", Palette.TextMuted);
             return;
         }
         if (!Game.Tribes.Ready)
         {
-            DrawNotLoggedIn(w);
+            using (Ui.Anchor(NotRead))
+                DrawNotLoggedIn(w);
             return;
         }
 
@@ -140,6 +150,9 @@ internal sealed class TribesPage : Page
         DrawSocieties(data, snap, w, true);
         DrawSocieties(data, snap, w, false);
     }
+
+    /// <summary>The part the page shows while the societies can't be read yet; the settings point the search there meanwhile.</summary>
+    private static readonly Ui.SettingRef NotRead = new("The societies aren't read yet");
 
     private static void DrawNotLoggedIn(float w)
     {
@@ -360,13 +373,13 @@ internal sealed class TribesPage : Page
     }
 
 
-    private void DrawSettings(Snapshot snap, float w)
+    /// <param name="snap">Today's societies; null while the search reads the page (the goal shows as picked).</param>
+    private void DrawSettings(Snapshot? snap, float w)
     {
         var s = Ui.S;
         Ui.BeginCard(width: w);
         const string title = "Goal";
-        var taking = TribeGoals.Taking(snap.Days, S.LeftOut);
-        var effective = TribeGoals.Effective(S.Goal, snap.Days, S.LeftOut, snap.Who, S.LeaveOutSay);
+        var effective = snap == null ? S.Goal ?? Goals[0].Goal : TribeGoals.Effective(S.Goal, snap.Days, S.LeftOut, snap.Who, S.LeaveOutSay);
         using (Ui.Setting(title, string.Join(", ", Goals.Select(g => g.Label))))
         {
             using (Ui.F.Strong.Push()) Ui.Text(title);
@@ -389,7 +402,7 @@ internal sealed class TribesPage : Page
             Ui.Wrapped(Goals.First(g => g.Goal == effective).Text, Palette.TextMuted);
         }
 
-        DrawCombatJob(snap, taking, effective == TribeGoal.Levelling);
+        if (snap != null) DrawCombatJob(snap, TribeGoals.Taking(snap.Days, S.LeftOut), effective == TribeGoal.Levelling);
 
         ImGui.Dummy(new Vector2(0, 6 * s));
         using (Ui.F.Strong.Push()) Ui.Text("Options");

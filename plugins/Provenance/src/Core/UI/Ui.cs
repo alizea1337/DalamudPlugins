@@ -140,8 +140,6 @@ internal static partial class Ui
 
     public static void Heading(string text, string? sub = null)
     {
-        // The page's explanation is what the search matches the page by, beside its title.
-        if (Collecting && sub != null) pageText ??= sub;
         using (F.Title.Push()) Text(text);
         if (sub == null) return;
         ImGui.SetCursorPosY(ImGui.GetCursorPosY() - 6 * S);
