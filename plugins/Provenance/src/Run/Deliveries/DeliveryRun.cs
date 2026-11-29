@@ -230,7 +230,7 @@ internal sealed unsafe class DeliveryRun : IActivity
         travel.Cancel();
         shopper.Cancel();
         if (step == Step.Gather) { gatherer.Pause(); gatherer.Stop(); }
-        if (step == Step.Tour && !DeliveryWindow.SceneBusy)
+        if (step == Step.Tour && !Scene.Busy)
         {
             Interact.Close("Request");
             Interact.Close("SatisfactionSupply");
@@ -522,7 +522,7 @@ internal sealed unsafe class DeliveryRun : IActivity
         }
         if (Interact.SkipTalk()) { Wait(0.3); return; }
         var timedOut = DateTime.UtcNow > leaveBy;
-        if (!timedOut && (DeliveryWindow.SceneBusy || Interact.Ready("SelectYesno") != null)) { Wait(0.3); return; }
+        if (!timedOut && (Scene.Busy || Interact.Ready("SelectYesno") != null)) { Wait(0.3); return; }
         if (Interact.Ready("Request") != null) { Interact.Close("Request"); Wait(0.5); return; }
         if (Interact.Ready("SatisfactionSupply") != null) { Interact.Close("SatisfactionSupply"); Wait(0.8); return; }
         if (Interact.Menu() is { Count: > 0 } menu)
@@ -589,7 +589,7 @@ internal sealed unsafe class DeliveryRun : IActivity
                 if (DeliveryWindow.SupplyReady(client.Id)) { visit = Visit.Pick; return; }
                 if (Interact.Menu() is { Count: > 0 }) { visit = Visit.Menu; return; }
                 if (Interact.SkipTalk()) { Wait(0.3); return; }
-                if (DeliveryWindow.SceneBusy) { Wait(0.3); return; }
+                if (Scene.Busy) { Wait(0.3); return; }
                 if (++tries > 6) { FailVisit("the delivery window didn't open."); return; }
                 if (Interact.Nearest(ObjectKind.EventNpc, id => id == client.NpcId) is not { } npc) { FailVisit("couldn't find them here."); return; }
                 Interact.With(npc);
@@ -599,7 +599,7 @@ internal sealed unsafe class DeliveryRun : IActivity
             case Visit.Menu:
             {
                 if (DeliveryWindow.SupplyReady(client.Id)) { visit = Visit.Pick; return; }
-                if (DeliveryWindow.SceneBusy) { Wait(0.2); return; }
+                if (Scene.Busy) { Wait(0.2); return; }
                 var menu = Interact.Menu();
                 if (menu is not { Count: > 0 }) { visit = Visit.Talk; Wait(0.5); return; }
                 // "Make a delivery (N remaining)." comes first for every client; it alone carries the count.
@@ -647,9 +647,9 @@ internal sealed unsafe class DeliveryRun : IActivity
 
             case Visit.Fill:
                 Status = $"Handing {Catalog!.ItemName(d.Request.Item.ItemId)} to {client.Name}";
-                if (DeliveryWindow.CanHandOver)
+                if (ItemRequest.CanHandOver)
                 {
-                    DeliveryWindow.HandOver();
+                    ItemRequest.HandOver();
                     handedAt = DateTime.UtcNow;
                     deadline = DateTime.UtcNow.AddSeconds(30);
                     visit = Visit.After;
@@ -687,7 +687,7 @@ internal sealed unsafe class DeliveryRun : IActivity
             if (rewardsSeen == default)
             {
                 rewardsSeen = DateTime.UtcNow;
-                DebugLog.Write("deliveries", $"{client.Name}'s rewards window ({visit}): accept button ready {DeliveryWindow.RankUpButtonReady}, scene busy {DeliveryWindow.SceneBusy}");
+                DebugLog.Write("deliveries", $"{client.Name}'s rewards window ({visit}): accept button ready {DeliveryWindow.RankUpButtonReady}, scene busy {Scene.Busy}");
             }
             Status = $"Accepting {client.Name}'s rewards";
             var open = DateTime.UtcNow - rewardsSeen;
@@ -760,13 +760,13 @@ internal sealed unsafe class DeliveryRun : IActivity
         => Interact.Ready("SatisfactionSupply") != null || Interact.Ready("Request") != null || Interact.Ready("Talk") != null
            || Interact.Menu() is { Count: > 0 } menu && menu[0].Text.Any(char.IsDigit);
 
-    private static string SkipperText() => DeliveryWindow.CutsceneSkipperHooked?.ToString() ?? "unknown";
+    private static string SkipperText() => Scene.CutsceneSkipperHooked?.ToString() ?? "unknown";
 
     /// <summary>After the hand-over: the scrip-cap question, a rank-up (cutscene, rewards), the client's thanks; done once the game counts it.</summary>
     private void TickAfter(PlannedDelivery d, int count)
     {
         var client = d.Client;
-        if (DeliveryWindow.SceneBusy) { Wait(0.2); return; }
+        if (Scene.Busy) { Wait(0.2); return; }
         if (Interact.Ready("SelectYesno") != null)
         {
             // "Unable to receive the following items... Proceed?": the scrips would go over the cap.

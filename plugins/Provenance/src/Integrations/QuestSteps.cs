@@ -41,7 +41,7 @@ namespace Provenance.Integrations;
 /// by talking; ground-targeted ones are used at a spot (as DailyRoutines does; facts only, no licence). Emotes and
 /// /say go through the chat box as a player types them (ECommons' <c>Chat</c>, MIT). The hand-over follows
 /// <see cref="DeliveryWindow"/> (PandorasBox's callbacks, BSD-3, as facts). Nothing that is an addon callback is sent
-/// while the game has scene tasks pending (<see cref="DeliveryWindow.SceneBusy"/>); clicks on enabled buttons are.
+/// while the game has scene tasks pending (<see cref="Scene.Busy"/>); clicks on enabled buttons are.
 /// A quest's enemies come from its listeners (<see cref="EnemyRules"/>); the mobs around are read from the object table
 /// with their own fields (FATE, nameplate icon, the "subdued" flag <c>Character.ActorControlFlags &amp; 0x40</c>:
 /// FFXIVClientStructs), which is safe in combat, while what the quest's handler says of them is kept from the last calm look.
@@ -289,7 +289,7 @@ internal static unsafe class QuestSteps
                    || c[ConditionFlag.Crafting] || c[ConditionFlag.PreparingToCraft] || c[ConditionFlag.ExecutingCraftingAction]
                    || c[ConditionFlag.Gathering] || c[ConditionFlag.ExecutingGatheringAction]
                    || c[ConditionFlag.Mounting] || c[ConditionFlag.Mounting71] || c[ConditionFlag.Jumping] || c[ConditionFlag.Jumping61]
-                   || DeliveryWindow.SceneBusy;
+                   || Scene.Busy;
         }
     }
 
@@ -857,7 +857,7 @@ internal static unsafe class QuestSteps
     public static bool PickDaily(string questName, out bool missing)
     {
         missing = false;
-        if (DeliveryWindow.SceneBusy || Menu() is not { } menu) return false;
+        if (Scene.Busy || Menu() is not { } menu) return false;
         var want = StepRules.Normal(questName);
         var at = menu.Entries.FindIndex(e => StepRules.Normal(e).Equals(want, StringComparison.CurrentCultureIgnoreCase));
         if (at < 0) { missing = true; return false; }
@@ -1001,7 +1001,7 @@ internal static unsafe class QuestSteps
     /// </remarks>
     public static bool PickReward(int slot)
     {
-        if (slot is < 0 or >= RewardSlots || DeliveryWindow.SceneBusy) return false;
+        if (slot is < 0 or >= RewardSlots || Scene.Busy) return false;
         if (Interact.Ready("JournalResult") is var a && a == null) return false;
         var canvas = ((AddonJournalResult*)a)->AtkComponentJournalCanvas268;
         if (canvas == null) return false;
@@ -1048,12 +1048,12 @@ internal static unsafe class QuestSteps
     {
         detail = "";
         if (!settled) return TradeStep.Wait;
-        if (DeliveryWindow.CanHandOver)
+        if (ItemRequest.CanHandOver)
         {
-            DeliveryWindow.HandOver();
+            ItemRequest.HandOver();
             return TradeStep.HandedOver;
         }
-        if (DeliveryWindow.SceneBusy) return TradeStep.Wait;
+        if (Scene.Busy) return TradeStep.Wait;
         var trade = AgentNpcTrade.Instance();
         var ui = UIState.Instance();
         if (trade == null || ui == null) return TradeStep.Wait;

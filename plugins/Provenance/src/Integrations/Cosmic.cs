@@ -129,11 +129,11 @@ internal static unsafe class Cosmic
     /// mission (<paramref name="gatherer"/>) also busy or below bronze (see <see cref="StellarGathering.ReportBlocker"/>).
     /// </summary>
     public static string? ReportBlocker(bool gatherer)
-        => StellarGathering.ReportBlocker(GatheringWindowOpen, Busy, DeliveryWindow.SceneBusy, Rank, gatherer);
+        => StellarGathering.ReportBlocker(GatheringWindowOpen, Busy, Scene.Busy, Rank, gatherer);
 
     /// <summary>Why the mission can't be abandoned now, or null.</summary>
     public static string? AbandonBlocker(bool gatherer)
-        => StellarGathering.AbandonBlocker(GatheringWindowOpen, Busy, DeliveryWindow.SceneBusy, gatherer);
+        => StellarGathering.AbandonBlocker(GatheringWindowOpen, Busy, Scene.Busy, gatherer);
 
     public static bool Completed(uint mission) => Manager != null && Manager->IsMissionCompleted(mission);
     public static bool Golded(uint mission) => Manager != null && Manager->IsMissionGolded(mission);

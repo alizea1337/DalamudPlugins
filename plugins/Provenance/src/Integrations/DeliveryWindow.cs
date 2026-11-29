@@ -1,36 +1,23 @@
-using System.Reflection;
 using ECommons.Automation;
 using ECommons.UIHelpers.AddonMasterImplementations;
 using FFXIVClientStructs.FFXIV.Client.Game;
-using FFXIVClientStructs.FFXIV.Client.Game.Event;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
-using FFXIVClientStructs.FFXIV.Component.GUI;
 
 namespace Provenance.Integrations;
 
 /// <summary>
-/// The game's custom-delivery windows, one step at a time: the delivery window (<c>SatisfactionSupply</c>), the
-/// hand-over (<c>Request</c> and its item picker <c>ContextIconMenu</c>), and the rank-up rewards
-/// (<c>SatisfactionSupplyResult</c>).
+/// The game's custom-delivery windows, one step at a time: the delivery window (<c>SatisfactionSupply</c>), filling
+/// the hand-over (<c>Request</c> and its item picker <c>ContextIconMenu</c>), and the rank-up rewards
+/// (<c>SatisfactionSupplyResult</c>). Pressing the hand-over button is <see cref="ItemRequest"/>.
 /// </summary>
 /// <remarks>
-/// Facts from the custom-delivery research: nothing is sent while the game has scene tasks pending (doing so resumes
-/// a finished event script and crashes the game, found by ffxiv_satisfy); the hand-over always uses request 0, not
-/// the delivery slot; the item picker's callback needs 1021003. The Request and ContextIconMenu callbacks follow
-/// PandorasBox's AutoSelectTurnin (BSD-3), the buttons ECommons' AddonMaster (MIT).
+/// Facts from the custom-delivery research: nothing is sent while the game has scene tasks pending
+/// (<see cref="Scene.Busy"/>); the hand-over always uses request 0, not the delivery slot; the item picker's callback
+/// needs 1021003. The Request and ContextIconMenu callbacks follow PandorasBox's AutoSelectTurnin (BSD-3), the
+/// buttons ECommons' AddonMaster (MIT).
 /// </remarks>
 internal static unsafe class DeliveryWindow
 {
-    /// <summary>The game is between event-script steps: send nothing now.</summary>
-    public static bool SceneBusy
-    {
-        get
-        {
-            var ef = EventFramework.Instance();
-            return ef != null && ef->EventSceneModule.TaskManager.Tasks.LongCount > 0;
-        }
-    }
-
     /// <summary>
     /// The delivery window is open, filled in, for this client, and safe to use: nothing on top of it (talk, the
     /// hand-over, a menu, a question, a cutscene), as ffxiv_satisfy found it has to be.
@@ -39,7 +26,7 @@ internal static unsafe class DeliveryWindow
     {
         var agent = AgentSatisfactionSupply.Instance();
         if (agent == null || !agent->IsAgentActive() || agent->NpcInfo.Id != client || !agent->NpcInfo.Valid || !agent->NpcInfo.Initialized) return false;
-        if (Interact.Ready("SatisfactionSupply") == null || SceneBusy) return false;
+        if (Interact.Ready("SatisfactionSupply") == null || Scene.Busy) return false;
         if (Interact.IsOpen("Talk") || Interact.IsOpen("Request") || Interact.IsOpen("SelectString") || Interact.IsOpen("SelectYesno")) return false;
         var trade = AgentNpcTrade.Instance();
         if (trade != null && trade->IsAgentActive()) return false;
@@ -49,7 +36,7 @@ internal static unsafe class DeliveryWindow
     /// <summary>Picks a request in the delivery window (0 crafted, 1 gathered, 2 fish).</summary>
     public static bool PickRequest(int slot)
     {
-        if (SceneBusy || Interact.Ready("SatisfactionSupply") is var addon && addon == null) return false;
+        if (Scene.Busy || Interact.Ready("SatisfactionSupply") is var addon && addon == null) return false;
         Callback.Fire(addon, true, 1, slot);
         return true;
     }
@@ -64,7 +51,7 @@ internal static unsafe class DeliveryWindow
     public static bool Fill(uint itemId, int minCollectability, bool highest, out bool noneFits)
     {
         noneFits = false;
-        if (SceneBusy) return false;
+        if (Scene.Busy) return false;
         var trade = AgentNpcTrade.Instance();
         if (Interact.Ready("ContextIconMenu") is var menu && menu != null)
         {
@@ -93,30 +80,13 @@ internal static unsafe class DeliveryWindow
         return false;
     }
 
-    /// <summary>The hand-over button can be pressed (the item is in).</summary>
-    public static bool CanHandOver
-    {
-        get
-        {
-            if (SceneBusy || Interact.Ready("Request") is var addon && addon == null) return false;
-            return ButtonReady(new AddonMaster.Request((nint)addon).HandOverButton);
-        }
-    }
-
-    public static bool HandOver()
-    {
-        if (!CanHandOver) return false;
-        new AddonMaster.Request((nint)Interact.Ready("Request")).HandOver();
-        return true;
-    }
-
     /// <summary>The rank-up rewards window is up.</summary>
     public static bool RankUpOpen => Interact.Ready("SatisfactionSupplyResult") != null;
 
     /// <summary>The rewards window's Accept button can be pressed.</summary>
     public static bool RankUpButtonReady
         => Interact.Ready("SatisfactionSupplyResult") is var addon && addon != null
-           && ButtonReady(new AddonMaster.SatisfactionSupplyResult((nint)addon).AcceptButton);
+           && Interact.ButtonReady(new AddonMaster.SatisfactionSupplyResult((nint)addon).AcceptButton);
 
     /// <summary>
     /// Accepts the rank-up rewards: the Accept button when it can be pressed (what a click does, even while the event
@@ -129,40 +99,12 @@ internal static unsafe class DeliveryWindow
         var addon = Interact.Ready("SatisfactionSupplyResult");
         if (addon == null) return false;
         var window = new AddonMaster.SatisfactionSupplyResult((nint)addon);
-        if (ButtonReady(window.AcceptButton)) { window.Accept(); how = "button"; return true; }
+        if (Interact.ButtonReady(window.AcceptButton)) { window.Accept(); how = "button"; return true; }
         if (!force) return false;
         Callback.Fire(addon, true, 1);
         how = "confirm";
         return true;
     }
-
-    /// <summary>
-    /// Whether ECommons' cutscene skipper hooked the game's cutscene input (null when it can't be told), for the
-    /// debug log: the skip only happens with the hook in place.
-    /// </summary>
-    public static bool? CutsceneSkipperHooked
-    {
-        get
-        {
-            try
-            {
-                var hookField = typeof(AutoCutsceneSkipper).GetField("CutsceneHandleInputHook", BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Static);
-                if (hookField == null) return null;
-                var hook = hookField.GetValue(null);
-                if (hook == null) return false;
-                return hook.GetType().GetProperty("IsEnabled")?.GetValue(hook) as bool? ?? true;
-            }
-            catch
-            {
-                return null;
-            }
-        }
-    }
-
-    /// <summary>A button that's there, enabled and wired to its event (each pointer checked before it's followed).</summary>
-    private static bool ButtonReady(AtkComponentButton* b)
-        => b != null && b->AtkComponentBase.OwnerNode != null && b->AtkResNode != null && b->IsEnabled && b->AtkResNode->IsVisible()
-           && b->AtkComponentBase.OwnerNode->AtkResNode.AtkEventManager.Event != null;
 
     // ------------------------------------------------------------------ YesAlready
 

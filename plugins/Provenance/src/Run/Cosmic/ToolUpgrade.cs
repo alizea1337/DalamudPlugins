@@ -134,7 +134,7 @@ internal sealed unsafe class ToolUpgrade
             Fail($"{name}'s tool is worn, and Researchingway can't enhance a tool in use: save a gearset for another crafting or gathering class.");
             return;
         }
-        var busy = DeliveryWindow.SceneBusy || Services.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.OccupiedInEvent]
+        var busy = Scene.Busy || Services.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.OccupiedInEvent]
                    || Services.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.Mounted] || GameState.InCraftingStance;
         if (!awaySent && !busy)
         {
@@ -209,7 +209,7 @@ internal sealed unsafe class ToolUpgrade
     {
         if (Interact.Ready("SelectString") != null) { To(Step.Report, 8); return; }
         if (Interact.SkipTalk()) { Wait(0.3); return; }
-        if (DeliveryWindow.SceneBusy) { Wait(0.3); return; }
+        if (Scene.Busy) { Wait(0.3); return; }
         if (DateTime.UtcNow > deadline || ++tries > 6) { Fail("Couldn't talk to Researchingway."); return; }
         var npc = Interact.Nearest(ObjectKind.EventNpc, id => data.ResearcherIds.Contains(id));
         if (npc == null) { Fail("Couldn't find Researchingway here."); return; }
@@ -223,7 +223,7 @@ internal sealed unsafe class ToolUpgrade
     {
         if (Interact.Ready("SelectIconString") != null) { To(Step.Class, 8); return; }
         var menu = Interact.Menu();
-        if (menu is { Count: >= 2 } && Interact.Ready("SelectString") != null && !DeliveryWindow.SceneBusy)
+        if (menu is { Count: >= 2 } && Interact.Ready("SelectString") != null && !Scene.Busy)
         {
             DebugLog.Write("tools", $"Researchingway's menu: [{string.Join(" | ", menu.Select(e => e.Text.Trim()))}]");
             menu[0].Select();
@@ -263,7 +263,7 @@ internal sealed unsafe class ToolUpgrade
             Fail($"{name} isn't in Researchingway's list of classes.");
             return;
         }
-        if (DeliveryWindow.SceneBusy) { Wait(0.3); return; }
+        if (Scene.Busy) { Wait(0.3); return; }
         menu[at].Select();
         To(Step.Confirm, 10);
         Wait(1);
@@ -278,7 +278,7 @@ internal sealed unsafe class ToolUpgrade
         if (Interact.Ready("SelectYesno") is var yn && yn != null)
         {
             var text = new ECommons.UIHelpers.AddonMasterImplementations.AddonMaster.SelectYesno((nint)yn).Text ?? "";
-            if (DeliveryWindow.SceneBusy) { Wait(0.3); return; }
+            if (Scene.Busy) { Wait(0.3); return; }
             var row = OwnQuestion(text);
             var key = row >= 0 ? OwnQuestions()[row].Key : "";
             var named = text.Contains(CosmicPlanner.JobName(classJob), StringComparison.CurrentCultureIgnoreCase);
@@ -379,7 +379,7 @@ internal sealed unsafe class ToolUpgrade
         if (!switchSent)
         {
             if (Interact.SkipTalk()) { Wait(0.3); return; }
-            var busy = DeliveryWindow.SceneBusy || Services.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.OccupiedInEvent]
+            var busy = Scene.Busy || Services.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.OccupiedInEvent]
                        || Services.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.OccupiedInQuestEvent];
             if (!busy)
             {

@@ -349,7 +349,7 @@ internal sealed unsafe partial class Travel
                 if (Interact.Menu() is { Count: > 0 } options)
                 {
                     // A menu entry is a callback: never while the game has scene tasks pending.
-                    if (DeliveryWindow.SceneBusy)
+                    if (Scene.Busy)
                     {
                         if (DateTime.UtcNow > deadline) { Fail("Foundation's aetheryte stayed busy."); return; }
                         nextTry = DateTime.UtcNow.AddSeconds(0.3);
@@ -407,7 +407,7 @@ internal sealed unsafe partial class Travel
                 if (Interact.Menu() is { Count: > 0 } menu)
                 {
                     // A menu entry is a callback: never while the game has scene tasks pending.
-                    if (DeliveryWindow.SceneBusy)
+                    if (Scene.Busy)
                     {
                         if (DateTime.UtcNow > deadline) { Fail($"The aethernet at {Teleporter.AethernetName(hopFrom)} stayed busy."); return; }
                         nextTry = DateTime.UtcNow.AddSeconds(0.3);
@@ -1053,7 +1053,7 @@ internal sealed unsafe partial class Travel
         if (Interact.Menu() is { Count: > 0 } options)
         {
             // A menu entry is a callback: never while the game has scene tasks pending (past the time limit: walk).
-            if (DeliveryWindow.SceneBusy)
+            if (Scene.Busy)
             {
                 if (DateTime.UtcNow <= deadline) { nextTry = DateTime.UtcNow.AddSeconds(0.3); return; }
                 Note($"{what}: the Firmament shard stayed busy; walking");

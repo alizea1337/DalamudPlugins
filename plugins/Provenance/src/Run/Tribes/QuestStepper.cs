@@ -1567,7 +1567,7 @@ internal sealed unsafe class QuestStepper
             if (!cutsceneNoted)
             {
                 cutsceneNoted = true;
-                Note($"cutscene: {(options.PauseForCutscenes ? "pausing" : "skipping")}, cutscene skipper hooked {DeliveryWindow.CutsceneSkipperHooked?.ToString() ?? "unknown"}");
+                Note($"cutscene: {(options.PauseForCutscenes ? "pausing" : "skipping")}, cutscene skipper hooked {Scene.CutsceneSkipperHooked?.ToString() ?? "unknown"}");
             }
             if (options.PauseForCutscenes)
             {
@@ -1597,7 +1597,7 @@ internal sealed unsafe class QuestStepper
                 Wait(0.2);
                 return true;
             }
-            if (QuestSteps.Menu() is { } prompt && !DeliveryWindow.SceneBusy
+            if (QuestSteps.Menu() is { } prompt && !Scene.Busy
                 && StepRules.ChooseEntry(prompt.Prompt, prompt.Entries, script!, memory, QuestSteps.SkipQuestions) == 0
                 && QuestSteps.SkipQuestions.Any(q => StepRules.Normal(q).Equals(StepRules.Normal(prompt.Prompt), StringComparison.CurrentCultureIgnoreCase)))
             {
@@ -1721,7 +1721,7 @@ internal sealed unsafe class QuestStepper
                     return true;
                 }
                 // A click on a reward is the window's own event: never while the game has scene tasks pending.
-                if (!DeliveryWindow.SceneBusy && QuestSteps.PickReward(pick.Slot))
+                if (!Scene.Busy && QuestSteps.PickReward(pick.Slot))
                 {
                     rewardPicks++;
                     rewardTaken = pick;
@@ -1797,7 +1797,7 @@ internal sealed unsafe class QuestStepper
         if (QuestSteps.Menu() is { } menu)
         {
             // Scene tasks pending: wait (the busy watch bounds it).
-            if (DeliveryWindow.SceneBusy) { Wait(0.2); return true; }
+            if (Scene.Busy) { Wait(0.2); return true; }
             var pick = StepRules.ChooseEntry(menu.Prompt, menu.Entries, script!, memory, QuestSteps.SkipQuestions);
             if (pick < 0)
             {

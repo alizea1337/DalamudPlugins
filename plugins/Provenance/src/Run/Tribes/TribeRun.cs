@@ -31,7 +31,7 @@ namespace Provenance.Run.Tribes;
 /// </summary>
 /// <remarks>
 /// Safety (Tribes build plan): nothing that's an addon callback is sent while the game has scene tasks pending
-/// (<see cref="DeliveryWindow.SceneBusy"/>), only clicks on enabled buttons; the only Yes answered while accepting is the
+/// (<see cref="Scene.Busy"/>), only clicks on enabled buttons; the only Yes answered while accepting is the
 /// game's own "Commence" question (Addon 102445); a quest offer that isn't the one picked is declined; the class the
 /// visit takes the dailies on is put on before talking to the giver, and the stepper changes back to a quest's own class
 /// after a crafting or gathering detour; /say and emotes are the stepper's (once, and one retry).
@@ -221,7 +221,7 @@ internal sealed unsafe class TribeRun : IActivity
         DebugLog.BeginSession("tribes");
         DebugLog.Write("tribes", $"run: goal {Settings.Goal?.ToString() ?? "automatic"} ({first.Goal}), left out [{string.Join(",", Settings.LeftOut)}], "
                                  + $"pause for cutscenes {Settings.PauseForCutscenes}, leave out /say {Settings.LeaveOutSay}, {Game.AllowancesLeft} allowances, seed {Game.Seed}, "
-                                 + $"job {GameState.CurrentJob}, cutscene skipper hooked {DeliveryWindow.CutsceneSkipperHooked?.ToString() ?? "unknown"}");
+                                 + $"job {GameState.CurrentJob}, cutscene skipper hooked {Scene.CutsceneSkipperHooked?.ToString() ?? "unknown"}");
         var combat = plugin.Config.Combat;
         DebugLog.Write("tribes", $"fights: on the job a battle daily is accepted as; for a quest accepted as a crafter (the Ixal's) on job {combat.ClassJob} "
                                  + $"(gearset {(combat.ClassJob != 0 ? GameState.BestGearset(combat.ClassJob) + 1 : 0)}), chocobo {combat.Chocobo} stance {combat.ChocoboStance}, "
@@ -865,7 +865,7 @@ internal sealed unsafe class TribeRun : IActivity
     {
         var v = visit!;
         var g = v.Giver;
-        if (DeliveryWindow.SceneBusy)
+        if (Scene.Busy)
         {
             // Scene tasks pending: wait, but not past the step's time limit.
             if (DateTime.UtcNow > deadline) { FailAccepts("the game stayed busy at the giver"); return; }
@@ -1077,7 +1077,7 @@ internal sealed unsafe class TribeRun : IActivity
     private bool CloseGiverWindows()
     {
         if (Interact.SkipTalk()) { Wait(0.3); return true; }
-        if (DeliveryWindow.SceneBusy || Interact.Ready("SelectYesno") != null) { Wait(0.3); return true; }
+        if (Scene.Busy || Interact.Ready("SelectYesno") != null) { Wait(0.3); return true; }
         if (Interact.Ready("JournalAccept") != null) { QuestSteps.Decline(); Wait(0.8); return true; }
         if (Interact.Menu() is not { Count: > 0 } menu) return false;
         var leave = StepRules.LeaveEntry(menu.Select(e => e.Text).ToList(), QuestSteps.LeaveTexts);

@@ -204,7 +204,7 @@ internal sealed class QuestTravel
         }
         if (QuestSteps.Menu() is { } menu)
         {
-            if (DeliveryWindow.SceneBusy) return;
+            if (Scene.Busy) return;
             var name = StepRules.Normal(Portals.MenuName(p.Warp));
             var question2 = StepRules.Normal(Portals.Question(p.Warp)).TrimEnd('?');
             var at = menu.Entries.FindIndex(e => StepRules.Normal(e) is var n && n.Length > 0

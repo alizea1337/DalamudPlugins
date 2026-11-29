@@ -85,6 +85,11 @@ internal static unsafe class Interact
         if (GenericHelpers.TryGetAddonByName<AtkUnitBase>(name, out var a) && a->IsVisible) a->Close(true);
     }
 
+    /// <summary>A button that's there, enabled and wired to its event (each pointer checked before it's followed).</summary>
+    public static bool ButtonReady(AtkComponentButton* b)
+        => b != null && b->AtkComponentBase.OwnerNode != null && b->AtkResNode != null && b->IsEnabled && b->AtkResNode->IsVisible()
+           && b->AtkComponentBase.OwnerNode->AtkResNode.AtkEventManager.Event != null;
+
     /// <summary>Clicks through a Talk window if one is open.</summary>
     public static bool SkipTalk()
     {
