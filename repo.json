@@ -40,7 +40,7 @@
     "InternalName": "Provenance",
     "Punchline": "Turns a Teamcraft list into finished items: gathers, fishes, buys and crafts every material for you.",
     "Description": "Provenance takes a Teamcraft list (link, copied text or import string) or items you pick in its recipe browser, works out every material down to the crystals, then gets everything and crafts it in one run: items from your retainers, master books and folklore tomes from scrip exchanges (earning the scrips with collectables when needed), vendors, monster drops with a basic combo, its own gathering including timed nodes and collectables, its own fishing and spearfishing including mooch chains, Fisher's Intuition and fish windows, and crafting with Raphael rotations. No market board. Requires vnavmesh. Open /provenance to get started.",
-    "Changelog": "- `/prov landing` also works for quest objects (a pot, a crate), not only NPCs.\n- Tribes: the tomestone warning is now read the way the game fills it in. Should it still not be answered with\n  \"Hand in even when tomestones would be lost\" on, the debug log now says what it was compared with.\r\n",
+    "Changelog": "- Cosmic Exploration, cosmic tools goal: upgrades that enhance the tool you have (the v1.1 and v1.2 tools) work.\n  The game won't take a tool you're wearing, so the run now puts on another class's gearset first, and the\n  enhanced tool goes back into the gearset that held the old one. Before, the upgrade failed and the class was\n  left out for the rest of the run.\n- Cosmic Exploration: an upgrade that hands over a new tool checks first for a free bag slot.\n- \"Upgrade tools that have materia in them\" now says what the game says: enhancing a tool loses its materia.\r\n",
     "Tags": [
       "crafting",
       "gathering",
@@ -62,12 +62,12 @@
     "FeedbackMessage": null,
     "IsHide": false,
     "IsTestingExclusive": false,
-    "AssemblyVersion": "0.26.2.0",
-    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.26.2/latest.zip",
-    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.26.2/latest.zip",
+    "AssemblyVersion": "0.26.3.0",
+    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.26.3/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.26.3/latest.zip",
     "TestingAssemblyVersion": null,
     "TestingDalamudApiLevel": null,
     "DownloadLinkTesting": null,
-    "LastUpdate": 1795908938
+    "LastUpdate": 1795911376
   }
 ]
