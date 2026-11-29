@@ -49,8 +49,8 @@ internal sealed partial class TourView
         TourStep.Places => "Crafts where it's safe when a zone has no crafting place. Places are yours to add.",
         TourStep.Supplies => $"Stops at {Recommended.MinFreeSlots} free slots, repairs below {Recommended.RepairBelow}%, counts the saddlebag and retainers, "
                              + "drinks cordials, and picks the best food and medicine at your stats once your character is checked.",
-        TourStep.Safety => "All the stops but the hidden player's, refuses trade requests during runs, and sets a 4-hour and a "
-                           + $"{Recommended.MaxGilPerRun:N0} gil limit.",
+        TourStep.Safety => $"Stops when the character is moved, a game master is around or a hidden player is within {Recommended.NearbyYalms} yalms, "
+                           + "refuses trade requests during runs, and sets no gil or time limit.",
         _ => "Normal tooltips, and the window moving as it usually does.",
     };
 
@@ -372,7 +372,8 @@ internal sealed partial class TourView
         if (sec.StopWhenPlayerAppears) stops.Add("a player appears close by");
         if (sec.StopForHiddenPlayer) stops.Add("a hidden player is close by");
         var on = new List<string>();
-        if (stops.Count > 0) on.Add("stop when " + Join(stops, " or "));
+        if (stops.Count > 0)
+            on.Add("stop when " + Join(stops, " or ") + (sec.StopWhenPlayerAppears || sec.StopForHiddenPlayer ? $" (within {sec.NearbyYalms} yalms)" : ""));
         if (sec.DeclineTrades) on.Add(sec.TradesOnlyDuringRuns ? "refuse trade requests during runs" : "refuse trade requests");
         if (sec.MaxRunMinutes > 0)
             on.Add(sec.MaxRunMinutes % 60 == 0 ? $"a {sec.MaxRunMinutes / 60}-hour time limit" : $"a {sec.MaxRunMinutes}-minute time limit");

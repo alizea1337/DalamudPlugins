@@ -203,7 +203,8 @@ internal static class SettingRows
         using var watching = Ui.Reveal(c.StopWhenPlayerAppears || c.StopForHiddenPlayer, appears);
         if (watching)
             Slider(core, "Close by", "##nearby", c.NearbyYalms, 5, 50, "within %d yalms", x => c.NearbyYalms = x,
-                "How near, in yalms, a player has to be for the two settings above to count them.");
+                "How near, in yalms, a player has to be for the two settings above to count them.",
+                Ui.Recommendation(tour, c.NearbyYalms == Recommended.NearbyYalms, $"{Recommended.NearbyYalms} yalms"));
     }
 
     public static void GilLimit(CoreContext core, bool tour = false)
@@ -219,7 +220,7 @@ internal static class SettingRows
         if (ImGui.InputInt("##gil", ref value, 1000, 10000)) { c.MaxGilPerRun = Math.Clamp(value, 0, 99_999_999); core.Config.Save(); }
         ImGui.SameLine(0, 8 * s);
         Ui.Muted(hint);
-        Ui.Tag(Ui.Recommendation(tour, c.MaxGilPerRun == Recommended.MaxGilPerRun, $"{Recommended.MaxGilPerRun:N0}"));
+        Ui.Tag(Ui.Recommendation(tour, c.MaxGilPerRun == Recommended.MaxGilPerRun, Limit(Recommended.MaxGilPerRun, $"{Recommended.MaxGilPerRun:N0} gil")));
     }
 
     public static void TimeLimit(CoreContext core, bool tour = false)
@@ -227,8 +228,11 @@ internal static class SettingRows
         var c = core.Config.Security;
         Slider(core, "Time limit", "##minutes", c.MaxRunMinutes, 0, 600, c.MaxRunMinutes == 0 ? "no limit" : "%d minutes", x => c.MaxRunMinutes = x,
             "Minutes a run may take before it stops itself; 0 means no limit.",
-            Ui.Recommendation(tour, c.MaxRunMinutes == Recommended.MaxRunMinutes, $"{Recommended.MaxRunMinutes / 60} hours"));
+            Ui.Recommendation(tour, c.MaxRunMinutes == Recommended.MaxRunMinutes, Limit(Recommended.MaxRunMinutes, $"{Recommended.MaxRunMinutes} minutes")));
     }
+
+    /// <summary>How a recommended limit reads in its tag: "no limit" for 0.</summary>
+    private static string Limit(int value, string text) => value == 0 ? "no limit" : text;
 
     public static void FreeSlots(CoreContext core, bool tour = false)
     {

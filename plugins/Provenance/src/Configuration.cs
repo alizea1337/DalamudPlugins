@@ -118,7 +118,7 @@ public sealed class Configuration : IPluginConfiguration
                 RetainersSeen = c.Retainers.Count > 0,
                 CosmicRecorded = c.Cosmic.Records.Count > 0,
             });
-            if (Core.Logic.Tour.NewUser.GetsSafetyDefaults(hadFile)) c.Security.UseRecommended();
+            if (Core.Logic.Tour.NewUser.GetsSafetyDefaults(hadFile)) c.Security.UseNewUserDefaults();
         }
         return c;
     }
@@ -258,7 +258,10 @@ public sealed class SecuritySettings
     /// <summary>A run stops when only this many inventory slots are free.</summary>
     public int MinFreeSlots { get; set; } = 2;
 
-    /// <summary>The tour's recommended safety: trades refused, the tripwire's stops but the hidden player's, a time and a gil limit.</summary>
+    /// <summary>
+    /// The tour's Safety step, "Use recommended": what it shows (trades, the tripwire and how near counts as close by, the
+    /// gil and time limits) to the recommended values.
+    /// </summary>
     public void UseRecommended()
     {
         DeclineTrades = Core.Logic.Tour.Recommended.DeclineTrades;
@@ -267,8 +270,24 @@ public sealed class SecuritySettings
         StopForGameMaster = Core.Logic.Tour.Recommended.StopForGameMaster;
         StopWhenPlayerAppears = Core.Logic.Tour.Recommended.StopWhenPlayerAppears;
         StopForHiddenPlayer = Core.Logic.Tour.Recommended.StopForHiddenPlayer;
+        NearbyYalms = Core.Logic.Tour.Recommended.NearbyYalms;
         MaxRunMinutes = Core.Logic.Tour.Recommended.MaxRunMinutes;
         MaxGilPerRun = Core.Logic.Tour.Recommended.MaxGilPerRun;
+    }
+
+    /// <summary>
+    /// A first settings file: all of the Security page at the recommended values. Some differ from the property defaults
+    /// above (stuck after 5 seconds, the hidden player's stop, 50 yalms); those defaults stay, so a file from before that
+    /// lacks a property keeps behaving as it did.
+    /// </summary>
+    public void UseNewUserDefaults()
+    {
+        UseRecommended();
+        AdvancedUnstuck = Core.Logic.Tour.Recommended.AdvancedUnstuck;
+        StuckSeconds = Core.Logic.Tour.Recommended.StuckSeconds;
+        PauseOtherPlugins = Core.Logic.Tour.Recommended.PauseOtherPlugins;
+        MaxKnockOuts = Core.Logic.Tour.Recommended.MaxKnockOuts;
+        MinFreeSlots = Core.Logic.Tour.Recommended.MinFreeSlots;
     }
 }
 
