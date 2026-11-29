@@ -52,6 +52,14 @@ internal sealed partial class TourView
     /// <summary>Width of the column the steps are drawn in, this frame.</summary>
     private float columnWidth;
 
+    /// <summary>The hand-over to the real window after "Start using Provenance".</summary>
+    public FinaleView Finale { get; } = new();
+
+    // Where the end's tick was last drawn (screen) and how big, and the window's top left then: the finale starts there.
+    private Vector2 tickCenter;
+    private float tickRadius;
+    private Vector2 windowPos;
+
     public TourView(CoreContext core, Action close)
     {
         this.core = core;
@@ -87,9 +95,18 @@ internal sealed partial class TourView
 
     public void Draw(Vector2 pos, Vector2 size)
     {
+        windowPos = pos;
+        // The gather is over (or a click or key cut it short): the tour ends and the window takes over.
+        if (Finale.Playing && (!Finale.Tick() || !Finale.Gathering))
+        {
+            End(skipped: false);
+            return;
+        }
         var cards = Ui.CardDepth;
         var disabled = false;
         var clipped = false;
+        var dl = ImGui.GetWindowDrawList();
+        var chromeFirst = dl.VtxBuffer.Size;
         try
         {
             var s = Ui.S;
@@ -103,9 +120,9 @@ internal sealed partial class TourView
                 if (step == TourStep.Welcome) welcomeAt = now;
             }
 
-            // Under the warning nothing else answers the mouse; it keeps its look, the scrim dims it.
+            // Under the warning, or while the end gathers away, nothing else answers the mouse; it keeps its look.
             var dialog = skipAsked;
-            if (dialog)
+            if (dialog || Finale.Gathering)
             {
                 ImGui.PushStyleVar(ImGuiStyleVar.DisabledAlpha, 1f);
                 ImGui.BeginDisabled();
@@ -122,6 +139,14 @@ internal sealed partial class TourView
             else DrawStep(pos, size, step, now - enteredAt);
             ImGui.SetCursorScreenPos(new Vector2(pos.X + size.X - 24 * s - 30 * s, pos.Y + (HeaderHeight * s - 30 * s) / 2));
             if (Ui.IconButton("##tourclose", FontAwesomeIcon.Times, "Close the window. The tour opens again at this step.")) close();
+            // The header, the bar and the footer fade while the end gathers away (the step's own parts lift in DrawDone).
+            if (Finale.Gathering) TourEffects.Transform(dl, chromeFirst, Vector2.Zero, TourFinale.Chrome(Finale.Seconds));
+            if (disabled && !dialog)
+            {
+                ImGui.EndDisabled();
+                ImGui.PopStyleVar();
+                disabled = false;
+            }
             if (dialog)
             {
                 ImGui.EndDisabled();
@@ -135,6 +160,7 @@ internal sealed partial class TourView
             // Never leave the player locked out behind a tour that can't be drawn: the window comes back, as after a skip.
             Services.Log.Error(e, "The tour failed to draw; it ends as skipped");
             Ui.UnwindCards(cards);
+            Finale.Stop();
             End(skipped: true);
         }
         finally
@@ -166,6 +192,18 @@ internal sealed partial class TourView
     {
         skipAsked = true;
         skipAt = ImGui.GetTime();
+    }
+
+    /// <summary>
+    /// "Start using Provenance": the hand-over begins at the tick. With "Reduce motion" the tour ends at once and the window
+    /// fades in under it; otherwise the end gathers away first (the tour keeps drawing it) and then hands over.
+    /// </summary>
+    private void StartFinale()
+    {
+        if (Finale.Playing) return;
+        var reduce = Ui.ReduceMotion;
+        Finale.Start(tickCenter - windowPos, tickRadius, reduce);
+        if (reduce) End(skipped: false);
     }
 
     /// <summary>Ends the tour (finished or skipped) and shows the plan, where a skip leaves its note.</summary>
@@ -374,7 +412,7 @@ internal sealed partial class TourView
         ImGui.SetCursorScreenPos(new Vector2(x, by));
         if (Ui.Button(label, Ui.Kind.Primary, icon, id: "##tournext"))
         {
-            if (step == TourStep.Done) End(skipped: false);
+            if (step == TourStep.Done) StartFinale();
             else Next();
         }
         x -= 10 * s + Ui.ButtonWidth("Back", FontAwesomeIcon.ArrowLeft);

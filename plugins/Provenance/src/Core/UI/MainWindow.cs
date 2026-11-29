@@ -199,6 +199,9 @@ internal sealed class MainWindow : Window
         tour.OnOpen();
     }
 
+    /// <summary>The hand-over from the tour to the window is playing: the window doesn't take clicks, and no run starts.</summary>
+    public bool Finishing => tour.Finale.Playing;
+
     public override void PreDraw()
     {
         // The interface size: layout and window change at once, the fonts for the size are built meanwhile (the
@@ -238,6 +241,7 @@ internal sealed class MainWindow : Window
 
     public override void OnClose()
     {
+        tour.Finale.Stop();
         core.Config.Window.LastPage = pages[selected].Title;
         core.Config.Save();
     }
@@ -269,15 +273,27 @@ internal sealed class MainWindow : Window
             if (!touring) tour.Begin();
             touring = true;
             tour.Draw(pos, size);
-            overlayHold = tour.DialogOpen ? 2 : Math.Max(0, overlayHold - 1);
+            // "Start using Provenance" just handed over: the circle starts opening over the window this frame already.
+            if (core.Config.Tour is not { Showing: true }) tour.Finale.DrawOverlay(pos, size);
+            overlayHold = tour.DialogOpen || tour.Finale.Playing ? 2 : Math.Max(0, overlayHold - 1);
             RespectCloseHotkey = overlayHold == 0;
             return;
         }
+        var finishing = tour.Finale.Tick();
         if (touring)
         {
             touring = false;
-            shown = -1;
+            if (finishing)
+            {
+                // The page waits for the settle, then comes in with its own entrance.
+                shown = selected;
+                enterFrom = 0;
+                enteredAt = tour.Finale.PageAt;
+            }
+            else shown = -1;
         }
+        // Ended early (a click or a key): everything in its place at once.
+        if (!finishing && enteredAt > ImGui.GetTime()) enteredAt = double.NegativeInfinity;
 
         if (Compact)
         {
@@ -288,9 +304,39 @@ internal sealed class MainWindow : Window
         }
         lastFullSize = size / Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale;
 
+        // While the hand-over plays nothing answers the mouse (it keeps its look); it ends at once on a click or key.
+        if (finishing)
+        {
+            ImGui.PushStyleVar(ImGuiStyleVar.DisabledAlpha, 1f);
+            ImGui.BeginDisabled();
+        }
+        try
+        {
+            DrawFull(pos, size, s);
+        }
+        finally
+        {
+            if (finishing)
+            {
+                ImGui.EndDisabled();
+                ImGui.PopStyleVar();
+            }
+        }
+        if (finishing)
+        {
+            tour.Finale.DrawOverlay(pos, size);
+            overlayHold = 2;
+            RespectCloseHotkey = false;
+        }
+    }
+
+    /// <summary>The full window: the sidebar, the page and its action bar, and what the page draws over them.</summary>
+    private void DrawFull(Vector2 pos, Vector2 size, float s)
+    {
         // The sidebar first: a click there changes the page, and the page below should start its entrance this frame.
         var side = SidebarWidth * s;
         DrawSidebar(pos, size, s);
+        tour.Finale.DrawShimmer(ImGui.GetWindowDrawList(), pos.X + side, pos.Y + 16 * s, pos.Y + size.Y - 16 * s);
 
         // One page for the whole frame; a page switching to another while drawing takes effect next frame.
         var current = selected;
@@ -487,6 +533,9 @@ internal sealed class MainWindow : Window
         var pillX = x0;
         var y = 0f;
         var index = 0;
+        // Rows top to bottom as they show, for the hand-over's stagger.
+        var ordinal = 0;
+        var pillOrdinal = 0;
         for (var g = 0; g < groups.Count; g++)
         {
             var group = groups[g];
@@ -494,13 +543,15 @@ internal sealed class MainWindow : Window
             {
                 foreach (var _ in group.Pages)
                 {
-                    if (index == selected) pillY = y;
+                    if (index == selected) { pillY = y; pillOrdinal = ordinal; }
                     rowY[index++] = y;
                     y += step;
+                    ordinal++;
                 }
                 continue;
             }
             var parentY = y;
+            var parentOrdinal = ordinal++;
             y += step;
             var opened = Ui.Ease(ImGui.GetID("##navgroup" + g), open.Contains(caption) ? 1f : 0f, CollapseSpeed);
             var hasSelected = false;
@@ -509,16 +560,20 @@ internal sealed class MainWindow : Window
                 if (index == selected)
                 {
                     hasSelected = true;
-                    if (opened > 0.5f) { pillY = y + k * step; pillX = x0 + indent; }
-                    else pillY = parentY;
+                    if (opened > 0.5f) { pillY = y + k * step; pillX = x0 + indent; pillOrdinal = ordinal + k; }
+                    else { pillY = parentY; pillOrdinal = parentOrdinal; }
                 }
                 rowY[index++] = y + k * step;
             }
+            if (opened > 0.5f) ordinal += group.Pages.Length;
             y += group.Pages.Length * step * opened;
             parents.Add((parentY, opened, hasSelected));
         }
 
+        var settle = dl.VtxBuffer.Size;
         DrawPill(dl, origin, pillX, x0 + rowW, pillY, rowH, s);
+        Settle(dl, settle, pillOrdinal);
+        ordinal = 0;
 
         index = 0;
         var p = 0;
@@ -529,13 +584,18 @@ internal sealed class MainWindow : Window
             {
                 foreach (var _ in group.Pages)
                 {
+                    settle = dl.VtxBuffer.Size;
                     DrawRow(dl, index, new Vector2(x0, origin.Y + rowY[index]), new Vector2(rowW, rowH), s, true, false);
+                    Settle(dl, settle, ordinal++);
                     index++;
                 }
                 continue;
             }
             var (parentY, opened, hasSelected) = parents[p++];
+            settle = dl.VtxBuffer.Size;
             DrawParentRow(dl, g, new Vector2(x0, origin.Y + parentY), new Vector2(rowW, rowH), s, opened, hasSelected);
+            var parentOrdinal = ordinal++;
+            Settle(dl, settle, parentOrdinal);
             var first = index;
             index += group.Pages.Length;
             if (opened < 0.01f) continue;
@@ -547,14 +607,26 @@ internal sealed class MainWindow : Window
             var vtx = dl.VtxBuffer.Size;
             var guideX = x0 + GuideX * s;
             dl.AddLine(new Vector2(guideX, top + 2 * s), new Vector2(guideX, top + full - 2 * s), Palette.U32(Palette.Line), 1 * s);
+            Settle(dl, vtx, parentOrdinal);
             for (var i = first; i < index; i++)
+            {
+                settle = dl.VtxBuffer.Size;
                 DrawRow(dl, i, new Vector2(x0 + indent, origin.Y + rowY[i]), new Vector2(rowW - indent, rowH), s, opened >= 0.99f, true);
+                Settle(dl, settle, ordinal++);
+            }
             if (opened < 0.99f) Shift(dl, vtx, 0f, opened);
             ImGui.PopClipRect();
         }
 
         ImGui.SetCursorScreenPos(origin + new Vector2(0, y));
         ImGui.Dummy(new Vector2(1, 6 * s));
+    }
+
+    /// <summary>During the hand-over from the tour: what was drawn since <paramref name="first"/> is sidebar row <paramref name="ordinal"/>, settling in.</summary>
+    private void Settle(ImDrawListPtr dl, int first, int ordinal)
+    {
+        var (alpha, dx) = tour.Finale.Row(ordinal);
+        if (alpha < 1f || dx != 0f) Tour.TourEffects.Transform(dl, first, new Vector2(dx, 0), alpha);
     }
 
     /// <summary>The group a page is in.</summary>

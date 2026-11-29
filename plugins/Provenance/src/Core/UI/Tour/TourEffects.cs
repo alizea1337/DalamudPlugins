@@ -88,6 +88,9 @@ internal static class TourEffects
         }
     }
 
+    /// <summary>The tick's stroke, reused every frame (drawing allocates nothing).</summary>
+    private static readonly Vector2[] TickPoints = new Vector2[3];
+
     /// <summary>How far the tick's burst reaches from its centre at most, in tick radii (the light's rim and the ring's).</summary>
     public const float BurstReach = 2.5f;
 
@@ -124,8 +127,10 @@ internal static class TourEffects
             return;
         }
         var end = Vector2.Lerp(b, c, (drawn - first) / (total - first));
-        var points = new[] { a, b, end };
-        dl.AddPolyline(ref points[0], points.Length, color, ImDrawFlags.None, thick);
+        TickPoints[0] = a;
+        TickPoints[1] = b;
+        TickPoints[2] = end;
+        dl.AddPolyline(ref TickPoints[0], TickPoints.Length, color, ImDrawFlags.None, thick);
         // Round ends and a round joint, so the stroke reads as one line.
         dl.AddCircleFilled(a, thick / 2, color, 12);
         dl.AddCircleFilled(b, thick / 2, color, 12);

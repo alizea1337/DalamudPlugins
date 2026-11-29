@@ -364,17 +364,33 @@ internal sealed partial class TourView
         var center = new Vector2(start.X + w / 2, start.Y + TourEffects.BurstReach * radius);
         var (stroke, alpha) = TourMotion.Tick(seconds, reduce);
         var (spread, burst) = TourMotion.Burst(seconds, reduce);
-        TourEffects.Tick(dl, center, radius, stroke, alpha, spread, burst);
+        tickCenter = center;
+        tickRadius = radius;
+        var gathering = Finale.Gathering;
+        var since = Finale.Seconds;
+        if (gathering)
+        {
+            // "Start using Provenance": the light draws in tight around the tick, brighter as it gathers.
+            var g = TourFinale.GlowIn(since);
+            TourEffects.SoftLight(dl, center, radius * (BurstGlowFrom - (BurstGlowFrom - 1.25f) * g), Palette.Accent, 0.1f + 0.24f * g);
+            burst *= 1f - g;
+        }
+        TourEffects.Tick(dl, center, radius, gathering ? 1f : stroke, gathering ? 1f : alpha, spread, burst);
         ImGui.Dummy(new Vector2(w, (TourEffects.BurstReach + 1f) * radius + 22 * s));
 
         var title = missing.Count == 0 ? "You're all set" : "Nearly set";
         var sub = missing.Count == 0
             ? "Everything important is in place. You can change any of it later in the settings."
             : "A few things are still missing, marked below. You can set them later on their pages.";
+        var part = dl.VtxBuffer.Size;
         using (Ui.F.Title.Push()) Centered(title, Palette.Text, w);
+        Gather(dl, part, 3, gathering, since);
+        part = dl.VtxBuffer.Size;
         Centered(sub, Palette.TextMuted, w);
+        Gather(dl, part, 2, gathering, since);
         ImGui.Dummy(new Vector2(0, 8 * s));
 
+        part = dl.VtxBuffer.Size;
         Ui.BeginCard(width: w);
         var lines = TourChecks.Summary(facts);
         var column = 112 * s;
@@ -384,7 +400,9 @@ internal sealed partial class TourView
             SummaryRow(lines[i], column);
         }
         Ui.EndCard();
+        Gather(dl, part, 1, gathering, since);
 
+        part = dl.VtxBuffer.Size;
         Ui.BeginCard(width: w);
         Ui.Icon(FontAwesomeIcon.QuestionCircle, Palette.Accent, small: true);
         ImGui.SameLine(0, 10 * s);
@@ -397,6 +415,18 @@ internal sealed partial class TourView
                 Dalamud.Utility.Util.OpenLink(FaqUrl);
         }
         Ui.EndCard();
+        Gather(dl, part, 0, gathering, since);
+    }
+
+    /// <summary>How wide the tick's light starts when it begins to gather in, in tick radii.</summary>
+    private const float BurstGlowFrom = 2.3f;
+
+    /// <summary>While the end gathers away: part <paramref name="index"/> (0 leaves first) lifting toward the tick and fading.</summary>
+    private static void Gather(ImDrawListPtr dl, int first, int index, bool gathering, double seconds)
+    {
+        if (!gathering) return;
+        var (alpha, lift) = TourFinale.Gather(seconds, index);
+        TourEffects.Transform(dl, first, new Vector2(0, -lift * 12 * Ui.S), alpha);
     }
 
     private static void Centered(string text, Vector4 color, float width)

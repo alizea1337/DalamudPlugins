@@ -234,7 +234,7 @@ public sealed class Plugin : IDalamudPlugin
             case "start":
                 Main.IsOpen = true;
                 // No run starts while the first-time tour covers the window.
-                if (Config.Tour is { Showing: true }) { Services.Chat.Print("[Provenance] Finish or skip the tour in Provenance's window first."); return; }
+                if (Config.Tour is { Showing: true } || Main.Finishing) { Services.Chat.Print("[Provenance] Finish or skip the tour in Provenance's window first."); return; }
                 Runs.Start();
                 Main.Select<RunPage>();
                 return;
