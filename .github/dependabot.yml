@@ -1,0 +1,34 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directories:
+      - /
+      - /.github/actions/*
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 2
+    groups:
+      actions:
+        patterns:
+          - "*"
+    commit-message:
+      prefix: "CI"
+
+  - package-ecosystem: nuget
+    directories:
+      - /plugins/Provenance
+      - /plugins/Provenance.Tests
+      - /plugins/Keystroke
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 2
+    ignore:
+      # The Dalamud SDK's major version is the Dalamud API level; move to a new one deliberately.
+      - dependency-name: Dalamud.NET.Sdk
+        update-types: ["version-update:semver-major"]
+    groups:
+      nuget:
+        patterns:
+          - "*"
+    commit-message:
+      prefix: "Deps"

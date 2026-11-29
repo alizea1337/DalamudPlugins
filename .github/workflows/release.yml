@@ -3,10 +3,23 @@ name: Release plugin
 # Tag format: <Plugin>-v<version>[-testing]
 #   Keystroke-v0.1.0          -> stable track
 #   Keystroke-v0.1.0-testing  -> testing track only
+# Run by hand (workflow_dispatch) with an existing tag for a dry run: everything up to the package,
+# nothing published.
 on:
   push:
     tags:
       - "*-v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: An existing tag, <Plugin>-v<version>[-testing]
+        required: true
+        type: string
+      dry_run:
+        description: Build and package only; no GitHub release, no feed update
+        required: true
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -19,20 +32,46 @@ jobs:
       - name: Parse tag
         id: tag
         shell: pwsh
+        env:
+          TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
         run: |
-          $tag = $env:GITHUB_REF_NAME
+          $tag = $env:TAG
           if ($tag -notmatch '^(?<plugin>[A-Za-z0-9]+)-v(?<version>\d+\.\d+\.\d+(\.\d+)?)(?<testing>-testing)?$') {
             throw "Tag '$tag' does not match <Plugin>-v<version>[-testing]"
           }
+          "tag=$tag" >> $env:GITHUB_OUTPUT
           "plugin=$($Matches.plugin)" >> $env:GITHUB_OUTPUT
           "version=$($Matches.version)" >> $env:GITHUB_OUTPUT
           "testing=$([bool]$Matches.testing)" >> $env:GITHUB_OUTPUT
+          $dry = $env:DRY_RUN -eq 'true'
+          "dry_run=$dry" >> $env:GITHUB_OUTPUT
+          if ($dry) { Write-Host "Dry run for ${tag}: nothing will be published" }
 
       - name: Checkout tagged source
         uses: actions/checkout@v5
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', steps.tag.outputs.tag) || github.sha }}
           persist-credentials: false
+
+      # The workflow's own scripts and actions, so a dry run of an older tag still uses today's checks.
+      - name: Checkout release tooling
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          path: .release-tooling
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions
+            scripts
+
+      - name: Check versions agree
+        shell: pwsh
+        env:
+          PLUGIN: ${{ steps.tag.outputs.plugin }}
+          VERSION: ${{ steps.tag.outputs.version }}
+        run: |
+          & ./.release-tooling/scripts/Test-ReleaseVersion.ps1 -Plugin $env:PLUGIN -Version $env:VERSION -Root $PWD
 
       - name: Install .NET
         uses: actions/setup-dotnet@v5
@@ -46,22 +85,9 @@ jobs:
           Expand-Archive -Force latest.zip "$env:AppData\XIVLauncher\addon\Hooks\dev"
 
       - name: Build raphael-cli (Provenance)
+        id: raphael
         if: steps.tag.outputs.plugin == 'Provenance'
-        shell: pwsh
-        run: |
-          # Pinned so every release ships the same solver; bump deliberately.
-          git clone https://github.com/KonaeAkira/raphael-rs.git raphael-rs
-          git -C raphael-rs checkout 9311b0d262259bd8db727fbec2dfd08ff453b87b
-          if ($LASTEXITCODE -ne 0) { throw "raphael-rs checkout failed" }
-          # Provenance's patch: raphael-cli's serve mode (re-planning mid-craft), see plugins/Provenance/NOTICE.md.
-          git -C raphael-rs apply --check "$PWD/plugins/Provenance/Raphael/raphael-rs-serve.patch"
-          if ($LASTEXITCODE -ne 0) { throw "The raphael-rs patch doesn't apply" }
-          git -C raphael-rs apply "$PWD/plugins/Provenance/Raphael/raphael-rs-serve.patch"
-          if ($LASTEXITCODE -ne 0) { throw "The raphael-rs patch doesn't apply" }
-          cargo build --release --package raphael-cli --manifest-path raphael-rs/Cargo.toml
-          if ($LASTEXITCODE -ne 0) { throw "raphael-cli build failed" }
-          Copy-Item raphael-rs/target/release/raphael-cli.exe plugins/Provenance/Resources/raphael-cli.exe -Force
-          Copy-Item raphael-rs/LICENSE plugins/Provenance/Resources/LICENSE-raphael.txt -Force
+        uses: ./.release-tooling/.github/actions/raphael-cli
 
       - name: Test
         shell: pwsh
@@ -110,27 +136,32 @@ jobs:
           Set-Content -Path changelog.txt -Value $changelog -Encoding UTF8
 
       - name: Create GitHub release
-        uses: softprops/action-gh-release@v2
+        if: steps.tag.outputs.dry_run != 'True'
+        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
         with:
+          tag_name: ${{ steps.tag.outputs.tag }}
           name: ${{ steps.tag.outputs.plugin }} ${{ steps.tag.outputs.version }}${{ steps.tag.outputs.testing == 'True' && ' (testing)' || '' }}
           prerelease: ${{ steps.tag.outputs.testing == 'True' }}
           body_path: changelog.txt
           files: ${{ steps.pkg.outputs.zip }}
 
       - name: Checkout main for the feed
+        if: steps.tag.outputs.dry_run != 'True'
         uses: actions/checkout@v5
         with:
           ref: main
           path: feed
 
       - name: Update and push repo.json
+        if: steps.tag.outputs.dry_run != 'True'
         working-directory: feed
         shell: pwsh
         env:
+          TAG: ${{ steps.tag.outputs.tag }}
           MANIFEST: ${{ steps.pkg.outputs.manifest }}
           TESTING: ${{ steps.tag.outputs.testing }}
         run: |
-          $url = "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/releases/download/$env:GITHUB_REF_NAME/latest.zip"
+          $url = "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/releases/download/$env:TAG/latest.zip"
           $changelog = Get-Content -Raw (Join-Path $env:GITHUB_WORKSPACE changelog.txt)
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -142,7 +173,7 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw 'Could not stage repo.json' }
             git diff --cached --quiet
             if ($LASTEXITCODE -eq 0) { Write-Host 'repo.json unchanged'; exit 0 }
-            git commit -m "chore: update feed for $env:GITHUB_REF_NAME"
+            git commit -m "chore: update feed for $env:TAG"
             if ($LASTEXITCODE -ne 0) { throw 'Could not commit repo.json' }
             git push origin HEAD:main
             if ($LASTEXITCODE -eq 0) { exit 0 }

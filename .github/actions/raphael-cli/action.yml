@@ -1,0 +1,80 @@
+name: raphael-cli
+description: >
+  Builds Provenance's crafting solver (raphael-cli from raphael-rs, with Provenance's serve patch) into
+  plugins/Provenance/Resources, or restores it from the cache when the pinned commit, the patch and the
+  Rust version are unchanged. Run it from the root of a Provenance checkout.
+
+inputs:
+  raphael-commit:
+    description: The raphael-rs commit to build. Pinned so every release ships the same solver; bump deliberately.
+    default: 9311b0d262259bd8db727fbec2dfd08ff453b87b
+  rust-toolchain:
+    description: The stable Rust version that builds it. Pinned so the solver builds the same every time.
+    default: 1.100.1
+
+outputs:
+  exe:
+    description: Full path of the built raphael-cli.exe.
+    value: ${{ steps.done.outputs.exe }}
+  cache-hit:
+    description: "'true' when the exe came from the cache."
+    value: ${{ steps.cache.outputs.cache-hit }}
+
+runs:
+  using: composite
+  steps:
+    - name: Hash the serve patch
+      id: patch
+      shell: pwsh
+      run: |
+        $hash = (Get-FileHash -Algorithm SHA256 plugins/Provenance/Raphael/raphael-rs-serve.patch).Hash.ToLowerInvariant()
+        "hash=$($hash.Substring(0, 16))" >> $env:GITHUB_OUTPUT
+
+    - name: Restore raphael-cli from the cache
+      id: cache
+      uses: actions/cache@v6
+      with:
+        path: |
+          plugins/Provenance/Resources/raphael-cli.exe
+          plugins/Provenance/Resources/LICENSE-raphael.txt
+        key: raphael-cli-${{ runner.os }}-${{ inputs.raphael-commit }}-rust${{ inputs.rust-toolchain }}-patch${{ steps.patch.outputs.hash }}
+
+    - name: Install Rust
+      if: steps.cache.outputs.cache-hit != 'true'
+      uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master, 2026-11-15
+      with:
+        toolchain: ${{ inputs.rust-toolchain }}
+
+    - name: Build raphael-cli
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: pwsh
+      env:
+        RAPHAEL_COMMIT: ${{ inputs.raphael-commit }}
+        # Wins over raphael-rs's own rust-toolchain.toml (a nightly), so the pinned stable builds it.
+        RUSTUP_TOOLCHAIN: ${{ inputs.rust-toolchain }}
+      run: |
+        $src = Join-Path $env:RUNNER_TEMP 'raphael-rs'
+        git clone https://github.com/KonaeAkira/raphael-rs.git $src
+        if ($LASTEXITCODE -ne 0) { throw "raphael-rs clone failed" }
+        git -C $src checkout $env:RAPHAEL_COMMIT
+        if ($LASTEXITCODE -ne 0) { throw "raphael-rs checkout failed" }
+        # Provenance's patch: raphael-cli's serve mode (re-planning mid-craft), see plugins/Provenance/NOTICE.md.
+        $patch = Join-Path $PWD 'plugins/Provenance/Raphael/raphael-rs-serve.patch'
+        git -C $src apply --check $patch
+        if ($LASTEXITCODE -ne 0) { throw "The raphael-rs patch doesn't apply" }
+        git -C $src apply $patch
+        if ($LASTEXITCODE -ne 0) { throw "The raphael-rs patch doesn't apply" }
+        rustc --version
+        cargo build --release --locked --package raphael-cli --manifest-path (Join-Path $src 'Cargo.toml')
+        if ($LASTEXITCODE -ne 0) { throw "raphael-cli build failed" }
+        Copy-Item (Join-Path $src 'target/release/raphael-cli.exe') plugins/Provenance/Resources/raphael-cli.exe -Force
+        Copy-Item (Join-Path $src 'LICENSE') plugins/Provenance/Resources/LICENSE-raphael.txt -Force
+
+    - name: Check raphael-cli
+      id: done
+      shell: pwsh
+      run: |
+        $exe = (Resolve-Path plugins/Provenance/Resources/raphael-cli.exe -ErrorAction Stop).Path
+        if (-not (Test-Path plugins/Provenance/Resources/LICENSE-raphael.txt)) { throw "LICENSE-raphael.txt is missing" }
+        Write-Host "raphael-cli: $exe ($((Get-Item $exe).Length) bytes)"
+        "exe=$exe" >> $env:GITHUB_OUTPUT
