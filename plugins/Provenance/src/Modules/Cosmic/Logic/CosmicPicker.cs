@@ -21,7 +21,7 @@ public enum Basis : byte
     Learned,
 }
 
-/// <summary>One finished run of a gatherer's mission: its tier (None: abandoned below bronze), the mission score and its length.</summary>
+/// <summary>One finished run of a gatherer's (or fisher's) own mission: its tier (None: abandoned below bronze), the mission score and its length.</summary>
 [Serializable]
 public sealed class GatherRun
 {
@@ -83,8 +83,9 @@ public sealed class MissionRecord
     public const int MissesToDrop = 2;
 
     /// <summary>
-    /// Notes a gatherer mission's run (alongside <see cref="Add"/>, which keeps what it paid): its tier, even None
-    /// when it was abandoned below bronze, the mission score the game showed at the end, and how long it took.
+    /// Notes a gatherer's or fisher's own mission's run (alongside <see cref="Add"/>, which keeps what it paid): its tier,
+    /// even None when it was abandoned below bronze, the mission score the game showed at the end, and how long it took.
+    /// <see cref="CosmicPicker.JudgeGatherer"/> judges both by these runs alike.
     /// </summary>
     /// <param name="at">When it ended (UTC); now when not given.</param>
     public void AddGatherRun(Tier tier, int missionScore, double seconds, DateTime? at = null)
@@ -303,9 +304,10 @@ public static class CosmicPicker
     }
 
     /// <summary>
-    /// A miner's or botanist's own mission judged: kinds the loop doesn't do are skipped with the reason. Chains and boons
-    /// go by the score estimate from GP and stats until runs say otherwise; item counts, collectables and time attack are
-    /// tried once (judged gold until then) and then go by what runs scored. Either way, a mission that missed gold
+    /// A gatherer's own mission judged (a miner's, a botanist's or a fisher's): kinds the loop doesn't do are skipped with
+    /// the reason. Chains and boons go by the score estimate from GP and stats until runs say otherwise; item counts,
+    /// collectables, time attack and every fisher kind (no estimate: no bite times) are tried once (judged gold until
+    /// then) and then go by what runs scored. Either way, a mission that missed gold
     /// <see cref="MissionRecord.MissesToDrop"/> times among its latest runs is judged by the best tier those misses
     /// reached, which drops it below the missions that reach gold (<see cref="Rank"/>).
     /// </summary>
@@ -315,7 +317,7 @@ public static class CosmicPicker
         DateTime? now = null)
     {
         var goal = mission.Goal;
-        if (!goal.Supported()) return new Judgement(Tier.None, Basis.Estimated, goal.SkipReason() ?? "Not a gathering mission", 0);
+        if (!goal.Supported() && !goal.FisherSupported()) return new Judgement(Tier.None, Basis.Estimated, goal.SkipReason() ?? "Not a gathering mission", 0);
         var seconds = GatherSeconds(mission, record);
         var retry = false;
         if (record is { Recent.Count: > 0 } r)
@@ -349,15 +351,15 @@ public static class CosmicPicker
     }
 
     /// <summary>
-    /// How long a gatherer's mission takes: the average of its runs, else its time limit (a time attack: the time gold
-    /// leaves over), plus getting there and reporting.
+    /// How long a gatherer's (or fisher's) mission takes: the average of its runs, else its time limit (a kind scoring the
+    /// time left: the time gold leaves over), plus getting there and reporting.
     /// </summary>
     public static double GatherSeconds(CosmicMission mission, MissionRecord? record)
     {
         if (record is { Recent.Count: > 0 } r && r.Recent.Average(x => x.Seconds) is var avg and > 0) return avg;
         if (record is { Total: > 0 }) return record.AverageSeconds;
         var limit = Math.Max(0, mission.TimeLimitSeconds);
-        var used = mission.Goal == GatherGoal.TimeAttack && mission.Gold > 0 ? Math.Max(30, limit - MissionScore.SecondsLeftFor(mission.Gold)) : limit;
+        var used = mission.Goal.ScoresTime() && mission.Gold > 0 ? Math.Max(30, limit - MissionScore.SecondsLeftFor(mission.Gold)) : limit;
         return used + GatherOverheadSeconds;
     }
 

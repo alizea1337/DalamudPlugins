@@ -272,7 +272,7 @@ public sealed record CosmicMission(
     /// <summary>A fisher's own mission (not two-class, not a red alert) of a kind the loop does.</summary>
     public bool IsFisherMission => ClassJob == 18 && SecondClassJob == 0 && Goal.FisherSupported();
 
-    /// <summary>A gatherer's or fisher's own mission the loop does: tried, measured and judged by its runs (<see cref="CosmicPicker.JudgeOwnMission"/>).</summary>
+    /// <summary>A gatherer's or fisher's own mission the loop does: tried, measured and judged by its runs (<see cref="CosmicPicker.JudgeGatherer"/>, runs noted with <see cref="MissionRecord.AddGatherRun"/>).</summary>
     public bool IsOwnMission => IsGatherMission || IsFisherMission;
 
     /// <summary>A fisher's variety kinds: how many different fish (first objective).</summary>

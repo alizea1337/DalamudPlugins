@@ -384,4 +384,66 @@ public class CosmicFisherTests
         Assert.Equal(int.MaxValue, collectables.Left);
         Assert.Equal("1 caught", collectables.Describe());
     }
+
+    // ------------------------------------------------------------------ learning: the gatherers' rules
+
+    [Theory]
+    [InlineData(GatherGoal.FishVariety)]
+    [InlineData(GatherGoal.FishLargestLimitedBait)]
+    [InlineData(GatherGoal.FishCollectables)]
+    [InlineData(GatherGoal.FishNumberAndSize)]
+    public void Fisher_missions_are_tried_once_then_go_by_their_runs(GatherGoal goal)
+    {
+        var m = Fisher(1, goal, area: Hole3, bronze: 1000, silver: 3000, gold: 4000);
+        var untried = CosmicPicker.JudgeGatherer(m, null, null);
+        Assert.Equal((Tier.Gold, Basis.Estimated), (untried.Tier, untried.Basis));
+        Assert.Equal("not tried yet: one run will tell", untried.Reason);
+
+        var r = new MissionRecord();
+        r.AddGatherRun(Tier.Silver, 3200, 1500);
+        Assert.Equal("missed gold once; trying again", CosmicPicker.JudgeGatherer(m, r, null).Reason);
+        r.AddGatherRun(Tier.Bronze, 1500, 1600);
+        var dropped = CosmicPicker.JudgeGatherer(m, r, null);
+        Assert.Equal((Tier.Silver, Basis.Learned), (dropped.Tier, dropped.Basis));
+
+        var golded = new MissionRecord();
+        golded.AddGatherRun(Tier.Gold, 4100, 1200);
+        Assert.Equal((Tier.Gold, Basis.Learned), (CosmicPicker.JudgeGatherer(m, golded, null).Tier, CosmicPicker.JudgeGatherer(m, golded, null).Basis));
+        Assert.Equal(1200, CosmicPicker.JudgeGatherer(m, golded, null).Seconds, 6);
+    }
+
+    [Fact]
+    public void A_fisher_mission_that_never_reached_bronze_is_tried_again_an_hour_on()
+    {
+        var m = Fisher(1, GatherGoal.FishSize, area: Hole3, bronze: 2000);
+        var r = new MissionRecord();
+        var last = new DateTime(2026, 11, 29, 12, 0, 0, DateTimeKind.Utc);
+        r.AddGatherRun(Tier.None, 500, 1800, last.AddMinutes(-40));
+        r.AddGatherRun(Tier.None, 800, 1800, last);
+        var soon = CosmicPicker.JudgeGatherer(m, r, null, now: last.AddMinutes(30));
+        Assert.Equal(Tier.None, soon.Tier);
+        Assert.StartsWith("Didn't reach bronze", soon.Reason);
+        var later = CosmicPicker.JudgeGatherer(m, r, null, now: last.AddMinutes(61));
+        Assert.Equal(Tier.Gold, later.Tier);
+        Assert.Equal("didn't reach bronze in earlier runs; trying again an hour on", later.Reason);
+    }
+
+    [Fact]
+    public void Fisher_kinds_the_loop_leaves_out_are_skipped_by_the_judge_too()
+    {
+        var tm = CosmicPicker.JudgeGatherer(Fisher(1, GatherGoal.FishToolMastery), null, null);
+        Assert.Equal((Tier.None, "Tool Mastery missions for fishers come in a later version"), (tm.Tier, tm.Reason));
+        Assert.Equal(Tier.None, CosmicPicker.JudgeGatherer(Fisher(2, GatherGoal.Critical), null, null).Tier);
+    }
+
+    [Theory]
+    [InlineData(GatherGoal.FishVariety, 16800, 120)]
+    [InlineData(GatherGoal.FishSpecified, 15300, 270)]
+    [InlineData(GatherGoal.FishAny, 17950, 30)]
+    [InlineData(GatherGoal.FishSize, 37000, 1800)]
+    public void A_fisher_time_attack_is_reckoned_as_long_as_gold_allows(GatherGoal goal, int gold, double used)
+    {
+        var m = Fisher(1, goal, gold: gold, timeLimit: 1800);
+        Assert.Equal(used + CosmicPicker.GatherOverheadSeconds, CosmicPicker.GatherSeconds(m, null), 6);
+    }
 }
