@@ -301,6 +301,7 @@ internal sealed class RunEngine : IDisposable, IActivity
 
     string IActivity.Name => "run";
     string IActivity.BusyMessage => "An order run is going; stop it first.";
+    bool IActivity.Paused => Phase == RunPhase.Paused;
     void IActivity.Unload() => Dispose();
 
     public bool Active => Phase is RunPhase.Running or RunPhase.Pausing or RunPhase.Paused or RunPhase.Stopping;

@@ -33,7 +33,8 @@ internal sealed class ServerBar : IDisposable
         if (!force && DateTime.UtcNow < nextUpdate) return;
         nextUpdate = DateTime.UtcNow.AddSeconds(1);
 
-        var (state, status) = State();
+        // "running" or "paused" with the run's own status line, or nothing while no run is going.
+        var (state, status) = plugin.Activities.Status;
         var key = state + "|" + status;
         if (key == shown) return;
         shown = key;
@@ -42,16 +43,6 @@ internal sealed class ServerBar : IDisposable
         var tip = Name + (state != null ? ": " + state : "") + (status is { Length: > 0 } ? "\n" + status : "");
         entry.Tooltip = new SeStringBuilder().AddText(tip + "\nClick to open or close it.").Build();
         entry.Shown = true;
-    }
-
-    /// <summary>"running" or "paused" with the run's own status line, or nothing while no run is going.</summary>
-    private (string? State, string? Status) State()
-    {
-        if (plugin.DeliveryLoop.Active) return (plugin.DeliveryLoop.Paused ? "paused" : "running", plugin.DeliveryLoop.Status);
-        if (plugin.TribeLoop.Active) return (plugin.TribeLoop.Paused ? "paused" : "running", plugin.TribeLoop.Status);
-        if (plugin.CosmicLoop.Active) return (plugin.CosmicLoop.Paused ? "paused" : "running", plugin.CosmicLoop.Status);
-        if (plugin.Runs.Active) return (plugin.Runs.Phase == Modules.Orders.Run.RunPhase.Paused ? "paused" : "running", null);
-        return (null, null);
     }
 
     public void Dispose() => entry.Remove();

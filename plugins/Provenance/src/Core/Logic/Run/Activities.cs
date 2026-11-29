@@ -22,6 +22,12 @@ public interface IActivity
     /// <summary>Acts on its own right now (under way and not paused).</summary>
     bool Working { get; }
 
+    /// <summary>Under way and paused (by the player's Pause; a pause still waited for doesn't count).</summary>
+    bool Paused { get; }
+
+    /// <summary>What it is doing right now, in a line, for the server info bar. Null when it has no such line.</summary>
+    string? StatusLine => null;
+
     /// <summary>A cutscene showing now may be skipped for it.</summary>
     bool SkipCutscenesNow => false;
 
@@ -51,6 +57,13 @@ public sealed class ActivityHost
 
     /// <summary>The one under way, if any.</summary>
     public IActivity? Current => all.FirstOrDefault(a => a.Active);
+
+    /// <summary>
+    /// What the server info bar says about the one under way: "running" or "paused" and its status line (it may
+    /// have none); nothing at all while none is.
+    /// </summary>
+    public (string? State, string? Line) Status
+        => Current is { } a ? (a.Paused ? "paused" : "running", a.StatusLine) : (null, null);
 
     public bool AnyActive => all.Any(a => a.Active);
 

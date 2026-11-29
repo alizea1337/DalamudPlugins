@@ -16,6 +16,8 @@ public class ActivityHostTests
         public bool Working => Active && !Paused;
         public bool Skips { get; set; }
         public bool SkipCutscenesNow => Skips;
+        public string? Line { get; set; }
+        public string? StatusLine => Line;
         public bool ThrowsOnUnload { get; set; }
         public bool Unloaded { get; private set; }
         public List<string>? UnloadOrder { get; set; }
@@ -166,6 +168,38 @@ public class ActivityHostTests
         Assert.Equal(new[] { "Declined a trade request." }, run.Notes);
         Assert.Empty(cosmic.Notes);
         Assert.Empty(tribes.Notes);
+    }
+
+    [Fact]
+    public void TheServerBarSaysNothingWhileNothingIsUnderWay()
+    {
+        var (host, run, cosmic, _) = Three();
+        // A status line or a pause left over from an earlier run doesn't count.
+        run.Paused = true;
+        cosmic.Line = "Crafting";
+        Assert.Equal((null, null), host.Status);
+    }
+
+    [Fact]
+    public void TheServerBarSaysRunningOrPausedWithTheStatusLineOfTheOneUnderWay()
+    {
+        var (host, _, cosmic, tribes) = Three();
+        cosmic.Line = "On the way to the mission board";
+        tribes.Line = "left over from the last run";
+        cosmic.Active = true;
+        Assert.Equal(("running", "On the way to the mission board"), host.Status);
+        cosmic.Paused = true;
+        Assert.Equal(("paused", "On the way to the mission board"), host.Status);
+    }
+
+    [Fact]
+    public void AnActivityWithoutAStatusLineOnlySaysRunningOrPaused()
+    {
+        var (host, run, _, _) = Three();
+        run.Active = true;
+        Assert.Equal(("running", null), host.Status);
+        run.Paused = true;
+        Assert.Equal(("paused", null), host.Status);
     }
 
     [Fact]

@@ -140,6 +140,7 @@ internal sealed unsafe class TribeRun : IActivity
 
     string IActivity.Name => "tribes";
     string IActivity.BusyMessage => "The allied society run is going; stop it first.";
+    string? IActivity.StatusLine => Status;
     void IActivity.Stop(string reason, bool problem, bool now) => Stop(reason, problem);
     void IActivity.Note(string text) => Log(text, true);
     void IActivity.Unload() => Stop("Provenance was unloaded.", true);

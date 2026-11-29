@@ -99,6 +99,7 @@ internal sealed unsafe class DeliveryRun : IActivity
 
     string IActivity.Name => "deliveries";
     string IActivity.BusyMessage => "The custom deliveries are going; stop them first.";
+    string? IActivity.StatusLine => Status;
     void IActivity.Stop(string reason, bool problem, bool now) => Stop(reason, problem);
     void IActivity.Note(string text) => Log(text, true);
     void IActivity.Unload() => Stop("Provenance was unloaded.", true);

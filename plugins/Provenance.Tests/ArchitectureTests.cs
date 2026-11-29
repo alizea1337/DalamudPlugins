@@ -28,7 +28,7 @@ public class ArchitectureTests
     // The knots are the ones of the restructuring brief; stage 4 (connection points) empties this list.
     private const string Knot3 = "3: the game catalogue builds the modules' data itself";
     private const string Knot4 = "4: the Plan page draws the Deliveries, Tribes and Cosmic sections itself";
-    private const string Knot5 = "5: the main window and the server bar know the order run and the loops";
+    private const string Knot5 = "5: the main window knows the order run and the loops";
     private const string Knot6 = "6: the bug report writes every module's section itself";
     private const string Knot13 = "13: PlanPage is one class across two modules (PlanPage.Cosmic.cs sits in Orders)";
     private const string KnotGo = "not in the brief: a module's page names another module's page to go to it";
@@ -62,11 +62,6 @@ public class ArchitectureTests
         new("Core/UI/MainWindow.cs", "plugin.DeliveryLoop", Knot5, "DeliveryCompact"),
         new("Core/UI/MainWindow.cs", "Modules.Tribes", Knot5, "TribeCompact: the Tribes page's buttons, the allowances left"),
         new("Core/UI/MainWindow.cs", "plugin.TribeLoop", Knot5, "TribeCompact"),
-        new("Core/Game/ServerBar.cs", "Modules.Orders", Knot5, "the tooltip says whether the order run is paused (RunPhase)"),
-        new("Core/Game/ServerBar.cs", "plugin.Runs", Knot5, "the tooltip's line for the order run"),
-        new("Core/Game/ServerBar.cs", "plugin.CosmicLoop", Knot5, "the tooltip's line for the Cosmic loop"),
-        new("Core/Game/ServerBar.cs", "plugin.DeliveryLoop", Knot5, "the tooltip's line for the delivery run"),
-        new("Core/Game/ServerBar.cs", "plugin.TribeLoop", Knot5, "the tooltip's line for the society run"),
 
         // Knot 6
         new("Core/Data/BugReport.cs", "plugin.Runs", Knot6, "the Run, Gatherer, Fisher and Run log sections"),
