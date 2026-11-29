@@ -295,7 +295,7 @@ internal sealed unsafe class DeliveryRun : IActivity
         deliveredThisRound = 0;
         plan = DeliveryPlan.Empty;
         Go(Step.Planning);
-        deadline = DateTime.UtcNow.AddSeconds(Data.CosmicPlanner.ThinkSeconds);
+        deadline = DateTime.UtcNow.AddSeconds(Raphael.ThinkSeconds);
         Status = "Working out the week's deliveries";
     }
 

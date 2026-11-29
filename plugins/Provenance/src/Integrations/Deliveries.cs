@@ -6,7 +6,6 @@ using FFXIVClientStructs.FFXIV.Client.Game.UI;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using Provenance.Core.Deliveries;
 using Provenance.Data;
-using GameFramework = FFXIVClientStructs.FFXIV.Client.System.Framework.Framework;
 
 namespace Provenance.Integrations;
 
@@ -63,15 +62,8 @@ internal static unsafe class Deliveries
 
     public static byte Seed => Manager is var m && m != null ? m->SupplySeed : (byte)0;
 
-    /// <summary>Server time (Unix seconds), or the PC's clock when the game has none.</summary>
-    public static long ServerTime()
-    {
-        var t = GameFramework.GetServerTime();
-        return t > 0 ? t : DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-    }
-
     /// <summary>The week (counted from the bonus rotation's start) the server time falls in.</summary>
-    public static long WeekNumber => (ServerTime() - DeliveryPick.GuaranteeEpoch) / DeliveryPick.Week;
+    public static long WeekNumber => (GameState.ServerTime() - DeliveryPick.GuaranteeEpoch) / DeliveryPick.Week;
 
     /// <summary>When the week's deliveries reset (Tuesday 08:00 UTC), as local time.</summary>
     public static DateTime NextReset
@@ -83,7 +75,7 @@ internal static unsafe class Deliveries
         var m = Manager;
         if (m == null) return -1;
         if (m->BonusGuaranteeRowId != 0xFF) return m->BonusGuaranteeRowId;
-        return DeliveryPick.GuaranteeRow(ServerTime(), m->TimeAdjustmentForBonusGuarantee, rows);
+        return DeliveryPick.GuaranteeRow(GameState.ServerTime(), m->TimeAdjustmentForBonusGuarantee, rows);
     }
 
     public static bool QuestDone(uint quest) => quest != 0 && QuestManager.IsQuestComplete(quest);

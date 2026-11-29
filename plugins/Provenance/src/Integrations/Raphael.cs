@@ -23,6 +23,9 @@ internal sealed class Raphael : IDisposable
 
     public void Dispose() => Server.Dispose();
 
+    /// <summary>The longest a plan waits for rotations to be worked out; then the best found so far is taken and kept.</summary>
+    public const int ThinkSeconds = 60;
+
     private const string ExeName = "raphael-cli.exe";
     private static readonly TimeSpan Timeout = TimeSpan.FromMinutes(2);
 

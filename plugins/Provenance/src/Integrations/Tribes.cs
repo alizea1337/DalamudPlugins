@@ -185,15 +185,12 @@ internal static unsafe class Tribes
 
     // ------------------------------------------------------------------ the day
 
-    /// <summary>Server time (Unix seconds), or the PC's clock when the game has none.</summary>
-    public static long ServerTime() => Deliveries.ServerTime();
-
     /// <summary>The next daily reset (15:00 UTC), as local time.</summary>
     public static DateTime NextReset
     {
         get
         {
-            var now = DateTimeOffset.FromUnixTimeSeconds(ServerTime());
+            var now = DateTimeOffset.FromUnixTimeSeconds(GameState.ServerTime());
             var reset = new DateTimeOffset(now.Year, now.Month, now.Day, ResetHourUtc, 0, 0, TimeSpan.Zero);
             if (reset <= now) reset = reset.AddDays(1);
             return reset.LocalDateTime;
@@ -201,7 +198,7 @@ internal static unsafe class Tribes
     }
 
     /// <summary>The day (counted from the Unix epoch's) the server time falls in, the reset being at 15:00 UTC.</summary>
-    public static long DayNumber => (ServerTime() - ResetHourUtc * 3600) / 86400;
+    public static long DayNumber => (GameState.ServerTime() - ResetHourUtc * 3600) / 86400;
 
     // ------------------------------------------------------------------ what the player has
 

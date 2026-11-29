@@ -689,7 +689,7 @@ internal sealed unsafe class CosmicRun : IActivity
         if (solving > 0)
         {
             var waited = DateTime.UtcNow - judgingSince;
-            if (waited < TimeSpan.FromSeconds(CosmicPlanner.ThinkSeconds) || ranking.Best == null && waited < TimeSpan.FromMinutes(5))
+            if (waited < TimeSpan.FromSeconds(Raphael.ThinkSeconds) || ranking.Best == null && waited < TimeSpan.FromMinutes(5))
             {
                 Status = $"Working out rotations for the board's missions ({candidates.Count - solving} of {candidates.Count})";
                 Wait(0.5);

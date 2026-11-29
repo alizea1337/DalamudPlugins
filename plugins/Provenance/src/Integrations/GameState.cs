@@ -17,6 +17,13 @@ internal static unsafe class GameState
 
     public static uint CurrentJob => Services.Objects.LocalPlayer?.ClassJob.RowId ?? 0;
 
+    /// <summary>Server time (Unix seconds), or the PC's clock when the game has none.</summary>
+    public static long ServerTime()
+    {
+        var t = FFXIVClientStructs.FFXIV.Client.System.Framework.Framework.GetServerTime();
+        return t > 0 ? t : DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+    }
+
     /// <summary>In the crafting stance (recipe log open or crafting).</summary>
     public static bool InCraftingStance
         => Services.Condition[ConditionFlag.Crafting] || Services.Condition[ConditionFlag.PreparingToCraft] || Services.Condition[ConditionFlag.ExecutingCraftingAction];

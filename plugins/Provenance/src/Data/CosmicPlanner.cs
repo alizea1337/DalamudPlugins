@@ -47,9 +47,6 @@ internal sealed class CosmicPlanner
     private const int JudgeFirst = 8;
     private const int JudgeMost = 24;
 
-    /// <summary>The longest the plan waits for rotations; then the best found so far is taken and kept.</summary>
-    public const int ThinkSeconds = 60;
-
     private readonly Plugin plugin;
     private CosmicPlan? last;
     /// <summary>What the kept ranking was worked out for (planet, crafters, their levels and stats, food), when it started, and the ranking itself.</summary>
@@ -154,7 +151,7 @@ internal sealed class CosmicPlanner
             planet = where;
         }
 
-        // The ranking is worked out once (up to ThinkSeconds) and then kept until what it depends on changes, so it doesn't
+        // The ranking is worked out once (up to Raphael.ThinkSeconds) and then kept until what it depends on changes, so it doesn't
         // jump around while late rotations come in.
         var key = Key(s, planet.Value, focus);
         if (key != frozenKey)
@@ -180,14 +177,14 @@ internal sealed class CosmicPlanner
                 ? new List<CosmicClassPlan> { PlanFor(catalog.Cosmic, planet.Value, only, ranksKnown, Worth(s, catalog.Cosmic, only), true) }
                 : s.Classes.Where(c => c is >= 8 and <= 18).Distinct().Select(c => PlanFor(catalog.Cosmic, planet.Value, c, ranksKnown, null, false)).ToList();
             var elapsed = (DateTime.UtcNow - planningSince).TotalSeconds;
-            settled = !classes.Any(c => c.Pending) && DateTime.UtcNow >= showPlanningUntil || elapsed >= ThinkSeconds;
+            settled = !classes.Any(c => c.Pending) && DateTime.UtcNow >= showPlanningUntil || elapsed >= Raphael.ThinkSeconds;
             if (settled)
             {
                 frozen = classes;
                 WorkedOutAt = DateTime.Now;
             }
         }
-        var secondsLeft = settled ? 0 : Math.Max(0, ThinkSeconds - (DateTime.UtcNow - planningSince).TotalSeconds);
+        var secondsLeft = settled ? 0 : Math.Max(0, Raphael.ThinkSeconds - (DateTime.UtcNow - planningSince).TotalSeconds);
         var best = classes.Where(c => c.Ranking.Best != null).Select(c => c.Ranking.Best!.ValuePerHour).DefaultIfEmpty(0).Max();
         var needed = CreditsNeeded(s, catalog.Cosmic);
         if (s.Goal == CosmicGoal.ClassScore && focus is { } scored && CosmicResearch.Score(scored) is >= 0 and var have)
