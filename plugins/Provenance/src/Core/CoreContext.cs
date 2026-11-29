@@ -17,6 +17,7 @@ namespace Provenance.Core;
 internal sealed class CoreContext
 {
     private readonly List<IModule> modules = new();
+    private readonly List<IFrameObserver> observers = new();
 
     public CoreContext(Configuration config, PlanService plans, Raphael raphael, ActivityHost activities, Angler angler)
     {
@@ -54,6 +55,13 @@ internal sealed class CoreContext
     {
         modules.Add(module);
         Activities.Add(module.Activity);
+        if (module.Observer is { } observer) observers.Add(observer);
+    }
+
+    /// <summary>Every frame: the modules' own looks at the game, in the order the modules were added.</summary>
+    public void Observe()
+    {
+        foreach (var observer in observers) observer.Observe();
     }
 
     /// <summary>The window is there (it is made last: its pages need the modules).</summary>

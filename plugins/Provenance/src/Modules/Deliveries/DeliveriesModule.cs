@@ -7,10 +7,13 @@ using Provenance.Modules.Deliveries.Run;
 namespace Provenance.Modules.Deliveries;
 
 /// <summary>The custom deliveries as a module: it owns the week's plan and the run and plugs them into the core.</summary>
-internal sealed class DeliveriesModule : IModule
+internal sealed class DeliveriesModule : IModule, IFrameObserver
 {
+    private readonly Plugin plugin;
+
     public DeliveriesModule(Plugin plugin)
     {
+        this.plugin = plugin;
         Planning = new DeliveryPlanning(plugin);
         Loop = new DeliveryRun(plugin);
     }
@@ -28,4 +31,8 @@ internal sealed class DeliveriesModule : IModule
 
     public string Name => "Deliveries";
     public IActivity Activity => Loop;
+    public IFrameObserver Observer => this;
+
+    /// <summary>Every frame: a client's delivery window, when open, is compared with the requests worked out for the week.</summary>
+    public void Observe() => Game.Deliveries.Observe(plugin.Plans.Catalog?.Deliveries());
 }

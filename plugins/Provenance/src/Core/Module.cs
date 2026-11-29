@@ -15,4 +15,17 @@ internal interface IModule
 
     /// <summary>What it does with the character on its own.</summary>
     IActivity Activity { get; }
+
+    /// <summary>Its look at the game every frame, whether or not its activity is under way. Null: it has none.</summary>
+    IFrameObserver? Observer => null;
+}
+
+/// <summary>
+/// A module's look at the game every frame, outside its activity (comparing what a window of the game shows with
+/// what was worked out, watching quests done by hand). Framework thread, after the activities and the security
+/// checks, in the order the modules were added; one that throws ends the frame's tick like anything else in it.
+/// </summary>
+internal interface IFrameObserver
+{
+    void Observe();
 }
