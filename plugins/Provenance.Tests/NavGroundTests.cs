@@ -1,0 +1,355 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
+using System.Threading.Tasks;
+using Provenance.Core.Logic.Nav;
+using Provenance.Core.Logic.Nav.Ground;
+using Xunit;
+
+namespace Provenance.Tests;
+
+public class NavGroundTests
+{
+    /// <summary>The game's settings with tiles of 16 yalms, so that small worlds still have several tiles.</summary>
+    private static readonly GroundSettings Small = GroundSettings.Game with { TileCells = 80 };
+
+    private static GroundMap BuildAll(ZoneScene scene, GroundSettings? settings = null, Func<TileCoord, bool>? which = null)
+    {
+        settings ??= Small;
+        var map = new GroundMap(settings);
+        var builder = new GroundTileBuilder(settings);
+        foreach (var tile in GroundTileBuilder.TilesToBuild(scene, settings))
+            if (which == null || which(tile)) map.Add(builder.Build(scene, tile));
+        return map;
+    }
+
+    /// <summary>A sloping plane from x0 (height 0) to x1 (height <paramref name="rise"/>), facing up, across z0..z1.</summary>
+    private static void Ramp(ZoneScene.Builder builder, float x0, float x1, float z0, float z1, float rise)
+    {
+        var mesh = builder.Mesh(
+            new[] { new Vector3(x0, 0, z0), new Vector3(x1, rise, z0), new Vector3(x1, rise, z1), new Vector3(x0, 0, z1) },
+            new[] { 0, 2, 1, 0, 3, 2 });
+        builder.Place(mesh, Matrix4x4.Identity);
+    }
+
+    private static void Near(float expected, float actual, float within, string what)
+        => Assert.True(MathF.Abs(expected - actual) <= within, $"{what}: expected {expected} ± {within}, got {actual}");
+
+    [Fact]
+    public void OnAFlatFloorThePathIsStraight()
+    {
+        var scene = new ZoneScene.Builder().Floor(0, 0, 30, 30, 0).Build();
+        using var map = BuildAll(scene);
+
+        var path = map.FindPath(new Vector3(3, 0, 3), new Vector3(20, 0, 25));
+
+        Assert.Equal(PathEnd.Complete, path.End);
+        Assert.Equal(2, path.Corners.Count);
+        Near(MathF.Sqrt(17 * 17 + 22 * 22), path.Length, 0.3f, "length");
+        Near(0.1f, path.Corners[^1].Y, 0.11f, "height of the end (Recast rounds up to the next cell)");
+        Assert.True(Vector3.Distance(path.Corners[^1], new Vector3(20, 0, 25)) < 0.3f);
+    }
+
+    [Fact]
+    public void AWallIsPassedThroughItsGap()
+    {
+        var scene = new ZoneScene.Builder()
+            .Floor(0, 0, 32, 16, 0)
+            .Block(new Vector3(15, 0, 0), new Vector3(16, 3, 7))
+            .Block(new Vector3(15, 0, 10), new Vector3(16, 3, 16))
+            .Build();
+        using var map = BuildAll(scene);
+
+        var path = map.FindPath(new Vector3(5, 0, 2), new Vector3(26, 0, 2));
+
+        Assert.Equal(PathEnd.Complete, path.End);
+        Assert.Contains(path.Corners, c => c.X > 14 && c.X < 17 && c.Z > 7 && c.Z < 10);
+        Assert.True(path.Length > 23, $"the way round through the gap is longer than the straight line, got {path.Length}");
+        Assert.False(map.Walkable(new Vector3(5, 0, 2), new Vector3(26, 0, 2)));
+        Assert.True(map.Walkable(new Vector3(5, 0, 8.5f), new Vector3(26, 0, 8.5f)));
+    }
+
+    [Theory]
+    [InlineData(0.4f, PathEnd.Complete)]
+    [InlineData(1.2f, PathEnd.Unreachable)]
+    public void AStepIsWalkedUpOnlyWithinTheClimb(float height, PathEnd expected)
+    {
+        var scene = new ZoneScene.Builder()
+            .Floor(0, 0, 10, 16, 0)
+            .Block(new Vector3(10, 0, 0), new Vector3(20, height, 16))
+            .Build();
+        using var map = BuildAll(scene);
+
+        var path = map.FindPath(new Vector3(4, 0, 8), new Vector3(16, height, 8));
+
+        Assert.Equal(expected, path.End);
+        if (expected == PathEnd.Unreachable) Assert.True(path.Corners[^1].X < 10.5f, "the path ends at the foot of the step");
+    }
+
+    [Theory]
+    [InlineData(30f, PathEnd.Complete)]
+    [InlineData(60f, PathEnd.Unreachable)]
+    public void ASlopeIsWalkedOnlyWithinTheLimit(float degrees, PathEnd expected)
+    {
+        var rise = 4 * MathF.Tan(degrees / 180f * MathF.PI);
+        var builder = new ZoneScene.Builder().Floor(0, 0, 8, 16, 0);
+        Ramp(builder, 8, 12, 0, 16, rise);
+        builder.Block(new Vector3(12, 0, 0), new Vector3(20, rise, 16));
+        using var map = BuildAll(builder.Build());
+
+        var path = map.FindPath(new Vector3(3, 0, 8), new Vector3(16, rise, 8));
+
+        Assert.Equal(expected, path.End);
+        var onRamp = map.Nearest(new Vector3(10, rise / 2, 8), 0.3f, 0.6f);
+        Assert.Equal(expected == PathEnd.Complete, onRamp != null);
+        // On a slope a cell's top is its highest corner, rounded up to the next cell height: up to about 0.35 above.
+        if (onRamp is { } q) Near(rise / 2 + 0.17f, map.HeightAt(10, 8, q.Y) ?? float.NaN, 0.2f, "height on the ramp");
+    }
+
+    [Fact]
+    public void APathIntoATileNotBuiltNamesItAndCompletesOnceItIs()
+    {
+        var scene = new ZoneScene.Builder().Floor(0, 0, 48, 16, 0).Build();
+        using var map = BuildAll(scene, which: t => t.X != 1);
+        var from = new Vector3(4, 0, 8);
+        var to = new Vector3(44, 0, 8);
+
+        var first = map.FindPath(from, to);
+
+        Assert.Equal(PathEnd.NeedsTiles, first.End);
+        Assert.Equal(new TileCoord(1, 0), first.Needed[0]);
+        Assert.True(first.Corners[^1].X <= 16.1f, "the partial path stops at the edge of what is built");
+
+        map.Add(new GroundTileBuilder(Small).Build(scene, new TileCoord(1, 0)));
+        var second = map.FindPath(from, to);
+        Assert.Equal(PathEnd.Complete, second.End);
+        Near(40, second.Length, 0.3f, "length");
+    }
+
+    [Fact]
+    public void AGoalInATileNotBuiltNamesThatTile()
+    {
+        var scene = new ZoneScene.Builder().Floor(0, 0, 48, 16, 0).Build();
+        using var map = BuildAll(scene, which: t => t.X == 0);
+
+        var path = map.FindPath(new Vector3(4, 0, 8), new Vector3(44, 0, 8));
+
+        Assert.Equal(PathEnd.NeedsTiles, path.End);
+        Assert.Contains(new TileCoord(2, 0), path.Needed);
+    }
+
+    [Fact]
+    public void AGoalAcrossAGapIsUnreachable()
+    {
+        var scene = new ZoneScene.Builder().Floor(0, 0, 10, 16, 0).Floor(14, 0, 30, 16, 0).Build();
+        using var map = BuildAll(scene);
+
+        var path = map.FindPath(new Vector3(4, 0, 8), new Vector3(24, 0, 8));
+
+        Assert.Equal(PathEnd.Unreachable, path.End);
+        Assert.Empty(path.Needed);
+        Assert.True(path.Corners[^1].X is > 8.5f and < 10.1f, $"ends at the near edge of the gap, got {path.Corners[^1]}");
+    }
+
+    [Fact]
+    public void AStartOrGoalWithNoGroundNearIsSaidSo()
+    {
+        var scene = new ZoneScene.Builder().Floor(0, 0, 16, 16, 0).Build();
+        using var map = BuildAll(scene);
+
+        Assert.Equal(PathEnd.GoalOffMesh, map.FindPath(new Vector3(4, 0, 4), new Vector3(8, 40, 8)).End);
+        Assert.Equal(PathEnd.StartOffMesh, map.FindPath(new Vector3(8, 40, 8), new Vector3(4, 0, 4)).End);
+        Assert.Null(map.Nearest(new Vector3(8, 40, 8), 3, 5));
+        Assert.NotNull(map.Nearest(new Vector3(8, 3, 8), 3, 5));
+    }
+
+    [Fact]
+    public void TwoTilesSideBySideJoinAtTheirBorder()
+    {
+        var scene = new ZoneScene.Builder().Floor(0, 0, 32, 16, 0).Build();
+        using var map = BuildAll(scene);
+
+        var path = map.FindPath(new Vector3(4, 0, 8), new Vector3(28, 0, 8));
+        var borders = map.CheckBorders();
+
+        Assert.Equal(2, map.Count);
+        Assert.Equal(PathEnd.Complete, path.End);
+        Near(24, path.Length, 0.3f, "length");
+        Assert.True(borders.PortalEdges > 0);
+        Assert.Equal(0, borders.Unjoined);
+        Assert.True(map.Walkable(new Vector3(4, 0, 8), new Vector3(28, 0, 8)));
+    }
+
+    /// <summary>Floors, blocks and ramps scattered over nine tiles, always the same.</summary>
+    private static ZoneScene Clutter()
+    {
+        var random = new Random(7);
+        var builder = new ZoneScene.Builder().Floor(0, 0, 48, 48, 0);
+        for (var i = 0; i < 40; i++)
+        {
+            var at = new Vector3(random.NextSingle() * 44, 0, random.NextSingle() * 44);
+            var size = new Vector3(0.5f + random.NextSingle() * 4, 0.2f + random.NextSingle() * 3, 0.5f + random.NextSingle() * 4);
+            builder.Block(at, at + size);
+        }
+        Ramp(builder, 20, 26, 20, 24, 2);
+        builder.Floor(30, 30, 40, 34, 4, Surfaces.Water);
+        return builder.Build();
+    }
+
+    [Fact]
+    public void ATileBuiltAloneAndInParallelIsTheSameByteForByte()
+    {
+        var scene = Clutter();
+        var tiles = GroundTileBuilder.TilesToBuild(scene, Small);
+        var alone = new GroundTileBuilder(Small);
+        var once = tiles.ToDictionary(t => t, t => alone.Build(scene, t).ToBytes());
+        var again = tiles.ToDictionary(t => t, t => alone.Build(scene, t).ToBytes());
+
+        var parallel = new Dictionary<TileCoord, byte[]>();
+        Parallel.ForEach(tiles.Concat(tiles).Concat(tiles), new ParallelOptions { MaxDegreeOfParallelism = 4 },
+            () => new GroundTileBuilder(Small),
+            (tile, _, builder) =>
+            {
+                var bytes = builder.Build(scene, tile).ToBytes();
+                lock (parallel)
+                {
+                    if (parallel.TryGetValue(tile, out var seen)) Assert.Equal(seen, bytes);
+                    else parallel[tile] = bytes;
+                }
+                return builder;
+            },
+            _ => { });
+
+        Assert.Equal(9, tiles.Count);
+        foreach (var tile in tiles)
+        {
+            Assert.Equal(once[tile], again[tile]);
+            Assert.Equal(once[tile], parallel[tile]);
+        }
+    }
+
+    [Fact]
+    public void ATileSavedAndLoadedGivesTheSameAnswers()
+    {
+        var scene = Clutter();
+        var builder = new GroundTileBuilder(Small);
+        using var built = new GroundMap(Small);
+        using var loaded = new GroundMap(Small);
+        foreach (var tile in GroundTileBuilder.TilesToBuild(scene, Small))
+        {
+            var original = builder.Build(scene, tile);
+            var bytes = original.ToBytes();
+            var copy = GroundTile.FromBytes(bytes, Small);
+            Assert.Equal(original.Coord, copy.Coord);
+            Assert.Equal(original.Fingerprint, copy.Fingerprint);
+            Assert.Equal(bytes, copy.ToBytes());
+            built.Add(original);
+            loaded.Add(copy);
+        }
+
+        var random = new Random(3);
+        for (var i = 0; i < 50; i++)
+        {
+            var a = new Vector3(random.NextSingle() * 48, 0, random.NextSingle() * 48);
+            var b = new Vector3(random.NextSingle() * 48, 0, random.NextSingle() * 48);
+            var p = built.FindPath(a, b);
+            var q = loaded.FindPath(a, b);
+            Assert.Equal(p.End, q.End);
+            Assert.Equal(p.Corners, q.Corners);
+            Assert.Equal(built.Nearest(a, 2, 4), loaded.Nearest(a, 2, 4));
+        }
+        Assert.Throws<System.IO.InvalidDataException>(() => GroundTile.FromBytes(new byte[] { 1, 2, 3 }, Small));
+    }
+
+    [Fact]
+    public void WaterBecomesSwimmingAndCostsMore()
+    {
+        // A pool four yalms deep in a raised floor: its top is swum, its bottom is not walked.
+        var builder = new ZoneScene.Builder()
+            .Floor(0, 0, 10, 16, 4).Floor(22, 0, 32, 16, 4).Floor(10, 0, 22, 4, 4).Floor(10, 12, 22, 16, 4)
+            .Floor(10, 4, 22, 12, 3.8f, Surfaces.Water)
+            .Floor(10, 4, 22, 12, 0);
+        var scene = builder.Build();
+        using var map = BuildAll(scene);
+
+        var flags = new List<(Vector3 Centre, GroundFlags Flags)>();
+        foreach (var coord in map.Tiles())
+            map.Tile(coord)!.Polygons((corners, f) =>
+            {
+                var c = Vector3.Zero;
+                foreach (var v in corners) c += v;
+                flags.Add((c / corners.Length, f));
+            });
+
+        Assert.Contains(flags, p => (p.Flags & GroundFlags.Swim) != 0);
+        Assert.All(flags.Where(p => (p.Flags & GroundFlags.Swim) != 0), p => Assert.InRange(p.Centre.X, 10f, 22f));
+        // Heights come out up to two cell heights high: the top of a cell, and the detail mesh's allowed error.
+        Assert.InRange(map.HeightAt(16, 8, 4) ?? float.NaN, 3.75f, 4.25f);
+        Assert.Null(map.Nearest(new Vector3(16, 0, 8), 2, 1));
+        // Straight across the pool is shorter, but swimming costs half as much again: the path goes round.
+        var path = map.FindPath(new Vector3(5, 4, 8), new Vector3(27, 4, 8));
+        Assert.Equal(PathEnd.Complete, path.End);
+        Assert.True(path.Length > 24, $"the way round the pool, got {path.Length}");
+        using var cheap = BuildAll(scene, Small with { SwimCost = 1 });
+        Near(22, cheap.FindPath(new Vector3(5, 4, 8), new Vector3(27, 4, 8)).Length, 0.5f, "straight across when swimming costs the same");
+    }
+
+    [Fact]
+    public void AFingerprintFollowsOnlyWhatTouchesTheTile()
+    {
+        ZoneScene Scene(Vector3 rock, ulong rockMaterial, Vector3 far)
+            => new ZoneScene.Builder()
+                .Floor(0, 0, 48, 16, 0)
+                .Block(rock, rock + Vector3.One, rockMaterial)
+                .Block(far, far + Vector3.One)
+                .Build();
+
+        var tile = new TileCoord(0, 0);
+        var basis = TileFingerprint.Of(Scene(new Vector3(5, 0, 5), 0, new Vector3(40, 0, 5)), tile, Small);
+
+        Assert.Equal(basis, TileFingerprint.Of(Scene(new Vector3(5, 0, 5), 0, new Vector3(40, 0, 5)), tile, Small));
+        Assert.Equal(basis, TileFingerprint.Of(Scene(new Vector3(5, 0, 5), 0, new Vector3(42, 0, 9)), tile, Small));
+        Assert.NotEqual(basis, TileFingerprint.Of(Scene(new Vector3(5.5f, 0, 5), 0, new Vector3(40, 0, 5)), tile, Small));
+        Assert.NotEqual(basis, TileFingerprint.Of(Scene(new Vector3(5, 0, 5), Surfaces.Hole, new Vector3(40, 0, 5)), tile, Small));
+        Assert.NotEqual(basis, TileFingerprint.Of(Scene(new Vector3(5, 0, 5), 0, new Vector3(40, 0, 5)), tile, Small with { AgentRadius = 0.6f }));
+        // The far rock touches the tile beside it, which notices the move.
+        var right = new TileCoord(2, 0);
+        Assert.NotEqual(TileFingerprint.Of(Scene(new Vector3(5, 0, 5), 0, new Vector3(40, 0, 5)), right, Small),
+            TileFingerprint.Of(Scene(new Vector3(5, 0, 5), 0, new Vector3(42, 0, 9)), right, Small));
+        Assert.Equal(new GroundTileBuilder(Small).Build(Scene(new Vector3(5, 0, 5), 0, new Vector3(40, 0, 5)), tile).Fingerprint, basis);
+    }
+
+    [Fact]
+    public void ATileBelongsToOneMapAtATime()
+    {
+        var scene = new ZoneScene.Builder().Floor(0, 0, 16, 16, 0).Build();
+        var tile = new GroundTileBuilder(Small).Build(scene, new TileCoord(0, 0));
+        using var first = new GroundMap(Small);
+        using var second = new GroundMap(Small);
+        first.Add(tile);
+
+        Assert.Throws<InvalidOperationException>(() => second.Add(tile));
+        Assert.True(first.Remove(tile.Coord));
+        second.Add(tile);
+        Assert.NotNull(second.Nearest(new Vector3(8, 0, 8), 1, 1));
+        Assert.Null(first.Nearest(new Vector3(8, 0, 8), 1, 1));
+    }
+
+    [Fact]
+    public void AnEmptySquareIsATileThatHoldsNothing()
+    {
+        var scene = new ZoneScene.Builder().Floor(0, 0, 16, 16, 0).Build();
+        var builder = new GroundTileBuilder(Small);
+        var empty = builder.Build(scene, new TileCoord(5, 5));
+        using var map = new GroundMap(Small);
+        map.Add(builder.Build(scene, new TileCoord(0, 0)));
+
+        Assert.True(empty.IsEmpty);
+        Assert.Equal(PathEnd.NeedsTiles, map.FindPath(new Vector3(4, 0, 4), new Vector3(88, 0, 88)).End);
+        map.Add(empty);
+        Assert.True(map.Has(new TileCoord(5, 5)));
+        Assert.Equal(PathEnd.GoalOffMesh, map.FindPath(new Vector3(4, 0, 4), new Vector3(88, 0, 88)).End);
+        Assert.True(GroundTile.FromBytes(empty.ToBytes(), Small).IsEmpty);
+    }
+}

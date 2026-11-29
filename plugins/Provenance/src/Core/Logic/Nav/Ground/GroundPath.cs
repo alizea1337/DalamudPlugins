@@ -1,0 +1,69 @@
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+
+namespace Provenance.Core.Logic.Nav.Ground;
+
+/// <summary>How a search on the ground map ended.</summary>
+public enum PathEnd : byte
+{
+    /// <summary>The path reaches the walkable point nearest the goal.</summary>
+    Complete,
+    /// <summary>
+    /// The goal can't be reached on the ground from the start, with every tile the search came to built: the path
+    /// ends at the reachable point that lies nearest the goal (a drop, a jump, flying or a gate may be needed).
+    /// </summary>
+    Unreachable,
+    /// <summary>
+    /// The search ran into tiles that are not built yet (<see cref="GroundPath.Needed"/>): the path ends at the
+    /// point nearest the goal it could reach so far. Build those tiles and search again.
+    /// </summary>
+    NeedsTiles,
+    /// <summary>No walkable ground near the start, and every tile there is built.</summary>
+    StartOffMesh,
+    /// <summary>No walkable ground near the goal, and every tile there is built.</summary>
+    GoalOffMesh,
+}
+
+/// <summary>
+/// The result of <see cref="GroundMap.FindPath"/>: the corners to walk through, from the start's point on the ground to
+/// the end, pulled tight round corners. The last corner is a point on the ground map, never the raw goal: where the
+/// goal itself is off the ground (a node on a rock, a point in the air), the path ends at the walkable point nearest it.
+/// </summary>
+public sealed class GroundPath
+{
+    private static readonly IReadOnlyList<Vector3> NoCorners = Array.Empty<Vector3>();
+    private static readonly IReadOnlyList<TileCoord> NoTiles = Array.Empty<TileCoord>();
+
+    public GroundPath(PathEnd end, IReadOnlyList<Vector3>? corners = null, IReadOnlyList<TileCoord>? needed = null, int polygons = 0)
+    {
+        End = end;
+        Corners = corners ?? NoCorners;
+        Needed = needed ?? NoTiles;
+        Polygons = polygons;
+        var length = 0f;
+        for (var i = 1; i < Corners.Count; i++) length += Vector3.Distance(Corners[i - 1], Corners[i]);
+        Length = length;
+    }
+
+    public PathEnd End { get; }
+
+    /// <summary>From the start's point on the ground to the end; empty when the start or the goal is off the map.</summary>
+    public IReadOnlyList<Vector3> Corners { get; }
+
+    /// <summary>Along the corners, in yalms.</summary>
+    public float Length { get; }
+
+    /// <summary>
+    /// For <see cref="PathEnd.NeedsTiles"/>: the tiles to build before searching again, the most promising first (those
+    /// the search reached at the lowest cost plus the straight distance on to the goal).
+    /// </summary>
+    public IReadOnlyList<TileCoord> Needed { get; }
+
+    /// <summary>How many polygons the path runs through (for statistics).</summary>
+    public int Polygons { get; }
+
+    public bool IsComplete => End == PathEnd.Complete;
+
+    public override string ToString() => $"{End}: {Corners.Count} corners, {Length:0.0} yalms" + (Needed.Count > 0 ? $", needs {string.Join(" ", Needed)}" : "");
+}

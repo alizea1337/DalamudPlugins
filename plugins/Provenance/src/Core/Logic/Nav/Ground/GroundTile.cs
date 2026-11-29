@@ -1,0 +1,163 @@
+using System;
+using System.Buffers.Binary;
+using System.IO;
+using System.Numerics;
+using DotRecast.Core;
+using DotRecast.Detour;
+using DotRecast.Detour.Io;
+
+namespace Provenance.Core.Logic.Nav.Ground;
+
+/// <summary>What a polygon of the ground map is for (the search filters and prices by these).</summary>
+[Flags]
+public enum GroundFlags : ushort
+{
+    None = 0,
+    /// <summary>Walked on.</summary>
+    Walk = 1 << 0,
+    /// <summary>The top of water: swum across.</summary>
+    Swim = 1 << 1,
+    /// <summary>A flying mount can't set down here (kept for the flight map's landing spots; walking ignores it).</summary>
+    NoLanding = 1 << 2,
+}
+
+/// <summary>Takes one polygon of a tile: its corners in order round it (seen from above) and what it is for.</summary>
+public delegate void PolygonSink(ReadOnlySpan<Vector3> corners, GroundFlags flags);
+
+/// <summary>
+/// One finished tile of the ground map: the walkable polygons of a square of the zone with their detail meshes (the
+/// true height at any point), ready to be added to a <see cref="GroundMap"/> or saved. A tile with no walkable
+/// ground at all is still a tile: the map then knows that the square was built and holds nothing.
+/// </summary>
+public sealed class GroundTile
+{
+    /// <summary>"PGT" and a format number, at the start of a saved tile.</summary>
+    private const uint Magic = 0x31_54_47_50; // "PGT1"
+    private const ushort Format = 1;
+
+    internal GroundTile(TileCoord coord, ulong fingerprint, DtMeshData? data, int sourceTriangles)
+    {
+        Coord = coord;
+        Fingerprint = fingerprint;
+        Data = data;
+        SourceTriangles = sourceTriangles;
+    }
+
+    public TileCoord Coord { get; }
+
+    /// <summary>Of everything it was built from (<see cref="TileFingerprint"/>).</summary>
+    public ulong Fingerprint { get; }
+
+    /// <summary>Detour's tile, or null when the square holds no walkable ground.</summary>
+    internal DtMeshData? Data { get; }
+
+    /// <summary>The map this tile is part of now: a tile's links live in its data, so it can be in one map at a time.</summary>
+    internal object? Owner;
+
+    /// <summary>How many triangles of the zone went into it (0 for a loaded tile: the count is not saved).</summary>
+    public int SourceTriangles { get; }
+
+    public bool IsEmpty => Data == null;
+    public int PolygonCount => Data?.header.polyCount ?? 0;
+    public int VertexCount => Data?.header.vertCount ?? 0;
+    public int DetailTriangleCount => Data?.header.detailTriCount ?? 0;
+
+    /// <summary>Every polygon of the tile, corners as Detour stores them (heights to the nearest cell).</summary>
+    public void Polygons(PolygonSink sink)
+    {
+        if (Data == null) return;
+        Span<Vector3> corners = stackalloc Vector3[DtDetour.DT_VERTS_PER_POLYGON];
+        var v = Data.verts;
+        for (var p = 0; p < Data.header.polyCount; p++)
+        {
+            var poly = Data.polys[p];
+            if (poly.GetPolyType() != DtPolyTypes.DT_POLYTYPE_GROUND) continue;
+            for (var i = 0; i < poly.vertCount; i++)
+            {
+                var at = poly.verts[i] * 3;
+                corners[i] = new Vector3(v[at], v[at + 1], v[at + 2]);
+            }
+            sink(corners[..poly.vertCount], (GroundFlags)poly.flags);
+        }
+    }
+
+    /// <summary>Every triangle of the detail meshes: the surface as it truly lies, for pictures and checks.</summary>
+    public void DetailTriangles(PolygonSink sink)
+    {
+        if (Data == null) return;
+        Span<Vector3> tri = stackalloc Vector3[3];
+        for (var p = 0; p < Data.header.polyCount; p++)
+        {
+            var poly = Data.polys[p];
+            if (poly.GetPolyType() != DtPolyTypes.DT_POLYTYPE_GROUND) continue;
+            var detail = Data.detailMeshes[p];
+            for (var t = 0; t < detail.triCount; t++)
+            {
+                var at = (detail.triBase + t) * 4;
+                for (var k = 0; k < 3; k++)
+                {
+                    var index = Data.detailTris[at + k];
+                    if (index < poly.vertCount)
+                    {
+                        var vi = poly.verts[index] * 3;
+                        tri[k] = new Vector3(Data.verts[vi], Data.verts[vi + 1], Data.verts[vi + 2]);
+                    }
+                    else
+                    {
+                        var di = (detail.vertBase + index - poly.vertCount) * 3;
+                        tri[k] = new Vector3(Data.detailVerts[di], Data.detailVerts[di + 1], Data.detailVerts[di + 2]);
+                    }
+                }
+                sink(tri, (GroundFlags)poly.flags);
+            }
+        }
+    }
+
+    /// <summary>
+    /// The tile as bytes: a short header of our own (format, place, fingerprint) and Detour's tile data. The same tile
+    /// gives the same bytes on any PC. How a whole zone's tiles are kept together is the saved map's business.
+    /// </summary>
+    public byte[] ToBytes()
+    {
+        using var stream = new MemoryStream();
+        using (var writer = new BinaryWriter(stream, System.Text.Encoding.UTF8, leaveOpen: true))
+        {
+            writer.Write(Magic);
+            writer.Write(Format);
+            writer.Write(Coord.X);
+            writer.Write(Coord.Z);
+            writer.Write(Fingerprint);
+            writer.Write(Data != null);
+            if (Data != null) new DtMeshDataWriter().Write(writer, Data, RcByteOrder.LITTLE_ENDIAN, false);
+        }
+        return stream.ToArray();
+    }
+
+    /// <summary>A tile saved by <see cref="ToBytes"/>; throws <see cref="InvalidDataException"/> on anything else.</summary>
+    public static GroundTile FromBytes(byte[] bytes, GroundSettings settings)
+    {
+        const int head = 4 + 2 + 4 + 4 + 8 + 1;
+        if (bytes.Length < head || BinaryPrimitives.ReadUInt32LittleEndian(bytes) != Magic)
+            throw new InvalidDataException("Not a saved ground tile.");
+        if (BinaryPrimitives.ReadUInt16LittleEndian(bytes.AsSpan(4)) != Format)
+            throw new InvalidDataException("A ground tile saved in another format.");
+        var coord = new TileCoord(BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(6)), BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(10)));
+        var fingerprint = BinaryPrimitives.ReadUInt64LittleEndian(bytes.AsSpan(14));
+        DtMeshData? data = null;
+        if (bytes[22] != 0)
+        {
+            try
+            {
+                var buffer = new RcByteBuffer(bytes[head..]);
+                buffer.Order(RcByteOrder.LITTLE_ENDIAN);
+                data = new DtMeshDataReader().Read(buffer, settings.VertsPerPoly);
+            }
+            catch (Exception e) when (e is not InvalidDataException)
+            {
+                throw new InvalidDataException("A damaged ground tile: " + e.Message, e);
+            }
+            if (data.header.x != coord.X || data.header.y != coord.Z) throw new InvalidDataException("A ground tile whose data names another place.");
+        }
+        return new GroundTile(coord, fingerprint, data, 0);
+    }
+}

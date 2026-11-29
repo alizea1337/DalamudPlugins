@@ -1,0 +1,391 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Numerics;
+using System.Threading;
+using DotRecast.Core.Numerics;
+using DotRecast.Detour;
+
+namespace Provenance.Core.Logic.Nav.Ground;
+
+/// <summary>How well the tiles of a map join at their borders (<see cref="GroundMap.CheckBorders"/>).</summary>
+/// <param name="PortalEdges">Polygon edges on a tile border with a built tile that holds ground on the other side.</param>
+/// <param name="Joined">Of those, the edges joined to the neighbour along their whole length.</param>
+/// <param name="PartlyJoined">Joined along part of their length only.</param>
+/// <param name="Unjoined">Not joined at all.</param>
+/// <param name="GapLength">The length of border, in yalms, that is open on one side and not joined.</param>
+/// <param name="Gaps">The stretches of border that are not joined, for pictures.</param>
+public sealed record BorderCheck(int PortalEdges, int Joined, int PartlyJoined, int Unjoined, float GapLength, IReadOnlyList<(Vector3 A, Vector3 B)> Gaps);
+
+/// <summary>
+/// The ground map of a zone: the tiles built so far, joined into one mesh, and the questions asked of it (nearest
+/// walkable point, paths, straight walks, heights). Tiles are added and removed while the map is in use; every
+/// question takes a shared lock and every change an exclusive one (a <see cref="ReaderWriterLockSlim"/>), so many
+/// questions run at once and a change waits for them. Each question that runs gets its own Detour query object
+/// from a small pool (Detour's are not thread-safe).
+/// </summary>
+/// <remarks>
+/// The search is Detour's A*: a polygon costs its length (times <see cref="GroundSettings.SwimCost"/> on water) and
+/// the estimate to the goal is the straight distance (times 0.999), so the estimate never exceeds the true cost and
+/// the search heads straight for the goal instead of spreading out.
+/// </remarks>
+public sealed class GroundMap : IDisposable
+{
+    private const int MaxPathPolygons = 16384;
+    private const int MaxCorners = 4096;
+    private const int MaxRayPolygons = 1024;
+
+    // Detour's sides of a tile, as a polygon's border edge names them: 0 = +X, 2 = +Z, 4 = -X, 6 = -Z.
+    private static readonly int[] SideX = { 1, 1, 0, -1, -1, -1, 0, 1 };
+    private static readonly int[] SideZ = { 0, 1, 1, 1, 0, -1, -1, -1 };
+
+    private readonly DtNavMesh mesh = new();
+    private readonly ReaderWriterLockSlim gate = new(LockRecursionPolicy.NoRecursion);
+    private readonly Dictionary<TileCoord, (GroundTile Tile, long Ref)> tiles = new();
+    private readonly ConcurrentBag<Searcher> searchers = new();
+    private readonly DtQueryDefaultFilter filter;
+
+    /// <param name="maxTiles">How many tiles the map can hold at once (Detour sets room aside for each).</param>
+    public GroundMap(GroundSettings settings, int maxTiles = 1 << 14)
+    {
+        Settings = settings;
+        if (settings.SwimCost < 1) throw new ArgumentException("Swimming can't cost less than walking: the search would lose its way.", nameof(settings));
+        var init = new DtNavMeshParams { orig = RcVec3f.Zero, tileWidth = settings.TileSize, tileHeight = settings.TileSize, maxTiles = maxTiles, maxPolys = 1 << DtDetour.DT_POLY_BITS };
+        mesh.Init(init, settings.VertsPerPoly);
+        var costs = new float[DtDetour.DT_MAX_AREAS];
+        Array.Fill(costs, 1f);
+        costs[GroundTileBuilder.DetourWater] = settings.SwimCost;
+        filter = new DtQueryDefaultFilter((int)(GroundFlags.Walk | GroundFlags.Swim), 0, costs);
+    }
+
+    public GroundSettings Settings { get; }
+
+    /// <summary>How many tiles the map holds (empty ones too).</summary>
+    public int Count
+    {
+        get
+        {
+            gate.EnterReadLock();
+            try { return tiles.Count; }
+            finally { gate.ExitReadLock(); }
+        }
+    }
+
+    /// <summary>Whether the tile has been added (an empty one counts: it is known to hold no ground).</summary>
+    public bool Has(TileCoord tile)
+    {
+        gate.EnterReadLock();
+        try { return tiles.ContainsKey(tile); }
+        finally { gate.ExitReadLock(); }
+    }
+
+    /// <summary>The tiles the map holds, as they are now.</summary>
+    public List<TileCoord> Tiles()
+    {
+        gate.EnterReadLock();
+        try { return new List<TileCoord>(tiles.Keys); }
+        finally { gate.ExitReadLock(); }
+    }
+
+    /// <summary>The tile at a place, or null.</summary>
+    public GroundTile? Tile(TileCoord tile)
+    {
+        gate.EnterReadLock();
+        try { return tiles.TryGetValue(tile, out var at) ? at.Tile : null; }
+        finally { gate.ExitReadLock(); }
+    }
+
+    /// <summary>
+    /// Adds a tile, in place of any tile already at its place. A tile can be in one map at a time (Detour keeps the
+    /// links between polygons in the tile itself).
+    /// </summary>
+    public void Add(GroundTile tile)
+    {
+        gate.EnterWriteLock();
+        try
+        {
+            if (tile.Owner != null && !ReferenceEquals(tile.Owner, this)) throw new InvalidOperationException($"Tile {tile.Coord} is already part of another map.");
+            if (tiles.TryGetValue(tile.Coord, out var old))
+            {
+                if (ReferenceEquals(old.Tile, tile)) return;
+                RemoveLocked(tile.Coord, old);
+            }
+            long reference = 0;
+            if (tile.Data != null)
+            {
+                var status = mesh.AddTile(tile.Data, 0, 0, out reference);
+                if (status.Failed()) throw new InvalidOperationException($"Detour would not take tile {tile.Coord} (status {status.Value:X}).");
+            }
+            tiles[tile.Coord] = (tile, reference);
+            tile.Owner = this;
+        }
+        finally { gate.ExitWriteLock(); }
+    }
+
+    /// <summary>Takes a tile out; false when there was none.</summary>
+    public bool Remove(TileCoord tile)
+    {
+        gate.EnterWriteLock();
+        try
+        {
+            if (!tiles.TryGetValue(tile, out var old)) return false;
+            RemoveLocked(tile, old);
+            return true;
+        }
+        finally { gate.ExitWriteLock(); }
+    }
+
+    private void RemoveLocked(TileCoord coord, (GroundTile Tile, long Ref) old)
+    {
+        if (old.Ref != 0) mesh.RemoveTile(old.Ref);
+        old.Tile.Owner = null;
+        tiles.Remove(coord);
+    }
+
+    /// <summary>
+    /// The walkable point nearest <paramref name="point"/> within a box of the given half sizes, or null when there is
+    /// none (or the tiles there are not built).
+    /// </summary>
+    public Vector3? Nearest(Vector3 point, float halfXz, float halfY)
+    {
+        gate.EnterReadLock();
+        var s = Rent();
+        try { return Locate(s, point, halfXz, halfY, out _, out var at) ? at : null; }
+        finally
+        {
+            searchers.Add(s);
+            gate.ExitReadLock();
+        }
+    }
+
+    /// <summary>
+    /// The height of the ground at (x, z) on the polygon nearest <paramref name="nearY"/>, within
+    /// <paramref name="within"/> above or below it; null where there is no walkable ground there.
+    /// </summary>
+    public float? HeightAt(float x, float z, float nearY, float within = 4f)
+    {
+        gate.EnterReadLock();
+        var s = Rent();
+        try
+        {
+            var centre = new RcVec3f(x, nearY, z);
+            var status = s.Query.FindNearestPoly(centre, new RcVec3f(0.05f, within, 0.05f), filter, out var reference, out var at, out var over);
+            return status.Succeeded() && reference != 0 && over ? at.Y : null;
+        }
+        finally
+        {
+            searchers.Add(s);
+            gate.ExitReadLock();
+        }
+    }
+
+    /// <summary>
+    /// Whether one can walk in a straight line from <paramref name="a"/> to <paramref name="b"/> without leaving the
+    /// ground map (both are first put on the ground within a yalm across and a character's height up or down).
+    /// </summary>
+    public bool Walkable(Vector3 a, Vector3 b)
+    {
+        gate.EnterReadLock();
+        var s = Rent();
+        try
+        {
+            if (!Locate(s, a, 1f, Settings.AgentHeight, out var from, out var start)) return false;
+            if (!Locate(s, b, 1f, Settings.AgentHeight, out var to, out var end)) return false;
+            var status = s.Query.Raycast(from, Rc(start), Rc(end), filter, out var t, out _, s.Ray, out var count, MaxRayPolygons);
+            if (status.Failed() || t != float.MaxValue || count == 0) return false;
+            var last = s.Ray[count - 1];
+            if (last == to) return true;
+            // The ray ignores height: make sure it ended on the same floor as b, not on one above or below it.
+            return s.Query.GetPolyHeight(last, Rc(end), out var height).Succeeded() && MathF.Abs(height - end.Y) <= Settings.AgentClimb;
+        }
+        finally
+        {
+            searchers.Add(s);
+            gate.ExitReadLock();
+        }
+    }
+
+    /// <summary>
+    /// A path on the ground from <paramref name="from"/> to <paramref name="to"/>. Both are first put on the ground:
+    /// the nearest walkable point within <paramref name="reachXz"/> across and <paramref name="reachY"/> up or down.
+    /// The path ends at the goal's point on the ground when it is reached, and otherwise at the reachable point
+    /// nearest the goal, with <see cref="GroundPath.End"/> saying why.
+    /// </summary>
+    public GroundPath FindPath(Vector3 from, Vector3 to, float reachXz = 3f, float reachY = 5f)
+    {
+        gate.EnterReadLock();
+        var s = Rent();
+        try { return Search(s, from, to, reachXz, reachY); }
+        finally
+        {
+            searchers.Add(s);
+            gate.ExitReadLock();
+        }
+    }
+
+    private GroundPath Search(Searcher s, Vector3 from, Vector3 to, float reachXz, float reachY)
+    {
+        if (!Locate(s, from, reachXz, reachY, out var startRef, out var start))
+        {
+            var missing = MissingAround(from, reachXz);
+            return missing.Count > 0 ? new GroundPath(PathEnd.NeedsTiles, needed: missing) : new GroundPath(PathEnd.StartOffMesh);
+        }
+        if (!Locate(s, to, reachXz, reachY, out var goalRef, out var goal))
+        {
+            var missing = MissingAround(to, reachXz);
+            return missing.Count > 0 ? new GroundPath(PathEnd.NeedsTiles, needed: missing) : new GroundPath(PathEnd.GoalOffMesh);
+        }
+
+        var status = s.Query.FindPath(startRef, goalRef, Rc(start), Rc(goal), filter, s.Path, out var count, MaxPathPolygons);
+        if (status.Failed() || count == 0) return new GroundPath(PathEnd.Unreachable);
+        var reached = s.Path[count - 1] == goalRef;
+        var end = goal;
+        if (!reached && s.Query.ClosestPointOnPoly(s.Path[count - 1], Rc(goal), out var closest, out _).Succeeded()) end = V(closest);
+
+        var corners = Corners(s, start, end, count);
+        if (reached) return new GroundPath(PathEnd.Complete, corners, polygons: count);
+        var needed = MissingFromSearch(s, goal);
+        return new GroundPath(needed.Count > 0 ? PathEnd.NeedsTiles : PathEnd.Unreachable, corners, needed, count);
+    }
+
+    /// <summary>The corridor pulled tight into corners, each set on the true height of the ground (the detail mesh).</summary>
+    private List<Vector3> Corners(Searcher s, Vector3 start, Vector3 end, int count)
+    {
+        var corners = new List<Vector3>();
+        var status = s.Query.FindStraightPath(Rc(start), Rc(end), s.Path, count, s.Straight, out var n, MaxCorners, DtStraightPathOptions.DT_STRAIGHTPATH_AREA_CROSSINGS);
+        if (status.Failed()) return corners;
+        for (var i = 0; i < n; i++)
+        {
+            var corner = s.Straight[i];
+            var at = V(corner.pos);
+            var on = corner.refs != 0 ? corner.refs : s.Path[count - 1];
+            if (s.Query.GetPolyHeight(on, corner.pos, out var height).Succeeded()) at.Y = height;
+            corners.Add(at);
+        }
+        return corners;
+    }
+
+    /// <summary>
+    /// The tiles not built yet that the search came to the edge of: every border edge of a polygon it reached that
+    /// leads into a tile the map doesn't have. Ranked by the cost to that polygon plus the straight distance on to the
+    /// goal, the same order the search itself would have gone on in.
+    /// </summary>
+    private List<TileCoord> MissingFromSearch(Searcher s, Vector3 goal)
+    {
+        var best = new Dictionary<TileCoord, float>();
+        foreach (var node in s.Query.GetNodePool().AsEnumerable())
+        {
+            if (node.id == 0) continue;
+            mesh.GetTileAndPolyByRefUnsafe(node.id, out var tile, out var poly);
+            if (tile?.data?.header == null || poly == null) continue;
+            var score = node.cost + Vector3.Distance(V(node.pos), goal);
+            for (var j = 0; j < poly.vertCount; j++)
+            {
+                var nei = poly.neis[j];
+                if ((nei & DtDetour.DT_EXT_LINK) == 0) continue;
+                var side = nei & 0xff;
+                if (side > 7) continue;
+                var next = new TileCoord(tile.data.header.x + SideX[side], tile.data.header.y + SideZ[side]);
+                if (tiles.ContainsKey(next)) continue;
+                if (!best.TryGetValue(next, out var known) || score < known) best[next] = score;
+            }
+        }
+        var list = new List<TileCoord>(best.Keys);
+        list.Sort((p, q) => best[p].CompareTo(best[q]));
+        return list;
+    }
+
+    /// <summary>The tiles under a square round a point that are not built, nearest first.</summary>
+    private List<TileCoord> MissingAround(Vector3 point, float half)
+    {
+        var lo = Settings.TileOf(point.X - half, point.Z - half);
+        var hi = Settings.TileOf(point.X + half, point.Z + half);
+        var list = new List<TileCoord>();
+        for (var z = lo.Z; z <= hi.Z; z++)
+            for (var x = lo.X; x <= hi.X; x++)
+                if (!tiles.ContainsKey(new TileCoord(x, z))) list.Add(new TileCoord(x, z));
+        var mine = Settings.TileOf(point);
+        list.Sort((p, q) => (Math.Abs(p.X - mine.X) + Math.Abs(p.Z - mine.Z)).CompareTo(Math.Abs(q.X - mine.X) + Math.Abs(q.Z - mine.Z)));
+        return list;
+    }
+
+    private bool Locate(Searcher s, Vector3 point, float halfXz, float halfY, out long reference, out Vector3 at)
+    {
+        var status = s.Query.FindNearestPoly(Rc(point), new RcVec3f(halfXz, halfY, halfXz), filter, out reference, out var found, out _);
+        at = V(found);
+        return status.Succeeded() && reference != 0;
+    }
+
+    /// <summary>
+    /// Goes over every border edge between built tiles and says how much of it is joined: Recast builds each tile on
+    /// its own, and where the two sides disagree (a patch too small to keep on one side, heights a step apart) the
+    /// map has a gap along the border.
+    /// </summary>
+    public BorderCheck CheckBorders()
+    {
+        gate.EnterReadLock();
+        try
+        {
+            int portals = 0, joined = 0, partly = 0, unjoined = 0;
+            var gapLength = 0f;
+            var gaps = new List<(Vector3, Vector3)>();
+            Span<bool> covered = stackalloc bool[256];
+            foreach (var (coord, (tile, reference)) in tiles)
+            {
+                if (reference == 0) continue;
+                var detour = mesh.GetTileByRef(reference);
+                var data = detour.data;
+                for (var p = 0; p < data.header.polyCount; p++)
+                {
+                    var poly = data.polys[p];
+                    for (var j = 0; j < poly.vertCount; j++)
+                    {
+                        var nei = poly.neis[j];
+                        if ((nei & DtDetour.DT_EXT_LINK) == 0) continue;
+                        var side = nei & 0xff;
+                        if (side > 7) continue;
+                        var next = new TileCoord(coord.X + SideX[side], coord.Z + SideZ[side]);
+                        if (!tiles.TryGetValue(next, out var other) || other.Ref == 0) continue;
+                        portals++;
+                        covered.Clear();
+                        var any = false;
+                        for (var k = poly.firstLink; k != DtDetour.DT_NULL_LINK; k = detour.links[k].next)
+                        {
+                            var link = detour.links[k];
+                            if (link.edge != j) continue;
+                            any = true;
+                            for (int b = link.bmin; b <= link.bmax; b++) covered[b] = true;
+                        }
+                        var share = 0;
+                        foreach (var c in covered) if (c) share++;
+                        var a = Corner(data, poly.verts[j]);
+                        var bEnd = Corner(data, poly.verts[(j + 1) % poly.vertCount]);
+                        if (!any) { unjoined++; gapLength += Vector3.Distance(a, bEnd); gaps.Add((a, bEnd)); }
+                        else if (share < 250) { partly++; gapLength += Vector3.Distance(a, bEnd) * (1 - share / 256f); }
+                        else joined++;
+                    }
+                }
+            }
+            return new BorderCheck(portals, joined, partly, unjoined, gapLength, gaps);
+        }
+        finally { gate.ExitReadLock(); }
+    }
+
+    private static Vector3 Corner(DtMeshData data, int index) => new(data.verts[index * 3], data.verts[index * 3 + 1], data.verts[index * 3 + 2]);
+
+    private Searcher Rent() => searchers.TryTake(out var s) ? s : new Searcher(mesh);
+
+    private static RcVec3f Rc(Vector3 v) => new(v.X, v.Y, v.Z);
+    private static Vector3 V(RcVec3f v) => new(v.X, v.Y, v.Z);
+
+    public void Dispose() => gate.Dispose();
+
+    /// <summary>A Detour query object and its buffers: one question at a time uses it.</summary>
+    private sealed class Searcher(DtNavMesh mesh)
+    {
+        public readonly DtNavMeshQuery Query = new(mesh);
+        public readonly long[] Path = new long[MaxPathPolygons];
+        public readonly DtStraightPath[] Straight = new DtStraightPath[MaxCorners];
+        public readonly long[] Ray = new long[MaxRayPolygons];
+    }
+}
