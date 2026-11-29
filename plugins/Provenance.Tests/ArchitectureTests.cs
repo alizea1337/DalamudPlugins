@@ -27,7 +27,6 @@ public class ArchitectureTests
 
     // The knots are the ones of the restructuring brief; stage 4 (connection points) empties this list.
     private const string Knot4 = "4: the Plan page draws the Deliveries, Tribes and Cosmic sections itself";
-    private const string Knot5 = "5: the main window knows the order run and the loops";
     private const string Knot13 = "13: PlanPage is one class across two modules (PlanPage.Cosmic.cs sits in Orders)";
     private const string KnotGo = "not in the brief: a module's page names another module's page to go to it";
 
@@ -45,16 +44,6 @@ public class ArchitectureTests
         new("Modules/Orders/UI/PlanPage.Cosmic.cs", "Modules.Cosmic", Knot13, "the Cosmic plan section: its data, logic, settings and page"),
         new("Modules/Orders/UI/PlanPage.Cosmic.cs", "plugin.CosmicLoop", Knot13, "the section follows the loop while it's under way"),
         new("Modules/Orders/UI/PlanPage.Cosmic.cs", "plugin.CosmicPlanner", Knot13, "the section draws the Cosmic plan"),
-
-        // Knot 5
-        new("Core/UI/MainWindow.cs", "Modules.Orders", Knot5, "the compact strip of the order run: its phase, its Run page's buttons"),
-        new("Core/UI/MainWindow.cs", "plugin.Runs", Knot5, "the compact strip of the order run"),
-        new("Core/UI/MainWindow.cs", "Modules.Cosmic", Knot5, "CosmicCompact: the Cosmic page's buttons, the goal from its settings"),
-        new("Core/UI/MainWindow.cs", "plugin.CosmicLoop", Knot5, "CosmicCompact"),
-        new("Core/UI/MainWindow.cs", "Modules.Deliveries", Knot5, "DeliveryCompact: the Deliveries page's buttons, what's left this week"),
-        new("Core/UI/MainWindow.cs", "plugin.DeliveryLoop", Knot5, "DeliveryCompact"),
-        new("Core/UI/MainWindow.cs", "Modules.Tribes", Knot5, "TribeCompact: the Tribes page's buttons, the allowances left"),
-        new("Core/UI/MainWindow.cs", "plugin.TribeLoop", Knot5, "TribeCompact"),
 
         // Found by this check
         new("Modules/Cosmic/UI/CosmicPage.cs", "Modules.Orders", KnotGo, "\"See the plan\" opens the Plan page (Go<PlanPage>)"),

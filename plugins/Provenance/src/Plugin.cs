@@ -108,7 +108,7 @@ public sealed class Plugin : IDalamudPlugin
         Core.Game.Travel.Landings = () => Config.Landings;
         Main = new MainWindow(this, new NavGroup[]
         {
-            new(null, new Page[] { new BrowsePage(this), new PlanPage(this), new RunPage(this) }),
+            new(null, new Page[] { new BrowsePage(this), new PlanPage(this), Orders.RunPage }),
             new("Expeditions", new Page[]
             {
                 new CosmicPage(this),

@@ -1,5 +1,8 @@
+using System.Collections.Generic;
+using System.Numerics;
 using Provenance.Core.Logic.Diagnostics;
 using Provenance.Core.Logic.Run;
+using Provenance.Core.UI.Pages;
 
 namespace Provenance.Core;
 
@@ -22,6 +25,28 @@ internal interface IModule
 
     /// <summary>Its own part of the bug report. Null: it has none.</summary>
     IReportSection? ReportSection => null;
+
+    /// <summary>Its strip for the compact window. Null: it has none.</summary>
+    ICompactView? CompactView => null;
+}
+
+/// <summary>What the compact window shows: a dot in a colour, a headline with a detail beside it, and under them a progress bar (null: none) with its text.</summary>
+internal readonly record struct CompactState(Vector4 Dot, string Headline, string Detail, float? Fraction, string Progress);
+
+/// <summary>
+/// A module's strip for the compact window: what its activity is doing, how far along it is, and its buttons. The
+/// window shows one module's strip at a time and picks it from what each says about itself
+/// (<see cref="CompactStrip.Pick"/>).
+/// </summary>
+internal interface ICompactView
+{
+    /// <summary>Whether the strip is this one's to show right now.</summary>
+    CompactClaim Claim { get; }
+
+    CompactState State { get; }
+
+    /// <summary>The buttons at the bottom right, primary last.</summary>
+    IReadOnlyList<FooterAction> Actions { get; }
 }
 
 /// <summary>

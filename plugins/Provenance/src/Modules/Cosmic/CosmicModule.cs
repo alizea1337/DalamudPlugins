@@ -5,6 +5,7 @@ using Provenance.Core.Logic.Diagnostics;
 using Provenance.Core.Logic.Run;
 using Provenance.Modules.Cosmic.Data;
 using Provenance.Modules.Cosmic.Run;
+using Provenance.Modules.Cosmic.UI;
 
 namespace Provenance.Modules.Cosmic;
 
@@ -16,6 +17,7 @@ internal sealed class CosmicModule : IModule
         Planner = new CosmicPlanner(plugin);
         Loop = new CosmicRun(plugin, angler);
         ReportSection = new CosmicReport(plugin);
+        CompactView = new CosmicCompact(plugin);
     }
 
     /// <summary>The Cosmic Exploration plan: per ticked crafter, the missions it reliably golds.</summary>
@@ -32,4 +34,5 @@ internal sealed class CosmicModule : IModule
     public string Name => "Cosmic";
     public IActivity Activity => Loop;
     public IReportSection ReportSection { get; }
+    public ICompactView CompactView { get; }
 }

@@ -1,0 +1,58 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Dalamud.Interface;
+using Provenance.Core;
+using Provenance.Core.Logic.Run;
+using Provenance.Core.UI;
+using Provenance.Core.UI.Pages;
+using Provenance.Core.UI.Theme;
+
+namespace Provenance.Modules.Cosmic.UI;
+
+/// <summary>
+/// The compact strip for Cosmic Exploration. It shows while the loop is going, and with nothing else to show when it
+/// is set up: no order, and crafters ticked.
+/// </summary>
+internal sealed class CosmicCompact : ICompactView
+{
+    private readonly Plugin plugin;
+
+    public CosmicCompact(Plugin plugin) => this.plugin = plugin;
+
+    public CompactClaim Claim => new(plugin.CosmicLoop.Active, Holds: false, LastLoop: null,
+        SetUp: plugin.Config.Order.IsEmpty && plugin.Config.Cosmic.Classes.Any(c => c is >= 8 and <= 15));
+
+    public CompactState State
+    {
+        get
+        {
+            var loop = plugin.CosmicLoop;
+            var s = plugin.Config.Cosmic;
+            var credits = Game.Cosmic.Credits;
+            float? fraction = s.Goal == CosmicGoal.Cosmocredits && s.CreditsTarget > 0 ? Math.Clamp((float)credits / s.CreditsTarget, 0f, 1f) : null;
+            var goal = s.Goal == CosmicGoal.Cosmocredits ? $"{credits:N0} of {s.CreditsTarget:N0} Cosmocredits" : $"{credits:N0} Cosmocredits";
+            if (!loop.Active)
+                return new(Palette.TextFaint, "Cosmic Exploration", "not running", fraction, goal);
+            var detail = loop.Paused ? "paused" : loop.Pausing ? "pausing after this craft" : loop.Mission is { } m ? m.Label : loop.Status;
+            var parts = $"{loop.Missions} {(loop.Missions == 1 ? "mission" : "missions")}, +{loop.Earned:N0}";
+            return new(loop.Paused || loop.Pausing ? Palette.Warn : Palette.Accent, "Cosmic Exploration", detail, fraction, $"{goal}, {parts}");
+        }
+    }
+
+    public IReadOnlyList<FooterAction> Actions
+    {
+        get
+        {
+            var loop = plugin.CosmicLoop;
+            if (loop.Active) return CosmicPage.CosmicRunActions(loop).ToList();
+            return new List<FooterAction>
+            {
+                new("Start", Ui.Kind.Primary, FontAwesomeIcon.Play, () =>
+                {
+                    if (loop.Start() is { } why) Services.Chat.PrintError("[Provenance] Can't start Cosmic Exploration: " + why);
+                }, Tooltip: "Starts the Cosmic Exploration loop."),
+            };
+        }
+    }
+}

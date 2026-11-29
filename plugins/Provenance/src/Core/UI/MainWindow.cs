@@ -5,6 +5,7 @@ using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Dalamud.Interface.Windowing;
+using Provenance.Core.Logic.Run;
 using Provenance.Core.UI.Pages;
 using Provenance.Core.UI.Theme;
 
@@ -692,7 +693,6 @@ internal sealed class MainWindow : Window
     private void DrawCompact(Vector2 pos, Vector2 size, float s)
     {
         var dl = ImGui.GetWindowDrawList();
-        var runs = plugin.Runs;
         var pad = 18 * s;
         var x0 = pos.X + pad;
         var inner = size.X - pad * 2;
@@ -709,8 +709,9 @@ internal sealed class MainWindow : Window
         ImGui.SameLine(0, 2 * s);
         if (Ui.IconButton("##closec", FontAwesomeIcon.Times, "Close", size: 28)) IsOpen = false;
 
-        // What's happening
-        var (dot, headline, detail, fraction, progress) = CompactState();
+        // What's happening: the strip of the module whose turn it is.
+        if (CompactView() is not { } view) return;
+        var (dot, headline, detail, fraction, progress) = view.State;
         var y = pos.Y + 50 * s;
         dl.AddCircleFilled(new Vector2(x0 + 4 * s, y + ImGui.GetTextLineHeight() / 2), 4 * s, Palette.U32(dot));
         float hw;
@@ -749,12 +750,8 @@ internal sealed class MainWindow : Window
             using (Ui.F.Small.Push()) dl.AddText(new Vector2(x0, y), Palette.U32(Palette.TextMuted), progress);
         }
 
-        // Buttons: the same ones the Run page offers (the Cosmic loop's while that's what's going, or set up with no order).
-        var run = pages.OfType<Modules.Orders.UI.RunPage>().FirstOrDefault();
-        if (run == null) return;
-        var actions = TribeCompact ? TribeCompactActions()
-            : DeliveryCompact ? DeliveryCompactActions()
-            : CosmicCompact ? CosmicCompactActions() : run.Actions.ToList();
+        // Buttons: the ones the module's own page offers.
+        var actions = view.Actions;
         var bx = pos.X + size.X - pad;
         var by = pos.Y + size.Y - pad - 34 * s;
         for (var i = actions.Count - 1; i >= 0; i--)
@@ -767,141 +764,13 @@ internal sealed class MainWindow : Window
         }
     }
 
-    /// <summary>The compact strip shows the Cosmic loop: it's going, or it's set up, there's no order run or order, and it was run last (or nothing else was).</summary>
-    private bool CosmicCompact => plugin.CosmicLoop.Active
-        || !DeliveryCompact && !TribeCompact && plugin.Runs.Phase == Modules.Orders.Run.RunPhase.Idle && plugin.Config.Order.IsEmpty && plugin.Config.Cosmic.Classes.Any(c => c is >= 8 and <= 15);
-
-    /// <summary>The compact strip shows the custom deliveries: they're going, or they were run last and nothing else is going.</summary>
-    private bool DeliveryCompact => plugin.DeliveryLoop.Active
-        || !plugin.CosmicLoop.Active && !plugin.TribeLoop.Active && plugin.Runs.Phase == Modules.Orders.Run.RunPhase.Idle && plugin.Config.LastLoop == "deliveries";
-
-    /// <summary>The compact strip shows the allied society run: it's going, or it was run last and nothing else is going.</summary>
-    private bool TribeCompact => plugin.TribeLoop.Active
-        || !plugin.CosmicLoop.Active && !plugin.DeliveryLoop.Active && plugin.Runs.Phase == Modules.Orders.Run.RunPhase.Idle && plugin.Config.LastLoop == "tribes";
-
-    private List<Pages.FooterAction> CosmicCompactActions()
+    /// <summary>The module's strip that shows now: the one under way, else the one that still has something to show (<see cref="CompactStrip.Pick"/>).</summary>
+    private ICompactView? CompactView()
     {
-        var loop = plugin.CosmicLoop;
-        if (loop.Active) return Modules.Cosmic.UI.CosmicPage.CosmicRunActions(loop).ToList();
-        return new List<Pages.FooterAction>
-        {
-            new("Start", Ui.Kind.Primary, FontAwesomeIcon.Play, () =>
-            {
-                if (loop.Start() is { } why) Services.Chat.PrintError("[Provenance] Can't start Cosmic Exploration: " + why);
-            }, Tooltip: "Starts the Cosmic Exploration loop."),
-        };
+        var views = plugin.Context.CompactViews;
+        var pick = CompactStrip.Pick(views.Select(v => v.Claim).ToList(), plugin.Config.LastLoop);
+        return pick < 0 ? null : views[pick];
     }
-
-    private (Vector4 Dot, string Headline, string Detail, float? Fraction, string Progress) CosmicCompactState()
-    {
-        var loop = plugin.CosmicLoop;
-        var s = plugin.Config.Cosmic;
-        var credits = Modules.Cosmic.Game.Cosmic.Credits;
-        float? fraction = s.Goal == Modules.Cosmic.CosmicGoal.Cosmocredits && s.CreditsTarget > 0 ? Math.Clamp((float)credits / s.CreditsTarget, 0f, 1f) : null;
-        var goal = s.Goal == Modules.Cosmic.CosmicGoal.Cosmocredits ? $"{credits:N0} of {s.CreditsTarget:N0} Cosmocredits" : $"{credits:N0} Cosmocredits";
-        if (!loop.Active)
-            return (Palette.TextFaint, "Cosmic Exploration", "not running", fraction, goal);
-        var detail = loop.Paused ? "paused" : loop.Pausing ? "pausing after this craft" : loop.Mission is { } m ? m.Label : loop.Status;
-        var parts = $"{loop.Missions} {(loop.Missions == 1 ? "mission" : "missions")}, +{loop.Earned:N0}";
-        return (loop.Paused || loop.Pausing ? Palette.Warn : Palette.Accent, "Cosmic Exploration", detail, fraction, $"{goal}, {parts}");
-    }
-
-    private List<Pages.FooterAction> DeliveryCompactActions()
-    {
-        var loop = plugin.DeliveryLoop;
-        if (loop.Active) return Modules.Deliveries.UI.DeliveriesPage.DeliveryRunActions(loop).ToList();
-        return new List<Pages.FooterAction>
-        {
-            new("Start", Ui.Kind.Primary, FontAwesomeIcon.Play, () =>
-            {
-                if (loop.Start() is { } why) Services.Chat.PrintError("[Provenance] Can't start the custom deliveries: " + why);
-            }, Tooltip: "Starts the custom deliveries."),
-        };
-    }
-
-    /// <summary>The compact strip for the custom deliveries.</summary>
-    private (Vector4 Dot, string Headline, string Detail, float? Fraction, string Progress) DeliveryCompactState()
-    {
-        var loop = plugin.DeliveryLoop;
-        if (!loop.Active)
-            return (Palette.TextFaint, "Custom Deliveries", "not running", null, $"{Modules.Deliveries.Game.Deliveries.Remaining} of {Modules.Deliveries.Game.Deliveries.WeeklyAllowance} left this week");
-        var detail = loop.Paused ? "paused" : loop.Pausing ? "pausing after this craft" : loop.Visiting is { } c ? c.Name : loop.Status;
-        float? fraction = loop.Planned > 0 ? Math.Clamp(loop.DeliveredThisRound / (float)loop.Planned, 0f, 1f) : null;
-        return (loop.Paused || loop.Pausing ? Palette.Warn : Palette.Accent, "Custom Deliveries", detail, fraction,
-            $"{loop.Delivered} delivered, {Modules.Deliveries.Game.Deliveries.Remaining} left this week");
-    }
-
-    private List<Pages.FooterAction> TribeCompactActions()
-    {
-        var loop = plugin.TribeLoop;
-        if (loop.Active) return Modules.Tribes.UI.TribesPage.TribeRunActions(loop).ToList();
-        return new List<Pages.FooterAction>
-        {
-            new("Start", Ui.Kind.Primary, FontAwesomeIcon.Play, () =>
-            {
-                if (loop.Start() is { } why) Services.Chat.PrintError("[Provenance] Can't start the allied society run: " + why);
-            }, Tooltip: "Accepts today's planned dailies at each society and does them."),
-        };
-    }
-
-    /// <summary>The compact strip for the allied society run: the society visited (or that it waits for you), and the dailies done.</summary>
-    private (Vector4 Dot, string Headline, string Detail, float? Fraction, string Progress) TribeCompactState()
-    {
-        var loop = plugin.TribeLoop;
-        var left = $"{Modules.Tribes.Game.Tribes.AllowancesLeft} of {Modules.Tribes.Game.Tribes.DailyAllowance} allowances left today";
-        if (!loop.Active)
-            return (Palette.TextFaint, "Tribes", "not running", null, Modules.Tribes.Game.Tribes.Ready ? left : "");
-        var detail = loop.Waiting != null ? loop.WaitingForCutscene ? "paused for a cutscene" : "waiting for you"
-            : loop.Paused ? "paused" : loop.Pausing ? "pausing after this craft or node" : loop.Visiting is { } t ? t.Name : loop.Status;
-        var total = loop.Completed + loop.Plan.Count;
-        float? fraction = total > 0 ? Math.Clamp(loop.Completed / (float)total, 0f, 1f) : null;
-        return (loop.Paused || loop.Pausing ? Palette.Warn : Palette.Accent, "Tribes", detail, fraction,
-            $"{loop.Completed} of {total} {(total == 1 ? "daily" : "dailies")} done, {left}");
-    }
-
-    private (Vector4 Dot, string Headline, string Detail, float? Fraction, string Progress) CompactState()
-    {
-        if (TribeCompact) return TribeCompactState();
-        if (DeliveryCompact) return DeliveryCompactState();
-        if (CosmicCompact) return CosmicCompactState();
-        var runs = plugin.Runs;
-        var catalog = plugin.Plans.Catalog;
-        var plan = plugin.Plans.Plan;
-        if (runs.Phase == Modules.Orders.Run.RunPhase.Idle)
-        {
-            var order = plugin.Config.Order;
-            return (Palette.TextFaint, "Not running", order.IsEmpty ? "the order is empty" : order.Name,
-                null, order.IsEmpty ? "" : plan.Missing.Count > 0 ? $"{plan.Missing.Count} items to get yourself first"
-                    : $"{plan.CraftSteps.Sum(l => l.Crafts)} crafts planned, " + Logic.Estimating.Estimator.Describe(plugin.Plans.Estimate.Total));
-        }
-
-        var dot = runs.Phase switch
-        {
-            Modules.Orders.Run.RunPhase.Running => Palette.Accent,
-            Modules.Orders.Run.RunPhase.Pausing or Modules.Orders.Run.RunPhase.Paused or Modules.Orders.Run.RunPhase.Stopping => Palette.Warn,
-            Modules.Orders.Run.RunPhase.Finished => Palette.Accent,
-            _ => Palette.Danger,
-        };
-        if (runs.Crafting && runs.Crafter.CraftsTotal > 0)
-        {
-            var c = runs.Crafter;
-            var detail = c.Current is { } cur && catalog != null
-                ? $"{catalog.ItemName(cur.Recipe.ItemId)}, craft {Math.Min(c.DoneThisRecipe + 1, cur.Crafts)} of {cur.Crafts}" + (c.CurrentAction.Length > 0 ? ", " + c.CurrentAction : "")
-                : runs.Detail;
-            return (dot, runs.Headline, detail, c.CraftsDone / (float)c.CraftsTotal, $"{c.CraftsDone} of {c.CraftsTotal} crafts" + TimeLeftText());
-        }
-        var targets = runs.Targets;
-        if (targets.Count > 0)
-        {
-            // Kinds of materials done: "2 of 3 gathered", "1 of 2 caught", "3 of 5 gathered or caught".
-            var got = targets.Count(t => runs.Left(t) == 0);
-            return (dot, runs.Headline, runs.Detail, got / (float)targets.Count, $"{got} of {targets.Count} {Modules.Orders.Run.RunEngine.GotWord(targets)}" + TimeLeftText());
-        }
-        return (dot, runs.Headline, runs.Detail, null, "");
-    }
-
-    private string TimeLeftText()
-        => plugin.Runs.TimeLeft() is { } left && left > TimeSpan.Zero ? ", " + Logic.Estimating.Estimator.Describe(left).Replace("about ", "") + " left" : "";
 
     /// <summary>The action bar under the page: its status on the left, its buttons on the right. They fade in with the page.</summary>
     private static void DrawFooter(Page page, Vector2 pos, Vector2 size, float s, float alpha)
