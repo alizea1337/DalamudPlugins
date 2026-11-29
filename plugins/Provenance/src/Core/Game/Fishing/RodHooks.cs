@@ -46,8 +46,8 @@ internal sealed unsafe class RodHooks : IDisposable
     /// <summary>The fishing handler played an animation: a bite's tug, or <see cref="Tug.Unknown"/> for any other.</summary>
     public event Action<Tug>? Animation;
 
-    /// <summary>A fish landed: base item id, how many, collectable, large, moochable.</summary>
-    public event Action<uint, int, bool, bool, bool>? Landed;
+    /// <summary>A fish landed: base item id, how many, collectable, large, moochable, size (the game's own unit, ilms), stars.</summary>
+    public event Action<uint, int, bool, bool, bool, int, int>? Landed;
 
     /// <summary>Creates and enables the hooks once. False (with <see cref="Failure"/>) when one can't be found.</summary>
     public bool Ensure()
@@ -157,7 +157,7 @@ internal sealed unsafe class RodHooks : IDisposable
         try
         {
             var (id, collectable) = BaseId(itemId);
-            if (id != 0) Landed?.Invoke(id, amount, collectable, isLarge, isMoochable);
+            if (id != 0) Landed?.Invoke(id, amount, collectable, isLarge, isMoochable, size, stars);
         }
         catch (Exception e)
         {

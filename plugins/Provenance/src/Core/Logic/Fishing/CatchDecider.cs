@@ -23,7 +23,8 @@ public enum RodPhase
 }
 
 /// <summary>Why a session ends (the runtime maps it to its signal).</summary>
-public enum CatchEnd { None, Done, Wary, Amiss, NoBait, CantCast, WindowClosed, Stopped }
+/// <remarks><see cref="NoTargets"/>: a mission plan's fish all stopped counting (every kind caught on a variety mission) while more are wanted.</remarks>
+public enum CatchEnd { None, Done, Wary, Amiss, NoBait, CantCast, WindowClosed, Stopped, NoTargets }
 
 /// <summary>What a <see cref="RodMove"/> does.</summary>
 public enum RodMoveKind
@@ -114,8 +115,13 @@ public sealed record RodSnapshot
     public Func<uint, bool> Ready { get; init; } = _ => false;
     /// <summary>Seconds until the action's recast is over (0 when it isn't recasting).</summary>
     public Func<uint, double> Cooldown { get; init; } = _ => 0;
-    /// <summary>How many more of the target the order wants.</summary>
+    /// <summary>How many more of the target the order wants (a mission plan: how many more fish the mission counts).</summary>
     public int Left { get; init; }
+    /// <summary>
+    /// Mission plans: whether a fish still counts for the mission (a variety mission's kinds already caught don't; nor
+    /// do named fish caught as often as asked for). Not read outside mission plans.
+    /// </summary>
+    public Func<uint, bool> Counts { get; init; } = _ => true;
     /// <summary>Predator catches toward the next Fisher's Intuition, by fish.</summary>
     public IReadOnlyDictionary<uint, int> Progress { get; init; } = new Dictionary<uint, int>();
     /// <summary>The target's window (<see cref="CatchPlan.Window"/>: its own, narrowed by its mooch chain's).</summary>
@@ -174,7 +180,21 @@ public static class CatchDecider
     {
         if (s.LetGo) return RodMove.RestNow(s.Ending);
         if (s.Cast is not { } cast || Match(plan, s, cast) is not { } rule) return RodMove.RestBite();
+        if (plan.Mission is { } mission && MissionHook(mission, rule, cast, s) is var lent and not 0) return new RodMove(RodMoveKind.Hook, lent, rule.FishId);
         return new RodMove(RodMoveKind.Hook, HooksetFor(rule.HookSet, s), rule.FishId);
+    }
+
+    /// <summary>
+    /// The mission action that hooks a bite of a counting fish, or 0: Stellar Hookset whenever it's ready (it raises the
+    /// fish's rating and negates Inefficient Hooking), else Multihook while it has charges and the cast isn't a mooch
+    /// (it can't take one). A chain link hooked on the way isn't worth either.
+    /// </summary>
+    public static uint MissionHook(MissionCatch mission, HookRule rule, RodCast cast, RodSnapshot s)
+    {
+        if (rule.Role != CatchRole.Target) return 0;
+        if (mission.StellarHookset && s.Ready(FishingIds.StellarHookset)) return FishingIds.StellarHookset;
+        if (mission.Multihook && !cast.Context.Mooch && s.Ready(FishingIds.Multihook)) return FishingIds.Multihook;
+        return 0;
     }
 
     /// <summary>The wanted rule a bite matches (the first, most important one), or null.</summary>
@@ -220,6 +240,8 @@ public static class CatchDecider
     /// </summary>
     public static bool Wanted(CatchPlan plan, HookRule rule, RodSnapshot s)
     {
+        // A mission's fish: while the mission wants more and the fish the rule is for still counts.
+        if (plan.Mission != null) return s.Left > 0 && (rule.RouteFish == 0 || s.Counts(rule.RouteFish));
         if (rule.Route == 0)
         {
             if (s.Left <= 0) return false;
@@ -300,7 +322,12 @@ public static class CatchDecider
         // Like AutoHook, act between casts only once Cast is usable: the catch animation is over.
         if (!s.Ready(FishingIds.Cast)) return RodMove.Idle(RodWait.Action, FishingIds.Cast);
         // Fish come in as normal items: keep the Collect toggle off (should it stick, the collectable prompt is accepted).
-        if (s.Has(FishingIds.CollectStatus) && s.Ready(FishingIds.Collect)) return RodMove.Use(FishingIds.Collect);
+        // A mission scoring collectables wants it on instead.
+        if (plan.Mission is { KeepCollectables: true })
+        {
+            if (!s.Has(FishingIds.CollectStatus) && s.Ready(FishingIds.Collect)) return RodMove.Use(FishingIds.Collect);
+        }
+        else if (s.Has(FishingIds.CollectStatus) && s.Ready(FishingIds.Collect)) return RodMove.Use(FishingIds.Collect);
 
         // Mooch the fish just landed when it leads on to a wanted fish (Mooch, else Mooch II for an average-sized one).
         if (MoochFor(s, step) is { } mooch)
@@ -343,6 +370,7 @@ public static class CatchDecider
     /// </summary>
     public static Step StepNow(CatchPlan plan, RodSnapshot s)
     {
+        if (plan.Mission != null) return MissionStep(plan, s);
         var none = Array.Empty<CatchRoute>();
         var w = s.Window;
         if (!w.Open && (s.WindowSeenOpen || w.OpensIn is not { } opensIn || opensIn > plan.EarlyLimit))
@@ -376,6 +404,21 @@ public static class CatchDecider
         return new Step(null, none, RodWait.Predator, CatchEnd.None, next.Fish.ItemId);
     }
 
+    /// <summary>
+    /// A mission plan's route to cast for: every route whose fish still counts is wanted (its chain fish are worth
+    /// mooching); the cast goes for the one whose bait is on the line, else one whose bait is in the bags, in the
+    /// mission's order. With no fish counting any more, the session ends (<see cref="CatchEnd.NoTargets"/>).
+    /// </summary>
+    public static Step MissionStep(CatchPlan plan, RodSnapshot s)
+    {
+        var wanted = plan.TargetRoutes.Where(r => r.Fish.ItemId == 0 || s.Counts(r.Fish.ItemId)).ToList();
+        if (wanted.Count == 0) return new Step(null, Array.Empty<CatchRoute>(), RodWait.None, CatchEnd.NoTargets);
+        var route = wanted
+            .OrderBy(r => Tackle(r, s) is var bait && bait != 0 && bait == s.Bait ? 0 : Tackle(r, s) != 0 ? 1 : 2)
+            .First();
+        return new Step(route, wanted, RodWait.None, CatchEnd.None);
+    }
+
     /// <summary>The wanted route the fish just landed is a chain link of, and the fish mooching it hooks.</summary>
     public static (CatchRoute Route, FishInfo Next)? MoochFor(RodSnapshot s, Step step)
     {
@@ -399,9 +442,19 @@ public static class CatchDecider
         if (plan.Buffs.IdenticalCastPredators && route.Index > 0
             && step.Wanted.Any(p => p.Index > 0 && p.Fish.ItemId == last && !p.Mooches && s.Caught(last) == p.Count - 1))
             return RodMove.Use(FishingIds.IdenticalCast, last);
-        if (plan.Buffs.IdenticalCastTarget && route.Index == 0 && last == plan.Target.ItemId && s.Left >= 1)
+        if (plan.Buffs.IdenticalCastTarget && route.Index == 0 && IdenticalTarget(plan, s, last) && s.Left >= 1)
             return RodMove.Use(FishingIds.IdenticalCast, last);
         return null;
+    }
+
+    /// <summary>
+    /// The fish just landed is a target worth Identical Cast: the order's fish; on a mission, a fish that still counts
+    /// and comes straight from tackle (not a big fish, which it has no effect on).
+    /// </summary>
+    private static bool IdenticalTarget(CatchPlan plan, RodSnapshot s, uint last)
+    {
+        if (plan.Mission == null) return last == plan.Target.ItemId;
+        return last != 0 && plan.TargetRouteOf(last) is { Mooches: false, Fish.Big: false } && s.Counts(last);
     }
 
     /// <summary>Thaliak's Favor when its 150 GP fit (and the Angler's Art isn't kept for Makeshift Bait), else a cordial.</summary>
@@ -431,6 +484,14 @@ public static class CatchDecider
         var reserve = Reserve(route, plan, s);
         var fortune = s.Has(FishingIds.AnglersFortune) || s.Has(FishingIds.MakeshiftBaitStatus) || s.Has(FishingIds.PrizeCatchStatus);
         var keep = 0;
+        // A mission scoring size wants large fish from tackle casts too: Patience II or Patience, keeping the hookset's GP.
+        if (!route.Mooches && plan.Buffs.PatienceOnTackle && !fortune)
+            foreach (var (action, cost) in LargeFishOptions(plan, route))
+            {
+                if (action == FishingIds.PrizeCatch) continue;
+                if (s.Gp >= cost + reserve && s.Ready(action)) return RodMove.Use(action);
+                keep = keep == 0 ? cost : Math.Min(keep, cost);
+            }
         if (route.Mooches && !fortune)
         {
             if (plan.Buffs.MakeshiftBait && s.Stacks(FishingIds.AnglersArt) >= FishingIds.MakeshiftBaitArt && s.Ready(FishingIds.MakeshiftBait))
@@ -464,7 +525,7 @@ public static class CatchDecider
         => HooksetReserve(route, plan, s) + (CatchPlanner.LureOf(route.First) != LureKind.None ? FishingIds.LureGp(0) + FishingIds.LureGp(1) + FishingIds.LureGp(2) : 0);
 
     private static int HooksetReserve(CatchRoute route, CatchPlan plan, RodSnapshot s)
-        => route.NeedsHookset && (s.Has(FishingIds.AnglersFortune) || route.Mooches && plan.Buffs.Patience.Count > 0) ? FishingIds.HooksetGp : 0;
+        => route.NeedsHookset && (s.Has(FishingIds.AnglersFortune) || (route.Mooches || plan.Buffs.PatienceOnTackle) && plan.Buffs.Patience.Count > 0) ? FishingIds.HooksetGp : 0;
 
     /// <summary>
     /// The route's own tackle when in the bags; for a predator, else the fallback bait when in the bags

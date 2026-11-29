@@ -27,6 +27,8 @@ internal enum AnglerSignal
     CantCast,
     /// <summary>The target's time or weather window closed before enough were caught.</summary>
     WindowClosed,
+    /// <summary>Mission mode: no fish the mission names counts any more, yet it wants more (every kind of a variety mission caught).</summary>
+    NoTargets,
     /// <summary>Stopped on request (<see cref="Angler.RequestStop"/> or <see cref="Angler.Stop"/>).</summary>
     Stopped,
 }
@@ -35,7 +37,9 @@ internal enum AnglerSignal
 /// <param name="ItemId">The fish's item id (collectables already mapped back from their +500,000 id).</param>
 /// <param name="Amount">How many came in (Double and Triple Hook land several).</param>
 /// <param name="Moochable">The game offers Mooch with it.</param>
-internal readonly record struct FishCatch(uint ItemId, int Amount, bool Collectable, bool Large, bool Moochable);
+/// <param name="Size">Its size as the catch window shows it (ilms; the game's raw value), 0 when the game gave none.</param>
+/// <param name="Stars">The catch's stars as the game reports them (0 when none).</param>
+internal readonly record struct FishCatch(uint ItemId, int Amount, bool Collectable, bool Large, bool Moochable, int Size = 0, int Stars = 0);
 
 /// <summary>A fishing session at the stand the player is on: catch <see cref="Target"/> until <see cref="Left"/> is 0.</summary>
 /// <param name="Target">The fish the run wants. Its mooch chain and the fish needed for Fisher's Intuition are caught along the way.</param>
@@ -67,6 +71,33 @@ internal sealed record AnglerJob(
     /// none. The target's own tackle is always <see cref="Bait"/>: running out of it ends the session as NoBait.
     /// </summary>
     public uint FallbackBait { get; init; } = FishAccess.VersatileLure;
+
+    /// <summary>
+    /// Mission mode: a stellar mission's own fishing (a set of fish, how they count, what the mission lends), planned by
+    /// <see cref="MissionPlanner"/>; <see cref="Target"/> and <see cref="Bait"/> are then only the first fish's, for the
+    /// log. Null (the default): one fish, exactly as the order run fishes.
+    /// </summary>
+    public MissionCatch? Mission { get; init; }
+
+    /// <summary>Mission mode: whether a fish still counts (the caller keeps what was caught across sessions); every fish when null.</summary>
+    public Func<uint, bool>? Counts { get; init; }
+
+    /// <summary>
+    /// A mission-mode job: <paramref name="left"/> is how many more fish the mission counts, <paramref name="counts"/>
+    /// whether a fish still counts. No fallback bait: the mission's own runs out or it doesn't.
+    /// </summary>
+    public static AnglerJob ForMission(MissionCatch mission, FishingSpotInfo spot, Func<uint, FishInfo?> fishData, Func<int> left,
+        Func<uint, bool> counts, bool useBuffs, bool useCordials, IReadOnlyList<FishInfo>? spotFish = null)
+    {
+        var first = mission.Targets.Count > 0 ? mission.Targets[0] : new MissionTargetFish(MissionCatch.AnyFishInfo(mission.Bait), mission.Bait);
+        return new AnglerJob(first.Fish, spot, Array.Empty<(uint, int)>(), first.Bait, fishData, left, useBuffs, useCordials)
+        {
+            Mission = mission,
+            Counts = counts,
+            SpotFish = spotFish ?? Array.Empty<FishInfo>(),
+            FallbackBait = 0,
+        };
+    }
 }
 
 /// <summary>
@@ -210,21 +241,30 @@ internal sealed unsafe class Angler : IDisposable
         }
 
         var me = Services.Objects.LocalPlayer;
-        var request = new CatchRequest(job.Target, job.Bait, job.SpotFish, job.FishData, LearnedActions(GameState.JobLevel(FishAccess.Fisher)),
-            (int)(me?.MaxGp ?? 0), job.WeatherTable, job.UseBuffs, job.UseCordials);
-        plan = CatchPlanner.Plan(request);
+        var learned = LearnedActions(GameState.JobLevel(FishAccess.Fisher));
+        plan = job.Mission is { } mission
+            ? MissionPlanner.Plan(new MissionRequest(mission, job.SpotFish, job.FishData, learned, (int)(me?.MaxGp ?? 0), job.UseBuffs, job.UseCordials))
+            : CatchPlanner.Plan(new CatchRequest(job.Target, job.Bait, job.SpotFish, job.FishData, learned, (int)(me?.MaxGp ?? 0), job.WeatherTable,
+                job.UseBuffs, job.UseCordials));
         if (plan.Problem is { } problem)
         {
             Failure = Describe(problem, job);
             Status = Failure;
-            Services.Log.Warning($"[Angler] No plan for {Name(job.Target.ItemId)}: {Failure}");
+            Services.Log.Warning($"[Angler] No plan for {TargetName()}: {Failure}");
             return;
         }
         messages.WatchLureFish(plan.Routes.SelectMany(r => r.Chain.Append(r.Fish)).Where(f => CatchPlanner.LureOf(f) != LureKind.None).Select(f => f.ItemId));
         territory = Services.ClientState.TerritoryType;
         hadIntuition = HasStatus(FishingIds.IntuitionStatus);
         Active = true;
-        Status = $"Fishing for {Name(job.Target.ItemId)}";
+        Status = $"Fishing for {TargetName()}";
+        if (plan.Mission is { } m)
+        {
+            Services.Log.Information($"[Angler] Mission fishing at {job.Spot.Name} ({job.Spot.Id}): {m.Describe()}; routes "
+                + $"[{string.Join(", ", plan.TargetRoutes.Select(r => $"{r.Fish.ItemId} on {r.Bait}{(r.Mooches ? $" via {string.Join(">", r.Chain.Select(c => c.ItemId))}" : "")}"))}], "
+                + $"patience on tackle {plan.Buffs.PatienceOnTackle}, GP target {plan.Buffs.GpTarget}");
+            return;
+        }
         Services.Log.Information($"[Angler] Fishing for {Name(job.Target.ItemId)} at {job.Spot.Name} ({job.Spot.Id}) with {Name(plan.TargetRoute.Bait)}: "
             + $"chain [{string.Join(", ", plan.TargetRoute.Chain.Select(f => f.ItemId))}], predators [{string.Join(", ", plan.Predators.Select(p => $"{p.Fish.ItemId}x{p.Count}"))}], "
             + $"chain windows [{string.Join(", ", plan.Window.Links.Select(f => f.ItemId))}], predator windows [{string.Join(", ", plan.PredatorWindows.Keys)}], "
@@ -493,9 +533,10 @@ internal sealed unsafe class Angler : IDisposable
             Statuses = RodGame.Statuses(),
             Gp = (int)me.CurrentGp,
             MaxGp = (int)me.MaxGp,
-            Ready = RodGame.Ready,
+            Ready = ActionReady,
             Cooldown = RodGame.Cooldown,
             Left = Math.Max(0, job.Left()),
+            Counts = job.Counts ?? (_ => true),
             Progress = new Dictionary<uint, int>(progress),
             Window = window,
             WindowSeenOpen = windowSeenOpen,
@@ -585,7 +626,7 @@ internal sealed unsafe class Angler : IDisposable
             case RodMoveKind.Hook:
                 var hookAt = now + TimeSpan.FromMilliseconds(rng.Next(HookDelayMin, HookDelayMax));
                 scheduled = (move, hookAt > lockUntil ? hookAt : lockUntil, now + BiteRetry);
-                Status = $"Hooking {Name(move.Fish)}";
+                Status = move.Fish != 0 ? $"Hooking {Name(move.Fish)}" : "Hooking";
                 Services.Log.Debug($"[Angler] {s.Tug} bite at {s.SinceCast:0.0} s: {FishAccess.ActionName(move.Id)} for {Name(move.Fish)}");
                 return;
             case RodMoveKind.Rest when move.AfterBite:
@@ -626,12 +667,12 @@ internal sealed unsafe class Angler : IDisposable
                 return;
             }
         }
-        var target = Name(plan!.Target.ItemId);
+        var target = TargetName();
         Status = move.Wait switch
         {
             RodWait.Window when s.Intuition => $"Holding Fisher's Intuition until {target} bites ({Until(s.Window.OpensIn)})",
             // The last catch for Fisher's Intuition waits until the intuition would last into the window.
-            RodWait.Window when move.Fish != 0 && move.Fish != plan.Target.ItemId => $"Holding back the last {Name(move.Fish)} for Fisher's Intuition: {target} bites {Until(s.Window.OpensIn)}",
+            RodWait.Window when move.Fish != 0 && move.Fish != plan!.Target.ItemId => $"Holding back the last {Name(move.Fish)} for Fisher's Intuition: {target} bites {Until(s.Window.OpensIn)}",
             RodWait.Window => $"Waiting for {target} to bite ({Until(s.Window.OpensIn)})",
             RodWait.Predator => $"Waiting for {Name(move.Fish)} to bite ({Until(s.PredatorWindow(move.Fish).OpensIn)}), caught first for Fisher's Intuition",
             RodWait.Intuition => "Waiting for Fisher's Intuition",
@@ -671,9 +712,13 @@ internal sealed unsafe class Angler : IDisposable
         if (move.Kind == RodMoveKind.Hook)
         {
             if (phase != RodPhase.Bite) return;
-            // The hookset may have become unusable meanwhile (GP, Patience ran out): plain Hook then.
-            var id = RodGame.Ready(move.Id) ? move.Id : FishingIds.Hook;
-            if (RodGame.Ready(id) && RodGame.Use(id)) return;
+            // The hookset (or the mission's action) may have become unusable meanwhile (GP, Patience ran out): plain Hook then.
+            var id = ActionReady(move.Id) ? move.Id : FishingIds.Hook;
+            if (ActionReady(id) && UseAction(id))
+            {
+                if (FishingIds.IsDutyAction(id)) Services.Log.Debug($"[Angler] Hooked with {FishAccess.ActionName(id)} ({DutyActions.Describe()})");
+                return;
+            }
         }
         else
         {
@@ -738,15 +783,15 @@ internal sealed unsafe class Angler : IDisposable
         if (seen != Tug.Unknown) tug = seen;
     }
 
-    private void OnLanded(uint itemId, int amount, bool collectable, bool large, bool moochable)
+    private void OnLanded(uint itemId, int amount, bool collectable, bool large, bool moochable, int size, int stars)
     {
         lastCatch = itemId;
         justCaught = true;
         if (!Active || plan == null || amount <= 0) return;
         if (!HasStatus(FishingIds.IntuitionStatus) && plan.Predators.Any(p => p.Fish.ItemId == itemId))
             progress[itemId] = progress.GetValueOrDefault(itemId) + amount;
-        Services.Log.Debug($"[Angler] Landed {Name(itemId)} x{amount}{(large ? " (large)" : "")}{(collectable ? " (collectable)" : "")}");
-        Raise(new FishCatch(itemId, amount, collectable, large, moochable));
+        Services.Log.Debug($"[Angler] Landed {Name(itemId)} ({itemId}) x{amount}, size {size}, stars {stars}{(large ? " (large)" : "")}{(collectable ? " (collectable)" : "")}");
+        Raise(new FishCatch(itemId, amount, collectable, large, moochable, size, stars));
     }
 
     private void OnMessage(RodMessage message)
@@ -861,6 +906,7 @@ internal sealed unsafe class Angler : IDisposable
             CatchEnd.NoBait => AnglerSignal.NoBait,
             CatchEnd.CantCast => AnglerSignal.CantCast,
             CatchEnd.WindowClosed => AnglerSignal.WindowClosed,
+            CatchEnd.NoTargets => AnglerSignal.NoTargets,
             _ => AnglerSignal.Stopped,
         };
         WaitingForWindow = false;
@@ -875,6 +921,7 @@ internal sealed unsafe class Angler : IDisposable
                 AnglerSignal.NoBait => "Out of bait",
                 AnglerSignal.CantCast => "Can't cast from here",
                 AnglerSignal.WindowClosed => "The fish stopped biting",
+                AnglerSignal.NoTargets => "Nothing left here counts for the mission",
                 _ => "Stopped",
             };
         Services.Log.Information($"[Angler] Session over: {Signal} after {Casts} casts");
@@ -887,6 +934,15 @@ internal sealed unsafe class Angler : IDisposable
 
     private static HashSet<uint> LearnedActions(int level) => FisherActions.Where(id => FishAccess.Learned(id, level)).ToHashSet();
 
+    /// <summary>The action can be used now: a mission's lent action through its duty action slot, a fisher action as such.</summary>
+    private static bool ActionReady(uint id) => FishingIds.IsDutyAction(id) ? DutyActions.Ready(id) : RodGame.Ready(id);
+
+    /// <summary>Uses a fisher action, or a mission's lent action through its duty action slot. True when it went off.</summary>
+    private static bool UseAction(uint id) => FishingIds.IsDutyAction(id) ? DutyActions.Use(id) : RodGame.Use(id);
+
+    /// <summary>What the session fishes for, for the status line and the log: the target's name, or the mission's fish.</summary>
+    private string TargetName() => job?.Mission != null ? "the mission's fish" : Name(job?.Target.ItemId ?? 0);
+
     private static string Name(uint item)
     {
         if (item == 0) return "no bait";
@@ -898,6 +954,13 @@ internal sealed unsafe class Angler : IDisposable
     {
         var target = Name(job.Target.ItemId);
         var spot = job.Spot.Name.Length > 0 ? job.Spot.Name : "this fishing hole";
+        if (job.Mission != null)
+            return problem.Kind switch
+            {
+                CatchProblemKind.NoBait => "The mission hands out no bait, and none is known for its fish.",
+                CatchProblemKind.MissingAction => $"The mission needs {FishAccess.ActionName(problem.Action)}, which this Fisher hasn't learned yet.",
+                _ => "None of the mission's fish can be fished for here.",
+            };
         return problem.Kind switch
         {
             CatchProblemKind.Spear => $"{Name(problem.Item)} is caught by spearfishing, not with a rod.",

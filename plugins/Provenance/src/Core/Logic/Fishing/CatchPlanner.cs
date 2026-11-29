@@ -112,7 +112,7 @@ public static class CatchPlanner
             slap = slapFish.ItemId;
 
         var rules = BuildRules(request, targetRoute, predators, slap);
-        var buffs = BuildBuffs(request, routes, predators, rules, slap);
+        var buffs = BuildBuffs(request.UseBuffs, request.UseCordials, request.Learned, request.MaxGp, routes, new[] { targetRoute }, predators, rules, slap);
         var intuitionSeconds = target.IntuitionSeconds > 0 ? target.IntuitionSeconds : DefaultIntuitionSeconds;
         var lead = predators.Count > 0 ? PrepLead(target, request.FishData) : TimeSpan.Zero;
         // A fish is only caught while its mooch chain's links bite too: the target's, and each predator's.
@@ -194,15 +194,26 @@ public static class CatchPlanner
         => fish.BiteSeconds is { } b && b.Max > 0 && b.Min >= 0 && b.Max >= b.Min ? (b.Min, b.Max + 1.0) : (null, null);
 
     private static CatchRoute BuildRoute(int index, FishInfo fish, uint bait, int count, CatchRequest request, Action<CatchProblem> fail)
+        => BuildRoute(index, fish, bait, count, request.FishData, fail);
+
+    /// <summary>A fish's route: its mooch chain from the data (a link missing from it fails), snagging when a fish on it needs it, its lure.</summary>
+    internal static CatchRoute BuildRoute(int index, FishInfo fish, uint bait, int count, Func<uint, FishInfo?> fishData, Action<CatchProblem> fail)
     {
         var chain = new List<FishInfo>();
         foreach (var id in fish.Mooch)
         {
-            if (request.FishData(id) is { } link) chain.Add(link);
+            if (fishData(id) is { } link) chain.Add(link);
             else fail(new CatchProblem(CatchProblemKind.UnknownFish, id));
         }
         var snag = fish.Snag || chain.Any(c => c.Snag);
         return new CatchRoute(index, fish, bait, chain, count, snag, LureOf(fish));
+    }
+
+    /// <summary>The hook rule of a fish: its tug and hookset, its bite window, whether its tug is the only one at the hole, its lure.</summary>
+    internal static HookRule Rule(FishInfo fish, CatchRole role, int route, IReadOnlyList<FishInfo> spotFish)
+    {
+        var (from, until) = BiteWindow(fish);
+        return new HookRule(fish.ItemId, role, route, fish.Tug, fish.HookSet, from, until, OnlyOneWithTug(fish, spotFish), LureOf(fish));
     }
 
     private static Dictionary<CastContext, IReadOnlyList<HookRule>> BuildRules(CatchRequest request, CatchRoute target, List<CatchRoute> predators, uint slap)
@@ -214,11 +225,7 @@ public static class CatchPlanner
             if (!list.Any(r => r.FishId == rule.FishId && r.Route == rule.Route)) list.Add(rule);
         }
 
-        HookRule Rule(FishInfo fish, CatchRole role, int route)
-        {
-            var (from, until) = BiteWindow(fish);
-            return new HookRule(fish.ItemId, role, route, fish.Tug, fish.HookSet, from, until, OnlyOneWithTug(fish, request.SpotFish), LureOf(fish));
-        }
+        HookRule Rule(FishInfo fish, CatchRole role, int route) => CatchPlanner.Rule(fish, role, route, request.SpotFish);
 
         void AddRoute(CatchRoute route, bool intuition)
         {
@@ -257,16 +264,21 @@ public static class CatchPlanner
         return true;
     }
 
-    private static BuffPolicy BuildBuffs(CatchRequest request, List<CatchRoute> routes, List<CatchRoute> predators,
-        Dictionary<CastContext, IReadOnlyList<HookRule>> rules, uint slap)
+    /// <summary>
+    /// The buffs a plan uses. <paramref name="routes"/> is every route (the targets' and the predators'); Identical Cast
+    /// on a target needs one of <paramref name="targets"/> to be a straight, non-big fish. With
+    /// <paramref name="patienceOnTackle"/> (mission plans scoring size) Patience is wanted for tackle casts too.
+    /// </summary>
+    internal static BuffPolicy BuildBuffs(bool use, bool useCordials, IReadOnlySet<uint> learned, int maxGp, IReadOnlyList<CatchRoute> routes,
+        IReadOnlyList<CatchRoute> targets, IReadOnlyList<CatchRoute> predators, IReadOnlyDictionary<CastContext, IReadOnlyList<HookRule>> rules, uint slap,
+        bool patienceOnTackle = false)
     {
-        bool Has(uint action) => request.Learned.Contains(action);
-        var use = request.UseBuffs;
-        var target = routes[0];
+        bool Has(uint action) => learned.Contains(action);
         var anyMooch = routes.Any(r => r.Mooches);
+        patienceOnTackle &= use;
 
         var patience = new List<uint>();
-        if (use && anyMooch)
+        if (use && anyMooch || patienceOnTackle)
         {
             if (Has(FishingIds.PatienceII)) patience.Add(FishingIds.PatienceII);
             if (Has(FishingIds.Patience)) patience.Add(FishingIds.Patience);
@@ -276,24 +288,27 @@ public static class CatchPlanner
         var chum = use && Has(FishingIds.Chum);
         // Identical Cast "has no effect on some fish" (big fish); a mooched fish can't come from a tackle cast.
         var icPredators = use && Has(FishingIds.IdenticalCast) && predators.Any(p => !p.Mooches);
-        var icTarget = use && Has(FishingIds.IdenticalCast) && !target.Mooches && !target.Fish.Big;
+        var icTarget = use && Has(FishingIds.IdenticalCast) && targets.Any(t => !t.Mooches && !t.Fish.Big);
         var moochII = anyMooch && Has(FishingIds.MoochII);
         var anyLure = rules.Values.Any(l => l.Any(r => r.Lure != LureKind.None));
 
         // The GP worth having before a cast: the dearest buff the plan uses, plus the GP kept for hooking
         // (a Precision or Powerful Hookset under Patience) and for the lures of a cast.
-        var hookset = patience.Count > 0 && routes.Any(r => r.Mooches && r.NeedsHookset) ? FishingIds.HooksetGp : 0;
+        var hookset = patience.Count > 0 && routes.Any(r => (r.Mooches || patienceOnTackle) && r.NeedsHookset) ? FishingIds.HooksetGp : 0;
         var lures = anyLure ? FishingIds.LureGp(0) + FishingIds.LureGp(1) + FishingIds.LureGp(2) : 0;
         var want = lures;
         if (patience.Count > 0) want = Math.Max(want, (patience[0] == FishingIds.PatienceII ? FishingIds.PatienceIIGp : FishingIds.PatienceGp) + hookset + lures);
         if (icPredators || icTarget) want = Math.Max(want, FishingIds.IdenticalCastGp + lures);
         if (slap != 0) want = Math.Max(want, FishingIds.SurfaceSlapGp + lures);
         if (moochII) want = Math.Max(want, FishingIds.MoochIIGp + hookset);
-        if (request.MaxGp > 0) want = Math.Min(want, request.MaxGp);
+        if (maxGp > 0) want = Math.Min(want, maxGp);
 
         var thaliak = Has(FishingIds.ThaliaksFavor) && (want > 0 || chum);
-        var cordials = request.UseCordials && want > 0;
-        return new BuffPolicy(patience, prize, makeshift, chum, slap, icPredators, icTarget, thaliak, cordials, want, moochII);
+        var cordials = useCordials && want > 0;
+        return new BuffPolicy(patience, prize, makeshift, chum, slap, icPredators, icTarget, thaliak, cordials, want, moochII)
+        {
+            PatienceOnTackle = patienceOnTackle && patience.Count > 0,
+        };
     }
 
     /// <summary>A route's window: its fish's, narrowed by the restricted links of its mooch chain.</summary>

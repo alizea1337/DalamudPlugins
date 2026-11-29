@@ -39,7 +39,17 @@ public readonly record struct CastContext(uint MoochFish, bool Intuition)
 /// <param name="Until">Latest bite in seconds after the cast (the floored maximum + 1, as AutoHook does); null when unknown.</param>
 /// <param name="OnlyOneWithTug">No other fish at the fishing hole pulls with this tug, so a bite with it is this fish at any time.</param>
 /// <param name="Lure">The lure the fish needs on the cast.</param>
-public sealed record HookRule(uint FishId, CatchRole Role, int Route, Tug Tug, HookSet HookSet, double? From, double? Until, bool OnlyOneWithTug, LureKind Lure);
+public sealed record HookRule(uint FishId, CatchRole Role, int Route, Tug Tug, HookSet HookSet, double? From, double? Until, bool OnlyOneWithTug, LureKind Lure)
+{
+    /// <summary>
+    /// Mission plans: the fish the rule's route ends with (the counting fish a chain link is hooked for); 0 when it is
+    /// <see cref="FishId"/> itself, and always 0 outside mission plans.
+    /// </summary>
+    public uint For { get; init; }
+
+    /// <summary>The fish the rule's route ends with.</summary>
+    public uint RouteFish => For != 0 ? For : FishId;
+}
 
 /// <summary>
 /// How one fish is caught (a sub-plan): cast with <see cref="Bait"/>, mooch along <see cref="Chain"/> (in our
@@ -107,6 +117,9 @@ public sealed record BuffPolicy(
     bool MoochII)
 {
     public static readonly BuffPolicy None = new(Array.Empty<uint>(), false, false, false, 0, false, false, false, false, 0, false);
+
+    /// <summary>Mission plans that score size: <see cref="Patience"/> goes on before tackle casts too (for larger fish), not only for mooch routes.</summary>
+    public bool PatienceOnTackle { get; init; }
 }
 
 /// <summary>Why a plan can't work; the runtime words it with item and action names.</summary>
@@ -126,6 +139,8 @@ public enum CatchProblemKind
     NestedIntuition,
     /// <summary><see cref="CatchProblem.Item"/> doesn't live at this fishing hole.</summary>
     NotAtSpot,
+    /// <summary>A mission plan with no fish it could fish for (none named, or none it can catch).</summary>
+    NoTargets,
 }
 
 /// <summary>Why a plan can't work, with the fish (and action) it is about.</summary>
@@ -246,17 +261,40 @@ public sealed record CatchPlan(
     TimeSpan EarlyLimit,
     CatchProblem? Problem)
 {
+    private readonly IReadOnlyList<CatchRoute>? targetRoutes;
+
+    /// <summary>
+    /// The mission this plan fishes for (<see cref="MissionPlanner"/>); null for the order run's one fish. With it, every
+    /// route in <see cref="TargetRoutes"/> is a target route (index 0) and the rules' <see cref="HookRule.For"/> say which.
+    /// </summary>
+    public MissionCatch? Mission { get; init; }
+
+    /// <summary>The routes of the fish that count: <see cref="TargetRoute"/> alone, or every fish of a mission (the first is <see cref="TargetRoute"/>).</summary>
+    public IReadOnlyList<CatchRoute> TargetRoutes
+    {
+        get => targetRoutes ?? new[] { TargetRoute };
+        init => targetRoutes = value;
+    }
+
     /// <summary>Predators must be caught for Fisher's Intuition before the target bites.</summary>
     public bool NeedsIntuition => Predators.Count > 0;
 
-    /// <summary>Every route: the target's first, then the predators'.</summary>
+    /// <summary>Every route: the target's (every mission fish's) first, then the predators'.</summary>
     public IEnumerable<CatchRoute> Routes
     {
         get
         {
-            yield return TargetRoute;
+            foreach (var t in TargetRoutes) yield return t;
             foreach (var p in Predators) yield return p;
         }
+    }
+
+    /// <summary>A mission plan's route ending with this fish, or null.</summary>
+    public CatchRoute? TargetRouteOf(uint fish)
+    {
+        foreach (var r in TargetRoutes)
+            if (r.Fish.ItemId == fish) return r;
+        return null;
     }
 
     public CatchRoute Route(int index) => index == 0 ? TargetRoute : Predators[index - 1];
