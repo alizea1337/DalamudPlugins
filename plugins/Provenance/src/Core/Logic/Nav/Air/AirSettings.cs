@@ -6,7 +6,12 @@ namespace Provenance.Core.Logic.Nav.Air;
 /// </summary>
 public sealed record AirSettings
 {
-    /// <summary>Side of a column (X and Z), in yalms.</summary>
+    /// <summary>
+    /// Side of a column (X and Z), in yalms. With solid widened by one column, a passage has to be about three
+    /// columns wide to be flown through: some seven yalms at 2, five at 1.5. Smaller columns open narrower passages
+    /// (a cave mouth in the Dravanian Forelands needs 1.5) at the price of a map nearly twice the size and build
+    /// time for every step down; below 1.5 the gaps in a zone's own walls start to let the outside in.
+    /// </summary>
     public float Cell { get; init; } = 2f;
 
     /// <summary>
