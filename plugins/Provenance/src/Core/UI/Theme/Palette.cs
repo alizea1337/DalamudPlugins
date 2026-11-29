@@ -65,6 +65,8 @@ internal static class Palette
     public static readonly Vector4 Silver = Hex(0xC8CFD9);
     public static readonly Vector4 Bronze = Hex(0xD6A06E);
     public static readonly Vector4 Warn = Hex(0xE8C77D);
+    /// <summary>A check that passed (the tour's ticks): a soft green, beside <see cref="Danger"/> for one that didn't.</summary>
+    public static readonly Vector4 Good = Hex(0x9FD39A);
 
     public static Vector4 JobColor(Job job) => job switch
     {

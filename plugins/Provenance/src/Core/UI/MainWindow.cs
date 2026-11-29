@@ -68,6 +68,11 @@ internal sealed class MainWindow : Window
     /// <summary>The search box at the top of the sidebar.</summary>
     private readonly SettingsSearch search;
 
+    /// <summary>The first-time tour, drawn instead of everything else while it's showing.</summary>
+    private readonly Tour.TourView tour;
+    /// <summary>The tour was up last frame: once it's gone, the page comes in.</summary>
+    private bool touring;
+
     public MainWindow(CoreContext core, IEnumerable<NavGroup> groups) : base("Provenance###ProvenanceMain")
     {
         this.core = core;
@@ -79,6 +84,7 @@ internal sealed class MainWindow : Window
             selected = i;
             openedFor = -1; // its group unfolds, even when it's the page already open
         });
+        tour = new Tour.TourView(core, () => IsOpen = false);
         appliedScale = Ui.Scale;
         Flags = ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse | ImGuiWindowFlags.NoCollapse;
         RespectCloseHotkey = true;
@@ -187,7 +193,11 @@ internal sealed class MainWindow : Window
         if (i >= 0) selected = i;
     }
 
-    public override void OnOpen() => shown = -1;
+    public override void OnOpen()
+    {
+        shown = -1;
+        tour.OnOpen();
+    }
 
     public override void PreDraw()
     {
@@ -244,6 +254,28 @@ internal sealed class MainWindow : Window
         var s = Ui.S;
         var pos = ImGui.GetWindowPos();
         var size = ImGui.GetWindowSize();
+
+        // The first-time tour covers the whole window until it's finished or skipped: nothing behind it is drawn, so
+        // nothing there can be clicked and no run started from it. It needs the full window.
+        if (core.Config.Tour is { Showing: true })
+        {
+            if (Compact)
+            {
+                SetCompact(false);
+                return;
+            }
+            lastFullSize = size / Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale;
+            touring = true;
+            tour.Draw(pos, size);
+            overlayHold = tour.DialogOpen ? 2 : Math.Max(0, overlayHold - 1);
+            RespectCloseHotkey = overlayHold == 0;
+            return;
+        }
+        if (touring)
+        {
+            touring = false;
+            shown = -1;
+        }
 
         if (Compact)
         {

@@ -97,6 +97,8 @@ internal sealed class PlanPage : Page
 
     public override void Draw()
     {
+        // After a skipped tour: what's still missing, until the note is closed.
+        Core.UI.Tour.TourNote.Draw(Context);
         var catalog = Plans.Catalog;
         if (catalog == null)
         {

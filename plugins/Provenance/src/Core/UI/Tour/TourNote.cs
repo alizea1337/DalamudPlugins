@@ -1,0 +1,48 @@
+using System.Numerics;
+using Dalamud.Bindings.ImGui;
+using Dalamud.Interface;
+using Provenance.Core.Logic.Tour;
+using Provenance.Core.UI.Theme;
+
+namespace Provenance.Core.UI.Tour;
+
+/// <summary>
+/// After the tour was skipped: a small note at the top of the plan page with what's still missing, the way back into the
+/// tour, and a cross to close it. Gone once closed, once nothing important is missing, or once the tour is taken again.
+/// </summary>
+internal static class TourNote
+{
+    public static void Draw(CoreContext core, float width = 0)
+    {
+        if (Ui.Collecting || core.Config.Tour is not { ShowsSkipNote: true } tour) return;
+        var missing = TourChecks.Missing(TourFacts.Read(core));
+        if (missing.Count == 0) return;
+        var s = Ui.S;
+        Ui.BeginCard(width: width);
+        var start = ImGui.GetCursorScreenPos();
+        var inner = Ui.CardInnerWidth;
+        var close = 26 * s;
+        Ui.Icon(FontAwesomeIcon.InfoCircle, Palette.TextMuted, small: true);
+        ImGui.SameLine(0, 8 * s);
+        using (Ui.Group())
+        {
+            Ui.Wrapped("Still missing from the tour: " + string.Join(", ", missing) + ".", Palette.TextMuted, inner - close - 30 * s);
+            ImGui.SetCursorPosX(ImGui.GetCursorPosX() - 10 * s);
+            if (Ui.LinkButton("Take the tour", Palette.Accent, FontAwesomeIcon.Route, "Opens the tour again from its welcome.", "##tournoteagain"))
+            {
+                tour.Restart();
+                core.Config.Save();
+            }
+        }
+        var after = ImGui.GetCursorScreenPos();
+        ImGui.SetCursorScreenPos(new Vector2(start.X + inner - close, start.Y - 4 * s));
+        if (Ui.IconButton("##tournoteclose", FontAwesomeIcon.Times, "Close this note", size: 26))
+        {
+            tour.CloseSkipNote();
+            core.Config.Save();
+        }
+        ImGui.SetCursorScreenPos(after);
+        ImGui.Dummy(Vector2.Zero);
+        Ui.EndCard();
+    }
+}

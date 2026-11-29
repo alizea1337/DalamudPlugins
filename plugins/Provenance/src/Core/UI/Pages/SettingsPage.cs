@@ -79,7 +79,6 @@ internal sealed class SettingsPage : Page
     private static string? ZoneName(uint territoryId)
         => Services.Data.GetExcelSheet<Lumina.Excel.Sheets.TerritoryType>().GetRowOrDefault(territoryId)?.PlaceName.ValueNullable?.Name.ExtractText() is { Length: > 0 } n ? n : null;
 
-    private static readonly string[] Stances = { "Free", "Defender", "Attacker", "Healer" };
     private static readonly string[] AfterPlaces = { "Stay", "Where it started", "A saved place" };
     private static readonly AfterOrderPlace[] AfterPlaceValues = { AfterOrderPlace.Stay, AfterOrderPlace.WhereStarted, AfterOrderPlace.SavedPlace };
 
@@ -153,9 +152,6 @@ internal sealed class SettingsPage : Page
         }
         Ui.EndCard();
     }
-    private List<uint> combatJobs = new();
-    private List<DropdownItem>? combatJobItems;
-
     private static readonly int[] Percentages = { 75, 90, 100, 110, 125, 150 };
     private static readonly List<DropdownItem> PercentageItems = Percentages
         .Select(p => new DropdownItem($"{p}%", p == 100 ? "default" : null)).ToList();
@@ -200,15 +196,14 @@ internal sealed class SettingsPage : Page
         PercentPicker("Text size", "All the text in the window: item names, page names, headings and buttons.",
             "##textscale", win.TextScale, v => win.TextScale = v, FontAwesomeIcon.Font);
         ImGui.Dummy(new Vector2(0, 4 * s));
-        TooltipSizePicker();
+        SettingRows.TooltipSizePicker(Context);
         Ui.EndCard();
 
         DrawColors(w);
 
         Ui.BeginCard(width: w);
         using (Ui.F.Strong.Push()) Ui.Text("Motion");
-        var v = win.ReduceMotion;
-        if (Ui.Checkbox("Reduce motion", ref v, "Pages, the sidebar and switches change in place instead of sliding. Fades stay, shorter.")) { win.ReduceMotion = v; Config.Save(); }
+        SettingRows.ReduceMotion(Context);
         Ui.EndCard();
     }
 
@@ -344,57 +339,6 @@ internal sealed class SettingsPage : Page
         return save;
     }
 
-    private static readonly string[] TooltipSizeNames = { "Small", "Normal", "Large", "Larger", "Largest" };
-    private static readonly List<DropdownItem> TooltipSizeItems = TooltipSizeNames
-        .Select(n => new DropdownItem(n, n == "Normal" ? "default" : null)).ToList();
-
-    /// <summary>The tooltip size field, with a sample to hover next to it.</summary>
-    private void TooltipSizePicker()
-    {
-        var s = Ui.S;
-        const string label = "Tooltip size";
-        using var setting = Ui.Setting(label, string.Join(", ", TooltipSizeNames));
-        Ui.Text(label);
-        var current = (int)Config.Window.TooltipSize;
-        Ui.DropdownField("##tooltipsize", TooltipSizeNames[current], "Pick a size", 220 * s, FontAwesomeIcon.CommentAlt);
-        ImGui.SameLine(0, 14 * s);
-        ImGui.SetCursorPosY(ImGui.GetCursorPosY() + (34 * s - ImGui.GetTextLineHeight()) / 2);
-        using (Ui.Group())
-        {
-            Ui.Icon(FontAwesomeIcon.InfoCircle, Palette.TextFaint, small: true);
-            ImGui.SameLine(0, 6 * s);
-            Ui.Muted("Hover for a sample");
-        }
-        Ui.Tooltip("Tooltips look like this. They explain the chips, buttons and plan rows you hover across Provenance.");
-        var pick = Ui.DropdownList("##tooltipsize", TooltipSizeItems, current, "");
-        if (pick >= 0) { Config.Window.TooltipSize = (TooltipSize)pick; Config.Save(); }
-    }
-
-    /// <summary>A field with the picked job; it opens a searchable list of combat jobs with a saved gearset.</summary>
-    private void CombatJobPicker()
-    {
-        var s = Ui.S;
-        var c = Config.Combat;
-        var picked = c.ClassJob != 0;
-        if (Ui.DropdownField("##combatjob", picked ? JobName(c.ClassJob) : null, "Pick a combat job", 340 * s, FontAwesomeIcon.FistRaised,
-                job: c.ClassJob, detail: picked ? $"level {Data.PlanService.JobLevel(c.ClassJob)}" : null))
-        {
-            combatJobs = Workers.Combat.BasicCombo.Jobs.Where(j => Game.GameState.BestGearset(j) >= 0)
-                .OrderBy(j => Logic.Character.ClassJobs.RoleOf(j)).ThenBy(JobName).ToList();
-            combatJobItems = combatJobs.Select(j => new DropdownItem(JobName(j), $"level {Data.PlanService.JobLevel(j)}",
-                Keywords: Logic.Character.ClassJobs.Abbreviation(j), Job: j)).ToList();
-        }
-        var pick = Ui.DropdownList("##combatjob", combatJobItems, combatJobs.IndexOf(c.ClassJob), "Save a gearset for a combat job first.");
-        if (pick >= 0) { c.ClassJob = combatJobs[pick]; Config.Save(); }
-    }
-
-    private static string JobName(uint classJob)
-    {
-        var name = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.ClassJob>().GetRowOrDefault(classJob)?.Name.ExtractText() ?? "";
-        return name.Length == 0 ? Logic.Character.ClassJobs.Abbreviation(classJob)
-            : string.Join(' ', name.Split(' ').Select(w => w.Length == 0 ? w : char.ToUpperInvariant(w[0]) + w[1..]));
-    }
-
     /// <summary>Combat job for monster drops (jobs with a saved gearset), the chocobo, and when to heal.</summary>
     private void DrawCombat(float w)
     {
@@ -403,25 +347,9 @@ internal sealed class SettingsPage : Page
         Ui.Heading("Monster drops", "Items only monsters drop are farmed with a basic combo on the job picked here, in its highest item level gearset. One monster at a time; whatever attacks you is fought first.");
         ImGui.Dummy(new Vector2(0, 2 * s));
         Ui.BeginCard(width: w);
-        using (Ui.Setting("Combat job", "The job monsters are fought on, in its highest item level gearset. Only jobs with a saved gearset are listed."))
-            CombatJobPicker();
+        SettingRows.CombatJob(Context);
         ImGui.Dummy(new Vector2(0, 2 * s));
-        var v = c.Chocobo;
-        var greens = Game.GameState.BagCount(Workers.Combat.Chocobo.GysahlGreens);
-        if (Ui.Checkbox("Call the chocobo", ref v, greens > 0
-                ? $"Uses Gysahl Greens from your bags ({greens} there) and puts the chocobo in the stance below."
-                : "Needs Gysahl Greens in your bags; without them the run fights alone."))
-        { c.Chocobo = v; Config.Save(); }
-        using (var chocobo = Ui.Reveal(c.Chocobo, Ui.Last))
-        {
-            if (chocobo)
-            {
-                var stance = (int)Math.Clamp(c.ChocoboStance, 4, 7) - 4;
-                ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 30 * s);
-                using (Ui.Setting("Chocobo stance", string.Join(", ", Stances)))
-                    if (Ui.Segmented("##stance", Stances, ref stance, 320 * s)) { c.ChocoboStance = (uint)(stance + 4); Config.Save(); }
-            }
-        }
+        SettingRows.Chocobo(Context);
         ImGui.Dummy(new Vector2(0, 2 * s));
         var heal = c.HealBelow;
         if (Ui.SliderSetting("Heal below", "##healbelow", ref heal, 10, 90, "%d%% health",
@@ -463,8 +391,7 @@ internal sealed class SettingsPage : Page
         v = f.UseBuffs;
         if (Ui.Checkbox("Use fishing buffs", ref v, "Patience, Prize Catch, Makeshift Bait, Chum, Surface Slap and Identical Cast, when the catch needs them and there's GP. "
                 + "Lures are always used for fish that only come to a lure, and Mooch II and Thaliak's Favor whenever a catch needs them.")) { f.UseBuffs = v; Config.Save(); }
-        v = f.UseCordials;
-        if (Ui.Checkbox("Drink cordials for GP", ref v, "Uses a Hi-Cordial, Cordial or Watered Cordial from your bags when a buff the catch needs is short of GP. Never buys any.")) { f.UseCordials = v; Config.Save(); }
+        SettingRows.FishingCordials(Context);
         var lead = f.WindowLeadMinutes;
         if (Ui.SliderSetting("Be at the fishing hole", "##fishlead", ref lead, 0, 30, "%d min before",
                 "Real minutes before a fish's time or weather window opens. Catching the fish for Fisher's Intuition comes on top. "
@@ -479,12 +406,6 @@ internal sealed class SettingsPage : Page
                 + "Off: only gathered collectables are reduced, and the run waits for their nodes (crafting meanwhile); "
                 + "an item that only comes from fish is then one to get yourself.")) { f.FishForReduction = v; Changed(); }
         Ui.EndCard();
-    }
-
-    private static string Ago(DateTime utc)
-    {
-        var span = DateTime.UtcNow - utc;
-        return span.TotalHours < 1 ? $"{Math.Max(1, (int)span.TotalMinutes)} min ago" : span.TotalDays < 1 ? $"{(int)span.TotalHours} h ago" : utc.ToLocalTime().ToString("d MMM");
     }
 
     public override void Draw()
@@ -517,22 +438,8 @@ internal sealed class SettingsPage : Page
         var st = Config.Stock;
         var v = st.Inventory;
         if (Ui.Checkbox("Inventory and crystals", ref v)) { st.Inventory = v; Changed(); }
-        v = st.Saddlebag;
-        if (Ui.Checkbox("Saddlebag", ref v, "Counted once you've opened the saddlebag this session.")) { st.Saddlebag = v; Changed(); }
-        v = st.Retainers;
-        var known = Services.PlayerState.IsLoaded ? Data.RetainerCache.For(Config, Services.PlayerState.ContentId) : null;
-        var retainerHint = known is { Count: > 0 }
-            ? $"Counts what your {known.Count} known retainers held when last opened; a run takes it out at a summoning bell."
-            : "Open each retainer once at a summoning bell so Provenance knows what they hold; a run then takes it out.";
-        if (Ui.Checkbox("Retainers", ref v, retainerHint)) { st.Retainers = v; Changed(); }
-        if (st.Retainers && known is { Count: > 0 })
-        {
-            foreach (var r in known.Values.OrderBy(r => r.Name))
-            {
-                ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 30 * s);
-                using (Ui.F.Small.Push()) Ui.Muted($"{r.Name}: {r.Items.Count} kinds of items, seen {Ago(r.SeenUtc)}");
-            }
-        }
+        SettingRows.Saddlebag(Context);
+        SettingRows.Retainers(Context);
         v = st.CountFinishedItems;
         if (Ui.Checkbox("Count ordered items I already have", ref v, "Off: ordered items are crafted or gathered in full, on top of what's already in your bags. Materials always use what you have.")) { st.CountFinishedItems = v; Changed(); }
         Ui.EndCard();
@@ -595,6 +502,24 @@ internal sealed class SettingsPage : Page
         Ui.EndCard();
 
         DrawBugReport(w);
+        DrawTour(w);
+    }
+
+    /// <summary>Taking the first-time tour again: it covers the window from its welcome, with the settings as they are.</summary>
+    private void DrawTour(float w)
+    {
+        var s = Ui.S;
+        Ui.BeginCard(width: w);
+        using (Ui.Section("Take the tour again", "A short walk through what Provenance needs and the settings that matter most. Your settings stay as they are until you change them."))
+        {
+            ImGui.Dummy(new Vector2(0, 2 * s));
+            if (Ui.Button("Take the tour again", Ui.Kind.Secondary, FontAwesomeIcon.Route, id: "##tourrestart") && !Ui.Collecting)
+            {
+                Config.Tour!.Restart();
+                Config.Save();
+            }
+        }
+        Ui.EndCard();
     }
 
     /// <summary>The last copy of the bug report: when, how long, and whether the GitHub form was opened with it.</summary>
@@ -666,10 +591,7 @@ internal sealed class SettingsPage : Page
                 "On a Good or Excellent step, Raphael works out the rest of the rotation again from there. When it has no answer within 6 seconds, the rotation "
                 + "swaps in Precise Touch, Tricks of the Trade or Intensive Synthesis, or brings a later action forward, when that ends with more quality and still "
                 + "finishes the item. For HQ crafts and collectables; not for expert recipes or Cosmic Exploration missions.")) { cr.ReactToConditions = v; Config.Save(); }
-        var repair = cr.RepairBelow;
-        if (Ui.SliderSetting("Repair gear below", "##repair", ref repair, 0, 99, repair == 0 ? "never" : "%d%%",
-                "Self-repair needs Dark Matter of a high enough grade in your bags."))
-        { cr.RepairBelow = repair; Config.Save(); }
+        SettingRows.RepairBelow(Context);
         Ui.EndCard();
         DrawCraftingPlaces(w);
     }
@@ -703,15 +625,7 @@ internal sealed class SettingsPage : Page
             v = rs.DiscardTimedExtras;
             if (Ui.Checkbox("Also from timed nodes and rare fish", ref v, "Unspoiled, legendary and ephemeral nodes often bring in far more than the order needs. Rare fish are the ones that only bite at some hours or in some weather. Off keeps those extras.")) { rs.DiscardTimedExtras = v; Config.Save(); }
         }
-        v = rs.WaitForCollectableGp;
-        if (Ui.Checkbox("Wait for GP before collectables", ref v, "The top reward needs the full collectable rotation (Scrutiny, Solid Reason), which takes 600 GP. On regular nodes the run waits next to the node until the GP is back; timed nodes are never waited for.")) { rs.WaitForCollectableGp = v; Config.Save(); }
-        using (var waiting = Ui.Reveal(rs.WaitForCollectableGp, Ui.Last))
-        if (waiting)
-        {
-            ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 30 * s);
-            v = rs.UseCordials;
-            if (Ui.Checkbox("Drink cordials instead of waiting", ref v, "Uses a Hi-Cordial, Cordial or Watered Cordial from your bags, the smallest that fills the gap, whenever one is off cooldown. Never buys any.")) { rs.UseCordials = v; Config.Save(); }
-        }
+        SettingRows.CollectableGp(Context);
         v = rs.ExtractMateria;
         if (Ui.Checkbox("Extract materia", ref v, "Between nodes, extracts materia from gear at 100% spiritbond (needs the materia extraction quest).")) { rs.ExtractMateria = v; Config.Save(); }
         v = rs.ReduceCollectables;

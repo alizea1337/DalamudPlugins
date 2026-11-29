@@ -74,6 +74,12 @@ internal sealed class PlacesPage : Page
             ImGui.Dummy(new Vector2(0, 2 * s));
             DrawOldNote(w);
         }
+        DrawPlaces(w);
+    }
+
+    /// <summary>The page under its heading: the places, adding one, and the rule for a zone with none (the tour shows it too).</summary>
+    internal void DrawPlaces(float w)
+    {
         // With nothing saved yet, adding comes first; after that the list is what the page is for.
         if (List.Count > 0 || Ui.Collecting) DrawList(w);
         DrawAdd(w);

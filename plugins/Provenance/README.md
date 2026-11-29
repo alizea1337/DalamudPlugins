@@ -14,7 +14,9 @@ character can't reach right now is greyed out with the reason. The Interface pag
 the window looks: *Interface scale* (75% to 150%) sizes the spacing, buttons, icons and the window,
 *Text size* (75% to 150%) sizes all its text, *Tooltip size* sets how big the hover texts are,
 *Colours* picks the accent, background, cards and text (colour wheel or hex code), and *Reduce motion*
-keeps it from sliding things around.
+keeps it from sliding things around. The first time a new user opens the window, a short tour covers it
+until it's finished or skipped, walking through the plugins a run needs, the character, where the run crafts,
+supplies, safety and the interface with the real settings; *Take the tour again* under Settings › General replays it.
 
 ## What it does
 

@@ -6,6 +6,11 @@ the [README](../README.md). Something not answered here? Ask in
 
 ## General
 
+### Can I see the first-time tour again?
+
+Yes: *Take the tour again* under Settings › General. It shows your settings as they are and changes nothing
+until you do.
+
 ### Why doesn't Provenance use the market board?
 
 It's left out on purpose. Provenance turns a list into finished items from what the game hands out

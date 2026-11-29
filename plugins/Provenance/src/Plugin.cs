@@ -231,7 +231,13 @@ public sealed class Plugin : IDalamudPlugin
         var rest = space < 0 ? "" : trimmed[(space + 1)..].Trim();
         switch (verb)
         {
-            case "start": Runs.Start(); Main.IsOpen = true; Main.Select<RunPage>(); return;
+            case "start":
+                Main.IsOpen = true;
+                // No run starts while the first-time tour covers the window.
+                if (Config.Tour is { Showing: true }) { Services.Chat.Print("[Provenance] Finish or skip the tour in Provenance's window first."); return; }
+                Runs.Start();
+                Main.Select<RunPage>();
+                return;
             case "pause": if (Runs.Phase == RunPhase.Paused) Runs.Resume(); else Runs.Pause(); return;
             case "stop": StopCommand(); return;
             case "tp": TeleportCommand(rest); return;

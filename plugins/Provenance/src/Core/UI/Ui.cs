@@ -328,7 +328,9 @@ internal static partial class Ui
     /// <param name="search">The settings search finds it by its label and description; false for a tick that belongs to
     /// one row of a list (a client, a society) rather than to the page.</param>
     /// <param name="width">How wide it is (before scaling), so another can follow on the same line; 0: to the end of the line.</param>
-    public static bool Checkbox(string label, ref bool value, string? description = null, bool enabled = true, bool search = true, float width = 0)
+    /// <param name="tag">The tour's "Recommended" tag after the label; null on the settings pages.</param>
+    public static bool Checkbox(string label, ref bool value, string? description = null, bool enabled = true, bool search = true, float width = 0,
+        Recommend? tag = null)
     {
         var s = S;
         var box = 18 * s;
@@ -362,7 +364,15 @@ internal static partial class Ui
 
         var tx = start.X + box + 12 * s;
         using (F.Body.Push())
+        {
             dl.AddText(new Vector2(tx, start.Y), Palette.U32(enabled ? Palette.Text : Palette.TextFaint), label);
+            if (tag is { } t)
+            {
+                // After the label, on the middle of its line (the tag shows the value after this click, too).
+                var shown = t with { Matches = clicked ? !t.Matches : t.Matches };
+                DrawTag(dl, new Vector2(tx + ImGui.CalcTextSize(label).X + 10 * s, start.Y + (labelH - TagHeight * s) / 2), shown);
+            }
+        }
         if (description != null)
             using (F.Small.Push())
                 dl.AddText(ImGui.GetFont(), ImGui.GetFontSize(), new Vector2(tx, start.Y + labelH + 2 * s), Palette.U32(Palette.TextMuted), description, avail - box - 12 * s);

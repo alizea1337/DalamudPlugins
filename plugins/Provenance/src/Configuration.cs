@@ -47,12 +47,18 @@ public sealed class Configuration : IPluginConfiguration
     public Dictionary<ulong, CharacterProfile> Characters { get; set; } = new();
     /// <summary>Remembered retainer inventories per character (content id), then per retainer.</summary>
     public Dictionary<ulong, Dictionary<ulong, Core.Data.RetainerStock>> Retainers { get; set; } = new();
+    /// <summary>
+    /// The first-time tour: showing at a step, or over (finished or skipped). Missing in files from before it existed and
+    /// in a first file; <see cref="Load"/> works out whether the tour is offered then.
+    /// </summary>
+    public Core.Logic.Tour.TourProgress? Tour { get; set; }
 
     public void Save() => Services.PluginInterface.SavePluginConfig(this);
 
     public static Configuration Load()
     {
-        var c = Services.PluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
+        var saved = Services.PluginInterface.GetPluginConfig() as Configuration;
+        var c = saved ?? new Configuration();
         // Sections added in later versions are null in older files.
         c.Order ??= new();
         c.Order.Lines ??= new();
@@ -97,6 +103,23 @@ public sealed class Configuration : IPluginConfiguration
         c.Consumables.CraftMedicine ??= new();
         c.Consumables.GatherFood ??= new();
         c.Consumables.GatherMedicine ??= new();
+        if (c.Tour == null)
+        {
+            // New users get the tour the first time the window opens, and a first file starts with the recommended safety.
+            var hadFile = saved != null;
+            c.Tour = Core.Logic.Tour.NewUser.StartingTour(hadFile, new Core.Logic.Tour.UseSignals
+            {
+                CharacterChecked = c.Characters.Count > 0,
+                OrderUsed = !c.Order.IsEmpty,
+                FavouritesSaved = c.Favourites.Count > 0,
+                PlacesSaved = c.Places.List.Count > 0 || c.CraftingSpot.IsSet,
+                LandingsSaved = c.Landings.Count > 0,
+                SomethingStarted = !string.IsNullOrEmpty(c.LastLoop),
+                RetainersSeen = c.Retainers.Count > 0,
+                CosmicRecorded = c.Cosmic.Records.Count > 0,
+            });
+            if (Core.Logic.Tour.NewUser.GetsSafetyDefaults(hadFile)) c.Security.UseRecommended();
+        }
         return c;
     }
 }
@@ -234,6 +257,19 @@ public sealed class SecuritySettings
     public int MaxKnockOuts { get; set; } = 3;
     /// <summary>A run stops when only this many inventory slots are free.</summary>
     public int MinFreeSlots { get; set; } = 2;
+
+    /// <summary>The tour's recommended safety: trades refused, the tripwire's stops but the hidden player's, a time and a gil limit.</summary>
+    public void UseRecommended()
+    {
+        DeclineTrades = Core.Logic.Tour.Recommended.DeclineTrades;
+        TradesOnlyDuringRuns = Core.Logic.Tour.Recommended.TradesOnlyDuringRuns;
+        StopWhenMoved = Core.Logic.Tour.Recommended.StopWhenMoved;
+        StopForGameMaster = Core.Logic.Tour.Recommended.StopForGameMaster;
+        StopWhenPlayerAppears = Core.Logic.Tour.Recommended.StopWhenPlayerAppears;
+        StopForHiddenPlayer = Core.Logic.Tour.Recommended.StopForHiddenPlayer;
+        MaxRunMinutes = Core.Logic.Tour.Recommended.MaxRunMinutes;
+        MaxGilPerRun = Core.Logic.Tour.Recommended.MaxGilPerRun;
+    }
 }
 
 /// <summary>Where to go after an order. Inn, Home and CraftingSpot are from before the Places page: they behave as Stay until <see cref="SavedPlace"/> is picked.</summary>

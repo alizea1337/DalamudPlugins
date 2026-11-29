@@ -206,8 +206,9 @@ internal static partial class Ui
     /// A slider as one setting: its name before it (in a column <paramref name="labelWidth"/> wide, or just ahead of
     /// it), and its explanation under it unless <paramref name="showText"/> is off (then only the search reads it).
     /// </summary>
+    /// <param name="tag">The tour's "Recommended" tag after the slider; null on the settings pages.</param>
     public static bool SliderSetting(string label, string id, ref int value, int min, int max, string format, string? text,
-        float labelWidth = 0, float width = 160, bool showText = true)
+        float labelWidth = 0, float width = 160, bool showText = true, Recommend? tag = null)
     {
         var s = S;
         using var setting = Setting(label, text);
@@ -216,6 +217,7 @@ internal static partial class Ui
         else ImGui.SameLine(0, 10 * s);
         ImGui.SetNextItemWidth(width * s);
         var changed = ImGui.SliderInt(id, ref value, min, max, format);
+        Tag(tag);
         if (showText && text != null) Wrapped(text, Theme.Palette.TextMuted);
         return changed;
     }

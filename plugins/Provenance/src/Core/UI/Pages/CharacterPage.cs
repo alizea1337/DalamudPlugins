@@ -50,7 +50,14 @@ internal sealed class CharacterPage : Page
         }
     }
 
-    private void Check()
+    /// <summary>A check is under way (the tour's character step shows it too).</summary>
+    internal bool Checking => checking;
+
+    /// <summary>Why the last check didn't work, or null.</summary>
+    internal string? CheckError => error;
+
+    /// <summary>Reads the character on the framework thread: gearsets, stats, books.</summary>
+    internal void Check()
     {
         checking = true;
         error = null;
@@ -415,6 +422,12 @@ internal sealed class CharacterPage : Page
         }
         return total.Any(v => v > 0) ? total : null;
     }
+
+    /// <summary>The food and medicine pickers for crafters or gatherers (the tour's supplies step shows them too).</summary>
+    internal void FoodRow(Discipline d) => ConsumableRow(d);
+
+    /// <summary>The food or medicine that adds the most at the character's stats (the pickers' "Best"); null before a check.</summary>
+    internal ConsumableInfo? Best(ConsumableKind kind, Discipline d) => Ranked(kind, d).Select(r => r.C).FirstOrDefault();
 
     private void ConsumableRow(Discipline d)
     {
