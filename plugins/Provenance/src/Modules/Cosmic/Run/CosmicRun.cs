@@ -18,7 +18,7 @@ namespace Provenance.Modules.Cosmic.Run;
 /// <summary>
 /// The Cosmic Exploration loop: to the planet, then over and over: pick the class, open the mission board, take the
 /// best-paying mission the class reliably golds (silver when none does), craft it (or, for a miner or botanist, gather
-/// it: <see cref="StellarGatherer"/>), report it and note what it came to. It stops at the goal or the time limit, buys the shopping list when the credits are there, and at the
+/// it: <see cref="StellarGatherer"/>; for a fisher, fish it: <see cref="StellarFisher"/>), report it and note what it came to. It stops at the goal or the time limit, buys the shopping list when the credits are there, and at the
 /// Cosmocredit cap spends them (shopping list, then materia when that extra is on). Ticked on the framework thread.
 /// </summary>
 internal sealed unsafe class CosmicRun : IActivity
@@ -63,6 +63,7 @@ internal sealed unsafe class CosmicRun : IActivity
     private readonly CosmicGatherer gatherer;
     private readonly ToolUpgrade upgrade;
     private readonly StellarGatherer stellar;
+    private readonly StellarFisher fisher;
     /// <summary>Before a chain or boon mission: since when the loop waits for GP, and whether it's done waiting.</summary>
     private DateTime gpWaitSince;
     private bool gpReady;
@@ -139,7 +140,7 @@ internal sealed unsafe class CosmicRun : IActivity
     /// <summary>Times the plan was worked out again while nothing could be taken (a stuck plan ends the run after a few).</summary>
     private int replans;
 
-    /// <param name="angler">The plugin's rod-fishing session runner, for the fisher's half of a two-class mission.</param>
+    /// <param name="angler">The plugin's rod-fishing session runner, for the fisher's own missions and its half of a two-class mission.</param>
     public CosmicRun(CoreContext core, CosmicModule module, Core.Game.Fishing.Angler angler)
     {
         this.core = core;
@@ -150,6 +151,7 @@ internal sealed unsafe class CosmicRun : IActivity
         gatherer = new CosmicGatherer(core, Log, angler);
         upgrade = new ToolUpgrade(Log);
         stellar = new StellarGatherer(core, Log);
+        fisher = new StellarFisher(core, Log, angler);
         home = new Homecoming(core, Log);
     }
 
@@ -160,7 +162,12 @@ internal sealed unsafe class CosmicRun : IActivity
     string? IActivity.StatusLine => Status;
     void IActivity.Stop(string reason, bool problem, bool now) => Stop(reason, problem);
     void IActivity.Note(string text) => Log(text, true);
-    void IActivity.Unload() => Stop("Provenance was unloaded.");
+    void IActivity.Unload()
+    {
+        Stop("Provenance was unloaded.");
+        // Nothing listens to the angler once the plugin goes, whether or not a rod was still coming in.
+        fisher.Release();
+    }
 
     public bool Active => step is not (Step.Idle or Step.Finished);
     /// <summary>The loop acts on its own right now (not paused).</summary>
@@ -191,6 +198,7 @@ internal sealed unsafe class CosmicRun : IActivity
         gatherer.Cancel();
         upgrade.Cancel();
         stellar.Cancel();
+        fisher.Cancel();
         if (step == Step.Home) home.Cancel();
         Paused = true;
         Status = "Paused";
@@ -215,7 +223,7 @@ internal sealed unsafe class CosmicRun : IActivity
                 if (Mission is { } m) StartRound2(m);
                 break;
             case Step.Stellar:
-                if (Mission is { } sm) stellar.Resume(sm, missionStarted, !resumed);
+                if (Mission is { } sm) Worker(sm).Resume(sm, missionStarted, !resumed);
                 break;
             case Step.Report:
             case Step.Abandon:
@@ -244,8 +252,11 @@ internal sealed unsafe class CosmicRun : IActivity
     public int Golds { get; private set; }
     public int Earned => Math.Max(0, Game.Cosmic.Credits - creditsAtStart + spent);
     public TimeSpan Elapsed => Active ? DateTime.UtcNow - startedAt : TimeSpan.Zero;
-    /// <summary>A miner's or botanist's mission under way (kind, score, rank, time left, points visited), for a bug report.</summary>
-    public IEnumerable<string> DescribeGathering() => stellar.Describe();
+    /// <summary>A gatherer's or fisher's own mission under way (kind, score, rank, time left, points visited or the fish tally), for a bug report.</summary>
+    public IEnumerable<string> DescribeGathering() => stellar.Describe().Concat(fisher.Describe());
+
+    /// <summary>The worker for an own mission: the fisher's, or the miner's and botanist's.</summary>
+    private IStellarWorker Worker(CosmicMission m) => m.IsFisherMission ? fisher : stellar;
 
     /// <summary>What the crafter is doing right now, for the page.</summary>
     public string CraftStatus => step == Step.Craft ? crafter.Status : "";
@@ -262,15 +273,12 @@ internal sealed unsafe class CosmicRun : IActivity
         if (!Services.ClientState.IsLoggedIn || Services.Objects.LocalPlayer == null) return "Log in first.";
         if (!Vnav.Available) return "vnavmesh isn't loaded; it walks to the aetheryte, Cruisingway and the trader.";
         if (Data == null) return "Still reading the game data.";
-        if (!Settings.Classes.Any(c => c is >= 8 and <= 17))
-            return Settings.Classes.Contains(18)
-                ? "Tick at least one crafter, Miner or Botanist: Fisher missions come in a later version."
-                : "Tick at least one crafter, Miner or Botanist to work with.";
+        if (!Settings.Classes.Any(c => c is >= 8 and <= 18)) return "Tick at least one class to work with.";
         if (CosmicPlanner.TargetPlanet(Settings) is not { } planet)
             return $"Cosmic Exploration isn't open yet: it starts with the quest \"{Game.Cosmic.UnlockQuestName(Planet.SinusArdorum)}\".";
         if (!Game.Cosmic.Unlocked(planet)) return $"{planet.Name()} isn't open yet: it opens with the quest \"{Game.Cosmic.UnlockQuestName(planet)}\".";
         if (Raphael.ExecutablePath() == null && Settings.Classes.Any(c => c is >= 8 and <= 15)) return "Provenance's crafting solver (raphael-cli.exe) is missing next to it, so missions can't be worked out. Reinstalling Provenance brings it back.";
-        if (Game.Cosmic.ActiveMission is var active and not 0 && Data.Mission(active) is { IsCraft: false, IsGatherMission: false } other)
+        if (Game.Cosmic.ActiveMission is var active and not 0 && Data.Mission(active) is { IsCraft: false, IsOwnMission: false } other)
             return $"The mission \"{other.Name}\" is under way and isn't one the loop does; finish or abandon it first.";
 
         core.Config.LastLoop = "cosmic";
@@ -336,6 +344,7 @@ internal sealed unsafe class CosmicRun : IActivity
             fortunes.Cancel();
             gatherer.Cancel();
             stellar.Cancel();
+            fisher.Cancel();
             Game.Cosmic.CloseBoard();
             Interact.Close("WKSRecipeNotebook");
             if (home.Begin(core.Config.AfterOrder, startedFrom))
@@ -353,6 +362,7 @@ internal sealed unsafe class CosmicRun : IActivity
         gatherer.Cancel();
         upgrade.Cancel();
         stellar.Cancel();
+        fisher.Cancel();
         afterSwitch = null;
         module.Planner.ClearRunState();
         Game.Cosmic.CloseBoard();
@@ -370,7 +380,12 @@ internal sealed unsafe class CosmicRun : IActivity
     public void Tick()
     {
         // Stopped (or paused) mid-fishing: the rod is reeled in and stowed even though nothing else moves.
-        if (!Active || Paused) { gatherer.WindDown(); return; }
+        if (!Active || Paused)
+        {
+            gatherer.WindDown();
+            fisher.WindDown();
+            return;
+        }
         if (Pausing)
         {
             crafter.Tick();
@@ -453,7 +468,7 @@ internal sealed unsafe class CosmicRun : IActivity
                 BeginCraft(m);
                 return;
             }
-            if (data.Mission(active) is { IsGatherMission: true } g)
+            if (data.Mission(active) is { IsOwnMission: true } g)
             {
                 classJob = g.ClassJob;
                 Mission = g;
@@ -608,7 +623,7 @@ internal sealed unsafe class CosmicRun : IActivity
         if (GameState.CurrentJob == classJob && !Services.Condition[ConditionFlag.Casting])
         {
             if (afterSwitch is { } then) { afterSwitch = null; Wait(0.8); then(); return; }
-            if (Mission is { IsGatherMission: true } g && Game.Cosmic.ActiveMission == g.Id) { Wait(0.8); BeginStellar(g); return; }
+            if (Mission is { IsOwnMission: true } g && Game.Cosmic.ActiveMission == g.Id) { Wait(0.8); BeginStellar(g); return; }
             Go(Mission != null && Game.Cosmic.ActiveMission == Mission.Id ? Step.Craft : Step.OpenBoard, 0.8);
             if (step == Step.Craft) BeginCraft(Mission!);
             return;
@@ -663,12 +678,12 @@ internal sealed unsafe class CosmicRun : IActivity
         var data = Data!;
         var job = core.Plans.Profile?.Job(classJob);
         if (job == null) { Finish($"{CosmicPlanner.JobName(classJob)}'s stats aren't known. Check your character on the Character page.", true); return; }
-        var candidates = offered.Distinct().Select(data.Mission).OfType<CosmicMission>().Where(m => (m.IsCraft || m.IsGatherMission) && m.ClassJob == classJob && Allowed(m)).ToList();
+        var candidates = offered.Distinct().Select(data.Mission).OfType<CosmicMission>().Where(m => (m.IsCraft || m.IsOwnMission) && m.ClassJob == classJob && Allowed(m)).ToList();
         var consumables = CosmicPlanner.InUse(core);
         var byClass = CosmicPlanner.ByClass(Settings.Goal);
         var worth = module.Planner.Worth(Settings, data, classJob, candidates);
         Judgement? JudgeOne(CosmicMission m)
-            => m.IsGatherMission ? module.Planner.JudgeGatherer(m)
+            => m.IsOwnMission ? module.Planner.JudgeGatherer(m)
                 : m.Is(MissionKind.TwoClass) ? module.Planner.JudgeTwoClass(m)
                 : module.Planner.Judge(m, job.Level, job.Stats, job.Manipulation, consumables);
         var useful = !byClass || worth == null ? candidates : candidates.Where(m => worth(m, Tier.Gold, module.Planner.Record(m.Id)) > 0).ToList();
@@ -706,7 +721,7 @@ internal sealed unsafe class CosmicRun : IActivity
             }
             if (ranking.Best == null) { Finish("Working out the rotations for the board's missions took too long.", true); return; }
         }
-        if (classJob is 16 or 17) LogGatherJudgements(candidates.Where(m => m.IsGatherMission));
+        if (classJob is 16 or 17 or 18) LogGatherJudgements(candidates.Where(m => m.IsOwnMission));
         DebugLog.Write("cosmic", $"board for {classJob}: [{string.Join(",", offered.Distinct())}]; ranked: "
                                  + string.Join("; ", ranking.Choices.Take(6).Select(c => $"{c.Mission.Id} {c.Mission.Label} {c.Judgement.Tier} {c.CreditsPerHour:0}/h ({c.Judgement.Reason})"))
                                  + "; skipped: " + string.Join("; ", ranking.Skipped.Take(6).Select(x => $"{x.Mission.Id} {x.Reason}")));
@@ -763,7 +778,7 @@ internal sealed unsafe class CosmicRun : IActivity
             streakBefore = Game.Cosmic.GoldStreak;
             LendMiracle(m);
             Log($"Took {m.Label} (expecting {expected.ToString().ToLowerInvariant()}).", false);
-            if (m.IsGatherMission)
+            if (m.IsOwnMission)
             {
                 resumed = false;
                 BeginStellar(m);
@@ -952,7 +967,7 @@ internal sealed unsafe class CosmicRun : IActivity
         BeginCraft(Mission!);
     }
 
-    /// <summary>A miner's or botanist's own mission, just taken (or carried on with): gathered until it's time to report or give up.</summary>
+    /// <summary>A gatherer's or fisher's own mission, just taken (or carried on with): gathered or fished until it's time to report or give up.</summary>
     private void BeginStellar(CosmicMission m)
     {
         missionStarted = DateTime.UtcNow;
@@ -962,30 +977,31 @@ internal sealed unsafe class CosmicRun : IActivity
         gatherFailed = false;
         // Carried on with: the time limit counts from now, the latest it can end (the game's timer is used when there is one).
         if (resumed) DebugLog.Write("cosmic", $"carried-on mission {m.Id}: its time left counts from now unless the game's timer can be read");
-        stellar.Begin(m, missionStarted, !resumed);
+        Worker(m).Begin(m, missionStarted, !resumed);
         Go(Step.Stellar);
     }
 
     private void TickStellar()
     {
-        stellar.Tick();
-        Status = stellar.Status;
-        if (!stellar.Finished) return;
         var m = Mission!;
-        DebugLog.Write("cosmic", $"gatherer mission {m.Id} ended: {stellar.Outcome} ({stellar.Reason}), score {Game.Cosmic.Score}, rank {Game.Cosmic.Rank}, visits {stellar.Visits}");
+        var worker = Worker(m);
+        worker.Tick();
+        Status = worker.Status;
+        if (!worker.Finished) return;
+        DebugLog.Write("cosmic", $"own mission {m.Id} ended: {worker.Outcome} ({worker.Reason}), score {Game.Cosmic.Score}, rank {Game.Cosmic.Rank}, {worker.Progress}");
         if (Game.Cosmic.ActiveMission != m.Id) { Go(Step.Report, 0.5); return; }
-        switch (stellar.Outcome)
+        switch (worker.Outcome)
         {
-            case StellarGatherer.Result.Report:
-                Log($"{m.Label}: {stellar.Reason}.", false);
+            case StellarResult.Report:
+                Log($"{m.Label}: {worker.Reason}.", false);
                 Go(Step.Report, 0.5);
                 return;
-            case StellarGatherer.Result.Abandon:
-                StartAbandon($"{m.Label}: {stellar.Reason}.", finish: false, record: true);
+            case StellarResult.Abandon:
+                StartAbandon($"{m.Label}: {worker.Reason}.", finish: false, record: true);
                 return;
             default:
-                // The loop's own problem (travel, the route, a window): not a run of the mission to learn from.
-                var why = stellar.Failure ?? "Gathering stopped.";
+                // The loop's own problem (travel, the route, a stand, a window): not a run of the mission to learn from.
+                var why = worker.Failure ?? (m.IsFisherMission ? "Fishing stopped." : "Gathering stopped.");
                 gatherFailed = true;
                 if (Game.Cosmic.Rank > Tier.None) { Log(why + " Reporting what's done.", true); Go(Step.Report, 1); return; }
                 StartAbandon(why, finish: true);
@@ -1009,7 +1025,7 @@ internal sealed unsafe class CosmicRun : IActivity
         var m = Mission;
         if (m == null || Game.Cosmic.ActiveMission != m.Id)
         {
-            if (m != null && m.IsGatherMission && recordAbandon && !resumed)
+            if (m != null && m.IsOwnMission && recordAbandon && !resumed)
             {
                 if (!Settings.Records.TryGetValue(m.Id, out var record)) Settings.Records[m.Id] = record = new MissionRecord();
                 record.AddGatherRun(Tier.None, reportedScore, (DateTime.UtcNow - missionStarted).TotalSeconds);
@@ -1025,7 +1041,7 @@ internal sealed unsafe class CosmicRun : IActivity
             return;
         }
         if (deadline != default && DateTime.UtcNow < deadline) { Wait(0.3); return; }
-        if (Game.Cosmic.AbandonBlocker(m.IsGatherMission) is { } blocked)
+        if (Game.Cosmic.AbandonBlocker(m.IsOwnMission) is { } blocked)
         {
             if (clearWaitSince == default) clearWaitSince = DateTime.UtcNow;
             if (DateTime.UtcNow - clearWaitSince > TimeSpan.FromSeconds(ClearWaitSeconds))
@@ -1041,7 +1057,7 @@ internal sealed unsafe class CosmicRun : IActivity
         if (++tries > 3) { Finish($"{abandonWhy} Couldn't abandon the mission \"{m.Name}\".", true); return; }
         Status = "Abandoning the mission";
         DebugLog.Write("cosmic", $"abandoning {m.Id}: {abandonWhy} (score {Game.Cosmic.Score}, rank {Game.Cosmic.Rank}, noted as a run {recordAbandon})");
-        Game.Cosmic.Abandon(m.IsGatherMission);
+        Game.Cosmic.Abandon(m.IsOwnMission);
         deadline = DateTime.UtcNow.AddSeconds(5);
         Go(Step.Abandon, 0.5, keepDeadline: true);
     }
@@ -1117,16 +1133,16 @@ internal sealed unsafe class CosmicRun : IActivity
                 var bonus = tier == Tier.Gold && CosmicPicker.KeepsStreak(m.Rank) && streakBefore >= 0 ? CosmicPicker.StreakBonus(streakBefore % 6 + 1) : 0;
                 if (bonus > 0) DebugLog.Write("cosmic", $"gold count {streakBefore} -> {Game.Cosmic.GoldStreak}: +{bonus:P0} on {gained} Cosmocredits, noted as {gained / (1 + bonus):0}");
                 // With Material Miracle the tier says what the rotation and its conditions came to together: noted apart.
-                var quality = craftFailed || m.IsGatherMission ? 0 : crafter.LastQuality;
+                var quality = craftFailed || !m.IsCraft ? 0 : crafter.LastQuality;
                 record.Add(tier, (int)Math.Round(Math.Max(0, gained) / (1 + bonus)), seconds, miracleUsed ? 0 : quality, scoreGained);
                 if (miracleUsed) record.AddMiracle(tier, quality);
-                if (m.IsGatherMission && !gatherFailed) record.AddGatherRun(tier, reportedScore, seconds);
+                if (m.IsOwnMission && !gatherFailed) record.AddGatherRun(tier, reportedScore, seconds);
             }
             resumed = craftFailed = gatherFailed = false;
             Missions++;
             if (tier == Tier.Gold) Golds++;
             var note = tier < expected ? $" (expected {expected.ToString().ToLowerInvariant()}; noted for next time)" : "";
-            Log($"{tier}: {m.Label}{(m.IsGatherMission ? $" (score {reportedScore:N0})" : "")}, +{Math.Max(0, gained):N0} Cosmocredits{research}{(scoreGained is > 0 ? $", +{scoreGained:N0} class score" : "")} in {seconds / 60:0.0} min{note}.", tier < expected);
+            Log($"{tier}: {m.Label}{(m.IsOwnMission ? $" (score {reportedScore:N0})" : "")}, +{Math.Max(0, gained):N0} Cosmocredits{research}{(scoreGained is > 0 ? $", +{scoreGained:N0} class score" : "")} in {seconds / 60:0.0} min{note}.", tier < expected);
             core.Config.Save();
             emptyBoards.Clear();
             // Another class did a mission: the ones resting get another look, with their boards' fillers counted afresh.
@@ -1143,7 +1159,7 @@ internal sealed unsafe class CosmicRun : IActivity
         }
         if (deadline != default && DateTime.UtcNow < deadline) { Wait(0.3); return; }
         // Only with nothing in the way: no gathering window, nothing under way, no scene, and bronze at least.
-        if (Game.Cosmic.ReportBlocker(m.IsGatherMission) is { } blocked)
+        if (Game.Cosmic.ReportBlocker(m.IsOwnMission) is { } blocked)
         {
             if (clearWaitSince == default)
             {
@@ -1164,7 +1180,7 @@ internal sealed unsafe class CosmicRun : IActivity
         reportedTier = Game.Cosmic.Rank;
         reportedScore = (int)Game.Cosmic.Score;
         Status = "Reporting";
-        Game.Cosmic.Report(m.IsGatherMission);
+        Game.Cosmic.Report(m.IsOwnMission);
         reportSent = true;
         deadline = DateTime.UtcNow.AddSeconds(5);
         Go(Step.Report, 0.5, keepDeadline: true);

@@ -1,0 +1,631 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
+using Dalamud.Game.ClientState.Conditions;
+using Dalamud.Game.ClientState.Objects.Types;
+using FFXIVClientStructs.FFXIV.Client.Game;
+using Provenance.Core;
+using Provenance.Core.Data;
+using Provenance.Core.Game;
+using Provenance.Core.Game.Fishing;
+using Provenance.Core.Logic.Fishing;
+using Provenance.Modules.Cosmic.Data;
+using Provenance.Modules.Cosmic.Logic;
+using GameObjectStruct = FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject;
+
+namespace Provenance.Modules.Cosmic.Run;
+
+/// <summary>
+/// A fisher's own stellar mission, from taking it to the moment it's reported or given up: to the mission's fishing hole,
+/// onto one of its shipped places to stand (the one that worked last time first, else the nearest), facing the water,
+/// and the plugin's angler in mission mode (<see cref="FisherMissions.Plan"/>: the fish that count, the mission's bait,
+/// Collect, Stellar Hookset, Multihook) with a tally of what was caught across every session (<see cref="FisherTally"/>).
+/// Wary fish, a hole that's done for a while or a place the line can't be cast from move it to another stand, a few times
+/// at most. It stops by the agreed rules (<see cref="StellarGathering.Decide"/>), lands what's on the line and stows the
+/// rod, and says whether to report or abandon; <see cref="CosmicRun"/> does that. Every wait is bounded. Ticked on the
+/// framework thread; game objects are looked up fresh each tick.
+/// </summary>
+internal sealed unsafe class StellarFisher : IStellarWorker
+{
+    private enum Step { Idle, Choose, Travel, Land, Face, CastCheck, Jiggle, Fishing, AwaitMedal, Leave, Done }
+
+    private const uint LandOrDismount = 23;
+    /// <summary>A score change this soon after a catch is logged as that catch's.</summary>
+    private const double CatchScoreSeconds = 60;
+    /// <summary>A time attack whose fish are in by the tally waits this long for the game's medal before it's called a miscount.</summary>
+    private const double MedalWaitSeconds = 8;
+    /// <summary>The longest the rod gets to come in and be stowed before the mission ends anyway.</summary>
+    private const double WindDownSeconds = 35;
+
+    private readonly CoreContext core;
+    private readonly Action<string, bool> log;
+    private readonly Angler rod;
+    private readonly Travel travel = new();
+
+    private Step step = Step.Idle;
+    private DateTime waitUntil;
+    private DateTime deadline;
+
+    private CosmicMission mission = null!;
+    private FisherPlan? plan;
+    private FisherTally? tally;
+    private FishingSpotInfo? spot;
+    private FishingArea? area;
+    private DateTime takenAt;
+    private bool takenExact;
+    private string timeSource = "";
+
+    /// <summary>The stand being used (index into the area's stands), the ones that didn't work this mission, and moves made.</summary>
+    private int stand = -1;
+    private readonly HashSet<int> failedStands = new();
+    private int moves;
+    private int restarts;
+    /// <summary>After wary fish: where they turned wary (the next stand is far enough from there).</summary>
+    private Vector3? waryFrom;
+    private bool standRemembered;
+    private int landPresses;
+    private int walks;
+    private int faceTries;
+    private int jiggles;
+    private DateTime walkUntil;
+    private DateTime? combatSince;
+
+    // Fishing.
+    private bool subscribed;
+    private int sessions;
+    private readonly List<string> signals = new();
+    private bool baitOut;
+    private bool nothingLeft;
+    private DateTime? fishInAt;
+    private uint lastScore;
+    private string lastCatch = "";
+    private DateTime lastCatchAt;
+    private uint scoreAtCatch;
+    private int catches;
+
+    // Ending.
+    private StellarResult pending;
+    private string pendingReason = "";
+    /// <summary>Cancelled (a pause, the loop stopped) while the rod was out: <see cref="WindDown"/> reels it in.</summary>
+    private bool windingDown;
+    private DateTime windDownUntil;
+
+    public StellarFisher(CoreContext core, Action<string, bool> log, Angler angler)
+    {
+        this.core = core;
+        this.log = log;
+        rod = angler;
+    }
+
+    public string Status { get; private set; } = "";
+    public string? Failure { get; private set; }
+    public StellarResult Outcome { get; private set; }
+    public string Reason { get; private set; } = "";
+    public bool Finished => step == Step.Done;
+    public string Progress => tally is { } t ? $"{t.Describe()}, {sessions} sessions, {moves} stand moves" : "";
+
+    private CosmicSettings Settings => core.Config.Cosmic;
+    private GatherData? Gather => core.Plans.Catalog?.Gather;
+
+    public void Begin(CosmicMission m, DateTime taken, bool exact)
+    {
+        Unsubscribe();
+        windingDown = false;
+        mission = m;
+        takenAt = taken;
+        takenExact = exact;
+        timeSource = "";
+        Failure = null;
+        Outcome = StellarResult.None;
+        Reason = "";
+        failedStands.Clear();
+        signals.Clear();
+        stand = -1;
+        moves = restarts = sessions = catches = 0;
+        waryFrom = null;
+        standRemembered = false;
+        baitOut = nothingLeft = false;
+        fishInAt = null;
+        lastCatch = "";
+        lastScore = Game.Cosmic.Score;
+        tally = new FisherTally(m);
+        var gather = Gather;
+        plan = gather != null ? FisherMissions.Plan(m, gather.Fish) : null;
+        spot = gather?.Spot(m.FishingSpot);
+        area = m.MapMarker == 0 ? null : CosmicRoutes.Table.FishingAt(m.MapMarker);
+        var left = SecondsLeft();
+        DebugLog.Write("stellar", $"fisher mission {m.Id} {m.Label}: goal {m.Goal} (text {m.Objective?.Text}), marker {m.MapMarker}, hole {m.FishingSpot} ({(spot != null ? "known" : "not in the fish data")}), "
+                                  + $"bronze/silver/gold {m.Bronze}/{m.Silver}/{m.Gold}, variety {m.FishVariety}, count {m.FishCount}, targets [{string.Join(", ", m.Targets.Select(t => $"{t.ItemId}x{t.Count}"))}], "
+                                  + $"scored [{string.Join(",", m.ScoredItems)}], counting [{string.Join(",", plan?.Counting ?? Array.Empty<uint>())}], known [{string.Join(",", plan?.Known.Select(f => f.ItemId) ?? Array.Empty<uint>())}], "
+                                  + $"catch: {plan?.Catch.Describe() ?? "no fish data"}, bait [{BaitText()}], "
+                                  + $"stands {area?.Stands.Count ?? 0}, remembered {(Remembered() is { } r ? $"{r.X:0.0},{r.Y:0.0},{r.Z:0.0}" : "none")}, action {m.Objective?.Action} x{m.Objective?.ActionCharges}, "
+                                  + $"time left {left?.ToString("0") ?? "?"} s ({timeSource}), score {lastScore}, rank {Game.Cosmic.Rank}, duty actions: {DutyActions.Describe()}, carried on {!exact}");
+        if (!exact) DebugLog.Write("stellar", "carried on: the tally counts from now (a time attack takes the game's medal for its fish being in)");
+        step = Step.Choose;
+        Status = "Starting the mission";
+        // Nothing to fish with or at: stop with the reason rather than guess.
+        if (gather == null || plan == null) { Fail("The fish data isn't read yet."); return; }
+        if (FisherMissions.SkipReason(plan, spot != null, area != null) is { } why) Fail(why + ".");
+    }
+
+    public void Resume(CosmicMission m, DateTime taken, bool exact)
+    {
+        if (mission?.Id != m.Id || Finished || tally == null) { Begin(m, taken, exact); return; }
+        travel.Cancel();
+        Vnav.Stop();
+        restarts = 0;
+        DebugLog.Write("stellar", $"resumed fisher mission {m.Id}: {tally.Describe()}, stand {stand}, moves {moves}, score {Game.Cosmic.Score}");
+        step = Step.Choose;
+        Status = "Carrying on with the mission";
+    }
+
+    public void Cancel()
+    {
+        travel.Cancel();
+        Vnav.Stop();
+        if (rod.Active && subscribed)
+        {
+            // The fish on the line is landed (and counted), then the rod comes in: WindDown, while the loop is paused or over.
+            rod.RequestStop();
+            windingDown = true;
+            windDownUntil = DateTime.UtcNow.AddSeconds(WindDownSeconds);
+        }
+        else Unsubscribe();
+        if (!Finished) step = Step.Idle;
+    }
+
+    public void WindDown()
+    {
+        if (!windingDown) return;
+        if (rod.Active && DateTime.UtcNow < windDownUntil) { rod.Tick(); return; }
+        if (rod.Active)
+        {
+            DebugLog.Write("stellar", $"the rod didn't come in within {WindDownSeconds:0} s of stopping; stowing it");
+            rod.Stop();
+        }
+        if (Services.Condition[ConditionFlag.Fishing]) RodGame.Use(FishingIds.Quit);
+        windingDown = false;
+        Unsubscribe();
+    }
+
+    /// <summary>Lets go of the angler at once (the plugin unloading): the rod is told to stop and nothing listens any more.</summary>
+    public void Release()
+    {
+        if (rod.Active && subscribed) rod.Stop();
+        windingDown = false;
+        Unsubscribe();
+    }
+
+    public IEnumerable<string> Describe()
+    {
+        if (step == Step.Idle && mission == null) yield break;
+        var stands = area?.Stands.Count ?? 0;
+        yield return $"fisher mission: step {step}, {mission?.Id} goal {mission?.Goal}, {tally?.Describe() ?? "no tally"} (left {(tally?.Left is { } l && l != int.MaxValue ? l.ToString() : "-")}), "
+                     + $"bait [{BaitText()}], stand {stand} of {stands} (moves {moves}, failed [{string.Join(",", failedStands)}]), sessions {sessions}, catches {catches}, "
+                     + $"signals [{string.Join(",", signals.TakeLast(8))}], time left {SecondsLeft()?.ToString("0") ?? "?"} s ({timeSource}), score {Game.Cosmic.Score}, rank {Game.Cosmic.Rank}, "
+                     + $"angler {(rod.Active ? "fishing" : "idle")} {rod.Status}, outcome {Outcome} {Reason}";
+    }
+
+    /// <summary>"45947 x5 (have 3), 45948 x999 (have 12)": the mission's bait, what it hands out and what's at hand.</summary>
+    private string BaitText()
+        => mission == null ? "" : string.Join(", ", mission.Baits.Select(b => $"{b.ItemId} x{(b.Unlimited ? "unlimited" : b.Count.ToString())} (have {GameState.BagCount(b.ItemId)})"));
+
+    private static int Have(uint item) => GameState.BagCount(item);
+
+    private Vector3? Remembered()
+        => mission != null && Settings.MarkerStands.TryGetValue(mission.MapMarker, out var p) && p is { Length: 3 } ? new Vector3(p[0], p[1], p[2]) : null;
+
+    /// <summary>Seconds the mission has left: the game's own timer while it agrees with the local clock, else the local clock.</summary>
+    private double? SecondsLeft()
+    {
+        if (mission == null) return null;
+        var (left, source) = Game.Cosmic.SecondsLeft(mission.TimeLimitSeconds, takenAt, takenExact);
+        if (source != timeSource)
+        {
+            if (timeSource.Length > 0) DebugLog.Write("stellar", $"time left now from the {source} (was {timeSource})");
+            timeSource = source;
+        }
+        return left;
+    }
+
+    public void Tick()
+    {
+        if (step is Step.Idle or Step.Done) return;
+        // A stopped session still reeling in (after a pause): let it finish before anything else.
+        if (windingDown) { WindDown(); return; }
+        if (step == Step.Leave) { Leave(); return; }
+        if (step == Step.Fishing) rod.Tick();
+        if (DateTime.UtcNow < waitUntil) return;
+        var me = Services.Objects.LocalPlayer;
+        if (me == null || Services.Condition[ConditionFlag.BetweenAreas]) return;
+        if (Game.Cosmic.ActiveMission != mission.Id) { Fail("The mission ended before it was reported."); return; }
+        if (Game.Cosmic.Failed) { Fail("The mission failed."); return; }
+        NoteScore();
+        var (verdict, why) = StellarGathering.Decide(new StellarState
+        {
+            Goal = mission.Goal,
+            Rank = Game.Cosmic.Rank,
+            SecondsLeft = SecondsLeft(),
+            FishIn = FishIn,
+            BaitOut = baitOut,
+            NothingLeft = nothingLeft,
+        });
+        if (verdict != StellarVerdict.KeepGathering)
+        {
+            DebugLog.Write("stellar", $"stop: {verdict}, {why}; {tally?.Describe()}, score {Game.Cosmic.Score}, rank {Game.Cosmic.Rank}, bait [{BaitText()}], "
+                                      + $"time left {SecondsLeft()?.ToString("0") ?? "?"} s ({timeSource})");
+            // With the time nearly up the bite on the line is let go: the report can't wait for it.
+            var hurry = SecondsLeft() is { } left && left <= StellarGathering.ReportMargin(mission.Goal);
+            StartLeaving(verdict == StellarVerdict.Report ? StellarResult.Report : StellarResult.Abandon, why, hurry);
+            return;
+        }
+
+        switch (step)
+        {
+            case Step.Choose: Choose(me); return;
+            case Step.Travel: TravelTick(); return;
+            case Step.Land: LandTick(me); return;
+            case Step.Face: FaceTick(me); return;
+            case Step.CastCheck: CastCheckTick(me); return;
+            case Step.Jiggle: JiggleTick(); return;
+            case Step.Fishing: FishingTick(); return;
+            case Step.AwaitMedal: AwaitMedal(); return;
+        }
+    }
+
+    /// <summary>Every fish the mission asks for is in by the tally; on a carried-on time attack (the tally started late) the game's medal says so.</summary>
+    private bool FishIn => tally is { } t && (t.Left == 0 || !takenExact && mission.Goal.ScoresTime());
+
+    // ------------------------------------------------------------------ getting to a place to stand
+
+    private FishingStand Stand => area!.Stands[stand];
+
+    private void Choose(IGameObject me)
+    {
+        if (rod.Active) { rod.Tick(); Wait(0.2); return; }
+        var stands = area!.Stands;
+        var next = FisherStands.Choose(stands, me.Position, failedStands, Remembered(), waryFrom);
+        waryFrom = null;
+        if (next < 0)
+        {
+            // Every stand failed this round: give them another go while moves are left.
+            if (moves >= FisherStands.MaxMoves || failedStands.Count == 0) { Fail("None of the places to stand at the mission's fishing hole worked."); return; }
+            DebugLog.Write("stellar", $"every stand failed once ({failedStands.Count}); trying them again");
+            failedStands.Clear();
+            next = FisherStands.Choose(stands, me.Position, failedStands, Remembered());
+            if (next < 0) { Fail("None of the places to stand at the mission's fishing hole worked."); return; }
+        }
+        stand = next;
+        restarts = 0;
+        var s = Stand;
+        DebugLog.Write("stellar", $"stand {stand} of {stands.Count} at {s.Position.X:0.0},{s.Position.Y:0.0},{s.Position.Z:0.0}, facing {FisherStands.Facing(s):0.00}; "
+                                  + $"{Vector3.Distance(me.Position, s.Position):0} yalms away, moves {moves}, failed [{string.Join(",", failedStands)}]");
+        var target = s.Position;
+        travel.GoTo("the mission's fishing hole", mission.Planet.Territory(), new Vector2(target.X, target.Z), SpotStands.StandRange, () => target);
+        step = Step.Travel;
+        Status = "Going to the mission's fishing hole";
+    }
+
+    private void TravelTick()
+    {
+        travel.Tick();
+        Status = travel.Status.Length > 0 ? travel.Status : "Going to the mission's fishing hole";
+        if (travel.Current == Travel.State.Failed)
+        {
+            StandFailed($"Couldn't get to a place to stand: {travel.Failure}");
+            return;
+        }
+        if (travel.Current != Travel.State.Arrived) return;
+        landPresses = walks = faceTries = jiggles = 0;
+        combatSince = null;
+        step = Step.Land;
+    }
+
+    /// <summary>This stand doesn't work (no way there, no landing, no cast): note it and take another, a few times at most.</summary>
+    private void StandFailed(string why)
+    {
+        travel.Cancel();
+        Vnav.Stop();
+        DebugLog.Write("stellar", $"stand {stand} failed: {why}");
+        if (stand >= 0) failedStands.Add(stand);
+        if (++moves > FisherStands.MaxMoves) { Fail("Couldn't fish at the mission's places to stand: " + why.TrimEnd('.') + "."); return; }
+        log(why.TrimEnd('.') + ". Trying another place to stand.", false);
+        step = Step.Choose;
+        Wait(0.5);
+    }
+
+    /// <summary>Off the mount, onto the stand itself (a landing can slide off it), not in the water.</summary>
+    private void LandTick(IGameObject me)
+    {
+        var c = Services.Condition;
+        if (c[ConditionFlag.InFlight] || c[ConditionFlag.Mounted])
+        {
+            if (++landPresses > 8) { StandFailed("Couldn't get off the mount at a place to stand"); return; }
+            Status = c[ConditionFlag.InFlight] ? "Landing" : "Getting off the mount";
+            var am = ActionManager.Instance();
+            if (am != null) am->UseAction(ActionType.GeneralAction, LandOrDismount);
+            Wait(1.2);
+            return;
+        }
+        if (!SpotStands.At(me.Position, Stand.Position))
+        {
+            if (Vnav.Busy && DateTime.UtcNow < walkUntil) { Status = "Walking onto the place to stand"; return; }
+            Vnav.Stop();
+            if (++walks > 3) { StandFailed("Couldn't step onto a place to stand"); return; }
+            Status = "Walking onto the place to stand";
+            Vnav.MoveTo(Stand.Position, false);
+            walkUntil = DateTime.UtcNow.AddSeconds(10);
+            Wait(0.5);
+            return;
+        }
+        Vnav.Stop();
+        if (c[ConditionFlag.Swimming] || c[ConditionFlag.Diving]) { StandFailed("A place to stand is in the water"); return; }
+        faceTries = 0;
+        step = Step.Face;
+    }
+
+    /// <summary>Turns to the stand's point to face (client side, as the order run's fishing does), then lets it settle a second.</summary>
+    private void FaceTick(IGameObject me)
+    {
+        var facing = FisherStands.Facing(Stand);
+        if (SpotStands.Faces(me.Rotation, facing) || ++faceTries > 5)
+        {
+            if (faceTries > 5) DebugLog.Write("stellar", $"facing stayed at {me.Rotation:0.00} instead of {facing:0.00}");
+            Status = "Checking the cast";
+            deadline = DateTime.UtcNow.AddSeconds(4);
+            step = Step.CastCheck;
+            Wait(1);
+            return;
+        }
+        Status = "Facing the water";
+        ((GameObjectStruct*)me.Address)->SetRotation(facing);
+        Wait(0.2);
+    }
+
+    /// <summary>
+    /// The line can be cast from here: fish. Otherwise a moment, then a yalm forward (onto the mesh) twice, then the next
+    /// stand. A fight is waited out, for a minute at most.
+    /// </summary>
+    private void CastCheckTick(IGameObject me)
+    {
+        var c = Services.Condition;
+        if (c[ConditionFlag.InCombat])
+        {
+            combatSince ??= DateTime.UtcNow;
+            if ((DateTime.UtcNow - combatSince.Value).TotalSeconds > 60) { Fail("A fight kept the character from fishing for a minute."); return; }
+            Status = "In combat; fishing after the fight";
+            Wait(1);
+            return;
+        }
+        combatSince = null;
+        if (c[ConditionFlag.InFlight] || c[ConditionFlag.Mounted]) { landPresses = walks = 0; step = Step.Land; return; }
+        if (GameState.CurrentJob != FishAccess.Fisher) { Fail("The character isn't a Fisher any more."); return; }
+        if (FisherMissions.BaitLeft(mission, Have) <= 0)
+        {
+            DebugLog.Write("stellar", $"no mission bait at hand before casting: [{BaitText()}]");
+            if (FisherMissions.HasLimitedBait(mission)) { baitOut = true; return; }
+            Fail("The mission's bait isn't in your bags.");
+            return;
+        }
+        if (Angler.CanCastHere()) { StartSession(); return; }
+        if (DateTime.UtcNow < deadline) { Status = "Checking the cast"; Wait(0.3); return; }
+        if (jiggles >= 2) { StandFailed("The line can't be cast from a place to stand"); return; }
+        jiggles++;
+        if (Vnav.NearestPoint(SpotStands.Ahead(me.Position, me.Rotation), 0.5f, 1f) is not { } ahead) { deadline = DateTime.UtcNow.AddSeconds(2); return; }
+        Status = "Stepping forward to cast";
+        Vnav.MoveTo(ahead, false);
+        walkUntil = DateTime.UtcNow.AddSeconds(4);
+        step = Step.Jiggle;
+        Wait(0.3);
+    }
+
+    private void JiggleTick()
+    {
+        if (Vnav.Busy && DateTime.UtcNow < walkUntil) return;
+        Vnav.Stop();
+        faceTries = 0;
+        step = Step.Face;
+    }
+
+    // ------------------------------------------------------------------ fishing
+
+    private void StartSession()
+    {
+        var gather = Gather!;
+        Subscribe();
+        var fishing = core.Config.Fishing;
+        rod.Begin(AnglerJob.ForMission(plan!.Catch, spot!, gather.Fish, () => tally!.Left, tally!.Counts, fishing.UseBuffs, fishing.UseCordials, gather.FishAt(spot!.Id)));
+        sessions++;
+        DebugLog.Write("stellar", $"session {sessions} at stand {stand}: {plan.Catch.Describe()}, {tally.Describe()}, left {(tally.Left == int.MaxValue ? "until the stop rules" : tally.Left.ToString())}, "
+                                  + $"bait [{BaitText()}], buffs {fishing.UseBuffs}, cordials {fishing.UseCordials}, routes [{string.Join(", ", rod.Plan?.TargetRoutes.Select(r => $"{r.Fish.ItemId} on {r.Bait}") ?? Array.Empty<string>())}], "
+                                  + $"duty actions: {DutyActions.Describe()}");
+        if (!rod.Active)
+        {
+            Fail(rod.Failure ?? "Fishing didn't start.");
+            return;
+        }
+        step = Step.Fishing;
+        Status = "Fishing";
+    }
+
+    private void FishingTick()
+    {
+        Status = $"Fishing ({tally!.Describe()}, score {Game.Cosmic.Score:N0}, {RankText()})";
+        if (rod.Active) return;
+        var signal = rod.Signal;
+        signals.Add(signal.ToString());
+        var (next, why) = FisherStands.AfterSession(ToEnd(signal), tally.Left, FisherMissions.BaitLeft(mission, Have),
+            FisherMissions.HasLimitedBait(mission), moves, restarts, rod.Failure);
+        DebugLog.Write("stellar", $"session {sessions} over: {signal} after {rod.Casts} casts{(rod.Failure != null ? $" ({rod.Failure})" : "")}; {tally.Describe()}, bait [{BaitText()}], "
+                                  + $"score {Game.Cosmic.Score}, rank {Game.Cosmic.Rank} -> {next} ({why})");
+        switch (next)
+        {
+            case FisherNext.Fish:
+                restarts++;
+                deadline = DateTime.UtcNow.AddSeconds(4);
+                step = Step.CastCheck;
+                Wait(1);
+                return;
+            case FisherNext.NextStand:
+                moves++;
+                if (signal == AnglerSignal.Wary) waryFrom = Stand.Position;
+                else failedStands.Add(stand);
+                log($"{Capital(why)}; moving to another place to stand.", false);
+                step = Step.Choose;
+                Wait(1);
+                return;
+            case FisherNext.BaitOut:
+                baitOut = true;
+                return;
+            case FisherNext.NothingLeft:
+                nothingLeft = true;
+                return;
+            case FisherNext.FishIn:
+                fishInAt = DateTime.UtcNow;
+                step = Step.AwaitMedal;
+                Status = "Waiting for the mission to count the fish";
+                return;
+            default:
+                Fail(why.TrimEnd('.') + ".");
+                return;
+        }
+    }
+
+    /// <summary>The tally has every fish but the stop rules haven't ended it (no medal yet): a moment for the game, then a miscount.</summary>
+    private void AwaitMedal()
+    {
+        if (fishInAt is { } at && (DateTime.UtcNow - at).TotalSeconds <= MedalWaitSeconds) { Wait(0.3); return; }
+        Fail("Every fish the mission asks for is caught by Provenance's count, but the game doesn't count them all.");
+    }
+
+    private static CatchEnd ToEnd(AnglerSignal signal) => signal switch
+    {
+        AnglerSignal.Done => CatchEnd.Done,
+        AnglerSignal.Wary => CatchEnd.Wary,
+        AnglerSignal.Amiss => CatchEnd.Amiss,
+        AnglerSignal.NoBait => CatchEnd.NoBait,
+        AnglerSignal.CantCast => CatchEnd.CantCast,
+        AnglerSignal.WindowClosed => CatchEnd.WindowClosed,
+        AnglerSignal.NoTargets => CatchEnd.NoTargets,
+        _ => CatchEnd.Stopped,
+    };
+
+    private void Subscribe()
+    {
+        if (subscribed) return;
+        rod.Caught += OnCaught;
+        subscribed = true;
+    }
+
+    private void Unsubscribe()
+    {
+        if (!subscribed) return;
+        rod.Caught -= OnCaught;
+        subscribed = false;
+    }
+
+    /// <summary>A fish landed: into the tally, into the debug log (size, stars, collectable, the score at the catch), and the stand remembered.</summary>
+    private void OnCaught(FishCatch c)
+    {
+        if (tally == null || mission == null) return;
+        var counted = tally.Add(c.ItemId, c.Amount, c.Collectable);
+        catches++;
+        var score = Game.Cosmic.Score;
+        lastCatch = $"{c.ItemId} x{c.Amount}";
+        lastCatchAt = DateTime.UtcNow;
+        scoreAtCatch = score;
+        DebugLog.Write("stellar", $"catch {c.ItemId} x{c.Amount}: size {c.Size}, stars {c.Stars}, collectable {c.Collectable}, large {c.Large}, counts {counted}; "
+                                  + $"{tally.Describe()} (left {(tally.Left == int.MaxValue ? "-" : tally.Left.ToString())}), score {score} (was {lastScore} before), rank {Game.Cosmic.Rank}, "
+                                  + $"stand {stand}, bait [{BaitText()}], duty actions: {DutyActions.Describe()}");
+        if (!standRemembered && stand >= 0 && area != null)
+        {
+            standRemembered = true;
+            var p = Stand.Position;
+            if (Remembered() is not { } known || Vector3.Distance(known, p) > FisherStands.SameStand)
+            {
+                Settings.MarkerStands[mission.MapMarker] = new[] { p.X, p.Y, p.Z };
+                core.Config.Save();
+            }
+        }
+    }
+
+    /// <summary>Score changes in the debug log, with the catch before them (how size and collectability score is still being learned).</summary>
+    private void NoteScore()
+    {
+        var score = Game.Cosmic.Score;
+        if (score == lastScore) return;
+        var after = lastCatch.Length > 0 && (DateTime.UtcNow - lastCatchAt).TotalSeconds <= CatchScoreSeconds
+            ? $" after catch {lastCatch} ({(DateTime.UtcNow - lastCatchAt).TotalSeconds:0.0} s ago, {scoreAtCatch} at the catch)" : "";
+        DebugLog.Write("stellar", $"score {lastScore} -> {score} (+{(long)score - lastScore}), rank {Game.Cosmic.Rank}{after}, {tally?.Describe()}");
+        lastScore = score;
+    }
+
+    private static string RankText() => Game.Cosmic.Rank == Tier.None ? "no medal yet" : Game.Cosmic.Rank.ToString().ToLowerInvariant();
+
+    private static string Capital(string text) => text.Length == 0 ? text : char.ToUpperInvariant(text[0]) + text[1..];
+
+    // ------------------------------------------------------------------ ending
+
+    /// <summary>Lands what's on the line (or, short of time, lets it go), reels in and stows the rod, then ends with <paramref name="result"/>.</summary>
+    private void StartLeaving(StellarResult result, string why, bool hurry = false)
+    {
+        travel.Cancel();
+        Vnav.Stop();
+        pending = result;
+        pendingReason = why;
+        deadline = DateTime.UtcNow.AddSeconds(WindDownSeconds);
+        if (rod.Active)
+        {
+            if (hurry) rod.Stop();
+            else rod.RequestStop();
+        }
+        step = Step.Leave;
+        Status = result == StellarResult.Report ? "Putting the rod away to report" : "Putting the rod away";
+        Leave();
+    }
+
+    private void Leave()
+    {
+        if (rod.Active && DateTime.UtcNow < deadline) { rod.Tick(); return; }
+        if (rod.Active)
+        {
+            DebugLog.Write("stellar", $"the rod didn't come in within {WindDownSeconds:0} s; stopping it");
+            rod.Stop();
+        }
+        if (Services.Condition[ConditionFlag.Fishing] && DateTime.UtcNow < deadline.AddSeconds(5))
+        {
+            if (DateTime.UtcNow >= waitUntil)
+            {
+                RodGame.Use(FishingIds.Quit);
+                Wait(1);
+            }
+            return;
+        }
+        if (Services.Condition[ConditionFlag.Fishing]) DebugLog.Write("stellar", "the rod was still out when the mission ended");
+        Finish(pending, pendingReason);
+    }
+
+    private void Fail(string why)
+    {
+        Failure = why;
+        DebugLog.Write("stellar", "failed: " + why);
+        if (rod.Active && subscribed || Services.Condition[ConditionFlag.Fishing]) { StartLeaving(StellarResult.Failed, why); return; }
+        Finish(StellarResult.Failed, why);
+    }
+
+    private void Finish(StellarResult result, string why)
+    {
+        travel.Cancel();
+        Vnav.Stop();
+        Unsubscribe();
+        Outcome = result;
+        Reason = why;
+        step = Step.Done;
+        DebugLog.Write("stellar", $"fisher mission {mission?.Id} ends: {result} ({why}); {tally?.Describe()}, sessions {sessions}, catches {catches}, stand moves {moves}, "
+                                  + $"signals [{string.Join(",", signals)}], score {Game.Cosmic.Score}, rank {Game.Cosmic.Rank}");
+        Status = result switch { StellarResult.Report => "Reporting", StellarResult.Abandon => "Giving the mission up", _ => why };
+    }
+
+    private void Wait(double seconds) => waitUntil = DateTime.UtcNow.AddSeconds(seconds);
+}

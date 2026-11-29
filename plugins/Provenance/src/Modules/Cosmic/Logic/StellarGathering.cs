@@ -14,7 +14,7 @@ public enum StellarVerdict : byte
     Abandon,
 }
 
-/// <summary>A gatherer's mission as the stop rules see it, live from the game.</summary>
+/// <summary>A gatherer's or fisher's own mission as the stop rules see it, live from the game.</summary>
 public sealed record StellarState
 {
     public GatherGoal Goal { get; init; }
@@ -27,6 +27,12 @@ public sealed record StellarState
     public int MaxVisits { get; init; }
     /// <summary>No gathering point is left to open (the route went round without one opening).</summary>
     public bool NoPointsLeft { get; init; }
+    /// <summary>A fisher's mission: every fish it asks for is caught (by the run's own tally).</summary>
+    public bool FishIn { get; init; }
+    /// <summary>A fisher's mission: the bait it hands out ran out.</summary>
+    public bool BaitOut { get; init; }
+    /// <summary>A fisher's mission: no fish at the hole counts for it any more, yet it wants more.</summary>
+    public bool NothingLeft { get; init; }
 }
 
 /// <summary>One slot of the gathering window, as the slot choice sees it.</summary>
@@ -49,18 +55,35 @@ public static class StellarGathering
     public static int MaxVisits(GatherGoal goal) => goal == GatherGoal.LimitedPoints ? LimitedPointsVisits : 0;
 
     /// <summary>
-    /// The stop rules agreed for gatherers' missions: report as soon as it's gold; a time attack the moment the items are
-    /// in (the game shows bronze then); with the time nearly up, or the gathering points spent, report whatever it
-    /// reached, or abandon it below bronze. Otherwise keep gathering.
+    /// A fisher stops with this much of the mission's time left: a fish on the line is landed and the rod stowed before
+    /// the report can go in.
+    /// </summary>
+    public const double FisherReportMarginSeconds = 30;
+
+    /// <summary>The time a mission of this kind stops with, so the report still goes in.</summary>
+    public static double ReportMargin(GatherGoal goal) => goal.IsFishing() ? FisherReportMarginSeconds : ReportMarginSeconds;
+
+    /// <summary>
+    /// The stop rules agreed for gatherers' and fishers' own missions: report as soon as it's gold; a time attack the
+    /// moment the items are in (a gatherer's: the game shows bronze then; a fisher's: the run's tally has every fish and
+    /// the game shows a medal); with the time nearly up, the gathering points spent, the mission's bait gone, nothing at
+    /// the hole counting any more, or every fish a non-time kind asks for caught, report whatever it reached, or abandon
+    /// it below bronze. Otherwise keep going. A fisher's time attack whose fish are in by the tally but shows no medal
+    /// yet keeps going too: the run decides how long it waits for the game.
     /// </summary>
     public static (StellarVerdict Verdict, string Reason) Decide(StellarState s)
     {
         if (s.Rank == Tier.Gold) return (StellarVerdict.Report, "gold reached");
         if (s.Goal == GatherGoal.TimeAttack && s.Rank >= Tier.Bronze) return (StellarVerdict.Report, "the items are in");
+        var fishing = s.Goal.IsFishing();
+        if (fishing && s.Goal.ScoresTime() && s.FishIn && s.Rank >= Tier.Bronze) return (StellarVerdict.Report, "the fish are in");
         string? end = null;
-        if (s.SecondsLeft is { } left && left <= ReportMarginSeconds) end = $"only {Math.Max(0, left):0} seconds left";
+        if (s.SecondsLeft is { } left && left <= ReportMargin(s.Goal)) end = $"only {Math.Max(0, left):0} seconds left";
         else if (s.MaxVisits > 0 && s.Visits >= s.MaxVisits) end = $"all {s.MaxVisits} gathering points used";
         else if (s.NoPointsLeft) end = "no gathering point is left to open";
+        else if (fishing && s.BaitOut) end = "the mission's bait ran out";
+        else if (fishing && s.NothingLeft) end = "no fish left at the hole counts for it";
+        else if (fishing && s.FishIn && !s.Goal.ScoresTime()) end = "every fish it asks for is caught";
         if (end == null) return (StellarVerdict.KeepGathering, "");
         return s.Rank >= Tier.Bronze
             ? (StellarVerdict.Report, $"{end}, reporting {s.Rank.ToString().ToLowerInvariant()}")
@@ -149,21 +172,21 @@ public static class StellarGathering
 
     /// <summary>
     /// Why the mission can't be reported right now, or null when it can. Every mission waits for the gathering windows
-    /// and the game's scenes; a gatherer's mission also for the character to be free (no gathering, casting or event) and
+    /// and the game's scenes; a gatherer's or fisher's own mission also for the character to be free (no gathering, fishing, casting or event) and
     /// for bronze. A crafting mission isn't held up by those (the crafting stance and the moment after a craft would
     /// keep it waiting, and crafting missions were never checked for them).
     /// </summary>
     /// <param name="windowOpen">A gathering window ("Gathering", "GatheringMasterpiece") is open.</param>
-    /// <param name="busy">Gathering, casting, mid-action or in an event.</param>
+    /// <param name="busy">Gathering, fishing, casting, mid-action or in an event.</param>
     /// <param name="sceneBusy">The game is between event-script steps.</param>
-    /// <param name="gatherer">A miner's or botanist's own mission.</param>
+    /// <param name="gatherer">A miner's, botanist's or fisher's own mission.</param>
     public static string? ReportBlocker(bool windowOpen, bool busy, bool sceneBusy, Tier rank, bool gatherer)
         => AbandonBlocker(windowOpen, busy, sceneBusy, gatherer) ?? (gatherer && rank < Tier.Bronze ? "it's below bronze" : null);
 
     /// <summary>Why the mission can't be abandoned right now, or null when it can (the same checks as reporting, without the medal).</summary>
     public static string? AbandonBlocker(bool windowOpen, bool busy, bool sceneBusy, bool gatherer)
         => windowOpen ? "a gathering window is open"
-            : gatherer && busy ? "the character is busy (gathering, casting or talking)"
+            : gatherer && busy ? "the character is busy (gathering, fishing, casting or talking)"
             : sceneBusy ? "the game is in the middle of something"
             : null;
 

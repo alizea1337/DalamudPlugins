@@ -98,6 +98,29 @@ public static class FisherMissions
         return new FisherPlan(catchSpec, counting, known, area, skip);
     }
 
+    /// <summary>
+    /// Why the loop can't take a fisher's mission, or null when it can: what <see cref="Plan"/> says, then its fishing
+    /// hole missing from the fish data, then no place to stand known for its area (the run never guesses one).
+    /// </summary>
+    public static string? SkipReason(FisherPlan plan, bool holeKnown, bool standsKnown)
+        => plan.SkipReason
+           ?? (!holeKnown ? "Its fishing hole isn't in Provenance's fish data"
+               : !standsKnown ? "No place to stand is known for its area" : null);
+
+    /// <summary>The mission hands out bait that runs out (by its kind, or by the counts it hands out).</summary>
+    public static bool HasLimitedBait(CosmicMission m) => m.Goal.LimitedBait() || m.BaitBudget > 0;
+
+    /// <summary>
+    /// The mission's bait at hand (<paramref name="have"/>: bags and Cosmopouch), all of it together: the limited bait on a
+    /// limited-bait mission, every bait it hands out otherwise.
+    /// </summary>
+    public static int BaitLeft(CosmicMission m, Func<uint, int> have)
+    {
+        var limited = m.Baits.Where(b => !b.Unlimited).ToList();
+        var counted = HasLimitedBait(m) && limited.Count > 0 ? limited : m.Baits.ToList();
+        return counted.Select(b => b.ItemId).Distinct().Sum(id => Math.Max(0, have(id)));
+    }
+
     /// <summary>The kind counts fish it names (the specified fish, or a scored list), rather than the hole's.</summary>
     private static bool Named(GatherGoal goal, CosmicMission m)
         => goal == GatherGoal.FishSpecified || goal is not (GatherGoal.FishVariety or GatherGoal.FishVarietyLimitedBait or GatherGoal.FishAny) && m.ScoredItems.Count > 0;

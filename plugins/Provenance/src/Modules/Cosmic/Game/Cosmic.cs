@@ -114,20 +114,20 @@ internal static unsafe class Cosmic
     /// <summary>The gathering windows are open ("Gathering", "GatheringMasterpiece").</summary>
     public static bool GatheringWindowOpen => Interact.IsOpen("Gathering") || Interact.IsOpen("GatheringMasterpiece");
 
-    /// <summary>Gathering, casting, mid-action, in an event or a cutscene, or between areas.</summary>
+    /// <summary>Gathering, fishing (the rod out), casting, mid-action, in an event or a cutscene, or between areas.</summary>
     public static bool Busy
     {
         get
         {
             var c = Services.Condition;
-            return c[ConditionFlag.Gathering] || c[ConditionFlag.ExecutingGatheringAction] || c[ConditionFlag.Casting] || c[ConditionFlag.ExecutingCraftingAction]
+            return c[ConditionFlag.Gathering] || c[ConditionFlag.ExecutingGatheringAction] || c[ConditionFlag.Fishing] || c[ConditionFlag.Casting] || c[ConditionFlag.ExecutingCraftingAction]
                    || c[ConditionFlag.OccupiedInEvent] || c[ConditionFlag.OccupiedInQuestEvent] || c[ConditionFlag.OccupiedInCutSceneEvent] || c[ConditionFlag.BetweenAreas];
         }
     }
 
     /// <summary>
     /// Why the mission can't be reported now, or null: a gathering window open or the game mid-scene; for a gatherer's
-    /// mission (<paramref name="gatherer"/>) also busy or below bronze (see <see cref="StellarGathering.ReportBlocker"/>).
+    /// or fisher's own mission (<paramref name="gatherer"/>) also busy or below bronze (see <see cref="StellarGathering.ReportBlocker"/>).
     /// </summary>
     public static string? ReportBlocker(bool gatherer)
         => StellarGathering.ReportBlocker(GatheringWindowOpen, Busy, Scene.Busy, Rank, gatherer);

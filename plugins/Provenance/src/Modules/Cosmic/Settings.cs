@@ -67,6 +67,8 @@ public sealed class CosmicSettings
 
     /// <summary>Miners' and botanists' missions: gathering points found in mission areas the shipped routes don't cover (map marker row → point ids; their positions are learned with the order run's).</summary>
     public Dictionary<uint, List<uint>> MarkerPoints { get; set; } = new();
+    /// <summary>Fishers' missions: the place to stand that last worked in a mission area (map marker row → x, y, z), tried first next time.</summary>
+    public Dictionary<uint, float[]> MarkerStands { get; set; } = new();
     /// <summary>Attempts a mission's gathering point last opened with, per class (16, 17), for the score estimate.</summary>
     public Dictionary<uint, int> GatherAttempts { get; set; } = new();
     /// <summary>The boon chance last seen on a mission's gathering points, without the Gifts (WKSMissionUnit row → percent).</summary>

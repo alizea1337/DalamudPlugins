@@ -27,10 +27,8 @@ namespace Provenance.Modules.Cosmic.Run;
 /// rules (<see cref="StellarGathering.Decide"/>) and says whether to report or abandon; <see cref="CosmicRun"/> does
 /// that. Every wait is bounded. Ticked on the framework thread; game objects are looked up fresh each tick.
 /// </summary>
-internal sealed unsafe class StellarGatherer
+internal sealed unsafe class StellarGatherer : IStellarWorker
 {
-    public enum Result { None, Report, Abandon, Failed }
-
     private enum Step { Idle, Prepare, Choose, Travel, Search, Open, Node, Leave, Done }
 
     /// <summary>Greater Reach is usable while this status is on (ICE's reading).</summary>
@@ -99,7 +97,7 @@ internal sealed unsafe class StellarGatherer
     /// <summary>Times the window was closed with nothing to gather here.</summary>
     private int closeTries;
     private int lastGp;
-    private Result pending;
+    private StellarResult pending;
     private string pendingReason = "";
 
     public StellarGatherer(CoreContext core, Action<string, bool> log)
@@ -110,11 +108,14 @@ internal sealed unsafe class StellarGatherer
 
     public string Status { get; private set; } = "";
     public string? Failure { get; private set; }
-    public Result Outcome { get; private set; }
+    public StellarResult Outcome { get; private set; }
     /// <summary>Why it stopped (for the loop's log).</summary>
     public string Reason { get; private set; } = "";
     public bool Finished => step == Step.Done;
-    public int Visits => visits;
+    public string Progress => $"visits {visits}";
+
+    /// <summary>Nothing of a gatherer's is left out when it stops.</summary>
+    public void WindDown() { }
 
     private CosmicSettings Settings => core.Config.Cosmic;
     private GameCatalog? Catalog => core.Plans.Catalog;
@@ -127,7 +128,7 @@ internal sealed unsafe class StellarGatherer
         takenExact = exact;
         timeSource = "";
         Failure = null;
-        Outcome = Result.None;
+        Outcome = StellarResult.None;
         Reason = "";
         visits = openedThisRound = emptyRounds = travelFails = searches = 0;
         chain = nodeHits = lastIntegrity = 0;
@@ -227,7 +228,7 @@ internal sealed unsafe class StellarGatherer
         if (verdict != StellarVerdict.KeepGathering)
         {
             DebugLog.Write("stellar", $"stop: {verdict}, {why}; score {Game.Cosmic.Score}, rank {Game.Cosmic.Rank}, visits {visits}, time left {SecondsLeft()?.ToString("0") ?? "?"} s ({timeSource})");
-            StartLeaving(verdict == StellarVerdict.Report ? Result.Report : Result.Abandon, why);
+            StartLeaving(verdict == StellarVerdict.Report ? StellarResult.Report : StellarResult.Abandon, why);
             return;
         }
 
@@ -780,7 +781,7 @@ internal sealed unsafe class StellarGatherer
     // ------------------------------------------------------------------ ending
 
     /// <summary>Closes the gathering windows (waiting out an action under way), then ends with <paramref name="result"/>.</summary>
-    private void StartLeaving(Result result, string why)
+    private void StartLeaving(StellarResult result, string why)
     {
         travel.Cancel();
         Vnav.Stop();
@@ -788,7 +789,7 @@ internal sealed unsafe class StellarGatherer
         pendingReason = why;
         deadline = DateTime.UtcNow.AddSeconds(10);
         step = Step.Leave;
-        Status = result == Result.Report ? "Leaving the gathering point to report" : "Leaving the gathering point";
+        Status = result == StellarResult.Report ? "Leaving the gathering point to report" : "Leaving the gathering point";
         Leave();
     }
 
@@ -810,18 +811,18 @@ internal sealed unsafe class StellarGatherer
     {
         Failure = why;
         DebugLog.Write("stellar", "failed: " + why);
-        if (Game.Cosmic.GatheringWindowOpen || Services.Condition[ConditionFlag.Gathering]) { StartLeaving(Result.Failed, why); return; }
-        Finish(Result.Failed, why);
+        if (Game.Cosmic.GatheringWindowOpen || Services.Condition[ConditionFlag.Gathering]) { StartLeaving(StellarResult.Failed, why); return; }
+        Finish(StellarResult.Failed, why);
     }
 
-    private void Finish(Result result, string why)
+    private void Finish(StellarResult result, string why)
     {
         travel.Cancel();
         Vnav.Stop();
         Outcome = result;
         Reason = why;
         step = Step.Done;
-        Status = result switch { Result.Report => "Reporting", Result.Abandon => "Giving the mission up", _ => why };
+        Status = result switch { StellarResult.Report => "Reporting", StellarResult.Abandon => "Giving the mission up", _ => why };
     }
 
     private void Wait(double seconds) => waitUntil = DateTime.UtcNow.AddSeconds(seconds);

@@ -280,7 +280,6 @@ internal sealed class CosmicPlanner
                 if (progress < 0) blocked = "its score shows once you're on a Cosmic Exploration planet";
             }
             if (!done && blocked == null && Barred.TryGetValue(c, out var barred)) blocked = barred;
-            if (!done && blocked == null && c == 18) blocked = "Fisher missions come next";
             if (!done && blocked == null && Resting.TryGetValue(c, out var resting)) blocked = resting;
             if (!done && blocked == null)
             {
@@ -384,20 +383,20 @@ internal sealed class CosmicPlanner
             judged.Count - stillWorking, judged.Count);
     }
 
-    /// <summary>A class's plan: a crafter's missions, a miner's or botanist's own (and two-class ones), a fisher's two-class ones.</summary>
+    /// <summary>A class's plan: a crafter's missions, or a miner's, botanist's or fisher's own (and their two-class ones).</summary>
     /// <param name="byClass">The tool and score goals' class (its missions by what they bring); <paramref name="worth"/> says what.</param>
     private CosmicClassPlan PlanFor(CosmicData data, Planet planet, uint classJob, bool ranksKnown, Func<CosmicMission, Tier, MissionRecord?, double>? worth, bool byClass)
         => classJob switch
         {
-            16 or 17 => PlanGatherer(data, planet, classJob, ranksKnown, byClass ? worth : null),
-            >= 18 => PlanTwoClass(data, planet, classJob, ranksKnown),
+            >= 16 => PlanGatherer(data, planet, classJob, ranksKnown, byClass ? worth : null),
             _ => PlanClass(data, planet, classJob, ranksKnown, worth),
         };
 
     /// <summary>
-    /// A miner's or botanist's plan: its own missions on the planet (chains and boons judged by the score estimate from
-    /// its GP and Perception, the other kinds by what runs of them scored), and its two-class missions when they're on
-    /// (not for the tool and score goals). The kinds the loop doesn't do are listed as skipped, with why.
+    /// A miner's, botanist's or fisher's plan: its own missions on the planet (chains and boons judged by the score
+    /// estimate from its GP and Perception, the other kinds, every fisher kind among them, by what runs of them scored),
+    /// and its two-class missions when they're on (not for the tool and score goals). The kinds the loop doesn't do are
+    /// listed as skipped, with why.
     /// </summary>
     private CosmicClassPlan PlanGatherer(CosmicData data, Planet planet, uint classJob, bool ranksKnown, Func<CosmicMission, Tier, MissionRecord?, double>? worth)
     {
@@ -418,7 +417,7 @@ internal sealed class CosmicPlanner
         var ranking = CosmicPicker.Rank(candidates.Concat(twoClass), m => m.Is(MissionKind.TwoClass) ? JudgeTwoClass(m) : JudgeGatherer(m), Record, worth, anyTier: byClass);
         // The kinds the loop doesn't do yet (or ever), so the plan says why they're never taken.
         var unsupported = data.For(planet, classJob)
-            .Where(m => m.ClassJob == classJob && m.SecondClassJob == 0 && !m.IsCraft && !m.Goal.Supported() && m.Goal.SkipReason() is not null && m.Kinds == MissionKind.None)
+            .Where(m => m.ClassJob == classJob && m.SecondClassJob == 0 && !m.IsCraft && !m.IsOwnMission && m.Goal.SkipReason() is not null && m.Kinds == MissionKind.None)
             .Select(m => new SkippedMission(m, m.Goal.SkipReason()!));
         var stillWorking = ranking.Skipped.Count(x => x.Reason == StillWorking);
         var total = candidates.Count + twoClass.Count;
@@ -427,11 +426,31 @@ internal sealed class CosmicPlanner
     }
 
     /// <summary>
-    /// A miner's or botanist's own mission judged: chains and boons by the score estimate (<see cref="Estimate"/>), the
-    /// other kinds by what runs of them scored (tried once until then).
+    /// A gatherer's or fisher's own mission judged: chains and boons by the score estimate (<see cref="Estimate"/>), the
+    /// other kinds by what runs of them scored (tried once until then). A fisher's mission whose fish, fishing hole or
+    /// places to stand Provenance doesn't know is skipped with the reason (<see cref="FisherSkip"/>).
     /// </summary>
     public Judgement JudgeGatherer(CosmicMission m)
-        => CosmicPicker.JudgeGatherer(m, Record(m.Id), m.Goal.Estimable() ? Estimate(m) : null);
+    {
+        if (m.IsFisherMission && FisherSkip(m) is { } why) return new Judgement(Tier.None, Basis.Estimated, why, 0);
+        return CosmicPicker.JudgeGatherer(m, Record(m.Id), m.Goal.Estimable() ? Estimate(m) : null);
+    }
+
+    private readonly Dictionary<uint, string?> fisherSkips = new();
+
+    /// <summary>
+    /// Why the loop can't fish a fisher's mission (its fish not in the fish data, no bait known, its hole unknown, no place
+    /// to stand known for its area), or null when it can. Worked out once per mission: the data doesn't change.
+    /// </summary>
+    public string? FisherSkip(CosmicMission m)
+    {
+        if (fisherSkips.TryGetValue(m.Id, out var known)) return known;
+        if (core.Plans.Catalog?.Gather is not { } gather) return "The fish data isn't read yet";
+        var why = FisherMissions.SkipReason(FisherMissions.Plan(m, gather.Fish), gather.Spot(m.FishingSpot) != null,
+            m.MapMarker != 0 && CosmicRoutes.Table.FishingAt(m.MapMarker) != null);
+        fisherSkips[m.Id] = why;
+        return why;
+    }
 
     /// <summary>
     /// The score estimate for a chain or boon mission, from the class's GP (live when it's the class worn, else its
@@ -493,31 +512,6 @@ internal sealed class CosmicPlanner
 
     /// <summary>Rounds of gathering and crafting a two-class mission is reckoned to take for gold, until runs of it say otherwise.</summary>
     public const int TwoClassRounds = 3;
-
-    /// <summary>
-    /// The fisher's plan: for now its two-class missions on Sinus Ardorum (fish the
-    /// material, the partner crafter makes the item), judged by the partner crafter's rotation.
-    /// </summary>
-    private CosmicClassPlan PlanTwoClass(CosmicData data, Planet planet, uint classJob, bool ranksKnown)
-    {
-        var name = JobName(classJob);
-        var s = core.Config.Cosmic;
-        var empty = new MissionRanking(Array.Empty<MissionChoice>(), Array.Empty<SkippedMission>(), false);
-        var job = core.Plans.Profile?.Job(classJob);
-        if (GameState.BestGearset(classJob) < 0) return new CosmicClassPlan(classJob, 0, empty, $"No gearset saved for {name}. Save one, then check your character on the Character page.", null);
-        if (!s.Has(CosmicExtra.TwoClassMissions))
-            return new CosmicClassPlan(classJob, job?.Level ?? 0, empty, $"{name} takes two-class missions for now: turn on \"Two-class missions\" under Extras. Its own missions come in a later version.", null);
-        if (planet != Planet.SinusArdorum)
-            return new CosmicClassPlan(classJob, job?.Level ?? 0, empty, $"{name}'s two-class missions are only on Sinus Ardorum; its own missions come in a later version.", null);
-        if (job is not { Level: > 0 }) return new CosmicClassPlan(classJob, 0, empty, $"{name}'s level isn't known yet. Check your character on the Character page.", null);
-        var closed = new List<SkippedMission>();
-        var open = TwoClassCandidates(data, planet, classJob, job.Level, ranksKnown, closed, out var why);
-        if (why != null) return new CosmicClassPlan(classJob, job.Level, empty, why, null);
-        var ranking = CosmicPicker.Rank(open, JudgeTwoClass, Record);
-        var stillWorking = ranking.Skipped.Count(x => x.Reason == StillWorking);
-        return new CosmicClassPlan(classJob, job.Level, ranking with { Skipped = ranking.Skipped.Concat(closed).ToList() }, null, null,
-            stillWorking > 0, open.Count - stillWorking, open.Count);
-    }
 
     /// <summary>
     /// A gatherer's two-class missions it can take on the planet (the extra on, on Sinus Ardorum, the crafter it pairs
@@ -587,8 +581,8 @@ internal sealed class CosmicPlanner
         var list = new List<CosmicMission>();
         foreach (var m in data.For(planet, classJob))
         {
-            // Basic missions only: a crafter's, or a miner's or botanist's own of a kind the loop does.
-            if (!(m.IsCraft || m.IsGatherMission) || m.ClassJob != classJob || m.Kinds != MissionKind.None) continue;
+            // Basic missions only: a crafter's, or a miner's, botanist's or fisher's own of a kind the loop does.
+            if (!(m.IsCraft || m.IsOwnMission) || m.ClassJob != classJob || m.Kinds != MissionKind.None) continue;
             if (core.Config.Cosmic.NoExMissions && m.Rank > MissionRank.A)
             {
                 if (!closed.Any(c => c.Mission.Rank == m.Rank)) closed.Add(new SkippedMission(m, ExLeftOut));

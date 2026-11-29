@@ -33,8 +33,8 @@ internal sealed class CosmicPlanSection : IPlanLead
     private Configuration Config => core.Config;
     private PlanService Plans => core.Plans;
 
-    /// <summary>Shown when crafters, miners or botanists are ticked for Cosmic Exploration and the order is empty, or while the loop runs.</summary>
-    public bool Shows => Config.Cosmic.Classes.Any(c => c is >= 8 and <= 17) && (Config.Order.IsEmpty || module.Loop.Active);
+    /// <summary>Shown when classes are ticked for Cosmic Exploration and the order is empty, or while the loop runs.</summary>
+    public bool Shows => Config.Cosmic.Classes.Any(c => c is >= 8 and <= 18) && (Config.Order.IsEmpty || module.Loop.Active);
 
     /// <summary>Why the loop didn't start from here, shown above the plan.</summary>
     private string? cosmicStartProblem;

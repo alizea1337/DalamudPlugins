@@ -38,8 +38,8 @@ internal sealed class CosmicReport : IReportSection
                        + $"classes {string.Join("/", cosmic.Classes.Select(ClassJobs.Abbreviation))}, goal {cosmic.Goal} {(cosmic.Goal == CosmicGoal.Cosmocredits ? cosmic.CreditsTarget.ToString() : "")}, "
                        + $"time limit {cosmic.TimeLimitMinutes} min, extras {cosmic.Extras}, shopping {cosmic.Shopping.Count}, consumables {cosmic.UseConsumables}, missions learned {cosmic.Records.Count}");
                 r.Line($"Loop: {(module.Loop.Active ? "running" : "idle")}, {module.Loop.Status}; mission under way {Game.Cosmic.ActiveMission}, score {Game.Cosmic.Score}, rank {Game.Cosmic.Rank}");
-                if (Game.Cosmic.ActiveMission is var under and not 0 && core.Plans.Catalog?.Cosmic().Mission(under) is { IsGatherMission: true } gm)
-                    r.Line($"Gatherer mission {gm.Id}: {gm.Goal}, gold {gm.Gold}, time left {Game.Cosmic.GameSecondsLeft(gm.TimeLimitSeconds)?.ToString("0") ?? "?"} s by the game's timer, "
+                if (Game.Cosmic.ActiveMission is var under and not 0 && core.Plans.Catalog?.Cosmic().Mission(under) is { IsOwnMission: true } gm)
+                    r.Line($"{(gm.IsFisherMission ? "Fisher" : "Gatherer")} mission {gm.Id}: {gm.Goal}, gold {gm.Gold}, time left {Game.Cosmic.GameSecondsLeft(gm.TimeLimitSeconds)?.ToString("0") ?? "?"} s by the game's timer, "
                            + $"collected {Game.Cosmic.Collected.Total}/{Game.Cosmic.Collected.Individual}");
                 foreach (var l in module.Loop.DescribeGathering()) r.Line(l);
                 // Each class's cosmic tool and class score, for the tool and score goals.
