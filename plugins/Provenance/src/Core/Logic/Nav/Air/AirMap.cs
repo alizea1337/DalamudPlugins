@@ -29,7 +29,7 @@ public readonly record struct AirRegion(int Places, AirMedium Medium, int Group)
 /// </summary>
 public sealed class AirMap
 {
-    internal const uint WaterBit = 1, OpenBelowBit = 2, OpenAboveBit = 4, PairAboveBit = 8;
+    private const uint WaterBit = AirPlaces.WaterBit, OpenBelowBit = AirPlaces.OpenBelowBit, OpenAboveBit = AirPlaces.OpenAboveBit, PairAboveBit = AirPlaces.PairAboveBit;
     private const int FlagBits = 4;
     private const uint FlagMask = (1u << FlagBits) - 1;
 
@@ -89,7 +89,7 @@ public sealed class AirMap
         Low = low;
         High = high;
         Info = new uint[low.Length];
-        Join = JoinSteps(settings, step);
+        MinOverlap = AirPlaces.JoinSteps(settings, step);
         regions = Link(flags);
     }
 
@@ -100,39 +100,20 @@ public sealed class AirMap
     /// two margins). The one rule for regions, for what <see cref="Keep"/> keeps, for the rough plan and for the
     /// search's steps from column to column.
     /// </summary>
-    internal readonly int Join;
-
-    internal static int JoinSteps(AirSettings settings, float step)
-        => (int)MathF.Ceiling(MathF.Max(0, settings.MinGap - 2 * settings.Margin) / step - 1e-3f);
-
-    /// <summary>Whether two stretches (stored heights) overlap by at least <paramref name="join"/> steps.</summary>
-    internal static bool Overlap(ushort lowA, ushort highA, ushort lowB, ushort highB, int join)
-        => Math.Min(highA, highB) - Math.Max(lowA, lowB) >= join;
-
-    /// <summary>
-    /// The four columns beside a column (-1 off the grid), in the order every flood here walks them: -X, +X, -Z, +Z.
-    /// </summary>
-    internal static void Beside(int column, int width, int depth, Span<int> beside)
-    {
-        var x = column % width;
-        beside[0] = x > 0 ? column - 1 : -1;
-        beside[1] = x < width - 1 ? column + 1 : -1;
-        beside[2] = column >= width ? column - width : -1;
-        beside[3] = column < width * (depth - 1) ? column + width : -1;
-    }
+    internal readonly int MinOverlap;
 
     /// <summary>Where a column's stretches start in the map's arrays, and where they end (exclusive).</summary>
     internal int FirstOf(int column) => First[column];
     internal int EndOf(int column) => First[column + 1];
 
     /// <summary>
-    /// Whether two stretches of neighbouring columns join (one kind, overlapping by <see cref="Join"/>), and the
+    /// Whether two stretches of neighbouring columns join (one kind, overlapping by <see cref="MinOverlap"/>), and the
     /// heights they share.
     /// </summary>
     internal bool Share(int a, int b, out float low, out float high)
     {
         low = high = 0;
-        if (((Info[a] ^ Info[b]) & WaterBit) != 0 || !Overlap(Low[a], High[a], Low[b], High[b], Join)) return false;
+        if (((Info[a] ^ Info[b]) & WaterBit) != 0 || !AirPlaces.Overlap(Low[a], High[a], Low[b], High[b], MinOverlap)) return false;
         low = YLow + Math.Max(Low[a], Low[b]) * Step;
         high = YLow + Math.Min(High[a], High[b]) * Step;
         return true;
@@ -151,8 +132,8 @@ public sealed class AirMap
     /// </summary>
     internal int Through(int place, int column)
     {
-        if (IsWater(place)) return (Info[place] & PairAboveBit) != 0 ? place + 1 : -1;
-        return place > First[column] && (Info[place - 1] & PairAboveBit) != 0 ? place - 1 : -1;
+        var first = place == First[column];
+        return AirPlaces.Through(Info[place], first ? 0u : Info[place - 1], place, first);
     }
 
     public AirSettings Settings { get; }
@@ -406,15 +387,15 @@ public sealed class AirMap
         // The builder's own rule (one rule, so that a map cut down equals one built for the same points).
         var flags = new byte[Low.Length];
         for (var i = 0; i < flags.Length; i++) flags[i] = (byte)(Info[i] & FlagMask);
-        var all = new AirMapBuilder.Places(OriginX, OriginZ, Width, Depth, First, Low, High, flags);
-        var kept = AirMapBuilder.Keep(all, near as IReadOnlyList<Vector3> ?? new List<Vector3>(near), Settings, YLow, Step);
+        var all = new AirPlaces.Places(OriginX, OriginZ, Width, Depth, First, Low, High, flags);
+        var kept = AirPlaces.Keep(all, near as IReadOnlyList<Vector3> ?? new List<Vector3>(near), Settings, YLow, Step);
         return ReferenceEquals(kept, all) ? this
             : new AirMap(Settings, kept.MinX, kept.MinZ, kept.Width, kept.Depth, YLow, Step, Top, kept.First, kept.Low, kept.High, kept.Flags);
     }
 
     /// <summary>
     /// Gives every stretch of free space its region: stretches of neighbouring columns belong together when they are
-    /// of one kind and overlap by <see cref="Join"/>. Regions are numbered by size, the largest first. Regions of air and of water
+    /// of one kind and overlap by <see cref="MinOverlap"/>. Regions are numbered by size, the largest first. Regions of air and of water
     /// that meet at a water's top get the same group.
     /// </summary>
     private AirRegion[] Link(byte[] flags)
@@ -437,14 +418,14 @@ public sealed class AirMap
                 {
                     var (place, at) = stack.Pop();
                     size++;
-                    Beside(at, Width, Depth, beside);
+                    AirPlaces.Beside(at, Width, Depth, beside);
                     foreach (var next in beside)
                     {
                         if (next < 0) continue;
                         for (var i = First[next]; i < First[next + 1]; i++)
                         {
                             if (region[i] >= 0 || ((flags[i] ^ flags[place]) & WaterBit) != 0) continue;
-                            if (!Overlap(Low[i], High[i], Low[place], High[place], Join)) continue;
+                            if (!AirPlaces.Overlap(Low[i], High[i], Low[place], High[place], MinOverlap)) continue;
                             region[i] = id;
                             stack.Push((i, next));
                         }
@@ -475,7 +456,7 @@ public sealed class AirMap
         }
         for (var i = 0; i < count - 1; i++)
         {
-            if ((flags[i] & PairAboveBit) == 0) continue;
+            if (AirPlaces.Through(flags[i], 0u, i, true) != i + 1) continue; // each pair once, from the water below
             int a = Root(RegionOf(i)), b = Root(RegionOf(i + 1));
             if (a != b) group[Math.Max(a, b)] = Math.Min(a, b); // the lower number names the group
         }
@@ -542,7 +523,7 @@ public sealed class AirMap
                         for (var i = First[next]; i < First[next + 1]; i++)
                         {
                             if (PartOf[i] >= 0 || ((Info[i] ^ Info[place]) & WaterBit) != 0) continue;
-                            if (!Overlap(Low[i], High[i], Low[place], High[place], Join)) continue;
+                            if (!AirPlaces.Overlap(Low[i], High[i], Low[place], High[place], MinOverlap)) continue;
                             // The top of a wall and the ground at its foot hang together, but not as one part:
                             // the plan must see that between them lies a climb.
                             if (Math.Abs(Low[i] - Low[place]) > step) continue;
@@ -570,7 +551,7 @@ public sealed class AirMap
             int x = column % Width, z = column / Width;
             for (var place = First[column]; place < First[column + 1]; place++)
             {
-                if ((Info[place] & PairAboveBit) != 0) Touch(PartOf[place], PartOf[place + 1], High[place], Low[place + 1]);
+                if (AirPlaces.Through(Info[place], 0u, place, true) == place + 1) Touch(PartOf[place], PartOf[place + 1], High[place], Low[place + 1]);
                 for (var side = 0; side < 2; side++)
                 {
                     if (side == 0 ? x == Width - 1 : z == Depth - 1) continue;
@@ -578,7 +559,7 @@ public sealed class AirMap
                     for (var i = First[next]; i < First[next + 1]; i++)
                     {
                         if (PartOf[i] == PartOf[place] || ((Info[i] ^ Info[place]) & WaterBit) != 0) continue;
-                        if (!Overlap(Low[i], High[i], Low[place], High[place], Join)) continue;
+                        if (!AirPlaces.Overlap(Low[i], High[i], Low[place], High[place], MinOverlap)) continue;
                         Touch(PartOf[place], PartOf[i], Math.Max(Low[i], Low[place]), Math.Min(High[i], High[place]));
                     }
                 }

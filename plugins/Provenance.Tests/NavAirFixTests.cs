@@ -169,25 +169,37 @@ public class NavAirFixTests
     }
 
     [Fact]
-    public void TheProofReadsTheMaterialsItselfAndCountsWhatOnlyTheMapsReadingLetsThrough()
+    public void TheProofReadsTheMaterialsItselfAndTellsFlyingThroughFromDivingInAndFromSolid()
     {
-        // A wall that stops walkers only (flyers pass, by the map's reading), a plain wall, and a lake; terrain under all.
-        var builder = new ZoneScene.Builder().Floor(0, 0, 60, 20, 0);
+        // A wall that stops walkers only, a plain wall, a lake one can dive into and one one can't; terrain under all.
+        var builder = new ZoneScene.Builder().Floor(0, 0, 90, 20, 0);
         WallX(builder, 10, 0, 20, 0, 10, facingPlus: false);
         builder.Place(builder.Mesh(new[] { new Vector3(20, 0, 0), new Vector3(20, 0, 20), new Vector3(20, 10, 20), new Vector3(20, 10, 0) }, new[] { 0, 1, 2, 0, 2, 3 }, Surfaces.WalkersOnly), Matrix4x4.Identity);
-        builder.Floor(30, 0, 60, 20, 3, Surfaces.Water);
+        builder.Floor(30, 0, 60, 20, 3, Surfaces.Water | Surfaces.Switched);
+        builder.Floor(60, 0, 90, 20, 3, Surfaces.Water);
         var proof = new AirProof(builder.Build());
 
         var throughPass = proof.Check(new[] { new Vector3(15, 5, 10), new Vector3(25, 5, 10) });
         var throughWall = proof.Check(new[] { new Vector3(5, 5, 10), new Vector3(15, 5, 10) });
-        var intoWater = proof.Check(new[] { new Vector3(40, 6, 10), new Vector3(45, 1, 10) });
+        var diving = proof.Check(new[] { new Vector3(40, 6, 10), new Vector3(45, 1, 10) });
+        var intoSolidWater = proof.Check(new[] { new Vector3(70, 6, 10), new Vector3(75, 1, 10) });
 
-        Assert.Equal((0, 1, 0), (throughPass.Crossings, throughPass.PassCrossings, throughPass.WaterCrossings));
-        Assert.Equal((1, 0, 0), (throughWall.Crossings, throughWall.PassCrossings, throughWall.WaterCrossings));
-        Assert.Equal((0, 0, 1), (intoWater.Crossings, intoWater.PassCrossings, intoWater.WaterCrossings));
-        Assert.Equal(ProofKind.PassReading, AirProof.KindOf(Surfaces.Water | Surfaces.Switched));
-        Assert.Equal(ProofKind.PassReading, AirProof.KindOf(Surfaces.Fishing));
+        Assert.Equal((0, 1, 0, 0), (throughPass.Crossings, throughPass.FlyThrough, throughPass.DiveEntries, throughPass.WaterCrossings));
+        Assert.Equal((1, 0, 0, 0), (throughWall.Crossings, throughWall.FlyThrough, throughWall.DiveEntries, throughWall.WaterCrossings));
+        Assert.Equal((0, 0, 1, 0), (diving.Crossings, diving.FlyThrough, diving.DiveEntries, diving.WaterCrossings));
+        Assert.Equal((0, 0, 0, 1), (intoSolidWater.Crossings, intoSolidWater.FlyThrough, intoSolidWater.DiveEntries, intoSolidWater.WaterCrossings));
+        // Only a flight that touches no water at all, and through nothing solid by the proof's reading, is safe.
+        Assert.True(throughPass.Safe(0, AirMode.Fly));
+        Assert.False(throughWall.Safe(0, AirMode.Fly));
+        Assert.False(diving.Safe(0, AirMode.Fly));
+        Assert.True(diving.Safe(0, AirMode.Either));
+        Assert.False(intoSolidWater.Safe(0, AirMode.Either));
+        Assert.Equal(ProofKind.DiveWater, AirProof.KindOf(Surfaces.Water | Surfaces.Switched));
+        Assert.Equal(ProofKind.Water, AirProof.KindOf(Surfaces.Water));
+        Assert.Equal(ProofKind.FlyThrough, AirProof.KindOf(Surfaces.Fishing));
+        Assert.Equal(ProofKind.FlyThrough, AirProof.KindOf(Surfaces.DiveRoof | 0x2000UL));
         Assert.Equal(ProofKind.Solid, AirProof.KindOf(Surfaces.LandingBarred | 0x2000UL));
+        Assert.Equal(ProofKind.Solid, AirProof.KindOf(Surfaces.Fishing | 0x2000UL));
         // Under the terrain's own floor, by the brief's strict test; over it, not.
         Assert.True(proof.UnderTerrainAt(new Vector3(5, -2, 5)));
         Assert.False(proof.UnderTerrainAt(new Vector3(5, 2, 5)));

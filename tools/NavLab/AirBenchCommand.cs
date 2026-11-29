@@ -81,7 +81,7 @@ public sealed class AirBenchCommand : ICommand
             bool InSight(Vector3 free, Vector3 target)
             {
                 var check = proof.Check(new[] { free, target + new Vector3(0, 0.5f, 0) }, reach: 0.01f);
-                return check.Crossings == 0 && check.PassCrossings == 0;
+                return check.Crossings == 0 && check.WaterCrossings == 0;
             }
             var hidden = 0;
             var misses = new List<string>();
@@ -181,7 +181,7 @@ public sealed class AirBenchCommand : ICommand
             var settled = new List<int>();
             var reasons = new Dictionary<AirReason, int>();
             int complete = 0, crossings = 0, crossedPaths = 0, underGround = 0, underGroundPaths = 0, roofed = 0, roofedPaths = 0, mapFaults = 0, close = 0, corners = 0, mostCorners = 0, direct = 0;
-            int passCrossings = 0, passPaths = 0, wetFlights = 0, underTerrain = 0, underTerrainPaths = 0;
+            int flyThrough = 0, flyThroughPaths = 0, wrongWater = 0, diveEntries = 0, unsafePaths = 0, underTerrain = 0, underTerrainPaths = 0;
             var roofedAt = new List<string>();
             var nearest = float.PositiveInfinity;
             double detour = 0;
@@ -214,10 +214,13 @@ public sealed class AirBenchCommand : ICommand
                 var check = proof.Check(path.Points.Select(p => p.Position).ToList());
                 crossings += check.Crossings;
                 if (check.Crossings > 0) crossedPaths++;
-                passCrossings += check.PassCrossings;
-                if (check.PassCrossings > 0) passPaths++;
-                // A path that only flies must stay out of water, by the triangles themselves and not only by the map.
-                if (request.Mode == AirMode.Fly) wetFlights += check.WaterCrossings;
+                flyThrough += check.FlyThrough;
+                if (check.FlyThrough > 0) flyThroughPaths++;
+                // Water by the triangles themselves, not only by the map: a flight enters none (divable or not), a path
+                // that may dive enters divable water only, and never the water one can't dive into.
+                wrongWater += check.WaterCrossings + (request.Mode == AirMode.Either ? 0 : check.DiveEntries);
+                if (request.Mode == AirMode.Either) diveEntries += check.DiveEntries;
+                if (!check.Safe(1, request.Mode)) unsafePaths++;
                 underTerrain += check.UnderTerrain;
                 if (check.UnderTerrain > 0) underTerrainPaths++;
                 if (check.UnderTerrain > 0 && roofedAt.Count < 12)
@@ -262,8 +265,9 @@ public sealed class AirBenchCommand : ICommand
                 Console.WriteLine($"  paths: {(double)corners / complete:0.0} corners in the mean, {mostCorners} at most; {detour / complete:0.000} times the straight distance in the mean");
             Console.WriteLine($"  safety against the triangles ({proof.SolidTriangles:N0} solid, sorted in {proofMs:N0} ms): {crossings} legs through something solid on {crossedPaths} paths; nearest any path comes to solid: {nearest:0.00} yalms{(nearest >= 3 ? " or more" : "")}, "
                 + $"{close} paths nearer than 1; points in the inside of the ground: {underGround} on {underGroundPaths} paths; points on a level under another: {roofed} on {roofedPaths} paths; legs the map itself calls not free: {mapFaults}");
-            Console.WriteLine($"  by the proof's own reading of the materials: {passCrossings} legs on {passPaths} paths through surfaces only the map's reading lets a flyer through; "
-                + $"{wetFlights} legs of flying paths through the top of water; points whose first surface above is the terrain's own (the brief's strict test): {underTerrain} on {underTerrainPaths} paths");
+            Console.WriteLine($"  by the proof's own reading of the materials: {flyThrough} legs on {flyThroughPaths} paths through surfaces a flyer passes (walkers-only walls, diving roofs and exits, fishing marks); "
+                + $"{diveEntries} dive entries on paths that may dive; {wrongWater} legs into water a path may not enter; {unsafePaths} paths not safe by the proof; "
+                + $"points whose first surface above is the terrain's own (the brief's strict test, reported only): {underTerrain} on {underTerrainPaths} paths");
             foreach (var r in roofedAt) Console.WriteLine("    under the terrain: " + r);
             if (worst != null) Console.WriteLine("    worst: " + worst);
 
@@ -274,8 +278,8 @@ public sealed class AirBenchCommand : ICommand
                 Verdict(buildMs < limit, $"build {buildMs / 1000:0.00} s (< {limit / 1000} s)"),
                 Verdict(memory < 40L << 20 && raw.Length < 10L << 20, $"memory {Text.Mb(memory)} (< 40), file {Text.Mb(raw.Length)} (< 10)"),
                 Verdict(median < 10 && p99 < 150 && max < 500, $"search {median:0.00} / {p99:0.0} / {max:0.0} ms (< 10 / 150 / 500)"),
-                Verdict(crossings == 0 && close == 0 && underGround == 0 && mapFaults == 0 && wetFlights == 0,
-                    $"safety {crossings} crossings, nearest {nearest:0.00}, {underGround} under ground, {wetFlights} through water; reported: {passCrossings} through fly-through readings, {roofed} roofed, {underTerrain} under terrain"),
+                Verdict(crossings == 0 && close == 0 && underGround == 0 && mapFaults == 0 && wrongWater == 0 && unsafePaths == 0,
+                    $"safety {crossings} crossings, nearest {nearest:0.00}, {underGround} under ground, {wrongWater} into water not allowed; reported: {flyThrough} fly-through legs, {diveEntries} dive entries, {roofed} roofed, {underTerrain} under terrain"),
             };
             if (counted > 0) verdicts.Add($"reach {100.0 * reached / counted:0.0}% (+{reachedDiving} diving, {misses.Count} missed)");
             Console.WriteLine("  " + string.Join("; ", verdicts));

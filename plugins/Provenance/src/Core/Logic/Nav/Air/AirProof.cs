@@ -5,7 +5,7 @@ using System.Numerics;
 namespace Provenance.Core.Logic.Nav.Air;
 
 /// <summary>What <see cref="AirProof.Check"/> found on one path.</summary>
-/// <param name="Crossings">Legs that go through a triangle the proof holds solid by any reading.</param>
+/// <param name="Crossings">Legs that go through a triangle the proof's own reading holds solid.</param>
 /// <param name="Clearance">The least distance from the path to anything solid, in yalms (no more than the reach that was asked for).</param>
 /// <param name="UnderGround">
 /// Points on the path that are in the inside of the ground: the underside of a floor straight above them and no
@@ -16,20 +16,29 @@ namespace Provenance.Core.Logic.Nav.Air;
 /// lies under another one. Not a fault, but worth a look where it was not expected.
 /// </param>
 /// <param name="Worst">Where the first crossing is; without one, where the path comes closest to something solid.</param>
-/// <param name="PassCrossings">
-/// Legs that go through a triangle only the map's reading of the material bits lets a flyer through (a wall that
-/// stops walkers, the unseen roof or exit of a diving zone, a mark for fishing, water one dives into): the proof's
-/// own reading counts them apart, so a wrong reading shows up here instead of passing unseen.
+/// <param name="FlyThrough">
+/// Legs through a surface the proof's reading lets a flyer through (a wall that stops walkers only, the unseen roof
+/// or exit of a diving zone, a mark for fishing): allowed, and counted so that how much a map leans on that reading
+/// is seen.
 /// </param>
-/// <param name="WaterCrossings">Legs that go through the top of water (a path that only flies, or only dives, must have none).</param>
+/// <param name="DiveEntries">Legs through the top of water one can dive into: allowed only where a path may dive.</param>
+/// <param name="WaterCrossings">Legs through the top of water one can't dive into: never allowed.</param>
 /// <param name="UnderTerrain">
 /// Points whose first surface straight above is a triangle of the zone's terrain facing up: the brief's own test for
-/// "under the ground", stricter than <paramref name="UnderGround"/> (a cave under a hillside counts too).
+/// "under the ground", stricter than <paramref name="UnderGround"/> (a level under another level of terrain counts too).
+/// Reported, not judged: whether to judge by it is an open question.
 /// </param>
 public readonly record struct AirProofResult(int Crossings, float Clearance, int UnderGround, int Roofed, Vector3 Worst,
-    int PassCrossings = 0, int WaterCrossings = 0, int UnderTerrain = 0)
+    int FlyThrough = 0, int DiveEntries = 0, int WaterCrossings = 0, int UnderTerrain = 0)
 {
-    public bool Safe(float clearance) => Crossings == 0 && UnderGround == 0 && Clearance >= clearance;
+    /// <summary>
+    /// Through nothing solid by the proof's reading, never through water one can't dive into, through the top of
+    /// divable water only when the path may dive (a flight stays out of all water), not in the inside of the ground,
+    /// and kept the given distance from everything solid.
+    /// </summary>
+    public bool Safe(float clearance, AirMode mode)
+        => Crossings == 0 && WaterCrossings == 0 && UnderGround == 0 && Clearance >= clearance
+           && (mode == AirMode.Either || DiveEntries == 0);
 }
 
 /// <summary>What a triangle is to the proof, by its own reading of the material bits.</summary>
@@ -37,12 +46,14 @@ internal enum ProofKind : byte
 {
     /// <summary>Not part of the proof's world.</summary>
     None,
-    /// <summary>Solid by every reading.</summary>
+    /// <summary>Stops a flyer.</summary>
     Solid,
-    /// <summary>Solid unless the map's reading of its bits is right (a flyer passes walkers' walls, diving roofs and exits, marks for fishing).</summary>
-    PassReading,
-    /// <summary>The top of water.</summary>
+    /// <summary>A flyer passes it (a wall that stops walkers only, a diving zone's roof or exit, a mark for fishing).</summary>
+    FlyThrough,
+    /// <summary>The top of water one can't dive into.</summary>
     Water,
+    /// <summary>The top of water one can dive into.</summary>
+    DiveWater,
 }
 
 /// <summary>
@@ -66,13 +77,16 @@ internal sealed class AirProof
     private readonly ProofKind[] kinds;
 
     /// <summary>
-    /// The proof's own reading of a material: everything stops a flyer but the top of water; what the map's builder
-    /// lets through by its reading of the bits is told apart, so that a crossing through it can be counted on its own.
+    /// The proof's own reading of a material, written out from the raw bits here instead of asked of the builder or
+    /// of <see cref="Surfaces"/>' readings, so that a map can't grade itself: where the builder lets a flyer through
+    /// something this reading holds solid, the proof counts a crossing. The bits' names are <see cref="Surfaces"/>'.
     /// </summary>
     internal static ProofKind KindOf(ulong material)
     {
-        if ((material & Surfaces.Water) == Surfaces.Water) return (material & Surfaces.Switched) != 0 ? ProofKind.PassReading : ProofKind.Water;
-        if ((material & (Surfaces.WalkersOnly | Surfaces.DiveRoof | Surfaces.DiveExit)) != 0 || Surfaces.IsFishingMark(material)) return ProofKind.PassReading;
+        if ((material & Surfaces.Water) == Surfaces.Water) return (material & Surfaces.Switched) != 0 ? ProofKind.DiveWater : ProofKind.Water;
+        if ((material & (Surfaces.WalkersOnly | Surfaces.DiveRoof | Surfaces.DiveExit)) != 0) return ProofKind.FlyThrough;
+        // A mark for fishing: the fishing bit, not water, and none of the three collision bits.
+        if ((material & Surfaces.Fishing) != 0 && (material & Surfaces.CollisionKinds) == 0) return ProofKind.FlyThrough;
         return ProofKind.Solid;
     }
 
@@ -166,7 +180,7 @@ internal sealed class AirProof
     public AirProofResult Check(IReadOnlyList<Vector3> path, float reach = 3f, float endSlack = 0f)
     {
         var crossings = 0;
-        int underGround = 0, roofed = 0, passCrossings = 0, waterCrossings = 0, underTerrain = 0;
+        int underGround = 0, roofed = 0, flyThrough = 0, diveEntries = 0, waterCrossings = 0, underTerrain = 0;
         var clearance = reach;
         var worst = Vector3.Zero;
         var crossed = false;
@@ -182,7 +196,7 @@ internal sealed class AirProof
             var from = Math.Clamp((endSlack - walked) / MathF.Max(length, 1e-6f), 0, 1);
             var to = Math.Clamp((total - endSlack - walked) / MathF.Max(length, 1e-6f), 0, 1);
             Vector3 p2 = Vector3.Lerp(p, q, from), q2 = Vector3.Lerp(p, q, to);
-            bool hit = false, passHit = false, waterHit = false;
+            bool hit = false, passHit = false, waterHit = false, diveHit = false;
             var hitAt = p;
             var near = float.PositiveInfinity;
             var nearAt = p;
@@ -191,7 +205,8 @@ internal sealed class AirProof
                 if (Crosses(p, q, a, b, c, out var at))
                 {
                     if (kind == ProofKind.Water) waterHit = true;
-                    else if (kind == ProofKind.PassReading) passHit = true;
+                    else if (kind == ProofKind.DiveWater) diveHit = true;
+                    else if (kind == ProofKind.FlyThrough) passHit = true;
                     else
                     {
                         if (!hit) hitAt = at;
@@ -212,8 +227,9 @@ internal sealed class AirProof
                 if (!crossed) worst = hitAt;
                 crossed = true;
             }
-            if (passHit) passCrossings++;
+            if (passHit) flyThrough++;
             if (waterHit) waterCrossings++;
+            if (diveHit) diveEntries++;
             if (near < clearance)
             {
                 clearance = near;
@@ -225,16 +241,16 @@ internal sealed class AirProof
             for (var s = i == 1 ? 0 : 1; s <= steps; s++)
             {
                 var point = Vector3.Lerp(p, q, (float)s / steps);
-                switch (Under(point))
+                switch (Under(point, out var terrainRoof))
                 {
                     case 1: underGround++; break;
                     case 2: roofed++; break;
                 }
-                if (UnderTerrainAt(point)) underTerrain++;
+                if (terrainRoof) underTerrain++;
             }
             walked += length;
         }
-        return new AirProofResult(crossings, clearance, underGround, roofed, worst, passCrossings, waterCrossings, underTerrain);
+        return new AirProofResult(crossings, clearance, underGround, roofed, worst, flyThrough, diveEntries, waterCrossings, underTerrain);
     }
 
     /// <summary>
@@ -248,27 +264,34 @@ internal sealed class AirProof
     /// nothing but a real ceiling above makes it 0. The zone's own wall and lid and other sheets that only bar the
     /// way say nothing and are passed over.
     /// </summary>
-    public int Under(Vector3 point)
+    public int Under(Vector3 point) => Under(point, out _);
+
+    /// <summary>The same, and whether the first surface straight above the point is up-facing terrain (<see cref="UnderTerrainAt"/>).</summary>
+    public int Under(Vector3 point, out bool terrainRoof)
     {
-        Line(point, out var roofed, out var floored);
+        Line(point, out var roofed, out var floored, out terrainRoof);
         if (!roofed) return 0;
         if (floored) return 2;
         for (var i = 0; i < 8; i++)
         {
             var angle = i * MathF.PI / 4;
-            Line(point + new Vector3(MathF.Cos(angle) * 2, 0, MathF.Sin(angle) * 2), out roofed, out floored);
+            Line(point + new Vector3(MathF.Cos(angle) * 2, 0, MathF.Sin(angle) * 2), out roofed, out floored, out _);
             if (!roofed) return 0;
             if (floored) return 2;
         }
         return 1;
     }
 
-    /// <summary>What the upright line through a point meets first above it (the underside of a floor?) and first below it (a floor to be on?).</summary>
-    private void Line(Vector3 point, out bool roofed, out bool floored)
+    /// <summary>
+    /// What the upright line through a point meets first above it (the underside of a floor? terrain facing up?) and
+    /// first below it (a floor to be on?).
+    /// </summary>
+    private void Line(Vector3 point, out bool roofed, out bool floored, out bool terrainRoof)
     {
         float above = float.PositiveInfinity, below = float.NegativeInfinity;
         roofed = false;
         floored = false;
+        terrainRoof = false;
         var cellAt = CellZ(point.Z) * width + CellX(point.X);
         for (var r = first[cellAt]; r < first[cellAt + 1]; r++)
         {
@@ -293,7 +316,9 @@ internal sealed class AirProof
             var up = (b.Z - a.Z) * (c.X - a.X) - (b.X - a.X) * (c.Z - a.Z) > 0;
             if (y > point.Y)
             {
+                var terrainUp = up && at.Origin == ColliderOrigin.Terrain;
                 roofed = y < above - Same ? up : roofed && up;
+                terrainRoof = y < above - Same ? terrainUp : terrainRoof || terrainUp;
                 above = MathF.Min(above, y);
             }
             else
@@ -311,27 +336,8 @@ internal sealed class AirProof
     /// </summary>
     public bool UnderTerrainAt(Vector3 point)
     {
-        var above = float.PositiveInfinity;
-        var terrainUp = false;
-        var cellAt = CellZ(point.Z) * width + CellX(point.X);
-        for (var r = first[cellAt]; r < first[cellAt + 1]; r++)
-        {
-            if (kinds[r] != ProofKind.Solid) continue;
-            Corners(refs[r], out var a, out var b, out var c);
-            var d = (b.Z - c.Z) * (a.X - c.X) + (c.X - b.X) * (a.Z - c.Z);
-            if (MathF.Abs(d) < 1e-9f) continue;
-            var u = ((b.Z - c.Z) * (point.X - c.X) + (c.X - b.X) * (point.Z - c.Z)) / d;
-            var v = ((c.Z - a.Z) * (point.X - c.X) + (a.X - c.X) * (point.Z - c.Z)) / d;
-            if (u < 0 || v < 0 || u + v > 1) continue;
-            var y = u * a.Y + v * b.Y + (1 - u - v) * c.Y;
-            if (y <= point.Y || y >= above) continue;
-            var at = scene.Instances[refs[r].Instance];
-            var mesh = scene.Meshes[at.Mesh];
-            if (AirMapBuilder.IsSheet(mesh, at.Origin) || Surfaces.IsZoneWall(at.Material(mesh.Materials[refs[r].Triangle]))) continue;
-            above = y;
-            terrainUp = at.Origin == ColliderOrigin.Terrain && (b.Z - a.Z) * (c.X - a.X) - (b.X - a.X) * (c.Z - a.Z) > 0;
-        }
-        return terrainUp;
+        Line(point, out _, out _, out var terrainRoof);
+        return terrainRoof;
     }
 
     /// <summary>The least distance from a point to anything solid by every reading, up to <paramref name="reach"/>.</summary>

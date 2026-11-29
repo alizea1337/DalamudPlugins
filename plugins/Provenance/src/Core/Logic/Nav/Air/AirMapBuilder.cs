@@ -219,9 +219,9 @@ public static class AirMapBuilder
         bool Emit(float floor, float ceiling, uint bits)
         {
             int lo = 0, hi = top;
-            if (float.IsNegativeInfinity(floor)) bits |= AirMap.OpenBelowBit;
+            if (float.IsNegativeInfinity(floor)) bits |= AirPlaces.OpenBelowBit;
             else lo = Math.Max(0, (int)MathF.Ceiling((floor + settings.Margin - yLow) / step));
-            if (float.IsPositiveInfinity(ceiling)) bits |= AirMap.OpenAboveBit;
+            if (float.IsPositiveInfinity(ceiling)) bits |= AirPlaces.OpenAboveBit;
             else hi = Math.Min(top, (int)MathF.Floor((ceiling - settings.Margin - yLow) / step));
             if (hi < lo) return false;
             low.Add((ushort)lo);
@@ -247,9 +247,9 @@ public static class AirMapBuilder
                     continue;
                 }
                 float under = MathF.Min(water!.Pool[sheet].Lo, ceiling), over = MathF.Max(water.Pool[sheet].Hi, floor);
-                var dived = under - floor >= settings.MinGap && Emit(floor, under, AirMap.WaterBit);
+                var dived = under - floor >= settings.MinGap && Emit(floor, under, AirPlaces.WaterBit);
                 var flown = ceiling - over >= settings.MinGap && Emit(over, ceiling, 0);
-                if (dived && flown) flags[^2] |= (byte)AirMap.PairAboveBit;
+                if (dived && flown) flags[^2] |= (byte)AirPlaces.PairAboveBit;
             }
         }
         first[width * depth] = low.Count;
@@ -257,10 +257,10 @@ public static class AirMapBuilder
         stats.FinishMs = clock.Elapsed.TotalMilliseconds;
         clock.Restart();
 
-        var places = new Places(minX, minZ, width, depth, first, low.ToArray(), high.ToArray(), flags.ToArray());
+        var places = new AirPlaces.Places(minX, minZ, width, depth, first, low.ToArray(), high.ToArray(), flags.ToArray());
         low = high = null!;
         flags = null!;
-        if (near is { Count: > 0 }) places = Keep(places, near, settings, yLow, step);
+        if (near is { Count: > 0 }) places = AirPlaces.Keep(places, near, settings, yLow, step);
         stats.Kept = places.Low.Length;
         stats.KeepMs = clock.Elapsed.TotalMilliseconds;
         clock.Restart();
@@ -269,140 +269,6 @@ public static class AirMapBuilder
         stats.RegionMs = clock.Elapsed.TotalMilliseconds;
         stats.TotalMs = total.Elapsed.TotalMilliseconds;
         return map;
-    }
-
-    /// <summary>The map's free space as plain arrays, before it becomes a map.</summary>
-    internal sealed record Places(float MinX, float MinZ, int Width, int Depth, int[] First, ushort[] Low, ushort[] High, byte[] Flags);
-
-    /// <summary>
-    /// Cuts the free space down to what hangs together with the places nearest to the given points, and the grid
-    /// to what is left. A point takes the nearest place within the snapping reach whose free space is not a mere
-    /// pocket (fewer places than <see cref="AirSettings.SnapRegion"/>). Among many points a stray one must not
-    /// bring the whole outside of the zone with it (a node right under the zone's lid may have the sky over the
-    /// lid nearest): a space is kept only when at least a twentieth as many points belong to it as to the space
-    /// most points belong to.
-    /// </summary>
-    internal static Places Keep(Places all, IReadOnlyList<Vector3> near, AirSettings settings, float yLow, float step)
-    {
-        var join = AirMap.JoinSteps(settings, step);
-        const int Kept = 1, Pocket = 2, FirstSpace = 3;
-        var votes = new List<int>();
-        int width = all.Width, depth = all.Depth;
-        var cell = settings.Cell;
-        // A number per place: 0 not looked at, Kept, Pocket, or the number of the space it belongs to (as many as there
-        // are, so that a zone with hundreds of separate spaces keeps them all).
-        var mark = new int[all.Low.Length];
-        var stack = new Stack<(int Place, int Column)>();
-        var flood = new List<int>();
-        var candidates = new List<(float Distance, int Place, int Column)>();
-        Span<int> beside = stackalloc int[4];
-        var any = false;
-        foreach (var point in near)
-        {
-            candidates.Clear();
-            int px = (int)MathF.Floor((point.X - all.MinX) / cell), pz = (int)MathF.Floor((point.Z - all.MinZ) / cell);
-            var rings = (int)MathF.Ceiling(settings.SnapReach / cell);
-            for (var z = Math.Max(0, pz - rings); z <= Math.Min(depth - 1, pz + rings); z++)
-                for (var x = Math.Max(0, px - rings); x <= Math.Min(width - 1, px + rings); x++)
-                {
-                    float nearX = Math.Clamp(point.X, all.MinX + x * cell, all.MinX + (x + 1) * cell), nearZ = Math.Clamp(point.Z, all.MinZ + z * cell, all.MinZ + (z + 1) * cell);
-                    var flat = (nearX - point.X) * (nearX - point.X) + (nearZ - point.Z) * (nearZ - point.Z);
-                    if (flat > settings.SnapReach * settings.SnapReach) continue;
-                    var column = z * width + x;
-                    for (var i = all.First[column]; i < all.First[column + 1]; i++)
-                    {
-                        var y = Math.Clamp(point.Y, yLow + all.Low[i] * step, yLow + all.High[i] * step);
-                        var distance = flat + (y - point.Y) * (y - point.Y);
-                        if (distance <= settings.SnapReach * settings.SnapReach) candidates.Add((distance, i, column));
-                    }
-                }
-            candidates.Sort();
-            foreach (var (_, seed, seedColumn) in candidates)
-            {
-                if (mark[seed] >= FirstSpace)
-                {
-                    votes[mark[seed] - FirstSpace]++;
-                    break;
-                }
-                if (mark[seed] == Pocket) continue;
-                // Everything that hangs together with this place, sideways and through the top of water.
-                flood.Clear();
-                mark[seed] = Pocket;
-                stack.Push((seed, seedColumn));
-                while (stack.Count > 0)
-                {
-                    var (place, at) = stack.Pop();
-                    flood.Add(place);
-                    if ((all.Flags[place] & AirMap.PairAboveBit) != 0 && mark[place + 1] == 0)
-                    {
-                        mark[place + 1] = Pocket;
-                        stack.Push((place + 1, at));
-                    }
-                    if (place > all.First[at] && (all.Flags[place - 1] & AirMap.PairAboveBit) != 0 && mark[place - 1] == 0)
-                    {
-                        mark[place - 1] = Pocket;
-                        stack.Push((place - 1, at));
-                    }
-                    AirMap.Beside(at, width, depth, beside);
-                    foreach (var next in beside)
-                    {
-                        if (next < 0) continue;
-                        for (var i = all.First[next]; i < all.First[next + 1]; i++)
-                        {
-                            if (mark[i] != 0 || ((all.Flags[i] ^ all.Flags[place]) & AirMap.WaterBit) != 0) continue;
-                            if (!AirMap.Overlap(all.Low[i], all.High[i], all.Low[place], all.High[place], join)) continue;
-                            mark[i] = Pocket;
-                            stack.Push((i, next));
-                        }
-                    }
-                }
-                if (flood.Count < settings.SnapRegion) continue;
-                // A space of its own, numbered.
-                var space = FirstSpace + votes.Count;
-                votes.Add(1);
-                foreach (var place in flood) mark[place] = space;
-                any = true;
-                break;
-            }
-        }
-        if (!any) return all;
-        var most = 0;
-        foreach (var vote in votes) most = Math.Max(most, vote);
-        for (var i = 0; i < mark.Length; i++)
-            if (mark[i] >= FirstSpace) mark[i] = votes[mark[i] - FirstSpace] * 20 >= most ? Kept : Pocket;
-
-        int minX = width, minZ = depth, maxX = -1, maxZ = -1, count = 0;
-        for (var column = 0; column < width * depth; column++)
-            for (var i = all.First[column]; i < all.First[column + 1]; i++)
-            {
-                if (mark[i] != Kept) continue;
-                count++;
-                minX = Math.Min(minX, column % width);
-                maxX = Math.Max(maxX, column % width);
-                minZ = Math.Min(minZ, column / width);
-                maxZ = Math.Max(maxZ, column / width);
-            }
-        int keptWidth = maxX - minX + 1, keptDepth = maxZ - minZ + 1;
-        var first = new int[keptWidth * keptDepth + 1];
-        var low = new ushort[count];
-        var high = new ushort[count];
-        var flags = new byte[count];
-        var filled = 0;
-        for (var z = 0; z < keptDepth; z++)
-            for (var x = 0; x < keptWidth; x++)
-            {
-                first[z * keptWidth + x] = filled;
-                var column = (z + minZ) * width + x + minX;
-                for (var i = all.First[column]; i < all.First[column + 1]; i++)
-                {
-                    if (mark[i] != Kept) continue;
-                    low[filled] = all.Low[i];
-                    high[filled] = all.High[i];
-                    flags[filled++] = all.Flags[i];
-                }
-            }
-        first[^1] = filled;
-        return new Places(all.MinX + minX * cell, all.MinZ + minZ * cell, keptWidth, keptDepth, first, low, high, flags);
     }
 
     /// <summary>
