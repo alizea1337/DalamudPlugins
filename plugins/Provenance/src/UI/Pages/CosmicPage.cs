@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
@@ -264,7 +265,7 @@ internal sealed class CosmicPage : Page
                 if (ImGui.InputInt("##creditstarget", ref target, 500, 5000)) { S.CreditsTarget = Math.Clamp(target, 100, Planets.CosmocreditCap); Config.Save(); }
                 ImGui.SameLine(0, 10 * s);
                 ImGui.SetCursorPosY(ImGui.GetCursorPosY() + 6 * s);
-                Ui.Muted($"Cosmocredits (you have {Cosmic.Credits:N0}; they cap at {Planets.CosmocreditCap:N0})");
+                Ui.Muted(string.Create(CultureInfo.InvariantCulture, $"Cosmocredits (you have {Cosmic.Credits:N0}; they cap at {Planets.CosmocreditCap:N0})"));
                 break;
             }
             case CosmicGoal.ShoppingList:

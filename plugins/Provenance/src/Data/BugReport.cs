@@ -154,6 +154,10 @@ internal static class BugReport
         {
             Section("Run");
             foreach (var l in runs.Describe()) Line(l);
+            // The crafting-spot test (Settings) makes its own trip, outside the order run: while it's under way, and how the last one ended.
+            var test = plugin.SpotTest;
+            if (test.Running || test.Status.Length > 0)
+                Line($"trip: crafting-spot test {(test.Running ? "under way" : "ended")}: {test.Status}{(test.Failed ? " (failed)" : "")}");
         });
         Part("The gatherer", () =>
         {

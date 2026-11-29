@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Numerics;
 using Dalamud.Game.ClientState.Conditions;
@@ -632,7 +633,7 @@ internal sealed unsafe class TribeRun : IActivity
                 continue;
             }
             var why = "Not enough crystals for its crafts: up to " + string.Join(" and ", missing.Select(c => $"{c.Amount} {Catalog!.ItemNamePlural(c.ItemId)}"))
-                      + $" (you have {string.Join(" and ", missing.Select(c => Game.OnHand(c.ItemId).ToString("N0")))}), and no more could be taken from your retainers or gathered";
+                      + $" (you have {string.Join(" and ", missing.Select(c => Game.OnHand(c.ItemId).ToString("N0", CultureInfo.InvariantCulture)))}), and no more could be taken from your retainers or gathered";
             excluded[q.Quest.RowId] = why;
             Log($"Left out \"{q.Quest.Name}\": {why}.", true);
             any = true;

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
@@ -342,7 +343,7 @@ internal sealed class TribesPage : Page
         if (crystals.Count == 0) return;
         ImGui.Dummy(new Vector2(0, 4 * s));
         Ui.Wrapped("Crystals, for up to " + QuestCraft.MostCrafts + " crafts a daily: "
-                   + Join(crystals.Select(c => $"{c.Needed:N0} {catalog.ItemNamePlural(c.ItemId)} (you have {c.OnHand:N0})")) + ".", Palette.TextMuted);
+                   + Join(crystals.Select(c => string.Create(CultureInfo.InvariantCulture, $"{c.Needed:N0} {catalog.ItemNamePlural(c.ItemId)} (you have {c.OnHand:N0})"))) + ".", Palette.TextMuted);
         var shortOnes = crystals.Where(c => c.Short > 0).ToList();
         if (shortOnes.Count == 0) return;
         var fromRetainers = shortOnes.Where(c => c.Retainers > 0).ToList();

@@ -2275,7 +2275,7 @@ internal sealed class RunEngine : IDisposable, IActivity
         foreach (var (id, wait) in fishWaits) yield return $"fish wait: {ItemName(id)} ({id}) {(wait is { } w ? w == TimeSpan.MaxValue ? "not within the forecast" : Short(w) : "any time")}";
         if (Crafter.Status.Length > 0) yield return $"crafter: {Crafter.Status}, {Crafter.CraftsDone} of {Crafter.CraftsTotal} crafts";
         if (Crafter.LastSolve.Length > 0) yield return "last rotation: " + Crafter.LastSolve;
-        if (Stage is RunStage.Return or RunStage.ToSpot || plugin.SpotTest.Running) yield return $"trip: {Home.Status}{(Home.Failure is { } f ? ", failed: " + f : "")}";
+        if (Stage is RunStage.Return or RunStage.ToSpot) yield return $"trip: {Home.Status}{(Home.Failure is { } f ? ", failed: " + f : "")}";
     }
 
     /// <summary>

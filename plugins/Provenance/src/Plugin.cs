@@ -262,12 +262,18 @@ public sealed class Plugin : IDalamudPlugin
         else Services.Chat.PrintError($"[Provenance] Can't teleport to {d.Name}: {why}.");
     }
 
-    /// <summary>/prov stop: ends the run, and any walk Provenance started (for example /prov flag).</summary>
+    /// <summary>
+    /// /prov stop: ends the run, the crafting-spot test from the settings, and any walk Provenance started (for
+    /// example /prov flag).
+    /// </summary>
     private void StopCommand()
     {
         var walking = Vnav.Available && Vnav.Busy;
         if (walking) Vnav.Stop();
-        if (Activities.StopCurrent()) return;
+        // The test never runs alongside an activity; its own status (Settings) says it was stopped.
+        var testing = SpotTest.Running;
+        if (testing) SpotTest.Stop();
+        if (Activities.StopCurrent() || testing) return;
         if (walking) Services.Chat.Print("[Provenance] Stopped moving.");
         else Services.Chat.Print("[Provenance] Nothing to stop.");
     }
@@ -326,6 +332,9 @@ public sealed class Plugin : IDalamudPlugin
         catch (Exception e) { Services.Log.Error(e, "Removing the server info bar entry failed"); }
         Config.Save();
         windows.RemoveAllWindows();
+        // A crafting-spot test under way ends with the plugin, before the activities let go.
+        try { SpotTest.Stop(); }
+        catch (Exception e) { Services.Log.Error(e, "Stopping the crafting-spot test on unload failed"); }
         // Last added first. Whatever happens in one, the rest still unloads.
         Activities.Unload((a, e) => Services.Log.Error(e, "Stopping {Activity} on unload failed", a.Name));
         // The fishing hooks go once every activity has let go: the order run's fisher and the Cosmic loop fish with them.

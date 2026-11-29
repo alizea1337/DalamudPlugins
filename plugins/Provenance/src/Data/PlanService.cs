@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Net.Http;
 using System.Threading;
@@ -617,9 +618,9 @@ internal sealed class PlanService : IDisposable
             return $"sold by {all[0].Who} in {all[0].PlaceName}, which you can't teleport to yet";
         if (GameState.CurrencyCount(offer.CurrencyItemId) >= offer.Cost) return null;
         if (!catalog.Collectables.Any(c => c.Currency == offer.CurrencyItemId))
-            return $"sold for {offer.Cost:N0} {offer.CurrencyName}, which a run can't earn";
+            return string.Create(CultureInfo.InvariantCulture, $"sold for {offer.Cost:N0} {offer.CurrencyName}, which a run can't earn");
         if (!config().Run.EarnScrips)
-            return $"costs {offer.Cost:N0} {offer.CurrencyName}; turn on \"Earn scrips when short\" in Settings to have the run earn them";
+            return string.Create(CultureInfo.InvariantCulture, $"costs {offer.Cost:N0} {offer.CurrencyName}; turn on \"Earn scrips when short\" in Settings to have the run earn them");
         return null;
     }
 
@@ -633,20 +634,20 @@ internal sealed class PlanService : IDisposable
         if (BookOffer(itemId) is not { } offer)
         {
             var any = all.OrderBy(o => o.Cost).First();
-            return new BookPurchase(false, $"Sold for {any.Cost:N0} {any.CurrencyName} by {any.Who} in {any.PlaceName}, which you can't teleport to yet");
+            return new BookPurchase(false, string.Create(CultureInfo.InvariantCulture, $"Sold for {any.Cost:N0} {any.CurrencyName} by {any.Who} in {any.PlaceName}, which you can't teleport to yet"));
         }
         var have = GameState.CurrencyCount(offer.CurrencyItemId);
         if (scripBudget.BuyNow.ContainsKey(itemId))
-            return new BookPurchase(true, $"The run buys it for {offer.Cost:N0} {offer.CurrencyName} from {offer.Who} in {offer.PlaceName} (you have {have:N0})");
+            return new BookPurchase(true, string.Create(CultureInfo.InvariantCulture, $"The run buys it for {offer.Cost:N0} {offer.CurrencyName} from {offer.Who} in {offer.PlaceName} (you have {have:N0})"));
         if (earning.TryGetValue(offer.CurrencyItemId, out var task))
         {
             // Earned in rounds: each round of collectables fills the scrips up to the cap, then books are bought.
             var cap = ScripCap(offer.CurrencyItemId);
-            var rounds = ScripSpend(offer.CurrencyItemId) > cap ? $" over several rounds (scrips stop at {cap:N0})" : "";
-            return new BookPurchase(true, $"Costs {offer.Cost:N0} {offer.CurrencyName} (you have {have:N0}); the run earns them with {catalog.ItemName(task.Option.ItemId)}{rounds}, then buys it from {offer.Who} in {offer.PlaceName}");
+            var rounds = ScripSpend(offer.CurrencyItemId) > cap ? string.Create(CultureInfo.InvariantCulture, $" over several rounds (scrips stop at {cap:N0})") : "";
+            return new BookPurchase(true, string.Create(CultureInfo.InvariantCulture, $"Costs {offer.Cost:N0} {offer.CurrencyName} (you have {have:N0}); the run earns them with {catalog.ItemName(task.Option.ItemId)}{rounds}, then buys it from {offer.Who} in {offer.PlaceName}"));
         }
-        var why = have >= offer.Cost ? $"your {have:N0} go to the cheaper purchases first" : $"you have {have:N0}";
-        return new BookPurchase(false, $"Costs {offer.Cost:N0} {offer.CurrencyName} from {offer.Who} in {offer.PlaceName}; {why}" +
+        var why = have >= offer.Cost ? string.Create(CultureInfo.InvariantCulture, $"your {have:N0} go to the cheaper purchases first") : string.Create(CultureInfo.InvariantCulture, $"you have {have:N0}");
+        return new BookPurchase(false, string.Create(CultureInfo.InvariantCulture, $"Costs {offer.Cost:N0} {offer.CurrencyName} from {offer.Who} in {offer.PlaceName}; {why}") +
             (config().Run.EarnScrips ? "" : ". Turn on \"Earn scrips when short\" in Settings to have the run earn them"));
     }
 
@@ -663,26 +664,26 @@ internal sealed class PlanService : IDisposable
         if (BookOffer(itemId) is not { } offer)
         {
             var any = all.OrderBy(o => o.Cost).First();
-            return new BookPurchase(false, $"Sold for {any.Cost:N0} {any.CurrencyName} each by {any.Who} in {any.PlaceName}, which you can't teleport to yet");
+            return new BookPurchase(false, string.Create(CultureInfo.InvariantCulture, $"Sold for {any.Cost:N0} {any.CurrencyName} each by {any.Who} in {any.PlaceName}, which you can't teleport to yet"));
         }
         var have = GameState.CurrencyCount(offer.CurrencyItemId);
-        var each = $"{offer.Cost:N0} {offer.CurrencyName} each";
+        var each = string.Create(CultureInfo.InvariantCulture, $"{offer.Cost:N0} {offer.CurrencyName} each");
         var total = (long)offer.Cost * amount;
         var where = $"{offer.Who} in {offer.PlaceName}";
         var now = scripBudget.BuyNow.GetValueOrDefault(itemId);
         if (now >= amount)
-            return new BookPurchase(true, $"The run buys {amount:N0} for {each} from {where} ({total:N0} of your {have:N0})");
+            return new BookPurchase(true, string.Create(CultureInfo.InvariantCulture, $"The run buys {amount:N0} for {each} from {where} ({total:N0} of your {have:N0})"));
         if (earning.TryGetValue(offer.CurrencyItemId, out var task))
         {
             var cap = ScripCap(offer.CurrencyItemId);
-            var rounds = ScripSpend(offer.CurrencyItemId) > cap ? $" over several rounds (scrips stop at {cap:N0})" : "";
-            var first = now > 0 ? $"buys {now:N0} with what you have, " : "";
-            return new BookPurchase(true, $"{Capital(each)}, {total:N0} for {amount:N0} (you have {have:N0}): the run {first}earns the rest with {catalog.ItemName(task.Option.ItemId)}{rounds}, then buys them from {where}");
+            var rounds = ScripSpend(offer.CurrencyItemId) > cap ? string.Create(CultureInfo.InvariantCulture, $" over several rounds (scrips stop at {cap:N0})") : "";
+            var first = now > 0 ? string.Create(CultureInfo.InvariantCulture, $"buys {now:N0} with what you have, ") : "";
+            return new BookPurchase(true, string.Create(CultureInfo.InvariantCulture, $"{Capital(each)}, {total:N0} for {amount:N0} (you have {have:N0}): the run {first}earns the rest with {catalog.ItemName(task.Option.ItemId)}{rounds}, then buys them from {where}"));
         }
         if (!catalog.Collectables.Any(c => c.Currency == offer.CurrencyItemId))
             return new BookPurchase(false, $"Sold for {each} by {where}, which a run can't earn");
-        var why = have >= total ? $"your {have:N0} go to the cheaper purchases first" : $"you have {have:N0}";
-        return new BookPurchase(false, $"{Capital(each)} from {where}, {total:N0} for {amount:N0}; {why}" +
+        var why = have >= total ? string.Create(CultureInfo.InvariantCulture, $"your {have:N0} go to the cheaper purchases first") : string.Create(CultureInfo.InvariantCulture, $"you have {have:N0}");
+        return new BookPurchase(false, string.Create(CultureInfo.InvariantCulture, $"{Capital(each)} from {where}, {total:N0} for {amount:N0}; {why}") +
             (config().Run.EarnScrips ? "" : ". Turn on \"Earn scrips when short\" in Settings to have the run earn them"));
     }
 
