@@ -360,9 +360,15 @@ internal sealed class PlacesPage : Page
             var nameW = MathF.Max(120 * s, fieldW - 150 * s);
             ImGui.SetNextItemWidth(nameW);
             using (Ui.F.Body.Push()) ImGui.InputTextWithHint("##placename", "Name it, e.g. Market bench", ref spotName, 40);
+            // The name field is in the body font, so it stands taller than a slider in the default font: give the
+            // slider the same height so both sit on one line.
+            var nameH = ImGui.GetItemRectSize().Y;
             ImGui.SameLine(0, 10 * s);
             ImGui.SetNextItemWidth(140 * s);
+            var pad = ImGui.GetStyle().FramePadding;
+            ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(pad.X, pad.Y + MathF.Max(0, (nameH - ImGui.GetFrameHeight()) / 2)));
             ImGui.SliderInt("##placeradius", ref spotRadius, 1, 10, spotRadius == 1 ? "within 1 yalm" : "within %d yalms");
+            ImGui.PopStyleVar();
             Ui.Tooltip("How far from the exact spot the run may stop.");
             ImGui.Dummy(new Vector2(0, 2 * s));
             ImGui.SetCursorPosX(ImGui.GetCursorPosX() + LabelColumn * s);
