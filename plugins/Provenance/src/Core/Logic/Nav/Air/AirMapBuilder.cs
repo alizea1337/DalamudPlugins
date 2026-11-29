@@ -50,14 +50,27 @@ public sealed class AirBuildStats
     public readonly int[] Under = new int[3];
     /// <summary>Of those that don't face up: shut all the same, because the column has ground and the underside is not the ground's own (a rock sunk into the ground).</summary>
     public int UnderSunk;
-    /// <summary>Gaps between two solids high enough to fly in: free; shut because the floor is the back of an underside; because the ceiling is the underside of a floor; both.</summary>
-    public int GapsFree, GapsBadFloor, GapsBadCeiling, GapsBadBoth;
+    /// <summary>
+    /// Gaps between two solids high enough to fly in: free under a real ceiling; free under the underside of a floor
+    /// (a level of the zone that lies under another one whose underside nobody modelled); shut because what closes
+    /// them below is no floor (the back of an underside: the inside of something solid; or a floor nobody can be on).
+    /// </summary>
+    public int GapsFree, GapsRoofed, GapsBadFloor;
+    /// <summary>Solid triangles that face up but are no floor to be on (see <see cref="AirMapBuilder.IsDeadFloor"/>).</summary>
+    public long DeadFloorTriangles;
     /// <summary>Gaps between two solids too low to fly in.</summary>
     public int GapsLow;
-    /// <summary>Stretches of free space before widening, and after everything.</summary>
-    public int FreeBefore, Places;
+    /// <summary>Stretches of free space before widening, after everything, and of those the ones kept for the points the map was built for.</summary>
+    public int FreeBefore, Places, Kept;
 
-    public double RasterMs, ClassifyMs, WidenMs, FinishMs, RegionMs, TotalMs;
+    /// <summary>
+    /// A spot to explain: set before building, and <see cref="Watched"/> then tells what the builder found in the
+    /// column there and in the eight round it (their spans, how each faces, what became of each gap).
+    /// </summary>
+    public System.Numerics.Vector2? Watch;
+    public readonly List<string> Watched = new();
+
+    public double RasterMs, ClassifyMs, WidenMs, FinishMs, KeepMs, RegionMs, TotalMs;
     /// <summary>The most the builder held at once beside the scene, in bytes (its span lists).</summary>
     public long PeakBytes;
 }
@@ -83,12 +96,22 @@ public static class AirMapBuilder
 
     public static AirMap Build(ZoneScene scene, AirSettings? settings = null) => Build(scene, settings, out _);
 
-    public static AirMap Build(ZoneScene scene, AirSettings? settings, out AirBuildStats stats)
+    public static AirMap Build(ZoneScene scene, AirSettings? settings, out AirBuildStats stats) => Build(scene, settings, null, out stats);
+
+    /// <summary>
+    /// Builds the map for the places that matter: only the free space that can be reached, flying or diving, from
+    /// near one of the points is kept (as <see cref="AirMap.Keep"/> does, but without ever working out the rest:
+    /// the sky over a zone's lid and the space outside its walls are most of a zone's free space and of no use).
+    /// Without points, or when none of them has free space near it, everything is kept.
+    /// </summary>
+    /// <param name="near">Where the player stands, the zone's aetherytes, the places to be flown to.</param>
+    /// <param name="watch">A spot (X and Z) the builder is to explain in <see cref="AirBuildStats.Watched"/>.</param>
+    public static AirMap Build(ZoneScene scene, AirSettings? settings, IReadOnlyList<Vector3>? near, out AirBuildStats stats, Vector2? watch = null)
     {
         settings ??= new AirSettings();
         if (!(settings.Cell > 0.1f) || settings.Widen < 0 || settings.Margin < 0 || !(settings.HeightStep > 0))
             throw new ArgumentException("Flight map settings out of range.", nameof(settings));
-        stats = new AirBuildStats();
+        stats = new AirBuildStats { Watch = watch };
         var total = Stopwatch.StartNew();
         var clock = Stopwatch.StartNew();
 
@@ -137,7 +160,7 @@ public static class AirMapBuilder
                 {
                     stats.WaterTriangles++;
                     water ??= new SpanGrid(width * depth, ground: false);
-                    raster.Add(a, b, c, water, AirFacing.Side, false);
+                    raster.Add(a, b, c, water, AirFacing.Side, false, false);
                     continue;
                 }
                 var facing = Facing(a, b, c, material, sheet, out var flat);
@@ -145,7 +168,9 @@ public static class AirMapBuilder
                 stats.Facing[origin, (int)facing]++;
                 if (flat) stats.FlatFacing[origin, (int)facing]++;
                 if ((material & 0x7000) == 0) stats.UnmarkedTriangles++;
-                if (!raster.Add(a, b, c, solid, facing, at.Origin == ColliderOrigin.Terrain)) stats.OutsideTriangles++;
+                var dead = facing == AirFacing.Up && IsDeadFloor(material);
+                if (dead) stats.DeadFloorTriangles++;
+                if (!raster.Add(a, b, c, solid, facing, dead, at.Origin == ColliderOrigin.Terrain)) stats.OutsideTriangles++;
             }
         }
         stats.RasterMs = clock.Elapsed.TotalMilliseconds;
@@ -168,7 +193,13 @@ public static class AirMapBuilder
         var step = MathF.Max(settings.HeightStep, (yHigh - yLow) / 65000f);
         var top = (ushort)MathF.Floor((yHigh - yLow) / step);
 
-        var free = Classify(solid, settings, stats);
+        var watched = -1;
+        if (watch is { } spot)
+        {
+            int wx = (int)MathF.Floor((spot.X - minX) / cell), wz = (int)MathF.Floor((spot.Y - minZ) / cell);
+            if (wx >= 0 && wx < width && wz >= 0 && wz < depth) watched = wz * width + wx;
+        }
+        var free = Classify(solid, settings, stats, width, watched);
         stats.FreeBefore = free.Count;
         stats.ClassifyMs = clock.Elapsed.TotalMilliseconds;
         clock.Restart();
@@ -226,10 +257,154 @@ public static class AirMapBuilder
         stats.FinishMs = clock.Elapsed.TotalMilliseconds;
         clock.Restart();
 
-        var map = new AirMap(settings, minX, minZ, width, depth, yLow, step, top, first, low.ToArray(), high.ToArray(), flags.ToArray());
+        var places = new Places(minX, minZ, width, depth, first, low.ToArray(), high.ToArray(), flags.ToArray());
+        low = high = null!;
+        flags = null!;
+        if (near is { Count: > 0 }) places = Keep(places, near, settings, yLow, step);
+        stats.Kept = places.Low.Length;
+        stats.KeepMs = clock.Elapsed.TotalMilliseconds;
+        clock.Restart();
+
+        var map = new AirMap(settings, places.MinX, places.MinZ, places.Width, places.Depth, yLow, step, top, places.First, places.Low, places.High, places.Flags);
         stats.RegionMs = clock.Elapsed.TotalMilliseconds;
         stats.TotalMs = total.Elapsed.TotalMilliseconds;
         return map;
+    }
+
+    /// <summary>The map's free space as plain arrays, before it becomes a map.</summary>
+    private sealed record Places(float MinX, float MinZ, int Width, int Depth, int[] First, ushort[] Low, ushort[] High, byte[] Flags);
+
+    /// <summary>
+    /// Cuts the free space down to what hangs together with the places nearest to the given points, and the grid
+    /// to what is left. A point takes the nearest place within the snapping reach whose free space is not a mere
+    /// pocket (fewer places than <see cref="AirSettings.SnapRegion"/>). Among many points a stray one must not
+    /// bring the whole outside of the zone with it (a node right under the zone's lid may have the sky over the
+    /// lid nearest): a space is kept only when at least a twentieth as many points belong to it as to the space
+    /// most points belong to.
+    /// </summary>
+    private static Places Keep(Places all, IReadOnlyList<Vector3> near, AirSettings settings, float yLow, float step)
+    {
+        const byte Kept = 1, Pocket = 2, FirstSpace = 3;
+        var votes = new List<int>();
+        int width = all.Width, depth = all.Depth;
+        var cell = settings.Cell;
+        var mark = new byte[all.Low.Length];
+        var stack = new Stack<(int Place, int Column)>();
+        var flood = new List<int>();
+        var candidates = new List<(float Distance, int Place, int Column)>();
+        Span<int> beside = stackalloc int[4];
+        var any = false;
+        foreach (var point in near)
+        {
+            candidates.Clear();
+            int px = (int)MathF.Floor((point.X - all.MinX) / cell), pz = (int)MathF.Floor((point.Z - all.MinZ) / cell);
+            var rings = (int)MathF.Ceiling(settings.SnapReach / cell);
+            for (var z = Math.Max(0, pz - rings); z <= Math.Min(depth - 1, pz + rings); z++)
+                for (var x = Math.Max(0, px - rings); x <= Math.Min(width - 1, px + rings); x++)
+                {
+                    float nearX = Math.Clamp(point.X, all.MinX + x * cell, all.MinX + (x + 1) * cell), nearZ = Math.Clamp(point.Z, all.MinZ + z * cell, all.MinZ + (z + 1) * cell);
+                    var flat = (nearX - point.X) * (nearX - point.X) + (nearZ - point.Z) * (nearZ - point.Z);
+                    if (flat > settings.SnapReach * settings.SnapReach) continue;
+                    var column = z * width + x;
+                    for (var i = all.First[column]; i < all.First[column + 1]; i++)
+                    {
+                        var y = Math.Clamp(point.Y, yLow + all.Low[i] * step, yLow + all.High[i] * step);
+                        var distance = flat + (y - point.Y) * (y - point.Y);
+                        if (distance <= settings.SnapReach * settings.SnapReach) candidates.Add((distance, i, column));
+                    }
+                }
+            candidates.Sort();
+            foreach (var (_, seed, seedColumn) in candidates)
+            {
+                if (mark[seed] >= FirstSpace)
+                {
+                    votes[mark[seed] - FirstSpace]++;
+                    break;
+                }
+                if (mark[seed] == Pocket) continue;
+                // Everything that hangs together with this place, sideways and through the top of water.
+                flood.Clear();
+                mark[seed] = Pocket;
+                stack.Push((seed, seedColumn));
+                while (stack.Count > 0)
+                {
+                    var (place, at) = stack.Pop();
+                    flood.Add(place);
+                    if ((all.Flags[place] & AirMap.PairAboveBit) != 0 && mark[place + 1] == 0)
+                    {
+                        mark[place + 1] = Pocket;
+                        stack.Push((place + 1, at));
+                    }
+                    if (place > all.First[at] && (all.Flags[place - 1] & AirMap.PairAboveBit) != 0 && mark[place - 1] == 0)
+                    {
+                        mark[place - 1] = Pocket;
+                        stack.Push((place - 1, at));
+                    }
+                    var x = at % width;
+                    beside[0] = x > 0 ? at - 1 : -1;
+                    beside[1] = x < width - 1 ? at + 1 : -1;
+                    beside[2] = at >= width ? at - width : -1;
+                    beside[3] = at < width * (depth - 1) ? at + width : -1;
+                    foreach (var next in beside)
+                    {
+                        if (next < 0) continue;
+                        for (var i = all.First[next]; i < all.First[next + 1]; i++)
+                        {
+                            if (mark[i] != 0 || ((all.Flags[i] ^ all.Flags[place]) & AirMap.WaterBit) != 0) continue;
+                            if (all.Low[i] > all.High[place] || all.Low[place] > all.High[i]) continue;
+                            mark[i] = Pocket;
+                            stack.Push((i, next));
+                        }
+                    }
+                }
+                if (flood.Count < settings.SnapRegion) continue;
+                // A space of its own, numbered; past the numbers a byte holds, spaces are simply kept.
+                var space = (byte)Math.Min(FirstSpace + votes.Count, byte.MaxValue);
+                if (space == byte.MaxValue) space = Kept;
+                else votes.Add(1);
+                foreach (var place in flood) mark[place] = space;
+                any = true;
+                break;
+            }
+        }
+        if (!any) return all;
+        var most = 0;
+        foreach (var vote in votes) most = Math.Max(most, vote);
+        for (var i = 0; i < mark.Length; i++)
+            if (mark[i] >= FirstSpace) mark[i] = votes[mark[i] - FirstSpace] * 20 >= most ? Kept : Pocket;
+
+        int minX = width, minZ = depth, maxX = -1, maxZ = -1, count = 0;
+        for (var column = 0; column < width * depth; column++)
+            for (var i = all.First[column]; i < all.First[column + 1]; i++)
+            {
+                if (mark[i] != Kept) continue;
+                count++;
+                minX = Math.Min(minX, column % width);
+                maxX = Math.Max(maxX, column % width);
+                minZ = Math.Min(minZ, column / width);
+                maxZ = Math.Max(maxZ, column / width);
+            }
+        int keptWidth = maxX - minX + 1, keptDepth = maxZ - minZ + 1;
+        var first = new int[keptWidth * keptDepth + 1];
+        var low = new ushort[count];
+        var high = new ushort[count];
+        var flags = new byte[count];
+        var filled = 0;
+        for (var z = 0; z < keptDepth; z++)
+            for (var x = 0; x < keptWidth; x++)
+            {
+                first[z * keptWidth + x] = filled;
+                var column = (z + minZ) * width + x + minX;
+                for (var i = all.First[column]; i < all.First[column + 1]; i++)
+                {
+                    if (mark[i] != Kept) continue;
+                    low[filled] = all.Low[i];
+                    high[filled] = all.High[i];
+                    flags[filled++] = all.Flags[i];
+                }
+            }
+        first[^1] = filled;
+        return new Places(all.MinX + minX * cell, all.MinZ + minZ * cell, keptWidth, keptDepth, first, low, high, flags);
     }
 
     /// <summary>
@@ -260,6 +435,15 @@ public static class AirMapBuilder
         flat = MathF.Abs(ny) > 0.7071f * length;
         return ny > 0 ? AirFacing.Up : AirFacing.Down;
     }
+
+    /// <summary>
+    /// A surface that faces up and yet is no floor: it carries no kind of surface at all (the lowest five bits name
+    /// one on everything a character walks on) and may not be landed on. The flat sheets that lie under whole zones,
+    /// far below their real ground, are made of it. The space under such a sheet is the inside of the ground like
+    /// under any floor; the space over it, where something else closes it above, is not somewhere to be either.
+    /// A reading from where the material turns up, not a fact from the game.
+    /// </summary>
+    public static bool IsDeadFloor(ulong material) => (material & Surfaces.KindMask) == 0 && (material & Surfaces.LandingBarred) != 0;
 
     /// <summary>An invisible collider without thickness: a wall or a lid, not a body.</summary>
     public static bool IsSheet(ColliderMesh mesh, ColliderOrigin origin)
@@ -335,13 +519,16 @@ public static class AirMapBuilder
 
     /// <summary>
     /// Decides for every gap of every column whether it is free, by the facing rule: the open sky above a column's
-    /// highest solid is always free; a gap between two solids is free when what closes it below is a floor and what
-    /// closes it above is a ceiling; the space under a column's lowest solid is free when that solid's underside is
+    /// highest solid is always free; a gap between two solids is free when what closes it below is a floor to be on
+    /// (not the back of an underside, which is the inside of something solid, and not a floor nobody can be on),
+    /// whatever closes it above: zones are built in levels, and the upper level is often a floor without an
+    /// underside, so the underside of a floor above does not tell the inside of the ground from the level below
+    /// it; the space under a column's lowest solid is free when that solid's underside is
     /// a real underside and, where the column has ground, the ground's own (the underside of a floating island, not
     /// of a rock sunk into the ground, under which there is only the inside of the world). A solid that faces
     /// neither way is looked through to the next one beyond it.
     /// </summary>
-    private static FreeSet Classify(SpanGrid solid, AirSettings settings, AirBuildStats stats)
+    private static FreeSet Classify(SpanGrid solid, AirSettings settings, AirBuildStats stats, int width, int watched)
     {
         var free = new FreeSet(solid.Head.Length, solid.Head.Length + solid.Count / 2);
         var tops = new List<AirFacing>();
@@ -367,7 +554,8 @@ public static class AirMapBuilder
                 spans.Add(s);
                 bool up = span.TopUp > float.NegativeInfinity, down = span.TopDown > float.NegativeInfinity;
                 tops.Add(!up && !down ? AirFacing.Side : up && span.TopUp >= span.TopDown - Near ? AirFacing.Up : AirFacing.Down);
-                unders.Add(!up && !down ? AirFacing.Side : down && span.BotDown <= span.BotUp + Near ? AirFacing.Down : AirFacing.Up);
+                bool hasFloor = span.BotUp < float.PositiveInfinity, hasUnder = span.BotDown < float.PositiveInfinity;
+                unders.Add(!hasFloor && !hasUnder ? AirFacing.Side : hasUnder && span.BotDown <= span.BotUp + Near ? AirFacing.Down : AirFacing.Up);
             }
             var last = spans.Count - 1;
             stats.SpansPerColumn[Math.Min(7, spans.Count)]++;
@@ -403,15 +591,29 @@ public static class AirMapBuilder
                     stats.GapsLow++;
                     continue;
                 }
-                bool badFloor = Below(gap) == AirFacing.Down, badCeiling = Above(gap) == AirFacing.Up;
-                if (badFloor && badCeiling) stats.GapsBadBoth++;
-                else if (badFloor) stats.GapsBadFloor++;
-                else if (badCeiling) stats.GapsBadCeiling++;
-                else
+                var below = Below(gap);
+                // With nothing below but sheets that only bar the way, the gap is the space under the column's lowest
+                // solid over again, and free on the same terms.
+                if (below == AirFacing.Down || (below == AirFacing.Side && (Above(gap) == AirFacing.Up
+                    || (solid.GroundFloor![column] < float.PositiveInfinity && !(solid.GroundUnder![column] <= ceiling + Near)))))
                 {
-                    stats.GapsFree++;
-                    free.Add(floor, ceiling);
+                    stats.GapsBadFloor++;
+                    continue;
                 }
+                if (Above(gap) == AirFacing.Up) stats.GapsRoofed++;
+                else stats.GapsFree++;
+                free.Add(floor, ceiling);
+            }
+            if (watched >= 0 && Math.Abs(column % width - watched % width) <= 1 && Math.Abs(column / width - watched / width) <= 1)
+            {
+                var text = $"column {column % width - watched % width:+0;-0;0},{column / width - watched / width:+0;-0;0}:";
+                for (var s = 0; s <= last; s++)
+                {
+                    ref readonly var span = ref solid.Pool[spans[s]];
+                    text += $" [{span.Lo:0.0}..{span.Hi:0.0} under {unders[s]} top {tops[s]}]";
+                    if (s < last) text += solid.Pool[spans[s + 1]].Lo - span.Hi < settings.MinGap ? " low" : Below(s + 1) == AirFacing.Down ? " shut" : Below(s + 1) == AirFacing.Side ? " free-unless-under-ground" : " free";
+                }
+                stats.Watched.Add(text + $"; ground floor {solid.GroundFloor![column]:0.0}, ground underside {solid.GroundUnder![column]:0.0}");
             }
             stats.SkyOver[(int)Below(last + 1)]++;
             free.Add(solid.Pool[spans[last]].Hi, float.PositiveInfinity);
@@ -540,7 +742,8 @@ public static class AirMapBuilder
         public int Count { get; private set; }
         public long Bytes => Head.Length * 4L + Pool.Length * 28L + (GroundFloor == null ? 0 : Head.Length * 8L);
 
-        public void Add(int column, float lo, float hi, AirFacing facing, bool ground)
+        /// <param name="dead">The piece faces up but is no floor to be on: what lies over it is treated as over the back of an underside.</param>
+        public void Add(int column, float lo, float hi, AirFacing facing, bool dead, bool ground)
         {
             if (ground && GroundFloor != null)
             {
@@ -551,7 +754,8 @@ public static class AirMapBuilder
             float topUp = float.NegativeInfinity, topDown = float.NegativeInfinity, botUp = float.PositiveInfinity, botDown = float.PositiveInfinity;
             if (facing == AirFacing.Up)
             {
-                topUp = hi;
+                if (dead) topDown = hi;
+                else topUp = hi;
                 botUp = lo;
             }
             else if (facing == AirFacing.Down)
@@ -571,7 +775,15 @@ public static class AirMapBuilder
                     continue;
                 }
                 if (span.Lo > hi + Touch) break;
-                // Fully inside one that already says everything this one would: the usual case on flat ground.
+                if (lo >= span.Lo && hi <= span.Hi)
+                {
+                    // Inside a span that is already there (the usual case): nothing moves, it only learns what faces where.
+                    span.TopUp = MathF.Max(topUp, span.TopUp);
+                    span.TopDown = MathF.Max(topDown, span.TopDown);
+                    span.BotUp = MathF.Min(botUp, span.BotUp);
+                    span.BotDown = MathF.Min(botDown, span.BotDown);
+                    return;
+                }
                 lo = MathF.Min(lo, span.Lo);
                 hi = MathF.Max(hi, span.Hi);
                 topUp = MathF.Max(topUp, span.TopUp);
@@ -624,7 +836,7 @@ public static class AirMapBuilder
         }
 
         /// <summary>False when the triangle lies wholly off the grid.</summary>
-        public bool Add(in Vector3 a, in Vector3 b, in Vector3 c, SpanGrid grid, AirFacing facing, bool ground)
+        public bool Add(in Vector3 a, in Vector3 b, in Vector3 c, SpanGrid grid, AirFacing facing, bool dead, bool ground)
         {
             float minX = MathF.Min(a.X, MathF.Min(b.X, c.X)), maxX = MathF.Max(a.X, MathF.Max(b.X, c.X));
             float minZ = MathF.Min(a.Z, MathF.Min(b.Z, c.Z)), maxZ = MathF.Max(a.Z, MathF.Max(b.Z, c.Z));
@@ -633,9 +845,16 @@ public static class AirMapBuilder
             if (x1 < 0 || z1 < 0 || x0 >= width || z0 >= depth) return false;
             if (x0 == x1 && z0 == z1)
             {
-                grid.Add(z0 * width + x0, MathF.Min(a.Y, MathF.Min(b.Y, c.Y)), MathF.Max(a.Y, MathF.Max(b.Y, c.Y)), facing, ground);
+                grid.Add(z0 * width + x0, MathF.Min(a.Y, MathF.Min(b.Y, c.Y)), MathF.Max(a.Y, MathF.Max(b.Y, c.Y)), facing, dead, ground);
                 return true;
             }
+
+            // A triangle that covers many columns covers most of them wholly, and over a column it covers wholly its
+            // heights follow from its slope alone: no cutting needed there. Not for triangles near upright, whose
+            // slope is too steep to reckon with.
+            float normalX = (b.Y - a.Y) * (c.Z - a.Z) - (b.Z - a.Z) * (c.Y - a.Y), normalY = (b.Z - a.Z) * (c.X - a.X) - (b.X - a.X) * (c.Z - a.Z), normalZ = (b.X - a.X) * (c.Y - a.Y) - (b.Y - a.Y) * (c.X - a.X);
+            var sloped = x1 - x0 >= 3 && z1 - z0 >= 2 && MathF.Abs(normalY) > 0.05f * (MathF.Abs(normalX) + MathF.Abs(normalY) + MathF.Abs(normalZ));
+            float slopeX = sloped ? -normalX / normalY : 0, slopeZ = sloped ? -normalZ / normalY : 0;
 
             Span<Vector3> rest = work.AsSpan(0, 8), spare = work.AsSpan(8, 8), row = work.AsSpan(16, 8), rowSpare = work.AsSpan(24, 8), piece = work.AsSpan(32, 8);
             rest[0] = a;
@@ -676,8 +895,51 @@ public static class AirMapBuilder
                     strip = stripSpare;
                     stripSpare = s;
                 }
+                // The columns of this row the triangle covers wholly: those between where it meets the row's two edges.
+                int wholeFrom = 1, wholeTo = 0;
+                if (sloped && xTo - xFrom >= 3)
+                {
+                    float near = originZ + z * cell, far = near + cell, slack = cell * 1e-4f;
+                    float nearMin = float.PositiveInfinity, nearMax = float.NegativeInfinity, farMin = float.PositiveInfinity, farMax = float.NegativeInfinity;
+                    for (var i = 0; i < rowCount; i++)
+                    {
+                        if (MathF.Abs(row[i].Z - near) <= slack)
+                        {
+                            nearMin = MathF.Min(nearMin, row[i].X);
+                            nearMax = MathF.Max(nearMax, row[i].X);
+                        }
+                        if (MathF.Abs(row[i].Z - far) <= slack)
+                        {
+                            farMin = MathF.Min(farMin, row[i].X);
+                            farMax = MathF.Max(farMax, row[i].X);
+                        }
+                    }
+                    if (nearMin <= nearMax && farMin <= farMax)
+                    {
+                        wholeFrom = Math.Max(xFrom, (int)MathF.Ceiling((MathF.Max(nearMin, farMin) - originX) * inv + 1e-3f));
+                        wholeTo = Math.Min(xTo, (int)MathF.Floor((MathF.Min(nearMax, farMax) - originX) * inv - 1e-3f) - 1);
+                        if (wholeTo - wholeFrom < 1) wholeTo = wholeFrom - 1;
+                    }
+                }
                 for (var x = xFrom; x <= xTo && rowCount >= 3; x++)
                 {
+                    if (x == wholeFrom && wholeTo >= wholeFrom)
+                    {
+                        var rowHeight = a.Y + slopeZ * (originZ + z * cell - a.Z);
+                        for (; x <= wholeTo; x++)
+                        {
+                            float corner = rowHeight + slopeX * (originX + x * cell - a.X), across = corner + slopeX * cell, along = slopeZ * cell;
+                            float least = MathF.Min(corner, across), most = MathF.Max(corner, across);
+                            grid.Add(z * width + x, along < 0 ? least + along : least, along > 0 ? most + along : most, facing, dead, ground);
+                        }
+                        // What was covered that way is cut off the strip; the columns after it are cut as usual.
+                        Split(strip, rowCount, piece, out _, stripSpare, out rowCount, originX + (wholeTo + 1) * cell, 0);
+                        var rest2 = strip;
+                        strip = stripSpare;
+                        stripSpare = rest2;
+                        x = wholeTo;
+                        continue;
+                    }
                     Split(strip, rowCount, piece, out var pieceCount, stripSpare, out rowCount, originX + (x + 1) * cell, 0);
                     var s = strip;
                     strip = stripSpare;
@@ -689,7 +951,7 @@ public static class AirMapBuilder
                         lo = MathF.Min(lo, piece[i].Y);
                         hi = MathF.Max(hi, piece[i].Y);
                     }
-                    grid.Add(z * width + x, lo, hi, facing, ground);
+                    grid.Add(z * width + x, lo, hi, facing, dead, ground);
                 }
             }
             return true;

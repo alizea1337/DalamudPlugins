@@ -180,6 +180,123 @@ public class NavAirMapTests
     }
 
     [Fact]
+    public void ALevelUnderAnotherLevelIsFreeThoughItsCeilingIsTheUndersideOfAFloor()
+    {
+        // The upper level is a floor without an underside, as the game's zones have them.
+        var scene = Ground().Floor(20, 0, 60, 60, 30).Build();
+        var map = AirMapBuilder.Build(scene);
+        Vector3 open = new(8, 10, 30), under = new(45, 10, 30), over = new(45, 40, 30);
+
+        Assert.Equal(map.RegionAt(open), map.RegionAt(under));
+        Assert.Equal(-1, map.RegionAt(new Vector3(45, 29, 30))); // the margin under the upper floor
+        var path = map.Find(open, under);
+        Sound(scene, map, path, open, under);
+        // The check against the triangles knows the difference between a level under a level and the inside of the ground.
+        var proof = new AirProof(scene).Check(Corners(path));
+        Assert.True(proof.Roofed > 0);
+        Assert.Equal(0, proof.UnderGround);
+        Sound(scene, map, map.Find(under, over), under, over);
+    }
+
+    [Fact]
+    public void OverAFloorNobodyCanBeOnNothingIsFreeUnderTheGround()
+    {
+        // The flat sheet that lies under whole zones: no kind of surface, no landing.
+        var sheet = Surfaces.LandingBarred | 0x7000;
+        var scene = Ground().Floor(-40, -40, 100, 100, -20, sheet).Build();
+        var map = AirMapBuilder.Build(scene);
+        Assert.True(AirMapBuilder.IsDeadFloor(sheet));
+        Assert.False(AirMapBuilder.IsDeadFloor(0x7004));
+        Assert.Equal(-1, map.RegionAt(new Vector3(30, -10, 30)));  // between the sheet and the ground
+        Assert.Equal(-1, map.RegionAt(new Vector3(30, -30, 30)));  // under the sheet
+        Assert.True(map.RegionAt(new Vector3(30, 10, 30)) >= 0);
+        Assert.True(map.RegionAt(new Vector3(-20, -10, 30)) >= 0); // beside the ground, over the sheet under the open sky
+
+        // The same sheet as a floor one can be on makes a level of its own under the ground.
+        var level = AirMapBuilder.Build(Ground().Floor(-40, -40, 100, 100, -20).Build());
+        Assert.True(level.RegionAt(new Vector3(30, -10, 30)) >= 0);
+    }
+
+    [Fact]
+    public void AMapBuiltForItsPlacesKeepsOnlyWhatBelongsToThem()
+    {
+        var scene = Room(Ground(), new Vector3(20, 0, 20), new Vector3(40, 12, 40)).Build();
+        Vector3 inside = new(30, 6, 30), outside = new(8, 6, 8), far = new(52, 9, 50);
+        var whole = AirMapBuilder.Build(scene);
+        var kept = AirMapBuilder.Build(scene, null, new[] { outside }, out var stats);
+
+        Assert.True(stats.Kept < stats.Places);
+        Assert.Equal(whole.PlaceCount, stats.Places);
+        Assert.Equal(-1, kept.RegionAt(inside));
+        Assert.True(kept.RegionAt(outside) >= 0);
+        Assert.Single(kept.Regions);
+        Assert.Equal(AirReason.GoalNotFree, kept.Find(outside, inside).Reason);
+        // The same way round the room on both maps (not corner for corner: the smaller map plans on its own grid).
+        Sound(scene, kept, kept.Find(outside, far), outside, far);
+        Assert.InRange(kept.Find(outside, far).Length / whole.Find(outside, far).Length, 0.95f, 1.05f);
+
+        // Cutting a finished map down gives the same map.
+        var cut = whole.Keep(new[] { outside });
+        Assert.Equal(kept.Bounds, cut.Bounds);
+        Assert.Equal(kept.PlaceCount, cut.PlaceCount);
+        Assert.Equal(kept.Regions, cut.Regions);
+        Assert.Equal(kept.Find(outside, far).Points, cut.Find(outside, far).Points);
+        // The room is too small to count as more than a pocket: a point in it keeps the nearest real space instead.
+        Assert.Equal(-1, AirMapBuilder.Build(scene, null, new[] { inside }, out _).RegionAt(inside));
+        // Told that so small a space counts, the room alone is kept; and a map cut down reads back as it was written.
+        var room = AirMapBuilder.Build(scene, new AirSettings { SnapRegion = 8 }, new[] { inside }, out _);
+        Assert.True(room.RegionAt(inside) >= 0);
+        Assert.Equal(-1, room.RegionAt(outside));
+        using var stream = new MemoryStream();
+        room.Save(stream);
+        stream.Position = 0;
+        var back = AirMap.Load(stream);
+        Assert.Equal(room.Bounds, back.Bounds);
+        Assert.Equal(room.Regions, back.Regions);
+        // Points with nothing free near them keep everything.
+        Assert.Equal(whole.PlaceCount, AirMapBuilder.Build(scene, null, new[] { new Vector3(30, -500, 30) }, out _).PlaceCount);
+    }
+
+    [Fact]
+    public void AGapNarrowerThanThreeColumnsIsNotFlownThrough()
+    {
+        // Two long high walls with five yalms between them: too narrow for columns of two yalms, wide enough for columns of one.
+        ZoneScene Slot() => new ZoneScene.Builder().Floor(-60, -300, 120, 360, 0)
+            .Block(new Vector3(26, 0, -300), new Vector3(34, 80, 27.5f))
+            .Block(new Vector3(26, 0, 32.5f), new Vector3(34, 80, 360))
+            .Build();
+        Vector3 from = new(10, 3, 30), to = new(50, 3, 30);
+        var scene = Slot();
+
+        var coarse = AirMapBuilder.Build(scene);
+        var over = coarse.Find(from, to);
+        Sound(scene, coarse, over, from, to);
+        Assert.True(over.Points.Max(p => p.Position.Y) > 80);
+
+        var fine = AirMapBuilder.Build(scene, new AirSettings { Cell = 1 });
+        var through = fine.Find(from, to);
+        Assert.True(through.Complete);
+        Assert.True(through.Points.All(p => p.Position.Y < 80));
+        var proof = new AirProof(scene).Check(Corners(through));
+        Assert.Equal(0, proof.Crossings);
+        Assert.True(proof.Clearance >= 0.95f, $"comes within {proof.Clearance} of a wall");
+    }
+
+    [Fact]
+    public void ALineIsFreeWhicheverEndIsNamedFirst()
+    {
+        var scene = World(9);
+        var map = AirMapBuilder.Build(scene);
+        var free = 0;
+        foreach (var (from, to) in Requests(map, 9, 200))
+        {
+            Assert.Equal(map.Clear(from, to), map.Clear(to, from));
+            if (map.Clear(from, to)) free++;
+        }
+        Assert.InRange(free, 10, 190);
+    }
+
+    [Fact]
     public void BetweenTwoClosedBlocksInEmptyVoidThereIsAPath()
     {
         var scene = new ZoneScene.Builder()
@@ -452,7 +569,5 @@ public class NavAirMapTests
         var under = proof.Check(new[] { new Vector3(10, -3, 30), new Vector3(20, -3, 30) });
         Assert.True(under.UnderGround > 0);
         Assert.Equal(0, proof.Check(new[] { new Vector3(10, 3, 30), new Vector3(20, 3, 30) }).UnderGround);
-        // Under the wall's top one is inside the wall: not under the ground, but under another object's floor.
-        Assert.True(proof.Check(new[] { new Vector3(30, 5, 20), new Vector3(30, 5, 40) }).UnderFloor > 0);
     }
 }

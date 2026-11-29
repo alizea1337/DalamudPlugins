@@ -7,10 +7,16 @@ namespace Provenance.Core.Logic.Nav.Air;
 /// <summary>What <see cref="AirProof.Check"/> found on one path.</summary>
 /// <param name="Crossings">Legs that go through a solid triangle.</param>
 /// <param name="Clearance">The least distance from the path to anything solid, in yalms (no more than the reach that was asked for).</param>
-/// <param name="UnderGround">Points on the path that have the underside of the ground's own floor straight above them.</param>
-/// <param name="UnderFloor">Points that have the underside of some other object's floor straight above them.</param>
+/// <param name="UnderGround">
+/// Points on the path that are in the inside of the ground: the underside of a floor straight above them and no
+/// floor to be on straight below (see <see cref="AirProof.Under"/>).
+/// </param>
+/// <param name="Roofed">
+/// Points that have the underside of a floor straight above them and a floor below: on a level of the zone that
+/// lies under another one. Not a fault, but worth a look where it was not expected.
+/// </param>
 /// <param name="Worst">Where the first crossing is; without one, where the path comes closest to something solid.</param>
-public readonly record struct AirProofResult(int Crossings, float Clearance, int UnderGround, int UnderFloor, Vector3 Worst)
+public readonly record struct AirProofResult(int Crossings, float Clearance, int UnderGround, int Roofed, Vector3 Worst)
 {
     public bool Safe(float clearance) => Crossings == 0 && UnderGround == 0 && Clearance >= clearance;
 }
@@ -115,7 +121,7 @@ public sealed class AirProof
     public AirProofResult Check(IReadOnlyList<Vector3> path, float reach = 3f, float endSlack = 0f)
     {
         var crossings = 0;
-        int underGround = 0, underFloor = 0;
+        int underGround = 0, roofed = 0;
         var clearance = reach;
         var worst = Vector3.Zero;
         var crossed = false;
@@ -165,26 +171,28 @@ public sealed class AirProof
             var steps = Math.Max(1, (int)MathF.Ceiling(length / 2f));
             for (var s = i == 1 ? 0 : 1; s <= steps; s++)
             {
-                switch (Above(Vector3.Lerp(p, q, (float)s / steps)))
+                switch (Under(Vector3.Lerp(p, q, (float)s / steps)))
                 {
                     case 1: underGround++; break;
-                    case 2: underFloor++; break;
+                    case 2: roofed++; break;
                 }
             }
             walked += length;
         }
-        return new AirProofResult(crossings, clearance, underGround, underFloor, worst);
+        return new AirProofResult(crossings, clearance, underGround, roofed, worst);
     }
 
     /// <summary>
-    /// What the first solid surface straight above a point is: 0 nothing or a real ceiling, 1 the underside of the
-    /// ground's floor, 2 the underside of another object's floor. Upright surfaces and the zone's own wall and lid
-    /// say nothing and are passed over.
+    /// Whether a point lies under a floor, by the first surfaces the upright line through it meets above and below:
+    /// 0 when what is above is a real ceiling or nothing; 1 when it is the underside of a floor and below the point
+    /// there is no floor to be on (the back of an underside, a floor nobody can be on, or nothing): the inside of
+    /// the ground; 2 when it is the underside of a floor and below there is a floor: a level under another level.
+    /// Upright surfaces and the zone's own wall and lid say nothing and are passed over.
     /// </summary>
-    public int Above(Vector3 point)
+    public int Under(Vector3 point)
     {
-        var nearest = float.PositiveInfinity;
-        var result = 0;
+        float above = float.PositiveInfinity, below = float.NegativeInfinity;
+        bool roofed = false, floored = false;
         var cellAt = CellZ(point.Z) * width + CellX(point.X);
         for (var r = first[cellAt]; r < first[cellAt + 1]; r++)
         {
@@ -196,15 +204,24 @@ public sealed class AirProof
             var v = ((c.Z - a.Z) * (point.X - c.X) + (a.X - c.X) * (point.Z - c.Z)) / d;
             if (u < 0 || v < 0 || u + v > 1) continue;
             var y = u * a.Y + v * b.Y + (1 - u - v) * c.Y;
-            if (y <= point.Y || y >= nearest) continue;
+            if (y > point.Y ? y >= above : y <= below) continue;
             var at = scene.Instances[refs[r].Instance];
             var mesh = scene.Meshes[at.Mesh];
-            var facing = AirMapBuilder.Facing(a, b, c, at.Material(mesh.Materials[refs[r].Triangle]), AirMapBuilder.IsSheet(mesh, at.Origin), out _);
+            var material = at.Material(mesh.Materials[refs[r].Triangle]);
+            var facing = AirMapBuilder.Facing(a, b, c, material, AirMapBuilder.IsSheet(mesh, at.Origin), out _);
             if (facing == AirFacing.Side) continue;
-            nearest = y;
-            result = facing == AirFacing.Down ? 0 : at.Origin == ColliderOrigin.Terrain ? 1 : 2;
+            if (y > point.Y)
+            {
+                above = y;
+                roofed = facing == AirFacing.Up;
+            }
+            else
+            {
+                below = y;
+                floored = facing == AirFacing.Up && !AirMapBuilder.IsDeadFloor(material);
+            }
         }
-        return result;
+        return !roofed ? 0 : floored ? 2 : 1;
     }
 
     /// <summary>The least distance from a point to anything solid, up to <paramref name="reach"/>.</summary>

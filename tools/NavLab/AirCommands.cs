@@ -114,24 +114,14 @@ public static class AirLab
     /// Builds a zone's map as the plugin would: the whole of it first, then only what belongs to the zone's
     /// aetherytes and targets (<see cref="Seeds"/>), unless <c>--whole</c> is given or the zone has none.
     /// </summary>
-    /// <param name="keepMs">How long cutting the map down and making the search's rough plan of it took, on top of the builder's own time.</param>
-    public static AirMap Build(Bench bench, uint territory, ZoneScene scene, string[] args, out AirBuildStats stats, out AirMap whole, out double keepMs)
+    /// <param name="planMs">How long making the search's rough plan of the map took, on top of the builder's own time.</param>
+    public static AirMap Build(Bench bench, uint territory, ZoneScene scene, string[] args, out AirBuildStats stats, out double planMs)
     {
-        whole = AirMapBuilder.Build(scene, Settings(args), out stats);
-        keepMs = 0;
-        if (args.Contains("--whole"))
-        {
-            var prepare = Stopwatch.StartNew();
-            whole.Prepare();
-            keepMs = prepare.Elapsed.TotalMilliseconds;
-            return whole;
-        }
-        var seeds = Seeds(bench, territory);
+        var map = AirMapBuilder.Build(scene, Settings(args), args.Contains("--whole") ? null : Seeds(bench, territory), out stats);
         var clock = Stopwatch.StartNew();
-        var kept = whole.Keep(seeds);
-        kept.Prepare();
-        keepMs = clock.Elapsed.TotalMilliseconds;
-        return kept;
+        map.Prepare();
+        planMs = clock.Elapsed.TotalMilliseconds;
+        return map;
     }
 
     /// <summary>
@@ -147,9 +137,10 @@ public static class AirLab
 
     /// <summary>
     /// A free position at an aetheryte, to start paths from. Where the aetheryte's height is not known, the lowest
-    /// free space of the largest region found over its spot (and the columns round it) stands in for it.
+    /// free space of the zone's main region over its spot (or the columns round it) stands in for it; failing
+    /// that, of the largest region there.
     /// </summary>
-    public static bool Stand(AirMap map, Vector3 aetheryte, out Vector3 free)
+    public static bool Stand(AirMap map, Vector3 aetheryte, int main, out Vector3 free)
     {
         if (!float.IsNaN(aetheryte.Y)) return map.Snap(aetheryte, AirMode.Fly, out free);
         free = default;
@@ -157,15 +148,16 @@ public static class AirLab
         var cx = (int)MathF.Floor((aetheryte.X - map.Origin.X) / map.Settings.Cell);
         var cz = (int)MathF.Floor((aetheryte.Z - map.Origin.Y) / map.Settings.Cell);
         var best = -1;
-        for (var ring = 0; ring <= 8 && best < 0; ring++)
+        for (var ring = 0; ring <= 8; ring++)
             for (var z = cz - ring; z <= cz + ring; z++)
                 for (var x = cx - ring; x <= cx + ring; x++)
                 {
                     map.Column(x, z, stretches);
                     foreach (var s in stretches)
                     {
-                        if (s.Medium != AirMedium.Air || (best >= 0 && map.Regions[s.Region].Places <= best)) continue;
-                        best = map.Regions[s.Region].Places;
+                        var weight = s.Region == main ? int.MaxValue : map.Regions[s.Region].Places;
+                        if (s.Medium != AirMedium.Air || (best >= 0 && weight <= best)) continue;
+                        best = weight;
                         free = new Vector3(map.Origin.X + (x + 0.5f) * map.Settings.Cell, s.Low, map.Origin.Y + (z + 0.5f) * map.Settings.Cell);
                     }
                 }
@@ -375,9 +367,9 @@ public sealed class AirCommand : ICommand
         long sky = stats.SkyOver.Sum(), under = stats.Under.Sum();
         Console.WriteLine($"  open sky (always free) lies over: a floor {Share(stats.SkyOver[1], sky)}, the back of an underside {Share(stats.SkyOver[2], sky)}, upright only {Share(stats.SkyOver[0], sky)}");
         Console.WriteLine($"  under the lowest solid: the back of a floor (shut) {Share(stats.Under[1], under)}, a real underside {Share(stats.Under[2], under)}, upright only {Share(stats.Under[0], under)}; of the last two shut as a rock sunk into the ground: {stats.UnderSunk:N0} columns");
-        long gaps = stats.GapsFree + stats.GapsBadFloor + stats.GapsBadCeiling + stats.GapsBadBoth;
-        Console.WriteLine($"  gaps between solids high enough to fly in: {gaps:N0}: free {Share(stats.GapsFree, gaps)}, shut by the floor (back of an underside) {Share(stats.GapsBadFloor, gaps)}, "
-            + $"by the ceiling (underside of a floor) {Share(stats.GapsBadCeiling, gaps)}, by both (inside a solid) {Share(stats.GapsBadBoth, gaps)}; too low to fly in: {stats.GapsLow:N0}");
+        long gaps = stats.GapsFree + stats.GapsRoofed + stats.GapsBadFloor;
+        Console.WriteLine($"  gaps between solids high enough to fly in: {gaps:N0}: free under a real ceiling {Share(stats.GapsFree, gaps)}, free under the underside of a floor {Share(stats.GapsRoofed, gaps)}, "
+            + $"shut because what is below is no floor {Share(stats.GapsBadFloor, gaps)}; too low to fly in: {stats.GapsLow:N0}; triangles that face up but are no floor: {stats.DeadFloorTriangles:N0}");
 
         var aetherytes = AirLab.Aetherytes(bench, info.Territory);
         var main = AirLab.MainRegion(map, AirLab.Seeds(bench, info.Territory));
@@ -437,27 +429,28 @@ public sealed class AirRenderCommand : ICommand
 {
     public string Name => "airrender";
 
-    public string Help => "airrender <territory[@STAGE]> <out.png> [--region N] [--whole] [--targets] [--path x y z x y z] [--mode fly|dive|either]\n"
+    public string Help => "airrender <territory[@STAGE]> <out.png> [--region N] [--whole] [--targets] [--crop X Z HALF] [--path x y z x y z] [--mode fly|dive|either]\n"
         + "A picture of the flight map from above, one pixel a column, north at the top: the floor of the main region\n"
         + "(the one the aetherytes lie in, or --region) in grey, lighter the higher; blue where its air lies over water\n"
         + "one can dive into; orange where only another region of air is free, dark blue where only water is; nearly\n"
         + "black where nothing is free. --targets marks aetherytes (white) and the nodes and fishing spots Provenance\n"
         + "knows: green when they can be reached by air from an aetheryte, magenta when not. --path draws a path.\n"
-        + "--whole draws the map before it is cut down to what belongs to the zone's aetherytes and targets.";
+        + "--whole draws the map before it is cut down to what belongs to the zone's aetherytes and targets.\n"
+        + "--crop X Z HALF draws only the square of that half width round a point of the zone, enlarged.";
 
     public int Run(string[] args, Bench bench)
     {
         if (args.Length < 2) throw new BenchException("airrender <territory> <out.png>");
         var (info, options, label) = AirLab.Zone(bench, args[0], args);
         var scene = bench.Load(info.Territory, options);
-        var map = AirLab.Build(bench, info.Territory, scene, args, out _, out _, out _);
+        var map = AirLab.Build(bench, info.Territory, scene, args, out _, out _);
         var aetherytes = AirLab.Aetherytes(bench, info.Territory);
         var region = (int)AirLab.Number(args, "--region", AirLab.MainRegion(map, AirLab.Seeds(bench, info.Territory)));
         var rgb = AirLab.Picture(map, region, out var width, out var height);
 
         if (args.Contains("--targets"))
         {
-            var anchor = aetherytes.Select(a => AirLab.Stand(map, a, out var free) ? free : (Vector3?)null).FirstOrDefault(a => a != null && map.RegionAt(a.Value) == region);
+            var anchor = aetherytes.Select(a => AirLab.Stand(map, a, region, out var free) ? free : (Vector3?)null).FirstOrDefault(a => a != null && map.RegionAt(a.Value) == region);
             foreach (var target in AirLab.Targets(bench, info.Territory))
             {
                 var reached = anchor != null && map.Snap(target.At, AirMode.Fly, anchor.Value, out _);
@@ -475,6 +468,26 @@ public sealed class AirRenderCommand : ICommand
             var path = map.Find(start, goal, mode);
             Console.WriteLine($"path: {path.End} {path.Reason}, {path.Points.Count} corners, {path.Length:N1} yalms");
             AirLab.Draw(rgb, width, height, map, path);
+        }
+        var cropAt = Array.IndexOf(args, "--crop");
+        if (cropAt >= 0)
+        {
+            // A stretch of the picture round a point of the zone, each column drawn several pixels wide.
+            if (cropAt + 3 >= args.Length) throw new BenchException("--crop takes x z and the half width in yalms.");
+            float midX = AirLab.Number(args, "--crop", 0), midZ = float.Parse(args[cropAt + 2], CultureInfo.InvariantCulture), half = float.Parse(args[cropAt + 3], CultureInfo.InvariantCulture);
+            var cell = map.Settings.Cell;
+            int x0 = (int)((midX - half - map.Origin.X) / cell), z0 = (int)((midZ - half - map.Origin.Y) / cell), side = Math.Max(1, (int)(2 * half / cell));
+            var zoom = Math.Max(1, 1000 / side);
+            var cut = new byte[side * zoom * side * zoom * 3];
+            for (var z = 0; z < side * zoom; z++)
+                for (var x = 0; x < side * zoom; x++)
+                {
+                    int sx = x0 + x / zoom, sz = z0 + z / zoom;
+                    if ((uint)sx >= (uint)width || (uint)sz >= (uint)height) continue;
+                    Array.Copy(rgb, (sz * width + sx) * 3, cut, (z * side * zoom + x) * 3, 3);
+                }
+            rgb = cut;
+            width = height = side * zoom;
         }
         Png.Write(args[1], width, height, rgb);
         Console.WriteLine($"{info.Territory} {label}: {width} × {height} pixels, region {region} -> {Path.GetFullPath(args[1])}");
@@ -498,7 +511,7 @@ public sealed class AirPathCommand : ICommand
         Vector3 from = AirLab.Point(args, 1), to = AirLab.Point(args, 4);
         var mode = AirLab.Mode(args);
         var scene = bench.Load(info.Territory, options);
-        var map = AirLab.Build(bench, info.Territory, scene, args, out _, out _, out _);
+        var map = AirLab.Build(bench, info.Territory, scene, args, out _, out _);
         Console.WriteLine($"{info.Territory} {label}, {mode.ToString().ToLowerInvariant()}");
 
         var hasStart = map.Snap(from, mode, out var start);
@@ -516,9 +529,19 @@ public sealed class AirPathCommand : ICommand
         {
             Console.WriteLine($"  {path.Points.Count} corners, {path.Length:N1} yalms ({Vector3.Distance(start, goal):N1} as the crow flies)");
             foreach (var p in path.Points) Console.WriteLine($"    {AirLab.Show(p.Position)} {p.Medium.ToString().ToLowerInvariant()}");
-            var proof = new AirProof(scene).Check(path.Points.Select(p => p.Position).ToList());
+            var judge = new AirProof(scene);
+            var proof = judge.Check(path.Points.Select(p => p.Position).ToList());
+            // Where the path is in the inside of the ground, for a closer look (airprobe).
+            var shown = 0;
+            for (var i = 1; i < path.Points.Count && shown < 6; i++)
+            {
+                Vector3 p = path.Points[i - 1].Position, q = path.Points[i].Position;
+                var steps = Math.Max(1, (int)MathF.Ceiling(Vector3.Distance(p, q) / 2f));
+                for (var s = 0; s <= steps && shown < 6; s++)
+                    if (judge.Under(Vector3.Lerp(p, q, (float)s / steps)) == 1 && shown++ < 6) Console.WriteLine($"    in the inside of the ground: {AirLab.Show(Vector3.Lerp(p, q, (float)s / steps))} on leg {i}");
+            }
             Console.WriteLine($"  against the triangles: {proof.Crossings} legs through something solid, nearest solid {proof.Clearance:0.00} yalms{(proof.Clearance >= 3 ? " or more" : "")}, "
-                + $"{proof.UnderGround} points under the ground, {proof.UnderFloor} under another object's floor{(proof.Crossings > 0 || proof.Clearance < 1 ? "; worst at " + AirLab.Show(proof.Worst) : "")}");
+                + $"{proof.UnderGround} points in the inside of the ground, {proof.Roofed} on a level under another{(proof.Crossings > 0 || proof.Clearance < 1 ? "; worst at " + AirLab.Show(proof.Worst) : "")}");
         }
 
         var pngAt = Array.IndexOf(args, "--png");
@@ -565,27 +588,36 @@ public sealed class AirBenchCommand : ICommand
             AirLab.Seeds(bench, info.Territory);
             GC.Collect();
             var before = GC.GetTotalMemory(true);
-            var map = AirLab.Build(bench, info.Territory, scene, args, out var stats, out var whole, out var keepMs);
-            var wholeBytes = whole.MemoryBytes;
-            var wholePlaces = whole.PlaceCount;
-            whole = null!;
+            var map = AirLab.Build(bench, info.Territory, scene, args, out var stats, out var planMs);
             var held = GC.GetTotalMemory(true) - before;
-            var buildMs = stats.TotalMs + keepMs;
+            var buildMs = stats.TotalMs + planMs;
             using var raw = new MemoryStream();
             map.Save(raw);
             using var packed = new MemoryStream();
             using (var brotli = new BrotliStream(packed, CompressionLevel.Optimal, leaveOpen: true)) brotli.Write(raw.GetBuffer(), 0, (int)raw.Length);
 
             Console.WriteLine($"{info.Territory} {label}: {scene.TriangleCount:N0} triangles");
-            Console.WriteLine($"  build {buildMs:N0} ms ({keepMs:N0} of it cutting the map down from {wholePlaces:N0} places, {AirLab.Mb(wholeBytes)}, and planning it in {map.PartCount:N0} parts); map {AirLab.Mb(Math.Max(held, map.MemoryBytes))} in memory, {AirLab.Mb(raw.Length)} saved, {AirLab.Mb(packed.Length)} after Brotli; {map.ColumnCount:N0} columns, {map.PlaceCount:N0} places, {map.Regions.Count:N0} regions; builder's peak {AirLab.Mb(stats.PeakBytes)}");
+            Console.WriteLine($"  build {buildMs:N0} ms (triangles into columns {stats.RasterMs:N0}, facing rule {stats.ClassifyMs:N0}, widening {stats.WidenMs:N0}, water and margins {stats.FinishMs:N0}, keeping {stats.Kept:N0} of {stats.Places:N0} places {stats.KeepMs:N0}, regions {stats.RegionMs:N0}, rough plan in {map.PartCount:N0} parts {planMs:N0}); map {AirLab.Mb(Math.Max(held, map.MemoryBytes))} in memory, {AirLab.Mb(raw.Length)} saved, {AirLab.Mb(packed.Length)} after Brotli; {map.ColumnCount:N0} columns, {map.PlaceCount:N0} places, {map.Regions.Count:N0} regions; builder's peak {AirLab.Mb(stats.PeakBytes)}");
 
             var aetherytes = AirLab.Aetherytes(bench, info.Territory);
             var targets = AirLab.Targets(bench, info.Territory);
             var main = AirLab.MainRegion(map, AirLab.Seeds(bench, info.Territory));
             var starts = new List<Vector3>();
             foreach (var a in aetherytes)
-                if (AirLab.Stand(map, a, out var free)) starts.Add(free);
+                if (AirLab.Stand(map, a, main, out var free)) starts.Add(free);
                 else Console.WriteLine($"  aetheryte at {AirLab.Show(a)}: nothing free within {settings.SnapReach} yalms");
+            if (starts.Count == 0 && targets.Count > 0)
+            {
+                // A zone without an aetheryte (one arrives there another way): the target nearest the middle of all targets stands in.
+                var middle = targets.Aggregate(Vector3.Zero, (sum, t) => sum + t.At) / targets.Count;
+                foreach (var t in targets.OrderBy(t => Vector3.DistanceSquared(t.At, middle)))
+                    if (map.Snap(t.At, AirMode.Fly, out var free) && map.RegionAt(free) == main)
+                    {
+                        starts.Add(free);
+                        Console.WriteLine($"  no aetheryte: paths start at the target nearest the middle of all targets, {AirLab.Show(free)}");
+                        break;
+                    }
+            }
 
             // Reach: can each target be got to by air from an aetheryte?
             var misses = new List<string>();
@@ -669,7 +701,7 @@ public sealed class AirBenchCommand : ICommand
             var times = new List<double>();
             var settled = new List<int>();
             var reasons = new Dictionary<AirReason, int>();
-            int complete = 0, crossings = 0, crossedPaths = 0, underGround = 0, underGroundPaths = 0, underFloor = 0, mapFaults = 0, close = 0, corners = 0, mostCorners = 0, direct = 0;
+            int complete = 0, crossings = 0, crossedPaths = 0, underGround = 0, underGroundPaths = 0, roofed = 0, roofedPaths = 0, mapFaults = 0, close = 0, corners = 0, mostCorners = 0, direct = 0;
             var nearest = float.PositiveInfinity;
             double detour = 0;
             string? worst = null;
@@ -703,14 +735,15 @@ public sealed class AirBenchCommand : ICommand
                 if (check.Crossings > 0) crossedPaths++;
                 underGround += check.UnderGround;
                 if (check.UnderGround > 0) underGroundPaths++;
-                underFloor += check.UnderFloor;
+                roofed += check.Roofed;
+                if (check.Roofed > 0) roofedPaths++;
                 if (check.Clearance < 1) close++;
                 if (check.Clearance < nearest || (check.Crossings > 0 && worst == null))
                 {
                     nearest = MathF.Min(nearest, check.Clearance);
                     if (check.Crossings > 0 || check.Clearance < 1) worst = $"{request.Kind} {AirLab.Show(request.From)} -> {AirLab.Show(request.To)}: {check.Crossings} crossings, nearest {check.Clearance:0.00} at {AirLab.Show(check.Worst)}";
                 }
-                if (check.UnderGround > 0 && worst == null) worst = $"{request.Kind} {AirLab.Show(request.From)} -> {AirLab.Show(request.To)}: {check.UnderGround} points under the ground";
+                if (check.UnderGround > 0 && worst == null) worst = $"{request.Kind} {AirLab.Show(request.From)} -> {AirLab.Show(request.To)}: {check.UnderGround} points in the inside of the ground";
             }
 
             if (chosen.Count == 0)
@@ -728,7 +761,7 @@ public sealed class AirBenchCommand : ICommand
             if (complete > 0)
                 Console.WriteLine($"  paths: {(double)corners / complete:0.0} corners in the mean, {mostCorners} at most; {detour / complete:0.000} times the straight distance in the mean");
             Console.WriteLine($"  safety against the triangles ({proof.SolidTriangles:N0} solid, sorted in {proofMs:N0} ms): {crossings} legs through something solid on {crossedPaths} paths; nearest any path comes to solid: {nearest:0.00} yalms{(nearest >= 3 ? " or more" : "")}, "
-                + $"{close} paths nearer than 1; points under the ground: {underGround} on {underGroundPaths} paths; under another object's floor: {underFloor}; legs the map itself calls not free: {mapFaults}");
+                + $"{close} paths nearer than 1; points in the inside of the ground: {underGround} on {underGroundPaths} paths; points on a level under another: {roofed} on {roofedPaths} paths; legs the map itself calls not free: {mapFaults}");
             if (worst != null) Console.WriteLine("    worst: " + worst);
 
             var limit = scene.TriangleCount >= 3_000_000 ? 5000 : 2000;
@@ -752,4 +785,170 @@ public sealed class AirBenchCommand : ICommand
     }
 
     private static string Verdict(bool pass, string what) => (pass ? "pass " : "FAIL ") + what;
+}
+
+/// <summary>Lists what the zone has straight above and below a point, to find out why the map is as it is there.</summary>
+public sealed class AirProbeCommand : ICommand
+{
+    public string Name => "airprobe";
+
+    public string Help => "airprobe <territory[@STAGE]> <x y z> [--conditional] [--whole]\n"
+        + "Every triangle the upright line through the point meets, from the top down: its height, where it comes\n"
+        + "from, its material and what that means, which way it faces and what it is to a flyer; then the map's free\n"
+        + "stretches in that column.";
+
+    public int Run(string[] args, Bench bench)
+    {
+        if (args.Length < 4) throw new BenchException("airprobe <territory> <x y z>");
+        var (info, options, label) = AirLab.Zone(bench, args[0], args);
+        var point = AirLab.Point(args, 1);
+        var scene = bench.Load(info.Territory, options);
+        var hits = new List<(float Y, string Text)>();
+        var touching = new List<int>();
+        scene.InstancesTouching(new Box3(new Vector3(point.X, float.NegativeInfinity, point.Z), new Vector3(point.X, float.PositiveInfinity, point.Z)), touching);
+        foreach (var index in touching)
+        {
+            var at = scene.Instances[index];
+            var mesh = scene.Meshes[at.Mesh];
+            var sheet = AirMapBuilder.IsSheet(mesh, at.Origin);
+            var triangle = 0;
+            scene.Triangles(index, (in Vector3 a, in Vector3 b, in Vector3 c, ulong material) =>
+            {
+                triangle++;
+                var d = (b.Z - c.Z) * (a.X - c.X) + (c.X - b.X) * (a.Z - c.Z);
+                if (MathF.Abs(d) < 1e-9f) return;
+                var u = ((b.Z - c.Z) * (point.X - c.X) + (c.X - b.X) * (point.Z - c.Z)) / d;
+                var v = ((c.Z - a.Z) * (point.X - c.X) + (a.X - c.X) * (point.Z - c.Z)) / d;
+                if (u < 0 || v < 0 || u + v > 1) return;
+                var y = u * a.Y + v * b.Y + (1 - u - v) * c.Y;
+                var kind = AirMapBuilder.Kind(material, at.Origin);
+                var facing = AirMapBuilder.Facing(a, b, c, material, sheet, out _);
+                hits.Add((y, $"{y,9:0.00}  {at.Origin,-9} {kind,-5} faces {facing,-4} material {material:X} ({Surfaces.Of(material, at.Origin)}) placement {index} key {at.Key:X}, mesh of {mesh.TriangleCount:N0} triangles{(sheet ? ", a sheet" : "")}, box {AirLab.Show(at.Bounds.Min)} to {AirLab.Show(at.Bounds.Max)}"));
+            });
+        }
+        Console.WriteLine($"{info.Territory} {label} at {AirLab.Show(point)}:");
+        var shown = false;
+        foreach (var hit in hits.OrderByDescending(h => h.Y))
+        {
+            if (!shown && hit.Y < point.Y)
+            {
+                Console.WriteLine($"{point.Y,9:0.00}  <- the point");
+                shown = true;
+            }
+            Console.WriteLine(hit.Text);
+        }
+        var map = AirMapBuilder.Build(scene, AirLab.Settings(args), args.Contains("--whole") ? null : AirLab.Seeds(bench, info.Territory), out var stats, new Vector2(point.X, point.Z));
+        Console.WriteLine("  the builder's spans there and round it (lowest first; between two spans what became of the gap, before widening):");
+        foreach (var line in stats.Watched) Console.WriteLine("    " + line);
+        var stretches = new List<AirInterval>();
+        map.Column((int)MathF.Floor((point.X - map.Origin.X) / map.Settings.Cell), (int)MathF.Floor((point.Z - map.Origin.Y) / map.Settings.Cell), stretches);
+        Console.WriteLine("  free in this column: " + (stretches.Count == 0 ? "nothing" : string.Join(", ", stretches.Select(s => $"{s.Low:0.0} to {s.High:0.0} ({s.Medium.ToString().ToLowerInvariant()}, region {s.Region})"))));
+        return 0;
+    }
+}
+
+/// <summary>Finds where two regions of a zone's flight map come closest, to see what keeps them apart.</summary>
+public sealed class AirGapCommand : ICommand
+{
+    public string Name => "airgap";
+
+    public string Help => "airgap <territory[@STAGE]> <region> <region> [--whole]\n"
+        + "The spots where two regions come closest to each other: in one column (one above the other) or in two\n"
+        + "columns side by side, with how far apart their free heights are there. What lies between is what keeps\n"
+        + "them apart (airprobe shows it).";
+
+    public int Run(string[] args, Bench bench)
+    {
+        if (args.Length < 3 || !int.TryParse(args[1], out var first) || !int.TryParse(args[2], out var second)) throw new BenchException("airgap <territory> <region> <region>");
+        var (info, options, label) = AirLab.Zone(bench, args[0], args);
+        var map = AirLab.Build(bench, info.Territory, bench.Load(info.Territory, options), args, out _, out _);
+        var (w, d) = map.Size;
+        var found = new List<(float Gap, string Text)>();
+        List<AirInterval> here = new(), beside = new();
+        for (var z = 0; z < d; z++)
+            for (var x = 0; x < w; x++)
+            {
+                map.Column(x, z, here);
+                if (!here.Any(s => s.Region == first)) continue;
+                var centre = map.Origin + new Vector2(x + 0.5f, z + 0.5f) * map.Settings.Cell;
+                for (var side = 0; side < 5; side++)
+                {
+                    int nx = x + (side == 1 ? 1 : side == 2 ? -1 : 0), nz = z + (side == 3 ? 1 : side == 4 ? -1 : 0);
+                    map.Column(nx, nz, beside);
+                    foreach (var a in here)
+                        foreach (var b in beside)
+                        {
+                            if (a.Region != first || b.Region != second) continue;
+                            var gap = MathF.Max(0, MathF.Max(a.Low - b.High, b.Low - a.High));
+                            found.Add((gap, $"{gap,6:0.0} yalms: region {first} is free {a.Low:0.0} to {a.High:0.0} at ({centre.X:0}, {centre.Y:0}), region {second} {b.Low:0.0} to {b.High:0.0} {(side == 0 ? "in the same column" : "in the column beside it")}"));
+                        }
+                }
+            }
+        Console.WriteLine($"{info.Territory} {label}: regions {first} and {second} come close at {found.Count:N0} spots");
+        foreach (var spot in found.OrderBy(f => f.Gap).ThenBy(f => f.Text, StringComparer.Ordinal).Take(15)) Console.WriteLine("  " + spot.Text);
+
+        // The thinnest wall between the two at one height: from every column where the first region is free
+        // somewhere between the two heights, outwards through columns where neither is, to the second region.
+        var windowAt = Array.IndexOf(args, "--between");
+        if (windowAt < 0 || windowAt + 2 >= args.Length) return 0;
+        float low = float.Parse(args[windowAt + 1], CultureInfo.InvariantCulture), high = float.Parse(args[windowAt + 2], CultureInfo.InvariantCulture);
+        var kind = new byte[w * d];
+        for (var z = 0; z < d; z++)
+            for (var x = 0; x < w; x++)
+            {
+                map.Column(x, z, here);
+                foreach (var s in here)
+                {
+                    if (s.High < low || s.Low > high) continue;
+                    if (s.Region == first) kind[z * w + x] |= 1;
+                    if (s.Region == second) kind[z * w + x] |= 2;
+                }
+            }
+        var steps = new int[w * d];
+        var from = new int[w * d];
+        Array.Fill(steps, int.MaxValue);
+        var queue = new LinkedList<int>();
+        for (var i = 0; i < kind.Length; i++)
+            if ((kind[i] & 1) != 0)
+            {
+                steps[i] = 0;
+                from[i] = -1;
+                queue.AddLast(i);
+            }
+        var end = -1;
+        while (queue.Count > 0)
+        {
+            var at = queue.First!.Value;
+            queue.RemoveFirst();
+            if ((kind[at] & 2) != 0)
+            {
+                end = at;
+                break;
+            }
+            foreach (var next in new[] { at % w > 0 ? at - 1 : -1, at % w < w - 1 ? at + 1 : -1, at >= w ? at - w : -1, at < w * (d - 1) ? at + w : -1 })
+            {
+                if (next < 0) continue;
+                var cost = steps[at] + ((kind[next] & 2) != 0 ? 0 : 1);
+                if (cost >= steps[next]) continue;
+                steps[next] = cost;
+                from[next] = at;
+                if (cost == steps[at]) queue.AddFirst(next);
+                else queue.AddLast(next);
+            }
+        }
+        if (end < 0)
+        {
+            Console.WriteLine($"  between heights {low} and {high}: no way from one to the other");
+            return 0;
+        }
+        Console.WriteLine($"  between heights {low} and {high}: the thinnest wall is {steps[end]} columns; through it:");
+        for (var at = end; at >= 0 && steps[at] >= 0; at = from[at])
+        {
+            var centre = map.Origin + new Vector2(at % w + 0.5f, at / w + 0.5f) * map.Settings.Cell;
+            map.Column(at % w, at / w, here);
+            Console.WriteLine($"    ({centre.X:0}, {centre.Y:0}): " + (here.Count == 0 ? "nothing free" : string.Join(", ", here.Select(s => $"{s.Low:0.0} to {s.High:0.0} (region {s.Region})"))));
+            if (steps[at] == 0) break;
+        }
+        return 0;
+    }
 }
