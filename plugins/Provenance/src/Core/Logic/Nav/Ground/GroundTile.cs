@@ -19,6 +19,8 @@ public enum GroundFlags : ushort
     Swim = 1 << 1,
     /// <summary>A flying mount can't set down here (kept for the flight map's landing spots; walking ignores it).</summary>
     NoLanding = 1 << 2,
+    /// <summary>A <see cref="GroundLink"/>: Detour's off-mesh connection between two points.</summary>
+    Link = 1 << 3,
 }
 
 /// <summary>Takes one polygon of a tile: its corners in order round it (seen from above) and what it is for.</summary>
@@ -33,16 +35,35 @@ public sealed class GroundTile
 {
     /// <summary>"PGT" and a format number, at the start of a saved tile.</summary>
     private const uint Magic = 0x31_54_47_50; // "PGT1"
-    private const ushort Format = 1;
+    /// <summary>2: Detour's data is preceded by its length and a checksum.</summary>
+    private const ushort Format = 2;
+    /// <summary>The header of a saved tile: magic, format, place, fingerprint, whether it holds ground.</summary>
+    private const int Head = 4 + 2 + 4 + 4 + 8 + 1;
 
-    internal GroundTile(TileCoord coord, ulong fingerprint, DtMeshData? data, int sourceTriangles, GroundPartition? partition = null)
+    internal GroundTile(TileCoord coord, ulong fingerprint, DtMeshData? data, int sourceTriangles, GroundPartition? partition = null,
+        string? problem = null, bool detailDropped = false)
     {
         Coord = coord;
         Fingerprint = fingerprint;
         Data = data;
         SourceTriangles = sourceTriangles;
         Partition = partition;
+        Problem = problem;
+        DetailDropped = detailDropped;
     }
+
+    /// <summary>
+    /// Why the tile holds nothing though there was ground to build (DotRecast failed on it every way it was tried),
+    /// for the log; null when it was built. Such a tile keeps the map going but is not worth saving: build it again
+    /// later or with other settings.
+    /// </summary>
+    public string? Problem { get; }
+
+    /// <summary>
+    /// Whether DotRecast failed on the detail mesh, so that heights inside each polygon come from its corners only.
+    /// Not saved (a loaded tile says false).
+    /// </summary>
+    public bool DetailDropped { get; }
 
     /// <summary>
     /// How the tile was cut into regions: the settings' way unless that failed on it and another had to be used.
@@ -121,11 +142,20 @@ public sealed class GroundTile
     }
 
     /// <summary>
-    /// The tile as bytes: a short header of our own (format, place, fingerprint) and Detour's tile data. The same tile
-    /// gives the same bytes on any PC. How a whole zone's tiles are kept together is the saved map's business.
+    /// The tile as bytes: a short header of our own (format, place, fingerprint), then the length of Detour's tile
+    /// data, a checksum of it and the data. The same tile gives the same bytes on any PC. How a whole zone's tiles are
+    /// kept together is the saved map's business.
     /// </summary>
     public byte[] ToBytes()
     {
+        byte[] data = Array.Empty<byte>();
+        if (Data != null)
+        {
+            using var detour = new MemoryStream();
+            using (var writer = new BinaryWriter(detour, System.Text.Encoding.UTF8, leaveOpen: true))
+                new DtMeshDataWriter().Write(writer, Data, RcByteOrder.LITTLE_ENDIAN, false);
+            data = detour.ToArray();
+        }
         using var stream = new MemoryStream();
         using (var writer = new BinaryWriter(stream, System.Text.Encoding.UTF8, leaveOpen: true))
         {
@@ -135,27 +165,50 @@ public sealed class GroundTile
             writer.Write(Coord.Z);
             writer.Write(Fingerprint);
             writer.Write(Data != null);
-            if (Data != null) new DtMeshDataWriter().Write(writer, Data, RcByteOrder.LITTLE_ENDIAN, false);
+            if (Data != null)
+            {
+                writer.Write(data.Length);
+                writer.Write(Checksum(data));
+                writer.Write(data);
+            }
         }
         return stream.ToArray();
     }
 
-    /// <summary>A tile saved by <see cref="ToBytes"/>; throws <see cref="InvalidDataException"/> on anything else.</summary>
+    private static ulong Checksum(ReadOnlySpan<byte> data)
+    {
+        var hash = Fnv.Start();
+        hash.Add(data);
+        return hash.Value;
+    }
+
+    /// <summary>
+    /// A tile saved by <see cref="ToBytes"/>; throws <see cref="InvalidDataException"/> on anything else. The length
+    /// and the checksum are checked before Detour reads the data, so a cut-off or damaged file is turned away without
+    /// Detour allocating from counts it can't trust.
+    /// </summary>
     public static GroundTile FromBytes(byte[] bytes, GroundSettings settings)
     {
-        const int head = 4 + 2 + 4 + 4 + 8 + 1;
-        if (bytes.Length < head || BinaryPrimitives.ReadUInt32LittleEndian(bytes) != Magic)
+        if (bytes.Length < Head || BinaryPrimitives.ReadUInt32LittleEndian(bytes) != Magic)
             throw new InvalidDataException("Not a saved ground tile.");
         if (BinaryPrimitives.ReadUInt16LittleEndian(bytes.AsSpan(4)) != Format)
             throw new InvalidDataException("A ground tile saved in another format.");
         var coord = new TileCoord(BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(6)), BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(10)));
         var fingerprint = BinaryPrimitives.ReadUInt64LittleEndian(bytes.AsSpan(14));
         DtMeshData? data = null;
+        if (bytes[22] > 1) throw new InvalidDataException("A damaged ground tile (its header).");
+        if (bytes[22] == 0 && bytes.Length != Head) throw new InvalidDataException("A damaged ground tile (bytes after an empty tile).");
         if (bytes[22] != 0)
         {
+            const int body = Head + 4 + 8;
+            if (bytes.Length < body) throw new InvalidDataException("A cut-off ground tile.");
+            var length = BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(Head));
+            if (length < 0 || length != bytes.Length - body) throw new InvalidDataException($"A cut-off or damaged ground tile ({bytes.Length - body} bytes of data, {length} expected).");
+            if (BinaryPrimitives.ReadUInt64LittleEndian(bytes.AsSpan(Head + 4)) != Checksum(bytes.AsSpan(body)))
+                throw new InvalidDataException("A damaged ground tile (its checksum doesn't match).");
             try
             {
-                var buffer = new RcByteBuffer(bytes[head..]);
+                var buffer = new RcByteBuffer(bytes[body..]);
                 buffer.Order(RcByteOrder.LITTLE_ENDIAN);
                 data = new DtMeshDataReader().Read(buffer, settings.VertsPerPoly);
             }

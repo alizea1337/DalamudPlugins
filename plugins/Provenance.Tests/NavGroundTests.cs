@@ -328,6 +328,50 @@ public class NavGroundTests
     }
 
     [Fact]
+    public void WalkOnlyQuestionsLeaveOutTheTopOfWater()
+    {
+        // The same pool: its top is ground of the map, but not ground to stand on or land on.
+        var scene = new ZoneScene.Builder()
+            .Floor(0, 0, 10, 16, 4).Floor(22, 0, 32, 16, 4).Floor(10, 0, 22, 4, 4).Floor(10, 12, 22, 16, 4)
+            .Floor(10, 4, 22, 12, 3.8f, Surfaces.Water)
+            .Floor(10, 4, 22, 12, 0)
+            .Build();
+        using var map = BuildAll(scene);
+
+        Assert.NotNull(map.Nearest(new Vector3(16, 4, 8), 1, 1));
+        Assert.Null(map.Nearest(new Vector3(16, 4, 8), 1, 1, walkOnly: true));
+        Assert.NotNull(map.HeightAt(16, 8, 4));
+        Assert.Null(map.HeightAt(16, 8, 4, walkOnly: true));
+        // Beside the pool the floor counts either way, and the nearest floor to a point over the water is its edge.
+        Assert.NotNull(map.HeightAt(5, 8, 4, walkOnly: true));
+        var shore = map.Nearest(new Vector3(11, 4, 8), 3, 1, walkOnly: true);
+        Assert.NotNull(shore);
+        Assert.True(shore!.Value.X <= 10.01f, $"on the floor west of the pool (or its very edge), got {shore}");
+    }
+
+    [Fact]
+    public void TheNearestPointIsAlwaysInsideTheBoxAskedAbout()
+    {
+        // Detour's own nearest-polygon question answers with the nearest point of any polygon whose bounds touch the
+        // box, even far outside it. Round blocks and gaps, every answer must lie in the box, and none where there is
+        // no ground in it.
+        var scene = Clutter();
+        using var map = BuildAll(scene);
+        var random = new Random(11);
+        var answered = 0;
+        for (var i = 0; i < 2000; i++)
+        {
+            var p = new Vector3(random.NextSingle() * 48, random.NextSingle() * 4 - 1, random.NextSingle() * 48);
+            var half = 0.1f + random.NextSingle();
+            if (map.Nearest(p, half, half) is not { } q) continue;
+            answered++;
+            Assert.True(MathF.Abs(q.X - p.X) <= half + 0.01f && MathF.Abs(q.Z - p.Z) <= half + 0.01f && MathF.Abs(q.Y - p.Y) <= half + 0.01f,
+                $"{q} is outside the box of {half} round {p}");
+        }
+        Assert.True(answered > 500, $"most points have ground near, got {answered}");
+    }
+
+    [Fact]
     public void AFingerprintFollowsOnlyWhatTouchesTheTile()
     {
         ZoneScene Scene(Vector3 rock, ulong rockMaterial, Vector3 far)

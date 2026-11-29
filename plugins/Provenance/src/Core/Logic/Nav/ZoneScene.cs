@@ -114,6 +114,19 @@ public sealed class ZoneScene
     /// <summary>Side of a cell of the lookup grid (X and Z), in yalms.</summary>
     private const float Cell = 64f;
 
+    /// <summary>
+    /// How far from the zone's origin anything counts, in yalms, along every axis. Zones reach a few thousand yalms;
+    /// a placement or triangle beyond this (or with a coordinate that is not a number) is damaged data, and taking
+    /// it in would make the zone's bounds, its lookup grid and the ground map's list of tiles endless.
+    /// </summary>
+    public const float WorldLimit = 16384f;
+
+    /// <summary>Whether a triangle lies within <see cref="WorldLimit"/> with every coordinate a number.</summary>
+    public static bool Sane(in Vector3 a, in Vector3 b, in Vector3 c) => Sane(a) && Sane(b) && Sane(c);
+
+    private static bool Sane(in Vector3 v)
+        => MathF.Abs(v.X) <= WorldLimit && MathF.Abs(v.Y) <= WorldLimit && MathF.Abs(v.Z) <= WorldLimit; // false for NaN too
+
     private readonly Dictionary<(int X, int Z), List<int>> grid = new();
 
     private ZoneScene(List<ColliderMesh> meshes, List<ColliderInstance> instances)
@@ -125,8 +138,8 @@ public sealed class ZoneScene
         for (var i = 0; i < instances.Count; i++)
         {
             var at = instances[i];
-            if (at.Bounds.IsEmpty) continue;
-            box = box.With(at.Bounds);
+            if (at.Bounds.IsEmpty || !float.IsFinite(at.Bounds.Min.X + at.Bounds.Min.Y + at.Bounds.Min.Z + at.Bounds.Max.X + at.Bounds.Max.Y + at.Bounds.Max.Z)) continue;
+            box = box.With(Limited(at.Bounds));
             triangles += meshes[at.Mesh].TriangleCount;
             var (x0, z0, x1, z1) = Cells(at.Bounds);
             for (var x = x0; x <= x1; x++)
@@ -148,7 +161,14 @@ public sealed class ZoneScene
     public long TriangleCount { get; }
 
     private static (int X0, int Z0, int X1, int Z1) Cells(in Box3 box)
-        => ((int)MathF.Floor(box.Min.X / Cell), (int)MathF.Floor(box.Min.Z / Cell), (int)MathF.Floor(box.Max.X / Cell), (int)MathF.Floor(box.Max.Z / Cell));
+    {
+        var limited = Limited(box);
+        return ((int)MathF.Floor(limited.Min.X / Cell), (int)MathF.Floor(limited.Min.Z / Cell), (int)MathF.Floor(limited.Max.X / Cell), (int)MathF.Floor(limited.Max.Z / Cell));
+    }
+
+    /// <summary>A box cut down to <see cref="WorldLimit"/>.</summary>
+    private static Box3 Limited(in Box3 box)
+        => new(Vector3.Clamp(box.Min, new Vector3(-WorldLimit), new Vector3(WorldLimit)), Vector3.Clamp(box.Max, new Vector3(-WorldLimit), new Vector3(WorldLimit)));
 
     /// <summary>The placements whose bounds touch the box, each once, in rising order (the same order every time).</summary>
     public void InstancesTouching(in Box3 box, List<int> into)

@@ -20,7 +20,7 @@ namespace Provenance.Core.Logic.Nav.Ground;
 /// </param>
 /// <param name="BrokenLength">The length of the broken edges, in yalms.</param>
 /// <param name="Gaps">The broken edges, for pictures.</param>
-public sealed record BorderCheck(int PortalEdges, int Joined, int PartlyJoined, int Unjoined, int Broken, float BrokenLength, IReadOnlyList<(Vector3 A, Vector3 B)> Gaps);
+internal sealed record BorderCheck(int PortalEdges, int Joined, int PartlyJoined, int Unjoined, int Broken, float BrokenLength, IReadOnlyList<(Vector3 A, Vector3 B)> Gaps);
 
 /// <summary>
 /// The ground map of a zone: the tiles built so far, joined into one mesh, and the questions asked of it (nearest
@@ -49,6 +49,8 @@ public sealed class GroundMap : IDisposable
     private readonly Dictionary<TileCoord, (GroundTile Tile, long Ref)> tiles = new();
     private readonly ConcurrentBag<Searcher> searchers = new();
     private readonly DtQueryDefaultFilter filter;
+    /// <summary>Walked ground only: no water tops (for landing, and the step from water onto a floor).</summary>
+    private readonly DtQueryDefaultFilter walkFilter;
 
     /// <param name="maxTiles">How many tiles the map can hold at once (Detour sets room aside for each).</param>
     public GroundMap(GroundSettings settings, int maxTiles = 1 << 14)
@@ -60,7 +62,8 @@ public sealed class GroundMap : IDisposable
         var costs = new float[DtDetour.DT_MAX_AREAS];
         Array.Fill(costs, 1f);
         costs[GroundTileBuilder.DetourWater] = settings.SwimCost;
-        filter = new DtQueryDefaultFilter((int)(GroundFlags.Walk | GroundFlags.Swim), 0, costs);
+        filter = new DtQueryDefaultFilter((int)(GroundFlags.Walk | GroundFlags.Swim | GroundFlags.Link), 0, costs);
+        walkFilter = new DtQueryDefaultFilter((int)GroundFlags.Walk, (int)GroundFlags.Swim, costs);
     }
 
     public GroundSettings Settings { get; }
@@ -148,51 +151,31 @@ public sealed class GroundMap : IDisposable
     }
 
     /// <summary>
-    /// The walkable point nearest <paramref name="point"/> within a box of the given half sizes, or null when there is
-    /// none (or the tiles there are not built).
+    /// The point of the ground map nearest <paramref name="point"/> within a box of the given half sizes, or null when
+    /// there is none (or the tiles there are not built). With <paramref name="walkOnly"/> the top of water doesn't
+    /// count: only ground a character stands on (where a mount lands, the step out of water onto a floor).
     /// </summary>
-    public Vector3? Nearest(Vector3 point, float halfXz, float halfY)
-    {
-        gate.EnterReadLock();
-        var s = Rent();
-        try { return Locate(s, point, halfXz, halfY, out _, out var at) ? at : null; }
-        finally
-        {
-            searchers.Add(s);
-            gate.ExitReadLock();
-        }
-    }
+    public Vector3? Nearest(Vector3 point, float halfXz, float halfY, bool walkOnly = false)
+        => Read(s => Locate(s, point, halfXz, halfY, out _, out var at, walkOnly) ? at : (Vector3?)null);
 
     /// <summary>
-    /// The height of the ground at (x, z) on the polygon nearest <paramref name="nearY"/>, within
-    /// <paramref name="within"/> above or below it; null where there is no walkable ground there.
+    /// The height of the ground map at (x, z) on the polygon nearest <paramref name="nearY"/>, within
+    /// <paramref name="within"/> above or below it; null where there is none. With <paramref name="walkOnly"/> the top
+    /// of water doesn't count.
     /// </summary>
-    public float? HeightAt(float x, float z, float nearY, float within = 4f)
-    {
-        gate.EnterReadLock();
-        var s = Rent();
-        try
+    public float? HeightAt(float x, float z, float nearY, float within = 4f, bool walkOnly = false)
+        => Read(s =>
         {
-            var centre = new RcVec3f(x, nearY, z);
-            var status = s.Query.FindNearestPoly(centre, new RcVec3f(0.05f, within, 0.05f), filter, out var reference, out var at, out var over);
-            return status.Succeeded() && reference != 0 && over ? at.Y : null;
-        }
-        finally
-        {
-            searchers.Add(s);
-            gate.ExitReadLock();
-        }
-    }
+            if (!Locate(s, new Vector3(x, nearY, z), 0.05f, within, out _, out var at, walkOnly)) return (float?)null;
+            return MathF.Abs(at.X - x) < 0.001f && MathF.Abs(at.Z - z) < 0.001f ? at.Y : null;
+        });
 
     /// <summary>
     /// Whether one can walk in a straight line from <paramref name="a"/> to <paramref name="b"/> without leaving the
     /// ground map (both are first put on the ground within a yalm across and a character's height up or down).
     /// </summary>
     public bool Walkable(Vector3 a, Vector3 b)
-    {
-        gate.EnterReadLock();
-        var s = Rent();
-        try
+        => Read(s =>
         {
             if (!Locate(s, a, 1f, Settings.AgentHeight, out var from, out var start)) return false;
             if (!Locate(s, b, 1f, Settings.AgentHeight, out var to, out var end)) return false;
@@ -202,24 +185,15 @@ public sealed class GroundMap : IDisposable
             if (last == to) return true;
             // The ray ignores height: make sure it ended on the same floor as b, not on one above or below it.
             return s.Query.GetPolyHeight(last, Rc(end), out var height).Succeeded() && MathF.Abs(height - end.Y) <= Settings.AgentClimb;
-        }
-        finally
-        {
-            searchers.Add(s);
-            gate.ExitReadLock();
-        }
-    }
+        });
 
     /// <summary>
     /// How many polygons can be walked to from the ground nearest <paramref name="point"/> (within a yalm across and a
     /// character's height up or down), counting up to <paramref name="limit"/>; 0 off the map. Tells a little island
     /// (the top of a crate, the closed space round a crystal) from the stretch of ground a place belongs to.
     /// </summary>
-    public int Reachable(Vector3 point, int limit = 100_000)
-    {
-        gate.EnterReadLock();
-        var s = Rent();
-        try
+    internal int Reachable(Vector3 point, int limit = 100_000)
+        => Read(s =>
         {
             if (!Locate(s, point, 1f, Settings.AgentHeight, out var start, out _)) return 0;
             var seen = new HashSet<long> { start };
@@ -239,13 +213,7 @@ public sealed class GroundMap : IDisposable
                 }
             }
             return Math.Min(seen.Count, limit);
-        }
-        finally
-        {
-            searchers.Add(s);
-            gate.ExitReadLock();
-        }
-    }
+        });
 
     /// <summary>
     /// A path on the ground from <paramref name="from"/> to <paramref name="to"/>. Both are first put on the ground:
@@ -254,16 +222,7 @@ public sealed class GroundMap : IDisposable
     /// nearest the goal, with <see cref="GroundPath.End"/> saying why.
     /// </summary>
     public GroundPath FindPath(Vector3 from, Vector3 to, float reachXz = 3f, float reachY = 5f)
-    {
-        gate.EnterReadLock();
-        var s = Rent();
-        try { return Search(s, from, to, reachXz, reachY); }
-        finally
-        {
-            searchers.Add(s);
-            gate.ExitReadLock();
-        }
-    }
+        => Read(s => Search(s, from, to, reachXz, reachY));
 
     private GroundPath Search(Searcher s, Vector3 from, Vector3 to, float reachXz, float reachY)
     {
@@ -284,23 +243,39 @@ public sealed class GroundMap : IDisposable
         var end = goal;
         if (!reached && s.Query.ClosestPointOnPoly(s.Path[count - 1], Rc(goal), out var closest, out _).Succeeded()) end = V(closest);
 
-        var corners = Corners(s, start, end, count);
+        var corners = Corners(s, start, end, count, out var links);
         var searched = s.Query.GetNodePool().GetNodeCount();
-        if (reached) return new GroundPath(PathEnd.Complete, corners, polygons: count, searched: searched);
+        if (reached) return new GroundPath(PathEnd.Complete, corners, polygons: count, searched: searched, links: links);
         var needed = MissingFromSearch(s, goal);
-        return new GroundPath(needed.Count > 0 ? PathEnd.NeedsTiles : PathEnd.Unreachable, corners, needed, count, searched);
+        return new GroundPath(needed.Count > 0 ? PathEnd.NeedsTiles : PathEnd.Unreachable, corners, needed, count, searched, links);
     }
 
-    /// <summary>The corridor pulled tight into corners, each set on the true height of the ground (the detail mesh).</summary>
-    private List<Vector3> Corners(Searcher s, Vector3 start, Vector3 end, int count)
+    /// <summary>
+    /// The corridor pulled tight into corners, each set on the true height of the ground (the detail mesh), and the
+    /// corners where a link starts.
+    /// </summary>
+    private List<Vector3> Corners(Searcher s, Vector3 start, Vector3 end, int count, out List<(int Corner, uint Link)>? links)
     {
         var corners = new List<Vector3>();
+        links = null;
         var status = s.Query.FindStraightPath(Rc(start), Rc(end), s.Path, count, s.Straight, out var n, MaxCorners, DtStraightPathOptions.DT_STRAIGHTPATH_AREA_CROSSINGS);
         if (status.Failed()) return corners;
         for (var i = 0; i < n; i++)
         {
             var corner = s.Straight[i];
             var at = V(corner.pos);
+            if ((corner.flags & DtStraightPathFlags.DT_STRAIGHTPATH_OFFMESH_CONNECTION) != 0 && corner.refs != 0
+                && mesh.GetTileAndPolyByRef(corner.refs, out var tile, out _).Succeeded())
+            {
+                var index = DtDetour.DecodePolyIdPoly(corner.refs) - tile.data.header.offMeshBase;
+                if (index >= 0 && index < tile.data.offMeshCons.Length)
+                {
+                    links ??= new List<(int, uint)>();
+                    links.Add((corners.Count, (uint)tile.data.offMeshCons[index].userId));
+                }
+                corners.Add(at);
+                continue;
+            }
             var on = corner.refs != 0 ? corner.refs : s.Path[count - 1];
             if (s.Query.GetPolyHeight(on, corner.pos, out var height).Succeeded()) at.Y = height;
             corners.Add(at);
@@ -352,30 +327,50 @@ public sealed class GroundMap : IDisposable
         return list;
     }
 
-    private bool Locate(Searcher s, Vector3 point, float halfXz, float halfY, out long reference, out Vector3 at)
+    /// <summary>
+    /// The nearest point of the map inside the box round <paramref name="point"/>. Detour's own nearest-polygon query
+    /// gives the nearest point of any polygon whose bounds touch the box, which may lie well outside it; here every
+    /// polygon the box touches is tried and only points inside the box count.
+    /// </summary>
+    private bool Locate(Searcher s, Vector3 point, float halfXz, float halfY, out long reference, out Vector3 at, bool walkOnly = false)
     {
-        var status = s.Query.FindNearestPoly(Rc(point), new RcVec3f(halfXz, halfY, halfXz), filter, out reference, out var found, out _);
-        at = V(found);
-        return status.Succeeded() && reference != 0;
+        var collect = new DtCollectPolysQuery(s.Box, s.Box.Length);
+        var centre = Rc(point);
+        s.Query.QueryPolygons(centre, new RcVec3f(halfXz, halfY, halfXz), walkOnly ? walkFilter : filter, ref collect);
+        reference = 0;
+        at = default;
+        var best = float.PositiveInfinity;
+        const float slack = 1e-3f;
+        for (var i = 0; i < collect.NumCollected(); i++)
+        {
+            if (s.Query.ClosestPointOnPoly(s.Box[i], centre, out var near, out _).Failed()) continue;
+            var p = V(near);
+            if (MathF.Abs(p.X - point.X) > halfXz + slack || MathF.Abs(p.Z - point.Z) > halfXz + slack || MathF.Abs(p.Y - point.Y) > halfY + slack) continue;
+            var d = Vector3.DistanceSquared(p, point);
+            if (d >= best) continue;
+            best = d;
+            reference = s.Box[i];
+            at = p;
+        }
+        return reference != 0;
     }
 
     /// <summary>
     /// Goes over every border edge between built tiles and says how much of it is joined: Recast builds each tile on
     /// its own, and where the two sides disagree (a patch too small to keep on one side, heights a step apart) the
-    /// map has a gap along the border. An edge not wholly joined counts as broken when the neighbour has walkable
-    /// ground half a yalm across from its middle at about the same height.
+    /// map has a gap along the border. An edge not wholly joined is walked a cell at a time, and a stretch counts as a
+    /// gap where the point just across the border lies on a polygon of the neighbour at the edge's height (within a
+    /// step): there a path could cross and can't. An edge on the border with no ground across it (a floor that ends
+    /// at a drop or a wall just past the line) is unjoined but not broken.
     /// </summary>
-    public BorderCheck CheckBorders()
-    {
-        gate.EnterReadLock();
-        var s = Rent();
-        try
+    internal BorderCheck CheckBorders()
+        => Read(s =>
         {
             int portals = 0, joined = 0, partly = 0, unjoined = 0, broken = 0;
             var brokenLength = 0f;
             var gaps = new List<(Vector3, Vector3)>();
             Span<bool> covered = stackalloc bool[256];
-            var reach = new RcVec3f(0.4f, Settings.AgentClimb + Settings.CellHeight * 2, 0.4f);
+            var reach = new RcVec3f(Settings.CellSize * 0.25f, Settings.AgentClimb + Settings.CellHeight, Settings.CellSize * 0.25f);
             foreach (var (coord, (tile, reference)) in tiles)
             {
                 if (reference == 0) continue;
@@ -411,28 +406,40 @@ public sealed class GroundMap : IDisposable
                         }
                         if (any) partly++;
                         else unjoined++;
-                        // Every stretch of the edge with no link, tried in its middle for ground just across.
+                        // Every stretch of the edge with no link, walked in steps of a cell: where the neighbour has
+                        // walkable ground right across the border (the point a little over the line lies on one of
+                        // its polygons, at this edge's height within a step), a path could cross there and can't.
                         var a = Corner(data, poly.verts[j]);
                         var bEnd = Corner(data, poly.verts[(j + 1) % poly.vertCount]);
+                        var edgeLength = Vector3.Distance(a, bEnd);
+                        var steps = Math.Max(1, (int)MathF.Ceiling(edgeLength / Settings.CellSize));
+                        var outward = new Vector3(SideX[side], 0, SideZ[side]) * (Settings.CellSize * 0.75f);
                         var edgeBroken = false;
-                        for (var start = 0; start < 256;)
+                        Vector3? gapFrom = null, gapTo = null;
+                        for (var k = 0; k <= steps; k++)
                         {
-                            if (covered[start]) { start++; continue; }
-                            var end = start;
-                            while (end < 256 && !covered[end]) end++;
-                            var from = Vector3.Lerp(a, bEnd, start / 255f);
-                            var to = Vector3.Lerp(a, bEnd, (end - 1) / 255f);
-                            var length = Vector3.Distance(from, to);
-                            start = end;
-                            if (length < 0.3f) continue;
-                            var across = (from + to) / 2 + new Vector3(SideX[side], 0, SideZ[side]) * 0.5f;
-                            if (s.Query.FindNearestPoly(Rc(across), reach, filter, out var found, out _, out _).Succeeded() && found != 0
-                                && mesh.GetTileAndPolyByRef(found, out var foundTile, out _).Succeeded()
-                                && foundTile.data.header.x == next.X && foundTile.data.header.y == next.Z)
+                            var t = (k + 0.5f) / (steps + 1);
+                            var hit = false;
+                            if (!covered[(int)(t * 255)])
                             {
+                                var point = Vector3.Lerp(a, bEnd, t);
+                                hit = s.Query.FindNearestPoly(Rc(point + outward), reach, filter, out var found, out var near, out var over).Succeeded()
+                                      && found != 0 && over && MathF.Abs(near.Y - point.Y) <= reach.Y
+                                      && mesh.GetTileAndPolyByRef(found, out var foundTile, out _).Succeeded()
+                                      && foundTile.data.header.x == next.X && foundTile.data.header.y == next.Z;
+                                if (hit)
+                                {
+                                    gapFrom ??= point;
+                                    gapTo = point;
+                                }
+                            }
+                            if ((!hit || k == steps) && gapFrom != null)
+                            {
+                                var length = Vector3.Distance(gapFrom.Value, gapTo!.Value) + edgeLength / (steps + 1);
                                 edgeBroken = true;
                                 brokenLength += length;
-                                gaps.Add((from, to));
+                                gaps.Add((gapFrom.Value, gapTo.Value));
+                                gapFrom = gapTo = null;
                             }
                         }
                         if (edgeBroken) broken++;
@@ -440,17 +447,25 @@ public sealed class GroundMap : IDisposable
                 }
             }
             return new BorderCheck(portals, joined, partly, unjoined, broken, brokenLength, gaps);
-        }
-        finally
-        {
-            searchers.Add(s);
-            gate.ExitReadLock();
-        }
-    }
+        });
 
     private static Vector3 Corner(DtMeshData data, int index) => new(data.verts[index * 3], data.verts[index * 3 + 1], data.verts[index * 3 + 2]);
 
-    private Searcher Rent() => searchers.TryTake(out var s) ? s : new Searcher(mesh);
+    /// <summary>
+    /// Asks a question of the map under the shared lock, with a Detour query object of its own that goes back to the
+    /// pool when the question is answered (or throws).
+    /// </summary>
+    private T Read<T>(Func<Searcher, T> question)
+    {
+        gate.EnterReadLock();
+        try
+        {
+            var s = searchers.TryTake(out var pooled) ? pooled : new Searcher(mesh);
+            try { return question(s); }
+            finally { searchers.Add(s); }
+        }
+        finally { gate.ExitReadLock(); }
+    }
 
     private static RcVec3f Rc(Vector3 v) => new(v.X, v.Y, v.Z);
     private static Vector3 V(RcVec3f v) => new(v.X, v.Y, v.Z);
@@ -464,5 +479,6 @@ public sealed class GroundMap : IDisposable
         public readonly long[] Path = new long[MaxPathPolygons];
         public readonly DtStraightPath[] Straight = new DtStraightPath[MaxCorners];
         public readonly long[] Ray = new long[MaxRayPolygons];
+        public readonly long[] Box = new long[256];
     }
 }

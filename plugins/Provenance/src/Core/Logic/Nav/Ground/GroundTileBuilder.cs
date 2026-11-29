@@ -47,10 +47,13 @@ public sealed class GroundTileBuilder
     /// <summary>Detour's area numbers, which the search prices by.</summary>
     internal const int DetourGround = 1;
     internal const int DetourWater = 2;
+    internal const int DetourLink = 3;
 
     private readonly RcContext context = new();
     private readonly List<int> placements = new();
     private readonly TriangleSink collect;
+    private readonly SpanGrid grid = new();
+    private readonly ColumnExtent extent = new();
     private float[] verts = new float[3 * 3 * 4096];
     private int[] areas = new int[4096];
     private int triangles;
@@ -81,7 +84,8 @@ public sealed class GroundTileBuilder
     /// <summary>
     /// The tiles that can hold walkable ground: those under at least one triangle that faces up gently enough or is
     /// the top of water, in rising order (Z, then X). A zone's bounds are often far larger than where anyone walks
-    /// (a few rocks a long way out); only these tiles are worth building.
+    /// (a few rocks a long way out); only these tiles are worth building. Triangles with a coordinate that is not a
+    /// number or lies beyond <see cref="ZoneScene.WorldLimit"/> are left out (see <see cref="ZoneScene.Sane"/>).
     /// </summary>
     public static List<TileCoord> TilesToBuild(ZoneScene scene, GroundSettings settings)
     {
@@ -93,6 +97,7 @@ public sealed class GroundTileBuilder
             var at = scene.Instances[i].Origin;
             scene.Triangles(i, (in Vector3 a, in Vector3 b, in Vector3 c, ulong material) =>
             {
+                if (!ZoneScene.Sane(a, b, c)) return;
                 var area = AreaOf(a, b, c, material, at, slope);
                 if (area == Skip || area == AreaObstacle) return;
                 // A triangle that ends right on a tile's edge covers nothing of the tile beyond it.
@@ -133,6 +138,7 @@ public sealed class GroundTileBuilder
 
     private void Collect(in Vector3 a, in Vector3 b, in Vector3 c, ulong material)
     {
+        if (!ZoneScene.Sane(a, b, c)) return;
         if (MathF.Max(a.X, MathF.Max(b.X, c.X)) < boxMinX || MathF.Min(a.X, MathF.Min(b.X, c.X)) > boxMaxX
             || MathF.Max(a.Z, MathF.Max(b.Z, c.Z)) < boxMinZ || MathF.Min(a.Z, MathF.Min(b.Z, c.Z)) > boxMaxZ) return;
         var area = AreaOf(a, b, c, material, origin, Settings.WalkableSlopeCos);
@@ -151,14 +157,14 @@ public sealed class GroundTileBuilder
         highest = MathF.Max(highest, MathF.Max(a.Y, MathF.Max(b.Y, c.Y)));
     }
 
-    /// <summary>Builds one tile of the zone. The same scene, tile and settings always give the same tile, byte for byte.</summary>
-    public GroundTile Build(ZoneScene scene, TileCoord tile)
+    /// <summary>
+    /// Collects the triangles that shape a tile (those of the placements touching it and its border, inside its
+    /// square with the border) with their areas into <see cref="Verts"/> and <see cref="Areas"/>; returns how many.
+    /// </summary>
+    internal int Gather(ZoneScene scene, TileCoord tile)
     {
-        var s = Settings;
-        var box = SourceBox(scene, tile, s);
+        var box = SourceBox(scene, tile, Settings);
         scene.InstancesTouching(box, placements);
-        var fingerprint = TileFingerprint.Of(scene, placements, tile, s);
-
         (boxMinX, boxMinZ, boxMaxX, boxMaxZ) = (box.Min.X, box.Min.Z, box.Max.X, box.Max.Z);
         lowest = float.PositiveInfinity;
         highest = float.NegativeInfinity;
@@ -168,37 +174,72 @@ public sealed class GroundTileBuilder
             origin = scene.Instances[i].Origin;
             scene.Triangles(i, collect);
         }
-        var found = triangles;
+        return triangles;
+    }
+
+    /// <summary>The corners of the triangles <see cref="Gather"/> collected, nine numbers each.</summary>
+    internal float[] Verts => verts;
+    /// <summary>Recast's area for each triangle <see cref="Gather"/> collected.</summary>
+    internal int[] Areas => areas;
+    /// <summary>The grid this builder cuts triangles into (for the bench's comparison with Recast's own).</summary>
+    internal SpanGrid Grid => grid;
+
+    /// <summary>
+    /// Sets the grid over a tile and its border, for the triangles last gathered. Its cells and heights are whole
+    /// cells from the world's origin (see <see cref="SpanGrid"/>), so two tiles agree on every cell they share; its
+    /// bottom lies a yalm under the lowest triangle.
+    /// </summary>
+    internal void ResetGrid(TileCoord tile)
+    {
+        var s = Settings;
+        var border = s.BorderCells;
+        var cells = s.TileCells + border * 2;
+        var baseY = (int)Math.Floor((lowest - 1.0) * (1f / s.CellHeight));
+        grid.Reset(cells, cells, tile.X * s.TileCells - border, tile.Z * s.TileCells - border, baseY, s.CellSize, s.CellHeight);
+    }
+
+    /// <summary>The top of the triangles last gathered.</summary>
+    internal float Highest => highest;
+
+    /// <summary>
+    /// Builds one tile of the zone, carrying those of <paramref name="links"/> that start in it and end no further than
+    /// its neighbours (<see cref="GroundLink.CarriedBy"/>). The same scene, tile, links and settings always give the
+    /// same tile, byte for byte.
+    /// </summary>
+    public GroundTile Build(ZoneScene scene, TileCoord tile, IReadOnlyList<GroundLink>? links = null)
+    {
+        var s = Settings;
+        var found = Gather(scene, tile);
+        var carried = GroundLink.Carried(links, tile, s);
+        var fingerprint = TileFingerprint.Of(scene, placements, tile, s, carried);
         if (found == 0) return new GroundTile(tile, fingerprint, null, 0);
 
         // 1. The height field: every triangle as solid columns of cells, the walkable ones marked by their area.
         var border = s.BorderCells;
-        var cells = s.TileCells + border * 2;
-        // The bottom of the height field sits on a whole number of cell heights, the same grid for every tile, so that
-        // two tiles round a surface to the same cell where they meet.
-        var bottom = MathF.Floor((lowest - 1) / s.CellHeight) * s.CellHeight;
-        var bmin = new RcVec3f(box.Min.X, bottom, box.Min.Z);
-        var bmax = new RcVec3f(box.Max.X, highest + 1, box.Max.Z);
-        var solid = new RcHeightfield(cells, cells, bmin, bmax, s.CellSize, s.CellHeight, border);
-        RcRasterizations.RasterizeTriangles(context, verts, areas, found, solid, s.WalkableClimbCells);
-        FillSolids(scene, solid);
-        DropGroundUnderWater(solid);
+        ResetGrid(tile);
+        grid.Rasterize(verts, areas, found, s.WalkableClimbCells);
+        FillSolids(scene);
+        DropGroundUnderWater();
 
         // 2. What a character can't stand on: under low overhangs, on narrow ledges, too close under a roof.
-        RcFilters.FilterLowHangingWalkableObstacles(context, s.WalkableClimbCells, solid);
-        RcFilters.FilterLedgeSpans(context, s.WalkableHeightCells, s.WalkableClimbCells, solid);
-        RcFilters.FilterWalkableLowHeightSpans(context, s.WalkableHeightCells, solid);
+        grid.FilterLowHangingObstacles(s.WalkableClimbCells, AreaObstacle);
+        grid.FilterLedges(s.WalkableHeightCells, s.WalkableClimbCells, AreaObstacle);
+        grid.FilterLowHeight(s.WalkableHeightCells, AreaObstacle);
 
         // 3. The open space above each walkable cell, kept clear of walls by the character's width, cut into regions.
-        var compact = RcCompacts.BuildCompactHeightfield(context, s.WalkableHeightCells, s.WalkableClimbCells, solid);
+        RcCompactHeightfield compact;
+        try { compact = grid.ToCompact(s.WalkableHeightCells, s.WalkableClimbCells, border, highest + 1, AreaObstacle); }
+        catch (InvalidOperationException e) { return new GroundTile(tile, fingerprint, null, found, null, e.Message); }
         RcAreas.ErodeWalkableArea(context, s.WalkableRadiusCells, compact);
         // 4. Outlines, polygons, and the detail mesh that gives the true height on each polygon. DotRecast throws where
         // Recast itself only warns and drops the outline (a region whose outline folds over itself, a polygon it
         // can't cut into triangles); the tile is then cut into regions the next way (watershed, layers, monotone),
-        // so a rare odd spot costs a slower build of one tile, never the tile.
+        // so a rare odd spot costs a slower build of one tile. Should all three fail, the tile comes back empty with
+        // the reason (the caller logs it): one tile is lost, never the zone's build.
         RcPolyMesh? mesh = null;
         RcPolyMeshDetail? detail = null;
         var partition = s.Partition;
+        detailDropped = false;
         for (var attempt = 0; ; attempt++)
         {
             try
@@ -206,8 +247,9 @@ public sealed class GroundTileBuilder
                 (mesh, detail) = Polygons(compact, partition);
                 break;
             }
-            catch (Exception) when (attempt < 2)
+            catch (Exception e)
             {
+                if (attempt == 2) return new GroundTile(tile, fingerprint, null, found, partition, $"no way of cutting it into regions worked ({e.GetType().Name}: {e.Message})");
                 partition = partition switch
                 {
                     GroundPartition.Watershed => GroundPartition.Layers,
@@ -237,15 +279,37 @@ public sealed class GroundTileBuilder
             walkableHeight = s.AgentHeight, walkableRadius = s.AgentRadius, walkableClimb = s.AgentClimb,
             cs = s.CellSize, ch = s.CellHeight, buildBvTree = true,
         };
-        var data = DtNavMeshBuilder.CreateNavMeshData(create)
-                   ?? throw new InvalidOperationException($"Tile {tile} has too many corners for one Detour tile ({mesh.nverts}); use smaller tiles.");
-        return new GroundTile(tile, fingerprint, data, found, partition);
+        if (carried.Count > 0)
+        {
+            create.offMeshConCount = carried.Count;
+            create.offMeshConVerts = new float[carried.Count * 6];
+            create.offMeshConRad = new float[carried.Count];
+            create.offMeshConDir = new int[carried.Count];
+            create.offMeshConAreas = new int[carried.Count];
+            create.offMeshConFlags = new int[carried.Count];
+            create.offMeshConUserID = new int[carried.Count];
+            for (var i = 0; i < carried.Count; i++)
+            {
+                var link = carried[i];
+                create.offMeshConVerts[i * 6] = link.From.X; create.offMeshConVerts[i * 6 + 1] = link.From.Y; create.offMeshConVerts[i * 6 + 2] = link.From.Z;
+                create.offMeshConVerts[i * 6 + 3] = link.To.X; create.offMeshConVerts[i * 6 + 4] = link.To.Y; create.offMeshConVerts[i * 6 + 5] = link.To.Z;
+                create.offMeshConRad[i] = GroundLink.Reach;
+                create.offMeshConDir[i] = link.BothWays ? DtDetour.DT_OFFMESH_CON_BIDIR : 0;
+                create.offMeshConAreas[i] = DetourLink;
+                create.offMeshConFlags[i] = (int)GroundFlags.Link;
+                create.offMeshConUserID[i] = (int)link.Id;
+            }
+        }
+        var data = DtNavMeshBuilder.CreateNavMeshData(create);
+        if (data == null) return new GroundTile(tile, fingerprint, null, found, partition, $"too many corners for one Detour tile ({mesh.nverts})");
+        return new GroundTile(tile, fingerprint, data, found, partition, detailDropped: detailDropped);
     }
 
     /// <summary>Cuts the open space into regions one way, and makes the polygons and their detail meshes from them.</summary>
     private (RcPolyMesh Mesh, RcPolyMeshDetail? Detail) Polygons(RcCompactHeightfield compact, GroundPartition partition)
     {
         var s = Settings;
+        if (FailPartition?.Invoke(partition) == true) throw new InvalidOperationException($"made to fail on {partition}");
         switch (partition)
         {
             case GroundPartition.Monotone:
@@ -265,6 +329,7 @@ public sealed class GroundTileBuilder
         var sampleDistance = s.DetailSampleDistance * s.CellSize;
         try
         {
+            if (FailDetail) throw new InvalidOperationException("made to fail");
             return (mesh, RcMeshDetails.BuildPolyMeshDetail(context, mesh, compact, sampleDistance < 0.9f ? 0 : sampleDistance, s.CellHeight * s.DetailMaxError));
         }
         catch (Exception)
@@ -272,23 +337,28 @@ public sealed class GroundTileBuilder
             // DotRecast's detail mesh can fail on an odd polygon (an index out of range in its hull triangulation).
             // Detour then cuts each polygon into triangles by its corners: heights inside the polygon are less true,
             // but the tile and its paths stay.
-            DetailDropped++;
+            detailDropped = true;
             return (mesh, null);
         }
     }
 
-    /// <summary>How many tiles this builder has made without a detail mesh because DotRecast failed on it.</summary>
-    public int DetailDropped { get; private set; }
+    private bool detailDropped;
+
+    /// <summary>For tests: makes cutting into regions fail for the partitions it says yes to, as DotRecast sometimes does.</summary>
+    internal Func<GroundPartition, bool>? FailPartition { get; set; }
+    /// <summary>For tests: makes the detail mesh fail, as DotRecast sometimes does.</summary>
+    internal bool FailDetail { get; set; }
 
     /// <summary>
     /// Fills the simple shapes (boxes, cylinders, balls) through and through. Recast sees only surfaces, so a closed
     /// shape is a hollow shell to it, and any floor running through the inside becomes a little walkable island no
     /// one can get to (the plaza floor inside the tall box round an aetheryte's crystal, say). These shapes are
-    /// convex, so each column through one is solid from its bottom to its top; their top stays walkable where it
-    /// faces up gently enough, since the top's own span merges with the fill. Meshes of other shapes are left
-    /// hollow: whether a mesh is closed can't be told cheaply, and an open one filled would swallow the floor under it.
+    /// convex, so each column through one is solid from the lowest to the highest cell its own surface reaches there;
+    /// their top stays walkable where it faces up gently enough, since the top's own span merges with the fill. Meshes
+    /// of other shapes are left hollow: whether a mesh is closed can't be told cheaply, and an open one filled would
+    /// swallow the floor under it.
     /// </summary>
-    private void FillSolids(ZoneScene scene, RcHeightfield solid)
+    internal void FillSolids(ZoneScene scene)
     {
         foreach (var i in placements)
         {
@@ -298,32 +368,40 @@ public sealed class GroundTileBuilder
             var material = at.Material(mesh.Materials.Length > 0 ? mesh.Materials[0] : 0);
             var area = AreaOf(Vector3.Zero, Vector3.UnitZ, Vector3.UnitX, material, at.Origin, Settings.WalkableSlopeCos);
             if (area is Skip or AreaWater or AreaWaterNoLanding) continue;
-            var corners = new float[mesh.Vertices.Length * 3];
-            for (var v = 0; v < mesh.Vertices.Length; v++)
+            extent.Reset(grid.Width, grid.Height);
+            var indices = mesh.Indices;
+            for (var t = 0; t + 2 < indices.Length; t += 3)
             {
-                var p = Vector3.Transform(mesh.Vertices[v], at.World);
-                corners[v * 3] = p.X;
-                corners[v * 3 + 1] = p.Y;
-                corners[v * 3 + 2] = p.Z;
+                var a = Vector3.Transform(mesh.Vertices[indices[t]], at.World);
+                var b = Vector3.Transform(mesh.Vertices[indices[t + 1]], at.World);
+                var c = Vector3.Transform(mesh.Vertices[indices[t + 2]], at.World);
+                grid.Triangle(a.X, a.Y, a.Z, b.X, b.Y, b.Z, c.X, c.Y, c.Z, AreaObstacle, 0, extent);
             }
-            RcFilledVolumeRasterization.RasterizeConvex(solid, corners, mesh.Indices, AreaObstacle, Settings.WalkableClimbCells, context);
+            foreach (var (x, z, low, high) in extent.Columns()) grid.Add(x, z, low, high, AreaObstacle, Settings.WalkableClimbCells);
         }
     }
 
     /// <summary>
-    /// Ground further under a water surface than a step is not walked: a character there swims at the top. Water
-    /// within a step of the bottom has already merged into the bottom's span (and ground won the merge: wading).
+    /// The bottom right under a water surface, more than a step below it, is not walked: a character there swims at
+    /// the top. Only the span directly under the water is dropped; anything below that bottom is shut off from the
+    /// water by it (a cellar or a tunnel under a lake) and stays. Water within a step of the bottom has already merged
+    /// into the bottom's span (and ground won the merge: wading). That the bottom of water deeper than a step is out
+    /// of reach on foot is an assumption, to check in game (could a character wade in water up to the chest?).
     /// </summary>
-    private static void DropGroundUnderWater(RcHeightfield solid)
+    private void DropGroundUnderWater()
     {
-        var columns = solid.spans;
-        for (var i = 0; i < columns.Length; i++)
-        {
-            RcSpan? topWater = null;
-            for (var span = columns[i]; span != null; span = span.next)
-                if (span.area is AreaWater or AreaWaterNoLanding) topWater = span;
-            if (topWater == null) continue;
-            for (var span = columns[i]; span != topWater; span = span!.next) span!.area = AreaObstacle;
-        }
+        var step = Settings.WalkableClimbCells;
+        for (var z = 0; z < grid.Height; z++)
+            for (var x = 0; x < grid.Width; x++)
+            {
+                var below = -1;
+                for (var span = grid.First(x, z); span != -1; span = grid.Next(span))
+                {
+                    if (below != -1 && grid.Area(span) is AreaWater or AreaWaterNoLanding
+                        && grid.Area(below) is not (AreaWater or AreaWaterNoLanding) && grid.Max(span) - grid.Max(below) > step)
+                        grid.SetArea(below, AreaObstacle);
+                    below = span;
+                }
+            }
     }
 }

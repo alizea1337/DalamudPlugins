@@ -210,6 +210,24 @@ which items, Teamcraft's `libs/data/src/lib/json/reduction.json` as it is. All f
 clicking game windows (recipe log, repair, confirmations, a quest's hand-over and reward), and for typing an
 allied society quest's /say phrase or emote into the chat box (`Chat`).
 
+## DotRecast (ground map)
+
+<https://github.com/ikpil/DotRecast>, the NuGet packages `DotRecast.Recast` and `DotRecast.Detour` 2026.3.1,
+zlib License. Copyright (c) 2009-2010 Mikko Mononen (Recast and Detour), (c) 2015-2019 Piotr Piastucki
+(recast4j), (c) 2023-2024 Choi Ikpil (DotRecast). Used to build the walkable polygons of the ground map and to
+search them (`src/Core/Logic/Nav/Ground`).
+
+Adapted files, from the DotRecast repository at commit 6fce4ac (altered from the original, as the zlib License
+asks to mark):
+
+- `src/Core/Logic/Nav/Ground/SpanGrid.cs`: cutting triangles into the solid columns of a tile, from
+  `DotRecast.Recast/RcRasterizations.cs` (`RasterizeTri`, `DividePoly`, `AddSpan`); the three span filters, from
+  `RcFilters.cs` (`FilterLowHangingWalkableObstacles`, `FilterLedgeSpans`, `FilterWalkableLowHeightSpans`); and the
+  compact height field, from `RcCompacts.cs` (`BuildCompactHeightfield`). Changed to cut on one grid for the whole
+  world in double precision (so that neighbouring tiles agree about every cell they share), to cut a triangle off
+  at the grid's first row and column, to keep the spans in one pooled array instead of an object each, and to fill
+  Recast's compact height field without an object per span.
+
 ## Nunito
 
 <https://github.com/googlefonts/nunito>, SIL Open Font License 1.1 (`Resources/Fonts/LICENSE-Nunito.txt`).

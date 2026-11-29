@@ -31,13 +31,13 @@ public sealed class GroundCommand : ICommand
         var threads = GroundBench.Threads(args);
         var both = !args.Contains("--threads");
         Console.WriteLine($"{Environment.ProcessorCount} logical cores; builds on 1 and {threads} threads");
-        Console.WriteLine("zone\ttile\ttiles\tempty\tpolys\tmedian ms\tp90 ms\tworst ms\t1 thread s\tN threads s\tpeak 1\tpeak N\traw\tbrotli\tborder edges\tunjoined\tpartly\tbroken\tbroken yalms\tother partition");
+        Console.WriteLine("zone\ttile\ttiles\tempty\tpolys\tmedian ms\tp90 ms\tworst ms\t1 thread s\tN threads s\tpeak 1\tpeak N\traw\tbrotli\tborder edges\tunjoined\tpartly\tgaps\tgap yalms\tgaps >= 0.5\tlongest gap\tother partition\talloc MB/tile median\talloc MB/tile p90");
         foreach (var zone in GroundBench.Zones(bench, args[0]))
         {
             var scene = GroundBench.Load(bench, zone, args);
             foreach (var size in sizes)
             {
-                var settings = GroundBench.Settings(args) with { TileCells = (int)MathF.Round(size / GroundSettings.Game.CellSize) };
+                var settings = GroundBench.Settings(args).WithTileSize(size);
                 GroundBench.ZoneBuild? single = null;
                 if (both)
                 {
@@ -47,6 +47,7 @@ public sealed class GroundCommand : ICommand
                 var many = GroundBench.BuildZone(scene, settings, threads);
                 var timed = single ?? many;
                 var sorted = timed.TileMs.OrderBy(x => x).ToList();
+                var alloc = timed.AllocBytes.Select(b => b / 1048576.0).OrderBy(x => x).ToList();
                 long raw = 0;
                 using var all = new MemoryStream();
                 foreach (var tile in many.Tiles)
@@ -63,13 +64,18 @@ public sealed class GroundCommand : ICommand
                     single != null ? $"{single.Wall.TotalSeconds:0.00}" : "-", $"{many.Wall.TotalSeconds:0.00}",
                     single != null ? GroundBench.Mb(single.PeakBytes) : "-", GroundBench.Mb(many.PeakBytes),
                     GroundBench.Mb(raw), GroundBench.Mb(packed),
-                    borders.PortalEdges, borders.Unjoined, borders.PartlyJoined, borders.Broken, $"{borders.BrokenLength:0.0}",
-                    many.Tiles.Count(t => t.Partition != null && t.Partition != settings.Partition)));
+                    borders.PortalEdges, borders.Unjoined, borders.PartlyJoined, borders.Gaps.Count, $"{borders.BrokenLength:0.0}",
+                    borders.Gaps.Count(g => GapLength(settings, g) >= 0.5f), $"{(borders.Gaps.Count == 0 ? 0 : borders.Gaps.Max(g => GapLength(settings, g))):0.0}",
+                    many.Tiles.Count(t => t.Partition != null && t.Partition != settings.Partition),
+                    $"{GroundBench.Percentile(alloc, 0.5):0.0}", $"{GroundBench.Percentile(alloc, 0.9):0.0}"));
                 many.Map.Dispose();
             }
         }
         return 0;
     }
+
+    /// <summary>A gap's length: from the first to the last point found across it, plus the cell each stands for.</summary>
+    internal static float GapLength(GroundSettings settings, (Vector3 A, Vector3 B) gap) => Vector3.Distance(gap.A, gap.B) + settings.CellSize;
 
     public static long Brotli(byte[] data)
     {
@@ -520,7 +526,7 @@ public sealed class GroundPicture
         }
     }
 
-    public void Gaps(BorderCheck borders)
+    internal void Gaps(BorderCheck borders)
     {
         foreach (var (a, b) in borders.Gaps) Line(a, b, 4, thick: true);
     }

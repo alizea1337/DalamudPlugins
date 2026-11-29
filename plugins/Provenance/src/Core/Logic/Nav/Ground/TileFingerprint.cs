@@ -23,13 +23,28 @@ internal struct Fnv
     }
 
     public void Add(int value) => Add((ulong)(uint)value);
+
+    public void Add(ReadOnlySpan<byte> bytes)
+    {
+        foreach (var b in bytes)
+        {
+            hash ^= b;
+            hash *= 1099511628211UL;
+        }
+    }
+
+    public void Add(string text)
+    {
+        Add(text.Length);
+        foreach (var c in text) Add((int)c);
+    }
     public void Add(float value) => Add((ulong)BitConverter.SingleToUInt32Bits(value));
 }
 
 /// <summary>
-/// A number for everything a tile is built from: the settings, the tile's place, the version of the builder, and
-/// for each placement touching the tile or the border built round it, the content of its mesh, where it stands, its
-/// material override and where it comes from. Two tiles with the same fingerprint come out the same, on any PC; a
+/// A number for everything a tile is built from: the settings, the tile's place, the version of the builder and of
+/// the DotRecast it builds with, and for each placement touching the tile or the border built round it, the content
+/// of its mesh, where it stands, its material override and where it comes from. Two tiles with the same fingerprint come out the same, on any PC; a
 /// saved tile whose fingerprint no longer matches the zone is stale (a patch moved something), with no version
 /// number to bump by hand.
 /// </summary>
@@ -39,19 +54,29 @@ internal struct Fnv
 /// </remarks>
 public static class TileFingerprint
 {
-    /// <summary>Raised whenever the builder's output changes for the same input (a new rule for a surface, say).</summary>
-    public const int BuilderVersion = 1;
+    /// <summary>
+    /// Raised whenever the builder's output changes for the same input (a new rule for a surface, say). 2: our own
+    /// rasterizer on the world's grid, shapes filled from their own surface, only the bottom right under water dropped.
+    /// </summary>
+    public const int BuilderVersion = 2;
 
-    /// <summary>The fingerprint of a tile of <paramref name="scene"/> as <see cref="GroundTileBuilder"/> would build it.</summary>
-    public static ulong Of(ZoneScene scene, TileCoord tile, GroundSettings settings)
+    /// <summary>The versions of the DotRecast libraries that build and hold the tiles: another release may build differently.</summary>
+    internal static readonly string Library =
+        $"{typeof(DotRecast.Recast.RcRecast).Assembly.GetName().Version}/{typeof(DotRecast.Detour.DtNavMesh).Assembly.GetName().Version}";
+
+    /// <summary>
+    /// The fingerprint of a tile of <paramref name="scene"/> as <see cref="GroundTileBuilder"/> would build it, with
+    /// the <paramref name="links"/> it carries (see <see cref="GroundLink.CarriedBy"/>).
+    /// </summary>
+    public static ulong Of(ZoneScene scene, TileCoord tile, GroundSettings settings, IReadOnlyList<GroundLink>? links = null)
     {
         var hits = new List<int>();
         scene.InstancesTouching(GroundTileBuilder.SourceBox(scene, tile, settings), hits);
-        return Of(scene, hits, tile, settings);
+        return Of(scene, hits, tile, settings, GroundLink.Carried(links, tile, settings));
     }
 
-    /// <summary>The same for a list of placements already found (what touches the tile and its border).</summary>
-    internal static ulong Of(ZoneScene scene, List<int> placements, TileCoord tile, GroundSettings settings)
+    /// <summary>The same for a list of placements already found (what touches the tile and its border) and the links it carries.</summary>
+    internal static ulong Of(ZoneScene scene, List<int> placements, TileCoord tile, GroundSettings settings, List<GroundLink> carried)
     {
         var each = new ulong[placements.Count];
         for (var i = 0; i < placements.Count; i++) each[i] = Of(scene.Instances[placements[i]], scene.Meshes[scene.Instances[placements[i]].Mesh]);
@@ -59,11 +84,18 @@ public static class TileFingerprint
 
         var hash = Fnv.Start();
         hash.Add(BuilderVersion);
+        hash.Add(Library);
         settings.AddTo(ref hash);
         hash.Add(tile.X);
         hash.Add(tile.Z);
         hash.Add(each.Length);
         foreach (var h in each) hash.Add(h);
+        // Links only where a tile carries some, so that a tile without links keeps the number it had before links.
+        if (carried.Count > 0)
+        {
+            hash.Add(carried.Count);
+            foreach (var link in carried) hash.Add(link.Hash());
+        }
         return hash.Value;
     }
 

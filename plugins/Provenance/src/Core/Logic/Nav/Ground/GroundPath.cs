@@ -34,10 +34,13 @@ public sealed class GroundPath
 {
     private static readonly IReadOnlyList<Vector3> NoCorners = Array.Empty<Vector3>();
     private static readonly IReadOnlyList<TileCoord> NoTiles = Array.Empty<TileCoord>();
+    private static readonly IReadOnlyList<(int, uint)> NoLinks = Array.Empty<(int, uint)>();
 
-    public GroundPath(PathEnd end, IReadOnlyList<Vector3>? corners = null, IReadOnlyList<TileCoord>? needed = null, int polygons = 0, int searched = 0)
+    public GroundPath(PathEnd end, IReadOnlyList<Vector3>? corners = null, IReadOnlyList<TileCoord>? needed = null, int polygons = 0, int searched = 0,
+        IReadOnlyList<(int Corner, uint Link)>? links = null)
     {
         End = end;
+        Links = links ?? NoLinks;
         Corners = corners ?? NoCorners;
         Needed = needed ?? NoTiles;
         Polygons = polygons;
@@ -68,9 +71,15 @@ public sealed class GroundPath
     /// How many polygons the search looked at. When the goal is out of reach that is every polygon reachable from
     /// the start (as far as the map is built): the size of the start's island.
     /// </summary>
-    public int Searched { get; }
+    internal int Searched { get; }
 
     public bool IsComplete => End == PathEnd.Complete;
+
+    /// <summary>
+    /// Where the path takes a <see cref="GroundLink"/>: the corner where it starts (the next corner is where it
+    /// lands) and the link's id. Between those two corners the character doesn't walk.
+    /// </summary>
+    public IReadOnlyList<(int Corner, uint Link)> Links { get; }
 
     public override string ToString() => $"{End}: {Corners.Count} corners, {Length:0.0} yalms" + (Needed.Count > 0 ? $", needs {string.Join(" ", Needed)}" : "");
 }

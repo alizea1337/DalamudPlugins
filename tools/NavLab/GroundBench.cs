@@ -64,7 +64,7 @@ public static class GroundBench
         if (at < 0) return;
         if (at + 1 >= args.Length || !long.TryParse(args[at + 1], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var mask) || mask == 0)
             throw new BenchException("--affinity takes a mask of logical processors in hexadecimal (FFFF: the first sixteen).");
-        Process.GetCurrentProcess().ProcessorAffinity = (IntPtr)mask;
+        if (OperatingSystem.IsWindows() || OperatingSystem.IsLinux()) Process.GetCurrentProcess().ProcessorAffinity = (IntPtr)mask;
     }
 
     public static int Threads(string[] args) => (int?)Number(args, "--threads") ?? Math.Max(1, Environment.ProcessorCount / 2);
@@ -253,6 +253,8 @@ public static class GroundBench
         public required TimeSpan Wall;
         public required long PeakBytes;
         public required int Threads;
+        /// <summary>Managed memory each tile's build allocated (its garbage, nearly all of it).</summary>
+        public required long[] AllocBytes;
     }
 
     /// <summary>
@@ -265,6 +267,7 @@ public static class GroundBench
         var coords = only ?? GroundTileBuilder.TilesToBuild(scene, settings);
         var tiles = new GroundTile[coords.Count];
         var ms = new double[coords.Count];
+        var alloc = new long[coords.Count];
         GC.Collect();
         GC.WaitForPendingFinalizers();
         GC.Collect();
@@ -287,9 +290,11 @@ public static class GroundBench
             () => new GroundTileBuilder(settings),
             (i, _, builder) =>
             {
+                var bytes = GC.GetAllocatedBytesForCurrentThread();
                 var watch = Stopwatch.StartNew();
                 tiles[i] = builder.Build(scene, coords[i]);
                 ms[i] = watch.Elapsed.TotalMilliseconds;
+                alloc[i] = GC.GetAllocatedBytesForCurrentThread() - bytes;
                 return builder;
             },
             _ => { });
@@ -299,11 +304,14 @@ public static class GroundBench
 
         var map = new GroundMap(settings, Math.Max(1 << 14, coords.Count * 2));
         foreach (var tile in tiles) map.Add(tile);
-        return new ZoneBuild { Map = map, Tiles = tiles.ToList(), TileMs = ms, Wall = wall.Elapsed, PeakBytes = peak - baseline, Threads = threads };
+        return new ZoneBuild { Map = map, Tiles = tiles.ToList(), TileMs = ms, Wall = wall.Elapsed, PeakBytes = peak - baseline, Threads = threads, AllocBytes = alloc };
     }
 
     /// <summary>What it took to get the first path on a zone nobody has built yet.</summary>
     public sealed record FirstPath(GroundPath Path, TimeSpan Time, int Tiles, int Rounds, GroundMap Map, TimeSpan Searching);
+
+    /// <summary>The most tiles a first path may build before it is given up.</summary>
+    public const int MaxFirstTiles = 800;
 
     /// <summary>
     /// The player's first trip in a zone: build the tiles the straight line from <paramref name="from"/> to
@@ -311,8 +319,6 @@ public static class GroundBench
     /// build the most promising of them and search again. Stops when the path is complete or can't be, or after
     /// 400 rounds or <see cref="MaxFirstTiles"/> tiles.
     /// </summary>
-    /// <summary>The most tiles a first path may build before it is given up.</summary>
-    public const int MaxFirstTiles = 800;
 
     public static FirstPath TimeToFirstPath(ZoneScene scene, GroundSettings settings, Vector3 from, Vector3 to, int threads)
     {
@@ -351,7 +357,7 @@ public static class GroundBench
         var batch = Math.Max(4, threads);
         while (path.End == PathEnd.NeedsTiles && rounds < 400 && built < MaxFirstTiles)
         {
-            Build(path.Needed.Take(batch));
+            Build(path.Needed.Take(Math.Min(batch, MaxFirstTiles - built)));
             rounds++;
             path = Search();
         }
