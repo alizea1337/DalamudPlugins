@@ -38,6 +38,11 @@ public sealed class Plugin : IDalamudPlugin
     /// <summary>The day's allied society plan (for the pages and the run).</summary>
     internal Data.TribePlanning TribePlanning { get; }
     internal RunEngine Runs { get; }
+    /// <summary>
+    /// The rod-fishing session runner with its fishing hooks: one for the plugin, handed to the order run's fisher and
+    /// to the Cosmic loop's fisher missions (only one activity is under way at a time).
+    /// </summary>
+    private readonly Integrations.Fishing.Angler angler;
     /// <summary>The order run and the three loops as one: only one is under way at a time.</summary>
     internal Core.Run.ActivityHost Activities { get; } = new();
     private readonly Run.Guard guard;
@@ -59,9 +64,10 @@ public sealed class Plugin : IDalamudPlugin
         Ui.TextScale = Config.Window.TextScaleFactor;
 
         Plans = new PlanService(() => Config, Raphael);
-        Runs = new RunEngine(this);
+        angler = new Integrations.Fishing.Angler();
+        Runs = new RunEngine(this, angler);
         CosmicPlanner = new Data.CosmicPlanner(this);
-        CosmicLoop = new Run.Cosmic.CosmicRun(this);
+        CosmicLoop = new Run.Cosmic.CosmicRun(this, angler);
         DeliveryPlanning = new Data.DeliveryPlanning(this);
         DeliveryLoop = new Run.Deliveries.DeliveryRun(this);
         TribePlanning = new Data.TribePlanning(this);
@@ -314,9 +320,11 @@ public sealed class Plugin : IDalamudPlugin
         catch (Exception e) { Services.Log.Error(e, "Removing the server info bar entry failed"); }
         Config.Save();
         windows.RemoveAllWindows();
-        // Last added first, so the order run goes last: it owns the fishing hooks the Cosmic loop borrows. Whatever
-        // happens in one, the rest still unloads.
+        // Last added first. Whatever happens in one, the rest still unloads.
         Activities.Unload((a, e) => Services.Log.Error(e, "Stopping {Activity} on unload failed", a.Name));
+        // The fishing hooks go once every activity has let go: the order run's fisher and the Cosmic loop fish with them.
+        try { angler.Dispose(); }
+        catch (Exception e) { Services.Log.Error(e, "Couldn't remove the fishing hooks"); }
         // Whatever happened above, YesAlready and TextAdvance get to carry on.
         try { OtherPlugins.Dispose(); }
         catch (Exception e) { Services.Log.Error(e, "Leaving the other plugins' stop lists on unload failed"); }

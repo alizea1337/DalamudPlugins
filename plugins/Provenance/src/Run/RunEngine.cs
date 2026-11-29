@@ -238,7 +238,8 @@ internal sealed class RunEngine : IDisposable, IActivity
     /// </summary>
     private Dictionary<uint, int> bagsAtStart = new();
 
-    public RunEngine(Plugin plugin)
+    /// <param name="angler">The plugin's rod-fishing session runner, for the run's fisher.</param>
+    public RunEngine(Plugin plugin, Integrations.Fishing.Angler angler)
     {
         this.plugin = plugin;
         Crafter = new Crafter(plugin, Add);
@@ -250,7 +251,7 @@ internal sealed class RunEngine : IDisposable, IActivity
         Hunt = new Hunter(plugin, Add);
         Home = new Homecoming(plugin, Add);
         Gather = new Gathering.Gatherer(plugin, Add);
-        Fish = new Fishing.Fisher(plugin, Add, () => GilLeft);
+        Fish = new Fishing.Fisher(plugin, Add, () => GilLeft, angler);
         cleanup = new ExtrasCleanup(Add, id => plugin.Plans.Catalog?.ItemName(id) ?? "item " + id);
     }
 
@@ -2586,7 +2587,7 @@ internal sealed class RunEngine : IDisposable, IActivity
         Services.Chat.Print(new SeStringBuilder().AddUiForeground("[Provenance] ", 62).AddText(text).Build());
     }
 
-    /// <summary>Plugin unload: stops a run under way, and always removes the fisher's hooks.</summary>
+    /// <summary>Plugin unload: stops a run under way, and always lets the fisher go of the angler (the plugin removes the fishing hooks after).</summary>
     public void Dispose()
     {
         if (Active)
@@ -2604,6 +2605,6 @@ internal sealed class RunEngine : IDisposable, IActivity
             }
         }
         try { Fish.Dispose(); }
-        catch (Exception e) { Services.Log.Error(e, "Removing the fishing hooks failed"); }
+        catch (Exception e) { Services.Log.Error(e, "Letting go of the fisher failed"); }
     }
 }

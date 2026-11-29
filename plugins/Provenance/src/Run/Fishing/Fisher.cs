@@ -89,10 +89,8 @@ internal sealed unsafe partial class Fisher : IDisposable
     private readonly Upkeep upkeep;
     private readonly Shopper shopper;
     private readonly BaitShop baitShop;
-    private readonly Angler angler = new();
-
-    /// <summary>The rod-fishing session runner, lent to the Cosmic loop's fisher missions (an order run and the loop never run together).</summary>
-    public Angler Angler => angler;
+    /// <summary>The plugin's rod-fishing session runner (it holds the fishing hooks); the fisher listens to its catches for as long as it lives.</summary>
+    private readonly Angler angler;
     private readonly SpearGame spear = new();
 
     private List<GatherTarget> targets = new();
@@ -130,11 +128,13 @@ internal sealed unsafe partial class Fisher : IDisposable
     private int nodesAtSpot;
 
     /// <param name="gilBudget">Gil the bait buying may still spend under its owner's limit (null: no limit).</param>
-    public Fisher(Plugin plugin, Action<string, bool> log, Func<long?> gilBudget)
+    /// <param name="angler">The plugin's rod-fishing session runner; the plugin removes its hooks on unload.</param>
+    public Fisher(Plugin plugin, Action<string, bool> log, Func<long?> gilBudget, Angler angler)
     {
         this.plugin = plugin;
         this.log = log;
         this.gilBudget = gilBudget;
+        this.angler = angler;
         upkeep = new Upkeep(plugin, log);
         shopper = new Shopper(plugin, log, gilBudget);
         baitShop = new BaitShop(plugin);
@@ -504,7 +504,7 @@ internal sealed unsafe partial class Fisher : IDisposable
         step = Step.Idle;
     }
 
-    /// <summary>Removes the fishing hooks; always called on plugin unload.</summary>
+    /// <summary>Lets go of the angler's catches and stops spearfishing; always called on plugin unload (the plugin then removes the fishing hooks).</summary>
     public void Dispose()
     {
         angler.Caught -= OnCaught;
@@ -523,14 +523,6 @@ internal sealed unsafe partial class Fisher : IDisposable
         catch (Exception e)
         {
             Services.Log.Error(e, "Couldn't stop spearfishing on unload");
-        }
-        try
-        {
-            angler.Dispose();
-        }
-        catch (Exception e)
-        {
-            Services.Log.Error(e, "Couldn't remove the fishing hooks");
         }
     }
 

@@ -134,13 +134,14 @@ internal sealed unsafe class CosmicRun : IActivity
     /// <summary>Times the plan was worked out again while nothing could be taken (a stuck plan ends the run after a few).</summary>
     private int replans;
 
-    public CosmicRun(Plugin plugin)
+    /// <param name="angler">The plugin's rod-fishing session runner, for the fisher's half of a two-class mission.</param>
+    public CosmicRun(Plugin plugin, Integrations.Fishing.Angler angler)
     {
         this.plugin = plugin;
         crafter = new Crafter(plugin, Log);
         buyer = new BookBuyer(plugin, Log);
         fortunes = new FortuneDrawer(Log);
-        gatherer = new CosmicGatherer(plugin, Log);
+        gatherer = new CosmicGatherer(plugin, Log, angler);
         upgrade = new ToolUpgrade(Log);
         stellar = new StellarGatherer(plugin, Log);
         home = new Homecoming(plugin, Log);

@@ -19,7 +19,7 @@ namespace Provenance.Run.Cosmic;
 /// <summary>
 /// The gatherer's half of a two-class mission: gather a raw material from the nodes the mission puts up around its
 /// map marker (miner, botanist), or fish it at the hole's recorded stands with the mission's bait (fisher, through the
-/// order run's angler: the two never run together). It ends once the Cosmopouch holds the amount asked for.
+/// plugin's angler: only one activity is under way at a time). It ends once the Cosmopouch holds the amount asked for.
 /// Ticked on the framework thread.
 /// </summary>
 internal sealed unsafe class CosmicGatherer
@@ -39,6 +39,9 @@ internal sealed unsafe class CosmicGatherer
     private readonly HashSet<ulong> visited = new();
     private int searches;
     private int stand;
+    /// <summary>The plugin's rod-fishing session runner.</summary>
+    private readonly Angler rod;
+    /// <summary>The angler once this gatherer has fished with it (null before: nothing of this gatherer's to stop or reel in).</summary>
     private Angler? angler;
     /// <summary>At a point with no gathering window showing since then (null: a window is there).</summary>
     private DateTime? noWindowSince;
@@ -49,10 +52,11 @@ internal sealed unsafe class CosmicGatherer
     private bool windingDown;
     private DateTime windDownUntil;
 
-    public CosmicGatherer(Plugin plugin, Action<string, bool> log)
+    public CosmicGatherer(Plugin plugin, Action<string, bool> log, Angler angler)
     {
         this.plugin = plugin;
         this.log = log;
+        rod = angler;
     }
 
     public string Status { get; private set; } = "";
@@ -300,7 +304,7 @@ internal sealed unsafe class CosmicGatherer
         var spot = fish.Spots.Select(gather.Spot).First(s => s is { Stands.Count: > 0 })!;
         var s = spot.Stands[stand % spot.Stands.Count];
         if (Services.Objects.LocalPlayer is { } me) ((GameObjectStruct*)me.Address)->SetRotation(s.Facing);
-        angler = plugin.Runs.Fish.Angler;
+        angler = rod;
         var bait = mission.Bait != 0 ? mission.Bait : fish.Bait;
         angler.Begin(new AnglerJob(fish, spot, gather.WeatherTable(spot.TerritoryId), bait, gather.Fish, () => wanted - Have,
             plugin.Config.Fishing.UseBuffs, false) { SpotFish = gather.FishAt(spot.Id), FallbackBait = 0 });
