@@ -233,6 +233,8 @@ internal sealed unsafe class QuestStepper
     /// <summary>The next enemy that isn't attacking, and when the fight with it starts (a breath after the last one).</summary>
     private ulong engageNext;
     private DateTime engageAt;
+    /// <summary>Since when the trip under way has ridden on past something that attacks.</summary>
+    private DateTime rodeOnSince;
     /// <summary>The quest mount's action last sent on an enemy: which, and its health just before.</summary>
     private ulong firedAt;
     private uint firedHp;
@@ -453,6 +455,7 @@ internal sealed unsafe class QuestStepper
         engageNext = 0;
         firedAt = 0;
         firedSent = false;
+        rodeOnSince = default;
         defeated.Clear();
         engagedAt = "";
         engagedKind = 0;
@@ -679,6 +682,7 @@ internal sealed unsafe class QuestStepper
             : enemy != null ? () => QuestSteps.FindEnemy(enemy.Id)?.Position
             : null;
         tripInCombat = snap.InCombat;
+        rodeOnSince = default;
         // A trip to an enemy that gets stuck isn't started over from the aetheryte: the enemy is left instead.
         travel.FailFast = enemy != null;
         travel.GoTo(Describe(p), zone, to, within, seen, knownHeight: p.Target != null || p.Enemy != null || (p.Spot != null && p.Height));
@@ -692,15 +696,27 @@ internal sealed unsafe class QuestStepper
     {
         Status = travel.Status;
         var p = plan!;
-        // Attacked on the way, on a combat job: the fight comes first, on one's own mount too (off it first; not from
-        // the air: nothing follows there). A trip goes on under attack only when it's to the enemy that attacks: the
-        // game mounts and teleports nobody in combat, and walking on with something attached only drags it along.
-        if (snap.InCombat && snap.Fighter && !snap.Flying && !travel.AtPortal)
+        // Attacked on the way, on a combat job: the fight comes first (not from the air: nothing follows there). On one's
+        // own mount the trip rides on past what isn't of the quest's kinds (it's soon left behind); that is fought once
+        // it keeps up for long (StepRules.RidesOn). Otherwise a trip goes on under attack only when it's to the enemy
+        // that attacks: the game mounts and teleports nobody in combat, and walking on with something attached only
+        // drags it along.
+        if (!snap.InCombat) rodeOnSince = default;
+        if (snap.InCombat && snap.Fighter && !snap.Flying && !travel.AtPortal && StepRules.RidesOn(script!, snap, rodeOnSince, now))
+        {
+            if (rodeOnSince == default)
+            {
+                rodeOnSince = now;
+                Note("attacked on the way by something that isn't one of the quest's kinds: riding on");
+                NoteEnemies(snap);
+            }
+        }
+        else if (snap.InCombat && snap.Fighter && !snap.Flying && !travel.AtPortal)
         {
             var back = StepRules.Decide(script!, snap, memory, now, options.LeaveOutSay, options.CombatJob);
             if (back.Enemy != null && back.Enemy.Id != p.Enemy?.Id && back.Kind is StepKind.Fight or StepKind.MountAction)
             {
-                Note($"attacked on the way: {back}");
+                Note($"attacked on the way{(rodeOnSince != default ? $" for over {StepRules.RideOnFor.TotalSeconds:0} seconds" : "")}: {back}");
                 NoteEnemies(snap);
                 travel.Cancel();
                 lastPlan = back.ToString();

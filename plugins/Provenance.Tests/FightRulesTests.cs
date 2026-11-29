@@ -289,6 +289,26 @@ public class FightRulesTests
         Assert.Equal(StepKind.Go, StepRules.Decide(q, crafter, m, T0).Kind);
     }
 
+    [Fact]
+    public void OnOnesOwnMountAMobThatIsntTheQuestsIsRiddenPastThenFoughtAfterAWhile()
+    {
+        // A mounted character usually outruns a field mob: the trip rides on, and takes the fight up only when it keeps up.
+        var q = Lacovie();
+        var stranger = Mob(40, 9998, 0, -100, 15, EnemyTarget.You);
+        var mounted = Snap(q, 1, Thanalan, InZanrak, new[] { stranger }, combat: true, read: false, mounted: true, mount: 1);
+        Assert.True(StepRules.RidesOn(q, mounted, default, T0));
+        Assert.True(StepRules.RidesOn(q, mounted, T0, T0 + StepRules.RideOnFor - TimeSpan.FromSeconds(1)));
+        Assert.False(StepRules.RidesOn(q, mounted, T0, T0 + StepRules.RideOnFor + TimeSpan.FromSeconds(1)));
+        // Then it's the fight (the stepper gets off the mount for it).
+        Assert.Equal(StepKind.Fight, Decide(q, mounted).Kind);
+        // One of the quest's kinds is fought at once; on foot, so is anything.
+        var tortoise = Mob(41, 358, 2511, -100, 15, EnemyTarget.You);
+        Assert.False(StepRules.RidesOn(q, Snap(q, 1, Thanalan, InZanrak, new[] { tortoise }, combat: true, read: false, mounted: true, mount: 1), default, T0));
+        Assert.False(StepRules.RidesOn(q, Snap(q, 1, Thanalan, InZanrak, new[] { stranger }, combat: true, read: false), default, T0));
+        // Nothing attacks: nothing to ride past.
+        Assert.False(StepRules.RidesOn(q, Snap(q, 1, Thanalan, InZanrak, mounted: true, mount: 1), default, T0));
+    }
+
     // ------------------------------------------------------------------ 1225 "Luring Lacovie": what the kills call up
 
     private static readonly ScriptSpot LacovieArea = new(4534606, Thanalan, new Vector3(-105.1f, -12.5f, 16.7f), 0, true);

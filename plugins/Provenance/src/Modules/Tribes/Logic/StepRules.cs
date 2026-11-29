@@ -548,6 +548,23 @@ public static class StepRules
     public static bool AttackedOnCombatJob(StepSnapshot s, bool riding)
         => s.Fighter && !riding && s.Hostiles.Any(e => e.Hostile && e.Targetable && e.AttacksMe);
 
+    /// <summary>On one's own mount, attacked by something that isn't the quest's: the trip rides on for this long before the fight is taken up after all.</summary>
+    public static readonly TimeSpan RideOnFor = TimeSpan.FromSeconds(20);
+
+    /// <summary>
+    /// The trip under way rides on past what attacks: on one's own mount (not the quest's), everything that attacks
+    /// isn't of the quest's kinds, and it has kept up for no longer than <see cref="RideOnFor"/> (<paramref name="since"/>:
+    /// when the riding on began; default when it hasn't yet). A mounted character usually outruns a field mob, and
+    /// stopping for every one that turns on it is slow. Past that, or on foot, the fight comes first.
+    /// </summary>
+    public static bool RidesOn(QuestScript q, StepSnapshot s, DateTime since, DateTime now)
+    {
+        if (!s.Mounted || q.Mount is { } qm && s.Mount == qm.Mount) return false;
+        var attackers = s.Hostiles.Where(e => e.Hostile && e.Targetable && e.AttacksMe).ToList();
+        if (attackers.Count == 0 || attackers.Any(e => EnemyRules.OfQuest(q, s, e))) return false;
+        return since == default || now - since <= RideOnFor;
+    }
+
     private const string NoActions ="This step has a fight, and Provenance's basic combat has no actions for the class you're on; do the fight yourself, then resume.";
 
     private static string Stale() => $"Nothing has changed for {NoProgressLimit.TotalMinutes:0} minutes; do this step yourself, then resume.";
