@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using Provenance.Core.Cosmic;
+using Provenance.Modules.Cosmic.Logic;
 using Xunit;
 
 namespace Provenance.Tests;

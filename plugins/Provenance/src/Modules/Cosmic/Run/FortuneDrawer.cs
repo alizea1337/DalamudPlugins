@@ -5,11 +5,11 @@ using Dalamud.Game.ClientState.Objects.Enums;
 using ECommons.UIHelpers.AddonMasterImplementations;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using Lumina.Excel;
-using Provenance.Core.Cosmic;
-using Provenance.Data;
 using Provenance.Integrations;
+using Provenance.Modules.Cosmic.Data;
+using Provenance.Modules.Cosmic.Logic;
 
-namespace Provenance.Run.Cosmic;
+namespace Provenance.Modules.Cosmic.Run;
 
 /// <summary>
 /// Spends planet credits at the Cosmic Fortunes counter: walk to Orbitingway, "Draw a cosmic fortune" (a Big Bang

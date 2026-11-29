@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using Provenance.Core.Gathering;
 
-namespace Provenance.Core.Cosmic;
+namespace Provenance.Modules.Cosmic.Logic;
 
 /// <summary>What the score estimate for a chain or boon mission starts from.</summary>
 public sealed record ScoreEstimateInput

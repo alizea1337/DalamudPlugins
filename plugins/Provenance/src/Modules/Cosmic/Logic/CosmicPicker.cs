@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 
-namespace Provenance.Core.Cosmic;
+namespace Provenance.Modules.Cosmic.Logic;
 
 /// <summary>A mission's result: bronze is finishing at all.</summary>
 public enum Tier : byte

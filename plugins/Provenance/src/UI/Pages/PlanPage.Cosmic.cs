@@ -4,8 +4,10 @@ using System.Linq;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
-using Provenance.Core.Cosmic;
 using Provenance.Data;
+using Provenance.Modules.Cosmic.Data;
+using Provenance.Modules.Cosmic.Logic;
+using Provenance.Modules.Cosmic.UI;
 using Provenance.UI.Theme;
 
 namespace Provenance.UI.Pages;
@@ -93,7 +95,7 @@ internal sealed partial class PlanPage
         {
             Ui.BeginCard(width: w);
             Ui.Wrapped(cs.Goal == CosmicGoal.Tools
-                ? $"Every ticked class's tool is at {Run.Cosmic.CosmicRun.ToolName(cs.ToolTarget)} or past it."
+                ? $"Every ticked class's tool is at {Modules.Cosmic.Run.CosmicRun.ToolName(cs.ToolTarget)} or past it."
                 : $"Every ticked class has {cs.ScoreTarget:N0} class score or more.", Palette.Accent);
             Ui.EndCard();
             DrawCosmicOrder(plan, w);
@@ -175,7 +177,7 @@ internal sealed partial class PlanPage
         {
             var name = CosmicPlanner.JobName(c.ClassJob);
             var where = cs.Goal == CosmicGoal.Tools
-                ? c.Progress >= 0 ? Run.Cosmic.CosmicRun.ToolName((int)c.Progress) : "no tool"
+                ? c.Progress >= 0 ? Modules.Cosmic.Run.CosmicRun.ToolName((int)c.Progress) : "no tool"
                 : c.Progress >= 0 ? $"{c.Progress:N0} class score" : "score not read yet";
             var (note, color) = c.Done ? ("at the goal", Palette.Accent)
                 : c.ClassJob == plan.Focus ? ("next" + (plan.Planet is { } p ? $", on {p.Name()}" : ""), Palette.Accent)
@@ -315,7 +317,7 @@ internal sealed partial class PlanPage
     {
         CosmicGoal.Cosmocredits => $"up to {s.CreditsTarget:N0} Cosmocredits",
         CosmicGoal.ShoppingList => "the shopping list",
-        CosmicGoal.Tools => $"cosmic tools up to {Run.Cosmic.CosmicRun.ToolName(s.ToolTarget)}",
+        CosmicGoal.Tools => $"cosmic tools up to {Modules.Cosmic.Run.CosmicRun.ToolName(s.ToolTarget)}",
         CosmicGoal.ClassScore => $"class score up to {s.ScoreTarget:N0}",
         _ => "until stopped",
     } + (s.TimeLimitMinutes > 0 ? $", for at most {CosmicPage.Duration(TimeSpan.FromMinutes(s.TimeLimitMinutes))}" : "");

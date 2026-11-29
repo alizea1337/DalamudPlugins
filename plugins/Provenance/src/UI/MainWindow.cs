@@ -782,7 +782,7 @@ internal sealed class MainWindow : Window
     private List<Pages.FooterAction> CosmicCompactActions()
     {
         var loop = plugin.CosmicLoop;
-        if (loop.Active) return Pages.CosmicPage.CosmicRunActions(loop).ToList();
+        if (loop.Active) return Modules.Cosmic.UI.CosmicPage.CosmicRunActions(loop).ToList();
         return new List<Pages.FooterAction>
         {
             new("Start", Ui.Kind.Primary, FontAwesomeIcon.Play, () =>
@@ -796,7 +796,7 @@ internal sealed class MainWindow : Window
     {
         var loop = plugin.CosmicLoop;
         var s = plugin.Config.Cosmic;
-        var credits = Integrations.Cosmic.Credits;
+        var credits = Modules.Cosmic.Game.Cosmic.Credits;
         float? fraction = s.Goal == CosmicGoal.Cosmocredits && s.CreditsTarget > 0 ? Math.Clamp((float)credits / s.CreditsTarget, 0f, 1f) : null;
         var goal = s.Goal == CosmicGoal.Cosmocredits ? $"{credits:N0} of {s.CreditsTarget:N0} Cosmocredits" : $"{credits:N0} Cosmocredits";
         if (!loop.Active)

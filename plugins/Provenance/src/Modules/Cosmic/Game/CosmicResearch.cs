@@ -1,8 +1,8 @@
 using System;
 using FFXIVClientStructs.FFXIV.Client.Game.WKS;
-using Provenance.Core.Cosmic;
+using Provenance.Modules.Cosmic.Logic;
 
-namespace Provenance.Integrations;
+namespace Provenance.Modules.Cosmic.Game;
 
 /// <summary>
 /// The cosmic tools and class scores as the game holds them (WKSManager's research module and state): each class's

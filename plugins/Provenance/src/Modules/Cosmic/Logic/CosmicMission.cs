@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 
-namespace Provenance.Core.Cosmic;
+namespace Provenance.Modules.Cosmic.Logic;
 
 /// <summary>Cosmic Exploration's planets, in the game's own order (WKSManager's planet index).</summary>
 public enum Planet : byte

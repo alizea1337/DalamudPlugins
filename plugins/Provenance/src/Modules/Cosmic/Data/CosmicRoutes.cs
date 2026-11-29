@@ -1,7 +1,7 @@
 using System;
-using Provenance.Core.Cosmic;
+using Provenance.Modules.Cosmic.Logic;
 
-namespace Provenance.Data;
+namespace Provenance.Modules.Cosmic.Data;
 
 /// <summary>
 /// The gathering points of every stellar mission area and the fishers' spots, from the shipped cosmicroutes.json (built

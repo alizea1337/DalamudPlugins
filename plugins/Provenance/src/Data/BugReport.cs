@@ -278,19 +278,19 @@ internal static class BugReport
             if (cosmic.Classes.Count > 0 || plugin.CosmicLoop.Lines.Count > 0)
             {
                 Section("Cosmic Exploration");
-                Line($"Planet {(cosmic.Planet < 0 ? "where you are" : ((Core.Cosmic.Planet)cosmic.Planet).ToString())} (on {Integrations.Cosmic.CurrentPlanet?.ToString() ?? "none"}), "
+                Line($"Planet {(cosmic.Planet < 0 ? "where you are" : ((Modules.Cosmic.Logic.Planet)cosmic.Planet).ToString())} (on {Modules.Cosmic.Game.Cosmic.CurrentPlanet?.ToString() ?? "none"}), "
                      + $"classes {string.Join("/", cosmic.Classes.Select(Core.Character.ClassJobs.Abbreviation))}, goal {cosmic.Goal} {(cosmic.Goal == CosmicGoal.Cosmocredits ? cosmic.CreditsTarget.ToString() : "")}, "
                      + $"time limit {cosmic.TimeLimitMinutes} min, extras {cosmic.Extras}, shopping {cosmic.Shopping.Count}, consumables {cosmic.UseConsumables}, missions learned {cosmic.Records.Count}");
-                Line($"Loop: {(plugin.CosmicLoop.Active ? "running" : "idle")}, {plugin.CosmicLoop.Status}; mission under way {Integrations.Cosmic.ActiveMission}, score {Integrations.Cosmic.Score}, rank {Integrations.Cosmic.Rank}");
-                if (Integrations.Cosmic.ActiveMission is var under and not 0 && plugin.Plans.Catalog?.Cosmic.Mission(under) is { IsGatherMission: true } gm)
-                    Line($"Gatherer mission {gm.Id}: {gm.Goal}, gold {gm.Gold}, time left {Integrations.Cosmic.GameSecondsLeft(gm.TimeLimitSeconds)?.ToString("0") ?? "?"} s by the game's timer, "
-                         + $"collected {Integrations.Cosmic.Collected.Total}/{Integrations.Cosmic.Collected.Individual}");
+                Line($"Loop: {(plugin.CosmicLoop.Active ? "running" : "idle")}, {plugin.CosmicLoop.Status}; mission under way {Modules.Cosmic.Game.Cosmic.ActiveMission}, score {Modules.Cosmic.Game.Cosmic.Score}, rank {Modules.Cosmic.Game.Cosmic.Rank}");
+                if (Modules.Cosmic.Game.Cosmic.ActiveMission is var under and not 0 && plugin.Plans.Catalog?.Cosmic.Mission(under) is { IsGatherMission: true } gm)
+                    Line($"Gatherer mission {gm.Id}: {gm.Goal}, gold {gm.Gold}, time left {Modules.Cosmic.Game.Cosmic.GameSecondsLeft(gm.TimeLimitSeconds)?.ToString("0") ?? "?"} s by the game's timer, "
+                         + $"collected {Modules.Cosmic.Game.Cosmic.Collected.Total}/{Modules.Cosmic.Game.Cosmic.Collected.Individual}");
                 foreach (var l in plugin.CosmicLoop.DescribeGathering()) Line(l);
                 // Each class's cosmic tool and class score, for the tool and score goals.
-                if (Integrations.CosmicResearch.Loaded)
+                if (Modules.Cosmic.Game.CosmicResearch.Loaded)
                     for (uint job = 8; job <= 18; job++)
-                        if (Integrations.CosmicResearch.Tool(job) is { } t)
-                            Line($"Class {job}: tool stage {t.Held} (open up to {t.Unlocked}), research [{string.Join(",", t.Current)}], score {Integrations.CosmicResearch.Score(job)}, weight {cosmic.Weight(job)}");
+                        if (Modules.Cosmic.Game.CosmicResearch.Tool(job) is { } t)
+                            Line($"Class {job}: tool stage {t.Held} (open up to {t.Unlocked}), research [{string.Join(",", t.Current)}], score {Modules.Cosmic.Game.CosmicResearch.Score(job)}, weight {cosmic.Weight(job)}");
                 foreach (var e in plugin.CosmicLoop.Lines.Reverse().Take(25)) Line($"{e.At:HH:mm:ss} {(e.Problem ? "[!] " : "")}{e.Text}");
             }
         });

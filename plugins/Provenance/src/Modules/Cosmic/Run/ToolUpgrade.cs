@@ -8,11 +8,13 @@ using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Client.UI.Misc;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using Lumina.Excel;
-using Provenance.Core.Cosmic;
 using Provenance.Data;
 using Provenance.Integrations;
+using Provenance.Modules.Cosmic.Data;
+using Provenance.Modules.Cosmic.Game;
+using Provenance.Modules.Cosmic.Logic;
 
-namespace Provenance.Run.Cosmic;
+namespace Provenance.Modules.Cosmic.Run;
 
 /// <summary>
 /// Upgrades one class's cosmic tool at Researchingway: walk to him, "Report research data" (his first entry, checked

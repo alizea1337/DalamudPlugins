@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-namespace Provenance.Core.Cosmic;
+namespace Provenance.Modules.Cosmic.Logic;
 
 /// <summary>
 /// The research each cosmic tool stage needs (WKSCosmoToolDataAmount, one table for every class): per stage and

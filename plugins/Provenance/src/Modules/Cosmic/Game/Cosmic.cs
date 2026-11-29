@@ -6,9 +6,10 @@ using ECommons.UIHelpers.AddonMasterImplementations;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.UI;
 using FFXIVClientStructs.FFXIV.Client.Game.WKS;
-using Provenance.Core.Cosmic;
+using Provenance.Integrations;
+using Provenance.Modules.Cosmic.Logic;
 
-namespace Provenance.Integrations;
+namespace Provenance.Modules.Cosmic.Game;
 
 /// <summary>
 /// Cosmic Exploration in the game: which planet you're on and which are open, the mission under way and its score,

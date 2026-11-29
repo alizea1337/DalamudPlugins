@@ -1,8 +1,8 @@
 using System;
 using System.Collections.Generic;
-using Provenance.Core.Cosmic;
+using Provenance.Core.Gathering;
 
-namespace Provenance.Core.Gathering;
+namespace Provenance.Modules.Cosmic.Logic;
 
 /// <summary>A gathering point of a stellar mission as the planner sees it, live from the window or assumed by the estimate.</summary>
 public sealed record ScoreNodeState

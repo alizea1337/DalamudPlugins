@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Lumina.Excel.Sheets;
 using Provenance.Core.Catalog;
 using Provenance.Core.Character;
+using Provenance.Modules.Cosmic.Data;
 using Provenance.Modules.Deliveries.Data;
 
 namespace Provenance.Data;

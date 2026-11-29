@@ -7,6 +7,7 @@ using Dalamud.Interface.Windowing;
 using Dalamud.Plugin;
 using Provenance.Data;
 using Provenance.Integrations;
+using Provenance.Modules.Cosmic.UI;
 using Provenance.Modules.Deliveries.UI;
 using Provenance.Run;
 using Provenance.UI;
@@ -27,9 +28,9 @@ public sealed class Plugin : IDalamudPlugin
     internal PlanService Plans { get; }
     internal Raphael Raphael { get; } = new();
     /// <summary>The Cosmic Exploration plan: per ticked crafter, the missions it reliably golds.</summary>
-    internal Data.CosmicPlanner CosmicPlanner { get; }
+    internal Modules.Cosmic.Data.CosmicPlanner CosmicPlanner { get; }
     /// <summary>The Cosmic Exploration mission loop.</summary>
-    internal Run.Cosmic.CosmicRun CosmicLoop { get; }
+    internal Modules.Cosmic.Run.CosmicRun CosmicLoop { get; }
     /// <summary>The custom-delivery run.</summary>
     internal Modules.Deliveries.Run.DeliveryRun DeliveryLoop { get; }
     /// <summary>The week's custom-delivery plan (for the page and the run).</summary>
@@ -69,8 +70,8 @@ public sealed class Plugin : IDalamudPlugin
         Plans = new PlanService(() => Config, Raphael);
         angler = new Integrations.Fishing.Angler();
         Runs = new RunEngine(this, angler);
-        CosmicPlanner = new Data.CosmicPlanner(this);
-        CosmicLoop = new Run.Cosmic.CosmicRun(this, angler);
+        CosmicPlanner = new Modules.Cosmic.Data.CosmicPlanner(this);
+        CosmicLoop = new Modules.Cosmic.Run.CosmicRun(this, angler);
         DeliveryPlanning = new Modules.Deliveries.Data.DeliveryPlanning(this);
         DeliveryLoop = new Modules.Deliveries.Run.DeliveryRun(this);
         TribePlanning = new Data.TribePlanning(this);

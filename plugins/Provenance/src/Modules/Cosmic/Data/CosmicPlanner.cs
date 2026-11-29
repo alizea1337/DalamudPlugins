@@ -1,11 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using Provenance.Core.Cosmic;
 using Provenance.Core.Crafting;
 using Provenance.Integrations;
+using Provenance.Modules.Cosmic.Game;
+using Provenance.Modules.Cosmic.Logic;
 
-namespace Provenance.Data;
+namespace Provenance.Modules.Cosmic.Data;
 
 /// <summary>The food and medicine the plan suggests: with them a class reliably golds a better mission.</summary>
 /// <param name="MinutesSaved">How much sooner the goal is reached; null when the goal has no end (then <paramref name="ExtraPerHour"/> says it).</param>
@@ -100,7 +101,7 @@ internal sealed class CosmicPlanner
     public static Planet? TargetPlanet(CosmicSettings s)
     {
         if (s.Planet is >= 0 and <= 3) return (Planet)s.Planet;
-        return Cosmic.CurrentPlanet ?? Cosmic.Newest;
+        return Game.Cosmic.CurrentPlanet ?? Game.Cosmic.Newest;
     }
 
     private bool lastWithHints;
@@ -125,11 +126,11 @@ internal sealed class CosmicPlanner
         var s = plugin.Config.Cosmic;
         var catalog = plugin.Plans.Catalog;
         var planet = TargetPlanet(s);
-        var ranksKnown = Cosmic.Loaded;
+        var ranksKnown = Game.Cosmic.Loaded;
         if (catalog == null) return new CosmicPlan(planet, Array.Empty<CosmicClassPlan>(), 0, null, 0, "Reading the game data…", ranksKnown);
         if (planet == null)
             return new CosmicPlan(null, Array.Empty<CosmicClassPlan>(), 0, null, 0,
-                $"Cosmic Exploration isn't open yet: it starts with the quest \"{Cosmic.UnlockQuestName(Planet.SinusArdorum)}\" in Old Sharlayan.", ranksKnown);
+                $"Cosmic Exploration isn't open yet: it starts with the quest \"{Game.Cosmic.UnlockQuestName(Planet.SinusArdorum)}\" in Old Sharlayan.", ranksKnown);
         // Raphael judges the crafting missions (two-class ones too); miners' and botanists' own missions do without it.
         if (Raphael.ExecutablePath() == null && s.Classes.Any(c => c is >= 8 and <= 15))
             return new CosmicPlan(planet, Array.Empty<CosmicClassPlan>(), 0, null, 0, "Provenance's crafting solver (raphael-cli.exe) is missing next to it, so missions can't be worked out. Reinstalling Provenance brings it back.", ranksKnown);
@@ -214,7 +215,7 @@ internal sealed class CosmicPlanner
             var research = s.Goal == CosmicGoal.Tools && CosmicResearch.Tool(f) is { } t ? $"{t.Held}:{string.Join(",", t.Current)}:{s.ToolTarget}" : "";
             goal = $"{s.Goal}:{f}:{research}";
         }
-        return $"{planet}|{jobs}|{InUse(plugin)}|{s.Extras}|{s.NoExMissions}|{Cosmic.Loaded}|{s.Records.Values.Sum(r => r.Total + r.GoldMisses)}|{goal}|{Cosmic.GoldStreak}|{s.BoonSeen.Values.Sum()}|{s.GatherAttempts.Values.Sum()}";
+        return $"{planet}|{jobs}|{InUse(plugin)}|{s.Extras}|{s.NoExMissions}|{Game.Cosmic.Loaded}|{s.Records.Values.Sum(r => r.Total + r.GoldMisses)}|{goal}|{Game.Cosmic.GoldStreak}|{s.BoonSeen.Values.Sum()}|{s.GatherAttempts.Values.Sum()}";
     }
 
     /// <summary>
@@ -226,7 +227,7 @@ internal sealed class CosmicPlanner
     {
         if (!ByClass(s.Goal))
         {
-            var streak = Cosmic.GoldStreak;
+            var streak = Game.Cosmic.GoldStreak;
             if (streak < 0 || among == null) return null;
             var bestA = among.Where(m => CosmicPicker.KeepsStreak(m.Rank)).Select(m => CosmicPicker.Credits(m, Tier.Gold, Record(m.Id))).DefaultIfEmpty(0).Max();
             return (m, tier, record) => CosmicPicker.CreditsWithStreak(m, tier, record, streak, bestA);
@@ -249,8 +250,8 @@ internal sealed class CosmicPlanner
     {
         var tools = s.Goal == CosmicGoal.Tools;
         var target = Math.Clamp(s.ToolTarget, 0, CosmicTools.FinalStage);
-        var open = Planets.All.Where(Cosmic.Unlocked).ToList();
-        var here = Cosmic.CurrentPlanet;
+        var open = Planets.All.Where(Game.Cosmic.Unlocked).ToList();
+        var here = Game.Cosmic.CurrentPlanet;
         var planets = new Dictionary<uint, Planet>();
         var order = new List<WeightedClass>();
         foreach (var c in s.Classes.Where(c => c is >= 8 and <= 18).Distinct().OrderBy(c => c))
@@ -313,7 +314,7 @@ internal sealed class CosmicPlanner
         {
             // Nothing reached silver there with this gear earlier in the run: another planet for this class.
             if (Avoid.Contains((classJob, p))) { avoided = true; continue; }
-            value[p] = Candidates(data, p, classJob, level, Cosmic.Loaded, out _)
+            value[p] = Candidates(data, p, classJob, level, Game.Cosmic.Loaded, out _)
                 .Select(m => CosmicTools.Useful(tool, table, target, m.Reward.Research, CosmicPicker.Multiplier(Tier.Gold)))
                 .DefaultIfEmpty(0).Max();
         }
@@ -327,7 +328,7 @@ internal sealed class CosmicPlanner
     /// <summary>Cosmocredits still to earn for the goal (0 when it has no amount, or it's reached).</summary>
     public static int CreditsNeeded(CosmicSettings s, CosmicData data)
     {
-        var have = Cosmic.Credits;
+        var have = Game.Cosmic.Credits;
         return s.Goal switch
         {
             CosmicGoal.Cosmocredits => Math.Max(0, Math.Min(s.CreditsTarget, Planets.CosmocreditCap) - have),
@@ -451,7 +452,7 @@ internal sealed class CosmicPlanner
         if (maxGp <= 0) return null;
         var s = plugin.Config.Cosmic;
         var boon = s.BoonSeen.TryGetValue(m.Id, out var seen) ? seen
-            : Run.Gathering.GatherActions.BaseBoonChance(perception, plugin.Plans.Catalog?.Gather.BaseStats(StellarGathering.GatheringItemLevel(m.Rank)).Perception ?? 0);
+            : Provenance.Run.Gathering.GatherActions.BaseBoonChance(perception, plugin.Plans.Catalog?.Gather.BaseStats(StellarGathering.GatheringItemLevel(m.Rank)).Perception ?? 0);
         return new ScoreEstimateInput
         {
             Goal = m.Goal,
@@ -473,7 +474,7 @@ internal sealed class CosmicPlanner
     private IReadOnlyDictionary<Core.Gathering.GatherAction, int> LearnedForScore(int level)
     {
         if (learnedCache.TryGetValue(level, out var c) && DateTime.UtcNow - c.At < TimeSpan.FromSeconds(10)) return c.Actions;
-        var actions = Run.Gathering.GatherActions.LearnedForScore(level);
+        var actions = Provenance.Run.Gathering.GatherActions.LearnedForScore(level);
         learnedCache[level] = (DateTime.UtcNow, actions);
         return actions;
     }
@@ -610,7 +611,7 @@ internal sealed class CosmicPlanner
     {
         if (counts.TryGetValue((classJob, rank, gold), out var n)) return n;
         n = data.Missions.Count(m => m.ClassJob == classJob && m.Rank == rank && !m.Is(MissionKind.Critical)
-                                     && (gold ? Cosmic.Golded(m.Id) : Cosmic.Completed(m.Id)));
+                                     && (gold ? Game.Cosmic.Golded(m.Id) : Game.Cosmic.Completed(m.Id)));
         counts[(classJob, rank, gold)] = n;
         return n;
     }
@@ -696,7 +697,7 @@ internal sealed class CosmicPlanner
         var potionHq = medicine.Hq && GameState.BagCount(medicine.ItemId, true) > 0;
         var job = plugin.Plans.Profile?.Job(plan.ClassJob);
         if (job == null || plugin.Plans.Catalog is not { } catalog || TargetPlanet(s) is not { } planet) return;
-        var candidates = Candidates(catalog.Cosmic, planet, plan.ClassJob, job.Level, Cosmic.Loaded, out _)
+        var candidates = Candidates(catalog.Cosmic, planet, plan.ClassJob, job.Level, Game.Cosmic.Loaded, out _)
             .Take(judgeLimit.GetValueOrDefault(plan.ClassJob, JudgeFirst)).ToList();
         var with = CosmicPicker.Rank(candidates, m => Judge(m, job.Level, job.Stats, job.Manipulation, (foodId, foodHq, potionId, potionHq)), Record).Best;
         if (with == null || with.CreditsPerHour <= without.CreditsPerHour * 1.05) return;

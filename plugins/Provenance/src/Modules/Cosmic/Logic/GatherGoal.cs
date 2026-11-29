@@ -1,4 +1,4 @@
-namespace Provenance.Core.Cosmic;
+namespace Provenance.Modules.Cosmic.Logic;
 
 /// <summary>
 /// What a stellar mission's objective scores, from its WKSMissionToDo's WKSMissionText row (the line the mission

@@ -5,12 +5,15 @@ using System.Linq;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
-using Provenance.Core.Cosmic;
-using Provenance.Data;
 using Provenance.Integrations;
+using Provenance.Modules.Cosmic.Data;
+using Provenance.Modules.Cosmic.Game;
+using Provenance.Modules.Cosmic.Logic;
+using Provenance.UI;
+using Provenance.UI.Pages;
 using Provenance.UI.Theme;
 
-namespace Provenance.UI.Pages;
+namespace Provenance.Modules.Cosmic.UI;
 
 /// <summary>
 /// Cosmic Exploration (Expeditions): the planet and the crafters the loop works with, the goal and time limit, the
@@ -25,7 +28,7 @@ internal sealed class CosmicPage : Page
     public override string Title => "Cosmic Exploration";
     public override FontAwesomeIcon Icon => FontAwesomeIcon.Rocket;
 
-    private Run.Cosmic.CosmicRun Loop => Plugin.CosmicLoop;
+    private Run.CosmicRun Loop => Plugin.CosmicLoop;
     private CosmicSettings S => Config.Cosmic;
 
     public override (string Text, Vector4 Color)? Status
@@ -52,7 +55,7 @@ internal sealed class CosmicPage : Page
 
 
     /// <summary>The Cosmic loop's buttons while it runs: Stop, and Pause / Resume.</summary>
-    public static IEnumerable<FooterAction> CosmicRunActions(Run.Cosmic.CosmicRun loop)
+    public static IEnumerable<FooterAction> CosmicRunActions(Run.CosmicRun loop)
     {
         yield return new FooterAction("Stop", Ui.Kind.Danger, FontAwesomeIcon.Stop, () => loop.Stop(),
             Tooltip: loop.Paused ? "Ends the loop. A mission under way stays as it is." : "Stops once the item being crafted is finished. A mission under way stays as it is.");
@@ -129,12 +132,12 @@ internal sealed class CosmicPage : Page
         var s = Ui.S;
         Ui.BeginCard(width: w);
         using (Ui.F.Strong.Push()) Ui.Text("Planet");
-        var here = Cosmic.CurrentPlanet;
+        var here = Game.Cosmic.CurrentPlanet;
         if (S.Goal == CosmicGoal.Tools)
         {
             Ui.Wrapped("For the cosmic tools the loop picks the planet itself: whichever open planet's missions bring the class it's on the most research it still needs.", Palette.TextMuted);
             if (here is { } now)
-                using (Ui.F.Small.Push()) Ui.Wrapped($"You're on {now.Name()}: {Cosmic.Credits:N0} of {Planets.CosmocreditCap:N0} Cosmocredits.", Palette.TextMuted);
+                using (Ui.F.Small.Push()) Ui.Wrapped($"You're on {now.Name()}: {Game.Cosmic.Credits:N0} of {Planets.CosmocreditCap:N0} Cosmocredits.", Palette.TextMuted);
             Ui.EndCard();
             return;
         }
@@ -145,10 +148,10 @@ internal sealed class CosmicPage : Page
             planetItems = new List<DropdownItem> { new("Where you are", Sub: "The planet you're on, else the newest you've opened") };
             foreach (var p in Planets.All)
             {
-                var open = Cosmic.Unlocked(p);
+                var open = Game.Cosmic.Unlocked(p);
                 planetItems.Add(new DropdownItem(p.Name(), here == p ? "you're here" : null,
-                    Sub: open ? null : $"Opens with the quest \"{Cosmic.UnlockQuestName(p)}\"", Disabled: !open,
-                    Tooltip: open ? null : $"{p.Name()} isn't open yet: it opens with the quest \"{Cosmic.UnlockQuestName(p)}\"."));
+                    Sub: open ? null : $"Opens with the quest \"{Game.Cosmic.UnlockQuestName(p)}\"", Disabled: !open,
+                    Tooltip: open ? null : $"{p.Name()} isn't open yet: it opens with the quest \"{Game.Cosmic.UnlockQuestName(p)}\"."));
             }
         }
         var pick = Ui.DropdownList("##planet", planetItems, S.Planet + 1, "");
@@ -158,7 +161,7 @@ internal sealed class CosmicPage : Page
         {
             var parts = new List<string>
             {
-                $"{Cosmic.Credits:N0} of {Planets.CosmocreditCap:N0} Cosmocredits",
+                $"{Game.Cosmic.Credits:N0} of {Planets.CosmocreditCap:N0} Cosmocredits",
                 $"{GameState.CurrencyCount(at.CreditItem()):N0} of {Planets.PlanetCreditCap:N0} {at.Name()} credits",
             };
             if (at.Dronebit() is var bit and not 0) parts.Add($"{GameState.CurrencyCount(bit):N0} of {Planets.DronebitCap:N0} dronebits");
@@ -265,7 +268,7 @@ internal sealed class CosmicPage : Page
                 if (ImGui.InputInt("##creditstarget", ref target, 500, 5000)) { S.CreditsTarget = Math.Clamp(target, 100, Planets.CosmocreditCap); Config.Save(); }
                 ImGui.SameLine(0, 10 * s);
                 ImGui.SetCursorPosY(ImGui.GetCursorPosY() + 6 * s);
-                Ui.Muted(string.Create(CultureInfo.InvariantCulture, $"Cosmocredits (you have {Cosmic.Credits:N0}; they cap at {Planets.CosmocreditCap:N0})"));
+                Ui.Muted(string.Create(CultureInfo.InvariantCulture, $"Cosmocredits (you have {Game.Cosmic.Credits:N0}; they cap at {Planets.CosmocreditCap:N0})"));
                 break;
             }
             case CosmicGoal.ShoppingList:
@@ -325,9 +328,9 @@ internal sealed class CosmicPage : Page
         ImGui.SameLine(0, 10 * s);
         ImGui.SetCursorPosY(ImGui.GetCursorPosY() - 4 * s);
         var target = Math.Clamp(S.ToolTarget, 0, CosmicTools.FinalStage);
-        if (Ui.DropdownField("##tooltarget", Run.Cosmic.CosmicRun.ToolName(target), "Pick a stage", 220 * s, FontAwesomeIcon.Tools))
+        if (Ui.DropdownField("##tooltarget", Run.CosmicRun.ToolName(target), "Pick a stage", 220 * s, FontAwesomeIcon.Tools))
             stageItems = Enumerable.Range(0, CosmicTools.FinalStage + 1)
-                .Select(i => new DropdownItem(Run.Cosmic.CosmicRun.ToolName(i), i == CosmicTools.FinalStage ? "the final tool" : null)).ToList();
+                .Select(i => new DropdownItem(Run.CosmicRun.ToolName(i), i == CosmicTools.FinalStage ? "the final tool" : null)).ToList();
         var pick = Ui.DropdownList("##tooltarget", stageItems, target, "");
         if (pick >= 0) { S.ToolTarget = pick; Config.Save(); }
         using (Ui.F.Small.Push())
@@ -443,7 +446,7 @@ internal sealed class CosmicPage : Page
         }
         var labelW = 92 * s;
         using (Ui.F.Strong.Push())
-            dl.AddText(start + new Vector2(0, (30 * s - ImGui.GetTextLineHeight()) / 2), Palette.U32(Palette.Text), Run.Cosmic.CosmicRun.ToolName(tool.Held));
+            dl.AddText(start + new Vector2(0, (30 * s - ImGui.GetTextLineHeight()) / 2), Palette.U32(Palette.Text), Run.CosmicRun.ToolName(tool.Held));
         if (tool.Held >= CosmicTools.FinalStage)
         {
             using (Ui.F.Small.Push()) dl.AddText(start + new Vector2(labelW, 8 * s), Palette.U32(Palette.Accent), "The final tool");
@@ -475,7 +478,7 @@ internal sealed class CosmicPage : Page
         }
         ImGui.SetCursorScreenPos(start);
         ImGui.Dummy(new Vector2(width, 30 * s));
-        if (tip.Count > 0) Ui.Tooltip($"Towards {Run.Cosmic.CosmicRun.ToolName(next)}:\n" + string.Join("\n", tip));
+        if (tip.Count > 0) Ui.Tooltip($"Towards {Run.CosmicRun.ToolName(next)}:\n" + string.Join("\n", tip));
     }
 
     /// <summary>The class score and a bar towards the target.</summary>
@@ -628,7 +631,7 @@ internal sealed class CosmicPage : Page
         if (S.Shopping.Count > 0)
         {
             var cost = CosmicPlanner.ShoppingCost(S, data);
-            var have = Cosmic.Credits;
+            var have = Game.Cosmic.Credits;
             if (cost > 0)
                 using (Ui.F.Small.Push())
                     Ui.Wrapped(cost <= have ? $"Costs {cost:N0} Cosmocredits; you have {have:N0}, enough for all of it."

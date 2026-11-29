@@ -3,8 +3,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Numerics;
-using Provenance.Core.Cosmic;
 using Provenance.Core.Gathering;
+using Provenance.Modules.Cosmic.Logic;
 using Xunit;
 
 namespace Provenance.Tests;

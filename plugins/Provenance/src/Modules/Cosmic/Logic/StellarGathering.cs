@@ -4,7 +4,7 @@ using System.Linq;
 using System.Numerics;
 using Provenance.Core.Gathering;
 
-namespace Provenance.Core.Cosmic;
+namespace Provenance.Modules.Cosmic.Logic;
 
 /// <summary>What a miner's or botanist's own mission does next.</summary>
 public enum StellarVerdict : byte

@@ -6,15 +6,15 @@ using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.ClientState.Objects.Types;
 using FFXIVClientStructs.FFXIV.Client.Game;
-using Provenance.Core.Cosmic;
 using Provenance.Core.Gathering;
 using Provenance.Integrations;
 using Provenance.Core.Fishing;
 using Provenance.Integrations.Fishing;
+using Provenance.Modules.Cosmic.Logic;
 using Provenance.Run.Gathering;
 using GameObjectStruct = FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject;
 
-namespace Provenance.Run.Cosmic;
+namespace Provenance.Modules.Cosmic.Run;
 
 /// <summary>
 /// The gatherer's half of a two-class mission: gather a raw material from the nodes the mission puts up around its

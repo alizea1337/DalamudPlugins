@@ -5,7 +5,7 @@ using System.Linq;
 using System.Numerics;
 using System.Text.Json;
 
-namespace Provenance.Core.Cosmic;
+namespace Provenance.Modules.Cosmic.Logic;
 
 /// <summary>A gathering point in a stellar mission area.</summary>
 /// <param name="Id">Its GatheringPoint row, which is also the game object's data id.</param>

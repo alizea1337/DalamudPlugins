@@ -8,13 +8,14 @@ using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.ClientState.Objects.Types;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using Provenance.Core.Catalog;
-using Provenance.Core.Cosmic;
 using Provenance.Core.Gathering;
 using Provenance.Data;
 using Provenance.Integrations;
+using Provenance.Modules.Cosmic.Data;
+using Provenance.Modules.Cosmic.Logic;
 using Provenance.Run.Gathering;
 
-namespace Provenance.Run.Cosmic;
+namespace Provenance.Modules.Cosmic.Run;
 
 /// <summary>
 /// A miner's or botanist's own stellar mission, from taking it to the moment it's reported or given up: round the
@@ -134,7 +135,7 @@ internal sealed unsafe class StellarGatherer
         solving = null;
         usedAt.Clear();
         fallbackAimNoted = false;
-        lastScore = Integrations.Cosmic.Score;
+        lastScore = Game.Cosmic.Score;
         points.Clear();
         route = CosmicRoutes.For(m);
         if (route != null) points.AddRange(route.Nodes);
@@ -147,12 +148,12 @@ internal sealed unsafe class StellarGatherer
         DebugLog.Write("stellar", $"mission {m.Id} {m.Label}: goal {m.Goal} (text {m.Objective?.Text}), class {m.ClassJob}, marker {m.MapMarker}, "
                                   + $"{(route != null ? $"route of {route.Nodes.Count} points" : $"no route, {points.Count} points found before")}, bronze/silver/gold {m.Bronze}/{m.Silver}/{m.Gold}, "
                                   + $"targets [{string.Join(", ", (m.Objective?.Targets ?? m.Targets).Select(t => $"{t.ItemId}x{t.Count}"))}], scored [{string.Join(",", m.ScoredItems)}], "
-                                  + $"action {m.Action} x{m.ActionCharges}, time left {left?.ToString("0") ?? "?"} s ({timeSource}), score {lastScore}, rank {Integrations.Cosmic.Rank}, "
+                                  + $"action {m.Action} x{m.ActionCharges}, time left {left?.ToString("0") ?? "?"} s ({timeSource}), score {lastScore}, rank {Game.Cosmic.Rank}, "
                                   + $"duty actions: {DutyActions.Describe()}, carried on {!exact}");
         // No game counter of the points visited is known (what the collected counters count isn't confirmed): a mission
         // carried on with counts its visits from here, and the time and empty-round rules end it otherwise.
         if (!exact)
-            DebugLog.Write("stellar", $"carried on: visits counted from now (collected counters {Integrations.Cosmic.Collected.Total}/{Integrations.Cosmic.Collected.Individual})");
+            DebugLog.Write("stellar", $"carried on: visits counted from now (collected counters {Game.Cosmic.Collected.Total}/{Game.Cosmic.Collected.Individual})");
         step = Step.Prepare;
         Status = "Starting the mission";
     }
@@ -169,7 +170,7 @@ internal sealed unsafe class StellarGatherer
         plan = null;
         solving = null;
         target = -1;
-        DebugLog.Write("stellar", $"resumed mission {m.Id}: visits {visits}, round {tour.Rounds}, score {Integrations.Cosmic.Score}");
+        DebugLog.Write("stellar", $"resumed mission {m.Id}: visits {visits}, round {tour.Rounds}, score {Game.Cosmic.Score}");
         step = Step.Prepare;
         Status = "Carrying on with the mission";
     }
@@ -185,7 +186,7 @@ internal sealed unsafe class StellarGatherer
     public IEnumerable<string> Describe()
     {
         if (step == Step.Idle && mission == null) yield break;
-        yield return $"gatherer mission: step {step}, {mission?.Id} goal {mission?.Goal}, score {Integrations.Cosmic.Score}, rank {Integrations.Cosmic.Rank}, "
+        yield return $"gatherer mission: step {step}, {mission?.Id} goal {mission?.Goal}, score {Game.Cosmic.Score}, rank {Game.Cosmic.Rank}, "
                      + $"time left {SecondsLeft()?.ToString("0") ?? "?"} s ({timeSource}), visits {visits}, round {tour.Rounds}, empty rounds {emptyRounds}, "
                      + $"points {points.Count} ({(route != null ? "route" : "found")}), target {target}, chain {chain}, outcome {Outcome} {Reason}";
     }
@@ -194,7 +195,7 @@ internal sealed unsafe class StellarGatherer
     private double? SecondsLeft()
     {
         if (mission == null) return null;
-        var (left, source) = Integrations.Cosmic.SecondsLeft(mission.TimeLimitSeconds, takenAt, takenExact);
+        var (left, source) = Game.Cosmic.SecondsLeft(mission.TimeLimitSeconds, takenAt, takenExact);
         if (source != timeSource)
         {
             if (timeSource.Length > 0) DebugLog.Write("stellar", $"time left now from the {source} (was {timeSource})");
@@ -210,12 +211,12 @@ internal sealed unsafe class StellarGatherer
         if (me == null || Services.Condition[ConditionFlag.BetweenAreas]) return;
         if (Services.Condition[ConditionFlag.ExecutingGatheringAction] || Services.Condition[ConditionFlag.Casting]) { Wait(0.1); return; }
         if (step == Step.Leave) { Leave(); return; }
-        if (Integrations.Cosmic.ActiveMission != mission.Id) { Fail("The mission ended before it was reported."); return; }
-        if (Integrations.Cosmic.Failed) { Fail("The mission failed."); return; }
+        if (Game.Cosmic.ActiveMission != mission.Id) { Fail("The mission ended before it was reported."); return; }
+        if (Game.Cosmic.Failed) { Fail("The mission failed."); return; }
         var (verdict, why) = StellarGathering.Decide(new StellarState
         {
             Goal = mission.Goal,
-            Rank = Integrations.Cosmic.Rank,
+            Rank = Game.Cosmic.Rank,
             SecondsLeft = SecondsLeft(),
             // The point that's open counts once it's done (a limited-points mission's last one is still worked).
             Visits = step == Step.Node ? visits - 1 : visits,
@@ -224,7 +225,7 @@ internal sealed unsafe class StellarGatherer
         });
         if (verdict != StellarVerdict.KeepGathering)
         {
-            DebugLog.Write("stellar", $"stop: {verdict}, {why}; score {Integrations.Cosmic.Score}, rank {Integrations.Cosmic.Rank}, visits {visits}, time left {SecondsLeft()?.ToString("0") ?? "?"} s ({timeSource})");
+            DebugLog.Write("stellar", $"stop: {verdict}, {why}; score {Game.Cosmic.Score}, rank {Game.Cosmic.Rank}, visits {visits}, time left {SecondsLeft()?.ToString("0") ?? "?"} s ({timeSource})");
             StartLeaving(verdict == StellarVerdict.Report ? Result.Report : Result.Abandon, why);
             return;
         }
@@ -490,10 +491,10 @@ internal sealed unsafe class StellarGatherer
         progress = default;
         reachTries = closeTries = lastGp = 0;
         collectableFull = Services.Objects.LocalPlayer is { } p && p.CurrentGp >= CollectableRotation.FullRotationGp;
-        nodeScoreAtOpen = Integrations.Cosmic.Score;
-        var (total, single) = Integrations.Cosmic.Collected;
+        nodeScoreAtOpen = Game.Cosmic.Score;
+        var (total, single) = Game.Cosmic.Collected;
         DebugLog.Write("stellar", $"opened point {target} ({(target >= 0 ? points[target].Id : 0)}), visit {visits}: GP {Services.Objects.LocalPlayer?.CurrentGp}, "
-                                  + $"chain so far {chain}, Greater Reach lit {GatherActions.HasStatus(GreaterReachStatus)}, score {nodeScoreAtOpen}, rank {Integrations.Cosmic.Rank}, "
+                                  + $"chain so far {chain}, Greater Reach lit {GatherActions.HasStatus(GreaterReachStatus)}, score {nodeScoreAtOpen}, rank {Game.Cosmic.Rank}, "
                                   + $"collected {total}/{single}, time left {SecondsLeft()?.ToString("0") ?? "?"} s");
         step = Step.Node;
         Status = "Gathering";
@@ -501,8 +502,8 @@ internal sealed unsafe class StellarGatherer
 
     private void OnPointClosed()
     {
-        var (total, single) = Integrations.Cosmic.Collected;
-        DebugLog.Write("stellar", $"left point {target}: {nodeHits} gathers, score {nodeScoreAtOpen} -> {Integrations.Cosmic.Score}, rank {Integrations.Cosmic.Rank}, "
+        var (total, single) = Game.Cosmic.Collected;
+        DebugLog.Write("stellar", $"left point {target}: {nodeHits} gathers, score {nodeScoreAtOpen} -> {Game.Cosmic.Score}, rank {Game.Cosmic.Rank}, "
                                   + $"chain {chain}, collected {total}/{single}");
         if (target >= 0) tour.Done(target);
         plan = null;
@@ -545,7 +546,7 @@ internal sealed unsafe class StellarGatherer
     private bool Stuck(CollectableWindow? masterpiece, GatheringWindow? window)
     {
         var now = (masterpiece != null, masterpiece?.Integrity ?? window!.Integrity, masterpiece?.Collectability ?? 0,
-            Services.Objects.LocalPlayer?.CurrentGp ?? 0, Integrations.Cosmic.Score);
+            Services.Objects.LocalPlayer?.CurrentGp ?? 0, Game.Cosmic.Score);
         if (now != progress)
         {
             progress = now;
@@ -563,10 +564,10 @@ internal sealed unsafe class StellarGatherer
     /// <summary>Score changes in the debug log, with what came before them (the open questions: per gather, per item, does a chain carry on).</summary>
     private void NoteScore()
     {
-        var score = Integrations.Cosmic.Score;
+        var score = Game.Cosmic.Score;
         if (score == lastScore) return;
-        var (total, single) = Integrations.Cosmic.Collected;
-        DebugLog.Write("stellar", $"score {lastScore} -> {score} (+{(long)score - lastScore}), rank {Integrations.Cosmic.Rank}, chain {chain}, gathers here {nodeHits}, collected {total}/{single}");
+        var (total, single) = Game.Cosmic.Collected;
+        DebugLog.Write("stellar", $"score {lastScore} -> {score} (+{(long)score - lastScore}), rank {Game.Cosmic.Rank}, chain {chain}, gathers here {nodeHits}, collected {total}/{single}");
         lastScore = score;
     }
 
@@ -664,8 +665,8 @@ internal sealed unsafe class StellarGatherer
             action = GatherAction.GreaterReach;
         }
         DebugLog.Write("stellar", $"point {target}: attempts {state.Integrity}/{state.MaxIntegrity}, GP {state.Gp}/{state.MaxGp}, boon {state.BoonChance}%, chain {nodeHits} "
-                                  + $"(mission {chain}), eureka {state.Eureka}, reach lit {reachLit}, gifts [{string.Join(",", active)}], score {Integrations.Cosmic.Score} -> {action}");
-        Status = $"Gathering (score {Integrations.Cosmic.Score:N0}, {RankText()})";
+                                  + $"(mission {chain}), eureka {state.Eureka}, reach lit {reachLit}, gifts [{string.Join(",", active)}], score {Game.Cosmic.Score} -> {action}");
+        Status = $"Gathering (score {Game.Cosmic.Score:N0}, {RankText()})";
         switch (action)
         {
             case GatherAction.Gather:
@@ -694,7 +695,7 @@ internal sealed unsafe class StellarGatherer
     private void ItemAction(GatheringWindow window, GatherSlot slot)
     {
         var job = GameState.CurrentJob;
-        Status = mission.Goal == GatherGoal.TimeAttack ? "Gathering against the clock" : $"Gathering (score {Integrations.Cosmic.Score:N0}, {RankText()})";
+        Status = mission.Goal == GatherGoal.TimeAttack ? "Gathering against the clock" : $"Gathering (score {Game.Cosmic.Score:N0}, {RankText()})";
         if (window.Integrity < window.MaxIntegrity && GatherActions.HasStatus(GatherActions.EurekaMoment) && GatherActions.Learned(GatherAction.Wise, GameState.JobLevel(job)))
         {
             plan = null;
@@ -757,7 +758,7 @@ internal sealed unsafe class StellarGatherer
             highStandard, GatherActions.HasStatus(GatherActions.CollectorsStandard), 99);
         var (aim, _) = CollectableRotation.Scores(state);
         var charges = mission.Action == StellarAction.CollectorsStandard ? DutyActions.Charges(CosmicData.CollectorsStellarStandard) : 0;
-        Status = $"Collectable: {w.Collectability} of {aim} (score {Integrations.Cosmic.Score:N0}, {RankText()})";
+        Status = $"Collectable: {w.Collectability} of {aim} (score {Game.Cosmic.Score:N0}, {RankText()})";
         if (DateTime.UtcNow - standardAt > TimeSpan.FromSeconds(2)
             && StellarGathering.UseStellarStandard(charges, highStandard, w.Collectability, aim, w.Integrity, w.MeticulousGain, w.ScourGain))
         {
@@ -768,12 +769,12 @@ internal sealed unsafe class StellarGatherer
         }
         var next = CollectableRotation.Next(state, GatherActions.ForCollectables(), collectableFull);
         DebugLog.Write("stellar", $"collectable {w.ItemId}: {w.Collectability} (tiers {low}/{mid}/{high}), attempts {w.Integrity}/{w.MaxIntegrity}, GP {p.CurrentGp}, "
-                                  + $"high standard {highStandard}, score {Integrations.Cosmic.Score} -> {next}");
+                                  + $"high standard {highStandard}, score {Game.Cosmic.Score} -> {next}");
         if (!GatherActions.Use(next, job)) GatherActions.Use(GatherAction.Collect, job);
         Wait(0.6);
     }
 
-    private static string RankText() => Integrations.Cosmic.Rank == Tier.None ? "no medal yet" : Integrations.Cosmic.Rank.ToString().ToLowerInvariant();
+    private static string RankText() => Game.Cosmic.Rank == Tier.None ? "no medal yet" : Game.Cosmic.Rank.ToString().ToLowerInvariant();
 
     // ------------------------------------------------------------------ ending
 
@@ -792,7 +793,7 @@ internal sealed unsafe class StellarGatherer
 
     private void Leave()
     {
-        var open = Integrations.Cosmic.GatheringWindowOpen;
+        var open = Game.Cosmic.GatheringWindowOpen;
         if ((open || Services.Condition[ConditionFlag.Gathering]) && DateTime.UtcNow < deadline)
         {
             Interact.Close("GatheringMasterpiece");
@@ -808,7 +809,7 @@ internal sealed unsafe class StellarGatherer
     {
         Failure = why;
         DebugLog.Write("stellar", "failed: " + why);
-        if (Integrations.Cosmic.GatheringWindowOpen || Services.Condition[ConditionFlag.Gathering]) { StartLeaving(Result.Failed, why); return; }
+        if (Game.Cosmic.GatheringWindowOpen || Services.Condition[ConditionFlag.Gathering]) { StartLeaving(Result.Failed, why); return; }
         Finish(Result.Failed, why);
     }
 

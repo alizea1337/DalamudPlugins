@@ -499,7 +499,7 @@ public sealed class CosmicSettings
     /// <summary>Which way <see cref="Records"/> were learned; older ones are dropped on load (they stopped after one craft).</summary>
     public int RecordsVersion { get; set; }
     /// <summary>What runs of each mission came to (keyed by WKSMissionUnit row).</summary>
-    public Dictionary<uint, Core.Cosmic.MissionRecord> Records { get; set; } = new();
+    public Dictionary<uint, Modules.Cosmic.Logic.MissionRecord> Records { get; set; } = new();
 
     /// <summary>Miners' and botanists' missions: gathering points found in mission areas the shipped routes don't cover (map marker row → point ids; their positions are learned with the order run's).</summary>
     public Dictionary<uint, List<uint>> MarkerPoints { get; set; } = new();
@@ -511,9 +511,9 @@ public sealed class CosmicSettings
     /// <summary>For the tool and class score goals: how much each class matters (ClassJob row → weight; higher goes first).</summary>
     public Dictionary<uint, int> Weights { get; set; } = new();
     /// <summary>For the tool goal: the stage to raise the tools to (0 the first prototype … 19 the final tool).</summary>
-    public int ToolTarget { get; set; } = Core.Cosmic.CosmicTools.FinalStage;
+    public int ToolTarget { get; set; } = Modules.Cosmic.Logic.CosmicTools.FinalStage;
     /// <summary>For the class score goal: the score to raise each class to.</summary>
-    public int ScoreTarget { get; set; } = Core.Cosmic.CosmicTools.ScoreTitle;
+    public int ScoreTarget { get; set; } = Modules.Cosmic.Logic.CosmicTools.ScoreTitle;
     /// <summary>Upgrade a tool at Researchingway as soon as it has the research (off: the run stops and says so).</summary>
     public bool UpgradeTools { get; set; } = true;
     /// <summary>Upgrade tools that have materia melded too (off: the run stops first and asks).</summary>

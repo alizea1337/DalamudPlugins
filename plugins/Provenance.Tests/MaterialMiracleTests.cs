@@ -1,5 +1,5 @@
-using Provenance.Core.Cosmic;
 using Provenance.Core.Crafting;
+using Provenance.Modules.Cosmic.Logic;
 using Xunit;
 
 namespace Provenance.Tests;

@@ -1,10 +1,9 @@
 using System;
 using System.Globalization;
 using Provenance.Core.Catalog;
-using Provenance.Core.Cosmic;
 using Provenance.Core.Crafting;
-using Provenance.Core.Gathering;
 using Provenance.Core.Planning;
+using Provenance.Modules.Cosmic.Logic;
 using Xunit;
 
 namespace Provenance.Tests;

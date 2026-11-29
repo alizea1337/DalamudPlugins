@@ -4,9 +4,9 @@ using System.Linq;
 using System.Numerics;
 using System.Text.Json;
 using Lumina.Excel.Sheets;
-using Provenance.Core.Cosmic;
+using Provenance.Modules.Cosmic.Logic;
 
-namespace Provenance.Data;
+namespace Provenance.Modules.Cosmic.Data;
 
 /// <summary>Something the Cosmocredit Exchange sells, with where it sits in the shop.</summary>
 /// <param name="Index">Its row in the special shop, which is the order the shop window lists it in.</param>

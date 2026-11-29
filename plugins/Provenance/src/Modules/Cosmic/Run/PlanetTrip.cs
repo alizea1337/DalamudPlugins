@@ -3,11 +3,11 @@ using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Enums;
 using ECommons.Automation;
 using Lumina.Excel;
-using Provenance.Core.Cosmic;
-using Provenance.Data;
 using Provenance.Integrations;
+using Provenance.Modules.Cosmic.Data;
+using Provenance.Modules.Cosmic.Logic;
 
-namespace Provenance.Run.Cosmic;
+namespace Provenance.Modules.Cosmic.Run;
 
 /// <summary>
 /// Gets to a Cosmic Exploration planet: from anywhere through Mare Lamentorum's Bestways Burrow aetheryte ("Travel to
@@ -37,9 +37,9 @@ internal sealed unsafe class PlanetTrip
         Failure = null;
         tries = 0;
         noted = Step.Idle;
-        DebugLog.Write("travel", $"planet trip to {planet.Name()} from {(Integrations.Cosmic.CurrentPlanet is { } from ? from.Name() : "zone " + Services.ClientState.TerritoryType)}");
-        if (Integrations.Cosmic.CurrentPlanet == planet) { step = Step.Done; return; }
-        if (Integrations.Cosmic.CurrentPlanet is { } here) { ToCruiser(here); return; }
+        DebugLog.Write("travel", $"planet trip to {planet.Name()} from {(Game.Cosmic.CurrentPlanet is { } from ? from.Name() : "zone " + Services.ClientState.TerritoryType)}");
+        if (Game.Cosmic.CurrentPlanet == planet) { step = Step.Done; return; }
+        if (Game.Cosmic.CurrentPlanet is { } here) { ToCruiser(here); return; }
         var crystal = Teleporter.Position(CosmicData.BestwaysBurrow);
         travel.GoTo("Bestways Burrow", CosmicData.MareLamentorum, new System.Numerics.Vector2(crystal?.X ?? 0, crystal?.Z ?? 0), 7f,
             () => Interact.Crystal(CosmicData.BestwaysBurrow)?.Position);
@@ -93,7 +93,7 @@ internal sealed unsafe class PlanetTrip
     /// <summary>The aetheryte's menu offers "Travel to …" for the newest planet; the target's own entry when it's there.</summary>
     private void BurrowTalk()
     {
-        if (Integrations.Cosmic.CurrentPlanet != null || Services.Condition[ConditionFlag.BetweenAreas]) { Landed(); return; }
+        if (Game.Cosmic.CurrentPlanet != null || Services.Condition[ConditionFlag.BetweenAreas]) { Landed(); return; }
         if (Interact.Yes()) { Wait(1); return; }
         if (Interact.Menu() is { } menu)
         {
@@ -101,7 +101,7 @@ internal sealed unsafe class PlanetTrip
             var labels = new System.Collections.Generic.List<string> { BurrowText(target) };
             foreach (var p in Planets.All) labels.Add(BurrowText(p));
             if (Interact.Choose(labels)) { Status = "Travelling to the planet"; Wait(1.5); return; }
-            Fail("The aetheryte's menu had no way to the planets (is the quest \"" + Integrations.Cosmic.UnlockQuestName(Planet.SinusArdorum) + "\" done?).");
+            Fail("The aetheryte's menu had no way to the planets (is the quest \"" + Game.Cosmic.UnlockQuestName(Planet.SinusArdorum) + "\" done?).");
             return;
         }
         if (Interact.SkipTalk()) { Wait(0.3); return; }
@@ -121,7 +121,7 @@ internal sealed unsafe class PlanetTrip
     private void Landing()
     {
         if (Services.Condition[ConditionFlag.BetweenAreas] || Services.Objects.LocalPlayer == null) { Wait(0.5); return; }
-        if (Integrations.Cosmic.CurrentPlanet is not { } here)
+        if (Game.Cosmic.CurrentPlanet is not { } here)
         {
             if (DateTime.UtcNow > deadline) Fail("Didn't arrive on a planet.");
             else Wait(0.5);
@@ -161,7 +161,7 @@ internal sealed unsafe class PlanetTrip
         }
         if (Interact.SkipTalk()) { Wait(0.3); return; }
         if (DateTime.UtcNow > deadline || ++tries > 6) { Fail("Couldn't talk to Cruisingway."); return; }
-        var here = Integrations.Cosmic.CurrentPlanet;
+        var here = Game.Cosmic.CurrentPlanet;
         var npc = here == null ? null : Interact.Nearest(ObjectKind.EventNpc, id => id == CosmicData.Cruiser(here.Value).Id);
         if (npc == null) { Fail("Couldn't find Cruisingway here."); return; }
         Interact.With(npc, travels: true);
@@ -173,7 +173,7 @@ internal sealed unsafe class PlanetTrip
     {
         if (Interact.Yes()) { Wait(1); return; }
         if (Services.Condition[ConditionFlag.BetweenAreas]) { Landed(); return; }
-        if (Integrations.Cosmic.CurrentPlanet == target) { step = Step.Done; Status = "On " + target.Name(); return; }
+        if (Game.Cosmic.CurrentPlanet == target) { step = Step.Done; Status = "On " + target.Name(); return; }
         if (DateTime.UtcNow > deadline) Fail("The flight to " + target.Name() + " didn't start.");
         else Wait(0.5);
     }
