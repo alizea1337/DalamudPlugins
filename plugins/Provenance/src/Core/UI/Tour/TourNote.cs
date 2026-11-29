@@ -29,7 +29,7 @@ internal static class TourNote
             Ui.Wrapped("Still missing from the tour: " + string.Join(", ", missing) + ".", Palette.TextMuted, inner - close - 30 * s);
             // Not while a run goes: the tour would cover its page and its Stop button.
             if (TourView.Busy(core) is { } busy)
-                using (Ui.F.Small.Push()) Ui.Wrapped(busy, Palette.TextFaint);
+                using (Ui.F.Small.Push()) Ui.Wrapped(busy, Palette.TextMuted);
             else
             {
                 ImGui.SetCursorPosX(ImGui.GetCursorPosX() - 10 * s);

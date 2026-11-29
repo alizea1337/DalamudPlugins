@@ -54,6 +54,71 @@ internal static partial class Ui
     }
 
     /// <summary>
+    /// A tag that can be clicked, at <paramref name="pos"/> and at most <paramref name="maxWidth"/> wide (the text is
+    /// shortened to fit): the quiet "Recommended: …" that sets the recommended value. A matching tag isn't clickable.
+    /// </summary>
+    /// <returns>True when clicked.</returns>
+    public static bool TagButton(string id, Vector2 pos, Recommend tag, float maxWidth, string? tooltip = null)
+    {
+        var s = S;
+        var h = TagHeight * s;
+        if (tag.Matches || maxWidth < 40 * s)
+        {
+            if (maxWidth >= TagWidth(tag)) DrawTag(ImGui.GetWindowDrawList(), pos, tag);
+            return false;
+        }
+        string text;
+        float textW;
+        using (F.Small.Push())
+        {
+            text = Fit(tag.Text, maxWidth - 16 * s);
+            textW = ImGui.CalcTextSize(text).X;
+        }
+        var w = textW + 16 * s;
+        var clicked = HitArea(id, pos, w);
+        var hovered = ImGui.IsItemHovered();
+        if (hovered) ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+        if (tooltip != null) Tooltip(tooltip);
+        var dl = ImGui.GetWindowDrawList();
+        dl.AddRectFilled(pos, pos + new Vector2(w, h), Palette.U32(hovered ? Palette.RaisedHover : Palette.Raised), h / 2);
+        using (F.Small.Push())
+            dl.AddText(new Vector2(pos.X + 8 * s, pos.Y + (h - ImGui.GetTextLineHeight()) / 2), Palette.U32(hovered ? Palette.Text : Palette.TextMuted), text);
+        return clicked;
+    }
+
+    /// <summary>A small on/off pill the size of a tag ("HQ"): the accent with a tick when on, quiet when off.</summary>
+    /// <returns>True when clicked.</returns>
+    public static bool TagToggle(string id, Vector2 pos, string label, bool on, string? tooltip = null)
+    {
+        var s = S;
+        var h = TagHeight * s;
+        var tag = new Recommend(label, on);
+        var w = TagWidth(tag);
+        var clicked = HitArea(id, pos, w);
+        var hovered = ImGui.IsItemHovered();
+        if (hovered) ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+        if (tooltip != null) Tooltip(tooltip);
+        var dl = ImGui.GetWindowDrawList();
+        if (hovered && !on) dl.AddRectFilled(pos, pos + new Vector2(w, h), Palette.U32(Palette.RaisedHover), h / 2);
+        else DrawTag(dl, pos, tag);
+        if (hovered && !on)
+            using (F.Small.Push())
+                dl.AddText(new Vector2(pos.X + 8 * s, pos.Y + (h - ImGui.GetTextLineHeight()) / 2), Palette.U32(Palette.Text), label);
+        return clicked;
+    }
+
+    /// <summary>How tall a clickable tag's target is (before scaling): the tag, with room above and below to make 24.</summary>
+    public const float TagHitHeight = 24f;
+
+    /// <summary>The click target of a tag drawn at <paramref name="pos"/>, taller than the tag so it's easy to hit.</summary>
+    private static bool HitArea(string id, Vector2 pos, float width)
+    {
+        var s = S;
+        ImGui.SetCursorScreenPos(pos - new Vector2(0, (TagHitHeight - TagHeight) / 2 * s));
+        return ImGui.InvisibleButton(id, new Vector2(width, TagHitHeight * s));
+    }
+
+    /// <summary>
     /// The tag after the item just drawn, on its line and centred on it (nothing without a tag). It drops to the next
     /// line when the line has no room left.
     /// </summary>

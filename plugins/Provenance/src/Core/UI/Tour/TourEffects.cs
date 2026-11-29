@@ -88,6 +88,9 @@ internal static class TourEffects
         }
     }
 
+    /// <summary>How far the tick's burst reaches from its centre at most, in tick radii (the light's rim and the ring's).</summary>
+    public const float BurstReach = 2.5f;
+
     /// <summary>
     /// The tick at the end of the tour, in a tinted circle of <paramref name="radius"/>: its stroke drawn up to
     /// <paramref name="stroke"/> (0 to 1), and the burst of light behind it.
@@ -98,8 +101,9 @@ internal static class TourEffects
         var accent = Palette.Accent;
         if (burst > 0.001f)
         {
-            SoftLight(dl, center, radius * (1.4f + 1.6f * spread), accent, burst);
-            dl.AddCircle(center, radius * (1.05f + 1.1f * spread), Palette.U32(Palette.WithAlpha(accent, burst * 0.8f)), 64, 1.5f * s);
+            // Both stay within BurstReach radii, the room the step keeps above the tick.
+            SoftLight(dl, center, radius * (1.3f + (BurstReach - 1.3f) * spread), accent, burst);
+            dl.AddCircle(center, radius * (1.05f + 1.0f * spread), Palette.U32(Palette.WithAlpha(accent, burst * 0.8f)), 64, 1.5f * s);
         }
         dl.AddCircleFilled(center, radius, Palette.U32(Palette.WithAlpha(accent, 0.16f * alpha)), 64);
         dl.AddCircle(center, radius, Palette.U32(Palette.WithAlpha(accent, 0.55f * alpha)), 64, 1.5f * s);

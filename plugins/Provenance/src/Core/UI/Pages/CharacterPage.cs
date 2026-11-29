@@ -430,23 +430,41 @@ internal sealed class CharacterPage : Page
     /// <summary>The food or medicine that adds the most at the character's stats (the pickers' "Best"); null before a check.</summary>
     internal ConsumableInfo? Best(ConsumableKind kind, Discipline d) => Ranked(kind, d).Select(r => r.C).FirstOrDefault();
 
+    /// <summary>Widest a food or medicine cell gets, and how narrow before the two stack.</summary>
+    private const float CellMax = 340f;
+    private const float CellMin = 210f;
+    private const float CellGap = 16f;
+
+    /// <summary>
+    /// Food and medicine side by side in two cells of the same width (stacked when there's no room for two): each is the
+    /// picker at the cell's full width, with a line under it for HQ and, in the tour, the recommendation.
+    /// </summary>
     private void ConsumableRow(Discipline d, bool tour = false)
     {
         var s = Ui.S;
         var (food, medicine) = Config.Consumables.For(d);
-        ImGui.SetCursorPosY(ImGui.GetCursorPosY() - 2 * s);
-        Picker("##food" + d, "Food", ConsumableKind.Food, d, food, tour);
-        ImGui.SameLine(0, 16 * s);
-        Picker("##med" + d, "Medicine", ConsumableKind.Medicine, d, medicine, tour);
-        ImGui.Dummy(new Vector2(0, 2 * s));
+        var avail = Ui.RemainingWidth();
+        var gap = CellGap * s;
+        var stacked = (avail - gap) / 2 < CellMin * s;
+        var cell = MathF.Min(stacked ? avail : (avail - gap) / 2, CellMax * s);
+        var start = ImGui.GetCursorScreenPos();
+        Picker("##food" + d, "Food", ConsumableKind.Food, d, food, cell, tour);
+        var bottom = ImGui.GetCursorScreenPos().Y;
+        if (!stacked) ImGui.SetCursorScreenPos(new Vector2(start.X + cell + gap, start.Y));
+        Picker("##med" + d, "Medicine", ConsumableKind.Medicine, d, medicine, cell, tour);
+        ImGui.SetCursorScreenPos(new Vector2(start.X, MathF.Max(bottom, ImGui.GetCursorScreenPos().Y)));
+        ImGui.Dummy(Vector2.Zero);
     }
 
     private readonly Dictionary<string, List<ConsumableInfo>> pickerOptions = new();
     private readonly Dictionary<string, List<DropdownItem>> pickerItems = new();
 
-    /// <summary>A field showing the current choice; it opens a searchable list of matching consumables.</summary>
-    /// <param name="tour">In the tour: a "Recommended" tag for the one that adds the most at your stats (once the character is checked).</param>
-    private void Picker(string id, string label, ConsumableKind kind, Discipline d, ConsumableChoice choice, bool tour = false)
+    /// <summary>
+    /// A field <paramref name="width"/> wide showing the current choice; it opens a searchable list of matching consumables.
+    /// Under it, one line: the HQ toggle when it comes HQ, and in the tour the recommendation ("Recommended" when it's
+    /// the pick, or the best one at your stats to click and pick; once the character is checked).
+    /// </summary>
+    private void Picker(string id, string label, ConsumableKind kind, Discipline d, ConsumableChoice choice, float width, bool tour = false)
     {
         var s = Ui.S;
         var catalog = Plans.Catalog;
@@ -458,7 +476,8 @@ internal sealed class CharacterPage : Page
             $"The {noun} picked for your {group}. The list ranks each {noun} by what it adds at your stats and marks the best three.");
         if (catalog == null) return;
         var current = catalog.Consumable(choice.ItemId);
-        if (Ui.DropdownField(id, current?.Name, "None", prefix: label, gameIcon: current?.Icon ?? 0, hq: choice.Hq && current is { CanBeHq: true }))
+        var start = ImGui.GetCursorScreenPos();
+        if (Ui.DropdownField(id, current?.Name, "None", width, prefix: label, gameIcon: current?.Icon ?? 0, hq: choice.Hq && current is { CanBeHq: true }))
         {
             var options = catalog.Consumables.Where(c => c.Kind == kind && c.Discipline == d).ToList();
             var items = new List<DropdownItem> { new("None", Sub: "No " + label.ToLowerInvariant()) };
@@ -485,15 +504,36 @@ internal sealed class CharacterPage : Page
             ? $"No {label.ToLowerInvariant()} is used."
             : $"Picked: {current.Name}: {Describe(current, choice.Hq, d)}.") + BestText(kind, d));
 
+        // Read unseen by the search: the field's name is all it needs.
+        if (Ui.Collecting) return;
+
+        // The line under the field, kept the same height in every cell so the row lines up.
+        var lineY = start.Y + 34 * s + 8 * s;
+        var x = start.X + 6 * s;
+        var right = start.X + width;
         if (current is { CanBeHq: true })
         {
-            ImGui.SameLine(0, 8 * s);
-            ImGui.SetCursorPosY(ImGui.GetCursorPosY() + 2 * s);
-            if (Ui.ToggleChip(id + "hq", "HQ", Palette.Accent, choice.Hq)) { choice.Hq = !choice.Hq; Config.Save(); }
-            Ui.Tooltip("Use the high-quality version, which adds more.");
+            if (Ui.TagToggle(id + "hq", new Vector2(x, lineY), "HQ", choice.Hq, "Use the high-quality version, which adds more."))
+            {
+                choice.Hq = !choice.Hq;
+                Config.Save();
+            }
+            x = ImGui.GetItemRectMax().X + 6 * s;
         }
         if (tour && Best(kind, d) is { } top)
-            Ui.Tag(new Ui.Recommend(top.ItemId == choice.ItemId ? "Recommended" : "Recommended: " + top.Name, top.ItemId == choice.ItemId));
+        {
+            var picked = top.ItemId == choice.ItemId;
+            var tag = new Ui.Recommend(picked ? "Recommended" : "Recommended: " + top.Name, picked);
+            if (Ui.TagButton(id + "best", new Vector2(x, lineY), tag, right - x,
+                    $"Picks {top.Name}{(top.CanBeHq ? " (HQ)" : "")}: it adds the most at your stats."))
+            {
+                choice.ItemId = top.ItemId;
+                choice.Hq = top.CanBeHq;
+                Config.Save();
+            }
+        }
+        ImGui.SetCursorScreenPos(new Vector2(start.X, lineY));
+        ImGui.Dummy(new Vector2(width, Ui.TagHitHeight * s));
 
         var listed = pickerOptions.GetValueOrDefault(id);
         var at = listed?.FindIndex(c => c.ItemId == choice.ItemId) ?? -1;

@@ -360,11 +360,12 @@ internal sealed partial class TourView
         // The tick, drawing itself in the middle of the column with its burst of light.
         var start = ImGui.GetCursorScreenPos();
         var radius = 30 * s;
-        var center = new Vector2(start.X + w / 2, start.Y + 8 * s + radius);
+        // Room above for the whole burst (see TourEffects.Tick), so none of it is cut off under the bar.
+        var center = new Vector2(start.X + w / 2, start.Y + TourEffects.BurstReach * radius);
         var (stroke, alpha) = TourMotion.Tick(seconds, reduce);
         var (spread, burst) = TourMotion.Burst(seconds, reduce);
         TourEffects.Tick(dl, center, radius, stroke, alpha, spread, burst);
-        ImGui.Dummy(new Vector2(w, radius * 2 + 22 * s));
+        ImGui.Dummy(new Vector2(w, (TourEffects.BurstReach + 1f) * radius + 22 * s));
 
         var title = missing.Count == 0 ? "You're all set" : "Nearly set";
         var sub = missing.Count == 0
