@@ -50,9 +50,9 @@ public class CosmicGatherTests
     [InlineData(139u, GatherGoal.Critical, false)]
     [InlineData(144u, GatherGoal.Critical, false)]
     [InlineData(141u, GatherGoal.Critical, false)]
-    [InlineData(113u, GatherGoal.Fishing, false)]
-    [InlineData(122u, GatherGoal.Fishing, false)]
-    [InlineData(316u, GatherGoal.Fishing, false)]
+    [InlineData(113u, GatherGoal.FishVariety, false)]
+    [InlineData(122u, GatherGoal.FishCollectables, false)]
+    [InlineData(316u, GatherGoal.FishToolMastery, false)]
     [InlineData(123u, GatherGoal.TwoClass, false)]
     [InlineData(138u, GatherGoal.TwoClass, false)]
     [InlineData(99u, GatherGoal.None, false)]
@@ -61,7 +61,7 @@ public class CosmicGatherTests
     {
         Assert.Equal(goal, GatherGoals.FromText(text));
         Assert.Equal(supported, goal.Supported());
-        if (!supported && goal is not GatherGoal.TwoClass) Assert.False(string.IsNullOrEmpty(goal.SkipReason()));
+        if (!supported && goal is not GatherGoal.TwoClass && !goal.FisherSupported()) Assert.False(string.IsNullOrEmpty(goal.SkipReason()));
     }
 
     [Fact]

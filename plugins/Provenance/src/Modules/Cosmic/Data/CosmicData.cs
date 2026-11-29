@@ -170,6 +170,7 @@ internal sealed class CosmicData
     {
         var recipes = Services.Data.GetExcelSheet<Recipe>();
         var evaluation = Services.Data.GetSubrowExcelSheet<WKSMissionToDoEvalutionItem>();
+        var holes = FishingHoles(evaluation);
         foreach (var row in Services.Data.GetExcelSheet<WKSMissionUnit>())
         {
             var name = CleanName(row.Name.ExtractText());
@@ -206,7 +207,7 @@ internal sealed class CosmicData
             var objectives = new List<MissionObjective>(row.MissionToDo.Count);
             foreach (var todoRef in row.MissionToDo)
                 if (todoRef.RowId != 0 && todoRef.ValueNullable is { } t)
-                    objectives.Add(Objective(t, evaluation));
+                    objectives.Add(Objective(t, evaluation, holes));
             var lead = objectives.Count > 0 ? objectives[0] : null;
             var targets = lead != null ? new List<MissionTarget>(lead.Targets) : new List<MissionTarget>();
             var action = lead?.Action ?? StellarAction.None;
@@ -217,12 +218,18 @@ internal sealed class CosmicData
             uint supplied = 0;
             var suppliedCount = 0;
             uint bait = 0;
+            var baits = new List<MissionBait>();
             if (row.WKSMissionSupplyItem.ValueNullable is { } supply)
                 for (var i = 0; i < supply.Item.Count; i++)
                 {
                     if (supply.Item[i].ValueNullable is not { } info || info.Item.RowId == 0) continue;
-                    // Sub-category 5: bait for stellar missions; anything else is what the crafts start from.
-                    if (info.WKSItemSubCategory.RowId == 5) { bait = info.Item.RowId; continue; }
+                    // Sub-category 5: bait for stellar missions (999 of it: as much as the mission takes); anything else is what the crafts start from.
+                    if (info.WKSItemSubCategory.RowId == 5)
+                    {
+                        bait = info.Item.RowId;
+                        baits.Add(new MissionBait(bait, i < supply.ItemCount.Count ? supply.ItemCount[i] : 0));
+                        continue;
+                    }
                     if (supplied != 0) continue;
                     supplied = info.Item.RowId;
                     suppliedCount = i < supply.ItemCount.Count ? supply.ItemCount[i] : 0;
@@ -239,44 +246,55 @@ internal sealed class CosmicData
 
             var mission = new CosmicMission(row.RowId, name, Planets.OfMission(row.RowId), first - 1, second,
                 (MissionRank)Math.Clamp((int)row.LevelGroup, 1, 6), kinds, row.MissionTime, (int)row.SilverStarRequirement,
-                (int)row.GoldStarRequirement, steps, supplied, suppliedCount, targets, action, charges, reward, row.LockedBehind.RowId, marker, bait, objectives);
+                (int)row.GoldStarRequirement, steps, supplied, suppliedCount, targets, action, charges, reward, row.LockedBehind.RowId, marker, bait, objectives)
+            {
+                Baits = baits,
+            };
             missions[row.RowId] = mission;
             Note(mission.Planet, mission.ClassJob, mission);
             if (second != 0) Note(mission.Planet, second, mission);
         }
-        Services.Log.Information("Cosmic Exploration: {Missions} missions, {Crafts} of them crafting", missions.Count, missions.Values.Count(m => m.IsCraft));
+        var fisher = missions.Values.Where(m => m.IsFisherMission).ToList();
+        Services.Log.Information("Cosmic Exploration: {Missions} missions, {Crafts} of them crafting; {Fisher} fisher missions, {Holes} with their fishing hole known",
+            missions.Count, missions.Values.Count(m => m.IsCraft), fisher.Count, fisher.Count(m => m.FishingSpot != 0));
     }
 
     /// <summary>Collector's Stellar Standard and Greater Reach, the gatherers' mission actions.</summary>
     public const uint CollectorsStellarStandard = 41307;
     public const uint GreaterReach = 42060;
 
+    /// <summary>Stellar Hookset and Multihook, the fishers' mission actions (Tool Mastery's own hookset, 42068, isn't used).</summary>
+    public const uint StellarHookset = 41278;
+    public const uint Multihook = 42059;
+
     /// <summary>
     /// One WKSMissionToDo row. Field names as in Dalamud's Lumina: the bronze score is <c>Unknown2</c>, the action's
-    /// charges <c>Unknown14</c>, and the scored items' WKSMissionToDoEvalutionItem row <c>Unknown10</c>.
+    /// charges <c>Unknown14</c>, the scored items' WKSMissionToDoEvalutionItem row <c>Unknown10</c>, the fisher's
+    /// RequiredFishVariety <c>Unknown9</c>, RequiredFishQuantity <c>Unknown17</c> and fishing index <c>Unknown12</c>.
     /// </summary>
-    private static MissionObjective Objective(WKSMissionToDo t, Lumina.Excel.SubrowExcelSheet<WKSMissionToDoEvalutionItem> evaluation)
+    /// <param name="holes">Each fisher objective's own fishing hole and the fish there (<see cref="FishingHoles"/>).</param>
+    private static MissionObjective Objective(WKSMissionToDo t, Lumina.Excel.SubrowExcelSheet<WKSMissionToDoEvalutionItem> evaluation,
+        IReadOnlyDictionary<uint, (uint Spot, IReadOnlyList<uint> Fish)> holes)
     {
         var targets = new List<MissionTarget>();
         for (var i = 0; i < t.RequiredItem.Count && i < t.RequiredItemQuantity.Count; i++)
             if (t.RequiredItem[i].ValueNullable?.Item.RowId is > 0 and var item && t.RequiredItemQuantity[i] > 0)
                 targets.Add(new MissionTarget(item, t.RequiredItemQuantity[i]));
-        var scored = new List<uint>();
-        if (t.Unknown10 != 0 && evaluation.HasRow(t.Unknown10))
-            foreach (var e in evaluation.GetRow(t.Unknown10))
-                if (e.Item.ValueNullable?.Item.RowId is > 0 and var item && !scored.Contains(item)) scored.Add(item);
+        var scored = ScoredItems(t, evaluation);
         var action = t.TemporaryAction.RowId switch
         {
             MaterialMiracle => StellarAction.MaterialMiracle,
             StellarSteadyHand => StellarAction.SteadyHand,
             CollectorsStellarStandard => StellarAction.CollectorsStandard,
             GreaterReach => StellarAction.GreaterReach,
+            StellarHookset => StellarAction.StellarHookset,
+            Multihook => StellarAction.Multihook,
             _ => StellarAction.None,
         };
-        // Greater Reach has no count (it lights up on chains); the others have one charge at least.
+        // Greater Reach has no count (it lights up on chains), nor has Stellar Hookset (a recast only); the others have one charge at least.
         var charges = action switch
         {
-            StellarAction.None => 0,
+            StellarAction.None or StellarAction.StellarHookset => 0,
             StellarAction.GreaterReach => t.Unknown14,
             _ => Math.Max(1, (int)t.Unknown14),
         };
@@ -284,7 +302,57 @@ internal sealed class CosmicData
         if (t.MapMarker.ValueNullable is { } m && (m.X != 0 || m.Y != 0))
             marker = new MissionMarker(m.X - 1024f, m.Y - 1024f, m.Radius);
         var text = t.WKSMissionText.RowId;
-        return new MissionObjective(text, GatherGoals.FromText(text), t.MissionType, (int)t.Unknown2, t.MapMarker.RowId, marker, targets, scored, action, charges);
+        var hole = holes.TryGetValue(t.RowId, out var h) ? h : (Spot: 0u, Fish: (IReadOnlyList<uint>)Array.Empty<uint>());
+        return new MissionObjective(text, GatherGoals.FromText(text), t.MissionType, (int)t.Unknown2, t.MapMarker.RowId, marker, targets, scored, action, charges)
+        {
+            FishVariety = t.Unknown9,
+            FishCount = t.Unknown17,
+            FishingSpot = hole.Spot,
+            AreaFish = hole.Fish,
+        };
+    }
+
+    /// <summary>The items an objective scores (its WKSMissionToDoEvalutionItem row, <c>Unknown10</c>), each once.</summary>
+    private static List<uint> ScoredItems(WKSMissionToDo t, Lumina.Excel.SubrowExcelSheet<WKSMissionToDoEvalutionItem> evaluation)
+    {
+        var scored = new List<uint>();
+        if (t.Unknown10 != 0 && evaluation.HasRow(t.Unknown10))
+            foreach (var e in evaluation.GetRow(t.Unknown10))
+                if (e.Item.ValueNullable?.Item.RowId is > 0 and var item && !scored.Contains(item)) scored.Add(item);
+        return scored;
+    }
+
+    /// <summary>
+    /// Every fisher objective's own fishing hole (by WKSMissionToDo row), with the fish there: from each objective's fishing
+    /// index (<c>Unknown12</c>), its mission's PlaceName and the fish it names, matched to the FishingSpot rows by
+    /// <see cref="MissionSpots"/>.
+    /// </summary>
+    private static Dictionary<uint, (uint Spot, IReadOnlyList<uint> Fish)> FishingHoles(Lumina.Excel.SubrowExcelSheet<WKSMissionToDoEvalutionItem> evaluation)
+    {
+        var objectives = new List<SpotObjective>();
+        foreach (var unit in Services.Data.GetExcelSheet<WKSMissionUnit>())
+            foreach (var todoRef in unit.MissionToDo)
+            {
+                if (todoRef.RowId == 0 || todoRef.ValueNullable is not { Unknown12: > 0 } t) continue;
+                var wanted = new List<uint>();
+                foreach (var r in t.RequiredItem)
+                    if (r.ValueNullable?.Item.RowId is > 0 and var item) wanted.Add(item);
+                wanted.AddRange(ScoredItems(t, evaluation));
+                objectives.Add(new SpotObjective(t.RowId, t.Unknown12, unit.PlaceName.RowId, wanted));
+            }
+        var spots = new List<CosmicSpot>();
+        var fish = new Dictionary<uint, IReadOnlyList<uint>>();
+        foreach (var row in Services.Data.GetExcelSheet<FishingSpot>())
+        {
+            var items = row.Item.Select(i => i.RowId).Where(i => i != 0).ToList();
+            if (items.Count == 0 || row.PlaceName.RowId == 0) continue;
+            spots.Add(new CosmicSpot(row.RowId, row.PlaceName.RowId, items));
+            fish[row.RowId] = items;
+        }
+        var holes = new Dictionary<uint, (uint, IReadOnlyList<uint>)>();
+        foreach (var (todo, spot) in MissionSpots.Resolve(objectives, spots))
+            holes[todo] = (spot, fish[spot]);
+        return holes;
     }
 
     /// <summary>Notes how many of the miner's and botanist's missions the shipped routes cover (the rest search the area).</summary>

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace Provenance.Modules.Cosmic.Logic;
 
@@ -135,6 +136,10 @@ public enum StellarAction : byte
     CollectorsStandard,
     /// <summary>Greater Reach (gatherers, Oizys and Auxesia): lights up on chain 4, 8, 12 and 16; no fixed count of uses.</summary>
     GreaterReach,
+    /// <summary>Stellar Hookset (fishers' number-and-size and collectable missions): a hookset that negates Inefficient Hooking and raises the fish's rating; no fixed count of uses (60 s recast).</summary>
+    StellarHookset,
+    /// <summary>Multihook (fishers, Oizys and Auxesia): a chance to land the next catch twice; a few charges, not while mooching.</summary>
+    Multihook,
 }
 
 /// <param name="IngredientId">The one ingredient a mission recipe takes (the mission's Cosmic Containers, or an earlier step's result).</param>
@@ -142,6 +147,15 @@ public sealed record MissionStep(uint RecipeId, uint ItemId, uint IngredientId, 
 
 /// <summary>An item the objective asks for, and how many.</summary>
 public sealed record MissionTarget(uint ItemId, int Count);
+
+/// <summary>Bait a fishing mission hands out, and how much (<see cref="UnlimitedCount"/> and up: as much as the mission takes).</summary>
+public sealed record MissionBait(uint ItemId, int Count)
+{
+    /// <summary>The count the game gives bait that doesn't run out.</summary>
+    public const int UnlimitedCount = 999;
+
+    public bool Unlimited => Count >= UnlimitedCount;
+}
 
 /// <summary>Where a mission happens: the middle of its map marker in world coordinates (x, z), and how far it reaches.</summary>
 public sealed record MissionMarker(float X, float Z, float Radius);
@@ -155,6 +169,7 @@ public sealed record MissionMarker(float X, float Z, float Radius);
 /// <param name="Bronze">The score for bronze; 0 where bronze is bringing the items asked for.</param>
 /// <param name="MapMarker">Its WKSMissionMapMarker row (the key of the shipped gathering routes), or 0.</param>
 /// <param name="ScoredItems">The items whose number or collectability is scored, where the objective names them.</param>
+/// <param name="ActionCharges">Uses of <paramref name="Action"/>; 0 where it has no fixed count (Greater Reach, Stellar Hookset).</param>
 public sealed record MissionObjective(
     uint Text,
     GatherGoal Goal,
@@ -165,7 +180,23 @@ public sealed record MissionObjective(
     IReadOnlyList<MissionTarget> Targets,
     IReadOnlyList<uint> ScoredItems,
     StellarAction Action,
-    int ActionCharges);
+    int ActionCharges)
+{
+    /// <summary>A fisher's variety kinds: how many different fish (WKSMissionToDo's RequiredFishVariety, <c>Unknown9</c> in Dalamud's Lumina).</summary>
+    public int FishVariety { get; init; }
+
+    /// <summary>A fisher's "so many fish" kind: how many (RequiredFishQuantity, <c>Unknown17</c> in Dalamud's Lumina).</summary>
+    public int FishCount { get; init; }
+
+    /// <summary>
+    /// The objective's own fishing hole (a FishingSpot row from 10040 up, with fish no other mission has), or 0 when it
+    /// couldn't be told (see <see cref="MissionSpots"/>).
+    /// </summary>
+    public uint FishingSpot { get; init; }
+
+    /// <summary>The fish living at <see cref="FishingSpot"/> (its FishingSpot row's items); empty when unknown.</summary>
+    public IReadOnlyList<uint> AreaFish { get; init; } = Array.Empty<uint>();
+}
 
 /// <summary>Research data a mission pays towards a class's cosmic tool, at bronze (silver pays four times, gold five).</summary>
 /// <param name="ClassJob">The class whose tool gets it (8 Carpenter … 18 Fisher).</param>
@@ -190,7 +221,7 @@ public sealed record MissionReward(int Cosmocredits, int PlanetCredits, int Dron
 /// <param name="Targets">What the objective asks for: one item mostly, three different ones on some missions.</param>
 /// <param name="Previous">The mission before it in its chain, or 0.</param>
 /// <param name="Marker">Where gatherers (and fishers) work, from the mission's map marker; null for crafting missions.</param>
-/// <param name="Bait">The bait a fishing mission hands out, or 0.</param>
+/// <param name="Bait">The bait a fishing mission hands out, or 0 (the last one listed when it hands out two; see <see cref="Baits"/>).</param>
 /// <param name="Objectives">Every objective in order (empty when the data had none); the first decides <see cref="Goal"/>.</param>
 public sealed record CosmicMission(
     uint Id,
@@ -217,6 +248,9 @@ public sealed record CosmicMission(
 {
     public bool IsCraft => Steps.Count > 0;
 
+    /// <summary>Every bait a fishing mission hands out, in the order listed, with how much; empty for other missions.</summary>
+    public IReadOnlyList<MissionBait> Baits { get; init; } = Array.Empty<MissionBait>();
+
     /// <summary>The first objective, or null.</summary>
     public MissionObjective? Objective => Objectives is { Count: > 0 } o ? o[0] : null;
 
@@ -234,6 +268,27 @@ public sealed record CosmicMission(
 
     /// <summary>A miner's or botanist's own mission (not two-class) of a kind the loop does.</summary>
     public bool IsGatherMission => ClassJob is 16 or 17 && SecondClassJob == 0 && Goal.Supported();
+
+    /// <summary>A fisher's own mission (not two-class, not a red alert) of a kind the loop does.</summary>
+    public bool IsFisherMission => ClassJob == 18 && SecondClassJob == 0 && Goal.FisherSupported();
+
+    /// <summary>A gatherer's or fisher's own mission the loop does: tried, measured and judged by its runs (<see cref="CosmicPicker.JudgeOwnMission"/>).</summary>
+    public bool IsOwnMission => IsGatherMission || IsFisherMission;
+
+    /// <summary>A fisher's variety kinds: how many different fish (first objective).</summary>
+    public int FishVariety => Objective?.FishVariety ?? 0;
+
+    /// <summary>A fisher's "so many fish" kind: how many (first objective).</summary>
+    public int FishCount => Objective?.FishCount ?? 0;
+
+    /// <summary>The first objective's own fishing hole (FishingSpot row), or 0.</summary>
+    public uint FishingSpot => Objective?.FishingSpot ?? 0;
+
+    /// <summary>The fish living at the first objective's fishing hole; empty when unknown.</summary>
+    public IReadOnlyList<uint> AreaFish => Objective?.AreaFish ?? Array.Empty<uint>();
+
+    /// <summary>The bait a limited-bait mission hands out, all of it together; 0 when no bait runs out (or none is handed out).</summary>
+    public int BaitBudget => Baits.Any(b => !b.Unlimited) ? Baits.Where(b => !b.Unlimited).Sum(b => b.Count) : 0;
 
     /// <summary>The tier a mission score comes to here (bronze from <see cref="Bronze"/>, or from any score above 0 when it's 0).</summary>
     public Tier TierOf(int score) => MissionScore.TierOf(score, Bronze, Silver, Gold);
