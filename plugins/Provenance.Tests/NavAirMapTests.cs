@@ -1,0 +1,458 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Numerics;
+using Provenance.Core.Logic.Nav;
+using Provenance.Core.Logic.Nav.Air;
+using Xunit;
+
+namespace Provenance.Tests;
+
+public class NavAirMapTests
+{
+    /// <summary>The top of water one can dive into, as the game's files mark it.</summary>
+    private const ulong DiveWater = Surfaces.Water | Surfaces.Switched;
+    /// <summary>The wall (or lid) round a zone.</summary>
+    private const ulong ZoneWall = Surfaces.KindZoneWall;
+
+    /// <summary>A path must keep this far from everything solid: the map's margin, less what rounding may take.</summary>
+    private const float Clearance = 1.45f;
+
+    private static ZoneScene.Builder Ground(float y = 0, float size = 60)
+        => new ZoneScene.Builder().Floor(0, 0, size, size, y);
+
+    /// <summary>A room closed on all six sides, its walls one yalm thick.</summary>
+    private static ZoneScene.Builder Room(ZoneScene.Builder world, Vector3 min, Vector3 max)
+    {
+        world.Block(min, new Vector3(max.X, min.Y + 1, max.Z));
+        world.Block(new Vector3(min.X, max.Y - 1, min.Z), max);
+        world.Block(min, new Vector3(min.X + 1, max.Y, max.Z));
+        world.Block(new Vector3(max.X - 1, min.Y, min.Z), max);
+        world.Block(min, new Vector3(max.X, max.Y, min.Z + 1));
+        world.Block(new Vector3(min.X, min.Y, max.Z - 1), max);
+        return world;
+    }
+
+    private static List<Vector3> Corners(AirPath path) => path.Points.Select(p => p.Position).ToList();
+
+    /// <summary>Holds a finished path to the triangles themselves and to the map's own word.</summary>
+    private static void Sound(ZoneScene scene, AirMap map, AirPath path, Vector3 from, Vector3 to)
+    {
+        Assert.True(path.Complete, $"no route: {path.Reason}");
+        Assert.Equal(from, path.Points[0].Position);
+        Assert.Equal(to, path.Points[^1].Position);
+        for (var i = 1; i < path.Points.Count; i++)
+        {
+            if (path.Points[i - 1].Medium != path.Points[i].Medium) continue; // through the water's top, straight up or down
+            Assert.True(map.Clear(path.Points[i - 1].Position, path.Points[i].Position), $"leg {i} is not free on the map");
+        }
+        var proof = new AirProof(scene).Check(Corners(path));
+        Assert.Equal(0, proof.Crossings);
+        Assert.Equal(0, proof.UnderGround);
+        Assert.True(proof.Clearance >= Clearance, $"comes within {proof.Clearance} of something solid at {proof.Worst}");
+    }
+
+    [Fact]
+    public void OverAFlatFloorThePathIsOneStraightLeg()
+    {
+        var scene = Ground().Build();
+        var map = AirMapBuilder.Build(scene);
+        Vector3 from = new(10, 5, 10), to = new(50, 8, 44);
+        var path = map.Find(from, to);
+
+        Sound(scene, map, path, from, to);
+        Assert.Equal(2, path.Points.Count);
+        Assert.Equal(Vector3.Distance(from, to), path.Length, 3);
+        Assert.Equal(0, path.Settled);
+    }
+
+    [Fact]
+    public void AWallIsPassedOverOrRoundNeverThrough()
+    {
+        var scene = Ground().Block(new Vector3(28, 0, 10), new Vector3(32, 20, 50)).Build();
+        var map = AirMapBuilder.Build(scene);
+        Vector3 from = new(10, 3, 30), to = new(50, 3, 30);
+        Assert.False(map.Clear(from, to));
+        var path = map.Find(from, to);
+
+        Sound(scene, map, path, from, to);
+        Assert.True(path.Points.Count > 2);
+        Assert.True(path.Length > 40 && path.Length < 90, $"length {path.Length}");
+    }
+
+    [Fact]
+    public void ALowWallIsFlownOver()
+    {
+        // Long and low: over it is far shorter than round it.
+        var scene = Ground().Block(new Vector3(28, 0, -200), new Vector3(32, 6, 260)).Build();
+        var map = AirMapBuilder.Build(scene);
+        Vector3 from = new(10, 3, 30), to = new(50, 3, 30);
+        var path = map.Find(from, to);
+
+        Sound(scene, map, path, from, to);
+        Assert.True(path.Points.Max(p => p.Position.Y) >= 7.5f);
+        Assert.True(path.Length < 46, $"length {path.Length}");
+    }
+
+    [Fact]
+    public void InsideAndOutsideOfAClosedRoomAreDifferentRegions()
+    {
+        var scene = Room(Ground(), new Vector3(20, 0, 20), new Vector3(40, 12, 40)).Build();
+        var map = AirMapBuilder.Build(scene);
+        Vector3 inside = new(30, 6, 30), outside = new(8, 6, 8);
+
+        Assert.True(map.RegionAt(inside) >= 0);
+        Assert.True(map.RegionAt(outside) >= 0);
+        Assert.NotEqual(map.RegionAt(inside), map.RegionAt(outside));
+        var path = map.Find(outside, inside);
+        Assert.Equal(AirEnd.NoRoute, path.End);
+        Assert.Equal(AirReason.DifferentRegions, path.Reason);
+        Assert.Empty(path.Points);
+        Assert.Equal(0, path.Settled); // known at once, without a search
+
+        // Inside the room one still gets about.
+        Vector3 corner = new(25, 4, 35);
+        Sound(scene, map, map.Find(inside, corner), inside, corner);
+        // And a snap that must be reachable from outside does not land inside.
+        Assert.True(map.Snap(new Vector3(30, 6, 30), AirMode.Fly, outside, out var snapped));
+        Assert.Equal(map.RegionAt(outside), map.RegionAt(snapped));
+    }
+
+    /// <summary>A wall right across the world with a tunnel through it, <paramref name="height"/> yalms high.</summary>
+    private static ZoneScene Tunnel(float height)
+        => new ZoneScene.Builder().Floor(-60, -300, 120, 360, 0)
+            .Block(new Vector3(26, 0, -300), new Vector3(34, 80, 24))
+            .Block(new Vector3(26, 0, 36), new Vector3(34, 80, 360))
+            .Block(new Vector3(26, height, 24), new Vector3(34, 80, 36))
+            .Build();
+
+    [Fact]
+    public void ATunnelHighEnoughIsUsed()
+    {
+        var scene = Tunnel(8);
+        var map = AirMapBuilder.Build(scene);
+        Vector3 from = new(10, 3, 12), to = new(50, 3, 48);
+        var path = map.Find(from, to);
+
+        Sound(scene, map, path, from, to);
+        Assert.True(path.Points.All(p => p.Position.Y < 8), "the path left the tunnel's height");
+        Assert.True(path.Length < 70, $"length {path.Length}");
+    }
+
+    [Fact]
+    public void ATunnelTooLowIsNotUsed()
+    {
+        var scene = Tunnel(2.5f);
+        var map = AirMapBuilder.Build(scene);
+        Vector3 from = new(10, 3, 12), to = new(50, 3, 48);
+        var path = map.Find(from, to);
+
+        Sound(scene, map, path, from, to);
+        Assert.True(path.Points.Max(p => p.Position.Y) > 80, "the only way is over the wall");
+    }
+
+    [Fact]
+    public void NothingIsFreeBelowAOneSidedFloor()
+    {
+        var scene = Ground(y: 10).Build();
+        var map = AirMapBuilder.Build(scene);
+
+        Assert.Equal(-1, map.RegionAt(new Vector3(30, 5, 30)));
+        Assert.Equal(-1, map.RegionAt(new Vector3(30, -15, 30)));
+        Assert.True(map.RegionAt(new Vector3(30, 15, 30)) >= 0);
+        var stretches = new List<AirInterval>();
+        var (columnsX, columnsZ) = map.Size;
+        for (var z = 0; z < columnsZ; z++)
+            for (var x = 0; x < columnsX; x++)
+            {
+                var centre = map.Origin + new Vector2(x + 0.5f, z + 0.5f) * map.Settings.Cell;
+                if (centre.X < 0 || centre.X > 60 || centre.Y < 0 || centre.Y > 60) continue;
+                map.Column(x, z, stretches);
+                Assert.All(stretches, s => Assert.True(s.Low >= 11.5f - 0.001f, $"free at {s.Low} under the floor"));
+            }
+
+        // A spot under the floor is lifted into the air above it.
+        Assert.True(map.Snap(new Vector3(30, 5, 30), AirMode.Fly, out var free));
+        Assert.True(free.Y >= 11.5f);
+        Assert.Equal(AirReason.GoalNotFree, map.Find(new Vector3(30, 15, 30), new Vector3(30, 5, 30)).Reason);
+        Assert.Equal(AirReason.StartNotFree, map.Find(new Vector3(30, 5, 30), new Vector3(30, 15, 30)).Reason);
+    }
+
+    [Fact]
+    public void BetweenTwoClosedBlocksInEmptyVoidThereIsAPath()
+    {
+        var scene = new ZoneScene.Builder()
+            .Block(new Vector3(0, 0, 0), new Vector3(20, 10, 20))
+            .Block(new Vector3(60, 0, 0), new Vector3(80, 10, 20))
+            .Build();
+        var map = AirMapBuilder.Build(scene);
+
+        // From on top of one to on top of the other, and from underneath one to on top of the other.
+        Vector3 onFirst = new(10, 13, 10), onSecond = new(70, 13, 10), underFirst = new(10, -6, 10);
+        Sound(scene, map, map.Find(onFirst, onSecond), onFirst, onSecond);
+        var round = map.Find(underFirst, onSecond);
+        Sound(scene, map, round, underFirst, onSecond);
+        Assert.True(round.Points.Count > 2);
+        // Inside a block nothing is free.
+        Assert.Equal(-1, map.RegionAt(new Vector3(10, 5, 10)));
+    }
+
+    /// <summary>A sea eleven yalms deep over a flat bed, with a rock in it that reaches out of the water.</summary>
+    private static ZoneScene Sea()
+        => Ground()
+            .Floor(0, 0, 60, 60, 11, DiveWater)
+            .Block(new Vector3(26, 0, 10), new Vector3(34, 20, 50))
+            .Build();
+
+    [Fact]
+    public void FlyingStaysAboveWater()
+    {
+        var scene = Sea();
+        var map = AirMapBuilder.Build(scene);
+        Vector3 from = new(10, 14, 30), to = new(50, 14, 30);
+        var path = map.Find(from, to, AirMode.Fly);
+
+        Sound(scene, map, path, from, to);
+        Assert.All(path.Points, p => Assert.True(p.Medium == AirMedium.Air && p.Position.Y >= 12.5f - 0.001f));
+        Assert.Equal(AirReason.GoalNotFree, map.Find(from, new Vector3(50, 5, 30), AirMode.Fly).Reason);
+        Assert.Equal(AirReason.StartNotFree, map.Find(new Vector3(10, 5, 30), to, AirMode.Fly).Reason);
+    }
+
+    [Fact]
+    public void DivingStaysBelowWater()
+    {
+        var scene = Sea();
+        var map = AirMapBuilder.Build(scene);
+        Vector3 from = new(10, 5, 30), to = new(50, 5, 30);
+        var path = map.Find(from, to, AirMode.Dive);
+
+        Sound(scene, map, path, from, to);
+        Assert.True(path.Points.Count > 2);
+        Assert.All(path.Points, p => Assert.True(p.Medium == AirMedium.Water && p.Position.Y <= 9.5f + 0.001f));
+        Assert.Equal(AirReason.GoalNotFree, map.Find(from, new Vector3(50, 14, 30), AirMode.Dive).Reason);
+    }
+
+    [Fact]
+    public void FlyingOrDivingCrossesTheWatersTopOnce()
+    {
+        var scene = Sea();
+        var map = AirMapBuilder.Build(scene);
+        Vector3 from = new(10, 5, 30), to = new(50, 14, 30);
+        var path = map.Find(from, to, AirMode.Either);
+
+        Sound(scene, map, path, from, to);
+        Assert.Equal(AirMedium.Water, path.Points[0].Medium);
+        Assert.Equal(AirMedium.Air, path.Points[^1].Medium);
+        var changes = 0;
+        for (var i = 1; i < path.Points.Count; i++)
+        {
+            if (path.Points[i - 1].Medium == path.Points[i].Medium) continue;
+            changes++;
+            // The leg through the surface goes straight up.
+            Assert.Equal(path.Points[i - 1].Position.X, path.Points[i].Position.X);
+            Assert.Equal(path.Points[i - 1].Position.Z, path.Points[i].Position.Z);
+        }
+        Assert.Equal(1, changes);
+
+        // Air and water are regions of their own, joined only for a path that may do both.
+        int air = map.RegionAt(to), sea = map.RegionAt(from);
+        Assert.NotEqual(air, sea);
+        Assert.False(map.Joined(air, sea, AirMode.Fly));
+        Assert.True(map.Joined(air, sea, AirMode.Either));
+    }
+
+    [Fact]
+    public void TheSameRequestGivesTheSamePath()
+    {
+        var scene = World(7);
+        var first = AirMapBuilder.Build(scene);
+        var second = AirMapBuilder.Build(scene);
+        foreach (var (from, to) in Requests(first, 7, 12))
+        {
+            var a = first.Find(from, to);
+            var b = first.Find(from, to);
+            var c = second.Find(from, to);
+            Assert.Equal(a.End, b.End);
+            Assert.Equal(a.Points, b.Points);
+            Assert.Equal(a.Length, b.Length);
+            Assert.Equal(a.Points, c.Points);
+        }
+    }
+
+    /// <summary>A floor with blocks of all sizes on it and above it, the same for the same seed.</summary>
+    private static ZoneScene World(int seed)
+    {
+        var random = new Random(seed);
+        var world = Ground(size: 80);
+        for (var i = 0; i < 14; i++)
+        {
+            float x = random.Next(0, 70), z = random.Next(0, 70), y = random.Next(0, 3) == 0 ? random.Next(4, 20) : 0;
+            float w = random.Next(2, 20), d = random.Next(2, 20), h = random.Next(2, 30);
+            world.Block(new Vector3(x, y, z), new Vector3(x + w, y + h, z + d));
+        }
+        return world.Build();
+    }
+
+    /// <summary>Pairs of free points over a world, the same for the same seed.</summary>
+    private static List<(Vector3 From, Vector3 To)> Requests(AirMap map, int seed, int count)
+    {
+        var random = new Random(seed * 31 + 1);
+        var points = new List<Vector3>();
+        for (var tries = 0; points.Count < count * 2 && tries < 10_000; tries++)
+        {
+            var wish = new Vector3(random.NextSingle() * 90 - 5, random.NextSingle() * 40 - 2, random.NextSingle() * 90 - 5);
+            if (map.Snap(wish, AirMode.Fly, out var free)) points.Add(free);
+        }
+        var pairs = new List<(Vector3, Vector3)>();
+        for (var i = 0; i + 1 < points.Count; i += 2) pairs.Add((points[i], points[i + 1]));
+        return pairs;
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(5)]
+    [InlineData(6)]
+    public void InRandomWorldsEveryPathHoldsAgainstTheTriangles(int seed)
+    {
+        var scene = World(seed);
+        var map = AirMapBuilder.Build(scene);
+        var proof = new AirProof(scene);
+        var complete = 0;
+        foreach (var (from, to) in Requests(map, seed, 60))
+        {
+            Assert.True(proof.Clearance(from) >= Clearance, $"snapped to {from}, {proof.Clearance(from)} from something solid");
+            var path = map.Find(from, to);
+            if (!path.Complete)
+            {
+                // Without a route only for the one honest reason, and the regions agree.
+                Assert.Equal(AirReason.DifferentRegions, path.Reason);
+                Assert.NotEqual(map.RegionAt(from), map.RegionAt(to));
+                continue;
+            }
+            complete++;
+            Assert.Equal(map.RegionAt(from), map.RegionAt(to));
+            Sound(scene, map, path, from, to);
+            Assert.True(path.Length >= Vector3.Distance(from, to) - 0.01f);
+        }
+        Assert.True(complete >= 40, $"only {complete} paths found");
+    }
+
+    [Fact]
+    public void AMapReadBackAnswersAsTheOneWritten()
+    {
+        var scene = new ZoneScene.Builder()
+            .Floor(0, 0, 80, 80, 0)
+            .Floor(0, 0, 80, 80, 11, DiveWater)
+            .Block(new Vector3(26, 0, 10), new Vector3(34, 20, 50))
+            .Block(new Vector3(50, 16, 50), new Vector3(70, 22, 70))
+            .Build();
+        var map = AirMapBuilder.Build(scene, new AirSettings { Margin = 1.25f, SnapReach = 20 });
+        using var stream = new MemoryStream();
+        map.Save(stream);
+        stream.Position = 0;
+        var back = AirMap.Load(stream);
+
+        Assert.Equal(map.Settings, back.Settings);
+        Assert.Equal(map.Bounds, back.Bounds);
+        Assert.Equal(map.PlaceCount, back.PlaceCount);
+        Assert.Equal(map.Regions, back.Regions);
+        var (columnsX, columnsZ) = map.Size;
+        List<AirInterval> a = new(), b = new();
+        for (var z = 0; z < columnsZ; z++)
+            for (var x = 0; x < columnsX; x++)
+            {
+                map.Column(x, z, a);
+                back.Column(x, z, b);
+                Assert.Equal(a, b);
+            }
+
+        var random = new Random(5);
+        for (var i = 0; i < 40; i++)
+        {
+            var mode = (AirMode)(i % 3);
+            Vector3 p = new(random.NextSingle() * 80, random.NextSingle() * 30, random.NextSingle() * 80), q = new(random.NextSingle() * 80, random.NextSingle() * 30, random.NextSingle() * 80);
+            Assert.Equal(map.Snap(p, mode, out var from), back.Snap(p, mode, out var from2));
+            Assert.Equal(map.Snap(q, mode, out var to), back.Snap(q, mode, out var to2));
+            Assert.Equal(from, from2);
+            Assert.Equal(to, to2);
+            AirPath one = map.Find(from, to, mode), two = back.Find(from, to, mode);
+            Assert.Equal(one.End, two.End);
+            Assert.Equal(one.Reason, two.Reason);
+            Assert.Equal(one.Points, two.Points);
+        }
+
+        // Something that is not a map is refused, not misread.
+        Assert.Throws<InvalidDataException>(() => AirMap.Load(new MemoryStream(new byte[64])));
+    }
+
+    [Fact]
+    public void AZonesLidAndWallBarTheWayButDoNotMakeTheZoneUnderGround()
+    {
+        // A lid that faces up, as a single sheet: by the facing rule alone everything under it would be "under the ground".
+        var world = Ground();
+        world.Place(world.Mesh(
+                new[] { new Vector3(-20, 40, -20), new Vector3(80, 40, -20), new Vector3(80, 40, 80), new Vector3(-20, 40, 80) },
+                new[] { 0, 2, 1, 0, 3, 2 }, ZoneWall), Matrix4x4.Identity, origin: ColliderOrigin.Invisible);
+        var scene = world.Build();
+        var map = AirMapBuilder.Build(scene);
+
+        Vector3 below = new(30, 20, 30), above = new(30, 50, 30);
+        Assert.True(map.RegionAt(below) >= 0);
+        Assert.True(map.RegionAt(new Vector3(30, 38.4f, 30)) >= 0);
+        Assert.Equal(-1, map.RegionAt(new Vector3(30, 39, 30)));
+        Assert.True(map.RegionAt(above) >= 0);
+        // The lid ends at the world's edge, so there is a way round it, and it is taken rather than the lid crossed.
+        var path = map.Find(below, above);
+        Sound(scene, map, path, below, above);
+        Assert.True(path.Length > 60);
+    }
+
+    [Fact]
+    public void ASurfaceOnlyWalkersAreStoppedByIsFlownThrough()
+    {
+        var world = Ground();
+        world.Block(new Vector3(28, 0, -100), new Vector3(32, 80, 160), Surfaces.WalkersOnly);
+        var scene = world.Build();
+        var map = AirMapBuilder.Build(scene);
+        Vector3 from = new(10, 3, 30), to = new(50, 3, 30);
+        Assert.True(map.Clear(from, to));
+        Assert.Equal(2, map.Find(from, to).Points.Count);
+    }
+
+    [Fact]
+    public void ASearchThatRunsOutSaysSoAndGivesNoPartOfAPath()
+    {
+        var scene = Tunnel(2.5f);
+        var map = AirMapBuilder.Build(scene, new AirSettings { SearchLimit = 50 });
+        var path = map.Find(new Vector3(10, 3, 12), new Vector3(50, 3, 48));
+        Assert.Equal(AirEnd.NoRoute, path.End);
+        Assert.Equal(AirReason.SearchLimit, path.Reason);
+        Assert.Empty(path.Points);
+        Assert.Equal(50, path.Settled);
+    }
+
+    [Fact]
+    public void TheProofCatchesAPathThroughAWallAndUnderTheGround()
+    {
+        var scene = Ground().Block(new Vector3(28, 0, 10), new Vector3(32, 20, 50)).Build();
+        var proof = new AirProof(scene);
+
+        var through = proof.Check(new[] { new Vector3(10, 3, 30), new Vector3(50, 3, 30) });
+        Assert.True(through.Crossings > 0);
+        var close = proof.Check(new[] { new Vector3(10, 3, 30), new Vector3(27.5f, 3, 30) });
+        Assert.Equal(0, close.Crossings);
+        Assert.Equal(0.5f, close.Clearance, 3);
+        // The ends may be right beside something when the caller says so.
+        Assert.True(proof.Check(new[] { new Vector3(10, 3, 30), new Vector3(27.5f, 3, 30) }, endSlack: 4).Clearance >= 3 - 0.001f);
+
+        var under = proof.Check(new[] { new Vector3(10, -3, 30), new Vector3(20, -3, 30) });
+        Assert.True(under.UnderGround > 0);
+        Assert.Equal(0, proof.Check(new[] { new Vector3(10, 3, 30), new Vector3(20, 3, 30) }).UnderGround);
+        // Under the wall's top one is inside the wall: not under the ground, but under another object's floor.
+        Assert.True(proof.Check(new[] { new Vector3(30, 5, 20), new Vector3(30, 5, 40) }).UnderFloor > 0);
+    }
+}

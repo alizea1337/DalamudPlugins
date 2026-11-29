@@ -1,0 +1,735 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.IO;
+using System.Numerics;
+
+namespace Provenance.Core.Logic.Nav.Air;
+
+/// <summary>One stretch of free space in a column: the heights a path may have there.</summary>
+/// <param name="Low">The lowest height a path may have (the floor or the water's top plus the margin).</param>
+/// <param name="High">The highest (the ceiling or the water's top less the margin).</param>
+/// <param name="Region">Which region it belongs to (see <see cref="AirMap.Regions"/>).</param>
+/// <param name="OpenBelow">Nothing closes it from below: <paramref name="Low"/> is the map's own lower end.</param>
+/// <param name="OpenAbove">Open sky: <paramref name="High"/> is the map's own upper end.</param>
+public readonly record struct AirInterval(float Low, float High, AirMedium Medium, int Region, bool OpenBelow, bool OpenAbove);
+
+/// <summary>Free space that hangs together: from any place in it every other can be reached.</summary>
+/// <param name="Places">How many stretches of free space (column by column) it is made of.</param>
+/// <param name="Group">Regions with the same number are joined through the top of water: one can be reached from the other when a path may both fly and dive.</param>
+public readonly record struct AirRegion(int Places, AirMedium Medium, int Group);
+
+/// <summary>
+/// The flight map of a zone: for every column of a grid over the zone, the heights at which a flying (or diving)
+/// character is free, already kept clear of everything solid by the map's margins. It is our own structure, made
+/// so that the faults of a map of hollow shells can't happen: space under the ground is not free, every free place
+/// keeps its distance from walls, and whether one place can be reached from another is known without a search.
+/// Built once by <see cref="AirMapBuilder"/> (or read back by <see cref="Load"/>) and never changed after, so any
+/// number of threads may ask it at the same time.
+/// </summary>
+public sealed class AirMap
+{
+    internal const uint WaterBit = 1, OpenBelowBit = 2, OpenAboveBit = 4, PairAboveBit = 8;
+    private const int FlagBits = 4;
+    private const uint FlagMask = (1u << FlagBits) - 1;
+
+    /// <summary>Heights along a line are worked out anew at every column; this much is forgiven when they are compared.</summary>
+    internal const float Slack = 0.01f;
+    /// <summary>A snapped point keeps this far from the edge of its column, so that rounding can't put it next door.</summary>
+    private const float Inset = 0.02f;
+
+    private const uint Magic = 0x4D415650; // "PVAM"
+    private const ushort Version = 1;
+
+    internal readonly int Width, Depth;
+    internal readonly float OriginX, OriginZ, CellSize;
+    internal readonly float YLow, Step;
+    /// <summary>The stored height of the map's upper end.</summary>
+    internal readonly ushort Top;
+    /// <summary>Per column where its stretches start in the arrays below; one more entry closes the last column.</summary>
+    internal readonly int[] First;
+    internal readonly ushort[] Low, High;
+    /// <summary>Per stretch: its region, and in the lowest bits what it is.</summary>
+    internal readonly uint[] Info;
+
+    /// <summary>
+    /// The map in the rough, for the search to plan with before it steps from place to place: the grid is cut into
+    /// blocks of <see cref="Block"/> columns a side, and the places of a block that hang together inside it are one
+    /// part. Per place its part; per part where its middle lies, whether it is water, and the parts it touches.
+    /// </summary>
+    internal int[] PartOf = Array.Empty<int>();
+    internal Vector3[] PartAt = Array.Empty<Vector3>();
+    internal bool[] PartWater = Array.Empty<bool>();
+    internal int[] PartFirst = Array.Empty<int>(), PartBeside = Array.Empty<int>();
+    internal const int Block = 16;
+    private volatile bool partsMade;
+    private readonly object partsLock = new();
+
+    private readonly AirRegion[] regions;
+    private readonly ConcurrentBag<AirSearch> searches = new();
+
+    internal AirMap(AirSettings settings, float originX, float originZ, int width, int depth, float yLow, float step, ushort top,
+        int[] first, ushort[] low, ushort[] high, byte[] flags)
+    {
+        Settings = settings;
+        OriginX = originX;
+        OriginZ = originZ;
+        Width = width;
+        Depth = depth;
+        CellSize = settings.Cell;
+        YLow = yLow;
+        Step = step;
+        Top = top;
+        First = first;
+        Low = low;
+        High = high;
+        Info = new uint[low.Length];
+        regions = Link(flags);
+    }
+
+    /// <summary>A map whose regions are already known (a part of another map).</summary>
+    private AirMap(AirMap of, float originX, float originZ, int width, int depth, int[] first, ushort[] low, ushort[] high, uint[] info, AirRegion[] regions)
+    {
+        Settings = of.Settings;
+        OriginX = originX;
+        OriginZ = originZ;
+        Width = width;
+        Depth = depth;
+        CellSize = of.CellSize;
+        YLow = of.YLow;
+        Step = of.Step;
+        Top = of.Top;
+        First = first;
+        Low = low;
+        High = high;
+        Info = info;
+        this.regions = regions;
+    }
+
+    public AirSettings Settings { get; }
+    /// <summary>Columns along X and along Z.</summary>
+    public (int X, int Z) Size => (Width, Depth);
+    /// <summary>The corner of the grid with the lowest X and Z.</summary>
+    public Vector2 Origin => new(OriginX, OriginZ);
+    /// <summary>Everything the map covers; nothing outside it is free.</summary>
+    public Box3 Bounds => new(new Vector3(OriginX, YLow, OriginZ), new Vector3(OriginX + Width * CellSize, YLow + Top * Step, OriginZ + Depth * CellSize));
+    public int ColumnCount => Width * Depth;
+    /// <summary>How many stretches of free space all columns have together.</summary>
+    public int PlaceCount => Low.Length;
+    /// <summary>The regions, the largest first.</summary>
+    public IReadOnlyList<AirRegion> Regions => regions;
+    /// <summary>What the map holds in memory, in bytes.</summary>
+    public long MemoryBytes => First.Length * 4L + Low.Length * 12L + regions.Length * 12L + PartAt.Length * 21L + PartBeside.Length * 4L + 256;
+    /// <summary>How many parts the search's rough plan of the map has.</summary>
+    public int PartCount => PartAt.Length;
+
+    internal float LowOf(int place) => YLow + Low[place] * Step;
+    internal float HighOf(int place) => YLow + High[place] * Step;
+    internal bool IsWater(int place) => (Info[place] & WaterBit) != 0;
+    internal int RegionOf(int place) => (int)(Info[place] >> FlagBits);
+    internal float CentreX(int cx) => OriginX + (cx + 0.5f) * CellSize;
+    internal float CentreZ(int cz) => OriginZ + (cz + 0.5f) * CellSize;
+
+    /// <summary>The stretches of free space of the column <paramref name="x"/>, <paramref name="z"/>, from the lowest up.</summary>
+    public void Column(int x, int z, List<AirInterval> into)
+    {
+        into.Clear();
+        if ((uint)x >= (uint)Width || (uint)z >= (uint)Depth) return;
+        var column = z * Width + x;
+        for (var i = First[column]; i < First[column + 1]; i++)
+            into.Add(new AirInterval(LowOf(i), HighOf(i), IsWater(i) ? AirMedium.Water : AirMedium.Air, RegionOf(i), (Info[i] & OpenBelowBit) != 0, (Info[i] & OpenAboveBit) != 0));
+    }
+
+    /// <summary>The column a point lies in, or -1 when it is off the map.</summary>
+    internal int ColumnAt(float x, float z)
+    {
+        // The same sums as the walk along a line (Sight) makes, so that the two never disagree about a point on an edge.
+        var cx = (int)Math.Floor((x - (double)OriginX) / CellSize);
+        var cz = (int)Math.Floor((z - (double)OriginZ) / CellSize);
+        return (uint)cx < (uint)Width && (uint)cz < (uint)Depth ? cz * Width + cx : -1;
+    }
+
+    /// <summary>The stretch of free space a point lies in, or -1 when it is not free for this way of moving.</summary>
+    internal int Locate(in Vector3 point, AirMode mode)
+    {
+        var column = ColumnAt(point.X, point.Z);
+        if (column < 0) return -1;
+        for (var i = First[column]; i < First[column + 1]; i++)
+        {
+            if (mode != AirMode.Either && IsWater(i) != (mode == AirMode.Dive)) continue;
+            if (point.Y >= LowOf(i) - Slack && point.Y <= HighOf(i) + Slack) return i;
+        }
+        return -1;
+    }
+
+    /// <summary>The region a point lies in, or -1 when it is not in free space.</summary>
+    public int RegionAt(Vector3 point)
+    {
+        var place = Locate(point, AirMode.Either);
+        return place < 0 ? -1 : RegionOf(place);
+    }
+
+    /// <summary>Whether a path that moves this way can lead from one region to the other.</summary>
+    public bool Joined(int regionA, int regionB, AirMode mode)
+    {
+        if ((uint)regionA >= (uint)regions.Length || (uint)regionB >= (uint)regions.Length) return false;
+        if (mode == AirMode.Either) return regions[regionA].Group == regions[regionB].Group;
+        var medium = mode == AirMode.Dive ? AirMedium.Water : AirMedium.Air;
+        return regionA == regionB && regions[regionA].Medium == medium;
+    }
+
+    /// <summary>Whether the column is free of this kind from <paramref name="from"/> up to <paramref name="to"/> in one stretch.</summary>
+    internal bool Covers(int column, float from, float to, bool water)
+    {
+        for (var i = First[column]; i < First[column + 1]; i++)
+        {
+            if (to > YLow + High[i] * Step + Slack) continue;
+            return from >= YLow + Low[i] * Step - Slack && ((Info[i] & WaterBit) != 0) == water;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Whether the straight line between two free points is free all the way and stays in air (or in water): it is
+    /// then also clear of everything solid by the map's margins. False when either end is not in free space.
+    /// </summary>
+    public bool Clear(Vector3 a, Vector3 b)
+    {
+        int from = Locate(a, AirMode.Either), to = Locate(b, AirMode.Either);
+        return from >= 0 && to >= 0 && IsWater(from) == IsWater(to) && Sight(a, b, IsWater(from));
+    }
+
+    /// <summary>
+    /// Walks the columns under the line from <paramref name="from"/> to <paramref name="to"/> and asks of each that the
+    /// part of the line over it lies in one free stretch. Because the heights of a line run on without a jump from
+    /// one column into the next, the stretches it passes through are joined to each other.
+    /// </summary>
+    internal bool Sight(in Vector3 from, in Vector3 to, bool water)
+    {
+        // Always walked the same way round, so that a line is free or not whichever end is named first.
+        var swap = to.X != from.X ? to.X < from.X : to.Z != from.Z ? to.Z < from.Z : to.Y < from.Y;
+        Vector3 a = swap ? to : from, b = swap ? from : to;
+        double side = CellSize;
+        double ax = (a.X - (double)OriginX) / side, az = (a.Z - (double)OriginZ) / side;
+        double bx = (b.X - (double)OriginX) / side, bz = (b.Z - (double)OriginZ) / side;
+        int cx = (int)Math.Floor(ax), cz = (int)Math.Floor(az), ex = (int)Math.Floor(bx), ez = (int)Math.Floor(bz);
+        if ((uint)cx >= (uint)Width || (uint)cz >= (uint)Depth || (uint)ex >= (uint)Width || (uint)ez >= (uint)Depth) return false;
+
+        int nx = Math.Abs(ex - cx), nz = Math.Abs(ez - cz);
+        int sx = ex > cx ? 1 : -1, sz = ez > cz ? 1 : -1;
+        // How far along the line (0 at a, 1 at b) one column is wide, and where the line leaves the column it starts in.
+        double wx = nx > 0 ? 1.0 / Math.Abs(bx - ax) : 0, wz = nz > 0 ? 1.0 / Math.Abs(bz - az) : 0;
+        double tx = nx > 0 ? (sx > 0 ? cx + 1 - ax : ax - cx) * wx : double.PositiveInfinity;
+        double tz = nz > 0 ? (sz > 0 ? cz + 1 - az : az - cz) * wz : double.PositiveInfinity;
+        double dy = b.Y - (double)a.Y, t = 0;
+        while (true)
+        {
+            var last = nx == 0 && nz == 0;
+            var next = last ? 1 : Math.Min(1, Math.Min(tx, tz));
+            float y0 = (float)(a.Y + dy * t), y1 = (float)(a.Y + dy * next);
+            if (!Covers(cz * Width + cx, MathF.Min(y0, y1), MathF.Max(y0, y1), water)) return false;
+            if (last) return true;
+            if (tx < tz)
+            {
+                cx += sx;
+                t = tx;
+                tx = --nx > 0 ? tx + wx : double.PositiveInfinity;
+            }
+            else if (tz < tx)
+            {
+                cz += sz;
+                t = tz;
+                tz = --nz > 0 ? tz + wz : double.PositiveInfinity;
+            }
+            else
+            {
+                // Straight through the corner where four columns meet: the two it only touches must be free there too.
+                if (!Covers(cz * Width + cx + sx, y1, y1, water) || !Covers((cz + sz) * Width + cx, y1, y1, water)) return false;
+                cx += sx;
+                cz += sz;
+                t = tx;
+                tx = --nx > 0 ? tx + wx : double.PositiveInfinity;
+                tz = --nz > 0 ? tz + wz : double.PositiveInfinity;
+            }
+            if (t > 1) t = 1;
+        }
+    }
+
+    /// <summary>
+    /// The nearest free position to a point, for this way of moving: lifts a spot on the ground into the air above
+    /// it. Pockets (regions smaller than <see cref="AirSettings.SnapRegion"/>) are passed over. False when nothing
+    /// free lies within <see cref="AirSettings.SnapReach"/>.
+    /// </summary>
+    public bool Snap(Vector3 point, AirMode mode, out Vector3 free) => Snap(point, mode, -1, -1, out free);
+
+    /// <summary>
+    /// The nearest free position to a point that a path moving this way can reach from <paramref name="reachableFrom"/>
+    /// (which must itself be free). False when there is none within <see cref="AirSettings.SnapReach"/>.
+    /// </summary>
+    public bool Snap(Vector3 point, AirMode mode, Vector3 reachableFrom, out Vector3 free)
+    {
+        free = default;
+        var from = Locate(reachableFrom, mode);
+        if (from < 0) return false;
+        var region = RegionOf(from);
+        return mode == AirMode.Either ? Snap(point, mode, -1, regions[region].Group, out free) : Snap(point, mode, region, -1, out free);
+    }
+
+    private bool Snap(Vector3 point, AirMode mode, int onlyRegion, int onlyGroup, out Vector3 free)
+    {
+        free = default;
+        var reach = Settings.SnapReach;
+        var best = reach * reach;
+        var found = false;
+        var px = (int)MathF.Floor((point.X - OriginX) / CellSize);
+        var pz = (int)MathF.Floor((point.Z - OriginZ) / CellSize);
+        var rings = (int)MathF.Ceiling(reach / CellSize);
+        for (var ring = 0; ring <= rings; ring++)
+        {
+            // Every column of this ring is at least ring - 1 cells away.
+            var nearest = (ring - 1) * CellSize;
+            if (ring > 1 && nearest * nearest >= best) break;
+            for (var dz = -ring; dz <= ring; dz++)
+            {
+                var cz = pz + dz;
+                if ((uint)cz >= (uint)Depth) continue;
+                var edge = dz == -ring || dz == ring;
+                for (var dx = -ring; dx <= ring; dx += edge || ring == 0 ? 1 : 2 * ring)
+                {
+                    var cx = px + dx;
+                    if ((uint)cx >= (uint)Width) continue;
+                    var x = Math.Clamp(point.X, OriginX + cx * CellSize + Inset, OriginX + (cx + 1) * CellSize - Inset);
+                    var z = Math.Clamp(point.Z, OriginZ + cz * CellSize + Inset, OriginZ + (cz + 1) * CellSize - Inset);
+                    var flat = (x - point.X) * (x - point.X) + (z - point.Z) * (z - point.Z);
+                    if (flat >= best) continue;
+                    var column = cz * Width + cx;
+                    for (var i = First[column]; i < First[column + 1]; i++)
+                    {
+                        if (mode != AirMode.Either && IsWater(i) != (mode == AirMode.Dive)) continue;
+                        var region = RegionOf(i);
+                        if (onlyRegion >= 0 ? region != onlyRegion
+                            : onlyGroup >= 0 ? regions[region].Group != onlyGroup
+                            : regions[region].Places < Settings.SnapRegion) continue;
+                        var y = Math.Clamp(point.Y, LowOf(i), HighOf(i));
+                        var distance = flat + (y - point.Y) * (y - point.Y);
+                        if (distance >= best) continue;
+                        best = distance;
+                        free = new Vector3(x, y, z);
+                        found = true;
+                    }
+                }
+            }
+        }
+        return found;
+    }
+
+    /// <summary>
+    /// A path from one free point to another. The same request always gives the same path. Where there is none the
+    /// answer says so and why; it is never a path that stops short.
+    /// </summary>
+    public AirPath Find(Vector3 from, Vector3 to, AirMode mode = AirMode.Fly)
+    {
+        Prepare();
+        if (!searches.TryTake(out var search)) search = new AirSearch(this);
+        try
+        {
+            return search.Find(from, to, mode);
+        }
+        finally
+        {
+            searches.Add(search);
+        }
+    }
+
+    /// <summary>
+    /// The same map with only the free space that can be reached, flying or diving, from near one of the points
+    /// (each is snapped as <see cref="Snap(Vector3, AirMode, out Vector3)"/> does); the grid shrinks to what is left.
+    /// A zone's collision goes on beyond where anyone can be: the sky over the lid that closes many zones, the
+    /// space outside their walls, hollows inside rocks. A map of all of it is several times the size and of no
+    /// use, so whoever builds a map names the places that matter (where the player stands, the zone's aetherytes,
+    /// the places to be flown to) and keeps what belongs to them. Whatever is dropped counts as not free. The map
+    /// itself is returned when none of the points has free space near it.
+    /// </summary>
+    public AirMap Keep(IEnumerable<Vector3> near)
+    {
+        var keepGroup = new bool[regions.Length];
+        var any = false;
+        foreach (var point in near)
+        {
+            if (!Snap(point, AirMode.Either, out var free)) continue;
+            keepGroup[regions[RegionOf(Locate(free, AirMode.Either))].Group] = true;
+            any = true;
+        }
+        if (!any) return this;
+
+        var renumbered = new int[regions.Length];
+        var kept = new List<AirRegion>();
+        for (var r = 0; r < regions.Length; r++)
+        {
+            renumbered[r] = keepGroup[regions[r].Group] ? kept.Count : -1;
+            // A group is named by its lowest region, which comes first and so already has its new number.
+            if (renumbered[r] >= 0) kept.Add(regions[r] with { Group = renumbered[regions[r].Group] });
+        }
+
+        int minX = Width, minZ = Depth, maxX = -1, maxZ = -1, count = 0;
+        for (var column = 0; column < First.Length - 1; column++)
+            for (var i = First[column]; i < First[column + 1]; i++)
+            {
+                if (renumbered[RegionOf(i)] < 0) continue;
+                count++;
+                int x = column % Width, z = column / Width;
+                minX = Math.Min(minX, x);
+                maxX = Math.Max(maxX, x);
+                minZ = Math.Min(minZ, z);
+                maxZ = Math.Max(maxZ, z);
+            }
+        int width = maxX - minX + 1, depth = maxZ - minZ + 1;
+        var first = new int[width * depth + 1];
+        var low = new ushort[count];
+        var high = new ushort[count];
+        var info = new uint[count];
+        var at = 0;
+        for (var z = 0; z < depth; z++)
+            for (var x = 0; x < width; x++)
+            {
+                first[z * width + x] = at;
+                var column = (z + minZ) * Width + x + minX;
+                for (var i = First[column]; i < First[column + 1]; i++)
+                {
+                    var region = renumbered[RegionOf(i)];
+                    if (region < 0) continue;
+                    low[at] = Low[i];
+                    high[at] = High[i];
+                    info[at++] = (uint)region << FlagBits | Info[i] & FlagMask;
+                }
+            }
+        first[^1] = at;
+        return new AirMap(this, OriginX + minX * CellSize, OriginZ + minZ * CellSize, width, depth, first, low, high, info, kept.ToArray());
+    }
+
+    /// <summary>
+    /// Gives every stretch of free space its region: stretches of neighbouring columns belong together when they are
+    /// of one kind and share a height. Regions are numbered by size, the largest first. Regions of air and of water
+    /// that meet at a water's top get the same group.
+    /// </summary>
+    private AirRegion[] Link(byte[] flags)
+    {
+        var count = Low.Length;
+        var region = new int[count];
+        Array.Fill(region, -1);
+        var sizes = new List<int>();
+        var stack = new Stack<(int Place, int Column)>();
+        Span<int> beside = stackalloc int[4];
+        for (var column = 0; column < First.Length - 1; column++)
+            for (var seed = First[column]; seed < First[column + 1]; seed++)
+            {
+                if (region[seed] >= 0) continue;
+                var id = sizes.Count;
+                var size = 0;
+                region[seed] = id;
+                stack.Push((seed, column));
+                while (stack.Count > 0)
+                {
+                    var (place, at) = stack.Pop();
+                    size++;
+                    var x = at % Width;
+                    beside[0] = x > 0 ? at - 1 : -1;
+                    beside[1] = x < Width - 1 ? at + 1 : -1;
+                    beside[2] = at >= Width ? at - Width : -1;
+                    beside[3] = at < Width * (Depth - 1) ? at + Width : -1;
+                    foreach (var next in beside)
+                    {
+                        if (next < 0) continue;
+                        for (var i = First[next]; i < First[next + 1]; i++)
+                        {
+                            if (region[i] >= 0 || ((flags[i] ^ flags[place]) & WaterBit) != 0) continue;
+                            if (Low[i] > High[place] || Low[place] > High[i]) continue;
+                            region[i] = id;
+                            stack.Push((i, next));
+                        }
+                    }
+                }
+                sizes.Add(size);
+            }
+
+        var order = new int[sizes.Count];
+        for (var i = 0; i < order.Length; i++) order[i] = i;
+        Array.Sort(order, (a, b) => sizes[a] != sizes[b] ? sizes[b].CompareTo(sizes[a]) : a.CompareTo(b));
+        var renumbered = new int[order.Length];
+        for (var i = 0; i < order.Length; i++) renumbered[order[i]] = i;
+
+        var group = new int[order.Length];
+        for (var i = 0; i < group.Length; i++) group[i] = i;
+        int Root(int r)
+        {
+            while (group[r] != r) r = group[r] = group[group[r]];
+            return r;
+        }
+        var media = new AirMedium[order.Length];
+        for (var i = 0; i < count; i++)
+        {
+            var id = renumbered[region[i]];
+            Info[i] = (uint)id << FlagBits | flags[i] & FlagMask;
+            media[id] = (flags[i] & WaterBit) != 0 ? AirMedium.Water : AirMedium.Air;
+        }
+        for (var i = 0; i < count - 1; i++)
+        {
+            if ((flags[i] & PairAboveBit) == 0) continue;
+            int a = Root(RegionOf(i)), b = Root(RegionOf(i + 1));
+            if (a != b) group[Math.Max(a, b)] = Math.Min(a, b); // the lower number names the group
+        }
+        var result = new AirRegion[order.Length];
+        for (var i = 0; i < result.Length; i++) result[i] = new AirRegion(sizes[order[i]], media[i], Root(i));
+        return result;
+    }
+
+    /// <summary>
+    /// Makes what the search plans with (the map in the rough) now rather than at the first request. A map that is
+    /// only asked what is free, or only cut down with <see cref="Keep"/>, never needs it.
+    /// </summary>
+    public void Prepare()
+    {
+        if (partsMade) return;
+        lock (partsLock)
+        {
+            if (partsMade) return;
+            Parts();
+            partsMade = true;
+        }
+    }
+
+    /// <summary>
+    /// Makes the rough plan (see <see cref="PartOf"/>): floods every block for the places that hang together inside
+    /// it, then notes which parts touch across the blocks' edges or through the top of water.
+    /// </summary>
+    private void Parts()
+    {
+        var count = Low.Length;
+        var partOf = new int[count];
+        Array.Fill(partOf, -1);
+        PartOf = partOf;
+        var middles = new List<Vector3>();
+        var water = new List<bool>();
+        var stack = new Stack<(int Place, int Column)>();
+        Span<int> beside = stackalloc int[4];
+        for (var column = 0; column < First.Length - 1; column++)
+            for (var seed = First[column]; seed < First[column + 1]; seed++)
+            {
+                if (PartOf[seed] >= 0) continue;
+                var id = middles.Count;
+                int blockX = column % Width / Block, blockZ = column / Width / Block;
+                double sumX = 0, sumY = 0, sumZ = 0;
+                var size = 0;
+                PartOf[seed] = id;
+                stack.Push((seed, column));
+                while (stack.Count > 0)
+                {
+                    var (place, at) = stack.Pop();
+                    int x = at % Width, z = at / Width;
+                    size++;
+                    sumX += CentreX(x);
+                    sumY += LowOf(place);
+                    sumZ += CentreZ(z);
+                    beside[0] = x > 0 && (x - 1) / Block == blockX ? at - 1 : -1;
+                    beside[1] = x < Width - 1 && (x + 1) / Block == blockX ? at + 1 : -1;
+                    beside[2] = z > 0 && (z - 1) / Block == blockZ ? at - Width : -1;
+                    beside[3] = z < Depth - 1 && (z + 1) / Block == blockZ ? at + Width : -1;
+                    foreach (var next in beside)
+                    {
+                        if (next < 0) continue;
+                        for (var i = First[next]; i < First[next + 1]; i++)
+                        {
+                            if (PartOf[i] >= 0 || ((Info[i] ^ Info[place]) & WaterBit) != 0) continue;
+                            if (Low[i] > High[place] || Low[place] > High[i]) continue;
+                            PartOf[i] = id;
+                            stack.Push((i, next));
+                        }
+                    }
+                }
+                middles.Add(new Vector3((float)(sumX / size), (float)(sumY / size), (float)(sumZ / size)));
+                water.Add(IsWater(seed));
+            }
+        PartAt = middles.ToArray();
+        PartWater = water.ToArray();
+
+        // Every pair of parts that touch, once each way.
+        var pairs = new List<long>();
+        void Touch(int a, int b)
+        {
+            if (a == b) return;
+            pairs.Add((long)a << 32 | (uint)b);
+            pairs.Add((long)b << 32 | (uint)a);
+        }
+        for (var column = 0; column < First.Length - 1; column++)
+        {
+            int x = column % Width, z = column / Width;
+            for (var place = First[column]; place < First[column + 1]; place++)
+            {
+                if ((Info[place] & PairAboveBit) != 0) Touch(PartOf[place], PartOf[place + 1]);
+                for (var side = 0; side < 2; side++)
+                {
+                    if (side == 0 ? x == Width - 1 : z == Depth - 1) continue;
+                    var next = side == 0 ? column + 1 : column + Width;
+                    for (var i = First[next]; i < First[next + 1]; i++)
+                    {
+                        if (PartOf[i] == PartOf[place] || ((Info[i] ^ Info[place]) & WaterBit) != 0) continue;
+                        if (Low[i] > High[place] || Low[place] > High[i]) continue;
+                        Touch(PartOf[place], PartOf[i]);
+                    }
+                }
+            }
+        }
+        pairs.Sort();
+        PartFirst = new int[PartAt.Length + 1];
+        var edges = new List<int>();
+        long before = -1;
+        foreach (var pair in pairs)
+        {
+            if (pair == before) continue;
+            before = pair;
+            PartFirst[(int)(pair >> 32) + 1]++;
+            edges.Add((int)(uint)pair);
+        }
+        for (var i = 0; i < PartAt.Length; i++) PartFirst[i + 1] += PartFirst[i];
+        PartBeside = edges.ToArray();
+    }
+
+    /// <summary>
+    /// Writes the map in a compact form: per column how many stretches and what they are, their heights as the
+    /// difference to the column before (most are small). Regions are not written; they follow from the rest.
+    /// </summary>
+    public void Save(Stream stream)
+    {
+        using var w = new BinaryWriter(stream, System.Text.Encoding.UTF8, leaveOpen: true);
+        w.Write(Magic);
+        w.Write(Version);
+        w.Write(Settings.Cell);
+        w.Write(Settings.Widen);
+        w.Write(Settings.Margin);
+        w.Write(Settings.MinGap);
+        w.Write(Settings.Headroom);
+        w.Write(Settings.HeightStep);
+        w.Write(Settings.SearchLimit);
+        w.Write(Settings.SnapReach);
+        w.Write(Settings.SnapRegion);
+        w.Write(OriginX);
+        w.Write(OriginZ);
+        w.Write(Width);
+        w.Write(Depth);
+        w.Write(YLow);
+        w.Write(Step);
+        w.Write(Top);
+        w.Write(Low.Length);
+
+        var buffer = new byte[1 << 16];
+        var used = 0;
+        void Number(int value)
+        {
+            var bits = (uint)(value << 1 ^ value >> 31); // small numbers of either sign become small unsigned ones
+            while (bits >= 0x80)
+            {
+                buffer[used++] = (byte)(bits | 0x80);
+                bits >>= 7;
+            }
+            buffer[used++] = (byte)bits;
+        }
+        var before = 0;
+        var beforeCount = 0;
+        for (var column = 0; column < First.Length - 1; column++)
+        {
+            if (used > buffer.Length - 4096)
+            {
+                w.Write(buffer, 0, used);
+                used = 0;
+            }
+            int first = First[column], n = First[column + 1] - first;
+            var firstFlags = n > 0 ? Info[first] & FlagMask : 0u;
+            buffer[used++] = (byte)((uint)Math.Min(n, 7) | firstFlags << 3);
+            if (n >= 7) Number(n);
+            for (var k = 0; k < n; k++)
+            {
+                var i = first + k;
+                var flags = Info[i] & FlagMask;
+                if (k > 0) buffer[used++] = (byte)flags;
+                var known = k < beforeCount;
+                if ((flags & OpenBelowBit) == 0) Number(Low[i] - (known ? Low[before + k] : 0));
+                if ((flags & OpenAboveBit) == 0) Number(High[i] - (known ? High[before + k] : 0));
+                if (used > buffer.Length - 64)
+                {
+                    w.Write(buffer, 0, used);
+                    used = 0;
+                }
+            }
+            before = first;
+            beforeCount = n;
+        }
+        w.Write(buffer, 0, used);
+    }
+
+    /// <summary>Reads a map written by <see cref="Save"/>; it answers every request exactly as the one written did.</summary>
+    public static AirMap Load(Stream stream)
+    {
+        using var r = new BinaryReader(stream, System.Text.Encoding.UTF8, leaveOpen: true);
+        if (r.ReadUInt32() != Magic) throw new InvalidDataException("Not a flight map.");
+        var version = r.ReadUInt16();
+        if (version != Version) throw new InvalidDataException($"Flight map version {version}; this build reads version {Version}.");
+        var settings = new AirSettings
+        {
+            Cell = r.ReadSingle(),
+            Widen = r.ReadInt32(),
+            Margin = r.ReadSingle(),
+            MinGap = r.ReadSingle(),
+            Headroom = r.ReadSingle(),
+            HeightStep = r.ReadSingle(),
+            SearchLimit = r.ReadInt32(),
+            SnapReach = r.ReadSingle(),
+            SnapRegion = r.ReadInt32(),
+        };
+        float originX = r.ReadSingle(), originZ = r.ReadSingle();
+        int width = r.ReadInt32(), depth = r.ReadInt32();
+        float yLow = r.ReadSingle(), step = r.ReadSingle();
+        var top = r.ReadUInt16();
+        var count = r.ReadInt32();
+        if (width <= 0 || depth <= 0 || (long)width * depth > int.MaxValue - 1 || count < 0 || !(settings.Cell > 0) || !(step > 0))
+            throw new InvalidDataException("The flight map's header is damaged.");
+
+        var first = new int[width * depth + 1];
+        var low = new ushort[count];
+        var high = new ushort[count];
+        var flags = new byte[count];
+        int Number()
+        {
+            uint bits = 0;
+            for (var shift = 0; shift < 35; shift += 7)
+            {
+                var b = r.ReadByte();
+                bits |= (uint)(b & 0x7F) << shift;
+                if (b < 0x80) return (int)(bits >> 1) ^ -(int)(bits & 1);
+            }
+            throw new InvalidDataException("The flight map is damaged.");
+        }
+        int at = 0, before = 0, beforeCount = 0;
+        for (var column = 0; column < first.Length - 1; column++)
+        {
+            first[column] = at;
+            var head = r.ReadByte();
+            var n = head & 7;
+            if (n == 7) n = Number();
+            if (n < 0 || at + n > count) throw new InvalidDataException("The flight map is damaged.");
+            for (var k = 0; k < n; k++)
+            {
+                var i = at + k;
+                flags[i] = k == 0 ? (byte)(head >> 3 & FlagMask) : r.ReadByte();
+                var known = k < beforeCount;
+                low[i] = (flags[i] & OpenBelowBit) != 0 ? (ushort)0 : (ushort)(Number() + (known ? low[before + k] : 0));
+                high[i] = (flags[i] & OpenAboveBit) != 0 ? top : (ushort)(Number() + (known ? high[before + k] : 0));
+            }
+            before = at;
+            beforeCount = n;
+            at += n;
+        }
+        first[^1] = at;
+        if (at != count) throw new InvalidDataException("The flight map is damaged.");
+        return new AirMap(settings, originX, originZ, width, depth, yLow, step, top, first, low, high, flags);
+    }
+}
