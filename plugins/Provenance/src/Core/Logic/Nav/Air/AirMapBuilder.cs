@@ -409,15 +409,26 @@ public static class AirMapBuilder
 
     /// <summary>
     /// What a triangle with this material is to a flyer. Everything is solid unless the material says a flyer
-    /// passes (see <see cref="Surfaces"/>); water one can dive into is its own kind. Colliders the game switches on
-    /// and off are solid when the scene holds them: whoever built the scene decided they are there.
+    /// passes (see <see cref="Surfaces"/>) or that it is a mere mark for fishing; water one can dive into is its own
+    /// kind. Colliders the game switches on and off are solid when the scene holds them: whoever built the scene
+    /// decided they are there.
     /// </summary>
     public static AirSolid Kind(ulong material, ColliderOrigin origin)
     {
         var surface = Surfaces.Of(material, origin);
         if ((surface & Surface.DiveWater) != 0) return AirSolid.Water;
+        if (IsFishingMark(material)) return AirSolid.None;
         return (surface & Surface.FlyThrough) != 0 ? AirSolid.None : AirSolid.Solid;
     }
+
+    /// <summary>
+    /// A surface that only says "a line can be cast here": it has the fishing bit, is not water, and carries none of
+    /// the three bits that seem to say whom a surface stops (<see cref="Surfaces.Characters"/> and its two
+    /// neighbours). The sea of clouds is laid out with slabs of it, hundreds of yalms wide, under the islands; one
+    /// flies through clouds. A reading from where the material turns up, not a fact from the game.
+    /// </summary>
+    public static bool IsFishingMark(ulong material)
+        => (material & Surfaces.Fishing) != 0 && (material & Surfaces.Water) != Surfaces.Water && (material & 0x7000) == 0;
 
     /// <summary>
     /// Which way a solid triangle faces. Two kinds of surface never count as floor or ceiling, whichever way they

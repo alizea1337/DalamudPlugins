@@ -187,12 +187,33 @@ public sealed class AirProof
     /// 0 when what is above is a real ceiling or nothing; 1 when it is the underside of a floor and below the point
     /// there is no floor to be on (the back of an underside, a floor nobody can be on, or nothing): the inside of
     /// the ground; 2 when it is the underside of a floor and below there is a floor: a level under another level.
-    /// Upright surfaces and the zone's own wall and lid say nothing and are passed over.
+    /// Floors are made of sheets that don't always meet (a terrace ends, the next begins a step lower and a yalm
+    /// further on; a platform's underside is a little smaller than its top), so the answer 1 is only given when
+    /// eight spots two yalms round the point say the same; one of them with a floor below makes it 2, one with
+    /// nothing but a real ceiling above makes it 0. The zone's own wall and lid and other sheets that only bar the
+    /// way say nothing and are passed over.
     /// </summary>
     public int Under(Vector3 point)
     {
+        Line(point, out var roofed, out var floored);
+        if (!roofed) return 0;
+        if (floored) return 2;
+        for (var i = 0; i < 8; i++)
+        {
+            var angle = i * MathF.PI / 4;
+            Line(point + new Vector3(MathF.Cos(angle) * 2, 0, MathF.Sin(angle) * 2), out roofed, out floored);
+            if (!roofed) return 0;
+            if (floored) return 2;
+        }
+        return 1;
+    }
+
+    /// <summary>What the upright line through a point meets first above it (the underside of a floor?) and first below it (a floor to be on?).</summary>
+    private void Line(Vector3 point, out bool roofed, out bool floored)
+    {
         float above = float.PositiveInfinity, below = float.NegativeInfinity;
-        bool roofed = false, floored = false;
+        roofed = false;
+        floored = false;
         var cellAt = CellZ(point.Z) * width + CellX(point.X);
         for (var r = first[cellAt]; r < first[cellAt + 1]; r++)
         {
@@ -204,24 +225,29 @@ public sealed class AirProof
             var v = ((c.Z - a.Z) * (point.X - c.X) + (a.X - c.X) * (point.Z - c.Z)) / d;
             if (u < 0 || v < 0 || u + v > 1) continue;
             var y = u * a.Y + v * b.Y + (1 - u - v) * c.Y;
-            if (y > point.Y ? y >= above : y <= below) continue;
+            // Two surfaces at one height (the two sides of a thin thing): the one that speaks for free space counts.
+            const float Same = 1e-3f;
+            if (y > point.Y ? y > above + Same : y < below - Same) continue;
             var at = scene.Instances[refs[r].Instance];
             var mesh = scene.Meshes[at.Mesh];
             var material = at.Material(mesh.Materials[refs[r].Triangle]);
-            var facing = AirMapBuilder.Facing(a, b, c, material, AirMapBuilder.IsSheet(mesh, at.Origin), out _);
-            if (facing == AirFacing.Side) continue;
+            // Sheets that only bar the way say nothing. Anything else the line goes through faces up or down,
+            // however steep it stands: here the plain sign decides, since the line does cross it.
+            if (AirMapBuilder.Facing(a, b, c, material, AirMapBuilder.IsSheet(mesh, at.Origin), out _) == AirFacing.Side
+                && (AirMapBuilder.IsSheet(mesh, at.Origin) || (material & Surfaces.KindMask) == Surfaces.KindZoneWall)) continue;
+            var up = (b.Z - a.Z) * (c.X - a.X) - (b.X - a.X) * (c.Z - a.Z) > 0;
             if (y > point.Y)
             {
-                above = y;
-                roofed = facing == AirFacing.Up;
+                roofed = y < above - Same ? up : roofed && up;
+                above = MathF.Min(above, y);
             }
             else
             {
-                below = y;
-                floored = facing == AirFacing.Up && !AirMapBuilder.IsDeadFloor(material);
+                var floor = up && !AirMapBuilder.IsDeadFloor(material);
+                floored = y > below + Same ? floor : floored || floor;
+                below = MathF.Max(below, y);
             }
         }
-        return !roofed ? 0 : floored ? 2 : 1;
     }
 
     /// <summary>The least distance from a point to anything solid, up to <paramref name="reach"/>.</summary>

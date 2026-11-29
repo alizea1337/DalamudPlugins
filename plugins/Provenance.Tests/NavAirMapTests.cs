@@ -529,6 +529,24 @@ public class NavAirMapTests
     }
 
     [Fact]
+    public void ASheetUnderTheGroundDoesNotOpenTheInsideOfTheGround()
+    {
+        // A zone's bottom sheet lying under the ground: between the two there is no floor, only the ground's back.
+        var world = Ground(y: 12);
+        world.Place(world.Mesh(
+                new[] { new Vector3(-30, 0, -30), new Vector3(90, 0, -30), new Vector3(90, 0, 90), new Vector3(-30, 0, 90) },
+                new[] { 0, 2, 1, 0, 3, 2 }, ZoneWall), Matrix4x4.Identity, origin: ColliderOrigin.Invisible);
+        var map = AirMapBuilder.Build(world.Build());
+
+        Assert.Equal(-1, map.RegionAt(new Vector3(30, 6, 30)));
+        Assert.Equal(-1, map.RegionAt(new Vector3(30, -8, 30)));
+        Assert.True(map.RegionAt(new Vector3(30, 18, 30)) >= 0);
+        // Beside the ground the sheet has the open sky over it, and under it the open void.
+        Assert.True(map.RegionAt(new Vector3(-15, 6, 30)) >= 0);
+        Assert.True(map.RegionAt(new Vector3(-15, -8, 30)) >= 0);
+    }
+
+    [Fact]
     public void ASurfaceOnlyWalkersAreStoppedByIsFlownThrough()
     {
         var world = Ground();
@@ -538,6 +556,24 @@ public class NavAirMapTests
         Vector3 from = new(10, 3, 30), to = new(50, 3, 30);
         Assert.True(map.Clear(from, to));
         Assert.Equal(2, map.Find(from, to).Points.Count);
+    }
+
+    [Fact]
+    public void ASlabThatOnlyMarksWhereToFishIsFlownThrough()
+    {
+        // As the sea of clouds has them: a wide slab with the fishing bit and nothing that says whom it stops.
+        var world = Ground();
+        world.Block(new Vector3(28, 0, -100), new Vector3(32, 80, 160), Surfaces.Fishing);
+        var map = AirMapBuilder.Build(world.Build());
+        Assert.True(map.Clear(new Vector3(10, 3, 30), new Vector3(50, 3, 30)));
+        Assert.True(AirMapBuilder.IsFishingMark(Surfaces.Fishing));
+        // Water one fishes in is water, and a fishing surface that stops characters is solid.
+        Assert.False(AirMapBuilder.IsFishingMark(DiveWater));
+        Assert.False(AirMapBuilder.IsFishingMark(Surfaces.Fishing | Surfaces.Characters));
+        Assert.Equal(AirSolid.Solid, AirMapBuilder.Kind(Surfaces.Fishing | Surfaces.Characters, ColliderOrigin.Part));
+        Assert.Equal(AirSolid.Water, AirMapBuilder.Kind(DiveWater, ColliderOrigin.Terrain));
+        Assert.Equal(AirSolid.Solid, AirMapBuilder.Kind(Surfaces.Water, ColliderOrigin.Terrain)); // water one can't dive into holds a flyer too
+        Assert.Equal(AirSolid.Solid, AirMapBuilder.Kind(0, ColliderOrigin.Part));
     }
 
     [Fact]
