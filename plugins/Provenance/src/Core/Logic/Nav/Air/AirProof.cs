@@ -5,7 +5,7 @@ using System.Numerics;
 namespace Provenance.Core.Logic.Nav.Air;
 
 /// <summary>What <see cref="AirProof.Check"/> found on one path.</summary>
-/// <param name="Crossings">Legs that go through a solid triangle.</param>
+/// <param name="Crossings">Legs that go through a triangle the proof holds solid by any reading.</param>
 /// <param name="Clearance">The least distance from the path to anything solid, in yalms (no more than the reach that was asked for).</param>
 /// <param name="UnderGround">
 /// Points on the path that are in the inside of the ground: the underside of a floor straight above them and no
@@ -16,18 +16,44 @@ namespace Provenance.Core.Logic.Nav.Air;
 /// lies under another one. Not a fault, but worth a look where it was not expected.
 /// </param>
 /// <param name="Worst">Where the first crossing is; without one, where the path comes closest to something solid.</param>
-public readonly record struct AirProofResult(int Crossings, float Clearance, int UnderGround, int Roofed, Vector3 Worst)
+/// <param name="PassCrossings">
+/// Legs that go through a triangle only the map's reading of the material bits lets a flyer through (a wall that
+/// stops walkers, the unseen roof or exit of a diving zone, a mark for fishing, water one dives into): the proof's
+/// own reading counts them apart, so a wrong reading shows up here instead of passing unseen.
+/// </param>
+/// <param name="WaterCrossings">Legs that go through the top of water (a path that only flies, or only dives, must have none).</param>
+/// <param name="UnderTerrain">
+/// Points whose first surface straight above is a triangle of the zone's terrain facing up: the brief's own test for
+/// "under the ground", stricter than <paramref name="UnderGround"/> (a cave under a hillside counts too).
+/// </param>
+public readonly record struct AirProofResult(int Crossings, float Clearance, int UnderGround, int Roofed, Vector3 Worst,
+    int PassCrossings = 0, int WaterCrossings = 0, int UnderTerrain = 0)
 {
     public bool Safe(float clearance) => Crossings == 0 && UnderGround == 0 && Clearance >= clearance;
 }
 
+/// <summary>What a triangle is to the proof, by its own reading of the material bits.</summary>
+internal enum ProofKind : byte
+{
+    /// <summary>Not part of the proof's world.</summary>
+    None,
+    /// <summary>Solid by every reading.</summary>
+    Solid,
+    /// <summary>Solid unless the map's reading of its bits is right (a flyer passes walkers' walls, diving roofs and exits, marks for fishing).</summary>
+    PassReading,
+    /// <summary>The top of water.</summary>
+    Water,
+}
+
 /// <summary>
 /// Checks a path against the zone's triangles themselves, with exact geometry and without the flight map: does a
-/// leg go through a solid triangle, how close does the path come to one, does it run under the ground. It is the
-/// judge the map is measured by (in the tests and on the bench), so it shares nothing with the map but the rule
-/// for what is solid and how a triangle faces.
+/// leg go through a solid triangle or the top of water, how close does the path come to something solid, does it run
+/// under the ground. It is the judge the map is measured by (in the tests and on the bench), so it reads the
+/// material bits on its own (<see cref="KindOf"/>) instead of asking the map's builder what is solid: a triangle the
+/// builder lets flyers through is still a crossing here, counted apart. It shares with the map only how a triangle
+/// faces.
 /// </summary>
-public sealed class AirProof
+internal sealed class AirProof
 {
     private readonly ZoneScene scene;
     private readonly float cell, minX, minZ;
@@ -36,6 +62,19 @@ public sealed class AirProof
     private readonly int[] first;
     /// <summary>A triangle as its placement and its number in the placement's mesh.</summary>
     private readonly (int Instance, int Triangle)[] refs;
+    /// <summary>Per entry of <see cref="refs"/>, what the triangle is to the proof.</summary>
+    private readonly ProofKind[] kinds;
+
+    /// <summary>
+    /// The proof's own reading of a material: everything stops a flyer but the top of water; what the map's builder
+    /// lets through by its reading of the bits is told apart, so that a crossing through it can be counted on its own.
+    /// </summary>
+    internal static ProofKind KindOf(ulong material)
+    {
+        if ((material & Surfaces.Water) == Surfaces.Water) return (material & Surfaces.Switched) != 0 ? ProofKind.PassReading : ProofKind.Water;
+        if ((material & (Surfaces.WalkersOnly | Surfaces.DiveRoof | Surfaces.DiveExit)) != 0 || Surfaces.IsFishingMark(material)) return ProofKind.PassReading;
+        return ProofKind.Solid;
+    }
 
     /// <param name="cell">Side of the cells the triangles are sorted into, in yalms.</param>
     public AirProof(ZoneScene scene, float cell = 8f)
@@ -50,9 +89,9 @@ public sealed class AirProof
         depth = Math.Max(1, (int)MathF.Floor((bounds.Max.Z - minZ) / cell) + 1);
         first = new int[width * depth + 1];
 
-        // Twice over every solid triangle: once to count how many each cell gets, once to put them there.
+        // Twice over every triangle: once to count how many each cell gets, once to put them there.
         var counts = first;
-        Each((int _, int _, in Vector3 a, in Vector3 b, in Vector3 c) =>
+        Each((int _, int _, ProofKind _, in Vector3 a, in Vector3 b, in Vector3 c) =>
         {
             var (x0, z0, x1, z1) = Cells(a, b, c);
             for (var z = z0; z <= z1; z++)
@@ -60,21 +99,27 @@ public sealed class AirProof
         });
         for (var i = 0; i < width * depth; i++) first[i + 1] += first[i];
         var all = new (int, int)[first[^1]];
+        var allKinds = new ProofKind[first[^1]];
         var next = new int[width * depth];
         Array.Copy(first, next, next.Length);
-        Each((int instance, int triangle, in Vector3 a, in Vector3 b, in Vector3 c) =>
+        Each((int instance, int triangle, ProofKind kind, in Vector3 a, in Vector3 b, in Vector3 c) =>
         {
             var (x0, z0, x1, z1) = Cells(a, b, c);
             for (var z = z0; z <= z1; z++)
-                for (var x = x0; x <= x1; x++) all[next[z * width + x]++] = (instance, triangle);
+                for (var x = x0; x <= x1; x++)
+                {
+                    allKinds[next[z * width + x]] = kind;
+                    all[next[z * width + x]++] = (instance, triangle);
+                }
         });
         refs = all;
+        kinds = allKinds;
     }
 
-    /// <summary>How many solid triangles the zone has (each counted once).</summary>
+    /// <summary>How many triangles the proof holds solid by every reading (each counted once).</summary>
     public long SolidTriangles { get; private set; }
 
-    private delegate void Visit(int instance, int triangle, in Vector3 a, in Vector3 b, in Vector3 c);
+    private delegate void Visit(int instance, int triangle, ProofKind kind, in Vector3 a, in Vector3 b, in Vector3 c);
 
     private void Each(Visit visit)
     {
@@ -88,9 +133,9 @@ public sealed class AirProof
             for (var v = 0; v < mesh.Vertices.Length; v++) corners[v] = Vector3.Transform(mesh.Vertices[v], at.World);
             for (var t = 0; t < mesh.Materials.Length; t++)
             {
-                if (AirMapBuilder.Kind(at.Material(mesh.Materials[t]), at.Origin) != AirSolid.Solid) continue;
-                SolidTriangles++;
-                visit(index, t, corners[mesh.Indices[t * 3]], corners[mesh.Indices[t * 3 + 1]], corners[mesh.Indices[t * 3 + 2]]);
+                var kind = KindOf(at.Material(mesh.Materials[t]));
+                if (kind == ProofKind.Solid) SolidTriangles++;
+                visit(index, t, kind, corners[mesh.Indices[t * 3]], corners[mesh.Indices[t * 3 + 1]], corners[mesh.Indices[t * 3 + 2]]);
             }
         }
     }
@@ -121,7 +166,7 @@ public sealed class AirProof
     public AirProofResult Check(IReadOnlyList<Vector3> path, float reach = 3f, float endSlack = 0f)
     {
         var crossings = 0;
-        int underGround = 0, roofed = 0;
+        int underGround = 0, roofed = 0, passCrossings = 0, waterCrossings = 0, underTerrain = 0;
         var clearance = reach;
         var worst = Vector3.Zero;
         var crossed = false;
@@ -137,19 +182,25 @@ public sealed class AirProof
             var from = Math.Clamp((endSlack - walked) / MathF.Max(length, 1e-6f), 0, 1);
             var to = Math.Clamp((total - endSlack - walked) / MathF.Max(length, 1e-6f), 0, 1);
             Vector3 p2 = Vector3.Lerp(p, q, from), q2 = Vector3.Lerp(p, q, to);
-            var hit = false;
+            bool hit = false, passHit = false, waterHit = false;
             var hitAt = p;
             var near = float.PositiveInfinity;
             var nearAt = p;
-            Near(p, q, reach, (in Vector3 a, in Vector3 b, in Vector3 c) =>
+            Near(p, q, reach, (ProofKind kind, in Vector3 a, in Vector3 b, in Vector3 c) =>
             {
                 if (Crosses(p, q, a, b, c, out var at))
                 {
-                    if (!hit) hitAt = at;
-                    hit = true;
+                    if (kind == ProofKind.Water) waterHit = true;
+                    else if (kind == ProofKind.PassReading) passHit = true;
+                    else
+                    {
+                        if (!hit) hitAt = at;
+                        hit = true;
+                    }
                     return;
                 }
-                if (to <= from) return;
+                // Clearance is kept from what is solid by every reading.
+                if (kind != ProofKind.Solid || to <= from) return;
                 var d = Distance(p2, q2, a, b, c, out var closest);
                 if (d >= near) return;
                 near = d;
@@ -161,6 +212,8 @@ public sealed class AirProof
                 if (!crossed) worst = hitAt;
                 crossed = true;
             }
+            if (passHit) passCrossings++;
+            if (waterHit) waterCrossings++;
             if (near < clearance)
             {
                 clearance = near;
@@ -171,15 +224,17 @@ public sealed class AirProof
             var steps = Math.Max(1, (int)MathF.Ceiling(length / 2f));
             for (var s = i == 1 ? 0 : 1; s <= steps; s++)
             {
-                switch (Under(Vector3.Lerp(p, q, (float)s / steps)))
+                var point = Vector3.Lerp(p, q, (float)s / steps);
+                switch (Under(point))
                 {
                     case 1: underGround++; break;
                     case 2: roofed++; break;
                 }
+                if (UnderTerrainAt(point)) underTerrain++;
             }
             walked += length;
         }
-        return new AirProofResult(crossings, clearance, underGround, roofed, worst);
+        return new AirProofResult(crossings, clearance, underGround, roofed, worst, passCrossings, waterCrossings, underTerrain);
     }
 
     /// <summary>
@@ -217,6 +272,7 @@ public sealed class AirProof
         var cellAt = CellZ(point.Z) * width + CellX(point.X);
         for (var r = first[cellAt]; r < first[cellAt + 1]; r++)
         {
+            if (kinds[r] != ProofKind.Solid) continue;
             Corners(refs[r], out var a, out var b, out var c);
             // Where the upright line through the point meets the triangle, by the triangle's shadow on the ground.
             var d = (b.Z - c.Z) * (a.X - c.X) + (c.X - b.X) * (a.Z - c.Z);
@@ -231,10 +287,9 @@ public sealed class AirProof
             var at = scene.Instances[refs[r].Instance];
             var mesh = scene.Meshes[at.Mesh];
             var material = at.Material(mesh.Materials[refs[r].Triangle]);
-            // Sheets that only bar the way say nothing. Anything else the line goes through faces up or down,
-            // however steep it stands: here the plain sign decides, since the line does cross it.
-            if (AirMapBuilder.Facing(a, b, c, material, AirMapBuilder.IsSheet(mesh, at.Origin), out _) == AirFacing.Side
-                && (AirMapBuilder.IsSheet(mesh, at.Origin) || (material & Surfaces.KindMask) == Surfaces.KindZoneWall)) continue;
+            // Sheets that only bar the way (and the zone's own wall and lid) say nothing. Anything else the line goes
+            // through faces up or down, however steep it stands: here the plain sign decides, since the line does cross it.
+            if (AirMapBuilder.IsSheet(mesh, at.Origin) || Surfaces.IsZoneWall(material)) continue;
             var up = (b.Z - a.Z) * (c.X - a.X) - (b.X - a.X) * (c.Z - a.Z) > 0;
             if (y > point.Y)
             {
@@ -243,24 +298,56 @@ public sealed class AirProof
             }
             else
             {
-                var floor = up && !AirMapBuilder.IsDeadFloor(material);
+                var floor = up && !Surfaces.IsDeadFloor(material);
                 floored = y > below + Same ? floor : floored || floor;
                 below = MathF.Max(below, y);
             }
         }
     }
 
-    /// <summary>The least distance from a point to anything solid, up to <paramref name="reach"/>.</summary>
+    /// <summary>
+    /// The brief's own test: whether the first triangle straight above the point (solid, not a sheet or the zone's
+    /// wall) is one of the zone's terrain facing up, so that the point lies under the ground's own surface.
+    /// </summary>
+    public bool UnderTerrainAt(Vector3 point)
+    {
+        var above = float.PositiveInfinity;
+        var terrainUp = false;
+        var cellAt = CellZ(point.Z) * width + CellX(point.X);
+        for (var r = first[cellAt]; r < first[cellAt + 1]; r++)
+        {
+            if (kinds[r] != ProofKind.Solid) continue;
+            Corners(refs[r], out var a, out var b, out var c);
+            var d = (b.Z - c.Z) * (a.X - c.X) + (c.X - b.X) * (a.Z - c.Z);
+            if (MathF.Abs(d) < 1e-9f) continue;
+            var u = ((b.Z - c.Z) * (point.X - c.X) + (c.X - b.X) * (point.Z - c.Z)) / d;
+            var v = ((c.Z - a.Z) * (point.X - c.X) + (a.X - c.X) * (point.Z - c.Z)) / d;
+            if (u < 0 || v < 0 || u + v > 1) continue;
+            var y = u * a.Y + v * b.Y + (1 - u - v) * c.Y;
+            if (y <= point.Y || y >= above) continue;
+            var at = scene.Instances[refs[r].Instance];
+            var mesh = scene.Meshes[at.Mesh];
+            if (AirMapBuilder.IsSheet(mesh, at.Origin) || Surfaces.IsZoneWall(at.Material(mesh.Materials[refs[r].Triangle]))) continue;
+            above = y;
+            terrainUp = at.Origin == ColliderOrigin.Terrain && (b.Z - a.Z) * (c.X - a.X) - (b.X - a.X) * (c.Z - a.Z) > 0;
+        }
+        return terrainUp;
+    }
+
+    /// <summary>The least distance from a point to anything solid by every reading, up to <paramref name="reach"/>.</summary>
     public float Clearance(Vector3 point, float reach = 3f)
     {
         var near = reach;
-        Near(point, point, reach, (in Vector3 a, in Vector3 b, in Vector3 c) => near = MathF.Min(near, Vector3.Distance(point, Closest(point, a, b, c))));
+        Near(point, point, reach, (ProofKind kind, in Vector3 a, in Vector3 b, in Vector3 c) =>
+        {
+            if (kind == ProofKind.Solid) near = MathF.Min(near, Vector3.Distance(point, Closest(point, a, b, c)));
+        });
         return near;
     }
 
-    private delegate void Triangle(in Vector3 a, in Vector3 b, in Vector3 c);
+    private delegate void Triangle(ProofKind kind, in Vector3 a, in Vector3 b, in Vector3 c);
 
-    /// <summary>Every solid triangle that may come within <paramref name="reach"/> of the segment (and some that do not).</summary>
+    /// <summary>Every triangle that may come within <paramref name="reach"/> of the segment (and some that do not), with what it is to the proof.</summary>
     private void Near(Vector3 p, Vector3 q, float reach, Triangle visit)
     {
         int z0 = CellZ(MathF.Min(p.Z, q.Z) - reach), z1 = CellZ(MathF.Max(p.Z, q.Z) + reach);
@@ -288,9 +375,10 @@ public sealed class AirProof
                 var at = z * width + x;
                 for (var r = first[at]; r < first[at + 1]; r++)
                 {
+                    if (kinds[r] == ProofKind.None) continue;
                     Corners(refs[r], out var a, out var b, out var c);
                     if (MathF.Min(a.Y, MathF.Min(b.Y, c.Y)) > highY || MathF.Max(a.Y, MathF.Max(b.Y, c.Y)) < lowY) continue;
-                    visit(a, b, c);
+                    visit(kinds[r], a, b, c);
                 }
             }
         }

@@ -205,8 +205,8 @@ public class NavAirMapTests
         var sheet = Surfaces.LandingBarred | 0x7000;
         var scene = Ground().Floor(-40, -40, 100, 100, -20, sheet).Build();
         var map = AirMapBuilder.Build(scene);
-        Assert.True(AirMapBuilder.IsDeadFloor(sheet));
-        Assert.False(AirMapBuilder.IsDeadFloor(0x7004));
+        Assert.True(Surfaces.IsDeadFloor(sheet));
+        Assert.False(Surfaces.IsDeadFloor(0x7004));
         Assert.Equal(-1, map.RegionAt(new Vector3(30, -10, 30)));  // between the sheet and the ground
         Assert.Equal(-1, map.RegionAt(new Vector3(30, -30, 30)));  // under the sheet
         Assert.True(map.RegionAt(new Vector3(30, 10, 30)) >= 0);
@@ -574,11 +574,11 @@ public class NavAirMapTests
         world.Block(new Vector3(28, 0, -100), new Vector3(32, 80, 160), Surfaces.Fishing);
         var map = AirMapBuilder.Build(world.Build());
         Assert.True(map.Clear(new Vector3(10, 3, 30), new Vector3(50, 3, 30)));
-        Assert.True(AirMapBuilder.IsFishingMark(Surfaces.Fishing));
+        Assert.True(Surfaces.IsFishingMark(Surfaces.Fishing));
         // Water one fishes in is water, and a fishing surface that stops characters is solid.
-        Assert.False(AirMapBuilder.IsFishingMark(DiveWater));
-        Assert.False(AirMapBuilder.IsFishingMark(Surfaces.Fishing | Surfaces.Characters));
-        Assert.Equal(AirSolid.Solid, AirMapBuilder.Kind(Surfaces.Fishing | Surfaces.Characters, ColliderOrigin.Part));
+        Assert.False(Surfaces.IsFishingMark(DiveWater));
+        Assert.False(Surfaces.IsFishingMark(Surfaces.Fishing | 0x2000UL));
+        Assert.Equal(AirSolid.Solid, AirMapBuilder.Kind(Surfaces.Fishing | 0x2000UL, ColliderOrigin.Part));
         Assert.Equal(AirSolid.Water, AirMapBuilder.Kind(DiveWater, ColliderOrigin.Terrain));
         Assert.Equal(AirSolid.Solid, AirMapBuilder.Kind(Surfaces.Water, ColliderOrigin.Terrain)); // water one can't dive into holds a flyer too
         Assert.Equal(AirSolid.Solid, AirMapBuilder.Kind(0, ColliderOrigin.Part));

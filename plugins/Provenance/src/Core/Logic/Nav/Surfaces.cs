@@ -68,18 +68,37 @@ public static class Surfaces
     public const ulong Fishing = 0x8000;
 
     /// <summary>
-    /// Characters are stopped by it. Our own reading, not proven: the game's editor names three kinds of collision
-    /// (camera, character, line of sight), three bits (0x1000, 0x2000, 0x4000) vary the way such a choice would,
-    /// and this is the one that 99.7% of all triangles carry; the rest is far scenery nobody can reach, with the
-    /// other two bits. 14% of all triangles carry this bit alone (small things: crates, lamps, parts of machines).
-    /// Nothing here acts on it yet: see <see cref="StopsCharacters"/>.
+    /// Three bits (0x1000, 0x2000, 0x4000) that vary the way the game editor's three kinds of collision (camera,
+    /// character, line of sight) would; 99.7% of all triangles carry 0x2000, the rest is far scenery. Our own reading,
+    /// not proven: nothing acts on which is which. Used only to tell a mark for fishing (none of them) from a surface.
     /// </summary>
-    public const ulong Characters = 0x2000;
+    public const ulong CollisionKinds = 0x7000;
 
     /// <summary>The lowest five bits name a kind of surface.</summary>
     public const ulong KindMask = 0x1F;
     /// <summary>The kind that is the wall round a zone. <b>seen</b>: a tall frame round the Forelands' map and sheets over its mountains.</summary>
     public const ulong KindZoneWall = 0x11;
+    /// <summary>The high bit of the kind, set in kinds 0x10 to 0x1F (the zone wall's among them).</summary>
+    private const ulong KindHighBit = 0x10;
+
+    /// <summary>The material of the wall (and lid) round a zone.</summary>
+    public static bool IsZoneWall(ulong material) => (material & KindMask) == KindZoneWall;
+
+    /// <summary>
+    /// A surface that only says "a line can be cast here": it has the fishing bit, is not water, and carries none of
+    /// the <see cref="CollisionKinds"/>. The sea of clouds is laid out with slabs of it, hundreds of yalms wide, under
+    /// the islands; one flies through clouds. A reading from where the material turns up, not a fact from the game.
+    /// </summary>
+    public static bool IsFishingMark(ulong material)
+        => (material & Fishing) != 0 && (material & Water) != Water && (material & CollisionKinds) == 0;
+
+    /// <summary>
+    /// A surface that faces up and yet is no floor: it carries no kind of surface at all (the lowest five bits name
+    /// one on everything a character walks on) and may not be landed on. The flat sheets that lie under whole zones,
+    /// far below their real ground, are made of it; so are the sheets some zones lay a hand's breadth over ground
+    /// one may not land on. A reading from where the material turns up, not a fact from the game.
+    /// </summary>
+    public static bool IsDeadFloor(ulong material) => (material & KindMask) == 0 && (material & LandingBarred) != 0;
 
     /// <summary>
     /// What the material means for movement, whatever carries it. <see cref="Surface.Conditional"/> is never set
@@ -94,16 +113,9 @@ public static class Surfaces
         if ((material & Fishing) != 0) surface |= Surface.Fishable;
         if ((material & Water) == Water)
             surface |= (material & Switched) != 0 ? Surface.DiveWater | Surface.FlyThrough : Surface.SolidWater;
-        if ((material & KindMask) == KindZoneWall) surface |= Surface.ZoneWall | Surface.NoLanding | Surface.NoWalking;
+        if (IsZoneWall(material)) surface |= Surface.ZoneWall | Surface.NoLanding | Surface.NoWalking;
         return surface;
     }
-
-    /// <summary>
-    /// Whether a walking or flying character is stopped by the material at all (see <see cref="Characters"/>: a
-    /// reading, not a fact). Maps may use it to leave out what only the camera bumps into, once it has been
-    /// tried in the game.
-    /// </summary>
-    public static bool StopsCharacters(ulong material) => (material & Characters) != 0;
 
     /// <summary>The same for a triangle of a placement of this origin: an invisible collider can also be <see cref="Surface.Conditional"/>.</summary>
     public static Surface Of(ulong material, ColliderOrigin origin)
@@ -114,5 +126,5 @@ public static class Surfaces
     /// the running game says it is there. A zone wall carries the same bit and is always there; on water the bit
     /// means diving (see <see cref="Switched"/>).
     /// </summary>
-    public static bool IsSwitched(ulong material) => (material & (Switched | 0x10)) == Switched && (material & Water) != Water;
+    public static bool IsSwitched(ulong material) => (material & (Switched | KindHighBit)) == Switched && (material & Water) != Water;
 }

@@ -89,26 +89,70 @@ public sealed class AirMap
         Low = low;
         High = high;
         Info = new uint[low.Length];
+        Join = JoinSteps(settings, step);
         regions = Link(flags);
     }
 
-    /// <summary>A map whose regions are already known (a part of another map).</summary>
-    private AirMap(AirMap of, float originX, float originZ, int width, int depth, int[] first, ushort[] low, ushort[] high, uint[] info, AirRegion[] regions)
+    /// <summary>
+    /// The least overlap, in height steps, by which stretches of neighbouring columns must overlap to join: the free
+    /// space between their floors and ceilings must overlap by <see cref="AirSettings.MinGap"/>, and the stretches
+    /// already have the margins taken off both ends (0 with the default settings, where the minimum gap is just the
+    /// two margins). The one rule for regions, for what <see cref="Keep"/> keeps, for the rough plan and for the
+    /// search's steps from column to column.
+    /// </summary>
+    internal readonly int Join;
+
+    internal static int JoinSteps(AirSettings settings, float step)
+        => (int)MathF.Ceiling(MathF.Max(0, settings.MinGap - 2 * settings.Margin) / step - 1e-3f);
+
+    /// <summary>Whether two stretches (stored heights) overlap by at least <paramref name="join"/> steps.</summary>
+    internal static bool Overlap(ushort lowA, ushort highA, ushort lowB, ushort highB, int join)
+        => Math.Min(highA, highB) - Math.Max(lowA, lowB) >= join;
+
+    /// <summary>
+    /// The four columns beside a column (-1 off the grid), in the order every flood here walks them: -X, +X, -Z, +Z.
+    /// </summary>
+    internal static void Beside(int column, int width, int depth, Span<int> beside)
     {
-        Settings = of.Settings;
-        OriginX = originX;
-        OriginZ = originZ;
-        Width = width;
-        Depth = depth;
-        CellSize = of.CellSize;
-        YLow = of.YLow;
-        Step = of.Step;
-        Top = of.Top;
-        First = first;
-        Low = low;
-        High = high;
-        Info = info;
-        this.regions = regions;
+        var x = column % width;
+        beside[0] = x > 0 ? column - 1 : -1;
+        beside[1] = x < width - 1 ? column + 1 : -1;
+        beside[2] = column >= width ? column - width : -1;
+        beside[3] = column < width * (depth - 1) ? column + width : -1;
+    }
+
+    /// <summary>Where a column's stretches start in the map's arrays, and where they end (exclusive).</summary>
+    internal int FirstOf(int column) => First[column];
+    internal int EndOf(int column) => First[column + 1];
+
+    /// <summary>
+    /// Whether two stretches of neighbouring columns join (one kind, overlapping by <see cref="Join"/>), and the
+    /// heights they share.
+    /// </summary>
+    internal bool Share(int a, int b, out float low, out float high)
+    {
+        low = high = 0;
+        if (((Info[a] ^ Info[b]) & WaterBit) != 0 || !Overlap(Low[a], High[a], Low[b], High[b], Join)) return false;
+        low = YLow + Math.Max(Low[a], Low[b]) * Step;
+        high = YLow + Math.Min(High[a], High[b]) * Step;
+        return true;
+    }
+
+    /// <summary>
+    /// Whether a step diagonally from column (cx, cz) to (nx, nz) at height <paramref name="y"/> is free: across a
+    /// corner of the grid only when the two columns it brushes are free there as well.
+    /// </summary>
+    internal bool CornerFree(int cx, int cz, int nx, int nz, float y, bool water)
+        => Covers(cz * Width + nx, y, y, water) && Covers(nz * Width + cx, y, y, water);
+
+    /// <summary>
+    /// The stretch on the other side of the water's top from <paramref name="place"/> in its column (the air above
+    /// water, or the water below air), or -1 where there is none.
+    /// </summary>
+    internal int Through(int place, int column)
+    {
+        if (IsWater(place)) return (Info[place] & PairAboveBit) != 0 ? place + 1 : -1;
+        return place > First[column] && (Info[place - 1] & PairAboveBit) != 0 ? place - 1 : -1;
     }
 
     public AirSettings Settings { get; }
@@ -286,8 +330,9 @@ public sealed class AirMap
         var reach = Settings.SnapReach;
         var best = reach * reach;
         var found = false;
-        var px = (int)MathF.Floor((point.X - OriginX) / CellSize);
-        var pz = (int)MathF.Floor((point.Z - OriginZ) / CellSize);
+        // The same sums as ColumnAt, so that a point on a column's edge is taken to lie in the same column.
+        var px = (int)Math.Floor((point.X - (double)OriginX) / CellSize);
+        var pz = (int)Math.Floor((point.Z - (double)OriginZ) / CellSize);
         var rings = (int)MathF.Ceiling(reach / CellSize);
         for (var ring = 0; ring <= rings; ring++)
         {
@@ -358,67 +403,18 @@ public sealed class AirMap
     /// </summary>
     public AirMap Keep(IEnumerable<Vector3> near)
     {
-        var votes = new int[regions.Length];
-        var most = 0;
-        foreach (var point in near)
-        {
-            if (!Snap(point, AirMode.Either, out var free)) continue;
-            most = Math.Max(most, ++votes[regions[RegionOf(Locate(free, AirMode.Either))].Group]);
-        }
-        if (most == 0) return this;
-        // Among many points a stray one must not bring the whole outside of the zone with it: a space is kept only
-        // when at least a twentieth as many points belong to it as to the space most points belong to.
-        var keepGroup = new bool[regions.Length];
-        for (var r = 0; r < votes.Length; r++) keepGroup[r] = votes[r] > 0 && votes[r] * 20 >= most;
-
-        var renumbered = new int[regions.Length];
-        var kept = new List<AirRegion>();
-        for (var r = 0; r < regions.Length; r++)
-        {
-            renumbered[r] = keepGroup[regions[r].Group] ? kept.Count : -1;
-            // A group is named by its lowest region, which comes first and so already has its new number.
-            if (renumbered[r] >= 0) kept.Add(regions[r] with { Group = renumbered[regions[r].Group] });
-        }
-
-        int minX = Width, minZ = Depth, maxX = -1, maxZ = -1, count = 0;
-        for (var column = 0; column < First.Length - 1; column++)
-            for (var i = First[column]; i < First[column + 1]; i++)
-            {
-                if (renumbered[RegionOf(i)] < 0) continue;
-                count++;
-                int x = column % Width, z = column / Width;
-                minX = Math.Min(minX, x);
-                maxX = Math.Max(maxX, x);
-                minZ = Math.Min(minZ, z);
-                maxZ = Math.Max(maxZ, z);
-            }
-        int width = maxX - minX + 1, depth = maxZ - minZ + 1;
-        var first = new int[width * depth + 1];
-        var low = new ushort[count];
-        var high = new ushort[count];
-        var info = new uint[count];
-        var at = 0;
-        for (var z = 0; z < depth; z++)
-            for (var x = 0; x < width; x++)
-            {
-                first[z * width + x] = at;
-                var column = (z + minZ) * Width + x + minX;
-                for (var i = First[column]; i < First[column + 1]; i++)
-                {
-                    var region = renumbered[RegionOf(i)];
-                    if (region < 0) continue;
-                    low[at] = Low[i];
-                    high[at] = High[i];
-                    info[at++] = (uint)region << FlagBits | Info[i] & FlagMask;
-                }
-            }
-        first[^1] = at;
-        return new AirMap(this, OriginX + minX * CellSize, OriginZ + minZ * CellSize, width, depth, first, low, high, info, kept.ToArray());
+        // The builder's own rule (one rule, so that a map cut down equals one built for the same points).
+        var flags = new byte[Low.Length];
+        for (var i = 0; i < flags.Length; i++) flags[i] = (byte)(Info[i] & FlagMask);
+        var all = new AirMapBuilder.Places(OriginX, OriginZ, Width, Depth, First, Low, High, flags);
+        var kept = AirMapBuilder.Keep(all, near as IReadOnlyList<Vector3> ?? new List<Vector3>(near), Settings, YLow, Step);
+        return ReferenceEquals(kept, all) ? this
+            : new AirMap(Settings, kept.MinX, kept.MinZ, kept.Width, kept.Depth, YLow, Step, Top, kept.First, kept.Low, kept.High, kept.Flags);
     }
 
     /// <summary>
     /// Gives every stretch of free space its region: stretches of neighbouring columns belong together when they are
-    /// of one kind and share a height. Regions are numbered by size, the largest first. Regions of air and of water
+    /// of one kind and overlap by <see cref="Join"/>. Regions are numbered by size, the largest first. Regions of air and of water
     /// that meet at a water's top get the same group.
     /// </summary>
     private AirRegion[] Link(byte[] flags)
@@ -441,18 +437,14 @@ public sealed class AirMap
                 {
                     var (place, at) = stack.Pop();
                     size++;
-                    var x = at % Width;
-                    beside[0] = x > 0 ? at - 1 : -1;
-                    beside[1] = x < Width - 1 ? at + 1 : -1;
-                    beside[2] = at >= Width ? at - Width : -1;
-                    beside[3] = at < Width * (Depth - 1) ? at + Width : -1;
+                    Beside(at, Width, Depth, beside);
                     foreach (var next in beside)
                     {
                         if (next < 0) continue;
                         for (var i = First[next]; i < First[next + 1]; i++)
                         {
                             if (region[i] >= 0 || ((flags[i] ^ flags[place]) & WaterBit) != 0) continue;
-                            if (Low[i] > High[place] || Low[place] > High[i]) continue;
+                            if (!Overlap(Low[i], High[i], Low[place], High[place], Join)) continue;
                             region[i] = id;
                             stack.Push((i, next));
                         }
@@ -550,7 +542,7 @@ public sealed class AirMap
                         for (var i = First[next]; i < First[next + 1]; i++)
                         {
                             if (PartOf[i] >= 0 || ((Info[i] ^ Info[place]) & WaterBit) != 0) continue;
-                            if (Low[i] > High[place] || Low[place] > High[i]) continue;
+                            if (!Overlap(Low[i], High[i], Low[place], High[place], Join)) continue;
                             // The top of a wall and the ground at its foot hang together, but not as one part:
                             // the plan must see that between them lies a climb.
                             if (Math.Abs(Low[i] - Low[place]) > step) continue;
@@ -586,7 +578,7 @@ public sealed class AirMap
                     for (var i = First[next]; i < First[next + 1]; i++)
                     {
                         if (PartOf[i] == PartOf[place] || ((Info[i] ^ Info[place]) & WaterBit) != 0) continue;
-                        if (Low[i] > High[place] || Low[place] > High[i]) continue;
+                        if (!Overlap(Low[i], High[i], Low[place], High[place], Join)) continue;
                         Touch(PartOf[place], PartOf[i], Math.Max(Low[i], Low[place]), Math.Min(High[i], High[place]));
                     }
                 }
@@ -691,8 +683,31 @@ public sealed class AirMap
         w.Write(buffer, 0, used);
     }
 
-    /// <summary>Reads a map written by <see cref="Save"/>; it answers every request exactly as the one written did.</summary>
+    /// <summary>
+    /// Reads a map written by <see cref="Save"/>; it answers every request exactly as the one written did. A cut-off
+    /// or damaged file throws <see cref="InvalidDataException"/>, and the sizes its header claims are checked against
+    /// the bytes there are before anything is made from them.
+    /// </summary>
     public static AirMap Load(Stream stream)
+    {
+        if (!stream.CanSeek)
+        {
+            var copy = new MemoryStream();
+            stream.CopyTo(copy);
+            copy.Position = 0;
+            stream = copy;
+        }
+        try
+        {
+            return Read(stream);
+        }
+        catch (EndOfStreamException e)
+        {
+            throw new InvalidDataException("The flight map is cut off.", e);
+        }
+    }
+
+    private static AirMap Read(Stream stream)
     {
         using var r = new BinaryReader(stream, System.Text.Encoding.UTF8, leaveOpen: true);
         if (r.ReadUInt32() != Magic) throw new InvalidDataException("Not a flight map.");
@@ -717,6 +732,10 @@ public sealed class AirMap
         var count = r.ReadInt32();
         if (width <= 0 || depth <= 0 || (long)width * depth > int.MaxValue - 1 || count < 0 || !(settings.Cell > 0) || !(step > 0))
             throw new InvalidDataException("The flight map's header is damaged.");
+        // Every column takes at least a byte, and every stretch but a column's first at least one more.
+        var left = stream.Length - stream.Position;
+        if ((long)width * depth > left || count > (long)width * depth + left)
+            throw new InvalidDataException("The flight map is cut off or its header is damaged.");
 
         var first = new int[width * depth + 1];
         var low = new ushort[count];

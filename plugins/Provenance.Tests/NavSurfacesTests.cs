@@ -66,13 +66,4 @@ public class NavSurfacesTests
     [InlineData(0x2004UL, false)]
     public void SwitchedCollidersAreToldFromZoneWallsAndWater(ulong material, bool switched)
         => Assert.Equal(switched, Surfaces.IsSwitched(material));
-
-    [Fact]
-    public void FarSceneryDoesNotStopCharacters()
-    {
-        Assert.True(Surfaces.StopsCharacters(0x7004));
-        Assert.True(Surfaces.StopsCharacters(0x2005));
-        Assert.False(Surfaces.StopsCharacters(0x5000)); // sea stacks far off Limsa Lominsa
-        Assert.False(Surfaces.StopsCharacters(0x8400));
-    }
 }

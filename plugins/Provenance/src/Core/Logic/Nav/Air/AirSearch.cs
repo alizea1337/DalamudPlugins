@@ -127,7 +127,6 @@ internal sealed class AirSearch
         if (map.Sight(cornerAt[anchor[at]], position[at], water)) return true;
 
         int here = place[at], col = column[at], cx = col % map.Width, cz = col / map.Width;
-        float low = map.LowOf(here), high = map.HighOf(here);
         var wish = position[at];
         var best = float.PositiveInfinity;
         var bestSlot = -1;
@@ -137,15 +136,13 @@ internal sealed class AirSearch
             int nx = cx + StepX[d], nz = cz + StepZ[d];
             if ((uint)nx >= (uint)map.Width || (uint)nz >= (uint)map.Depth) continue;
             var beside = nz * map.Width + nx;
-            for (var i = map.First[beside]; i < map.First[beside + 1]; i++)
+            for (var i = map.FirstOf(beside); i < map.EndOf(beside); i++)
             {
-                if (map.IsWater(i) != water) continue;
-                float shareLow = MathF.Max(low, map.LowOf(i)), shareHigh = MathF.Min(high, map.HighOf(i));
-                if (shareLow > shareHigh) continue;
+                if (!map.Share(here, i, out var shareLow, out var shareHigh)) continue;
                 var other = Lookup(i);
                 if (other < 0 || (state[other] & Closed) == 0) continue;
                 var y = Math.Clamp(wish.Y, shareLow, shareHigh);
-                if (d >= 4 && (!map.Covers(cz * map.Width + nx, y, y, water) || !map.Covers(nz * map.Width + cx, y, y, water))) continue;
+                if (d >= 4 && !map.CornerFree(cx, cz, nx, nz, y, water)) continue;
                 float dx = wish.X - position[other].X, dz = wish.Z - position[other].Z;
                 var total = cost[other] + MathF.Abs(position[other].Y - y) + MathF.Sqrt(dx * dx + dz * dz);
                 if (total >= best) continue;
@@ -179,7 +176,6 @@ internal sealed class AirSearch
     private void Expand(int at, int goal, in Vector3 to, AirMode mode)
     {
         int here = place[at], col = column[at], cx = col % map.Width, cz = col / map.Width;
-        float low = map.LowOf(here), high = map.HighOf(here);
         var water = map.IsWater(here);
         var from = position[at];
         var seenFrom = anchor[at];
@@ -190,11 +186,9 @@ internal sealed class AirSearch
             int nx = cx + StepX[d], nz = cz + StepZ[d];
             if ((uint)nx >= (uint)map.Width || (uint)nz >= (uint)map.Depth) continue;
             var beside = nz * map.Width + nx;
-            for (var i = map.First[beside]; i < map.First[beside + 1]; i++)
+            for (var i = map.FirstOf(beside); i < map.EndOf(beside); i++)
             {
-                if (map.IsWater(i) != water) continue;
-                float shareLow = MathF.Max(low, map.LowOf(i)), shareHigh = MathF.Min(high, map.HighOf(i));
-                if (shareLow > shareHigh) continue;
+                if (!map.Share(here, i, out var shareLow, out var shareHigh)) continue;
                 float tx = i == goal ? to.X : map.CentreX(nx), tz = i == goal ? to.Z : map.CentreZ(nz);
                 // The height of the straight line from the last corner to the goal over this spot, as far as the two
                 // places allow it; where the rough plan has to pass at another height than the goal's (over a ridge
@@ -206,8 +200,7 @@ internal sealed class AirSearch
                 var wanted = part == goalPart || float.IsPositiveInfinity(planCost[part]) ? to.Y : planHeight[part];
                 var aim = i != goal && behind + ahead > 1e-3f ? seenAt.Y + (wanted - seenAt.Y) * (behind / (behind + ahead)) : to.Y;
                 var y = Math.Clamp(aim, shareLow, shareHigh);
-                // Across a corner of the grid only when the two columns it brushes are free there as well.
-                if (d >= 4 && (!map.Covers(cz * map.Width + nx, y, y, water) || !map.Covers(nz * map.Width + cx, y, y, water))) continue;
+                if (d >= 4 && !map.CornerFree(cx, cz, nx, nz, y, water)) continue;
                 var next = Slot(i, beside);
                 if ((state[next] & Closed) != 0) continue;
                 var target = new Vector3(tx, y, tz);
@@ -223,19 +216,9 @@ internal sealed class AirSearch
         }
 
         if (mode != AirMode.Either) return;
-        var through = -1;
-        float height = 0;
-        if (water && (map.Info[here] & AirMap.PairAboveBit) != 0)
-        {
-            through = here + 1;
-            height = map.LowOf(through);
-        }
-        else if (!water && here > map.First[col] && (map.Info[here - 1] & AirMap.PairAboveBit) != 0)
-        {
-            through = here - 1;
-            height = map.HighOf(through);
-        }
+        var through = map.Through(here, col);
         if (through < 0) return;
+        var height = water ? map.LowOf(through) : map.HighOf(through);
         var other = Slot(through, col);
         if ((state[other] & Closed) != 0) return;
         var crossing = cost[at] + MathF.Abs(from.Y - height);
@@ -311,7 +294,7 @@ internal sealed class AirSearch
             var (reached, at) = Pop();
             if (reached != cost[at]) continue;
             int here = place[at], col = column[at], cx = col % map.Width, cz = col / map.Width;
-            float low = map.LowOf(here), high = map.HighOf(here), y = position[at].Y;
+            var y = position[at].Y;
             var water = map.IsWater(here);
             void Offer(int other, int inColumn, float height, float total)
             {
@@ -336,18 +319,20 @@ internal sealed class AirSearch
                 int nx = cx + StepX[d], nz = cz + StepZ[d];
                 if ((uint)nx >= (uint)map.Width || (uint)nz >= (uint)map.Depth) continue;
                 var beside = nz * map.Width + nx;
-                for (var i = map.First[beside]; i < map.First[beside + 1]; i++)
+                for (var i = map.FirstOf(beside); i < map.EndOf(beside); i++)
                 {
-                    if (map.IsWater(i) != water) continue;
-                    float shareLow = MathF.Max(low, map.LowOf(i)), shareHigh = MathF.Min(high, map.HighOf(i));
-                    if (shareLow > shareHigh) continue;
+                    if (!map.Share(here, i, out var shareLow, out var shareHigh)) continue;
                     var height = Math.Clamp(y, shareLow, shareHigh);
                     Offer(i, beside, height, reached + map.CellSize + MathF.Abs(height - y));
                 }
             }
             if (mode != AirMode.Either) continue;
-            if (water && (map.Info[here] & AirMap.PairAboveBit) != 0) Offer(here + 1, col, map.LowOf(here + 1), reached + MathF.Abs(map.LowOf(here + 1) - y));
-            else if (!water && here > map.First[col] && (map.Info[here - 1] & AirMap.PairAboveBit) != 0) Offer(here - 1, col, map.HighOf(here - 1), reached + MathF.Abs(map.HighOf(here - 1) - y));
+            var across = map.Through(here, col);
+            if (across >= 0)
+            {
+                var surface = water ? map.LowOf(across) : map.HighOf(across);
+                Offer(across, col, surface, reached + MathF.Abs(surface - y));
+            }
         }
         foreach (var part in found) Push(planCost[part], planCost[part], part);
     }
