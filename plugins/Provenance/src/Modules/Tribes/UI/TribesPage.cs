@@ -5,6 +5,7 @@ using System.Linq;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
+using Provenance.Core;
 using Provenance.Core.Data;
 using Provenance.Core.Logic.Character;
 using Provenance.Core.UI;
@@ -32,12 +33,12 @@ internal sealed class TribesPage : Page
     private DateTime snapshotAt;
     private string? startProblem;
 
-    private readonly Plugin Plugin;
+    private readonly TribesModule module;
 
-    public TribesPage(Plugin plugin) : base(plugin.Context) => Plugin = plugin;
+    public TribesPage(CoreContext core, TribesModule module) : base(core) => this.module = module;
 
     private TribeSettings S => Config.Tribes;
-    private TribeRun Loop => Plugin.TribeLoop;
+    private TribeRun Loop => module.Loop;
     private TribeData? Data => Plans.Catalog?.Tribes();
 
     public override string Title => "Tribes";
@@ -94,7 +95,7 @@ internal sealed class TribesPage : Page
         var accepted = Game.Tribes.Accepted(data);
         var slots = Game.Tribes.DailySlots();
         var days = data.Tribes.Select(t => Game.Tribes.Today(data, t, accepted, slots)).ToList();
-        snapshot = new Snapshot(days, accepted, Game.Tribes.AllowancesLeft, Plugin.TribePlanning.Who());
+        snapshot = new Snapshot(days, accepted, Game.Tribes.AllowancesLeft, module.Planning.Who());
         snapshotAt = DateTime.UtcNow;
         return snapshot;
     }
@@ -112,7 +113,7 @@ internal sealed class TribesPage : Page
         Ui.Heading("Tribes", "The allied societies' daily quests: twelve a day between them, three from each giver. Open a society for "
                              + "today's quests, how far its next rank is, and what its ranks open.");
         ImGui.Dummy(new Vector2(0, 2 * s));
-        OtherPluginsNotice.Draw(Plugin.Context, w);
+        OtherPluginsNotice.Draw(Context, w);
         if (startProblem != null && !Loop.Active)
         {
             Ui.Icon(FontAwesomeIcon.ExclamationTriangle, Palette.Warn, small: true);
@@ -172,7 +173,7 @@ internal sealed class TribesPage : Page
         if (Loop.Active && Loop.Waiting != null) DrawWaiting(w);
         if (Loop.Active || Loop.Lines.Count > 0) DrawProgress(w);
         DrawSettings(snap, w);
-        DrawPlan(Plugin, w, false);
+        DrawPlan(Context, module, w, false);
     }
 
     /// <summary>
@@ -232,12 +233,12 @@ internal sealed class TribesPage : Page
     /// The day's plan: the dailies in tour order with the class each is taken on, the crystals they may use, notices
     /// (a rank quest ready) and what's left out and why. Also on the Plan page when there's no order.
     /// </summary>
-    public static void DrawPlan(Plugin plugin, float w, bool fromPlanPage)
+    public static void DrawPlan(CoreContext core, TribesModule module, float w, bool fromPlanPage)
     {
         var s = Ui.S;
-        if (plugin.Plans.Catalog is not { } catalog || catalog.Tribes() is not { Tribes.Count: > 0 } || !Game.Tribes.Ready) return;
-        var loop = plugin.TribeLoop;
-        var plan = loop.Active ? loop.Plan : plugin.TribePlanning.Current;
+        if (core.Plans.Catalog is not { } catalog || catalog.Tribes() is not { Tribes.Count: > 0 } || !Game.Tribes.Ready) return;
+        var loop = module.Loop;
+        var plan = loop.Active ? loop.Plan : module.Planning.Current;
         Ui.BeginCard(width: w);
         using (Ui.F.Strong.Push()) Ui.Text("Today's plan");
         if (plan.Count == 0)
@@ -257,8 +258,8 @@ internal sealed class TribesPage : Page
             ImGui.Dummy(new Vector2(0, 2 * s));
             foreach (var v in plan.Visits)
             foreach (var q in v.Quests)
-                DrawPlanned(catalog, v, q, TribeClasses.FightsOnAnotherJob(q.Quest) ? plugin.Config.Combat.ClassJob : 0);
-            DrawCrystals(plugin, catalog, plan);
+                DrawPlanned(catalog, v, q, TribeClasses.FightsOnAnotherJob(q.Quest) ? core.Config.Combat.ClassJob : 0);
+            DrawCrystals(core, module, catalog, plan);
         }
         if (plan.Notices.Count > 0)
         {
@@ -280,7 +281,7 @@ internal sealed class TribesPage : Page
         if (fromPlanPage)
         {
             ImGui.Dummy(new Vector2(0, 4 * s));
-            if (Ui.LinkButton("Open Tribes", Palette.Accent, FontAwesomeIcon.Handshake)) plugin.Main.Select<TribesPage>();
+            if (Ui.LinkButton("Open Tribes", Palette.Accent, FontAwesomeIcon.Handshake)) core.Main.Select<TribesPage>();
         }
         Ui.EndCard();
     }
@@ -340,10 +341,10 @@ internal sealed class TribesPage : Page
     /// The crystals the plan's crafting dailies may use (counted for the most crafts a daily asks), with what's in the
     /// bags; when some are short, where the rest comes from.
     /// </summary>
-    private static void DrawCrystals(Plugin plugin, GameCatalog catalog, TribePlan plan)
+    private static void DrawCrystals(CoreContext core, TribesModule module, GameCatalog catalog, TribePlan plan)
     {
         var s = Ui.S;
-        var crystals = plugin.TribePlanning.CrystalsShown(plan);
+        var crystals = module.Planning.CrystalsShown(plan);
         if (crystals.Count == 0) return;
         ImGui.Dummy(new Vector2(0, 4 * s));
         Ui.Wrapped("Crystals, for up to " + QuestCraft.MostCrafts + " crafts a daily: "

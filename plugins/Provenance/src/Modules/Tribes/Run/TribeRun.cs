@@ -7,6 +7,7 @@ using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.Text.SeStringHandling;
 using Dalamud.Interface.ImGuiNotification;
+using Provenance.Core;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Catalog;
@@ -47,7 +48,8 @@ internal sealed unsafe class TribeRun : IActivity
     /// <summary>Visits in one run at most (each plans the day again; a day has 12 allowances).</summary>
     private const int MaxVisits = 40;
 
-    private readonly Plugin plugin;
+    private readonly CoreContext core;
+    private readonly TribesModule module;
     private readonly QuestStepper stepper;
     private readonly QuestTravel travel = new();
     private readonly Crafter crafter;
@@ -127,13 +129,14 @@ internal sealed unsafe class TribeRun : IActivity
     /// <summary>Down this long whatever was answered: the run stops.</summary>
     private static readonly TimeSpan DownAtMost = TimeSpan.FromMinutes(4);
 
-    public TribeRun(Plugin plugin)
+    public TribeRun(CoreContext core, TribesModule module)
     {
-        this.plugin = plugin;
-        stepper = new QuestStepper(plugin, Log);
-        crafter = new Crafter(plugin.Context, Log);
-        gatherer = new Gatherer(plugin.Context, Log);
-        retainers = new RetainerRun(plugin.Context, Log);
+        this.core = core;
+        this.module = module;
+        stepper = new QuestStepper(core, Log);
+        crafter = new Crafter(core, Log);
+        gatherer = new Gatherer(core, Log);
+        retainers = new RetainerRun(core, Log);
     }
 
     // ------------------------------------------------------------------ as an activity
@@ -176,8 +179,8 @@ internal sealed unsafe class TribeRun : IActivity
     /// </summary>
     public bool SkipCutscenesNow => Working && step == Step.Tour && stepper.SkipCutscenesNow;
 
-    private TribeSettings Settings => plugin.Config.Tribes;
-    private GameCatalog? Catalog => plugin.Plans.Catalog;
+    private TribeSettings Settings => core.Config.Tribes;
+    private GameCatalog? Catalog => core.Plans.Catalog;
 
     // ------------------------------------------------------------------ start, stop, pause
 
@@ -185,21 +188,21 @@ internal sealed unsafe class TribeRun : IActivity
     public string? Start()
     {
         if (Active) return null;
-        if (plugin.Activities.Blocker(this) is { } busy) return busy;
+        if (core.Activities.Blocker(this) is { } busy) return busy;
         if (OtherPlugins.StartBlocker(lookFirst: true) is { } inTheWay) return inTheWay;
         if (!Services.ClientState.IsLoggedIn || Services.Objects.LocalPlayer == null) return "Log in first.";
         if (!Vnav.Available) return "vnavmesh isn't loaded; it walks to the givers, the quests' targets and the nodes.";
         if (Catalog?.Tribes() is not { Tribes.Count: > 0 }) return "Still reading the game data.";
         if (!Game.Tribes.Ready) return "Your character's quest data isn't readable yet; try again in a moment.";
-        var first = plugin.TribePlanning.Build();
+        var first = module.Planning.Build();
         if (first.Count == 0) return NothingToDo(first);
         if (first.Quests.Any(q => q.Recipe != null) && Raphael.ExecutablePath() == null)
             return "Provenance's crafting solver (raphael-cli.exe) is missing next to it, so the crafting dailies can't be done. Reinstalling Provenance brings it back.";
 
-        plugin.Config.LastLoop = "tribes";
+        core.Config.LastLoop = "tribes";
         // Tribes has been used: the hand watch may run from now on (when its option is on).
         Settings.Seen = true;
-        plugin.Config.Save();
+        core.Config.Save();
         log.Clear();
         excluded.Clear();
         excludedGivers.Clear();
@@ -221,16 +224,16 @@ internal sealed unsafe class TribeRun : IActivity
         pauseWhenUp = false;
         lastPlanLog = lastPlanLine = "";
         plan = first;
-        Travel.AdvancedUnstuck = plugin.Config.Security.AdvancedUnstuck;
-        Travel.StuckAfter = TimeSpan.FromSeconds(Math.Clamp(plugin.Config.Security.StuckSeconds, 3, 30));
+        Travel.AdvancedUnstuck = core.Config.Security.AdvancedUnstuck;
+        Travel.StuckAfter = TimeSpan.FromSeconds(Math.Clamp(core.Config.Security.StuckSeconds, 3, 30));
         DebugLog.BeginSession("tribes");
         DebugLog.Write("tribes", $"run: goal {Settings.Goal?.ToString() ?? "automatic"} ({first.Goal}), left out [{string.Join(",", Settings.LeftOut)}], "
                                  + $"pause for cutscenes {Settings.PauseForCutscenes}, leave out /say {Settings.LeaveOutSay}, {Game.Tribes.AllowancesLeft} allowances, seed {Game.Tribes.Seed}, "
                                  + $"job {GameState.CurrentJob}, cutscene skipper hooked {Scene.CutsceneSkipperHooked?.ToString() ?? "unknown"}");
-        var combat = plugin.Config.Combat;
+        var combat = core.Config.Combat;
         DebugLog.Write("tribes", $"fights: on the job a battle daily is accepted as; for a quest accepted as a crafter (the Ixal's) on job {combat.ClassJob} "
                                  + $"(gearset {(combat.ClassJob != 0 ? GameState.BestGearset(combat.ClassJob) + 1 : 0)}), chocobo {combat.Chocobo} stance {combat.ChocoboStance}, "
-                                 + $"heal below {combat.HealBelow}%, knock-outs before the run stops {plugin.Config.Security.MaxKnockOuts}");
+                                 + $"heal below {combat.HealBelow}%, knock-outs before the run stops {core.Config.Security.MaxKnockOuts}");
         Log("Started.", false);
         Go(Step.Planning);
         return null;
@@ -463,7 +466,7 @@ internal sealed unsafe class TribeRun : IActivity
                 knockedOutAt = now;
                 revivedAt = default;
                 knockOuts++;
-                var max = plugin.Config.Security.MaxKnockOuts;
+                var max = core.Config.Security.MaxKnockOuts;
                 openWhenDown = QuestSteps.Question();
                 answeredDown = false;
                 strangerNoted = false;
@@ -567,7 +570,7 @@ internal sealed unsafe class TribeRun : IActivity
 
     private void TickPlanning()
     {
-        plan = plugin.TribePlanning.Build(excluded, excludedGivers);
+        plan = module.Planning.Build(excluded, excludedGivers);
         NotePlan(plan);
         if (plan.Visits.Count == 0)
         {
@@ -578,7 +581,7 @@ internal sealed unsafe class TribeRun : IActivity
         }
 
         // Crystals the crafting dailies may use: the bags and the crystal bag, then the retainers, then gathering.
-        var needs = plugin.TribePlanning.Crystals(plan).Where(n => n.Short > 0).ToList();
+        var needs = module.Planning.Crystals(plan).Where(n => n.Short > 0).ToList();
         if (needs.Count > 0)
         {
             DebugLog.Write("tribes", "crystals short: " + string.Join(", ", needs.Select(n => $"{n.ItemId} need {n.Needed}, have {n.OnHand}, retainers {n.Retainers}")));
@@ -648,7 +651,7 @@ internal sealed unsafe class TribeRun : IActivity
     private List<(ulong Retainer, string Name, List<(uint Item, int Amount)> Items)> RetainerWork(List<CrystalNeed> needs)
     {
         var result = new Dictionary<ulong, (string Name, List<(uint, int)> Items)>();
-        if (!Services.PlayerState.IsLoaded || RetainerCache.For(plugin.Config, Services.PlayerState.ContentId) is not { } all) return new();
+        if (!Services.PlayerState.IsLoaded || RetainerCache.For(core.Config, Services.PlayerState.ContentId) is not { } all) return new();
         foreach (var n in needs)
         {
             var need = n.Short;
@@ -1166,7 +1169,7 @@ internal sealed unsafe class TribeRun : IActivity
             lastState = StepperState.Idle;
             equipTries = 0;
             // The combat job (Settings, Monster drops) is for a fight of a quest accepted as a crafter (the Ixal's).
-            stepper.Begin(next.Quest.RowId, new StepOptions(Settings.PauseForCutscenes, Settings.LeaveOutSay, plugin.Config.Combat.ClassJob, Settings.HandInLosingTomestones));
+            stepper.Begin(next.Quest.RowId, new StepOptions(Settings.PauseForCutscenes, Settings.LeaveOutSay, core.Config.Combat.ClassJob, Settings.HandInLosingTomestones));
             Log($"Working on \"{next.Quest.Name}\" ({next.Quest.Number}).", false);
             return;
         }
@@ -1366,7 +1369,7 @@ internal sealed unsafe class TribeRun : IActivity
         if (Waiting != null) yield return $"waiting for the player{(WaitingForCutscene ? " (cutscene)" : "")}: {Waiting}";
         if (Problem != null) yield return "stopped on: " + Problem;
         yield return $"done {Completed}, accepted {AcceptedCount}, visits {visits}, crafting {crafting}, gathering {gathering}, "
-                     + $"knock-outs {knockOuts} of {plugin.Config.Security.MaxKnockOuts}{(knockedOut ? " (down now)" : "")}";
+                     + $"knock-outs {knockOuts} of {core.Config.Security.MaxKnockOuts}{(knockedOut ? " (down now)" : "")}";
         if (visit is { } v) yield return $"visiting {v.Tribe.Name}, giver {v.Giver.NpcId}, class {v.ClassJob}, queue [{string.Join(",", queue.Select(q => q.Quest.Number))}], accepted here [{string.Join(",", acceptedHere.Select(q => q.Quest.Number))}]";
         yield return $"stepper: {stepper.State}{(stepper.Paused ? " (paused)" : "")}, quest {(stepper.Quest > 0 ? stepper.Quest - 0x10000 : 0)}, status \"{stepper.Status}\""
                      + (stepper.Problem != null ? $", problem \"{stepper.Problem}\"" : "") + (stepper.Plan != null ? $", plan {stepper.Plan}" : "");

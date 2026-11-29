@@ -7,6 +7,7 @@ using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.Text;
 using FFXIVClientStructs.FFXIV.Client.Game;
+using Provenance.Core;
 using Provenance.Core.Game;
 using Provenance.Modules.Tribes.Logic;
 
@@ -97,14 +98,14 @@ internal static class QuestWatch
     private static (DateTime At, string What, Dictionary<uint, string> Before)? pending;
 
     /// <summary>Every frame: looks (twice a second) while a society quest is in the journal and no Provenance loop works.</summary>
-    public static void Observe(Plugin plugin)
+    public static void Observe(CoreContext core)
     {
         try
         {
             var now = DateTime.UtcNow;
             if (now < next) return;
             next = now + Every;
-            var settings = plugin.Config.Tribes;
+            var settings = core.Config.Tribes;
             if (!settings.WatchByHand || !settings.Seen)
             {
                 if (on) Off("turned off in the Tribes options");
@@ -115,7 +116,7 @@ internal static class QuestWatch
                 if (on) Off("logged out");
                 return;
             }
-            if (plugin.Activities.AnyActive)
+            if (core.Activities.AnyActive)
             {
                 // The loop writes its own session: nothing of the watch goes into it.
                 if (on) Off(null);
@@ -144,7 +145,7 @@ internal static class QuestWatch
                 watched.Remove(gone);
             }
             fighting.Clear();
-            foreach (var q in quests) Look(q, now, plugin.Config.Combat.ClassJob);
+            foreach (var q in quests) Look(q, now, core.Config.Combat.ClassJob);
             Mobs(now);
             Said();
             Surroundings();

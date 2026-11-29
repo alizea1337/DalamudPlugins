@@ -4,6 +4,7 @@ using System.Linq;
 using System.Numerics;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Types;
+using Provenance.Core;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Run;
 using Provenance.Modules.Tribes.Game;
@@ -138,7 +139,7 @@ internal sealed unsafe class QuestStepper
     private const int MountRefusals = 8;
     private static readonly Random Rng = new();
 
-    private readonly Plugin plugin;
+    private readonly CoreContext core;
     private readonly Action<string, bool> log;
     private readonly QuestTravel travel = new();
     private readonly BlockWatch blocked = new();
@@ -235,11 +236,11 @@ internal sealed unsafe class QuestStepper
     private uint firedHp;
     private bool firedSent;
 
-    public QuestStepper(Plugin plugin, Action<string, bool> log)
+    public QuestStepper(CoreContext core, Action<string, bool> log)
     {
-        this.plugin = plugin;
+        this.core = core;
         this.log = log;
-        fighter = new QuestFighter(plugin);
+        fighter = new QuestFighter(core);
     }
 
     public StepperState State { get; private set; } = StepperState.Idle;
@@ -287,8 +288,8 @@ internal sealed unsafe class QuestStepper
         if (questRowId is > 0 and < 65536) questRowId += 65536;
         Reset();
         options = stepOptions;
-        Travel.AdvancedUnstuck = plugin.Config.Security.AdvancedUnstuck;
-        Travel.StuckAfter = TimeSpan.FromSeconds(Math.Clamp(plugin.Config.Security.StuckSeconds, 3, 30));
+        Travel.AdvancedUnstuck = core.Config.Security.AdvancedUnstuck;
+        Travel.StuckAfter = TimeSpan.FromSeconds(Math.Clamp(core.Config.Security.StuckSeconds, 3, 30));
         script = QuestSteps.Script(questRowId);
         if (script == null) { Finish(StepperState.Failed, $"Couldn't read quest {questRowId - 65536}'s data."); return; }
         State = StepperState.Working;

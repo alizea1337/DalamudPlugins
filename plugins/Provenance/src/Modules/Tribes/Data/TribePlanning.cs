@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Provenance.Core;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Character;
@@ -25,13 +26,18 @@ public readonly record struct CrystalNeed(uint ItemId, int Needed, int OnHand, i
 /// </summary>
 internal sealed class TribePlanning
 {
-    private readonly Plugin plugin;
+    private readonly CoreContext core;
+    private readonly TribesModule module;
     private TribePlan cached = TribePlan.Empty;
     private DateTime builtAt;
 
-    public TribePlanning(Plugin plugin) => this.plugin = plugin;
+    public TribePlanning(CoreContext core, TribesModule module)
+    {
+        this.core = core;
+        this.module = module;
+    }
 
-    private TribeSettings Settings => plugin.Config.Tribes;
+    private TribeSettings Settings => core.Config.Tribes;
 
     /// <summary>The plan, rebuilt at most once a second.</summary>
     public TribePlan Current
@@ -54,7 +60,7 @@ internal sealed class TribePlanning
     {
         // A plan made while no run goes (the pages', and the one a run starts from) ends the last run's history.
         if (!Running) history.RunOver();
-        if (plugin.Plans.Catalog is not { } catalog || catalog.Tribes() is not { Tribes.Count: > 0 } data || !Game.Tribes.Ready) return TribePlan.Empty;
+        if (core.Plans.Catalog is not { } catalog || catalog.Tribes() is not { Tribes.Count: > 0 } data || !Game.Tribes.Ready) return TribePlan.Empty;
         try
         {
             var accepted = Game.Tribes.Accepted(data);
@@ -95,14 +101,14 @@ internal sealed class TribePlanning
     /// </summary>
     private readonly ClassHistory history = new();
 
-    private bool Running => plugin.TribeLoop is { Active: true };
+    private bool Running => module.Loop is { Active: true };
 
     /// <summary>
     /// The player's classes as the choice of one for a quest sees them (<see cref="Game.Tribes.Who"/>), with the classes the
     /// run that's going has planned on (none outside a run). Only a look: nothing is noted here, so the page, which
     /// asks twice a second, doesn't put whatever class is on into the run's history.
     /// </summary>
-    public PlayerClasses Who() => Game.Tribes.Who(plugin.Config) with { History = history.Seen(Running) };
+    public PlayerClasses Who() => Game.Tribes.Who(core.Config) with { History = history.Seen(Running) };
 
     /// <summary>
     /// <see cref="Who"/> for the run's planning, which also notes the class that's on. The run changes class from visit
@@ -113,7 +119,7 @@ internal sealed class TribePlanning
     /// </summary>
     private PlayerClasses Record()
     {
-        var who = Game.Tribes.Who(plugin.Config);
+        var who = Game.Tribes.Who(core.Config);
         who = who with { History = history.Note(who.Current) };
         Note(who);
         return who;
@@ -162,7 +168,7 @@ internal sealed class TribePlanning
     /// <summary>The crystals a plan may use, with what's on hand and what the retainers hold, read now.</summary>
     public List<CrystalNeed> Crystals(TribePlan plan)
     {
-        var retainers = plugin.Config.Stock.Retainers ? RetainerCache.Totals(plugin.Config) : new Dictionary<uint, int>();
+        var retainers = core.Config.Stock.Retainers ? RetainerCache.Totals(core.Config) : new Dictionary<uint, int>();
         return plan.Crystals().OrderBy(kv => kv.Key)
             .Select(kv => new CrystalNeed(kv.Key, kv.Value, Game.Tribes.OnHand(kv.Key), retainers.GetValueOrDefault(kv.Key)))
             .ToList();

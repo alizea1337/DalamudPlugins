@@ -1,4 +1,5 @@
 using System.Linq;
+using Provenance.Core;
 using Provenance.Core.Logic.Character;
 using Provenance.Core.Logic.Diagnostics;
 using Provenance.Modules.Tribes.Data;
@@ -12,15 +13,20 @@ namespace Provenance.Modules.Tribes;
 /// </summary>
 internal sealed class TribesReport : IReportSection
 {
-    private readonly Plugin plugin;
+    private readonly CoreContext core;
+    private readonly TribesModule module;
 
-    public TribesReport(Plugin plugin) => this.plugin = plugin;
+    public TribesReport(CoreContext core, TribesModule module)
+    {
+        this.core = core;
+        this.module = module;
+    }
 
     public int Order => 30;
 
     public void Write(ReportWriter r)
     {
-        if (plugin.Plans.Catalog?.Tribes() is not { Tribes.Count: > 0 } tribes) return;
+        if (core.Plans.Catalog?.Tribes() is not { Tribes.Count: > 0 } tribes) return;
 
         r.Part("Tribes", () =>
         {
@@ -28,7 +34,7 @@ internal sealed class TribesReport : IReportSection
             var ready = Game.Tribes.Ready;
             r.Line($"State from the game: {(ready ? "yes" : "no")}, seed {Game.Tribes.Seed}, {Game.Tribes.AllowancesLeft} of {Game.Tribes.DailyAllowance} allowances left, "
                    + $"day {Game.Tribes.DayNumber}, resets {Game.Tribes.NextReset:yyyy-MM-dd HH:mm}");
-            var t = plugin.Config.Tribes;
+            var t = core.Config.Tribes;
             r.Line($"Settings: goal {t.Goal?.ToString() ?? "automatic"}, left out [{string.Join(",", t.LeftOut)}], pause for cutscenes {t.PauseForCutscenes}, leave out /say {t.LeaveOutSay}, hand in losing tomestones {t.HandInLosingTomestones}");
             if (ready)
             {
@@ -60,9 +66,9 @@ internal sealed class TribesReport : IReportSection
             // The run: its state, the plan it goes by (or would), the stepper, and its log.
             r.Section("Tribes run");
             var ready = Game.Tribes.Ready;
-            var loop = plugin.TribeLoop;
+            var loop = module.Loop;
             foreach (var l in loop.Describe()) r.Line(l);
-            var tribePlan = loop.Active ? loop.Plan : ready ? plugin.TribePlanning.Build() : Logic.TribePlan.Empty;
+            var tribePlan = loop.Active ? loop.Plan : ready ? module.Planning.Build() : Logic.TribePlan.Empty;
             r.Line($"Plan{(loop.Active ? "" : " (if started now)")}: goal {tribePlan.Goal}, {tribePlan.Allowances} allowances, {tribePlan.ToAccept} to accept, {tribePlan.Count} in all"
                    + (tribePlan.Blocked != null ? $"; no new dailies: {tribePlan.Blocked}" : ""));
             foreach (var v in tribePlan.Visits)

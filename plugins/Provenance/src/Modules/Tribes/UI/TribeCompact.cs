@@ -16,17 +16,17 @@ namespace Provenance.Modules.Tribes.UI;
 /// </summary>
 internal sealed class TribeCompact : ICompactView
 {
-    private readonly Plugin plugin;
+    private readonly TribesModule module;
 
-    public TribeCompact(Plugin plugin) => this.plugin = plugin;
+    public TribeCompact(TribesModule module) => this.module = module;
 
-    public CompactClaim Claim => new(plugin.TribeLoop.Active, Holds: false, LastLoop: "tribes", SetUp: false);
+    public CompactClaim Claim => new(module.Loop.Active, Holds: false, LastLoop: "tribes", SetUp: false);
 
     public CompactState State
     {
         get
         {
-            var loop = plugin.TribeLoop;
+            var loop = module.Loop;
             var left = $"{Game.Tribes.AllowancesLeft} of {Game.Tribes.DailyAllowance} allowances left today";
             if (!loop.Active)
                 return new(Palette.TextFaint, "Tribes", "not running", null, Game.Tribes.Ready ? left : "");
@@ -43,7 +43,7 @@ internal sealed class TribeCompact : ICompactView
     {
         get
         {
-            var loop = plugin.TribeLoop;
+            var loop = module.Loop;
             if (loop.Active) return TribesPage.TribeRunActions(loop).ToList();
             return new List<FooterAction>
             {

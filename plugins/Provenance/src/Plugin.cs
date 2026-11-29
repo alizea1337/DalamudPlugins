@@ -88,7 +88,7 @@ public sealed class Plugin : IDalamudPlugin
         Orders = new Modules.Orders.OrdersModule(this, angler);
         Cosmic = new Modules.Cosmic.CosmicModule(this, angler);
         Deliveries = new Modules.Deliveries.DeliveriesModule(Context);
-        Tribes = new Modules.Tribes.TribesModule(this);
+        Tribes = new Modules.Tribes.TribesModule(Context);
         // In the order they tick.
         Context.Add(Orders);
         Context.Add(Cosmic);
@@ -111,7 +111,7 @@ public sealed class Plugin : IDalamudPlugin
             new("Expeditions", new Page[]
             {
                 new CosmicPage(this),
-                new TribesPage(this),
+                Tribes.Page,
                 Deliveries.Page,
                 new PlaceholderPage(Context, "The Diadem", FontAwesomeIcon.Cloud, "gathering in the Diadem"),
                 new PlaceholderPage(Context, "Ocean Fishing", FontAwesomeIcon.Ship, "ocean fishing voyages"),

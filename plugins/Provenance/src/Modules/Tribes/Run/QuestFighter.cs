@@ -5,6 +5,7 @@ using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.ClientState.Objects.Types;
 using FFXIVClientStructs.FFXIV.Client.Game;
+using Provenance.Core;
 using Provenance.Core.Game;
 using Provenance.Core.Workers;
 using Provenance.Core.Workers.Combat;
@@ -86,7 +87,7 @@ internal sealed unsafe class QuestFighter
     /// </summary>
     private static bool Positional(uint status) => status is 562 or 565 or 566 or 597 or 598 or 599;
 
-    private readonly Plugin plugin;
+    private readonly CoreContext core;
     private BasicCombo.Kit? kit;
     private Step step = Step.Idle;
     private ulong targetId;
@@ -123,7 +124,7 @@ internal sealed unsafe class QuestFighter
     private float? closeReach;
     private bool closedIn;
 
-    public QuestFighter(Plugin plugin) => this.plugin = plugin;
+    public QuestFighter(CoreContext core) => this.core = core;
 
     /// <summary>An enemy is being fought (or got ready for, or closed in on).</summary>
     public bool Active => step != Step.Idle;
@@ -269,7 +270,7 @@ internal sealed unsafe class QuestFighter
     /// <summary>The chocobo out and in its stance, when the settings want it and nothing attacks yet.</summary>
     private void Ready(DateTime now)
     {
-        var c = plugin.Config.Combat;
+        var c = core.Config.Combat;
         if (!Services.Condition[ConditionFlag.InCombat] && chocoboTries < ChocoboTries)
         {
             var wait = Chocobo.Ready(c.Chocobo, c.ChocoboStance, ref stanceSet);
@@ -337,7 +338,7 @@ internal sealed unsafe class QuestFighter
         if (Services.Condition[ConditionFlag.Casting]) return;
 
         // Low on health: the job's heal or defensive action first.
-        var c = plugin.Config.Combat;
+        var c = core.Config.Combat;
         if (me is IBattleChara self && self.MaxHp > 0 && self.CurrentHp * 100 / self.MaxHp < c.HealBelow && kit!.Heal != 0
             && BasicCombo.Learned(kit.Heal, GameState.JobLevel(GameState.CurrentJob)))
         {
@@ -494,7 +495,7 @@ internal sealed unsafe class QuestFighter
                      + (mob != null ? $", health {mob.CurrentHp * 100 / Math.Max(1, mob.MaxHp)}%, {(me != null ? Vector3.Distance(me.Position, mob.Position).ToString("0.0") : "?")} yalms away, subdued {QuestSteps.Subdued(mob)}, attacks you {QuestSteps.AttacksMe(mob)}" : targetId != 0 ? ", not in view" : "")
                      + (step != Step.Idle ? $", for {(now - since).TotalSeconds:0} s, last hurt {(now - hurtAt).TotalSeconds:0} s ago, struck {(struckAt == default ? "not yet" : $"{(now - struckAt).TotalSeconds:0.0} s ago")}{(itemOnly ? ", only the item is wanted of it" : "")}" : "")
                      + $", last outcome {Outcome}{(Why.Length > 0 ? $" ({Why})" : "")}, defeated {Defeated}";
-        var c = plugin.Config.Combat;
+        var c = core.Config.Combat;
         yield return $"job {GameState.CurrentJob} (basic combo: {(BasicCombo.For(GameState.CurrentJob) is { } k ? (k.Melee ? "melee" : "ranged") : "none")}), heal below {c.HealBelow}%, "
                      + $"chocobo wanted {c.Chocobo} (stance {c.ChocoboStance}), out {Chocobo.Out}, stance set {stanceSet}, last refusal status {lastRefusal}"
                      + (item != null ? $", quest item {item.Id} (range {item.Range}, cast {item.CastSeconds} s)" : "");

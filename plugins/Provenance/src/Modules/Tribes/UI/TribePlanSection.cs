@@ -9,12 +9,17 @@ namespace Provenance.Modules.Tribes.UI;
 /// <summary>On the Plan page, with no order: today's allied society plan, when there is one (or the run is going).</summary>
 internal sealed class TribePlanSection : IPlanSection
 {
-    private readonly Plugin plugin;
+    private readonly CoreContext core;
+    private readonly TribesModule module;
 
-    public TribePlanSection(Plugin plugin) => this.plugin = plugin;
+    public TribePlanSection(CoreContext core, TribesModule module)
+    {
+        this.core = core;
+        this.module = module;
+    }
 
-    public bool Shows => Game.Tribes.Ready && (plugin.TribeLoop.Active || plugin.TribePlanning.Current.Count > 0);
+    public bool Shows => Game.Tribes.Ready && (module.Loop.Active || module.Planning.Current.Count > 0);
 
     public void Draw(GameCatalog catalog)
-        => TribesPage.DrawPlan(plugin, MathF.Min(ImGui.GetContentRegionAvail().X, 760 * Ui.S), true);
+        => TribesPage.DrawPlan(core, module, MathF.Min(ImGui.GetContentRegionAvail().X, 760 * Ui.S), true);
 }
