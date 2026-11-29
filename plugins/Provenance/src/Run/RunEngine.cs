@@ -269,62 +269,6 @@ internal sealed class RunEngine : IDisposable, IActivity
     public Hunter Hunt { get; }
     public Homecoming Home { get; }
 
-    // ------------------------------------------------------------------ trying the crafting spot
-
-    private Homecoming? spotTest;
-
-    /// <summary>The trip to the crafting spot is being tried out (from the settings, outside a run).</summary>
-    public bool TestingSpot => spotTest != null;
-
-    /// <summary>What the try is doing, or how it ended.</summary>
-    public string SpotTestStatus { get; private set; } = "";
-
-    /// <summary>Whether the last try ended in a problem.</summary>
-    public bool SpotTestFailed { get; private set; }
-
-    /// <summary>Goes to the crafting spot now, the way a run would before crafting. Null when it set off, else why not.</summary>
-    public string? TestSpot()
-    {
-        if (Active) return "A run is going; stop it first.";
-        var spot = plugin.Config.CraftingSpot;
-        if (!spot.IsSet) return "Save a spot first.";
-        if (!Services.ClientState.IsLoggedIn || Services.Objects.LocalPlayer == null) return "Log in first.";
-        Integrations.Travel.AdvancedUnstuck = plugin.Config.Security.AdvancedUnstuck;
-        Integrations.Travel.StuckAfter = TimeSpan.FromSeconds(Math.Clamp(plugin.Config.Security.StuckSeconds, 3, 30));
-        spotTest = new Homecoming(plugin, (_, _) => { });
-        SpotTestFailed = false;
-        if (!spotTest.BeginSpot(spot))
-        {
-            spotTest = null;
-            SpotTestStatus = "Already there.";
-            return null;
-        }
-        SpotTestStatus = "Setting off";
-        return null;
-    }
-
-    public void StopSpotTest()
-    {
-        if (spotTest == null) return;
-        spotTest.Cancel();
-        Integrations.Vnav.Stop();
-        spotTest = null;
-        SpotTestStatus = "Stopped.";
-    }
-
-    private void TickSpotTest()
-    {
-        var trip = spotTest!;
-        if (Services.Condition[ConditionFlag.InCombat]) { StopSpotTest(); SpotTestStatus = "Stopped: in combat."; SpotTestFailed = true; return; }
-        trip.Tick();
-        SpotTestStatus = trip.Status;
-        if (!trip.Finished) return;
-        spotTest = null;
-        SpotTestFailed = trip.Failure != null;
-        SpotTestStatus = trip.Failure is { } why ? "Couldn't get there: " + why : "Arrived.";
-        if (SpotTestFailed) Services.Chat.PrintError("[Provenance] Crafting spot: " + SpotTestStatus);
-        else Services.Chat.Print("[Provenance] At the crafting spot.");
-    }
     /// <summary>Provenance's own gatherer (nodes, the gathering window, collectables, upkeep).</summary>
     public Gathering.Gatherer Gather { get; }
     /// <summary>Provenance's own fishing (rod fishing and spearfishing) for the fish targets of the gathering stage.</summary>
@@ -1183,11 +1127,6 @@ internal sealed class RunEngine : IDisposable, IActivity
     public void Tick()
     {
         if (fishWindDownUntil != default) TickFishWindDown();
-        if (spotTest != null)
-        {
-            if (Active) StopSpotTest();
-            else TickSpotTest();
-        }
         if (!Active) return;
 
         // The crafter, the gatherer and the fisher need every frame; the checks below only twice a second.
@@ -2336,7 +2275,7 @@ internal sealed class RunEngine : IDisposable, IActivity
         foreach (var (id, wait) in fishWaits) yield return $"fish wait: {ItemName(id)} ({id}) {(wait is { } w ? w == TimeSpan.MaxValue ? "not within the forecast" : Short(w) : "any time")}";
         if (Crafter.Status.Length > 0) yield return $"crafter: {Crafter.Status}, {Crafter.CraftsDone} of {Crafter.CraftsTotal} crafts";
         if (Crafter.LastSolve.Length > 0) yield return "last rotation: " + Crafter.LastSolve;
-        if (Stage is RunStage.Return or RunStage.ToSpot || TestingSpot) yield return $"trip: {Home.Status}{(Home.Failure is { } f ? ", failed: " + f : "")}";
+        if (Stage is RunStage.Return or RunStage.ToSpot || plugin.SpotTest.Running) yield return $"trip: {Home.Status}{(Home.Failure is { } f ? ", failed: " + f : "")}";
     }
 
     /// <summary>

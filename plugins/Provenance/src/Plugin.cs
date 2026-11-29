@@ -46,6 +46,8 @@ public sealed class Plugin : IDalamudPlugin
     /// <summary>The order run and the three loops as one: only one is under way at a time.</summary>
     internal Core.Run.ActivityHost Activities { get; } = new();
     private readonly Run.Guard guard;
+    /// <summary>Trying out the trip to the crafting spot (Settings), outside a run.</summary>
+    internal Run.CraftingSpotTest SpotTest { get; }
     internal MainWindow Main { get; }
     /// <summary>The entry in the server info bar that opens and closes the window.</summary>
     private ServerBar? serverBar;
@@ -87,6 +89,7 @@ public sealed class Plugin : IDalamudPlugin
         Plans.RunActive = () => Runs.Active;
         Plans.RunCrafting = () => Runs.Active && Runs.Crafting;
         guard = new Run.Guard(this);
+        SpotTest = new Run.CraftingSpotTest(this);
         Integrations.Travel.Landings = () => Config.Landings;
         Main = new MainWindow(this, new NavGroup[]
         {
@@ -287,6 +290,7 @@ public sealed class Plugin : IDalamudPlugin
             // First: YesAlready and TextAdvance stand aside before a run that just started or resumed does anything.
             OtherPlugins.Tick(this);
             Plans.Tick();
+            SpotTest.Tick();
             Activities.Tick();
             serverBar?.Update();
             guard.Tick();
