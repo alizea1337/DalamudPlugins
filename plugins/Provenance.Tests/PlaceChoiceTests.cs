@@ -142,3 +142,61 @@ public class PlaceListTests
         Assert.Equal(3, list.Count);
     }
 }
+
+public class PlaceRulesTests
+{
+    [Fact]
+    public void AnEstateIsTheSameOnlyWhenItsDistrictWardAndPlotMatchToo()
+    {
+        var house = new SavedPlace { Kind = PlaceKind.House, Aetheryte = 59, SubIndex = 1, District = 339, Ward = 4, Plot = 11 };
+        Assert.True(house.IsEstate(59, 1, 339, 4, 11));
+        // Another character's estate, or the free company moved: same teleport slot, somewhere else.
+        Assert.False(house.IsEstate(59, 1, 339, 4, 12));
+        Assert.False(house.IsEstate(59, 1, 340, 4, 11));
+        Assert.False(house.IsEstate(59, 1, 339, 5, 11));
+        Assert.False(house.IsEstate(59, 2, 339, 4, 11));
+        // An apartment has no plot.
+        var flat = new SavedPlace { Kind = PlaceKind.Apartment, Aetheryte = 60, SubIndex = 0, District = 339, Ward = 4 };
+        Assert.True(flat.IsEstate(60, 0, 339, 4, null));
+    }
+
+    [Theory]
+    // Cities, inn rooms, housing districts, house and apartment insides, Cosmic planets.
+    [InlineData(0u, true)]
+    [InlineData(2u, true)]
+    [InlineData(13u, true)]
+    [InlineData(14u, true)]
+    [InlineData(60u, true)]
+    // The field, and everything else (the Diadem 47, Eureka and Bozja, duties) is not safe.
+    [InlineData(1u, false)]
+    [InlineData(47u, false)]
+    [InlineData(41u, false)]
+    [InlineData(3u, false)]
+    public void SafeToCraftIsAShortListOfZoneKinds(uint use, bool safe) => Assert.Equal(safe, SafeZones.IsSafe(use));
+
+    [Fact]
+    public void TheInnRoomEntryIsTheFirstAnswerOfTheLongestAnswerList()
+    {
+        // The Roost's own texts: a short list for strangers, the full one once the room is open.
+        var gridania = new (string, string)[]
+        {
+            ("TEXT_WARPINNGRIDANIA_Q1_000_1", "What would you like to do?"),
+            ("TEXT_WARPINNGRIDANIA_A1_000_1", "Ask about the Roost."),
+            ("TEXT_WARPINNGRIDANIA_A1_000_2", "Nothing."),
+            ("TEXT_WARPINNGRIDANIA_ANTOINAUT_000_3", "For many years, visitors to our fair city have flocked to our establishment."),
+            ("TEXT_WARPINNGRIDANIA_A2_000_1", "Retire to an inn room."),
+            ("TEXT_WARPINNGRIDANIA_A2_000_2", "Ask about resting."),
+            ("TEXT_WARPINNGRIDANIA_A2_000_5", "Nothing."),
+        };
+        Assert.Equal("Retire to an inn room.", InnTexts.RoomEntry(gridania));
+        var sharlayan = new (string, string)[]
+        {
+            ("TEXT_WARPINNOLDSHARLAYAN_Q1_000_100", "What would you like to do?"),
+            ("TEXT_WARPINNOLDSHARLAYAN_A1_000_101", "Retire to your room."),
+            ("TEXT_WARPINNOLDSHARLAYAN_A1_000_102", "Ask about the andron."),
+            ("TEXT_WARPINNOLDSHARLAYAN_A1_000_103", "Nothing."),
+        };
+        Assert.Equal("Retire to your room.", InnTexts.RoomEntry(sharlayan));
+        Assert.Null(InnTexts.RoomEntry(new (string, string)[] { ("TEXT_X_Q1_000_1", "What would you like to do?") }));
+    }
+}

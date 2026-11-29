@@ -41,11 +41,11 @@ public sealed class SavedPlace
     public float Z { get; set; }
     /// <summary>How far from the point the run may stop, in yalms, so it doesn't stand on the same spot every time.</summary>
     public float Radius { get; set; } = DefaultRadius;
-    /// <summary>House or apartment (or a spot out in a housing ward): the district outside, the ward and plot (0-based), the apartment's room (-1: not known), the world.</summary>
+    /// <summary>House or apartment (or a spot out in a housing ward): the district outside, the ward and plot (0-based; null for none or not known), the apartment's room (null: not known), the world.</summary>
     public uint District { get; set; }
-    public int Ward { get; set; } = -1;
-    public int Plot { get; set; } = -1;
-    public int Room { get; set; } = -1;
+    public int? Ward { get; set; }
+    public int? Plot { get; set; }
+    public int? Room { get; set; }
     public uint World { get; set; }
     /// <summary>House or apartment (or a spot out in a housing ward): its entry in the teleport list.</summary>
     public uint Aetheryte { get; set; }
@@ -65,17 +65,26 @@ public sealed class SavedPlace
     /// <summary>Out in a housing ward (saved there, reached through an estate's teleport), not inside a house.</summary>
     public bool InHousingWard => Kind == PlaceKind.Spot && Aetheryte != 0;
 
-    /// <summary>The same inn room (its innkeeper) or the same estate in the teleport list.</summary>
+    /// <summary>The same inn room (its innkeeper) or the same estate (teleport entry, district, ward and plot).</summary>
     public bool SameVenue(SavedPlace other)
     {
         if (Kind != other.Kind) return false;
         return Kind switch
         {
             PlaceKind.InnRoom => (InnNpc != 0 && InnNpc == other.InnNpc) || (Territory != 0 && Territory == other.Territory),
-            PlaceKind.House or PlaceKind.Apartment => Aetheryte != 0 && Aetheryte == other.Aetheryte && SubIndex == other.SubIndex,
+            PlaceKind.House or PlaceKind.Apartment => Aetheryte != 0 && other.IsEstate(Aetheryte, SubIndex, District, Ward, Plot),
             _ => false,
         };
     }
+
+    /// <summary>
+    /// This place's estate is the teleport list's entry with these: its slot (aetheryte and sub index) and where it is
+    /// (district, ward, plot for a house). The slot alone isn't enough: another character's estate, or a free company
+    /// that moved, sits in the same slot somewhere else.
+    /// </summary>
+    public bool IsEstate(uint aetheryte, byte subIndex, uint district, int? ward, int? plot)
+        => aetheryte == Aetheryte && subIndex == SubIndex && district == District && ward == Ward
+           && (Kind != PlaceKind.House || plot == Plot);
 }
 
 /// <summary>The list of places: adding to it.</summary>
