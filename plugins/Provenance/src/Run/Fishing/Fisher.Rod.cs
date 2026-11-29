@@ -205,7 +205,7 @@ internal sealed unsafe partial class Fisher
     private bool CanAfford(VendorOffer offer)
     {
         long gil = GameState.BagCount(1);
-        if (plugin.Runs.GilLeft is { } budget) gil = Math.Min(gil, budget);
+        if (gilBudget() is { } budget) gil = Math.Min(gil, budget);
         return gil >= Math.Max(1, offer.Price);
     }
 

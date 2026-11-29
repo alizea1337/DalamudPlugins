@@ -89,7 +89,7 @@ internal sealed unsafe class DeliveryRun : IActivity
         this.plugin = plugin;
         crafter = new Crafter(plugin, Log);
         gatherer = new Gatherer(plugin, Log) { FallbackCollectability = id => aim.GetValueOrDefault(id) };
-        shopper = new Shopper(plugin, Log) { GilBudget = GilLeft };
+        shopper = new Shopper(plugin, Log, GilLeft);
     }
 
     // ------------------------------------------------------------------ as an activity

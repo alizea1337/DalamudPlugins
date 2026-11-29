@@ -63,7 +63,7 @@ internal sealed class RunEngine : IDisposable, IActivity
     private long startGil;
 
     /// <summary>Gil a vendor stop may still spend under the Security tab's limit; null when there's no limit.</summary>
-    public long? GilLeft => plugin.Config.Security.MaxGilPerRun <= 0 ? null
+    private long? GilLeft => plugin.Config.Security.MaxGilPerRun <= 0 ? null
         : Math.Max(0, plugin.Config.Security.MaxGilPerRun - (startGil - Integrations.GameState.BagCount(1)));
 
     /// <summary>A line in the run log from outside the run (the security checks).</summary>
@@ -243,14 +243,14 @@ internal sealed class RunEngine : IDisposable, IActivity
         this.plugin = plugin;
         Crafter = new Crafter(plugin, Add);
         Crafter.Crafted += OnCrafted;
-        Shopper = new Shopper(plugin, Add);
+        Shopper = new Shopper(plugin, Add, () => GilLeft);
         Retainers = new RetainerRun(plugin, Add);
         Books = new BookBuyer(plugin, Add);
         TurnIn = new Appraiser(plugin, Add);
         Hunt = new Hunter(plugin, Add);
         Home = new Homecoming(plugin, Add);
         Gather = new Gathering.Gatherer(plugin, Add);
-        Fish = new Fishing.Fisher(plugin, Add);
+        Fish = new Fishing.Fisher(plugin, Add, () => GilLeft);
         cleanup = new ExtrasCleanup(Add, id => plugin.Plans.Catalog?.ItemName(id) ?? "item " + id);
     }
 

@@ -83,6 +83,8 @@ internal sealed unsafe partial class Fisher : IDisposable
 
     private readonly Plugin plugin;
     private readonly Action<string, bool> log;
+    /// <summary>Gil the bait buying may still spend under its owner's limit (null: no limit).</summary>
+    private readonly Func<long?> gilBudget;
     private readonly Travel travel = new();
     private readonly Upkeep upkeep;
     private readonly Shopper shopper;
@@ -127,12 +129,14 @@ internal sealed unsafe partial class Fisher : IDisposable
     private bool sessionCounted = true;
     private int nodesAtSpot;
 
-    public Fisher(Plugin plugin, Action<string, bool> log)
+    /// <param name="gilBudget">Gil the bait buying may still spend under its owner's limit (null: no limit).</param>
+    public Fisher(Plugin plugin, Action<string, bool> log, Func<long?> gilBudget)
     {
         this.plugin = plugin;
         this.log = log;
+        this.gilBudget = gilBudget;
         upkeep = new Upkeep(plugin, log);
-        shopper = new Shopper(plugin, log);
+        shopper = new Shopper(plugin, log, gilBudget);
         baitShop = new BaitShop(plugin);
         angler.Caught += OnCaught;
         angler.UsedAsBait += OnUsedAsBait;

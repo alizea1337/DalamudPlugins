@@ -21,6 +21,8 @@ internal sealed unsafe class Shopper
 
     private readonly Plugin plugin;
     private readonly Action<string, bool> log;
+    /// <summary>Gil this shopper may still spend (null: no limit), asked from whoever owns it before each purchase.</summary>
+    private readonly Func<long?> gilBudget;
     /// <summary>Vendors stand in shops and under roofs: the buildings rules are on.</summary>
     private readonly Travel travel = new() { RoofAware = true };
     private readonly List<IGrouping<uint, Purchase>> stops = new();
@@ -33,18 +35,17 @@ internal sealed unsafe class Shopper
     private int talkTries;
     private bool pauseRequested;
 
-    public Shopper(Plugin plugin, Action<string, bool> log)
+    /// <param name="gilBudget">Gil this shopper may still spend under its owner's limit (null: no limit).</param>
+    public Shopper(Plugin plugin, Action<string, bool> log, Func<long?> gilBudget)
     {
         this.plugin = plugin;
         this.log = log;
+        this.gilBudget = gilBudget;
     }
 
     public string Status { get; private set; } = "";
 
-    /// <summary>Gil this shopper may still spend (null: no limit). The order run's limit by default; another loop gives its own.</summary>
-    public Func<long?>? GilBudget { get; set; }
-
-    private long? BudgetLeft => GilBudget != null ? GilBudget() : plugin.Runs.GilLeft;
+    private long? BudgetLeft => gilBudget();
     public string? Failure { get; private set; }
     public bool Finished => step is Step.Done or Step.Failed;
     public bool IsPaused { get; private set; }
