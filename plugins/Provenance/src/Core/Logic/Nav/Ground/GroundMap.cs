@@ -156,26 +156,39 @@ public sealed class GroundMap : IDisposable
     /// count: only ground a character stands on (where a mount lands, the step out of water onto a floor).
     /// </summary>
     public Vector3? Nearest(Vector3 point, float halfXz, float halfY, bool walkOnly = false)
-        => Read(s => Locate(s, point, halfXz, halfY, out _, out var at, walkOnly) ? at : (Vector3?)null);
+        => Read((point, halfXz, halfY, walkOnly), static (map, s, q) => map.Locate(s, q.point, q.halfXz, q.halfY, out _, out var at, q.walkOnly) ? at : (Vector3?)null);
 
     /// <summary>
-    /// The height of the ground map at (x, z) on the polygon nearest <paramref name="nearY"/>, within
-    /// <paramref name="within"/> above or below it; null where there is none. With <paramref name="walkOnly"/> the top
-    /// of water doesn't count.
+    /// The height of the ground map straight under or over (x, z): of the polygons the upright line through the point
+    /// meets, the one whose height there is nearest <paramref name="nearY"/>, within <paramref name="within"/> above or
+    /// below it; null where there is none. With <paramref name="walkOnly"/> the top of water doesn't count.
     /// </summary>
     public float? HeightAt(float x, float z, float nearY, float within = 4f, bool walkOnly = false)
-        => Read(s =>
+        => Read((x, z, nearY, within, walkOnly), static (map, s, q) => map.Height(s, q.x, q.z, q.nearY, q.within, q.walkOnly));
+
+    private float? Height(Searcher s, float x, float z, float nearY, float within, bool walkOnly)
+    {
+        var centre = new RcVec3f(x, nearY, z);
+        var found = Collect(s, centre, new RcVec3f(0.01f, within, 0.01f), walkOnly ? walkFilter : filter);
+        float? best = null;
+        for (var i = 0; i < found; i++)
         {
-            if (!Locate(s, new Vector3(x, nearY, z), 0.05f, within, out _, out var at, walkOnly)) return (float?)null;
-            return MathF.Abs(at.X - x) < 0.001f && MathF.Abs(at.Z - z) < 0.001f ? at.Y : null;
-        });
+            // Only a polygon the line goes through has a height there.
+            if (s.Query.GetPolyHeight(s.Box[i], centre, out var height).Failed() || MathF.Abs(height - nearY) > within) continue;
+            if (best == null || MathF.Abs(height - nearY) < MathF.Abs(best.Value - nearY)) best = height;
+        }
+        return best;
+    }
 
     /// <summary>
     /// Whether one can walk in a straight line from <paramref name="a"/> to <paramref name="b"/> without leaving the
     /// ground map (both are first put on the ground within a yalm across and a character's height up or down).
     /// </summary>
     public bool Walkable(Vector3 a, Vector3 b)
-        => Read(s =>
+        => Read((a, b), static (map, s, q) => map.Straight(s, q.a, q.b));
+
+    private bool Straight(Searcher s, Vector3 a, Vector3 b)
+    {
         {
             if (!Locate(s, a, 1f, Settings.AgentHeight, out var from, out var start)) return false;
             if (!Locate(s, b, 1f, Settings.AgentHeight, out var to, out var end)) return false;
@@ -185,7 +198,8 @@ public sealed class GroundMap : IDisposable
             if (last == to) return true;
             // The ray ignores height: make sure it ended on the same floor as b, not on one above or below it.
             return s.Query.GetPolyHeight(last, Rc(end), out var height).Succeeded() && MathF.Abs(height - end.Y) <= Settings.AgentClimb;
-        });
+        }
+    }
 
     /// <summary>
     /// How many polygons can be walked to from the ground nearest <paramref name="point"/> (within a yalm across and a
@@ -206,7 +220,10 @@ public sealed class GroundMap : IDisposable
     }
 
     private int Island(Vector3 point, int limit, List<Vector3>? corners)
-        => Read(s =>
+        => Read((point, limit, corners), static (map, s, q) => map.Flood(s, q.point, q.limit, q.corners));
+
+    private int Flood(Searcher s, Vector3 point, int limit, List<Vector3>? corners)
+    {
         {
             if (!Locate(s, point, 1f, Settings.AgentHeight, out var start, out _)) return 0;
             var seen = new HashSet<long> { start };
@@ -228,7 +245,8 @@ public sealed class GroundMap : IDisposable
                 }
             }
             return Math.Min(seen.Count, limit);
-        });
+        }
+    }
 
     /// <summary>
     /// A path on the ground from <paramref name="from"/> to <paramref name="to"/>. Both are first put on the ground:
@@ -237,7 +255,7 @@ public sealed class GroundMap : IDisposable
     /// nearest the goal, with <see cref="GroundPath.End"/> saying why.
     /// </summary>
     public GroundPath FindPath(Vector3 from, Vector3 to, float reachXz = 3f, float reachY = 5f)
-        => Read(s => Search(s, from, to, reachXz, reachY));
+        => Read((from, to, reachXz, reachY), static (map, s, q) => map.Search(s, q.from, q.to, q.reachXz, q.reachY));
 
     private GroundPath Search(Searcher s, Vector3 from, Vector3 to, float reachXz, float reachY)
     {
@@ -343,31 +361,54 @@ public sealed class GroundMap : IDisposable
     }
 
     /// <summary>
-    /// The nearest point of the map inside the box round <paramref name="point"/>. Detour's own nearest-polygon query
-    /// gives the nearest point of any polygon whose bounds touch the box, which may lie well outside it; here every
-    /// polygon the box touches is tried and only points inside the box count.
+    /// The nearest point of the map inside the box round <paramref name="point"/>, by Detour's own measure: a polygon
+    /// the point stands over counts as no distance at all when it lies within a step (the climb) below or above, so
+    /// the floor under a character beats the nearer edge of a ledge beside it; otherwise the straight distance.
+    /// Detour's own query also answers with points far outside the box (the nearest point of any polygon whose
+    /// bounds touch it); here only points inside the box count.
     /// </summary>
     private bool Locate(Searcher s, Vector3 point, float halfXz, float halfY, out long reference, out Vector3 at, bool walkOnly = false)
     {
-        var collect = new DtCollectPolysQuery(s.Box, s.Box.Length);
         var centre = Rc(point);
-        s.Query.QueryPolygons(centre, new RcVec3f(halfXz, halfY, halfXz), walkOnly ? walkFilter : filter, ref collect);
+        var found = Collect(s, centre, new RcVec3f(halfXz, halfY, halfXz), walkOnly ? walkFilter : filter);
         reference = 0;
         at = default;
         var best = float.PositiveInfinity;
         const float slack = 1e-3f;
-        for (var i = 0; i < collect.NumCollected(); i++)
+        var climb = Settings.AgentClimb;
+        for (var i = 0; i < found; i++)
         {
-            if (s.Query.ClosestPointOnPoly(s.Box[i], centre, out var near, out _).Failed()) continue;
+            s.Query.ClosestPointOnPoly(s.Box[i], centre, out var near, out var over);
             var p = V(near);
             if (MathF.Abs(p.X - point.X) > halfXz + slack || MathF.Abs(p.Z - point.Z) > halfXz + slack || MathF.Abs(p.Y - point.Y) > halfY + slack) continue;
-            var d = Vector3.DistanceSquared(p, point);
+            float d;
+            if (over)
+            {
+                var off = MathF.Abs(p.Y - point.Y) - climb;
+                d = off > 0 ? off * off : 0;
+            }
+            else d = Vector3.DistanceSquared(p, point);
             if (d >= best) continue;
             best = d;
             reference = s.Box[i];
             at = p;
         }
         return reference != 0;
+    }
+
+    /// <summary>
+    /// Every polygon whose bounds touch the box into the searcher's buffer, which grows (and stays grown) until it
+    /// holds them all; how many there are.
+    /// </summary>
+    private static int Collect(Searcher s, RcVec3f centre, RcVec3f half, IDtQueryFilter use)
+    {
+        while (true)
+        {
+            var collect = new DtCollectPolysQuery(s.Box, s.Box.Length);
+            s.Query.QueryPolygons(centre, half, use, ref collect);
+            if (!collect.Overflowed()) return collect.NumCollected();
+            s.Box = new long[s.Box.Length * 2];
+        }
     }
 
     /// <summary>
@@ -378,8 +419,10 @@ public sealed class GroundMap : IDisposable
     /// step): there a path could cross and can't. An edge on the border with no ground across it (a floor that ends
     /// at a drop or a wall just past the line) is unjoined but not broken.
     /// </summary>
-    internal BorderCheck CheckBorders()
-        => Read(s =>
+    internal BorderCheck CheckBorders() => Read(0, static (map, s, _) => map.Borders(s));
+
+    private BorderCheck Borders(Searcher s)
+    {
         {
             int portals = 0, joined = 0, partly = 0, unjoined = 0, broken = 0;
             var brokenLength = 0f;
@@ -462,21 +505,23 @@ public sealed class GroundMap : IDisposable
                 }
             }
             return new BorderCheck(portals, joined, partly, unjoined, broken, brokenLength, gaps);
-        });
+        }
+    }
 
     private static Vector3 Corner(DtMeshData data, int index) => new(data.verts[index * 3], data.verts[index * 3 + 1], data.verts[index * 3 + 2]);
 
     /// <summary>
     /// Asks a question of the map under the shared lock, with a Detour query object of its own that goes back to the
-    /// pool when the question is answered (or throws).
+    /// pool when the question is answered (or throws). The question is a static function of the map, the searcher and
+    /// the state handed in, so that asking makes no garbage.
     /// </summary>
-    private T Read<T>(Func<Searcher, T> question)
+    private T Read<TState, T>(TState state, Func<GroundMap, Searcher, TState, T> question)
     {
         gate.EnterReadLock();
         try
         {
             var s = searchers.TryTake(out var pooled) ? pooled : new Searcher(mesh);
-            try { return question(s); }
+            try { return question(this, s, state); }
             finally { searchers.Add(s); }
         }
         finally { gate.ExitReadLock(); }
@@ -494,6 +539,7 @@ public sealed class GroundMap : IDisposable
         public readonly long[] Path = new long[MaxPathPolygons];
         public readonly DtStraightPath[] Straight = new DtStraightPath[MaxCorners];
         public readonly long[] Ray = new long[MaxRayPolygons];
-        public readonly long[] Box = new long[256];
+        /// <summary>The polygons a box touches; grows when a box touches more.</summary>
+        public long[] Box = new long[256];
     }
 }

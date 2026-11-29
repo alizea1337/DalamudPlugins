@@ -130,4 +130,21 @@ public class NavGroundFaultTests
         var tile = new GroundTileBuilder(Small).Build(scene, new TileCoord(0, 0));
         Assert.True(tile.PolygonCount > 0);
     }
+
+    [Fact]
+    public void ATileWithAProblemIsNeverSaved()
+    {
+        var tile = new GroundTileBuilder(Small) { FailPartition = _ => true }.Build(Room(), new TileCoord(0, 0));
+
+        Assert.NotNull(tile.Problem);
+        Assert.Throws<InvalidOperationException>(() => tile.ToBytes());
+    }
+
+    [Fact]
+    public void TheFingerprintNamesTheBuildOfDotRecastNotItsAssemblyNumber()
+    {
+        // DotRecast's assemblies all say 1.0.0.0; their informational version names the source they were built from.
+        Assert.DoesNotContain("1.0.0.0", TileFingerprint.Library);
+        Assert.Contains("+", TileFingerprint.Library);
+    }
 }

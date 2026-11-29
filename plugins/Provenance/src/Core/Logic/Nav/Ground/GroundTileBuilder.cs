@@ -222,6 +222,10 @@ public sealed class GroundTileBuilder
         grid.Rasterize(verts, areas, found, s.WalkableClimbCells);
         FillSolids(scene);
         DropGroundUnderWater();
+        // Never lose solid without a word: a piece cut off at the grid's top or bottom makes the tile untrustworthy.
+        // (The grid holds over 200,000 yalms of height and the scene keeps everything within 16,384 of the origin,
+        // so this does not happen with real zones.)
+        if (grid.Clipped > 0) return new GroundTile(tile, fingerprint, null, found, null, $"{grid.Clipped} pieces of solid lay beyond the height a tile can hold");
 
         // 2. What a character can't stand on: under low overhangs, on narrow ledges, too close under a roof.
         grid.FilterLowHangingObstacles(s.WalkableClimbCells, AreaObstacle);
@@ -377,7 +381,7 @@ public sealed class GroundTileBuilder
                 var a = Vector3.Transform(mesh.Vertices[indices[t]], at.World);
                 var b = Vector3.Transform(mesh.Vertices[indices[t + 1]], at.World);
                 var c = Vector3.Transform(mesh.Vertices[indices[t + 2]], at.World);
-                grid.Triangle(a.X, a.Y, a.Z, b.X, b.Y, b.Z, c.X, c.Y, c.Z, AreaObstacle, 0, extent);
+                grid.Widen(new SpanGrid.Corners(a, b, c), extent);
             }
             foreach (var (x, z, low, high) in extent.Columns()) grid.Add(x, z, low, high, AreaObstacle, Settings.WalkableClimbCells);
         }

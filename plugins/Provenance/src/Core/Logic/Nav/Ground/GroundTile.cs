@@ -69,7 +69,7 @@ public sealed class GroundTile
     /// How the tile was cut into regions: the settings' way unless that failed on it and another had to be used.
     /// Null for a loaded tile (not saved) or one with no triangles at all.
     /// </summary>
-    public GroundPartition? Partition { get; }
+    internal GroundPartition? Partition { get; }
 
     public TileCoord Coord { get; }
 
@@ -83,12 +83,12 @@ public sealed class GroundTile
     internal object? Owner;
 
     /// <summary>How many triangles of the zone went into it (0 for a loaded tile: the count is not saved).</summary>
-    public int SourceTriangles { get; }
+    internal int SourceTriangles { get; }
 
     public bool IsEmpty => Data == null;
     public int PolygonCount => Data?.header.polyCount ?? 0;
-    public int VertexCount => Data?.header.vertCount ?? 0;
-    public int DetailTriangleCount => Data?.header.detailTriCount ?? 0;
+    internal int VertexCount => Data?.header.vertCount ?? 0;
+    internal int DetailTriangleCount => Data?.header.detailTriCount ?? 0;
 
     /// <summary>Every polygon of the tile, corners as Detour stores them (heights to the nearest cell).</summary>
     public void Polygons(PolygonSink sink)
@@ -110,7 +110,7 @@ public sealed class GroundTile
     }
 
     /// <summary>Every triangle of the detail meshes: the surface as it truly lies, for pictures and checks.</summary>
-    public void DetailTriangles(PolygonSink sink)
+    internal void DetailTriangles(PolygonSink sink)
     {
         if (Data == null) return;
         Span<Vector3> tri = stackalloc Vector3[3];
@@ -146,8 +146,10 @@ public sealed class GroundTile
     /// data, a checksum of it and the data. The same tile gives the same bytes on any PC. How a whole zone's tiles are
     /// kept together is the saved map's business.
     /// </summary>
+    /// <exception cref="InvalidOperationException">The tile has a <see cref="Problem"/>: it is built again next time, never saved.</exception>
     public byte[] ToBytes()
     {
+        if (Problem != null) throw new InvalidOperationException($"Tile {Coord} has a problem ({Problem}) and is not to be saved.");
         byte[] data = Array.Empty<byte>();
         if (Data != null)
         {

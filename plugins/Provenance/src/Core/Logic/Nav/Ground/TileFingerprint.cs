@@ -60,9 +60,16 @@ public static class TileFingerprint
     /// </summary>
     public const int BuilderVersion = 2;
 
-    /// <summary>The versions of the DotRecast libraries that build and hold the tiles: another release may build differently.</summary>
-    internal static readonly string Library =
-        $"{typeof(DotRecast.Recast.RcRecast).Assembly.GetName().Version}/{typeof(DotRecast.Detour.DtNavMesh).Assembly.GetName().Version}";
+    /// <summary>
+    /// The builds of the DotRecast libraries that make and hold the tiles: another release may build differently. Their
+    /// informational versions (they name the source commit; the assembly numbers are 1.0.0.0 in every release).
+    /// </summary>
+    internal static readonly string Library = $"{Informational(typeof(DotRecast.Recast.RcRecast))}/{Informational(typeof(DotRecast.Detour.DtNavMesh))}";
+
+    private static string Informational(Type type)
+        => type.Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false) is [System.Reflection.AssemblyInformationalVersionAttribute info, ..]
+            ? info.InformationalVersion
+            : type.Assembly.GetName().Version?.ToString() ?? "unknown";
 
     /// <summary>
     /// The fingerprint of a tile of <paramref name="scene"/> as <see cref="GroundTileBuilder"/> would build it, with
@@ -90,7 +97,8 @@ public static class TileFingerprint
         hash.Add(tile.Z);
         hash.Add(each.Length);
         foreach (var h in each) hash.Add(h);
-        // Links only where a tile carries some, so that a tile without links keeps the number it had before links.
+        // Links only where a tile carries some: a tile that carries none has the same number whether it was built with a
+        // list of links or without one.
         if (carried.Count > 0)
         {
             hash.Add(carried.Count);

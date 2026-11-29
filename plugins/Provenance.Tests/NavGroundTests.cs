@@ -371,6 +371,76 @@ public class NavGroundTests
         Assert.True(answered > 500, $"most points have ground near, got {answered}");
     }
 
+    /// <summary>A floor at 0 and, from x = 8.6 on, a platform a step (0.4) higher, of another kind (no landing), so that the two are separate polygons.</summary>
+    private static ZoneScene Step(bool apart = true) => new ZoneScene.Builder().Floor(0, 0, 16, 16, 0).Block(new Vector3(8.6f, 0, 0), new Vector3(16, 0.4f, 16), apart ? Surfaces.LandingBarred : 0).Build();
+
+    [Fact]
+    public void TheGroundAPointStandsOverWinsOverANearerEdgeWithinTheClimb()
+    {
+        // Just short of the platform's edge, a little above the floor: the platform's edge is nearer in a straight line,
+        // but the point stands over the floor within a step of it, and that is Detour's (and the player's) choice.
+        using var map = BuildAll(Step());
+        var floor = map.HeightAt(4, 8, 0)!.Value;
+        for (var x = 8.0f; x < 8.6f; x += 0.02f)
+            for (var up = 0.1f; up < 0.55f; up += 0.05f)
+            {
+                var at = map.Nearest(new Vector3(x, floor + up, 8), 1, 1);
+                Assert.NotNull(at);
+                Assert.True(MathF.Abs(at!.Value.X - x) < 0.01f && MathF.Abs(at.Value.Z - 8) < 0.01f, $"straight below ({x}, {floor + up}), got {at}");
+            }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AtAStepsEdgeTheHeightIsThatOfTheGroundRightUnderThePoint(bool apart)
+    {
+        using var map = BuildAll(Step(apart));
+        var floor = map.HeightAt(4, 8, 0)!.Value;
+        var top = map.HeightAt(12, 8, 0.4f)!.Value;
+
+        for (var x = 8.45f; x <= 8.75f; x += 0.01f)
+        {
+            var h = map.HeightAt(x, 8, (floor + top) / 2);
+            Assert.True(h != null, $"some ground straight under x = {x}");
+            // Two polygons: one or the other. One polygon over both: its detail mesh slopes across the step, so anything
+            // between the two.
+            if (apart) Assert.True(MathF.Abs(h!.Value - floor) < 0.15f || MathF.Abs(h.Value - top) < 0.15f, $"the floor or the platform at x = {x}, got {h}");
+            else Assert.InRange(h!.Value, floor - 0.15f, top + 0.15f);
+        }
+    }
+
+    [Fact]
+    public void ABoxOverThousandsOfPolygonsStillFindsTheNearestPoint()
+    {
+        // Posts every four yalms over a floor 64 yalms wide: thousands of polygons in a box 30 yalms across.
+        var builder = new ZoneScene.Builder().Floor(0, 0, 64, 64, 0);
+        for (var x = 2; x < 64; x += 4)
+            for (var z = 2; z < 64; z += 4)
+                builder.Block(new Vector3(x, 0, z), new Vector3(x + 1, 3, z + 1));
+        using var map = BuildAll(builder.Build());
+        var random = new Random(13);
+        for (var i = 0; i < 100; i++)
+        {
+            var p = new Vector3(4 + random.NextSingle() * 56, 0.5f + random.NextSingle() * 2, 4 + random.NextSingle() * 56);
+            var near = map.Nearest(p, 1, 1);
+            var wide = map.Nearest(p, 30, 30);
+            Assert.NotNull(wide);
+            if (near is { } n) Assert.True(Vector3.Distance(wide!.Value, p) <= Vector3.Distance(n, p) + 0.01f, $"the wide box found {wide} for {p}, the narrow one {n}");
+        }
+    }
+
+    [Fact]
+    public void AskingForTheNearestPointMakesNoGarbage()
+    {
+        using var map = BuildAll(Clutter());
+        var p = new Vector3(20, 1, 20);
+        for (var i = 0; i < 50; i++) { map.Nearest(p, 2, 2); map.HeightAt(20, 20, 1); }
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 1000; i++) { map.Nearest(p, 2, 2); map.HeightAt(20, 20, 1); }
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+    }
+
     [Fact]
     public void AFingerprintFollowsOnlyWhatTouchesTheTile()
     {

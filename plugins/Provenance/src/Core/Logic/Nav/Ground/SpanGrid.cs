@@ -21,6 +21,7 @@ freely, subject to the following restrictions:
 */
 using System;
 using System.Collections.Generic;
+using System.Numerics;
 using DotRecast.Core.Numerics;
 using DotRecast.Recast;
 
@@ -65,15 +66,22 @@ internal sealed class SpanGrid
     private int[] heads = Array.Empty<int>();
     private int used, free = -1;
 
-    /// <summary>The compact field's spans while they are being worked out: floor, room above, links to neighbours.</summary>
-    private struct Open
+    /// <summary>A span of the compact field while it is being worked out: its floor, the room above it, and its links to the neighbours.</summary>
+    private struct OpenSpan
     {
-        public int Y, H, Con;
+        public int Floor, Room, Neighbours;
     }
 
-    private Open[] open = Array.Empty<Open>();
+    private OpenSpan[] openSpans = Array.Empty<OpenSpan>();
     private RcCompactCell[] cells = Array.Empty<RcCompactCell>();
-    private readonly RcCompactSpanBuilder maker = RcCompactSpanBuilder.NewBuilder();
+    private readonly RcCompactSpanBuilder spanMaker = RcCompactSpanBuilder.NewBuilder();
+    /// <summary>The compact field last handed out: it shares <see cref="cells"/>, so it is taken back when the next is made.</summary>
+    private RcCompactHeightfield? handedOut;
+    /// <summary>Recast's inverse cell sizes (single precision: exactly 5 for the game's fifth of a yalm).</summary>
+    private double ics, ich;
+
+    /// <summary>The three corners of a triangle in the world.</summary>
+    public readonly record struct Corners(Vector3 A, Vector3 B, Vector3 C);
 
     /// <summary>Cells along X and Z.</summary>
     public int Width { get; private set; }
@@ -88,10 +96,20 @@ internal sealed class SpanGrid
     /// <summary>How many spans the grid holds now.</summary>
     public int Count { get; private set; }
 
+    /// <summary>
+    /// How many pieces of triangles since the last <see cref="Reset"/> lay above the grid's top (more than
+    /// <see cref="MaxHeight"/> cells over its bottom) or under its bottom, and were cut off. A tile with any is not
+    /// to be trusted (the builder makes it a tile with a problem).
+    /// </summary>
+    public int Clipped { get; private set; }
+
     /// <summary>Empties the grid and sets it over a new stretch of the world (the arrays are kept).</summary>
     public void Reset(int width, int height, int originX, int originZ, int baseY, float cellSize, float cellHeight)
     {
         (Width, Height, OriginX, OriginZ, BaseY, CellSize, CellHeight) = (width, height, originX, originZ, baseY, cellSize, cellHeight);
+        // A cell's sides lie at whole numbers divided by these, so a point on a side lands in the same cell by either sum.
+        (ics, ich) = (1f / cellSize, 1f / cellHeight);
+        Clipped = 0;
         if (heads.Length < width * height) heads = new int[width * height];
         Array.Fill(heads, -1, 0, width * height);
         used = 0;
@@ -170,20 +188,22 @@ internal sealed class SpanGrid
         for (var t = 0; t < count; t++)
         {
             var v = verts.Slice(t * 9, 9);
-            Triangle(v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], areas[t], mergeThreshold, null);
+            Cut(new Corners(new Vector3(v[0], v[1], v[2]), new Vector3(v[3], v[4], v[5]), new Vector3(v[6], v[7], v[8])), areas[t], mergeThreshold, null);
         }
     }
 
+    /// <summary>Cuts one triangle into the grid: a span per cell it covers, of its area.</summary>
+    public void Rasterize(in Corners triangle, int area, int mergeThreshold) => Cut(triangle, area, mergeThreshold, null);
+
     /// <summary>
-    /// Cuts one triangle into the grid. With <paramref name="extent"/> given, the triangle's spans are not added but
-    /// widened into it, column by column (the low and high cell of each, for filling a closed shape).
+    /// Cuts one triangle of a closed shape into <paramref name="extent"/> instead of the grid: the low and high cell it
+    /// reaches in each column, so that the shape can then be filled through.
     /// </summary>
-    public void Triangle(double ax, double ay, double az, double bx, double by, double bz, double cx, double cy, double cz,
-        int area, int mergeThreshold, ColumnExtent? extent)
+    public void Widen(in Corners triangle, ColumnExtent extent) => Cut(triangle, 0, 0, extent);
+
+    private void Cut(in Corners t, int area, int mergeThreshold, ColumnExtent? extent)
     {
-        // Recast's inverse cell sizes (single precision: exactly 5 for the game's fifth of a yalm); a cell's sides lie at
-        // whole numbers divided by them, so a point on a side lands in the same cell by either sum.
-        double ics = 1f / CellSize, ich = 1f / CellHeight;
+        double ax = t.A.X, ay = t.A.Y, az = t.A.Z, bx = t.B.X, by = t.B.Y, bz = t.B.Z, cx = t.C.X, cy = t.C.Y, cz = t.C.Z;
         var minX = Math.Min(ax, Math.Min(bx, cx));
         var maxX = Math.Max(ax, Math.Max(bx, cx));
         var minZ = Math.Min(az, Math.Min(bz, cz));
@@ -196,7 +216,11 @@ internal sealed class SpanGrid
         var x0Tri = (int)Math.Floor(minX * ics) - OriginX;
         var x1Tri = (int)Math.Floor(maxX * ics) - OriginX;
         if (z1 < 0 || z0 >= Height || x1Tri < 0 || x0Tri >= Width) return;
-        if (maxY * ich < BaseY || minY * ich > BaseY + (double)MaxHeight) return;
+        if (maxY * ich < BaseY || minY * ich > BaseY + (double)MaxHeight)
+        {
+            Clipped++;
+            return;
+        }
         z0 = Math.Clamp(z0, -1, Height - 1);
         z1 = Math.Clamp(z1, 0, Height - 1);
 
@@ -244,10 +268,17 @@ internal sealed class SpanGrid
                     if (vy > high) high = vy;
                 }
                 // Recast's rule: a span is the cells from the one holding its bottom to the one above its top, at
-                // least one cell high, and kept within the grid.
-                if (high * ich < BaseY || low * ich > BaseY + (double)MaxHeight) continue;
-                var bottom = Math.Clamp((int)Math.Floor(low * ich) - BaseY, 0, MaxHeight);
-                var top = Math.Clamp((int)Math.Ceiling(high * ich) - BaseY, bottom + 1, MaxHeight);
+                // least one cell high, and kept within the grid; what reaches past it is counted.
+                if (high * ich < BaseY || low * ich > BaseY + (double)MaxHeight)
+                {
+                    Clipped++;
+                    continue;
+                }
+                var floorCell = (int)Math.Floor(low * ich) - BaseY;
+                var topCell = (int)Math.Ceiling(high * ich) - BaseY;
+                if (floorCell < 0 || topCell > MaxHeight) Clipped++;
+                var bottom = Math.Clamp(floorCell, 0, MaxHeight);
+                var top = Math.Clamp(topCell, bottom + 1, MaxHeight);
                 if (extent != null) extent.Widen(x, z, bottom, top);
                 else Add(x, z, bottom, top, area, mergeThreshold);
             }
@@ -403,17 +434,22 @@ internal sealed class SpanGrid
     /// <summary>
     /// The open space above every walkable span, joined to its neighbours where a character fits through and the step
     /// is within the climb: Recast's compact height field (<c>rcBuildCompactHeightfield</c>), for the steps that follow.
+    /// Its cell array is the grid's own, reused from tile to tile: the field is good until the grid's next
+    /// <see cref="ToCompact"/>, which takes the cells back (sets them to null) so that a field kept too long fails
+    /// at once instead of reading another tile's cells.
     /// </summary>
     /// <param name="top">The height of the field's top (Recast keeps it in the field's bounds).</param>
     public RcCompactHeightfield ToCompact(int walkableHeight, int climb, int borderCells, float top, int nullArea)
     {
         var columns = Width * Height;
+        // The field handed out last shares the cells: take them back so that nobody reads them after they change.
+        if (handedOut != null) handedOut.cells = null!;
         if (cells.Length != columns) cells = new RcCompactCell[columns];
         var count = 0;
         for (var c = 0; c < columns; c++)
             for (var s = heads[c]; s != -1; s = spans[s].Next)
                 if (spans[s].Area != nullArea) count++;
-        if (open.Length < count) open = new Open[Math.Max(count, open.Length * 2)];
+        if (openSpans.Length < count) openSpans = new OpenSpan[Math.Max(count, openSpans.Length * 2)];
         var areas = new int[count];
 
         var at = 0;
@@ -425,7 +461,7 @@ internal sealed class SpanGrid
                 if (spans[s].Area == nullArea) continue;
                 var bottom = spans[s].Max;
                 var ceiling = spans[s].Next != -1 ? spans[spans[s].Next].Min : MaxHeight;
-                open[at] = new Open { Y = Math.Clamp(bottom, 0, MaxHeight), H = Math.Clamp(ceiling - bottom, 0, MaxHeight) };
+                openSpans[at] = new OpenSpan { Floor = Math.Clamp(bottom, 0, MaxHeight), Room = Math.Clamp(ceiling - bottom, 0, MaxHeight) };
                 areas[at] = spans[s].Area;
                 at++;
             }
@@ -441,8 +477,8 @@ internal sealed class SpanGrid
                 var cell = cells[x + z * Width];
                 for (int i = cell.index, ni = cell.index + cell.count; i < ni; i++)
                 {
-                    ref var span = ref open[i];
-                    span.Con = 0;
+                    ref var span = ref openSpans[i];
+                    span.Neighbours = 0;
                     for (var dir = 0; dir < 4; dir++)
                     {
                         SetCon(ref span, dir, RcRecast.RC_NOT_CONNECTED);
@@ -451,10 +487,10 @@ internal sealed class SpanGrid
                         var neighbour = cells[nx + nz * Width];
                         for (int k = neighbour.index, nk = neighbour.index + neighbour.count; k < nk; k++)
                         {
-                            var other = open[k];
-                            var bottom = Math.Max(span.Y, other.Y);
-                            var ceiling = Math.Min(span.Y + span.H, other.Y + other.H);
-                            if (ceiling - bottom < walkableHeight || Math.Abs(other.Y - span.Y) > climb) continue;
+                            var other = openSpans[k];
+                            var bottom = Math.Max(span.Floor, other.Floor);
+                            var ceiling = Math.Min(span.Floor + span.Room, other.Floor + other.Room);
+                            if (ceiling - bottom < walkableHeight || Math.Abs(other.Floor - span.Floor) > climb) continue;
                             var layer = k - neighbour.index;
                             if (layer > maxLayers)
                             {
@@ -479,32 +515,25 @@ internal sealed class SpanGrid
         compact.bmax.Y += walkableHeight * CellHeight;
         for (var i = 0; i < count; i++)
         {
-            maker.y = open[i].Y;
-            maker.h = open[i].H;
-            maker.con = open[i].Con;
-            maker.reg = 0;
-            compact.spans[i] = new RcCompactSpan(maker);
+            spanMaker.y = openSpans[i].Floor;
+            spanMaker.h = openSpans[i].Room;
+            spanMaker.con = openSpans[i].Neighbours;
+            spanMaker.reg = 0;
+            compact.spans[i] = new RcCompactSpan(spanMaker);
         }
+        handedOut = compact;
         return compact;
     }
 
-    private static void SetCon(ref Open span, int dir, int layer)
+    private static void SetCon(ref OpenSpan span, int dir, int layer)
     {
         var shift = dir * 6;
-        span.Con = (span.Con & ~(0x3f << shift)) | ((layer & 0x3f) << shift);
+        span.Neighbours = (span.Neighbours & ~(0x3f << shift)) | ((layer & 0x3f) << shift);
     }
 
-    private RcVec3f Min()
-    {
-        double ics = 1f / CellSize, ich = 1f / CellHeight;
-        return new RcVec3f((float)(OriginX / ics), (float)(BaseY / ich), (float)(OriginZ / ics));
-    }
+    private RcVec3f Min() => new((float)(OriginX / ics), (float)(BaseY / ich), (float)(OriginZ / ics));
 
-    private RcVec3f Max(float top)
-    {
-        double ics = 1f / CellSize;
-        return new RcVec3f((float)((OriginX + Width) / ics), top, (float)((OriginZ + Height) / ics));
-    }
+    private RcVec3f Max(float top) => new((float)((OriginX + Width) / ics), top, (float)((OriginZ + Height) / ics));
 
     /// <summary>The spans as Recast's own height field, one object per span: for the bench, which compares with Recast's own steps.</summary>
     /// <param name="top">The height of the field's top (Recast keeps it in the field's bounds).</param>
