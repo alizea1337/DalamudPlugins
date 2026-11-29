@@ -32,6 +32,9 @@ public interface IActivity
 
     /// <summary>Provenance is being unloaded: stop and let go of everything.</summary>
     void Unload();
+
+    /// <summary>A line for its log from outside (the security checks).</summary>
+    void Note(string text);
 }
 
 /// <summary>
@@ -77,6 +80,15 @@ public sealed class ActivityHost
         foreach (var a in all)
             if (a.Working) a.Stop(reason, problem: true, now: true);
     }
+
+    /// <summary>Whose log gets a note while nothing is under way (null: nobody's).</summary>
+    public IActivity? NotesWhenIdle { get; set; }
+
+    /// <summary>
+    /// A line from outside (the security checks) for the log of the activity it concerns: the one under way, and
+    /// with none under way <see cref="NotesWhenIdle"/>.
+    /// </summary>
+    public void Note(string text) => (Current ?? NotesWhenIdle)?.Note(text);
 
     /// <summary>"run working False, cosmic working True, ..." for the logs.</summary>
     public string DescribeWorking() => string.Join(", ", all.Select(a => $"{a.Name} working {a.Working}"));

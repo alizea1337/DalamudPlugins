@@ -66,8 +66,8 @@ internal sealed class RunEngine : IDisposable, IActivity
     private long? GilLeft => plugin.Config.Security.MaxGilPerRun <= 0 ? null
         : Math.Max(0, plugin.Config.Security.MaxGilPerRun - (startGil - Integrations.GameState.BagCount(1)));
 
-    /// <summary>A line in the run log from outside the run (the security checks).</summary>
-    public void Note(string text) => Add(text, true);
+    /// <summary>A line in the run log from outside the run (the security checks), through <see cref="ActivityHost.Note"/>.</summary>
+    void IActivity.Note(string text) => Add(text, true);
     private static readonly TimeSpan CheckEvery = TimeSpan.FromMilliseconds(500);
 
     private readonly Plugin plugin;

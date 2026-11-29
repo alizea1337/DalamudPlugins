@@ -152,6 +152,7 @@ internal sealed unsafe class CosmicRun : IActivity
     string IActivity.Name => "cosmic";
     string IActivity.BusyMessage => "The Cosmic Exploration loop is going; stop it first.";
     void IActivity.Stop(string reason, bool problem, bool now) => Stop(reason, problem);
+    void IActivity.Note(string text) => Log(text, true);
     void IActivity.Unload() => Stop("Provenance was unloaded.");
 
     public bool Active => step is not (Step.Idle or Step.Finished);

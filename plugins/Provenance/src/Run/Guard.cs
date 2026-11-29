@@ -41,7 +41,7 @@ internal sealed unsafe class Guard
         lastTrade = DateTime.UtcNow;
         Callback.Fire(trade, true, -1);
         trade->Close(true);
-        plugin.Runs.Note("Declined a trade request.");
+        plugin.Activities.Note("Declined a trade request.");
         Services.Chat.Print("[Provenance] Declined a trade request (Security tab).");
     }
 

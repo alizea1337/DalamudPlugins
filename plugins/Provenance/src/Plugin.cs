@@ -77,6 +77,8 @@ public sealed class Plugin : IDalamudPlugin
         Activities.Add(CosmicLoop);
         Activities.Add(DeliveryLoop);
         Activities.Add(TribeLoop);
+        // The Run page shows the order run's log between runs too: a note with nothing under way goes there.
+        Activities.NotesWhenIdle = Runs;
         // Cutscenes: the game's own skip, triggered only while the delivery run waits out a hand-over or the allied
         // society run works on a quest (ECommons' AutoCutsceneSkipper, MIT; the runs answer the "Skip cutscene?" question).
         ECommons.Automation.AutoCutsceneSkipper.Init(_ => Activities.SkipCutscenesNow);

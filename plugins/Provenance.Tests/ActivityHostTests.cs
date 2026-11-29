@@ -20,6 +20,7 @@ public class ActivityHostTests
         public bool Unloaded { get; private set; }
         public List<string>? UnloadOrder { get; set; }
         public (string Reason, bool Problem, bool Now)? Stopped { get; private set; }
+        public List<string> Notes { get; } = new();
 
         public void Tick() => order?.Add(name);
 
@@ -35,6 +36,8 @@ public class ActivityHostTests
             if (ThrowsOnUnload) throw new InvalidOperationException(name);
             Unloaded = true;
         }
+
+        public void Note(string text) => Notes.Add(text);
     }
 
     private static (ActivityHost Host, Fake Run, Fake Cosmic, Fake Tribes) Three(List<string>? order = null)
@@ -138,6 +141,31 @@ public class ActivityHostTests
         var (host, _, cosmic, _) = Three();
         cosmic.Active = true;
         Assert.Equal("run working False, cosmic working True, tribes working False", host.DescribeWorking());
+    }
+
+    [Fact]
+    public void ANoteGoesToTheActivityUnderWayOnly()
+    {
+        var (host, run, cosmic, tribes) = Three();
+        host.NotesWhenIdle = run;
+        cosmic.Active = cosmic.Paused = true;
+        host.Note("Declined a trade request.");
+        Assert.Equal(new[] { "Declined a trade request." }, cosmic.Notes);
+        Assert.Empty(run.Notes);
+        Assert.Empty(tribes.Notes);
+    }
+
+    [Fact]
+    public void WithNothingUnderWayANoteGoesToTheOneNamedForIt()
+    {
+        var (host, run, cosmic, tribes) = Three();
+        host.Note("Nobody keeps this.");
+        Assert.Empty(run.Notes);
+        host.NotesWhenIdle = run;
+        host.Note("Declined a trade request.");
+        Assert.Equal(new[] { "Declined a trade request." }, run.Notes);
+        Assert.Empty(cosmic.Notes);
+        Assert.Empty(tribes.Notes);
     }
 
     [Fact]
