@@ -49,14 +49,14 @@ jobs:
           if ($dry) { Write-Host "Dry run for ${tag}: nothing will be published" }
 
       - name: Checkout tagged source
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', steps.tag.outputs.tag) || github.sha }}
           persist-credentials: false
 
       # The workflow's own scripts and actions, so a dry run of an older tag still uses today's checks.
       - name: Checkout release tooling
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.sha }}
           path: .release-tooling
@@ -74,7 +74,7 @@ jobs:
           & ./.release-tooling/scripts/Test-ReleaseVersion.ps1 -Plugin $env:PLUGIN -Version $env:VERSION -Root $PWD
 
       - name: Install .NET
-        uses: actions/setup-dotnet@v5
+        uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
 
@@ -147,7 +147,7 @@ jobs:
 
       - name: Checkout main for the feed
         if: steps.tag.outputs.dry_run != 'True'
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
         with:
           ref: main
           path: feed
