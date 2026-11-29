@@ -809,7 +809,7 @@ internal sealed class MainWindow : Window
     private List<Pages.FooterAction> DeliveryCompactActions()
     {
         var loop = plugin.DeliveryLoop;
-        if (loop.Active) return Pages.DeliveriesPage.DeliveryRunActions(loop).ToList();
+        if (loop.Active) return Modules.Deliveries.UI.DeliveriesPage.DeliveryRunActions(loop).ToList();
         return new List<Pages.FooterAction>
         {
             new("Start", Ui.Kind.Primary, FontAwesomeIcon.Play, () =>
@@ -824,11 +824,11 @@ internal sealed class MainWindow : Window
     {
         var loop = plugin.DeliveryLoop;
         if (!loop.Active)
-            return (Palette.TextFaint, "Custom Deliveries", "not running", null, $"{Integrations.Deliveries.Remaining} of {Integrations.Deliveries.WeeklyAllowance} left this week");
+            return (Palette.TextFaint, "Custom Deliveries", "not running", null, $"{Modules.Deliveries.Game.Deliveries.Remaining} of {Modules.Deliveries.Game.Deliveries.WeeklyAllowance} left this week");
         var detail = loop.Paused ? "paused" : loop.Pausing ? "pausing after this craft" : loop.Visiting is { } c ? c.Name : loop.Status;
         float? fraction = loop.Planned > 0 ? Math.Clamp(loop.DeliveredThisRound / (float)loop.Planned, 0f, 1f) : null;
         return (loop.Paused || loop.Pausing ? Palette.Warn : Palette.Accent, "Custom Deliveries", detail, fraction,
-            $"{loop.Delivered} delivered, {Integrations.Deliveries.Remaining} left this week");
+            $"{loop.Delivered} delivered, {Modules.Deliveries.Game.Deliveries.Remaining} left this week");
     }
 
     private List<Pages.FooterAction> TribeCompactActions()

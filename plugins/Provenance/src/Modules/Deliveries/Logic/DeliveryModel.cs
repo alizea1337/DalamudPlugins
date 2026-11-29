@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 
-namespace Provenance.Core.Deliveries;
+namespace Provenance.Modules.Deliveries.Logic;
 
 /// <summary>The three requests a custom-delivery client makes (the supply row's Slot 1, 2 and 3).</summary>
 public enum DeliveryKind { Craft = 1, Gather = 2, Fish = 3 }

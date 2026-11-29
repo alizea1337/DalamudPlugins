@@ -8,9 +8,11 @@
   </PropertyGroup>
 
   <!-- The core has no Dalamud dependency, so the tests compile its sources directly
-       instead of referencing the plugin assembly (which needs a running Dalamud). -->
+       instead of referencing the plugin assembly (which needs a running Dalamud).
+       While the code moves into modules: the old Core folder, and the Logic folder of each module. -->
   <ItemGroup>
     <Compile Include="..\Provenance\src\Core\**\*.cs" Link="Core\%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="..\Provenance\src\Modules\**\Logic\**\*.cs" Link="Modules\%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>

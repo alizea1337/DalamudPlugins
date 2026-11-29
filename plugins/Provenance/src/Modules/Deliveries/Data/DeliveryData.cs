@@ -3,10 +3,10 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using Lumina.Excel.Sheets;
-using Provenance.Core.Deliveries;
-using DeliveryQuest = Provenance.Core.Deliveries.DeliveryQuest;
+using Provenance.Modules.Deliveries.Logic;
+using DeliveryQuest = Provenance.Modules.Deliveries.Logic.DeliveryQuest;
 
-namespace Provenance.Data;
+namespace Provenance.Modules.Deliveries.Data;
 
 /// <summary>
 /// Custom deliveries from the game data: the clients (<c>SatisfactionNpc</c>), what each level asks for

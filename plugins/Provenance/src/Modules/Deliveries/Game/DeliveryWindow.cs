@@ -2,8 +2,9 @@ using ECommons.Automation;
 using ECommons.UIHelpers.AddonMasterImplementations;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
+using Provenance.Integrations;
 
-namespace Provenance.Integrations;
+namespace Provenance.Modules.Deliveries.Game;
 
 /// <summary>
 /// The game's custom-delivery windows, one step at a time: the delivery window (<c>SatisfactionSupply</c>), filling

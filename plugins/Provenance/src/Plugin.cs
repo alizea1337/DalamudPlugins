@@ -7,6 +7,7 @@ using Dalamud.Interface.Windowing;
 using Dalamud.Plugin;
 using Provenance.Data;
 using Provenance.Integrations;
+using Provenance.Modules.Deliveries.UI;
 using Provenance.Run;
 using Provenance.UI;
 using Provenance.UI.Pages;
@@ -30,9 +31,9 @@ public sealed class Plugin : IDalamudPlugin
     /// <summary>The Cosmic Exploration mission loop.</summary>
     internal Run.Cosmic.CosmicRun CosmicLoop { get; }
     /// <summary>The custom-delivery run.</summary>
-    internal Run.Deliveries.DeliveryRun DeliveryLoop { get; }
+    internal Modules.Deliveries.Run.DeliveryRun DeliveryLoop { get; }
     /// <summary>The week's custom-delivery plan (for the page and the run).</summary>
-    internal Data.DeliveryPlanning DeliveryPlanning { get; }
+    internal Modules.Deliveries.Data.DeliveryPlanning DeliveryPlanning { get; }
     /// <summary>The allied society run (Tribes).</summary>
     internal Run.Tribes.TribeRun TribeLoop { get; }
     /// <summary>The day's allied society plan (for the pages and the run).</summary>
@@ -70,8 +71,8 @@ public sealed class Plugin : IDalamudPlugin
         Runs = new RunEngine(this, angler);
         CosmicPlanner = new Data.CosmicPlanner(this);
         CosmicLoop = new Run.Cosmic.CosmicRun(this, angler);
-        DeliveryPlanning = new Data.DeliveryPlanning(this);
-        DeliveryLoop = new Run.Deliveries.DeliveryRun(this);
+        DeliveryPlanning = new Modules.Deliveries.Data.DeliveryPlanning(this);
+        DeliveryLoop = new Modules.Deliveries.Run.DeliveryRun(this);
         TribePlanning = new Data.TribePlanning(this);
         TribeLoop = new Run.Tribes.TribeRun(this);
         // In the order they tick.
@@ -300,7 +301,7 @@ public sealed class Plugin : IDalamudPlugin
             Activities.Tick();
             serverBar?.Update();
             guard.Tick();
-            Integrations.Deliveries.Observe(Plans.Catalog?.Deliveries);
+            Modules.Deliveries.Game.Deliveries.Observe(Plans.Catalog?.Deliveries);
             Integrations.Tribes.Observe(Plans.Catalog?.Tribes);
             Integrations.QuestWatch.Observe(this);
         }

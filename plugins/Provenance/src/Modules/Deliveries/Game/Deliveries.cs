@@ -4,10 +4,11 @@ using System.Linq;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.UI;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
-using Provenance.Core.Deliveries;
-using Provenance.Data;
+using Provenance.Integrations;
+using Provenance.Modules.Deliveries.Data;
+using Provenance.Modules.Deliveries.Logic;
 
-namespace Provenance.Integrations;
+namespace Provenance.Modules.Deliveries.Game;
 
 /// <summary>
 /// Custom deliveries in the game: each client's satisfaction, level and deliveries this week, the week's seed and

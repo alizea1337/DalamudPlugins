@@ -5,14 +5,17 @@ using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Provenance.Core.Character;
-using Provenance.Core.Deliveries;
 using Provenance.Core.Planning;
 using Provenance.Data;
+using Provenance.Modules.Deliveries.Data;
+using Provenance.Modules.Deliveries.Logic;
+using Provenance.UI;
+using Provenance.UI.Pages;
 using Provenance.UI.Theme;
-using Deliver = Provenance.Integrations.Deliveries;
-using DeliveryRun = Provenance.Run.Deliveries.DeliveryRun;
+using Deliver = Provenance.Modules.Deliveries.Game.Deliveries;
+using DeliveryRun = Provenance.Modules.Deliveries.Run.DeliveryRun;
 
-namespace Provenance.UI.Pages;
+namespace Provenance.Modules.Deliveries.UI;
 
 /// <summary>
 /// Custom Deliveries (Expeditions): the run (progress, goal and options, this week's plan), the week (deliveries left,

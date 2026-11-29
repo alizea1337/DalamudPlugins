@@ -3,11 +3,12 @@ using System.Collections.Generic;
 using System.Linq;
 using Provenance.Core.Catalog;
 using Provenance.Core.Crafting;
-using Provenance.Core.Deliveries;
+using Provenance.Data;
 using Provenance.Integrations;
-using Deliver = Provenance.Integrations.Deliveries;
+using Provenance.Modules.Deliveries.Logic;
+using Deliver = Provenance.Modules.Deliveries.Game.Deliveries;
 
-namespace Provenance.Data;
+namespace Provenance.Modules.Deliveries.Data;
 
 /// <summary>
 /// The week's custom-delivery plan from the game's state and the settings: which client gets which request how often,

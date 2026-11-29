@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-namespace Provenance.Core.Deliveries;
+namespace Provenance.Modules.Deliveries.Logic;
 
 /// <summary>
 /// The week's requests of a client, worked out the way the game does it: a seeded weighted pick per slot from the

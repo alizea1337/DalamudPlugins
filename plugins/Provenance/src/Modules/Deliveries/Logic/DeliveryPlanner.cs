@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-namespace Provenance.Core.Deliveries;
+namespace Provenance.Modules.Deliveries.Logic;
 
 /// <summary>What the week's deliveries aim for.</summary>
 public enum DeliveryGoal

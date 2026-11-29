@@ -182,13 +182,13 @@ internal static class BugReport
             if (catalog?.Deliveries is { Clients.Count: > 0 } deliveries)
             {
                 Section("Custom deliveries");
-                Line($"Data from the game: {(Integrations.Deliveries.Loaded ? "yes" : "no")}, seed {Integrations.Deliveries.Seed}, bonus row {Integrations.Deliveries.GuaranteeRow(deliveries.GuaranteeRows)} of {deliveries.GuaranteeRows}, "
-                     + $"week {Integrations.Deliveries.WeekNumber}, {Integrations.Deliveries.Remaining} of {Integrations.Deliveries.WeeklyAllowance} left, resets {Integrations.Deliveries.NextReset:yyyy-MM-dd HH:mm}");
+                Line($"Data from the game: {(Modules.Deliveries.Game.Deliveries.Loaded ? "yes" : "no")}, seed {Modules.Deliveries.Game.Deliveries.Seed}, bonus row {Modules.Deliveries.Game.Deliveries.GuaranteeRow(deliveries.GuaranteeRows)} of {deliveries.GuaranteeRows}, "
+                     + $"week {Modules.Deliveries.Game.Deliveries.WeekNumber}, {Modules.Deliveries.Game.Deliveries.Remaining} of {Modules.Deliveries.Game.Deliveries.WeeklyAllowance} left, resets {Modules.Deliveries.Game.Deliveries.NextReset:yyyy-MM-dd HH:mm}");
                 foreach (var client in deliveries.Clients)
                 {
-                    var w = Integrations.Deliveries.Week(deliveries, client);
-                    var checkedText = Integrations.Deliveries.Matches(client.Id) switch { true => "matches the game", false => "DIFFERS from the game", _ => "not checked" };
-                    Line($"{client.Id} {client.Name}: unlocked {Integrations.Deliveries.QuestDone(client.UnlockQuest)}, level {w.Rank}, satisfaction {w.Satisfaction}/{w.Required}, used {w.Used}/{client.PerWeek}, "
+                    var w = Modules.Deliveries.Game.Deliveries.Week(deliveries, client);
+                    var checkedText = Modules.Deliveries.Game.Deliveries.Matches(client.Id) switch { true => "matches the game", false => "DIFFERS from the game", _ => "not checked" };
+                    Line($"{client.Id} {client.Name}: unlocked {Modules.Deliveries.Game.Deliveries.QuestDone(client.UnlockQuest)}, level {w.Rank}, satisfaction {w.Satisfaction}/{w.Required}, used {w.Used}/{client.PerWeek}, "
                          + $"requests [{string.Join(", ", w.Requests.Select(r => r == null ? "-" : $"{r.Item.ItemId}{(r.Bonus ? " bonus" : "")}"))}], {checkedText}");
                 }
             }

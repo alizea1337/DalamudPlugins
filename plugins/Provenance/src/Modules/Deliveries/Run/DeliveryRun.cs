@@ -6,15 +6,18 @@ using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Provenance.Core.Catalog;
 using Provenance.Core.Character;
-using Provenance.Core.Deliveries;
 using Provenance.Core.Planning;
 using Provenance.Core.Run;
 using Provenance.Data;
 using Provenance.Integrations;
+using Provenance.Modules.Deliveries.Data;
+using Provenance.Modules.Deliveries.Game;
+using Provenance.Modules.Deliveries.Logic;
+using Provenance.Run;
 using Provenance.Run.Gathering;
-using Deliver = Provenance.Integrations.Deliveries;
+using Deliver = Provenance.Modules.Deliveries.Game.Deliveries;
 
-namespace Provenance.Run.Deliveries;
+namespace Provenance.Modules.Deliveries.Run;
 
 /// <summary>
 /// The custom-delivery run: plan the week's deliveries, make what isn't in the bags yet (components bought next to the
