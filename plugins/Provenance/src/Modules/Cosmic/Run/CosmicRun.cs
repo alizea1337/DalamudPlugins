@@ -4,6 +4,7 @@ using System.Linq;
 using System.Numerics;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Enums;
+using Provenance.Core;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Run;
@@ -53,7 +54,8 @@ internal sealed unsafe class CosmicRun : IActivity
     /// <summary>This close to the Cosmocredit cap counts as at it: a mission would take it over.</summary>
     private const int CapMargin = 300;
 
-    private readonly Plugin plugin;
+    private readonly CoreContext core;
+    private readonly CosmicModule module;
     private readonly Crafter crafter;
     private readonly PlanetTrip trip = new();
     private readonly BookBuyer buyer;
@@ -138,16 +140,17 @@ internal sealed unsafe class CosmicRun : IActivity
     private int replans;
 
     /// <param name="angler">The plugin's rod-fishing session runner, for the fisher's half of a two-class mission.</param>
-    public CosmicRun(Plugin plugin, Core.Game.Fishing.Angler angler)
+    public CosmicRun(CoreContext core, CosmicModule module, Core.Game.Fishing.Angler angler)
     {
-        this.plugin = plugin;
-        crafter = new Crafter(plugin.Context, Log);
-        buyer = new BookBuyer(plugin.Context, Log);
+        this.core = core;
+        this.module = module;
+        crafter = new Crafter(core, Log);
+        buyer = new BookBuyer(core, Log);
         fortunes = new FortuneDrawer(Log);
-        gatherer = new CosmicGatherer(plugin, Log, angler);
+        gatherer = new CosmicGatherer(core, Log, angler);
         upgrade = new ToolUpgrade(Log);
-        stellar = new StellarGatherer(plugin, Log);
-        home = new Homecoming(plugin.Context, Log);
+        stellar = new StellarGatherer(core, Log);
+        home = new Homecoming(core, Log);
     }
 
     // ------------------------------------------------------------------ as an activity
@@ -220,7 +223,7 @@ internal sealed unsafe class CosmicRun : IActivity
                 clearWaitSince = default;
                 break;
             case Step.Home:
-                if (!home.Begin(plugin.Config.AfterOrder, startedFrom)) { var r = finishAfterHome ?? "Done."; finishAfterHome = null; Finish(r, false); }
+                if (!home.Begin(core.Config.AfterOrder, startedFrom)) { var r = finishAfterHome ?? "Done."; finishAfterHome = null; Finish(r, false); }
                 break;
             case Step.Upgrade:
                 Go(Step.Choose, 0.5);
@@ -247,14 +250,14 @@ internal sealed unsafe class CosmicRun : IActivity
     /// <summary>What the crafter is doing right now, for the page.</summary>
     public string CraftStatus => step == Step.Craft ? crafter.Status : "";
 
-    private CosmicSettings Settings => plugin.Config.Cosmic;
-    private CosmicData? Data => plugin.Plans.Catalog?.Cosmic();
+    private CosmicSettings Settings => core.Config.Cosmic;
+    private CosmicData? Data => core.Plans.Catalog?.Cosmic();
 
     /// <summary>Why the loop can't start, or null when it did.</summary>
     public string? Start()
     {
         if (Active) return null;
-        if (plugin.Activities.Blocker(this) is { } busy) return busy;
+        if (core.Activities.Blocker(this) is { } busy) return busy;
         if (OtherPlugins.StartBlocker(lookFirst: true) is { } inTheWay) return inTheWay;
         if (!Services.ClientState.IsLoggedIn || Services.Objects.LocalPlayer == null) return "Log in first.";
         if (!Vnav.Available) return "vnavmesh isn't loaded; it walks to the aetheryte, Cruisingway and the trader.";
@@ -270,12 +273,12 @@ internal sealed unsafe class CosmicRun : IActivity
         if (Game.Cosmic.ActiveMission is var active and not 0 && Data.Mission(active) is { IsCraft: false, IsGatherMission: false } other)
             return $"The mission \"{other.Name}\" is under way and isn't one the loop does; finish or abandon it first.";
 
-        plugin.Config.LastLoop = "cosmic";
+        core.Config.LastLoop = "cosmic";
         log.Clear();
         saidOnce.Clear();
         emptyBoards.Clear();
         fillers.Clear();
-        plugin.CosmicPlanner.ClearRunState();
+        module.Planner.ClearRunState();
         researchSince = default;
         ResetMeasure();
         DebugLog.BeginSession("cosmic");
@@ -326,7 +329,7 @@ internal sealed unsafe class CosmicRun : IActivity
     {
         Paused = Pausing = false;
         crafter.Release("the run ended");
-        if (goHome && !problem && plugin.Config.AfterOrder.AfterCosmic && Game.Cosmic.ActiveMission == 0)
+        if (goHome && !problem && core.Config.AfterOrder.AfterCosmic && Game.Cosmic.ActiveMission == 0)
         {
             trip.Cancel();
             buyer.Cancel();
@@ -335,7 +338,7 @@ internal sealed unsafe class CosmicRun : IActivity
             stellar.Cancel();
             Game.Cosmic.CloseBoard();
             Interact.Close("WKSRecipeNotebook");
-            if (home.Begin(plugin.Config.AfterOrder, startedFrom))
+            if (home.Begin(core.Config.AfterOrder, startedFrom))
             {
                 finishAfterHome = reason;
                 Log(reason + " Heading back.", false);
@@ -351,7 +354,7 @@ internal sealed unsafe class CosmicRun : IActivity
         upgrade.Cancel();
         stellar.Cancel();
         afterSwitch = null;
-        plugin.CosmicPlanner.ClearRunState();
+        module.Planner.ClearRunState();
         Game.Cosmic.CloseBoard();
         Interact.Close("WKSRecipeNotebook");
         if (problem) Problem = reason;
@@ -361,7 +364,7 @@ internal sealed unsafe class CosmicRun : IActivity
         Status = problem ? "Stopped: " + reason : reason;
         step = Step.Finished;
         Mission = null;
-        plugin.Config.Save();
+        core.Config.Save();
     }
 
     public void Tick()
@@ -475,9 +478,9 @@ internal sealed unsafe class CosmicRun : IActivity
             foreach (var w in unknown)
             {
                 Settings.Shopping.Remove(w);
-                Log($"Took {plugin.Plans.Catalog?.ItemName(w.ItemId) ?? "an item"} off the shopping list: the trader doesn't sell it (any more).", true);
+                Log($"Took {core.Plans.Catalog?.ItemName(w.ItemId) ?? "an item"} off the shopping list: the trader doesn't sell it (any more).", true);
             }
-            if (unknown.Count > 0) plugin.Config.Save();
+            if (unknown.Count > 0) core.Config.Save();
         }
         switch (Settings.Goal)
         {
@@ -494,7 +497,7 @@ internal sealed unsafe class CosmicRun : IActivity
                 var here = Settings.Shopping.Where(BuyableHere).ToList();
                 foreach (var w in Settings.Shopping.Except(here))
                     if (saidOnce.Add("elsewhere" + w.ItemId))
-                        Log($"{plugin.Plans.Catalog?.ItemName(w.ItemId)} can only be bought on its own planet; it stays on the list.", true);
+                        Log($"{core.Plans.Catalog?.ItemName(w.ItemId)} can only be bought on its own planet; it stays on the list.", true);
                 var affordable = Affordable();
                 if (here.Count > 0 && affordable.Count == here.Count && affordable.All(a => here.Any(h => h.ItemId == a.ItemId && h.Count == a.Count)))
                 {
@@ -546,7 +549,7 @@ internal sealed unsafe class CosmicRun : IActivity
 
         if (CosmicPlanner.ByClass(Settings.Goal) && ChooseByClass()) return;
 
-        var plan = plugin.CosmicPlanner.Plan(fresh: true);
+        var plan = module.Planner.Plan(fresh: true);
         var usable = plan.Classes.Where(c => c.Problem == null && c.Ranking.Best != null).Select(c => c.ClassJob).ToList();
         if (usable.Count > 0) replans = 0;
         if (usable.Count == 0)
@@ -557,7 +560,7 @@ internal sealed unsafe class CosmicRun : IActivity
                 if (plan.Settled)
                 {
                     if (++replans > 4) { Finish("Working out the missions took too long; try again in a while (what was worked out is kept).", true); return; }
-                    plugin.CosmicPlanner.Replan();
+                    module.Planner.Replan();
                 }
                 Status = "Working out rotations";
                 Wait(1);
@@ -567,8 +570,8 @@ internal sealed unsafe class CosmicRun : IActivity
             if (CosmicPlanner.ByClass(Settings.Goal) && plan.Focus is { } stuck && plan.Planet is { } there)
             {
                 // The score goal stays on its planet, so that class rests (another class goes on, or the run ends with why).
-                if (Settings.Goal == CosmicGoal.Tools) plugin.CosmicPlanner.Avoid.Add((stuck, there));
-                else plugin.CosmicPlanner.Resting[stuck] = "none of its missions here reaches silver with its gear; it gets another look after another class's mission";
+                if (Settings.Goal == CosmicGoal.Tools) module.Planner.Avoid.Add((stuck, there));
+                else module.Planner.Resting[stuck] = "none of its missions here reaches silver with its gear; it gets another look after another class's mission";
                 Log($"{CosmicPlanner.JobName(stuck)}: none of the missions that bring what it needs on {there.Name()} reaches silver with its gear; "
                     + (Settings.Goal == CosmicGoal.Tools ? "looking elsewhere." : "resting it."), false);
                 Go(Step.Choose, 0.5);
@@ -658,18 +661,18 @@ internal sealed unsafe class CosmicRun : IActivity
         }
 
         var data = Data!;
-        var job = plugin.Plans.Profile?.Job(classJob);
+        var job = core.Plans.Profile?.Job(classJob);
         if (job == null) { Finish($"{CosmicPlanner.JobName(classJob)}'s stats aren't known. Check your character on the Character page.", true); return; }
         var candidates = offered.Distinct().Select(data.Mission).OfType<CosmicMission>().Where(m => (m.IsCraft || m.IsGatherMission) && m.ClassJob == classJob && Allowed(m)).ToList();
-        var consumables = CosmicPlanner.InUse(plugin);
+        var consumables = CosmicPlanner.InUse(core);
         var byClass = CosmicPlanner.ByClass(Settings.Goal);
-        var worth = plugin.CosmicPlanner.Worth(Settings, data, classJob, candidates);
+        var worth = module.Planner.Worth(Settings, data, classJob, candidates);
         Judgement? JudgeOne(CosmicMission m)
-            => m.IsGatherMission ? plugin.CosmicPlanner.JudgeGatherer(m)
-                : m.Is(MissionKind.TwoClass) ? plugin.CosmicPlanner.JudgeTwoClass(m)
-                : plugin.CosmicPlanner.Judge(m, job.Level, job.Stats, job.Manipulation, consumables);
-        var useful = !byClass || worth == null ? candidates : candidates.Where(m => worth(m, Tier.Gold, plugin.CosmicPlanner.Record(m.Id)) > 0).ToList();
-        var ranking = CosmicPicker.Rank(useful, JudgeOne, plugin.CosmicPlanner.Record, worth, anyTier: byClass);
+            => m.IsGatherMission ? module.Planner.JudgeGatherer(m)
+                : m.Is(MissionKind.TwoClass) ? module.Planner.JudgeTwoClass(m)
+                : module.Planner.Judge(m, job.Level, job.Stats, job.Manipulation, consumables);
+        var useful = !byClass || worth == null ? candidates : candidates.Where(m => worth(m, Tier.Gold, module.Planner.Record(m.Id)) > 0).ToList();
+        var ranking = CosmicPicker.Rank(useful, JudgeOne, module.Planner.Record, worth, anyTier: byClass);
         // Nothing on the board brings what the goal needs: the quickest mission it golds brings new ones (no abandoning, so
         // the gold streak holds), a few times; then the class rests and another one goes on.
         filler = false;
@@ -677,12 +680,12 @@ internal sealed unsafe class CosmicRun : IActivity
         {
             if (fillers.GetValueOrDefault(classJob) >= MaxFillers)
             {
-                plugin.CosmicPlanner.Resting[classJob] = "its board has had nothing it needs for a while; it gets another look after another class's mission";
+                module.Planner.Resting[classJob] = "its board has had nothing it needs for a while; it gets another look after another class's mission";
                 Log($"{CosmicPlanner.JobName(classJob)}: the board still has nothing it needs; resting it until another class has done a mission.", false);
                 Go(Step.Choose, 0.5);
                 return;
             }
-            var quick = CosmicPicker.Rank(candidates, JudgeOne, plugin.CosmicPlanner.Record, (_, _, _) => 1);
+            var quick = CosmicPicker.Rank(candidates, JudgeOne, module.Planner.Record, (_, _, _) => 1);
             if (quick.Best != null)
             {
                 ranking = quick;
@@ -711,7 +714,7 @@ internal sealed unsafe class CosmicRun : IActivity
         {
             if (byClass)
             {
-                plugin.CosmicPlanner.Resting[classJob] = "nothing on its board reaches silver with its gear right now; it gets another look after another class's mission";
+                module.Planner.Resting[classJob] = "nothing on its board reaches silver with its gear right now; it gets another look after another class's mission";
                 Log($"{CosmicPlanner.JobName(classJob)}: nothing on the board it reliably reaches silver on with this gear; resting it for now.", false);
                 Go(Step.Choose, 0.5);
                 return;
@@ -790,7 +793,7 @@ internal sealed unsafe class CosmicRun : IActivity
 
     private void BeginCraft(CosmicMission m)
     {
-        var catalog = plugin.Plans.Catalog!;
+        var catalog = core.Plans.Catalog!;
         var crafts = CosmicPicker.Crafts(m);
         var jobs = new List<CraftJob>();
         for (var i = 0; i < m.Steps.Count; i++)
@@ -881,7 +884,7 @@ internal sealed unsafe class CosmicRun : IActivity
     /// </summary>
     private List<CraftJob> OneMore(CosmicMission m)
     {
-        if (m.Final is not { } final || m.Targets.Select(t => t.ItemId).Distinct().Count() > 1 || plugin.Plans.Catalog is not { } catalog) return new List<CraftJob>();
+        if (m.Final is not { } final || m.Targets.Select(t => t.ItemId).Distinct().Count() > 1 || core.Plans.Catalog is not { } catalog) return new List<CraftJob>();
         var single = m with { Targets = new[] { new MissionTarget(final.ItemId, 1) } };
         var crafts = CosmicPicker.Crafts(single);
         var supplies = 0;
@@ -1010,7 +1013,7 @@ internal sealed unsafe class CosmicRun : IActivity
             {
                 if (!Settings.Records.TryGetValue(m.Id, out var record)) Settings.Records[m.Id] = record = new MissionRecord();
                 record.AddGatherRun(Tier.None, reportedScore, (DateTime.UtcNow - missionStarted).TotalSeconds);
-                plugin.Config.Save();
+                core.Config.Save();
             }
             recordAbandon = false;
             Mission = null;
@@ -1048,14 +1051,14 @@ internal sealed unsafe class CosmicRun : IActivity
     {
         foreach (var m in missions)
         {
-            var input = m.Goal.Estimable() ? plugin.CosmicPlanner.EstimateInput(m) : null;
+            var input = m.Goal.Estimable() ? module.Planner.EstimateInput(m) : null;
             var estimate = input != null ? MissionScore.Estimate(input) : null;
-            var record = plugin.CosmicPlanner.Record(m.Id);
+            var record = module.Planner.Record(m.Id);
             DebugLog.Write("cosmic", $"gatherer {m.Id} {m.Label} {m.Goal}: gold {m.Gold}, silver {m.Silver}, bronze {m.Bronze}"
                                      + (estimate != null ? $", estimate {estimate.Score:0} in {estimate.Visits} visits ({estimate.Seconds:0} s; GP {input!.MaxGp}, boon {input.BoonChance}%, attempts {input.Attempts}, "
                                                            + $"hop {input.TravelSeconds:0.0} s, learned [{string.Join(",", input.Learned.Keys)}], first visit {estimate.FirstVisit.Points:0} points)" : "")
                                      + (record is { Recent.Count: > 0 } r ? $", runs [{string.Join(",", r.Recent.Select(x => $"{x.Tier}:{x.Score}"))}]" : ", untried")
-                                     + $" -> {plugin.CosmicPlanner.JudgeGatherer(m).Tier} ({plugin.CosmicPlanner.JudgeGatherer(m).Reason})");
+                                     + $" -> {module.Planner.JudgeGatherer(m).Tier} ({module.Planner.JudgeGatherer(m).Reason})");
         }
     }
 
@@ -1074,7 +1077,7 @@ internal sealed unsafe class CosmicRun : IActivity
             DebugLog.Write("cosmic", $"GP before the mission: {p.CurrentGp} of {p.MaxGp} after {waited:0} s");
             return true;
         }
-        if (plugin.Config.Run.UseCordials && !Services.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.Mounted]
+        if (core.Config.Run.UseCordials && !Services.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.Mounted]
             && Core.Logic.Gathering.GpBudget.Pick(Cordials.Ready(), (int)p.CurrentGp, (int)p.MaxGp, (int)p.MaxGp) is { } cordial && Cordials.Drink(cordial))
         {
             Log($"Drank a {Cordials.Name(cordial)} (+{cordial.Gp} GP) before the mission.", false);
@@ -1124,12 +1127,12 @@ internal sealed unsafe class CosmicRun : IActivity
             if (tier == Tier.Gold) Golds++;
             var note = tier < expected ? $" (expected {expected.ToString().ToLowerInvariant()}; noted for next time)" : "";
             Log($"{tier}: {m.Label}{(m.IsGatherMission ? $" (score {reportedScore:N0})" : "")}, +{Math.Max(0, gained):N0} Cosmocredits{research}{(scoreGained is > 0 ? $", +{scoreGained:N0} class score" : "")} in {seconds / 60:0.0} min{note}.", tier < expected);
-            plugin.Config.Save();
+            core.Config.Save();
             emptyBoards.Clear();
             // Another class did a mission: the ones resting get another look, with their boards' fillers counted afresh.
-            foreach (var c in plugin.CosmicPlanner.Resting.Keys.Where(c => c != m.ClassJob).ToList())
+            foreach (var c in module.Planner.Resting.Keys.Where(c => c != m.ClassJob).ToList())
             {
-                plugin.CosmicPlanner.Resting.Remove(c);
+                module.Planner.Resting.Remove(c);
                 fillers[c] = 0;
             }
             measureAt = default;
@@ -1243,7 +1246,7 @@ internal sealed unsafe class CosmicRun : IActivity
             {
                 // Drone Modules: Kaede, on their own planet, for its dronebits.
                 if (item.Planet is not { } droneplanet || CosmicData.DroneTrader(droneplanet) is not { } kaede) continue;
-                var currencyName = plugin.Plans.Catalog?.ItemNamePlural(item.Currency) ?? "dronebits";
+                var currencyName = core.Plans.Catalog?.ItemNamePlural(item.Currency) ?? "dronebits";
                 offer = new ExchangeOffer(item.ItemId, kaede.Id, "Kaede", kaede.Territory, new Vector2(kaede.Position.X, kaede.Position.Z),
                     item.Currency, currencyName, item.Cost, item.ShopId, 0, 0, 0, new[] { DroneMenuText, "drone modules" });
             }
@@ -1282,7 +1285,7 @@ internal sealed unsafe class CosmicRun : IActivity
                     if (wish.Count <= 0) Settings.Shopping.Remove(wish);
                 }
         buying = null;
-        plugin.Config.Save();
+        core.Config.Save();
         if (Settings.Goal == CosmicGoal.ShoppingList && Settings.Shopping.Count == 0) { FinishAfterFortunes("Bought everything on the shopping list."); return; }
         Go(Step.Choose, 1);
     }
@@ -1416,7 +1419,7 @@ internal sealed unsafe class CosmicRun : IActivity
             var target = Math.Clamp(Settings.ToolTarget, 0, CosmicTools.FinalStage);
             foreach (var c in Settings.Classes.Where(c => c is >= 8 and <= 18).Distinct().OrderByDescending(Settings.Weight))
             {
-                if (plugin.CosmicPlanner.Barred.ContainsKey(c) || CosmicResearch.Tool(c) is not { } tool || tool.Held >= target || !CosmicTools.Ready(tool, table)) continue;
+                if (module.Planner.Barred.ContainsKey(c) || CosmicResearch.Tool(c) is not { } tool || tool.Held >= target || !CosmicTools.Ready(tool, table)) continue;
                 var name = CosmicPlanner.JobName(c);
                 if (!Settings.UpgradeTools)
                 {
@@ -1437,7 +1440,7 @@ internal sealed unsafe class CosmicRun : IActivity
             }
         }
 
-        var plan = plugin.CosmicPlanner.Plan(fresh: true);
+        var plan = module.Planner.Plan(fresh: true);
         if (plan.AllDone)
         {
             FinishAfterFortunes(Settings.Goal == CosmicGoal.Tools
@@ -1471,14 +1474,14 @@ internal sealed unsafe class CosmicRun : IActivity
         if (upgrade.Failure is { } why)
         {
             var name = CosmicPlanner.JobName(upgrade.ClassJob);
-            plugin.CosmicPlanner.Barred[upgrade.ClassJob] = "its tool upgrade didn't go through this run: " + why.TrimEnd('.');
+            module.Planner.Barred[upgrade.ClassJob] = "its tool upgrade didn't go through this run: " + why.TrimEnd('.');
             Log($"{name}'s tool upgrade didn't go through: {why} {name} is left out for the rest of this run.", true);
             Go(Step.Choose, 1);
             return;
         }
         // The new tool changes the class's stats: read the character again before the missions are judged.
-        plugin.Plans.CheckCharacter();
-        plugin.CosmicPlanner.Replan();
+        core.Plans.CheckCharacter();
+        module.Planner.Replan();
         Go(Step.Choose, 1);
     }
 

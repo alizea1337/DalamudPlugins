@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Provenance.Core;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Crafting;
 using Provenance.Modules.Cosmic.Game;
@@ -48,7 +49,7 @@ internal sealed class CosmicPlanner
     private const int JudgeFirst = 8;
     private const int JudgeMost = 24;
 
-    private readonly Plugin plugin;
+    private readonly CoreContext core;
     private CosmicPlan? last;
     /// <summary>What the kept ranking was worked out for (planet, crafters, their levels and stats, food), when it started, and the ranking itself.</summary>
     private string? frozenKey;
@@ -72,7 +73,7 @@ internal sealed class CosmicPlanner
     private DateTime builtAt;
     private readonly Dictionary<uint, int> judgeLimit = new();
 
-    public CosmicPlanner(Plugin plugin) => this.plugin = plugin;
+    public CosmicPlanner(CoreContext core) => this.core = core;
 
     /// <summary>
     /// Classes the run rests for a while, with why: their board offered nothing the goal needs a few times running, or
@@ -123,8 +124,8 @@ internal sealed class CosmicPlanner
     private CosmicPlan Build(bool withHints)
     {
         counts.Clear();
-        var s = plugin.Config.Cosmic;
-        var catalog = plugin.Plans.Catalog;
+        var s = core.Config.Cosmic;
+        var catalog = core.Plans.Catalog;
         var planet = TargetPlanet(s);
         var ranksKnown = Game.Cosmic.Loaded;
         if (catalog == null) return new CosmicPlan(planet, Array.Empty<CosmicClassPlan>(), 0, null, 0, "Reading the game data…", ranksKnown);
@@ -207,7 +208,7 @@ internal sealed class CosmicPlanner
     /// <summary>Everything the ranking depends on: planet, crafters, their levels and stats, the food in use, and for the tool goal the class's research.</summary>
     private string Key(CosmicSettings s, Planet planet, uint? focus)
     {
-        var profile = plugin.Plans.Profile;
+        var profile = core.Plans.Profile;
         var jobs = string.Join(";", s.Classes.OrderBy(c => c).Select(c => profile?.Job(c) is { } j ? $"{c}:{j.Level}:{string.Join(",", j.Stats)}" : c.ToString()));
         var goal = "";
         if (focus is { } f)
@@ -215,7 +216,7 @@ internal sealed class CosmicPlanner
             var research = s.Goal == CosmicGoal.Tools && CosmicResearch.Tool(f) is { } t ? $"{t.Held}:{string.Join(",", t.Current)}:{s.ToolTarget}" : "";
             goal = $"{s.Goal}:{f}:{research}";
         }
-        return $"{planet}|{jobs}|{InUse(plugin)}|{s.Extras}|{s.NoExMissions}|{Game.Cosmic.Loaded}|{s.Records.Values.Sum(r => r.Total + r.GoldMisses)}|{goal}|{Game.Cosmic.GoldStreak}|{s.BoonSeen.Values.Sum()}|{s.GatherAttempts.Values.Sum()}";
+        return $"{planet}|{jobs}|{InUse(core)}|{s.Extras}|{s.NoExMissions}|{Game.Cosmic.Loaded}|{s.Records.Values.Sum(r => r.Total + r.GoldMisses)}|{goal}|{Game.Cosmic.GoldStreak}|{s.BoonSeen.Values.Sum()}|{s.GatherAttempts.Values.Sum()}";
     }
 
     /// <summary>
@@ -307,7 +308,7 @@ internal sealed class CosmicPlanner
         if (data.Tools is null) return "the cosmic tools couldn't be read from the game data";
         if (CosmicResearch.Tool(classJob) is not { } tool) return "its tool isn't known yet";
         var table = data.Tools;
-        var level = plugin.Plans.Profile?.Job(classJob)?.Level ?? 0;
+        var level = core.Plans.Profile?.Job(classJob)?.Level ?? 0;
         var value = new Dictionary<Planet, double>();
         var avoided = false;
         foreach (var p in open)
@@ -349,7 +350,7 @@ internal sealed class CosmicPlanner
         Func<CosmicMission, Tier, MissionRecord?, double>? worth = null)
     {
         var name = JobName(classJob);
-        var job = plugin.Plans.Profile?.Job(classJob);
+        var job = core.Plans.Profile?.Job(classJob);
         var empty = new MissionRanking(Array.Empty<MissionChoice>(), Array.Empty<SkippedMission>(), false);
         if (GameState.BestGearset(classJob) < 0) return new CosmicClassPlan(classJob, 0, empty, $"No gearset saved for {name}. Save one, then check your character on the Character page.", null);
         if (job is not { Level: > 0 } || job.Stats.Length < 3 || job.Stats[0] <= 0)
@@ -359,14 +360,14 @@ internal sealed class CosmicPlanner
         var candidates = Candidates(data, planet, classJob, job.Level, ranksKnown, out var closed);
         var byClass = worth != null;
         // The Cosmocredits goals: credits with the gold count in mind.
-        worth ??= Worth(plugin.Config.Cosmic, data, classJob, candidates);
+        worth ??= Worth(core.Config.Cosmic, data, classJob, candidates);
         // For the tool and score goals: the missions that bring the most first, and only those that bring anything.
         if (byClass && worth is { } brings)
             candidates = candidates.Select(m => (Mission: m, Value: brings(m, Tier.Gold, Record(m.Id)))).Where(x => x.Value > 0)
                 .OrderByDescending(x => x.Value).ThenByDescending(x => x.Mission.Rank).Select(x => x.Mission).ToList();
         var limit = judgeLimit.GetValueOrDefault(classJob, JudgeFirst);
         var judged = candidates.Take(limit).ToList();
-        var consumables = InUse(plugin);
+        var consumables = InUse(core);
         var ranking = CosmicPicker.Rank(judged, m => Judge(m, job.Level, job.Stats, job.Manipulation, consumables), Record, worth, anyTier: byClass);
         var solving = ranking.Skipped.Any(x => x.Reason == StillWorking);
         // Nothing worth taking among the best-paying ones, and every one of them settled: look further down (to a point).
@@ -401,7 +402,7 @@ internal sealed class CosmicPlanner
     private CosmicClassPlan PlanGatherer(CosmicData data, Planet planet, uint classJob, bool ranksKnown, Func<CosmicMission, Tier, MissionRecord?, double>? worth)
     {
         var name = JobName(classJob);
-        var job = plugin.Plans.Profile?.Job(classJob);
+        var job = core.Plans.Profile?.Job(classJob);
         var empty = new MissionRanking(Array.Empty<MissionChoice>(), Array.Empty<SkippedMission>(), false);
         if (GameState.BestGearset(classJob) < 0) return new CosmicClassPlan(classJob, 0, empty, $"No gearset saved for {name}. Save one, then check your character on the Character page.", null);
         if (job is not { Level: > 0 } || job.Stats.Length < 3 || job.Stats[2] <= 0)
@@ -410,7 +411,7 @@ internal sealed class CosmicPlanner
 
         var candidates = Candidates(data, planet, classJob, job.Level, ranksKnown, out var closed);
         var byClass = worth != null;
-        worth ??= Worth(plugin.Config.Cosmic, data, classJob, candidates);
+        worth ??= Worth(core.Config.Cosmic, data, classJob, candidates);
         if (byClass && worth is { } brings)
             candidates = candidates.Where(m => brings(m, Tier.Gold, Record(m.Id)) > 0).ToList();
         var twoClass = byClass ? new List<CosmicMission>() : TwoClassCandidates(data, planet, classJob, job.Level, ranksKnown, closed, out _);
@@ -441,7 +442,7 @@ internal sealed class CosmicPlanner
 
     public ScoreEstimateInput? EstimateInput(CosmicMission m)
     {
-        var job = plugin.Plans.Profile?.Job(m.ClassJob);
+        var job = core.Plans.Profile?.Job(m.ClassJob);
         if (job is not { Level: > 0 } || job.Stats.Length < 3) return null;
         int maxGp = job.Stats[2], perception = job.Stats[1];
         if (GameState.CurrentJob == m.ClassJob && Services.Objects.LocalPlayer is { } p)
@@ -450,9 +451,9 @@ internal sealed class CosmicPlanner
             perception = GameState.LiveStats(Core.Logic.Character.Discipline.Land)[1];
         }
         if (maxGp <= 0) return null;
-        var s = plugin.Config.Cosmic;
+        var s = core.Config.Cosmic;
         var boon = s.BoonSeen.TryGetValue(m.Id, out var seen) ? seen
-            : Core.Workers.Gathering.GatherActions.BaseBoonChance(perception, plugin.Plans.Catalog?.Gather.BaseStats(StellarGathering.GatheringItemLevel(m.Rank)).Perception ?? 0);
+            : Core.Workers.Gathering.GatherActions.BaseBoonChance(perception, core.Plans.Catalog?.Gather.BaseStats(StellarGathering.GatheringItemLevel(m.Rank)).Perception ?? 0);
         return new ScoreEstimateInput
         {
             Goal = m.Goal,
@@ -500,9 +501,9 @@ internal sealed class CosmicPlanner
     private CosmicClassPlan PlanTwoClass(CosmicData data, Planet planet, uint classJob, bool ranksKnown)
     {
         var name = JobName(classJob);
-        var s = plugin.Config.Cosmic;
+        var s = core.Config.Cosmic;
         var empty = new MissionRanking(Array.Empty<MissionChoice>(), Array.Empty<SkippedMission>(), false);
-        var job = plugin.Plans.Profile?.Job(classJob);
+        var job = core.Plans.Profile?.Job(classJob);
         if (GameState.BestGearset(classJob) < 0) return new CosmicClassPlan(classJob, 0, empty, $"No gearset saved for {name}. Save one, then check your character on the Character page.", null);
         if (!s.Has(CosmicExtra.TwoClassMissions))
             return new CosmicClassPlan(classJob, job?.Level ?? 0, empty, $"{name} takes two-class missions for now: turn on \"Two-class missions\" under Extras. Its own missions come in a later version.", null);
@@ -527,10 +528,10 @@ internal sealed class CosmicPlanner
     {
         why = null;
         var name = JobName(classJob);
-        var s = plugin.Config.Cosmic;
+        var s = core.Config.Cosmic;
         var open = new List<CosmicMission>();
         if (!s.Has(CosmicExtra.TwoClassMissions) || planet != Planet.SinusArdorum) return open;
-        var gather = plugin.Plans.Catalog?.Gather;
+        var gather = core.Plans.Catalog?.Gather;
         var all = data.For(planet, classJob).Where(m => m.Kinds == MissionKind.TwoClass && m.ClassJob == classJob && m.IsCraft
             && (classJob == 18
                 ? gather?.Fish(m.Steps[0].IngredientId)?.Spots.Any(id => gather.Spot(id) is { Stands.Count: > 0 }) == true
@@ -561,10 +562,10 @@ internal sealed class CosmicPlanner
     /// <summary>A two-class mission judged by its crafter's rotation; its length counts the gathering rounds too.</summary>
     public Judgement? JudgeTwoClass(CosmicMission m)
     {
-        var partner = plugin.Plans.Profile?.Job(m.SecondClassJob);
+        var partner = core.Plans.Profile?.Job(m.SecondClassJob);
         if (partner is not { Level: > 0 } || partner.Stats.Length < 3 || partner.Stats[0] <= 0)
             return new Judgement(Tier.None, Basis.Estimated, $"{JobName(m.SecondClassJob)}'s stats aren't known; check your character on the Character page", 0);
-        var j = Judge(m, partner.Level, partner.Stats, partner.Manipulation, InUse(plugin));
+        var j = Judge(m, partner.Level, partner.Stats, partner.Manipulation, InUse(core));
         if (j == null || j.Tier == Tier.None) return j;
         var amount = m.Steps.Count > 0 ? m.Steps[0].IngredientAmount : 1;
         var gather = m.ClassJob == 18 ? amount * 60.0 : 90.0;
@@ -588,7 +589,7 @@ internal sealed class CosmicPlanner
         {
             // Basic missions only: a crafter's, or a miner's or botanist's own of a kind the loop does.
             if (!(m.IsCraft || m.IsGatherMission) || m.ClassJob != classJob || m.Kinds != MissionKind.None) continue;
-            if (plugin.Config.Cosmic.NoExMissions && m.Rank > MissionRank.A)
+            if (core.Config.Cosmic.NoExMissions && m.Rank > MissionRank.A)
             {
                 if (!closed.Any(c => c.Mission.Rank == m.Rank)) closed.Add(new SkippedMission(m, ExLeftOut));
                 continue;
@@ -616,7 +617,7 @@ internal sealed class CosmicPlanner
         return n;
     }
 
-    public MissionRecord? Record(uint mission) => plugin.Config.Cosmic.Records.GetValueOrDefault(mission);
+    public MissionRecord? Record(uint mission) => core.Config.Cosmic.Records.GetValueOrDefault(mission);
 
     /// <summary>Why an EX or EX+ mission isn't taken while they're left out.</summary>
     public const string ExLeftOut = "EX and EX+ missions are left out (Cosmic Exploration page)";
@@ -628,10 +629,10 @@ internal sealed class CosmicPlanner
     /// The crafting food and medicine the loop uses, when the plan's suggestion was taken and some are still in the
     /// bags; null otherwise (and once they run out, so the lower missions are judged again).
     /// </summary>
-    public static (uint Food, bool FoodHq, uint Potion, bool PotionHq)? InUse(Plugin plugin)
+    public static (uint Food, bool FoodHq, uint Potion, bool PotionHq)? InUse(CoreContext core)
     {
-        if (!plugin.Config.Cosmic.EatsConsumables) return null;
-        var (food, medicine) = plugin.Config.Consumables.For(Core.Logic.Character.Discipline.Hand);
+        if (!core.Config.Cosmic.EatsConsumables) return null;
+        var (food, medicine) = core.Config.Consumables.For(Core.Logic.Character.Discipline.Hand);
         var f = food.ItemId != 0 && GameState.BagCount(food.ItemId) > 0 ? food.ItemId : 0;
         var p = medicine.ItemId != 0 && GameState.BagCount(medicine.ItemId) > 0 ? medicine.ItemId : 0;
         if (f == 0 && p == 0) return null;
@@ -656,7 +657,7 @@ internal sealed class CosmicPlanner
             // The mission lends Stellar Steady Hand for all its crafts together: with more than one craft, the last ones
             // may have none left, so they're judged without it (reliably, as always).
             else if (request.SteadyHand > 0 && CosmicPicker.Crafts(m).Sum() > 1) request = request with { SteadyHand = 0 };
-            var task = plugin.Raphael.Solve(request);
+            var task = core.Raphael.Solve(request);
             if (!task.IsCompleted) return null;
             if (!task.IsCompletedSuccessfully)
                 return new Judgement(Tier.None, Basis.Estimated, "Can't be finished with this gear: " + (task.Exception?.GetBaseException().Message ?? "no rotation"), 0);
@@ -689,14 +690,14 @@ internal sealed class CosmicPlanner
     {
         hints.Remove(plan.ClassJob);
         if (s.UseConsumables || plan.Ranking.Best is not { } without || plan.Problem != null) return;
-        var (food, medicine) = plugin.Config.Consumables.For(Core.Logic.Character.Discipline.Hand);
+        var (food, medicine) = core.Config.Consumables.For(Core.Logic.Character.Discipline.Hand);
         var foodId = food.ItemId != 0 && GameState.BagCount(food.ItemId) > 0 ? food.ItemId : 0;
         var potionId = medicine.ItemId != 0 && GameState.BagCount(medicine.ItemId) > 0 ? medicine.ItemId : 0;
         if (foodId == 0 && potionId == 0) return;
         var foodHq = food.Hq && GameState.BagCount(food.ItemId, true) > 0;
         var potionHq = medicine.Hq && GameState.BagCount(medicine.ItemId, true) > 0;
-        var job = plugin.Plans.Profile?.Job(plan.ClassJob);
-        if (job == null || plugin.Plans.Catalog is not { } catalog || TargetPlanet(s) is not { } planet) return;
+        var job = core.Plans.Profile?.Job(plan.ClassJob);
+        if (job == null || core.Plans.Catalog is not { } catalog || TargetPlanet(s) is not { } planet) return;
         var candidates = Candidates(catalog.Cosmic(), planet, plan.ClassJob, job.Level, Game.Cosmic.Loaded, out _)
             .Take(judgeLimit.GetValueOrDefault(plan.ClassJob, JudgeFirst)).ToList();
         var with = CosmicPicker.Rank(candidates, m => Judge(m, job.Level, job.Stats, job.Manipulation, (foodId, foodHq, potionId, potionHq)), Record).Best;
@@ -714,7 +715,7 @@ internal sealed class CosmicPlanner
     private readonly Dictionary<uint, ConsumableHint> hints = new();
 
     /// <summary>The food and medicine suggestion for a class, from the last plan.</summary>
-    public ConsumableHint? Hint(uint classJob) => plugin.Config.Cosmic.UseConsumables ? null : hints.GetValueOrDefault(classJob);
+    public ConsumableHint? Hint(uint classJob) => core.Config.Cosmic.UseConsumables ? null : hints.GetValueOrDefault(classJob);
 
     public static string JobName(uint classJob)
     {

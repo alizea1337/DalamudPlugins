@@ -5,6 +5,7 @@ using System.Linq;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
+using Provenance.Core;
 using Provenance.Core.Game;
 using Provenance.Core.UI;
 using Provenance.Core.UI.Pages;
@@ -23,14 +24,14 @@ internal sealed class CosmicPage : Page
 {
     private string? startProblem;
 
-    private readonly Plugin Plugin;
+    private readonly CosmicModule module;
 
-    public CosmicPage(Plugin plugin) : base(plugin.Context) => Plugin = plugin;
+    public CosmicPage(CoreContext core, CosmicModule module) : base(core) => this.module = module;
 
     public override string Title => "Cosmic Exploration";
     public override FontAwesomeIcon Icon => FontAwesomeIcon.Rocket;
 
-    private Run.CosmicRun Loop => Plugin.CosmicLoop;
+    private Run.CosmicRun Loop => module.Loop;
     private CosmicSettings S => Config.Cosmic;
 
     public override (string Text, Vector4 Color)? Status
@@ -49,7 +50,7 @@ internal sealed class CosmicPage : Page
                 foreach (var a in CosmicRunActions(Loop)) yield return a;
                 yield break;
             }
-            yield return new FooterAction("See the plan", Ui.Kind.Secondary, FontAwesomeIcon.ListUl, Plugin.Context.ShowPlan,
+            yield return new FooterAction("See the plan", Ui.Kind.Secondary, FontAwesomeIcon.ListUl, Context.ShowPlan,
                 Tooltip: "Which mission each class would take, what it pays an hour, and how long the goal takes.");
             yield return new FooterAction("Start", Ui.Kind.Primary, FontAwesomeIcon.Play, () => startProblem = Loop.Start());
         }
@@ -78,7 +79,7 @@ internal sealed class CosmicPage : Page
         Ui.Heading("Cosmic Exploration", "Stellar missions on the planets. The loop takes the mission that brings the goal the most among those each ticked "
                                          + "class reliably golds with its gear (silver when none does), crafts or gathers it and reports it, until the goal is met.");
         ImGui.Dummy(new Vector2(0, 2 * s));
-        OtherPluginsNotice.Draw(Plugin.Context, w);
+        OtherPluginsNotice.Draw(Context, w);
         if (startProblem != null && !Loop.Active)
         {
             Ui.Icon(FontAwesomeIcon.ExclamationTriangle, Palette.Warn, small: true);
@@ -366,7 +367,7 @@ internal sealed class CosmicPage : Page
         var s = Ui.S;
         var tools = S.Goal == CosmicGoal.Tools;
         var table = Plans.Catalog?.Cosmic().Tools;
-        var plan = Plugin.CosmicPlanner.Plan();
+        var plan = module.Planner.Plan();
         var order = plan.Order;
         var focus = plan.Focus;
         Ui.BeginCard(width: w);

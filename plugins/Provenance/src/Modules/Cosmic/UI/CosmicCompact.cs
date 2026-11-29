@@ -16,19 +16,24 @@ namespace Provenance.Modules.Cosmic.UI;
 /// </summary>
 internal sealed class CosmicCompact : ICompactView
 {
-    private readonly Plugin plugin;
+    private readonly CoreContext core;
+    private readonly CosmicModule module;
 
-    public CosmicCompact(Plugin plugin) => this.plugin = plugin;
+    public CosmicCompact(CoreContext core, CosmicModule module)
+    {
+        this.core = core;
+        this.module = module;
+    }
 
-    public CompactClaim Claim => new(plugin.CosmicLoop.Active, Holds: false, LastLoop: null,
-        SetUp: plugin.Config.Order.IsEmpty && plugin.Config.Cosmic.Classes.Any(c => c is >= 8 and <= 15));
+    public CompactClaim Claim => new(module.Loop.Active, Holds: false, LastLoop: null,
+        SetUp: core.Config.Order.IsEmpty && core.Config.Cosmic.Classes.Any(c => c is >= 8 and <= 15));
 
     public CompactState State
     {
         get
         {
-            var loop = plugin.CosmicLoop;
-            var s = plugin.Config.Cosmic;
+            var loop = module.Loop;
+            var s = core.Config.Cosmic;
             var credits = Game.Cosmic.Credits;
             float? fraction = s.Goal == CosmicGoal.Cosmocredits && s.CreditsTarget > 0 ? Math.Clamp((float)credits / s.CreditsTarget, 0f, 1f) : null;
             var goal = s.Goal == CosmicGoal.Cosmocredits ? $"{credits:N0} of {s.CreditsTarget:N0} Cosmocredits" : $"{credits:N0} Cosmocredits";
@@ -44,7 +49,7 @@ internal sealed class CosmicCompact : ICompactView
     {
         get
         {
-            var loop = plugin.CosmicLoop;
+            var loop = module.Loop;
             if (loop.Active) return CosmicPage.CosmicRunActions(loop).ToList();
             return new List<FooterAction>
             {

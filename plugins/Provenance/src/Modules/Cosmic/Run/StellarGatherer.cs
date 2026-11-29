@@ -7,6 +7,7 @@ using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.ClientState.Objects.Types;
 using FFXIVClientStructs.FFXIV.Client.Game;
+using Provenance.Core;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Catalog;
@@ -44,7 +45,7 @@ internal sealed unsafe class StellarGatherer
     /// <summary>Aim for collectables whose window shows no tiers.</summary>
     private const int CollectableFallbackAim = 1000;
 
-    private readonly Plugin plugin;
+    private readonly CoreContext core;
     private readonly Action<string, bool> log;
     private readonly Travel travel = new();
 
@@ -101,9 +102,9 @@ internal sealed unsafe class StellarGatherer
     private Result pending;
     private string pendingReason = "";
 
-    public StellarGatherer(Plugin plugin, Action<string, bool> log)
+    public StellarGatherer(CoreContext core, Action<string, bool> log)
     {
-        this.plugin = plugin;
+        this.core = core;
         this.log = log;
     }
 
@@ -115,8 +116,8 @@ internal sealed unsafe class StellarGatherer
     public bool Finished => step == Step.Done;
     public int Visits => visits;
 
-    private CosmicSettings Settings => plugin.Config.Cosmic;
-    private GameCatalog? Catalog => plugin.Plans.Catalog;
+    private CosmicSettings Settings => core.Config.Cosmic;
+    private GameCatalog? Catalog => core.Plans.Catalog;
 
     /// <param name="taken">When the mission was taken, or (<paramref name="exact"/> false) when the run took it up, already under way.</param>
     public void Begin(CosmicMission m, DateTime taken, bool exact)
@@ -372,7 +373,7 @@ internal sealed unsafe class StellarGatherer
         }
         if (!added) return false;
         catalog.Gather.SaveLearned();
-        plugin.Config.Save();
+        core.Config.Save();
         // The new points join the route, the ones done so far stay done.
         var done = Enumerable.Range(0, tour.Count).Where(tour.IsDone).ToList();
         tour = new MissionRoute(points.Select(p => p.Position).ToList());
@@ -470,7 +471,7 @@ internal sealed unsafe class StellarGatherer
     private bool TopUpGp()
     {
         cordialTried = true;
-        if (!plugin.Config.Run.UseCordials || !(mission.Goal.Estimable() || mission.Goal.HasCollectables()) || Services.Objects.LocalPlayer is not { } p) return false;
+        if (!core.Config.Run.UseCordials || !(mission.Goal.Estimable() || mission.Goal.HasCollectables()) || Services.Objects.LocalPlayer is not { } p) return false;
         if (GpBudget.Pick(Cordials.Ready(), (int)p.CurrentGp, (int)p.MaxGp, (int)p.MaxGp) is not { } cordial || !Cordials.Drink(cordial)) return false;
         log($"Drank a {Cordials.Name(cordial)} (+{cordial.Gp} GP) before the gathering point.", false);
         Wait(1.5);
@@ -589,7 +590,7 @@ internal sealed unsafe class StellarGatherer
         if (lastIntegrity == 0 && window.MaxIntegrity > 0 && Settings.GatherAttempts.GetValueOrDefault(mission.ClassJob) != window.MaxIntegrity)
         {
             Settings.GatherAttempts[mission.ClassJob] = window.MaxIntegrity;
-            plugin.Config.Save();
+            core.Config.Save();
         }
         lastIntegrity = integrity;
         if (integrity <= 0) { Wait(0.2); return; }
@@ -625,7 +626,7 @@ internal sealed unsafe class StellarGatherer
         if (!mission.Goal.ScoresBoons() || slot.BoonChance <= 0 || Active(GatherAction.Gift1) || Active(GatherAction.Gift2)) return;
         if (Settings.BoonSeen.GetValueOrDefault(mission.Id) == slot.BoonChance) return;
         Settings.BoonSeen[mission.Id] = slot.BoonChance;
-        plugin.Config.Save();
+        core.Config.Save();
     }
 
     /// <summary>A Gift's buff is on, or was given a moment ago (its status can take a moment to show).</summary>

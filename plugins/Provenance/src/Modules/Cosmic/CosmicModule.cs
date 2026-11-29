@@ -1,6 +1,5 @@
 using Provenance.Core;
 using Provenance.Core.Data;
-using Provenance.Core.Game.Fishing;
 using Provenance.Core.Logic.Diagnostics;
 using Provenance.Core.Logic.Run;
 using Provenance.Modules.Cosmic.Data;
@@ -9,16 +8,23 @@ using Provenance.Modules.Cosmic.UI;
 
 namespace Provenance.Modules.Cosmic;
 
-/// <summary>Cosmic Exploration as a module: it owns the plan and the mission loop and plugs them into the core.</summary>
+/// <summary>
+/// Cosmic Exploration as a module: it owns the plan, the mission loop and the page, and plugs them into the core.
+/// The module's own classes get the core object and this one, for their siblings.
+/// </summary>
 internal sealed class CosmicModule : IModule
 {
-    public CosmicModule(Plugin plugin, Angler angler)
+    private readonly CoreContext core;
+    private CosmicPage? page;
+
+    public CosmicModule(CoreContext core)
     {
-        Planner = new CosmicPlanner(plugin);
-        Loop = new CosmicRun(plugin, angler);
-        ReportSection = new CosmicReport(plugin);
-        CompactView = new CosmicCompact(plugin);
-        PlanSection = new CosmicPlanSection(plugin);
+        this.core = core;
+        Planner = new CosmicPlanner(core);
+        Loop = new CosmicRun(core, this, core.Angler);
+        ReportSection = new CosmicReport(core, this);
+        CompactView = new CosmicCompact(core, this);
+        PlanSection = new CosmicPlanSection(core, this);
     }
 
     /// <summary>The Cosmic Exploration plan: per ticked crafter, the missions it reliably golds.</summary>
@@ -26,6 +32,9 @@ internal sealed class CosmicModule : IModule
 
     /// <summary>The Cosmic Exploration mission loop.</summary>
     public CosmicRun Loop { get; }
+
+    /// <summary>The Cosmic Exploration page, made when it is first asked for: <c>Plugin.cs</c> does, where it lists the window's pages.</summary>
+    public CosmicPage Page => page ??= new CosmicPage(core, this);
 
     /// <summary>
     /// Cosmic Exploration's game data, read along with the catalogue (asked of a catalogue as <c>catalog.Cosmic()</c>).

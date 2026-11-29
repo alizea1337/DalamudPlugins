@@ -20,30 +20,35 @@ namespace Provenance.Modules.Cosmic.UI;
 /// </summary>
 internal sealed class CosmicPlanSection : IPlanLead
 {
-    private readonly Plugin plugin;
+    private readonly CoreContext core;
+    private readonly CosmicModule module;
     private readonly HashSet<uint> openSkipped = new();
 
-    public CosmicPlanSection(Plugin plugin) => this.plugin = plugin;
+    public CosmicPlanSection(CoreContext core, CosmicModule module)
+    {
+        this.core = core;
+        this.module = module;
+    }
 
-    private Configuration Config => plugin.Config;
-    private PlanService Plans => plugin.Plans;
+    private Configuration Config => core.Config;
+    private PlanService Plans => core.Plans;
 
     /// <summary>Shown when crafters, miners or botanists are ticked for Cosmic Exploration and the order is empty, or while the loop runs.</summary>
-    public bool Shows => Config.Cosmic.Classes.Any(c => c is >= 8 and <= 17) && (Config.Order.IsEmpty || plugin.CosmicLoop.Active);
+    public bool Shows => Config.Cosmic.Classes.Any(c => c is >= 8 and <= 17) && (Config.Order.IsEmpty || module.Loop.Active);
 
     /// <summary>Why the loop didn't start from here, shown above the plan.</summary>
     private string? cosmicStartProblem;
 
     /// <summary>To the Cosmic Exploration page, where the loop shows what it does.</summary>
-    private void ShowLoop() => plugin.Main.Select<CosmicPage>();
+    private void ShowLoop() => core.Main.Select<CosmicPage>();
 
     public (string Text, Vector4 Color) Status
     {
         get
         {
-            var loop = plugin.CosmicLoop;
+            var loop = module.Loop;
             if (loop.Active) return ("Cosmic Exploration: " + loop.Status, Palette.Accent);
-            var plan = plugin.CosmicPlanner.Plan();
+            var plan = module.Planner.Plan();
             if (!plan.Settled) return ("Cosmic Exploration: working out the missions", Palette.TextMuted);
             if (plan.AllDone) return ("Cosmic Exploration: every ticked class is at the goal", Palette.Accent);
             return plan.Best is { Ranking.Best: { } } best
@@ -56,7 +61,7 @@ internal sealed class CosmicPlanSection : IPlanLead
     {
         get
         {
-            var loop = plugin.CosmicLoop;
+            var loop = module.Loop;
             if (loop.Active)
             {
                 yield return new FooterAction("Show the loop", Ui.Kind.Ghost, FontAwesomeIcon.Rocket, ShowLoop);
@@ -83,11 +88,11 @@ internal sealed class CosmicPlanSection : IPlanLead
     {
         var s = Ui.S;
         var w = MathF.Min(ImGui.GetContentRegionAvail().X, 760 * s);
-        var plan = plugin.CosmicPlanner.Plan(hints: true);
+        var plan = module.Planner.Plan(hints: true);
         var cs = Config.Cosmic;
         Ui.Heading("Cosmic Exploration", plan.Planet is { } p ? $"On {p.Name()}: {GoalLine(cs)}." : null);
         ImGui.Dummy(new Vector2(0, 2 * s));
-        if (cosmicStartProblem != null && !plugin.CosmicLoop.Active)
+        if (cosmicStartProblem != null && !module.Loop.Active)
         {
             Ui.Icon(FontAwesomeIcon.ExclamationTriangle, Palette.Warn, small: true);
             ImGui.SameLine(0, 8 * s);
@@ -137,7 +142,7 @@ internal sealed class CosmicPlanSection : IPlanLead
         if (!plan.RanksKnown)
             using (Ui.F.Small.Push())
                 Ui.Wrapped("Which mission classes you've opened is read once you're on a planet; until then it goes by level.", Palette.TextFaint);
-        var workedOut = plugin.CosmicPlanner.WorkedOutAt;
+        var workedOut = module.Planner.WorkedOutAt;
         if (workedOut != default)
         {
             using (Ui.F.Small.Push()) Ui.Text($"Worked out at {workedOut:HH:mm}.", Palette.TextFaint);
@@ -147,8 +152,8 @@ internal sealed class CosmicPlanSection : IPlanLead
         if (Ui.LinkButton("Work it out again", Palette.TextMuted, FontAwesomeIcon.Redo,
                 "Judges the missions again, with what Provenance has worked out since (the plan otherwise stays as it is until the planet, crafters, gear or food change).",
                 "##replan"))
-            plugin.CosmicPlanner.Replan();
-        if (!cs.UseConsumables && cs.EatsConsumables && CosmicPlanner.InUse(plugin) != null)
+            module.Planner.Replan();
+        if (!cs.UseConsumables && cs.EatsConsumables && CosmicPlanner.InUse(core) != null)
         {
             ImGui.Dummy(new Vector2(0, 2 * s));
             Ui.Icon(FontAwesomeIcon.Utensils, Palette.Accent, small: true);
@@ -281,7 +286,7 @@ internal sealed class CosmicPlanSection : IPlanLead
         else
             Ui.Wrapped("No mission it can open reaches silver with this gear.", Palette.Warn);
 
-        if (plugin.CosmicPlanner.Hint(c.ClassJob) is { } hint) DrawHint(hint);
+        if (module.Planner.Hint(c.ClassJob) is { } hint) DrawHint(hint);
 
         // The missions it won't take, with why: folded away.
         var skipped = c.Ranking.Skipped.Where(x => !x.Reason.StartsWith("Still working")).ToList();

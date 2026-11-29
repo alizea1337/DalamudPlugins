@@ -6,6 +6,7 @@ using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.ClientState.Objects.Types;
 using FFXIVClientStructs.FFXIV.Client.Game;
+using Provenance.Core;
 using Provenance.Core.Game;
 using Provenance.Core.Game.Fishing;
 using Provenance.Core.Logic.Fishing;
@@ -26,7 +27,7 @@ internal sealed unsafe class CosmicGatherer
 {
     private enum Step { Idle, ToArea, Prospect, FindNode, ToNode, Open, Gathering, ToStand, Land, Fishing, Settle, Done, Failed }
 
-    private readonly Plugin plugin;
+    private readonly CoreContext core;
     private readonly Action<string, bool> log;
     private readonly Travel travel = new();
     private Step step = Step.Idle;
@@ -52,9 +53,9 @@ internal sealed unsafe class CosmicGatherer
     private bool windingDown;
     private DateTime windDownUntil;
 
-    public CosmicGatherer(Plugin plugin, Action<string, bool> log, Angler angler)
+    public CosmicGatherer(CoreContext core, Action<string, bool> log, Angler angler)
     {
-        this.plugin = plugin;
+        this.core = core;
         this.log = log;
         rod = angler;
     }
@@ -261,7 +262,7 @@ internal sealed unsafe class CosmicGatherer
 
     private void StartFishing()
     {
-        var gather = plugin.Plans.Catalog?.Gather;
+        var gather = core.Plans.Catalog?.Gather;
         var fish = gather?.Fish(item);
         var spot = fish?.Spots.Select(id => gather!.Spot(id)).FirstOrDefault(s => s is { Stands.Count: > 0 });
         if (fish == null || spot == null) { Fail("No recorded place to stand is known for this fish."); return; }
@@ -281,7 +282,7 @@ internal sealed unsafe class CosmicGatherer
             Wait(1.2);
             return;
         }
-        var gather = plugin.Plans.Catalog!.Gather;
+        var gather = core.Plans.Catalog!.Gather;
         var fish = gather.Fish(item)!;
         var spot = fish.Spots.Select(gather.Spot).First(s => s is { Stands.Count: > 0 })!;
         var s = spot.Stands[stand % spot.Stands.Count];
@@ -299,7 +300,7 @@ internal sealed unsafe class CosmicGatherer
 
     private void BeginAngling()
     {
-        var gather = plugin.Plans.Catalog!.Gather;
+        var gather = core.Plans.Catalog!.Gather;
         var fish = gather.Fish(item)!;
         var spot = fish.Spots.Select(gather.Spot).First(s => s is { Stands.Count: > 0 })!;
         var s = spot.Stands[stand % spot.Stands.Count];
@@ -307,7 +308,7 @@ internal sealed unsafe class CosmicGatherer
         angler = rod;
         var bait = mission.Bait != 0 ? mission.Bait : fish.Bait;
         angler.Begin(new AnglerJob(fish, spot, gather.WeatherTable(spot.TerritoryId), bait, gather.Fish, () => wanted - Have,
-            plugin.Config.Fishing.UseBuffs, false) { SpotFish = gather.FishAt(spot.Id), FallbackBait = 0 });
+            core.Config.Fishing.UseBuffs, false) { SpotFish = gather.FishAt(spot.Id), FallbackBait = 0 });
         Status = "Fishing";
     }
 
