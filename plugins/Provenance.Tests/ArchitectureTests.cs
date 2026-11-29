@@ -134,6 +134,9 @@ public class ArchitectureTests
             Directory.GetDirectories(src).Select(Path.GetFileName).OrderBy(n => n, StringComparer.Ordinal).ToArray());
         Assert.Equal(new[] { "Data", "Game", "Logic", "UI", "Workers" },
             Directory.GetDirectories(Path.Combine(src, "Core")).Select(Path.GetFileName).OrderBy(n => n, StringComparer.Ordinal).ToArray());
+        // Directly in Core sits its front door and nothing else: what a module is to the core, and the core as the modules get it.
+        Assert.Equal(new[] { "CoreContext.cs", "Module.cs" },
+            Directory.GetFiles(Path.Combine(src, "Core")).Select(Path.GetFileName).OrderBy(n => n, StringComparer.Ordinal).ToArray());
         foreach (var module in Directory.GetDirectories(Path.Combine(src, "Modules")))
             foreach (var folder in Directory.GetDirectories(module).Select(Path.GetFileName))
                 Assert.True(ModuleFolders.Contains(folder), $"{Path.GetFileName(module)} has a folder {folder}; a module has only {string.Join(", ", ModuleFolders)}.");

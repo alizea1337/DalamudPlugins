@@ -1,6 +1,5 @@
 using System;
 using System.Linq;
-using System.Reflection;
 using Dalamud.Game.Command;
 using Dalamud.Interface;
 using Dalamud.Interface.Windowing;
@@ -24,24 +23,31 @@ public sealed class Plugin : IDalamudPlugin
     private const string Command = "/provenance";
     private const string Alias = "/prov";
 
-    public static string Version { get; } = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "0.0.0";
+    public static string Version => Core.CoreContext.Version;
 
     internal Configuration Config { get; }
     internal PlanService Plans { get; }
     internal Raphael Raphael { get; } = new();
+    /// <summary>What the modules get instead of the plugin: the settings, the plan, the activities, the window.</summary>
+    internal Core.CoreContext Context { get; }
+    // The modules, in the order their activities tick. Only this file knows them by name.
+    internal Modules.Orders.OrdersModule Orders { get; }
+    internal Modules.Cosmic.CosmicModule Cosmic { get; }
+    internal Modules.Deliveries.DeliveriesModule Deliveries { get; }
+    internal Modules.Tribes.TribesModule Tribes { get; }
     /// <summary>The Cosmic Exploration plan: per ticked crafter, the missions it reliably golds.</summary>
-    internal Modules.Cosmic.Data.CosmicPlanner CosmicPlanner { get; }
+    internal Modules.Cosmic.Data.CosmicPlanner CosmicPlanner => Cosmic.Planner;
     /// <summary>The Cosmic Exploration mission loop.</summary>
-    internal Modules.Cosmic.Run.CosmicRun CosmicLoop { get; }
+    internal Modules.Cosmic.Run.CosmicRun CosmicLoop => Cosmic.Loop;
     /// <summary>The custom-delivery run.</summary>
-    internal Modules.Deliveries.Run.DeliveryRun DeliveryLoop { get; }
+    internal Modules.Deliveries.Run.DeliveryRun DeliveryLoop => Deliveries.Loop;
     /// <summary>The week's custom-delivery plan (for the page and the run).</summary>
-    internal Modules.Deliveries.Data.DeliveryPlanning DeliveryPlanning { get; }
+    internal Modules.Deliveries.Data.DeliveryPlanning DeliveryPlanning => Deliveries.Planning;
     /// <summary>The allied society run (Tribes).</summary>
-    internal Modules.Tribes.Run.TribeRun TribeLoop { get; }
+    internal Modules.Tribes.Run.TribeRun TribeLoop => Tribes.Loop;
     /// <summary>The day's allied society plan (for the pages and the run).</summary>
-    internal Modules.Tribes.Data.TribePlanning TribePlanning { get; }
-    internal RunEngine Runs { get; }
+    internal Modules.Tribes.Data.TribePlanning TribePlanning => Tribes.Planning;
+    internal RunEngine Runs => Orders.Runs;
     /// <summary>
     /// The rod-fishing session runner with its fishing hooks: one for the plugin, handed to the order run's fisher and
     /// to the Cosmic loop's fisher missions (only one activity is under way at a time).
@@ -71,18 +77,16 @@ public sealed class Plugin : IDalamudPlugin
 
         Plans = new PlanService(() => Config, Raphael);
         angler = new Core.Game.Fishing.Angler();
-        Runs = new RunEngine(this, angler);
-        CosmicPlanner = new Modules.Cosmic.Data.CosmicPlanner(this);
-        CosmicLoop = new Modules.Cosmic.Run.CosmicRun(this, angler);
-        DeliveryPlanning = new Modules.Deliveries.Data.DeliveryPlanning(this);
-        DeliveryLoop = new Modules.Deliveries.Run.DeliveryRun(this);
-        TribePlanning = new Modules.Tribes.Data.TribePlanning(this);
-        TribeLoop = new Modules.Tribes.Run.TribeRun(this);
+        Context = new Core.CoreContext(Config, Plans, Raphael, Activities, angler);
+        Orders = new Modules.Orders.OrdersModule(this, angler);
+        Cosmic = new Modules.Cosmic.CosmicModule(this, angler);
+        Deliveries = new Modules.Deliveries.DeliveriesModule(this);
+        Tribes = new Modules.Tribes.TribesModule(this);
         // In the order they tick.
-        Activities.Add(Runs);
-        Activities.Add(CosmicLoop);
-        Activities.Add(DeliveryLoop);
-        Activities.Add(TribeLoop);
+        Context.Add(Orders);
+        Context.Add(Cosmic);
+        Context.Add(Deliveries);
+        Context.Add(Tribes);
         // The Run page shows the order run's log between runs too: a note with nothing under way goes there.
         Activities.NotesWhenIdle = Runs;
         // Cutscenes: the game's own skip, triggered only while the delivery run waits out a hand-over or the allied
@@ -119,6 +123,7 @@ public sealed class Plugin : IDalamudPlugin
                 new SecurityPage(this),
             }, FontAwesomeIcon.Cog),
         });
+        Context.Attach(Main);
         windows.AddWindow(Main);
         try { serverBar = new ServerBar(this); }
         catch (Exception e) { Services.Log.Error(e, "Adding the server info bar entry failed"); }

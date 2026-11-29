@@ -1,0 +1,68 @@
+using System.Collections.Generic;
+using System.Reflection;
+using Provenance.Core.Data;
+using Provenance.Core.Game;
+using Provenance.Core.Game.Fishing;
+using Provenance.Core.Logic.Run;
+using Provenance.Core.UI;
+
+namespace Provenance.Core;
+
+/// <summary>
+/// The core as the modules get it, instead of the whole plugin: the settings, the plan, the activities, the crafting
+/// solver, the fishing hooks, the window, and what the modules registered. Nothing in it leads to another module's
+/// own objects: a module only meets the others through the core's connection points (<see cref="IModule"/>).
+/// <c>Plugin.cs</c> makes it, then the modules with it.
+/// </summary>
+internal sealed class CoreContext
+{
+    private readonly List<IModule> modules = new();
+
+    public CoreContext(Configuration config, PlanService plans, Raphael raphael, ActivityHost activities, Angler angler)
+    {
+        Config = config;
+        Plans = plans;
+        Raphael = raphael;
+        Activities = activities;
+        Angler = angler;
+    }
+
+    /// <summary>Provenance's version, as in the window and the bug report: "1.2.3".</summary>
+    public static string Version { get; } = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "0.0.0";
+
+    public Configuration Config { get; }
+    public PlanService Plans { get; }
+    public Raphael Raphael { get; }
+
+    /// <summary>The order run and the loops as one: only one is under way at a time.</summary>
+    public ActivityHost Activities { get; }
+
+    /// <summary>
+    /// The rod-fishing session runner with its fishing hooks: one for the plugin, shared by whichever activity fishes
+    /// (only one is under way at a time).
+    /// </summary>
+    public Angler Angler { get; }
+
+    /// <summary>The window, once <c>Plugin.cs</c> has made it (after the modules): for going to a page, opening and closing.</summary>
+    public MainWindow Main { get; private set; } = null!;
+
+    /// <summary>The modules, in the order their activities tick.</summary>
+    public IReadOnlyList<IModule> Modules => modules;
+
+    /// <summary>Takes a module in: its activity joins the others (they tick in the order the modules were added).</summary>
+    public void Add(IModule module)
+    {
+        modules.Add(module);
+        Activities.Add(module.Activity);
+    }
+
+    /// <summary>The window is there (it is made last: its pages need the modules).</summary>
+    public void Attach(MainWindow main) => Main = main;
+
+    /// <summary>Saves the settings and rebuilds the plan; pages call this after any change.</summary>
+    public void Changed()
+    {
+        Config.Save();
+        Plans.Invalidate();
+    }
+}
