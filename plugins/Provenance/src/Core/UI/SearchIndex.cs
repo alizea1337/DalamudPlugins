@@ -59,11 +59,11 @@ internal sealed class SearchIndex
         for (var i = 0; i < pages.Count; i++)
         {
             var page = pages[i];
-            if (page.Placeholder) continue;
             var caption = captionOf(i);
+            // Every page is found by its title, one not built yet too; only built ones are read for settings.
             entries.Add(new SearchEntry(page.Title, Page: true));
             places.Add(new SearchPlace(i, null, null, null, caption ?? ""));
-            if (!page.InSearch) continue;
+            if (page.Placeholder || !page.InSearch) continue;
             IReadOnlyList<SettingMark> marks;
             var failed = false;
             Ui.BeginCollect();
