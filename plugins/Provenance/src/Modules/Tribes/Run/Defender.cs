@@ -37,6 +37,8 @@ internal sealed class Defender
     public string? Ask { get; private set; }
     /// <summary>A fight is under way.</summary>
     public bool Fighting => fighter.Active;
+    /// <summary>Something attacked the character or the chocobo at the last look.</summary>
+    public bool Attacked { get; private set; }
 
     /// <summary>Forgets everything (a new trip, a resume, the run's end); a fight under way ends.</summary>
     public void Reset()
@@ -47,6 +49,7 @@ internal sealed class Defender
         rodeOnSince = default;
         nextLook = default;
         holding = false;
+        Attacked = false;
         Ask = null;
         Status = "";
     }
@@ -66,6 +69,7 @@ internal sealed class Defender
             memory.CantHit.Remove(id);
         }
         if (QuestSteps.Loading || QuestSteps.Defence() is not { } s) return holding;
+        Attacked = s.Hostiles.Any(e => e.Attacking);
         if (fighter.Active && s.Hostiles.FirstOrDefault(e => e.Id == fighter.Target) is { } mob && (mob.AttacksMe || fighter.HurtIt)) memory.Fought.Add(mob.Id);
         memory.Striking = fighter.Striking ? fighter.Target : 0;
         if (!s.InCombat) rodeOnSince = default;

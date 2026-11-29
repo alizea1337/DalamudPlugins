@@ -321,7 +321,7 @@ internal sealed unsafe class TribeRun : IActivity
             Log("Pause asked for; finishing the enemy being fought first.", false);
             return;
         }
-        if (quest == null && defender.Fighting)
+        if (quest == null && (defender.Fighting || defender.Attacked))
         {
             Pausing = true;
             Status = "Pausing after this fight";
@@ -480,9 +480,10 @@ internal sealed unsafe class TribeRun : IActivity
                 TickStepper();
                 return;
             }
-            if (Pausing && defender.Fighting)
+            if (Pausing && defender.Ask == null && (defender.Fighting || defender.Attacked))
             {
-                // A pause asked for mid-fight on the run's own work: the fight is finished first, and what still attacks.
+                // A pause asked for mid-fight on the run's own work: the fight is finished first, and whatever still
+                // attacks; it lands once nothing does (or the defender has to ask the player).
                 defender.Tick(DateTime.UtcNow, false);
                 return;
             }
@@ -907,8 +908,10 @@ internal sealed unsafe class TribeRun : IActivity
     {
         if (travel.AtPortal) return false;
         var here = Services.ClientState.TerritoryType;
-        var ground = step == Step.Tour && (visitStep == Visit.Travel && visit?.Giver.Territory == here
-                                           || visitStep == Visit.Crafts && craftTrip?.Spot?.Territory == here);
+        // A trip on the ground in this zone may go on in combat; not at a teleport or an aethernet hop (to get there or
+        // unstuck), which the game refuses in combat: the trip would fail and the giver be dropped.
+        var ground = step == Step.Tour && !travel.Hopping
+                     && (visitStep == Visit.Travel && visit?.Giver.Territory == here || visitStep == Visit.Crafts && craftTrip?.Spot?.Territory == here);
         if (defender.Tick(DateTime.UtcNow, ground))
         {
             if (!defending)

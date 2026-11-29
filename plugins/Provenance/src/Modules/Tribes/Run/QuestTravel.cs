@@ -66,6 +66,13 @@ internal sealed class QuestTravel
     /// <summary>The question the portal being taken asks (answered Yes), while at it; null otherwise.</summary>
     public string? ExpectedQuestion => Current == State.AtPortal && leg != null ? Portals.Question(leg.Portal.Warp) : null;
 
+    /// <summary>
+    /// The trip is at a teleport or an aethernet hop (to get there, or to get unstuck): the game takes neither in
+    /// combat, so the run defends (or waits) first rather than let the trip fail.
+    /// </summary>
+    public bool Hopping => Current is State.Travelling or State.ToPortal
+                           && travel.Current is Travel.State.Teleporting or Travel.State.Aethernet or Travel.State.FirmamentMenu;
+
     /// <summary>On the way through a portal (the character jumps; the Security check expects it).</summary>
     public bool AtPortal => Current == State.AtPortal;
 

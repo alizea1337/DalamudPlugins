@@ -93,11 +93,14 @@ public class DefenceTests
         Defence.Decide(Snap(combat: false), m, default, T0 + TimeSpan.FromSeconds(60), true);
         Defence.Decide(Snap(combat: false), m, default, T0 + TimeSpan.FromSeconds(62), true);
         Assert.Contains(1ul, m.CantHit);
+        m.Fought.Add(2);
         Assert.Equal(DefenceStep.Ask, Defence.Decide(Snap(new[] { ledge }), m, default, T0 + BlockWatch.Limit + TimeSpan.FromSeconds(1), true).Step);
         // Out of combat for a few seconds: over, and the next one gets its full time.
         Defence.Decide(Snap(combat: false), m, default, T0 + TimeSpan.FromSeconds(100), true);
         Defence.Decide(Snap(combat: false), m, default, T0 + TimeSpan.FromSeconds(100) + StepRules.CalmFor, true);
         Assert.Empty(m.CantHit);
+        // The mobs fought before are forgotten too: one of them later in combat without a target isn't the run's fight.
+        Assert.Empty(m.Fought);
         Assert.Equal(DefenceStep.Fight, Defence.Decide(Snap(new[] { ledge }), m, default, T0 + TimeSpan.FromSeconds(110), true).Step);
     }
 

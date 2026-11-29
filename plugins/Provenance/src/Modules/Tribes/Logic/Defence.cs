@@ -45,6 +45,7 @@ public static class Defence
         {
             m.CantHit.Clear();
             m.GivenUp.Clear();
+            m.Fought.Clear();
         }
         var attacked = s.Hostiles.Any(e => e.Attacking);
         if (!attacked && !s.InCombat) return new DefencePlan(DefenceStep.CarryOn, "nothing attacks");
