@@ -25,7 +25,7 @@ public readonly record struct DailyCandidate(uint QuestId, int Rank, bool Exclus
 /// </para>
 /// <para>
 /// BossMod checked its copy against the game's own function over every seed and rank. This one is checked in game
-/// whenever a giver's "Daily Quests" list is open (<c>Integrations/Tribes.Observe</c> logs <c>[tribes] match</c> or
+/// whenever a giver's "Daily Quests" list is open (<c>Game/Tribes.Observe</c> logs <c>[tribes] match</c> or
 /// <c>MISMATCH</c>); the unit tests pin the generator and the selection rules on small hand-made inputs.
 /// </para>
 /// </remarks>

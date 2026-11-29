@@ -9,7 +9,7 @@ using Provenance.Core.Logic.Run;
 namespace Provenance.Core.Workers.Fishing;
 
 // Choosing what to fish: each fish's window at each usable spot (the weather is the spot zone's), the lead
-// before a window, the best spot per fish and the order between fish (Core/Fishing/SpotChoice), fish that
+// before a window, the best spot per fish and the order between fish (Core/Logic/Fishing/SpotChoice), fish that
 // can't be had (and why), spots resting after the fish sensed something amiss, and the waits the run asks for.
 // A fish's window is the one it can be caught in: its own narrowed by its mooch chain's, or its predators'.
 internal sealed partial class Fisher

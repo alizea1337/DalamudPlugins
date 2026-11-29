@@ -38,7 +38,7 @@ public sealed record AcceptedTribeQuest(TribeQuest Quest, byte Sequence, uint Ac
 
 /// <summary>
 /// A society today: rank, reputation, today's offers per giver, and what's taken. Built by
-/// <c>Integrations.Tribes.Today</c> from the game; pure, so the planner can work on it.
+/// <c>Game.Tribes.Today</c> from the game; pure, so the planner can work on it.
 /// </summary>
 /// <param name="Rank">1 Neutral … 8 Bloodsworn; 0 while locked.</param>
 /// <param name="RankedUpToday">The rank went up today (the givers then offer dailies of exactly this rank).</param>
@@ -87,7 +87,7 @@ public sealed record TribeToday(Tribe Tribe, int Rank, bool RankedUpToday, int V
 }
 
 /// <summary>
-/// Telling the dailies left over from before the reset, besides the game's slots. <c>Integrations.Tribes</c> takes a
+/// Telling the dailies left over from before the reset, besides the game's slots. <c>Game.Tribes</c> takes a
 /// daily in the journal without one of today's slots as left over, which rests on the game clearing the slots at the
 /// reset while the quest stays in the journal (not checked in game yet). This is the fallback for when it doesn't.
 /// </summary>

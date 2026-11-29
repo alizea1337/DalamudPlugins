@@ -77,7 +77,7 @@ public sealed record TribePlan(TribeGoal Goal, IReadOnlyList<TribeVisit> Visits,
 /// <summary>What the day's plan is made from: the game's state, the settings, the player's classes, and what the run gave up on.</summary>
 public sealed class TribePlanInput
 {
-    /// <summary>Every society today (from <c>Integrations.Tribes.Today</c>), in the game's order.</summary>
+    /// <summary>Every society today (from <c>Game.Tribes.Today</c>), in the game's order.</summary>
     public IReadOnlyList<TribeToday> Days { get; init; } = Array.Empty<TribeToday>();
     /// <summary>Society quests in the journal (dailies of today and from before the reset, rank and story quests).</summary>
     public IReadOnlyList<AcceptedTribeQuest> Accepted { get; init; } = Array.Empty<AcceptedTribeQuest>();
