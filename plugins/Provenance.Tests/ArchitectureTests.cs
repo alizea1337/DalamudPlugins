@@ -17,8 +17,10 @@ namespace Provenance.Tests;
 /// <para>
 /// The check looks at namespaces (using lines and qualified names such as <c>Tribes.Run.X</c>), at the plugin type
 /// and what is reached through the plugin object, and at the two places a module's things can be reached without
-/// naming its namespace: its settings in the configuration (<c>Config.Cosmic</c>) and its data in the catalogue
-/// (<c>catalog.Cosmic()</c>). It never looks at bare type names. A breach that can't be removed yet is listed in
+/// naming its namespace: its settings in the configuration (<c>Config.Cosmic</c>, under whatever name a file gives
+/// the configuration) and its data in the catalogue (<c>catalog.Cosmic()</c>). It never looks at bare type names,
+/// so nothing may bring a module's names in from outside the file: no global usings, no <c>Using</c> items in the
+/// project, no alias of <c>Provenance</c> or <c>Provenance.Modules</c>. A breach that can't be removed yet is listed in
 /// <see cref="KnownExceptions"/>, one entry per file and thing referenced; the list is empty and can only shrink: a
 /// breach that isn't listed fails the test, and so does a listed one that no longer occurs.
 /// </para>
@@ -133,7 +135,21 @@ public class ArchitectureTests
     [InlineData("Core/Workers/A.cs", "class A { private readonly Plugin owner; }", "Plugin")]
     [InlineData("Core/Data/A.cs", "class A { string v = Plugin.Version; }", "Plugin")]
     [InlineData("Core/UI/A.cs", "class A { object o = (Plugin)x; object l = new List<Plugin>(); object t = typeof(Plugin); }", "Plugin")]
+    [InlineData("Core/Workers/A.cs", "class A { private Plugin? owner; }", "Plugin")]
+    [InlineData("Core/Workers/A.cs", "class A { private Plugin[] owners; private Plugin?[] others; }", "Plugin")]
+    [InlineData("Core/Workers/A.cs", "class A { Func<Plugin, bool> f; }", "Plugin")]
+    [InlineData("Modules/Orders/Run/A.cs", "class A { Dictionary<string, Plugin> d; }", "Plugin")]
+    [InlineData("Modules/Orders/Run/A.cs", "class A { object p = host as Plugin; }", "Plugin")]
+    [InlineData("Modules/Orders/Run/A.cs", "class A { bool b = host is Plugin; bool c = host is not Plugin; }", "Plugin")]
+    [InlineData("Core/UI/A.cs", "class A : IDisposable, Plugin { }", "Plugin")]
+    [InlineData("Core/UI/A.cs", "class A<T> where T : Plugin { }", "Plugin")]
+    [InlineData("Core/Game/A.cs", "class A { string v = Provenance.Plugin.Version; }", "Plugin")]
+    [InlineData("Core/Game/A.cs", "class A { global::Provenance.Plugin owner; }", "Plugin")]
+    [InlineData("Modules/Tribes/Game/A.cs", "using Host = Provenance.Plugin;\nclass A { Host owner; }", "Plugin")]
     // Something merely called Plugin, another library's namespace, a comment and a text are no reference.
+    [InlineData("Core/UI/A.cs", "using Dalamud.Plugin;\nusing Dalamud.Plugin.Services;\nclass A : IDalamudPlugin { IDalamudPluginInterface PluginInterface; List<PluginConflicts> c; "
+                                + "Func<OtherPlugins, PluginStatus?> f; float w = ImGui.CalcTextSize(status.Plugin).X; string? n = status?.Plugin; PluginStatus[] all; bool b = x is PluginStatus; }", "")]
+    [InlineData("Core/Logic/Run/A.cs", "record S(string Plugin, string State) { public bool Named => Plugin?.Length > 0 && (Plugin ?? State) != State; }", "")]
     [InlineData("Core/Logic/Run/A.cs", "record S(string Plugin, int N);\nclass A { string n = s.Plugin; } // Plugin.cs lists them", "")]
     [InlineData("Core/Game/A.cs", "using Dalamud.Plugin;\nusing Dalamud.Plugin.Services;\nclass A { string s = \"Plugin plugin\"; IDalamudPluginInterface i; OtherPlugins o; }", "")]
     // A module's settings, reached through the configuration.
@@ -141,9 +157,27 @@ public class ArchitectureTests
     [InlineData("Core/Data/A.cs", "class A { int n = config().Favourites.Count + config().Stock.Count; }", "Config.Favourites")]
     [InlineData("Modules/Orders/UI/A.cs", "class A { bool b = Context.Config.Tribes.Seen; int n = Config.Favourites.Count; }", "Config.Tribes")]
     [InlineData("Modules/Cosmic/UI/A.cs", "class A { bool b = Config.Cosmic.Classes.Count > 0 && core.Config.Order.IsEmpty && core.Config.Crafting.Hq; }", "")]
+    // The configuration under another name: a parameter, a field, a local, with ! or ?, in a property pattern.
+    [InlineData("Core/Data/A.cs", "class A { static int N(Configuration cfg) => cfg.Tribes.LeftOut.Count + cfg.Stock.Count; }", "Config.Tribes")]
+    [InlineData("Core/Data/A.cs", "class A { void M() { var c = config(); var n = c.Cosmic.Classes.Count; } }", "Config.Cosmic")]
+    [InlineData("Core/Workers/A.cs", "class A { private readonly Configuration? held; bool B => held!.Cosmic.UseConsumables; }", "Config.Cosmic")]
+    [InlineData("Core/Workers/A.cs", "class A { void M() { var settings = core.Config; var n = settings!.Deliveries.Goal; var m = settings?.Favourites; } }", "Config.Deliveries|Config.Favourites")]
+    [InlineData("Core/UI/A.cs", "class A { bool b = core.Config is { Cosmic.Classes.Count: > 0 }; bool c = core is { Config: { Tribes: not null } }; }", "Config.Cosmic|Config.Tribes")]
+    [InlineData("Modules/Cosmic/Data/A.cs", "class A { void M() { var c = core.Config; var t = c.Tribes; var mine = c.Cosmic; } }", "Config.Tribes")]
+    // Its own settings under any name are fine, and so is something else that has a member called like a module.
+    [InlineData("Modules/Cosmic/Data/A.cs", "class A { void M(Configuration cfg) { var s = cfg.Cosmic; var c = core.Config; var o = c.Order; var g = c.Cosmic.Goal; } }", "")]
+    [InlineData("Core/Workers/A.cs", "class A { void M() { var c = core.Config.Crafting; var job = Current; bool b = job.Cosmic && c.Hq && Current.Cosmic; var s = core.Config.Security; } }", "")]
+    [InlineData("Core/Data/A.cs", "class A { void M(Configuration cfg) { var n = cfg.Crafting.Hq; var d = other.Deliveries.Count; var t = plan.Tribes; } }", "")]
     // A module's game data, reached through the catalogue.
     [InlineData("Modules/Tribes/Run/A.cs", "class A { object d = core.Plans.Catalog?.Cosmic(); object t = catalog.Tribes(); }", "Catalog.Cosmic")]
     [InlineData("Core/Data/A.cs", "class A { object d = catalog.Deliveries; object r = catalog.CosmicRecipe(1); }", "Catalog.Deliveries")]
+    // A name for a parent of the modules would let them be reached without their own name showing.
+    [InlineData("Core/Data/A.cs", "using M = Provenance.Modules;\nclass A { int x = M.Cosmic.Game.Cosmic.Credits; }", "alias Provenance.Modules")]
+    [InlineData("Core/UI/A.cs", "using M = global::Provenance.Modules;\nclass A { }", "alias Provenance.Modules")]
+    [InlineData("Modules/Tribes/Run/A.cs", "using P = Provenance;\nclass A { int x = P.Modules.Cosmic.Game.Cosmic.Credits; }", "alias Provenance")]
+    [InlineData("Core/UI/A.cs", "using Provenance.Modules;\nclass A { int x = Cosmic.Game.Cosmic.Credits; }", "using Provenance.Modules")]
+    // A name for its own module, for a type or for a part of the core is fine.
+    [InlineData("Modules/Tribes/Run/A.cs", "using Step = Provenance.Modules.Tribes.Logic.Step;\nusing T = Provenance.Modules.Tribes;\nusing Jobs = Provenance.Core.Logic.Character.ClassJobs;\nusing Provenance.Core;\nclass A { }", "")]
     // Logic folders use no game library.
     [InlineData("Core/Logic/Fishing/A.cs", "using Dalamud.Game;\nclass A { }", "Dalamud")]
     [InlineData("Modules/Cosmic/Logic/A.cs", "class A { object o = Lumina.Excel.Sheets.Item.Empty; }", "Lumina")]
@@ -158,6 +192,77 @@ public class ArchitectureTests
         var found = BreachesIn(file, source, modules, rootTypes, settings).Select(b => b.What).Distinct().OrderBy(w => w, StringComparer.Ordinal);
         Assert.Equal(expected, string.Join("|", found));
     }
+
+    [Fact]
+    public void Nothing_brings_names_in_from_outside_the_file()
+    {
+        var src = SourceFolder();
+        // A global using would open a namespace for every file at once, with nothing to see in the files that use it.
+        var global = Directory.EnumerateFiles(src, "*.cs", SearchOption.AllDirectories).Where(p => HasGlobalUsing(File.ReadAllText(p)))
+            .Select(p => Path.GetRelativePath(src, p).Replace('\\', '/')).ToList();
+        Assert.True(global.Count == 0, "A global using opens a namespace for every file, past this check: " + string.Join(", ", global));
+        // So would a Using item in the project file, or in a Directory.Build file above it.
+        var project = Path.GetFullPath(Path.Combine(src, ".."));
+        var builds = Directory.GetFiles(project, "*.csproj").ToList();
+        Assert.True(builds.Count > 0, "The plugin's project file wasn't found in " + project);
+        for (var dir = new DirectoryInfo(project); dir != null; dir = dir.Parent)
+        {
+            builds.AddRange(new[] { "Directory.Build.props", "Directory.Build.targets" }.Select(n => Path.Combine(dir.FullName, n)).Where(File.Exists));
+            if (Directory.Exists(Path.Combine(dir.FullName, ".git")) || File.Exists(Path.Combine(dir.FullName, ".git"))) break;
+        }
+        var withUsing = builds.Where(p => HasUsingItem(File.ReadAllText(p))).Select(Path.GetFileName).ToList();
+        Assert.True(withUsing.Count == 0, "A <Using> item opens a namespace for every file, past this check: " + string.Join(", ", withUsing));
+    }
+
+    [Fact]
+    public void The_root_files_keep_to_what_the_check_assumes()
+    {
+        var src = SourceFolder();
+        // Who owns a setting is read from the type as Configuration.cs writes it: from Modules. on, with no using to shorten it.
+        var configuration = CodeOnly(File.ReadAllText(Path.Combine(src, "Configuration.cs")));
+        Assert.False(OpensTheModules(configuration),
+            "Configuration.cs opens the modules' namespace with a using line: write the settings types in full (Modules.Cosmic.CosmicSettings), so the check can read whose they are.");
+        // Services.cs is the game's services and nothing of Provenance: every file may use it.
+        var services = CodeOnly(File.ReadAllText(Path.Combine(src, "Services.cs")));
+        Assert.False(NamesThePluginOrAModule(services), "Services.cs names the plugin or a module: everything in the core and the modules reaches it.");
+    }
+
+    [Theory]
+    [InlineData("global using System;\nnamespace N;", true)]
+    [InlineData("  global using static Provenance.Modules.Cosmic.Game.Cosmic;", true)]
+    [InlineData("using System;\n// global using System.Linq;\nclass A { string s = \"global using X;\"; int n = global::System.Math.Abs(1); }", false)]
+    public void A_global_using_is_seen(string source, bool expected) => Assert.Equal(expected, HasGlobalUsing(source));
+
+    [Theory]
+    [InlineData("<Project><ItemGroup><Using Include=\"Provenance.Modules.Cosmic\" /></ItemGroup></Project>", true)]
+    [InlineData("<Project><ItemGroup>\n  <Using\n    Include=\"System.Linq\" />\n</ItemGroup></Project>", true)]
+    [InlineData("<Project><!-- <Using Include=\"X\" /> --><ItemGroup><PackageReference Include=\"UsingThings\" /><Usings>no</Usings></ItemGroup></Project>", false)]
+    public void A_using_item_in_a_project_file_is_seen(string xml, bool expected) => Assert.Equal(expected, HasUsingItem(xml));
+
+    [Theory]
+    [InlineData("using Provenance.Modules.Cosmic;\nclass Configuration { public CosmicSettings Cosmic { get; set; } }", true)]
+    [InlineData("using M = Provenance.Modules;\nclass Configuration { }", true)]
+    [InlineData("using P = Provenance;\nclass Configuration { }", true)]
+    [InlineData("using Provenance.Core.Logic.Orders;\nclass Configuration { public Modules.Cosmic.CosmicSettings Cosmic { get; set; } }", false)]
+    public void A_using_that_opens_the_modules_is_seen(string source, bool expected) => Assert.Equal(expected, OpensTheModules(CodeOnly(source)));
+
+    [Theory]
+    [InlineData("class Services { internal static Plugin Owner; }", true)]
+    [InlineData("class Services { internal static Modules.Orders.Run.RunEngine Runs; }", true)]
+    [InlineData("using Dalamud.Plugin;\nusing Dalamud.Plugin.Services;\nclass Services { [PluginService] internal static IDalamudPluginInterface PluginInterface { get; private set; } = null!; }", false)]
+    public void The_plugin_or_a_module_named_in_a_root_file_is_seen(string source, bool expected) => Assert.Equal(expected, NamesThePluginOrAModule(CodeOnly(source)));
+
+    /// <summary>A <c>global using</c> line (in code, not in a comment or a text).</summary>
+    private static bool HasGlobalUsing(string source) => Regex.IsMatch(CodeOnly(source), @"^\s*global\s+using\b", RegexOptions.Multiline);
+
+    /// <summary>A <c>Using</c> item in a project file (not one that is commented out).</summary>
+    private static bool HasUsingItem(string xml) => Regex.IsMatch(Regex.Replace(xml, "<!--.*?-->", "", RegexOptions.Singleline), @"<Using[\s/>]");
+
+    /// <summary>A using line (plain, static or an alias) for the modules' namespace, something in it, or all of Provenance by another name.</summary>
+    private static bool OpensTheModules(string code)
+        => Regex.IsMatch(code, @"\busing\b[^;]*\bProvenance\s*\.\s*Modules\b") || Regex.IsMatch(code, @"\busing\s+[A-Za-z_]\w*\s*=\s*(?:global\s*::\s*)?Provenance\s*;");
+
+    private static bool NamesThePluginOrAModule(string code) => PluginTypeUses(code).Any() || Regex.IsMatch(code, @"(?<!\w)Modules\s*\.");
 
     // ---------------------------------------------------------------- the check
 
@@ -249,17 +354,35 @@ public class ArchitectureTests
             var module = PluginMembers.First(p => p.Member == member).Module;
             if (inCore || module != own) Add("plugin." + member, m.Index);
         }
+        // A name for a parent of the modules (using M = Provenance.Modules; using P = Provenance;), and in the core the
+        // modules' namespace opened as a whole: a module could then be reached without the names above showing.
+        foreach (Match m in Regex.Matches(code, @"\busing\s+[A-Za-z_]\w*\s*=\s*(?:global\s*::\s*)?(Provenance(?:" + dot + @"Modules)?)\s*;"))
+            Add("alias " + Regex.Replace(m.Groups[1].Value, @"\s", ""), m.Index);
+        if (inCore)
+            foreach (Match m in Regex.Matches(code, @"\busing\s+(?:global\s*::\s*)?Provenance" + dot + @"Modules\s*;"))
+                Add("using Provenance.Modules", m.Index);
         // The plugin itself: as a type (a field, a parameter, a cast, a type argument) or by a static member. The core and
         // the modules get the core object instead, which leads to no module.
-        foreach (Match m in Regex.Matches(code, notInAName + @"Plugin(?:\s+[A-Za-z_@]|\s*\.)|[(<]\s*Plugin\s*[)>]|\bnew\s+Plugin\b"))
-            Add("Plugin", m.Index);
-        // A module's settings in the configuration: Config.Cosmic, core.Config.Tribes, config().Deliveries ...
+        foreach (var index in PluginTypeUses(code))
+            Add("Plugin", index);
+        // A module's settings in the configuration, under whatever name this file has for it: Config.Cosmic,
+        // core.Config!.Tribes, config().Deliveries, cfg.Cosmic, Config is { Cosmic: ... }.
         if (settings.Count > 0)
-            foreach (Match m in Regex.Matches(code, @"\b[Cc]onfig(?:\s*\(\s*\))?" + dot + "(" + string.Join("|", settings.Keys.Select(Regex.Escape)) + @")\b"))
+        {
+            var configuration = "(?:" + string.Join("|", ConfigurationNames(code).Select(Regex.Escape)) + @")(?:\s*\(\s*\))?";
+            var setting = "(" + string.Join("|", settings.Keys.Select(Regex.Escape)) + @")\b";
+            var ways = new[]
             {
-                var member = m.Groups[1].Value;
-                if (inCore || settings[member] != own) Add("Config." + member, m.Index);
-            }
+                @"\b" + configuration + @"\s*[!?]?" + dot + setting,
+                @"\b" + configuration + @"\s*(?:!\s*)?(?:\bis\s+(?:not\s+)?|:\s*)\{\s*" + setting,
+            };
+            foreach (var way in ways)
+                foreach (Match m in Regex.Matches(code, way))
+                {
+                    var member = m.Groups[1].Value;
+                    if (inCore || settings[member] != own) Add("Config." + member, m.Index);
+                }
+        }
         // A module's game data in the catalogue: catalog.Cosmic(), Plans.Catalog?.Tribes() ...
         foreach (Match m in Regex.Matches(code, @"\b[Cc]atalog\s*\??" + dot + "(" + string.Join("|", modules.Select(Regex.Escape)) + @")\b"))
         {
@@ -271,6 +394,51 @@ public class ArchitectureTests
             foreach (Match m in Regex.Matches(code, notInAName + "(" + string.Join("|", GameLibraries) + ")" + dot))
                 Add(m.Groups[1].Value, m.Index);
         return found;
+    }
+
+    /// <summary>
+    /// Where a file uses the plugin as a type or by its full name (positions in <paramref name="code"/>, which has its
+    /// comments and texts blanked). Something merely called Plugin on another type (<c>status.Plugin</c>), a longer
+    /// name (<c>IDalamudPlugin</c>, <c>PluginConflicts</c>) and Dalamud's own namespace (<c>Dalamud.Plugin.Services</c>)
+    /// are none of it.
+    /// </summary>
+    private static IEnumerable<int> PluginTypeUses(string code)
+    {
+        const string name = @"(?<![\w.])Plugin\b";
+        var ways = new[]
+        {
+            // Plugin plugin, Plugin Owner { get; }, Plugin.Version
+            name + @"(?:\s+[A-Za-z_@]|\s*\.)",
+            // Plugin? owner (not Plugin?.Length or Plugin ?? x on a member called Plugin), Plugin[], Plugin?[]
+            name + @"\?(?![?.\[])",
+            name + @"\??\s*\[[\s,]*\]",
+            // (Plugin)x, typeof(Plugin), List<Plugin>
+            @"[(<]\s*Plugin\s*\??\s*[)>]",
+            // One type argument among others: Func<Plugin, bool>, Dictionary<string, Plugin>
+            @"<[\w\s,.?\[\]<>]*?" + name + @"\s*\??\s*(?:\[[\s,]*\]\s*)?[,>]",
+            // new Plugin, as Plugin, is Plugin, is not Plugin
+            @"\b(?:new|as|is|is\s+not)\s+Plugin\b",
+            // class A : Plugin, where T : Plugin
+            @"\b(?:class|struct|record|interface)\s+[^{;]*?:\s*[^{;]*?" + name,
+            @"\bwhere\s+\w+\s*:\s*[^{;=]*?" + name,
+            // By its full name, whatever stands around it: Provenance.Plugin, global::Provenance.Plugin, an alias of it
+            @"\bProvenance\s*\.\s*Plugin\b",
+        };
+        return ways.SelectMany(way => Regex.Matches(code, way).Select(m => m.Index));
+    }
+
+    /// <summary>
+    /// The names the configuration goes by in a file: <c>Config</c> and <c>config</c> (the core object's and the
+    /// pages' property, the plan service's <c>config()</c>), whatever is declared as a <c>Configuration</c> (a field,
+    /// a parameter, a local) and a local taken straight from one (<c>var c = core.Config;</c>, <c>var cfg = config();</c>).
+    /// Per file, not per scope: a name that is the configuration anywhere in the file counts everywhere in it.
+    /// </summary>
+    private static IReadOnlyCollection<string> ConfigurationNames(string code)
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal) { "Config", "config" };
+        foreach (Match m in Regex.Matches(code, @"(?<![\w.])Configuration\s*\??\s+([A-Za-z_]\w*)")) names.Add(m.Groups[1].Value);
+        foreach (Match m in Regex.Matches(code, @"\bvar\s+([A-Za-z_]\w*)\s*=\s*[^;]*?\b[Cc]onfig(?:\s*\(\s*\))?\s*;")) names.Add(m.Groups[1].Value);
+        return names;
     }
 
     // ---------------------------------------------------------------- reading the files

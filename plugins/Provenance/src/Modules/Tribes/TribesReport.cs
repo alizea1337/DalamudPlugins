@@ -23,6 +23,7 @@ internal sealed class TribesReport : IReportSection
     }
 
     public int Order => 30;
+    public string What => "The allied societies' part";
 
     public void Write(ReportWriter r)
     {

@@ -24,6 +24,7 @@ internal sealed class CosmicReport : IReportSection
     }
 
     public int Order => 40;
+    public string What => "Cosmic Exploration's part";
 
     public void Write(ReportWriter r)
     {

@@ -17,6 +17,7 @@ internal sealed class OrdersReport : IReportSection
     }
 
     public int Order => 10;
+    public string What => "The order run's part";
 
     public void WriteWithOrder(ReportWriter r) => r.Line($"Favourite orders saved: {core.Config.Favourites.Count}");
 

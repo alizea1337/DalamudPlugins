@@ -30,6 +30,12 @@ public sealed class ReportWriter
         catch (Exception e) { Line($"({what} couldn't be written: {e.GetType().Name}: {e.Message})"); }
     }
 
+    /// <summary>
+    /// A module's part of the report. What it writes outside a <see cref="Part"/> of its own can fail too: that is
+    /// said the same way, and the rest of the report still comes.
+    /// </summary>
+    public void Write(IReportSection section) => Part(section.What, () => section.Write(this));
+
     /// <summary>The report so far.</summary>
     public override string ToString() => text.ToString();
 }
@@ -45,6 +51,9 @@ public interface IReportSection
     /// log): the order run 10, the custom deliveries 20, the allied societies 30, Cosmic Exploration 40.
     /// </summary>
     int Order { get; }
+
+    /// <summary>The part in words, as the start of "… couldn't be written" should it fail as a whole: "The order run's part".</summary>
+    string What { get; }
 
     /// <summary>Writes its sections, each in a <see cref="ReportWriter.Part"/> of its own.</summary>
     void Write(ReportWriter report);

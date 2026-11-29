@@ -21,6 +21,7 @@ internal sealed class DeliveriesReport : IReportSection
     }
 
     public int Order => 20;
+    public string What => "The custom deliveries' part";
 
     public void Write(ReportWriter r)
     {

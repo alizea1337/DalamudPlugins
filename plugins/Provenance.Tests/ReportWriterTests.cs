@@ -14,13 +14,18 @@ public class ReportWriterTests
     {
         public string Name => name;
         public int Order => order;
+        public string What => "The part of " + name;
+        public bool FailsOutsideItsParts { get; init; }
+        public bool FailsWithinAPart { get; init; }
 
         public void Write(ReportWriter report)
         {
             written?.Add(name);
+            if (FailsOutsideItsParts) throw new InvalidOperationException("no data for " + name);
             report.Part(name, () =>
             {
                 report.Section(name);
+                if (FailsWithinAPart) throw new FormatException("bad state");
                 report.Line("state of " + name);
             });
         }
@@ -65,9 +70,40 @@ public class ReportWriterTests
         Assert.Equal(new[] { "first", "b", "a", "c" }, ReportOrder.Of(added).Cast<Fake>().Select(s => s.Name));
     }
 
+    [Fact]
+    public void AModulesPartThatFailsAsAWholeSaysSoAndTheOthersStillCome()
+    {
+        var report = new ReportWriter();
+        report.Line("before");
+        foreach (var section in ReportOrder.Of(new[] { new Fake("cosmic", 40), new Fake("tribes", 30) { FailsOutsideItsParts = true }, new Fake("run", 10) }))
+            report.Write(section);
+        report.Line("after");
+        Assert.Equal($"before{Nl}{Nl}## run{Nl}state of run{Nl}(The part of tribes couldn't be written: InvalidOperationException: no data for tribes){Nl}"
+                     + $"{Nl}## cosmic{Nl}state of cosmic{Nl}after{Nl}", report.ToString());
+    }
+
+    [Fact]
+    public void AModulesPartThatGoesWellIsWrittenAsItWritesItself()
+    {
+        var direct = new ReportWriter();
+        new Fake("run", 10).Write(direct);
+        var through = new ReportWriter();
+        through.Write(new Fake("run", 10));
+        Assert.Equal(direct.ToString(), through.ToString());
+    }
+
+    [Fact]
+    public void AFailureWithinOneOfItsOwnPartsIsSaidOnceByThatPart()
+    {
+        var report = new ReportWriter();
+        report.Write(new Fake("tribes", 30) { FailsWithinAPart = true });
+        Assert.Equal($"{Nl}## tribes{Nl}(tribes couldn't be written: FormatException: bad state){Nl}", report.ToString());
+    }
+
     private sealed class Keeper(string line) : IReportSection
     {
         public int Order => 10;
+        public string What => "The keeper's part";
         public void Write(ReportWriter report) { }
         public void WriteWithOrder(ReportWriter report) => report.Line(line);
     }

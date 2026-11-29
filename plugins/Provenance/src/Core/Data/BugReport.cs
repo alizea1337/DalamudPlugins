@@ -142,7 +142,8 @@ internal static class BugReport
 
         // ---------------------------------------------------------------- the modules
         // Each module writes its own part: the order run, the custom deliveries, the allied societies, Cosmic Exploration.
-        foreach (var section in core.ReportSections) section.Write(report);
+        // One that fails as a whole says so like any other part, and the rest of the report still comes.
+        foreach (var section in core.ReportSections) report.Write(section);
 
         Part("The debug log", () =>
         {
