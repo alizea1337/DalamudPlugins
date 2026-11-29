@@ -1,0 +1,96 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace Provenance.Core.Run;
+
+/// <summary>
+/// Something Provenance does on its own with the character: the order run, the Cosmic Exploration loop, the custom
+/// deliveries, the allied society run. Only one is under way at a time (<see cref="ActivityHost"/>).
+/// </summary>
+public interface IActivity
+{
+    /// <summary>A short word for logs: "run", "cosmic", "deliveries", "tribes".</summary>
+    string Name { get; }
+
+    /// <summary>What another activity says when this one is in its way: "An order run is going; stop it first."</summary>
+    string BusyMessage { get; }
+
+    /// <summary>Under way: started and not yet finished or stopped (paused counts).</summary>
+    bool Active { get; }
+
+    /// <summary>Acts on its own right now (under way and not paused).</summary>
+    bool Working { get; }
+
+    /// <summary>A cutscene showing now may be skipped for it.</summary>
+    bool SkipCutscenesNow => false;
+
+    void Tick();
+
+    /// <summary>Stops it. <paramref name="now"/>: at once, even where it would otherwise finish something first.</summary>
+    void Stop(string reason = "Stopped.", bool problem = false, bool now = false);
+
+    /// <summary>Provenance is being unloaded: stop and let go of everything.</summary>
+    void Unload();
+}
+
+/// <summary>
+/// The activities Provenance has, in the order they tick. It answers what each used to ask the others by name:
+/// is anything under way, what's in the way of a start, stop whatever works.
+/// </summary>
+public sealed class ActivityHost
+{
+    private readonly List<IActivity> all = new();
+
+    public IReadOnlyList<IActivity> All => all;
+
+    public void Add(IActivity activity) => all.Add(activity);
+
+    /// <summary>The one under way, if any.</summary>
+    public IActivity? Current => all.FirstOrDefault(a => a.Active);
+
+    public bool AnyActive => all.Any(a => a.Active);
+
+    public bool AnyWorking => all.Any(a => a.Working);
+
+    public bool SkipCutscenesNow => all.Any(a => a.SkipCutscenesNow);
+
+    /// <summary>Why <paramref name="starting"/> can't start: another activity is under way. Null when none is.</summary>
+    public string? Blocker(IActivity starting) => all.FirstOrDefault(a => a != starting && a.Active)?.BusyMessage;
+
+    public void Tick()
+    {
+        foreach (var a in all) a.Tick();
+    }
+
+    /// <summary>Stops the one under way the way its own Stop button does. False when nothing was.</summary>
+    public bool StopCurrent()
+    {
+        if (Current is not { } a) return false;
+        a.Stop();
+        return true;
+    }
+
+    /// <summary>Stops everything that works right now, at once, as a problem.</summary>
+    public void StopWorking(string reason)
+    {
+        foreach (var a in all)
+            if (a.Working) a.Stop(reason, problem: true, now: true);
+    }
+
+    /// <summary>"run working False, cosmic working True, ..." for the logs.</summary>
+    public string DescribeWorking() => string.Join(", ", all.Select(a => $"{a.Name} working {a.Working}"));
+
+    /// <summary>
+    /// Unloads every activity, the last added first (what an earlier one owns, a later one may still be using); one
+    /// that throws doesn't keep the others from unloading.
+    /// </summary>
+    public void Unload(Action<IActivity, Exception> failed)
+    {
+        for (var i = all.Count - 1; i >= 0; i--)
+        {
+            try { all[i].Unload(); }
+            catch (Exception e) { failed(all[i], e); }
+        }
+    }
+}

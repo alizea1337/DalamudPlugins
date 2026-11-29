@@ -35,7 +35,7 @@ internal sealed unsafe class Guard
         WatchOtherPlugins();
         Watch();
         var s = plugin.Config.Security;
-        if (!s.DeclineTrades || (s.TradesOnlyDuringRuns && !(plugin.Runs.Active || plugin.CosmicLoop.Active || plugin.DeliveryLoop.Active || plugin.TribeLoop.Active))) return;
+        if (!s.DeclineTrades || (s.TradesOnlyDuringRuns && !plugin.Activities.AnyActive)) return;
         if (!GenericHelpers.TryGetAddonByName<AtkUnitBase>("Trade", out var trade) || !trade->IsVisible) return;
         if (DateTime.UtcNow - lastTrade < TimeSpan.FromSeconds(1)) return;
         lastTrade = DateTime.UtcNow;
@@ -51,7 +51,7 @@ internal sealed unsafe class Guard
     /// </summary>
     private void WatchOtherPlugins()
     {
-        var working = plugin.Runs.Working || plugin.CosmicLoop.Working || plugin.DeliveryLoop.Working || plugin.TribeLoop.Working;
+        var working = plugin.Activities.AnyWorking;
         if (OtherPlugins.StopReason(working) is { } reason) StopAll(reason, "Questionable is running");
     }
 
@@ -65,7 +65,7 @@ internal sealed unsafe class Guard
         var sec = plugin.Config.Security;
         var look = new WatchFor(sec.StopForGameMaster, sec.StopWhenPlayerAppears, sec.StopForHiddenPlayer, Math.Clamp(sec.NearbyYalms, 5, 50));
         var lookAround = look.GameMasters || look.Appearing || look.Hidden;
-        var working = (sec.StopWhenMoved || lookAround) && (plugin.Runs.Working || plugin.CosmicLoop.Working || plugin.DeliveryLoop.Working || plugin.TribeLoop.Working);
+        var working = (sec.StopWhenMoved || lookAround) && plugin.Activities.AnyWorking;
         if (!working)
         {
             if (watching) { moves.Reset(); players.Reset(); }
@@ -156,11 +156,8 @@ internal sealed unsafe class Guard
         moves.Reset();
         players.Reset();
         watching = false;
-        DebugLog.Write("guard", $"[!] {forLog}; run working {plugin.Runs.Working}, cosmic working {plugin.CosmicLoop.Working}, deliveries working {plugin.DeliveryLoop.Working}, tribes working {plugin.TribeLoop.Working}");
-        if (plugin.Runs.Working) plugin.Runs.Stop(reason, problem: true, now: true);
-        if (plugin.CosmicLoop.Working) plugin.CosmicLoop.Stop(reason, problem: true);
-        if (plugin.DeliveryLoop.Working) plugin.DeliveryLoop.Stop(reason, problem: true);
-        if (plugin.TribeLoop.Working) plugin.TribeLoop.Stop(reason, problem: true);
+        DebugLog.Write("guard", $"[!] {forLog}; {plugin.Activities.DescribeWorking()}");
+        plugin.Activities.StopWorking(reason);
         Vnav.Stop();
         Services.Chat.PrintError("[Provenance] " + reason);
     }

@@ -114,7 +114,7 @@ internal static class QuestWatch
                 if (on) Off("logged out");
                 return;
             }
-            if (plugin.Runs.Active || plugin.CosmicLoop.Active || plugin.DeliveryLoop.Active || plugin.TribeLoop.Active)
+            if (plugin.Activities.AnyActive)
             {
                 // The loop writes its own session: nothing of the watch goes into it.
                 if (on) Off(null);

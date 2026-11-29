@@ -36,7 +36,7 @@ namespace Provenance.Run.Tribes;
 /// visit takes the dailies on is put on before talking to the giver, and the stepper changes back to a quest's own class
 /// after a crafting or gathering detour; /say and emotes are the stepper's (once, and one retry).
 /// </remarks>
-internal sealed unsafe class TribeRun
+internal sealed unsafe class TribeRun : IActivity
 {
     private enum Step { Idle, Planning, Retainers, Gather, Tour, Finished }
     private enum Visit { Travel, Journal, SwitchJob, Accept, New, Leave }
@@ -133,6 +133,13 @@ internal sealed unsafe class TribeRun
         retainers = new RetainerRun(plugin, Log);
     }
 
+    // ------------------------------------------------------------------ as an activity
+
+    string IActivity.Name => "tribes";
+    string IActivity.BusyMessage => "The allied society run is going; stop it first.";
+    void IActivity.Stop(string reason, bool problem, bool now) => Stop(reason, problem);
+    void IActivity.Unload() => Stop("Provenance was unloaded.", true);
+
     public bool Active => step is not (Step.Idle or Step.Finished);
     /// <summary>The run acts on its own right now: not paused, not waiting to get back up from a knock-out.</summary>
     public bool Working => Active && !Paused && !knockedOut;
@@ -173,9 +180,7 @@ internal sealed unsafe class TribeRun
     public string? Start()
     {
         if (Active) return null;
-        if (plugin.Runs.Active) return "An order run is going; stop it first.";
-        if (plugin.CosmicLoop.Active) return "The Cosmic Exploration loop is going; stop it first.";
-        if (plugin.DeliveryLoop.Active) return "The custom deliveries are going; stop them first.";
+        if (plugin.Activities.Blocker(this) is { } busy) return busy;
         if (OtherPlugins.StartBlocker(lookFirst: true) is { } inTheWay) return inTheWay;
         if (!Services.ClientState.IsLoggedIn || Services.Objects.LocalPlayer == null) return "Log in first.";
         if (!Vnav.Available) return "vnavmesh isn't loaded; it walks to the givers, the quests' targets and the nodes.";

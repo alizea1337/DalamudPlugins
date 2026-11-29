@@ -38,6 +38,8 @@ public sealed class Plugin : IDalamudPlugin
     /// <summary>The day's allied society plan (for the pages and the run).</summary>
     internal Data.TribePlanning TribePlanning { get; }
     internal RunEngine Runs { get; }
+    /// <summary>The order run and the three loops as one: only one is under way at a time.</summary>
+    internal Core.Run.ActivityHost Activities { get; } = new();
     private readonly Run.Guard guard;
     internal MainWindow Main { get; }
     /// <summary>The entry in the server info bar that opens and closes the window.</summary>
@@ -64,9 +66,14 @@ public sealed class Plugin : IDalamudPlugin
         DeliveryLoop = new Run.Deliveries.DeliveryRun(this);
         TribePlanning = new Data.TribePlanning(this);
         TribeLoop = new Run.Tribes.TribeRun(this);
+        // In the order they tick.
+        Activities.Add(Runs);
+        Activities.Add(CosmicLoop);
+        Activities.Add(DeliveryLoop);
+        Activities.Add(TribeLoop);
         // Cutscenes: the game's own skip, triggered only while the delivery run waits out a hand-over or the allied
         // society run works on a quest (ECommons' AutoCutsceneSkipper, MIT; the runs answer the "Skip cutscene?" question).
-        ECommons.Automation.AutoCutsceneSkipper.Init(_ => DeliveryLoop.SkipCutscenesNow || TribeLoop.SkipCutscenesNow);
+        ECommons.Automation.AutoCutsceneSkipper.Init(_ => Activities.SkipCutscenesNow);
         // While a run earns scrips its collectables stay put: a plan rebuild mustn't switch them mid-round.
         Plans.KeepScripTasks = () => Runs.EarningScrips;
         Plans.RunActive = () => Runs.Active;
@@ -249,11 +256,8 @@ public sealed class Plugin : IDalamudPlugin
     {
         var walking = Vnav.Available && Vnav.Busy;
         if (walking) Vnav.Stop();
-        if (Runs.Active) Runs.Stop();
-        else if (CosmicLoop.Active) CosmicLoop.Stop();
-        else if (DeliveryLoop.Active) DeliveryLoop.Stop();
-        else if (TribeLoop.Active) TribeLoop.Stop();
-        else if (walking) Services.Chat.Print("[Provenance] Stopped moving.");
+        if (Activities.StopCurrent()) return;
+        if (walking) Services.Chat.Print("[Provenance] Stopped moving.");
         else Services.Chat.Print("[Provenance] Nothing to stop.");
     }
 
@@ -275,10 +279,7 @@ public sealed class Plugin : IDalamudPlugin
             // First: YesAlready and TextAdvance stand aside before a run that just started or resumed does anything.
             OtherPlugins.Tick(this);
             Plans.Tick();
-            Runs.Tick();
-            CosmicLoop.Tick();
-            DeliveryLoop.Tick();
-            TribeLoop.Tick();
+            Activities.Tick();
             serverBar?.Update();
             guard.Tick();
             Integrations.Deliveries.Observe(Plans.Catalog?.Deliveries);
@@ -313,15 +314,9 @@ public sealed class Plugin : IDalamudPlugin
         catch (Exception e) { Services.Log.Error(e, "Removing the server info bar entry failed"); }
         Config.Save();
         windows.RemoveAllWindows();
-        // The run owns the fishing hooks; whatever happens there, the rest still unloads.
-        try { CosmicLoop.Stop("Provenance was unloaded."); }
-        catch (Exception e) { Services.Log.Error(e, "Stopping the Cosmic loop on unload failed"); }
-        try { DeliveryLoop.Stop("Provenance was unloaded.", true); }
-        catch (Exception e) { Services.Log.Error(e, "Stopping the custom deliveries on unload failed"); }
-        try { TribeLoop.Stop("Provenance was unloaded.", true); }
-        catch (Exception e) { Services.Log.Error(e, "Stopping the allied society run on unload failed"); }
-        try { Runs.Dispose(); }
-        catch (Exception e) { Services.Log.Error(e, "Stopping the run on unload failed"); }
+        // Last added first, so the order run goes last: it owns the fishing hooks the Cosmic loop borrows. Whatever
+        // happens in one, the rest still unloads.
+        Activities.Unload((a, e) => Services.Log.Error(e, "Stopping {Activity} on unload failed", a.Name));
         // Whatever happened above, YesAlready and TextAdvance get to carry on.
         try { OtherPlugins.Dispose(); }
         catch (Exception e) { Services.Log.Error(e, "Leaving the other plugins' stop lists on unload failed"); }

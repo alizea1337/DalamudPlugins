@@ -5,6 +5,7 @@ using System.Numerics;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Provenance.Core.Cosmic;
+using Provenance.Core.Run;
 using Provenance.Data;
 using Provenance.Integrations;
 
@@ -16,7 +17,7 @@ namespace Provenance.Run.Cosmic;
 /// it: <see cref="StellarGatherer"/>), report it and note what it came to. It stops at the goal or the time limit, buys the shopping list when the credits are there, and at the
 /// Cosmocredit cap spends them (shopping list, then materia when that extra is on). Ticked on the framework thread.
 /// </summary>
-internal sealed unsafe class CosmicRun
+internal sealed unsafe class CosmicRun : IActivity
 {
     private enum Step { Idle, Travel, Choose, SwitchJob, OpenBoard, ReadBoard, Accept, Gather, Craft, Stellar, Report, Abandon, Buy, Fortunes, Upgrade, Home, Finished }
 
@@ -145,6 +146,13 @@ internal sealed unsafe class CosmicRun
         home = new Homecoming(plugin, Log);
     }
 
+    // ------------------------------------------------------------------ as an activity
+
+    string IActivity.Name => "cosmic";
+    string IActivity.BusyMessage => "The Cosmic Exploration loop is going; stop it first.";
+    void IActivity.Stop(string reason, bool problem, bool now) => Stop(reason, problem);
+    void IActivity.Unload() => Stop("Provenance was unloaded.");
+
     public bool Active => step is not (Step.Idle or Step.Finished);
     /// <summary>The loop acts on its own right now (not paused).</summary>
     public bool Working => Active && !Paused;
@@ -240,9 +248,7 @@ internal sealed unsafe class CosmicRun
     public string? Start()
     {
         if (Active) return null;
-        if (plugin.Runs.Active) return "An order run is going; stop it first.";
-        if (plugin.DeliveryLoop.Active) return "The custom deliveries are going; stop them first.";
-        if (plugin.TribeLoop.Active) return "The allied society run is going; stop it first.";
+        if (plugin.Activities.Blocker(this) is { } busy) return busy;
         if (OtherPlugins.StartBlocker(lookFirst: true) is { } inTheWay) return inTheWay;
         if (!Services.ClientState.IsLoggedIn || Services.Objects.LocalPlayer == null) return "Log in first.";
         if (!Vnav.Available) return "vnavmesh isn't loaded; it walks to the aetheryte, Cruisingway and the trader.";

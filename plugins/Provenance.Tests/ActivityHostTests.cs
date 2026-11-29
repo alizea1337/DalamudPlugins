@@ -1,0 +1,164 @@
+using System;
+using System.Collections.Generic;
+using Provenance.Core.Run;
+using Xunit;
+
+namespace Provenance.Tests;
+
+public class ActivityHostTests
+{
+    private sealed class Fake(string name, List<string>? order = null) : IActivity
+    {
+        public string Name => name;
+        public string BusyMessage => $"{name} is going; stop it first.";
+        public bool Active { get; set; }
+        public bool Paused { get; set; }
+        public bool Working => Active && !Paused;
+        public bool Skips { get; set; }
+        public bool SkipCutscenesNow => Skips;
+        public bool ThrowsOnUnload { get; set; }
+        public bool Unloaded { get; private set; }
+        public List<string>? UnloadOrder { get; set; }
+        public (string Reason, bool Problem, bool Now)? Stopped { get; private set; }
+
+        public void Tick() => order?.Add(name);
+
+        public void Stop(string reason = "Stopped.", bool problem = false, bool now = false)
+        {
+            Stopped = (reason, problem, now);
+            Active = false;
+        }
+
+        public void Unload()
+        {
+            UnloadOrder?.Add(name);
+            if (ThrowsOnUnload) throw new InvalidOperationException(name);
+            Unloaded = true;
+        }
+    }
+
+    private static (ActivityHost Host, Fake Run, Fake Cosmic, Fake Tribes) Three(List<string>? order = null)
+    {
+        var host = new ActivityHost();
+        var run = new Fake("run", order);
+        var cosmic = new Fake("cosmic", order);
+        var tribes = new Fake("tribes", order);
+        host.Add(run);
+        host.Add(cosmic);
+        host.Add(tribes);
+        return (host, run, cosmic, tribes);
+    }
+
+    [Fact]
+    public void NothingIsInTheWayWhileNothingIsUnderWay()
+    {
+        var (host, run, _, _) = Three();
+        Assert.Null(host.Blocker(run));
+        Assert.False(host.AnyActive);
+        Assert.Null(host.Current);
+    }
+
+    [Fact]
+    public void AnotherActivityUnderWayIsInTheWayWithItsOwnMessage()
+    {
+        var (host, run, cosmic, _) = Three();
+        cosmic.Active = true;
+        Assert.Equal("cosmic is going; stop it first.", host.Blocker(run));
+        Assert.Same(cosmic, host.Current);
+    }
+
+    [Fact]
+    public void AnActivityIsNeverInItsOwnWay()
+    {
+        var (host, _, cosmic, _) = Three();
+        cosmic.Active = true;
+        Assert.Null(host.Blocker(cosmic));
+    }
+
+    [Fact]
+    public void APausedActivityStillBlocksButDoesNotWork()
+    {
+        var (host, run, _, tribes) = Three();
+        tribes.Active = tribes.Paused = true;
+        Assert.NotNull(host.Blocker(run));
+        Assert.True(host.AnyActive);
+        Assert.False(host.AnyWorking);
+    }
+
+    [Fact]
+    public void TicksInTheOrderAdded()
+    {
+        var order = new List<string>();
+        var (host, _, _, _) = Three(order);
+        host.Tick();
+        Assert.Equal(new[] { "run", "cosmic", "tribes" }, order);
+    }
+
+    [Fact]
+    public void StopCurrentStopsTheOneUnderWayLikeItsOwnButton()
+    {
+        var (host, run, cosmic, _) = Three();
+        cosmic.Active = true;
+        Assert.True(host.StopCurrent());
+        Assert.Equal(("Stopped.", false, false), cosmic.Stopped);
+        Assert.Null(run.Stopped);
+    }
+
+    [Fact]
+    public void StopCurrentSaysWhenNothingWasUnderWay()
+    {
+        var (host, _, _, _) = Three();
+        Assert.False(host.StopCurrent());
+    }
+
+    [Fact]
+    public void StopWorkingStopsAtOnceAsAProblemAndLeavesPausedOnesAlone()
+    {
+        var (host, run, cosmic, tribes) = Three();
+        run.Active = true;
+        tribes.Active = tribes.Paused = true;
+        host.StopWorking("Someone moved you.");
+        Assert.Equal(("Someone moved you.", true, true), run.Stopped);
+        Assert.Null(cosmic.Stopped);
+        Assert.Null(tribes.Stopped);
+    }
+
+    [Fact]
+    public void CutscenesAreSkippedWhenAnyActivitySaysSo()
+    {
+        var (host, _, _, tribes) = Three();
+        Assert.False(host.SkipCutscenesNow);
+        tribes.Skips = true;
+        Assert.True(host.SkipCutscenesNow);
+    }
+
+    [Fact]
+    public void DescribesWhoWorksForTheLog()
+    {
+        var (host, _, cosmic, _) = Three();
+        cosmic.Active = true;
+        Assert.Equal("run working False, cosmic working True, tribes working False", host.DescribeWorking());
+    }
+
+    [Fact]
+    public void OneFailingUnloadDoesNotKeepTheOthersFromUnloading()
+    {
+        var (host, run, cosmic, tribes) = Three();
+        run.ThrowsOnUnload = true;
+        var failed = new List<string>();
+        host.Unload((a, _) => failed.Add(a.Name));
+        Assert.Equal(new[] { "run" }, failed);
+        Assert.True(cosmic.Unloaded);
+        Assert.True(tribes.Unloaded);
+    }
+
+    [Fact]
+    public void UnloadsTheLastAddedFirstSoTheFirstGoesLast()
+    {
+        var (host, run, cosmic, tribes) = Three();
+        var order = new List<string>();
+        run.UnloadOrder = cosmic.UnloadOrder = tribes.UnloadOrder = order;
+        host.Unload((_, _) => { });
+        Assert.Equal(new[] { "tribes", "cosmic", "run" }, order);
+    }
+}

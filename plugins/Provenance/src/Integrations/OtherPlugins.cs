@@ -56,7 +56,7 @@ internal static class OtherPlugins
         {
             var now = DateTime.UtcNow;
             var setting = plugin.Config.Security.PauseOtherPlugins;
-            var working = plugin.Runs.Working || plugin.CosmicLoop.Working || plugin.DeliveryLoop.Working || plugin.TribeLoop.Working;
+            var working = plugin.Activities.AnyWorking;
             var due = now >= nextLook;
             if (!due && setting == pauseOthers && working == runWorking) return;
             pauseOthers = setting;

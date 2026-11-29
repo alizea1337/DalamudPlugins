@@ -52,7 +52,7 @@ internal sealed record ReductionSource(uint ItemId, uint ClassJobId, string Zone
 /// before the next window; then everything left is crafted. Watches the stop rules throughout:
 /// knock-outs (with retries), a nearly full inventory, plugins going away, duties.
 /// </summary>
-internal sealed class RunEngine : IDisposable
+internal sealed class RunEngine : IDisposable, IActivity
 {
     /// <summary>The two workers of the gathering stage; only one works at a time (the fisher keeps its ticks while it reels in).</summary>
     private enum Worker { Land, Fish }
@@ -352,6 +352,10 @@ internal sealed class RunEngine : IDisposable
     /// <summary>When the next timed node opens or the next fish bites, while only those are left.</summary>
     public TimeSpan? NextWindow { get; private set; }
 
+    string IActivity.Name => "run";
+    string IActivity.BusyMessage => "An order run is going; stop it first.";
+    void IActivity.Unload() => Dispose();
+
     public bool Active => Phase is RunPhase.Running or RunPhase.Pausing or RunPhase.Paused or RunPhase.Stopping;
     /// <summary>The run acts on its own right now: not paused, not waiting out a duty or a knock-out.</summary>
     public bool Working => Phase is RunPhase.Running or RunPhase.Pausing or RunPhase.Stopping && !pausedForDuty && !knockedOut;
@@ -410,9 +414,7 @@ internal sealed class RunEngine : IDisposable
     {
         var plan = plugin.Plans.Plan;
         if (Active) return "A run is already going.";
-        if (plugin.CosmicLoop.Active) return "The Cosmic Exploration loop is going; stop it first.";
-        if (plugin.DeliveryLoop.Active) return "The custom deliveries are going; stop them first.";
-        if (plugin.TribeLoop.Active) return "The allied society run is going; stop it first.";
+        if (plugin.Activities.Blocker(this) is { } busy) return busy;
         if (OtherPlugins.StartBlocker() is { } inTheWay) return inTheWay;
         if (plugin.Plans.Catalog == null) return "Still reading game data.";
         if (plugin.Config.Order.IsEmpty) return "Add items to the order first.";

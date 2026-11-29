@@ -21,7 +21,7 @@ namespace Provenance.Run.Deliveries;
 /// client, crafted, gathered), then one tour through the clients handing everything in. A rank-up changes a client's
 /// requests, so after the tour the run plans again while deliveries are left. Ticked on the framework thread.
 /// </summary>
-internal sealed unsafe class DeliveryRun
+internal sealed unsafe class DeliveryRun : IActivity
 {
     private enum Step { Idle, Planning, Buy, Craft, Gather, Tour, Finished }
     private enum Visit { Travel, SwitchJob, Talk, Menu, Pick, Fill, After, Leave }
@@ -92,6 +92,13 @@ internal sealed unsafe class DeliveryRun
         shopper = new Shopper(plugin, Log) { GilBudget = GilLeft };
     }
 
+    // ------------------------------------------------------------------ as an activity
+
+    string IActivity.Name => "deliveries";
+    string IActivity.BusyMessage => "The custom deliveries are going; stop them first.";
+    void IActivity.Stop(string reason, bool problem, bool now) => Stop(reason, problem);
+    void IActivity.Unload() => Stop("Provenance was unloaded.", true);
+
     public bool Active => step is not (Step.Idle or Step.Finished);
     public bool Working => Active && !Paused;
     public bool Paused { get; private set; }
@@ -123,9 +130,7 @@ internal sealed unsafe class DeliveryRun
     public string? Start()
     {
         if (Active) return null;
-        if (plugin.Runs.Active) return "An order run is going; stop it first.";
-        if (plugin.CosmicLoop.Active) return "The Cosmic Exploration loop is going; stop it first.";
-        if (plugin.TribeLoop.Active) return "The allied society run is going; stop it first.";
+        if (plugin.Activities.Blocker(this) is { } busy) return busy;
         if (OtherPlugins.StartBlocker(lookFirst: true) is { } inTheWay) return inTheWay;
         if (!Services.ClientState.IsLoggedIn || Services.Objects.LocalPlayer == null) return "Log in first.";
         if (!Vnav.Available) return "vnavmesh isn't loaded; it walks to the clients, the vendors and the nodes.";
