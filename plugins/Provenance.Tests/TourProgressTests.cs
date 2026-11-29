@@ -116,4 +116,18 @@ public class TourProgressTests
         Assert.False(t.Showing);
         Assert.False(t.ShowsSkipNote);
     }
+
+    [Fact]
+    public void TheSafetyNoteIsForTheFirstTourOnly()
+    {
+        var t = TourProgress.Fresh();
+        t.SafetyDefaultsSet = true;
+        t.Next();
+        Assert.True(t.SafetyDefaultsSet);
+        t.Finish();
+        Assert.False(t.SafetyDefaultsSet);
+        t.SafetyDefaultsSet = true;
+        t.Skip();
+        Assert.False(t.SafetyDefaultsSet);
+    }
 }

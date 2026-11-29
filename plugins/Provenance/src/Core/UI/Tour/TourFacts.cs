@@ -26,6 +26,10 @@ internal static class TourFacts
             Others = OtherPlugins.State,
             PauseOthers = sec.PauseOtherPlugins,
             CharacterChecked = profile != null,
+            JobsWithoutGearset = profile == null ? null
+                : ClassJobs.Crafters.Concat(ClassJobs.Gatherers)
+                    .Where(j => profile.Job(j) is { Level: > 0, Source: StatSource.None })
+                    .Select(ClassJobs.Abbreviation).ToList(),
             CraftersWithGearset = profile?.Jobs.Count(j => ClassJobs.IsCrafter(j.ClassJobId) && j.Source != StatSource.None) ?? 0,
             GatherersWithGearset = profile?.Jobs.Count(j => ClassJobs.IsGatherer(j.ClassJobId) && j.Source != StatSource.None) ?? 0,
             CombatJob = c.Combat.ClassJob != 0 ? SettingRows.JobName(c.Combat.ClassJob) : null,
@@ -33,9 +37,21 @@ internal static class TourFacts
             KeptSafeCrafting = c.Tour?.KeptSafeCrafting ?? false,
             CraftFood = c.Consumables.CraftFood.ItemId != 0,
             GatherFood = c.Consumables.GatherFood.ItemId != 0,
-            StopsOn = (sec.StopWhenMoved ? 1 : 0) + (sec.StopForGameMaster ? 1 : 0) + (sec.StopWhenPlayerAppears ? 1 : 0) + (sec.StopForHiddenPlayer ? 1 : 0),
-            MaxRunMinutes = sec.MaxRunMinutes,
-            MaxGil = sec.MaxGilPerRun,
+            Safety = Safety(sec),
         };
     }
+
+    /// <summary>The Security page's stops, trades and limits, as the tour talks about them.</summary>
+    public static SafetySnapshot Safety(SecuritySettings sec) => new()
+    {
+        StopWhenMoved = sec.StopWhenMoved,
+        StopForGameMaster = sec.StopForGameMaster,
+        StopWhenPlayerAppears = sec.StopWhenPlayerAppears,
+        StopForHiddenPlayer = sec.StopForHiddenPlayer,
+        NearbyYalms = sec.NearbyYalms,
+        DeclineTrades = sec.DeclineTrades,
+        TradesOnlyDuringRuns = sec.TradesOnlyDuringRuns,
+        MaxRunMinutes = sec.MaxRunMinutes,
+        MaxGil = sec.MaxGilPerRun,
+    };
 }

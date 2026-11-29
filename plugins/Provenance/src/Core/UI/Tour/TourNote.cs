@@ -12,13 +12,13 @@ namespace Provenance.Core.UI.Tour;
 /// </summary>
 internal static class TourNote
 {
-    public static void Draw(CoreContext core, float width = 0)
+    public static void Draw(CoreContext core)
     {
         if (Ui.Collecting || core.Config.Tour is not { ShowsSkipNote: true } tour) return;
         var missing = TourChecks.Missing(TourFacts.Read(core));
         if (missing.Count == 0) return;
         var s = Ui.S;
-        Ui.BeginCard(width: width);
+        Ui.BeginCard();
         var start = ImGui.GetCursorScreenPos();
         var inner = Ui.CardInnerWidth;
         var close = 26 * s;
@@ -27,11 +27,17 @@ internal static class TourNote
         using (Ui.Group())
         {
             Ui.Wrapped("Still missing from the tour: " + string.Join(", ", missing) + ".", Palette.TextMuted, inner - close - 30 * s);
-            ImGui.SetCursorPosX(ImGui.GetCursorPosX() - 10 * s);
-            if (Ui.LinkButton("Take the tour", Palette.Accent, FontAwesomeIcon.Route, "Opens the tour again from its welcome.", "##tournoteagain"))
+            // Not while a run goes: the tour would cover its page and its Stop button.
+            if (TourView.Busy(core) is { } busy)
+                using (Ui.F.Small.Push()) Ui.Wrapped(busy, Palette.TextFaint);
+            else
             {
-                tour.Restart();
-                core.Config.Save();
+                ImGui.SetCursorPosX(ImGui.GetCursorPosX() - 10 * s);
+                if (Ui.LinkButton("Take the tour", Palette.Accent, FontAwesomeIcon.Route, "Opens the tour again from its welcome.", "##tournoteagain"))
+                {
+                    tour.Restart();
+                    core.Config.Save();
+                }
             }
         }
         var after = ImGui.GetCursorScreenPos();

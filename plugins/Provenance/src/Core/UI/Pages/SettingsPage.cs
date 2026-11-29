@@ -513,7 +513,10 @@ internal sealed class SettingsPage : Page
         using (Ui.Section("Take the tour again", "A short walk through what Provenance needs and the settings that matter most. Your settings stay as they are until you change them."))
         {
             ImGui.Dummy(new Vector2(0, 2 * s));
-            if (Ui.Button("Take the tour again", Ui.Kind.Secondary, FontAwesomeIcon.Route, id: "##tourrestart") && !Ui.Collecting)
+            // Not while a run goes: the tour would cover its page and its Stop button.
+            var busy = Ui.Collecting ? null : Tour.TourView.Busy(Context);
+            if (Ui.Button("Take the tour again", Ui.Kind.Secondary, FontAwesomeIcon.Route, enabled: busy == null, tooltip: busy, id: "##tourrestart")
+                && !Ui.Collecting)
             {
                 Config.Tour!.Restart();
                 Config.Save();

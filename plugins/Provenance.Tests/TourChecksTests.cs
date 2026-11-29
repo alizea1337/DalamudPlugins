@@ -19,9 +19,11 @@ public class TourChecksTests
         CraftPlaces = 1,
         CraftFood = true,
         GatherFood = true,
-        StopsOn = 4,
-        MaxRunMinutes = 240,
-        MaxGil = 500_000,
+        Safety = new SafetySnapshot
+        {
+            StopWhenMoved = true, StopForGameMaster = true, StopWhenPlayerAppears = true, StopForHiddenPlayer = true,
+            NearbyYalms = 15, DeclineTrades = true, TradesOnlyDuringRuns = true, MaxRunMinutes = 240, MaxGil = 500_000,
+        },
     };
 
     // ------------------------------------------------------------------ what's missing
@@ -33,7 +35,8 @@ public class TourChecksTests
     [Fact]
     public void AFreshPlayerMissesTheCharacterCheckACombatJobAndACraftingPlace()
         => Assert.Equal(new[] { "a character check", "a combat job", "a crafting place" },
-            TourChecks.Missing(AllSet with { CharacterChecked = false, CraftersWithGearset = 0, GatherersWithGearset = 0, CombatJob = null, CraftPlaces = 0 }));
+            TourChecks.Missing(AllSet with { CharacterChecked = false, CraftersWithGearset = 0, GatherersWithGearset = 0, CombatJob = null, CraftPlaces = 0,
+                JobsWithoutGearset = new[] { "CRP" } }));
 
     [Fact]
     public void KeepingCraftWhereItsSafeMeansNoCraftingPlaceIsMissing()
@@ -60,12 +63,18 @@ public class TourChecksTests
         => Assert.Empty(TourChecks.Missing(AllSet with { PauseOthers = false }));
 
     [Fact]
-    public void ACheckedCharacterWithoutGearsetsMissesThem()
+    public void EachUnlockedJobWithoutAGearsetIsMissing()
     {
-        Assert.Equal(new[] { "gearsets for your crafters" }, TourChecks.Missing(AllSet with { CraftersWithGearset = 0 }));
-        Assert.Equal(new[] { "gearsets for your gatherers" }, TourChecks.Missing(AllSet with { GatherersWithGearset = 0 }));
-        Assert.Equal(new[] { "gearsets for your crafters and gatherers" },
-            TourChecks.Missing(AllSet with { CraftersWithGearset = 0, GatherersWithGearset = 0 }));
+        Assert.Equal(new[] { "a gearset for CUL" }, TourChecks.Missing(AllSet with { JobsWithoutGearset = new[] { "CUL" } }));
+        Assert.Equal(new[] { "gearsets for CUL, ALC and MIN" }, TourChecks.Missing(AllSet with { JobsWithoutGearset = new[] { "CUL", "ALC", "MIN" } }));
+    }
+
+    [Fact]
+    public void TheSummaryNamesTheJobsWithoutAGearset()
+    {
+        var line = TourChecks.Summary(AllSet with { JobsWithoutGearset = new[] { "CUL", "ALC", "MIN" } }).Single(l => l.Part == "Character");
+        Assert.Equal(SummaryTone.Missing, line.Tone);
+        Assert.Equal("No gearset for CUL, ALC, MIN", line.Text);
     }
 
     [Fact]
@@ -94,7 +103,7 @@ public class TourChecksTests
         Assert.Equal(new[] { "Plugins", "Character", "Combat job", "Crafting", "Food", "Safety" }, lines.Select(l => l.Part));
         Assert.All(lines, l => Assert.Equal(SummaryTone.Set, l.Tone));
         Assert.Equal("Paladin", lines.Single(l => l.Part == "Combat job").Text);
-        Assert.Equal("4 stops on, a 4-hour limit, at most 500,000 gil", lines.Single(l => l.Part == "Safety").Text);
+        Assert.Equal("4 stops on, a 4-hour time limit, at most 500,000 gil", lines.Single(l => l.Part == "Safety").Text);
     }
 
     [Fact]
@@ -118,7 +127,30 @@ public class TourChecksTests
     [Fact]
     public void NoLimitsAreSaidPlainly()
         => Assert.Equal("4 stops on, no time or gil limit",
-            TourChecks.Summary(AllSet with { MaxRunMinutes = 0, MaxGil = 0 }).Single(l => l.Part == "Safety").Text);
+            TourChecks.Summary(AllSet with { Safety = AllSet.Safety with { MaxRunMinutes = 0, MaxGil = 0 } }).Single(l => l.Part == "Safety").Text);
+
+    // ------------------------------------------------------------------ the safety words
+
+    [Fact]
+    public void TheOwnersRecommendedSafetyReadsPlainly()
+        => Assert.Equal(new[]
+        {
+            "stop when the character is moved, a game master is around or a hidden player is close by (within 50 yalms)",
+            "refuse trade requests during runs",
+        }, TourChecks.SafetyWords(Recommended.Safety));
+
+    [Fact]
+    public void LimitsAreNamedWhenSet()
+        => Assert.Equal(new[] { "refuse trade requests", "a 90-minute time limit", "a 20,000 gil limit" },
+            TourChecks.SafetyWords(new SafetySnapshot { DeclineTrades = true, MaxRunMinutes = 90, MaxGil = 20_000 }));
+
+    [Fact]
+    public void NothingOnSaysNothing()
+        => Assert.Empty(TourChecks.SafetyWords(default));
+
+    [Fact]
+    public void TheStopsAreCounted()
+        => Assert.Equal(2, new SafetySnapshot { StopWhenMoved = true, StopForHiddenPlayer = true }.StopsOn);
 
     // ------------------------------------------------------------------ the plugin lines
 

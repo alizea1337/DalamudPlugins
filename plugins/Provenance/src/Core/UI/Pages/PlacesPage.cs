@@ -57,11 +57,9 @@ internal sealed class PlacesPage : Page
             if (Test.Running) return ("Going to a place", Palette.Accent);
             if (List.Count == 0) return ("No places yet", Palette.TextFaint);
             var craft = List.Count(p => p.CraftHere);
-            return ($"{Count(List.Count, "place")}, {craft} to craft at", Palette.TextFaint);
+            return ($"{Logic.Text.Words.Count(List.Count, "place")}, {craft} to craft at", Palette.TextFaint);
         }
     }
-
-    private static string Count(int n, string what) => n == 1 ? $"1 {what}" : $"{n} {what}s";
 
     public override void Draw()
     {
@@ -77,9 +75,13 @@ internal sealed class PlacesPage : Page
         DrawPlaces(w);
     }
 
-    /// <summary>The page under its heading: the places, adding one, and the rule for a zone with none (the tour shows it too).</summary>
-    internal void DrawPlaces(float w)
+    /// <summary>Drawn in the tour: Go is off there (its trip would move the character while the tour covers the window).</summary>
+    private bool inTour;
+
+    /// <summary>The page under its heading: the places, adding one, and the rule for a zone with none (the tour shows it too, without Go).</summary>
+    internal void DrawPlaces(float w, bool tour = false)
     {
+        inTour = tour;
         // With nothing saved yet, adding comes first; after that the list is what the page is for.
         if (List.Count > 0 || Ui.Collecting) DrawList(w);
         DrawAdd(w);
@@ -184,7 +186,7 @@ internal sealed class PlacesPage : Page
         }
         else
         {
-            var goWhy = Test.Blocked ? "A run is going." : Test.Running ? "On the way to another place." : why;
+            var goWhy = inTour ? "Go works on the Places page, once the tour is over." : Test.Blocked ? "A run is going." : Test.Running ? "On the way to another place." : why;
             if (Ui.Button(goLabel, Ui.Kind.Secondary, goIcon, enabled: goWhy == null,
                     tooltip: goWhy ?? "Travels there now, the way a run would, so you can check that it gets there.", id: "##placego" + p.Id))
                 Go(p);

@@ -118,7 +118,11 @@ public sealed class Configuration : IPluginConfiguration
                 RetainersSeen = c.Retainers.Count > 0,
                 CosmicRecorded = c.Cosmic.Records.Count > 0,
             });
-            if (Core.Logic.Tour.NewUser.GetsSafetyDefaults(hadFile)) c.Security.UseNewUserDefaults();
+            if (Core.Logic.Tour.NewUser.GetsSafetyDefaults(hadFile))
+            {
+                c.Security.UseNewUserDefaults();
+                c.Tour.SafetyDefaultsSet = true;
+            }
         }
         return c;
     }

@@ -18,15 +18,13 @@ namespace Provenance.Core.UI.Pages;
 /// </summary>
 internal static class SettingRows
 {
-    private static Ui.Recommend? Tick(bool tour, bool value, bool recommended) => Ui.Recommendation(tour, value, recommended);
-
     // ------------------------------------------------------------------ owned items (General)
 
     public static void Saddlebag(CoreContext core, bool tour = false)
     {
         var st = core.Config.Stock;
         var v = st.Saddlebag;
-        if (Ui.Checkbox("Saddlebag", ref v, "Counted once you've opened the saddlebag this session.", tag: Tick(tour, v, Recommended.Saddlebag)))
+        if (Ui.Checkbox("Saddlebag", ref v, "Counted once you've opened the saddlebag this session.", tag: Ui.Recommendation(tour, v, Recommended.Saddlebag)))
         { st.Saddlebag = v; core.Changed(); }
     }
 
@@ -40,19 +38,13 @@ internal static class SettingRows
         var hint = known is { Count: > 0 }
             ? $"Counts what your {known.Count} known retainers held when last opened; a run takes it out at a summoning bell."
             : "Open each retainer once at a summoning bell so Provenance knows what they hold; a run then takes it out.";
-        if (Ui.Checkbox("Retainers", ref v, hint, tag: Tick(tour, v, Recommended.Retainers))) { st.Retainers = v; core.Changed(); }
+        if (Ui.Checkbox("Retainers", ref v, hint, tag: Ui.Recommendation(tour, v, Recommended.Retainers))) { st.Retainers = v; core.Changed(); }
         if (!st.Retainers || known is not { Count: > 0 }) return;
         foreach (var r in known.Values.OrderBy(r => r.Name))
         {
             ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 30 * s);
-            using (Ui.F.Small.Push()) Ui.Muted($"{r.Name}: {r.Items.Count} kinds of items, seen {Ago(r.SeenUtc)}");
+            using (Ui.F.Small.Push()) Ui.Muted($"{r.Name}: {r.Items.Count} kinds of items, seen {Logic.Text.Words.Ago(r.SeenUtc)}");
         }
-    }
-
-    private static string Ago(DateTime utc)
-    {
-        var span = DateTime.UtcNow - utc;
-        return span.TotalHours < 1 ? $"{Math.Max(1, (int)span.TotalMinutes)} min ago" : span.TotalDays < 1 ? $"{(int)span.TotalHours} h ago" : utc.ToLocalTime().ToString("d MMM");
     }
 
     // ------------------------------------------------------------------ crafting, gathering, fishing
@@ -74,14 +66,14 @@ internal static class SettingRows
         var rs = core.Config.Run;
         var v = rs.WaitForCollectableGp;
         if (Ui.Checkbox("Wait for GP before collectables", ref v, "The top reward needs the full collectable rotation (Scrutiny, Solid Reason), which takes 600 GP. On regular nodes the run waits next to the node until the GP is back; timed nodes are never waited for.",
-                tag: Tick(tour, v, Recommended.WaitForCollectableGp)))
+                tag: Ui.Recommendation(tour, v, Recommended.WaitForCollectableGp)))
         { rs.WaitForCollectableGp = v; core.Config.Save(); }
         using var waiting = Ui.Reveal(rs.WaitForCollectableGp, Ui.Last);
         if (!waiting) return;
         ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 30 * s);
         v = rs.UseCordials;
         if (Ui.Checkbox("Drink cordials instead of waiting", ref v, "Uses a Hi-Cordial, Cordial or Watered Cordial from your bags, the smallest that fills the gap, whenever one is off cooldown. Never buys any.",
-                tag: Tick(tour, v, Recommended.GatheringCordials)))
+                tag: Ui.Recommendation(tour, v, Recommended.GatheringCordials)))
         { rs.UseCordials = v; core.Config.Save(); }
     }
 
@@ -90,7 +82,7 @@ internal static class SettingRows
         var f = core.Config.Fishing;
         var v = f.UseCordials;
         if (Ui.Checkbox("Drink cordials for GP", ref v, "Uses a Hi-Cordial, Cordial or Watered Cordial from your bags when a buff the catch needs is short of GP. Never buys any.",
-                tag: Tick(tour, v, Recommended.FishingCordials)))
+                tag: Ui.Recommendation(tour, v, Recommended.FishingCordials)))
         { f.UseCordials = v; core.Config.Save(); }
     }
 
@@ -138,7 +130,7 @@ internal static class SettingRows
         var greens = Ui.Collecting ? 0 : GameState.BagCount(Workers.Combat.Chocobo.GysahlGreens);
         if (Ui.Checkbox("Call the chocobo", ref v, greens > 0
                 ? $"Uses Gysahl Greens from your bags ({greens} there) and puts the chocobo in the stance below."
-                : "Needs Gysahl Greens in your bags; without them the run fights alone.", tag: Tick(tour, v, Recommended.Chocobo)))
+                : "Needs Gysahl Greens in your bags; without them the run fights alone.", tag: Ui.Recommendation(tour, v, Recommended.Chocobo)))
         { c.Chocobo = v; core.Config.Save(); }
         using var chocobo = Ui.Reveal(c.Chocobo, Ui.Last);
         if (!chocobo) return;
@@ -158,7 +150,7 @@ internal static class SettingRows
         var v = c.PauseOtherPlugins;
         if (Ui.Checkbox(PluginConflicts.PauseSetting, ref v,
                 "Both stand aside while a run works and carry on as soon as it pauses, finishes or stops; their own settings stay as they are. "
-                + "Off: only YesAlready is paused, and only while custom deliveries are handed in.", tag: Tick(tour, v, Recommended.PauseOtherPlugins)))
+                + "Off: only YesAlready is paused, and only while custom deliveries are handed in.", tag: Ui.Recommendation(tour, v, Recommended.PauseOtherPlugins)))
         { c.PauseOtherPlugins = v; core.Config.Save(); }
     }
 
@@ -168,12 +160,12 @@ internal static class SettingRows
         var s = Ui.S;
         var c = core.Config.Security;
         var v = c.DeclineTrades;
-        if (Ui.Checkbox("Refuse trade requests", ref v, tag: Tick(tour, v, Recommended.DeclineTrades))) { c.DeclineTrades = v; core.Config.Save(); }
+        if (Ui.Checkbox("Refuse trade requests", ref v, tag: Ui.Recommendation(tour, v, Recommended.DeclineTrades))) { c.DeclineTrades = v; core.Config.Save(); }
         using var refusing = Ui.Reveal(c.DeclineTrades, Ui.Last);
         if (!refusing) return;
         ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 30 * s);
         v = c.TradesOnlyDuringRuns;
-        if (Ui.Checkbox("Only while a run is going", ref v, tag: Tick(tour, v, Recommended.TradesOnlyDuringRuns))) { c.TradesOnlyDuringRuns = v; core.Config.Save(); }
+        if (Ui.Checkbox("Only while a run is going", ref v, tag: Ui.Recommendation(tour, v, Recommended.TradesOnlyDuringRuns))) { c.TradesOnlyDuringRuns = v; core.Config.Save(); }
     }
 
     /// <summary>The tripwire's four stops, and how near counts as close by.</summary>
@@ -183,22 +175,22 @@ internal static class SettingRows
         var v = c.StopWhenMoved;
         if (Ui.Checkbox("Stop when the character is moved", ref v,
                 "Another zone, or far across this one in an instant, with no teleport, aethernet, door or knock-out before it. "
-                + "A game master can summon a character, for example.", tag: Tick(tour, v, Recommended.StopWhenMoved)))
+                + "A game master can summon a character, for example.", tag: Ui.Recommendation(tour, v, Recommended.StopWhenMoved)))
         { c.StopWhenMoved = v; core.Config.Save(); }
         v = c.StopForGameMaster;
         if (Ui.Checkbox("Stop when a game master is around", ref v, "Anyone the game shows as a game master, at any distance.",
-                tag: Tick(tour, v, Recommended.StopForGameMaster)))
+                tag: Ui.Recommendation(tour, v, Recommended.StopForGameMaster)))
         { c.StopForGameMaster = v; core.Config.Save(); }
         v = c.StopWhenPlayerAppears;
         if (Ui.Checkbox("Stop when a player appears close by", ref v,
                 "Someone who didn't walk there. Arrivals at an aetheryte don't count, but in busy places players also log in or come back from a duty right next to you.",
-                tag: Tick(tour, v, Recommended.StopWhenPlayerAppears)))
+                tag: Ui.Recommendation(tour, v, Recommended.StopWhenPlayerAppears)))
         { c.StopWhenPlayerAppears = v; core.Config.Save(); }
         var appears = Ui.Last;
         v = c.StopForHiddenPlayer;
         if (Ui.Checkbox("Stop when a hidden player is close by", ref v,
                 "Someone the game knows is there but doesn't draw, for 3 seconds. A low character display limit hides players in busy places too. "
-                + "A game master the game doesn't send to you at all can't be seen by any plugin.", tag: Tick(tour, v, Recommended.StopForHiddenPlayer)))
+                + "A game master the game doesn't send to you at all can't be seen by any plugin.", tag: Ui.Recommendation(tour, v, Recommended.StopForHiddenPlayer)))
         { c.StopForHiddenPlayer = v; core.Config.Save(); }
         using var watching = Ui.Reveal(c.StopWhenPlayerAppears || c.StopForHiddenPlayer, appears);
         if (watching)
@@ -311,7 +303,7 @@ internal static class SettingRows
         var win = core.Config.Window;
         var v = win.ReduceMotion;
         if (Ui.Checkbox("Reduce motion", ref v, "Pages, the sidebar and switches change in place instead of sliding. Fades stay, shorter.",
-                tag: Tick(tour, v, Recommended.ReduceMotion)))
+                tag: Ui.Recommendation(tour, v, Recommended.ReduceMotion)))
         { win.ReduceMotion = v; core.Config.Save(); }
     }
 
@@ -320,7 +312,7 @@ internal static class SettingRows
         .Select(n => new DropdownItem(n, n == "Normal" ? "default" : null)).ToList();
 
     /// <summary>The tooltip size recommended: the plugin's own first size.</summary>
-    public const TooltipSize RecommendedTooltipSize = TooltipSize.Normal;
+    public const TooltipSize RecommendedTooltipSize = (TooltipSize)Recommended.TooltipSize;
 
     /// <summary>The tooltip size field, with a sample to hover next to it.</summary>
     public static void TooltipSizePicker(CoreContext core, bool tour = false)

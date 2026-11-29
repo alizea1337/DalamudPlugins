@@ -53,6 +53,9 @@ internal static partial class Ui
         return target;
     }
 
+    /// <summary>Sets a stored value at once, so the next <see cref="Ease"/> or <see cref="Fade"/> moves from there.</summary>
+    public static void Snap(uint id, float value) => Eased[id] = value;
+
     /// <summary>Like <see cref="Ease"/>, for opacity and colour: it eases even with "Reduce motion".</summary>
     public static float Fade(uint id, float target, float speed = 18f)
     {

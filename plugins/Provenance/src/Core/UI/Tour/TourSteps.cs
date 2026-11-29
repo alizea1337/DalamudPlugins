@@ -1,11 +1,10 @@
 using System;
-using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Provenance.Core.Logic.Character;
-using Provenance.Core.Logic.SavedPlaces;
+using Provenance.Core.Logic.Text;
 using Provenance.Core.Logic.Tour;
 using Provenance.Core.UI.Pages;
 using Provenance.Core.UI.Theme;
@@ -17,61 +16,41 @@ internal sealed partial class TourView
 {
     public const string FaqUrl = "https://github.com/alizea1337/DalamudPlugins/blob/main/plugins/Provenance/docs/faq.md";
 
-    private static string Title(TourStep step) => step switch
-    {
-        TourStep.Plugins => "What you need",
-        TourStep.Character => "Your character",
-        TourStep.Places => "Where the run crafts",
-        TourStep.Supplies => "Supplies",
-        TourStep.Safety => "Safety",
-        TourStep.Interface => "Interface",
-        _ => "",
-    };
+    /// <summary>One step: its title and line under it, its body, and (where it has some) its recommendations.</summary>
+    /// <param name="UseRecommended">"Use recommended": the step's settings to the values tagged "Recommended"; null for none.</param>
+    private sealed record StepInfo(string Title, string Subtitle, Action Body, string? RecommendTooltip = null, Action? UseRecommended = null);
 
-    private static string Subtitle(TourStep step) => step switch
-    {
-        TourStep.Plugins => "A run moves with vnavmesh, and a few plugins get in its way. This list updates as you install, enable or switch them.",
-        TourStep.Character => "A run equips each job's best gearset, so Provenance needs to know them. Pick a combat job too, for monster drops.",
-        TourStep.Places => "A run crafts at the nearest place you tick, or somewhere safe from monsters when there's none. Add one now, or keep crafting where it's safe.",
-        TourStep.Supplies => "What a run counts as yours, when it stops for bag space, how it keeps your gear repaired, and what it eats and drinks.",
-        TourStep.Safety => "A run stops by itself when something looks wrong, and keeps to limits.",
-        TourStep.Interface => "How much the window moves, and how big its hover texts are. Size and colours are on the Interface page.",
-        _ => "",
-    };
+    /// <summary>The steps, by <see cref="TourStep"/>; the welcome and the end draw themselves.</summary>
+    private readonly StepInfo[] steps;
 
-    private static bool HasRecommendations(TourStep step) => step is TourStep.Plugins or TourStep.Character or TourStep.Places
-        or TourStep.Supplies or TourStep.Safety or TourStep.Interface;
-
-    private static string RecommendTooltip(TourStep step) => step switch
-    {
-        TourStep.Plugins => "Turns on pausing YesAlready and TextAdvance while a run is going.",
-        TourStep.Character => "Calls the chocobo in the attacker stance. The combat job is yours to pick.",
-        TourStep.Places => "Crafts where it's safe when a zone has no crafting place. Places are yours to add.",
-        TourStep.Supplies => $"Stops at {Recommended.MinFreeSlots} free slots, repairs below {Recommended.RepairBelow}%, counts the saddlebag and retainers, "
-                             + "drinks cordials, and picks the best food and medicine at your stats once your character is checked.",
-        TourStep.Safety => $"Stops when the character is moved, a game master is around or a hidden player is within {Recommended.NearbyYalms} yalms, "
-                           + "refuses trade requests during runs, and sets no gil or time limit.",
-        _ => "Normal tooltips, and the window moving as it usually does.",
-    };
-
-    /// <summary>"Use recommended" on a step: the step's settings to the values tagged "Recommended".</summary>
-    private void UseRecommended(TourStep step)
+    private StepInfo[] Steps()
     {
         var c = core.Config;
-        switch (step)
-        {
-            case TourStep.Plugins:
-                c.Security.PauseOtherPlugins = Recommended.PauseOtherPlugins;
-                break;
-            case TourStep.Character:
+        var list = new StepInfo[TourProgress.Count];
+        list[(int)TourStep.Welcome] = new StepInfo("", "", () => { });
+        list[(int)TourStep.Plugins] = new StepInfo("What you need",
+            "A run moves with vnavmesh, and a few plugins get in its way. This list updates as you install, enable or switch them.",
+            DrawPlugins, "Turns on pausing YesAlready and TextAdvance while a run is going.",
+            () => c.Security.PauseOtherPlugins = Recommended.PauseOtherPlugins);
+        list[(int)TourStep.Character] = new StepInfo("Your character",
+            "A run equips each job's best gearset, so Provenance needs to know them. Pick a combat job too, for monster drops.",
+            DrawCharacter, "Calls the chocobo in the attacker stance. The combat job is yours to pick.", () =>
+            {
                 c.Combat.Chocobo = Recommended.Chocobo;
                 c.Combat.ChocoboStance = Recommended.ChocoboStance;
-                break;
-            case TourStep.Places:
-                c.Places.WhenNoPlace = NoPlaceRule.CraftWhereSafe;
+            });
+        list[(int)TourStep.Places] = new StepInfo("Where the run crafts",
+            "A run crafts at the nearest place you tick, or somewhere safe from monsters when there's none. Add one now, or keep crafting where it's safe.",
+            DrawPlaces, "Crafts where it's safe when a zone has no crafting place. Places are yours to add.", () =>
+            {
+                c.Places.WhenNoPlace = Recommended.WhenNoPlace;
                 if (!c.Places.List.Any(p => p.CraftHere)) Tour.KeptSafeCrafting = true;
-                break;
-            case TourStep.Supplies:
+            });
+        list[(int)TourStep.Supplies] = new StepInfo("Supplies",
+            "What a run counts as yours, when it stops for bag space, how it keeps your gear repaired, and what it eats and drinks.",
+            DrawSupplies, $"Stops at {Recommended.MinFreeSlots} free slots, repairs below {Recommended.RepairBelow}%, counts the saddlebag and retainers, "
+                          + "drinks cordials, and picks the best food and medicine at your stats once your character is checked.", () =>
+            {
                 c.Security.MinFreeSlots = Recommended.MinFreeSlots;
                 c.Crafting.RepairBelow = Recommended.RepairBelow;
                 c.Stock.Saddlebag = Recommended.Saddlebag;
@@ -79,23 +58,32 @@ internal sealed partial class TourView
                 c.Run.WaitForCollectableGp = Recommended.WaitForCollectableGp;
                 c.Run.UseCordials = Recommended.GatheringCordials;
                 c.Fishing.UseCordials = Recommended.FishingCordials;
-                if (core.Main.Page<CharacterPage>() is { } character)
-                {
-                    PickBest(character, ConsumableKind.Food, Discipline.Hand, c.Consumables.CraftFood);
-                    PickBest(character, ConsumableKind.Medicine, Discipline.Hand, c.Consumables.CraftMedicine);
-                    PickBest(character, ConsumableKind.Food, Discipline.Land, c.Consumables.GatherFood);
-                    PickBest(character, ConsumableKind.Medicine, Discipline.Land, c.Consumables.GatherMedicine);
-                }
-                break;
-            case TourStep.Safety:
-                c.Security.UseRecommended();
-                break;
-            case TourStep.Interface:
+                if (core.Main.Page<CharacterPage>() is not { } character) return;
+                PickBest(character, ConsumableKind.Food, Discipline.Hand, c.Consumables.CraftFood);
+                PickBest(character, ConsumableKind.Medicine, Discipline.Hand, c.Consumables.CraftMedicine);
+                PickBest(character, ConsumableKind.Food, Discipline.Land, c.Consumables.GatherFood);
+                PickBest(character, ConsumableKind.Medicine, Discipline.Land, c.Consumables.GatherMedicine);
+            });
+        list[(int)TourStep.Safety] = new StepInfo("Safety", "A run stops by itself when something looks wrong, and keeps to limits.",
+            DrawSafety, $"{Capitalised(TourChecks.Join(TourChecks.SafetyWords(Recommended.Safety)))}; {Limits(Recommended.MaxGilPerRun, Recommended.MaxRunMinutes)}.", () => c.Security.UseRecommended());
+        list[(int)TourStep.Interface] = new StepInfo("Interface",
+            "How much the window moves, and how big its hover texts are. Size and colours are on the Interface page.",
+            DrawInterface, "Normal tooltips, and the window moving as it usually does.", () =>
+            {
                 c.Window.ReduceMotion = Recommended.ReduceMotion;
                 c.Window.TooltipSize = SettingRows.RecommendedTooltipSize;
-                break;
-        }
-        core.Changed();
+            });
+        list[(int)TourStep.Done] = new StepInfo("", "", () => { });
+        return list;
+    }
+
+    private static string Capitalised(string text) => text.Length == 0 ? text : char.ToUpperInvariant(text[0]) + text[1..];
+
+    /// <summary>The recommended gil and time limits in words: "no gil or time limit" with neither.</summary>
+    private static string Limits(int gil, int minutes)
+    {
+        if (gil <= 0 && minutes <= 0) return "no gil or time limit";
+        return (gil <= 0 ? "no gil limit" : $"a {gil:N0} gil limit") + " and " + TourChecks.TimeLimit(minutes);
     }
 
     /// <summary>The best food or medicine at the character's stats, HQ where it comes HQ; nothing before the character is checked.</summary>
@@ -104,19 +92,6 @@ internal sealed partial class TourView
         if (character.Best(kind, d) is not { } best) return;
         choice.ItemId = best.ItemId;
         choice.Hq = best.CanBeHq;
-    }
-
-    private void DrawStepBody(TourStep step)
-    {
-        switch (step)
-        {
-            case TourStep.Plugins: DrawPlugins(); break;
-            case TourStep.Character: DrawCharacter(); break;
-            case TourStep.Places: DrawPlaces(); break;
-            case TourStep.Supplies: DrawSupplies(); break;
-            case TourStep.Safety: DrawSafety(); break;
-            case TourStep.Interface: DrawInterface(); break;
-        }
     }
 
     /// <summary>A card's title, with a line under it.</summary>
@@ -205,7 +180,7 @@ internal sealed partial class TourView
             ImGui.SameLine(0, 12 * s);
             ImGui.SetCursorPosY(ImGui.GetCursorPosY() + (34 * s - ImGui.GetTextLineHeight()) / 2);
             if (profile == null) Ui.Text("Not checked yet", Palette.Warn);
-            else Ui.Text("Checked " + Ago(profile.CheckedAtUtc), Palette.TextMuted);
+            else Ui.Text("Checked " + Words.Ago(profile.CheckedAtUtc), Palette.TextMuted);
             if (page.CheckError is { } error) Ui.Wrapped(error, Palette.Danger);
         }
         if (profile != null)
@@ -258,15 +233,6 @@ internal sealed partial class TourView
         ImGui.Dummy(Vector2.Zero);
     }
 
-    private static string Ago(DateTime utc)
-    {
-        var span = DateTime.UtcNow - utc;
-        if (span.TotalMinutes < 1) return "just now";
-        if (span.TotalHours < 1) return $"{(int)span.TotalMinutes} min ago";
-        if (span.TotalDays < 1) return $"{(int)span.TotalHours} h ago";
-        return utc.ToLocalTime().ToString("d MMM");
-    }
-
     // ------------------------------------------------------------------ where the run crafts
 
     private void DrawPlaces()
@@ -286,7 +252,8 @@ internal sealed partial class TourView
             }
             Ui.EndCard();
         }
-        core.Main.Page<PlacesPage>()?.DrawPlaces(w);
+        // The page's own cards, without Go: that trip would move the character while the tour covers the window.
+        core.Main.Page<PlacesPage>()?.DrawPlaces(w, tour: true);
     }
 
     // ------------------------------------------------------------------ supplies
@@ -316,9 +283,9 @@ internal sealed partial class TourView
         else if (character != null)
         {
             using (Ui.F.Small.Push()) Ui.Muted("Crafters");
-            character.FoodRow(Discipline.Hand);
+            character.FoodRow(Discipline.Hand, tour: true);
             using (Ui.F.Small.Push()) Ui.Muted("Gatherers");
-            character.FoodRow(Discipline.Land);
+            character.FoodRow(Discipline.Land, tour: true);
             if (core.Plans.Profile == null)
                 using (Ui.F.Small.Push())
                     Ui.Wrapped("Check your character on the step before to see which suit your stats best.", Palette.TextMuted);
@@ -338,11 +305,16 @@ internal sealed partial class TourView
     {
         var s = Ui.S;
         var w = columnWidth;
-        var on = SafetyOn();
-        Ui.BeginCard(Palette.WithAlpha(on.Count > 0 ? Palette.Good : Palette.Warn, 0.07f), width: w);
-        Ui.Icon(on.Count > 0 ? FontAwesomeIcon.ShieldAlt : FontAwesomeIcon.ExclamationTriangle, on.Count > 0 ? Palette.Good : Palette.Warn, small: true);
+        var on = TourChecks.SafetyWords(TourFacts.Safety(core.Config.Security));
+        // A first settings file: these were switched on for the player, as the recommended set. Replaying: what's on now.
+        var text = Tour.SafetyDefaultsSet
+            ? "Switched on for you as the recommended set: " + TourChecks.Join(TourChecks.SafetyWords(Recommended.Safety)) + ". Change any of them below."
+            : on.Count > 0 ? "On now: " + TourChecks.Join(on) + "." : "None of the stops or limits is on.";
+        var good = Tour.SafetyDefaultsSet || on.Count > 0;
+        Ui.BeginCard(Palette.WithAlpha(good ? Palette.Good : Palette.Warn, 0.07f), width: w);
+        Ui.Icon(good ? FontAwesomeIcon.ShieldAlt : FontAwesomeIcon.ExclamationTriangle, good ? Palette.Good : Palette.Warn, small: true);
         ImGui.SameLine(0, 10 * s);
-        Ui.Wrapped(on.Count > 0 ? "On now: " + Join(on) + "." : "None of the stops or limits is on.", Palette.Text);
+        Ui.Wrapped(text, Palette.Text);
         Ui.EndCard();
 
         Ui.BeginCard(width: w);
@@ -361,29 +333,6 @@ internal sealed partial class TourView
         SettingRows.TimeLimit(core, tour: true);
         Ui.EndCard();
     }
-
-    /// <summary>The safety settings that are on, in plain words.</summary>
-    private List<string> SafetyOn()
-    {
-        var sec = core.Config.Security;
-        var stops = new List<string>();
-        if (sec.StopWhenMoved) stops.Add("the character is moved");
-        if (sec.StopForGameMaster) stops.Add("a game master is around");
-        if (sec.StopWhenPlayerAppears) stops.Add("a player appears close by");
-        if (sec.StopForHiddenPlayer) stops.Add("a hidden player is close by");
-        var on = new List<string>();
-        if (stops.Count > 0)
-            on.Add("stop when " + Join(stops, " or ") + (sec.StopWhenPlayerAppears || sec.StopForHiddenPlayer ? $" (within {sec.NearbyYalms} yalms)" : ""));
-        if (sec.DeclineTrades) on.Add(sec.TradesOnlyDuringRuns ? "refuse trade requests during runs" : "refuse trade requests");
-        if (sec.MaxRunMinutes > 0)
-            on.Add(sec.MaxRunMinutes % 60 == 0 ? $"a {sec.MaxRunMinutes / 60}-hour time limit" : $"a {sec.MaxRunMinutes}-minute time limit");
-        if (sec.MaxGilPerRun > 0) on.Add($"a {sec.MaxGilPerRun:N0} gil limit");
-        return on;
-    }
-
-    /// <summary>"a, b and c" (or "a, b or c").</summary>
-    private static string Join(IReadOnlyList<string> parts, string last = " and ")
-        => parts.Count <= 1 ? string.Join("", parts) : string.Join(", ", parts.Take(parts.Count - 1)) + last + parts[^1];
 
     // ------------------------------------------------------------------ interface
 
@@ -461,7 +410,7 @@ internal sealed partial class TourView
         Ui.Text(text, color);
     }
 
-    /// <summary>One part of the summary: its name in a column, then a tick, an amber mark or a quiet dot, and what it comes to.</summary>
+    /// <summary>One part of the summary: its name in a column, then a tick, an amber mark or a quiet dash, and what it comes to.</summary>
     private static void SummaryRow(SummaryLine line, float column)
     {
         var s = Ui.S;
@@ -473,13 +422,10 @@ internal sealed partial class TourView
             _ => (FontAwesomeIcon.Minus, Palette.TextFaint, Palette.TextMuted),
         };
         using (Ui.F.Strong.Push()) Ui.Text(line.Part);
-        ImGui.SetCursorScreenPos(new Vector2(start.X + column, start.Y));
         var isz = Ui.IconSize(icon, small: true);
         var dl = ImGui.GetWindowDrawList();
         using (Ui.F.IconSmall.Push())
-        {
             dl.AddText(new Vector2(start.X + column, start.Y + (ImGui.GetTextLineHeight() - isz.Y) / 2 + 1 * s), Palette.U32(color), icon.ToIconString());
-        }
         ImGui.SetCursorScreenPos(new Vector2(start.X + column + 22 * s, start.Y));
         Ui.Wrapped(line.Text, text);
         ImGui.SetCursorScreenPos(new Vector2(start.X, ImGui.GetItemRectMax().Y + 2 * s));

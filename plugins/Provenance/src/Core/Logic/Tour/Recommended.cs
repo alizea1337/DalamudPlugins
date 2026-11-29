@@ -1,3 +1,5 @@
+using Provenance.Core.Logic.SavedPlaces;
+
 namespace Provenance.Core.Logic.Tour;
 
 /// <summary>
@@ -9,6 +11,9 @@ public static class Recommended
 {
     // What you need
     public const bool PauseOtherPlugins = true;
+
+    // Where the run crafts
+    public const NoPlaceRule WhenNoPlace = NoPlaceRule.CraftWhereSafe;
 
     // Your character
     public const bool Chocobo = true;
@@ -42,6 +47,16 @@ public static class Recommended
     public const int MaxGilPerRun = 0;
     public const int MaxKnockOuts = 3;
 
+    /// <summary>The safety the tour recommends, as the Safety step talks about it.</summary>
+    public static SafetySnapshot Safety { get; } = new()
+    {
+        StopWhenMoved = StopWhenMoved, StopForGameMaster = StopForGameMaster, StopWhenPlayerAppears = StopWhenPlayerAppears,
+        StopForHiddenPlayer = StopForHiddenPlayer, NearbyYalms = NearbyYalms, DeclineTrades = DeclineTrades,
+        TradesOnlyDuringRuns = TradesOnlyDuringRuns, MaxRunMinutes = MaxRunMinutes, MaxGil = MaxGilPerRun,
+    };
+
     // Interface
     public const bool ReduceMotion = false;
+    /// <summary>Normal: the settings file's TooltipSize, by number (that type isn't part of the rules).</summary>
+    public const int TooltipSize = 1;
 }

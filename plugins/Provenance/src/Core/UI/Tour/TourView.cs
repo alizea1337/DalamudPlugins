@@ -13,7 +13,8 @@ namespace Provenance.Core.UI.Tour;
 /// <para>
 /// A welcome, six steps that each show the real settings (the same code as their pages, with "Recommended" tags and a
 /// "Use recommended" link), and a summary at the end. Closing the window leaves the tour where it is: it opens again at
-/// that step. "Skip tour" asks first, listing what's still missing.
+/// that step. "Skip tour" asks first, listing what's still missing. Should drawing it ever fail, the tour ends as
+/// skipped, so the window is never lost behind it.
 /// </para>
 /// <para>
 /// Motion: one moment at the welcome (the name fading and growing in, the lines under it following, light drifting
@@ -37,6 +38,8 @@ internal sealed partial class TourView
     private double enteredAt;
     private int direction;
     private double welcomeAt;
+    /// <summary>The bar at the top starts empty again (a new tour, or the window opened).</summary>
+    private bool emptyBar = true;
 
     // "Skip tour" was clicked: the warning is up, since when, and how tall it came out last frame.
     private bool skipAsked;
@@ -53,6 +56,7 @@ internal sealed partial class TourView
     {
         this.core = core;
         this.close = close;
+        steps = Steps();
     }
 
     private TourProgress Tour => core.Config.Tour!;
@@ -60,42 +64,87 @@ internal sealed partial class TourView
     /// <summary>The skip warning is up: Escape is its own then, not the window's.</summary>
     public bool DialogOpen => skipAsked;
 
-    /// <summary>The window opened: the step comes in again (the welcome plays again).</summary>
-    public void OnOpen()
+    /// <summary>
+    /// Why the tour can't be taken again right now, or null: it would cover the run's page and its Stop button, or the
+    /// Places page's trip.
+    /// </summary>
+    public static string? Busy(CoreContext core)
+        => core.Activities.AnyActive ? "A run is going: the tour would cover its page and its Stop button. Stop it first."
+            : core.PlaceTest.Running ? "A trip to a place is under way: wait for it to end first."
+            : null;
+
+    /// <summary>The tour starts showing (first time, or taken again): from the start, the welcome playing and the bar empty.</summary>
+    public void Begin()
     {
         shownStep = null;
         skipAsked = false;
+        emptyBar = true;
+        recommendedSet = null;
     }
+
+    /// <summary>The window opened: the step comes in again (the welcome plays again) and the bar fills from empty.</summary>
+    public void OnOpen() => Begin();
 
     public void Draw(Vector2 pos, Vector2 size)
     {
-        var s = Ui.S;
-        var now = ImGui.GetTime();
-        var step = Tour.Step;
-        if (shownStep != step)
+        var cards = Ui.CardDepth;
+        var disabled = false;
+        var clipped = false;
+        try
         {
-            direction = shownStep is { } before ? Math.Sign(step - before) : 0;
-            shownStep = step;
-            enteredAt = now;
-            if (step == TourStep.Welcome) welcomeAt = now;
-        }
+            var s = Ui.S;
+            var now = ImGui.GetTime();
+            var step = Tour.Step;
+            if (shownStep != step)
+            {
+                direction = shownStep is { } before ? Math.Sign(step - before) : 0;
+                shownStep = step;
+                enteredAt = now;
+                if (step == TourStep.Welcome) welcomeAt = now;
+            }
 
-        // Under the warning nothing else answers the mouse; it keeps its look, the scrim dims it.
-        var dialog = skipAsked;
-        if (dialog)
-        {
-            ImGui.PushStyleVar(ImGuiStyleVar.DisabledAlpha, 1f);
-            ImGui.BeginDisabled();
+            // Under the warning nothing else answers the mouse; it keeps its look, the scrim dims it.
+            var dialog = skipAsked;
+            if (dialog)
+            {
+                ImGui.PushStyleVar(ImGuiStyleVar.DisabledAlpha, 1f);
+                ImGui.BeginDisabled();
+                disabled = true;
+            }
+            if (step == TourStep.Welcome)
+            {
+                ImGui.PushClipRect(pos, pos + size, true);
+                clipped = true;
+                DrawWelcome(pos, size, now - welcomeAt);
+                ImGui.PopClipRect();
+                clipped = false;
+            }
+            else DrawStep(pos, size, step, now - enteredAt);
+            ImGui.SetCursorScreenPos(new Vector2(pos.X + size.X - 24 * s - 30 * s, pos.Y + (HeaderHeight * s - 30 * s) / 2));
+            if (Ui.IconButton("##tourclose", FontAwesomeIcon.Times, "Close the window. The tour opens again at this step.")) close();
+            if (dialog)
+            {
+                ImGui.EndDisabled();
+                ImGui.PopStyleVar();
+                disabled = false;
+                DrawSkipDialog(pos, size, now - skipAt);
+            }
         }
-        if (step == TourStep.Welcome) DrawWelcome(pos, size, now - welcomeAt);
-        else DrawStep(pos, size, step, now - enteredAt);
-        ImGui.SetCursorScreenPos(new Vector2(pos.X + size.X - 24 * s - 30 * s, pos.Y + (HeaderHeight * s - 30 * s) / 2));
-        if (Ui.IconButton("##tourclose", FontAwesomeIcon.Times, "Close the window. The tour opens again at this step.")) close();
-        if (dialog)
+        catch (Exception e)
         {
-            ImGui.EndDisabled();
-            ImGui.PopStyleVar();
-            DrawSkipDialog(pos, size, now - skipAt);
+            // Never leave the player locked out behind a tour that can't be drawn: the window comes back, as after a skip.
+            Services.Log.Error(e, "The tour failed to draw; it ends as skipped");
+            Ui.UnwindCards(cards);
+            End(skipped: true);
+        }
+        finally
+        {
+            if (clipped) ImGui.PopClipRect();
+            if (disabled)
+            {
+                ImGui.EndDisabled();
+                ImGui.PopStyleVar();
+            }
         }
     }
 
@@ -124,7 +173,7 @@ internal sealed partial class TourView
     {
         if (skipped) Tour.Skip();
         else Tour.Finish();
-        skipAsked = false;
+        Begin();
         Save();
         core.ShowPlan();
     }
@@ -136,11 +185,8 @@ internal sealed partial class TourView
         var s = Ui.S;
         var reduce = Ui.ReduceMotion;
         var dl = ImGui.GetWindowDrawList();
-        var now = ImGui.GetTime();
         // The light comes up with the name and keeps drifting while the welcome is open.
-        ImGui.PushClipRect(pos, pos + size, true);
-        TourEffects.Aether(dl, pos, pos + size, now - welcomeAt, reduce, Math.Clamp((float)seconds / 1.2f, 0f, 1f));
-        ImGui.PopClipRect();
+        TourEffects.Aether(dl, pos, pos + size, seconds, reduce, Math.Clamp((float)seconds / 1.2f, 0f, 1f));
 
         const string tagline = "Turns a Teamcraft list into finished items, from the crystals up.";
         const string subline = "A few short steps set it up for your character.";
@@ -160,8 +206,7 @@ internal sealed partial class TourView
         DrawMark(dl, new Vector2(cx - 9 * s, y + markH / 2), 1.7f);
         y += markH + 14 * s;
         using (Ui.F.Display.Push()) dl.AddText(new Vector2(cx - nameW / 2, y), Palette.U32(Palette.Text), "Provenance");
-        var nameCenter = new Vector2(cx, y + nameH / 2);
-        TourEffects.Transform(dl, first, Vector2.Zero, w0.Alpha, w0.Scale, nameCenter);
+        TourEffects.Transform(dl, first, Vector2.Zero, w0.Alpha, w0.Scale, new Vector2(cx, y + nameH / 2));
         y += nameH + 12 * s;
 
         // The lines under it, one after another, each rising into place.
@@ -183,7 +228,7 @@ internal sealed partial class TourView
         const string start = "Get started";
         var startW = Ui.ButtonWidth(start, FontAwesomeIcon.ArrowRight) + 28 * s;
         var startMin = new Vector2(cx - startW / 2, y);
-        TourEffects.GlowUnder(dl, startMin, startMin + new Vector2(startW, buttonH), TourMotion.Glow(now - welcomeAt, reduce));
+        TourEffects.GlowUnder(dl, startMin, startMin + new Vector2(startW, buttonH), TourMotion.Glow(seconds, reduce));
         ImGui.SetCursorScreenPos(startMin);
         if (Ui.Button(start, Ui.Kind.Primary, FontAwesomeIcon.ArrowRight, startW, id: "##tourstart")) Next();
         y += buttonH + 12 * s;
@@ -226,7 +271,13 @@ internal sealed partial class TourView
         var barL = pos.X + 28 * s;
         var barR = pos.X + size.X - 28 * s;
         var barY = pos.Y + h - 2 * s;
-        var fill = Ui.Ease(ImGui.GetID("##tourbar"), tour.Fraction, 7f);
+        var barId = ImGui.GetID("##tourbar");
+        if (emptyBar)
+        {
+            Ui.Snap(barId, 0f);
+            emptyBar = false;
+        }
+        var fill = Ui.Ease(barId, tour.Fraction, 7f);
         dl.AddRectFilled(new Vector2(barL, barY), new Vector2(barR, barY + 3 * s), Palette.U32(Palette.Raised), 1.5f * s);
         if (fill > 0.001f)
             dl.AddRectFilled(new Vector2(barL, barY), new Vector2(barL + (barR - barL) * fill, barY + 3 * s), Palette.U32(Palette.Accent), 1.5f * s);
@@ -238,33 +289,39 @@ internal sealed partial class TourView
         var padX = (size.X - columnWidth) / 2;
         ImGui.SetCursorScreenPos(new Vector2(pos.X, top));
         ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(padX, 4 * s));
-        if (ImGui.BeginChild("##tourstep" + (int)step, new Vector2(size.X, pos.Y + size.Y - footer - top), false, ImGuiWindowFlags.AlwaysUseWindowPadding))
+        try
         {
-            var cdl = ImGui.GetWindowDrawList();
-            var first = cdl.VtxBuffer.Size;
-            var cards = Ui.CardDepth;
-            try
+            if (ImGui.BeginChild("##tourstep" + (int)step, new Vector2(size.X, pos.Y + size.Y - footer - top), false, ImGuiWindowFlags.AlwaysUseWindowPadding))
             {
-                if (step == TourStep.Done) DrawDone(seconds);
-                else
+                var cdl = ImGui.GetWindowDrawList();
+                var first = cdl.VtxBuffer.Size;
+                var cards = Ui.CardDepth;
+                try
                 {
-                    StepHeading(step);
-                    DrawStepBody(step);
+                    if (step == TourStep.Done) DrawDone(seconds);
+                    else
+                    {
+                        StepHeading(step);
+                        steps[(int)step].Body();
+                    }
                 }
+                catch
+                {
+                    // The cards it left open belong to this child's draw list: closed here, before the child ends.
+                    Ui.UnwindCards(cards);
+                    throw;
+                }
+                ImGui.Dummy(new Vector2(0, 12 * s));
+                var (alpha, slide) = TourMotion.StepEnter(seconds, Ui.ReduceMotion);
+                var offset = direction == 0 ? new Vector2(0, slide * 12 * s) : new Vector2(direction * slide * SlideDistance * s, 0);
+                TourEffects.Transform(cdl, first, offset, alpha);
             }
-            catch (Exception e)
-            {
-                Ui.UnwindCards(cards);
-                Services.Log.Error(e, "Tour step {Step} failed to draw", step);
-                Ui.Wrapped("This step hit an error and couldn't be drawn: " + e.Message, Palette.Danger);
-            }
-            ImGui.Dummy(new Vector2(0, 12 * s));
-            var (alpha, slide) = TourMotion.StepEnter(seconds, Ui.ReduceMotion);
-            var offset = direction == 0 ? new Vector2(0, slide * 12 * s) : new Vector2(direction * slide * SlideDistance * s, 0);
-            TourEffects.Transform(cdl, first, offset, alpha);
         }
-        ImGui.EndChild();
-        ImGui.PopStyleVar();
+        finally
+        {
+            ImGui.EndChild();
+            ImGui.PopStyleVar();
+        }
 
         DrawFooter(pos, size, step);
     }
@@ -273,10 +330,11 @@ internal sealed partial class TourView
     private void StepHeading(TourStep step)
     {
         var s = Ui.S;
+        var info = steps[(int)step];
         var start = ImGui.GetCursorScreenPos();
-        Ui.Heading(Title(step), Subtitle(step));
+        Ui.Heading(info.Title, info.Subtitle);
         ImGui.Dummy(new Vector2(0, 2 * s));
-        if (!HasRecommendations(step)) return;
+        if (info.UseRecommended is not { } use) return;
         var after = ImGui.GetCursorScreenPos();
         float titleH;
         using (Ui.F.Title.Push()) titleH = ImGui.GetTextLineHeight();
@@ -285,12 +343,14 @@ internal sealed partial class TourView
         var icon = justSet ? FontAwesomeIcon.Check : FontAwesomeIcon.Magic;
         var linkSize = Ui.LinkButtonSize(label, icon);
         ImGui.SetCursorScreenPos(new Vector2(start.X + columnWidth - linkSize.X, start.Y + (titleH - linkSize.Y) / 2));
-        if (Ui.LinkButton(label, Palette.Accent, icon, RecommendTooltip(step), "##tourrecommend"))
+        if (Ui.LinkButton(label, Palette.Accent, icon, info.RecommendTooltip, "##tourrecommend"))
         {
-            UseRecommended(step);
+            use();
+            core.Changed();
             recommendedSet = (step, DateTime.UtcNow);
         }
         ImGui.SetCursorScreenPos(after);
+        ImGui.Dummy(Vector2.Zero);
     }
 
     private void DrawFooter(Vector2 pos, Vector2 size, TourStep step)
@@ -326,7 +386,7 @@ internal sealed partial class TourView
 
     /// <summary>
     /// The warning behind "Skip tour": what's still missing for this player, "Go back" (the main button) and "Skip
-    /// anyway". Escape goes back.
+    /// anyway". Escape goes back while the window has the keyboard.
     /// </summary>
     private void DrawSkipDialog(Vector2 pos, Vector2 size, double seconds)
     {
@@ -351,12 +411,13 @@ internal sealed partial class TourView
         var backW = Ui.ButtonWidth("Go back");
         var skipW = Ui.ButtonWidth("Skip anyway");
         ImGui.SetCursorScreenPos(new Vector2(lineX + inner - backW - 10 * s - skipW, ImGui.GetCursorScreenPos().Y));
-        if (Ui.Button("Skip anyway", Ui.Kind.Secondary, id: "##tourskipanyway")) End(skipped: true);
+        var skipAnyway = Ui.Button("Skip anyway", Ui.Kind.Secondary, id: "##tourskipanyway");
         ImGui.SameLine(0, 10 * s);
         var goBack = Ui.Button("Go back", Ui.Kind.Primary, id: "##tourgoback");
         Ui.EndCard(0);
         dialogHeight = ImGui.GetCursorScreenPos().Y - min.Y;
         TourEffects.Transform(dl, first, new Vector2(0, (1f - a) * 8 * s * (Ui.ReduceMotion ? 0 : 1)), a);
-        if (goBack || ImGui.IsKeyPressed(ImGuiKey.Escape)) skipAsked = false;
+        if (skipAnyway) End(skipped: true);
+        else if (goBack || (ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows) && ImGui.IsKeyPressed(ImGuiKey.Escape))) skipAsked = false;
     }
 }

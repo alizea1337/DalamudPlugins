@@ -265,6 +265,8 @@ internal sealed class MainWindow : Window
                 return;
             }
             lastFullSize = size / Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale;
+            // A tour starting (the first time, or taken again) plays from its welcome with the bar empty.
+            if (!touring) tour.Begin();
             touring = true;
             tour.Draw(pos, size);
             overlayHold = tour.DialogOpen ? 2 : Math.Max(0, overlayHold - 1);

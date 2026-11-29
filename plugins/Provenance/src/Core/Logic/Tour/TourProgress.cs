@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.Serialization;
 
 namespace Provenance.Core.Logic.Tour;
 
@@ -40,6 +41,9 @@ public sealed class TourProgress
     /// <summary>The plan page's note after a skip was closed.</summary>
     public bool SkipNoteClosed { get; set; }
 
+    /// <summary>A first settings file got the recommended safety: the Safety step says so, until this tour ends.</summary>
+    public bool SafetyDefaultsSet { get; set; }
+
     /// <summary>For a new user: showing, at the welcome.</summary>
     public static TourProgress Fresh() => new() { State = TourState.Showing };
 
@@ -49,14 +53,18 @@ public sealed class TourProgress
     public const int Count = (int)TourStep.Done + 1;
 
     /// <summary>It covers the window (and no run starts) until it's finished or skipped.</summary>
+    [IgnoreDataMember] // worked out, not saved (the settings file's serializer honours this)
     public bool Showing => State == TourState.Showing;
 
     /// <summary>The step's number, 1 to <see cref="Count"/>.</summary>
+    [IgnoreDataMember] // worked out, not saved (the settings file's serializer honours this)
     public int Number => (int)Step + 1;
 
     /// <summary>How full the bar at the top is: empty at the welcome, full at the end.</summary>
+    [IgnoreDataMember] // worked out, not saved (the settings file's serializer honours this)
     public float Fraction => (float)Step / (Count - 1);
 
+    [IgnoreDataMember] // worked out, not saved (the settings file's serializer honours this)
     public bool ShowsSkipNote => State == TourState.Skipped && !SkipNoteClosed;
 
     public void Next()
@@ -72,6 +80,7 @@ public sealed class TourProgress
     public void Finish()
     {
         State = TourState.Over;
+        SafetyDefaultsSet = false;
         Step = TourStep.Welcome;
     }
 
@@ -79,6 +88,7 @@ public sealed class TourProgress
     {
         State = TourState.Skipped;
         SkipNoteClosed = false;
+        SafetyDefaultsSet = false;
         Step = TourStep.Welcome;
     }
 

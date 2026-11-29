@@ -5,6 +5,7 @@ using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Provenance.Core.Logic.Character;
+using Provenance.Core.Logic.Text;
 using Provenance.Core.UI.Theme;
 
 namespace Provenance.Core.UI.Pages;
@@ -36,7 +37,7 @@ internal sealed class CharacterPage : Page
         {
             if (!Services.ClientState.IsLoggedIn) return ("Log in to check your character", Palette.TextFaint);
             var p = Plans.Profile;
-            return p == null ? ("Not checked yet", Palette.Warn) : ("Checked " + Ago(p.CheckedAtUtc), Palette.Accent);
+            return p == null ? ("Not checked yet", Palette.Warn) : ("Checked " + Words.Ago(p.CheckedAtUtc), Palette.Accent);
         }
     }
 
@@ -111,7 +112,7 @@ internal sealed class CharacterPage : Page
             return;
         }
 
-        Ui.Heading(p.World.Length > 0 ? $"{p.Name} of {p.World}" : p.Name, $"Checked {Ago(p.CheckedAtUtc)}, and again by itself shortly after every job change. Each job shows its highest item level gearset, the one a run would equip.");
+        Ui.Heading(p.World.Length > 0 ? $"{p.Name} of {p.World}" : p.Name, $"Checked {Words.Ago(p.CheckedAtUtc)}, and again by itself shortly after every job change. Each job shows its highest item level gearset, the one a run would equip.");
         if (error != null) Ui.Wrapped(error, Palette.Danger);
         if (p.Note != null)
         {
@@ -423,20 +424,20 @@ internal sealed class CharacterPage : Page
         return total.Any(v => v > 0) ? total : null;
     }
 
-    /// <summary>The food and medicine pickers for crafters or gatherers (the tour's supplies step shows them too).</summary>
-    internal void FoodRow(Discipline d) => ConsumableRow(d);
+    /// <summary>The food and medicine pickers for crafters or gatherers; the tour's supplies step shows them with "Recommended" tags.</summary>
+    internal void FoodRow(Discipline d, bool tour) => ConsumableRow(d, tour);
 
     /// <summary>The food or medicine that adds the most at the character's stats (the pickers' "Best"); null before a check.</summary>
     internal ConsumableInfo? Best(ConsumableKind kind, Discipline d) => Ranked(kind, d).Select(r => r.C).FirstOrDefault();
 
-    private void ConsumableRow(Discipline d)
+    private void ConsumableRow(Discipline d, bool tour = false)
     {
         var s = Ui.S;
         var (food, medicine) = Config.Consumables.For(d);
         ImGui.SetCursorPosY(ImGui.GetCursorPosY() - 2 * s);
-        Picker("##food" + d, "Food", ConsumableKind.Food, d, food);
+        Picker("##food" + d, "Food", ConsumableKind.Food, d, food, tour);
         ImGui.SameLine(0, 16 * s);
-        Picker("##med" + d, "Medicine", ConsumableKind.Medicine, d, medicine);
+        Picker("##med" + d, "Medicine", ConsumableKind.Medicine, d, medicine, tour);
         ImGui.Dummy(new Vector2(0, 2 * s));
     }
 
@@ -444,7 +445,8 @@ internal sealed class CharacterPage : Page
     private readonly Dictionary<string, List<DropdownItem>> pickerItems = new();
 
     /// <summary>A field showing the current choice; it opens a searchable list of matching consumables.</summary>
-    private void Picker(string id, string label, ConsumableKind kind, Discipline d, ConsumableChoice choice)
+    /// <param name="tour">In the tour: a "Recommended" tag for the one that adds the most at your stats (once the character is checked).</param>
+    private void Picker(string id, string label, ConsumableKind kind, Discipline d, ConsumableChoice choice, bool tour = false)
     {
         var s = Ui.S;
         var catalog = Plans.Catalog;
@@ -490,6 +492,8 @@ internal sealed class CharacterPage : Page
             if (Ui.ToggleChip(id + "hq", "HQ", Palette.Accent, choice.Hq)) { choice.Hq = !choice.Hq; Config.Save(); }
             Ui.Tooltip("Use the high-quality version, which adds more.");
         }
+        if (tour && Best(kind, d) is { } top)
+            Ui.Tag(new Ui.Recommend(top.ItemId == choice.ItemId ? "Recommended" : "Recommended: " + top.Name, top.ItemId == choice.ItemId));
 
         var listed = pickerOptions.GetValueOrDefault(id);
         var at = listed?.FindIndex(c => c.ItemId == choice.ItemId) ?? -1;
@@ -548,12 +552,4 @@ internal sealed class CharacterPage : Page
         return string.Join(", ", parts) + (useHq ? ", HQ" : "");
     }
 
-    private static string Ago(DateTime utc)
-    {
-        var span = DateTime.UtcNow - utc;
-        if (span.TotalMinutes < 1) return "just now";
-        if (span.TotalHours < 1) return $"{(int)span.TotalMinutes} min ago";
-        if (span.TotalDays < 1) return $"{(int)span.TotalHours} h ago";
-        return utc.ToLocalTime().ToString("d MMM, HH:mm");
-    }
 }
