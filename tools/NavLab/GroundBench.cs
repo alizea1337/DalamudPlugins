@@ -218,6 +218,61 @@ public static class GroundBench
         return list;
     }
 
+    /// <summary>
+    /// The zone's own interaction links from the game's data: every NPC or event object of the zone (placed by the
+    /// Level sheet or the zone's layout) whose event, directly or through a greeting or a topic menu, is a warp
+    /// (<c>Warp</c>: ferries, boats, lifts, transporters) to a spot of the same zone (the warp's <c>Level</c> row).
+    /// Each with the warp's own words ("Travel to the Isles of Umbra for 40 gil?").
+    /// </summary>
+    public static List<(string Name, Vector3 From, Vector3 To)> Links(Bench bench, uint territory)
+    {
+        var levels = bench.Game.GetExcelSheet<Level>()!;
+        var warps = bench.Game.GetExcelSheet<Warp>()!;
+        var npcs = bench.Game.GetExcelSheet<ENpcBase>()!;
+        var objects = bench.Game.GetExcelSheet<EObj>()!;
+        var topics = bench.Game.GetExcelSheet<TopicSelect>()!;
+        var pre = bench.Game.GetExcelSheet<PreHandler>()!;
+
+        // Where each NPC and event object of the zone stands.
+        var placed = new List<(bool Npc, uint Id, Vector3 At)>();
+        foreach (var l in levels)
+            if (l.Territory.RowId == territory && l.Type is 8 or 45) placed.Add((l.Type == 8, l.Object.RowId, new Vector3(l.X, l.Y, l.Z)));
+        foreach (var (_, layer) in bench.LoadZone(territory).Layers)
+        {
+            foreach (var (id, at) in layer.EventObjects) placed.Add((false, id, at.Translation));
+            foreach (var (id, at) in layer.EventNpcs) placed.Add((true, id, at.Translation));
+        }
+
+        var list = new List<(string, Vector3, Vector3)>();
+        // The same NPC is often both in the Level sheet and in the layout, a hair apart: one yalm decides.
+        var seen = new HashSet<(uint, int, int, int)>();
+        foreach (var (isNpc, id, at) in placed)
+        {
+            if (!seen.Add((id, (int)MathF.Round(at.X), (int)MathF.Round(at.Y), (int)MathF.Round(at.Z)))) continue;
+            var events = isNpc
+                ? npcs.GetRowOrDefault(id)?.ENpcData.Select(d => d.RowId).ToList() ?? new List<uint>()
+                : objects.GetRowOrDefault(id) is { } o ? new List<uint> { o.Data.RowId } : new List<uint>();
+            var found = new List<uint>();
+            void Collect(uint e, int depth)
+            {
+                if (e == 0 || depth > 2) return;
+                if (e >> 16 == 2 && warps.HasRow(e)) found.Add(e);
+                else if (pre.GetRowOrDefault(e) is { } p) Collect(p.Target.RowId, depth + 1);
+                else if (topics.GetRowOrDefault(e) is { } topic) foreach (var s in topic.Shop) Collect(s.RowId, depth + 1);
+            }
+            foreach (var e in events) Collect(e, 0);
+            foreach (var w in found.Distinct())
+            {
+                var warp = warps.GetRow(w);
+                if (levels.GetRowOrDefault(warp.PopRange.RowId) is not { } to || to.Territory.RowId != territory) continue;
+                var words = warp.Question.ExtractText();
+                if (words.Length == 0) words = warp.Name.ExtractText();
+                list.Add(($"{(isNpc ? "NPC" : "object")} {id} \"{words}\"", at, new Vector3(to.X, to.Y, to.Z)));
+            }
+        }
+        return list;
+    }
+
     private static Vector3 V3(JsonElement e)
     {
         var a = e.EnumerateArray().Select(x => x.GetSingle()).ToArray();
@@ -263,18 +318,26 @@ public static class GroundBench
                     if (!candidates.Any(c => Vector3.Distance(c, q) < 0.5f)) candidates.Add(q);
                 }
         if (candidates.Count == 0) return null;
+        List<Vector3>? within = null;
         if (t.HasHeight)
         {
-            // The floor nearest the place's own height, and only that floor: a floor a storey above or below is
-            // not where the place is, even when a path happens to reach it.
+            // The floor nearest the place's own height first: a floor a storey above or below is not where the place
+            // is, even when a path happens to reach it (a storey is more than StoreyOff away).
             var nearest = candidates.Min(c => MathF.Abs(c.Y - t.At.Y));
             if (nearest > StoreyOff) return null;
+            within = candidates.Where(c => MathF.Abs(c.Y - t.At.Y) <= StoreyOff).OrderBy(c => MathF.Abs(c.Y - t.At.Y)).ThenBy(c => Vector3.Distance(c, t.At)).ToList();
             candidates = candidates.Where(c => MathF.Abs(c.Y - t.At.Y) <= nearest + 0.5f).ToList();
         }
         var ordered = candidates.OrderBy(c => t.HasHeight ? Vector3.Distance(c, t.At) : Vector2.Distance(new Vector2(c.X, c.Z), new Vector2(t.At.X, t.At.Z))).ToList();
         if (from == null) return ordered[0];
         foreach (var c in ordered)
             if (map.FindPath(from.Value, c, 1, 1).IsComplete) return c;
+        // None on that floor can be reached: ground a little lower or higher that can, still within StoreyOff of the
+        // place, is where a player stands to reach it (a node at the foot of a rock whose nearest floor is the hollow
+        // inside of the rock, say).
+        if (within != null)
+            foreach (var c in within)
+                if (map.FindPath(from.Value, c, 1, 1).IsComplete) return c;
         return ordered[0];
     }
 

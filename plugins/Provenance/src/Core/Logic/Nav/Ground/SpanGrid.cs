@@ -96,6 +96,9 @@ internal sealed class SpanGrid
     /// <summary>How many spans the grid holds now.</summary>
     public int Count { get; private set; }
 
+    /// <summary>One more than the highest span number handed out since the last <see cref="Reset"/> (for arrays kept per span).</summary>
+    public int Used => used;
+
     /// <summary>
     /// How many pieces of triangles cut in with <see cref="Rasterize(in Corners, int, int)"/> since the last
     /// <see cref="Reset"/> lay above the grid's top (more than <see cref="MaxHeight"/> cells over its bottom) or under

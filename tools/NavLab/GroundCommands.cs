@@ -230,8 +230,13 @@ public sealed class ReachCommand : ICommand
     public string Help => "reach <territory|list|all> [--tile N] [--threads N] [stage options]\n"
         + "For each real place in the zone (aetherytes and shards, gathering nodes, fishing spots, vendors, mobs): is there\n"
         + "walkable ground within 3 yalms (6 for aetherytes), and a complete path to it from the nearest aetheryte, or from\n"
-        + "another of the zone's aetherytes? Each miss gets a class: via a shard, a ledge (a drop, a jump or flying), a\n"
-        + "cosmoliner (another area of a Cosmic zone), under water, not on the ground, or a fault of the map. Places the\n"
+        + "another of the zone's aetherytes? Each miss gets a class: via a shard, a link (a ferry, boat, lift or transporter\n"
+        + "of the zone's own data, see links), flight (zones with a flight map: a flight from an aetheryte that the proof\n"
+        + "calls safe and a clear way down onto the place's ground; a dive counts as under water), a ledge (a drop, a jump or\n"
+        + "flying), a cosmoliner (another area of a Cosmic zone), under water, not on the ground, or a fault of the map. An\n"
+        + "island that comes within 4 yalms across and 2 up or down of the aetherytes' ground stays a fault even where flying\n"
+        + "reaches it, unless the files put something solid at walking height between the two everywhere they come that\n"
+        + "near (a wall, a fence, a railing). Places the\n"
         + "tables give no height for (vendors, mobs, aetherytes known only from the map) are counted apart, and entries at\n"
         + "(0, 0) are left out as broken. Prints a table by zone and every miss with its coordinates.";
 
@@ -254,7 +259,22 @@ public sealed class ReachCommand : ICommand
             var build = GroundBench.BuildZone(scene, settings, threads);
             using var map = build.Map;
             var stops = zone.Use == 60 ? GroundBench.Cosmoliners(bench, zone.Territory) : null;
-            var result = Reach.Of(map, scene, targets, stops, out var islands);
+            var links = GroundBench.Links(bench, zone.Territory);
+            // The flight map only where the plugin makes one, and only once a place needs it.
+            AirReach? air = null;
+            var airBuilt = false;
+            (string?, string?) ByAir(Vector3 ground)
+            {
+                if (!airBuilt)
+                {
+                    airBuilt = true;
+                    air = AirReach.For(bench, zone, scene, Reach.Starts(map, scene, targets).Select(a => a.At));
+                }
+                if (air == null) return (null, null);
+                var how = air.Reach(ground, true, out var whyNot);
+                return (how, how == null ? whyNot : null);
+            }
+            var result = Reach.Of(map, scene, targets, stops, links, ByAir, out var islands);
             allIslands += islands;
             foreach (var r in result) all[(r.Target.HasHeight, r.Kind)] = all.GetValueOrDefault((r.Target.HasHeight, r.Kind)) + 1;
             Console.WriteLine(Row($"{zone.Territory} {zone.Name}", classes, k => result.Count(r => r.Target.HasHeight && r.Kind == k), k => result.Count(r => !r.Target.HasHeight && r.Kind == k)) + $"\t{islands}");
@@ -295,11 +315,24 @@ public static class Reach
         OtherAetheryte,
         /// <summary>A complete path from one of the zone's aethernet shards: an interaction link.</summary>
         Shard,
+        /// <summary>
+        /// A complete path from where a warp of the zone's own data (a ferry, a boat, a lift, a transporter) puts one
+        /// down, its NPC or object being reached on foot from an aetheryte (or from another such warp).
+        /// </summary>
+        Link,
+        /// <summary>
+        /// Reached by air (zones with a flight map only): a flight from an aetheryte's air to free space over the
+        /// place's ground, safe by the proof, and a clear way straight down from there onto that ground.
+        /// </summary>
+        Flight,
         /// <summary>A real drop or cliff (two yalms or more, nothing to stand on between) beside the place's ground: a drop, a jump or flying.</summary>
         Ledge,
         /// <summary>In a Cosmic Exploration zone, on ground of its own that a cosmoliner stop serves (the stop's ground is joined to it on foot).</summary>
         Cosmoliner,
-        /// <summary>Under a water surface: the map keeps only the top of water deeper than a step.</summary>
+        /// <summary>
+        /// Under a water surface: the map keeps only the top of water deeper than a step. Also ground of its own under
+        /// water one can dive into that a dive from an aetheryte reaches (zones with a flight map; proven as for <see cref="Flight"/>).
+        /// </summary>
         UnderWater,
         /// <summary>No solid surface within 3 yalms.</summary>
         NotOnGround,
@@ -318,6 +351,8 @@ public static class Reach
         Class.Reached => "reached",
         Class.OtherAetheryte => "from another aetheryte",
         Class.Shard => "via a shard",
+        Class.Link => "link",
+        Class.Flight => "flight",
         Class.Ledge => "ledge",
         Class.Cosmoliner => "cosmoliner",
         Class.UnderWater => "under water",
@@ -341,6 +376,21 @@ public static class Reach
     /// <param name="startIslands">How many separate stretches of ground the zone's starts stand on (more than one: some
     /// places are reached only by teleporting to another aetheryte).</param>
     public static List<Result> Of(GroundMap map, ZoneScene scene, List<Target> targets, IReadOnlyList<(string Name, Vector3 At)>? stops, out int startIslands)
+        => Of(map, scene, targets, stops, null, null, out startIslands);
+
+    /// <summary>
+    /// How far across, at most, and how far up or down, at most, an island may come to the starts' ground before it is
+    /// suspect: a gap the map itself may have made.
+    /// </summary>
+    public const float NearAcross = 4f, NearStep = 2f;
+
+    /// <param name="links">The zone's warps (<see cref="GroundBench.Links"/>); null or empty: none.</param>
+    /// <param name="byAir">
+    /// Zones with a flight map: how the ground at a point is got to by air (or by diving) from the zone's aetherytes, in
+    /// a few words, or why not. Null in zones without one.
+    /// </param>
+    public static List<Result> Of(GroundMap map, ZoneScene scene, List<Target> targets, IReadOnlyList<(string Name, Vector3 At)>? stops,
+        IReadOnlyList<(string Name, Vector3 From, Vector3 To)>? links, Func<Vector3, (string? How, string? WhyNot)>? byAir, out int startIslands)
     {
         // Where each stop's ground is: a place joined on foot to one is served by that cosmoliner.
         var stopGround = (stops ?? Array.Empty<(string, Vector3)>()).Select(st => (st.Name, At: map.Nearest(st.At, 6, 6, walkOnly: true))).Where(st => st.At != null).ToList();
@@ -349,6 +399,27 @@ public static class Reach
         var shards = targets.Where(t => t.Kind == "shard" && !Broken(t)).Select(t => GroundBench.Ground(map, scene, t)).OfType<Vector3>().ToList();
         var startGround = new StartGround(map, starts.Select(a => a.At));
         startIslands = startGround.Islands;
+        // Where the zone's warps put one down, for those whose NPC or object can be walked to from a start or from
+        // where another such warp puts one down.
+        var landings = new List<(string Name, Vector3 At)>();
+        if (links is { Count: > 0 })
+        {
+            var reached = starts.Select(a => a.At).ToList();
+            var ends = links.Select(l => (l.Name, From: GroundBench.Ground(map, scene, new Target("link", l.Name, l.From, true)),
+                To: GroundBench.Ground(map, scene, new Target("link", l.Name, l.To, true)))).ToList();
+            for (var grown = true; grown;)
+            {
+                grown = false;
+                foreach (var (name, start, end) in ends)
+                {
+                    if (start == null || end == null || landings.Any(l => l.Name == name && l.At == end.Value)) continue;
+                    if (!reached.Any(f => map.FindPath(f, start.Value, 1, 1).IsComplete)) continue;
+                    landings.Add((name, end.Value));
+                    reached.Add(end.Value);
+                    grown = true;
+                }
+            }
+        }
         var results = new List<Result>();
         foreach (var t in targets)
         {
@@ -362,6 +433,12 @@ public static class Reach
             // An aetheryte or shard known only from the map stands where a player stands at it (the plaza, found as for a
             // start), not on the top of its crystal right above the marker.
             var ground = t.Kind is "aetheryte" or "shard" && !t.HasHeight ? Start(map, scene, t) : GroundBench.Ground(map, scene, t, from);
+            // Under water first: the nearest ground of a place on the bottom of deep water is the water's top, a storey up.
+            if (ground == null && t.HasHeight && NoGround(scene, s, t) is (Class.UnderWater, var wet))
+            {
+                results.Add(new Result(t, null, from, Class.UnderWater, wet));
+                continue;
+            }
             if (ground == null && t.HasHeight && map.Nearest(t.At, 3, 5) is { } storey && MathF.Abs(storey.Y - t.At.Y) > GroundBench.StoreyOff)
             {
                 results.Add(new Result(t, null, from, Class.NoPolygon, $"the nearest ground, {Text.Show(storey)}, is {storey.Y - t.At.Y:+0.0;-0.0} yalms from the place: another storey"));
@@ -401,6 +478,11 @@ public static class Reach
                 results.Add(new Result(t, ground, shard, Class.Shard, $"from the shard at {Text.Show(shard.Value)}"));
                 continue;
             }
+            if (landings.FirstOrDefault(l => map.FindPath(l.At, ground.Value, 1, 1).IsComplete) is { Name: { } link } landing)
+            {
+                results.Add(new Result(t, ground, landing.At, Class.Link, $"from where the warp of {link} puts one down, {Text.Show(landing.At)}"));
+                continue;
+            }
             var end = path.Corners.Count > 0 ? path.Corners[^1] : from.Value;
             var across = Vector2.Distance(new Vector2(end.X, end.Z), new Vector2(ground.Value.X, ground.Value.Z));
             var island = map.Reachable(ground.Value);
@@ -411,13 +493,26 @@ public static class Reach
                     $"a step of {ground.Value.Y - end.Y:+0.0;-0.0} yalms from the nearest reachable point {Text.Show(end)} to the place's ground ({(ground.Value.Y < end.Y ? "a drop" : "a jump or flying")}), {cliff}; island of {island} polygons"));
             else if (stopGround.FirstOrDefault(st => map.FindPath(st.At!.Value, ground.Value, 1, 1).IsComplete) is { Name: { } stop })
                 results.Add(new Result(t, ground, from, Class.Cosmoliner, $"on ground of its own (an island of {island} polygons) that the cosmoliner stop {stop} serves"));
-            else if (startGround.Closest(ground.Value) is var (near, step, distance) && distance <= 8 && Cliff(scene, s, near, ground.Value) is { } wall)
+            else if (startGround.Closest(ground.Value) is var (near, step, distance, nearIsland) && distance <= 8 && Cliff(scene, s, near, ground.Value) is { } wall)
                 results.Add(new Result(t, ground, from, Class.Ledge,
                     $"on an island of {island} polygons whose ground comes within {distance:0.0} yalms across of an aetheryte's ground at {Text.Show(near)}, {step:+0.0;-0.0} yalms up from it: a cliff ({(step < 0 ? "a drop" : "a climb, a jump or flying")}), {wall}"));
             else
-                results.Add(new Result(t, ground, from, Class.Island,
-                    $"on an island of {island} polygons; the nearest reachable point {Text.Show(end)} is {across:0} yalms across and {ground.Value.Y - end.Y:+0;-0} up; "
-                    + (distance <= 16 ? $"the aetherytes' ground comes within {distance:0.0} yalms across, {step:+0.0;-0.0} up, at {Text.Show(near)}" : "no ground of the aetherytes' islands within 16 yalms across")));
+            {
+                // An island that comes within a few yalms across and a couple up or down of the starts' ground may be cut
+                // off by the map itself (a fence, a railing, rubble): it stays a fault even where flying reaches it.
+                // Not suspect where the files themselves put something solid at walking height straight between the two.
+                var suspect = distance <= NearAcross && MathF.Abs(step) <= NearStep;
+                (Vector3 Start, Vector3 Island)? open = null;
+                var walled = suspect ? startGround.WalledOff(scene, ground.Value, out open) : null;
+                if (walled != null) suspect = false;
+                var (air, airMiss) = byAir?.Invoke(ground.Value) ?? (null, null);
+                var where = $"on an island of {island} polygons; the nearest reachable point {Text.Show(end)} is {across:0} yalms across and {ground.Value.Y - end.Y:+0;-0} up; "
+                    + (distance <= 16 ? $"the aetherytes' ground comes within {distance:0.0} yalms across, {step:+0.0;-0.0} up, at {Text.Show(near)}" : "no ground of the aetherytes' islands within 16 yalms across")
+                    + (walled != null ? $", walled off there by {walled}" : "")
+                    + (open is { } gap ? $"; nothing stands between {Text.Show(gap.Start)} and {Text.Show(gap.Island)}" : "");
+                if (air != null && !suspect) results.Add(new Result(t, ground, from, air.StartsWith("diving", StringComparison.Ordinal) ? Class.UnderWater : Class.Flight, $"{air}; {where}"));
+                else results.Add(new Result(t, ground, from, Class.Island, where + (air != null ? $" (near the starts' ground, so a fault though flying reaches it: {air})" : airMiss != null ? $"; not by air: {airMiss}" : "")));
+            }
         }
         return results;
     }
@@ -431,7 +526,7 @@ public static class Reach
         private const float Square = 8f;
         private readonly GroundMap map;
         private readonly Dictionary<(int, int), List<Vector3>> squares = new();
-        private readonly Dictionary<(int, Vector3), (Vector3, float, float)> known = new();
+        private readonly Dictionary<(int, Vector3), (Vector3, float, float, Vector3)> known = new();
 
         /// <summary>How many separate islands the starts stand on.</summary>
         public int Islands { get; }
@@ -463,16 +558,58 @@ public static class Reach
         }
 
         /// <summary>
-        /// The point of the starts' ground nearest (across) to the island <paramref name="point"/> stands on, the
-        /// height from it to that island and the distance across; within 16 yalms, else an infinite distance.
+        /// Whether the files put something solid at walking height (see <see cref="Wall"/>) between the island
+        /// <paramref name="point"/> stands on and the starts' ground everywhere the two come within
+        /// <see cref="NearAcross"/> yalms across and <see cref="NearStep"/> up or down of each other (each such spot
+        /// once a yalm): a few words on it, or null when somewhere nothing stands between (a gap the map may have made).
         /// </summary>
-        public (Vector3 Near, float Step, float Distance) Closest(Vector3 point)
+        public string? WalledOff(ZoneScene scene, Vector3 point) => WalledOff(scene, point, out _);
+
+        /// <param name="open">Where nothing stands between (the starts' side and the island's), when null is returned.</param>
+        public string? WalledOff(ZoneScene scene, Vector3 point, out (Vector3 Start, Vector3 Island)? open)
+        {
+            open = null;
+            var corners = map.IslandCorners(point);
+            if (corners.Count == 0) return null;
+            var seen = new HashSet<(int, int, int)>();
+            var spots = 0;
+            string? first = null;
+            foreach (var c in corners)
+            {
+                int sx = (int)MathF.Floor(c.X / Square), sz = (int)MathF.Floor(c.Z / Square);
+                for (var dz = -1; dz <= 1; dz++)
+                    for (var dx = -1; dx <= 1; dx++)
+                    {
+                        if (!squares.TryGetValue((sx + dx, sz + dz), out var list)) continue;
+                        foreach (var q in list)
+                        {
+                            if (Vector2.Distance(new Vector2(c.X, c.Z), new Vector2(q.X, q.Z)) > NearAcross || MathF.Abs(c.Y - q.Y) > NearStep) continue;
+                            if (!seen.Add(((int)MathF.Floor(c.X), (int)MathF.Floor(c.Z), (int)MathF.Floor(q.X * 7 + q.Z * 13)))) continue;
+                            spots++;
+                            if (Wall(scene, q, c) is not { } wall)
+                            {
+                                open = (q, c);
+                                return null;
+                            }
+                            first ??= $"{wall} at {Text.Show(q)}";
+                        }
+                    }
+            }
+            return first == null ? null : $"{first} and everywhere else they come near ({spots} spots)";
+        }
+
+        /// <summary>
+        /// The point of the starts' ground nearest (across) to the island <paramref name="point"/> stands on, the
+        /// height from it to that island and the distance across (within 16 yalms, else an infinite distance), and the
+        /// island's own point there.
+        /// </summary>
+        public (Vector3 Near, float Step, float Distance, Vector3 Island) Closest(Vector3 point)
         {
             var corners = map.IslandCorners(point);
-            if (corners.Count == 0) return (point, 0, float.PositiveInfinity);
+            if (corners.Count == 0) return (point, 0, float.PositiveInfinity, point);
             var key = Key(corners);
             if (known.TryGetValue(key, out var found)) return found;
-            var best = (Near: point, Step: 0f, Distance: float.PositiveInfinity);
+            var best = (Near: point, Step: 0f, Distance: float.PositiveInfinity, Island: point);
             foreach (var c in corners)
             {
                 int sx = (int)MathF.Floor(c.X / Square), sz = (int)MathF.Floor(c.Z / Square);
@@ -483,7 +620,7 @@ public static class Reach
                         foreach (var q in list)
                         {
                             var d = Vector2.Distance(new Vector2(c.X, c.Z), new Vector2(q.X, q.Z));
-                            if (d < best.Distance) best = (q, c.Y - q.Y, d);
+                            if (d < best.Distance) best = (q, c.Y - q.Y, d, c);
                         }
                     }
             }
@@ -534,6 +671,64 @@ public static class Reach
             steps++;
         });
         return steps == 0 ? $"a cliff of {high - low:0.0} yalms with nothing to stand on between" : null;
+    }
+
+    /// <summary>
+    /// What stands at walking height straight between two points of the ground, as the files have it: a few words on
+    /// the first solid surface met by the level lines between them at 0.7 to 1.9 yalms over the higher of the two (a
+    /// wall, a fence, a railing, a low beam: a character can't pass any of them), or null when nothing is there.
+    /// Water and the unseen roofs and exits of diving zones don't count.
+    /// </summary>
+    internal static string? Wall(ZoneScene scene, Vector3 a, Vector3 b)
+    {
+        var slope = MathF.Cos(GroundSettings.Game.MaxSlope / 180f * MathF.PI);
+        var floor = MathF.Max(a.Y, b.Y);
+        var box = new Box3(new Vector3(MathF.Min(a.X, b.X) - 0.1f, floor + 0.6f, MathF.Min(a.Z, b.Z) - 0.1f), new Vector3(MathF.Max(a.X, b.X) + 0.1f, floor + 2f, MathF.Max(a.Z, b.Z) + 0.1f));
+        string? found = null;
+        var touching = new List<int>();
+        scene.InstancesTouching(box, touching);
+        foreach (var index in touching)
+        {
+            if (found != null) break;
+            var at = scene.Instances[index];
+            scene.Triangles(index, (in Vector3 p, in Vector3 q, in Vector3 r, ulong material) =>
+            {
+                if (found != null) return;
+                if ((material & (Surfaces.DiveRoof | Surfaces.DiveExit)) != 0 || (Surfaces.Of(material) & (Surface.DiveWater | Surface.SolidWater)) != 0) return;
+                // Ground one could walk up onto is no wall (a hump between two stretches the map may have cut): only a
+                // face too steep to stand on, or one facing down, stops a character.
+                var n = Vector3.Cross(q - p, r - p);
+                if (n.Length() > 0 && n.Y / n.Length() >= slope && (Surfaces.Of(material) & (Surface.NoWalking | Surface.ZoneWall)) == 0 && (material & Surfaces.WalkersOnly) == 0) return;
+                for (var h = 0.7f; h <= 1.95f; h += 0.3f)
+                {
+                    var from = new Vector3(a.X, floor + h, a.Z);
+                    var to = new Vector3(b.X, floor + h, b.Z);
+                    if (!Crosses(from, to, p, q, r)) continue;
+                    found = $"{at.Origin.ToString().ToLowerInvariant()} {at.Key:X} ({h:0.0} yalms up)";
+                    return;
+                }
+            });
+        }
+        return found;
+    }
+
+    /// <summary>Whether the segment from <paramref name="from"/> to <paramref name="to"/> passes through the triangle (Möller and Trumbore).</summary>
+    private static bool Crosses(Vector3 from, Vector3 to, Vector3 p, Vector3 q, Vector3 r)
+    {
+        var direction = to - from;
+        Vector3 e1 = q - p, e2 = r - p;
+        var h = Vector3.Cross(direction, e2);
+        var det = Vector3.Dot(e1, h);
+        if (MathF.Abs(det) < 1e-9f) return false;
+        var f = 1 / det;
+        var sv = from - p;
+        var u = f * Vector3.Dot(sv, h);
+        if (u < 0 || u > 1) return false;
+        var qv = Vector3.Cross(sv, e1);
+        var v = f * Vector3.Dot(direction, qv);
+        if (v < 0 || u + v > 1) return false;
+        var t = f * Vector3.Dot(e2, qv);
+        return t >= 0 && t <= 1;
     }
 
     /// <summary>A flat shape cut down to where <paramref name="inside"/> is at least nought.</summary>

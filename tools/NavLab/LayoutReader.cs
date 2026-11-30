@@ -80,6 +80,8 @@ public sealed class LayoutLayer
     public readonly List<LayoutItem> Items = new();
     /// <summary>The event objects the layer places (the game's type 45): their base id (the EObj row) and where they stand.</summary>
     public readonly List<(uint BaseId, LayoutTransform Transform)> EventObjects = new();
+    /// <summary>The NPCs the layer places (the game's type 8): their base id (the ENpcBase row) and where they stand.</summary>
+    public readonly List<(uint BaseId, LayoutTransform Transform)> EventNpcs = new();
 
     /// <summary>
     /// Shown while these variants of the zone are in force (the territory's own and, where the game has picked
@@ -115,7 +117,7 @@ public sealed class ZoneFiles
 /// </summary>
 public static class LayoutReader
 {
-    public const byte BgPart = 1, SharedGroup = 6, EventObject = 45, CollisionBox = 57;
+    public const byte BgPart = 1, SharedGroup = 6, EventNpc = 8, EventObject = 45, CollisionBox = 57;
 
     /// <summary>All files start alike: a magic, the size, a number of chunks, then the chunk's magic and size.</summary>
     private const int Body = 0x14;
@@ -208,6 +210,7 @@ public static class LayoutReader
             layer.ByType[type] = layer.ByType.GetValueOrDefault(type) + 1;
             // An event object's base id (its EObj row) follows the instance's header (type, key, name, transform).
             if (type == EventObject) layer.EventObjects.Add((d.UInt(instance + 0x30), Transform(d, instance + 0x0C)));
+            if (type == EventNpc) layer.EventNpcs.Add((d.UInt(instance + 0x30), Transform(d, instance + 0x0C)));
             if (Item(d, instance, type) is not { } item) continue;
             item.Index = i;
             layer.Items.Add(item);

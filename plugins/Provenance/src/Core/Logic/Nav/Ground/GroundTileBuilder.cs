@@ -394,7 +394,7 @@ public sealed class GroundTileBuilder
     /// into the bottom's span (and ground won the merge: wading). That the bottom of water deeper than a step is out
     /// of reach on foot is an assumption, to check in game (could a character wade in water up to the chest?).
     /// </summary>
-    private void DropGroundUnderWater()
+    internal void DropGroundUnderWater()
     {
         var step = Settings.WalkableClimbCells;
         for (var z = 0; z < grid.Height; z++)
