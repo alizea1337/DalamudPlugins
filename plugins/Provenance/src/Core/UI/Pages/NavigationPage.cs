@@ -53,9 +53,13 @@ internal sealed class NavigationPage : Page
         var nav = Config.Navigation;
         Ui.BeginCard(width: w);
         var on = nav.UseOwn;
-        if (Ui.Checkbox("Use Provenance's own navigation", ref on,
-                "Maps every zone you enter, in the background, keeps the maps for next time, and moves your character on "
-                + "Provenance's trips instead of vnavmesh. A trip it can't make stops with the reason."))
+        // Once the movement hooks were looked for (the first trip, or /prov selfcheck) and not found, the switch says so.
+        var description = "Maps every zone you enter, in the background, keeps the maps for next time, and moves your character on "
+                          + "Provenance's trips instead of vnavmesh. A trip it can't make stops with the reason.";
+        if (Context.Mover.MoveFailure != null)
+            description += " Right now it can't move your character: the game's movement wasn't found (the game may have been updated), "
+                           + "so every trip stops at once. Switch it off to use vnavmesh until a plugin update.";
+        if (Ui.Checkbox("Use Provenance's own navigation", ref on, description))
         {
             nav.UseOwn = on;
             Config.Save();

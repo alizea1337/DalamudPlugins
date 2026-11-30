@@ -11,6 +11,7 @@ using FFXIVClientStructs.FFXIV.Client.Game.Control;
 using FFXIVClientStructs.FFXIV.Client.Game.Event;
 using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Component.GUI;
+using Provenance.Core.Logic.Diagnostics;
 using Provenance.Core.Logic.Run;
 using GameObjectStruct = FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject;
 
@@ -238,6 +239,32 @@ internal static unsafe class Interact
         if (window == null || !Present("SelectYesno", "No button", ((AddonSelectYesno*)window)->NoButton)) return false;
         new AddonMaster.SelectYesno((nint)window).No();
         return true;
+    }
+
+    /// <summary>
+    /// For <c>/prov selfcheck</c>: ECommons' button clicks need the game's event function, found by its own pattern the
+    /// first time a button is clicked; without it every click on a window's button fails.
+    /// </summary>
+    public static IEnumerable<CheckItem> SelfCheck()
+    {
+        const string what = "ECommons' click on a window's button";
+        try
+        {
+            var listener = typeof(ECommons.Automation.UIInput.ClickHelper).GetProperty("Listener",
+                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+            if (listener == null) return new[] { new CheckItem("Window clicks", CheckKind.Function, what, CheckState.WhenSeen, "can't be told in this ECommons") };
+            listener.GetValue(null);
+            return new[] { CheckItem.Ok("Window clicks", CheckKind.Function, what) };
+        }
+        catch (Exception e)
+        {
+            var inner = e is System.Reflection.TargetInvocationException { InnerException: { } x } ? x : e;
+            return new[]
+            {
+                CheckItem.Broken("Window clicks", CheckKind.Function, what, $"the game function ECommons clicks buttons with wasn't found ({inner.GetType().Name})",
+                    "no button in any window can be clicked (wait for an ECommons update in a plugin update)"),
+            };
+        }
     }
 
     /// <summary>

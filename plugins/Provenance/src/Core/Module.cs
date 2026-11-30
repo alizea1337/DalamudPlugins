@@ -32,6 +32,22 @@ internal interface IModule
 
     /// <summary>Its part of the Plan page. Null: it has none.</summary>
     IPlanSection? PlanSection => null;
+
+    /// <summary>Its fragile points for <c>/prov selfcheck</c>. Null: it has none of its own.</summary>
+    ISelfCheckPart? SelfCheck => null;
+}
+
+/// <summary>
+/// A feature's fragile points for <c>/prov selfcheck</c>: what a game update can break under it (game functions and
+/// hooks, sheets, rows and texts it is built on, shipped tables built from the game's files), declared next to the code
+/// that uses them. Framework thread; it only reads (a hook it checks is made disabled and let go, or reported as made).
+/// </summary>
+internal interface ISelfCheckPart
+{
+    /// <summary>The feature in the window's words ("Cosmic Exploration"): named should the check itself fail.</summary>
+    string Feature { get; }
+
+    IEnumerable<CheckItem> Check();
 }
 
 /// <summary>

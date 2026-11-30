@@ -1,9 +1,11 @@
 using System;
+using System.Collections.Generic;
 using Dalamud.Hooking;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.Character;
 using FFXIVClientStructs.FFXIV.Client.Game.Event;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
+using Provenance.Core.Logic.Diagnostics;
 using Provenance.Core.Logic.Fishing;
 
 namespace Provenance.Core.Game.Fishing;
@@ -75,6 +77,31 @@ internal sealed unsafe class RodHooks : IDisposable
         var missing = useAction == null ? "casting" : updateCatch == null ? "catching" : "the bite";
         Failure = $"Rod fishing can't run: the game function for {missing} wasn't found (the game may have been updated; wait for a plugin update).";
         return false;
+    }
+
+    /// <summary>
+    /// For <c>/prov selfcheck</c>: each function has an address (ClientStructs', else the fallback pattern found exactly
+    /// once), and each hook can be made: the ones already made are reported as such, the others are made disabled and
+    /// let go at once (only a fishing session enables them). Framework thread.
+    /// </summary>
+    public List<CheckItem> SelfCheck()
+    {
+        var items = new List<CheckItem>();
+        const string feature = "Fishing";
+        const string off = "rod fishing can't run until it's fixed (a fishing step stops with that reason)";
+        var ua = ActionManager.Addresses.UseAction.Value;
+        var uc = AgentCatch.Addresses.UpdateCatch.Value;
+        if (ua == 0) items.Add(GameChecks.Signature(feature, "casting (ActionManager.UseAction)", UseActionSignature, off));
+        if (uc == 0) items.Add(GameChecks.Signature(feature, "catching (AgentCatch.UpdateCatch)", UpdateCatchSignature, off));
+        if (ua == 0 && Services.SigScanner.TryScanText(UseActionSignature, out var foundUa)) ua = foundUa;
+        if (uc == 0 && Services.SigScanner.TryScanText(UpdateCatchSignature, out var foundUc)) uc = foundUc;
+        items.Add(useAction != null && !disposed ? CheckItem.Ok(feature, CheckKind.Hook, "casting (made)")
+            : GameChecks.Hook<ActionManager.Delegates.UseAction>(feature, "casting", ua, UseActionDetour, off));
+        items.Add(updateCatch != null && !disposed ? CheckItem.Ok(feature, CheckKind.Hook, "catching (made)")
+            : GameChecks.Hook<AgentCatch.Delegates.UpdateCatch>(feature, "catching", uc, UpdateCatchDetour, off));
+        items.Add(playAnimation != null && !disposed ? CheckItem.Ok(feature, CheckKind.Hook, "the bite (made)")
+            : GameChecks.Hook<FishingEventHandler.Delegates.PlayAnimation>(feature, "the bite", PlayAnimationAddress(), PlayAnimationDetour, off));
+        return items;
     }
 
     private static nint Resolve(string name, nint known, string signature)

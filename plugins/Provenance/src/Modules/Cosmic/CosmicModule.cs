@@ -25,6 +25,7 @@ internal sealed class CosmicModule : IModule
         ReportSection = new CosmicReport(core, this);
         CompactView = new CosmicCompact(core, this);
         PlanSection = new CosmicPlanSection(core, this);
+        SelfCheck = new CosmicChecks(core);
     }
 
     /// <summary>The Cosmic Exploration plan: per ticked crafter, the missions it reliably golds.</summary>
@@ -46,4 +47,5 @@ internal sealed class CosmicModule : IModule
     public IReportSection ReportSection { get; }
     public ICompactView CompactView { get; }
     public IPlanSection PlanSection { get; }
+    public ISelfCheckPart SelfCheck { get; }
 }

@@ -150,7 +150,7 @@ public sealed class Plugin : IDalamudPlugin
         mapOverlay = new Core.Game.Nav.MapOverlay(Config, Context.Maps, () => Context.Mover.Busy);
         pluginInterface.UiBuilder.Draw += DrawMapOverlay;
 
-        var help = new CommandInfo(OnCommand) { HelpMessage = "Open Provenance. /provenance plan | browse | import | character | settings | start | pause | stop | compact | bugreport | landing | tp <aetheryte> | flag | nav go flag|target | nav stop" };
+        var help = new CommandInfo(OnCommand) { HelpMessage = "Open Provenance. /provenance plan | browse | import | character | settings | start | pause | stop | compact | bugreport | selfcheck | landing | tp <aetheryte> | flag | nav go flag|target | nav stop" };
         Services.Commands.AddHandler(Command, help);
         Services.Commands.AddHandler(Alias, new CommandInfo(OnCommand) { ShowInHelp = false });
         pluginInterface.UiBuilder.Draw += windows.Draw;
@@ -288,6 +288,7 @@ public sealed class Plugin : IDalamudPlugin
             case "readreport": ReadReportCommand(); return;
             case "landing": LandingCommand(rest); return;
             case "nav": NavCommand(rest); return;
+            case "selfcheck": Core.Game.SelfCheck.Command(Context); return;
         }
         switch (trimmed.ToLowerInvariant())
         {

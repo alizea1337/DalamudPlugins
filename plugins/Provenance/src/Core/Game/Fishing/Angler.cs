@@ -148,6 +148,20 @@ internal sealed unsafe class Angler : IDisposable
     };
 
     private readonly RodHooks hooks = new();
+
+    /// <summary>
+    /// For <c>/prov selfcheck</c>: the fishing hooks, the collectable question's text (without it no Yes/No is answered
+    /// at the catch, so a collectable catch waits at the question and the session stops), and the spearfishing question.
+    /// </summary>
+    public IEnumerable<Logic.Diagnostics.CheckItem> SelfCheck()
+    {
+        foreach (var item in hooks.SelfCheck()) yield return item;
+        foreach (var item in GameChecks.AddonTexts("Fishing", "the collectable question", "a collectable catch isn't kept; the session stops at the question", CollectableQuestion))
+            yield return item;
+        foreach (var item in GameChecks.AddonTexts("Fishing", "the spearfishing leave question", "spearfishing answers no Yes/No: it doesn't leave a node or keep collectables",
+                     SpearGame.AbandonQuestion))
+            yield return item;
+    }
     private readonly RodMessages messages = new();
     private readonly Random rng = new();
     private bool wired;

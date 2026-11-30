@@ -42,6 +42,19 @@ internal static unsafe class PlaceDoors
 
     private static string Squash(string text) => new(text.Where(c => !char.IsWhiteSpace(c)).ToArray());
 
+    /// <summary>For <c>/prov selfcheck</c>: the game's texts the door questions and the apartment menu are known by (a missing one is refused, never accepted).</summary>
+    public static IEnumerable<Logic.Diagnostics.CheckItem> SelfCheck()
+    {
+        const string feature = "Places";
+        const string effect = "trips into a house or apartment stop at the door's question";
+        var warp = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Warp>().GetRowOrDefault(HouseEnterWarp)?.Question.ExtractText() ?? "";
+        yield return warp.Trim().Length > 0
+            ? Logic.Diagnostics.CheckItem.Ok(feature, Logic.Diagnostics.CheckKind.Data, $"Warp {HouseEnterWarp} (the house door's question)")
+            : Logic.Diagnostics.CheckItem.Broken(feature, Logic.Diagnostics.CheckKind.Data, $"Warp {HouseEnterWarp}", $"the game text Warp {HouseEnterWarp} (the house door's question) is missing", effect);
+        foreach (var item in GameChecks.AddonTexts(feature, "the apartment's question", effect, ApartmentRoomQuestion)) yield return item;
+        yield return GameChecks.RawSheet(feature, ApartmentMenuSheet, "trips into an apartment don't find \"Go to your apartment\"");
+    }
+
     /// <summary>
     /// The door to go through: the saved plot's own door (the one nearest its marker on the housing map), or the apartment
     /// building's entrance where the estate's teleport lands. Null when it isn't in sight.

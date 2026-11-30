@@ -24,6 +24,7 @@ internal sealed class CoreContext
     private readonly List<IReportSection> reportSections = new();
     private readonly List<ICompactView> compactViews = new();
     private readonly List<IPlanSection> planSections = new();
+    private readonly List<ISelfCheckPart> selfChecks = new();
 
     public CoreContext(Configuration config, PlanService plans, Raphael raphael, ActivityHost activities, Angler angler)
     {
@@ -98,7 +99,11 @@ internal sealed class CoreContext
         if (module.ReportSection is { } section) reportSections.Add(section);
         if (module.CompactView is { } compact) compactViews.Add(compact);
         if (module.PlanSection is { } plan) planSections.Add(plan);
+        if (module.SelfCheck is { } check) selfChecks.Add(check);
     }
+
+    /// <summary>The modules' fragile points for <c>/prov selfcheck</c>, in the order the modules were added.</summary>
+    public IReadOnlyList<ISelfCheckPart> SelfChecks => selfChecks;
 
     /// <summary>The modules' parts of the Plan page, in the order the modules were added.</summary>
     public IReadOnlyList<IPlanSection> PlanSections => planSections;

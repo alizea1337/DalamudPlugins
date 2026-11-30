@@ -1,12 +1,14 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using Provenance.Core.Logic.Diagnostics;
 
 namespace Provenance.Core.Game;
 
 /// <summary>
 /// The game windows Provenance clicks, as they come up: a button or part that isn't where Provenance expects it (the
 /// game was updated and moved it) is never clicked; the first time per window and part a warning goes to the log and
-/// the debug log. Framework thread.
+/// the debug log, and <c>/prov selfcheck</c> lists it as broken. Framework thread.
 /// </summary>
 internal static class WindowWatch
 {
@@ -32,5 +34,20 @@ internal static class WindowWatch
             DebugLog.Write("windows", "[!] " + text);
         }
         return false;
+    }
+
+    /// <summary>The windows Provenance uses, each by the feature that uses it: broken when a part was missing this session, else checked when seen.</summary>
+    public static IEnumerable<CheckItem> Check(IEnumerable<(string Window, string Feature)> used)
+    {
+        var byWindow = used.GroupBy(u => u.Window, StringComparer.Ordinal).OrderBy(g => g.Key, StringComparer.Ordinal);
+        foreach (var g in byWindow)
+        {
+            var feature = string.Join(", ", g.Select(u => u.Feature).Distinct().OrderBy(f => f, StringComparer.Ordinal));
+            if (Missing.TryGetValue(g.Key, out var parts))
+                yield return CheckItem.Broken(feature, CheckKind.Window, g.Key,
+                    $"the {g.Key} window has no {string.Join(", ", parts)} where expected", "that window isn't clicked, so the step using it waits and then stops");
+            else
+                yield return CheckItem.WhenSeen(feature, g.Key, Seen.Contains(g.Key) ? "seen this session, nothing missing" : "");
+        }
     }
 }

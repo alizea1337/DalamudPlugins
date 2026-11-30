@@ -1,10 +1,12 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using Dalamud.Hooking;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.Control;
 using FFXIVClientStructs.FFXIV.Client.System.Input;
 using FFXIVClientStructs.FFXIV.Client.UI;
+using Provenance.Core.Logic.Diagnostics;
 using Provenance.Core.Logic.Nav.Move;
 
 namespace Provenance.Core.Game.Nav;
@@ -156,6 +158,29 @@ internal sealed unsafe class MoveHooks : IDisposable
             fly = null;
         }
         return Ready;
+    }
+
+    /// <summary>
+    /// For <c>/prov selfcheck</c>: each pattern is found exactly once, and the hooks are made (disabled, as the first trip
+    /// makes them; they stay for the trips). Framework thread.
+    /// </summary>
+    public IEnumerable<CheckItem> SelfCheck()
+    {
+        const string feature = "Own navigation";
+        const string moves = "own navigation can't move the character until it's fixed (its trips stop with that reason; vnavmesh still works)";
+        const string turns = "the setting that turns the camera does nothing";
+        yield return GameChecks.Signature(feature, "walking input", WalkSignature, moves);
+        yield return GameChecks.Signature(feature, "flying input", FlySignature, moves);
+        yield return GameChecks.Signature(feature, "first input check", InputEnabled1Signature, moves);
+        yield return GameChecks.Signature(feature, "second input check", InputEnabled2Signature, moves);
+        yield return GameChecks.Signature(feature, "camera input", CameraSignature, turns);
+        Ensure();
+        yield return Ready
+            ? CheckItem.Ok(feature, CheckKind.Hook, "walking and flying input")
+            : CheckItem.Broken(feature, CheckKind.Hook, "walking and flying input", "the walking and flying hooks couldn't be made", moves);
+        yield return HasCamera
+            ? CheckItem.Ok(feature, CheckKind.Hook, "camera input")
+            : CheckItem.Broken(feature, CheckKind.Hook, "camera input", "the camera hook couldn't be made", turns);
     }
 
     private static nint Scan(string signature, string what)

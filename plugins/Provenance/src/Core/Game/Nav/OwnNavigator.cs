@@ -92,6 +92,12 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
 
     public NavFailure? Failure => driver.Failure;
 
+    /// <summary>Why the character can't be moved at all (the movement hooks weren't found), or null: also known before any trip once <c>/prov selfcheck</c> ran.</summary>
+    public string? MoveFailure => hooks.Failure;
+
+    /// <summary>For <c>/prov selfcheck</c>: the movement hooks' patterns and hooks.</summary>
+    public IEnumerable<Logic.Diagnostics.CheckItem> SelfCheck() => hooks.SelfCheck();
+
     public NavShort? Short => driver.Short;
 
     /// <summary>One line for the bug report: the movement hooks, the camera setting, the trip now or how the last one ended.</summary>

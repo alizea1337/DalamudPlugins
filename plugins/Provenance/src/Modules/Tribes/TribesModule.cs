@@ -27,6 +27,8 @@ internal sealed class TribesModule : IModule, IFrameObserver
         PlanSection = new TribePlanSection(core, this);
     }
 
+    public ISelfCheckPart SelfCheck { get; } = new TribeChecks();
+
     /// <summary>The day's allied society plan (for the pages and the run).</summary>
     public TribePlanning Planning { get; }
 

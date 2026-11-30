@@ -1151,7 +1151,15 @@ internal static unsafe class QuestSteps
     /// <summary>The Yes/No questions the engine may answer Yes to, from the game's own texts: the high-quality hand-over and the trade confirmation.</summary>
     public static IReadOnlyList<string> KnownQuestions => known.Value;
 
-    private static readonly Lazy<IReadOnlyList<string>> known = new(() => AddonTexts(102434, 5450, 11514));
+    // The Addon rows the questions and menu entries are known by (a missing row leaves its question unanswered; /prov selfcheck checks them).
+    public static readonly uint[] KnownQuestionRows = { 102434, 5450, 11514 };
+    public static readonly uint[] SkipRows = { 281, 5882 };
+    public static readonly uint[] LeaveRows = { 102441, 622, 6350, 6750, 2 };
+    public static readonly uint[] CommenceRows = { 102445 };
+    public static readonly uint[] KnockOutRows = { 111, 196, 117, 112, 3787 };
+    public const uint RewardWarningRow = 4609;
+
+    private static readonly Lazy<IReadOnlyList<string>> known = new(() => AddonTexts(KnownQuestionRows));
 
     /// <summary>The warning before a reward the game can't give (Addon 4609), as a template: see <see cref="StepRules.OnlyReputationLost"/>.</summary>
     public static string RewardWarning => rewardWarning.Value;
@@ -1167,13 +1175,13 @@ internal static unsafe class QuestSteps
         string evaluated = "";
         try
         {
-            evaluated = Services.SeStrings.EvaluateFromAddon(4609, new Dalamud.Game.Text.Evaluator.SeStringParameter[] { 1u, 1u, 1u }).ExtractText();
+            evaluated = Services.SeStrings.EvaluateFromAddon(RewardWarningRow, new Dalamud.Game.Text.Evaluator.SeStringParameter[] { 1u, 1u, 1u }).ExtractText();
         }
         catch (Exception e)
         {
             Services.Log.Debug("Couldn't evaluate the reward warning: {Message}", e.Message);
         }
-        var read = Services.Data.GetExcelSheet<Addon>().GetRowOrDefault(4609) is { } row ? WithBranches(row.Text) : "";
+        var read = Services.Data.GetExcelSheet<Addon>().GetRowOrDefault(RewardWarningRow) is { } row ? WithBranches(row.Text) : "";
         static int Lines(string s) => s.Split('\n').Count(l => l.Trim().Length > 0);
         var template = Lines(evaluated) >= 5 ? evaluated : read;
         DebugLog.Write("steps", $"reward warning template ({(Lines(evaluated) >= 5 ? "evaluated" : "read")}): [{template.Replace("\n", "|")}]; evaluated [{evaluated.Replace("\n", "|")}], read [{read.Replace("\n", "|")}]");
@@ -1203,7 +1211,7 @@ internal static unsafe class QuestSteps
     /// <summary>The cutscene's "Skip cutscene?" question (Addon 281, 5882).</summary>
     public static IReadOnlyList<string> SkipQuestions => skip.Value;
 
-    private static readonly Lazy<IReadOnlyList<string>> skip = new(() => AddonTexts(281, 5882));
+    private static readonly Lazy<IReadOnlyList<string>> skip = new(() => AddonTexts(SkipRows));
 
     /// <summary>
     /// A menu's own way out, in the client's language: "Nothing" (Addon 102441, the last entry of a giver's daily list;
@@ -1211,12 +1219,12 @@ internal static unsafe class QuestSteps
     /// </summary>
     public static IReadOnlyList<string> LeaveTexts => leave.Value;
 
-    private static readonly Lazy<IReadOnlyList<string>> leave = new(() => AddonTexts(102441, 622, 6350, 6750, 2));
+    private static readonly Lazy<IReadOnlyList<string>> leave = new(() => AddonTexts(LeaveRows));
 
     /// <summary>The accept confirmation "Commence “…”?" (Addon 102445).</summary>
     public static string CommenceQuestion => commence.Value;
 
-    private static readonly Lazy<string> commence = new(() => AddonTexts(102445).FirstOrDefault() ?? "");
+    private static readonly Lazy<string> commence = new(() => AddonTexts(CommenceRows).FirstOrDefault() ?? "");
 
     private static IReadOnlyList<string> AddonTexts(params uint[] rows)
     {
@@ -1236,7 +1244,7 @@ internal static unsafe class QuestSteps
     /// </remarks>
     public static IReadOnlyList<(string Before, string After, bool Hole)> KnockOutQuestions => knockOut.Value;
 
-    private static readonly Lazy<IReadOnlyList<(string Before, string After, bool Hole)>> knockOut = new(() => AddonShapes(111, 196, 117, 112, 3787));
+    private static readonly Lazy<IReadOnlyList<(string Before, string After, bool Hole)>> knockOut = new(() => AddonShapes(KnockOutRows));
 
     /// <summary>
     /// Addon texts split around what the game fills in: the plain text before the first filled-in part and after the

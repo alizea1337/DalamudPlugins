@@ -1,6 +1,8 @@
+using System.Collections.Generic;
 using System.Reflection;
 using ECommons.Automation;
 using FFXIVClientStructs.FFXIV.Client.Game.Event;
+using Provenance.Core.Logic.Diagnostics;
 
 namespace Provenance.Core.Game;
 
@@ -19,6 +21,33 @@ internal static unsafe class Scene
             var ef = EventFramework.Instance();
             return ef != null && ef->EventSceneModule.TaskManager.Tasks.LongCount > 0;
         }
+    }
+
+    /// <summary>
+    /// For <c>/prov selfcheck</c>: the scene tasks every answer to a window waits for are readable, and ECommons'
+    /// cutscene skipper hooked the game's cutscene input.
+    /// </summary>
+    public static List<CheckItem> SelfCheck()
+    {
+        var items = new List<CheckItem>();
+        var ef = EventFramework.Instance();
+        if (ef == null) items.Add(new CheckItem("Window clicks", CheckKind.Structure, "the game's scene tasks", CheckState.WhenSeen, "the event framework isn't there yet"));
+        else
+        {
+            var tasks = ef->EventSceneModule.TaskManager.Tasks.LongCount;
+            items.Add(tasks is >= 0 and < 10_000
+                ? CheckItem.Ok("Window clicks", CheckKind.Structure, $"the game's scene tasks ({tasks})")
+                : CheckItem.Broken("Window clicks", CheckKind.Structure, "the game's scene tasks", $"the scene task count reads {tasks}",
+                    "answers to windows may wait for ever or go out mid-scene"));
+        }
+        items.Add(CutsceneSkipperHooked switch
+        {
+            true => CheckItem.Ok("Cutscene skipping", CheckKind.Hook, "ECommons' cutscene skipper"),
+            false => CheckItem.Broken("Cutscene skipping", CheckKind.Hook, "ECommons' cutscene skipper", "the cutscene hook wasn't made",
+                "cutscenes during deliveries and allied society quests aren't skipped (they play out; the runs wait)"),
+            null => new CheckItem("Cutscene skipping", CheckKind.Hook, "ECommons' cutscene skipper", CheckState.WhenSeen, "can't be told in this ECommons"),
+        });
+        return items;
     }
 
     /// <summary>
