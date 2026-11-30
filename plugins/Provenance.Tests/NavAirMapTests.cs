@@ -180,6 +180,19 @@ public class NavAirMapTests
     }
 
     [Fact]
+    public void TheFloorUnderAFreePointIsWhereItsFreeSpaceStandsOn()
+    {
+        // A floor at 10 with a table top at 14 (4 by 4) on it: over the table the floor is the table's top.
+        var scene = Ground(y: 10).Block(new Vector3(28, 10, 28), new Vector3(32, 14, 32)).Build();
+        var map = AirMapBuilder.Build(scene);
+
+        Assert.Equal(10f, map.FloorUnder(new Vector3(10, 20, 10))!.Value, 1);
+        Assert.Equal(14f, map.FloorUnder(new Vector3(30, 20, 30))!.Value, 1);
+        // Not in free space: no answer.
+        Assert.Null(map.FloorUnder(new Vector3(10, 5, 10)));
+    }
+
+    [Fact]
     public void ALevelUnderAnotherLevelIsFreeThoughItsCeilingIsTheUndersideOfAFloor()
     {
         // The upper level is a floor without an underside, as the game's zones have them.

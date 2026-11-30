@@ -1,0 +1,445 @@
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+
+namespace Provenance.Core.Logic.Nav.Move;
+
+/// <summary>Where a trip stands.</summary>
+public enum TripPhase : byte
+{
+    /// <summary>The way is being worked out.</summary>
+    Planning,
+    Mount,
+    TakeOff,
+    /// <summary>Flying (or diving) along a flown leg.</summary>
+    Cruise,
+    /// <summary>Over the end of a flown leg: bringing the mount down.</summary>
+    Land,
+    /// <summary>Walking or riding along a leg on the ground.</summary>
+    Walk,
+    /// <summary>Stuck: a short step to the side before a new path.</summary>
+    StepAside,
+    /// <summary>Waiting for the new path after the step aside.</summary>
+    Replanning,
+    Done,
+    Failed,
+}
+
+/// <summary>A game action the trip wants pressed this frame.</summary>
+public enum TripPress : byte { None, Mount, Jump, Dismount }
+
+/// <summary>What the game side reads each frame for the trip.</summary>
+/// <param name="Facing">The character's rotation.</param>
+/// <param name="Busy">Mid-way through something (mounting, a cast, a jump): no action is pressed.</param>
+public readonly record struct TripSense(double Time, Vector3 Position, float Facing, bool Mounted, bool Flying, bool Diving, bool Busy);
+
+/// <summary>What the trip wants this frame: move along a heading (and pitch, in the air or under water), and maybe an action.</summary>
+/// <param name="Replan">Work the way out again from where the character is, and hand it to <see cref="Trip.Planned"/>.</param>
+public readonly record struct TripOrder(bool Move, float Heading, float Pitch, TripPress Press, bool Replan)
+{
+    public static TripOrder Still(TripPress press = TripPress.None) => new(false, 0, 0, press, false);
+}
+
+/// <summary>
+/// One trip, as a bounded sequence: mount (when the plan says so), take off, cruise, land, walk, leg by leg. Every step
+/// has a time limit and is tried once more before the trip fails with a plain reason, except mounting for a leg on the
+/// ground, which goes on on foot instead. Steering is smooth (<see cref="Steering"/>), with a short pause at a sharp
+/// corner on foot and an arrival spot that varies a little within the trip's range. The stuck guard
+/// (<see cref="StuckGuard"/>) judges the walking and flying: stuck once, a step aside and a new path; again, a reason.
+/// The whole trip has a time limit from its length. Pure: the game side senses, presses and steers.
+/// </summary>
+public sealed class Trip
+{
+    /// <summary>Working out the way (each part of it bounded on its own) ends after this at the latest.</summary>
+    public static readonly TimeSpan PlanLimit = TimeSpan.FromSeconds(75);
+    /// <summary>Each try of mounting, taking off and landing gets this long; there are two tries.</summary>
+    private const double MountTry = 5, TakeOffTry = 3, LandTry = 4;
+    private const int Tries = 2;
+    /// <summary>A second jump this long into a take-off try (the first may only hop).</summary>
+    private const double SecondJump = 1.2;
+    private const double StepAsideFor = 1.2;
+    /// <summary>A corner sharper than this, on foot, earns a short pause.</summary>
+    private const float SharpCorner = 100f * MathF.PI / 180f;
+    private const double PauseShortest = 0.15, PauseLongest = 0.4;
+    /// <summary>A leg that isn't the last ends within this; a flight that lands, within <see cref="LandArrive"/>.</summary>
+    private const float LegArrive = 0.8f, LandArrive = 2f;
+    /// <summary>The trip's time limit: this, plus three times the time its length takes at <see cref="SlowSpeed"/>.</summary>
+    private const double BaseLimit = 30, SlowSpeed = 5, LongestLimit = 900;
+    /// <summary>Climbs and dives are steered at most this steep.</summary>
+    private const float SteepestPitch = 80f * MathF.PI / 180f;
+    /// <summary>The map is asked whether the way straight on is open this far ahead.</summary>
+    private const float OpenAheadDistance = 3f;
+
+    private readonly TripRequest request;
+    private readonly Random rng;
+    private readonly Func<Vector3, Vector3, bool>? openAhead;
+    private readonly StuckGuard groundGuard = new(StuckLimits.OnFoot);
+    private readonly StuckGuard airGuard = new(StuckLimits.Flying);
+    private readonly float finalArrive;
+    private IReadOnlyList<TripLeg> legs = Array.Empty<TripLeg>();
+    private int leg;
+    private PathFollower? follower;
+    private Steering? steering;
+    private bool steeringInAir;
+    private double phaseSince;
+    private double planSince = double.NaN;
+    private double deadline = double.MaxValue;
+    private int tries;
+    private double triedAt;
+    private bool secondJump;
+    private double pauseUntil;
+    private float asideHeading;
+    private Vector3 previous;
+    private bool hasPrevious;
+    private bool replanAsked;
+
+    /// <param name="seed">For the small variations (the wander, pauses, where it stops).</param>
+    /// <param name="openAhead">Whether the map says one walks straight from a to b (for naming a closed gate); null: never said.</param>
+    public Trip(TripRequest request, int seed, Func<Vector3, Vector3, bool>? openAhead)
+    {
+        this.request = request;
+        rng = new Random(seed);
+        this.openAhead = openAhead;
+        // Somewhere between two thirds and nine tenths of the range from the goal, at least half a yalm in.
+        finalArrive = MathF.Max(0.5f, request.Range * (0.65f + 0.25f * (float)rng.NextDouble()));
+    }
+
+    public TripPhase Phase { get; private set; } = TripPhase.Planning;
+
+    public bool Over => Phase is TripPhase.Done or TripPhase.Failed;
+
+    /// <summary>Why the trip failed (null while it hasn't).</summary>
+    public string? Failure { get; private set; }
+
+    /// <summary>A plain word on a choice made on the way (the ground for a failed flight map, on foot for a mount that didn't come).</summary>
+    public string Note { get; private set; } = "";
+
+    /// <summary>The trip's time limit in seconds from when its way was found (known once it has been).</summary>
+    public double TimeLimit { get; private set; }
+
+    public TripRequest Request => request;
+
+    /// <summary>The legs planned (the last plan).</summary>
+    public IReadOnlyList<TripLeg> Legs => legs;
+
+    /// <summary>The leg being followed.</summary>
+    public int Leg => leg;
+
+    /// <summary>Working the way out starts now.</summary>
+    public void Begin(double now)
+    {
+        Phase = TripPhase.Planning;
+        planSince = now;
+    }
+
+    /// <summary>The way is worked out (first, or again after a step aside).</summary>
+    public void Planned(TripPlan plan, double now)
+    {
+        if (Over) return;
+        if (plan.Failure != null)
+        {
+            Fail(plan.Failure);
+            return;
+        }
+        if (plan.Note.Length > 0) Note = plan.Note;
+        var again = Phase == TripPhase.Replanning;
+        legs = plan.Legs;
+        leg = 0;
+        var length = 0f;
+        foreach (var l in legs)
+            for (var i = 1; i < l.Points.Count; i++) length += Vector3.Distance(l.Points[i - 1], l.Points[i]);
+        if (again) deadline += BaseLimit;
+        else
+        {
+            TimeLimit = Math.Min(LongestLimit, BaseLimit + 3 * length / SlowSpeed);
+            deadline = now + TimeLimit;
+        }
+        groundGuard.Recovered(now);
+        airGuard.Recovered(now);
+        if (legs.Count == 0)
+        {
+            Phase = TripPhase.Done;
+            return;
+        }
+        if (plan.MountFirst && !again) Enter(TripPhase.Mount, now);
+        else StartLeg(now);
+    }
+
+    /// <summary>Ends the trip at once with this reason (the player took over, a zone change, a cutscene).</summary>
+    public void Stop(string reason)
+    {
+        if (!Over) Fail(reason);
+    }
+
+    /// <summary>One frame.</summary>
+    public TripOrder Tick(TripSense s)
+    {
+        if (Over) return TripOrder.Still();
+        var moved = hasPrevious ? previous : s.Position;
+        previous = s.Position;
+        hasPrevious = true;
+        if (Phase == TripPhase.Planning)
+        {
+            if (double.IsNaN(planSince)) planSince = s.Time;
+            if (s.Time - planSince > PlanLimit.TotalSeconds) Fail("Working out the way there took too long.");
+            return TripOrder.Still();
+        }
+        if (s.Time > deadline)
+        {
+            Fail("Took too long to get there.");
+            return TripOrder.Still();
+        }
+        return Phase switch
+        {
+            TripPhase.Mount => Mounting(s),
+            TripPhase.TakeOff => TakingOff(s),
+            TripPhase.Land => Landing(s),
+            TripPhase.Cruise or TripPhase.Walk => Following(s, moved),
+            TripPhase.StepAside => SteppingAside(s),
+            TripPhase.Replanning => Replanning(s),
+            _ => TripOrder.Still(),
+        };
+    }
+
+    private TripOrder Mounting(TripSense s)
+    {
+        Hold(s.Time);
+        if (s.Mounted)
+        {
+            StartLeg(s.Time);
+            return TripOrder.Still();
+        }
+        var press = Try(s, MountTry, TripPress.Mount);
+        if (press == null)
+        {
+            // Riding was only for speed on the ground: on foot it goes on. A flight can't.
+            if (legs[leg].Kind == LegKind.Walk)
+            {
+                Note = "The mount didn't come; going on foot.";
+                StartLeg(s.Time);
+                return TripOrder.Still();
+            }
+            Fail("Couldn't mount up to fly there.");
+            return TripOrder.Still();
+        }
+        return TripOrder.Still(press.Value);
+    }
+
+    private TripOrder TakingOff(TripSense s)
+    {
+        Hold(s.Time);
+        if (s.Flying || s.Diving)
+        {
+            BeginFollow(s, TripPhase.Cruise);
+            return TripOrder.Still();
+        }
+        if (!s.Mounted)
+        {
+            Fail("The mount was lost before taking off.");
+            return TripOrder.Still();
+        }
+        var before = tries;
+        var press = Try(s, TakeOffTry, TripPress.Jump);
+        if (press == null)
+        {
+            Fail($"Couldn't take off at {Where(s.Position)} (the game didn't let the mount fly).");
+            return TripOrder.Still();
+        }
+        if (tries != before) secondJump = false;
+        else if (press == TripPress.None && !secondJump && !s.Busy && s.Time - triedAt >= SecondJump)
+        {
+            secondJump = true;
+            return TripOrder.Still(TripPress.Jump);
+        }
+        return TripOrder.Still(press.Value);
+    }
+
+    private TripOrder Landing(TripSense s)
+    {
+        Hold(s.Time);
+        if (!s.Flying && !s.Diving)
+        {
+            NextLeg(s.Time);
+            return TripOrder.Still();
+        }
+        var press = Try(s, LandTry, TripPress.Dismount);
+        if (press == null)
+        {
+            Fail($"Couldn't land at {Where(s.Position)}.");
+            return TripOrder.Still();
+        }
+        return TripOrder.Still(press.Value);
+    }
+
+    /// <summary>A bounded step: presses at the start of each try; null once both tries have run out.</summary>
+    private TripPress? Try(TripSense s, double each, TripPress press)
+    {
+        if (tries > 0 && s.Time - triedAt < each) return TripPress.None;
+        if (tries >= Tries) return null;
+        if (s.Busy) return TripPress.None;
+        tries++;
+        triedAt = s.Time;
+        return press;
+    }
+
+    private TripOrder Following(TripSense s, Vector3 moved)
+    {
+        var f = follower!;
+        var cornerBefore = f.Next;
+        f.Advance(moved, s.Position);
+        if (f.Arrived)
+        {
+            var current = legs[leg];
+            if (current.Kind == LegKind.Fly && current.Land)
+            {
+                Enter(TripPhase.Land, s.Time);
+                return TripOrder.Still();
+            }
+            NextLeg(s.Time);
+            return TripOrder.Still();
+        }
+
+        var guard = f.Flying ? airGuard : groundGuard;
+        // A corner just passed on foot: a sharp one earns a short pause.
+        if (f.Next != cornerBefore && !f.Flying && !s.Mounted && Turn(f, cornerBefore) > SharpCorner)
+            pauseUntil = s.Time + PauseShortest + (PauseLongest - PauseShortest) * rng.NextDouble();
+        if (s.Time < pauseUntil)
+        {
+            guard.Hold(s.Time);
+            return TripOrder.Still();
+        }
+
+        var to = f.Target - s.Position;
+        var wanted = Heading.Of(to);
+        var pitch = f.Flying ? Math.Clamp(Heading.Pitch(to), -SteepestPitch, SteepestPitch) : 0f;
+        var (heading, steeredPitch) = Steer(s, f.Flying).Step(wanted, pitch, (float)Frame(s));
+        var open = !f.Flying && openAhead != null && openAhead(s.Position, s.Position + Heading.Direction(wanted) * OpenAheadDistance);
+        switch (guard.Check(s.Time, f.Remaining(s.Position), s.Position, heading, open))
+        {
+            case StuckVerdict.StepAside:
+                asideHeading = Heading.Wrap(wanted + (rng.Next(2) == 0 ? 1 : -1) * MathF.PI / 2);
+                Enter(TripPhase.StepAside, s.Time);
+                return TripOrder.Still();
+            case StuckVerdict.Fail:
+                Fail(guard.Cause switch
+                {
+                    StuckCause.SteeredElsewhere => "Something else is steering the character at the same time (another plugin?); stopped.",
+                    StuckCause.BlockedWhereOpen => $"The way is blocked at {Where(s.Position)} where the map has it open: most likely a closed gate or door.",
+                    _ => $"Stuck at {Where(s.Position)}; a step aside and a new path didn't help.",
+                });
+                return TripOrder.Still();
+        }
+        return new TripOrder(true, heading, steeredPitch, TripPress.None, false);
+    }
+
+    private TripOrder SteppingAside(TripSense s)
+    {
+        if (s.Time - phaseSince >= StepAsideFor)
+        {
+            Enter(TripPhase.Replanning, s.Time);
+            replanAsked = false;
+            return Replanning(s);
+        }
+        var inAir = s.Flying || s.Diving;
+        // In the air: aside and up a little.
+        var (heading, pitch) = Steer(s, inAir).Step(asideHeading, inAir ? 0.5f : 0f, (float)Frame(s));
+        return new TripOrder(true, heading, pitch, TripPress.None, false);
+    }
+
+    private TripOrder Replanning(TripSense s)
+    {
+        Hold(s.Time);
+        if (s.Time - phaseSince > PlanLimit.TotalSeconds)
+        {
+            Fail("Working out a new way took too long.");
+            return TripOrder.Still();
+        }
+        if (replanAsked) return TripOrder.Still();
+        replanAsked = true;
+        return new TripOrder(false, 0, 0, TripPress.None, true);
+    }
+
+    private void StartLeg(double now)
+    {
+        var current = legs[leg];
+        if (current.Kind == LegKind.Fly) Enter(TripPhase.TakeOff, now);
+        else BeginFollow(null, TripPhase.Walk, now);
+    }
+
+    private void NextLeg(double now)
+    {
+        leg++;
+        if (leg >= legs.Count)
+        {
+            Phase = TripPhase.Done;
+            return;
+        }
+        StartLeg(now);
+    }
+
+    /// <summary>Following the current leg starts: its follower, from the character's facing.</summary>
+    private void BeginFollow(TripSense? s, TripPhase phase, double now = double.NaN)
+    {
+        var current = legs[leg];
+        var last = leg == legs.Count - 1;
+        var arrive = current.Kind == LegKind.Fly && current.Land ? LandArrive : last ? finalArrive : LegArrive;
+        follower = new PathFollower(current.Points, current.Kind == LegKind.Fly, arrive);
+        steering = null;
+        Enter(phase, s?.Time ?? now);
+    }
+
+    private Steering Steer(TripSense s, bool inAir)
+    {
+        if (steering == null || steeringInAir != inAir)
+        {
+            steering = new Steering(inAir ? SteerLimits.Flying : SteerLimits.OnFoot, rng.Next());
+            steering.Reset(s.Facing);
+            steeringInAir = inAir;
+        }
+        return steering;
+    }
+
+    private void Enter(TripPhase phase, double now)
+    {
+        Phase = phase;
+        phaseSince = now;
+        tries = 0;
+        secondJump = false;
+        if (!double.IsNaN(now)) Hold(now);
+    }
+
+    private void Hold(double now)
+    {
+        groundGuard.Hold(now);
+        airGuard.Hold(now);
+    }
+
+    private void Fail(string why)
+    {
+        Failure = why;
+        Phase = TripPhase.Failed;
+    }
+
+    /// <summary>The turn at a corner of the leg being followed.</summary>
+    private static float Turn(PathFollower f, int corner)
+    {
+        var p = f.Points;
+        if (corner <= 0 || corner >= p.Count - 1) return 0;
+        var a = new Vector2(p[corner].X - p[corner - 1].X, p[corner].Z - p[corner - 1].Z);
+        var b = new Vector2(p[corner + 1].X - p[corner].X, p[corner + 1].Z - p[corner].Z);
+        if (a.LengthSquared() < 1e-6f || b.LengthSquared() < 1e-6f) return 0;
+        return MathF.Acos(Math.Clamp(Vector2.Dot(Vector2.Normalize(a), Vector2.Normalize(b)), -1f, 1f));
+    }
+
+    private double lastTime = double.NaN;
+
+    /// <summary>The time since the last frame (a thirtieth of a second for the first).</summary>
+    private double Frame(TripSense s)
+    {
+        var dt = double.IsNaN(lastTime) ? 1 / 30.0 : s.Time - lastTime;
+        lastTime = s.Time;
+        return Math.Clamp(dt, 0, 0.2);
+    }
+
+    private static string Where(Vector3 p) => $"{p.X:0}, {p.Y:0}, {p.Z:0}";
+}

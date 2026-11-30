@@ -199,6 +199,18 @@ public sealed class AirMap
         return place < 0 ? -1 : RegionOf(place);
     }
 
+    /// <summary>
+    /// The height of what the free space a point lies in stands on (solid, or the top of water for air): straight down
+    /// from the point nothing is in the way until just over it. Null when the point isn't in free space or nothing
+    /// closes its free space from below.
+    /// </summary>
+    public float? FloorUnder(Vector3 point)
+    {
+        var place = Locate(point, AirMode.Either);
+        if (place < 0 || (Info[place] & OpenBelowBit) != 0) return null;
+        return LowOf(place) - Settings.Margin;
+    }
+
     /// <summary>Whether a path that moves this way can lead from one region to the other.</summary>
     public bool Joined(int regionA, int regionB, AirMode mode)
     {

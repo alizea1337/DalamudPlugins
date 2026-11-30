@@ -83,7 +83,23 @@ public sealed class NavMaps : INavMaps, IDisposable
     /// <summary>The zone's ground map as built so far, for drawing; null with no zone.</summary>
     public GroundMap? Ground => session?.Ground;
 
+    /// <summary>The zone's flight map once it is built (null before, with none, or with no zone); for planning trips.</summary>
+    public AirMap? Air
+    {
+        get
+        {
+            var s = session;
+            return enabled && s != null && s.Phase is MapPhase.Building or MapPhase.Ready ? s.Air : null;
+        }
+    }
+
     public MapPath? LastPath => lastPath;
+
+    /// <summary>A trip's whole way, for "Show the path and map" (it replaces the last path asked for).</summary>
+    public void Show(IReadOnlyList<Vector3> points, bool flying)
+    {
+        if (points.Count > 0) lastPath = new MapPath(points, flying, DateTime.UtcNow);
+    }
 
     /// <summary>Visits still stopping (for tests and the bug report).</summary>
     internal int Stopping

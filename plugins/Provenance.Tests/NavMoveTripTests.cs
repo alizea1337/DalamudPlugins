@@ -1,0 +1,282 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
+using Provenance.Core.Logic.Nav.Air;
+using Provenance.Core.Logic.Nav.Move;
+using Xunit;
+
+namespace Provenance.Tests;
+
+/// <summary>
+/// The trip's sequence: mount, take off, cruise, land, walk; every step bounded, retried once, then a plain reason; a
+/// step aside and a new path when stuck; smooth turns and a short pause at sharp corners on foot.
+/// </summary>
+public class NavMoveTripTests
+{
+    private const double Frame = 1 / 30.0;
+
+    /// <summary>A character that does what it is told: moves along the heading when told to, mounts, takes off, lands.</summary>
+    private sealed class Sim
+    {
+        public double T;
+        public Vector3 At;
+        public float Facing;
+        public bool Mounted, Flying;
+        public float Speed = 6f;
+        /// <summary>The game refuses these (a mount roulette that doesn't start, a jump that doesn't lift).</summary>
+        public bool MountWorks = true, TakeOffWorks = true, LandWorks = true;
+        /// <summary>Something blocks the way at this Z (the character can't go beyond it).</summary>
+        public float? WallAtZ;
+        public readonly List<TripPress> Presses = new();
+        public readonly List<TripOrder> Orders = new();
+        public double? PendingMount, PendingTakeOff, PendingLand;
+
+        public TripSense Sense() => new(T, At, Facing, Mounted, Flying, Diving: false, Busy: PendingMount != null);
+
+        public TripOrder Step(Trip trip)
+        {
+            var o = trip.Tick(Sense());
+            Orders.Add(o);
+            if (o.Press != TripPress.None) Presses.Add(o.Press);
+            switch (o.Press)
+            {
+                case TripPress.Mount when MountWorks: PendingMount = T + 1.0; break;
+                case TripPress.Jump when TakeOffWorks && Mounted: PendingTakeOff = T + 0.5; break;
+                case TripPress.Dismount when LandWorks && Flying: PendingLand = T + 1.0; break;
+            }
+            if (PendingMount is { } m && T >= m) { Mounted = true; PendingMount = null; Speed = 9f; }
+            if (PendingTakeOff is { } f && T >= f) { Flying = true; PendingTakeOff = null; At.Y += 2; Speed = 15f; }
+            if (PendingLand is { } l && T >= l) { Flying = false; PendingLand = null; Speed = 9f; }
+            if (o.Move)
+            {
+                var dir = Heading.Direction(o.Heading);
+                var step = dir * (Speed * (float)Frame);
+                if (Flying) step = new Vector3(dir.X * MathF.Cos(o.Pitch), MathF.Sin(o.Pitch), dir.Z * MathF.Cos(o.Pitch)) * (Speed * (float)Frame);
+                var next = At + step;
+                if (WallAtZ is { } wall && next.Z > wall) next.Z = wall;
+                At = next;
+                Facing = o.Heading;
+            }
+            T += Frame;
+            return o;
+        }
+
+        public void Run(Trip trip, double seconds, Func<Trip, bool>? until = null)
+        {
+            for (var end = T + seconds; T < end && !trip.Over; )
+            {
+                Step(trip);
+                if (until?.Invoke(trip) == true) return;
+            }
+        }
+    }
+
+    private static TripRequest Request(Vector3 to, bool mayFly = false, float range = 1f, bool mounted = false)
+        => new(Vector3.Zero, to, range, mayFly, MayMount: true, Mounted: mounted, InAir: false, Diving: false);
+
+    private static TripPlan Walk(params Vector3[] points) => new(new[] { new TripLeg(LegKind.Walk, points) }, false, "", null);
+
+    private static Trip Started(Sim sim, TripRequest r, TripPlan plan, Func<Vector3, Vector3, bool>? open = null)
+    {
+        var trip = new Trip(r, seed: 3, openAhead: open);
+        trip.Planned(plan, sim.T);
+        return trip;
+    }
+
+    [Fact]
+    public void AWalkGoesToTheEndAndIsDone()
+    {
+        var sim = new Sim();
+        var trip = Started(sim, Request(new Vector3(0, 0, 30)), Walk(Vector3.Zero, new Vector3(0, 0, 30)));
+        Assert.Equal(TripPhase.Walk, trip.Phase);
+        sim.Run(trip, 20);
+        Assert.Equal(TripPhase.Done, trip.Phase);
+        Assert.True(Vector3.Distance(sim.At, new Vector3(0, 0, 30)) <= 1f, $"stopped at {sim.At}");
+        Assert.False(sim.Orders[^1].Move);
+    }
+
+    [Fact]
+    public void ItStopsAtVariedDistancesNotOnTheSameSpotEachTime()
+    {
+        var stops = new HashSet<float>();
+        for (var seed = 0; seed < 12; seed++)
+        {
+            var sim = new Sim();
+            var trip = new Trip(Request(new Vector3(0, 0, 30), range: 3f), seed, null);
+            trip.Planned(Walk(Vector3.Zero, new Vector3(0, 0, 30)), 0);
+            sim.Run(trip, 20);
+            Assert.Equal(TripPhase.Done, trip.Phase);
+            var left = 30 - sim.At.Z;
+            Assert.InRange(left, 0f, 3f);
+            stops.Add(MathF.Round(left, 1));
+        }
+        Assert.True(stops.Count >= 3, $"stops: {string.Join(", ", stops)}");
+    }
+
+    [Fact]
+    public void TurnsAreGradualNeverASnap()
+    {
+        var sim = new Sim { Facing = 0 };
+        var trip = Started(sim, Request(new Vector3(-20, 0, 0)), Walk(Vector3.Zero, new Vector3(-20, 0, 0)));
+        float? last = null;
+        for (var i = 0; i < 60; i++)
+        {
+            var o = sim.Step(trip);
+            if (!o.Move) continue;
+            if (last is { } l) Assert.True(MathF.Abs(Heading.Wrap(o.Heading - l)) <= SteerLimits.OnFoot.MaxTurn * (float)Frame * 1.5f + 0.01f, $"snap at frame {i}");
+            last = o.Heading;
+        }
+    }
+
+    [Fact]
+    public void OnFootItPausesBrieflyAtASharpCorner()
+    {
+        var sim = new Sim();
+        var trip = Started(sim, Request(new Vector3(-10, 0, 0)), Walk(Vector3.Zero, new Vector3(0, 0, 15), new Vector3(-10, 0, 0)));
+        sim.Run(trip, 2.0);
+        var walking = sim.Orders.FindIndex(o => o.Move);
+        sim.Run(trip, 20);
+        Assert.Equal(TripPhase.Done, trip.Phase);
+        var stops = sim.Orders.Skip(walking).TakeWhile(_ => true).ToList();
+        var paused = stops.Select((o, i) => (o, i)).Where(x => !x.o.Move).Select(x => x.i).ToList();
+        // Some frames without moving in the middle of the trip (not only at the end), less than half a second of them.
+        var middle = paused.Where(i => i < stops.Count - 5).ToList();
+        Assert.NotEmpty(middle);
+        Assert.True(middle.Count * Frame <= 0.5, $"paused {middle.Count * Frame:0.00} s");
+    }
+
+    [Fact]
+    public void AFarWalkMountsUpFirstOnce()
+    {
+        var sim = new Sim();
+        var plan = Walk(Vector3.Zero, new Vector3(0, 0, 100)) with { MountFirst = true };
+        var trip = Started(sim, Request(new Vector3(0, 0, 100)), plan);
+        Assert.Equal(TripPhase.Mount, trip.Phase);
+        sim.Run(trip, 30);
+        Assert.Equal(TripPhase.Done, trip.Phase);
+        Assert.Equal(1, sim.Presses.Count(p => p == TripPress.Mount));
+        Assert.True(sim.Mounted);
+    }
+
+    [Fact]
+    public void AMountThatWontComeIsTriedOnceMoreThenTheWalkGoesOnFoot()
+    {
+        var sim = new Sim { MountWorks = false };
+        var plan = Walk(Vector3.Zero, new Vector3(0, 0, 100)) with { MountFirst = true };
+        var trip = Started(sim, Request(new Vector3(0, 0, 100)), plan);
+        sim.Run(trip, 60);
+        Assert.Equal(TripPhase.Done, trip.Phase);
+        Assert.Equal(2, sim.Presses.Count(p => p == TripPress.Mount));
+        Assert.Contains("on foot", trip.Note);
+    }
+
+    private static TripPlan Flight(bool mountFirst = true)
+        => new(new[] { new TripLeg(LegKind.Fly, new[] { Vector3.Zero, new Vector3(0, 30, 100), new Vector3(0, 1, 200) }, AirMode.Fly, Land: true) }, mountFirst, "", null);
+
+    [Fact]
+    public void AFlightMountsTakesOffCruisesAndLands()
+    {
+        var sim = new Sim();
+        var trip = Started(sim, Request(new Vector3(0, 0, 200), mayFly: true), Flight());
+        var phases = new List<TripPhase>();
+        for (var i = 0; i < 30 * 60 && !trip.Over; i++)
+        {
+            sim.Step(trip);
+            if (phases.Count == 0 || phases[^1] != trip.Phase) phases.Add(trip.Phase);
+        }
+        Assert.Equal(new[] { TripPhase.Mount, TripPhase.TakeOff, TripPhase.Cruise, TripPhase.Land, TripPhase.Done }, phases);
+        Assert.False(sim.Flying);
+        Assert.True(Vector2.Distance(new Vector2(sim.At.X, sim.At.Z), new Vector2(0, 200)) < 2.5f, $"landed at {sim.At}");
+    }
+
+    [Fact]
+    public void ATakeOffThatFailsTwiceEndsTheTripWithAReason()
+    {
+        var sim = new Sim { TakeOffWorks = false };
+        var trip = Started(sim, Request(new Vector3(0, 0, 200), mayFly: true), Flight());
+        sim.Run(trip, 60);
+        Assert.Equal(TripPhase.Failed, trip.Phase);
+        Assert.Contains("take off", trip.Failure);
+        Assert.InRange(sim.Presses.Count(p => p == TripPress.Jump), 2, 4);
+    }
+
+    [Fact]
+    public void ALandingThatFailsTwiceEndsTheTripWithAReason()
+    {
+        var sim = new Sim { LandWorks = false };
+        var trip = Started(sim, Request(new Vector3(0, 0, 200), mayFly: true), Flight());
+        sim.Run(trip, 90);
+        Assert.Equal(TripPhase.Failed, trip.Phase);
+        Assert.Contains("land", trip.Failure);
+    }
+
+    [Fact]
+    public void StuckOnceStepsAsideAndAsksForANewPathThenAClosedGateIsNamed()
+    {
+        var sim = new Sim { WallAtZ = 10 };
+        var trip = Started(sim, Request(new Vector3(0, 0, 30)), Walk(Vector3.Zero, new Vector3(0, 0, 30)), open: (_, _) => true);
+        sim.Run(trip, 20, t => t.Phase == TripPhase.Replanning);
+        Assert.Equal(TripPhase.Replanning, trip.Phase);
+        // It stepped aside: some frames moved well off the way straight on.
+        Assert.Contains(sim.Orders, o => o.Move && MathF.Abs(Heading.Wrap(o.Heading)) > 1f);
+        Assert.Contains(sim.Orders, o => o.Replan);
+        trip.Planned(Walk(sim.At, new Vector3(0, 0, 30)), sim.T);
+        sim.Run(trip, 20);
+        Assert.Equal(TripPhase.Failed, trip.Phase);
+        Assert.Contains("gate", trip.Failure);
+    }
+
+    [Fact]
+    public void ANewPathThatCantBeFoundEndsTheTripWithItsReason()
+    {
+        var sim = new Sim { WallAtZ = 10 };
+        var trip = Started(sim, Request(new Vector3(0, 0, 30)), Walk(Vector3.Zero, new Vector3(0, 0, 30)));
+        sim.Run(trip, 20, t => t.Phase == TripPhase.Replanning);
+        trip.Planned(TripPlan.Fail("No way there: on foot the map's way ends 20 yalms short of it."), sim.T);
+        Assert.Equal(TripPhase.Failed, trip.Phase);
+        Assert.Contains("20 yalms short", trip.Failure);
+    }
+
+    [Fact]
+    public void WorkingOutTheWayIsBounded()
+    {
+        var sim = new Sim();
+        var trip = new Trip(Request(new Vector3(0, 0, 30)), 1, null);
+        trip.Begin(sim.T);
+        Assert.Equal(TripPhase.Planning, trip.Phase);
+        sim.Run(trip, 120);
+        Assert.Equal(TripPhase.Failed, trip.Phase);
+        Assert.Contains("way", trip.Failure);
+    }
+
+    [Fact]
+    public void AWholeTripIsBounded()
+    {
+        // Crawling: a yalm every three seconds is headway (never "stuck"), but 30 yalms take far longer than a trip may.
+        var sim = new Sim();
+        var trip = Started(sim, Request(new Vector3(0, 0, 30)), Walk(Vector3.Zero, new Vector3(0, 0, 30)));
+        var bound = trip.TimeLimit;
+        Assert.InRange(bound, 30, 120);
+        var t = 0.0;
+        while (!trip.Over && t < 1000)
+        {
+            var z = (float)(t / 3.0);
+            trip.Tick(new TripSense(t, new Vector3(0, 0, z), 0, false, false, false, false));
+            t += Frame;
+        }
+        Assert.Equal(TripPhase.Failed, trip.Phase);
+        Assert.Contains("too long", trip.Failure);
+    }
+
+    [Fact]
+    public void StoppingEndsTheTripWithTheReasonGiven()
+    {
+        var sim = new Sim();
+        var trip = Started(sim, Request(new Vector3(0, 0, 30)), Walk(Vector3.Zero, new Vector3(0, 0, 30)));
+        sim.Run(trip, 1);
+        trip.Stop("You moved the character yourself.");
+        Assert.Equal(TripPhase.Failed, trip.Phase);
+        Assert.False(trip.Tick(sim.Sense()).Move);
+    }
+}
