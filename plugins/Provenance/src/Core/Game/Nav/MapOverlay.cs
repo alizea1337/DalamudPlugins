@@ -13,8 +13,9 @@ using Provenance.Core.UI.Theme;
 namespace Provenance.Core.Game.Nav;
 
 /// <summary>
-/// "Show the path and map": the ground map's polygons near the character (a faint fill and their outlines; water in
-/// another colour) and the last path asked for, drawn into the game world behind every window. Cheap by design: only
+/// "Show the path and map": the path of the trip under way (faded out over a second once the trip ends, at once with
+/// reduced motion) and, unless "Also draw the mapped ground" is off, the ground map's polygons near the character (a
+/// faint fill and their outlines; water in another colour), drawn into the game world behind every window. Cheap by design: only
 /// the tiles round the character, only polygons within <see cref="Reach"/>, a cap on how many, each tile's polygons
 /// copied once (again only when the tile is rebuilt). Lines are cut where they pass behind the camera. Hidden during
 /// cutscenes and zone changes. Called from the window drawing (framework thread).
@@ -26,13 +27,14 @@ internal sealed unsafe class MapOverlay
     private const int MostPolygons = 3000;
     /// <summary>Points closer to the camera's plane than this are cut off (in the projection's w: yalms in front).</summary>
     private const float Near = 0.1f;
-    /// <summary>A path is shown for this long after it was asked for.</summary>
-    private static readonly TimeSpan PathShown = TimeSpan.FromMinutes(5);
 
     private readonly record struct Polygon(Vector3[] Corners, GroundFlags Flags, Vector3 Centre);
 
     private readonly Configuration config;
     private readonly NavMaps maps;
+    private readonly Func<bool> tripRunning;
+    private readonly PathFade fade = new();
+    private readonly System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
     private readonly Dictionary<TileCoord, (GroundTile Tile, List<Polygon> Polygons)> cache = new();
     private readonly List<Vector2> clipped = new(16);
     private readonly List<(float Distance, Polygon Polygon)> candidates = new();
@@ -40,10 +42,12 @@ internal sealed unsafe class MapOverlay
     private Vector3 chosenAt = new(float.MaxValue);
     private uint territory;
 
-    public MapOverlay(Configuration config, NavMaps maps)
+    /// <param name="tripRunning">A trip of Provenance's own navigation is under way: its path is drawn.</param>
+    public MapOverlay(Configuration config, NavMaps maps, Func<bool> tripRunning)
     {
         this.config = config;
         this.maps = maps;
+        this.tripRunning = tripRunning;
     }
 
     public void Draw()
@@ -73,18 +77,22 @@ internal sealed unsafe class MapOverlay
         var waterFill = Palette.U32(Palette.WithAlpha(Palette.Hex(0x7FB5FF), 0.12f));
         var waterLine = Palette.U32(Palette.WithAlpha(Palette.Hex(0x7FB5FF), 0.5f));
 
-        foreach (var polygon in Chosen(ground, me.Position))
+        if (config.Navigation.ShowMapGround)
         {
-            var water = (polygon.Flags & GroundFlags.Swim) != 0;
-            if (Project(polygon.Corners, view, screen, origin, closed: true) < 3) continue;
-            for (var i = 1; i + 1 < clipped.Count; i++) draw.AddTriangleFilled(clipped[0], clipped[i], clipped[i + 1], water ? waterFill : walkFill);
-            for (var i = 0; i < clipped.Count; i++) draw.AddLine(clipped[i], clipped[(i + 1) % clipped.Count], water ? waterLine : walkLine, 1f);
+            foreach (var polygon in Chosen(ground, me.Position))
+            {
+                var water = (polygon.Flags & GroundFlags.Swim) != 0;
+                if (Project(polygon.Corners, view, screen, origin, closed: true) < 3) continue;
+                for (var i = 1; i + 1 < clipped.Count; i++) draw.AddTriangleFilled(clipped[0], clipped[i], clipped[i + 1], water ? waterFill : walkFill);
+                for (var i = 0; i < clipped.Count; i++) draw.AddLine(clipped[i], clipped[(i + 1) % clipped.Count], water ? waterLine : walkLine, 1f);
+            }
         }
 
-        if (maps.LastPath is { } path && DateTime.UtcNow - path.At < PathShown && path.Points.Count > 1)
+        var alpha = fade.Alpha(tripRunning(), clock.Elapsed.TotalSeconds, config.Window.ReduceMotion);
+        if (alpha > 0 && maps.LastPath is { } path && path.Points.Count > 1)
         {
-            var colour = Palette.U32(path.Flying ? Palette.Hex(0xF2B880) : Palette.Accent);
-            var shadow = Palette.U32(new Vector4(0, 0, 0, 0.5f));
+            var colour = Palette.U32(Palette.WithAlpha(path.Flying ? Palette.Hex(0xF2B880) : Palette.Accent, alpha));
+            var shadow = Palette.U32(new Vector4(0, 0, 0, 0.5f * alpha));
             Span<Vector3> leg = stackalloc Vector3[2];
             for (var i = 1; i < path.Points.Count; i++)
             {

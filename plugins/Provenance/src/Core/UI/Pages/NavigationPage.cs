@@ -70,11 +70,26 @@ internal sealed class NavigationPage : Page
                 ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 30 * s);
                 var show = nav.ShowPathAndMap;
                 if (Ui.Checkbox("Show the path and map", ref show,
-                        "Draws the mapped ground round your character, and the last path Provenance worked out, into the game world. "
+                        "Draws the path of the trip under way, and the mapped ground round your character, into the game world. "
                         + "For checking the map; nothing else changes."))
                 {
                     nav.ShowPathAndMap = show;
                     Config.Save();
+                }
+                using (var drawn = Ui.Reveal(nav.ShowPathAndMap, Ui.Last))
+                {
+                    if (drawn)
+                    {
+                        ImGui.Dummy(new Vector2(0, 2 * s));
+                        ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 60 * s);
+                        var ground = nav.ShowMapGround;
+                        if (Ui.Checkbox("Also draw the mapped ground", ref ground,
+                                "The ground Provenance can walk on round your character, as faint shapes. Off: only the path is drawn."))
+                        {
+                            nav.ShowMapGround = ground;
+                            Config.Save();
+                        }
+                    }
                 }
                 ImGui.Dummy(new Vector2(0, 2 * s));
                 ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 30 * s);

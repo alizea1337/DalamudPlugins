@@ -240,6 +240,8 @@ public sealed class NavigationSettings
     public Core.Logic.Nav.Maps.MapBuildSpeed BuildSpeed { get; set; } = Core.Logic.Nav.Maps.MapBuildSpeed.Normal;
     /// <summary>"Show the path and map": the ground map near the character and the last path, drawn in the world.</summary>
     public bool ShowPathAndMap { get; set; }
+    /// <summary>"Also draw the mapped ground", under "Show the path and map": off, only the trip's path is drawn.</summary>
+    public bool ShowMapGround { get; set; } = true;
     /// <summary>"Turn the camera the way the character is going" while Provenance's own navigation moves it. Off: the camera is left alone.</summary>
     public bool TurnCamera { get; set; }
 }
