@@ -55,6 +55,9 @@ public sealed class Plugin : IDalamudPlugin
     private Core.Game.Nav.MapBar? mapBar;
     /// <summary>"Show the path and map": the ground map and the last path drawn into the world.</summary>
     private readonly Core.Game.Nav.MapOverlay mapOverlay;
+    /// <summary>Debug only, idle until typed: <c>/prov nav probe</c> and <c>/prov nav jumplog</c> (stage 4's measurements).</summary>
+    private readonly Core.Game.Nav.NavProbe probe = new();
+    private readonly Core.Game.Nav.JumpLog jumpLog = new();
     private bool overlayFailed;
 
     private readonly WindowSystem windows = new("Provenance");
@@ -346,6 +349,8 @@ public sealed class Plugin : IDalamudPlugin
         // The player's stop: the trip and whatever it served (a run, a trip from the Places page), as /prov stop does.
         if (verb == "stop") { StopCommand(); return; }
         var what = words.Length > 1 ? words[1] : "";
+        if (verb == "probe") { probe.Command(what); return; }
+        if (verb == "jumplog") { jumpLog.Toggle(); return; }
         if (verb != "go" || what is not ("flag" or "target"))
         {
             Services.Chat.Print("[Provenance] /prov nav go flag — to the map flag; /prov nav go target — to your target; /prov nav stop — stop.");
@@ -410,6 +415,22 @@ public sealed class Plugin : IDalamudPlugin
         }
     }
 
+    /// <summary>The debug probes in a try of their own: a fault there switches them off and never reaches the rest of the tick.</summary>
+    private void TickProbes()
+    {
+        try
+        {
+            probe.Tick();
+            jumpLog.Tick();
+        }
+        catch (Exception e)
+        {
+            Services.Log.Error(e, "Navigation probe failed");
+            probe.Command("stop");
+            if (jumpLog.On) jumpLog.Toggle();
+        }
+    }
+
     private void OnUpdate(Dalamud.Plugin.Services.IFramework framework)
     {
         try
@@ -422,6 +443,7 @@ public sealed class Plugin : IDalamudPlugin
             Activities.Tick();
             serverBar?.Update();
             TickNavigation();
+            TickProbes();
             mapBar?.Update();
             guard.Tick();
             Context.Observe();

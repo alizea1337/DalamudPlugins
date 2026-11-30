@@ -402,6 +402,91 @@ internal static unsafe class ZoneReader
         };
     }
 
+    /// <summary>One collider of the loaded collision scene, as plain values (the debug probe's view of it).</summary>
+    /// <param name="Path">A mesh's collision file; empty for a simple shape or a mesh with no file.</param>
+    internal readonly record struct LiveCollider(BgCollider Type, string Path, Matrix4x4 World, byte Visibility, uint Refs, ulong Material, ulong LayoutObjectId);
+
+    /// <summary>
+    /// Every collider of the loaded collision scene, switched off ones too, read the way <see cref="WithLive"/> reads
+    /// it (the update lock held shared, tried without waiting; nothing loading; the count the same before and after).
+    /// For the debug probe only. Null with the reason when the scene can't be read this frame.
+    /// </summary>
+    public static List<LiveCollider>? Live(out string? why)
+    {
+        why = null;
+        var module = Module();
+        if (module == null)
+        {
+            why = "no collision scene";
+            return null;
+        }
+        if (module->LoadInProgressCounter > 0)
+        {
+            why = "the collision round you is still loading";
+            return null;
+        }
+        var gate = &module->UpdateTaskLock;
+        if (TryAcquireSRWLockShared(gate) == 0)
+        {
+            why = "the collision scene is being updated";
+            return null;
+        }
+        var found = new List<LiveCollider>();
+        try
+        {
+            var before = Count(module);
+            foreach (var wrapper in module->SceneManager->Scenes)
+            {
+                var scene = wrapper->Scene;
+                if (scene == null) continue;
+                foreach (var collider in scene->Colliders)
+                {
+                    if (found.Count >= MaxLive) break;
+                    var type = collider->GetColliderType();
+                    Matrix4x4 world;
+                    collider->GetWorldTransform(&world);
+                    var path = "";
+                    if (type == BgCollider.Mesh)
+                    {
+                        var mesh = (GameMesh*)collider;
+                        if (mesh->Loaded && mesh->MemoryData == null && mesh->Resource != null && mesh->Resource->PathString is { Length: > 0 and < 120 } text) path = text;
+                    }
+                    found.Add(new LiveCollider(type, path, world, collider->VisibilityFlags, collider->NumRefs, collider->ObjectMaterialValue, collider->LayoutObjectId));
+                }
+            }
+            if (Count(module) != before)
+            {
+                why = "the collision scene changed while it was read";
+                return null;
+            }
+        }
+        finally
+        {
+            ReleaseSRWLockShared(gate);
+        }
+        return found;
+    }
+
+    /// <summary>Whether the game is loading collision, and how many colliders its scenes hold (the probe's series).</summary>
+    public static (int Loading, int Colliders, int SceneLoading)? SceneCounts()
+    {
+        var module = Module();
+        if (module == null) return null;
+        var gate = &module->UpdateTaskLock;
+        if (TryAcquireSRWLockShared(gate) == 0) return null;
+        try
+        {
+            var loading = 0;
+            foreach (var wrapper in module->SceneManager->Scenes)
+                if (wrapper->Scene != null) loading += wrapper->Scene->NumLoading;
+            return (module->LoadInProgressCounter, Count(module), loading);
+        }
+        finally
+        {
+            ReleaseSRWLockShared(gate);
+        }
+    }
+
     private static int Count(BGCollisionModule* module)
     {
         var count = 0;
