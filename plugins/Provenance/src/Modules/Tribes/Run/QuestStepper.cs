@@ -1733,7 +1733,7 @@ internal sealed unsafe class QuestStepper
                 AskUser("The quest's reward window didn't complete; complete it yourself, then resume.");
                 return true;
             }
-            // The game makes you choose: Complete stays off until a reward is picked (gil first, then what sells for the most).
+            // Complete stays off until one of this quest's displayed rewards is picked.
             if (owner == QuestSteps.ResultOwner.This && QuestSteps.RewardOptions() is { Count: > 0 } options)
             {
                 var pick = RewardChoice.Pick(options)!;

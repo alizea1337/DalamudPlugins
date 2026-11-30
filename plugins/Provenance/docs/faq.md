@@ -563,6 +563,16 @@ Some quests ask you to `/say` a phrase. The run says the quest's own phrase once
 the run hands that step to you. *Leave out quests that /say in public* (off to start) skips those quests
 altogether. Emotes get one more try after 15 seconds when nothing changed.
 
+### Which reward does the run choose when a society quest offers several?
+
+The run prefers materia for Critical Hit, CP or GP. Its next choices are Direct Hit, Determination, Craftsmanship,
+Control, Gathering and Perception. When every option is specialist materia, it favours Skill Speed or Spell Speed.
+Between equally preferred materia it takes the first one shown, whatever its grade.
+
+When a mixed selection offers none of the commonly used materia, the run takes the largest sack of gil on offer.
+If there is no sack, it picks the item a vendor would pay the most for. Guaranteed quest gil is paid alongside
+the chosen item.
+
 ### My tomestones are at the cap. Does the run stop at every hand-in?
 
 The game warns before a hand-in whose rewards you can't all receive. The run answers that warning itself only

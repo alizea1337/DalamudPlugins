@@ -18,6 +18,7 @@ using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using Lumina.Excel.Sheets;
+using Provenance.Core.Data;
 using Provenance.Core.Game;
 using Provenance.Modules.Tribes.Data;
 using Provenance.Modules.Tribes.Logic;
@@ -1007,7 +1008,8 @@ internal static unsafe class QuestSteps
             var amount = AtkNumber(a, 93 + i) ?? 1;
             var name = AtkText(a, 98 + i) is { Length: > 0 } shown ? shown : ItemName(id);
             var price = id == RewardChoice.GilItem ? 0 : items.GetRowOrDefault(id)?.PriceLow ?? 0;
-            list.Add(new RewardOption(i, id, hq, icon, amount, name, price));
+            var materia = MateriaItems.Find(id);
+            list.Add(new RewardOption(i, id, hq, icon, amount, name, price, materia.Param));
         }
         return list;
     }

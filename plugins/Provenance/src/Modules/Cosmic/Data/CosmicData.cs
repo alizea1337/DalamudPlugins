@@ -4,6 +4,7 @@ using System.Linq;
 using System.Numerics;
 using System.Text.Json;
 using Lumina.Excel.Sheets;
+using Provenance.Core.Data;
 using Provenance.Modules.Cosmic.Logic;
 
 namespace Provenance.Modules.Cosmic.Data;
@@ -435,13 +436,6 @@ internal sealed class CosmicData
     private void IndexShop()
     {
         var items = Services.Data.GetExcelSheet<Item>();
-        var materiaSheet = Services.Data.GetExcelSheet<Materia>();
-        // Materia item id -> (stat, grade).
-        var materia = new Dictionary<uint, (uint Param, int Grade)>();
-        foreach (var m in materiaSheet)
-            for (var g = 0; g < m.Item.Count; g++)
-                if (m.Item[g].RowId != 0) materia[m.Item[g].RowId] = (m.BaseParam.RowId, g);
-
         var stock = new List<CosmicShopItem>();
         var shops = CosmocreditShops.Select(id => (Shop: id, Currency: Planets.Cosmocredit, Planet: (Planet?)null))
             .Concat(DroneShops.Select(d => (d.Shop, d.Planet.Dronebit(), (Planet?)d.Planet)));
@@ -460,7 +454,7 @@ internal sealed class CosmicData
                 if (received == 0) continue;
                 var at = index++;
                 if (price == 0 || items.GetRowOrDefault(received) is not { } item) continue;
-                var (param, grade) = materia.TryGetValue(item.RowId, out var mg) ? mg : (0u, -1);
+                var (param, grade) = MateriaItems.Find(item.RowId);
                 stock.Add(new CosmicShopItem(shopId, at, item.RowId, item.Name.ExtractText(), Math.Max(1, (int)count), (int)price, item.Icon, param, grade, currency, planet));
             }
         }

@@ -11,7 +11,8 @@ namespace Provenance.Modules.Tribes.Logic;
 /// <param name="Amount">How many (for gil, how much).</param>
 /// <param name="Name">The name the window shows.</param>
 /// <param name="PriceLow">What a vendor pays for one (the item's <c>PriceLow</c>; 0 for gil).</param>
-public sealed record RewardOption(int Slot, uint ItemId, bool Hq, uint Icon, uint Amount, string Name, uint PriceLow)
+/// <param name="MateriaParam">The materia's stat from the game data, or zero when the item has no materia stat.</param>
+public sealed record RewardOption(int Slot, uint ItemId, bool Hq, uint Icon, uint Amount, string Name, uint PriceLow, uint MateriaParam = 0)
 {
     public bool IsGil => ItemId == RewardChoice.GilItem || Icon == RewardChoice.GilIcon;
 
@@ -23,8 +24,7 @@ public sealed record RewardOption(int Slot, uint ItemId, bool Hq, uint Icon, uin
 }
 
 /// <summary>
-/// Which reward to take when the quest's reward window makes you choose: gil first (the larger sum), then the item a
-/// vendor pays the most for (its price times the amount), then the first listed. The player asked for that order.
+/// Chooses among the displayed rewards by materia stat, with gil and vendor value as fallbacks.
 /// </summary>
 public static class RewardChoice
 {
@@ -33,20 +33,43 @@ public static class RewardChoice
     /// <summary>The item id of gil.</summary>
     public const uint GilItem = 1;
 
-    /// <summary>The reward to take; null when there's nothing to choose from.</summary>
+    private enum Preference { Vendor, Gil, SpecialistMateria, SpeedMateria, CommonMateria, PreferredMateria }
+
+    private static bool OnlyMateria(IReadOnlyList<RewardOption> options)
+        => options.All(o => o.MateriaParam != 0 && !o.IsGil);
+
+    private static (Preference Kind, ulong Value) Rank(RewardOption option, bool onlyMateria)
+    {
+        if (option.IsGil) return (Preference.Gil, option.Amount);
+        return option.MateriaParam switch
+        {
+            27 or 11 or 10 => (Preference.PreferredMateria, 0), // Critical Hit, CP, GP
+            22 or 44 => (Preference.CommonMateria, 0), // Direct Hit, Determination
+            70 or 71 or 72 or 73 => (Preference.CommonMateria, 0), // Craftsmanship, Control, Gathering, Perception
+            45 or 46 when onlyMateria => (Preference.SpeedMateria, 0), // Skill Speed, Spell Speed
+            _ when onlyMateria => (Preference.SpecialistMateria, 0),
+            _ => (Preference.Vendor, option.VendorValue),
+        };
+    }
+
+    /// <summary>The reward to take, or null when the window offers no choice. Equal ranks go to the first listed slot.</summary>
     public static RewardOption? Pick(IReadOnlyList<RewardOption> options)
     {
-        if (options.Count == 0) return null;
-        // OrderBy keeps the listed order among equals: a tie goes to the first listed.
-        var listed = options.OrderBy(o => o.Slot).ToList();
-        if (listed.Any(o => o.IsGil)) return listed.Where(o => o.IsGil).OrderByDescending(o => o.Amount).First();
-        return listed.OrderByDescending(o => o.VendorValue).First();
+        var onlyMateria = OnlyMateria(options);
+        return options.OrderBy(o => o.Slot).MaxBy(o => Rank(o, onlyMateria));
     }
 
     /// <summary>Why the pick is the one taken (for the log).</summary>
     public static string Why(RewardOption pick, IReadOnlyList<RewardOption> options)
     {
-        if (pick.IsGil) return "gil comes first";
+        switch (Rank(pick, OnlyMateria(options)).Kind)
+        {
+            case Preference.PreferredMateria:
+            case Preference.CommonMateria: return "commonly used materia";
+            case Preference.SpeedMateria: return "speed materia for a shorter recast";
+            case Preference.SpecialistMateria: return "the first listed materia";
+            case Preference.Gil: return "gil comes first";
+        }
         var best = options.Count(o => o.VendorValue == pick.VendorValue);
         return best > 1 ? $"{best} sell for the most ({pick.VendorValue} gil); the first listed" : $"sells for the most ({pick.VendorValue} gil)";
     }
