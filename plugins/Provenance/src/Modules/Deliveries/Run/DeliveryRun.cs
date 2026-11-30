@@ -58,6 +58,7 @@ internal sealed unsafe class DeliveryRun : IActivity
     private long titleWeek;
     private DateTime titleReadBy;
     private DateTime? waitingForTitleSince;
+    private DeliveryTitleRounds titleRounds = new();
     private List<Purchase> purchases = new();
     private List<CraftJob> crafts = new();
     private List<GatherTarget> gathers = new();
@@ -71,7 +72,8 @@ internal sealed unsafe class DeliveryRun : IActivity
     private int usedBefore;
     private int rankBefore;
     /// <summary>Paused right now for a rank-up cutscene (Resume carries on in the hand-over's aftermath).</summary>
-    private bool cutscenePaused;
+    private DeliveryCutsceneClock cutsceneClock = new();
+    private DateTime RunNow => cutsceneClock.Now(DateTime.UtcNow);
     /// <summary>This hand-over already paused for its cutscene once.</summary>
     private bool cutsceneHandled;
     /// <summary>A rank-up was counted: wait out its cutscene, rewards and talk before going on.</summary>
@@ -153,12 +155,13 @@ internal sealed unsafe class DeliveryRun : IActivity
         if (Raphael.ExecutablePath() == null) return "Provenance's crafting solver (raphael-cli.exe) is missing next to it. Reinstalling Provenance brings it back.";
 
         titleCharacter = null;
+        cutsceneClock = new();
         if (Settings.Goal == DeliveryGoal.Achievements)
         {
             if (!Services.PlayerState.IsLoaded || Services.PlayerState.ContentId == 0) return "Waiting for your character data.";
             titleCharacter = Services.PlayerState.ContentId;
             titleWeek = Deliver.WeekNumber;
-            module.Titles.RetryUnavailable();
+            titleRounds = new();
         }
         core.Config.LastLoop = "deliveries";
         core.Config.Save();
@@ -222,7 +225,6 @@ internal sealed unsafe class DeliveryRun : IActivity
     {
         CancelWorkers();
         DeliveryWindow.HoldYesAlready(false);
-        cutscenePaused = false;
         Pausing = false;
         Paused = true;
         Status = "Paused";
@@ -234,8 +236,8 @@ internal sealed unsafe class DeliveryRun : IActivity
     {
         if (!Active || !(Paused || Pausing)) return;
         var was = Paused;
-        var afterCutscene = cutscenePaused;
-        cutscenePaused = false;
+        var afterCutscene = cutsceneClock.Paused;
+        cutsceneClock.Resume(DateTime.UtcNow);
         Paused = Pausing = false;
         Log("Resumed.", false);
         // After the cutscene pause: carry on with the hand-over's aftermath (rewards, talk), nothing was cancelled.
@@ -304,7 +306,7 @@ internal sealed unsafe class DeliveryRun : IActivity
             // The crafter and the gatherer need every frame.
             if (step == Step.Craft) { TickCraft(); return; }
             if (step == Step.Gather) { TickGather(); return; }
-            if (DateTime.UtcNow < waitUntil) return;
+            if (RunNow < waitUntil) return;
             switch (step)
             {
                 case Step.Planning: TickPlanning(); break;
@@ -327,25 +329,30 @@ internal sealed unsafe class DeliveryRun : IActivity
         deliveredThisRound = 0;
         plan = DeliveryPlan.Empty;
         Go(Step.Planning);
-        titleReadBy = DateTime.UtcNow.AddSeconds(50);
-        deadline = DateTime.UtcNow.AddSeconds(Raphael.ThinkSeconds);
+        if (titleCharacter.HasValue)
+        {
+            titleRounds.BeginRound();
+            module.Titles.RetryUnavailable();
+            titleReadBy = RunNow.AddSeconds(50);
+        }
+        deadline = RunNow.AddSeconds(Raphael.ThinkSeconds);
         Status = "Working out the week's deliveries";
     }
 
     private void TickPlanning()
     {
         var planning = module.Planning;
-        if (titleCharacter.HasValue && module.Titles.Reading && DateTime.UtcNow < titleReadBy)
+        if (titleCharacter.HasValue && module.Titles.Reading && RunNow < titleReadBy)
         {
             Status = "Reading 150-delivery achievement progress";
-            deadline = DateTime.UtcNow.AddSeconds(Raphael.ThinkSeconds);
+            deadline = RunNow.AddSeconds(Raphael.ThinkSeconds);
             Wait(0.5);
             return;
         }
-        plan = planning.Build();
-        if (planning.Pending > 0 && DateTime.UtcNow < deadline)
+        plan = titleCharacter.HasValue ? planning.Build(titleRounds.Unavailable) : planning.Build();
+        if (plan.Pending > 0 && RunNow < deadline)
         {
-            Status = $"Working out what the gear reaches ({planning.Pending} left)";
+            Status = $"Working out what the gear reaches ({plan.Pending} left)";
             Wait(1);
             return;
         }
@@ -505,6 +512,7 @@ internal sealed unsafe class DeliveryRun : IActivity
             {
                 if (x.Count > 0) return true;
                 Log($"Nothing to hand {x.Delivery.Client.Name}: no {Catalog!.ItemName(x.Delivery.Request.Item.ItemId)} with collectability {x.Delivery.Request.Item.Low} or more.", true);
+                if (goal == DeliveryGoal.Achievements) titleRounds.Failed(x.Delivery.Client.Id);
                 return false;
             });
         // Keep the closest title first. For the other goals, visit clients in the same zone together.
@@ -539,7 +547,7 @@ internal sealed unsafe class DeliveryRun : IActivity
     private void NextVisit()
     {
         visit = Visit.Leave;
-        leaveBy = DateTime.UtcNow.AddSeconds(30);
+        leaveBy = RunNow.AddSeconds(30);
         Wait(0.3);
     }
 
@@ -558,7 +566,7 @@ internal sealed unsafe class DeliveryRun : IActivity
             Log($"{client.Name} reached level {Deliver.Rank(client.Id)}: their requests change, so the run plans again after this round.", false);
         }
         // Half a minute past the deadline, whatever is still on screen: on to the next client.
-        if (DateTime.UtcNow > leaveBy.AddSeconds(30))
+        if (RunNow > leaveBy.AddSeconds(30))
         {
             DebugLog.Write("deliveries", $"{client.Name}: leaving took too long (windows {string.Join(",", new[] { "SatisfactionSupply", "Request", "Talk", "SelectString", "SelectYesno" }.Where(Interact.IsOpen))}); going on");
             tourIndex++;
@@ -567,7 +575,7 @@ internal sealed unsafe class DeliveryRun : IActivity
             return;
         }
         if (Interact.SkipTalk()) { Wait(0.3); return; }
-        var timedOut = DateTime.UtcNow > leaveBy;
+        var timedOut = RunNow > leaveBy;
         if (!timedOut && (Scene.Busy || Interact.Ready("SelectYesno") != null)) { Wait(0.3); return; }
         if (Interact.Ready("Request") != null) { Interact.Close("Request"); Wait(0.5); return; }
         if (Interact.Ready("SatisfactionSupply") != null) { Interact.Close("SatisfactionSupply"); Wait(0.8); return; }
@@ -588,18 +596,21 @@ internal sealed unsafe class DeliveryRun : IActivity
         BeginVisit();
     }
 
-    private void FailVisit(string why)
+    private void FailVisit(string why, bool refreshTitle = false)
     {
         var d = tour[tourIndex].Delivery;
         Log($"{d.Client.Name}: {why}", true);
+        if (goal == DeliveryGoal.Achievements) titleRounds.Failed(d.Client.Id, refreshTitle);
         NextVisit();
     }
 
     private void EndRound()
     {
         DeliveryWindow.HoldYesAlready(false);
-        var maxRounds = goal == DeliveryGoal.Achievements ? Deliver.WeeklyAllowance : MaxRounds;
-        if (deliveredThisRound > 0 && round < maxRounds && Deliver.Remaining > 0) { BeginRound(); return; }
+        var again = goal == DeliveryGoal.Achievements
+            ? titleRounds.CanReplan(round, deliveredThisRound, Deliver.Remaining, Deliver.WeeklyAllowance)
+            : deliveredThisRound > 0 && round < MaxRounds && Deliver.Remaining > 0;
+        if (again) { BeginRound(); return; }
         Finish($"Done: {Delivered} {(Delivered == 1 ? "delivery" : "deliveries")}" + (Deliver.Remaining > 0 ? $", {Deliver.Remaining} left this week." : "."), false);
     }
 
@@ -693,7 +704,7 @@ internal sealed unsafe class DeliveryRun : IActivity
                 calmSince = default;
                 if (!DeliveryWindow.PickRequest(slot)) { Wait(0.3); return; }
                 tries = 0;
-                deadline = DateTime.UtcNow.AddSeconds(15);
+                deadline = RunNow.AddSeconds(15);
                 visit = Visit.Fill;
                 Wait(0.6);
                 return;
@@ -703,8 +714,8 @@ internal sealed unsafe class DeliveryRun : IActivity
                 Status = $"Handing {Catalog!.ItemName(d.Request.Item.ItemId)} to {client.Name}";
                 if (ItemRequest.HandOver())
                 {
-                    handedAt = DateTime.UtcNow;
-                    deadline = DateTime.UtcNow.AddSeconds(30);
+                    handedAt = RunNow;
+                    deadline = RunNow.AddSeconds(30);
                     visit = Visit.After;
                     Wait(0.5);
                     return;
@@ -715,7 +726,7 @@ internal sealed unsafe class DeliveryRun : IActivity
                     FailVisit($"no {Catalog!.ItemName(d.Request.Item.ItemId)} with collectability {d.Request.Item.Low} or more in the bags.");
                     return;
                 }
-                if (DateTime.UtcNow > deadline) { FailVisit("the hand-over window didn't take the item."); return; }
+                if (RunNow > deadline) { FailVisit("the hand-over window didn't take the item."); return; }
                 Wait(0.4);
                 return;
 
@@ -734,16 +745,16 @@ internal sealed unsafe class DeliveryRun : IActivity
         var client = delivery.Client;
         if (!Services.PlayerState.IsLoaded || Services.PlayerState.ContentId != titleCharacter || !Deliver.Loaded)
         {
-            FailVisit("the game hasn't confirmed this character's delivery data.");
+            FailVisit("the game hasn't confirmed this character's delivery data.", refreshTitle: true);
             return false;
         }
-        if (GameState.CurrentJob != delivery.ClassJob) { FailVisit("the delivering class changed."); return false; }
+        if (GameState.CurrentJob != delivery.ClassJob) { FailVisit("the delivering class changed.", refreshTitle: true); return false; }
 
         var lifetime = module.Titles.CountBeforeHandIn(client);
         if (lifetime == null && module.Titles.Reading)
         {
-            waitingForTitleSince ??= DateTime.UtcNow;
-            if (DateTime.UtcNow - waitingForTitleSince.Value < TimeSpan.FromSeconds(12))
+            waitingForTitleSince ??= RunNow;
+            if (RunNow - waitingForTitleSince.Value < TimeSpan.FromSeconds(22))
             {
                 Status = $"Checking {client.Name}'s 150-delivery progress";
                 Wait(0.3);
@@ -754,7 +765,7 @@ internal sealed unsafe class DeliveryRun : IActivity
         var why = DeliveryTitleVisit.Blocker(delivery, !Settings.LeftOut.Contains(client.Id), lifetime,
             Deliver.Rank(client.Id), Deliver.Used(client.Id), Deliver.Remaining);
         if (why == null) return true;
-        FailVisit(why);
+        FailVisit(why, refreshTitle: true);
         return false;
     }
 
@@ -769,11 +780,11 @@ internal sealed unsafe class DeliveryRun : IActivity
         {
             if (rewardsSeen == default)
             {
-                rewardsSeen = DateTime.UtcNow;
+                rewardsSeen = RunNow;
                 DebugLog.Write("deliveries", $"{client.Name}'s rewards window ({visit}): accept button ready {DeliveryWindow.RankUpButtonReady}, scene busy {Scene.Busy}");
             }
             Status = $"Accepting {client.Name}'s rewards";
-            var open = DateTime.UtcNow - rewardsSeen;
+            var open = RunNow - rewardsSeen;
             if (open >= TimeSpan.FromMinutes(2))
             {
                 Finish($"Please accept {client.Name}'s level-up rewards, then start again.", true);
@@ -806,7 +817,7 @@ internal sealed unsafe class DeliveryRun : IActivity
         // menu) and the event flag stays up until it ends: leaving ends it, so leaving goes on.
         if (visit == Visit.Leave && !playing && ClientConversation())
         {
-            leaveBy = DateTime.UtcNow.AddSeconds(30);
+            leaveBy = RunNow.AddSeconds(30);
             return false;
         }
         // The skipped cutscene asks "Skip cutscene?" (and a rank-up scene can ask a question of its own): the first answer.
@@ -814,7 +825,8 @@ internal sealed unsafe class DeliveryRun : IActivity
         {
             if (goal == DeliveryGoal.Achievements && !DeliveryWindow.IsCutsceneSkipMenu())
             {
-                cutscenePaused = Paused = true;
+                cutsceneClock.Pause(DateTime.UtcNow);
+                Paused = true;
                 Status = $"Choose an answer in {client.Name}'s cutscene, then resume.";
                 Log(Status, false);
                 return true;
@@ -829,8 +841,8 @@ internal sealed unsafe class DeliveryRun : IActivity
         // hand-over steps go on as before: the aftermath may pause for it.
         if (visit is not (Visit.Travel or Visit.SwitchJob or Visit.Leave)) return false;
         // Bounded: two minutes at most, then the step goes on with its own checks.
-        if (sceneWaitSince == default) sceneWaitSince = DateTime.UtcNow;
-        if (DateTime.UtcNow - sceneWaitSince > TimeSpan.FromMinutes(2))
+        if (sceneWaitSince == default) sceneWaitSince = RunNow;
+        if (RunNow - sceneWaitSince > TimeSpan.FromMinutes(2))
         {
             if (!sceneWaitOver)
             {
@@ -840,7 +852,7 @@ internal sealed unsafe class DeliveryRun : IActivity
             }
             return false;
         }
-        if (visit == Visit.Leave) leaveBy = DateTime.UtcNow.AddSeconds(30);
+        if (visit == Visit.Leave) leaveBy = RunNow.AddSeconds(30);
         Status = $"{client.Name}'s cutscene";
         Wait(0.5);
         return true;
@@ -865,7 +877,7 @@ internal sealed unsafe class DeliveryRun : IActivity
     private void TickAfter(PlannedDelivery d, int count)
     {
         var client = d.Client;
-        if (DateTime.UtcNow - handedAt > TimeSpan.FromMinutes(4)) { FailVisit("the delivery's aftermath didn't end."); return; }
+        if (RunNow - handedAt > TimeSpan.FromMinutes(4)) { FailVisit("the delivery's aftermath didn't end."); return; }
         if (Scene.Busy) { Wait(0.2); return; }
         if (Interact.Ready("SelectYesno") != null)
         {
@@ -892,7 +904,7 @@ internal sealed unsafe class DeliveryRun : IActivity
             if (Settings.PauseForCutscenes && rankUp && !cutsceneHandled)
             {
                 cutsceneHandled = true;
-                cutscenePaused = true;
+                cutsceneClock.Pause(DateTime.UtcNow);
                 Paused = true;
                 Status = $"Paused for {client.Name}'s cutscene; Resume carries on";
                 Log($"{client.Name} reached a new level: paused for the cutscene.", false);
@@ -907,13 +919,13 @@ internal sealed unsafe class DeliveryRun : IActivity
         {
             // The count comes before the cutscene and its rewards: go on once the rewards are accepted (or a good while
             // has passed without a rewards window) and two quiet seconds follow (the delivery window back counts as quiet).
-            var rewardsDone = rewardsAccepted || DateTime.UtcNow - rankedAt > TimeSpan.FromSeconds(45);
+            var rewardsDone = rewardsAccepted || RunNow - rankedAt > TimeSpan.FromSeconds(45);
             var calm = rewardsDone && !Interact.IsOpen("SatisfactionSupplyResult") && Interact.Ready("Talk") == null
                        && (!Services.Condition[ConditionFlag.OccupiedInEvent] || DeliveryWindow.SupplyReady(client.Id));
             if (!calm) { calmSince = default; }
-            else if (calmSince == default) calmSince = DateTime.UtcNow;
-            else if (DateTime.UtcNow - calmSince > TimeSpan.FromSeconds(2)) { NextVisit(); return; }
-            if (DateTime.UtcNow > deadline) { NextVisit(); return; }
+            else if (calmSince == default) calmSince = RunNow;
+            else if (RunNow - calmSince > TimeSpan.FromSeconds(2)) { NextVisit(); return; }
+            if (RunNow > deadline) { NextVisit(); return; }
             Wait(0.3);
             return;
         }
@@ -930,9 +942,9 @@ internal sealed unsafe class DeliveryRun : IActivity
             {
                 Log($"{client.Name} reached level {Deliver.Rank(client.Id)}: their requests change, so the run plans again after this round.", false);
                 rankedUp = true;
-                rankedAt = DateTime.UtcNow;
+                rankedAt = RunNow;
                 calmSince = default;
-                deadline = DateTime.UtcNow.AddSeconds(90);
+                deadline = RunNow.AddSeconds(90);
                 Wait(1);
                 return;
             }
@@ -946,7 +958,7 @@ internal sealed unsafe class DeliveryRun : IActivity
             NextVisit();
             return;
         }
-        if (DateTime.UtcNow > deadline) { FailVisit("the game didn't count the delivery."); return; }
+        if (RunNow > deadline) { FailVisit("the game didn't count the delivery."); return; }
         Wait(0.3);
     }
 
@@ -987,5 +999,5 @@ internal sealed unsafe class DeliveryRun : IActivity
         step = next;
     }
 
-    private void Wait(double seconds) => waitUntil = DateTime.UtcNow.AddSeconds(seconds);
+    private void Wait(double seconds) => waitUntil = RunNow.AddSeconds(seconds);
 }

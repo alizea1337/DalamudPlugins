@@ -14,6 +14,9 @@ internal sealed class DeliveryTitleProgress
     private const int RequestTimeoutMs = 3000;
     private const int RequestIntervalMs = 350;
     private const int PassTimeoutMs = 45000;
+    private const int CreditWindowMs = 20000;
+    // Let the server credit the hand-in: read immediately, then after a total of 3, 8 and 15 seconds.
+    private static readonly int[] CreditRetryGapsMs = [3000, 5000, 7000];
 
     private sealed class Check(int used, int required)
     {
@@ -24,6 +27,7 @@ internal sealed class DeliveryTitleProgress
         public int Revision;
         public int Attempts;
         public long RetryAt;
+        public long? CreditUntil;
         public long Seen;
     }
 
@@ -42,7 +46,11 @@ internal sealed class DeliveryTitleProgress
     public void RetryUnavailable()
     {
         foreach (var check in checks.Values)
-            if (check.Count == null) check.Attempts = 0;
+        {
+            if (check.Count != null) continue;
+            check.Attempts = 0;
+            check.CreditUntil = null;
+        }
         passUntil = null;
         Reading = true;
     }
@@ -76,6 +84,7 @@ internal sealed class DeliveryTitleProgress
             }
             check.Seen = frame;
             Observe(check, sample);
+            if (check.Revision != 0 && check.Count == null) check.CreditUntil ??= now + CreditWindowMs;
         }
         passUntil ??= now + PassTimeoutMs;
         ReadReply(now, result, requestInFlight, playerViewing);
@@ -88,7 +97,8 @@ internal sealed class DeliveryTitleProgress
             foreach (var sample in selected)
             {
                 var check = checks[sample.Id];
-                if (check.Count != null || check.Attempts >= AttemptsPerTitle) continue;
+                var limit = check.Revision == 0 ? AttemptsPerTitle : CreditRetryGapsMs.Length + 1;
+                if (check.Count != null || check.Attempts >= limit || now >= check.CreditUntil) continue;
                 Reading = true;
                 if (now < check.RetryAt) continue;
                 // Refresh a client with a newly acknowledged hand-in before scanning the other titles.
@@ -102,6 +112,8 @@ internal sealed class DeliveryTitleProgress
         }
         if (pending != null || next == null || candidate == null || playerViewing || requestInFlight || requestsBlocked || now < nextRequest) return null;
         ++candidate.Attempts;
+        if (candidate.Revision != 0 && candidate.Attempts <= CreditRetryGapsMs.Length)
+            candidate.RetryAt = now + CreditRetryGapsMs[candidate.Attempts - 1];
         pending = new Request(next.Value, candidate.Revision, now + RequestTimeoutMs, result?.Id == next ? result : null);
         nextRequest = now + RequestIntervalMs;
         return next;
@@ -111,17 +123,12 @@ internal sealed class DeliveryTitleProgress
     {
         if (pending is not { } request) return;
         if (!checks.TryGetValue(request.Id, out var check) || check.Seen != frame ||
-            check.Count.HasValue || playerViewing || now >= request.Until || now >= passUntil)
+            check.Count.HasValue || playerViewing || now >= request.Until || now >= passUntil || now >= check.CreditUntil)
             pending = null;
         else if (result is { } reply && reply.Id == request.Id && reply != request.Previous)
         {
-            if (request.Revision == check.Revision && reply.Max == check.Required)
-            {
-                if (reply.Current >= check.Minimum)
-                    check.Count = (int)Math.Min(reply.Current, reply.Max);
-                else
-                    check.RetryAt = now + 1000; // The server still has the count from before the hand-in.
-            }
+            if (request.Revision == check.Revision && reply.Max == check.Required && reply.Current >= check.Minimum)
+                check.Count = (int)Math.Min(reply.Current, reply.Max);
             pending = null;
         }
         else if (requestInFlight || (result.HasValue && result.Value.Id != request.Id))
@@ -160,6 +167,7 @@ internal sealed class DeliveryTitleProgress
         ++check.Revision;
         check.Attempts = 0;
         check.RetryAt = 0;
+        check.CreditUntil = null;
         passUntil = null;
         Reading = true;
     }

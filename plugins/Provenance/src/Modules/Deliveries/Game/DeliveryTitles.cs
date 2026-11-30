@@ -26,6 +26,7 @@ internal sealed unsafe class DeliveryTitles
         lock (progress) return client.TitleGoal is { } title ? progress.Count(title.Id) : null;
     }
 
+    /// <summary>Rearm unknown clients for a new run or round. The framework observer sends any requests.</summary>
     public void RetryUnavailable()
     {
         lock (progress)

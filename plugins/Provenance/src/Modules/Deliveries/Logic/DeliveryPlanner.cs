@@ -40,6 +40,8 @@ public sealed record PlannedDelivery(ClientWeek Week, DeliveryRequest Request, i
 public sealed record DeliveryPlan(IReadOnlyList<PlannedDelivery> Deliveries, IReadOnlyList<(DeliveryClient Client, string Why)> Skipped)
 {
     public int Count => Deliveries.Sum(d => d.Count);
+    /// <summary>Crafted requests the planner is still checking with the gear solver.</summary>
+    public int Pending { get; init; }
     public string? EmptyReason { get; init; }
     public static readonly DeliveryPlan Empty = new(Array.Empty<PlannedDelivery>(), Array.Empty<(DeliveryClient, string)>());
 }
@@ -67,8 +69,10 @@ public static class DeliveryPlanner
     /// <param name="ability">Whether a request can be made and delivered, and how well.</param>
     /// <param name="remaining">Deliveries left this week, all clients together.</param>
     /// <param name="scrips">Scrips held now, by reward currency (special id).</param>
+    /// <param name="unavailableClients">Clients whose visit failed in the active title run.</param>
     public static DeliveryPlan Plan(IReadOnlyList<ClientWeek> weeks, Func<ClientWeek, string?> deliverable,
-        Func<ClientWeek, DeliveryRequest, DeliveryAbility> ability, int remaining, DeliveryOptions options, IReadOnlyDictionary<byte, int> scrips)
+        Func<ClientWeek, DeliveryRequest, DeliveryAbility> ability, int remaining, DeliveryOptions options, IReadOnlyDictionary<byte, int> scrips,
+        IReadOnlySet<uint>? unavailableClients = null)
     {
         var titles = options.Goal == DeliveryGoal.Achievements;
         var skipped = new List<(DeliveryClient Client, string Why)>();
@@ -82,6 +86,7 @@ public static class DeliveryPlanner
             {
                 if (c.TitleGoal is not { Required: > 0 } title) { skipped.Add((c, "no delivery title in the game data")); continue; }
                 if (week.TitleDeliveries >= title.Required) { skipped.Add((c, TitleEarned)); continue; }
+                if (unavailableClients?.Contains(c.Id) == true) { skipped.Add((c, "the visit failed during this run")); continue; }
                 if (week.TitleDeliveries is int done && done >= 0) toTitle = title.Required - done;
             }
             if (deliverable(week) is { } why) { skipped.Add((c, why)); continue; }
@@ -92,7 +97,7 @@ public static class DeliveryPlanner
             }
             if (week.LeftThisWeek <= 0) { skipped.Add((c, "done for this week")); continue; }
             if (titles && remaining <= 0) { skipped.Add((c, "no deliveries left this week")); continue; }
-            if (titles && !week.Maxed && week.ToNextLevel == 0) { skipped.Add((c, "waiting for this client's next satisfaction rank")); continue; }
+            if (titles && !week.Maxed && week.ToNextLevel == 0) { skipped.Add((c, "waiting for this client's next satisfaction level")); continue; }
 
             var possible = week.Requests
                 .Where(r => r != null && options.Kinds.Contains(r.Item.Kind))
@@ -162,7 +167,7 @@ public static class DeliveryPlanner
         }
         var plan = new DeliveryPlan(deliveries, skipped);
         if (!titles || deliveries.Count != 0) return plan;
-        var emptyReason = skipped.Count == 0 ? "Select a client to work towards a delivery title."
+        var emptyReason = skipped.Count == 0 ? "Choose a client and tick ‘Include in the run’ to work towards their title."
             : skipped.All(s => s.Why == TitleEarned) ? "All selected delivery titles are earned."
             : remaining <= 0 ? "No custom deliveries left this week."
             : "No title deliveries available. " + string.Join(", ", skipped.Where(s => s.Why != TitleEarned).Take(3).Select(s => $"{s.Client.Name} ({s.Why})")) + ".";

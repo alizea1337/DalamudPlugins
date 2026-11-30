@@ -103,6 +103,23 @@ public class DeliveryPlannerTests
     }
 
     [Fact]
+    public void AFailedVisitLetsTheRunTryTheNextTitleAndLeavesTheWeeklyPreviewIntact()
+    {
+        var clients = new[] { TitleWeek(1, 23, rank: 4, satisfaction: 400), TitleWeek(2, 0, rank: 1) };
+        var options = Options(DeliveryGoal.Achievements);
+        var first = DeliveryPlanner.Plan(clients, _ => null, (_, _) => Can, 3, options, NoScrips);
+        Assert.Equal(1u, Assert.Single(first.Deliveries).Client.Id);
+
+        var retry = DeliveryPlanner.Plan(clients, _ => null, (_, _) => Can, 3, options, NoScrips, new HashSet<uint> { 1 });
+        Assert.Equal(2u, Assert.Single(retry.Deliveries).Client.Id);
+        Assert.Equal(3, retry.Count);
+        Assert.Contains(retry.Skipped, s => s.Client.Id == 1 && s.Why.Contains("visit"));
+
+        var preview = DeliveryPlanner.Plan(clients, _ => null, (_, _) => Can, 3, options, NoScrips);
+        Assert.Equal(1u, Assert.Single(preview.Deliveries).Client.Id);
+    }
+
+    [Fact]
     public void TheTitleGoalShowsWhyItStoppedWithoutSwitchingToAnotherReward()
     {
         DeliveryPlan Plan(ClientWeek week, int remaining) =>

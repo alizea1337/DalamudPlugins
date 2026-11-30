@@ -179,7 +179,7 @@ supplies, safety and the interface with the real settings; *Take the tour again*
   the lowest collectability, since every tier gives the same satisfaction; deliveries left over go to the
   clients at the top level, bonus requests first), *Scrips* or *Gil* (bonus requests first; crafted requests
   at the best tier your gear reliably reaches, gathered ones at the top tier), or *150 deliveries* for the
-  twelve achievement titles. Tick the clients whose titles you want. The closest known title comes first,
+  twelve achievement titles. Use *Include in the run* for the clients whose titles you want. The closest known title comes first,
   and a client at 149 gets one hand-in. Each client row shows the title and your lifetime progress.
   Until you pick a goal, it is
   Rank up while any client you've unlocked is below the top level, otherwise Scrips. The run takes what's in
@@ -189,7 +189,7 @@ supplies, safety and the interface with the real settings; *Take the tour again*
   your home world only). At a rank-up the rewards are accepted and the cutscene skipped (*Pause for rank-up
   cutscenes* pauses for it instead). A rank-up changes the client's requests, so after the tour the run plans
   again while deliveries are left. The achievement goal can continue through the week's allowances. The
-  other goals run up to three rounds. Each new round follows a successful hand-in. A
+  run can also try another included title if a visit fails. The other goals run up to three rounds after successful hand-ins. A
   delivery whose scrips would go over the 4,000 cap is left out; under Rank up, *Deliver anyway while ranking
   up* still delivers to the clients below the top level (the scrips over the cap are lost). Open a client's
   row to find *Include in the run*. With *150 deliveries* you can choose a client before unlocking them.

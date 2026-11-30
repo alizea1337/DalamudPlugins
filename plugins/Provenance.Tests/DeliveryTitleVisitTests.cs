@@ -1,3 +1,4 @@
+using System;
 using System.Numerics;
 using Provenance.Modules.Deliveries.Logic;
 using Xunit;
@@ -44,5 +45,47 @@ public class DeliveryTitleVisitTests
         var planned = Visit(lifetime: 90, used: 2, count: 2);
         Assert.Null(DeliveryTitleVisit.Blocker(planned, true, 91, rank: 4, used: 3, remaining: 5));
         Assert.NotNull(DeliveryTitleVisit.Blocker(planned, true, 92, rank: 4, used: 4, remaining: 4));
+    }
+
+    [Fact]
+    public void AFailedVisitLetsTheRunTryAnotherClientWithoutAnUnboundedReplan()
+    {
+        var rounds = new DeliveryTitleRounds();
+        rounds.Failed(1);
+        Assert.Contains(1u, rounds.Unavailable);
+        Assert.True(rounds.CanReplan(round: 1, delivered: 0, remaining: 5, weeklyLimit: 12));
+        rounds.BeginRound();
+        rounds.Failed(1);
+        Assert.False(rounds.CanReplan(2, 0, 5, 12));
+    }
+
+    [Fact]
+    public void AChangedTitleGetsOneNewPlanBeforeMovingOn()
+    {
+        var rounds = new DeliveryTitleRounds();
+        rounds.Failed(12, refresh: true);
+        Assert.DoesNotContain(12u, rounds.Unavailable);
+        Assert.True(rounds.CanReplan(1, 0, 4, 12));
+        rounds.BeginRound();
+        rounds.Failed(12, refresh: true);
+        Assert.Contains(12u, rounds.Unavailable);
+        Assert.True(rounds.CanReplan(2, 0, 4, 12));
+        Assert.False(rounds.CanReplan(2, 1, 0, 12));
+    }
+
+    [Fact]
+    public void TimeSpentAnsweringAStoryPromptDoesNotUseTheRewardOrHandInTimeout()
+    {
+        var clock = new DeliveryCutsceneClock();
+        var handIn = DateTime.UnixEpoch;
+        var choice = handIn.AddSeconds(15);
+        clock.Pause(choice);
+        clock.Pause(choice.AddSeconds(2));
+        Assert.Equal(choice, clock.Now(choice.AddMinutes(8)));
+        clock.Resume(choice.AddMinutes(8));
+        Assert.Equal(handIn.AddSeconds(16), clock.Now(choice.AddMinutes(8).AddSeconds(1)));
+        clock.Pause(choice.AddMinutes(8).AddSeconds(2));
+        clock.Resume(choice.AddMinutes(10).AddSeconds(2));
+        Assert.Equal(handIn.AddSeconds(18), clock.Now(choice.AddMinutes(10).AddSeconds(3)));
     }
 }

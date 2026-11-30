@@ -44,7 +44,7 @@ internal sealed class DeliveryCompact : ICompactView
             if (loop.Active) return DeliveriesPage.DeliveryRunActions(loop).ToList();
             return new List<FooterAction>
             {
-                new("Start", Ui.Kind.Primary, FontAwesomeIcon.Play, () => DeliveriesPage.OnFramework(() =>
+                new("Start", Ui.Kind.Primary, FontAwesomeIcon.Play, () => _ = DeliveriesPage.OnFramework("start custom deliveries", () =>
                 {
                     if (loop.Start() is { } why) Services.Chat.PrintError("[Provenance] Can't start the custom deliveries: " + why);
                 }), Tooltip: "Starts the custom deliveries."),

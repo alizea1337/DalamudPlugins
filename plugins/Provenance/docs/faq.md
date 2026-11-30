@@ -368,9 +368,10 @@ in the run** to choose whose title to pursue. For *Taco Hero*, for example, incl
 her alone, untick the other clients. With several clients selected, the one closest to 150 comes first.
 
 The count beside each title is for this character across all weeks. At 149, the plan asks for one more.
-An earned title or a client whose progress the game has yet to confirm gets no hand-ins. Any accepted
-collectability counts. The usual limits of six deliveries per client and twelve in total apply each week.
-If you run out, start the expedition again after the weekly reset. Your goal and client choices are saved.
+An earned title or a client whose progress the game has yet to confirm gets no hand-ins. The plan aims
+for the lowest collectability the client accepts. The usual limits of six deliveries per client and twelve
+in total apply each week. When the weekly allowances reset, start a new run to use them. Your goal and
+client choices are saved.
 
 If an included client's count stays unavailable, close the game's Achievements window and press **Start**
 again. This gives Provenance another chance to read that client's progress.
@@ -397,7 +398,8 @@ aren't there isn't planned (the plan says which crystals it needs).
 ### Why does the run go round again after the tour?
 
 A rank-up changes the client's requests, so after a tour with a successful hand-in the run can plan again.
-The *150 deliveries* goal can use the remaining weekly allowances across rank-ups. Other goals run up to three rounds.
+The *150 deliveries* goal can use the remaining weekly allowances across rank-ups. If a visit fails it can
+try the next included client. Other goals run up to three rounds.
 
 ### Why does it skip a client's delivery at the scrip cap?
 

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using System.Threading.Tasks;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Provenance.Core;
@@ -23,7 +24,7 @@ namespace Provenance.Modules.Deliveries.UI;
 /// the reset, bonus clients) and every client with its level, deliveries this week and status; a client opens to this
 /// week's three requests, what they pay, whether they match what the game showed, and what's ahead.
 /// </summary>
-internal sealed unsafe class DeliveriesPage : Page
+internal sealed class DeliveriesPage : Page
 {
     private readonly HashSet<uint> open = new();
     private string? startProblem;
@@ -54,7 +55,7 @@ internal sealed unsafe class DeliveriesPage : Page
                 foreach (var a in DeliveryRunActions(Loop)) yield return a;
                 yield break;
             }
-            yield return new FooterAction("Start", Ui.Kind.Primary, FontAwesomeIcon.Play, () => OnFramework(() => startProblem = Loop.Start()),
+            yield return new FooterAction("Start", Ui.Kind.Primary, FontAwesomeIcon.Play, () => _ = OnFramework("start custom deliveries", () => startProblem = Loop.Start()),
                 Tooltip: "Makes what this week's plan needs (crafted and gathered requests), then hands it all in.");
         }
     }
@@ -62,18 +63,26 @@ internal sealed unsafe class DeliveriesPage : Page
     /// <summary>The run's buttons while it goes: Stop, and Pause / Resume.</summary>
     public static IEnumerable<FooterAction> DeliveryRunActions(DeliveryRun loop)
     {
-        yield return new FooterAction("Stop", Ui.Kind.Danger, FontAwesomeIcon.Stop, () => OnFramework(() => loop.Stop()),
+        yield return new FooterAction("Stop", Ui.Kind.Danger, FontAwesomeIcon.Stop, () => _ = OnFramework("stop custom deliveries", () => loop.Stop()),
             Tooltip: loop.Paused ? "Ends the run." : "Stops once the item being crafted is finished; anything else stops right away.");
         if (loop.Paused)
-            yield return new FooterAction("Resume", Ui.Kind.Primary, FontAwesomeIcon.Play, () => OnFramework(loop.Resume), Tooltip: "Carries on where it paused.");
+            yield return new FooterAction("Resume", Ui.Kind.Primary, FontAwesomeIcon.Play, () => _ = OnFramework("resume custom deliveries", loop.Resume), Tooltip: "Carries on where it paused.");
         else if (loop.Pausing)
-            yield return new FooterAction("Keep going", Ui.Kind.Secondary, FontAwesomeIcon.Play, () => OnFramework(loop.Resume), Tooltip: "Never mind the pause.");
+            yield return new FooterAction("Keep going", Ui.Kind.Secondary, FontAwesomeIcon.Play, () => _ = OnFramework("resume custom deliveries", loop.Resume), Tooltip: "Never mind the pause.");
         else
-            yield return new FooterAction("Pause", Ui.Kind.Secondary, FontAwesomeIcon.Pause, () => OnFramework(loop.Pause),
+            yield return new FooterAction("Pause", Ui.Kind.Secondary, FontAwesomeIcon.Pause, () => _ = OnFramework("pause custom deliveries", loop.Pause),
                 Tooltip: "Pauses after the item being crafted, otherwise right away. Resume plans again from what's in your bags.");
     }
 
-    internal static void OnFramework(Action action) => Services.Framework.RunOnFrameworkThread(action);
+    internal static async Task OnFramework(string operation, Action action)
+    {
+        try { await Services.Framework.RunOnFrameworkThread(action).ConfigureAwait(false); }
+        catch (Exception error)
+        {
+            Services.Log.Error(error, "Could not {Operation}", operation);
+            Services.Chat.PrintError($"[Provenance] Couldn't {operation}. Details are in the Dalamud log.");
+        }
+    }
 
     private DeliveryData? Data => Plans.Catalog?.Deliveries();
 
@@ -356,12 +365,12 @@ internal sealed unsafe class DeliveriesPage : Page
                    + "Until then the levels, this week's deliveries and the requests stay empty here.", Palette.TextMuted);
         ImGui.Dummy(new Vector2(0, 4 * s));
         if (Ui.Button("Open the client list", Ui.Kind.Secondary, FontAwesomeIcon.ListUl, tooltip: "Opens the game's Custom Deliveries client list, which loads the data."))
-            OnFramework(OpenClientList);
+            _ = OnFramework("open the Custom Deliveries client list", OpenClientList);
         ImGui.EndGroup();
         Ui.EndCard();
     }
 
-    private static void OpenClientList()
+    private static unsafe void OpenClientList()
     {
         var module = FFXIVClientStructs.FFXIV.Client.UI.Agent.AgentModule.Instance();
         var agent = module == null ? null : module->GetAgentByInternalId(FFXIVClientStructs.FFXIV.Client.UI.Agent.AgentId.SatisfactionList);
@@ -375,7 +384,9 @@ internal sealed unsafe class DeliveriesPage : Page
         var s = Ui.S;
         Ui.BeginCard(width: w);
         using (Ui.F.Strong.Push()) Ui.Text("Clients");
-        Ui.Wrapped(S.Goal == DeliveryGoal.Achievements
+        var showTitles = S.Goal == DeliveryGoal.Achievements;
+        var reading = showTitles && module.Titles.Reading;
+        Ui.Wrapped(showTitles
             ? "Open a client to include or leave out their title."
             : "Open a client for this week's requests and what the next level brings.", Palette.TextMuted);
         ImGui.Dummy(new Vector2(0, 4 * s));
@@ -384,8 +395,9 @@ internal sealed unsafe class DeliveriesPage : Page
         {
             var c = week.Client;
             var state = StateOf(week, best);
-            if (state is State.Open or State.DoneThisWeek && S.LeftOut.Contains(c.Id)) state = State.LeftOut;
-            DrawRow(week, state);
+            var included = !S.LeftOut.Contains(c.Id);
+            if (state is State.Open or State.DoneThisWeek && !included) state = State.LeftOut;
+            DrawRow(week, state, showTitles ? TitleLine(week, state, included, reading) : null);
             if (open.Contains(c.Id)) DrawDetails(data, week, state);
         }
         Ui.EndCard();
@@ -409,12 +421,11 @@ internal sealed unsafe class DeliveriesPage : Page
     private static DeliveryQuest? GatingQuest(ClientWeek week)
         => week.Client.Quests.FirstOrDefault(q => q.Gates && q.Level == week.Rank && !Deliver.QuestDone(q.QuestId));
 
-    private void DrawRow(ClientWeek week, State state)
+    private void DrawRow(ClientWeek week, State state, string? titleLine)
     {
         var s = Ui.S;
         var c = week.Client;
         var width = Ui.CardInnerWidth;
-        var titleLine = S.Goal == DeliveryGoal.Achievements ? TitleLine(week, state) : null;
         var textWidth = MathF.Max(1, width - 22 * s);
         var subLineY = 26 * s;
         var h = 46 * s;
@@ -485,7 +496,7 @@ internal sealed unsafe class DeliveriesPage : Page
         ImGui.Dummy(new Vector2(width, 0));
     }
 
-    private static string TitleLine(ClientWeek week, State state)
+    private static string TitleLine(ClientWeek week, State state, bool included, bool reading)
     {
         if (week.Client.TitleGoal is not { } title) return "No delivery title listed.";
         var count = week.TitleDeliveries;
@@ -493,7 +504,9 @@ internal sealed unsafe class DeliveriesPage : Page
         var progress = count switch
         {
             { } known => $"{Math.Min(known, title.Required)} of {title.Required} deliveries",
-            null when state == State.LeftOut => $"Include to read progress ({title.Required} deliveries needed)",
+            null when state == State.Locked => $"Unlock to track {title.Required} deliveries",
+            null when !included => $"Include to read progress ({title.Required} deliveries needed)",
+            null when reading && state is not (State.NoData or State.Unknown) => $"Reading delivery count… ({title.Required} deliveries needed)",
             _ => $"Count unavailable ({title.Required} deliveries needed)",
         };
         var weekly = state is State.Locked or State.NoData or State.Unknown ? "" : $"   ·   {week.Used} of {week.Client.PerWeek} used this week";

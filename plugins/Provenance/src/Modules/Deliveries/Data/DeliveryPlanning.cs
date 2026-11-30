@@ -37,8 +37,8 @@ internal sealed class DeliveryPlanning
         this.titleCount = titleCount;
     }
 
-    /// <summary>Crafted requests still being worked out by Raphael in the last plan.</summary>
-    public int Pending { get; private set; }
+    /// <summary>Crafted requests still being worked out by Raphael in the page preview.</summary>
+    public int Pending => Settings.Goal == DeliveryGoal.Achievements ? titlePreview.Plan.Pending : cached.Pending;
 
     /// <summary>Each client's crafting-component vendor (ENpc), next to the client (game data: the GilShop selling the recipe's component).</summary>
     public static readonly IReadOnlyDictionary<uint, uint> Vendors = new Dictionary<uint, uint>
@@ -103,20 +103,20 @@ internal sealed class DeliveryPlanning
             Build();
     }
 
-    public DeliveryPlan Build()
+    public DeliveryPlan Build(IReadOnlySet<uint>? unavailableClients = null)
     {
         var titles = Settings.Goal == DeliveryGoal.Achievements;
-        if (titles && !Services.Framework.IsInFrameworkUpdateThread) return titlePreview.Plan;
-        Pending = 0;
-        if (titles) previewAt = DateTime.UtcNow;
+        var publishPreview = titles && unavailableClients == null;
+        if (titles && !Services.Framework.IsInFrameworkUpdateThread) return publishPreview ? titlePreview.Plan : Loading.Plan;
+        if (publishPreview) previewAt = DateTime.UtcNow;
         if (core.Plans.Catalog is not { } catalog)
         {
-            if (titles) titlePreview = Loading;
+            if (publishPreview) titlePreview = Loading;
             return titles ? Loading.Plan : DeliveryPlan.Empty;
         }
         if (!Deliver.Loaded)
         {
-            if (titles) titlePreview = new TitlePreview(ReadWeeks(catalog.Deliveries()), Loading.Plan);
+            if (publishPreview) titlePreview = new TitlePreview(ReadWeeks(catalog.Deliveries()), Loading.Plan);
             return titles ? Loading.Plan : DeliveryPlan.Empty;
         }
         var weeks = ReadWeeks(catalog.Deliveries());
@@ -141,9 +141,8 @@ internal sealed class DeliveryPlanning
             var a = Judge(catalog, w, r, goal);
             if (a.Why == StillWorking) pending++;
             return a;
-        }, Deliver.Remaining, options, scrips);
-        Pending = pending;
-        if (titles) titlePreview = new TitlePreview(weeks, plan);
+        }, Deliver.Remaining, options, scrips, unavailableClients) with { Pending = pending };
+        if (publishPreview) titlePreview = new TitlePreview(weeks, plan);
         return plan;
     }
 

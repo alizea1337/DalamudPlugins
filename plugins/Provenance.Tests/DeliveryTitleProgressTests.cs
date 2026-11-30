@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Provenance.Modules.Deliveries.Logic;
 using Xunit;
 
@@ -72,10 +73,81 @@ public class DeliveryTitleProgressTests
         Assert.Null(progress.Count(Zhloe));
         Assert.Null(progress.Poll(1, 10, 800, after));
         Assert.True(progress.Reading);
-        Assert.Equal(Zhloe, progress.Poll(1, 10, 1600, after));
-        progress.Poll(1, 10, 1700, after, new(Zhloe, 150, 150));
+        Assert.Equal(Zhloe, progress.Poll(1, 10, 3500, after));
+        progress.Poll(1, 10, 3600, after, new(Zhloe, 150, 150));
         progress.Confirm(1, 10, Zhloe, 1, 2);
         Assert.Equal(150, progress.Count(Zhloe));
+    }
+
+    [Fact]
+    public void SeveralStaleRepliesAfterAHandInLeaveTimeForDelayedCredit()
+    {
+        var progress = new DeliveryTitleProgress();
+        var before = new[] { Client(used: 1) };
+        var after = new[] { Client(used: 2) };
+        var old = new DeliveryTitleResult(Zhloe, 149, 150);
+        progress.Poll(1, 10, 0, before);
+        progress.Poll(1, 10, 100, before, old);
+        progress.Confirm(1, 10, Zhloe, 1, 2);
+
+        var replies = old;
+        var requests = new List<int>();
+        for (var now = 400; now <= 21000; now += 100)
+        {
+            if (progress.Poll(1, 10, now, after, replies) == Zhloe)
+            {
+                requests.Add(now);
+                progress.SawRequestStart();
+                if (now >= 14000) replies = new(Zhloe, 150, 150);
+            }
+            if (now < 14000) Assert.Null(progress.Count(Zhloe));
+        }
+        Assert.InRange(requests.Count, 3, 5);
+        Assert.InRange(requests[^1], 14000, 18000);
+        Assert.Equal(150, progress.Count(Zhloe));
+        Assert.False(progress.Reading);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ARefreshStopsIfCreditNeverArrivesAndANewRoundRechecksOnlyTheUnknownTitle(bool slotOccupied)
+    {
+        var progress = new DeliveryTitleProgress();
+        var other = Client(AuntTii, complete: true);
+        var before = new[] { Client(used: 1), other };
+        var after = new[] { Client(used: 2), other };
+        var old = new DeliveryTitleResult(Zhloe, 149, 150);
+        progress.Poll(1, 10, 0, before);
+        progress.Poll(1, 10, 100, before, old);
+        progress.Confirm(1, 10, Zhloe, 1, 2);
+
+        var requests = 0;
+        for (var now = 400; now <= 21000; now += 100)
+        {
+            if (progress.Poll(1, 10, now, after, old, requestInFlight: slotOccupied) is { } id)
+            {
+                Assert.Equal(Zhloe, id);
+                ++requests;
+                progress.SawRequestStart();
+            }
+        }
+        Assert.Equal(slotOccupied ? 0 : 4, requests);
+        Assert.Null(progress.Count(Zhloe));
+        Assert.False(progress.Reading);
+
+        progress.RetryUnavailable();
+        Assert.True(progress.Reading);
+        Assert.Equal(150, progress.Count(AuntTii));
+        Assert.Equal(Zhloe, progress.Poll(1, 10, 22000, after, old));
+        progress.SawRequestStart();
+        progress.Poll(1, 10, 22100, after, old);
+        Assert.Null(progress.Count(Zhloe));
+        Assert.Equal(Zhloe, progress.Poll(1, 10, 25100, after, old));
+        progress.SawRequestStart();
+        progress.Poll(1, 10, 25200, after, new(Zhloe, 150, 150));
+        Assert.Equal(150, progress.Count(Zhloe));
+        Assert.False(progress.Reading);
     }
 
     [Fact]
