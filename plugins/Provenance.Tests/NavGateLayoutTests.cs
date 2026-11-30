@@ -87,4 +87,35 @@ public class NavGateLayoutTests
         Assert.True(LayoutGates.PlanPlotDoor(other, 9, 1, 0, default, null).Unresolved);
         Assert.False(LayoutGates.PlanPlotDoor(other, 9, 0, 0, default, null).Unresolved);
     }
+
+    [Fact]
+    public void ABlockedPlotIsRecheckedUnderTheSameKeyUntilBothLeavesAreReady()
+    {
+        const string mist = "bg/ffxiv/sea_s1/shared/for_hou/sgho_s1h1_b1_door1.sgb";
+        var group = Matrix4x4.CreateTranslation(-40, 8, 10);
+        var box = Matrix4x4.CreateScale(3, 2, .12f) * group;
+        var loading = LayoutGates.PlanPlotDoor(mist, 77, 2, 1, box, group);
+        var ready = LayoutGates.PlanPlotDoor(mist, 77, 2, 2, box, group);
+        var place = new PlotGateSource(false, 77ul << 32, mist);
+        var completed = new PlotGateSource(true, 92ul << 32, mist);
+        var observed = loading;
+        var checks = new List<PlotGateSource>();
+        bool Read(PlotGateSource gate)
+        {
+            checks.Add(gate);
+            return observed.Crossing.HasValue;
+        }
+        var watch = new LoadingPlotGates();
+        watch.Watch(place, loading);
+        watch.Watch(completed, ready);
+        Assert.False(watch.AnyReady(Read));
+        observed = ready;
+        Assert.True(watch.AnyReady(Read));
+        // If the layout refresh failed, the gate must still be picked up on a later pass.
+        Assert.True(watch.AnyReady(Read));
+        var refreshed = new LoadingPlotGates();
+        refreshed.Watch(place, ready);
+        Assert.False(refreshed.AnyReady(Read));
+        Assert.Equal(new[] { place, place, place }, checks);
+    }
 }

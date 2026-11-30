@@ -144,9 +144,10 @@ internal sealed class MapWatch : IDisposable, IReportSection
             {
                 walking = false;
                 sinceActive.Restart();
-                if (steady.Observe(hash, clock.Elapsed) && ZoneReader.LayoutKey() is { } layout && layout.Key == current)
+                var changed = steady.Observe(hash, clock.Elapsed) || GateReader.PlotBecameReady(Maps.Territory);
+                if (changed && ZoneReader.LayoutKey() is { } layout && layout.Key == current)
                 {
-                    DebugLog.Write("map", $"zone {layout.Territory}: colliders were switched on or off; reading the zone again");
+                    DebugLog.Write("map", $"zone {layout.Territory}: collision changed; reading the zone again");
                     Enter(layout.Key, layout.Territory, reread: true);
                 }
             }

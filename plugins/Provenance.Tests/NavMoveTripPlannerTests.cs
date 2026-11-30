@@ -324,8 +324,23 @@ public class NavMoveTripPlannerTests
         var walking = maps.WalkAnswer;
         maps.WalkAnswer = (a, b) => a.Y == 90 && b == goal
             ? Ready(new GroundPath(PathEnd.Unreachable, [a, goal - Vector3.UnitX])) : walking(a, b);
-        maps.ClosedGate = (_, b) => b == goal;
-        Assert.NotNull(Plan(maps, Request(goal), Lift(new(5, 0, 0), new(18, 90, 0))).Failure);
+        maps.ClosedGate = (a, b) => a.X > 15 && b == goal;
+        Assert.Contains("closed by a gate a quest opens", Plan(maps, Request(goal), Lift(new(5, 0, 0), new(18, 90, 0))).Failure);
+    }
+
+    [Fact]
+    public void AFlightCanLandBeyondAClosedQuestGateAndFinishOnTheGoalsFloor()
+    {
+        var goal = new Vector3(20, 0, 0);
+        var maps = new FakeMaps
+        {
+            WalkAnswer = (a, b) => a.X < 10
+                ? Ready(new GroundPath(PathEnd.Unreachable, [a, new Vector3(9, 0, 0)])) : Ready(Straight(a, b)),
+            ClosedGate = (a, b) => a.X < 10 && b == goal,
+        };
+        var plan = Plan(maps, Request(goal, mayFly: true));
+        Assert.Null(plan.Failure);
+        Assert.Contains(plan.Legs, l => l.Kind == LegKind.Fly && l.Land);
     }
 
     [Fact]

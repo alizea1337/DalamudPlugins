@@ -146,6 +146,7 @@ internal sealed class MapSession
         {
             // Answers go on from the inherited maps until this visit knows what changed.
             zoneTiles = inherit.zoneTiles;
+            closedQuestGates = inherit.closedQuestGates;
             air = inherit.air;
             if (layout.Flight && air != null) flight = FlightState.Ready;
             total = inherit.total;

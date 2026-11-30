@@ -189,8 +189,10 @@ public static class TripPlanner
         {
             var direct = new LinkWalkAnswer(onFoot ? new LinkWalk(corners, length)
                 { RoutingCost = routingCost, CrossesRepeatedSpot = crossesRepeatedSpot } : null, passing);
-            var routed = await LinkPlanner.Plan(new MapWalks(maps), r.From, r.To, r.Range, links, cancel, direct).ConfigureAwait(false);
+            var walks = new MapWalks(maps, r.To);
+            var routed = await LinkPlanner.Plan(walks, r.From, r.To, r.Range, links, cancel, direct).ConfigureAwait(false);
             if (routed.Route is { Links.Count: > 0 } route) return ViaLinks(r, route, note);
+            if (!onFoot && walks.GoalBehindGate) why = ClosedGate;
             passing |= routed.Passing;
         }
 
@@ -333,13 +335,16 @@ public static class TripPlanner
     }
 
     /// <summary>The ground map's walks for the search over links, judged as the trip judges its own.</summary>
-    private sealed class MapWalks(ITripMaps maps) : ILinkWalks
+    private sealed class MapWalks(ITripMaps maps, Vector3 goal) : ILinkWalks
     {
+        public bool GoalBehindGate { get; private set; }
+
         public async Task<LinkWalkAnswer> Walk(Vector3 from, Vector3 to, float range, CancellationToken cancel)
         {
             var walk = await maps.Walk(from, to, cancel).ConfigureAwait(false);
             if (walk.Status != NavStatus.Ready || walk.Value is not { } ground) return new LinkWalkAnswer(null, walk.Status == NavStatus.NotReady);
-            var (onFoot, _, passing) = Judge(ground, to, range, maps);
+            var (onFoot, reason, passing) = Judge(ground, to, range, maps);
+            if (!onFoot && to == goal && reason == ClosedGate) GoalBehindGate = true;
             if (!onFoot) return new LinkWalkAnswer(null, passing);
             var points = ground.Corners.Count >= 2 ? ground.Corners : new[] { from, from };
             return new LinkWalkAnswer(new LinkWalk(points, ground.Length)

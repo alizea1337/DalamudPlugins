@@ -15,9 +15,8 @@ namespace Provenance.Core.Game.Nav;
 /// <summary>Reads the ownership of quest barriers and automatic doors during a layout read, on the framework thread.</summary>
 internal sealed unsafe class GateReader
 {
-    private readonly record struct DoorGroup(bool Global, ulong MapKey);
-    private readonly record struct DoorEntry(DoorGroup Group, GroundLink Link);
-    private sealed record Visit(uint Territory, HashSet<ulong> DoorBoxes, HashSet<ulong> DoorLeaves, Dictionary<uint, DoorEntry> Doors);
+    private readonly record struct DoorEntry(PlotGateSource Group, GroundLink Link);
+    private sealed record Visit(uint Territory, HashSet<ulong> DoorBoxes, HashSet<ulong> DoorLeaves, Dictionary<uint, DoorEntry> Doors, LoadingPlotGates Loading);
 
     // Only native keys and plain values live between framework ticks.
     private static Visit? visit;
@@ -27,12 +26,11 @@ internal sealed unsafe class GateReader
     private readonly HashSet<ulong> activeDoorBoxes = new(), activeDoorLeaves = new();
     private readonly Dictionary<uint, DoorEntry> doors = new();
     private readonly HashSet<uint> ambiguous = new();
+    private readonly LoadingPlotGates loading = new();
     // Addresses below belong to this single synchronous read; none is published.
     private readonly HashSet<nint> boxes = new();
     private readonly Dictionary<nint, Matrix4x4?> leaves = new();
     private readonly HashSet<nint> listedGroups = new();
-    private HashSet<nint>? listedBoxes;
-    private HashSet<nint>? listedParts;
     public HashSet<ulong> QuestPieces { get; } = new();
     public HashSet<ulong> LiveDoorObjects { get; } = new();
     public List<LayoutPiece> ClosedPlots { get; } = new();
@@ -64,7 +62,7 @@ internal sealed unsafe class GateReader
 
     public IReadOnlyList<GroundLink> Publish()
     {
-        visit = new Visit(territory, activeDoorBoxes, activeDoorLeaves, doors);
+        visit = new Visit(territory, activeDoorBoxes, activeDoorLeaves, doors, loading);
         var links = new List<GroundLink>(doors.Count);
         foreach (var entry in doors.Values) links.Add(entry.Link);
         links.Sort((a, b) => a.Id.CompareTo(b.Id));
@@ -79,14 +77,36 @@ internal sealed unsafe class GateReader
             || world->ActiveLayout == null || world->ActiveLayout->InitState != 7
             || world->ActiveLayout->TerritoryTypeId != seen.Territory) return null;
         var layout = entry.Group.Global ? world->GlobalLayout : world->ActiveLayout;
+        var group = FindGroup(layout, entry.Group.MapKey);
+        if (group == null) return null;
+        var door = Controller(group);
+        return door == null || (uint)door->State > 3 ? null : door->State == SGDoorActionController.DoorState.Open;
+    }
+
+    /// <summary>After a collider-watch pass, recheck a bounded number of partially loaded plots by their fixed group keys.</summary>
+    public static bool PlotBecameReady(uint territory)
+    {
+        if (visit is not { } seen || seen.Territory != territory || seen.Loading.Empty) return false;
+        var world = LayoutWorld.Instance();
+        if (world == null || world->ActiveLayout == null || world->ActiveLayout->InitState != 7
+            || world->ActiveLayout->TerritoryTypeId != territory) return false;
+        return seen.Loading.AnyReady(source =>
+        {
+            var layout = source.Global ? world->GlobalLayout : world->ActiveLayout;
+            var group = FindGroup(layout, source.MapKey);
+            if (group == null) return false;
+            var door = Controller(group);
+            return door != null && DescribeDoor(layout, group, door, source, new DoorMembers(), new(), null).Crossing.HasValue;
+        });
+    }
+
+    private static SharedGroupLayoutInstance* FindGroup(LayoutManager* layout, ulong key)
+    {
         var type = InstanceType.SharedGroup;
-        var key = entry.Group.MapKey;
         if (layout == null || layout->InitState != 7 || !layout->InstancesByType.TryGetValuePointer(in type, out var groups)
             || groups == null || groups->Value == null || !groups->Value->TryGetValuePointer(in key, out var value)
             || value == null || value->Value == null || !value->Value->IsActive) return null;
-        var group = (SharedGroupLayoutInstance*)value->Value;
-        var door = Controller(group);
-        return door == null || (uint)door->State > 3 ? null : door->State == SGDoorActionController.DoorState.Open;
+        return (SharedGroupLayoutInstance*)value->Value;
     }
 
     public void Read(LayoutManager* layout, bool global, Dictionary<uint, string?> paths)
@@ -94,8 +114,7 @@ internal sealed unsafe class GateReader
         var type = InstanceType.SharedGroup;
         if (!layout->InstancesByType.TryGetValuePointer(in type, out var groups) || groups == null || groups->Value == null) return;
         var count = 0;
-        listedBoxes = null;
-        listedParts = null;
+        var members = new DoorMembers();
         foreach (ref var raw in *groups->Value)
         {
             if (++count > 400_000) break;
@@ -112,7 +131,14 @@ internal sealed unsafe class GateReader
                 || filename.Contains("_dor", StringComparison.OrdinalIgnoreCase) || filename.Contains("_door", StringComparison.OrdinalIgnoreCase)
                 || filename.Contains("_rub", StringComparison.OrdinalIgnoreCase));
             if (barrier) QuestChildren(group);
-            if (controller != null) ReadDoor(layout, group, controller, new DoorGroup(global, raw.Item1), path, paths);
+            if (controller == null) continue;
+            var source = new PlotGateSource(global, raw.Item1, ward ? path : "");
+            var result = DescribeDoor(layout, group, controller, source, members, paths, this);
+            loading.Watch(source, result);
+            WaitingForSolidPlot |= result.Unresolved;
+            if (result.Block is { } block)
+                ClosedPlots.Add(new(PieceShape.Box, "", block, 0, ulong.MaxValue, ColliderOrigin.Part, ZoneReader.Key(instance)));
+            if (result.Crossing is { } crossing) AddCrossing(source, crossing);
         }
     }
 
@@ -130,22 +156,31 @@ internal sealed unsafe class GateReader
     }
 
     // Only follow controller references that the game's child list confirms are objects of the expected kind.
-    private void ReadDoor(LayoutManager* layout, SharedGroupLayoutInstance* group, SGDoorActionController* door,
-        DoorGroup location, string path, Dictionary<uint, string?> paths)
+    private sealed class DoorMembers
+    {
+        public HashSet<nint>? Boxes;
+        public HashSet<nint>? Parts;
+    }
+
+    private static LayoutGates.PlotPlacement DescribeDoor(LayoutManager* layout, SharedGroupLayoutInstance* group, SGDoorActionController* door,
+        PlotGateSource source, DoorMembers members, Dictionary<uint, string?> paths, GateReader? capture)
     {
         var rawBox = (ILayoutInstance*)door->Collision;
-        var isBox = Listed(layout, group, rawBox, InstanceType.CollisionBox, ref listedBoxes);
+        var isBox = Listed(layout, group, rawBox, InstanceType.CollisionBox, ref members.Boxes);
         var threshold = default(Matrix4x4);
         if (isBox)
         {
-            boxes.Add((nint)rawBox);
-            if (!location.Global) activeDoorBoxes.Add((ulong)rawBox->Id.InstanceKey << 32 | rawBox->SubId);
-            RememberLive(rawBox);
+            if (capture != null)
+            {
+                capture.boxes.Add((nint)rawBox);
+                if (!source.Global) capture.activeDoorBoxes.Add((ulong)rawBox->Id.InstanceKey << 32 | rawBox->SubId);
+                capture.RememberLive(rawBox);
+            }
             if (door->Collision->Type == LayoutCollider.Box) threshold = door->Collision->Transform.Compose();
         }
         var groupInstance = (ILayoutInstance*)group;
-        var id = LayoutGates.DoorId(location.MapKey);
-        var plot = ward && groupInstance->IsActive && LayoutGates.IsPlot(path);
+        var id = LayoutGates.DoorId(source.MapKey);
+        var plot = groupInstance->IsActive && LayoutGates.IsPlot(source.Path);
         var placement = plot ? groupInstance->GetTransformImpl() : null;
         Matrix4x4? groupWorld = placement != null ? placement->Compose() : null;
         Span<nint> distinct = stackalloc nint[4];
@@ -154,10 +189,8 @@ internal sealed unsafe class GateReader
         {
             var leaf = door->DoorObjects[i].Value;
             var part = (ILayoutInstance*)leaf;
-            if (!Listed(layout, group, part, InstanceType.BgPart, ref listedParts) || distinct[..total].Contains((nint)leaf)) continue;
+            if (!Listed(layout, group, part, InstanceType.BgPart, ref members.Parts) || distinct[..total].Contains((nint)leaf)) continue;
             distinct[total++] = (nint)leaf;
-            if (!location.Global) activeDoorLeaves.Add((ulong)part->Id.InstanceKey << 32 | part->SubId);
-            RememberLive((ILayoutInstance*)leaf);
             Matrix4x4? rest = null;
             if (plot && (leaf->CollisionMeshPathCrc != 0 || leaf->AnalyticShapeDataCrc != 0 || part->GetCollider() != null))
             {
@@ -169,14 +202,20 @@ internal sealed unsafe class GateReader
                     if (rest.HasValue) placed++;
                 }
             }
-            leaves[(nint)leaf] = rest;
+            if (capture != null)
+            {
+                if (!source.Global) capture.activeDoorLeaves.Add((ulong)part->Id.InstanceKey << 32 | part->SubId);
+                capture.RememberLive(part);
+                capture.leaves[(nint)leaf] = rest;
+            }
         }
-        if (!plot) return;
-        var result = LayoutGates.PlanPlotDoor(path, id, declared, placed, threshold, groupWorld);
-        WaitingForSolidPlot |= result.Unresolved;
-        if (result.Block is { } block)
-            ClosedPlots.Add(new(PieceShape.Box, "", block, 0, ulong.MaxValue, ColliderOrigin.Part, ZoneReader.Key(groupInstance)));
-        if (result.Crossing is not { } crossing || ambiguous.Contains(id)) return;
+        return plot ? LayoutGates.PlanPlotDoor(source.Path, id, declared, placed, threshold, groupWorld) : default;
+    }
+
+    private void AddCrossing(PlotGateSource location, GroundLink crossing)
+    {
+        var id = crossing.Id;
+        if (ambiguous.Contains(id)) return;
         if (!doors.TryGetValue(id, out var other)) doors.Add(id, new DoorEntry(location, crossing));
         else if (other.Group != location)
         {
