@@ -4,6 +4,9 @@ using System.Linq;
 
 namespace Provenance.Modules.Cosmic.Logic;
 
+public enum ToolConfirmation { Tick, Wait, Confirm }
+public enum UpgradeBox { Hidden, Unavailable, Unticked, Ticked }
+
 /// <summary>
 /// The research each cosmic tool stage needs (WKSCosmoToolDataAmount, one table for every class): per stage and
 /// research type, the total needed to get that stage, and the most a class can hold while it has it (research above
@@ -49,6 +52,14 @@ public sealed record WeightedClass(uint ClassJob, int Weight, long Progress, boo
 /// <summary>The cosmic tool grind's choices: pure, so it's tested without the game.</summary>
 public static class CosmicTools
 {
+    /// <summary>For a recognised upgrade question, a visible checkbox must be ticked and the game must enable Yes.</summary>
+    public static ToolConfirmation Confirmation(UpgradeBox box, bool yesReady) => box switch
+    {
+        UpgradeBox.Unticked => ToolConfirmation.Tick,
+        UpgradeBox.Hidden or UpgradeBox.Ticked when yesReady => ToolConfirmation.Confirm,
+        _ => ToolConfirmation.Wait,
+    };
+
     public const int Types = 7;
     /// <summary>Index of the final tool (the 20th stage).</summary>
     public const int FinalStage = 19;

@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Dalamud.Game.ClientState.Objects.Enums;
-using ECommons.Automation.UIInput;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Client.UI.Misc;
@@ -297,41 +296,61 @@ internal sealed unsafe class ToolUpgrade
             // An enhancement's question has a tick box ("Report research data.") that Yes waits for.
             var addon = (AddonSelectYesno*)yn;
             var box = addon->ConfirmCheckBox;
-            var boxShown = box != null && box->OwnerNode != null && box->OwnerNode->AtkResNode.IsVisible();
-            if (boxShown && !box->IsChecked)
+            var action = CosmicTools.Confirmation(ReadBox(box), Interact.ButtonReady(addon->YesButton));
+            if (action == ToolConfirmation.Confirm && Interact.Yes(yn, respectDisabled: true))
             {
-                if (++ticks > 4)
-                {
-                    Interact.No();
-                    Fail("The tick box on Researchingway's question wouldn't tick, so it was declined.");
-                    return;
-                }
-                DebugLog.Write("tools", $"ticking the box on his question (try {ticks})");
-                box->ClickCheckBox((AtkUnitBase*)addon);
-                Wait(0.4);
+                To(Step.Wait, 20);
+                Wait(1);
                 return;
             }
-            if (addon->YesButton != null && !addon->YesButton->IsEnabled)
+            if (DateTime.UtcNow > deadline)
             {
-                if (DateTime.UtcNow > deadline)
-                {
-                    DebugLog.Write("tools", $"[!] Yes stayed greyed out (tick box shown {boxShown}, ticked {(box != null && box->IsChecked)})");
-                    Interact.No();
-                    Fail("Yes stayed greyed out on Researchingway's question, so it was declined (see the debug log).");
-                    return;
-                }
-                Wait(0.3);
+                Interact.No(yn);
+                Fail(action == ToolConfirmation.Tick
+                    ? "The tick box on Researchingway's question wouldn't tick, so the upgrade stopped."
+                    : "Yes wasn't available on Researchingway's question, so the upgrade stopped.");
                 return;
             }
-            Interact.Yes();
-            To(Step.Wait, 20);
-            Wait(1);
+            if (action == ToolConfirmation.Tick && ticks < 4)
+            {
+                ++ticks;
+                var clicked = TickConfirmationBox(yn, box);
+                DebugLog.Write("tools", $"confirmation tick {ticks}: {(clicked ? "clicked" : "no click registered on the box")}");
+            }
+            Wait(0.4);
             return;
         }
         // Straight to his talk (no confirmation): wait for the stage to change.
         if (Interact.SkipTalk()) { Wait(0.3); To(Step.Wait, 20); return; }
         if (DateTime.UtcNow > deadline) { Fail("Researchingway didn't ask to confirm the upgrade."); return; }
         Wait(0.3);
+    }
+
+    private static UpgradeBox ReadBox(AtkComponentCheckBox* box)
+    {
+        if (box == null) return UpgradeBox.Hidden;
+        if (box->OwnerNode == null) return UpgradeBox.Unavailable;
+        if (!box->OwnerNode->AtkResNode.IsVisible()) return UpgradeBox.Hidden;
+        if (box->IsChecked) return UpgradeBox.Ticked;
+        return box->IsEnabled ? UpgradeBox.Unticked : UpgradeBox.Unavailable;
+    }
+
+    // The checkbox normally changes its state before the window receives ButtonClick.
+    // Sending the first registered event alone leaves it unticked (#25).
+    private static bool TickConfirmationBox(AtkUnitBase* window, AtkComponentCheckBox* box)
+    {
+        var evt = box->OwnerNode->AtkEventManager.Event;
+        for (var i = 0; evt != null && i < 64; ++i, evt = evt->NextEvent)
+        {
+            if (evt->State.EventType != AtkEventType.ButtonClick || evt->Listener != &window->AtkEventListener
+                || (evt->State.StateFlags & AtkEventStateFlags.IsGlobalEvent) != 0) continue;
+            var click = *evt;
+            AtkEventData input = default;
+            box->SetChecked(true);
+            window->ReceiveEvent(AtkEventType.ButtonClick, (int)click.Param, &click, &input);
+            return true;
+        }
+        return false;
     }
 
     /// <summary>His talk clicked through until the class's stage has gone up.</summary>

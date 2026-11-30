@@ -8,6 +8,18 @@ namespace Provenance.Tests;
 
 public class CosmicToolsTests
 {
+    [Theory]
+    [InlineData(UpgradeBox.Unticked, false, ToolConfirmation.Tick)]
+    [InlineData(UpgradeBox.Unticked, true, ToolConfirmation.Tick)]
+    [InlineData(UpgradeBox.Ticked, false, ToolConfirmation.Wait)]
+    [InlineData(UpgradeBox.Ticked, true, ToolConfirmation.Confirm)]
+    [InlineData(UpgradeBox.Hidden, false, ToolConfirmation.Wait)]
+    [InlineData(UpgradeBox.Hidden, true, ToolConfirmation.Confirm)]
+    [InlineData(UpgradeBox.Unavailable, true, ToolConfirmation.Wait)]
+    public void ResearchingwaysKnownQuestionWaitsForTheTickAndAnAvailableYes(
+        UpgradeBox box, bool yesReady, ToolConfirmation expected)
+        => Assert.Equal(expected, CosmicTools.Confirmation(box, yesReady));
+
     /// <summary>The first stages of the game's table (WKSCosmoToolDataAmount row 1), types I to VII.</summary>
     private static readonly ToolTable Table = new(
         new[]
