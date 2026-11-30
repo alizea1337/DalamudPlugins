@@ -75,8 +75,11 @@ public class NavLedgeTripTests
     [InlineData(12, 60, -0.14f, true)]
     public void Grounded_frames_at_walking_or_riding_speed_press_before_the_lip(float speed, int fps, float offset, bool uneven)
     {
-        var trip = Started(Jump);
-        var at = RunUp + Vector3.UnitZ * offset;
+        var mounted = speed > 6;
+        var link = mounted ? Jump with { Id = 0x20000034u } : Jump;
+        var trip = Started(link);
+        var pressOffset = mounted ? 0.42f : 0;
+        var at = RunUp + Vector3.UnitZ * (offset - pressOffset);
         double time = 0;
         for (var frame = 0; frame < fps; frame++)
         {
@@ -85,7 +88,7 @@ public class NavLedgeTripTests
             if (order.Press == TripPress.Jump)
             {
                 // A coarse frame can straddle the 0.2-y window. Choose the closest safe input tick.
-                Assert.InRange(at.Z, speed > 6 ? -0.31f : -0.19f, 0.105f);
+                Assert.InRange(at.Z + pressOffset, mounted ? -0.31f : -0.19f, 0.105f);
                 return;
             }
             var dt = (uneven && frame % 4 == 3 ? 1.25f : 1f) / fps;
@@ -156,15 +159,84 @@ public class NavLedgeTripTests
     }
 
     [Fact]
-    public void The_game_refusing_the_jump_stops_the_run_at_the_ledge_without_learning_a_fault()
+    public void The_game_refusing_the_jump_blocks_this_link_for_the_visit_and_replans_from_standing()
     {
         var trip = Started(Jump);
         trip.Tick(Feet(0, RunUp));
         Assert.Equal(TripPress.Jump, trip.Tick(Feet(0.24, Vector3.Zero)).Press);
-        Assert.True(trip.JumpRefused());
-        Assert.True(trip.FailureRetryable);
+        Assert.Equal(Jump, trip.JumpRefused(0.24));
+        Assert.Equal(TripPhase.Replanning, trip.Phase);
         var next = trip.Tick(Feet(0.28, new(0, 0, 0.2f)));
         Assert.False(next.Move);
+        Assert.True(next.Replan);
         Assert.Null(next.Rejected);
+    }
+
+    [Fact]
+    public void A_player_jump_during_line_up_waits_for_ground_without_marking_the_link()
+    {
+        var trip = Started(Jump);
+        trip.Tick(Feet(0, RunUp));
+        var interrupted = trip.Tick(Feet(0.1, RunUp, 1));
+        Assert.False(interrupted.Move);
+        Assert.Null(interrupted.Rejected);
+        Assert.False(trip.Tick(Feet(0.6, RunUp + Vector3.UnitY, 4)).Replan);
+        Assert.True(trip.Tick(Feet(1, RunUp)).Replan);
+    }
+
+    [Fact]
+    public void Missing_the_key_window_twice_excludes_the_link_for_this_visit_only()
+    {
+        var store = new LearnedStuck();
+        var driver = new TripDriver(learning: new TripLearning(store, () => 100));
+        var request = new TripRequest(RunUp, Jump.To, 0.5f, false, true, false, false, false);
+        driver.Go(request, 340, 0);
+        driver.Planned(new TripPlan([new TripLeg(LegKind.Crossing, [Jump.From, Jump.To], Crossing: Jump)], false, "", null), 0);
+        DriverOrder Step(double t, float z) => driver.Tick(new NavWorld(Feet(t, new(0, 0, z)), 340, InjectedLastFrame: true));
+        Step(0, -1.5f);
+        Step(0.1, -0.8f);
+        Assert.Null(Step(0.23, 0.24f).Rejected);
+        Step(0.5, -1.5f);
+        Step(0.6, -0.8f);
+        var missed = Step(0.73, 0.24f);
+        Assert.Equal(Jump, missed.Rejected);
+        Assert.False(missed.Move);
+        Assert.Empty(store.For(340, 100));
+        Assert.NotNull(Step(0.8, 0.24f).Plan);
+    }
+
+    [Theory]
+    [InlineData(LinkKind.Jump)]
+    [InlineData(LinkKind.Drop)]
+    public void A_rider_dismounts_before_a_foot_only_crossing_and_has_a_bounded_way_out(LinkKind kind)
+    {
+        var link = Jump with { Kind = kind };
+        TripSense riding(double time) => Feet(time, RunUp) with { Mounted = true };
+        var trip = Started(link);
+        var first = trip.Tick(riding(0));
+        Assert.False(first.Move);
+        Assert.Equal(TripPress.Dismount, first.Press);
+        Assert.Equal(TripPress.None, trip.Tick(riding(0.15)).Press);
+        Assert.True(trip.Tick(Feet(0.2, RunUp)).Move);
+        var stuck = Started(link);
+        stuck.Tick(riding(0));
+        Assert.Equal(TripPress.Dismount, stuck.Tick(riding(3.1)).Press);
+        var rejected = stuck.Tick(riding(6.2));
+        Assert.Equal(link, rejected.Rejected);
+        Assert.False(rejected.Move);
+        Assert.True(stuck.Tick(riding(6.3)).Replan);
+    }
+
+    [Fact]
+    public void An_optional_mount_that_never_arrives_leaves_the_first_ground_crossing_on_foot()
+    {
+        var trip = Started(Jump);
+        var plan = new TripPlan([new TripLeg(LegKind.Crossing, [Jump.From, Jump.To], Crossing: Jump)], true, "", null);
+        trip.Planned(plan, 0);
+        Assert.Equal(TripPress.Mount, trip.Tick(Feet(0, RunUp)).Press);
+        Assert.Equal(TripPress.Mount, trip.Tick(Feet(5.1, RunUp)).Press);
+        trip.Tick(Feet(10.2, RunUp));
+        Assert.Equal(TripPhase.Crossing, trip.Phase);
+        Assert.True(trip.Tick(Feet(10.3, RunUp)).Move);
     }
 }

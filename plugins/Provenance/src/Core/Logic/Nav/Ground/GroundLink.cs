@@ -45,6 +45,12 @@ public readonly record struct GroundLink(Vector3 From, Vector3 To, LinkKind Kind
     /// <summary>How far from each end the map's ground may lie for the link to join it, in yalms.</summary>
     public const float Reach = 1f;
 
+    /// <summary>The builder checked the faster mounted arc and the whole landing strip for this direction.</summary>
+    public bool MountedSafe => !BothWays && Kind is LinkKind.Jump or LinkKind.Drop && IsMountedSafe(Id);
+
+    /// <summary>The range reserved for that proof; earlier generated and authored links both fall outside it.</summary>
+    public static bool IsMountedSafe(uint id) => (id & 0xe0000000u) == 0x20000000u;
+
     /// <summary>Whether the link starts in the tile and ends no further than its neighbours: the links a tile carries.</summary>
     public bool CarriedBy(TileCoord tile, GroundSettings settings)
     {

@@ -4,7 +4,7 @@ using System.Numerics;
 namespace Provenance.Core.Logic.Nav.Ground;
 
 /// <summary>Queries the solid columns cut directly from the zone's triangles, before the walk mesh rounds off a ledge.</summary>
-internal sealed class JumpField(SpanGrid grid, GroundSettings settings)
+internal sealed class JumpField(SpanGrid grid, GroundSettings settings, FixVolume[] blocks)
 {
     private int X(float x) => (int)MathF.Floor(x * (1f / grid.CellSize)) - grid.OriginX;
     private int Z(float z) => (int)MathF.Floor(z * (1f / grid.CellSize)) - grid.OriginZ;
@@ -50,6 +50,8 @@ internal sealed class JumpField(SpanGrid grid, GroundSettings settings)
     {
         var body = settings.AgentRadius;
         var radius = body + horizontalPad;
+        foreach (var blocked in blocks)
+            if (blocked.TouchesBody(feet, radius, feet.Y - grid.CellHeight - verticalPad, feet.Y + settings.AgentHeight + verticalPad)) return false;
         int x0 = X(feet.X - radius), z0 = Z(feet.Z - radius), x1 = X(feet.X + radius), z1 = Z(feet.Z + radius);
         if (x0 < 0 || z0 < 0 || x1 >= grid.Width || z1 >= grid.Height) return false;
         for (var z = z0; z <= z1; z++)

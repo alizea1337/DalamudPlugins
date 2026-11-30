@@ -92,12 +92,15 @@ public sealed class GroundTileBuilder
         var (minX, minZ, maxX, maxZ) = settings.TileArea(tile);
         var border = SourceBorder(settings) * settings.CellSize;
         var low = scene.Bounds.IsEmpty ? 0 : scene.Bounds.Min.Y - 1;
-        var high = scene.Bounds.IsEmpty ? 0 : scene.Bounds.Max.Y + 1;
+        // A fix can block the character's head in mid-air even if it stands above every triangle in the zone.
+        var above = settings.Jumps.Enabled ? MathF.Max(1, settings.AgentHeight + JumpSettings.UpSpeed * JumpSettings.UpSpeed
+            / (2 * JumpSettings.Gravity) + settings.CellHeight) : 1;
+        var high = scene.Bounds.IsEmpty ? 0 : scene.Bounds.Max.Y + above;
         return new Box3(new Vector3(minX - border, low, minZ - border), new Vector3(maxX + border, high, maxZ + border));
     }
 
     private static int SourceBorder(GroundSettings settings) => settings.Jumps.Enabled
-        ? Math.Max(settings.BorderCells, (int)MathF.Ceiling((settings.Jumps.Reach + settings.AgentRadius + 2 * settings.CellSize) / settings.CellSize))
+        ? Math.Max(settings.BorderCells, (int)MathF.Ceiling((settings.Jumps.Reach(settings.AgentClimb) + settings.AgentRadius + 2 * settings.CellSize) / settings.CellSize))
         : settings.BorderCells;
 
     /// <summary>
@@ -350,7 +353,8 @@ public sealed class GroundTileBuilder
             DropGroundUnderWater(jumpGrid);
             foreach (var fix in geometry)
                 if (fix.Kind == FixKind.Block) Block(fix.Volume!, jumpGrid);
-            var jumps = new JumpFinder(this, s, tile, jumpGrid);
+            var blocks = Array.FindAll(geometry, f => f.Kind == FixKind.Block);
+            var jumps = new JumpFinder(this, s, tile, jumpGrid, Array.ConvertAll(blocks, f => f.Volume!));
             foreach (var link in jumps.Find(mesh))
                 if (!fixes.Suppresses(link)) carried.Add(link);
         }

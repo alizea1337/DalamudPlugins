@@ -7,14 +7,14 @@ namespace Provenance.Core.Logic.Nav.Ground;
 
 /// <summary>Finds directed jumps and walk-offs where the border of a walking polygon meets a physical ledge.
 /// The source tile owns each crossing.</summary>
-internal sealed class JumpFinder(GroundTileBuilder builder, GroundSettings settings, TileCoord tile, SpanGrid grid)
+internal sealed class JumpFinder(GroundTileBuilder builder, GroundSettings settings, TileCoord tile, SpanGrid grid, FixVolume[] blocks)
 {
     private const int NoNeighbour = 0xffff;
     private const float Spacing = 2.5f, Sample = 0.5f, TimeStep = 0.035f;
     private static readonly (float Cos, float Sin)[] Fan = Array.ConvertAll(new[] { 0, -15, 15, -30, 30, -45, 45 },
         deg => (MathF.Cos(deg * MathF.PI / 180), MathF.Sin(deg * MathF.PI / 180)));
 
-    private readonly JumpField field = new(grid, settings);
+    private readonly JumpField field = new(grid, settings, blocks);
     private readonly List<GroundLink> links = new();
 
     public static bool HasBorder(RcPolyMesh mesh)
@@ -175,6 +175,13 @@ internal sealed class JumpFinder(GroundTileBuilder builder, GroundSettings setti
                 var to = Feet(time);
                 to.Y = floor;
                 if (!field.Stand(to, direction)) return null;
+                // Include the travel after the key and the last steps to a walk-off. A narrow or overhead
+                // blocker may sit between the checked run-up and the beginning of the airborne arc.
+                var distance = Vector3.Dot(launch - from, direction);
+                var stride = Math.Max(1, (int)MathF.Ceiling(distance / settings.CellSize));
+                for (var i = 0; i < stride; i++)
+                    if (!field.Clear(Vector3.Lerp(from, launch, (i + 0.5f) / stride), distance / (2 * stride),
+                        MathF.Abs(launch.Y - from.Y) / (2 * stride))) return null;
                 var parts = Math.Max(1, (int)MathF.Ceiling(time / TimeStep));
                 for (var i = 0; i < parts; i++)
                 {
@@ -193,24 +200,30 @@ internal sealed class JumpFinder(GroundTileBuilder builder, GroundSettings setti
                     if (!field.Stand(target, direction)) return null;
                     to = target;
                 }
-                if (!builder.FitFeet(ref from) || !builder.FitFeet(ref to)) return null;
-                var actual = to.Y - from.Y;
+                var start = from;
+                var landing = to;
+                if (!builder.FitFeet(ref start) || !builder.FitFeet(ref landing)) return null;
+                var actual = landing.Y - start.Y;
                 if (drop ? actual >= -settings.AgentClimb || -actual > limits.MaxDrop
                          : actual < -settings.AgentClimb || actual > limits.JumpUp) return null;
                 var kind = drop ? LinkKind.Drop : LinkKind.Jump;
-                return new(from, to, kind, false, Id(from, to, kind));
+                var mountedStart = drop ? launch : from - direction * JumpSettings.MountedKeyLead;
+                var mounted = (drop || Approach(ref mountedStart, direction) && MathF.Abs(mountedStart.Y - from.Y) < 0.05f)
+                    && MountedCrossing.Clear(field, settings, mountedStart, to, direction, drop);
+                return new(start, landing, kind, false, Id(start, landing, kind, mounted));
             }
             t = next;
         }
         return null;
     }
 
-    private static uint Id(Vector3 from, Vector3 to, LinkKind kind)
+    private static uint Id(Vector3 from, Vector3 to, LinkKind kind, bool mounted)
     {
         var hash = Fnv.Start();
         foreach (var at in (ReadOnlySpan<float>)[from.X, from.Y, from.Z, to.X, to.Y, to.Z])
             hash.Add((int)MathF.Round(at * 10));
         hash.Add((int)kind);
-        return 0x40000000u | ((uint)(hash.Value ^ (hash.Value >> 32)) & 0x3fffffffu);
+        var bits = (uint)(hash.Value ^ (hash.Value >> 32));
+        return mounted ? 0x20000000u | (bits & 0x1fffffffu) : 0x40000000u | (bits & 0x3fffffffu);
     }
 }

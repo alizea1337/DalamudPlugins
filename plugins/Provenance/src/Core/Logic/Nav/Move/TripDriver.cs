@@ -59,7 +59,7 @@ public readonly record struct NavWorld(
 /// <param name="ResetIdle">The character moved on our input last frame: its idle timers start over.</param>
 /// <param name="Take">Take this link now and say how it went (<see cref="TripDriver.LinkTaken"/>, <see cref="TripDriver.LinkFailed"/>).</param>
 public readonly record struct DriverOrder(bool Hooks, bool Move, float Heading, float Pitch, TripPress Press, TripRequest? Plan, bool ResetIdle,
-    NavLink? Take = null, GroundLink? Rejected = null)
+    NavLink? Take = null, GroundLink? Rejected = null, bool ObservedCrossingFailure = false)
 {
     public static DriverOrder Off => default;
 }
@@ -257,12 +257,12 @@ public sealed class TripDriver
         if (t.Over)
         {
             Finish(s.Time, s.Position);
-            return DriverOrder.Off with { Rejected = order.Rejected };
+            return DriverOrder.Off with { Rejected = order.Rejected, ObservedCrossingFailure = order.ObservedCrossingFailure };
         }
         var plan = order.Replan ? t.Request with { From = s.Position, Mounted = s.Mounted, Flying = s.Flying, Diving = s.Diving } : null;
         hooks |= order.Move;
         return new DriverOrder(hooks, hooks && order.Move, order.Heading, order.Pitch, order.Press, plan, w.InjectedLastFrame && moved,
-            order.Take, order.Rejected);
+            order.Take, order.Rejected, order.ObservedCrossingFailure);
     }
 
     /// <summary>The trip is over by itself (arrived, or failed on its own): said once, the hooks off.</summary>

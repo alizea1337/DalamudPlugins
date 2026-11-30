@@ -43,6 +43,25 @@ public sealed class FixVolume
         return true;
     }
 
+    /// <summary>Whether an upright body reaches this prism, including a slim corner beside its centre line.</summary>
+    internal bool TouchesBody(Vector3 feet, float radius, float bottom, float top)
+    {
+        if (bottom >= Bounds.Max.Y || top <= Bounds.Min.Y || feet.X + radius < Bounds.Min.X || feet.X - radius > Bounds.Max.X
+            || feet.Z + radius < Bounds.Min.Z || feet.Z - radius > Bounds.Max.Z) return false;
+        var centre = new Vector2(feet.X, feet.Z);
+        var inside = true;
+        for (var i = 0; i < corners.Length; i++)
+        {
+            var a = corners[i];
+            var edge = corners[(i + 1) % corners.Length] - a;
+            var relative = centre - a;
+            if (Cross(edge, relative) < 0) inside = false;
+            var closest = a + edge * Math.Clamp(Vector2.Dot(relative, edge) / edge.LengthSquared(), 0, 1);
+            if (Vector2.DistanceSquared(centre, closest) <= radius * radius) return true;
+        }
+        return inside;
+    }
+
     /// <summary>Fraction of a segment inside the volume. Clips long steps even when both ends are outside.</summary>
     public float Fraction(Vector3 from, Vector3 to)
     {

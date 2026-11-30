@@ -15,6 +15,7 @@ using FFXIVClientStructs.FFXIV.Client.Game.WKS;
 using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using FFXIVClientStructs.FFXIV.Common.Component.BGCollision;
+using Provenance.Core.Logic.Nav.Ground;
 using Provenance.Core.Logic.Nav.Links;
 using Provenance.Core.Logic.Nav.Maps;
 using Provenance.Core.Logic.Nav.Move;
@@ -258,11 +259,7 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
 
         WatchHousingAethernet();
         var order = driver.Tick(World());
-        if (order.Rejected is { } rejected)
-        {
-            maps.RejectGroundLink(Services.ClientState.TerritoryType, rejected.Id);
-            Note($"avoiding {rejected.Kind} {rejected.Id} at {NavText.Where(rejected.From)} for this visit");
-        }
+        if (order.Rejected is { } rejected) RejectCrossing(rejected);
         if (order.Take is { } link) TakeLink(link);
         else taker = null;
         if (driver.Trip is { } trip)
@@ -287,8 +284,11 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
             hooks.Steer(order.Move, order.Heading, order.Pitch);
         }
         else Release();
-        if (!Press(order.Press) && order.Press == TripPress.Jump && driver.Trip?.JumpRefused() == true)
+        if (!Press(order.Press) && order.Press == TripPress.Jump && driver.Trip?.JumpRefused(Now) is { } refused)
+        {
             hooks.Steer(false, 0, 0);
+            RejectCrossing(refused);
+        }
         if (order.ResetIdle) ResetIdleTimers();
 
         if (driver.TakeEnd() is { } end)
@@ -305,6 +305,12 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
             announce = false;
             if (end.Failure is { ByPlayer: true } mine) StoppedByPlayer?.Invoke(mine);
         }
+    }
+
+    private void RejectCrossing(GroundLink link)
+    {
+        maps.RejectGroundLink(Services.ClientState.TerritoryType, link.Id);
+        Note($"avoiding {link.Kind} {link.Id} at {NavText.Where(link.From)} for this visit");
     }
 
     /// <summary>A link on the way: taken by its taker, frame by frame, until it says how it went.</summary>

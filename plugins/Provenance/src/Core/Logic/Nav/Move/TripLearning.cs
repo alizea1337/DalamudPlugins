@@ -36,7 +36,7 @@ public sealed class TripLearning(LearnedStuck store, Func<long> unixSeconds)
             if (lastCrossingFrame == null) crossingOwned = crossingInterrupted = false;
             crossingOwned |= world.InjectedLastFrame;
             crossingInterrupted |= !ours || lastCrossingFrame is { } lastTime && (s.Time < lastTime || s.Time - lastTime > LongestSampleGap);
-            if (order.Rejected is { } link && crossingOwned && !crossingInterrupted)
+            if (order.ObservedCrossingFailure && order.Rejected is { } link && crossingOwned && !crossingInterrupted)
             {
                 var attempt = link.Kind == LinkKind.Drop ? StuckAttempt.Drop : StuckAttempt.Jump;
                 store.Fail(world.Territory, link.From, Heading.Of(link.To - link.From), StuckCause.NoHeadway, now, link.Id, attempt);

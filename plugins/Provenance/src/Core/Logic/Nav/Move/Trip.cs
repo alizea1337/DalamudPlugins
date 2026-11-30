@@ -47,7 +47,7 @@ public readonly record struct TripSense(double Time, Vector3 Position, float Fac
 /// <see cref="Trip.LinkFailed"/>); null on every other frame.
 /// </param>
 public readonly record struct TripOrder(bool Move, float Heading, float Pitch, TripPress Press, bool Replan, NavLink? Take = null,
-    GroundLink? Rejected = null)
+    GroundLink? Rejected = null, bool ObservedCrossingFailure = false)
 {
     public static TripOrder Still(TripPress press = TripPress.None) => new(false, 0, 0, press, false);
 }
@@ -439,7 +439,7 @@ public sealed partial class Trip
         if (press == null)
         {
             // Riding was only for speed on the ground: on foot it goes on. A flight can't.
-            if (legs[leg].Kind == LegKind.Walk)
+            if (legs[leg].Kind is LegKind.Walk or LegKind.Crossing)
             {
                 Note = "The mount didn't come; going on foot.";
                 StartLeg(s.Time);
