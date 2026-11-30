@@ -83,22 +83,35 @@ public sealed class ActivityHost
     /// <summary>What an activity that keeps failing is stopped with.</summary>
     public const string FailedReason = "Stopped: it ran into an error again and again (the game may have been updated; /prov selfcheck says what broke).";
 
+    /// <summary>After a start, a loading screen, a cutscene or a log-in, errors aren't counted for this long (things settle).</summary>
+    public static readonly TimeSpan Grace = TimeSpan.FromSeconds(2);
+
     /// <summary>Each activity's recent ticks: when, and whether it threw.</summary>
     private readonly Dictionary<IActivity, Queue<(DateTime At, bool Failed)>> recent = new();
+    /// <summary>Each activity's grace: from its start, or from the end of the last pause, until then.</summary>
+    private readonly Dictionary<IActivity, DateTime> graceUntil = new();
+    private readonly HashSet<IActivity> wasActive = new();
 
     /// <summary>
     /// Ticks each in turn. One that throws doesn't keep the others (or what comes after the activities in the frame)
     /// from their turn: <paramref name="failed"/> hears of each error. One that keeps throwing (a game function gone
     /// after an update throws every time, or every other time) is stopped at once as a problem with a plain reason:
     /// at least <see cref="FailuresBeforeStop"/> errors in the last <see cref="FailureWindow"/>, and at least half of
-    /// its ticks there. A short burst passes, and so does anything during a loading screen or zone change
-    /// (<paramref name="loading"/>): those ticks aren't counted, and what came before them is forgotten.
+    /// its ticks there. A short burst passes. Nothing is counted during a pause (<paramref name="pause"/>: a loading
+    /// screen, a cutscene, logged out), what came before it is forgotten, and for <see cref="Grace"/> after it, or
+    /// after the activity starts, errors aren't counted either.
     /// </summary>
-    public void Tick(Action<IActivity, Exception> failed, DateTime now, bool loading)
+    public void Tick(Action<IActivity, Exception> failed, DateTime now, TickPause pause)
     {
-        if (loading) recent.Clear();
+        if (pause.Any)
+        {
+            recent.Clear();
+            foreach (var a in all) graceUntil[a] = now + Grace;
+        }
         foreach (var a in all)
         {
+            if (a.Active && wasActive.Add(a)) graceUntil[a] = Max(graceUntil.GetValueOrDefault(a), now + Grace);
+            else if (!a.Active) wasActive.Remove(a);
             var threw = false;
             try { a.Tick(); }
             catch (Exception e)
@@ -106,7 +119,7 @@ public sealed class ActivityHost
                 threw = true;
                 failed(a, e);
             }
-            if (loading) continue;
+            if (pause.Any || now < graceUntil.GetValueOrDefault(a)) continue;
             if (!recent.TryGetValue(a, out var ticks)) recent[a] = ticks = new Queue<(DateTime, bool)>();
             ticks.Enqueue((now, threw));
             while (ticks.Count > 0 && now - ticks.Peek().At > FailureWindow) ticks.Dequeue();
@@ -118,6 +131,8 @@ public sealed class ActivityHost
             catch (Exception stop) { failed(a, stop); }
         }
     }
+
+    private static DateTime Max(DateTime a, DateTime b) => a > b ? a : b;
 
     /// <summary>Stops the one under way the way its own Stop button does. False when nothing was.</summary>
     public bool StopCurrent()
@@ -158,4 +173,10 @@ public sealed class ActivityHost
             catch (Exception e) { failed(all[i], e); }
         }
     }
+}
+
+/// <summary>What keeps the activities' errors from being counted this frame: a loading screen or zone change, a cutscene, being logged out.</summary>
+public readonly record struct TickPause(bool Loading = false, bool Cutscene = false, bool LoggedOut = false)
+{
+    public bool Any => Loading || Cutscene || LoggedOut;
 }

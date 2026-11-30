@@ -22,7 +22,7 @@ internal static unsafe class GameChecks
 
     /// <summary>
     /// A byte pattern Provenance scans the game's code for itself: it matches exactly once and leads into the game's
-    /// code (<see cref="Signatures"/>; several matches are never used). Any thread.
+    /// code (<see cref="Signatures"/>; several matches are never used). Framework thread.
     /// </summary>
     /// <param name="what">The game function in a few words: "walking input".</param>
     public static CheckItem Signature(string feature, string what, string signature, string effect)

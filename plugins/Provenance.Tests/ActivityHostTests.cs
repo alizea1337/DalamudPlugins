@@ -105,7 +105,7 @@ public class ActivityHostTests
     {
         var order = new List<string>();
         var (host, _, _, _) = Three(order);
-        host.Tick((_, _) => { }, Start, false);
+        host.Tick((_, _) => { }, Start, default);
         Assert.Equal(new[] { "run", "cosmic", "tribes" }, order);
     }
 
@@ -262,13 +262,20 @@ public class ActivityHostTests
         public void Note(string text) { }
     }
 
-    /// <summary>Ticks every 16 ms for the given number of frames; the frames for which <paramref name="loading"/> says so are a loading screen.</summary>
-    private static int Run(ActivityHost host, Flaky a, int frames, Func<int, bool>? loading = null)
+    /// <summary>
+    /// Ticks every 16 ms for the given number of frames; the frames for which <paramref name="loading"/> says so are a
+    /// loading screen (or whatever <paramref name="pause"/> makes of them). The activity's first tick is its start.
+    /// </summary>
+    private static int Run(ActivityHost host, Flaky a, int frames, Func<int, bool>? loading = null, Func<bool, TickPause>? pause = null)
     {
+        pause ??= on => new TickPause(Loading: on);
         var failures = 0;
-        for (var i = 0; i < frames && a.Stopped == null; i++) host.Tick((_, _) => failures++, Start + i * Frame, loading?.Invoke(i) ?? false);
+        for (var i = 0; i < frames && a.Stopped == null; i++) host.Tick((_, _) => failures++, Start + i * Frame, pause(loading?.Invoke(i) ?? false));
         return failures;
     }
+
+    /// <summary>Frames in the grace after a start or a pause (2 s at 16 ms).</summary>
+    private static readonly int GraceFrames = (int)(ActivityHost.Grace / Frame) + 1;
 
     private static (ActivityHost, Flaky) One(Func<int, bool> throwsOn)
     {
@@ -286,14 +293,14 @@ public class ActivityHostTests
         run.Active = true;
         run.Throws = 1;
         var failures = new List<string>();
-        host.Tick((a, e) => failures.Add($"{a.Name}: {e.Message}"), Start, false);
+        host.Tick((a, e) => failures.Add($"{a.Name}: {e.Message}"), Start, default);
         Assert.Equal(new[] { "run", "cosmic", "tribes" }, order);
         Assert.Equal(new[] { "run: run broke" }, failures);
         Assert.Null(run.Stopped);
     }
 
     [Fact]
-    public void AnActivityThatThrowsOnEveryFrameIsStoppedAtOnceAsAProblemWithAPlainReason()
+    public void AnActivityThatThrowsOnEveryFrameIsStoppedAsAProblemWithAPlainReasonOnceItsGraceIsOver()
     {
         var (host, a) = One(_ => true);
         var failures = Run(host, a, 600);
@@ -301,7 +308,51 @@ public class ActivityHostTests
         Assert.True(a.Stopped!.Value.Problem);
         Assert.True(a.Stopped.Value.Now);
         Assert.Contains("ran into an error", a.Stopped.Value.Reason);
-        Assert.Equal(ActivityHost.FailuresBeforeStop, failures);
+        Assert.Equal(GraceFrames + ActivityHost.FailuresBeforeStop - 1, failures);
+    }
+
+    [Fact]
+    public void ErrorsJustAfterAStartDontStopIt()
+    {
+        // Inactive for a second, then started, then failing for most of the grace, then fine.
+        var (host, a) = One(n => n is >= 60 and < 60 + 100);
+        a.Active = false;
+        var failures = 0;
+        for (var i = 0; i < 600 && a.Stopped == null; i++)
+        {
+            if (i == 60) a.Active = true;
+            host.Tick((_, _) => failures++, Start + i * Frame, default);
+        }
+        Assert.Equal(100, failures);
+        Assert.Null(a.Stopped);
+    }
+
+    [Fact]
+    public void ErrorsJustAfterALoadingScreenDontStopARun()
+    {
+        // A healthy run, a loading screen, then errors for most of the grace (the zone is still settling), then fine.
+        var (host, a) = One(n => n is >= 300 and < 300 + 100);
+        Run(host, a, 900, loading: n => n is >= 200 and < 300);
+        Assert.Null(a.Stopped);
+    }
+
+    [Fact]
+    public void ErrorsThatGoOnPastTheGraceAfterALoadingScreenStillStopIt()
+    {
+        var (host, a) = One(n => n >= 300);
+        Run(host, a, 900, loading: n => n is >= 200 and < 300);
+        Assert.NotNull(a.Stopped);
+    }
+
+    [Theory]
+    [InlineData("cutscene")]
+    [InlineData("logged out")]
+    public void CutscenesAndLoggingOutArePausesLikeALoadingScreen(string what)
+    {
+        TickPause Pause(bool on) => what == "cutscene" ? new TickPause(Cutscene: on) : new TickPause(LoggedOut: on);
+        var (host, a) = One(n => n < 400);
+        Run(host, a, 900, loading: n => n < 300, pause: Pause);
+        Assert.Null(a.Stopped);
     }
 
     [Fact]

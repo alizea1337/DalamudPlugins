@@ -432,6 +432,17 @@ public sealed class Plugin : IDalamudPlugin
         }
     }
 
+    /// <summary>What keeps the activities' errors from counting this frame: a loading screen, a cutscene, being logged out.</summary>
+    private static Core.Logic.Run.TickPause TickPause()
+    {
+        var c = Services.Condition;
+        return new Core.Logic.Run.TickPause(
+            Loading: c[Dalamud.Game.ClientState.Conditions.ConditionFlag.BetweenAreas] || c[Dalamud.Game.ClientState.Conditions.ConditionFlag.BetweenAreas51],
+            Cutscene: c[Dalamud.Game.ClientState.Conditions.ConditionFlag.OccupiedInCutSceneEvent] || c[Dalamud.Game.ClientState.Conditions.ConditionFlag.WatchingCutscene]
+                      || c[Dalamud.Game.ClientState.Conditions.ConditionFlag.WatchingCutscene78],
+            LoggedOut: !Services.ClientState.IsLoggedIn);
+    }
+
     private void OnUpdate(Dalamud.Plugin.Services.IFramework framework)
     {
         try
@@ -442,8 +453,7 @@ public sealed class Plugin : IDalamudPlugin
             PlaceTest.Tick();
             if (Main.IsOpen && Services.ClientState.IsLoggedIn) Context.PlaceWatch.Refresh();
             // One that throws doesn't skip the rest of the frame (the security checks); one that keeps throwing is stopped.
-            Activities.Tick((a, e) => Services.Log.Error(e, "{Activity} tick failed", a.Name), DateTime.UtcNow,
-                Services.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.BetweenAreas] || Services.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.BetweenAreas51]);
+            Activities.Tick((a, e) => Services.Log.Error(e, "{Activity} tick failed", a.Name), DateTime.UtcNow, TickPause());
             serverBar?.Update();
             TickNavigation();
             TickProbes();

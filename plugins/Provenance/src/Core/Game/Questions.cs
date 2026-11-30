@@ -1,9 +1,7 @@
 using System;
 using System.Collections.Generic;
-using System.Text;
 using ECommons.UIHelpers.AddonMasterImplementations;
 using Lumina.Excel;
-using Lumina.Text.Payloads;
 using Lumina.Text.ReadOnly;
 using Provenance.Core.Logic.Text;
 
@@ -63,31 +61,8 @@ internal static unsafe class Questions
         return shapes;
     }
 
-    /// <summary>
-    /// A game text as fixed parts and filled-in parts: line breaks, non-breaking spaces and hyphens are text, any other
-    /// macro (a number, a name, a condition) is a part the game fills in.
-    /// </summary>
-    public static QuestionShape Shape(ReadOnlySeString text)
-    {
-        var pieces = new List<string?>();
-        foreach (var payload in text)
-        {
-            pieces.Add(payload.Type switch
-            {
-                ReadOnlySePayloadType.Text => Encoding.UTF8.GetString(payload.Body.Span),
-                ReadOnlySePayloadType.Macro => payload.MacroCode switch
-                {
-                    MacroCode.NewLine => "\n",
-                    MacroCode.NonBreakingSpace => " ",
-                    MacroCode.Hyphen => "-",
-                    MacroCode.SoftHyphen => "",
-                    _ => null,
-                },
-                _ => "",
-            });
-        }
-        return QuestionShape.Of(pieces.ToArray());
-    }
+    /// <summary>A game text as fixed parts and gaps, read from its macro string (<see cref="QuestionShape.FromMacro"/>).</summary>
+    public static QuestionShape Shape(ReadOnlySeString text) => QuestionShape.FromMacro(text.ToMacroString());
 
     /// <summary>The text of the Yes/No that's up, or null (none up, or its text can't be read).</summary>
     public static string? Prompt()

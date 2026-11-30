@@ -7,8 +7,8 @@ namespace Provenance.Core.Game;
 /// The byte patterns Provenance looks for in the game's code itself. A pattern is used only when it matches exactly
 /// once and leads into the game's code: one that matches several places may lead to the wrong function after an
 /// update, so its feature is switched off with the reason instead. Each pattern is looked for once a session (the
-/// game's code doesn't change while it runs). Any thread: Dalamud's scanner reads the code section without shared
-/// state for <c>ScanAllText</c> and keeps its own cache in a concurrent dictionary.
+/// game's code doesn't change while it runs). Framework thread only (the self-check too looks for them there, one a
+/// frame).
 /// </summary>
 internal static class Signatures
 {

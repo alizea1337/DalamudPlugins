@@ -82,7 +82,7 @@ internal sealed unsafe class RodHooks : IDisposable
     /// <summary>
     /// For <c>/prov selfcheck</c>, only reading: each function has an address (ClientStructs', else the fallback pattern
     /// matching exactly once), and the hooks are reported as made, failed, or (not made yet) checked at the first cast.
-    /// It never makes a hook. Any thread.
+    /// It never makes a hook. Framework thread (the hooks' state and Dalamud's scanner are only touched there).
     /// </summary>
     public List<CheckItem> SelfCheck()
     {
@@ -103,6 +103,13 @@ internal sealed unsafe class RodHooks : IDisposable
         else if (Failure != null) items.Add(CheckItem.Broken(feature, CheckKind.Hook, "casting, catching and the bite", Failure, off));
         else items.Add(new CheckItem(feature, CheckKind.Hook, "casting, catching and the bite", CheckState.WhenSeen, "made at the first cast"));
         return items;
+    }
+
+    /// <summary>The fallback patterns in use: those whose function ClientStructs has no address for.</summary>
+    public static System.Collections.Generic.IEnumerable<string> FallbackPatterns()
+    {
+        if (ActionManager.Addresses.UseAction.Value == 0) yield return UseActionSignature;
+        if (AgentCatch.Addresses.UpdateCatch.Value == 0) yield return UpdateCatchSignature;
     }
 
     /// <summary>ClientStructs' address, else the fallback pattern's when it matches exactly once (never the first of several).</summary>

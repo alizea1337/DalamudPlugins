@@ -1,0 +1,100 @@
+English	Addon	3406	Purchase <num(lnum2)> <ennoun(Item,3,lnum1,lnum2,1)> for <kilo(lnum3,\,)> gil?
+English	Addon	16915	Pay <kilo(lnum2,\,)> <ennoun(Item,3,lnum1,2,1)> to draw another cosmic fortune?<br>(Credits remaining: <kilo(lnum3,\,)>)
+English	Addon	16934	Trade <ennoun(Item,1,lnum1,1,1)> to draw another Big Bang fortune?<br>(Tickets remaining: <num(lnum2)>)
+English	Addon	5719	Unable to receive the following items:<br><if([lnum1>0],<br> <sheet(Item,lnum2,9)>,)><if([lnum3>0],<br> <sheet(Item,lnum4,9)>,)><br><br>Proceed?
+English	Addon	111	Return to <ennoun(PlaceName,2,<sheet(Aetheryte,lnum1,8)>,2,1)>?
+English	Addon	196	Return to <ennoun(PlaceName,2,<sheet(Aetheryte,lnum1,8)>,2,1)>?
+English	Addon	117	Return to your home point?
+English	Addon	112	Accept Raise?
+English	Addon	3787	Accept Raise from <string(lstr1)>?
+English	Addon	5452	You are unable to carry any more <ennoun(Item,3,lnum1,2,1)> and will not receive full compensation. Proceed with the transaction?
+English	Addon	5451	You have reached this week's <ennoun(Item,3,lnum1,1,1)> limit and will not receive full compensation. Proceed with transaction?
+English	Addon	863	Repair as many of the displayed items as possible using the following materials?<br><br><string(lstr1)>
+English	Addon	17221	Repair as many items as possible including those in your inventory, Armoury Chest, and currently equipped items using the following materials?<br><br><string(lstr1)>
+English	Addon	14943	The requested repairs will be carried out using dark matter of a higher grade than is required. Proceed?
+English	Addon	17015	Travel to the selected destination?
+English	Addon	17016	To reduce congestion, the destination you are about to travel to has been divided into multiple identical instances.<br><br>Proceed without specifying an instance?
+English	Addon	120	Join <string(lstr1)>'s party?
+English	Addon	121	Decline <string(lstr1)>'s party invite?
+English	Addon	1800	Accept Teleport to <ennoun(PlaceName,2,<sheet(Aetheryte,lnum1,8)>,2,1)>?
+English	Addon	108	Leave party and abandon your current duty?
+English	Addon	122	Leave party?
+English	Addon	126	Accept friend request from <string(lstr1)>? <br><colortype(506)><edgecolortype(507)>※Pending friend requests will be rendered void after a certain period of time. Responding to an expired request will remove the sender's name from your friend list, regardless of the option you choose.<edgecolortype(0)><colortype(0)>
+English	Addon	134	Accept linkshell invite to “<string(lstr1)>”?
+English	CtsWksLot	24	Pay <kilo(lnum1,\,)> <ennoun(Item,3,lnum3,2,1)> for a cosmic fortune?<br>(Credits remaining: <kilo(lnum2,\,)>)
+English	CtsWksLot	25	Trade <ennoun(Item,1,lnum2,1,1)> for a Big Bang fortune?<br>(Tickets remaining: <num(lnum1)>)
+German	Addon	3406	<num(lnum2)> <if([lnum2==1],<head(<denoun(Item,5,lnum1,1,4,1)>)>,<denoun(Item,5,lnum1,2,4,1)>)> für <kilo(lnum3,.)> Gil kaufen?
+German	Addon	16915	<kilo(lnum2,.)> <sheet(Item,lnum1,0)> verwenden, um dich noch einmal am Kosmo-Glück zu versuchen?<br>(<sheet(Item,lnum1,0)> in Besitz: <kilo(lnum3,.)>)
+German	Addon	16934	Ein <denoun(Item,5,lnum1,1,4,1)> verwenden, um dich noch einmal am Kosmo-Glück: Urknall zu versuchen?<br>(In Besitz: <num(lnum2)>)
+German	Addon	5719	Du kannst nicht alle der folgenden Vergütungen annehmen, da die Obergrenze erreicht ist:<br><if([lnum1>0],- <head(<denoun(Item,5,lnum2,2,1,1)>)>,)><if([lnum3>0],<br>- <head(<denoun(Item,5,lnum4,2,1,1)>)>,)><br><br>Trotzdem fortfahren?
+German	Addon	111	Zum Heimatpunkt <sheet(PlaceName,<sheet(Aetheryte,lnum1,8)>,0)> zurückkehren?
+German	Addon	196	Zum Heimatpunkt <sheet(PlaceName,<sheet(Aetheryte,lnum1,8)>,0)> zurückkehren?
+German	Addon	117	Zum Heimatpunkt zurückkehren?
+German	Addon	112	Willst du dich wiederbeleben lassen? 
+German	Addon	3787	Willst du dich von <string(lstr1)> wiederbeleben lassen?
+German	Addon	5452	Achtung: Du hast die Besitz-Obergrenze für <denoun(Item,5,lnum1,2,4,1)> erreicht und wirst nicht alles aufnehmen können. Trotzdem fortfahren?
+German	Addon	5451	Achtung: Du hast die wöchentliche Obergrenze für <denoun(Item,5,lnum1,2,4,1)> erreicht und wirst nicht alles aufnehmen können. Trotzdem fortfahren?
+German	Addon	863	Folgendes Material verbrauchen, um möglichst viele Gegenstände der Liste zu reparieren?<br><br><string(lstr1)><if(lnum2,<br><colortype(500)><edgecolortype(501)>Statt des erforderlichen Katalysators wird ein besserer verwendet.<edgecolortype(0)><colortype(0)>,)>
+German	Addon	17221	Folgendes Material verbrauchen, um alle Gegenstände (Inventar, Arsenal, momentane Ausrüstung) zu reparieren?<br><br><string(lstr1)><if(lnum2,<br><colortype(500)><edgecolortype(501)>Statt des erforderlichen Katalysators wird ein besserer verwendet.<edgecolortype(0)><colortype(0)>,)>
+German	Addon	14943	<colortype(500)><edgecolortype(501)>Da du den erforderlichen Katalysator nicht besitzt, wird ein besserer Katalysator verwendet.<edgecolortype(0)><colortype(0)><br>Trotzdem fortfahren?
+German	Addon	17015	Zum ausgewählten Ziel reisen?
+German	Addon	17016	Um das Zielgebiet zu entlasten, wurde es in mehrere Instanzen gleichen Inhalts aufgeteilt. Wird keine Instanz festgelegt, so wird zufällig eine Instanz ausgewählt.<br><br>Mit der Reise fortfahren?
+German	Addon	120	Der Gruppe von <string(lstr1)> beitreten?
+German	Addon	121	Die Einladung in die Gruppe von <string(lstr1)> ablehnen?
+German	Addon	1800	Zum Ätheryten <sheet(PlaceName,<sheet(Aetheryte,lnum1,8)>,0)> teleportieren lassen?
+German	Addon	108	Die Gruppe verlassen und den laufenden Spielinhalt beenden?
+German	Addon	122	Die Gruppe verlassen?
+German	Addon	126	Freund<->schaftsanfrage von <string(lstr1)> annehmen?<br>※ Ausstehende Freund<->schaftsanfragen werden nach einer bestimmten Zeit ungültig. Wenn du auf eine ungültige Anfrage antwortest, wird der Name des Absenders aus deiner Freundesliste entfernt, unabhängig davon, welche Option du dabei wählst.
+German	Addon	134	Dem Kontaktkreis „<string(lstr1)>“ beitreten?
+German	CtsWksLot	24	Möchtest du <kilo(lnum1,.)> <sheet(Item,lnum3,0)> einsetzen und dein Kosmo-Glück versuchen?<br>(In Besitz: <kilo(lnum2,.)>)
+German	CtsWksLot	25	Möchtest du ein <sheet(Item,lnum2,9)> einsetzen und dein Kosmo-Glück: Urknall versuchen?<br>(In Besitz: <kilo(lnum1,.)>)
+French	Addon	3406	Acheter <num(lnum2)> <frnoun(Item,12,lnum1,lnum2,1)> pour <kilo(lnum3,<nbsp>)> gil<if([lnum3<=1],,s)><nbsp>?
+French	Addon	16915	Voulez-vous dépenser <kilo(lnum2,<nbsp>)> <frnoun(Item,12,lnum1,2,1)> pour retenter votre chance à la Roue de la fortune cosmique ?<br>[<head(<frnoun(Item,12,lnum1,2,1)>)> possédés : <kilo(lnum3,<nbsp>)>]
+French	Addon	16934	Voulez-vous dépenser <frnoun(Item,1,lnum1,1,1)> pour retenter votre chance à la Roue de la fortune - Big Bang ?<br>[Tickets Big Bang possédés<nbsp>: <num(lnum2)>]
+French	Addon	5719	Attention<nbsp>!<br>Vous ne pourrez pas recevoir l'intégralité de ce qui suit<nbsp>:<if([lnum1>0],<br>  <head(<sheet(Item,lnum2,0)>)>,)><if([lnum3>0],<br>  <head(<sheet(Item,lnum4,0)>)>,)><br><br>Continuer<nbsp>?
+French	Addon	111	Vous avez perdu conscience. Aller à votre point de retour (<sheet(PlaceName,<sheet(Aetheryte,lnum1,8)>,0)>)<nbsp>?
+French	Addon	196	Se rapatrier vers<nbsp>: <sheet(PlaceName,<sheet(Aetheryte,lnum1,8)>,0)><nbsp>?
+French	Addon	117	Se rapatrier<nbsp>?
+French	Addon	112	Accepter la résurrection<nbsp>?
+French	Addon	3787	Accepter la résurrection de <string(lstr1)><nbsp>?
+French	Addon	5452	La limite ayant été atteinte, vous ne pourrez pas recevoir tous <frnoun(Item,2,lnum1,2,1)>. Continuer<nbsp>?
+French	Addon	5451	La limite hebdomadaire ayant été atteinte, vous ne pourrez pas recevoir tous <frnoun(Item,2,lnum1,2,1)>. Continuer<nbsp>?
+French	Addon	863	Réparer tous les objets affichés pouvant l'être<nbsp>?<br><br><br><string(lstr1)> <if(lnum2,<br><colortype(500)><edgecolortype(501)>Vous n'avez pas le catalyseur correspondant. Un catalyseur de plus haut niveau va être utilisé.<edgecolortype(0)><colortype(0)>,)>
+French	Addon	17221	Réparer tous les objets équipés, dans l'arsenal et dans l'inventaire<nbsp>?<br><string(lstr1)> <if(lnum2,<br><colortype(500)><edgecolortype(501)>Vous n'avez pas le catalyseur correspondant. Un catalyseur de plus haut niveau va être utilisé.<edgecolortype(0)><colortype(0)>,)>
+French	Addon	14943	<colortype(500)><edgecolortype(501)>Vous ne possédez pas le catalyseur adéquat. Un catalyseur de grade supérieur sera utilisé.<edgecolortype(0)><colortype(0)><br>Confirmer<nbsp>?
+French	Addon	17015	Voulez-vous vous rendre à la destination sé<->lec<->tion<->née ?
+French	Addon	17016	La destination sé<->lec<->tion<->née est divisée en plusieurs instances pour éviter une surcharge.<br>L'instance sera choisie au<->to<->ma<->ti<->que<->ment. Continuer ?<br>(Elles sont toutes identiques en contenu.)
+French	Addon	120	Rejoindre l'équipe de <string(lstr1)><nbsp>?
+French	Addon	121	Refuser l'invitation dans l'équipe de <string(lstr1)><nbsp>?
+French	Addon	1800	Voulez-vous vous téléporter vers la destination <sheet(PlaceName,<sheet(Aetheryte,lnum1,8)>,0)><nbsp>?
+French	Addon	108	Abandonner la mission en cours et quitter l'équipe<nbsp>?
+French	Addon	122	Quitter l'équipe<nbsp>?
+French	Addon	126	Vous avez reçu une requête d'ami de <string(lstr1)>. À vous de décider si vous voulez l'ajouter of<->fi<->ciel<->le<->ment à votre liste d'amis.<br>* Les requêtes d'ami non traitées expirent au bout d'un certain temps. En pareil cas, le nom de l'expéditeur disparaîtra de la liste quelle que soit votre réponse.
+French	Addon	134	Rejoindre la linkshell <string(lstr1)><nbsp>?
+French	CtsWksLot	24	Un essai à la Roue de la fortune cosmique coûte <kilo(lnum1,<nbsp>)> <frnoun(Item,12,lnum3,<if([lnum1<=1],1,2)>,1)>.<br>[<head(<frnoun(Item,12,lnum3,2,1)>)> possédés : <kilo(lnum2,<nbsp>)>]
+French	CtsWksLot	25	Vous devez utiliser <frnoun(Item,1,lnum2,1,1)> pour effectuer un essai à la Roue de la fortune - Big Bang.<br>[<head(<frnoun(Item,12,lnum2,2,1)>)> possédés : <kilo(lnum1,<nbsp>)>]
+Japanese	Addon	3406	<sheet(Item,lnum1,0)>×<num(lnum2)>を、<kilo(lnum3,\,)>で購入します。<br>よろしいですか？
+Japanese	Addon	16915	<kilo(lnum2,\,)><sheet(Item,lnum1,0)>を消費して、<br>もう一度コスモフォーチュンに挑戦しますか？<br>[所持<sheet(Item,lnum1,0)>：<kilo(lnum3,\,)>]
+Japanese	Addon	16934	<sheet(Item,lnum1,0)>を消費して、<br>もう一度コスモフォーチュン・ビッグバンに挑戦しますか？<br>[所持チケット数：<num(lnum2)>]
+Japanese	Addon	5719	以下のものが上限に達するため、<br>すべては受け取れません。<br>よろしいですか？<br><br><if([lnum1>0],<br>　・<sheet(Item,lnum2,0)>,)><if([lnum3>0],<br>　・<sheet(Item,lnum4,0)>,)><br>
+Japanese	Addon	111	戦闘不能状態になりました。<br>ホームポイントに戻りますか？<br>ホームポイント：<sheet(PlaceName,<sheet(Aetheryte,lnum1,8)>,0)>
+Japanese	Addon	196	「デジョン」を実行しますか？<br>ホームポイント:<sheet(PlaceName,<sheet(Aetheryte,lnum1,8)>,0)>
+Japanese	Addon	117	「デジョン」を実行しますか？
+Japanese	Addon	112	蘇生を受けますか？
+Japanese	Addon	3787	<string(lstr1)>からの蘇生を受けますか？
+Japanese	Addon	5452	<sheet(Item,lnum1,0)>の所持数が上限に達するため、すべての<sheet(Item,lnum1,0)>は受け取れません。<br>よろしいですか？
+Japanese	Addon	5451	<sheet(Item,lnum1,0)>の獲得数が週ごとの上限に達するため、すべての<sheet(Item,lnum1,0)>は受け取れません。<br>よろしいですか？
+Japanese	Addon	863	修理可能なアイテムをまとめて修理しますか？<br><string(lstr1)><if(lnum2,<br><colortype(500)><edgecolortype(501)>必要な触媒を持っていないため、代わりに上位の触媒が消費されます。<edgecolortype(0)><colortype(0)>,)>
+Japanese	Addon	17221	装備中、アーマリーチェスト内、所持品に含まれる<br>すべての修理可能なアイテムをまとめて<br>連続で修理しますか？<br><string(lstr1)><if(lnum2,<br><colortype(500)><edgecolortype(501)>必要な触媒を持っていないため、代わりに上位の触媒が消費されます。<edgecolortype(0)><colortype(0)>,)>
+Japanese	Addon	14943	<colortype(500)><edgecolortype(501)>必要な触媒を持っていないため、代わりに上位の触媒が消費されます。<edgecolortype(0)><colortype(0)><br>よろしいですか？
+Japanese	Addon	17015	選択した目的地へ移動します。<br>よろしいですか？
+Japanese	Addon	17016	選択した目的地は混雑緩和のため、<br>複数のインスタンスにわけられています。<br>インスタンスを指定せずに「おまかせ（自動選択）」で<br>移動します。よろしいですか？<br><br>※どのインスタンスでも内容に違いはありません。
+Japanese	Addon	120	<string(lstr1)>のパーティに参加します。よろしいですか？
+Japanese	Addon	121	<string(lstr1)>のパーティ勧誘を断ります。よろしいですか？
+Japanese	Addon	1800	「<sheet(PlaceName,<sheet(Aetheryte,lnum1,8)>,0)>」へのテレポ勧誘を受けますか？
+Japanese	Addon	108	参加中のコンテンツとパーティから離脱します。<br>よろしいですか？
+Japanese	Addon	122	パーティから離脱します。<br>よろしいですか？
+Japanese	Addon	126	<string(lstr1)>からのフレンド申請が来ています。申請を受けて正式なフレンドとなるか、断るかを決めてください。<br>※保留のまま一定期間が過ぎると、自動的に相手からの申請が取り下げられ、いずれの返答をしてもフレンドリストから消去されます。
+Japanese	Addon	134	リンクシェル「<string(lstr1)>」に正式加入します。よろしいですか？
+Japanese	CtsWksLot	24	コスモフォーチュンに挑戦するには、<br><kilo(lnum1,\,)><sheet(Item,lnum3,0)>が必要です。<br>よろしいですか？<br>[所持<sheet(Item,lnum3,0)>：<kilo(lnum2,\,)>]
+Japanese	CtsWksLot	25	コスモフォーチュン・ビッグバンに挑戦するには、<br><sheet(Item,lnum2,0)>が1枚必要です。<br>よろしいですか？<br>[所持チケット数：<kilo(lnum1,\,)>]

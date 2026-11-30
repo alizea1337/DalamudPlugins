@@ -18,23 +18,25 @@ namespace Provenance.Core.Game;
 /// bug report.
 /// </summary>
 /// <remarks>
-/// Almost all of it runs off the framework thread, so the game doesn't hitch: reading the plugin's code, the patterns
-/// (Dalamud's scanner keeps no shared state for them), the ClientStructs addresses (static values), and the sheets
-/// (Lumina keeps its sheets in a ConcurrentDictionary and its languages in Lazy values; the catalogue is read off the
-/// framework thread the same way, <see cref="PlanService"/>). Only what reads game memory that changes (the layout, the
-/// character, the scene tasks, the windows seen) runs on the framework thread afterwards, a few reads.
+/// The heavy part runs off the framework thread, so the game doesn't hitch: reading the plugin's code, the ClientStructs
+/// addresses (static values), the sheets (Lumina keeps its sheets in a ConcurrentDictionary and its languages in Lazy
+/// values; the catalogue is read off the framework thread the same way, <see cref="PlanService"/>) and the shipped
+/// tables. Then, on the framework thread, one small step a frame: each of Provenance's own patterns (one scan of the
+/// game's code), ECommons' click set-up, the hooks' state, and the few reads of game memory that changes (the scene
+/// tasks, the layout, the character, the windows seen).
 /// </remarks>
 internal static class SelfCheck
 {
     /// <summary>The last check this session, for the bug report.</summary>
     public static SelfCheckResult? Last { get; private set; }
 
-    private static Task? running;
+    /// <summary>A check is under way (from the command to its result in the chat). Framework thread.</summary>
+    private static bool busy;
 
     /// <summary>The command: starts the check; the chat hears the result a moment later.</summary>
     public static void Command(CoreContext core)
     {
-        if (running is { IsCompleted: false })
+        if (busy)
         {
             Services.Chat.Print("[Provenance] The self-check is already running; its result follows in a moment.");
             return;
@@ -42,19 +44,26 @@ internal static class SelfCheck
         Services.Chat.Print("[Provenance] Self-check started; the result follows in a few seconds.");
         var parts = core.SelfChecks.ToList();
         var watch = Stopwatch.StartNew();
-        running = Task.Run(() => Background(core, parts))
-            .ContinueWith(t => Services.Framework.RunOnFrameworkThread(() => Finish(t, watch)));
+        busy = true;
+        Task.Run(() => Background(parts))
+            .ContinueWith(t => Services.Framework.RunOnFrameworkThread(() =>
+            {
+                try { OnFrames(core, t, watch); }
+                catch (Exception e)
+                {
+                    busy = false;
+                    Services.Log.Error(e, "Self-check failed");
+                    Services.Chat.PrintError("[Provenance] The self-check failed; the log has the error.");
+                }
+            }));
     }
 
-    /// <summary>Everything that reads no changing game memory: any thread.</summary>
-    private static List<CheckItem> Background(CoreContext core, IReadOnlyList<ISelfCheckPart> modules)
+    /// <summary>Everything that touches neither the game's memory nor the hooks nor the scanner: off the framework thread.</summary>
+    private static List<CheckItem> Background(IReadOnlyList<ISelfCheckPart> modules)
     {
         var items = new List<CheckItem>();
         void Part(string feature, Func<IEnumerable<CheckItem>> part) => Collect(items, feature, part);
         var scan = CodeScan.Provenance;
-        Part("Own navigation", core.Mover.SelfCheck);
-        Part("Fishing", core.Angler.SelfCheck);
-        Part("Window clicks", Interact.SelfCheck);
         Part("Places", PlaceDoors.SelfCheck);
         Part("Yes/No questions", WhitelistTexts);
         Part("Travel", () => new[] { GameChecks.RawSheet("Travel", "transport/Aetheryte", "aethernet menus are chosen by Provenance's fallback words only") });
@@ -77,8 +86,12 @@ internal static class SelfCheck
                 Questions.KnockOutRows));
     }
 
-    /// <summary>On the framework thread: the few reads of changing game memory, then the result to the chat and the logs.</summary>
-    private static void Finish(Task<List<CheckItem>> background, Stopwatch watch)
+    /// <summary>
+    /// On the framework thread, one step a frame: each pattern Provenance looks for itself (the scans are kept, so the
+    /// hooks' own checks after them only read), ECommons' click set-up, the movement and fishing hooks, then the scene
+    /// tasks, the layout and the character, the windows; then the result.
+    /// </summary>
+    private static void OnFrames(CoreContext core, Task<List<CheckItem>> background, Stopwatch watch)
     {
         var items = new List<CheckItem>();
         if (background.IsCompletedSuccessfully) items.AddRange(background.Result);
@@ -88,10 +101,38 @@ internal static class SelfCheck
             items.Add(CheckItem.Broken("Provenance's core", CheckKind.Structure, "the self-check", "its main part failed (the log has the error)",
                 "what it covers is unknown"));
         }
-        Collect(items, "Window clicks", Scene.SelfCheck);
-        Collect(items, "Game structures", () => GameChecks.Structures(CodeScan.Provenance));
-        Collect(items, "Windows", () => WindowWatch.Check(CodeScan.Provenance.Windows));
+        var steps = new Queue<Action>();
+        foreach (var pattern in Nav.MoveHooks.Patterns.Concat(Fishing.RodHooks.FallbackPatterns()))
+            steps.Enqueue(() => Signatures.Unique(pattern, out _));
+        steps.Enqueue(() => Collect(items, "Window clicks", Interact.SelfCheck));
+        steps.Enqueue(() => Collect(items, "Own navigation", core.Mover.SelfCheck));
+        steps.Enqueue(() => Collect(items, "Fishing", core.Angler.SelfCheck));
+        steps.Enqueue(() =>
+        {
+            Collect(items, "Window clicks", Scene.SelfCheck);
+            Collect(items, "Game structures", () => GameChecks.Structures(CodeScan.Provenance));
+            Collect(items, "Windows", () => WindowWatch.Check(CodeScan.Provenance.Windows));
+        });
+        Step(steps, () => Finish(items, watch));
+    }
 
+    /// <summary>Runs the next step now and the rest on the following frames, then <paramref name="done"/>.</summary>
+    private static void Step(Queue<Action> steps, Action done)
+    {
+        if (steps.Count == 0)
+        {
+            done();
+            return;
+        }
+        try { steps.Dequeue()(); }
+        catch (Exception e) { Services.Log.Error(e, "Self-check: a step failed"); }
+        Services.Framework.RunOnTick(() => Step(steps, done), default, 1, default);
+    }
+
+    /// <summary>The result to the chat and the logs.</summary>
+    private static void Finish(List<CheckItem> items, Stopwatch watch)
+    {
+        busy = false;
         var result = new SelfCheckResult(items, watch.Elapsed);
         Last = result;
         var chat = result.ChatLines();

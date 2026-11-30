@@ -48,6 +48,9 @@ internal sealed unsafe class MoveHooks : IDisposable
     private const string InputEnabled1Signature = "E8 ?? ?? ?? ?? 84 C0 75 10 38 43 3C";
     private const string InputEnabled2Signature = "E8 ?? ?? ?? ?? 84 C0 75 03 88 47 3F";
     private const string CameraSignature = "48 8B C4 53 48 81 EC ?? ?? ?? ?? 44 0F 29 50 ??";
+    /// <summary>Every pattern the movement looks for (for the self-check, which looks for them one a frame first).</summary>
+    public static readonly string[] Patterns = { WalkSignature, FlySignature, InputEnabled1Signature, InputEnabled2Signature, CameraSignature };
+
     /// <summary>The camera turns at most this fast (radians a second), easing off as it comes round.</summary>
     private const float CameraTurn = 100f * MathF.PI / 180f;
     /// <summary>A stick pushed further than this (of about 100) is the player's.</summary>
@@ -162,7 +165,8 @@ internal sealed unsafe class MoveHooks : IDisposable
 
     /// <summary>
     /// For <c>/prov selfcheck</c>, only reading: each pattern matches exactly once and leads into the game's code; the
-    /// hooks are reported as made, failed, or (not made yet) checked on the first trip. It never makes a hook. Any thread.
+    /// hooks are reported as made, failed, or (not made yet) checked on the first trip. It never makes a hook. Framework
+    /// thread (the hooks' state and Dalamud's scanner are only touched there).
     /// </summary>
     public IEnumerable<CheckItem> SelfCheck()
     {
