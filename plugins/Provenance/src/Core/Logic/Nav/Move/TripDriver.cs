@@ -158,13 +158,15 @@ public sealed class TripDriver
         if (trip is { Over: false } running && zone == territory)
         {
             var off = Vector3.Distance(running.Request.To, r.To);
-            var sameMode = running.Request.MayFly == r.MayFly;
-            if (sameMode && off <= Math.Clamp(r.Range, SameLeast, SameMost)) return (GoResult.Same, null);
+            var sameMode = running.Request.MayFly == r.MayFly && running.Request.PreciseEnd == r.PreciseEnd;
+            var sameWithin = r.PreciseEnd ? r.Range : Math.Clamp(r.Range, SameLeast, SameMost);
+            var sameRadius = !r.PreciseEnd || running.Request.Range == r.Range;
+            if (sameMode && sameRadius && off <= sameWithin) return (GoResult.Same, null);
             if (running.DeferForLanding(r)) return (GoResult.Retargeted, null);
             if (sameMode && off <= RetargetReach && running.Retarget(r.To, r.Range))
                 return (GoResult.Retargeted, running.Request with { From = r.From, Mounted = r.Mounted, Flying = r.Flying, Diving = r.Diving });
         }
-        if (trip is not { Over: false } && Short is { } near && near.MayFly == r.MayFly && Vector3.Distance(near.Goal, r.To) <= Math.Clamp(r.Range, SameLeast, SameMost)
+        if (!r.PreciseEnd && trip is not { Over: false } && Short is { } near && near.MayFly == r.MayFly && Vector3.Distance(near.Goal, r.To) <= Math.Clamp(r.Range, SameLeast, SameMost)
             && Vector3.Distance(near.End, r.From) <= ShortStay && now - near.At < ShortHold && zone == territory)
             return (GoResult.AsCloseAsItGets, null);
         End(null, now);

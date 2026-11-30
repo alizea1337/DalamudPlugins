@@ -99,7 +99,7 @@ internal static unsafe class Interact
     /// Talks to the NPC or uses the object. With Provenance's own navigation, the clicks are guarded
     /// (<see cref="TalkTries"/>): at most one a second, and after the game's "Unable to execute action from this
     /// location." none from the same spot; the character steps nearer instead (once or twice), and in the end gives up
-    /// (<see cref="Refusal"/> says why). False when no click went out. With vnavmesh it clicks every time it's asked,
+    /// (<see cref="Refusal"/> says why). True when the game starts the interaction. With vnavmesh it clicks every time it's asked,
     /// as it always did.
     /// </summary>
     /// <param name="travels">Talking to it can take the character elsewhere (an aetheryte, a door, an innkeeper, a ferry NPC).</param>
@@ -109,12 +109,16 @@ internal static unsafe class Interact
     /// caller holds off meanwhile, and a step cut short in the air drops the mount wherever it is.
     /// </param>
     public static bool With(IGameObject o, bool travels = false, bool mayRide = false)
+        => TryStart(o, travels, mayRide) == true;
+
+    /// <summary>Null when no click was sent. Otherwise the game's answer to the click, including a refusal.</summary>
+    public static bool? TryStart(IGameObject o, bool travels = false, bool mayRide = false)
     {
         var guarded = Vnav.IsOwn && Services.Objects.LocalPlayer is { } me ? me.Position : (Vector3?)null;
-        if (guarded is { } from && !Guard(o, from, mayRide)) return false;
+        if (guarded is { } from && !Guard(o, from, mayRide)) return null;
         if (travels) MoveIntent.Expect(30, "talking to " + o.Name.TextValue);
         var ts = TargetSystem.Instance();
-        if (ts == null) return false;
+        if (ts == null) return null;
         ts->Target = (GameObjectStruct*)o.Address;
         if (guarded is { } at) Tries.Clicked(DateTime.UtcNow, o.GameObjectId, at);
         return ts->InteractWithObject((GameObjectStruct*)o.Address, true) != 0;

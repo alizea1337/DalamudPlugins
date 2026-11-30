@@ -83,6 +83,54 @@ public class NavMoveDriverTests
         return d;
     }
 
+    [Fact]
+    public void The_precise_bank_walk_replaces_an_ordinary_request_to_the_same_position()
+    {
+        var w = new World();
+        var bank = new Vector3(265f, -18.2f, 662.8f);
+        var driver = Walking(w, bank);
+        var precise = Request(w.At, bank) with { Range = 0.1f, MayMount = false, PreciseEnd = true };
+
+        Assert.Equal(GoResult.Started, driver.Go(precise, Zone, w.T).Result);
+        Assert.True(driver.Trip!.Request.PreciseEnd);
+        driver.Planned(Walk(w.At, bank), w.T);
+        Assert.Equal(GoResult.Same, driver.Go(precise, Zone, w.T).Result);
+        var nearby = precise with { To = bank + 0.4f * Vector3.UnitZ };
+        Assert.Equal(GoResult.Retargeted, driver.Go(nearby, Zone, w.T).Result);
+        Assert.Equal(nearby.To, driver.Trip.Request.To);
+    }
+
+    [Fact]
+    public void A_precise_bank_walk_requested_during_landing_starts_from_the_actual_grounded_feet()
+    {
+        var bank = new Vector3(265f, -18.2f, 662.8f);
+        var floor = bank + 2f * Vector3.UnitZ;
+        var hover = floor + TripPlanner.Hover * Vector3.UnitY;
+        var driver = new TripDriver();
+        var air = Request(hover, bank) with { MayFly = true, MayMount = true, Flying = true, Mounted = true };
+        driver.Go(air, Zone, 0);
+        driver.Planned(new TripPlan([new TripLeg(LegKind.Fly, [hover + Vector3.UnitZ, hover], Land: true),
+            new TripLeg(LegKind.Walk, [floor, bank])], false, "", null), 0);
+        var flying = new TripSense(0, hover, 0, true, true, false, false);
+        driver.Tick(new NavWorld(flying, Zone));
+        driver.Tick(new NavWorld(flying with { Time = Frame }, Zone));
+        Assert.Equal(TripPhase.Land, driver.Trip!.Phase);
+
+        var close = Request(hover, bank, 0.1f) with { PreciseEnd = true, Flying = true, Mounted = true };
+        var next = driver.Go(close, Zone, 2 * Frame);
+        Assert.Equal(GoResult.Retargeted, next.Result);
+        Assert.Null(next.Plan);
+        Assert.Equal(TripPhase.Land, driver.Trip.Phase);
+        var landed = new TripSense(3 * Frame, floor, 0, false, false, false, false);
+        driver.Tick(new NavWorld(landed, Zone));
+        var fromFeet = driver.Tick(new NavWorld(landed with { Time = 4 * Frame }, Zone)).Plan;
+
+        Assert.NotNull(fromFeet);
+        Assert.True(fromFeet.PreciseEnd);
+        Assert.Equal(floor, fromFeet.From);
+        Assert.False(fromFeet.InAir);
+    }
+
     [Theory]
     [InlineData(true, true)]
     [InlineData(false, false)]

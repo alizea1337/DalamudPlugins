@@ -23,10 +23,13 @@ public sealed partial class Trip
     private const int MostMissedCrossings = 3;
 
     private bool LeavingLedge => Phase == TripPhase.Crossing && crossing is CrossingStage.Leaving or CrossingStage.Airborne;
+    private bool FlyingToLanding => Phase is TripPhase.TakeOff or TripPhase.Cruise or TripPhase.Land
+                                   && legs[leg] is { Kind: LegKind.Fly, Land: true };
 
     internal bool DeferForLanding(TripRequest next)
     {
-        if (!LeavingLedge && !awaitFeet) return false;
+        var finishFlight = (next.PreciseEnd || replanOnLanding) && next.InAir && FlyingToLanding;
+        if (!LeavingLedge && !awaitFeet && !finishFlight) return false;
         request = next;
         finalArrive = Arrival(next.Range);
         replanOnLanding = true;

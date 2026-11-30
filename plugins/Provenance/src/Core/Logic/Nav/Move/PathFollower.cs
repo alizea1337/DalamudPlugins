@@ -21,26 +21,31 @@ public sealed class PathFollower
     private readonly bool flying;
     private readonly float arrive;
     private readonly float reach;
+    private readonly bool preciseEnd;
 
     /// <param name="points">The start (where the character was) and the corners to the end.</param>
     /// <param name="flying">In the air or under water: heights count.</param>
     /// <param name="arrive">The leg is done this near its end.</param>
     /// <param name="reach">A corner is passed this near the way the character went.</param>
-    public PathFollower(IReadOnlyList<Vector3> points, bool flying, float arrive, float reach = 0.6f)
+    public PathFollower(IReadOnlyList<Vector3> points, bool flying, float arrive, float reach = 0.6f, bool preciseEnd = false)
     {
         if (points.Count == 0) throw new ArgumentException("A path needs at least one point.", nameof(points));
         this.points = points;
         this.flying = flying;
         this.arrive = arrive;
         this.reach = reach;
+        this.preciseEnd = preciseEnd;
         Next = Math.Min(1, points.Count - 1);
-        Arrived = points.Count == 1;
+        Arrived = points.Count == 1 && !preciseEnd;
     }
 
     /// <summary>The corner being headed for.</summary>
     public int Next { get; private set; }
 
     public bool Arrived { get; private set; }
+
+    /// <summary>A frame carried the character across a precise standing position and out the other side.</summary>
+    public bool OvershotStandingPosition { get; private set; }
 
     public bool Flying => flying;
 
@@ -80,7 +85,7 @@ public sealed class PathFollower
             }
             Next++;
         }
-        if (Near(points[^1], now, arrive)) Arrived = true;
+        if (preciseEnd ? AtStandingPosition(now, End, arrive) : Near(End, now, arrive)) Arrived = true;
     }
 
     /// <summary>The way still to go from <paramref name="now"/>, along the corners left.</summary>
@@ -94,6 +99,12 @@ public sealed class PathFollower
 
     private bool Passed(Vector3 corner, Vector3 previous, Vector3 now)
     {
+        if (preciseEnd && Next == points.Count - 1)
+        {
+            if (AtStandingPosition(now, corner, arrive)) return true;
+            OvershotStandingPosition = MathF.Abs(now.Y - corner.Y) <= StandingFloor && Length(ToSegment(corner, previous, now) - corner) <= arrive;
+            return false;
+        }
         if (!flying && MathF.Abs(corner.Y - now.Y) > FloorRise) return false;
         if (Length(ToSegment(corner, previous, now) - corner) <= reach) return true;
         if (Next == 0) return false;
@@ -111,6 +122,12 @@ public sealed class PathFollower
     private bool Near(Vector3 a, Vector3 b, float range)
         => flying ? Vector3.Distance(a, b) <= range
             : Vector2.Distance(new Vector2(a.X, a.Z), new Vector2(b.X, b.Z)) <= range && MathF.Abs(a.Y - b.Y) <= MathF.Max(FloorRise, range);
+
+    private const float StandingFloor = 0.5f;
+
+    internal static bool AtStandingPosition(Vector3 feet, Vector3 stand, float range)
+        => MathF.Abs(feet.Y - stand.Y) <= StandingFloor
+           && Vector2.DistanceSquared(new(feet.X, feet.Z), new(stand.X, stand.Z)) <= range * range;
 
     /// <summary>The point of segment a-b nearest p (on the ground, nearest across).</summary>
     private Vector3 ToSegment(Vector3 p, Vector3 a, Vector3 b)

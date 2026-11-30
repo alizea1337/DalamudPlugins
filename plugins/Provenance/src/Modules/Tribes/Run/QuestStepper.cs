@@ -668,7 +668,7 @@ internal sealed unsafe class QuestStepper
         var ridingOwn = StepRules.RidingQuestMount(script!, snap);
         var giver = ridingOwn ? 0u : GiverApproach.ForStep(script!, p, zone);
         if (zone == snap.Territory && InReach(p, snap.Player, ridingOwn) && !WouldDropBeside(p, snap)
-            && (giver == 0 || QuestTravel.ActionAtGiver(QuestTravel.GiverNpc(zone, giver)) != GiverAction.Approach))
+            && (giver == 0 || QuestTravel.ActionAtGiver(QuestTravel.GiverNpc(zone, giver)) == GiverAction.Talk))
         { Act(p, snap); return; }
         var to = p.Target?.Position ?? p.Spot ?? snap.Player;
         travel.OnFoot = p.OnFoot;

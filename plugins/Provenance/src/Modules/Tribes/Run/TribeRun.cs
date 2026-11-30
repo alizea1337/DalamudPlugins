@@ -1203,7 +1203,7 @@ internal sealed unsafe class TribeRun : IActivity
         }
         if (action == GiverAction.Dismount) { QuestSteps.GetOff(); Wait(1.5); return; }
         if (Interact.Refusal(npc) is { } refused) { FailAccepts($"couldn't talk to them: {refused}"); return; }
-        if (!Interact.With(npc)) { Wait(0.5); return; }
+        if (!Interact.TryStart(npc).HasValue) { Wait(0.5); return; }
         tries++;
         DebugLog.Write("tribes", $"talk to {g.Name} ({g.NpcId}) {Interact.Distance(npc):0.0} yalms away, try {tries}");
         Wait(1.5);

@@ -44,17 +44,35 @@ public class TribeGiverApproachTests
         var talk = new StepPlan(StepKind.Talk, "report the quest") { Target = npc };
         Assert.Equal(spot.Object, GiverApproach.ForStep(quest, marker, 817));
         Assert.Equal(spot.Object, GiverApproach.ForStep(quest, talk, 817));
+        var relocated = npc with { Position = Qhoterl + Vector3.UnitY * 4f };
+        Assert.Equal(spot.Object, GiverApproach.ForStep(quest, talk with { Target = relocated }, 817));
         Assert.Equal(0u, GiverApproach.ForStep(quest, marker with { Level = 42 }, 817));
         Assert.Equal(0u, GiverApproach.ForStep(quest, talk with { Kind = StepKind.Emote }, 817));
     }
 
     [Fact]
-    public void TheLandingHandsOverToAWalkOnlyWhenGroundedAndUsesASavedSpotIfAlreadyInReach()
+    public void TheLandingHandsOverOnlyAfterDismountingAndChecksTheGiverAgainOnFoot()
     {
         Assert.Equal(GiverAction.Approach, GiverApproach.Next(4.7f, flying: true, mounted: true, inReach: false, atLanding: true));
-        Assert.Equal(GiverAction.WalkToGiver, GiverApproach.Next(4.7f, flying: false, mounted: true, inReach: false, atLanding: true));
+        Assert.Equal(GiverAction.Dismount, GiverApproach.Next(4.7f, flying: false, mounted: true, inReach: false, atLanding: true));
+        Assert.Equal(GiverAction.WalkToGiver, GiverApproach.Next(4.7f, flying: false, mounted: false, inReach: false, atLanding: true));
+        Assert.Equal(GiverAction.Approach, GiverApproach.Next(4.7f, flying: false, mounted: true, inReach: false));
+        Assert.Equal(GiverAction.Approach, GiverApproach.Next(4.7f, flying: false, mounted: false, inReach: false));
         Assert.Equal(GiverAction.WalkToGiver, GiverApproach.Next(null, flying: false, mounted: false, inReach: null, atLanding: true));
         Assert.Equal(GiverAction.Talk, GiverApproach.Next(3.4f, flying: false, mounted: false, inReach: true, atLanding: true));
+    }
+
+    [Fact]
+    public void TheGamesReachCanFinishAtASavedStanceBeyondTheUsualWalkingRange()
+    {
+        var talk = GiverApproach.Next(4.5f, flying: false, mounted: false, inReach: true);
+        var dismount = GiverApproach.Next(4.5f, flying: false, mounted: true, inReach: true);
+        Assert.True(GiverApproach.Reached(false, false, talk));
+        Assert.True(GiverApproach.Reached(false, false, dismount));
+        Assert.False(GiverApproach.Reached(false, false, GiverApproach.Next(4.5f, false, false, false)));
+        Assert.False(GiverApproach.Reached(false, false, GiverApproach.Next(4.5f, true, true, true)));
+        Assert.False(GiverApproach.Reached(false, true, dismount));
+        Assert.False(GiverApproach.Reached(false, false, null));
     }
 
     [Fact]

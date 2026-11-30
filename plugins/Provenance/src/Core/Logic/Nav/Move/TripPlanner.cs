@@ -56,6 +56,9 @@ public interface ITripMaps
 /// </param>
 public sealed record TripRequest(Vector3 From, Vector3 To, float Range, bool MayFly, bool MayMount, bool Mounted, bool Flying, bool Diving, bool WalkOff = true)
 {
+    /// <summary>The final on-foot approach to a measured standing position uses the caller's exact radius.</summary>
+    public bool PreciseEnd { get; init; }
+
     /// <summary>Flying or under water now.</summary>
     public bool InAir => Flying || Diving;
 }

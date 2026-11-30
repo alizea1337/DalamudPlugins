@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using Provenance.Core.Logic.Gathering;
 using Provenance.Core.Logic.Nav.Air;
 using Provenance.Core.Logic.Nav.Links;
 using Provenance.Core.Logic.Nav.Move;
@@ -109,6 +110,87 @@ public class NavMoveTripTests
         Assert.Equal(TripPhase.Done, trip.Phase);
         Assert.True(Vector3.Distance(sim.At, new Vector3(0, 0, 30)) <= 1f, $"stopped at {sim.At}");
         Assert.False(sim.Orders[^1].Move);
+    }
+
+    [Fact]
+    public void The_outer_bank_trip_hands_off_even_when_ordinary_navigation_stops_short()
+    {
+        var bank = new Vector3(265f, -18.2f, 662.8f);
+        var start = bank - 4f * Vector3.UnitZ;
+        var sim = new Sim { At = start };
+        var range = AntEggLedge.HandoffRange;
+        var trip = Started(sim, Request(bank, range: MathF.Max(1, range - 1)) with { From = start }, Walk(start, bank));
+
+        sim.Run(trip, 4);
+
+        Assert.Equal(TripPhase.Done, trip.Phase);
+        Assert.InRange(Vector3.Distance(sim.At, bank), 0f, range);
+    }
+
+    [Theory]
+    [InlineData(0.55f, 0.0f, 0.0f)]
+    [InlineData(0.89f, 0.2f, 1.8f)]
+    public void The_final_bank_walk_reaches_interaction_distance_from_an_off_axis_heading(float away, float lateral, float facing)
+    {
+        var bank = new Vector3(265f, -18.2f, 662.8f);
+        var egg = new Vector2(263.7f, 659.7f);
+        var start = bank + new Vector3(lateral, 0, away);
+        var towardsEdge = Vector3.Normalize(bank - start);
+        var sim = new Sim { At = start, Facing = facing };
+        var request = Request(bank, range: AntEggLedge.WalkRange) with { From = start, MayMount = false, PreciseEnd = true };
+        var trip = Started(sim, request, Walk(start, bank));
+
+        for (var i = 0; i < 120 && !trip.Over; i++)
+        {
+            sim.Step(trip);
+            Assert.True(Vector3.Dot(sim.At - bank, towardsEdge) <= 0.11f, $"Walked past the bank at {sim.At}.");
+        }
+
+        Assert.Equal(TripPhase.Done, trip.Phase);
+        Assert.InRange(Vector3.Distance(sim.At, bank), 0f, 0.11f);
+        Assert.InRange(Vector2.Distance(new(sim.At.X, sim.At.Z), egg), 0f, 3.5f);
+        Assert.False(sim.Orders[^1].Move);
+    }
+
+    [Fact]
+    public void A_precise_bank_walk_stops_when_the_map_ends_short_and_keeps_to_the_path_when_blocked()
+    {
+        var bank = new Vector3(265f, -18.2f, 662.8f);
+        var start = bank - Vector3.UnitZ;
+        var request = Request(bank, range: AntEggLedge.WalkRange) with { From = start, MayMount = false, PreciseEnd = true };
+        var sim = new Sim { At = start, WallAtZ = start.Z };
+        var shortPath = Started(sim, request, Walk(start, bank - 0.4f * Vector3.UnitZ));
+        Assert.Equal(TripPhase.Failed, shortPath.Phase);
+
+        var blocked = Started(sim, request, Walk(start, bank));
+        for (var i = 0; i < 900 && !blocked.Over; i++)
+        {
+            sim.Step(blocked);
+            Assert.NotEqual(TripPhase.StepAside, blocked.Phase);
+        }
+
+        Assert.Equal(TripPhase.Failed, blocked.Phase);
+        Assert.Equal(start, sim.At);
+        Assert.Empty(sim.Presses);
+    }
+
+    [Fact]
+    public void Crossing_the_bank_between_frames_without_standing_at_it_releases_movement()
+    {
+        var bank = new Vector3(265f, -18.2f, 662.8f);
+        var start = bank + 0.20f * Vector3.UnitZ;
+        var sim = new Sim { At = start, Facing = MathF.PI };
+        var request = Request(bank, range: AntEggLedge.WalkRange) with { From = start, MayMount = false, PreciseEnd = true };
+        var trip = Started(sim, request, Walk(start, bank));
+        trip.Tick(sim.Sense());
+
+        sim.At = bank - 0.35f * Vector3.UnitZ;
+        sim.T += 0.2;
+        var after = trip.Tick(sim.Sense());
+
+        Assert.False(after.Move);
+        Assert.Equal(TripPhase.Failed, trip.Phase);
+        Assert.Equal(TripPress.None, after.Press);
     }
 
     [Fact]

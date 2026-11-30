@@ -185,8 +185,8 @@ public sealed partial class Trip
         finalArrive = Arrival(request.Range);
     }
 
-    /// <summary>Where the trip stops: somewhere between two thirds and nine tenths of the range from the goal, at least half a yalm in.</summary>
-    private float Arrival(float range) => MathF.Max(0.5f, range * (0.65f + 0.25f * (float)rng.NextDouble()));
+    /// <summary>Varies ordinary arrivals within the trip's range. A measured standing position uses its requested radius.</summary>
+    private float Arrival(float range) => request.PreciseEnd ? range : MathF.Max(0.5f, range * (0.65f + 0.25f * (float)rng.NextDouble()));
 
     public TripPhase Phase { get; private set; } = TripPhase.Planning;
 
@@ -236,7 +236,7 @@ public sealed partial class Trip
         if (Over) return;
         // A new way to a moving target can finish on the thread pool while we are mid-jump.
         // Start a fresh search from the landing rather than steering to its old ground path in the air.
-        if (LeavingLedge || awaitFeet || replanOnLanding && Phase == TripPhase.Replanning && !replanAsked)
+        if (LeavingLedge || awaitFeet || replanOnLanding && (FlyingToLanding || Phase == TripPhase.Replanning && !replanAsked))
         {
             replanOnLanding = true;
             return;
@@ -253,6 +253,11 @@ public sealed partial class Trip
         var swap = retargeting;
         retargeting = false;
         legs = plan.Legs;
+        if (request.PreciseEnd && !PathFollower.AtStandingPosition(WayEnd ?? request.From, request.To, request.Range))
+        {
+            Fail("The mapped walk ends short of the standing position.");
+            return;
+        }
         leg = 0;
         var length = 0f;
         foreach (var l in legs) length += l.Length;
@@ -500,6 +505,12 @@ public sealed partial class Trip
                 ReplanAfterMapChange(s.Time);
                 return TripOrder.Still();
             }
+            if (replanOnLanding)
+            {
+                Enter(TripPhase.Replanning, s.Time);
+                replanAsked = false;
+                return TripOrder.Still();
+            }
             if (Across(s.Position, spot) <= LandedNear && MathF.Abs(s.Position.Y - spot.Y) <= LandedLevel)
             {
                 NextLeg(s.Time);
@@ -547,6 +558,11 @@ public sealed partial class Trip
         var f = follower!;
         var cornerBefore = f.Next;
         f.Advance(before, s.Position);
+        if (f.OvershotStandingPosition)
+        {
+            Fail("Moved past the standing position.");
+            return TripOrder.Still();
+        }
         if (f.Arrived || AtTheGoal(f, s.Position) || OverTheSpot(f, s.Position))
         {
             var current = legs[leg];
@@ -592,6 +608,9 @@ public sealed partial class Trip
         var open = !f.Flying && openAhead != null && openAhead(s.Position, s.Position + Heading.Direction(wanted) * OpenAheadDistance);
         switch (guard.Check(s.Time, f.Remaining(s.Position), s.Position, order.Move ? order.Heading : null, open))
         {
+            case StuckVerdict.StepAside when PreciseFinalCorner(f):
+                Fail("Couldn't stand close enough at the end of the walk.");
+                return TripOrder.Still();
             case StuckVerdict.StepAside:
                 if (!f.Flying) observedRecovery = observed ? (s.Position, wanted) : null;
                 asideIssued = false;
@@ -627,6 +646,12 @@ public sealed partial class Trip
 
         var pitch = path.Flying ? Math.Clamp(Heading.Pitch(to), -SteepestPitch, SteepestPitch) : 0f;
         var (heading, steeredPitch) = steering.Step(wanted, pitch, dt);
+        if (PreciseFinalCorner(path))
+        {
+            // On a narrow ledge, line up before walking the last short segment. Steer directly to its mapped end.
+            var aligned = MathF.Abs(Heading.Wrap(heading - wanted)) <= MathF.PI / 36f;
+            return new TripOrder(aligned, aligned ? wanted : heading, 0, TripPress.None, false);
+        }
         // On a steep climb the pitch alone can look well aligned even when pointing away from the corner.
         var move = !path.Flying ||
             (MathF.Abs(Heading.Wrap(heading - wanted)) <= FlightFacing &&
@@ -701,8 +726,9 @@ public sealed partial class Trip
     {
         var current = legs[leg];
         var last = leg == legs.Count - 1;
-        var arrive = current.Kind == LegKind.Fly && current.Land ? LandArrive : last ? EndArrive : LegArrive;
-        follower = new PathFollower(current.Points, current.Kind == LegKind.Fly, arrive);
+        var precise = last && current.Kind == LegKind.Walk && request.PreciseEnd;
+        var arrive = precise ? request.Range : current.Kind == LegKind.Fly && current.Land ? LandArrive : last ? EndArrive : LegArrive;
+        follower = new PathFollower(current.Points, current.Kind == LegKind.Fly, arrive, preciseEnd: precise);
         steering = null;
         Enter(phase, s?.Time ?? now);
     }
@@ -713,12 +739,16 @@ public sealed partial class Trip
 
     private static float Across(Vector3 a, Vector3 b) => Vector2.Distance(new Vector2(a.X, a.Z), new Vector2(b.X, b.Z));
 
+    private bool PreciseFinalCorner(PathFollower f)
+        => request.PreciseEnd && !f.Flying && leg == legs.Count - 1 && f.Next == f.Points.Count - 1;
+
     /// <summary>On the last stretch of the last leg (not a flight that lands), within the trip's arrival range of the goal itself.</summary>
     private bool AtTheGoal(PathFollower f, Vector3 at)
     {
         if (leg != legs.Count - 1 || legs[leg] is { Kind: LegKind.Fly, Land: true } || f.Next != f.Points.Count - 1) return false;
         var goal = request.To;
         if (f.Flying) return Vector3.Distance(at, goal) <= finalArrive;
+        if (request.PreciseEnd) return PathFollower.AtStandingPosition(at, goal, finalArrive);
         return Vector2.Distance(new Vector2(at.X, at.Z), new Vector2(goal.X, goal.Z)) <= finalArrive
                && MathF.Abs(at.Y - goal.Y) <= MathF.Max(PathFollower.FloorRise, finalArrive);
     }

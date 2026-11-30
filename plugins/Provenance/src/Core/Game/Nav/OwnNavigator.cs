@@ -146,15 +146,15 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
 
     public bool MoveTo(Vector3 destination, bool fly, bool mayMount = true) => Go(destination, fly, MoveToRange, mayMount, announce: false);
 
-    public bool MoveCloseTo(Vector3 destination, bool fly, float range, bool mayMount = true)
-        => Go(destination, fly, MathF.Max(range, 0.5f), mayMount, announce: false);
+    public bool MoveCloseTo(Vector3 destination, bool fly, float range, bool mayMount = true, bool preciseEnd = false)
+        => Go(destination, fly, MathF.Max(range, preciseEnd ? 0.10f : 0.5f), mayMount, announce: false, preciseEnd: preciseEnd);
 
     /// <summary>
     /// A trip (the one going on carries on when it goes there already, or takes the new goal when it moved a little).
     /// False when it can't start now, with <see cref="Failure"/>.
     /// </summary>
     /// <param name="mayMount">It may mount up where the zone allows: false for a trip that carries something a mount would drop, or chases an enemy.</param>
-    public bool Go(Vector3 to, bool mayFly, float range, bool mayMount, bool announce)
+    public bool Go(Vector3 to, bool mayFly, float range, bool mayMount, bool announce, bool preciseEnd = false)
     {
         if (disposed) return false;
         if (Services.Objects.LocalPlayer is not { } me)
@@ -173,7 +173,7 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
         var request = new TripRequest(me.Position, to, range,
             MayFly: mayFly && (state.Flying || state.Diving || Travel.MayFlyHere()),
             MayMount: mayMount && (row?.Mount ?? false),
-            Mounted: state.Mounted, Flying: state.Flying, Diving: state.Diving);
+            Mounted: state.Mounted, Flying: state.Flying, Diving: state.Diving) { PreciseEnd = preciseEnd };
         // A cast refuses only a new trip: the one going on may be casting its own mount.
         var (result, plan) = driver.Go(request, zone, Now, Refusal(starting: !driver.Busy));
         switch (result)

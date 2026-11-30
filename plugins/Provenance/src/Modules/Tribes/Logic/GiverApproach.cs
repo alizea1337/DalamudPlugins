@@ -16,14 +16,16 @@ public static class GiverApproach
     private static readonly Vector3 Qhoterl = new(787f, -45.9f, -218.6f);
     private static readonly Vector3 TableApproach = new(788f, -45.8f, -214f);
 
+    internal static bool Reached(bool nearSpot, bool goingToLanding, GiverAction? action)
+        => nearSpot || !goingToLanding && action is GiverAction.Talk or GiverAction.Dismount;
+
     public static GiverAction Next(float? distance, bool flying, bool mounted, bool? inReach, bool atLanding = false)
     {
         if (flying) return GiverAction.Approach;
         var canTalk = distance <= 6f && (inReach ?? distance <= StepRules.TalkWithin);
-        if (atLanding && !canTalk) return GiverAction.WalkToGiver;
-        if (distance is not <= 6f) return GiverAction.Approach;
-        if (mounted) return GiverAction.Dismount;
-        return canTalk ? GiverAction.Talk : GiverAction.Approach;
+        if (mounted && (atLanding || canTalk)) return GiverAction.Dismount;
+        if (canTalk) return GiverAction.Talk;
+        return atLanding ? GiverAction.WalkToGiver : GiverAction.Approach;
     }
 
     public static Vector3? Landing(uint territory, uint giver, Vector3 position, IReadOnlyList<SavedLanding>? saved = null)
@@ -38,13 +40,13 @@ public static class GiverApproach
     /// <summary>A turn-in marker or a talk at the Qitari table, so other quest steps keep their own travel rules.</summary>
     public static uint ForStep(QuestScript quest, StepPlan step, uint territory)
     {
-        if (territory != 817 || (step.Target?.Position ?? step.Spot) is not { } at) return 0;
+        if (territory != 817) return 0;
         var id = step.Kind switch
         {
             StepKind.Talk when step.Target != null => step.Target.BaseId,
             StepKind.Go when step.Level != 0 && StepRules.TurnInSpot(quest)?.Level == step.Level => StepRules.TurnIn(quest),
             _ => 0u,
         };
-        return Landing(territory, id, at).HasValue ? id : 0;
+        return id == 1032643 ? id : 0;
     }
 }

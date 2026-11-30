@@ -554,7 +554,7 @@ internal sealed unsafe class Gatherer
             spot = open[0];
         }
         var stand = Catalog.Gather.StandFor(spot.Point, spot.At);
-        var range = AntEggLedge.IsNode(spot.Point, spot.At) ? AntEggLedge.WalkRange : 2.8f;
+        var range = AntEggLedge.IsNode(spot.Point, spot.At) ? AntEggLedge.HandoffRange : 2.8f;
         travel.GoTo($"the {Catalog.ItemName(current!.Value.ItemId)} node", node.TerritoryId, new Vector2(stand.X, stand.Z), range,
             VisibleStand, spot.ApproachHeight(stand));
         Go(Step.Travel);
@@ -634,6 +634,7 @@ internal sealed unsafe class Gatherer
     private static bool CanOpenHere(IGameObject node, Vector3 feet)
     {
         if (InReach(node.Position, feet)) return true;
+        if (!AntEggLedge.IsNode(node.BaseId, node.Position)) return false;
         var c = Services.Condition;
         return AntEggLedge.CanOpen(node.BaseId, node.Position, feet,
             !c[ConditionFlag.InFlight] && !c[ConditionFlag.Diving] && !c[ConditionFlag.Jumping] && !c[ConditionFlag.Jumping61],
@@ -688,9 +689,10 @@ internal sealed unsafe class Gatherer
         Status = "Walking up to the node";
         // A node set in a wall or on a ledge can open from its recorded stand alongside it.
         var stand = Catalog.Gather.StandFor(live.BaseId, live.Position);
-        var goal = Vnav.NearestPoint(stand, 3f, 4f) ?? stand;
-        var range = AntEggLedge.IsNode(live.BaseId, live.Position) ? AntEggLedge.WalkRange : 0.8f;
-        if (!Vnav.MoveCloseTo(goal, false, range, mayMount: false)) Vnav.MoveTo(goal, false, mayMount: false);
+        var bank = AntEggLedge.IsNode(live.BaseId, live.Position);
+        var goal = bank ? stand : Vnav.NearestPoint(stand, 3f, 4f) ?? stand;
+        var range = bank ? AntEggLedge.WalkRange : 0.8f;
+        if (!Vnav.MoveCloseTo(goal, false, range, mayMount: false, preciseEnd: bank) && !bank) Vnav.MoveTo(goal, false, mayMount: false);
         walkUntil = DateTime.UtcNow.AddSeconds(10);
         Wait(0.5);
     }
@@ -786,7 +788,7 @@ internal sealed unsafe class Gatherer
         // An unopened quest spawn can be known even when it is still outside the object table.
         skipNodes[live.GameObjectId] = DateTime.UtcNow + GiveUpFor;
         if (LiveNode() is { } other && Vector3.Distance(other.Position, live.Position) < InView
-            || area != null && spotSearch.Remaining(BasePositions(current!.Value.ItemId, node!.BaseId), live.Position).Any(s => s.Point != 0))
+            || area != null && BasePositions(current!.Value.ItemId, node!.BaseId).Any(s => s.Point != 0 && !spotSearch.Visited(s)))
         {
             log($"{why} Trying another {Catalog.ItemName(current!.Value.ItemId)} node.", false);
             mustLand = false;

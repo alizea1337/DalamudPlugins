@@ -113,7 +113,7 @@ internal interface INavigator
     bool Landing { get; }
     /// <param name="mayMount">It may mount up on its own (Provenance's navigation only; vnavmesh never mounts).</param>
     bool MoveTo(Vector3 destination, bool fly, bool mayMount = true);
-    bool MoveCloseTo(Vector3 destination, bool fly, float range, bool mayMount = true);
+    bool MoveCloseTo(Vector3 destination, bool fly, float range, bool mayMount = true, bool preciseEnd = false);
     Vector3? FlagPoint { get; }
     Vector3? NearestPoint(Vector3 near, float halfXz, float halfY);
     void Stop();
@@ -144,7 +144,7 @@ internal sealed class Vnavmesh : INavigator
 
     public Vector3? FlagPoint => Ipc.Func<Vector3?>("vnavmesh.Query.Mesh.FlagToPoint");
 
-    public bool MoveCloseTo(Vector3 destination, bool fly, float range, bool mayMount = true)
+    public bool MoveCloseTo(Vector3 destination, bool fly, float range, bool mayMount = true, bool preciseEnd = false)
         => Ipc.Func<Vector3, bool, float, bool>("vnavmesh.SimpleMove.PathfindAndMoveCloseTo", destination, fly, range, false);
 
     public Vector3? NearestPoint(Vector3 near, float halfXz, float halfY)
@@ -231,7 +231,8 @@ internal static class Vnav
     public static Vector3? FlagPoint => Current.FlagPoint;
 
     /// <summary>Walks until within <paramref name="range"/> of the destination.</summary>
-    public static bool MoveCloseTo(Vector3 destination, bool fly, float range, bool mayMount = true) => Current.MoveCloseTo(destination, fly, range, mayMount);
+    public static bool MoveCloseTo(Vector3 destination, bool fly, float range, bool mayMount = true, bool preciseEnd = false)
+        => Current.MoveCloseTo(destination, fly, range, mayMount, preciseEnd);
 
     /// <summary>Closest point on the walkable mesh to a spot (height guessed from where the player stands).</summary>
     public static Vector3? NearestPoint(Vector3 near, float halfXz, float halfY) => Current.NearestPoint(near, halfXz, halfY);

@@ -26,7 +26,7 @@ namespace Provenance.Modules.Tribes.Run;
 /// </remarks>
 internal sealed class QuestTravel
 {
-    public enum State { Idle, Travelling, ToPortal, AtPortal, Arrived, Failed }
+    public enum State { Idle, Travelling, ToPortal, AtPortal, Dismounting, Arrived, Failed }
 
     /// <summary>Legs in one trip at most (a portal, the walk on, another portal ...).</summary>
     private const int MaxLegs = 6;
@@ -46,6 +46,7 @@ internal sealed class QuestTravel
     private uint giver;
     private Vector3? giverLanding;
     private Vector3 giverAt;
+    private DateTime nextGiverCheck;
     private bool triedCloser;
     private PortalLeg? leg;
     private int legs;
@@ -100,11 +101,12 @@ internal sealed class QuestTravel
         exact = exactPosition;
         this.giver = giver;
         giverLanding = null;
+        nextGiverCheck = default;
         if (VisitingGiver)
         {
             var actor = GiverNpc(territory, giver);
             giverAt = actor?.Position ?? target;
-            if (ActionAtGiver(actor, atLanding: true) is GiverAction.WalkToGiver or GiverAction.Approach)
+            if (ActionAtGiver(actor) == GiverAction.Approach)
                 giverLanding = GiverApproach.Landing(territory, giver, giverAt, Travel.Landings?.Invoke());
         }
         triedCloser = false;
@@ -135,9 +137,19 @@ internal sealed class QuestTravel
         switch (Current)
         {
             case State.Travelling:
+                // A phased giver may first appear after the flight has started.
+                if (giverLanding.HasValue && DateTime.UtcNow >= nextGiverCheck)
+                {
+                    nextGiverCheck = DateTime.UtcNow.AddSeconds(0.5);
+                    if (FollowMovedGiver()) return;
+                }
                 travel.Tick();
                 Status = travel.Status;
-                if (travel.Current == Travel.State.Failed) { Fail(travel.Failure ?? "the trip failed"); return; }
+                if (travel.Current == Travel.State.Failed)
+                {
+                    if (!FollowMovedGiver()) Fail(travel.Failure ?? "the trip failed");
+                    return;
+                }
                 if (travel.Current == Travel.State.Arrived) Plan(afterTrip: true);
                 return;
 
@@ -156,7 +168,37 @@ internal sealed class QuestTravel
             case State.AtPortal:
                 TickPortal();
                 return;
+
+            case State.Dismounting:
+                TickGiverDismount();
+                return;
         }
+    }
+
+    private bool GiverMoved(IGameObject actor) => Vector3.DistanceSquared(giverAt, actor.Position) > 1f;
+
+    private bool FollowMovedGiver()
+    {
+        if (!giverLanding.HasValue || Travel.OwnTripLanding || Vnav.Failure?.ByPlayer == true
+            || GiverNpc(territory, giver) is not { } actor || !GiverMoved(actor)) return false;
+        travel.Cancel();
+        giverLanding = null;
+        Plan();
+        return true;
+    }
+
+    private void TickGiverDismount()
+    {
+        var now = DateTime.UtcNow;
+        var c = Services.Condition;
+        var settled = Services.ClientState.TerritoryType == territory && Services.Objects.LocalPlayer != null && !FlyingToGiver
+            && !c[ConditionFlag.BetweenAreas] && !c[ConditionFlag.BetweenAreas51] && !c[ConditionFlag.MountOrOrnamentTransition]
+            && !c[ConditionFlag.Jumping] && !c[ConditionFlag.Jumping61] && !Scene.Busy;
+        if (settled && !c[ConditionFlag.Mounted]) { Plan(); return; }
+        if (now >= deadline) { Fail($"couldn't dismount to reach {what}."); return; }
+        if (!settled || now < nextTry) return;
+        nextTry = now.AddSeconds(2);
+        QuestSteps.GetOff();
     }
 
     /// <summary>The next leg from where the character is: done, a portal first, or an ordinary trip.</summary>
@@ -168,11 +210,11 @@ internal sealed class QuestTravel
         if (me == null) { Fail("no character"); return; }
         var actor = VisitingGiver ? GiverNpc(territory, giver) : null;
         // A phased or moved NPC has its own live position; the landing next to its old position no longer applies.
-        if (giverLanding.HasValue && actor != null && Vector3.DistanceSquared(giverAt, actor.Position) > 1f)
+        if (giverLanding.HasValue && actor != null && GiverMoved(actor))
             giverLanding = null;
         var seen = giverLanding ?? actor?.Position ?? exact?.Invoke();
         var spot = seen ?? target;
-        var reach = giverLanding.HasValue ? 1f : within;
+        var reach = giverLanding.HasValue ? 1f : VisitingGiver ? Math.Min(within, StepRules.TalkWithin) : within;
         // Up on a ledge or down below the real target isn't there (the game won't talk that far up or down). In the air
         // beside it isn't either: getting off there would drop the character beside it, so the trip comes down first.
         // A spot whose height is known, not in view, is there only within Travel's reach of that height (at the foot
@@ -182,9 +224,18 @@ internal sealed class QuestTravel
         var level = KeepMount || (seen != null ? Math.Abs(me.Value.Y - spot.Y) <= 3f
             : afterTrip || !heightKnown || Math.Abs(me.Value.Y - Travel.FloorNear(spot).Y) <= Math.Max(Travel.SpotRise, reach));
         var inAirBeside = !afterTrip && seen != null && !KeepMount && Services.Condition[ConditionFlag.InFlight] && !Landing.RightAboveIt(me.Value, spot);
-        if (here == territory && Flat(me.Value, spot) <= reach + 0.5f && level && !inAirBeside)
+        var nearSpot = Flat(me.Value, spot) <= reach + 0.5f && level && !inAirBeside;
+        GiverAction? action = VisitingGiver ? ActionAtGiver(actor, giverLanding.HasValue) : null;
+        if (here == territory && GiverApproach.Reached(nearSpot, giverLanding.HasValue, action))
         {
-            var action = VisitingGiver ? ActionAtGiver(actor, giverLanding.HasValue) : GiverAction.Talk;
+            if (action == GiverAction.Dismount)
+            {
+                Current = State.Dismounting;
+                Status = "Dismounting to reach " + what;
+                nextTry = default;
+                deadline = DateTime.UtcNow.AddSeconds(8);
+                return;
+            }
             if (action == GiverAction.WalkToGiver)
             {
                 giverLanding = null;
@@ -194,7 +245,7 @@ internal sealed class QuestTravel
                 Plan();
                 return;
             }
-            if (action is GiverAction.Talk or GiverAction.Dismount || actor == null && !giverLanding.HasValue && !FlyingToGiver)
+            if (action is null or GiverAction.Talk || actor == null && !giverLanding.HasValue && !FlyingToGiver && !Services.Condition[ConditionFlag.Mounted])
             {
                 Current = State.Arrived;
                 Status = "Arrived at " + what;
