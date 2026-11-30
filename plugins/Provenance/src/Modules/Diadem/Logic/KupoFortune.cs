@@ -15,10 +15,17 @@ public sealed record RestorationSupply(uint RecipeId, uint ItemId, string Name, 
 }
 
 public readonly record struct KupoItem(uint Container, int Slot, int Rating);
+public enum KupoSupplyStep { Craft, Offer, Redeem, Changed }
 
 public static class KupoFortune
 {
     public const int CardLimit = 10, StampsPerCard = 5;
+
+    public static KupoSupplyStep NextSupply(int startingCards, int cards, bool hasCraft, bool voucherAward)
+        => cards < startingCards || cards > startingCards + 1 ? KupoSupplyStep.Changed :
+            voucherAward || cards > startingCards ? KupoSupplyStep.Redeem : hasCraft ? KupoSupplyStep.Offer : KupoSupplyStep.Craft;
+
+    public static bool PartialStamp(int? before, int? after) => before is >= 0 and < StampsPerCard - 1 && after == before + 1;
 
     public static KupoItem? NewCraft(IReadOnlyCollection<KupoItem> before, IReadOnlyCollection<KupoItem> after, int minimum)
     {

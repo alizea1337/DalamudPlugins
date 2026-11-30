@@ -4,12 +4,15 @@ using Provenance.Core.Logic.Nav.Links;
 namespace Provenance.Modules.Diadem.Logic;
 
 /// <summary>Flotpassant exchanges each inspected resource for one approved resource, in complete sets.</summary>
-internal sealed class InspectionReceipt(int raw, int approved, int batch, DateTime sent)
+internal sealed class InspectionReceipt(int raw, int approved, int submitted, DateTime sent)
 {
+    public static int Quantity(int held, int allowance, int perSet)
+        => perSet > 0 ? Math.Max(0, Math.Min(held, allowance)) / perSet * perSet : 0;
+
     public int Received(int rawNow, int approvedNow, DateTime now)
     {
         var spent = raw - rawNow;
-        if (batch > 0 && spent >= batch && spent % batch == 0 && approvedNow - approved == spent) return spent;
+        if (submitted > 0 && spent == submitted && approvedNow - approved == submitted) return submitted;
         return now - sent >= TimeSpan.FromSeconds(12) ? -1 : 0;
     }
 

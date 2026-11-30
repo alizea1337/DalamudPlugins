@@ -21,6 +21,7 @@ public sealed class DiademSettings
     public uint GatherItem { get; set; }
     public int GatherCount { get; set; } = 50;
     public bool InspectAfterGathering { get; set; } = true;
+    public bool UseAuger { get; set; }
     public FortuneStamp Stamp { get; set; }
     public uint FortuneRecipe { get; set; }
     public List<RestorationWish> Shopping { get; set; } = [];

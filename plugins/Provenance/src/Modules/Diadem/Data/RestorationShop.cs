@@ -4,6 +4,9 @@ using System.Numerics;
 using Lumina.Excel;
 using Lumina.Excel.Sheets;
 using Provenance.Core.Data;
+using Provenance.Core.Game;
+using Provenance.Core.Logic.Catalog;
+using FFXIVClientStructs.FFXIV.Client.Game;
 
 namespace Provenance.Modules.Diadem.Data;
 
@@ -19,7 +22,7 @@ internal sealed class RestorationShop
 
     private RestorationShop(IReadOnlyList<RestorationWare> wares) => Wares = wares;
 
-    public static RestorationShop Read()
+    public static RestorationShop Read(GameCatalog catalog)
     {
         var stock = new List<RestorationWare>();
         var pages = Services.Data.GetExcelSheet<SpecialShop>();
@@ -39,8 +42,14 @@ internal sealed class RestorationShop
                 if (costs.Length != 1 || costs[0].ItemCost.RowId != Scrip || goods.Length != 1) continue;
                 var item = goods[0].Item.Value;
                 var offer = new ExchangeOffer(item.RowId, Enie, npc, Firmament, new Vector2(37.71037f, 140.1359f),
-                    Scrip, scrip, (int)costs[0].CurrencyCost, shopId, 0, 0, 0, [label], Units: goods[0].ReceiveCount);
+                    Scrip, scrip, (int)costs[0].CurrencyCost, shopId, 0, 0, 0, [label], Units: goods[0].ReceiveCount)
+                {
+                    ExactMenu = true,
+                    DestinationOpen = () => Services.ClientState.TerritoryType == Firmament ||
+                        (QuestManager.IsQuestComplete(69208) && Teleporter.CanReach(418)), // Towards the Firmament, via Foundation
+                };
                 stock.Add(new(item.Name.ExtractText(), item.Icon, offer));
+                catalog.AddExchange(offer, Place.Diadem);
             }
         }
         return new(stock.OrderBy(w => w.Name).ToArray());

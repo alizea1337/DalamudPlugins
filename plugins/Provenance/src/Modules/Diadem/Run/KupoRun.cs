@@ -21,7 +21,7 @@ internal sealed class KupoRun(CoreContext core)
     private readonly Travel travel = new();
     private Step step;
     private uint npc;
-    private int? chest, expectedCards;
+    private int? chest, expectedCards, beforeStamps;
     private (int Stage, int Selected)? reveal;
     private int beforeScrips, startingCards, handIns, prizes;
     private RestorationSupply? supply;
@@ -50,7 +50,7 @@ internal sealed class KupoRun(CoreContext core)
         if (DiademWindows.AnyDialogue || KupoWindow.Supply || KupoWindow.Request || KupoWindow.Picker || KupoWindow.Card)
         { Fail("Close the current dialogue, supply or prize window before starting."); return; }
         originals = []; made = null; expectedCards = null; reveal = null;
-        handIns = prizes = 0;
+        handIns = prizes = 0; startingCards = -1;
         earned = clearingCap = voucherMessage = prizeMessage = confirmation = false;
         play = Questions.Raw(KupoWindow.LotteryText, 1, 18);
         replay = Questions.Raw(KupoWindow.LotteryText, 1, 22);
@@ -64,7 +64,7 @@ internal sealed class KupoRun(CoreContext core)
 
     private void OnLog(ILogMessage entry)
     {
-        if (step == Step.Receipt && entry.LogMessageId == 3985) voucherMessage = true;
+        if ((step == Step.Receipt || handIns > 0) && entry.LogMessageId == 3985) voucherMessage = true;
         if (step is Step.Reveal or Step.Prize && entry.LogMessageId == 3988) prizeMessage = true;
     }
 
@@ -168,9 +168,13 @@ internal sealed class KupoRun(CoreContext core)
     {
         if (KupoWindow.Vouchers() is not { } cards || supply == null) return;
         if (!supply.Eligible(GameState.JobLevel(supply.JobId))) { Fail("Your current level no longer earns a stamp for this supply."); return; }
-        if (made.HasValue) { Set(Step.Offer, $"Finding {supply.Name} in Potkin's supply list"); return; }
-        if (handIns == 0) startingCards = cards;
-        else if (cards == startingCards + 1) { earned = true; expectedCards = cards; }
+        if (startingCards < 0) startingCards = cards;
+        switch (KupoFortune.NextSupply(startingCards, cards, made.HasValue, voucherMessage))
+        {
+            case KupoSupplyStep.Redeem: earned = true; expectedCards = startingCards + 1; break;
+            case KupoSupplyStep.Changed: Fail("The voucher balance changed unexpectedly. Check it with Potkin."); return;
+            case KupoSupplyStep.Offer: Set(Step.Offer, $"Finding {supply.Name} in Potkin's supply list"); return;
+        }
         if (cards >= KupoFortune.CardLimit && !earned)
         {
             if (chest == null) { Interact.Close("HWDSupply"); Finish("You hold ten kupo vouchers. Redeem one before earning more stamps."); return; }
@@ -192,6 +196,7 @@ internal sealed class KupoRun(CoreContext core)
         if (KupoWindow.Supply || KupoWindow.Request || KupoWindow.Picker || Scene.Busy) return;
         if (Interact.SkipTalk()) return;
         if (DiademWindows.AnyDialogue) return;
+        if (voucherMessage) { earned = true; expectedCards = startingCards + 1; }
         if (earned || clearingCap)
         {
             if (chest == null) Finish($"Earned one kupo voucher from {handIns} deliveries.");
@@ -231,10 +236,14 @@ internal sealed class KupoRun(CoreContext core)
     private void HandIn()
     {
         if (!ValidItem() || Scene.Busy || KupoWindow.Picker || !KupoWindow.ExactRequest(supply!.ItemId, made!.Value.Rating)) return;
+        if (KupoWindow.Vouchers() is not { } cards) return;
+        if (KupoFortune.NextSupply(startingCards, cards, true, voucherMessage) != KupoSupplyStep.Offer)
+        { Fail("A kupo voucher was awarded before the hand-in. The new collectable is still in your bags."); return; }
         beforeScrips = Scrips;
         if (!supply.Fits(beforeScrips, made.Value.Rating)) { Fail("Spend some skybuilders' scrips before handing this item to Potkin."); return; }
         if (!ItemRequest.CanHandOver) return;
-        confirmation = voucherMessage = false;
+        beforeStamps = KupoWindow.Stamps();
+        confirmation = false;
         // Arm the receipt before the click in case the game emits a synchronous log message.
         Set(Step.Receipt, "Checking Potkin's hand-in and scrip reward", 30);
         if (!ItemRequest.HandOver()) Set(Step.HandIn, "Waiting for Potkin's hand-over button");
@@ -251,7 +260,8 @@ internal sealed class KupoRun(CoreContext core)
             KupoWindow.Copies(supply.ItemId) is not { } copies || !KupoFortune.Received(originals, copies, beforeScrips, Scrips, supply.Reward(item.Rating)) ||
             KupoWindow.Vouchers() is not { } cards) return;
         if (cards < startingCards || cards > startingCards + 1) { Fail("The voucher balance changed unexpectedly. Check it with Potkin."); return; }
-        if (cards == startingCards && !voucherMessage && handIns + 1 >= KupoFortune.StampsPerCard) return;
+        if (cards == startingCards && !voucherMessage &&
+            (handIns + 1 >= KupoFortune.StampsPerCard || !KupoFortune.PartialStamp(beforeStamps, KupoWindow.Stamps()))) return;
         handIns++;
         made = null;
         earned = voucherMessage || cards == startingCards + 1;
@@ -297,7 +307,7 @@ internal sealed class KupoRun(CoreContext core)
         if (Interact.SkipTalk()) return;
         if (DiademWindows.AnyDialogue) return;
         if (!closed) { closed = true; next = DateTime.UtcNow.AddSeconds(1); return; }
-        if (clearingCap) { clearingCap = false; expectedCards = null; Set(Step.Equip, "Preparing to earn one more voucher"); return; }
+        if (clearingCap) { clearingCap = false; expectedCards = null; startingCards = -1; Set(Step.Equip, "Preparing to earn one more voucher"); return; }
         Finish(earned ? $"Earned one kupo voucher and received {prizes} prizes." : $"Received {prizes} Kupo of Fortune prizes.");
     }
 

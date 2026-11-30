@@ -93,7 +93,7 @@ internal sealed class OceanPage(CoreContext core, OceanRun run) : Page(core), IC
             var when = sailing.Opens <= now ? $"Registration open until {sailing.Opens.AddMinutes(15).ToLocalTime():HH:mm}"
                 : $"Registration opens {sailing.Opens.ToLocalTime():ddd HH:mm}";
             Ui.Text(when, Palette.Text);
-            Ui.Wrapped(string.Join(" → ", route.Stops.Select(stop => stop.Name)), Palette.TextMuted);
+            Ui.Wrapped(string.Join(" · ", route.Stops.Select(stop => stop.Name)), Palette.TextMuted);
         }
         Ui.EndCard();
         if (Ui.LinkButton(showAchievements ? "Hide voyage achievements" : "Show voyage achievements", Palette.Accent, FontAwesomeIcon.Trophy))

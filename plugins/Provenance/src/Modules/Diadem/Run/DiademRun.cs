@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Linq;
 using Dalamud.Game.ClientState.Conditions;
 using Provenance.Core;
@@ -30,7 +29,7 @@ internal sealed class DiademRun : IActivity
     private FortuneStamp stamp;
     private uint recipe, selectedItem;
     private DiademTarget? target;
-    private int quantity, goalCount, beforeInspection;
+    private int quantity, goalCount, beforeInspection, rawAtStart, inspectLimit;
     private bool gathered, inspect, stoppingFortune;
     private ulong character;
     private DateTime started, loadingBy, equipBy, nextEquip, stopBy;
@@ -88,6 +87,9 @@ internal sealed class DiademRun : IActivity
         target = DiademGatherer.Targets(catalog).FirstOrDefault(t => t.ItemId == selectedItem);
         if (goal == DiademGoal.Gather && target == null) return "Choose an item to gather first.";
         if (goal == DiademGoal.Gather && target != null && !CanEquip(target)) return "The selected item needs a higher level or a saved gathering gearset.";
+        if (goal == DiademGoal.Gather && target != null && !HasBait(target))
+            return $"Bring {catalog.ItemName(target.Bait)} before setting off for {target.Name}.";
+        rawAtStart = target == null ? 0 : GameState.BagCount(target.ItemId, false);
         if (Stock.FreeSlots() <= core.Config.Security.MinFreeSlots && goal != DiademGoal.Shopping)
             return "Your bags have reached the free-slot limit in Settings.";
         character = Services.PlayerState.ContentId;
@@ -129,7 +131,7 @@ internal sealed class DiademRun : IActivity
         if (step == Step.Stopping) { WindDown(); return; }
         var minutes = core.Config.Security.MaxRunMinutes;
         if (minutes > 0 && now - started >= TimeSpan.FromMinutes(minutes)) { Stop("The expedition reached your run time limit."); return; }
-        if (InOtherDuty || Services.Objects.LocalPlayer.IsDead) { Stop("Your character can no longer continue this expedition.", true, true); return; }
+        if ((InOtherDuty && !access.Entering) || Services.Objects.LocalPlayer.IsDead) { Stop("Your character can no longer continue this expedition.", true, true); return; }
         switch (step)
         {
             case Step.Choose: Choose(); break;
@@ -203,8 +205,8 @@ internal sealed class DiademRun : IActivity
                 buyer.Begin(ware, batch.Items);
                 return;
             }
-            if (target == null || !CanEquip(target) || DiademInspection.ScripsFor(target.ItemId) <= 0)
-                target = DiademGatherer.Targets(catalog).Where(t => t.Weather == 0 && CanEquip(t) &&
+            if (target == null || !CanEquip(target) || !HasBait(target) && !DiademInspection.HasBatch(target.ItemId) || DiademInspection.ScripsFor(target.ItemId) <= 0)
+                target = DiademGatherer.Targets(catalog).Where(t => t.Weather == 0 && CanEquip(t) && (HasBait(t) || DiademInspection.HasBatch(t.ItemId)) &&
                         DiademInspection.BatchFor(t.ItemId) > 0 && DiademInspection.ScripsFor(t.ItemId) > 0)
                     .OrderBy(t => t.Job == GameState.CurrentJob ? 0 : 1)
                     .ThenByDescending(t => (double)DiademInspection.ScripsFor(t.ItemId) / DiademInspection.BatchFor(t.ItemId))
@@ -213,18 +215,25 @@ internal sealed class DiademRun : IActivity
             var units = DiademInspection.BatchFor(target.ItemId);
             var paid = DiademInspection.ScripsFor(target.ItemId);
             if (units <= 0 || paid <= 0) { Stop("The inspection reward could not be read.", true); return; }
+            var shortfall = Math.Max(1L, (long)ware.Offer.Cost * ((wish.Count + (long)ware.Offer.Units - 1) / ware.Offer.Units) - Scrips);
+            // Return regularly, preserving stock beyond this purchase and the scrip cap.
+            var sets = Math.Min((shortfall + paid - 1) / paid, Math.Min(Math.Max(1, 100 / units), Math.Max(0, 10_000 - Scrips) / paid));
+            inspectLimit = (int)sets * units;
+            if (inspectLimit == 0) { Stop("Spend some Skybuilders’ Scrips before gathering for this purchase.", true); return; }
             if (DiademInspection.HasBatch(target.ItemId)) { Inspect(); return; }
             if (gathered) { Stop("Gathering did not produce an inspectable batch.", true); return; }
-            var shortfall = Math.Max(1L, (long)ware.Offer.Cost * ((wish.Count + (long)ware.Offer.Units - 1) / ware.Offer.Units) - Scrips);
-            // Return regularly to inspect, spend and make room. A single batch is always possible.
-            quantity = Math.Max(1, (int)Math.Min(Math.Max(100, units), ((shortfall + paid - 1) / paid) * units)
+            quantity = Math.Max(1, inspectLimit
                 - Math.Min(units - 1, GameState.BagCount(target.ItemId)));
         }
         else
         {
             if (gathered)
             {
-                if (inspect && target != null && DiademInspection.HasBatch(target.ItemId)) { Inspect(); return; }
+                if (inspect && target != null)
+                {
+                    inspectLimit = InspectionReceipt.Quantity(GameState.BagCount(target.ItemId, false) - rawAtStart, goalCount, DiademInspection.BatchFor(target.ItemId));
+                    if (inspectLimit > 0) { Inspect(); return; }
+                }
                 Stop(inspect ? "Gathering complete. No full inspection batch is left." : "Gathering complete.");
                 return;
             }
@@ -238,6 +247,8 @@ internal sealed class DiademRun : IActivity
 
     private static bool CanEquip(DiademTarget t) => PlanService.JobLevel(t.Job) >= t.Level &&
         (GameState.CurrentJob == t.Job || GameState.BestGearset(t.Job) >= 0);
+
+    private static bool HasBait(DiademTarget target) => target.Bait == 0 || GameState.BagCount(target.Bait) > 0;
 
     private void Equip()
     {
@@ -269,7 +280,7 @@ internal sealed class DiademRun : IActivity
         if (DiademAccess.Inside) { Leave(); return; }
         beforeInspection = Scrips;
         Move(Step.Inspect, "Going to Flotpassant for inspection");
-        inspection.Start(new HashSet<uint> { target!.ItemId });
+        inspection.Start(target!.ItemId, inspectLimit);
     }
 
     private void Leave()
@@ -285,7 +296,7 @@ internal sealed class DiademRun : IActivity
     {
         if (!Active) return;
         if (step == Step.Stopping && !now) return;
-        if (step is Step.Enter or Step.Leave) access.Stop();
+        if (step is Step.Enter or Step.Leave && access.Stop() is { } reminder) reason += " " + reminder;
         if (step == Step.Inspect) inspection.Stop();
         if (step == Step.Shop) buyer.Stop();
         if (step is Step.Gather or Step.Fortune or Step.Stopping)

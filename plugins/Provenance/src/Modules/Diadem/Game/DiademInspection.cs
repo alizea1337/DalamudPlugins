@@ -25,7 +25,8 @@ internal sealed unsafe class DiademInspection
     private static readonly InventoryType[] Bags = [InventoryType.Inventory1, InventoryType.Inventory2, InventoryType.Inventory3, InventoryType.Inventory4];
     private enum Step { Idle, Travel, Talk, Prepare, Stage, Confirm, Receipt, Done, Failed }
     private readonly Travel travel = new();
-    private uint[] selected = [];
+    private uint selected;
+    private int allowance;
     private Step step;
     private DateTime deadline, next;
     private bool spoke, viaContext;
@@ -64,15 +65,16 @@ internal sealed unsafe class DiademInspection
         return result;
     }
 
-    public void Start(IReadOnlySet<uint> eligibleItemIds)
+    public void Start(uint rawItem, int maximum)
     {
         Stop();
         Failure = null;
         Approved = 0;
         spoke = false;
         windowId = 0;
-        selected = eligibleItemIds.Where(HasBatch).Order().ToArray();
-        if (selected.Length == 0) { Finish(); return; }
+        selected = rawItem;
+        allowance = InspectionReceipt.Quantity(GameState.BagCount(rawItem, false), maximum, BatchFor(rawItem));
+        if (allowance == 0) { Finish(); return; }
         if (!DiademWindows.Ready || DiademWindows.InDuty || Interact.IsOpen(Window))
         { Fail("Return to the Firmament and close any open inspection before starting."); return; }
         deadline = DateTime.UtcNow.AddMinutes(7);
@@ -109,7 +111,7 @@ internal sealed unsafe class DiademInspection
             if (received == 0) return;
             Approved += received;
             receipt = null;
-            if (!selected.Any(HasBatch)) { Finish(); return; }
+            if (Approved >= allowance || !HasBatch(selected)) { Finish(); return; }
             Move(Step.Prepare, "Selecting the next resource", 25);
         }
         if (window == null || window->Id != windowId) return;
@@ -145,8 +147,8 @@ internal sealed unsafe class DiademInspection
 
     private void Prepare(AtkUnitBase* window)
     {
-        var id = selected.FirstOrDefault(HasBatch);
-        if (id == 0) { Finish(); return; }
+        var id = selected;
+        if (!HasBatch(id) || Approved >= allowance) { Finish(); return; }
         item = Materials.Value[id];
         if (ActiveTab(window) != item.Tab)
         {
@@ -157,7 +159,8 @@ internal sealed unsafe class DiademInspection
         }
         tabAttempt = 0;
         if (ReadRows(window, item) != 0) { Fail("Clear the staged resources before starting this inspection."); return; }
-        viaContext = Materials.Value.Values.Any(m => m.Tab == item.Tab && m.Raw != id && HasBatch(m.Raw));
+        viaContext = InspectionReceipt.Quantity(GameState.BagCount(id, false), int.MaxValue, item.Batch) > allowance - Approved ||
+            Materials.Value.Values.Any(m => m.Tab == item.Tab && m.Raw != id && HasBatch(m.Raw));
         if (!viaContext)
         {
             if (DiademWindows.Click(window, 8, 13462)) Move(Step.Confirm, $"Checking {item.RawName}", 20);
@@ -227,7 +230,9 @@ internal sealed unsafe class DiademInspection
                 numeric->NumericInput == null || !Interact.ButtonReady(numeric->OkButton)) return;
             var maximum = numeric->AtkValues[3].UInt;
             if (maximum == 0 || maximum > GameState.BagCount(material.Raw, false)) return;
-            numeric->NumericInput->SetValue((int)maximum);
+            var amount = InspectionReceipt.Quantity((int)maximum, allowance - Approved, material.Batch);
+            if (amount == 0) { Fail("This stack cannot supply another complete inspection set."); return; }
+            numeric->NumericInput->SetValue(amount);
             numeric->OkButton->ClickAddonButton((AtkUnitBase*)numeric);
             return;
         }
@@ -235,13 +240,13 @@ internal sealed unsafe class DiademInspection
         if (qty < 0) { Fail("The staged items differ from the selected resource. Review the inspection."); return; }
         if (qty == 0 || qty % material.Batch != 0) return;
         var raw = GameState.BagCount(material.Raw, false);
-        if (qty > raw) return;
+        if (qty > raw || qty > allowance - Approved) { Fail("The staged quantity exceeds the selected inspection amount."); return; }
         // Without positive stack selection, repeat the eligibility check immediately before the exchange.
         if (!viaContext && Materials.Value.Values.Any(m => m.Tab == material.Tab && m.Raw != material.Raw && HasBatch(m.Raw)))
         { Fail("The contents of your bags changed before inspection."); return; }
         if (GameState.CurrencyCount(Scrip) + (long)(qty / material.Batch) * material.Scrips > 10_000)
         { Fail("Spend some skybuilders’ scrips before inspecting this batch."); return; }
-        var before = new InspectionReceipt(raw, GameState.BagCount(material.Approved, false), material.Batch, now);
+        var before = new InspectionReceipt(raw, GameState.BagCount(material.Approved, false), qty, now);
         if (!DiademWindows.Click(window, 10, 13463)) return;
         receipt = before;
         Move(Step.Receipt, "Checking the approved resources in your bags", 20);

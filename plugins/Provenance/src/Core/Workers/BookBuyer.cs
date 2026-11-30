@@ -8,6 +8,7 @@ using ECommons.UIHelpers.AddonMasterImplementations;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
+using Provenance.Core.Logic.Nav.Links;
 using Provenance.Core.Logic.Run;
 
 namespace Provenance.Core.Workers;
@@ -189,7 +190,7 @@ internal sealed unsafe class BookBuyer
         if (menu == null) { step = Step.Talk; Wait(0.3); return; }
         if (ExactMenu || Current.Offer.ExactMenu)
         {
-            var matches = menu.Where(m => Current.Offer.MenuLabels.Contains(m.Text.Trim(), StringComparer.Ordinal)).ToArray();
+            var matches = menu.Where(m => Current.Offer.MenuLabels.Any(label => MenuText.Same(m.Text, label))).ToArray();
             if (matches.Length != 1) { Fail($"The expected exchange is unavailable at {Current.Offer.NpcName}."); return; }
             matches[0].Select();
             Wait(0.6);

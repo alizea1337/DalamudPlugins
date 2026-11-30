@@ -30,11 +30,17 @@ internal sealed unsafe class DiademAccess
     private Step step;
     private DateTime deadline, next;
     private bool spoke, requested, leaveClicked;
+    private long registeredAt;
+    private int enteredAt, clicks;
+    private uint registeredJob;
 
     public static bool Inside => DiademWindows.Ready && Services.ClientState.TerritoryType == Territory;
     public bool Done => step is Step.Done or Step.Failed;
     public string Status { get; private set; } = "";
     public string? Failure { get; private set; }
+    public bool Entering => step is Step.Offer or Step.Entering;
+
+    private static bool Solo => GroupManager.Instance() is var group && group != null && group->MainGroup.MemberCount <= 1;
 
     public void StartEntry()
     {
@@ -43,12 +49,9 @@ internal sealed unsafe class DiademAccess
         if (!DiademWindows.Ready) { Fail("Wait for your character to finish loading."); return; }
         if (GameState.CurrentJob is not (16 or 17 or 18) || GameState.JobLevel(GameState.CurrentJob) < 10)
         { Fail("Equip a miner, botanist or fisher of level 10 or higher."); return; }
-        if (DiademWindows.InDuty || Services.Condition[ConditionFlag.InDutyQueue] || Interact.IsOpen("ContentsFinderConfirm"))
+        if (DiademWindows.InDuty || Queued())
         { Fail("Leave your current duty or queue before travelling to the Diadem."); return; }
-        var groups = GroupManager.Instance();
-        if (groups != null && groups->MainGroup.MemberCount > 1
-            && !groups->MainGroup.IsEntityIdPartyLeader(Services.Objects.LocalPlayer!.EntityId))
-        { Fail("The party leader must register with Aurvael."); return; }
+        if (!Solo) { Fail("Leave your party before registering for a solo Diadem expedition."); return; }
         step = Step.Travel;
         deadline = DateTime.UtcNow.AddMinutes(7);
         // Firmament planevent, ENpcBase 1031694. Never load a zone layout from the running game.
@@ -84,7 +87,8 @@ internal sealed unsafe class DiademAccess
             return;
         }
         if (Inside) { Finish("In the Diadem"); return; }
-        if (DiademWindows.InDuty) { Fail("A different duty started."); return; }
+        if (DiademWindows.InDuty && !(Entering && Services.ClientState.TerritoryType == Travel.Firmament))
+        { Fail("A different duty started."); return; }
         if (step == Step.Travel)
         {
             travel.Tick();
@@ -100,12 +104,13 @@ internal sealed unsafe class DiademAccess
         }
         if (now < next) return;
         if (step == Step.Talk) TickAurvael(now);
-        else if (step == Step.Offer) TickOffer(now);
+        else if (Entering) TickOffer(now);
     }
 
     private void TickAurvael(DateTime now)
     {
-        if (Services.Condition[ConditionFlag.InDutyQueue] || Interact.IsOpen("ContentsFinderConfirm"))
+        if (!Solo) { Fail("Leave your party before registering for a solo Diadem expedition."); return; }
+        if (Queued())
         { Fail("Another duty queue started before Aurvael confirmed your registration."); return; }
         if (!spoke)
         {
@@ -118,6 +123,8 @@ internal sealed unsafe class DiademAccess
         if (Services.Targets.Target?.BaseId != Aurvael) return;
         if (requested && DiademWindows.Answer(DiademWindows.Script(EntranceText, 38)))
         {
+            registeredAt = GameState.ServerTime();
+            registeredJob = GameState.CurrentJob;
             step = Step.Offer;
             deadline = now.AddMinutes(3);
             Status = "Waiting to enter the Diadem";
@@ -130,7 +137,13 @@ internal sealed unsafe class DiademAccess
     private void TickOffer(DateTime now)
     {
         var finder = ContentsFinder.Instance();
-        if (finder == null || finder->QueueInfo.QueueState != ContentsFinderQueueState.Ready) return;
+        if (finder == null) return;
+        if (finder->QueueInfo.QueueState is ContentsFinderQueueState.Queued or ContentsFinderQueueState.Pending)
+        {
+            OwnsQueue(ref finder->QueueInfo);
+            return;
+        }
+        if (finder->QueueInfo.QueueState != ContentsFinderQueueState.Ready || clicks >= 2) return;
         var entry = finder->QueueInfo.PoppedQueueEntry;
         if (entry.Id == 0) return;
         if (entry.ContentType != ContentsType.Regular || entry.Id != Duty)
@@ -139,8 +152,10 @@ internal sealed unsafe class DiademAccess
         if (confirm == null || !Interact.ButtonReady(confirm->CommenceButton)) return;
         MoveIntent.Expect(50, "entering the Diadem");
         new AddonMaster.ContentsFinderConfirm((nint)confirm).Commence();
+        clicks++;
+        next = now.AddSeconds(4);
+        if (step != Step.Entering) deadline = now.AddSeconds(75);
         step = Step.Entering;
-        deadline = now.AddSeconds(75);
         Status = "Entering the Diadem";
     }
 
@@ -176,18 +191,55 @@ internal sealed unsafe class DiademAccess
     {
         Stop();
         spoke = requested = leaveClicked = false;
+        registeredAt = enteredAt = clicks = 0;
+        registeredJob = 0;
         next = default;
         Failure = null;
     }
 
-    public void Stop()
+    private static bool Queued() => Services.Condition[ConditionFlag.InDutyQueue] || Interact.IsOpen("ContentsFinderConfirm") ||
+        ContentsFinder.Instance() is var f && f != null && f->QueueInfo.QueueState is ContentsFinderQueueState.Pending or ContentsFinderQueueState.Queued
+            or ContentsFinderQueueState.Ready or ContentsFinderQueueState.Accepted;
+
+    private bool OwnsQueue(ref ContentsFinderQueueInfo queue)
+    {
+        if (registeredAt == 0 || !Solo || queue.QueuedContentRouletteId != 0 || queue.QueuedClassJobId != registeredJob ||
+            queue.EnteredQueueTimestamp < registeredAt - 1 || queue.EnteredQueueTimestamp > registeredAt + 12) return false;
+        var matches = 0;
+        foreach (var e in queue.QueuedEntries)
+        {
+            if (e.Id == 0) continue;
+            if (e.Id != Duty || e.ContentType != ContentsType.Regular) return false;
+            matches++;
+        }
+        if (matches != 1) return false;
+        if (enteredAt == 0) enteredAt = queue.EnteredQueueTimestamp;
+        return enteredAt == queue.EnteredQueueTimestamp;
+    }
+
+    public string? Stop()
     {
         if (step == Step.Travel) travel.Cancel();
+        string? status = null;
+        if (Entering)
+        {
+            var f = DiademWindows.Ready ? ContentsFinder.Instance() : null;
+            if (f != null && !Scene.Busy && f->QueueInfo.QueueState is ContentsFinderQueueState.Queued or ContentsFinderQueueState.Pending
+                && OwnsQueue(ref f->QueueInfo)) f->QueueInfo.CancelQueue();
+            else if (f == null || f->QueueInfo.QueueState != ContentsFinderQueueState.None || GameState.ServerTime() <= registeredAt + 12)
+                status = "Check your Diadem registration in the Duty Finder.";
+        }
         step = Step.Idle;
+        return status;
     }
 
     private void Finish(string message) { step = Step.Done; Status = message; }
-    private void Fail(string message) { Stop(); step = Step.Failed; Status = Failure = message; }
+    private void Fail(string message)
+    {
+        var queue = Stop();
+        step = Step.Failed;
+        Status = Failure = queue == null ? message : $"{message} {queue}";
+    }
 }
 
 internal static unsafe class DiademWindows

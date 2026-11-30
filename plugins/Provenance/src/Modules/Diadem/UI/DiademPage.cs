@@ -112,6 +112,12 @@ internal sealed class DiademPage(CoreContext core, DiademModule module) : Page(c
             if (Ui.Checkbox("Return for inspection", ref inspect, "Take full batches of the selected material to Flotpassant."))
             { Settings.InspectAfterGathering = inspect; Config.Save(); }
         }
+        if (selected == null || selected.Job is 16 or 17)
+        {
+            var auger = Settings.UseAuger;
+            if (Ui.Checkbox("Use the Aetheromatic Auger", ref auger, "At level 80, use a charge between nodes when a nearby Diadem creature can drop the selected material."))
+            { Settings.UseAuger = auger; Config.Save(); }
+        }
         Ui.EndCard();
     }
 
@@ -124,7 +130,9 @@ internal sealed class DiademPage(CoreContext core, DiademModule module) : Page(c
         if (Settings.PendingPurchase is { } pending)
         {
             Ui.Wrapped($"An exchange for {catalog.ItemName(pending.Item)} is awaiting a receipt. Check the last purchase before buying again.", Palette.Warn);
-            if (!Run.Active && Ui.LinkButton("I have checked the exchange", Palette.Accent))
+            if (module.CurrentCharacter != Settings.PurchaseOwner)
+                Ui.Muted("Sign in with the character who bought this item to check the receipt.");
+            else if (!Run.Active && Ui.LinkButton("I have checked the exchange", Palette.Accent))
                 Services.Framework.RunOnFrameworkThread(() =>
                 {
                     if (Settings.PendingPurchase != pending || !Services.PlayerState.IsLoaded || Settings.PurchaseOwner != Services.PlayerState.ContentId) return;

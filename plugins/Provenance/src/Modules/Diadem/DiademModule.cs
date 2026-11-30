@@ -17,7 +17,7 @@ internal sealed class DiademModule : IModule, IFrameObserver
         Page = new(core, this);
     }
 
-    public static CatalogPart ShopData => CatalogPart.Of(RestorationShop.Read);
+    public static CatalogPart ShopData => CatalogPart.FromCatalog(RestorationShop.Read);
     public static CatalogPart SupplyData => CatalogPart.FromCatalog(RestorationSupplies.Read);
     public DiademRun Run { get; }
     public DiademPage Page { get; }
@@ -26,10 +26,13 @@ internal sealed class DiademModule : IModule, IFrameObserver
     public ICompactView CompactView => Page;
     public IFrameObserver Observer => this;
     public int? Scrips { get; private set; }
+    public ulong CurrentCharacter { get; private set; }
 
     public void Observe()
     {
-        if (!Services.ClientState.IsLoggedIn || !Services.PlayerState.IsLoaded) { Scrips = null; checkAfter = default; return; }
+        var character = Services.ClientState.IsLoggedIn && Services.PlayerState.IsLoaded ? Services.PlayerState.ContentId : 0;
+        if (CurrentCharacter != character) { Scrips = null; checkAfter = default; CurrentCharacter = character; }
+        if (character == 0) return;
         var now = DateTime.UtcNow;
         if (now < checkAfter) return;
         Scrips = Run.Scrips;

@@ -33,9 +33,9 @@ internal sealed class DiademGatherer(CoreContext core)
     private GatheringDeparture? departure;
     private DiademPick? pick;
     private DiademNodes route = new();
-    private DateTime started, nodeBy, noProgressBy;
+    private DateTime started, nodeBy, noProgressBy, augerSettled;
     private int startingCount, amount, nodeStart, lastCount, searches;
-    private bool sawNode, stopping, releasing, cloudedDepleted;
+    private bool sawNode, stopping, releasing, cloudedDepleted, augerUsed;
     private string weatherName = "";
 
     public string Status { get; private set; } = "";
@@ -59,7 +59,8 @@ internal sealed class DiademGatherer(CoreContext core)
         startingCount = lastCount = GameState.BagCount(known.ItemId);
         started = DateTime.UtcNow;
         noProgressBy = started.AddMinutes(30);
-        stopping = releasing = cloudedDepleted = false;
+        stopping = releasing = cloudedDepleted = augerUsed = false;
+        augerSettled = default;
         searches = 0;
         route = new DiademNodes();
         weatherName = known.Weather == 0 ? "" : Services.Data.GetExcelSheet<Weather>().GetRowOrDefault(known.Weather)?.Name.ExtractText() ?? "umbral weather";
@@ -76,7 +77,12 @@ internal sealed class DiademGatherer(CoreContext core)
         var count = GameState.BagCount(goal.ItemId);
         if ((long)count - startingCount >= amount) { Status = $"Gathered {amount} {goal.Name}"; Stop(); return; }
         if (count > lastCount) { lastCount = count; noProgressBy = now.AddMinutes(30); }
-        if (Stock.FreeSlots() == 0) { Fail("The inventory is full."); return; }
+        if (Stock.FreeSlots() <= core.Config.Security.MinFreeSlots)
+        {
+            Status = "Finished gathering at the free-slot limit in Settings.";
+            Stop();
+            return;
+        }
         var weather = CurrentWeather();
         if (goal.Weather != 0 && weather != goal.Weather)
         {
@@ -95,7 +101,7 @@ internal sealed class DiademGatherer(CoreContext core)
 
     private void Gather(DiademTarget goal, DiademResources data, DateTime now)
     {
-        if (Scene.Busy) return;
+        if (Scene.Busy || now < augerSettled) return;
         if (land != null && pick != null)
         {
             if (land.OwnsNode && land.NodeWindowOpen) sawNode = true;
@@ -111,6 +117,7 @@ internal sealed class DiademGatherer(CoreContext core)
                 land.Stop();
                 land = null;
                 pick = null;
+                augerUsed = false;
                 return;
             }
             land.Tick();
@@ -121,6 +128,13 @@ internal sealed class DiademGatherer(CoreContext core)
                 route.Missed(pick.Node.Point);
                 BeginRelease();
             }
+            return;
+        }
+        if (core.Config.Diadem.UseAuger && !augerUsed && DiademAuger.TryUse(goal, core.Config.Security.MinFreeSlots))
+        {
+            augerUsed = true;
+            augerSettled = now.AddSeconds(5);
+            Status = $"Using the Aetheromatic Auger for {goal.Name}";
             return;
         }
         var me = Services.Objects.LocalPlayer!;
@@ -182,12 +196,13 @@ internal sealed class DiademGatherer(CoreContext core)
         if (releasing) return;
         if (land != null) { departure = land.StopAtNode(DateTimeOffset.UtcNow); land = null; }
         rod?.Stop();
-        releasing = departure != null || rod is { Idle: false };
+        releasing = departure != null || rod is { Idle: false } || DateTime.UtcNow < augerSettled;
         if (!releasing) FinishRelease();
     }
 
     private void TickRelease()
     {
+        if (DateTime.UtcNow < augerSettled) return;
         if (departure != null)
         {
             var action = Gatherer.LeaveNode(departure, DateTimeOffset.UtcNow);

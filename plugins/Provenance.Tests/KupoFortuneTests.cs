@@ -62,4 +62,18 @@ public class KupoFortuneTests
         Assert.False(KupoFortune.DrawReceived(3, 1, 1, false));
         Assert.True(KupoFortune.DrawReceived(3, 1, 1, true));
     }
+
+    [Fact]
+    public void A_delayed_voucher_takes_precedence_over_a_craft_or_a_second_hand_in()
+    {
+        Assert.Equal(KupoSupplyStep.Redeem, KupoFortune.NextSupply(2, 3, true, false));
+        Assert.Equal(KupoSupplyStep.Redeem, KupoFortune.NextSupply(2, 2, false, true));
+        Assert.Equal(KupoSupplyStep.Offer, KupoFortune.NextSupply(2, 2, true, false));
+        Assert.Equal(KupoSupplyStep.Craft, KupoFortune.NextSupply(2, 2, false, false));
+        Assert.Equal(KupoSupplyStep.Changed, KupoFortune.NextSupply(2, 4, true, false));
+        Assert.False(KupoFortune.PartialStamp(4, 5));
+        Assert.False(KupoFortune.PartialStamp(null, 1));
+        Assert.False(KupoFortune.PartialStamp(2, 2));
+        Assert.True(KupoFortune.PartialStamp(2, 3));
+    }
 }

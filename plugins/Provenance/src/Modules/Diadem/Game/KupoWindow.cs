@@ -56,6 +56,26 @@ internal static unsafe class KupoWindow
         return KupoFortune.Vouchers(MemoryHelper.ReadSeStringNullTerminated((nint)value.String.Value).TextValue);
     }
 
+    internal static int? Stamps()
+    {
+        var window = Interact.Ready("HWDSupply");
+        if (window == null) return null;
+        var count = 0;
+        // Five copies of ULD component 1019. Root timeline 48 has an idle label (101), a stamp
+        // animation (102, jumps to 103) and its settled, inked state (103). Wait out the animation.
+        for (uint id = 44; id <= 48; id++)
+        {
+            var stamp = window->GetComponentByNodeId(id);
+            if (stamp == null || stamp->OwnerNode == null) return null;
+            if (!stamp->OwnerNode->IsVisible()) continue;
+            var root = stamp->GetNodeById(1);
+            if (root == null || root->Timeline == null) return null;
+            if (root->Timeline->ActiveLabelId == 103) count++;
+            else if (root->Timeline->ActiveLabelId != 101) return null;
+        }
+        return count;
+    }
+
     internal static bool SelectSupply(RestorationSupply row, ref bool changedTab)
     {
         var window = Interact.Ready("HWDSupply");
