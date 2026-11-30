@@ -243,29 +243,49 @@ public sealed class NavMaps : INavMaps, IDisposable
     }
 
     public Task<NavAnswer<GroundPath?>> FindPath(Vector3 from, Vector3 to, TimeSpan wait, CancellationToken cancel = default)
+        => Guarded(() => SearchGround(from, to, wait, cancel), "a ground path");
+
+    public Task<NavAnswer<AirPath?>> FlyPath(Vector3 from, Vector3 to, AirMode mode, TimeSpan wait, CancellationToken cancel = default)
+        => Guarded(() => SearchAir(from, to, mode, wait, cancel), "a flight path");
+
+    /// <summary>Runs a search on the thread pool; whatever goes wrong in it is logged and answered "not ready", never thrown at the asker.</summary>
+    private Task<NavAnswer<T?>> Guarded<T>(Func<Task<NavAnswer<T?>>> search, string what) where T : class
         => Task.Run(async () =>
         {
-            var deadline = Stopwatch.StartNew();
-            var bound = wait < TimeSpan.Zero ? TimeSpan.Zero : wait > LongestWait ? LongestWait : wait;
-            GroundPath? last = null;
-            while (true)
+            try
             {
-                if (Unanswerable(out var s) is { } why && why != NavStatus.NotReady) return new NavAnswer<GroundPath?>(why, null);
-                if (s != null && s.Phase is MapPhase.Building or MapPhase.Ready)
-                {
-                    var path = s.Ground.FindPath(from, to);
-                    if (path.End != PathEnd.NeedsTiles) return Answer(path);
-                    var waiting = path.Needed.Where(s.Pending).ToList();
-                    // Tiles outside the zone are never built: the search has gone as far as it can.
-                    if (waiting.Count == 0) return Answer(Settle(s, path, from));
-                    s.Want(waiting);
-                    last = path;
-                }
-                if (deadline.Elapsed >= bound || cancel.IsCancellationRequested) return new NavAnswer<GroundPath?>(NavStatus.NotReady, last);
-                try { await Task.Delay(Poll, cancel).ConfigureAwait(false); }
-                catch (OperationCanceledException) { return new NavAnswer<GroundPath?>(NavStatus.NotReady, last); }
+                return await search().ConfigureAwait(false);
             }
-        }, CancellationToken.None);
+            catch (Exception e)
+            {
+                env.Log($"{what} search failed: {e.GetType().Name}: {e.Message}");
+                return new NavAnswer<T?>(NavStatus.NotReady, null);
+            }
+        });
+
+    private async Task<NavAnswer<GroundPath?>> SearchGround(Vector3 from, Vector3 to, TimeSpan wait, CancellationToken cancel)
+    {
+        var deadline = Stopwatch.StartNew();
+        var bound = wait < TimeSpan.Zero ? TimeSpan.Zero : wait > LongestWait ? LongestWait : wait;
+        GroundPath? last = null;
+        while (true)
+        {
+            if (Unanswerable(out var s) is { } why && why != NavStatus.NotReady) return new NavAnswer<GroundPath?>(why, null);
+            if (s != null && s.Phase is MapPhase.Building or MapPhase.Ready)
+            {
+                var path = s.Ground.FindPath(from, to);
+                if (path.End != PathEnd.NeedsTiles) return Answer(path);
+                var waiting = path.Needed.Where(s.Pending).ToList();
+                // Tiles outside the zone are never built: the search has gone as far as it can.
+                if (waiting.Count == 0) return Answer(Settle(s, path, from));
+                s.Want(waiting);
+                last = path;
+            }
+            if (deadline.Elapsed >= bound || cancel.IsCancellationRequested) return new NavAnswer<GroundPath?>(NavStatus.NotReady, last);
+            try { await Task.Delay(Poll, cancel).ConfigureAwait(false); }
+            catch (OperationCanceledException) { return new NavAnswer<GroundPath?>(NavStatus.NotReady, last); }
+        }
+    }
 
     private NavAnswer<GroundPath?> Answer(GroundPath path)
     {
@@ -280,28 +300,27 @@ public sealed class NavMaps : INavMaps, IDisposable
         return new GroundPath(s.Ground.Nearest(from, 3f, 5f) == null ? PathEnd.StartOffMesh : PathEnd.GoalOffMesh);
     }
 
-    public Task<NavAnswer<AirPath?>> FlyPath(Vector3 from, Vector3 to, AirMode mode, TimeSpan wait, CancellationToken cancel = default)
-        => Task.Run(async () =>
+    private async Task<NavAnswer<AirPath?>> SearchAir(Vector3 from, Vector3 to, AirMode mode, TimeSpan wait, CancellationToken cancel)
+    {
+        var deadline = Stopwatch.StartNew();
+        var bound = wait < TimeSpan.Zero ? TimeSpan.Zero : wait > LongestWait ? LongestWait : wait;
+        while (true)
         {
-            var deadline = Stopwatch.StartNew();
-            var bound = wait < TimeSpan.Zero ? TimeSpan.Zero : wait > LongestWait ? LongestWait : wait;
-            while (true)
+            if (Unanswerable(out var s) is { } why && why != NavStatus.NotReady) return new NavAnswer<AirPath?>(why, null);
+            if (s != null)
             {
-                if (Unanswerable(out var s) is { } why && why != NavStatus.NotReady) return new NavAnswer<AirPath?>(why, null);
-                if (s != null)
+                if (!s.Layout.Flight || s.Progress.Flight is FlightState.NotHere) return new NavAnswer<AirPath?>(NavStatus.NoFlightHere, null);
+                if (s.Progress.Flight == FlightState.Failed) return new NavAnswer<AirPath?>(NavStatus.NotMapped, null);
+                if (s.Air is { } map)
                 {
-                    if (!s.Layout.Flight || s.Progress.Flight is FlightState.NotHere) return new NavAnswer<AirPath?>(NavStatus.NoFlightHere, null);
-                    if (s.Progress.Flight == FlightState.Failed) return new NavAnswer<AirPath?>(NavStatus.NotMapped, null);
-                    if (s.Air is { } map)
-                    {
-                        var path = map.Find(from, to, mode);
-                        if (path.Points.Count > 0) lastPath = new MapPath(path.Points.Select(p => p.Position).ToList(), true, DateTime.UtcNow);
-                        return new NavAnswer<AirPath?>(NavStatus.Ready, path);
-                    }
+                    var path = map.Find(from, to, mode);
+                    if (path.Points.Count > 0) lastPath = new MapPath(path.Points.Select(p => p.Position).ToList(), true, DateTime.UtcNow);
+                    return new NavAnswer<AirPath?>(NavStatus.Ready, path);
                 }
-                if (deadline.Elapsed >= bound || cancel.IsCancellationRequested) return new NavAnswer<AirPath?>(NavStatus.NotReady, null);
-                try { await Task.Delay(Poll, cancel).ConfigureAwait(false); }
-                catch (OperationCanceledException) { return new NavAnswer<AirPath?>(NavStatus.NotReady, null); }
             }
-        }, CancellationToken.None);
+            if (deadline.Elapsed >= bound || cancel.IsCancellationRequested) return new NavAnswer<AirPath?>(NavStatus.NotReady, null);
+            try { await Task.Delay(Poll, cancel).ConfigureAwait(false); }
+            catch (OperationCanceledException) { return new NavAnswer<AirPath?>(NavStatus.NotReady, null); }
+        }
+    }
 }

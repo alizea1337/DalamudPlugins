@@ -307,6 +307,8 @@ internal sealed class MapSession
     private void Spawn()
     {
         var wanted = CurrentPlan.Workers;
+        // A builder that stopped on an error is replaced while there is work left.
+        workers.RemoveAll(t => !t.IsAlive);
         while (workers.Count < wanted && queue is { Count: > 0 } && !stop.IsCancellationRequested)
         {
             var index = workers.Count;
@@ -335,14 +337,26 @@ internal sealed class MapSession
                 }
                 if (applied != p)
                 {
-                    Thread.CurrentThread.Priority = p.Priority;
-                    env.OnWorkerPlan?.Invoke(p);
                     applied = p;
+                    try
+                    {
+                        Thread.CurrentThread.Priority = p.Priority;
+                        env.OnWorkerPlan?.Invoke(p);
+                    }
+                    catch (Exception e)
+                    {
+                        // A hint the system refused: the builder works on as it is.
+                        TileLog($"a builder couldn't take its priority or cores: {e.GetType().Name}: {e.Message}");
+                    }
                 }
                 if (queue == null || !queue.TryTake(out var tile)) break;
-                env.BeforeTile?.Invoke(tile);
                 Process(builder, tile);
             }
+        }
+        catch (Exception e)
+        {
+            // Nothing may escape a builder's thread: it would end the game. Process counts every tile it takes.
+            Log($"a builder stopped: {e.GetType().Name}: {e.Message}");
         }
         finally
         {
@@ -354,6 +368,7 @@ internal sealed class MapSession
     {
         try
         {
+            env.BeforeTile?.Invoke(coord);
             var world = scene ?? throw new OperationCanceledException();
             var fingerprint = TileFingerprint.Of(world, coord, env.Ground);
             GroundTile? tile = null;
@@ -447,8 +462,9 @@ internal sealed class MapSession
             env.Store.Save(Layout.Territory, bytes);
             Log($"saved {all.Count} tiles ({bytes.Length / 1024} KB)");
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException)
+        catch (Exception e)
         {
+            // Whatever goes wrong, the coordinating thread ends normally (an exception escaping it would end the game).
             Log($"saving the map failed: {e.GetType().Name}: {e.Message}");
         }
     }

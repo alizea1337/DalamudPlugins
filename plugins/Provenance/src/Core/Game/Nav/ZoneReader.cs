@@ -254,7 +254,9 @@ internal static unsafe class ZoneReader
     /// <summary>Whether the game is still loading collision round the camera (then the loaded scene is incomplete).</summary>
     public static bool CollisionLoading()
     {
-        var module = FFXIVClientStructs.FFXIV.Client.System.Framework.Framework.Instance()->BGCollisionModule;
+        var framework = FFXIVClientStructs.FFXIV.Client.System.Framework.Framework.Instance();
+        if (framework == null) return true;
+        var module = framework->BGCollisionModule;
         if (module == null || module->SceneManager == null) return true;
         if (module->LoadInProgressCounter > 0) return true;
         foreach (var wrapper in module->SceneManager->Scenes)
@@ -271,7 +273,8 @@ internal static unsafe class ZoneReader
     public static ZoneLayout? WithLive(ZoneLayout layout, out string? why)
     {
         why = null;
-        var module = FFXIVClientStructs.FFXIV.Client.System.Framework.Framework.Instance()->BGCollisionModule;
+        var framework = FFXIVClientStructs.FFXIV.Client.System.Framework.Framework.Instance();
+        var module = framework == null ? null : framework->BGCollisionModule;
         if (module == null || module->ShuttingDown || module->SceneManager == null)
         {
             why = "no collision scene";

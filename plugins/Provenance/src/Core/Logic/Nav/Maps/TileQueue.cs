@@ -41,11 +41,20 @@ public sealed class TileQueue
     /// <summary>The character is now in this tile: what is left goes out nearest to it first.</summary>
     public void Focus(TileCoord tile)
     {
+        // Sorted outside the lock (it can take a millisecond or two in a big zone): the builders keep taking tiles
+        // meanwhile, and a tile they take before the new order is put in is simply skipped by it.
+        HashSet<TileCoord> left;
         lock (gate)
         {
             if (tile == focus) return;
             focus = tile;
-            order = Sorted(pending, tile);
+            left = new HashSet<TileCoord>(pending);
+        }
+        var sorted = Sorted(left, tile);
+        lock (gate)
+        {
+            if (focus != tile) return;
+            order = sorted;
             next = 0;
         }
     }
