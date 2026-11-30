@@ -1,0 +1,311 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Dalamud.Game.ClientState.Conditions;
+using Provenance.Core;
+using Provenance.Core.Game;
+using Provenance.Core.Logic.Run;
+using Provenance.Modules.GrandCompany.Game;
+using Provenance.Modules.GrandCompany.Logic;
+
+namespace Provenance.Modules.GrandCompany.Run;
+
+internal sealed class CompanyRun : IActivity
+{
+    private enum Phase { Idle, Visit, Read, Deliver, Leave, Prepare }
+
+    private readonly CoreContext core;
+    private readonly CompanyOfficer officer = new();
+    private readonly CompanyPreparation preparation;
+    private Phase phase;
+    private ulong character;
+    private byte company;
+    private bool supply, provisioning, prepared;
+    private CompanyPlan? plan;
+    private IReadOnlyList<CompanyRequest> toPrepare = [];
+    private DateTime readBy, loadingBy, pauseBy, started;
+    private string? stopAfterPause, preparationProblem;
+
+    public CompanyRun(CoreContext core)
+    {
+        this.core = core;
+        preparation = new CompanyPreparation(core);
+    }
+
+    public const string Key = "gc-supply";
+    public string Name => Key;
+    public string BusyMessage => "The Grand Company expedition is running.";
+    public bool Active => phase != Phase.Idle;
+    public bool Working => Active && !Paused;
+    public bool Paused { get; private set; }
+    public bool Pausing { get; private set; }
+    public string Status { get; private set; } = "";
+    public string? StatusLine => Status;
+    public string? Problem { get; private set; }
+    public int Delivered { get; private set; }
+    public int Total => plan?.Requests.Count ?? 0;
+
+    public string? Start()
+    {
+        if (Active) return null;
+        if (core.Activities.Blocker(this) is { } busy) return busy;
+        if (OtherPlugins.StartBlocker(lookFirst: true) is { } conflict) return conflict;
+        if (core.PlaceTest.Running) return "Finish the trip on the Places page first.";
+        if (!Services.ClientState.IsLoggedIn || !Services.PlayerState.IsLoaded || Services.Objects.LocalPlayer == null)
+            return "Log in first.";
+        if (InDuty) return "Leave the duty before starting Grand Company missions.";
+        var faction = CompanyMissions.CurrentCompany;
+        if (faction is < 1 or > 3) return "Join a Grand Company before starting its missions.";
+        if (core.Plans.Catalog == null) return "The game data is still loading.";
+        if (!Vnav.Available) return "Navigation is unavailable. Check the Navigation page.";
+        var options = core.Config.GrandCompany;
+        if (!options.Supply && !options.Provisioning) return "Select Supply missions, Provisioning missions, or both.";
+
+        company = faction;
+        character = Services.PlayerState.ContentId;
+        supply = options.Supply;
+        provisioning = options.Provisioning;
+        plan = null;
+        toPrepare = [];
+        prepared = false;
+        Paused = Pausing = false;
+        Delivered = 0;
+        Problem = preparationProblem = stopAfterPause = null;
+        loadingBy = default;
+        started = DateTime.UtcNow;
+        Travel.AdvancedUnstuck = core.Config.Security.AdvancedUnstuck;
+        Travel.StuckAfter = TimeSpan.FromSeconds(Math.Clamp(core.Config.Security.StuckSeconds, 3, 30));
+        core.Config.LastLoop = Key;
+        core.Config.Save();
+        core.Plans.CheckCharacter();
+        DebugLog.BeginSession(Key);
+        Note("Started Grand Company supply and provisioning.");
+        VisitOfficer();
+        return null;
+    }
+
+    private void VisitOfficer()
+    {
+        phase = Phase.Visit;
+        officer.BeginVisit(company);
+        Status = "Visiting your personnel officer";
+    }
+
+    public void Tick()
+    {
+        if (!Active) return;
+        if (!Services.ClientState.IsLoggedIn || Services.PlayerState.IsLoaded && Services.PlayerState.ContentId != character)
+        {
+            Stop("The character changed or logged out.", true, true);
+            return;
+        }
+        if (plan != null && GameState.ServerTime() >= plan.Reset.ToUnixTimeSeconds())
+        {
+            Stop("The daily allowance reset. Start again to read the new requests.", true, true);
+            return;
+        }
+        if (!Services.PlayerState.IsLoaded || Services.Objects.LocalPlayer == null ||
+            Services.Condition[ConditionFlag.BetweenAreas] || Services.Condition[ConditionFlag.BetweenAreas51])
+        {
+            if (loadingBy == default) loadingBy = DateTime.UtcNow.AddMinutes(2);
+            if (DateTime.UtcNow >= loadingBy) Stop("The area did not finish loading.", true, true);
+            return;
+        }
+        loadingBy = default;
+        if (CompanyMissions.CurrentCompany != company || InDuty || Services.Objects.LocalPlayer.IsDead)
+        {
+            Stop("The character can no longer do these Grand Company missions.", true, true);
+            return;
+        }
+        if (Paused) return;
+        var maxMinutes = core.Config.Security.MaxRunMinutes;
+        if (maxMinutes > 0 && DateTime.UtcNow - started >= TimeSpan.FromMinutes(maxMinutes))
+        {
+            Stop("The expedition reached the time limit in Security.", true, true);
+            return;
+        }
+        if (Pausing && DateTime.UtcNow >= pauseBy)
+        {
+            Stop("The current action took too long to finish.", true, true);
+            return;
+        }
+
+        switch (phase)
+        {
+            case Phase.Visit:
+                officer.TickVisit();
+                Status = officer.Status;
+                if (officer.Ready) ReadAtCounter();
+                break;
+            case Phase.Read:
+                ReadMissions();
+                break;
+            case Phase.Deliver:
+                officer.TickDelivery();
+                Status = officer.Status;
+                if (officer.SealLimit)
+                {
+                    if (stopAfterPause is { } stop) Finish(stop, false);
+                    else PauseAtCounter("Spend company seals, then resume to hand in this request.");
+                }
+                else if (officer.Delivered)
+                {
+                    Delivered++;
+                    if (Pausing) FinishPause();
+                    else ReadAtCounter();
+                }
+                break;
+            case Phase.Leave:
+                officer.TickLeave();
+                Status = officer.Status;
+                if (officer.Closed)
+                {
+                    if (toPrepare.Count == 0) Finish(Completion(), false);
+                    else
+                    {
+                        phase = Phase.Prepare;
+                        prepared = true;
+                        preparation.Begin(toPrepare);
+                        Status = preparation.Status;
+                    }
+                }
+                break;
+            case Phase.Prepare:
+                preparation.Tick();
+                Status = preparation.Status;
+                if (Pausing && (preparation.Paused || preparation.Finished || preparation.Failure != null))
+                    FinishPause();
+                else if (preparation.Finished || preparation.Failure != null)
+                {
+                    preparationProblem = preparation.Failure;
+                    if (preparation.NeedsReview)
+                    {
+                        Finish(preparationProblem ?? "Check the result of the last craft before starting again.", true);
+                        break;
+                    }
+                    if (preparationProblem != null) Note(preparationProblem);
+                    preparation.Cancel();
+                    VisitOfficer();
+                }
+                break;
+        }
+        if (Active && !Paused && phase != Phase.Prepare && officer.Failure is { } failure)
+            Finish(failure, true);
+    }
+
+    private void ReadAtCounter()
+    {
+        phase = Phase.Read;
+        readBy = DateTime.UtcNow.AddSeconds(12);
+        Status = "Reading today's requests";
+    }
+
+    private void ReadMissions()
+    {
+        if (CompanyMissions.Read() is not { } live)
+        {
+            if (DateTime.UtcNow >= readBy) Finish("The officer's mission list could not be read.", true);
+            return;
+        }
+        if (live.Company != company || GameState.ServerTime() >= live.Reset.ToUnixTimeSeconds())
+        {
+            Finish("The officer's list changed. Start again to read today's requests.", true);
+            return;
+        }
+        plan ??= new CompanyPlan(live, supply, provisioning);
+        var decision = plan.Next(live, CompanyOfficer.HandInQuantity, prepared);
+        switch (decision.Step)
+        {
+            case CompanyStep.HandIn:
+                phase = Phase.Deliver;
+                officer.BeginDelivery(decision.Requests[0]);
+                Status = officer.Status;
+                break;
+            case CompanyStep.Prepare:
+            case CompanyStep.Done:
+                toPrepare = decision.Requests;
+                phase = Phase.Leave;
+                officer.Leave();
+                break;
+            case CompanyStep.Changed:
+                Finish("Your requests changed. Start again to read the current list.", true);
+                break;
+            case CompanyStep.Short:
+                var missing = string.Join(", ", decision.Requests.Select(r => core.Plans.Catalog!.ItemName(r.ItemId)));
+                Finish($"Still needed for hand-in: {missing}." + (preparationProblem == null ? "" : " " + preparationProblem), true);
+                break;
+        }
+    }
+
+    private static bool InDuty => Services.Condition[ConditionFlag.BoundByDuty] || Services.Condition[ConditionFlag.BoundByDuty56]
+        || Services.Condition[ConditionFlag.BoundByDuty95];
+
+    private string Completion() => Total == 0 ? "No selected missions are outstanding today."
+        : $"{Delivered} handed in. All selected missions are complete.";
+
+    public void Pause()
+    {
+        if (!Working || Pausing) return;
+        if (phase is Phase.Prepare or Phase.Deliver)
+        {
+            Pausing = true;
+            pauseBy = DateTime.UtcNow.AddMinutes(3);
+            if (phase == Phase.Prepare) preparation.Pause();
+            return;
+        }
+        PauseAtCounter("Paused");
+    }
+
+    private void PauseAtCounter(string why)
+    {
+        officer.Cancel();
+        Paused = true;
+        Pausing = false;
+        Status = why;
+        Note(why);
+    }
+
+    private void FinishPause()
+    {
+        if (stopAfterPause is { } stop) { Finish(stop, false); return; }
+        if (phase != Phase.Prepare) { PauseAtCounter("Paused"); return; }
+        Paused = true;
+        Pausing = false;
+        Status = "Paused";
+    }
+
+    public void Resume()
+    {
+        if (!Paused) return;
+        Paused = false;
+        if (phase == Phase.Prepare) preparation.Resume();
+        else VisitOfficer();
+    }
+
+    public void Stop(string reason = "Stopped.", bool problem = false, bool now = false)
+    {
+        if (!Active) return;
+        if (!now && !problem && !Paused && phase is Phase.Prepare or Phase.Deliver)
+        {
+            stopAfterPause = reason;
+            Pause();
+            return;
+        }
+        Finish(reason, problem);
+    }
+
+    private void Finish(string text, bool problem)
+    {
+        if (phase == Phase.Prepare) preparation.Cancel();
+        else officer.Cancel();
+        phase = Phase.Idle;
+        Paused = Pausing = false;
+        stopAfterPause = null;
+        Problem = problem ? text : null;
+        Status = text;
+        Note(text);
+    }
+
+    public void Note(string text) => DebugLog.Write(Key, text);
+    public void Unload() => Stop("Provenance was unloaded.", true, true);
+}

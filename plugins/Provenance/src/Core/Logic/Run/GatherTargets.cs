@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Provenance.Core.Logic.Catalog;
 using Provenance.Core.Logic.Planning;
 
 namespace Provenance.Core.Logic.Run;
@@ -33,4 +34,27 @@ public static class GatherTargets
     /// <summary>The gathering stage is done when the bags hold every target, exactly when GatherBuddy Reborn stops.</summary>
     public static bool AllDone(IEnumerable<GatherTarget> targets, Func<uint, int> bagCount)
         => targets.All(t => Left(t, bagCount) == 0);
+
+    /// <summary>Replace reduction materials with their gatherable or catchable sources, preserving direct requests.</summary>
+    public static List<GatherTarget> ExpandReductions(List<GatherTarget> targets, IGameCatalog catalog, bool fishForReduction,
+        Dictionary<uint, GatherTarget> reduceFor)
+    {
+        reduceFor.Clear();
+        var direct = targets.Where(t => t.Supply != Supply.Reduce).Select(t => t.ItemId).ToHashSet();
+        var list = new List<GatherTarget>();
+        foreach (var t in targets)
+        {
+            if (t.Supply != Supply.Reduce) { list.Add(t); continue; }
+            foreach (var source in Reduction.Sources(catalog, t.ItemId, fishForReduction))
+            {
+                if (direct.Contains(source) || reduceFor.ContainsKey(source)) continue;
+                reduceFor[source] = t;
+                // Gathered (regular or timed nodes) or fished (rod or spearfishing), as a collectable.
+                var src = catalog.Sources(source);
+                var supply = src.Has(Obtain.Gather) ? Supply.Gather : src.Has(Obtain.GatherTimed) ? Supply.GatherTimed : Supply.Fish;
+                list.Add(new GatherTarget(source, supply, t.Remaining, 0));
+            }
+        }
+        return list;
+    }
 }

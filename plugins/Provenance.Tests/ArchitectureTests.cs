@@ -40,6 +40,7 @@ public class ArchitectureTests
         ("CosmicLoop", "Cosmic"), ("CosmicPlanner", "Cosmic"), ("Cosmic", "Cosmic"),
         ("DeliveryLoop", "Deliveries"), ("DeliveryPlanning", "Deliveries"), ("Deliveries", "Deliveries"),
         ("TribeLoop", "Tribes"), ("TribePlanning", "Tribes"), ("Tribes", "Tribes"),
+        ("GrandCompany", "GrandCompany"),
     };
 
     /// <summary>The folders a module may have, each a namespace of its own.</summary>

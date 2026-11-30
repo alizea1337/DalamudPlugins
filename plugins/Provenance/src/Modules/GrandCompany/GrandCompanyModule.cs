@@ -1,0 +1,57 @@
+using System;
+using System.Collections.Generic;
+using Provenance.Core;
+using Provenance.Core.Game;
+using Provenance.Core.Logic.Run;
+using Provenance.Modules.GrandCompany.Game;
+using Provenance.Modules.GrandCompany.Logic;
+using Provenance.Modules.GrandCompany.Run;
+using Provenance.Modules.GrandCompany.UI;
+
+namespace Provenance.Modules.GrandCompany;
+
+internal sealed record CompanyPreview(CompanyDay Day, IReadOnlyDictionary<uint, int> InBags);
+
+internal sealed class GrandCompanyModule : IModule, IFrameObserver
+{
+    private ulong character;
+    private DateTime nextRead;
+
+    public GrandCompanyModule(CoreContext core)
+    {
+        Run = new CompanyRun(core);
+        Page = new CompanyPage(core, this);
+    }
+
+    public string Name => "GrandCompany";
+    public CompanyRun Run { get; }
+    public CompanyPage Page { get; }
+    public IActivity Activity => Run;
+    public IFrameObserver Observer => this;
+    public ICompactView CompactView => Page;
+    public IPlanSection PlanSection => Page;
+    public CompanyPreview? Preview { get; private set; }
+
+    public void Observe()
+    {
+        var who = Services.ClientState.IsLoggedIn && Services.PlayerState.IsLoaded ? Services.PlayerState.ContentId : 0;
+        if (character != who)
+        {
+            character = who;
+            Preview = null;
+            nextRead = default;
+        }
+        if (who == 0 || DateTime.UtcNow < nextRead) return;
+        nextRead = DateTime.UtcNow.AddSeconds(1);
+        var day = CompanyMissions.Read() ?? Preview?.Day;
+        if (day == null || day.Company != CompanyMissions.CurrentCompany || GameState.ServerTime() >= day.Reset.ToUnixTimeSeconds())
+        {
+            Preview = null;
+            return;
+        }
+        var counts = new Dictionary<uint, int>();
+        foreach (var request in day.Requests)
+            counts[request.ItemId] = CompanyOfficer.HandInQuantity(request.ItemId);
+        Preview = new(day, counts);
+    }
+}

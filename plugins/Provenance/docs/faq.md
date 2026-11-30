@@ -54,7 +54,18 @@ it was walking. After three failures there within a week it looks for a way roun
 only one it can find, it keeps it. Walking successfully through the spot in that direction reduces its count.
 The observations stay on your PC. The bug report includes the current zone's observations and map correction IDs.
 
-### Why aren't Grand Company supply missions, the Doman Enclave or leves supported?
+### How do I run Grand Company Supply and Provisioning?
+
+Open **Expeditions → Grand Company**. Choose **Supply missions** for your crafting classes or
+**Provisioning missions** for Miner, Botanist and Fisher. You can select both. Start visits your
+company's personnel officer to read the current requests. The expedition uses items already in your bags,
+prepares what is missing and returns for the hand-ins. The page shows which requests carry a bonus.
+
+If the next reward would take you above your seal cap, spend some seals and press **Resume**.
+The expedition checks the amount again. When the daily allowance resets, start a new expedition
+to pick up the new requests.
+
+### Are the Doman Enclave or leves planned?
 
 They aren't planned for now. They may come later if players ask for them.
 

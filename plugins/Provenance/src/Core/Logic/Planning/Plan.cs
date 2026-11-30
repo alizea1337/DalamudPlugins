@@ -23,7 +23,7 @@ public enum Supply
     Exchange,
 }
 
-public sealed class PlannerOptions
+public sealed record PlannerOptions
 {
     /// <summary>
     /// Count order items already in the bags against the order. Off: the order always crafts or gathers

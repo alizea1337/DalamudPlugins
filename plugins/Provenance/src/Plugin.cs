@@ -36,6 +36,7 @@ public sealed class Plugin : IDalamudPlugin
     internal Modules.Cosmic.CosmicModule Cosmic { get; }
     internal Modules.Deliveries.DeliveriesModule Deliveries { get; }
     internal Modules.Tribes.TribesModule Tribes { get; }
+    internal Modules.GrandCompany.GrandCompanyModule GrandCompany { get; }
     /// <summary>The order run (the commands start, pause and stop it).</summary>
     private RunEngine Runs => Orders.Runs;
     /// <summary>
@@ -87,11 +88,13 @@ public sealed class Plugin : IDalamudPlugin
         Cosmic = new Modules.Cosmic.CosmicModule(Context);
         Deliveries = new Modules.Deliveries.DeliveriesModule(Context);
         Tribes = new Modules.Tribes.TribesModule(Context);
+        GrandCompany = new Modules.GrandCompany.GrandCompanyModule(Context);
         // In the order they tick.
         Context.Add(Orders);
         Context.Add(Cosmic);
         Context.Add(Deliveries);
         Context.Add(Tribes);
+        Context.Add(GrandCompany);
         // The Run page shows the order run's log between runs too: a note with nothing under way goes there.
         Activities.NotesWhenIdle = Runs;
         // Cutscenes: the game's own skip, triggered only while the delivery run waits out a hand-over or the allied
@@ -115,6 +118,7 @@ public sealed class Plugin : IDalamudPlugin
                 Cosmic.Page,
                 Tribes.Page,
                 Deliveries.Page,
+                GrandCompany.Page,
                 new PlaceholderPage(Context, "The Diadem", FontAwesomeIcon.Cloud, "gathering in the Diadem"),
                 new PlaceholderPage(Context, "Ocean Fishing", FontAwesomeIcon.Ship, "ocean fishing voyages"),
             }, FontAwesomeIcon.Compass),

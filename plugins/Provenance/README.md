@@ -5,7 +5,7 @@ crystals, shows where each one comes from, and then gets it all and crafts it fo
 books, vendors, monster drops, gathering, fishing and crafting in one run.
 
 Open it with `/provenance` (or `/prov`). The pages are in a sidebar: Browse and Plan on top, then
-Run under Status, Cosmic Exploration, Tribes and Custom Deliveries under Expeditions, Character and Places under Tools, and the settings, one page each for General, Interface, Crafting,
+Run under Status, Cosmic Exploration, Tribes, Custom Deliveries and Grand Company under Expeditions, Character and Places under Tools, and the settings, one page each for General, Interface, Crafting,
 Gathering, Fishing, Monster drops, After the order, Navigation and Security. The *Places* page lists where a run
 crafts and where it goes when it ends: inn rooms, houses and apartments from your teleport list, and spots
 saved where you stand (with a name and how close the run has to get). Each place has two ticks, *Craft here*
@@ -152,6 +152,10 @@ supplies, safety and the interface with the real settings; *Take the tour again*
   - For Cosmocredits, missions of class A and up that keep the gold count going count with its bonus.
   - Material Miracle is used on crafts whose rotation alone doesn't reach full quality; each of its
     conditions is then re-planned on from the game's numbers.
+- **Grand Company** (*Expeditions*) visits your personnel officer for daily Supply and Provisioning missions.
+  Choose crafting requests, gathering and fishing requests, or both. The run hands in eligible stacks from your
+  bags first, prepares missing items and returns to the officer. If a reward would take you over the company
+  seal cap, it pauses so you can spend seals and resume.
 - **Custom Deliveries** (*Expeditions*): the week's custom deliveries for crafted and gathered requests,
   planned, made and handed in. The page shows the deliveries left of the 12 a week and when they reset, the
   bonus requests, and each client's level, this week's requests and what the next level brings; a locked

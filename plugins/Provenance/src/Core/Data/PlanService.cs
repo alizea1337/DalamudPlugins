@@ -302,12 +302,16 @@ internal sealed class PlanService : IDisposable
     }
 
     private Plan BuildPlan(Logic.Orders.Order order, GameCatalog catalog)
+        => Planner.Build(order, catalog, owned, OptionsFor(catalog));
+
+    /// <summary>The character's recipe, source and bait choices, also used to plan a separate expedition.</summary>
+    public PlannerOptions OptionsFor(GameCatalog catalog)
     {
         var c = config();
         // Bait is planned and bought before fishing; with buying bait off the player brings their own
         // (the readiness check looks at the bags instead).
         var buyBait = c.Fishing.BuyBait;
-        return Planner.Build(order, catalog, owned, new PlannerOptions
+        return new PlannerOptions
         {
             CountOwnedTargets = c.Stock.CountFinishedItems,
             FishForReduction = c.Fishing.FishForReduction,
@@ -327,7 +331,7 @@ internal sealed class PlanService : IDisposable
             FallbackBait = buyBait ? LureStandIn(catalog, c) : 0,
             BaitOnHand = id => GameState.BagCount(id),
             BaitSource = id => BaitSource(catalog, id),
-        });
+        };
     }
 
     // ------------------------------------------------------------------ fishing

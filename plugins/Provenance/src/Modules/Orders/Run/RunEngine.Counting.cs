@@ -59,26 +59,7 @@ internal sealed partial class RunEngine
     /// while fishing for reductions is on (Settings, Fishing).
     /// </summary>
     private List<GatherTarget> GathererTargets(List<GatherTarget> targets)
-    {
-        reduceFor.Clear();
-        var catalog = core.Plans.Catalog!;
-        var direct = targets.Where(t => t.Supply != Supply.Reduce).Select(t => t.ItemId).ToHashSet();
-        var list = new List<GatherTarget>();
-        foreach (var t in targets)
-        {
-            if (t.Supply != Supply.Reduce) { list.Add(t); continue; }
-            foreach (var source in Reduction.Sources(catalog, t.ItemId, core.Config.Fishing.FishForReduction))
-            {
-                if (direct.Contains(source) || reduceFor.ContainsKey(source)) continue;
-                reduceFor[source] = t;
-                // Gathered (regular or timed nodes) or fished (rod or spearfishing), as a collectable.
-                var src = catalog.Sources(source);
-                var supply = src.Has(Obtain.Gather) ? Supply.Gather : src.Has(Obtain.GatherTimed) ? Supply.GatherTimed : Supply.Fish;
-                list.Add(new GatherTarget(source, supply, t.Remaining, 0));
-            }
-        }
-        return list;
-    }
+        => GatherTargets.ExpandReductions(targets, core.Plans.Catalog!, core.Config.Fishing.FishForReduction, reduceFor);
 
     /// <summary>
     /// How many more the gatherer should gather: for a reduction's collectables, what the target still lacks less

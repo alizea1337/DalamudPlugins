@@ -1,0 +1,67 @@
+using System;
+using Provenance.Modules.GrandCompany.Logic;
+using Xunit;
+
+namespace Provenance.Tests;
+
+public sealed class CompanyMissionBoardTests
+{
+    private static readonly DateTimeOffset BeforeReset = new(2026, 11, 30, 19, 59, 59, TimeSpan.Zero);
+
+    [Fact]
+    public void A_daily_board_preserves_the_full_request_and_leaves_out_delivered_and_locked_jobs()
+    {
+        var slots = new CompanyMissionRow[11];
+        slots[0] = new(0, 3742, 1, false, false, 8, 420, true);
+        slots[7] = new(7, 4650, 3, true, true, 16, 840, true);
+        slots[8] = new(8, 5106, 10, true, false, 12, 0, true);
+
+        var day = new CompanyMissionBoard().Read(2, BeforeReset, slots);
+
+        Assert.NotNull(day);
+        Assert.Equal((byte)2, day.Company);
+        Assert.Equal(BeforeReset.AddSeconds(1), day.Reset);
+        Assert.Equal(new CompanyRequest[] { new(15, 4650, 3, true, 16, 840), new(16, 5106, 10, false, 12, 0) },
+            day.Requests);
+    }
+
+    [Theory]
+    [InlineData(11, 5106, 10)]
+    [InlineData(8, 5106, 0)]
+    [InlineData(8, 5106, 256)]
+    public void An_unidentified_or_incomplete_unlocked_request_invalidates_the_whole_board(int position, uint item, int required)
+    {
+        var slots = new CompanyMissionRow[11];
+        slots[7] = new(7, 4650, 3, true, false, 8, 420, true);
+        slots[8] = new(position, item, required, true, false, 12, 840, true);
+        Assert.Null(new CompanyMissionBoard().Read(1, BeforeReset, slots));
+    }
+
+    [Fact]
+    public void A_sparse_list_uses_the_populated_rows_job_and_ignores_empty_placeholders()
+    {
+        var slots = new CompanyMissionRow[11];
+        slots[8] = new(9, 5509, 10, true, false, 12, 840, true);
+        slots[9] = new(9, 0, 0, false, false, 0, 0, true);
+        slots[10] = new(10, 0, 0, true, false, 0, 0, true);
+        var day = new CompanyMissionBoard().Read(1, BeforeReset, slots);
+        Assert.NotNull(day);
+        Assert.Equal(new CompanyRequest(17, 5509, 10, false, 12, 840), Assert.Single(day.Requests));
+    }
+
+    [Fact]
+    public void A_board_left_open_across_the_company_reset_expires_until_reopened()
+    {
+        var board = new CompanyMissionBoard();
+        var slots = new CompanyMissionRow[11];
+        var atReset = new DateTimeOffset(2026, 11, 30, 21, 0, 0, TimeSpan.FromHours(1));
+        Assert.NotNull(board.Read(1, BeforeReset, slots));
+        Assert.Null(board.Read(1, atReset, slots));
+        Assert.Null(board.Read(1, atReset.AddMinutes(2), slots));
+        board.Closed();
+        var fresh = board.Read(1, atReset, slots);
+        Assert.NotNull(fresh);
+        Assert.Equal(new DateTimeOffset(2026, 12, 1, 20, 0, 0, TimeSpan.Zero), fresh.Reset);
+        Assert.Empty(fresh.Requests);
+    }
+}

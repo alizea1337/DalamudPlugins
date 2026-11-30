@@ -1,0 +1,272 @@
+using System;
+using System.Linq;
+using System.Numerics;
+using Dalamud.Game.ClientState.Conditions;
+using Dalamud.Game.ClientState.Objects.Enums;
+using Dalamud.Game.ClientState.Objects.Types;
+using ECommons.Automation;
+using ECommons.Automation.UIInput;
+using FFXIVClientStructs.FFXIV.Client.Game.Event;
+using FFXIVClientStructs.FFXIV.Client.UI;
+using FFXIVClientStructs.FFXIV.Component.GUI;
+using Lumina.Excel;
+using Lumina.Excel.Sheets;
+using Provenance.Core.Game;
+using Provenance.Modules.GrandCompany.Logic;
+
+namespace Provenance.Modules.GrandCompany.Game;
+
+/// <summary>A visit to the character's own personnel officer. All methods run on the framework thread.</summary>
+internal sealed unsafe partial class CompanyOfficer
+{
+    private enum Step
+    {
+        Idle, Travel, Talk, Menu, Board, Ready, Tab, Row, Request, Options, Filled, Reward, Verify,
+        Delivered, Leave, Closed, Limit, Failed,
+    }
+
+    private const string BoardWindow = "GrandCompanySupplyList";
+    private const string RewardWindow = "GrandCompanySupplyReward";
+    private readonly Travel travel = new();
+    private Step step;
+    private DateTime deadline, nextAction, quietSince;
+    private byte company;
+    private uint npcId, territory;
+    private ulong actor;
+    private ushort boardId, lastDismissed;
+    private string menuText = "";
+    private bool cap, holding;
+
+    public bool Ready => step is Step.Ready or Step.Delivered;
+    public bool Delivered => step == Step.Delivered;
+    public bool Closed => step is Step.Closed or Step.Limit;
+    public bool SealLimit => step == Step.Limit;
+    public string Status { get; private set; } = "";
+    public string? Failure { get; private set; }
+
+    public void BeginVisit(byte company)
+    {
+        Cancel();
+        this.company = company;
+        (npcId, territory, uint levelId) = company switch
+        {
+            1 => (1002388u, 128u, 4058244u),
+            2 => (1002394u, 132u, 3975025u),
+            3 => (1002391u, 130u, 3643460u),
+            _ => (0u, 0u, 0u),
+        };
+        if (!CurrentCompany() || Services.Data.GetExcelSheet<Level>().GetRowOrDefault(levelId) is not { } location
+            || location.Object.RowId != npcId || location.Territory.RowId != territory)
+        {
+            Fail("Couldn't find your company's personnel officer in the game data.");
+            return;
+        }
+        var sheet = Services.Data.Excel.GetSheet<RawRow>(Dalamud.Utility.ClientLanguageExtensions.ToLumina(Services.Data.Language),
+            "custom/000/ComDefGrandCompanyOfficer_00073");
+        menuText = sheet.GetRowOrDefault(69)?.ReadStringColumn(1).ExtractText().Trim() ?? "";
+        if (menuText.Length == 0) { Fail("Couldn't read the officer's delivery menu in your language."); return; }
+
+        var board = Interact.Ready(BoardWindow);
+        if (board != null && Services.Targets.Target is { } target && target.ObjectKind == ObjectKind.EventNpc
+            && target.BaseId == npcId && Interact.Distance(target) <= 8f && Services.ClientState.TerritoryType == territory
+            && CompanyMissions.Read()?.Company == company && !OtherWindow())
+        {
+            actor = target.GameObjectId;
+            BoardReady(board);
+            return;
+        }
+        if (board != null || OtherWindow()) { Fail("Close the open conversation or hand-over window, then start the visit again."); return; }
+        travel.GoTo("your company's personnel officer", territory, new Vector2(location.X, location.Z),
+            3.5f, () => FindOfficer()?.Position, location.Y);
+        Enter(Step.Travel, travel.Status, 420);
+    }
+
+    public void TickVisit()
+    {
+        if (step is not (Step.Travel or Step.Talk or Step.Menu or Step.Board) || !CanTick()) return;
+        if (!CurrentCompany()) { Fail("Your Grand Company changed during the visit."); return; }
+        if (step == Step.Travel)
+        {
+            travel.Tick();
+            Status = travel.Status;
+            if (travel.Current == Travel.State.Failed) { Fail(travel.Failure ?? "Couldn't reach the personnel officer."); return; }
+            if (travel.Current == Travel.State.Arrived) Enter(Step.Talk, "Talking to your company's personnel officer");
+            return;
+        }
+        if (Scene.Busy) return;
+        if (step == Step.Talk)
+        {
+            if (OtherWindow() || Interact.IsOpen(BoardWindow)) { Fail("Another conversation opened before the officer could be contacted."); return; }
+            if (FindOfficer() is not { } officer || Interact.Distance(officer) > 8f) return;
+            if (Interact.Refusal(officer) is { } why) { Fail(why); return; }
+            if (Interact.With(officer))
+            {
+                actor = officer.GameObjectId;
+                Enter(Step.Menu, "Waiting for the officer's delivery menu");
+            }
+            Delay();
+            return;
+        }
+        if (!WithOfficer()) { Fail("The conversation with your personnel officer changed."); return; }
+        if (Interact.IsOpen("SelectYesno") || Interact.IsOpen("Request"))
+        {
+            Fail("A different question opened while speaking to the personnel officer.");
+            return;
+        }
+        if (step == Step.Menu)
+        {
+            if (Interact.Menu() is { Count: > 0 } entries)
+            {
+                var choices = entries.Where(e => SameMenuText(e.Text)).ToArray();
+                if (choices.Length != 1) { Fail("The officer's menu has no matching supply and provisioning entry."); return; }
+                choices[0].Select();
+                Enter(Step.Board, "Waiting for today's delivery list");
+                return;
+            }
+            if (Interact.SkipTalk()) Delay();
+        }
+        if (step == Step.Board && Interact.Ready(BoardWindow) is var board && board != null && !OtherWindow()
+            && CompanyMissions.Read()?.Company == company)
+            BoardReady(board);
+    }
+
+    public void Leave()
+    {
+        if (step is Step.Closed or Step.Limit or Step.Leave) return;
+        if (actor == 0) { Cancel(); step = Step.Closed; return; }
+        lastDismissed = 0;
+        quietSince = default;
+        Enter(Step.Leave, "Leaving the personnel officer");
+    }
+
+    public void TickLeave()
+    {
+        if (step != Step.Leave || !CanTick() || Scene.Busy) return;
+        var hasWindow = OtherWindow() || Interact.IsOpen(BoardWindow);
+        if (hasWindow)
+        {
+            quietSince = default;
+            if (!WithOfficer() || !DismissOwned()) Fail("Close the open window to finish leaving the personnel officer.");
+            return;
+        }
+        if (Services.Condition[ConditionFlag.OccupiedInQuestEvent]) { quietSince = default; return; }
+        if (quietSince == default) quietSince = DateTime.UtcNow;
+        if (DateTime.UtcNow - quietSince < TimeSpan.FromMilliseconds(450)) return;
+        ReleaseHold();
+        actor = 0;
+        boardId = 0;
+        Enter(cap ? Step.Limit : Step.Closed, cap ? "Spend some company seals, then resume." : "Left the personnel officer");
+    }
+
+    // Stop may be called while another worker is travelling or a stranger's prompt is open.
+    public void Cancel()
+    {
+        if (step == Step.Travel) travel.Cancel();
+        if (actor != 0 && WithOfficer() && !Scene.Busy) DismissOwned();
+        ReleaseHold();
+        actor = 0;
+        boardId = lastDismissed = 0;
+        request = null;
+        cap = false;
+        Failure = null;
+        step = Step.Idle;
+    }
+
+    private bool DismissOwned()
+    {
+        var question = Interact.Ready("SelectYesno");
+        if (question != null)
+            return cap && DismissQuestion(question);
+        if (Interact.IsOpen("ContextIconMenu"))
+        {
+            var picker = Interact.Ready("ContextIconMenu");
+            if (!RequestMatches() || picker == null) return false;
+            if (DismissOnce(picker)) Interact.Close("ContextIconMenu");
+            return true;
+        }
+        if (Interact.Ready("Request") is var trade && trade != null)
+        {
+            if (!RequestMatches()) return false;
+            var cancel = ((AddonRequest*)trade)->CancelButton;
+            if (Interact.ButtonReady(cancel) && DismissOnce(trade)) cancel->ClickAddonButton(trade);
+            return true;
+        }
+        if (Interact.Ready(RewardWindow) is var reward && reward != null)
+        {
+            if (!RewardMatches(reward)) return false;
+            var cancel = ((AddonGrandCompanySupplyReward*)reward)->CancelButton;
+            if (Interact.ButtonReady(cancel) && DismissOnce(reward)) cancel->ClickAddonButton(reward);
+            return true;
+        }
+        if (Interact.Ready(BoardWindow) is var board && board != null)
+        {
+            if (boardId == 0 || board->Id != boardId) return false;
+            if (DismissOnce(board)) Callback.Fire(board, true, -1);
+            return true;
+        }
+        if (Interact.Menu() is { } menu && menu.Any(e => SameMenuText(e.Text)))
+        {
+            var dialog = Interact.Ready("SelectIconString");
+            if (dialog == null) dialog = Interact.Ready("SelectString");
+            if (dialog != null && DismissOnce(dialog)) Callback.Fire(dialog, true, -1);
+            return true;
+        }
+        return false;
+    }
+
+    private bool DismissOnce(AtkUnitBase* addon)
+    {
+        if (lastDismissed == addon->Id) return false;
+        lastDismissed = addon->Id;
+        Delay();
+        return true;
+    }
+
+    private bool CurrentCompany() => company != 0 && Services.ClientState.IsLoggedIn && Services.PlayerState.GrandCompany.RowId == company;
+    private IGameObject? FindOfficer() => Services.ClientState.TerritoryType == territory ? Interact.Nearest(ObjectKind.EventNpc, id => id == npcId) : null;
+    private bool WithOfficer()
+    {
+        if (actor == 0 || !CurrentCompany() || Services.ClientState.TerritoryType != territory
+            || Services.Objects.SearchById(actor) is not { } npc || npc.BaseId != npcId || Interact.Distance(npc) > 8f) return false;
+        var events = EventFramework.Instance();
+        return Services.Targets.Target?.GameObjectId == actor || events != null && events->SceneGameObjectId.Id == actor;
+    }
+
+    private static bool OtherWindow() => Interact.IsOpen("SelectString") || Interact.IsOpen("SelectIconString")
+        || Interact.IsOpen("Talk") || Interact.IsOpen("Request") || Interact.IsOpen("ContextIconMenu")
+        || Interact.IsOpen("SelectYesno") || Interact.IsOpen(RewardWindow);
+    private bool SameMenuText(string text) => menuText.Length > 0 && text.Trim().Replace("\u00ad", "") == menuText.Replace("\u00ad", "");
+    private void BoardReady(AtkUnitBase* board)
+    {
+        boardId = board->Id;
+        Enter(Step.Ready, "Reading today's delivery list");
+    }
+
+    private void Enter(Step next, string status, int seconds = 15)
+    {
+        step = next;
+        Status = status;
+        deadline = DateTime.UtcNow.AddSeconds(seconds);
+        nextAction = default;
+    }
+
+    private bool CanTick()
+    {
+        if (DateTime.UtcNow < deadline) return DateTime.UtcNow >= nextAction;
+        Fail($"Timed out. {Status}.");
+        return false;
+    }
+    private void Delay() => nextAction = DateTime.UtcNow.AddMilliseconds(350);
+    private void Fail(string reason)
+    {
+        if (step == Step.Travel) travel.Cancel();
+        ReleaseHold();
+        Failure = Status = reason;
+        step = Step.Failed;
+    }
+    private void ReleaseHold()
+    {
+        if (holding) OtherPlugins.HoldForHandIn(false);
+        holding = false;
+    }
+}
