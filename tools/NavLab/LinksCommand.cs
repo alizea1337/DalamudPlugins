@@ -1,13 +1,13 @@
 namespace NavLab;
 
-/// <summary>Lists a zone's interaction links from the game's data (ferries, boats, lifts, transporters within the zone).</summary>
+/// <summary>Lists a zone's own links from the game's data (lifts, ferries, interiors, teleporters, aethernets, cosmoliners).</summary>
 public sealed class LinksCommand : ICommand
 {
     public string Name => "links";
 
     public string Help => "links <territory|all>\n"
-        + "Every NPC or event object of the zone whose event is a warp to a spot of the same zone (see reach): who, the\n"
-        + "warp's own words, where it stands and where it takes one.";
+        + "The zone's own links as the shipped table builds them (see linktable), one way each: every warp within the zone and\n"
+        + "every pair of stops of its aethernets and cosmoliners, with where it starts and where it puts one down.";
 
     public int Run(string[] args, Bench bench)
     {

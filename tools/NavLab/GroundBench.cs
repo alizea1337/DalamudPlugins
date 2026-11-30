@@ -223,59 +223,13 @@ public static class GroundBench
     }
 
     /// <summary>
-    /// The zone's own interaction links from the game's data: every NPC or event object of the zone (placed by the
-    /// Level sheet or the zone's layout) whose event, directly or through a greeting or a topic menu, is a warp
-    /// (<c>Warp</c>: ferries, boats, lifts, transporters) to a spot of the same zone (the warp's <c>Level</c> row).
-    /// Each with the warp's own words ("Travel to the Isles of Umbra for 40 gil?").
+    /// The zone's own links from the game's data, as one-way pairs (name, from, to): every warp within the zone (lifts,
+    /// ferries, interiors, teleporters, Oizys's elevators) and every pair of stops of its aethernets and cosmoliners,
+    /// built as the shipped table is (<see cref="LinkTableBuilder"/>: landings through the layout's PopRanges, holders
+    /// inside prefabs counted, quest-only NPCs left out).
     /// </summary>
     public static List<(string Name, Vector3 From, Vector3 To)> Links(Bench bench, uint territory)
-    {
-        var levels = bench.Game.GetExcelSheet<Level>()!;
-        var warps = bench.Game.GetExcelSheet<Warp>()!;
-        var npcs = bench.Game.GetExcelSheet<ENpcBase>()!;
-        var objects = bench.Game.GetExcelSheet<EObj>()!;
-        var topics = bench.Game.GetExcelSheet<TopicSelect>()!;
-        var pre = bench.Game.GetExcelSheet<PreHandler>()!;
-
-        // Where each NPC and event object of the zone stands.
-        var placed = new List<(bool Npc, uint Id, Vector3 At)>();
-        foreach (var l in levels)
-            if (l.Territory.RowId == territory && l.Type is 8 or 45) placed.Add((l.Type == 8, l.Object.RowId, new Vector3(l.X, l.Y, l.Z)));
-        foreach (var (_, layer) in bench.LoadZone(territory).Layers)
-        {
-            foreach (var (id, at) in layer.EventObjects) placed.Add((false, id, at.Translation));
-            foreach (var (id, at) in layer.EventNpcs) placed.Add((true, id, at.Translation));
-        }
-
-        var list = new List<(string, Vector3, Vector3)>();
-        // The same NPC is often both in the Level sheet and in the layout, a hair apart: one yalm decides.
-        var seen = new HashSet<(uint, int, int, int)>();
-        foreach (var (isNpc, id, at) in placed)
-        {
-            if (!seen.Add((id, (int)MathF.Round(at.X), (int)MathF.Round(at.Y), (int)MathF.Round(at.Z)))) continue;
-            var events = isNpc
-                ? npcs.GetRowOrDefault(id)?.ENpcData.Select(d => d.RowId).ToList() ?? new List<uint>()
-                : objects.GetRowOrDefault(id) is { } o ? new List<uint> { o.Data.RowId } : new List<uint>();
-            var found = new List<uint>();
-            void Collect(uint e, int depth)
-            {
-                if (e == 0 || depth > 2) return;
-                if (e >> 16 == 2 && warps.HasRow(e)) found.Add(e);
-                else if (pre.GetRowOrDefault(e) is { } p) Collect(p.Target.RowId, depth + 1);
-                else if (topics.GetRowOrDefault(e) is { } topic) foreach (var s in topic.Shop) Collect(s.RowId, depth + 1);
-            }
-            foreach (var e in events) Collect(e, 0);
-            foreach (var w in found.Distinct())
-            {
-                var warp = warps.GetRow(w);
-                if (levels.GetRowOrDefault(warp.PopRange.RowId) is not { } to || to.Territory.RowId != territory) continue;
-                var words = warp.Question.ExtractText();
-                if (words.Length == 0) words = warp.Name.ExtractText();
-                list.Add(($"{(isNpc ? "NPC" : "object")} {id} \"{words}\"", at, new Vector3(to.X, to.Y, to.Z)));
-            }
-        }
-        return list;
-    }
+        => LinkTableBuilder.Pairs(LinkTableBuilder.Build(bench, new[] { territory }, new LinkTableBuilder.Account()), territory);
 
     private static Vector3 V3(JsonElement e)
     {
@@ -284,7 +238,7 @@ public static class GroundBench
     }
 
     /// <summary>The plugin's Resources folder, found from where the bench runs or where its sources were compiled.</summary>
-    private static string Resources([System.Runtime.CompilerServices.CallerFilePath] string source = "")
+    public static string Resources([System.Runtime.CompilerServices.CallerFilePath] string source = "")
     {
         foreach (var start in new[] { AppContext.BaseDirectory, Path.GetDirectoryName(source) ?? "" })
         for (var dir = new DirectoryInfo(start); dir != null; dir = dir.Parent)

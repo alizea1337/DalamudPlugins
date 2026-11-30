@@ -62,6 +62,9 @@ public sealed class LayoutItem
     public int Index;
 }
 
+/// <summary>A marker a layer places (an NPC, an event object, an aetheryte, a PopRange): its type, key, base id and place.</summary>
+public readonly record struct LayoutMarker(byte Type, uint Key, uint BaseId, LayoutTransform Transform);
+
 /// <summary>A layer of a layout file: a named set of instances that the game shows or hides as one.</summary>
 public sealed class LayoutLayer
 {
@@ -82,6 +85,12 @@ public sealed class LayoutLayer
     public readonly List<(uint BaseId, LayoutTransform Transform)> EventObjects = new();
     /// <summary>The NPCs the layer places (the game's type 8): their base id (the ENpcBase row) and where they stand.</summary>
     public readonly List<(uint BaseId, LayoutTransform Transform)> EventNpcs = new();
+    /// <summary>
+    /// The markers links are made of: NPCs (8), aetherytes and shards (12, base id = the <c>Aetheryte</c> row), the spots
+    /// warps land on (40, PopRange: the instance key is what <c>Warp.PopRange</c> and <c>Aetheryte.Level</c> name) and
+    /// event objects (45), each with the instance's key and base id.
+    /// </summary>
+    public readonly List<LayoutMarker> Markers = new();
 
     /// <summary>
     /// Shown while these variants of the zone are in force (the territory's own and, where the game has picked
@@ -117,7 +126,7 @@ public sealed class ZoneFiles
 /// </summary>
 public static class LayoutReader
 {
-    public const byte BgPart = 1, SharedGroup = 6, EventNpc = 8, EventObject = 45, CollisionBox = 57;
+    public const byte BgPart = 1, SharedGroup = 6, EventNpc = 8, Aetheryte = 12, PopRange = 40, EventObject = 45, CollisionBox = 57;
 
     /// <summary>All files start alike: a magic, the size, a number of chunks, then the chunk's magic and size.</summary>
     private const int Body = 0x14;
@@ -211,6 +220,8 @@ public static class LayoutReader
             // An event object's base id (its EObj row) follows the instance's header (type, key, name, transform).
             if (type == EventObject) layer.EventObjects.Add((d.UInt(instance + 0x30), Transform(d, instance + 0x0C)));
             if (type == EventNpc) layer.EventNpcs.Add((d.UInt(instance + 0x30), Transform(d, instance + 0x0C)));
+            if (type is EventNpc or Aetheryte or PopRange or EventObject)
+                layer.Markers.Add(new LayoutMarker(type, d.UInt(instance + 0x04), type == PopRange ? 0 : d.UInt(instance + 0x30), Transform(d, instance + 0x0C)));
             if (Item(d, instance, type) is not { } item) continue;
             item.Index = i;
             layer.Items.Add(item);
