@@ -23,7 +23,6 @@ internal static unsafe class LogbookShop
     private static readonly Lazy<IReadOnlyList<QuestionShape>> SaleQuestions = new(() => Questions.Addon(3407, 399, 4477));
     // The game warns separately about attached materia and full spiritbond. These questions may only be declined.
     private static readonly Lazy<IReadOnlyList<QuestionShape>> KeepQuestions = new(() => Questions.Addon(397, 398));
-    internal readonly record struct SalePrompt(uint Window, string? Question, bool MustKeep);
 
     public static bool AnyDialog => Interact.IsOpen("SelectYesno") || Interact.IsOpen("InputNumeric") || Interact.IsOpen("ContextMenu");
 
@@ -182,7 +181,7 @@ internal static unsafe class LogbookShop
     }
 
     /// <summary>Recognises only an owned question about selling this physical stack, including its whole quantity.</summary>
-    public static SalePrompt? CurrentPrompt(LogSaleSlot sale, uint shop, uint bags)
+    public static LogSalePrompt? CurrentPrompt(LogSaleSlot sale, uint shop, uint bags)
     {
         var handler = Handler();
         if (Interact.IsOpen("SelectYesno"))
@@ -204,7 +203,7 @@ internal static unsafe class LogbookShop
         Protected(PhysicalSlot(sale)) || LogSaleReceipt.MustKeep(handler->SellIsCollectible, handler->SellIsWithMateria,
             handler->SellIsFullySpiritbound, question, KeepQuestions.Value);
 
-    public static bool Reply(LogSaleSlot sale, uint shop, uint bags, SalePrompt observed, bool accept)
+    public static bool Reply(LogSaleSlot sale, uint shop, uint bags, LogSalePrompt observed, bool accept)
     {
         if (CurrentPrompt(sale, shop, bags) != observed || accept && observed.MustKeep) return false;
         if (observed.Question is { } text)

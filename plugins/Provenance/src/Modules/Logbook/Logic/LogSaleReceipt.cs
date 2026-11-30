@@ -1,7 +1,21 @@
+using System;
 using System.Collections.Generic;
 using Provenance.Core.Logic.Text;
 
 namespace Provenance.Modules.Logbook.Logic;
+
+internal readonly record struct LogSalePrompt(uint Window, string? Question, bool MustKeep)
+{
+    // Record the attempt before handing control to the game. Only a known pre-click refusal is retryable.
+    public bool TrySend(ref LogSalePrompt? attempted, Func<bool> send)
+    {
+        if (attempted == this) return false;
+        attempted = this;
+        if (send()) return true;
+        attempted = null;
+        return false;
+    }
+}
 
 /// <summary>One sale sent to a gil shop, with the bag total for this item and quality before the click.</summary>
 internal readonly record struct LogSaleReceipt(int BeforeCount, int StackSize, int BeforeGil)

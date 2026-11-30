@@ -22,7 +22,7 @@ internal sealed unsafe class LogbookSeller(CoreContext core, Func<LogSaleSlot?> 
     private VendorOffer? vendor;
     private ulong character, actor;
     private bool spoke, requestedBags, observedDismissal, protectedStack;
-    private LogbookShop.SalePrompt? answered;
+    private LogSalePrompt? answered;
     private uint shopWindow, contextOwner, openedBags;
     private DateTime deadline, nextAction;
     private LogSaleSlot selected;
@@ -227,12 +227,23 @@ internal sealed unsafe class LogbookSeller(CoreContext core, Func<LogSaleSlot?> 
         if (eligible && !CheckGil(gil, selected, LogbookShop.QuotedUnitPrice(selected))) return;
         // An exception after a Yes click leaves its outcome unknown. A failed pre-click check leaves the prompt unanswered.
         observedDismissal = !eligible;
-        if (LogbookShop.Reply(selected, shopWindow, contextOwner, prompt, eligible))
+        if (ReplyOnce(prompt, eligible))
         {
-            answered = prompt;
             if (!eligible) Move(Step.Decline, "Keeping the stack in your bags", 12);
         }
-        else observedDismissal = true;
+        else if (answered == null) observedDismissal = true;
+    }
+
+    private bool ReplyOnce(LogSalePrompt prompt, bool accept)
+    {
+        try { return prompt.TrySend(ref answered, () => LogbookShop.Reply(selected, shopWindow, contextOwner, prompt, accept)); }
+        catch (Exception e)
+        {
+            Services.Log.Warning(e, "Could not confirm the Logbook merchant button press");
+            step = Step.Failed;
+            Status = Failure = CheckLastSale;
+            return false;
+        }
     }
 
     private bool DeclineConfirmed() => vendor != null && receipt!.Value.Declined(observedDismissal,
@@ -283,7 +294,7 @@ internal sealed unsafe class LogbookSeller(CoreContext core, Func<LogSaleSlot?> 
             {
                 observedDismissal = true;
                 protectedStack |= prompt.MustKeep;
-                if (LogbookShop.Reply(selected, shopWindow, contextOwner, prompt, false)) answered = prompt;
+                ReplyOnce(prompt, false);
             }
             if (!receipt.HasValue && !LogbookShop.AnyDialog) Interact.Close("Shop");
         }

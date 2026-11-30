@@ -6,6 +6,27 @@ namespace Provenance.Tests;
 
 public class LogSaleReceiptTests
 {
+    [Fact]
+    public void AnExceptionAfterSendingTheShopReplyCannotSendTheSameButtonTwice()
+    {
+        var prompt = new LogSalePrompt(4, "Sell this stack?", false);
+        LogSalePrompt? attempted = null;
+        var clicks = 0;
+        bool Uncertain() { clicks++; throw new System.InvalidOperationException(); }
+        Assert.Throws<System.InvalidOperationException>(() => prompt.TrySend(ref attempted, Uncertain));
+        Assert.False(prompt.TrySend(ref attempted, Uncertain));
+        Assert.Equal(1, clicks);
+    }
+
+    [Fact]
+    public void APreClickRefusalAllowsTheSameVerifiedButtonWhenItBecomesReady()
+    {
+        var prompt = new LogSalePrompt(4, null, false);
+        LogSalePrompt? attempted = null;
+        Assert.False(prompt.TrySend(ref attempted, () => false));
+        Assert.True(prompt.TrySend(ref attempted, () => true));
+    }
+
     [Theory]
     [InlineData(true, false, false, null, true)]
     [InlineData(false, true, false, null, true)]
