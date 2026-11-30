@@ -249,8 +249,17 @@ public class NavGroundTests
         Assert.Equal(1, map.Reachable(new Vector3(10, 0, 10), limit: 1));
     }
 
-    /// <summary>A floor with a closed pocket of ground under it (the hollow inside a rock): the pocket's own floor lies nearer some places.</summary>
-    private static ZoneScene Pocket() => new ZoneScene.Builder().Floor(0, 0, 30, 30, 0).Floor(13, 13, 17, 17, -2.5f).Build();
+    /// <summary>
+    /// A rock's top with a closed pocket of ground under it (the hollow inside the rock): the pocket's own floor lies
+    /// nearer some places. The top is a placed object's (under the terrain's own ground there is only earth).
+    /// </summary>
+    private static ZoneScene Pocket()
+    {
+        var builder = new ZoneScene.Builder();
+        var top = builder.Mesh(new[] { new Vector3(0, 0, 0), new Vector3(30, 0, 0), new Vector3(30, 0, 30), new Vector3(0, 0, 30) }, new[] { 0, 2, 1, 0, 3, 2 });
+        builder.Place(top, Matrix4x4.Identity);
+        return builder.Floor(13, 13, 17, 17, -2.5f).Build();
+    }
 
     [Fact]
     public void AGoalWhoseNearestFloorIsAClosedPocketIsReachedOnTheGroundJoinedToTheStart()
@@ -423,36 +432,43 @@ public class NavGroundTests
     }
 
     /// <summary>
-    /// Water reaches on under the ground (a stream's surface under its grassy bank, New Gridania 2026-11-30): where the
-    /// first surface above it faces up, it lies inside the ground and isn't swum. Under a bridge (a slab with an
-    /// underside) it is.
+    /// Western La Noscea: the terrain holds rock arches over the road (an underside 3.6 yalms over the road, the top 1.6
+    /// above that). The road under an arch is walked; only a single sheet of the terrain has earth under it.
     /// </summary>
     [Fact]
-    public void WaterUnderTheGroundIsNotSwumButWaterUnderABridgeIs()
+    public void TheRoadUnderAnArchOfTheTerrainIsWalked()
     {
-        var scene = new ZoneScene.Builder()
-            .Floor(0, 0, 40, 16, 0, Surfaces.Water)
-            .Floor(0, 0, 40, 16, -3)
-            // A bank: ground three yalms over the water, a surface with nothing under it but the earth.
-            .Floor(0, 0, 12, 16, 3)
-            // A bridge: a slab three yalms over the water.
-            .Block(new Vector3(26, 3, 0), new Vector3(30, 3.5f, 16))
-            .Build();
-        using var map = BuildAll(scene);
+        var builder = new ZoneScene.Builder().Floor(0, 0, 40, 16, 0);
+        var v = new[]
+        {
+            new Vector3(14, 3.6f, 0), new Vector3(24, 3.6f, 0), new Vector3(24, 3.6f, 16), new Vector3(14, 3.6f, 16),
+            new Vector3(14, 5.2f, 0), new Vector3(24, 5.2f, 0), new Vector3(24, 5.2f, 16), new Vector3(14, 5.2f, 16),
+        };
+        var i = new[] { 0, 1, 2, 0, 2, 3, 4, 6, 5, 4, 7, 6, 0, 4, 5, 0, 5, 1, 1, 5, 6, 1, 6, 2, 2, 6, 7, 2, 7, 3, 3, 7, 4, 3, 4, 0 };
+        builder.Place(builder.Mesh(v, i), Matrix4x4.Identity, origin: ColliderOrigin.Terrain);
+        using var map = BuildAll(builder.Build());
 
-        var swum = new List<Vector3>();
-        foreach (var coord in map.Tiles())
-            map.Tile(coord)!.Polygons((corners, f) =>
-            {
-                if ((f & GroundFlags.Swim) == 0) return;
-                foreach (var v in corners) swum.Add(v);
-            });
+        Assert.Equal(PathEnd.Complete, map.FindPath(new Vector3(4, 0, 8), new Vector3(36, 0, 8)).End);
+        Assert.NotNull(map.Nearest(new Vector3(19, 0, 8), 1f, 0.5f));
+    }
 
-        Assert.DoesNotContain(swum, v => v.X < 11.5f);
-        // The water's top, half a yalm round: under the bank none, under the bridge and in the open some.
-        Assert.Null(map.Nearest(new Vector3(6, 0, 8), 0.5f, 0.5f));
-        Assert.NotNull(map.Nearest(new Vector3(28, 0, 8), 0.5f, 0.5f));
-        Assert.NotNull(map.Nearest(new Vector3(20, 0, 8), 0.5f, 0.5f));
+    /// <summary>
+    /// Western La Noscea: the terrain holds single sheets with air under them (a way 16 yalms over the road, no
+    /// underside). Taking what lies under a sheet of the terrain for earth cut Aleport's plaza off from the land; under a
+    /// sheet, the road is walked and the water swum.
+    /// </summary>
+    [Fact]
+    public void TheRoadAndTheWaterUnderASheetOfTheTerrainStay()
+    {
+        var builder = new ZoneScene.Builder()
+            .Floor(0, 0, 40, 8, 0)
+            .Floor(0, 8, 40, 16, 0, Surfaces.Water).Floor(0, 8, 40, 16, -3);
+        var sheet = builder.Mesh(new[] { new Vector3(14, 16, 0), new Vector3(24, 16, 0), new Vector3(24, 16, 16), new Vector3(14, 16, 16) }, new[] { 0, 2, 1, 0, 3, 2 });
+        builder.Place(sheet, Matrix4x4.Identity, origin: ColliderOrigin.Terrain);
+        using var map = BuildAll(builder.Build());
+
+        Assert.Equal(PathEnd.Complete, map.FindPath(new Vector3(4, 0, 4), new Vector3(36, 0, 4)).End);
+        Assert.NotNull(map.Nearest(new Vector3(19, 0, 12), 1f, 0.5f));
     }
 
     /// <summary>A pier of a single sheet, or a deck thinner than a step (its underside merges with its top), is no ground over the water: it is swum under.</summary>

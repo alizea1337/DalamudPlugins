@@ -90,10 +90,11 @@ public sealed class GroundPathCommand : ICommand
 {
     public string Name => "groundpath";
 
-    public string Help => "groundpath <territory> <x y z> <x y z> [--png out.png] [--tile N] [--threads N] [stage options]\n"
+    public string Help => "groundpath <territory> <x y z> <x y z> [--png out.png] [--all] [--tile N] [--threads N] [stage options]\n"
         + "Builds the tiles along the straight line between the two points (widened by one tile), searches, builds what\n"
         + "the search says it needs next, and so on until the path is complete or can't be: the time to the first path\n"
-        + "on a zone nobody has built. Prints the path; --png draws it over the tiles that were built.";
+        + "on a zone nobody has built. Prints the path; --png draws it over the tiles that were built. --all searches the\n"
+        + "whole zone built instead, as reach sees it, and says how big each end's island is.";
 
     public int Run(string[] args, Bench bench)
     {
@@ -105,6 +106,16 @@ public sealed class GroundPathCommand : ICommand
         var to = new Vector3(F(4), F(5), F(6));
         var settings = GroundBench.Settings(args);
         var scene = GroundBench.Load(bench, zone, args);
+        if (args.Contains("--all"))
+        {
+            // On the whole zone built, as reach sees it.
+            var whole = GroundBench.BuildZone(scene, settings, GroundBench.Threads(args));
+            using var built = whole.Map;
+            var found = built.FindPath(from, to);
+            Console.WriteLine($"{zone.Territory} {zone.Name}, whole zone: {found} ({found.Polygons} polygons, {found.Searched} searched); start's island {built.Reachable(from)}, goal's {built.Reachable(to)}");
+            foreach (var c in found.Corners) Console.WriteLine("  " + Text.Show(c));
+            return 0;
+        }
         var first = GroundBench.TimeToFirstPath(scene, settings, from, to, GroundBench.Threads(args));
         var path = first.Path;
         Console.WriteLine($"{zone.Territory} {zone.Name}, tiles of {settings.TileSize:0} yalms: {path} after {first.Time.TotalMilliseconds:N0} ms, {first.Tiles} tiles built in {first.Rounds} rounds; {path.Polygons} polygons, {path.Searched} searched");

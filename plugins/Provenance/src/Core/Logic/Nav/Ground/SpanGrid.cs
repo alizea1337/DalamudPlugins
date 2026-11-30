@@ -142,9 +142,6 @@ internal sealed class SpanGrid
     internal List<(int X, int Z, int Floor)>? CutCells { get; set; }
     public bool Placed(int span) => spans[span].Top == TopOfSmall;
 
-    /// <summary>The span's top is the terrain's own.</summary>
-    public bool Earth(int span) => spans[span].Top == TopOfGround;
-
     /// <summary>
     /// Adds a span to a column, merged with every span it overlaps or touches. Where the merged tops lie within
     /// <paramref name="mergeThreshold"/> cell heights of each other the higher area wins (Recast's rule: ground over

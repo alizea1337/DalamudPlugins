@@ -59,9 +59,10 @@ public static class TileFingerprint
     /// rasterizer on the world's grid, shapes filled from their own surface, only the bottom right under water dropped.
     /// 3: water under ground that faces up (inside the earth) is not swum. 4: a step onto a placed object's top only
     /// within <see cref="GroundSettings.PlacedClimb"/>. 5: only a small placed object's (<see cref="GroundSettings.SmallFootprint"/>),
-    /// and water is dropped only under the terrain's own ground.
+    /// and water is dropped only under the terrain's own ground. 6: no water or ground is dropped for lying under the
+    /// terrain (the terrain holds one-sided bridges and arches with air under them; Western La Noscea).
     /// </summary>
-    public const int BuilderVersion = 5;
+    public const int BuilderVersion = 6;
 
     /// <summary>
     /// The builds of the DotRecast libraries that make and hold the tiles: another release may build differently. Their
