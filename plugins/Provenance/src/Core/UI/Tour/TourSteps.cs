@@ -168,7 +168,7 @@ internal sealed partial class TourView
         var profile = core.Plans.Profile;
 
         Ui.BeginCard(width: w);
-        CardTitle("Gearsets", "The check reads each crafter's and gatherer's gearsets, stats and books, the same as the Character page.");
+        CardTitle("Gearsets", "Check your crafting and gathering gearsets, stats and books here. To plan materia melds for a job, open Character after the tour.");
         if (!Services.ClientState.IsLoggedIn) Ui.Wrapped("Log in to check your character.", Palette.Warn);
         else if (page != null)
         {
@@ -408,8 +408,8 @@ internal sealed partial class TourView
         ImGui.SameLine(0, 10 * s);
         using (Ui.Group())
         {
-            using (Ui.F.Strong.Push()) Ui.Text("Questions?");
-            Ui.Wrapped("The FAQ explains what Provenance does, what it leaves to you, and why.");
+            using (Ui.F.Strong.Push()) Ui.Text("Choosing your first expedition");
+            Ui.Wrapped("Open Expeditions for daily hand-ins, missing log entries and fishing voyages. The FAQ explains how to start each one.");
             ImGui.SetCursorPosX(ImGui.GetCursorPosX() - 10 * s);
             if (Ui.LinkButton("Open the FAQ", Palette.Accent, FontAwesomeIcon.ExternalLinkAlt, "Opens the FAQ in your browser.", "##tourfaq"))
                 Dalamud.Utility.Util.OpenLink(FaqUrl);

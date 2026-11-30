@@ -353,7 +353,7 @@ targeted NPC or object end (`/prov landing remove` forgets it, `/prov landing li
 | Scrips | Buying books and materials at scrip exchanges, earning scrips with collectables (done) |
 | Fishing | Rod fishing and spearfishing of its own, ported from AutoHook and GatherBuddy Reborn (done; since 0.8) |
 | Cosmic Exploration | Stellar missions, cosmic tools, class score and levels, planetary shopping and Cosmic Fortunes. See the expedition above for its optional activities. |
-| Custom Deliveries | The page with the week and every client (done; since 0.20), the run for crafted and gathered requests (done; since 0.21), then fish and spearfishing requests, a shopping list for scrips at the cap and a trip after the run; later making items ahead and a Levelling goal |
+| Custom Deliveries | Crafted and gathered requests, including the Achievement goal for client titles. Planned additions include fishing and spearfishing requests, scrip shopping, a trip after the run, preparing items ahead and a Levelling goal. |
 | Tribes | The page and the run for the crafter and gatherer societies' dailies (done; since 0.22), the battle societies' dailies and the Ixal's dailies with a fight or a password (new; still being tested), then rank quests and the intersocietal quests by button, then a shopping list for the society shops |
 
 ### To do

@@ -1,16 +1,43 @@
 # Changelog
 
-**Unreleased changes**
+## 0.31.0
 
-- Ocean Fishing and The Diadem now appear under Expeditions. Ocean Fishing fishes for voyage points, can focus
-  on voyage missions, and takes Fish Guide targets from Logbook. The Diadem can gather, inspect materials,
-  earn Skybuilders’ Scrips for a shopping list and scratch the side you choose on a Kupo of Fortune card.
-- Cosmic Exploration can now help during red alerts. If you kept the default Extras settings, your existing
-  setup will finish its current stellar mission and then join an eligible alert. Switch off *Red alerts and
-  critical missions* under *Extras* to skip them.
-- Cosmic mech operations use ground support by default. You can apply for the pilot lottery and choose
-  separately whether to buy a missing licence. Cosmic Exploration also supports class-level goals, planetary
-  shopping, Artifact Search, Stellar Reduction and Tool Mastery.
+**Expeditions, log completion and safer travel**
+
+Logbook brings the Crafting Log, Gathering Log and Fish Guide together. Pick a log to work through its missing entries. For a fish that lives at sea, Logbook can choose a sailing where you have a chance to catch it.
+
+Ocean Fishing aims for the highest voyage score by default, with a switch for voyage missions. In the Diadem you can gather a material, have it inspected and work towards a shopping list. If you play Kupo of Fortune, you choose which side of the card to scratch.
+
+Grand Company handles daily Supply and Provisioning and pauses before a hand-in would waste seals. Custom Deliveries adds **Achievement** for the twelve client titles. Under **Character**, the materia helper shows what a new set of melds would do for your job.
+
+Cosmic Exploration can finish a stellar mission and then join a red alert. Navigation checks the ground on both sides of a jump, follows covered routes indoors and checks that a flight can land on the floor you need.
+
+### Detailed changelog
+
+#### Expeditions
+
+- **Logbook.** Craft a missing recipe on the class that owns it, gather unrecorded Miner and Botanist entries or fish with the bait, time and weather the catch needs. Progress comes from your character's game records. Available entries come first. If the next known window is beyond your run time limit, Logbook pauses and shows when it opens.
+- **Ocean Fishing.** Register with Dryskthota for the Indigo or Ruby route, fish all three stops and change tackle during spectral currents. Choose *Focus on voyage missions* for an unfinished objective or *Start a Fish Guide voyage* in Logbook for a missing species. The Ocean Fishing page shows sailings, voyage achievements and the result of your trip.
+- **The Diadem.** Gather as Miner, Botanist or Fisher, including clouded gathering points and weather-dependent catches. Miners and Botanists at level 80 can use the Aetheromatic Auger for the selected material. Flotpassant inspects full batches, and the shopping list earns and spends Skybuilders’ Scrips at Enie.
+- **Kupo of Fortune.** Earn vouchers through eligible deliveries to Potkin or use vouchers you already have. At Lizbeth, the left stamp offers second to fourth prize. The right side also offers first and fifth. *Choose in game* saves the choice for you.
+- **Grand Company.** Select Supply, Provisioning or both. The expedition reads your personnel officer’s daily list, uses suitable items from your bags and prepares missing items. If the next reward would exceed the seal cap, spend seals and press *Resume* to check the balance again.
+- **Custom Deliveries.** The *Achievement* goal shows lifetime progress for each client you include. The closest title comes first. A client on 149 receives one more hand-in. The plan respects both weekly allowances, six per client and twelve overall, and waits for the game to confirm progress.
+
+#### Cosmic Exploration
+
+- *Red alerts and critical missions* is enabled by default. The run finishes its current stellar mission before taking eligible critical work on a selected class and delivering the supplies to the collection site.
+- *Mech ops* uses ground support by default. *Apply as a pilot* spends a licence to enter the draw. Buying a missing licence is a separate choice, limited to 1,000 planetary credits.
+- *Class levels* works towards a level you choose. Planetary shopping supports exploration tokens and dronebits. *Artifact Search* can launch a drone on Oizys or Auxesia and take the recovered record to Kaede. Gathering missions support Stellar Reduction, and Tool Mastery on Auxesia opens after the final cosmic tool.
+- When boarding with Cruisingway, the run walks close enough to talk, dismounts and waits for his dialogue. At Researchingway, the tool upgrade checks the confirmation box and waits for Yes to become available.
+
+#### Navigation, gear and everyday runs
+
+- Ground routes can use checked jumps and drops, recognise closed quest gates and verify that a housing gate opens. Housing routes account for outdoor furnishings when approaching saved Places.
+- Nearby targets under the same roof can be reached directly on foot. Flight checks the way into open air and looks for a landing connected to the destination’s floor. This covers the reported route to Ba Go at Camp Overlook.
+- Repeated trouble on a stretch of ground can change the next route. These observations stay on your PC, distinguish the direction of travel and fade with time.
+- *Plan materia melds* on the Character page compares whole sets for all crafters and gatherers. It shows expected stat gains, replacements, advanced meld chances and shared-gear effects. You can set your own targets and carry out the chosen melds in game.
+- Optional society quest rewards favour commonly used materia, including Critical Hit, CP and GP, regardless of grade. Active runs also keep the automatic Away timer fresh during stationary work.
+- The first-time tour now points to Expeditions. New Tripwire debug logs record the reason and distance for a stop while keeping player names out of the report.
 
 ## 0.30.0
 

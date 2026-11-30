@@ -11,6 +11,18 @@ the [README](../README.md). Something not answered here? Ask in
 Yes: *Take the tour again* under Settings › General. It shows your settings as they are and changes nothing
 until you do.
 
+### Where do I start after the tour?
+
+For a daily hand-in, open **Expeditions → Grand Company**. For a weekly client title, open **Custom Deliveries**
+and choose **Achievement**. To fill gaps in your Crafting Log, Gathering Log or Fish Guide, start on **Logbook**.
+Ocean Fishing, the Diadem and Cosmic Exploration each have their own expedition page.
+
+### Can my character go Away while an expedition is waiting?
+
+While a run is working, Provenance refreshes the game's automatic Away countdown, including during stationary
+crafting and timed waits. Pausing or stopping the run lets the normal countdown resume. A character who is
+already Away keeps that status.
+
 ### Why doesn't Provenance use the market board?
 
 It's left out on purpose. Provenance turns a list into finished items from what the game hands out
@@ -54,6 +66,13 @@ it was walking. After three failures there within a week it looks for a way roun
 only one it can find, it keeps it. Walking successfully through the spot in that direction reduces its count.
 The observations stay on your PC. The bug report includes the current zone's observations and map correction IDs.
 
+### Why did navigation stop at a ledge or gate?
+
+Before crossing a ledge, a trip checks the take-off point and landing. If the character misses the jump, it
+waits for their feet to reach the ground before looking for another route. A closed quest gate can block a
+route even when the destination is only a few steps away. Housing routes can also change when a furnishing
+moves. Use *Show the path and map* under **Settings → Navigation** to see the route.
+
 ### How do I run Grand Company Supply and Provisioning?
 
 Open **Expeditions → Grand Company**. Choose **Supply missions** for your crafting classes or
@@ -91,7 +110,7 @@ Not yet: a run takes one order at a time. A queue of orders is on the to-do list
 
 These are things a run can't get on its own: sold only for another currency or by other players, over your
 vendor price cap (Settings, General), monster drops with no known spawn area, or only found in the Diadem,
-Cosmic Exploration or Ocean Fishing. Each row says which. The order doesn't start until you have them, so a
+Cosmic Exploration or Ocean Fishing. For these activities, open the matching page under **Expeditions** to get the item, then return to the order. Each row gives the source. The order doesn't start until you have them, so a
 run never stops halfway for something it was never going to get; each row's trash button takes the ordered
 items that need it off the order instead.
 
