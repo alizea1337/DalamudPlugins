@@ -473,6 +473,7 @@ public sealed class Plugin : IDalamudPlugin
     public void Dispose()
     {
         Services.Framework.Update -= OnUpdate;
+        probe.Dispose();
         // The watch's chat listener first: nothing below may keep it attached to a plugin that's gone.
         try { Modules.Tribes.Game.QuestWatch.Dispose(); }
         catch (Exception e) { Services.Log.Error(e, "Stopping the quest watch failed"); }

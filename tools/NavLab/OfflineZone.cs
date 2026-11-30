@@ -272,25 +272,21 @@ public sealed class OfflineZone
         }
 
         int mesh;
-        Matrix4x4 place;
         ulong mask;
         if (item.Shape == LayoutShape.Mesh)
         {
             if (item.Path.Length == 0 || Mesh(item.Path) is not { } found) return;
             mesh = found;
             mask = item.MaterialMask;
-            place = item.Transform.MatrixIn(options.TurnOrder) * parent;
         }
         else
         {
             mesh = Shape(item.Shape);
             // A simple shape has no materials of its own: the game uses the placement's and ignores the mask.
             mask = ulong.MaxValue;
-            place = invisible
-                ? (item.Transform with { Scale = LayoutShapes.Round(Piece(item.Shape), item.Transform.Scale) }).MatrixIn(options.TurnOrder) * parent
-                : OnPart(item) * item.Transform.MatrixIn(options.TurnOrder) * parent;
         }
 
+        var place = LocalCollider(item, options.TurnOrder) * parent;
         builder.Place(mesh, place, key, item.MaterialId, mask, invisible ? ColliderOrigin.Invisible : ColliderOrigin.Part);
         if (place.GetDeterminant() < 0) Counts.Mirrored++;
         if (invisible)
@@ -312,14 +308,18 @@ public sealed class OfflineZone
         }
     }
 
-    /// <summary>Where a visible part's simple shape sits inside the part (<see cref="LayoutShapes.OnPart"/>).</summary>
-    private Matrix4x4 OnPart(LayoutItem item)
+    /// <summary>Where a collider sits in its enclosing group, for a zone and for a yard object's prefab.</summary>
+    internal static Matrix4x4 LocalCollider(LayoutItem item, string turnOrder)
     {
+        if (item.Shape == LayoutShape.Mesh) return item.Transform.MatrixIn(turnOrder);
+        if (item.Type == LayoutReader.CollisionBox)
+            return (item.Transform with { Scale = LayoutShapes.Round(Piece(item.Shape), item.Transform.Scale) }).MatrixIn(turnOrder);
         var own = item.ShapeTransform;
-        return LayoutShapes.OnPart(Piece(item.Shape), item.ShapeBounds, own.Scale, (own with { Scale = Vector3.One }).MatrixIn(options.TurnOrder));
+        return LayoutShapes.OnPart(Piece(item.Shape), item.ShapeBounds, own.Scale, (own with { Scale = Vector3.One }).MatrixIn(turnOrder))
+            * item.Transform.MatrixIn(turnOrder);
     }
 
-    private static PieceShape Piece(LayoutShape shape) => shape switch
+    internal static PieceShape Piece(LayoutShape shape) => shape switch
     {
         LayoutShape.Box => PieceShape.Box,
         LayoutShape.Sphere => PieceShape.Sphere,

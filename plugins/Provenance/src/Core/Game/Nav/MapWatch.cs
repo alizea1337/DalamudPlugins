@@ -73,7 +73,7 @@ internal sealed class MapWatch : IDisposable, IReportSection
     public string What => "Navigation observations";
     public void Write(ReportWriter report) => Experience.Write(report, Maps);
 
-    private static NavFixTable ReadFixes()
+    internal static NavFixTable ReadFixes()
     {
         try
         {

@@ -10,6 +10,7 @@ using FFXIVClientStructs.FFXIV.Client.LayoutEngine;
 using FFXIVClientStructs.FFXIV.Client.LayoutEngine.Group;
 using FFXIVClientStructs.FFXIV.Client.LayoutEngine.Layer;
 using Lumina.Excel.Sheets;
+using Provenance.Core.Logic.Nav.Maps;
 using BgCollider = FFXIVClientStructs.FFXIV.Common.Component.BGCollision.ColliderType;
 
 namespace Provenance.Core.Game.Nav;
@@ -27,7 +28,7 @@ namespace Provenance.Core.Game.Nav;
 /// instance keys). Nothing runs until a command asks. The log holds zone, row and instance numbers and positions,
 /// never a name. Background: <c>.scratch/research/nav-stage4/gates.md</c> section 6 and <c>yard-furniture.md</c> section 7.
 /// </remarks>
-internal sealed unsafe class NavProbe
+internal sealed unsafe partial class NavProbe : IDisposable
 {
     private const string Area = "probe";
     private const int MaxDoors = 60;
@@ -77,6 +78,7 @@ internal sealed unsafe class NavProbe
                 Services.Chat.Print("[Provenance] Following the yard objects for five minutes (every second for 90 seconds, then every 5). Walk about 300 yalms through the ward meanwhile. /prov nav probe stop ends it.");
                 return;
             case "stop":
+                wardCancel?.Cancel();
                 Services.Chat.Print(series == Series.None ? "[Provenance] No probe series is running." : "[Provenance] Probe series stopped.");
                 End("stopped");
                 return;
@@ -89,6 +91,7 @@ internal sealed unsafe class NavProbe
     /// <summary>Every frame: the series that is running, if any (a bounded time each).</summary>
     public void Tick()
     {
+        FinishWardProbe();
         if (series == Series.None) return;
         var now = seriesClock.Elapsed;
         if (series == Series.Doors && now > DoorWatch) { End("done"); return; }
@@ -373,7 +376,7 @@ internal sealed unsafe class NavProbe
     }
 
     /// <summary>Yard probes 1, 3, 4, 6, 7, 8 in a housing district; null elsewhere.</summary>
-    private static string? Yard(LayoutManager* layout, TerritoryType? row)
+    private string? Yard(LayoutManager* layout, TerritoryType? row)
     {
         var hm = HousingManager.Instance();
         if (hm == null) return null;
@@ -419,12 +422,15 @@ internal sealed unsafe class NavProbe
 
         // 8: the cost of a hash over the list and of a whole zone read.
         var watch = Stopwatch.StartNew();
-        var hash = 14695981039346656037UL;
-        foreach (var r in records) hash = (hash ^ r.Id ^ (ulong)BitConverter.SingleToUInt32Bits(r.At.X) ^ BitConverter.SingleToUInt32Bits(r.Rotation)) * 1099511628211UL;
+        var visit = new YardVisit(layout->TerritoryTypeId, hm->GetCurrentWard(), hm->GetCurrentDivision());
+        var placed = records.Select(r => new YardRecord(r.Id, r.At, r.Rotation)).ToArray();
+        var hash = YardSnapshot.Fingerprint(visit, placed);
         var hashMs = watch.Elapsed.TotalMilliseconds;
         watch.Restart();
         var read = row is { } zone ? ZoneReader.Read(zone.RowId, zone.Bg.ExtractText(), flight: false, saved: false, out _) : null;
         Log($"cost: hashing the list {hashMs:0.000} ms (hash {hash:X}), a whole zone read {watch.Elapsed.TotalMilliseconds:0.0} ms ({read?.Pieces.Count ?? 0} pieces)");
+        if (row?.TerritoryIntendedUse.RowId == 13 && read != null && hm->OutdoorTerritory != null && territory != null && territory->IsLoaded())
+            StartWardProbe(visit, Services.Objects.LocalPlayer?.CurrentWorld.RowId ?? 0, placed, read);
 
         // 3: whether the objects' groups are listed with the layout.
         int groups = 0, yardGroups = 0, yardParts = 0, dynaParts = 0, dynaPartsOn = 0;
@@ -500,7 +506,6 @@ internal sealed unsafe class NavProbe
             var f = p.Value;
             if (f == null) continue;
             list.Add(new Record(f->Id, f->Position, f->Rotation, f->Index, f->Stain));
-            if (list.Count >= 1000) break;
         }
         return list;
     }
