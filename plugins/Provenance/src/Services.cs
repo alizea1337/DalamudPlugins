@@ -31,4 +31,6 @@ internal sealed class Services
     [PluginService] internal static ISigScanner SigScanner { get; private set; } = null!;
     [PluginService] internal static ISeStringEvaluator SeStrings { get; private set; } = null!;
     [PluginService] internal static IDtrBar DtrBar { get; private set; } = null!;
+    /// <summary>The movement type ("Legacy" or "Standard"), which Provenance's own navigation steers by.</summary>
+    [PluginService] internal static IGameConfig GameConfig { get; private set; } = null!;
 }

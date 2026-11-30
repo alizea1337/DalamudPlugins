@@ -41,7 +41,7 @@ public sealed class Configuration : IPluginConfiguration
     /// <summary>The Places page: inn rooms, houses and spots to craft at and to go to when a run ends.</summary>
     public PlacesSettings Places { get; set; } = new();
     public SecuritySettings Security { get; set; } = new();
-    /// <summary>Provenance's own navigation (the Navigation page). Off by default; while vnavmesh still moves the character it only builds maps.</summary>
+    /// <summary>Provenance's own navigation (the Navigation page). Off by default: then vnavmesh moves the character, as before.</summary>
     public NavigationSettings Navigation { get; set; } = new();
     /// <summary>Timing figures for estimates, adjusted by every run.</summary>
     public Core.Logic.Estimating.Timings Timings { get; set; } = new();
@@ -228,18 +228,20 @@ public sealed class FishingSettings
 }
 
 /// <summary>
-/// Provenance's own navigation, on the Navigation page. Until it replaces vnavmesh the switch only builds the maps and answers
-/// questions about them; trips still use vnavmesh.
+/// Provenance's own navigation, on the Navigation page. While the switch is on it builds the maps and moves the character
+/// on Provenance's trips instead of vnavmesh.
 /// </summary>
 [Serializable]
 public sealed class NavigationSettings
 {
-    /// <summary>"Use Provenance's own navigation". Off: no map is built.</summary>
+    /// <summary>"Use Provenance's own navigation". Off: no map is built and vnavmesh moves the character, as before.</summary>
     public bool UseOwn { get; set; }
     /// <summary>"Map building": how much of the PC building maps may take.</summary>
     public Core.Logic.Nav.Maps.MapBuildSpeed BuildSpeed { get; set; } = Core.Logic.Nav.Maps.MapBuildSpeed.Normal;
     /// <summary>"Show the path and map": the ground map near the character and the last path, drawn in the world.</summary>
     public bool ShowPathAndMap { get; set; }
+    /// <summary>"Turn the camera the way the character is going" while Provenance's own navigation moves it. Off: the camera is left alone.</summary>
+    public bool TurnCamera { get; set; }
 }
 
 /// <summary>The Security tab: getting unstuck, trades, other plugins, the tripwire, and limits for a run.</summary>

@@ -90,37 +90,141 @@ internal static class Ipc
     }
 }
 
-/// <summary>vnavmesh: pathfinding and movement.</summary>
-internal static class Vnav
+/// <summary>
+/// What finds paths and moves the character on Provenance's trips: vnavmesh through its IPC, or Provenance's own
+/// navigation (behind "Use Provenance's own navigation"). The activities only ever see <see cref="Vnav"/>.
+/// </summary>
+internal interface INavigator
+{
+    /// <summary>For messages: "vnavmesh", "Provenance's navigation".</summary>
+    string Name { get; }
+    /// <summary>For messages: "vnavmesh's map", "Provenance's map".</summary>
+    string MapName { get; }
+    bool Available { get; }
+    bool Ready { get; }
+    float BuildProgress { get; }
+    bool Busy { get; }
+    bool Pathfinding { get; }
+    bool MoveTo(Vector3 destination, bool fly);
+    bool MoveCloseTo(Vector3 destination, bool fly, float range);
+    Vector3? FlagPoint { get; }
+    Vector3? NearestPoint(Vector3 near, float halfXz, float halfY);
+    void Stop();
+    System.Threading.Tasks.Task<System.Collections.Generic.List<Vector3>>? GroundPath(Vector3 from, Vector3 to);
+    /// <summary>Why the last trip asked for can't be done (a plain sentence), once it has ended; null while it goes on or went well.</summary>
+    string? Failure { get; }
+}
+
+/// <summary>vnavmesh: pathfinding and movement through its IPC.</summary>
+internal sealed class Vnavmesh : INavigator
 {
     public const string InternalName = "vnavmesh";
 
-    public static bool Available => Ipc.IsLoaded(InternalName);
-    public static bool Ready => Ipc.Func("vnavmesh.Nav.IsReady", false);
-    public static float BuildProgress => Ipc.Func("vnavmesh.Nav.BuildProgress", -1f);
+    public string Name => "vnavmesh";
+    public string MapName => "vnavmesh's map";
+    public bool Available => Ipc.IsLoaded(InternalName);
+    public bool Ready => Ipc.Func("vnavmesh.Nav.IsReady", false);
+    public float BuildProgress => Ipc.Func("vnavmesh.Nav.BuildProgress", -1f);
+    public bool Busy => Ipc.Func("vnavmesh.SimpleMove.PathfindInProgress", false) || Ipc.Func("vnavmesh.Path.IsRunning", false);
+    public bool Pathfinding => Ipc.Func("vnavmesh.SimpleMove.PathfindInProgress", false);
 
-    /// <summary>True while a path is being computed or walked.</summary>
-    public static bool Busy => Ipc.Func("vnavmesh.SimpleMove.PathfindInProgress", false) || Ipc.Func("vnavmesh.Path.IsRunning", false);
-
-    /// <summary>True while a path is still being worked out: the character stands still meanwhile (a long flight can take several seconds).</summary>
-    public static bool Pathfinding => Ipc.Func("vnavmesh.SimpleMove.PathfindInProgress", false);
-
-    public static bool MoveTo(Vector3 destination, bool fly)
+    public bool MoveTo(Vector3 destination, bool fly)
         => Ipc.Func("vnavmesh.SimpleMove.PathfindAndMoveTo", destination, fly, false);
 
-    public static Vector3? FlagPoint => Ipc.Func<Vector3?>("vnavmesh.Query.Mesh.FlagToPoint");
+    public Vector3? FlagPoint => Ipc.Func<Vector3?>("vnavmesh.Query.Mesh.FlagToPoint");
 
-    /// <summary>Walks until within <paramref name="range"/> of the destination.</summary>
-    public static bool MoveCloseTo(Vector3 destination, bool fly, float range)
+    public bool MoveCloseTo(Vector3 destination, bool fly, float range)
         => Ipc.Func<Vector3, bool, float, bool>("vnavmesh.SimpleMove.PathfindAndMoveCloseTo", destination, fly, range, false);
 
-    /// <summary>Closest point on the walkable mesh to a spot (height guessed from where the player stands).</summary>
-    public static Vector3? NearestPoint(Vector3 near, float halfXz, float halfY)
+    public Vector3? NearestPoint(Vector3 near, float halfXz, float halfY)
         => Ipc.Func<Vector3, float, float, Vector3?>("vnavmesh.Query.Mesh.NearestPoint", near, halfXz, halfY);
 
-    public static void Stop() => Ipc.Action("vnavmesh.Path.Stop");
+    public void Stop() => Ipc.Action("vnavmesh.Path.Stop");
+
+    public System.Threading.Tasks.Task<System.Collections.Generic.List<Vector3>>? GroundPath(Vector3 from, Vector3 to)
+        => Ipc.Func<Vector3, Vector3, bool, System.Threading.Tasks.Task<System.Collections.Generic.List<Vector3>>>("vnavmesh.Nav.Pathfind", from, to, false);
+
+    public string? Failure => null;
+}
+
+/// <summary>
+/// The navigator every trip uses: vnavmesh, or Provenance's own while "Use Provenance's own navigation" is on (with no
+/// quiet fallback to vnavmesh: a trip it can't do fails with its reason, <see cref="Failure"/>). Switched off, it is
+/// vnavmesh exactly as before. Kept until vnavmesh is cut.
+/// </summary>
+internal static class Vnav
+{
+    public const string InternalName = Vnavmesh.InternalName;
+
+    private static readonly Vnavmesh Mesh = new();
+    private static INavigator? own;
+    private static Func<bool> useOwn = () => false;
+    private static INavigator? last;
+
+    /// <summary>Plugin.cs: Provenance's own navigator, used while <paramref name="on"/> says so.</summary>
+    public static void Own(INavigator navigator, Func<bool> on)
+    {
+        own = navigator;
+        useOwn = on;
+    }
+
+    /// <summary>Plugin.cs, on unload.</summary>
+    public static void Forget()
+    {
+        own = null;
+        useOwn = () => false;
+        last = null;
+    }
+
+    private static INavigator Current
+    {
+        get
+        {
+            var now = own != null && useOwn() ? own : Mesh;
+            // The switch flipped under a trip: the one that was moving stops.
+            if (last != null && !ReferenceEquals(last, now))
+            {
+                try { if (last.Busy) last.Stop(); }
+                catch (Exception e) { Services.Log.Warning(e, "Stopping the previous navigator failed"); }
+            }
+            last = now;
+            return now;
+        }
+    }
+
+    /// <summary>True while Provenance's own navigation moves the character.</summary>
+    public static bool IsOwn => own != null && useOwn();
+
+    public static string Name => Current.Name;
+    public static string MapName => Current.MapName;
+    public static bool Available => Current.Available;
+    public static bool Ready => Current.Ready;
+    public static float BuildProgress => Current.BuildProgress;
+
+    /// <summary>True while a path is being computed or walked.</summary>
+    public static bool Busy => Current.Busy;
+
+    /// <summary>True while a path is still being worked out: the character stands still meanwhile (a long flight can take several seconds).</summary>
+    public static bool Pathfinding => Current.Pathfinding;
+
+    public static bool MoveTo(Vector3 destination, bool fly) => Current.MoveTo(destination, fly);
+
+    public static Vector3? FlagPoint => Current.FlagPoint;
+
+    /// <summary>Walks until within <paramref name="range"/> of the destination.</summary>
+    public static bool MoveCloseTo(Vector3 destination, bool fly, float range) => Current.MoveCloseTo(destination, fly, range);
+
+    /// <summary>Closest point on the walkable mesh to a spot (height guessed from where the player stands).</summary>
+    public static Vector3? NearestPoint(Vector3 near, float halfXz, float halfY) => Current.NearestPoint(near, halfXz, halfY);
+
+    public static void Stop() => Current.Stop();
 
     /// <summary>The walking path (no flying) between two points, worked out in the background; null when it can't be asked.</summary>
-    public static System.Threading.Tasks.Task<System.Collections.Generic.List<Vector3>>? GroundPath(Vector3 from, Vector3 to)
-        => Ipc.Func<Vector3, Vector3, bool, System.Threading.Tasks.Task<System.Collections.Generic.List<Vector3>>>("vnavmesh.Nav.Pathfind", from, to, false);
+    public static System.Threading.Tasks.Task<System.Collections.Generic.List<Vector3>>? GroundPath(Vector3 from, Vector3 to) => Current.GroundPath(from, to);
+
+    /// <summary>
+    /// Why the last trip asked for can't be done, once it has ended (Provenance's own navigation only; vnavmesh gives
+    /// none): a trip seeing it fails with it instead of trying again.
+    /// </summary>
+    public static string? Failure => Current.Failure;
 }

@@ -10,8 +10,8 @@ using Provenance.Core.UI.Theme;
 namespace Provenance.Core.UI.Pages;
 
 /// <summary>
-/// Everything for Provenance's own navigation: the switch, how hard map building may work, the saved maps, "Show the
-/// path and map", and the state of this zone's map. Until it replaces vnavmesh, the switch only builds the maps.
+/// Everything for Provenance's own navigation: the switch (it maps the zones and moves the character instead of vnavmesh),
+/// "Show the path and map", the camera setting, how hard map building may work, the saved maps, and this zone's map.
 /// </summary>
 internal sealed class NavigationPage : Page
 {
@@ -39,8 +39,8 @@ internal sealed class NavigationPage : Page
     {
         var s = Ui.S;
         var w = MathF.Min(Ui.RemainingWidth(), 720 * s);
-        Ui.Heading("Navigation", "Provenance's own way of finding paths, to replace vnavmesh. For now it only maps the zones you visit; "
-                                 + "vnavmesh still moves your character on every trip.");
+        Ui.Heading("Navigation", "Provenance's own way of finding paths and moving your character, to replace vnavmesh. "
+                                 + "Switched off, vnavmesh moves your character as before.");
         ImGui.Dummy(new Vector2(0, 2 * s));
         DrawSwitch(w);
         DrawZone(w);
@@ -54,8 +54,8 @@ internal sealed class NavigationPage : Page
         Ui.BeginCard(width: w);
         var on = nav.UseOwn;
         if (Ui.Checkbox("Use Provenance's own navigation", ref on,
-                "Maps every zone you enter, in the background, and keeps the maps for next time. Trips still use vnavmesh for now: "
-                + "this only gets the maps ready for when Provenance moves your character itself."))
+                "Maps every zone you enter, in the background, keeps the maps for next time, and moves your character on "
+                + "Provenance's trips instead of vnavmesh. A trip it can't make stops with the reason."))
         {
             nav.UseOwn = on;
             Config.Save();
@@ -72,6 +72,16 @@ internal sealed class NavigationPage : Page
                         + "For checking the map; nothing else changes."))
                 {
                     nav.ShowPathAndMap = show;
+                    Config.Save();
+                }
+                ImGui.Dummy(new Vector2(0, 2 * s));
+                ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 30 * s);
+                var camera = nav.TurnCamera;
+                if (Ui.Checkbox("Turn the camera the way the character is going", ref camera,
+                        "While Provenance moves your character, the camera turns slowly round behind it, unless you turn it "
+                        + "yourself. Off, the camera is left alone."))
+                {
+                    nav.TurnCamera = camera;
                     Config.Save();
                 }
             }

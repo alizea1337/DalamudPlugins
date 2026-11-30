@@ -100,6 +100,8 @@ public sealed class Plugin : IDalamudPlugin
         Plans.RunCrafting = () => Runs.Active && Runs.Crafting;
         guard = new Core.Workers.Guard(Context);
         Core.Game.Travel.Landings = () => Config.Landings;
+        // Trips go through Vnav: Provenance's own navigation while its switch is on, vnavmesh otherwise.
+        Vnav.Own(Context.Mover, () => Config.Navigation.UseOwn);
         Main = new MainWindow(Context, new NavGroup[]
         {
             new(null, new Page[] { Orders.BrowsePage, Orders.PlanPage, Orders.RunPage }),
@@ -143,7 +145,7 @@ public sealed class Plugin : IDalamudPlugin
         mapOverlay = new Core.Game.Nav.MapOverlay(Config, Context.Maps);
         pluginInterface.UiBuilder.Draw += DrawMapOverlay;
 
-        var help = new CommandInfo(OnCommand) { HelpMessage = "Open Provenance. /provenance plan | browse | import | character | settings | start | pause | stop | compact | bugreport | landing | tp <aetheryte> | flag" };
+        var help = new CommandInfo(OnCommand) { HelpMessage = "Open Provenance. /provenance plan | browse | import | character | settings | start | pause | stop | compact | bugreport | landing | tp <aetheryte> | flag | nav go flag|target | nav stop" };
         Services.Commands.AddHandler(Command, help);
         Services.Commands.AddHandler(Alias, new CommandInfo(OnCommand) { ShowInHelp = false });
         pluginInterface.UiBuilder.Draw += windows.Draw;
@@ -280,6 +282,7 @@ public sealed class Plugin : IDalamudPlugin
             }
             case "readreport": ReadReportCommand(); return;
             case "landing": LandingCommand(rest); return;
+            case "nav": NavCommand(rest); return;
         }
         switch (trimmed.ToLowerInvariant())
         {
@@ -319,15 +322,64 @@ public sealed class Plugin : IDalamudPlugin
         else Services.Chat.Print("[Provenance] Nothing to stop.");
     }
 
-    /// <summary>/prov flag: walks (or flies, when airborne) to the map flag with vnavmesh.</summary>
+    /// <summary>
+    /// /prov nav go flag|target: Provenance's own navigation takes the character to the map flag (in this zone) or the
+    /// target, mounting and flying where that is allowed and worth it, and says in the chat how it ended; /prov nav stop
+    /// stops it. For trying the navigation outside a run; it needs the switch on the Navigation page.
+    /// </summary>
+    private void NavCommand(string rest)
+    {
+        var words = rest.ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var verb = words.Length > 0 ? words[0] : "";
+        if (verb == "stop")
+        {
+            var moving = Context.Mover.Busy;
+            Context.Mover.Stop();
+            Services.Chat.Print(moving ? "[Provenance] Stopped moving." : "[Provenance] Provenance's navigation isn't moving the character.");
+            return;
+        }
+        var what = words.Length > 1 ? words[1] : "";
+        if (verb != "go" || what is not ("flag" or "target"))
+        {
+            Services.Chat.Print("[Provenance] /prov nav go flag — to the map flag; /prov nav go target — to your target; /prov nav stop — stop.");
+            return;
+        }
+        if (!Config.Navigation.UseOwn) { Services.Chat.PrintError("[Provenance] Switch on \"Use Provenance's own navigation\" on the Navigation page first."); return; }
+        System.Numerics.Vector3 to;
+        float range;
+        if (what == "flag")
+        {
+            if (Context.Mover.FlagPoint is not { } flag)
+            {
+                Services.Chat.PrintError("[Provenance] Place a map flag in this zone first (or wait a moment: the map round it may still be being built).");
+                return;
+            }
+            to = flag;
+            range = 1f;
+        }
+        else
+        {
+            if (Services.Targets.Target is not { } target) { Services.Chat.PrintError("[Provenance] Target something first."); return; }
+            to = target.Position;
+            range = MathF.Max(1.5f, target.HitboxRadius + 1f);
+        }
+        var c = Services.Condition;
+        var fly = c[Dalamud.Game.ClientState.Conditions.ConditionFlag.InFlight] || c[Dalamud.Game.ClientState.Conditions.ConditionFlag.Diving]
+                  || Core.Game.Travel.MayFlyHere();
+        if (Context.Mover.Go(to, fly, range, mayMount: true, announce: true))
+            Services.Chat.Print($"[Provenance] Working out the way to the {what}{(fly ? " (it flies where that's worth it)" : "")}. /prov nav stop stops.");
+        else Services.Chat.PrintError("[Provenance] " + (Context.Mover.Failure ?? "Couldn't start the trip."));
+    }
+
+    /// <summary>/prov flag: walks (or flies, when airborne) to the map flag with the navigation in use (vnavmesh, or Provenance's own when switched on).</summary>
     private static void FlagCommand()
     {
-        if (!Vnav.Available) { Services.Chat.PrintError("[Provenance] vnavmesh isn't loaded."); return; }
-        if (!Vnav.Ready) { Services.Chat.PrintError("[Provenance] vnavmesh is still building the map for this zone."); return; }
+        if (!Vnav.Available) { Services.Chat.PrintError($"[Provenance] {Vnav.Name} isn't loaded."); return; }
+        if (!Vnav.Ready) { Services.Chat.PrintError($"[Provenance] {Vnav.Name} is still building the map for this zone."); return; }
         if (Vnav.FlagPoint is not { } point) { Services.Chat.PrintError("[Provenance] Place a map flag first."); return; }
         var fly = Services.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.InFlight];
         if (Vnav.MoveTo(point, fly)) Services.Chat.Print($"[Provenance] Moving to the flag{(fly ? " by air" : "")}. Type /prov stop to stop.");
-        else Services.Chat.PrintError("[Provenance] vnavmesh is already busy with another path.");
+        else Services.Chat.PrintError("[Provenance] " + (Vnav.Failure ?? $"{Vnav.Name} is already busy with another path."));
     }
 
     private void OnUpdate(Dalamud.Plugin.Services.IFramework framework)
@@ -340,6 +392,8 @@ public sealed class Plugin : IDalamudPlugin
             PlaceTest.Tick();
             if (Main.IsOpen && Services.ClientState.IsLoggedIn) Context.PlaceWatch.Refresh();
             Activities.Tick();
+            // Provenance's own movement, after the activities asked for their trips this frame.
+            Context.Mover.Tick();
             serverBar?.Update();
             Context.Navigation.Tick();
             mapBar?.Update();
@@ -362,6 +416,9 @@ public sealed class Plugin : IDalamudPlugin
         Services.PluginInterface.UiBuilder.Draw -= DrawMapOverlay;
         try { mapBar?.Dispose(); }
         catch (Exception e) { Services.Log.Error(e, "Removing the map's server info bar entry failed"); }
+        // Provenance's own movement lets go of the character and its hooks before the maps go.
+        try { Context.Mover.Dispose(); }
+        catch (Exception e) { Services.Log.Error(e, "Stopping Provenance's movement failed"); }
         // The map builders stop between tiles; what they built is saved (a few seconds at most).
         try { Context.Navigation.Dispose(); }
         catch (Exception e) { Services.Log.Error(e, "Stopping the map building failed"); }
@@ -378,6 +435,7 @@ public sealed class Plugin : IDalamudPlugin
         catch (Exception e) { Services.Log.Error(e, "Stopping the trip to a place on unload failed"); }
         // Last added first. Whatever happens in one, the rest still unloads.
         Activities.Unload((a, e) => Services.Log.Error(e, "Stopping {Activity} on unload failed", a.Name));
+        Vnav.Forget();
         // The fishing hooks go once every activity has let go: the order run's fisher and the Cosmic loop fish with them.
         try { angler.Dispose(); }
         catch (Exception e) { Services.Log.Error(e, "Couldn't remove the fishing hooks"); }

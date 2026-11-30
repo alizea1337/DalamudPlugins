@@ -35,6 +35,7 @@ internal sealed class CoreContext
         PlaceTest = new PlaceTest(this);
         PlaceWatch = new PlaceWatch(this);
         Navigation = new Game.Nav.MapWatch(config);
+        Mover = new Game.Nav.OwnNavigator(config, Navigation.Maps);
     }
 
     /// <summary>Provenance's version, as in the window and the bug report: "1.2.3".</summary>
@@ -67,6 +68,12 @@ internal sealed class CoreContext
     /// core and the modules. "Not ready" while the tiles a question needs are still being built.
     /// </summary>
     public Logic.Nav.Maps.NavMaps Maps => Navigation.Maps;
+
+    /// <summary>
+    /// Provenance's own movement: trips use it through <see cref="Game.Vnav"/> while "Use Provenance's own navigation" is on.
+    /// <c>Plugin.cs</c> ticks it and ends it.
+    /// </summary>
+    public Game.Nav.OwnNavigator Mover { get; }
 
     /// <summary>The window, once <c>Plugin.cs</c> has made it (after the modules): for going to a page, opening and closing.</summary>
     public MainWindow Main { get; private set; } = null!;

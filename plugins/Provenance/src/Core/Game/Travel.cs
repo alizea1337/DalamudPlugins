@@ -457,7 +457,7 @@ internal sealed unsafe partial class Travel
                 return;
 
             case State.WaitingForMap:
-                Status = "Waiting for vnavmesh's map of this area";
+                Status = $"Waiting for {Vnav.MapName} of this area";
                 if (Vnav.Ready)
                 {
                     // A shard much closer to the target than walking: take the aethernet first. Not while carrying
@@ -483,7 +483,7 @@ internal sealed unsafe partial class Travel
                     Enter(State.Walking);
                     return;
                 }
-                if (DateTime.UtcNow > deadline) Fail("vnavmesh didn't finish its map of this area.");
+                if (DateTime.UtcNow > deadline) Fail($"{Vnav.Name} didn't finish its map of this area.");
                 return;
 
             case State.Walking:
@@ -634,6 +634,13 @@ internal sealed unsafe partial class Travel
         var retarget = walkingTo is { } w && Vector3.Distance(w, dest) > 3;
         if (!Vnav.Busy || retarget)
         {
+            // Provenance's own navigation ended the trip it was given with a reason: that is the answer (no retrying, no
+            // quiet fallback). vnavmesh gives none, so with it nothing changes here.
+            if (walkingTo != null && !retarget && Vnav.Failure is { } ended)
+            {
+                Fail($"Can't get to {what}: {ended}");
+                return;
+            }
             // Paths issued again and again without the character getting anywhere (vnavmesh's path ends where it
             // stands): stuck all the same, though no path ever runs long enough for the watch below. While vnavmesh has
             // no path to give yet, it gets as long as a path being worked out does.
@@ -646,7 +653,7 @@ internal sealed unsafe partial class Travel
             {
                 idleFrom = null;
                 Note(noPath
-                    ? $"{what}: vnavmesh found no path for {(DateTime.UtcNow - idleSince).TotalSeconds:0} seconds"
+                    ? $"{what}: {Vnav.Name} found no path for {(DateTime.UtcNow - idleSince).TotalSeconds:0} seconds"
                     : $"{what}: paths issued for {(DateTime.UtcNow - idleSince).TotalSeconds:0} seconds without getting anywhere");
                 GotStuck(me, target);
                 return;
@@ -666,11 +673,16 @@ internal sealed unsafe partial class Travel
             }
             else
             {
+                if (Vnav.Failure is { } refused)
+                {
+                    Fail($"Can't get to {what}: {refused}");
+                    return;
+                }
                 noPath = true;
                 if (!pathFailNoted)
                 {
                     pathFailNoted = true;
-                    Note($"{what}: vnavmesh found no path to {Where(dest)} from {Where(me)} yet");
+                    Note($"{what}: {Vnav.Name} found no path to {Where(dest)} from {Where(me)} yet");
                 }
             }
             trail.Clear();
@@ -726,7 +738,7 @@ internal sealed unsafe partial class Travel
             TeleportInZone();
             return;
         }
-        if (stuckCount >= 3) Fail($"Got stuck on the way to {what}. vnavmesh can't find a way there from here; move a bit and start again.");
+        if (stuckCount >= 3) Fail($"Got stuck on the way to {what}. {Vnav.Name} can't find a way there from here; move a bit and start again.");
     }
 
     /// <summary>
@@ -851,7 +863,7 @@ internal sealed unsafe partial class Travel
                 return true;
             }
             reachPath = null;
-            Note($"{what}: vnavmesh didn't work out the walking path in {ReachPatience.TotalSeconds:0} seconds; walking");
+            Note($"{what}: {Vnav.Name} didn't work out the walking path in {ReachPatience.TotalSeconds:0} seconds; walking");
             return false;
         }
         reachPath = null;
@@ -859,7 +871,7 @@ internal sealed unsafe partial class Travel
         // No path at all (the start is off the mesh, say): that says nothing about the way there.
         if (path.Count == 0)
         {
-            Note($"{what}: vnavmesh gave no walking path from {Where(me)}; walking");
+            Note($"{what}: {Vnav.Name} gave no walking path from {Where(me)}; walking");
             return false;
         }
         var end = path[^1];
@@ -869,10 +881,10 @@ internal sealed unsafe partial class Travel
         if (dest == null || Teleporter.Position(dest.AetheryteId) is not { } crystal
             || Vector2.Distance(new Vector2(crystal.X, crystal.Z), new Vector2(target.X, target.Z)) >= shortBy)
         {
-            Note($"{what}: vnavmesh's walking path ends {shortBy:0} yalms short of it, at {Where(end)}, and no aetheryte here is nearer; walking as far as it goes");
+            Note($"{what}: {Vnav.Name}'s walking path ends {shortBy:0} yalms short of it, at {Where(end)}, and no aetheryte here is nearer; walking as far as it goes");
             return false;
         }
-        Note($"{what}: no way there on foot from here (vnavmesh's walking path ends {shortBy:0} yalms short of it, at {Where(end)}); teleporting to {dest.Name} instead");
+        Note($"{what}: no way there on foot from here ({Vnav.Name}'s walking path ends {shortBy:0} yalms short of it, at {Where(end)}); teleporting to {dest.Name} instead");
         Vnav.Stop();
         TeleportInZone();
         return true;
@@ -967,7 +979,7 @@ internal sealed unsafe partial class Travel
     /// The character may fly in this zone, mounted or not: in flight, or mounted where the game lets it take off, or
     /// (on foot) the zone's flight is unlocked (its aether currents, or the story quest the game counts as such).
     /// </summary>
-    private static bool MayFlyHere()
+    internal static bool MayFlyHere()
     {
         if (Services.Condition[ConditionFlag.InFlight] || Services.Condition[ConditionFlag.Diving]) return true;
         if (Services.Condition[ConditionFlag.Mounted]) return CanFlyHere();

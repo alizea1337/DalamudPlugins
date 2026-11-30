@@ -121,7 +121,7 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-## BossMod (allied society daily quests)
+## BossMod (allied society daily quests, movement input)
 
 <https://github.com/awgil/ffxiv_bossmod>, BSD 3-Clause License, Copyright (c) 2022-2024, Andrew Gilewsky.
 
@@ -130,6 +130,10 @@ Ported logic:
 - `src/Modules/Tribes/Logic/DailyPick.cs`: the generator and the pick of the daily quests a society's quest giver
   offers, from `BossMod/Debug/DebugQuests.cs`. Changed to work on plain data and to include the
   "exclusive" pool (`Quest.DailyQuestPool` 3), which BossMod's copy leaves out.
+- `src/Core/Game/Nav/MoveHooks.cs`: the game functions that read movement input for walking and flying, the
+  two "is input enabled" checks, their signatures and argument lists, and which heading the input is seen from
+  ("Legacy" movement: the camera's), from `BossMod/Framework/MovementOverride.cs`. Written anew: hooks enabled
+  only while a trip runs, the player's own input stopping the trip, any error switching the override off.
 
 BSD 3-Clause License. Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the copyright notice, this list of conditions and the
