@@ -25,14 +25,16 @@ public static class GroundBench
     public static string Out => Path.Combine(Path.GetTempPath(), "navlab");
 
     /// <summary>
-    /// The settings named on the command line: the game's, with --tile YALMS, --ch CELLHEIGHT, --radius, --slope DEGREES,
+    /// The settings named on the command line: the game's, with --tile YALMS, --cs CELLSIZE, --ch CELLHEIGHT, --radius, --slope DEGREES,
     /// --climb YALMS, --partition NAME.
     /// </summary>
     public static GroundSettings Settings(string[] args)
     {
         var tile = Array.IndexOf(args, "--tile");
         var size = tile >= 0 && tile + 1 < args.Length && float.TryParse(args[tile + 1].Split(',')[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var t) ? t : 32;
-        var s = GroundSettings.Game.WithTileSize(size);
+        var s = GroundSettings.Game;
+        if (Number(args, "--cs") is { } cs) s = s with { CellSize = cs };
+        s = s.WithTileSize(size);
         if (Number(args, "--ch") is { } ch) s = s with { CellHeight = ch };
         if (Number(args, "--radius") is { } radius) s = s with { AgentRadius = radius };
         if (Number(args, "--slope") is { } slope) s = s with { MaxSlope = slope };

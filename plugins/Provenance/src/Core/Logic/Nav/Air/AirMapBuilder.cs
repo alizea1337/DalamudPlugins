@@ -333,13 +333,18 @@ public static class AirMapBuilder
         if ((long)w * d > 4_000_000) throw new InvalidOperationException("The zone's bounds are too large for a flight map.");
         var weight = new long[w * d];
         var marked = new bool[w * d];
+        // A placement reaching beyond the scene's bounds (which stop at ZoneScene.WorldLimit and leave out placements
+        // that are not numbers) counts at the bounds' edge.
+        int Column(float x) => Math.Clamp((int)MathF.Floor(x / Tile) - x0, 0, w - 1);
+        int Row(float z) => Math.Clamp((int)MathF.Floor(z / Tile) - z0, 0, d - 1);
         foreach (var at in scene.Instances)
         {
-            if (at.Bounds.IsEmpty) continue;
-            var centre = at.Bounds.Centre;
-            weight[((int)MathF.Floor(centre.Z / Tile) - z0) * w + (int)MathF.Floor(centre.X / Tile) - x0] += scene.Meshes[at.Mesh].TriangleCount;
-            int ax = (int)MathF.Floor(at.Bounds.Min.X / Tile) - x0, bx = (int)MathF.Floor(at.Bounds.Max.X / Tile) - x0;
-            int az = (int)MathF.Floor(at.Bounds.Min.Z / Tile) - z0, bz = (int)MathF.Floor(at.Bounds.Max.Z / Tile) - z0;
+            var b = at.Bounds;
+            if (b.IsEmpty || !float.IsFinite(b.Min.X + b.Min.Y + b.Min.Z + b.Max.X + b.Max.Y + b.Max.Z)) continue;
+            var centre = b.Centre;
+            weight[Row(centre.Z) * w + Column(centre.X)] += scene.Meshes[at.Mesh].TriangleCount;
+            int ax = Column(b.Min.X), bx = Column(b.Max.X);
+            int az = Row(b.Min.Z), bz = Row(b.Max.Z);
             for (var z = az; z <= bz; z++)
                 for (var x = ax; x <= bx; x++) marked[z * w + x] = true;
         }

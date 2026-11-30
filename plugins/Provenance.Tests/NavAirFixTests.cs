@@ -66,6 +66,23 @@ public class NavAirFixTests
     }
 
     [Fact]
+    public void PlacementsOutsideTheWorldOrNotNumbersDontStopTheFlightMap()
+    {
+        // The Lakeland's files place something beyond the scene's limit: the flight builder's look for where the zone
+        // really is indexed its coarse grid with that placement's centre and threw. Such placements are left out there
+        // as the scene leaves them out of its bounds.
+        var builder = new ZoneScene.Builder().Floor(0, 0, 64, 64, 0);
+        builder.Place(builder.Mesh(new[] { new Vector3(40000, 0, 40000), new Vector3(40010, 0, 40000), new Vector3(40000, 0, 40010) }, new[] { 0, 1, 2 }), Matrix4x4.Identity);
+        builder.Place(builder.Mesh(new[] { new Vector3(-30000, 5, 10), new Vector3(30000, 5, 10), new Vector3(0, 5, 12) }, new[] { 0, 1, 2 }), Matrix4x4.Identity);
+        builder.Place(builder.Mesh(new[] { new Vector3(2, 0, 2), new Vector3(float.NaN, 0, 4), new Vector3(4, 0, 2) }, new[] { 0, 1, 2 }), Matrix4x4.Identity);
+        var scene = builder.Build();
+
+        var map = AirMapBuilder.Build(scene, new AirSettings());
+
+        Assert.True(map.PlaceCount > 0);
+    }
+
+    [Fact]
     public void KeepingFreeSpaceHoldsForMoreSpacesThanAByteCounts()
     {
         // 260 closed rooms, a point in each: then two points in each. Every room is kept either way, whole.
