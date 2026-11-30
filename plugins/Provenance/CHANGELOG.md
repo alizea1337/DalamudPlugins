@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.32.0
+
+**Smoother take-offs and more room for Logbook runs**
+
+When a flight starts with a steep climb, your mount can now rise straight up and turn towards the next waypoint before moving forwards. This addresses the circles at take-off reported near Regitt in Lakeland.
+
+The Crafting Log, Gathering Log and Fish Guide can now visit an NPC merchant when fewer than 10 bag slots are free. Logbook sells spare items from the current run and keeps what you need for unfinished recipes and queued crafts. **Sell spare Logbook items** is on by default. You can turn it off on any Logbook tab.
+
+### Detailed changelog
+
+- **Flight.** On a straight climb or dive, the mount holds its current bearing. When a waypoint is off to one side, it lines up before flying towards it. You can take over during that turn.
+- **Items eligible for sale.** Logbook sells whole stacks it can identify as crafted, gathered or caught during this run. A stack mixed with items you already had stays in your bags. Collectables, melded gear and gear saved to a gearset also stay.
+- **Materials for future crafts.** Logbook checks unfinished recipes across all crafting jobs and your current order. It keeps intermediate ingredients, the materials to make them, required high-quality stock and your selected crafting food and medicine. It checks again at the shop, so adding a craft can protect a stack right up to the sale. If even one item in a stack is needed, the whole stack stays.
+- **Fish Guide voyages.** Spare catches from a voyage started in Logbook can be sold after you disembark. If you reach your configured free-slot limit at sea, Logbook puts the rod away and gives the last catch time to reach your bags.
+
 ## 0.31.1
 
 The page number beneath Logbook’s missing entries now lines up with the previous and next arrows, including when you set the text and interface to different sizes.

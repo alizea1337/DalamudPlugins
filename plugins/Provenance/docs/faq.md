@@ -66,6 +66,12 @@ it was walking. After three failures there within a week it looks for a way roun
 only one it can find, it keeps it. Walking successfully through the spot in that direction reduces its count.
 The observations stay on your PC. The bug report includes the current zone's observations and map correction IDs.
 
+### Why does my mount hover briefly after take-off?
+
+With Provenance's own navigation, your mount climbs straight up when the next point is directly overhead.
+If the route turns sharply to one side, the mount faces that way before moving forwards. You can steer
+manually to take over during the turn.
+
 ### Why did navigation stop at a ledge or gate?
 
 Before crossing a ledge, a trip checks the take-off point and landing. If the character misses the jump, it
