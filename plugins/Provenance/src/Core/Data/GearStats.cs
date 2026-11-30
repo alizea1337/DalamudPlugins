@@ -94,12 +94,13 @@ internal static class GearStats
         var materia = Services.Data.GetExcelSheet<Materia>();
         foreach (var piece in gear)
         {
-            if (items.GetRowOrDefault(piece.ItemId) is not { } item) { complete = false; continue; }
+            // Even a tool with no slots supplies stats to the totals that the player would rely on.
+            if (piece.Location < 0 || items.GetRowOrDefault(piece.ItemId) is not { } item) { complete = false; continue; }
             if (item.MateriaSlotCount == 0) continue;
             var baseStats = BaseStats(item, ids, piece.Hq);
             var room = default(MeldStats);
             var current = new List<uint>();
-            var valid = piece.Location >= 0;
+            var valid = true;
             for (var stat = 0; stat < 3; stat++)
             {
                 var value = MeldRoom(item, ids[stat], stat, baseStats[stat], discipline);
@@ -114,9 +115,10 @@ internal static class GearStats
                 { valid = false; break; }
                 current.Add(row.Item[piece.Grades[slot]].RowId);
             }
-            if (!valid) { complete = false; continue; }
-            pieces.Add(new(piece.Slot, piece.ItemId, piece.Location, piece.Hq, (int)item.LevelItem.RowId,
-                item.MateriaSlotCount, item.IsAdvancedMeldingPermitted, room, current.ToArray()));
+            var meldPiece = new MeldPiece(piece.Slot, piece.ItemId, piece.Location, piece.Hq, (int)item.LevelItem.RowId,
+                item.MateriaSlotCount, item.IsAdvancedMeldingPermitted, room, current.ToArray());
+            if (valid && current.Count <= meldPiece.Slots) pieces.Add(meldPiece);
+            else complete = false;
         }
         return (pieces, complete);
     }

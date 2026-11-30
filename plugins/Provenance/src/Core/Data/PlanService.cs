@@ -81,6 +81,7 @@ internal sealed class PlanService : IDisposable
         Services.ClientState.ClassJobChanged += OnClassJobChanged;
         Services.ClientState.LevelChanged += OnLevelChanged;
         Services.ClientState.Login += OnLogin;
+        Services.ClientState.Logout += OnLogout;
         // Loaded or updated while already logged in: no login comes, so look shortly.
         if (Services.ClientState.IsLoggedIn) autoCheckAt = DateTime.UtcNow.AddSeconds(5);
     }
@@ -93,6 +94,7 @@ internal sealed class PlanService : IDisposable
     private void OnClassJobChanged(uint classJobId) => autoCheckAt = DateTime.UtcNow.AddSeconds(2.5);
     private void OnLevelChanged(uint classJobId, uint level) => autoCheckAt = DateTime.UtcNow.AddSeconds(2.5);
     private void OnLogin() => autoCheckAt = DateTime.UtcNow.AddSeconds(5);
+    private void OnLogout(int type, int code) => CancelMeldPlan();
 
     /// <summary>The automatic check, quietly; it waits while crafting, gathering, fishing or between areas.</summary>
     private void AutoCheck()
@@ -936,34 +938,43 @@ internal sealed class PlanService : IDisposable
         return true;
     }
 
+    private readonly object meldLock = new();
     private CancellationTokenSource? meldCancellation;
     private Task<MeldPlan>? meldPlan;
     private JobStats? meldJob;
     private MeldStats meldTargets;
+    private long meldBudget;
 
     /// <summary>The search uses only the last character check and immutable catalogue data, away from the game thread.</summary>
-    public Task<MeldPlan> MeldPlanFor(JobStats job, MeldStats targets, GameCatalog catalog)
+    public Task<MeldPlan> MeldPlanFor(CharacterProfile profile, JobStats job, MeldStats targets, GameCatalog catalog, long budget)
     {
-        if (ReferenceEquals(meldJob, job) && meldTargets == targets && meldPlan != null) return meldPlan;
-        CancelMeldPlan();
-        meldJob = job;
-        meldTargets = targets;
-        meldCancellation = new();
-        var token = meldCancellation.Token;
-        var before = new MeldStats(job.Stats[0], job.Stats[1], job.Stats[2]);
-        var choices = catalog.MeldMateriaFor(ClassJobs.Of(job.ClassJobId));
-        var pieces = job.MeldGear!;
-        meldPlan = Task.Run(() => MeldPlanner.Build(job.ClassJobId, before, pieces, choices, targets, token), token);
-        return meldPlan;
+        lock (meldLock)
+        {
+            if (ReferenceEquals(meldJob, job) && meldTargets == targets && meldBudget == budget && meldPlan != null) return meldPlan;
+            CancelMeldPlan();
+            meldJob = job;
+            meldTargets = targets;
+            meldBudget = budget;
+            meldCancellation = new();
+            var token = meldCancellation.Token;
+            var before = job.BaselineForMelds().Stats;
+            var choices = catalog.MeldMateriaFor(ClassJobs.Of(job.ClassJobId));
+            var pieces = job.MeldGear!;
+            meldPlan = Task.Run(() => MeldPlanner.Build(job.ClassJobId, before, pieces, choices, targets, token, catalog.MeldGoals(job, profile), budget), token);
+            return meldPlan;
+        }
     }
 
     public void CancelMeldPlan()
     {
-        meldCancellation?.Cancel();
-        meldCancellation?.Dispose();
-        meldCancellation = null;
-        meldPlan = null;
-        meldJob = null;
+        lock (meldLock)
+        {
+            meldCancellation?.Cancel();
+            meldCancellation?.Dispose();
+            meldCancellation = null;
+            meldPlan = null;
+            meldJob = null;
+        }
     }
 
     public void Dispose()
@@ -972,5 +983,6 @@ internal sealed class PlanService : IDisposable
         Services.ClientState.ClassJobChanged -= OnClassJobChanged;
         Services.ClientState.LevelChanged -= OnLevelChanged;
         Services.ClientState.Login -= OnLogin;
+        Services.ClientState.Logout -= OnLogout;
     }
 }

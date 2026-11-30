@@ -53,9 +53,68 @@ public class MeldPlannerTests
         MeldMateria[] materia = [Materia(1, 0, 33, firstOnly: true), Materia(2, 0, 22),
             Materia(3, 1, 23, firstOnly: true), Materia(4, 1, 15), Materia(5, 2, 11, firstOnly: true), Materia(6, 2, 9)];
         using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(8));
-        var result = MeldPlanner.Build(8, default, pieces, materia, new(270, 280, 145), cancel.Token);
+        var result = MeldPlanner.Build(8, default, pieces, materia, new(540, 200, 150), cancel.Token);
         Assert.Equal(12, result.Items.Length);
-        Assert.True(result.After.Primary >= 270 && result.After.Secondary >= 280 && result.After.Points >= 145);
+        Assert.True(result.Complete);
+        Assert.Equal(new MeldStats(540, 306, 192), result.After);
+    }
+
+    [Fact]
+    public void Reaching_a_known_recipe_minimum_beats_a_higher_general_score()
+    {
+        var gear = new MeldPiece(0, 301, 3, false, 100, 1, false, new(1, 1, 0), []);
+        MeldMateria[] choices = [Materia(1, 0, 1), Materia(2, 1, 1)];
+        MeldGoal[] goals = [new(200, 50, 1, new(101, 100, 0)), new(201, 50, 2, new(103, 100, 0))];
+        var plan = MeldPlanner.Build(8, new(100, 100, 20), [gear], choices, default, goals: goals);
+        Assert.Equal(200u, plan.Goal?.ItemId);
+        Assert.Equal(new MeldStats(101, 100, 20), plan.After);
+        var custom = MeldPlanner.Build(8, new(100, 100, 20), [gear], choices, new(100, 101, 0), goals: goals);
+        Assert.Equal(new MeldStats(100, 101, 20), custom.After);
+    }
+
+    [Fact]
+    public void Conflicting_quality_and_materia_do_not_identify_the_physical_copy()
+    {
+        var saved = new GearCopy(300, true, [21], [10], Slot: 12);
+        var copies = new[] { saved with { Hq = false, Location = 5 }, saved with { Grades = [11], Location = 6 } };
+        Assert.Equal(-1, GearMatcher.Match([saved], copies).Single().Location);
+        Assert.Equal(-1, GearMatcher.Match([saved], [copies[0] with { Grades = [1] }]).Single().Location);
+    }
+
+    [Fact]
+    public void A_limited_search_returns_a_wearable_plan_and_marks_it_as_provisional()
+    {
+        var a = new MeldPiece(0, 101, 0, true, 100, 1, false, new(10, 10, 0), []);
+        var b = a with { Slot = 1, ItemId = 102, Location = 1 };
+        MeldMateria[] choices = [Materia(1, 0, 10), Materia(2, 1, 10)];
+        var limited = MeldPlanner.Build(8, default, [a, b], choices, new(15, 10, 0), searchBudget: 1);
+        Assert.False(limited.Complete);
+        Assert.All(limited.Items, p => Assert.Single(p.Melds));
+        var complete = MeldPlanner.Build(8, default, [a, b], choices, new(15, 10, 0));
+        Assert.True(complete.Complete);
+        Assert.Equal(new MeldStats(10, 10, 0), complete.After);
+    }
+
+    [Fact]
+    public void Indistinguishable_rings_warn_about_the_other_jobs_actual_stat_loss()
+    {
+        var ring = new MeldPiece(11, 301, 40, true, 100, 1, false, new(20, 20, 15), [2]);
+        var otherCopy = ring with { Location = 41, Slot = 12, Room = new(9, 12, 5) };
+        Assert.True(ring.MayBeSameCopy(otherCopy));
+        Assert.False(ring.MayBeSameCopy(otherCopy with { Current = [3] }));
+        var replace = new ItemMeldPlan(ring, [1], new(12, -20, 0), 0);
+        Assert.Equal(new MeldStats(9, -12, 0), replace.GainOn(otherCopy, [Materia(1, 0, 12), Materia(2, 1, 20)]));
+    }
+
+    [Fact]
+    public void A_worn_job_without_a_saved_set_can_plan_melds_without_becoming_a_run_gearset()
+    {
+        var job = new JobStats { ClassJobId = 18, WornGear = true, UnsavedMeldBaseline = new(new(100, 200, 300), StatSource.Measured) };
+        Assert.Equal(0, job.GearsetNumber);
+        Assert.Equal(StatSource.None, job.Source);
+        Assert.Equal(new MeldBaseline(new(100, 200, 300), StatSource.Measured), job.BaselineForMelds());
+        var saved = new JobStats { GearsetNumber = 2, Stats = [120, 180, 310], Source = StatSource.GearOnly };
+        Assert.Equal(new MeldBaseline(new(120, 180, 310), StatSource.GearOnly), saved.BaselineForMelds());
     }
 
     [Theory]

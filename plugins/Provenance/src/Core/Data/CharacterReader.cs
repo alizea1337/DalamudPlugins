@@ -43,6 +43,8 @@ internal static unsafe class CharacterReader
 
         var owned = OwnedGear();
         var equipped = owned.Where(p => p.Slot >= 0).ToArray();
+        if ((ClassJobs.IsCrafter(currentJob) || ClassJobs.IsGatherer(currentJob)) && !equipped.Any(p => p.Slot == 0))
+            return null;
         // Measure base stats on the current job first, so the other jobs of its kind can use them.
         int[]? live = null;
         if (ClassJobs.IsCrafter(currentJob) || ClassJobs.IsGatherer(currentJob))
@@ -50,9 +52,7 @@ internal static unsafe class CharacterReader
             var d = ClassJobs.Of(currentJob);
             var ids = GearStats.Params(d);
             live = new[] { ps->Attributes[(int)ids[0]], ps->Attributes[(int)ids[1]], ps->Attributes[(int)ids[2]] };
-            if (equipped.Length == 0)
-                live = null;
-            else if (buffed)
+            if (buffed)
             {
                 live = null;
                 notes.Add("Food or medicine is active, so this check didn't measure base stats. Check again without them for exact numbers.");
@@ -100,29 +100,24 @@ internal static unsafe class CharacterReader
             if (best < 0 || e.ItemLevel > module->Entries[best].ItemLevel
                 || (e.ItemLevel == module->Entries[best].ItemLevel && i == module->CurrentGearsetIndex)) best = i;
         }
-        if (best < 0) return stats;
-
-        var entry = module->Entries[best];
-        stats.GearsetNumber = best + 1;
-        stats.GearsetName = entry.NameString;
-        stats.ItemLevel = entry.ItemLevel;
-        stats.OtherGearsets = count - 1;
-        stats.Specialist = ClassJobs.IsCrafter(job) && entry.Items[SoulCrystalSlot].ItemId != 0;
-
-        stats.WornGear = job == currentJob && module->CurrentGearsetIndex == best && equipped.Length > 0;
-        var pieces = stats.WornGear ? equipped : GearMatcher.Match(SavedPieces(entry), owned);
-        (stats.MeldGear, stats.MeldGearComplete) = GearStats.ReadMelds(d, pieces);
-        if (stats.WornGear && live != null)
+        stats.WornGear = job == currentJob && (best < 0 || module->CurrentGearsetIndex == best);
+        var pieces = equipped;
+        if (best >= 0)
         {
-            stats.Stats = live;
-            stats.Source = StatSource.Measured;
-            return stats;
+            var entry = module->Entries[best];
+            stats.GearsetNumber = best + 1;
+            stats.GearsetName = entry.NameString;
+            stats.ItemLevel = entry.ItemLevel;
+            stats.OtherGearsets = count - 1;
+            if (!stats.WornGear) pieces = GearMatcher.Match(SavedPieces(entry), owned);
         }
-
-        var gear = GearStats.Sum(d, pieces);
-        var (total, source) = StatMath.Combine(gear, profile.BaseStats.GetValueOrDefault(CharacterProfile.BaseKey(d, stats.Level)));
-        stats.Stats = total;
-        stats.Source = source;
+        else if (!stats.WornGear) return stats;
+        stats.Specialist = ClassJobs.IsCrafter(job) && pieces.Any(p => p.Slot == SoulCrystalSlot);
+        (stats.MeldGear, stats.MeldGearComplete) = GearStats.ReadMelds(d, pieces);
+        var (total, source) = stats.WornGear && live != null ? (live, StatSource.Measured) :
+            StatMath.Combine(GearStats.Sum(d, pieces), profile.BaseStats.GetValueOrDefault(CharacterProfile.BaseKey(d, stats.Level)));
+        if (best < 0) stats.UnsavedMeldBaseline = new(new(total[0], total[1], total[2]), source);
+        else (stats.Stats, stats.Source) = (total, source);
         return stats;
     }
 
@@ -153,7 +148,7 @@ internal static unsafe class CharacterReader
         InventoryType.ArmorySoulCrystal,
     };
 
-    /// <summary>Every piece of gear the character carries in equipped slots and the armoury chest, by item id.</summary>
+    /// <summary>Each physical copy in the equipped slots or armoury, with an identity for this character check.</summary>
     private static List<GearCopy> OwnedGear()
     {
         var result = new List<GearCopy>();

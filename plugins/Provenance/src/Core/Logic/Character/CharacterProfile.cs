@@ -63,6 +63,8 @@ public static class ClassJobs
     };
 }
 
+public sealed record MeldBaseline(MeldStats Stats, StatSource Source);
+
 /// <summary>One crafter or gatherer as last checked.</summary>
 [Serializable]
 public sealed class JobStats
@@ -84,6 +86,10 @@ public sealed class JobStats
     public List<MeldPiece>? MeldGear { get; set; }
     public bool MeldGearComplete { get; set; }
     public bool WornGear { get; set; }
+    /// <summary>The advisor can check worn gear even when there is no saved gearset for a run to equip.</summary>
+    public MeldBaseline? UnsavedMeldBaseline { get; set; }
+    public MeldBaseline BaselineForMelds() => UnsavedMeldBaseline ??
+        (Stats.Length == 3 ? new(new(Stats[0], Stats[1], Stats[2]), Source) : new(default, StatSource.None));
 
     public bool Specialist { get; set; }
     /// <summary>Crafters only: the Manipulation action is learned.</summary>

@@ -359,6 +359,33 @@ internal sealed class GameCatalog : IGameCatalog
     private readonly Dictionary<uint, RecipeNeeds> recipeNeeds = new();
     private readonly Dictionary<uint, int> perception = new();
 
+    /// <summary>Known stat requirements for content this job can access at its level, with its books and tomes.</summary>
+    public List<MeldGoal> MeldGoals(JobStats job, CharacterProfile profile)
+    {
+        var goals = new List<MeldGoal>();
+        if (job.BaselineForMelds().Source is StatSource.GearOnly or StatSource.None) return goals;
+        if (ClassJobs.IsCrafter(job.ClassJobId))
+        {
+            foreach (var (id, needs) in recipeNeeds)
+            {
+                if (needs.Craftsmanship == 0 && needs.Control == 0 || needs.Specialist && !job.Specialist) continue;
+                if (!recipesById.TryGetValue(id, out var recipe) || (uint)recipe.Job + 8 != job.ClassJobId ||
+                    recipe.Level > job.Level || recipe.MasterBook != 0 && !profile.MasterBooks.Contains(recipe.MasterBook)) continue;
+                goals.Add(new(recipe.ItemId, recipe.Level, recipe.Stars, new(needs.Craftsmanship, needs.Control, 0)));
+            }
+        }
+        else if (job.ClassJobId is 16 or 17)
+        {
+            foreach (var (id, required) in perception)
+            {
+                var level = GatherPoints(id).Where(p => p.ClassJobId == job.ClassJobId && p.Level <= job.Level &&
+                    (p.Tome == 0 || profile.FolkloreTomes.Contains(p.Tome))).Select(p => p.Level).DefaultIfEmpty(0).Min();
+                if (level > 0) goals.Add(new(id, level, 0, new(0, required, 0)));
+            }
+        }
+        return goals;
+    }
+
     /// <summary>Minimum Craftsmanship / Control / specialist the game asks for before the craft starts.</summary>
     public RecipeNeeds NeedsFor(RecipeInfo recipe) => recipeNeeds.GetValueOrDefault(recipe.RecipeId);
 

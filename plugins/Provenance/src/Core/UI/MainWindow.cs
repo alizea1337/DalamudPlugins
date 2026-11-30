@@ -108,6 +108,7 @@ internal sealed class MainWindow : Window
     public void SetCompact(bool compact)
     {
         if (compact == Compact) return;
+        if (compact) core.Plans.CancelMeldPlan();
         var w = core.Config.Window;
         if (compact)
         {
@@ -343,6 +344,7 @@ internal sealed class MainWindow : Window
         var current = selected;
         if (shown != current)
         {
+            if (shown >= 0 && pages[shown] is CharacterPage) core.Plans.CancelMeldPlan();
             enterFrom = shown < 0 ? 0 : Math.Sign(current - shown);
             shown = current;
             enteredAt = ImGui.GetTime();

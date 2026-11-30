@@ -92,10 +92,13 @@ The helper compares whole sets for that job, shows the resulting stats and gives
 It reads the item's quality, stat caps and meld slots. For advanced melds it shows the chance per attempt.
 You carry out the melds in the game and check your character again afterwards.
 
-The automatic priorities favour different stats for crafting, mining and botany, and fishing. Use
-**Edit stat targets** to prioritise a particular unbuffed total. If the gear cannot reach all your targets
-together, the plan shows how far it falls short. A shared piece changes for every job that wears it.
-Food and medicine are excluded from these totals.
+The automatic plan looks for a recipe or gathering item available at your level whose stat requirements
+your gear can meet. It then weighs the remaining stat gains for your job. Fisher uses the fishing priorities
+shown on the page. Use **Edit stat targets** to set your own unbuffed totals. The plan shows any shortfall.
+For a long comparison, **Compare more sets** continues looking for a better combination.
+
+A shared piece changes for every job that wears it. Expand the piece to see the other jobs that may use
+it and whether changing that piece would put one below a saved target. Food and medicine are excluded.
 
 ### Which of my items count, and why does it make more of an item I already have?
 

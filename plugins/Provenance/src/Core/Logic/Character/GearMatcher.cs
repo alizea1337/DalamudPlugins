@@ -24,8 +24,8 @@ public static class GearMatcher
                 var choices = free.OrderByDescending(p => SameMelds(p, want)).ThenByDescending(p => p.Hq == want.Hq).ToList();
                 if (choices.Count == 0) continue;
                 var pick = choices[0];
-                var ambiguous = choices.Skip(1).Any(p => SameMelds(p, want) == SameMelds(pick, want) &&
-                    (p.Hq == want.Hq) == (pick.Hq == want.Hq) && !SameMelds(p, pick));
+                var ambiguous = (want.Hq != pick.Hq && !SameMelds(want, pick)) ||
+                    choices.Skip(1).Any(p => p.Hq != pick.Hq || !SameMelds(p, pick));
                 used.Add(pick.Location);
                 matched[i] = pick with { Slot = want.Slot, Location = ambiguous ? -1 : pick.Location };
             }
