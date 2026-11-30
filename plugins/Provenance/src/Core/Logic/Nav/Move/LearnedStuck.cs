@@ -126,6 +126,6 @@ public sealed partial class LearnedStuck
     }
 
     internal static bool ValidTime(long now) => now is >= 0 and <= 253402300799L;
-    internal static bool ValidPosition(Vector3 p) => float.IsFinite(p.X) && float.IsFinite(p.Y) && float.IsFinite(p.Z);
+    internal static bool ValidPosition(Vector3 p) => MathF.Abs(p.X) <= ZoneScene.WorldLimit && MathF.Abs(p.Y) <= ZoneScene.WorldLimit && MathF.Abs(p.Z) <= ZoneScene.WorldLimit;
     private static float Round(float coord) => MathF.Round(coord, 1, MidpointRounding.AwayFromZero);
 }

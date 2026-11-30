@@ -141,14 +141,18 @@ public static class TripPlanner
         var corners = ground.Corners;
         var drop = -1;
         var length = ground.Corners.Count > 0 ? ground.Length : Vector3.Distance(r.From, r.To);
+        var routingCost = ground.RoutingCost;
+        var crossesRepeatedSpot = ground.CrossesRepeatedSpot;
         // Standing on a roof or a ledge beside the goal (an island of its own): a small drop is walked off.
-        if (!onFoot && await OffTheEdge(maps, r, ground, cancel).ConfigureAwait(false) is var (down, edge, stuck))
+        if (!onFoot && await OffTheEdge(maps, r, ground, cancel).ConfigureAwait(false) is var (down, edge, stuck, penalty, repeated))
         {
             if (down != null)
             {
                 corners = down;
                 drop = edge;
                 length = Length(down);
+                routingCost = length + penalty;
+                crossesRepeatedSpot = repeated;
                 onFoot = true;
             }
             else if (stuck != null) why = stuck;
@@ -175,9 +179,10 @@ public static class TripPlanner
         }
 
         // On the ground: a link may be the only way, or quicker than the walk (a link costs at least its ride's time).
-        if (links is { Count: > 0 } && (!onFoot || length > Cheapest(links)))
+        if (links is { Count: > 0 } && (!onFoot || crossesRepeatedSpot || routingCost > Cheapest(links)))
         {
-            var direct = new LinkWalkAnswer(onFoot ? new LinkWalk(corners, length) : null, passing);
+            var direct = new LinkWalkAnswer(onFoot ? new LinkWalk(corners, length)
+                { RoutingCost = routingCost, CrossesRepeatedSpot = crossesRepeatedSpot } : null, passing);
             var routed = await LinkPlanner.Plan(new MapWalks(maps), r.From, r.To, r.Range, links, cancel, direct).ConfigureAwait(false);
             if (routed.Route is { Links.Count: > 0 } route) return ViaLinks(r, route, note);
             passing |= routed.Passing;
@@ -214,28 +219,35 @@ public static class TripPlanner
     /// collision tells: the navigator asks it before walking off, and plans again with <see cref="TripRequest.WalkOff"/>
     /// false when it isn't.
     /// </summary>
-    private static async Task<(IReadOnlyList<Vector3>? Walk, int Edge, string? Why)> OffTheEdge(ITripMaps maps, TripRequest r, GroundPath ground, CancellationToken cancel)
+    private static async Task<(IReadOnlyList<Vector3>? Walk, int Edge, string? Why, float Penalty, bool CrossesRepeatedSpot)> OffTheEdge(ITripMaps maps, TripRequest r, GroundPath ground, CancellationToken cancel)
     {
-        if (ground.Links.Count > 0) return (null, -1, null);
+        if (!ground.CanWalkLinks()) return (null, -1, null, 0, false);
         IReadOnlyList<Vector3> toEdge;
         if (ground.End == PathEnd.StartOffMesh || ground.Corners.Count > 0 && r.From.Y - ground.Corners[0].Y > LedgeAbove) toEdge = new[] { r.From };
         else if (ground.End == PathEnd.Unreachable && ground.Corners.Count > 0) toEdge = ground.Corners;
-        else return (null, -1, null);
+        else return (null, -1, null, 0, false);
         var edge = toEdge[^1];
-        if (Flat(edge, r.To) > DropBeside) return (null, -1, null);
+        if (Flat(edge, r.To) > DropBeside) return (null, -1, null, 0, false);
         var fromGoal = await maps.Walk(r.To, edge, cancel).ConfigureAwait(false);
-        if (!fromGoal.IsReady || fromGoal.Value is not { End: PathEnd.Complete or PathEnd.Unreachable, Corners.Count: > 0 } up || up.Links.Count > 0) return (null, -1, null);
+        if (!fromGoal.IsReady || fromGoal.Value is not { End: PathEnd.Complete or PathEnd.Unreachable, Corners.Count: > 0 } up) return (null, -1, null, 0, false);
         var below = up.Corners[^1];
         var drop = edge.Y - below.Y;
-        if (drop < LedgeAbove) return (null, -1, null);
+        if (drop < LedgeAbove) return (null, -1, null, 0, false);
         var beside = $"the character is on a roof or ledge {Flat(edge, r.To):0} yalms beside it, not joined on foot to its ground,";
-        if (Flat(edge, below) > DropOut) return (null, -1, $"{beside} with no way down");
-        if (drop > MaxDrop) return (null, -1, $"{beside} with no way down (a {drop:0.0}-yalm drop; more than {MaxDrop:0.0} isn't walked off)");
-        if (!r.WalkOff) return (null, -1, $"{beside} with no way down (its edge isn't open: a railing or a wall, or a gap under it)");
-        var walk = new List<Vector3>(toEdge.Count + up.Corners.Count);
+        if (Flat(edge, below) > DropOut) return (null, -1, $"{beside} with no way down", 0, false);
+        if (drop > MaxDrop) return (null, -1, $"{beside} with no way down (a {drop:0.0}-yalm drop; more than {MaxDrop:0.0} isn't walked off)", 0, false);
+        if (!r.WalkOff) return (null, -1, $"{beside} with no way down (its edge isn't open: a railing or a wall, or a gap under it)", 0, false);
+        // The outward search located the landing. The way back can differ because links and stuck spots have a direction.
+        var onward = await maps.Walk(below, r.To, cancel).ConfigureAwait(false);
+        if (!onward.IsReady || onward.Value is not { Corners.Count: > 0 } street || !WalkGetsThere(street, r.To, r.Range)
+            || Vector3.Distance(street.Corners[0], below) > GroundLink.Reach)
+            return (null, -1, $"{beside} with no walk from the landing to the goal", 0, false);
+        var walk = new List<Vector3>(toEdge.Count + street.Corners.Count);
         walk.AddRange(toEdge);
-        for (var i = up.Corners.Count - 1; i >= 0; i--) walk.Add(up.Corners[i]);
-        return (walk, toEdge.Count - 1, null);
+        walk.AddRange(street.Corners);
+        var penalty = street.RoutingCost - street.Length + (toEdge == ground.Corners ? ground.RoutingCost - ground.Length : 0f);
+        var crossed = street.CrossesRepeatedSpot || toEdge == ground.Corners && ground.CrossesRepeatedSpot;
+        return (walk, toEdge.Count - 1, null, penalty, crossed);
     }
 
     /// <summary>
@@ -295,7 +307,8 @@ public static class TripPlanner
             var (onFoot, _, passing) = Judge(ground, to, range);
             if (!onFoot) return new LinkWalkAnswer(null, passing);
             var points = ground.Corners.Count >= 2 ? ground.Corners : new[] { from, from };
-            return new LinkWalkAnswer(new LinkWalk(points, ground.Length), false);
+            return new LinkWalkAnswer(new LinkWalk(points, ground.Length)
+                { RoutingCost = ground.RoutingCost, CrossesRepeatedSpot = ground.CrossesRepeatedSpot }, false);
         }
     }
 
@@ -394,7 +407,7 @@ public static class TripPlanner
     }
 
     /// <summary>A walk on the ground that gets to the goal's own floor: complete, over no drop or jump of the map.</summary>
-    private static bool Joined(GroundPath walk) => walk.End == PathEnd.Complete && walk.Links.Count == 0;
+    private static bool Joined(GroundPath walk) => walk.End == PathEnd.Complete && walk.CanWalkLinks();
 
     /// <summary>A landing is looked for on the goal's ground this far out from the goal first, then every <see cref="MouthStep"/> to <see cref="MouthReach"/>.</summary>
     private static readonly float[] NearLandings = { 0f, 1.5f, 3f, 4.5f };
@@ -498,7 +511,7 @@ public static class TripPlanner
     /// <summary>Whether a ground path gets there, and if not, the plain reason and whether it passes.</summary>
     private static (bool OnFoot, string Why, bool Passing) Judge(GroundPath ground, Vector3 goal, float range)
     {
-        if (ground.Links.Count > 0) return (false, "the map's way there takes a drop or a jump off a ledge, which Provenance's movement doesn't do yet", false);
+        if (!ground.CanWalkLinks()) return (false, "the map's way there takes a drop or a jump off a ledge, which Provenance's movement doesn't do yet", false);
         switch (ground.End)
         {
             case PathEnd.StartOffMesh: return (false, "the map has no ground where you stand (step a few yalms and try again)", false);

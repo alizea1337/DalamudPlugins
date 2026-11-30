@@ -117,6 +117,7 @@ public class LearnedStuckTests
         var store = new LearnedStuck();
         Assert.False(store.Fail(1, Place, 0, StuckCause.SteeredElsewhere, 1));
         Assert.False(store.Fail(1, Place, float.NaN, StuckCause.NoHeadway, 1));
+        Assert.False(store.Fail(1, new(float.MaxValue, 0, 0), 0, StuckCause.NoHeadway, 1));
         store.Fail(1, Place, 0, StuckCause.NoHeadway, 2);
         store.Fail(1, Place + new Vector3(1, 0, 0), 0, StuckCause.BlockedWhereOpen, 3);
         store.Fail(1, Place + new Vector3(0, 4, 0), 0, StuckCause.NoHeadway, 4);

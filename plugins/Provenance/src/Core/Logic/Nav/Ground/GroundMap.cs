@@ -5,6 +5,7 @@ using System.Numerics;
 using System.Threading;
 using DotRecast.Core.Numerics;
 using DotRecast.Detour;
+using Provenance.Core.Logic.Nav.Move;
 
 namespace Provenance.Core.Logic.Nav.Ground;
 
@@ -101,6 +102,33 @@ public sealed class GroundMap : IDisposable
         finally { gate.ExitReadLock(); }
     }
 
+    /// <summary>Whether Detour joined both ends of this authored link to walking polygons in the loaded tiles.</summary>
+    internal bool LinkJoined(GroundLink link)
+    {
+        gate.EnterReadLock();
+        try
+        {
+            if (!tiles.TryGetValue(Settings.TileOf(link.From), out var entry) || entry.Ref == 0) return false;
+            var tile = mesh.GetTileByRef(entry.Ref);
+            if (tile?.data?.offMeshCons == null) return false;
+            foreach (var connection in tile.data.offMeshCons)
+            {
+                if ((uint)connection.userId != link.Id) continue;
+                var ends = 0;
+                for (var k = tile.data.polys[connection.poly].firstLink; k != DtDetour.DT_NULL_LINK; k = tile.links[k].next)
+                {
+                    var end = tile.links[k];
+                    if (end.refs == 0 || end.edge > 1) continue;
+                    mesh.GetTileAndPolyByRefUnsafe(end.refs, out var groundTile, out var ground);
+                    if (walkFilter.PassFilter(end.refs, groundTile, ground)) ends |= 1 << end.edge;
+                }
+                return ends == 3;
+            }
+            return false;
+        }
+        finally { gate.ExitReadLock(); }
+    }
+
     /// <summary>
     /// Adds a tile, in place of any tile already at its place. A tile can be in one map at a time (Detour keeps the
     /// links between polygons in the tile itself).
@@ -185,18 +213,18 @@ public sealed class GroundMap : IDisposable
     public bool Walkable(Vector3 a, Vector3 b)
         => Read((a, b), static (map, s, q) => map.Straight(s, q.a, q.b));
 
-    private bool Straight(Searcher s, Vector3 a, Vector3 b)
+    private bool Straight(Searcher s, Vector3 a, Vector3 b, bool walkOnly = false)
     {
-        {
-            if (!Locate(s, a, 1f, Settings.AgentHeight, out var from, out var start)) return false;
-            if (!Locate(s, b, 1f, Settings.AgentHeight, out var to, out var end)) return false;
-            var status = s.Query.Raycast(from, Rc(start), Rc(end), filter, out var t, out _, s.Ray, out var count, MaxRayPolygons);
-            if (status.Failed() || t != float.MaxValue || count == 0) return false;
-            var last = s.Ray[count - 1];
-            if (last == to) return true;
-            // The ray ignores height: make sure it ended on the same floor as b, not on one above or below it.
-            return s.Query.GetPolyHeight(last, Rc(end), out var height).Succeeded() && MathF.Abs(height - end.Y) <= Settings.AgentClimb;
-        }
+        var reach = walkOnly ? 0.05f : 1f;
+        if (!Locate(s, a, reach, Settings.AgentHeight, out var from, out var start, walkOnly)) return false;
+        if (!Locate(s, b, reach, Settings.AgentHeight, out var to, out var end, walkOnly)) return false;
+        if (walkOnly && (MathF.Abs(start.Y - a.Y) > Settings.AgentClimb || MathF.Abs(end.Y - b.Y) > Settings.AgentClimb)) return false;
+        var status = s.Query.Raycast(from, Rc(start), Rc(end), walkOnly ? walkFilter : filter, out var t, out _, s.Ray, out var count, MaxRayPolygons);
+        if (status.Failed() || t != float.MaxValue || count == 0) return false;
+        var last = s.Ray[count - 1];
+        if (last == to) return true;
+        // The ray ignores height: make sure it ended on the same floor as b.
+        return s.Query.GetPolyHeight(last, Rc(end), out var height).Succeeded() && MathF.Abs(height - end.Y) <= Settings.AgentClimb;
     }
 
     /// <summary>
@@ -355,10 +383,25 @@ public sealed class GroundMap : IDisposable
     /// </summary>
     /// <param name="rules">What this search must keep to beyond the map (mounted, links that failed, stuck spots); null: nothing.</param>
     public GroundPath FindPath(Vector3 from, Vector3 to, float reachXz = 3f, float reachY = 5f, NavRules? rules = null)
-        => Read((from, to, reachXz, reachY, rules), static (map, s, q) => map.Search(s, q.from, q.to, q.reachXz, q.reachY, q.rules));
-
-    private GroundPath Search(Searcher s, Vector3 from, Vector3 to, float reachXz, float reachY, NavRules? rules)
     {
+        var result = Read((from, to, reachXz, reachY, rules), static (map, s, q) =>
+        {
+            var path = map.Search(s, q.from, q.to, q.reachXz, q.reachY, q.rules, out var failedAt);
+            return (path, failedAt);
+        });
+        if (rules != null && (rules.StepCosts != null || rules.Learned != null))
+            result.path.ApplyCosts(rules);
+        if (result.failedAt is { } spot)
+        {
+            result.path.CrossesRepeatedSpot = true;
+            rules?.Report?.Invoke($"No way found round {NavText.Where(spot.Position)} ({spot.Cause}) on the ground from {NavText.Where(from)} to {NavText.Where(to)}.");
+        }
+        return result.path;
+    }
+
+    private GroundPath Search(Searcher s, Vector3 from, Vector3 to, float reachXz, float reachY, NavRules? rules, out StuckSpot? failedAt)
+    {
+        failedAt = null;
         // Start and goal are put on the ground by the plain filter (links aren't polygons one stands on); the search
         // itself keeps to the rules.
         var filter = rules == null || rules == NavRules.None ? this.filter : new NavFilter(Settings, rules: rules);
@@ -391,21 +434,174 @@ public sealed class GroundMap : IDisposable
             }
             else s.Query.FindPath(startRef, goalRef, Rc(start), Rc(goal), filter, s.Path, out count, MaxPathPolygons);
         }
+        var endRef = s.Path[count - 1];
         var end = goal;
-        if (!reached && s.Query.ClosestPointOnPoly(s.Path[count - 1], Rc(goal), out var closest, out _).Succeeded()) end = V(closest);
-
+        if (!reached && s.Query.ClosestPointOnPoly(endRef, Rc(goal), out var closest, out _).Succeeded()) end = V(closest);
         var corners = Corners(s, start, end, count, out var links);
         var searched = s.Query.GetNodePool().GetNodeCount();
-        if (reached) return new GroundPath(PathEnd.Complete, corners, polygons: count, searched: searched, links: links);
-        var needed = MissingFromSearch(s, goal);
-        return new GroundPath(needed.Count > 0 ? PathEnd.NeedsTiles : PathEnd.Unreachable, corners, needed, count, searched, links);
+        // Missing tiles and island size come from the search towards the original goal. The retry
+        // targets the end already reached, so even a partial path keeps its endpoint and status.
+        var needed = reached ? null : MissingFromSearch(s, goal);
+        var reason = reached ? PathEnd.Complete : needed!.Count > 0 ? PathEnd.NeedsTiles : PathEnd.Unreachable;
+        var soft = new GroundPath(reason, corners, needed, count, searched, links);
+        if (rules?.Learned is not { } learned || learned.Crossings(soft) is not { Count: > 0 } crossings) return soft;
+        var retry = RetryFilter(s, rules, count, crossings);
+        var attempt = s.Query.FindPath(startRef, endRef, Rc(start), Rc(end), retry, s.Path, out var retryCount, MaxPathPolygons);
+        if (attempt.Succeeded() && retryCount > 0 && s.Path[retryCount - 1] == endRef)
+        {
+            var alternate = new GroundPath(reason, Corners(s, start, end, retryCount, out var retryLinks), needed, retryCount, searched, retryLinks);
+            if (alternate.Corners.Count >= 2 && Vector3.DistanceSquared(alternate.Corners[^1], soft.Corners[^1]) < 0.01f
+                && learned.Crossings(alternate).Count == 0) return alternate;
+        }
+        if (BendAround(s, soft, crossings, rules) is { } bent) return bent;
+        failedAt = crossings[0];
+        return soft;
+    }
+
+    // A wide corridor can be the only one across multiple tiles. Keep unaffected corners and links,
+    // and try at most two sides for each group of failures on a contiguous stretch of walking.
+    private GroundPath? BendAround(Searcher s, GroundPath path, List<StuckSpot> crossings, NavRules rules)
+    {
+        var points = new List<Vector3> { path.Corners[0] };
+        var links = new List<GroundCrossing>();
+        var here = new List<StuckSpot>();
+        var nextLink = 0;
+        var bends = 0;
+        for (var i = 0; i + 1 < path.Corners.Count; i++)
+        {
+            var start = path.Corners[i];
+            var end = path.Corners[i + 1];
+            if (nextLink < path.Links.Count && path.Links[nextLink].Corner == i)
+                links.Add(path.Links[nextLink++] with { Corner = points.Count - 1 });
+            else
+            {
+                here.Clear();
+                foreach (var spot in crossings)
+                    if (StuckRouteCosts.CrossesOnFoot(spot, start, end)) here.Add(spot);
+                if (here.Count > 0)
+                {
+                    if (++bends > 16) return null;
+                    // An original corner inside the spot cannot be kept. Include the next ordinary segment.
+                    while (i + 2 < path.Corners.Count && (nextLink >= path.Links.Count || path.Links[nextLink].Corner != i + 1)
+                        && here.Exists(spot => Vector3.DistanceSquared(spot.Position, end) <= StuckRouteCosts.Radius * StuckRouteCosts.Radius))
+                    {
+                        i++;
+                        var next = path.Corners[i + 1];
+                        foreach (var spot in crossings)
+                            if (!here.Contains(spot) && StuckRouteCosts.CrossesOnFoot(spot, end, next)) here.Add(spot);
+                        end = next;
+                    }
+                    if (LocalBend(s, start, end, here, rules) is not { } bend) return null;
+                    points.Add(bend.Enter);
+                    points.Add(bend.Leave);
+                }
+            }
+            points.Add(end);
+        }
+        var result = new GroundPath(path.End, points, path.Needed, path.Polygons, path.Searched, links);
+        return rules.Learned!.Crossings(result).Count == 0 ? result : null;
+    }
+
+    private (Vector3 Enter, Vector3 Leave)? LocalBend(Searcher s, Vector3 start, Vector3 goal, List<StuckSpot> crossings, NavRules rules)
+    {
+        var forward = goal - start;
+        forward.Y = 0;
+        var length = forward.Length();
+        if (length < 0.001f) return null;
+        forward /= length;
+        var side = new Vector3(-forward.Z, 0, forward.X);
+        var lo = float.MaxValue;
+        var hi = float.MinValue;
+        var left = float.MaxValue;
+        var right = float.MinValue;
+        foreach (var spot in crossings)
+        {
+            var offset = spot.Position - start;
+            var along = Vector3.Dot(offset, forward);
+            var across = Vector3.Dot(offset, side);
+            lo = Math.Min(lo, along);
+            hi = Math.Max(hi, along);
+            left = Math.Min(left, across);
+            right = Math.Max(right, across);
+        }
+        const float clearance = StuckRouteCosts.Radius + 0.5f;
+        (Vector3, Vector3)? best = null;
+        var bestCost = float.MaxValue;
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            var across = attempt == 0 ? left - clearance : right + clearance;
+            if (!OnFloor(lo - clearance, across, out var enter) || !OnFloor(hi + clearance, across, out var leave)
+                || !Straight(s, start, enter, true) || !Straight(s, enter, leave, true) || !Straight(s, leave, goal, true)) continue;
+            var path = new GroundPath(PathEnd.Complete, [start, enter, leave, goal]);
+            if (rules.Learned!.Crossings(path).Count != 0) continue;
+            var cost = path.Length;
+            for (var i = 1; i < path.Corners.Count; i++)
+            {
+                var a = path.Corners[i - 1];
+                var b = path.Corners[i];
+                cost += rules.Learned.Extra(a, b) + (rules.StepCosts?.Extra(a, b) ?? 0);
+            }
+            if (cost < bestCost) { best = (enter, leave); bestCost = cost; }
+        }
+        return best;
+
+        bool OnFloor(float along, float across, out Vector3 on)
+        {
+            var t = Math.Clamp(along / length, 0, 1);
+            return Locate(s, Vector3.Lerp(start, goal, t) + side * across, 0.05f, Settings.AgentHeight, out _, out on, walkOnly: true);
+        }
+    }
+
+    /// <summary>Limit the second search's directional refusals to polygons used by the first, actually at the spot.</summary>
+    private NavFilter RetryFilter(Searcher s, NavRules rules, int count, List<StuckSpot> crossings)
+    {
+        var corridor = new HashSet<long>();
+        var links = new List<(long Ref, uint Id, bool Walked, Vector3 Start, Vector3 End)>();
+        for (var i = 0; i < count; i++)
+        {
+            var reference = s.Path[i];
+            corridor.Add(reference);
+            mesh.GetTileAndPolyByRefUnsafe(reference, out var tile, out var poly);
+            if (poly.GetPolyType() == DtPolyTypes.DT_POLYTYPE_OFFMESH_CONNECTION)
+                links.Add((reference, NavFilter.LinkId(tile, poly), GroundTileBuilder.KindOfArea(poly.GetArea()) == LinkKind.WalkOver,
+                    Corner(tile.data, poly.verts[0]), Corner(tile.data, poly.verts[1])));
+        }
+        var directions = new Dictionary<long, List<Vector3>>();
+        var reach = new RcVec3f(StuckRouteCosts.Radius);
+        foreach (var spot in crossings)
+        {
+            var direction = Heading.Direction(spot.Heading);
+            foreach (var link in links)
+            {
+                var delta = link.End - link.Start;
+                if (spot.Link != 0 ? spot.Link == link.Id : link.Walked && StuckRouteCosts.Near(spot.Position, link.Start, delta, delta.LengthSquared()))
+                    Add(link.Ref, direction);
+            }
+            if (spot.Link != 0) continue;
+            var point = Rc(spot.Position);
+            var found = Collect(s, point, reach, filter);
+            for (var j = 0; j < found; j++)
+            {
+                var reference = s.Box[j];
+                if (corridor.Contains(reference) && s.Query.ClosestPointOnPoly(reference, point, out var near, out _).Succeeded()
+                    && Vector3.DistanceSquared(V(near), spot.Position) <= StuckRouteCosts.Radius * StuckRouteCosts.Radius)
+                    Add(reference, direction);
+            }
+        }
+        return new NavFilter(Settings, false, rules, directions);
+
+        void Add(long reference, Vector3 direction)
+        {
+            if (!directions.TryGetValue(reference, out var list)) directions.Add(reference, list = new());
+            list.Add(direction);
+        }
     }
 
     /// <summary>
     /// The corridor pulled tight into corners, each set on the true height of the ground (the detail mesh), and the
     /// corners where a link starts.
     /// </summary>
-    private List<Vector3> Corners(Searcher s, Vector3 start, Vector3 end, int count, out List<(int Corner, uint Link)>? links)
+    private List<Vector3> Corners(Searcher s, Vector3 start, Vector3 end, int count, out List<GroundCrossing>? links)
     {
         var corners = new List<Vector3>();
         links = null;
@@ -416,13 +612,14 @@ public sealed class GroundMap : IDisposable
             var corner = s.Straight[i];
             var at = V(corner.pos);
             if ((corner.flags & DtStraightPathFlags.DT_STRAIGHTPATH_OFFMESH_CONNECTION) != 0 && corner.refs != 0
-                && mesh.GetTileAndPolyByRef(corner.refs, out var tile, out _).Succeeded())
+                && mesh.GetTileAndPolyByRef(corner.refs, out var tile, out var poly).Succeeded())
             {
                 var index = DtDetour.DecodePolyIdPoly(corner.refs) - tile.data.header.offMeshBase;
                 if (index >= 0 && index < tile.data.offMeshCons.Length)
                 {
-                    links ??= new List<(int, uint)>();
-                    links.Add((corners.Count, (uint)tile.data.offMeshCons[index].userId));
+                    var link = tile.data.offMeshCons[index];
+                    links ??= new List<GroundCrossing>();
+                    links.Add(new(corners.Count, (uint)link.userId, GroundTileBuilder.KindOfArea(poly.GetArea())));
                 }
                 corners.Add(at);
                 continue;

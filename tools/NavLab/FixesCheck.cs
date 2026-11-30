@@ -11,7 +11,7 @@ internal static class FixesCheck
         if (bench.Zone(id) == null) throw new BenchException($"Territory {id} has no zone scene.");
         var scene = bench.Load(id);
         var settings = GroundSettings.Game;
-        var coordinates = GroundTileBuilder.TilesToBuild(scene, settings);
+        var coordinates = GroundTileBuilder.TilesToBuild(scene, settings, fixes);
         var builder = new GroundTileBuilder(settings);
         var errors = 0;
         foreach (var fix in fixes.Entries)
@@ -25,7 +25,9 @@ internal static class FixesCheck
                 return area.Min.X < x2 && area.Max.X >= x && area.Min.Z < z2 && area.Max.Z >= z;
             }).ToArray();
             var label = $"{id}/{fix.Id}";
-            if (inside.Length == 0)
+            var extent = scene.Bounds.Grown(settings.CellSize);
+            if (inside.Length == 0 || area.Min.X < extent.Min.X || area.Max.X > extent.Max.X ||
+                area.Min.Z < extent.Min.Z || area.Max.Z > extent.Max.Z)
             {
                 Console.Error.WriteLine($"{label}: outside the zone's ground tiles.");
                 errors++;
@@ -59,10 +61,9 @@ internal static class FixesCheck
             }
             if (fix.Link is { } crossing)
             {
-                var carrier = map.Tile(settings.TileOf(crossing.From));
-                if (carrier?.Data?.offMeshCons?.Any(c => (uint)c.userId == crossing.Id) != true)
+                if (!map.LinkJoined(crossing))
                 {
-                    Console.Error.WriteLine($"{label}: its starting tile did not retain the link.");
+                    Console.Error.WriteLine($"{label}: the map did not connect both ends of the link to walkable ground.");
                     errors++;
                 }
                 foreach (var point in new[] { crossing.From, crossing.To })

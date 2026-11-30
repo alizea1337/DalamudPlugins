@@ -244,10 +244,10 @@ public sealed class GroundTileBuilder
         foreach (var fix in geometry)
         {
             if (fix.Kind != FixKind.Floor) continue;
-            var corners = fix.Volume!.Corners;
-            Vector3 At(int i) => new(corners[i].X, fix.Bounds.Max.Y, corners[i].Y);
+            var volume = fix.Volume!;
+            Vector3 At(int i) => new(volume.Corners[i].X, fix.Bounds.Max.Y, volume.Corners[i].Y);
             // The footprint is counter-clockwise in XZ. Reverse each triangle so its normal faces up.
-            for (var i = 1; i < corners.Length - 1; i++) Collect(At(0), At(i + 1), At(i), 0);
+            for (var i = 1; i < volume.Corners.Length - 1; i++) Collect(At(0), At(i + 1), At(i), 0);
         }
         var found = triangles;
         if (found == 0) return new GroundTile(tile, fingerprint, null, 0);

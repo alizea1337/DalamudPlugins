@@ -160,6 +160,8 @@ public sealed class NavFixTable
             var to = Point(entry, "to");
             var both = Field(entry, "both");
             if (both.ValueKind is not (JsonValueKind.True or JsonValueKind.False) || from == to) throw new JsonException("Invalid link endpoints or direction.");
+            if (type == LinkKind.Drop && (both.GetBoolean() || from.Y <= to.Y || from.Y - to.Y > 6f))
+                throw new JsonException("A drop must be one-way and descend at most six yalms.");
             var hash = Fnv.Start();
             hash.Add(id);
             var link = new GroundLink(from, to, type, both.GetBoolean(), (uint)hash.Value | 0x80000000u);
@@ -171,6 +173,8 @@ public sealed class NavFixTable
         if (kind == FixKind.Cost && (!Field(entry, "factor", JsonValueKind.Number).TryGetSingle(out factor) || !(factor >= 1 && factor <= 10)))
             throw new JsonException("A cost factor must be between 1 and 10.");
         if (kind == FixKind.Suppress && String(entry, "what") != "link") throw new JsonException("Only links can be suppressed.");
-        return new(id, kind, why, volume.Bounds, volume, Factor: factor);
+        var bounds = volume.Bounds;
+        if (kind == FixKind.Floor) bounds = new(new(bounds.Min.X, bounds.Max.Y, bounds.Min.Z), bounds.Max);
+        return new(id, kind, why, bounds, volume, Factor: factor);
     }
 }

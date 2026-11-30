@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Numerics;
 using System.Threading;
 using Provenance.Core.Logic.Nav.Air;
@@ -20,6 +21,9 @@ public sealed class MapEnvironment
     public IMapStore? Store { get; init; }
 
     public GroundSettings Ground { get; init; } = GroundSettings.Game;
+    public NavFixTable Fixes { get; init; } = NavFixTable.Empty;
+    /// <summary>Immutable observations for one ground search, obtained on its worker thread.</summary>
+    public Func<uint, StuckRouteCosts?>? LearnedCosts { get; init; }
     public AirSettings Air { get; init; } = new();
 
     /// <summary>How many threads build, at which priority. Can change while a zone builds.</summary>
@@ -128,6 +132,7 @@ internal sealed class MapSession
         MapSession? inherit = null)
     {
         Layout = layout;
+        Fixes = env.Fixes.For(layout.Territory);
         this.env = env;
         this.previous = inherit ?? previous;
         this.onSettled = onSettled;
@@ -151,6 +156,11 @@ internal sealed class MapSession
     }
 
     public ZoneLayout Layout { get; }
+    public ZoneFixes Fixes { get; }
+    private volatile (NavFix Fix, TileCoord[] Tiles)[] mappedFixes = [];
+    public IReadOnlyList<string> AppliedFixIds => mappedFixes
+        .Where(f => f.Fix.Link is { } link ? Ground.LinkJoined(link) : f.Tiles.Any(t => Ground.Tile(t) is { Problem: null }))
+        .Select(f => f.Fix.Id).ToArray();
 
     /// <summary>The ground tiles built so far, joined into one map; empty while the zone is read.</summary>
     public GroundMap Ground { get; }
@@ -286,7 +296,20 @@ internal sealed class MapSession
             var world = SceneAssembler.Build(Layout, env.Files, token, notes);
             if (notes.Count > 0) Log($"{notes.Count} collision file(s) missing or broken, first: {string.Join("; ", notes.GetRange(0, Math.Min(3, notes.Count)))}");
             scene = world;
-            var tiles = GroundTileBuilder.TilesToBuild(world, env.Ground);
+            var tiles = GroundTileBuilder.TilesToBuild(world, env.Ground, Fixes);
+            if (Fixes.Entries.Count != 0)
+            {
+                var candidates = new List<(NavFix, TileCoord[])>();
+                foreach (var fix in Fixes.Entries)
+                {
+                    var touches = tiles.Where(t => fix.Link is { } link
+                        ? link.CarriedBy(t, env.Ground)
+                        : GroundTileBuilder.SourceBox(world, t, env.Ground).Touches(fix.Bounds)).ToArray();
+                    if (touches.Length != 0) candidates.Add((fix, touches));
+                    else Log($"navigation fix {fix.Id} touches no mapped tile");
+                }
+                mappedFixes = candidates.ToArray();
+            }
             token.ThrowIfCancellationRequested();
             if (tiles.Count == 0)
             {
@@ -316,7 +339,7 @@ internal sealed class MapSession
                 foreach (var coord in tiles)
                 {
                     token.ThrowIfCancellationRequested();
-                    if (Ground.Tile(coord) is { Problem: null } have && have.Fingerprint == TileFingerprint.Of(world, coord, env.Ground)) kept++;
+                    if (Ground.Tile(coord) is { Problem: null } have && have.Fingerprint == TileFingerprint.Of(world, coord, env.Ground, fixes: Fixes)) kept++;
                     else queued.Add(coord);
                 }
             }
@@ -529,7 +552,7 @@ internal sealed class MapSession
         {
             env.BeforeTile?.Invoke(coord);
             var world = scene ?? throw new OperationCanceledException();
-            var fingerprint = TileFingerprint.Of(world, coord, env.Ground);
+            var fingerprint = TileFingerprint.Of(world, coord, env.Ground, fixes: Fixes);
             GroundTile? tile = null;
             SavedTile? packed = null;
             if (saved.TryGetValue(coord, out var kept) && kept.Fingerprint == fingerprint)
@@ -547,7 +570,7 @@ internal sealed class MapSession
             }
             if (tile == null)
             {
-                tile = builder.Build(world, coord);
+                tile = builder.Build(world, coord, fixes: Fixes);
                 Interlocked.Increment(ref built);
                 packed = MapPacking.Pack(tile, env.Ground, out var why);
                 if (why != null)

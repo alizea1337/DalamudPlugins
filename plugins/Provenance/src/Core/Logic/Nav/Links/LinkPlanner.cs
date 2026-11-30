@@ -1,13 +1,19 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using System.Threading;
 using System.Threading.Tasks;
 
 namespace Provenance.Core.Logic.Nav.Links;
 
-/// <summary>A walk on the ground map, as the search above the map uses it: its corners and its length in yalms.</summary>
-public sealed record LinkWalk(IReadOnlyList<Vector3> Points, float Length);
+/// <summary>A walked leg connecting two parts of a trip. Its physical length decides whether the character mounts.</summary>
+public sealed record LinkWalk(IReadOnlyList<Vector3> Points, float Length)
+{
+    /// <summary>The physical distance plus the map corrections and learned failures on the route.</summary>
+    public float RoutingCost { get; init; } = Length;
+    public bool CrossesRepeatedSpot { get; init; }
+}
 
 /// <summary>A walk, or none (<see cref="Way"/> null), and whether that is only for now (the map round there is still being built).</summary>
 public readonly record struct LinkWalkAnswer(LinkWalk? Way, bool Passing);
@@ -20,7 +26,7 @@ public interface ILinkWalks
 }
 
 /// <summary>A way through a zone: walk, link, walk … walk (one walk more than links; a walk may be nothing at all).</summary>
-/// <param name="Cost">In yalms: the walks' lengths and the links' times at running speed.</param>
+/// <param name="Cost">In yalms: the walks' routing costs and the links' times at running speed.</param>
 public sealed record LinkRoute(IReadOnlyList<LinkWalk> Walks, IReadOnlyList<NavLink> Links, float Cost);
 
 /// <summary>The search's answer: the cheapest way, or none (<see cref="Passing"/>: a walk it needed was still being built).</summary>
@@ -55,6 +61,35 @@ public static class LinkPlanner
     public static async Task<LinkRoutePlan> Plan(ILinkWalks walks, Vector3 from, Vector3 to, float range, IReadOnlyList<NavLink> links, CancellationToken cancel,
         LinkWalkAnswer? direct = null)
     {
+        var queries = new WalkQueries(walks, direct);
+        var soft = await Search(queries, from, to, range, links, cancel, avoidRepeated: false).ConfigureAwait(false);
+        if (soft.Route == null || !soft.Route.Walks.Any(w => w.CrossesRepeatedSpot)) return soft;
+        // Another transport can bypass a failure that the ground on its own could not go round.
+        // Keep the original reachable way when every alternative needs such a walk.
+        var clear = await Search(queries, from, to, range, links, cancel, avoidRepeated: true).ConfigureAwait(false);
+        return clear.Route != null ? clear : soft with { WalksAsked = queries.Count };
+    }
+
+    /// <summary>Both searches share the same ground path answers and the same limit on work.</summary>
+    private sealed class WalkQueries(ILinkWalks maps, LinkWalkAnswer? direct)
+    {
+        private readonly Dictionary<(int Node, int Spot), LinkWalkAnswer> answers = new();
+        public int Count => answers.Count;
+
+        public async Task<LinkWalkAnswer> Ask(int node, int spot, Vector3 from, Vector3 to, float range, CancellationToken cancel)
+        {
+            if (node == 0 && spot == Goal && direct is { } known) return known;
+            if (answers.TryGetValue((node, spot), out var previous)) return previous;
+            if (answers.Count >= MostWalks) return default;
+            var way = await maps.Walk(from, to, range, cancel).ConfigureAwait(false);
+            answers.Add((node, spot), way);
+            return way;
+        }
+    }
+
+    private static async Task<LinkRoutePlan> Search(WalkQueries walks, Vector3 from, Vector3 to, float range, IReadOnlyList<NavLink> links,
+        CancellationToken cancel, bool avoidRepeated)
+    {
         // The spots links are taken at: one per holder and place.
         var spots = new List<(Vector3 At, List<int> Links)>();
         var spotOf = new Dictionary<(LinkHolder, Vector3), int>();
@@ -80,7 +115,6 @@ public static class LinkPlanner
         var queue = new PriorityQueue<Step, (float, long)>();
         long order = 0;
         void Push(Step s) => queue.Enqueue(s, (s.Cost, order++));
-        var asked = 0;
         var passing = false;
 
         // From a network's stop, on along the same network is never worth it (it goes to any stop at once).
@@ -112,18 +146,12 @@ public static class LinkPlanner
             if (!step.Real)
             {
                 // A bound: ask for the real walk (once for all of a spot's links).
-                LinkWalkAnswer answer;
                 var target = step.Spot == Goal ? to : spots[step.Spot].At;
-                if (step.Node == 0 && step.Spot == Goal && direct is { } known) answer = known;
-                else
-                {
-                    if (asked >= MostWalks) continue;
-                    asked++;
-                    answer = await walks.Walk(At(step.Node), target, step.Spot == Goal ? range : HolderReach, cancel).ConfigureAwait(false);
-                }
+                var answer = await walks.Ask(step.Node, step.Spot, At(step.Node), target, step.Spot == Goal ? range : HolderReach, cancel).ConfigureAwait(false);
                 passing |= answer.Passing;
                 if (answer.Way is not { } way) continue;
-                var walked = cost[step.Node] + way.Length;
+                if (avoidRepeated && way.CrossesRepeatedSpot) continue;
+                var walked = cost[step.Node] + way.RoutingCost;
                 if (step.Spot == Goal) Push(new Step(step.Node, Goal, walked, true, way, -1));
                 else
                     foreach (var l in spots[step.Spot].Links)
@@ -131,14 +159,14 @@ public static class LinkPlanner
                 continue;
             }
 
-            if (step.Spot == Goal) return new LinkRoutePlan(Route(step, came, links), false, asked);
+            if (step.Spot == Goal) return new LinkRoutePlan(Route(step, came, links), false, walks.Count);
             var landing = step.Link + 1;
             if (settled[landing]) continue;
             cost[landing] = step.Cost;
             came[landing] = (step.Node, step.Link, step.Way!);
             Expand(landing);
         }
-        return new LinkRoutePlan(null, passing, asked);
+        return new LinkRoutePlan(null, passing, walks.Count);
     }
 
     private static LinkRoute Route(Step end, (int Node, int Link, LinkWalk Way)[] came, IReadOnlyList<NavLink> links)

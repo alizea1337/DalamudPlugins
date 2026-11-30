@@ -10,6 +10,7 @@ using Provenance.Core.Logic.Nav;
 using Provenance.Core.Logic.Nav.Air;
 using Provenance.Core.Logic.Nav.Ground;
 using Provenance.Core.Logic.Nav.Maps;
+using Provenance.Core.Logic.Nav.Move;
 using Xunit;
 
 namespace Provenance.Tests;
@@ -88,7 +89,7 @@ public class NavMapsTests
         /// <summary>How long each tile takes at least (to catch a visit half-way).</summary>
         public int TileMs;
 
-        public NavMaps Maps(int workers = 2)
+        public NavMaps Maps(int workers = 2, NavFixTable? fixes = null)
         {
             // Each NavMaps closes its store when it is done (as the plugin does when it unloads); a reloaded plugin
             // gets a new one, as this one is opened again here.
@@ -97,6 +98,7 @@ public class NavMapsTests
             {
                 Files = path => Files.TryGetValue(path, out var b) ? b : null,
                 Store = Store,
+                Fixes = fixes ?? NavFixTable.Empty,
                 Ground = Small,
                 Plan = new WorkerPlan(workers, ThreadPriority.Normal, false),
                 Air = Air,
@@ -134,6 +136,36 @@ public class NavMapsTests
     }
 
     [Fact]
+    public void EnteringWithAFixReusesUnaffectedTilesAndRepairsTheSavedMap()
+    {
+        var setup = new Setup();
+        var at = new Vector3(7, 0, 7);
+        using (var before = setup.Maps())
+        {
+            before.Enter(Zone(), at);
+            Assert.True(before.WaitSettled(Long));
+            Assert.NotNull(before.Ground!.HeightAt(7, 7, 0));
+        }
+        const string table = """{"format":1,"builder":6,"zones":{"500":{"entries":[{"id":"closed","kind":"block","why":"The passage is closed","box":{"min":[3,-1,3],"max":[11,1,11]}}]}}}""";
+        using var gate = new ManualResetEventSlim();
+        setup.Gate = gate;
+        setup.Arrived = 0;
+        using var after = setup.Maps(fixes: NavFixTable.Read(table));
+        after.Enter(Zone(), at);
+        try
+        {
+            Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref setup.Arrived) > 0, Long));
+            Assert.Empty(after.AppliedFixIds);
+        }
+        finally { gate.Set(); }
+        Assert.True(after.WaitSettled(Long));
+        Assert.True(after.Counts.Loaded > 0);
+        Assert.True(after.Counts.Built > 0);
+        Assert.Null(after.Ground!.HeightAt(7, 7, 0));
+        Assert.Contains("closed", after.AppliedFixIds);
+    }
+
+    [Fact]
     public void TheTilesRoundTheCharacterAreBuiltFirst()
     {
         var setup = new Setup();
@@ -141,6 +173,34 @@ public class NavMapsTests
         maps.Enter(Zone(), new Vector3(56, 0, 56));
         Assert.True(maps.WaitSettled(Long));
         Assert.Equal(new TileCoord(3, 3), setup.Order.First());
+    }
+
+    [Theory]
+    [InlineData("walk-over", true)]
+    [InlineData("jump", false)]
+    [InlineData("drop", false)]
+    public async Task TripsWalkOverAVerifiedRampButWalkRoundLinksNeedingAnotherAction(string type, bool usesRamp)
+    {
+        var table = NavFixTable.Read("""
+            {"format":1,"builder":6,"zones":{"500":{"entries":[
+            {"id":"gap","kind":"block","why":"Gap on this floor","box":{"min":[12,-1,-1],"max":[16,1,42]}},
+            {"id":"across","kind":"link","why":"Verified crossing","type":"TYPE","from":[10,0.2,8],"to":[18,0,8],"both":false}
+            ]}}}
+            """.Replace("TYPE", type));
+        var start = new Vector3(6, 0, 8);
+        var goal = new Vector3(23, 0, 8);
+        using var maps = new Setup().Maps(fixes: table);
+        maps.Enter(Zone(), start);
+        Assert.True(maps.WaitSettled(Long));
+        var allLinks = await maps.FindPath(start, goal, Long);
+        Assert.Single(allLinks.Value!.Links);
+        var plan = await TripPlanner.Plan(new NavTripMaps(maps),
+            new(start, goal, 1, false, false, false, false, false), CancellationToken.None);
+        Assert.Null(plan.Failure);
+        var leg = Assert.Single(plan.Legs);
+        Assert.Equal(LegKind.Walk, leg.Kind);
+        Assert.Equal(usesRamp, leg.Points.All(p => p.Z < 12));
+        if (!usesRamp) Assert.Contains(leg.Points, p => p.Z >= 42);
     }
 
     [Fact]

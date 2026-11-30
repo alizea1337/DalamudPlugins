@@ -17,9 +17,7 @@ public sealed class FixesCommand : ICommand
     {
         if (args.Length == 0 || args[0] is not ("build" or "check")) throw new BenchException(Help);
         var build = args[0] == "build";
-        var resources = GroundBench.Resources();
-        var source = Path.GetFullPath(Path.Combine(resources, "../../../tools/NavLab/fixes"));
-        var output = Path.Combine(resources, "nav-fixes.json");
+        string? source = null, output = null;
         uint? territory = null;
         var firstOption = 1;
         if (!build && args.Length > 1 && !args[1].StartsWith("--", StringComparison.Ordinal))
@@ -36,6 +34,12 @@ public sealed class FixesCommand : ICommand
                 case "--out": output = args[i + 1]; break;
                 default: throw new BenchException(Help);
             }
+        }
+        if (source == null || output == null)
+        {
+            var resources = GroundBench.Resources();
+            source ??= Path.GetFullPath(Path.Combine(resources, "../../../tools/NavLab/fixes"));
+            output ??= Path.Combine(resources, "nav-fixes.json");
         }
         try
         {

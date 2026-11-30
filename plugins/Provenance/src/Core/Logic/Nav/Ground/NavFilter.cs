@@ -26,11 +26,29 @@ public sealed record NavRules
     /// <summary>The character rides: jump links are refused (mounts are taken not to jump), drops stay.</summary>
     public bool Mounted { get; init; }
 
+    /// <summary>The trip driver currently traverses only verified walk-overs on foot.</summary>
+    public bool WalkOverOnly { get; init; }
+
     /// <summary>Links (<see cref="GroundLink.Id"/>) that failed this session: never taken again until the next one.</summary>
     public IReadOnlySet<uint>? BadLinks { get; init; }
 
-    /// <summary>Extra costs for steps (the learned stuck spots), or null.</summary>
+    /// <summary>Shipped costs for steps within special areas of the zone.</summary>
     public IStepCosts? StepCosts { get; init; }
+
+    /// <summary>Directional costs from failures on this player's trips.</summary>
+    public StuckRouteCosts? Learned { get; init; }
+
+    /// <summary>Where to report that the only available route still crosses a repeatedly blocked spot.</summary>
+    public Action<string>? Report { get; init; }
+
+    /// <summary>Query-time penalties for a segment, used both during the search and for the corners it returns.</summary>
+    internal float Extra(Vector3 from, Vector3 to, uint link = 0, bool walked = true)
+    {
+        var cost = Learned?.Extra(from, to, link, walked) ?? 0;
+        if (walked && StepCosts is { } extra && extra.Extra(from, to) is var areaCost && areaCost > 0)
+            cost += areaCost;
+        return cost;
+    }
 }
 
 /// <summary>
@@ -59,14 +77,19 @@ public sealed class NavFilter : IDtQueryFilter
     private readonly int exclude;
     private readonly float swimCost;
     private readonly NavRules rules;
+    private readonly Dictionary<long, List<Vector3>>? retryDirections;
 
     /// <param name="walkOnly">Walked ground only: no tops of water and no links (landing, the step out of water).</param>
     public NavFilter(GroundSettings settings, bool walkOnly = false, NavRules? rules = null)
+        : this(settings, walkOnly, rules, null) { }
+
+    internal NavFilter(GroundSettings settings, bool walkOnly, NavRules? rules, Dictionary<long, List<Vector3>>? retryDirections)
     {
         include = walkOnly ? (int)GroundFlags.Walk : (int)(GroundFlags.Walk | GroundFlags.Swim | GroundFlags.Link);
         exclude = walkOnly ? (int)GroundFlags.Swim : 0;
         swimCost = settings.SwimCost;
         this.rules = rules ?? NavRules.None;
+        this.retryDirections = retryDirections;
     }
 
     /// <summary>
@@ -101,7 +124,8 @@ public sealed class NavFilter : IDtQueryFilter
     {
         if ((poly.flags & include) == 0 || (poly.flags & exclude) != 0) return false;
         if (poly.GetPolyType() != DtPolyTypes.DT_POLYTYPE_OFFMESH_CONNECTION) return true;
-        if (rules.Mounted && GroundTileBuilder.KindOfArea(poly.GetArea()) == LinkKind.Jump) return false;
+        var kind = GroundTileBuilder.KindOfArea(poly.GetArea());
+        if ((rules.WalkOverOnly && kind != LinkKind.WalkOver) || (rules.Mounted && kind == LinkKind.Jump)) return false;
         return rules.BadLinks is not { Count: > 0 } bad || !bad.Contains(LinkId(tile, poly));
     }
 
@@ -109,15 +133,24 @@ public sealed class NavFilter : IDtQueryFilter
         long nextRef, DtMeshTile nextTile, DtPoly nextPoly)
     {
         var length = RcVec3f.Distance(pa, pb);
+        var from = new Vector3(pa.X, pa.Y, pa.Z);
+        var to = new Vector3(pb.X, pb.Y, pb.Z);
+        // PassFilter is blind to direction. For the retry, prefer any other corridor to traversing these
+        // polygons forwards. Keep every cost finite, then check the pulled corners before accepting the result.
+        var retry = 0f;
+        if (retryDirections != null && retryDirections.TryGetValue(curRef, out var headings))
+            foreach (var direction in headings)
+                if (Vector3.Dot(to - from, direction) > 1e-5f) { retry = 1_000_000f; break; }
         if (curPoly.GetPolyType() == DtPolyTypes.DT_POLYTYPE_OFFMESH_CONNECTION && GroundTileBuilder.KindOfArea(curPoly.GetArea()) is { } kind)
-            return LinkCost(kind, length);
+        {
+            return retry + LinkCost(kind, length) + rules.Extra(from, to, LinkId(curTile, curPoly), kind == LinkKind.WalkOver);
+        }
         var cost = curPoly.GetArea() == GroundTileBuilder.DetourWater ? length * swimCost : length * 1f;
-        if (rules.StepCosts is { } extra && extra.Extra(new Vector3(pa.X, pa.Y, pa.Z), new Vector3(pb.X, pb.Y, pb.Z)) is var more && more > 0) cost += more;
-        return cost;
+        return retry + cost + rules.Extra(from, to);
     }
 
     /// <summary>The id of the link an off-mesh polygon stands for (<see cref="GroundLink.Id"/>).</summary>
-    private static uint LinkId(DtMeshTile tile, DtPoly poly)
+    internal static uint LinkId(DtMeshTile tile, DtPoly poly)
     {
         var index = poly.index - tile.data.header.offMeshBase;
         return index >= 0 && index < tile.data.offMeshCons.Length ? (uint)tile.data.offMeshCons[index].userId : 0;

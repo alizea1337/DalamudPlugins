@@ -29,7 +29,13 @@ public sealed class NavTripMaps : ITripMaps
     private readonly Stopwatch clock = Stopwatch.StartNew();
 
     /// <summary>One per plan: its waits share <see cref="Budget"/>.</summary>
-    public NavTripMaps(NavMaps maps) => this.maps = maps;
+    private readonly bool mounted;
+
+    public NavTripMaps(NavMaps maps, bool mounted = false)
+    {
+        this.maps = maps;
+        this.mounted = mounted;
+    }
 
     private TimeSpan Left(TimeSpan most)
     {
@@ -37,7 +43,8 @@ public sealed class NavTripMaps : ITripMaps
         return left < TimeSpan.Zero ? TimeSpan.Zero : left < most ? left : most;
     }
 
-    public Task<NavAnswer<GroundPath?>> Walk(Vector3 from, Vector3 to, CancellationToken cancel) => maps.FindPath(from, to, Left(WalkWait), cancel);
+    public Task<NavAnswer<GroundPath?>> Walk(Vector3 from, Vector3 to, CancellationToken cancel)
+        => maps.FindPath(from, to, Left(WalkWait), cancel, mounted, walkOverOnly: true);
 
     public async Task<NavStatus> FlightReady(CancellationToken cancel)
     {

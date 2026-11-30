@@ -79,6 +79,7 @@ public sealed class NavMaps : INavMaps, IDisposable
 
     /// <summary>The territory being mapped, 0 with none.</summary>
     public uint Territory => session?.Layout.Territory ?? 0;
+    public IReadOnlyList<string> AppliedFixIds => session?.AppliedFixIds ?? Array.Empty<string>();
 
     /// <summary>The zone's ground map as built so far, for drawing; null with no zone.</summary>
     public GroundMap? Ground => session?.Ground;
@@ -357,12 +358,27 @@ public sealed class NavMaps : INavMaps, IDisposable
     }
 
     public Task<NavAnswer<GroundPath?>> FindPath(Vector3 from, Vector3 to, TimeSpan wait, CancellationToken cancel = default)
+        => FindPath(from, to, wait, cancel, mounted: false, walkOverOnly: false);
+
+    internal Task<NavAnswer<GroundPath?>> FindPath(Vector3 from, Vector3 to, TimeSpan wait, CancellationToken cancel, bool mounted, bool walkOverOnly)
     {
         GroundPath? last = null;
+        NavRules? rules = null;
+        MapSession? visited = null;
         return Ask<GroundPath>("a ground path", wait, cancel, s =>
         {
             if (s.Phase is not (MapPhase.Building or MapPhase.Ready)) return null;
-            var path = s.Ground.FindPath(from, to);
+            if (visited != s)
+            {
+                visited = s;
+                var learned = env.LearnedCosts?.Invoke(s.Layout.Territory);
+                rules = !walkOverOnly && !mounted && learned == null && !s.Fixes.HasCosts ? null : new NavRules
+                {
+                    Mounted = mounted, WalkOverOnly = walkOverOnly, StepCosts = s.Fixes.HasCosts ? s.Fixes : null, Learned = learned,
+                    Report = line => env.Log($"zone {s.Layout.Territory}: {line}"),
+                };
+            }
+            var path = s.Ground.FindPath(from, to, rules: rules);
             if (path.End != PathEnd.NeedsTiles) return Answer(path);
             var waiting = path.Needed.Where(s.Pending).ToList();
             // Tiles outside the zone are never built: the search has gone as far as it can.
@@ -425,7 +441,10 @@ public sealed class NavMaps : INavMaps, IDisposable
     /// <summary>A search that wants only tiles outside the zone ends as it would with them built (they hold nothing).</summary>
     private static GroundPath Settle(MapSession s, GroundPath path, Vector3 from)
     {
-        if (path.Corners.Count > 0) return new GroundPath(PathEnd.Unreachable, path.Corners, null, path.Polygons, 0, path.Links);
+        if (path.Corners.Count > 0) return new GroundPath(PathEnd.Unreachable, path.Corners, null, path.Polygons, 0, path.Links)
+        {
+            RoutingCost = path.RoutingCost, CrossesRepeatedSpot = path.CrossesRepeatedSpot,
+        };
         return new GroundPath(s.Ground.Nearest(from, 3f, 5f) == null ? PathEnd.StartOffMesh : PathEnd.GoalOffMesh);
     }
 }

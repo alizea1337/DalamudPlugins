@@ -4,6 +4,7 @@ using System.Linq;
 using System.Numerics;
 using System.Threading;
 using System.Threading.Tasks;
+using Provenance.Core.Logic.Nav;
 using Provenance.Core.Logic.Nav.Air;
 using Provenance.Core.Logic.Nav.Ground;
 using Provenance.Core.Logic.Nav.Links;
@@ -96,6 +97,35 @@ public class NavMoveTripPlannerTests
         var plan = Plan(maps, Request(new Vector3(20, 0, 0)), Lift(new(5, 0, 0), new(5, 90, 5)));
         Assert.Equal(LegKind.Walk, Assert.Single(plan.Legs).Kind);
         Assert.Single(maps.Walks);
+    }
+
+    [Theory]
+    [InlineData(1, 23, true, false)]
+    [InlineData(3, 23, true, true)]
+    [InlineData(3, 23, false, false)]
+    [InlineData(1, 72, true, true)]
+    public void TransportIsComparedWithTheFailuresOnItsApproachAndTheDirectWalk(int failures, float goalX, bool bypassesSpot, bool takeLift)
+    {
+        var settings = GroundSettings.Game with { TileCells = 200, MaxEdgeLength = 0 };
+        var scene = new ZoneScene.Builder().Floor(0, 4, goalX + 5, 8, 0).Build();
+        using var ground = new GroundMap(settings);
+        var builder = new GroundTileBuilder(settings);
+        foreach (var tile in GroundTileBuilder.TilesToBuild(scene, settings)) ground.Add(builder.Build(scene, tile));
+        var store = new LearnedStuck();
+        for (var time = 1; time <= failures; time++)
+            store.Fail(128, new(12, 0, 6), MathF.PI / 2, StuckCause.NoHeadway, time);
+        var rules = new NavRules { Learned = new StuckRouteCosts(store.For(128, failures), failures) };
+        var maps = new FakeMaps { WalkAnswer = (from, to) => Ready(ground.FindPath(from, to, rules: rules)) };
+        var start = new Vector3(2, 0, 6);
+        var goal = new Vector3(goalX, 0, 6);
+        var lift = Lift(new(bypassesSpot ? 4 : goalX - 5, 0, 6), new(goalX - 3, 0, 6));
+        var plan = Plan(maps, Request(goal) with { From = start }, lift);
+
+        Assert.Null(plan.Failure);
+        Assert.False(plan.MountFirst);
+        Assert.Equal(takeLift, plan.Legs.Any(l => l.Link?.Id == lift.Id));
+        var reverse = Plan(maps, Request(start) with { From = goal }, lift with { From = lift.To, To = lift.From });
+        Assert.Equal(LegKind.Walk, Assert.Single(reverse.Legs).Kind);
     }
 
     [Fact]
@@ -208,7 +238,7 @@ public class NavMoveTripPlannerTests
         var maps = new FakeMaps
         {
             WalkAnswer = (a, b) => Ready(new GroundPath(PathEnd.Complete, new[] { a, new Vector3(0, 0, 10), new Vector3(0, 0, 80), b }, polygons: 9,
-                links: new[] { (1, 7u) })),
+                links: [new(1, 7u, LinkKind.Drop)])),
         };
         var plan = Plan(maps, Request(new Vector3(0, 0, 100)));
         Assert.NotNull(plan.Failure);
@@ -336,9 +366,10 @@ public class NavMoveTripPlannerTests
         var goal = new Vector3(0, 0, 300);
         var maps = new FakeMaps
         {
-            WalkAnswer = (a, b) => a.Z > 301
+            WalkAnswer = (a, b) => a.Y > 0.5f
                 ? Ready(new GroundPath(PathEnd.Unreachable, new[] { new Vector3(a.X, 0, 303), new Vector3(0, 0, 302.5f) }, polygons: 1))
-                : Ready(new GroundPath(PathEnd.Complete, new[] { a, new Vector3(0, 0, 301.2f) }, polygons: 2)),
+                : a == goal ? Ready(new GroundPath(PathEnd.Complete, new[] { a, new Vector3(0, 0, 301.2f) }, polygons: 2))
+                : Ready(Straight(a, b)),
         };
         var r = FromTheRoof() with { From = new Vector3(0, 2.2f, 302) };
         var plan = Plan(maps, r);
@@ -350,6 +381,20 @@ public class NavMoveTripPlannerTests
         Assert.Equal(goal, walk.Points[^1]);
         // The step off the edge is named, for the game's collision to say whether it is open.
         Assert.Equal(0, walk.Drop);
+    }
+
+    [Fact]
+    public void TheWalkAfterADropIsSearchedInItsActualDirection()
+    {
+        var maps = StreetBesideARoof();
+        var ordinary = maps.WalkAnswer;
+        var trip = FromTheRoof() with { From = new Vector3(0, 2, 303) };
+        var via = new Vector3(3, 0, 300.5f);
+        maps.WalkAnswer = (a, b) => a.Y == 0 && a != trip.To && b == trip.To
+            ? Ready(new GroundPath(PathEnd.Complete, [a, via, b])) : ordinary(a, b);
+        var walk = Assert.Single(Plan(maps, trip).Legs);
+        Assert.Contains(via, walk.Points);
+        Assert.Equal(trip.To, walk.Points[^1]);
     }
 
     [Fact]
@@ -426,7 +471,7 @@ public class NavMoveTripPlannerTests
         Assert.True(TripPlanner.WalkGetsThere(Straight(Vector3.Zero, goal), goal, 1f));
         // Ending right beside it counts; a way over a drop or a jump of the map doesn't (the mover doesn't take them yet).
         Assert.True(TripPlanner.WalkGetsThere(new GroundPath(PathEnd.Unreachable, new[] { Vector3.Zero, new Vector3(0, 0, 99) }), goal, 1f));
-        Assert.False(TripPlanner.WalkGetsThere(new GroundPath(PathEnd.Complete, new[] { Vector3.Zero, new Vector3(0, -3, 50), goal }, links: new[] { (1, 7u) }), goal, 1f));
+        Assert.False(TripPlanner.WalkGetsThere(new GroundPath(PathEnd.Complete, new[] { Vector3.Zero, new Vector3(0, -3, 50), goal }, links: [new(1, 7u, LinkKind.Drop)]), goal, 1f));
         Assert.False(TripPlanner.WalkGetsThere(new GroundPath(PathEnd.Unreachable, new[] { Vector3.Zero, new Vector3(0, 0, 80) }), goal, 1f));
         Assert.False(TripPlanner.WalkGetsThere(new GroundPath(PathEnd.GoalOffMesh, new[] { Vector3.Zero, goal }), goal, 1f));
     }

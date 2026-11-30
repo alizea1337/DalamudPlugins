@@ -31,7 +31,8 @@ public class NavGroundLinkTests
         var back = map.FindPath(new Vector3(24, 0, 8), new Vector3(4, 0, 8));
 
         Assert.Equal(PathEnd.Complete, there.End);
-        var (corner, id) = Assert.Single(there.Links);
+        var (corner, id, kind) = Assert.Single(there.Links);
+        Assert.Equal(LinkKind.Drop, kind);
         Assert.Equal(42u, id);
         Assert.True(Vector3.Distance(there.Corners[corner], drop.From) < 1.1f, $"the link starts at its corner, got {there.Corners[corner]}");
         Assert.True(Vector3.Distance(there.Corners[corner + 1], drop.To) < 1.1f, $"and lands at the next, got {there.Corners[corner + 1]}");

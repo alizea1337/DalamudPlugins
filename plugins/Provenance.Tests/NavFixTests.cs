@@ -37,12 +37,35 @@ public class NavFixTests
         Assert.Throws<JsonException>(() => Zone(Cost.Replace("[7,7]", "[7,7,7]")));
     }
 
+    [Theory]
+    [InlineData(4, false, true)]
+    [InlineData(0, false, true)]
+    [InlineData(-1, false, false)]
+    [InlineData(7, false, false)]
+    [InlineData(4, true, false)]
+    public void AuthoredDropsAreOneWayDownAtMostSixYalms(int landingHeight, bool both, bool valid)
+    {
+        var entry = $$"""{"id":"ledge","kind":"link","type":"drop","from":[0,6,0],"to":[1,{{landingHeight}},0],"both":{{(both ? "true" : "false")}},"why":"Measured landing"}""";
+        if (valid) Assert.Single(Zone(entry).Entries);
+        else Assert.Throws<JsonException>(() => Zone(entry));
+    }
+
     [Fact]
     public void CostUsesTheLengthThatActuallyCrossesTheVolume()
     {
         var fixes = Zone(Cost);
         Assert.Equal(18f, fixes.Extra(new(0, 0, 4), new(10, 0, 4)), 3);
         Assert.Equal(0f, fixes.Extra(new(0, 5, 4), new(10, 5, 4)));
+    }
+
+    [Fact]
+    public void AValidatedFootprintIsIndependentOfItsSourceArray()
+    {
+        Vector2[] points = [new(0, 0), new(0, 4), new(4, 4), new(4, 0)];
+        var volume = new FixVolume(points, -1, 1);
+        Assert.Equal(Vector2.Zero, points[0]);
+        Array.Fill(points, new Vector2(100));
+        Assert.True(volume.Contains(new(2, 0, 2)));
     }
 
     [Fact]
@@ -92,6 +115,36 @@ public class NavFixTests
         Assert.False(blocked.FindPath(west, east).IsComplete);
         var back = corrected.FindPath(east, west);
         Assert.True(back.IsComplete);
-        Assert.NotEqual(67u, Assert.Single(back.Links).Link);
+        var replacement = Zone(link).Entries[0].Link!.Value;
+        Assert.Equal(replacement.Id, Assert.Single(back.Links).Link);
+        Assert.True(corrected.LinkJoined(replacement));
+    }
+
+    [Fact]
+    public void NearbyGroundOnAnotherTileCannotValidateADetachedStart()
+    {
+        var settings = GroundSettings.Game with { TileCells = 80 };
+        var scene = new ZoneScene.Builder().Floor(1, 0, 6, 12, 0).Floor(16, 0, 29, 12, 0).Build();
+        var link = new GroundLink(new(15.98f, 0, 6), new(24, 0, 6), LinkKind.WalkOver, false, 42);
+        using var map = new GroundMap(settings);
+        foreach (var tile in GroundTileBuilder.TilesToBuild(scene, settings))
+            map.Add(new GroundTileBuilder(settings).Build(scene, tile, [link]));
+        Assert.NotNull(map.Nearest(link.From, GroundLink.Reach, GroundLink.Reach, walkOnly: true));
+        Assert.False(map.LinkJoined(link));
+    }
+
+    [Fact]
+    public void AnAuthoredFloorCanSupplyAnEntireMissingTileInsideTheZone()
+    {
+        var settings = GroundSettings.Game with { TileCells = 80 };
+        var scene = new ZoneScene.Builder().Floor(0, 0, 8, 10, 0).Floor(46, 0, 54, 10, 0).Build();
+        var middle = settings.TileOf(new(22, 0, 4));
+        const string floor = """{"id":"floor","kind":"floor","box":{"min":[18,-0.2,1],"max":[29,0,9]},"why":"Missing ground"}""";
+        var fixes = Zone(floor);
+        Assert.DoesNotContain(middle, GroundTileBuilder.TilesToBuild(scene, settings));
+        Assert.Contains(middle, GroundTileBuilder.TilesToBuild(scene, settings, fixes));
+        using var map = new GroundMap(settings);
+        map.Add(new GroundTileBuilder(settings).Build(scene, middle, fixes: fixes));
+        Assert.NotNull(map.HeightAt(22, 4, 0, 1));
     }
 }

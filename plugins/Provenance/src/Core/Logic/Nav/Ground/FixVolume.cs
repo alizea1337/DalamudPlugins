@@ -8,13 +8,14 @@ namespace Provenance.Core.Logic.Nav.Ground;
 /// <summary>A convex footprint with a bottom and a top, shared by tile building and route costs.</summary>
 public sealed class FixVolume
 {
-    public readonly Vector2[] Corners;
+    private readonly Vector2[] corners;
+    public ReadOnlySpan<Vector2> Corners => corners;
     public readonly Box3 Bounds;
 
-    public FixVolume(Vector2[] corners, float low, float high)
+    internal FixVolume(Vector2[] points, float low, float high)
     {
-        Corners = corners;
-        if (corners.Length is < 3 or > 64 || low > high) throw new JsonException("Invalid footprint or height range.");
+        if (points.Length is < 3 or > 64 || low > high) throw new JsonException("Invalid footprint or height range.");
+        corners = (Vector2[])points.Clone();
         var area = 0d;
         for (var i = 0; i < corners.Length; i++)
             area += Cross(corners[i], corners[(i + 1) % corners.Length]);
