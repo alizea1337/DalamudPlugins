@@ -178,9 +178,10 @@ supplies, safety and the interface with the real settings; *Take the tour again*
   *Rank up* (the clients below the top level first, the lowest first, up to their next level each round, at
   the lowest collectability, since every tier gives the same satisfaction; deliveries left over go to the
   clients at the top level, bonus requests first), *Scrips* or *Gil* (bonus requests first; crafted requests
-  at the best tier your gear reliably reaches, gathered ones at the top tier), or *150 deliveries* for the
-  twelve achievement titles. Use *Include in the run* for the clients whose titles you want. The closest known title comes first,
-  and a client at 149 gets one hand-in. Each client row shows the title and your lifetime progress.
+  at the best tier your gear reliably reaches, gathered ones at the top tier), or *Achievement* for the
+  twelve client titles. Each client awards a title at 150 deliveries. Use *Include in the run* for the clients
+  whose titles you want. The closest known title comes first, and a client at 149 gets one hand-in.
+  Each client row shows the title and your lifetime progress.
   Until you pick a goal, it is
   Rank up while any client you've unlocked is below the top level, otherwise Scrips. The run takes what's in
   your bags first, buys the other components from the vendor next to the client (crystals are never bought:
@@ -188,11 +189,11 @@ supplies, safety and the interface with the real settings; *Take the tour again*
   in on one tour, the Firmament included (through Foundation's aetheryte and the Firmament's own aethernet; on
   your home world only). At a rank-up the rewards are accepted and the cutscene skipped (*Pause for rank-up
   cutscenes* pauses for it instead). A rank-up changes the client's requests, so after the tour the run plans
-  again while deliveries are left. The achievement goal can continue through the week's allowances. The
+  again while deliveries are left. The *Achievement* goal can continue through the week's allowances. The
   run can also try another included title if a visit fails. The other goals run up to three rounds after successful hand-ins. A
   delivery whose scrips would go over the 4,000 cap is left out; under Rank up, *Deliver anyway while ranking
   up* still delivers to the clients below the top level (the scrips over the cap are lost). Open a client's
-  row to find *Include in the run*. With *150 deliveries* you can choose a client before unlocking them.
+  row to find *Include in the run*. With *Achievement* you can choose a client before unlocking them.
   The week's plan (what goes to whom, made by
   which class, at which collectability, and who gets nothing this time and why) shows on the page, and on the
   Plan page when no order is on it and there's something to deliver; Pause, Resume and Stop are in the action

@@ -2,6 +2,7 @@ using System.Linq;
 using Provenance.Core;
 using Provenance.Core.Logic.Diagnostics;
 using Provenance.Modules.Deliveries.Data;
+using Provenance.Modules.Deliveries.Run;
 
 namespace Provenance.Modules.Deliveries;
 
@@ -47,7 +48,7 @@ internal sealed class DeliveriesReport : IReportSection
             if (catalog?.Deliveries() is { Clients.Count: > 0 })
             {
                 var d = core.Config.Deliveries;
-                r.Line($"Settings: goal {d.Goal?.ToString() ?? "automatic"}, left out [{string.Join(",", d.LeftOut)}], prefer craft/gather {d.PreferCraftGather}, "
+                r.Line($"Settings: goal {DeliveryRun.GoalName(d.Goal)}, left out [{string.Join(",", d.LeftOut)}], prefer craft/gather {d.PreferCraftGather}, "
                        + $"anyway {d.DeliverAnywayWhileRanking}, pause for cutscenes {d.PauseForCutscenes}, consumables {d.UseConsumables}");
                 r.Line($"Run: {(module.Loop.Active ? "running" : "idle")}, {module.Loop.Status}; delivered {module.Loop.Delivered}, planned {module.Loop.Planned}");
                 foreach (var e in module.Loop.Lines.Reverse().Take(25)) r.Line($"{e.At:HH:mm:ss} {(e.Problem ? "[!] " : "")}{e.Text}");

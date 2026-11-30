@@ -161,7 +161,7 @@ internal sealed class DeliveriesPage : Page
 
     // ------------------------------------------------------------------ goal and options
 
-    private static readonly string[] Goals = { "Rank up", "Scrips", "Gil", "150 deliveries" };
+    private static readonly string[] Goals = Enum.GetValues<DeliveryGoal>().Select(goal => DeliveryRun.GoalName(goal)).ToArray();
     private List<DropdownItem>? goalItems;
 
     /// <param name="weeks">This week's clients; null while the search reads the page (the goal shows as picked).</param>

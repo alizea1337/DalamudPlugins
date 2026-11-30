@@ -175,7 +175,7 @@ internal sealed unsafe class DeliveryRun : IActivity
         Travel.AdvancedUnstuck = core.Config.Security.AdvancedUnstuck;
         Travel.StuckAfter = TimeSpan.FromSeconds(Math.Clamp(core.Config.Security.StuckSeconds, 3, 30));
         DebugLog.BeginSession("deliveries");
-        DebugLog.Write("deliveries", $"goal {Settings.Goal?.ToString() ?? "automatic"}, left out [{string.Join(",", Settings.LeftOut)}], prefer craft/gather {Settings.PreferCraftGather}, "
+        DebugLog.Write("deliveries", $"goal {GoalName(Settings.Goal)}, left out [{string.Join(",", Settings.LeftOut)}], prefer craft/gather {Settings.PreferCraftGather}, "
                                      + $"anyway {Settings.DeliverAnywayWhileRanking}, pause for cutscenes {Settings.PauseForCutscenes}, consumables {Settings.UseConsumables}, "
                                      + $"{Deliver.Remaining} left, seed {Deliver.Seed}, cutscene skipper hooked {SkipperText()}");
         Log("Started.", false);
@@ -344,7 +344,7 @@ internal sealed unsafe class DeliveryRun : IActivity
         var planning = module.Planning;
         if (titleCharacter.HasValue && module.Titles.Reading && RunNow < titleReadBy)
         {
-            Status = "Reading 150-delivery achievement progress";
+            Status = "Reading achievement progress";
             deadline = RunNow.AddSeconds(Raphael.ThinkSeconds);
             Wait(0.5);
             return;
@@ -756,7 +756,7 @@ internal sealed unsafe class DeliveryRun : IActivity
             waitingForTitleSince ??= RunNow;
             if (RunNow - waitingForTitleSince.Value < TimeSpan.FromSeconds(22))
             {
-                Status = $"Checking {client.Name}'s 150-delivery progress";
+                Status = $"Checking {client.Name}'s achievement progress";
                 Wait(0.3);
                 return false;
             }
@@ -973,11 +973,12 @@ internal sealed unsafe class DeliveryRun : IActivity
     private long? GilLeft()
         => core.Config.Security.MaxGilPerRun <= 0 ? null : Math.Max(0, core.Config.Security.MaxGilPerRun - (startGil - GameState.BagCount(1)));
 
-    public static string GoalName(DeliveryGoal goal) => goal switch
+    public static string GoalName(DeliveryGoal? goal) => goal switch
     {
+        null => "automatic",
         DeliveryGoal.RankUp => "Rank up",
         DeliveryGoal.Scrips => "Scrips",
-        DeliveryGoal.Achievements => "150 deliveries",
+        DeliveryGoal.Achievements => "Achievement",
         _ => "Gil",
     };
 

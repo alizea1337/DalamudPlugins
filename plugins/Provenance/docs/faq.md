@@ -361,9 +361,9 @@ the Fishing tab. *Start a Fish Guide voyage* chooses a route with missing, reach
 Until you pick one, *Rank up* while any client you've unlocked is below the top level, otherwise *Scrips*.
 Picking a goal keeps it; *Pick the goal for me again* goes back to the automatic one.
 
-### How do I work towards a particular 150-delivery title?
+### How do I choose a title for the Achievement goal?
 
-Under **Expeditions → Custom Deliveries**, choose **150 deliveries**. Open a client's row and use **Include
+Under **Expeditions → Custom Deliveries**, choose **Achievement**. Open a client's row and use **Include
 in the run** to choose whose title to pursue. For *Taco Hero*, for example, include Tiisol Ja. To focus on
 her alone, untick the other clients. With several clients selected, the one closest to 150 comes first.
 
@@ -398,7 +398,7 @@ aren't there isn't planned (the plan says which crystals it needs).
 ### Why does the run go round again after the tour?
 
 A rank-up changes the client's requests, so after a tour with a successful hand-in the run can plan again.
-The *150 deliveries* goal can use the remaining weekly allowances across rank-ups. If a visit fails it can
+The *Achievement* goal can use the remaining weekly allowances across rank-ups. If a visit fails it can
 try the next included client. Other goals run up to three rounds.
 
 ### Why does it skip a client's delivery at the scrip cap?
