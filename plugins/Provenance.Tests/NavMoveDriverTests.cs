@@ -98,6 +98,34 @@ public class NavMoveDriverTests
         Assert.Equal(walkingThrough ? 0 : 1, store.For(Zone, 100).Length);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ARecoveryNeedsOwnedSideStepsAndContinuousWalkingSamples(bool missingSideStep)
+    {
+        var w = new World();
+        var store = new LearnedStuck();
+        var goal = new Vector3(0, 0, 30);
+        var driver = Walking(w, goal, store);
+        var resumed = double.PositiveInfinity;
+        for (var frame = 0; frame < 900 && driver.Busy; frame++)
+        {
+            if (!missingSideStep && w.T - resumed > 1)
+            {
+                w.T += 4; // The game gave the driver no observations during this part of the window.
+                resumed = double.PositiveInfinity;
+            }
+            var observed = w.See() with { InjectedLastFrame = !(missingSideStep && driver.Trip?.Phase == TripPhase.StepAside) };
+            if (w.Step(driver, observed, moves: false).Plan != null)
+            {
+                driver.Planned(Walk(w.At, goal), w.T);
+                resumed = w.T;
+            }
+        }
+        Assert.False(driver.Busy);
+        Assert.Empty(store.For(Zone, 100));
+    }
+
     [Fact]
     public void WithNoTripNothingIsPutIn()
     {

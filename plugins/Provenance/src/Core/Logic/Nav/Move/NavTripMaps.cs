@@ -44,7 +44,7 @@ public sealed class NavTripMaps : ITripMaps
     }
 
     public Task<NavAnswer<GroundPath?>> Walk(Vector3 from, Vector3 to, CancellationToken cancel)
-        => maps.FindPath(from, to, Left(WalkWait), cancel, mounted, walkOverOnly: true);
+        => maps.FindWalkingPath(from, to, Left(WalkWait), cancel, mounted);
 
     public async Task<NavStatus> FlightReady(CancellationToken cancel)
     {

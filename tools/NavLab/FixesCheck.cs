@@ -61,9 +61,14 @@ internal static class FixesCheck
             }
             if (fix.Link is { } crossing)
             {
-                if (!map.LinkJoined(crossing))
+                if (map.JoinedLinkEnds(crossing) is not { } ends)
                 {
                     Console.Error.WriteLine($"{label}: the map did not connect both ends of the link to walkable ground.");
+                    errors++;
+                }
+                else if (crossing.Kind == LinkKind.Drop && !NavFixTable.ValidDropHeight(ends.From, ends.To))
+                {
+                    Console.Error.WriteLine($"{label}: the joined drop goes from height {ends.From.Y:R} to {ends.To.Y:R}. It must descend by at most six yalms.");
                     errors++;
                 }
                 foreach (var point in new[] { crossing.From, crossing.To })

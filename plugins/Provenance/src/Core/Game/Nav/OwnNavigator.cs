@@ -227,7 +227,7 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
     }
 
     public Task<List<Vector3>>? GroundPath(Vector3 from, Vector3 to)
-        => maps.FindPath(from, to, TimeSpan.FromSeconds(8)).ContinueWith(t =>
+        => maps.FindWalkingPath(from, to, TimeSpan.FromSeconds(8)).ContinueWith(t =>
             t.IsCompletedSuccessfully && t.Result is { IsReady: true, Value: { } path } ? path.Corners.ToList() : new List<Vector3>(),
             TaskScheduler.Default);
 

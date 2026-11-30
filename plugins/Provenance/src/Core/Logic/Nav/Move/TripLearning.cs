@@ -6,6 +6,7 @@ namespace Provenance.Core.Logic.Nav.Move;
 /// <summary>Matches a measured displacement to the walking input actually issued on the preceding frame.</summary>
 public sealed class TripLearning(LearnedStuck store, Func<long> unixSeconds)
 {
+    internal const double LongestSampleGap = 0.5;
     private readonly StuckPass pass = new();
     private Trip? following;
     private (Vector3 Position, float Heading, double Time)? previous;
@@ -33,7 +34,7 @@ public sealed class TripLearning(LearnedStuck store, Func<long> unixSeconds)
             var dt = s.Time - last.Time;
             var horizontal = new Vector2(delta.X, delta.Z).Length();
             // Above normal mounted speed, or a gap in observations: this movement cannot prove a successful pass.
-            progressing = dt > 0 && dt <= 0.5 && delta.Length() <= 0.1 + 18 * dt &&
+            progressing = dt > 0 && dt <= LongestSampleGap && delta.Length() <= 0.1 + 18 * dt &&
                 (horizontal < 0.001f || Vector3.Dot(delta, Heading.Direction(last.Heading)) >= horizontal * MathF.Cos(StuckLimits.OnFoot.ElsewhereAngle));
         }
         pass.Observe(store, world.Territory, s.Position, now, grounded: progressing);

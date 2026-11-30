@@ -194,6 +194,9 @@ public class NavMapsTests
         Assert.True(maps.WaitSettled(Long));
         var allLinks = await maps.FindPath(start, goal, Long);
         Assert.Single(allLinks.Value!.Links);
+        var walk = await maps.FindWalkingPath(start, goal, Long);
+        Assert.True(walk.Value!.IsComplete);
+        Assert.Equal(usesRamp, walk.Value.Links.Count == 1);
         var plan = await TripPlanner.Plan(new NavTripMaps(maps),
             new(start, goal, 1, false, false, false, false, false), CancellationToken.None);
         Assert.Null(plan.Failure);

@@ -139,6 +139,8 @@ public sealed class NavFixTable
         return new(xz, y[0], y[1]);
     }
 
+    internal static bool ValidDropHeight(Vector3 from, Vector3 to) => from.Y - to.Y is > 0f and <= 6f;
+
     private static NavFix ReadEntry(JsonElement entry)
     {
         var id = String(entry, "id");
@@ -160,7 +162,7 @@ public sealed class NavFixTable
             var to = Point(entry, "to");
             var both = Field(entry, "both");
             if (both.ValueKind is not (JsonValueKind.True or JsonValueKind.False) || from == to) throw new JsonException("Invalid link endpoints or direction.");
-            if (type == LinkKind.Drop && (both.GetBoolean() || from.Y <= to.Y || from.Y - to.Y > 6f))
+            if (type == LinkKind.Drop && (both.GetBoolean() || !ValidDropHeight(from, to)))
                 throw new JsonException("A drop must be one-way and descend at most six yalms.");
             var hash = Fnv.Start();
             hash.Add(id);

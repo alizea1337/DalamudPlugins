@@ -116,6 +116,7 @@ public sealed class Trip
     private readonly StuckGuard groundGuard = new(StuckLimits.OnFoot);
     private double groundObservableSince;
     private (Vector3 Position, float Heading)? observedRecovery;
+    private bool asideIssued;
     private readonly StuckGuard airGuard = new(StuckLimits.Flying);
     private float finalArrive;
     private IReadOnlyList<TripLeg> legs = Array.Empty<TripLeg>();
@@ -286,6 +287,7 @@ public sealed class Trip
     public TripOrder Wait(double now)
     {
         if (Over) return TripOrder.Still();
+        if (Phase == TripPhase.StepAside) observedRecovery = null;
         var dt = double.IsNaN(lastSeen) ? 0 : Math.Max(0, now - lastSeen);
         lastSeen = now;
         lastTime = now;
@@ -353,6 +355,11 @@ public sealed class Trip
     public TripOrder Tick(TripSense s)
     {
         if (Over) return TripOrder.Still();
+        if (!double.IsNaN(lastSeen) && (s.Time < lastSeen || s.Time - lastSeen > TripLearning.LongestSampleGap))
+        {
+            groundObservableSince = s.Time;
+            if (Phase == TripPhase.StepAside) observedRecovery = null;
+        }
         // A link's time (a talk, a ride, a loading screen) is bounded on its own, not by the trip's time limit.
         if (Phase == TripPhase.Link && !double.IsNaN(lastSeen) && s.Time > lastSeen) deadline += s.Time - lastSeen;
         lastSeen = s.Time;
@@ -565,6 +572,7 @@ public sealed class Trip
         {
             case StuckVerdict.StepAside:
                 if (!f.Flying) observedRecovery = observed ? (s.Position, wanted) : null;
+                asideIssued = false;
                 asideHeading = Heading.Wrap(wanted + (rng.Next(2) == 0 ? 1 : -1) * MathF.PI / 2);
                 Enter(TripPhase.StepAside, s.Time);
                 return TripOrder.Still();
@@ -585,13 +593,17 @@ public sealed class Trip
 
     private TripOrder SteppingAside(TripSense s)
     {
+        // The game reports last frame's input. The first step is still to be issued.
+        if (asideIssued && (!s.MayLearn || s.Busy || s.Flying || s.Diving)) observedRecovery = null;
         if (s.Time - phaseSince >= StepAsideFor)
         {
+            if (!asideIssued) observedRecovery = null;
             Enter(TripPhase.Replanning, s.Time);
             replanAsked = false;
             return Replanning(s);
         }
         var inAir = s.Flying || s.Diving;
+        asideIssued = true;
         // In the air: aside and up a little.
         var (heading, pitch) = Steer(s, inAir).Step(asideHeading, inAir ? 0.5f : 0f, (float)Frame(s));
         return new TripOrder(true, heading, pitch, TripPress.None, false);

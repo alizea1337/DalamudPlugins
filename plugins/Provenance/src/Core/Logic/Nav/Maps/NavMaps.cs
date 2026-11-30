@@ -358,9 +358,13 @@ public sealed class NavMaps : INavMaps, IDisposable
     }
 
     public Task<NavAnswer<GroundPath?>> FindPath(Vector3 from, Vector3 to, TimeSpan wait, CancellationToken cancel = default)
-        => FindPath(from, to, wait, cancel, mounted: false, walkOverOnly: false);
+        => QueryGroundPath(from, to, wait, cancel, mounted: false, walkOverOnly: false);
 
-    internal Task<NavAnswer<GroundPath?>> FindPath(Vector3 from, Vector3 to, TimeSpan wait, CancellationToken cancel, bool mounted, bool walkOverOnly)
+    /// <summary>The route the current mover can walk, used both to plan trips and to check their reachability.</summary>
+    internal Task<NavAnswer<GroundPath?>> FindWalkingPath(Vector3 from, Vector3 to, TimeSpan wait, CancellationToken cancel = default, bool mounted = false)
+        => QueryGroundPath(from, to, wait, cancel, mounted, walkOverOnly: true);
+
+    private Task<NavAnswer<GroundPath?>> QueryGroundPath(Vector3 from, Vector3 to, TimeSpan wait, CancellationToken cancel, bool mounted, bool walkOverOnly)
     {
         GroundPath? last = null;
         NavRules? rules = null;

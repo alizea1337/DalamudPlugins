@@ -50,6 +50,29 @@ public class NavFixTests
         else Assert.Throws<JsonException>(() => Zone(entry));
     }
 
+    [Theory]
+    [InlineData(6.2f, 0.2f, 6.4f, 0f, false)]
+    [InlineData(0.3f, 0.2f, 0f, 0.4f, false)]
+    [InlineData(6.2f, 0.2f, 5.8f, 0.2f, true)]
+    public void AJoinedDropUsesThePlatformsActualHeights(float fromY, float toY, float upperFloor, float landingFloor, bool safe)
+    {
+        var fixes = Zone(JsonSerializer.Serialize(new
+        {
+            id = "ledge", kind = "link", type = "drop", from = new[] { 5f, fromY, 5f }, to = new[] { 17f, toY, 5f },
+            both = false, why = "Measured ledge",
+        }));
+        var link = Assert.Single(fixes.Entries).Link!.Value;
+        var scene = new ZoneScene.Builder().Floor(0, 0, 8, 12, upperFloor).Floor(12, 0, 21, 12, landingFloor).Build();
+        var settings = GroundSettings.Game with { TileCells = 80 };
+        using var map = new GroundMap(settings);
+        foreach (var coord in GroundTileBuilder.TilesToBuild(scene, settings, fixes))
+            map.Add(new GroundTileBuilder(settings).Build(scene, coord, fixes: fixes));
+
+        var ends = map.JoinedLinkEnds(link);
+        Assert.True(ends.HasValue);
+        Assert.Equal(safe, NavFixTable.ValidDropHeight(ends.Value.From, ends.Value.To));
+    }
+
     [Fact]
     public void CostUsesTheLengthThatActuallyCrossesTheVolume()
     {

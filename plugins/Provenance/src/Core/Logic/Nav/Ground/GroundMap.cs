@@ -103,28 +103,32 @@ public sealed class GroundMap : IDisposable
     }
 
     /// <summary>Whether Detour joined both ends of this authored link to walking polygons in the loaded tiles.</summary>
-    internal bool LinkJoined(GroundLink link)
+    internal bool LinkJoined(GroundLink link) => JoinedLinkEnds(link).HasValue;
+
+    /// <summary>The two vertices after Detour fitted the link to the walking surfaces, in authored order.</summary>
+    internal (Vector3 From, Vector3 To)? JoinedLinkEnds(GroundLink link)
     {
         gate.EnterReadLock();
         try
         {
-            if (!tiles.TryGetValue(Settings.TileOf(link.From), out var entry) || entry.Ref == 0) return false;
+            if (!tiles.TryGetValue(Settings.TileOf(link.From), out var entry) || entry.Ref == 0) return null;
             var tile = mesh.GetTileByRef(entry.Ref);
-            if (tile?.data?.offMeshCons == null) return false;
+            if (tile?.data?.offMeshCons == null) return null;
             foreach (var connection in tile.data.offMeshCons)
             {
                 if ((uint)connection.userId != link.Id) continue;
                 var ends = 0;
-                for (var k = tile.data.polys[connection.poly].firstLink; k != DtDetour.DT_NULL_LINK; k = tile.links[k].next)
+                var poly = tile.data.polys[connection.poly];
+                for (var k = poly.firstLink; k != DtDetour.DT_NULL_LINK; k = tile.links[k].next)
                 {
                     var end = tile.links[k];
                     if (end.refs == 0 || end.edge > 1) continue;
                     mesh.GetTileAndPolyByRefUnsafe(end.refs, out var groundTile, out var ground);
                     if (walkFilter.PassFilter(end.refs, groundTile, ground)) ends |= 1 << end.edge;
                 }
-                return ends == 3;
+                return ends == 3 ? (Corner(tile.data, poly.verts[0]), Corner(tile.data, poly.verts[1])) : null;
             }
-            return false;
+            return null;
         }
         finally { gate.ExitReadLock(); }
     }
