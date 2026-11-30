@@ -23,6 +23,8 @@ public enum LinkKind : byte
     WardSubdivision,
     /// <summary>A door that opens on interaction.</summary>
     Door,
+    /// <summary>A verified short step or ramp missing from the mesh. Traversed on foot.</summary>
+    WalkOver,
 }
 
 /// <summary>

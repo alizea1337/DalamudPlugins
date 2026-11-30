@@ -1,0 +1,11 @@
+{
+  "name": "Limsa Lominsa Upper Decks",
+  "entries": [
+    {
+      "id": "limsa-town-door",
+      "kind": "note",
+      "at": [-28.99, 44.50, 178.99],
+      "why": "This door opens on approach and its collision box switches off while it opens."
+    }
+  ]
+}

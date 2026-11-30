@@ -28,17 +28,20 @@ public sealed class Bench
         [41] = "Eureka", [47] = "Diadem", [48] = "Bozja", [49] = "Island Sanctuary", [60] = "Cosmic Exploration", [61] = "Occult Crescent",
     };
 
-    public Bench(string sqpack)
+    private readonly Lazy<GameData> game;
+    private readonly Lazy<string> sqpack;
+
+    public Bench(string? gameFolder)
     {
-        Sqpack = sqpack;
-        Game = new GameData(sqpack, new LuminaOptions { DefaultExcelLanguage = Language.English, PanicOnSheetChecksumMismatch = false });
+        sqpack = new(() => FindGame(gameFolder));
+        game = new(() => new GameData(Sqpack, new LuminaOptions { DefaultExcelLanguage = Language.English, PanicOnSheetChecksumMismatch = false }));
     }
 
     /// <summary>The <c>sqpack</c> folder the data comes from.</summary>
-    public string Sqpack { get; }
+    public string Sqpack => sqpack.Value;
 
     /// <summary>Lumina over the installed game: sheets and raw files. Read-only.</summary>
-    public GameData Game { get; }
+    public GameData Game => game.Value;
 
     /// <summary>Everything solid in a zone, from the files alone.</summary>
     public ZoneScene Load(uint territory, ZoneOptions? options = null) => LoadZone(territory, options).Scene;

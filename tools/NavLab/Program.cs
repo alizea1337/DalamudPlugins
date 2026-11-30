@@ -45,7 +45,7 @@ if (command == null)
 
 try
 {
-    return command.Run(rest.Skip(1).ToArray(), new Bench(Bench.FindGame(sqpack)));
+    return command.Run(rest.Skip(1).ToArray(), new Bench(sqpack));
 }
 catch (BenchException e)
 {

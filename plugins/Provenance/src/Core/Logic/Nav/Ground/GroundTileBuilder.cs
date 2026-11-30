@@ -57,7 +57,7 @@ public sealed class GroundTileBuilder
 
     /// <summary>The kind of link an area stands for, or null for ground and water.</summary>
     internal static LinkKind? KindOfArea(int area)
-        => area >= DetourLink && area - DetourLink <= (int)LinkKind.Door ? (LinkKind)(area - DetourLink) : null;
+        => area >= DetourLink && area - DetourLink <= (int)LinkKind.WalkOver ? (LinkKind)(area - DetourLink) : null;
 
     private readonly RcContext context = new();
     private readonly List<int> placements = new();
@@ -100,7 +100,7 @@ public sealed class GroundTileBuilder
     /// (a few rocks a long way out); only these tiles are worth building. Triangles with a coordinate that is not a
     /// number or lies beyond <see cref="ZoneScene.WorldLimit"/> are left out (see <see cref="ZoneScene.Sane"/>).
     /// </summary>
-    public static List<TileCoord> TilesToBuild(ZoneScene scene, GroundSettings settings)
+    public static List<TileCoord> TilesToBuild(ZoneScene scene, GroundSettings settings, ZoneFixes? fixes = null)
     {
         var found = new HashSet<TileCoord>();
         var slope = settings.WalkableSlopeCos;
@@ -121,6 +121,15 @@ public sealed class GroundTileBuilder
                         found.Add(new TileCoord(x, z));
             });
         }
+        if (fixes != null)
+            foreach (var entry in fixes.Entries)
+            {
+                if (entry.Kind != FixKind.Floor || !entry.Bounds.Touches(scene.Bounds.Grown(1))) continue;
+                var low = settings.TileOf(Vector3.Max(entry.Bounds.Min, scene.Bounds.Min));
+                var high = settings.TileOf(Vector3.Min(entry.Bounds.Max, scene.Bounds.Max));
+                for (var z = low.Z; z <= high.Z; z++)
+                    for (var x = low.X; x <= high.X; x++) found.Add(new(x, z));
+            }
         var list = new List<TileCoord>(found);
         list.Sort((p, q) => p.Z != q.Z ? p.Z.CompareTo(q.Z) : p.X.CompareTo(q.X));
         return list;
@@ -222,12 +231,25 @@ public sealed class GroundTileBuilder
     /// its neighbours (<see cref="GroundLink.CarriedBy"/>). The same scene, tile, links and settings always give the
     /// same tile, byte for byte.
     /// </summary>
-    public GroundTile Build(ZoneScene scene, TileCoord tile, IReadOnlyList<GroundLink>? links = null)
+    public GroundTile Build(ZoneScene scene, TileCoord tile, IReadOnlyList<GroundLink>? links = null, ZoneFixes? fixes = null)
     {
         var s = Settings;
-        var found = Gather(scene, tile);
-        var carried = GroundLink.Carried(links, tile, s);
-        var fingerprint = TileFingerprint.Of(scene, placements, tile, s, carried);
+        Gather(scene, tile);
+        fixes ??= ZoneFixes.Empty;
+        var geometry = fixes.Touching(SourceBox(scene, tile, s));
+        var carried = fixes.Carried(links, tile, s);
+        var fingerprint = TileFingerprint.Of(scene, placements, tile, s, carried, geometry);
+        origin = ColliderOrigin.Terrain;
+        top = SpanGrid.TopOfGround;
+        foreach (var fix in geometry)
+        {
+            if (fix.Kind != FixKind.Floor) continue;
+            var corners = fix.Volume!.Corners;
+            Vector3 At(int i) => new(corners[i].X, fix.Bounds.Max.Y, corners[i].Y);
+            // The footprint is counter-clockwise in XZ. Reverse each triangle so its normal faces up.
+            for (var i = 1; i < corners.Length - 1; i++) Collect(At(0), At(i + 1), At(i), 0);
+        }
+        var found = triangles;
         if (found == 0) return new GroundTile(tile, fingerprint, null, 0);
 
         // 1. The height field: every triangle as solid columns of cells, the walkable ones marked by their area.
@@ -245,6 +267,8 @@ public sealed class GroundTileBuilder
         grid.FilterLowHangingObstacles(s.WalkableClimbCells, AreaObstacle);
         grid.FilterLedges(s.WalkableHeightCells, s.WalkableClimbCells, AreaObstacle);
         grid.FilterLowHeight(s.WalkableHeightCells, AreaObstacle);
+        foreach (var fix in geometry)
+            if (fix.Kind == FixKind.Block) Block(fix.Volume!);
 
         // 3. The open space above each walkable cell, kept clear of walls by the character's width, cut into regions.
         RcCompactHeightfield compact;
@@ -433,5 +457,23 @@ public sealed class GroundTileBuilder
                     below = span;
                 }
             }
+    }
+
+    private void Block(FixVolume volume)
+    {
+        var box = volume.Bounds;
+        int Cell(float at, int originCell) => (int)MathF.Floor(at / grid.CellSize) - originCell;
+        var x0 = Math.Max(0, Cell(box.Min.X, grid.OriginX));
+        var x1 = Math.Min(grid.Width - 1, Cell(box.Max.X, grid.OriginX));
+        var z0 = Math.Max(0, Cell(box.Min.Z, grid.OriginZ));
+        var z1 = Math.Min(grid.Height - 1, Cell(box.Max.Z, grid.OriginZ));
+        for (var z = z0; z <= z1; z++)
+            for (var x = x0; x <= x1; x++)
+                for (var span = grid.First(x, z); span != -1; span = grid.Next(span))
+                {
+                    var p = new Vector3((grid.OriginX + x + 0.5f) * grid.CellSize, (grid.BaseY + grid.Max(span)) * grid.CellHeight,
+                        (grid.OriginZ + z + 0.5f) * grid.CellSize);
+                    if (volume.Contains(p)) grid.SetArea(span, AreaObstacle);
+                }
     }
 }

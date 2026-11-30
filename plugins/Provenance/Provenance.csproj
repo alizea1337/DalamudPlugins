@@ -37,6 +37,7 @@
     <EmbeddedResource Include="Resources/fishspots.json" LogicalName="Provenance.Resources.fishspots.json" />
     <EmbeddedResource Include="Resources/ilvconvert.csv" LogicalName="Provenance.Resources.ilvconvert.csv" />
     <EmbeddedResource Include="Resources/links.json" LogicalName="Provenance.Resources.links.json" />
+    <EmbeddedResource Include="Resources/nav-fixes.json" LogicalName="Provenance.Resources.nav-fixes.json" />
     <EmbeddedResource Include="Resources/portals.json" LogicalName="Provenance.Resources.portals.json" />
     <EmbeddedResource Include="Resources/cosmicscores.json" LogicalName="Provenance.Resources.cosmicscores.json" />
     <EmbeddedResource Include="Resources/cosmicroutes.json" LogicalName="Provenance.Resources.cosmicroutes.json" />

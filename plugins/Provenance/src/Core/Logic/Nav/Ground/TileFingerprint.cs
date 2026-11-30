@@ -79,15 +79,17 @@ public static class TileFingerprint
     /// The fingerprint of a tile of <paramref name="scene"/> as <see cref="GroundTileBuilder"/> would build it, with
     /// the <paramref name="links"/> it carries (see <see cref="GroundLink.CarriedBy"/>).
     /// </summary>
-    public static ulong Of(ZoneScene scene, TileCoord tile, GroundSettings settings, IReadOnlyList<GroundLink>? links = null)
+    public static ulong Of(ZoneScene scene, TileCoord tile, GroundSettings settings, IReadOnlyList<GroundLink>? links = null, ZoneFixes? fixes = null)
     {
         var hits = new List<int>();
-        scene.InstancesTouching(GroundTileBuilder.SourceBox(scene, tile, settings), hits);
-        return Of(scene, hits, tile, settings, GroundLink.Carried(links, tile, settings));
+        var box = GroundTileBuilder.SourceBox(scene, tile, settings);
+        scene.InstancesTouching(box, hits);
+        fixes ??= ZoneFixes.Empty;
+        return Of(scene, hits, tile, settings, fixes.Carried(links, tile, settings), fixes.Touching(box));
     }
 
     /// <summary>The same for a list of placements already found (what touches the tile and its border) and the links it carries.</summary>
-    internal static ulong Of(ZoneScene scene, List<int> placements, TileCoord tile, GroundSettings settings, List<GroundLink> carried)
+    internal static ulong Of(ZoneScene scene, List<int> placements, TileCoord tile, GroundSettings settings, List<GroundLink> carried, NavFix[] geometry)
     {
         var each = new ulong[placements.Count];
         for (var i = 0; i < placements.Count; i++) each[i] = Placement(scene.Instances[placements[i]], scene.Meshes[scene.Instances[placements[i]].Mesh]);
@@ -107,6 +109,12 @@ public static class TileFingerprint
         {
             hash.Add(carried.Count);
             foreach (var link in carried) hash.Add(link.Hash());
+        }
+        if (geometry.Length > 0)
+        {
+            hash.Add("navigation fixes");
+            hash.Add(geometry.Length);
+            foreach (var fix in geometry) hash.Add(fix.GeometryHash());
         }
         return hash.Value;
     }
