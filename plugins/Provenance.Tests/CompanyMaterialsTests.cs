@@ -27,21 +27,57 @@ public class CompanyMaterialsTests
     }
 
     [Fact]
-    public void Protected_gear_does_not_cover_a_request_and_split_stacks_do_not_trigger_more_production()
+    public void Protected_gear_and_legacy_hq_ore_do_not_hide_the_top_up_needed_for_hand_in()
     {
         var requests = new[] { Request(8, Bow, 1), Request(16, Ore, 10), Request(18, Trout, 3) };
         var bags = new Dictionary<uint, int> { [Bow] = 1, [Ore] = 12, [Trout] = 2 };
         var result = CompanyMaterials.Build(requests, new FakeCatalog(), bags, new PlannerOptions(), item => item switch
         {
-            Bow => (0, 0, 0),
-            Ore => (7, 5, 7),
-            _ => (2, 0, 2),
+            Bow => new CompanyStock(),
+            Ore => new CompanyStock(7, 5, 7, 5),
+            _ => new CompanyStock(2, 0, 2, 0),
         });
 
         Assert.Equal(1, result.Plan[Bow]!.Crafts);
         Assert.Equal(1, result.Plan[Trout]!.Remaining);
-        Assert.Equal(0, result.Plan[Ore]!.Remaining); // Two spare ores may go into the bow.
-        Assert.Contains("stack", Assert.Single(result.Skipped).Value);
+        Assert.Equal(3, result.Plan[Ore]!.Remaining); // Three gathered ore finish the NQ stack. Two old HQ ores can go into the bow.
+        Assert.Empty(result.Skipped);
+    }
+
+    [Fact]
+    public void Two_normal_eggs_and_one_hq_egg_need_one_more_craft_to_make_a_stack_of_three()
+    {
+        var catalog = new FakeCatalog();
+        catalog.AddRecipe(900, Provenance.Core.Logic.Catalog.Job.Culinarian, 1, 3, (Log, 1));
+        var result = CompanyMaterials.Build([Request(15, 900, 3)], catalog, new Dictionary<uint, int>(),
+            new PlannerOptions(), _ => new CompanyStock(2, 1, 2, 1));
+
+        Assert.Empty(result.Skipped);
+        Assert.Equal(1, result.Plan[900]!.Crafts);
+        Assert.False(result.Plan[900]!.Hq);
+        Assert.Equal(1, result.Plan[Log]!.Remaining);
+    }
+
+    [Fact]
+    public void A_recipe_cannot_choose_between_a_spare_copy_and_protected_gear_of_the_same_quality()
+    {
+        var copies = new CompanyStock().Add(2, false).Add(1, true).Protect(false);
+        Assert.Equal(0, copies.Ingredients(false));
+        Assert.Equal(1, copies.Ingredients(true));
+        Assert.Equal((0, 1), CompanyMaterials.Spare(copies, 2, false));
+        var plan = CompanyMaterials.Build([Request(8, Lumber, 2), Request(8, Bow, 1)], new FakeCatalog(),
+            new Dictionary<uint, int>(), new PlannerOptions(), id => id == Lumber ? copies : default).Plan;
+        Assert.Equal(1, plan[Lumber]!.Remaining);
+    }
+
+    [Fact]
+    public void A_recipe_can_use_only_what_the_largest_reserved_stack_can_spare()
+    {
+        var ore = new CompanyStock(7, 0, 5, 0); // Five in one bag slot and two in another.
+        Assert.Equal((0, 0), CompanyMaterials.Spare(ore, 5, false));
+        var materials = CompanyMaterials.Build([Request(16, Ore, 5), Request(8, Bow, 1)], new FakeCatalog(),
+            new Dictionary<uint, int> { [Ore] = 7 }, new PlannerOptions(), id => id == Ore ? ore : default);
+        Assert.Equal(2, materials.Plan[Ore]!.Remaining); // Whichever stack the recipe uses, five must survive.
     }
 
     [Fact]
@@ -70,6 +106,15 @@ public class CompanyMaterialsTests
         Assert.Empty(result.Skipped);
         Assert.True(result.Plan[900]!.WillBuy);
         Assert.Equal(1, result.Plan[Bow]!.Crafts);
+    }
+
+    [Theory]
+    [InlineData(8, 4, 5, 3, 4)]
+    [InlineData(8, 6, 5, 8, 1)]
+    [InlineData(2, 2, 5, 2, 0)]
+    public void Crafting_leaves_a_complete_stack_for_the_officer(int nq, int hq, int requested, int spareNq, int spareHq)
+    {
+        Assert.Equal((spareNq, spareHq), CompanyMaterials.Spare(new CompanyStock(nq, hq, nq, hq), requested, true));
     }
 
     private static CompanyRequest Request(uint job, uint item, int quantity) => new(job, item, quantity, false, 0, 0);

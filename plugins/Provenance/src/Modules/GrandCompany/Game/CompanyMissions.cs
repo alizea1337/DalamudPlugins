@@ -13,6 +13,8 @@ internal static unsafe class CompanyMissions
 {
     private static readonly CompanyMissionBoard Board = new();
 
+    public static void ForgetWindow() => Board.Closed();
+
     public static byte CurrentCompany
     {
         get
@@ -37,7 +39,7 @@ internal static unsafe class CompanyMissions
         if (!addon->IsReady) return null;
 
         var agent = AgentGrandCompanySupply.Instance();
-        if (agent == null || !agent->IsAgentActive() || agent->SupplyProvisioningData == null ||
+        if (agent == null || !agent->IsAgentActive() || agent->GetAddonId() != addon->Id || agent->SupplyProvisioningData == null ||
             agent->ItemArray == null || agent->NumItems < CompanyMissionBoard.Slots) return null;
         var serverTime = Framework.GetServerTime();
         if (serverTime <= 0) return null;
@@ -51,6 +53,12 @@ internal static unsafe class CompanyMissions
                            GameState.JobLevel((uint)(row.Position + 8)) > 0;
             rows[i] = new(row.Position, row.ItemId, row.NumRequested, row.IsTurnInAvailable, row.IsBonusReward,
                 row.SealReward, row.ExpReward, unlocked);
+            if (!unlocked || !row.IsTurnInAvailable) continue;
+            ref readonly var detail = ref (row.Position < 8
+                ? ref agent->SupplyProvisioningData->SupplyData[row.Position]
+                : ref agent->SupplyProvisioningData->ProvisioningData[row.Position - 8]);
+            if (rows[i].NormalQualitySeals(detail.ItemId, detail.NumRequested, detail.SealReward) is not { } seals) return null;
+            rows[i] = rows[i] with { Seals = seals };
         }
         return Board.Read(company, DateTimeOffset.FromUnixTimeSeconds(serverTime), rows);
     }

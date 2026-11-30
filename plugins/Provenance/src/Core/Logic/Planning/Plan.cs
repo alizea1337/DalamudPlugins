@@ -31,6 +31,9 @@ public sealed record PlannerOptions
     /// </summary>
     public bool CountOwnedTargets { get; init; }
 
+    /// <summary>How much stock qualifies towards a finished target. Other stock can still go into a recipe.</summary>
+    public System.Func<uint, int>? OwnedForTarget { get; init; }
+
     /// <summary>
     /// Items from aetherial reduction may come from fished collectables too (and those fish bring their bait). Off:
     /// only gathered ones count, and an item only reduced from fish is got by hand.

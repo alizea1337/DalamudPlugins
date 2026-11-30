@@ -107,11 +107,11 @@ internal sealed unsafe class Gatherer
     private bool luckUsed;
     private bool collectableFull;
 
-    public Gatherer(CoreContext core, Action<string, bool> log)
+    public Gatherer(CoreContext core, Action<string, bool> log, bool automaticReduction = true)
     {
         this.core = core;
         this.log = log;
-        upkeep = new Upkeep(core, log);
+        upkeep = new Upkeep(core, log, automaticReduction);
     }
 
     public string Status { get; private set; } = "";
@@ -283,7 +283,7 @@ internal sealed unsafe class Gatherer
 
     private void Choose()
     {
-        if (upkeep.Begin(neededCollectables(), reduceNow())) { Go(Step.Upkeep); return; }
+        if (upkeep.Begin(neededCollectables, reduceNow())) { Go(Step.Upkeep); return; }
         var now = DateTimeOffset.UtcNow;
         var here = Services.ClientState.TerritoryType;
         var unlocked = Teleporter.Unlocked();

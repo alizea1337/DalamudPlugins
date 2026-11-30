@@ -19,10 +19,8 @@ internal sealed partial class RunEngine
     /// </summary>
     private IReadOnlySet<uint> NeededCollectables()
     {
-        var set = core.Plans.ScripTasks.Select(t => t.Option.ItemId).ToHashSet();
-        foreach (var t in Targets) set.Add(t.ItemId);
-        foreach (var l in core.Config.Order.Lines) set.Add(l.ItemId);
-        foreach (var l in core.Plans.Plan.Lines.Where(l => l.IsTarget)) set.Add(l.ItemId);
+        var set = Targets.Select(t => t.ItemId).ToHashSet();
+        CollectableProtection.AddOrder(set, core.Config.Order, core.Plans.Plan, core.Plans.ScripTasks);
         return set;
     }
 

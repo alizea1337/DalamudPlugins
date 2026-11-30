@@ -129,13 +129,14 @@ internal sealed unsafe partial class Fisher : IDisposable
 
     /// <param name="gilBudget">Gil the bait buying may still spend under its owner's limit (null: no limit).</param>
     /// <param name="angler">The plugin's rod-fishing session runner; the plugin removes its hooks on unload.</param>
-    public Fisher(CoreContext core, Action<string, bool> log, Func<long?> gilBudget, Angler angler)
+    /// <param name="automaticReduction">Allow the game to reduce the remaining collectables in one batch.</param>
+    public Fisher(CoreContext core, Action<string, bool> log, Func<long?> gilBudget, Angler angler, bool automaticReduction = true)
     {
         this.core = core;
         this.log = log;
         this.gilBudget = gilBudget;
         this.angler = angler;
-        upkeep = new Upkeep(core, log);
+        upkeep = new Upkeep(core, log, automaticReduction);
         shopper = new Shopper(core, log, gilBudget);
         baitShop = new BaitShop(core);
         angler.Caught += OnCaught;

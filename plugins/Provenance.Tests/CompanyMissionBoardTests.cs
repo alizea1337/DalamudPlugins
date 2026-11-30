@@ -8,6 +8,19 @@ public sealed class CompanyMissionBoardTests
 {
     private static readonly DateTimeOffset BeforeReset = new(2026, 11, 30, 19, 59, 59, TimeSpan.Zero);
 
+    [Theory]
+    [InlineData(100, 4650, 3, 100, 200)]
+    [InlineData(200, 4650, 3, 100, 200)]
+    [InlineData(101, 4650, 3, 100, null)]
+    [InlineData(100, 4651, 3, 100, null)]
+    [InlineData(100, 4650, 1, 100, null)]
+    public void The_starred_reward_uses_the_same_base_request_and_applies_the_star_once(
+        int listed, uint detailedItem, int quantity, int baseReward, int? expected)
+    {
+        var row = new CompanyMissionRow(7, 4650, 3, true, true, listed, 840, true);
+        Assert.Equal(expected, row.NormalQualitySeals(detailedItem, quantity, baseReward));
+    }
+
     [Fact]
     public void A_daily_board_preserves_the_full_request_and_leaves_out_delivered_and_locked_jobs()
     {

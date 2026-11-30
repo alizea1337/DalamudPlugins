@@ -150,6 +150,11 @@ internal sealed unsafe class Crafter
     /// </summary>
     public bool DeferMissing { get; set; }
 
+    /// <summary>An expedition may reserve ingredients of either quality for hand-in.</summary>
+    public Func<uint, bool, int>? AvailableIngredient { get; init; }
+
+    private int IngredientCount(uint id, bool hq) => AvailableIngredient?.Invoke(id, hq) ?? GameState.BagCount(id, hq);
+
     /// <summary>Raised after every finished craft, so the run can account for the materials it used.</summary>
     public event Action<RecipeInfo>? Crafted;
 
@@ -668,10 +673,10 @@ internal sealed unsafe class Crafter
     /// Raphael takes them): the HQ ones in the bags go in first (see <see cref="Ingredients"/>). Null when the craft
     /// doesn't aim for HQ.
     /// </summary>
-    private static int[]? HqIngredients(CraftJob job)
+    private int[]? HqIngredients(CraftJob job)
         => job.Hq && job.Quality == null
             ? job.Recipe.Ingredients.Where(i => !Items.IsCrystal(i.ItemId) && GameState.CanBeHq(i.ItemId))
-                .Select(i => Math.Min(i.Amount, GameState.BagCount(i.ItemId, true))).ToArray()
+                .Select(i => Math.Min(i.Amount, IngredientCount(i.ItemId, true))).ToArray()
             : null;
 
     private void OpenRecipe()
@@ -816,14 +821,22 @@ internal sealed unsafe class Crafter
             if (ing.ItemId == 0 || ing.Amount == 0) continue;
             // Aiming for HQ, every HQ one in the bags goes in. The game may have filled the slot with NQ ones
             // already: a click on HQ then swaps one of them for an HQ one.
-            var hqWanted = hqFirst ? Math.Min(ing.Amount, GameState.BagCount(ing.ItemId, true)) : 0;
+            var nqAvailable = IngredientCount(ing.ItemId, false);
+            var hqAvailable = IngredientCount(ing.ItemId, true);
+            var hqWanted = hqFirst ? Math.Min(ing.Amount, hqAvailable) : 0;
             var full = ing.NQCount + ing.HQCount >= ing.Amount;
-            if (full && (ing.HQCount >= hqWanted || swaps >= MaxSwaps || !swapsWork)) continue;
+            var usesReserved = AvailableIngredient != null && (ing.NQCount > nqAvailable || ing.HQCount > hqAvailable);
+            if (full && usesReserved && (swaps >= MaxSwaps || !swapsWork))
+            {
+                Fail("Couldn't leave the ingredients reserved for hand-in in your bags.");
+                return;
+            }
+            if (full && !usesReserved && (ing.HQCount >= hqWanted || swaps >= MaxSwaps || !swapsWork)) continue;
             if (++attempts > 60) { Fail("Couldn't fill in the ingredients."); return; }
             if (full) swaps++;
-            var hq = hqFirst
+            var hq = usesReserved ? ing.NQCount > nqAvailable : hqFirst
                 ? ing.HQCount < hqWanted
-                : GameState.BagCount(ing.ItemId, false) <= ing.NQCount;
+                : nqAvailable <= ing.NQCount;
             if (Addon("RecipeNote") is var note && note != null)
                 new AddonMaster.RecipeNote((nint)note).Material((uint)i, hq);
             Wait(0.15);
@@ -905,6 +918,12 @@ internal sealed unsafe class Crafter
                     : new AddonMaster.RecipeNote(notebook).Addon->SynthesizeButton;
                 if (notebook->IsVisible && button != null && button->AtkResNode != null && button->IsEnabled && button->AtkResNode->IsVisible())
                 {
+                    if (AvailableIngredient != null && !SelectedIngredientsFit())
+                    {
+                        if (++preClickReplans > 2) { Fail("The selected ingredients keep changing. Check the recipe before starting again."); return; }
+                        Go(Step.Ingredients);
+                        return;
+                    }
                     result = new CraftResult(job.Recipe.ItemId, job.Recipe.RecipeId);
                     Services.Chat.LogMessage += OnCraftLog;
                     button->ClickAddonButton(notebook);
@@ -921,6 +940,19 @@ internal sealed unsafe class Crafter
             deadline = default;
         }
         Wait(0.3);
+    }
+
+    private bool SelectedIngredientsFit()
+    {
+        var entry = SelectedEntry();
+        if (entry == null) return false;
+        foreach (ref readonly var item in entry->Ingredients)
+        {
+            if (item.ItemId == 0 || item.Amount == 0) continue;
+            if (!CraftStartCheck.IngredientsFit(item.Amount, (item.NQCount, item.HQCount),
+                    (IngredientCount(item.ItemId, false), IngredientCount(item.ItemId, true)))) return false;
+        }
+        return true;
     }
 
     /// <summary>Plays the rotation: one action, then wait until the game has applied it.</summary>
@@ -1511,12 +1543,13 @@ internal sealed unsafe class Crafter
         result = null;
     }
 
-    private static Ingredient? Missing(CraftJob job) => job.Cosmic ? null : MissingIngredient(job.Recipe);
+    private Ingredient? Missing(CraftJob job) => job.Cosmic ? null : MissingIngredient(job.Recipe);
 
-    private static Ingredient? MissingIngredient(RecipeInfo recipe)
+    private Ingredient? MissingIngredient(RecipeInfo recipe)
     {
         foreach (var ing in recipe.Ingredients)
-            if (GameState.BagCount(ing.ItemId) < ing.Amount) return ing;
+            if ((AvailableIngredient == null ? GameState.BagCount(ing.ItemId) : IngredientCount(ing.ItemId, false) + IngredientCount(ing.ItemId, true)) < ing.Amount)
+                return ing;
         return null;
     }
 

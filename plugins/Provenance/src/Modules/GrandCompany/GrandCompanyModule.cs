@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Provenance.Core;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Run;
+using Provenance.Modules.GrandCompany.Data;
 using Provenance.Modules.GrandCompany.Game;
 using Provenance.Modules.GrandCompany.Logic;
 using Provenance.Modules.GrandCompany.Run;
@@ -14,11 +15,13 @@ internal sealed record CompanyPreview(CompanyDay Day, IReadOnlyDictionary<uint, 
 
 internal sealed class GrandCompanyModule : IModule, IFrameObserver
 {
+    private readonly CoreContext core;
     private ulong character;
     private DateTime nextRead;
 
     public GrandCompanyModule(CoreContext core)
     {
+        this.core = core;
         Run = new CompanyRun(core);
         Page = new CompanyPage(core, this);
     }
@@ -30,6 +33,7 @@ internal sealed class GrandCompanyModule : IModule, IFrameObserver
     public IFrameObserver Observer => this;
     public ICompactView CompactView => Page;
     public IPlanSection PlanSection => Page;
+    public ISelfCheckPart SelfCheck { get; } = new CompanyOfficers();
     public CompanyPreview? Preview { get; private set; }
 
     public void Observe()
@@ -37,18 +41,21 @@ internal sealed class GrandCompanyModule : IModule, IFrameObserver
         var who = Services.ClientState.IsLoggedIn && Services.PlayerState.IsLoaded ? Services.PlayerState.ContentId : 0;
         if (character != who)
         {
+            CompanyMissions.ForgetWindow();
             character = who;
             Preview = null;
             nextRead = default;
         }
         if (who == 0 || DateTime.UtcNow < nextRead) return;
         nextRead = DateTime.UtcNow.AddSeconds(1);
-        var day = CompanyMissions.Read() ?? Preview?.Day;
+        var live = CompanyMissions.Read();
+        var day = live ?? Preview?.Day;
         if (day == null || day.Company != CompanyMissions.CurrentCompany || GameState.ServerTime() >= day.Reset.ToUnixTimeSeconds())
         {
             Preview = null;
             return;
         }
+        if (live == null && !core.Main.IsOpen) return;
         var counts = new Dictionary<uint, int>();
         foreach (var request in day.Requests)
             counts[request.ItemId] = CompanyOfficer.HandInQuantity(request.ItemId);

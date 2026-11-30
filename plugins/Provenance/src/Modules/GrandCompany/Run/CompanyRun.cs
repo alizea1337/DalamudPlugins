@@ -19,6 +19,7 @@ internal sealed class CompanyRun : IActivity
     private readonly CompanyPreparation preparation;
     private Phase phase;
     private ulong character;
+    private int startingGil;
     private byte company;
     private bool supply, provisioning, prepared;
     private CompanyPlan? plan;
@@ -63,6 +64,7 @@ internal sealed class CompanyRun : IActivity
 
         company = faction;
         character = Services.PlayerState.ContentId;
+        startingGil = GameState.BagCount(1);
         supply = options.Supply;
         provisioning = options.Provisioning;
         plan = null;
@@ -146,6 +148,8 @@ internal sealed class CompanyRun : IActivity
                 if (officer.SealLimit)
                 {
                     if (stopAfterPause is { } stop) Finish(stop, false);
+                    else if (officer.SealsToSpend is { } amount)
+                        PauseAtCounter($"Spend at least {amount:N0} company {(amount == 1 ? "seal" : "seals")}, then resume.");
                     else PauseAtCounter("Spend company seals, then resume to hand in this request.");
                 }
                 else if (officer.Delivered)
@@ -165,7 +169,7 @@ internal sealed class CompanyRun : IActivity
                     {
                         phase = Phase.Prepare;
                         prepared = true;
-                        preparation.Begin(toPrepare);
+                        preparation.Begin(toPrepare, startingGil);
                         Status = preparation.Status;
                     }
                 }
@@ -173,16 +177,13 @@ internal sealed class CompanyRun : IActivity
             case Phase.Prepare:
                 preparation.Tick();
                 Status = preparation.Status;
-                if (Pausing && (preparation.Paused || preparation.Finished || preparation.Failure != null))
+                if (preparation.NeedsReview)
+                    Finish(preparation.Failure ?? "Check the result of the last craft before starting again.", true);
+                else if (Pausing && (preparation.Paused || preparation.Finished || preparation.Failure != null))
                     FinishPause();
                 else if (preparation.Finished || preparation.Failure != null)
                 {
                     preparationProblem = preparation.Failure;
-                    if (preparation.NeedsReview)
-                    {
-                        Finish(preparationProblem ?? "Check the result of the last craft before starting again.", true);
-                        break;
-                    }
                     if (preparationProblem != null) Note(preparationProblem);
                     preparation.Cancel();
                     VisitOfficer();
@@ -278,8 +279,14 @@ internal sealed class CompanyRun : IActivity
     {
         if (!Paused) return;
         Paused = false;
-        if (phase == Phase.Prepare) preparation.Resume();
-        else VisitOfficer();
+        if (phase == Phase.Prepare)
+        {
+            // The player may have delivered a missing item by hand while the workers were paused.
+            preparation.Cancel();
+            prepared = false;
+            preparationProblem = null;
+        }
+        VisitOfficer();
     }
 
     public void Stop(string reason = "Stopped.", bool problem = false, bool now = false)

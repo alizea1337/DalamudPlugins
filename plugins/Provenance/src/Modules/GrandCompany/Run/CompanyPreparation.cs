@@ -28,24 +28,29 @@ internal sealed partial class CompanyPreparation
     private Fisher? fisher;
     private Step step;
     private IReadOnlyList<CompanyRequest> requests = [];
+    private Dictionary<uint, int> reserved = [];
     private IReadOnlyList<CraftJob> jobs = [];
     private List<GatherTarget> fieldWork = [];
     private HashSet<uint> keep = [];
+    private readonly HashSet<uint> protectedCollectables = [];
+    private CompanySourceRetries sourceRetries = new();
+    private CompanyBaitRestocks baitRestocks = new();
     private readonly Dictionary<uint, GatherTarget> reductions = [];
     private readonly Dictionary<uint, string> blocked = [];
     private IReadOnlyDictionary<uint, string> skipped = new Dictionary<uint, string>();
     private readonly Dictionary<uint, int> targetCounts = [];
     private uint reading;
     private bool readSent, pauseRequested;
-    private DateTime deadline, nextSafety;
+    private DateTime deadline, nextSafety, nextFieldCheck;
     private long startGil;
-    private string? fieldProblem;
+    private string? fieldProblem, stopAfterAction;
 
     public CompanyPreparation(CoreContext core)
     {
         this.core = core;
-        crafter = new Crafter(core, Log);
-        gatherer = new Gatherer(core, Log);
+        crafter = new Crafter(core, Log) { AvailableIngredient = SpareIngredient };
+        // The player can edit their saved order in the field. Check protection before each reduction.
+        gatherer = new Gatherer(core, Log, automaticReduction: false);
         shopper = new Shopper(core, Log, GilLeft);
         hunter = new Hunter(core, Log);
         exchange = new BookBuyer(core, Log);
@@ -63,34 +68,48 @@ internal sealed partial class CompanyPreparation
     private long? GilLeft() => core.Config.Security.MaxGilPerRun <= 0 ? null :
         Math.Max(0, core.Config.Security.MaxGilPerRun - (startGil - GameState.BagCount(1)));
 
-    public void Begin(IReadOnlyList<CompanyRequest> fullRequests)
+    public void Begin(IReadOnlyList<CompanyRequest> fullRequests, int startingGil)
     {
         Cancel();
         requests = fullRequests;
+        reserved = requests.GroupBy(r => r.ItemId).ToDictionary(g => g.Key, g => g.Sum(r => r.Quantity));
         blocked.Clear();
+        sourceRetries = new();
+        baitRestocks = new();
         skipped = new Dictionary<uint, string>();
         Failure = null;
         NeedsReview = false;
-        startGil = GameState.BagCount(1);
+        startGil = startingGil;
         nextSafety = default;
+        stopAfterAction = null;
         Set(Step.Plan, "Checking the items in your bags", TimeSpan.FromMinutes(1));
     }
 
     public void Tick()
     {
         if (step is Step.Idle or Step.Finished || Paused) return;
-        if (pauseRequested) { TickPause(); return; }
         if (DateTime.UtcNow >= deadline)
         {
-            End($"Timed out while preparing supplies ({Status}).", review: step == Step.Craft && crafter.MidCraft);
+            if (step == Step.Learn && !pauseRequested) { Block(reading, "the book could not be read."); Replan(); return; }
+            var timeout = $"Timed out while preparing supplies ({Status}).";
+            if (!pauseRequested && !Scene.Busy)
+            {
+                if (step is Step.Shop or Step.Exchange or Step.Hunt) { BoughtOrHunted(timeout); return; }
+                if (step == Step.Gather) { EndField(timeout); return; }
+                if (step == Step.Fish) { ReelIn(timeout); return; }
+            }
+            End(timeout, review: step == Step.Craft && crafter.MidCraft);
             return;
         }
+        if (Scene.Busy) return;
+        if (pauseRequested) { TickPause(); return; }
         if (step is not (Step.Plan or Step.Learn or Step.ReelIn) && DateTime.UtcNow >= nextSafety)
         {
             nextSafety = DateTime.UtcNow.AddSeconds(2);
-            if (Stock.FreeSlots() <= core.Config.Security.MinFreeSlots && !(step == Step.Craft && crafter.MidCraft))
+            if (Stock.FreeSlots() <= core.Config.Security.MinFreeSlots)
             {
-                End("The bags reached the free-slot limit in Security.");
+                stopAfterAction = "The bags reached the free-slot limit in Security.";
+                Pause();
                 return;
             }
         }
@@ -117,7 +136,7 @@ internal sealed partial class CompanyPreparation
             case Step.Gather:
                 gatherer.Tick();
                 Status = gatherer.Status;
-                if (gatherer.OnNode || gatherer.UpkeepBusy) break;
+                if (gatherer.OnNode || gatherer.UpkeepBusy || !TimeToCheckField()) break;
                 if (gatherer.Failure != null || gatherer.Waiting && gatherer.ReduceBlocked != null ||
                     !fieldWork.Any(t => StillInField(t) && !gatherer.Unreachable.Contains(t.ItemId)))
                     EndField(gatherer.Failure ?? gatherer.ReduceBlocked);
@@ -125,18 +144,22 @@ internal sealed partial class CompanyPreparation
             case Step.Fish:
                 fisher!.Tick();
                 Status = fisher.Status;
-                if (fisher.UpkeepBusy) break;
+                if (fisher.RestockBait is var bait and not 0)
+                {
+                    baitRestocks.Request(bait);
+                    ReelIn(null);
+                    break;
+                }
+                if (fisher.UpkeepBusy || !TimeToCheckField()) break;
                 if (fisher.Failure != null || !fisher.Running && fisher.ReduceBlocked != null ||
                     !fieldWork.Any(t => StillInField(t) && !fisher.Unreachable.Contains(t.ItemId)))
-                {
-                    fieldProblem = fisher.Failure ?? fisher.ReduceBlocked;
-                    fisher.Stop();
-                    Set(Step.ReelIn, "Putting the fishing rod away", TimeSpan.FromMinutes(2));
-                }
+                    ReelIn(fisher.Failure ?? fisher.ReduceBlocked);
                 break;
             case Step.ReelIn:
                 fisher!.Tick();
-                if (!fisher.Busy) EndField(fieldProblem);
+                if (fisher.Busy) break;
+                if (baitRestocks.Pending == 0) EndField(fieldProblem);
+                else { ReleaseWorker(); Replan(); }
                 break;
             case Step.Travel:
                 travel.Tick();
@@ -195,26 +218,11 @@ internal sealed partial class CompanyPreparation
                 if (!hunter.IsPaused && !hunter.Finished) return;
                 break;
         }
+        if (stopAfterAction != null) { End(stopAfterAction); return; }
         ReleaseWorker();
         step = Step.Plan;
         Paused = true;
         Status = "Paused";
-    }
-
-    public void Resume()
-    {
-        if (!Paused && !pauseRequested) return;
-        pauseRequested = false;
-        if (!Paused)
-        {
-            if (step == Step.Fish) fisher!.Resume();
-            if (step == Step.Shop) shopper.Resume();
-            if (step == Step.Hunt) hunter.Resume();
-            if (step == Step.Craft) crafter.Resume();
-            return;
-        }
-        Paused = false;
-        Replan();
     }
 
     public void Cancel()
@@ -266,6 +274,13 @@ internal sealed partial class CompanyPreparation
     }
 
     private void Replan() => Set(Step.Plan, "Checking the items in your bags", TimeSpan.FromMinutes(1));
+
+    private bool TimeToCheckField()
+    {
+        if (DateTime.UtcNow < nextFieldCheck) return false;
+        nextFieldCheck = DateTime.UtcNow.AddMilliseconds(500);
+        return true;
+    }
 
     private void Set(Step next, string status, TimeSpan limit)
     {

@@ -14,14 +14,15 @@ using FFXIVClientStructs.FFXIV.Component.GUI;
 using Lumina.Excel.Sheets;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Text;
+using Provenance.Modules.GrandCompany.Data;
 using Provenance.Modules.GrandCompany.Logic;
 
 namespace Provenance.Modules.GrandCompany.Game;
 
 internal sealed unsafe partial class CompanyOfficer
 {
-    private static readonly Lazy<IReadOnlyList<QuestionShape>> HighQualityQuestion = new(() => Questions.Addon(102434));
-    private static readonly Lazy<IReadOnlyList<QuestionShape>> SealQuestion = new(() => Questions.Addon(4605));
+    private static readonly Lazy<IReadOnlyList<QuestionShape>> HighQualityQuestion = new(() => Questions.Addon(CompanyOfficers.QualityQuestion));
+    private static readonly Lazy<IReadOnlyList<QuestionShape>> SealQuestion = new(() => Questions.Addon(CompanyOfficers.SealLimitQuestion));
     private static readonly InventoryType[] Bags = [InventoryType.Inventory1, InventoryType.Inventory2, InventoryType.Inventory3, InventoryType.Inventory4];
 
     private CompanyRequest? request;
@@ -30,9 +31,11 @@ internal sealed unsafe partial class CompanyOfficer
     private InventoryType bag;
     private short slot;
     private int before;
-    private bool hq, answeredQuality;
+    private bool hq, answeredQuality, safeCopies;
 
     public static int HandInQuantity(uint itemId) => Stock(itemId).LargestStack;
+
+    public static bool IsEquipment(uint itemId) => Services.Data.GetExcelSheet<Item>().GetRowOrDefault(itemId)?.EquipSlotCategory.RowId > 0;
 
     public static CompanyStock Stock(uint itemId)
     {
@@ -47,7 +50,9 @@ internal sealed unsafe partial class CompanyOfficer
             for (var i = 0; i < container->Size; i++)
             {
                 var item = container->GetInventorySlot(i);
-                if (CanOffer(item, itemId)) stock = stock.Add(item->Quantity, item->IsHighQuality());
+                if (item == null || item->IsSymbolic || item->ItemId != itemId || item->Quantity <= 0) continue;
+                var quality = item->IsHighQuality();
+                stock = Unprotected(item) ? stock.Add(item->Quantity, quality) : stock.Protect(quality);
             }
         }
         return stock;
@@ -55,9 +60,13 @@ internal sealed unsafe partial class CompanyOfficer
 
     private static bool CanOffer(InventoryItem* item, uint itemId)
     {
-        if (item == null || item->IsSymbolic || item->ItemId != itemId || item->Quantity <= 0
-            || item->Container is < InventoryType.Inventory1 or > InventoryType.Inventory4
-            || (item->Flags & InventoryItem.ItemFlags.Collectable) != 0 || item->Materia.ContainsAnyExcept((ushort)0)) return false;
+        return item != null && !item->IsSymbolic && item->ItemId == itemId && item->Quantity > 0
+            && item->Container is >= InventoryType.Inventory1 and <= InventoryType.Inventory4 && Unprotected(item);
+    }
+
+    private static bool Unprotected(InventoryItem* item)
+    {
+        if (item->IsCollectable() || item->Materia.ContainsAnyExcept((ushort)0)) return false;
         var gearsets = RaptureGearsetModule.Instance();
         return gearsets != null && !gearsets->IsItemRegisteredToGearset(item);
     }
@@ -98,8 +107,9 @@ internal sealed unsafe partial class CompanyOfficer
 
         if (Interact.Ready("SelectYesno") is var question && question != null)
         {
-            if (step == Step.Verify && QuestionShape.AnyFits(Questions.Prompt(), SealQuestion.Value))
+            if (step is Step.Reward or Step.Verify && slot >= 0 && QuestionShape.AnyFits(Questions.Prompt(), SealQuestion.Value))
             {
+                SealsToSpend = null;
                 cap = true;
                 Leave();
                 if (!DismissQuestion(question)) Fail("Couldn't decline the company's seal-limit warning.");
@@ -166,7 +176,10 @@ internal sealed unsafe partial class CompanyOfficer
             Enter(Step.Row, $"Waiting for the officer's list for {itemName}");
             return;
         }
-        if (list->SupplyProvisioningList == null || list->SupplyProvisioningList->ListLength is not (> 0 and <= 8)) return;
+        var agent = AgentGrandCompanySupply.Instance();
+        if (agent == null || agent->SelectedTab != tab || agent->GetAddonId() != boardId || list->SupplyProvisioningList == null
+            || list->SupplyProvisioningList->OwnerNode == null || !list->SupplyProvisioningList->OwnerNode->IsVisible()
+            || list->SupplyProvisioningList->ListLength is not (> 0 and <= 8)) return;
         var count = list->SupplyProvisioningList->ListLength;
         if (tab == 1 && count > 3) return;
         Span<(uint, int)> choices = stackalloc (uint, int)[count];
@@ -176,8 +189,8 @@ internal sealed unsafe partial class CompanyOfficer
             choices[i] = ((uint)item, quantity);
         }
         var row = CompanyHandover.DisplayedRow(choices, expected.ItemId, expected.Quantity);
-        if (row < 0) { Fail("Couldn't identify a unique matching row in the officer's list."); return; }
-        Callback.Fire(&list->AtkUnitBase, true, 1, row);
+        if (row < 0) { Status = $"Waiting for a unique matching row for {itemName}"; return; }
+        Callback.Fire(&list->AtkUnitBase, true, 1, row, Callback.ZeroAtkValue);
         Enter(Step.Request, $"Waiting for the officer to request {itemName}");
     }
 
@@ -185,12 +198,12 @@ internal sealed unsafe partial class CompanyOfficer
     {
         var window = Interact.Ready("Request");
         if (window == null) return;
-        if (!RequestMatches()) { Fail("The hand-over window asks for a different item or quantity."); return; }
+        if (((AddonRequest*)window)->EntryCount != 1 || !RequestMatches()) { Fail("The hand-over window asks for a different item or quantity."); return; }
         var trade = AgentNpcTrade.Instance();
-        if (trade == null) return;
+        if (trade == null || !trade->IsAgentActive()) return;
         if (step == Step.Request)
         {
-            if (Interact.IsOpen("ContextIconMenu") || trade->SelectedTurnInSlot >= 0) return;
+            if (Interact.IsOpen("ContextIconMenu")) return;
             Callback.Fire(window, false, 2, 0, 0, 0);
             Enter(Step.Options, $"Choosing {itemName} from your bags");
             return;
@@ -199,23 +212,7 @@ internal sealed unsafe partial class CompanyOfficer
         {
             var menu = Interact.Ready("ContextIconMenu");
             if (menu == null || trade->SelectedTurnInSlot != 0 || trade->SelectedTurnInSlotItemOptions is not (> 0 and <= 140)) return;
-            var pick = -1;
-            for (var i = 0; i < trade->SelectedTurnInSlotItemOptions; i++)
-            {
-                var item = trade->SelectedTurnInSlotItemOptionValues[i].Value;
-                if (!CanOffer(item, expected.ItemId) || item->Quantity < expected.Quantity) continue;
-                // HQ raises crafting rewards. Gathered HQ items from older patches have normal rewards.
-                var quality = item->IsHighQuality();
-                if (pick >= 0 && (expected.JobId < 16 ? !quality || hq : quality || !hq)) continue;
-                pick = i;
-                bag = item->Container;
-                slot = item->Slot;
-                hq = quality;
-            }
-            if (pick < 0) { Fail($"There is no eligible stack of {expected.Quantity} {itemName} in your main bags."); return; }
-            before = GameState.BagCount(expected.ItemId, hq);
-            Callback.Fire(menu, true, 0, pick, 1021003, 0, 0);
-            Enter(Step.Filled, $"Offering {itemName}");
+            ChooseStack(menu, trade, expected);
             return;
         }
         if (Interact.IsOpen("ContextIconMenu") || !ItemRequest.CanHandOver) return;
@@ -227,7 +224,58 @@ internal sealed unsafe partial class CompanyOfficer
             Fail("The selected stack changed before it could be handed over.");
             return;
         }
+        var staging = inventory->GetInventoryContainer(InventoryType.HandIn);
+        var offered = staging != null && staging->IsLoaded && staging->Size > 0 ? staging->GetInventorySlot(0) : null;
+        if (offered == null) return;
+        if (!StagedOffer(offered).Matches(expected, hq))
+        {
+            Fail("Couldn't verify that the offered item is the unprotected stack chosen from your bags.");
+            return;
+        }
         if (ItemRequest.HandOver()) Enter(Step.Reward, $"Checking the reward for {itemName}");
+    }
+
+    private void ChooseStack(AtkUnitBase* menu, AgentNpcTrade* trade, CompanyRequest expected)
+    {
+        var preferHigh = expected.JobId < 16; // HQ raises crafting rewards only.
+        var pick = -1;
+        var unsafeNormal = false;
+        var unsafeHigh = false;
+        for (var i = 0; i < trade->SelectedTurnInSlotItemOptions; i++)
+        {
+            var item = trade->SelectedTurnInSlotItemOptionValues[i].Value;
+            if (item == null || item->IsSymbolic) { unsafeNormal = unsafeHigh = true; continue; }
+            if (item->ItemId != expected.ItemId || item->Quantity < expected.Quantity) continue;
+            var quality = item->IsHighQuality();
+            if (!CanOffer(item, expected.ItemId))
+            {
+                if (quality) unsafeHigh = true; else unsafeNormal = true;
+                continue;
+            }
+            if (pick >= 0 && (quality != preferHigh || hq == preferHigh)) continue;
+            pick = i;
+            bag = item->Container;
+            slot = item->Slot;
+            hq = quality;
+        }
+        if (pick < 0) { Fail($"There is no eligible stack of {expected.Quantity} {itemName} in your main bags."); return; }
+        safeCopies = !(hq ? unsafeHigh : unsafeNormal);
+        before = GameState.BagCount(expected.ItemId, hq);
+        Callback.Fire(menu, true, 0, pick, 1021003, 0, 0);
+        Enter(Step.Filled, $"Offering {itemName}");
+    }
+
+    private CompanyOffer StagedOffer(InventoryItem* offered)
+    {
+        // A copied offer can stand for any matching picker entry. A linked offer identifies the bag slot.
+        var safeSource = safeCopies;
+        if (offered->IsSymbolic)
+        {
+            safeSource = offered->LinkedInventoryType == (ushort)bag && offered->LinkedItemSlot == slot;
+            offered = offered->GetLinkedItem();
+        }
+        return offered == null || offered->IsSymbolic ? default :
+            new CompanyOffer(offered->ItemId, offered->Quantity, offered->IsHighQuality(), safeSource && Unprotected(offered));
     }
 
     private bool RequestMatches()
@@ -244,9 +292,9 @@ internal sealed unsafe partial class CompanyOfficer
         var reward = Interact.Ready(RewardWindow);
         if (reward == null) return;
         if (!RewardMatches(reward)) { Fail("The reward window names a different item."); return; }
-        var result = CompanyHandover.CheckSeals(expected.Seals, expected.JobId, hq, Number(reward, 9) ?? 0, SealBonus(), CompanyMissions.SealRoom());
+        var (result, spend) = CompanyHandover.CheckSeals(expected, hq, Number(reward, 9) ?? 0, SealBonus(), CompanyMissions.SealRoom());
         if (result == SealCheck.Unknown) { Fail("Couldn't verify the officer's seal reward and your available space."); return; }
-        if (result == SealCheck.Full) { cap = true; Leave(); return; }
+        if (result == SealCheck.Full) { SealsToSpend = spend; cap = true; Leave(); return; }
         var button = ((AddonGrandCompanySupplyReward*)reward)->DeliverButton;
         if (!Interact.ButtonReady(button)) return;
         button->ClickAddonButton(reward);

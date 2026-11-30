@@ -4,7 +4,16 @@ using System.Collections.Generic;
 namespace Provenance.Modules.GrandCompany.Logic;
 
 internal readonly record struct CompanyMissionRow(int Position, uint ItemId, int Quantity, bool Available,
-    bool Bonus, int Seals, int Experience, bool JobUnlocked);
+    bool Bonus, int Seals, int Experience, bool JobUnlocked)
+{
+    /// <summary>The officer's detail record gives the base payout before the gold star.</summary>
+    public int? NormalQualitySeals(uint detailItem, int detailQuantity, int baseSeals)
+    {
+        if (detailItem != ItemId || detailQuantity != Quantity || baseSeals <= 0) return null;
+        var payout = (long)baseSeals * (Bonus ? 2 : 1);
+        return payout <= int.MaxValue && (Seals == baseSeals || Seals == payout) ? (int)payout : null;
+    }
+}
 
 /// <summary>The eight supply and three provisioning slots on the personnel officer's board.</summary>
 internal sealed class CompanyMissionBoard

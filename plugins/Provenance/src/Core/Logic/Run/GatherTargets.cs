@@ -37,7 +37,7 @@ public static class GatherTargets
 
     /// <summary>Replace reduction materials with their gatherable or catchable sources, preserving direct requests.</summary>
     public static List<GatherTarget> ExpandReductions(List<GatherTarget> targets, IGameCatalog catalog, bool fishForReduction,
-        Dictionary<uint, GatherTarget> reduceFor)
+        Dictionary<uint, GatherTarget> reduceFor, IReadOnlySet<uint>? protectedItems = null)
     {
         reduceFor.Clear();
         var direct = targets.Where(t => t.Supply != Supply.Reduce).Select(t => t.ItemId).ToHashSet();
@@ -47,7 +47,7 @@ public static class GatherTargets
             if (t.Supply != Supply.Reduce) { list.Add(t); continue; }
             foreach (var source in Reduction.Sources(catalog, t.ItemId, fishForReduction))
             {
-                if (direct.Contains(source) || reduceFor.ContainsKey(source)) continue;
+                if (direct.Contains(source) || protectedItems?.Contains(source) == true || reduceFor.ContainsKey(source)) continue;
                 reduceFor[source] = t;
                 // Gathered (regular or timed nodes) or fished (rod or spearfishing), as a collectable.
                 var src = catalog.Sources(source);

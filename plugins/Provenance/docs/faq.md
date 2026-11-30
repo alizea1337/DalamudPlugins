@@ -61,9 +61,9 @@ Open **Expeditions → Grand Company**. Choose **Supply missions** for your craf
 company's personnel officer to read the current requests. The expedition uses items already in your bags,
 prepares what is missing and returns for the hand-ins. The page shows which requests carry a bonus.
 
-If the next reward would take you above your seal cap, spend some seals and press **Resume**.
-The expedition checks the amount again. When the daily allowance resets, start a new expedition
-to pick up the new requests.
+If the next reward would take you above your seal cap, the expedition pauses. Spend some seals
+and press **Resume**. It checks the officer's list and your seal balance again. When the daily
+allowance resets, start a new expedition to pick up the new requests.
 
 ### Are the Doman Enclave or leves planned?
 

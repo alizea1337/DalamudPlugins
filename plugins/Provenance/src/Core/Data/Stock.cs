@@ -45,11 +45,17 @@ internal static unsafe class Stock
     }
 
     /// <summary>Materials available for a recipe or ordinary delivery right now, including crystals.</summary>
-    public static Dictionary<uint, int> InBags()
+    public static Dictionary<uint, int>? InBags()
     {
         var counts = new Dictionary<uint, int>();
         var manager = InventoryManager.Instance();
-        if (manager != null) Add(manager, Bags, counts, ordinaryOnly: true);
+        if (manager == null) return null;
+        foreach (var type in Bags)
+        {
+            var container = manager->GetInventoryContainer(type);
+            if (container == null || !container->IsLoaded) return null;
+        }
+        Add(manager, Bags, counts, ordinaryOnly: true);
         return counts;
     }
 
@@ -70,7 +76,7 @@ internal static unsafe class Stock
             for (var i = 0; i < container->Size; i++)
             {
                 var slot = container->GetInventorySlot(i);
-                if (slot == null || ordinaryOnly && slot->IsCollectable()) continue;
+                if (slot == null || ordinaryOnly && (slot->IsSymbolic || slot->IsCollectable())) continue;
                 var id = slot->GetBaseItemId();
                 if (id == 0) continue;
                 counts[id] = counts.GetValueOrDefault(id) + (int)slot->GetQuantity();

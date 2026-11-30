@@ -243,6 +243,12 @@ public static class Planner
             }
             line.Needed = needed;
             line.FromStock = Math.Min(stock, line.Needed);
+            if (line.IsTarget && options.CountOwnedTargets && options.OwnedForTarget != null)
+            {
+                var orderedQuantity = targets.Where(t => t.ItemId == id).Sum(t => t.Quantity);
+                var targetShortage = Math.Max(0, orderedQuantity - options.OwnedForTarget(id));
+                line.FromStock = Math.Min(line.FromStock, line.Needed - targetShortage);
+            }
 
             if (line.Supply == Supply.Fish && line.Remaining > 0 && fishBaits.TryGetValue(id, out var baits))
                 foreach (var (bait, perCatch) in baits)

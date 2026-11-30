@@ -24,7 +24,7 @@ internal sealed class CompanyPage(CoreContext core, GrandCompanyModule module) :
     public override FontAwesomeIcon Icon => FontAwesomeIcon.Flag;
     public override (Vector4 Color, bool Pulse)? Live => Run.Active ? (Run.Paused ? Palette.Warn : Palette.Accent, Run.Working) : null;
     public override (string Text, Vector4 Color)? Status => Run.Active
-        ? (Run.Pausing ? "Finishing the current action" : Run.Status, Run.Paused ? Palette.Warn : Palette.Accent) : null;
+        ? (Run.Paused ? "Paused" : Run.Pausing ? "Pausing" : "Running", Run.Paused ? Palette.Warn : Palette.Accent) : null;
 
     public override IEnumerable<FooterAction> Actions
     {

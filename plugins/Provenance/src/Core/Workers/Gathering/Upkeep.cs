@@ -34,6 +34,7 @@ internal sealed unsafe class Upkeep
 
     private readonly CoreContext core;
     private readonly Action<string, bool> log;
+    private readonly bool automaticReduction;
     private Step step = Step.Idle;
     private DateTime waitUntil;
     private DateTime deadline;
@@ -41,10 +42,11 @@ internal sealed unsafe class Upkeep
     /// <summary>Times "Automatic" was pressed in this reduction (it reduces the rest in one go).</summary>
     private int automatics;
 
-    public Upkeep(CoreContext core, Action<string, bool> log)
+    public Upkeep(CoreContext core, Action<string, bool> log, bool automaticReduction)
     {
         this.core = core;
         this.log = log;
+        this.automaticReduction = automaticReduction;
     }
 
     public bool Busy => step is Step.Materia or Step.Reduce or Step.Dismount;
@@ -65,7 +67,7 @@ internal sealed unsafe class Upkeep
     }
 
     /// <summary>Collectables the order needs (scrip collectables, ordered collectables): reduction is off while a reducible one is in the bags.</summary>
-    private IReadOnlySet<uint> needed = new HashSet<uint>();
+    private Func<IReadOnlySet<uint>> neededCollectables = () => new HashSet<uint>();
 
     /// <summary>Reducible collectables in the bags (base item ids), and whether any reducible collectable in the bags is needed.</summary>
     private (List<uint> Spare, bool AnyNeeded) Reducible()
@@ -73,6 +75,7 @@ internal sealed unsafe class Upkeep
         var items = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Item>();
         var result = new List<uint>();
         var anyNeeded = false;
+        var needed = neededCollectables();
         foreach (var bag in new[] { InventoryType.Inventory1, InventoryType.Inventory2, InventoryType.Inventory3, InventoryType.Inventory4 })
         {
             var c = InventoryManager.Instance()->GetInventoryContainer(bag);
@@ -97,10 +100,10 @@ internal sealed unsafe class Upkeep
     /// as they're in the bags, whatever the free slots, but never together with a collectable the order needs, nor
     /// with spare ones while "Reduce spare collectables" is off.
     /// </param>
-    public bool Begin(IReadOnlySet<uint> neededCollectables, IReadOnlySet<uint>? reduceNow = null)
+    public bool Begin(Func<IReadOnlySet<uint>> neededCollectables, IReadOnlySet<uint>? reduceNow = null)
     {
         if (Busy) return true;
-        needed = neededCollectables;
+        this.neededCollectables = neededCollectables;
         var s = core.Config.Run;
         var c = Services.Condition;
         // Never with the rod out: extraction and reduction with the fishing stance up aren't checked in game.
@@ -209,7 +212,7 @@ internal sealed unsafe class Upkeep
                 {
                     if (occupied) { Wait(0.5); return; }
                     var r = new AddonMaster.PurifyResult(result);
-                    if (more && automatics < 2) { automatics++; r.Automatic(); Wait(2); return; }
+                    if (automaticReduction && more && automatics < 2) { automatics++; r.Automatic(); Wait(2); return; }
                     r.Close();
                     Wait(1);
                     return;

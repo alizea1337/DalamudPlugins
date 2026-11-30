@@ -21,35 +21,42 @@ internal sealed partial class CompanyPreparation
     /// <summary>Rebuild from live bags after each kind of work, including partial purchases and incidental catches.</summary>
     private void PlanWork()
     {
-        if (core.Plans.Catalog == null) return;
+        if (core.Plans.Catalog == null || Stock.InBags() is not { } bags) return;
+        foreach (var id in bags.Keys.Where(id => !reserved.ContainsKey(id) && CompanyOfficer.IsEquipment(id)).ToArray())
+            bags[id] = Usable(id);
         var options = core.Plans.OptionsFor(Catalog) with
         {
             // The order's scrip budget belongs to the player's saved order. This expedition buys from
             // an exchange only with currency in hand and follows the existing gil and bait settings.
             BuyBook = id => Quote(id, 1),
             BuyExchange = Quote,
-            ScripBait = id => Quote(id, 1)?.CanBuy == true,
             BaitOnHand = InBags,
         };
-        var materials = CompanyMaterials.Build(requests, Catalog, Stock.InBags(), options, id =>
-        {
-            var stock = CompanyOfficer.Stock(id);
-            return (stock.NormalQuality, stock.HighQuality, stock.LargestStack);
-        }, Unavailable);
+        options = baitRestocks.ForPlan(options, id => core.Plans.BookOffer(id) is { } offer ? (Affordable(offer), offer.Who) : null, InBags);
+        var materials = CompanyMaterials.Build(requests, Catalog, bags, options, CompanyOfficer.Stock, Unavailable);
         skipped = materials.Skipped;
         var plan = materials.Plan;
         keep = requests.Select(r => r.ItemId).Concat(plan.Lines.Select(l => l.ItemId)).ToHashSet();
         targetCounts.Clear();
 
-        var buys = plan.Lines.Where(l => l.WillBuy && l.Remaining > 0)
-            .Select(l => new BookOrder(l.ItemId, core.Plans.BookOffer(l.ItemId)!, l.Remaining)).ToList();
+        var buys = plan.Lines.Where(l => l.WillBuy).Select(l =>
+        {
+            var offer = core.Plans.BookOffer(l.ItemId)!;
+            var amount = CompanyBaitRestocks.IsExchangeBait(l)
+                ? baitRestocks.ToBuy(l.ItemId, l.Remaining, InBags(l.ItemId), Affordable(offer))
+                : l.Remaining;
+            return new BookOrder(l.ItemId, offer, amount);
+        }).Where(b => b.Amount > 0).ToList();
+        buys = sourceRetries.Select(buys, b => b.ItemId);
         if (buys.Count > 0)
         {
-            foreach (var buy in buys) targetCounts[buy.ItemId] = InBags(buy.ItemId) + buy.Amount;
+            foreach (var buy in buys)
+                targetCounts[buy.ItemId] = Usable(buy.ItemId) + (CompanyBaitRestocks.IsExchangeBait(plan[buy.ItemId]!) ? 1 : buy.Amount);
             Set(Step.Exchange, "Buying supplies at an exchange", TimeSpan.FromMinutes(30));
             exchange.Begin(buys);
             return;
         }
+        baitRestocks.FinishRequest();
         if (plan.Learn.FirstOrDefault() is { } book)
         {
             reading = book.ItemId;
@@ -58,10 +65,10 @@ internal sealed partial class CompanyPreparation
             return;
         }
 
-        var purchases = MaterialStops.Purchases(core, plan, Log);
+        var purchases = sourceRetries.Select(MaterialStops.Purchases(core, plan, Log), p => p.ItemId);
         if (purchases.Count > 0)
         {
-            foreach (var p in purchases) targetCounts[p.ItemId] = InBags(p.ItemId) + p.Amount;
+            foreach (var p in purchases) targetCounts[p.ItemId] = Usable(p.ItemId) + p.Amount;
             Set(Step.Shop, "Buying materials", TimeSpan.FromMinutes(45));
             shopper.Begin(purchases);
             return;
@@ -72,7 +79,7 @@ internal sealed partial class CompanyPreparation
             return;
         }
 
-        var hunts = MaterialStops.Hunts(core, plan, out var noSpot);
+        var hunts = sourceRetries.Select(MaterialStops.Hunts(core, plan, out var noSpot), h => h.ItemId);
         if (noSpot is { } missing)
         {
             Block(missing, "there is no reachable hunting spot for the selected combat job.");
@@ -80,14 +87,14 @@ internal sealed partial class CompanyPreparation
         }
         if (hunts.Count > 0)
         {
-            foreach (var h in hunts) targetCounts[h.ItemId] = InBags(h.ItemId) + h.Amount;
+            foreach (var h in hunts) targetCounts[h.ItemId] = Usable(h.ItemId) + h.Amount;
             Set(Step.Hunt, "Getting materials from monsters", TimeSpan.FromHours(1));
             hunter.Begin(hunts, core.Config.Combat.ClassJob);
             return;
         }
 
         var targets = GatherTargets.Build(plan, InBags);
-        var work = GatherTargets.ExpandReductions(targets, Catalog, core.Config.Fishing.FishForReduction, reductions);
+        var work = GatherTargets.ExpandReductions(targets, Catalog, core.Config.Fishing.FishForReduction, reductions, NeededCollectables());
         if (targets.FirstOrDefault(t => t.Supply == Supply.Reduce &&
                 !reductions.Any(kv => kv.Value.ItemId == t.ItemId && !blocked.ContainsKey(kv.Key))) is { ItemId: > 0 } orphan)
         {
@@ -95,23 +102,29 @@ internal sealed partial class CompanyPreparation
             return;
         }
         work.RemoveAll(t => blocked.ContainsKey(t.ItemId));
-        fieldWork = work.Where(t => t.Supply != Supply.Fish).ToList();
+        fieldWork = sourceRetries.Select(work.Where(t => t.Supply != Supply.Fish).ToList(), t => t.ItemId);
         if (fieldWork.Count > 0)
         {
+            RememberGatherGoals();
             Set(Step.Gather, "Gathering materials", TimeSpan.FromHours(2));
-            gatherer.Begin(fieldWork, LeftToGather, () => keep, ReduceNow);
+            gatherer.Begin(fieldWork, LeftToGather, NeededCollectables, ReduceNow);
             return;
         }
-        fieldWork = work.Where(t => t.Supply == Supply.Fish).ToList();
+        fieldWork = sourceRetries.Select(work.Where(t => t.Supply == Supply.Fish).ToList(), t => t.ItemId);
         if (fieldWork.Count > 0)
         {
+            RememberGatherGoals();
             Set(Step.Fish, "Fishing for supplies", TimeSpan.FromHours(2));
-            fisher = new Fisher(core, Log, GilLeft, core.Angler);
-            fisher.Begin(fieldWork, LeftToGather, () => keep, (_, _) => { }, ReduceNow, reductions.ContainsKey);
+            fisher = new Fisher(core, Log, GilLeft, core.Angler, automaticReduction: false);
+            fisher.Begin(fieldWork, LeftToGather, NeededCollectables, (_, _) => { }, ReduceNow, IsReductionSource,
+                id => core.Plans.BookOffer(id) is { } offer && baitRestocks.CanRequest(id, Affordable(offer)));
             return;
         }
 
-        jobs = plan.CraftSteps.Select(l => new CraftJob(l.Recipe!, l.Crafts, l.Hq)).ToList();
+        var consumables = core.Config.Consumables;
+        var useConsumables = !keep.Contains(consumables.CraftFood.ItemId) && !keep.Contains(consumables.CraftMedicine.ItemId);
+        jobs = plan.CraftSteps.Select(l => new CraftJob(l.Recipe!, l.Crafts, l.Hq && !materials.NormalTargets.Contains(l.ItemId),
+            UseConsumables: useConsumables)).ToList();
         if (jobs.Count == 0) { End(); return; }
         var (at, place) = PlaceChooser.ForCrafting(core, cosmic: false);
         if (place != null && travel.BeginSpot(place, p => at != CraftAt.Place || p.CraftHere))
@@ -161,6 +174,9 @@ internal sealed partial class CompanyPreparation
         return new(enough, enough ? offer.Who : $"Needs {(long)amount * offer.Cost:N0} {offer.CurrencyName} at the exchange");
     }
 
+    private static int Affordable(ExchangeOffer offer) =>
+        offer.Cost > 0 ? GameState.CurrencyCount(offer.CurrencyItemId) / offer.Cost : 0;
+
     private void TickBook()
     {
         if (PlanService.BookLearned(reading, Catalog) == true) { Replan(); return; }
@@ -173,29 +189,94 @@ internal sealed partial class CompanyPreparation
 
     private void BoughtOrHunted(string? problem)
     {
-        foreach (var (id, target) in targetCounts)
-            if (InBags(id) < target) Block(id, problem ?? "the required amount did not reach your bags.");
-        ReleaseWorker();
-        Replan();
+        CompleteBatch(targetCounts.Count, [], problem ?? "the required amount did not reach your bags.");
     }
+
+    private IReadOnlySet<uint> NeededCollectables()
+    {
+        protectedCollectables.Clear();
+        protectedCollectables.UnionWith(keep);
+        CollectableProtection.AddOrder(protectedCollectables, core.Config.Order, core.Plans.Plan, core.Plans.ScripTasks);
+        return protectedCollectables;
+    }
+
+    private bool IsReductionSource(uint id) => reductions.ContainsKey(id) && !NeededCollectables().Contains(id);
 
     private int LeftToGather(GatherTarget t)
     {
         if (!reductions.TryGetValue(t.ItemId, out var result)) return GatherTargets.Left(t, InBags);
-        var waiting = reductions.Where(kv => kv.Value.ItemId == result.ItemId).Sum(kv => GameState.Collectables(kv.Key).Count);
+        var needed = NeededCollectables();
+        if (needed.Contains(t.ItemId)) return 0;
+        var waiting = reductions.Where(kv => kv.Value.ItemId == result.ItemId && !needed.Contains(kv.Key)).Sum(kv => GameState.Collectables(kv.Key).Count);
         return Math.Max(0, GatherTargets.Left(result, InBags) - waiting);
     }
 
-    private IReadOnlySet<uint> ReduceNow() => reductions.Where(kv => GatherTargets.Left(kv.Value, InBags) > 0)
-        .Select(kv => kv.Key).ToHashSet();
+    private IReadOnlySet<uint> ReduceNow()
+    {
+        var needed = NeededCollectables();
+        return reductions.Where(kv => !needed.Contains(kv.Key) && GatherTargets.Left(kv.Value, InBags) > 0)
+            .Select(kv => kv.Key).ToHashSet();
+    }
 
     private bool StillInField(GatherTarget t) => LeftToGather(t) > 0 ||
-        reductions.TryGetValue(t.ItemId, out var result) && GatherTargets.Left(result, InBags) > 0 && GameState.Collectables(t.ItemId).Count > 0;
+        reductions.TryGetValue(t.ItemId, out var result) && !NeededCollectables().Contains(t.ItemId) &&
+        GatherTargets.Left(result, InBags) > 0 && GameState.Collectables(t.ItemId).Count > 0;
+
+    private int Usable(uint id)
+    {
+        if (!reserved.ContainsKey(id))
+        {
+            if (!CompanyOfficer.IsEquipment(id)) return InBags(id);
+            var gear = CompanyOfficer.Stock(id);
+            return gear.Ingredients(false) + gear.Ingredients(true);
+        }
+        var stock = CompanyOfficer.Stock(id);
+        return stock.NormalQuality + stock.HighQuality;
+    }
+
+    private int SpareIngredient(uint id, bool hq)
+    {
+        var actual = GameState.BagCount(id, hq);
+        if (!reserved.TryGetValue(id, out var amount))
+            return CompanyOfficer.IsEquipment(id) ? Math.Min(actual, CompanyOfficer.Stock(id).Ingredients(hq)) : actual;
+        var stock = CompanyOfficer.Stock(id);
+        // The recipe window chooses by quality, so it cannot distinguish a protected copy of the same quality.
+        if (actual > (hq ? stock.HighQuality : stock.NormalQuality)) return 0;
+        var spare = CompanyMaterials.Spare(stock, amount, requests.Any(r => r.ItemId == id && r.JobId is >= 8 and <= 15));
+        return hq ? spare.Hq : spare.Nq;
+    }
+
+    private void RememberGatherGoals()
+    {
+        foreach (var t in fieldWork.Where(t => !reductions.ContainsKey(t.ItemId)))
+            targetCounts[t.ItemId] = Usable(t.ItemId) + t.Remaining;
+    }
 
     private void EndField(string? problem)
     {
-        foreach (var t in fieldWork.Where(StillInField))
-            Block(t.ItemId, problem ?? "there is no accessible gathering or fishing spot.");
+        CompleteBatch(fieldWork.Count, fieldWork.Where(StillInField).Select(t => t.ItemId).ToHashSet(),
+            problem ?? "there is no accessible gathering or fishing spot.");
+    }
+
+    private void ReelIn(string? problem)
+    {
+        fieldProblem = problem;
+        fisher!.Stop();
+        Set(Step.ReelIn, "Putting the fishing rod away", TimeSpan.FromMinutes(2));
+    }
+
+    private void CompleteBatch(int batchSize, HashSet<uint> unfinished, string problem)
+    {
+        foreach (var (id, expected) in targetCounts)
+        {
+            if (blocked.ContainsKey(id)) continue;
+            if (Usable(id) < expected) unfinished.Add(id);
+            else if (reserved.TryGetValue(id, out var amount) && CompanyOfficer.HandInQuantity(id) < amount)
+                Block(id, "the new supplies arrived in separate stacks. Put the required quantity in one stack of the same quality.");
+            if (id == baitRestocks.Pending && InBags(id) > 0) baitRestocks.FinishRequest();
+        }
+        foreach (var id in unfinished)
+            if (!blocked.ContainsKey(id) && sourceRetries.BlockAfterFailure(id, batchSize)) Block(id, problem);
         ReleaseWorker();
         Replan();
     }

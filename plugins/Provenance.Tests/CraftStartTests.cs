@@ -18,6 +18,15 @@ public class CraftStartTests
         => Assert.Equal(expected, CraftStartCheck.Decide(Plan, [craftsmanship, control, cp], mayRenew, replans));
 
     [Fact]
+    public void Recheck_the_selected_quality_after_a_delayed_synthesis_click()
+    {
+        Assert.True(CraftStartCheck.IngredientsFit(1, (0, 1), (0, 1)));
+        Assert.False(CraftStartCheck.IngredientsFit(1, (1, 0), (0, 1))); // The protected normal-quality copy was selected instead.
+        Assert.False(CraftStartCheck.IngredientsFit(1, (0, 1), (0, 0))); // The last safe HQ copy left the bag.
+        Assert.False(CraftStartCheck.IngredientsFit(2, (0, 1), (1, 1)));
+    }
+
+    [Fact]
     public void Basic_synthesis_without_a_solved_rotation_does_not_need_a_buff()
         => Assert.Equal(CraftStart.Click, CraftStartCheck.Decide(null, [5300, 5000, 600], true, 2));
 }

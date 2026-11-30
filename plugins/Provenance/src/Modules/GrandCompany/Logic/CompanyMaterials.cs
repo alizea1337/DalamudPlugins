@@ -9,45 +9,60 @@ using Provenance.Core.Logic.Planning;
 namespace Provenance.Modules.GrandCompany.Logic;
 
 /// <summary>The officer takes existing stock of either quality. Set a quality goal only for the crafts still needed.</summary>
-public sealed record CompanyMaterials(Plan Plan, IReadOnlyDictionary<uint, string> Skipped)
+internal sealed record CompanyMaterials(Plan Plan, IReadOnlyDictionary<uint, string> Skipped, IReadOnlySet<uint> NormalTargets)
 {
+    /// <summary>Ingredients a recipe can consume while leaving the officer a full stack of a single quality.</summary>
+    public static (int Nq, int Hq) Spare(CompanyStock stock, int requested, bool canCraftHq)
+    {
+        var normal = stock.Ingredients(false);
+        var high = stock.Ingredients(true);
+        return PreferHq(stock, requested, canCraftHq)
+            ? (normal, Math.Min(high, Math.Max(0, stock.LargestHighStack - requested)))
+            : (Math.Min(normal, Math.Max(0, stock.LargestNormalStack - requested)), high);
+    }
+
+    private static bool PreferHq(CompanyStock stock, int requested, bool canCraftHq)
+        => stock.LargestHighStack >= requested && stock.LargestNormalStack < requested ||
+           canCraftHq && (stock.LargestHighStack >= requested || stock.LargestHighStack >= stock.LargestNormalStack);
+
     public static CompanyMaterials Build(IReadOnlyList<CompanyRequest> requests, IGameCatalog catalog,
         IReadOnlyDictionary<uint, int> bags, PlannerOptions options,
-        Func<uint, (int Nq, int Hq, int Largest)>? deliverable = null, Func<PlanLine, string?>? unavailable = null)
+        Func<uint, CompanyStock>? deliverable = null, Func<PlanLine, string?>? unavailable = null)
     {
         var order = new Order();
         var stock = new Dictionary<uint, int>(bags);
         var skipped = new Dictionary<uint, string>();
+        var targetStock = new Dictionary<uint, int>();
+        var normalTargets = new HashSet<uint>();
         foreach (var group in requests.GroupBy(r => r.ItemId))
         {
             var id = group.Key;
             var quantity = group.Sum(r => r.Quantity);
-            var makeHq = group.Any(r => ClassJobs.IsCrafter(r.JobId));
+            var makeHq = group.Any(r => ClassJobs.IsCrafter(r.JobId)) &&
+                catalog.RecipesFor(id).Any(r => r.CanHq && options.RecipeBlocker?.Invoke(r) == null);
             if (deliverable != null)
             {
-                var (nq, hq, largest) = deliverable(id);
-                var total = nq + hq;
-                // Each mission needs one ordinary stack of one quality. Leave split stock for the officer,
-                // allowing other recipes to use any surplus beyond the full quantity requested.
-                if (group.Any(r => largest < r.Quantity && total >= r.Quantity))
-                {
-                    stock[id] = Math.Max(0, total - quantity);
-                    skipped[id] = $"{catalog.ItemName(id)} needs one stack of the same quality for hand-in.";
-                    continue;
-                }
-                // A partial stack saves work when the new crafts match its quality. Gathering produces NQ.
-                makeHq = makeHq && hq >= nq;
-                stock[id] = largest >= group.Max(r => r.Quantity) ? total : makeHq ? hq : nq;
+                var safe = deliverable(id);
+                // A daily needs one stack. Top up the quality the character can produce even if the other
+                // quality would bring the combined count above the request. Both qualities can be ingredients.
+                var useHq = PreferHq(safe, quantity, makeHq);
+                targetStock[id] = useHq ? safe.LargestHighStack : safe.LargestNormalStack;
+                // The recipe window selects a quality, not a bag slot. It may draw from the largest stack first.
+                var spare = Spare(safe, quantity, makeHq);
+                stock[id] = Math.Min(quantity, targetStock[id]) + spare.Nq + spare.Hq;
+                makeHq &= useHq;
             }
+            if (!makeHq) normalTargets.Add(id);
             order.Add(id, quantity, hq: makeHq);
         }
 
-        var policy = options with { CountOwnedTargets = true, HqOwned = null };
+        var policy = options with { CountOwnedTargets = true, HqOwned = null,
+            OwnedForTarget = deliverable == null ? null : id => targetStock.GetValueOrDefault(id) };
         while (!order.IsEmpty)
         {
             var plan = Planner.Build(order, catalog, stock, policy);
             var blocked = plan.Lines.Select(line => (Line: line, Why: Why(line))).FirstOrDefault(x => x.Why != null);
-            if (blocked.Why == null) return new(plan, skipped);
+            if (blocked.Why == null) return new(plan, skipped, normalTargets);
 
             var source = blocked.Line;
             var users = plan.TargetsNeeding(source.ItemId).Concat(source.NeededFor.SelectMany(plan.TargetsNeeding)).ToHashSet();
@@ -62,7 +77,7 @@ public sealed record CompanyMaterials(Plan Plan, IReadOnlyDictionary<uint, strin
             stock[remove.ItemId] = Math.Max(0, stock.GetValueOrDefault(remove.ItemId) - remove.Quantity);
             skipped[remove.ItemId] = blocked.Why;
         }
-        return new(Plan.Empty, skipped);
+        return new(Plan.Empty, skipped, normalTargets);
 
         string? Why(PlanLine line)
         {
