@@ -223,6 +223,21 @@ As soon as a tool has the research, it goes to Researchingway and upgrades it. R
 tool is worn or not, so the new tool only goes on when it beats the main hand in the class's gearset. A tool
 with materia in it isn't upgraded unless *Upgrade tools that have materia in them* is on.
 
+### When does the cosmic tools goal move to another planet?
+
+It stays on the planet it's on for as long as that planet's missions still pay research the class's next tool
+needs, and moves only when one of these happens:
+- the planet it's on pays nothing the next tool still needs (every type it lacks comes from missions on
+  another planet), or
+- another open planet pays at least a quarter more of the research that's still needed than the best mission
+  here.
+
+So it's normal for it to stay on the first planet through several tool stages: the early stages mostly need
+research the first planet pays. Only planets you have opened count. It compares the research the class's best
+mission pays on each planet, counting research for the next stage in full and research only needed for later
+stages at a tenth, so it doesn't fly to another planet for research the tool can't use yet. The quarter's margin
+keeps it from flying back and forth between two planets that pay about the same.
+
 ### Why does it take missions below class A when the gold count resets?
 
 For the cosmic tools and class score goals the gold count doesn't matter: its bonus only adds Cosmocredits,
