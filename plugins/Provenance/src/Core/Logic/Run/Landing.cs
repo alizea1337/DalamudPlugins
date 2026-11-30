@@ -24,6 +24,25 @@ public static class Landing
     public const float RoofLookUp = 60f;
     public const float RoofLookFrom = 2f;
 
+    /// <summary>Can this ground route take the player to the covered target without a separate outdoor leg?</summary>
+    public static bool IndoorWalk(IReadOnlyList<Vector3> path, Vector3 target, float range, Func<Vector3, bool> roofOver)
+    {
+        // GroundPath can return a partial route. A point on another floor is also too far away.
+        if (path.Count == 0 || Vector3.Distance(path[^1], target) > range) return false;
+        // Check corners and the space between them, so a street between two buildings still gets the outdoor approach.
+        // Stop at a fixed budget of collision queries on the framework thread.
+        var checks = 0;
+        for (var i = 1; i < path.Count; ++i)
+        {
+            var from = path[i - 1];
+            var to = path[i];
+            var steps = Math.Max(1, (int)MathF.Ceiling(Vector3.Distance(from, to) / 6f));
+            for (var step = 1; step <= steps; ++step)
+                if (++checks > 32 || !roofOver(Vector3.Lerp(from, to, (float)step / steps))) return false;
+        }
+        return true;
+    }
+
     /// <summary>A ring's sample points around the target, at its height, a twelfth of a turn apart.</summary>
     public static IEnumerable<Vector3> Ring(Vector3 target, float radius)
     {

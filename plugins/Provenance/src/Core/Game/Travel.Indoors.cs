@@ -13,7 +13,7 @@ namespace Provenance.Core.Game;
 /// Indoors, under roofs and on raised floors. Flying straight at a target under a roof lands on the roof or outside the
 /// walls, and getting off in the air drops the character straight down (into the water below a platform). So:
 /// <list type="bullet">
-/// <item>a walk that starts under a roof goes out on foot first, and mounts up only in the open;</item>
+/// <item>with own navigation a covered ground route stays on foot. Other trips starting under a roof walk out before mounting;</item>
 /// <item>a target under a roof is never flown at: the character comes down on an open spot of the walkable mesh near it
 /// (<see cref="LandingSearch"/>), gets off on the ground and walks in, and vnavmesh finds the door or the stairs;</item>
 /// <item>getting off in the air happens only right above the spot; beside the target, the character comes down on the
@@ -67,6 +67,10 @@ internal sealed unsafe partial class Travel
     // The walk (from the start of each, after a teleport too).
     private bool startLooked;
     private bool walkingOut;
+    private bool indoorPathAsked;
+    private Task<List<Vector3>>? indoorPath;
+    private DateTime indoorPathSince;
+    private Vector3 indoorPathGoal;
     /// <summary>The walk out goes to the open spot nearest to where it started (the landing search, around the player); null: none found.</summary>
     private LandingSearch? outSearch;
     private Vector3? walkOutTo;
@@ -101,6 +105,8 @@ internal sealed unsafe partial class Travel
         }
         startLooked = false;
         walkingOut = false;
+        indoorPathAsked = false;
+        indoorPath = null;
         outSearch = null;
         walkOutTo = null;
         onFootRest = false;
@@ -115,6 +121,46 @@ internal sealed unsafe partial class Travel
         doorPath = null;
         doorDone = false;
         doorSpot = null;
+    }
+
+    // Asked once per walk. A missing, partial or late path leaves the usual walk-out available.
+    private bool TryIndoorWalk(Vector3 me, Vector3 target, DateTime now)
+    {
+        if (!indoorPathAsked)
+        {
+            indoorPathAsked = true;
+            indoorPathGoal = target;
+            indoorPathSince = now;
+            indoorPath = Vnav.GroundPath(me, target);
+            if (indoorPath != null && walkingTo != null)
+            {
+                Vnav.Stop();
+                walkingTo = null;
+            }
+        }
+        if (indoorPath is not { } task) return false;
+        if (!task.IsCompleted && now - indoorPathSince < DoorPatience)
+        {
+            Status = "Checking the walk to " + what;
+            return true;
+        }
+        indoorPath = null;
+        if (!task.IsCompletedSuccessfully || Vector3.Distance(indoorPathGoal, target) > 1f) return false;
+        var path = task.Result;
+        if (path.Count == 0 || Vector3.Distance(path[0], me) > Landing.RightAbove
+            || !Landing.IndoorWalk(path, target, range, RoofOver)) return false;
+
+        walkingOut = false;
+        outSearch = null;
+        walkOutTo = null;
+        if (Services.Condition[ConditionFlag.Mounted])
+            StartDescent(me, $"the ground route to {what} stays under cover; getting off here");
+        else
+        {
+            onFootRest = true;
+            Note($"{what}: the ground route stays under cover; walking to the target");
+        }
+        return true;
     }
 
     /// <summary>These rules apply: not carrying something on foot, not on a quest mount, not under water, and coming down hasn't failed.</summary>
@@ -152,12 +198,11 @@ internal sealed unsafe partial class Travel
     /// Out of a building on foot first; a target under a roof by the open spot near it (searched a ring per frame), or,
     /// riding on the ground or on foot close to it, straight in on foot. True when it took the tick.
     /// </summary>
-    private bool Indoors(Vector3 me, Vector3 target)
+    private bool Indoors(Vector3 me, Vector3 target, bool targetInView)
     {
         if (!IndoorsApplies) return false;
         var now = DateTime.UtcNow;
 
-        // Starting under a roof: walk out on foot, and mount up only in the open (or once there).
         if (!startLooked)
         {
             startLooked = true;
@@ -170,11 +215,13 @@ internal sealed unsafe partial class Travel
                 walkOutTo = null;
                 outMovedFrom = me;
                 outMovedAt = now;
-                Note($"{what}: starting indoors (a roof over {Where(me)}): walking out first, no mount");
+                Note($"{what}: starting under a roof at {Where(me)}");
             }
         }
         if (walkingOut)
         {
+            if (Vnav.IsOwn && targetInView && roofOverTarget == true && !Services.Condition[ConditionFlag.InFlight]
+                && TryIndoorWalk(me, target, now)) return true;
             // The open spot nearest to here first, a ring per frame (as for the spot near a covered target).
             if (outSearch is { Done: false })
             {

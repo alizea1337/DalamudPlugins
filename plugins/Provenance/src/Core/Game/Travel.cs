@@ -651,7 +651,7 @@ internal sealed unsafe partial class Travel
         }
 
         // Indoors and under roofs: out of a building on foot first; to a target under a roof, by an open spot near it.
-        if (Indoors(me, target)) return;
+        if (Indoors(me, target, seen.HasValue)) return;
 
         // A long way in an open zone: mount up first (not while walking out of a building or the rest on foot).
         if (mountUntil != default)

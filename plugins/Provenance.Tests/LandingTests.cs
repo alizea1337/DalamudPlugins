@@ -9,6 +9,27 @@ namespace Provenance.Tests;
 
 public class LandingTests
 {
+    [Fact]
+    public void WalkToResearchingwayUsesTheIndoorRouteOnlyWhenItReachesHisStand()
+    {
+        var from = new Vector3(-11, 1.9f, 12);
+        var stand = new Vector3(-16, 1.7f, 16.1f);
+        Assert.True(Landing.IndoorWalk([from, stand], stand, 1.5f, _ => true));
+        Assert.False(Landing.IndoorWalk([from, new(-12.2f, 1.6f, 12.2f)], stand, 1.5f, _ => true));
+        Assert.False(Landing.IndoorWalk([from, stand + new Vector3(0, 6, 0)], stand, 1.5f, _ => true));
+        Assert.False(Landing.IndoorWalk([], stand, 1.5f, _ => true));
+    }
+
+    [Fact]
+    public void CoveredStairsAreAWalkButSeparateBuildingsKeepTheOutdoorApproach()
+    {
+        var stairs = new Vector3(20, 4, 0);
+        var goal = new Vector3(56, 8, 0);
+        Vector3[] path = [Vector3.Zero, stairs, goal];
+        Assert.True(Landing.IndoorWalk(path, goal, 1.5f, _ => true));
+        Assert.False(Landing.IndoorWalk(path, goal, 1.5f, p => p.X < 24 || p.X > 40));
+    }
+
     // Templeton in the Observatorium (Coerthas Central Highlands): the ground floor of a building.
     private static readonly Vector3 Target = new(-240, 280, 330);
 
