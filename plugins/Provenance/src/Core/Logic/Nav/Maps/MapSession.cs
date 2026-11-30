@@ -275,6 +275,10 @@ internal sealed class MapSession
             if (saveOnStop && Volatile.Read(ref dirty) != 0) Save();
             // The scene is only needed while building: the questions use the finished maps.
             scene = null;
+            // Nor are the tiles' bytes once the last save is written (nothing saves after this).
+            fresh.Clear();
+            saved = new Dictionary<TileCoord, SavedTile>();
+            savedFlight = freshFlight = null;
             settled.Set();
         }
     }

@@ -8,20 +8,17 @@ using Provenance.Core.Logic.Nav.Ground;
 
 namespace Provenance.Core.Logic.Nav.Maps;
 
-/// <summary>One ground tile as saved: its place, its fingerprint, and the tile's bytes compressed.</summary>
-public sealed record SavedTile(TileCoord Coord, ulong Fingerprint, byte[] Packed);
+/// <summary>One ground tile as saved: its place, its fingerprint, and the tile's bytes (<see cref="GroundTile.ToBytes"/>).</summary>
+public sealed record SavedTile(TileCoord Coord, ulong Fingerprint, byte[] Bytes);
 
-/// <summary>A zone's flight map as saved: the fingerprint of the scene it was built from, and the map's bytes compressed.</summary>
-public sealed record SavedFlight(ulong Fingerprint, byte[] Packed);
+/// <summary>A zone's flight map as saved: the fingerprint of the scene it was built from, and the map's bytes (<see cref="AirMap.Save"/>).</summary>
+public sealed record SavedFlight(ulong Fingerprint, byte[] Bytes);
 
 /// <summary>Turns tiles and flight maps into what a saved map holds, and back.</summary>
 public static class MapPacking
 {
-    /// <summary>No packed piece unpacks to more than this (a damaged length can't make it allocate without end).</summary>
-    private const int MaxUnpacked = 256 << 20;
-
     /// <summary>
-    /// The tile packed for saving, or null with the reason when it is not to be saved: a tile with a
+    /// The tile ready for saving, or null with the reason when it is not to be saved: a tile with a
     /// <see cref="GroundTile.Problem"/> is built again next time, never saved, and a tile that fails to turn into
     /// bytes is left out the same way.
     /// </summary>
@@ -35,16 +32,16 @@ public static class MapPacking
         }
         try
         {
-            return new SavedTile(tile.Coord, tile.Fingerprint, Compress(tile.ToBytes()));
+            return new SavedTile(tile.Coord, tile.Fingerprint, tile.ToBytes());
         }
         catch (Exception e) when (e is InvalidOperationException or IOException or ArgumentException)
         {
-            why = $"tile {tile.Coord} couldn't be packed: {e.Message}";
+            why = $"tile {tile.Coord} couldn't be turned into bytes: {e.Message}";
             return null;
         }
     }
 
-    /// <summary>Every tile that can be saved, packed; the others are counted in <paramref name="skipped"/> and left out.</summary>
+    /// <summary>Every tile that can be saved; the others are counted in <paramref name="skipped"/> and left out.</summary>
     public static List<SavedTile> PackAll(IEnumerable<GroundTile> tiles, out int skipped)
     {
         var packed = new List<SavedTile>();
@@ -63,7 +60,7 @@ public static class MapPacking
     /// </summary>
     public static GroundTile Unpack(SavedTile saved, GroundSettings settings)
     {
-        var tile = GroundTile.FromBytes(Decompress(saved.Packed), settings);
+        var tile = GroundTile.FromBytes(saved.Bytes, settings);
         if (tile.Coord != saved.Coord) throw new InvalidDataException($"A saved tile filed under {saved.Coord} holds tile {tile.Coord}.");
         if (tile.Fingerprint != saved.Fingerprint) throw new InvalidDataException($"A saved tile at {saved.Coord} holds another fingerprint than its entry.");
         return tile;
@@ -73,43 +70,14 @@ public static class MapPacking
     {
         using var raw = new MemoryStream();
         map.Save(raw);
-        return new SavedFlight(fingerprint, Compress(raw.ToArray()));
+        return new SavedFlight(fingerprint, raw.ToArray());
     }
 
     /// <summary>The flight map back; <see cref="InvalidDataException"/> when the bytes are damaged.</summary>
     public static AirMap Unpack(SavedFlight saved)
     {
-        using var raw = new MemoryStream(Decompress(saved.Packed));
+        using var raw = new MemoryStream(saved.Bytes, writable: false);
         return AirMap.Load(raw);
-    }
-
-    private static byte[] Compress(byte[] data)
-    {
-        using var output = new MemoryStream();
-        using (var brotli = new BrotliStream(output, CompressionLevel.Optimal, leaveOpen: true)) brotli.Write(data);
-        return output.ToArray();
-    }
-
-    private static byte[] Decompress(byte[] packed)
-    {
-        try
-        {
-            using var input = new MemoryStream(packed);
-            using var brotli = new BrotliStream(input, CompressionMode.Decompress);
-            using var output = new MemoryStream();
-            var buffer = new byte[81920];
-            int read;
-            while ((read = brotli.Read(buffer)) > 0)
-            {
-                if (output.Length + read > MaxUnpacked) throw new InvalidDataException("A saved map piece unpacks to more than any map holds.");
-                output.Write(buffer, 0, read);
-            }
-            return output.ToArray();
-        }
-        catch (Exception e) when (e is not InvalidDataException)
-        {
-            throw new InvalidDataException("A saved map piece can't be unpacked: " + e.Message, e);
-        }
     }
 }
 
@@ -117,21 +85,31 @@ public static class MapPacking
 /// A zone's saved map: the ground tiles built so far, each with the fingerprint of what it was built from, and the
 /// flight map with the fingerprint of the scene it was built from. One file per zone, of this form (little-endian):
 /// <code>
-/// "PNM1" (4 bytes), format (2), territory (4), number of tiles (4)
-/// per tile: X (4), Z (4), fingerprint (8), length (4), the packed tile
-/// flight map present (1); if so: fingerprint (8), length (4), the packed map
-/// checksum (8): FNV-1a of every byte before it
+/// "PNM2" (4 bytes), format (2), territory (4), length of the body unpacked (4)
+/// the body, packed with Brotli (one stream, so what tiles share is packed once):
+///   number of tiles (4); per tile: X (4), Z (4), fingerprint (8), length (4), the tile's bytes
+///   flight map present (1); if so: fingerprint (8), length (4), the map's bytes
+/// checksum (8): FNV-1a of the header and the unpacked body
 /// </code>
 /// A file whose checksum doesn't match, that is cut off, or that holds anything after the checksum is turned away
-/// whole (<see cref="InvalidDataException"/>): the zone is then built again. Each packed tile also carries the
-/// tile's own length and checksum (<see cref="GroundTile.ToBytes"/>).
+/// whole (<see cref="InvalidDataException"/>): the zone is then built again. Each tile's bytes also carry the tile's
+/// own length and checksum (<see cref="GroundTile.ToBytes"/>).
 /// </summary>
 public sealed class ZoneArchive
 {
-    private const uint Magic = 0x314D_4E50; // "PNM1"
-    private const ushort Format = 1;
+    private const uint Magic = 0x324D_4E50; // "PNM2"
+    private const ushort Format = 2;
+    private const int Header = 4 + 2 + 4 + 4;
     /// <summary>More tiles than the ground map can hold is a damaged count.</summary>
     private const int MaxTiles = 1 << 16;
+    /// <summary>No saved map unpacks to more than this (a damaged length can't make it allocate without end).</summary>
+    private const int MaxBody = 512 << 20;
+    /// <summary>
+    /// Brotli's quality (0 to 11). Measured on the bench (navlab mapsession) with the Dravanian Forelands' whole map: 5 packs
+    /// it to 10.1 MB in about a second on the coordinating thread (which saves at most once a minute); 7 gives 9.95 MB in
+    /// 2.4 s, 9 gives 9.86 MB in 7.5 s. Packing each tile on its own instead lost what tiles share: 12.4 MB.
+    /// </summary>
+    private const int Quality = 5;
 
     public ZoneArchive(uint territory, IEnumerable<SavedTile> tiles, SavedFlight? flight)
     {
@@ -151,47 +129,60 @@ public sealed class ZoneArchive
 
     public byte[] ToBytes()
     {
-        using var stream = new MemoryStream();
-        using (var w = new BinaryWriter(stream, System.Text.Encoding.UTF8, leaveOpen: true))
+        using var body = new MemoryStream();
+        using (var w = new BinaryWriter(body, System.Text.Encoding.UTF8, leaveOpen: true))
         {
-            w.Write(Magic);
-            w.Write(Format);
-            w.Write(Territory);
             w.Write(Tiles.Count);
             foreach (var tile in Tiles.Values)
             {
                 w.Write(tile.Coord.X);
                 w.Write(tile.Coord.Z);
                 w.Write(tile.Fingerprint);
-                w.Write(tile.Packed.Length);
-                w.Write(tile.Packed);
+                w.Write(tile.Bytes.Length);
+                w.Write(tile.Bytes);
             }
             w.Write(Flight != null);
             if (Flight != null)
             {
                 w.Write(Flight.Fingerprint);
-                w.Write(Flight.Packed.Length);
-                w.Write(Flight.Packed);
+                w.Write(Flight.Bytes.Length);
+                w.Write(Flight.Bytes);
             }
         }
-        var body = stream.ToArray();
-        var file = new byte[body.Length + 8];
-        body.CopyTo(file, 0);
-        BinaryPrimitives.WriteUInt64LittleEndian(file.AsSpan(body.Length), Checksum(body));
+        var raw = body.GetBuffer().AsSpan(0, (int)body.Length);
+        if (raw.Length > MaxBody) throw new InvalidOperationException("A zone's map too large to save.");
+
+        Span<byte> head = stackalloc byte[Header];
+        BinaryPrimitives.WriteUInt32LittleEndian(head, Magic);
+        BinaryPrimitives.WriteUInt16LittleEndian(head[4..], Format);
+        BinaryPrimitives.WriteUInt32LittleEndian(head[6..], Territory);
+        BinaryPrimitives.WriteInt32LittleEndian(head[10..], raw.Length);
+
+        var packed = new byte[BrotliEncoder.GetMaxCompressedLength(raw.Length)];
+        if (!BrotliEncoder.TryCompress(raw, packed, out var written, Quality, 22)) throw new InvalidOperationException("Brotli couldn't pack the map.");
+        var file = new byte[Header + written + 8];
+        head.CopyTo(file);
+        packed.AsSpan(0, written).CopyTo(file.AsSpan(Header));
+        BinaryPrimitives.WriteUInt64LittleEndian(file.AsSpan(Header + written), Checksum(head, raw));
         return file;
     }
 
     /// <exception cref="InvalidDataException">Not a saved map of this format, cut off, or damaged.</exception>
     public static ZoneArchive FromBytes(ReadOnlySpan<byte> file)
     {
-        if (file.Length < 4 + 2 + 4 + 4 + 1 + 8) throw new InvalidDataException("A saved map too short to be one.");
-        if (BinaryPrimitives.ReadUInt32LittleEndian(file) != Magic) throw new InvalidDataException("Not a saved map.");
+        if (file.Length < Header + 8) throw new InvalidDataException("A saved map too short to be one.");
+        if (BinaryPrimitives.ReadUInt32LittleEndian(file) != Magic) throw new InvalidDataException("Not a saved map of this format.");
         if (BinaryPrimitives.ReadUInt16LittleEndian(file[4..]) != Format) throw new InvalidDataException("A saved map in another format.");
-        var body = file[..^8];
-        if (BinaryPrimitives.ReadUInt64LittleEndian(file[^8..]) != Checksum(body)) throw new InvalidDataException("A damaged saved map (its checksum doesn't match).");
+        var length = BinaryPrimitives.ReadInt32LittleEndian(file[10..]);
+        if (length < 5 || length > MaxBody) throw new InvalidDataException($"A damaged saved map (it claims {length} bytes).");
+        var body = new byte[length];
+        if (!BrotliDecoder.TryDecompress(file[Header..^8], body, out var read) || read != length)
+            throw new InvalidDataException("A damaged or cut-off saved map (it doesn't unpack).");
+        if (BinaryPrimitives.ReadUInt64LittleEndian(file[^8..]) != Checksum(file[..Header], body))
+            throw new InvalidDataException("A damaged saved map (its checksum doesn't match).");
 
-        var at = 6;
-        var territory = BinaryPrimitives.ReadUInt32LittleEndian(Take(body, ref at, 4));
+        var at = 0;
+        var territory = BinaryPrimitives.ReadUInt32LittleEndian(file[6..]);
         var count = BinaryPrimitives.ReadInt32LittleEndian(Take(body, ref at, 4));
         if (count < 0 || count > MaxTiles) throw new InvalidDataException($"A saved map with {count} tiles.");
         var tiles = new List<SavedTile>(Math.Min(count, 4096));
@@ -200,8 +191,7 @@ public sealed class ZoneArchive
             var x = BinaryPrimitives.ReadInt32LittleEndian(Take(body, ref at, 4));
             var z = BinaryPrimitives.ReadInt32LittleEndian(Take(body, ref at, 4));
             var fingerprint = BinaryPrimitives.ReadUInt64LittleEndian(Take(body, ref at, 8));
-            var packed = Bytes(body, ref at);
-            tiles.Add(new SavedTile(new TileCoord(x, z), fingerprint, packed));
+            tiles.Add(new SavedTile(new TileCoord(x, z), fingerprint, Bytes(body, ref at)));
         }
         SavedFlight? flight = null;
         var hasFlight = Take(body, ref at, 1)[0];
@@ -229,10 +219,11 @@ public sealed class ZoneArchive
         return Take(body, ref at, length).ToArray();
     }
 
-    private static ulong Checksum(ReadOnlySpan<byte> bytes)
+    private static ulong Checksum(ReadOnlySpan<byte> head, ReadOnlySpan<byte> body)
     {
         var hash = Fnv.Start();
-        hash.Add(bytes);
+        hash.Add(head);
+        hash.Add(body);
         return hash.Value;
     }
 }
