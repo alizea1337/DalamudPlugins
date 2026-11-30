@@ -200,19 +200,38 @@ public class NavMoveTripTests
         var plan = new TripPlan([new TripLeg(LegKind.Fly, [Vector3.Zero, new(0, 2.9f, 0), clearance, ahead])], false, "", null);
         var trip = Started(sim, Request(ahead, mayFly: true, mounted: true), plan);
 
-        var widest = 0f;
+        var sideways = 0f;
+        var previous = Vector2.Zero;
         sim.Run(trip, 4, _ =>
         {
-            widest = MathF.Max(widest, new Vector2(sim.At.X, sim.At.Z).Length());
+            var across = new Vector2(sim.At.X, sim.At.Z);
+            sideways += Vector2.Distance(across, previous);
+            previous = across;
             return sim.At.Y >= clearance.Y - 0.6f;
         });
         Assert.True(sim.At.Y >= clearance.Y - 0.6f, $"Did not clear the launch, stopped at {sim.At}.");
-        Assert.True(widest <= 1.5f, $"Swung {widest:F1} yalms away from the take-off column.");
+        Assert.True(sideways <= 0.6f, $"Flew {sideways:F1} yalms sideways while climbing the column.");
 
         sim.Run(trip, 4, _ => sim.At.X > 25f);
         Assert.True(sim.At.X > 25f, $"Did not join the eastward leg, stopped at {sim.At}.");
         Assert.Equal(TripPhase.Cruise, trip.Phase);
         Assert.DoesNotContain(sim.Orders, order => order.Replan);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(-1)]
+    public void VerticalFlightKeepsItsBearingWhileClimbingOrDescending(int sign)
+    {
+        const float facing = 1.2f;
+        var sim = new Sim { Mounted = true, Flying = true, Speed = 15f, Facing = facing };
+        var goal = new Vector3(0, sign * 50, 0);
+        var plan = new TripPlan([new TripLeg(LegKind.Fly, [Vector3.Zero, goal])], false, "", null);
+        var trip = Started(sim, Request(goal, mayFly: true, mounted: true) with { Flying = true }, plan);
+
+        sim.Run(trip, 6);
+        Assert.Equal(TripPhase.Done, trip.Phase);
+        Assert.All(sim.Orders.Where(o => o.Move), o => Assert.InRange(MathF.Abs(Heading.Wrap(o.Heading - facing)), 0f, 0.05f));
     }
 
     [Fact]

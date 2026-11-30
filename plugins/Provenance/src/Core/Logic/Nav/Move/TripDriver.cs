@@ -84,7 +84,7 @@ public enum GoResult : byte
 /// <summary>
 /// Provenance's navigation frame by frame, without the game: starts, re-aims and ends trips (<see cref="Trip"/>), and says
 /// each frame whether the movement hooks are on and what they put in. The hooks are on only while a trip is under way
-/// and has started moving; with no trip nothing is put in. A trip ends with a kept reason (<see cref="Failure"/>, until
+/// and has started moving or lining up a flight. A trip ends with a kept reason (<see cref="Failure"/>, until
 /// the next trip starts) on the player's own input, another plugin steering, a switch-off, a hook error, a zone change,
 /// a cutscene, a knock-out or a refusal; talking to someone or a cast holds it (a minute at most for talking). While a
 /// link is taken, its talk, its loading screen and its scene are part of it and stop nothing (the link is bounded on its
@@ -265,7 +265,8 @@ public sealed class TripDriver
             return DriverOrder.Off with { Rejected = order.Rejected, ObservedCrossingFailure = order.ObservedCrossingFailure };
         }
         var plan = order.Replan ? t.Request with { From = s.Position, Mounted = s.Mounted, Flying = s.Flying, Diving = s.Diving } : null;
-        hooks |= order.Move;
+        // Watch for manual input even while the first flight turn holds the mount in place.
+        hooks |= order.Move || t.Phase == TripPhase.Cruise;
         return new DriverOrder(hooks, hooks && order.Move, order.Heading, order.Pitch, order.Press, plan, w.InjectedLastFrame && moved,
             order.Take, order.Rejected, order.ObservedCrossingFailure);
     }

@@ -46,6 +46,10 @@ public sealed class PathFollower
 
     public Vector3 Target => points[Next];
 
+    /// <summary>A straight climb or dive from here passes within reach of the current corner.</summary>
+    public bool CanPassVertically(Vector3 at)
+        => flying && Vector2.DistanceSquared(new(at.X, at.Z), new(Target.X, Target.Z)) <= reach * reach;
+
     public Vector3 End => points[^1];
 
     public IReadOnlyList<Vector3> Points => points;

@@ -52,6 +52,27 @@ public class NavMoveDriverTests
 
     private static TripPlan Walk(Vector3 a, Vector3 b) => new(new[] { new TripLeg(LegKind.Walk, new[] { a, b }) }, false, "", null);
 
+    [Fact]
+    public void APlayerCanTakeOverWhileTheFirstFlightHeadingIsLiningUp()
+    {
+        var driver = new TripDriver(seed: 1);
+        var goal = new Vector3(0, 0, -20);
+        var request = Request(Vector3.Zero, goal) with { MayFly = true, Mounted = true, Flying = true };
+        driver.Go(request, Zone, 0);
+        driver.Planned(new TripPlan([new TripLeg(LegKind.Fly, [Vector3.Zero, goal])], false, "", null), 0);
+        var character = new TripSense(0, Vector3.Zero, 0, Mounted: true, Flying: true, Diving: false, Busy: false);
+        driver.Tick(new NavWorld(character, Zone));
+        var aligning = driver.Tick(new NavWorld(character with { Time = Frame }, Zone));
+        Assert.False(aligning.Move);
+        Assert.True(aligning.Hooks);
+        Assert.False(aligning.ResetIdle);
+
+        var stop = driver.Tick(new NavWorld(character with { Time = 2 * Frame }, Zone, Input: InputSeen.Player));
+        Assert.False(stop.Hooks);
+        Assert.False(driver.Busy);
+        Assert.True(driver.Failure?.ByPlayer);
+    }
+
     private static TripDriver Walking(World w, Vector3 to, LearnedStuck? store = null)
     {
         var d = new TripDriver(seed: 1, learning: store == null ? null : new TripLearning(store, () => 100));
