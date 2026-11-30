@@ -24,8 +24,8 @@ public class NavZoneArchiveTests
 
     private static ZoneArchive TwoTiles()
     {
-        var a = MapPacking.Pack(Tile(0, 0), out _)!;
-        var b = MapPacking.Pack(Tile(1, 0), out _)!;
+        var a = MapPacking.Pack(Tile(0, 0), Small, out _)!;
+        var b = MapPacking.Pack(Tile(1, 0), Small, out _)!;
         return new ZoneArchive(129, new[] { a, b }, null);
     }
 
@@ -33,7 +33,7 @@ public class NavZoneArchiveTests
     public void TilesComeBackAsTheyWereSaved()
     {
         var built = Tile(0, 0);
-        var archive = ZoneArchive.FromBytes(new ZoneArchive(129, new[] { MapPacking.Pack(built, out _)! }, null).ToBytes());
+        var archive = ZoneArchive.FromBytes(new ZoneArchive(129, new[] { MapPacking.Pack(built, Small, out _)! }, null).ToBytes());
         Assert.Equal(129u, archive.Territory);
         var saved = Assert.Single(archive.Tiles).Value;
         Assert.Equal(built.Fingerprint, saved.Fingerprint);
@@ -49,7 +49,7 @@ public class NavZoneArchiveTests
     {
         var tile = ProblemTile();
         Assert.NotNull(tile.Problem);
-        Assert.Null(MapPacking.Pack(tile, out var why));
+        Assert.Null(MapPacking.Pack(tile, Small, out var why));
         Assert.Contains("problem", why);
     }
 
@@ -57,7 +57,7 @@ public class NavZoneArchiveTests
     public void OneBadTileDoesNotEndABatch()
     {
         var tiles = new[] { Tile(0, 0), ProblemTile(), Tile(1, 0) };
-        var packed = MapPacking.PackAll(tiles, out var skipped);
+        var packed = MapPacking.PackAll(tiles, Small, out var skipped);
         Assert.Equal(new[] { new TileCoord(0, 0), new TileCoord(1, 0) }, packed.Select(p => p.Coord));
         Assert.Equal(1, skipped);
     }
@@ -101,7 +101,7 @@ public class NavZoneArchiveTests
     public void ATileWhoseInsidesDisagreeWithItsEntryIsNotUsed()
     {
         // An entry that names another tile than the one packed in it (a hand-edited or mixed-up file).
-        var real = MapPacking.Pack(Tile(0, 0), out _)!;
+        var real = MapPacking.Pack(Tile(0, 0), Small, out _)!;
         var wrong = real with { Coord = new TileCoord(5, 5) };
         Assert.Throws<InvalidDataException>(() => MapPacking.Unpack(wrong, Small));
         var otherPrint = real with { Fingerprint = real.Fingerprint + 1 };

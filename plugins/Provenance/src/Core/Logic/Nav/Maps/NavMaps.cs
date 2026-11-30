@@ -14,22 +14,27 @@ namespace Provenance.Core.Logic.Nav.Maps;
 /// Provenance's own maps of the zone the character is in: the game side tells it when a zone is entered (with what
 /// it places, read from memory) and left, and where the character is; it builds and saves the zone's map in the
 /// background (<see cref="MapSession"/>) and answers the questions of <see cref="INavMaps"/>. Entering, leaving and
-/// the settings are for the framework thread; the questions may come from any thread.
+/// the settings are for the framework thread and never wait long; the questions may come from any thread.
 /// </summary>
 public sealed class NavMaps : INavMaps, IDisposable
 {
     /// <summary>No path question waits longer than this for its tiles, whatever it asks for.</summary>
     public static readonly TimeSpan LongestWait = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan Poll = TimeSpan.FromMilliseconds(100);
+    /// <summary>Unloading waits at most this long for the map threads to end.</summary>
+    private static readonly TimeSpan UnloadWait = TimeSpan.FromSeconds(1);
 
     private readonly MapEnvironment env;
     private readonly object gate = new();
+    /// <summary>Visits being stopped, until they have saved: then they are let go (their maps with them).</summary>
     private readonly List<MapSession> stopping = new();
     private volatile MapSession? session;
     private volatile bool enabled;
     private volatile MapPath? lastPath;
     private ZoneLayout? layout;
     private Vector3 at;
+    private int clearing;
+    private bool disposed;
 
     public NavMaps(MapEnvironment env) => this.env = env;
 
@@ -41,7 +46,7 @@ public sealed class NavMaps : INavMaps, IDisposable
         {
             lock (gate)
             {
-                if (enabled == value) return;
+                if (enabled == value || disposed) return;
                 enabled = value;
                 StopCurrent(save: true);
                 if (value && layout != null) StartLocked();
@@ -80,6 +85,12 @@ public sealed class NavMaps : INavMaps, IDisposable
 
     public MapPath? LastPath => lastPath;
 
+    /// <summary>Visits still stopping (for tests and the bug report).</summary>
+    internal int Stopping
+    {
+        get { lock (gate) return stopping.Count; }
+    }
+
     /// <summary>The character is in a zone that has loaded: its map is built (or taken from the saved one) from here.</summary>
     public void Enter(ZoneLayout zone, Vector3 position)
     {
@@ -88,7 +99,7 @@ public sealed class NavMaps : INavMaps, IDisposable
             StopCurrent(save: true);
             layout = zone;
             at = position;
-            if (enabled) StartLocked();
+            if (enabled && !disposed) StartLocked();
         }
     }
 
@@ -110,40 +121,39 @@ public sealed class NavMaps : INavMaps, IDisposable
     }
 
     /// <summary>
-    /// Deletes every saved map, then builds the current zone again from nothing. In the background: the zone's build
-    /// is stopped without saving, and the files go once it has stopped (between tiles; at most a few seconds), so it
-    /// can't write its map back afterwards. Doesn't block the caller.
+    /// Deletes every saved map, then builds the current zone again from nothing. In the background: every visit is
+    /// stopped without saving, and the files go once they have all ended (between tiles; at most a few seconds), so none
+    /// can write its map back afterwards. Doesn't block the caller.
     /// </summary>
     public Task ClearSaved()
     {
-        MapSession? old;
+        List<MapSession> ending;
         lock (gate)
         {
-            old = session;
             StopCurrent(save: false);
+            ending = new List<MapSession>(stopping);
+            foreach (var s in ending) s.Stop(save: false);
             clearing++;
         }
         return Task.Run(() =>
         {
-            old?.Settled.WaitOne(TimeSpan.FromSeconds(5));
             try
             {
+                foreach (var s in ending) s.Settled.WaitOne(TimeSpan.FromSeconds(5));
                 env.Store?.Clear();
                 env.Log("saved maps cleared");
             }
-            catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException)
+            catch (Exception e)
             {
-                env.Log("clearing the saved maps failed: " + e.Message);
+                env.Log("clearing the saved maps failed: " + e.GetType().Name);
             }
             lock (gate)
             {
                 clearing--;
-                if (enabled && layout != null && session == null) StartLocked();
+                if (enabled && !disposed && layout != null && session == null) StartLocked();
             }
         });
     }
-
-    private int clearing;
 
     /// <summary>Saved maps are being cleared right now.</summary>
     public bool Clearing
@@ -151,14 +161,14 @@ public sealed class NavMaps : INavMaps, IDisposable
         get { lock (gate) return clearing > 0; }
     }
 
-    /// <summary>How many zones are saved and how many bytes they take (reads the folder: not every frame).</summary>
+    /// <summary>How many zones are saved and how many bytes they take, as last known (never touches the disk while it saves).</summary>
     public (int Zones, long Bytes) SavedSize()
     {
         try { return env.Store?.Size() ?? (0, 0); }
-        catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException) { return (0, 0); }
+        catch (Exception) { return (0, 0); }
     }
 
-    /// <summary>Waits until every build (the current one and those being stopped) has finished and saved; false on timeout.</summary>
+    /// <summary>Waits until every visit (the current one and those being stopped) has finished and saved; false on timeout.</summary>
     public bool WaitSettled(TimeSpan timeout)
     {
         var clock = Stopwatch.StartNew();
@@ -173,15 +183,35 @@ public sealed class NavMaps : INavMaps, IDisposable
             var left = timeout - clock.Elapsed;
             if (left < TimeSpan.Zero || !s.Settled.WaitOne(left)) return false;
         }
-        lock (gate) stopping.RemoveAll(s => s.Settled.WaitOne(0));
         return true;
+    }
+
+    /// <summary>One line on the maps for the bug report: the zone, its state and counts, the threads and the saved maps.</summary>
+    public string Report(bool on, MapBuildSpeed speed, bool shown)
+    {
+        var p = Progress;
+        var c = Counts;
+        var (zones, bytes) = SavedSize();
+        var plan = Plan;
+        return $"Own navigation: {(on ? "on" : "off")}, building {speed} ({plan.Workers} threads, {plan.Priority}{(plan.EfficiencyCoresOnly ? ", efficiency cores" : "")}), "
+               + $"show path and map {(shown ? "on" : "off")}; map of zone {Territory}: {p.Words} ({p.TilesDone}/{p.TilesTotal} tiles, {c.Built} built, "
+               + $"{c.Loaded} saved, {c.Problems} problems, {c.Failed} failed, flight {p.Flight}{(c.FlightLoaded ? " saved" : "")}); "
+               + $"{Stopping} visit(s) still stopping; saved maps {zones} zones, {bytes / 1024} KB";
     }
 
     private void StartLocked()
     {
-        var s = new MapSession(layout!, env, at);
+        // The zone's previous visit, if it is still saving: the new one reads its map after it.
+        var previous = stopping.LastOrDefault(s => s.Layout.Territory == layout!.Territory);
+        var s = new MapSession(layout!, env, at, previous, Settled);
         session = s;
         s.Start();
+    }
+
+    /// <summary>A visit has ended and saved: it is let go, unless it is still the current one (a finished zone keeps its map).</summary>
+    private void Settled(MapSession ended)
+    {
+        lock (gate) stopping.Remove(ended);
     }
 
     private void StopCurrent(bool save)
@@ -190,20 +220,30 @@ public sealed class NavMaps : INavMaps, IDisposable
         session = null;
         if (s == null) return;
         s.Stop(save);
-        stopping.RemoveAll(o => o.Settled.WaitOne(0));
-        stopping.Add(s);
+        if (!s.IsSettled) stopping.Add(s);
     }
 
-    /// <summary>Stops building and waits a few seconds for the last save.</summary>
+    /// <summary>
+    /// Provenance is unloading: nothing is saved from now on (what was saved last stays; at most a minute of building
+    /// is lost), every visit is stopped, and their threads are given a second to end.
+    /// </summary>
     public void Dispose()
     {
-        lock (gate) StopCurrent(save: true);
-        if (!WaitSettled(TimeSpan.FromSeconds(5))) env.Log("a map build was still finishing when Provenance unloaded");
+        List<MapSession> all;
+        lock (gate)
+        {
+            disposed = true;
+            env.Store?.Close();
+            StopCurrent(save: false);
+            all = new List<MapSession>(stopping);
+        }
+        foreach (var s in all) s.Stop(save: false);
+        if (!WaitSettled(UnloadWait)) env.Log("a map thread was still ending when Provenance unloaded");
     }
 
     // ---- Questions ----
 
-    /// <summary>The session to answer from, or why there is none.</summary>
+    /// <summary>The visit to answer from, or why there is none.</summary>
     private NavStatus? Unanswerable(out MapSession? s)
     {
         s = session;
@@ -212,11 +252,11 @@ public sealed class NavMaps : INavMaps, IDisposable
         return s.Phase is MapPhase.NotMapped or MapPhase.Failed ? NavStatus.NotMapped : null;
     }
 
-    /// <summary>Ready when every tile under the box is built; otherwise those tiles go first.</summary>
-    private static bool Built(MapSession s, float minX, float minZ, float maxX, float maxZ)
+    /// <summary>Ready when every tile under the area is built; otherwise those tiles go first.</summary>
+    private static bool Built(MapSession s, Area area)
     {
         var missing = new List<TileCoord>();
-        if (s.Covered(minX, minZ, maxX, maxZ, missing)) return true;
+        if (s.Covered(area, missing)) return true;
         s.Want(missing);
         return false;
     }
@@ -224,68 +264,83 @@ public sealed class NavMaps : INavMaps, IDisposable
     public NavAnswer<Vector3?> Nearest(Vector3 point, float halfXz, float halfY, bool walkOnly = false)
     {
         if (Unanswerable(out var s) is { } why) return new(why, null);
-        if (!Built(s!, point.X - halfXz, point.Z - halfXz, point.X + halfXz, point.Z + halfXz)) return new(NavStatus.NotReady, null);
+        if (!Built(s!, Area.Round(point, halfXz))) return new(NavStatus.NotReady, null);
         return new(NavStatus.Ready, s!.Ground.Nearest(point, halfXz, halfY, walkOnly));
     }
 
     public NavAnswer<float?> HeightAt(float x, float z, float nearY, float within = 4f, bool walkOnly = false)
     {
         if (Unanswerable(out var s) is { } why) return new(why, null);
-        if (!Built(s!, x, z, x, z)) return new(NavStatus.NotReady, null);
+        if (!Built(s!, new Area(x, z, x, z))) return new(NavStatus.NotReady, null);
         return new(NavStatus.Ready, s!.Ground.HeightAt(x, z, nearY, within, walkOnly));
     }
 
     public NavAnswer<bool> Walkable(Vector3 a, Vector3 b)
     {
         if (Unanswerable(out var s) is { } why) return new(why, false);
-        if (!Built(s!, MathF.Min(a.X, b.X) - 1, MathF.Min(a.Z, b.Z) - 1, MathF.Max(a.X, b.X) + 1, MathF.Max(a.Z, b.Z) + 1)) return new(NavStatus.NotReady, false);
+        if (!Built(s!, Area.Spanning(a, b, 1))) return new(NavStatus.NotReady, false);
         return new(NavStatus.Ready, s!.Ground.Walkable(a, b));
     }
 
     public Task<NavAnswer<GroundPath?>> FindPath(Vector3 from, Vector3 to, TimeSpan wait, CancellationToken cancel = default)
-        => Guarded(() => SearchGround(from, to, wait, cancel), "a ground path");
+    {
+        GroundPath? last = null;
+        return Ask<GroundPath>("a ground path", wait, cancel, s =>
+        {
+            if (s.Phase is not (MapPhase.Building or MapPhase.Ready)) return null;
+            var path = s.Ground.FindPath(from, to);
+            if (path.End != PathEnd.NeedsTiles) return Answer(path);
+            var waiting = path.Needed.Where(s.Pending).ToList();
+            // Tiles outside the zone are never built: the search has gone as far as it can.
+            if (waiting.Count == 0) return Answer(Settle(s, path, from));
+            s.Want(waiting);
+            last = path;
+            return null;
+        }, () => last);
+    }
 
     public Task<NavAnswer<AirPath?>> FlyPath(Vector3 from, Vector3 to, AirMode mode, TimeSpan wait, CancellationToken cancel = default)
-        => Guarded(() => SearchAir(from, to, mode, wait, cancel), "a flight path");
+        => Ask<AirPath>("a flight path", wait, cancel, s =>
+        {
+            if (!s.Layout.Flight) return new NavAnswer<AirPath?>(NavStatus.NoFlightHere, null);
+            if (s.Progress.Flight == FlightState.Failed) return new NavAnswer<AirPath?>(NavStatus.NoFlightMap, null);
+            if (s.Air is not { } map) return null;
+            var path = map.Find(from, to, mode);
+            if (path.Points.Count > 0) lastPath = new MapPath(path.Points.Select(p => p.Position).ToList(), true, DateTime.UtcNow);
+            return new NavAnswer<AirPath?>(NavStatus.Ready, path);
+        }, () => null);
 
-    /// <summary>Runs a search on the thread pool; whatever goes wrong in it is logged and answered "not ready", never thrown at the asker.</summary>
-    private Task<NavAnswer<T?>> Guarded<T>(Func<Task<NavAnswer<T?>>> search, string what) where T : class
+    /// <summary>
+    /// Asks <paramref name="step"/> again every <see cref="Poll"/> on the thread pool until it answers, the wait (at most
+    /// <see cref="LongestWait"/>) runs out or the asker gives up (then "not ready", with <paramref name="sofar"/>).
+    /// Whatever goes wrong is logged and answered "not ready", never thrown at the asker.
+    /// </summary>
+    private Task<NavAnswer<T?>> Ask<T>(string what, TimeSpan wait, CancellationToken cancel, Func<MapSession, NavAnswer<T?>?> step, Func<T?> sofar) where T : class
         => Task.Run(async () =>
         {
             try
             {
-                return await search().ConfigureAwait(false);
+                var clock = Stopwatch.StartNew();
+                var bound = wait < TimeSpan.Zero ? TimeSpan.Zero : wait > LongestWait ? LongestWait : wait;
+                while (true)
+                {
+                    var why = Unanswerable(out var s);
+                    if (why is { } no && no != NavStatus.NotReady) return new NavAnswer<T?>(no, null);
+                    if (s != null && step(s) is { } answer) return answer;
+                    if (clock.Elapsed >= bound || cancel.IsCancellationRequested) return new NavAnswer<T?>(NavStatus.NotReady, sofar());
+                    await Task.Delay(Poll, cancel).ConfigureAwait(false);
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                return new NavAnswer<T?>(NavStatus.NotReady, sofar());
             }
             catch (Exception e)
             {
-                env.Log($"{what} search failed: {e.GetType().Name}: {e.Message}");
+                env.Log($"{what} search failed: {e.GetType().Name}");
                 return new NavAnswer<T?>(NavStatus.NotReady, null);
             }
         });
-
-    private async Task<NavAnswer<GroundPath?>> SearchGround(Vector3 from, Vector3 to, TimeSpan wait, CancellationToken cancel)
-    {
-        var deadline = Stopwatch.StartNew();
-        var bound = wait < TimeSpan.Zero ? TimeSpan.Zero : wait > LongestWait ? LongestWait : wait;
-        GroundPath? last = null;
-        while (true)
-        {
-            if (Unanswerable(out var s) is { } why && why != NavStatus.NotReady) return new NavAnswer<GroundPath?>(why, null);
-            if (s != null && s.Phase is MapPhase.Building or MapPhase.Ready)
-            {
-                var path = s.Ground.FindPath(from, to);
-                if (path.End != PathEnd.NeedsTiles) return Answer(path);
-                var waiting = path.Needed.Where(s.Pending).ToList();
-                // Tiles outside the zone are never built: the search has gone as far as it can.
-                if (waiting.Count == 0) return Answer(Settle(s, path, from));
-                s.Want(waiting);
-                last = path;
-            }
-            if (deadline.Elapsed >= bound || cancel.IsCancellationRequested) return new NavAnswer<GroundPath?>(NavStatus.NotReady, last);
-            try { await Task.Delay(Poll, cancel).ConfigureAwait(false); }
-            catch (OperationCanceledException) { return new NavAnswer<GroundPath?>(NavStatus.NotReady, last); }
-        }
-    }
 
     private NavAnswer<GroundPath?> Answer(GroundPath path)
     {
@@ -298,29 +353,5 @@ public sealed class NavMaps : INavMaps, IDisposable
     {
         if (path.Corners.Count > 0) return new GroundPath(PathEnd.Unreachable, path.Corners, null, path.Polygons, 0, path.Links);
         return new GroundPath(s.Ground.Nearest(from, 3f, 5f) == null ? PathEnd.StartOffMesh : PathEnd.GoalOffMesh);
-    }
-
-    private async Task<NavAnswer<AirPath?>> SearchAir(Vector3 from, Vector3 to, AirMode mode, TimeSpan wait, CancellationToken cancel)
-    {
-        var deadline = Stopwatch.StartNew();
-        var bound = wait < TimeSpan.Zero ? TimeSpan.Zero : wait > LongestWait ? LongestWait : wait;
-        while (true)
-        {
-            if (Unanswerable(out var s) is { } why && why != NavStatus.NotReady) return new NavAnswer<AirPath?>(why, null);
-            if (s != null)
-            {
-                if (!s.Layout.Flight || s.Progress.Flight is FlightState.NotHere) return new NavAnswer<AirPath?>(NavStatus.NoFlightHere, null);
-                if (s.Progress.Flight == FlightState.Failed) return new NavAnswer<AirPath?>(NavStatus.NotMapped, null);
-                if (s.Air is { } map)
-                {
-                    var path = map.Find(from, to, mode);
-                    if (path.Points.Count > 0) lastPath = new MapPath(path.Points.Select(p => p.Position).ToList(), true, DateTime.UtcNow);
-                    return new NavAnswer<AirPath?>(NavStatus.Ready, path);
-                }
-            }
-            if (deadline.Elapsed >= bound || cancel.IsCancellationRequested) return new NavAnswer<AirPath?>(NavStatus.NotReady, null);
-            try { await Task.Delay(Poll, cancel).ConfigureAwait(false); }
-            catch (OperationCanceledException) { return new NavAnswer<AirPath?>(NavStatus.NotReady, null); }
-        }
     }
 }

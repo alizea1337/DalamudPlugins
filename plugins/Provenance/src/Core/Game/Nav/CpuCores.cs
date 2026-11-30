@@ -39,16 +39,19 @@ internal static class CpuCores
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool SetThreadSelectedCpuSets(IntPtr thread, uint[]? cpuSetIds, uint cpuSetIdCount);
 
-    private static readonly Lazy<(int Logical, uint[] Efficiency)> Info = new(Read);
+    private static readonly Lazy<(int Logical, int Physical, int EfficiencyCores, uint[] Efficiency)> Info = new(Read);
 
-    /// <summary>How many logical cores the PC has.</summary>
+    /// <summary>How many threads the PC's processor runs at once (logical cores).</summary>
     public static int Logical => Info.Value.Logical;
 
-    /// <summary>How many of them are efficiency cores (0 when the processor has none or Windows doesn't say).</summary>
-    public static int Efficiency => Info.Value.Efficiency.Length;
+    /// <summary>How many cores it has (two threads of one core count once); the thread count when Windows doesn't say.</summary>
+    public static int Physical => Info.Value.Physical;
+
+    /// <summary>How many of the cores are efficiency cores (0 when the processor has none or Windows doesn't say).</summary>
+    public static int Efficiency => Info.Value.EfficiencyCores;
 
     /// <summary>The plan for a speed on this PC.</summary>
-    public static WorkerPlan Plan(MapBuildSpeed speed) => WorkerPlan.For(speed, Logical, Efficiency);
+    public static WorkerPlan Plan(MapBuildSpeed speed) => WorkerPlan.For(speed, Logical, Physical, Efficiency);
 
     /// <summary>On a builder's own thread: keeps it on the efficiency cores when the plan says so, else lets it run anywhere.</summary>
     public static void Apply(WorkerPlan plan)
@@ -64,38 +67,45 @@ internal static class CpuCores
         }
     }
 
-    private static (int, uint[]) Read()
+    private static (int, int, int, uint[]) Read()
     {
         var logical = Math.Max(1, Environment.ProcessorCount);
         try
         {
             GetSystemCpuSetInformation(IntPtr.Zero, 0, out var length, IntPtr.Zero, 0);
-            if (length == 0) return (logical, Array.Empty<uint>());
+            if (length == 0) return (logical, logical, 0, Array.Empty<uint>());
             var buffer = Marshal.AllocHGlobal((int)length);
             try
             {
-                if (!GetSystemCpuSetInformation(buffer, length, out length, IntPtr.Zero, 0)) return (logical, Array.Empty<uint>());
-                var sets = new List<(uint Id, byte Class)>();
+                if (!GetSystemCpuSetInformation(buffer, length, out length, IntPtr.Zero, 0)) return (logical, logical, 0, Array.Empty<uint>());
+                var sets = new List<(uint Id, byte Class, int Core)>();
                 for (var at = 0; at + 24 <= length;)
                 {
                     var set = Marshal.PtrToStructure<CpuSet>(buffer + at);
                     if (set.Size == 0) break;
-                    if (set.Type == 0) sets.Add((set.Id, set.EfficiencyClass));
+                    if (set.Type == 0) sets.Add((set.Id, set.EfficiencyClass, set.Group << 8 | set.CoreIndex));
                     at += (int)set.Size;
                 }
-                if (sets.Count == 0) return (logical, Array.Empty<uint>());
+                if (sets.Count == 0) return (logical, logical, 0, Array.Empty<uint>());
                 byte low = 255, high = 0;
-                foreach (var (_, c) in sets)
+                foreach (var (_, c, _) in sets)
                 {
                     low = Math.Min(low, c);
                     high = Math.Max(high, c);
                 }
+                var physical = new HashSet<int>();
+                foreach (var (_, _, core) in sets) physical.Add(core);
                 // One class for every core: not a hybrid processor.
-                if (low == high) return (logical, Array.Empty<uint>());
+                if (low == high) return (logical, physical.Count, 0, Array.Empty<uint>());
                 var efficiency = new List<uint>();
-                foreach (var (id, c) in sets)
-                    if (c == low) efficiency.Add(id);
-                return (logical, efficiency.ToArray());
+                var efficiencyCores = new HashSet<int>();
+                foreach (var (id, c, core) in sets)
+                    if (c == low)
+                    {
+                        efficiency.Add(id);
+                        efficiencyCores.Add(core);
+                    }
+                return (logical, physical.Count, efficiencyCores.Count, efficiency.ToArray());
             }
             finally
             {
@@ -104,7 +114,7 @@ internal static class CpuCores
         }
         catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException or ArgumentException)
         {
-            return (logical, Array.Empty<uint>());
+            return (logical, logical, 0, Array.Empty<uint>());
         }
     }
 }

@@ -74,14 +74,7 @@ internal static class BugReport
             }
             else Line("Not logged in, or changing areas.");
             var nav = core.Config.Navigation;
-            var maps = core.Navigation.Maps;
-            var counts = maps.Counts;
-            var (zones, bytes) = maps.SavedSize();
-            Line($"Own navigation: {(nav.UseOwn ? "on" : "off")}, building {nav.BuildSpeed} ({maps.Plan.Workers} threads, {maps.Plan.Priority}"
-                 + $"{(maps.Plan.EfficiencyCoresOnly ? ", efficiency cores" : "")}), show path and map {(nav.ShowPathAndMap ? "on" : "off")}; "
-                 + $"map of zone {maps.Territory}: {maps.Progress.Words} ({maps.Progress.TilesDone}/{maps.Progress.TilesTotal} tiles, {counts.Built} built, "
-                 + $"{counts.Loaded} saved, {counts.Problems} problems, {counts.Failed} failed, flight {maps.Progress.Flight}{(counts.FlightLoaded ? " saved" : "")}); "
-                 + $"saved maps {zones} zones, {bytes / 1024} KB");
+            Line(core.Maps.Report(nav.UseOwn, nav.BuildSpeed, nav.ShowPathAndMap));
             var flags = new[]
             {
                 ConditionFlag.Mounted, ConditionFlag.InFlight, ConditionFlag.Gathering, ConditionFlag.ExecutingGatheringAction, ConditionFlag.Fishing,

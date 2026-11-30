@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Game.ClientState.Conditions;
@@ -34,6 +35,9 @@ internal sealed unsafe class MapOverlay
     private readonly NavMaps maps;
     private readonly Dictionary<TileCoord, (GroundTile Tile, List<Polygon> Polygons)> cache = new();
     private readonly List<Vector2> clipped = new(16);
+    private readonly List<(float Distance, Polygon Polygon)> candidates = new();
+    private readonly List<Polygon> chosen = new();
+    private Vector3 chosenAt = new(float.MaxValue);
     private uint territory;
 
     public MapOverlay(Configuration config, NavMaps maps)
@@ -51,6 +55,8 @@ internal sealed unsafe class MapOverlay
         if (maps.Territory != territory)
         {
             cache.Clear();
+            chosen.Clear();
+            chosenAt = new Vector3(float.MaxValue);
             territory = maps.Territory;
         }
 
@@ -67,28 +73,13 @@ internal sealed unsafe class MapOverlay
         var waterFill = Palette.U32(Palette.WithAlpha(Palette.Hex(0x7FB5FF), 0.12f));
         var waterLine = Palette.U32(Palette.WithAlpha(Palette.Hex(0x7FB5FF), 0.5f));
 
-        var here = me.Position;
-        var settings = ground.Settings;
-        var centre = settings.TileOf(here);
-        var reachTiles = (int)MathF.Ceiling(Reach / settings.TileSize);
-        var drawn = 0;
-        for (var z = centre.Z - reachTiles; z <= centre.Z + reachTiles; z++)
-            for (var x = centre.X - reachTiles; x <= centre.X + reachTiles; x++)
-            {
-                var coord = new TileCoord(x, z);
-                if (Polygons(ground, coord) is not { } polygons) continue;
-                foreach (var polygon in polygons)
-                {
-                    if (drawn >= MostPolygons) break;
-                    var d = polygon.Centre - here;
-                    if (d.X * d.X + d.Z * d.Z > Reach * Reach) continue;
-                    var water = (polygon.Flags & GroundFlags.Swim) != 0;
-                    if (Project(polygon.Corners, view, screen, origin, closed: true) < 3) continue;
-                    for (var i = 1; i + 1 < clipped.Count; i++) draw.AddTriangleFilled(clipped[0], clipped[i], clipped[i + 1], water ? waterFill : walkFill);
-                    for (var i = 0; i < clipped.Count; i++) draw.AddLine(clipped[i], clipped[(i + 1) % clipped.Count], water ? waterLine : walkLine, 1f);
-                    drawn++;
-                }
-            }
+        foreach (var polygon in Chosen(ground, me.Position))
+        {
+            var water = (polygon.Flags & GroundFlags.Swim) != 0;
+            if (Project(polygon.Corners, view, screen, origin, closed: true) < 3) continue;
+            for (var i = 1; i + 1 < clipped.Count; i++) draw.AddTriangleFilled(clipped[0], clipped[i], clipped[i + 1], water ? waterFill : walkFill);
+            for (var i = 0; i < clipped.Count; i++) draw.AddLine(clipped[i], clipped[(i + 1) % clipped.Count], water ? waterLine : walkLine, 1f);
+        }
 
         if (maps.LastPath is { } path && DateTime.UtcNow - path.At < PathShown && path.Points.Count > 1)
         {
@@ -112,16 +103,44 @@ internal sealed unsafe class MapOverlay
         }
     }
 
-    /// <summary>A tile's polygons, copied once per built tile; null where the tile isn't built or holds nothing.</summary>
-    private List<Polygon>? Polygons(GroundMap ground, TileCoord coord)
+    /// <summary>
+    /// The polygons to draw: those within <see cref="Reach"/> of the character, nearest first, at most
+    /// <see cref="MostPolygons"/>. Chosen again only when the character has moved a yalm or a tile round it changed;
+    /// tiles out of reach leave the cache.
+    /// </summary>
+    private List<Polygon> Chosen(GroundMap ground, Vector3 here)
+    {
+        var settings = ground.Settings;
+        var centre = settings.TileOf(here);
+        var reachTiles = (int)MathF.Ceiling(Reach / settings.TileSize);
+        var changed = Vector3.DistanceSquared(here, chosenAt) > 1f;
+        for (var z = centre.Z - reachTiles; z <= centre.Z + reachTiles; z++)
+            for (var x = centre.X - reachTiles; x <= centre.X + reachTiles; x++)
+                changed |= Refresh(ground, new TileCoord(x, z));
+        if (!changed) return chosen;
+        foreach (var far in cache.Keys.Where(k => Math.Abs(k.X - centre.X) > reachTiles || Math.Abs(k.Z - centre.Z) > reachTiles).ToList()) cache.Remove(far);
+
+        chosenAt = here;
+        candidates.Clear();
+        foreach (var (_, polygons) in cache.Values)
+            foreach (var polygon in polygons)
+            {
+                var d = polygon.Centre - here;
+                var flat = d.X * d.X + d.Z * d.Z;
+                if (flat <= Reach * Reach) candidates.Add((flat, polygon));
+            }
+        candidates.Sort((a, b) => a.Distance.CompareTo(b.Distance));
+        chosen.Clear();
+        for (var i = 0; i < candidates.Count && i < MostPolygons; i++) chosen.Add(candidates[i].Polygon);
+        return chosen;
+    }
+
+    /// <summary>Copies a tile's polygons once per built tile; true when what the cache holds for it changed.</summary>
+    private bool Refresh(GroundMap ground, TileCoord coord)
     {
         var tile = ground.Tile(coord);
-        if (tile == null || tile.IsEmpty)
-        {
-            cache.Remove(coord);
-            return null;
-        }
-        if (cache.TryGetValue(coord, out var known) && ReferenceEquals(known.Tile, tile)) return known.Polygons;
+        if (tile == null || tile.IsEmpty) return cache.Remove(coord);
+        if (cache.TryGetValue(coord, out var known) && ReferenceEquals(known.Tile, tile)) return false;
         var list = new List<Polygon>(tile.PolygonCount);
         tile.Polygons((corners, flags) =>
         {
@@ -131,7 +150,7 @@ internal sealed unsafe class MapOverlay
             list.Add(new Polygon(copy, flags, sum / copy.Length));
         });
         cache[coord] = (tile, list);
-        return list;
+        return true;
     }
 
     /// <summary>

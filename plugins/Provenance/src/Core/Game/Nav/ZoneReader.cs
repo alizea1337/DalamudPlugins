@@ -34,15 +34,14 @@ internal static unsafe class ZoneReader
     /// <summary>No more than this many colliders are taken from one zone (a damaged list can't make the read endless).</summary>
     private const int MaxPieces = 400_000;
     private const int MaxLive = 20_000;
-    private const int MaxNodes = 8_192;
-    private const int MaxLiveTriangles = 200_000;
 
     /// <summary>
     /// A number for the zone as the game has it laid out right now (zone, content, layer filter, festivals and their
-    /// phases), or null while it is loading or changing: when it changes, the zone is read again. Cheap: a few reads,
-    /// no allocation.
+    /// phases) and the zone itself as the layout names it, or null while it is loading or changing: when the number
+    /// changes, the zone is read again. Cheap: a few reads, no allocation. The zone comes from the layout, not from the
+    /// client's idea of where it is, so a zone's tiles are always filed under the zone they were read from.
     /// </summary>
-    public static ulong? LayoutKey()
+    public static (ulong Key, uint Territory)? LayoutKey()
     {
         var world = LayoutWorld.Instance();
         if (world == null) return null;
@@ -63,6 +62,43 @@ internal static unsafe class ZoneReader
         Mix(layout->CfcId);
         Mix(layout->LayerFilterKey);
         foreach (var festival in layout->ActiveFestivals) Mix((ulong)festival.Id << 16 | festival.Phase);
+        return (hash, layout->TerritoryTypeId);
+    }
+
+    /// <summary>
+    /// A number for which of the zone's colliders are on right now: every layer, and every visible part and invisible
+    /// collider with its on/off bit. Quest steps, Cosmic Exploration's stages and festivals switch layers and
+    /// instances on and off within a zone; when this changes, the zone is read again and the tiles whose fingerprint
+    /// changed are built again. Reads tens of thousands of instances: a few times a minute, not every frame. Null
+    /// while the layout isn't loaded.
+    /// </summary>
+    public static ulong? ActiveHash()
+    {
+        var world = LayoutWorld.Instance();
+        if (world == null || world->ActiveLayout == null || world->ActiveLayout->InitState != 7) return null;
+        var layout = world->ActiveLayout;
+        var hash = 14695981039346656037UL;
+        void Mix(ulong value)
+        {
+            for (var shift = 0; shift < 64; shift += 8)
+            {
+                hash ^= (byte)(value >> shift);
+                hash *= 1099511628211UL;
+            }
+        }
+        foreach (ref var entry in layout->Layers)
+        {
+            Mix(entry.Item1);
+            if (entry.Item2.Value is var layer && layer != null) Mix((ulong)layer->FestivalId << 16 | layer->FestivalSubId);
+        }
+        foreach (var type in new[] { InstanceType.BgPart, InstanceType.CollisionBox })
+        {
+            var key = type;
+            if (!layout->InstancesByType.TryGetValuePointer(in key, out var inner) || inner == null || inner->Value == null) continue;
+            Mix((ulong)inner->Value->LongCount);
+            foreach (ref var entry in *inner->Value)
+                if (entry.Item2.Value is var instance && instance != null) Mix(entry.Item1 << 1 | (instance->IsActive ? 1UL : 0));
+        }
         return hash;
     }
 
@@ -77,6 +113,11 @@ internal static unsafe class ZoneReader
         if (world == null || world->ActiveLayout == null || world->ActiveLayout->InitState != 7)
         {
             why = "the zone's layout isn't loaded";
+            return null;
+        }
+        if (world->ActiveLayout->TerritoryTypeId != territory)
+        {
+            why = "the layout is another zone's";
             return null;
         }
         var folders = new List<string>();
@@ -211,7 +252,7 @@ internal static unsafe class ZoneReader
             if (Surfaces.IsSwitched(material)) continue;
             var mask = Wide(box->MaterialMaskLow, box->MaterialMaskHigh);
             var t = box->Transform;
-            var kind = box->Type switch
+            PieceShape? shape = box->Type switch
             {
                 LayoutCollider.Box => PieceShape.Box,
                 LayoutCollider.Sphere => PieceShape.Sphere,
@@ -219,14 +260,15 @@ internal static unsafe class ZoneReader
                 LayoutCollider.Plane => PieceShape.Plane,
                 LayoutCollider.PlaneTwoSided => PieceShape.PlaneTwoSided,
                 LayoutCollider.Mesh => PieceShape.Mesh,
-                _ => (PieceShape)255,
+                _ => null,
             };
+            if (shape is not { } kind) continue;
             if (kind == PieceShape.Mesh)
             {
                 if (PathOf(layout, box->PcbPathCrc) is { } path)
                     pieces.Add(new LayoutPiece(PieceShape.Mesh, path, Compose(t), material, mask, ColliderOrigin.Invisible, Key(instance)));
             }
-            else if (kind != (PieceShape)255)
+            else
             {
                 var rounded = t with { Scale = LayoutShapes.Round(kind, t.Scale) };
                 pieces.Add(new LayoutPiece(kind, "", Compose(rounded), material, mask, ColliderOrigin.Invisible, Key(instance)));
@@ -245,63 +287,90 @@ internal static unsafe class ZoneReader
 
     // ---- The collision the game has loaded (a house's furniture) ----
 
+    // ClientStructs documents BGCollisionModule.UpdateTaskLock as a Windows SRWLOCK: the game holds it exclusively while
+    // its collision update changes the scene, and shared during its own raycasts (which Provenance already calls from
+    // the framework thread). The scene is only read holding it shared, tried without waiting.
     [DllImport("kernel32.dll")]
     private static extern byte TryAcquireSRWLockShared(nint* srwLock);
 
     [DllImport("kernel32.dll")]
     private static extern void ReleaseSRWLockShared(nint* srwLock);
 
-    /// <summary>Whether the game is still loading collision round the camera (then the loaded scene is incomplete).</summary>
-    public static bool CollisionLoading()
+    private static BGCollisionModule* Module()
     {
         var framework = FFXIVClientStructs.FFXIV.Client.System.Framework.Framework.Instance();
-        if (framework == null) return true;
-        var module = framework->BGCollisionModule;
-        if (module == null || module->SceneManager == null) return true;
-        if (module->LoadInProgressCounter > 0) return true;
-        foreach (var wrapper in module->SceneManager->Scenes)
-            if (wrapper->Scene != null && wrapper->Scene->NumLoading > 0) return true;
-        return false;
+        var module = framework == null ? null : framework->BGCollisionModule;
+        return module == null || module->ShuttingDown || module->SceneManager == null ? null : module;
     }
 
     /// <summary>
-    /// Adds to <paramref name="layout"/> the collision the game has loaded right now: every collider that is on for
-    /// ray tests (meshes copied triangle by triangle, simple shapes by their world matrix). The ground and layout
-    /// colliders come in twice that way, which changes nothing in the map; what the layout lacks (placed furniture)
-    /// comes in once. Null with the reason when the collision scene can't be read this frame (try again).
+    /// Whether the game is still loading collision round the camera, or its scene can't be looked at right now (then the
+    /// loaded scene is incomplete or changing: try again later).
+    /// </summary>
+    public static bool CollisionLoading()
+    {
+        var module = Module();
+        if (module == null || module->LoadInProgressCounter > 0) return true;
+        var gate = &module->UpdateTaskLock;
+        if (TryAcquireSRWLockShared(gate) == 0) return true;
+        try
+        {
+            foreach (var wrapper in module->SceneManager->Scenes)
+                if (wrapper->Scene != null && wrapper->Scene->NumLoading > 0) return true;
+            return false;
+        }
+        finally
+        {
+            ReleaseSRWLockShared(gate);
+        }
+    }
+
+    /// <summary>
+    /// Adds to <paramref name="layout"/> the collision the game has loaded right now: every collider that is on for ray
+    /// tests, a mesh by the collision file it was loaded from (read with the rest on the background thread) and a simple
+    /// shape by its world matrix. The ground and the layout's colliders come in twice that way, which changes nothing in
+    /// the map; what the layout lacks (placed furniture) comes in once. Only plain values are read (type, transform,
+    /// material, the file's name): no pointer is followed beyond the collider. Null with the reason when the scene can't
+    /// be read this frame (loading, being updated, or it changed while it was read): try again.
     /// </summary>
     public static ZoneLayout? WithLive(ZoneLayout layout, out string? why)
     {
         why = null;
-        var framework = FFXIVClientStructs.FFXIV.Client.System.Framework.Framework.Instance();
-        var module = framework == null ? null : framework->BGCollisionModule;
-        if (module == null || module->ShuttingDown || module->SceneManager == null)
+        var module = Module();
+        if (module == null)
         {
             why = "no collision scene";
             return null;
         }
-        // The game's own collision update holds this lock while it changes the scene; ray tests hold it shared.
+        if (module->LoadInProgressCounter > 0)
+        {
+            why = "the collision round you is still loading";
+            return null;
+        }
         var gate = &module->UpdateTaskLock;
         if (TryAcquireSRWLockShared(gate) == 0)
         {
             why = "the collision scene is being updated";
             return null;
         }
-        var meshes = new List<LiveMesh>();
-        var shapes = new List<LayoutPiece>(layout.Pieces);
+        var pieces = new List<LayoutPiece>(layout.Pieces);
         try
         {
+            var before = Count(module);
             var count = 0;
             foreach (var wrapper in module->SceneManager->Scenes)
             {
                 var scene = wrapper->Scene;
                 if (scene == null) continue;
+                if (scene->NumLoading > 0)
+                {
+                    why = "the collision round you is still loading";
+                    return null;
+                }
                 foreach (var collider in scene->Colliders)
                 {
                     if (++count > MaxLive) break;
                     if (collider->NumRefs == 0 || (collider->VisibilityFlags & 1) == 0) continue;
-                    Matrix4x4 world;
-                    collider->GetWorldTransform(&world);
                     var kind = collider->GetColliderType() switch
                     {
                         BgCollider.Mesh => PieceShape.Mesh,
@@ -310,15 +379,29 @@ internal static unsafe class ZoneReader
                         BgCollider.Sphere => PieceShape.Sphere,
                         BgCollider.Plane => PieceShape.Plane,
                         BgCollider.PlaneTwoSided => PieceShape.PlaneTwoSided,
-                        _ => (PieceShape)255, // the streamed ground has no triangles of its own
+                        _ => (PieceShape?)null, // the streamed ground has no triangles of its own
                     };
-                    if (kind == (PieceShape)255) continue;
-                    if (kind == PieceShape.Mesh)
+                    if (kind is not { } shape) continue;
+                    Matrix4x4 world;
+                    collider->GetWorldTransform(&world);
+                    if (shape != PieceShape.Mesh)
                     {
-                        if (Copy((GameMesh*)collider, world) is { } mesh) meshes.Add(mesh);
+                        pieces.Add(new LayoutPiece(shape, "", world, collider->ObjectMaterialValue, ulong.MaxValue, ColliderOrigin.Live, collider->LayoutObjectId));
+                        continue;
                     }
-                    else shapes.Add(new LayoutPiece(kind, "", world, collider->ObjectMaterialValue, ulong.MaxValue, ColliderOrigin.Live, collider->LayoutObjectId));
+                    var mesh = (GameMesh*)collider;
+                    // A mesh made in memory (no file) or not loaded is left out: the layout has the ones that matter.
+                    if (!mesh->Loaded || mesh->MemoryData != null || mesh->Resource == null) continue;
+                    var path = mesh->Resource->PathString;
+                    if (path.Length == 0 || path.Length >= 79 || !path.EndsWith(".pcb", StringComparison.Ordinal)) continue;
+                    pieces.Add(new LayoutPiece(PieceShape.Mesh, path, world, collider->ObjectMaterialValue, collider->ObjectMaterialMask, ColliderOrigin.Live, collider->LayoutObjectId));
                 }
+            }
+            // The scene must be as it was when the read began.
+            if (Count(module) != before)
+            {
+                why = "the collision scene changed while it was read";
+                return null;
             }
         }
         finally
@@ -329,50 +412,18 @@ internal static unsafe class ZoneReader
         {
             Territory = layout.Territory,
             TerrainFolders = layout.TerrainFolders,
-            Pieces = shapes,
-            LiveMeshes = meshes,
+            Pieces = pieces,
             Aetherytes = layout.Aetherytes,
             Flight = layout.Flight,
             Saved = false,
         };
     }
 
-    /// <summary>A loaded mesh collider's triangles in its own space, from the collision file's tree the game holds; null when it isn't loaded or doesn't add up.</summary>
-    private static LiveMesh? Copy(GameMesh* collider, in Matrix4x4 world)
+    private static int Count(BGCollisionModule* module)
     {
-        if (!collider->Loaded || collider->MeshIsSimple || collider->Mesh == null || ((Collider*)collider)->LoadInProgress()) return null;
-        var root = ((MeshPCB*)collider->Mesh)->RootNode;
-        if (root == null) return null;
-        var vertices = new List<Vector3>();
-        var indices = new List<int>();
-        var materials = new List<ulong>();
-        var stack = new Stack<nint>();
-        stack.Push((nint)root);
-        var nodes = 0;
-        while (stack.Count > 0)
-        {
-            if (++nodes > MaxNodes || materials.Count > MaxLiveTriangles) return null;
-            var node = (MeshPCB.FileNode*)stack.Pop();
-            var points = node->NumVertsRaw + node->NumVertsCompressed;
-            var first = vertices.Count;
-            for (var i = 0; i < points; i++) vertices.Add(node->Vertex(i));
-            var primitives = node->PrimitivesPtr;
-            for (var p = 0; p < node->NumPrims; p++)
-            {
-                var prim = primitives[p];
-                if (prim.V1 >= points || prim.V2 >= points || prim.V3 >= points) continue;
-                indices.Add(first + prim.V1);
-                indices.Add(first + prim.V2);
-                indices.Add(first + prim.V3);
-                materials.Add(prim.Material);
-            }
-            if (node->Child1 != null) stack.Push((nint)node->Child1);
-            if (node->Child2 != null) stack.Push((nint)node->Child2);
-        }
-        // A mesh made in memory rather than from a file is only trusted when its count agrees with the collider's.
-        if (collider->MemoryData != null && materials.Count != collider->TotalPrimitives) return null;
-        if (materials.Count == 0) return null;
-        var c = (Collider*)collider;
-        return new LiveMesh(vertices.ToArray(), indices.ToArray(), materials.ToArray(), world, c->ObjectMaterialValue, c->ObjectMaterialMask, c->LayoutObjectId);
+        var count = 0;
+        foreach (var wrapper in module->SceneManager->Scenes)
+            if (wrapper->Scene != null) count += wrapper->Scene->NumColliders;
+        return count;
     }
 }

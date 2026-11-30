@@ -23,14 +23,15 @@ public sealed class MapEnvironment
     public AirSettings Air { get; init; } = new();
 
     /// <summary>How many threads build, at which priority. Can change while a zone builds.</summary>
-    public WorkerPlan Plan { get; set; } = WorkerPlan.For(MapBuildSpeed.Normal, Environment.ProcessorCount, 0);
+    public WorkerPlan Plan { get; set; } = WorkerPlan.For(MapBuildSpeed.Normal, Environment.ProcessorCount, Environment.ProcessorCount, 0);
 
-    /// <summary>For the log: zone numbers and counts only.</summary>
+    /// <summary>For the log: zone numbers, counts and kinds of error only (no paths: they carry the Windows user name).</summary>
     public Action<string> Log { get; init; } = _ => { };
 
     /// <summary>
-    /// Called on a builder's own thread when it starts and whenever the plan changes, after its priority is set: in
-    /// game this keeps it on the efficiency cores for "gentle" (a hint the system may ignore).
+    /// Called on each map-building thread (the builders and the coordinator) when it starts and whenever the plan
+    /// changes, after its priority is set: in game this keeps it on the efficiency cores for "gentle" (a hint the
+    /// system may ignore).
     /// </summary>
     public Action<WorkerPlan>? OnWorkerPlan { get; init; }
 
@@ -42,30 +43,58 @@ public sealed class MapEnvironment
 
     /// <summary>While a zone builds, what is built is saved this often (and always when it ends or is left).</summary>
     public TimeSpan SaveEvery { get; init; } = TimeSpan.FromSeconds(60);
+
+    /// <summary>
+    /// The builders wait while the flight map is made: the two together are the memory peak of a big zone (the flight
+    /// builder's few hundred megabytes on top of every builder's garbage).
+    /// </summary>
+    public bool HoldBuildersForFlight { get; init; } = true;
+
+    /// <summary>
+    /// How far the managed heap may grow over what it held when the visit began, in bytes, before the builders stop for
+    /// the garbage collector: DotRecast makes a few megabytes of garbage per tile, much of it big arrays that the collector
+    /// only takes back now and then, so without a limit the heap of a big zone's build climbs past 1.5 GB. 0: no limit.
+    /// </summary>
+    public long MemoryBudget { get; init; } = 512L << 20;
 }
 
 /// <summary>
 /// One visit to a zone: its map read, built and saved in the background. A coordinating thread puts the scene
-/// together (<see cref="SceneAssembler"/>), finds the tiles worth building, reads the saved map and starts the
-/// builders; each builder takes the next tile (<see cref="TileQueue"/>: round the character first), takes it from the
-/// saved map when its fingerprint still matches or builds it, and adds it to <see cref="Ground"/>. Once the tiles round
-/// the character are done, the coordinator makes the flight map (or takes it from the saved map when the zone's scene
-/// is unchanged). What is built is saved now and then, at the end, and when the zone is left. Stopping takes effect
-/// between tiles: a tile under way is finished.
+/// together (<see cref="SceneAssembler"/>), finds the tiles worth building, reads the saved map (after the zone's
+/// previous visit has saved, so the newer map never loses tiles the older one wrote) and starts the builders; each
+/// builder takes the next tile (<see cref="TileQueue"/>: round the character first), takes it from the saved map when
+/// its fingerprint still matches or builds it, and adds it to <see cref="Ground"/>. Once the tiles round the character
+/// are done, the coordinator makes the flight map (or takes it from the saved map when the zone's scene is unchanged).
+/// What is built is saved now and then, at the end, and when the zone is left. Stopping takes effect between tiles (a
+/// tile under way is finished) and between the flight builder's steps.
 /// </summary>
+/// <remarks>
+/// Nothing may escape one of its threads (it would end the game): every thread's body catches everything and logs it,
+/// a thread is only counted once it has started, and only started threads are waited for.
+/// </remarks>
 internal sealed class MapSession
 {
     /// <summary>At most this many lines about single tiles go to the log per visit; the rest are counted.</summary>
     private const int TileLogLines = 10;
+    /// <summary>A new visit waits at most this long for the previous visit of the zone to save.</summary>
+    private static readonly TimeSpan PreviousWait = TimeSpan.FromSeconds(15);
 
     private readonly MapEnvironment env;
+    private readonly MapSession? previous;
+    private readonly Action<MapSession>? onSettled;
     private readonly CancellationTokenSource stop = new();
     private readonly Thread coordinator;
-    private readonly List<Thread> workers = new();
+    /// <summary>The builders by their slot: a slot is reused once its builder has ended.</summary>
+    private readonly List<Thread?> slots = new();
     private readonly AutoResetEvent changed = new(false);
     private readonly object planGate = new();
     private readonly ConcurrentDictionary<TileCoord, SavedTile?> fresh = new();
     private readonly ManualResetEventSlim settled = new(false);
+    private readonly ManualResetEventSlim building = new(true);
+    /// <summary>The managed heap when the visit began, for <see cref="MapEnvironment.MemoryBudget"/>.</summary>
+    private readonly long heapAtStart = GC.GetTotalMemory(false);
+    private int collecting;
+    private int budgetStops;
 
     private ZoneScene? scene;
     private HashSet<TileCoord>? zoneTiles;
@@ -78,7 +107,6 @@ internal sealed class MapSession
     private volatile MapPhase phase = MapPhase.Reading;
     private volatile FlightState flight;
     private WorkerPlan plan;
-    private WorkerPlan CurrentPlan { get { lock (planGate) return plan; } }
     private volatile bool saveOnStop = true;
     private int dirty;
     private int total, done, built, loaded, problems, failed, nearLeft, tileLines;
@@ -86,10 +114,14 @@ internal sealed class MapSession
     private TileCoord focus;
     private readonly object focusGate = new();
 
-    public MapSession(ZoneLayout layout, MapEnvironment env, Vector3 at)
+    /// <param name="previous">The zone's visit before this one, still stopping: its save is waited for before the saved map is read.</param>
+    /// <param name="onSettled">Called (on the coordinating thread) once the visit has ended and saved.</param>
+    public MapSession(ZoneLayout layout, MapEnvironment env, Vector3 at, MapSession? previous = null, Action<MapSession>? onSettled = null)
     {
         Layout = layout;
         this.env = env;
+        this.previous = previous;
+        this.onSettled = onSettled;
         plan = env.Plan;
         focus = env.Ground.TileOf(at);
         Ground = new GroundMap(env.Ground);
@@ -114,17 +146,38 @@ internal sealed class MapSession
     /// <summary>Set once the coordinator has finished (built, stopped or failed) and its last save is written.</summary>
     public WaitHandle Settled => settled.WaitHandle;
 
-    public void Start() => coordinator.Start();
+    public bool IsSettled => settled.IsSet;
+
+    private WorkerPlan CurrentPlan
+    {
+        get { lock (planGate) return plan; }
+    }
+
+    /// <summary>Starts the coordinating thread; a thread that can't be started fails the visit (no exception).</summary>
+    public void Start()
+    {
+        try
+        {
+            coordinator.Start();
+        }
+        catch (Exception e)
+        {
+            phase = MapPhase.Failed;
+            Log($"map building couldn't start: {e.GetType().Name}");
+            Settle();
+        }
+    }
 
     /// <summary>
-    /// Stops building: builders end after the tile under way, the flight map in the making is finished first (it can't
-    /// be broken off). What was built is saved unless <paramref name="save"/> is false. Doesn't wait.
+    /// Stops building: builders end after the tile under way, the flight map in the making at its next step. What was
+    /// built is saved unless <paramref name="save"/> is false. Doesn't wait.
     /// </summary>
     public void Stop(bool save = true)
     {
         if (!save) saveOnStop = false;
         stop.Cancel();
         changed.Set();
+        building.Set();
         lock (planGate) Monitor.PulseAll(planGate);
     }
 
@@ -132,11 +185,13 @@ internal sealed class MapSession
     public void Focus(Vector3 at)
     {
         var tile = env.Ground.TileOf(at);
+        TileQueue? q;
         lock (focusGate)
         {
             focus = tile;
-            queue?.Focus(tile);
+            q = queue;
         }
+        q?.Focus(tile);
     }
 
     /// <summary>Puts these tiles first (those of the zone not yet taken).</summary>
@@ -153,17 +208,17 @@ internal sealed class MapSession
     }
 
     /// <summary>
-    /// Whether every tile of the zone under the box (X and Z) is built. False while the zone is still read; the tiles
-    /// missing are put in <paramref name="missing"/>.
+    /// Whether every tile of the zone under the area is built. False while the zone is still read; the tiles missing
+    /// are put in <paramref name="missing"/>.
     /// </summary>
-    public bool Covered(float minX, float minZ, float maxX, float maxZ, List<TileCoord> missing)
+    public bool Covered(Area area, List<TileCoord> missing)
     {
         missing.Clear();
         var tiles = zoneTiles;
         if (tiles == null) return false;
-        var from = env.Ground.TileOf(minX, minZ);
-        var to = env.Ground.TileOf(maxX, maxZ);
-        // A box far larger than the zone would only loop over nothing.
+        var from = env.Ground.TileOf(area.MinX, area.MinZ);
+        var to = env.Ground.TileOf(area.MaxX, area.MaxZ);
+        // An area far larger than the zone would only loop over nothing.
         if ((long)(to.X - from.X + 1) * (to.Z - from.Z + 1) > 4096) return true;
         for (var z = from.Z; z <= to.Z; z++)
             for (var x = from.X; x <= to.X; x++)
@@ -184,31 +239,49 @@ internal sealed class MapSession
         if (Interlocked.Increment(ref tileLines) <= TileLogLines) Log(line);
     }
 
+    /// <summary>The plan's priority and cores for the calling thread; a refusal is logged, the thread works on as it is.</summary>
+    private void Apply(WorkerPlan p)
+    {
+        try
+        {
+            Thread.CurrentThread.Priority = p.Priority;
+            env.OnWorkerPlan?.Invoke(p);
+        }
+        catch (Exception e)
+        {
+            TileLog($"a map thread couldn't take its priority or cores: {e.GetType().Name}");
+        }
+    }
+
     private void Run()
     {
         var token = stop.Token;
         var clock = Stopwatch.StartNew();
         try
         {
+            Apply(CurrentPlan);
             Log("reading (" + Layout + ")");
             var notes = new List<string>();
-            var built = SceneAssembler.Build(Layout, env.Files, token, notes);
+            var world = SceneAssembler.Build(Layout, env.Files, token, notes);
             if (notes.Count > 0) Log($"{notes.Count} collision file(s) missing or broken, first: {string.Join("; ", notes.GetRange(0, Math.Min(3, notes.Count)))}");
-            scene = built;
-            var tiles = GroundTileBuilder.TilesToBuild(built, env.Ground);
+            scene = world;
+            var tiles = GroundTileBuilder.TilesToBuild(world, env.Ground);
             token.ThrowIfCancellationRequested();
             if (tiles.Count == 0)
             {
-                Log($"nothing to stand on ({built.Instances.Count} placed colliders): not mapped");
+                Log($"nothing to stand on ({world.Instances.Count} placed colliders): not mapped");
                 flight = FlightState.NotHere;
                 phase = MapPhase.NotMapped;
                 return;
             }
             total = tiles.Count;
+            // The zone's previous visit may still be saving: wait for it, so this visit reads what it wrote.
+            if (previous is { IsSettled: false } before) WaitHandle.WaitAny(new[] { before.Settled, token.WaitHandle }, PreviousWait);
+            token.ThrowIfCancellationRequested();
             ReadSaved(new HashSet<TileCoord>(tiles));
 
             var seeds = Layout.Aetherytes.Count > 0 ? new List<Vector3>(Layout.Aetherytes) : null;
-            var flightPrint = Layout.Flight ? MapFingerprints.Flight(built, env.Air, seeds) : 0UL;
+            var flightPrint = Layout.Flight ? MapFingerprints.Flight(world, env.Air, seeds) : 0UL;
 
             lock (focusGate)
             {
@@ -221,30 +294,14 @@ internal sealed class MapSession
             Log($"{tiles.Count} tiles, {saved.Count} saved; read in {clock.ElapsedMilliseconds} ms");
             Spawn();
             // The saved flight map is unpacked once the builders are at work: the ground round the character comes first.
-            if (Layout.Flight && savedFlight is { } keptFlight && keptFlight.Fingerprint == flightPrint)
-            {
-                try
-                {
-                    var map = MapPacking.Unpack(keptFlight);
-                    map.Prepare();
-                    air = map;
-                    freshFlight = keptFlight;
-                    flightVisited = true;
-                    flightLoaded = true;
-                    flight = FlightState.Ready;
-                }
-                catch (InvalidDataException e)
-                {
-                    Log("the saved flight map is damaged, making it again: " + e.Message);
-                }
-            }
+            if (Layout.Flight && savedFlight is { } keptFlight && keptFlight.Fingerprint == flightPrint) UnpackFlight(keptFlight);
 
             var lastSave = Stopwatch.StartNew();
             while (!token.IsCancellationRequested)
             {
                 changed.WaitOne(500);
                 if (token.IsCancellationRequested) break;
-                if (flight == FlightState.Waiting && Volatile.Read(ref nearLeft) <= 0) MakeFlight(built, seeds, flightPrint);
+                if (flight == FlightState.Waiting && Volatile.Read(ref nearLeft) <= 0) MakeFlight(world, seeds, flightPrint, token);
                 Spawn();
                 if (Volatile.Read(ref done) >= total && flight is not (FlightState.Waiting or FlightState.Building)) break;
                 if (Volatile.Read(ref dirty) != 0 && lastSave.Elapsed >= env.SaveEvery)
@@ -253,12 +310,12 @@ internal sealed class MapSession
                     lastSave.Restart();
                 }
             }
-            foreach (var worker in workers) worker.Join();
+            JoinBuilders();
             if (!token.IsCancellationRequested && Volatile.Read(ref done) >= total)
             {
                 phase = MapPhase.Ready;
                 var c = Counts;
-                Log($"ready in {clock.Elapsed.TotalSeconds:0.0} s: {c.Built} built, {c.Loaded} from the saved map, {c.Problems} with a problem, {c.Failed} failed; flight {flight}");
+                Log($"ready in {clock.Elapsed.TotalSeconds:0.0} s: {c.Built} built, {c.Loaded} from the saved map, {c.Problems} with a problem, {c.Failed} failed; flight {flight}; stopped {BudgetStops} times for memory");
             }
         }
         catch (OperationCanceledException)
@@ -267,64 +324,100 @@ internal sealed class MapSession
         catch (Exception e)
         {
             phase = MapPhase.Failed;
-            Log($"map building failed: {e.GetType().Name}: {e.Message}");
+            Log($"map building failed: {e.GetType().Name}");
         }
         finally
         {
-            foreach (var worker in workers) worker.Join();
-            if (saveOnStop && Volatile.Read(ref dirty) != 0) Save();
-            // The scene is only needed while building: the questions use the finished maps.
-            scene = null;
-            // Nor are the tiles' bytes once the last save is written (nothing saves after this).
-            fresh.Clear();
-            saved = new Dictionary<TileCoord, SavedTile>();
-            savedFlight = freshFlight = null;
-            settled.Set();
+            try
+            {
+                JoinBuilders();
+                if (saveOnStop && Volatile.Read(ref dirty) != 0) Save();
+            }
+            catch (Exception e)
+            {
+                Log($"ending the map building went wrong: {e.GetType().Name}");
+            }
+            Settle();
         }
+    }
+
+    /// <summary>Lets go of what only building needs, marks the visit settled and says so. Never throws.</summary>
+    private void Settle()
+    {
+        // The scene is only needed while building, and the tiles' bytes only for saving: the questions use the maps.
+        scene = null;
+        fresh.Clear();
+        saved = new Dictionary<TileCoord, SavedTile>();
+        savedFlight = freshFlight = null;
+        settled.Set();
+        try { onSettled?.Invoke(this); }
+        catch (Exception e) { Log($"a map visit's end couldn't be reported: {e.GetType().Name}"); }
+    }
+
+    /// <summary>Waits for every builder that was started (only those).</summary>
+    private void JoinBuilders()
+    {
+        Thread?[] started;
+        lock (slots) started = slots.ToArray();
+        foreach (var thread in started)
+            if (thread != null && thread.ThreadState != System.Threading.ThreadState.Unstarted) thread.Join();
     }
 
     /// <summary>The zone's saved map: the tiles that are still part of the zone, and the flight map. A damaged file is set aside.</summary>
     private void ReadSaved(HashSet<TileCoord> tiles)
     {
-        if (!Layout.Saved || env.Store?.Load(Layout.Territory) is not { } bytes) return;
+        if (!Layout.Saved || env.Store == null) return;
         try
         {
-            var archive = ZoneArchive.FromBytes(bytes);
+            using var file = env.Store.Open(Layout.Territory);
+            if (file == null) return;
+            var archive = ZoneArchive.Read(file);
             if (archive.Territory != Layout.Territory) throw new InvalidDataException($"it is the map of zone {archive.Territory}");
             foreach (var (coord, tile) in archive.Tiles)
                 if (tiles.Contains(coord)) saved[coord] = tile;
             savedFlight = archive.Flight;
         }
-        catch (InvalidDataException e)
+        catch (Exception e) when (e is InvalidDataException or IOException or UnauthorizedAccessException)
         {
-            Log("the saved map is damaged, building it again: " + e.Message);
+            Log($"the saved map can't be used ({(e is InvalidDataException ? "damaged: " + e.Message : e.GetType().Name)}), building it again");
             // A new file takes its place even if nothing else changes.
             Volatile.Write(ref dirty, 1);
         }
     }
 
-    /// <summary>Starts builders until the plan's number of them exist (a lowered plan parks the extra ones).</summary>
+    /// <summary>Starts builders until the plan's number of them run, each in a free slot. A builder is counted once it has started.</summary>
     private void Spawn()
     {
         var wanted = CurrentPlan.Workers;
-        // A builder that stopped on an error is replaced while there is work left.
-        workers.RemoveAll(t => !t.IsAlive);
-        while (workers.Count < wanted && queue is { Count: > 0 } && !stop.IsCancellationRequested)
+        lock (slots)
         {
-            var index = workers.Count;
-            var thread = new Thread(() => Work(index)) { IsBackground = true, Name = $"Provenance map {Layout.Territory} #{index + 1}", Priority = CurrentPlan.Priority };
-            workers.Add(thread);
-            thread.Start();
+            while (slots.Count < wanted) slots.Add(null);
+            for (var slot = 0; slot < wanted && queue is { Count: > 0 } && !stop.IsCancellationRequested; slot++)
+            {
+                if (slots[slot] is { IsAlive: true }) continue;
+                var index = slot;
+                var thread = new Thread(() => Work(index)) { IsBackground = true, Name = $"Provenance map {Layout.Territory} #{slot + 1}", Priority = CurrentPlan.Priority };
+                try
+                {
+                    thread.Start();
+                    slots[slot] = thread;
+                }
+                catch (Exception e)
+                {
+                    Log($"a map builder couldn't start: {e.GetType().Name}");
+                    return;
+                }
+            }
         }
     }
 
     private void Work(int index)
     {
         var token = stop.Token;
-        var builder = new GroundTileBuilder(env.Ground);
-        WorkerPlan? applied = null;
         try
         {
+            var builder = new GroundTileBuilder(env.Ground);
+            WorkerPlan? applied = null;
             while (!token.IsCancellationRequested)
             {
                 var p = CurrentPlan;
@@ -338,31 +431,50 @@ internal sealed class MapSession
                 if (applied != p)
                 {
                     applied = p;
-                    try
-                    {
-                        Thread.CurrentThread.Priority = p.Priority;
-                        env.OnWorkerPlan?.Invoke(p);
-                    }
-                    catch (Exception e)
-                    {
-                        // A hint the system refused: the builder works on as it is.
-                        TileLog($"a builder couldn't take its priority or cores: {e.GetType().Name}: {e.Message}");
-                    }
+                    Apply(p);
                 }
+                KeepToBudget(token);
+                // Held while the flight map is made (the memory peak); a stop lets go at once.
+                building.Wait(token);
                 if (queue == null || !queue.TryTake(out var tile)) break;
                 Process(builder, tile);
             }
         }
+        catch (OperationCanceledException)
+        {
+        }
         catch (Exception e)
         {
             // Nothing may escape a builder's thread: it would end the game. Process counts every tile it takes.
-            Log($"a builder stopped: {e.GetType().Name}: {e.Message}");
+            Log($"a builder stopped: {e.GetType().Name}");
         }
         finally
         {
             changed.Set();
         }
     }
+
+    /// <summary>
+    /// Over the memory budget: one builder asks for a background collection (it runs beside the game, not stopping it)
+    /// and every builder waits until the heap is back under, at most a second, then goes on whatever happened.
+    /// </summary>
+    private void KeepToBudget(CancellationToken token, long? within = null)
+    {
+        var budget = within ?? env.MemoryBudget;
+        if (budget <= 0 || GC.GetTotalMemory(false) - heapAtStart <= budget) return;
+        if (Interlocked.CompareExchange(ref collecting, 1, 0) == 0)
+        {
+            Interlocked.Increment(ref budgetStops);
+            try { GC.Collect(2, GCCollectionMode.Forced, blocking: false); }
+            finally { Volatile.Write(ref collecting, 0); }
+        }
+        var clock = Stopwatch.StartNew();
+        while (GC.GetTotalMemory(false) - heapAtStart > budget && clock.ElapsedMilliseconds < 1000 && !token.IsCancellationRequested)
+            Thread.Sleep(20);
+    }
+
+    /// <summary>How often the builders stopped for the garbage collector (for the log).</summary>
+    public int BudgetStops => Volatile.Read(ref budgetStops);
 
     private void Process(GroundTileBuilder builder, TileCoord coord)
     {
@@ -390,7 +502,7 @@ internal sealed class MapSession
             {
                 tile = builder.Build(world, coord);
                 Interlocked.Increment(ref built);
-                packed = MapPacking.Pack(tile, out var why);
+                packed = MapPacking.Pack(tile, env.Ground, out var why);
                 if (why != null)
                 {
                     Interlocked.Increment(ref problems);
@@ -417,14 +529,35 @@ internal sealed class MapSession
         }
     }
 
-    private void MakeFlight(ZoneScene world, List<Vector3>? seeds, ulong fingerprint)
+    private void UnpackFlight(SavedFlight kept)
+    {
+        try
+        {
+            var map = MapPacking.Unpack(kept);
+            map.Prepare();
+            air = map;
+            freshFlight = kept;
+            flightVisited = true;
+            flightLoaded = true;
+            flight = FlightState.Ready;
+        }
+        catch (InvalidDataException e)
+        {
+            Log("the saved flight map is damaged, making it again: " + e.Message);
+        }
+    }
+
+    private void MakeFlight(ZoneScene world, List<Vector3>? seeds, ulong fingerprint, CancellationToken token)
     {
         flight = FlightState.Building;
         var clock = Stopwatch.StartNew();
+        if (env.HoldBuildersForFlight) building.Reset();
+        // The flight builder's own few hundred megabytes come on top of whatever the tiles left: clear that first.
+        KeepToBudget(token, env.MemoryBudget / 2);
         try
         {
-            Thread.CurrentThread.Priority = CurrentPlan.Priority;
-            var map = AirMapBuilder.Build(world, env.Air, seeds, out _);
+            Apply(CurrentPlan);
+            var map = AirMapBuilder.Build(world, env.Air, seeds, out _, cancel: token);
             map.Prepare();
             air = map;
             freshFlight = MapPacking.Pack(map, fingerprint);
@@ -433,6 +566,11 @@ internal sealed class MapSession
             Volatile.Write(ref dirty, 1);
             Log($"flight map made in {clock.ElapsedMilliseconds} ms ({map.PlaceCount} places)");
         }
+        catch (OperationCanceledException)
+        {
+            // Left before it was done: made again on the next visit.
+            flight = FlightState.Waiting;
+        }
         catch (Exception e)
         {
             flightVisited = true;
@@ -440,11 +578,15 @@ internal sealed class MapSession
             flight = FlightState.Failed;
             Log($"the flight map failed: {e.GetType().Name}: {e.Message}");
         }
+        finally
+        {
+            building.Set();
+        }
     }
 
     /// <summary>
     /// Writes the zone's map: the saved tiles not visited yet as they were (they are checked next time), every tile
-    /// visited as it is now (a tile with a problem is left out), and the flight map.
+    /// visited as it is now (a tile with a problem is left out), and the flight map. Never throws.
     /// </summary>
     private void Save()
     {
@@ -458,14 +600,26 @@ internal sealed class MapSession
                 if (packed == null) all.Remove(coord);
                 else all[coord] = packed;
             }
-            var bytes = new ZoneArchive(Layout.Territory, all.Values, flightVisited ? freshFlight : savedFlight).ToBytes();
-            env.Store.Save(Layout.Territory, bytes);
-            Log($"saved {all.Count} tiles ({bytes.Length / 1024} KB)");
+            var archive = new ZoneArchive(Layout.Territory, all.Values, flightVisited ? freshFlight : savedFlight);
+            var clock = Stopwatch.StartNew();
+            env.Store.Save(Layout.Territory, archive.Write);
+            Log($"saved {all.Count} tiles in {clock.ElapsedMilliseconds} ms");
         }
         catch (Exception e)
         {
-            // Whatever goes wrong, the coordinating thread ends normally (an exception escaping it would end the game).
-            Log($"saving the map failed: {e.GetType().Name}: {e.Message}");
+            // Only the kind of error: an IO message carries the folder's path, and with it the Windows user name.
+            Log($"saving the map failed: {e.GetType().Name}");
         }
     }
+}
+
+/// <summary>A stretch of the ground seen from above: X and Z, in yalms.</summary>
+public readonly record struct Area(float MinX, float MinZ, float MaxX, float MaxZ)
+{
+    /// <summary>The area round a point, <paramref name="half"/> yalms each way.</summary>
+    public static Area Round(Vector3 centre, float half) => new(centre.X - half, centre.Z - half, centre.X + half, centre.Z + half);
+
+    /// <summary>The area holding both points, widened by <paramref name="margin"/>.</summary>
+    public static Area Spanning(Vector3 a, Vector3 b, float margin)
+        => new(MathF.Min(a.X, b.X) - margin, MathF.Min(a.Z, b.Z) - margin, MathF.Max(a.X, b.X) + margin, MathF.Max(a.Z, b.Z) + margin);
 }

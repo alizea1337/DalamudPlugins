@@ -20,15 +20,20 @@ internal sealed class MemoryStore : IMapStore
     public readonly ConcurrentDictionary<uint, byte[]> Files = new();
     public int Saves;
 
-    public byte[]? Load(uint territory) => Files.TryGetValue(territory, out var b) ? b : null;
-    public void Save(uint territory, byte[] bytes)
+    public volatile bool Closed;
+
+    public Stream? Open(uint territory) => Files.TryGetValue(territory, out var b) ? new MemoryStream(b, writable: false) : null;
+    public void Save(uint territory, Action<Stream> write)
     {
-        Files[territory] = bytes;
+        if (Closed) return;
+        using var stream = new MemoryStream();
+        write(stream);
+        Files[territory] = stream.ToArray();
         Interlocked.Increment(ref Saves);
     }
-    public void Delete(uint territory) => Files.TryRemove(territory, out _);
     public void Clear() => Files.Clear();
     public (int Zones, long Bytes) Size() => (Files.Count, Files.Values.Sum(b => (long)b.Length));
+    public void Close() => Closed = true;
 }
 
 /// <summary>
@@ -79,20 +84,28 @@ public class NavMapsTests
         /// <summary>How many tiles a worker has come to (before the gate).</summary>
         public int Arrived;
         public Dictionary<string, byte[]> Files = NavMapsTests.Files();
+        public AirSettings Air = new();
+        /// <summary>How long each tile takes at least (to catch a visit half-way).</summary>
+        public int TileMs;
 
         public NavMaps Maps(int workers = 2)
         {
+            // Each NavMaps closes its store when it is done (as the plugin does when it unloads); a reloaded plugin
+            // gets a new one, as this one is opened again here.
+            Store.Closed = false;
             var maps = new NavMaps(new MapEnvironment
             {
                 Files = path => Files.TryGetValue(path, out var b) ? b : null,
                 Store = Store,
                 Ground = Small,
                 Plan = new WorkerPlan(workers, ThreadPriority.Normal, false),
+                Air = Air,
                 Log = Log.Enqueue,
                 BeforeTile = tile =>
                 {
                     Interlocked.Increment(ref Arrived);
                     Gate?.Wait(Long);
+                    if (TileMs > 0) Thread.Sleep(TileMs);
                     Order.Enqueue(tile);
                 },
             });
@@ -309,6 +322,77 @@ public class NavMapsTests
     }
 
     [Fact]
+    public void UnloadingSavesNothingAndWaitsAtMostASecond()
+    {
+        var setup = new Setup { Gate = new ManualResetEventSlim(false) };
+        var maps = setup.Maps(workers: 1);
+        maps.Enter(Zone(), new Vector3(8, 0, 8));
+        Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref setup.Arrived) == 1, Long));
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        // A builder is stuck at the gate: unloading doesn't wait for it beyond its second.
+        maps.Dispose();
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(3), $"unloading took {clock.Elapsed}");
+        setup.Gate.Set();
+        Thread.Sleep(300);
+        Assert.Empty(setup.Store.Files);
+        Assert.Equal(0, setup.Store.Saves);
+    }
+
+    [Fact]
+    public void AVisitThatHasSavedIsLetGo()
+    {
+        var setup = new Setup();
+        using var maps = setup.Maps();
+        maps.Enter(Zone(territory: 500), new Vector3(8, 0, 8));
+        maps.Enter(Zone(territory: 501), new Vector3(8, 0, 8));
+        maps.Enter(Zone(territory: 502), new Vector3(8, 0, 8));
+        Assert.True(maps.WaitSettled(Long));
+        Assert.True(SpinWait.SpinUntil(() => maps.Stopping == 0, Long), $"{maps.Stopping} visits still held");
+        // Switched off, the zone left: nothing is held either.
+        maps.Enabled = false;
+        Assert.True(maps.WaitSettled(Long));
+        Assert.True(SpinWait.SpinUntil(() => maps.Stopping == 0, Long));
+    }
+
+    [Fact]
+    public void AZoneEnteredAgainReadsWhatThePreviousVisitSaved()
+    {
+        var setup = new Setup { TileMs = 20 };
+        using var maps = setup.Maps(workers: 1);
+        maps.Enter(Zone(), new Vector3(8, 0, 8));
+        Assert.True(SpinWait.SpinUntil(() => maps.Progress.TilesDone >= 4, Long));
+        // Read again right away (colliders switched, say): the previous visit is still saving what it built.
+        maps.Enter(Zone(), new Vector3(8, 0, 8));
+        setup.TileMs = 0;
+        Assert.True(maps.WaitSettled(Long));
+        Assert.Equal(MapPhase.Ready, maps.Progress.Phase);
+        Assert.True(maps.Counts.Loaded >= 4, $"only {maps.Counts.Loaded} tiles came from the first visit");
+        Assert.Equal(maps.Progress.TilesTotal, ZoneArchive.FromBytes(setup.Store.Files[500]).Tiles.Count);
+    }
+
+    [Fact]
+    public async Task AFlightMapThatFailedSaysSoApartFromNobodyFliesHere()
+    {
+        // Settings the flight builder turns away: the flight map fails, the ground doesn't.
+        var setup = new Setup { Air = new AirSettings { Cell = 0 } };
+        using var maps = setup.Maps();
+        maps.Enter(Zone(flight: true), new Vector3(8, 0, 8));
+        Assert.True(maps.WaitSettled(Long));
+        Assert.Equal(FlightState.Failed, maps.Progress.Flight);
+        var answer = await maps.FlyPath(new Vector3(8, 5, 8), new Vector3(50, 5, 50), AirMode.Fly, Long);
+        Assert.Equal(NavStatus.NoFlightMap, answer.Status);
+    }
+
+    [Fact]
+    public void AFlightBuildThatIsNoLongerWantedStops()
+    {
+        var scene = new ZoneScene.Builder().Floor(0, 0, 60, 60, 0).Build();
+        using var stop = new CancellationTokenSource();
+        stop.Cancel();
+        Assert.ThrowsAny<OperationCanceledException>(() => AirMapBuilder.Build(scene, null, null, out _, cancel: stop.Token));
+    }
+
+    [Fact]
     public void ClearingTheSavedMapsBuildsTheZoneAgain()
     {
         var setup = new Setup();
@@ -343,24 +427,85 @@ public class NavMapsTests
 /// <summary>Where saved maps live on disk: one file per zone, written whole or not at all.</summary>
 public class NavFolderStoreTests
 {
+    private static byte[] Read(Stream? stream)
+    {
+        Assert.NotNull(stream);
+        using (stream) { using var copy = new MemoryStream(); stream!.CopyTo(copy); return copy.ToArray(); }
+    }
+
     [Fact]
-    public void SavedLoadedSizedAndCleared()
+    public void SavedReadSizedAndCleared()
     {
         var folder = Path.Combine(Path.GetTempPath(), "prov-maps-" + Guid.NewGuid().ToString("N"));
         try
         {
             var store = new FolderMapStore(folder);
-            Assert.Null(store.Load(1));
-            store.Save(1, new byte[] { 1, 2, 3 });
-            store.Save(2, new byte[10]);
-            store.Save(1, new byte[] { 4, 5 });
-            Assert.Equal(new byte[] { 4, 5 }, store.Load(1));
+            Assert.Null(store.Open(1));
+            store.Save(1, s => s.Write(new byte[] { 1, 2, 3 }));
+            store.Save(2, s => s.Write(new byte[10]));
+            store.Save(1, s => s.Write(new byte[] { 4, 5 }));
+            Assert.Equal(new byte[] { 4, 5 }, Read(store.Open(1)));
             Assert.Equal((2, 12L), store.Size());
             Assert.Empty(Directory.GetFiles(folder, "*.tmp"));
-            store.Delete(2);
-            Assert.Null(store.Load(2));
+            // Sizes are kept, not read from the disk each time: a store opened on the same folder finds them too.
+            Assert.Equal((2, 12L), new FolderMapStore(folder).Size());
             store.Clear();
             Assert.Equal((0, 0L), store.Size());
+            Assert.Empty(Directory.GetFiles(folder));
+        }
+        finally
+        {
+            if (Directory.Exists(folder)) Directory.Delete(folder, true);
+        }
+    }
+
+    [Fact]
+    public void ASaveThatFailsLeavesTheOldFileAndNoTemporaryOne()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "prov-maps-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var store = new FolderMapStore(folder);
+            store.Save(1, s => s.Write(new byte[] { 7 }));
+            Assert.Throws<InvalidOperationException>(() => store.Save(1, s => { s.Write(new byte[] { 8, 8 }); throw new InvalidOperationException("cut short"); }));
+            Assert.Equal(new byte[] { 7 }, Read(store.Open(1)));
+            Assert.Empty(Directory.GetFiles(folder, "*.tmp"));
+        }
+        finally
+        {
+            if (Directory.Exists(folder)) Directory.Delete(folder, true);
+        }
+    }
+
+    [Fact]
+    public void AfterClosingNothingIsSaved()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "prov-maps-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var store = new FolderMapStore(folder);
+            store.Close();
+            store.Save(1, s => s.Write(new byte[] { 1 }));
+            Assert.Null(store.Open(1));
+        }
+        finally
+        {
+            if (Directory.Exists(folder)) Directory.Delete(folder, true);
+        }
+    }
+
+    [Fact]
+    public void TwoStoresOnOneFolderNeverWriteTheSameTemporaryFile()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "prov-maps-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var a = new FolderMapStore(folder);
+            var b = new FolderMapStore(folder);
+            var names = new List<string>();
+            a.Save(1, s => { names.Add(((FileStream)s).Name); b.Save(1, t => { names.Add(((FileStream)t).Name); t.Write(new byte[] { 2 }); }); s.Write(new byte[] { 1 }); });
+            Assert.Equal(2, names.Distinct().Count());
+            Assert.Single(Read(a.Open(1)));
         }
         finally
         {
@@ -380,7 +525,9 @@ public class NavFlightRuleTests
     [InlineData(398u, 1u, 21u, true)]   // the Dravanian Forelands: aether currents
     [InlineData(129u, 0u, 0u, false)]   // Limsa Lominsa Lower Decks: a city
     [InlineData(901u, 47u, 0u, true)]   // the Diadem
-    [InlineData(1237u, 60u, 5u, false)] // a Cosmic zone stays without, whatever the data says
     public void FlightMapsOnlyWherePeopleFly(uint territory, uint intendedUse, uint aetherCurrents, bool flight)
-        => Assert.Equal(flight, FlightRule.HasFlightMap(territory, intendedUse, aetherCurrents));
+    {
+        Assert.True(territory > 0);
+        Assert.Equal(flight, FlightRule.HasFlightMap(intendedUse, aetherCurrents));
+    }
 }

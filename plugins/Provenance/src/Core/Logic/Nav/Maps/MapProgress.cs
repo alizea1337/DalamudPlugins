@@ -65,20 +65,28 @@ public readonly record struct MapProgress(uint Territory, MapPhase Phase, int Ti
         _ => "Map: —",
     };
 
-    /// <summary>This zone's state on the Navigation page.</summary>
-    public string Words => Phase switch
+    /// <summary>The state in a word or three: the Navigation page's chip, and the start of <see cref="Words"/>. The one place that names the phases.</summary>
+    public string State => Phase switch
     {
         MapPhase.Off => "Off",
         MapPhase.Waiting => "Waiting for the zone to load",
         MapPhase.Reading => "Reading the zone",
-        MapPhase.Building => $"Building, {Percent}%" + (Flight == FlightState.NotHere ? "; no flight here" : ""),
-        MapPhase.Ready => Flight switch
-        {
-            FlightState.NotHere => "Ready; no flight here",
-            FlightState.Failed => "Ready on the ground; the flight map failed",
-            _ => "Ready",
-        },
+        MapPhase.Building => "Building",
+        MapPhase.Ready => "Ready",
         MapPhase.NotMapped => "Not mapped",
         _ => "Couldn't be mapped",
+    };
+
+    /// <summary>This zone's state in full: the server bar's tooltip, the bug report.</summary>
+    public string Words => Phase switch
+    {
+        MapPhase.Building => $"{State}, {Percent}%" + (Flight == FlightState.NotHere ? "; no flight here" : ""),
+        MapPhase.Ready => Flight switch
+        {
+            FlightState.NotHere => $"{State}; no flight here",
+            FlightState.Failed => $"{State} on the ground; the flight map failed",
+            _ => State,
+        },
+        _ => State,
     };
 }

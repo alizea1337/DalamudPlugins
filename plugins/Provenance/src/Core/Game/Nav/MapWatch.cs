@@ -13,21 +13,31 @@ namespace Provenance.Core.Game.Nav;
 /// building itself runs on background threads.
 /// </summary>
 /// <remarks>
-/// Housing interiors (intended use 14) are read with the collision the game has loaded, once its loading has
-/// settled (at most <see cref="HouseWait"/>), and are not saved: furniture changes. Furniture moved afterwards is
-/// not followed (entering again maps the house again).
+/// The zone is the one the layout names (<see cref="ZoneReader.LayoutKey"/>), so its tiles are always filed under the
+/// zone they were read from. Within a zone, colliders switched on or off (quest steps, Cosmic stages, festivals) are
+/// noticed every few seconds (<see cref="ZoneReader.ActiveHash"/>): the zone is read again and only the tiles whose
+/// fingerprint changed are built again. Housing interiors (intended use 14) are read with the collision the game has
+/// loaded, once its loading has settled (tried once a second, at most <see cref="HouseWait"/>), and are not saved:
+/// furniture changes. Furniture moved afterwards is not followed (entering again maps the house again).
 /// </remarks>
 internal sealed class MapWatch : IDisposable
 {
     /// <summary>A house is read once the game has loaded its collision, or after this long regardless.</summary>
     private static readonly TimeSpan HouseWait = TimeSpan.FromSeconds(15);
+    /// <summary>How often a house waiting for its collision is tried again.</summary>
+    private static readonly TimeSpan HouseRetry = TimeSpan.FromSeconds(1);
+    /// <summary>How often the zone's switched colliders are looked at.</summary>
+    private static readonly TimeSpan ActiveEvery = TimeSpan.FromSeconds(4);
     private const uint HousingIndoor = 14;
 
     private readonly Configuration config;
     private readonly Stopwatch sinceFocus = Stopwatch.StartNew();
     private readonly Stopwatch sinceKey = Stopwatch.StartNew();
+    private readonly Stopwatch sinceActive = Stopwatch.StartNew();
+    private readonly Stopwatch sinceTry = Stopwatch.StartNew();
     private ulong? zoneKey;
     private ulong? pendingKey;
+    private ulong? activeHash;
     private Stopwatch? houseClock;
     private MapBuildSpeed? speed;
     private string? lastProblem;
@@ -64,30 +74,44 @@ internal sealed class MapWatch : IDisposable
                 Maps.Leave();
                 Maps.Enabled = false;
             }
-            zoneKey = pendingKey = null;
-            houseClock = null;
+            Forget();
             return;
         }
         Maps.Enabled = true;
 
         // Logged out, or on the way to another zone: that zone's build stops. A trip within the zone (the aethernet,
         // a teleport to another of its aetherytes) keeps it: the zone's layout stays as it was.
-        var c = Services.Condition;
-        var away = !Services.ClientState.IsLoggedIn || (Maps.Territory != 0 && Services.ClientState.TerritoryType != Maps.Territory);
-        if (away)
+        if (!Services.ClientState.IsLoggedIn || (Maps.Territory != 0 && Services.ClientState.TerritoryType != Maps.Territory))
         {
             if (zoneKey != null || pendingKey != null || Maps.Territory != 0) Maps.Leave();
-            zoneKey = pendingKey = null;
-            houseClock = null;
+            Forget();
             return;
         }
+        var c = Services.Condition;
         if (c[ConditionFlag.BetweenAreas] || c[ConditionFlag.BetweenAreas51]) return;
 
-        // The layout is checked four times a second: cheap, but there is no need for more.
-        if (sinceKey.ElapsedMilliseconds >= 250 || pendingKey != null)
+        // The layout is checked four times a second (cheap); a house waiting for its collision once a second.
+        if (sinceKey.Elapsed >= TimeSpan.FromMilliseconds(250) && (pendingKey == null || sinceTry.Elapsed >= HouseRetry))
         {
             sinceKey.Restart();
-            if (ZoneReader.LayoutKey() is { } key && key != zoneKey) Enter(key);
+            if (ZoneReader.LayoutKey() is { } layout && layout.Key != zoneKey)
+            {
+                sinceTry.Restart();
+                Enter(layout.Key, layout.Territory, reread: false);
+            }
+        }
+
+        // Within the zone: colliders switched on or off since it was read.
+        if (zoneKey is { } current && sinceActive.Elapsed >= ActiveEvery)
+        {
+            sinceActive.Restart();
+            var now = ZoneReader.ActiveHash();
+            if (now != null && activeHash != null && now != activeHash && ZoneReader.LayoutKey() is { } layout && layout.Key == current)
+            {
+                DebugLog.Write("map", $"zone {layout.Territory}: colliders were switched on or off; reading the zone again");
+                Enter(layout.Key, layout.Territory, reread: true);
+            }
+            else if (now != null) activeHash = now;
         }
 
         if (zoneKey != null && sinceFocus.ElapsedMilliseconds >= 500 && Services.Objects.LocalPlayer is { } me)
@@ -97,13 +121,21 @@ internal sealed class MapWatch : IDisposable
         }
     }
 
-    /// <summary>The zone as laid out now is new: read it and hand it over (a house once its collision has loaded).</summary>
-    private void Enter(ulong key)
+    private void Forget()
     {
-        var territory = Services.ClientState.TerritoryType;
+        zoneKey = pendingKey = activeHash = null;
+        houseClock = null;
+    }
+
+    /// <summary>
+    /// The zone as laid out now is new (or its switched colliders changed, <paramref name="reread"/>): read it and hand
+    /// it over (a house once its collision has loaded).
+    /// </summary>
+    private void Enter(ulong key, uint territory, bool reread)
+    {
         var row = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.TerritoryType>().GetRowOrDefault(territory);
         if (row is not { } zone || Services.Objects.LocalPlayer is not { } me) return;
-        if (pendingKey != key)
+        if (!reread && pendingKey != key)
         {
             if (zoneKey != null) Maps.Leave();
             zoneKey = null;
@@ -111,12 +143,11 @@ internal sealed class MapWatch : IDisposable
             houseClock = null;
         }
         var use = zone.TerritoryIntendedUse.RowId;
-        var house = use == HousingIndoor;
-        var flight = FlightRule.HasFlightMap(territory, use, zone.AetherCurrentCompFlgSet.RowId);
+        var flight = FlightRule.HasFlightMap(use, zone.AetherCurrentCompFlgSet.RowId);
 
         ZoneLayout? layout;
         string? why;
-        if (house)
+        if (use == HousingIndoor)
         {
             houseClock ??= Stopwatch.StartNew();
             var waited = houseClock.Elapsed >= HouseWait;
@@ -145,9 +176,11 @@ internal sealed class MapWatch : IDisposable
         pendingKey = null;
         houseClock = null;
         zoneKey = key;
+        activeHash = ZoneReader.ActiveHash();
+        sinceActive.Restart();
         Maps.Enter(layout, me.Position);
     }
 
-    /// <summary>Stops building; waits a few seconds for the last save.</summary>
+    /// <summary>Stops building; nothing is saved after this.</summary>
     public void Dispose() => Maps.Dispose();
 }

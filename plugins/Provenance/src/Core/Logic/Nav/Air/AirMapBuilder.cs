@@ -106,7 +106,9 @@ public static class AirMapBuilder
     /// </summary>
     /// <param name="near">Where the player stands, the zone's aetherytes, the places to be flown to.</param>
     /// <param name="watch">A spot (X and Z) the builder is to explain in <see cref="AirBuildStats.Watched"/>.</param>
-    public static AirMap Build(ZoneScene scene, AirSettings? settings, IReadOnlyList<Vector3>? near, out AirBuildStats stats, Vector2? watch = null)
+    /// <param name="cancel">Checked between placements and between the steps: a build that is no longer wanted ends within a few milliseconds (<see cref="OperationCanceledException"/>).</param>
+    public static AirMap Build(ZoneScene scene, AirSettings? settings, IReadOnlyList<Vector3>? near, out AirBuildStats stats, Vector2? watch = null,
+        System.Threading.CancellationToken cancel = default)
     {
         settings ??= new AirSettings();
         if (!(settings.Cell > 0.1f) || settings.Widen < 0 || settings.Margin < 0 || !(settings.HeightStep > 0))
@@ -127,6 +129,7 @@ public static class AirMapBuilder
         var rect = new Box3(new Vector3(minX, float.NegativeInfinity, minZ), new Vector3(maxX, float.PositiveInfinity, maxZ));
         for (var index = 0; index < scene.Instances.Count; index++)
         {
+            if ((index & 63) == 0) cancel.ThrowIfCancellationRequested();
             var at = scene.Instances[index];
             var mesh = scene.Meshes[at.Mesh];
             if (at.Bounds.IsEmpty) continue;
@@ -174,6 +177,7 @@ public static class AirMapBuilder
             }
         }
         stats.RasterMs = clock.Elapsed.TotalMilliseconds;
+        cancel.ThrowIfCancellationRequested();
         stats.Columns = width * depth;
         stats.Spans = solid.Count;
         stats.PeakBytes = solid.Bytes + (water?.Bytes ?? 0);
@@ -202,6 +206,7 @@ public static class AirMapBuilder
         var free = Classify(solid, settings, stats, width, watched);
         stats.FreeBefore = free.Count;
         stats.ClassifyMs = clock.Elapsed.TotalMilliseconds;
+        cancel.ThrowIfCancellationRequested();
         clock.Restart();
 
         for (var pass = 0; pass < settings.Widen; pass++)
@@ -210,6 +215,7 @@ public static class AirMapBuilder
             free = Narrow(free, width, depth, width);
         }
         stats.WidenMs = clock.Elapsed.TotalMilliseconds;
+        cancel.ThrowIfCancellationRequested();
         clock.Restart();
 
         var first = new int[width * depth + 1];
@@ -255,6 +261,7 @@ public static class AirMapBuilder
         first[width * depth] = low.Count;
         stats.Places = low.Count;
         stats.FinishMs = clock.Elapsed.TotalMilliseconds;
+        cancel.ThrowIfCancellationRequested();
         clock.Restart();
 
         var places = new AirPlaces.Places(minX, minZ, width, depth, first, low.ToArray(), high.ToArray(), flags.ToArray());
@@ -263,6 +270,7 @@ public static class AirMapBuilder
         if (near is { Count: > 0 }) places = AirPlaces.Keep(places, near, settings, yLow, step);
         stats.Kept = places.Low.Length;
         stats.KeepMs = clock.Elapsed.TotalMilliseconds;
+        cancel.ThrowIfCancellationRequested();
         clock.Restart();
 
         var map = new AirMap(settings, places.MinX, places.MinZ, places.Width, places.Depth, yLow, step, top, places.First, places.Low, places.High, places.Flags);

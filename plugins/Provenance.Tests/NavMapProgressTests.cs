@@ -63,4 +63,19 @@ public class NavMapProgressTests
     [InlineData(MapPhase.Failed, FlightState.NotHere, 0, 0, "Couldn't be mapped")]
     public void ThePageSaysTheStateInPlainWords(MapPhase phase, FlightState flight, int done, int total, string words)
         => Assert.Equal(words, new MapProgress(1, phase, done, total, flight).Words);
+
+    [Theory]
+    [InlineData(MapPhase.Off, "Off")]
+    [InlineData(MapPhase.Waiting, "Waiting for the zone to load")]
+    [InlineData(MapPhase.Reading, "Reading the zone")]
+    [InlineData(MapPhase.Building, "Building")]
+    [InlineData(MapPhase.Ready, "Ready")]
+    [InlineData(MapPhase.NotMapped, "Not mapped")]
+    [InlineData(MapPhase.Failed, "Couldn't be mapped")]
+    public void TheStateInAWordStartsTheFullWords(MapPhase phase, string state)
+    {
+        var progress = new MapProgress(1, phase, 1, 2, FlightState.Ready);
+        Assert.Equal(state, progress.State);
+        Assert.StartsWith(state, progress.Words);
+    }
 }

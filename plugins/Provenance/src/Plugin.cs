@@ -133,14 +133,14 @@ public sealed class Plugin : IDalamudPlugin
         catch (Exception e) { Services.Log.Error(e, "Adding the server info bar entry failed"); }
         try
         {
-            mapBar = new Core.Game.Nav.MapBar(Config, Context.Navigation.Maps, () =>
+            mapBar = new Core.Game.Nav.MapBar(Config, Context.Maps, () =>
             {
                 Main.IsOpen = true;
                 Main.Select<NavigationPage>();
             });
         }
         catch (Exception e) { Services.Log.Error(e, "Adding the map's server info bar entry failed"); }
-        mapOverlay = new Core.Game.Nav.MapOverlay(Config, Context.Navigation.Maps);
+        mapOverlay = new Core.Game.Nav.MapOverlay(Config, Context.Maps);
         pluginInterface.UiBuilder.Draw += DrawMapOverlay;
 
         var help = new CommandInfo(OnCommand) { HelpMessage = "Open Provenance. /provenance plan | browse | import | character | settings | start | pause | stop | compact | bugreport | landing | tp <aetheryte> | flag" };

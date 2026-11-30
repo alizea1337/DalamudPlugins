@@ -21,6 +21,11 @@ public enum NavStatus : byte
     NotMapped,
     /// <summary>A flight question where nobody flies: no flight map is made here.</summary>
     NoFlightHere,
+    /// <summary>
+    /// People fly here, but the zone's flight map couldn't be made (the log says why): a trip can still go on the ground
+    /// (stage 3 falls back to it with a plain word).
+    /// </summary>
+    NoFlightMap,
 }
 
 /// <summary>An answer of the maps: its status and, when there is one, the value.</summary>

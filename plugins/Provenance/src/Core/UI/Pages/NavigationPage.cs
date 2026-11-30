@@ -25,8 +25,7 @@ internal sealed class NavigationPage : Page
 
     public NavigationPage(CoreContext core) : base(core) { }
 
-    private MapWatch Watch => Context.Navigation;
-    private NavMaps Maps => Watch.Maps;
+    private NavMaps Maps => Context.Maps;
 
     public override string Title => "Navigation";
     public override FontAwesomeIcon Icon => FontAwesomeIcon.Map;
@@ -98,15 +97,16 @@ internal sealed class NavigationPage : Page
     {
         var s = Ui.S;
         var progress = Maps.Progress;
-        var (word, colour, icon) = progress.Phase switch
+        var word = progress.State;
+        var (colour, icon) = progress.Phase switch
         {
-            MapPhase.Off => ("Off", Palette.TextMuted, FontAwesomeIcon.PowerOff),
-            MapPhase.Waiting => ("Waiting for the zone", Palette.TextMuted, FontAwesomeIcon.HourglassHalf),
-            MapPhase.Reading => ("Reading the zone", Palette.Accent, FontAwesomeIcon.HourglassHalf),
-            MapPhase.Building => ("Mapping", Palette.Accent, FontAwesomeIcon.Map),
-            MapPhase.Ready => ("Ready", Palette.Accent, FontAwesomeIcon.Check),
-            MapPhase.NotMapped => ("Not mapped", Palette.TextMuted, FontAwesomeIcon.Ban),
-            _ => ("Couldn't be mapped", Palette.Danger, FontAwesomeIcon.ExclamationTriangle),
+            MapPhase.Off => (Palette.TextMuted, FontAwesomeIcon.PowerOff),
+            MapPhase.Waiting => (Palette.TextMuted, FontAwesomeIcon.HourglassHalf),
+            MapPhase.Reading => (Palette.Accent, FontAwesomeIcon.HourglassHalf),
+            MapPhase.Building => (Palette.Accent, FontAwesomeIcon.Map),
+            MapPhase.Ready => (Palette.Accent, FontAwesomeIcon.Check),
+            MapPhase.NotMapped => (Palette.TextMuted, FontAwesomeIcon.Ban),
+            _ => (Palette.Danger, FontAwesomeIcon.ExclamationTriangle),
         };
         // The zone's name with its state beside it, the chip centred on the name's line.
         using (Ui.F.Strong.Push()) Ui.Text(ZoneName(Maps.Territory));
@@ -200,15 +200,15 @@ internal sealed class NavigationPage : Page
     private static string SpeedWords(MapBuildSpeed speed)
     {
         var plan = CpuCores.Plan(speed);
-        var logical = CpuCores.Logical;
+        var cores = CpuCores.Physical;
         var threads = plan.Workers == 1 ? "1 thread" : $"{plan.Workers} threads";
         return speed switch
         {
             MapBuildSpeed.Gentle => plan.EfficiencyCoresOnly
                 ? $"{threads} at the lowest priority, kept on your processor's efficiency cores so the game has the fast ones to itself. A big zone takes a few minutes."
-                : $"{threads} of your PC's {logical} at the lowest priority. A big zone takes a few minutes.",
-            MapBuildSpeed.Fast => $"{threads} of your PC's {logical} at low priority: the quickest maps, and the busiest PC while a new zone is mapped.",
-            _ => $"{threads} of your PC's {logical} at low priority. Recommended.",
+                : $"{threads} at the lowest priority (your PC has {cores} cores). A big zone takes a few minutes.",
+            MapBuildSpeed.Fast => $"{threads} at low priority (your PC has {cores} cores): the quickest maps, and the busiest PC while a new zone is mapped.",
+            _ => $"{threads} at low priority (your PC has {cores} cores). Recommended.",
         };
     }
 
