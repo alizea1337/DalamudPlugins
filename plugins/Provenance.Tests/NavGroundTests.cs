@@ -88,9 +88,10 @@ public class NavGroundTests
     }
 
     /// <summary>
-    /// A placed object is stepped onto only up to <see cref="GroundSettings.PlacedClimb"/>; the ground itself keeps the
-    /// game's 0.6. The planters by the Carline Canopy in New Gridania (f1t0_a0_plnt1: street at -8.05, their top at
-    /// -7.51) were walked over and the player stuck on them (2026-11-30); a bank of the ground as high stays a step.
+    /// The top of a small placed object is stepped onto only up to <see cref="GroundSettings.PlacedClimb"/>; the ground
+    /// keeps the game's 0.6. The planters by the Carline Canopy in New Gridania (f1t0_a0_plnt1: street at -8.05, their
+    /// top at -7.51) were walked over and the player stuck on them (2026-11-30); a bank of the ground as high stays a
+    /// step. Here the boxes count as small (the rule itself; a real planter is too narrow to keep a top after erosion).
     /// </summary>
     [Fact]
     public void APlanterIsNoStepButTheGroundAsHighIs()
@@ -100,10 +101,56 @@ public class NavGroundTests
             .Block(new Vector3(10, -8.05f, 0), new Vector3(20, -7.51f, 14))
             .Floor(10, 18, 20, 32, -7.50f)
             .Build();
-        using var map = BuildAll(scene);
+        using var map = BuildAll(scene, Small with { SmallFootprint = 1000 });
 
         Assert.Equal(PathEnd.Unreachable, map.FindPath(new Vector3(4, -8.05f, 7), new Vector3(16, -7.51f, 7)).End);
         Assert.Equal(PathEnd.Complete, map.FindPath(new Vector3(4, -8.05f, 25), new Vector3(16, -7.50f, 25)).End);
+    }
+
+    /// <summary>
+    /// A row of planters with a gap: the way goes through the gap, never over a planter (the inn in New Gridania). The
+    /// planters are their true size, small, so their tops are no step.
+    /// </summary>
+    [Fact]
+    public void AWayGoesBetweenPlantersNotOverThem()
+    {
+        var builder = new ZoneScene.Builder().Floor(0, 0, 24, 24, -8.05f);
+        // Planters 2.5 by 1.3 along z = 12, from wall to wall but for a gap of 2.4 between x = 10.8 and 13.2.
+        for (var x = 0.8f; x < 10; x += 2.5f) builder.Block(new Vector3(x - 0.8f, -8.05f, 11.4f), new Vector3(x + 1.7f, -7.51f, 12.7f));
+        for (var x = 13.2f; x < 24; x += 2.5f) builder.Block(new Vector3(x, -8.05f, 11.4f), new Vector3(x + 2.5f, -7.51f, 12.7f));
+        using var map = BuildAll(builder.Build());
+
+        var path = map.FindPath(new Vector3(4, -8.05f, 4), new Vector3(4, -8.05f, 20));
+        Assert.Equal(PathEnd.Complete, path.End);
+        Assert.All(path.Corners, c => Assert.True(c.Y < -7.8f, $"over a planter at {c}"));
+        Assert.Contains(path.Corners, c => c.X >= 10.5f && c.X <= 13.5f && c.Z > 11.4f && c.Z < 12.7f);
+    }
+
+    /// <summary>The town's own floors are not small: a placed deck 0.45 up, and stairs of placed pieces, are walked.</summary>
+    [Theory]
+    [InlineData(0.45f)]
+    [InlineData(0.55f)]
+    public void APlacedDeckAStepUpIsWalked(float rise)
+    {
+        var scene = new ZoneScene.Builder()
+            .Floor(0, 0, 10, 16, 0)
+            .Block(new Vector3(10, -1, 0), new Vector3(24, rise, 16))
+            .Build();
+        using var map = BuildAll(scene);
+
+        Assert.Equal(PathEnd.Complete, map.FindPath(new Vector3(4, 0, 8), new Vector3(18, rise, 8)).End);
+    }
+
+    [Fact]
+    public void StairsOfSmallPlacedPiecesAreWalked()
+    {
+        // Steps 0.3 high and 1 deep, each its own piece 1 by 2.5 (small): rises within two cells are always a step.
+        var builder = new ZoneScene.Builder().Floor(0, 0, 10, 2.5f, 0);
+        for (var i = 0; i < 6; i++) builder.Block(new Vector3(10 + i, -1, 0), new Vector3(11 + i, 0.3f * (i + 1), 2.5f));
+        builder.Block(new Vector3(16, -1, 0), new Vector3(26, 1.8f, 2.5f));
+        using var map = BuildAll(builder.Build());
+
+        Assert.Equal(PathEnd.Complete, map.FindPath(new Vector3(4, 0, 1.25f), new Vector3(22, 1.8f, 1.25f)).End);
     }
 
     [Theory]
@@ -402,8 +449,30 @@ public class NavGroundTests
             });
 
         Assert.DoesNotContain(swum, v => v.X < 11.5f);
-        Assert.Contains(swum, v => v.X > 26.5f && v.X < 29.5f);
-        Assert.Contains(swum, v => v.X > 14 && v.X < 24);
+        // The water's top, half a yalm round: under the bank none, under the bridge and in the open some.
+        Assert.Null(map.Nearest(new Vector3(6, 0, 8), 0.5f, 0.5f));
+        Assert.NotNull(map.Nearest(new Vector3(28, 0, 8), 0.5f, 0.5f));
+        Assert.NotNull(map.Nearest(new Vector3(20, 0, 8), 0.5f, 0.5f));
+    }
+
+    /// <summary>A pier of a single sheet, or a deck thinner than a step (its underside merges with its top), is no ground over the water: it is swum under.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void WaterUnderAThinOrOneSidedPierIsSwum(bool oneSided)
+    {
+        var builder = new ZoneScene.Builder()
+            .Floor(0, 0, 40, 16, 0, Surfaces.Water)
+            .Floor(0, 0, 40, 16, -3);
+        if (oneSided)
+        {
+            var sheet = builder.Mesh(new[] { new Vector3(14, 3, 0), new Vector3(24, 3, 0), new Vector3(24, 3, 16), new Vector3(14, 3, 16) }, new[] { 0, 2, 1, 0, 3, 2 });
+            builder.Place(sheet, Matrix4x4.Identity);
+        }
+        else builder.Block(new Vector3(14, 3, 0), new Vector3(24, 3.2f, 16));
+        using var map = BuildAll(builder.Build());
+
+        Assert.NotNull(map.Nearest(new Vector3(19, 0, 8), 0.5f, 0.5f));
     }
 
     /// <summary>

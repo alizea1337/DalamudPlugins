@@ -58,10 +58,12 @@ public sealed class GroundTileBuilder
     private readonly ColumnExtent extent = new();
     private float[] verts = new float[3 * 3 * 4096];
     private int[] areas = new int[4096];
-    private bool[] placedTriangles = new bool[4096];
+    private byte[] tops = new byte[4096];
     private int triangles;
     private float boxMinX, boxMinZ, boxMaxX, boxMaxZ, lowest, highest;
     private ColliderOrigin origin;
+    /// <summary>Whose the triangles being collected are (<see cref="SpanGrid.TopOfGround"/> and so on).</summary>
+    private byte top;
 
     public GroundTileBuilder(GroundSettings settings)
     {
@@ -149,14 +151,14 @@ public sealed class GroundTileBuilder
         if (triangles == areas.Length)
         {
             Array.Resize(ref areas, areas.Length * 2);
-            Array.Resize(ref placedTriangles, placedTriangles.Length * 2);
+            Array.Resize(ref tops, tops.Length * 2);
             Array.Resize(ref verts, verts.Length * 2);
         }
         var at = triangles * 9;
         verts[at] = a.X; verts[at + 1] = a.Y; verts[at + 2] = a.Z;
         verts[at + 3] = b.X; verts[at + 4] = b.Y; verts[at + 5] = b.Z;
         verts[at + 6] = c.X; verts[at + 7] = c.Y; verts[at + 8] = c.Z;
-        placedTriangles[triangles] = origin != ColliderOrigin.Terrain;
+        tops[triangles] = top;
         areas[triangles++] = area;
         lowest = MathF.Min(lowest, MathF.Min(a.Y, MathF.Min(b.Y, c.Y)));
         highest = MathF.Max(highest, MathF.Max(a.Y, MathF.Max(b.Y, c.Y)));
@@ -177,6 +179,7 @@ public sealed class GroundTileBuilder
         foreach (var i in placements)
         {
             origin = scene.Instances[i].Origin;
+            top = TopOf(scene.Instances[i]);
             scene.Triangles(i, collect);
         }
         return triangles;
@@ -222,7 +225,7 @@ public sealed class GroundTileBuilder
         // 1. The height field: every triangle as solid columns of cells, the walkable ones marked by their area.
         var border = s.BorderCells;
         ResetGrid(tile);
-        grid.Rasterize(verts, areas, found, s.WalkableClimbCells, placedTriangles);
+        grid.Rasterize(verts, areas, found, s.WalkableClimbCells, tops);
         FillSolids(scene);
         DropGroundUnderWater();
         DropWaterUnderGround();
@@ -369,6 +372,15 @@ public sealed class GroundTileBuilder
     /// of other shapes are left hollow: whether a mesh is closed can't be told cheaply, and an open one filled would
     /// swallow the floor under it.
     /// </summary>
+    /// <summary>
+    /// Whose a placement's surfaces are: the terrain's, a placed object's, or a small placed object's (small enough
+    /// across, <see cref="GroundSettings.SmallFootprint"/>, to be something standing on the ground: a planter, a crate).
+    /// </summary>
+    private byte TopOf(in ColliderInstance at)
+        => at.Origin == ColliderOrigin.Terrain ? SpanGrid.TopOfGround
+            : (at.Bounds.Max.X - at.Bounds.Min.X) * (at.Bounds.Max.Z - at.Bounds.Min.Z) <= Settings.SmallFootprint ? SpanGrid.TopOfSmall
+            : SpanGrid.TopOfPlaced;
+
     internal void FillSolids(ZoneScene scene)
     {
         foreach (var i in placements)
@@ -388,7 +400,7 @@ public sealed class GroundTileBuilder
                 var c = Vector3.Transform(mesh.Vertices[indices[t + 2]], at.World);
                 grid.Widen(new SpanGrid.Corners(a, b, c), extent);
             }
-            foreach (var (x, z, low, high) in extent.Columns()) grid.Add(x, z, low, high, AreaObstacle, Settings.WalkableClimbCells, at.Origin != ColliderOrigin.Terrain);
+            foreach (var (x, z, low, high) in extent.Columns()) grid.Add(x, z, low, high, AreaObstacle, Settings.WalkableClimbCells, TopOf(at));
         }
     }
 
@@ -400,10 +412,10 @@ public sealed class GroundTileBuilder
     /// of reach on foot is an assumption, to check in game (could a character wade in water up to the chest?).
     /// </summary>
     /// <summary>
-    /// Water whose first surface above faces up lies inside the ground: a stream's surface reaching on under its bank
-    /// or a street (New Gridania), which the files draw as one sheet. It is not swum. Under a bridge, a deck or a rock
-    /// the first surface above is their underside, which faces down (a solid that is never walked), and the water
-    /// there stays. Only walkable upward faces count as "facing up": a steep one can't be told from an underside.
+    /// Water whose first surface above is the terrain's, facing up, lies inside the ground: a stream's surface reaching
+    /// on under its bank, which the files draw as one sheet. It is not swum. Under a bridge, a deck, a pier or a rock
+    /// (placed objects, even a single sheet or a deck so thin its underside merges with its top) it stays. Only walkable
+    /// upward faces count as "facing up": a steep one can't be told from an underside.
     /// </summary>
     internal void DropWaterUnderGround()
     {
@@ -413,7 +425,7 @@ public sealed class GroundTileBuilder
                 {
                     if (grid.Area(span) is not (AreaWater or AreaWaterNoLanding)) continue;
                     var above = grid.Next(span);
-                    if (above != -1 && grid.Area(above) is AreaGround or AreaGroundNoLanding) grid.SetArea(span, AreaObstacle);
+                    if (above != -1 && grid.Area(above) is AreaGround or AreaGroundNoLanding && grid.Earth(above)) grid.SetArea(span, AreaObstacle);
                 }
     }
 

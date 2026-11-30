@@ -43,11 +43,18 @@ public sealed record GroundSettings
     /// <summary>The highest step a character walks up (or down) without a jump.</summary>
     public float AgentClimb { get; init; } = 0.6f;
     /// <summary>
-    /// The highest step up onto (or down from) a placed object's top: planters, crates, decoration, rocks. Lower than
-    /// <see cref="AgentClimb"/>, which the ground itself keeps: the game's 0.6 took the planters by New Gridania's inn
-    /// (0.54 high) as a step, and the player stuck on them (2026-11-30). A step belongs to the higher of its two floors.
+    /// The highest step up onto (or down from) the top of a small placed object (<see cref="SmallFootprint"/>): a planter,
+    /// a crate, a barrel. Lower than <see cref="AgentClimb"/>, which the ground and the town's own floors (streets, decks,
+    /// stairs) keep: the game's 0.6 took the planters by New Gridania's inn (0.54 high) as a step, and the player stuck on
+    /// them (2026-11-30). A step belongs to the higher of its two floors. Heights are whole cells: 0.4 is two cells, so a
+    /// rise up to 0.4 is always a step, one of 0.6 or more never, and one between depends on where it lies on the grid.
     /// </summary>
-    public float PlacedClimb { get; init; } = 0.5f;
+    public float PlacedClimb { get; init; } = 0.4f;
+    /// <summary>
+    /// A placed object whose footprint (its box across) is at most this many square yalms is small: an object standing on
+    /// the ground rather than ground itself. The planters by New Gridania's inn are 3.3.
+    /// </summary>
+    public float SmallFootprint { get; init; } = 8f;
     /// <summary>The steepest slope a character walks, in degrees.</summary>
     public float MaxSlope { get; init; } = 56f;
     /// <summary>Side of a tile in cells (the game uses 160: 32 yalms).</summary>
@@ -83,7 +90,7 @@ public sealed record GroundSettings
 
     internal int WalkableHeightCells => (int)MathF.Ceiling(AgentHeight / CellHeight);
     internal int WalkableClimbCells => (int)MathF.Floor(AgentClimb / CellHeight);
-    internal int PlacedClimbCells => Math.Min(WalkableClimbCells, (int)MathF.Floor(PlacedClimb / CellHeight));
+    internal int PlacedClimbCells => Math.Min(WalkableClimbCells, (int)MathF.Round(PlacedClimb / CellHeight));
     internal int WalkableRadiusCells => (int)MathF.Ceiling(AgentRadius / CellSize);
     /// <summary>Cells built round a tile so that its edges come out as if the neighbours were built with it.</summary>
     internal int BorderCells => WalkableRadiusCells + 3;
@@ -108,6 +115,7 @@ public sealed record GroundSettings
         hash.Add(AgentRadius);
         hash.Add(AgentClimb);
         hash.Add(PlacedClimb);
+        hash.Add(SmallFootprint);
         hash.Add(MaxSlope);
         hash.Add(TileCells);
         hash.Add(RegionMinSize);

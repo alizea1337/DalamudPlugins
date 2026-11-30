@@ -58,9 +58,10 @@ public static class TileFingerprint
     /// Raised whenever the builder's output changes for the same input (a new rule for a surface, say). 2: our own
     /// rasterizer on the world's grid, shapes filled from their own surface, only the bottom right under water dropped.
     /// 3: water under ground that faces up (inside the earth) is not swum. 4: a step onto a placed object's top only
-    /// within <see cref="GroundSettings.PlacedClimb"/>.
+    /// within <see cref="GroundSettings.PlacedClimb"/>. 5: only a small placed object's (<see cref="GroundSettings.SmallFootprint"/>),
+    /// and water is dropped only under the terrain's own ground.
     /// </summary>
-    public const int BuilderVersion = 4;
+    public const int BuilderVersion = 5;
 
     /// <summary>
     /// The builds of the DotRecast libraries that make and hold the tiles: another release may build differently. Their

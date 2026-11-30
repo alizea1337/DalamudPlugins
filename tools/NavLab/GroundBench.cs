@@ -39,6 +39,8 @@ public static class GroundBench
         if (Number(args, "--radius") is { } radius) s = s with { AgentRadius = radius };
         if (Number(args, "--slope") is { } slope) s = s with { MaxSlope = slope };
         if (Number(args, "--climb") is { } climb) s = s with { AgentClimb = climb };
+        if (Number(args, "--placed-climb") is { } placedClimb) s = s with { PlacedClimb = placedClimb };
+        if (Number(args, "--footprint") is { } footprint) s = s with { SmallFootprint = footprint };
         var at = Array.IndexOf(args, "--partition");
         if (at >= 0 && at + 1 < args.Length)
             s = s with { Partition = Enum.TryParse<GroundPartition>(args[at + 1], true, out var p) ? p : throw new BenchException("--partition takes watershed, monotone or layers.") };
