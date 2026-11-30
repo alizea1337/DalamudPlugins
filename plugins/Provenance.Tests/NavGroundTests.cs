@@ -87,6 +87,25 @@ public class NavGroundTests
         if (expected == PathEnd.Unreachable) Assert.True(path.Corners[^1].X < 10.5f, "the path ends at the foot of the step");
     }
 
+    /// <summary>
+    /// A placed object is stepped onto only up to <see cref="GroundSettings.PlacedClimb"/>; the ground itself keeps the
+    /// game's 0.6. The planters by the Carline Canopy in New Gridania (f1t0_a0_plnt1: street at -8.05, their top at
+    /// -7.51) were walked over and the player stuck on them (2026-11-30); a bank of the ground as high stays a step.
+    /// </summary>
+    [Fact]
+    public void APlanterIsNoStepButTheGroundAsHighIs()
+    {
+        var scene = new ZoneScene.Builder()
+            .Floor(0, 0, 10, 32, -8.05f)
+            .Block(new Vector3(10, -8.05f, 0), new Vector3(20, -7.51f, 14))
+            .Floor(10, 18, 20, 32, -7.50f)
+            .Build();
+        using var map = BuildAll(scene);
+
+        Assert.Equal(PathEnd.Unreachable, map.FindPath(new Vector3(4, -8.05f, 7), new Vector3(16, -7.51f, 7)).End);
+        Assert.Equal(PathEnd.Complete, map.FindPath(new Vector3(4, -8.05f, 25), new Vector3(16, -7.50f, 25)).End);
+    }
+
     [Theory]
     [InlineData(30f, PathEnd.Complete)]
     [InlineData(60f, PathEnd.Unreachable)]

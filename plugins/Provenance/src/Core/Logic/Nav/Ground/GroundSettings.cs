@@ -42,6 +42,12 @@ public sealed record GroundSettings
     public float AgentRadius { get; init; } = 0.5f;
     /// <summary>The highest step a character walks up (or down) without a jump.</summary>
     public float AgentClimb { get; init; } = 0.6f;
+    /// <summary>
+    /// The highest step up onto (or down from) a placed object's top: planters, crates, decoration, rocks. Lower than
+    /// <see cref="AgentClimb"/>, which the ground itself keeps: the game's 0.6 took the planters by New Gridania's inn
+    /// (0.54 high) as a step, and the player stuck on them (2026-11-30). A step belongs to the higher of its two floors.
+    /// </summary>
+    public float PlacedClimb { get; init; } = 0.5f;
     /// <summary>The steepest slope a character walks, in degrees.</summary>
     public float MaxSlope { get; init; } = 56f;
     /// <summary>Side of a tile in cells (the game uses 160: 32 yalms).</summary>
@@ -77,6 +83,7 @@ public sealed record GroundSettings
 
     internal int WalkableHeightCells => (int)MathF.Ceiling(AgentHeight / CellHeight);
     internal int WalkableClimbCells => (int)MathF.Floor(AgentClimb / CellHeight);
+    internal int PlacedClimbCells => Math.Min(WalkableClimbCells, (int)MathF.Floor(PlacedClimb / CellHeight));
     internal int WalkableRadiusCells => (int)MathF.Ceiling(AgentRadius / CellSize);
     /// <summary>Cells built round a tile so that its edges come out as if the neighbours were built with it.</summary>
     internal int BorderCells => WalkableRadiusCells + 3;
@@ -100,6 +107,7 @@ public sealed record GroundSettings
         hash.Add(AgentHeight);
         hash.Add(AgentRadius);
         hash.Add(AgentClimb);
+        hash.Add(PlacedClimb);
         hash.Add(MaxSlope);
         hash.Add(TileCells);
         hash.Add(RegionMinSize);

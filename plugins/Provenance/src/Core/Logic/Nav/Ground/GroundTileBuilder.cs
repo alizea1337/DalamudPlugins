@@ -58,6 +58,7 @@ public sealed class GroundTileBuilder
     private readonly ColumnExtent extent = new();
     private float[] verts = new float[3 * 3 * 4096];
     private int[] areas = new int[4096];
+    private bool[] placedTriangles = new bool[4096];
     private int triangles;
     private float boxMinX, boxMinZ, boxMaxX, boxMaxZ, lowest, highest;
     private ColliderOrigin origin;
@@ -148,12 +149,14 @@ public sealed class GroundTileBuilder
         if (triangles == areas.Length)
         {
             Array.Resize(ref areas, areas.Length * 2);
+            Array.Resize(ref placedTriangles, placedTriangles.Length * 2);
             Array.Resize(ref verts, verts.Length * 2);
         }
         var at = triangles * 9;
         verts[at] = a.X; verts[at + 1] = a.Y; verts[at + 2] = a.Z;
         verts[at + 3] = b.X; verts[at + 4] = b.Y; verts[at + 5] = b.Z;
         verts[at + 6] = c.X; verts[at + 7] = c.Y; verts[at + 8] = c.Z;
+        placedTriangles[triangles] = origin != ColliderOrigin.Terrain;
         areas[triangles++] = area;
         lowest = MathF.Min(lowest, MathF.Min(a.Y, MathF.Min(b.Y, c.Y)));
         highest = MathF.Max(highest, MathF.Max(a.Y, MathF.Max(b.Y, c.Y)));
@@ -219,7 +222,7 @@ public sealed class GroundTileBuilder
         // 1. The height field: every triangle as solid columns of cells, the walkable ones marked by their area.
         var border = s.BorderCells;
         ResetGrid(tile);
-        grid.Rasterize(verts, areas, found, s.WalkableClimbCells);
+        grid.Rasterize(verts, areas, found, s.WalkableClimbCells, placedTriangles);
         FillSolids(scene);
         DropGroundUnderWater();
         DropWaterUnderGround();
@@ -235,7 +238,8 @@ public sealed class GroundTileBuilder
 
         // 3. The open space above each walkable cell, kept clear of walls by the character's width, cut into regions.
         RcCompactHeightfield compact;
-        try { compact = grid.ToCompact(s.WalkableHeightCells, s.WalkableClimbCells, border, highest + 1, AreaObstacle); }
+        // A step belongs to the higher floor: onto a placed object's top only within the placed climb (a planter is no step).
+        try { compact = grid.ToCompact(s.WalkableHeightCells, s.WalkableClimbCells, border, highest + 1, AreaObstacle, s.PlacedClimbCells); }
         catch (InvalidOperationException e) { return new GroundTile(tile, fingerprint, null, found, null, e.Message); }
         RcAreas.ErodeWalkableArea(context, s.WalkableRadiusCells, compact);
         // 4. Outlines, polygons, and the detail mesh that gives the true height on each polygon. DotRecast throws where
@@ -384,7 +388,7 @@ public sealed class GroundTileBuilder
                 var c = Vector3.Transform(mesh.Vertices[indices[t + 2]], at.World);
                 grid.Widen(new SpanGrid.Corners(a, b, c), extent);
             }
-            foreach (var (x, z, low, high) in extent.Columns()) grid.Add(x, z, low, high, AreaObstacle, Settings.WalkableClimbCells);
+            foreach (var (x, z, low, high) in extent.Columns()) grid.Add(x, z, low, high, AreaObstacle, Settings.WalkableClimbCells, at.Origin != ColliderOrigin.Terrain);
         }
     }
 

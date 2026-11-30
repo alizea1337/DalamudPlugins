@@ -60,6 +60,8 @@ internal sealed class SpanGrid
     private struct Span
     {
         public int Min, Max, Area, Next;
+        /// <summary>Its top is a placed object's (not the ground's): stepped onto only within the placed climb.</summary>
+        public bool Placed;
     }
 
     private Span[] spans = new Span[1 << 15];
@@ -70,6 +72,7 @@ internal sealed class SpanGrid
     private struct OpenSpan
     {
         public int Floor, Room, Neighbours;
+        public bool Placed;
     }
 
     private OpenSpan[] openSpans = Array.Empty<OpenSpan>();
@@ -128,13 +131,15 @@ internal sealed class SpanGrid
     public int Min(int span) => spans[span].Min;
     public int Max(int span) => spans[span].Max;
     public int Area(int span) => spans[span].Area;
+    public bool Placed(int span) => spans[span].Placed;
 
     /// <summary>
     /// Adds a span to a column, merged with every span it overlaps or touches. Where the merged tops lie within
     /// <paramref name="mergeThreshold"/> cell heights of each other the higher area wins (Recast's rule: ground over
-    /// water, "no landing" over landing, anything over solid).
+    /// water, "no landing" over landing, anything over solid). The merged span is <paramref name="placed"/> as the span
+    /// whose top it keeps (either, when the tops are level).
     /// </summary>
-    public void Add(int x, int z, int min, int max, int area, int mergeThreshold)
+    public void Add(int x, int z, int min, int max, int area, int mergeThreshold, bool placed = false)
     {
         var column = x + z * Width;
         var previous = -1;
@@ -151,6 +156,8 @@ internal sealed class SpanGrid
             }
             // Overlaps: take it into the new span and drop it.
             if (at.Min < min) min = at.Min;
+            if (at.Max > max) placed = at.Placed;
+            else if (at.Max == max) placed |= at.Placed;
             if (at.Max > max) max = at.Max;
             if (Math.Abs(max - at.Max) <= mergeThreshold && at.Area > area) area = at.Area;
             var next = at.Next;
@@ -162,7 +169,7 @@ internal sealed class SpanGrid
             current = next;
         }
         var made = New();
-        spans[made] = new Span { Min = min, Max = max, Area = area, Next = previous != -1 ? spans[previous].Next : heads[column] };
+        spans[made] = new Span { Min = min, Max = max, Area = area, Placed = placed, Next = previous != -1 ? spans[previous].Next : heads[column] };
         if (previous != -1) spans[previous].Next = made;
         else heads[column] = made;
         Count++;
@@ -187,17 +194,19 @@ internal sealed class SpanGrid
     /// Cuts triangles into the grid: <paramref name="verts"/> holds nine numbers per triangle (three corners),
     /// <paramref name="areas"/> one area per triangle.
     /// </summary>
-    public void Rasterize(ReadOnlySpan<float> verts, ReadOnlySpan<int> areas, int count, int mergeThreshold)
+    /// <param name="placed">Per triangle, whether it is a placed object's (none given: all the ground's).</param>
+    public void Rasterize(ReadOnlySpan<float> verts, ReadOnlySpan<int> areas, int count, int mergeThreshold, ReadOnlySpan<bool> placed = default)
     {
         for (var t = 0; t < count; t++)
         {
             var v = verts.Slice(t * 9, 9);
-            Cut(new Corners(new Vector3(v[0], v[1], v[2]), new Vector3(v[3], v[4], v[5]), new Vector3(v[6], v[7], v[8])), areas[t], mergeThreshold, null);
+            Cut(new Corners(new Vector3(v[0], v[1], v[2]), new Vector3(v[3], v[4], v[5]), new Vector3(v[6], v[7], v[8])), areas[t], mergeThreshold, null,
+                t < placed.Length && placed[t]);
         }
     }
 
     /// <summary>Cuts one triangle into the grid: a span per cell it covers, of its area.</summary>
-    public void Rasterize(in Corners triangle, int area, int mergeThreshold) => Cut(triangle, area, mergeThreshold, null);
+    public void Rasterize(in Corners triangle, int area, int mergeThreshold, bool placed = false) => Cut(triangle, area, mergeThreshold, null, placed);
 
     /// <summary>
     /// Cuts one triangle of a closed shape into <paramref name="extent"/> instead of the grid: the low and high cell it
@@ -205,7 +214,7 @@ internal sealed class SpanGrid
     /// </summary>
     public void Widen(in Corners triangle, ColumnExtent extent) => Cut(triangle, 0, 0, extent);
 
-    private void Cut(in Corners t, int area, int mergeThreshold, ColumnExtent? extent)
+    private void Cut(in Corners t, int area, int mergeThreshold, ColumnExtent? extent, bool placed = false)
     {
         double ax = t.A.X, ay = t.A.Y, az = t.A.Z, bx = t.B.X, by = t.B.Y, bz = t.B.Z, cx = t.C.X, cy = t.C.Y, cz = t.C.Z;
         var minX = Math.Min(ax, Math.Min(bx, cx));
@@ -291,7 +300,7 @@ internal sealed class SpanGrid
                 if (floorCell < 0 || topCell > MaxHeight) Clipped++;
                 var bottom = Math.Clamp(floorCell, 0, MaxHeight);
                 var top = Math.Clamp(topCell, bottom + 1, MaxHeight);
-                Add(x, z, bottom, top, area, mergeThreshold);
+                Add(x, z, bottom, top, area, mergeThreshold, placed);
             }
         }
     }
@@ -450,8 +459,10 @@ internal sealed class SpanGrid
     /// at once instead of reading another tile's cells.
     /// </summary>
     /// <param name="top">The height of the field's top (Recast keeps it in the field's bounds).</param>
-    public RcCompactHeightfield ToCompact(int walkableHeight, int climb, int borderCells, float top, int nullArea)
+    /// <param name="placedClimb">The step onto a placed object's top (the higher of two floors decides); -1: the same as <paramref name="climb"/>.</param>
+    public RcCompactHeightfield ToCompact(int walkableHeight, int climb, int borderCells, float top, int nullArea, int placedClimb = -1)
     {
+        if (placedClimb < 0) placedClimb = climb;
         var columns = Width * Height;
         // The field handed out last shares the cells: take them back so that nobody reads them after they change.
         if (handedOut != null) handedOut.cells = null!;
@@ -472,7 +483,7 @@ internal sealed class SpanGrid
                 if (spans[s].Area == nullArea) continue;
                 var bottom = spans[s].Max;
                 var ceiling = spans[s].Next != -1 ? spans[spans[s].Next].Min : MaxHeight;
-                openSpans[at] = new OpenSpan { Floor = Math.Clamp(bottom, 0, MaxHeight), Room = Math.Clamp(ceiling - bottom, 0, MaxHeight) };
+                openSpans[at] = new OpenSpan { Floor = Math.Clamp(bottom, 0, MaxHeight), Room = Math.Clamp(ceiling - bottom, 0, MaxHeight), Placed = spans[s].Placed };
                 areas[at] = spans[s].Area;
                 at++;
             }
@@ -501,7 +512,9 @@ internal sealed class SpanGrid
                             var other = openSpans[k];
                             var bottom = Math.Max(span.Floor, other.Floor);
                             var ceiling = Math.Min(span.Floor + span.Room, other.Floor + other.Room);
-                            if (ceiling - bottom < walkableHeight || Math.Abs(other.Floor - span.Floor) > climb) continue;
+                            var step = other.Floor > span.Floor ? (other.Placed ? placedClimb : climb)
+                                : other.Floor < span.Floor ? (span.Placed ? placedClimb : climb) : climb;
+                            if (ceiling - bottom < walkableHeight || Math.Abs(other.Floor - span.Floor) > step) continue;
                             var layer = k - neighbour.index;
                             if (layer > maxLayers)
                             {
