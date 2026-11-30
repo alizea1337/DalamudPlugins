@@ -20,8 +20,10 @@ internal static unsafe class LogbookShop
 {
     private static readonly Lazy<string> SellLabel = new(() =>
         Services.Data.GetExcelSheet<Addon>().GetRowOrDefault(93)?.Text.ExtractText() ?? "");
-    // The ordinary sale question, and the game's extra confirmations on special items.
-    private static readonly Lazy<IReadOnlyList<QuestionShape>> SaleQuestions = new(() => Questions.Addon(3407, 397, 398, 399, 4477));
+    private static readonly Lazy<IReadOnlyList<QuestionShape>> SaleQuestions = new(() => Questions.Addon(3407, 399, 4477));
+    // The game warns separately about attached materia and full spiritbond. These questions may only be declined.
+    private static readonly Lazy<IReadOnlyList<QuestionShape>> KeepQuestions = new(() => Questions.Addon(397, 398));
+    internal readonly record struct SalePrompt(uint Window, string? Question, bool MustKeep);
 
     public static bool AnyDialog => Interact.IsOpen("SelectYesno") || Interact.IsOpen("InputNumeric") || Interact.IsOpen("ContextMenu");
 
@@ -62,9 +64,19 @@ internal static unsafe class LogbookShop
         get
         {
             var handler = Handler();
-            return handler != null && !handler->StartingBuy && !handler->StartingSell && !handler->WaitingForSellConfirm
-                && !handler->WaitingForTransactionToFinish && !handler->UpdatingBuybackItems;
+            return handler != null && IsIdle(handler);
         }
+    }
+
+    private static bool IsIdle(ShopEventHandler* handler) => !handler->StartingBuy && !handler->StartingSell
+        && !handler->WaitingForSellConfirm && !handler->WaitingForTransactionToFinish && !handler->UpdatingBuybackItems;
+
+    public static bool Settled(uint shop, uint window)
+    {
+        if (shop == 0 || window == 0 || AnyDialog || Scene.Busy) return false;
+        if (Interact.IsOpen("Shop")) return Open() == (shop, window) && Idle;
+        var handler = Handler();
+        return handler == null || handler->CurrentMode == 0 && IsIdle(handler);
     }
 
     private static InventoryItem* PhysicalSlot(LogSaleSlot sale)
@@ -76,12 +88,15 @@ internal static unsafe class LogbookShop
     }
 
     private static bool SameStack(InventoryItem* slot, LogSaleSlot sale)
-        => slot != null && !slot->IsSymbolic && !slot->IsCollectable() && slot->ItemId == sale.ItemId
+        => slot != null && !slot->IsSymbolic && slot->ItemId == sale.ItemId && slot->CrafterContentId == sale.Crafter
             && slot->IsHighQuality() == sale.HighQuality && slot->Quantity == sale.Quantity;
+
+    private static bool Protected(InventoryItem* slot) => slot == null || slot->IsCollectable()
+        || slot->SpiritbondOrCollectability != 0 || slot->Materia.ContainsAnyExcept((ushort)0);
 
     public static bool Matches(LogSaleSlot sale) => SameStack(PhysicalSlot(sale), sale);
 
-    // Count only this quality in loaded main bags. Sorting the bag can change the selected slot without selling anything.
+    // Sorting the bags can move a stack. Count this item's quality and crafter across all four loaded bags.
     public static int? Count(LogSaleSlot sale)
     {
         var inv = InventoryManager.Instance();
@@ -92,7 +107,7 @@ internal static unsafe class LogbookShop
             var container = inv->GetInventoryContainer(bag);
             if (container == null || !container->IsLoaded || container->Items == null || container->Size != LogOutputLedger.SlotsPerBag) return null;
             foreach (ref var item in new Span<InventoryItem>(container->Items, (int)container->Size))
-                if (!item.IsSymbolic && !item.IsCollectable() && item.ItemId == sale.ItemId && item.IsHighQuality() == sale.HighQuality)
+                if (!item.IsSymbolic && item.ItemId == sale.ItemId && item.IsHighQuality() == sale.HighQuality && item.CrafterContentId == sale.Crafter)
                     count += item.Quantity;
         }
         return count;
@@ -101,7 +116,7 @@ internal static unsafe class LogbookShop
     public static bool SlotCleared(LogSaleSlot sale)
     {
         var slot = PhysicalSlot(sale);
-        return slot != null && (slot->ItemId != sale.ItemId || slot->IsHighQuality() != sale.HighQuality);
+        return slot != null && (slot->ItemId != sale.ItemId || slot->IsHighQuality() != sale.HighQuality || slot->CrafterContentId != sale.Crafter);
     }
 
     public static uint InventoryWindow
@@ -132,7 +147,8 @@ internal static unsafe class LogbookShop
     public static bool OpenContext(LogSaleSlot sale, out uint owner)
     {
         owner = 0;
-        if (Scene.Busy || AnyDialog || !Matches(sale) || AgentInventoryContext.MemberFunctionPointers.OpenForItemSlot == null) return false;
+        var slot = PhysicalSlot(sale);
+        if (Scene.Busy || AnyDialog || !SameStack(slot, sale) || Protected(slot) || AgentInventoryContext.MemberFunctionPointers.OpenForItemSlot == null) return false;
         var inventory = AgentInventory.Instance();
         var context = AgentInventoryContext.Instance();
         if (context == null || inventory == null) return false;
@@ -153,7 +169,8 @@ internal static unsafe class LogbookShop
 
     public static bool ClickSell(LogSaleSlot sale, uint owner)
     {
-        if (Scene.Busy || !OwnsContext(sale, owner)) return false;
+        var slot = PhysicalSlot(sale);
+        if (Scene.Busy || !OwnsContext(sale, owner) || !SameStack(slot, sale) || Protected(slot)) return false;
         var menu = Interact.Ready("ContextMenu");
         if (menu == null || menu->AtkValues == null || menu->AtkValuesCount < 9 || menu->AtkValues[0].Type != AtkValueType.UInt
             || menu->AtkValues[0].UInt is 0 or > 32 || menu->AtkValuesCount < 8 + menu->AtkValues[0].UInt || SellLabel.Value.Length == 0) return false;
@@ -164,23 +181,41 @@ internal static unsafe class LogbookShop
         return false;
     }
 
-    /// <summary>A question must belong to this shop's pending sale of the exact selected stack.</summary>
-    public static bool Answer(LogSaleSlot sale, uint shop, uint bags, bool yes)
+    /// <summary>Recognises only an owned question about selling this physical stack, including its whole quantity.</summary>
+    public static SalePrompt? CurrentPrompt(LogSaleSlot sale, uint shop, uint bags)
     {
         var handler = Handler();
-        var question = (AddonSelectYesno*)Interact.Ready("SelectYesno");
-        if (!OwnsTransaction(handler, sale, (AtkUnitBase*)question, shop, bags) ||
-            !handler->WaitingForSellConfirm || handler->TransactionItemCount != sale.Quantity
-            || !Interact.ButtonReady(yes ? question->YesButton : question->NoButton)) return false;
-        return Questions.Answer(SaleQuestions.Value, yes) == QuestionAnswer.Answered;
+        if (Interact.IsOpen("SelectYesno"))
+        {
+            var window = Interact.Ready("SelectYesno");
+            if (!OwnsTransaction(handler, sale, window, shop, bags) || !handler->WaitingForSellConfirm
+                || handler->TransactionItemCount != sale.Quantity || Questions.Prompt() is not { } text
+                || !QuestionShape.AnyFits(text, SaleQuestions.Value) && !QuestionShape.AnyFits(text, KeepQuestions.Value)) return null;
+            return new(window->Id, text, MustKeep(handler, sale, text));
+        }
+        var numeric = (AddonInputNumeric*)Interact.Ready("InputNumeric");
+        if (!OwnsTransaction(handler, sale, (AtkUnitBase*)numeric, shop, bags)
+            || numeric->AtkValues == null || numeric->AtkValuesCount < 5 || numeric->NumericInput == null
+            || numeric->TypedAtkValues->MaxValue.Type != AtkValueType.UInt || numeric->TypedAtkValues->MaxValue.UInt != sale.Quantity) return null;
+        return new(numeric->Id, null, MustKeep(handler, sale, null));
     }
 
-    public static bool Quantity(LogSaleSlot sale, uint shop, uint bags, bool accept)
+    private static bool MustKeep(ShopEventHandler* handler, LogSaleSlot sale, string? question) =>
+        Protected(PhysicalSlot(sale)) || LogSaleReceipt.MustKeep(handler->SellIsCollectible, handler->SellIsWithMateria,
+            handler->SellIsFullySpiritbound, question, KeepQuestions.Value);
+
+    public static bool Reply(LogSaleSlot sale, uint shop, uint bags, SalePrompt observed, bool accept)
     {
+        if (CurrentPrompt(sale, shop, bags) != observed || accept && observed.MustKeep) return false;
+        if (observed.Question is { } text)
+        {
+            var window = (AddonSelectYesno*)Interact.Ready("SelectYesno");
+            if (window == null || !Interact.ButtonReady(accept ? window->YesButton : window->NoButton)) return false;
+            var questions = !accept && QuestionShape.AnyFits(text, KeepQuestions.Value) ? KeepQuestions.Value : SaleQuestions.Value;
+            return Questions.Answer(questions, accept) == QuestionAnswer.Answered;
+        }
         var numeric = (AddonInputNumeric*)Interact.Ready("InputNumeric");
-        if (!OwnsTransaction(Handler(), sale, (AtkUnitBase*)numeric, shop, bags)
-            || numeric->AtkValues == null || numeric->AtkValuesCount < 5 || numeric->NumericInput == null
-            || numeric->TypedAtkValues->MaxValue.Type != AtkValueType.UInt || numeric->TypedAtkValues->MaxValue.UInt != sale.Quantity) return false;
+        if (numeric == null) return false;
         var button = accept ? numeric->OkButton : numeric->CancelButton;
         if (!Interact.ButtonReady(button)) return false;
         if (accept)

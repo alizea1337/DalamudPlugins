@@ -14,21 +14,26 @@ internal sealed class LogMaterialCache
     private int revision = -1;
     private bool countFinished;
     private Dictionary<uint, int> previousBags = new(), previousHq = new();
+    private Dictionary<uint, CraftMaterialBudget.OrderUse> previousUses = new();
     private (uint Item, int Count, uint Recipe, bool Hq)[] previousOrder = [];
 
     public CraftMaterialBudget? Refresh(IGameCatalog catalog, LogRecipeNeeds book, Order order, Dictionary<uint, int> bags,
         Dictionary<uint, int> hq, PlannerOptions options, Func<uint, RecipeInfo?>? exactRecipe = null)
     {
         if (!book.Ready) return null;
+        var uses = CraftMaterialBudget.OrderUses(catalog, order, bags, hq, options);
+        if (uses == null) return null;
         if (last != null && revision == book.Revision && countFinished == options.CountOwnedTargets &&
-            SameOrder(order) && SameCounts(previousBags, bags) && SameCounts(previousHq, hq) && last.ChoicesMatch(catalog, options))
+            SameOrder(order) && SameCounts(previousBags, bags) && SameCounts(previousHq, hq) && SameCounts(previousUses, uses) &&
+            last.ChoicesMatch(catalog, options))
             return last;
-        last = CraftMaterialBudget.Build(catalog, book, order, bags, hq, options, exactRecipe);
+        last = CraftMaterialBudget.Build(catalog, book, order, bags, hq, options, exactRecipe, uses);
         if (last == null) return null;
         revision = book.Revision;
         countFinished = options.CountOwnedTargets;
         previousBags = new(bags);
         previousHq = new(hq);
+        previousUses = uses;
         previousOrder = order.Lines.Select(l => (l.ItemId, l.Quantity, l.RecipeId, l.Hq)).ToArray();
         return last;
     }
@@ -44,6 +49,6 @@ internal sealed class LogMaterialCache
         return true;
     }
 
-    private static bool SameCounts(Dictionary<uint, int> previous, Dictionary<uint, int> current) =>
-        previous.Count == current.Count && previous.All(p => current.TryGetValue(p.Key, out var value) && value == p.Value);
+    private static bool SameCounts<T>(Dictionary<uint, T> previous, Dictionary<uint, T> current) where T : IEquatable<T> =>
+        previous.Count == current.Count && previous.All(p => current.TryGetValue(p.Key, out var value) && p.Value.Equals(value));
 }

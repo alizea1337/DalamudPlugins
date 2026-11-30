@@ -22,6 +22,10 @@ public static class Planner
     public static Plan Build(Order order, IGameCatalog catalog, IReadOnlyDictionary<uint, int> owned, PlannerOptions options)
         => Build(order, catalog, owned, options, null);
 
+    /// <summary>The order's quantities and stock commitments without constructing its display tree.</summary>
+    internal static IReadOnlyCollection<PlanLine> StockRequirements(Order order, IGameCatalog catalog, IReadOnlyDictionary<uint, int> owned, PlannerOptions options)
+        => Build(order, catalog, owned, options, null, includeTree: false).Lines;
+
     /// <summary>Make one synthesis of this particular recipe, using the usual supply choices for its ingredients.</summary>
     public static Plan CraftOnce(RecipeInfo recipe, IGameCatalog catalog, IReadOnlyDictionary<uint, int> owned, PlannerOptions options)
     {
@@ -30,7 +34,8 @@ public static class Planner
         return Build(order, catalog, owned, options, recipe);
     }
 
-    private static Plan Build(Order order, IGameCatalog catalog, IReadOnlyDictionary<uint, int> owned, PlannerOptions options, RecipeInfo? exactRecipe)
+    private static Plan Build(Order order, IGameCatalog catalog, IReadOnlyDictionary<uint, int> owned, PlannerOptions options, RecipeInfo? exactRecipe,
+        bool includeTree = true)
     {
         var ordered = order.Lines.Where(l => l.Quantity > 0).ToList();
         // Master books and folklore tomes on the order are read, not made: they become book lines below (one
@@ -87,9 +92,13 @@ public static class Planner
         if (fallback != 0 && lines.TryGetValue(fallback, out var standIn)) Settle(standIn);
 
         var craftSteps = postOrder.Select(id => lines[id]).Where(l => l.Supply == Supply.Craft && l.Crafts > 0).ToList();
-        var tree = targets.Select(t => BuildTree(t.ItemId, t.Quantity, 0)).ToList();
-        // Ordered books show up in the tree as themselves, so the plan lists them with the rest of the order.
-        tree.AddRange(booksToLearn.Select(b => new PlanTreeNode { ItemId = b, Quantity = 1, Supply = Supply.Learn }));
+        var tree = new List<PlanTreeNode>();
+        if (includeTree)
+        {
+            tree.AddRange(targets.Select(t => BuildTree(t.ItemId, t.Quantity, 0)));
+            // Ordered books show up in the tree as themselves, so the plan lists them with the rest of the order.
+            tree.AddRange(booksToLearn.Select(b => new PlanTreeNode { ItemId = b, Quantity = 1, Supply = Supply.Learn }));
+        }
 
         // Materials below an intermediate that stock fully covers are not needed at all (bait still missing is).
         foreach (var id in lines.Where(kv => kv.Value.Needed == 0 && !kv.Value.IsTarget && kv.Value.MissingBait == 0).Select(kv => kv.Key).ToList())

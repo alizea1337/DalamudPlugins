@@ -9,11 +9,15 @@ namespace Provenance.Modules.Logbook.Logic;
 
 internal sealed class CraftMaterialBudget
 {
+    internal readonly record struct OrderUse(int Held, bool Hq, bool IsTarget, int Surplus);
+
     private readonly Dictionary<uint, int> held = new(), heldHq = new();
     private readonly Dictionary<uint, RecipeInfo> choices = new();
 
     public int Needed(uint id) => held.GetValueOrDefault(id);
     public int NeededHq(uint id) => heldHq.GetValueOrDefault(id);
+    public int NeededForSale(uint item, uint craftFood, uint craftMedicine) =>
+        item == craftFood || item == craftMedicine ? int.MaxValue : Needed(item);
 
     // Only items with competing recipes can change when a job levels up or the player learns a master book.
     public bool ChoicesMatch(IGameCatalog catalog, PlannerOptions options) =>
@@ -23,10 +27,56 @@ internal sealed class CraftMaterialBudget
         Planner.PickRecipe(catalog, options, id).Recipe ??
         catalog.RecipesFor(id).OrderBy(r => r.Level).ThenBy(r => r.RecipeId).First();
 
+    internal static Dictionary<uint, OrderUse>? OrderUses(IGameCatalog catalog, Order order, Dictionary<uint, int> bags,
+        Dictionary<uint, int> hq, PlannerOptions options)
+    {
+        var uses = new Dictionary<uint, OrderUse>();
+        if (order.IsEmpty) return uses;
+        // An imported order can exceed the planner's integer quantities. Such a plan cannot authorise a sale.
+        var demand = new Dictionary<uint, int>();
+        foreach (var target in order.Lines)
+            if (target.Quantity > 0 && !AddDemand(target.ItemId, target.Quantity)) return null;
+        var physical = options with
+        {
+            HqOwned = id => hq.GetValueOrDefault(id),
+            BaitOnHand = id => bags.GetValueOrDefault(id),
+            BuyBook = null, BuyExchange = null, BaitSource = null, // purchase explanations don't change material quantities
+        };
+        IReadOnlyCollection<PlanLine> lines;
+        try { lines = Planner.StockRequirements(order, catalog, bags, physical); }
+        catch (OverflowException) { return null; }
+        foreach (var line in lines)
+        {
+            if (line.FromStock < 0 || line.Needed < line.FromStock) return null;
+            int surplus = 0;
+            if (line.Supply == Supply.Craft && line.Recipe != null)
+            {
+                long produced = (long)line.Crafts * line.Recipe.Yield;
+                if (produced > int.MaxValue || produced < line.Remaining || produced - line.Remaining >= line.Recipe.Yield) return null;
+                surplus = (int)produced - line.Remaining;
+                foreach (var ingredient in line.Recipe.Ingredients)
+                    if (!AddDemand(ingredient.ItemId, (long)ingredient.Amount * line.Crafts)) return null;
+            }
+            if (line.FromStock > 0 || line.Hq || line.IsTarget || surplus > 0)
+                uses[line.ItemId] = new(line.FromStock, line.Hq, line.IsTarget, surplus);
+        }
+        return uses;
+
+        bool AddDemand(uint item, long count)
+        {
+            long total = demand.GetValueOrDefault(item) + count;
+            if (total < 0 || total > int.MaxValue) return false;
+            demand[item] = (int)total;
+            return true;
+        }
+    }
+
     public static CraftMaterialBudget? Build(IGameCatalog catalog, LogRecipeNeeds book, Order order, Dictionary<uint, int> bags,
-        Dictionary<uint, int> hq, PlannerOptions options, Func<uint, RecipeInfo?>? exactRecipe = null)
+        Dictionary<uint, int> hq, PlannerOptions options, Func<uint, RecipeInfo?>? exactRecipe = null, Dictionary<uint, OrderUse>? planned = null)
     {
         if (!book.Ready) return null;
+        planned ??= OrderUses(catalog, order, bags, hq, options);
+        if (planned == null) return null;
         var result = new CraftMaterialBudget();
         var availableHq = new Dictionary<uint, int>(hq);
         var produced = new Dictionary<uint, int>();
@@ -46,6 +96,29 @@ internal sealed class CraftMaterialBudget
             Request(line.ItemId, line.Quantity, recipe, line.Hq, options.CountOwnedTargets, useSurplus: line.RecipeId == 0);
         }
 
+        // The ordinary order combines equal item IDs, while explicit or blocked recipes can have other
+        // ingredients. Keep the larger commitment on each path before any notebook recipe draws stock.
+        var exactSurplus = produced;
+        var exactHqSurplus = producedHq;
+        produced = new();
+        producedHq = new();
+        foreach (var (id, use) in planned)
+        {
+            int held = Math.Max(result.Needed(id), use.Held);
+            int heldHq = Math.Max(result.NeededHq(id), use.Hq ? use.Held : 0);
+            if (held > 0)
+            {
+                result.held[id] = held;
+                result.heldHq[id] = heldHq;
+                availableHq[id] = Math.Min(hq.GetValueOrDefault(id) - heldHq, bags.GetValueOrDefault(id) - held);
+            }
+            // Credit only surplus both ways of carrying out the order would actually produce.
+            int spare = (int)Math.Min(use.Surplus, (long)exactSurplus.GetValueOrDefault(id) + exactHqSurplus.GetValueOrDefault(id));
+            int high = use.Hq ? Math.Min(spare, exactHqSurplus.GetValueOrDefault(id)) : 0;
+            Credit(produced, id, spare - high);
+            Credit(producedHq, id, high);
+        }
+
         // Every missing recipe gets one synthesis irrespective of what's in the bags.
         notebook = true;
         foreach (var (id, count) in book.Ingredients)
@@ -62,8 +135,9 @@ internal sealed class CraftMaterialBudget
 
         void Request(uint id, int quantity, RecipeInfo? recipe, bool wantHq, bool useStock, bool useSurplus = true)
         {
-            bool requireHq = wantHq && recipe?.CanHq == true;
-            if (useStock)
+            var orderUse = notebook ? default : planned.GetValueOrDefault(id);
+            bool requireHq = (wantHq || orderUse.Hq) && recipe?.CanHq == true;
+            if (useStock && (!orderUse.IsTarget || options.CountOwnedTargets))
             {
                 int all = bags.GetValueOrDefault(id) - result.Needed(id);
                 int high = availableHq.GetValueOrDefault(id);

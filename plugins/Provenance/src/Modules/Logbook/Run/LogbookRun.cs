@@ -130,10 +130,11 @@ internal sealed class LogbookRun(CoreContext core, IReadOnlyDictionary<LogKind, 
     public void Resume()
     {
         if (!Paused) return;
+        if (sales?.ResumeBlocker() is { } saleProblem) { Services.Chat.PrintError("[Provenance] " + saleProblem); return; }
         if (OtherPlugins.StartBlocker(lookFirst: true) is { } conflict) { Note(conflict); Services.Chat.PrintError("[Provenance] " + conflict); return; }
         var free = Stock.FreeSlots();
         if (LogSession.InventoryBlocker(free, core.Config.Security.MinFreeSlots) is { } inventory &&
-            !(core.Config.LogbookSellWhenLow && free < LogSession.SellBelowFreeSlots && outputs?.HasOutputs == true))
+            !(core.Config.LogbookSellWhenLow && free < LogSession.SellBelowFreeSlots && (outputs?.HasOutputs == true || outputs?.HasPendingOutputs == true)))
         { Services.Chat.PrintError("[Provenance] " + inventory); return; }
         session!.Resume();
     }

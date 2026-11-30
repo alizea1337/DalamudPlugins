@@ -28,7 +28,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     private Phase phase;
     private uint surveyTerritory;
     private int index, unread;
-    private bool consumed, workerStopping, stopProblem;
+    private bool consumed, workerStopping, stoppingForBags, stopProblem;
     private string? firstBlock, otherExpedition, requestedPause, requestedStop;
     private DateTimeOffset deadline, checkWindowsAt, nextDeparture, checkSalesAt;
     private DateTimeOffset? firstOpening;
@@ -82,7 +82,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
             case Phase.Selling:
                 sales!.Tick();
                 Status = sales.Status;
-                if (sales.Failure is { } why) { sales.Cancel(); Hold(why); }
+                if (sales.Failure is { } why) { sales.Cancel(); Hold(sales.Failure ?? why); }
                 else if (sales.Finished) NewSurvey();
                 break;
         }
@@ -102,7 +102,11 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         {
             if (phase == Phase.Work)
             {
-                if (securityStop != null) RequestWorkerStop(now);
+                if (securityStop != null && !workerStopping)
+                {
+                    stoppingForBags = true;
+                    RequestWorkerStop(now);
+                }
                 return;
             }
             if (phase == Phase.Confirm) return;
@@ -198,7 +202,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
             if (beforeEntry?.Invoke() is { } busy) { Hold(busy); return; }
             Current = entry;
             phase = Phase.Work;
-            workerStopping = false;
+            workerStopping = stoppingForBags = false;
             deadline = now.AddHours(2);
             worker.Begin(entry, startingGil);
             Status = worker.Status;
@@ -249,6 +253,13 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         if (requestedStop is { } stop) { End(stop, stopProblem); return; }
         if (requestedPause != null) { Hold("Paused"); return; }
         if (credited) { AfterEntry(); return; }
+        if (stoppingForBags && failure == null)
+        {
+            Current = null;
+            checkSalesAt = default;
+            NewSurvey();
+            return;
+        }
         if (windowClosed && failure == null) { Current = null; NewSurvey(); return; }
         if (failure != null)
         {

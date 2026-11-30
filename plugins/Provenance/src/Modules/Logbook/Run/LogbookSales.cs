@@ -23,10 +23,18 @@ internal sealed class LogbookSales : ILogSaleVisit
         this.outputs = outputs;
         this.gearBlocker = gearBlocker;
         materials = new(core, recorded);
-        seller = new(core, NextSpareStack, outputs.Sold);
+        seller = new(core, NextSpareStack, outputs.Forget);
     }
 
-    public string Status => problem ?? (checking ? "Checking materials for future crafts" : seller.Status);
+    public string Status
+    {
+        get
+        {
+            if (problem != null) return problem;
+            if (!checking) return seller.Status;
+            return outputs.HasPendingOutputs ? "Checking which items reached your bags" : "Checking materials for future crafts";
+        }
+    }
     public string? Failure => problem ?? (visiting ? seller.Failure : null);
     public bool Finished => !checking && (!visiting || seller.Finished);
 
@@ -35,10 +43,10 @@ internal sealed class LogbookSales : ILogSaleVisit
 
     public bool TryBegin()
     {
-        if (!outputs.HasOutputs) return false;
+        if (!outputs.HasOutputs && !outputs.HasPendingOutputs) return false;
         problem = null;
         visiting = false;
-        checking = !materials.Ready;
+        checking = !materials.Ready || outputs.HasPendingOutputs;
         if (checking)
         {
             checkBy = DateTimeOffset.UtcNow.AddSeconds(30);
@@ -72,9 +80,9 @@ internal sealed class LogbookSales : ILogSaleVisit
         if (problem != null) return;
         if (checking)
         {
-            if (!materials.Ready)
+            if (!materials.Ready || outputs.HasPendingOutputs)
             {
-                if (DateTimeOffset.UtcNow >= checkBy) problem = "The Crafting Log could not be read. Check it before resuming.";
+                if (DateTimeOffset.UtcNow >= checkBy) problem = "Logbook could not check your bags and crafting materials. Check them before resuming.";
                 return;
             }
             checking = false;
@@ -88,7 +96,9 @@ internal sealed class LogbookSales : ILogSaleVisit
         checking = false;
         if (!visiting) return;
         seller.Cancel();
-        if (seller.UnconfirmedSale) problem = "The last sale could not be confirmed. Check your bags and the shop before resuming.";
+        if (seller.UnconfirmedSale) problem = LogbookSeller.CheckLastSale;
         visiting = false;
     }
+
+    public string? ResumeBlocker() => seller.ReviewReceipt();
 }

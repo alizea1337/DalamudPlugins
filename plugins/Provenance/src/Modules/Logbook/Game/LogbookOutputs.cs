@@ -1,5 +1,8 @@
 using System;
+using System.Collections.Generic;
 using Dalamud.Game.Chat;
+using Dalamud.Game.Inventory;
+using Dalamud.Game.Inventory.InventoryEventArgTypes;
 using Dalamud.Utility;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.UI.Misc;
@@ -15,24 +18,28 @@ internal sealed unsafe class LogbookOutputs
     private readonly LogOutputLedger ledger = new();
     private readonly LogBagItem[] scratch = new LogBagItem[LogOutputLedger.Slots];
     private readonly Func<uint, bool> workingOn;
-    private ILogDiscipline? worker;
+    private Func<LogOutputAction, uint, bool>? ownsOutput;
     private ulong character;
     private uint territory;
     public bool HasOutputs => ledger.HasOutputs;
+    public bool HasPendingOutputs => ledger.HasPendingOutputs;
 
     public LogbookOutputs() => workingOn = WorkingOn;
 
-    private bool WorkingOn(uint item) => worker is { } w && (w.OwnsOutput(LogOutputAction.Craft, item) ||
-        w.OwnsOutput(LogOutputAction.Gather, item) || w.OwnsOutput(LogOutputAction.Rod, item) || w.OwnsOutput(LogOutputAction.Spear, item));
+    private bool WorkingOn(uint item) => ownsOutput is { } owns && (owns(LogOutputAction.Craft, item) ||
+        owns(LogOutputAction.Gather, item) || owns(LogOutputAction.Rod, item) || owns(LogOutputAction.Spear, item));
 
-    public void Start(ILogDiscipline discipline)
+    public void Start(ILogDiscipline discipline) => Start(discipline.OwnsOutput);
+
+    public void Start(Func<LogOutputAction, uint, bool> owns)
     {
         Clear();
         character = Services.PlayerState.ContentId;
         territory = Services.ClientState.TerritoryType;
-        worker = discipline;
+        ownsOutput = owns;
         Tick();
         Services.Chat.LogMessage += OnResult;
+        Services.GameInventory.InventoryChangedRaw += OnInventory;
     }
 
     public void Tick() => Refresh(DateTimeOffset.UtcNow);
@@ -40,17 +47,21 @@ internal sealed unsafe class LogbookOutputs
     public LogSaleSlot? Next(Func<uint, int> reserve, Func<uint, int>? hqReserve = null)
         => Refresh(DateTimeOffset.UtcNow) ? ledger.Next(reserve, hqReserve, CanSell) : null;
 
-    public void Sold(LogSaleSlot sale) => ledger.Sold(sale);
+    public void Forget(LogSaleSlot sale) => ledger.Forget(sale);
 
     public void Clear()
     {
-        if (worker != null) Services.Chat.LogMessage -= OnResult;
-        worker = null;
+        if (ownsOutput != null)
+        {
+            Services.Chat.LogMessage -= OnResult;
+            Services.GameInventory.InventoryChangedRaw -= OnInventory;
+        }
+        ownsOutput = null;
         character = 0;
         ledger.Clear();
     }
 
-    private bool Ready => worker != null && LogbookCharacter.Ready && Services.PlayerState.ContentId == character;
+    private bool Ready => ownsOutput != null && LogbookCharacter.Ready && Services.PlayerState.ContentId == character;
 
     private void OnResult(ILogMessage message)
     {
@@ -64,11 +75,50 @@ internal sealed unsafe class LogbookOutputs
         if (LogOutputMessages.Read(message.LogMessageId, localSource) is not { } row ||
             !message.TryGetIntParameter(0, out var raw) || raw <= 0) return;
         var (item, kind) = ItemUtil.GetBaseId((uint)raw);
-        if (item == 0 || kind is not (ItemKind.Normal or ItemKind.Hq) || !worker!.OwnsOutput(row.Action, item)) return;
+        if (item == 0 || kind is not (ItemKind.Normal or ItemKind.Hq) || !ownsOutput!(row.Action, item)) return;
         var count = 1;
         if (row.CountIndex >= 0 && (!message.TryGetIntParameter(row.CountIndex, out count) || count < 1)) return;
+        if (Services.Data.GetExcelSheet<Item>().GetRowOrDefault(item) is not { } definition) return;
+        var crafter = row.Action == LogOutputAction.Craft && definition.EquipSlotCategory.RowId != 0 ? character : 0;
         var now = DateTimeOffset.UtcNow;
-        if (Refresh(now)) ledger.Produced(item, kind == ItemKind.Hq, count, now);
+        if (Refresh(now)) ledger.Produced(item, kind == ItemKind.Hq, count, now, crafter);
+    }
+
+    private void OnInventory(IReadOnlyCollection<InventoryEventArgs> changes)
+    {
+        if (!Ready) return;
+        var now = DateTimeOffset.UtcNow;
+        foreach (var entry in changes)
+        {
+            var item = entry.Item;
+            if (entry is InventoryItemAddedArgs) InventoryDelta(item, item.Quantity, now);
+            else if (entry is InventoryItemRemovedArgs) InventoryDelta(item, -item.Quantity, now);
+            else if (entry is InventoryItemChangedArgs update)
+            {
+                var previous = update.OldItemState;
+                if (previous.BaseItemId == item.BaseItemId && previous.IsHq == item.IsHq)
+                    // A change with the same count can be a replacement with an identically sized
+                    // stack or a modified piece of gear. Treat it as lost evidence for that slot.
+                    InventoryDelta(item, item.Quantity - previous.Quantity, now);
+                else
+                {
+                    InventoryDelta(previous, -previous.Quantity, now);
+                    InventoryDelta(item, item.Quantity, now);
+                }
+            }
+        }
+    }
+
+    private void InventoryDelta(GameInventoryItem item, int delta, DateTimeOffset now)
+    {
+        if (item.BaseItemId == 0) return;
+        var bag = (uint)item.ContainerType;
+        if (bag >= 4) { ledger.ExternalChange(item.BaseItemId, item.IsHq, now); return; }
+        var index = item.InventorySlot;
+        if (index >= LogOutputLedger.SlotsPerBag) return;
+        var slot = (int)(bag * LogOutputLedger.SlotsPerBag + index);
+        if (delta <= 0) ledger.BagDebit(slot, item.BaseItemId, item.IsHq, now);
+        else ledger.BagIncrease(slot, item.BaseItemId, item.IsHq, delta, now, WorkingOn(item.BaseItemId));
     }
 
     private bool Refresh(DateTimeOffset now)
@@ -107,17 +157,17 @@ internal sealed unsafe class LogbookOutputs
            slot->SpiritbondOrCollectability == 0 && slot->GlamourId == 0 &&
            !slot->Materia.ContainsAnyExcept((ushort)0) && !slot->Stains.ContainsAnyExcept((byte)0);
 
-    private static bool CanSell(LogSaleSlot sale)
+    private bool CanSell(LogSaleSlot sale)
     {
         if (Services.Data.GetExcelSheet<Item>().GetRowOrDefault(sale.ItemId) is not { PriceLow: > 0, IsIndisposable: false, AlwaysCollectable: false } item)
             return false;
         var inventory = InventoryManager.Instance();
         var container = inventory == null ? null : inventory->GetInventoryContainer((InventoryType)sale.Bag);
         var slot = container == null || !container->IsLoaded ? null : container->GetInventorySlot(sale.Slot);
-        if (slot == null || !Ordinary(slot) || slot->ItemId != sale.ItemId || slot->Quantity != sale.Quantity ||
+        if (slot == null || !Ordinary(slot) || slot->ItemId != sale.ItemId || slot->Quantity != sale.Quantity || slot->CrafterContentId != sale.Crafter ||
             (slot->Flags == InventoryItem.ItemFlags.HighQuality) != sale.HighQuality) return false;
         if (item.EquipSlotCategory.RowId == 0) return true;
         var gearsets = RaptureGearsetModule.Instance();
-        return slot->Condition == 30000 && gearsets != null && !gearsets->IsItemRegisteredToGearset(slot);
+        return sale.Crafter == character && slot->Condition == 30000 && gearsets != null && !gearsets->IsItemRegisteredToGearset(slot);
     }
 }

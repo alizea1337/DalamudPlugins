@@ -94,6 +94,27 @@ public class LogbookSessionTests
     }
 
     [Fact]
+    public void Restarts_an_unrecorded_entry_after_selling_intermediate_outputs_at_the_bag_reserve()
+    {
+        var seller = new SaleVisit();
+        var worker = new Worker();
+        var run = new LogSession(worker, [Near], 5000, sales: seller);
+        Frames(run, Now);
+        run.Tick(Now, 134, securityStop: "Bag reserve", sellOutputs: true, freeSlots: 2);
+        Assert.True(worker.Stopping);
+        worker.Finished = true; // Left the gathering point before finding the log target.
+        run.Tick(Now, 134, securityStop: "Bag reserve", sellOutputs: true, freeSlots: 2);
+        run.Tick(Now.AddSeconds(1), 134, securityStop: "Bag reserve", sellOutputs: true, freeSlots: 2);
+        Assert.Equal(1, seller.Visits);
+        seller.Finished = true;
+        run.Tick(Now.AddSeconds(2), 134, sellOutputs: true, freeSlots: 12);
+        Frames(run, Now.AddSeconds(3));
+        Assert.Equal(2, worker.Starts.Count);
+        Assert.Equal(Near.Id, worker.Starts[1].Id);
+        Assert.Equal(0, run.Added);
+    }
+
+    [Fact]
     public void Low_bags_with_nothing_eligible_respect_the_security_reserve()
     {
         var seller = new SaleVisit { Available = false };

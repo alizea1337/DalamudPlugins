@@ -370,8 +370,9 @@ Botanist discovery counts once.
 
 With fewer than 10 bag slots free, Logbook visits an NPC vendor to sell spare items it crafted, gathered or
 caught during the current run. On all three tabs it keeps ingredients for unfinished Crafting Log recipes
-and your current order, including materials used to make other ingredients. It checks again at the shop
-in case you changed your order. If a sale would take items you already had or leave you short for a craft,
+and your current order, including materials used to make other ingredients. It also keeps the food and medicine
+you selected for crafting. It checks again at the shop in case you changed your order. If a sale would
+take items you already had or leave you short for a craft,
 the whole stack stays in your bags.
 
 **Sell spare Logbook items** is on by default. Untick it on any Logbook tab to keep all your items.

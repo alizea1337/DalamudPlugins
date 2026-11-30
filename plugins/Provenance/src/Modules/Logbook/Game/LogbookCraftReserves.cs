@@ -15,7 +15,11 @@ internal sealed class LogbookCraftReserves(CoreContext core, Func<LogEntry, bool
     private DateTimeOffset checkAgain;
 
     public bool Ready => book?.Ready == true;
-    public int Needed(uint id) => current?.Needed(id) ?? int.MaxValue;
+    public int Needed(uint id)
+    {
+        var supplies = core.Config.Consumables;
+        return current?.NeededForSale(id, supplies.CraftFood.ItemId, supplies.CraftMedicine.ItemId) ?? int.MaxValue;
+    }
     public int NeededHq(uint id) => current?.NeededHq(id) ?? int.MaxValue;
 
     public void Completed(uint recipeId)

@@ -12,6 +12,19 @@ namespace Provenance.Tests;
 public sealed class LogbookCraftReservesTests
 {
     [Fact]
+    public void TheCurrentCraftFoodAndMedicineStayInTheBagsEvenWhenNoRecipeUsesThem()
+    {
+        var catalog = new FakeCatalog();
+        var book = new LogRecipeNeeds([Page(catalog.RecipesFor(Ingot).Single())]);
+        book.Scan(catalog.Recipe, _ => true, 1);
+        var budget = CraftMaterialBudget.Build(catalog, book, new(), new(), new(), new())!;
+        const uint medicine = 999;
+        Assert.Equal(int.MaxValue, budget.NeededForSale(TroutStew, TroutStew, medicine));
+        Assert.Equal(int.MaxValue, budget.NeededForSale(medicine, TroutStew, medicine));
+        Assert.Equal(0, budget.NeededForSale(TroutStew, 0, medicine));
+    }
+
+    [Fact]
     public void MissingAndUnreadRecipesKeepTheirOwnIngredientsUntilRecorded()
     {
         var catalog = new FakeCatalog();
@@ -223,6 +236,97 @@ public sealed class LogbookCraftReservesTests
         Assert.Equal(0, Budget()!.Needed(Ore));
         order.Lines[0].RecipeId = 9999;
         Assert.Null(Budget());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void WhenATargetIsAlsoAnIngredientBothUsesIgnoreStockForAnAdditionalOrder(bool ingotFirst)
+    {
+        var catalog = new FakeCatalog();
+        var rivets = catalog.RecipesFor(Rivets).Single();
+        var pages = new LogRecipeNeeds(new[] { Page(rivets) });
+        pages.Scan(catalog.Recipe, _ => true, 1);
+        var order = new Order();
+        if (ingotFirst) order.Add(Ingot, 1, hq: false);
+        order.Add(Rivets, 1, hq: false);
+        if (!ingotFirst) order.Add(Ingot, 1, hq: false);
+        var bags = new Dictionary<uint, int> { [Ingot] = 1, [Ore] = 6 };
+        var actual = Planner.Build(order, catalog, bags, new());
+        Assert.Equal(4, actual[Ore]!.FromStock);
+        var budget = CraftMaterialBudget.Build(catalog, pages, order, bags, new(), new())!;
+        // The order ignores existing ingots for both uses.
+        Assert.True(budget.Needed(Ore) >= actual[Ore]!.FromStock);
+    }
+
+    [Fact]
+    public void SharedHqIntermediateUsesTheFullOrdersPhysicalHighQualityFloorBeforeTheNotebook()
+    {
+        var catalog = new FakeCatalog();
+        var notebook = catalog.AddRecipe(811, Job.Goldsmith, 7, 1, (Ore, 2));
+        var ordinary = catalog.AddRecipe(812, Job.Goldsmith, 7, 1, (Ingot, 2));
+        var high = catalog.AddRecipe(813, Job.Blacksmith, 8, 1, (Ingot, 1));
+        var pages = new LogRecipeNeeds(new[] { Page(notebook) });
+        pages.Scan(catalog.Recipe, _ => false, 1);
+        var order = new Order();
+        order.Add(ordinary.ItemId, 1, hq: false);
+        order.Add(high.ItemId, 1, hq: true);
+        var bags = new Dictionary<uint, int> { [Ingot] = 3, [Ore] = 8 };
+        var hq = new Dictionary<uint, int> { [Ingot] = 1 };
+        var actual = Planner.Build(order, catalog, bags, new() { HqOwned = i => hq.GetValueOrDefault(i) });
+        Assert.True(actual[Ingot]!.Hq);
+        Assert.Equal(4, actual[Ore]!.FromStock);
+        // The callback from the normal order can include saddlebag HQ. Only the physical bag HQ is usable here.
+        var budget = CraftMaterialBudget.Build(catalog, pages, order, bags, hq, new() { HqOwned = _ => 999 })!;
+        Assert.Equal(1, budget.NeededHq(Ingot));
+        Assert.Equal(6, budget.Needed(Ore)); // 4 for both order crafts plus 2 for the notebook's own craft
+    }
+
+    [Fact]
+    public void AlternateRecipesAndQualitiesAlwaysKeepThePlannersCommittedStockAndTheNotebooksOwnIngredients()
+    {
+        var catalog = new FakeCatalog();
+        var rivets = catalog.RecipesFor(Rivets).Single();
+        var alternative = catalog.AddRecipe(Rivets, Job.Goldsmith, 50, 2, (Trout, 2));
+        var missing = catalog.AddRecipe(841, Job.Culinarian, 50, 1, (Trout, 2));
+        var book = new LogRecipeNeeds(new[] { Page(missing) });
+        book.Scan(catalog.Recipe, _ => false, 1);
+        foreach (bool reversed in new[] { false, true })
+        foreach (bool countTargets in new[] { false, true })
+        foreach (bool high in new[] { false, true })
+        foreach (bool blocked in new[] { false, true })
+        {
+            var order = new Order();
+            order.Add(Rivets, 5, rivets.RecipeId, false);
+            order.Add(Rivets, 4, alternative.RecipeId, high);
+            order.Add(Shield, 1, hq: high);
+            if (reversed) order.Lines.Reverse();
+            var before = order.Lines.Select(l => (l.ItemId, l.Quantity, l.RecipeId, l.Hq)).ToArray();
+            var bags = new Dictionary<uint, int> { [Rivets] = 4, [Ingot] = 2, [Trout] = 11, [Ore] = 13, [Log] = 7 };
+            var hq = new Dictionary<uint, int> { [Ingot] = 1, [Rivets] = 1 };
+            var options = new PlannerOptions { CountOwnedTargets = countTargets, HqOwned = id => hq.GetValueOrDefault(id),
+                RecipeBlocker = r => blocked && r.RecipeId == alternative.RecipeId ? "Not yet" : null };
+            var actual = Planner.Build(order, catalog, bags, options);
+            var budget = CraftMaterialBudget.Build(catalog, book, order, bags, hq, options)!;
+            foreach (var line in actual.Lines)
+            {
+                Assert.True(budget.Needed(line.ItemId) >= line.FromStock);
+                if (line.Hq) Assert.True(budget.NeededHq(line.ItemId) >= line.FromStock);
+            }
+            Assert.True(budget.Needed(Trout) >= System.Math.Min(bags[Trout], (actual[Trout]?.FromStock ?? 0) + 2));
+            Assert.Equal(before, order.Lines.Select(l => (l.ItemId, l.Quantity, l.RecipeId, l.Hq)).ToArray());
+        }
+    }
+
+    [Fact]
+    public void OrderWhoseCraftCountsOverflowCannotAuthoriseASale()
+    {
+        var catalog = new FakeCatalog();
+        var pages = new LogRecipeNeeds(new[] { Page(catalog.RecipesFor(Ingot).Single()) });
+        pages.Scan(catalog.Recipe, _ => true, 1);
+        var order = new Order();
+        order.Add(Rivets, int.MaxValue);
+        Assert.Null(new LogMaterialCache().Refresh(catalog, pages, order, new() { [Ore] = 20 }, new(), new()));
     }
 
     private static LogEntry Page(RecipeInfo recipe) => new(recipe.RecipeId, recipe.ItemId, 8, recipe.Level, "Recipe");

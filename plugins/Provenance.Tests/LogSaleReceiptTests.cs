@@ -1,3 +1,4 @@
+using Provenance.Core.Logic.Text;
 using Provenance.Modules.Logbook.Logic;
 using Xunit;
 
@@ -5,6 +6,18 @@ namespace Provenance.Tests;
 
 public class LogSaleReceiptTests
 {
+    [Theory]
+    [InlineData(true, false, false, null, true)]
+    [InlineData(false, true, false, null, true)]
+    [InlineData(false, false, true, null, true)]
+    [InlineData(false, false, false, "This item has materia attached. Sell?", true)]
+    [InlineData(false, false, false, "Sell the copper ingot for 4 gil?", false)]
+    public void TheMerchantCanVetoAnApparentlyEligibleStack(bool collectable, bool materia, bool bonded, string? prompt, bool keep)
+    {
+        var warning = QuestionShape.Of("This item has materia attached. Sell?");
+        Assert.Equal(keep, LogSaleReceipt.MustKeep(collectable, materia, bonded, prompt, [warning]));
+    }
+
     [Theory]
     [InlineData(7, 116, true, true)]
     [InlineData(7, 100, true, false)]   // Moving the stack to storage brings in no gil.
@@ -44,5 +57,9 @@ public class LogSaleReceiptTests
     [InlineData(true, 7, true, false)]     // The selected quantity is no longer accounted for.
     [InlineData(true, 12, false, false)]   // A matching stack has moved into another slot.
     public void ResumesAfterDecliningOnlyWhenTheMerchantAndInventoryAgree(bool idle, int count, bool sameSlot, bool safe)
-        => Assert.Equal(safe, new LogSaleReceipt(12, 5, 100).Declined(idle, count, sameSlot));
+        => Assert.Equal(safe, new LogSaleReceipt(12, 5, 100).Declined(true, idle, count, sameSlot));
+
+    [Fact]
+    public void AnUnchangedStackAloneCannotClearAnUncertainSaleOnResume()
+        => Assert.False(new LogSaleReceipt(12, 5, 100).Declined(false, true, 12, true));
 }

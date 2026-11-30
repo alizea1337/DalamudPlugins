@@ -1,8 +1,14 @@
+using System.Collections.Generic;
+using Provenance.Core.Logic.Text;
+
 namespace Provenance.Modules.Logbook.Logic;
 
 /// <summary>One sale sent to a gil shop, with the bag total for this item and quality before the click.</summary>
 internal readonly record struct LogSaleReceipt(int BeforeCount, int StackSize, int BeforeGil)
 {
+    public static bool MustKeep(bool collectable, bool materia, bool bonded, string? prompt, IReadOnlyList<QuestionShape> warnings)
+        => collectable || materia || bonded || QuestionShape.AnyFits(prompt, warnings);
+
     // Square Enix's product comparison gives both possession limits.
     public static bool CanReceiveGil(int? gil, bool freeTrial, uint price = 1, int quantity = 1, bool highQuality = false)
     {
@@ -15,6 +21,6 @@ internal readonly record struct LogSaleReceipt(int BeforeCount, int StackSize, i
     public bool Confirmed(int? count, int? gil, bool slotCleared)
         => slotCleared && count == BeforeCount - StackSize && gil > BeforeGil;
 
-    public bool Declined(bool shopIdle, int? count, bool sameSlot)
-        => shopIdle && count == BeforeCount && sameSlot;
+    public bool Declined(bool ownedDismissal, bool shopIdle, int? count, bool sameSlot)
+        => ownedDismissal && shopIdle && count == BeforeCount && sameSlot;
 }

@@ -24,7 +24,9 @@ public class LogbookSaleIntegrationTests
         ledger.Observe(bags, time);
         bags[1] = new(Ore, false, 2);
         ledger.Produced(Ore, false, 2, time);
+        ledger.BagIncrease(1, Ore, false, 2, time);
         ledger.Observe(bags, time);
+        ledger.Observe(bags, time.AddSeconds(3));
         var stock = new Dictionary<uint, int> { [Ore] = 3 };
 
         LogSaleSlot? Next()

@@ -205,7 +205,9 @@ internal sealed unsafe partial class Travel
     /// that height, not the one at the player's (a spot up on a cliff, not the foot of it), and arrives only within
     /// <see cref="SpotRise"/> of it. Null, as for every trip that doesn't give one: from the player's height, as before.
     /// </param>
-    public void GoTo(string description, uint territoryId, Vector2 approximateXz, float withinYalms, Func<Vector3?>? exactPosition, float? height = null)
+    /// <param name="useAethernet">Allow shard menus along the way. A direct trip uses a regular teleport and ordinary movement.</param>
+    public void GoTo(string description, uint territoryId, Vector2 approximateXz, float withinYalms, Func<Vector3?>? exactPosition, float? height = null,
+        bool useAethernet = true)
     {
         // A spot the player saved for this NPC: the trip ends there, at its height (walked to like any known spot).
         var saved = Landings?.Invoke() is { Count: > 0 } all ? Logic.Run.SavedLandings.For(all, territoryId, approximateXz) : null;
@@ -230,7 +232,7 @@ internal sealed unsafe partial class Travel
         trail.Clear();
         walkDeadline = DateTime.UtcNow.AddMinutes(5);
         hopFrom = hopTo = 0;
-        hopped = false;
+        hopped = !useAethernet;
         aethernetOnly = false;
         crystalTrip = null;
         viaFoundation = false;
@@ -262,8 +264,9 @@ internal sealed unsafe partial class Travel
              + (saved != null ? $"; to the spot saved for {saved.Name}, {Where(saved.Spot)}" : ""));
         if (Services.ClientState.TerritoryType == territory) { Enter(State.WaitingForMap); return; }
         if (OnFoot) { Fail($"{what} is in another zone, and what you carry doesn't go along on a teleport."); return; }
-        if (territory == Firmament) { StartFirmament(); return; }
+        if (useAethernet && territory == Firmament) { StartFirmament(); return; }
         if (Teleporter.NearestTo(territory, null) != null) { Enter(State.Teleporting); return; }
+        if (!useAethernet) { Fail($"No unlocked aetheryte leads directly to {Place(territory)}."); return; }
         if (Teleporter.AethernetRoute(territory) is not { } r) { Fail($"No unlocked aetheryte or aethernet shard leads to {Place(territory)}."); return; }
         aethernetOnly = true;
         hopped = true;
