@@ -143,11 +143,20 @@ internal sealed class LogbookPage(CoreContext core, LogbookModule module) : Page
         if (filtered.Count == 0) Ui.Wrapped("No missing entries match your search.");
         if (pages > 1)
         {
-            if (Ui.IconButton("##logbookPrev", FontAwesomeIcon.ChevronLeft, "Previous page", enabled: page > 0)) page--;
+            const float buttonSize = 30;
+            var buttonHeight = buttonSize * Ui.S;
+            var textHeight = ImGui.GetTextLineHeight();
+            var centreY = ImGui.GetCursorPosY() + MathF.Max(buttonHeight, textHeight) / 2;
+            var buttonY = centreY - buttonHeight / 2;
+
+            ImGui.SetCursorPosY(buttonY);
+            if (Ui.IconButton("##logbookPrev", FontAwesomeIcon.ChevronLeft, "Previous page", size: buttonSize, enabled: page > 0)) page--;
             ImGui.SameLine();
+            ImGui.SetCursorPosY(centreY - textHeight / 2);
             Ui.Muted($"Page {page + 1:N0} of {pages:N0}");
             ImGui.SameLine();
-            if (Ui.IconButton("##logbookNext", FontAwesomeIcon.ChevronRight, "Next page", enabled: page + 1 < pages)) page++;
+            ImGui.SetCursorPosY(buttonY);
+            if (Ui.IconButton("##logbookNext", FontAwesomeIcon.ChevronRight, "Next page", size: buttonSize, enabled: page + 1 < pages)) page++;
         }
         Ui.EndCard();
     }

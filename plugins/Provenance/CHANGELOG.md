@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.31.1
+
+The page number beneath Logbook’s missing entries now lines up with the previous and next arrows, including when you set the text and interface to different sizes.
+
 ## 0.31.0
 
 **Expeditions, log completion and safer travel**
