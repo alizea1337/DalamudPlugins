@@ -209,6 +209,18 @@ internal sealed class MapSession
 
             var seeds = Layout.Aetherytes.Count > 0 ? new List<Vector3>(Layout.Aetherytes) : null;
             var flightPrint = Layout.Flight ? MapFingerprints.Flight(built, env.Air, seeds) : 0UL;
+
+            lock (focusGate)
+            {
+                queue = new TileQueue(tiles, focus);
+                near = TileQueue.Near(tiles, focus, env.NearRadius);
+                nearLeft = near.Count;
+            }
+            zoneTiles = new HashSet<TileCoord>(tiles);
+            phase = MapPhase.Building;
+            Log($"{tiles.Count} tiles, {saved.Count} saved; read in {clock.ElapsedMilliseconds} ms");
+            Spawn();
+            // The saved flight map is unpacked once the builders are at work: the ground round the character comes first.
             if (Layout.Flight && savedFlight is { } keptFlight && keptFlight.Fingerprint == flightPrint)
             {
                 try
@@ -226,17 +238,6 @@ internal sealed class MapSession
                     Log("the saved flight map is damaged, making it again: " + e.Message);
                 }
             }
-
-            lock (focusGate)
-            {
-                queue = new TileQueue(tiles, focus);
-                near = TileQueue.Near(tiles, focus, env.NearRadius);
-                nearLeft = near.Count;
-            }
-            zoneTiles = new HashSet<TileCoord>(tiles);
-            phase = MapPhase.Building;
-            Log($"{tiles.Count} tiles, {saved.Count} saved; read in {clock.ElapsedMilliseconds} ms");
-            Spawn();
 
             var lastSave = Stopwatch.StartNew();
             while (!token.IsCancellationRequested)
