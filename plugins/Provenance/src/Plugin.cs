@@ -483,6 +483,7 @@ public sealed class Plugin : IDalamudPlugin
         catch (Exception e) { Services.Log.Error(e, "Removing the map's server info bar entry failed"); }
         // Provenance's own movement lets go of the character and its hooks before the maps go.
         Context.Mover.StoppedByPlayer -= StoppedByPlayer;
+        Context.PlaceWatch.StopYardSearches();
         try { Context.Mover.Dispose(); }
         catch (Exception e) { Services.Log.Error(e, "Stopping Provenance's movement failed"); }
         // The map builders stop between tiles; what they built is saved (a few seconds at most).

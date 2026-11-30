@@ -35,7 +35,7 @@ internal sealed class MapWatch : IDisposable, IReportSection
     private static readonly TimeSpan ActiveEvery = TimeSpan.FromSeconds(2);
     /// <summary>A change in the switched colliders is acted on once it has held this long.</summary>
     private static readonly TimeSpan Settle = TimeSpan.FromSeconds(10);
-    private const uint HousingIndoor = 14;
+    private const uint HousingOutdoor = 13, HousingIndoor = 14;
 
     private readonly Configuration config;
     private readonly Stopwatch sinceFocus = Stopwatch.StartNew();
@@ -44,6 +44,9 @@ internal sealed class MapWatch : IDisposable, IReportSection
     private readonly Stopwatch sinceTry = Stopwatch.StartNew();
     private readonly Stopwatch clock = Stopwatch.StartNew();
     private readonly ActiveWalk walk = new();
+    private readonly YardReader yardReader = new();
+    private YardChanges yard = new();
+    private uint intendedUse;
     private SteadyChange steady = new(Settle);
     private bool walking;
     private ulong? zoneKey;
@@ -123,7 +126,12 @@ internal sealed class MapWatch : IDisposable, IReportSection
             return;
         }
         var c = Services.Condition;
-        if (c[ConditionFlag.BetweenAreas] || c[ConditionFlag.BetweenAreas51]) return;
+        if (c[ConditionFlag.BetweenAreas] || c[ConditionFlag.BetweenAreas51])
+        {
+            // Wards and subdivisions share a territory id. No geometry from this visit may answer in the next.
+            if (intendedUse == HousingOutdoor) { Maps.Leave(); Forget(); }
+            return;
+        }
 
         // The layout is checked four times a second (cheap); a house waiting for its collision once a second.
         if (sinceKey.Elapsed >= TimeSpan.FromMilliseconds(250) && (pendingKey == null || sinceTry.Elapsed >= HouseRetry))
@@ -134,6 +142,23 @@ internal sealed class MapWatch : IDisposable, IReportSection
                 sinceTry.Restart();
                 Enter(layout.Key, layout.Territory, reread: false);
             }
+        }
+
+        if (intendedUse == HousingOutdoor && zoneKey is { } wardKey && Services.Objects.LocalPlayer is { } resident)
+        {
+            var territory = Maps.Territory;
+            var snapshot = yardReader.Read(territory, intendedUse);
+            if (snapshot != null && yard.Visit is { } prior && prior != snapshot.Visit)
+            {
+                // The character may move directly to a different ward without changing the layout's territory key.
+                Maps.Leave();
+                Forget();
+                Enter(wardKey, territory, reread: false);
+                if (zoneKey != wardKey) return;
+            }
+            var accepted = yard.Observe(snapshot, clock.Elapsed);
+            Maps.YardPending(yard.Pending, visitKnown: snapshot != null);
+            if (accepted != null) Maps.RefreshYard(accepted, resident.Position);
         }
 
         // Within the zone: colliders switched on or off since it was read, a little of the walk each frame.
@@ -164,6 +189,8 @@ internal sealed class MapWatch : IDisposable, IReportSection
     {
         zoneKey = pendingKey = null;
         houseClock = null;
+        if (intendedUse == HousingOutdoor) yard = new YardChanges();
+        intendedUse = 0;
         StartWatch();
     }
 
@@ -187,6 +214,8 @@ internal sealed class MapWatch : IDisposable, IReportSection
         if (!reread && pendingKey != key)
         {
             if (zoneKey != null) Maps.Leave();
+            if (intendedUse == HousingOutdoor) yard = new YardChanges();
+            intendedUse = 0;
             zoneKey = null;
             pendingKey = key;
             houseClock = null;
@@ -224,6 +253,8 @@ internal sealed class MapWatch : IDisposable, IReportSection
             }
         }
         lastProblem = null;
+        intendedUse = use;
+        if (use == HousingOutdoor) layout = layout with { OutdoorWard = true, Yard = yard.Accepted };
         pendingKey = null;
         houseClock = null;
         zoneKey = key;

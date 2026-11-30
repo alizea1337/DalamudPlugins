@@ -17,14 +17,14 @@ internal sealed partial class RunEngine
     {
         if (!Settings.CraftWhileWaiting || next is not { } n || n < PlaceTripWait || !Crafter.HasReadyWork()) return null;
         var (at, place) = PlaceChooser.ForCrafting(core, cosmic: false, skip: placesFailed);
-        return at == CraftAt.Place && place != null && !PlaceReach.IsAt(place) ? place : null;
+        return at == CraftAt.Place && place != null && !PlaceReach.IsAt(core, place) ? place : null;
     }
 
     /// <summary>
     /// Crafting here can't be interrupted by monsters: at a crafting place, in a city, a housing district, an inn room
     /// or a house, or next to an aetheryte (out in the field, monsters attack while the character crafts).
     /// </summary>
-    private bool SafeHere() => PlaceReach.SafeHere() || core.Config.Places.List.Any(p => p.CraftHere && PlaceReach.IsAt(p));
+    private bool SafeHere() => PlaceReach.SafeHere() || core.Config.Places.List.Any(p => p.CraftHere && PlaceReach.IsAt(core, p));
 
     /// <summary>
     /// Somewhere safe to craft while waiting: the aetheryte in the zone of the next timed node that's nearest to where

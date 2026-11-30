@@ -399,7 +399,11 @@ internal sealed unsafe partial class NavProbe : IDisposable
             + $"layout data pending {layout->HousingLayoutDataUpdatePending}, area updated {layout->OutdoorAreaDataUpdated}");
 
         // 1 and 7: the list, its first entries raw, and the objects they name.
-        var records = Records(furniture);
+        if (territory == null || !territory->IsLoaded() || Records(furniture) is not { } records)
+        {
+            Log("housing list still loading; no precision or tile comparison this time");
+            return $"; housing {where}: the furniture list is still loading";
+        }
         Log($"objects: list {records.Count}, object count {furniture->ObjectManager.ObjectArray.ObjectCount}, last update {furniture->LastUpdate}");
         var objects = furniture->ObjectManager.ObjectArray.Objects;
         foreach (var r in records.Take(MaxRecords))
@@ -498,14 +502,19 @@ internal sealed unsafe partial class NavProbe : IDisposable
 
     private readonly record struct Record(uint Id, Vector3 At, float Rotation, int Index, byte Stain);
 
-    private static List<Record> Records(HousingFurnitureManager* furniture)
+    private static List<Record>? Records(HousingFurnitureManager* furniture)
     {
-        var list = new List<Record>();
-        foreach (var p in furniture->FurnitureVector)
+        var count = furniture->FurnitureVector.LongCount;
+        if (count < 0 || count > furniture->FurnitureMemory.Length) return null;
+        var list = new List<Record>((int)count);
+        for (var i = 0; i < count; i++)
         {
-            var f = p.Value;
-            if (f == null) continue;
-            list.Add(new Record(f->Id, f->Position, f->Rotation, f->Index, f->Stain));
+            var f = furniture->FurnitureVector[i].Value;
+            if (f == null || f->Id == 0) return null;
+            Vector3 position = f->Position;
+            if (!float.IsFinite(position.X) || !float.IsFinite(position.Y) || !float.IsFinite(position.Z) || !float.IsFinite(f->Rotation))
+                return null;
+            list.Add(new Record(f->Id, position, f->Rotation, f->Index, f->Stain));
         }
         return list;
     }
@@ -574,7 +583,11 @@ internal sealed unsafe partial class NavProbe : IDisposable
         }
         var layout = Active();
         var furniture = &hm->OutdoorTerritory->FurnitureManager;
-        var records = Records(furniture);
+        if (!hm->OutdoorTerritory->IsLoaded() || Records(furniture) is not { } records)
+        {
+            Log($"{now.TotalSeconds:0} s yard: furniture list still loading");
+            return;
+        }
         var objects = furniture->ObjectManager.ObjectArray.Objects;
         var present = 0;
         foreach (var o in objects)

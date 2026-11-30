@@ -29,6 +29,10 @@ internal sealed class PlaceWatch
 
     public PlaceWatch(CoreContext core) => this.core = core;
 
+    internal YardPlaces Yards => yards ??= new YardPlaces(core.Maps);
+    private YardPlaces? yards;
+    internal void StopYardSearches() => yards?.Dispose();
+
     /// <summary>Each place's state as last worked out, by id.</summary>
     public IReadOnlyDictionary<int, PlaceState> Last { get; private set; } = new Dictionary<int, PlaceState>();
 

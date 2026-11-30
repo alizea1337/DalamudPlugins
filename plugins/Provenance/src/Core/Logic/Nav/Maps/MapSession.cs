@@ -87,7 +87,7 @@ internal sealed class MapSession
     private static readonly TimeSpan PreviousWait = TimeSpan.FromSeconds(15);
 
     private readonly MapEnvironment env;
-    private readonly MapSession? previous;
+    private MapSession? previous;
     private readonly Action<MapSession>? onSettled;
     private readonly CancellationTokenSource stop = new();
     private readonly Thread coordinator;
@@ -99,7 +99,11 @@ internal sealed class MapSession
     private readonly ManualResetEventSlim settled = new(false);
     private readonly ManualResetEventSlim building = new(true);
     private readonly MemoryGuard guard;
-    private readonly MapSession? inherit;
+    private MapSession? inherit;
+    private volatile WardGround? wardGround;
+    private HashSet<TileCoord> furnished = [];
+    private volatile bool comparedYard;
+    private readonly object publishGate;
     /// <summary>The fingerprint of the scene for the air, once the zone is read (a later visit compares with it).</summary>
     private ulong flightPrint;
 
@@ -129,7 +133,7 @@ internal sealed class MapSession
     /// are built again. It is also the previous visit whose save is waited for.
     /// </param>
     public MapSession(ZoneLayout layout, MapEnvironment env, Vector3 at, MapSession? previous = null, Action<MapSession>? onSettled = null,
-        MapSession? inherit = null)
+        MapSession? inherit = null, bool yardOnly = false)
     {
         Layout = layout;
         Fixes = env.Fixes.For(layout.Territory);
@@ -137,6 +141,8 @@ internal sealed class MapSession
         this.previous = inherit ?? previous;
         this.onSettled = onSettled;
         this.inherit = inherit;
+        publishGate = inherit?.publishGate ?? new object();
+        if (yardOnly) wardGround = inherit?.wardGround;
         plan = env.Plan;
         guard = Guard(env);
         focus = env.Ground.TileOf(at);
@@ -157,6 +163,7 @@ internal sealed class MapSession
     }
 
     public ZoneLayout Layout { get; }
+    public bool YardCompared => comparedYard;
     public ZoneFixes Fixes { get; }
     public IReadOnlyList<Box3> ClosedQuestGates => closedQuestGates;
     private volatile IReadOnlyList<Box3> closedQuestGates = Array.Empty<Box3>();
@@ -209,7 +216,7 @@ internal sealed class MapSession
     public void Stop(bool save = true)
     {
         if (!save) saveOnStop = false;
-        stop.Cancel();
+        lock (publishGate) stop.Cancel();
         changed.Set();
         building.Set();
         lock (planGate) Monitor.PulseAll(planGate);
@@ -296,11 +303,18 @@ internal sealed class MapSession
             Apply(CurrentPlan);
             Log("reading (" + Layout + ")");
             var notes = new List<string>();
-            var world = SceneAssembler.Build(Layout, env.Files, token, notes);
-            closedQuestGates = Layout.ClosedGates(world);
+            var fixedWorld = wardGround?.Scene ?? SceneAssembler.Build(Layout, env.Files, token, notes);
+            closedQuestGates = Layout.ClosedGates(fixedWorld);
+            var world = fixedWorld;
+            List<TileCoord> tiles;
+            if (Layout.OutdoorWard)
+            {
+                wardGround ??= new WardGround(fixedWorld, GroundTileBuilder.TilesToBuild(fixedWorld, env.Ground, Fixes));
+                world = wardGround.Furnish(Layout.Yard, env, token, notes, out tiles, out furnished);
+            }
+            else tiles = GroundTileBuilder.TilesToBuild(fixedWorld, env.Ground, Fixes);
             if (notes.Count > 0) Log($"{notes.Count} collision file(s) missing or broken, first: {string.Join("; ", notes.GetRange(0, Math.Min(3, notes.Count)))}");
             scene = world;
-            var tiles = GroundTileBuilder.TilesToBuild(world, env.Ground, Fixes);
             if (Fixes.Entries.Count != 0)
             {
                 var candidates = new List<(NavFix, TileCoord[])>();
@@ -326,7 +340,7 @@ internal sealed class MapSession
             if (previous is { IsSettled: false } before) WaitHandle.WaitAny(new[] { before.Settled, token.WaitHandle }, PreviousWait);
             token.ThrowIfCancellationRequested();
             var zone = new HashSet<TileCoord>(tiles);
-            ReadSaved(zone);
+            ReadSaved(wardGround?.Tiles ?? zone);
 
             var seeds = Layout.Aetherytes.Count > 0 ? new List<Vector3>(Layout.Aetherytes) : null;
             flightPrint = Layout.Flight ? MapFingerprints.Flight(world, env.Air, seeds) : 0UL;
@@ -343,16 +357,20 @@ internal sealed class MapSession
             if (inherit != null)
             {
                 foreach (var coord in Ground.Tiles())
-                    if (!zone.Contains(coord)) Ground.Remove(coord);
+                    if (!zone.Contains(coord)) RemoveOldTile(coord);
                 queued = new List<TileCoord>();
                 foreach (var coord in tiles)
                 {
                     token.ThrowIfCancellationRequested();
-                    if (Ground.Tile(coord) is { Problem: null } have && have.Fingerprint == TileFingerprint.Of(world, coord, env.Ground, Layout.Doors, Fixes)) kept++;
+                    var print = wardGround != null && !furnished.Contains(coord)
+                        ? wardGround.Fingerprint(coord, env.Ground, Layout.Doors, Fixes)
+                        : TileFingerprint.Of(world, coord, env.Ground, Layout.Doors, Fixes);
+                    if (Ground.Tile(coord) is { Problem: null } have
+                        && have.Fingerprint == print) kept++;
                     else
                     {
                         // A route made before the switch must not continue through the old collider while rebuilding.
-                        Ground.Remove(coord);
+                        RemoveOldTile(coord);
                         queued.Add(coord);
                     }
                 }
@@ -365,6 +383,7 @@ internal sealed class MapSession
                 nearLeft = near.Count;
             }
             zoneTiles = zone;
+            comparedYard = true;
             Interlocked.Exchange(ref loaded, kept);
             total = tiles.Count;
             Volatile.Write(ref done, kept);
@@ -435,6 +454,7 @@ internal sealed class MapSession
     {
         // The scene is only needed while building, and the tiles' bytes only for saving: the questions use the maps.
         scene = null;
+        previous = inherit = null;
         fresh.Clear();
         saved = new Dictionary<TileCoord, SavedTile>();
         savedFlight = freshFlight = null;
@@ -560,13 +580,25 @@ internal sealed class MapSession
     /// <summary>How often a collection was asked for (for the log).</summary>
     public int BudgetStops => guard.Collections;
 
+    private void RemoveOldTile(TileCoord coord)
+    {
+        lock (publishGate)
+        {
+            stop.Token.ThrowIfCancellationRequested();
+            Ground.Remove(coord);
+        }
+    }
+
     private void Process(GroundTileBuilder builder, TileCoord coord)
     {
         try
         {
             env.BeforeTile?.Invoke(coord);
-            var world = scene ?? throw new OperationCanceledException();
-            var fingerprint = TileFingerprint.Of(world, coord, env.Ground, Layout.Doors, Fixes);
+            var combined = scene ?? throw new OperationCanceledException();
+            var world = wardGround?.Scene ?? combined;
+            var isFurnished = furnished.Contains(coord);
+            var fingerprint = wardGround?.Fingerprint(coord, env.Ground, Layout.Doors, Fixes)
+                ?? TileFingerprint.Of(world, coord, env.Ground, Layout.Doors, Fixes);
             GroundTile? tile = null;
             SavedTile? packed = null;
             if (saved.TryGetValue(coord, out var kept) && kept.Fingerprint == fingerprint)
@@ -575,27 +607,40 @@ internal sealed class MapSession
                 {
                     tile = MapPacking.Unpack(kept, env.Ground);
                     packed = kept;
-                    Interlocked.Increment(ref loaded);
                 }
                 catch (InvalidDataException e)
                 {
                     TileLog($"saved tile {coord} is damaged, building it again: {e.Message}");
                 }
             }
-            if (tile == null)
+            var needsBase = tile == null && (wardGround == null || wardGround.Tiles.Contains(coord));
+            if (needsBase)
             {
                 tile = builder.Build(world, coord, Layout.Doors, Fixes);
-                Interlocked.Increment(ref built);
                 packed = MapPacking.Pack(tile, env.Ground, out var why);
                 if (why != null)
                 {
                     Interlocked.Increment(ref problems);
                     TileLog(why);
                 }
-                Volatile.Write(ref dirty, 1);
             }
-            Ground.Add(tile);
+            // Only the fixed ward tile can reach the archive, even on a cold first visit to a furnished plot.
             fresh[coord] = packed;
+            if (needsBase) Volatile.Write(ref dirty, 1);
+            if (isFurnished)
+            {
+                stop.Token.ThrowIfCancellationRequested();
+                tile = builder.Build(combined, coord, Layout.Doors, Fixes);
+                if (tile.Problem != null) { Interlocked.Increment(ref problems); TileLog(tile.Problem); }
+            }
+            if (tile == null) return;
+            if (needsBase || isFurnished) Interlocked.Increment(ref built);
+            else Interlocked.Increment(ref loaded);
+            lock (publishGate)
+            {
+                stop.Token.ThrowIfCancellationRequested();
+                Ground.Add(tile);
+            }
         }
         catch (OperationCanceledException)
         {

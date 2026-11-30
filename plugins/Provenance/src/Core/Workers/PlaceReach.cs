@@ -5,6 +5,8 @@ using Dalamud.Game.ClientState.Objects.Types;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
+using Provenance.Core.Logic.Nav;
+using Provenance.Core.Logic.Nav.Maps;
 using Provenance.Core.Logic.SavedPlaces;
 
 namespace Provenance.Core.Workers;
@@ -39,7 +41,8 @@ internal static unsafe class PlaceReach
     /// <summary>In the place's zone, and for a house or apartment inside the right one: what's left is a walk.</summary>
     public static bool InPlace(SavedPlace s)
     {
-        if (s.InHousingWard) return OutsideInWard(s);
+        if (s.InHousingWard)
+            return (!Furnished(s) || s.World == 0 || Services.Objects.LocalPlayer?.CurrentWorld.RowId == s.World) && OutsideInWard(s);
         if (s.IsHome)
         {
             if (s.HasPoint && Services.ClientState.TerritoryType != s.Territory) return false;
@@ -55,12 +58,28 @@ internal static unsafe class PlaceReach
         return s.Territory != 0 && Services.ClientState.TerritoryType == s.Territory;
     }
 
-    /// <summary>At the place: inside it (an inn room or house without a point), or within its radius of the point.</summary>
-    public static bool IsAt(SavedPlace s)
+    internal static bool Furnished(SavedPlace place) => Vnav.IsOwn && place.InHousingWard && place.HasPoint
+        && UseOf(place.District) == SafeZones.HousingDistrict;
+
+    internal static YardVisit? WardHere()
+    {
+        var hm = HousingManager.Instance();
+        if (hm == null || !hm->IsOutside()) return null;
+        return new YardVisit(Services.ClientState.TerritoryType, hm->GetCurrentWard(), hm->GetCurrentDivision());
+    }
+
+    /// <summary>Inside the right place and within reach of its floor. A furnished ward spot uses its checked floor.</summary>
+    public static bool IsAt(CoreContext core, SavedPlace s)
     {
         if (!InPlace(s)) return false;
         if (!s.HasPoint) return true;
-        return Services.Objects.LocalPlayer is { } me && Vector2.Distance(new Vector2(me.Position.X, me.Position.Z), new Vector2(s.X, s.Z)) <= s.Radius + 0.5f;
+        if (Services.Objects.LocalPlayer is not { } me) return false;
+        var furnished = Furnished(s);
+        var reach = furnished ? YardSpot.Radius(s.Radius, SavedPlace.DefaultRadius) + 0.6f : s.Radius + 0.5f;
+        if (YardSpot.FlatSquared(me.Position, new(s.X, s.Y, s.Z)) > reach * reach || reach < 0) return false;
+        if (!furnished) return true;
+        var answer = core.PlaceWatch.Yards.Resolve(s, me.Position);
+        return answer.IsReady && answer.Value is { } floor && YardSpot.At(floor, me.Position);
     }
 
     /// <summary>Outside in the place's housing district, in its ward.</summary>
@@ -162,9 +181,14 @@ internal static unsafe class PlaceReach
         foreach (var p in list)
         {
             var zones = ZonesOf(p, catalog);
-            if (IsAt(p))
+            if (IsAt(core, p))
             {
                 result[p.Id] = new PlaceState(null, 0, true, true, zones);
+                continue;
+            }
+            if (Furnished(p) && InPlace(p) && core.PlaceWatch.Yards.KnownBlocked(p, me.Position))
+            {
+                result[p.Id] = new PlaceState(YardSpot.Blocked, 0, true, false, zones);
                 continue;
             }
             var (why, trip) = TripTo(core, p, catalog, me, unlocked, homes);

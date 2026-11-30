@@ -117,6 +117,10 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
 
     public bool Busy => driver.Busy;
 
+    /// <summary>A yard target can be checked again once a crossing, landing or transport has finished.</summary>
+    internal bool FinishingCrossing => driver.Trip is { Over: false } trip
+        && (trip.NeedsFooting || trip.Phase is TripPhase.Link or TripPhase.Land);
+
     public bool Pathfinding => driver.Pathfinding;
 
     public bool Landing => driver.Trip is { Landing: true };
@@ -427,6 +431,14 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
         if (m == null || !m->IsLoaded || m->TerritoryId != zone) return null;
         var grade = m->State.DevGrade;
         return grade == 0 ? null : grade;
+    }
+
+    /// <summary>A shard in the saved spot's half of the ward if the player is in its other half.</summary>
+    internal Vector3? OtherWardDivision(uint zone, int currentDivision, Vector3 goal)
+    {
+        LinksOf(zone);
+        var network = linkTable?.Networks.FirstOrDefault(n => n.Territory == zone && n.Kind == LinkTableKind.HousingShard);
+        return network == null ? null : Logic.Nav.YardSpot.OtherDivision(network.Stops, currentDivision, goal);
     }
 
     /// <summary>The zone's links from the shipped table (read once; a table that can't be read gives none, logged).</summary>

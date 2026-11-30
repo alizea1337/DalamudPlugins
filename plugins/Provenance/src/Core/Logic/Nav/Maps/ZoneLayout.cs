@@ -25,7 +25,7 @@ public sealed record LiveMesh(Vector3[] Vertices, int[] Indices, ulong[] Materia
 /// go, then put together into a <see cref="ZoneScene"/> on a background thread (<see cref="SceneAssembler"/>), which
 /// loads the collision files. Holds no pointer into the game.
 /// </summary>
-public sealed class ZoneLayout
+public sealed record ZoneLayout
 {
     public uint Territory { get; init; }
 
@@ -33,6 +33,10 @@ public sealed class ZoneLayout
     public IReadOnlyList<string> TerrainFolders { get; init; } = Array.Empty<string>();
 
     public IReadOnlyList<LayoutPiece> Pieces { get; init; } = Array.Empty<LayoutPiece>();
+
+    /// <summary>In an outdoor housing district the fixed ground is saved, and the ward's objects are placed only for this visit.</summary>
+    public bool OutdoorWard { get; init; }
+    public YardSnapshot? Yard { get; init; }
 
     public IReadOnlyList<GroundLink> Doors { get; init; } = Array.Empty<GroundLink>();
 

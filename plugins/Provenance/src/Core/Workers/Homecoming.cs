@@ -5,6 +5,8 @@ using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
+using Provenance.Core.Logic.Nav;
+using Provenance.Core.Logic.Nav.Maps;
 using Provenance.Core.Logic.SavedPlaces;
 
 namespace Provenance.Core.Workers;
@@ -16,10 +18,10 @@ namespace Provenance.Core.Workers;
 /// </summary>
 internal sealed unsafe class Homecoming
 {
-    private enum Step { Idle, Travel, Talk, Teleport, Arriving, Next, FindDoor, Door, Done, Failed }
+    private enum Step { Idle, Travel, Talk, Teleport, Arriving, Next, FindDoor, Door, YardFloor, YardWalk, Done, Failed }
 
     /// <summary>What a finished walk leads to.</summary>
-    private enum Then { Done, Talk, Door }
+    private enum Then { Done, Talk, Door, Yard }
 
     /// <summary>Legs of a trip to a place before it counts as going round in circles.</summary>
     private const int MaxLegs = 6;
@@ -40,6 +42,10 @@ internal sealed unsafe class Homecoming
     /// <summary>Where the last walk ends: somewhere within the place's radius of its point, and how close to get to that.</summary>
     private Vector2 spotTarget;
     private float spotWithin = 1.5f;
+    private Vector3 yardFloor;
+    private long yardRevision;
+    private int yardChanges;
+    private DateTime yardLoadingSince;
     private static readonly Random Chance = new();
     private uint arriveIn;
     private bool sawLoading;
@@ -76,6 +82,7 @@ internal sealed unsafe class Homecoming
 
     private void Reset()
     {
+        StopYardWalk();
         travel.Cancel();
         Failure = null;
         inn = null;
@@ -85,6 +92,8 @@ internal sealed unsafe class Homecoming
         legs = 0;
         tries = 0;
         teleportTries = 0;
+        yardChanges = 0;
+        yardLoadingSince = default;
         clickedAt = default;
         foreignSince = default;
         stillWanted = null;
@@ -152,7 +161,12 @@ internal sealed unsafe class Homecoming
         Reset();
         noted = Step.Idle;
         DebugLog.Write("travel", "trip to a place: " + PlaceWords.Trace(s));
-        if (PlaceReach.IsAt(s)) return false;
+        if (PlaceReach.Furnished(s) && s.World != 0 && Services.Objects.LocalPlayer?.CurrentWorld.RowId != s.World)
+        {
+            Fail("That ward's world isn't your current world.");
+            return true;
+        }
+        if (PlaceReach.IsAt(core, s)) return false;
         spot = s;
         stillWanted = p => PlaceChooser.StillWanted(core, p, ticked ?? (_ => true));
         if (s.Id == 0)
@@ -186,6 +200,13 @@ internal sealed unsafe class Homecoming
         var outInWard = s.InHousingWard;
         var inPlace = PlaceReach.InPlace(s);
         if (inPlace && !s.HasPoint) { Done($"At {PlaceWords.Describe(s)}."); return; }
+        if (inPlace && PlaceReach.Furnished(s))
+        {
+            if (PlaceReach.WardHere() is { } visit && core.Mover.OtherWardDivision(visit.Territory, visit.Division, new(s.X, s.Y, s.Z)) is { } shard)
+                Walk("the other half of the ward", visit.Territory, new(shard.X, shard.Z), 3, Then.Yard, () => shard);
+            else WaitForYard();
+            return;
+        }
         if (inPlace || (s.Kind == PlaceKind.Spot && !outInWard))
         {
             if (!inPlace && !Teleporter.CanReach(s.Territory)) { Fail("No unlocked aetheryte leads there any more."); return; }
@@ -249,6 +270,7 @@ internal sealed unsafe class Homecoming
     public void Cancel()
     {
         var busy = !Finished && step != Step.Idle;
+        StopYardWalk();
         travel.Cancel();
         if (busy && Services.Condition[ConditionFlag.Casting]) PlaceDoors.CancelCast();
         CancelNote = busy && (Services.Condition[ConditionFlag.BetweenAreas] || Services.Condition[ConditionFlag.BetweenAreas51])
@@ -284,6 +306,10 @@ internal sealed unsafe class Homecoming
         if (DateTime.UtcNow < waitUntil) return;
         switch (step)
         {
+            case Step.YardFloor:
+            case Step.YardWalk:
+                TickYard();
+                return;
             case Step.Travel:
                 travel.Tick();
                 Status = travel.Status;
@@ -291,6 +317,9 @@ internal sealed unsafe class Homecoming
                 if (travel.Current != Travel.State.Arrived) return;
                 switch (then)
                 {
+                    case Then.Yard:
+                        step = Step.Next;
+                        return;
                     case Then.Talk:
                         step = Step.Talk;
                         deadline = DateTime.UtcNow.AddSeconds(20);
@@ -470,6 +499,7 @@ internal sealed unsafe class Homecoming
 
     private void Fail(string message)
     {
+        StopYardWalk();
         DebugLog.Write("travel", "[!] trip back: " + message);
         Failure = message;
         Status = message;
@@ -478,4 +508,74 @@ internal sealed unsafe class Homecoming
     }
 
     private void Wait(double seconds) => waitUntil = DateTime.UtcNow.AddSeconds(seconds);
+
+    private void WaitForYard()
+    {
+        step = Step.YardFloor;
+        Status = "Checking the ground around the saved spot";
+        deadline = DateTime.UtcNow.AddSeconds(30);
+    }
+
+    private void StopYardWalk()
+    {
+        if (step == Step.YardWalk) core.Mover.Stop();
+    }
+
+    private void TickYard()
+    {
+        var place = spot!;
+        if (!Vnav.IsOwn)
+        {
+            StopYardWalk();
+            NextLeg();
+            return;
+        }
+        // Taking a housing shard can temporarily clear the ward and player while the loading screen is up.
+        if (step == Step.YardWalk && (Services.Condition[ConditionFlag.BetweenAreas] || Services.Condition[ConditionFlag.BetweenAreas51]))
+        {
+            if (yardLoadingSince == default) yardLoadingSince = DateTime.UtcNow;
+            if (DateTime.UtcNow - yardLoadingSince > TimeSpan.FromSeconds(45)) Fail("The ward did not finish loading.");
+            return;
+        }
+        yardLoadingSince = default;
+        if (step == Step.YardWalk && core.Mover.FinishingCrossing) return;
+        if (!PlaceReach.InPlace(place))
+        {
+            Fail("The character left the saved spot's ward.");
+            return;
+        }
+        if (step == Step.YardWalk && yardRevision != core.Maps.YardRevision)
+        {
+            StopYardWalk();
+            if (++yardChanges > 3) { Fail("The yard kept changing before the spot could be reached."); return; }
+            WaitForYard();
+        }
+        var me = Services.Objects.LocalPlayer;
+        if (step == Step.YardFloor)
+        {
+            var answer = me == null ? new NavAnswer<Vector3?>(NavStatus.NotReady, null) : core.PlaceWatch.Yards.Resolve(place, me.Position);
+            if (answer.Status == NavStatus.NotReady)
+            {
+                if (DateTime.UtcNow >= deadline) Fail(YardSpot.NotBuilt);
+                else Wait(0.25);
+                return;
+            }
+            if (!answer.IsReady) { Fail("The map of that spot is unavailable."); return; }
+            if (answer.Value is not { } floor) { Fail(YardSpot.Blocked); return; }
+            if (me != null && YardSpot.At(floor, me.Position)) { Done($"At {PlaceWords.Describe(place)}."); return; }
+            yardFloor = floor;
+            yardRevision = core.Maps.YardRevision;
+            if (!core.Mover.Go(floor, mayFly: false, range: YardSpot.Step, mayMount: true, announce: false))
+            {
+                Fail(core.Mover.Failure?.Text ?? "Couldn't set off for that spot.");
+                return;
+            }
+            Status = "Walking to " + PlaceWords.Describe(place);
+            step = Step.YardWalk;
+            return;
+        }
+        if (core.Mover.Busy) return;
+        if (me != null && YardSpot.At(yardFloor, me.Position)) Done($"At {PlaceWords.Describe(place)}.");
+        else Fail(core.Mover.Failure?.Text ?? "The walk ended before the saved spot was reached.");
+    }
 }

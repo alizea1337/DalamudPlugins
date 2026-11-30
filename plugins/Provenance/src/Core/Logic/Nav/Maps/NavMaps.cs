@@ -30,6 +30,9 @@ public sealed class NavMaps : INavMaps, IDisposable
     private readonly List<MapSession> stopping = new();
     private volatile MapSession? session;
     private volatile bool enabled;
+    private volatile bool yardPending;
+    private volatile bool wardUnavailable;
+    private long yardRevision;
     private volatile MapPath? lastPath;
     private ZoneLayout? layout;
     private Vector3 at;
@@ -84,6 +87,29 @@ public sealed class NavMaps : INavMaps, IDisposable
     /// <summary>The zone's ground map as built so far, for drawing; null with no zone.</summary>
     public GroundMap? Ground => session?.Ground;
 
+    /// <summary>Changes when the ward or its observed arrangement changes. A Place adjustment belongs to this revision.</summary>
+    public long YardRevision => Interlocked.Read(ref yardRevision);
+
+    /// <summary>The ward and division whose current arrangement has been accepted and compared to the fixed layout.</summary>
+    public YardVisit? CurrentYard => !yardPending && session is { YardCompared: true } visit ? visit.Layout.Yard?.Visit : null;
+
+    /// <summary>The accepted ward and the ground around the requested spot are both ready. A missing tile is brought forward.</summary>
+    public NavStatus YardReady(uint territory, Vector3 point, float radius)
+    {
+        if (Unanswerable(out var visit) is { } why) return why;
+        if (visit!.Layout.Territory != territory || !visit.Layout.OutdoorWard || yardPending
+            || visit.Layout.Yard == null || !visit.YardCompared) return NavStatus.NotReady;
+        return Built(visit, Area.Round(point, radius)) ? NavStatus.Ready : NavStatus.NotReady;
+    }
+
+    internal void YardPending(bool pending, bool visitKnown = true)
+    {
+        if (yardPending == pending && wardUnavailable == !visitKnown) return;
+        wardUnavailable = !visitKnown;
+        yardPending = pending;
+        Interlocked.Increment(ref yardRevision);
+    }
+
     internal bool QuestGateAhead(Vector3 from, Vector3 to)
         => session is { } s && QuestGates.BlocksExit(s.ClosedQuestGates, from, to);
 
@@ -118,6 +144,9 @@ public sealed class NavMaps : INavMaps, IDisposable
         {
             StopCurrent(save: true);
             layout = zone;
+            yardPending = zone.OutdoorWard && zone.Yard == null;
+            wardUnavailable = yardPending;
+            Interlocked.Increment(ref yardRevision);
             at = position;
             if (enabled && !disposed) StartLocked();
         }
@@ -129,10 +158,28 @@ public sealed class NavMaps : INavMaps, IDisposable
     /// and only those whose fingerprint changed are built again; the flight map is made again only when the zone's
     /// scene changed for it, the old one answering meanwhile. With no visit of that zone under way it is entered.
     /// </summary>
-    public void Refresh(ZoneLayout zone, Vector3 position)
+    public void Refresh(ZoneLayout zone, Vector3 position) => Refresh(zone, position, yardOnly: false);
+
+    /// <summary>Only the ward's placed objects changed. Reuse its frozen base scene and check tiles by their new collision.</summary>
+    public void RefreshYard(YardSnapshot yard, Vector3 position)
     {
         lock (gate)
         {
+            if (layout is not { OutdoorWard: true } ward || ward.Territory != yard.Visit.Territory) return;
+            var furnished = ward with { Yard = yard };
+            // A new ward needs its own fixed plot exteriors. MapWatch supplies a fresh layout when it sees that move.
+            if (ward.Yard is { } old && old.Visit != yard.Visit) { Leave(); return; }
+            Refresh(furnished, position, yardOnly: true);
+            yardPending = false;
+            wardUnavailable = false;
+        }
+    }
+
+    private void Refresh(ZoneLayout zone, Vector3 position, bool yardOnly)
+    {
+        lock (gate)
+        {
+            if (zone.OutdoorWard) Interlocked.Increment(ref yardRevision);
             var old = session;
             if (old == null || old.Layout.Territory != zone.Territory || !enabled || disposed)
             {
@@ -145,7 +192,7 @@ public sealed class NavMaps : INavMaps, IDisposable
             StopCurrent(save: true);
             layout = zone;
             at = position;
-            var s = new MapSession(zone, env, position, onSettled: Settled, inherit: old);
+            var s = new MapSession(zone, env, position, onSettled: Settled, inherit: old, yardOnly: yardOnly);
             session = s;
             s.Start();
         }
@@ -158,6 +205,9 @@ public sealed class NavMaps : INavMaps, IDisposable
         {
             StopCurrent(save: true);
             layout = null;
+            yardPending = false;
+            wardUnavailable = false;
+            Interlocked.Increment(ref yardRevision);
         }
     }
 
@@ -297,7 +347,10 @@ public sealed class NavMaps : INavMaps, IDisposable
         s = session;
         if (!enabled) return NavStatus.Off;
         if (s == null) return NavStatus.NotReady;
-        return s.Phase is MapPhase.NotMapped or MapPhase.Failed ? NavStatus.NotMapped : null;
+        if (s.Phase is MapPhase.NotMapped or MapPhase.Failed) return NavStatus.NotMapped;
+        // Between edits, trips can still use the last accepted ward. Places wait for the settled arrangement.
+        if (s.Layout.OutdoorWard && (wardUnavailable || s.Layout.Yard == null || !s.YardCompared)) return NavStatus.NotReady;
+        return null;
     }
 
     /// <summary>Ready when every tile under the area is built; otherwise those tiles go first.</summary>
@@ -433,7 +486,7 @@ public sealed class NavMaps : INavMaps, IDisposable
                 {
                     var why = Unanswerable(out var s);
                     if (why is { } no && no != NavStatus.NotReady) return new NavAnswer<T?>(no, null);
-                    if (s != null && step(s) is { } answer) return answer;
+                    if (why == null && s != null && step(s) is { } answer) return answer;
                     if (clock.Elapsed >= bound || cancel.IsCancellationRequested) return new NavAnswer<T?>(NavStatus.NotReady, sofar());
                     await Task.Delay(Poll, cancel).ConfigureAwait(false);
                 }
