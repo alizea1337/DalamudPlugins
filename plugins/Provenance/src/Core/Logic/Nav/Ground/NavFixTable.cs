@@ -49,15 +49,16 @@ public sealed class ZoneFixes : IStepCosts
     internal List<GroundLink> Carried(IReadOnlyList<GroundLink>? generated, TileCoord tile, GroundSettings settings)
     {
         var result = GroundLink.Carried(generated, tile, settings);
-        if (suppressions.Length > 0)
-            result.RemoveAll(link => suppressions.Any(f => f.Volume!.Contains(link.From) || f.Volume.Contains(link.To)
-                || f.Volume.Fraction(link.From, link.To) > 0));
+        if (suppressions.Length > 0) result.RemoveAll(Suppresses);
         // An explicit replacement may deliberately cross a suppressed automatic link.
         foreach (var link in links)
             if (link.CarriedBy(tile, settings)) result.Add(link);
         if (links.Length > 0) result.Sort((a, b) => a.Hash().CompareTo(b.Hash()));
         return result;
     }
+
+    internal bool Suppresses(GroundLink link)
+        => suppressions.Any(f => f.Volume!.Contains(link.From) || f.Volume.Contains(link.To) || f.Volume.Fraction(link.From, link.To) > 0);
 
     public float Extra(Vector3 from, Vector3 to)
     {

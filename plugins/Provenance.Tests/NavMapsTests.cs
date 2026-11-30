@@ -179,7 +179,7 @@ public class NavMapsTests
     [InlineData("walk-over", true)]
     [InlineData("jump", false)]
     [InlineData("drop", false)]
-    public async Task TripsWalkOverAVerifiedRampButWalkRoundLinksNeedingAnotherAction(string type, bool usesRamp)
+    public async Task MountedTripsCanTakeTheCrossingWhileAPointOnlyWalkStillNeedsTheRamp(string type, bool usesRamp)
     {
         var table = NavFixTable.Read("""
             {"format":1,"builder":6,"zones":{"500":{"entries":[
@@ -198,12 +198,16 @@ public class NavMapsTests
         Assert.True(walk.Value!.IsComplete);
         Assert.Equal(usesRamp, walk.Value.Links.Count == 1);
         var plan = await TripPlanner.Plan(new NavTripMaps(maps),
-            new(start, goal, 1, false, false, false, false, false), CancellationToken.None);
+            new(start, goal, 1, false, false, true, false, false), CancellationToken.None);
         Assert.Null(plan.Failure);
-        var leg = Assert.Single(plan.Legs);
-        Assert.Equal(LegKind.Walk, leg.Kind);
-        Assert.Equal(usesRamp, leg.Points.All(p => p.Z < 12));
-        if (!usesRamp) Assert.Contains(leg.Points, p => p.Z >= 42);
+        Assert.All(plan.Legs.SelectMany(l => l.Points), p => Assert.True(p.Z < 12));
+        if (usesRamp) Assert.Equal(LegKind.Walk, Assert.Single(plan.Legs).Kind);
+        else
+        {
+            var crossing = Assert.Single(plan.Legs, l => l.Kind == LegKind.Crossing);
+            Assert.Equal(type == "jump" ? LinkKind.Jump : LinkKind.Drop, crossing.Crossing!.Value.Kind);
+            Assert.Equal(Assert.Single(allLinks.Value.Links).Link, crossing.Crossing.Value.Id);
+        }
     }
 
     [Fact]
@@ -460,6 +464,39 @@ public class NavMapsTests
     }
 
     [Fact]
+    public async Task AJumpOnSavedTilesIsUsableAgainOnTheNextVisit()
+    {
+        var setup = new Setup();
+        setup.Files[Folder + "/collision/list.pcb"] = NavTestFiles.TerrainList(1, 2);
+        setup.Files[Folder + "/collision/tr0001.pcb"] = NavTestFiles.FloorPcb(1, 2, 15, 14, 0);
+        setup.Files[Folder + "/collision/tr0002.pcb"] = NavTestFiles.FloorPcb(17, 2, 31, 14, 0);
+        var from = new Vector3(5, 0, 8);
+        var to = new Vector3(25, 0, 8);
+        var request = new TripRequest(from, to, 1, false, false, false, false, false);
+        using var maps = setup.Maps();
+        Task<TripPlan> Plan() => TripPlanner.Plan(new NavTripMaps(maps), request, CancellationToken.None);
+        maps.Enter(Zone(), from);
+        Assert.True(maps.WaitSettled(Long));
+        var cold = await Plan();
+        Assert.Null(cold.Failure);
+        var crossing = Assert.Single(cold.Legs, leg => leg.Kind == LegKind.Crossing).Crossing!.Value;
+        Assert.Equal(LinkKind.Jump, crossing.Kind);
+
+        var pointsOnly = await maps.FindWalkingPath(from, to, Long);
+        Assert.False(pointsOnly.Value!.IsComplete);
+        maps.RejectGroundLink(500, crossing.Id);
+        Assert.DoesNotContain((await Plan()).Legs, leg => leg.Crossing?.Id == crossing.Id);
+
+        maps.Leave();
+        maps.Enter(Zone(), from);
+        Assert.True(maps.WaitSettled(Long));
+        Assert.Equal(0, maps.Counts.Built);
+        var warm = await Plan();
+        Assert.Null(warm.Failure);
+        Assert.Equal(crossing, Assert.Single(warm.Legs, leg => leg.Kind == LegKind.Crossing).Crossing);
+    }
+
+    [Fact]
     public void AZoneEnteredAgainReadsWhatThePreviousVisitSaved()
     {
         var setup = new Setup { TileMs = 20 };
@@ -498,14 +535,14 @@ public class NavMapsTests
     }
 
     [Fact]
-    public void ClearingTheSavedMapsBuildsTheZoneAgain()
+    public async Task ClearingTheSavedMapsBuildsTheZoneAgain()
     {
         var setup = new Setup();
         using var maps = setup.Maps();
         maps.Enter(Zone(), new Vector3(8, 0, 8));
         Assert.True(maps.WaitSettled(Long));
         setup.Store.Files[777] = new byte[] { 1 };
-        Assert.True(maps.ClearSaved().Wait(Long));
+        await maps.ClearSaved().WaitAsync(Long);
         Assert.True(maps.WaitSettled(Long));
         Assert.False(setup.Store.Files.ContainsKey(777));
         Assert.Equal(MapPhase.Ready, maps.Progress.Phase);

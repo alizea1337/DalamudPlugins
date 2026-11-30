@@ -6,7 +6,7 @@ using System.Text.Json.Serialization;
 
 namespace Provenance.Core.Logic.Nav.Move;
 
-public enum StuckAttempt : byte { StepAside, Jump }
+public enum StuckAttempt : byte { StepAside, Jump, Drop }
 
 /// <summary>A grounded failure, or a failed link with its own id. Times are Unix seconds.
 /// The three most recent failures suffice to tell whether three fell in the last week.</summary>

@@ -1,5 +1,6 @@
 using System;
 using System.Buffers.Binary;
+using System.Collections.Generic;
 using System.IO;
 using System.Numerics;
 using DotRecast.Core;
@@ -94,6 +95,20 @@ public sealed class GroundTile
     public int PolygonCount => Data?.header.polyCount ?? 0;
     internal int VertexCount => Data?.header.vertCount ?? 0;
     internal int DetailTriangleCount => Data?.header.detailTriCount ?? 0;
+
+    /// <summary>The original ends carried in this tile (also after saving it and loading it again).</summary>
+    public IEnumerable<GroundLink> Links()
+    {
+        if (Data?.offMeshCons == null) yield break;
+        foreach (var link in Data.offMeshCons)
+        {
+            if (GroundTileBuilder.KindOfArea(Data.polys[link.poly].GetArea()) is not { } kind) continue;
+            var a = link.pos[0];
+            var b = link.pos[1];
+            yield return new(new(a.X, a.Y, a.Z), new(b.X, b.Y, b.Z), kind,
+                (link.flags & DtDetour.DT_OFFMESH_CON_BIDIR) != 0, (uint)link.userId);
+        }
+    }
 
     /// <summary>Every polygon of the tile, corners as Detour stores them (heights to the nearest cell).</summary>
     public void Polygons(PolygonSink sink)

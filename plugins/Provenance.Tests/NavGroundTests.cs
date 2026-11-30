@@ -81,7 +81,7 @@ public class NavGroundTests
             .Build();
         using var map = BuildAll(scene);
 
-        var path = map.FindPath(new Vector3(4, 0, 8), new Vector3(16, height, 8));
+        var path = map.FindPath(new Vector3(4, 0, 8), new Vector3(16, height, 8), rules: new NavRules { Links = GroundLinkUse.WalkOver });
 
         Assert.Equal(expected, path.End);
         if (expected == PathEnd.Unreachable) Assert.True(path.Corners[^1].X < 10.5f, "the path ends at the foot of the step");
@@ -103,8 +103,9 @@ public class NavGroundTests
             .Build();
         using var map = BuildAll(scene, Small with { SmallFootprint = 1000 });
 
-        Assert.Equal(PathEnd.Unreachable, map.FindPath(new Vector3(4, -8.05f, 7), new Vector3(16, -7.51f, 7)).End);
-        Assert.Equal(PathEnd.Complete, map.FindPath(new Vector3(4, -8.05f, 25), new Vector3(16, -7.50f, 25)).End);
+        var walking = new NavRules { Links = GroundLinkUse.WalkOver };
+        Assert.Equal(PathEnd.Unreachable, map.FindPath(new Vector3(4, -8.05f, 7), new Vector3(16, -7.51f, 7), rules: walking).End);
+        Assert.Equal(PathEnd.Complete, map.FindPath(new Vector3(4, -8.05f, 25), new Vector3(16, -7.50f, 25), rules: walking).End);
     }
 
     /// <summary>

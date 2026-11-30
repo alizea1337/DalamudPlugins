@@ -175,7 +175,7 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
             case GoResult.AsCloseAsItGets:
                 return true;
             case GoResult.Retargeted:
-                Note($"new goal {NavText.Where(to)}; working out the way while moving");
+                Note($"new goal {NavText.Where(to)}; {(plan == null ? "working out the way after landing" : "working out the way while moving")}");
                 break;
             default:
                 if (zone != saidZone) said.Clear();
@@ -258,6 +258,11 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
 
         WatchHousingAethernet();
         var order = driver.Tick(World());
+        if (order.Rejected is { } rejected)
+        {
+            maps.RejectGroundLink(Services.ClientState.TerritoryType, rejected.Id);
+            Note($"avoiding {rejected.Kind} {rejected.Id} at {NavText.Where(rejected.From)} for this visit");
+        }
         if (order.Take is { } link) TakeLink(link);
         else taker = null;
         if (driver.Trip is { } trip)
@@ -282,7 +287,8 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
             hooks.Steer(order.Move, order.Heading, order.Pitch);
         }
         else Release();
-        Press(order.Press);
+        if (!Press(order.Press) && order.Press == TripPress.Jump && driver.Trip?.JumpRefused() == true)
+            hooks.Steer(false, 0, 0);
         if (order.ResetIdle) ResetIdleTimers();
 
         if (driver.TakeEnd() is { } end)
@@ -434,7 +440,9 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
         var sense = new TripSense(Now, me?.Position ?? Vector3.Zero, me?.Rotation ?? 0, state.Mounted, state.Flying, state.Diving,
             Busy: c[ConditionFlag.Mounting] || c[ConditionFlag.Mounting71] || c[ConditionFlag.MountOrOrnamentTransition]
                   || c[ConditionFlag.Jumping] || c[ConditionFlag.Jumping61] || c[ConditionFlag.Casting],
-            MayLearn: !c[ConditionFlag.InCombat] && !c[ConditionFlag.BoundByDuty] && !c[ConditionFlag.BoundByDuty56] && !c[ConditionFlag.BoundByDuty95]);
+            MayLearn: !c[ConditionFlag.InCombat] && !c[ConditionFlag.BoundByDuty] && !c[ConditionFlag.BoundByDuty56] && !c[ConditionFlag.BoundByDuty95],
+            MoveState: driver.Trip is { NeedsFooting: true } ? JumpLog.ReadMoveState(me?.Address ?? 0) : (byte)0,
+            InCombat: c[ConditionFlag.InCombat]);
         var frame = MoveHooks.Frame;
         return new NavWorld(sense, Services.ClientState.TerritoryType,
             SwitchOn: config.Navigation.UseOwn,
@@ -504,7 +512,8 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
         if (plan.Failure == null)
         {
             maps.Show(plan.Legs.Where(l => l.Kind != LegKind.Link).SelectMany(l => l.Points).ToList(), plan.Legs.Any(l => l.Kind == LegKind.Fly));
-            Note($"way: {string.Join(", then ", plan.Legs.Select(l => l.Link is { } link ? $"take {link}" : $"{(l.Kind == LegKind.Fly ? l.Land ? "fly and land" : "fly" : "walk")} {l.Length:0} yalms ({l.Points.Count} corners)"))}"
+            Note($"way: {string.Join(", then ", plan.Legs.Select(l => l.Link is { } link ? $"take {link}" : l.Crossing is { } crossing
+                     ? $"{crossing.Kind} {crossing.Id} at {NavText.Where(crossing.From)}" : $"{(l.Kind == LegKind.Fly ? l.Land ? "fly and land" : "fly" : "walk")} {l.Length:0} yalms ({l.Points.Count} corners)"))}"
                  + (plan.MountFirst ? ", mounting first" : "") + (plan.Note.Length > 0 ? $"; {plan.Note}" : ""));
             if (plan.Note.Length > 0) Say(plan.Note);
         }
@@ -555,7 +564,7 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
         CancelPlanning();
         cancel = new CancellationTokenSource();
         var token = cancel.Token;
-        var tripMaps = new NavTripMaps(maps, request.Mounted);
+        var tripMaps = new NavTripMaps(maps);
         // The links' conditions are read here, on the framework thread; the planner only gets plain data.
         var links = UsableLinks(Services.ClientState.TerritoryType, request.From);
         planning = Task.Run(() => TripPlanner.Plan(tripMaps, request, token, links), token);
@@ -576,7 +585,7 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
         return answer.IsReady && answer.Value;
     }
 
-    private static void Press(TripPress press)
+    private static bool Press(TripPress press)
     {
         var id = press switch
         {
@@ -585,17 +594,18 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
             TripPress.Dismount => Dismount,
             _ => 0u,
         };
-        if (id == 0) return;
+        if (id == 0) return true;
         var am = ActionManager.Instance();
-        if (am == null) return;
+        if (am == null) return false;
         var status = am->GetActionStatus(ActionType.GeneralAction, id);
         if (status != 0)
         {
             Note($"{press}: the game said no ({status})");
-            return;
+            return false;
         }
-        am->UseAction(ActionType.GeneralAction, id);
-        Note($"{press} pressed");
+        var used = am->UseAction(ActionType.GeneralAction, id);
+        Note(used ? $"{press} pressed" : $"{press}: the game declined the action");
+        return used;
     }
 
     /// <summary>The game counts injected movement as no input: on frames our input moved the character, its idle timers start over.</summary>

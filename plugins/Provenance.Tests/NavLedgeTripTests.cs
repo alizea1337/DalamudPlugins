@@ -1,0 +1,170 @@
+using System.Numerics;
+using Provenance.Core.Logic.Nav.Ground;
+using Provenance.Core.Logic.Nav.Move;
+using Xunit;
+
+namespace Provenance.Tests;
+
+public class NavLedgeTripTests
+{
+    private static readonly GroundLink Jump = new(Vector3.Zero, new(0, 0, 4), LinkKind.Jump, false, 37);
+    private static readonly Vector3 RunUp = new(0, 0, -1.5f);
+
+    private static Trip Started(GroundLink link)
+    {
+        var request = new TripRequest(RunUp, link.To, 1, false, true, false, false, false);
+        var trip = new Trip(request, 7, null);
+        trip.Planned(new TripPlan([new TripLeg(LegKind.Crossing, [link.From, link.To], Crossing: link)], false, "", null), 0);
+        return trip;
+    }
+
+    private static TripSense Feet(double t, Vector3 at, byte state = 0)
+        => new(t, at, 0, false, false, false, state != 0, MoveState: state);
+
+    [Fact]
+    public void Running_jump_is_pressed_once_at_the_checked_point_and_ends_only_on_ground()
+    {
+        var trip = Started(Jump);
+        Assert.Equal(TripPress.None, trip.Tick(Feet(0, RunUp)).Press);
+        Assert.Equal(TripPress.None, trip.Tick(Feet(0.15, new(0, 0, -0.55f))).Press);
+        var press = trip.Tick(Feet(0.24, Vector3.Zero));
+        Assert.True(press.Move);
+        Assert.Equal(TripPress.Jump, press.Press);
+        Assert.Equal(TripPress.None, trip.Tick(Feet(0.31, new(0, 0, 0.42f), 1)).Press);
+        Assert.Equal(TripPress.None, trip.Tick(Feet(0.64, new(0, 1.8f, 2.4f), 4)).Press);
+        trip.Tick(Feet(1, Jump.To, 5));
+        Assert.False(trip.Over);
+        trip.Tick(Feet(1.07, Jump.To));
+        Assert.Equal(TripPhase.Done, trip.Phase);
+    }
+
+    [Fact]
+    public void Drop_walks_off_once_and_a_wrong_floor_is_rejected_and_recorded_before_replanning()
+    {
+        var link = new GroundLink(Vector3.Zero, new(0, -2, 2), LinkKind.Drop, false, 83);
+        var store = new LearnedStuck();
+        var driver = new TripDriver(learning: new TripLearning(store, () => 100));
+        var request = new TripRequest(RunUp, link.To, 1, false, true, false, false, false);
+        driver.Go(request, 340, 0);
+        driver.Planned(new TripPlan([new TripLeg(LegKind.Crossing, [link.From, link.To], Crossing: link)], false, "", null), 0);
+        DriverOrder Step(double t, Vector3 at, byte state = 0, bool injected = true)
+            => driver.Tick(new NavWorld(Feet(t, at, state), 340, InjectedLastFrame: injected));
+
+        Assert.True(Step(0, RunUp, injected: false).Move);
+        Assert.Equal(TripPress.None, Step(0.23, Vector3.Zero).Press);
+        Assert.Equal(TripPress.None, Step(0.43, new(0, -0.1f, 1), 2).Press);
+        Assert.Null(Step(0.73, new(0, -2, 2), 4).Rejected);
+        var wrongFloor = new Vector3(0, -3, 2);
+        var landed = Step(0.81, wrongFloor, injected: false);
+        Assert.Equal(link, landed.Rejected);
+        Assert.False(landed.Move);
+        var spot = Assert.Single(store.For(340, 100));
+        Assert.Equal((link.Id, StuckAttempt.Drop, link.From), (spot.Link, spot.Tried, spot.Position));
+        var replan = Step(0.85, wrongFloor, injected: false);
+        Assert.Equal(wrongFloor, replan.Plan?.From);
+        Assert.Null(replan.Rejected);
+        Assert.Null(Step(0.9, wrongFloor).Plan);
+        Assert.Equal(1, Assert.Single(store.For(340, 100)).Count);
+    }
+
+    [Theory]
+    [InlineData(6, 30, 0.14f, false)]
+    [InlineData(6, 60, -0.12f, true)]
+    [InlineData(12, 30, 0.06f, false)]
+    [InlineData(12, 30, -0.16f, true)]
+    [InlineData(12, 60, -0.14f, true)]
+    public void Grounded_frames_at_walking_or_riding_speed_press_before_the_lip(float speed, int fps, float offset, bool uneven)
+    {
+        var trip = Started(Jump);
+        var at = RunUp + Vector3.UnitZ * offset;
+        double time = 0;
+        for (var frame = 0; frame < fps; frame++)
+        {
+            var order = trip.Tick(Feet(time, at) with { Mounted = speed > 6 });
+            Assert.Null(order.Rejected);
+            if (order.Press == TripPress.Jump)
+            {
+                // A coarse frame can straddle the 0.2-y window. Choose the closest safe input tick.
+                Assert.InRange(at.Z, speed > 6 ? -0.31f : -0.19f, 0.105f);
+                return;
+            }
+            var dt = (uneven && frame % 4 == 3 ? 1.25f : 1f) / fps;
+            if (order.Move) at += Heading.Direction(order.Heading) * (dt * speed);
+            time += dt;
+            Assert.True(at.Z < 0.7f, "Walked over the lip without jumping.");
+        }
+        Assert.Fail("No jump within the run-up.");
+    }
+
+    [Fact]
+    public void A_fall_that_outlasts_the_crossing_never_starts_a_ground_replan_in_midair()
+    {
+        var trip = Started(Jump);
+        trip.Tick(Feet(0, RunUp));
+        trip.Tick(Feet(0.24, Vector3.Zero));
+        var falling = new Vector3(0, -1, 4);
+        trip.Tick(Feet(0.77, falling, 4));
+        Assert.True(trip.Landing);
+        Assert.Equal(Jump, trip.Tick(Feet(8.05, falling, 4)).Rejected);
+        Assert.True(trip.NeedsFooting);
+        Assert.False(trip.Tick(Feet(8.1, falling, 4)).Replan);
+        Assert.True(trip.Tick(Feet(8.3, falling - Vector3.UnitY)).Replan);
+
+        var lost = Started(Jump);
+        lost.Tick(Feet(0, RunUp));
+        lost.Tick(Feet(0.24, Vector3.Zero));
+        lost.Tick(Feet(8.1, falling, 4));
+        Assert.False(lost.Tick(Feet(20, falling, 4)).Replan);
+        Assert.Equal(TripPhase.Failed, lost.Phase);
+    }
+
+    [Fact]
+    public void A_moved_goal_waits_for_verified_footing_and_restarts_from_the_landing()
+    {
+        var driver = new TripDriver();
+        var request = new TripRequest(RunUp, Jump.To, 0.5f, false, true, false, false, false);
+        driver.Go(request, 340, 0);
+        driver.Planned(new TripPlan([new TripLeg(LegKind.Crossing, [Jump.From, Jump.To], Crossing: Jump)], false, "", null), 0);
+        driver.Tick(new NavWorld(Feet(0, RunUp), 340));
+        driver.Tick(new NavWorld(Feet(0.24, Vector3.Zero), 340, InjectedLastFrame: true));
+        var air = new Vector3(0, 1.8f, 2);
+        driver.Tick(new NavWorld(Feet(0.66, air, 4), 340));
+        var newGoal = Jump.To + Vector3.UnitX * 12;
+        var retarget = driver.Go(request with { From = air, To = newGoal }, 340, 0.67);
+        Assert.Null(retarget.Plan);
+        Assert.Equal(TripPhase.Crossing, driver.Trip?.Phase);
+        driver.Tick(new NavWorld(Feet(0.9, Jump.To, 5), 340));
+        driver.Tick(new NavWorld(Feet(1.07, Jump.To), 340));
+        var replanned = driver.Tick(new NavWorld(Feet(1.08, Jump.To), 340));
+        Assert.Equal(newGoal, replanned.Plan?.To);
+        Assert.Equal(Jump.To, replanned.Plan?.From);
+    }
+
+    [Theory]
+    [InlineData(true, false, 0)]
+    [InlineData(false, true, 0)]
+    [InlineData(false, false, 221)]
+    public void Combat_flight_and_unrecognised_feet_states_do_not_send_input_or_blame_the_ledge(bool combat, bool flying, byte state)
+    {
+        var trip = Started(Jump);
+        var order = trip.Tick(Feet(0, RunUp, state) with { InCombat = combat, Flying = flying });
+        Assert.False(order.Move);
+        Assert.Equal(TripPress.None, order.Press);
+        Assert.Null(order.Rejected);
+        Assert.Equal(TripPhase.Failed, trip.Phase);
+        Assert.True(trip.FailureRetryable);
+    }
+
+    [Fact]
+    public void The_game_refusing_the_jump_stops_the_run_at_the_ledge_without_learning_a_fault()
+    {
+        var trip = Started(Jump);
+        trip.Tick(Feet(0, RunUp));
+        Assert.Equal(TripPress.Jump, trip.Tick(Feet(0.24, Vector3.Zero)).Press);
+        Assert.True(trip.JumpRefused());
+        Assert.True(trip.FailureRetryable);
+        var next = trip.Tick(Feet(0.28, new(0, 0, 0.2f)));
+        Assert.False(next.Move);
+        Assert.Null(next.Rejected);
+    }
+}

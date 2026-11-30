@@ -989,6 +989,22 @@ public sealed class GroundPicture
         foreach (var (a, b) in borders.Gaps) Line(a, b, 4, thick: true);
     }
 
+    internal void Crossing(GroundLink link)
+    {
+        byte mark = link.Kind == LinkKind.Drop ? (byte)32
+            : link.To.Y > link.From.Y + GroundSettings.Game.AgentClimb ? (byte)16 : (byte)8;
+        Line(link.From, link.To, mark);
+        var along = link.To - link.From;
+        along.Y = 0;
+        var length = along.Length();
+        if (length < 0.01f) return;
+        along /= length;
+        var wing = MathF.Min(length * 0.4f, Scale * 4);
+        var side = new Vector3(-along.Z, 0, along.X);
+        Line(link.To, link.To - along * wing + side * (wing * 0.6f), mark);
+        Line(link.To, link.To - along * wing - side * (wing * 0.6f), mark);
+    }
+
     public void Path(IReadOnlyList<Vector3> corners, Vector3 from, Vector3 to)
     {
         for (var i = 1; i < corners.Count; i++) Line(corners[i - 1], corners[i], 8, thick: true);

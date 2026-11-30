@@ -74,6 +74,7 @@ public sealed record GroundSettings
     /// <summary>How far, in cell heights, the detail mesh may stray from the true surface.</summary>
     public float DetailMaxError { get; init; } = 1f;
     public GroundPartition Partition { get; init; } = GroundPartition.Watershed;
+    public JumpSettings Jumps { get; init; } = new();
 
     /// <summary>
     /// What a yalm of swimming costs against a yalm of walking. Only searches use it (it is not part of a tile), so it
@@ -126,5 +127,6 @@ public sealed record GroundSettings
         hash.Add(DetailSampleDistance);
         hash.Add(DetailMaxError);
         hash.Add((int)Partition);
+        Jumps.AddTo(ref hash);
     }
 }

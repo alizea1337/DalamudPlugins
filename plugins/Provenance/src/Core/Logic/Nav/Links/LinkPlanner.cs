@@ -4,6 +4,7 @@ using System.Linq;
 using System.Numerics;
 using System.Threading;
 using System.Threading.Tasks;
+using Provenance.Core.Logic.Nav.Ground;
 
 namespace Provenance.Core.Logic.Nav.Links;
 
@@ -13,6 +14,7 @@ public sealed record LinkWalk(IReadOnlyList<Vector3> Points, float Length)
     /// <summary>The physical distance plus the map corrections and learned failures on the route.</summary>
     public float RoutingCost { get; init; } = Length;
     public bool CrossesRepeatedSpot { get; init; }
+    public IReadOnlyList<GroundCrossing> Crossings { get; init; } = Array.Empty<GroundCrossing>();
 }
 
 /// <summary>A walk, or none (<see cref="Way"/> null), and whether that is only for now (the map round there is still being built).</summary>

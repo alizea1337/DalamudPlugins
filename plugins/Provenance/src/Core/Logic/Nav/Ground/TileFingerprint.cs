@@ -60,9 +60,10 @@ public static class TileFingerprint
     /// 3: water under ground that faces up (inside the earth) is not swum. 4: a step onto a placed object's top only
     /// within <see cref="GroundSettings.PlacedClimb"/>. 5: only a small placed object's (<see cref="GroundSettings.SmallFootprint"/>),
     /// and water is dropped only under the terrain's own ground. 6: no water or ground is dropped for lying under the
-    /// terrain (the terrain holds one-sided bridges and arches with air under them; Western La Noscea).
+    /// terrain (the terrain holds one-sided bridges and arches with air under them; Western La Noscea). 7: the tile
+    /// carries proven jump and drop links, with the collision on both sides of a ledge in its source box.
     /// </summary>
-    public const int BuilderVersion = 6;
+    public const int BuilderVersion = 7;
 
     /// <summary>
     /// The builds of the DotRecast libraries that make and hold the tiles: another release may build differently. Their

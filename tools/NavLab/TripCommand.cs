@@ -60,7 +60,8 @@ public sealed class TripCommand : ICommand
         if (plan.Note.Length > 0) Console.WriteLine($"  note: {plan.Note}");
         foreach (var leg in plan.Legs)
         {
-            Console.WriteLine($"  {leg.Kind}{(leg.Land ? " and land" : "")}, {leg.Length:0.0} yalms, {leg.Points.Count} corners");
+            var action = leg.Crossing is { } crossing ? $"{crossing.Kind} {crossing.Id}" : leg.Kind.ToString();
+            Console.WriteLine($"  {action}{(leg.Land ? " and land" : "")}, {leg.Length:0.0} yalms, {leg.Points.Count} corners");
             foreach (var p in leg.Points) Console.WriteLine("    " + Text.Show(p));
         }
         var goalFloor = ground.Nearest(to, 2f, 3f, walkOnly: true);
@@ -84,7 +85,13 @@ public sealed class TripCommand : ICommand
     private sealed class BenchTripMaps(GroundMap ground, AirMap air) : ITripMaps
     {
         public Task<NavAnswer<GroundPath?>> Walk(Vector3 from, Vector3 to, CancellationToken cancel)
-            => Task.FromResult(new NavAnswer<GroundPath?>(NavStatus.Ready, ground.FindPath(from, to)));
+            => GroundPath(from, to, GroundLinkUse.Movement);
+
+        public Task<NavAnswer<GroundPath?>> WalkOnFloor(Vector3 from, Vector3 to, CancellationToken cancel)
+            => GroundPath(from, to, GroundLinkUse.WalkOver);
+
+        private Task<NavAnswer<GroundPath?>> GroundPath(Vector3 from, Vector3 to, GroundLinkUse use)
+            => Task.FromResult(new NavAnswer<GroundPath?>(NavStatus.Ready, ground.FindPath(from, to, rules: new NavRules { Links = use })));
 
         public Task<NavStatus> FlightReady(CancellationToken cancel) => Task.FromResult(NavStatus.Ready);
 

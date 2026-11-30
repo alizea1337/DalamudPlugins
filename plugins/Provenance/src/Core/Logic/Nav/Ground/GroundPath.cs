@@ -52,6 +52,12 @@ public sealed class GroundPath
         for (var i = 1; i < Corners.Count; i++) length += Vector3.Distance(Corners[i - 1], Corners[i]);
         Length = length;
         RoutingCost = length;
+        foreach (var crossing in Links)
+        {
+            if (crossing.Kind is not { } kind || crossing.Corner < 0 || crossing.Corner >= Corners.Count - 1) continue;
+            var across = Vector3.Distance(Corners[crossing.Corner], Corners[crossing.Corner + 1]);
+            RoutingCost += NavFilter.LinkCost(kind, across) - across;
+        }
     }
 
     public PathEnd End { get; }
@@ -70,7 +76,7 @@ public sealed class GroundPath
 
     internal void ApplyCosts(NavRules rules)
     {
-        var cost = Length;
+        var cost = RoutingCost;
         var nextLink = 0;
         for (var i = 0; i + 1 < Corners.Count; i++)
         {
@@ -107,6 +113,19 @@ public sealed class GroundPath
     {
         foreach (var link in Links)
             if (link.Kind != LinkKind.WalkOver) return false;
+        return true;
+    }
+
+    /// <summary>Every crossing has both endpoints in travel order and can be taken by the trip driver.</summary>
+    internal bool CanTraverseLinks()
+    {
+        var previous = -1;
+        foreach (var crossing in Links)
+        {
+            if (crossing.Corner <= previous || crossing.Corner >= Corners.Count - 1 ||
+                crossing.Kind is not (LinkKind.WalkOver or LinkKind.Jump or LinkKind.Drop)) return false;
+            previous = crossing.Corner;
+        }
         return true;
     }
 

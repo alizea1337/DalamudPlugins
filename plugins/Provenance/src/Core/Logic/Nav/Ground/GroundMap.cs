@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Numerics;
 using System.Threading;
 using DotRecast.Core.Numerics;
@@ -49,10 +50,13 @@ public sealed class GroundMap : IDisposable
     private readonly ReaderWriterLockSlim gate = new(LockRecursionPolicy.NoRecursion);
     private readonly Dictionary<TileCoord, (GroundTile Tile, long Ref)> tiles = new();
     private readonly ConcurrentBag<Searcher> searchers = new();
+    private ImmutableHashSet<uint> rejectedLinks = ImmutableHashSet<uint>.Empty;
     /// <summary>Every question's filter when no <see cref="NavRules"/> are given.</summary>
     private readonly NavFilter filter;
     /// <summary>Walked ground only: no water tops (for landing, and the step from water onto a floor).</summary>
     private readonly NavFilter walkFilter;
+    /// <summary>Floods of a single floor include swimming and walk-overs. A reachable ledge is still another floor.</summary>
+    private readonly NavFilter floorFilter;
 
     /// <param name="maxTiles">How many tiles the map can hold at once (Detour sets room aside for each).</param>
     public GroundMap(GroundSettings settings, int maxTiles = 1 << 14)
@@ -63,9 +67,13 @@ public sealed class GroundMap : IDisposable
         mesh.Init(init, settings.VertsPerPoly);
         filter = new NavFilter(settings);
         walkFilter = new NavFilter(settings, walkOnly: true);
+        floorFilter = new NavFilter(settings, rules: new NavRules { Links = GroundLinkUse.WalkOver });
     }
 
     public GroundSettings Settings { get; }
+
+    /// <summary>The character missed this crossing. Every following search in this visit avoids it, through tile rebuilds.</summary>
+    internal void RejectLink(uint link) => ImmutableInterlocked.Update(ref rejectedLinks, static (set, id) => set.Add(id), link);
 
     /// <summary>How many tiles the map holds (empty ones too).</summary>
     public int Count
@@ -297,7 +305,7 @@ public sealed class GroundMap : IDisposable
                 var next = tile.links[k].refs;
                 if (next == 0 || seen.Contains(next)) continue;
                 mesh.GetTileAndPolyByRefUnsafe(next, out var nextTile, out var nextPoly);
-                if (!filter.PassFilter(next, nextTile, nextPoly)) continue;
+                if (!floorFilter.PassFilter(next, nextTile, nextPoly)) continue;
                 var centre = Vector2.Zero;
                 for (var v = 0; v < nextPoly.vertCount; v++)
                 {
@@ -333,7 +341,7 @@ public sealed class GroundMap : IDisposable
                     var next = tile.links[k].refs;
                     if (next == 0 || seen.Contains(next)) continue;
                     mesh.GetTileAndPolyByRefUnsafe(next, out var nextTile, out var nextPoly);
-                    if (!filter.PassFilter(next, nextTile, nextPoly)) continue;
+                    if (!floorFilter.PassFilter(next, nextTile, nextPoly)) continue;
                     seen.Add(next);
                     queue.Enqueue(next);
                 }
@@ -385,9 +393,15 @@ public sealed class GroundMap : IDisposable
     /// The path ends at the goal's point on the ground when it is reached, and otherwise at the reachable point
     /// nearest the goal, with <see cref="GroundPath.End"/> saying why.
     /// </summary>
-    /// <param name="rules">What this search must keep to beyond the map (mounted, links that failed, stuck spots); null: nothing.</param>
+    /// <param name="rules">The caller's link selection and additional costs.</param>
     public GroundPath FindPath(Vector3 from, Vector3 to, float reachXz = 3f, float reachY = 5f, NavRules? rules = null)
     {
+        var rejected = Volatile.Read(ref rejectedLinks);
+        if (!rejected.IsEmpty)
+        {
+            var provided = rules ?? NavRules.None;
+            rules = provided with { BadLinks = provided.BadLinks is { } extra ? rejected.Union(extra) : rejected };
+        }
         var result = Read((from, to, reachXz, reachY, rules), static (map, s, q) =>
         {
             var path = map.Search(s, q.from, q.to, q.reachXz, q.reachY, q.rules, out var failedAt);
@@ -609,30 +623,55 @@ public sealed class GroundMap : IDisposable
     {
         var corners = new List<Vector3>();
         links = null;
-        var status = s.Query.FindStraightPath(Rc(start), Rc(end), s.Path, count, s.Straight, out var n, MaxCorners, DtStraightPathOptions.DT_STRAIGHTPATH_AREA_CROSSINGS);
-        if (status.Failed()) return corners;
-        for (var i = 0; i < n; i++)
+        var first = 0;
+        // The funnel can omit the off-mesh flag when the character already stands at its endpoint.
+        // Pull each walking corridor independently and keep the actual connection between the two.
+        for (var i = 1; i < count; i++)
         {
-            var corner = s.Straight[i];
-            var at = V(corner.pos);
-            if ((corner.flags & DtStraightPathFlags.DT_STRAIGHTPATH_OFFMESH_CONNECTION) != 0 && corner.refs != 0
-                && mesh.GetTileAndPolyByRef(corner.refs, out var tile, out var poly).Succeeded())
+            mesh.GetTileAndPolyByRefUnsafe(s.Path[i], out var tile, out var poly);
+            if (poly.GetPolyType() != DtPolyTypes.DT_POLYTYPE_OFFMESH_CONNECTION) continue;
+            var entered = -1;
+            for (var k = poly.firstLink; k != DtDetour.DT_NULL_LINK; k = tile.links[k].next)
             {
-                var index = DtDetour.DecodePolyIdPoly(corner.refs) - tile.data.header.offMeshBase;
-                if (index >= 0 && index < tile.data.offMeshCons.Length)
-                {
-                    var link = tile.data.offMeshCons[index];
-                    links ??= new List<GroundCrossing>();
-                    links.Add(new(corners.Count, (uint)link.userId, GroundTileBuilder.KindOfArea(poly.GetArea())));
-                }
-                corners.Add(at);
-                continue;
+                if (tile.links[k].refs == s.Path[i - 1]) { entered = tile.links[k].edge; break; }
             }
-            var on = corner.refs != 0 ? corner.refs : s.Path[count - 1];
-            if (s.Query.GetPolyHeight(on, corner.pos, out var height).Succeeded()) at.Y = height;
-            corners.Add(at);
+            if (entered is not (0 or 1)) return [];
+            var far = 1 - entered;
+            var on = Corner(tile.data, poly.verts[entered]);
+            var off = Corner(tile.data, poly.verts[far]);
+            var connection = tile.data.offMeshCons[poly.index - tile.data.header.offMeshBase];
+            var kind = GroundTileBuilder.KindOfArea(poly.GetArea());
+            // Detour snaps both vertices to its eroded polygons. The mover needs the key point and
+            // landing proved against the physical scene; ordinary walk-overs keep their snapped ends.
+            var measured = kind is LinkKind.Jump or LinkKind.Drop;
+            var from = measured ? V(connection.pos[entered]) : on;
+            if (!Pull(first, i, start, on, from)) return [];
+            if (i == count - 1) return corners; // The partial corridor has no floor beyond this crossing.
+            (links ??= []).Add(new(corners.Count - 1, (uint)connection.userId, kind));
+            corners.Add(measured ? V(connection.pos[far]) : off);
+            start = off;
+            first = i + 1;
         }
-        return corners;
+        return Pull(first, count, start, end, null) ? corners : [];
+
+        bool Pull(int begin, int past, Vector3 a, Vector3 b, Vector3? exactEnd)
+        {
+            var corridor = s.Path.AsSpan(begin, past - begin);
+            var status = s.Query.FindStraightPath(Rc(a), Rc(b), corridor, corridor.Length, s.Straight, out var n, MaxCorners,
+                DtStraightPathOptions.DT_STRAIGHTPATH_AREA_CROSSINGS);
+            if (status.Failed() || n == 0 || status.Has(DtStatus.DT_BUFFER_TOO_SMALL)) return false;
+            var skip = corners.Count > 0 ? 1 : 0; // The previous crossing already contributed the first point.
+            for (var j = skip; j < n; j++)
+            {
+                var corner = s.Straight[j];
+                var at = V(corner.pos);
+                var reference = corner.refs != 0 ? corner.refs : corridor[^1];
+                if (s.Query.GetPolyHeight(reference, corner.pos, out var height).Succeeded()) at.Y = height;
+                corners.Add(j == n - 1 ? exactEnd ?? at : at);
+            }
+            if (n == skip && exactEnd is { } target && corners[^1] != target) corners.Add(target);
+            return true;
+        }
     }
 
     /// <summary>
@@ -783,7 +822,7 @@ public sealed class GroundMap : IDisposable
                 var next = tile.links[k].refs;
                 if (next == 0 || seen.Contains(next)) continue;
                 mesh.GetTileAndPolyByRefUnsafe(next, out var nextTile, out var nextPoly);
-                if (!filter.PassFilter(next, nextTile, nextPoly)) continue;
+                if (!floorFilter.PassFilter(next, nextTile, nextPoly)) continue;
                 if (seen.Count >= limit) return null;
                 seen.Add(next);
                 queue.Enqueue(next);

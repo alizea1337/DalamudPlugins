@@ -83,6 +83,12 @@ try {
         Write-Host "No test project for $Plugin"
     }
 
+    if ($Plugin -eq "Provenance") {
+        Invoke-Step "Check jumps and drops in Limsa Lominsa Upper Decks" {
+            dotnet run --project (Join-Path $src "tools/NavLab") -c Release -- jumps 128 --require-all-kinds --png (Join-Path $work "jumps-128.png")
+        }
+    }
+
     Write-Host ""
     Write-Host "$Plugin at $head is ready to release." -ForegroundColor Green
 } catch {

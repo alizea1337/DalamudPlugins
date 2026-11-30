@@ -358,13 +358,23 @@ public sealed class NavMaps : INavMaps, IDisposable
     }
 
     public Task<NavAnswer<GroundPath?>> FindPath(Vector3 from, Vector3 to, TimeSpan wait, CancellationToken cancel = default)
-        => QueryGroundPath(from, to, wait, cancel, mounted: false, walkOverOnly: false);
+        => QueryGroundPath(from, to, wait, cancel, GroundLinkUse.All);
 
-    /// <summary>The route the current mover can walk, used both to plan trips and to check their reachability.</summary>
-    internal Task<NavAnswer<GroundPath?>> FindWalkingPath(Vector3 from, Vector3 to, TimeSpan wait, CancellationToken cancel = default, bool mounted = false)
-        => QueryGroundPath(from, to, wait, cancel, mounted, walkOverOnly: true);
+    /// <summary>A walk whose corners can be followed directly. Also used to prove a flight landing is on the goal's floor.</summary>
+    internal Task<NavAnswer<GroundPath?>> FindWalkingPath(Vector3 from, Vector3 to, TimeSpan wait, CancellationToken cancel = default)
+        => QueryGroundPath(from, to, wait, cancel, GroundLinkUse.WalkOver);
 
-    private Task<NavAnswer<GroundPath?>> QueryGroundPath(Vector3 from, Vector3 to, TimeSpan wait, CancellationToken cancel, bool mounted, bool walkOverOnly)
+    /// <summary>The trip driver can take distinct jump and drop legs, both on foot and on a ground mount.</summary>
+    internal Task<NavAnswer<GroundPath?>> FindTripPath(Vector3 from, Vector3 to, TimeSpan wait, CancellationToken cancel)
+        => QueryGroundPath(from, to, wait, cancel, GroundLinkUse.Movement);
+
+    internal void RejectGroundLink(uint territory, uint link)
+    {
+        var visit = session;
+        if (visit?.Layout.Territory == territory) visit.Ground.RejectLink(link);
+    }
+
+    private Task<NavAnswer<GroundPath?>> QueryGroundPath(Vector3 from, Vector3 to, TimeSpan wait, CancellationToken cancel, GroundLinkUse links)
     {
         GroundPath? last = null;
         NavRules? rules = null;
@@ -376,9 +386,9 @@ public sealed class NavMaps : INavMaps, IDisposable
             {
                 visited = s;
                 var learned = env.LearnedCosts?.Invoke(s.Layout.Territory);
-                rules = !walkOverOnly && !mounted && learned == null && !s.Fixes.HasCosts ? null : new NavRules
+                rules = links == GroundLinkUse.All && learned == null && !s.Fixes.HasCosts ? null : new NavRules
                 {
-                    Mounted = mounted, WalkOverOnly = walkOverOnly, StepCosts = s.Fixes.HasCosts ? s.Fixes : null, Learned = learned,
+                    Links = links, StepCosts = s.Fixes.HasCosts ? s.Fixes : null, Learned = learned,
                     Report = line => env.Log($"zone {s.Layout.Territory}: {line}"),
                 };
             }

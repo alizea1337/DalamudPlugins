@@ -91,6 +91,27 @@ public class NavMoveTripPlannerTests
     }
 
     [Fact]
+    public void TheWalkToATransportAndItsOnwardWalkCanEachNeedTheirOwnCrossing()
+    {
+        var maps = TwoFloors(0);
+        var direct = maps.WalkAnswer;
+        maps.WalkAnswer = (a, b) =>
+        {
+            if (a.Y != b.Y) return direct(a, b);
+            var kind = a.Y == 0 ? LinkKind.Jump : LinkKind.Drop;
+            return Ready(new GroundPath(PathEnd.Complete, [a, Vector3.Lerp(a, b, 0.3f), Vector3.Lerp(a, b, 0.6f), b],
+                links: [new(1, a.Y == 0 ? 17u : 29u, kind)]));
+        };
+        var lift = Lift(new(12, 0, 0), new(7, 90, 5));
+        var plan = Plan(maps, Request(new Vector3(30, 90, 5)), lift);
+        Assert.Null(plan.Failure);
+        Assert.Equal(new[] { LegKind.Walk, LegKind.Crossing, LegKind.Walk, LegKind.Link, LegKind.Walk, LegKind.Crossing, LegKind.Walk },
+            plan.Legs.Select(l => l.Kind));
+        Assert.Equal(17u, plan.Legs[1].Crossing?.Id);
+        Assert.Equal(29u, plan.Legs[5].Crossing?.Id);
+    }
+
+    [Fact]
     public void AQuickWalkIsNotTradedForALinkAndNeedsNoMoreSearches()
     {
         var maps = TwoFloors(600);
@@ -233,17 +254,19 @@ public class NavMoveTripPlannerTests
     }
 
     [Fact]
-    public void AWayOverADropOrJumpOfTheMapIsNotWalkedYet()
+    public void ADropBecomesItsOwnLegBetweenTheApproachAndTheOnwardWalk()
     {
         var maps = new FakeMaps
         {
-            WalkAnswer = (a, b) => Ready(new GroundPath(PathEnd.Complete, new[] { a, new Vector3(0, 0, 10), new Vector3(0, 0, 80), b }, polygons: 9,
+            WalkAnswer = (a, b) => Ready(new GroundPath(PathEnd.Complete, new[] { a, new Vector3(0, 2, 10), new Vector3(0, 0, 12), b }, polygons: 9,
                 links: [new(1, 7u, LinkKind.Drop)])),
         };
         var plan = Plan(maps, Request(new Vector3(0, 0, 100)));
-        Assert.NotNull(plan.Failure);
-        Assert.Contains("jump", plan.Failure);
-        Assert.False(plan.Retryable);
+        Assert.Null(plan.Failure);
+        Assert.Equal(3, plan.Legs.Count);
+        Assert.Equal(new Vector3(0, 2, 10), plan.Legs[0].Points[^1]);
+        Assert.Equal(new[] { new Vector3(0, 2, 10), new Vector3(0, 0, 12) }, plan.Legs[1].Points);
+        Assert.Equal(new Vector3(0, 0, 12), plan.Legs[2].Points[0]);
     }
 
     [Fact]
@@ -469,9 +492,10 @@ public class NavMoveTripPlannerTests
     {
         var goal = new Vector3(0, 0, 100);
         Assert.True(TripPlanner.WalkGetsThere(Straight(Vector3.Zero, goal), goal, 1f));
-        // Ending right beside it counts; a way over a drop or a jump of the map doesn't (the mover doesn't take them yet).
+        // Ending right beside it and taking a known drop both count.
         Assert.True(TripPlanner.WalkGetsThere(new GroundPath(PathEnd.Unreachable, new[] { Vector3.Zero, new Vector3(0, 0, 99) }), goal, 1f));
-        Assert.False(TripPlanner.WalkGetsThere(new GroundPath(PathEnd.Complete, new[] { Vector3.Zero, new Vector3(0, -3, 50), goal }, links: [new(1, 7u, LinkKind.Drop)]), goal, 1f));
+        Assert.True(TripPlanner.WalkGetsThere(new GroundPath(PathEnd.Complete, new[] { Vector3.Zero, new Vector3(0, -3, 50), goal }, links: [new(1, 7u, LinkKind.Drop)]), goal, 1f));
+        Assert.False(TripPlanner.WalkGetsThere(new GroundPath(PathEnd.Complete, [Vector3.Zero, goal], links: [new(0, 7u, LinkKind.Lift)]), goal, 1f));
         Assert.False(TripPlanner.WalkGetsThere(new GroundPath(PathEnd.Unreachable, new[] { Vector3.Zero, new Vector3(0, 0, 80) }), goal, 1f));
         Assert.False(TripPlanner.WalkGetsThere(new GroundPath(PathEnd.GoalOffMesh, new[] { Vector3.Zero, goal }), goal, 1f));
     }

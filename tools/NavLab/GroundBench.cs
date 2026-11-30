@@ -317,9 +317,10 @@ public static class GroundBench
     /// and adds them to a new map. Measures each tile, the whole, and the managed memory at its peak (sampled every
     /// few milliseconds while the build runs, less what was in use before it).
     /// </summary>
-    public static ZoneBuild BuildZone(ZoneScene scene, GroundSettings settings, int threads, List<TileCoord>? only = null)
+    public static ZoneBuild BuildZone(ZoneScene scene, GroundSettings settings, int threads, List<TileCoord>? only = null,
+        ZoneFixes? fixes = null)
     {
-        var coords = only ?? GroundTileBuilder.TilesToBuild(scene, settings);
+        var coords = only ?? GroundTileBuilder.TilesToBuild(scene, settings, fixes);
         var tiles = new GroundTile[coords.Count];
         var ms = new double[coords.Count];
         var alloc = new long[coords.Count];
@@ -347,7 +348,7 @@ public static class GroundBench
             {
                 var bytes = GC.GetAllocatedBytesForCurrentThread();
                 var watch = Stopwatch.StartNew();
-                tiles[i] = builder.Build(scene, coords[i]);
+                tiles[i] = builder.Build(scene, coords[i], fixes: fixes);
                 ms[i] = watch.Elapsed.TotalMilliseconds;
                 alloc[i] = GC.GetAllocatedBytesForCurrentThread() - bytes;
                 return builder;

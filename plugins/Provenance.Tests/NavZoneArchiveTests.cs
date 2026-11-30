@@ -78,6 +78,17 @@ public class NavZoneArchiveTests
     }
 
     [Fact]
+    public void AMapFromBeforeJumpLinksCanStillBeRead()
+    {
+        // A format 3 archive of territory 129 with no tiles or flight map.
+        var saved = Convert.FromBase64String("UE5NMwMAgQAAAAUAAAALBoAAAAAAADTRz6qwMiCXAxEAAAAAAAAAUE5NMw==");
+        var archive = ZoneArchive.FromBytes(saved);
+        Assert.Equal(129u, archive.Territory);
+        Assert.Empty(archive.Tiles);
+        Assert.Null(archive.Flight);
+    }
+
+    [Fact]
     public void ADamagedFileIsTurnedAway()
     {
         var bytes = TwoTiles().ToBytes();

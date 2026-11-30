@@ -16,6 +16,9 @@ public interface ITripMaps
     /// <summary>A path on the ground (waits a bounded time for its tiles).</summary>
     Task<NavAnswer<GroundPath?>> Walk(Vector3 from, Vector3 to, CancellationToken cancel);
 
+    /// <summary>A connected floor for landing and ledge checks. Includes verified walk-overs.</summary>
+    Task<NavAnswer<GroundPath?>> WalkOnFloor(Vector3 from, Vector3 to, CancellationToken cancel) => Walk(from, to, cancel);
+
     /// <summary>Waits a bounded time for the flight map: Ready, or why there is none (NotReady when the wait ran out).</summary>
     Task<NavStatus> FlightReady(CancellationToken cancel);
 
@@ -55,14 +58,15 @@ public sealed record TripRequest(Vector3 From, Vector3 To, float Range, bool May
     public bool InAir => Flying || Diving;
 }
 
-public enum LegKind : byte { Walk, Fly, Link }
+public enum LegKind : byte { Walk, Fly, Link, Crossing }
 
 /// <summary>
 /// One leg of a trip: walked (or ridden) on the ground, or flown (a flown leg that lands ends just over the ground), or a
 /// link taken (<see cref="Link"/>: from its holder to its far end, its two points). A walk that steps off a roof or ledge
 /// names the corner at its edge (<see cref="Drop"/>; the next corner is the ground below), -1 for none.
 /// </summary>
-public sealed record TripLeg(LegKind Kind, IReadOnlyList<Vector3> Points, AirMode Mode = AirMode.Fly, bool Land = false, NavLink? Link = null, int Drop = -1)
+public sealed record TripLeg(LegKind Kind, IReadOnlyList<Vector3> Points, AirMode Mode = AirMode.Fly, bool Land = false, NavLink? Link = null, int Drop = -1,
+    GroundLink? Crossing = null)
 {
     /// <summary>A link taken, from its holder's spot to where it puts the character.</summary>
     public static TripLeg Taking(NavLink link) => new(LegKind.Link, new[] { link.From, link.To }, Link: link);
@@ -190,7 +194,10 @@ public static class TripPlanner
 
         if (failure != null) return TripPlan.Fail(failure, passing);
         if (!onFoot) return TripPlan.Fail($"No way there: {why}.", passing);
-        return new TripPlan(new[] { new TripLeg(LegKind.Walk, corners, Drop: drop) }, r.MayMount && !r.Mounted && length >= RideFrom, note, null);
+        var legs = new List<TripLeg>();
+        if (drop >= 0) legs.Add(new TripLeg(LegKind.Walk, corners, Drop: drop));
+        else AddGround(legs, corners, ground.Links);
+        return new TripPlan(legs, r.MayMount && !r.Mounted && length >= RideFrom, note, null);
     }
 
     /// <summary>
@@ -228,8 +235,9 @@ public static class TripPlanner
         else return (null, -1, null, 0, false);
         var edge = toEdge[^1];
         if (Flat(edge, r.To) > DropBeside) return (null, -1, null, 0, false);
-        var fromGoal = await maps.Walk(r.To, edge, cancel).ConfigureAwait(false);
-        if (!fromGoal.IsReady || fromGoal.Value is not { End: PathEnd.Complete or PathEnd.Unreachable, Corners.Count: > 0 } up) return (null, -1, null, 0, false);
+        var fromGoal = await maps.WalkOnFloor(r.To, edge, cancel).ConfigureAwait(false);
+        if (!fromGoal.IsReady || fromGoal.Value is not { End: PathEnd.Complete or PathEnd.Unreachable, Corners.Count: > 0 } up || !up.CanWalkLinks())
+            return (null, -1, null, 0, false);
         var below = up.Corners[^1];
         var drop = edge.Y - below.Y;
         if (drop < LedgeAbove) return (null, -1, null, 0, false);
@@ -238,8 +246,8 @@ public static class TripPlanner
         if (drop > MaxDrop) return (null, -1, $"{beside} with no way down (a {drop:0.0}-yalm drop; more than {MaxDrop:0.0} isn't walked off)", 0, false);
         if (!r.WalkOff) return (null, -1, $"{beside} with no way down (its edge isn't open: a railing or a wall, or a gap under it)", 0, false);
         // The outward search located the landing. The way back can differ because links and stuck spots have a direction.
-        var onward = await maps.Walk(below, r.To, cancel).ConfigureAwait(false);
-        if (!onward.IsReady || onward.Value is not { Corners.Count: > 0 } street || !WalkGetsThere(street, r.To, r.Range)
+        var onward = await maps.WalkOnFloor(below, r.To, cancel).ConfigureAwait(false);
+        if (!onward.IsReady || onward.Value is not { Corners.Count: > 0 } street || !street.CanWalkLinks() || !WalkGetsThere(street, r.To, r.Range)
             || Vector3.Distance(street.Corners[0], below) > GroundLink.Reach)
             return (null, -1, $"{beside} with no walk from the landing to the goal", 0, false);
         var walk = new List<Vector3>(toEdge.Count + street.Corners.Count);
@@ -275,6 +283,31 @@ public static class TripPlanner
     /// <summary>A walk shorter than this before or after a link is left out (a leg ends within 0.8 of its end anyway).</summary>
     private const float NothingToWalk = 1f;
 
+    /// <summary>The ground between two activities, split exactly where the character must jump or walk off a ledge.</summary>
+    private static void AddGround(List<TripLeg> legs, IReadOnlyList<Vector3> points, IReadOnlyList<GroundCrossing> links)
+    {
+        var start = 0;
+        foreach (var crossing in links)
+        {
+            if (crossing.Kind is not (LinkKind.Jump or LinkKind.Drop)) continue;
+            var takeOff = crossing.Corner;
+            if (start < takeOff) legs.Add(new TripLeg(LegKind.Walk, Slice(start, takeOff)));
+            var from = points[takeOff];
+            var to = points[takeOff + 1];
+            legs.Add(new TripLeg(LegKind.Crossing, [from, to], Crossing: new GroundLink(from, to, crossing.Kind.Value, false, crossing.Link)));
+            start = takeOff + 1;
+        }
+        if (start == 0) legs.Add(new TripLeg(LegKind.Walk, points));
+        else if (start < points.Count - 1) legs.Add(new TripLeg(LegKind.Walk, Slice(start, points.Count - 1)));
+
+        Vector3[] Slice(int first, int last)
+        {
+            var slice = new Vector3[last - first + 1];
+            for (var i = 0; i < slice.Length; i++) slice[i] = points[first + i];
+            return slice;
+        }
+    }
+
     /// <summary>The least a link costs: a walk no longer than this is never beaten by one.</summary>
     private static float Cheapest(IReadOnlyList<NavLink> links)
     {
@@ -290,7 +323,7 @@ public static class TripPlanner
         for (var i = 0; i < route.Walks.Count; i++)
         {
             var w = route.Walks[i];
-            if (w.Points.Count >= 2 && w.Length >= NothingToWalk) legs.Add(new TripLeg(LegKind.Walk, w.Points));
+            if (w.Points.Count >= 2 && (w.Length >= NothingToWalk || w.Crossings.Count > 0)) AddGround(legs, w.Points, w.Crossings);
             if (i < route.Links.Count) legs.Add(TripLeg.Taking(route.Links[i]));
         }
         var ride = r.MayMount && !r.Mounted && legs[0].Kind == LegKind.Walk && legs[0].Length >= RideFrom;
@@ -308,7 +341,7 @@ public static class TripPlanner
             if (!onFoot) return new LinkWalkAnswer(null, passing);
             var points = ground.Corners.Count >= 2 ? ground.Corners : new[] { from, from };
             return new LinkWalkAnswer(new LinkWalk(points, ground.Length)
-                { RoutingCost = ground.RoutingCost, CrossesRepeatedSpot = ground.CrossesRepeatedSpot }, false);
+                { RoutingCost = ground.RoutingCost, CrossesRepeatedSpot = ground.CrossesRepeatedSpot, Crossings = ground.Links }, false);
         }
     }
 
@@ -333,7 +366,9 @@ public static class TripPlanner
         if (walk.Status != NavStatus.Ready || walk.Value is not { } path) return NotAnswered(walk.Status, "the ground");
         var (onFoot, why, passing) = Judge(path, r.To, r.Range);
         if (!onFoot) return TripPlan.Fail($"No way there: {why}, and it can't be flown ({NoFlight(flight)}).", passing);
-        return new TripPlan(new[] { down, new TripLeg(LegKind.Walk, path.Corners) }, false, note, null);
+        var legs = new List<TripLeg> { down };
+        AddGround(legs, path.Corners, path.Links);
+        return new TripPlan(legs, false, note, null);
     }
 
     /// <summary>The flight: its leg, where it lands (null: it ends in the air at the goal), and where and how it starts.</summary>
@@ -356,8 +391,9 @@ public static class TripPlanner
         {
             // In a tunnel or a cave: the ground joined on foot to the goal, out from it towards the character, until
             // there is open air over it (the way from the goal ends on the goal's own ground, joined or not).
-            var fromGoal = await maps.Walk(r.To, ground, cancel).ConfigureAwait(false);
-            if (fromGoal.IsReady && fromGoal.Value is { Corners.Count: > 1 } outward) goal = Mouth(maps, outward.Corners, mode, start);
+            var fromGoal = await maps.WalkOnFloor(r.To, ground, cancel).ConfigureAwait(false);
+            if (fromGoal.IsReady && fromGoal.Value is { Corners.Count: > 1 } outward && outward.CanWalkLinks())
+                goal = Mouth(maps, outward.Corners, mode, start);
         }
         if (goal is not { } end) return (null, "there's no open air near it that a flight reaches");
         var path = maps.Fly(start, end, mode);
@@ -403,7 +439,9 @@ public static class TripPlanner
         var (onFoot, why, passing) = Judge(path, r.To, r.Range);
         if (onFoot && UpOnALedge(maps, path, r.To) is { } ledge) (onFoot, why) = (false, ledge);
         if (!onFoot) return TripPlan.Fail($"No way there: the flight lands {Vector3.Distance(landing, r.To):0} yalms from it, and from there {why}.", passing);
-        return new TripPlan(new[] { flight.Leg, new TripLeg(LegKind.Walk, path.Corners) }, mount, "", null);
+        var legs = new List<TripLeg> { flight.Leg };
+        AddGround(legs, path.Corners, path.Links);
+        return new TripPlan(legs, mount, "", null);
     }
 
     /// <summary>A walk on the ground that gets to the goal's own floor: complete, over no drop or jump of the map.</summary>
@@ -425,8 +463,8 @@ public static class TripPlanner
     /// </summary>
     private static async Task<(Flight Flight, Vector3 Landing, GroundPath Walk)?> OnTheGoalsGround(ITripMaps maps, TripRequest r, Flight flight, Vector3 ground, CancellationToken cancel)
     {
-        var fromGoal = await maps.Walk(r.To, ground, cancel).ConfigureAwait(false);
-        if (!fromGoal.IsReady || fromGoal.Value is not { Corners.Count: > 0 } outward) return null;
+        var fromGoal = await maps.WalkOnFloor(r.To, ground, cancel).ConfigureAwait(false);
+        if (!fromGoal.IsReady || fromGoal.Value is not { Corners.Count: > 0 } outward || !outward.CanWalkLinks()) return null;
         var checks = 0;
         foreach (var (at, level) in Spots(outward.Corners))
         {
@@ -435,7 +473,7 @@ public static class TripPlanner
             if (maps.GroundUnder(free, LandDepth) is not { } floor || MathF.Abs(floor - at.Y) > level) continue;
             if (++checks > LandingChecks) return null;
             var landing = new Vector3(free.X, floor, free.Z);
-            var walk = await maps.Walk(landing, r.To, cancel).ConfigureAwait(false);
+            var walk = await maps.WalkOnFloor(landing, r.To, cancel).ConfigureAwait(false);
             if (!walk.IsReady || walk.Value is not { } path || !Joined(path)) continue;
             var air = maps.Fly(flight.Start, free, flight.Mode);
             if (!air.Complete) continue;
@@ -511,7 +549,7 @@ public static class TripPlanner
     /// <summary>Whether a ground path gets there, and if not, the plain reason and whether it passes.</summary>
     private static (bool OnFoot, string Why, bool Passing) Judge(GroundPath ground, Vector3 goal, float range)
     {
-        if (!ground.CanWalkLinks()) return (false, "the map's way there takes a drop or a jump off a ledge, which Provenance's movement doesn't do yet", false);
+        if (!ground.CanTraverseLinks()) return (false, "the route needs a crossing the character cannot take", false);
         switch (ground.End)
         {
             case PathEnd.StartOffMesh: return (false, "the map has no ground where you stand (step a few yalms and try again)", false);
@@ -527,7 +565,7 @@ public static class TripPlanner
 
     /// <summary>
     /// Whether a ground path gets to <paramref name="goal"/> as a trip judges it: complete, or ending right beside it,
-    /// and over no drop or jump of the map (the mover doesn't take them yet). The bench uses the same rule.
+    /// with crossings the character can take. The bench uses the same rule.
     /// </summary>
     public static bool WalkGetsThere(GroundPath ground, Vector3 goal, float range) => Judge(ground, goal, range).OnFoot;
 

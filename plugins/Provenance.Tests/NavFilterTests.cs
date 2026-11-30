@@ -11,13 +11,14 @@ namespace Provenance.Tests;
 
 /// <summary>
 /// The ground search's own query filter (<see cref="NavFilter"/>): what a link costs (a jump 15 yalms more than its
-/// length, a drop 5, a lift or a ferry its travel time and never its gil), links that failed this session, no jumps
-/// while mounted, the learned stuck spots' extra cost; and with none of those, the very answers of Detour's default
+/// length, a drop 5, a lift or a ferry its travel time and never its gil), links that failed this session,
+/// the learned stuck spots' extra cost; and with none of those, the very answers of Detour's default
 /// filter that the map used before.
 /// </summary>
 public class NavFilterTests
 {
-    private static readonly GroundSettings Small = GroundSettings.Game with { TileCells = 80 };
+    // These fixtures supply exactly the links whose costs and filters are under test.
+    private static readonly GroundSettings Small = GroundSettings.Game with { TileCells = 80, Jumps = new() { JumpAcross = 0, MaxDrop = 0 } };
 
     /// <summary>
     /// A walk three yalms wide in a U: two arms (x 0..3 and 17..20) from z 0 to <paramref name="length"/>, joined at the
@@ -105,14 +106,17 @@ public class NavFilterTests
     }
 
     [Fact]
-    public void MountedThereAreNoJumpsButDropsStay()
+    public void AMovementRouteCanUseJumpsAndDropsWhileAPointOnlyWalkGoesRound()
     {
         using var jump = Build(U(20), Over(LinkKind.Jump));
         using var drop = Build(U(20), Over(LinkKind.Drop));
-        var mounted = new NavRules { Mounted = true };
+        var movement = new NavRules { Links = GroundLinkUse.Movement };
+        var walking = new NavRules { Links = GroundLinkUse.WalkOver };
 
-        Assert.False(Took(jump.FindPath(Start, Goal, rules: mounted), 1));
-        Assert.True(Took(drop.FindPath(Start, Goal, rules: mounted), 1));
+        Assert.True(Took(jump.FindPath(Start, Goal, rules: movement), 1));
+        Assert.True(Took(drop.FindPath(Start, Goal, rules: movement), 1));
+        Assert.False(Took(jump.FindPath(Start, Goal, rules: walking), 1));
+        Assert.False(Took(drop.FindPath(Start, Goal, rules: walking), 1));
     }
 
     /// <summary>Adds a cost to every step that ends near a point: a learned stuck spot.</summary>
@@ -167,8 +171,8 @@ public class NavFilterTests
             {
                 Assert.Equal(old.PassFilter(s.Ref, s.Tile, s.Poly), now.PassFilter(s.Ref, s.Tile, s.Poly));
                 Assert.Equal(old.PassFilter(s.NextRef, s.NextTile, s.NextPoly), now.PassFilter(s.NextRef, s.NextTile, s.NextPoly));
-                Assert.Equal(old.GetCost(s.From, s.To, 0, null, null, s.Ref, s.Tile, s.Poly, s.NextRef, s.NextTile, s.NextPoly),
-                    now.GetCost(s.From, s.To, 0, null, null, s.Ref, s.Tile, s.Poly, s.NextRef, s.NextTile, s.NextPoly));
+                Assert.Equal(old.GetCost(s.From, s.To, 0, s.Tile, s.Poly, s.Ref, s.Tile, s.Poly, s.NextRef, s.NextTile, s.NextPoly),
+                    now.GetCost(s.From, s.To, 0, s.Tile, s.Poly, s.Ref, s.Tile, s.Poly, s.NextRef, s.NextTile, s.NextPoly));
             }
         }
         // And whole paths: round the pool on foot, as the water test has always found.

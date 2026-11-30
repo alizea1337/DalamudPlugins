@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using Provenance.Core.Logic.Nav.Ground;
 using Provenance.Core.Logic.Nav.Links;
 
 namespace Provenance.Core.Logic.Nav.Move;
@@ -26,6 +27,8 @@ public enum TripPhase : byte
     Replanning,
     Done,
     Failed,
+    /// <summary>Running up to a ledge, leaving it, or waiting for a confirmed landing.</summary>
+    Crossing,
 }
 
 /// <summary>A game action the trip wants pressed this frame.</summary>
@@ -34,7 +37,8 @@ public enum TripPress : byte { None, Mount, Jump, Dismount }
 /// <summary>What the game side reads each frame for the trip.</summary>
 /// <param name="Facing">The character's rotation.</param>
 /// <param name="Busy">Mid-way through something (mounting, a cast, a jump): no action is pressed.</param>
-public readonly record struct TripSense(double Time, Vector3 Position, float Facing, bool Mounted, bool Flying, bool Diving, bool Busy, bool MayLearn = true);
+public readonly record struct TripSense(double Time, Vector3 Position, float Facing, bool Mounted, bool Flying, bool Diving, bool Busy,
+    bool MayLearn = true, byte MoveState = 0, bool InCombat = false);
 
 /// <summary>What the trip wants this frame: move along a heading (and pitch, in the air or under water), and maybe an action.</summary>
 /// <param name="Replan">Work the way out again from where the character is, and hand it to <see cref="Trip.Planned"/>.</param>
@@ -42,7 +46,8 @@ public readonly record struct TripSense(double Time, Vector3 Position, float Fac
 /// Take this link now (the game side does it, and says how it went: <see cref="Trip.LinkTaken"/> or
 /// <see cref="Trip.LinkFailed"/>); null on every other frame.
 /// </param>
-public readonly record struct TripOrder(bool Move, float Heading, float Pitch, TripPress Press, bool Replan, NavLink? Take = null)
+public readonly record struct TripOrder(bool Move, float Heading, float Pitch, TripPress Press, bool Replan, NavLink? Take = null,
+    GroundLink? Rejected = null)
 {
     public static TripOrder Still(TripPress press = TripPress.None) => new(false, 0, 0, press, false);
 }
@@ -58,7 +63,7 @@ public readonly record struct TripOrder(bool Move, float Heading, float Pitch, T
 /// The whole trip has a time limit from its length. It is done within its range of the goal itself, or at the way's end
 /// when the goal is out of reach (<see cref="ShortBy"/> says by how much). Pure: the game side senses, presses and steers.
 /// </summary>
-public sealed class Trip
+public sealed partial class Trip
 {
     /// <summary>Working out the way (each part of it bounded on its own) ends after this at the latest.</summary>
     public static readonly TimeSpan PlanLimit = TimeSpan.FromSeconds(38);
@@ -160,10 +165,10 @@ public sealed class Trip
         get
         {
             if (Over) return false;
-            if (Phase == TripPhase.Replanning) return downElsewhere;
+            if (Phase == TripPhase.Replanning) return downElsewhere || awaitFeet;
             if (Phase == TripPhase.Planning) return false;
             for (var i = leg; i < legs.Count; i++)
-                if (legs[i] is { Kind: LegKind.Fly, Land: true }) return true;
+                if (legs[i] is { Kind: LegKind.Fly, Land: true } or { Kind: LegKind.Crossing }) return true;
             return false;
         }
     }
@@ -227,6 +232,14 @@ public sealed class Trip
     public void Planned(TripPlan plan, double now)
     {
         if (Over) return;
+        // A new way to a moving target can finish on the thread pool while we are mid-jump.
+        // Start a fresh search from the landing rather than steering to its old ground path in the air.
+        if (LeavingLedge || awaitFeet || replanOnLanding && Phase == TripPhase.Replanning && !replanAsked)
+        {
+            replanOnLanding = true;
+            return;
+        }
+        replanOnLanding = false;
         if (plan.Failure != null)
         {
             Fail(plan.Failure, plan.Retryable);
@@ -385,6 +398,7 @@ public sealed class Trip
             TripPhase.Cruise or TripPhase.Walk => Following(s, before),
             TripPhase.StepAside => SteppingAside(s),
             TripPhase.Link => Linking(s),
+            TripPhase.Crossing => CrossLedge(s, before),
             TripPhase.Replanning => Replanning(s),
             _ => TripOrder.Still(),
         };
@@ -612,6 +626,15 @@ public sealed class Trip
     private TripOrder Replanning(TripSense s)
     {
         Hold(s.Time);
+        if (awaitFeet)
+        {
+            if (s.MoveState != 0 || s.Flying || s.Diving)
+            {
+                if (s.Time - phaseSince >= FeetLimit) Fail("The character did not reach the ground after leaving the ledge.", retryable: true);
+                return TripOrder.Still();
+            }
+            awaitFeet = false;
+        }
         if (s.Time - phaseSince > PlanLimit.TotalSeconds)
         {
             Fail("Working out a new way took too long.");
@@ -627,6 +650,7 @@ public sealed class Trip
         var current = legs[leg];
         if (current.Kind == LegKind.Fly) Enter(TripPhase.TakeOff, now);
         else if (current.Kind == LegKind.Link) Enter(TripPhase.Link, now);
+        else if (current.Kind == LegKind.Crossing) BeginCrossing(now);
         else BeginFollow(null, TripPhase.Walk, now);
     }
 

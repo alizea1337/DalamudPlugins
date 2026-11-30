@@ -25,6 +25,8 @@ internal sealed unsafe class JumpLog
 {
     private const string Area = "jump";
     private const int MoveStateOffset = 0x1F0 + 0xD0;
+    /// <summary>Feet state sampled from this frame's character. An absent character has no known state.</summary>
+    internal static byte ReadMoveState(nint character) => character == 0 ? byte.MaxValue : *((byte*)character + MoveStateOffset);
     private const uint SprintStatus = 50;
     private static readonly TimeSpan Limit = TimeSpan.FromMinutes(10);
     /// <summary>Frames kept from before a take-off (the run-up's speed).</summary>
@@ -87,7 +89,7 @@ internal sealed unsafe class JumpLog
         foreach (var s in me.StatusList)
             if (s.StatusId == SprintStatus) sprint = true;
         var frame = new Frame(clock.Elapsed.TotalSeconds, me.Position, c[ConditionFlag.Jumping], c[ConditionFlag.Jumping61], character->IsJumping(),
-            *((byte*)character + MoveStateOffset), sprint, c[ConditionFlag.Mounted], c[ConditionFlag.InFlight], c[ConditionFlag.Swimming]);
+            ReadMoveState(me.Address), sprint, c[ConditionFlag.Mounted], c[ConditionFlag.InFlight], c[ConditionFlag.Swimming]);
 
         var falling = previous is { } before && frame.Time > before.Time
                       && (before.At.Y - frame.At.Y) / (frame.Time - before.Time) > DropSpeed;

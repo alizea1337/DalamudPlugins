@@ -17,7 +17,8 @@ internal static class GroundSearchTree
     /// <param name="cellHeight">The tile's cell height (<see cref="GroundSettings.CellHeight"/>).</param>
     public static DtBVNode[]? Build(DtMeshData data, float cellHeight)
     {
-        var count = data.header.polyCount;
+        // Detour indexes only the floor polygons. Jump and drop connections are appended after them.
+        var count = data.header.offMeshBase;
         if (count == 0) return null;
         var quant = data.header.bvQuantFactor;
         var origin = data.header.bmin;

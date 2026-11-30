@@ -43,6 +43,7 @@ public sealed class GroundTileBuilder
     private const int AreaWaterNoLanding = 11;
     private const int AreaGround = 20;
     private const int AreaGroundNoLanding = 21;
+    internal static bool IsDryGround(int area) => area is AreaGround or AreaGroundNoLanding;
     /// <summary>The triangle is not part of the ground map at all.</summary>
     private const int Skip = -1;
 
@@ -63,6 +64,7 @@ public sealed class GroundTileBuilder
     private readonly List<int> placements = new();
     private readonly TriangleSink collect;
     private readonly SpanGrid grid = new();
+    private readonly SpanGrid jumpGrid = new();
     private readonly ColumnExtent extent = new();
     private float[] verts = new float[3 * 3 * 4096];
     private int[] areas = new int[4096];
@@ -88,11 +90,15 @@ public sealed class GroundTileBuilder
     internal static Box3 SourceBox(ZoneScene scene, TileCoord tile, GroundSettings settings)
     {
         var (minX, minZ, maxX, maxZ) = settings.TileArea(tile);
-        var border = settings.BorderCells * settings.CellSize;
+        var border = SourceBorder(settings) * settings.CellSize;
         var low = scene.Bounds.IsEmpty ? 0 : scene.Bounds.Min.Y - 1;
         var high = scene.Bounds.IsEmpty ? 0 : scene.Bounds.Max.Y + 1;
         return new Box3(new Vector3(minX - border, low, minZ - border), new Vector3(maxX + border, high, maxZ + border));
     }
+
+    private static int SourceBorder(GroundSettings settings) => settings.Jumps.Enabled
+        ? Math.Max(settings.BorderCells, (int)MathF.Ceiling((settings.Jumps.Reach + settings.AgentRadius + 2 * settings.CellSize) / settings.CellSize))
+        : settings.BorderCells;
 
     /// <summary>
     /// The tiles that can hold walkable ground: those under at least one triangle that faces up gently enough or is
@@ -204,6 +210,32 @@ public sealed class GroundTileBuilder
 
     /// <summary>The corners of the triangles <see cref="Gather"/> collected, nine numbers each.</summary>
     internal float[] Verts => verts;
+    /// <summary>Recover actual feet from the triangles at a prospective landing. Raster tops round upwards;
+    /// in particular, subtracting two of them can make a drop just beyond its limit look safe.</summary>
+    internal bool FitFeet(ref Vector3 point)
+    {
+        var best = float.PositiveInfinity;
+        var height = point.Y;
+        for (var i = 0; i < triangles; i++)
+        {
+            if (!IsDryGround(areas[i])) continue;
+            var v = i * 9;
+            float ax = verts[v], az = verts[v + 2], bx = verts[v + 3], bz = verts[v + 5], cx = verts[v + 6], cz = verts[v + 8];
+            if (point.X < MathF.Min(ax, MathF.Min(bx, cx)) || point.X > MathF.Max(ax, MathF.Max(bx, cx))
+                || point.Z < MathF.Min(az, MathF.Min(bz, cz)) || point.Z > MathF.Max(az, MathF.Max(bz, cz))) continue;
+            var cross = (bz - az) * (cx - ax) - (bx - ax) * (cz - az);
+            if (cross <= 0) continue;
+            var u = ((point.Z - az) * (cx - ax) - (point.X - ax) * (cz - az)) / cross;
+            var w = ((bz - az) * (point.X - ax) - (bx - ax) * (point.Z - az)) / cross;
+            if (u < 0 || w < 0 || u + w > 1) continue;
+            var y = verts[v + 1] + u * (verts[v + 4] - verts[v + 1]) + w * (verts[v + 7] - verts[v + 1]);
+            var error = MathF.Abs(point.Y - y);
+            if (error < best || error == best && y > height) { best = error; height = y; }
+        }
+        if (best > Settings.CellHeight + 2 * Settings.CellSize) return false;
+        point.Y = height;
+        return true;
+    }
     /// <summary>Recast's area for each triangle <see cref="Gather"/> collected.</summary>
     internal int[] Areas => areas;
     /// <summary>The grid this builder cuts triangles into (for the bench's comparison with Recast's own).</summary>
@@ -304,6 +336,24 @@ public sealed class GroundTileBuilder
             }
         }
         if (mesh == null || mesh.npolys == 0) return new GroundTile(tile, fingerprint, null, found, partition);
+
+        if (s.Jumps.Enabled && JumpFinder.HasBorder(mesh))
+        {
+            // Keep the surface heights before Recast erodes the ledges. The wider field sees the far bank of a
+            // gap even when it is in the next tile. Its solids and materials are the same ones that built the map.
+            var halo = SourceBorder(s);
+            var width = s.TileCells + 2 * halo;
+            jumpGrid.Reset(width, width, tile.X * s.TileCells - halo, tile.Z * s.TileCells - halo,
+                grid.BaseY, s.CellSize, s.CellHeight);
+            jumpGrid.Rasterize(verts, areas, found, s.WalkableClimbCells, tops);
+            FillSolids(scene, jumpGrid);
+            DropGroundUnderWater(jumpGrid);
+            foreach (var fix in geometry)
+                if (fix.Kind == FixKind.Block) Block(fix.Volume!, jumpGrid);
+            var jumps = new JumpFinder(this, s, tile, jumpGrid);
+            foreach (var link in jumps.Find(mesh))
+                if (!fixes.Suppresses(link)) carried.Add(link);
+        }
 
         for (var p = 0; p < mesh.npolys; p++)
         {
@@ -412,7 +462,9 @@ public sealed class GroundTileBuilder
             : (at.Bounds.Max.X - at.Bounds.Min.X) * (at.Bounds.Max.Z - at.Bounds.Min.Z) <= Settings.SmallFootprint ? SpanGrid.TopOfSmall
             : SpanGrid.TopOfPlaced;
 
-    internal void FillSolids(ZoneScene scene)
+    internal void FillSolids(ZoneScene scene) => FillSolids(scene, grid);
+
+    private void FillSolids(ZoneScene scene, SpanGrid grid)
     {
         foreach (var i in placements)
         {
@@ -442,7 +494,9 @@ public sealed class GroundTileBuilder
     /// into the bottom's span (and ground won the merge: wading). That the bottom of water deeper than a step is out
     /// of reach on foot is an assumption, to check in game (could a character wade in water up to the chest?).
     /// </summary>
-    internal void DropGroundUnderWater()
+    internal void DropGroundUnderWater() => DropGroundUnderWater(grid);
+
+    private void DropGroundUnderWater(SpanGrid grid)
     {
         var step = Settings.WalkableClimbCells;
         for (var z = 0; z < grid.Height; z++)
@@ -459,7 +513,9 @@ public sealed class GroundTileBuilder
             }
     }
 
-    private void Block(FixVolume volume)
+    private void Block(FixVolume volume) => Block(volume, grid);
+
+    private void Block(FixVolume volume, SpanGrid grid)
     {
         var box = volume.Bounds;
         int Cell(float at, int originCell) => (int)MathF.Floor(at / grid.CellSize) - originCell;

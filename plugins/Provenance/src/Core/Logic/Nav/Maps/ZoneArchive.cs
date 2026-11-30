@@ -91,7 +91,7 @@ public static class MapPacking
 ///   the body: number of tiles (4); per tile: X (4), Z (4), fingerprint (8), length (4), the tile's bytes;
 ///             flight map present (1); if so: fingerprint (8), length (4), the map's bytes
 ///   checksum (8): FNV-1a of the header and the body
-/// the trailer: length of the packed part (8), "PNM3" again (4)
+/// the trailer: checksum of the packed part (8; format 3 used its length), "PNM3" again (4)
 /// </code>
 /// It is written and read as a stream: no copy of the whole map is made on the way, and nothing is allocated for a
 /// piece before its length is checked against what is left. A file whose checksum doesn't match, that is cut off or
@@ -101,7 +101,7 @@ public static class MapPacking
 public sealed class ZoneArchive
 {
     private const uint Magic = 0x334D_4E50; // "PNM3"
-    private const ushort Format = 3;
+    private const ushort Format = 4;
     private const int Header = 4 + 2 + 4 + 4;
     private const int Trailer = 8 + 4;
     /// <summary>More tiles than the ground map can hold is a damaged count.</summary>
@@ -157,7 +157,7 @@ public sealed class ZoneArchive
         output.Write(head);
         var start = Fnv.Start();
         start.Add(head);
-        var packed = new Counting(output);
+        var packed = new Hashing(output, Fnv.Start());
         using (var brotli = new BrotliStream(packed, new BrotliCompressionOptions { Quality = Quality }, leaveOpen: true))
         using (var hashed = new Hashing(brotli, start))
         using (var w = new BinaryWriter(hashed, System.Text.Encoding.UTF8, leaveOpen: true))
@@ -183,10 +183,9 @@ public sealed class ZoneArchive
             BinaryPrimitives.WriteUInt64LittleEndian(sum, hashed.Value);
             brotli.Write(sum);
         }
-        // The trailer, outside the packed part: its length and the mark again. A file cut off anywhere, even where
-        // Brotli would still unpack everything, loses it.
+        // A changed padding bit can still decode to the same body. Cover the compressed bytes as written too.
         Span<byte> tail = stackalloc byte[Trailer];
-        BinaryPrimitives.WriteInt64LittleEndian(tail, packed.Written);
+        BinaryPrimitives.WriteUInt64LittleEndian(tail, packed.Value);
         BinaryPrimitives.WriteUInt32LittleEndian(tail[8..], Magic);
         output.Write(tail);
     }
@@ -223,13 +222,16 @@ public sealed class ZoneArchive
         input.Position = input.Length - Trailer;
         input.ReadExactly(tail);
         input.Position = begin;
-        var packedLength = BinaryPrimitives.ReadInt64LittleEndian(tail);
-        if (BinaryPrimitives.ReadUInt32LittleEndian(tail[8..]) != Magic || packedLength != input.Length - begin - Header - Trailer)
+        var packedLength = input.Length - begin - Header - Trailer;
+        if (packedLength <= 0 || BinaryPrimitives.ReadUInt32LittleEndian(tail[8..]) != Magic)
             throw new InvalidDataException("A cut-off or damaged saved map (its end doesn't match).");
         Span<byte> head = stackalloc byte[Header];
         if (input.ReadAtLeast(head, Header, throwOnEndOfStream: false) != Header) throw new InvalidDataException("A saved map too short to be one.");
         if (BinaryPrimitives.ReadUInt32LittleEndian(head) != Magic) throw new InvalidDataException("Not a saved map of this format.");
-        if (BinaryPrimitives.ReadUInt16LittleEndian(head[4..]) != Format) throw new InvalidDataException("A saved map in another format.");
+        var format = BinaryPrimitives.ReadUInt16LittleEndian(head[4..]);
+        if (format is not (3 or Format)) throw new InvalidDataException("A saved map in another format.");
+        if (format == 3 && BinaryPrimitives.ReadInt64LittleEndian(tail) != packedLength)
+            throw new InvalidDataException("A cut-off or damaged saved map (its packed length doesn't match).");
         var territory = BinaryPrimitives.ReadUInt32LittleEndian(head[6..]);
         long length = BinaryPrimitives.ReadInt32LittleEndian(head[10..]);
         if (length < 5 || length > MaxBody) throw new InvalidDataException($"A damaged saved map (it claims {length} bytes).");
@@ -241,7 +243,9 @@ public sealed class ZoneArchive
         start.Add(head);
         try
         {
-            using var brotli = new BrotliStream(new Window(input, packedLength), CompressionMode.Decompress);
+            var window = new Window(input, packedLength);
+            var packed = new Hashing(window, Fnv.Start());
+            using var brotli = new BrotliStream(format == 3 ? window : packed, CompressionMode.Decompress);
             var left = length;
             var hashed = new Hashing(brotli, start);
             byte[] Take(int count)
@@ -279,36 +283,14 @@ public sealed class ZoneArchive
             if (BinaryPrimitives.ReadUInt64LittleEndian(sum) != hashed.Value) throw new InvalidDataException("A damaged saved map (its checksum doesn't match).");
             Span<byte> more = stackalloc byte[1];
             if (brotli.Read(more) != 0) throw new InvalidDataException("A damaged saved map (bytes after its end).");
+            if (format == Format && (input.Position != input.Length - Trailer || packed.Value != BinaryPrimitives.ReadUInt64LittleEndian(tail)))
+                throw new InvalidDataException("A damaged saved map (its packed checksum doesn't match).");
             return new ZoneArchive(territory, tiles, flight);
         }
         catch (Exception e) when (e is EndOfStreamException or IOException or InvalidOperationException)
         {
             throw new InvalidDataException("A cut-off or damaged saved map: " + e.GetType().Name, e);
         }
-    }
-
-    /// <summary>Writes through to another stream, counting the bytes (the packed part's length for the trailer). Leaves it open.</summary>
-    private sealed class Counting(Stream inner) : Stream
-    {
-        public long Written { get; private set; }
-
-        public override void Write(byte[] buffer, int offset, int count) => Write(buffer.AsSpan(offset, count));
-
-        public override void Write(ReadOnlySpan<byte> buffer)
-        {
-            inner.Write(buffer);
-            Written += buffer.Length;
-        }
-
-        public override bool CanRead => false;
-        public override bool CanSeek => false;
-        public override bool CanWrite => true;
-        public override long Length => throw new NotSupportedException();
-        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
-        public override void Flush() => inner.Flush();
-        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
-        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-        public override void SetLength(long value) => throw new NotSupportedException();
     }
 
     /// <summary>Reads at most <paramref name="length"/> bytes of another stream from where it stands (the packed part, not the trailer). Leaves it open.</summary>

@@ -18,16 +18,15 @@ public interface IStepCosts
     float Extra(Vector3 from, Vector3 to);
 }
 
+/// <summary>Which off-mesh connections a caller can traverse between ground polygons.</summary>
+public enum GroundLinkUse : byte { All, WalkOver, Movement }
+
 /// <summary>What one ground search must keep to beyond the map itself. <see cref="None"/>: nothing.</summary>
 public sealed record NavRules
 {
     public static readonly NavRules None = new();
 
-    /// <summary>The character rides: jump links are refused (mounts are taken not to jump), drops stay.</summary>
-    public bool Mounted { get; init; }
-
-    /// <summary>The trip driver currently traverses only verified walk-overs on foot.</summary>
-    public bool WalkOverOnly { get; init; }
+    public GroundLinkUse Links { get; init; }
 
     /// <summary>Links (<see cref="GroundLink.Id"/>) that failed this session: never taken again until the next one.</summary>
     public IReadOnlySet<uint>? BadLinks { get; init; }
@@ -54,8 +53,8 @@ public sealed record NavRules
 /// <summary>
 /// The ground search's query filter: which polygons and links may be used, and what a step costs. A polygon costs
 /// its length (times <see cref="GroundSettings.SwimCost"/> on water), as Detour's default filter had it; a link costs
-/// what taking it costs (<see cref="LinkCost"/>); <see cref="NavRules"/> refuse links that failed this session and
-/// jumps while mounted, and add the learned stuck spots' costs. With no links in the map and no rules its answers are
+/// what taking it costs (<see cref="LinkCost"/>); <see cref="NavRules"/> refuse links that failed this visit and
+/// add the learned stuck spots' costs. With no links in the map and no rules its answers are
 /// Detour's default filter's to the bit, so the map's paths are what they were.
 /// </summary>
 /// <remarks>
@@ -125,7 +124,8 @@ public sealed class NavFilter : IDtQueryFilter
         if ((poly.flags & include) == 0 || (poly.flags & exclude) != 0) return false;
         if (poly.GetPolyType() != DtPolyTypes.DT_POLYTYPE_OFFMESH_CONNECTION) return true;
         var kind = GroundTileBuilder.KindOfArea(poly.GetArea());
-        if ((rules.WalkOverOnly && kind != LinkKind.WalkOver) || (rules.Mounted && kind == LinkKind.Jump)) return false;
+        if (rules.Links == GroundLinkUse.WalkOver && kind != LinkKind.WalkOver) return false;
+        if (rules.Links == GroundLinkUse.Movement && kind is not (LinkKind.WalkOver or LinkKind.Jump or LinkKind.Drop)) return false;
         return rules.BadLinks is not { Count: > 0 } bad || !bad.Contains(LinkId(tile, poly));
     }
 

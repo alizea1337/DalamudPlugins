@@ -1,5 +1,6 @@
 using System;
 using System.Numerics;
+using Provenance.Core.Logic.Nav.Ground;
 using Provenance.Core.Logic.Nav.Links;
 
 namespace Provenance.Core.Logic.Nav.Move;
@@ -57,7 +58,8 @@ public readonly record struct NavWorld(
 /// <param name="Plan">Work this out on the thread pool and hand it to <see cref="TripDriver.Planned"/>.</param>
 /// <param name="ResetIdle">The character moved on our input last frame: its idle timers start over.</param>
 /// <param name="Take">Take this link now and say how it went (<see cref="TripDriver.LinkTaken"/>, <see cref="TripDriver.LinkFailed"/>).</param>
-public readonly record struct DriverOrder(bool Hooks, bool Move, float Heading, float Pitch, TripPress Press, TripRequest? Plan, bool ResetIdle, NavLink? Take = null)
+public readonly record struct DriverOrder(bool Hooks, bool Move, float Heading, float Pitch, TripPress Press, TripRequest? Plan, bool ResetIdle,
+    NavLink? Take = null, GroundLink? Rejected = null)
 {
     public static DriverOrder Off => default;
 }
@@ -148,11 +150,13 @@ public sealed class TripDriver
             Failure = refusal;
             return (GoResult.Refused, null);
         }
-        if (trip is { Over: false } running && running.Request.MayFly == r.MayFly && zone == territory)
+        if (trip is { Over: false } running && zone == territory)
         {
             var off = Vector3.Distance(running.Request.To, r.To);
-            if (off <= Math.Clamp(r.Range, SameLeast, SameMost)) return (GoResult.Same, null);
-            if (off <= RetargetReach && running.Retarget(r.To, r.Range))
+            var sameMode = running.Request.MayFly == r.MayFly;
+            if (sameMode && off <= Math.Clamp(r.Range, SameLeast, SameMost)) return (GoResult.Same, null);
+            if (running.DeferForLanding(r)) return (GoResult.Retargeted, null);
+            if (sameMode && off <= RetargetReach && running.Retarget(r.To, r.Range))
                 return (GoResult.Retargeted, running.Request with { From = r.From, Mounted = r.Mounted, Flying = r.Flying, Diving = r.Diving });
         }
         if (trip is not { Over: false } && Short is { } near && near.MayFly == r.MayFly && Vector3.Distance(near.Goal, r.To) <= Math.Clamp(r.Range, SameLeast, SameMost)
@@ -196,9 +200,9 @@ public sealed class TripDriver
     public DriverOrder Tick(NavWorld w)
     {
         var before = trip;
-        var walking = before?.Phase == TripPhase.Walk;
+        var phase = before?.Phase;
         var order = Advance(w);
-        learning?.Observe(before, walking, w, order);
+        learning?.Observe(before, phase, w, order);
         return order;
     }
 
@@ -253,11 +257,12 @@ public sealed class TripDriver
         if (t.Over)
         {
             Finish(s.Time, s.Position);
-            return DriverOrder.Off;
+            return DriverOrder.Off with { Rejected = order.Rejected };
         }
         var plan = order.Replan ? t.Request with { From = s.Position, Mounted = s.Mounted, Flying = s.Flying, Diving = s.Diving } : null;
         hooks |= order.Move;
-        return new DriverOrder(hooks, hooks && order.Move, order.Heading, order.Pitch, order.Press, plan, w.InjectedLastFrame && moved, order.Take);
+        return new DriverOrder(hooks, hooks && order.Move, order.Heading, order.Pitch, order.Press, plan, w.InjectedLastFrame && moved,
+            order.Take, order.Rejected);
     }
 
     /// <summary>The trip is over by itself (arrived, or failed on its own): said once, the hooks off.</summary>
