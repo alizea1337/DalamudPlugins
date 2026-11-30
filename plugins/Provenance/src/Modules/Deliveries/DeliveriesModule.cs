@@ -20,7 +20,7 @@ internal sealed class DeliveriesModule : IModule, IFrameObserver
     public DeliveriesModule(CoreContext core)
     {
         this.core = core;
-        Planning = new DeliveryPlanning(core);
+        Planning = new DeliveryPlanning(core, Titles.Count);
         Loop = new DeliveryRun(core, this);
         ReportSection = new DeliveriesReport(core, this);
         CompactView = new DeliveryCompact(this);
@@ -29,6 +29,8 @@ internal sealed class DeliveriesModule : IModule, IFrameObserver
 
     /// <summary>The week's custom-delivery plan (for the page and the run).</summary>
     public DeliveryPlanning Planning { get; }
+
+    public Game.DeliveryTitles Titles { get; } = new();
 
     /// <summary>The custom-delivery run.</summary>
     public DeliveryRun Loop { get; }
@@ -50,5 +52,11 @@ internal sealed class DeliveriesModule : IModule, IFrameObserver
     public ISelfCheckPart SelfCheck { get; } = new DeliveryChecks();
 
     /// <summary>Every frame: a client's delivery window, when open, is compared with the requests worked out for the week.</summary>
-    public void Observe() => Game.Deliveries.Observe(core.Plans.Catalog?.Deliveries());
+    public void Observe()
+    {
+        var data = core.Plans.Catalog?.Deliveries();
+        Titles.Observe(data, core.Config.Deliveries);
+        Planning.Observe();
+        Game.Deliveries.Observe(data);
+    }
 }

@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using Provenance.Core;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Catalog;
+using Provenance.Core.Logic.Character;
 using Provenance.Core.Logic.Crafting;
 using Provenance.Modules.Deliveries.Logic;
 using Deliver = Provenance.Modules.Deliveries.Game.Deliveries;
@@ -18,11 +20,22 @@ namespace Provenance.Modules.Deliveries.Data;
 /// </summary>
 internal sealed class DeliveryPlanning
 {
+    private sealed record TitlePreview(List<ClientWeek> Weeks, DeliveryPlan Plan);
+    private static readonly TitlePreview Loading = new(new(), DeliveryPlan.Empty with { EmptyReason = "Waiting for the game to load this week's custom deliveries." });
     private readonly CoreContext core;
+    private readonly Func<DeliveryClient, int?> titleCount;
     private DeliveryPlan cached = DeliveryPlan.Empty;
     private DateTime builtAt;
+    private volatile TitlePreview titlePreview = Loading;
+    private DateTime previewAt;
+    private ulong previewCharacter;
+    private int previewRequested;
 
-    public DeliveryPlanning(CoreContext core) => this.core = core;
+    public DeliveryPlanning(CoreContext core, Func<DeliveryClient, int?> titleCount)
+    {
+        this.core = core;
+        this.titleCount = titleCount;
+    }
 
     /// <summary>Crafted requests still being worked out by Raphael in the last plan.</summary>
     public int Pending { get; private set; }
@@ -42,9 +55,8 @@ internal sealed class DeliveryPlanning
     /// </summary>
     public DeliveryGoal Goal(IReadOnlyList<ClientWeek> weeks)
     {
-        var canRank = CanRankUp(weeks);
-        if (Settings.Goal is { } picked && (picked != DeliveryGoal.RankUp || canRank)) return picked;
-        return canRank ? DeliveryGoal.RankUp : DeliveryGoal.Scrips;
+        if (Settings.Goal is { } picked && picked != DeliveryGoal.RankUp) return picked;
+        return CanRankUp(weeks) ? DeliveryGoal.RankUp : DeliveryGoal.Scrips;
     }
 
     /// <summary>A client that takes deliveries is below the top level: "Rank up" has something to do.</summary>
@@ -56,6 +68,7 @@ internal sealed class DeliveryPlanning
     {
         get
         {
+            if (Settings.Goal == DeliveryGoal.Achievements) return RequestPreview().Plan;
             if (DateTime.UtcNow - builtAt < TimeSpan.FromSeconds(1)) return cached;
             builtAt = DateTime.UtcNow;
             cached = Build();
@@ -63,14 +76,50 @@ internal sealed class DeliveryPlanning
         }
     }
 
-    public List<ClientWeek> Weeks()
-        => core.Plans.Catalog?.Deliveries() is { } data ? data.Clients.Select(c => Deliver.Week(data, c)).ToList() : new List<ClientWeek>();
+    public List<ClientWeek> Weeks() => Settings.Goal == DeliveryGoal.Achievements ? RequestPreview().Weeks
+        : core.Plans.Catalog?.Deliveries() is { } data ? ReadWeeks(data) : new List<ClientWeek>();
+
+    private TitlePreview RequestPreview()
+    {
+        Interlocked.Exchange(ref previewRequested, 1);
+        return titlePreview;
+    }
+
+    private List<ClientWeek> ReadWeeks(DeliveryData data)
+        => data.Clients.Select(c => Deliver.Week(data, c) with { TitleDeliveries = titleCount(c) }).ToList();
+
+    /// <summary>Publish the title plan for the page from the framework thread, after achievement progress has been observed.</summary>
+    public void Observe()
+    {
+        var character = Settings.Goal == DeliveryGoal.Achievements && Services.ClientState.IsLoggedIn && Services.PlayerState.IsLoaded
+            ? Services.PlayerState.ContentId : 0;
+        if (character != previewCharacter)
+        {
+            previewCharacter = character;
+            previewAt = default;
+            titlePreview = Loading;
+        }
+        if (character != 0 && DateTime.UtcNow - previewAt >= TimeSpan.FromSeconds(1) && Interlocked.Exchange(ref previewRequested, 0) != 0)
+            Build();
+    }
 
     public DeliveryPlan Build()
     {
+        var titles = Settings.Goal == DeliveryGoal.Achievements;
+        if (titles && !Services.Framework.IsInFrameworkUpdateThread) return titlePreview.Plan;
         Pending = 0;
-        if (core.Plans.Catalog is not { } catalog || !Deliver.Loaded) return DeliveryPlan.Empty;
-        var weeks = Weeks();
+        if (titles) previewAt = DateTime.UtcNow;
+        if (core.Plans.Catalog is not { } catalog)
+        {
+            if (titles) titlePreview = Loading;
+            return titles ? Loading.Plan : DeliveryPlan.Empty;
+        }
+        if (!Deliver.Loaded)
+        {
+            if (titles) titlePreview = new TitlePreview(ReadWeeks(catalog.Deliveries()), Loading.Plan);
+            return titles ? Loading.Plan : DeliveryPlan.Empty;
+        }
+        var weeks = ReadWeeks(catalog.Deliveries());
         var goal = Goal(weeks);
         var options = new DeliveryOptions(goal,
             weeks.Select(w => w.Client.Id).Where(id => !Settings.LeftOut.Contains(id)).ToHashSet(),
@@ -81,6 +130,11 @@ internal sealed class DeliveryPlanning
             [2] = GameState.CurrencyCount(Deliver.CurrencyItem(2)),
             [4] = GameState.CurrencyCount(Deliver.CurrencyItem(4)),
         };
+        if (titles)
+        {
+            scrips[6] = GameState.CurrencyCount(Deliver.CurrencyItem(6));
+            scrips[7] = GameState.CurrencyCount(Deliver.CurrencyItem(7));
+        }
         var pending = 0;
         var plan = DeliveryPlanner.Plan(weeks, Deliverable, (w, r) =>
         {
@@ -89,6 +143,7 @@ internal sealed class DeliveryPlanning
             return a;
         }, Deliver.Remaining, options, scrips);
         Pending = pending;
+        if (titles) titlePreview = new TitlePreview(weeks, plan);
         return plan;
     }
 
@@ -112,7 +167,35 @@ internal sealed class DeliveryPlanning
     private static int BestLevel => Core.Logic.Character.ClassJobs.Crafters.Concat(Core.Logic.Character.ClassJobs.Gatherers).Max(j => PlanService.JobLevel(j));
 
     /// <summary>Whether a request can be made and delivered, by which class, and the best tier reached reliably.</summary>
-    public DeliveryAbility Judge(GameCatalog catalog, ClientWeek week, DeliveryRequest request, DeliveryGoal goal)
+    private DeliveryAbility Judge(GameCatalog catalog, ClientWeek week, DeliveryRequest request, DeliveryGoal goal)
+    {
+        if (goal != DeliveryGoal.Achievements) return Make(catalog, week, request, goal);
+        var item = request.Item;
+        var stock = GameState.Collectables(item.ItemId).Where(value => value >= item.Low).ToArray();
+        var handIn = stock.Length == 0 ? 0u : HandInJob(item.Kind, week.Client.LevelUnlock);
+        var needed = Math.Min(week.LeftThisWeek, week.Client.TitleGoal!.Required - week.TitleDeliveries!.Value);
+        var fromBags = new DeliveryAbility(handIn != 0, 0, handIn) { BagsOnly = true };
+        var ability = stock.Length >= needed && handIn != 0 ? fromBags : Make(catalog, week, request, goal);
+        if (!ability.Possible && handIn != 0) ability = fromBags;
+        if (!ability.Possible) return ability;
+        return ability with { BagCollectabilities = stock, EarnsSecondCurrency = AtLevelCap(PlanService.JobLevel(ability.ClassJob)) };
+    }
+
+    // At the expansion's level cap there is no experience cost for the following level in ParamGrow.
+    private static bool AtLevelCap(int level) => level > 0
+        && Services.Data.GetExcelSheet<Lumina.Excel.Sheets.ParamGrow>().GetRowOrDefault((uint)(level + 1)) is not { ExpToNext: > 0 };
+
+    private static uint HandInJob(DeliveryKind kind, int minimum)
+    {
+        var current = Services.Objects.LocalPlayer?.ClassJob.RowId ?? 0;
+        var jobs = kind == DeliveryKind.Craft ? ClassJobs.Crafters : ClassJobs.Gatherers.Where(j => (j == 18) == (kind == DeliveryKind.Fish));
+        return jobs.Select(job => (Job: job, Level: PlanService.JobLevel(job)))
+            .Where(j => j.Level >= minimum && (j.Job == current || GameState.BestGearset(j.Job) >= 0))
+            .OrderBy(j => AtLevelCap(j.Level)).ThenBy(j => j.Job != current).ThenBy(j => j.Job)
+            .Select(j => j.Job).FirstOrDefault();
+    }
+
+    private DeliveryAbility Make(GameCatalog catalog, ClientWeek week, DeliveryRequest request, DeliveryGoal goal)
         => request.Item.Kind switch
         {
             DeliveryKind.Craft => Craft(catalog, week, request, goal),
@@ -146,7 +229,7 @@ internal sealed class DeliveryPlanning
         var stats = core.Plans.Profile?.Job(classJob);
         if (stats == null || stats.Source == Core.Logic.Character.StatSource.None || stats.Stats.Length < 3 || stats.Level <= 0)
             return DeliveryAbility.No($"{recipe.Job.Abbreviation()}'s stats aren't known yet (Character page)");
-        var consumables = goal != DeliveryGoal.RankUp && Settings.UseConsumables ? Consumables() : null;
+        var consumables = goal is DeliveryGoal.Scrips or DeliveryGoal.Gil && Settings.UseConsumables ? Consumables() : null;
         var req = new RaphaelRequest(recipe.RecipeId, stats.Level, stats.Stats[0], stats.Stats[1], stats.Stats[2], stats.Manipulation,
             core.Config.Crafting.UseSpecialistActions && stats.Specialist, null, null, 0,
             consumables?.Food ?? 0, consumables?.FoodHq ?? false, consumables?.Potion ?? 0, consumables?.PotionHq ?? false);

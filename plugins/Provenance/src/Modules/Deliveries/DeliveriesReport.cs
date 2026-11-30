@@ -37,8 +37,10 @@ internal sealed class DeliveriesReport : IReportSection
                 {
                     var w = Game.Deliveries.Week(deliveries, client);
                     var checkedText = Game.Deliveries.Matches(client.Id) switch { true => "matches the game", false => "DIFFERS from the game", _ => "not checked" };
+                    var title = core.Config.Deliveries.Goal == Logic.DeliveryGoal.Achievements && client.TitleGoal is { } target
+                        ? $", achievement {target.Id} {module.Titles.Count(client)?.ToString() ?? "unread"}/{target.Required}" : "";
                     r.Line($"{client.Id} {client.Name}: unlocked {Game.Deliveries.QuestDone(client.UnlockQuest)}, level {w.Rank}, satisfaction {w.Satisfaction}/{w.Required}, used {w.Used}/{client.PerWeek}, "
-                           + $"requests [{string.Join(", ", w.Requests.Select(q => q == null ? "-" : $"{q.Item.ItemId}{(q.Bonus ? " bonus" : "")}"))}], {checkedText}");
+                           + $"requests [{string.Join(", ", w.Requests.Select(q => q == null ? "-" : $"{q.Item.ItemId}{(q.Bonus ? " bonus" : "")}"))}], {checkedText}{title}");
                 }
             }
 

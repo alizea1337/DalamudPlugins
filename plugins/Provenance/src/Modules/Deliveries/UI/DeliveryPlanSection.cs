@@ -3,6 +3,7 @@ using Dalamud.Bindings.ImGui;
 using Provenance.Core;
 using Provenance.Core.Data;
 using Provenance.Core.UI;
+using Provenance.Modules.Deliveries.Logic;
 
 namespace Provenance.Modules.Deliveries.UI;
 
@@ -18,7 +19,7 @@ internal sealed class DeliveryPlanSection : IPlanSection
         this.module = module;
     }
 
-    public bool Shows => Game.Deliveries.Loaded && (module.Loop.Active || module.Planning.Current.Count > 0);
+    public bool Shows => Game.Deliveries.Loaded && (module.Loop.Active || core.Config.Deliveries.Goal == DeliveryGoal.Achievements || module.Planning.Current.Count > 0);
 
     public void Draw(GameCatalog catalog)
         => DeliveriesPage.DrawPlan(core, module, MathF.Min(ImGui.GetContentRegionAvail().X, 760 * Ui.S), true);

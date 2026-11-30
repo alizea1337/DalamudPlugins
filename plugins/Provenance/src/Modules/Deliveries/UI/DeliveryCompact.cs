@@ -7,6 +7,8 @@ using Provenance.Core.Logic.Run;
 using Provenance.Core.UI;
 using Provenance.Core.UI.Pages;
 using Provenance.Core.UI.Theme;
+using Provenance.Modules.Deliveries.Logic;
+using Provenance.Modules.Deliveries.Run;
 
 namespace Provenance.Modules.Deliveries.UI;
 
@@ -28,7 +30,8 @@ internal sealed class DeliveryCompact : ICompactView
                 return new(Palette.TextFaint, "Custom Deliveries", "not running", null, $"{Game.Deliveries.Remaining} of {Game.Deliveries.WeeklyAllowance} left this week");
             var detail = loop.Paused ? "paused" : loop.Pausing ? "pausing after this craft" : loop.Visiting is { } c ? c.Name : loop.Status;
             float? fraction = loop.Planned > 0 ? Math.Clamp(loop.DeliveredThisRound / (float)loop.Planned, 0f, 1f) : null;
-            return new(loop.Paused || loop.Pausing ? Palette.Warn : Palette.Accent, "Custom Deliveries", detail, fraction,
+            var title = loop.PursuingTitles ? $"Custom Deliveries · {DeliveryRun.GoalName(DeliveryGoal.Achievements)}" : "Custom Deliveries";
+            return new(loop.Paused || loop.Pausing ? Palette.Warn : Palette.Accent, title, detail, fraction,
                 $"{loop.Delivered} delivered, {Game.Deliveries.Remaining} left this week");
         }
     }
@@ -41,10 +44,10 @@ internal sealed class DeliveryCompact : ICompactView
             if (loop.Active) return DeliveriesPage.DeliveryRunActions(loop).ToList();
             return new List<FooterAction>
             {
-                new("Start", Ui.Kind.Primary, FontAwesomeIcon.Play, () =>
+                new("Start", Ui.Kind.Primary, FontAwesomeIcon.Play, () => DeliveriesPage.OnFramework(() =>
                 {
                     if (loop.Start() is { } why) Services.Chat.PrintError("[Provenance] Can't start the custom deliveries: " + why);
-                }, Tooltip: "Starts the custom deliveries."),
+                }), Tooltip: "Starts the custom deliveries."),
             };
         }
     }

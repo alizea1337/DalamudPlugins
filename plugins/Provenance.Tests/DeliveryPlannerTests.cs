@@ -34,6 +34,146 @@ public class DeliveryPlannerTests
     private static readonly DeliveryAbility Can = new(true, 2, 8);
     private static readonly Dictionary<byte, int> NoScrips = new();
 
+    private static ClientWeek TitleWeek(uint id, int? deliveries, int rank = 5, int satisfaction = 0, int used = 0, bool bonus = false)
+    {
+        var week = Week(id, rank, satisfaction, used, bonus: bonus);
+        return week with
+        {
+            Client = week.Client with { TitleGoal = new DeliveryTitle(1000 + id, $"Client {id} VI", $"Title {id}", 150) },
+            TitleDeliveries = deliveries,
+        };
+    }
+
+    [Fact]
+    public void TitlesAtRankFiveUseTheLowestTierAndFinishTheClosestClientFirst()
+    {
+        var weeks = new[] { TitleWeek(3, 147, bonus: true), TitleWeek(2, 149), TitleWeek(1, 147) };
+        var plan = DeliveryPlanner.Plan(weeks, _ => null, (_, _) => Can, 5, Options(DeliveryGoal.Achievements), NoScrips);
+
+        Assert.Equal(new uint[] { 2, 1, 3 }, plan.Deliveries.Select(d => d.Client.Id));
+        Assert.Equal(new[] { 1, 3, 1 }, plan.Deliveries.Select(d => d.Count));
+        Assert.All(plan.Deliveries, d => Assert.Equal(50, d.Collectability));
+    }
+
+    [Fact]
+    public void TitlesOnlySpendAllowancesOnSelectedUnlockedClientsWithKnownUnfinishedTitles()
+    {
+        var noTitle = Week(4, 5);
+        var weeks = new[] { TitleWeek(1, 150), TitleWeek(2, null), TitleWeek(3, 149), noTitle, TitleWeek(5, 147), TitleWeek(6, 140) };
+        var plan = DeliveryPlanner.Plan(weeks, w => w.Client.Id == 3 ? "locked" : null, (_, _) => Can,
+            12, Options(DeliveryGoal.Achievements, false, 1, 2, 3, 4, 6), NoScrips);
+
+        Assert.Equal(6u, Assert.Single(plan.Deliveries).Client.Id);
+        Assert.Equal(6, plan.Count);
+        Assert.Contains(plan.Skipped, s => s.Client.Id == 1 && s.Why.Contains("earned"));
+        Assert.Contains(plan.Skipped, s => s.Client.Id == 2 && s.Why.Contains("progress"));
+        Assert.Contains(plan.Skipped, s => s.Client.Id == 3 && s.Why == "locked");
+        Assert.Contains(plan.Skipped, s => s.Client.Id == 4 && s.Why.Contains("title"));
+    }
+
+    [Fact]
+    public void TitleHandInsReplanAtRankChangesAndKeepLifetimeProgressAcrossTheWeeklyReset()
+    {
+        var oldWeek = TitleWeek(1, 142, rank: 4, satisfaction: 400, used: 4);
+        var plan = DeliveryPlanner.Plan(new[] { oldWeek }, _ => null, (_, _) => Can, 2, Options(DeliveryGoal.Achievements), NoScrips);
+        Assert.Equal(1, plan.Count);
+        var nextWeek = TitleWeek(1, 143);
+        var afterReset = DeliveryPlanner.Plan(new[] { nextWeek }, _ => null, (_, _) => Can, 12, Options(DeliveryGoal.Achievements), NoScrips);
+        Assert.Equal(6, afterReset.Count);
+        var finalWeek = TitleWeek(1, 149);
+        var finish = DeliveryPlanner.Plan(new[] { finalWeek }, _ => null, (_, _) => Can, 12, Options(DeliveryGoal.Achievements), NoScrips);
+        Assert.Equal(1, finish.Count);
+    }
+
+    [Fact]
+    public void TheClosestClientKeepsFirstClaimOnAllowancesAfterTheirRequestsChange()
+    {
+        var close = TitleWeek(1, 23, rank: 4, satisfaction: 400);
+        var farther = TitleWeek(2, 0, rank: 1);
+        var next = DeliveryPlanner.Plan(new[] { close, farther }, _ => null, (_, _) => Can,
+            3, Options(DeliveryGoal.Achievements), NoScrips);
+        Assert.Equal(1u, Assert.Single(next.Deliveries).Client.Id);
+        Assert.Equal(1, next.Count);
+
+        var rankedUp = TitleWeek(1, 24, used: 1);
+        var rest = DeliveryPlanner.Plan(new[] { rankedUp, farther }, _ => null, (_, _) => Can,
+            2, Options(DeliveryGoal.Achievements), NoScrips);
+        Assert.Equal(1u, Assert.Single(rest.Deliveries).Client.Id);
+        Assert.Equal(2, rest.Count);
+    }
+
+    [Fact]
+    public void TheTitleGoalShowsWhyItStoppedWithoutSwitchingToAnotherReward()
+    {
+        DeliveryPlan Plan(ClientWeek week, int remaining) =>
+            DeliveryPlanner.Plan(new[] { week }, _ => null, (_, _) => Can, remaining, Options(DeliveryGoal.Achievements), NoScrips);
+
+        var earned = Plan(TitleWeek(1, 150), 12);
+        Assert.Empty(earned.Deliveries);
+        Assert.Equal("All selected delivery titles are earned.", earned.EmptyReason);
+        var missing = Plan(TitleWeek(1, null), 12);
+        Assert.Empty(missing.Deliveries);
+        Assert.Contains("progress", missing.EmptyReason);
+        var exhausted = Plan(TitleWeek(1, 100), 0);
+        Assert.Equal("No custom deliveries left this week.", exhausted.EmptyReason);
+    }
+
+    [Fact]
+    public void TitlePlansUseAvailableScripRoomAndAnotherItemWhenItsRewardsFit()
+    {
+        var craft = Pay(150, 1000, currency: 2);
+        var gather = Pay(150, 1000, currency: 4) with { SecondCurrency = 7, Second = new[] { 70, 80, 90 } };
+        var requests = new DeliveryRequest?[] { Req(DeliveryKind.Craft, craft, bonus: true), Req(DeliveryKind.Gather, gather), null };
+        var weeks = new[] { TitleWeek(3, 145, rank: 3) with { Requests = requests }, TitleWeek(2, 148, rank: 2) with { Requests = requests } };
+        var held = new Dictionary<byte, int> { [2] = 4000, [4] = 3600, [7] = 3780 };
+        var options = Options(DeliveryGoal.Achievements, anyway: true);
+        var plan = DeliveryPlanner.Plan(weeks, _ => null, (_, _) => Can with { EarnsSecondCurrency = true }, 12, options, held);
+
+        // Two deliveries (220 purple and 140 orange) to client 2, then room for one more.
+        Assert.Equal(new uint[] { 2, 3 }, plan.Deliveries.Select(d => d.Client.Id));
+        Assert.Equal(new[] { 2, 1 }, plan.Deliveries.Select(d => d.Count));
+        Assert.All(plan.Deliveries, d => Assert.Equal(DeliveryKind.Gather, d.Kind));
+        // A crafter/gatherer below the level cap earns only the first currency.
+        var belowCap = DeliveryPlanner.Plan(weeks, _ => null, (_, _) => Can, 12, options, new Dictionary<byte, int> { [2] = 4000, [7] = 4000 });
+        Assert.Equal(7, belowCap.Count);
+    }
+
+    [Fact]
+    public void TitlesUseQualifyingItemsAlreadyInTheBagsEvenWhenMoreCannotBeMade()
+    {
+        var client = TitleWeek(1, 147);
+        var gatherInBags = Can with { BagsOnly = true, BagCollectabilities = new[] { 70, 49, 50, 60 } };
+        var plan = DeliveryPlanner.Plan(new[] { client }, _ => null,
+            (_, r) => r.Item.Kind == DeliveryKind.Gather ? gatherInBags : Can, 12, Options(DeliveryGoal.Achievements), NoScrips);
+        var stock = Assert.Single(plan.Deliveries);
+        Assert.Equal(DeliveryKind.Gather, stock.Kind);
+        Assert.Equal(3, stock.Count);
+
+        var limited = DeliveryPlanner.Plan(new[] { client }, _ => null,
+            (_, r) => r.Item.Kind == DeliveryKind.Gather ? gatherInBags : DeliveryAbility.No("no crystals"),
+            12, Options(DeliveryGoal.Achievements), new Dictionary<byte, int> { [2] = 3750 });
+        // The lowest two in the bags pay 110 and 130. The below-minimum item is rejected and the 150 would overflow.
+        Assert.Equal(2, limited.Count);
+    }
+
+    [Fact]
+    public void TheClosestTitleCanSwitchRequestsBetweenRoundsWhenItsScripsFillUp()
+    {
+        var requests = new DeliveryRequest?[] { Req(DeliveryKind.Craft, Pay(150, 1000)), Req(DeliveryKind.Gather, Pay(150, 1000, currency: 4)), null };
+        var near = TitleWeek(1, 148) with { Requests = requests };
+        var far = TitleWeek(2, 20) with { Requests = requests };
+        var initial = new Dictionary<byte, int> { [2] = 3890, [4] = 3890 };
+        var first = DeliveryPlanner.Plan(new[] { near, far }, _ => null, (_, _) => Can, 2, Options(DeliveryGoal.Achievements), initial);
+        Assert.Equal(DeliveryKind.Craft, Assert.Single(first.Deliveries).Kind);
+        Assert.Equal(1, first.Count);
+
+        var updated = near with { TitleDeliveries = 149, Used = 1 };
+        var second = DeliveryPlanner.Plan(new[] { updated, far }, _ => null, (_, _) => Can, 1, Options(DeliveryGoal.Achievements),
+            new Dictionary<byte, int> { [2] = 4000, [4] = 3890 });
+        var finish = Assert.Single(second.Deliveries);
+        Assert.Equal((1u, DeliveryKind.Gather, 1), (finish.Client.Id, finish.Kind, finish.Count));
+    }
+
     [Fact]
     public void RankingUpGoesToTheLowestClientsFirstAndStopsAtTheLevelUp()
     {

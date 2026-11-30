@@ -121,6 +121,7 @@ internal sealed class DeliveryData
         }
 
         var places = Services.Data.GetExcelSheet<TerritoryType>();
+        var achievementRows = Services.Data.GetExcelSheet<Achievement>();
         var clients = new List<DeliveryClient>();
         foreach (var row in Services.Data.GetExcelSheet<SatisfactionNpc>())
         {
@@ -140,15 +141,25 @@ internal sealed class DeliveryData
                 levels.Add(new DeliveryLevel(i, p.SupplyIndex, p.SatisfactionRequired, items));
             }
             var index = (int)row.RowId - 1;
-            var achievements = index < AchievementBase.Length ? (AchievementBase[index], AchievementBase[index] + 5) : (0u, 0u);
+            (uint Rank, uint Deliveries) achievements = index < AchievementBase.Length ? (AchievementBase[index], AchievementBase[index] + 5) : (0u, 0u);
             clients.Add(new DeliveryClient(row.RowId, name, row.Npc.RowId, territory, place,
                 level is { } l ? new Vector3(l.X, l.Y, l.Z) : Vector3.Zero,
                 row.QuestRequired.RowId, row.QuestRequired.ValueNullable?.Name.ExtractText() ?? "",
                 row.LevelUnlock, row.DeliveriesPerWeek is > 0 and var per ? per : 6, row.GlamourIndex != 99, levels,
                 quests.GetValueOrDefault(row.RowId)?.OrderBy(q => q.Level).ThenBy(q => q.QuestId).ToList() ?? new List<DeliveryQuest>(),
-                achievements));
+                achievements) { TitleGoal = TitleFor(achievements.Deliveries) });
         }
         Clients = clients;
+
+        DeliveryTitle? TitleFor(uint firstId)
+        {
+            // Tiers I–VI share the client's counter key. Only VI has the 150 threshold and title.
+            if (firstId == 0 || achievementRows.GetRowOrDefault(firstId) is not { } first ||
+                achievementRows.GetRowOrDefault(firstId + 5) is not { } last || first.Type != 1 || last.Type != first.Type ||
+                first.Key.RowId == 0 || last.Key.RowId != first.Key.RowId || last.Data[0].RowId != 150 ||
+                last.Title.RowId == 0 || last.Title.ValueNullable is not { } title) return null;
+            return new DeliveryTitle(last.RowId, last.Name.ExtractText(), title.Masculine.ExtractText(), (int)last.Data[0].RowId);
+        }
     }
 }
 

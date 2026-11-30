@@ -54,6 +54,10 @@ internal sealed unsafe class DeliveryRun : IActivity
     private string? stopReason;
     private DeliveryPlan plan = DeliveryPlan.Empty;
     private DeliveryGoal goal;
+    private ulong? titleCharacter;
+    private long titleWeek;
+    private DateTime titleReadBy;
+    private DateTime? waitingForTitleSince;
     private List<Purchase> purchases = new();
     private List<CraftJob> crafts = new();
     private List<GatherTarget> gathers = new();
@@ -108,6 +112,7 @@ internal sealed unsafe class DeliveryRun : IActivity
     void IActivity.Unload() => Stop("Provenance was unloaded.", true);
 
     public bool Active => step is not (Step.Idle or Step.Finished);
+    public bool PursuingTitles => Active && titleCharacter.HasValue;
     public bool Working => Active && !Paused;
     public bool Paused { get; private set; }
     public bool Pausing { get; private set; }
@@ -147,6 +152,14 @@ internal sealed unsafe class DeliveryRun : IActivity
         if (Deliver.Remaining == 0) return "No deliveries left this week.";
         if (Raphael.ExecutablePath() == null) return "Provenance's crafting solver (raphael-cli.exe) is missing next to it. Reinstalling Provenance brings it back.";
 
+        titleCharacter = null;
+        if (Settings.Goal == DeliveryGoal.Achievements)
+        {
+            if (!Services.PlayerState.IsLoaded || Services.PlayerState.ContentId == 0) return "Waiting for your character data.";
+            titleCharacter = Services.PlayerState.ContentId;
+            titleWeek = Deliver.WeekNumber;
+            module.Titles.RetryUnavailable();
+        }
         core.Config.LastLoop = "deliveries";
         core.Config.Save();
         log.Clear();
@@ -277,6 +290,17 @@ internal sealed unsafe class DeliveryRun : IActivity
         if (Pausing && !(step == Step.Tour && visit is Visit.Fill or Visit.After or Visit.Leave)) { PauseNow(); return; }
         try
         {
+            if (titleCharacter.HasValue != (Settings.Goal == DeliveryGoal.Achievements))
+            {
+                Finish("The delivery goal changed. Start again to use the new goal.", false);
+                return;
+            }
+            if (titleCharacter is { } character && (!Services.ClientState.IsLoggedIn || Deliver.WeekNumber != titleWeek ||
+                                                     (Services.PlayerState.IsLoaded && Services.PlayerState.ContentId != character)))
+            {
+                Finish("The character or delivery week changed. Start again for the current allowances.", false);
+                return;
+            }
             // The crafter and the gatherer need every frame.
             if (step == Step.Craft) { TickCraft(); return; }
             if (step == Step.Gather) { TickGather(); return; }
@@ -303,6 +327,7 @@ internal sealed unsafe class DeliveryRun : IActivity
         deliveredThisRound = 0;
         plan = DeliveryPlan.Empty;
         Go(Step.Planning);
+        titleReadBy = DateTime.UtcNow.AddSeconds(50);
         deadline = DateTime.UtcNow.AddSeconds(Raphael.ThinkSeconds);
         Status = "Working out the week's deliveries";
     }
@@ -310,6 +335,13 @@ internal sealed unsafe class DeliveryRun : IActivity
     private void TickPlanning()
     {
         var planning = module.Planning;
+        if (titleCharacter.HasValue && module.Titles.Reading && DateTime.UtcNow < titleReadBy)
+        {
+            Status = "Reading 150-delivery achievement progress";
+            deadline = DateTime.UtcNow.AddSeconds(Raphael.ThinkSeconds);
+            Wait(0.5);
+            return;
+        }
         plan = planning.Build();
         if (planning.Pending > 0 && DateTime.UtcNow < deadline)
         {
@@ -321,6 +353,11 @@ internal sealed unsafe class DeliveryRun : IActivity
         foreach (var (client, why) in plan.Skipped) DebugLog.Write("deliveries", $"skip {client.Name}: {why}");
         if (plan.Count == 0)
         {
+            if (plan.EmptyReason is { } reason)
+            {
+                Finish(Delivered > 0 ? $"Delivered {Delivered}. {reason}" : reason, false);
+                return;
+            }
             var reasons = plan.Skipped.Select(s => $"{s.Client.Name}: {s.Why}").Take(4).ToList();
             Finish(round == 1
                 ? "Nothing to deliver" + (reasons.Count > 0 ? " (" + string.Join("; ", reasons) + ")." : ".")
@@ -365,7 +402,7 @@ internal sealed unsafe class DeliveryRun : IActivity
                     if (missing > 0 && Offer(catalog, d.Client, ing.ItemId) is { } offer) purchases.Add(new Purchase(ing.ItemId, missing, offer));
                     else if (missing > 0) Log($"No vendor known for {catalog.ItemName(ing.ItemId)}.", true);
                 }
-                var useFood = goal != DeliveryGoal.RankUp && Settings.UseConsumables;
+                var useFood = (goal is DeliveryGoal.Scrips or DeliveryGoal.Gil) && Settings.UseConsumables;
                 crafts.Add(new CraftJob(recipe, possible, false, d.Collectability * 10, UseConsumables: useFood));
             }
             else if (d.Kind == DeliveryKind.Gather)
@@ -462,19 +499,19 @@ internal sealed unsafe class DeliveryRun : IActivity
     private void StartTour()
     {
         var here = Services.ClientState.TerritoryType;
-        tour = plan.Deliveries
+        var visits = plan.Deliveries
             .Select(d => (Delivery: d, Count: Math.Min(d.Count, Usable(d.Request.Item))))
             .Where(x =>
             {
                 if (x.Count > 0) return true;
                 Log($"Nothing to hand {x.Delivery.Client.Name}: no {Catalog!.ItemName(x.Delivery.Request.Item.ItemId)} with collectability {x.Delivery.Request.Item.Low} or more.", true);
                 return false;
-            })
-            // The zone you're in first, then zone by zone (the two in Idyllshire, the two in the Firmament together).
-            .OrderBy(x => x.Delivery.Client.Territory == here ? 0 : 1)
-            .ThenBy(x => x.Delivery.Client.Territory)
-            .ThenBy(x => x.Delivery.Client.Id)
-            .ToList();
+            });
+        // Keep the closest title first. For the other goals, visit clients in the same zone together.
+        if (goal != DeliveryGoal.Achievements)
+            visits = visits.OrderBy(x => x.Delivery.Client.Territory == here ? 0 : 1)
+                .ThenBy(x => x.Delivery.Client.Territory).ThenBy(x => x.Delivery.Client.Id);
+        tour = visits.ToList();
         tourIndex = 0;
         if (tour.Count == 0) { EndRound(); return; }
         DeliveryWindow.HoldYesAlready(true);
@@ -487,6 +524,7 @@ internal sealed unsafe class DeliveryRun : IActivity
         if (tourIndex >= tour.Count) { EndRound(); return; }
         var (d, count) = tour[tourIndex];
         deliveredHere = 0;
+        waitingForTitleSince = null;
         tries = 0;
         rankedUp = false;
         sceneWaitSince = default;
@@ -560,7 +598,8 @@ internal sealed unsafe class DeliveryRun : IActivity
     private void EndRound()
     {
         DeliveryWindow.HoldYesAlready(false);
-        if (deliveredThisRound > 0 && round < MaxRounds && Deliver.Remaining > 0) { BeginRound(); return; }
+        var maxRounds = goal == DeliveryGoal.Achievements ? Deliver.WeeklyAllowance : MaxRounds;
+        if (deliveredThisRound > 0 && round < maxRounds && Deliver.Remaining > 0) { BeginRound(); return; }
         Finish($"Done: {Delivered} {(Delivered == 1 ? "delivery" : "deliveries")}" + (Deliver.Remaining > 0 ? $", {Deliver.Remaining} left this week." : "."), false);
     }
 
@@ -570,6 +609,7 @@ internal sealed unsafe class DeliveryRun : IActivity
         var (d, count) = tour[tourIndex];
         var client = d.Client;
         if (TickRankUpScene(client)) return;
+        if (goal == DeliveryGoal.Achievements && (visit is Visit.Pick or Visit.Fill) && !ReadyForTitleHandIn(d)) return;
         switch (visit)
         {
             case Visit.Travel:
@@ -584,7 +624,12 @@ internal sealed unsafe class DeliveryRun : IActivity
             {
                 // Deliver as a crafter or gatherer at the client's level: the class that made the item, if need be.
                 var job = GameState.CurrentJob;
-                if ((ClassJobs.IsCrafter(job) || ClassJobs.IsGatherer(job)) && PlanService.JobLevel(job) >= client.LevelUnlock) { visit = Visit.Talk; return; }
+                if ((goal != DeliveryGoal.Achievements || job == d.ClassJob) &&
+                    (ClassJobs.IsCrafter(job) || ClassJobs.IsGatherer(job)) && PlanService.JobLevel(job) >= client.LevelUnlock)
+                {
+                    visit = Visit.Talk;
+                    return;
+                }
                 var set = GameState.BestGearset(d.ClassJob);
                 if (set < 0 || ++tries > 3) { FailVisit($"no gearset to deliver as {ClassJobs.Abbreviation(d.ClassJob)}."); return; }
                 GameState.EquipGearset(set);
@@ -656,16 +701,16 @@ internal sealed unsafe class DeliveryRun : IActivity
 
             case Visit.Fill:
                 Status = $"Handing {Catalog!.ItemName(d.Request.Item.ItemId)} to {client.Name}";
-                if (ItemRequest.CanHandOver)
+                if (ItemRequest.HandOver())
                 {
-                    ItemRequest.HandOver();
                     handedAt = DateTime.UtcNow;
                     deadline = DateTime.UtcNow.AddSeconds(30);
                     visit = Visit.After;
                     Wait(0.5);
                     return;
                 }
-                if (DeliveryWindow.RequestOpen && !DeliveryWindow.Fill(d.Request.Item.ItemId, d.Request.Item.Low, goal != DeliveryGoal.RankUp, out var noneFits) && noneFits)
+                if (DeliveryWindow.RequestOpen && !DeliveryWindow.Fill(d.Request.Item.ItemId, d.Request.Item.Low,
+                        goal is DeliveryGoal.Scrips or DeliveryGoal.Gil, out var noneFits) && noneFits)
                 {
                     FailVisit($"no {Catalog!.ItemName(d.Request.Item.ItemId)} with collectability {d.Request.Item.Low} or more in the bags.");
                     return;
@@ -682,6 +727,35 @@ internal sealed unsafe class DeliveryRun : IActivity
                 TickLeave();
                 return;
         }
+    }
+
+    private bool ReadyForTitleHandIn(PlannedDelivery delivery)
+    {
+        var client = delivery.Client;
+        if (!Services.PlayerState.IsLoaded || Services.PlayerState.ContentId != titleCharacter || !Deliver.Loaded)
+        {
+            FailVisit("the game hasn't confirmed this character's delivery data.");
+            return false;
+        }
+        if (GameState.CurrentJob != delivery.ClassJob) { FailVisit("the delivering class changed."); return false; }
+
+        var lifetime = module.Titles.CountBeforeHandIn(client);
+        if (lifetime == null && module.Titles.Reading)
+        {
+            waitingForTitleSince ??= DateTime.UtcNow;
+            if (DateTime.UtcNow - waitingForTitleSince.Value < TimeSpan.FromSeconds(12))
+            {
+                Status = $"Checking {client.Name}'s 150-delivery progress";
+                Wait(0.3);
+                return false;
+            }
+        }
+        waitingForTitleSince = null;
+        var why = DeliveryTitleVisit.Blocker(delivery, !Settings.LeftOut.Contains(client.Id), lifetime,
+            Deliver.Rank(client.Id), Deliver.Used(client.Id), Deliver.Remaining);
+        if (why == null) return true;
+        FailVisit(why);
+        return false;
     }
 
     /// <summary>
@@ -835,8 +909,10 @@ internal sealed unsafe class DeliveryRun : IActivity
             return;
         }
 
-        if (Deliver.Used(client.Id) > usedBefore)
+        var usedNow = Deliver.Used(client.Id);
+        if (usedNow > usedBefore)
         {
+            module.Titles.ConfirmedHandIn(client, usedBefore, usedNow);
             Delivered++;
             deliveredThisRound++;
             deliveredHere++;
@@ -880,6 +956,7 @@ internal sealed unsafe class DeliveryRun : IActivity
     {
         DeliveryGoal.RankUp => "Rank up",
         DeliveryGoal.Scrips => "Scrips",
+        DeliveryGoal.Achievements => "150 deliveries",
         _ => "Gil",
     };
 

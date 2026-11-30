@@ -54,7 +54,7 @@ internal sealed unsafe class DeliveriesPage : Page
                 foreach (var a in DeliveryRunActions(Loop)) yield return a;
                 yield break;
             }
-            yield return new FooterAction("Start", Ui.Kind.Primary, FontAwesomeIcon.Play, () => startProblem = Loop.Start(),
+            yield return new FooterAction("Start", Ui.Kind.Primary, FontAwesomeIcon.Play, () => OnFramework(() => startProblem = Loop.Start()),
                 Tooltip: "Makes what this week's plan needs (crafted and gathered requests), then hands it all in.");
         }
     }
@@ -62,16 +62,18 @@ internal sealed unsafe class DeliveriesPage : Page
     /// <summary>The run's buttons while it goes: Stop, and Pause / Resume.</summary>
     public static IEnumerable<FooterAction> DeliveryRunActions(DeliveryRun loop)
     {
-        yield return new FooterAction("Stop", Ui.Kind.Danger, FontAwesomeIcon.Stop, () => loop.Stop(),
+        yield return new FooterAction("Stop", Ui.Kind.Danger, FontAwesomeIcon.Stop, () => OnFramework(() => loop.Stop()),
             Tooltip: loop.Paused ? "Ends the run." : "Stops once the item being crafted is finished; anything else stops right away.");
         if (loop.Paused)
-            yield return new FooterAction("Resume", Ui.Kind.Primary, FontAwesomeIcon.Play, loop.Resume, Tooltip: "Carries on where it paused.");
+            yield return new FooterAction("Resume", Ui.Kind.Primary, FontAwesomeIcon.Play, () => OnFramework(loop.Resume), Tooltip: "Carries on where it paused.");
         else if (loop.Pausing)
-            yield return new FooterAction("Keep going", Ui.Kind.Secondary, FontAwesomeIcon.Play, loop.Resume, Tooltip: "Never mind the pause.");
+            yield return new FooterAction("Keep going", Ui.Kind.Secondary, FontAwesomeIcon.Play, () => OnFramework(loop.Resume), Tooltip: "Never mind the pause.");
         else
-            yield return new FooterAction("Pause", Ui.Kind.Secondary, FontAwesomeIcon.Pause, loop.Pause,
+            yield return new FooterAction("Pause", Ui.Kind.Secondary, FontAwesomeIcon.Pause, () => OnFramework(loop.Pause),
                 Tooltip: "Pauses after the item being crafted, otherwise right away. Resume plans again from what's in your bags.");
     }
+
+    internal static void OnFramework(Action action) => Services.Framework.RunOnFrameworkThread(action);
 
     private DeliveryData? Data => Plans.Catalog?.Deliveries();
 
@@ -108,7 +110,7 @@ internal sealed unsafe class DeliveriesPage : Page
             return;
         }
 
-        var weeks = data.Clients.Select(c => Deliver.Week(data, c)).ToList();
+        var weeks = module.Planning.Weeks();
         if (Loop.Active || Loop.Lines.Count > 0) DrawProgress(w);
         if (Deliver.Loaded) DrawWeek(weeks, w);
         else
@@ -150,7 +152,8 @@ internal sealed unsafe class DeliveriesPage : Page
 
     // ------------------------------------------------------------------ goal and options
 
-    private static readonly string[] Goals = { "Rank up", "Scrips", "Gil" };
+    private static readonly string[] Goals = { "Rank up", "Scrips", "Gil", "150 deliveries" };
+    private List<DropdownItem>? goalItems;
 
     /// <param name="weeks">This week's clients; null while the search reads the page (the goal shows as picked).</param>
     private void DrawSettings(List<ClientWeek>? weeks, float w)
@@ -158,14 +161,26 @@ internal sealed unsafe class DeliveriesPage : Page
         var s = Ui.S;
         Ui.BeginCard(width: w);
         const string title = "Goal";
-        using (Ui.Setting(title, string.Join(", ", Goals)))
+        using (Ui.Setting(title, string.Join(", ", Goals) + ", achievement titles"))
         {
             using (Ui.F.Strong.Push()) Ui.Text(title);
             var effective = weeks == null ? S.Goal ?? DeliveryGoal.RankUp : module.Planning.Goal(weeks);
             var goal = (int)effective;
             var canRank = weeks == null || DeliveryPlanning.CanRankUp(weeks);
-            var off = canRank ? null : new[] { "Every client is at the top level, so there's nothing left to rank up.", null, null };
-            if (Ui.Segmented("##deliverygoal", Goals, ref goal, 360 * s, off)) { S.Goal = (DeliveryGoal)goal; Config.Save(); }
+            const string rankDone = "Every client is at the top level, so there's nothing left to rank up.";
+            float goalWidth;
+            using (Ui.F.Strong.Push()) goalWidth = Goals.Sum(label => ImGui.CalcTextSize(label).X + 28 * s) + 8 * s;
+            if (goalWidth <= Ui.CardInnerWidth)
+                Ui.Segmented("##deliverygoal", Goals, ref goal, off: canRank ? null : new[] { rankDone });
+            else
+            {
+                if (Ui.DropdownField("##deliverygoallist", DeliveryRun.GoalName(effective), "Pick a goal", 260 * s, FontAwesomeIcon.Flag))
+                    goalItems = Goals.Select((label, i) => !canRank && i == (int)DeliveryGoal.RankUp
+                        ? new DropdownItem(label, Disabled: true, Tooltip: rankDone) : new DropdownItem(label)).ToList();
+                var picked = Ui.DropdownList("##deliverygoallist", goalItems, goal, "");
+                if (picked >= 0 && (picked != (int)DeliveryGoal.RankUp || canRank)) goal = picked;
+            }
+            if (goal != (int)effective) { S.Goal = (DeliveryGoal)goal; Config.Save(); }
             ImGui.Dummy(new Vector2(0, 2 * s));
             if (!canRank && S.Goal == DeliveryGoal.RankUp)
                 Ui.Wrapped("Every client is at the top level, so Rank up has nothing to do: the run goes for scrips instead.", Palette.TextFaint);
@@ -174,6 +189,7 @@ internal sealed unsafe class DeliveriesPage : Page
                 DeliveryGoal.RankUp => "Clients below the top level first, the lowest first, up to their next level each round, at the lowest collectability "
                                        + "tier (satisfaction is the same at every tier). Deliveries left over go to clients at the top level, bonus requests first.",
                 DeliveryGoal.Scrips => "The most scrips per delivery, at the best collectability tier your gear reliably reaches. Bonus requests come first.",
+                DeliveryGoal.Achievements => "Each client awards a title at 150 deliveries. Your closest unfinished title comes first. Choose which clients to include below.",
                 _ => "The most gil per delivery, at the best collectability tier your gear reliably reaches. Bonus requests come first.",
             }, Palette.TextMuted);
             if (S.Goal == null)
@@ -202,7 +218,7 @@ internal sealed unsafe class DeliveriesPage : Page
         { S.PauseForCutscenes = v; Config.Save(); }
         v = S.UseConsumables;
         if (Ui.Checkbox("Food and medicine for a higher tier", ref v,
-                "Crafts with the food and medicine picked on the Character page when that reaches a higher collectability tier. Never when ranking up: any tier gives the same satisfaction."))
+                "For Scrips and Gil, use the food and medicine picked on the Character page when they help reach a higher collectability tier."))
         { S.UseConsumables = v; Config.Save(); }
         Ui.EndCard();
     }
@@ -222,14 +238,22 @@ internal sealed unsafe class DeliveriesPage : Page
             Ui.Wrapped($"Working out what your gear reaches ({planning.Pending} {(planning.Pending == 1 ? "request" : "requests")} left)…", Palette.TextMuted);
         if (plan.Count == 0)
         {
-            Ui.Wrapped(Deliver.Remaining == 0 ? "No deliveries left this week." : "Nothing to deliver with the current options.", Palette.TextMuted);
+            Ui.Wrapped(plan.EmptyReason ?? (Deliver.Remaining == 0 ? "No deliveries left this week." : "Nothing to deliver with the current options."), Palette.TextMuted);
         }
         else
         {
-            var gil = plan.Deliveries.Sum(d => d.GilEach * d.Count);
-            Ui.Wrapped($"{plan.Count} of the {Deliver.Remaining} deliveries left this week, for about {gil:N0} gil and "
-                       + string.Join(" and ", plan.Deliveries.GroupBy(d => d.ScripCurrency).Select(g => $"{g.Sum(d => d.ScripsEach * d.Count):N0} {ScripName(g.Key)}")) + ".",
-                Palette.TextMuted);
+            if (core.Config.Deliveries.Goal == DeliveryGoal.Achievements)
+            {
+                var titles = plan.Deliveries.Select(d => d.Client.Id).Distinct().Count();
+                Ui.Wrapped($"{plan.Count} of the {Deliver.Remaining} deliveries left this week will go towards {titles} {(titles == 1 ? "title" : "titles")}.", Palette.TextMuted);
+            }
+            else
+            {
+                var gil = plan.Deliveries.Sum(d => d.GilEach * d.Count);
+                Ui.Wrapped($"{plan.Count} of the {Deliver.Remaining} deliveries left this week, for about {gil:N0} gil and "
+                           + string.Join(" and ", plan.Deliveries.GroupBy(d => d.ScripCurrency).Select(g => $"{g.Sum(d => d.ScripsEach * d.Count):N0} {ScripName(g.Key)}")) + ".",
+                    Palette.TextMuted);
+            }
             ImGui.Dummy(new Vector2(0, 2 * s));
             foreach (var d in plan.Deliveries) DrawPlanned(catalog, d);
         }
@@ -332,7 +356,7 @@ internal sealed unsafe class DeliveriesPage : Page
                    + "Until then the levels, this week's deliveries and the requests stay empty here.", Palette.TextMuted);
         ImGui.Dummy(new Vector2(0, 4 * s));
         if (Ui.Button("Open the client list", Ui.Kind.Secondary, FontAwesomeIcon.ListUl, tooltip: "Opens the game's Custom Deliveries client list, which loads the data."))
-            OpenClientList();
+            OnFramework(OpenClientList);
         ImGui.EndGroup();
         Ui.EndCard();
     }
@@ -351,7 +375,9 @@ internal sealed unsafe class DeliveriesPage : Page
         var s = Ui.S;
         Ui.BeginCard(width: w);
         using (Ui.F.Strong.Push()) Ui.Text("Clients");
-        Ui.Wrapped("Open a client for this week's requests and what the next level brings.", Palette.TextMuted);
+        Ui.Wrapped(S.Goal == DeliveryGoal.Achievements
+            ? "Open a client to include or leave out their title."
+            : "Open a client for this week's requests and what the next level brings.", Palette.TextMuted);
         ImGui.Dummy(new Vector2(0, 4 * s));
         var best = ClassJobs.Crafters.Concat(ClassJobs.Gatherers).Max(j => PlanService.JobLevel(j));
         foreach (var week in weeks)
@@ -388,7 +414,15 @@ internal sealed unsafe class DeliveriesPage : Page
         var s = Ui.S;
         var c = week.Client;
         var width = Ui.CardInnerWidth;
+        var titleLine = S.Goal == DeliveryGoal.Achievements ? TitleLine(week, state) : null;
+        var textWidth = MathF.Max(1, width - 22 * s);
+        var subLineY = 26 * s;
         var h = 46 * s;
+        if (titleLine != null)
+        {
+            using (Ui.F.Strong.Push()) subLineY = 7 * s + MathF.Max(ImGui.GetTextLineHeight(), 20 * s);
+            using (Ui.F.Small.Push()) h = subLineY + ImGui.CalcTextSize(titleLine, false, textWidth).Y + 5 * s;
+        }
         var start = ImGui.GetCursorScreenPos();
         var isOpen = open.Contains(c.Id);
         if (ImGui.InvisibleButton("##client" + c.Id, new Vector2(width, h)))
@@ -402,7 +436,11 @@ internal sealed unsafe class DeliveriesPage : Page
         if (hover > 0.01f)
             dl.AddRectFilled(start - new Vector2(8 * s, 0), start + new Vector2(width + 8 * s, h), Palette.U32(Palette.WithAlpha(Palette.Raised, 0.7f * hover)), Ui.InputRadius * s);
 
-        // Chevron, then name over place.
+        // Keep the title count and the weekly allowance together even when the text wraps.
+        var (chipText, chipColor, chipIcon) = Chip(week, state, titleLine != null);
+        var chipRight = start.X + width;
+        var chipLeft = chipText == null ? chipRight : chipRight - Ui.ChipWidth(chipText, chipIcon);
+
         using (Ui.F.IconSmall.Push())
         {
             var glyph = (isOpen ? FontAwesomeIcon.AngleDown : FontAwesomeIcon.AngleRight).ToIconString();
@@ -411,22 +449,19 @@ internal sealed unsafe class DeliveriesPage : Page
         }
         var x = start.X + 22 * s;
         var dim = state is State.Locked;
-        using (Ui.F.Strong.Push()) dl.AddText(new Vector2(x, start.Y + 5 * s), Palette.U32(dim ? Palette.TextMuted : Palette.Text), c.Name);
-        using (Ui.F.Small.Push()) dl.AddText(new Vector2(x, start.Y + 26 * s), Palette.U32(Palette.TextMuted), c.Place);
+        using (Ui.F.Strong.Push()) dl.AddText(new Vector2(x, start.Y + 5 * s), Palette.U32(dim ? Palette.TextMuted : Palette.Text),
+            titleLine == null ? c.Name : Ui.Fit(c.Name, chipLeft - x - 8 * s));
+        using (Ui.F.Small.Push()) dl.AddText(ImGui.GetFont(), ImGui.GetFontSize(), new Vector2(x, start.Y + subLineY),
+            Palette.U32(Palette.TextMuted), titleLine ?? c.Place, titleLine == null ? 0 : textWidth);
 
         // Status chip on the right; level and this week's deliveries in between, when there's room.
-        var (chipText, chipColor, chipIcon) = Chip(week, state);
-        var chipRight = start.X + width;
-        var chipLeft = chipRight;
         if (chipText != null)
         {
-            var cw = Ui.ChipWidth(chipText, chipIcon);
-            chipLeft = chipRight - cw;
-            ImGui.SetCursorScreenPos(new Vector2(chipLeft, start.Y + (h - 20 * s) / 2));
+            ImGui.SetCursorScreenPos(new Vector2(chipLeft, start.Y + (titleLine == null ? (h - 20 * s) / 2 : 4 * s)));
             Ui.Chip(chipText, chipColor, chipIcon);
         }
         // A locked client reads as level 1 in the game: nothing to show until it's unlocked.
-        if (week.Rank > 0 && state != State.Locked)
+        if (titleLine == null && week.Rank > 0 && state != State.Locked)
         {
             var levelX = start.X + MathF.Max(190 * s, width * 0.42f);
             var levelText = week.Maxed ? "Level 5, the top" : $"Level {week.Rank} of 5";
@@ -450,8 +485,23 @@ internal sealed unsafe class DeliveriesPage : Page
         ImGui.Dummy(new Vector2(width, 0));
     }
 
+    private static string TitleLine(ClientWeek week, State state)
+    {
+        if (week.Client.TitleGoal is not { } title) return "No delivery title listed.";
+        var count = week.TitleDeliveries;
+        var reward = state != State.Open && count >= title.Required ? $"Title earned · {title.Reward}" : title.Reward;
+        var progress = count switch
+        {
+            { } known => $"{Math.Min(known, title.Required)} of {title.Required} deliveries",
+            null when state == State.LeftOut => $"Include to read progress ({title.Required} deliveries needed)",
+            _ => $"Count unavailable ({title.Required} deliveries needed)",
+        };
+        var weekly = state is State.Locked or State.NoData or State.Unknown ? "" : $"   ·   {week.Used} of {week.Client.PerWeek} used this week";
+        return $"{reward}   ·   {progress}{weekly}";
+    }
+
     /// <summary>The status chip: what stands in the way, or nothing when the client takes deliveries.</summary>
-    private static (string? Text, Vector4 Color, FontAwesomeIcon? Icon) Chip(ClientWeek week, State state) => state switch
+    private static (string? Text, Vector4 Color, FontAwesomeIcon? Icon) Chip(ClientWeek week, State state, bool titles) => state switch
     {
         State.Locked => ("Locked", Palette.TextMuted, FontAwesomeIcon.Lock),
         State.NoData => ("No data yet", Palette.TextMuted, null),
@@ -460,6 +510,8 @@ internal sealed unsafe class DeliveriesPage : Page
         State.LevelTooLow => ($"Needs level {week.Client.LevelUnlock}", Palette.Warn, null),
         State.DoneThisWeek => ("Done this week", Palette.Accent, FontAwesomeIcon.Check),
         State.LeftOut => ("Left out", Palette.TextMuted, FontAwesomeIcon.MinusCircle),
+        State.Open when titles && week.Client.TitleGoal is { } title && week.TitleDeliveries >= title.Required => ("Title earned", Palette.Good, FontAwesomeIcon.Check),
+        State.Open when titles => (null, default, null),
         _ => week.Requests.Any(r => r is { Bonus: true }) ? ("Bonus", Palette.Gold, FontAwesomeIcon.Star) : (null, default, null),
     };
 
@@ -485,14 +537,16 @@ internal sealed unsafe class DeliveriesPage : Page
                 break;
         }
 
-        if (state is not (State.Locked or State.NoData or State.Unknown))
+        if (S.Goal == DeliveryGoal.Achievements || state is not (State.Locked or State.NoData or State.Unknown))
         {
             var include = !S.LeftOut.Contains(c.Id);
             ImGui.PushID((int)c.Id);
             if (Ui.Checkbox("Include in the run", ref include, "Left out, the run skips this client.", search: false))
             {
-                if (include) S.LeftOut.Remove(c.Id);
-                else S.LeftOut.Add(c.Id);
+                var leftOut = new HashSet<uint>(S.LeftOut);
+                if (include) leftOut.Remove(c.Id);
+                else leftOut.Add(c.Id);
+                S.LeftOut = leftOut;
                 Config.Save();
             }
             ImGui.PopID();
@@ -644,7 +698,11 @@ internal sealed unsafe class DeliveriesPage : Page
 
         // The two achievement series' last steps, each with a title.
         if (c.Achievements.Rank != 0) DrawAchievement(c.Achievements.Rank + 4, "reach the top level");
-        if (c.Achievements.Deliveries != 0) DrawAchievement(c.Achievements.Deliveries + 5, "150 deliveries");
+        if (c.TitleGoal is { } title)
+        {
+            if (S.Goal == DeliveryGoal.Achievements) Ui.Wrapped(title.Name, Palette.TextMuted);
+            else DrawAchievement(title.Id, $"{title.Required} deliveries");
+        }
     }
 
     /// <summary>A locked client: only the story quests and their rewards, as something to look forward to.</summary>

@@ -33,6 +33,9 @@ public sealed record DeliveryLevel(int Level, int SupplyIndex, int Required, IRe
 /// <param name="Gates">The client takes no deliveries at this level until it's done (the game's <c>SatisfactionArbitration</c>).</param>
 public sealed record DeliveryQuest(uint QuestId, string Name, int Level, IReadOnlyList<uint> Rewards, bool Gates = false);
 
+/// <summary>The client's lifetime delivery achievement and the title it awards.</summary>
+public sealed record DeliveryTitle(uint Id, string Name, string Reward, int Required);
+
 /// <summary>A custom-delivery client (a <c>SatisfactionNpc</c> row).</summary>
 /// <param name="Id">The <c>SatisfactionNpc</c> row (1-based; the game's arrays use Id - 1).</param>
 /// <param name="LevelUnlock">Class level needed to deliver.</param>
@@ -43,6 +46,8 @@ public sealed record DeliveryClient(uint Id, string Name, uint NpcId, uint Terri
     (uint Rank, uint Deliveries) Achievements)
 {
     public const int TopLevel = 5;
+
+    public DeliveryTitle? TitleGoal { get; init; }
 
     public DeliveryLevel? Level(int level) => level >= 1 && level <= Levels.Count ? Levels[level - 1] : null;
 }
@@ -58,6 +63,9 @@ public sealed record DeliveryRequest(DeliveryCandidate Item, DeliveryReward? Rew
 /// <param name="Requests">Craft, gather, fish (null where the data has nothing).</param>
 public sealed record ClientWeek(DeliveryClient Client, int Rank, int Satisfaction, int Used, DeliveryRequest?[] Requests)
 {
+    /// <summary>The character's verified lifetime progress for this title, or null until known.</summary>
+    public int? TitleDeliveries { get; init; }
+
     public bool Maxed => Rank >= DeliveryClient.TopLevel;
     public int Required => Client.Level(Rank)?.Required ?? 0;
     public int LeftThisWeek => Math.Max(0, Client.PerWeek - Used);
