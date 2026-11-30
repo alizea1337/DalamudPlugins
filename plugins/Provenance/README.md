@@ -6,7 +6,7 @@ books, vendors, monster drops, gathering, fishing and crafting in one run.
 
 Open it with `/provenance` (or `/prov`). The pages are in a sidebar: Browse and Plan on top, then
 Run under Status, Cosmic Exploration, Tribes and Custom Deliveries under Expeditions, Character and Places under Tools, and the settings, one page each for General, Interface, Crafting,
-Gathering, Fishing, Monster drops, After the order and Security. The *Places* page lists where a run
+Gathering, Fishing, Monster drops, After the order, Navigation and Security. The *Places* page lists where a run
 crafts and where it goes when it ends: inn rooms, houses and apartments from your teleport list, and spots
 saved where you stand (with a name and how close the run has to get). Each place has two ticks, *Craft here*
 and *Go here when a run ends*, plus *Go* (make the trip now, to watch it) and *Remove*; a place the
@@ -62,7 +62,7 @@ supplies, safety and the interface with the real settings; *Take the tour again*
   between nodes and catches. Between nodes it extracts materia and reduces spare
   collectables. Node positions it sees are remembered on your PC (never uploaded). *Pause*
   finishes the current node (or catch) first. The run stops on its own when you are knocked out, when only a
-  few inventory slots are left, or when vnavmesh is unloaded; a duty pauses it until the duty ends.
+  few inventory slots are left, or when vnavmesh is unloaded while it moves the character; a duty pauses it until the duty ends.
   Every stop shows a notification and a chat line.
 - **Run (fishing)**: Provenance fishes by itself too, rod fishing and spearfishing, with logic ported
   from AutoHook and GatherBuddy Reborn (neither plugin is needed). It picks the fishing hole by the
@@ -290,8 +290,17 @@ supplies, safety and the interface with the real settings; *Take the tour again*
       carries on. Two contain a minigame and stay "do it yourself": the Kojin's "Under Wraps" and the
       Namazu's "Out of the Frypan". Until then rank quests are yours to do.
     - A shopping list for the society shops.
+- **Navigation**: Provenance moves your character with its own navigation, on by default. It walks, rides
+  and flies, and takes lifts, ferries, aethernet shards and cosmoliners on the way. Each zone you enter is
+  mapped in the background and the map is kept on your PC for next time; *Map building speed* sets how much
+  of the PC that may take. The *Navigation* page under Settings shows this zone's map, and the server info bar
+  has a *Map* entry ("Map: Ready", "Map: 40%" while building) that opens it. *Show the path and map* draws
+  the trip's path and the mapped ground into the game world. A trip it can't make stops with the reason; there
+  is no quiet switch to vnavmesh. To go back to vnavmesh, switch off *Use Provenance's own navigation* on the
+  Navigation page.
 - **Travel tools**: `/prov tp <aetheryte>` teleports with Provenance's own teleport (no other
-  plugin), `/prov flag` walks or flies to the map flag with vnavmesh.
+  plugin), `/prov flag` walks or flies to the map flag with the navigation in use. `/prov selfcheck` checks,
+  only by reading, what a game update can break under Provenance and says what it found.
 
 Something going wrong? *Copy bug report* (Settings, General) or `/prov bugreport` copies what Provenance knows
 right now (settings, order, plan, what the run is doing and its log, nearby nodes, your zone and position, but
@@ -300,7 +309,7 @@ shorter, with nothing left out: paste all of it. *Open on GitHub* next to it cop
 [bug report](https://github.com/alizea1337/DalamudPlugins/issues/new/choose) with the plugin and version filled in.
 
 Commands: `/prov`, `/prov start`, `/prov pause` (again to resume), `/prov stop`, `/prov bugreport`, `/prov tp <name>`,
-`/prov flag`, `/prov plan | browse | character | settings` to open a page (settings opens General),
+`/prov flag`, `/prov selfcheck`, `/prov plan | browse | character | settings` to open a page (settings opens General),
 `/prov import` to open the Teamcraft import on the Browse page, and `/prov landing` to save where trips to the
 targeted NPC or object end (`/prov landing remove` forgets it, `/prov landing list` shows them).
 
@@ -326,12 +335,12 @@ Tracked in [Issues](https://github.com/alizea1337/DalamudPlugins/issues), where 
 - Ocean Fishing: the whole voyage (queueing, spectral currents, presets per zone) ([#8](https://github.com/alizea1337/DalamudPlugins/issues/8)).
 - The Diadem: gathering there, including clouded and umbral nodes ([#9](https://github.com/alizea1337/DalamudPlugins/issues/9)).
 - Several orders in a queue ([#10](https://github.com/alizea1337/DalamudPlugins/issues/10)).
-- Own navigation instead of vnavmesh ([#11](https://github.com/alizea1337/DalamudPlugins/issues/11)).
 
 ## Requirements for a run
 
-vnavmesh. Planning works without it; the General settings page shows whether it is loaded. GatherBuddy
-Reborn and AutoHook are no longer needed.
+No other plugin: Provenance moves with its own navigation. vnavmesh is needed only if you switch that off
+(*Use Provenance's own navigation*, Settings › Navigation); the General settings page shows whether it is
+loaded. GatherBuddy Reborn and AutoHook are no longer needed.
 
 Other automation plugins can get in a run's way. Provenance pauses YesAlready and TextAdvance by itself
 while a run is going (*Pause YesAlready and TextAdvance while a run is going*, Settings, Security) and

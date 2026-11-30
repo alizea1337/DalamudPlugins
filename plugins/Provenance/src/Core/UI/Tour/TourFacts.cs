@@ -23,6 +23,7 @@ internal static class TourFacts
         return new SetupFacts
         {
             Vnav = Vnav(),
+            OwnNavigation = c.Navigation.UseOwn,
             Others = OtherPlugins.State,
             PauseOthers = sec.PauseOtherPlugins,
             CharacterChecked = profile != null,

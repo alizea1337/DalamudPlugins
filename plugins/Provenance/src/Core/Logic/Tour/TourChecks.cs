@@ -13,6 +13,8 @@ public enum PluginPresence { NotInstalled, Disabled, Loaded }
 public readonly record struct SetupFacts
 {
     public PluginPresence Vnav { get; init; }
+    /// <summary>"Use Provenance's own navigation" is on (Settings › Navigation): then a run doesn't need vnavmesh.</summary>
+    public bool OwnNavigation { get; init; }
     public OtherPluginState Others { get; init; }
     /// <summary>The Security page's "Pause YesAlready and TextAdvance while a run is going".</summary>
     public bool PauseOthers { get; init; }
@@ -73,7 +75,7 @@ public static class TourChecks
     public static IReadOnlyList<string> Missing(SetupFacts f)
     {
         var list = new List<string>();
-        if (f.Vnav != PluginPresence.Loaded) list.Add("the vnavmesh plugin");
+        if (!f.OwnNavigation && f.Vnav != PluginPresence.Loaded) list.Add("the vnavmesh plugin");
         if (NotPaused(f) is { } who) list.Add("pausing " + who);
         if (!f.CharacterChecked) list.Add("a character check");
         else if (f.JobsWithoutGearset is { Count: > 0 } jobs)
@@ -100,6 +102,8 @@ public static class TourChecks
         var notPaused = NotPaused(f);
         lines.Add(f.Vnav switch
         {
+            _ when f.OwnNavigation && notPaused != null => new SummaryLine("Plugins", $"{notPaused} {(notPaused.Contains(" and ") ? "aren't" : "isn't")} paused", SummaryTone.Missing),
+            _ when f.OwnNavigation => new SummaryLine("Plugins", "Provenance's own navigation moves a run", SummaryTone.Set),
             PluginPresence.NotInstalled => new SummaryLine("Plugins", "vnavmesh isn't installed, so a run can't move", SummaryTone.Missing),
             PluginPresence.Disabled => new SummaryLine("Plugins", "vnavmesh is installed but disabled", SummaryTone.Missing),
             _ when notPaused != null => new SummaryLine("Plugins", $"vnavmesh is ready, but {notPaused} {(notPaused.Contains(" and ") ? "aren't" : "isn't")} paused", SummaryTone.Missing),
@@ -180,6 +184,7 @@ public static class TourChecks
         {
             f.Vnav switch
             {
+                _ when f.OwnNavigation => new PluginLine(Vnavmesh, true, "not needed", VnavNotNeeded),
                 PluginPresence.Loaded => new PluginLine(Vnavmesh, true, "installed and enabled", VnavRole),
                 PluginPresence.Disabled => new PluginLine(Vnavmesh, false, "installed but disabled", VnavRole),
                 _ => new PluginLine(Vnavmesh, false, "not installed", VnavRole),
@@ -203,7 +208,8 @@ public static class TourChecks
     }
 
     private const string VnavRole = "Walks and flies to vendors, summoning bells, nodes, fishing spots and monsters. "
-                                    + "A run needs it until Provenance has its own way of getting around.";
+                                    + "A run needs it while Provenance's own navigation is switched off.";
+    private const string VnavNotNeeded = "Provenance's own navigation moves a run. vnavmesh is only needed if you switch it off under Settings › Navigation.";
     private const string YesAlreadyRole = "Answers the game's windows by itself. Paused, it stands aside while a run works.";
     private const string TextAdvanceRole = "Clicks through dialogue by itself. Paused, it stands aside while a run works.";
     private const string QuestionableRole = "Can't be paused from outside: a run won't start while it runs its quests.";

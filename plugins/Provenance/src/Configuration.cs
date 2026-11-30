@@ -41,7 +41,7 @@ public sealed class Configuration : IPluginConfiguration
     /// <summary>The Places page: inn rooms, houses and spots to craft at and to go to when a run ends.</summary>
     public PlacesSettings Places { get; set; } = new();
     public SecuritySettings Security { get; set; } = new();
-    /// <summary>Provenance's own navigation (the Navigation page). Off by default: then vnavmesh moves the character, as before.</summary>
+    /// <summary>Provenance's own navigation (the Navigation page). On by default; switched off, vnavmesh moves the character.</summary>
     public NavigationSettings Navigation { get; set; } = new();
     /// <summary>Timing figures for estimates, adjusted by every run.</summary>
     public Core.Logic.Estimating.Timings Timings { get; set; } = new();
@@ -234,8 +234,8 @@ public sealed class FishingSettings
 [Serializable]
 public sealed class NavigationSettings
 {
-    /// <summary>"Use Provenance's own navigation". Off: no map is built and vnavmesh moves the character, as before.</summary>
-    public bool UseOwn { get; set; }
+    /// <summary>"Use Provenance's own navigation", on by default. Off: no map is built and vnavmesh moves the character.</summary>
+    public bool UseOwn { get; set; } = true;
     /// <summary>"Map building": how much of the PC building maps may take.</summary>
     public Core.Logic.Nav.Maps.MapBuildSpeed BuildSpeed { get; set; } = Core.Logic.Nav.Maps.MapBuildSpeed.Normal;
     /// <summary>"Show the path and map": the ground map near the character and the last path, drawn in the world.</summary>

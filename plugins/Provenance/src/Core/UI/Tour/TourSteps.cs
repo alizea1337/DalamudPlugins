@@ -29,7 +29,7 @@ internal sealed partial class TourView
         var list = new StepInfo[TourProgress.Count];
         list[(int)TourStep.Welcome] = new StepInfo("", "", () => { });
         list[(int)TourStep.Plugins] = new StepInfo("What you need",
-            "A run moves with vnavmesh, and a few plugins get in its way. This list updates as you install, enable or switch them.",
+            "A few plugins get in a run's way, and vnavmesh is needed only with Provenance's own navigation switched off. This list updates as you install, enable or switch them.",
             DrawPlugins, "Turns on pausing YesAlready and TextAdvance while a run is going.",
             () => c.Security.PauseOtherPlugins = Recommended.PauseOtherPlugins);
         list[(int)TourStep.Character] = new StepInfo("Your character",

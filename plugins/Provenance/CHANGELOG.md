@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.30.0
+
+- Provenance now moves your character with its own navigation, on by default: vnavmesh is no longer needed. It
+  walks, rides and flies, lands on the ground next to where it's going (not on a roof beside it), and takes lifts,
+  ferries, aethernet shards, cosmoliners and Oizys's elevators on the way. Talking to NPCs behind a counter works
+  better: it walks to where the game lets you talk to them.
+- Each zone you enter is mapped in the background and the map is kept on your PC for next time. The new
+  Navigation page under Settings shows this zone's map and sets how much of the PC map building may take; the
+  server info bar shows "Map: Ready" or "Map: 40%" while building, and clicking it opens the page. *Show the
+  path and map* draws the trip's path and the mapped ground into the game world.
+- A trip it can't make stops with the reason. To go back to vnavmesh, switch off *Use Provenance's own
+  navigation* under Settings › Navigation; the first such message in a session says so. The tour and the
+  plugin list ask for vnavmesh only while it's switched off.
+- `/prov selfcheck` checks in a few seconds, only by reading, what a game update can break under Provenance,
+  and says what it found.
+- Safer windows: a Yes/No is answered by itself only when it is the game's own question for that step;
+  any other is left to you.
+- An activity that keeps running into errors (after a game update, for example) is stopped cleanly with a
+  plain reason, instead of going on half-working.
+
 ## 0.29.0
 
 - New page under Character: **Places**. Save inn rooms, your houses and apartments, and spots out in the world

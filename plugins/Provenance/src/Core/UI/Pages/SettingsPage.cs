@@ -483,13 +483,16 @@ internal sealed class SettingsPage : Page
         // Plugins
         Ui.BeginCard(width: w);
         using (Ui.F.Strong.Push()) Ui.Text("Plugins Provenance works with");
-        Ui.Wrapped("A run needs these installed and enabled. Planning works without them.");
+        var ownNav = Config.Navigation.UseOwn;
+        Ui.Wrapped(ownNav ? "Provenance's own navigation moves a run, so vnavmesh is only needed if you switch it off under Settings › Navigation."
+                          : "A run needs these installed and enabled. Planning works without them.");
         ImGui.Dummy(new Vector2(0, 2 * s));
         foreach (var dep in Dependencies)
         {
             var installed = Services.PluginInterface.InstalledPlugins.FirstOrDefault(p => p.InternalName == dep.InternalName);
-            var (label, color) = installed == null ? ("not installed", Palette.Danger)
-                : installed.IsLoaded ? ($"loaded, {installed.Version}", Palette.Accent)
+            var (label, color) = installed is { IsLoaded: true } ? ($"loaded, {installed.Version}", Palette.Accent)
+                : ownNav ? ("not needed", Palette.TextFaint)
+                : installed == null ? ("not installed", Palette.Danger)
                 : ("installed but disabled", Palette.Warn);
             using (Ui.Group())
             {

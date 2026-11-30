@@ -170,6 +170,27 @@ public class TourChecksTests
         Assert.Equal("not installed", line.State);
     }
 
+    [Theory]
+    [InlineData(PluginPresence.NotInstalled)]
+    [InlineData(PluginPresence.Disabled)]
+    public void WithOwnNavigationVnavmeshIsNotMissing(PluginPresence vnav)
+    {
+        var facts = AllSet with { Vnav = vnav, OwnNavigation = true };
+        Assert.Empty(TourChecks.Missing(facts));
+        var plugins = TourChecks.Summary(facts).Single(l => l.Part == "Plugins");
+        Assert.Equal(SummaryTone.Set, plugins.Tone);
+        Assert.DoesNotContain("vnavmesh", plugins.Text);
+        var line = TourChecks.PluginLines(facts)[0];
+        Assert.True(line.Ok);
+        Assert.Equal("not needed", line.State);
+    }
+
+    [Fact]
+    public void WithOwnNavigationPluginsNotPausedAreStillMissing()
+        => Assert.Equal(SummaryTone.Missing,
+            TourChecks.Summary(AllSet with { OwnNavigation = true, PauseOthers = false, Others = new OtherPluginState(true, false, null, false, null) })
+                .Single(l => l.Part == "Plugins").Tone);
+
     [Fact]
     public void APluginInTheWayIsACrossAndAPausedOneATick()
     {

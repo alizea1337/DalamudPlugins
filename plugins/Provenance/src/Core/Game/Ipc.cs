@@ -248,4 +248,17 @@ internal static class Vnav
     /// kept until the next trip starts: asking again from there starts nothing new for a moment.
     /// </summary>
     public static Logic.Nav.Move.NavShort? Short => Current.Short;
+
+    private static bool hinted;
+
+    /// <summary>
+    /// For the end of a navigation failure message the player sees: " You can switch back to vnavmesh under Settings ›
+    /// Navigation." the first time this session while Provenance's own navigation is on; nothing after that, or with vnavmesh.
+    /// </summary>
+    public static string SwitchBackHint()
+    {
+        if (!IsOwn || hinted) return "";
+        hinted = true;
+        return " You can switch back to vnavmesh under Settings › Navigation.";
+    }
 }

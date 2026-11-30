@@ -757,7 +757,7 @@ internal sealed unsafe partial class Travel
                 // Refused outright (not a passing state such as a cast): that is the answer.
                 if (Vnav.Failure is { Retryable: false } refused)
                 {
-                    Fail($"Can't get to {what}: {refused.Text}");
+                    Fail($"Can't get to {what}: {refused.Text}{Vnav.SwitchBackHint()}");
                     return;
                 }
                 noPath = true;
@@ -844,7 +844,7 @@ internal sealed unsafe partial class Travel
         // A trip that's to fail fast (to an enemy): one more path, then it's over. No teleport, no long unsticking.
         if (FailFast && stuckCount >= 2)
         {
-            Fail($"Got stuck on the way to {what}{Reason()}.");
+            Fail($"Got stuck on the way to {what}{Reason()}.{Vnav.SwitchBackHint()}");
             return;
         }
         // Stuck in the air near a target under a roof (rubbing along its wall): come down right here and walk in.
@@ -856,7 +856,7 @@ internal sealed unsafe partial class Travel
             TeleportInZone();
             return;
         }
-        if (stuckCount >= 3) Fail($"Got stuck on the way to {what}. {Vnav.Name} can't find a way there from here{Reason()}; move a bit and start again.");
+        if (stuckCount >= 3) Fail($"Got stuck on the way to {what}. {Vnav.Name} can't find a way there from here{Reason()}; move a bit and start again.{Vnav.SwitchBackHint()}");
     }
 
     /// <summary>
@@ -944,7 +944,7 @@ internal sealed unsafe partial class Travel
                 }
                 if (stuckCount >= 4)
                 {
-                    Fail($"Got stuck on the way to {what}, even after jumping, backing off{(inZoneTeleports > 0 ? ", side-stepping and teleporting" : " and side-stepping")}{Reason()}. Move a bit and start again.");
+                    Fail($"Got stuck on the way to {what}, even after jumping, backing off{(inZoneTeleports > 0 ? ", side-stepping and teleporting" : " and side-stepping")}{Reason()}. Move a bit and start again.{Vnav.SwitchBackHint()}");
                     return true;
                 }
                 return false;

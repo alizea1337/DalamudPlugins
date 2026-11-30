@@ -392,7 +392,7 @@ public sealed class Plugin : IDalamudPlugin
         if (Vnav.FlagPoint is not { } point) { Services.Chat.PrintError("[Provenance] Place a map flag first."); return; }
         var fly = Services.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.InFlight];
         if (Vnav.MoveTo(point, fly)) Services.Chat.Print($"[Provenance] Moving to the flag{(fly ? " by air" : "")}. Type /prov stop to stop.");
-        else Services.Chat.PrintError("[Provenance] " + (Vnav.Failure?.Text ?? $"{Vnav.Name} is already busy with another path."));
+        else Services.Chat.PrintError("[Provenance] " + (Vnav.Failure is { } why ? why.Text + Vnav.SwitchBackHint() : $"{Vnav.Name} is already busy with another path."));
     }
 
     private string? lastNavError;
