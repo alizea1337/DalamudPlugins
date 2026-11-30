@@ -23,6 +23,7 @@ public class NavMoveTripTests
         public double T;
         public Vector3 At;
         public float Facing;
+        public float HorizontalTravel { get; private set; }
         public bool Mounted, Flying;
         public float Speed = 6f;
         /// <summary>The game refuses these (a mount roulette that doesn't start, a jump that doesn't lift).</summary>
@@ -41,6 +42,7 @@ public class NavMoveTripTests
 
         public TripOrder Step(Trip trip)
         {
+            var before = At;
             var o = trip.Tick(Sense());
             Orders.Add(o);
             if (o.Press != TripPress.None) Presses.Add(o.Press);
@@ -70,6 +72,7 @@ public class NavMoveTripTests
                 At = next;
                 Facing = o.Heading;
             }
+            HorizontalTravel += Vector2.Distance(new(before.X, before.Z), new(At.X, At.Z));
             T += Frame;
             return o;
         }
@@ -200,17 +203,9 @@ public class NavMoveTripTests
         var plan = new TripPlan([new TripLeg(LegKind.Fly, [Vector3.Zero, new(0, 2.9f, 0), clearance, ahead])], false, "", null);
         var trip = Started(sim, Request(ahead, mayFly: true, mounted: true), plan);
 
-        var sideways = 0f;
-        var previous = Vector2.Zero;
-        sim.Run(trip, 4, _ =>
-        {
-            var across = new Vector2(sim.At.X, sim.At.Z);
-            sideways += Vector2.Distance(across, previous);
-            previous = across;
-            return sim.At.Y >= clearance.Y - 0.6f;
-        });
+        sim.Run(trip, 4, _ => sim.At.Y >= clearance.Y - 0.6f);
         Assert.True(sim.At.Y >= clearance.Y - 0.6f, $"Did not clear the launch, stopped at {sim.At}.");
-        Assert.True(sideways <= 0.6f, $"Flew {sideways:F1} yalms sideways while climbing the column.");
+        Assert.True(sim.HorizontalTravel <= 0.6f, $"Flew {sim.HorizontalTravel:F1} yalms sideways while climbing the column.");
 
         sim.Run(trip, 4, _ => sim.At.X > 25f);
         Assert.True(sim.At.X > 25f, $"Did not join the eastward leg, stopped at {sim.At}.");
@@ -232,6 +227,25 @@ public class NavMoveTripTests
         sim.Run(trip, 6);
         Assert.Equal(TripPhase.Done, trip.Phase);
         Assert.All(sim.Orders.Where(o => o.Move), o => Assert.InRange(MathF.Abs(Heading.Wrap(o.Heading - facing)), 0f, 0.05f));
+    }
+
+    [Theory]
+    [InlineData(0.75f, 7f, 0f, -90f)]
+    [InlineData(1f, 14f, 1f, 180f)]
+    [InlineData(0.75f, -7f, 0f, -90f)]
+    public void SteepFlightApproachesAnOffsetCornerWithoutCircling(float x, float rise, float z, float facingDegrees)
+    {
+        var sim = new Sim { At = new(0, 2, 0), Mounted = true, Flying = true, Speed = 15f, Facing = facingDegrees * MathF.PI / 180 };
+        var corner = sim.At + new Vector3(x, rise, z);
+        var goal = corner + Vector3.UnitX * 80;
+        var plan = new TripPlan([new TripLeg(LegKind.Fly, [Vector3.Zero, corner, goal])], false, "", null);
+        var trip = Started(sim, Request(goal, mayFly: true, mounted: true) with { From = sim.At, Flying = true }, plan);
+
+        bool AtCornerHeight() => MathF.Sign(rise) * (corner.Y - sim.At.Y) <= 0.6f;
+        sim.Run(trip, 4, _ => AtCornerHeight());
+        Assert.True(AtCornerHeight(), $"Did not reach the steep corner, stopped at {sim.At}.");
+        var offset = new Vector2(x, z).Length();
+        Assert.True(sim.HorizontalTravel <= offset + 0.6f, $"Flew {sim.HorizontalTravel:F1} yalms sideways for a {offset:F1}-yalm offset.");
     }
 
     [Fact]

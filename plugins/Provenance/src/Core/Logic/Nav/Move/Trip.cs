@@ -94,8 +94,6 @@ public sealed partial class Trip
     /// straight down (a dive steered at the spot swings past it, the flight's turns being gradual).
     /// </summary>
     private const float LandOver = 1f;
-    /// <summary>Over the spot, the heading is turned this near the way to it before moving on (a turn while moving swings wide).</summary>
-    private const float LandFacing = 25f * MathF.PI / 180f;
     /// <summary>Getting back over the spot gets this long; then the mount is brought down where it is.</summary>
     private const double LandSettle = 6;
     /// <summary>
@@ -113,8 +111,9 @@ public sealed partial class Trip
     private const double BaseLimit = 30, SlowSpeed = 5, LongestLimit = 900;
     /// <summary>Steepest pitch while also travelling towards a corner horizontally.</summary>
     private const float SteepestPitch = 80f * MathF.PI / 180f;
-    /// <summary>Hover until the steered direction is within 25 degrees of the next waypoint. Moving sooner can orbit a short climb.</summary>
-    private static readonly float MinFlightAlignment = MathF.Cos(25f * MathF.PI / 180f);
+    /// <summary>Hover until facing this close to the route or landing spot.</summary>
+    private const float FlightFacing = 25f * MathF.PI / 180f;
+    private static readonly float MinFlightAlignment = MathF.Cos(FlightFacing);
     /// <summary>The map is asked whether the way straight on is open this far ahead.</summary>
     private const float OpenAheadDistance = 3f;
 
@@ -521,7 +520,7 @@ public sealed partial class Trip
         {
             var wanted = Heading.Of(spot - s.Position);
             var (heading, pitch) = Steer(s, true).Step(wanted, 0f, (float)Frame(s));
-            return new TripOrder(MathF.Abs(Heading.Wrap(heading - wanted)) <= LandFacing, heading, pitch, TripPress.None, false);
+            return new TripOrder(MathF.Abs(Heading.Wrap(heading - wanted)) <= FlightFacing, heading, pitch, TripPress.None, false);
         }
         var press = Try(s, LandTry, TripPress.Dismount);
         if (press == null)
@@ -628,7 +627,10 @@ public sealed partial class Trip
 
         var pitch = path.Flying ? Math.Clamp(Heading.Pitch(to), -SteepestPitch, SteepestPitch) : 0f;
         var (heading, steeredPitch) = steering.Step(wanted, pitch, dt);
-        var move = !path.Flying || Vector3.Dot(Heading.Direction(heading, steeredPitch), to) >= to.Length() * MinFlightAlignment;
+        // On a steep climb the pitch alone can look well aligned even when pointing away from the corner.
+        var move = !path.Flying ||
+            (MathF.Abs(Heading.Wrap(heading - wanted)) <= FlightFacing &&
+             Vector3.Dot(Heading.Direction(heading, steeredPitch), to) >= to.Length() * MinFlightAlignment);
         return new TripOrder(move, heading, steeredPitch, TripPress.None, false);
     }
 
