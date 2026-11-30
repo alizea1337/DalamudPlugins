@@ -511,19 +511,48 @@ public static class Reach
         var across = length > 1e-3f ? new Vector2(-flat.Y, flat.X) / length : Vector2.UnitX;
         var box = new Box3(new Vector3(MathF.Min(a.X, b.X) - 1.5f, low, MathF.Min(a.Z, b.Z) - 1.5f), new Vector3(MathF.Max(a.X, b.X) + 1.5f, high, MathF.Max(a.Z, b.Z) + 1.5f));
         var steps = 0;
+        var direction = length > 1e-3f ? flat / length : new Vector2(-across.Y, across.X);
         scene.Triangles(box, (in Vector3 p, in Vector3 q, in Vector3 r, ulong material) =>
         {
             var n = Vector3.Cross(q - p, r - p);
             if (n.Length() == 0 || n.Y / n.Length() < slope || (Surfaces.Of(material) & (Surface.ZoneWall | Surface.NoWalking)) != 0) return;
-            var centre = (p + q + r) / 3;
-            if (centre.Y <= low + 0.3f || centre.Y >= high - 0.3f) return;
-            // In the strip a yalm and a half either side of the straight way, between the two ends.
-            var d = new Vector2(centre.X - a.X, centre.Z - a.Z);
-            var along = length > 1e-3f ? Vector2.Dot(d, flat) / length : 0;
-            if (along < -0.5f || along > length + 0.5f || MathF.Abs(Vector2.Dot(d, across)) > 1.5f) return;
+            // The part of the triangle over the strip (a yalm and a half either side of the straight way, between the
+            // two ends): a large triangle counts where any of it lies there at a height between the two.
+            var piece = new List<(float U, float V, float Y)>(9);
+            foreach (var c in new[] { p, q, r })
+            {
+                var d = new Vector2(c.X - a.X, c.Z - a.Z);
+                piece.Add((Vector2.Dot(d, direction), Vector2.Dot(d, across), c.Y));
+            }
+            piece = Cut(piece, t => t.U + 0.5f);
+            piece = Cut(piece, t => length + 0.5f - t.U);
+            piece = Cut(piece, t => t.V + 1.5f);
+            piece = Cut(piece, t => 1.5f - t.V);
+            if (piece.Count < 3) return;
+            float lowest = piece.Min(t => t.Y), highest = piece.Max(t => t.Y);
+            if (highest <= low + 0.3f || lowest >= high - 0.3f) return;
             steps++;
         });
         return steps == 0 ? $"a cliff of {high - low:0.0} yalms with nothing to stand on between" : null;
+    }
+
+    /// <summary>A flat shape cut down to where <paramref name="inside"/> is at least nought.</summary>
+    private static List<(float U, float V, float Y)> Cut(List<(float U, float V, float Y)> shape, Func<(float U, float V, float Y), float> inside)
+    {
+        var result = new List<(float U, float V, float Y)>(shape.Count + 2);
+        for (var i = 0; i < shape.Count; i++)
+        {
+            var a = shape[i];
+            var b = shape[(i + 1) % shape.Count];
+            float da = inside(a), db = inside(b);
+            if (da >= 0) result.Add(a);
+            if ((da >= 0) != (db >= 0))
+            {
+                var s = da / (da - db);
+                result.Add((a.U + (b.U - a.U) * s, a.V + (b.V - a.V) * s, a.Y + (b.Y - a.Y) * s));
+            }
+        }
+        return result;
     }
 
     /// <summary>An entry at the zone's origin: a table's row with no position.</summary>

@@ -147,4 +147,19 @@ public class NavGroundFaultTests
         Assert.DoesNotContain("1.0.0.0", TileFingerprint.Library);
         Assert.Contains("+", TileFingerprint.Library);
     }
+
+    [Fact]
+    public void AFilledShapeReachingFarBelowTheTileDoesNotSpoilIt()
+    {
+        // A long tilted box: its end over the tile lies near the floor, its far end dives sixty yalms down well
+        // outside the tile. The fill of its columns over the tile may reach below the grid's bottom; that loses
+        // nothing walkable and must not make the tile one with a problem.
+        var builder = new ZoneScene.Builder().Floor(0, 0, 16, 16, 0);
+        var world = Matrix4x4.CreateScale(40, 1, 3) * Matrix4x4.CreateRotationZ(-1.2f) * Matrix4x4.CreateTranslation(12, -30, 8);
+        builder.Place(builder.Mesh(UnitShapes.Box), world);
+        var tile = new GroundTileBuilder(Small).Build(builder.Build(), new TileCoord(0, 0));
+
+        Assert.Null(tile.Problem);
+        Assert.True(tile.PolygonCount > 0);
+    }
 }

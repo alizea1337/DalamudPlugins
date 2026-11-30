@@ -97,9 +97,10 @@ internal sealed class SpanGrid
     public int Count { get; private set; }
 
     /// <summary>
-    /// How many pieces of triangles since the last <see cref="Reset"/> lay above the grid's top (more than
-    /// <see cref="MaxHeight"/> cells over its bottom) or under its bottom, and were cut off. A tile with any is not
-    /// to be trusted (the builder makes it a tile with a problem).
+    /// How many pieces of triangles cut in with <see cref="Rasterize(in Corners, int, int)"/> since the last
+    /// <see cref="Reset"/> lay above the grid's top (more than <see cref="MaxHeight"/> cells over its bottom) or under
+    /// its bottom, and were cut off. A tile with any is not to be trusted (the builder makes it a tile with a
+    /// problem). A shape's fill (<see cref="Widen"/>) is cut at the grid without counting.
     /// </summary>
     public int Clipped { get; private set; }
 
@@ -216,7 +217,7 @@ internal sealed class SpanGrid
         var x0Tri = (int)Math.Floor(minX * ics) - OriginX;
         var x1Tri = (int)Math.Floor(maxX * ics) - OriginX;
         if (z1 < 0 || z0 >= Height || x1Tri < 0 || x0Tri >= Width) return;
-        if (maxY * ich < BaseY || minY * ich > BaseY + (double)MaxHeight)
+        if (extent == null && (maxY * ich < BaseY || minY * ich > BaseY + (double)MaxHeight))
         {
             Clipped++;
             return;
@@ -268,19 +269,26 @@ internal sealed class SpanGrid
                     if (vy > high) high = vy;
                 }
                 // Recast's rule: a span is the cells from the one holding its bottom to the one above its top, at
-                // least one cell high, and kept within the grid; what reaches past it is counted.
+                // least one cell high, and kept within the grid. Real geometry that reaches past it is counted; a
+                // closed shape's side is only widening its fill, and a fill reaching past the grid is simply cut
+                // there (the column is solid from the grid's bottom, which loses nothing one could stand on).
+                var floorCell = (int)Math.Floor(low * ich) - BaseY;
+                var topCell = (int)Math.Ceiling(high * ich) - BaseY;
+                if (extent != null)
+                {
+                    var fillBottom = Math.Clamp(floorCell, 0, MaxHeight - 1);
+                    extent.Widen(x, z, fillBottom, Math.Clamp(topCell, fillBottom + 1, MaxHeight));
+                    continue;
+                }
                 if (high * ich < BaseY || low * ich > BaseY + (double)MaxHeight)
                 {
                     Clipped++;
                     continue;
                 }
-                var floorCell = (int)Math.Floor(low * ich) - BaseY;
-                var topCell = (int)Math.Ceiling(high * ich) - BaseY;
                 if (floorCell < 0 || topCell > MaxHeight) Clipped++;
                 var bottom = Math.Clamp(floorCell, 0, MaxHeight);
                 var top = Math.Clamp(topCell, bottom + 1, MaxHeight);
-                if (extent != null) extent.Widen(x, z, bottom, top);
-                else Add(x, z, bottom, top, area, mergeThreshold);
+                Add(x, z, bottom, top, area, mergeThreshold);
             }
         }
     }

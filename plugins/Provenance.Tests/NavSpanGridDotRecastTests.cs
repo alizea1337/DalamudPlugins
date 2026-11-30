@@ -184,4 +184,21 @@ public class NavSpanGridDotRecastTests
 
         Assert.True(grid.Clipped > 0);
     }
+
+    [Fact]
+    public void AShapesFillReachingBelowTheGridIsClampedNotCounted()
+    {
+        var grid = new SpanGrid();
+        grid.Reset(4, 4, 0, 0, 100, Cell, Cell);
+        var extent = new ColumnExtent();
+        extent.Reset(4, 4);
+        // A side of a closed shape from well under the grid's bottom (cell 100, 20 yalms) up into it.
+        grid.Widen(new SpanGrid.Corners(new Vector3(0.1f, 5, 0.1f), new Vector3(0.1f, 25, 0.1f), new Vector3(0.7f, 25, 0.7f)), extent);
+
+        Assert.Equal(0, grid.Clipped);
+        Assert.Contains(extent.Columns(), c => c.Low == 0 && c.High > 0);
+        // Real geometry under the bottom is still counted.
+        grid.Rasterize(new SpanGrid.Corners(new Vector3(0.1f, 5, 0.1f), new Vector3(0.1f, 5, 0.7f), new Vector3(0.7f, 5, 0.1f)), 20, Climb);
+        Assert.True(grid.Clipped > 0);
+    }
 }

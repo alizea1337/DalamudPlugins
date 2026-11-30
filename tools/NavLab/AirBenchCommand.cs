@@ -78,10 +78,12 @@ public sealed class AirBenchCommand : ICommand
             var proofClock = Stopwatch.StartNew();
             var proof = new AirProof(scene);
             var proofMs = proofClock.Elapsed.TotalMilliseconds;
-            bool InSight(Vector3 free, Vector3 target)
+            // In sight: nothing solid in between, no water one can't dive into, and for reach by air no water at all (a
+            // target under divable water with air above it is a dive reach, counted apart).
+            bool InSight(Vector3 free, Vector3 target, bool mayDive)
             {
                 var check = proof.Check(new[] { free, target + new Vector3(0, 0.5f, 0) }, reach: 0.01f);
-                return check.Crossings == 0 && check.WaterCrossings == 0;
+                return check.Crossings == 0 && check.WaterCrossings == 0 && (mayDive || check.DiveEntries == 0);
             }
             var hidden = 0;
             var misses = new List<string>();
@@ -97,7 +99,7 @@ public sealed class AirBenchCommand : ICommand
                 foreach (var start in starts)
                 {
                     if (!map.Snap(target.At, AirMode.Fly, start, out var free)) continue;
-                    if (!InSight(free, target.At))
+                    if (!InSight(free, target.At, mayDive: false))
                     {
                         behind = true;
                         continue;
@@ -115,7 +117,7 @@ public sealed class AirBenchCommand : ICommand
                 foreach (var start in starts)
                 {
                     if (!map.Snap(target.At, AirMode.Either, start, out var free)) continue;
-                    if (!InSight(free, target.At))
+                    if (!InSight(free, target.At, mayDive: true))
                     {
                         behind = true;
                         continue;
@@ -183,6 +185,7 @@ public sealed class AirBenchCommand : ICommand
             int complete = 0, crossings = 0, crossedPaths = 0, underGround = 0, underGroundPaths = 0, roofed = 0, roofedPaths = 0, mapFaults = 0, close = 0, corners = 0, mostCorners = 0, direct = 0;
             int flyThrough = 0, flyThroughPaths = 0, wrongWater = 0, diveEntries = 0, unsafePaths = 0, underTerrain = 0, underTerrainPaths = 0;
             var roofedAt = new List<string>();
+            var terrainPoints = new List<Vector3>();
             var nearest = float.PositiveInfinity;
             double detour = 0;
             string? worst = null;
@@ -222,7 +225,20 @@ public sealed class AirBenchCommand : ICommand
                 if (request.Mode == AirMode.Either) diveEntries += check.DiveEntries;
                 if (!check.Safe(1, request.Mode)) unsafePaths++;
                 underTerrain += check.UnderTerrain;
-                if (check.UnderTerrain > 0) underTerrainPaths++;
+                if (check.UnderTerrain > 0)
+                {
+                    underTerrainPaths++;
+                    for (var i = 1; i < path.Points.Count; i++)
+                    {
+                        Vector3 p = path.Points[i - 1].Position, q = path.Points[i].Position;
+                        var steps = Math.Max(1, (int)MathF.Ceiling(Vector3.Distance(p, q) / 2f));
+                        for (var k = i == 1 ? 0 : 1; k <= steps; k++)
+                        {
+                            var point = Vector3.Lerp(p, q, (float)k / steps);
+                            if (proof.UnderTerrainAt(point)) terrainPoints.Add(point);
+                        }
+                    }
+                }
                 if (check.UnderTerrain > 0 && roofedAt.Count < 12)
                 {
                     // The first point of the path under the terrain's own surface, for a look with airprobe.
@@ -269,6 +285,17 @@ public sealed class AirBenchCommand : ICommand
                 + $"{diveEntries} dive entries on paths that may dive; {wrongWater} legs into water a path may not enter; {unsafePaths} paths not safe by the proof; "
                 + $"points whose first surface above is the terrain's own (the brief's strict test, reported only): {underTerrain} on {underTerrainPaths} paths");
             foreach (var r in roofedAt) Console.WriteLine("    under the terrain: " + r);
+            if (terrainPoints.Count > 0)
+            {
+                // Up to fifty of the points, spread evenly, each probed by the upright line through it and the eight
+                // spots round it: a floor below too (a level under another), a real ceiling or nothing (open air), or
+                // the inside of the ground.
+                var sample = Enumerable.Range(0, Math.Min(50, terrainPoints.Count)).Select(i => terrainPoints[(int)((long)i * terrainPoints.Count / Math.Min(50, terrainPoints.Count))]).ToList();
+                var kinds = sample.GroupBy(p => proof.Under(p)).ToDictionary(g => g.Key, g => g.ToList());
+                Console.WriteLine($"  under-terrain points probed: {sample.Count} of {terrainPoints.Count}: {kinds.GetValueOrDefault(2)?.Count ?? 0} a level under another (a floor below), "
+                    + $"{kinds.GetValueOrDefault(0)?.Count ?? 0} open air (a real ceiling or nothing within the spots round it), {kinds.GetValueOrDefault(1)?.Count ?? 0} in the ground"
+                    + (kinds.TryGetValue(1, out var bad) ? "; in the ground at " + string.Join(", ", bad.Take(5).Select(Text.Show)) : ""));
+            }
             if (worst != null) Console.WriteLine("    worst: " + worst);
 
             var limit = scene.TriangleCount >= 3_000_000 ? 5000 : 2000;
