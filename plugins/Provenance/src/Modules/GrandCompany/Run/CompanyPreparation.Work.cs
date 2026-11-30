@@ -137,7 +137,7 @@ internal sealed partial class CompanyPreparation
 
     private void StartCrafting()
     {
-        if (!PlaceReach.SafeHere() && !core.Config.Places.List.Any(p => p.CraftHere && PlaceReach.IsAt(p)))
+        if (!PlaceReach.SafeHere() && !core.Config.Places.List.Any(p => p.CraftHere && PlaceReach.IsAt(core, p)))
         {
             End("Could not reach a safe place to craft.");
             return;
