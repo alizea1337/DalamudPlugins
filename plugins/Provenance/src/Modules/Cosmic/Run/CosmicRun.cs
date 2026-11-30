@@ -200,7 +200,7 @@ internal sealed unsafe class CosmicRun : IActivity
             Log("Pause asked for; finishing the item being crafted first.", false);
             return;
         }
-        trip.Cancel();
+        trip.Pause();
         buyer.Cancel();
         fortunes.Cancel();
         gatherer.Cancel();
@@ -213,7 +213,7 @@ internal sealed unsafe class CosmicRun : IActivity
         Log("Paused.", false);
     }
 
-    /// <summary>Carries on with the step it paused in (a trip, a purchase or a gathering round starts that step again).</summary>
+    /// <summary>Carries on with the step it paused in. Walking, purchases and gathering rounds start again from where the player is.</summary>
     public void Resume()
     {
         if (!Active || !(Paused || Pausing)) return;
@@ -225,7 +225,7 @@ internal sealed unsafe class CosmicRun : IActivity
         switch (step)
         {
             case Step.Travel:
-                if ((tripTo ?? CosmicPlanner.TargetPlanet(Settings)) is { } planet) BeginTrip(planet);
+                if ((tripTo ?? CosmicPlanner.TargetPlanet(Settings)) is { } planet) trip.Resume(planet);
                 break;
             case Step.Gather:
                 if (Mission is { } m) StartRound2(m);

@@ -111,6 +111,7 @@ public sealed class TripDriver
     private readonly TripLearning? learning;
     private readonly Random seeds;
     private Trip? trip;
+    private ulong requestNumber;
     private uint territory;
     private bool hooks;
     private double talkSince = double.NaN;
@@ -130,6 +131,9 @@ public sealed class TripDriver
 
     public bool Busy => trip is { Over: false };
 
+    /// <summary>The request moving the character. Another call to Go takes ownership even when it reuses the same path.</summary>
+    public ulong? ActiveRequest => Busy ? requestNumber : null;
+
     public bool Pathfinding => trip is { Phase: TripPhase.Planning or TripPhase.Replanning };
 
     /// <summary>Why the last trip ended without arriving; kept until a new trip starts.</summary>
@@ -144,6 +148,7 @@ public sealed class TripDriver
     /// </summary>
     public (GoResult Result, TripRequest? Plan) Go(TripRequest r, uint zone, double now, NavFailure? refusal = null)
     {
+        requestNumber++;
         if (refusal != null)
         {
             End(refusal, now);

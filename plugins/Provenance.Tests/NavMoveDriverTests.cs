@@ -296,6 +296,26 @@ public class NavMoveDriverTests
         Assert.Null(plan);
     }
 
+    [Theory]
+    [InlineData(0, GoResult.Same)]
+    [InlineData(4, GoResult.Retargeted)]
+    [InlineData(40, GoResult.Started)]
+    public void ANewMovementRequestTakesOwnershipEvenWhenItUsesTheRunningWalk(float offset, GoResult expected)
+    {
+        var w = new World();
+        var npc = new Vector3(0, 0, 30);
+        var d = Walking(w, npc);
+        var approach = d.ActiveRequest;
+        Assert.NotNull(approach);
+
+        var flag = npc + new Vector3(offset, 0, 0);
+        Assert.Equal(expected, d.Go(Request(w.At, flag), Zone, w.T).Result);
+        Assert.NotNull(d.ActiveRequest);
+        Assert.NotEqual(approach, d.ActiveRequest);
+        d.Stop();
+        Assert.Null(d.ActiveRequest);
+    }
+
     [Fact]
     public void AMovingTargetIsFollowedWithoutStandingStill()
     {

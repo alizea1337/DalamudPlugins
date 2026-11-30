@@ -77,13 +77,20 @@ public sealed class TalkTries
     /// The step flies and is landing (or about to): never stopped then, its trip's own limits bound it (stopped in the
     /// air, the mount comes down wherever it is); <see cref="StepPatience"/> counts from when it is down.
     /// </param>
-    public TalkDecision Next(DateTime now, ulong id, Vector3 me, bool stepRunning, string? stepFailure = null, bool stepLanding = false)
+    /// <param name="otherWalkRunning">Another movement request owns the walk. Leave it to its caller.</param>
+    public TalkDecision Next(DateTime now, ulong id, Vector3 me, bool stepRunning, string? stepFailure = null, bool stepLanding = false, bool otherWalkRunning = false)
     {
         if (id != target) Start(id);
         if (gaveUp != null)
         {
             if (GivenUp(id, me, now) is { } why) return new TalkDecision(TalkMove.GiveUp, Reason: why);
             Start(id);
+        }
+        if (otherWalkRunning && (stepping || refused))
+        {
+            var since = stepping ? stepSince : clickedAt;
+            return now - since < StepPatience ? new TalkDecision(TalkMove.Wait)
+                : Give(now, me, "another trip is moving the character");
         }
         if (stepping)
         {
@@ -128,6 +135,14 @@ public sealed class TalkTries
         refused = true;
         // The last try refused: given up now, so the caller can say why before its own count of tries runs out.
         if (steps >= MaxSteps) Give(now, clickedFrom, EvenNearer);
+    }
+
+    /// <summary>A visit ended while its step nearer was running. A step belonging to another target is left alone.</summary>
+    public bool CancelStep(ulong id)
+    {
+        if (!stepping || target != id) return false;
+        Start(id);
+        return true;
     }
 
     private const string EvenNearer = "the game doesn't let the character do that from where it stands, even after stepping nearer";

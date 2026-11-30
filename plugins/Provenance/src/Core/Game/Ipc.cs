@@ -106,6 +106,8 @@ internal interface INavigator
     bool Ready { get; }
     float BuildProgress { get; }
     bool Busy { get; }
+    /// <summary>The movement request currently running, when this navigator can identify it.</summary>
+    ulong? ActiveRequest => null;
     bool Pathfinding { get; }
     /// <summary>The trip is bringing the character down (a flight that lands lies ahead or is under way); vnavmesh: never said.</summary>
     bool Landing { get; }
@@ -208,6 +210,8 @@ internal static class Vnav
 
     /// <summary>True while a path is being computed or walked.</summary>
     public static bool Busy => Current.Busy;
+
+    public static ulong? ActiveRequest => Current.ActiveRequest;
 
     /// <summary>True while a path is still being worked out: the character stands still meanwhile (a long flight can take several seconds).</summary>
     public static bool Pathfinding => Current.Pathfinding;

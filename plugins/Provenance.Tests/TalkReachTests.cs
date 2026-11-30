@@ -65,6 +65,30 @@ public class TalkTriesTests
     }
 
     [Fact]
+    public void CancellingAnInteractionOnlyClearsItsOwnCorrectiveWalk()
+    {
+        var guard = new TalkTries();
+        Refused(guard, 0, Counter);
+        Assert.Equal(TalkMove.Step, guard.Next(At(1), Antoinaut, Counter, stepRunning: false).Move);
+        Assert.False(guard.CancelStep(Antoinaut + 1));
+        Assert.Equal(TalkMove.Wait, guard.Next(At(2), Antoinaut, Counter, stepRunning: true).Move);
+        Assert.True(guard.CancelStep(Antoinaut));
+        Assert.False(guard.CancelStep(Antoinaut));
+        Assert.Equal(TalkMove.Click, guard.Next(At(3), Antoinaut, Counter, stepRunning: false).Move);
+    }
+
+    [Fact]
+    public void ARefusedInteractionWaitsForAnotherWalkAndLeavesItRunningOnTimeout()
+    {
+        var guard = new TalkTries();
+        Refused(guard, 0, Counter);
+        Assert.Equal(TalkMove.Wait, guard.Next(At(2), Antoinaut, Counter, stepRunning: false, otherWalkRunning: true).Move);
+        Assert.Equal(TalkMove.Step, guard.Next(At(3), Antoinaut, Counter, stepRunning: false).Move);
+        Assert.Equal(TalkMove.Wait, guard.Next(At(4), Antoinaut, Counter, stepRunning: false, otherWalkRunning: true).Move);
+        Assert.Equal(TalkMove.GiveUp, guard.Next(At(13), Antoinaut, Counter, stepRunning: false, otherWalkRunning: true).Move);
+    }
+
+    [Fact]
     public void NeverMoreThanOneClickASecond()
     {
         var t = new TalkTries();

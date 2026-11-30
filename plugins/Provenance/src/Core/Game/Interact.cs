@@ -123,8 +123,8 @@ internal static unsafe class Interact
     /// <summary>The clicks on an NPC or object (with Provenance's own navigation), and the game's refusals heard for them.</summary>
     private static readonly TalkTries Tries = new();
     private static bool listening;
-    /// <summary>The step nearer under way was asked of the navigation (it moves nothing else meanwhile).</summary>
-    private static bool stepAsked;
+    /// <summary>The movement request issued for the guarded step nearer.</summary>
+    private static ulong? stepRequest;
 
     /// <summary>Whether a click may go out now; otherwise steps nearer, waits or gives up (said once in the debug log).</summary>
     private static bool Guard(IGameObject o, Vector3 me, bool mayRide)
@@ -133,8 +133,11 @@ internal static unsafe class Interact
         var now = DateTime.UtcNow;
         // A step nearer that ended: the navigation's reason when it couldn't make it (each trip starts without one).
         // A step that flies is never stopped while it lands: its trip's own limits bound it.
-        var d = Tries.Next(now, o.GameObjectId, me, stepAsked && Vnav.Busy, Vnav.Failure?.Text, stepLanding: stepAsked && Travel.OwnTripLanding);
-        if (d.Move != TalkMove.Wait && d.Move != TalkMove.StopStep) stepAsked = false;
+        var activeRequest = Vnav.ActiveRequest;
+        var stepRunning = activeRequest.HasValue && activeRequest == stepRequest;
+        var d = Tries.Next(now, o.GameObjectId, me, stepRunning, Vnav.Failure?.Text, stepLanding: stepRunning && Travel.OwnTripLanding,
+            otherWalkRunning: activeRequest.HasValue && !stepRunning);
+        if (d.Move != TalkMove.Wait && d.Move != TalkMove.StopStep) stepRequest = null;
         switch (d.Move)
         {
             case TalkMove.Click:
@@ -142,11 +145,10 @@ internal static unsafe class Interact
             case TalkMove.Step:
                 DebugLog.Write("travel", $"the game didn't let the character talk to {o.Name.TextValue} from {Distance(o):0.0} yalms; stepping nearer (to within {d.Within:0.0})");
                 // Walked, over a small drop off a roof or ledge beside it; flown only where the walk can't get nearer.
-                stepAsked = Vnav.MoveCloseTo(o.Position, mayRide, d.Within, mayMount: mayRide);
+                if (Vnav.MoveCloseTo(o.Position, mayRide, d.Within, mayMount: mayRide)) stepRequest = Vnav.ActiveRequest;
                 return false;
             case TalkMove.StopStep:
-                Vnav.Stop();
-                stepAsked = false;
+                StopStep();
                 DebugLog.Write("travel", $"the step nearer to {o.Name.TextValue} took too long; stopped");
                 return false;
             case TalkMove.GiveUp:
@@ -167,6 +169,18 @@ internal static unsafe class Interact
     /// </summary>
     public static string? Refusal(IGameObject o)
         => Vnav.IsOwn && Services.Objects.LocalPlayer is { } me ? Tries.GivenUp(o.GameObjectId, me.Position, DateTime.UtcNow) : null;
+
+    /// <summary>Stops the guarded walk for this interaction when its window opens or the visit ends.</summary>
+    public static void StopApproach(ulong actor)
+    {
+        if (Tries.CancelStep(actor)) StopStep();
+    }
+
+    private static void StopStep()
+    {
+        if (stepRequest is { } ours && Vnav.ActiveRequest == ours) Vnav.Stop();
+        stepRequest = null;
+    }
 
     private static void Listen()
     {

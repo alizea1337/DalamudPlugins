@@ -123,6 +123,8 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
     internal bool FinishingCrossing => driver.Trip is { Over: false } trip
         && (trip.NeedsFooting || trip.Phase is TripPhase.Link or TripPhase.Land);
 
+    public ulong? ActiveRequest => driver.ActiveRequest;
+
     public bool Pathfinding => driver.Pathfinding;
 
     public bool Landing => driver.Trip is { Landing: true };

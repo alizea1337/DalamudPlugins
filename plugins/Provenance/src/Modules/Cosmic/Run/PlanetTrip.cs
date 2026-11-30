@@ -1,7 +1,10 @@
 using System;
+using System.Numerics;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Enums;
 using ECommons.Automation;
+using FFXIVClientStructs.FFXIV.Client.Game;
+using FFXIVClientStructs.FFXIV.Client.Game.Event;
 using Lumina.Excel;
 using Provenance.Core.Game;
 using Provenance.Modules.Cosmic.Data;
@@ -19,9 +22,15 @@ internal sealed unsafe class PlanetTrip
     private enum Step { Idle, ToBurrow, BurrowTalk, Landing, ToCruiser, CruiserTalk, Warping, Done, Failed }
 
     private readonly Travel travel = new();
+    private readonly CruiserBoarding boarding = new();
     private Step step = Step.Idle;
     private Step noted = Step.Idle;
     private Planet target;
+    private Planet departure;
+    private const float CruiserRange = 2.5f;
+    private DateTime? pausedAt;
+    private Planet? resumeTo;
+    private Vector3? lastBoardingPosition;
     private DateTime waitUntil;
     private DateTime deadline;
     private int tries;
@@ -34,14 +43,18 @@ internal sealed unsafe class PlanetTrip
     public void Begin(Planet planet)
     {
         target = planet;
+        pausedAt = null;
+        resumeTo = null;
+        lastBoardingPosition = null;
+        waitUntil = default;
         Failure = null;
         tries = 0;
         noted = Step.Idle;
         DebugLog.Write("travel", $"planet trip to {planet.Name()} from {(Game.Cosmic.CurrentPlanet is { } from ? from.Name() : "zone " + Services.ClientState.TerritoryType)}");
-        if (Game.Cosmic.CurrentPlanet == planet) { step = Step.Done; return; }
+        if (Game.Cosmic.CurrentPlanet == planet) { step = Step.Done; Status = "On " + planet.Name(); return; }
         if (Game.Cosmic.CurrentPlanet is { } here) { ToCruiser(here); return; }
         var crystal = Teleporter.Position(CosmicData.BestwaysBurrow);
-        travel.GoTo("Bestways Burrow", CosmicData.MareLamentorum, new System.Numerics.Vector2(crystal?.X ?? 0, crystal?.Z ?? 0), 7f,
+        travel.GoTo("Bestways Burrow", CosmicData.MareLamentorum, new Vector2(crystal?.X ?? 0, crystal?.Z ?? 0), 7f,
             () => Interact.Crystal(CosmicData.BestwaysBurrow)?.Position);
         step = Step.ToBurrow;
         Status = "Going to Bestways Burrow";
@@ -49,14 +62,63 @@ internal sealed unsafe class PlanetTrip
 
     public void Cancel()
     {
-        travel.Cancel();
+        pausedAt = null;
+        resumeTo = null;
+        StopTravel();
         if (!Finished) step = Step.Idle;
+    }
+
+    public void Pause()
+    {
+        if (pausedAt != null || step == Step.Idle || Finished) return;
+        pausedAt = DateTime.UtcNow;
+        StopTravel();
+    }
+
+    public void Resume(Planet planet)
+    {
+        if (pausedAt is not { } since) return;
+        pausedAt = null;
+        resumeTo = planet;
+        var pause = DateTime.UtcNow - since;
+        if (step == Step.CruiserTalk) boarding.ResumeAfter(pause);
+        else if (step is Step.Warping or Step.Landing) deadline += pause;
+        if (waitUntil != default) waitUntil += pause;
+    }
+
+    // Keep checking on the framework thread if a loading screen or another NPC's window hides where the visit should resume.
+    private void CheckResume(Planet planet)
+    {
+        if (planet != target || step is not (Step.CruiserTalk or Step.Warping or Step.Landing)) { Begin(planet); return; }
+        if (step == Step.Landing) { resumeTo = null; return; }
+        if (ChangingArea || Services.Objects.LocalPlayer is not { } me) return;
+        var here = Game.Cosmic.CurrentPlanet;
+        if (here != departure && here != target) { Begin(planet); return; }
+        if (here == target || lastBoardingPosition == me.Position) { resumeTo = null; return; }
+        var cruiser = CosmicData.Cruiser(departure);
+        var position = Interact.Nearest(ObjectKind.EventNpc, id => id == cruiser.Id)?.Position ?? cruiser.Position;
+        if (Vector3.Distance(me.Position, position) <= CruiserRange) { resumeTo = null; return; }
+        if (BoardingWindow() == CruiserWindow.None && !Game.Cosmic.Busy && !Scene.Busy) Begin(planet);
+    }
+
+    private void StopTravel()
+    {
+        if (step == Step.CruiserTalk) Interact.StopApproach(boarding.Actor);
+        travel.Cancel();
     }
 
     public void Tick()
     {
+        if (pausedAt != null) return;
+        if (DateTime.UtcNow < waitUntil) return;
+        if (resumeTo is { } planet) CheckResume(planet);
+        // The pause button can run between framework ticks. Remember the player's position on each boarding poll.
+        if (step == Step.CruiserTalk && resumeTo == null)
+            lastBoardingPosition = Services.Objects.LocalPlayer?.Position;
+        var before = step;
         NoteStep();
         TickStep();
+        if (step != before) resumeTo = null;
         NoteStep();
     }
 
@@ -70,7 +132,7 @@ internal sealed unsafe class PlanetTrip
 
     private void TickStep()
     {
-        if (Finished || step == Step.Idle || DateTime.UtcNow < waitUntil) return;
+        if (Finished || step == Step.Idle) return;
         switch (step)
         {
             case Step.ToBurrow:
@@ -80,7 +142,8 @@ internal sealed unsafe class PlanetTrip
                 if (travel.Current == Travel.State.Failed) { Fail(travel.Failure ?? "Couldn't get there."); return; }
                 if (travel.Current != Travel.State.Arrived) return;
                 step = step == Step.ToBurrow ? Step.BurrowTalk : Step.CruiserTalk;
-                deadline = DateTime.UtcNow.AddSeconds(25);
+                if (step == Step.CruiserTalk) boarding.Arrive(DateTime.UtcNow);
+                else deadline = DateTime.UtcNow.AddSeconds(25);
                 tries = 0;
                 return;
             case Step.BurrowTalk: BurrowTalk(); return;
@@ -120,13 +183,8 @@ internal sealed unsafe class PlanetTrip
 
     private void Landing()
     {
-        if (Services.Condition[ConditionFlag.BetweenAreas] || Services.Objects.LocalPlayer == null) { Wait(0.5); return; }
-        if (Game.Cosmic.CurrentPlanet is not { } here)
-        {
-            if (DateTime.UtcNow > deadline) Fail("Didn't arrive on a planet.");
-            else Wait(0.5);
-            return;
-        }
+        if (DateTime.UtcNow >= deadline) { Fail("Didn't arrive on a planet."); return; }
+        if (ChangingArea || Services.Objects.LocalPlayer == null || Game.Cosmic.CurrentPlanet is not { } here) { Wait(0.5); return; }
         if (here == target) { step = Step.Done; Status = "On " + target.Name(); return; }
         Wait(2); // the planet's objects come in a moment after landing
         ToCruiser(here);
@@ -134,9 +192,10 @@ internal sealed unsafe class PlanetTrip
 
     private void ToCruiser(Planet here)
     {
+        departure = here;
         var npc = CosmicData.Cruiser(here);
-        travel.GoTo("Cruisingway", npc.Territory, new System.Numerics.Vector2(npc.Position.X, npc.Position.Z), 4f,
-            () => Interact.Nearest(ObjectKind.EventNpc, id => id == npc.Id)?.Position);
+        travel.GoTo("Cruisingway", npc.Territory, new Vector2(npc.Position.X, npc.Position.Z), CruiserRange,
+            () => Interact.Nearest(ObjectKind.EventNpc, id => id == npc.Id)?.Position, npc.Position.Y);
         step = Step.ToCruiser;
         Status = "Going to Cruisingway";
     }
@@ -144,38 +203,80 @@ internal sealed unsafe class PlanetTrip
     /// <summary>"Travel to another cosmic exploration area", then the planet in the picker.</summary>
     private void CruiserTalk()
     {
-        if (Interact.Ready("WKSPlanetSelect") is var picker && picker != null)
-        {
-            Callback.Fire(picker, true, 11, (int)target, 1);
-            step = Step.Warping;
-            deadline = DateTime.UtcNow.AddSeconds(60);
-            Status = "Flying to " + target.Name();
-            Wait(1);
-            return;
-        }
-        if (Interact.Menu() != null)
-        {
-            if (!Interact.Choose(new[] { CruiserText })) { Fail("Cruisingway's menu had no way to another planet."); return; }
-            Wait(1);
-            return;
-        }
-        if (Interact.SkipTalk()) { Wait(0.3); return; }
-        if (DateTime.UtcNow > deadline || ++tries > 6) { Fail("Couldn't talk to Cruisingway."); return; }
+        var now = DateTime.UtcNow;
+        if (boarding.Expired(now)) { Fail(boarding.TimeoutReason); return; }
+        Wait(0.25);
+        if (ChangingArea || Services.Objects.LocalPlayer == null) return;
         var here = Game.Cosmic.CurrentPlanet;
-        var npc = here == null ? null : Interact.Nearest(ObjectKind.EventNpc, id => id == CosmicData.Cruiser(here.Value).Id);
-        if (npc == null) { Fail("Couldn't find Cruisingway here."); return; }
-        Interact.With(npc, travels: true);
-        Status = "Talking to Cruisingway";
-        Wait(1.2);
+        if (here == target) { StopTravel(); Landed(); return; }
+        if (here != departure) { Fail("Left " + departure.Name() + " before boarding with Cruisingway."); return; }
+
+        var window = BoardingWindow();
+        var events = EventFramework.Instance();
+        var sceneActor = events == null ? 0UL : events->SceneGameObjectId.Id;
+        var c = Services.Condition;
+        var occupied = Game.Cosmic.Busy || c[ConditionFlag.InFlight] || c[ConditionFlag.Diving] || c[ConditionFlag.Mounting] || c[ConditionFlag.Mounting71];
+        var action = boarding.Next(now, window, events == null || Scene.Busy, occupied, c[ConditionFlag.Mounted],
+            sceneActor, Services.Targets.Target?.GameObjectId ?? 0);
+        switch (action)
+        {
+            case CruiserAction.Dismount:
+                const uint dismount = 23;
+                Status = "Getting off the mount beside Cruisingway";
+                if (GameState.CanUse(ActionType.GeneralAction, dismount)) GameState.Use(ActionType.GeneralAction, dismount);
+                return;
+            case CruiserAction.Interact:
+                var id = CosmicData.Cruiser(departure).Id;
+                if (Interact.Nearest(ObjectKind.EventNpc, row => row == id) is not { } npc) return;
+                var actor = npc.GameObjectId;
+                var distance = Interact.Distance(npc);
+                var sent = Interact.With(npc, travels: true);
+                boarding.Attempted(now, actor, sent);
+                DebugLog.Write("travel", $"Cruisingway at {distance:0.0} yalms on foot: interaction {(sent ? "accepted" : "withheld or declined")}");
+                if (!sent && Interact.Refusal(npc) is { } why) { Fail($"Couldn't talk to Cruisingway: {why}."); return; }
+                Status = "Talking to Cruisingway";
+                return;
+            case CruiserAction.AdvanceTalk:
+                Interact.StopApproach(boarding.Actor);
+                if (Interact.SkipTalk()) resumeTo = null;
+                Wait(0.3);
+                return;
+            case CruiserAction.SelectTravel:
+                Interact.StopApproach(boarding.Actor);
+                if (!Interact.Choose(new[] { CruiserText })) Fail("Cruisingway's menu had no way to another planet.");
+                else resumeTo = null;
+                return;
+            case CruiserAction.SelectPlanet:
+                if (Interact.Ready("WKSPlanetSelect") is var picker && picker != null)
+                {
+                    Interact.StopApproach(boarding.Actor);
+                    Callback.Fire(picker, true, 11, (int)target, 1);
+                    step = Step.Warping;
+                    deadline = now.AddSeconds(60);
+                    Status = "Flying to " + target.Name();
+                    Wait(1);
+                }
+                return;
+        }
     }
+
+    private static CruiserWindow BoardingWindow()
+    {
+        if (Interact.IsOpen("SelectYesno")) return CruiserWindow.Blocked;
+        if (Interact.IsOpen("WKSPlanetSelect")) return Interact.Ready("WKSPlanetSelect") != null ? CruiserWindow.Picker : CruiserWindow.Blocked;
+        if (Interact.IsOpen("SelectString") || Interact.IsOpen("SelectIconString"))
+            return Interact.Menu() is { Count: > 0 } ? CruiserWindow.Menu : CruiserWindow.Blocked;
+        return Interact.IsOpen("Talk") ? CruiserWindow.Talk : CruiserWindow.None;
+    }
+
+    private static bool ChangingArea => Services.Condition[ConditionFlag.BetweenAreas] || Services.Condition[ConditionFlag.BetweenAreas51];
 
     private void Warping()
     {
-        if (AnswerTravel()) return;
-        if (Services.Condition[ConditionFlag.BetweenAreas]) { Landed(); return; }
+        if (ChangingArea) { Landed(); return; }
         if (Game.Cosmic.CurrentPlanet == target) { step = Step.Done; Status = "On " + target.Name(); return; }
-        if (DateTime.UtcNow > deadline) Fail("The flight to " + target.Name() + " didn't start.");
-        else Wait(0.5);
+        if (DateTime.UtcNow >= deadline) { Fail("The flight to " + target.Name() + " didn't start."); return; }
+        if (!AnswerTravel()) Wait(0.5);
     }
 
     /// <summary>
@@ -201,7 +302,7 @@ internal sealed unsafe class PlanetTrip
     private void Fail(string why)
     {
         DebugLog.Write("travel", $"[!] planet trip to {target.Name()}: {why}");
-        travel.Cancel();
+        StopTravel();
         Failure = why;
         step = Step.Failed;
     }
