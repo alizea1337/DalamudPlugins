@@ -244,7 +244,9 @@ public class NavMoveTripTests
         bool AtCornerHeight() => MathF.Sign(rise) * (corner.Y - sim.At.Y) <= 0.6f;
         sim.Run(trip, 4, _ => AtCornerHeight());
         Assert.True(AtCornerHeight(), $"Did not reach the steep corner, stopped at {sim.At}.");
-        var offset = new Vector2(x, z).Length();
+        var target = new Vector2(x, z);
+        Assert.InRange(Vector2.Distance(new(sim.At.X, sim.At.Z), target), 0f, 0.6f);
+        var offset = target.Length();
         Assert.True(sim.HorizontalTravel <= offset + 0.6f, $"Flew {sim.HorizontalTravel:F1} yalms sideways for a {offset:F1}-yalm offset.");
     }
 
