@@ -34,6 +34,7 @@ internal sealed class CoreContext
         Angler = angler;
         PlaceTest = new PlaceTest(this);
         PlaceWatch = new PlaceWatch(this);
+        Navigation = new Game.Nav.MapWatch(config);
     }
 
     /// <summary>Provenance's version, as in the window and the bug report: "1.2.3".</summary>
@@ -57,6 +58,15 @@ internal sealed class CoreContext
 
     /// <summary>The places as last read on the framework thread, for the Places page and the plan.</summary>
     public PlaceWatch PlaceWatch { get; }
+
+    /// <summary>Provenance's own maps: the zone watched, its map built and saved in the background (the Navigation page).</summary>
+    public Game.Nav.MapWatch Navigation { get; }
+
+    /// <summary>
+    /// The questions the maps answer (nearest walkable point, heights, straight walks, ground and flight paths), for the
+    /// core and the modules. "Not ready" while the tiles a question needs are still being built.
+    /// </summary>
+    public Logic.Nav.Maps.INavMaps Maps => Navigation.Maps;
 
     /// <summary>The window, once <c>Plugin.cs</c> has made it (after the modules): for going to a page, opening and closing.</summary>
     public MainWindow Main { get; private set; } = null!;

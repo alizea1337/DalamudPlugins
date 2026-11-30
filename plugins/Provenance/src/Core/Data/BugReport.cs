@@ -73,6 +73,15 @@ internal static class BugReport
                 Line($"Job: {ClassJobs.Abbreviation(job)} {GameState.JobLevel(job)}, GP {me.CurrentGp}/{me.MaxGp}, CP {me.CurrentCp}/{me.MaxCp}, HP {me.CurrentHp}/{me.MaxHp}");
             }
             else Line("Not logged in, or changing areas.");
+            var nav = core.Config.Navigation;
+            var maps = core.Navigation.Maps;
+            var counts = maps.Counts;
+            var (zones, bytes) = maps.SavedSize();
+            Line($"Own navigation: {(nav.UseOwn ? "on" : "off")}, building {nav.BuildSpeed} ({maps.Plan.Workers} threads, {maps.Plan.Priority}"
+                 + $"{(maps.Plan.EfficiencyCoresOnly ? ", efficiency cores" : "")}), show path and map {(nav.ShowPathAndMap ? "on" : "off")}; "
+                 + $"map of zone {maps.Territory}: {maps.Progress.Words} ({maps.Progress.TilesDone}/{maps.Progress.TilesTotal} tiles, {counts.Built} built, "
+                 + $"{counts.Loaded} saved, {counts.Problems} problems, {counts.Failed} failed, flight {maps.Progress.Flight}{(counts.FlightLoaded ? " saved" : "")}); "
+                 + $"saved maps {zones} zones, {bytes / 1024} KB");
             var flags = new[]
             {
                 ConditionFlag.Mounted, ConditionFlag.InFlight, ConditionFlag.Gathering, ConditionFlag.ExecutingGatheringAction, ConditionFlag.Fishing,

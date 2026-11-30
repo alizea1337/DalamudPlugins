@@ -51,6 +51,11 @@ public sealed class Plugin : IDalamudPlugin
     internal MainWindow Main { get; }
     /// <summary>The entry in the server info bar that opens and closes the window.</summary>
     private ServerBar? serverBar;
+    /// <summary>The map's entry in the server info bar ("Map: Ready"), while own navigation is on.</summary>
+    private Core.Game.Nav.MapBar? mapBar;
+    /// <summary>"Show the path and map": the ground map and the last path drawn into the world.</summary>
+    private readonly Core.Game.Nav.MapOverlay mapOverlay;
+    private bool overlayFailed;
 
     private readonly WindowSystem windows = new("Provenance");
     private readonly Fonts fonts;
@@ -116,6 +121,7 @@ public sealed class Plugin : IDalamudPlugin
                 new SettingsPage(Context, SettingsSection.Fishing),
                 new SettingsPage(Context, SettingsSection.MonsterDrops),
                 new SettingsPage(Context, SettingsSection.AfterOrder),
+                new NavigationPage(Context),
                 new SecurityPage(Context),
             }, FontAwesomeIcon.Cog),
         });
@@ -125,6 +131,17 @@ public sealed class Plugin : IDalamudPlugin
         windows.AddWindow(Main);
         try { serverBar = new ServerBar(Context); }
         catch (Exception e) { Services.Log.Error(e, "Adding the server info bar entry failed"); }
+        try
+        {
+            mapBar = new Core.Game.Nav.MapBar(Config, Context.Navigation.Maps, () =>
+            {
+                Main.IsOpen = true;
+                Main.Select<NavigationPage>();
+            });
+        }
+        catch (Exception e) { Services.Log.Error(e, "Adding the map's server info bar entry failed"); }
+        mapOverlay = new Core.Game.Nav.MapOverlay(Config, Context.Navigation.Maps);
+        pluginInterface.UiBuilder.Draw += DrawMapOverlay;
 
         var help = new CommandInfo(OnCommand) { HelpMessage = "Open Provenance. /provenance plan | browse | import | character | settings | start | pause | stop | compact | bugreport | landing | tp <aetheryte> | flag" };
         Services.Commands.AddHandler(Command, help);
@@ -137,6 +154,17 @@ public sealed class Plugin : IDalamudPlugin
     }
 
     private void OpenMain() => Main.IsOpen = true;
+
+    /// <summary>The map overlay; a failure is logged once and the drawing of everything else goes on.</summary>
+    private void DrawMapOverlay()
+    {
+        try { mapOverlay.Draw(); }
+        catch (Exception e)
+        {
+            if (!overlayFailed) Services.Log.Error(e, "Drawing the path and map failed");
+            overlayFailed = true;
+        }
+    }
 
     private static void ImGuiCopy(string text) => Dalamud.Bindings.ImGui.ImGui.SetClipboardText(text);
 
@@ -313,6 +341,8 @@ public sealed class Plugin : IDalamudPlugin
             if (Main.IsOpen && Services.ClientState.IsLoggedIn) Context.PlaceWatch.Refresh();
             Activities.Tick();
             serverBar?.Update();
+            Context.Navigation.Tick();
+            mapBar?.Update();
             guard.Tick();
             Context.Observe();
         }
@@ -329,6 +359,12 @@ public sealed class Plugin : IDalamudPlugin
         try { Modules.Tribes.Game.QuestWatch.Dispose(); }
         catch (Exception e) { Services.Log.Error(e, "Stopping the quest watch failed"); }
         Services.PluginInterface.UiBuilder.Draw -= windows.Draw;
+        Services.PluginInterface.UiBuilder.Draw -= DrawMapOverlay;
+        try { mapBar?.Dispose(); }
+        catch (Exception e) { Services.Log.Error(e, "Removing the map's server info bar entry failed"); }
+        // The map builders stop between tiles; what they built is saved (a few seconds at most).
+        try { Context.Navigation.Dispose(); }
+        catch (Exception e) { Services.Log.Error(e, "Stopping the map building failed"); }
         Services.PluginInterface.UiBuilder.OpenMainUi -= OpenMain;
         Services.PluginInterface.UiBuilder.OpenConfigUi -= OpenSettings;
         Services.Commands.RemoveHandler(Command);

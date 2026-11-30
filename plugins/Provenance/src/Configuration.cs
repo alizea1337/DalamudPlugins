@@ -41,6 +41,8 @@ public sealed class Configuration : IPluginConfiguration
     /// <summary>The Places page: inn rooms, houses and spots to craft at and to go to when a run ends.</summary>
     public PlacesSettings Places { get; set; } = new();
     public SecuritySettings Security { get; set; } = new();
+    /// <summary>Provenance's own navigation (the Navigation page). Off by default; while vnavmesh still moves the character it only builds maps.</summary>
+    public NavigationSettings Navigation { get; set; } = new();
     /// <summary>Timing figures for estimates, adjusted by every run.</summary>
     public Core.Logic.Estimating.Timings Timings { get; set; } = new();
     /// <summary>Last "Check character" result per character (content id).</summary>
@@ -97,6 +99,8 @@ public sealed class Configuration : IPluginConfiguration
         c.Places.List ??= new();
         c.Favourites ??= new();
         c.Security ??= new();
+        c.Navigation ??= new();
+        if (!Enum.IsDefined(c.Navigation.BuildSpeed)) c.Navigation.BuildSpeed = Core.Logic.Nav.Maps.MapBuildSpeed.Normal;
         c.Retainers ??= new();
         c.Timings ??= new();
         c.Consumables.CraftFood ??= new();
@@ -221,6 +225,21 @@ public sealed class FishingSettings
     /// reduced, and an item that only comes from fish is one to get yourself.
     /// </summary>
     public bool FishForReduction { get; set; } = true;
+}
+
+/// <summary>
+/// Provenance's own navigation, on the Navigation page. Until it replaces vnavmesh the switch only builds the maps and answers
+/// questions about them; trips still use vnavmesh.
+/// </summary>
+[Serializable]
+public sealed class NavigationSettings
+{
+    /// <summary>"Use Provenance's own navigation". Off: no map is built.</summary>
+    public bool UseOwn { get; set; }
+    /// <summary>"Map building": how much of the PC building maps may take.</summary>
+    public Core.Logic.Nav.Maps.MapBuildSpeed BuildSpeed { get; set; } = Core.Logic.Nav.Maps.MapBuildSpeed.Normal;
+    /// <summary>"Show the path and map": the ground map near the character and the last path, drawn in the world.</summary>
+    public bool ShowPathAndMap { get; set; }
 }
 
 /// <summary>The Security tab: getting unstuck, trades, other plugins, the tripwire, and limits for a run.</summary>

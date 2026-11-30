@@ -110,21 +110,52 @@ public sealed class NavMaps : INavMaps, IDisposable
     }
 
     /// <summary>
-    /// Deletes every saved map, then builds the current zone again from nothing. Waits up to a few seconds for the
-    /// zone's build to stop (it stops between tiles) so it can't write its map back afterwards.
+    /// Deletes every saved map, then builds the current zone again from nothing. In the background: the zone's build
+    /// is stopped without saving, and the files go once it has stopped (between tiles; at most a few seconds), so it
+    /// can't write its map back afterwards. Doesn't block the caller.
     /// </summary>
-    public void ClearSaved()
+    public Task ClearSaved()
     {
+        MapSession? old;
         lock (gate)
         {
-            var old = session;
+            old = session;
             StopCurrent(save: false);
-            old?.Settled.WaitOne(TimeSpan.FromSeconds(5));
-            try { env.Store?.Clear(); }
-            catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException) { env.Log("clearing the saved maps failed: " + e.Message); }
-            env.Log("saved maps cleared");
-            if (enabled && layout != null) StartLocked();
+            clearing++;
         }
+        return Task.Run(() =>
+        {
+            old?.Settled.WaitOne(TimeSpan.FromSeconds(5));
+            try
+            {
+                env.Store?.Clear();
+                env.Log("saved maps cleared");
+            }
+            catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException)
+            {
+                env.Log("clearing the saved maps failed: " + e.Message);
+            }
+            lock (gate)
+            {
+                clearing--;
+                if (enabled && layout != null && session == null) StartLocked();
+            }
+        });
+    }
+
+    private int clearing;
+
+    /// <summary>Saved maps are being cleared right now.</summary>
+    public bool Clearing
+    {
+        get { lock (gate) return clearing > 0; }
+    }
+
+    /// <summary>How many zones are saved and how many bytes they take (reads the folder: not every frame).</summary>
+    public (int Zones, long Bytes) SavedSize()
+    {
+        try { return env.Store?.Size() ?? (0, 0); }
+        catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException) { return (0, 0); }
     }
 
     /// <summary>Waits until every build (the current one and those being stopped) has finished and saved; false on timeout.</summary>

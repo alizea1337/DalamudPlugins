@@ -316,7 +316,7 @@ public class NavMapsTests
         maps.Enter(Zone(), new Vector3(8, 0, 8));
         Assert.True(maps.WaitSettled(Long));
         setup.Store.Files[777] = new byte[] { 1 };
-        maps.ClearSaved();
+        Assert.True(maps.ClearSaved().Wait(Long));
         Assert.True(maps.WaitSettled(Long));
         Assert.False(setup.Store.Files.ContainsKey(777));
         Assert.Equal(MapPhase.Ready, maps.Progress.Phase);

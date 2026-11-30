@@ -1,0 +1,267 @@
+using System;
+using System.Diagnostics;
+using System.Numerics;
+using Dalamud.Bindings.ImGui;
+using Dalamud.Interface;
+using Provenance.Core.Game.Nav;
+using Provenance.Core.Logic.Nav.Maps;
+using Provenance.Core.UI.Theme;
+
+namespace Provenance.Core.UI.Pages;
+
+/// <summary>
+/// Everything for Provenance's own navigation: the switch, how hard map building may work, the saved maps, "Show the
+/// path and map", and the state of this zone's map. Until it replaces vnavmesh, the switch only builds the maps.
+/// </summary>
+internal sealed class NavigationPage : Page
+{
+    private static readonly string[] Speeds = { "Gentle", "Normal", "Fast" };
+
+    private readonly Stopwatch sinceSize = new();
+    private (int Zones, long Bytes) saved;
+    /// <summary>"Clear saved maps" was clicked once: it asks before it deletes, until this time.</summary>
+    private DateTime confirmUntil;
+    private DateTime clearedAt;
+
+    public NavigationPage(CoreContext core) : base(core) { }
+
+    private MapWatch Watch => Context.Navigation;
+    private NavMaps Maps => Watch.Maps;
+
+    public override string Title => "Navigation";
+    public override FontAwesomeIcon Icon => FontAwesomeIcon.Map;
+    public override (string Text, Vector4 Color)? Status => ("Changes are saved as you make them", Palette.TextFaint);
+
+    /// <summary>A pulsing dot in the sidebar while this zone is being mapped.</summary>
+    public override (Vector4 Color, bool Pulse)? Live
+        => Config.Navigation.UseOwn && Maps.Progress.Phase is MapPhase.Reading or MapPhase.Building ? (Palette.Accent, true) : null;
+
+    public override void Draw()
+    {
+        var s = Ui.S;
+        var w = MathF.Min(Ui.RemainingWidth(), 720 * s);
+        Ui.Heading("Navigation", "Provenance's own way of finding paths, to replace vnavmesh. For now it only maps the zones you visit; "
+                                 + "vnavmesh still moves your character on every trip.");
+        ImGui.Dummy(new Vector2(0, 2 * s));
+        DrawSwitch(w);
+        DrawZone(w);
+        DrawBuilding(w);
+    }
+
+    private void DrawSwitch(float w)
+    {
+        var s = Ui.S;
+        var nav = Config.Navigation;
+        Ui.BeginCard(width: w);
+        var on = nav.UseOwn;
+        if (Ui.Checkbox("Use Provenance's own navigation", ref on,
+                "Maps every zone you enter, in the background, and keeps the maps for next time. Trips still use vnavmesh for now: "
+                + "this only gets the maps ready for when Provenance moves your character itself."))
+        {
+            nav.UseOwn = on;
+            Config.Save();
+        }
+        using (var shown = Ui.Reveal(nav.UseOwn, Ui.Last))
+        {
+            if (shown)
+            {
+                ImGui.Dummy(new Vector2(0, 2 * s));
+                ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 30 * s);
+                var show = nav.ShowPathAndMap;
+                if (Ui.Checkbox("Show the path and map", ref show,
+                        "Draws the mapped ground round your character, and the last path Provenance worked out, into the game world. "
+                        + "For checking the map; nothing else changes."))
+                {
+                    nav.ShowPathAndMap = show;
+                    Config.Save();
+                }
+            }
+        }
+        Ui.EndCard();
+    }
+
+    /// <summary>This zone's map: what it is doing, how far it has got, and the flight map.</summary>
+    private void DrawZone(float w)
+    {
+        var s = Ui.S;
+        Ui.BeginCard(width: w);
+        using (Ui.Section("This zone's map", "Building, ready, not mapped, or no flight here: how far the map of the zone you're in has got."))
+        {
+            ImGui.Dummy(new Vector2(0, 4 * s));
+            // The search only reads the part's name: the state is the game's, not a setting.
+            if (!Ui.Collecting) DrawState();
+        }
+        Ui.EndCard();
+    }
+
+    private void DrawState()
+    {
+        var s = Ui.S;
+        var progress = Maps.Progress;
+        var (word, colour, icon) = progress.Phase switch
+        {
+            MapPhase.Off => ("Off", Palette.TextMuted, FontAwesomeIcon.PowerOff),
+            MapPhase.Waiting => ("Waiting for the zone", Palette.TextMuted, FontAwesomeIcon.HourglassHalf),
+            MapPhase.Reading => ("Reading the zone", Palette.Accent, FontAwesomeIcon.HourglassHalf),
+            MapPhase.Building => ("Mapping", Palette.Accent, FontAwesomeIcon.Map),
+            MapPhase.Ready => ("Ready", Palette.Accent, FontAwesomeIcon.Check),
+            MapPhase.NotMapped => ("Not mapped", Palette.TextMuted, FontAwesomeIcon.Ban),
+            _ => ("Couldn't be mapped", Palette.Danger, FontAwesomeIcon.ExclamationTriangle),
+        };
+        // The zone's name with its state beside it, the chip centred on the name's line.
+        using (Ui.F.Strong.Push()) Ui.Text(ZoneName(Maps.Territory));
+        var nameMin = ImGui.GetItemRectMin();
+        var nameMax = ImGui.GetItemRectMax();
+        ImGui.SetCursorScreenPos(new Vector2(nameMax.X + 10 * s, nameMin.Y + (nameMax.Y - nameMin.Y - 20 * s) / 2));
+        Ui.Chip(word, colour, icon);
+        ImGui.SetCursorScreenPos(new Vector2(nameMin.X, MathF.Max(nameMax.Y, ImGui.GetItemRectMax().Y) + 4 * s));
+        ImGui.Dummy(Vector2.Zero);
+
+        switch (progress.Phase)
+        {
+            case MapPhase.Off:
+                Ui.Wrapped("Switch on Provenance's own navigation above to map the zones you visit.", Palette.TextMuted);
+                break;
+            case MapPhase.Waiting:
+                Ui.Wrapped("The map is started once the zone has finished loading.", Palette.TextMuted);
+                break;
+            case MapPhase.NotMapped:
+                Ui.Wrapped("There's nothing to walk on here, or it's a kind of place Provenance's navigation doesn't cover.", Palette.TextMuted);
+                break;
+            case MapPhase.Failed:
+                Ui.Wrapped("Something went wrong reading or mapping this zone. A bug report (Settings › General) carries what happened.", Palette.TextMuted);
+                break;
+            default:
+                DrawProgress(progress);
+                break;
+        }
+    }
+
+    private void DrawProgress(MapProgress progress)
+    {
+        var s = Ui.S;
+        ImGui.Dummy(new Vector2(0, 4 * s));
+        var inner = Ui.CardInnerWidth;
+        var percent = $"{progress.Percent}%";
+        var percentW = ImGui.CalcTextSize(percent).X;
+        var barTop = ImGui.GetCursorScreenPos();
+        Ui.Bar("##mapbar", progress.Percent / 100f, Palette.Accent, inner - percentW - 12 * s);
+        ImGui.SetCursorScreenPos(new Vector2(barTop.X + inner - percentW, barTop.Y + (6 * s - ImGui.GetTextLineHeight()) / 2));
+        Ui.Text(percent, progress.Phase == MapPhase.Ready ? Palette.Accent : Palette.Text);
+        ImGui.SetCursorScreenPos(new Vector2(barTop.X, MathF.Max(barTop.Y + 6 * s, ImGui.GetItemRectMax().Y) + 8 * s));
+
+        var counts = Maps.Counts;
+        var ground = progress.Phase == MapPhase.Reading
+            ? "Reading what the zone holds and its collision files."
+            : $"{progress.TilesDone:N0} of {progress.TilesTotal:N0} parts of the ground mapped, the ones round you first.";
+        Ui.Wrapped(ground);
+        var flight = progress.Flight switch
+        {
+            FlightState.NotHere => "No flight map: nobody flies in this zone.",
+            FlightState.Waiting => "The flight map is made once the ground round you is mapped.",
+            FlightState.Building => "The flight map is being made.",
+            FlightState.Ready => counts.FlightLoaded ? "Flight map ready, from the saved map." : "Flight map ready.",
+            _ => "The flight map couldn't be made. A bug report carries why.",
+        };
+        Ui.Wrapped(flight, progress.Flight == FlightState.Failed ? Palette.Warn : Palette.TextMuted);
+        if (counts.Built + counts.Loaded > 0)
+        {
+            var parts = $"{counts.Loaded:N0} taken from the saved map, {counts.Built:N0} mapped now";
+            if (counts.Problems + counts.Failed > 0) parts += $", {counts.Problems + counts.Failed:N0} to try again next time";
+            using (Ui.F.Small.Push()) Ui.Wrapped(parts + ".", Palette.TextMuted);
+        }
+    }
+
+    /// <summary>How hard map building works, and the saved maps.</summary>
+    private void DrawBuilding(float w)
+    {
+        var s = Ui.S;
+        var nav = Config.Navigation;
+        Ui.BeginCard(width: w);
+        using (Ui.F.Strong.Push()) Ui.Text("Map building");
+        ImGui.Dummy(new Vector2(0, 2 * s));
+        const string speedHint = "How much of your PC map building may use while you play. The game always comes first.";
+        using (Ui.Setting("Map building speed", "Gentle, Normal, Fast. " + speedHint))
+        {
+            var pick = (int)nav.BuildSpeed;
+            if (Ui.Segmented("##mapspeed", Speeds, ref pick, 360 * s))
+            {
+                nav.BuildSpeed = (MapBuildSpeed)pick;
+                Config.Save();
+            }
+            ImGui.Dummy(new Vector2(0, 2 * s));
+            Ui.Wrapped(Ui.Collecting ? speedHint : SpeedWords(nav.BuildSpeed), Palette.TextMuted);
+        }
+        ImGui.Dummy(new Vector2(0, 10 * s));
+        DrawSaved();
+        Ui.EndCard();
+    }
+
+    private static string SpeedWords(MapBuildSpeed speed)
+    {
+        var plan = CpuCores.Plan(speed);
+        var logical = CpuCores.Logical;
+        var threads = plan.Workers == 1 ? "1 thread" : $"{plan.Workers} threads";
+        return speed switch
+        {
+            MapBuildSpeed.Gentle => plan.EfficiencyCoresOnly
+                ? $"{threads} at the lowest priority, kept on your processor's efficiency cores so the game has the fast ones to itself. A big zone takes a few minutes."
+                : $"{threads} of your PC's {logical} at the lowest priority. A big zone takes a few minutes.",
+            MapBuildSpeed.Fast => $"{threads} of your PC's {logical} at low priority: the quickest maps, and the busiest PC while a new zone is mapped.",
+            _ => $"{threads} of your PC's {logical} at low priority. Recommended.",
+        };
+    }
+
+    /// <summary>How much is saved, and "Clear saved maps" (asks first: every zone is then mapped again).</summary>
+    private void DrawSaved()
+    {
+        var s = Ui.S;
+        const string hint = "Maps are kept for each zone and only the parts a game patch changed are made again. Clearing them maps every zone afresh when you next enter it.";
+        using (Ui.Section("Saved maps", hint))
+        {
+            ImGui.Dummy(new Vector2(0, 4 * s));
+            if (!Ui.Collecting && (!sinceSize.IsRunning || sinceSize.ElapsedMilliseconds > 5000))
+            {
+                saved = Maps.SavedSize();
+                sinceSize.Restart();
+            }
+            var size = saved.Zones == 0 ? "No maps saved yet." : $"{saved.Zones:N0} {(saved.Zones == 1 ? "zone" : "zones")} saved, {Megabytes(saved.Bytes)}.";
+            var now = DateTime.UtcNow;
+            var clearing = !Ui.Collecting && Maps.Clearing;
+            if (now < confirmUntil && !Ui.Collecting)
+            {
+                Ui.Text("Delete every saved map?", Palette.Warn);
+                if (Ui.Button("Clear them", Ui.Kind.Danger, FontAwesomeIcon.TrashAlt, id: "##clearmapsyes"))
+                {
+                    confirmUntil = DateTime.MinValue;
+                    clearedAt = now;
+                    _ = Maps.ClearSaved();
+                    sinceSize.Reset();
+                }
+                ImGui.SameLine(0, 8 * s);
+                if (Ui.Button("Keep them", Ui.Kind.Ghost, id: "##clearmapsno")) confirmUntil = DateTime.MinValue;
+            }
+            else
+            {
+                if (Ui.Button("Clear saved maps", Ui.Kind.Secondary, FontAwesomeIcon.TrashAlt, enabled: !clearing && saved.Zones > 0, id: "##clearmaps",
+                        tooltip: saved.Zones > 0 ? null : "Nothing is saved yet.")
+                    && !Ui.Collecting)
+                    confirmUntil = now.AddSeconds(8);
+                ImGui.SameLine(0, 12 * s);
+                ImGui.SetCursorPosY(ImGui.GetCursorPosY() + (34 * s - ImGui.GetTextLineHeight()) / 2);
+                var cleared = now - clearedAt < TimeSpan.FromSeconds(6);
+                Ui.Text(clearing ? "Clearing…" : cleared ? "Cleared. This zone is being mapped again." : size, cleared ? Palette.Accent : Palette.TextMuted);
+            }
+        }
+    }
+
+    private static string Megabytes(long bytes)
+        => bytes < 1024 * 1024 ? $"{Math.Max(1, bytes / 1024):N0} KB" : $"{bytes / (1024.0 * 1024.0):0.0} MB";
+
+    private static string ZoneName(uint territory)
+    {
+        if (territory == 0) return "No zone yet";
+        var name = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.TerritoryType>().GetRowOrDefault(territory)?.PlaceName.ValueNullable?.Name.ExtractText();
+        return string.IsNullOrEmpty(name) ? $"Zone {territory}" : name;
+    }
+}
