@@ -183,6 +183,35 @@ public class NavGroundTests
         Assert.Equal(1, map.Reachable(new Vector3(10, 0, 10), limit: 1));
     }
 
+    /// <summary>A floor with a closed pocket of ground under it (the hollow inside a rock): the pocket's own floor lies nearer some places.</summary>
+    private static ZoneScene Pocket() => new ZoneScene.Builder().Floor(0, 0, 30, 30, 0).Floor(13, 13, 17, 17, -2.5f).Build();
+
+    [Fact]
+    public void AGoalWhoseNearestFloorIsAClosedPocketIsReachedOnTheGroundJoinedToTheStart()
+    {
+        using var map = BuildAll(Pocket());
+        var goal = new Vector3(15, -2, 15);
+        // Its nearest floor is the pocket's; nothing joins that to the start.
+        Assert.True(map.Nearest(goal, 3, 5)!.Value.Y < -2f);
+
+        var path = map.FindPath(new Vector3(5, 0, 5), goal);
+
+        Assert.Equal(PathEnd.Complete, path.End);
+        Near(0f, path.Corners[^1].Y, 0.3f, "the end's height (the floor joined to the start)");
+        Assert.True(Vector2.Distance(new Vector2(path.Corners[^1].X, path.Corners[^1].Z), new Vector2(15, 15)) < 0.5f, $"ends at {path.Corners[^1]}");
+    }
+
+    [Fact]
+    public void TheNearestPointJoinedToTheCharacterLeavesOutClosedPockets()
+    {
+        using var map = BuildAll(Pocket());
+        var joined = map.NearestJoined(new Vector3(15, -2, 15), 3, 5, from: new Vector3(5, 0, 5));
+        Assert.NotNull(joined);
+        Near(0f, joined!.Value.Y, 0.3f, "the joined floor's height");
+        // Standing in the pocket, the pocket is the ground joined to the character.
+        Assert.True(map.NearestJoined(new Vector3(15, -2, 15), 3, 5, from: new Vector3(14, -2.5f, 14))!.Value.Y < -2f);
+    }
+
     [Fact]
     public void AStartOrGoalWithNoGroundNearIsSaidSo()
     {

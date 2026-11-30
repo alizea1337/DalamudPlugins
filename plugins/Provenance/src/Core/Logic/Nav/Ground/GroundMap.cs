@@ -273,6 +273,21 @@ public sealed class GroundMap : IDisposable
         var status = s.Query.FindPath(startRef, goalRef, Rc(start), Rc(goal), filter, s.Path, out var count, MaxPathPolygons);
         if (status.Failed() || count == 0) return new GroundPath(PathEnd.Unreachable);
         var reached = s.Path[count - 1] == goalRef;
+        // The goal's nearest floor may be a closed pocket (the hollow inside a rock): then the goal is the nearest floor
+        // joined to the start instead, when there is one within reach of it and at most <see cref="JoinedRise"/> above or below it.
+        if (!reached && LocateJoined(s, to, reachXz, reachY, startRef, out var joinedRef, out var joined) && joinedRef != goalRef
+            && MathF.Abs(joined.Y - to.Y) <= JoinedRise)
+        {
+            var again = s.Query.FindPath(startRef, joinedRef, Rc(start), Rc(joined), filter, s.Path, out var joinedCount, MaxPathPolygons);
+            if (again.Succeeded() && joinedCount > 0 && s.Path[joinedCount - 1] == joinedRef)
+            {
+                goalRef = joinedRef;
+                goal = joined;
+                count = joinedCount;
+                reached = true;
+            }
+            else s.Query.FindPath(startRef, goalRef, Rc(start), Rc(goal), filter, s.Path, out count, MaxPathPolygons);
+        }
         var end = goal;
         if (!reached && s.Query.ClosestPointOnPoly(s.Path[count - 1], Rc(goal), out var closest, out _).Succeeded()) end = V(closest);
 
@@ -394,6 +409,95 @@ public sealed class GroundMap : IDisposable
             at = p;
         }
         return reference != 0;
+    }
+
+    /// <summary>A closed patch of ground smaller than this (polygons) is a pocket when the character isn't on it.</summary>
+    private const int PocketLimit = 256;
+
+    /// <summary>A goal on a pocket is taken to the floor joined to the start only this far above or below it (a floor the player stands on).</summary>
+    private const float JoinedRise = 2.5f;
+
+    /// <summary>
+    /// The walkable point nearest <paramref name="point"/> within the box, of ground joined to where the character
+    /// stands at <paramref name="from"/>: a closed pocket of ground (the hollow inside a rock, which the map keeps as
+    /// floor of its own) is passed over unless the character stands on it. Null when there is none; where
+    /// <paramref name="from"/> is off the map, the plain nearest point.
+    /// </summary>
+    public Vector3? NearestJoined(Vector3 point, float halfXz, float halfY, Vector3 from, bool walkOnly = false)
+        => Read((point, halfXz, halfY, from, walkOnly), static (map, s, q) =>
+        {
+            if (!map.Locate(s, q.from, 1f, map.Settings.AgentHeight, out var startRef, out _))
+                return map.Locate(s, q.point, q.halfXz, q.halfY, out _, out var plain, q.walkOnly) ? plain : (Vector3?)null;
+            return map.LocateJoined(s, q.point, q.halfXz, q.halfY, startRef, out _, out var at, q.walkOnly) ? at : (Vector3?)null;
+        });
+
+    /// <summary>
+    /// <see cref="Locate"/>, nearest first, leaving out polygons on a closed pocket (fewer than <see cref="PocketLimit"/>
+    /// polygons all told) that <paramref name="startRef"/> isn't on.
+    /// </summary>
+    private bool LocateJoined(Searcher s, Vector3 point, float halfXz, float halfY, long startRef, out long reference, out Vector3 at, bool walkOnly = false)
+    {
+        var centre = Rc(point);
+        var found = Collect(s, centre, new RcVec3f(halfXz, halfY, halfXz), walkOnly ? walkFilter : filter);
+        var ranked = new List<(float D, long Ref, Vector3 At)>();
+        for (var i = 0; i < found; i++)
+            if (Measure(s, s.Box[i], point, centre, halfXz, halfY) is { } m) ranked.Add((m.D, s.Box[i], m.At));
+        ranked.Sort((a, b) => a.D.CompareTo(b.D));
+        HashSet<long>? pockets = null;
+        foreach (var (_, poly, near) in ranked)
+        {
+            if (pockets != null && pockets.Contains(poly)) continue;
+            if (poly != startRef)
+            {
+                var island = Closed(poly, PocketLimit);
+                if (island != null && !island.Contains(startRef))
+                {
+                    (pockets ??= new HashSet<long>()).UnionWith(island);
+                    continue;
+                }
+            }
+            reference = poly;
+            at = near;
+            return true;
+        }
+        reference = 0;
+        at = default;
+        return false;
+    }
+
+    /// <summary>Every polygon joined to <paramref name="start"/> when there are fewer than <paramref name="limit"/>; null when there are more.</summary>
+    private HashSet<long>? Closed(long start, int limit)
+    {
+        var seen = new HashSet<long> { start };
+        var queue = new Queue<long>();
+        queue.Enqueue(start);
+        while (queue.Count > 0)
+        {
+            mesh.GetTileAndPolyByRefUnsafe(queue.Dequeue(), out var tile, out var poly);
+            for (var k = poly.firstLink; k != DtDetour.DT_NULL_LINK; k = tile.links[k].next)
+            {
+                var next = tile.links[k].refs;
+                if (next == 0 || seen.Contains(next)) continue;
+                mesh.GetTileAndPolyByRefUnsafe(next, out var nextTile, out var nextPoly);
+                if (!filter.PassFilter(next, nextTile, nextPoly)) continue;
+                if (seen.Count >= limit) return null;
+                seen.Add(next);
+                queue.Enqueue(next);
+            }
+        }
+        return seen;
+    }
+
+    /// <summary><see cref="Locate"/>'s measure of one polygon: null when its nearest point lies outside the box.</summary>
+    private (float D, Vector3 At)? Measure(Searcher s, long poly, Vector3 point, RcVec3f centre, float halfXz, float halfY)
+    {
+        const float slack = 1e-3f;
+        s.Query.ClosestPointOnPoly(poly, centre, out var near, out var over);
+        var p = V(near);
+        if (MathF.Abs(p.X - point.X) > halfXz + slack || MathF.Abs(p.Z - point.Z) > halfXz + slack || MathF.Abs(p.Y - point.Y) > halfY + slack) return null;
+        if (!over) return (Vector3.DistanceSquared(p, point), p);
+        var off = MathF.Abs(p.Y - point.Y) - Settings.AgentClimb;
+        return (off > 0 ? off * off : 0, p);
     }
 
     /// <summary>

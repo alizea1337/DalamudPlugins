@@ -312,6 +312,22 @@ public sealed class NavMaps : INavMaps, IDisposable
         return new(NavStatus.Ready, s!.Ground.Nearest(point, halfXz, halfY, walkOnly));
     }
 
+    /// <summary>
+    /// The walkable point nearest <paramref name="point"/> within the box, of ground joined to where the character stands
+    /// at <paramref name="from"/> (a closed pocket, such as the hollow inside a rock, is passed over).
+    /// </summary>
+    public NavAnswer<Vector3?> NearestJoined(Vector3 point, float halfXz, float halfY, Vector3 from)
+    {
+        if (Unanswerable(out var s) is { } why) return new(why, null);
+        var here = Built(s!, Area.Round(point, halfXz));
+        if (!Built(s!, Area.Round(from, 1)) || !here) return new(NavStatus.NotReady, null);
+        return new(NavStatus.Ready, s!.Ground.NearestJoined(point, halfXz, halfY, from));
+    }
+
+    /// <summary>Whether the ground round a point is built (those tiles go first when not).</summary>
+    public bool BuiltAround(Vector3 point, float half)
+        => Unanswerable(out var s) == null && Built(s!, Area.Round(point, half));
+
     public NavAnswer<float?> HeightAt(float x, float z, float nearY, float within = 4f, bool walkOnly = false)
     {
         if (Unanswerable(out var s) is { } why) return new(why, null);
