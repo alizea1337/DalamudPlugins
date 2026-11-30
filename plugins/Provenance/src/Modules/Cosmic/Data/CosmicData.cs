@@ -436,6 +436,7 @@ internal sealed class CosmicData
     private void IndexShop()
     {
         var items = Services.Data.GetExcelSheet<Item>();
+        var materia = MateriaItems.ByItem;
         var stock = new List<CosmicShopItem>();
         var shops = CosmocreditShops.Select(id => (Shop: id, Currency: Planets.Cosmocredit, Planet: (Planet?)null))
             .Concat(DroneShops.Select(d => (d.Shop, d.Planet.Dronebit(), (Planet?)d.Planet)));
@@ -454,7 +455,7 @@ internal sealed class CosmicData
                 if (received == 0) continue;
                 var at = index++;
                 if (price == 0 || items.GetRowOrDefault(received) is not { } item) continue;
-                var (param, grade) = MateriaItems.Find(item.RowId);
+                var (param, grade) = materia.GetValueOrDefault(item.RowId, (0u, -1));
                 stock.Add(new CosmicShopItem(shopId, at, item.RowId, item.Name.ExtractText(), Math.Max(1, (int)count), (int)price, item.Icon, param, grade, currency, planet));
             }
         }

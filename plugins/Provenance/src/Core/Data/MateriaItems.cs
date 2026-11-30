@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Lumina.Excel.Exceptions;
 using Lumina.Excel.Sheets;
 
 namespace Provenance.Core.Data;
@@ -7,10 +8,24 @@ namespace Provenance.Core.Data;
 /// <summary>Looks up a materia by its inventory item ID across all grades in the game sheet.</summary>
 internal static class MateriaItems
 {
-    private static readonly Lazy<Dictionary<uint, (uint Param, int Grade)>> ByItem = new(Load);
+    private static readonly Lazy<Dictionary<uint, (uint Param, int Grade)>> Items = new(Load);
+    private static readonly Lazy<IReadOnlyDictionary<uint, (uint Param, int Grade)>> RewardItems = new(ForRewards);
 
-    /// <summary>The BaseParam and zero-based grade, or (0, -1) for an item outside the materia sheet.</summary>
-    public static (uint Param, int Grade) Find(uint itemId) => ByItem.Value.GetValueOrDefault(itemId, (0u, -1));
+    /// <summary>The full index for catalogues that require a compatible materia sheet.</summary>
+    public static IReadOnlyDictionary<uint, (uint Param, int Grade)> ByItem => Items.Value;
+
+    /// <summary>The stat used to choose a quest reward, or zero when the materia data is unavailable.</summary>
+    public static uint StatForReward(uint itemId) => RewardItems.Value.GetValueOrDefault(itemId).Param;
+
+    private static IReadOnlyDictionary<uint, (uint Param, int Grade)> ForRewards()
+    {
+        try { return ByItem; }
+        catch (Exception e) when (e is SheetNotFoundException or MismatchedColumnHashException or UnsupportedLanguageException or NotSupportedException)
+        {
+            Services.Log.Warning(e, "Couldn't read the Materia sheet. Quest rewards will use gil and vendor prices.");
+            return new Dictionary<uint, (uint, int)>();
+        }
+    }
 
     private static Dictionary<uint, (uint Param, int Grade)> Load()
     {

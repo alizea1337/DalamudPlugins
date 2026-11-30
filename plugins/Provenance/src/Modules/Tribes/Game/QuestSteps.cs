@@ -1008,8 +1008,7 @@ internal static unsafe class QuestSteps
             var amount = AtkNumber(a, 93 + i) ?? 1;
             var name = AtkText(a, 98 + i) is { Length: > 0 } shown ? shown : ItemName(id);
             var price = id == RewardChoice.GilItem ? 0 : items.GetRowOrDefault(id)?.PriceLow ?? 0;
-            var materia = MateriaItems.Find(id);
-            list.Add(new RewardOption(i, id, hq, icon, amount, name, price, materia.Param));
+            list.Add(new RewardOption(i, id, hq, icon, amount, name, price, MateriaItems.StatForReward(id)));
         }
         return list;
     }
