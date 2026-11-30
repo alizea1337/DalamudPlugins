@@ -10,6 +10,7 @@ internal interface IRecipeProduction
     void Tick();
     void RequestStop();
     void Cancel();
+    bool OwnsSynthesis(uint itemId);
     bool Finished { get; }
     string Status { get; }
     string? Failure { get; }

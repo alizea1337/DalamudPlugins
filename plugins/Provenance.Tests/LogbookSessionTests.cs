@@ -39,6 +39,127 @@ public class LogbookSessionTests
     private static LogSession Make(Worker worker, params LogEntry[] entries) =>
         new(worker, entries, 5000);
 
+    private sealed class SaleVisit : ILogSaleVisit
+    {
+        public bool Available = true;
+        public bool Finished { get; set; }
+        public int Visits, Ticks, Cancels;
+        public string? Failure { get; set; }
+        public string Status => "Selling Logbook items";
+        public bool TryBegin()
+        {
+            if (!Available) return false;
+            Visits++;
+            Available = false;
+            return true;
+        }
+        public void Tick() => Ticks++;
+        public void Cancel() => Cancels++;
+    }
+
+    [Theory]
+    [InlineData(true, 10, 0)]
+    [InlineData(false, 9, 0)]
+    [InlineData(true, 9, 1)]
+    public void Vendor_visit_starts_only_below_ten_slots_when_enabled(bool enabled, int freeSlots, int visits)
+    {
+        var seller = new SaleVisit();
+        var worker = new Worker();
+        var run = new LogSession(worker, [Near], 5000, sales: seller);
+        run.Tick(Now, 134, sellOutputs: enabled, freeSlots: freeSlots);
+        Assert.Equal(visits, seller.Visits);
+        Assert.Empty(worker.Starts);
+    }
+
+    [Fact]
+    public void Finishes_the_current_entry_then_makes_room_and_resumes_with_the_next_entry()
+    {
+        var seller = new SaleVisit();
+        var worker = new Worker();
+        var run = new LogSession(worker, [Near, Far], 5000, sales: seller);
+        Frames(run, Now);
+        run.Tick(Now, 134, securityStop: "Bag reserve", sellOutputs: true, freeSlots: 2);
+        Assert.True(worker.Stopping);
+        Assert.Equal(0, seller.Visits);
+        worker.Credit[Near.Id] = worker.Finished = true;
+        run.Tick(Now, 134, securityStop: "Bag reserve", sellOutputs: true, freeSlots: 2);
+        run.Tick(Now, 134, securityStop: "Bag reserve", sellOutputs: true, freeSlots: 2);
+        Assert.Equal(1, run.Added);
+        Assert.Equal(1, seller.Visits);
+        Assert.Single(worker.Starts);
+        seller.Finished = true;
+        run.Tick(Now, 134, sellOutputs: true, freeSlots: 12);
+        Frames(run, Now.AddSeconds(1));
+        Assert.Equal(Far.Id, worker.Starts[1].Id);
+    }
+
+    [Fact]
+    public void Low_bags_with_nothing_eligible_respect_the_security_reserve()
+    {
+        var seller = new SaleVisit { Available = false };
+        var worker = new Worker();
+        var run = new LogSession(worker, [Near], 5000, sales: seller);
+        run.Tick(Now, 134, securityStop: "Bag reserve", sellOutputs: true, freeSlots: 2);
+        Assert.False(run.Active);
+        Assert.Equal("Bag reserve", run.Status);
+        Assert.Empty(worker.Starts);
+    }
+
+    [Fact]
+    public void The_final_entry_can_trigger_a_sale_before_the_expedition_finishes()
+    {
+        var seller = new SaleVisit { Available = false };
+        var worker = new Worker();
+        var run = new LogSession(worker, [Near], 5000, sales: seller);
+        run.Tick(Now, 134, sellOutputs: true, freeSlots: 9);
+        run.Tick(Now, 134, sellOutputs: true, freeSlots: 9);
+        Assert.Single(worker.Starts);
+
+        worker.Credit[Near.Id] = worker.Finished = seller.Available = true;
+        run.Tick(Now, 134, sellOutputs: true, freeSlots: 8);
+        run.Tick(Now, 134, sellOutputs: true, freeSlots: 8);
+        Assert.Equal(1, seller.Visits);
+        Assert.True(run.Active);
+        seller.Finished = true;
+        run.Tick(Now, 134, sellOutputs: true, freeSlots: 12);
+        Frames(run, Now);
+        Assert.False(run.Active);
+        Assert.Equal(1, run.Added);
+    }
+
+    [Fact]
+    public void A_merchant_failure_waits_for_the_player_before_trying_more_work()
+    {
+        var seller = new SaleVisit { Failure = "The merchant did not confirm the sale." };
+        var worker = new Worker();
+        var run = new LogSession(worker, [Near], 5000, sales: seller);
+        run.Tick(Now, 134, sellOutputs: true, freeSlots: 9);
+        Frames(run, Now.AddSeconds(1));
+        Assert.True(run.Paused);
+        Assert.Equal(seller.Failure, run.Status);
+        Assert.Equal(1, seller.Visits);
+        Assert.Equal(1, seller.Cancels);
+        Assert.Empty(worker.Starts);
+    }
+
+    [Theory]
+    [InlineData("pause")]
+    [InlineData("stop")]
+    [InlineData("time limit")]
+    [InlineData("disabled")]
+    public void An_interrupted_vendor_visit_issues_no_more_sales(string interrupt)
+    {
+        var seller = new SaleVisit();
+        var run = new LogSession(new Worker(), [Near], 5000, sales: seller);
+        run.Tick(Now, 134, sellOutputs: true, freeSlots: 9);
+        var before = seller.Ticks;
+        if (interrupt == "pause") run.Pause(Now);
+        if (interrupt == "stop") run.Stop("Stopped", false, false, Now);
+        run.Tick(Now, 134, runUntil: interrupt == "time limit" ? Now : null, sellOutputs: interrupt != "disabled", freeSlots: 9);
+        Assert.Equal(1, seller.Cancels);
+        Assert.Equal(before, seller.Ticks);
+    }
+
     // Several game frames can share a timestamp. Advancing them must never start the same entry twice.
     private static void Frames(LogSession run, DateTimeOffset time, DateTimeOffset? runUntil = null)
     {

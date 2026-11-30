@@ -25,6 +25,7 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline
     private ulong surveyCharacter;
     private uint surveyZone;
     private LogEntry? current;
+    private uint nodeItem;
     private GatheringSite site;
     private int startingCount;
     private bool visitedNode, stopping;
@@ -41,6 +42,12 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline
     public string? Failure => Finished || NeedsReview ? pendingFailure : null;
     public bool NeedsReview { get; private set; }
     public bool WindowClosed { get; private set; }
+    public bool OwnsOutput(LogOutputAction action, uint itemId)
+    {
+        if (action != LogOutputAction.Gather || current == null) return false;
+        var selected = gatherer.SelectedVisitItem;
+        return selected != 0 && (itemId == selected || (selected == nodeItem && itemId == current.ItemId));
+    }
 
     public bool? Recorded(LogEntry entry)
         => LogbookCharacter.Ready && entry.Id is > 0 and < 10_000 && QuestManager.Addresses.Instance.Value != 0
@@ -82,6 +89,7 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline
         }
         current = entry;
         var discovery = catalog.Part<GatheringBook>()[entry.Id];
+        nodeItem = discovery.NodeItemId;
         startingCount = GameState.GatheredInBags(entry.ItemId);
         nextCheck = default;
         var target = new GatherTarget(discovery.NodeItemId, site.Timed ? Supply.GatherTimed : Supply.Gather, 1, 1);

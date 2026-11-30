@@ -1,0 +1,49 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Provenance.Core.Logic.Catalog;
+using Provenance.Core.Logic.Orders;
+using Provenance.Core.Logic.Planning;
+
+namespace Provenance.Modules.Logbook.Logic;
+
+/// <summary>Reuse an allocation only after checking the actual bags, order, notebook and recipe choices.</summary>
+internal sealed class LogMaterialCache
+{
+    private CraftMaterialBudget? last;
+    private int revision = -1;
+    private bool countFinished;
+    private Dictionary<uint, int> previousBags = new(), previousHq = new();
+    private (uint Item, int Count, uint Recipe, bool Hq)[] previousOrder = [];
+
+    public CraftMaterialBudget? Refresh(IGameCatalog catalog, LogRecipeNeeds book, Order order, Dictionary<uint, int> bags,
+        Dictionary<uint, int> hq, PlannerOptions options, Func<uint, RecipeInfo?>? exactRecipe = null)
+    {
+        if (!book.Ready) return null;
+        if (last != null && revision == book.Revision && countFinished == options.CountOwnedTargets &&
+            SameOrder(order) && SameCounts(previousBags, bags) && SameCounts(previousHq, hq) && last.ChoicesMatch(catalog, options))
+            return last;
+        last = CraftMaterialBudget.Build(catalog, book, order, bags, hq, options, exactRecipe);
+        if (last == null) return null;
+        revision = book.Revision;
+        countFinished = options.CountOwnedTargets;
+        previousBags = new(bags);
+        previousHq = new(hq);
+        previousOrder = order.Lines.Select(l => (l.ItemId, l.Quantity, l.RecipeId, l.Hq)).ToArray();
+        return last;
+    }
+
+    private bool SameOrder(Order order)
+    {
+        if (order.Lines.Count != previousOrder.Length) return false;
+        for (int i = 0; i < order.Lines.Count; i++)
+        {
+            var line = order.Lines[i];
+            if (previousOrder[i] != (line.ItemId, line.Quantity, line.RecipeId, line.Hq)) return false;
+        }
+        return true;
+    }
+
+    private static bool SameCounts(Dictionary<uint, int> previous, Dictionary<uint, int> current) =>
+        previous.Count == current.Count && previous.All(p => current.TryGetValue(p.Key, out var value) && value == p.Value);
+}

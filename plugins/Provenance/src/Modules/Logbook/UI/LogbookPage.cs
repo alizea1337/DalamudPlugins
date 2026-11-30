@@ -30,7 +30,6 @@ internal sealed class LogbookPage(CoreContext core, LogbookModule module) : Page
 
     public override string Title => "Logbook";
     public override FontAwesomeIcon Icon => FontAwesomeIcon.BookOpen;
-    public override bool InSearch => false;
     public override (Vector4 Color, bool Pulse)? Live => Run.Active ? (Run.Paused ? Palette.Warn : Palette.Accent, Run.Working) : null;
     public override (string Text, Vector4 Color)? Status => Run.Active
         ? (Run.Paused ? "Paused" : Run.Pausing ? "Pausing" : "Running", Run.Paused ? Palette.Warn : Palette.Accent) : null;
@@ -64,6 +63,7 @@ internal sealed class LogbookPage(CoreContext core, LogbookModule module) : Page
 
     public override void Draw()
     {
+        if (Ui.Collecting) { DrawSaleSetting(); return; }
         var width = MathF.Min(ImGui.GetContentRegionAvail().X, 760 * Ui.S);
         Ui.Heading(Title);
         if (Ui.Segmented("Logbook logs", Tabs, ref tab)) ResetList();
@@ -101,8 +101,20 @@ internal sealed class LogbookPage(CoreContext core, LogbookModule module) : Page
             }
             if (snapshot.Completed == snapshot.Total) Ui.Wrapped("Every entry in this log is complete.");
         }
+        DrawSaleSetting();
         Ui.EndCard();
         if (snapshot is { Missing.Count: > 0 }) DrawMissing(snapshot, width);
+    }
+
+    private void DrawSaleSetting()
+    {
+        var sell = Config.LogbookSellWhenLow;
+        if (Ui.Checkbox("Sell spare Logbook items", ref sell,
+                "With fewer than 10 bag slots free, sell items from this run to a vendor. Keep materials for future crafts."))
+        {
+            Config.LogbookSellWhenLow = sell;
+            Config.Save();
+        }
     }
 
     private void ResetList()

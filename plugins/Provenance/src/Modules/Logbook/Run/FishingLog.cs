@@ -48,6 +48,12 @@ internal sealed class FishingLog(CoreContext core) : ILogDiscipline
     public string Status => failure ?? exchange?.Status ?? (stopping ? "Putting the fishing gear away" : fisher?.Status) ?? "";
 
     public bool? Recorded(LogEntry entry) => RecordedFish(entry.Id);
+    public bool OwnsOutput(LogOutputAction action, uint itemId) => target != null && action switch
+    {
+        LogOutputAction.Rod => fisher?.OwnsCatch(FishingGear.Rod) == true,
+        LogOutputAction.Spear => fisher?.OwnsCatch(FishingGear.Spear) == true,
+        _ => false,
+    };
 
     internal static unsafe bool? RecordedFish(uint guideId)
     {

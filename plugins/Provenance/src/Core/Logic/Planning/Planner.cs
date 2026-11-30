@@ -301,7 +301,7 @@ public static class Planner
                 line.ManualReason = why;
                 return line;
             }
-            var (recipe, blocked) = required != null ? (required, (string?)null) : PickRecipe(itemId, recipeId);
+            var (recipe, blocked) = required != null ? (required, (string?)null) : PickRecipe(catalog, options, itemId, recipeId);
             if (recipe != null)
             {
                 line.Supply = Supply.Craft;
@@ -381,28 +381,6 @@ public static class Planner
         bool CantBuyBait(PlanLine line)
             => line.Supply == Supply.Manual || line.Supply == Supply.Craft && !VendorOk(catalog.Sources(line.ItemId));
 
-        (RecipeInfo? Recipe, string? Blocked) PickRecipe(uint itemId, uint recipeId)
-        {
-            var all = catalog.RecipesFor(itemId);
-            if (all.Count == 0) return (null, null);
-            var usable = options.RecipeBlocker == null ? all : all.Where(r => options.RecipeBlocker(r) == null).ToList();
-            if (usable.Count == 0)
-            {
-                var easiest = all.OrderBy(r => r.Level).ThenBy(r => r.RecipeId).First();
-                return (null, options.RecipeBlocker!(easiest));
-            }
-            if (recipeId != 0)
-            {
-                var exact = usable.FirstOrDefault(r => r.RecipeId == recipeId);
-                if (exact != null) return (exact, null);
-            }
-            // Prefer recipes that need no book the character still has to learn.
-            var ready = options.MissingBook == null ? usable : usable.Where(r => options.MissingBook(r) == 0).ToList();
-            var pool = ready.Count > 0 ? ready : usable;
-            if (pool.Count == 1) return (pool[0], null);
-            return (options.ChooseRecipe?.Invoke(pool) ?? pool.OrderBy(r => r.Level).ThenBy(r => r.RecipeId).First(), null);
-        }
-
         void NeedToLearn(uint book, uint forItem)
         {
             if (!learn.TryGetValue(book, out var users)) learn[book] = users = new List<uint>();
@@ -478,6 +456,28 @@ public static class Planner
             { Supply: Supply.Craft } => VendorSells(catalog.Sources(bait), vendorMaxPrice),
             _ => false,
         };
+
+    internal static (RecipeInfo? Recipe, string? Blocked) PickRecipe(IGameCatalog catalog, PlannerOptions options, uint itemId, uint recipeId = 0)
+    {
+        var all = catalog.RecipesFor(itemId);
+        if (all.Count == 0) return (null, null);
+        var usable = options.RecipeBlocker == null ? all : all.Where(r => options.RecipeBlocker(r) == null).ToList();
+        if (usable.Count == 0)
+        {
+            var easiest = all.OrderBy(r => r.Level).ThenBy(r => r.RecipeId).First();
+            return (null, options.RecipeBlocker!(easiest));
+        }
+        if (recipeId != 0)
+        {
+            var exact = usable.FirstOrDefault(r => r.RecipeId == recipeId);
+            if (exact != null) return (exact, null);
+        }
+        // Prefer recipes that need no book the character still has to learn.
+        var ready = options.MissingBook == null ? usable : usable.Where(r => options.MissingBook(r) == 0).ToList();
+        var pool = ready.Count > 0 ? ready : usable;
+        if (pool.Count == 1) return (pool[0], null);
+        return (options.ChooseRecipe?.Invoke(pool) ?? pool.OrderBy(r => r.Level).ThenBy(r => r.RecipeId).First(), null);
+    }
 
     private enum VisitState { Open, Done }
 }

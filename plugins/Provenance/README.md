@@ -113,7 +113,9 @@ supplies, safety and the interface with the real settings; *Take the tour again*
   the Fish Guide. Choose a tab and select *Start missing entries*. Provenance works from your character's
   in-game records. It makes each missing recipe on its own class, gathers nearby discoveries, and uses the
   target fish's bait, time and weather. It can wait for the next known window within your Security run time
-  limit. *Start a Fish Guide voyage* chooses a sailing where you can catch a missing fish.
+  limit. With fewer than 10 bag slots free, it can sell spare items from the current run to an NPC vendor.
+  *Sell spare Logbook items* is on by default across all three tabs. *Start a Fish Guide voyage* chooses a
+  sailing where you can catch a missing fish.
 - **Ocean Fishing** registers with Dryskthota for the Indigo or Ruby route, fishes all three grounds and changes
   tackle during spectral currents. It aims for voyage points by default. Switch on *Focus on voyage missions*
   to favour unfinished objectives. The page shows the sailing schedule, rewards and voyage achievements.

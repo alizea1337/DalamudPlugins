@@ -4,11 +4,24 @@ using System.Diagnostics;
 
 namespace Provenance.Modules.Logbook.Logic;
 
+/// <summary>One visit to sell this run's spare output, between log entries.</summary>
+internal interface ILogSaleVisit
+{
+    bool TryBegin();
+    void Tick();
+    void Cancel();
+    bool Finished { get; }
+    string? Failure { get; }
+    string Status { get; }
+}
+
 /// <summary>Finds reachable missing records, lends the character to one worker, then checks the game's record again.</summary>
 internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entries, int startingGil,
-    bool rankAfterTravel = false, Func<string?>? beforeEntry = null)
+    bool rankAfterTravel = false, Func<string?>? beforeEntry = null, ILogSaleVisit? sales = null)
 {
-    private enum Phase { Survey, Choose, Work, Confirm, Wait, Paused, Ended }
+    private enum Phase { Survey, Choose, Work, Confirm, Wait, Selling, Paused, Ended }
+
+    internal const int SellBelowFreeSlots = 10;
 
     private readonly PriorityQueue<LogEntry, (bool OpensLater, double Cost, int Level, uint Job, uint Id)> ready = new();
     private readonly Dictionary<LogEntry, string> failed = [];
@@ -17,7 +30,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     private int index, unread;
     private bool consumed, workerStopping, stopProblem;
     private string? firstBlock, otherExpedition, requestedPause, requestedStop;
-    private DateTimeOffset deadline, checkWindowsAt, nextDeparture;
+    private DateTimeOffset deadline, checkWindowsAt, nextDeparture, checkSalesAt;
     private DateTimeOffset? firstOpening;
     private LogEntry? windowEntry;
 
@@ -33,12 +46,13 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     public static string? InventoryBlocker(int freeSlots, int reserve) => freeSlots <= reserve
         ? $"Your inventory has {reserve} or fewer free slots." : null;
 
-    public void Tick(DateTimeOffset now, uint territory, DateTimeOffset? runUntil = null, string? securityStop = null)
+    public void Tick(DateTimeOffset now, uint territory, DateTimeOffset? runUntil = null, string? securityStop = null,
+        bool sellOutputs = false, int freeSlots = int.MaxValue)
     {
         if (Active && !Paused && requestedStop == null)
         {
-            if (securityStop != null) Stop(securityStop, true, false, now);
-            else if (now >= runUntil) Stop("The expedition reached the run time limit in Security.", true, false, now);
+            if (now >= runUntil) Stop("The expedition reached the run time limit in Security.", true, false, now);
+            else CheckInventory(now, securityStop, sellOutputs, freeSlots);
         }
         switch (phase)
         {
@@ -65,7 +79,40 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
             case Phase.Wait:
                 if (now >= checkWindowsAt || now >= nextDeparture || NextWindow >= runUntil || territory != surveyTerritory) NewSurvey();
                 break;
+            case Phase.Selling:
+                sales!.Tick();
+                Status = sales.Status;
+                if (sales.Failure is { } why) { sales.Cancel(); Hold(why); }
+                else if (sales.Finished) NewSurvey();
+                break;
         }
+    }
+
+    private void CheckInventory(DateTimeOffset now, string? securityStop, bool sellOutputs, int freeSlots)
+    {
+        if (phase == Phase.Selling)
+        {
+            if (sellOutputs) return; // Finish the visit even if the first sale puts the bags above the threshold.
+            sales!.Cancel();
+            if (sales.Failure is { } why) { Hold(why); return; }
+            NewSurvey();
+        }
+
+        if (sellOutputs && sales != null && freeSlots < SellBelowFreeSlots && !Pausing)
+        {
+            if (phase == Phase.Work)
+            {
+                if (securityStop != null) RequestWorkerStop(now);
+                return;
+            }
+            if (phase == Phase.Confirm) return;
+            if (securityStop != null || now >= checkSalesAt)
+            {
+                checkSalesAt = now.AddSeconds(1);
+                if (sales.TryBegin()) { phase = Phase.Selling; return; }
+            }
+        }
+        if (securityStop != null) Stop(securityStop, true, false, now);
     }
 
     private void NewSurvey()
@@ -217,6 +264,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     private void AfterEntry()
     {
         Current = null;
+        checkSalesAt = default;
         if (rankAfterTravel) NewSurvey();
         else { phase = Phase.Choose; Status = "Checking the next entry"; }
     }
@@ -232,6 +280,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     public void Pause(DateTimeOffset now)
     {
         if (!Active || Paused || Pausing) return;
+        if (phase == Phase.Selling) { sales!.Cancel(); Hold(sales.Failure ?? "Paused"); return; }
         if (phase != Phase.Work) { Hold("Paused"); return; }
         requestedPause = "Pausing after the current action";
         RequestWorkerStop(now);
@@ -241,6 +290,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     {
         if (!Paused) return;
         failed.Clear();
+        checkSalesAt = default;
         NewSurvey();
     }
 
@@ -256,6 +306,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
             return;
         }
         if (phase == Phase.Work) worker.Cancel();
+        if (phase == Phase.Selling) sales!.Cancel();
         End(reason, problem);
     }
 

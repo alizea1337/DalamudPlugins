@@ -137,6 +137,8 @@ internal sealed unsafe class Gatherer
     public bool ProtectManualNodes { get; init; }
     public bool NeedsReview { get; private set; }
     public bool OwnsNode => interaction.Confirmed;
+    private (uint Item, DateTime Until) visitClick;
+    public uint SelectedVisitItem => OwnsNode && DateTime.UtcNow <= visitClick.Until ? visitClick.Item : 0;
     public bool OpeningNode => interaction.PendingUntil > DateTimeOffset.UtcNow || (OwnsNode && !OnNode && NodeWindowOpen);
     private GatheringInteraction interaction = new();
     /// <summary>Items the gatherer can't get anywhere (no known nodes, level, folklore, zone).</summary>
@@ -186,6 +188,7 @@ internal sealed unsafe class Gatherer
         Func<IReadOnlySet<uint>>? reduceNow = null, IReadOnlyDictionary<uint, GatherArea>? gatherAreas = null, GatherVisit? visit = null)
     {
         this.visit = visit;
+        visitClick = default;
         targets = gatherTargets.Where(t => t.Supply != Supply.Fish).ToList();
         left = leftOf;
         neededCollectables = collectablesNeeded;
@@ -858,6 +861,7 @@ internal sealed unsafe class Gatherer
 
     private void OnVisitStart()
     {
+        visitClick = default;
         EndGpWait();
         if (node != null) giveUps.Remove(node.BaseId); // it opened: the give-ups weren't in a row
         areaRounds = 0;
@@ -928,7 +932,13 @@ internal sealed unsafe class Gatherer
             return;
         }
         Status = $"Gathering {Catalog.ItemName(slot.ItemId)}";
-        if (visit != null || !useSkills || slot.Collectable) { window.Gather(slot.Index); Wait(0.5); return; }
+        if (visit != null || !useSkills || slot.Collectable)
+        {
+            if (visit != null) visitClick = (slot.ItemId, DateTime.UtcNow.AddSeconds(3));
+            window.Gather(slot.Index);
+            Wait(0.5);
+            return;
+        }
 
         // Wise to the World after Solid Reason's proc: integrity back for free; plan again.
         if (window.Integrity < window.MaxIntegrity && GatherActions.HasStatus(GatherActions.EurekaMoment)

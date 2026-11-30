@@ -67,6 +67,8 @@ internal sealed class CraftingLog(CoreContext core) : ILogDiscipline
     }
 
     public void Tick() => core.RecipeProduction.Tick();
+    public bool OwnsOutput(LogOutputAction action, uint itemId)
+        => action == LogOutputAction.Craft && core.RecipeProduction.OwnsSynthesis(itemId);
     public string Status => failure ?? core.RecipeProduction.Status;
     public bool Finished => failure != null || core.RecipeProduction.Finished;
     public string? Failure => failure ?? core.RecipeProduction.Failure;

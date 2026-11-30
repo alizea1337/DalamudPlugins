@@ -24,9 +24,12 @@ internal sealed class VendorIndex
 {
     private const string Resource = "Provenance.Resources.vendors.json";
     private readonly Dictionary<uint, List<VendorOffer>> offers = new();
+    private readonly Dictionary<(uint Npc, uint Shop), VendorOffer> shops = new();
 
     public IReadOnlyList<VendorOffer> For(uint itemId) => offers.TryGetValue(itemId, out var l) ? l : Array.Empty<VendorOffer>();
     public IEnumerable<uint> Items => offers.Keys;
+    /// <summary>One location and menu path per ordinary gil shop, including shops that only buy the player's item.</summary>
+    public IEnumerable<VendorOffer> Shops => shops.Values;
 
     public static VendorIndex Build()
     {
@@ -65,7 +68,9 @@ internal sealed class VendorIndex
                         var price = items.GetRowOrDefault(item)?.PriceMid ?? 0;
                         if (!index.offers.TryGetValue(item, out var list)) index.offers[item] = list = new List<VendorOffer>();
                         if (list.Any(o => o.NpcId == npcId && o.ShopId == id)) continue;
-                        list.Add(new VendorOffer(npcId, npcName, id, territory, position, price, path));
+                        var offer = new VendorOffer(npcId, npcName, id, territory, position, price, path);
+                        list.Add(offer);
+                        index.shops.TryAdd((npcId, id), offer);
                     }
                     return;
                 }

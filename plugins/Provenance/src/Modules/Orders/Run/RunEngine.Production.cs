@@ -49,6 +49,8 @@ internal sealed partial class RunEngine
         public bool Finished { get; private set; } = true;
         public bool NeedsReview { get; private set; }
         public string? Failure { get; private set; }
+        public bool OwnsSynthesis(uint itemId) => !Finished && run.Crafting && run.Crafter.SynthesisUnderWay
+            && run.Crafter.Current?.Recipe.ItemId == itemId;
         public string Status
         {
             get

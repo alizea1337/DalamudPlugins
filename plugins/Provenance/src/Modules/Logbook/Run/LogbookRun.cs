@@ -13,6 +13,8 @@ namespace Provenance.Modules.Logbook.Run;
 internal sealed class LogbookRun(CoreContext core, IReadOnlyDictionary<LogKind, ILogDiscipline> disciplines) : IActivity
 {
     private LogSession? session;
+    private LogbookOutputs? outputs;
+    private LogbookSales? sales;
     private ulong character;
     private DateTimeOffset started, loadingBy;
 
@@ -51,7 +53,10 @@ internal sealed class LogbookRun(CoreContext core, IReadOnlyDictionary<LogKind, 
         Kind = kind;
         var gil = GameState.BagCount(1);
         discipline.StartSession(gil);
-        session = new LogSession(discipline, entries, gil, kind != LogKind.Crafting, GearBlocker);
+        outputs = new LogbookOutputs();
+        outputs.Start(discipline);
+        sales = new LogbookSales(core, outputs, disciplines[LogKind.Crafting].Recorded, GearBlocker);
+        session = new LogSession(discipline, entries, gil, kind != LogKind.Crafting, GearBlocker, sales);
         Travel.AdvancedUnstuck = core.Config.Security.AdvancedUnstuck;
         Travel.StuckAfter = TimeSpan.FromSeconds(Math.Clamp(core.Config.Security.StuckSeconds, 3, 30));
         core.Config.LastLoop = Key;
@@ -89,6 +94,7 @@ internal sealed class LogbookRun(CoreContext core, IReadOnlyDictionary<LogKind, 
         if (who == 0 || Services.Objects.LocalPlayer == null ||
             Services.Condition[ConditionFlag.BetweenAreas] || Services.Condition[ConditionFlag.BetweenAreas51])
         {
+            outputs?.Tick();
             if (loadingBy == default) loadingBy = now.AddMinutes(2);
             if (now >= loadingBy) Stop("The area did not finish loading.", true, true);
             return;
@@ -99,13 +105,20 @@ internal sealed class LogbookRun(CoreContext core, IReadOnlyDictionary<LogKind, 
             Stop("Your character can no longer work on this log.", true, true);
             return;
         }
+        outputs!.Tick();
         if (run.Paused) return;
+        var sellOutputs = core.Config.LogbookSellWhenLow;
+        if (sellOutputs) sales!.ScanRecipes();
         var minutes = core.Config.Security.MaxRunMinutes;
         DateTimeOffset? limit = minutes > 0 ? started.AddMinutes(minutes) : null;
         var previous = run.Current;
-        run.Tick(now, Services.ClientState.TerritoryType, limit, InventoryBlocker());
+        var added = run.Added;
+        var free = Stock.FreeSlots();
+        run.Tick(now, Services.ClientState.TerritoryType, limit, LogSession.InventoryBlocker(free, core.Config.Security.MinFreeSlots), sellOutputs, free);
+        if (Kind == LogKind.Crafting && run.Added > added && previous != null) sales!.RecipeCompleted(previous.Id);
         if (run.Current != previous && run.Current is { } next) Note($"Working on {next.Name} (log entry {next.Id}).");
         if (!run.Active || run.Paused) Note(run.Status);
+        if (!run.Active) ClearOutputs();
     }
 
     public void Pause()
@@ -118,7 +131,10 @@ internal sealed class LogbookRun(CoreContext core, IReadOnlyDictionary<LogKind, 
     {
         if (!Paused) return;
         if (OtherPlugins.StartBlocker(lookFirst: true) is { } conflict) { Note(conflict); Services.Chat.PrintError("[Provenance] " + conflict); return; }
-        if (InventoryBlocker() is { } inventory) { Services.Chat.PrintError("[Provenance] " + inventory); return; }
+        var free = Stock.FreeSlots();
+        if (LogSession.InventoryBlocker(free, core.Config.Security.MinFreeSlots) is { } inventory &&
+            !(core.Config.LogbookSellWhenLow && free < LogSession.SellBelowFreeSlots && outputs?.HasOutputs == true))
+        { Services.Chat.PrintError("[Provenance] " + inventory); return; }
         session!.Resume();
     }
 
@@ -126,7 +142,14 @@ internal sealed class LogbookRun(CoreContext core, IReadOnlyDictionary<LogKind, 
     {
         if (!Active) return;
         session!.Stop(reason, problem, now, DateTimeOffset.UtcNow);
-        if (!Active) Note(Status);
+        if (!Active) { ClearOutputs(); Note(Status); }
+    }
+
+    private void ClearOutputs()
+    {
+        outputs?.Clear();
+        outputs = null;
+        sales = null;
     }
 
     public void Note(string text) => DebugLog.Write(Key, text);
@@ -134,6 +157,7 @@ internal sealed class LogbookRun(CoreContext core, IReadOnlyDictionary<LogKind, 
     public void Unload()
     {
         Stop("Provenance was unloaded.", true, true);
+        ClearOutputs();
         foreach (var discipline in disciplines.Values) discipline.Reset();
     }
 }

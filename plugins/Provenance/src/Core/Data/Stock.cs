@@ -45,18 +45,15 @@ internal static unsafe class Stock
     }
 
     /// <summary>Materials available for a recipe or ordinary delivery right now, including crystals.</summary>
-    public static Dictionary<uint, int>? InBags()
+    public static Dictionary<uint, int>? InBags(Dictionary<uint, int>? hq = null)
     {
+        hq?.Clear();
         var counts = new Dictionary<uint, int>();
         var manager = InventoryManager.Instance();
         if (manager == null) return null;
-        foreach (var type in Bags)
-        {
-            var container = manager->GetInventoryContainer(type);
-            if (container == null || !container->IsLoaded) return null;
-        }
-        Add(manager, Bags, counts, ordinaryOnly: true);
-        return counts;
+        if (Add(manager, Bags, counts, hq, ordinaryOnly: true)) return counts;
+        hq?.Clear();
+        return null;
     }
 
     /// <summary>Empty slots across the four main bags (for the 2-slot safety stop).</summary>
@@ -66,17 +63,26 @@ internal static unsafe class Stock
         return manager == null ? 0 : (int)manager->GetEmptySlotsInBag();
     }
 
-    private static void Add(InventoryManager* manager, InventoryType[] types, Dictionary<uint, int> counts, Dictionary<uint, int>? hq = null,
+    private static bool Add(InventoryManager* manager, InventoryType[] types, Dictionary<uint, int> counts, Dictionary<uint, int>? hq = null,
         bool ordinaryOnly = false)
     {
         foreach (var type in types)
         {
             var container = manager->GetInventoryContainer(type);
-            if (container == null || !container->IsLoaded) continue;
+            if (container == null || !container->IsLoaded || container->Size <= 0)
+            {
+                if (ordinaryOnly) return false;
+                continue;
+            }
             for (var i = 0; i < container->Size; i++)
             {
                 var slot = container->GetInventorySlot(i);
-                if (slot == null || ordinaryOnly && (slot->IsSymbolic || slot->IsCollectable())) continue;
+                if (slot == null)
+                {
+                    if (ordinaryOnly) return false;
+                    continue;
+                }
+                if (ordinaryOnly && (slot->IsSymbolic || slot->IsCollectable())) continue;
                 var id = slot->GetBaseItemId();
                 if (id == 0) continue;
                 counts[id] = counts.GetValueOrDefault(id) + (int)slot->GetQuantity();
@@ -84,5 +90,6 @@ internal static unsafe class Stock
                     hq[id] = hq.GetValueOrDefault(id) + (int)slot->GetQuantity();
             }
         }
+        return true;
     }
 }

@@ -254,6 +254,8 @@ internal sealed unsafe partial class Fisher : IDisposable
     private bool OurAngler => angler.Active && (!ProtectManualGear || angler.BelongsTo(gear));
     private bool OurGearPending => ProtectManualGear ? gear.Owned != FishingGear.None || OurAngler : SomethingOut;
     public bool MayQuitRod => !ProtectManualGear || !ManualGear && gear.MayRelease(FishingGear.Rod);
+    public bool OwnsCatch(FishingGear kind) => ProtectManualGear && gear.MayRelease(kind) &&
+        (kind == FishingGear.Rod ? OurAngler : kind == FishingGear.Spear && spear.Active);
 
     /// <summary>Fresh ownership check before a tick, cancellation, or a last-resort Quit.</summary>
     public bool ManualGear
