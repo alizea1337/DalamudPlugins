@@ -361,8 +361,32 @@ public class NavMoveTripTests
             Assert.Equal(TripPhase.Done, trip.Phase);
             // At the way's end, or within the range of the goal itself on the way there: never 4 yalms off where it began.
             Assert.True(Vector3.Distance(sim.At, end) <= 0.6f || Vector3.Distance(sim.At, goal) <= 2.5f, $"seed {seed}: stopped at {sim.At}");
-            Assert.InRange(trip.ShortBy, 1.9f, 2.1f);
+            // 2 yalms off with a range of 2.5: within the trip's reach, so not short.
+            Assert.Equal(0f, trip.ShortBy);
         }
+    }
+
+    [Fact]
+    public void AGoalBeyondTheTripsReachIsWalkedToTheWaysEndAndSaidToBeShort()
+    {
+        var sim = new Sim { At = new Vector3(30, 0, 0) };
+        var end = new Vector3(26, 0, 0);
+        var trip = new Trip(new TripRequest(sim.At, new Vector3(22, 0, 0), 1f, false, false, false, false, false), 3, null);
+        trip.Planned(Walk(sim.At, end), sim.T);
+        sim.Run(trip, 10);
+        Assert.Equal(TripPhase.Done, trip.Phase);
+        Assert.True(Vector3.Distance(sim.At, end) <= 0.6f, $"stopped at {sim.At}");
+        Assert.InRange(trip.ShortBy, 3.9f, 4.1f);
+    }
+
+    [Fact]
+    public void AFlightThatLandsBesideTheGoalIsNotShort()
+    {
+        var goal = new Vector3(0, 0, 100);
+        var leg = new TripLeg(LegKind.Fly, new[] { Vector3.Zero, new Vector3(0, 20, 50), new Vector3(0, 1, 99) }, AirMode.Fly, Land: true);
+        var trip = new Trip(new TripRequest(Vector3.Zero, goal, 1f, true, true, true, false, false), 3, null);
+        trip.Planned(new TripPlan(new[] { leg }, false, "", null), 0);
+        Assert.Equal(0f, trip.ShortBy);
     }
 
     [Fact]

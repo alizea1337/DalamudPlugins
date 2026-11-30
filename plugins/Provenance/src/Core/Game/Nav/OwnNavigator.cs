@@ -338,6 +338,8 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
         }
         driver.Planned(plan, Now);
         if (driver.Trip is { TimeLimit: > 0 } trip && plan.Failure == null) Note($"time limit {trip.TimeLimit:0} s");
+        if (plan.Failure == null && driver.Trip is { WayEnd: { } end } t && Vector3.Distance(end, t.Request.To) is var off and > 1f)
+            Note($"the way ends {off:0.0} yalms from the goal itself, as near as the map's ground reaches");
     }
 
     /// <summary>A choice the player should know of: in the chat once a zone visit (every time for the test command).</summary>

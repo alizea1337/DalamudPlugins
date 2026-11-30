@@ -79,14 +79,16 @@ internal static unsafe class Interact
 
     /// <summary>
     /// The game's own check whether the character can interact with the object from where it stands (its reach for
-    /// talking, across and up or down, and the object's size). False when the check isn't there in this game version.
-    /// Framework thread.
+    /// talking, across and up or down, and the object's size), with the interaction kind other plugins pass for talking
+    /// and using objects (1). Null when it can't be asked (the check isn't there in this game version, no character):
+    /// unknown, not "no". Framework thread.
     /// </summary>
-    public static bool InReach(IGameObject o)
+    public static bool? InReach(IGameObject o)
     {
-        if (Services.Objects.LocalPlayer is not { } me || EventFramework.MemberFunctionPointers.CheckInteractRange == null) return false;
+        if (Services.Objects.LocalPlayer is not { } me || EventFramework.MemberFunctionPointers.CheckInteractRange == null) return null;
         var events = EventFramework.Instance();
-        return events != null && events->CheckInteractRange((GameObjectStruct*)me.Address, (GameObjectStruct*)o.Address, 1, false);
+        if (events == null) return null;
+        return events->CheckInteractRange((GameObjectStruct*)me.Address, (GameObjectStruct*)o.Address, 1, false);
     }
 
     /// <param name="travels">Talking to it can take the character elsewhere (an aetheryte, a door, an innkeeper, a ferry NPC).</param>

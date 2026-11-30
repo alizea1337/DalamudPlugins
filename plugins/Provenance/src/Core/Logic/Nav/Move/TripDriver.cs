@@ -14,7 +14,7 @@ public sealed record NavFailure(string Text, bool Retryable = false, bool ByPlay
 public sealed record NavEnd(bool Arrived, NavFailure? Failure, float ShortBy = 0);
 
 /// <summary>The last trip ended as close as the map gets to <paramref name="Goal"/>: at <paramref name="End"/>, <paramref name="By"/> yalms short of it.</summary>
-public sealed record NavShort(Vector3 Goal, Vector3 End, float By, double At);
+public sealed record NavShort(Vector3 Goal, Vector3 End, float By, double At, bool MayFly = false);
 
 /// <summary>What the movement hooks saw of the game's own movement input while a trip ran.</summary>
 public enum InputSeen : byte
@@ -150,7 +150,7 @@ public sealed class TripDriver
             if (off <= RetargetReach && running.Retarget(r.To, r.Range))
                 return (GoResult.Retargeted, running.Request with { From = r.From, Mounted = r.Mounted, Flying = r.Flying, Diving = r.Diving });
         }
-        if (trip is not { Over: false } && Short is { } near && Vector3.Distance(near.Goal, r.To) <= Math.Clamp(r.Range, SameLeast, SameMost)
+        if (trip is not { Over: false } && Short is { } near && near.MayFly == r.MayFly && Vector3.Distance(near.Goal, r.To) <= Math.Clamp(r.Range, SameLeast, SameMost)
             && Vector3.Distance(near.End, r.From) <= ShortStay && now - near.At < ShortHold && zone == territory)
             return (GoResult.AsCloseAsItGets, null);
         End(null, now);
@@ -247,7 +247,7 @@ public sealed class TripDriver
         if (t.Phase == TripPhase.Done)
         {
             ended = new NavEnd(true, null, t.ShortBy);
-            if (t.ShortBy > 0) Short = new NavShort(t.Request.To, at, t.ShortBy, now);
+            if (t.ShortBy > 0) Short = new NavShort(t.Request.To, at, t.ShortBy, now, t.Request.MayFly);
         }
         else
         {
@@ -269,6 +269,10 @@ public sealed class TripDriver
             Failure = why;
             ended = new NavEnd(false, why);
         }
-        else if (t.Phase == TripPhase.Done) ended = new NavEnd(true, null, t.ShortBy);
+        else if (t.Phase == TripPhase.Done)
+        {
+            ended = new NavEnd(true, null, t.ShortBy);
+            if (t.ShortBy > 0 && lastPosition is { } at) Short = new NavShort(t.Request.To, at, t.ShortBy, now, t.Request.MayFly);
+        }
     }
 }

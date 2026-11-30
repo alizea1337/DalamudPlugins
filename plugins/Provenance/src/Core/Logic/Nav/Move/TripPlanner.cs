@@ -99,7 +99,7 @@ public static class TripPlanner
     /// <summary>A tunnel's mouth is looked for this far out along the walking path at most.</summary>
     private const float MouthReach = 300f;
     /// <summary>A way ending this near the goal (or within the trip's range) and this little above or below counts as there.</summary>
-    private const float Beside = 1.5f, BesideRise = 3f;
+    internal const float Beside = 1.5f, BesideRise = 3f;
 
     public static async Task<TripPlan> Plan(ITripMaps maps, TripRequest r, CancellationToken cancel)
     {
@@ -244,6 +244,9 @@ public static class TripPlanner
         var flat = Vector2.Distance(new Vector2(end.X, end.Z), new Vector2(goal.X, goal.Z));
         return (false, $"on foot the map's way ends {flat:0} yalms short of it", false);
     }
+
+    /// <summary>A way on the ground ending at <paramref name="a"/> gets to the goal (within its range, or right beside it, across; little above or below).</summary>
+    internal static bool GetsThere(Vector3 a, Vector3 goal, float range) => Near(a, goal, range);
 
     private static bool Near(Vector3 a, Vector3 goal, float range)
         => Vector2.Distance(new Vector2(a.X, a.Z), new Vector2(goal.X, goal.Z)) <= MathF.Max(range, Beside) && MathF.Abs(a.Y - goal.Y) <= BesideRise;

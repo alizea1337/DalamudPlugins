@@ -69,8 +69,6 @@ public sealed class Trip
     /// the goal itself is out of reach (behind a counter), that end is as close as the map gets and is walked to.
     /// </summary>
     private const float EndArrive = 0.5f;
-    /// <summary>A way ending further than this from the goal ends short of it: the goal itself is out of reach.</summary>
-    private const float ShortFrom = 1f;
     /// <summary>The trip's time limit: this, plus three times the time its length takes at <see cref="SlowSpeed"/>.</summary>
     private const double BaseLimit = 30, SlowSpeed = 5, LongestLimit = 900;
     /// <summary>Climbs and dives are steered at most this steep.</summary>
@@ -136,7 +134,10 @@ public sealed class Trip
 
     public TripRequest Request => request;
 
-    /// <summary>How far the way's end lies from the goal when the goal itself is out of reach (more than a yalm off; 0: the way gets there).</summary>
+    /// <summary>
+    /// How far the way's end lies from the goal when the goal is out of the trip's reach (by the planner's own rule,
+    /// <see cref="TripPlanner.GetsThere"/>; 0: the way gets there). A flight that lands is planned to land there.
+    /// </summary>
     public float ShortBy { get; private set; }
 
     /// <summary>Where the planned way ends (the goal, or the nearest point to it the map reaches).</summary>
@@ -180,7 +181,9 @@ public sealed class Trip
             TimeLimit = limit;
             deadline = now + TimeLimit;
         }
-        ShortBy = WayEnd is { } end && Vector3.Distance(end, request.To) is var off && off > ShortFrom ? off : 0f;
+        ShortBy = WayEnd is { } end && legs[^1] is not { Kind: LegKind.Fly, Land: true }
+                  && !(legs[^1].Kind == LegKind.Fly ? Vector3.Distance(end, request.To) <= MathF.Max(request.Range, TripPlanner.Beside) : TripPlanner.GetsThere(end, request.To, request.Range))
+            ? Vector3.Distance(end, request.To) : 0f;
         groundGuard.Recovered(now);
         airGuard.Recovered(now);
         if (legs.Count == 0)

@@ -675,9 +675,11 @@ internal sealed unsafe partial class Travel
                 && Vector3.Distance(near.Goal, was) <= 1f && Vector3.Distance(near.End, me) <= 1.5f && Interact.At(spot) is { } there)
             {
                 Vnav.Stop();
-                if (Interact.InReach(there))
+                // The game's check not there (a patch moved it): unknown, so the talk itself is tried from here.
+                if (Interact.InReach(there) is not false)
                 {
-                    Note($"{what}: arrived as close as {Vnav.MapName} gets, {flat:0.0} yalms from the target ({near.By:0.0} yalms past the map's ground); the game lets the character interact from here");
+                    Note($"{what}: arrived as close as {Vnav.MapName} gets, {flat:0.0} yalms from the target ({near.By:0.0} yalms past the map's ground); "
+                         + (Interact.InReach(there) == true ? "the game lets the character interact from here" : "the game's reach check isn't there, trying from here"));
                     Current = State.Arrived;
                     Status = "Arrived at " + what;
                     return;
