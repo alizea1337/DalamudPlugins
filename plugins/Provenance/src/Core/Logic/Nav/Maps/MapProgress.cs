@@ -1,0 +1,84 @@
+using System;
+
+namespace Provenance.Core.Logic.Nav.Maps;
+
+/// <summary>Where the map of the zone the character is in stands.</summary>
+public enum MapPhase : byte
+{
+    /// <summary>Provenance's own navigation is switched off: nothing is built.</summary>
+    Off,
+    /// <summary>The zone is still loading (or the character isn't in one).</summary>
+    Waiting,
+    /// <summary>The zone's collision files are being read.</summary>
+    Reading,
+    /// <summary>Tiles are being built or taken from the saved map.</summary>
+    Building,
+    /// <summary>The whole zone is mapped.</summary>
+    Ready,
+    /// <summary>This zone isn't mapped (nothing to walk on, or a kind of place navigation doesn't cover).</summary>
+    NotMapped,
+    /// <summary>Reading or building went wrong; the log says why.</summary>
+    Failed,
+}
+
+/// <summary>Where the zone's flight map stands.</summary>
+public enum FlightState : byte
+{
+    /// <summary>Nobody flies here: no flight map is made.</summary>
+    NotHere,
+    /// <summary>Made after the tiles round the character.</summary>
+    Waiting,
+    Building,
+    Ready,
+    Failed,
+}
+
+/// <summary>
+/// How far the zone's map has got: the ground tiles done of all of them, and the flight map. The flight map counts
+/// as a quarter of the tiles on top (one build of a second or three against tiles of a few milliseconds each on
+/// several threads); 100% is only said once the map is ready.
+/// </summary>
+public readonly record struct MapProgress(uint Territory, MapPhase Phase, int TilesDone, int TilesTotal, FlightState Flight)
+{
+    /// <summary>Nothing is built: the switch is off.</summary>
+    public static MapProgress Off => new(0, MapPhase.Off, 0, 0, FlightState.NotHere);
+
+    /// <summary>0 to 100.</summary>
+    public int Percent
+    {
+        get
+        {
+            if (Phase == MapPhase.Ready) return 100;
+            if (Phase != MapPhase.Building || TilesTotal <= 0) return 0;
+            var flight = Flight is FlightState.NotHere or FlightState.Failed ? 0 : Math.Max(1, TilesTotal / 4);
+            long done = Math.Clamp(TilesDone, 0, TilesTotal) + (Flight == FlightState.Ready ? flight : 0);
+            long total = TilesTotal + flight;
+            return (int)Math.Min(99, done * 100 / total);
+        }
+    }
+
+    /// <summary>The server bar's text: "Map: Ready", "Map: 40%", or a dash while there is no map to have.</summary>
+    public string BarText => Phase switch
+    {
+        MapPhase.Ready => "Map: Ready",
+        MapPhase.Waiting or MapPhase.Reading or MapPhase.Building => $"Map: {Percent}%",
+        _ => "Map: —",
+    };
+
+    /// <summary>This zone's state on the Navigation page.</summary>
+    public string Words => Phase switch
+    {
+        MapPhase.Off => "Off",
+        MapPhase.Waiting => "Waiting for the zone to load",
+        MapPhase.Reading => "Reading the zone",
+        MapPhase.Building => $"Building, {Percent}%" + (Flight == FlightState.NotHere ? "; no flight here" : ""),
+        MapPhase.Ready => Flight switch
+        {
+            FlightState.NotHere => "Ready; no flight here",
+            FlightState.Failed => "Ready on the ground; the flight map failed",
+            _ => "Ready",
+        },
+        MapPhase.NotMapped => "Not mapped",
+        _ => "Couldn't be mapped",
+    };
+}

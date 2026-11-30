@@ -86,7 +86,7 @@ public static class TileFingerprint
     internal static ulong Of(ZoneScene scene, List<int> placements, TileCoord tile, GroundSettings settings, List<GroundLink> carried)
     {
         var each = new ulong[placements.Count];
-        for (var i = 0; i < placements.Count; i++) each[i] = Of(scene.Instances[placements[i]], scene.Meshes[scene.Instances[placements[i]].Mesh]);
+        for (var i = 0; i < placements.Count; i++) each[i] = Placement(scene.Instances[placements[i]], scene.Meshes[scene.Instances[placements[i]].Mesh]);
         Array.Sort(each);
 
         var hash = Fnv.Start();
@@ -108,7 +108,7 @@ public static class TileFingerprint
     }
 
     /// <summary>The hash of one placement: the mesh's content, the transform, the material override and the origin.</summary>
-    private static ulong Of(in ColliderInstance at, ColliderMesh mesh)
+    internal static ulong Placement(in ColliderInstance at, ColliderMesh mesh)
     {
         var hash = Fnv.Start();
         hash.Add(mesh.Hash);
