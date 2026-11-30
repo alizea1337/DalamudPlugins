@@ -4,6 +4,7 @@ using System.Linq;
 using System.Numerics;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Enums;
+using Dalamud.Game.ClientState.Objects.Types;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Run;
 using Provenance.Modules.Tribes.Data;
@@ -42,6 +43,10 @@ internal sealed class QuestTravel
     /// <summary>The target's height is known (a Level row, a spawn point, an object): the trip goes for that height.</summary>
     private bool heightKnown;
     private Func<Vector3?>? exact;
+    private uint giver;
+    private Vector3? giverLanding;
+    private Vector3 giverAt;
+    private bool triedCloser;
     private PortalLeg? leg;
     private int legs;
     private int tries;
@@ -53,6 +58,8 @@ internal sealed class QuestTravel
     public string Status { get; private set; } = "";
     public string? Failure { get; private set; }
     public bool Done => Current is State.Arrived or State.Failed;
+    /// <summary>A giver trip controls its landing and final walk until it arrives.</summary>
+    public bool VisitingGiver => giver != 0;
 
     /// <summary>Walk only (carrying something): no mount, no flying, no teleport.</summary>
     public bool OnFoot { get => travel.OnFoot; set => travel.OnFoot = value; }
@@ -81,7 +88,9 @@ internal sealed class QuestTravel
     /// <paramref name="at"/>'s height is the target's (a Level row, a spawn point, an object's position); false when
     /// it's only a guess (a gathering area from the map), and the player's own height is gone by as before.
     /// </param>
-    public void GoTo(string description, uint territoryId, Vector3 at, float withinYalms, Func<Vector3?>? exactPosition, bool knownHeight = true)
+    /// <param name="giver">A daily giver to reach on the ground, via their saved or known landing spot.</param>
+    public void GoTo(string description, uint territoryId, Vector3 at, float withinYalms, Func<Vector3?>? exactPosition,
+        bool knownHeight = true, uint giver = 0)
     {
         what = description;
         territory = territoryId;
@@ -89,11 +98,30 @@ internal sealed class QuestTravel
         within = withinYalms;
         heightKnown = knownHeight;
         exact = exactPosition;
+        this.giver = giver;
+        giverLanding = null;
+        if (VisitingGiver)
+        {
+            var actor = GiverNpc(territory, giver);
+            giverAt = actor?.Position ?? target;
+            if (ActionAtGiver(actor, atLanding: true) is GiverAction.WalkToGiver or GiverAction.Approach)
+                giverLanding = GiverApproach.Landing(territory, giver, giverAt, Travel.Landings?.Invoke());
+        }
+        triedCloser = false;
         legs = 0;
         broken.Clear();
         Failure = null;
         Plan();
     }
+
+    public static IGameObject? GiverNpc(uint territory, uint giver)
+        => territory == Services.ClientState.TerritoryType ? Interact.Nearest(ObjectKind.EventNpc, id => id == giver) : null;
+
+    public static bool FlyingToGiver => Services.Condition[ConditionFlag.InFlight] && !Services.Condition[ConditionFlag.Diving];
+
+    public static GiverAction ActionAtGiver(IGameObject? npc, bool atLanding = false)
+        => GiverApproach.Next(npc == null ? null : Interact.Distance(npc), FlyingToGiver, Services.Condition[ConditionFlag.Mounted],
+            npc == null ? null : Interact.InReach(npc), atLanding);
 
     public void Cancel()
     {
@@ -138,8 +166,13 @@ internal sealed class QuestTravel
         var me = Services.Objects.LocalPlayer?.Position;
         var here = Services.ClientState.TerritoryType;
         if (me == null) { Fail("no character"); return; }
-        var seen = exact?.Invoke();
+        var actor = VisitingGiver ? GiverNpc(territory, giver) : null;
+        // A phased or moved NPC has its own live position; the landing next to its old position no longer applies.
+        if (giverLanding.HasValue && actor != null && Vector3.DistanceSquared(giverAt, actor.Position) > 1f)
+            giverLanding = null;
+        var seen = giverLanding ?? actor?.Position ?? exact?.Invoke();
         var spot = seen ?? target;
+        var reach = giverLanding.HasValue ? 1f : within;
         // Up on a ledge or down below the real target isn't there (the game won't talk that far up or down). In the air
         // beside it isn't either: getting off there would drop the character beside it, so the trip comes down first.
         // A spot whose height is known, not in view, is there only within Travel's reach of that height (at the foot
@@ -147,13 +180,31 @@ internal sealed class QuestTravel
         // After the trip, its own arrival stands (it went by the walkable point at that height, which can lie off the
         // Level row's own height); before it, the same point is compared against.
         var level = KeepMount || (seen != null ? Math.Abs(me.Value.Y - spot.Y) <= 3f
-            : afterTrip || !heightKnown || Math.Abs(me.Value.Y - Travel.FloorNear(spot).Y) <= Math.Max(Travel.SpotRise, within));
+            : afterTrip || !heightKnown || Math.Abs(me.Value.Y - Travel.FloorNear(spot).Y) <= Math.Max(Travel.SpotRise, reach));
         var inAirBeside = !afterTrip && seen != null && !KeepMount && Services.Condition[ConditionFlag.InFlight] && !Landing.RightAboveIt(me.Value, spot);
-        if (here == territory && Flat(me.Value, spot) <= within + 0.5f && level && !inAirBeside)
+        if (here == territory && Flat(me.Value, spot) <= reach + 0.5f && level && !inAirBeside)
         {
-            Current = State.Arrived;
-            Status = "Arrived at " + what;
-            return;
+            var action = VisitingGiver ? ActionAtGiver(actor, giverLanding.HasValue) : GiverAction.Talk;
+            if (action == GiverAction.WalkToGiver)
+            {
+                giverLanding = null;
+                travel.OnFoot = true;
+                triedCloser = false;
+                Note($"{what}: landed; walking to the giver");
+                Plan();
+                return;
+            }
+            if (action is GiverAction.Talk or GiverAction.Dismount || actor == null && !giverLanding.HasValue && !FlyingToGiver)
+            {
+                Current = State.Arrived;
+                Status = "Arrived at " + what;
+                return;
+            }
+            if (afterTrip)
+            {
+                if (triedCloser) { Fail($"couldn't finish the approach to {what} from here."); return; }
+                triedCloser = true;
+            }
         }
         if (++legs > MaxLegs) { Fail($"couldn't find the way to {what} (too many legs)."); return; }
 
@@ -166,7 +217,10 @@ internal sealed class QuestTravel
         if (leg == null)
         {
             if (legs > 1 && here == territory) Note($"{what}: on from here ({Flat(me.Value, spot):0} yalms)");
-            travel.GoTo(what, territory, new Vector2(spot.X, spot.Z), within, exact, heightKnown || seen != null ? spot.Y : null);
+            Func<Vector3?>? live = giverLanding is { } floor ? () => floor
+                : VisitingGiver ? () => GiverNpc(territory, giver)?.Position ?? exact?.Invoke() : exact;
+            travel.GoTo(what, territory, new Vector2(spot.X, spot.Z), triedCloser ? Math.Min(reach, 1f) : reach,
+                live, heightKnown || seen != null ? spot.Y : null, useSavedLanding: !VisitingGiver);
             Current = State.Travelling;
             return;
         }

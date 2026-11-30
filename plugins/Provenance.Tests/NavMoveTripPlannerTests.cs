@@ -395,6 +395,49 @@ public class NavMoveTripPlannerTests
         Assert.Contains(maps.Walks, w => w.Item1 == goal);
     }
 
+    [Theory]
+    [InlineData(true, 0f)]
+    [InlineData(false, 0f)]
+    [InlineData(true, 2f)]
+    public void LandingBesideTheGiverChecksTheWalkEvenWhenThereIsNoFloorUnderTheRider(bool joined, float walkAboveLanding)
+    {
+        var goal = new Vector3(787, -45.9f, -218.6f);
+        var from = new Vector3(781, -7.8f, -159.2f);
+        var apron = goal + new Vector3(6, 0, 0);
+        var free = apron + Vector3.UnitY;
+        var shortEnd = goal + new Vector3(0, 4.7f, 0);
+        var maps = new FakeMaps
+        {
+            AirNearAnswer = p => Vector3.Distance(p, free) < 0.1f ? free : shortEnd,
+            GroundUnderAnswer = p => p == free ? apron.Y : null,
+            WalkAnswer = (a, b) => Ready(a == apron && b == goal && joined
+                ? Straight(apron + Vector3.UnitY * walkAboveLanding, goal)
+                : new GroundPath(PathEnd.GoalOffMesh)),
+        };
+
+        var plan = Plan(maps, Request(goal, mayFly: true, mounted: true, range: 2f) with { From = from, Flying = true });
+
+        if (!joined || walkAboveLanding > 0)
+        {
+            Assert.NotNull(plan.Failure);
+            Assert.Empty(plan.Legs);
+            return;
+        }
+        Assert.Null(plan.Failure);
+        Assert.Collection(plan.Legs,
+            flight =>
+            {
+                Assert.True(flight.Land);
+                Assert.Equal(apron + Vector3.UnitY * TripPlanner.Hover, flight.Points[^1]);
+            },
+            walk =>
+            {
+                Assert.Equal(LegKind.Walk, walk.Kind);
+                Assert.Equal(apron, walk.Points[0]);
+                Assert.Equal(goal, walk.Points[^1]);
+            });
+    }
+
     [Fact]
     public void AFlightToAPlatformLandsOnItsApproachWhenTheNearestAirEndsOutOfReach()
     {

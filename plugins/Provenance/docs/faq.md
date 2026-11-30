@@ -634,6 +634,10 @@ The crafting ones and, new and still being tested, the ones with a fight and the
 inside a quest yet, so those are "do it yourself" for now, whatever else they ask. "Deliverance" is left out
 too.
 
+### Where does the Qitari run land for daily quests?
+
+At Qhoterl Pasol's camp, the run lands clear of the table and approaches the giver on foot. For *Mother's Recipe*, the miner checks known Splendid Ant Egg spots before searching the centre of the quest marker. If one spot is empty or the path to it fails, it tries another.
+
 ### Why doesn't it take gatherer dailies as Fisher?
 
 The game data has no fishing spot or bait for those quest fish. Gatherer dailies are taken as Miner or

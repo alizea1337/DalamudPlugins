@@ -666,7 +666,10 @@ internal sealed unsafe class QuestStepper
         plan = p;
         var zone = p.Territory != 0 ? p.Territory : snap.Territory;
         var ridingOwn = StepRules.RidingQuestMount(script!, snap);
-        if (zone == snap.Territory && InReach(p, snap.Player, ridingOwn) && !WouldDropBeside(p, snap)) { Act(p, snap); return; }
+        var giver = ridingOwn ? 0u : GiverApproach.ForStep(script!, p, zone);
+        if (zone == snap.Territory && InReach(p, snap.Player, ridingOwn) && !WouldDropBeside(p, snap)
+            && (giver == 0 || QuestTravel.ActionAtGiver(QuestTravel.GiverNpc(zone, giver)) != GiverAction.Approach))
+        { Act(p, snap); return; }
         var to = p.Target?.Position ?? p.Spot ?? snap.Player;
         travel.OnFoot = p.OnFoot;
         travel.NoFly = p.NoFly;
@@ -686,7 +689,7 @@ internal sealed unsafe class QuestStepper
         rodeOnSince = default;
         // A trip to an enemy that gets stuck isn't started over from the aetheryte: the enemy is left instead.
         travel.FailFast = enemy != null;
-        travel.GoTo(Describe(p), zone, to, within, seen, knownHeight: p.Target != null || p.Enemy != null || (p.Spot != null && p.Height));
+        travel.GoTo(Describe(p), zone, to, within, seen, knownHeight: p.Target != null || p.Enemy != null || (p.Spot != null && p.Height), giver: giver);
         Status = Capital(Describe(p));
         phase = Phase.Travel;
         nextLook = DateTime.UtcNow.AddSeconds(2);
@@ -736,7 +739,7 @@ internal sealed unsafe class QuestStepper
                 return;
             }
         }
-        if (p.Kind != StepKind.Go && (p.Target != null || p.Enemy != null) && !travel.AtPortal && snap.Territory == (p.Territory != 0 ? p.Territory : snap.Territory)
+        if (p.Kind != StepKind.Go && (p.Target != null || p.Enemy != null) && !travel.AtPortal && !travel.VisitingGiver && snap.Territory == (p.Territory != 0 ? p.Territory : snap.Territory)
             && InReach(p, snap.Player) && !WouldDropBeside(p, snap))
         {
             travel.Cancel();
@@ -791,7 +794,7 @@ internal sealed unsafe class QuestStepper
             return;
         }
         // On the way to a marker or spot: a target coming into view takes over.
-        if (p.Kind == StepKind.Go && now >= nextLook && !travel.AtPortal)
+        if (p.Kind == StepKind.Go && now >= nextLook && !travel.AtPortal && !travel.VisitingGiver)
         {
             nextLook = now.AddSeconds(2);
             var again = StepRules.Decide(script!, snap, memory, now, options.LeaveOutSay, options.CombatJob);

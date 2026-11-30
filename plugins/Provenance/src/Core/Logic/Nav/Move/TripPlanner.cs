@@ -537,9 +537,10 @@ public static class TripPlanner
         var fromGoal = await maps.WalkOnFloor(r.To, ground, cancel).ConfigureAwait(false);
         if (!fromGoal.IsReady || fromGoal.Value is not { } outward) return new(fromGoal.Status, null);
         var status = outward.End == PathEnd.NeedsTiles ? NavStatus.NotReady : NavStatus.Ready;
-        if (outward.Corners.Count == 0 || !outward.CanWalkLinks()) return new(status, null);
+        // An airborne rider can be outside the walking map. The goal can still have a landing nearby.
+        IReadOnlyList<Vector3> approach = outward.Corners.Count > 0 && outward.CanWalkLinks() ? outward.Corners : [r.To];
         var checks = 0;
-        foreach (var (at, level) in Spots(outward.Corners))
+        foreach (var (at, level) in Spots(approach))
         {
             if (maps.AirNear(at + new Vector3(0, 1, 0), mode, start) is not { } free) continue;
             if (Flat(free, at) > LandingAcross) continue;
@@ -552,7 +553,7 @@ public static class TripPlanner
             if (!walk.IsReady) { status = walk.Status; continue; }
             if (walk.Value is not { } path) continue;
             if (path.End == PathEnd.NeedsTiles) status = NavStatus.NotReady;
-            if (!JoinedAtGoal(path, r, maps)) continue;
+            if (!JoinedAtGoal(path, r, maps) || Vector3.Distance(path.Corners[0], landing) > GroundLink.Reach) continue;
             var air = maps.Fly(start, free, mode);
             if (!air.Complete || air.Points[^1].Medium != AirMedium.Air) continue;
             return new(NavStatus.Ready, AfterLanding(maps, r, Along(r, air, mode, landing), landing, path));

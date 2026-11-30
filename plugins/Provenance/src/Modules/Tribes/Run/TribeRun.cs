@@ -864,8 +864,8 @@ internal sealed unsafe class TribeRun : IActivity
         afterTravel = then;
         visitStep = Visit.Travel;
         travel.OnFoot = travel.NoFly = travel.KeepMount = false;
-        // A giver without a Level row has no position (zero): its height isn't known either.
-        travel.GoTo(g.Name, g.Territory, g.Position, 3f, () => Interact.Nearest(ObjectKind.EventNpc, id => id == g.NpcId)?.Position, knownHeight: g.Position != Vector3.Zero);
+        // A giver without a Level row has no known height. The trip follows the live giver once in sight.
+        travel.GoTo(g.Name, g.Territory, g.Position, StepRules.TalkWithin, null, knownHeight: g.Position != Vector3.Zero, giver: g.NpcId);
         Status = "On the way to " + g.Name;
     }
 
@@ -974,6 +974,12 @@ internal sealed unsafe class TribeRun : IActivity
         if (DateTime.UtcNow > deadline) { FailAccepts($"couldn't change to {ClassJobs.Abbreviation(job)} (the game stayed busy)"); return; }
         if (GameState.InCraftingStance) { Interact.Close("RecipeNote"); Wait(1); return; }
         if (QuestSteps.Busy) { Wait(0.5); return; }
+        if (Services.Condition[ConditionFlag.Mounted])
+        {
+            if (QuestTravel.FlyingToGiver) TravelToGiver(Visit.SwitchJob);
+            else { QuestSteps.GetOff(); Wait(1.5); }
+            return;
+        }
         var set = GameState.BestGearset(job);
         if (set < 0) { FailAccepts($"there's no gearset for {ClassJobs.Abbreviation(job)} to change to"); return; }
         if (++tries > 3) { FailAccepts($"couldn't change to {ClassJobs.Abbreviation(job)}"); return; }
@@ -1178,14 +1184,15 @@ internal sealed unsafe class TribeRun : IActivity
             Wait(0.3);
             return;
         }
-        if (DateTime.UtcNow > deadline || ++tries > 6) { FailAccepts("the daily quest list didn't open"); return; }
-        var npc = Interact.Nearest(ObjectKind.EventNpc, id => id == g.NpcId);
-        if (npc == null || Interact.Distance(npc) > 6f)
+        if (DateTime.UtcNow > deadline || tries >= 6) { FailAccepts("the daily quest list didn't open"); return; }
+        var npc = QuestTravel.GiverNpc(g.Territory, g.NpcId);
+        var action = QuestTravel.ActionAtGiver(npc);
+        if (npc == null || action == GiverAction.Approach)
         {
             // Back to the giver, a couple of times; one who isn't found where the data puts them ends the visit.
             if (++giverTrips > MaxGiverTrips)
             {
-                var why = $"{g.Name} wasn't found to talk to where the game data puts them";
+                var why = npc == null ? $"{g.Name} wasn't found where the game data puts them" : $"couldn't reach {g.Name} from a spot where the game would let you talk";
                 excludedGivers[g.NpcId] = why;
                 DebugLog.Write("tribes", $"[!] {why} ({(npc == null ? "not in view" : $"{Interact.Distance(npc):0.0} yalms away")}) after {MaxGiverTrips} trips back; giver left out today");
                 FailAccepts(why);
@@ -1194,8 +1201,10 @@ internal sealed unsafe class TribeRun : IActivity
             TravelToGiver(Visit.Accept);
             return;
         }
+        if (action == GiverAction.Dismount) { QuestSteps.GetOff(); Wait(1.5); return; }
         if (Interact.Refusal(npc) is { } refused) { FailAccepts($"couldn't talk to them: {refused}"); return; }
-        Interact.With(npc);
+        if (!Interact.With(npc)) { Wait(0.5); return; }
+        tries++;
         DebugLog.Write("tribes", $"talk to {g.Name} ({g.NpcId}) {Interact.Distance(npc):0.0} yalms away, try {tries}");
         Wait(1.5);
     }

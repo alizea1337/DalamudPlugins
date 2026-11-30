@@ -6,6 +6,7 @@ using System.Numerics;
 using System.Text.Json;
 using Lumina.Excel.Sheets;
 using Provenance.Core.Logic.Fishing;
+using Provenance.Core.Logic.Gathering;
 
 namespace Provenance.Core.Data;
 
@@ -36,8 +37,9 @@ internal sealed class GatherData
     public IReadOnlyList<Vector3> Positions(uint gatheringPoint) => points.TryGetValue(gatheringPoint, out var l) ? l : Array.Empty<Vector3>();
 
     /// <summary>Where to stand for a node at this position: a recorded spot for awkward nodes, else the node itself.</summary>
-    public Vector3 StandFor(Vector3 node)
+    public Vector3 StandFor(uint point, Vector3 node)
     {
+        if (AntEggLedge.StandFor(point, node) is { } bank) return bank;
         foreach (var (n, stand) in offsets)
             if (Vector3.DistanceSquared(n, node) < 1f) return stand;
         return node;

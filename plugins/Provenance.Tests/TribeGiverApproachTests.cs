@@ -1,0 +1,87 @@
+using System.Numerics;
+using Provenance.Core.Logic.Run;
+using Provenance.Modules.Tribes.Logic;
+using Xunit;
+
+namespace Provenance.Tests;
+
+public class TribeGiverApproachTests
+{
+    private static readonly Vector3 Qhoterl = new(787f, -45.9f, -218.6f);
+
+    [Fact]
+    public void TheFlightEndsOnTheOpenPatchWithAFiveYalmWalkToQhoterl()
+    {
+        var spot = Assert.IsType<Vector3>(GiverApproach.Landing(817, 1032643, Qhoterl));
+        Assert.Equal(new Vector3(788f, -45.8f, -214f), spot);
+        Assert.InRange(Vector3.Distance(spot, Qhoterl), 4f, 5f);
+    }
+
+    [Fact]
+    public void TheTableApproachBelongsOnlyToQhoterlAtThisCamp()
+    {
+        Assert.Null(GiverApproach.Landing(816, 1032643, Qhoterl));
+        Assert.Null(GiverApproach.Landing(817, 1032644, Qhoterl));
+        Assert.Null(GiverApproach.Landing(817, 1032643, Qhoterl + Vector3.UnitY * 4f));
+    }
+
+    [Fact]
+    public void ThePlayersSavedSpotForThisGiverTakesPriorityWithoutFollowingThemOntoAnotherFloor()
+    {
+        var saved = new SavedLanding { Territory = 817, Npc = 1032643, NpcX = Qhoterl.X, NpcY = Qhoterl.Y, NpcZ = Qhoterl.Z, X = 789f, Y = -45.8f, Z = -218f };
+        Assert.Equal(saved.Spot, GiverApproach.Landing(817, saved.Npc, Qhoterl, [saved]));
+        Assert.Null(GiverApproach.Landing(817, saved.Npc, Qhoterl + Vector3.UnitY * 4f, [saved]));
+        Assert.Null(GiverApproach.Landing(817, 1032644, Qhoterl, [saved]));
+    }
+
+    [Fact]
+    public void TheReturnUsesTheSameApproachFromBothTheReportMarkerAndTheLiveGiver()
+    {
+        var spot = new ScriptSpot(8261555, 817, Qhoterl, 1032643, false);
+        var quest = new QuestScript { Giver = spot.Object, GiverSpot = spot };
+        var marker = new StepPlan(StepKind.Go, "where the quest is reported") { Spot = Qhoterl, Level = spot.Level };
+        var npc = new StepObject(1, spot.Object, StepObjectKind.Npc, "Qhoterl Pasol", Qhoterl, 0, true, true);
+        var talk = new StepPlan(StepKind.Talk, "report the quest") { Target = npc };
+        Assert.Equal(spot.Object, GiverApproach.ForStep(quest, marker, 817));
+        Assert.Equal(spot.Object, GiverApproach.ForStep(quest, talk, 817));
+        Assert.Equal(0u, GiverApproach.ForStep(quest, marker with { Level = 42 }, 817));
+        Assert.Equal(0u, GiverApproach.ForStep(quest, talk with { Kind = StepKind.Emote }, 817));
+    }
+
+    [Fact]
+    public void TheLandingHandsOverToAWalkOnlyWhenGroundedAndUsesASavedSpotIfAlreadyInReach()
+    {
+        Assert.Equal(GiverAction.Approach, GiverApproach.Next(4.7f, flying: true, mounted: true, inReach: false, atLanding: true));
+        Assert.Equal(GiverAction.WalkToGiver, GiverApproach.Next(4.7f, flying: false, mounted: true, inReach: false, atLanding: true));
+        Assert.Equal(GiverAction.WalkToGiver, GiverApproach.Next(null, flying: false, mounted: false, inReach: null, atLanding: true));
+        Assert.Equal(GiverAction.Talk, GiverApproach.Next(3.4f, flying: false, mounted: false, inReach: true, atLanding: true));
+    }
+
+    [Fact]
+    public void HoveringDirectlyOverTheGiverCannotStartADailyQuest()
+    {
+        var above = Qhoterl + Vector3.UnitY * 2f;
+        Assert.Equal(GiverAction.Approach, GiverApproach.Next(Vector3.Distance(above, Qhoterl), flying: true, mounted: true, inReach: true));
+    }
+
+    [Fact]
+    public void OnFootBesideTheTableAnExplicitRefusalRequiresAnotherApproach()
+    {
+        var besideTable = new Vector3(788f, -45.8f, -216f);
+        Assert.Equal(GiverAction.Approach, GiverApproach.Next(Vector3.Distance(besideTable, Qhoterl), flying: false, mounted: false, inReach: false));
+    }
+
+    [Fact]
+    public void APlayerWhoHasLandedGetsOffBeforeTalking()
+        => Assert.Equal(GiverAction.Dismount, GiverApproach.Next(2f, flying: false, mounted: true, inReach: true));
+
+    [Theory]
+    [InlineData(2f, true, GiverAction.Talk)]
+    [InlineData(5f, true, GiverAction.Talk)]
+    [InlineData(7f, true, GiverAction.Approach)]
+    [InlineData(3f, null, GiverAction.Talk)]
+    [InlineData(3.1f, null, GiverAction.Approach)]
+    [InlineData(null, null, GiverAction.Approach)]
+    public void AVisitChecksTheLiveGiverAndFallsBackToTheNormalThreeYalmTrip(float? distance, bool? inReach, GiverAction expected)
+        => Assert.Equal(expected, GiverApproach.Next(distance, flying: false, mounted: false, inReach));
+}

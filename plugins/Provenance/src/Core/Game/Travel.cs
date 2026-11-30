@@ -206,11 +206,12 @@ internal sealed unsafe partial class Travel
     /// <see cref="SpotRise"/> of it. Null, as for every trip that doesn't give one: from the player's height, as before.
     /// </param>
     /// <param name="useAethernet">Allow shard menus along the way. A direct trip uses a regular teleport and ordinary movement.</param>
+    /// <param name="useSavedLanding">Apply the player's landing, unless the caller routes via that spot itself.</param>
     public void GoTo(string description, uint territoryId, Vector2 approximateXz, float withinYalms, Func<Vector3?>? exactPosition, float? height = null,
-        bool useAethernet = true)
+        bool useAethernet = true, bool useSavedLanding = true)
     {
         // A spot the player saved for this NPC: the trip ends there, at its height (walked to like any known spot).
-        var saved = Landings?.Invoke() is { Count: > 0 } all ? Logic.Run.SavedLandings.For(all, territoryId, approximateXz) : null;
+        var saved = useSavedLanding && Landings?.Invoke() is { Count: > 0 } all ? Logic.Run.SavedLandings.For(all, territoryId, approximateXz) : null;
         if (saved != null)
         {
             var spot = saved.Spot;

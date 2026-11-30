@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.32.1
+
+**Qitari daily quests**
+
+Provenance now lands on open ground beside Qhoterl Pasol when picking up or handing in daily quests. During *Mother's Recipe*, your miner tries the known Splendid Ant Egg spots before searching the middle of the marked area.
+
+### Detailed changelog
+
+- **Quest pickup and hand-in.** The Tribes run waits for the character to land and dismount before trying to speak to the questgiver. At the Qitari camp, the approach gives the table beside Qhoterl Pasol a wider berth. A landing spot you saved takes priority.
+- **Splendid Ant Eggs.** For the mining point on the ledge, the miner lands on the bank below and walks to a spot with a clear view of the node. It checks whether the game will let it gather from there.
+- **Gathering.** Trips use the recorded height of a known gathering point. If one spot cannot be reached, the gatherer can move on to another. A failed trip to the centre of a search area counts as an attempt there too.
+- **Landing.** When there is no mapped floor beneath a flying character, navigation also checks places around the destination where it can land and walk the remaining distance.
+
 ## 0.32.0
 
 **Smoother take-offs and more room for Logbook runs**

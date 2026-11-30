@@ -7,6 +7,7 @@ using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.ClientState.Objects.Types;
 using FFXIVClientStructs.FFXIV.Client.Game;
+using BGCollisionModule = FFXIVClientStructs.FFXIV.Common.Component.BGCollision.BGCollisionModule;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Catalog;
@@ -73,7 +74,7 @@ internal sealed unsafe class Gatherer
     private GatherPoint? node;
     /// <summary>All GatheringPoint rows of the chosen node (base): the node spawns at one of them at a time.</summary>
     private HashSet<uint> nodePoints = new();
-    private readonly HashSet<(uint Point, int X, int Z)> visited = new();
+    private readonly GatheringSpotSearch spotSearch = new();
     /// <summary>Node groups (bases) given up on for a while: no landing next to the node, or it won't open.</summary>
     private readonly Dictionary<uint, DateTime> givenUp = new();
     private static readonly TimeSpan GiveUpFor = TimeSpan.FromMinutes(10);
@@ -82,7 +83,8 @@ internal sealed unsafe class Gatherer
     private const int MaxGiveUps = 3;
     /// <summary>Node groups dropped for the rest of the run: they couldn't be landed at or opened again and again.</summary>
     private readonly HashSet<uint> abandoned = new();
-    private Vector3 spot;
+    private GatheringSpot spot;
+    private (ulong Id, Vector3 At)? liveDestination;
     private int interactTries;
     private int approachWalks;
     private DateTime walkUntil;
@@ -162,8 +164,8 @@ internal sealed unsafe class Gatherer
             yield return $"node group (base) {n.BaseId}, territory {n.TerritoryId}, {(n.Timed ? "timed" : "regular")}, level {n.Level}, points {string.Join(",", nodePoints)}";
             if (current is { } c)
                 foreach (var s in BasePositions(c.ItemId, n.BaseId))
-                    yield return $"  spawn spot: point {s.Point} at {s.At.X:0.0}, {s.At.Y:0.0}, {s.At.Z:0.0}{(visited.Contains((s.Point, (int)s.At.X, (int)s.At.Z)) ? " (visited)" : "")}";
-            yield return $"spot travelled to: {spot.X:0.0}, {spot.Y:0.0}, {spot.Z:0.0}";
+                    yield return $"  spawn spot: point {s.Point} at {s.At.X:0.0}, {s.At.Y:0.0}, {s.At.Z:0.0}{(spotSearch.Visited(s) ? " (visited)" : "")}";
+            yield return $"spot travelled to: {spot.At.X:0.0}, {spot.At.Y:0.0}, {spot.At.Z:0.0}";
         }
         if (area is { } a)
             yield return $"area: territory {a.Territory}, centre {a.Centre.X:0.0}, {a.Centre.Z:0.0}, radius {a.Radius:0}, point base {a.PointBase}, class {a.ClassJob}, rounds without a node {areaRounds}";
@@ -200,7 +202,7 @@ internal sealed unsafe class Gatherer
         solving = null;
         luckUsed = collectableFull = false;
         lastIntegrity = 0;
-        visited.Clear();
+        spotSearch.Clear();
         givenUp.Clear();
         giveUps.Clear();
         skipNodes.Clear();
@@ -445,31 +447,31 @@ internal sealed unsafe class Gatherer
     /// area of its own: where its points were seen before (learned on this PC), then places to look from: the centre,
     /// and around it when the area is wide (point 0).
     /// </summary>
-    private List<(uint Point, Vector3 At)> BasePositions(uint itemId, uint baseId)
+    private List<GatheringSpot> BasePositions(uint itemId, uint baseId)
     {
         if (area is { } a && a.PointBase == baseId) return AreaSpots(a);
         return Catalog.GatherPoints(itemId).Where(p => p.BaseId == baseId && (visit == null || p.TerritoryId == visit.Territory))
-            .SelectMany(p => Catalog.Gather.Positions(p.PointId).Select(pos => (p.PointId, pos))).ToList();
+            .SelectMany(p => Catalog.Gather.Positions(p.PointId).Select(pos => new GatheringSpot(p.PointId, pos))).ToList();
     }
 
     /// <summary>A wider area than this is looked over from points around its centre too.</summary>
     private const float WideArea = 30f;
 
-    private List<(uint Point, Vector3 At)> AreaSpots(GatherArea a)
+    private List<GatheringSpot> AreaSpots(GatherArea a)
     {
-        var spots = new List<(uint Point, Vector3 At)>();
+        var spots = new List<GatheringSpot>();
         // Seen before: points of the base are only ever in the society's zone, but keep to the area's surroundings.
         var reach = a.Radius > 0 ? a.Radius + InView : float.MaxValue;
         foreach (var point in nodePoints)
         foreach (var pos in Catalog.Gather.Positions(point))
-            if (Across(pos, a.Centre) <= reach) spots.Add((point, pos));
-        if (a.PointId != 0) return spots.Count > 0 ? spots : [(a.PointId, a.Centre)];
-        spots.Add((0, a.Centre));
+            if (Across(pos, a.Centre) <= reach) spots.Add(new(point, pos));
+        if (a.PointId != 0) return spots.Count > 0 ? spots : [new(a.PointId, a.Centre)];
+        spots.Add(new(0, a.Centre, a.PointBase));
         if (a.Radius > WideArea)
             for (var k = 0; k < 4; k++)
             {
                 var angle = k * MathF.PI / 2;
-                spots.Add((0, a.Centre + new Vector3(MathF.Cos(angle), 0, MathF.Sin(angle)) * (a.Radius * 0.6f)));
+                spots.Add(new(0, a.Centre + new Vector3(MathF.Cos(angle), 0, MathF.Sin(angle)) * (a.Radius * 0.6f), a.PointBase));
             }
         return spots;
     }
@@ -504,7 +506,6 @@ internal sealed unsafe class Gatherer
         NextSpot();
     }
 
-    /// <summary>Travels to the nearest unvisited spawn spot of the node; once the node is in view, to the node itself.</summary>
     /// <summary>The chosen node is timed and its window has closed: it won't be at any of its spots until the next one.</summary>
     private bool WindowClosed => node is { Timed: true } n && !Eorzea.IsUp(n.Mask, DateTimeOffset.UtcNow)
         && !(visit?.OpensAt > DateTimeOffset.UtcNow);
@@ -521,41 +522,49 @@ internal sealed unsafe class Gatherer
         Go(Step.Choose);
     }
 
+    /// <summary>Travels to a visible node, else a recorded spawn, then the quest's suggested search area.</summary>
     private void NextSpot()
     {
         if (WindowClosed) { LeaveClosedWindow(); return; }
         var me = Services.Objects.LocalPlayer!.Position;
         // A node of this group already in view (the one next to the node just gathered): straight there.
-        if (Services.ClientState.TerritoryType == node!.TerritoryId && LiveNode() is { } seen && Vector3.Distance(seen.Position, me) < InView)
+        var inZone = Services.ClientState.TerritoryType == node!.TerritoryId;
+        if (inZone && LiveNode() is { } seen && Vector3.Distance(seen.Position, me) < InView)
         {
-            spot = seen.Position;
-            var standAt = Catalog.Gather.StandFor(spot);
-            travel.GoTo($"the {Catalog.ItemName(current!.Value.ItemId)} node", node.TerritoryId, new Vector2(standAt.X, standAt.Z), 2.8f,
-                () => LiveNode()?.Position is { } p ? Catalog.Gather.StandFor(p) : null);
-            Go(Step.Travel);
-            return;
+            spot = new(seen.BaseId, seen.Position);
+            liveDestination = (seen.GameObjectId, seen.Position);
         }
-        var spots = BasePositions(current!.Value.ItemId, node!.BaseId);
-        var open = spots.Where(s => !visited.Contains((s.Point, (int)s.At.X, (int)s.At.Z))).ToList();
-        if (open.Count == 0)
+        else
         {
-            // A quest node's area looked over again and again without the node in view: it isn't there for the run.
-            if (area != null && ++areaRounds >= AreaRounds)
+            liveDestination = null;
+            var spots = BasePositions(current!.Value.ItemId, node.BaseId);
+            var from = inZone ? me : visit?.Position;
+            var open = spotSearch.Remaining(spots, from);
+            if (open.Count == 0)
             {
-                Fail($"Couldn't find the node for {Catalog.ItemName(current.Value.ItemId)} around the quest's gathering area; gather it yourself.");
-                return;
+                if (area != null && ++areaRounds >= AreaRounds)
+                {
+                    Fail($"Couldn't find the node for {Catalog.ItemName(current.Value.ItemId)} around the quest's gathering area; gather it yourself.");
+                    return;
+                }
+                // Every spot seen: the group may have respawned.
+                spotSearch.Restart(spots);
+                open = spotSearch.Remaining(spots, from);
             }
-            // Every spot seen: the group respawned. Start over.
-            foreach (var s in spots) visited.Remove((s.Point, (int)s.At.X, (int)s.At.Z));
-            open = spots;
+            spot = open[0];
         }
-        var inZone = Services.ClientState.TerritoryType == node.TerritoryId;
-        var target = open.OrderBy(s => inZone ? Vector3.Distance(s.At, me) : visit is { } v ? Vector3.Distance(s.At, v.Position) : 0).First();
-        spot = target.At;
-        var stand = Catalog.Gather.StandFor(spot);
-        travel.GoTo($"the {Catalog.ItemName(current.Value.ItemId)} node", node.TerritoryId, new Vector2(stand.X, stand.Z), 2.8f,
-            () => LiveNode()?.Position is { } p ? Catalog.Gather.StandFor(p) : null, visit != null ? stand.Y : null);
+        var stand = Catalog.Gather.StandFor(spot.Point, spot.At);
+        var range = AntEggLedge.IsNode(spot.Point, spot.At) ? AntEggLedge.WalkRange : 2.8f;
+        travel.GoTo($"the {Catalog.ItemName(current!.Value.ItemId)} node", node.TerritoryId, new Vector2(stand.X, stand.Z), range,
+            VisibleStand, spot.ApproachHeight(stand));
         Go(Step.Travel);
+    }
+
+    private Vector3? VisibleStand()
+    {
+        var live = LiveNode();
+        liveDestination = live == null ? null : (live.GameObjectId, live.Position);
+        return live == null ? null : Catalog.Gather.StandFor(live.BaseId, live.Position);
     }
 
     /// <summary>A node of the group in view this far away is gone to directly.</summary>
@@ -582,7 +591,9 @@ internal sealed unsafe class Gatherer
         if (travel.Current == Travel.State.Failed)
         {
             log($"Couldn't get to the {Catalog.ItemName(current!.Value.ItemId)} node: {travel.Failure}", true);
-            MarkVisitedAt(spot);
+            if (liveDestination is { } failed)
+                skipNodes[failed.Id] = DateTime.UtcNow + GiveUpFor;
+            MarkTravelledSpot();
             Go(Step.Choose, 2);
             return;
         }
@@ -603,8 +614,14 @@ internal sealed unsafe class Gatherer
             return;
         }
         // Nothing at this spot right now: try the next one.
-        MarkVisitedAt(spot);
+        MarkTravelledSpot();
         NextSpot();
+    }
+
+    private void MarkTravelledSpot()
+    {
+        if (liveDestination is { } observed) MarkVisitedAt(observed.At);
+        else spotSearch.Mark(spot);
     }
 
     /// <summary>
@@ -613,6 +630,21 @@ internal sealed unsafe class Gatherer
     /// </summary>
     private static bool InReach(Vector3 node, Vector3 me)
         => Vector2.Distance(new Vector2(node.X, node.Z), new Vector2(me.X, me.Z)) < 3.2f && MathF.Abs(node.Y - me.Y) < 2.7f;
+
+    private static bool CanOpenHere(IGameObject node, Vector3 feet)
+    {
+        if (InReach(node.Position, feet)) return true;
+        var c = Services.Condition;
+        return AntEggLedge.CanOpen(node.BaseId, node.Position, feet,
+            !c[ConditionFlag.InFlight] && !c[ConditionFlag.Diving] && !c[ConditionFlag.Jumping] && !c[ConditionFlag.Jumping61],
+            () => Interact.InReach(node), ClearSight);
+    }
+
+    private static bool ClearSight(Vector3 from, Vector3 to)
+    {
+        var ray = to - from;
+        return !BGCollisionModule.RaycastMaterialFilter(from, Vector3.Normalize(ray), out _, ray.Length());
+    }
 
     /// <summary>
     /// The last yalms. In reach: open it (from the mount too; opening lands and dismounts by itself).
@@ -627,7 +659,7 @@ internal sealed unsafe class Gatherer
         if (!mounted) mustLand = landingForCordial = false;
         // Landing only for a cordial, and the GP came back meanwhile: open from where we are.
         if (landingForCordial && NeedsGpFirst() == null) mustLand = landingForCordial = false;
-        if (!mustLand && InReach(live.Position, me.Position))
+        if (!mustLand && CanOpenHere(live, me.Position))
         {
             Vnav.Stop();
             Go(Step.Interact);
@@ -654,9 +686,11 @@ internal sealed unsafe class Gatherer
         }
         approachWalks++;
         Status = "Walking up to the node";
-        // The walkable ground nearest the node: a node set in a wall opens from its foot.
-        var goal = Vnav.NearestPoint(live.Position, 3f, 4f) ?? live.Position;
-        if (!Vnav.MoveCloseTo(goal, false, 0.8f, mayMount: false)) Vnav.MoveTo(goal, false, mayMount: false);
+        // A node set in a wall or on a ledge can open from its recorded stand alongside it.
+        var stand = Catalog.Gather.StandFor(live.BaseId, live.Position);
+        var goal = Vnav.NearestPoint(stand, 3f, 4f) ?? stand;
+        var range = AntEggLedge.IsNode(live.BaseId, live.Position) ? AntEggLedge.WalkRange : 0.8f;
+        if (!Vnav.MoveCloseTo(goal, false, range, mayMount: false)) Vnav.MoveTo(goal, false, mayMount: false);
         walkUntil = DateTime.UtcNow.AddSeconds(10);
         Wait(0.5);
     }
@@ -676,7 +710,7 @@ internal sealed unsafe class Gatherer
         {
             landMoves++;
             landPresses = 0;
-            if (Vnav.NearestPoint(live.Position, 4f, 6f) is { } beside)
+            if (Vnav.NearestPoint(Catalog.Gather.StandFor(live.BaseId, live.Position), 4f, 6f) is { } beside)
             {
                 Status = "Flying down to the node";
                 Vnav.MoveTo(beside, true);
@@ -737,8 +771,8 @@ internal sealed unsafe class Gatherer
     private void MarkVisitedAt(Vector3 position)
     {
         var nearest = BasePositions(current!.Value.ItemId, node!.BaseId)
-            .Where(s => Across(s.At, position) < 3f).OrderBy(s => Across(s.At, position)).FirstOrDefault();
-        if (nearest.Point != 0) visited.Add((nearest.Point, (int)nearest.At.X, (int)nearest.At.Z));
+            .Where(s => s.Point != 0 && Across(s.At, position) < 3f).OrderBy(s => Across(s.At, position)).FirstOrDefault();
+        if (nearest.Point != 0) spotSearch.Mark(nearest);
     }
 
     /// <summary>
@@ -749,11 +783,12 @@ internal sealed unsafe class Gatherer
     {
         Vnav.Stop();
         MarkVisitedAt(live.Position);
-        // Only this node, while another of its group is in view: that one is tried next, the group isn't given up.
+        // An unopened quest spawn can be known even when it is still outside the object table.
         skipNodes[live.GameObjectId] = DateTime.UtcNow + GiveUpFor;
-        if (LiveNode() is { } other && Vector3.Distance(other.Position, live.Position) < InView)
+        if (LiveNode() is { } other && Vector3.Distance(other.Position, live.Position) < InView
+            || area != null && spotSearch.Remaining(BasePositions(current!.Value.ItemId, node!.BaseId), live.Position).Any(s => s.Point != 0))
         {
-            log($"{why} Trying the other {Catalog.ItemName(current!.Value.ItemId)} node in view.", false);
+            log($"{why} Trying another {Catalog.ItemName(current!.Value.ItemId)} node.", false);
             mustLand = false;
             NextSpot();
             return;
@@ -780,7 +815,15 @@ internal sealed unsafe class Gatherer
         var live = LiveNode();
         if (live == null || Across(live.Position, me.Position) > NodeHere) { Go(Step.Choose); return; }
         // Drifted out of reach (a landing that slid down a slope): walk up again first.
-        if (!InReach(live.Position, me.Position) && approachWalks < ApproachWalks) { Go(Step.Approach); return; }
+        if (!CanOpenHere(live, me.Position))
+        {
+            if (approachWalks < ApproachWalks) { Go(Step.Approach); return; }
+            if (AntEggLedge.IsNode(live.BaseId, live.Position))
+            {
+                GiveUp(live, $"Couldn't reach the {Catalog.ItemName(current!.Value.ItemId)} node from the bank.");
+                return;
+            }
+        }
         var c = Services.Condition;
         if ((c[ConditionFlag.InFlight] || c[ConditionFlag.Mounted]) && interactTries >= 2)
         {
