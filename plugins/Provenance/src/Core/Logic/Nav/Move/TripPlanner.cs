@@ -160,7 +160,7 @@ public static class TripPlanner
     private const float BesideAbove = 1.5f;
 
     /// <param name="links">
-    /// The zone's links usable now (lifts, ferries, shards, cosmoliners â€¦; see <see cref="LinkPlanner"/>), taken on the
+    /// The zone's links usable now (lifts, ferries, shards, cosmoliners Ã¢â‚¬Â¦; see <see cref="LinkPlanner"/>), taken on the
     /// ground when they make the way quicker or are the only way. Null or empty: walking and flying only.
     /// </param>
     public static async Task<TripPlan> Plan(ITripMaps maps, TripRequest r, CancellationToken cancel, IReadOnlyList<NavLink>? links = null)
@@ -201,7 +201,7 @@ public static class TripPlanner
                 var (flown, flightWhy) = await Flown(maps, r, r.From, cancel).ConfigureAwait(false);
                 if (flown != null)
                 {
-                    if (flown.Failure == null || !onFoot || !JoinedAtGoal(ground, r)) return flown;
+                    if (flown.Failure == null || !onFoot || !JoinedAtGoal(ground, r, maps)) return flown;
                     note = "Taking the walking route because no flight to the goal was found.";
                 }
                 else if (!onFoot) failure = $"No way there: {why}, and {flightWhy}.";

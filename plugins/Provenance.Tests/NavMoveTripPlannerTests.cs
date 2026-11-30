@@ -478,6 +478,26 @@ public class NavMoveTripPlannerTests
     }
 
     [Fact]
+    public void AFlightCannotFinishBehindAClosedQuestGateOnTheSameFloor()
+    {
+        var goal = new Vector3(0, 12, 60);
+        var gate = goal - new Vector3(0, 0, 1);
+        var maps = new FakeMaps
+        {
+            GroundUnderAnswer = _ => goal.Y,
+            AirNearAnswer = _ => new Vector3(0, 15, 50),
+            WalkAnswer = (from, to) => Ready(Straight(from, to == goal ? gate : to)),
+            ClosedGate = (from, to) => from == gate && to == goal,
+        };
+        var request = Request(goal, range: 1.5f) with { From = new Vector3(0, 22, 0), Flying = true, Mounted = true };
+
+        var plan = Plan(maps, request);
+
+        Assert.Contains("gate", plan.Failure);
+        Assert.Empty(plan.Legs);
+    }
+
+    [Fact]
     public void AFlightCanStillLandAndWalkAsCloseAsTheFloorReachesToACounter()
     {
         var goal = new Vector3(0, 12, 60);
