@@ -17,6 +17,15 @@ internal static unsafe class GameState
 
     public static uint CurrentJob => Services.Objects.LocalPlayer?.ClassJob.RowId ?? 0;
 
+    /// <summary>Refreshes a running automatic Away countdown. A negative countdown means the character is already away.</summary>
+    public static void RefreshAutoAway()
+    {
+        if (Services.Objects.LocalPlayer == null) return;
+        var timers = InputTimerModule.Instance();
+        if (timers != null && timers->AutoAfkTimeLimit > 0 && timers->AfkTimer > 0)
+            timers->AfkTimer = 0;
+    }
+
     /// <summary>Server time (Unix seconds), or the PC's clock when the game has none.</summary>
     public static long ServerTime()
     {
