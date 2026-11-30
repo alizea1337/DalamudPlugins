@@ -885,7 +885,8 @@ internal sealed unsafe class QuestStepper
                 Status = $"Talking to {target!.Name.TextValue}";
                 lastTalkedKey = p.Target!.Key;
                 lastTalkedBase = target.BaseId;
-                if (!QuestSteps.Talk(target, travels: script!.Territories.Count > 0)) Note($"talking to {target.Name.TextValue} didn't start");
+                if (!QuestSteps.Talk(target, travels: script!.Territories.Count > 0, mayRide: !p.OnFoot && !StepRules.RidingQuestMount(script!, snap)))
+                    Note($"talking to {target.Name.TextValue} didn't start");
                 memory.Note(p.Key, now);
                 Note($"talk {target.Name.TextValue} ({target.BaseId}) {Interact.Distance(target):0.0} yalms away, try {memory.Count(p.Key)}");
                 return;
@@ -1084,6 +1085,12 @@ internal sealed unsafe class QuestStepper
             else
             {
                 memory.Tried.Add(p.Target.Key);
+                // The game wouldn't let the character do it from anywhere it got to: kept, so that is the reason if nothing else works.
+                if (LiveTarget(p) is { } live && Interact.Refusal(live) is { } why)
+                {
+                    memory.Unreached[p.Target.Key] = why.TrimEnd('.') + ".";
+                    Note($"{p.Kind} on {p.Target.Name} ({p.Target.BaseId}): out of reach ({why})");
+                }
                 Note($"{p.Kind} on {p.Target.Name} ({p.Target.BaseId}) {StepRules.InteractTries} times without anything changing; trying something else");
             }
         }
@@ -1881,12 +1888,17 @@ internal sealed unsafe class QuestStepper
     /// <summary>
     /// Flying on one's own mount beside the target (not right above it), for a step done on foot: getting off for it
     /// would drop the character straight down beside the target (off a platform, into the water below). The trip comes
-    /// down first then (it knows whether the floor right below is the target's), so it isn't in reach yet.
+    /// down first then (it knows whether the floor right below is the target's), so it isn't in reach yet. Nor while
+    /// Provenance's own navigation is still bringing the character down, or working out the way on from where it came
+    /// down (<see cref="Travel.OwnTripLanding"/>): cut short, the mount drifts down wherever it is (onto a roof beside the
+    /// target), and the game refuses the talk from there.
     /// </summary>
     private bool WouldDropBeside(StepPlan p, StepSnapshot snap)
     {
-        if (!snap.Flying || p.Kind is not (StepKind.Talk or StepKind.Emote or StepKind.UseItem or StepKind.Fight)) return false;
+        if (p.Kind is not (StepKind.Talk or StepKind.Emote or StepKind.UseItem or StepKind.Fight)) return false;
         if (script!.Mount is { } qm && snap.Mount == qm.Mount) return false;
+        if (Travel.OwnTripLanding) return true;
+        if (!snap.Flying) return false;
         return (p.Target?.Position ?? p.Spot) is { } at && !Landing.RightAboveIt(snap.Player, at);
     }
 

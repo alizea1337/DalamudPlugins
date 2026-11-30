@@ -142,6 +142,11 @@ public sealed class StepMemory
     public HashSet<ulong> Tried { get; } = new();
     /// <summary>To-do spots and markers gone to and looked at since the last progress.</summary>
     public HashSet<uint> Looked { get; } = new();
+    /// <summary>
+    /// Objects (<see cref="StepObject.Key"/>) among <see cref="Tried"/> the game wouldn't let the character talk to or
+    /// use from anywhere it got to (stranded on a roof beside an NPC), with why in plain words; cleared by progress.
+    /// </summary>
+    public Dictionary<ulong, string> Unreached { get; } = new();
     /// <summary>Attempts at the current step's interactions, cleared by progress.</summary>
     public Dictionary<string, Attempt> Attempts { get; } = new();
     /// <summary>
@@ -240,6 +245,7 @@ public sealed class StepMemory
         {
             Tried.Clear();
             Looked.Clear();
+            Unreached.Clear();
             Attempts.Clear();
             notForItem.Clear();
         }
@@ -854,6 +860,9 @@ public static class StepRules
         }
         if (craftShort)
             return Ask("Out of the materials for the quest's item, and nobody marked hands out more; get them from the quest's NPC, then resume.");
+        // Its target was there but out of reach: that is the reason, not a guess at what the step wants.
+        if (s.Objects.FirstOrDefault(o => m.Unreached.ContainsKey(o.Key)) is { } unreached)
+            return Ask($"Couldn't reach {unreached.Name}: {m.Unreached[unreached.Key]} Do it yourself, then resume.");
         return Ask("Can't tell what this step wants (nothing marked nearby, no map marker); do it yourself, then resume.");
     }
 

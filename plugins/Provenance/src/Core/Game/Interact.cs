@@ -103,10 +103,14 @@ internal static unsafe class Interact
     /// as it always did.
     /// </summary>
     /// <param name="travels">Talking to it can take the character elsewhere (an aetheryte, a door, an innkeeper, a ferry NPC).</param>
-    public static bool With(IGameObject o, bool travels = false)
+    /// <param name="mayRide">
+    /// A step nearer may mount up and fly, where walking can't get nearer (stranded on a roof or a ledge beside it with
+    /// no small drop down): false while carrying something a mount would drop.
+    /// </param>
+    public static bool With(IGameObject o, bool travels = false, bool mayRide = true)
     {
         var guarded = Vnav.IsOwn && Services.Objects.LocalPlayer is { } me ? me.Position : (Vector3?)null;
-        if (guarded is { } from && !Guard(o, from)) return false;
+        if (guarded is { } from && !Guard(o, from, mayRide)) return false;
         if (travels) MoveIntent.Expect(30, "talking to " + o.Name.TextValue);
         var ts = TargetSystem.Instance();
         if (ts == null) return false;
@@ -122,11 +126,12 @@ internal static unsafe class Interact
     private static bool stepAsked;
 
     /// <summary>Whether a click may go out now; otherwise steps nearer, waits or gives up (said once in the debug log).</summary>
-    private static bool Guard(IGameObject o, Vector3 me)
+    private static bool Guard(IGameObject o, Vector3 me, bool mayRide)
     {
         Listen();
         var now = DateTime.UtcNow;
-        var d = Tries.Next(now, o.GameObjectId, me, stepAsked && Vnav.Busy);
+        // A step nearer that ended: the navigation's reason when it couldn't make it (each trip starts without one).
+        var d = Tries.Next(now, o.GameObjectId, me, stepAsked && Vnav.Busy, Vnav.Failure?.Text);
         if (d.Move != TalkMove.Wait && d.Move != TalkMove.StopStep) stepAsked = false;
         switch (d.Move)
         {
@@ -134,7 +139,8 @@ internal static unsafe class Interact
                 return true;
             case TalkMove.Step:
                 DebugLog.Write("travel", $"the game didn't let the character talk to {o.Name.TextValue} from {Distance(o):0.0} yalms; stepping nearer (to within {d.Within:0.0})");
-                stepAsked = Vnav.MoveCloseTo(o.Position, false, d.Within, mayMount: false);
+                // Walked, over a small drop off a roof or ledge beside it; flown only where the walk can't get nearer.
+                stepAsked = Vnav.MoveCloseTo(o.Position, mayRide, d.Within, mayMount: mayRide);
                 return false;
             case TalkMove.StopStep:
                 Vnav.Stop();

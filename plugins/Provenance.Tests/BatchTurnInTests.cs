@@ -59,6 +59,29 @@ public class BatchTurnInTests
         return StepRules.Decide(q, s, m, T0, stopAtReport: stopAtReport);
     }
 
+    // ------------------------------------------------------------------ the report's NPC out of reach
+
+    [Fact]
+    public void ATurnInWhoseNpcCouldntBeReachedIsLeftWithThatReasonNotAGuess()
+    {
+        // The talks to Regitt were refused from a roof beside him, and his marked spot was looked at: nothing else to try.
+        var q = TalkQuest();
+        var regitt = Obj(1, Giver, 500, "Regitt");
+        var s = Snap(q, 255, new[] { regitt });
+        var m = new StepMemory();
+        m.Observe(s.Signature(), T0);
+        m.Tried.Add(regitt.Key);
+        m.Looked.Add(Giver + 7);
+        var guess = StepRules.Decide(q, s, m, T0, stopAtReport: false);
+        Assert.True(guess.What.Contains("Can't tell"), guess.ToString());
+
+        m.Unreached[regitt.Key] = "the game doesn't let the character do that from where it stands, and stepping nearer failed: No way there.";
+        var ask = StepRules.Decide(q, s, m, T0, stopAtReport: false);
+        Assert.Equal(StepKind.AskUser, ask.Kind);
+        Assert.StartsWith("Couldn't reach Regitt: the game doesn't let", ask.What);
+        Assert.DoesNotContain("Can't tell", ask.What);
+    }
+
     // ------------------------------------------------------------------ the stepper stops before the report
 
     [Fact]

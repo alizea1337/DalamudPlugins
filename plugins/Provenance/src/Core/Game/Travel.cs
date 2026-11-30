@@ -508,6 +508,14 @@ internal sealed unsafe partial class Travel
         }
     }
 
+    /// <summary>
+    /// Provenance's own navigation is flying a trip, or working out the way on from where it came down: it lands on ground
+    /// joined on foot to the goal itself (<see cref="Logic.Nav.Move.TripPlanner"/>), and when it comes down elsewhere (a
+    /// roof or a ledge beside the goal) it walks off a small drop or takes off again. Nothing else cuts in meanwhile: no
+    /// arriving in the air, no coming down on the floor at the target, no stepping in to talk. With vnavmesh never.
+    /// </summary>
+    public static bool OwnTripLanding => Vnav.IsOwn && Vnav.Busy && (Services.Condition[ConditionFlag.InFlight] || Vnav.Pathfinding);
+
     private void Walk(Vector3? position)
     {
         if (position is not { } me) return;
@@ -529,7 +537,9 @@ internal sealed unsafe partial class Travel
         // A spot whose height is known, not in view: at the foot of its cliff (or above it) isn't there yet; the walk
         // goes on to it (vnavmesh paths up or round).
         var spotOff = seen == null && approxHeight != null && !KeepMount && Math.Abs(me.Y - target.Y) > Math.Max(SpotRise, range);
-        if (flat <= range && rise <= maxRise && !spotOff)
+        // Provenance's own navigation lands its flight itself: nothing below cuts in while it does (see OwnTripLanding).
+        var ownLanding = OwnTripLanding;
+        if (flat <= range && rise <= maxRise && !spotOff && !ownLanding)
         {
             // In the air beside it with no floor right below at its height: getting off here would drop the character beside it.
             if (LandFirst(me, target, seen)) return;
@@ -556,7 +566,7 @@ internal sealed unsafe partial class Travel
             // Walking on: within the trip's reach, not yet the game's (an NPC behind a counter).
         }
         // (Heading for the open spot near a target under a roof: the way in is on foot from there, not down through the roof.)
-        if (flat <= range + 2f && rise > maxRise && !HeadingForLanding)
+        if (flat <= range + 2f && rise > maxRise && !HeadingForLanding && !ownLanding)
         {
             if (landingSince == default)
             {

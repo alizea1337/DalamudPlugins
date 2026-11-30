@@ -72,7 +72,8 @@ public sealed class TalkTries
         => gaveUp != null && id == target && now - gaveUpAt < GiveUpFor && Vector3.Distance(me, gaveUpFrom) <= SameSpot ? gaveUp : null;
 
     /// <param name="stepRunning">The navigation is still walking the step asked for.</param>
-    public TalkDecision Next(DateTime now, ulong id, Vector3 me, bool stepRunning)
+    /// <param name="stepFailure">Why the navigation couldn't make the step (stuck on a roof with no way down), or null.</param>
+    public TalkDecision Next(DateTime now, ulong id, Vector3 me, bool stepRunning, string? stepFailure = null)
     {
         if (id != target) Start(id);
         if (gaveUp != null)
@@ -86,7 +87,9 @@ public sealed class TalkTries
                 return now - stepSince < StepPatience ? new TalkDecision(TalkMove.Wait) : new TalkDecision(TalkMove.StopStep);
             stepping = false;
             if (Vector3.Distance(me, stepFrom) <= SameSpot)
-                return Give(now, me, "the game doesn't let the character do that from where it stands, and there's no ground nearer to it");
+                return Give(now, me, stepFailure is { Length: > 0 } why
+                    ? $"the game doesn't let the character do that from where it stands, and stepping nearer failed: {why}"
+                    : "the game doesn't let the character do that from where it stands, and there's no ground nearer to it");
         }
         if (refused && Vector3.Distance(me, clickedFrom) <= SameSpot)
         {

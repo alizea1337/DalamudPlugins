@@ -133,6 +133,20 @@ public class TalkTriesTests
     }
 
     [Fact]
+    public void AStepTheNavigationRefusedGivesUpWithTheNavigationsReason()
+    {
+        // On a roof beside the NPC, with no way down: the step nearer can't be walked, and the reason says why.
+        var t = new TalkTries();
+        Refused(t, 0, Counter);
+        t.Next(At(1.5), Antoinaut, Counter, stepRunning: false);
+        var d = t.Next(At(3), Antoinaut, Counter, stepRunning: false,
+            stepFailure: "No way there: the character is on a roof or ledge 2 yalms beside it, not joined on foot to its ground, with no way down.");
+        Assert.Equal(TalkMove.GiveUp, d.Move);
+        Assert.Contains("roof or ledge", d.Reason);
+        Assert.Contains("no way down", d.Reason);
+    }
+
+    [Fact]
     public void TwoStepsAtMostThenTheLastRefusalGivesUp()
     {
         var t = new TalkTries();
