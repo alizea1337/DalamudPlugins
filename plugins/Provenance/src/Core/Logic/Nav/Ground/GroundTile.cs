@@ -35,9 +35,14 @@ public sealed class GroundTile
 {
     /// <summary>"PGT" and a format number, at the start of a saved tile.</summary>
     private const uint Magic = 0x31_54_47_50; // "PGT1"
-    /// <summary>2: Detour's data is preceded by its length and a checksum.</summary>
-    private const ushort Format = 2;
-    /// <summary>The header of a saved tile: magic, format, place, fingerprint, whether it holds ground.</summary>
+    /// <summary>
+    /// 2: Detour's data is preceded by its length and a checksum. 3: the search tree over the polygons may be left out
+    /// (<see cref="GroundSearchTree"/>).
+    /// </summary>
+    private const ushort Format = 3;
+    /// <summary>The byte after the fingerprint: no ground, ground with Detour's whole data, ground without its search tree.</summary>
+    private const byte Empty = 0, Whole = 1, NoTree = 2;
+    /// <summary>The header of a saved tile: magic, format, place, fingerprint, what it holds.</summary>
     private const int Head = 4 + 2 + 4 + 4 + 8 + 1;
 
     internal GroundTile(TileCoord coord, ulong fingerprint, DtMeshData? data, int sourceTriangles, GroundPartition? partition = null,
@@ -146,16 +151,29 @@ public sealed class GroundTile
     /// data, a checksum of it and the data. The same tile gives the same bytes on any PC. How a whole zone's tiles are
     /// kept together is the saved map's business.
     /// </summary>
+    /// <param name="settings">
+    /// The settings the tile was built with. Given, the search tree over the polygons is left out whenever building it
+    /// again from the polygons gives the very same tree (checked here, tile by tile); without them it is kept.
+    /// </param>
     /// <exception cref="InvalidOperationException">The tile has a <see cref="Problem"/>: it is built again next time, never saved.</exception>
-    public byte[] ToBytes()
+    public byte[] ToBytes(GroundSettings? settings = null)
     {
         if (Problem != null) throw new InvalidOperationException($"Tile {Coord} has a problem ({Problem}) and is not to be saved.");
         byte[] data = Array.Empty<byte>();
+        var kind = Empty;
         if (Data != null)
         {
+            var written = Data;
+            kind = Whole;
+            if (settings != null && Data.header.bvNodeCount > 0 && GroundSearchTree.Build(Data, settings.CellHeight) is { } again
+                && GroundSearchTree.Same(Data.bvTree, Data.header.bvNodeCount, again))
+            {
+                written = WithoutTree(Data);
+                kind = NoTree;
+            }
             using var detour = new MemoryStream();
             using (var writer = new BinaryWriter(detour, System.Text.Encoding.UTF8, leaveOpen: true))
-                new DtMeshDataWriter().Write(writer, Data, RcByteOrder.LITTLE_ENDIAN, false);
+                new DtMeshDataWriter().Write(writer, written, RcByteOrder.LITTLE_ENDIAN, false);
             data = detour.ToArray();
         }
         using var stream = new MemoryStream();
@@ -166,7 +184,7 @@ public sealed class GroundTile
             writer.Write(Coord.X);
             writer.Write(Coord.Z);
             writer.Write(Fingerprint);
-            writer.Write(Data != null);
+            writer.Write(kind);
             if (Data != null)
             {
                 writer.Write(data.Length);
@@ -175,6 +193,26 @@ public sealed class GroundTile
             }
         }
         return stream.ToArray();
+    }
+
+    /// <summary>The same data with no search tree, in a copy of its own (the tile itself may be in use).</summary>
+    private static DtMeshData WithoutTree(DtMeshData data)
+    {
+        var h = data.header;
+        var header = new DtMeshHeader
+        {
+            magic = h.magic, version = h.version, x = h.x, y = h.y, layer = h.layer, userId = h.userId,
+            polyCount = h.polyCount, vertCount = h.vertCount, maxLinkCount = h.maxLinkCount,
+            detailMeshCount = h.detailMeshCount, detailVertCount = h.detailVertCount, detailTriCount = h.detailTriCount,
+            bvNodeCount = 0, offMeshConCount = h.offMeshConCount, offMeshBase = h.offMeshBase,
+            walkableHeight = h.walkableHeight, walkableRadius = h.walkableRadius, walkableClimb = h.walkableClimb,
+            bmin = h.bmin, bmax = h.bmax, bvQuantFactor = h.bvQuantFactor,
+        };
+        return new DtMeshData
+        {
+            header = header, polys = data.polys, verts = data.verts, detailMeshes = data.detailMeshes, detailVerts = data.detailVerts,
+            detailTris = data.detailTris, bvTree = Array.Empty<DtBVNode>(), offMeshCons = data.offMeshCons,
+        };
     }
 
     private static ulong Checksum(ReadOnlySpan<byte> data)
@@ -198,9 +236,10 @@ public sealed class GroundTile
         var coord = new TileCoord(BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(6)), BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(10)));
         var fingerprint = BinaryPrimitives.ReadUInt64LittleEndian(bytes.AsSpan(14));
         DtMeshData? data = null;
-        if (bytes[22] > 1) throw new InvalidDataException("A damaged ground tile (its header).");
-        if (bytes[22] == 0 && bytes.Length != Head) throw new InvalidDataException("A damaged ground tile (bytes after an empty tile).");
-        if (bytes[22] != 0)
+        var kind = bytes[22];
+        if (kind > NoTree) throw new InvalidDataException("A damaged ground tile (its header).");
+        if (kind == Empty && bytes.Length != Head) throw new InvalidDataException("A damaged ground tile (bytes after an empty tile).");
+        if (kind != Empty)
         {
             const int body = Head + 4 + 8;
             if (bytes.Length < body) throw new InvalidDataException("A cut-off ground tile.");
@@ -213,6 +252,12 @@ public sealed class GroundTile
                 var buffer = new RcByteBuffer(bytes[body..]);
                 buffer.Order(RcByteOrder.LITTLE_ENDIAN);
                 data = new DtMeshDataReader().Read(buffer, settings.VertsPerPoly);
+                if (kind == NoTree)
+                {
+                    var tree = GroundSearchTree.Build(data, settings.CellHeight) ?? Array.Empty<DtBVNode>();
+                    data.bvTree = tree;
+                    data.header.bvNodeCount = tree.Length;
+                }
             }
             catch (Exception e) when (e is not InvalidDataException)
             {

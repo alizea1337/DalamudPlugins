@@ -227,6 +227,10 @@ asks to mark):
   world in double precision (so that neighbouring tiles agree about every cell they share), to cut a triangle off
   at the grid's first row and column, to keep the spans in one pooled array instead of an object each, and to fill
   Recast's compact height field without an object per span.
+- `src/Core/Logic/Nav/Ground/GroundSearchTree.cs`: the bounds per polygon of a tile's search tree, from Detour's
+  `createBVTree` (`DetourNavMeshBuilder.cpp`; DotRecast's port `DtNavMeshBuilder.CreateBVTree` is private), worked
+  out from a finished tile's polygons and detail mesh instead of from the build's own arrays, so that a saved tile can
+  leave the tree out and build it again when it is read; the tree itself is DotRecast's `DtNavMeshBuilder.Subdivide`.
 
 ## Nunito
 
