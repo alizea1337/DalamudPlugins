@@ -48,9 +48,10 @@ public sealed class GroundMap : IDisposable
     private readonly ReaderWriterLockSlim gate = new(LockRecursionPolicy.NoRecursion);
     private readonly Dictionary<TileCoord, (GroundTile Tile, long Ref)> tiles = new();
     private readonly ConcurrentBag<Searcher> searchers = new();
-    private readonly DtQueryDefaultFilter filter;
+    /// <summary>Every question's filter when no <see cref="NavRules"/> are given.</summary>
+    private readonly NavFilter filter;
     /// <summary>Walked ground only: no water tops (for landing, and the step from water onto a floor).</summary>
-    private readonly DtQueryDefaultFilter walkFilter;
+    private readonly NavFilter walkFilter;
 
     /// <param name="maxTiles">How many tiles the map can hold at once (Detour sets room aside for each).</param>
     public GroundMap(GroundSettings settings, int maxTiles = 1 << 14)
@@ -59,11 +60,8 @@ public sealed class GroundMap : IDisposable
         if (settings.SwimCost < 1) throw new ArgumentException("Swimming can't cost less than walking: the search would lose its way.", nameof(settings));
         var init = new DtNavMeshParams { orig = RcVec3f.Zero, tileWidth = settings.TileSize, tileHeight = settings.TileSize, maxTiles = maxTiles, maxPolys = 1 << DtDetour.DT_POLY_BITS };
         mesh.Init(init, settings.VertsPerPoly);
-        var costs = new float[DtDetour.DT_MAX_AREAS];
-        Array.Fill(costs, 1f);
-        costs[GroundTileBuilder.DetourWater] = settings.SwimCost;
-        filter = new DtQueryDefaultFilter((int)(GroundFlags.Walk | GroundFlags.Swim | GroundFlags.Link), 0, costs);
-        walkFilter = new DtQueryDefaultFilter((int)GroundFlags.Walk, (int)GroundFlags.Swim, costs);
+        filter = new NavFilter(settings);
+        walkFilter = new NavFilter(settings, walkOnly: true);
     }
 
     public GroundSettings Settings { get; }
@@ -306,17 +304,58 @@ public sealed class GroundMap : IDisposable
         }
     }
 
+    /// <summary>One step a search can take: from a polygon (or link) to the next, with a point in each.</summary>
+    internal readonly record struct Step(long Ref, DtMeshTile Tile, DtPoly Poly, long NextRef, DtMeshTile NextTile, DtPoly NextPoly, RcVec3f From, RcVec3f To);
+
+    /// <summary>Every step from a polygon to a neighbour (links included) the map holds now: for the filter's tests.</summary>
+    internal List<Step> Steps() => Read(0, static (map, _, _) => map.AllSteps());
+
+    private List<Step> AllSteps()
+    {
+        var steps = new List<Step>();
+        foreach (var (tile, reference) in tiles.Values)
+        {
+            if (tile.Data == null || reference == 0) continue;
+            var meshTile = mesh.GetTileByRef(reference);
+            if (meshTile?.data == null) continue;
+            var baseRef = mesh.GetPolyRefBase(meshTile);
+            for (var i = 0; i < meshTile.data.header.polyCount; i++)
+            {
+                var poly = meshTile.data.polys[i];
+                for (var k = poly.firstLink; k != DtDetour.DT_NULL_LINK; k = meshTile.links[k].next)
+                {
+                    var next = meshTile.links[k].refs;
+                    if (next == 0) continue;
+                    mesh.GetTileAndPolyByRefUnsafe(next, out var nextTile, out var nextPoly);
+                    steps.Add(new Step(baseRef | (long)i, meshTile, poly, next, nextTile, nextPoly, Rc(Centre(meshTile, poly)), Rc(Centre(nextTile, nextPoly))));
+                }
+            }
+        }
+        return steps;
+    }
+
+    private static Vector3 Centre(DtMeshTile tile, DtPoly poly)
+    {
+        var sum = Vector3.Zero;
+        for (var v = 0; v < poly.vertCount; v++) sum += Corner(tile.data, poly.verts[v]);
+        return sum / Math.Max(1, poly.vertCount);
+    }
+
     /// <summary>
     /// A path on the ground from <paramref name="from"/> to <paramref name="to"/>. Both are first put on the ground:
     /// the nearest walkable point within <paramref name="reachXz"/> across and <paramref name="reachY"/> up or down.
     /// The path ends at the goal's point on the ground when it is reached, and otherwise at the reachable point
     /// nearest the goal, with <see cref="GroundPath.End"/> saying why.
     /// </summary>
-    public GroundPath FindPath(Vector3 from, Vector3 to, float reachXz = 3f, float reachY = 5f)
-        => Read((from, to, reachXz, reachY), static (map, s, q) => map.Search(s, q.from, q.to, q.reachXz, q.reachY));
+    /// <param name="rules">What this search must keep to beyond the map (mounted, links that failed, stuck spots); null: nothing.</param>
+    public GroundPath FindPath(Vector3 from, Vector3 to, float reachXz = 3f, float reachY = 5f, NavRules? rules = null)
+        => Read((from, to, reachXz, reachY, rules), static (map, s, q) => map.Search(s, q.from, q.to, q.reachXz, q.reachY, q.rules));
 
-    private GroundPath Search(Searcher s, Vector3 from, Vector3 to, float reachXz, float reachY)
+    private GroundPath Search(Searcher s, Vector3 from, Vector3 to, float reachXz, float reachY, NavRules? rules)
     {
+        // Start and goal are put on the ground by the plain filter (links aren't polygons one stands on); the search
+        // itself keeps to the rules.
+        var filter = rules == null || rules == NavRules.None ? this.filter : new NavFilter(Settings, rules: rules);
         if (!Locate(s, from, reachXz, reachY, out var startRef, out var start))
         {
             var missing = MissingAround(from, reachXz);

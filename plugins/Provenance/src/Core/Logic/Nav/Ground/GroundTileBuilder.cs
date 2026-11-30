@@ -49,7 +49,15 @@ public sealed class GroundTileBuilder
     /// <summary>Detour's area numbers, which the search prices by.</summary>
     internal const int DetourGround = 1;
     internal const int DetourWater = 2;
+    /// <summary>The first link area: a link's area is this plus its <see cref="LinkKind"/>, so the search can price it by kind.</summary>
     internal const int DetourLink = 3;
+
+    /// <summary>The Detour area a link of this kind is given.</summary>
+    internal static int LinkArea(LinkKind kind) => DetourLink + (int)kind;
+
+    /// <summary>The kind of link an area stands for, or null for ground and water.</summary>
+    internal static LinkKind? KindOfArea(int area)
+        => area >= DetourLink && area - DetourLink <= (int)LinkKind.Door ? (LinkKind)(area - DetourLink) : null;
 
     private readonly RcContext context = new();
     private readonly List<int> placements = new();
@@ -309,7 +317,7 @@ public sealed class GroundTileBuilder
                 create.offMeshConVerts[i * 6 + 3] = link.To.X; create.offMeshConVerts[i * 6 + 4] = link.To.Y; create.offMeshConVerts[i * 6 + 5] = link.To.Z;
                 create.offMeshConRad[i] = GroundLink.Reach;
                 create.offMeshConDir[i] = link.BothWays ? DtDetour.DT_OFFMESH_CON_BIDIR : 0;
-                create.offMeshConAreas[i] = DetourLink;
+                create.offMeshConAreas[i] = LinkArea(link.Kind);
                 create.offMeshConFlags[i] = (int)GroundFlags.Link;
                 create.offMeshConUserID[i] = (int)link.Id;
             }
