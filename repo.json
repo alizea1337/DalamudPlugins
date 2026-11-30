@@ -40,7 +40,7 @@
     "InternalName": "Provenance",
     "Punchline": "Turns a Teamcraft list into finished items: gathers, fishes, buys and crafts every material for you.",
     "Description": "Provenance takes a Teamcraft list (link, copied text or import string) or items you pick in its recipe browser, works out every material down to the crystals, then gets everything and crafts it in one run: items from your retainers, master books and folklore tomes from scrip exchanges (earning the scrips with collectables when needed), vendors, monster drops with a basic combo, its own gathering including timed nodes and collectables, its own fishing and spearfishing including mooch chains, Fisher's Intuition and fish windows, and crafting with Raphael rotations. Expeditions include Cosmic Exploration, Custom Deliveries, Grand Company, Logbook, Ocean Fishing and the Diadem. Provenance uses its own navigation by default. Open /provenance to get started.",
-    "Changelog": "The page number beneath Logbook’s missing entries now lines up with the previous and next arrows, including when you set the text and interface to different sizes.\r\n",
+    "Changelog": "**Smoother take-offs and more room for Logbook runs**\n\nWhen a flight starts with a steep climb, your mount can now rise straight up and turn towards the next waypoint before moving forwards. This addresses the circles at take-off reported near Regitt in Lakeland.\n\nThe Crafting Log, Gathering Log and Fish Guide can now visit an NPC merchant when fewer than 10 bag slots are free. Logbook sells spare items from the current run and keeps what you need for unfinished recipes and queued crafts. **Sell spare Logbook items** is on by default. You can turn it off on any Logbook tab.\n\n### Detailed changelog\n\n- **Flight.** On a straight climb or dive, the mount holds its current bearing. When a waypoint is off to one side, it lines up before flying towards it. You can take over during that turn.\n- **Items eligible for sale.** Logbook sells whole stacks it can identify as crafted, gathered or caught during this run. A stack mixed with items you already had stays in your bags. Collectables, melded gear and gear saved to a gearset also stay.\n- **Materials for future crafts.** Logbook checks unfinished recipes across all crafting jobs and your current order. It keeps intermediate ingredients, the materials to make them, required high-quality stock and your selected crafting food and medicine. It checks again at the shop, so adding a craft can protect a stack right up to the sale. If even one item in a stack is needed, the whole stack stays.\n- **Fish Guide voyages.** Spare catches from a voyage started in Logbook can be sold after you disembark. If you reach your configured free-slot limit at sea, Logbook puts the rod away and gives the last catch time to reach your bags.\r\n",
     "Tags": [
       "crafting",
       "gathering",
@@ -62,12 +62,12 @@
     "FeedbackMessage": null,
     "IsHide": false,
     "IsTestingExclusive": false,
-    "AssemblyVersion": "0.31.1.0",
-    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.31.1/latest.zip",
-    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.31.1/latest.zip",
+    "AssemblyVersion": "0.32.0.0",
+    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.32.0/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.32.0/latest.zip",
     "TestingAssemblyVersion": null,
     "TestingDalamudApiLevel": null,
     "DownloadLinkTesting": null,
-    "LastUpdate": 1796077461
+    "LastUpdate": 1796080744
   }
 ]
