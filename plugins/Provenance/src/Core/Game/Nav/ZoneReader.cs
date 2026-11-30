@@ -91,8 +91,10 @@ internal static unsafe class ZoneReader
         {
             if (layout == null || layout->InitState != 7) continue;
             Terrains(layout, folders);
-            Parts(layout, pieces, seen);
-            Boxes(layout, pieces, seen);
+            // Parts share collision files (New Gridania: 1,141 parts, 389 files): each crc is looked up once a read.
+            var paths = new Dictionary<uint, string?>();
+            Parts(layout, pieces, seen, paths);
+            Boxes(layout, pieces, seen, paths);
             Aetherytes(layout, aetherytes);
         }
         // The background's own folder, the way the bench finds it, when the game named none that exists.
@@ -137,13 +139,16 @@ internal static unsafe class ZoneReader
 
     private static ulong Wide(uint low, uint high) => (ulong)high << 32 | low;
 
-    private static string? PathOf(LayoutManager* layout, uint crc)
+    private static string? PathOf(LayoutManager* layout, uint crc, Dictionary<uint, string?> known)
     {
         if (crc == 0) return null;
+        if (known.TryGetValue(crc, out var have)) return have;
         var key = crc;
-        if (!layout->CrcToPath.TryGetValuePointer(in key, out var entry) || entry == null || entry->Value == null) return null;
-        var path = entry->Value->DataString;
-        return path.Length > 0 ? path : null;
+        string? path = null;
+        if (layout->CrcToPath.TryGetValuePointer(in key, out var entry) && entry != null && entry->Value != null && entry->Value->DataString is { Length: > 0 } text)
+            path = text;
+        known[crc] = path;
+        return path;
     }
 
     /// <summary>The instances of one kind, each once (the active and the global layout may share some).</summary>
@@ -162,7 +167,7 @@ internal static unsafe class ZoneReader
     }
 
     /// <summary>The visible parts with collision: a collision file, or a simple shape fitted to the part.</summary>
-    private static void Parts(LayoutManager* layout, List<LayoutPiece> pieces, HashSet<nint> seen)
+    private static void Parts(LayoutManager* layout, List<LayoutPiece> pieces, HashSet<nint> seen, Dictionary<uint, string?> paths)
     {
         Dictionary<uint, nint>? shapes = null;
         foreach (var address in Instances(layout, InstanceType.BgPart))
@@ -174,7 +179,7 @@ internal static unsafe class ZoneReader
             var transform = instance->GetTransformImpl();
             if (transform == null) continue;
             var world = Compose(*transform);
-            if (PathOf(layout, part->CollisionMeshPathCrc) is { } path)
+            if (PathOf(layout, part->CollisionMeshPathCrc, paths) is { } path)
             {
                 pieces.Add(new LayoutPiece(PieceShape.Mesh, path, world,
                     Wide(part->CollisionMaterialIdLow, part->CollisionMaterialIdHigh), Wide(part->CollisionMaterialMaskLow, part->CollisionMaterialMaskHigh),
@@ -218,7 +223,7 @@ internal static unsafe class ZoneReader
     /// The invisible colliders that are on: walls round areas, blockers. Those whose material marks them as switched
     /// by the game as it runs are left out, as on the bench (gates, scripted walls; stage 4 handles them).
     /// </summary>
-    private static void Boxes(LayoutManager* layout, List<LayoutPiece> pieces, HashSet<nint> seen)
+    private static void Boxes(LayoutManager* layout, List<LayoutPiece> pieces, HashSet<nint> seen, Dictionary<uint, string?> paths)
     {
         foreach (var address in Instances(layout, InstanceType.CollisionBox))
         {
@@ -243,7 +248,7 @@ internal static unsafe class ZoneReader
             if (shape is not { } kind) continue;
             if (kind == PieceShape.Mesh)
             {
-                if (PathOf(layout, box->PcbPathCrc) is { } path)
+                if (PathOf(layout, box->PcbPathCrc, paths) is { } path)
                     pieces.Add(new LayoutPiece(PieceShape.Mesh, path, Compose(t), material, mask, ColliderOrigin.Invisible, Key(instance)));
             }
             else

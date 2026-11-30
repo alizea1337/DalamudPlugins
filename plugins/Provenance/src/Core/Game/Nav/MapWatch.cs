@@ -184,7 +184,9 @@ internal sealed class MapWatch : IDisposable
         }
         else
         {
+            var clock = Stopwatch.StartNew();
             layout = ZoneReader.Read(territory, zone.Bg.ExtractText(), flight, saved: true, out why);
+            if (layout != null) DebugLog.Write("map", $"zone {territory}: laid out from memory in {clock.Elapsed.TotalMilliseconds:0} ms (framework thread)");
             if (layout == null)
             {
                 if (why != lastProblem) DebugLog.Write("map", $"zone {territory}: not read yet ({why})");
