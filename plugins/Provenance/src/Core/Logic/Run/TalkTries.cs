@@ -73,7 +73,11 @@ public sealed class TalkTries
 
     /// <param name="stepRunning">The navigation is still walking the step asked for.</param>
     /// <param name="stepFailure">Why the navigation couldn't make the step (stuck on a roof with no way down), or null.</param>
-    public TalkDecision Next(DateTime now, ulong id, Vector3 me, bool stepRunning, string? stepFailure = null)
+    /// <param name="stepLanding">
+    /// The step flies and is landing (or about to): never stopped then, its trip's own limits bound it (stopped in the
+    /// air, the mount comes down wherever it is); <see cref="StepPatience"/> counts from when it is down.
+    /// </param>
+    public TalkDecision Next(DateTime now, ulong id, Vector3 me, bool stepRunning, string? stepFailure = null, bool stepLanding = false)
     {
         if (id != target) Start(id);
         if (gaveUp != null)
@@ -83,6 +87,11 @@ public sealed class TalkTries
         }
         if (stepping)
         {
+            if (stepRunning && stepLanding)
+            {
+                stepSince = now;
+                return new TalkDecision(TalkMove.Wait);
+            }
             if (stepRunning)
                 return now - stepSince < StepPatience ? new TalkDecision(TalkMove.Wait) : new TalkDecision(TalkMove.StopStep);
             stepping = false;

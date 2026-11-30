@@ -105,9 +105,10 @@ internal static unsafe class Interact
     /// <param name="travels">Talking to it can take the character elsewhere (an aetheryte, a door, an innkeeper, a ferry NPC).</param>
     /// <param name="mayRide">
     /// A step nearer may mount up and fly, where walking can't get nearer (stranded on a roof or a ledge beside it with
-    /// no small drop down): false while carrying something a mount would drop.
+    /// no small drop down). Only for a caller that leaves such a step alone while it lands (the tribe stepper): no other
+    /// caller holds off meanwhile, and a step cut short in the air drops the mount wherever it is.
     /// </param>
-    public static bool With(IGameObject o, bool travels = false, bool mayRide = true)
+    public static bool With(IGameObject o, bool travels = false, bool mayRide = false)
     {
         var guarded = Vnav.IsOwn && Services.Objects.LocalPlayer is { } me ? me.Position : (Vector3?)null;
         if (guarded is { } from && !Guard(o, from, mayRide)) return false;
@@ -131,7 +132,8 @@ internal static unsafe class Interact
         Listen();
         var now = DateTime.UtcNow;
         // A step nearer that ended: the navigation's reason when it couldn't make it (each trip starts without one).
-        var d = Tries.Next(now, o.GameObjectId, me, stepAsked && Vnav.Busy, Vnav.Failure?.Text);
+        // A step that flies is never stopped while it lands: its trip's own limits bound it.
+        var d = Tries.Next(now, o.GameObjectId, me, stepAsked && Vnav.Busy, Vnav.Failure?.Text, stepLanding: stepAsked && Travel.OwnTripLanding);
         if (d.Move != TalkMove.Wait && d.Move != TalkMove.StopStep) stepAsked = false;
         switch (d.Move)
         {

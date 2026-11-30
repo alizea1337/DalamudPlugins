@@ -110,6 +110,19 @@ public class TalkTriesTests
     }
 
     [Fact]
+    public void AStepThatFliesAndLandsIsNeverStoppedInTheAirItsTripBoundsIt()
+    {
+        // Stopped in the air, the mount would come down wherever it is (the roof beside the NPC): its landing ends it.
+        var t = new TalkTries();
+        Refused(t, 0, Counter);
+        Assert.Equal(TalkMove.Step, t.Next(At(1.5), Antoinaut, Counter, stepRunning: false).Move);
+        Assert.Equal(TalkMove.Wait, t.Next(At(1.5 + 30), Antoinaut, Counter, stepRunning: true, stepLanding: true).Move);
+        // Down and walking the rest: its patience counts again from there.
+        Assert.Equal(TalkMove.Wait, t.Next(At(1.5 + 31), Antoinaut, Counter, stepRunning: true).Move);
+        Assert.Equal(TalkMove.StopStep, t.Next(At(1.5 + 31 + 9), Antoinaut, Counter, stepRunning: true).Move);
+    }
+
+    [Fact]
     public void AfterAStepNearerItTriesOnceMore()
     {
         var t = new TalkTries();

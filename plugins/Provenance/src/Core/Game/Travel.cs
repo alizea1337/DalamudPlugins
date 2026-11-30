@@ -509,12 +509,14 @@ internal sealed unsafe partial class Travel
     }
 
     /// <summary>
-    /// Provenance's own navigation is flying a trip, or working out the way on from where it came down: it lands on ground
-    /// joined on foot to the goal itself (<see cref="Logic.Nav.Move.TripPlanner"/>), and when it comes down elsewhere (a
-    /// roof or a ledge beside the goal) it walks off a small drop or takes off again. Nothing else cuts in meanwhile: no
-    /// arriving in the air, no coming down on the floor at the target, no stepping in to talk. With vnavmesh never.
+    /// Provenance's own navigation is bringing the character down: its trip is in the air, or has a flight that lands
+    /// ahead, or is working out the way on from where it came down (<see cref="Logic.Nav.Move.Trip.Landing"/>). It lands
+    /// on ground joined on foot to the goal itself (<see cref="Logic.Nav.Move.TripPlanner"/>), and when it comes down
+    /// elsewhere (a roof or a ledge beside the goal) it walks off a small drop or takes off again. Nothing else cuts in
+    /// meanwhile: no arriving in the air, no coming down on the floor at the target, no stepping in to talk. Working out
+    /// a way from the ground, or walking, isn't landing. With vnavmesh never.
     /// </summary>
-    public static bool OwnTripLanding => Vnav.IsOwn && Vnav.Busy && (Services.Condition[ConditionFlag.InFlight] || Vnav.Pathfinding);
+    public static bool OwnTripLanding => Vnav.IsOwn && Vnav.Busy && (Vnav.Landing || Services.Condition[ConditionFlag.InFlight]);
 
     private void Walk(Vector3? position)
     {
