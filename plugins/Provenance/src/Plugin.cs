@@ -98,9 +98,9 @@ public sealed class Plugin : IDalamudPlugin
         Ocean = new Modules.Ocean.OceanModule(Context);
         Diadem = new Modules.Diadem.DiademModule(Context);
         Diadem.Run.Fortune.Production = Orders.Runs.ProductionFor(Diadem.Activity);
-        Logbook = new Modules.Logbook.LogbookModule(Context, (missing, recorded) =>
+        Logbook = new Modules.Logbook.LogbookModule(Context, voyage =>
         {
-            var problem = Ocean.Run.StartForGuide(missing, recorded);
+            var problem = Ocean.Run.StartForGuide(voyage);
             if (problem == null) Context.Main.Select(Ocean.Page);
             return problem;
         });

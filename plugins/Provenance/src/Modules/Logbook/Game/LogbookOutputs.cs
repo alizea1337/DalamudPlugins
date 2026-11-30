@@ -17,17 +17,24 @@ internal sealed unsafe class LogbookOutputs
 {
     private readonly LogOutputLedger ledger = new();
     private readonly LogBagItem[] scratch = new LogBagItem[LogOutputLedger.Slots];
-    private readonly Func<uint, bool> workingOn;
+    private readonly Func<uint, LogOutputAction?> workingOn;
     private Func<LogOutputAction, uint, bool>? ownsOutput;
     private ulong character;
     private uint territory;
     public bool HasOutputs => ledger.HasOutputs;
     public bool HasPendingOutputs => ledger.HasPendingOutputs;
+    public bool InventoryReady => Ready && territory == Services.ClientState.TerritoryType && ledger.InventoryReady;
 
     public LogbookOutputs() => workingOn = WorkingOn;
 
-    private bool WorkingOn(uint item) => ownsOutput is { } owns && (owns(LogOutputAction.Craft, item) ||
-        owns(LogOutputAction.Gather, item) || owns(LogOutputAction.Rod, item) || owns(LogOutputAction.Spear, item));
+    private LogOutputAction? WorkingOn(uint item)
+    {
+        if (ownsOutput is not { } owns) return null;
+        if (owns(LogOutputAction.Craft, item)) return LogOutputAction.Craft;
+        if (owns(LogOutputAction.Gather, item)) return LogOutputAction.Gather;
+        if (owns(LogOutputAction.Rod, item)) return LogOutputAction.Rod;
+        return owns(LogOutputAction.Spear, item) ? LogOutputAction.Spear : null;
+    }
 
     public void Start(ILogDiscipline discipline) => Start(discipline.OwnsOutput);
 
@@ -75,13 +82,15 @@ internal sealed unsafe class LogbookOutputs
         if (LogOutputMessages.Read(message.LogMessageId, localSource) is not { } row ||
             !message.TryGetIntParameter(0, out var raw) || raw <= 0) return;
         var (item, kind) = ItemUtil.GetBaseId((uint)raw);
-        if (item == 0 || kind is not (ItemKind.Normal or ItemKind.Hq) || !ownsOutput!(row.Action, item)) return;
+        if (item == 0 || kind is not (ItemKind.Normal or ItemKind.Hq)) return;
+        var owns = ownsOutput!(row.Action, item);
+        if (!owns && !ledger.HasPendingOutputs) return;
         var count = 1;
         if (row.CountIndex >= 0 && (!message.TryGetIntParameter(row.CountIndex, out count) || count < 1)) return;
         if (Services.Data.GetExcelSheet<Item>().GetRowOrDefault(item) is not { } definition) return;
         var crafter = row.Action == LogOutputAction.Craft && definition.EquipSlotCategory.RowId != 0 ? character : 0;
         var now = DateTimeOffset.UtcNow;
-        if (Refresh(now)) ledger.Produced(item, kind == ItemKind.Hq, count, now, crafter);
+        if (Refresh(now)) ledger.Produced(item, kind == ItemKind.Hq, count, now, crafter, row.Action, owns);
     }
 
     private void OnInventory(IReadOnlyCollection<InventoryEventArgs> changes)

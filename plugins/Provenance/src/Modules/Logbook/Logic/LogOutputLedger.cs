@@ -22,12 +22,22 @@ internal sealed class LogOutputLedger
     private sealed class Award(DateTimeOffset until)
     {
         public DateTimeOffset Until = until;
-        public readonly Dictionary<int, int> Gains = [];
-        public readonly Dictionary<int, int> InventoryGains = [];
+        public readonly Dictionary<int, SlotGain> Gains = [];
+        public LogOutputAction? Action;
+        public DateTimeOffset OwnedUntil;
         public int Produced;
         public ulong Crafter;
-        public bool Debited;
+        public bool Debited, LateReceipt;
     }
+
+    private sealed class SlotGain
+    {
+        public int Physical, Inventory, OwnedPhysical, OwnedInventory;
+        // The two observations can describe the same units even when they straddle wind-down.
+        public int SeenWhileOwned => Math.Max(OwnedPhysical, OwnedInventory);
+    }
+
+    public bool InventoryReady => initialised && !missedObservation;
 
     public bool HasOutputs
     {
@@ -45,12 +55,12 @@ internal sealed class LogOutputLedger
         get
         {
             foreach (var award in pending.Values)
-                if (!award.Debited && award.Produced > 0) return true;
+                if (!award.Debited && (award.Produced > 0 || award.OwnedUntil != default)) return true;
             return false;
         }
     }
 
-    public void Observe(ReadOnlySpan<LogBagItem> bags, DateTimeOffset now, Func<uint, bool>? workingOn = null)
+    public void Observe(ReadOnlySpan<LogBagItem> bags, DateTimeOffset now, Func<uint, LogOutputAction?>? workingOn = null)
     {
         if (bags.Length != Slots) throw new ArgumentException("Expected all four main bags.", nameof(bags));
         if (!initialised || missedObservation)
@@ -84,13 +94,8 @@ internal sealed class LogOutputLedger
             var next = bags[i];
             if (last[i] == next || next.Quantity <= 0) continue;
             var gain = next.Quantity - SameQuantity(next, last[i]);
-            var key = (next.ItemId, next.HighQuality);
             if (gain <= 0) continue;
-            // A receipt can precede its bag update, even if the worker has since finished the action.
-            if (workingOn != null && !workingOn(next.ItemId) && !Expecting(key, now)) continue;
-            var evidence = Pending(key, now);
-            if (evidence.Debited) continue;
-            evidence.Gains[i] = evidence.Gains.GetValueOrDefault(i) + gain;
+            RecordGain((next.ItemId, next.HighQuality), i, gain, now, workingOn?.Invoke(next.ItemId), physical: true);
         }
         bags.CopyTo(last);
         Settle(now);
@@ -99,30 +104,75 @@ internal sealed class LogOutputLedger
     private static int SameQuantity(LogBagItem item, LogBagItem other)
         => item.ItemId == other.ItemId && item.HighQuality == other.HighQuality && item.Crafter == other.Crafter ? other.Quantity : 0;
 
-    public void Produced(uint itemId, bool highQuality, int amount, DateTimeOffset now, ulong crafter = 0)
+    public void Produced(uint itemId, bool highQuality, int amount, DateTimeOffset now, ulong crafter = 0,
+        LogOutputAction action = LogOutputAction.Craft, bool ownsAction = true)
     {
         if (!initialised || missedObservation || itemId == 0 || amount <= 0) return;
+        var key = (itemId, highQuality);
+        if (!ownsAction && !CanCompleteLate(key, action, crafter, amount, now)) return;
         // The personal and public presentation of a single result can both reach the chat service.
         if (lastResult.Item == itemId && lastResult.Hq == highQuality && lastResult.Amount == amount &&
             now - lastResult.At < TimeSpan.FromMilliseconds(400)) return;
         lastResult = (itemId, highQuality, amount, now);
-        var key = (itemId, highQuality);
         var award = Pending(key, now);
         if (award.Debited) return;
-        if (award.Produced > 0 && award.Crafter != crafter) { award.Debited = true; return; }
+        if ((award.Action.HasValue && award.Action != action) || (award.Produced > 0 && award.Crafter != crafter))
+        {
+            award.Debited = true;
+            return;
+        }
+        award.Action = action;
         award.Crafter = crafter;
         award.Produced += amount;
+        award.LateReceipt |= !ownsAction;
     }
 
     // Dalamud's raw batch includes Armoury/retainer moves as well as additions. A physical bag change
     // alone does not demonstrate that the inventory service observed the source of the operation.
-    public void BagIncrease(int slot, uint itemId, bool hq, int amount, DateTimeOffset now, bool workingOn = true)
+    public void BagIncrease(int slot, uint itemId, bool hq, int amount, DateTimeOffset now, LogOutputAction? workingOn = null)
     {
-        if (!initialised || missedObservation || slot is < 0 or >= Slots || itemId == 0 || amount <= 0) return;
-        var key = (itemId, hq);
-        if (!workingOn && !Expecting(key, now)) return;
+        if (!InventoryReady || slot is < 0 or >= Slots || itemId == 0 || amount <= 0) return;
+        RecordGain((itemId, hq), slot, amount, now, workingOn, physical: false);
+    }
+
+    private void RecordGain((uint Id, bool Hq) key, int slot, int amount, DateTimeOffset now, LogOutputAction? action, bool physical)
+    {
+        // After wind-down the remaining bag updates can corroborate an accepted receipt or contest
+        // the attribution. Only a gain observed while the worker owned the action can admit a late receipt.
+        if (!action.HasValue && !(pending.TryGetValue(key, out var open) && !open.Debited &&
+            (open.Produced > 0 ? now <= open.Until : now <= open.OwnedUntil))) return;
         var award = Pending(key, now);
-        if (!award.Debited) award.InventoryGains[slot] = award.InventoryGains.GetValueOrDefault(slot) + amount;
+        if (award.Debited) return;
+        if (action.HasValue)
+        {
+            if (award.Action.HasValue && award.Action != action)
+            {
+                award.Debited = true;
+                return;
+            }
+            award.Action = action;
+            award.OwnedUntil = now + ResultWindow;
+        }
+        if (!award.Gains.TryGetValue(slot, out var gain)) award.Gains[slot] = gain = new();
+        if (physical)
+        {
+            gain.Physical += amount;
+            if (action.HasValue) gain.OwnedPhysical += amount;
+        }
+        else
+        {
+            gain.Inventory += amount;
+            if (action.HasValue) gain.OwnedInventory += amount;
+        }
+    }
+
+    private bool CanCompleteLate((uint Id, bool Hq) key, LogOutputAction action, ulong crafter, int amount, DateTimeOffset now)
+    {
+        if (!pending.TryGetValue(key, out var award) || award.Debited || award.Action != action || now > award.OwnedUntil) return false;
+        var seen = 0;
+        foreach (var (slot, gain) in award.Gains)
+            if (gain.Physical == 0 || last[slot].Crafter == crafter) seen += gain.SeenWhileOwned;
+        return seen - award.Produced == amount;
     }
 
     public void ExternalChange(uint itemId, bool hq, DateTimeOffset now)
@@ -140,9 +190,6 @@ internal sealed class LogOutputLedger
         if (last[slot].ItemId == itemId && last[slot].HighQuality == hq) owned.Remove(slot);
     }
 
-    private bool Expecting((uint Id, bool Hq) key, DateTimeOffset now)
-        => pending.TryGetValue(key, out var receipt) && receipt.Produced > 0 && !receipt.Debited && now <= receipt.Until;
-
     private Award Pending((uint Id, bool Hq) key, DateTimeOffset now)
     {
         if (!pending.TryGetValue(key, out var award) || now > award.Until)
@@ -157,23 +204,25 @@ internal sealed class LogOutputLedger
         // for the quiet interval and require both observations to agree on the exact yield per slot.
         foreach (var (key, award) in pending)
         {
-            if (now <= award.Until) continue;
+            var expiry = award.Produced == 0 && !award.Debited ? award.OwnedUntil : award.Until;
+            if (now <= expiry) continue;
             pending.Remove(key);
             if (award.Debited || award.Produced == 0 || !Matches(key, award)) continue;
             foreach (var (slot, gain) in award.Gains)
-                if (last[slot].Crafter == award.Crafter) owned[slot] = owned.GetValueOrDefault(slot) + gain;
+                if (last[slot].Crafter == award.Crafter) owned[slot] = owned.GetValueOrDefault(slot) + gain.Physical;
         }
     }
 
     private bool Matches((uint Id, bool Hq) key, Award award)
     {
         var received = 0;
-        if (award.Gains.Count != award.InventoryGains.Count) return false;
         foreach (var (slot, gain) in award.Gains)
         {
             var item = last[slot];
-            if (item.ItemId != key.Id || item.HighQuality != key.Hq || gain != award.InventoryGains.GetValueOrDefault(slot)) return false;
-            if (item.Crafter == award.Crafter) received += gain;
+            if (item.ItemId != key.Id || item.HighQuality != key.Hq || gain.Physical != gain.Inventory) return false;
+            if (item.Crafter != award.Crafter) continue;
+            if (award.LateReceipt && gain.Physical != gain.SeenWhileOwned) return false;
+            received += gain.Physical;
         }
         return received == award.Produced;
     }

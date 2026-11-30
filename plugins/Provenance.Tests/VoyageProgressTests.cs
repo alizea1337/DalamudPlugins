@@ -54,6 +54,25 @@ public class VoyageProgressTests
     }
 
     [Fact]
+    public void Joining_A_Fish_Guide_Voyage_Before_The_Route_Loads_Tracks_Only_Its_Eventual_Route()
+    {
+        var guide = new VoyageProgress(Now, Now, 90, 0);
+        Assert.True(guide.AcceptsRoute(0, forGuide: true));
+        Assert.Equal(0u, guide.RouteId);
+        Assert.True(guide.AcceptsRoute(23, forGuide: true));
+        Assert.Equal(23u, guide.RouteId);
+        Assert.True(guide.AcceptsRoute(0, forGuide: true));
+        Assert.False(guide.AcceptsRoute(24, forGuide: true));
+        Assert.Equal(23u, guide.RouteId);
+        var regular = new VoyageProgress(Now, Now, 90, 0);
+        Assert.True(regular.AcceptsRoute(23, forGuide: false));
+        Assert.Equal(0u, regular.RouteId);
+        var registered = new VoyageProgress(Now, Now, 90, 11);
+        Assert.False(registered.AcceptsRoute(23, forGuide: false));
+        Assert.False(registered.AcceptsRoute(23, forGuide: true));
+    }
+
+    [Fact]
     public void Real_results_finish_immediately_and_a_security_limit_stops_work_at_sea()
     {
         var voyage = new VoyageProgress(Now, Now, 2);

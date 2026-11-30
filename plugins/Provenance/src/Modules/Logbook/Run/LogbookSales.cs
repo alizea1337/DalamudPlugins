@@ -38,7 +38,10 @@ internal sealed class LogbookSales : ILogSaleVisit
     public string? Failure => problem ?? (visiting ? seller.Failure : null);
     public bool Finished => !checking && (!visiting || seller.Finished);
 
-    public void ScanRecipes() => materials.Scan();
+    public void ScanRecipes(int freeSlots)
+    {
+        if (freeSlots < LogSession.SellBelowFreeSlots || checking || visiting && !seller.Finished) materials.Scan();
+    }
     public void RecipeCompleted(uint recipeId) => materials.Completed(recipeId);
 
     public bool TryBegin()

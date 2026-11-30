@@ -7,16 +7,26 @@ public enum VoyageState { BeforeBoarding, AtSea, ChangingArea, Completed, Left, 
 /// <summary>One registration and one voyage. A temporary loss of the director between areas must never register again.</summary>
 public sealed class VoyageProgress
 {
-    private readonly DateTimeOffset deadline;
+    internal DateTimeOffset Deadline { get; }
+    internal uint RouteId { get; private set; }
     private bool sawShip;
     private DateTimeOffset? lostShip;
 
-    public VoyageProgress(DateTimeOffset start, DateTimeOffset registration, int maxMinutes)
+    public VoyageProgress(DateTimeOffset start, DateTimeOffset registration, int maxMinutes, uint routeId = 0)
     {
+        RouteId = routeId;
         // Allow the whole fifteen-minute registration window and all three stops, including loading and results.
         var endOfVoyage = (registration > start ? registration : start).AddMinutes(60);
-        deadline = maxMinutes > 0 && start.AddMinutes(maxMinutes) < endOfVoyage
+        Deadline = maxMinutes > 0 && start.AddMinutes(maxMinutes) < endOfVoyage
             ? start.AddMinutes(maxMinutes) : endOfVoyage;
+    }
+
+    internal bool AcceptsRoute(uint observed, bool forGuide)
+    {
+        if (observed == 0) return true;
+        // A Fish Guide run joined aboard may begin before the director has announced its route.
+        if (forGuide && RouteId == 0) RouteId = observed;
+        return RouteId == 0 || observed == RouteId;
     }
 
     public static bool CanWait(DateTimeOffset start, DateTimeOffset registration, int maxMinutes)
@@ -26,7 +36,7 @@ public sealed class VoyageProgress
     public VoyageState Observe(DateTimeOffset now, bool onShip, bool finished, bool enteringDuty = false)
     {
         if (onShip && finished) return VoyageState.Completed;
-        if (now >= deadline) return VoyageState.Expired;
+        if (now >= Deadline) return VoyageState.Expired;
         if (onShip)
         {
             sawShip = true;

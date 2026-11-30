@@ -21,9 +21,9 @@ internal sealed class LogbookModule : IModule, IFrameObserver
     private ulong character;
     private int added;
 
-    private readonly Func<IReadOnlySet<uint>, Func<uint, bool?>, string?> startVoyage;
+    private readonly Func<FishGuideVoyage, string?> startVoyage;
 
-    public LogbookModule(CoreContext core, Func<IReadOnlySet<uint>, Func<uint, bool?>, string?> startVoyage)
+    public LogbookModule(CoreContext core, Func<FishGuideVoyage, string?> startVoyage)
     {
         this.core = core;
         this.startVoyage = startVoyage;
@@ -56,7 +56,9 @@ internal sealed class LogbookModule : IModule, IFrameObserver
         var missing = new HashSet<uint>();
         foreach (var entry in progress.Missing)
             if (entry.Expedition != null && FishingLog.RecordedFish(entry.Id) == false) missing.Add(entry.Id);
-        return missing.Count == 0 ? "Those voyage fish are already in your Fish Guide." : startVoyage(missing, FishingLog.RecordedFish);
+        return missing.Count == 0 ? "Those voyage fish are already in your Fish Guide." :
+            startVoyage(new(missing, FishingLog.RecordedFish, ownsRod =>
+                new FishGuideCatches(core, disciplines[LogKind.Crafting].Recorded, Run.GearBlocker, ownsRod)));
     }
 
     public void Watch(LogKind kind)

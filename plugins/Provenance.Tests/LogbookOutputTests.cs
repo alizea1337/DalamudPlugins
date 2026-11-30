@@ -9,6 +9,92 @@ public sealed class LogbookOutputTests
     private static readonly DateTimeOffset Now = DateTimeOffset.UnixEpoch;
 
     [Theory]
+    [InlineData(LogOutputAction.Craft, false)]
+    [InlineData(LogOutputAction.Gather, true)]
+    [InlineData(LogOutputAction.Rod, false)]
+    [InlineData(LogOutputAction.Spear, true)]
+    public void TheOwnedGainCanFinishWhenItsWorkerStopsBeforeTheReceipt(object kind, bool rawFirst)
+    {
+        var action = (LogOutputAction)kind;
+        var book = new LogOutputLedger();
+        var bags = new LogBagItem[140];
+        book.Observe(bags, Now);
+        var crafter = action == LogOutputAction.Craft ? 81ul : 0;
+        bags[0] = new(7, true, 1, crafter);
+        if (rawFirst) book.BagIncrease(0, 7, true, 1, Now, workingOn: action);
+        else book.Observe(bags, Now, workingOn: _ => action);
+        Assert.True(book.HasPendingOutputs);
+        if (rawFirst) book.Observe(bags, Now.AddMilliseconds(10), workingOn: _ => null);
+        else book.BagIncrease(0, 7, true, 1, Now.AddMilliseconds(10), workingOn: null);
+        book.Produced(7, true, 1, Now.AddMilliseconds(20), crafter, action, ownsAction: false);
+        Assert.Null(book.Next(_ => 0));
+        book.Observe(bags, Now.AddSeconds(3));
+        Assert.Equal(new LogSaleSlot(0, 0, 7, true, 1, crafter), book.Next(_ => 0));
+        Assert.False(book.HasPendingOutputs);
+    }
+
+    [Theory]
+    [InlineData(LogOutputAction.Spear, true, 7, 1, 200)]
+    [InlineData(LogOutputAction.Rod, false, 7, 1, 200)]
+    [InlineData(LogOutputAction.Rod, true, 8, 1, 200)]
+    [InlineData(LogOutputAction.Rod, true, 7, 2, 200)]
+    [InlineData(LogOutputAction.Rod, true, 7, 1, 2100)]
+    public void ALateCatchMustMatchTheOwnedActionQualityItemQuantityAndWindow(object lateAction, bool hq, uint fish, int number, int delay)
+    {
+        var book = new LogOutputLedger();
+        var bags = new LogBagItem[140];
+        book.Observe(bags, Now);
+        bags[0] = new(7, true, 1);
+        book.Observe(bags, Now, _ => LogOutputAction.Rod);
+        book.BagIncrease(0, 7, true, 1, Now, LogOutputAction.Rod);
+        book.Produced(fish, hq, number, Now.AddMilliseconds(delay), action: (LogOutputAction)lateAction, ownsAction: false);
+        book.Observe(bags, Now.AddSeconds(5));
+        Assert.Null(book.Next(_ => 0));
+        Assert.False(book.HasPendingOutputs);
+    }
+
+    [Fact]
+    public void AnIdleGainCannotIncreaseTheQuantityCoveredByTheWorkersEarlierAction()
+    {
+        var book = new LogOutputLedger();
+        var bags = new LogBagItem[140];
+        book.Observe(bags, Now);
+        bags[0] = new(7, true, 1);
+        book.Observe(bags, Now, _ => LogOutputAction.Rod);
+        book.BagIncrease(0, 7, true, 1, Now, LogOutputAction.Rod);
+        bags[1] = new(7, true, 1);
+        book.Observe(bags, Now.AddMilliseconds(90), _ => null);
+        book.BagIncrease(1, 7, true, 1, Now.AddMilliseconds(100), workingOn: null);
+        book.Produced(7, true, 2, Now.AddMilliseconds(200), action: LogOutputAction.Rod, ownsAction: false);
+        book.Observe(bags, Now.AddSeconds(3));
+        Assert.Null(book.Next(_ => 0));
+    }
+
+    [Fact]
+    public void IdlePurchasesAndPreloadingGainsCannotAdoptAManualReceipt()
+    {
+        var book = new LogOutputLedger();
+        var bags = new LogBagItem[140];
+        Assert.False(book.InventoryReady);
+        book.Observe(bags, Now);
+        Assert.True(book.InventoryReady);
+        bags[0] = new(7, false, 1);
+        book.Observe(bags, Now, _ => LogOutputAction.Craft);
+        book.BagIncrease(0, 7, false, 1, Now, LogOutputAction.Craft);
+        book.MissedObservation();
+        Assert.False(book.InventoryReady);
+        Assert.False(book.HasPendingOutputs);
+        book.Observe(bags, Now.AddMilliseconds(10));
+        bags[1] = new(7, false, 1);
+        book.Observe(bags, Now.AddMilliseconds(20), _ => null);
+        book.BagIncrease(1, 7, false, 1, Now.AddMilliseconds(20), workingOn: null);
+        Assert.False(book.HasPendingOutputs);
+        book.Produced(7, false, 1, Now.AddMilliseconds(80), action: LogOutputAction.Craft, ownsAction: false);
+        book.Observe(bags, Now.AddSeconds(3));
+        Assert.Null(book.Next(_ => 0));
+    }
+
+    [Theory]
     [InlineData(0, 0, false)]
     [InlineData(81, 81, false)]
     [InlineData(47, 81, true)]
@@ -18,7 +104,7 @@ public sealed class LogbookOutputTests
         var bags = new LogBagItem[140];
         book.Observe(bags, Now);
         bags[0] = new(7, false, 1, (ulong)transferredCrafter);
-        book.Observe(bags, Now);
+        book.Observe(bags, Now, _ => LogOutputAction.Craft);
         book.BagIncrease(0, 7, false, 1, Now);
         book.Produced(7, false, 1, Now.AddMilliseconds(60), (ulong)expectedCrafter);
         Assert.Null(book.Next(_ => 0));
@@ -41,7 +127,7 @@ public sealed class LogbookOutputTests
         var bags = new LogBagItem[140];
         book.Observe(bags, Now);
         bags[1] = new(7, false, 1, (ulong)crafter);
-        book.Observe(bags, Now);
+        book.Observe(bags, Now, _ => LogOutputAction.Craft);
         book.BagIncrease(1, 7, false, 1, Now);
         book.Produced(7, false, 1, Now.AddMilliseconds(10), (ulong)crafter);
         // The transfer source or real craft destination is the Armoury or another container.
@@ -60,7 +146,7 @@ public sealed class LogbookOutputTests
         var bags = new LogBagItem[140];
         book.Observe(bags, Now);
         bags[0] = new(7, false, 1, (ulong)transferredCrafter);
-        book.Observe(bags, Now);
+        book.Observe(bags, Now, _ => LogOutputAction.Craft);
         book.BagIncrease(0, 7, false, 1, Now);
         book.Produced(7, false, 1, Now.AddMilliseconds(10), crafter: 81);
         book.Observe(bags, Now.AddSeconds(3));
@@ -90,7 +176,7 @@ public sealed class LogbookOutputTests
         var bags = new LogBagItem[140];
         book.Observe(bags, Now);
         bags[0] = bags[1] = new(7, false, 1);
-        book.Observe(bags, Now);
+        book.Observe(bags, Now, _ => LogOutputAction.Craft);
         book.BagIncrease(0, 7, false, 1, Now);
         book.BagIncrease(1, 7, false, 1, Now);
         book.Produced(7, false, 2, Now);
@@ -154,7 +240,7 @@ public sealed class LogbookOutputTests
         var bags = new LogBagItem[140];
         book.Observe(bags, Now);
         bags[0] = new(7, true, 1, Crafter: 24);
-        book.Observe(bags, Now);
+        book.Observe(bags, Now, _ => LogOutputAction.Craft);
         book.Produced(7, true, 1, Now.AddMilliseconds(100), crafter: 24);
         book.BagIncrease(0, 7, true, 1, Now.AddMilliseconds(110));
         book.Observe(bags, Now.AddSeconds(3));
@@ -198,7 +284,7 @@ public sealed class LogbookOutputTests
         bags[1] = new(41, false, 4);
         book.Observe(bags, Now);
         bags[2] = new(41, true, 2);
-        book.Observe(bags, Now);
+        book.Observe(bags, Now, _ => LogOutputAction.Craft);
         book.Produced(41, true, 2, Now);
         book.BagIncrease(2, 41, true, 2, Now);
         book.Observe(bags, Now.AddSeconds(3));
@@ -215,7 +301,7 @@ public sealed class LogbookOutputTests
         var bags = new LogBagItem[140];
         book.Observe(bags, Now);
         bags[0] = new(53, true, 1);
-        book.Observe(bags, Now);
+        book.Observe(bags, Now, _ => LogOutputAction.Craft);
         book.Produced(53, true, 1, Now);
         book.BagIncrease(0, 53, true, 1, Now);
         book.Observe(bags, Now.AddSeconds(3));
@@ -269,14 +355,14 @@ public sealed class LogbookOutputTests
         var bags = new LogBagItem[140];
         book.Observe(bags, Now);
         bags[0] = new(39, false, 1);
-        book.Observe(bags, Now.AddMilliseconds(10), workingOn: _ => false);
-        book.BagIncrease(0, 39, false, 1, Now.AddMilliseconds(10), workingOn: false);
+        book.Observe(bags, Now.AddMilliseconds(10), workingOn: _ => null);
+        book.BagIncrease(0, 39, false, 1, Now.AddMilliseconds(10), workingOn: null);
         book.Produced(39, false, 1, Now.AddMilliseconds(50));
         Assert.Null(book.Next(_ => 0));
         // The actual award can arrive after the node closed.
         bags[1] = new(39, false, 1);
-        book.Observe(bags, Now.AddMilliseconds(100), workingOn: _ => false);
-        book.BagIncrease(1, 39, false, 1, Now.AddMilliseconds(110), workingOn: false);
+        book.Observe(bags, Now.AddMilliseconds(100), workingOn: _ => null);
+        book.BagIncrease(1, 39, false, 1, Now.AddMilliseconds(110), workingOn: null);
         book.Observe(bags, Now.AddSeconds(3));
         Assert.Equal(new LogSaleSlot(0, 1, 39, false, 1), book.Next(_ => 0));
     }
@@ -289,7 +375,7 @@ public sealed class LogbookOutputTests
         book.Observe(bags, Now);
         bags[0] = new(7, false, 1);
         bags[1] = new(8, false, 2);
-        book.Observe(bags, Now);
+        book.Observe(bags, Now, _ => LogOutputAction.Craft);
         book.Produced(7, false, 1, Now);
         book.Produced(8, false, 2, Now);
         book.BagIncrease(0, 7, false, 1, Now);

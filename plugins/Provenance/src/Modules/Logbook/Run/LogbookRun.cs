@@ -71,7 +71,7 @@ internal sealed class LogbookRun(CoreContext core, IReadOnlyDictionary<LogKind, 
 
     private string? InventoryBlocker() => LogSession.InventoryBlocker(Stock.FreeSlots(), core.Config.Security.MinFreeSlots);
 
-    private string? GearBlocker()
+    internal string? GearBlocker()
     {
         foreach (var discipline in disciplines.Values)
             if (discipline.StartBlocker() is { } reason) return reason;
@@ -99,21 +99,27 @@ internal sealed class LogbookRun(CoreContext core, IReadOnlyDictionary<LogKind, 
             if (now >= loadingBy) Stop("The area did not finish loading.", true, true);
             return;
         }
-        loadingBy = default;
         if (InDuty || Services.Objects.LocalPlayer.IsDead)
         {
             Stop("Your character can no longer work on this log.", true, true);
             return;
         }
         outputs!.Tick();
+        if (!outputs.InventoryReady)
+        {
+            if (loadingBy == default) loadingBy = now.AddMinutes(2);
+            if (now >= loadingBy) Stop("Your bags did not finish loading.", true, true);
+            return;
+        }
+        loadingBy = default;
         if (run.Paused) return;
         var sellOutputs = core.Config.LogbookSellWhenLow;
-        if (sellOutputs) sales!.ScanRecipes();
+        var free = Stock.FreeSlots();
+        if (sellOutputs) sales!.ScanRecipes(free);
         var minutes = core.Config.Security.MaxRunMinutes;
         DateTimeOffset? limit = minutes > 0 ? started.AddMinutes(minutes) : null;
         var previous = run.Current;
         var added = run.Added;
-        var free = Stock.FreeSlots();
         run.Tick(now, Services.ClientState.TerritoryType, limit, LogSession.InventoryBlocker(free, core.Config.Security.MinFreeSlots), sellOutputs, free);
         if (Kind == LogKind.Crafting && run.Added > added && previous != null) sales!.RecipeCompleted(previous.Id);
         if (run.Current != previous && run.Current is { } next) Note($"Working on {next.Name} (log entry {next.Id}).");
@@ -130,6 +136,7 @@ internal sealed class LogbookRun(CoreContext core, IReadOnlyDictionary<LogKind, 
     public void Resume()
     {
         if (!Paused) return;
+        if (outputs?.InventoryReady != true) { Services.Chat.PrintError("[Provenance] Wait for your bags to finish loading."); return; }
         if (sales?.ResumeBlocker() is { } saleProblem) { Services.Chat.PrintError("[Provenance] " + saleProblem); return; }
         if (OtherPlugins.StartBlocker(lookFirst: true) is { } conflict) { Note(conflict); Services.Chat.PrintError("[Provenance] " + conflict); return; }
         var free = Stock.FreeSlots();

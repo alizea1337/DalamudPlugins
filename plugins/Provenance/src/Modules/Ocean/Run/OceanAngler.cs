@@ -33,6 +33,9 @@ internal sealed class OceanAngler(CoreContext core)
     public string Status { get; private set; } = "";
     public string? Failure { get; private set; }
 
+    public bool OwnsCatch(uint route) => route != 0 && session?.Route == route && OurRod &&
+        gear.MayRelease(FishingGear.Rod) && SameWater(OceanDuty.Read());
+
     public void Tick(OceanDutySnapshot duty, OceanPreset preset)
     {
         var now = DateTime.UtcNow;

@@ -137,7 +137,7 @@ internal sealed class OceanPage(CoreContext core, OceanRun run) : Page(core), IC
             Ui.Text($"Stop {run.StopNumber} of 3   ·   {run.Points:N0} points");
             foreach (var mission in run.MissionLines) Ui.Wrapped(mission, Palette.TextMuted);
         }
-        if (run.Active && run.ForGuide) Ui.Muted("Fishing for missing Fish Guide entries from Logbook");
+        if (run.Active && run.ForGuide) Ui.Muted("Fish Guide voyage from Logbook");
         Ui.EndCard();
     }
 
