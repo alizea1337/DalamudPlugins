@@ -10,7 +10,11 @@ namespace Provenance.Core.Logic.Nav.Move;
 public sealed record NavFailure(string Text, bool Retryable = false, bool ByPlayer = false);
 
 /// <summary>How a trip ended: arrived, or with a failure.</summary>
-public sealed record NavEnd(bool Arrived, NavFailure? Failure);
+/// <param name="ShortBy">Arrived as close as the map gets: the goal itself is this far on, out of reach (0: it got there).</param>
+public sealed record NavEnd(bool Arrived, NavFailure? Failure, float ShortBy = 0);
+
+/// <summary>The last trip ended as close as the map gets to <paramref name="Goal"/>: at <paramref name="End"/>, <paramref name="By"/> yalms short of it.</summary>
+public sealed record NavShort(Vector3 Goal, Vector3 End, float By, double At);
 
 /// <summary>What the movement hooks saw of the game's own movement input while a trip ran.</summary>
 public enum InputSeen : byte
@@ -66,6 +70,11 @@ public enum GoResult : byte
     Retargeted,
     /// <summary>Not now (<see cref="TripDriver.Failure"/> says why).</summary>
     Refused,
+    /// <summary>
+    /// The last trip there ended as close as the map gets, where the character still stands, a moment ago: nothing new is
+    /// started (the way would be the same); <see cref="TripDriver.Short"/> says how far short.
+    /// </summary>
+    AsCloseAsItGets,
 }
 
 /// <summary>
@@ -86,6 +95,12 @@ public sealed class TripDriver
     private const float RetargetReach = 15f;
     /// <summary>The character moved at least this since the last frame.</summary>
     private const float Moved = 0.02f;
+    /// <summary>
+    /// Asked again for a goal the last trip ended short of, from within this of where it ended and within
+    /// <see cref="ShortHold"/>: no new trip (a caller asking every frame plans at most once a second).
+    /// </summary>
+    private const float ShortStay = 1f;
+    private const double ShortHold = 1.0;
 
     private readonly Func<Vector3, Vector3, bool>? openAhead;
     private readonly Random seeds;
@@ -113,6 +128,9 @@ public sealed class TripDriver
     /// <summary>Why the last trip ended without arriving; kept until a new trip starts.</summary>
     public NavFailure? Failure { get; private set; }
 
+    /// <summary>The last trip ended as close as the map gets to its goal (the goal itself out of reach); kept until a new trip starts.</summary>
+    public NavShort? Short { get; private set; }
+
     /// <summary>
     /// A trip to <paramref name="r"/>.To: the one going on when it goes there already (or re-aimed when the goal moved a
     /// little), else a new one. <paramref name="refusal"/>: navigation doesn't move the character now.
@@ -132,9 +150,13 @@ public sealed class TripDriver
             if (off <= RetargetReach && running.Retarget(r.To, r.Range))
                 return (GoResult.Retargeted, running.Request with { From = r.From, Mounted = r.Mounted, Flying = r.Flying, Diving = r.Diving });
         }
+        if (trip is not { Over: false } && Short is { } near && Vector3.Distance(near.Goal, r.To) <= Math.Clamp(r.Range, SameLeast, SameMost)
+            && Vector3.Distance(near.End, r.From) <= ShortStay && now - near.At < ShortHold && zone == territory)
+            return (GoResult.AsCloseAsItGets, null);
         End(null, now);
         Failure = null;
         ended = null;
+        Short = null;
         territory = zone;
         talkSince = double.NaN;
         trip = new Trip(r, seeds.Next(), openAhead);
@@ -167,7 +189,7 @@ public sealed class TripDriver
         lastPosition = s.Position;
         if (trip is not { Over: false } t)
         {
-            if (trip is { Over: true }) Finish(s.Time);
+            if (trip is { Over: true }) Finish(s.Time, s.Position);
             return DriverOrder.Off;
         }
 
@@ -207,7 +229,7 @@ public sealed class TripDriver
         var order = t.Tick(s);
         if (t.Over)
         {
-            Finish(s.Time);
+            Finish(s.Time, s.Position);
             return DriverOrder.Off;
         }
         var plan = order.Replan ? t.Request with { From = s.Position, Mounted = s.Mounted, Flying = s.Flying, Diving = s.Diving } : null;
@@ -216,13 +238,17 @@ public sealed class TripDriver
     }
 
     /// <summary>The trip is over by itself (arrived, or failed on its own): said once, the hooks off.</summary>
-    private void Finish(double now)
+    private void Finish(double now, Vector3 at)
     {
         if (trip == null) return;
         var t = trip;
         trip = null;
         hooks = false;
-        if (t.Phase == TripPhase.Done) ended = new NavEnd(true, null);
+        if (t.Phase == TripPhase.Done)
+        {
+            ended = new NavEnd(true, null, t.ShortBy);
+            if (t.ShortBy > 0) Short = new NavShort(t.Request.To, at, t.ShortBy, now);
+        }
         else
         {
             Failure = new NavFailure(t.Failure ?? "Stopped.", t.FailureRetryable);
@@ -243,6 +269,6 @@ public sealed class TripDriver
             Failure = why;
             ended = new NavEnd(false, why);
         }
-        else if (t.Phase == TripPhase.Done) ended = new NavEnd(true, null);
+        else if (t.Phase == TripPhase.Done) ended = new NavEnd(true, null, t.ShortBy);
     }
 }

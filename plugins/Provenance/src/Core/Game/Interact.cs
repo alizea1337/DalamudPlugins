@@ -7,6 +7,7 @@ using Dalamud.Game.ClientState.Objects.Types;
 using ECommons;
 using ECommons.UIHelpers.AddonMasterImplementations;
 using FFXIVClientStructs.FFXIV.Client.Game.Control;
+using FFXIVClientStructs.FFXIV.Client.Game.Event;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using GameObjectStruct = FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject;
 
@@ -63,6 +64,30 @@ internal static unsafe class Interact
 
     public static float Distance(IGameObject o)
         => Services.Objects.LocalPlayer is { } p ? Vector3.Distance(p.Position, o.Position) : float.MaxValue;
+
+    /// <summary>The targetable object standing at a spot (within a few hand-widths of it), other than the character; null when none.</summary>
+    public static IGameObject? At(Vector3 spot)
+    {
+        var me = Services.Objects.LocalPlayer?.Address ?? nint.Zero;
+        return Services.Objects
+            .Where(o => o.IsTargetable && o.Address != me && Vector3.DistanceSquared(o.Position, spot) <= SameSpot * SameSpot)
+            .OrderBy(o => Vector3.DistanceSquared(o.Position, spot))
+            .FirstOrDefault();
+    }
+
+    private const float SameSpot = 0.3f;
+
+    /// <summary>
+    /// The game's own check whether the character can interact with the object from where it stands (its reach for
+    /// talking, across and up or down, and the object's size). False when the check isn't there in this game version.
+    /// Framework thread.
+    /// </summary>
+    public static bool InReach(IGameObject o)
+    {
+        if (Services.Objects.LocalPlayer is not { } me || EventFramework.MemberFunctionPointers.CheckInteractRange == null) return false;
+        var events = EventFramework.Instance();
+        return events != null && events->CheckInteractRange((GameObjectStruct*)me.Address, (GameObjectStruct*)o.Address, 1, false);
+    }
 
     /// <param name="travels">Talking to it can take the character elsewhere (an aetheryte, a door, an innkeeper, a ferry NPC).</param>
     public static bool With(IGameObject o, bool travels = false)

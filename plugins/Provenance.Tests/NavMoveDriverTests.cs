@@ -283,4 +283,47 @@ public class NavMoveDriverTests
         Assert.False(d.Tick(w.See() with { SwitchOn = false }).Hooks);
         Assert.False(d.Busy);
     }
+    /// <summary>
+    /// The innkeeper loop (New Gridania, 2026-11-30): a caller that asks for the same unreachable goal every frame. The
+    /// trip walks to the nearest floor and says how far short of the goal it ended; asked again from there straight
+    /// away, no new trip is started (the answer would be the same) for a moment.
+    /// </summary>
+    [Fact]
+    public void AskingAgainForAGoalThatIsOutOfReachDoesNotStartATripEveryFrame()
+    {
+        var w = new World { At = new Vector3(28, -8, 100) };
+        var goal = new Vector3(24, -8, 100);
+        var end = new Vector3(26, -8, 100);
+        var d = new TripDriver(seed: 1);
+        Assert.Equal(GoResult.Started, d.Go(Request(w.At, goal, 2.5f), Zone, w.T).Result);
+        d.Planned(Walk(w.At, end), w.T);
+        for (var i = 0; i < 30 * 5 && d.Busy; i++) w.Step(d);
+        Assert.False(d.Busy);
+        var ended = d.TakeEnd()!;
+        Assert.True(ended.Arrived);
+        Assert.InRange(ended.ShortBy, 1.5f, 2.1f);
+        Assert.Equal(goal, d.Short!.Goal);
+
+        var started = 0;
+        for (var i = 0; i < 30; i++)
+        {
+            if (d.Go(Request(w.At, goal, 2.5f), Zone, w.T).Result == GoResult.Started) started++;
+            w.Step(d);
+        }
+        Assert.InRange(started, 0, 1);
+    }
+
+    [Fact]
+    public void AGoalOutOfReachIsAskedForAgainOnceTheCharacterHasMoved()
+    {
+        var w = new World { At = new Vector3(28, -8, 100) };
+        var goal = new Vector3(24, -8, 100);
+        var d = new TripDriver(seed: 1);
+        d.Go(Request(w.At, goal, 2.5f), Zone, w.T);
+        d.Planned(Walk(w.At, new Vector3(26, -8, 100)), w.T);
+        for (var i = 0; i < 30 * 5 && d.Busy; i++) w.Step(d);
+        w.At = new Vector3(35, -8, 100);
+        Assert.Equal(GoResult.Started, d.Go(Request(w.At, goal, 2.5f), Zone, w.T).Result);
+        Assert.Null(d.Short);
+    }
 }

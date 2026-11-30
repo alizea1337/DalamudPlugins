@@ -153,6 +153,10 @@ internal sealed unsafe partial class Travel
     /// <summary>Where the character got stuck last: once it has made real headway from there, the count of times stuck starts over.</summary>
     private Vector3 stuckAt;
     private const float HeadwayAfterStuck = 20f;
+    /// <summary>The same walk is asked for again at most this often (the navigator may end it at once, every frame).</summary>
+    private static readonly TimeSpan ReissueEvery = TimeSpan.FromSeconds(0.25);
+    private DateTime lastIssue;
+    private Vector3? lastIssuedTo;
     private const float ReachCheckFrom = 80f;
     private const float ReachShort = 50f;
     private static readonly TimeSpan ReachPatience = TimeSpan.FromSeconds(8);
@@ -247,6 +251,8 @@ internal sealed unsafe partial class Travel
         inZoneTeleports = 0;
         noPath = false;
         lastNavFailure = null;
+        lastIssue = default;
+        lastIssuedTo = null;
         ResetIndoors(trip: true);
         Current = State.Idle;
         Note($"trip to {what} in {Place(territory)} (zone {territory}), within {range:0.#} yalms, from {Place(Services.ClientState.TerritoryType)} (zone {Services.ClientState.TerritoryType})"
@@ -661,6 +667,25 @@ internal sealed unsafe partial class Travel
                 }
                 Note($"{what}: {ended.Text} Asking again.");
             }
+            // Provenance's own navigation walked as close as its map gets to the target itself, which is out of reach
+            // (an NPC behind a counter): asked again, the way would be the same. With the NPC or object in view, the game
+            // decides: there when it lets the character interact from here, otherwise that is the answer, with the
+            // reason. A bare spot (nothing standing there) goes on as before: asked again, then the usual recoveries.
+            if (walkingTo is { } was && !retarget && outSpot == null && landing == null && seen is { } spot && Vnav.Short is { } near
+                && Vector3.Distance(near.Goal, was) <= 1f && Vector3.Distance(near.End, me) <= 1.5f && Interact.At(spot) is { } there)
+            {
+                Vnav.Stop();
+                if (Interact.InReach(there))
+                {
+                    Note($"{what}: arrived as close as {Vnav.MapName} gets, {flat:0.0} yalms from the target ({near.By:0.0} yalms past the map's ground); the game lets the character interact from here");
+                    Current = State.Arrived;
+                    Status = "Arrived at " + what;
+                    return;
+                }
+                Note($"{what}: as close as {Vnav.MapName} gets is {flat:0.0} yalms from the target, at {Where(me)}; the game doesn't let the character interact from here");
+                Fail($"Can't get closer to {what} than {flat:0.0} yalms: {Vnav.MapName} has no ground nearer to it, and the game doesn't let the character talk to it from there.");
+                return;
+            }
             // Paths issued again and again without the character getting anywhere (vnavmesh's path ends where it
             // stands): stuck all the same, though no path ever runs long enough for the watch below. While vnavmesh has
             // no path to give yet, it gets as long as a path being worked out does.
@@ -678,11 +703,15 @@ internal sealed unsafe partial class Travel
                 GotStuck(me, target);
                 return;
             }
+            // Never the same walk more than a few times a second, whatever the navigator says.
+            if (!retarget && lastIssuedTo is { } before && Vector3.Distance(before, dest) <= 1f && DateTime.UtcNow - lastIssue < ReissueEvery) return;
             if (retarget) Vnav.Stop();
             flying = !OnFoot && !StayOnFoot && (Services.Condition[ConditionFlag.InFlight] || !NoFly && CanFlyHere());
             if (Vnav.MoveCloseTo(dest, flying, outSpot != null ? 1f : landing != null ? LandingSpotWithin : Math.Max(1, range - 1), MayMount))
             {
                 walkingTo = dest;
+                lastIssue = DateTime.UtcNow;
+                lastIssuedTo = dest;
                 pathFailNoted = false;
                 noPath = false;
                 // A line per new target, not per re-issue.

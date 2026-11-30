@@ -92,6 +92,8 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
 
     public NavFailure? Failure => driver.Failure;
 
+    public NavShort? Short => driver.Short;
+
     /// <summary>One line for the bug report: the movement hooks, the camera setting, the trip now or how the last one ended.</summary>
     public string Report(bool turnCamera)
         => $"Own movement: hooks {(hooks.Ready ? "found" : hooks.Failure != null ? "missing" : "not set up yet")}{(hooks.Ready && !hooks.HasCamera ? ", no camera hook" : "")}, "
@@ -136,6 +138,7 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
                 Note($"[!] not moving to {NavText.Where(to)}: {driver.Failure?.Text}");
                 return false;
             case GoResult.Same:
+            case GoResult.AsCloseAsItGets:
                 return true;
             case GoResult.Retargeted:
                 Note($"new goal {NavText.Where(to)}; working out the way while moving");
@@ -248,8 +251,9 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
         if (driver.TakeEnd() is { } end)
         {
             CancelPlanning();
-            lastOutcome = end.Arrived ? "arrived" : end.Failure!.Text;
-            Note(end.Arrived ? "arrived" : $"[!] {end.Failure!.Text}{(end.Failure.Retryable ? " (passing)" : "")}");
+            var shortBy = end.ShortBy > 0 ? $" as close as the map gets; the goal itself is out of reach, {end.ShortBy:0.0} yalms on" : "";
+            lastOutcome = end.Arrived ? "arrived" + shortBy : end.Failure!.Text;
+            Note(end.Arrived ? "arrived" + shortBy : $"[!] {end.Failure!.Text}{(end.Failure.Retryable ? " (passing)" : "")}");
             if (announce)
             {
                 if (end.Arrived) Services.Chat.Print("[Provenance] Arrived.");

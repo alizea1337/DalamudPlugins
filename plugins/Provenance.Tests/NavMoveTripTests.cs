@@ -341,4 +341,53 @@ public class NavMoveTripTests
         other.Planned(TripPlan.Fail("No way there."), 0);
         Assert.False(other.FailureRetryable);
     }
+    /// <summary>
+    /// The innkeeper behind a counter (New Gridania, 2026-11-30): the goal itself is out of reach and the way ends on the
+    /// floor nearest it, 2 yalms from where the character stands. The trip walks there, not "arrived" at once.
+    /// </summary>
+    [Fact]
+    public void AGoalOutOfReachIsWalkedToTheNearestFloorAndTheGapIsSaid()
+    {
+        var start = new Vector3(28, -8, 100);
+        var end = new Vector3(26, -8, 100);
+        var goal = new Vector3(24, -8, 100);
+        for (var seed = 0; seed < 12; seed++)
+        {
+            var sim = new Sim { At = start };
+            var trip = new Trip(new TripRequest(start, goal, 2.5f, false, false, false, false, false), seed, null);
+            trip.Planned(Walk(start, end), sim.T);
+            Assert.Equal(TripPhase.Walk, trip.Phase);
+            sim.Run(trip, 10);
+            Assert.Equal(TripPhase.Done, trip.Phase);
+            // At the way's end, or within the range of the goal itself on the way there: never 4 yalms off where it began.
+            Assert.True(Vector3.Distance(sim.At, end) <= 0.6f || Vector3.Distance(sim.At, goal) <= 2.5f, $"seed {seed}: stopped at {sim.At}");
+            Assert.InRange(trip.ShortBy, 1.9f, 2.1f);
+        }
+    }
+
+    [Fact]
+    public void AGoalWithinReachIsNotShort()
+    {
+        var sim = new Sim();
+        var trip = Started(sim, Request(new Vector3(0, 0, 30), range: 2.5f), Walk(Vector3.Zero, new Vector3(0, 0, 30)));
+        sim.Run(trip, 20);
+        Assert.Equal(TripPhase.Done, trip.Phase);
+        Assert.Equal(0f, trip.ShortBy);
+    }
+
+    /// <summary>A way that ends beside the goal (within its range) still stops within the range of the goal itself.</summary>
+    [Fact]
+    public void AWayEndingBesideTheGoalStopsWithinTheRangeOfTheGoal()
+    {
+        for (var seed = 0; seed < 12; seed++)
+        {
+            var sim = new Sim();
+            var goal = new Vector3(0, 0, 31.5f);
+            var trip = new Trip(new TripRequest(Vector3.Zero, goal, 2.5f, false, false, false, false, false), seed, null);
+            trip.Planned(Walk(Vector3.Zero, new Vector3(0, 0, 30)), 0);
+            sim.Run(trip, 20);
+            Assert.Equal(TripPhase.Done, trip.Phase);
+            Assert.True(Vector3.Distance(sim.At, goal) <= 2.5f, $"seed {seed}: stopped at {sim.At}");
+        }
+    }
 }

@@ -46,7 +46,8 @@ public readonly record struct TripOrder(bool Move, float Heading, float Pitch, T
 /// ground, which goes on on foot instead. Steering is smooth (<see cref="Steering"/>), with a short pause at a sharp
 /// corner on foot and an arrival spot that varies a little within the trip's range. The stuck guard
 /// (<see cref="StuckGuard"/>) judges the walking and flying: stuck once, a step aside and a new path; again, a reason.
-/// The whole trip has a time limit from its length. Pure: the game side senses, presses and steers.
+/// The whole trip has a time limit from its length. It is done within its range of the goal itself, or at the way's end
+/// when the goal is out of reach (<see cref="ShortBy"/> says by how much). Pure: the game side senses, presses and steers.
 /// </summary>
 public sealed class Trip
 {
@@ -63,6 +64,13 @@ public sealed class Trip
     private const double PauseShortest = 0.15, PauseLongest = 0.4;
     /// <summary>A leg that isn't the last ends within this; a flight that lands, within <see cref="LandArrive"/>.</summary>
     private const float LegArrive = 0.8f, LandArrive = 2f;
+    /// <summary>
+    /// The last leg ends within the trip's range of the goal (on the way's last stretch), or this near the way's end: where
+    /// the goal itself is out of reach (behind a counter), that end is as close as the map gets and is walked to.
+    /// </summary>
+    private const float EndArrive = 0.5f;
+    /// <summary>A way ending further than this from the goal ends short of it: the goal itself is out of reach.</summary>
+    private const float ShortFrom = 1f;
     /// <summary>The trip's time limit: this, plus three times the time its length takes at <see cref="SlowSpeed"/>.</summary>
     private const double BaseLimit = 30, SlowSpeed = 5, LongestLimit = 900;
     /// <summary>Climbs and dives are steered at most this steep.</summary>
@@ -128,6 +136,12 @@ public sealed class Trip
 
     public TripRequest Request => request;
 
+    /// <summary>How far the way's end lies from the goal when the goal itself is out of reach (more than a yalm off; 0: the way gets there).</summary>
+    public float ShortBy { get; private set; }
+
+    /// <summary>Where the planned way ends (the goal, or the nearest point to it the map reaches).</summary>
+    public Vector3? WayEnd => legs.Count > 0 ? legs[^1].Points[^1] : null;
+
     /// <summary>The legs planned (the last plan).</summary>
     public IReadOnlyList<TripLeg> Legs => legs;
 
@@ -166,6 +180,7 @@ public sealed class Trip
             TimeLimit = limit;
             deadline = now + TimeLimit;
         }
+        ShortBy = WayEnd is { } end && Vector3.Distance(end, request.To) is var off && off > ShortFrom ? off : 0f;
         groundGuard.Recovered(now);
         airGuard.Recovered(now);
         if (legs.Count == 0)
@@ -333,7 +348,7 @@ public sealed class Trip
         var f = follower!;
         var cornerBefore = f.Next;
         f.Advance(before, s.Position);
-        if (f.Arrived)
+        if (f.Arrived || AtTheGoal(f, s.Position))
         {
             var current = legs[leg];
             if (current.Kind == LegKind.Fly && current.Land)
@@ -428,10 +443,20 @@ public sealed class Trip
     {
         var current = legs[leg];
         var last = leg == legs.Count - 1;
-        var arrive = current.Kind == LegKind.Fly && current.Land ? LandArrive : last ? finalArrive : LegArrive;
+        var arrive = current.Kind == LegKind.Fly && current.Land ? LandArrive : last ? EndArrive : LegArrive;
         follower = new PathFollower(current.Points, current.Kind == LegKind.Fly, arrive);
         steering = null;
         Enter(phase, s?.Time ?? now);
+    }
+
+    /// <summary>On the last stretch of the last leg (not a flight that lands), within the trip's arrival range of the goal itself.</summary>
+    private bool AtTheGoal(PathFollower f, Vector3 at)
+    {
+        if (leg != legs.Count - 1 || legs[leg] is { Kind: LegKind.Fly, Land: true } || f.Next != f.Points.Count - 1) return false;
+        var goal = request.To;
+        if (f.Flying) return Vector3.Distance(at, goal) <= finalArrive;
+        return Vector2.Distance(new Vector2(at.X, at.Z), new Vector2(goal.X, goal.Z)) <= finalArrive
+               && MathF.Abs(at.Y - goal.Y) <= MathF.Max(PathFollower.FloorRise, finalArrive);
     }
 
     private Steering Steer(TripSense s, bool inAir)

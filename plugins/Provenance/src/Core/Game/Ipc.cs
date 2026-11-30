@@ -116,6 +116,8 @@ internal interface INavigator
     System.Threading.Tasks.Task<System.Collections.Generic.List<Vector3>>? GroundPath(Vector3 from, Vector3 to);
     /// <summary>Why the last trip ended without arriving; kept until the next trip starts. Null with vnavmesh.</summary>
     Logic.Nav.Move.NavFailure? Failure { get; }
+    /// <summary>The last trip ended as close as the map gets to its goal (the goal itself out of reach); kept until the next trip starts. Null with vnavmesh.</summary>
+    Logic.Nav.Move.NavShort? Short { get; }
 }
 
 /// <summary>vnavmesh: pathfinding and movement through its IPC.</summary>
@@ -149,6 +151,7 @@ internal sealed class Vnavmesh : INavigator
         => Ipc.Func<Vector3, Vector3, bool, System.Threading.Tasks.Task<System.Collections.Generic.List<Vector3>>>("vnavmesh.Nav.Pathfind", from, to, false);
 
     public Logic.Nav.Move.NavFailure? Failure => null;
+    public Logic.Nav.Move.NavShort? Short => null;
 }
 
 /// <summary>
@@ -233,4 +236,10 @@ internal static class Vnav
     /// next trip starts: whether it passes (try again), was the player's doing, or is a real "can't get there".
     /// </summary>
     public static Logic.Nav.Move.NavFailure? Failure => Current.Failure;
+
+    /// <summary>
+    /// The last trip ended as close as the map gets to its goal, which is out of reach (Provenance's own navigation only),
+    /// kept until the next trip starts: asking again from there starts nothing new for a moment.
+    /// </summary>
+    public static Logic.Nav.Move.NavShort? Short => Current.Short;
 }
