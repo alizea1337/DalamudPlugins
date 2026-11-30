@@ -106,6 +106,7 @@ public sealed class TripDriver
     private const double ShortHold = 1.0;
 
     private readonly Func<Vector3, Vector3, bool>? openAhead;
+    private readonly TripLearning? learning;
     private readonly Random seeds;
     private Trip? trip;
     private uint territory;
@@ -115,9 +116,10 @@ public sealed class TripDriver
     private NavEnd? ended;
 
     /// <param name="openAhead">Whether the map says one walks straight from a to b (naming a closed gate).</param>
-    public TripDriver(Func<Vector3, Vector3, bool>? openAhead = null, int seed = 0)
+    public TripDriver(Func<Vector3, Vector3, bool>? openAhead = null, int seed = 0, TripLearning? learning = null)
     {
         this.openAhead = openAhead;
+        this.learning = learning;
         seeds = new Random(seed);
     }
 
@@ -193,6 +195,15 @@ public sealed class TripDriver
 
     public DriverOrder Tick(NavWorld w)
     {
+        var before = trip;
+        var walking = before?.Phase == TripPhase.Walk;
+        var order = Advance(w);
+        learning?.Observe(before, walking, w, order);
+        return order;
+    }
+
+    private DriverOrder Advance(NavWorld w)
+    {
         var s = w.Character;
         var moved = lastPosition is { } last && Vector3.Distance(last, s.Position) >= Moved;
         lastPosition = s.Position;
@@ -238,7 +249,7 @@ public sealed class TripDriver
         }
         talkSince = double.NaN;
 
-        var order = t.Tick(s);
+        var order = t.Tick(s with { MayLearn = s.MayLearn && w.InjectedLastFrame });
         if (t.Over)
         {
             Finish(s.Time, s.Position);

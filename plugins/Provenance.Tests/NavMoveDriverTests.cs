@@ -52,14 +52,50 @@ public class NavMoveDriverTests
 
     private static TripPlan Walk(Vector3 a, Vector3 b) => new(new[] { new TripLeg(LegKind.Walk, new[] { a, b }) }, false, "", null);
 
-    private static TripDriver Walking(World w, Vector3 to)
+    private static TripDriver Walking(World w, Vector3 to, LearnedStuck? store = null)
     {
-        var d = new TripDriver(seed: 1);
+        var d = new TripDriver(seed: 1, learning: store == null ? null : new TripLearning(store, () => 100));
         var (result, plan) = d.Go(Request(w.At, to), Zone, w.T);
         Assert.Equal(GoResult.Started, result);
         Assert.NotNull(plan);
         d.Planned(Walk(w.At, to), w.T);
         return d;
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public void AStallOnlyCountsAfterBothRecoveryWindowsWereUnderOurControl(bool continuous, bool expected)
+    {
+        var w = new World();
+        var store = new LearnedStuck();
+        var goal = new Vector3(0, 0, 30);
+        var driver = Walking(w, goal, store);
+        for (var frame = 0; frame < 900 && driver.Busy; frame++)
+        {
+            var observed = w.See() with { InjectedLastFrame = continuous || frame % 8 != 0 };
+            if (w.Step(driver, observed, moves: false).Plan != null) driver.Planned(Walk(w.At, goal), w.T);
+        }
+        Assert.False(driver.Busy);
+        Assert.Equal(expected ? 1 : 0, store.For(Zone, 100).Length);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OnlyProgressAlongTheIssuedHeadingHealsASpot(bool walkingThrough)
+    {
+        var w = new World { At = new(0, 0, -2), Facing = walkingThrough ? 0 : MathF.PI };
+        var store = new LearnedStuck();
+        store.Fail(Zone, Vector3.Zero, 0, StuckCause.NoHeadway, 1);
+        var driver = Walking(w, new Vector3(0, 0, walkingThrough ? 30 : -30), store);
+        for (var frame = 0; frame < 23; frame++)
+        {
+            // Same actual displacement each time, including when an outside force pushes us against our steering.
+            w.Step(driver, moves: false);
+            w.At += new Vector3(0, 0, 0.2f);
+        }
+        Assert.Equal(walkingThrough ? 0 : 1, store.For(Zone, 100).Length);
     }
 
     [Fact]

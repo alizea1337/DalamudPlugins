@@ -357,6 +357,7 @@ public class NavMoveTripTests
         sim.Run(trip, 20);
         Assert.Equal(TripPhase.Failed, trip.Phase);
         Assert.Contains("gate", trip.Failure);
+        Assert.Equal(StuckCause.BlockedWhereOpen, trip.GroundFailure?.Cause);
     }
 
     [Fact]
@@ -368,6 +369,35 @@ public class NavMoveTripTests
         trip.Planned(TripPlan.Fail("No way there: on foot the map's way ends 20 yalms short of it."), sim.T);
         Assert.Equal(TripPhase.Failed, trip.Phase);
         Assert.Contains("20 yalms short", trip.Failure);
+        Assert.Null(trip.GroundFailure);
+    }
+
+    [Fact]
+    public void AGuardFailureAfterCombatCannotBecomeALearnedSpotImmediately()
+    {
+        var sim = new Sim { WallAtZ = 10 };
+        var trip = Started(sim, Request(new Vector3(0, 0, 30)), Walk(Vector3.Zero, new Vector3(0, 0, 30)));
+        sim.Run(trip, 20, t => t.Phase == TripPhase.Replanning);
+        trip.Planned(Walk(sim.At, new Vector3(0, 0, 30)), sim.T);
+        var start = sim.T;
+        for (var at = start; !trip.Over && at < start + 15; at += Frame)
+            trip.Tick(new TripSense(at, sim.At, 0, false, false, false, false, MayLearn: at > start + 3));
+        Assert.Equal(TripPhase.Failed, trip.Phase);
+        Assert.Null(trip.GroundFailure);
+    }
+
+    [Fact]
+    public void ARecoveryAtOneWallIsNotEvidenceAgainstTheNextWall()
+    {
+        var goal = new Vector3(0, 0, 55);
+        var sim = new Sim { WallAtZ = 10 };
+        var trip = Started(sim, Request(goal), Walk(Vector3.Zero, goal));
+        sim.Run(trip, 20, t => t.Phase == TripPhase.Replanning);
+        sim.WallAtZ = 38;
+        trip.Planned(Walk(sim.At, goal), sim.T);
+        sim.Run(trip, 25);
+        Assert.Equal(TripPhase.Failed, trip.Phase);
+        Assert.Null(trip.GroundFailure);
     }
 
     [Fact]

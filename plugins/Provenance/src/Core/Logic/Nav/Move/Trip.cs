@@ -34,7 +34,7 @@ public enum TripPress : byte { None, Mount, Jump, Dismount }
 /// <summary>What the game side reads each frame for the trip.</summary>
 /// <param name="Facing">The character's rotation.</param>
 /// <param name="Busy">Mid-way through something (mounting, a cast, a jump): no action is pressed.</param>
-public readonly record struct TripSense(double Time, Vector3 Position, float Facing, bool Mounted, bool Flying, bool Diving, bool Busy);
+public readonly record struct TripSense(double Time, Vector3 Position, float Facing, bool Mounted, bool Flying, bool Diving, bool Busy, bool MayLearn = true);
 
 /// <summary>What the trip wants this frame: move along a heading (and pitch, in the air or under water), and maybe an action.</summary>
 /// <param name="Replan">Work the way out again from where the character is, and hand it to <see cref="Trip.Planned"/>.</param>
@@ -114,6 +114,8 @@ public sealed class Trip
     private readonly Random rng;
     private readonly Func<Vector3, Vector3, bool>? openAhead;
     private readonly StuckGuard groundGuard = new(StuckLimits.OnFoot);
+    private double groundObservableSince;
+    private (Vector3 Position, float Heading)? observedRecovery;
     private readonly StuckGuard airGuard = new(StuckLimits.Flying);
     private float finalArrive;
     private IReadOnlyList<TripLeg> legs = Array.Empty<TripLeg>();
@@ -184,6 +186,8 @@ public sealed class Trip
 
     /// <summary>Why the trip failed (null while it hasn't).</summary>
     public string? Failure { get; private set; }
+    /// <summary>Only a grounded, observed guard failure after its recovery is evidence for future searches.</summary>
+    public (StuckCause Cause, float Heading)? GroundFailure { get; private set; }
 
     /// <summary>The failure passes (the map round there is still being built): asking again shortly may work.</summary>
     public bool FailureRetryable { get; private set; }
@@ -267,6 +271,7 @@ public sealed class Trip
     {
         if (Phase is not (TripPhase.Walk or TripPhase.Cruise)) return false;
         request = request with { To = to, Range = range };
+        observedRecovery = null;
         finalArrive = Arrival(range);
         retargeting = true;
         // How short of the new goal the way ends is known once its way is there.
@@ -531,21 +536,42 @@ public sealed class Trip
         if (s.Time < pauseUntil)
         {
             guard.Hold(s.Time);
+            groundObservableSince = s.Time;
             return TripOrder.Still();
         }
 
         var to = f.Target - s.Position;
         var wanted = Heading.Of(to);
+        if (observedRecovery is { } previousBlock)
+        {
+            var moved = s.Position - previousBlock.Position;
+            // A side step can cover several yalms. Making headway beyond the obstruction, or reaching a
+            // different floor, means the recovery worked here. A later stop does not inherit that evidence.
+            if (Vector3.Dot(moved, Heading.Direction(previousBlock.Heading)) > 1.5f || MathF.Abs(moved.Y) > 1.5f
+                || moved.LengthSquared() > 16f * 16f) observedRecovery = null;
+        }
         var pitch = f.Flying ? Math.Clamp(Heading.Pitch(to), -SteepestPitch, SteepestPitch) : 0f;
         var (heading, steeredPitch) = Steer(s, f.Flying).Step(wanted, pitch, (float)Frame(s));
+        if (!s.MayLearn || s.Busy || s.Flying || s.Diving) groundObservableSince = s.Time;
+        if (!f.Flying && (s.Busy || s.Flying || s.Diving))
+        {
+            // Mid-jump or mounting: keep steering, but the grounded guard has no evidence here.
+            guard.Hold(s.Time);
+            return new TripOrder(true, heading, steeredPitch, TripPress.None, false);
+        }
+        var observed = !f.Flying && s.Time - groundObservableSince >= StuckLimits.OnFoot.Window.TotalSeconds;
         var open = !f.Flying && openAhead != null && openAhead(s.Position, s.Position + Heading.Direction(wanted) * OpenAheadDistance);
         switch (guard.Check(s.Time, f.Remaining(s.Position), s.Position, heading, open))
         {
             case StuckVerdict.StepAside:
+                if (!f.Flying) observedRecovery = observed ? (s.Position, wanted) : null;
                 asideHeading = Heading.Wrap(wanted + (rng.Next(2) == 0 ? 1 : -1) * MathF.PI / 2);
                 Enter(TripPhase.StepAside, s.Time);
                 return TripOrder.Still();
             case StuckVerdict.Fail:
+                if (observed && observedRecovery is { } recovery && MathF.Abs(Heading.Wrap(wanted - recovery.Heading)) <= MathF.PI / 2
+                    && guard.Cause is StuckCause.NoHeadway or StuckCause.BlockedWhereOpen)
+                    GroundFailure = (guard.Cause, wanted);
                 Fail(guard.Cause switch
                 {
                     StuckCause.SteeredElsewhere => "Something else is steering the character at the same time (another plugin?); stopped.",
@@ -594,6 +620,7 @@ public sealed class Trip
 
     private void NextLeg(double now)
     {
+        observedRecovery = null;
         leg++;
         if (leg >= legs.Count)
         {
@@ -652,6 +679,7 @@ public sealed class Trip
 
     private void Hold(double now)
     {
+        groundObservableSince = now;
         groundGuard.Hold(now);
         airGuard.Hold(now);
     }
