@@ -73,7 +73,7 @@ public class NavMoveTripTests
     }
 
     private static TripRequest Request(Vector3 to, bool mayFly = false, float range = 1f, bool mounted = false)
-        => new(Vector3.Zero, to, range, mayFly, MayMount: true, Mounted: mounted, InAir: false, Diving: false);
+        => new(Vector3.Zero, to, range, mayFly, MayMount: true, Mounted: mounted, Flying: false, Diving: false);
 
     private static TripPlan Walk(params Vector3[] points) => new(new[] { new TripLeg(LegKind.Walk, points) }, false, "", null);
 
@@ -278,5 +278,67 @@ public class NavMoveTripTests
         trip.Stop("You moved the character yourself.");
         Assert.Equal(TripPhase.Failed, trip.Phase);
         Assert.False(trip.Tick(sim.Sense()).Move);
+    }
+
+    [Fact]
+    public void WaitingNeitherCountsAsStuckNorUsesUpTheTimeLimit()
+    {
+        var sim = new Sim();
+        var trip = Started(sim, Request(new Vector3(0, 0, 30)), Walk(Vector3.Zero, new Vector3(0, 0, 30)));
+        sim.Run(trip, 1);
+        // Two minutes talking to someone, standing still: far past the stuck window and the trip's own limit.
+        for (var end = sim.T + 120; sim.T < end; sim.T += Frame) Assert.False(trip.Wait(sim.T).Move);
+        Assert.Equal(TripPhase.Walk, trip.Phase);
+        sim.Run(trip, 20);
+        Assert.Equal(TripPhase.Done, trip.Phase);
+        Assert.DoesNotContain(sim.Orders, o => o.Replan);
+    }
+
+    [Fact]
+    public void ANewGoalWhileWalkingKeepsMovingUntilTheNewWayIsThere()
+    {
+        var sim = new Sim();
+        var trip = Started(sim, Request(new Vector3(0, 0, 30)), Walk(Vector3.Zero, new Vector3(0, 0, 30)));
+        sim.Run(trip, 1);
+        Assert.True(trip.Retarget(new Vector3(2, 0, 32), 1f));
+        sim.Run(trip, 0.5);
+        Assert.All(sim.Orders.Skip(5), o => Assert.True(o.Move));
+        trip.Planned(Walk(sim.At, new Vector3(2, 0, 32)), sim.T);
+        sim.Run(trip, 0.5);
+        Assert.All(sim.Orders.Skip(5), o => Assert.True(o.Move));
+        sim.Run(trip, 20);
+        Assert.Equal(TripPhase.Done, trip.Phase);
+        Assert.True(Vector3.Distance(sim.At, new Vector3(2, 0, 32)) <= 1f, $"stopped at {sim.At}");
+    }
+
+    [Fact]
+    public void ANewGoalIsNotTakenWhileTheWayIsStillBeingWorkedOut()
+    {
+        var trip = new Trip(Request(new Vector3(0, 0, 30)), 1, null);
+        trip.Begin(0);
+        Assert.False(trip.Retarget(new Vector3(2, 0, 32), 1f));
+    }
+
+    [Fact]
+    public void AFlightFoundAgainAfterAStepAsideMountsFirst()
+    {
+        var sim = new Sim { WallAtZ = 10 };
+        var trip = Started(sim, Request(new Vector3(0, 0, 200), mayFly: true), Walk(Vector3.Zero, new Vector3(0, 0, 200)));
+        sim.Run(trip, 20, t => t.Phase == TripPhase.Replanning);
+        trip.Planned(Flight(mountFirst: true), sim.T);
+        Assert.Equal(TripPhase.Mount, trip.Phase);
+    }
+
+    [Fact]
+    public void AFailureCanBeMarkedAsOneToTryAgain()
+    {
+        var trip = new Trip(Request(new Vector3(0, 0, 30)), 1, null);
+        trip.Begin(0);
+        trip.Planned(TripPlan.Fail("The map round there is still being built.", retryable: true), 0);
+        Assert.True(trip.FailureRetryable);
+        var other = new Trip(Request(new Vector3(0, 0, 30)), 1, null);
+        other.Begin(0);
+        other.Planned(TripPlan.Fail("No way there."), 0);
+        Assert.False(other.FailureRetryable);
     }
 }

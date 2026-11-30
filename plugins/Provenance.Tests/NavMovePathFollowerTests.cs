@@ -78,18 +78,11 @@ public class NavMovePathFollowerTests
     }
 
     [Fact]
-    public void SaysHowFarTheCharacterIsOffTheWay()
-    {
-        var f = new PathFollower(LShape, flying: false, arrive: 1f);
-        Assert.Equal(3f, f.OffPath(new Vector3(3, 0, 5)), 3);
-    }
-
-    [Fact]
     public void KnowsHowSharpTheNextCornerIs()
     {
         var f = new PathFollower(LShape, flying: false, arrive: 1f);
-        Assert.Equal(System.MathF.PI / 2, f.TurnAtTarget, 3);
+        Assert.Equal(System.MathF.PI / 2, f.TurnAt(f.Next), 3);
         var straight = new PathFollower(new[] { new Vector3(0, 0, 0), new Vector3(0, 0, 5), new Vector3(0, 0, 10) }, flying: false, arrive: 1f);
-        Assert.Equal(0f, straight.TurnAtTarget, 3);
+        Assert.Equal(0f, straight.TurnAt(straight.Next), 3);
     }
 }

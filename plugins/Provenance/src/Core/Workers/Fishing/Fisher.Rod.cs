@@ -310,11 +310,12 @@ internal sealed unsafe partial class Fisher
         if (c[ConditionFlag.InFlight] || c[ConditionFlag.Mounted]) { Land(me); return; }
         if (!SpotStands.At(me.Position, standPos))
         {
-            if (Vnav.Busy && DateTime.UtcNow < walkUntil) { Status = "Walking onto the place to stand"; return; }
+            if (Vnav.Moving(walkUntil)) { Status = "Walking onto the place to stand"; return; }
             Vnav.Stop();
+            if (standWalks > 0 && Vnav.Failure is { Retryable: false } navWhy) { StandFailed($"Couldn't step onto the place to stand at {SpotName(spot!)}: {navWhy.Text.TrimEnd('.')}"); return; }
             if (++standWalks > 3) { StandFailed($"Couldn't step onto the place to stand at {SpotName(spot!)}"); return; }
             Status = "Walking onto the place to stand";
-            Vnav.MoveTo(standPos, c[ConditionFlag.Diving]);
+            Vnav.MoveTo(standPos, c[ConditionFlag.Diving], mayMount: false);
             walkUntil = DateTime.UtcNow.AddSeconds(10);
             Wait(0.5);
             return;
@@ -332,7 +333,7 @@ internal sealed unsafe partial class Fisher
     /// </summary>
     private void Land(IGameObject me)
     {
-        if (Vnav.Busy && DateTime.UtcNow < walkUntil) { Status = "Flying down to the ground"; return; }
+        if (Vnav.Moving(walkUntil)) { Status = "Flying down to the ground"; return; }
         var inFlight = Services.Condition[ConditionFlag.InFlight];
         if (!inFlight || landPresses < 2)
         {
@@ -403,14 +404,14 @@ internal sealed unsafe partial class Fisher
         if (Vnav.NearestPoint(SpotStands.Ahead(me.Position, me.Rotation), 0.5f, 1f) is not { } ahead) { Wait(0.5); return; }
         standPos = ahead;
         Status = "Stepping forward to cast";
-        Vnav.MoveTo(ahead, false);
+        Vnav.MoveTo(ahead, false, mayMount: false);
         walkUntil = DateTime.UtcNow.AddSeconds(4);
         Go(Step.Jiggle, 0.3);
     }
 
     private void JiggleTick()
     {
-        if (Vnav.Busy && DateTime.UtcNow < walkUntil) return;
+        if (Vnav.Moving(walkUntil)) return;
         Vnav.Stop();
         faceTries = 0;
         Go(Step.Face);

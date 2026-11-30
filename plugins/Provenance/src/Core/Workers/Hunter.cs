@@ -222,9 +222,11 @@ internal sealed unsafe class Hunter
             return;
         }
         if (DateTime.UtcNow - stepSince > TimeSpan.FromSeconds(45)) { GiveUp(mob, "couldn't reach it"); return; }
+        // Provenance's own navigation couldn't make the walk it was given: that is the answer, not another walk.
+        if (nextMove != default && !Vnav.Busy && Vnav.Failure is { Retryable: false } navWhy) { GiveUp(mob, $"couldn't reach it ({navWhy.Text.TrimEnd('.')})"); return; }
         if (DateTime.UtcNow >= nextMove)
         {
-            Vnav.MoveCloseTo(mob.Position, false, Math.Max(1f, Range(mob) - 1f));
+            Vnav.MoveCloseTo(mob.Position, false, Math.Max(1f, Range(mob) - 1f), mayMount: false);
             nextMove = DateTime.UtcNow.AddSeconds(1);
         }
     }
@@ -259,7 +261,7 @@ internal sealed unsafe class Hunter
         {
             if (DateTime.UtcNow >= nextMove)
             {
-                Vnav.MoveCloseTo(mob.Position, false, Math.Max(1f, 2f + mob.HitboxRadius - 0.5f));
+                Vnav.MoveCloseTo(mob.Position, false, Math.Max(1f, 2f + mob.HitboxRadius - 0.5f), mayMount: false);
                 nextMove = DateTime.UtcNow.AddSeconds(1);
                 closingIn = true;
             }

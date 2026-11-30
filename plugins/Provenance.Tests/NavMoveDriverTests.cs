@@ -1,0 +1,286 @@
+using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
+using Provenance.Core.Logic.Nav.Move;
+using Xunit;
+
+namespace Provenance.Tests;
+
+/// <summary>
+/// The navigator's frame by frame decisions: nothing is put into the game's input without a live trip; the player's own
+/// input, another plugin, a zone change, a cutscene or a refusal end the trip with a reason that is kept until the next
+/// trip; talking holds the trip; the idle timers start over only when the character really moved on our input.
+/// </summary>
+public class NavMoveDriverTests
+{
+    private const double Frame = 1 / 30.0;
+    private const uint Zone = 132;
+
+    private sealed class World
+    {
+        public double T;
+        public Vector3 At;
+        public float Facing;
+        public bool Injected;
+        public readonly List<DriverOrder> Orders = new();
+
+        public NavWorld See(bool talking = false, bool casting = false, InputSeen input = InputSeen.None, bool cutscene = false, uint zone = Zone,
+            bool otherNavigator = false, NavFailure? refusal = null)
+            => new(new TripSense(T, At, Facing, false, false, false, false), zone, Talking: talking, Casting: casting, Input: input,
+                Cutscene: cutscene, OtherNavigator: otherNavigator, Refusal: refusal, InjectedLastFrame: Injected);
+
+        public DriverOrder Step(TripDriver d, NavWorld? seen = null, bool moves = true)
+        {
+            var o = d.Tick(seen ?? See());
+            Orders.Add(o);
+            // The game moves the character when the hooks put input in.
+            Injected = o.Hooks && o.Move;
+            if (Injected && moves)
+            {
+                At += Heading.Direction(o.Heading) * (6f * (float)Frame);
+                Facing = o.Heading;
+            }
+            T += Frame;
+            return o;
+        }
+    }
+
+    private static TripRequest Request(Vector3 from, Vector3 to, float range = 1f)
+        => new(from, to, range, MayFly: false, MayMount: false, Mounted: false, Flying: false, Diving: false);
+
+    private static TripPlan Walk(Vector3 a, Vector3 b) => new(new[] { new TripLeg(LegKind.Walk, new[] { a, b }) }, false, "", null);
+
+    private static TripDriver Walking(World w, Vector3 to)
+    {
+        var d = new TripDriver(seed: 1);
+        var (result, plan) = d.Go(Request(w.At, to), Zone, w.T);
+        Assert.Equal(GoResult.Started, result);
+        Assert.NotNull(plan);
+        d.Planned(Walk(w.At, to), w.T);
+        return d;
+    }
+
+    [Fact]
+    public void WithNoTripNothingIsPutIn()
+    {
+        var w = new World();
+        var d = new TripDriver(seed: 1);
+        var o = w.Step(d, w.See(input: InputSeen.None));
+        Assert.False(o.Hooks);
+        Assert.False(o.Move);
+        Assert.False(o.ResetIdle);
+    }
+
+    [Fact]
+    public void WhileTheWayIsWorkedOutNothingIsPutIn()
+    {
+        var w = new World();
+        var d = new TripDriver(seed: 1);
+        d.Go(Request(w.At, new Vector3(0, 0, 30)), Zone, w.T);
+        Assert.True(d.Pathfinding);
+        Assert.False(w.Step(d).Hooks);
+    }
+
+    [Fact]
+    public void AWalkPutsInputInUntilItArrivesThenLetsGo()
+    {
+        var w = new World();
+        var d = Walking(w, new Vector3(0, 0, 20));
+        Assert.True(w.Step(d).Move);
+        for (var i = 0; i < 30 * 10 && d.Busy; i++) w.Step(d);
+        Assert.False(d.Busy);
+        Assert.Null(d.Failure);
+        var after = w.Step(d);
+        Assert.False(after.Hooks);
+        Assert.Equal(new NavEnd(true, null), d.TakeEnd());
+    }
+
+    [Fact]
+    public void ThePlayersOwnInputStopsTheTripAsTheirs()
+    {
+        var w = new World();
+        var d = Walking(w, new Vector3(0, 0, 30));
+        w.Step(d);
+        var o = w.Step(d, w.See(input: InputSeen.Player));
+        Assert.False(o.Hooks);
+        Assert.True(d.Failure!.ByPlayer);
+        Assert.False(d.Failure.Retryable);
+    }
+
+    [Fact]
+    public void InputWithNoKeyHeldIsAnotherPlugin()
+    {
+        var w = new World();
+        var d = Walking(w, new Vector3(0, 0, 30));
+        w.Step(d);
+        w.Step(d, w.See(input: InputSeen.Other));
+        Assert.Contains("another plugin", d.Failure!.Text);
+        Assert.False(d.Failure.ByPlayer);
+
+        var d2 = Walking(w, new Vector3(0, 0, 30));
+        w.Step(d2);
+        w.Step(d2, w.See(otherNavigator: true));
+        Assert.Contains("another plugin", d2.Failure!.Text);
+    }
+
+    [Fact]
+    public void AZoneChangeOrACutsceneEndsTheTripAsOneToTryAgain()
+    {
+        var w = new World();
+        var d = Walking(w, new Vector3(0, 0, 30));
+        w.Step(d);
+        w.Step(d, w.See(zone: Zone + 1));
+        Assert.True(d.Failure!.Retryable);
+
+        var d2 = Walking(w, new Vector3(0, 0, 30));
+        w.Step(d2);
+        Assert.False(w.Step(d2, w.See(cutscene: true)).Hooks);
+        Assert.True(d2.Failure!.Retryable);
+    }
+
+    [Fact]
+    public void ARefusalStopsATripAndRefusesTheNext()
+    {
+        var w = new World();
+        var d = Walking(w, new Vector3(0, 0, 30));
+        w.Step(d);
+        var crafting = new NavFailure("Provenance's navigation doesn't move the character while crafting.", Retryable: true);
+        Assert.False(w.Step(d, w.See(refusal: crafting)).Hooks);
+        Assert.Equal(crafting, d.Failure);
+        var (result, plan) = d.Go(Request(w.At, new Vector3(0, 0, 30)), Zone, w.T, crafting);
+        Assert.Equal(GoResult.Refused, result);
+        Assert.Null(plan);
+        Assert.False(d.Busy);
+    }
+
+    [Fact]
+    public void TalkingHoldsTheTripWithoutMovingOrCountingAsStuck()
+    {
+        var w = new World();
+        var d = Walking(w, new Vector3(0, 0, 30));
+        w.Step(d);
+        for (var i = 0; i < 30 * 30; i++) Assert.False(w.Step(d, w.See(talking: true)).Move);
+        Assert.True(d.Busy);
+        for (var i = 0; i < 30 * 10 && d.Busy; i++) w.Step(d);
+        Assert.Null(d.Failure);
+        Assert.DoesNotContain(w.Orders, o => o.Plan != null);
+    }
+
+    [Fact]
+    public void TalkingForMoreThanAMinuteEndsTheTripAsOneToTryAgain()
+    {
+        var w = new World();
+        var d = Walking(w, new Vector3(0, 0, 30));
+        w.Step(d);
+        for (var i = 0; i < 30 * 70 && d.Busy; i++) w.Step(d, w.See(talking: true));
+        Assert.False(d.Busy);
+        Assert.True(d.Failure!.Retryable);
+    }
+
+    [Fact]
+    public void NothingMovesDuringACast()
+    {
+        var w = new World();
+        var d = Walking(w, new Vector3(0, 0, 30));
+        w.Step(d);
+        for (var i = 0; i < 30; i++) Assert.False(w.Step(d, w.See(casting: true)).Move);
+        Assert.True(w.Step(d).Move);
+    }
+
+    [Fact]
+    public void AStopKeepsTheLastFailureUntilANewTripStarts()
+    {
+        var w = new World();
+        var d = Walking(w, new Vector3(0, 0, 30));
+        w.Step(d);
+        w.Step(d, w.See(cutscene: true));
+        var failure = d.Failure;
+        Assert.NotNull(failure);
+        d.Stop();
+        Assert.Equal(failure, d.Failure);
+        d.Go(Request(w.At, new Vector3(0, 0, 40)), Zone, w.T);
+        Assert.Null(d.Failure);
+    }
+
+    [Fact]
+    public void TheIdleTimersStartOverOnlyWhenOurInputReallyMovedTheCharacter()
+    {
+        var w = new World();
+        var d = Walking(w, new Vector3(0, 0, 30));
+        w.Step(d);
+        // Our input went in and the character moved: yes.
+        Assert.True(w.Step(d).ResetIdle);
+        // Our input went in, but the character stood (against a wall): no.
+        w.Step(d, moves: false);
+        Assert.False(w.Step(d, moves: false).ResetIdle);
+        // The character moved, but not on our input (a pause, the game's own): no.
+        w.Injected = false;
+        w.At += new Vector3(0, 0, 0.5f);
+        Assert.False(d.Tick(w.See()).ResetIdle);
+    }
+
+    [Fact]
+    public void TheSamePlaceAgainCarriesOn()
+    {
+        var w = new World();
+        var d = Walking(w, new Vector3(0, 0, 30));
+        w.Step(d);
+        var (result, plan) = d.Go(Request(w.At, new Vector3(0.3f, 0, 30)), Zone, w.T);
+        Assert.Equal(GoResult.Same, result);
+        Assert.Null(plan);
+    }
+
+    [Fact]
+    public void AMovingTargetIsFollowedWithoutStandingStill()
+    {
+        var w = new World();
+        var d = Walking(w, new Vector3(0, 0, 30));
+        for (var i = 0; i < 10; i++) w.Step(d);
+        for (var k = 1; k <= 3; k++)
+        {
+            var to = new Vector3(2 * k, 0, 30 + 2 * k);
+            var (result, plan) = d.Go(Request(w.At, to), Zone, w.T);
+            Assert.Equal(GoResult.Retargeted, result);
+            Assert.Equal(w.At, plan!.From);
+            for (var i = 0; i < 10; i++) Assert.True(w.Step(d).Move, $"stood still re-aiming ({k}, {i})");
+            d.Planned(Walk(w.At, to), w.T);
+            for (var i = 0; i < 10; i++) Assert.True(w.Step(d).Move, $"stood still on the new way ({k}, {i})");
+        }
+    }
+
+    [Fact]
+    public void AFailedWayIsKeptWithItsKind()
+    {
+        var w = new World();
+        var d = new TripDriver(seed: 1);
+        d.Go(Request(w.At, new Vector3(0, 0, 30)), Zone, w.T);
+        d.Planned(TripPlan.Fail("The map round there is still being built.", retryable: true), w.T);
+        w.Step(d);
+        Assert.False(d.Busy);
+        Assert.True(d.Failure!.Retryable);
+        Assert.Equal(new NavEnd(false, d.Failure), d.TakeEnd());
+        Assert.Null(d.TakeEnd());
+    }
+
+    [Fact]
+    public void AnErrorInTheHooksEndsTheTrip()
+    {
+        var w = new World();
+        var d = Walking(w, new Vector3(0, 0, 30));
+        w.Step(d);
+        var o = d.Tick(w.See() with { HookFault = true });
+        Assert.False(o.Hooks);
+        Assert.False(d.Busy);
+        Assert.NotNull(d.Failure);
+    }
+
+    [Fact]
+    public void SwitchingOffEndsTheTrip()
+    {
+        var w = new World();
+        var d = Walking(w, new Vector3(0, 0, 30));
+        w.Step(d);
+        Assert.False(d.Tick(w.See() with { SwitchOn = false }).Hooks);
+        Assert.False(d.Busy);
+    }
+}

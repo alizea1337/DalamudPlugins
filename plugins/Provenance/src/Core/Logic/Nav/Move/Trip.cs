@@ -51,7 +51,7 @@ public readonly record struct TripOrder(bool Move, float Heading, float Pitch, T
 public sealed class Trip
 {
     /// <summary>Working out the way (each part of it bounded on its own) ends after this at the latest.</summary>
-    public static readonly TimeSpan PlanLimit = TimeSpan.FromSeconds(75);
+    public static readonly TimeSpan PlanLimit = TimeSpan.FromSeconds(38);
     /// <summary>Each try of mounting, taking off and landing gets this long; there are two tries.</summary>
     private const double MountTry = 5, TakeOffTry = 3, LandTry = 4;
     private const int Tries = 2;
@@ -70,12 +70,12 @@ public sealed class Trip
     /// <summary>The map is asked whether the way straight on is open this far ahead.</summary>
     private const float OpenAheadDistance = 3f;
 
-    private readonly TripRequest request;
+    private TripRequest request;
     private readonly Random rng;
     private readonly Func<Vector3, Vector3, bool>? openAhead;
     private readonly StuckGuard groundGuard = new(StuckLimits.OnFoot);
     private readonly StuckGuard airGuard = new(StuckLimits.Flying);
-    private readonly float finalArrive;
+    private float finalArrive;
     private IReadOnlyList<TripLeg> legs = Array.Empty<TripLeg>();
     private int leg;
     private PathFollower? follower;
@@ -92,6 +92,10 @@ public sealed class Trip
     private Vector3 previous;
     private bool hasPrevious;
     private bool replanAsked;
+    /// <summary>A new goal was given while moving: the new way is being worked out, the old one followed meanwhile.</summary>
+    private bool retargeting;
+    /// <summary>The time of the last frame seen (ticked or waited).</summary>
+    private double lastSeen = double.NaN;
 
     /// <param name="seed">For the small variations (the wander, pauses, where it stops).</param>
     /// <param name="openAhead">Whether the map says one walks straight from a to b (for naming a closed gate); null: never said.</param>
@@ -100,9 +104,11 @@ public sealed class Trip
         this.request = request;
         rng = new Random(seed);
         this.openAhead = openAhead;
-        // Somewhere between two thirds and nine tenths of the range from the goal, at least half a yalm in.
-        finalArrive = MathF.Max(0.5f, request.Range * (0.65f + 0.25f * (float)rng.NextDouble()));
+        finalArrive = Arrival(request.Range);
     }
+
+    /// <summary>Where the trip stops: somewhere between two thirds and nine tenths of the range from the goal, at least half a yalm in.</summary>
+    private float Arrival(float range) => MathF.Max(0.5f, range * (0.65f + 0.25f * (float)rng.NextDouble()));
 
     public TripPhase Phase { get; private set; } = TripPhase.Planning;
 
@@ -110,6 +116,9 @@ public sealed class Trip
 
     /// <summary>Why the trip failed (null while it hasn't).</summary>
     public string? Failure { get; private set; }
+
+    /// <summary>The failure passes (the map round there is still being built): asking again shortly may work.</summary>
+    public bool FailureRetryable { get; private set; }
 
     /// <summary>A plain word on a choice made on the way (the ground for a failed flight map, on foot for a mount that didn't come).</summary>
     public string Note { get; private set; } = "";
@@ -138,20 +147,23 @@ public sealed class Trip
         if (Over) return;
         if (plan.Failure != null)
         {
-            Fail(plan.Failure);
+            Fail(plan.Failure, plan.Retryable);
             return;
         }
         if (plan.Note.Length > 0) Note = plan.Note;
         var again = Phase == TripPhase.Replanning;
+        var swap = retargeting;
+        retargeting = false;
         legs = plan.Legs;
         leg = 0;
         var length = 0f;
-        foreach (var l in legs)
-            for (var i = 1; i < l.Points.Count; i++) length += Vector3.Distance(l.Points[i - 1], l.Points[i]);
+        foreach (var l in legs) length += l.Length;
+        var limit = Math.Min(LongestLimit, BaseLimit + 3 * length / SlowSpeed);
         if (again) deadline += BaseLimit;
+        else if (swap) deadline = Math.Max(deadline, now + limit);
         else
         {
-            TimeLimit = Math.Min(LongestLimit, BaseLimit + 3 * length / SlowSpeed);
+            TimeLimit = limit;
             deadline = now + TimeLimit;
         }
         groundGuard.Recovered(now);
@@ -161,8 +173,41 @@ public sealed class Trip
             Phase = TripPhase.Done;
             return;
         }
-        if (plan.MountFirst && !again) Enter(TripPhase.Mount, now);
+        // A replanned or re-aimed flight mounts first too (a mount that's there already passes at once).
+        if (plan.MountFirst) Enter(TripPhase.Mount, now);
         else StartLeg(now);
+    }
+
+    /// <summary>
+    /// A new goal while walking or flying (a moving target): the trip goes on along the way it has until the new way,
+    /// worked out meanwhile, is handed to <see cref="Planned"/>. False while there is no way to follow yet.
+    /// </summary>
+    public bool Retarget(Vector3 to, float range)
+    {
+        if (Phase is not (TripPhase.Walk or TripPhase.Cruise)) return false;
+        request = request with { To = to, Range = range };
+        finalArrive = Arrival(range);
+        retargeting = true;
+        return true;
+    }
+
+    /// <summary>
+    /// A frame the character can't move (talking to someone, a cast): nothing is steered, the stuck guard is held and
+    /// the time limits wait too.
+    /// </summary>
+    public TripOrder Wait(double now)
+    {
+        if (Over) return TripOrder.Still();
+        var dt = double.IsNaN(lastSeen) ? 0 : Math.Max(0, now - lastSeen);
+        lastSeen = now;
+        lastTime = now;
+        deadline += dt;
+        phaseSince += dt;
+        triedAt += dt;
+        pauseUntil += dt;
+        if (!double.IsNaN(planSince)) planSince += dt;
+        Hold(now);
+        return TripOrder.Still();
     }
 
     /// <summary>Ends the trip at once with this reason (the player took over, a zone change, a cutscene).</summary>
@@ -175,7 +220,8 @@ public sealed class Trip
     public TripOrder Tick(TripSense s)
     {
         if (Over) return TripOrder.Still();
-        var moved = hasPrevious ? previous : s.Position;
+        lastSeen = s.Time;
+        var before = hasPrevious ? previous : s.Position;
         previous = s.Position;
         hasPrevious = true;
         if (Phase == TripPhase.Planning)
@@ -194,7 +240,7 @@ public sealed class Trip
             TripPhase.Mount => Mounting(s),
             TripPhase.TakeOff => TakingOff(s),
             TripPhase.Land => Landing(s),
-            TripPhase.Cruise or TripPhase.Walk => Following(s, moved),
+            TripPhase.Cruise or TripPhase.Walk => Following(s, before),
             TripPhase.StepAside => SteppingAside(s),
             TripPhase.Replanning => Replanning(s),
             _ => TripOrder.Still(),
@@ -242,7 +288,7 @@ public sealed class Trip
         var press = Try(s, TakeOffTry, TripPress.Jump);
         if (press == null)
         {
-            Fail($"Couldn't take off at {Where(s.Position)} (the game didn't let the mount fly).");
+            Fail($"Couldn't take off at {NavText.Where(s.Position)} (the game didn't let the mount fly).");
             return TripOrder.Still();
         }
         if (tries != before) secondJump = false;
@@ -265,7 +311,7 @@ public sealed class Trip
         var press = Try(s, LandTry, TripPress.Dismount);
         if (press == null)
         {
-            Fail($"Couldn't land at {Where(s.Position)}.");
+            Fail($"Couldn't land at {NavText.Where(s.Position)}.");
             return TripOrder.Still();
         }
         return TripOrder.Still(press.Value);
@@ -282,11 +328,11 @@ public sealed class Trip
         return press;
     }
 
-    private TripOrder Following(TripSense s, Vector3 moved)
+    private TripOrder Following(TripSense s, Vector3 before)
     {
         var f = follower!;
         var cornerBefore = f.Next;
-        f.Advance(moved, s.Position);
+        f.Advance(before, s.Position);
         if (f.Arrived)
         {
             var current = legs[leg];
@@ -301,7 +347,7 @@ public sealed class Trip
 
         var guard = f.Flying ? airGuard : groundGuard;
         // A corner just passed on foot: a sharp one earns a short pause.
-        if (f.Next != cornerBefore && !f.Flying && !s.Mounted && Turn(f, cornerBefore) > SharpCorner)
+        if (f.Next != cornerBefore && !f.Flying && !s.Mounted && f.TurnAt(cornerBefore) > SharpCorner)
             pauseUntil = s.Time + PauseShortest + (PauseLongest - PauseShortest) * rng.NextDouble();
         if (s.Time < pauseUntil)
         {
@@ -324,8 +370,8 @@ public sealed class Trip
                 Fail(guard.Cause switch
                 {
                     StuckCause.SteeredElsewhere => "Something else is steering the character at the same time (another plugin?); stopped.",
-                    StuckCause.BlockedWhereOpen => $"The way is blocked at {Where(s.Position)} where the map has it open: most likely a closed gate or door.",
-                    _ => $"Stuck at {Where(s.Position)}; a step aside and a new path didn't help.",
+                    StuckCause.BlockedWhereOpen => $"The way is blocked at {NavText.Where(s.Position)} where the map has it open: most likely a closed gate or door.",
+                    _ => $"Stuck at {NavText.Where(s.Position)}; a step aside and a new path didn't help.",
                 });
                 return TripOrder.Still();
         }
@@ -414,21 +460,11 @@ public sealed class Trip
         airGuard.Hold(now);
     }
 
-    private void Fail(string why)
+    private void Fail(string why, bool retryable = false)
     {
         Failure = why;
+        FailureRetryable = retryable;
         Phase = TripPhase.Failed;
-    }
-
-    /// <summary>The turn at a corner of the leg being followed.</summary>
-    private static float Turn(PathFollower f, int corner)
-    {
-        var p = f.Points;
-        if (corner <= 0 || corner >= p.Count - 1) return 0;
-        var a = new Vector2(p[corner].X - p[corner - 1].X, p[corner].Z - p[corner - 1].Z);
-        var b = new Vector2(p[corner + 1].X - p[corner].X, p[corner + 1].Z - p[corner].Z);
-        if (a.LengthSquared() < 1e-6f || b.LengthSquared() < 1e-6f) return 0;
-        return MathF.Acos(Math.Clamp(Vector2.Dot(Vector2.Normalize(a), Vector2.Normalize(b)), -1f, 1f));
     }
 
     private double lastTime = double.NaN;
@@ -440,6 +476,4 @@ public sealed class Trip
         lastTime = s.Time;
         return Math.Clamp(dt, 0, 0.2);
     }
-
-    private static string Where(Vector3 p) => $"{p.X:0}, {p.Y:0}, {p.Z:0}";
 }

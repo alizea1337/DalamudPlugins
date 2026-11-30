@@ -98,6 +98,8 @@ internal interface INavigator
 {
     /// <summary>For messages: "vnavmesh", "Provenance's navigation".</summary>
     string Name { get; }
+    /// <summary>For messages: "vnavmesh's", "Provenance's".</summary>
+    string Owner { get; }
     /// <summary>For messages: "vnavmesh's map", "Provenance's map".</summary>
     string MapName { get; }
     bool Available { get; }
@@ -105,14 +107,15 @@ internal interface INavigator
     float BuildProgress { get; }
     bool Busy { get; }
     bool Pathfinding { get; }
-    bool MoveTo(Vector3 destination, bool fly);
-    bool MoveCloseTo(Vector3 destination, bool fly, float range);
+    /// <param name="mayMount">It may mount up on its own (Provenance's navigation only; vnavmesh never mounts).</param>
+    bool MoveTo(Vector3 destination, bool fly, bool mayMount = true);
+    bool MoveCloseTo(Vector3 destination, bool fly, float range, bool mayMount = true);
     Vector3? FlagPoint { get; }
     Vector3? NearestPoint(Vector3 near, float halfXz, float halfY);
     void Stop();
     System.Threading.Tasks.Task<System.Collections.Generic.List<Vector3>>? GroundPath(Vector3 from, Vector3 to);
-    /// <summary>Why the last trip asked for can't be done (a plain sentence), once it has ended; null while it goes on or went well.</summary>
-    string? Failure { get; }
+    /// <summary>Why the last trip ended without arriving; kept until the next trip starts. Null with vnavmesh.</summary>
+    Logic.Nav.Move.NavFailure? Failure { get; }
 }
 
 /// <summary>vnavmesh: pathfinding and movement through its IPC.</summary>
@@ -121,6 +124,7 @@ internal sealed class Vnavmesh : INavigator
     public const string InternalName = "vnavmesh";
 
     public string Name => "vnavmesh";
+    public string Owner => "vnavmesh's";
     public string MapName => "vnavmesh's map";
     public bool Available => Ipc.IsLoaded(InternalName);
     public bool Ready => Ipc.Func("vnavmesh.Nav.IsReady", false);
@@ -128,12 +132,12 @@ internal sealed class Vnavmesh : INavigator
     public bool Busy => Ipc.Func("vnavmesh.SimpleMove.PathfindInProgress", false) || Ipc.Func("vnavmesh.Path.IsRunning", false);
     public bool Pathfinding => Ipc.Func("vnavmesh.SimpleMove.PathfindInProgress", false);
 
-    public bool MoveTo(Vector3 destination, bool fly)
+    public bool MoveTo(Vector3 destination, bool fly, bool mayMount = true)
         => Ipc.Func("vnavmesh.SimpleMove.PathfindAndMoveTo", destination, fly, false);
 
     public Vector3? FlagPoint => Ipc.Func<Vector3?>("vnavmesh.Query.Mesh.FlagToPoint");
 
-    public bool MoveCloseTo(Vector3 destination, bool fly, float range)
+    public bool MoveCloseTo(Vector3 destination, bool fly, float range, bool mayMount = true)
         => Ipc.Func<Vector3, bool, float, bool>("vnavmesh.SimpleMove.PathfindAndMoveCloseTo", destination, fly, range, false);
 
     public Vector3? NearestPoint(Vector3 near, float halfXz, float halfY)
@@ -144,13 +148,14 @@ internal sealed class Vnavmesh : INavigator
     public System.Threading.Tasks.Task<System.Collections.Generic.List<Vector3>>? GroundPath(Vector3 from, Vector3 to)
         => Ipc.Func<Vector3, Vector3, bool, System.Threading.Tasks.Task<System.Collections.Generic.List<Vector3>>>("vnavmesh.Nav.Pathfind", from, to, false);
 
-    public string? Failure => null;
+    public Logic.Nav.Move.NavFailure? Failure => null;
 }
 
 /// <summary>
 /// The navigator every trip uses: vnavmesh, or Provenance's own while "Use Provenance's own navigation" is on (with no
 /// quiet fallback to vnavmesh: a trip it can't do fails with its reason, <see cref="Failure"/>). Switched off, it is
-/// vnavmesh exactly as before. Kept until vnavmesh is cut.
+/// vnavmesh exactly as before. Reading it never changes anything; the switch itself stops the navigator it leaves
+/// (<see cref="Switched"/>). Kept until vnavmesh is cut.
 /// </summary>
 internal static class Vnav
 {
@@ -159,7 +164,6 @@ internal static class Vnav
     private static readonly Vnavmesh Mesh = new();
     private static INavigator? own;
     private static Func<bool> useOwn = () => false;
-    private static INavigator? last;
 
     /// <summary>Plugin.cs: Provenance's own navigator, used while <paramref name="on"/> says so.</summary>
     public static void Own(INavigator navigator, Func<bool> on)
@@ -173,29 +177,24 @@ internal static class Vnav
     {
         own = null;
         useOwn = () => false;
-        last = null;
     }
 
-    private static INavigator Current
+    /// <summary>The switch changed: the navigator left behind stops (a trip it was moving ends there).</summary>
+    public static void Switched(bool toOwn)
     {
-        get
-        {
-            var now = own != null && useOwn() ? own : Mesh;
-            // The switch flipped under a trip: the one that was moving stops.
-            if (last != null && !ReferenceEquals(last, now))
-            {
-                try { if (last.Busy) last.Stop(); }
-                catch (Exception e) { Services.Log.Warning(e, "Stopping the previous navigator failed"); }
-            }
-            last = now;
-            return now;
-        }
+        INavigator? left = toOwn ? Mesh : own;
+        if (left == null) return;
+        try { if (left.Busy) left.Stop(); }
+        catch (Exception e) { Services.Log.Warning(e, "Stopping the navigator switched away from failed"); }
     }
+
+    private static INavigator Current => own != null && useOwn() ? own : Mesh;
 
     /// <summary>True while Provenance's own navigation moves the character.</summary>
     public static bool IsOwn => own != null && useOwn();
 
     public static string Name => Current.Name;
+    public static string Owner => Current.Owner;
     public static string MapName => Current.MapName;
     public static bool Available => Current.Available;
     public static bool Ready => Current.Ready;
@@ -207,12 +206,19 @@ internal static class Vnav
     /// <summary>True while a path is still being worked out: the character stands still meanwhile (a long flight can take several seconds).</summary>
     public static bool Pathfinding => Current.Pathfinding;
 
-    public static bool MoveTo(Vector3 destination, bool fly) => Current.MoveTo(destination, fly);
+    /// <summary>
+    /// Still moving on a trip given a time to finish: with vnavmesh until then; with Provenance's own navigation for as
+    /// long as its trip runs (it lands, and its own limits bound it), so a caller never presses dismount over it.
+    /// </summary>
+    public static bool Moving(DateTime until) => Busy && (IsOwn || DateTime.UtcNow < until);
+
+    /// <param name="mayMount">Provenance's own navigation may mount up on its own (vnavmesh never does).</param>
+    public static bool MoveTo(Vector3 destination, bool fly, bool mayMount = true) => Current.MoveTo(destination, fly, mayMount);
 
     public static Vector3? FlagPoint => Current.FlagPoint;
 
     /// <summary>Walks until within <paramref name="range"/> of the destination.</summary>
-    public static bool MoveCloseTo(Vector3 destination, bool fly, float range) => Current.MoveCloseTo(destination, fly, range);
+    public static bool MoveCloseTo(Vector3 destination, bool fly, float range, bool mayMount = true) => Current.MoveCloseTo(destination, fly, range, mayMount);
 
     /// <summary>Closest point on the walkable mesh to a spot (height guessed from where the player stands).</summary>
     public static Vector3? NearestPoint(Vector3 near, float halfXz, float halfY) => Current.NearestPoint(near, halfXz, halfY);
@@ -223,8 +229,8 @@ internal static class Vnav
     public static System.Threading.Tasks.Task<System.Collections.Generic.List<Vector3>>? GroundPath(Vector3 from, Vector3 to) => Current.GroundPath(from, to);
 
     /// <summary>
-    /// Why the last trip asked for can't be done, once it has ended (Provenance's own navigation only; vnavmesh gives
-    /// none): a trip seeing it fails with it instead of trying again.
+    /// Why the last trip ended without arriving (Provenance's own navigation only; vnavmesh gives none), kept until the
+    /// next trip starts: whether it passes (try again), was the player's doing, or is a real "can't get there".
     /// </summary>
-    public static string? Failure => Current.Failure;
+    public static Logic.Nav.Move.NavFailure? Failure => Current.Failure;
 }

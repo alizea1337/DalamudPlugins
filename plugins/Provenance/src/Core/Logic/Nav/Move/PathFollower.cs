@@ -50,18 +50,15 @@ public sealed class PathFollower
 
     public IReadOnlyList<Vector3> Points => points;
 
-    /// <summary>The turn to make at the corner headed for, in radians (0 at the end or going straight on).</summary>
-    public float TurnAtTarget
+    /// <summary>The turn to make at a corner, in radians (0 at the start, the end, or going straight on).</summary>
+    public float TurnAt(int corner)
     {
-        get
-        {
-            if (Next == 0 || Next >= points.Count - 1) return 0;
-            var a = Flat(points[Next] - points[Next - 1]);
-            var b = Flat(points[Next + 1] - points[Next]);
-            if (a.LengthSquared() < 1e-6f || b.LengthSquared() < 1e-6f) return 0;
-            var cos = Math.Clamp(Vector3.Dot(Vector3.Normalize(a), Vector3.Normalize(b)), -1f, 1f);
-            return MathF.Acos(cos);
-        }
+        if (corner <= 0 || corner >= points.Count - 1) return 0;
+        var a = Flat(points[corner] - points[corner - 1]);
+        var b = Flat(points[corner + 1] - points[corner]);
+        if (a.LengthSquared() < 1e-6f || b.LengthSquared() < 1e-6f) return 0;
+        var cos = Math.Clamp(Vector3.Dot(Vector3.Normalize(a), Vector3.Normalize(b)), -1f, 1f);
+        return MathF.Acos(cos);
     }
 
     /// <summary>The character went from <paramref name="previous"/> to <paramref name="now"/> this frame: corners passed are left behind.</summary>
@@ -89,13 +86,6 @@ public sealed class PathFollower
         var sum = Length(Target - now);
         for (var i = Next + 1; i < points.Count; i++) sum += (points[i] - points[i - 1]).Length();
         return sum;
-    }
-
-    /// <summary>How far the character is from the stretch it should be on.</summary>
-    public float OffPath(Vector3 now)
-    {
-        if (Next == 0) return Length(points[0] - now);
-        return Length(ToSegment(now, points[Next - 1], points[Next]) - now);
     }
 
     private bool Passed(Vector3 corner, Vector3 previous, Vector3 now)

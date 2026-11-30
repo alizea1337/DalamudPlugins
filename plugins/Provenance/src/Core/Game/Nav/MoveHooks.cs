@@ -3,6 +3,8 @@ using System.Runtime.InteropServices;
 using Dalamud.Hooking;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.Control;
+using FFXIVClientStructs.FFXIV.Client.System.Input;
+using FFXIVClientStructs.FFXIV.Client.UI;
 using Provenance.Core.Logic.Nav.Move;
 
 namespace Provenance.Core.Game.Nav;
@@ -10,23 +12,32 @@ namespace Provenance.Core.Game.Nav;
 /// <summary>
 /// Provenance's own movement input: hooks on the functions where the game reads the local player's movement input for
 /// walking (and riding, swimming on the surface) and for flying (and diving), and, only with the setting on, on the one
-/// where it reads the camera's input. The game reads the player's input first; when the player gave none and a trip
-/// steers, the direction along the trip's heading is put in its place, so the game itself moves the character (its own
-/// collision, speed and networking), exactly as if a stick were held. Any input of the player's own is left alone and
-/// noted (<see cref="PlayerInput"/>): the trip stops. Created disabled, enabled only while a trip runs, disabled when it
-/// ends. A detour never throws into the game: on any error the override switches itself off (<see cref="Fault"/>) and
-/// the navigator stops the trip and disables the hooks on its next frame.
+/// where it reads the camera's input. The game reads the input first; when there was none and a trip steers, the
+/// direction along the trip's heading is put in its place, so the game itself moves the character (its own collision,
+/// speed and networking), exactly as if a stick were held. Input that was there already is left alone and noted
+/// (<see cref="Input"/>: the player's when a movement key, the stick or auto-run is held, else another plugin's); the
+/// trip stops. Created disabled, enabled only while a trip moves, disabled when it ends.
 /// </summary>
 /// <remarks>
-/// None of these functions is in FFXIVClientStructs. Signatures and argument lists are facts from the research
-/// (`nav-research-vnavmesh.md` §7, `nav-research-priorart.md` §2.2), checked against BossMod's
-/// <c>Framework/MovementOverride.cs</c> (BSD-3), which carries the same ones: walk input
-/// <c>E8 ?? ?? ?? ?? 80 7B 3E 00 48 8D 3D</c>, fly input <c>E8 ?? ?? ?? ?? 0F B6 0D ?? ?? ?? ?? B8</c> (a 0x18-byte result:
-/// Forward, Left, Up = pitch in radians, Turn, ...), the two "is input enabled" checks <c>E8 ?? ?? ?? ?? 84 C0 75 10 38 43 3C</c>
-/// and <c>E8 ?? ?? ?? ?? 84 C0 75 03 88 47 3F</c> (called, not hooked), camera input
-/// <c>48 8B C4 53 48 81 EC ?? ?? ?? ?? 44 0F 29 50 ??</c>. The camera object it gets is ClientStructs'
-/// <see cref="Camera"/> (<c>DirH</c> 0x140, <c>InputDeltaH</c> 0x150). The input direction is seen from the character's
-/// rotation, or with the "Legacy" movement type from the camera (its <c>DirH</c> plus half a turn).
+/// <para>
+/// Nothing is put in unless the navigator steered on this frame or the one before (<see cref="Steer"/> stamps the
+/// game's frame counter): should the navigator stop being ticked, the override goes quiet by itself. A detour never
+/// throws into the game: on any error the override switches itself off (<see cref="Fault"/>) and the navigator ends the
+/// trip and disables the hooks on its next frame.
+/// </para>
+/// <para>
+/// None of these functions is in FFXIVClientStructs; their signatures and argument lists are facts from the research
+/// (`nav-research-vnavmesh.md` §7, `nav-research-priorart.md` §2.2). Walk and fly input and the two "is input enabled"
+/// checks were checked against BossMod's <c>Framework/MovementOverride.cs</c> (BSD-3, credited in NOTICE.md), which
+/// carries the same ones: walk input <c>E8 ?? ?? ?? ?? 80 7B 3E 00 48 8D 3D</c>, fly input
+/// <c>E8 ?? ?? ?? ?? 0F B6 0D ?? ?? ?? ?? B8</c> (a 0x18-byte result: Forward, Left, Up = pitch in radians, Turn, ...),
+/// the checks <c>E8 ?? ?? ?? ?? 84 C0 75 10 38 43 3C</c> and <c>E8 ?? ?? ?? ?? 84 C0 75 03 88 47 3F</c> (called, not
+/// hooked). The camera input function <c>48 8B C4 53 48 81 EC ?? ?? ?? ?? 44 0F 29 50 ??</c> with
+/// <c>(camera, input mode, speed H, speed V)</c> is a fact from the research only; the object it gets is ClientStructs'
+/// <see cref="Camera"/> (<c>DirH</c> 0x140, <c>InputDeltaH</c> 0x150). Every detour here is Provenance's own code. The
+/// input direction is seen from the character's rotation, or with the "Legacy" movement type from the camera (its
+/// <c>DirH</c> plus half a turn).
+/// </para>
 /// </remarks>
 internal sealed unsafe class MoveHooks : IDisposable
 {
@@ -37,6 +48,15 @@ internal sealed unsafe class MoveHooks : IDisposable
     private const string CameraSignature = "48 8B C4 53 48 81 EC ?? ?? ?? ?? 44 0F 29 50 ??";
     /// <summary>The camera turns at most this fast (radians a second), easing off as it comes round.</summary>
     private const float CameraTurn = 100f * MathF.PI / 180f;
+    /// <summary>A stick pushed further than this (of about 100) is the player's.</summary>
+    private const int StickDeadZone = 15;
+
+    /// <summary>The movement inputs that are the player's when held: keys, buttons, both mouse buttons.</summary>
+    private static readonly InputId[] MoveInputs =
+    {
+        InputId.MOVE_FORE, InputId.MOVE_BACK, InputId.MOVE_LEFT, InputId.MOVE_RIGHT, InputId.MOVE_STRIFE_L, InputId.MOVE_STRIFE_R,
+        InputId.MOVE_AND_STEER, InputId.JUMP, InputId.MOVE_DESCENT, InputId.MOVE_ANGLE_RISING, InputId.MOVE_ANGLE_DESCENT,
+    };
 
     [StructLayout(LayoutKind.Explicit, Size = 0x18)]
     private struct FlyInput
@@ -57,8 +77,16 @@ internal sealed unsafe class MoveHooks : IDisposable
     private delegate* unmanaged<void*, byte> inputEnabled2;
     private bool tried;
     private bool disposed;
-    /// <summary>The override acts (a trip runs and nothing has gone wrong).</summary>
+    /// <summary>The override acts: enabled for a trip, and nothing has gone wrong.</summary>
     private volatile bool active;
+    /// <summary>The game's frame on which the navigator last steered.</summary>
+    private uint steeredFrame;
+    /// <summary>The movement hooks are enabled (the override may still be quiet).</summary>
+    private bool enabled;
+    private bool cameraOn;
+    private bool move;
+    private float heading;
+    private float pitch;
 
     /// <summary>Why the hooks can't be used (not found), or null.</summary>
     public string? Failure { get; private set; }
@@ -66,28 +94,32 @@ internal sealed unsafe class MoveHooks : IDisposable
     /// <summary>A detour failed: the override is off; the error's type for the log.</summary>
     public string? Fault { get; private set; }
 
-    /// <summary>The player gave movement input of their own while a trip steered (cleared by <see cref="Enable"/>).</summary>
-    public bool PlayerInput { get; private set; }
+    /// <summary>Movement input that was there before ours, since <see cref="Enable"/>: whose it looked like.</summary>
+    public InputSeen Input { get; private set; }
 
-    /// <summary>Move along <see cref="Heading"/> now (false: a pause, nothing is put in).</summary>
-    public bool Move { get; set; }
+    /// <summary>The game's frame on which our input was last put in.</summary>
+    public uint InjectedFrame { get; private set; }
 
-    /// <summary>The heading to move along (the game's rotation).</summary>
-    public float Heading { get; set; }
-
-    /// <summary>The pitch in the air or under water, in radians (positive climbs).</summary>
-    public float Pitch { get; set; }
+    /// <summary>The hooks are enabled for a trip and acting.</summary>
+    public bool Active => active;
 
     /// <summary>"Legacy" movement: the input is seen from the camera, not the character.</summary>
     public bool Legacy { get; set; }
 
-    /// <summary>Turn the camera the way the character is going (the setting).</summary>
-    public bool TurnCamera { get; set; }
-
-    /// <summary>The camera hook, when it was found; the setting is offered only then.</summary>
-    public bool CanTurnCamera => camera != null;
+    /// <summary>The camera hook was found: the camera setting can act.</summary>
+    public bool HasCamera => camera != null;
 
     public bool Ready => walk != null && fly != null && !disposed;
+
+    /// <summary>The game's frame counter.</summary>
+    public static uint Frame
+    {
+        get
+        {
+            var framework = FFXIVClientStructs.FFXIV.Client.System.Framework.Framework.Instance();
+            return framework == null ? 0 : framework->FrameCounter;
+        }
+    }
 
     /// <summary>Finds the functions and creates the hooks, disabled (once). False with <see cref="Failure"/> when the movement ones are missing.</summary>
     public bool Ensure()
@@ -133,37 +165,59 @@ internal sealed unsafe class MoveHooks : IDisposable
         return 0;
     }
 
-    /// <summary>A trip starts moving the character: the hooks act from the next frame.</summary>
-    public void Enable()
+    /// <summary>A trip starts moving the character: the hooks act from the next frame (a fault before is forgotten).</summary>
+    public void Enable(bool turnCamera)
     {
         if (!Ready) return;
-        PlayerInput = false;
-        Move = false;
+        Fault = null;
+        Input = InputSeen.None;
+        move = false;
         walk!.Enable();
         fly!.Enable();
-        if (TurnCamera) camera?.Enable();
-        else camera?.Disable();
+        enabled = true;
+        Camera(turnCamera);
         active = true;
     }
 
-    /// <summary>The trip ended: nothing is put in any more, the hooks are off.</summary>
+    /// <summary>Nothing is put in any more, the hooks are off.</summary>
     public void Disable()
     {
         active = false;
-        Move = false;
-        if (disposed) return;
+        move = false;
+        if (disposed || !enabled) return;
+        enabled = false;
+        cameraOn = false;
         walk?.Disable();
         fly?.Disable();
         camera?.Disable();
     }
 
-    /// <summary>The camera setting changed while a trip runs.</summary>
-    public void CameraSetting(bool on)
+    /// <summary>The camera setting, while the hooks are on.</summary>
+    public void Camera(bool turn)
     {
-        TurnCamera = on;
-        if (!active || camera == null) return;
-        if (on) camera.Enable();
+        if (camera == null || disposed || !enabled || turn == cameraOn) return;
+        cameraOn = turn;
+        if (turn) camera.Enable();
         else camera.Disable();
+    }
+
+    /// <summary>What to put in this frame (and the next, at most): stamped with the game's frame.</summary>
+    public void Steer(bool moveNow, float headingNow, float pitchNow)
+    {
+        steeredFrame = Frame;
+        move = moveNow;
+        heading = headingNow;
+        pitch = pitchNow;
+    }
+
+    /// <summary>Whether to put our input in now: steered on this frame or the one before, else the override goes quiet.</summary>
+    private bool Steering()
+    {
+        if (!move) return false;
+        if (Frame - steeredFrame <= 1) return true;
+        active = false;
+        move = false;
+        return false;
     }
 
     private void WalkDetour(void* self, float* sumLeft, float* sumForward, float* sumTurnLeft, byte* haveBackwardOrStrafe, byte* a6, byte additive)
@@ -176,14 +230,15 @@ internal sealed unsafe class MoveHooks : IDisposable
             if (additive != 0) return;
             if (*sumLeft != 0 || *sumForward != 0)
             {
-                PlayerInput = true;
+                Noticed();
                 return;
             }
-            if (!Move || inputEnabled1(self) == 0 || inputEnabled2(self) == 0) return;
+            if (!Steering() || inputEnabled1(self) == 0 || inputEnabled2(self) == 0) return;
             if (Reference() is not { } reference) return;
-            var (left, forward) = Logic.Nav.Move.Heading.Input(Heading, reference);
+            var (left, forward) = Logic.Nav.Move.Heading.Input(heading, reference);
             *sumLeft = left;
             *sumForward = forward;
+            InjectedFrame = Frame;
         }
         catch (Exception e)
         {
@@ -199,14 +254,15 @@ internal sealed unsafe class MoveHooks : IDisposable
         {
             if (result->Forward != 0 || result->Left != 0 || result->Up != 0)
             {
-                PlayerInput = true;
+                Noticed();
                 return;
             }
-            if (!Move || Reference() is not { } reference) return;
-            var (left, forward) = Logic.Nav.Move.Heading.Input(Heading, reference);
+            if (!Steering() || Reference() is not { } reference) return;
+            var (left, forward) = Logic.Nav.Move.Heading.Input(heading, reference);
             result->Forward = forward;
             result->Left = left;
-            result->Up = Pitch;
+            result->Up = pitch;
+            InjectedFrame = Frame;
         }
         catch (Exception e)
         {
@@ -217,15 +273,15 @@ internal sealed unsafe class MoveHooks : IDisposable
     private void CameraDetour(Camera* self, int inputMode, float speedH, float speedV)
     {
         camera!.Original(self, inputMode, speedH, speedV);
-        if (!active || !TurnCamera || !Move) return;
+        if (!active || !move) return;
         try
         {
             // Only while the player isn't turning the camera, and not in first person.
-            if (inputMode != 0 || self == null || self->ControlMode == CameraControlMode.FirstPerson) return;
+            if (inputMode != 0 || self == null || self->ControlMode == CameraControlMode.FirstPerson || Frame - steeredFrame > 1) return;
             var framework = FFXIVClientStructs.FFXIV.Client.System.Framework.Framework.Instance();
             var dt = framework == null ? 1 / 60f : Math.Clamp(framework->FrameDeltaTime, 0f, 0.1f);
             // The camera sits behind the character: it looks along DirH plus half a turn.
-            var off = Logic.Nav.Move.Heading.Wrap(Heading + MathF.PI - self->DirH);
+            var off = Logic.Nav.Move.Heading.Wrap(heading + MathF.PI - self->DirH);
             var most = MathF.Min(CameraTurn, MathF.Abs(off) * 2f) * dt;
             self->InputDeltaH = Math.Clamp(off, -most, most);
         }
@@ -233,6 +289,25 @@ internal sealed unsafe class MoveHooks : IDisposable
         {
             Broke(e);
         }
+    }
+
+    /// <summary>Input that was there before ours: the player's when they hold a movement key, the stick or auto-run, else something else's.</summary>
+    private void Noticed()
+    {
+        if (Input == InputSeen.Player) return;
+        Input = PlayerHolds() ? InputSeen.Player : InputSeen.Other;
+    }
+
+    private static bool PlayerHolds()
+    {
+        if (InputManager.IsAutoRunning()) return true;
+        var ui = UIModule.Instance();
+        var input = ui == null ? null : ui->GetUIInputData();
+        if (input == null) return false;
+        foreach (var id in MoveInputs)
+            if (input->IsInputIdDown(id)) return true;
+        var pad = input->GamepadInputs;
+        return Math.Abs(pad.LeftStickX) > StickDeadZone || Math.Abs(pad.LeftStickY) > StickDeadZone;
     }
 
     /// <summary>The heading the game's input is seen from: the camera's with "Legacy" movement, else the character's.</summary>
@@ -251,15 +326,12 @@ internal sealed unsafe class MoveHooks : IDisposable
     private void Broke(Exception e)
     {
         active = false;
-        Move = false;
+        move = false;
         if (Fault != null) return;
         Fault = e.GetType().Name;
         try { Services.Log.Error(e, "Provenance's movement override failed; it is off until the next trip"); }
         catch { /* never into the game */ }
     }
-
-    /// <summary>A new trip after a fault: the override may act again.</summary>
-    public void ClearFault() => Fault = null;
 
     public void Dispose()
     {

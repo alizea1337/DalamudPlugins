@@ -1,0 +1,248 @@
+using System;
+using System.Numerics;
+
+namespace Provenance.Core.Logic.Nav.Move;
+
+/// <summary>Why a trip ended without arriving, as the callers read it.</summary>
+/// <param name="Text">A plain sentence for the player.</param>
+/// <param name="Retryable">It passes (a zone change, a cutscene, the map still being built, a busy moment): asking again shortly may work.</param>
+/// <param name="ByPlayer">The player stopped it (moved the character, or asked it to stop).</param>
+public sealed record NavFailure(string Text, bool Retryable = false, bool ByPlayer = false);
+
+/// <summary>How a trip ended: arrived, or with a failure.</summary>
+public sealed record NavEnd(bool Arrived, NavFailure? Failure);
+
+/// <summary>What the movement hooks saw of the game's own movement input while a trip ran.</summary>
+public enum InputSeen : byte
+{
+    None,
+    /// <summary>Input with a movement key, the stick or auto-run held: the player.</summary>
+    Player,
+    /// <summary>Input with none of those held: something else (another plugin) put it in.</summary>
+    Other,
+}
+
+/// <summary>What the game side reads each frame for the driver.</summary>
+/// <param name="Present">Logged in, the character there.</param>
+/// <param name="Loading">Between areas.</param>
+/// <param name="Talking">Busy with an event or someone's talk: the trip waits (a minute at most).</param>
+/// <param name="Casting">Casting: nothing moves (the trip waits).</param>
+/// <param name="Refusal">A state navigation doesn't move the character in (PvP, a duty, crafting, gathering, fishing).</param>
+/// <param name="OtherNavigator">Another navigator's path runs (vnavmesh).</param>
+/// <param name="InjectedLastFrame">The hooks put the trip's input in on the last frame.</param>
+public readonly record struct NavWorld(
+    TripSense Character,
+    uint Territory,
+    bool SwitchOn = true,
+    bool HookFault = false,
+    bool Present = true,
+    bool Loading = false,
+    bool Cutscene = false,
+    bool KnockedOut = false,
+    bool Talking = false,
+    bool Casting = false,
+    NavFailure? Refusal = null,
+    InputSeen Input = InputSeen.None,
+    bool OtherNavigator = false,
+    bool InjectedLastFrame = false);
+
+/// <summary>What the game side does this frame.</summary>
+/// <param name="Hooks">The movement hooks are on (false: off, nothing put in).</param>
+/// <param name="Move">Put the heading (and pitch) in this frame.</param>
+/// <param name="Plan">Work this out on the thread pool and hand it to <see cref="TripDriver.Planned"/>.</param>
+/// <param name="ResetIdle">The character moved on our input last frame: its idle timers start over.</param>
+public readonly record struct DriverOrder(bool Hooks, bool Move, float Heading, float Pitch, TripPress Press, TripRequest? Plan, bool ResetIdle)
+{
+    public static DriverOrder Off => default;
+}
+
+public enum GoResult : byte
+{
+    /// <summary>A new trip: its way is to be worked out.</summary>
+    Started,
+    /// <summary>The trip going on already goes there.</summary>
+    Same,
+    /// <summary>The trip going on takes the new goal; its new way is to be worked out while it keeps moving.</summary>
+    Retargeted,
+    /// <summary>Not now (<see cref="TripDriver.Failure"/> says why).</summary>
+    Refused,
+}
+
+/// <summary>
+/// Provenance's navigation frame by frame, without the game: starts, re-aims and ends trips (<see cref="Trip"/>), and says
+/// each frame whether the movement hooks are on and what they put in. The hooks are on only while a trip is under way
+/// and has started moving; with no trip nothing is put in. A trip ends with a kept reason (<see cref="Failure"/>, until
+/// the next trip starts) on the player's own input, another plugin steering, a switch-off, a hook error, a zone change,
+/// a cutscene, a knock-out or a refusal; talking to someone or a cast holds it (a minute at most for talking). The idle
+/// timers start over only on frames the character really moved on our input.
+/// </summary>
+public sealed class TripDriver
+{
+    /// <summary>A trip waits this long at most while the character talks to someone.</summary>
+    public static readonly TimeSpan TalkLimit = TimeSpan.FromMinutes(1);
+    /// <summary>A trip asked for again to within its range of the same place (at least this, at most <see cref="SameMost"/>) carries on.</summary>
+    private const float SameLeast = 0.75f, SameMost = 3f;
+    /// <summary>A new goal this near the old one re-aims the trip going on instead of starting a new one.</summary>
+    private const float RetargetReach = 15f;
+    /// <summary>The character moved at least this since the last frame.</summary>
+    private const float Moved = 0.02f;
+
+    private readonly Func<Vector3, Vector3, bool>? openAhead;
+    private readonly Random seeds;
+    private Trip? trip;
+    private uint territory;
+    private bool hooks;
+    private double talkSince = double.NaN;
+    private Vector3? lastPosition;
+    private NavEnd? ended;
+
+    /// <param name="openAhead">Whether the map says one walks straight from a to b (naming a closed gate).</param>
+    public TripDriver(Func<Vector3, Vector3, bool>? openAhead = null, int seed = 0)
+    {
+        this.openAhead = openAhead;
+        seeds = new Random(seed);
+    }
+
+    /// <summary>The trip under way (or just over), for the bug report.</summary>
+    public Trip? Trip => trip;
+
+    public bool Busy => trip is { Over: false };
+
+    public bool Pathfinding => trip is { Phase: TripPhase.Planning or TripPhase.Replanning };
+
+    /// <summary>Why the last trip ended without arriving; kept until a new trip starts.</summary>
+    public NavFailure? Failure { get; private set; }
+
+    /// <summary>
+    /// A trip to <paramref name="r"/>.To: the one going on when it goes there already (or re-aimed when the goal moved a
+    /// little), else a new one. <paramref name="refusal"/>: navigation doesn't move the character now.
+    /// </summary>
+    public (GoResult Result, TripRequest? Plan) Go(TripRequest r, uint zone, double now, NavFailure? refusal = null)
+    {
+        if (refusal != null)
+        {
+            End(refusal, now);
+            Failure = refusal;
+            return (GoResult.Refused, null);
+        }
+        if (trip is { Over: false } running && running.Request.MayFly == r.MayFly && zone == territory)
+        {
+            var off = Vector3.Distance(running.Request.To, r.To);
+            if (off <= Math.Clamp(r.Range, SameLeast, SameMost)) return (GoResult.Same, null);
+            if (off <= RetargetReach && running.Retarget(r.To, r.Range))
+                return (GoResult.Retargeted, running.Request with { From = r.From, Mounted = r.Mounted, Flying = r.Flying, Diving = r.Diving });
+        }
+        End(null, now);
+        Failure = null;
+        ended = null;
+        territory = zone;
+        talkSince = double.NaN;
+        trip = new Trip(r, seeds.Next(), openAhead);
+        trip.Begin(now);
+        return (GoResult.Started, r);
+    }
+
+    /// <summary>The way worked out for the trip (the first, after a step aside, or for a new goal).</summary>
+    public void Planned(TripPlan plan, double now) => trip?.Planned(plan, now);
+
+    /// <summary>Stops the trip going on. The last failure is kept (a stop is no failure of its own).</summary>
+    public void Stop(NavFailure? why = null, double now = 0)
+    {
+        if (trip is { Over: false }) End(why, now);
+        if (why != null) Failure = why;
+    }
+
+    /// <summary>How the last trip ended, once (null when that was said already, or none has ended).</summary>
+    public NavEnd? TakeEnd()
+    {
+        var e = ended;
+        ended = null;
+        return e;
+    }
+
+    public DriverOrder Tick(NavWorld w)
+    {
+        var s = w.Character;
+        var moved = lastPosition is { } last && Vector3.Distance(last, s.Position) >= Moved;
+        lastPosition = s.Position;
+        if (trip is not { Over: false } t)
+        {
+            if (trip is { Over: true }) Finish(s.Time);
+            return DriverOrder.Off;
+        }
+
+        var stop = !w.SwitchOn ? new NavFailure("Provenance's own navigation was switched off.")
+            : w.HookFault ? new NavFailure("Provenance's movement stopped after an error in the game's input (the log has it).")
+            : !w.Present ? new NavFailure("The character isn't there any more.", Retryable: true)
+            : w.Loading || w.Territory != territory ? new NavFailure("The zone changed.", Retryable: true)
+            : w.Cutscene ? new NavFailure("A cutscene started.", Retryable: true)
+            : w.KnockedOut ? new NavFailure("The character was knocked out.")
+            : w.Refusal
+              ?? (w.Input == InputSeen.Player ? new NavFailure("You moved the character yourself, so the trip stopped.", ByPlayer: true)
+                  : w.Input == InputSeen.Other || w.OtherNavigator ? new NavFailure("Stopped: another plugin (vnavmesh, for one) is steering the character at the same time.")
+                  : null);
+        if (stop != null)
+        {
+            End(stop, s.Time);
+            return DriverOrder.Off;
+        }
+
+        // Talking to someone or casting: the trip waits, its clocks with it.
+        if (w.Talking || w.Casting)
+        {
+            if (w.Talking)
+            {
+                if (double.IsNaN(talkSince)) talkSince = s.Time;
+                if (s.Time - talkSince > TalkLimit.TotalSeconds)
+                {
+                    End(new NavFailure("The character stayed busy talking to someone; the trip stopped.", Retryable: true), s.Time);
+                    return DriverOrder.Off;
+                }
+            }
+            t.Wait(s.Time);
+            return new DriverOrder(hooks, false, 0, 0, TripPress.None, null, false);
+        }
+        talkSince = double.NaN;
+
+        var order = t.Tick(s);
+        if (t.Over)
+        {
+            Finish(s.Time);
+            return DriverOrder.Off;
+        }
+        var plan = order.Replan ? t.Request with { From = s.Position, Mounted = s.Mounted, Flying = s.Flying, Diving = s.Diving } : null;
+        hooks |= order.Move;
+        return new DriverOrder(hooks, hooks && order.Move, order.Heading, order.Pitch, order.Press, plan, w.InjectedLastFrame && moved);
+    }
+
+    /// <summary>The trip is over by itself (arrived, or failed on its own): said once, the hooks off.</summary>
+    private void Finish(double now)
+    {
+        if (trip == null) return;
+        var t = trip;
+        trip = null;
+        hooks = false;
+        if (t.Phase == TripPhase.Done) ended = new NavEnd(true, null);
+        else
+        {
+            Failure = new NavFailure(t.Failure ?? "Stopped.", t.FailureRetryable);
+            ended = new NavEnd(false, Failure);
+        }
+    }
+
+    /// <summary>Ends the trip going on (with a reason, or none for a plain stop or a new trip).</summary>
+    private void End(NavFailure? why, double now)
+    {
+        hooks = false;
+        if (trip == null) return;
+        var t = trip;
+        trip = null;
+        if (!t.Over) t.Stop(why?.Text ?? "Stopped.");
+        if (why != null)
+        {
+            Failure = why;
+            ended = new NavEnd(false, why);
+        }
+        else if (t.Phase == TripPhase.Done) ended = new NavEnd(true, null);
+    }
+}

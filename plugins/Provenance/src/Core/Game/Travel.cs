@@ -99,6 +99,7 @@ internal sealed unsafe partial class Travel
     private readonly Queue<(DateTime At, Vector3 Pos)> trail = new();
     /// <summary>Since when vnavmesh has been working out the current path (standing still then isn't being stuck), and for how long that holds.</summary>
     private DateTime pathfindSince;
+    /// <remarks>Provenance's own navigation works a way out within <see cref="Logic.Nav.Move.Trip.PlanLimit"/> (38 s), inside this.</remarks>
     private static readonly TimeSpan PathfindPatience = TimeSpan.FromSeconds(40);
     /// <summary>Areas without an aetheryte: teleport to the city's crystal, then take the aethernet.</summary>
     private Travel? crystalTrip;
@@ -147,6 +148,8 @@ internal sealed unsafe partial class Travel
     private int inZoneTeleports;
     /// <summary>The last paths asked of vnavmesh came back without one (it may still be working it out).</summary>
     private bool noPath;
+    /// <summary>The last reason Provenance's own navigation gave for ending this trip's walk (each is acted on once; it ends the final message).</summary>
+    private Logic.Nav.Move.NavFailure? lastNavFailure;
     /// <summary>Where the character got stuck last: once it has made real headway from there, the count of times stuck starts over.</summary>
     private Vector3 stuckAt;
     private const float HeadwayAfterStuck = 20f;
@@ -188,6 +191,9 @@ internal sealed unsafe partial class Travel
     /// (gathering under tree canopies, cliff nodes).
     /// </summary>
     public bool RoofAware { get; set; }
+
+    /// <summary>Provenance's own navigation may mount up on its own on a long walk: not while carrying something on foot or walking out of a building.</summary>
+    private bool MayMount => !OnFoot && !StayOnFoot;
 
     /// <param name="exactPosition">The real target once it's in view (an NPC or a bell); null until then.</param>
     /// <param name="height">
@@ -240,6 +246,7 @@ internal sealed unsafe partial class Travel
         forceTeleport = false;
         inZoneTeleports = 0;
         noPath = false;
+        lastNavFailure = null;
         ResetIndoors(trip: true);
         Current = State.Idle;
         Note($"trip to {what} in {Place(territory)} (zone {territory}), within {range:0.#} yalms, from {Place(Services.ClientState.TerritoryType)} (zone {Services.ClientState.TerritoryType})"
@@ -540,7 +547,7 @@ internal sealed unsafe partial class Travel
                     return;
                 }
                 var goal = RaisedGoal(me, target, maxRise);
-                Vnav.MoveTo(goal, Services.Condition[ConditionFlag.InFlight] || Services.Condition[ConditionFlag.Diving]);
+                Vnav.MoveTo(goal, Services.Condition[ConditionFlag.InFlight] || Services.Condition[ConditionFlag.Diving], MayMount);
                 walkingTo = goal;
                 return;
             }
@@ -582,7 +589,7 @@ internal sealed unsafe partial class Travel
             if (!Vnav.Busy && DateTime.UtcNow - landingSince > TimeSpan.FromSeconds(2))
             {
                 var goal = RaisedGoal(me, target, maxRise);
-                Vnav.MoveTo(goal, Services.Condition[ConditionFlag.InFlight] || Services.Condition[ConditionFlag.Diving]);
+                Vnav.MoveTo(goal, Services.Condition[ConditionFlag.InFlight] || Services.Condition[ConditionFlag.Diving], MayMount);
                 walkingTo = goal;
             }
             if (DateTime.UtcNow - landingSince > TimeSpan.FromSeconds(30)) { Vnav.Stop(); Fail($"Couldn't get down (or up) to {what}."); }
@@ -634,12 +641,25 @@ internal sealed unsafe partial class Travel
         var retarget = walkingTo is { } w && Vector3.Distance(w, dest) > 3;
         if (!Vnav.Busy || retarget)
         {
-            // Provenance's own navigation ended the trip it was given with a reason: that is the answer (no retrying, no
-            // quiet fallback). vnavmesh gives none, so with it nothing changes here.
-            if (walkingTo != null && !retarget && Vnav.Failure is { } ended)
+            // Provenance's own navigation ended the trip it was given with a reason (vnavmesh gives none, so with it nothing
+            // changes here). Stopped by the player: so is this trip. Passing (a zone change, the map still being built):
+            // asked again below, bounded by the watch for paths that get nowhere. A real "can't get there": the usual
+            // recoveries (another way, unsticking, the zone's aetheryte), never vnavmesh, with the reason in the end.
+            if (walkingTo != null && !retarget && Vnav.Failure is { } ended && !ReferenceEquals(ended, lastNavFailure))
             {
-                Fail($"Can't get to {what}: {ended}");
-                return;
+                lastNavFailure = ended;
+                if (ended.ByPlayer)
+                {
+                    Fail($"Stopped by you: {ended.Text}");
+                    return;
+                }
+                if (!ended.Retryable)
+                {
+                    Note($"{what}: {Vnav.Name}: {ended.Text}");
+                    GotStuck(me, target);
+                    return;
+                }
+                Note($"{what}: {ended.Text} Asking again.");
             }
             // Paths issued again and again without the character getting anywhere (vnavmesh's path ends where it
             // stands): stuck all the same, though no path ever runs long enough for the watch below. While vnavmesh has
@@ -660,7 +680,7 @@ internal sealed unsafe partial class Travel
             }
             if (retarget) Vnav.Stop();
             flying = !OnFoot && !StayOnFoot && (Services.Condition[ConditionFlag.InFlight] || !NoFly && CanFlyHere());
-            if (Vnav.MoveCloseTo(dest, flying, outSpot != null ? 1f : landing != null ? LandingSpotWithin : Math.Max(1, range - 1)))
+            if (Vnav.MoveCloseTo(dest, flying, outSpot != null ? 1f : landing != null ? LandingSpotWithin : Math.Max(1, range - 1), MayMount))
             {
                 walkingTo = dest;
                 pathFailNoted = false;
@@ -673,9 +693,10 @@ internal sealed unsafe partial class Travel
             }
             else
             {
-                if (Vnav.Failure is { } refused)
+                // Refused outright (not a passing state such as a cast): that is the answer.
+                if (Vnav.Failure is { Retryable: false } refused)
                 {
-                    Fail($"Can't get to {what}: {refused}");
+                    Fail($"Can't get to {what}: {refused.Text}");
                     return;
                 }
                 noPath = true;
@@ -726,7 +747,7 @@ internal sealed unsafe partial class Travel
         // A trip that's to fail fast (to an enemy): one more path, then it's over. No teleport, no long unsticking.
         if (FailFast && stuckCount >= 2)
         {
-            Fail($"Got stuck on the way to {what}.");
+            Fail($"Got stuck on the way to {what}{Reason()}.");
             return;
         }
         // Stuck in the air near a target under a roof (rubbing along its wall): come down right here and walk in.
@@ -738,7 +759,7 @@ internal sealed unsafe partial class Travel
             TeleportInZone();
             return;
         }
-        if (stuckCount >= 3) Fail($"Got stuck on the way to {what}. {Vnav.Name} can't find a way there from here; move a bit and start again.");
+        if (stuckCount >= 3) Fail($"Got stuck on the way to {what}. {Vnav.Name} can't find a way there from here{Reason()}; move a bit and start again.");
     }
 
     /// <summary>
@@ -802,7 +823,7 @@ internal sealed unsafe partial class Travel
                 var away = Vector3.Normalize(new Vector3(me.X - target.X, 0, me.Z - target.Z));
                 if (float.IsNaN(away.X)) away = Vector3.UnitX;
                 var back = Vnav.NearestPoint(me + away * 6f, 4, 10) ?? me + away * 6f;
-                Vnav.MoveTo(back, flying);
+                Vnav.MoveTo(back, flying, mayMount: false);
                 unstuckUntil = DateTime.UtcNow.AddSeconds(3);
                 stuckCount = 2;
                 return true;
@@ -813,7 +834,7 @@ internal sealed unsafe partial class Travel
                 Note($"{what}: unstuck, side-stepping");
                 var angle = Rng.NextDouble() * Math.PI * 2;
                 var side = me + new Vector3((float)Math.Cos(angle), 0, (float)Math.Sin(angle)) * 12f;
-                if (Vnav.NearestPoint(side, 6, 10) is { } spot) Vnav.MoveTo(spot, flying);
+                if (Vnav.NearestPoint(side, 6, 10) is { } spot) Vnav.MoveTo(spot, flying, mayMount: false);
                 unstuckUntil = DateTime.UtcNow.AddSeconds(4);
                 return true;
             }
@@ -826,7 +847,7 @@ internal sealed unsafe partial class Travel
                 }
                 if (stuckCount >= 4)
                 {
-                    Fail($"Got stuck on the way to {what}, even after jumping, backing off{(inZoneTeleports > 0 ? ", side-stepping and teleporting" : " and side-stepping")}. Move a bit and start again.");
+                    Fail($"Got stuck on the way to {what}, even after jumping, backing off{(inZoneTeleports > 0 ? ", side-stepping and teleporting" : " and side-stepping")}{Reason()}. Move a bit and start again.");
                     return true;
                 }
                 return false;
@@ -881,10 +902,10 @@ internal sealed unsafe partial class Travel
         if (dest == null || Teleporter.Position(dest.AetheryteId) is not { } crystal
             || Vector2.Distance(new Vector2(crystal.X, crystal.Z), new Vector2(target.X, target.Z)) >= shortBy)
         {
-            Note($"{what}: {Vnav.Name}'s walking path ends {shortBy:0} yalms short of it, at {Where(end)}, and no aetheryte here is nearer; walking as far as it goes");
+            Note($"{what}: {Vnav.Owner} walking path ends {shortBy:0} yalms short of it, at {Where(end)}, and no aetheryte here is nearer; walking as far as it goes");
             return false;
         }
-        Note($"{what}: no way there on foot from here ({Vnav.Name}'s walking path ends {shortBy:0} yalms short of it, at {Where(end)}); teleporting to {dest.Name} instead");
+        Note($"{what}: no way there on foot from here ({Vnav.Owner} walking path ends {shortBy:0} yalms short of it, at {Where(end)}); teleporting to {dest.Name} instead");
         Vnav.Stop();
         TeleportInZone();
         return true;
@@ -1148,6 +1169,9 @@ internal sealed unsafe partial class Travel
         Status = message;
         Current = State.Failed;
     }
+
+    /// <summary>Provenance's own navigation's last reason, for the end of a failure message: " (the reason)", or nothing.</summary>
+    private string Reason() => lastNavFailure is { } f ? $" ({f.Text.TrimEnd('.')})" : "";
 
     private static void Note(string text) => DebugLog.Write("travel", text);
 

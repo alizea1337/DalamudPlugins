@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.Config;
+using Dalamud.Plugin.Ipc;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
@@ -16,133 +17,152 @@ using Provenance.Core.Logic.Nav.Move;
 namespace Provenance.Core.Game.Nav;
 
 /// <summary>
-/// Provenance's own navigation as trips use it (<see cref="Vnav"/> while the switch is on): works the way out on the
-/// thread pool (<see cref="TripPlanner"/>), then each frame senses the character, ticks the trip (<see cref="Trip"/>),
-/// presses mount, jump and dismount when it asks, and hands its heading to the movement hooks (<see cref="MoveHooks"/>).
-/// The idle timers are reset only on frames the trip moves the character. A trip stops (and the hooks are released) on
-/// the player's own input, a zone change, loading, a cutscene, being knocked out, the switch going off, a stop or the
-/// plugin unloading; while the character is busy talking to someone it waits. Framework thread only.
+/// Provenance's own navigation as trips use it (<see cref="Vnav"/> while the switch is on). The decisions are the
+/// <see cref="TripDriver"/>'s; this reads the game for it once a frame, works the way out on the thread pool
+/// (<see cref="TripPlanner"/>), presses mount, jump and dismount when the trip asks, hands the heading to the movement
+/// hooks (<see cref="MoveHooks"/>) and resets the idle timers on frames our input really moved the character. With no trip
+/// the hooks are off. Framework thread only. While it runs, other plugins can ask <c>Provenance.Nav.IsRunning</c>.
 /// </summary>
 internal sealed unsafe class OwnNavigator : INavigator, IDisposable
 {
+    public const string RunningIpc = "Provenance.Nav.IsRunning";
     private const uint MountRoulette = 9, Jump = 2, Dismount = 23;
     /// <summary>MoveTo arrives this near.</summary>
     private const float MoveToRange = 0.6f;
-    /// <summary>
-    /// A trip asked for again to (about) the same place, the same way, carries on: within its range (at least this, at
-    /// most <see cref="SamePlaceMost"/>), as the trips re-aim; a walk to an enemy is asked again every second as it moves.
-    /// </summary>
-    private const float SamePlaceLeast = 0.75f, SamePlaceMost = 3f;
+    /// <summary>"Ready" when the ground this far round the character is built.</summary>
+    private const float ReadyAround = 16f;
     private static readonly TimeSpan LegacyEvery = TimeSpan.FromSeconds(1);
+    /// <summary>Whether vnavmesh moves the character too is asked this often during a trip.</summary>
+    private static readonly TimeSpan OtherEvery = TimeSpan.FromSeconds(0.5);
 
     private readonly Configuration config;
     private readonly NavMaps maps;
     private readonly MoveHooks hooks = new();
+    private readonly TripDriver driver;
     private readonly Stopwatch clock = Stopwatch.StartNew();
     private readonly Stopwatch sinceLegacy = new();
-    private Trip? trip;
+    private readonly Stopwatch sinceOther = new();
+    /// <summary>Notes already said in the chat, by zone.</summary>
+    private readonly HashSet<(uint, string)> said = new();
+    private readonly ICallGateProvider<bool>? running;
     private Task<TripPlan>? planning;
     private CancellationTokenSource? cancel;
-    private Vector3 destination;
-    private bool fly;
-    private uint territory;
     private bool announce;
-    private bool hooked;
+    private bool otherRunning;
+    private string lastNote = "";
     private TripPhase lastPhase;
+    private string lastOutcome = "none yet";
     private bool disposed;
-    private double occupiedSince = double.NaN;
-    /// <summary>Notes already said in the chat, by zone (cleared on a zone change).</summary>
-    private readonly HashSet<(uint, string)> said = new();
-    /// <summary>A trip waits this long at most while the character talks to someone.</summary>
-    private static readonly TimeSpan OccupiedLimit = TimeSpan.FromMinutes(1);
 
     public OwnNavigator(Configuration config, NavMaps maps)
     {
         this.config = config;
         this.maps = maps;
+        driver = new TripDriver(OpenAhead, Environment.TickCount);
+        try
+        {
+            running = Services.PluginInterface.GetIpcProvider<bool>(RunningIpc);
+            running.RegisterFunc(() => driver.Busy);
+        }
+        catch (Exception e)
+        {
+            Services.Log.Warning(e, "Couldn't offer {Name}", RunningIpc);
+        }
     }
 
+    /// <summary>The player stopped a trip (moved the character, or asked): the activity it served stops too.</summary>
+    public event Action<NavFailure>? StoppedByPlayer;
+
     public string Name => "Provenance's navigation";
+    public string Owner => "Provenance's";
     public string MapName => "Provenance's map";
 
-    /// <summary>Always there while switched on (the hooks are checked when a trip starts).</summary>
     public bool Available => !disposed;
 
-    /// <summary>The zone's map answers paths (built round the character at least; a path waits for the rest).</summary>
-    public bool Ready => maps.Progress.Phase is MapPhase.Building or MapPhase.Ready;
+    /// <summary>The ground round the character is built (a path waits a bounded time for the rest).</summary>
+    public bool Ready
+        => maps.Progress.Phase is MapPhase.Building or MapPhase.Ready
+           && Services.Objects.LocalPlayer is { } me && maps.BuiltAround(me.Position, ReadyAround);
 
     public float BuildProgress => maps.Progress.Phase is MapPhase.Ready ? 1f : maps.Progress.Percent / 100f;
 
-    public bool Busy => trip is { Over: false };
+    public bool Busy => driver.Busy;
 
-    public bool Pathfinding => trip is { Phase: TripPhase.Planning or TripPhase.Replanning };
+    public bool Pathfinding => driver.Pathfinding;
 
-    public string? Failure { get; private set; }
-
-    /// <summary>The camera hook was found (the setting can work).</summary>
-    public bool CanTurnCamera => hooks.CanTurnCamera;
-
-    /// <summary>How the last trip ended, for the bug report.</summary>
-    private string lastOutcome = "none yet";
+    public NavFailure? Failure => driver.Failure;
 
     /// <summary>One line for the bug report: the movement hooks, the camera setting, the trip now or how the last one ended.</summary>
     public string Report(bool turnCamera)
-        => $"Own movement: hooks {(hooks.Ready ? "found" : hooks.Failure != null ? "missing" : "not set up yet")}{(hooks.CanTurnCamera ? "" : ", no camera hook")}, "
-           + $"camera turning {(turnCamera ? "on" : "off")}; trip: {(trip is { Over: false } t ? t.Phase.ToString() : "none")}; last: {lastOutcome}";
+        => $"Own movement: hooks {(hooks.Ready ? "found" : hooks.Failure != null ? "missing" : "not set up yet")}{(hooks.Ready && !hooks.HasCamera ? ", no camera hook" : "")}, "
+           + $"camera turning {(turnCamera ? "on" : "off")}; trip: {(driver.Trip is { Over: false } t ? t.Phase.ToString() : "none")}; last: {lastOutcome}";
 
-    public bool MoveTo(Vector3 destination, bool fly) => Go(destination, fly, MoveToRange, mayMount: fly, announce: false);
+    public bool MoveTo(Vector3 destination, bool fly, bool mayMount = true) => Go(destination, fly, MoveToRange, mayMount, announce: false);
 
-    public bool MoveCloseTo(Vector3 destination, bool fly, float range) => Go(destination, fly, MathF.Max(range, 0.5f), mayMount: fly, announce: false);
+    public bool MoveCloseTo(Vector3 destination, bool fly, float range, bool mayMount = true)
+        => Go(destination, fly, MathF.Max(range, 0.5f), mayMount, announce: false);
 
-    /// <summary>Starts a trip (the one going on is replaced, unless it goes to the same place the same way). False when it can't start, with <see cref="Failure"/>.</summary>
-    /// <param name="mayMount">It may mount up (where the zone allows): the trips through <see cref="Vnav"/> only when they may fly (a trip
-    /// on foot may carry something a mount would drop), the test command always.</param>
+    /// <summary>
+    /// A trip (the one going on carries on when it goes there already, or takes the new goal when it moved a little).
+    /// False when it can't start now, with <see cref="Failure"/>.
+    /// </summary>
+    /// <param name="mayMount">It may mount up where the zone allows: false for a trip that carries something a mount would drop, or chases an enemy.</param>
     public bool Go(Vector3 to, bool mayFly, float range, bool mayMount, bool announce)
     {
         if (disposed) return false;
-        if (trip is { Over: false } && Vector3.Distance(to, destination) <= Math.Clamp(range, SamePlaceLeast, SamePlaceMost) && mayFly == fly) return true;
-        End(null, release: false);
-        Failure = null;
         if (Services.Objects.LocalPlayer is not { } me)
         {
-            Failure = "Log in first.";
+            End(new NavFailure("The character isn't there.", Retryable: true));
             return false;
         }
         if (!hooks.Ensure())
         {
-            Failure = hooks.Failure;
+            End(new NavFailure(hooks.Failure ?? "Provenance's movement isn't available."));
             return false;
         }
-        var c = Services.Condition;
-        var zone = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.TerritoryType>().GetRowOrDefault(Services.ClientState.TerritoryType);
-        var mountsHere = zone?.Mount ?? false;
-        var mounted = c[ConditionFlag.Mounted];
-        var inAir = c[ConditionFlag.InFlight] || c[ConditionFlag.Diving];
+        var state = State();
+        var zone = Services.ClientState.TerritoryType;
+        var row = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.TerritoryType>().GetRowOrDefault(zone);
         var request = new TripRequest(me.Position, to, range,
-            MayFly: mayFly && (inAir || Travel.MayFlyHere()),
-            MayMount: mayMount && mountsHere,
-            Mounted: mounted, InAir: inAir, Diving: c[ConditionFlag.Diving]);
-        destination = to;
-        fly = mayFly;
-        if (Services.ClientState.TerritoryType != territory) said.Clear();
-        territory = Services.ClientState.TerritoryType;
-        this.announce = announce;
-        trip = new Trip(request, Environment.TickCount, OpenAhead);
-        trip.Begin(Now);
-        lastPhase = TripPhase.Planning;
-        occupiedSince = double.NaN;
-        hooks.ClearFault();
-        StartPlanning(request);
-        Note($"trip to {Where(to)} from {Where(me.Position)} ({Vector3.Distance(me.Position, to):0} yalms, within {range:0.#}{(mayFly ? ", may fly" : "")}{(mounted ? ", mounted" : "")}{(inAir ? ", in the air" : "")})");
+            MayFly: mayFly && (state.Flying || state.Diving || Travel.MayFlyHere()),
+            MayMount: mayMount && (row?.Mount ?? false),
+            Mounted: state.Mounted, Flying: state.Flying, Diving: state.Diving);
+        // A cast refuses only a new trip: the one going on may be casting its own mount.
+        var (result, plan) = driver.Go(request, zone, Now, Refusal(starting: !driver.Busy));
+        switch (result)
+        {
+            case GoResult.Refused:
+                Release();
+                Note($"[!] not moving to {NavText.Where(to)}: {driver.Failure?.Text}");
+                return false;
+            case GoResult.Same:
+                return true;
+            case GoResult.Retargeted:
+                Note($"new goal {NavText.Where(to)}; working out the way while moving");
+                break;
+            default:
+                if (zone != saidZone) said.Clear();
+                saidZone = zone;
+                this.announce = announce;
+                lastNote = "";
+                lastPhase = TripPhase.Planning;
+                Note($"trip to {NavText.Where(to)} from {NavText.Where(me.Position)} ({Vector3.Distance(me.Position, to):0} yalms, within {range:0.#}"
+                     + $"{(request.MayFly ? ", may fly" : "")}{(request.MayMount ? ", may mount" : "")}{(state.Mounted ? ", mounted" : "")}{(request.InAir ? ", in the air" : "")})");
+                break;
+        }
+        if (plan != null) StartPlanning(plan);
         return true;
     }
 
-    /// <summary>Stops the trip; a stop asked for is no failure.</summary>
+    private uint saidZone;
+
+    /// <summary>Stops the trip; the last failure stays as it was.</summary>
     public void Stop()
     {
-        if (trip is { Over: false }) Note("stopped");
-        End(null, release: true);
-        Failure = null;
+        if (driver.Busy) Note("stopped");
+        CancelPlanning();
+        driver.Stop(now: Now);
+        Release();
     }
 
     public Vector3? FlagPoint
@@ -160,9 +180,12 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
 
     public Vector3? NearestPoint(Vector3 near, float halfXz, float halfY) => GroundNear(near, halfXz, halfY);
 
+    /// <summary>The nearest walkable point of ground joined to where the character stands (a closed pocket is passed over).</summary>
     private Vector3? GroundNear(Vector3 near, float halfXz, float halfY)
     {
-        var answer = maps.Nearest(near, halfXz, halfY);
+        var answer = Services.Objects.LocalPlayer is { } me
+            ? maps.NearestJoined(near, halfXz, halfY, me.Position)
+            : maps.Nearest(near, halfXz, halfY);
         return answer.IsReady ? answer.Value : null;
     }
 
@@ -171,7 +194,7 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
             t.IsCompletedSuccessfully && t.Result is { IsReady: true, Value: { } path } ? path.Corners.ToList() : new List<Vector3>(),
             TaskScheduler.Default);
 
-    /// <summary>Every frame (framework thread), after the activities.</summary>
+    /// <summary>Every frame (framework thread), in a try of its own.</summary>
     public void Tick()
     {
         if (disposed) return;
@@ -182,30 +205,12 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
         catch (Exception e)
         {
             Services.Log.Error(e, "Provenance's navigation failed");
-            End("Provenance's navigation ran into an error (the log has it); stopped.", release: true);
+            End(new NavFailure("Provenance's navigation ran into an error (the log has it); stopped."));
         }
     }
 
     private void TickTrip()
     {
-        if (trip == null) return;
-        if (trip.Over)
-        {
-            End(trip.Failure, release: true);
-            return;
-        }
-        if (!config.Navigation.UseOwn) { End("Provenance's own navigation was switched off.", release: true); return; }
-        if (hooks.Fault is { } fault) { End($"Provenance's movement stopped after an error in the game's input ({fault}).", release: true); return; }
-        var c = Services.Condition;
-        if (!Services.ClientState.IsLoggedIn || Services.Objects.LocalPlayer is not { } me) { End("The character isn't there any more.", release: true); return; }
-        if (c[ConditionFlag.BetweenAreas] || c[ConditionFlag.BetweenAreas51] || Services.ClientState.TerritoryType != territory)
-        { said.Clear(); End("The zone changed.", release: true); return; }
-        if (c[ConditionFlag.OccupiedInCutSceneEvent] || c[ConditionFlag.WatchingCutscene] || c[ConditionFlag.WatchingCutscene78])
-        { End("A cutscene started.", release: true); return; }
-        if (c[ConditionFlag.Unconscious]) { End("The character was knocked out.", release: true); return; }
-        if (hooks.PlayerInput) { End("You moved the character yourself, so the trip stopped.", release: true); return; }
-
-        // The way, once worked out (first, or again after a step aside).
         if (planning is { IsCompleted: true } done)
         {
             planning = null;
@@ -213,81 +218,144 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
             if (!done.IsCompletedSuccessfully) Services.Log.Warning(done.Exception?.InnerException ?? done.Exception, "Planning a trip failed");
             Planned(plan);
         }
-        if (trip.Over)
-        {
-            End(trip.Failure, release: true);
-            return;
-        }
 
-        // Talking to someone, a menu: the trip waits without input, a minute at most.
-        if (c[ConditionFlag.OccupiedInEvent] || c[ConditionFlag.OccupiedInQuestEvent])
+        var order = driver.Tick(World());
+        if (driver.Trip is { } trip)
         {
-            hooks.Move = false;
-            if (double.IsNaN(occupiedSince)) occupiedSince = Now;
-            if (Now - occupiedSince > OccupiedLimit.TotalSeconds) End("The character stayed busy talking to someone; the trip stopped.", release: true);
-            return;
+            if (trip.Phase != lastPhase)
+            {
+                Note($"{lastPhase} -> {trip.Phase}");
+                lastPhase = trip.Phase;
+            }
+            if (trip.Note.Length > 0 && trip.Note != lastNote)
+            {
+                lastNote = trip.Note;
+                Say(trip.Note);
+            }
         }
-        occupiedSince = double.NaN;
+        if (order.Plan is { } again) StartPlanning(again);
 
+        if (order.Hooks)
+        {
+            if (!hooks.Active) hooks.Enable(config.Navigation.TurnCamera);
+            hooks.Camera(config.Navigation.TurnCamera);
+            hooks.Steer(order.Move, order.Heading, order.Pitch);
+        }
+        else Release();
+        Press(order.Press);
+        if (order.ResetIdle) ResetIdleTimers();
+
+        if (driver.TakeEnd() is { } end)
+        {
+            CancelPlanning();
+            lastOutcome = end.Arrived ? "arrived" : end.Failure!.Text;
+            Note(end.Arrived ? "arrived" : $"[!] {end.Failure!.Text}{(end.Failure.Retryable ? " (passing)" : "")}");
+            if (announce)
+            {
+                if (end.Arrived) Services.Chat.Print("[Provenance] Arrived.");
+                else Services.Chat.PrintError("[Provenance] " + end.Failure!.Text);
+            }
+            announce = false;
+            if (end.Failure is { ByPlayer: true } mine) StoppedByPlayer?.Invoke(mine);
+        }
+    }
+
+    /// <summary>The game as the driver needs it, read once.</summary>
+    private NavWorld World()
+    {
+        var c = Services.Condition;
+        var me = Services.Objects.LocalPlayer;
+        var state = State();
         RefreshLegacy();
-        var sense = new TripSense(Now, me.Position, me.Rotation, c[ConditionFlag.Mounted], c[ConditionFlag.InFlight], c[ConditionFlag.Diving],
+        var sense = new TripSense(Now, me?.Position ?? Vector3.Zero, me?.Rotation ?? 0, state.Mounted, state.Flying, state.Diving,
             Busy: c[ConditionFlag.Mounting] || c[ConditionFlag.Mounting71] || c[ConditionFlag.MountOrOrnamentTransition]
                   || c[ConditionFlag.Jumping] || c[ConditionFlag.Jumping61] || c[ConditionFlag.Casting]);
-        var order = trip.Tick(sense);
-        if (trip.Phase != lastPhase)
+        var frame = MoveHooks.Frame;
+        return new NavWorld(sense, Services.ClientState.TerritoryType,
+            SwitchOn: config.Navigation.UseOwn,
+            HookFault: hooks.Fault != null,
+            Present: Services.ClientState.IsLoggedIn && me != null,
+            Loading: c[ConditionFlag.BetweenAreas] || c[ConditionFlag.BetweenAreas51],
+            Cutscene: c[ConditionFlag.OccupiedInCutSceneEvent] || c[ConditionFlag.WatchingCutscene] || c[ConditionFlag.WatchingCutscene78],
+            KnockedOut: c[ConditionFlag.Unconscious],
+            Talking: c[ConditionFlag.OccupiedInEvent] || c[ConditionFlag.OccupiedInQuestEvent],
+            Casting: c[ConditionFlag.Casting],
+            Refusal: Refusal(starting: false),
+            Input: hooks.Active ? hooks.Input : InputSeen.None,
+            OtherNavigator: OtherNavigatorRuns(),
+            InjectedLastFrame: hooks.Active && frame - hooks.InjectedFrame <= 1);
+    }
+
+    /// <summary>Mounted, flying, diving: one read of the game's conditions.</summary>
+    private static (bool Mounted, bool Flying, bool Diving) State()
+    {
+        var c = Services.Condition;
+        return (c[ConditionFlag.Mounted], c[ConditionFlag.InFlight], c[ConditionFlag.Diving]);
+    }
+
+    /// <summary>Why navigation doesn't move the character now, or null. <paramref name="starting"/>: also not during a cast.</summary>
+    private NavFailure? Refusal(bool starting)
+    {
+        var c = Services.Condition;
+        if (Services.ClientState.IsPvP) return new NavFailure("Provenance's navigation doesn't move the character in PvP.");
+        if ((c[ConditionFlag.BoundByDuty] || c[ConditionFlag.BoundByDuty56] || c[ConditionFlag.BoundByDuty95]) && maps.Progress.Phase == MapPhase.NotMapped)
+            return new NavFailure("Provenance's navigation doesn't move the character in duties.");
+        if (c[ConditionFlag.Crafting] || c[ConditionFlag.ExecutingCraftingAction] || c[ConditionFlag.PreparingToCraft])
+            return new NavFailure("The character is crafting; it moves once that's done.", Retryable: true);
+        if (c[ConditionFlag.Gathering] || c[ConditionFlag.ExecutingGatheringAction])
+            return new NavFailure("The character is gathering; it moves once that's done.", Retryable: true);
+        if (c[ConditionFlag.Fishing]) return new NavFailure("The character is fishing; it moves once that's done.", Retryable: true);
+        if (starting && c[ConditionFlag.Casting]) return new NavFailure("The character is casting; it moves once that's done.", Retryable: true);
+        return null;
+    }
+
+    /// <summary>vnavmesh moving the character as well (its IPC, while it is loaded; asked twice a second during a trip).</summary>
+    private bool OtherNavigatorRuns()
+    {
+        if (!driver.Busy)
         {
-            Note($"{lastPhase} -> {trip.Phase} at {Where(me.Position)}");
-            lastPhase = trip.Phase;
+            otherRunning = false;
+            return false;
         }
-        if (trip.Over)
-        {
-            End(trip.Failure, release: true);
-            return;
-        }
-        if (order.Replan) StartPlanning(trip.Request with
-        {
-            From = me.Position,
-            Mounted = sense.Mounted,
-            InAir = sense.Flying || sense.Diving,
-            Diving = sense.Diving,
-        });
-        Press(order.Press);
-        if (order.Move && !hooked)
-        {
-            hooks.TurnCamera = config.Navigation.TurnCamera;
-            hooks.Enable();
-            hooked = true;
-        }
-        if (hooked && hooks.TurnCamera != config.Navigation.TurnCamera) hooks.CameraSetting(config.Navigation.TurnCamera);
-        hooks.Heading = order.Heading;
-        hooks.Pitch = order.Pitch;
-        hooks.Move = order.Move;
-        if (order.Move) ResetIdleTimers();
+        if (sinceOther.IsRunning && sinceOther.Elapsed < OtherEvery) return otherRunning;
+        sinceOther.Restart();
+        otherRunning = Ipc.IsLoaded(Vnavmesh.InternalName) && Ipc.Func("vnavmesh.Path.IsRunning", false);
+        return otherRunning;
     }
 
     private void Planned(TripPlan plan)
     {
-        if (trip == null) return;
         if (plan.Failure == null)
         {
-            var points = plan.Legs.SelectMany(l => l.Points).ToList();
-            maps.Show(points, plan.Legs.Any(l => l.Kind == LegKind.Fly));
-            Note($"way: {string.Join(", then ", plan.Legs.Select(l => $"{(l.Kind == LegKind.Fly ? l.Land ? "fly and land" : "fly" : "walk")} {Length(l):0} yalms ({l.Points.Count} corners)"))}"
+            maps.Show(plan.Legs.SelectMany(l => l.Points).ToList(), plan.Legs.Any(l => l.Kind == LegKind.Fly));
+            Note($"way: {string.Join(", then ", plan.Legs.Select(l => $"{(l.Kind == LegKind.Fly ? l.Land ? "fly and land" : "fly" : "walk")} {l.Length:0} yalms ({l.Points.Count} corners)"))}"
                  + (plan.MountFirst ? ", mounting first" : "") + (plan.Note.Length > 0 ? $"; {plan.Note}" : ""));
-            // A choice the player should know of (the ground for a failed flight map): said in the chat, once a zone visit
-            // (every time for the test command).
-            if (plan.Note.Length > 0 && (announce || said.Add((territory, plan.Note)))) Services.Chat.Print("[Provenance] " + plan.Note);
+            if (plan.Note.Length > 0) Say(plan.Note);
         }
-        trip.Planned(plan, Now);
+        driver.Planned(plan, Now);
+        if (driver.Trip is { TimeLimit: > 0 } trip && plan.Failure == null) Note($"time limit {trip.TimeLimit:0} s");
+    }
+
+    /// <summary>A choice the player should know of: in the chat once a zone visit (every time for the test command).</summary>
+    private void Say(string note)
+    {
+        if (announce || said.Add((saidZone, note))) Services.Chat.Print("[Provenance] " + note);
     }
 
     private void StartPlanning(TripRequest request)
     {
-        cancel?.Cancel();
+        CancelPlanning();
         cancel = new CancellationTokenSource();
         var token = cancel.Token;
         var tripMaps = new NavTripMaps(maps);
         planning = Task.Run(() => TripPlanner.Plan(tripMaps, request, token), token);
+    }
+
+    private void CancelPlanning()
+    {
+        cancel?.Cancel();
+        cancel = null;
+        planning = null;
     }
 
     /// <summary>Whether the map has a straight walk from a to b (a gate it counts as open, when the way is blocked there).</summary>
@@ -319,7 +387,7 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
         Note($"{press} pressed");
     }
 
-    /// <summary>The game counts injected movement as no input: while the trip moves the character, its idle timers start over.</summary>
+    /// <summary>The game counts injected movement as no input: on frames our input moved the character, its idle timers start over.</summary>
     private static void ResetIdleTimers()
     {
         var ui = UIModule.Instance();
@@ -338,58 +406,29 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
         hooks.Legacy = Services.GameConfig.TryGet(UiControlOption.MoveMode, out uint mode) && mode == 1;
     }
 
-    /// <summary>The trip ends (with a failure, or none); the hooks are released when asked.</summary>
-    private void End(string? failure, bool release)
+    /// <summary>The trip ends with a reason; the hooks are off.</summary>
+    private void End(NavFailure why)
     {
-        cancel?.Cancel();
-        cancel = null;
-        planning = null;
-        if (trip != null)
-        {
-            if (!trip.Over) trip.Stop(failure ?? "Stopped.");
-            var arrived = failure == null && trip.Phase == TripPhase.Done;
-            lastOutcome = arrived ? "arrived" : failure ?? "stopped";
-            if (failure != null) Failure = failure;
-            if (failure != null) Note($"[!] {failure}");
-            else if (arrived) Note("arrived");
-            if (announce)
-            {
-                if (arrived) Services.Chat.Print("[Provenance] Arrived.");
-                else if (failure != null) Services.Chat.PrintError("[Provenance] " + failure);
-            }
-            announce = false;
-            if (failure == null && !arrived) Failure = null;
-            trip = null;
-        }
-        if (release) Release();
+        CancelPlanning();
+        driver.Stop(why, Now);
+        Release();
+        if (driver.TakeEnd() is { } end) lastOutcome = end.Failure?.Text ?? "arrived";
     }
 
-    private void Release()
-    {
-        hooks.Move = false;
-        if (!hooked) return;
-        hooks.Disable();
-        hooked = false;
-    }
+    private void Release() => hooks.Disable();
 
     private double Now => clock.Elapsed.TotalSeconds;
 
-    private static float Length(TripLeg leg)
-    {
-        var sum = 0f;
-        for (var i = 1; i < leg.Points.Count; i++) sum += Vector3.Distance(leg.Points[i - 1], leg.Points[i]);
-        return sum;
-    }
-
     private static void Note(string text) => DebugLog.Write("nav", text);
-
-    private static string Where(Vector3 p) => $"{p.X:0},{p.Y:0},{p.Z:0}";
 
     public void Dispose()
     {
         if (disposed) return;
-        End(null, release: true);
+        CancelPlanning();
+        driver.Stop(now: Now);
         disposed = true;
         hooks.Dispose();
+        try { running?.UnregisterFunc(); }
+        catch (Exception e) { Services.Log.Warning(e, "Couldn't withdraw {Name}", RunningIpc); }
     }
 }

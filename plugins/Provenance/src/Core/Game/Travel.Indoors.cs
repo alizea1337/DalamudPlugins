@@ -454,8 +454,9 @@ internal sealed unsafe partial class Travel
                     return true;
                 }
                 // Hovering low over the spot: a flight never touches down by itself (vnavmesh keeps hovering), so Dismount
+                // (Provenance's own navigation lands at the end of its flight itself: nothing is pressed over it while it runs)
                 // lands from here, as GatherBuddyReborn does within 3 yalms of the ground.
-                if (Landing.Flat(me, descentTo) <= LandingSpotReach && MathF.Abs(me.Y - descentTo.Y) < Landing.LowHover)
+                if (Landing.Flat(me, descentTo) <= LandingSpotReach && MathF.Abs(me.Y - descentTo.Y) < Landing.LowHover && !(Vnav.IsOwn && Vnav.Busy))
                 {
                     if (dropAt == default || now - dropAt > LandAgainAfter)
                     {

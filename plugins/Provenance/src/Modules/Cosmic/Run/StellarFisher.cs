@@ -385,7 +385,7 @@ internal sealed unsafe class StellarFisher : IStellarWorker
             Vnav.Stop();
             if (++walks > 3) { StandFailed("Couldn't step onto a place to stand"); return; }
             Status = "Walking onto the place to stand";
-            Vnav.MoveTo(Stand.Position, false);
+            Vnav.MoveTo(Stand.Position, false, mayMount: false);
             walkUntil = DateTime.UtcNow.AddSeconds(10);
             Wait(0.5);
             return;
@@ -445,7 +445,7 @@ internal sealed unsafe class StellarFisher : IStellarWorker
         jiggles++;
         if (Vnav.NearestPoint(SpotStands.Ahead(me.Position, me.Rotation), 0.5f, 1f) is not { } ahead) { deadline = DateTime.UtcNow.AddSeconds(2); return; }
         Status = "Stepping forward to cast";
-        Vnav.MoveTo(ahead, false);
+        Vnav.MoveTo(ahead, false, mayMount: false);
         walkUntil = DateTime.UtcNow.AddSeconds(4);
         step = Step.Jiggle;
         Wait(0.3);

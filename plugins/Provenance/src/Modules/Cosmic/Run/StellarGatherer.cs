@@ -449,7 +449,13 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
             Wait(1.2);
             return;
         }
-        if (Vnav.Busy && DateTime.UtcNow < walkUntil) return;
+        if (Vnav.Moving(walkUntil)) return;
+        // Provenance's own navigation couldn't make the last walk: said once, and opened from here (no new walk).
+        if (approachWalks is > 0 and < 2 && Vnav.Failure is { Retryable: false } navWhy)
+        {
+            log($"Walking up to the gathering point: {navWhy.Text}", false);
+            approachWalks = 2;
+        }
         Vnav.Stop();
         if (approachWalks >= 2)
         {
@@ -462,7 +468,7 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
         approachWalks++;
         Status = "Walking up to the gathering point";
         var goal = Vnav.NearestPoint(live.Position, 3f, 4f) ?? live.Position;
-        if (!Vnav.MoveCloseTo(goal, false, 0.8f)) Vnav.MoveTo(goal, false);
+        if (!Vnav.MoveCloseTo(goal, false, 0.8f, mayMount: false)) Vnav.MoveTo(goal, false, mayMount: false);
         walkUntil = DateTime.UtcNow.AddSeconds(8);
         Wait(0.5);
     }

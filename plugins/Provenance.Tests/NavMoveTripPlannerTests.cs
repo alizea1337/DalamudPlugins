@@ -46,7 +46,7 @@ public class NavMoveTripPlannerTests
     private static GroundPath Straight(Vector3 a, Vector3 b) => new(PathEnd.Complete, new[] { a, b }, polygons: 2);
 
     private static TripRequest Request(Vector3 to, bool mayFly = false, bool mounted = false, float range = 1f, bool mayMount = true)
-        => new(Vector3.Zero, to, range, mayFly, mayMount, mounted, InAir: false, Diving: false);
+        => new(Vector3.Zero, to, range, mayFly, mayMount, mounted, Flying: false, Diving: false);
 
     private static TripPlan Plan(FakeMaps maps, TripRequest r) => TripPlanner.Plan(maps, r, CancellationToken.None).GetAwaiter().GetResult();
 
@@ -158,6 +158,7 @@ public class NavMoveTripPlannerTests
         var plan = Plan(maps, Request(new Vector3(0, 0, 100)));
         Assert.NotNull(plan.Failure);
         Assert.Contains("ferry", plan.Failure);
+        Assert.False(plan.Retryable);
     }
 
     [Fact]
@@ -166,6 +167,7 @@ public class NavMoveTripPlannerTests
         var maps = new FakeMaps { WalkAnswer = (_, _) => new NavAnswer<GroundPath?>(NavStatus.NotReady, null) };
         var plan = Plan(maps, Request(new Vector3(0, 0, 100)));
         Assert.Contains("still being built", plan.Failure);
+        Assert.True(plan.Retryable);
     }
 
     [Fact]
@@ -179,12 +181,33 @@ public class NavMoveTripPlannerTests
     public void InTheAirWithNoFlightMapTheCharacterLandsFirst()
     {
         var maps = new FakeMaps { Flight = NavStatus.NoFlightMap };
-        var r = new TripRequest(new Vector3(0, 30, 0), new Vector3(0, 0, 100), 1f, MayFly: true, MayMount: true, Mounted: true, InAir: true, Diving: false);
+        var r = new TripRequest(new Vector3(0, 30, 0), new Vector3(0, 0, 100), 1f, MayFly: true, MayMount: true, Mounted: true, Flying: true, Diving: false);
         var plan = Plan(maps, r);
         Assert.Null(plan.Failure);
         Assert.Equal(LegKind.Fly, plan.Legs[0].Kind);
         Assert.True(plan.Legs[0].Land);
         Assert.Equal(LegKind.Walk, plan.Legs[^1].Kind);
+    }
+
+    [Fact]
+    public void FromTheAirAGoalInATunnelIsFlownToTheGroundJoinedToItThenWalked()
+    {
+        var goal = new Vector3(0, 0, 300);
+        var maps = new FakeMaps
+        {
+            AirNearAnswer = p => p.Z > 270 ? null : new Vector3(p.X, Math.Max(p.Y, 2f), p.Z),
+            WalkAnswer = (a, b) => Ready(new GroundPath(PathEnd.Complete, new[] { a, new Vector3(0, 0, 150), b }, polygons: 9)),
+        };
+        var r = new TripRequest(new Vector3(0, 30, 0), goal, 1f, MayFly: true, MayMount: true, Mounted: true, Flying: true, Diving: false);
+        var plan = Plan(maps, r);
+        Assert.Null(plan.Failure);
+        Assert.Equal(2, plan.Legs.Count);
+        Assert.Equal(LegKind.Fly, plan.Legs[0].Kind);
+        Assert.True(plan.Legs[0].Land);
+        Assert.InRange(plan.Legs[0].Points[^1].Z, 240f, 270f);
+        Assert.Equal(goal, plan.Legs[1].Points[^1]);
+        // The way to the mouth was asked from the goal: its ground is the goal's own.
+        Assert.Contains(maps.Walks, w => w.Item1 == goal);
     }
 }
 

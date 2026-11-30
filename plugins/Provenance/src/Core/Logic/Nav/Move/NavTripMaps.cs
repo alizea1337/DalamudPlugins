@@ -13,22 +13,36 @@ namespace Provenance.Core.Logic.Nav.Move;
 public sealed class NavTripMaps : ITripMaps
 {
     /// <summary>A path waits this long at most for its ground tiles.</summary>
-    public static readonly TimeSpan WalkWait = TimeSpan.FromSeconds(20);
+    public static readonly TimeSpan WalkWait = TimeSpan.FromSeconds(12);
     /// <summary>A flight waits this long at most for the flight map (built after the tiles round the character).</summary>
-    public static readonly TimeSpan FlightWait = TimeSpan.FromSeconds(20);
+    public static readonly TimeSpan FlightWait = TimeSpan.FromSeconds(12);
+    /// <summary>
+    /// All the waits of one plan together end after this, within <see cref="Trip.PlanLimit"/> and the 40 seconds a trip
+    /// (Travel) gives a path being worked out.
+    /// </summary>
+    public static readonly TimeSpan Budget = TimeSpan.FromSeconds(35);
     private static readonly TimeSpan Poll = TimeSpan.FromMilliseconds(200);
     /// <summary>The ground under a free point's floor is looked for this far either side of it.</summary>
     private const float FloorSlack = 2.5f;
 
     private readonly NavMaps maps;
+    private readonly Stopwatch clock = Stopwatch.StartNew();
 
+    /// <summary>One per plan: its waits share <see cref="Budget"/>.</summary>
     public NavTripMaps(NavMaps maps) => this.maps = maps;
 
-    public Task<NavAnswer<GroundPath?>> Walk(Vector3 from, Vector3 to, CancellationToken cancel) => maps.FindPath(from, to, WalkWait, cancel);
+    private TimeSpan Left(TimeSpan most)
+    {
+        var left = Budget - clock.Elapsed;
+        return left < TimeSpan.Zero ? TimeSpan.Zero : left < most ? left : most;
+    }
+
+    public Task<NavAnswer<GroundPath?>> Walk(Vector3 from, Vector3 to, CancellationToken cancel) => maps.FindPath(from, to, Left(WalkWait), cancel);
 
     public async Task<NavStatus> FlightReady(CancellationToken cancel)
     {
-        var clock = Stopwatch.StartNew();
+        var wait = Stopwatch.StartNew();
+        var most = Left(FlightWait);
         while (true)
         {
             var p = maps.Progress;
@@ -43,7 +57,7 @@ public sealed class NavTripMaps : ITripMaps
                 if (p.Flight == FlightState.Failed) return NavStatus.NoFlightMap;
                 if (maps.Air != null) return NavStatus.Ready;
             }
-            if (clock.Elapsed >= FlightWait || cancel.IsCancellationRequested) return NavStatus.NotReady;
+            if (wait.Elapsed >= most || cancel.IsCancellationRequested) return NavStatus.NotReady;
             try { await Task.Delay(Poll, cancel).ConfigureAwait(false); }
             catch (OperationCanceledException) { return NavStatus.NotReady; }
         }

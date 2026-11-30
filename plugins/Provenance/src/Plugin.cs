@@ -102,6 +102,8 @@ public sealed class Plugin : IDalamudPlugin
         Core.Game.Travel.Landings = () => Config.Landings;
         // Trips go through Vnav: Provenance's own navigation while its switch is on, vnavmesh otherwise.
         Vnav.Own(Context.Mover, () => Config.Navigation.UseOwn);
+        // The player took over a trip (moved the character): what it served stops too, with that reason.
+        Context.Mover.StoppedByPlayer += StoppedByPlayer;
         Main = new MainWindow(Context, new NavGroup[]
         {
             new(null, new Page[] { Orders.BrowsePage, Orders.PlanPage, Orders.RunPage }),
@@ -307,8 +309,18 @@ public sealed class Plugin : IDalamudPlugin
     }
 
     /// <summary>
-    /// /prov stop: ends the run, the crafting-spot test from the settings, and any walk Provenance started (for
-    /// example /prov flag).
+    /// The player moved the character while Provenance's own navigation steered it: the trip has stopped, and the run or
+    /// the trip from the Places page it served stops too ("stopped by you"), rather than asking for the trip again.
+    /// </summary>
+    private void StoppedByPlayer(Core.Logic.Nav.Move.NavFailure why)
+    {
+        if (PlaceTest.Running) PlaceTest.Stop();
+        if (Activities.Current is { Working: true } current) current.Stop("Stopped by you: you moved the character yourself.");
+    }
+
+    /// <summary>
+    /// /prov stop (and /prov nav stop): ends the run, the crafting-spot test from the settings, and any walk Provenance
+    /// started (for example /prov flag).
     /// </summary>
     private void StopCommand()
     {
@@ -331,13 +343,8 @@ public sealed class Plugin : IDalamudPlugin
     {
         var words = rest.ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries);
         var verb = words.Length > 0 ? words[0] : "";
-        if (verb == "stop")
-        {
-            var moving = Context.Mover.Busy;
-            Context.Mover.Stop();
-            Services.Chat.Print(moving ? "[Provenance] Stopped moving." : "[Provenance] Provenance's navigation isn't moving the character.");
-            return;
-        }
+        // The player's stop: the trip and whatever it served (a run, a trip from the Places page), as /prov stop does.
+        if (verb == "stop") { StopCommand(); return; }
         var what = words.Length > 1 ? words[1] : "";
         if (verb != "go" || what is not ("flag" or "target"))
         {
@@ -368,7 +375,7 @@ public sealed class Plugin : IDalamudPlugin
                   || Core.Game.Travel.MayFlyHere();
         if (Context.Mover.Go(to, fly, range, mayMount: true, announce: true))
             Services.Chat.Print($"[Provenance] Working out the way to the {what}{(fly ? " (it flies where that's worth it)" : "")}. /prov nav stop stops.");
-        else Services.Chat.PrintError("[Provenance] " + (Context.Mover.Failure ?? "Couldn't start the trip."));
+        else Services.Chat.PrintError("[Provenance] " + (Context.Mover.Failure?.Text ?? "Couldn't start the trip."));
     }
 
     /// <summary>/prov flag: walks (or flies, when airborne) to the map flag with the navigation in use (vnavmesh, or Provenance's own when switched on).</summary>
@@ -379,7 +386,7 @@ public sealed class Plugin : IDalamudPlugin
         if (Vnav.FlagPoint is not { } point) { Services.Chat.PrintError("[Provenance] Place a map flag first."); return; }
         var fly = Services.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.InFlight];
         if (Vnav.MoveTo(point, fly)) Services.Chat.Print($"[Provenance] Moving to the flag{(fly ? " by air" : "")}. Type /prov stop to stop.");
-        else Services.Chat.PrintError("[Provenance] " + (Vnav.Failure ?? $"{Vnav.Name} is already busy with another path."));
+        else Services.Chat.PrintError("[Provenance] " + (Vnav.Failure?.Text ?? $"{Vnav.Name} is already busy with another path."));
     }
 
     private void OnUpdate(Dalamud.Plugin.Services.IFramework framework)
@@ -392,8 +399,6 @@ public sealed class Plugin : IDalamudPlugin
             PlaceTest.Tick();
             if (Main.IsOpen && Services.ClientState.IsLoggedIn) Context.PlaceWatch.Refresh();
             Activities.Tick();
-            // Provenance's own movement, after the activities asked for their trips this frame.
-            Context.Mover.Tick();
             serverBar?.Update();
             Context.Navigation.Tick();
             mapBar?.Update();
@@ -404,6 +409,9 @@ public sealed class Plugin : IDalamudPlugin
         {
             Services.Log.Error(e, "Framework tick failed");
         }
+        // Provenance's own movement, after the activities asked for their trips this frame, in a try of its own (inside
+        // Tick): whatever fails above, a trip under way is still checked every frame, and its input stops with it.
+        Context.Mover.Tick();
     }
 
     public void Dispose()
@@ -417,6 +425,7 @@ public sealed class Plugin : IDalamudPlugin
         try { mapBar?.Dispose(); }
         catch (Exception e) { Services.Log.Error(e, "Removing the map's server info bar entry failed"); }
         // Provenance's own movement lets go of the character and its hooks before the maps go.
+        Context.Mover.StoppedByPlayer -= StoppedByPlayer;
         try { Context.Mover.Dispose(); }
         catch (Exception e) { Services.Log.Error(e, "Stopping Provenance's movement failed"); }
         // The map builders stop between tiles; what they built is saved (a few seconds at most).

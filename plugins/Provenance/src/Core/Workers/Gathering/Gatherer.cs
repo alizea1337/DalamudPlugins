@@ -565,7 +565,13 @@ internal sealed unsafe class Gatherer
             Land(me, live);
             return;
         }
-        if (Vnav.Busy && DateTime.UtcNow < walkUntil) return;
+        if (Vnav.Moving(walkUntil)) return;
+        // Provenance's own navigation couldn't make the last walk: said once, and opened from here (no new walk).
+        if (approachWalks > 0 && approachWalks < ApproachWalks && Vnav.Failure is { Retryable: false } navWhy)
+        {
+            log($"Walking up to the node: {navWhy.Text}", false);
+            approachWalks = ApproachWalks;
+        }
         Vnav.Stop();
         if (approachWalks >= ApproachWalks)
         {
@@ -577,7 +583,7 @@ internal sealed unsafe class Gatherer
         Status = "Walking up to the node";
         // The walkable ground nearest the node: a node set in a wall opens from its foot.
         var goal = Vnav.NearestPoint(live.Position, 3f, 4f) ?? live.Position;
-        if (!Vnav.MoveCloseTo(goal, false, 0.8f)) Vnav.MoveTo(goal, false);
+        if (!Vnav.MoveCloseTo(goal, false, 0.8f, mayMount: false)) Vnav.MoveTo(goal, false, mayMount: false);
         walkUntil = DateTime.UtcNow.AddSeconds(10);
         Wait(0.5);
     }
@@ -589,7 +595,7 @@ internal sealed unsafe class Gatherer
     /// </summary>
     private void Land(IGameObject me, IGameObject live)
     {
-        if (Vnav.Busy && DateTime.UtcNow < walkUntil) { Status = "Flying down to the ground"; return; }
+        if (Vnav.Moving(walkUntil)) { Status = "Flying down to the ground"; return; }
         var inFlight = Services.Condition[ConditionFlag.InFlight];
         // High above the node (came in over a cliff edge): fly down beside it first, or the landing
         // ends up on top of the cliff.

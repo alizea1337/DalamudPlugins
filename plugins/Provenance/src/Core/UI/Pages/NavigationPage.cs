@@ -59,6 +59,8 @@ internal sealed class NavigationPage : Page
         {
             nav.UseOwn = on;
             Config.Save();
+            // The navigator left behind stops here, from the switch itself (never from reading which one is in use).
+            Game.Vnav.Switched(on);
         }
         using (var shown = Ui.Reveal(nav.UseOwn, Ui.Last))
         {
