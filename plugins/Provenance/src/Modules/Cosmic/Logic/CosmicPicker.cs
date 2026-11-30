@@ -206,7 +206,7 @@ public static class CosmicPicker
     public static double CreditsWithStreak(CosmicMission mission, Tier tier, MissionRecord? record, int streak, double bestA)
     {
         var credits = Credits(mission, tier, record);
-        if (streak < 0) return credits;
+        if (streak < 0 || mission.Mastery) return credits;
         var next = StreakBonus(streak % 6 + 1);
         if (tier == Tier.Gold && KeepsStreak(mission.Rank)) return credits * (1 + next);
         return streak > 0 ? Math.Max(0, credits - bestA * next) : credits;
@@ -260,11 +260,11 @@ public static class CosmicPicker
 
     /// <summary>Cosmocredits a run at <paramref name="tier"/> pays: what runs at that tier paid, else the base times the tier's multiplier.</summary>
     public static double Credits(CosmicMission mission, Tier tier, MissionRecord? record)
-        => record?.CreditsAt(tier) ?? mission.Reward.Cosmocredits * Multiplier(tier);
+        => record?.CreditsAt(mission.Mastery ? Tier.None : tier) ?? mission.Reward.Cosmocredits * (mission.Mastery ? 1 : Multiplier(tier));
 
     /// <summary>Class score a run at <paramref name="tier"/> earns: what runs at that tier earned, else the measured base times the multiplier.</summary>
     public static double Score(CosmicMission mission, Tier tier, MissionRecord? record)
-        => record?.ScoreAt(tier) ?? mission.Reward.Score * Multiplier(tier);
+        => record?.ScoreAt(mission.Mastery ? Tier.None : tier) ?? mission.Reward.Score * (mission.Mastery ? 1 : Multiplier(tier));
 
     /// <summary>
     /// Ranks missions for a class by what the run is after per hour (Cosmocredits unless <paramref name="value"/> says
@@ -293,14 +293,14 @@ public static class CosmicPicker
         }
         var gold = judged.Where(c => c.Judgement.Tier == Tier.Gold).ToList();
         var pool = anyTier ? judged.Where(c => c.Judgement.Tier >= Tier.Bronze && c.Value > 0).ToList()
-            : gold.Count > 0 ? gold : judged.Where(c => c.Judgement.Tier == Tier.Silver).ToList();
+            : judged.Where(c => c.Mission.Mastery || (gold.Count > 0 ? c.Judgement.Tier == Tier.Gold : c.Judgement.Tier == Tier.Silver)).ToList();
         foreach (var c in judged.Except(pool))
             skipped.Add(new SkippedMission(c.Mission, anyTier ? "Brings nothing the goal still needs at the tier it reaches: " + c.Judgement.Reason
                 : c.Judgement.Tier == Tier.Silver
                 ? "Only silver with this gear: " + c.Judgement.Reason
                 : "Only bronze with this gear: " + c.Judgement.Reason));
         return new MissionRanking(pool.OrderByDescending(c => c.ValuePerHour).ThenByDescending(c => c.Value).ThenByDescending(c => c.CreditsPerHour).ToList(), skipped,
-            gold.Count == 0 && pool.Count > 0);
+            pool.Count > 0 && pool.All(c => !c.Mission.Mastery && c.Judgement.Tier == Tier.Silver));
     }
 
     /// <summary>
@@ -317,6 +317,10 @@ public static class CosmicPicker
         DateTime? now = null)
     {
         var goal = mission.Goal;
+        if (mission.WorkProblem is { } problem) return new Judgement(Tier.None, Basis.Estimated, problem, 0);
+        if (mission.Mastery)
+            return new Judgement(Tier.Bronze, Basis.Estimated, "Base rewards after the first mastery score target",
+                record is { Total: > 0 } ? record.AverageSeconds : mission.TimeLimitAt(uint.MaxValue));
         if (!goal.Supported() && !goal.FisherSupported()) return new Judgement(Tier.None, Basis.Estimated, goal.SkipReason() ?? "Not a gathering mission", 0);
         var seconds = GatherSeconds(mission, record);
         var retry = false;

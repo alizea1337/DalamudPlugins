@@ -4,6 +4,7 @@ using System.Linq;
 using Provenance.Core;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Crafting;
+using Provenance.Core.Logic.Run;
 using Provenance.Modules.Cosmic.Game;
 using Provenance.Modules.Cosmic.Logic;
 
@@ -75,6 +76,39 @@ internal sealed class CosmicPlanner
 
     public CosmicPlanner(CoreContext core) => this.core = core;
 
+    private static readonly uint[] Currencies = Planets.All.SelectMany(p => new[] { p.CreditItem(), p.Dronebit(), p.ExplorationToken() })
+        .Append(Planets.Cosmocredit).Where(id => id != 0).Distinct().ToArray();
+    private sealed record CharacterStats(int[] Levels, Dictionary<uint, int> Balances);
+    private CharacterStats? characterStats;
+    private ulong character;
+    public ulong CurrentCharacter => character;
+    private DateTime nextRead;
+
+    public void ObserveCharacter()
+    {
+        var who = Services.ClientState.IsLoggedIn && Services.PlayerState.IsLoaded ? Services.PlayerState.ContentId : 0;
+        if (who != character)
+        {
+            characterStats = null;
+            character = who;
+            frozenKey = null;
+            last = null;
+            nextRead = default;
+        }
+        var now = DateTime.UtcNow;
+        if (who == 0 || now < nextRead) return;
+        var levels = new int[19];
+        for (uint job = 8; job <= 18; job++) levels[job] = GameState.JobLevel(job);
+        characterStats = new(levels, Currencies.ToDictionary(id => id, GameState.CurrencyCount));
+        nextRead = now.AddSeconds(1);
+    }
+
+    public int LevelOf(uint job) => job is < 8 or > 18 ? 0 : Services.Framework.IsInFrameworkUpdateThread
+        ? GameState.JobLevel(job) : characterStats?.Levels[job] ?? 0;
+
+    public int Currency(uint item) => Services.Framework.IsInFrameworkUpdateThread
+        ? GameState.CurrencyCount(item) : characterStats?.Balances.GetValueOrDefault(item) ?? 0;
+
     /// <summary>
     /// Classes the run rests for a while, with why: their board offered nothing the goal needs a few times running, or
     /// nothing they reliably reach silver on. They get another look once another class has done a mission.
@@ -96,7 +130,7 @@ internal sealed class CosmicPlanner
     }
 
     /// <summary>The tool and class score goals: one class at a time, by weight and progress.</summary>
-    public static bool ByClass(CosmicGoal goal) => goal is CosmicGoal.Tools or CosmicGoal.ClassScore;
+    public static bool ByClass(CosmicGoal goal) => goal is CosmicGoal.Tools or CosmicGoal.ClassScore or CosmicGoal.ClassLevel;
 
     /// <summary>The planet the loop works on: the one picked, else the one you're on, else the newest unlocked.</summary>
     public static Planet? TargetPlanet(CosmicSettings s)
@@ -127,6 +161,7 @@ internal sealed class CosmicPlanner
         var s = core.Config.Cosmic;
         var catalog = core.Plans.Catalog;
         var planet = TargetPlanet(s);
+        if (s.Goal == CosmicGoal.ShoppingList && Game.Cosmic.CurrentPlanet is { } shoppingHere) planet = shoppingHere;
         var ranksKnown = Game.Cosmic.Loaded;
         if (catalog == null) return new CosmicPlan(planet, Array.Empty<CosmicClassPlan>(), 0, null, 0, "Reading the game data…", ranksKnown);
         if (planet == null)
@@ -189,6 +224,12 @@ internal sealed class CosmicPlanner
         var secondsLeft = settled ? 0 : Math.Max(0, Raphael.ThinkSeconds - (DateTime.UtcNow - planningSince).TotalSeconds);
         var best = classes.Where(c => c.Ranking.Best != null).Select(c => c.Ranking.Best!.ValuePerHour).DefaultIfEmpty(0).Max();
         var needed = CreditsNeeded(s, catalog.Cosmic());
+        var localCurrency = ShoppingNeedsLocalCurrency(catalog.Cosmic(), planet.Value);
+        if (localCurrency)
+        {
+            var currency = ShoppingCurrency(s, catalog.Cosmic(), planet.Value);
+            needed = Math.Max(0, CostIn(s, catalog.Cosmic(), currency) - Currency(currency));
+        }
         if (s.Goal == CosmicGoal.ClassScore && focus is { } scored && CosmicResearch.Score(scored) is >= 0 and var have)
             needed = (int)Math.Max(0, s.ScoreTarget - have);
         TimeSpan? toGoal = null;
@@ -199,7 +240,7 @@ internal sealed class CosmicPlanner
             if (toGoal is { } t && s.TimeLimitMinutes > 0 && t.TotalMinutes > s.TimeLimitMinutes) toGoal = TimeSpan.FromMinutes(s.TimeLimitMinutes);
         }
         // The food suggestion is worked out in Cosmocredits: not for the tool and score goals.
-        if (withHints && !ByClass(s.Goal)) foreach (var c in classes) WithHint(c, needed, s);
+        if (withHints && !ByClass(s.Goal) && !localCurrency) foreach (var c in classes) WithHint(c, needed, s);
         else hints.Clear();
         return new CosmicPlan(planet, classes.OrderByDescending(c => c.Ranking.Best?.ValuePerHour ?? -1).ToList(), best, toGoal, needed, null, ranksKnown,
             settled, secondsLeft, order, focus);
@@ -210,11 +251,12 @@ internal sealed class CosmicPlanner
     {
         var profile = core.Plans.Profile;
         var jobs = string.Join(";", s.Classes.OrderBy(c => c).Select(c => profile?.Job(c) is { } j ? $"{c}:{j.Level}:{string.Join(",", j.Stats)}" : c.ToString()));
-        var goal = "";
+        var goal = s.Goal == CosmicGoal.ShoppingList && core.Plans.Catalog is { } catalog
+            ? $"shopping:{ShoppingCurrency(s, catalog.Cosmic(), planet)}" : "";
         if (focus is { } f)
         {
             var research = s.Goal == CosmicGoal.Tools && CosmicResearch.Tool(f) is { } t ? $"{t.Held}:{string.Join(",", t.Current)}:{s.ToolTarget}" : "";
-            goal = $"{s.Goal}:{f}:{research}";
+            goal = $"{s.Goal}:{f}:{research}:{s.LevelTarget}:{LevelOf(f)}";
         }
         return $"{planet}|{jobs}|{InUse(core)}|{s.Extras}|{s.NoExMissions}|{Game.Cosmic.Loaded}|{s.Records.Values.Sum(r => r.Total + r.GoldMisses)}|{goal}|{Game.Cosmic.GoldStreak}|{s.BoonSeen.Values.Sum()}|{s.GatherAttempts.Values.Sum()}";
     }
@@ -226,6 +268,18 @@ internal sealed class CosmicPlanner
     /// </summary>
     public Func<CosmicMission, Tier, MissionRecord?, double>? Worth(CosmicSettings s, CosmicData data, uint classJob, IReadOnlyCollection<CosmicMission>? among = null)
     {
+        if (s.Goal == CosmicGoal.ClassLevel)
+        {
+            var level = LevelOf(classJob);
+            return (m, tier, _) => CosmicGoals.ExperienceWeight(m.Reward.ExperienceModifiers, level, tier);
+        }
+        if (s.Goal == CosmicGoal.ShoppingList && (Game.Cosmic.CurrentPlanet ?? TargetPlanet(s)) is { } planet)
+        {
+            var currency = ShoppingCurrency(s, data, planet);
+            if (currency != 0 && currency == planet.ExplorationToken()) return (m, tier, _) => CosmicGoals.TokenYield(m.Reward, currency, tier);
+            if (currency != 0 && currency == planet.Dronebit())
+                return (m, tier, _) => tier == Tier.Gold && CosmicPicker.KeepsStreak(m.Rank) ? Math.Max(1, m.Reward.Dronebits) : 0;
+        }
         if (!ByClass(s.Goal))
         {
             var streak = Game.Cosmic.GoldStreak;
@@ -272,6 +326,11 @@ internal sealed class CosmicPlanner
                     if (complete && tool.Held >= tool.Unlocked) blocked = "has the research for its next tool, which a later planet opens";
                     else if (complete && !s.UpgradeTools) blocked = "has the research for its next tool: upgrade it at Researchingway";
                 }
+            }
+            else if (s.Goal == CosmicGoal.ClassLevel)
+            {
+                var entry = CosmicGoals.Level(c, s.Weight(c), LevelOf(c), s.LevelTarget);
+                (progress, done, blocked) = (entry.Progress, entry.Done, entry.Blocked);
             }
             else
             {
@@ -326,9 +385,9 @@ internal sealed class CosmicPlanner
     }
 
     /// <summary>Cosmocredits still to earn for the goal (0 when it has no amount, or it's reached).</summary>
-    public static int CreditsNeeded(CosmicSettings s, CosmicData data)
+    private int CreditsNeeded(CosmicSettings s, CosmicData data)
     {
-        var have = Game.Cosmic.Credits;
+        var have = Currency(Planets.Cosmocredit);
         return s.Goal switch
         {
             CosmicGoal.Cosmocredits => Math.Max(0, Math.Min(s.CreditsTarget, Planets.CosmocreditCap) - have),
@@ -339,11 +398,22 @@ internal sealed class CosmicPlanner
 
     /// <summary>What the shopping list costs in Cosmocredits: each item as many times as it's on the list (Drone Modules cost dronebits).</summary>
     public static int ShoppingCost(CosmicSettings s, CosmicData data)
-        => s.Shopping.Sum(w => data.Shop.FirstOrDefault(x => x.ItemId == w.ItemId) is { Dronebits: false } item ? w.Count * item.Cost : 0);
+        => CostIn(s, data, Planets.Cosmocredit);
 
     /// <summary>What the shopping list costs in a planet's dronebits.</summary>
     public static int DronebitCost(CosmicSettings s, CosmicData data, Planet planet)
-        => s.Shopping.Sum(w => data.Shop.FirstOrDefault(x => x.ItemId == w.ItemId) is { Dronebits: true } item && item.Planet == planet ? w.Count * item.Cost : 0);
+        => CostIn(s, data, planet.Dronebit());
+
+    public static int CostIn(CosmicSettings s, CosmicData data, uint currency)
+        => (int)Math.Min(int.MaxValue, s.Shopping.Sum(w => data.Shop.FirstOrDefault(x => x.ItemId == w.ItemId && x.Currency == currency) is { } item
+            ? ExchangeBalance.CostFor(w.Count, item.Count, item.Cost) : 0));
+
+    public uint ShoppingCurrency(CosmicSettings s, CosmicData data, Planet planet)
+    {
+        foreach (var currency in new[] { planet.ExplorationToken(), planet.Dronebit() })
+            if (currency != 0 && CostIn(s, data, currency) > Currency(currency)) return currency;
+        return Planets.Cosmocredit;
+    }
 
     private CosmicClassPlan PlanClass(CosmicData data, Planet planet, uint classJob, bool ranksKnown,
         Func<CosmicMission, Tier, MissionRecord?, double>? worth = null)
@@ -354,10 +424,11 @@ internal sealed class CosmicPlanner
         if (GameState.BestGearset(classJob) < 0) return new CosmicClassPlan(classJob, 0, empty, $"No gearset saved for {name}. Save one, then check your character on the Character page.", null);
         if (job is not { Level: > 0 } || job.Stats.Length < 3 || job.Stats[0] <= 0)
             return new CosmicClassPlan(classJob, 0, empty, $"{name}'s stats aren't known yet. Check your character on the Character page.", null);
-        if (job.Level < MissionRank.D.Level()) return new CosmicClassPlan(classJob, job.Level, empty, $"{name} is level {job.Level}; stellar missions start at level 10.", null);
+        var level = core.Config.Cosmic.Goal == CosmicGoal.ClassLevel ? Math.Max(job.Level, LevelOf(classJob)) : job.Level;
+        if (level < MissionRank.D.Level()) return new CosmicClassPlan(classJob, level, empty, $"{name} is level {level}; stellar missions start at level 10.", null);
 
-        var candidates = Candidates(data, planet, classJob, job.Level, ranksKnown, out var closed);
-        var byClass = worth != null;
+        var candidates = Candidates(data, planet, classJob, level, ranksKnown, out var closed);
+        var byClass = worth != null || ShoppingNeedsLocalCurrency(data, planet);
         // The Cosmocredits goals: credits with the gold count in mind.
         worth ??= Worth(core.Config.Cosmic, data, classJob, candidates);
         // For the tool and score goals: the missions that bring the most first, and only those that bring anything.
@@ -367,7 +438,7 @@ internal sealed class CosmicPlanner
         var limit = judgeLimit.GetValueOrDefault(classJob, JudgeFirst);
         var judged = candidates.Take(limit).ToList();
         var consumables = InUse(core);
-        var ranking = CosmicPicker.Rank(judged, m => Judge(m, job.Level, job.Stats, job.Manipulation, consumables), Record, worth, anyTier: byClass);
+        var ranking = CosmicPicker.Rank(judged, m => Judge(m, level, job.Stats, job.Manipulation, consumables), Record, worth, anyTier: byClass);
         var solving = ranking.Skipped.Any(x => x.Reason == StillWorking);
         // Nothing worth taking among the best-paying ones, and every one of them settled: look further down (to a point).
         var widened = false;
@@ -378,7 +449,7 @@ internal sealed class CosmicPlanner
         }
         var skipped = ranking.Skipped.Concat(closed).ToList();
         var stillWorking = ranking.Skipped.Count(x => x.Reason == StillWorking);
-        return new CosmicClassPlan(classJob, job.Level, ranking with { Skipped = skipped },
+        return new CosmicClassPlan(classJob, level, ranking with { Skipped = skipped },
             ranking.Best == null && candidates.Count == 0 ? $"{name} has no crafting missions open on {planet.Name()}." : null, null, solving || widened,
             judged.Count - stillWorking, judged.Count);
     }
@@ -411,15 +482,16 @@ internal sealed class CosmicPlanner
             return new CosmicClassPlan(classJob, 0, empty, $"{name}'s level isn't known yet. Check your character on the Character page.", null);
         if (job is not { Level: > 0 } || !fisher && (job.Stats.Length < 3 || job.Stats[2] <= 0))
             return new CosmicClassPlan(classJob, 0, empty, $"{name}'s stats aren't known yet. Check your character on the Character page.", null);
-        if (job.Level < MissionRank.D.Level()) return new CosmicClassPlan(classJob, job.Level, empty, $"{name} is level {job.Level}; stellar missions start at level 10.", null);
+        var level = core.Config.Cosmic.Goal == CosmicGoal.ClassLevel ? Math.Max(job.Level, LevelOf(classJob)) : job.Level;
+        if (level < MissionRank.D.Level()) return new CosmicClassPlan(classJob, level, empty, $"{name} is level {level}; stellar missions start at level 10.", null);
 
-        var candidates = Candidates(data, planet, classJob, job.Level, ranksKnown, out var closed);
-        var byClass = worth != null;
+        var candidates = Candidates(data, planet, classJob, level, ranksKnown, out var closed);
+        var byClass = worth != null || ShoppingNeedsLocalCurrency(data, planet);
         worth ??= Worth(core.Config.Cosmic, data, classJob, candidates);
         if (byClass && worth is { } brings)
             candidates = candidates.Where(m => brings(m, Tier.Gold, Record(m.Id)) > 0).ToList();
         string? twoClassWhy = null;
-        var twoClass = byClass && !fisher ? new List<CosmicMission>() : TwoClassCandidates(data, planet, classJob, job.Level, ranksKnown, closed, out twoClassWhy);
+        var twoClass = byClass && !fisher ? new List<CosmicMission>() : TwoClassCandidates(data, planet, classJob, level, ranksKnown, closed, out twoClassWhy);
         // A fisher's two-class missions it can't take say why (as they did before Fisher had missions of its own).
         if (!fisher) twoClassWhy = null;
         if (twoClassWhy != null)
@@ -432,7 +504,7 @@ internal sealed class CosmicPlanner
             .Select(m => new SkippedMission(m, m.Goal.SkipReason()!));
         var stillWorking = ranking.Skipped.Count(x => x.Reason == StillWorking);
         var total = candidates.Count + twoClass.Count;
-        return new CosmicClassPlan(classJob, job.Level, ranking with { Skipped = ranking.Skipped.Concat(closed).Concat(unsupported).ToList() },
+        return new CosmicClassPlan(classJob, level, ranking with { Skipped = ranking.Skipped.Concat(closed).Concat(unsupported).ToList() },
             ranking.Best == null && total == 0 ? twoClassWhy ?? $"{name} has no missions it can take on {planet.Name()}." : null, null, stillWorking > 0, total - stillWorking, total);
     }
 
@@ -448,6 +520,9 @@ internal sealed class CosmicPlanner
     }
 
     private readonly Dictionary<uint, string?> fisherSkips = new();
+
+    public bool ShoppingNeedsLocalCurrency(CosmicData data, Planet planet) =>
+        core.Config.Cosmic.Goal == CosmicGoal.ShoppingList && ShoppingCurrency(core.Config.Cosmic, data, planet) != Planets.Cosmocredit;
 
     /// <summary>
     /// Why the loop can't fish a fisher's mission (its fish not in the fish data, no bait known, its hole unknown, no place

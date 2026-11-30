@@ -26,7 +26,7 @@ internal sealed class CosmicCompact : ICompactView
     }
 
     public CompactClaim Claim => new(module.Loop.Active, Holds: false, LastLoop: null,
-        SetUp: core.Config.Order.IsEmpty && core.Config.Cosmic.Classes.Any(c => c is >= 8 and <= 15));
+        SetUp: core.Config.Order.IsEmpty && core.Config.Cosmic.Classes.Any(c => c is >= 8 and <= 18));
 
     public CompactState State
     {
@@ -34,9 +34,16 @@ internal sealed class CosmicCompact : ICompactView
         {
             var loop = module.Loop;
             var s = core.Config.Cosmic;
-            var credits = Game.Cosmic.Credits;
+            var credits = module.Planner.Currency(Logic.Planets.Cosmocredit);
             float? fraction = s.Goal == CosmicGoal.Cosmocredits && s.CreditsTarget > 0 ? Math.Clamp((float)credits / s.CreditsTarget, 0f, 1f) : null;
             var goal = s.Goal == CosmicGoal.Cosmocredits ? $"{credits:N0} of {s.CreditsTarget:N0} Cosmocredits" : $"{credits:N0} Cosmocredits";
+            if (s.Goal == CosmicGoal.ClassLevel)
+            {
+                var jobs = s.Classes.Where(c => c is >= 8 and <= 18).Distinct().ToList();
+                var complete = jobs.Count(c => module.Planner.LevelOf(c) >= s.LevelTarget);
+                goal = $"{complete} of {jobs.Count} classes at level {s.LevelTarget}";
+                fraction = jobs.Count == 0 ? null : (float)complete / jobs.Count;
+            }
             if (!loop.Active)
                 return new(Palette.TextFaint, "Cosmic Exploration", "not running", fraction, goal);
             var detail = loop.Paused ? "paused" : loop.Pausing ? "pausing after this craft" : loop.Mission is { } m ? m.Label : loop.Status;

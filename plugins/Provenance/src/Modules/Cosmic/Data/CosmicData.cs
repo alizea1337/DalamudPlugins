@@ -17,7 +17,8 @@ namespace Provenance.Modules.Cosmic.Data;
 internal sealed record CosmicShopItem(uint ShopId, int Index, uint ItemId, string Name, int Count, int Cost, uint Icon,
     uint MateriaParam = 0, int MateriaGrade = -1, uint Currency = Planets.Cosmocredit, Planet? Planet = null)
 {
-    public bool Dronebits => Currency != Planets.Cosmocredit;
+    public bool Dronebits => Planet?.Dronebit() == Currency;
+    public bool Tokens => Planet?.ExplorationToken() == Currency;
 }
 
 /// <summary>An NPC on a planet the loop walks to.</summary>
@@ -31,6 +32,7 @@ internal sealed record CosmicNpc(uint Id, uint Territory, Vector3 Position, Vect
 /// </summary>
 internal sealed class CosmicData
 {
+    public IReadOnlySet<uint> ReducibleItems { get; private set; } = new HashSet<uint>();
     /// <summary>What every crafting mission hands out to craft from.</summary>
     public const uint CosmicContainer = 48233;
 
@@ -48,6 +50,8 @@ internal sealed class CosmicData
 
     /// <summary>Drone Modules for dronebits, per planet (Kaede opens them through her talk).</summary>
     public static readonly (uint Shop, Planet Planet)[] DroneShops = { (1771006, Planet.Oizys), (1771038, Planet.Auxesia) };
+    private static readonly (uint Shop, Planet Planet)[] TokenShops =
+        { (1770974, Planet.Phaenna), (1771007, Planet.Oizys), (1771037, Planet.Auxesia) };
 
     /// <summary>Kaede, who trades dronebits for Drone Modules (Oizys and Auxesia).</summary>
     public static CosmicNpc? DroneTrader(Planet p) => p switch
@@ -133,6 +137,8 @@ internal sealed class CosmicData
         try
         {
             d.IndexMissions(LoadScores());
+            d.ReducibleItems = Services.Data.GetExcelSheet<WKSItemInfo>().Where(r => r.Item.ValueNullable is
+                { IsCollectable: true, AetherialReduce: > 0 }).Select(r => r.Item.RowId).ToHashSet();
             d.CheckRoutes();
             d.IndexShop();
             d.IndexTools();
@@ -241,6 +247,7 @@ internal sealed class CosmicData
                 ? new MissionReward(rw.CosmoCredits, rw.PlanetCredits, rw.BaseDronebits, rw.Item.RowId, rw.Item.RowId != 0 ? rw.ItemCount : 0)
                 {
                     Research = Research(rw),
+                    ExperienceModifiers = rw.ExpModifier.Select(n => (int)n).ToArray(),
                 }
                 : new MissionReward(0, 0, 0);
             reward = reward with { Score = scores.GetValueOrDefault(row.RowId) };
@@ -264,7 +271,7 @@ internal sealed class CosmicData
     public const uint CollectorsStellarStandard = 41307;
     public const uint GreaterReach = 42060;
 
-    /// <summary>Stellar Hookset and Multihook, the fishers' mission actions (Tool Mastery's own hookset, 42068, isn't used).</summary>
+    /// <summary>The Stellar Hookset on ordinary fisher missions and the charged Multihook.</summary>
     public const uint StellarHookset = 41278;
     public const uint Multihook = 42059;
 
@@ -289,6 +296,7 @@ internal sealed class CosmicData
             CollectorsStellarStandard => StellarAction.CollectorsStandard,
             GreaterReach => StellarAction.GreaterReach,
             StellarHookset => StellarAction.StellarHookset,
+            Core.Logic.Fishing.FishingIds.MasteryHookset => StellarAction.MasteryHookset,
             Multihook => StellarAction.Multihook,
             _ => StellarAction.None,
         };
@@ -306,6 +314,7 @@ internal sealed class CosmicData
         var hole = holes.TryGetValue(t.RowId, out var h) ? h : (Spot: 0u, Fish: (IReadOnlyList<uint>)Array.Empty<uint>());
         return new MissionObjective(text, GatherGoals.FromText(text), t.MissionType, (int)t.Unknown2, t.MapMarker.RowId, marker, targets, scored, action, charges)
         {
+            BonusSeconds = t.Unknown19 != 0 ? Services.Data.GetExcelSheet<WKSMissionToDoRecover>().GetRowOrDefault(t.Unknown19)?.Unknown0 ?? 0 : 0,
             FishVariety = t.Unknown9,
             FishCount = t.Unknown17,
             FishingSpot = hole.Spot,
@@ -439,22 +448,21 @@ internal sealed class CosmicData
         var materia = MateriaItems.ByItem;
         var stock = new List<CosmicShopItem>();
         var shops = CosmocreditShops.Select(id => (Shop: id, Currency: Planets.Cosmocredit, Planet: (Planet?)null))
-            .Concat(DroneShops.Select(d => (d.Shop, d.Planet.Dronebit(), (Planet?)d.Planet)));
+            .Concat(DroneShops.Select(d => (d.Shop, d.Planet.Dronebit(), (Planet?)d.Planet)))
+            .Concat(TokenShops.Select(t => (t.Shop, t.Planet.ExplorationToken(), (Planet?)t.Planet)));
         foreach (var (shopId, currency, planet) in shops)
         {
             if (Services.Data.GetExcelSheet<SpecialShop>().GetRowOrDefault(shopId) is not { } shop) continue;
             var index = 0;
             foreach (var entry in shop.Item)
             {
-                // A default struct from Lumina throws on its fields, so no FirstOrDefault here.
-                uint received = 0, count = 0, price = 0;
-                foreach (var r in entry.ReceiveItems)
-                    if (r.Item.RowId != 0) { received = r.Item.RowId; count = r.ReceiveCount; break; }
-                foreach (var c in entry.ItemCosts)
-                    if (c.ItemCost.RowId == currency) { price = c.CurrencyCost; break; }
-                if (received == 0) continue;
+                var goods = entry.ReceiveItems.Where(r => r.Item.RowId != 0 && r.ReceiveCount > 0).ToArray();
+                if (goods.Length == 0) continue;
                 var at = index++;
-                if (price == 0 || items.GetRowOrDefault(received) is not { } item) continue;
+                var costs = entry.ItemCosts.Where(c => c.ItemCost.RowId != 0 && c.CurrencyCost > 0).ToArray();
+                if (goods.Length != 1 || costs.Length != 1 || costs[0].ItemCost.RowId != currency ||
+                    items.GetRowOrDefault(goods[0].Item.RowId) is not { } item) continue;
+                var (count, price) = (goods[0].ReceiveCount, costs[0].CurrencyCost);
                 var (param, grade) = materia.GetValueOrDefault(item.RowId, (0u, -1));
                 stock.Add(new CosmicShopItem(shopId, at, item.RowId, item.Name.ExtractText(), Math.Max(1, (int)count), (int)price, item.Icon, param, grade, currency, planet));
             }
@@ -462,7 +470,7 @@ internal sealed class CosmicData
         Shop = stock;
         // Crafting (70 craftsmanship, 71 control, 11 CP) and gathering (72 gathering, 73 perception, 10 GP) materia, the top grade of each.
         var stats = new uint[] { 70, 71, 11, 72, 73, 10 };
-        TopMateria = stats.Select(p => stock.Where(s => s.MateriaParam == p && !s.Dronebits).MaxBy(s => s.MateriaGrade)).OfType<CosmicShopItem>().ToList();
+        TopMateria = stats.Select(p => stock.Where(s => s.MateriaParam == p && s.Currency == Planets.Cosmocredit).MaxBy(s => s.MateriaGrade)).OfType<CosmicShopItem>().ToList();
     }
 }
 

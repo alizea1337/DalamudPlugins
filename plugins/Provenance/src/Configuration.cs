@@ -79,6 +79,9 @@ public sealed class Configuration : IPluginConfiguration
         c.Cosmic ??= new();
         c.Cosmic.Classes ??= new();
         c.Cosmic.Shopping ??= new();
+        c.Cosmic.Shopping.RemoveAll(w => w == null || w.ItemId == 0 || w.Count <= 0);
+        foreach (var wish in c.Cosmic.Shopping) wish.Count = Math.Min(999, wish.Count);
+        c.Cosmic.LevelTarget = Math.Clamp(c.Cosmic.LevelTarget, Modules.Cosmic.Logic.CosmicGoals.FirstLevel, Modules.Cosmic.Logic.CosmicGoals.LastLevel);
         c.Cosmic.Records ??= new();
         // Before 0.19.5 a mission stopped after the crafts its objective names, so what it learned undersold it.
         if (c.Cosmic.RecordsVersion < 2)
@@ -91,6 +94,8 @@ public sealed class Configuration : IPluginConfiguration
         c.Ocean ??= new();
         c.Diadem ??= new();
         c.Diadem.Shopping ??= [];
+        c.Diadem.Shopping.RemoveAll(w => w == null || w.ItemId == 0 || w.Count <= 0);
+        foreach (var wish in c.Diadem.Shopping) wish.Count = Math.Min(999, wish.Count);
         c.Diadem.GatherCount = Math.Clamp(c.Diadem.GatherCount, 1, 9999);
         c.Tribes.LeftOut ??= new();
         c.GrandCompany ??= new();

@@ -7,11 +7,13 @@ using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.ClientState.Objects.Types;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using Provenance.Core;
+using Provenance.Core.Data;
 using Provenance.Core.Game;
 using Provenance.Core.Game.Fishing;
 using Provenance.Core.Logic.Fishing;
 using Provenance.Core.Logic.Gathering;
 using Provenance.Core.Workers.Gathering;
+using Provenance.Modules.Cosmic.Data;
 using Provenance.Modules.Cosmic.Logic;
 using GameObjectStruct = FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject;
 
@@ -25,7 +27,7 @@ namespace Provenance.Modules.Cosmic.Run;
 /// </summary>
 internal sealed unsafe class CosmicGatherer
 {
-    private enum Step { Idle, ToArea, Prospect, FindNode, ToNode, Open, Gathering, ToStand, Land, Fishing, Settle, Done, Failed }
+    private enum Step { Idle, Start, ToArea, Prospect, FindNode, ToNode, Open, Gathering, ToStand, Land, Fishing, Settle, Done, Failed }
 
     private readonly CoreContext core;
     private readonly Action<string, bool> log;
@@ -36,12 +38,17 @@ internal sealed unsafe class CosmicGatherer
     private uint item;
     private int wanted;
     private CosmicMission mission = null!;
-    private IGameObject? node;
+    private ulong nodeId;
+    private uint nodeBase;
+    private IGameObject? Node => nodeId != 0 && Services.Objects.SearchById(nodeId) is { ObjectKind: ObjectKind.GatheringPoint } found &&
+        found.BaseId == nodeBase ? found : null;
+    private FishingSpotInfo? fishingSpot;
     private readonly HashSet<ulong> visited = new();
     private int searches;
     private int stand;
     /// <summary>The plugin's rod-fishing session runner.</summary>
     private readonly Angler rod;
+    private readonly FishingGearOwnership gear = new();
     /// <summary>The angler once this gatherer has fished with it (null before: nothing of this gatherer's to stop or reel in).</summary>
     private Angler? angler;
     /// <summary>At a point with no gathering window showing since then (null: a window is there).</summary>
@@ -63,6 +70,13 @@ internal sealed unsafe class CosmicGatherer
     public string Status { get; private set; } = "";
     public string? Failure { get; private set; }
     public bool Finished => step is Step.Done or Step.Failed;
+    public bool WindingDown => windingDown;
+    private bool OurRod => rod.Active && rod.BelongsTo(gear);
+    private bool InMission => mission != null && Game.Cosmic.ActiveMission == mission.Id && Game.Cosmic.CurrentPlanet == mission.Planet &&
+        GameState.CurrentJob == mission.ClassJob && Services.Objects.LocalPlayer is { IsDead: false } &&
+        !Services.Condition[ConditionFlag.BetweenAreas] && !Services.Condition[ConditionFlag.BetweenAreas51];
+    private bool AtFishery => InMission && mission.ClassJob == FishAccess.Fisher;
+    private void ObserveGear() => gear.Observe(DateTime.UtcNow, rod.RodOut, false, Services.Condition[ConditionFlag.Gathering]);
 
     /// <summary>Gathers (or fishes) until the Cosmopouch holds <paramref name="target"/> of <paramref name="itemId"/>.</summary>
     public void Begin(CosmicMission m, uint itemId, int target)
@@ -71,15 +85,22 @@ internal sealed unsafe class CosmicGatherer
         item = itemId;
         wanted = target;
         Failure = null;
-        windingDown = false;
+        step = Step.Start;
+    }
+
+    private void Start()
+    {
+        gear.Clear();
         visited.Clear();
+        nodeId = 0;
+        fishingSpot = null;
         noWindowSince = null;
         searches = 0;
         stand = 0;
         if (Have >= wanted) { step = Step.Done; return; }
-        if (m.ClassJob == 18) { StartFishing(); return; }
-        if (m.Marker is not { } marker) { Fail("The mission's map marker wasn't found."); return; }
-        travel.GoTo("the mission area", m.Planet.Territory(), new Vector2(marker.X, marker.Z), MathF.Max(15, marker.Radius * 0.5f), null);
+        if (mission.ClassJob == 18) { StartFishing(); return; }
+        if (mission.Marker is not { } marker) { Fail("The mission's map marker wasn't found."); return; }
+        travel.GoTo("the mission area", mission.Planet.Territory(), new Vector2(marker.X, marker.Z), MathF.Max(15, marker.Radius * 0.5f), null);
         step = Step.ToArea;
         Status = "Going to the mission area";
     }
@@ -88,33 +109,56 @@ internal sealed unsafe class CosmicGatherer
     {
         travel.Cancel();
         // Only a session of this gatherer's own (the angler is shared with the fisher's own missions, which wind theirs down themselves).
-        if (angler is { Active: true } && step is Step.Fishing or Step.Settle)
+        if (AtFishery) ObserveGear();
+        if (AtFishery && !gear.Foreign && (OurRod || gear.MayRelease(FishingGear.Rod)))
         {
-            angler.RequestStop();
+            if (OurRod) rod.RequestStop();
+            if (!windingDown) windDownUntil = DateTime.UtcNow.AddSeconds(30);
             windingDown = true;
-            windDownUntil = DateTime.UtcNow.AddSeconds(30);
         }
+        else Release();
         if (!Finished) step = Step.Idle;
     }
 
     /// <summary>After a stop mid-fishing: keeps the angler going until the line is in, then stows the rod.</summary>
     public void WindDown()
     {
-        if (!windingDown || angler == null) return;
-        if (angler.Active && DateTime.UtcNow < windDownUntil) { angler.Tick(); return; }
-        if (angler.Active) angler.Stop();
-        if (Services.Condition[ConditionFlag.Fishing]) RodGame.Use(FishingIds.Quit);
+        if (!windingDown) return;
+        if (!AtFishery) { Release(); return; }
+        ObserveGear();
+        if (gear.Foreign || rod.Active && !OurRod) { Release(); return; }
+        if (OurRod && DateTime.UtcNow < windDownUntil) { rod.Tick(); return; }
+        if (OurRod) rod.Stop(now: true);
+        if (gear.MayRelease(FishingGear.Rod) && rod.RodOut && DateTime.UtcNow < windDownUntil.AddSeconds(5))
+        {
+            if (!Scene.Busy && DateTime.UtcNow >= waitUntil) { RodGame.Use(FishingIds.Quit); Wait(1); }
+            return;
+        }
+        Release();
+    }
+
+    public void Release()
+    {
+        if (OurRod) rod.Stop(now: true);
+        gear.Clear();
         windingDown = false;
     }
 
     /// <summary>What's gathered so far: in the bags or the Cosmopouch.</summary>
-    private int Have => GameState.BagCount(item);
+    private int Have => mission.Is(MissionKind.Critical) ? GameState.PouchCount(item) : GameState.BagCount(item);
 
     public void Tick()
     {
         if (Finished || step == Step.Idle || DateTime.UtcNow < waitUntil) return;
+        if (!InMission) { Fail("The current planet, class or active mission changed."); return; }
+        if (mission.ClassJob == 18)
+        {
+            ObserveGear();
+            if (gear.Foreign || rod.Active && !OurRod) { Fail("Another fishing session took control of the rod."); return; }
+        }
         switch (step)
         {
+            case Step.Start: Start(); return;
             case Step.ToArea:
             case Step.ToNode:
             case Step.ToStand:
@@ -152,7 +196,7 @@ internal sealed unsafe class CosmicGatherer
         if (Have >= wanted) { Done(); return; }
         var marker = mission.Marker!;
         var center = new Vector2(marker.X, marker.Z);
-        node = Services.Objects
+        var node = Services.Objects
             .Where(o => o.ObjectKind == ObjectKind.GatheringPoint && o.IsTargetable && !visited.Contains(o.GameObjectId)
                         && Vector2.Distance(new Vector2(o.Position.X, o.Position.Z), center) <= marker.Radius + 40)
             .OrderBy(o => Interact.Distance(o))
@@ -170,8 +214,9 @@ internal sealed unsafe class CosmicGatherer
             return;
         }
         searches = 0;
-        var target = node;
-        travel.GoTo("a gathering point", mission.Planet.Territory(), new Vector2(target.Position.X, target.Position.Z), 2.5f, () => target.Position);
+        nodeId = node.GameObjectId;
+        nodeBase = node.BaseId;
+        travel.GoTo("a gathering point", mission.Planet.Territory(), new Vector2(node.Position.X, node.Position.Z), 2.5f, () => Node?.Position);
         step = Step.ToNode;
         Status = "Going to a gathering point";
     }
@@ -179,6 +224,7 @@ internal sealed unsafe class CosmicGatherer
     private void Open()
     {
         if (GatheringWindow.Open() != null) { step = Step.Gathering; Wait(0.4); return; }
+        var node = Node;
         if (Services.Condition[ConditionFlag.Mounted])
         {
             ActionManager.Instance()->UseAction(ActionType.GeneralAction, 23);
@@ -198,10 +244,12 @@ internal sealed unsafe class CosmicGatherer
 
     private void Gathering()
     {
+        var node = Node;
         // A collectable window instead of the plain one (the item came up as a collectable): collect it as it is. Still
         // open with no attempts changing for 12 s: close it and move on.
         if (CollectableWindow.Open() is { } masterpiece)
         {
+            if (masterpiece.ItemId != item) { Fail("Another collectable is open."); return; }
             noWindowSince = null;
             if (masterpiece.Integrity != collectableAttempts) { collectableAttempts = masterpiece.Integrity; collectableSince = DateTime.UtcNow; }
             if ((DateTime.UtcNow - collectableSince).TotalSeconds > 12)
@@ -255,7 +303,7 @@ internal sealed unsafe class CosmicGatherer
             return;
         }
         Status = $"Gathering ({Have} of {wanted})";
-        window.Gather(slot.Index);
+        if (!Scene.Busy) window.Gather(slot.Index);
         Wait(1.2);
     }
 
@@ -265,7 +313,11 @@ internal sealed unsafe class CosmicGatherer
     {
         var gather = core.Plans.Catalog?.Gather;
         var fish = gather?.Fish(item);
-        var spot = fish?.Spots.Select(id => gather!.Spot(id)).FirstOrDefault(s => s is { Stands.Count: > 0 });
+        fishingSpot ??= fish?.Spots.Select(id => gather!.Spot(id)).FirstOrDefault(s => s != null && s.TerritoryId == mission.Planet.Territory() && s.Stands.Count > 0);
+        if (mission.Is(MissionKind.Critical) && fish != null && CosmicRoutes.Table.FishingAt(mission.MapMarker) is { Stands.Count: > 0 } area &&
+            area.Territory == mission.Planet.Territory() && fish.Spots.Select(id => gather!.Spot(id)).FirstOrDefault(s => s?.TerritoryId == area.Territory) is { } hole)
+            fishingSpot = hole with { Stands = area.Stands.Select(p => (p.Position.X, p.Position.Y, p.Position.Z, FisherStands.Facing(p))).ToArray() };
+        var spot = fishingSpot;
         if (fish == null || spot == null) { Fail("No recorded place to stand is known for this fish."); return; }
         var s = spot.Stands[stand % spot.Stands.Count];
         travel.GoTo("the fishing hole", spot.TerritoryId, new Vector2(s.X, s.Z), 1.2f, () => new Vector3(s.X, s.Y, s.Z));
@@ -283,10 +335,7 @@ internal sealed unsafe class CosmicGatherer
             Wait(1.2);
             return;
         }
-        var gather = core.Plans.Catalog!.Gather;
-        var fish = gather.Fish(item)!;
-        var spot = fish.Spots.Select(gather.Spot).First(s => s is { Stands.Count: > 0 })!;
-        var s = spot.Stands[stand % spot.Stands.Count];
+        var s = fishingSpot!.Stands[stand % fishingSpot.Stands.Count];
         if (Services.Objects.LocalPlayer is { } me) ((GameObjectStruct*)me.Address)->SetRotation(s.Facing);
         if (!Angler.CanCastHere())
         {
@@ -303,13 +352,13 @@ internal sealed unsafe class CosmicGatherer
     {
         var gather = core.Plans.Catalog!.Gather;
         var fish = gather.Fish(item)!;
-        var spot = fish.Spots.Select(gather.Spot).First(s => s is { Stands.Count: > 0 })!;
+        var spot = fishingSpot!;
         var s = spot.Stands[stand % spot.Stands.Count];
         if (Services.Objects.LocalPlayer is { } me) ((GameObjectStruct*)me.Address)->SetRotation(s.Facing);
         angler = rod;
         var bait = mission.Bait != 0 ? mission.Bait : fish.Bait;
         angler.Begin(new AnglerJob(fish, spot, gather.WeatherTable(spot.TerritoryId), bait, gather.Fish, () => wanted - Have,
-            core.Config.Fishing.UseBuffs, false) { SpotFish = gather.FishAt(spot.Id), FallbackBait = 0 });
+            core.Config.Fishing.UseBuffs, false) { SpotFish = gather.FishAt(spot.Id), FallbackBait = 0, Ownership = gear });
         Status = "Fishing";
     }
 
@@ -350,8 +399,10 @@ internal sealed unsafe class CosmicGatherer
     {
         var c = Services.Condition;
         if (GatheringWindow.Open() != null) Interact.Close("Gathering");
-        if (angler is { Active: true }) { angler.Tick(); Wait(0.2); return; }
-        if (c[ConditionFlag.Fishing] && DateTime.UtcNow < deadline) { RodGame.Use(FishingIds.Quit); Wait(1); return; }
+        if (OurRod && DateTime.UtcNow < deadline) { rod.Tick(); Wait(0.2); return; }
+        if (OurRod) rod.Stop(now: true);
+        if (gear.MayRelease(FishingGear.Rod) && c[ConditionFlag.Fishing] && DateTime.UtcNow < deadline && !Scene.Busy)
+        { RodGame.Use(FishingIds.Quit); Wait(1); return; }
         if ((c[ConditionFlag.Gathering] || c[ConditionFlag.ExecutingGatheringAction] || c[ConditionFlag.Fishing]) && DateTime.UtcNow < deadline) { Wait(0.3); return; }
         Status = "Gathered";
         step = Step.Done;
@@ -361,6 +412,7 @@ internal sealed unsafe class CosmicGatherer
     private void Fail(string why)
     {
         travel.Cancel();
+        Release();
         Failure = why;
         step = Step.Failed;
     }

@@ -18,6 +18,8 @@ public enum StellarVerdict : byte
 public sealed record StellarState
 {
     public GatherGoal Goal { get; init; }
+    public int MasteryStage { get; init; }
+    public bool TimedReduction { get; init; }
     /// <summary>The tier the mission has reached so far (the game's own).</summary>
     public Tier Rank { get; init; }
     /// <summary>Seconds the mission still has; null when that isn't known (no time limit read).</summary>
@@ -78,7 +80,9 @@ public static class StellarGathering
     /// </summary>
     public static (StellarVerdict Verdict, string Reason) Decide(StellarState s)
     {
-        if (s.Rank == Tier.Gold) return (StellarVerdict.Report, "gold reached");
+        var mastery = s.Goal is GatherGoal.ToolMastery or GatherGoal.FishToolMastery;
+        if (!mastery && s.Rank == Tier.Gold) return (StellarVerdict.Report, "gold reached");
+        if (s.TimedReduction && s.Rank >= Tier.Bronze) return (StellarVerdict.Report, "the reduced items are in");
         var fishing = s.Goal.IsFishing();
         if (s.Goal.ScoresTime() && s.Rank >= Tier.Bronze) return (StellarVerdict.Report, fishing ? "the fish are in" : "the items are in");
         string? end = null;
@@ -89,6 +93,8 @@ public static class StellarGathering
         else if (fishing && s.NothingLeft) end = "no fish left at the hole counts for it";
         else if (fishing && s.FishIn && !s.Goal.ScoresTime() && (s.Rank >= Tier.Bronze || s.MedalWaitOver)) end = "every fish it asks for is caught";
         if (end == null) return (StellarVerdict.KeepGathering, "");
+        if (mastery) return s.MasteryStage > 0 ? (StellarVerdict.Report, $"{end}, reporting the mastery score")
+            : (StellarVerdict.Abandon, $"{end}, the first mastery target was not reached");
         return s.Rank >= Tier.Bronze
             ? (StellarVerdict.Report, $"{end}, reporting {s.Rank.ToString().ToLowerInvariant()}")
             : (StellarVerdict.Abandon, $"{end}, below bronze");

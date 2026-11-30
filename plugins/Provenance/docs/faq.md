@@ -71,9 +71,15 @@ They aren't planned for now. They may come later if players ask for them.
 
 ### What about Ocean Fishing and the Diadem?
 
-Both are planned: Ocean Fishing as the whole voyage (queueing, spectral currents, presets per zone), and
-gathering in the Diadem, clouded and umbral nodes included. Until then, items only found there are listed
-under "Get these yourself", and their pages under Expeditions only say what they're for.
+Both have their own page under *Expeditions*. Ocean Fishing registers for one sailing, fishes all three stops,
+adapts to spectral currents and shows the results. It aims for points unless you enable voyage missions.
+Start from Logbook’s Fishing tab to favour missing species. Registration must leave time for the whole voyage.
+With the run limit off, a Fish Guide voyage looks up to a day ahead.
+
+The Diadem gathers a selected material, including weather-dependent materials and fish. Flotpassant inspects
+full batches. Add an item from Enie to the shopping list to earn and spend Skybuilders’ Scrips for it.
+In *Kupo of Fortune*, choose an eligible delivery to earn a voucher or use vouchers you already hold.
+Pick the left stamp for second to fourth prize, the right side for a chance at first or fifth, or *Choose in game* to keep the voucher.
 
 ### Can I queue several orders?
 
@@ -284,11 +290,24 @@ lends a use. Each step's condition is then re-planned on from the game's numbers
 durability, Pliant half the CP, Malleable adds half again to progress, Primed makes buffs last longer). Once a
 mission has reached gold this way, the plan counts it as gold from then on.
 
+### Can it join a red alert or mech operation?
+
+Turn on *Red alerts and critical missions* under *Extras*. Provenance finishes the current stellar mission,
+then joins an active alert on one of your selected classes and takes its supplies to the marked collection site.
+For *Mech ops*, ground support is the default. Turn on *Apply as a pilot* to spend a pilot's licence on a lottery
+application. The game decides who gets a seat. With no licence, the expedition joins ground support unless
+you also turn on *Buy a missing pilot's licence* for 1,000 planetary credits.
+
+### What does Artifact Search do?
+
+On Oizys and Auxesia the expedition follows a drone's marker, recovers the artifact and takes its record
+to Kaede for appraisal. It can buy a drone module for 200 of that planet's dronebits. Enable *Artifact Search*
+under *Extras* to include it in a run.
+
 ### Does it do gathering and fishing missions?
 
 Miner and Botanist take their own missions: limited gathering points, item counts, time attack, chains,
-Gatherer's Boon and collectables. Reduction and Tool Mastery missions come later; red alert missions are left
-out (they end in gold or nothing).
+Gatherer's Boon, collectables and Stellar Reduction. Tool Mastery on Auxesia opens after the final cosmic tool.
 
 Fisher takes its own missions too: a variety of fish, the fish asked for or so many fish as quickly as possible,
 a variety of fish with limited bait, the largest fish, collectables, size, and number and size. It fishes at the
@@ -297,8 +316,8 @@ be a fish that still counts (it goes by the tug and how long the bite took, so n
 in). On the size missions it uses Patience when *Use fishing buffs* is on and the right hookset is known for
 every fish that counts. It reports as soon as the mission is gold (a quick one as soon as its fish are in); when time is
 nearly up or the limited bait runs out it reports whatever medal it has, and abandons it only below bronze.
-Missions whose fish aren't in Provenance's fish data are left out, and so are Fisher's Tool Mastery and red
-alert missions. Miner, Botanist and Fisher also take part in two-class missions on Sinus Ardorum (an extra).
+Missions whose fish are missing from the fishing data show a reason on the Plan page.
+Miner, Botanist and Fisher also take part in two-class missions on Sinus Ardorum (an extra).
 
 ### How does it judge a gathering mission?
 
@@ -331,7 +350,7 @@ Botanist discovery counts once.
 Logbook works on entries available now before waiting for a known gathering or fishing window. If that
 window opens beyond your run time limit in Security, the expedition pauses and shows its local opening
 time. With no limit set, it waits until the window opens. Fish caught on an Ocean Fishing voyage count in
-the Fishing tab. Voyage fish carry the *Ocean Fishing* label so you can see which ones to catch at sea.
+the Fishing tab. *Start a Fish Guide voyage* chooses a route with missing, reachable species and hands the trip to Ocean Fishing.
 
 ## Custom Deliveries
 

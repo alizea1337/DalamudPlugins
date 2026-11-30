@@ -41,9 +41,10 @@ public static class FishingIds
     // Stellar missions' own actions, lent as duty actions (used through their duty action slot, not as fisher actions).
     /// <summary>Stellar Hookset: negates Inefficient Hooking and raises the fish's rating (60 s recast, no fixed count).</summary>
     public const uint StellarHookset = 41278;
+    public const uint MasteryHookset = 42068;
     /// <summary>Multihook: a chance to land the next catch twice (a few charges; it can't take a mooch).</summary>
     public const uint Multihook = 42059;
 
     /// <summary>An action lent by a stellar mission as a duty action (the runtime uses it through its slot).</summary>
-    public static bool IsDutyAction(uint action) => action is StellarHookset or Multihook;
+    public static bool IsDutyAction(uint action) => action is StellarHookset or MasteryHookset or Multihook;
 }

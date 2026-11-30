@@ -12,7 +12,7 @@ namespace Provenance.Modules.Cosmic;
 /// Cosmic Exploration as a module: it owns the plan, the mission loop and the page, and plugs them into the core.
 /// The module's own classes get the core object and this one, for their siblings.
 /// </summary>
-internal sealed class CosmicModule : IModule
+internal sealed class CosmicModule : IModule, IFrameObserver
 {
     private readonly CoreContext core;
     private CosmicPage? page;
@@ -40,10 +40,12 @@ internal sealed class CosmicModule : IModule
     /// <summary>
     /// Cosmic Exploration's game data, read along with the catalogue (asked of a catalogue as <c>catalog.Cosmic()</c>).
     /// </summary>
-    public static CatalogPart GameData => CatalogPart.Of(CosmicData.Build);
+    public static CatalogPart GameData => CatalogPart.FromCatalog(CosmicExchange.Read);
 
     public string Name => "Cosmic";
     public IActivity Activity => Loop;
+    public IFrameObserver Observer => this;
+    public void Observe() => Planner.ObserveCharacter();
     public IReportSection ReportSection { get; }
     public ICompactView CompactView { get; }
     public IPlanSection PlanSection { get; }

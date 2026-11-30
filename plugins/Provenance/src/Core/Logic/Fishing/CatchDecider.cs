@@ -192,7 +192,8 @@ public static class CatchDecider
     public static uint MissionHook(MissionCatch mission, HookRule rule, RodCast cast, RodSnapshot s)
     {
         if (rule.Role != CatchRole.Target) return 0;
-        if (mission.StellarHookset && s.Ready(FishingIds.StellarHookset)) return FishingIds.StellarHookset;
+        if (mission.StellarHookset && s.Ready(mission.HooksetAction)
+            && (mission.HooksetBite is not { } bite || s.Tug == bite.Tug && s.SinceCast >= bite.Earliest)) return mission.HooksetAction;
         if (mission.Multihook && !cast.Context.Mooch && s.Ready(FishingIds.Multihook)) return FishingIds.Multihook;
         return 0;
     }

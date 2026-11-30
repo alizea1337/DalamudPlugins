@@ -14,6 +14,7 @@ using Provenance.Core.Logic.Catalog;
 using Provenance.Core.Logic.Gathering;
 using Provenance.Core.Workers.Gathering;
 using Provenance.Modules.Cosmic.Data;
+using Provenance.Modules.Cosmic.Game;
 using Provenance.Modules.Cosmic.Logic;
 
 namespace Provenance.Modules.Cosmic.Run;
@@ -88,6 +89,8 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
     private bool fallbackAimNoted;
     private readonly Dictionary<GatherAction, DateTime> usedAt = new();
     private DateTime standardAt;
+    private StellarReducer? reduction;
+    private GatheringInteraction opening = new();
     /// <summary>No progress at the point (attempts, collectability, GP, score, which window) since then: after <see cref="StuckSeconds"/> it's left.</summary>
     private DateTime progressAt;
     private (bool Collectable, int Integrity, int Collectability, uint Gp, uint Score) progress;
@@ -124,6 +127,8 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
     public void Begin(CosmicMission m, DateTime taken, bool exact)
     {
         mission = m;
+        reduction = m.Goal == GatherGoal.Reduction ? new StellarReducer() : null;
+        opening = new();
         takenAt = taken;
         takenExact = exact;
         timeSource = "";
@@ -167,6 +172,7 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
     public void Resume(CosmicMission m, DateTime taken, bool exact)
     {
         if (mission?.Id != m.Id || Finished) { Begin(m, taken, exact); return; }
+        reduction?.Resume();
         travel.Cancel();
         Vnav.Stop();
         plan = null;
@@ -179,6 +185,7 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
 
     public void Cancel()
     {
+        if (mission != null && Game.Cosmic.ActiveMission == mission.Id && Game.Cosmic.CurrentPlanet == mission.Planet) reduction?.Close();
         travel.Cancel();
         Vnav.Stop();
         if (!Finished) step = Step.Idle;
@@ -199,7 +206,7 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
     private double? SecondsLeft()
     {
         if (mission == null) return null;
-        var (left, source) = Game.Cosmic.SecondsLeft(mission.TimeLimitSeconds, takenAt, takenExact);
+        var (left, source) = Game.Cosmic.SecondsLeft(mission, takenAt, takenExact);
         if (source != timeSource)
         {
             if (timeSource.Length > 0) DebugLog.Write("stellar", $"time left now from the {source} (was {timeSource})");
@@ -214,12 +221,23 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
         var me = Services.Objects.LocalPlayer;
         if (me == null || Services.Condition[ConditionFlag.BetweenAreas]) return;
         if (Services.Condition[ConditionFlag.ExecutingGatheringAction] || Services.Condition[ConditionFlag.Casting]) { Wait(0.1); return; }
+        if (Game.Cosmic.ActiveMission != mission.Id || Game.Cosmic.CurrentPlanet != mission.Planet || GameState.CurrentJob != mission.ClassJob)
+        { Failure = "The active gathering mission changed."; Finish(StellarResult.Failed, Failure); return; }
+        if (reduction != null || mission.Mastery)
+        {
+            var open = Game.Cosmic.GatheringWindowOpen || Services.Condition[ConditionFlag.Gathering];
+            var access = opening.Observe(DateTimeOffset.UtcNow, open, Services.Targets.Target?.GameObjectId);
+            if (access == NodeAccess.Foreign)
+            { Failure = GatheringDeparture.ManualClose; Finish(StellarResult.Failed, Failure); return; }
+            if (access == NodeAccess.Pending) return;
+        }
         if (step == Step.Leave) { Leave(); return; }
-        if (Game.Cosmic.ActiveMission != mission.Id) { Fail("The mission ended before it was reported."); return; }
         if (Game.Cosmic.Failed) { Fail("The mission failed."); return; }
         var (verdict, why) = StellarGathering.Decide(new StellarState
         {
             Goal = mission.Goal,
+            MasteryStage = mission.MasteryStage(Game.Cosmic.Score),
+            TimedReduction = mission.Goal == GatherGoal.Reduction && mission.Objective?.Text == 110,
             Rank = Game.Cosmic.Rank,
             SecondsLeft = SecondsLeft(),
             // The point that's open counts once it's done (a limited-points mission's last one is still worked).
@@ -234,6 +252,13 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
             return;
         }
 
+        if (reduction != null && step is Step.Prepare or Step.Choose)
+        {
+            var reducing = reduction.Tick();
+            if (reduction.Failure is { } problem) { Fail(problem); return; }
+            if (reducing) { Status = "Reducing the mission's collectables"; return; }
+        }
+        if (Scene.Busy) return;
         switch (step)
         {
             case Step.Prepare: Prepare(); return;
@@ -438,7 +463,7 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
             if (!mounted) Prospect();
             if (++interactTries > 5) { log("A gathering point wouldn't open; on to the next.", false); tour.Done(target); step = Step.Choose; return; }
             Status = "Opening the gathering point";
-            Interact.With(live);
+            InteractWith(live);
             Wait(1.2);
             return;
         }
@@ -461,7 +486,7 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
         {
             // As close as the ground gets: try opening from here.
             if (++interactTries > 5) { tour.Done(target); step = Step.Choose; return; }
-            Interact.With(live);
+            InteractWith(live);
             Wait(1.2);
             return;
         }
@@ -480,11 +505,16 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
     private bool TopUpGp()
     {
         cordialTried = true;
-        if (!core.Config.Run.UseCordials || !(mission.Goal.Estimable() || mission.Goal.HasCollectables()) || Services.Objects.LocalPlayer is not { } p) return false;
+        if (!core.Config.Run.UseCordials || !(mission.WorkGoal.Estimable() || mission.WorkGoal.HasCollectables() || reduction != null) || Services.Objects.LocalPlayer is not { } p) return false;
         if (GpBudget.Pick(Cordials.Ready(), (int)p.CurrentGp, (int)p.MaxGp, (int)p.MaxGp) is not { } cordial || !Cordials.Drink(cordial)) return false;
         log($"Drank a {Cordials.Name(cordial)} (+{cordial.Gp} GP) before the gathering point.", false);
         Wait(1.5);
         return true;
+    }
+
+    private void InteractWith(IGameObject node)
+    {
+        if (Interact.With(node)) opening = new GatheringInteraction(node.GameObjectId, DateTimeOffset.UtcNow);
     }
 
     private void OnPointOpened()
@@ -605,8 +635,10 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
         if (integrity <= 0) { Wait(0.2); return; }
 
         var slots = window.Slots();
-        var wanted = StellarGathering.Wanted(mission, id => GameState.BagCount(id));
-        var index = StellarGathering.PickSlot(mission.Goal, slots.Select(s => new MissionSlot(s.Index, s.ItemId, s.BoonChance, s.Collectable)).ToList(), wanted);
+        var wanted = StellarGathering.Wanted(mission, GameState.PouchCount);
+        var choices = slots.Select(s => new MissionSlot(s.Index, s.ItemId, s.BoonChance, s.Collectable)).ToList();
+        var index = reduction == null ? StellarGathering.PickSlot(mission.WorkGoal, choices, wanted)
+            : StellarReduction.SourceSlot(choices, id => Catalog?.Part<CosmicData>().ReducibleItems.Contains(id) == true);
         if (index < 0)
         {
             if (++closeTries > 5) { DebugLog.Write("stellar", "the window wouldn't close with nothing to gather; moving on"); OnPointClosed(); return; }
@@ -620,19 +652,20 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
         NoteBoon(slot);
         if (slot.Collectable)
         {
+            if (reduction != null) reduction.ObserveSource(slot.ItemId, mission.Targets[0].ItemId);
             Status = "Gathering a collectable";
             window.Gather(slot.Index);
             Wait(0.8);
             return;
         }
-        if (mission.Goal.Estimable()) ScoreAction(window, slot);
+        if (mission.WorkGoal.Estimable()) ScoreAction(window, slot);
         else ItemAction(window, slot);
     }
 
     /// <summary>The boon chance the point shows without the Gifts, for the next estimate.</summary>
     private void NoteBoon(GatherSlot slot)
     {
-        if (!mission.Goal.ScoresBoons() || slot.BoonChance <= 0 || Active(GatherAction.Gift1) || Active(GatherAction.Gift2)) return;
+        if (!mission.WorkGoal.ScoresBoons() || slot.BoonChance <= 0 || Active(GatherAction.Gift1) || Active(GatherAction.Gift2)) return;
         if (Settings.BoonSeen.GetValueOrDefault(mission.Id) == slot.BoonChance) return;
         Settings.BoonSeen[mission.Id] = slot.BoonChance;
         core.Config.Save();
@@ -654,7 +687,7 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
         var reachLit = onMission && reachTries < 2 && GatherActions.HasStatus(GreaterReachStatus);
         var state = new ScoreNodeState
         {
-            Goal = mission.Goal,
+            Goal = mission.WorkGoal,
             Integrity = window.Integrity,
             MaxIntegrity = window.MaxIntegrity,
             Gp = (int)p.CurrentGp,
@@ -705,6 +738,19 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
     private void ItemAction(GatheringWindow window, GatherSlot slot)
     {
         var job = GameState.CurrentJob;
+        if (mission.Mastery && mission.Action == StellarAction.GreaterReach && reachTries < 2 && GatherActions.HasStatus(GreaterReachStatus)
+            && Services.Objects.LocalPlayer is { } player
+            && MissionScorePlanner.GreaterReachWorthIt(window.Integrity, window.MaxIntegrity, (int)player.CurrentGp, (int)player.MaxGp))
+        {
+            reachTries++;
+            if (DutyActions.Use(CosmicData.GreaterReach))
+            {
+                plan = null;
+                solving = null;
+                Wait(0.8);
+                return;
+            }
+        }
         Status = mission.Goal == GatherGoal.TimeAttack ? "Gathering against the clock" : $"Gathering (score {Game.Cosmic.Score:N0}, {RankText()})";
         if (window.Integrity < window.MaxIntegrity && GatherActions.HasStatus(GatherActions.EurekaMoment) && GatherActions.Learned(GatherAction.Wise, GameState.JobLevel(job)))
         {
@@ -784,13 +830,15 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
         Wait(0.6);
     }
 
-    private static string RankText() => Game.Cosmic.Rank == Tier.None ? "no medal yet" : Game.Cosmic.Rank.ToString().ToLowerInvariant();
+    private string RankText() => mission.Mastery ? $"mastery stage {mission.MasteryStage(Game.Cosmic.Score) + 1} of 3"
+        : Game.Cosmic.Rank == Tier.None ? "no medal yet" : Game.Cosmic.Rank.ToString().ToLowerInvariant();
 
     // ------------------------------------------------------------------ ending
 
     /// <summary>Closes the gathering windows (waiting out an action under way), then ends with <paramref name="result"/>.</summary>
     private void StartLeaving(StellarResult result, string why)
     {
+        reduction?.Close();
         travel.Cancel();
         Vnav.Stop();
         pending = result;
@@ -817,6 +865,7 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
 
     private void Fail(string why)
     {
+        if (Game.Cosmic.ActiveMission == mission.Id && Game.Cosmic.CurrentPlanet == mission.Planet) reduction?.Close();
         Failure = why;
         DebugLog.Write("stellar", "failed: " + why);
         if (Game.Cosmic.GatheringWindowOpen || Services.Condition[ConditionFlag.Gathering]) { StartLeaving(StellarResult.Failed, why); return; }

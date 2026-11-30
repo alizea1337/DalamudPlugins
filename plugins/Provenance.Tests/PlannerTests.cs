@@ -96,7 +96,7 @@ public class PlannerTests
         catalog.SetSources(Special, new ItemSources(Obtain.GatherElsewhere, 0, Places: Place.CosmicExploration));
         var plan = Planner.Build(OrderOf((Special, 3)), catalog, new Dictionary<uint, int>(), new PlannerOptions());
         Assert.Equal(Supply.Manual, plan[Special]!.Supply);
-        Assert.Equal("Only gathered in Cosmic Exploration, which Provenance doesn't support yet", plan[Special]!.ManualReason);
+        Assert.Equal("Only gathered in Cosmic Exploration, available under Expeditions", plan[Special]!.ManualReason);
         Assert.False(plan.CanStart);
         Assert.Equal(new[] { Special }, plan.TargetsNeeding(Special));
 

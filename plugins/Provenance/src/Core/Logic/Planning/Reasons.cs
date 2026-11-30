@@ -8,7 +8,7 @@ namespace Provenance.Core.Logic.Planning;
 
 /// <summary>
 /// Why a run leaves an item to you: what the game offers for it, and whether the game or Provenance is the limit.
-/// Content Provenance means to support later (the Diadem, Cosmic Exploration, Ocean Fishing) says "yet".
+/// Items specific to an expedition point the player to its page.
 /// </summary>
 public static class Reasons
 {
@@ -39,7 +39,7 @@ public static class Reasons
     public static string VendorCap(uint price, uint cap)
         => string.Create(CultureInfo.InvariantCulture, $"Vendor price {price:N0} gil is above your cap of {cap:N0} (Settings, General)");
 
-    /// <summary>"Only gathered in the Diadem, which Provenance doesn't support yet."</summary>
+    /// <summary>The expedition that can provide the item, or the particular content it requires.</summary>
     public static string Elsewhere(ItemSources src)
     {
         var ways = new List<string>(3);
@@ -73,7 +73,7 @@ public static class Reasons
     /// <summary>Whose limit it is: content Provenance doesn't do yet, or that a run can't reach at all.</summary>
     private static string Limit(Place where)
         => (where & ~(Place.Diadem | Place.CosmicExploration | Place.OceanFishing)) == Place.None
-            ? "which Provenance doesn't support yet"
+            ? "available under Expeditions"
             : "which a run can't go to";
 
     private static string Capital(string s) => s.Length == 0 ? s : char.ToUpperInvariant(s[0]) + s[1..];

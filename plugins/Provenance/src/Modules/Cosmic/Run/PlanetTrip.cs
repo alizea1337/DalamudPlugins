@@ -17,7 +17,7 @@ namespace Provenance.Modules.Cosmic.Run;
 /// …"), and between planets with Cruisingway and the planet picker. The menu entries are found by the game's own
 /// text; the picker's reply follows what Lifestream does (facts only). Ticked on the framework thread.
 /// </summary>
-internal sealed unsafe class PlanetTrip
+internal sealed unsafe class PlanetTrip : Core.Data.IExchangeTrip
 {
     private enum Step { Idle, ToBurrow, BurrowTalk, Landing, ToCruiser, CruiserTalk, Warping, Done, Failed }
 

@@ -90,6 +90,9 @@ internal static unsafe class Cosmic
         return StellarGathering.PickSecondsLeft(GameSecondsLeft(timeLimitSeconds), local, exact);
     }
 
+    public static (double? Seconds, string Source) SecondsLeft(CosmicMission mission, DateTime? since, bool exact)
+        => SecondsLeft(mission.TimeLimitAt(ActiveMission == mission.Id ? Score : 0), since, exact);
+
     /// <summary>
     /// Seconds the mission under way has left by the game's own clock: the end time of its timer in the planet's
     /// content director (the second entry of its second list, where ICE reads it too, checked against the installed
@@ -125,12 +128,18 @@ internal static unsafe class Cosmic
         }
     }
 
-    /// <summary>
-    /// Why the mission can't be reported now, or null: a gathering window open or the game mid-scene; for a gatherer's
-    /// or fisher's own mission (<paramref name="gatherer"/>) also busy or below bronze (see <see cref="StellarGathering.ReportBlocker"/>).
-    /// </summary>
-    public static string? ReportBlocker(bool gatherer)
-        => StellarGathering.ReportBlocker(GatheringWindowOpen, Busy, Scene.Busy, Rank, gatherer);
+    /// <summary>The active mission has qualified for its reward, including the first Tool Mastery threshold.</summary>
+    public static bool CanReport(CosmicMission mission) => ActiveMission == mission.Id
+        && (mission.Mastery ? mission.MasteryStage(Score) > 0 : Rank >= Tier.Bronze);
+
+    /// <summary>The game or mission condition that presently prevents reporting.</summary>
+    public static string? ReportBlocker(bool gatherer, CosmicMission? mission = null)
+    {
+        if (mission != null && ActiveMission != mission.Id) return "the active mission changed";
+        if (mission is { Mastery: true })
+            return AbandonBlocker(gatherer) ?? (CanReport(mission) ? null : "the first mastery score target has not been reached");
+        return StellarGathering.ReportBlocker(GatheringWindowOpen, Busy, Scene.Busy, Rank, gatherer);
+    }
 
     /// <summary>Why the mission can't be abandoned now, or null.</summary>
     public static string? AbandonBlocker(bool gatherer)
@@ -149,9 +158,9 @@ internal static unsafe class Cosmic
     }
 
     /// <summary>Reports the mission under way; false (nothing sent) while <see cref="ReportBlocker"/> says why not.</summary>
-    public static bool Report(bool gatherer)
+    public static bool Report(bool gatherer, CosmicMission? mission = null)
     {
-        if (Manager == null || Manager->MissionModule == null || ReportBlocker(gatherer) != null) return false;
+        if (Manager == null || Manager->MissionModule == null || ReportBlocker(gatherer, mission) != null) return false;
         Manager->MissionModule->ReportMission();
         return true;
     }

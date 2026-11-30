@@ -16,6 +16,7 @@ public enum CosmicGoal
     Tools,
     /// <summary>Raise the ticked classes' cosmic class score to the target.</summary>
     ClassScore,
+    ClassLevel,
 }
 
 /// <summary>The extras the loop may take on, picked on the Cosmic Exploration page.</summary>
@@ -32,6 +33,7 @@ public enum CosmicExtra
     CosmicFortunes = 1 << 6,
     MechOps = 1 << 7,
     MateriaAtCap = 1 << 8,
+    ArtifactSearch = 1 << 9,
 }
 
 /// <summary>Something on the Cosmic Exploration shopping list.</summary>
@@ -58,6 +60,8 @@ public sealed class CosmicSettings
     public bool NoExMissions { get; set; }
     public CosmicExtra Extras { get; set; } = CosmicExtra.CriticalMissions | CosmicExtra.RedAlerts | CosmicExtra.ChainedMissions | CosmicExtra.WeatherTimeMissions;
     public List<CosmicWish> Shopping { get; set; } = new();
+    public Core.Logic.Run.ExchangeBalance? PendingPurchase { get; set; }
+    public ulong PurchaseOwner { get; set; }
     /// <summary>The plan's food and medicine suggestion was taken: use the crafting food and medicine while they last.</summary>
     public bool UseConsumables { get; set; }
     /// <summary>Which way <see cref="Records"/> were learned; older ones are dropped on load (they stopped after one craft).</summary>
@@ -80,6 +84,10 @@ public sealed class CosmicSettings
     public int ToolTarget { get; set; } = Logic.CosmicTools.FinalStage;
     /// <summary>For the class score goal: the score to raise each class to.</summary>
     public int ScoreTarget { get; set; } = Logic.CosmicTools.ScoreTitle;
+    public int LevelTarget { get; set; } = Logic.CosmicGoals.LastLevel;
+    /// <summary>Apply to pilot in a mech operation. Otherwise join on the ground without spending a licence.</summary>
+    public bool ApplyAsPilot { get; set; }
+    public bool BuyPilotLicence { get; set; }
     /// <summary>Upgrade a tool at Researchingway as soon as it has the research (off: the run stops and says so).</summary>
     public bool UpgradeTools { get; set; } = true;
     /// <summary>Upgrade tools that have materia melded too (off: the run stops first and asks).</summary>
@@ -95,5 +103,5 @@ public sealed class CosmicSettings
     public int Weight(uint classJob) => Weights.TryGetValue(classJob, out var w) ? w : DefaultWeight;
     public const int DefaultWeight = 50;
 
-    public bool Has(CosmicExtra extra) => (Extras & extra) != 0;
+    public bool Has(CosmicExtra extra) => extra != CosmicExtra.None && (Extras & extra) == extra;
 }

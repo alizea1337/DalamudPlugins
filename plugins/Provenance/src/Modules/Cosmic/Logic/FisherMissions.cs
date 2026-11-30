@@ -29,14 +29,14 @@ public static class FisherMissions
     /// <summary>The fish that count for the mission (item ids); empty when that's every fish at a hole whose fish aren't known.</summary>
     public static IReadOnlyList<uint> CountingFish(CosmicMission m)
     {
-        var named = m.Goal switch
+        var named = m.WorkGoal switch
         {
             GatherGoal.FishSpecified => m.Targets.Select(t => t.ItemId).ToList(),
             GatherGoal.FishCollectables or GatherGoal.FishCollectablesLimitedBait or GatherGoal.FishNumberAndSize => m.ScoredItems.ToList(),
             GatherGoal.FishLargest or GatherGoal.FishLargestLimitedBait or GatherGoal.FishSize => m.ScoredItems.ToList(),
             _ => new List<uint>(),
         };
-        if (named.Count > 0 || m.Goal is GatherGoal.FishSpecified) return named.Distinct().ToList();
+        if (named.Count > 0 || m.WorkGoal == GatherGoal.FishSpecified) return named.Distinct().ToList();
         return m.AreaFish.Distinct().ToList();
     }
 
@@ -59,16 +59,16 @@ public static class FisherMissions
     /// "So many fish" is fished by hooking whatever bites (every fish counts), and so is a mission naming no fish whose
     /// hole's fish aren't all known (a variety mission: fewer known than the kinds it asks for).
     /// </summary>
-    public static FisherPlan Plan(CosmicMission m, Func<uint, FishInfo?> fishData)
+    public static FisherPlan Plan(CosmicMission m, Func<uint, FishInfo?> fishData, Func<uint, int>? pouch = null)
     {
-        var goal = m.Goal;
+        var goal = m.WorkGoal;
         var counting = CountingFish(m);
         var known = counting.Select(fishData).OfType<FishInfo>().Where(f => !f.Spear).ToList();
         var area = m.AreaFish.Select(fishData).OfType<FishInfo>().Where(f => !f.Spear).ToList();
         var firstBait = m.Baits.Count > 0 ? m.Baits[0].ItemId : 0;
 
         string? skip = null;
-        if (!m.IsFisherMission) skip = m.ClassJob == 18 && m.SecondClassJob == 0 ? goal.SkipReason() ?? "Not a fisher mission" : "Not a fisher mission";
+        if (!m.IsFisherMission) skip = m.ClassJob == 18 && m.SecondClassJob == 0 ? m.WorkProblem ?? goal.SkipReason() ?? "Not a fisher mission" : "Not a fisher mission";
         else if (goal == GatherGoal.FishSpecified && (counting.Count == 0 || known.Count < counting.Count))
             skip = "The fish it asks for aren't in Provenance's fish data";
         else if (Named(goal, m) && known.Count == 0)
@@ -79,7 +79,7 @@ public static class FisherMissions
         var anyFish = goal == GatherGoal.FishAny || !Named(goal, m) && (goal.CountsVariety()
             ? known.Count < Math.Max(1, m.FishVariety)
             : known.Count == 0 || known.Count < counting.Count);
-        var targets = anyFish ? new List<MissionTargetFish>() : known.Select(f => new MissionTargetFish(f, BaitFor(m, f, fishData))).ToList();
+        var targets = anyFish ? [] : Tackle(m, known, fishData, pouch);
         if (skip == null && (anyFish ? firstBait == 0 : targets.All(t => t.Bait == 0)))
             skip = "No bait is known for its fish";
 
@@ -91,11 +91,40 @@ public static class FisherMissions
             Variety = goal.CountsVariety(),
             KeepCollectables = goal.FishCollectables(),
             Large = goal.ScoresSize(),
-            StellarHookset = m.Objective?.Action == StellarAction.StellarHookset,
+            StellarHookset = m.Objective?.Action is StellarAction.StellarHookset or StellarAction.MasteryHookset,
+            HooksetAction = m.Objective?.Action == StellarAction.MasteryHookset ? FishingIds.MasteryHookset : FishingIds.StellarHookset,
+            HooksetBite = m.Objective?.Action == StellarAction.MasteryHookset ? (Tug.Legendary, 17) : null,
             Multihook = m.Objective?.Action == StellarAction.Multihook,
             LimitedBait = goal.LimitedBait() || m.BaitBudget > 0,
         };
         return new FisherPlan(catchSpec, counting, known, area, skip);
+    }
+
+    // Recorded bait pools and mooch chains at the Sprouting Cisterns (Fisherman's Horizon's Auxesia fishing guide).
+    private static List<MissionTargetFish> Tackle(CosmicMission m, List<FishInfo> known, Func<uint, FishInfo?> fishData, Func<uint, int>? pouch)
+    {
+        var targets = known.Select(f => new MissionTargetFish(f, BaitFor(m, f, fishData))).ToList();
+        if (!m.Mastery) return targets;
+        var refined = m.Baits.FirstOrDefault(b => !b.Unlimited);
+        var standard = m.Baits.FirstOrDefault(b => b.Unlimited);
+        if (refined == null || standard == null) return targets;
+        if (pouch == null || pouch(refined.ItemId) > 0)
+        {
+            if (m.Objective?.Text == 315 && refined.ItemId == 52250)
+                return targets.Where(t => t.Fish.ItemId is 52218 or 52219).Select(t => t with { Bait = refined.ItemId }).ToList();
+            if (m.Objective?.Text == 317 && refined.ItemId == 52252)
+                return targets.Where(t => t.Bait == refined.ItemId).ToList();
+            return targets;
+        }
+        if (pouch(standard.ItemId) <= 0) return targets;
+        if (m.Objective?.Text == 316 && standard.ItemId == 52248)
+        {
+            // The ordinary cosmoleech hooks Shroud in a Bottle. Mooch that for the Botanitrout which the collectables take.
+            if (fishData(52224) == null) return [];
+            return targets.Where(t => t.Fish.Mooch.SequenceEqual([52221u]))
+                .Select(t => new MissionTargetFish(t.Fish with { Mooch = [52224, 52221] }, standard.ItemId)).ToList();
+        }
+        return targets.Select(t => t with { Bait = standard.ItemId }).ToList();
     }
 
     /// <summary>
@@ -122,7 +151,7 @@ public static class FisherMissions
     public static int BaitLeft(MissionCatch c, Func<uint, int> have) => CastBaits(c).Sum(id => Math.Max(0, have(id)));
 
     /// <summary>The mission counts the fish of its hole (it names none), so a fish landed that isn't one of them says the hole may be the wrong one.</summary>
-    public static bool CountsHole(CosmicMission m) => !Named(m.Goal, m);
+    public static bool CountsHole(CosmicMission m) => !Named(m.WorkGoal, m);
 
     /// <summary>The kind counts fish it names (the specified fish, or a scored list), rather than the hole's.</summary>
     private static bool Named(GatherGoal goal, CosmicMission m)
@@ -159,7 +188,7 @@ public sealed class FisherTally
     /// <summary>Notes a landed fish; false when it doesn't count (another fish, a non-collectable on a collectable mission, a kind already caught).</summary>
     public bool Add(uint fish, int amount, bool collectable = false)
     {
-        if (amount <= 0 || !Counts(fish) || mission.Goal.FishCollectables() && !collectable) return false;
+        if (amount <= 0 || !Counts(fish) || mission.WorkGoal.FishCollectables() && !collectable) return false;
         caught[fish] = caught.GetValueOrDefault(fish) + amount;
         Total += amount;
         return true;

@@ -60,6 +60,14 @@ public static class Planets
         _ => 48148,
     };
 
+    public static uint ExplorationToken(this Planet p) => p switch
+    {
+        Planet.Phaenna => 47594,
+        Planet.Oizys => 49802,
+        Planet.Auxesia => 52092,
+        _ => 0,
+    };
+
     public static Planet? OfTerritory(uint territory)
     {
         foreach (var p in All)
@@ -138,6 +146,8 @@ public enum StellarAction : byte
     GreaterReach,
     /// <summary>Stellar Hookset (fishers' number-and-size and collectable missions): a hookset that negates Inefficient Hooking and raises the fish's rating; no fixed count of uses (60 s recast).</summary>
     StellarHookset,
+    /// <summary>The charged hookset supplied on Auxesia's Tool Mastery fishing missions.</summary>
+    MasteryHookset,
     /// <summary>Multihook (fishers, Oizys and Auxesia): a chance to land the next catch twice; a few charges, not while mooching.</summary>
     Multihook,
 }
@@ -182,6 +192,8 @@ public sealed record MissionObjective(
     StellarAction Action,
     int ActionCharges)
 {
+    /// <summary>Time awarded for reaching this Tool Mastery threshold (WKSMissionToDoRecover).</summary>
+    public int BonusSeconds { get; init; }
     /// <summary>A fisher's variety kinds: how many different fish (WKSMissionToDo's RequiredFishVariety, <c>Unknown9</c> in Dalamud's Lumina).</summary>
     public int FishVariety { get; init; }
 
@@ -207,6 +219,8 @@ public sealed record ResearchGain(uint ClassJob, int Type, int Amount);
 /// <param name="TokenItem">Exploration Tokens on later planets' harder missions, or 0.</param>
 public sealed record MissionReward(int Cosmocredits, int PlanetCredits, int Dronebits, uint TokenItem = 0, int Tokens = 0)
 {
+    public IReadOnlyList<int> ExperienceModifiers { get; init; } = Array.Empty<int>();
+
     /// <summary>The research data it pays, per class and type (none on missions that pay none).</summary>
     public IReadOnlyList<ResearchGain> Research { get; init; } = Array.Empty<ResearchGain>();
 
@@ -257,6 +271,26 @@ public sealed record CosmicMission(
     /// <summary>What the mission scores (from its first objective); <see cref="GatherGoal.None"/> for crafting missions.</summary>
     public GatherGoal Goal => IsCraft ? GatherGoal.None : Objective?.Goal ?? GatherGoal.None;
 
+    public bool Mastery => Goal is GatherGoal.ToolMastery or GatherGoal.FishToolMastery;
+    public bool MasteryStagesKnown => Objectives is { Count: 3 } stages && stages.All(o => o.Text == stages[0].Text)
+        && stages[0].Bronze > 0 && stages[1].Bronze > stages[0].Bronze && stages[2].Bronze == 0;
+
+    /// <summary>Two score thresholds grant time, action charges and GP. The third stage runs for the remaining time.</summary>
+    public int MasteryStage(uint score) => !Mastery || !MasteryStagesKnown ? 0
+        : score >= Objectives![1].Bronze ? 2 : score >= Objectives[0].Bronze ? 1 : 0;
+    public int TimeLimitAt(uint score) => TimeLimitSeconds + (Mastery ? Objectives?.Take(MasteryStage(score)).Sum(o => o.BonusSeconds) ?? 0 : 0);
+
+    /// <summary>The gathering or fishing technique scored throughout all three stages.</summary>
+    public GatherGoal WorkGoal => Objective?.Text switch
+    {
+        312 => GatherGoal.Items, 313 => GatherGoal.ChainsAndBoons, 314 => GatherGoal.CollectablesAndItems,
+        315 => GatherGoal.FishNumberAndSize, 316 => GatherGoal.FishCollectables, 317 => GatherGoal.FishLargest,
+        _ => Goal,
+    };
+
+    public string? WorkProblem => Mastery && !MasteryStagesKnown ? "Its three Tool Mastery stages are missing or inconsistent"
+        : Goal == GatherGoal.Reduction && Targets.Count != 1 ? "Its reduced item is missing from the mission data" : null;
+
     /// <summary>The score for bronze (first objective); 0 where bronze is bringing the items asked for.</summary>
     public int Bronze => Objective?.Bronze ?? 0;
 
@@ -267,10 +301,10 @@ public sealed record CosmicMission(
     public IReadOnlyList<uint> ScoredItems => Objective?.ScoredItems ?? Array.Empty<uint>();
 
     /// <summary>A miner's or botanist's own mission (not two-class) of a kind the loop does.</summary>
-    public bool IsGatherMission => ClassJob is 16 or 17 && SecondClassJob == 0 && Goal.Supported();
+    public bool IsGatherMission => ClassJob is 16 or 17 && SecondClassJob == 0 && Goal.Supported() && WorkProblem == null;
 
     /// <summary>A fisher's own mission (not two-class, not a red alert) of a kind the loop does.</summary>
-    public bool IsFisherMission => ClassJob == 18 && SecondClassJob == 0 && Goal.FisherSupported();
+    public bool IsFisherMission => ClassJob == 18 && SecondClassJob == 0 && Goal.FisherSupported() && WorkProblem == null;
 
     /// <summary>A gatherer's or fisher's own mission the loop does: tried, measured and judged by its runs (<see cref="CosmicPicker.JudgeGatherer"/>, runs noted with <see cref="MissionRecord.AddGatherRun"/>).</summary>
     public bool IsOwnMission => IsGatherMission || IsFisherMission;

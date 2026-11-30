@@ -5,7 +5,7 @@ crystals, shows where each one comes from, and then gets it all and crafts it fo
 books, vendors, monster drops, gathering, fishing and crafting in one run.
 
 Open it with `/provenance` (or `/prov`). The pages are in a sidebar: Browse and Plan on top, then
-Run under Status, Cosmic Exploration, Tribes, Custom Deliveries, Grand Company and Logbook under Expeditions, Character and Places under Tools, and the settings, one page each for General, Interface, Crafting,
+Run under Status, Cosmic Exploration, Tribes, Custom Deliveries, Grand Company, Logbook, The Diadem and Ocean Fishing under Expeditions, Character and Places under Tools, and the settings, one page each for General, Interface, Crafting,
 Gathering, Fishing, Monster drops, After the order, Navigation and Security. The *Places* page lists where a run
 crafts and where it goes when it ends: inn rooms, houses and apartments from your teleport list, and spots
 saved where you stand (with a name and how close the run has to get). Each place has two ticks, *Craft here*
@@ -113,16 +113,24 @@ supplies, safety and the interface with the real settings; *Take the tour again*
   the Fish Guide. Choose a tab and select *Start missing entries*. Provenance works from your character's
   in-game records. It makes each missing recipe on its own class, gathers nearby discoveries, and uses the
   target fish's bait, time and weather. It can wait for the next known window within your Security run time
-  limit. Voyage fish count towards completion and are marked *Ocean Fishing*. They need a separate voyage.
+  limit. *Start a Fish Guide voyage* chooses a sailing where you can catch a missing fish.
+- **Ocean Fishing** registers with Dryskthota for the Indigo or Ruby route, fishes all three grounds and changes
+  tackle during spectral currents. It aims for voyage points by default. Switch on *Focus on voyage missions*
+  to favour unfinished objectives. The page shows the sailing schedule, rewards and voyage achievements.
+- **The Diadem** gathers a selected material as Miner, Botanist or Fisher. Clouded gathering points and umbral
+  fish follow the duty’s weather. Choose *Return for inspection* for Flotpassant to inspect full batches of what the run gathers.
+  At level 80, Miners and Botanists can use the Aetheromatic Auger on creatures that drop the selected material.
+  The shopping list earns missing Skybuilders’ Scrips and spends them at Enie. *Kupo of Fortune* lets you earn
+  a voucher with eligible crafted deliveries to Potkin and choose which side Lizbeth should scratch, or keep it to play yourself.
 - **Cosmic Exploration** (*Expeditions*): a loop of stellar missions with your crafters, Miner, Botanist and
-  Fisher, on the planet you pick. It takes the best-paying mission each ticked class reliably golds with its gearset
-  (silver when none does), crafts it with a Raphael rotation, gathers it or fishes it, reports it, and goes on until the
-  goal: a number of
-  Cosmocredits, a shopping list from the Cosmocredit trader (bought when the credits are there), or until
-  stopped, with an optional time limit. The Plan page shows which mission each class takes, Cosmocredits
-  an hour and how long the goal takes, and suggests food and medicine when they'd reach better missions.
-  Two-class missions on Sinus Ardorum (a miner, botanist or fisher gathers, the crafter makes) and Cosmic
-  Fortunes (spending the planet's credits) are extras; Drone Modules can go on the shopping list.
+  Fisher. Pick a Cosmocredit amount, a shopping list, a tool stage, a class score or a class level.
+  You can also keep running until stopped. The Plan page shows the next mission for each selected class
+  and how it contributes to your goal. The shopping list supports Cosmocredits, dronebits and each planet’s exploration tokens.
+  - Enable *Red alerts and critical missions* to finish the current mission and then help at the active collection site.
+    *Mech ops* joins as ground support. *Apply as a pilot* lets the expedition spend a licence on the pilot lottery.
+    A separate setting allows it to buy a missing licence for 1,000 planetary credits.
+  - *Artifact Search* uses a drone module on Oizys or Auxesia and returns the recovered record to Kaede for appraisal.
+    Two-class missions on Sinus Ardorum and Cosmic Fortunes are also available under *Extras*.
   - Miner and Botanist missions: limited gathering points, item counts, time attack, chains, Gatherer's Boon
     and collectables. The loop flies round the mission area's gathering points in the shortest order,
     skipping the used-up ones, and picks the actions for the mission: Solid Reason and Wise to the World for
@@ -131,8 +139,7 @@ supplies, safety and the interface with the real settings; *Take the tour again*
     waits for full GP (two minutes at most; cordials when they're on). It reports as soon as the mission is
     gold (a time attack as soon as the items are in), reports whatever medal it has when time is nearly up,
     and abandons it only below bronze. Chain and boon missions are judged from your GP and Perception; the
-    others are tried once, then judged by what your runs scored. Reduction, Tool Mastery and red alert
-    missions are left out.
+    others are tried once, then judged by what your runs scored. Stellar Reduction uses items in the mission pouch.
   - Fisher missions: a variety of fish, the fish asked for or so many fish as quickly as possible, a variety
     of fish with limited bait, the largest fish (with limited bait or within the time limit), collectables
     (with limited bait or within the time limit), size, and number and size. The loop flies to the mission's
@@ -145,7 +152,7 @@ supplies, safety and the interface with the real settings; *Take the tour again*
     It reports as soon as the mission is gold (a quick one as soon as its fish are in), reports whatever
     medal it has when time is nearly up or the limited bait runs out, and abandons it only below bronze.
     Fisher missions are tried once, then judged by what your runs scored. Missions whose fish aren't in
-    Provenance's fish data, Tool Mastery and red alert missions are left out.
+    Provenance's fish data show a reason on the Plan page.
   - *Cosmic tools*: raises the ticked classes' cosmic tools to the stage you pick. Each class gets a weight:
     the highest goes first, classes of the same weight take turns. Missions are picked by the research they
     pay that the next tool still needs (silver ones too, when they pay more of it), and the loop flies to
@@ -155,6 +162,9 @@ supplies, safety and the interface with the real settings; *Take the tour again*
   - *Class score*: raises the ticked classes' cosmic class score to a target (500,000 earns a class its
     title), on the missions that bring the most score an hour.
   - For Cosmocredits, missions of class A and up that keep the gold count going count with its bonus.
+  - *Class levels* works on the selected classes, in priority order, until each reaches your target level.
+    The planetary shopping list supports Cosmocredits, dronebits and Exploration Tokens. An ordinary order
+    can also buy an item at an unlocked planetary exchange when you have its currency.
   - Material Miracle is used on crafts whose rotation alone doesn't reach full quality; each of its
     conditions is then re-planned on from the game's numbers.
 - **Grand Company** (*Expeditions*) visits your personnel officer for daily Supply and Provisioning missions.
@@ -336,7 +346,7 @@ targeted NPC or object end (`/prov landing remove` forgets it, `/prov landing li
 | M6 | Monster drops with a basic combo on a job you choose, chocobo companion (done) |
 | Scrips | Buying books and materials at scrip exchanges, earning scrips with collectables (done) |
 | Fishing | Rod fishing and spearfishing of its own, ported from AutoHook and GatherBuddy Reborn (done; since 0.8) |
-| Cosmic Exploration | Crafting missions (done; since 0.18), two-class missions and Cosmic Fortunes (done; since 0.19), Miner and Botanist missions (new; still being tested), Fisher missions (new; still being tested), then critical missions and red alerts, then Master missions and token shopping, and orders buying cosmic items; cosmic tools and class score for the crafters (done; since 0.26), for Miner, Botanist and Fisher (new); later Artifact Search, class levels and mech ops |
+| Cosmic Exploration | Stellar missions, cosmic tools, class score and levels, planetary shopping and Cosmic Fortunes. See the expedition above for its optional activities. |
 | Custom Deliveries | The page with the week and every client (done; since 0.20), the run for crafted and gathered requests (done; since 0.21), then fish and spearfishing requests, a shopping list for scrips at the cap and a trip after the run; later making items ahead and a Levelling goal |
 | Tribes | The page and the run for the crafter and gatherer societies' dailies (done; since 0.22), the battle societies' dailies and the Ixal's dailies with a fight or a password (new; still being tested), then rank quests and the intersocietal quests by button, then a shopping list for the society shops |
 
@@ -344,8 +354,6 @@ targeted NPC or object end (`/prov landing remove` forgets it, `/prov landing li
 
 Tracked in [Issues](https://github.com/alizea1337/DalamudPlugins/issues), where bugs and suggestions go too.
 
-- Ocean Fishing: the whole voyage (queueing, spectral currents, presets per zone) ([#8](https://github.com/alizea1337/DalamudPlugins/issues/8)).
-- The Diadem: gathering there, including clouded and umbral nodes ([#9](https://github.com/alizea1337/DalamudPlugins/issues/9)).
 - Several orders in a queue ([#10](https://github.com/alizea1337/DalamudPlugins/issues/10)).
 
 ## Requirements for a run
@@ -372,8 +380,8 @@ Orders with fish also need:
   be bought* is on (Settings), which buys Versatile Lure in Limsa Lominsa Lower Decks instead.
 
 Fish that only live in a housing district need a house or apartment there in your teleport list
-(yours, your free company's or a shared one); Provenance doesn't travel between wards. Ocean
-Fishing and the Diadem aren't covered: their fish are listed under "Get these yourself".
+(yours, your free company's or a shared one); Provenance doesn't travel between wards. Open Ocean Fishing
+or The Diadem under Expeditions for fish that live there.
 
 ## Questions
 

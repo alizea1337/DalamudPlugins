@@ -144,7 +144,7 @@ internal sealed class CosmicPage : Page
             using (Ui.F.Strong.Push()) Ui.Text("Planet");
             Ui.Wrapped("For the cosmic tools the loop picks the planet itself: whichever open planet's missions bring the class it's on the most research it still needs.", Palette.TextMuted);
             if (here is { } now)
-                using (Ui.F.Small.Push()) Ui.Wrapped($"You're on {now.Name()}: {Game.Cosmic.Credits:N0} of {Planets.CosmocreditCap:N0} Cosmocredits.", Palette.TextMuted);
+                using (Ui.F.Small.Push()) Ui.Wrapped($"You're on {now.Name()}: {module.Planner.Currency(Planets.Cosmocredit):N0} of {Planets.CosmocreditCap:N0} Cosmocredits.", Palette.TextMuted);
         }
         // The planet to pick and the classes to switch between: not for the cosmic tools, which pick both themselves.
         using (var picking = Ui.Reveal(S.Goal != CosmicGoal.Tools, GoalRef))
@@ -184,10 +184,10 @@ internal sealed class CosmicPage : Page
         {
             var parts = new List<string>
             {
-                $"{Game.Cosmic.Credits:N0} of {Planets.CosmocreditCap:N0} Cosmocredits",
-                $"{GameState.CurrencyCount(at.CreditItem()):N0} of {Planets.PlanetCreditCap:N0} {at.Name()} credits",
+                $"{module.Planner.Currency(Planets.Cosmocredit):N0} of {Planets.CosmocreditCap:N0} Cosmocredits",
+                $"{module.Planner.Currency(at.CreditItem()):N0} of {Planets.PlanetCreditCap:N0} {at.Name()} credits",
             };
-            if (at.Dronebit() is var bit and not 0) parts.Add($"{GameState.CurrencyCount(bit):N0} of {Planets.DronebitCap:N0} dronebits");
+            if (at.Dronebit() is var bit and not 0) parts.Add($"{module.Planner.Currency(bit):N0} of {Planets.DronebitCap:N0} dronebits");
             using (Ui.F.Small.Push()) Ui.Wrapped(string.Join(", ", parts) + ".", Palette.TextMuted);
         }
     }
@@ -200,7 +200,6 @@ internal sealed class CosmicPage : Page
         using (Ui.Section("Classes", "The loop switches gearsets between the ticked ones, to whichever has the best mission on the board.", small: true))
             DrawClassChips();
         ImGui.Dummy(new Vector2(0, 2 * s));
-        DrawSkippedKinds();
         var noEx = S.NoExMissions;
         if (Ui.Checkbox("Leave out EX and EX+ missions", ref noEx,
                 "Takes nothing above class A, even when EX or EX+ missions would reliably reach gold. Classes that haven't opened class A yet take their own class as usual. "
@@ -265,7 +264,7 @@ internal sealed class CosmicPage : Page
 
     // ------------------------------------------------------------------ goal
 
-    private static readonly string[] Goals = { "Cosmocredits", "Shopping list", "Until stopped", "Cosmic tools", "Class score" };
+    private static readonly string[] Goals = { "Cosmocredits", "Shopping list", "Until stopped", "Cosmic tools", "Class score", "Class levels" };
 
     private const string Goal = "Goal";
 
@@ -311,12 +310,12 @@ internal sealed class CosmicPage : Page
                     if (ImGui.InputInt("##creditstarget", ref target, 500, 5000)) { S.CreditsTarget = Math.Clamp(target, 100, Planets.CosmocreditCap); Config.Save(); }
                     ImGui.SameLine(0, 10 * s);
                     ImGui.SetCursorPosY(ImGui.GetCursorPosY() + 6 * s);
-                    Ui.Muted(string.Create(CultureInfo.InvariantCulture, $"Cosmocredits (you have {Game.Cosmic.Credits:N0}; they cap at {Planets.CosmocreditCap:N0})"));
+                    Ui.Muted(string.Create(CultureInfo.InvariantCulture, $"Cosmocredits (you have {module.Planner.Currency(Planets.Cosmocredit):N0}; they cap at {Planets.CosmocreditCap:N0})"));
                 }
             }
         }
         if (S.Goal == CosmicGoal.ShoppingList)
-            Ui.Wrapped("Earns what the shopping list below costs, buys it from the Cosmocredit trader, and stops.", Palette.TextMuted);
+            Ui.Wrapped("Earns the currencies on your list, visits the planetary exchanges and stops after the last purchase.", Palette.TextMuted);
         using (var tools = Ui.Reveal(S.Goal == CosmicGoal.Tools, GoalRef))
             if (tools) DrawToolGoal();
         using (var score = Ui.Reveal(S.Goal == CosmicGoal.ClassScore, GoalRef))
@@ -339,6 +338,14 @@ internal sealed class CosmicPage : Page
                 }
             }
         }
+        if (S.Goal == CosmicGoal.ClassLevel)
+            using (Ui.Setting("Target level", "Earn experience on each selected class until it reaches this level.", label: true))
+            {
+                var target = S.LevelTarget;
+                ImGui.SetNextItemWidth(150 * s);
+                if (ImGui.InputInt("##leveltarget", ref target))
+                { S.LevelTarget = Math.Clamp(target, CosmicGoals.FirstLevel, CosmicGoals.LastLevel); Config.Save(); }
+            }
         if (S.Goal == CosmicGoal.UntilStopped)
             Ui.Wrapped("Keeps going until you stop it (or the time limit below).", Palette.TextMuted);
         ImGui.Dummy(new Vector2(0, 2 * s));
@@ -424,8 +431,7 @@ internal sealed class CosmicPage : Page
         Ui.BeginCard(width: w);
         using (Ui.Section("Classes", "Tick the classes to raise and give each a weight: the highest goes first, classes of the same weight take turns, the one furthest behind first. "
                                      + "Miner, Botanist and Fisher take their own missions.", small: true)) { }
-        DrawSkippedKinds();
-        if (!collecting && !CosmicResearch.Loaded)
+        if (!collecting && S.Goal != CosmicGoal.ClassLevel && !CosmicResearch.Loaded)
             using (Ui.F.Small.Push()) Ui.Wrapped("Each class's tool and score show once you're on a Cosmic Exploration planet.", Palette.TextFaint);
         ImGui.Dummy(new Vector2(0, 4 * s));
 
@@ -437,7 +443,7 @@ internal sealed class CosmicPage : Page
         using (Ui.F.Small.Push())
         {
             var dl = ImGui.GetWindowDrawList();
-            dl.AddText(head + new Vector2(progressX, 0), Palette.U32(Palette.TextFaint), tools ? "Tool, and research towards the next stage" : "Class score");
+            dl.AddText(head + new Vector2(progressX, 0), Palette.U32(Palette.TextFaint), tools ? "Tool, and research towards the next stage" : S.Goal == CosmicGoal.ClassLevel ? "Class level" : "Class score");
             dl.AddText(head + new Vector2(inner - weightW, 0), Palette.U32(Palette.TextFaint), "Weight");
             ImGui.Dummy(new Vector2(inner, ImGui.GetTextLineHeight() + 4 * s));
         }
@@ -446,7 +452,7 @@ internal sealed class CosmicPage : Page
         {
             var name = CosmicPlanner.JobName(job);
             // The class's whole row is the setting: its tick, where it stands and its weight.
-            using var setting = Ui.Setting(name, tools ? "Tick it to raise this class's tool, by its weight." : "Tick it to raise this class's score, by its weight.");
+            using var setting = Ui.Setting(name, "Select this class and set its priority.");
             var row = ImGui.GetCursorScreenPos();
             var on = S.Classes.Contains(job);
             if (Ui.ToggleChip("##tc" + job, name, Palette.ClassJobColor(job), on, job))
@@ -459,6 +465,8 @@ internal sealed class CosmicPage : Page
             ImGui.SetCursorScreenPos(row + new Vector2(progressX, 0));
             if (collecting) ImGui.Dummy(new Vector2(progressW, 30 * s));
             else if (tools) DrawToolProgress(job, table, progressW);
+            else if (S.Goal == CosmicGoal.ClassLevel)
+                Ui.Text($"Level {module.Planner.LevelOf(job)} of {S.LevelTarget}", Palette.Text);
             else DrawScoreProgress(job, progressW);
 
             ImGui.SetCursorScreenPos(row + new Vector2(inner - weightW, 0));
@@ -560,43 +568,33 @@ internal sealed class CosmicPage : Page
 
     private static string Capital(string text) => text.Length == 0 ? text : char.ToUpperInvariant(text[0]) + text[1..];
 
-    /// <summary>The Miner, Botanist and Fisher mission kinds the loop never takes, in one small line (the plan says why per mission).</summary>
-    private static void DrawSkippedKinds()
-    {
-        using (Ui.F.Small.Push())
-            Ui.Wrapped("Miner, Botanist and Fisher leave out Tool Mastery missions (and Miner and Botanist reduction missions), which come later, "
-                       + "and red alert missions, which end in gold or nothing.", Palette.TextFaint);
-        ImGui.Dummy(new Vector2(0, 2 * Ui.S));
-    }
-
     // ------------------------------------------------------------------ extras
 
-    /// <param name="Ready">Built in this version; the others say when they come.</param>
-    private sealed record Extra(CosmicExtra Flag, string Label, string Tooltip, bool Ready);
+    private sealed record Extra(CosmicExtra Flag, string Label, string Tooltip);
 
     private static readonly Extra[] Extras =
     {
         new(CosmicExtra.ChainedMissions, "Chained missions",
-            "Missions that open once the one before them in their chain is done with gold. Taken when they're on the board and pay best.", true),
+            "Missions that open once the one before them in their chain is done with gold. Taken when they're on the board and pay best."),
         new(CosmicExtra.WeatherTimeMissions, "Weather and time missions",
-            "Missions that are only on the board in certain weather or at certain Eorzea times. Taken while they're there, never waited for.", true),
+            "Missions that are only on the board in certain weather or at certain Eorzea times. Taken while they're there, never waited for."),
         new(CosmicExtra.MasterMissions, "Master missions (Auxesia)",
-            "Tool Mastery missions on Auxesia: long crafts with a high score to reach. They pay Exploration Tokens.", true),
+            "Work on Tool Mastery on Auxesia with a completed cosmic tool. These missions pay Exploration Tokens."),
         new(CosmicExtra.MateriaAtCap, "Buy materia at the Cosmocredit cap",
             "When Cosmocredits reach the 30,000 cap (within a mission's worth) and the shopping list is empty, buys the top crafter and gatherer materia, one of each in turn, until 5,000 are left. "
-            + "Off, the loop keeps going and what's beyond the cap is lost.", true),
-        new(CosmicExtra.CriticalMissions, "Critical missions",
-            "A red alert's missions, with big rewards. They come in a later version.", false),
-        new(CosmicExtra.RedAlerts, "Red alerts",
-            "Going to a red alert's sites when one starts on the planet. Comes in a later version.", false),
+            + "Off, the loop keeps going and what's beyond the cap is lost."),
+        new(CosmicExtra.CriticalMissions | CosmicExtra.RedAlerts, "Red alerts and critical missions",
+            "Finish the current mission, then join the active alert on a selected class and deliver its supplies."),
         new(CosmicExtra.TwoClassMissions, "Two-class missions",
             "Sinus Ardorum missions where a miner, botanist or fisher gathers the material and a crafter makes the item, in rounds until gold. "
-            + "Tick both: the gatherer and the crafter it pairs with.", true),
+            + "Tick both: the gatherer and the crafter it pairs with."),
         new(CosmicExtra.CosmicFortunes, "Cosmic Fortunes",
             "Draws cosmic fortunes with the planet's credits (1,000 a spin; they buy nothing else): when they near the 10,000 cap, and before the "
-            + "loop ends. Big Bang tickets are drawn too. It picks the wheel with the better prizes (unlockables, then rarer items).", true),
+            + "loop ends. Big Bang tickets are drawn too. It picks the wheel with the better prizes (unlockables, then rarer items)."),
         new(CosmicExtra.MechOps, "Mech ops",
-            "Taking part in mech ops. Comes in a later version.", false),
+            "Join an available mech operation as ground support, or enable pilot applications below."),
+        new(CosmicExtra.ArtifactSearch, "Artifact Search",
+            "Use drone modules on Oizys and Auxesia to find artifacts and take them to Kaede."),
     };
 
     private List<DropdownItem>? extraItems;
@@ -608,22 +606,37 @@ internal sealed class CosmicPage : Page
         using (Ui.Section("Extras", "What the loop may take on besides basic missions. Hover one for what it does.", small: true))
         {
             ImGui.Dummy(new Vector2(0, 2 * s));
-            var on = Extras.Count(e => e.Ready && S.Has(e.Flag));
-            var ready = Extras.Count(e => e.Ready);
-            if (Ui.DropdownField("##extras", $"{on} of {ready} on", "Pick extras", 320 * s, FontAwesomeIcon.Star))
-                extraItems = Extras.Select(e => new DropdownItem(e.Label, e.Ready ? null : "later", Disabled: !e.Ready, Tooltip: e.Tooltip)).ToList();
+            var on = Extras.Count(e => S.Has(e.Flag));
+            if (Ui.DropdownField("##extras", $"{on} of {Extras.Length} on", "Pick extras", 320 * s, FontAwesomeIcon.Star))
+                extraItems = Extras.Select(e => new DropdownItem(e.Label, Tooltip: e.Tooltip)).ToList();
             var pick = Ui.DropdownList("##extras", extraItems, -1, "", 380 * s, i => S.Has(Extras[i].Flag));
             if (pick >= 0)
             {
-                S.Extras ^= Extras[pick].Flag;
+                var flag = Extras[pick].Flag;
+                S.Extras = S.Has(flag) ? S.Extras & ~flag : S.Extras | flag;
                 Config.Save();
             }
-            var names = Extras.Where(e => e.Ready && S.Has(e.Flag)).Select(e => e.Label).ToList();
+            var names = Extras.Where(e => S.Has(e.Flag)).Select(e => e.Label).ToList();
             if (names.Count > 0)
                 using (Ui.F.Small.Push()) Ui.Wrapped("On: " + string.Join(", ", names) + ".", Palette.TextMuted);
         }
+        if (S.Has(CosmicExtra.MechOps))
+        {
+            var pilot = S.ApplyAsPilot;
+            if (Ui.Checkbox("Apply as a pilot", ref pilot,
+                    "Spend a pilot's licence to enter the lottery. Leave this off to join as ground support."))
+            { S.ApplyAsPilot = pilot; Config.Save(); }
+            if (pilot)
+            {
+                var buy = S.BuyPilotLicence;
+                if (Ui.Checkbox("Buy a missing pilot's licence", ref buy,
+                        "Allow up to 1,000 planetary credits per mech operation. Otherwise, join ground support when you have no licence."))
+                { S.BuyPilotLicence = buy; Config.Save(); }
+            }
+        }
         // Each extra is ticked in that list: the search finds it by its name and what it does, and lights up the part.
-        foreach (var e in Extras.Where(e => e.Ready)) Ui.Found(e.Label, e.Tooltip);
+        foreach (var e in Extras) Ui.Found(e.Label, e.Tooltip);
+        Ui.Found("Apply as a pilot", "Pilot lottery, licences and ground support");
         Ui.EndCard();
     }
 
@@ -639,8 +652,7 @@ internal sealed class CosmicPage : Page
         var data = Ui.Collecting ? null : Plans.Catalog?.Cosmic();
         if (data == null && !Ui.Collecting) return;
         Ui.BeginCard(width: w);
-        using (Ui.Section("Shopping list", "Things from the Cosmocredit trader. With the shopping list as the goal the loop earns what they cost and buys them; "
-                                           + "at the Cosmocredit cap it buys them first, whatever the goal.", small: true)) { }
+        using (Ui.Section("Shopping list", "Choose items from the planetary exchanges. The shopping goal earns their currencies and visits the trader who sells them.", small: true)) { }
         if (data == null)
         {
             Ui.EndCard();
@@ -648,6 +660,15 @@ internal sealed class CosmicPage : Page
         }
         ImGui.Dummy(new Vector2(0, 2 * s));
         CosmicWish? remove = null;
+        if (S.PendingPurchase is { } pending)
+        {
+            Ui.Wrapped($"Check your bags and currency for the last exchange of {Plans.Catalog?.ItemName(pending.Item)}. Adjust the list if needed after checking.", Palette.Warn);
+            if (module.Planner.CurrentCharacter != S.PurchaseOwner)
+                Ui.Muted("Sign in with the character who bought this item to check the receipt.");
+            else if (!module.Loop.Active && Ui.LinkButton("I have checked the exchange", Palette.Accent))
+                Services.Framework.RunOnFrameworkThread(() => { if (S.PendingPurchase == pending) module.Loop.ReviewPurchase(); });
+        }
+        ImGui.BeginDisabled(module.Loop.Active || S.PendingPurchase != null);
         foreach (var wish in S.Shopping)
         {
             var item = data.Shop.FirstOrDefault(x => x.ItemId == wish.ItemId);
@@ -664,7 +685,7 @@ internal sealed class CosmicPage : Page
             if (ImGui.InputInt("##wish" + wish.ItemId, ref count, 1, 10)) { wish.Count = Math.Clamp(count, 1, 999); Config.Save(); }
             ImGui.SameLine(0, 10 * s);
             ImGui.SetCursorPosY(rowY + 5 * s);
-            Ui.Muted($"{wish.Count * item.Cost:N0} {CurrencyName(item)}");
+            Ui.Muted($"{Core.Logic.Run.ExchangeBalance.CostFor(wish.Count, item.Count, item.Cost):N0} {CurrencyName(item)}");
             ImGui.SameLine(0, 6 * s);
             ImGui.SetCursorPosY(rowY);
             if (Ui.IconButton("##unwish" + wish.ItemId, FontAwesomeIcon.Times, "Take it off the list", Ui.Kind.Danger)) remove = wish;
@@ -676,34 +697,38 @@ internal sealed class CosmicPage : Page
             using (Ui.F.Small.Push()) Ui.Wrapped($"{Plans.Catalog?.ItemName(gone.ItemId) ?? "An item"} isn't sold by the trader any more; the loop takes it off the list.", Palette.Warn);
         }
 
-        if (Ui.DropdownField("##addshop", null, "Add something from the Cosmocredit trader", 400 * s, FontAwesomeIcon.Plus))
+        if (Ui.DropdownField("##addshop", null, "Add an item from a planetary exchange", 400 * s, FontAwesomeIcon.Plus))
         {
             shopList = data.Shop.OrderBy(x => x.ShopId == 1770977 ? 0 : 1).ThenBy(x => x.Index).ToList();
-            shopItems = shopList.Select(x => new DropdownItem(x.Name, x.Dronebits ? $"{x.Cost:N0} dronebits" : $"{x.Cost:N0}", GameIcon: x.Icon,
-                Tooltip: x.Dronebits ? $"From Kaede on {x.Planet?.Name()}, for its dronebits; it only works on {x.Planet?.Name()}." : null)).ToList();
+            shopItems = shopList.Select(x => new DropdownItem(x.Name, $"{x.Cost:N0} {CurrencyName(x)}", GameIcon: x.Icon,
+                Tooltip: x.Planet is { } p ? $"Sold on {p.Name()}." : null)).ToList();
         }
         var pick = Ui.DropdownList("##addshop", shopItems, -1, "The trader's stock couldn't be read.", 420 * s);
         if (pick >= 0)
         {
             var item = shopList[pick];
             var existing = S.Shopping.FirstOrDefault(x => x.ItemId == item.ItemId);
-            if (existing != null) existing.Count++;
+            if (existing != null) existing.Count = Math.Min(999, existing.Count + 1);
             else S.Shopping.Add(new CosmicWish { ItemId = item.ItemId, Count = 1 });
             Config.Save();
         }
+        ImGui.EndDisabled();
         if (S.Shopping.Count > 0)
         {
             var cost = CosmicPlanner.ShoppingCost(S, data);
-            var have = Game.Cosmic.Credits;
+            var have = module.Planner.Currency(Planets.Cosmocredit);
             if (cost > 0)
                 using (Ui.F.Small.Push())
                     Ui.Wrapped(cost <= have ? $"Costs {cost:N0} Cosmocredits; you have {have:N0}, enough for all of it."
                         : $"Costs {cost:N0} Cosmocredits; you have {have:N0}, so {cost - have:N0} to earn.", Palette.TextMuted);
-            foreach (var p in new[] { Planet.Oizys, Planet.Auxesia })
+            foreach (var p in Planets.All)
             {
+                var tokens = CosmicPlanner.CostIn(S, data, p.ExplorationToken());
+                if (tokens > 0) using (Ui.F.Small.Push())
+                    Ui.Wrapped($"{p.Name()} exploration tokens · {module.Planner.Currency(p.ExplorationToken()):N0} held of {tokens:N0} needed", Palette.TextMuted);
                 var bits = CosmicPlanner.DronebitCost(S, data, p);
                 if (bits <= 0) continue;
-                var got = GameState.CurrencyCount(p.Dronebit());
+                var got = module.Planner.Currency(p.Dronebit());
                 using (Ui.F.Small.Push())
                     Ui.Wrapped($"{p.Name()} Drone Modules cost {bits:N0} dronebits; you have {got:N0}."
                                + (bits > Planets.DronebitCap ? $" That's more than the {Planets.DronebitCap:N0} dronebits can hold at once, so they're bought in parts." : ""),
@@ -714,7 +739,7 @@ internal sealed class CosmicPage : Page
     }
 
     private string CurrencyName(CosmicShopItem item)
-        => item.Dronebits ? Plans.Catalog?.ItemNamePlural(item.Currency) ?? "dronebits" : "Cosmocredits";
+        => Plans.Catalog?.ItemNamePlural(item.Currency) ?? "currency";
 
     /// <summary>"1 h 20 min", "45 min".</summary>
     public static string Duration(TimeSpan t)

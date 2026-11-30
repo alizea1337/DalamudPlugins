@@ -91,7 +91,8 @@ public static class GatherGoals
 
     /// <summary>A miner's or botanist's own mission kind the loop does now.</summary>
     public static bool Supported(this GatherGoal goal) => goal is GatherGoal.LimitedPoints or GatherGoal.TimeAttack or GatherGoal.Items
-        or GatherGoal.Chains or GatherGoal.Boons or GatherGoal.ChainsAndBoons or GatherGoal.Collectables or GatherGoal.CollectablesAndItems;
+        or GatherGoal.Chains or GatherGoal.Boons or GatherGoal.ChainsAndBoons or GatherGoal.Collectables or GatherGoal.CollectablesAndItems
+        or GatherGoal.Reduction or GatherGoal.ToolMastery;
 
     /// <summary>Scored by chains (Solid Reason / Ageless Words for more attempts).</summary>
     public static bool ScoresChains(this GatherGoal goal) => goal is GatherGoal.Chains or GatherGoal.ChainsAndBoons;
@@ -109,7 +110,7 @@ public static class GatherGoals
     public static bool IsFishing(this GatherGoal goal) => goal is >= GatherGoal.FishVariety and <= GatherGoal.FishToolMastery;
 
     /// <summary>A fisher's own mission kind the loop does now (everything but Tool Mastery).</summary>
-    public static bool FisherSupported(this GatherGoal goal) => goal.IsFishing() && goal != GatherGoal.FishToolMastery;
+    public static bool FisherSupported(this GatherGoal goal) => goal.IsFishing();
 
     /// <summary>The time left is scored (10 points a second): a gatherer's time attack, and the fisher's three "as quickly as possible" kinds.</summary>
     public static bool ScoresTime(this GatherGoal goal) => goal is GatherGoal.TimeAttack or GatherGoal.FishVariety or GatherGoal.FishSpecified or GatherGoal.FishAny;
@@ -129,9 +130,6 @@ public static class GatherGoals
     /// <summary>Why the loop doesn't take a gatherer's or fisher's own mission of this kind, for the Cosmic Exploration page; null when it does.</summary>
     public static string? SkipReason(this GatherGoal goal) => goal switch
     {
-        GatherGoal.Reduction => "Reduction missions come in a later version",
-        GatherGoal.ToolMastery => "Tool Mastery missions for gatherers come in a later version",
-        GatherGoal.FishToolMastery => "Tool Mastery missions for fishers come in a later version",
         GatherGoal.Critical => "Red alert missions are left out: they end in gold or nothing",
         GatherGoal.None => "Not a gathering mission",
         _ => null,

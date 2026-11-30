@@ -85,9 +85,9 @@ public class CosmicFisherTests
     [InlineData(120u, GatherGoal.FishLargest, true)]
     [InlineData(121u, GatherGoal.FishNumberAndSize, true)]
     [InlineData(122u, GatherGoal.FishCollectables, true)]
-    [InlineData(315u, GatherGoal.FishToolMastery, false)]
-    [InlineData(316u, GatherGoal.FishToolMastery, false)]
-    [InlineData(317u, GatherGoal.FishToolMastery, false)]
+    [InlineData(315u, GatherGoal.FishToolMastery, true)]
+    [InlineData(316u, GatherGoal.FishToolMastery, true)]
+    [InlineData(317u, GatherGoal.FishToolMastery, true)]
     public void The_fishers_text_rows_say_what_is_scored(uint text, GatherGoal goal, bool supported)
     {
         Assert.Equal(goal, GatherGoals.FromText(text));
@@ -102,7 +102,7 @@ public class CosmicFisherTests
     public void Fisher_kinds_are_grouped_by_what_they_score()
     {
         var fisher = Enum.GetValues<GatherGoal>().Where(g => g.FisherSupported()).ToList();
-        Assert.Equal(10, fisher.Count);
+        Assert.Equal(11, fisher.Count);
         Assert.Equal(new[] { GatherGoal.FishVariety, GatherGoal.FishSpecified, GatherGoal.FishAny }, fisher.Where(g => g.ScoresTime()));
         Assert.True(GatherGoal.TimeAttack.ScoresTime());
         Assert.Equal(new[] { GatherGoal.FishVarietyLimitedBait, GatherGoal.FishLargestLimitedBait, GatherGoal.FishCollectablesLimitedBait }, fisher.Where(g => g.LimitedBait()));
@@ -117,10 +117,10 @@ public class CosmicFisherTests
     [Fact]
     public void Left_out_fisher_missions_say_why_in_the_gatherers_words()
     {
-        Assert.Equal("Tool Mastery missions for fishers come in a later version", GatherGoal.FishToolMastery.SkipReason());
-        Assert.Equal("Tool Mastery missions for gatherers come in a later version", GatherGoal.ToolMastery.SkipReason());
+        Assert.Null(GatherGoal.FishToolMastery.SkipReason());
+        Assert.Null(GatherGoal.ToolMastery.SkipReason());
         Assert.Equal("Red alert missions are left out: they end in gold or nothing", GatherGoal.Critical.SkipReason());
-        Assert.Equal("Reduction missions come in a later version", GatherGoal.Reduction.SkipReason());
+        Assert.Null(GatherGoal.Reduction.SkipReason());
         Assert.Equal("Not a gathering mission", GatherGoal.None.SkipReason());
         Assert.Null(GatherGoal.Chains.SkipReason());
     }
@@ -334,7 +334,7 @@ public class CosmicFisherTests
         Assert.Equal(new uint[] { 99999 }, partly.Unknown);
         Assert.Equal("No bait is known for its fish",
             FisherMissions.Plan(Fisher(4, GatherGoal.FishSize, scored: new uint[] { 45695 }, baits: Array.Empty<MissionBait>()), Data).SkipReason);
-        Assert.Equal("Tool Mastery missions for fishers come in a later version", FisherMissions.Plan(Fisher(5, GatherGoal.FishToolMastery, area: Hole3), Data).SkipReason);
+        Assert.Equal("Its three Tool Mastery stages are missing or inconsistent", FisherMissions.Plan(Fisher(5, GatherGoal.FishToolMastery, area: Hole3), Data).SkipReason);
         Assert.Equal("Red alert missions are left out: they end in gold or nothing", FisherMissions.Plan(Fisher(6, GatherGoal.Critical, area: Hole3), Data).SkipReason);
         Assert.Equal("Not a fisher mission", FisherMissions.Plan(Fisher(7, GatherGoal.FishVariety, second: 9, area: Hole3), Data).SkipReason);
     }
@@ -463,7 +463,7 @@ public class CosmicFisherTests
     public void Fisher_kinds_the_loop_leaves_out_are_skipped_by_the_judge_too()
     {
         var tm = CosmicPicker.JudgeGatherer(Fisher(1, GatherGoal.FishToolMastery), null, null);
-        Assert.Equal((Tier.None, "Tool Mastery missions for fishers come in a later version"), (tm.Tier, tm.Reason));
+        Assert.Equal((Tier.None, "Its three Tool Mastery stages are missing or inconsistent"), (tm.Tier, tm.Reason));
         Assert.Equal(Tier.None, CosmicPicker.JudgeGatherer(Fisher(2, GatherGoal.Critical), null, null).Tier);
     }
 

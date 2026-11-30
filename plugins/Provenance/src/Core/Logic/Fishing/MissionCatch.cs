@@ -35,6 +35,9 @@ public sealed record MissionCatch
 
     /// <summary>The mission lends Stellar Hookset: it hooks a counting fish's bite whenever it's ready (it replaces the hookset).</summary>
     public bool StellarHookset { get; init; }
+    public uint HooksetAction { get; init; } = FishingIds.StellarHookset;
+    /// <summary>A charged hookset to save for a particular bite, when the mission's fish can be told apart.</summary>
+    public (Tug Tug, double Earliest)? HooksetBite { get; init; }
 
     /// <summary>The mission lends Multihook: it hooks a counting fish's bite while it has charges, never on a mooch.</summary>
     public bool Multihook { get; init; }

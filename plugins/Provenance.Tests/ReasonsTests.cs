@@ -37,10 +37,10 @@ public class ReasonsTests
     }
 
     [Fact]
-    public void Content_not_supported_yet_comes_first_and_other_ways_follow()
+    public void Expedition_sources_come_first_and_other_ways_follow()
     {
         var src = new ItemSources(Obtain.GatherElsewhere, 0, Places: Place.Diadem);
-        Assert.Equal("Only gathered in the Diadem, which Provenance doesn't support yet; also sold by other players on the market board, which Provenance doesn't use",
+        Assert.Equal("Only gathered in the Diadem, available under Expeditions; also sold by other players on the market board, which Provenance doesn't use",
             Reasons.NoWay(src, new[] { new OtherSource(OtherWay.MarketBoard) }, 0));
     }
 
@@ -64,10 +64,10 @@ public class ReasonsTests
         => Assert.Equal("Vendor price 12,000 gil is above your cap of 10,000 (Settings, General)", Reasons.VendorCap(12000, 10000));
 
     [Fact]
-    public void Reduction_from_content_not_supported_yet()
+    public void Reduction_ingredients_point_to_their_expedition()
     {
         var src = new ItemSources(Obtain.ReduceElsewhere, 0, Places: Place.Diadem);
-        Assert.Equal("Only from aetherial reduction of collectables gathered in the Diadem, which Provenance doesn't support yet",
+        Assert.Equal("Only from aetherial reduction of collectables gathered in the Diadem, available under Expeditions",
             Reasons.NoWay(src, Array.Empty<OtherSource>(), 0));
     }
 
