@@ -774,6 +774,11 @@ internal sealed unsafe class DeliveryRun : IActivity
             }
             Status = $"Accepting {client.Name}'s rewards";
             var open = DateTime.UtcNow - rewardsSeen;
+            if (open >= TimeSpan.FromMinutes(2))
+            {
+                Finish($"Please accept {client.Name}'s level-up rewards, then start again.", true);
+                return true;
+            }
             if (open < TimeSpan.FromSeconds(0.8)) { Wait(0.3); return true; }
             // The button, as a click; a few seconds without one it can press, the window's confirm.
             if (DeliveryWindow.AcceptRankUp(open > TimeSpan.FromSeconds(4), out var how))
@@ -805,9 +810,15 @@ internal sealed unsafe class DeliveryRun : IActivity
             return false;
         }
         // The skipped cutscene asks "Skip cutscene?" (and a rank-up scene can ask a question of its own): the first answer.
-        if (!Settings.PauseForCutscenes && Interact.Menu() is { Count: >= 2 } prompt)
+        if (!Settings.PauseForCutscenes && !Scene.Busy && Interact.Menu() is { Count: >= 2 } prompt)
         {
-            DebugLog.Write("deliveries", $"cutscene question: [{string.Join(" / ", prompt.Select(e => e.Text.Trim()))}] -> \"{prompt[0].Text.Trim()}\"");
+            if (goal == DeliveryGoal.Achievements && !DeliveryWindow.IsCutsceneSkipMenu())
+            {
+                cutscenePaused = Paused = true;
+                Status = $"Choose an answer in {client.Name}'s cutscene, then resume.";
+                Log(Status, false);
+                return true;
+            }
             if (!cutsceneHandled) Log($"Skipped {client.Name}'s cutscene.", false);
             cutsceneHandled = true;
             prompt[0].Select();
@@ -854,6 +865,7 @@ internal sealed unsafe class DeliveryRun : IActivity
     private void TickAfter(PlannedDelivery d, int count)
     {
         var client = d.Client;
+        if (DateTime.UtcNow - handedAt > TimeSpan.FromMinutes(4)) { FailVisit("the delivery's aftermath didn't end."); return; }
         if (Scene.Busy) { Wait(0.2); return; }
         if (Interact.Ready("SelectYesno") != null)
         {
@@ -871,9 +883,6 @@ internal sealed unsafe class DeliveryRun : IActivity
             return;
         }
         if (Interact.SkipTalk()) { Wait(0.3); return; }
-        // Whatever plays, the aftermath of one hand-over gets a few minutes at most.
-        if (DateTime.UtcNow - handedAt > TimeSpan.FromMinutes(4)) { FailVisit("the delivery's aftermath didn't end."); return; }
-
         var watching = Services.Condition[ConditionFlag.WatchingCutscene] || Services.Condition[ConditionFlag.WatchingCutscene78];
         var cutscene = watching || Services.Condition[ConditionFlag.OccupiedInCutSceneEvent];
         if (cutscene)

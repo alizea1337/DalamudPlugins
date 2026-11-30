@@ -372,6 +372,9 @@ An earned title or a client whose progress the game has yet to confirm gets no h
 collectability counts. The usual limits of six deliveries per client and twelve in total apply each week.
 If you run out, start the expedition again after the weekly reset. Your goal and client choices are saved.
 
+If an included client's count stays unavailable, close the game's Achievements window and press **Start**
+again. This gives Provenance another chance to read that client's progress.
+
 ### Why does Rank up serve the clients below the top level first?
 
 The 12 deliveries a week are shared between all clients, and a delivery to a top-level client levels nobody.
