@@ -302,7 +302,9 @@ you also turn on *Buy a missing pilot's licence*. That setting allows a quoted p
 
 On Oizys and Auxesia the expedition follows a drone's marker, recovers the artifact and takes its record
 to Kaede for appraisal. It can buy a drone module for 200 of that planet's dronebits. Enable *Artifact Search*
-under *Extras* to include it in a run.
+under *Extras* to include one search between stellar missions. If a launch cannot be confirmed, ordinary missions
+continue. On that planet, check your map and bags, stop the expedition and select *I have checked the drone launch*
+under *Extras*. If the same module is still in your bags and no site or record appeared, the next run can use it again.
 
 ### Does it do gathering and fishing missions?
 

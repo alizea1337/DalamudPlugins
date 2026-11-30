@@ -39,6 +39,19 @@ public sealed class MechObjectives
         => now >= (working ? progressBy : stepBy);
     public static bool LicenceMissing(uint log, bool applied, bool received) => log == 10894 && applied && !received;
 
+    public static MechWork PilotSelection(MechEvent op, long serverTime, bool won, bool lost)
+    {
+        if (op.Id == 0 || serverTime >= op.Ends) return MechWork.None;
+        if (won) return MechWork.Board;
+        if (lost) return MechWork.Ground;
+        // The result can arrive just after the server's registration deadline. When relogging mid-event, the
+        // registration timestamp may be missing; the same operation's end still bounds the outstanding application.
+        const int resultGrace = 30;
+        var deadline = op.AppliesUntil > 0 && op.AppliesUntil < op.Ends
+            ? op.AppliesUntil + Math.Min(resultGrace, op.Ends - op.AppliesUntil) : op.Ends;
+        return serverTime < deadline ? MechWork.WaitSelection : MechWork.None;
+    }
+
     public static bool JoinButton(string instruction, string button)
     {
         // LogMessage 10844 names the actual HUD button in all four supported game languages.

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+**Unreleased changes**
 
 - Ocean Fishing and The Diadem now appear under Expeditions. Ocean Fishing fishes for voyage points, can focus
   on voyage missions, and takes Fish Guide targets from Logbook. The Diadem can gather, inspect materials,

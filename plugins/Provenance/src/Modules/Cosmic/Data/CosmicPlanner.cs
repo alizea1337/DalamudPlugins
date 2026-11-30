@@ -82,6 +82,7 @@ internal sealed class CosmicPlanner
     private CharacterStats? characterStats;
     private ulong character;
     public ulong CurrentCharacter => character;
+    public ArtifactModule? LaunchToCheck { get; private set; }
     private DateTime nextRead;
 
     public void ObserveCharacter()
@@ -90,6 +91,7 @@ internal sealed class CosmicPlanner
         if (who != character)
         {
             characterStats = null;
+            LaunchToCheck = null;
             character = who;
             frozenKey = null;
             last = null;
@@ -100,6 +102,8 @@ internal sealed class CosmicPlanner
         var levels = new int[19];
         for (uint job = 8; job <= 18; job++) levels[job] = GameState.JobLevel(job);
         characterStats = new(levels, Currencies.ToDictionary(id => id, GameState.CurrencyCount));
+        LaunchToCheck = core.Config.Cosmic.ArtifactModules?.Find(m => m.Owner == who && m.NeedsReview &&
+            core.Plans.Catalog?.Cosmic().Shop.Any(i => i.ItemId == m.Item && i.Dronebits && i.Planet == Game.Cosmic.CurrentPlanet) == true);
         nextRead = now.AddSeconds(1);
     }
 

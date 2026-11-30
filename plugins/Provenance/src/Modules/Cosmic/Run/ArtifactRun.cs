@@ -68,6 +68,7 @@ internal sealed class ArtifactRun
         { ReplaceModule(null); saved = null; }
         if (saved is { Issued: true })
         {
+            if (saved.NeedsReview) return false;
             Listen();
             Set(Step.Scan, "Checking the previous drone launch and its marked site", 35);
             return true;
@@ -165,7 +166,16 @@ internal sealed class ArtifactRun
         var now = DateTime.UtcNow;
         if (Owner != character || Game.Cosmic.CurrentPlanet != planet || Game.Cosmic.ActiveMission != 0 || MechOperation.PlayerOwns(false, false) != null)
         { Fail("An active mission, mech operation or planet change interrupted the artifact search."); return; }
-        if (now >= by) { Fail($"Timed out while {Status.TrimEnd('.').ToLowerInvariant()}. Check your map and inventory."); return; }
+        if (now >= by)
+        {
+            if (step == Step.Scan && SavedModule() is { Issued: true } launch)
+            {
+                ReplaceModule(launch with { NeedsReview = true });
+                Fail($"The drone launch on {planet.Name()} could not be confirmed. Check your map and modules under Extras.");
+            }
+            else Fail($"Timed out while {Status.TrimEnd('.').ToLowerInvariant()}. Check your map and inventory.");
+            return;
+        }
         if (step == Step.Buy)
         {
             if (GameState.BagCount(module.ItemId) == beforeModules && GameState.CurrencyCount(planet.Dronebit()) == beforeBits &&

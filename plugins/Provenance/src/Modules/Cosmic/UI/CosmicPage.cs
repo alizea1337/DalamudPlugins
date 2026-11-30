@@ -635,6 +635,14 @@ internal sealed class CosmicPage : Page
                 { S.BuyPilotLicence = buy; Config.Save(); }
             }
         }
+        if (!Ui.Collecting && module.Planner.LaunchToCheck is { } launch)
+        {
+            Ui.Wrapped("Check your map for a drone marker and your bags for the module or an ancient record. Artifact Search is waiting for this check.", Palette.Warn);
+            if (module.Loop.Active) Ui.Muted("Stop the expedition to confirm the launch.");
+            else if (S.PendingPurchase != null) Ui.Muted("Check the outstanding exchange under Shopping list first.");
+            else if (Ui.LinkButton("I have checked the drone launch", Palette.Accent))
+                Services.Framework.RunOnFrameworkThread(() => module.Loop.ReviewDrone(launch));
+        }
         // Each extra is ticked in that list: the search finds it by its name and what it does, and lights up the part.
         foreach (var e in Extras) Ui.Found(e.Label, e.Tooltip);
         Ui.Found("Apply as a pilot", "Pilot lottery, licences and ground support");

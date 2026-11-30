@@ -64,7 +64,8 @@ internal sealed class MechRun(CoreContext core)
         price = 0;
         Game.Cosmic.CloseBoard();
         Services.Chat.LogMessage += OnLog;
-        Set(Step.Choose, $"Preparing for {site.Name}");
+        if (!op.Joined && (op.Submitted || op.Accepted)) WaitForLottery();
+        else Set(Step.Choose, $"Preparing for {site.Name}");
         return true;
     }
 
@@ -102,7 +103,8 @@ internal sealed class MechRun(CoreContext core)
         { Fail("The character, planet or duty changed during the mech operation."); return; }
         if (personalReward || confirmedEnd && points) { Finish($"Completed {site.Name} with a confirmed contribution."); return; }
         var op = MechOperation.Read();
-        if (op.Id != Event.Id || op.Ends != Event.Ends || GameState.ServerTime() >= Event.Ends || confirmedEnd)
+        var serverTime = GameState.ServerTime();
+        if (op.Id != Event.Id || op.Ends != Event.Ends || serverTime >= Event.Ends || confirmedEnd)
         {
             if (step != Step.Result) { CancelTravel(); Set(Step.Result, "Checking the operation result and your contribution", 12); }
             else if (now >= by) Fail("The mech operation ended without a confirmed personal contribution.");
@@ -112,6 +114,23 @@ internal sealed class MechRun(CoreContext core)
         if (op.Accepted && !lost) accepted = true;
         if (op.Joined) joined = true;
         if (accepted && !AllowsPilot) { Fail("The pilot option is off. Your pilot selection is waiting in the game."); return; }
+        if (step is Step.Panel or Step.Apply && (submitted || accepted || lost))
+        {
+            ClosePanel();
+            WaitForLottery();
+        }
+        if (step == Step.Lottery)
+        {
+            if (needsLicence && !submitted && !accepted && !lost) { Licence(op); return; }
+            switch (MechObjectives.PilotSelection(op, serverTime, accepted, lost))
+            {
+                case MechWork.Board: ClosePanel(); Set(Step.Board, "Boarding the selected mech", 60); break;
+                case MechWork.Ground: ClosePanel(); Set(Step.Choose, "Pilot lottery lost. Joining ground support", 150); break;
+                case MechWork.WaitSelection: if (submitted) Status = "Waiting for pilot selection"; break;
+                case MechWork.None: Fail("The game did not confirm the pilot lottery result after registration closed."); break;
+            }
+            return;
+        }
         if (step is Step.Work or Step.Target or Step.Scanner)
         {
             var score = MechOperation.Contribution();
@@ -146,7 +165,6 @@ internal sealed class MechRun(CoreContext core)
         {
             case Step.Choose: Choose(op); break;
             case Step.Panel:
-                if (submitted || accepted) { Set(Step.Lottery, "Waiting for pilot selection", 180); break; }
                 if (needsLicence) { Licence(op); break; }
                 if (!AllowsPilot || !Open(op)) { groundOnly = true; Set(Step.Choose, "Waiting for ground support", 120); break; }
                 if (Scene.Busy || ArtifactSearch.Dialogue) break;
@@ -159,15 +177,9 @@ internal sealed class MechRun(CoreContext core)
                 else if (!entered && MechOperation.OpenPanel()) entered = true;
                 break;
             case Step.Apply:
-                if (submitted || accepted) { ClosePanel(); Set(Step.Lottery, "Waiting for pilot selection", 180); break; }
                 if (needsLicence) { Licence(op); break; }
                 if (AllowsPilot && Open(op) && ArtifactSearch.CanConfirm() &&
-                    Questions.Answer(application) == QuestionAnswer.Answered) Set(Step.Lottery, "Waiting for the pilot application receipt", 180);
-                break;
-            case Step.Lottery:
-                if (needsLicence && !submitted) { Licence(op); break; }
-                if (accepted) { ClosePanel(); Set(Step.Board, "Boarding the selected mech", 60); break; }
-                if (lost) { ClosePanel(); Set(Step.Choose, "Pilot lottery lost. Joining ground support", 150); }
+                    Questions.Answer(application) == QuestionAnswer.Answered) WaitForLottery();
                 break;
             case Step.Counter: Counter(op); break;
             case Step.Purchase:
@@ -217,7 +229,7 @@ internal sealed class MechRun(CoreContext core)
         switch (role)
         {
             case MechWork.Apply: Set(Step.Panel, "Opening pilot registration"); break;
-            case MechWork.WaitSelection: Set(Step.Lottery, "Waiting for pilot selection", 180); break;
+            case MechWork.WaitSelection: WaitForLottery(); break;
             case MechWork.Board: Set(Step.Board, "Boarding the selected mech", 60); break;
             case MechWork.Support: case MechWork.Pilot: StartWork(); break;
             case MechWork.Ground:
@@ -226,6 +238,12 @@ internal sealed class MechRun(CoreContext core)
                 Set(Step.Field, $"Travelling to {site.Name} for ground support", 210);
                 break;
         }
+    }
+
+    private void WaitForLottery()
+    {
+        step = Step.Lottery;
+        Status = submitted || accepted ? "Waiting for pilot selection" : "Waiting for the pilot application receipt";
     }
 
     private void Licence(MechEvent op)

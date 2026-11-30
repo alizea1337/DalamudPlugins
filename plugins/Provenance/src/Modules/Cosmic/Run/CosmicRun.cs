@@ -1534,6 +1534,22 @@ internal sealed unsafe class CosmicRun : IActivity
             ClearPurchase();
     }
 
+    public void ReviewDrone(ArtifactModule saved)
+    {
+        if (Active || !Services.Framework.IsInFrameworkUpdateThread || !Services.ClientState.IsLoggedIn || !Services.PlayerState.IsLoaded ||
+            Game.Cosmic.CurrentPlanet is not { } planet ||
+            Settings.PendingPurchase != null || Settings.ArtifactModules?.Contains(saved) != true ||
+            Data?.Shop.Any(i => i.ItemId == saved.Item && i.Planet == planet && i.Dronebits) != true) return;
+        var records = ArtifactSearch.Records(planet);
+        if (records.Length != 3) return;
+        var found = ArtifactSearch.Mark(planet).HasValue || records.Any(id => GameState.BagCount(id) > 0);
+        var reviewed = saved.AfterReview(Services.PlayerState.ContentId, saved.Item, GameState.BagCount(saved.Item), found);
+        if (reviewed == saved) return;
+        Settings.ArtifactModules.Remove(saved);
+        if (reviewed != null) Settings.ArtifactModules.Add(reviewed);
+        core.Config.Save();
+    }
+
     private void ClearPurchase()
     {
         Settings.PendingPurchase = null;

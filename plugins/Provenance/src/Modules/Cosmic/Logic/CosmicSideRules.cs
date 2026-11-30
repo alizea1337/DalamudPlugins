@@ -9,12 +9,19 @@ public enum MechWork { None, Apply, WaitSelection, Board, Ground, Support, Pilot
 public readonly record struct MechEvent(uint Id, long AppliesFrom, long AppliesUntil, long SupportFrom, long Ends,
     bool ApplicationsOpen, bool SupportOpen, bool Active, bool Joined, bool Submitted, bool Accepted);
 public sealed record PilotLicencePurchase(ulong Owner, uint Event, long Ends);
-public sealed record ArtifactModule(ulong Owner, uint Item, int Keep, bool Issued = false)
+public sealed record ArtifactModule(ulong Owner, uint Item, int Keep, bool Issued = false, bool NeedsReview = false)
 {
     public bool CanLaunch(ulong owner, uint item, int held)
         => !Issued && Owner == owner && Item == item && Keep >= 0 && (long)held == (long)Keep + 1;
     public bool Consumed(ulong owner, uint item, int held, bool found)
         => Issued && Owner == owner && Item == item && held == Keep && found;
+
+    public ArtifactModule? AfterReview(ulong owner, uint item, int held, bool found)
+    {
+        if (!Issued || !NeedsReview || Owner != owner || Item != item || held < 0) return this;
+        var savedUnit = this with { Issued = false, NeedsReview = false };
+        return !found && savedUnit.CanLaunch(owner, item, held) ? savedUnit : null;
+    }
 }
 
 public static class CosmicSideRules

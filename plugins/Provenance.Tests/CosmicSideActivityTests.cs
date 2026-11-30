@@ -30,6 +30,30 @@ public class CosmicSideActivityTests
     }
 
     [Fact]
+    public void The_server_registration_window_and_result_grace_apply_equally_to_new_and_restored_pilot_applications()
+    {
+        var op = Event with { AppliesFrom = 1000, AppliesUntil = 1450, Ends = 2050, Submitted = true };
+        Assert.Equal(MechWork.WaitSelection, MechObjectives.PilotSelection(op, 1000, false, false));
+        Assert.Equal(MechWork.WaitSelection, MechObjectives.PilotSelection(op, 1181, false, false));
+        Assert.Equal(MechWork.WaitSelection, MechObjectives.PilotSelection(op, 1450, false, false));
+        Assert.Equal(MechWork.WaitSelection, MechObjectives.PilotSelection(op, 1479, false, false));
+        Assert.Equal(MechWork.None, MechObjectives.PilotSelection(op, 1480, false, false));
+        Assert.Equal(MechWork.None, MechObjectives.PilotSelection(op, 1490, false, false));
+        Assert.Equal(MechWork.Board, MechObjectives.PilotSelection(op, 1480, true, false));
+        Assert.Equal(MechWork.Ground, MechObjectives.PilotSelection(op, 1480, false, true));
+    }
+
+    [Fact]
+    public void The_pilot_result_wait_is_bounded_even_when_the_server_omits_registration_time()
+    {
+        var op = Event with { AppliesUntil = 440, Ends = 450, Submitted = true };
+        Assert.Equal(MechWork.WaitSelection, MechObjectives.PilotSelection(op, 449, false, false));
+        Assert.Equal(MechWork.None, MechObjectives.PilotSelection(op, 450, true, false));
+        Assert.Equal(MechWork.WaitSelection, MechObjectives.PilotSelection(op with { AppliesUntil = 0 }, 449, false, false));
+        Assert.Equal(MechWork.None, MechObjectives.PilotSelection(op with { AppliesUntil = 0 }, 450, false, false));
+    }
+
+    [Fact]
     public void Expired_flags_or_an_unrelated_announcement_cannot_join_a_mech_op()
     {
         Assert.Equal(MechWork.None, CosmicSideRules.Mech(Event with { Id = 0 }, 130, true, false));
@@ -81,6 +105,20 @@ public class CosmicSideActivityTests
         Assert.True(CosmicSideRules.MayIssueLicence(issued, 8, Event, 130));
         Assert.True(CosmicSideRules.MayIssueLicence(issued, 3, Event with { Id = 8 }, 130));
         Assert.True(CosmicSideRules.MayIssueLicence(issued, 3, Event with { Ends = 900, AppliesFrom = 500, AppliesUntil = 600 }, 550));
+    }
+
+    [Fact]
+    public void Reviewing_an_unconfirmed_launch_can_only_rearm_the_same_characters_one_remaining_module()
+    {
+        var saved = new ArtifactModule(4, 50414, 3, Issued: true, NeedsReview: true);
+        Assert.Equal(saved, saved.AfterReview(7, 50414, 4, false));
+        Assert.Equal(saved, saved.AfterReview(4, 50415, 4, false));
+        var waiting = saved with { NeedsReview = false };
+        Assert.Equal(waiting, waiting.AfterReview(4, 50414, 4, false));
+        Assert.Equal(saved with { Issued = false, NeedsReview = false }, saved.AfterReview(4, 50414, 4, false));
+        Assert.Null(saved.AfterReview(4, 50414, 3, false));
+        Assert.Null(saved.AfterReview(4, 50414, 4, true));
+        Assert.Null(saved.AfterReview(4, 50414, 5, false));
     }
 
     [Fact]
