@@ -49,7 +49,11 @@ public enum LinkAct : byte
 /// <summary>What to do this frame, or how the take ended (<see cref="Done"/>, or <see cref="Failure"/> with the reason).</summary>
 /// <param name="Bad">The failure is the link's own (its holder missing, its ride not coming, put down elsewhere): it is not offered again this session.</param>
 /// <param name="Retryable">The failure passes (a fight, another window, a long scene): asking again later may work.</param>
-public readonly record struct LinkStep(LinkAct Act, bool Done = false, string? Failure = null, bool Bad = false, bool Retryable = false)
+/// <param name="EntryMissing">
+/// The holder's menu had no entry for the link: not held against it once, but counted (<see cref="MenuMisses"/>), as a
+/// link whose entry is never found would otherwise be planned and fail on every trip.
+/// </param>
+public readonly record struct LinkStep(LinkAct Act, bool Done = false, string? Failure = null, bool Bad = false, bool Retryable = false, bool EntryMissing = false)
 {
     public static LinkStep Wait => default;
 }
@@ -77,6 +81,12 @@ public sealed class LinkTake
     public const double SceneWait = 60;
     /// <summary>The whole take ends after this at the latest (waits for another window or a scene not counted).</summary>
     public const double Limit = 120;
+    /// <summary>
+    /// The longest a take can last, its own waits included: <see cref="Limit"/>, other questions left up
+    /// (<see cref="ForeignWait"/> in all), a scene at the far end (<see cref="SceneWait"/>) and the settling after it.
+    /// Loading screens aren't counted: the game ends those.
+    /// </summary>
+    public const double Longest = Limit + ForeignWait + SceneWait + Settle;
     /// <summary>Put down this near the far end, across (and <see cref="ArriveRise"/> up or down), is arriving.</summary>
     public const float ArriveWithin = 10f, ArriveRise = 10f;
     /// <summary>A cosmoliner's far end is its stop's shard (the game's data has no arrival point): anywhere this near it.</summary>
@@ -185,7 +195,7 @@ public sealed class LinkTake
             case LinkWindow.Menu:
                 if (!s.MenuHasOurs)
                 {
-                    end = new LinkStep(LinkAct.Wait, Failure: $"{Capital(link.What)}'s menu entry wasn't found (a quest may be needed, the stop may not be open yet, or the game words it otherwise).");
+                    end = new LinkStep(LinkAct.Wait, Failure: $"{Capital(link.What)}'s menu entry wasn't found (a quest may be needed, the stop may not be open yet, or the game words it otherwise).", EntryMissing: true);
                     return end.Value with { Act = LinkAct.CloseMenu };
                 }
                 return new LinkStep(LinkAct.Choose);

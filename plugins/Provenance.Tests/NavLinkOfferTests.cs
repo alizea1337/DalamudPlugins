@@ -75,6 +75,15 @@ public class NavLinkOfferTests
         Assert.Empty(Offered(new LinkFacts { InDuty = true }, Link(1)));
     }
 
+    [Fact]
+    public void InACosmicExplorationZoneADutyFlagDoesntTakeItsCosmolinersAndElevatorsAway()
+    {
+        // Whatever duty flag the zone sets (it is one by its own kind), its own links stay offered; a fight still stops them.
+        var cosmic = new LinkFacts { InDuty = true, CosmicZone = true };
+        Assert.Equal(new[] { 1u, 2u }, Offered(cosmic, Link(1, LinkTableKind.Cosmoliner), Link(2, LinkTableKind.Elevator)));
+        Assert.Empty(Offered(cosmic with { Fighting = true }, Link(1, LinkTableKind.Cosmoliner)));
+    }
+
     // Rows read from the game (Warp 131093, PlaceName 5459) in each client language.
     [Theory]
     [InlineData("Zur Aben­teurer­gilde in der Ertränkten Sorge (1. OG)", "Zur Abenteurergilde in der Ertränkten Sorge (1. OG)")]

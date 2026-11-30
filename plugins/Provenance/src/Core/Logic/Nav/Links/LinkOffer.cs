@@ -31,23 +31,31 @@ public sealed record LinkFacts
 
     /// <summary>Bound by a duty.</summary>
     public bool InDuty { get; init; }
+
+    /// <summary>
+    /// A Cosmic Exploration zone (its <c>TerritoryIntendedUse</c>): its cosmoliners and elevators stay offered whatever
+    /// duty flag the zone sets (which ones it sets isn't known).
+    /// </summary>
+    public bool CosmicZone { get; init; }
 }
 
 /// <summary>Which of a zone's links the planner is offered now.</summary>
 public static class LinkOffer
 {
     /// <summary>
-    /// The links that can be taken now: none in a fight or a duty; never one that failed this session; their quests
+    /// The links that can be taken now: none in a fight or a duty (in a Cosmic Exploration zone its cosmoliners and
+    /// elevators all the same, whatever duty flag it sets); never one that failed this session; their quests
     /// done; a Cosmic stop or elevator only from its development grade on (none needing a grade when the grade can't be
     /// read); a town's aethernet only between attuned stops (a gate or landing is only arrived at, nothing to attune);
     /// a district's stop not when its list showed it locked; and not when the holder should be in sight and isn't.
     /// </summary>
     public static IReadOnlyList<NavLink> Usable(IReadOnlyList<NavLink> all, LinkFacts f)
     {
-        if (f.Fighting || f.InDuty || all.Count == 0) return Array.Empty<NavLink>();
+        if (f.Fighting || f.InDuty && !f.CosmicZone || all.Count == 0) return Array.Empty<NavLink>();
         var usable = new List<NavLink>(all.Count);
         foreach (var l in all)
         {
+            if (f.InDuty && l.Kind is not (LinkTableKind.Cosmoliner or LinkTableKind.Elevator)) continue;
             if (f.Bad.Contains(l.Id)) continue;
             if (!QuestsDone(l, f)) continue;
             if (l.Grade > 0 && !(f.Grade is { } grade && grade >= l.Grade)) continue;

@@ -128,6 +128,8 @@ public class NavLinkTakeTests
         Assert.Equal(LinkAct.CloseMenu, s.Act);
         Assert.Contains("entry", s.Failure);
         Assert.False(s.Bad);
+        // Said as such, for the session's count of entries never found.
+        Assert.True(s.EntryMissing);
         Assert.False(s.Retryable);
     }
 
@@ -317,5 +319,20 @@ public class NavLinkTakeTests
         g.Window = LinkWindow.None;
         g.At = liner.To + new Vector3(25, 0, 0);
         Assert.True(g.Step(take).Done);
+    }
+}
+
+public class NavLinkMenuMissesTests
+{
+    [Fact]
+    public void AMenuEntryNotFoundTwiceInASessionMakesTheLinkBadOnceItsMissedASecondTime()
+    {
+        var misses = new MenuMisses();
+        Assert.False(misses.Missed(131092));
+        Assert.False(misses.Missed(131093));
+        Assert.True(misses.Missed(131092));
+        // A new session (or character) starts afresh.
+        misses.Clear();
+        Assert.False(misses.Missed(131092));
     }
 }

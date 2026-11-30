@@ -70,8 +70,15 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
     /// <summary>Links that failed this session: never offered again until the plugin starts afresh.</summary>
     private readonly HashSet<uint> badLinks = new();
     private LinkTaker? taker;
-    /// <summary>A housing district's aethernet stops as its list last showed them, by zone and place name: attuned or not.</summary>
+    /// <summary>
+    /// A housing district's aethernet stops as its list last showed them, by zone and place name: attuned or not. Learned
+    /// for one character (<see cref="housingFor"/>, its internal id, never logged): another character, or logging out,
+    /// starts afresh.
+    /// </summary>
     private readonly Dictionary<(uint Zone, uint Place), bool> housingStops = new();
+    private ulong housingFor;
+    /// <summary>Links whose menu entry wasn't found this session (and character): the second time they are bad links too.</summary>
+    private readonly MenuMisses menuMisses = new();
 
     public OwnNavigator(Configuration config, NavMaps maps)
     {
@@ -315,8 +322,9 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
         {
             taker = null;
             // Only the link's own failures keep it out for the session; a fight or another window doesn't.
-            if (step.Bad) badLinks.Add(link.Id);
-            Note($"[!] {step.Failure} ({link}){(step.Bad ? "; not used again this session" : "")}");
+            var bad = step.Bad || step.EntryMissing && menuMisses.Missed(link.Id);
+            if (bad) badLinks.Add(link.Id);
+            Note($"[!] {step.Failure} ({link}){(bad ? step.Bad ? "; not used again this session" : $"; its menu entry wasn't found {MenuMisses.MostMisses} times, not used again this session" : "")}");
             driver.LinkFailed(step.Failure, Now, step.Bad, step.Retryable);
         }
     }
@@ -328,6 +336,7 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
     /// </summary>
     private void WatchHousingAethernet()
     {
+        SameCharacter();
         if (Interact.Ready("TelepotTown") == null) return;
         var agent = AgentTelepotTown.Instance();
         if (agent == null || agent->Data == null) return;
@@ -356,14 +365,32 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
             Bad = badLinks,
             QuestDone = q => QuestManager.IsQuestComplete(q),
             Attuned = row => ui != null && ui->IsAetheryteUnlocked(row),
-            HousingAttuned = place => housingStops.TryGetValue((zone, place), out var open) ? open : null,
+            HousingAttuned = place => SameCharacter() && housingStops.TryGetValue((zone, place), out var open) ? open : null,
             Grade = all.Any(l => l.Grade > 0) ? Grade(zone) : null,
             HolderMissing = l => Vector3.Distance(me, l.From) <= HolderSeenWithin && LinkHolders.Find(l) == null,
             Fighting = c[ConditionFlag.InCombat],
             InDuty = c[ConditionFlag.BoundByDuty] || c[ConditionFlag.BoundByDuty56] || c[ConditionFlag.BoundByDuty95],
+            CosmicZone = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.TerritoryType>().GetRowOrDefault(zone)?.TerritoryIntendedUse.RowId == CosmicUse,
         };
         return LinkOffer.Usable(all, facts);
     }
+
+    /// <summary>
+    /// What was learned for one character (a district's stops, the menu entries never found) is forgotten once another
+    /// one is logged in, or none: true while it is still the same one.
+    /// </summary>
+    private bool SameCharacter()
+    {
+        var now = Services.ClientState.IsLoggedIn && Services.PlayerState.IsLoaded ? Services.PlayerState.ContentId : 0;
+        if (now == housingFor) return now != 0;
+        housingFor = now;
+        housingStops.Clear();
+        menuMisses.Clear();
+        return false;
+    }
+
+    /// <summary>The <c>TerritoryIntendedUse</c> of Cosmic Exploration's zones.</summary>
+    private const uint CosmicUse = 60;
 
     /// <summary>The Cosmic Exploration zone's development grade now (a <c>WKSDevGrade</c> row), or null when it can't be read here.</summary>
     private static int? Grade(uint zone)

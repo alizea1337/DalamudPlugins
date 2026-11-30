@@ -63,10 +63,13 @@ public sealed class Trip
     /// <summary>Working out the way (each part of it bounded on its own) ends after this at the latest.</summary>
     public static readonly TimeSpan PlanLimit = TimeSpan.FromSeconds(38);
     /// <summary>
-    /// Taking one link (the game side's steps are bounded on their own, tried twice) ends after this at the latest. Its
-    /// time is held out of the trip's own time limit, as a talk's is.
+    /// Taking one link ends after this at the latest: the take's own bound with all its waits (<see cref="LinkTake.Longest"/>:
+    /// another question left up, a scene at the far end), and a while for loading screens, which the game ends. Its time
+    /// is held out of the trip's own time limit, as a talk's is.
     /// </summary>
-    public static readonly TimeSpan LinkLimit = TimeSpan.FromSeconds(150);
+    public static readonly TimeSpan LinkLimit = TimeSpan.FromSeconds(LinkTake.Longest + LoadingAllowance);
+    /// <summary>Loading screens while a link is taken: not counted by the take, allowed this long in all.</summary>
+    private const double LoadingAllowance = 60;
     /// <summary>Each try of mounting, taking off and landing gets this long; there are two tries.</summary>
     private const double MountTry = 5, TakeOffTry = 3, LandTry = 4;
     private const int Tries = 2;

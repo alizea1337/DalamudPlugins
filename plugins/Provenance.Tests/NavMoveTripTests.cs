@@ -628,6 +628,20 @@ public class NavMoveTripTests
     }
 
     [Fact]
+    public void ASlowTakeWithinItsOwnBoundsIsWaitedForAndTheTripGoesOn()
+    {
+        // Another question left up, the whole take's own time, a scene at the far end: all of it the take's to bound.
+        var sim = new Sim();
+        var trip = Started(sim, Request(new Vector3(0, 90, 30)), ByLift());
+        sim.Run(trip, 20, t => t.Phase == TripPhase.Link);
+        sim.Run(trip, LinkTake.Longest - 1);
+        Assert.Equal(TripPhase.Link, trip.Phase);
+        sim.At = Lift.To;
+        trip.LinkTaken(sim.T, sim.At);
+        Assert.Equal(TripPhase.Walk, trip.Phase);
+    }
+
+    [Fact]
     public void TakingALinkIsBounded()
     {
         var sim = new Sim();
