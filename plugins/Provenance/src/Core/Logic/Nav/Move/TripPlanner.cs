@@ -92,6 +92,16 @@ public sealed record TripLeg(LegKind Kind, IReadOnlyList<Vector3> Points, AirMod
 public sealed record TripPlan(IReadOnlyList<TripLeg> Legs, bool MountFirst, string Note, string? Failure, bool Retryable = false)
 {
     public static TripPlan Fail(string why, bool retryable = false) => new(Array.Empty<TripLeg>(), false, "", why, retryable);
+
+    /// <summary>Check the approach to the first flight waypoint from where the character is now. The flight map
+    /// only proves the way from that waypoint onwards; the character may also have moved while it was planning.</summary>
+    public TripPlan CheckFlightStart(Vector3 position, Func<Vector3, Vector3, bool> crossesSolid)
+    {
+        if (Failure != null || Legs.Count == 0 || Legs[0] is not { Kind: LegKind.Fly, Points.Count: > 1 } flight) return this;
+        var first = flight.Points[1];
+        if (Vector3.DistanceSquared(position, first) <= 0.0001f || !crossesSolid(position, first)) return this;
+        return Fail("There is no clear way from here to the start of the flight.");
+    }
 }
 
 /// <summary>
@@ -133,7 +143,7 @@ public static class TripPlanner
     private const float BesideAbove = 1.5f;
 
     /// <param name="links">
-    /// The zone's links usable now (lifts, ferries, shards, cosmoliners …; see <see cref="LinkPlanner"/>), taken on the
+    /// The zone's links usable now (lifts, ferries, shards, cosmoliners â€¦; see <see cref="LinkPlanner"/>), taken on the
     /// ground when they make the way quicker or are the only way. Null or empty: walking and flying only.
     /// </param>
     public static async Task<TripPlan> Plan(ITripMaps maps, TripRequest r, CancellationToken cancel, IReadOnlyList<NavLink>? links = null)
@@ -172,7 +182,7 @@ public static class TripPlanner
             if (flight == NavStatus.Ready)
             {
                 var (flown, flightWhy) = await Flown(maps, r, r.From, cancel).ConfigureAwait(false);
-                if (flown != null) return await Finish(maps, r, flown, r.From, cancel).ConfigureAwait(false);
+                if (flown != null) return flown;
                 if (!onFoot) failure = $"No way there: {why}, and {flightWhy}.";
                 else note = $"No way through the air was found ({flightWhy}); going on the ground.";
             }
@@ -357,32 +367,31 @@ public static class TripPlanner
     {
         var flight = await maps.FlightReady(cancel).ConfigureAwait(false);
         var below = maps.GroundUnder(r.From, 200f);
+        var whyNotFly = NoFlight(flight);
         string note;
         if (flight == NavStatus.Ready)
         {
             var ground = below is { } y ? new Vector3(r.From.X, y, r.From.Z) : r.From;
             var (flown, flightWhy) = await Flown(maps, r, ground, cancel).ConfigureAwait(false);
-            if (flown != null) return await Finish(maps, r, flown, ground, cancel).ConfigureAwait(false);
+            if (flown != null) return flown;
+            whyNotFly = flightWhy;
             note = $"No way through the air was found ({flightWhy}); landing here and going on the ground.";
         }
         else note = flight == NavStatus.NoFlightMap ? "This zone's flight map couldn't be made; landing here and going on the ground." : $"Landing here: {NoFlight(flight)}.";
-        if (below is not { } floor || r.Diving) return TripPlan.Fail($"Can't fly on and no ground below to land on ({NoFlight(flight)}).", flight == NavStatus.NotReady);
+        if (below is not { } floor || r.Diving) return TripPlan.Fail($"Can't fly on or land here ({whyNotFly}).", flight == NavStatus.NotReady);
         var landing = new Vector3(r.From.X, floor, r.From.Z);
         var down = new TripLeg(LegKind.Fly, new[] { r.From, landing + new Vector3(0, Hover, 0) }, AirMode.Fly, Land: true);
         var walk = await maps.Walk(landing, r.To, cancel).ConfigureAwait(false);
         if (walk.Status != NavStatus.Ready || walk.Value is not { } path) return NotAnswered(walk.Status, "the ground");
-        var (onFoot, why, passing) = Judge(path, r.To, r.Range, maps);
-        if (!onFoot) return TripPlan.Fail($"No way there: {why}, and it can't be flown ({NoFlight(flight)}).", passing);
+        var (onFoot, why, passing) = JudgeLandingWalk(path, r, maps);
+        if (!onFoot) return TripPlan.Fail($"No way there: {why}, and it can't be flown ({whyNotFly}).", passing);
         var legs = new List<TripLeg> { down };
         AddGround(legs, path.Corners, path.Links);
         return new TripPlan(legs, false, note, null);
     }
 
-    /// <summary>The flight: its leg, where it lands (null: it ends in the air at the goal), and where and how it starts.</summary>
-    private sealed record Flight(TripLeg Leg, Vector3? Landing, Vector3 Start, AirMode Mode);
-
     /// <param name="ground">The character's ground (under it, when it is in the air): where a way on foot from the goal heads for.</param>
-    private static async Task<(Flight? Flight, string Why)> Flown(ITripMaps maps, TripRequest r, Vector3 ground, CancellationToken cancel)
+    private static async Task<(TripPlan? Plan, string Why)> Flown(ITripMaps maps, TripRequest r, Vector3 ground, CancellationToken cancel)
     {
         var mode = r.Diving ? AirMode.Either : AirMode.Fly;
         var lifted = r.InAir ? r.From : r.From + new Vector3(0, 1, 0);
@@ -399,8 +408,9 @@ public static class TripPlanner
             // In a tunnel or a cave: the ground joined on foot to the goal, out from it towards the character, until
             // there is open air over it (the way from the goal ends on the goal's own ground, joined or not).
             var fromGoal = await maps.WalkOnFloor(r.To, ground, cancel).ConfigureAwait(false);
-            if (fromGoal.IsReady && fromGoal.Value is { Corners.Count: > 1 } outward && outward.CanWalkLinks())
-                goal = Mouth(maps, outward.Corners, mode, start);
+            if (!fromGoal.IsReady || fromGoal.Value?.End == PathEnd.NeedsTiles)
+                return (NotAnswered(fromGoal.IsReady ? NavStatus.NotReady : fromGoal.Status, "the ground near the goal"), "");
+            if (fromGoal.Value is { Corners.Count: > 1 } outward && outward.CanWalkLinks()) goal = Mouth(maps, outward.Corners, mode, start);
         }
         if (goal is not { } end) return (null, "there's no open air near it that a flight reaches");
         var path = maps.Fly(start, end, mode);
@@ -411,20 +421,16 @@ public static class TripPlanner
                 AirReason.SearchLimit => "the flight search gave up",
                 _ => "the flight map found no route",
             });
-        // Under water (a dive), or the goal is open air with no ground below (it is flown to as it is).
-        var landing = maps.GroundUnder(end, LandDepth) is { } floor && !(mode == AirMode.Either && path.Points[^1].Medium == AirMedium.Water)
-            ? new Vector3(end.X, floor, end.Z) : (Vector3?)null;
-        return (Along(r, path, start, mode, landing), "");
+        return await Finish(maps, r, path, mode, ground, cancel).ConfigureAwait(false);
     }
 
     /// <summary>The flight along a path found, landing at <paramref name="landing"/> (null: it ends in the air).</summary>
-    private static Flight Along(TripRequest r, AirPath path, Vector3 start, AirMode mode, Vector3? landing)
+    private static TripLeg Along(TripRequest r, AirPath path, AirMode mode, Vector3? landing)
     {
         var points = new List<Vector3>(path.Points.Count + 2) { r.From };
         foreach (var p in path.Points) points.Add(p.Position);
-        if (landing is not { } at) return new Flight(new TripLeg(LegKind.Fly, points, mode), null, start, mode);
-        points.Add(at + new Vector3(0, Hover, 0));
-        return new Flight(new TripLeg(LegKind.Fly, points, mode, Land: true), at, start, mode);
+        if (landing is { } at) points.Add(at + new Vector3(0, Hover, 0));
+        return new TripLeg(LegKind.Fly, points, mode, Land: landing.HasValue);
     }
 
     /// <summary>
@@ -434,19 +440,38 @@ public static class TripPlanner
     /// none (the goal's floor is shut in, behind a counter) does a walk's end beside the goal count, as on the ground.
     /// </summary>
     /// <param name="ground">The character's ground (under it, when it is in the air): a way out from the goal heads for it.</param>
-    private static async Task<TripPlan> Finish(ITripMaps maps, TripRequest r, Flight flight, Vector3 ground, CancellationToken cancel)
+    private static async Task<(TripPlan? Plan, string Why)> Finish(ITripMaps maps, TripRequest r, AirPath air, AirMode mode, Vector3 ground, CancellationToken cancel)
+    {
+        var end = air.Points[^1];
+        var miss = Vector3.Distance(end.Position, r.To);
+        TripPlan? direct = null;
+        if (end.Medium == AirMedium.Air && maps.GroundUnder(end.Position, LandDepth) is { } floor)
+        {
+            var landing = new Vector3(end.Position.X, floor, end.Position.Z);
+            var walk = await maps.Walk(landing, r.To, cancel).ConfigureAwait(false);
+            if (!walk.IsReady || walk.Value is not { } path) return (NotAnswered(walk.Status, "the ground where the flight lands"), "");
+            direct = AfterLanding(maps, r, Along(r, air, mode, landing), landing, path);
+            if (JoinedAtGoal(path, r, maps) || path.End == PathEnd.NeedsTiles) return (direct, "");
+        }
+        else if (miss <= MathF.Max(r.Range, Beside))
+            return (new TripPlan(new[] { Along(r, air, mode, null) }, !r.Mounted, "", null), "");
+
+        // The nearest free air can be across a floor from the goal. Look for a landing joined to it on foot.
+        var approach = await OnTheGoalsGround(maps, r, air.Points[0].Position, mode, ground, cancel).ConfigureAwait(false);
+        if (approach.Value is { } plan) return (plan, "");
+        if (!approach.IsReady && (direct == null || direct.Failure != null)) return (NotAnswered(approach.Status, "the ground near the goal"), "");
+        if (direct != null) return (direct, "");
+        return (null, $"the nearest open air is {miss:0.0} yalms away and no landing with a walk to the goal was found");
+    }
+
+    private static TripPlan AfterLanding(ITripMaps maps, TripRequest r, TripLeg flight, Vector3 landing, GroundPath path)
     {
         var mount = !r.Mounted;
-        if (flight.Landing is not { } landing) return new TripPlan(new[] { flight.Leg }, mount, "", null);
-        var walk = await maps.Walk(landing, r.To, cancel).ConfigureAwait(false);
-        if (walk.Status != NavStatus.Ready || walk.Value is not { } path) return NotAnswered(walk.Status, "the ground where the flight lands");
-        if (!Joined(path, maps, r.To) && path.End != PathEnd.NeedsTiles && await OnTheGoalsGround(maps, r, flight, ground, cancel).ConfigureAwait(false) is { } instead)
-            (flight, landing, path) = instead;
-        if (Joined(path, maps, r.To) && Near(landing, r.To, r.Range)) return new TripPlan(new[] { flight.Leg }, mount, "", null);
-        var (onFoot, why, passing) = Judge(path, r.To, r.Range, maps);
+        var (onFoot, why, passing) = JudgeLandingWalk(path, r, maps);
         if (onFoot && UpOnALedge(maps, path, r.To) is { } ledge) (onFoot, why) = (false, ledge);
         if (!onFoot) return TripPlan.Fail($"No way there: the flight lands {Vector3.Distance(landing, r.To):0} yalms from it, and from there {why}.", passing);
-        var legs = new List<TripLeg> { flight.Leg };
+        if (Joined(path, maps, r.To) && Near(landing, r.To, r.Range)) return new TripPlan(new[] { flight }, mount, "", null);
+        var legs = new List<TripLeg> { flight };
         AddGround(legs, path.Corners, path.Links);
         return new TripPlan(legs, mount, "", null);
     }
@@ -454,6 +479,18 @@ public static class TripPlanner
     /// <summary>A walk on the ground that gets to the goal's own floor: complete, over no drop or jump of the map.</summary>
     private static bool Joined(GroundPath walk, ITripMaps maps, Vector3 goal)
         => walk.End == PathEnd.Complete && walk.CanWalkLinks() && !EndsAtGate(walk, maps, goal);
+
+    private static bool JoinedAtGoal(GroundPath walk, TripRequest r, ITripMaps maps)
+        => Joined(walk, maps, r.To) && walk.Corners.Count > 0 && Near(walk.Corners[^1], r.To, r.Range);
+
+    private static (bool OnFoot, string Why, bool Passing) JudgeLandingWalk(GroundPath walk, TripRequest r, ITripMaps maps)
+    {
+        var result = Judge(walk, r.To, r.Range, maps);
+        // A complete path can end beside a counter. A floor below a raised platform is too far down to use it.
+        if (result.OnFoot && MathF.Abs(walk.Corners[^1].Y - r.To.Y) > BesideRise)
+            return (false, "the walk from the landing ends on a different floor", false);
+        return result;
+    }
 
     /// <summary>A landing is looked for on the goal's ground this far out from the goal first, then every <see cref="MouthStep"/> to <see cref="MouthReach"/>.</summary>
     private static readonly float[] NearLandings = { 0f, 1.5f, 3f, 4.5f };
@@ -467,27 +504,32 @@ public static class TripPlanner
     /// <summary>
     /// A landing on the goal's own ground: out along a walk from the goal (towards the character's ground), the first
     /// point with free air over it that the flight reaches and that comes down on that same ground, checked by a walk
-    /// from it to the goal. The flight there, where it lands and that walk; or null.
+    /// from it to the goal. A missing tile can be tried again.
     /// </summary>
-    private static async Task<(Flight Flight, Vector3 Landing, GroundPath Walk)?> OnTheGoalsGround(ITripMaps maps, TripRequest r, Flight flight, Vector3 ground, CancellationToken cancel)
+    private static async Task<NavAnswer<TripPlan?>> OnTheGoalsGround(ITripMaps maps, TripRequest r, Vector3 start, AirMode mode, Vector3 ground, CancellationToken cancel)
     {
         var fromGoal = await maps.WalkOnFloor(r.To, ground, cancel).ConfigureAwait(false);
-        if (!fromGoal.IsReady || fromGoal.Value is not { Corners.Count: > 0 } outward || !outward.CanWalkLinks()) return null;
+        if (!fromGoal.IsReady || fromGoal.Value is not { } outward) return new(fromGoal.Status, null);
+        var status = outward.End == PathEnd.NeedsTiles ? NavStatus.NotReady : NavStatus.Ready;
+        if (outward.Corners.Count == 0 || !outward.CanWalkLinks()) return new(status, null);
         var checks = 0;
         foreach (var (at, level) in Spots(outward.Corners))
         {
-            if (maps.AirNear(at + new Vector3(0, 1, 0), flight.Mode, flight.Start) is not { } free) continue;
+            if (maps.AirNear(at + new Vector3(0, 1, 0), mode, start) is not { } free) continue;
             if (Flat(free, at) > LandingAcross) continue;
             if (maps.GroundUnder(free, LandDepth) is not { } floor || MathF.Abs(floor - at.Y) > level) continue;
-            if (++checks > LandingChecks) return null;
+            if (++checks > LandingChecks) break;
             var landing = new Vector3(free.X, floor, free.Z);
             var walk = await maps.WalkOnFloor(landing, r.To, cancel).ConfigureAwait(false);
-            if (!walk.IsReady || walk.Value is not { } path || !Joined(path, maps, r.To)) continue;
-            var air = maps.Fly(flight.Start, free, flight.Mode);
-            if (!air.Complete) continue;
-            return (Along(r, air, flight.Start, flight.Mode, landing), landing, path);
+            if (!walk.IsReady) { status = walk.Status; continue; }
+            if (walk.Value is not { } path) continue;
+            if (path.End == PathEnd.NeedsTiles) status = NavStatus.NotReady;
+            if (!JoinedAtGoal(path, r, maps)) continue;
+            var air = maps.Fly(start, free, mode);
+            if (!air.Complete || air.Points[^1].Medium != AirMedium.Air) continue;
+            return new(NavStatus.Ready, AfterLanding(maps, r, Along(r, air, mode, landing), landing, path));
         }
-        return null;
+        return new(status, null);
     }
 
     /// <summary>A ring round the goal's floor is looked at this far out (where the walk out from it is short).</summary>

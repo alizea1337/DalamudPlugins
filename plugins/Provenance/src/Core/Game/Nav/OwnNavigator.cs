@@ -15,6 +15,8 @@ using FFXIVClientStructs.FFXIV.Client.Game.WKS;
 using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using FFXIVClientStructs.FFXIV.Common.Component.BGCollision;
+using Provenance.Core.Logic.Nav;
+using Provenance.Core.Logic.Nav.Air;
 using Provenance.Core.Logic.Nav.Ground;
 using Provenance.Core.Logic.Nav.Links;
 using Provenance.Core.Logic.Nav.Maps;
@@ -540,6 +542,8 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
             StartPlanning(pending.Request with { From = current.Position, Mounted = fresh.Mounted, Flying = fresh.Flying, Diving = fresh.Diving });
             return;
         }
+        if (Services.Objects.LocalPlayer is { } player)
+            plan = plan.CheckFlightStart(player.Position, FlightStartBlocked);
         // A walk off a roof or ledge beside the goal: the game's collision says whether its edge is open. Shut (a railing,
         // a wall, a gap under it), the way is worked out again without walking off (flown off, or a plain reason).
         if (plan.Failure == null && driver.Trip is { Request.WalkOff: true } shutFor && Services.Objects.LocalPlayer is { } me
@@ -568,6 +572,35 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
         if (driver.Trip is { TimeLimit: > 0 } trip && plan.Failure == null) Note($"time limit {trip.TimeLimit:0} s");
         if (plan.Failure == null && driver.Trip is { WayEnd: { } end } t && Vector3.Distance(end, t.Request.To) is var off and > 1f)
             Note($"the way ends {off:0.0} yalms from the goal itself, as near as the map's ground reaches");
+    }
+
+    /// <summary>The short way into the flight map, checked once on the framework thread before steering.</summary>
+    private static bool FlightStartBlocked(Vector3 from, Vector3 to)
+    {
+        // Just above the character's feet so a ray going down sees the floor they stand on.
+        var origin = from + new Vector3(0, 0.05f, 0);
+        var delta = to - origin;
+        var length = delta.Length();
+        const float slack = 0.01f;
+        if (length <= slack) return false;
+        var framework = FFXIVClientStructs.FFXIV.Client.System.Framework.Framework.Instance();
+        var collision = framework == null ? null : framework->BGCollisionModule;
+        if (collision == null || collision->ShuttingDown) return true;
+        // A zero filter value accepts any of the three collision bits, including ordinary terrain with only 0x2000.
+        int* filter = stackalloc int[] { (int)Surfaces.CollisionKinds, 0, 0, 0 };
+        var direction = delta / length;
+        var left = length - slack;
+        for (var hits = 0; hits < 8 && left > 0; hits++)
+        {
+            RaycastHit hit = default;
+            if (!collision->RaycastMaterialFilter(&hit, &origin, &direction, left, 1, filter)) return false;
+            if (AirMapBuilder.Kind(hit.Material, ColliderOrigin.Part) == AirSolid.Solid) return true;
+            // Diveable water and barriers that only stop walkers can have solid ground behind them.
+            var passed = Math.Clamp(hit.Distance, 0, left) + slack;
+            origin += direction * passed;
+            left -= passed;
+        }
+        return left > 0;
     }
 
     /// <summary>The walk-off is checked for a railing or wall at these heights over its edge.</summary>

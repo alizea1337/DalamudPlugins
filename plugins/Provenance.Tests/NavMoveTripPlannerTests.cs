@@ -376,6 +376,143 @@ public class NavMoveTripPlannerTests
         Assert.Contains(maps.Walks, w => w.Item1 == goal);
     }
 
+    [Fact]
+    public void AFlightToAPlatformLandsOnItsApproachWhenTheNearestAirEndsOutOfReach()
+    {
+        var goal = new Vector3(-1.20885f, 33.3884f, -244.181f);
+        var from = new Vector3(25, 21, -185);
+        var approach = goal + new Vector3(0, 0, 6);
+        var shortEnd = new Vector3(-8.02f, 30.425f, -246.02f);
+        var maps = new FakeMaps
+        {
+            // The flight map ends 7.65 yalms from Ba Go without a landing. The approach has a walk to his platform.
+            AirNearAnswer = p => p.Z < approach.Z - 1 ? shortEnd : p,
+            GroundUnderAnswer = p => p == shortEnd || p == from ? null : goal.Y,
+            WalkAnswer = (a, b) => Ready(a == goal
+                ? new GroundPath(PathEnd.Complete, new[] { goal, approach, b }, polygons: 3)
+                : Straight(a, b)),
+        };
+
+        var plan = Plan(maps, Request(goal, mayFly: true, mounted: true, range: 1.5f) with { From = from, Flying = true });
+
+        Assert.Null(plan.Failure);
+        Assert.Collection(plan.Legs,
+            flight =>
+            {
+                Assert.True(flight.Land);
+                Assert.DoesNotContain(shortEnd, flight.Points);
+                Assert.Equal(goal.Y + TripPlanner.Hover, flight.Points[^1].Y, 3);
+            },
+            walk =>
+            {
+                Assert.Equal(LegKind.Walk, walk.Kind);
+                Assert.Equal(goal, walk.Points[^1]);
+            });
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AFlightWaitsWhenTheGoalsGroundIsStillBeingBuilt(bool hasAirNearGoal)
+    {
+        var goal = new Vector3(0, 30, 60);
+        var maps = new FakeMaps
+        {
+            AirNearAnswer = p => hasAirNearGoal ? p - new Vector3(0, 9, 0) : null,
+            GroundUnderAnswer = _ => null,
+            WalkAnswer = (_, _) => new NavAnswer<GroundPath?>(NavStatus.NotReady, null),
+        };
+        var plan = Plan(maps, Request(goal, range: 1.5f) with { From = new Vector3(0, 20, 0), Flying = true, Mounted = true });
+        Assert.Empty(plan.Legs);
+        Assert.True(plan.Retryable);
+    }
+
+    [Fact]
+    public void AFlightCannotReachAPlatformByWalkingToTheFloorBelowIt()
+    {
+        var goal = new Vector3(0, 12, 60);
+        var below = goal - new Vector3(0, 4, 0);
+        var maps = new FakeMaps
+        {
+            GroundUnderAnswer = p => p.Y < 25 ? below.Y : null,
+            WalkAnswer = (a, b) => Ready(Straight(a with { Y = below.Y }, b with { Y = below.Y })),
+        };
+        var plan = Plan(maps, Request(goal, mayFly: true, mounted: true) with { From = new Vector3(0, 30, 0), Flying = true });
+        Assert.NotNull(plan.Failure);
+        Assert.Empty(plan.Legs);
+    }
+
+    [Fact]
+    public void AFlightCanStillLandAndWalkAsCloseAsTheFloorReachesToACounter()
+    {
+        var goal = new Vector3(0, 12, 60);
+        var counter = new Vector3(0, 12, 57.5f);
+        var maps = new FakeMaps
+        {
+            GroundUnderAnswer = _ => 12,
+            AirNearAnswer = _ => new Vector3(0, 15, 50),
+            WalkAnswer = (a, b) => Ready(Straight(a, b == goal ? counter : b)),
+        };
+        var plan = Plan(maps, Request(goal, range: 1.5f) with { From = new Vector3(0, 22, 0), Flying = true, Mounted = true });
+        Assert.Null(plan.Failure);
+        Assert.True(plan.Legs[0].Land);
+        Assert.Equal(counter, plan.Legs[^1].Points[^1]);
+    }
+
+    [Theory]
+    [InlineData(AirMedium.Air)]
+    [InlineData(AirMedium.Water)]
+    public void AGoalInReachInOpenAirOrWaterNeedsNoLanding(AirMedium medium)
+    {
+        var goal = new Vector3(0, 30, 60);
+        var maps = new FakeMaps
+        {
+            GroundUnderAnswer = _ => null,
+            FlyAnswer = (a, b) => new AirPath(AirEnd.Complete, AirReason.None,
+                new[] { new AirPoint(a, medium), new AirPoint(b, medium) }, Vector3.Distance(a, b), 1),
+        };
+        var request = Request(goal, range: 1.5f) with { From = new Vector3(0, 20, 0), Mounted = true,
+            Flying = medium == AirMedium.Air, Diving = medium == AirMedium.Water };
+        var plan = Plan(maps, request);
+        Assert.Null(plan.Failure);
+        var flight = Assert.Single(plan.Legs);
+        Assert.False(flight.Land);
+        Assert.InRange(Vector3.Distance(flight.Points[^1], goal), 0, request.Range);
+    }
+
+    [Fact]
+    public void AFlightStopsBeforeMovingWhenThereIsNoLandingAndTheClosestAirIsOutOfReach()
+    {
+        var goal = new Vector3(0, 30, 60);
+        var maps = new FakeMaps
+        {
+            AirNearAnswer = _ => goal - new Vector3(0, 7.6f, 0),
+            GroundUnderAnswer = _ => null,
+            WalkAnswer = (_, _) => Ready(new GroundPath(PathEnd.StartOffMesh)),
+        };
+        var plan = Plan(maps, Request(goal, range: 1.5f) with { From = new Vector3(0, 20, 0), Flying = true, Mounted = true });
+        Assert.Empty(plan.Legs);
+        Assert.Contains("no landing", plan.Failure);
+        Assert.False(plan.Retryable);
+    }
+
+    [Fact]
+    public void AFlightCannotEnterItsFirstWaypointThroughADeck()
+    {
+        var underDeck = new Vector3(25, 14.4f, -184);
+        var goal = new Vector3(0, 10, -245);
+        var flight = new TripLeg(LegKind.Fly, new[] { underDeck, underDeck, goal });
+        var plan = new TripPlan(new[] { flight }, false, "", null);
+        // The character moved onto the deck while this route was being planned.
+        var here = new Vector3(25, 21, -185);
+        static bool CrossesDeck(Vector3 a, Vector3 b) => (a.Y - 16.24f) * (b.Y - 16.24f) < 0;
+
+        var blocked = plan.CheckFlightStart(here, CrossesDeck);
+        Assert.NotNull(blocked.Failure);
+        Assert.Empty(blocked.Legs);
+        Assert.Same(plan, plan.CheckFlightStart(underDeck, CrossesDeck));
+    }
+
     /// <summary>
     /// A street at y 0 with the goal on it at z 300, and beside the goal a roof 2 yalms up from z 301 to 306 that is
     /// not joined on foot to the street (an island). The free air nearest the goal that a flight reaches is over the
