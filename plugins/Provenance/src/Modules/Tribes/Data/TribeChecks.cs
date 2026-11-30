@@ -26,7 +26,7 @@ internal sealed class TribeChecks : ISelfCheckPart
         foreach (var item in GameChecks.AddonTexts(Feature, "a quest question", asks, QuestSteps.KnownQuestionRows)) yield return item;
         foreach (var item in GameChecks.AddonTexts(Feature, "the reward warning", asks, QuestSteps.RewardWarningRow)) yield return item;
         foreach (var item in GameChecks.AddonTexts(Feature, "starting a battle", asks, QuestSteps.CommenceRows)) yield return item;
-        foreach (var item in GameChecks.AddonTexts(Feature, "knocked out", "after a knock-out only a question that came up later is answered", QuestSteps.KnockOutRows))
+        foreach (var item in GameChecks.AddonTexts(Feature, "knocked out", "after a knock-out only a question that came up later is answered", Questions.KnockOutRows))
             yield return item;
         foreach (var item in GameChecks.AddonTexts(Feature, "skipping a cutscene", "cutscenes aren't skipped from their menu", QuestSteps.SkipRows)) yield return item;
         foreach (var item in GameChecks.AddonTexts(Feature, "leaving a menu", "a menu without the quest's entry isn't left", QuestSteps.LeaveRows)) yield return item;

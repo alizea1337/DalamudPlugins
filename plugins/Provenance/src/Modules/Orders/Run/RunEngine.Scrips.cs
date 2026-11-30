@@ -224,9 +224,12 @@ internal sealed partial class RunEngine
             core.Plans.Invalidate();
             return;
         }
-        if (GenericHelpers.TryGetAddonByName<AtkUnitBase>("SelectYesno", out var yesno) && GenericHelpers.IsAddonReady(yesno))
+        // Reading a book asks nothing (the game only says what was learned). A Yes/No that is up is someone else's: it is
+        // left alone, nothing is used meanwhile, and the same deadline as the reading ends the wait.
+        if (Interact.Ready("SelectYesno") != null)
         {
-            Interact.Yes(yesno);
+            if (learnDeadline == default) learnDeadline = DateTime.UtcNow.AddSeconds(12);
+            else if (DateTime.UtcNow > learnDeadline) Stop($"Couldn't read {name}: {Questions.NotOursReason}.", true);
             return;
         }
         if (learnDeadline == default)

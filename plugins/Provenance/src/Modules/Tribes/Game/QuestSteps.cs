@@ -1156,7 +1156,6 @@ internal static unsafe class QuestSteps
     public static readonly uint[] SkipRows = { 281, 5882 };
     public static readonly uint[] LeaveRows = { 102441, 622, 6350, 6750, 2 };
     public static readonly uint[] CommenceRows = { 102445 };
-    public static readonly uint[] KnockOutRows = { 111, 196, 117, 112, 3787 };
     public const uint RewardWarningRow = 4609;
 
     private static readonly Lazy<IReadOnlyList<string>> known = new(() => AddonTexts(KnownQuestionRows));
@@ -1231,65 +1230,6 @@ internal static unsafe class QuestSteps
         var sheet = Services.Data.GetExcelSheet<Addon>();
         return rows.Select(r => sheet.GetRowOrDefault(r)?.Text.ExtractText() ?? "").Where(t => t.Length > 0).Distinct().ToList();
     }
-
-    /// <summary>
-    /// The questions a knock-out brings up, in the client's language, as shapes for <see cref="StepRules.FitsShape"/>:
-    /// "Return to (the home point)?" (Addon 111 and 196, the same text), "Return to your home point?" (117), and a
-    /// raise: "Accept Raise?" (112) and "Accept Raise from (a name)?" (3787). The place and the name are filled in by
-    /// the game, so the text before and after them is what's gone by.
-    /// </summary>
-    /// <remarks>
-    /// The rows were found by their text in the Addon sheet (7.58); which of them the game shows when the character is
-    /// down in the open world isn't confirmed in game. The shapes cover all of them.
-    /// </remarks>
-    public static IReadOnlyList<(string Before, string After, bool Hole)> KnockOutQuestions => knockOut.Value;
-
-    private static readonly Lazy<IReadOnlyList<(string Before, string After, bool Hole)>> knockOut = new(() => AddonShapes(KnockOutRows));
-
-    /// <summary>
-    /// Addon texts split around what the game fills in: the plain text before the first filled-in part and after the
-    /// last one. Line breaks, hyphens and non-breaking spaces are text; any other macro is a filled-in part.
-    /// </summary>
-    private static IReadOnlyList<(string Before, string After, bool Hole)> AddonShapes(params uint[] rows)
-    {
-        var sheet = Services.Data.GetExcelSheet<Addon>();
-        var list = new List<(string Before, string After, bool Hole)>();
-        foreach (var r in rows)
-        {
-            if (sheet.GetRowOrDefault(r) is not { } row) continue;
-            var before = new System.Text.StringBuilder();
-            var after = new System.Text.StringBuilder();
-            var hole = false;
-            foreach (var payload in row.Text)
-            {
-                string? text = payload.Type switch
-                {
-                    Lumina.Text.ReadOnly.ReadOnlySePayloadType.Text => System.Text.Encoding.UTF8.GetString(payload.Body.Span),
-                    Lumina.Text.ReadOnly.ReadOnlySePayloadType.Macro => payload.MacroCode switch
-                    {
-                        Lumina.Text.Payloads.MacroCode.NewLine => "\n",
-                        Lumina.Text.Payloads.MacroCode.NonBreakingSpace => " ",
-                        Lumina.Text.Payloads.MacroCode.Hyphen => "-",
-                        Lumina.Text.Payloads.MacroCode.SoftHyphen => "",
-                        _ => null,
-                    },
-                    _ => "",
-                };
-                if (text == null)
-                {
-                    hole = true;
-                    after.Clear();
-                }
-                else (hole ? after : before).Append(text);
-            }
-            var shape = (before.ToString(), after.ToString(), hole);
-            if ((shape.Item1.Trim().Length > 0 || shape.Item2.Trim().Length > 0) && !list.Contains(shape)) list.Add(shape);
-        }
-        return list;
-    }
-
-    /// <summary>The open Yes/No question is one a knock-out brings up (the way back to the home point, or a raise).</summary>
-    public static bool IsKnockOutQuestion(string question) => StepRules.FitsShape(question, KnockOutQuestions);
 
     public static string ItemName(uint id)
     {

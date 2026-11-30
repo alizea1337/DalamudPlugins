@@ -94,7 +94,7 @@ internal sealed unsafe class PlanetTrip
     private void BurrowTalk()
     {
         if (Game.Cosmic.CurrentPlanet != null || Services.Condition[ConditionFlag.BetweenAreas]) { Landed(); return; }
-        if (Interact.Yes()) { Wait(1); return; }
+        if (AnswerTravel()) return;
         if (Interact.Menu() is { } menu)
         {
             // The target's entry first, then any planet's (that's the newest; Cruisingway takes it from there).
@@ -171,11 +171,29 @@ internal sealed unsafe class PlanetTrip
 
     private void Warping()
     {
-        if (Interact.Yes()) { Wait(1); return; }
+        if (AnswerTravel()) return;
         if (Services.Condition[ConditionFlag.BetweenAreas]) { Landed(); return; }
         if (Game.Cosmic.CurrentPlanet == target) { step = Step.Done; Status = "On " + target.Name(); return; }
         if (DateTime.UtcNow > deadline) Fail("The flight to " + target.Name() + " didn't start.");
         else Wait(0.5);
+    }
+
+    /// <summary>
+    /// The flight's questions: "Travel to the selected destination?" (Addon 17015) and the one about the destination's
+    /// instances (17016). The aetheryte's own entries are a menu; no other Yes/No belongs to the trip.
+    /// </summary>
+    private static readonly Lazy<System.Collections.Generic.IReadOnlyList<Core.Logic.Text.QuestionShape>> TravelQuestions = new(() => Questions.Addon(17015, 17016));
+
+    /// <summary>Yes to the flight's question; any other Yes/No is left for the player and the trip stops with the reason. True when a Yes/No was up.</summary>
+    private bool AnswerTravel()
+    {
+        switch (Questions.Answer(TravelQuestions.Value))
+        {
+            case QuestionAnswer.Answered: Wait(1); return true;
+            case QuestionAnswer.NotOurs: Fail($"Stopped the trip: {Questions.NotOursReason}."); return true;
+            case QuestionAnswer.Unclickable: Fail($"Stopped the trip: {Questions.UnclickableReason}."); return true;
+            default: return false;
+        }
     }
 
     private void Fail(string why)

@@ -6,6 +6,7 @@ using ECommons.UIHelpers.AddonMasterImplementations;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using Lumina.Excel;
 using Provenance.Core.Game;
+using Provenance.Core.Logic.Text;
 using Provenance.Modules.Cosmic.Data;
 using Provenance.Modules.Cosmic.Logic;
 
@@ -95,7 +96,7 @@ internal sealed unsafe class FortuneDrawer
     {
         if (Interact.Ready("WKSLottery") != null) { step = Step.Wheel; deadline = DateTime.UtcNow.AddSeconds(15); return; }
         // "Pay 1,000 … for a cosmic fortune?" and "Trade … for a Big Bang fortune?": yes.
-        if (Interact.Yes()) { Wait(0.8); return; }
+        if (AnswerPrice()) return;
         if (Interact.Menu() is { } menu && menu.Any(e => e.Text.Trim().TrimEnd('.').Equals(Text(26), StringComparison.CurrentCultureIgnoreCase)))
         {
             DebugLog.Write("fortune", "the pay question is up straight away: paying");
@@ -142,7 +143,7 @@ internal sealed unsafe class FortuneDrawer
         if (Interact.Ready("WKSLottery") != null) { step = Step.Wheel; deadline = DateTime.UtcNow.AddSeconds(15); return; }
         // "Pay 1,000 … credits for a cosmic fortune?" comes as a menu with Yes and No (a Yes/No window on some clients).
         if (Interact.Menu() != null && Interact.Choose(new[] { Text(26), "Yes" })) { DebugLog.Write("fortune", "answered yes to the price"); Wait(0.8); return; }
-        if (Interact.Yes()) { Wait(0.8); return; }
+        if (AnswerPrice()) return;
         if (Interact.SkipTalk()) { Wait(0.3); return; }
         if (DateTime.UtcNow > deadline) { Fail("The fortune wheels didn't show after paying."); return; }
         Wait(0.3);
@@ -264,10 +265,14 @@ internal sealed unsafe class FortuneDrawer
         }
         if (Interact.Ready("SelectYesno") != null)
         {
-            // After a spin the game can offer another draw on the spot: yes while one can be paid for, else no.
-            if (spun && !CanDraw(planet)) { DebugLog.Write("fortune", "asked for another draw: no (nothing left to pay with)"); Interact.No(); Wait(1); return; }
+            // After a spin the game can offer another draw on the spot: yes while one can be paid for, else no. Only
+            // that question (and the price question) is answered; any other is left for the player.
+            var again = !(spun && !CanDraw(planet));
+            var answer = Questions.Answer(again ? DrawQuestions.Value : AgainQuestion.Value, yes: again);
+            if (answer == QuestionAnswer.NotOurs) { Fail($"Stopped at the fortune wheels: {Questions.NotOursReason}."); return; }
+            if (answer == QuestionAnswer.Unclickable) { Fail($"Stopped at the fortune wheels: {Questions.UnclickableReason}."); return; }
+            if (!again) { DebugLog.Write("fortune", "asked for another draw: no (nothing left to pay with)"); Wait(1); return; }
             DebugLog.Write("fortune", $"yes/no: yes (spun {spun}, credits {GameState.CurrencyCount(planet.CreditItem())})");
-            Interact.Yes();
             if (spun)
             {
                 // Another round on the same window: count the one just drawn and pick again.
@@ -326,6 +331,27 @@ internal sealed unsafe class FortuneDrawer
     }
 
     private void Wait(double seconds) => waitUntil = DateTime.UtcNow.AddSeconds(seconds);
+
+    /// <summary>Orbitingway's price questions: "Pay … for a cosmic fortune?" and "Trade … for a Big Bang fortune?" (rows 24 and 25).</summary>
+    private static readonly Lazy<IReadOnlyList<QuestionShape>> PriceQuestion = new(() => Questions.Raw("custom/009/CtsWksLot_00918", 1, 24, 25));
+
+    /// <summary>After a spin: "Pay … to draw another cosmic fortune?" and "Trade … to draw another Big Bang fortune?" (Addon 16915, 16934).</summary>
+    private static readonly Lazy<IReadOnlyList<QuestionShape>> AgainQuestion = new(() => Questions.Addon(16915, 16934));
+
+    /// <summary>Either of them (the wheels' Yes/No may be either).</summary>
+    private static readonly Lazy<IReadOnlyList<QuestionShape>> DrawQuestions = new(() => PriceQuestion.Value.Concat(AgainQuestion.Value).ToList());
+
+    /// <summary>Yes to the price question; any other Yes/No is left alone and the draw stops with the reason. True when a Yes/No was up.</summary>
+    private bool AnswerPrice()
+    {
+        switch (Questions.Answer(PriceQuestion.Value))
+        {
+            case QuestionAnswer.Answered: Wait(0.8); return true;
+            case QuestionAnswer.NotOurs: Fail($"Stopped at Orbitingway: {Questions.NotOursReason}."); return true;
+            case QuestionAnswer.Unclickable: Fail($"Stopped at Orbitingway: {Questions.UnclickableReason}."); return true;
+            default: return false;
+        }
+    }
 
     /// <summary>Orbitingway's menu text (row 6 Big Bang fortune, 7 cosmic fortune, 9 nothing, 26 yes), up to its first placeholder.</summary>
     private static string Text(uint row)

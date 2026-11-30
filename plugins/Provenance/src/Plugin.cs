@@ -442,7 +442,8 @@ public sealed class Plugin : IDalamudPlugin
             PlaceTest.Tick();
             if (Main.IsOpen && Services.ClientState.IsLoggedIn) Context.PlaceWatch.Refresh();
             // One that throws doesn't skip the rest of the frame (the security checks); one that keeps throwing is stopped.
-            Activities.Tick((a, e) => Services.Log.Error(e, "{Activity} tick failed", a.Name));
+            Activities.Tick((a, e) => Services.Log.Error(e, "{Activity} tick failed", a.Name), DateTime.UtcNow,
+                Services.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.BetweenAreas] || Services.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.BetweenAreas51]);
             serverBar?.Update();
             TickNavigation();
             TickProbes();

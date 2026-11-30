@@ -161,17 +161,32 @@ internal sealed unsafe class Shopper
         Wait(0.6);
     }
 
+    /// <summary>The shop's own question, "Purchase … for … gil?" (Addon 3406): the only Yes/No buying answers.</summary>
+    private static readonly Lazy<IReadOnlyList<Logic.Text.QuestionShape>> PurchaseQuestion = new(() => Questions.Addon(3406));
+
+    /// <summary>Yes to the shop's purchase question; another Yes/No is left alone and buying stops with the reason. True when a Yes/No was up.</summary>
+    private bool AnswerPurchase()
+    {
+        switch (Questions.Answer(PurchaseQuestion.Value))
+        {
+            case QuestionAnswer.Answered: Wait(0.5); return true;
+            case QuestionAnswer.NotOurs: Fail($"Stopped buying: {Questions.NotOursReason}."); return true;
+            case QuestionAnswer.Unclickable: Fail($"Stopped buying: {Questions.UnclickableReason}."); return true;
+            default: return false;
+        }
+    }
+
     private void Buy()
     {
         var shopAddon = Interact.Ready("Shop");
         if (shopAddon == null)
         {
-            if (Interact.Yes()) { Wait(0.5); return; }
+            if (AnswerPurchase()) return;
             if (Interact.Menu() != null) { step = Step.Menu; return; }
             Wait(0.2);
             return;
         }
-        if (Interact.Yes()) { Wait(0.5); return; }
+        if (AnswerPurchase()) return;
 
         var next = NextToBuy();
         if (next == null) { step = Step.Closing; return; }

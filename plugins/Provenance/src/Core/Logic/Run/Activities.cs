@@ -74,39 +74,48 @@ public sealed class ActivityHost
     /// <summary>Why <paramref name="starting"/> can't start: another activity is under way. Null when none is.</summary>
     public string? Blocker(IActivity starting) => all.FirstOrDefault(a => a != starting && a.Active)?.BusyMessage;
 
-    /// <summary>Ticks in a row that threw before the activity is stopped: a one-off error passes, one on every frame doesn't.</summary>
-    public const int FailuresBeforeStop = 5;
+    /// <summary>Errors within <see cref="FailureWindow"/> before an activity is stopped (and at least half its ticks there).</summary>
+    public const int FailuresBeforeStop = 10;
+
+    /// <summary>How far back the errors are counted.</summary>
+    public static readonly TimeSpan FailureWindow = TimeSpan.FromSeconds(3);
 
     /// <summary>What an activity that keeps failing is stopped with.</summary>
-    public const string FailedReason = "Stopped: it ran into an error on every try (the game may have been updated; /prov selfcheck says what broke).";
+    public const string FailedReason = "Stopped: it ran into an error again and again (the game may have been updated; /prov selfcheck says what broke).";
 
-    private readonly Dictionary<IActivity, int> failuresInARow = new();
+    /// <summary>Each activity's recent ticks: when, and whether it threw.</summary>
+    private readonly Dictionary<IActivity, Queue<(DateTime At, bool Failed)>> recent = new();
 
     /// <summary>
     /// Ticks each in turn. One that throws doesn't keep the others (or what comes after the activities in the frame)
-    /// from their turn: <paramref name="failed"/> hears of each error, and one that throws on
-    /// <see cref="FailuresBeforeStop"/> ticks in a row (a game function gone after an update throws every time) is
-    /// stopped at once as a problem, with a plain reason, instead of failing on every frame.
+    /// from their turn: <paramref name="failed"/> hears of each error. One that keeps throwing (a game function gone
+    /// after an update throws every time, or every other time) is stopped at once as a problem with a plain reason:
+    /// at least <see cref="FailuresBeforeStop"/> errors in the last <see cref="FailureWindow"/>, and at least half of
+    /// its ticks there. A short burst passes, and so does anything during a loading screen or zone change
+    /// (<paramref name="loading"/>): those ticks aren't counted, and what came before them is forgotten.
     /// </summary>
-    public void Tick(Action<IActivity, Exception> failed)
+    public void Tick(Action<IActivity, Exception> failed, DateTime now, bool loading)
     {
+        if (loading) recent.Clear();
         foreach (var a in all)
         {
-            try
-            {
-                a.Tick();
-                failuresInARow.Remove(a);
-            }
+            var threw = false;
+            try { a.Tick(); }
             catch (Exception e)
             {
+                threw = true;
                 failed(a, e);
-                var n = failuresInARow.GetValueOrDefault(a) + 1;
-                failuresInARow[a] = n;
-                if (n < FailuresBeforeStop) continue;
-                failuresInARow.Remove(a);
-                try { a.Stop(FailedReason, problem: true, now: true); }
-                catch (Exception stop) { failed(a, stop); }
             }
+            if (loading) continue;
+            if (!recent.TryGetValue(a, out var ticks)) recent[a] = ticks = new Queue<(DateTime, bool)>();
+            ticks.Enqueue((now, threw));
+            while (ticks.Count > 0 && now - ticks.Peek().At > FailureWindow) ticks.Dequeue();
+            if (!threw) continue;
+            var failures = ticks.Count(t => t.Failed);
+            if (failures < FailuresBeforeStop || failures * 2 < ticks.Count) continue;
+            recent.Remove(a);
+            try { a.Stop(FailedReason, problem: true, now: true); }
+            catch (Exception stop) { failed(a, stop); }
         }
     }
 

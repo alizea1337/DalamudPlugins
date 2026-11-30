@@ -29,7 +29,6 @@ internal sealed unsafe class Appraiser
     private Step step = Step.Idle;
     private DateTime waitUntil;
     private DateTime deadline;
-    private DateTime submittedAt;
     private int talkTries;
     private int menuTry;
     private int turnedIn;
@@ -148,24 +147,24 @@ internal sealed unsafe class Appraiser
         Wait(0.6);
     }
 
+    /// <summary>"You are unable to carry any more … Proceed with the transaction?" (Addon 5452) and the weekly-limit one (5451).</summary>
+    private static readonly Lazy<IReadOnlyList<Logic.Text.QuestionShape>> CapQuestion = new(() => Questions.Addon(5452, 5451));
+
     private void Trade()
     {
         var catalog = core.Plans.Catalog!;
-        // A yes/no right after submitting: scrips are capped.
-        if (Interact.Ready("SelectYesno") is var yesno && yesno != null)
+        // The game's question when the scrips are capped (Addon 5452, or 5451 for a weekly limit): no, and turning in
+        // stops. Any other Yes/No is left for the player, and turning in stops with the reason.
+        switch (Questions.Answer(CapQuestion.Value, yes: false))
         {
-            if (DateTime.UtcNow - submittedAt < TimeSpan.FromSeconds(2))
-            {
-                Callback.Fire(yesno, true, 1);
+            case QuestionAnswer.Answered:
                 Capped = true;
                 log("Your scrips are at their cap; stopped turning in.", true);
                 step = Step.Closing;
                 Wait(0.5);
                 return;
-            }
-            Interact.Yes();
-            Wait(0.5);
-            return;
+            case QuestionAnswer.NotOurs: Fail($"Stopped turning in: {Questions.NotOursReason}."); return;
+            case QuestionAnswer.Unclickable: Fail($"Stopped turning in: {Questions.UnclickableReason}."); return;
         }
         var window = Interact.Ready(Window);
         if (window == null)
@@ -207,7 +206,6 @@ internal sealed unsafe class Appraiser
             default:
                 var before = Eligible(item);
                 Callback.Fire(window, true, 15, 0u);
-                submittedAt = DateTime.UtcNow;
                 turnedIn++;
                 phase = before > 1 ? 1 : 0;
                 tries = 0;

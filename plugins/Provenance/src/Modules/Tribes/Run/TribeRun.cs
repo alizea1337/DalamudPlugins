@@ -518,11 +518,10 @@ internal sealed unsafe class TribeRun : IActivity
     /// within <see cref="DownFor"/>. True while the character is down or just getting up.
     /// </summary>
     /// <remarks>
-    /// Yes is answered to the game's own questions about getting back up, known by their text
-    /// (<see cref="QuestSteps.KnockOutQuestions"/>), and to a question that came up only after the character went down
-    /// (nothing else asks a character that's down). A question that was already open then (a quest's own, which the
-    /// stepper leaves open mid-fight) isn't answered: with it in the way no question about getting back up can come,
-    /// and the run stops after <see cref="DownFor"/>.
+    /// Yes is answered only to the game's own questions about getting back up, known by their text
+    /// (<see cref="Questions.KnockOut"/>). Any other question (a quest's own, which the stepper leaves open mid-fight, or
+    /// a stranger's invite) isn't answered: with it in the way no question about getting back up may come, and the run
+    /// stops after <see cref="DownFor"/>.
     /// </remarks>
     private bool HandleKnockOut()
     {
@@ -583,23 +582,24 @@ internal sealed unsafe class TribeRun : IActivity
                 // Whatever part of a visit was under way is over (a Resume meanwhile finds no visit to go on with).
                 Go(Step.Planning);
             }
-            if (now - knockedOutAt > TimeSpan.FromSeconds(4) && now >= waitUntil && QuestSteps.Question() is { } question)
+            if (now - knockedOutAt > TimeSpan.FromSeconds(4) && now >= waitUntil && QuestSteps.Question() != null)
             {
-                var known = QuestSteps.IsKnockOutQuestion(question);
-                var cameAfter = openWhenDown == null || !StepRules.Normal(question).Equals(StepRules.Normal(openWhenDown), StringComparison.CurrentCultureIgnoreCase);
-                if (known || cameAfter)
+                // Only the game's own questions about getting back up; anything else (a party invite, a quest's question
+                // left open mid-fight) is left alone, and the limits below end the wait.
+                switch (Questions.Answer(Questions.KnockOut))
                 {
-                    if (Interact.Yes())
-                    {
+                    case QuestionAnswer.Answered:
                         answeredDown = true;
-                        DebugLog.Write("tribes", $"down: \"{question}\" -> Yes ({(known ? "the game's own question about getting back up" : "not a text the run knows, but it came up after the character went down")})");
-                    }
-                    Wait(1);
-                }
-                else if (!strangerNoted)
-                {
-                    strangerNoted = true;
-                    DebugLog.Write("tribes", $"[!] down: \"{question}\" was already open when the character went down and isn't a question about getting back up; left alone");
+                        DebugLog.Write("tribes", "down: the game's own question about getting back up -> Yes");
+                        Wait(1);
+                        break;
+                    case QuestionAnswer.Unclickable:
+                        Finish("Knocked out, and " + Questions.UnclickableReason + ". Get back up yourself, then start again.", true);
+                        return true;
+                    case QuestionAnswer.NotOurs when !strangerNoted:
+                        strangerNoted = true;
+                        DebugLog.Write("tribes", "[!] down: a question that isn't about getting back up is open; left alone");
+                        break;
                 }
             }
             if (!answeredDown && now - knockedOutAt > DownFor)

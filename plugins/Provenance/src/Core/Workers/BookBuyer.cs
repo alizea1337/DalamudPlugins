@@ -166,7 +166,9 @@ internal sealed unsafe class BookBuyer
         // Confirmation dialogs after picking the row.
         foreach (var d in Dialogs)
             if (Interact.Ready(d) is var dialog && dialog != null) { Callback.Fire(dialog, true, 0); Wait(1); return; }
-        if (Interact.Yes()) { Wait(1); return; }
+        // Buying asks through the exchange's own dialogs above; no Yes/No belongs to it. One that is up is left for the
+        // player, and buying stops with the reason.
+        if (Interact.Ready("SelectYesno") != null) { Fail($"Stopped buying {name}: {Questions.NotOursReason}."); return; }
 
         if (DateTime.UtcNow > deadline) { Fail($"Couldn't buy {name} at {o.NpcName}."); return; }
         var have = GameState.CurrencyCount(o.CurrencyItemId);

@@ -105,7 +105,7 @@ public class ActivityHostTests
     {
         var order = new List<string>();
         var (host, _, _, _) = Three(order);
-        host.Tick((_, _) => { });
+        host.Tick((_, _) => { }, Start, false);
         Assert.Equal(new[] { "run", "cosmic", "tribes" }, order);
     }
 
@@ -234,6 +234,50 @@ public class ActivityHostTests
         Assert.Equal(new[] { "tribes", "cosmic", "run" }, order);
     }
 
+    private static readonly DateTime Start = new(2026, 12, 1, 12, 0, 0, DateTimeKind.Utc);
+    private static readonly TimeSpan Frame = TimeSpan.FromMilliseconds(16);
+
+    /// <summary>A fake that throws on the ticks its rule says.</summary>
+    private sealed class Flaky : IActivity
+    {
+        public Func<int, bool> ThrowsOn { get; set; } = _ => false;
+        public int Ticks { get; private set; }
+        public string Name => "run";
+        public string BusyMessage => "";
+        public bool Active { get; set; } = true;
+        public bool Paused => false;
+        public bool Working => Active;
+        public (string Reason, bool Problem, bool Now)? Stopped { get; private set; }
+        public void Tick()
+        {
+            var n = Ticks++;
+            if (ThrowsOn(n)) throw new InvalidOperationException("broke");
+        }
+        public void Stop(string reason = "Stopped.", bool problem = false, bool now = false)
+        {
+            Stopped = (reason, problem, now);
+            Active = false;
+        }
+        public void Unload() { }
+        public void Note(string text) { }
+    }
+
+    /// <summary>Ticks every 16 ms for the given number of frames; the frames for which <paramref name="loading"/> says so are a loading screen.</summary>
+    private static int Run(ActivityHost host, Flaky a, int frames, Func<int, bool>? loading = null)
+    {
+        var failures = 0;
+        for (var i = 0; i < frames && a.Stopped == null; i++) host.Tick((_, _) => failures++, Start + i * Frame, loading?.Invoke(i) ?? false);
+        return failures;
+    }
+
+    private static (ActivityHost, Flaky) One(Func<int, bool> throwsOn)
+    {
+        var host = new ActivityHost();
+        var a = new Flaky { ThrowsOn = throwsOn };
+        host.Add(a);
+        return (host, a);
+    }
+
     [Fact]
     public void AnActivityThatThrowsOnceKeepsGoingAndTheOthersStillTick()
     {
@@ -242,41 +286,62 @@ public class ActivityHostTests
         run.Active = true;
         run.Throws = 1;
         var failures = new List<string>();
-        host.Tick((a, e) => failures.Add($"{a.Name}: {e.Message}"));
+        host.Tick((a, e) => failures.Add($"{a.Name}: {e.Message}"), Start, false);
         Assert.Equal(new[] { "run", "cosmic", "tribes" }, order);
         Assert.Equal(new[] { "run: run broke" }, failures);
         Assert.Null(run.Stopped);
-        host.Tick((a, e) => failures.Add(a.Name));
-        Assert.Single(failures);
-        Assert.True(run.Active);
     }
 
     [Fact]
-    public void AnActivityThatKeepsThrowingIsStoppedAtOnceAsAProblemWithAPlainReason()
+    public void AnActivityThatThrowsOnEveryFrameIsStoppedAtOnceAsAProblemWithAPlainReason()
     {
-        var (host, run, _, _) = Three();
-        run.Active = true;
-        run.Throws = 100;
-        var failures = 0;
-        for (var i = 0; i < ActivityHost.FailuresBeforeStop; i++) host.Tick((_, _) => failures++);
-        Assert.NotNull(run.Stopped);
-        Assert.True(run.Stopped!.Value.Problem);
-        Assert.True(run.Stopped.Value.Now);
-        Assert.Contains("ran into an error", run.Stopped.Value.Reason);
+        var (host, a) = One(_ => true);
+        var failures = Run(host, a, 600);
+        Assert.NotNull(a.Stopped);
+        Assert.True(a.Stopped!.Value.Problem);
+        Assert.True(a.Stopped.Value.Now);
+        Assert.Contains("ran into an error", a.Stopped.Value.Reason);
         Assert.Equal(ActivityHost.FailuresBeforeStop, failures);
     }
 
     [Fact]
-    public void ATickWithoutAnErrorStartsTheCountAgain()
+    public void AnActivityThatThrowsOnEveryOtherFrameIsStoppedToo()
     {
-        var (host, run, _, _) = Three();
-        run.Active = true;
-        for (var i = 0; i < 3; i++)
-        {
-            run.Throws = ActivityHost.FailuresBeforeStop - 1;
-            for (var j = 0; j < ActivityHost.FailuresBeforeStop - 1; j++) host.Tick((_, _) => { });
-            host.Tick((_, _) => { });
-        }
-        Assert.Null(run.Stopped);
+        var (host, a) = One(n => n % 2 == 0);
+        Run(host, a, 600);
+        Assert.NotNull(a.Stopped);
+    }
+
+    [Fact]
+    public void AShortBurstOfErrorsPasses()
+    {
+        var (host, a) = One(n => n is >= 100 and < 105);
+        Run(host, a, 600);
+        Assert.Null(a.Stopped);
+    }
+
+    [Fact]
+    public void AnErrorNowAndThenPasses()
+    {
+        var (host, a) = One(n => n % 3 == 0);
+        Run(host, a, 600);
+        Assert.Null(a.Stopped);
+    }
+
+    [Fact]
+    public void ErrorsDuringALoadingScreenDontCount()
+    {
+        var (host, a) = One(n => n < 300);
+        Run(host, a, 600, loading: n => n < 300);
+        Assert.Null(a.Stopped);
+    }
+
+    [Fact]
+    public void ErrorsBeforeALoadingScreenArentAddedToThoseAfterIt()
+    {
+        // Nine failures, a zone change, then nine more: never ten within the window of one zone.
+        var (host, a) = One(n => n is < 9 or (>= 20 and < 29));
+        Run(host, a, 60, loading: n => n is >= 9 and < 20);
+        Assert.Null(a.Stopped);
     }
 }

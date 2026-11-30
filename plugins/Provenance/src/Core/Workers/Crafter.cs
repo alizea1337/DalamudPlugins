@@ -456,6 +456,9 @@ internal sealed unsafe class Crafter
         Wait(0.3);
     }
 
+    /// <summary>Self-repair's questions: Addon 863 and 17221 ("Repair as many … using the following materials?"), 14943 (a higher grade of dark matter).</summary>
+    private static readonly Lazy<IReadOnlyList<Logic.Text.QuestionShape>> RepairQuestions = new(() => Questions.Addon(863, 17221, 14943));
+
     private void Repair()
     {
         var threshold = core.Config.Crafting.RepairBelow;
@@ -478,11 +481,13 @@ internal sealed unsafe class Crafter
             Fail("Couldn't repair. Self-repair needs Dark Matter of a high enough grade in your bags.");
             return;
         }
-        if (GenericHelpers.TryGetAddonByName<AtkUnitBase>("SelectYesno", out var yesno) && GenericHelpers.IsAddonReady(yesno))
+        // "Repair as many … using the following materials?" (Addon 863, 17221) and "… dark matter of a higher grade …
+        // Proceed?" (14943): yes. Any other Yes/No is left for the player, and the repair stops with the reason.
+        switch (Questions.Answer(RepairQuestions.Value))
         {
-            Interact.Yes(yesno);
-            Wait(1.5);
-            return;
+            case QuestionAnswer.Answered: Wait(1.5); return;
+            case QuestionAnswer.NotOurs: CloseIfOpen("Repair"); Fail($"Couldn't repair: {Questions.NotOursReason}."); return;
+            case QuestionAnswer.Unclickable: CloseIfOpen("Repair"); Fail($"Couldn't repair: {Questions.UnclickableReason}."); return;
         }
         if (GenericHelpers.TryGetAddonByName<AtkUnitBase>("Repair", out var repair) && GenericHelpers.IsAddonReady(repair))
         {

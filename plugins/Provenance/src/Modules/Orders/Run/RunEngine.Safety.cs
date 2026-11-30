@@ -1,8 +1,5 @@
 using System;
 using Dalamud.Game.ClientState.Conditions;
-using ECommons;
-using ECommons.UIHelpers.AddonMasterImplementations;
-using FFXIVClientStructs.FFXIV.Component.GUI;
 using Provenance.Core.Game;
 
 namespace Provenance.Modules.Orders.Run;
@@ -35,10 +32,16 @@ internal sealed partial class RunEngine
                 Headline = "Knocked out";
                 Add($"Knocked out ({knockOuts} of {MaxKnockOuts}); getting back up, then carrying on.", true);
             }
-            // Give a party member a moment to raise, then take whatever the game offers (raise or home point).
-            if (DateTime.UtcNow - knockedOutAt > TimeSpan.FromSeconds(4)
-                && GenericHelpers.TryGetAddonByName<AtkUnitBase>("SelectYesno", out var yesno) && GenericHelpers.IsAddonReady(yesno))
-                Interact.Yes(yesno);
+            // Give a party member a moment to raise, then take a raise or the home point: only the game's own questions
+            // for those (a party invite or anything else is left alone), and never longer than the limit.
+            var down = DateTime.UtcNow - knockedOutAt;
+            if (down > Questions.KnockOutLimit)
+            {
+                Stop($"Knocked out for {Questions.KnockOutLimit.TotalMinutes:0} minutes without a raise or a way home; stopping.", true, now: true);
+                return true;
+            }
+            if (down > TimeSpan.FromSeconds(4) && Questions.Answer(Questions.KnockOut) == QuestionAnswer.Unclickable)
+                Stop("Knocked out, and " + Questions.UnclickableReason + "; stopping.", true, now: true);
             return true;
         }
         if (!knockedOut) return false;

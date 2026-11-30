@@ -771,6 +771,9 @@ internal sealed unsafe class DeliveryRun : IActivity
 
     private static string SkipperText() => Scene.CutsceneSkipperHooked?.ToString() ?? "unknown";
 
+    /// <summary>The game's question when the scrips would go over the cap: "Unable to receive the following items: … Proceed?" (Addon 5719).</summary>
+    private static readonly Lazy<IReadOnlyList<Core.Logic.Text.QuestionShape>> CapQuestion = new(() => Questions.Addon(5719));
+
     /// <summary>After the hand-over: the scrip-cap question, a rank-up (cutscene, rewards), the client's thanks; done once the game counts it.</summary>
     private void TickAfter(PlannedDelivery d, int count)
     {
@@ -778,10 +781,16 @@ internal sealed unsafe class DeliveryRun : IActivity
         if (Scene.Busy) { Wait(0.2); return; }
         if (Interact.Ready("SelectYesno") != null)
         {
-            // "Unable to receive the following items... Proceed?": the scrips would go over the cap.
+            // "Unable to receive the following items... Proceed?" (Addon 5719): the scrips would go over the cap. Only that
+            // question is answered; any other is left for the player and the visit stops.
             var anyway = goal == DeliveryGoal.RankUp && Settings.DeliverAnywayWhileRanking && rankBefore < DeliveryClient.TopLevel;
-            if (anyway) { Interact.Yes(); Log($"{client.Name}: delivered past the scrip cap (ranking up).", false); }
-            else { Interact.No(); FailVisit("the scrips would go over the cap, so no more for them."); Wait(1); return; }
+            switch (Questions.Answer(CapQuestion.Value, yes: anyway))
+            {
+                case QuestionAnswer.NotOurs: FailVisit(Questions.NotOursReason + "."); return;
+                case QuestionAnswer.Unclickable: FailVisit(Questions.UnclickableReason + "."); return;
+            }
+            if (anyway) Log($"{client.Name}: delivered past the scrip cap (ranking up).", false);
+            else { FailVisit("the scrips would go over the cap, so no more for them."); Wait(1); return; }
             Wait(1);
             return;
         }
