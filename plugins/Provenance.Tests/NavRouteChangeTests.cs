@@ -1,0 +1,61 @@
+using System.Numerics;
+using Provenance.Core.Logic.Nav;
+using Provenance.Core.Logic.Nav.Ground;
+using Provenance.Core.Logic.Nav.Move;
+using Xunit;
+
+namespace Provenance.Tests;
+
+public class NavRouteChangeTests
+{
+    [Fact]
+    public void RebuildingDuringAPlanCannotCancelItsOnlyOutstandingRequest()
+    {
+        var driver = new TripDriver();
+        var start = Vector3.Zero;
+        var goal = new Vector3(100, 0, 0);
+        driver.Go(new TripRequest(start, goal, 1, false, false, false, false, false), 7, 0);
+        var trip = driver.Trip!;
+        Assert.False(trip.MapChanged(1));
+        driver.Planned(new TripPlan([new TripLeg(LegKind.Walk, [start, goal])], false, "", null), 2);
+        Assert.True(trip.MapChanged(3));
+        var order = driver.Tick(new NavWorld(new TripSense(3, start, 0, false, false, false, false), 7));
+        Assert.NotNull(order.Plan);
+        Assert.False(trip.MapChanged(4));
+    }
+
+    [Fact]
+    public void AChangedTileHalfwayAlongTheRemainingWalkReplansFromTheCurrentPosition()
+    {
+        var from = new Vector3(5, 0, 5);
+        var here = new Vector3(40, 0, 5);
+        var goal = new Vector3(136, 0, 5);
+        var driver = new TripDriver();
+        driver.Go(new TripRequest(from, goal, 1, false, false, false, false, false), 7, 0);
+        driver.Planned(new TripPlan([new TripLeg(LegKind.Walk, [from, goal])], false, "", null), 0);
+        var trip = driver.Trip!;
+        Assert.False(trip.UsesChangedTile([new(0, 0), new(1, 1)], GroundSettings.Game, here));
+        Assert.True(trip.UsesChangedTile([new(2, 0)], GroundSettings.Game, here));
+        trip.MapChanged(2);
+        var order = driver.Tick(new NavWorld(new TripSense(2, here, 0, false, false, false, false), 7));
+        Assert.False(order.Move);
+        Assert.Equal(here, order.Plan?.From);
+    }
+
+    [Fact]
+    public void ATileChangeIsVisibleThroughRemovalAndReplacementButInitialTilesDoNotInvalidateTrips()
+    {
+        var settings = GroundSettings.Game;
+        var tile = new TileCoord(0, 0);
+        using var map = new GroundMap(settings);
+        var builder = new GroundTileBuilder(settings);
+        var scene = new ZoneScene.Builder().Floor(0, 0, 32, 32, 0).Build();
+        map.Add(builder.Build(scene, tile));
+        long since = 0;
+        Assert.Empty(map.ChangesSince(ref since));
+        map.Remove(tile);
+        map.Add(builder.Build(scene, tile));
+        Assert.Equal([tile], map.ChangesSince(ref since));
+        Assert.Empty(map.ChangesSince(ref since));
+    }
+}

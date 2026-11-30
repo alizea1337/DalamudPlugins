@@ -125,7 +125,7 @@ public sealed class NavFilter : IDtQueryFilter
         if (poly.GetPolyType() != DtPolyTypes.DT_POLYTYPE_OFFMESH_CONNECTION) return true;
         var kind = GroundTileBuilder.KindOfArea(poly.GetArea());
         if (rules.Links == GroundLinkUse.WalkOver && kind != LinkKind.WalkOver) return false;
-        if (rules.Links == GroundLinkUse.Movement && kind is not (LinkKind.WalkOver or LinkKind.Jump or LinkKind.Drop)) return false;
+        if (rules.Links == GroundLinkUse.Movement && kind is not (LinkKind.WalkOver or LinkKind.Jump or LinkKind.Drop or LinkKind.Door)) return false;
         return rules.BadLinks is not { Count: > 0 } bad || !bad.Contains(LinkId(tile, poly));
     }
 

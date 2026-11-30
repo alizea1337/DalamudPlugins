@@ -157,6 +157,8 @@ internal sealed class MapSession
 
     public ZoneLayout Layout { get; }
     public ZoneFixes Fixes { get; }
+    public IReadOnlyList<Box3> ClosedQuestGates => closedQuestGates;
+    private volatile IReadOnlyList<Box3> closedQuestGates = Array.Empty<Box3>();
     private volatile (NavFix Fix, TileCoord[] Tiles)[] mappedFixes = [];
     public IReadOnlyList<string> AppliedFixIds => mappedFixes
         .Where(f => f.Fix.Link is { } link ? Ground.LinkJoined(link) : f.Tiles.Any(t => Ground.Tile(t) is { Problem: null }))
@@ -294,6 +296,7 @@ internal sealed class MapSession
             Log("reading (" + Layout + ")");
             var notes = new List<string>();
             var world = SceneAssembler.Build(Layout, env.Files, token, notes);
+            closedQuestGates = Layout.ClosedGates(world);
             if (notes.Count > 0) Log($"{notes.Count} collision file(s) missing or broken, first: {string.Join("; ", notes.GetRange(0, Math.Min(3, notes.Count)))}");
             scene = world;
             var tiles = GroundTileBuilder.TilesToBuild(world, env.Ground, Fixes);
@@ -326,6 +329,11 @@ internal sealed class MapSession
 
             var seeds = Layout.Aetherytes.Count > 0 ? new List<Vector3>(Layout.Aetherytes) : null;
             flightPrint = Layout.Flight ? MapFingerprints.Flight(world, env.Air, seeds) : 0UL;
+            if (Layout.Flight && inherit != null && inherit.flightPrint != flightPrint)
+            {
+                air = null;
+                flight = FlightState.Waiting;
+            }
 
             // Carrying on from a visit of the same zone: its tiles that are still the same stay as they are (and go on
             // answering); only the rest is queued. Tiles no longer in the zone leave the map.
@@ -339,8 +347,13 @@ internal sealed class MapSession
                 foreach (var coord in tiles)
                 {
                     token.ThrowIfCancellationRequested();
-                    if (Ground.Tile(coord) is { Problem: null } have && have.Fingerprint == TileFingerprint.Of(world, coord, env.Ground, fixes: Fixes)) kept++;
-                    else queued.Add(coord);
+                    if (Ground.Tile(coord) is { Problem: null } have && have.Fingerprint == TileFingerprint.Of(world, coord, env.Ground, Layout.Doors, Fixes)) kept++;
+                    else
+                    {
+                        // A route made before the switch must not continue through the old collider while rebuilding.
+                        Ground.Remove(coord);
+                        queued.Add(coord);
+                    }
                 }
             }
 
@@ -552,7 +565,7 @@ internal sealed class MapSession
         {
             env.BeforeTile?.Invoke(coord);
             var world = scene ?? throw new OperationCanceledException();
-            var fingerprint = TileFingerprint.Of(world, coord, env.Ground, fixes: Fixes);
+            var fingerprint = TileFingerprint.Of(world, coord, env.Ground, Layout.Doors, Fixes);
             GroundTile? tile = null;
             SavedTile? packed = null;
             if (saved.TryGetValue(coord, out var kept) && kept.Fingerprint == fingerprint)
@@ -570,7 +583,7 @@ internal sealed class MapSession
             }
             if (tile == null)
             {
-                tile = builder.Build(world, coord, fixes: Fixes);
+                tile = builder.Build(world, coord, Layout.Doors, Fixes);
                 Interlocked.Increment(ref built);
                 packed = MapPacking.Pack(tile, env.Ground, out var why);
                 if (why != null)

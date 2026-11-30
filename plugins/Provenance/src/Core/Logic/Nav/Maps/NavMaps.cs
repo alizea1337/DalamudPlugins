@@ -84,6 +84,9 @@ public sealed class NavMaps : INavMaps, IDisposable
     /// <summary>The zone's ground map as built so far, for drawing; null with no zone.</summary>
     public GroundMap? Ground => session?.Ground;
 
+    internal bool QuestGateAhead(Vector3 from, Vector3 to)
+        => session is { } s && QuestGates.BlocksExit(s.ClosedQuestGates, from, to);
+
     /// <summary>The zone's flight map once it is built (null before, with none, or with no zone); for planning trips.</summary>
     public AirMap? Air
     {

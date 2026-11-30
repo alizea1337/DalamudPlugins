@@ -49,6 +49,24 @@ public sealed class GroundMap : IDisposable
     private readonly DtNavMesh mesh = new();
     private readonly ReaderWriterLockSlim gate = new(LockRecursionPolicy.NoRecursion);
     private readonly Dictionary<TileCoord, (GroundTile Tile, long Ref)> tiles = new();
+    private readonly Dictionary<TileCoord, long> changes = new();
+    private long revision;
+    internal long Revision => Volatile.Read(ref revision);
+
+    internal IReadOnlyList<TileCoord> ChangesSince(ref long since)
+    {
+        if (Revision == since) return Array.Empty<TileCoord>();
+        gate.EnterReadLock();
+        try
+        {
+            var changed = new List<TileCoord>();
+            foreach (var (coord, at) in changes)
+                if (at > since) changed.Add(coord);
+            since = Revision;
+            return changed;
+        }
+        finally { gate.ExitReadLock(); }
+    }
     private readonly ConcurrentBag<Searcher> searchers = new();
     private ImmutableHashSet<uint> rejectedLinks = ImmutableHashSet<uint>.Empty;
     /// <summary>Every question's filter when no <see cref="NavRules"/> are given.</summary>
@@ -155,6 +173,8 @@ public sealed class GroundMap : IDisposable
             {
                 if (ReferenceEquals(old.Tile, tile)) return;
                 RemoveLocked(tile.Coord, old);
+                if (old.Tile.Fingerprint != tile.Fingerprint)
+                    changes[tile.Coord] = Interlocked.Increment(ref revision);
             }
             long reference = 0;
             if (tile.Data != null)
@@ -176,6 +196,7 @@ public sealed class GroundMap : IDisposable
         {
             if (!tiles.TryGetValue(tile, out var old)) return false;
             RemoveLocked(tile, old);
+            changes[tile] = Interlocked.Increment(ref revision);
             return true;
         }
         finally { gate.ExitWriteLock(); }

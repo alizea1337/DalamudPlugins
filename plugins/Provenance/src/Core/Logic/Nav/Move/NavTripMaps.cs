@@ -59,7 +59,7 @@ public sealed class NavTripMaps : ITripMaps
             {
                 if (p.Flight == FlightState.NotHere) return NavStatus.NoFlightHere;
                 if (p.Flight == FlightState.Failed) return NavStatus.NoFlightMap;
-                if (maps.Air != null) return NavStatus.Ready;
+                if (p.Flight == FlightState.Ready && maps.Air != null) return NavStatus.Ready;
             }
             if (wait.Elapsed >= most || cancel.IsCancellationRequested) return NavStatus.NotReady;
             try { await Task.Delay(Poll, cancel).ConfigureAwait(false); }
@@ -76,6 +76,8 @@ public sealed class NavTripMaps : ITripMaps
         => maps.Air is { } air ? air.Find(from, to, mode) : AirPath.None(AirReason.StartNotFree);
 
     public bool? SmallIsland(Vector3 point) => maps.SmallIsland(point) is { IsReady: true } answer ? answer.Value : null;
+
+    public bool QuestGateAhead(Vector3 from, Vector3 to) => maps.QuestGateAhead(from, to);
 
     public float? GroundUnder(Vector3 point, float depth)
     {

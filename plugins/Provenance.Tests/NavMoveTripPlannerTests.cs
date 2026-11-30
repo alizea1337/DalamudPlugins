@@ -30,6 +30,7 @@ public class NavMoveTripPlannerTests
         public Func<Vector3, float?> GroundUnderAnswer = _ => 0f;
         /// <summary>Ground that is a small island of its own (a roof, a ledge): none unless told.</summary>
         public Func<Vector3, bool> SmallIslandAnswer = _ => false;
+        public Func<Vector3, Vector3, bool> ClosedGate = (_, _) => false;
         public readonly List<(Vector3, Vector3)> Walks = new();
 
         public Task<NavAnswer<GroundPath?>> Walk(Vector3 from, Vector3 to, CancellationToken cancel)
@@ -44,6 +45,7 @@ public class NavMoveTripPlannerTests
         public AirPath Fly(Vector3 from, Vector3 to, AirMode mode) => FlyAnswer(from, to);
         public float? GroundUnder(Vector3 point, float depth) => GroundUnderAnswer(point);
         public bool? SmallIsland(Vector3 point) => SmallIslandAnswer(point);
+        public bool QuestGateAhead(Vector3 from, Vector3 to) => ClosedGate(from, to);
     }
 
     private static NavAnswer<GroundPath?> Ready(GroundPath p) => new(NavStatus.Ready, p);
@@ -283,6 +285,47 @@ public class NavMoveTripPlannerTests
     {
         var maps = new FakeMaps { WalkAnswer = (_, _) => Ready(new GroundPath(PathEnd.StartOffMesh)) };
         Assert.Contains("where you stand", Plan(maps, Request(new Vector3(0, 0, 100))).Failure);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void LandingBesideAClosedQuestGateDoesNotCountAsReachingTheGoal(bool flightMap)
+    {
+        var goal = new Vector3(20, 0, 0);
+        var maps = new FakeMaps
+        {
+            Flight = flightMap ? NavStatus.Ready : NavStatus.NoFlightMap,
+            WalkAnswer = (a, b) => Ready(new GroundPath(PathEnd.Unreachable, [a, goal - Vector3.UnitX])),
+            AirNearAnswer = _ => new Vector3(18, 2, 0),
+            ClosedGate = (_, b) => b == goal,
+        };
+        var plan = Plan(maps, Request(goal, mayFly: true, mounted: true) with { From = new(0, 8, 0), Flying = true });
+        Assert.Contains("closed by a gate a quest opens", plan.Failure);
+    }
+
+    [Fact]
+    public void AGoalSnappedToFloorAcrossAClosedGateIsNotReached()
+    {
+        var goal = new Vector3(20, 0, 0);
+        var maps = new FakeMaps
+        {
+            WalkAnswer = (a, b) => Ready(Straight(a, b - Vector3.UnitX)),
+            ClosedGate = (a, b) => a == goal - Vector3.UnitX && b == goal,
+        };
+        Assert.Contains("closed by a gate a quest opens", Plan(maps, Request(goal)).Failure);
+    }
+
+    [Fact]
+    public void ATransportCannotFinishAnUnreachableWalkOnTheWrongSideOfAQuestGate()
+    {
+        var goal = new Vector3(20, 90, 0);
+        var maps = TwoFloors(0);
+        var walking = maps.WalkAnswer;
+        maps.WalkAnswer = (a, b) => a.Y == 90 && b == goal
+            ? Ready(new GroundPath(PathEnd.Unreachable, [a, goal - Vector3.UnitX])) : walking(a, b);
+        maps.ClosedGate = (_, b) => b == goal;
+        Assert.NotNull(Plan(maps, Request(goal), Lift(new(5, 0, 0), new(18, 90, 0))).Failure);
     }
 
     [Fact]

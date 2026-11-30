@@ -1,4 +1,5 @@
 using FFXIVClientStructs.FFXIV.Client.LayoutEngine;
+using FFXIVClientStructs.FFXIV.Client.LayoutEngine.Layer;
 
 namespace Provenance.Core.Game.Nav;
 
@@ -60,7 +61,18 @@ internal sealed unsafe class ActiveWalk
                     break;
                 }
                 var instance = entry.Item2.Value;
-                if (instance != null) Mix(entry.Item1 << 1 | (instance->IsActive ? 1UL : 0));
+                if (instance != null)
+                {
+                    var present = instance->IsActive;
+                    if (key == InstanceType.CollisionBox)
+                    {
+                        var box = (CollisionBoxLayoutInstance*)instance;
+                        var material = (ulong)box->MaterialIdHigh << 32 | box->MaterialIdLow;
+                        present = ZoneReader.BoxPresent(instance, material, GateReader.IsWatchedDoorBox(layout->TerritoryTypeId, entry.Item1));
+                    }
+                    else if (GateReader.IsWatchedDoorLeaf(layout->TerritoryTypeId, entry.Item1)) present = false;
+                    Mix(entry.Item1 << 1 | (present ? 1UL : 0));
+                }
                 position++;
             }
             if (!finished) return null;

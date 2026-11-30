@@ -87,16 +87,24 @@ internal static unsafe class ZoneReader
         var pieces = new List<LayoutPiece>();
         var aetherytes = new List<Vector3>();
         var seen = new HashSet<nint>();
+        var gates = new GateReader(territory);
         foreach (var layout in new[] { world->ActiveLayout, world->GlobalLayout })
         {
             if (layout == null || layout->InitState != 7) continue;
             Terrains(layout, folders);
             // Parts share collision files (New Gridania: 1,141 parts, 389 files): each crc is looked up once a read.
             var paths = new Dictionary<uint, string?>();
-            Parts(layout, pieces, seen, paths);
-            Boxes(layout, pieces, seen, paths);
+            gates.Read(layout, layout != world->ActiveLayout, paths);
+            Parts(layout, pieces, seen, paths, gates);
+            Boxes(layout, pieces, seen, paths, gates);
             Aetherytes(layout, aetherytes);
         }
+        if (gates.WaitingForSolidPlot)
+        {
+            why = "a solid plot gate's fixed placement is still loading";
+            return null;
+        }
+        pieces.AddRange(gates.ClosedPlots);
         // The background's own folder, the way the bench finds it, when the game named none that exists.
         if (folders.Count == 0 && bg.IndexOf("/level/", StringComparison.Ordinal) is var level and > 0)
         {
@@ -108,6 +116,9 @@ internal static unsafe class ZoneReader
             Territory = territory,
             TerrainFolders = folders,
             Pieces = pieces,
+            Doors = gates.Publish(),
+            QuestGatePieces = gates.QuestPieces,
+            LiveDoorObjects = gates.LiveDoorObjects,
             Aetherytes = aetherytes,
             Flight = flight,
             Saved = saved,
@@ -135,11 +146,11 @@ internal static unsafe class ZoneReader
     private static Matrix4x4 Compose(in LayoutTransform t)
         => Matrix4x4.CreateScale(t.Scale) * Matrix4x4.CreateFromQuaternion(t.Rotation) * Matrix4x4.CreateTranslation(t.Translation);
 
-    private static ulong Key(ILayoutInstance* instance) => (ulong)instance->SubId << 32 | instance->Id.InstanceKey;
+    internal static ulong Key(ILayoutInstance* instance) => (ulong)instance->SubId << 32 | instance->Id.InstanceKey;
 
     private static ulong Wide(uint low, uint high) => (ulong)high << 32 | low;
 
-    private static string? PathOf(LayoutManager* layout, uint crc, Dictionary<uint, string?> known)
+    internal static string? PathOf(LayoutManager* layout, uint crc, Dictionary<uint, string?> known)
     {
         if (crc == 0) return null;
         if (known.TryGetValue(crc, out var have)) return have;
@@ -152,7 +163,7 @@ internal static unsafe class ZoneReader
     }
 
     /// <summary>The instances of one kind, each once (the active and the global layout may share some).</summary>
-    private static IEnumerable<nint> Instances(LayoutManager* layout, InstanceType type)
+    internal static IEnumerable<nint> Instances(LayoutManager* layout, InstanceType type)
     {
         var found = new List<nint>();
         var key = type;
@@ -167,7 +178,7 @@ internal static unsafe class ZoneReader
     }
 
     /// <summary>The visible parts with collision: a collision file, or a simple shape fitted to the part.</summary>
-    private static void Parts(LayoutManager* layout, List<LayoutPiece> pieces, HashSet<nint> seen, Dictionary<uint, string?> paths)
+    private static void Parts(LayoutManager* layout, List<LayoutPiece> pieces, HashSet<nint> seen, Dictionary<uint, string?> paths, GateReader gates)
     {
         Dictionary<uint, nint>? shapes = null;
         foreach (var address in Instances(layout, InstanceType.BgPart))
@@ -175,10 +186,19 @@ internal static unsafe class ZoneReader
             if (!seen.Add(address) || pieces.Count >= MaxPieces) continue;
             var instance = (ILayoutInstance*)address;
             var part = (BgPartsLayoutInstance*)address;
-            if (!instance->IsActive) continue;
-            var transform = instance->GetTransformImpl();
-            if (transform == null) continue;
-            var world = Compose(*transform);
+            Matrix4x4 world;
+            if (gates.TryLeaf(address, out var rest))
+            {
+                if (rest is not { } pose) continue;
+                world = pose;
+            }
+            else
+            {
+                if (!instance->IsActive) continue;
+                var transform = instance->GetTransformImpl();
+                if (transform == null) continue;
+                world = Compose(*transform);
+            }
             if (PathOf(layout, part->CollisionMeshPathCrc, paths) is { } path)
             {
                 pieces.Add(new LayoutPiece(PieceShape.Mesh, path, world,
@@ -220,19 +240,17 @@ internal static unsafe class ZoneReader
     }
 
     /// <summary>
-    /// The invisible colliders that are on: walls round areas, blockers. Those whose material marks them as switched
-    /// by the game as it runs are left out, as on the bench (gates, scripted walls; stage 4 handles them).
+    /// The invisible colliders that are on. Switched blockers follow the collider itself; automatic doors open on approach.
     /// </summary>
-    private static void Boxes(LayoutManager* layout, List<LayoutPiece> pieces, HashSet<nint> seen, Dictionary<uint, string?> paths)
+    private static void Boxes(LayoutManager* layout, List<LayoutPiece> pieces, HashSet<nint> seen, Dictionary<uint, string?> paths, GateReader gates)
     {
         foreach (var address in Instances(layout, InstanceType.CollisionBox))
         {
             if (!seen.Add(address) || pieces.Count >= MaxPieces) continue;
             var instance = (ILayoutInstance*)address;
             var box = (CollisionBoxLayoutInstance*)address;
-            if (!instance->IsActive) continue;
             var material = Wide(box->MaterialIdLow, box->MaterialIdHigh);
-            if (Surfaces.IsSwitched(material)) continue;
+            if (!BoxPresent(instance, material, gates.IsDoorBox(address))) continue;
             var mask = Wide(box->MaterialMaskLow, box->MaterialMaskHigh);
             var t = box->Transform;
             PieceShape? shape = box->Type switch
@@ -258,6 +276,10 @@ internal static unsafe class ZoneReader
             }
         }
     }
+
+    internal static bool BoxPresent(ILayoutInstance* instance, ulong material, bool doorBox)
+        => LayoutGates.BoxPresent(instance->IsActive, material,
+            !doorBox && instance->IsActive && Surfaces.IsSwitched(material) && instance->IsColliderActive(), doorBox);
 
     private static void Aetherytes(LayoutManager* layout, List<Vector3> into)
     {
@@ -353,7 +375,7 @@ internal static unsafe class ZoneReader
                 foreach (var collider in scene->Colliders)
                 {
                     if (++count > MaxLive) break;
-                    if (collider->NumRefs == 0 || (collider->VisibilityFlags & 1) == 0) continue;
+                    if (collider->NumRefs == 0 || (collider->VisibilityFlags & 1) == 0 || layout.LiveDoorObjects.Contains(collider->LayoutObjectId)) continue;
                     var kind = collider->GetColliderType() switch
                     {
                         BgCollider.Mesh => PieceShape.Mesh,
@@ -396,6 +418,9 @@ internal static unsafe class ZoneReader
             Territory = layout.Territory,
             TerrainFolders = layout.TerrainFolders,
             Pieces = pieces,
+            Doors = layout.Doors,
+            QuestGatePieces = layout.QuestGatePieces,
+            LiveDoorObjects = layout.LiveDoorObjects,
             Aetherytes = layout.Aetherytes,
             Flight = layout.Flight,
             Saved = false,

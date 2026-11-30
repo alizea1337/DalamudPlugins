@@ -123,7 +123,7 @@ public sealed class GroundPath
         foreach (var crossing in Links)
         {
             if (crossing.Corner <= previous || crossing.Corner >= Corners.Count - 1 ||
-                crossing.Kind is not (LinkKind.WalkOver or LinkKind.Jump or LinkKind.Drop)) return false;
+                crossing.Kind is not (LinkKind.WalkOver or LinkKind.Jump or LinkKind.Drop or LinkKind.Door)) return false;
             previous = crossing.Corner;
         }
         return true;

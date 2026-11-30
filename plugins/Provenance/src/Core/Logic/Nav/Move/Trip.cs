@@ -29,6 +29,7 @@ public enum TripPhase : byte
     Failed,
     /// <summary>Running up to a ledge, leaving it, or waiting for a confirmed landing.</summary>
     Crossing,
+    Door,
 }
 
 /// <summary>A game action the trip wants pressed this frame.</summary>
@@ -38,7 +39,7 @@ public enum TripPress : byte { None, Mount, Jump, Dismount }
 /// <param name="Facing">The character's rotation.</param>
 /// <param name="Busy">Mid-way through something (mounting, a cast, a jump): no action is pressed.</param>
 public readonly record struct TripSense(double Time, Vector3 Position, float Facing, bool Mounted, bool Flying, bool Diving, bool Busy,
-    bool MayLearn = true, byte MoveState = 0, bool InCombat = false);
+    bool MayLearn = true, byte MoveState = 0, bool InCombat = false, bool? DoorOpen = null);
 
 /// <summary>What the trip wants this frame: move along a heading (and pitch, in the air or under water), and maybe an action.</summary>
 /// <param name="Replan">Work the way out again from where the character is, and hand it to <see cref="Trip.Planned"/>.</param>
@@ -326,6 +327,7 @@ public sealed partial class Trip
     public void LinkTaken(double now, Vector3? at = null)
     {
         if (Phase != TripPhase.Link) return;
+        if (mapChangedDuringTransfer) { ReplanAfterMapChange(now); return; }
         NextLeg(now);
         if (at is { } here && Phase == TripPhase.Walk && Vector3.Distance(here, legs[leg].Points[0]) > LandedOff)
         {
@@ -399,6 +401,7 @@ public sealed partial class Trip
             TripPhase.StepAside => SteppingAside(s),
             TripPhase.Link => Linking(s),
             TripPhase.Crossing => CrossLedge(s, before),
+            TripPhase.Door => ThroughDoor(s),
             TripPhase.Replanning => Replanning(s),
             _ => TripOrder.Still(),
         };
@@ -491,6 +494,11 @@ public sealed partial class Trip
         var spot = legs[leg].Points[^1] - new Vector3(0, TripPlanner.Hover, 0);
         if (!s.Flying && !s.Diving)
         {
+            if (mapChangedDuringTransfer)
+            {
+                ReplanAfterMapChange(s.Time);
+                return TripOrder.Still();
+            }
             if (Across(s.Position, spot) <= LandedNear && MathF.Abs(s.Position.Y - spot.Y) <= LandedLevel)
             {
                 NextLeg(s.Time);
@@ -650,6 +658,7 @@ public sealed partial class Trip
         var current = legs[leg];
         if (current.Kind == LegKind.Fly) Enter(TripPhase.TakeOff, now);
         else if (current.Kind == LegKind.Link) Enter(TripPhase.Link, now);
+        else if (current.Crossing is { Kind: LinkKind.Door }) Enter(TripPhase.Door, now);
         else if (current.Kind == LegKind.Crossing) BeginCrossing(now);
         else BeginFollow(null, TripPhase.Walk, now);
     }

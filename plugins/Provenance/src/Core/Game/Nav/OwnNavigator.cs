@@ -57,6 +57,8 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
     private readonly HashSet<(uint, string)> said = new();
     private readonly ICallGateProvider<bool>? running;
     private Task<TripPlan>? planning;
+    private GroundMap? planningGround, routeGround;
+    private long planningRevision, routeRevision;
     private CancellationTokenSource? cancel;
     private bool announce;
     private bool otherRunning;
@@ -179,6 +181,7 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
                 Note($"new goal {NavText.Where(to)}; {(plan == null ? "working out the way after landing" : "working out the way while moving")}");
                 break;
             default:
+                routeGround = null;
                 if (zone != saidZone) said.Clear();
                 saidZone = zone;
                 this.announce = announce;
@@ -198,6 +201,7 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
     public void Stop()
     {
         if (driver.Busy) Note("stopped");
+        routeGround = null;
         CancelPlanning();
         driver.Stop(now: Now);
         Release();
@@ -258,6 +262,17 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
         }
 
         WatchHousingAethernet();
+        if (driver.Trip is { Over: false } travelling && Services.Objects.LocalPlayer is { } player && routeGround is { } ground)
+        {
+            if ((!ReferenceEquals(ground, maps.Ground) || travelling.UsesChangedTile(ground.ChangesSince(ref routeRevision), ground.Settings, player.Position))
+                && travelling.MapChanged(Now))
+            {
+                routeGround = null;
+                // An outstanding retarget was also planned against the previous geometry.
+                cancel?.Cancel();
+                planning = null;
+            }
+        }
         var order = driver.Tick(World());
         if (order.Rejected is { } rejected) RejectCrossing(rejected);
         if (order.Take is { } link) TakeLink(link);
@@ -293,6 +308,7 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
 
         if (driver.TakeEnd() is { } end)
         {
+            routeGround = null;
             CancelPlanning();
             var shortBy = end.ShortBy > 0 ? $" as close as the map gets; the goal itself is out of reach, {end.ShortBy:0.0} yalms on" : "";
             lastOutcome = end.Arrived ? "arrived" + shortBy : end.Failure!.Text;
@@ -448,7 +464,8 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
                   || c[ConditionFlag.Jumping] || c[ConditionFlag.Jumping61] || c[ConditionFlag.Casting],
             MayLearn: !c[ConditionFlag.InCombat] && !c[ConditionFlag.BoundByDuty] && !c[ConditionFlag.BoundByDuty56] && !c[ConditionFlag.BoundByDuty95],
             MoveState: driver.Trip is { NeedsFooting: true } ? JumpLog.ReadMoveState(me?.Address ?? 0) : (byte)0,
-            InCombat: c[ConditionFlag.InCombat]);
+            InCombat: c[ConditionFlag.InCombat],
+            DoorOpen: driver.Trip?.WaitingDoor is { } door && me != null ? GateReader.IsOpen(door) : null);
         var frame = MoveHooks.Frame;
         return new NavWorld(sense, Services.ClientState.TerritoryType,
             SwitchOn: config.Navigation.UseOwn,
@@ -504,6 +521,13 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
 
     private void Planned(TripPlan plan)
     {
+        if (plan.Failure != null && driver.Trip is { Over: false } pending && Services.Objects.LocalPlayer is { } current
+            && (planningGround != maps.Ground || planningGround != null && planningRevision != planningGround.Revision))
+        {
+            var fresh = State();
+            StartPlanning(pending.Request with { From = current.Position, Mounted = fresh.Mounted, Flying = fresh.Flying, Diving = fresh.Diving });
+            return;
+        }
         // A walk off a roof or ledge beside the goal: the game's collision says whether its edge is open. Shut (a railing,
         // a wall, a gap under it), the way is worked out again without walking off (flown off, or a plain reason).
         if (plan.Failure == null && driver.Trip is { Request.WalkOff: true } shutFor && Services.Objects.LocalPlayer is { } me
@@ -524,6 +548,11 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
             if (plan.Note.Length > 0) Say(plan.Note);
         }
         driver.Planned(plan, Now);
+        if (plan.Failure == null)
+        {
+            routeGround = planningGround;
+            routeRevision = planningRevision;
+        }
         if (driver.Trip is { TimeLimit: > 0 } trip && plan.Failure == null) Note($"time limit {trip.TimeLimit:0} s");
         if (plan.Failure == null && driver.Trip is { WayEnd: { } end } t && Vector3.Distance(end, t.Request.To) is var off and > 1f)
             Note($"the way ends {off:0.0} yalms from the goal itself, as near as the map's ground reaches");
@@ -570,6 +599,8 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
         CancelPlanning();
         cancel = new CancellationTokenSource();
         var token = cancel.Token;
+        planningGround = maps.Ground;
+        planningRevision = planningGround?.Revision ?? 0;
         var tripMaps = new NavTripMaps(maps);
         // The links' conditions are read here, on the framework thread; the planner only gets plain data.
         var links = UsableLinks(Services.ClientState.TerritoryType, request.From);

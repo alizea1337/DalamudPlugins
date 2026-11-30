@@ -26,6 +26,25 @@ public readonly record struct Box3(Vector3 Min, Vector3 Max)
     public bool Holds(Vector3 point)
         => point.X >= Min.X && point.X <= Max.X && point.Y >= Min.Y && point.Y <= Max.Y && point.Z >= Min.Z && point.Z <= Max.Z;
 
+    public bool IntersectsSegment(Vector3 from, Vector3 to)
+    {
+        var delta = to - from;
+        float enter = 0, leave = 1;
+        return Clip(from.X, delta.X, Min.X, Max.X, ref enter, ref leave)
+            && Clip(from.Z, delta.Z, Min.Z, Max.Z, ref enter, ref leave)
+            && Clip(from.Y, delta.Y, Min.Y, Max.Y, ref enter, ref leave);
+    }
+
+    private static bool Clip(float start, float delta, float low, float high, ref float enter, ref float leave)
+    {
+        if (MathF.Abs(delta) < 0.0001f) return start >= low && start <= high;
+        var a = (low - start) / delta;
+        var b = (high - start) / delta;
+        enter = MathF.Max(enter, MathF.Min(a, b));
+        leave = MathF.Min(leave, MathF.Max(a, b));
+        return enter <= leave;
+    }
+
     /// <summary>The box round a set of points once each is moved by <paramref name="world"/>.</summary>
     public static Box3 Of(ReadOnlySpan<Vector3> points, in Matrix4x4 world)
     {
@@ -155,6 +174,18 @@ public sealed class ZoneScene
 
     public IReadOnlyList<ColliderMesh> Meshes { get; }
     public IReadOnlyList<ColliderInstance> Instances { get; }
+
+    /// <summary>Adds visit-local placements, sharing the original meshes and their transformed bounds.</summary>
+    internal ZoneScene WithPlacements(ZoneScene additions)
+    {
+        if (additions.Instances.Count == 0) return this;
+        var meshes = new List<ColliderMesh>(Meshes);
+        meshes.AddRange(additions.Meshes);
+        var placements = new List<ColliderInstance>(Instances);
+        foreach (var piece in additions.Instances)
+            placements.Add(piece with { Mesh = piece.Mesh + Meshes.Count });
+        return new ZoneScene(meshes, placements);
+    }
     /// <summary>Round everything in the zone.</summary>
     public Box3 Bounds { get; }
     /// <summary>Counted per placement (a mesh placed twice counts twice).</summary>

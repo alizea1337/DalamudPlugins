@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using Provenance.Core.Logic.Nav.Ground;
 
 namespace Provenance.Core.Logic.Nav.Maps;
 
@@ -32,6 +33,23 @@ public sealed class ZoneLayout
     public IReadOnlyList<string> TerrainFolders { get; init; } = Array.Empty<string>();
 
     public IReadOnlyList<LayoutPiece> Pieces { get; init; } = Array.Empty<LayoutPiece>();
+
+    public IReadOnlyList<GroundLink> Doors { get; init; } = Array.Empty<GroundLink>();
+
+    internal IReadOnlySet<ulong> LiveDoorObjects { get; init; } = new HashSet<ulong>();
+
+    /// <summary>The layout keys of collision belonging to a quest-controlled barrier.</summary>
+    public IReadOnlySet<ulong> QuestGatePieces { get; init; } = new HashSet<ulong>();
+
+    public IReadOnlyList<Box3> ClosedGates(ZoneScene scene)
+    {
+        if (QuestGatePieces.Count == 0) return Array.Empty<Box3>();
+        var bounds = new List<Box3>();
+        foreach (var piece in scene.Instances)
+            if (piece.Origin is ColliderOrigin.Part or ColliderOrigin.Invisible && QuestGatePieces.Contains(piece.Key))
+                bounds.Add(piece.Bounds);
+        return bounds;
+    }
 
     public IReadOnlyList<LiveMesh> LiveMeshes { get; init; } = Array.Empty<LiveMesh>();
 

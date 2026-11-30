@@ -42,6 +42,8 @@ public interface ITripMaps
     /// joined on foot than a closed pocket has); null when that can't be told yet.
     /// </summary>
     bool? SmallIsland(Vector3 point);
+
+    bool QuestGateAhead(Vector3 from, Vector3 to) => false;
 }
 
 /// <summary>Where a trip starts and what the character may do.</summary>
@@ -140,7 +142,7 @@ public static class TripPlanner
 
         var walk = await maps.Walk(r.From, r.To, cancel).ConfigureAwait(false);
         if (walk.Status != NavStatus.Ready || walk.Value is not { } ground) return NotAnswered(walk.Status, "the ground");
-        var (onFoot, why, passing) = Judge(ground, r.To, r.Range);
+        var (onFoot, why, passing) = Judge(ground, r.To, r.Range, maps);
         if (onFoot && UpOnALedge(maps, ground, r.To) is { } ledge) (onFoot, why) = (false, ledge);
         var corners = ground.Corners;
         var drop = -1;
@@ -148,7 +150,7 @@ public static class TripPlanner
         var routingCost = ground.RoutingCost;
         var crossesRepeatedSpot = ground.CrossesRepeatedSpot;
         // Standing on a roof or a ledge beside the goal (an island of its own): a small drop is walked off.
-        if (!onFoot && await OffTheEdge(maps, r, ground, cancel).ConfigureAwait(false) is var (down, edge, stuck, penalty, repeated))
+        if (!onFoot && why != ClosedGate && await OffTheEdge(maps, r, ground, cancel).ConfigureAwait(false) is var (down, edge, stuck, penalty, repeated))
         {
             if (down != null)
             {
@@ -289,7 +291,7 @@ public static class TripPlanner
         var start = 0;
         foreach (var crossing in links)
         {
-            if (crossing.Kind is not (LinkKind.Jump or LinkKind.Drop)) continue;
+            if (crossing.Kind is not (LinkKind.Jump or LinkKind.Drop or LinkKind.Door)) continue;
             var takeOff = crossing.Corner;
             if (start < takeOff) legs.Add(new TripLeg(LegKind.Walk, Slice(start, takeOff)));
             var from = points[takeOff];
@@ -337,7 +339,7 @@ public static class TripPlanner
         {
             var walk = await maps.Walk(from, to, cancel).ConfigureAwait(false);
             if (walk.Status != NavStatus.Ready || walk.Value is not { } ground) return new LinkWalkAnswer(null, walk.Status == NavStatus.NotReady);
-            var (onFoot, _, passing) = Judge(ground, to, range);
+            var (onFoot, _, passing) = Judge(ground, to, range, maps);
             if (!onFoot) return new LinkWalkAnswer(null, passing);
             var points = ground.Corners.Count >= 2 ? ground.Corners : new[] { from, from };
             return new LinkWalkAnswer(new LinkWalk(points, ground.Length)
@@ -364,7 +366,7 @@ public static class TripPlanner
         var down = new TripLeg(LegKind.Fly, new[] { r.From, landing + new Vector3(0, Hover, 0) }, AirMode.Fly, Land: true);
         var walk = await maps.Walk(landing, r.To, cancel).ConfigureAwait(false);
         if (walk.Status != NavStatus.Ready || walk.Value is not { } path) return NotAnswered(walk.Status, "the ground");
-        var (onFoot, why, passing) = Judge(path, r.To, r.Range);
+        var (onFoot, why, passing) = Judge(path, r.To, r.Range, maps);
         if (!onFoot) return TripPlan.Fail($"No way there: {why}, and it can't be flown ({NoFlight(flight)}).", passing);
         var legs = new List<TripLeg> { down };
         AddGround(legs, path.Corners, path.Links);
@@ -433,10 +435,10 @@ public static class TripPlanner
         if (flight.Landing is not { } landing) return new TripPlan(new[] { flight.Leg }, mount, "", null);
         var walk = await maps.Walk(landing, r.To, cancel).ConfigureAwait(false);
         if (walk.Status != NavStatus.Ready || walk.Value is not { } path) return NotAnswered(walk.Status, "the ground where the flight lands");
-        if (!Joined(path) && path.End != PathEnd.NeedsTiles && await OnTheGoalsGround(maps, r, flight, ground, cancel).ConfigureAwait(false) is { } instead)
+        if (!Joined(path, maps, r.To) && path.End != PathEnd.NeedsTiles && await OnTheGoalsGround(maps, r, flight, ground, cancel).ConfigureAwait(false) is { } instead)
             (flight, landing, path) = instead;
-        if (Joined(path) && Near(landing, r.To, r.Range)) return new TripPlan(new[] { flight.Leg }, mount, "", null);
-        var (onFoot, why, passing) = Judge(path, r.To, r.Range);
+        if (Joined(path, maps, r.To) && Near(landing, r.To, r.Range)) return new TripPlan(new[] { flight.Leg }, mount, "", null);
+        var (onFoot, why, passing) = Judge(path, r.To, r.Range, maps);
         if (onFoot && UpOnALedge(maps, path, r.To) is { } ledge) (onFoot, why) = (false, ledge);
         if (!onFoot) return TripPlan.Fail($"No way there: the flight lands {Vector3.Distance(landing, r.To):0} yalms from it, and from there {why}.", passing);
         var legs = new List<TripLeg> { flight.Leg };
@@ -445,7 +447,8 @@ public static class TripPlanner
     }
 
     /// <summary>A walk on the ground that gets to the goal's own floor: complete, over no drop or jump of the map.</summary>
-    private static bool Joined(GroundPath walk) => walk.End == PathEnd.Complete && walk.CanWalkLinks();
+    private static bool Joined(GroundPath walk, ITripMaps maps, Vector3 goal)
+        => walk.End == PathEnd.Complete && walk.CanWalkLinks() && !EndsAtGate(walk, maps, goal);
 
     /// <summary>A landing is looked for on the goal's ground this far out from the goal first, then every <see cref="MouthStep"/> to <see cref="MouthReach"/>.</summary>
     private static readonly float[] NearLandings = { 0f, 1.5f, 3f, 4.5f };
@@ -474,7 +477,7 @@ public static class TripPlanner
             if (++checks > LandingChecks) return null;
             var landing = new Vector3(free.X, floor, free.Z);
             var walk = await maps.WalkOnFloor(landing, r.To, cancel).ConfigureAwait(false);
-            if (!walk.IsReady || walk.Value is not { } path || !Joined(path)) continue;
+            if (!walk.IsReady || walk.Value is not { } path || !Joined(path, maps, r.To)) continue;
             var air = maps.Fly(flight.Start, free, flight.Mode);
             if (!air.Complete) continue;
             return (Along(r, air, flight.Start, flight.Mode, landing), landing, path);
@@ -547,8 +550,15 @@ public static class TripPlanner
     }
 
     /// <summary>Whether a ground path gets there, and if not, the plain reason and whether it passes.</summary>
-    private static (bool OnFoot, string Why, bool Passing) Judge(GroundPath ground, Vector3 goal, float range)
+    private const string ClosedGate = "the way is closed by a gate a quest opens";
+
+    private static bool EndsAtGate(GroundPath ground, ITripMaps? maps, Vector3 goal)
+        => ground.End is PathEnd.Unreachable or PathEnd.Complete && ground.Corners.Count > 0
+            && ground.Corners[^1] != goal && maps?.QuestGateAhead(ground.Corners[^1], goal) == true;
+
+    private static (bool OnFoot, string Why, bool Passing) Judge(GroundPath ground, Vector3 goal, float range, ITripMaps? maps = null)
     {
+        if (EndsAtGate(ground, maps, goal)) return (false, ClosedGate, false);
         if (!ground.CanTraverseLinks()) return (false, "the route needs a crossing the character cannot take", false);
         switch (ground.End)
         {
