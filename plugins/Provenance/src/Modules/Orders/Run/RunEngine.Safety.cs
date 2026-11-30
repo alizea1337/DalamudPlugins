@@ -38,7 +38,7 @@ internal sealed partial class RunEngine
             // Give a party member a moment to raise, then take whatever the game offers (raise or home point).
             if (DateTime.UtcNow - knockedOutAt > TimeSpan.FromSeconds(4)
                 && GenericHelpers.TryGetAddonByName<AtkUnitBase>("SelectYesno", out var yesno) && GenericHelpers.IsAddonReady(yesno))
-                new AddonMaster.SelectYesno((nint)yesno).Yes();
+                Interact.Yes(yesno);
             return true;
         }
         if (!knockedOut) return false;

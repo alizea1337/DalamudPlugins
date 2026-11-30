@@ -864,8 +864,7 @@ internal static unsafe class QuestSteps
         if (Interact.Ready("SelectYesno") is var a && a == null) return false;
         var yn = (AddonSelectYesno*)a;
         if (yn->YesButton == null || !yn->YesButton->IsEnabled) return false;
-        new AddonMaster.SelectYesno((nint)a) { RespectDisabledButtons = true }.Yes();
-        return true;
+        return Interact.Yes(a, respectDisabled: true);
     }
 
     /// <summary>The open menu: its prompt (or title) and entries; null when none is open.</summary>

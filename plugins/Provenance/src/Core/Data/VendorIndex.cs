@@ -85,11 +85,19 @@ internal sealed class VendorIndex
     internal static Dictionary<uint, (uint Territory, Vector2 Position)> LoadPositions()
     {
         var result = new Dictionary<uint, (uint, Vector2)>();
+        // A table that can't be read (a rebuild gone wrong) turns vendor buying off, never the whole catalogue.
+        try { ReadPositions(result); }
+        catch (Exception e) { Services.Log.Error(e, "vendors.json couldn't be read; vendor buying knows only what it read before the error"); }
+        return result;
+    }
+
+    private static void ReadPositions(Dictionary<uint, (uint, Vector2)> result)
+    {
         using var stream = typeof(VendorIndex).Assembly.GetManifestResourceStream(Resource);
         if (stream == null)
         {
             Services.Log.Warning("vendors.json is missing from the plugin; vendor buying is off");
-            return result;
+            return;
         }
         using var doc = JsonDocument.Parse(stream);
         foreach (var npc in doc.RootElement.GetProperty("vendors").EnumerateObject())
@@ -98,6 +106,5 @@ internal sealed class VendorIndex
             var v = npc.Value;
             result[id] = ((uint)v[0].GetSingle(), new Vector2(v[1].GetSingle(), v[2].GetSingle()));
         }
-        return result;
     }
 }

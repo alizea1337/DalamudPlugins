@@ -9,6 +9,7 @@ using ECommons;
 using ECommons.UIHelpers.AddonMasterImplementations;
 using FFXIVClientStructs.FFXIV.Client.Game.Control;
 using FFXIVClientStructs.FFXIV.Client.Game.Event;
+using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using Provenance.Core.Logic.Run;
 using GameObjectStruct = FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject;
@@ -181,7 +182,11 @@ internal static unsafe class Interact
     }
 
     public static AtkUnitBase* Ready(string name)
-        => GenericHelpers.TryGetAddonByName<AtkUnitBase>(name, out var a) && GenericHelpers.IsAddonReady(a) ? a : null;
+    {
+        if (!GenericHelpers.TryGetAddonByName<AtkUnitBase>(name, out var a) || !GenericHelpers.IsAddonReady(a)) return null;
+        WindowWatch.Saw(name);
+        return a;
+    }
 
     public static bool IsOpen(string name)
         => GenericHelpers.TryGetAddonByName<AtkUnitBase>(name, out var a) && a->IsVisible;
@@ -207,27 +212,40 @@ internal static unsafe class Interact
         return false;
     }
 
-    /// <summary>Confirms a Yes/No dialog if one is open.</summary>
+    /// <summary>Confirms a Yes/No dialog if one is open (see <see cref="Yes(AtkUnitBase*, bool)"/>).</summary>
     public static bool Yes()
+        => Ready("SelectYesno") is var yn && yn != null && Yes(yn);
+
+    /// <summary>Declines a Yes/No dialog if one is open (see <see cref="No(AtkUnitBase*)"/>).</summary>
+    public static bool No()
+        => Ready("SelectYesno") is var yn && yn != null && No(yn);
+
+    /// <summary>
+    /// Clicks Yes on this Yes/No window, only when its Yes button is where it should be: otherwise nothing is clicked
+    /// (<see cref="WindowWatch"/> notes it once) and false comes back. <paramref name="respectDisabled"/>: never a
+    /// disabled button (ECommons otherwise enables it first).
+    /// </summary>
+    public static bool Yes(AtkUnitBase* window, bool respectDisabled = false)
     {
-        if (Ready("SelectYesno") is var yn && yn != null)
-        {
-            new AddonMaster.SelectYesno((nint)yn).Yes();
-            return true;
-        }
-        return false;
+        if (window == null || !Present("SelectYesno", "Yes button", ((AddonSelectYesno*)window)->YesButton)) return false;
+        new AddonMaster.SelectYesno((nint)window) { RespectDisabledButtons = respectDisabled }.Yes();
+        return true;
     }
 
-    /// <summary>Declines a Yes/No dialog if one is open.</summary>
-    public static bool No()
+    /// <summary>Clicks No on this Yes/No window, only when its No button is where it should be.</summary>
+    public static bool No(AtkUnitBase* window)
     {
-        if (Ready("SelectYesno") is var yn && yn != null)
-        {
-            new AddonMaster.SelectYesno((nint)yn).No();
-            return true;
-        }
-        return false;
+        if (window == null || !Present("SelectYesno", "No button", ((AddonSelectYesno*)window)->NoButton)) return false;
+        new AddonMaster.SelectYesno((nint)window).No();
+        return true;
     }
+
+    /// <summary>
+    /// A window's button is there to be clicked (the button and the node it hangs on): what every click on a button
+    /// checks first, so a button the game moved in an update is never clicked blindly (see <see cref="WindowWatch"/>).
+    /// </summary>
+    public static bool Present(string window, string button, AtkComponentButton* b)
+        => WindowWatch.Found(window, button, b != null && b->AtkComponentBase.OwnerNode != null && b->AtkResNode != null);
 
     /// <summary>Entries of the open SelectString or SelectIconString menu, or null when none is open.</summary>
     public static List<(string Text, Action Select)>? Menu()

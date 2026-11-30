@@ -74,9 +74,40 @@ public sealed class ActivityHost
     /// <summary>Why <paramref name="starting"/> can't start: another activity is under way. Null when none is.</summary>
     public string? Blocker(IActivity starting) => all.FirstOrDefault(a => a != starting && a.Active)?.BusyMessage;
 
-    public void Tick()
+    /// <summary>Ticks in a row that threw before the activity is stopped: a one-off error passes, one on every frame doesn't.</summary>
+    public const int FailuresBeforeStop = 5;
+
+    /// <summary>What an activity that keeps failing is stopped with.</summary>
+    public const string FailedReason = "Stopped: it ran into an error on every try (the game may have been updated; /prov selfcheck says what broke).";
+
+    private readonly Dictionary<IActivity, int> failuresInARow = new();
+
+    /// <summary>
+    /// Ticks each in turn. One that throws doesn't keep the others (or what comes after the activities in the frame)
+    /// from their turn: <paramref name="failed"/> hears of each error, and one that throws on
+    /// <see cref="FailuresBeforeStop"/> ticks in a row (a game function gone after an update throws every time) is
+    /// stopped at once as a problem, with a plain reason, instead of failing on every frame.
+    /// </summary>
+    public void Tick(Action<IActivity, Exception> failed)
     {
-        foreach (var a in all) a.Tick();
+        foreach (var a in all)
+        {
+            try
+            {
+                a.Tick();
+                failuresInARow.Remove(a);
+            }
+            catch (Exception e)
+            {
+                failed(a, e);
+                var n = failuresInARow.GetValueOrDefault(a) + 1;
+                failuresInARow[a] = n;
+                if (n < FailuresBeforeStop) continue;
+                failuresInARow.Remove(a);
+                try { a.Stop(FailedReason, problem: true, now: true); }
+                catch (Exception stop) { failed(a, stop); }
+            }
+        }
     }
 
     /// <summary>Stops the one under way the way its own Stop button does. False when nothing was.</summary>

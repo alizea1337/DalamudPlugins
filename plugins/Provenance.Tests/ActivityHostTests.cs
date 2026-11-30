@@ -24,7 +24,17 @@ public class ActivityHostTests
         public (string Reason, bool Problem, bool Now)? Stopped { get; private set; }
         public List<string> Notes { get; } = new();
 
-        public void Tick() => order?.Add(name);
+        public int Throws { get; set; }
+
+        public void Tick()
+        {
+            order?.Add(name);
+            if (Throws > 0)
+            {
+                Throws--;
+                throw new InvalidOperationException(name + " broke");
+            }
+        }
 
         public void Stop(string reason = "Stopped.", bool problem = false, bool now = false)
         {
@@ -95,7 +105,7 @@ public class ActivityHostTests
     {
         var order = new List<string>();
         var (host, _, _, _) = Three(order);
-        host.Tick();
+        host.Tick((_, _) => { });
         Assert.Equal(new[] { "run", "cosmic", "tribes" }, order);
     }
 
@@ -222,5 +232,51 @@ public class ActivityHostTests
         run.UnloadOrder = cosmic.UnloadOrder = tribes.UnloadOrder = order;
         host.Unload((_, _) => { });
         Assert.Equal(new[] { "tribes", "cosmic", "run" }, order);
+    }
+
+    [Fact]
+    public void AnActivityThatThrowsOnceKeepsGoingAndTheOthersStillTick()
+    {
+        var order = new List<string>();
+        var (host, run, _, _) = Three(order);
+        run.Active = true;
+        run.Throws = 1;
+        var failures = new List<string>();
+        host.Tick((a, e) => failures.Add($"{a.Name}: {e.Message}"));
+        Assert.Equal(new[] { "run", "cosmic", "tribes" }, order);
+        Assert.Equal(new[] { "run: run broke" }, failures);
+        Assert.Null(run.Stopped);
+        host.Tick((a, e) => failures.Add(a.Name));
+        Assert.Single(failures);
+        Assert.True(run.Active);
+    }
+
+    [Fact]
+    public void AnActivityThatKeepsThrowingIsStoppedAtOnceAsAProblemWithAPlainReason()
+    {
+        var (host, run, _, _) = Three();
+        run.Active = true;
+        run.Throws = 100;
+        var failures = 0;
+        for (var i = 0; i < ActivityHost.FailuresBeforeStop; i++) host.Tick((_, _) => failures++);
+        Assert.NotNull(run.Stopped);
+        Assert.True(run.Stopped!.Value.Problem);
+        Assert.True(run.Stopped.Value.Now);
+        Assert.Contains("ran into an error", run.Stopped.Value.Reason);
+        Assert.Equal(ActivityHost.FailuresBeforeStop, failures);
+    }
+
+    [Fact]
+    public void ATickWithoutAnErrorStartsTheCountAgain()
+    {
+        var (host, run, _, _) = Three();
+        run.Active = true;
+        for (var i = 0; i < 3; i++)
+        {
+            run.Throws = ActivityHost.FailuresBeforeStop - 1;
+            for (var j = 0; j < ActivityHost.FailuresBeforeStop - 1; j++) host.Tick((_, _) => { });
+            host.Tick((_, _) => { });
+        }
+        Assert.Null(run.Stopped);
     }
 }

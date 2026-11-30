@@ -480,7 +480,7 @@ internal sealed unsafe class Crafter
         }
         if (GenericHelpers.TryGetAddonByName<AtkUnitBase>("SelectYesno", out var yesno) && GenericHelpers.IsAddonReady(yesno))
         {
-            new AddonMaster.SelectYesno((nint)yesno).Yes();
+            Interact.Yes(yesno);
             Wait(1.5);
             return;
         }

@@ -30,11 +30,19 @@ internal sealed class MobIndex
     public static MobIndex Load()
     {
         var index = new MobIndex();
+        // A table that can't be read (a rebuild gone wrong) turns monster drops off, never the whole catalogue.
+        try { Read(index); }
+        catch (Exception e) { Services.Log.Error(e, "mobs.json couldn't be read; monster drops know only what was read before the error"); }
+        return index;
+    }
+
+    private static void Read(MobIndex index)
+    {
         using var stream = typeof(MobIndex).Assembly.GetManifestResourceStream(Resource);
         if (stream == null)
         {
             Services.Log.Warning("mobs.json is missing from the plugin; monster drops can't be farmed");
-            return index;
+            return;
         }
         using var doc = JsonDocument.Parse(stream);
         var names = Services.Data.GetExcelSheet<BNpcName>();
@@ -53,6 +61,5 @@ internal sealed class MobIndex
                 .OrderBy(s => s.Level).ToList();
             if (list.Count > 0) index.spots[itemId] = list;
         }
-        return index;
     }
 }

@@ -56,7 +56,7 @@ internal sealed unsafe class SpearGame
     /// Addon row of the game's question when a spearfishing window is closed: "Abandon the teeming waters?" then
     /// "※Doing so will cause the teeming waters to dissipate." (English client; read in the client's language).
     /// </summary>
-    private const uint AbandonQuestion = 12683;
+    public const uint AbandonQuestion = 12683;
 
     /// <summary>What the spearfishing is doing, in a few words for the Run page.</summary>
     public string Status { get; private set; } = "";
@@ -209,7 +209,7 @@ internal sealed unsafe class SpearGame
         if (AbandonPrompt() is var prompt && prompt != null)
         {
             nextLeave = now + LeaveRetryMs;
-            new AddonMaster.SelectYesno((nint)prompt).Yes();
+            if (!Interact.Yes(prompt)) return false;
             Services.Log.Debug("Spearfishing: abandoning the teeming waters");
             return true;
         }
@@ -366,13 +366,14 @@ internal sealed unsafe class SpearGame
 
     /// <summary>
     /// With Collect on, a catch may ask whether to keep it as a collectable: keep it. Never the question about
-    /// abandoning the teeming waters. True when it answered (then wait, as after any action).
+    /// abandoning the teeming waters. True when it answered (then wait, as after any action). Without the abandon
+    /// question's text (the game's texts couldn't be read, e.g. after a game update) no yes/no is answered at all: the
+    /// abandon question couldn't be told apart.
     /// </summary>
     private bool KeepCollectable()
     {
         var yesno = Interact.Ready("SelectYesno");
-        if (yesno == null || AbandonPrompt() != null) return false;
-        new AddonMaster.SelectYesno((nint)yesno).Yes();
+        if (yesno == null || AbandonText.Value.Length == 0 || AbandonPrompt() != null || !Interact.Yes(yesno)) return false;
         blockUntil = Environment.TickCount64 + rng.Next(MinDelayMs, MaxDelayMs + 1);
         Services.Log.Debug("Spearfishing: kept a catch as a collectable");
         return true;

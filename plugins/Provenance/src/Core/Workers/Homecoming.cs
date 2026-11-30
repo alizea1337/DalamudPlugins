@@ -388,6 +388,7 @@ internal sealed unsafe class Homecoming
         {
             case PlaceDoors.Answer.Declined: Fail($"{i.NpcName} asked something unexpected, so it was declined."); return;
             case PlaceDoors.Answer.NotOurs: WaitOutForeign(); return;
+            case PlaceDoors.Answer.Unclickable: Fail(PlaceDoors.UnclickableReason); return;
         }
         foreignSince = default;
         if (Interact.Menu() is { Count: > 0 })
@@ -420,6 +421,7 @@ internal sealed unsafe class Homecoming
         var answer = PlaceDoors.AnswerQuestion(s.Kind == PlaceKind.Apartment ? PlaceDoors.IsApartmentQuestion : PlaceDoors.IsHouseQuestion, FromOurClick);
         if (answer == PlaceDoors.Answer.Declined) { Fail("The door asked something unexpected, so it was declined."); return; }
         if (answer == PlaceDoors.Answer.NotOurs) { WaitOutForeign(); return; }
+        if (answer == PlaceDoors.Answer.Unclickable) { Fail(PlaceDoors.UnclickableReason); return; }
         foreignSince = default;
         if (answer == PlaceDoors.Answer.Yes) { Wait(1); return; }
         if (Interact.Menu() is { Count: > 0 })

@@ -141,8 +141,11 @@ internal static unsafe class PlaceDoors
     /// <summary>"Enter your room?" (the apartment entrance).</summary>
     public static bool IsApartmentQuestion(string text) => ApartmentQuestion.Value.Length > 0 && Squash(text).Contains(ApartmentQuestion.Value, StringComparison.Ordinal);
 
+    /// <summary>Why a trip stops when the Yes/No window's button isn't where it should be.</summary>
+    public const string UnclickableReason = "The game's Yes/No window isn't as Provenance expects (the game may have been updated), so it wasn't clicked.";
+
     /// <summary>What a Yes/No that's up came to.</summary>
-    public enum Answer { NoQuestion, Yes, Declined, NotOurs }
+    public enum Answer { NoQuestion, Yes, Declined, NotOurs, Unclickable }
 
     /// <summary>
     /// Answers a Yes/No that's up: Yes only when its text is one of ours (from the game's own texts). Any other is
@@ -158,11 +161,11 @@ internal static unsafe class PlaceDoors
         catch (Exception) { text = ""; }
         if (ours(text))
         {
-            new AddonMaster.SelectYesno((nint)yesno).Yes();
-            return Answer.Yes;
+            // A Yes button the game moved isn't clicked: the trip stops with the reason.
+            return Interact.Yes(yesno) ? Answer.Yes : Answer.Unclickable;
         }
         if (!fromOurClick) return Answer.NotOurs;
-        new AddonMaster.SelectYesno((nint)yesno).No();
+        if (!Interact.No(yesno)) return Answer.Unclickable;
         DebugLog.Write("travel", "[!] a question that isn't on the list was declined");
         return Answer.Declined;
     }
