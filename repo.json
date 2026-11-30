@@ -62,12 +62,12 @@
     "FeedbackMessage": null,
     "IsHide": false,
     "IsTestingExclusive": false,
-    "AssemblyVersion": "0.30.0.0",
-    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.30.0/latest.zip",
-    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.30.0/latest.zip",
-    "TestingAssemblyVersion": "0.31.0.0",
-    "TestingDalamudApiLevel": 15,
-    "DownloadLinkTesting": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.31.0-testing/latest.zip",
-    "LastUpdate": 1796076547
+    "AssemblyVersion": "0.31.0.0",
+    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.31.0/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.31.0/latest.zip",
+    "TestingAssemblyVersion": null,
+    "TestingDalamudApiLevel": null,
+    "DownloadLinkTesting": null,
+    "LastUpdate": 1796076911
   }
 ]
