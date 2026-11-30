@@ -1,0 +1,140 @@
+using System;
+using System.Numerics;
+
+namespace Provenance.Core.Logic.Run;
+
+/// <summary>What to do about talking to an NPC or using an object now.</summary>
+public enum TalkMove
+{
+    /// <summary>Click it.</summary>
+    Click,
+    /// <summary>Not now (a click a moment ago, a step under way).</summary>
+    Wait,
+    /// <summary>Step nearer to it first, to within <see cref="TalkDecision.Within"/> yalms of it (or as near as the ground reaches).</summary>
+    Step,
+    /// <summary>The step took too long: stop it, then go on from where the character stands.</summary>
+    StopStep,
+    /// <summary>The game won't let the character talk to it from anywhere the steps reached: <see cref="TalkDecision.Reason"/>.</summary>
+    GiveUp,
+}
+
+public readonly record struct TalkDecision(TalkMove Move, float Within = 0, string Reason = "");
+
+/// <summary>
+/// Guards the clicks on an NPC or an object: at most one a second, and never again from the same spot once the game
+/// said the character can't do it from there ("Unable to execute action from this location.", by its LogMessage id).
+/// After such a refusal the character steps nearer (to the end of the way there, or as near as the ground reaches),
+/// at most <see cref="MaxSteps"/> times, then tries once more; refused again, or a step that got nowhere, it gives up
+/// with the reason. One target at a time: another one starts afresh.
+/// </summary>
+public sealed class TalkTries
+{
+    /// <summary>LogMessage "Unable to execute action from this location."</summary>
+    public const uint UnableFromHere = 1308;
+    /// <summary>LogMessage "Too far away."</summary>
+    public const uint TooFar = 1310;
+    /// <summary>LogMessage "Target is too far above you." and "Target is too far below you."</summary>
+    public const uint TooFarAbove = 1316, TooFarBelow = 1317;
+
+    /// <summary>The game's refusals of an interaction for where the character stands.</summary>
+    public static bool IsRefusal(uint logMessage) => logMessage is UnableFromHere or TooFar or TooFarAbove or TooFarBelow;
+
+    /// <summary>Never more than one click this often.</summary>
+    public static readonly TimeSpan Gap = TimeSpan.FromSeconds(1);
+    /// <summary>A refusal this soon after a click is the answer to it.</summary>
+    public static readonly TimeSpan AnswerWithin = TimeSpan.FromSeconds(2);
+    /// <summary>A step gets this long, then it is stopped.</summary>
+    public static readonly TimeSpan StepPatience = TimeSpan.FromSeconds(8);
+    /// <summary>Within this of the spot a click was refused from is the same spot.</summary>
+    public const float SameSpot = 0.3f;
+    public const int MaxSteps = 2;
+    /// <summary>How near each step goes (the ground may end before: the way's end is as near as it gets).</summary>
+    private static readonly float[] StepWithin = { 1.2f, 0.6f };
+
+    private ulong target;
+    private DateTime clickedAt = DateTime.MinValue;
+    private Vector3 clickedFrom;
+    private bool refused;
+    private int steps;
+    private bool stepping;
+    private DateTime stepSince;
+    private Vector3 stepFrom;
+    /// <summary>Given up on the current target: why, in plain words; null while not.</summary>
+    private string? gaveUp;
+    private DateTime gaveUpAt;
+    private Vector3 gaveUpFrom;
+
+    /// <summary>Given up on a target holds this long, or until the character moves (the player may walk round the counter).</summary>
+    public static readonly TimeSpan GiveUpFor = TimeSpan.FromSeconds(20);
+
+    /// <summary>Why the clicks on <paramref name="id"/> were given up on, with the character at <paramref name="me"/>; null when they weren't.</summary>
+    public string? GivenUp(ulong id, Vector3 me, DateTime now)
+        => gaveUp != null && id == target && now - gaveUpAt < GiveUpFor && Vector3.Distance(me, gaveUpFrom) <= SameSpot ? gaveUp : null;
+
+    /// <param name="stepRunning">The navigation is still walking the step asked for.</param>
+    public TalkDecision Next(DateTime now, ulong id, Vector3 me, bool stepRunning)
+    {
+        if (id != target) Start(id);
+        if (gaveUp != null)
+        {
+            if (GivenUp(id, me, now) is { } why) return new TalkDecision(TalkMove.GiveUp, Reason: why);
+            Start(id);
+        }
+        if (stepping)
+        {
+            if (stepRunning)
+                return now - stepSince < StepPatience ? new TalkDecision(TalkMove.Wait) : new TalkDecision(TalkMove.StopStep);
+            stepping = false;
+            if (Vector3.Distance(me, stepFrom) <= SameSpot)
+                return Give(now, me, "the game doesn't let the character do that from where it stands, and there's no ground nearer to it");
+        }
+        if (refused && Vector3.Distance(me, clickedFrom) <= SameSpot)
+        {
+            if (steps >= MaxSteps) return Give(now, me, EvenNearer);
+            stepping = true;
+            stepSince = now;
+            stepFrom = me;
+            return new TalkDecision(TalkMove.Step, StepWithin[steps++]);
+        }
+        refused = false;
+        return now - clickedAt < Gap ? new TalkDecision(TalkMove.Wait) : new TalkDecision(TalkMove.Click);
+    }
+
+    /// <summary>A click went out (to <paramref name="id"/>, from <paramref name="me"/>).</summary>
+    public void Clicked(DateTime now, ulong id, Vector3 me)
+    {
+        if (id != target) Start(id);
+        clickedAt = now;
+        clickedFrom = me;
+        refused = false;
+    }
+
+    /// <summary>A log message the game showed: a refusal right after a click is its answer.</summary>
+    public void Seen(DateTime now, uint logMessage)
+    {
+        if (!IsRefusal(logMessage) || target == 0 || now - clickedAt > AnswerWithin) return;
+        refused = true;
+        // The last try refused: given up now, so the caller can say why before its own count of tries runs out.
+        if (steps >= MaxSteps) Give(now, clickedFrom, EvenNearer);
+    }
+
+    private const string EvenNearer = "the game doesn't let the character do that from where it stands, even after stepping nearer";
+
+    private void Start(ulong id)
+    {
+        target = id;
+        clickedAt = DateTime.MinValue;
+        refused = false;
+        steps = 0;
+        stepping = false;
+        gaveUp = null;
+    }
+
+    private TalkDecision Give(DateTime now, Vector3 me, string why)
+    {
+        gaveUp = why;
+        gaveUpAt = now;
+        gaveUpFrom = me;
+        return new TalkDecision(TalkMove.GiveUp, Reason: why);
+    }
+}

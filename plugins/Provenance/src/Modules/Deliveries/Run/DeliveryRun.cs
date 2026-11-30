@@ -598,8 +598,9 @@ internal sealed unsafe class DeliveryRun : IActivity
                 if (Interact.Menu() is { Count: > 0 }) { visit = Visit.Menu; return; }
                 if (Interact.SkipTalk()) { Wait(0.3); return; }
                 if (Scene.Busy) { Wait(0.3); return; }
-                if (++tries > 6) { FailVisit("the delivery window didn't open."); return; }
                 if (Interact.Nearest(ObjectKind.EventNpc, id => id == client.NpcId) is not { } npc) { FailVisit("couldn't find them here."); return; }
+                if (Interact.Refusal(npc) is { } why) { FailVisit($"couldn't talk to them: {why}."); return; }
+                if (++tries > 6) { FailVisit("the delivery window didn't open."); return; }
                 Interact.With(npc);
                 Wait(1.2);
                 return;

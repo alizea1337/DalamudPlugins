@@ -139,6 +139,7 @@ internal sealed unsafe class Shopper
         var npc = Interact.Nearest(ObjectKind.EventNpc, id => id == offer.NpcId);
         if (npc == null) { Fail($"Couldn't find {offer.NpcName} here."); return; }
         Status = "Talking to " + offer.NpcName;
+        if (Interact.Refusal(npc) is { } why) { Fail($"Couldn't talk to {offer.NpcName}: {why}."); return; }
         if (++talkTries > 6) { Fail($"Couldn't talk to {offer.NpcName}."); return; }
         Interact.With(npc);
         Wait(1);

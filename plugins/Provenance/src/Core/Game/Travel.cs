@@ -253,6 +253,9 @@ internal sealed unsafe partial class Travel
         lastNavFailure = null;
         lastIssue = default;
         lastIssuedTo = null;
+        closedIn = false;
+        reachHeldNoted = false;
+        reachAskedAt = default;
         ResetIndoors(trip: true);
         Current = State.Idle;
         Note($"trip to {what} in {Place(territory)} (zone {territory}), within {range:0.#} yalms, from {Place(Services.ClientState.TerritoryType)} (zone {Services.ClientState.TerritoryType})"
@@ -532,11 +535,25 @@ internal sealed unsafe partial class Travel
             if (LandFirst(me, target, seen)) return;
             // Still in the air beside an NPC: the game won't talk from up there ("Target is too far below you"); land first.
             if (seen != null && !KeepMount && LandOnArrival(me, target, flat)) return;
-            Vnav.Stop();
-            Note($"{what}: arrived, {flat:0.0} yalms from the target");
-            Current = State.Arrived;
-            Status = "Arrived at " + what;
-            return;
+            switch (ReachFromHere(seen, flat))
+            {
+                case Logic.Run.ReachStep.Stop:
+                    Vnav.Stop();
+                    Note($"{what}: arrived, {flat:0.0} yalms from the target");
+                    Current = State.Arrived;
+                    Status = "Arrived at " + what;
+                    return;
+                case Logic.Run.ReachStep.CloseIn:
+                    // The walk ended within the trip's reach but out of the game's: as near as the ground reaches, once.
+                    closedIn = true;
+                    Vnav.MoveCloseTo(target, false, CloseInWithin, mayMount: false);
+                    walkingTo = target;
+                    lastIssue = DateTime.UtcNow;
+                    lastIssuedTo = target;
+                    Note($"{what}: the walk ended {flat:0.0} yalms from the target, where the game doesn't let the character interact; walking as near as {Vnav.MapName} reaches");
+                    return;
+            }
+            // Walking on: within the trip's reach, not yet the game's (an NPC behind a counter).
         }
         // (Heading for the open spot near a target under a roof: the way in is on foot from there, not down through the roof.)
         if (flat <= range + 2f && rise > maxRise && !HeadingForLanding)
@@ -764,6 +781,42 @@ internal sealed unsafe partial class Travel
         if (Vector3.Distance(trail.Peek().Pos, me) > 1.0f) return;
         GotStuck(me, target);
     }
+
+    /// <summary>
+    /// Within the trip's reach of an NPC or object in view (one talked to or used: not a gathering point, not an enemy),
+    /// with Provenance's own navigation: stop only once the game's
+    /// own check says the character can interact from here, or the way brings it no nearer (an NPC behind a counter is
+    /// within 3.5 yalms well before the way's end). With vnavmesh, or without the check, the trip's reach decides as before.
+    /// </summary>
+    private Logic.Run.ReachStep ReachFromHere(Vector3? seen, float flat)
+    {
+        if (!Vnav.IsOwn || walkingOut || LandingSpot != null || seen is not { } spot
+            || Interact.At(spot) is not { ObjectKind: ObjectKind.EventNpc or ObjectKind.EventObj or ObjectKind.Aetheryte } there)
+            return Logic.Run.ReachStep.Stop;
+        // The game's check, asked at most a few times a second (it reads the character and the object afresh).
+        if (DateTime.UtcNow - reachAskedAt >= ReachAskEvery)
+        {
+            reachAskedAt = DateTime.UtcNow;
+            reachSaid = Interact.InReach(there);
+        }
+        var step = Logic.Run.TalkArrival.Next(reachSaid, walkingTo != null, Vnav.Busy, closedIn);
+        if (step == Logic.Run.ReachStep.WalkOn && !reachHeldNoted)
+        {
+            reachHeldNoted = true;
+            Note($"{what}: {flat:0.0} yalms from the target, but the game doesn't let the character interact from here yet; walking on");
+        }
+        else if (step == Logic.Run.ReachStep.Stop && reachSaid == false)
+            Note($"{what}: as near as {Vnav.MapName} reaches, and the game still says the character can't interact from here; trying all the same");
+        return step;
+    }
+
+    /// <summary>The trip within its reach but out of the game's was walked on as near as the ground reaches (once a trip).</summary>
+    private bool closedIn;
+    private bool reachHeldNoted;
+    private DateTime reachAskedAt;
+    private bool? reachSaid;
+    private static readonly TimeSpan ReachAskEvery = TimeSpan.FromSeconds(0.25);
+    private const float CloseInWithin = 1f;
 
     /// <summary>No headway on the way: path again, unstick, teleport to the zone's aetheryte, or give up, by how often it happened.</summary>
     private void GotStuck(Vector3 me, Vector3 target)

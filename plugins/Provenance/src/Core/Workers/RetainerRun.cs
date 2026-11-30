@@ -150,6 +150,7 @@ internal sealed unsafe class RetainerRun
         var bell = Bell();
         if (bell == null) { step = Step.FindBell; return; }
         Status = "Using the summoning bell";
+        if (Interact.Refusal(bell) is { } why) { Fail($"Couldn't use the summoning bell: {why}."); return; }
         if (++tries > 5) { Fail("Couldn't use the summoning bell."); return; }
         Interact.With(bell);
         Wait(1.2);

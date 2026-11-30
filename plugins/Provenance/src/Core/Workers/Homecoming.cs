@@ -400,8 +400,10 @@ internal sealed unsafe class Homecoming
             return;
         }
         if (Interact.SkipTalk()) { Wait(0.3); return; }
+        var npc = Interact.Nearest(ObjectKind.EventNpc, id => id == i.NpcId);
+        if (npc != null && Interact.Refusal(npc) is { } why) { Fail($"Couldn't talk to {i.NpcName}: {why}."); return; }
         if (DateTime.UtcNow > deadline || ++tries > 8) { Fail($"{i.NpcName} didn't let you in."); return; }
-        if (Interact.Nearest(ObjectKind.EventNpc, id => id == i.NpcId) is { } npc && Interact.With(npc, travels: true)) clickedAt = DateTime.UtcNow;
+        if (npc != null && Interact.With(npc, travels: true)) clickedAt = DateTime.UtcNow;
         Wait(1.5);
     }
 
@@ -428,8 +430,10 @@ internal sealed unsafe class Homecoming
             return;
         }
         if (Interact.SkipTalk()) { Wait(0.3); return; }
+        var door = PlaceDoors.Door(s);
+        if (door != null && Interact.Refusal(door) is { } why) { Fail($"Couldn't use the door: {why}."); return; }
         if (DateTime.UtcNow > deadline || ++tries > 8) { Fail("The door didn't open (no access to this house any more?)."); return; }
-        if (PlaceDoors.Door(s) is { } door && Interact.With(door, travels: true)) clickedAt = DateTime.UtcNow;
+        if (door != null && Interact.With(door, travels: true)) clickedAt = DateTime.UtcNow;
         Wait(1.5);
     }
 

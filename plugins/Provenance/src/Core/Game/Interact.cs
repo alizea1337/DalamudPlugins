@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using Dalamud.Game.Chat;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.ClientState.Objects.Types;
 using ECommons;
@@ -9,6 +10,7 @@ using ECommons.UIHelpers.AddonMasterImplementations;
 using FFXIVClientStructs.FFXIV.Client.Game.Control;
 using FFXIVClientStructs.FFXIV.Client.Game.Event;
 using FFXIVClientStructs.FFXIV.Component.GUI;
+using Provenance.Core.Logic.Run;
 using GameObjectStruct = FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject;
 
 namespace Provenance.Core.Game;
@@ -91,14 +93,91 @@ internal static unsafe class Interact
         return events->CheckInteractRange((GameObjectStruct*)me.Address, (GameObjectStruct*)o.Address, 1, false);
     }
 
+    /// <summary>
+    /// Talks to the NPC or uses the object. With Provenance's own navigation, the clicks are guarded
+    /// (<see cref="TalkTries"/>): at most one a second, and after the game's "Unable to execute action from this
+    /// location." none from the same spot; the character steps nearer instead (once or twice), and in the end gives up
+    /// (<see cref="Refusal"/> says why). False when no click went out. With vnavmesh it clicks every time it's asked,
+    /// as it always did.
+    /// </summary>
     /// <param name="travels">Talking to it can take the character elsewhere (an aetheryte, a door, an innkeeper, a ferry NPC).</param>
     public static bool With(IGameObject o, bool travels = false)
     {
+        var guarded = Vnav.IsOwn && Services.Objects.LocalPlayer is { } me ? me.Position : (Vector3?)null;
+        if (guarded is { } from && !Guard(o, from)) return false;
         if (travels) MoveIntent.Expect(30, "talking to " + o.Name.TextValue);
         var ts = TargetSystem.Instance();
         if (ts == null) return false;
         ts->Target = (GameObjectStruct*)o.Address;
+        if (guarded is { } at) Tries.Clicked(DateTime.UtcNow, o.GameObjectId, at);
         return ts->InteractWithObject((GameObjectStruct*)o.Address, true) != 0;
+    }
+
+    /// <summary>The clicks on an NPC or object (with Provenance's own navigation), and the game's refusals heard for them.</summary>
+    private static readonly TalkTries Tries = new();
+    private static bool listening;
+    /// <summary>The step nearer under way was asked of the navigation (it moves nothing else meanwhile).</summary>
+    private static bool stepAsked;
+
+    /// <summary>Whether a click may go out now; otherwise steps nearer, waits or gives up (said once in the debug log).</summary>
+    private static bool Guard(IGameObject o, Vector3 me)
+    {
+        Listen();
+        var now = DateTime.UtcNow;
+        var d = Tries.Next(now, o.GameObjectId, me, stepAsked && Vnav.Busy);
+        if (d.Move != TalkMove.Wait && d.Move != TalkMove.StopStep) stepAsked = false;
+        switch (d.Move)
+        {
+            case TalkMove.Click:
+                return true;
+            case TalkMove.Step:
+                DebugLog.Write("travel", $"the game didn't let the character talk to {o.Name.TextValue} from {Distance(o):0.0} yalms; stepping nearer (to within {d.Within:0.0})");
+                stepAsked = Vnav.MoveCloseTo(o.Position, false, d.Within, mayMount: false);
+                return false;
+            case TalkMove.StopStep:
+                Vnav.Stop();
+                stepAsked = false;
+                DebugLog.Write("travel", $"the step nearer to {o.Name.TextValue} took too long; stopped");
+                return false;
+            case TalkMove.GiveUp:
+                if (lastGaveUp != (o.GameObjectId, d.Reason)) DebugLog.Write("travel", $"[!] not talking to {o.Name.TextValue} again, {Distance(o):0.0} yalms away: {d.Reason}");
+                lastGaveUp = (o.GameObjectId, d.Reason);
+                return false;
+            default:
+                return false;
+        }
+    }
+
+    /// <summary>The give-up last written to the debug log (once per target and reason).</summary>
+    private static (ulong, string)? lastGaveUp;
+
+    /// <summary>
+    /// The clicks on this NPC or object were given up on (the game kept refusing, nowhere nearer to try from): why,
+    /// in plain words, for the caller's own failure message. Null when they weren't, and always with vnavmesh.
+    /// </summary>
+    public static string? Refusal(IGameObject o)
+        => Vnav.IsOwn && Services.Objects.LocalPlayer is { } me ? Tries.GivenUp(o.GameObjectId, me.Position, DateTime.UtcNow) : null;
+
+    private static void Listen()
+    {
+        if (listening) return;
+        listening = true;
+        lastGaveUp = null;
+        Services.Chat.LogMessage += OnLogMessage;
+    }
+
+    /// <summary>Plugin.cs, on unload.</summary>
+    public static void Forget()
+    {
+        if (!listening) return;
+        listening = false;
+        Services.Chat.LogMessage -= OnLogMessage;
+    }
+
+    private static void OnLogMessage(ILogMessage message)
+    {
+        if (!TalkTries.IsRefusal(message.LogMessageId)) return;
+        Tries.Seen(DateTime.UtcNow, message.LogMessageId);
     }
 
     public static AtkUnitBase* Ready(string name)

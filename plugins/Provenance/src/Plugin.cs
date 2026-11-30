@@ -488,6 +488,8 @@ public sealed class Plugin : IDalamudPlugin
         // Last added first. Whatever happens in one, the rest still unloads.
         Activities.Unload((a, e) => Services.Log.Error(e, "Stopping {Activity} on unload failed", a.Name));
         Vnav.Forget();
+        try { Core.Game.Interact.Forget(); }
+        catch (Exception e) { Services.Log.Error(e, "Couldn't stop listening for the game's refusals to talk"); }
         // The fishing hooks go once every activity has let go: the order run's fisher and the Cosmic loop fish with them.
         try { angler.Dispose(); }
         catch (Exception e) { Services.Log.Error(e, "Couldn't remove the fishing hooks"); }

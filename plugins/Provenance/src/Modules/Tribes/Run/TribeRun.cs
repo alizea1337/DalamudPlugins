@@ -1194,6 +1194,7 @@ internal sealed unsafe class TribeRun : IActivity
             TravelToGiver(Visit.Accept);
             return;
         }
+        if (Interact.Refusal(npc) is { } refused) { FailAccepts($"couldn't talk to them: {refused}"); return; }
         Interact.With(npc);
         DebugLog.Write("tribes", $"talk to {g.Name} ({g.NpcId}) {Interact.Distance(npc):0.0} yalms away, try {tries}");
         Wait(1.5);
