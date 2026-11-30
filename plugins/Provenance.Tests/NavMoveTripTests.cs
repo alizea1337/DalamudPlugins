@@ -32,6 +32,10 @@ public class NavMoveTripTests
         public readonly List<TripPress> Presses = new();
         public readonly List<TripOrder> Orders = new();
         public double? PendingMount, PendingTakeOff, PendingLand;
+        /// <summary>The ground's height under a point: where a landing puts the character down.</summary>
+        public Func<Vector3, float> GroundAt = _ => 0f;
+        /// <summary>The game puts the mount down this far from where it was when landing ends (it drifts on).</summary>
+        public Vector3 LandDrift;
 
         public TripSense Sense() => new(T, At, Facing, Mounted, Flying, Diving: false, Busy: PendingMount != null);
 
@@ -48,7 +52,14 @@ public class NavMoveTripTests
             }
             if (PendingMount is { } m && T >= m) { Mounted = true; PendingMount = null; Speed = 9f; }
             if (PendingTakeOff is { } f && T >= f) { Flying = true; PendingTakeOff = null; At.Y += 2; Speed = 15f; }
-            if (PendingLand is { } l && T >= l) { Flying = false; PendingLand = null; Speed = 9f; }
+            if (PendingLand is { } l && T >= l)
+            {
+                Flying = false;
+                PendingLand = null;
+                Speed = 9f;
+                At += LandDrift;
+                At.Y = GroundAt(At);
+            }
             if (o.Move)
             {
                 var dir = Heading.Direction(o.Heading);
@@ -200,6 +211,53 @@ public class NavMoveTripTests
         Assert.Equal(TripPhase.Failed, trip.Phase);
         Assert.Contains("take off", trip.Failure);
         Assert.InRange(sim.Presses.Count(p => p == TripPress.Jump), 2, 4);
+    }
+
+    /// <summary>As the planner makes them: level at cruise height to over the landing spot, then straight down to just above it.</summary>
+    private static TripPlan LevelThenDown(Vector3 landing)
+        => new(new[]
+        {
+            new TripLeg(LegKind.Fly, new[] { new Vector3(0, 20, 0), new Vector3(landing.X, 20, landing.Z), landing + new Vector3(0, TripPlanner.Hover, 0) }, AirMode.Fly, Land: true),
+            new TripLeg(LegKind.Walk, new[] { landing, landing + new Vector3(1.5f, 0, 0) }),
+        }, false, "", null);
+
+    [Fact]
+    public void AFlightComingInFastComesDownOnItsSpotNotPastIt()
+    {
+        var landing = new Vector3(0, 0, 120);
+        var sim = new Sim { Mounted = true, Flying = true, At = new Vector3(0, 20, 0), Speed = 15f };
+        var r = new TripRequest(sim.At, landing + new Vector3(1.5f, 0, 0), 1f, MayFly: true, MayMount: true, Mounted: true, Flying: true, Diving: false);
+        var trip = Started(sim, r, LevelThenDown(landing));
+        sim.Run(trip, 60, t => t.Phase == TripPhase.Walk);
+
+        Assert.True(trip.Phase == TripPhase.Walk, $"{trip.Phase} {trip.Failure} at {sim.At}");
+        var across = Vector2.Distance(new Vector2(sim.At.X, sim.At.Z), new Vector2(landing.X, landing.Z));
+        Assert.True(across <= 1.5f, $"came down at {sim.At}, {across:0.0} yalms from its spot");
+    }
+
+    [Fact]
+    public void PutDownAwayFromItsSpotOnARoofTheTripWorksTheWayOutAgainFromThere()
+    {
+        var landing = new Vector3(0, 0, 120);
+        // The mount drifts on as it comes down, onto a roof 2 yalms up beyond the spot.
+        var sim = new Sim
+        {
+            Mounted = true, Flying = true, At = new Vector3(0, 20, 0), Speed = 15f,
+            LandDrift = new Vector3(0, 0, 3), GroundAt = p => p.Z > 121.5f ? 2f : 0f,
+        };
+        var r = new TripRequest(sim.At, landing + new Vector3(1.5f, 0, 0), 1f, MayFly: true, MayMount: true, Mounted: true, Flying: true, Diving: false);
+        var trip = Started(sim, r, LevelThenDown(landing));
+        var replan = false;
+        var phases = new List<TripPhase>();
+        sim.Run(trip, 60, t =>
+        {
+            if (phases.Count == 0 || phases[^1] != t.Phase) phases.Add(t.Phase);
+            return (replan = sim.Orders.Count > 0 && sim.Orders[^1].Replan) || t.Phase == TripPhase.Done;
+        });
+
+        // Straight from the landing, not after walking into the roof's edge and getting stuck.
+        Assert.True(replan, $"phases {string.Join(", ", phases)} at {sim.At}");
+        Assert.Equal(new[] { TripPhase.Cruise, TripPhase.Land, TripPhase.Replanning }, phases);
     }
 
     [Fact]

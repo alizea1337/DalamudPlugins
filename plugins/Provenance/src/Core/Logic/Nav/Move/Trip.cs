@@ -81,6 +81,21 @@ public sealed class Trip
     /// <summary>Put down by a link further than this from where the next leg starts: the rest is worked out again.</summary>
     private const float LandedOff = 5f;
     /// <summary>
+    /// A flight that lands is brought down once the character is this near its spot, across: the game brings the mount
+    /// straight down (a dive steered at the spot swings past it, the flight's turns being gradual).
+    /// </summary>
+    private const float LandOver = 1f;
+    /// <summary>Over the spot, the heading is turned this near the way to it before moving on (a turn while moving swings wide).</summary>
+    private const float LandFacing = 25f * MathF.PI / 180f;
+    /// <summary>Getting back over the spot gets this long; then the mount is brought down where it is.</summary>
+    private const double LandSettle = 6;
+    /// <summary>
+    /// Down on the ground at most this far across and this far above or below the spot is down on it; further, the
+    /// character came down elsewhere (drifted onto a roof or a ledge beside it) and the way on is worked out again.
+    /// </summary>
+    private const float LandedNear = 2.5f, LandedLevel = 1.2f;
+    private const int MostLandedAway = 2;
+    /// <summary>
     /// The last leg ends within the trip's range of the goal (on the way's last stretch), or this near the way's end: where
     /// the goal itself is out of reach (behind a counter), that end is as close as the map gets and is walked to.
     /// </summary>
@@ -123,6 +138,8 @@ public sealed class Trip
     /// <summary>Times a link put the character down away from where the way went on (each a new way, at most <see cref="MostLandedOff"/>).</summary>
     private int landedOff;
     private const int MostLandedOff = 2;
+    /// <summary>Times a flight came down away from its spot (each a new way, at most <see cref="MostLandedAway"/>).</summary>
+    private int landedAway;
 
     /// <param name="seed">For the small variations (the wander, pauses, where it stops).</param>
     /// <param name="openAhead">Whether the map says one walks straight from a to b (for naming a closed gate); null: never said.</param>
@@ -412,13 +429,37 @@ public sealed class Trip
         return TripOrder.Still(press.Value);
     }
 
+    /// <summary>
+    /// Over the spot (back over it first, facing it before moving: a turn while moving swings wide), the mount is brought
+    /// down. Down on the ground: on the spot, the next leg; elsewhere (drifted onto a roof or a ledge beside it), the way
+    /// on is worked out again from there, at most <see cref="MostLandedAway"/> times.
+    /// </summary>
     private TripOrder Landing(TripSense s)
     {
         Hold(s.Time);
+        var spot = legs[leg].Points[^1] - new Vector3(0, TripPlanner.Hover, 0);
         if (!s.Flying && !s.Diving)
         {
-            NextLeg(s.Time);
+            if (Across(s.Position, spot) <= LandedNear && MathF.Abs(s.Position.Y - spot.Y) <= LandedLevel)
+            {
+                NextLeg(s.Time);
+                return TripOrder.Still();
+            }
+            if (++landedAway > MostLandedAway)
+            {
+                Fail($"Came down away from the landing spot {NavText.Where(spot)} {landedAway} times, last at {NavText.Where(s.Position)}.");
+                return TripOrder.Still();
+            }
+            Note = $"Came down at {NavText.Where(s.Position)}, not on the landing spot {NavText.Where(spot)}; working out the way on from here.";
+            Enter(TripPhase.Replanning, s.Time);
+            replanAsked = false;
             return TripOrder.Still();
+        }
+        if (tries == 0 && Across(s.Position, spot) > LandOver && s.Time - phaseSince < LandSettle)
+        {
+            var wanted = Heading.Of(spot - s.Position);
+            var (heading, pitch) = Steer(s, true).Step(wanted, 0f, (float)Frame(s));
+            return new TripOrder(MathF.Abs(Heading.Wrap(heading - wanted)) <= LandFacing, heading, pitch, TripPress.None, false);
         }
         var press = Try(s, LandTry, TripPress.Dismount);
         if (press == null)
@@ -445,7 +486,7 @@ public sealed class Trip
         var f = follower!;
         var cornerBefore = f.Next;
         f.Advance(before, s.Position);
-        if (f.Arrived || AtTheGoal(f, s.Position))
+        if (f.Arrived || AtTheGoal(f, s.Position) || OverTheSpot(f, s.Position))
         {
             var current = legs[leg];
             if (current.Kind == LegKind.Fly && current.Land)
@@ -546,6 +587,12 @@ public sealed class Trip
         steering = null;
         Enter(phase, s?.Time ?? now);
     }
+
+    /// <summary>A flight that lands, on its way down to its spot (its last corner) and over it.</summary>
+    private bool OverTheSpot(PathFollower f, Vector3 at)
+        => legs[leg] is { Kind: LegKind.Fly, Land: true } && f.Next == f.Points.Count - 1 && Across(at, f.End) <= LandOver && at.Y >= f.End.Y - TripPlanner.Hover;
+
+    private static float Across(Vector3 a, Vector3 b) => Vector2.Distance(new Vector2(a.X, a.Z), new Vector2(b.X, b.Z));
 
     /// <summary>On the last stretch of the last leg (not a flight that lands), within the trip's arrival range of the goal itself.</summary>
     private bool AtTheGoal(PathFollower f, Vector3 at)

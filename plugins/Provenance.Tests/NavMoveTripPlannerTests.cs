@@ -262,6 +262,115 @@ public class NavMoveTripPlannerTests
         Assert.Contains(maps.Walks, w => w.Item1 == goal);
     }
 
+    /// <summary>
+    /// A street at y 0 with the goal on it at z 300, and beside the goal a roof 2 yalms up from z 301 to 306 that is
+    /// not joined on foot to the street (an island). The free air nearest the goal that a flight reaches is over the
+    /// roof's edge (an awning over the goal). <paramref name="roofHeight"/> sets how far the roof stands above the street.
+    /// </summary>
+    private static FakeMaps StreetBesideARoof(float roofHeight = 2f)
+    {
+        static bool OnRoof(Vector3 p) => p.Z >= 301 && p.Z <= 306;
+        return new FakeMaps
+        {
+            AirNearAnswer = p => Vector2.Distance(new(p.X, p.Z), new(0, 300)) < 0.5f
+                ? new Vector3(0, roofHeight + 1.5f, 301.5f)
+                : new Vector3(p.X, Math.Max(p.Y, OnRoof(p) ? roofHeight + 1 : 1), p.Z),
+            GroundUnderAnswer = p => OnRoof(p) ? roofHeight : 0f,
+            WalkAnswer = (a, b) =>
+            {
+                var aRoof = a.Y > 0.5f && OnRoof(a);
+                var bRoof = b.Y > 0.5f && OnRoof(b);
+                if (aRoof == bRoof) return Ready(Straight(a, b));
+                // Not joined: the walk ends on the start's own ground, at its point nearest the goal.
+                var end = aRoof ? new Vector3(b.X, roofHeight, Math.Clamp(b.Z, 301, 306)) : new Vector3(b.X, 0, b.Z - 300.9f < 306.1f - b.Z ? 300.9f : 306.1f);
+                return Ready(new GroundPath(PathEnd.Unreachable, new[] { a, end }, polygons: 3));
+            },
+        };
+    }
+
+    [Fact]
+    public void AFlightToAGoalBesideARoofLandsOnTheGoalsOwnStreetNotOnTheRoof()
+    {
+        var goal = new Vector3(0, 0, 300);
+        var maps = StreetBesideARoof();
+        var plan = Plan(maps, Request(goal, mayFly: true, range: 1.5f));
+
+        Assert.Null(plan.Failure);
+        var flight = plan.Legs[0];
+        Assert.Equal(LegKind.Fly, flight.Kind);
+        Assert.True(flight.Land);
+        var landing = flight.Points[^1] - new Vector3(0, TripPlanner.Hover, 0);
+        Assert.True(MathF.Abs(landing.Y) < 0.1f, $"lands at {landing}, on the roof");
+        // Whatever is walked after it ends at the goal itself.
+        if (plan.Legs.Count > 1) Assert.Equal(goal, plan.Legs[^1].Points[^1]);
+    }
+
+    private static TripRequest FromTheRoof(bool mayFly = false, bool mounted = false, bool mayMount = false)
+        => new(new Vector3(0, 0, 303), new Vector3(0, 0, 300), 1.5f, mayFly, mayMount, mounted, Flying: false, Diving: false);
+
+    [Fact]
+    public void OnARoofBesideTheGoalASmallDropIsWalkedOffOntoTheGoalsStreet()
+    {
+        var maps = StreetBesideARoof(roofHeight: 2f);
+        var r = FromTheRoof() with { From = new Vector3(0, 2, 303) };
+        var plan = Plan(maps, r);
+
+        Assert.Null(plan.Failure);
+        var walk = Assert.Single(plan.Legs);
+        Assert.Equal(LegKind.Walk, walk.Kind);
+        Assert.Equal(r.To, walk.Points[^1]);
+        // Off the roof's edge and down onto the street beside it.
+        Assert.Contains(walk.Points, p => MathF.Abs(p.Y - 2) < 0.1f && MathF.Abs(p.Z - 301) < 0.1f);
+        Assert.Contains(walk.Points, p => MathF.Abs(p.Y) < 0.1f && p.Z > 300.5f && p.Z < 301);
+    }
+
+    [Fact]
+    public void OnARoofTheMapHasNoGroundForTheSmallDropFromWhereTheCharacterStandsIsWalkedOff()
+    {
+        // As at Regitt's: the roof is too small and steep for the map, so the walk from it starts on a closed pocket of
+        // street under its eaves, which doesn't join the street the goal stands on.
+        var goal = new Vector3(0, 0, 300);
+        var maps = new FakeMaps
+        {
+            WalkAnswer = (a, b) => a.Z > 301
+                ? Ready(new GroundPath(PathEnd.Unreachable, new[] { new Vector3(a.X, 0, 303), new Vector3(0, 0, 302.5f) }, polygons: 1))
+                : Ready(new GroundPath(PathEnd.Complete, new[] { a, new Vector3(0, 0, 301.2f) }, polygons: 2)),
+        };
+        var r = FromTheRoof() with { From = new Vector3(0, 2.2f, 302) };
+        var plan = Plan(maps, r);
+
+        Assert.Null(plan.Failure);
+        var walk = Assert.Single(plan.Legs);
+        Assert.Equal(r.From, walk.Points[0]);
+        Assert.Equal(new Vector3(0, 0, 301.2f), walk.Points[1]);
+        Assert.Equal(goal, walk.Points[^1]);
+    }
+
+    [Fact]
+    public void OnARoofBesideTheGoalWithAHigherDropTheCharacterTakesOffAndLandsOnTheGoalsStreet()
+    {
+        var maps = StreetBesideARoof(roofHeight: 4f);
+        var r = FromTheRoof(mayFly: true, mounted: true) with { From = new Vector3(0, 4, 303) };
+        var plan = Plan(maps, r);
+
+        Assert.Null(plan.Failure);
+        var flight = plan.Legs[0];
+        Assert.Equal(LegKind.Fly, flight.Kind);
+        Assert.True(flight.Land);
+        Assert.True(MathF.Abs(flight.Points[^1].Y - TripPlanner.Hover) < 0.1f, $"lands at {flight.Points[^1]}");
+    }
+
+    [Fact]
+    public void OnARoofBesideTheGoalWithNoWayDownTheReasonSaysSo()
+    {
+        var maps = StreetBesideARoof(roofHeight: 4f);
+        var plan = Plan(maps, FromTheRoof() with { From = new Vector3(0, 4, 303) });
+
+        Assert.NotNull(plan.Failure);
+        Assert.Contains("roof or ledge", plan.Failure);
+        Assert.Contains("no way down", plan.Failure);
+    }
+
     [Fact]
     public void AWalkGetsThereOnlyAsTheTripJudgesIt()
     {
