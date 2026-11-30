@@ -164,6 +164,7 @@ internal static unsafe class ZoneReader
     /// <summary>The visible parts with collision: a collision file, or a simple shape fitted to the part.</summary>
     private static void Parts(LayoutManager* layout, List<LayoutPiece> pieces, HashSet<nint> seen)
     {
+        Dictionary<uint, nint>? shapes = null;
         foreach (var address in Instances(layout, InstanceType.BgPart))
         {
             if (!seen.Add(address) || pieces.Count >= MaxPieces) continue;
@@ -181,8 +182,9 @@ internal static unsafe class ZoneReader
                 continue;
             }
             if (part->AnalyticShapeDataCrc == 0) continue;
-            var key = new LayoutManager.AnalyticShapeDataKey { Key = part->AnalyticShapeDataCrc };
-            if (!layout->CrcToAnalyticShapeData.TryGetValuePointer(in key, out var shape) || shape == null) continue;
+            shapes ??= ShapesByCrc(layout);
+            if (!shapes.TryGetValue(part->AnalyticShapeDataCrc, out var found) || found == 0) continue;
+            var shape = (AnalyticShapeData*)found;
             var kind = shape->Type switch
             {
                 AnalyticKind.Box => PieceShape.Box,
@@ -197,6 +199,19 @@ internal static unsafe class ZoneReader
                 Matrix4x4.CreateFromQuaternion(own.Rotation) * Matrix4x4.CreateTranslation(own.Translation));
             pieces.Add(new LayoutPiece(kind, "", onPart * world, shape->MaterialId, shape->MaterialMask, ColliderOrigin.Part, Key(instance)));
         }
+    }
+
+    /// <summary>
+    /// The zone's analytic shapes by their crc. ClientStructs' <c>AnalyticShapeDataKey</c> implements no
+    /// <c>IComparable</c>, so <c>StdMap.TryGetValuePointer</c> on it throws ("At least one object must implement
+    /// IComparable"); the tree is walked once per read instead, which needs no comparer.
+    /// </summary>
+    private static Dictionary<uint, nint> ShapesByCrc(LayoutManager* layout)
+    {
+        var shapes = new Dictionary<uint, nint>();
+        foreach (ref var entry in layout->CrcToAnalyticShapeData)
+            shapes[entry.Item1.Key] = (nint)System.Runtime.CompilerServices.Unsafe.AsPointer(ref entry.Item2);
+        return shapes;
     }
 
     /// <summary>
