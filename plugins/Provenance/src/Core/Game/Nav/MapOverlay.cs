@@ -15,9 +15,10 @@ namespace Provenance.Core.Game.Nav;
 /// <summary>
 /// "Show the path and map": the path of the trip under way (faded out over a second once the trip ends, at once with
 /// reduced motion) and, unless "Also draw the mapped ground" is off, the ground map's polygons near the character (a
-/// faint fill and their outlines; water in another colour), drawn into the game world behind every window. Cheap by design: only
-/// the tiles round the character, only polygons within <see cref="Reach"/>, a cap on how many, each tile's polygons
-/// copied once (again only when the tile is rebuilt). Lines are cut where they pass behind the camera. Hidden during
+/// faint fill and their outlines; water in another colour), drawn into the game world behind every window. Only the ground
+/// joined to where the character stands is drawn (not a stream sunk between walls under the street, nor the top of a
+/// crate). Cheap by design: the polygons within <see cref="Reach"/>, a cap on how many, asked of the map again only when
+/// the character has moved a yalm or a second has passed. Lines are cut where they pass behind the camera. Hidden during
 /// cutscenes and zone changes. Called from the window drawing (framework thread).
 /// </summary>
 internal sealed unsafe class MapOverlay
@@ -35,11 +36,12 @@ internal sealed unsafe class MapOverlay
     private readonly Func<bool> tripRunning;
     private readonly PathFade fade = new();
     private readonly System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
-    private readonly Dictionary<TileCoord, (GroundTile Tile, List<Polygon> Polygons)> cache = new();
+    /// <summary>The ground is asked for again at least this often (tiles are built meanwhile).</summary>
+    private const double AskEvery = 1.0;
     private readonly List<Vector2> clipped = new(16);
-    private readonly List<(float Distance, Polygon Polygon)> candidates = new();
     private readonly List<Polygon> chosen = new();
     private Vector3 chosenAt = new(float.MaxValue);
+    private double chosenWhen = double.NegativeInfinity;
     private uint territory;
 
     /// <param name="tripRunning">A trip of Provenance's own navigation is under way: its path is drawn.</param>
@@ -58,7 +60,6 @@ internal sealed unsafe class MapOverlay
         if (Services.Objects.LocalPlayer is not { } me || maps.Ground is not { } ground) return;
         if (maps.Territory != territory)
         {
-            cache.Clear();
             chosen.Clear();
             chosenAt = new Vector3(float.MaxValue);
             territory = maps.Territory;
@@ -112,53 +113,25 @@ internal sealed unsafe class MapOverlay
     }
 
     /// <summary>
-    /// The polygons to draw: those within <see cref="Reach"/> of the character, nearest first, at most
-    /// <see cref="MostPolygons"/>. Chosen again only when the character has moved a yalm or a tile round it changed;
-    /// tiles out of reach leave the cache.
+    /// The polygons to draw: those joined to the ground the character stands on, within <see cref="Reach"/> of it, at
+    /// most <see cref="MostPolygons"/>. Asked again only when the character has moved a yalm or <see cref="AskEvery"/>
+    /// has passed.
     /// </summary>
     private List<Polygon> Chosen(GroundMap ground, Vector3 here)
     {
-        var settings = ground.Settings;
-        var centre = settings.TileOf(here);
-        var reachTiles = (int)MathF.Ceiling(Reach / settings.TileSize);
-        var changed = Vector3.DistanceSquared(here, chosenAt) > 1f;
-        for (var z = centre.Z - reachTiles; z <= centre.Z + reachTiles; z++)
-            for (var x = centre.X - reachTiles; x <= centre.X + reachTiles; x++)
-                changed |= Refresh(ground, new TileCoord(x, z));
-        if (!changed) return chosen;
-        foreach (var far in cache.Keys.Where(k => Math.Abs(k.X - centre.X) > reachTiles || Math.Abs(k.Z - centre.Z) > reachTiles).ToList()) cache.Remove(far);
-
+        var now = clock.Elapsed.TotalSeconds;
+        if (Vector3.DistanceSquared(here, chosenAt) <= 1f && now - chosenWhen < AskEvery) return chosen;
         chosenAt = here;
-        candidates.Clear();
-        foreach (var (_, polygons) in cache.Values)
-            foreach (var polygon in polygons)
-            {
-                var d = polygon.Centre - here;
-                var flat = d.X * d.X + d.Z * d.Z;
-                if (flat <= Reach * Reach) candidates.Add((flat, polygon));
-            }
-        candidates.Sort((a, b) => a.Distance.CompareTo(b.Distance));
+        chosenWhen = now;
         chosen.Clear();
-        for (var i = 0; i < candidates.Count && i < MostPolygons; i++) chosen.Add(candidates[i].Polygon);
-        return chosen;
-    }
-
-    /// <summary>Copies a tile's polygons once per built tile; true when what the cache holds for it changed.</summary>
-    private bool Refresh(GroundMap ground, TileCoord coord)
-    {
-        var tile = ground.Tile(coord);
-        if (tile == null || tile.IsEmpty) return cache.Remove(coord);
-        if (cache.TryGetValue(coord, out var known) && ReferenceEquals(known.Tile, tile)) return false;
-        var list = new List<Polygon>(tile.PolygonCount);
-        tile.Polygons((corners, flags) =>
+        ground.JoinedAround(here, Reach, MostPolygons, (corners, flags) =>
         {
             var copy = corners.ToArray();
             var sum = Vector3.Zero;
             foreach (var p in copy) sum += p;
-            list.Add(new Polygon(copy, flags, sum / copy.Length));
+            chosen.Add(new Polygon(copy, flags, sum / copy.Length));
         });
-        cache[coord] = (tile, list);
-        return true;
+        return chosen;
     }
 
     /// <summary>

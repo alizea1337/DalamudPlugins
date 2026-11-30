@@ -219,6 +219,50 @@ public sealed class GroundMap : IDisposable
         return corners;
     }
 
+    /// <summary>
+    /// Every polygon joined on the ground (walked or swum) to the ground nearest <paramref name="point"/> whose centre
+    /// lies within <paramref name="reach"/> of it across, at most <paramref name="limit"/>, handed to
+    /// <paramref name="sink"/> under the map's shared lock: for drawing the ground round the character, without the
+    /// islands nobody gets to from there (a stream sunk between walls, the top of a crate).
+    /// </summary>
+    public void JoinedAround(Vector3 point, float reach, int limit, PolygonSink sink)
+        => Read((point, reach, limit, sink), static (map, s, q) => map.Joined(s, q.point, q.reach, q.limit, q.sink));
+
+    private int Joined(Searcher s, Vector3 point, float reach, int limit, PolygonSink sink)
+    {
+        if (!Locate(s, point, 1f, Settings.AgentHeight, out var start, out _)) return 0;
+        var seen = new HashSet<long> { start };
+        var queue = new Queue<long>();
+        queue.Enqueue(start);
+        Span<Vector3> corners = stackalloc Vector3[DtDetour.DT_VERTS_PER_POLYGON];
+        var sent = 0;
+        while (queue.Count > 0 && sent < limit)
+        {
+            mesh.GetTileAndPolyByRefUnsafe(queue.Dequeue(), out var tile, out var poly);
+            for (var v = 0; v < poly.vertCount; v++) corners[v] = Corner(tile.data, poly.verts[v]);
+            sink(corners[..poly.vertCount], (GroundFlags)poly.flags);
+            sent++;
+            for (var k = poly.firstLink; k != DtDetour.DT_NULL_LINK; k = tile.links[k].next)
+            {
+                var next = tile.links[k].refs;
+                if (next == 0 || seen.Contains(next)) continue;
+                mesh.GetTileAndPolyByRefUnsafe(next, out var nextTile, out var nextPoly);
+                if (!filter.PassFilter(next, nextTile, nextPoly)) continue;
+                var centre = Vector2.Zero;
+                for (var v = 0; v < nextPoly.vertCount; v++)
+                {
+                    var c = Corner(nextTile.data, nextPoly.verts[v]);
+                    centre += new Vector2(c.X, c.Z);
+                }
+                centre /= Math.Max(1, (int)nextPoly.vertCount);
+                if (Vector2.DistanceSquared(centre, new Vector2(point.X, point.Z)) > reach * reach) continue;
+                seen.Add(next);
+                queue.Enqueue(next);
+            }
+        }
+        return sent;
+    }
+
     private int Island(Vector3 point, int limit, List<Vector3>? corners)
         => Read((point, limit, corners), static (map, s, q) => map.Flood(s, q.point, q.limit, q.corners));
 

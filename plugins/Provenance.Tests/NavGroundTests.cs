@@ -356,6 +356,67 @@ public class NavGroundTests
         Near(22, cheap.FindPath(new Vector3(5, 4, 8), new Vector3(27, 4, 8)).Length, 0.5f, "straight across when swimming costs the same");
     }
 
+    /// <summary>
+    /// Water reaches on under the ground (a stream's surface under its grassy bank, New Gridania 2026-11-30): where the
+    /// first surface above it faces up, it lies inside the ground and isn't swum. Under a bridge (a slab with an
+    /// underside) it is.
+    /// </summary>
+    [Fact]
+    public void WaterUnderTheGroundIsNotSwumButWaterUnderABridgeIs()
+    {
+        var scene = new ZoneScene.Builder()
+            .Floor(0, 0, 40, 16, 0, Surfaces.Water)
+            .Floor(0, 0, 40, 16, -3)
+            // A bank: ground three yalms over the water, a surface with nothing under it but the earth.
+            .Floor(0, 0, 12, 16, 3)
+            // A bridge: a slab three yalms over the water.
+            .Block(new Vector3(26, 3, 0), new Vector3(30, 3.5f, 16))
+            .Build();
+        using var map = BuildAll(scene);
+
+        var swum = new List<Vector3>();
+        foreach (var coord in map.Tiles())
+            map.Tile(coord)!.Polygons((corners, f) =>
+            {
+                if ((f & GroundFlags.Swim) == 0) return;
+                foreach (var v in corners) swum.Add(v);
+            });
+
+        Assert.DoesNotContain(swum, v => v.X < 11.5f);
+        Assert.Contains(swum, v => v.X > 26.5f && v.X < 29.5f);
+        Assert.Contains(swum, v => v.X > 14 && v.X < 24);
+    }
+
+    /// <summary>
+    /// For "Show the path and map": the ground joined to where the character stands, round it. A stream sunk between
+    /// walls under a town's decks (New Gridania) is an island of its own and isn't drawn from the street.
+    /// </summary>
+    [Fact]
+    public void TheGroundJoinedRoundAPointLeavesOutOtherIslandsAndWhatIsFar()
+    {
+        // The street (0 to 30) and, three yalms below, a stream nobody gets down to; the street goes on east to 90.
+        var scene = new ZoneScene.Builder()
+            .Floor(0, 0, 90, 10, 3)
+            .Floor(0, 12, 30, 20, 0, Surfaces.Water)
+            .Floor(0, 12, 30, 20, -0.3f)
+            .Block(new Vector3(0, -1, 10), new Vector3(30, 3, 12))
+            .Build();
+        using var map = BuildAll(scene);
+
+        var seen = new List<(Vector3 Centre, GroundFlags Flags)>();
+        map.JoinedAround(new Vector3(5, 3, 5), 40f, 3000, (corners, flags) =>
+        {
+            var c = Vector3.Zero;
+            foreach (var v in corners) c += v;
+            seen.Add((c / corners.Length, flags));
+        });
+
+        Assert.NotEmpty(seen);
+        Assert.DoesNotContain(seen, p => (p.Flags & GroundFlags.Swim) != 0);
+        Assert.All(seen, p => Assert.True(p.Centre.Z < 11, $"street only, got {p.Centre}"));
+        Assert.All(seen, p => Assert.True(p.Centre.X < 60, $"within reach, got {p.Centre}"));
+    }
+
     [Fact]
     public void WalkOnlyQuestionsLeaveOutTheTopOfWater()
     {

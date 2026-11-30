@@ -851,11 +851,12 @@ public sealed class GroundRenderCommand : ICommand
 {
     public string Name => "groundrender";
 
-    public string Help => "groundrender <territory> <out.png> [--area X0 Z0 X1 Z1] [--size N] [--tile N] [--threads N] [--no-reach] [stage options]\n"
+    public string Help => "groundrender <territory> <out.png> [--area X0 Z0 X1 Z1] [--size N] [--tile N] [--threads N] [--no-reach] [--water] [stage options]\n"
         + "A picture from above, north at the top: the zone's solid surfaces dark, the ground map's polygons over them lighter\n"
         + "the higher they lie (water tinted blue, \"no landing\" tinted warm), polygon edges where the scale allows, tile\n"
         + "borders grey, borders that don't join red, and the real places: green where reached, a red cross where missed.\n"
-        + "--area draws only that part of the zone (and builds only its tiles).";
+        + "--area draws only that part of the zone (and builds only its tiles). --water draws only the polygons one swims on\n"
+        + "(so water hidden under ground shows).";
 
     public int Run(string[] args, Bench bench)
     {
@@ -890,7 +891,7 @@ public sealed class GroundRenderCommand : ICommand
         using var map = build.Map;
         var picture = new GroundPicture(minX, minZ, maxX, maxZ, size);
         picture.Scene(scene);
-        picture.Map(map);
+        picture.Map(map, swimOnly: args.Contains("--water"));
         picture.Gaps(map.CheckBorders());
         if (!args.Contains("--no-reach") && only == null)
         {
@@ -942,7 +943,7 @@ public sealed class GroundPicture
         });
     }
 
-    public void Map(GroundMap map)
+    public void Map(GroundMap map, bool swimOnly = false)
     {
         var s = map.Settings;
         foreach (var coord in map.Tiles())
@@ -950,6 +951,7 @@ public sealed class GroundPicture
             var tile = map.Tile(coord)!;
             tile.DetailTriangles((tri, flags) =>
             {
+                if (swimOnly && (flags & GroundFlags.Swim) == 0) return;
                 var kind = (byte)(((flags & GroundFlags.Swim) != 0 ? 2 : 1) | ((flags & GroundFlags.NoLanding) != 0 ? 4 : 0));
                 Fill(tri[0], tri[1], tri[2], (at, y) =>
                 {

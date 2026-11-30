@@ -222,6 +222,7 @@ public sealed class GroundTileBuilder
         grid.Rasterize(verts, areas, found, s.WalkableClimbCells);
         FillSolids(scene);
         DropGroundUnderWater();
+        DropWaterUnderGround();
         // Never lose solid without a word: a piece cut off at the grid's top or bottom makes the tile untrustworthy.
         // (The grid holds over 200,000 yalms of height and the scene keeps everything within 16,384 of the origin,
         // so this does not happen with real zones.)
@@ -394,6 +395,24 @@ public sealed class GroundTileBuilder
     /// into the bottom's span (and ground won the merge: wading). That the bottom of water deeper than a step is out
     /// of reach on foot is an assumption, to check in game (could a character wade in water up to the chest?).
     /// </summary>
+    /// <summary>
+    /// Water whose first surface above faces up lies inside the ground: a stream's surface reaching on under its bank
+    /// or a street (New Gridania), which the files draw as one sheet. It is not swum. Under a bridge, a deck or a rock
+    /// the first surface above is their underside, which faces down (a solid that is never walked), and the water
+    /// there stays. Only walkable upward faces count as "facing up": a steep one can't be told from an underside.
+    /// </summary>
+    internal void DropWaterUnderGround()
+    {
+        for (var z = 0; z < grid.Height; z++)
+            for (var x = 0; x < grid.Width; x++)
+                for (var span = grid.First(x, z); span != -1; span = grid.Next(span))
+                {
+                    if (grid.Area(span) is not (AreaWater or AreaWaterNoLanding)) continue;
+                    var above = grid.Next(span);
+                    if (above != -1 && grid.Area(above) is AreaGround or AreaGroundNoLanding) grid.SetArea(span, AreaObstacle);
+                }
+    }
+
     internal void DropGroundUnderWater()
     {
         var step = Settings.WalkableClimbCells;

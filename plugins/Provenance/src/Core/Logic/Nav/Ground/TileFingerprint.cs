@@ -57,8 +57,9 @@ public static class TileFingerprint
     /// <summary>
     /// Raised whenever the builder's output changes for the same input (a new rule for a surface, say). 2: our own
     /// rasterizer on the world's grid, shapes filled from their own surface, only the bottom right under water dropped.
+    /// 3: water under ground that faces up (inside the earth) is not swum.
     /// </summary>
-    public const int BuilderVersion = 2;
+    public const int BuilderVersion = 3;
 
     /// <summary>
     /// The builds of the DotRecast libraries that make and hold the tiles: another release may build differently. Their
