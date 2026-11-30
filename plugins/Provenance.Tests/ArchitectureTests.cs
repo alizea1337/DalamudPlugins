@@ -42,6 +42,7 @@ public class ArchitectureTests
         ("DeliveryLoop", "Deliveries"), ("DeliveryPlanning", "Deliveries"), ("Deliveries", "Deliveries"),
         ("TribeLoop", "Tribes"), ("TribePlanning", "Tribes"), ("Tribes", "Tribes"),
         ("GrandCompany", "GrandCompany"),
+        ("Ocean", "Ocean"),
     };
 
     /// <summary>The folders a module may have, each a namespace of its own.</summary>

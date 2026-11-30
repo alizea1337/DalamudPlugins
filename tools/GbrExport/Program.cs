@@ -4,7 +4,8 @@
 //   nodes.json      GatheringPoint row -> exact world positions seen by GatherBuddy Reborn's users,
 //                   plus hand-recorded stand spots for awkward nodes (original -> offset)
 //   fish.json       per fish: bait, mooch chain, predators and intuition, uptime window, weather,
-//                   hookset and tug, snagging, lures, spearfishing size/speed, spots, bite times
+//                   hookset and tug, snagging, lures, spearfishing size/speed, spots, bite times,
+//                   and the points and voyage periods for Ocean Fishing
 //   fishspots.json  per fishing spot: territory, map position, and recorded places to stand (x,y,z,facing)
 //
 // Usage: dotnet run -p:GbrRoot=<GBR clone> -- <sqpack> <GBR clone> <AutoHook clone> <out dir>
@@ -82,6 +83,7 @@ foreach (var f in data.Fishes.Values)
         multiHook = f.MultiHookLower > 0 ? new[] { f.MultiHookLower, f.MultiHookUpper } : null,
         surfaceSlap = f.SurfaceSlap?.ItemId ?? 0,
         ocean = f.OceanArea.ToString() != "None",
+        voyage = f.OceanArea.ToString() == "None" ? null : new { points = f.Points, times = (byte)f.OceanTime },
         big = f.IsBigFish,
         spots = f.FishingSpots.Select(s => s.Id).ToArray(),
         bite = bites.TryGetValue(f.ItemId, out var b) ? new[] { b.Min, b.Max } : null,

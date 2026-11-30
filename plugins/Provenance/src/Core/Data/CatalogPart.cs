@@ -17,8 +17,12 @@ namespace Provenance.Core.Data;
 /// Called with what <paramref name="Read"/> gave once the catalogue is ready (its log line is out), still on the
 /// worker thread: for data that takes long and is read on its own afterwards instead of holding the catalogue up.
 /// </param>
-internal sealed record CatalogPart(Type Type, Func<object> Read, Action<object>? Later = null)
+internal sealed record CatalogPart(Type Type, Func<GameCatalog, object> Read, Action<object>? Later = null)
 {
     public static CatalogPart Of<T>(Func<T> read, Action<T>? later = null) where T : class
-        => new(typeof(T), read, later == null ? null : part => later((T)part));
+        => new(typeof(T), _ => read(), later == null ? null : part => later((T)part));
+
+    /// <summary>Reads a module's tables with access to the core indexes already built for this catalogue.</summary>
+    public static CatalogPart FromCatalog<T>(Func<GameCatalog, T> read) where T : class
+        => new(typeof(T), read);
 }

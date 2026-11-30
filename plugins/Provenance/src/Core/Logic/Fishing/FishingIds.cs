@@ -10,6 +10,7 @@ public static class FishingIds
     // Actions (ActionType.Action).
     public const uint Cast = 289, Hook = 296, Mooch = 297, MoochII = 268, Quit = 299, Rest = 37047;
     public const uint PrecisionHookset = 4179, PowerfulHookset = 4103;
+    public const uint DoubleHook = 269, TripleHook = 27523;
     public const uint Patience = 4102, PatienceII = 4106, Chum = 4104, Snagging = 4100, Collect = 4101;
     public const uint SurfaceSlap = 4595, IdenticalCast = 4596, PrizeCatch = 26806;
     public const uint ThaliaksFavor = 26804, MakeshiftBait = 26805;
@@ -28,6 +29,7 @@ public static class FishingIds
 
     // GP costs (Action sheet).
     public const int HooksetGp = 50, PatienceGp = 200, PatienceIIGp = 560, ChumGp = 100, MoochIIGp = 100;
+    public const int DoubleHookGp = 400, TripleHookGp = 700;
     public const int SurfaceSlapGp = 200, IdenticalCastGp = 350, PrizeCatchGp = 200;
     /// <summary>Thaliak's Favor gives back this much GP for 3 Angler's Art.</summary>
     public const int ThaliaksFavorGp = 150, ThaliaksFavorArt = 3, MakeshiftBaitArt = 5;

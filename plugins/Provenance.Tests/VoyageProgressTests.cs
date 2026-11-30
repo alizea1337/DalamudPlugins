@@ -1,0 +1,51 @@
+using System;
+using Provenance.Modules.Ocean.Logic;
+using Xunit;
+
+namespace Provenance.Tests;
+
+public class VoyageProgressTests
+{
+    private static readonly DateTimeOffset Now = new(2026, 11, 30, 10, 0, 0, TimeSpan.Zero);
+
+    [Fact]
+    public void Registration_outside_the_run_limit_does_not_start_a_trip()
+    {
+        Assert.False(VoyageProgress.CanWait(Now, Now.AddMinutes(40), 40));
+        Assert.False(VoyageProgress.CanWait(Now, Now.AddMinutes(40), 5));
+        Assert.True(VoyageProgress.CanWait(Now, Now.AddMinutes(40), 41));
+        Assert.True(VoyageProgress.CanWait(Now, Now.AddMinutes(115), 0));
+        Assert.True(VoyageProgress.CanWait(Now, Now.AddMinutes(-14), 1));
+    }
+
+    [Fact]
+    public void A_late_boarding_still_has_a_deadline_even_with_the_security_limit_off()
+    {
+        var opens = Now.AddMinutes(110);
+        var voyage = new VoyageProgress(Now, opens, 0);
+        Assert.Equal(VoyageState.BeforeBoarding, voyage.Observe(opens, false, false));
+        Assert.Equal(VoyageState.AtSea, voyage.Observe(opens.AddMinutes(14), true, false));
+        Assert.Equal(VoyageState.Expired, voyage.Observe(opens.AddHours(2), true, false));
+    }
+
+    [Fact]
+    public void Zone_changes_cannot_silently_register_for_another_voyage()
+    {
+        var voyage = new VoyageProgress(Now, Now, 90);
+        Assert.Equal(VoyageState.AtSea, voyage.Observe(Now, true, false));
+        Assert.Equal(VoyageState.ChangingArea, voyage.Observe(Now.AddSeconds(1), false, false));
+        Assert.Equal(VoyageState.AtSea, voyage.Observe(Now.AddSeconds(5), true, false));
+        Assert.Equal(VoyageState.ChangingArea, voyage.Observe(Now.AddSeconds(12), false, false));
+        Assert.Equal(VoyageState.Left, voyage.Observe(Now.AddMinutes(2), false, false));
+    }
+
+    [Fact]
+    public void Real_results_finish_immediately_and_a_security_limit_stops_work_at_sea()
+    {
+        var voyage = new VoyageProgress(Now, Now, 2);
+        Assert.Equal(VoyageState.AtSea, voyage.Observe(Now, true, false));
+        Assert.Equal(VoyageState.Expired, voyage.Observe(Now.AddMinutes(2), true, false));
+        var finished = new VoyageProgress(Now, Now, 2);
+        Assert.Equal(VoyageState.Completed, finished.Observe(Now.AddMinutes(1), true, true));
+    }
+}

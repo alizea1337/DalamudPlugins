@@ -1,0 +1,58 @@
+using System;
+using System.Collections.Generic;
+using Provenance.Modules.Ocean.Logic;
+using Xunit;
+
+namespace Provenance.Tests;
+
+public class OceanBoardingTests
+{
+    [Theory]
+    [InlineData("2026-11-23T16:00:00Z", "2026-11-23T16:00:00Z")]
+    [InlineData("2026-11-23T17:14:59+01:00", "2026-11-23T16:00:00Z")]
+    [InlineData("2026-11-23T16:15:00Z", "2026-11-23T18:00:00Z")]
+    [InlineData("2026-11-23T23:59:59Z", "2026-11-24T00:00:00Z")]
+    public void RegistrationIncludesTheCurrentSailingForFifteenMinutes(string now, string expected)
+        => Assert.Equal(DateTimeOffset.Parse(expected), OceanDepartures.NextRegistration(DateTimeOffset.Parse(now)));
+
+    [Theory]
+    [InlineData("2026-11-23T14:00:00Z", 143)]
+    [InlineData("2026-11-23T16:00:00Z", 0)]
+    [InlineData("2026-11-24T12:00:00Z", 10)]
+    [InlineData("2026-12-05T16:00:00Z", 0)]
+    public void TheTwoDestinationsShareOneSailingTableSlot(string opens, int expected)
+        => Assert.Equal(expected, OceanDepartures.TableIndex(DateTimeOffset.Parse(opens), 144));
+
+    [Fact]
+    public void OnlyTheRequestedDestinationCanAuthoriseTheMatchingDuty()
+    {
+        var choices = new List<int>();
+        var registration = new OceanRegistration("Register to board.", "Embark to the One River.",
+            "Embark to the One River?", "Embark to the One River?\nA party restriction.", 952);
+        Assert.False(registration.MayCommence(952));
+        Assert.False(registration.TryConfirm("Embark to the One River?", () => true));
+        Assert.True(registration.TrySelect(["View sailing schedule.", "Register to board."], choices.Add));
+        Assert.False(registration.TrySelect(["Embark to the Rhotano Sea."], choices.Add));
+        Assert.True(registration.TrySelect(["Embark to the Rhotano Sea.", "Embark to the One River."], choices.Add));
+        Assert.Equal([1, 1], choices);
+        Assert.False(registration.TryConfirm("Embark to the Rhotano Sea?", () => true));
+        Assert.False(registration.TryConfirm("Embark to the One River? Cancel registration?", () => true));
+        Assert.False(registration.TryConfirm("Embark to the One River?", () => false));
+        Assert.False(registration.MayCommence(952));
+        Assert.True(registration.TryConfirm("Embark to the One River? A party restriction.", () => true));
+        Assert.False(registration.MayCommence(721));
+        Assert.True(registration.MayCommence(952));
+    }
+
+    [Fact]
+    public void TheSingleDestinationQuestionStillHasToNameTheSelectedRoute()
+    {
+        var registration = new OceanRegistration("Register", "Rothlyt Sound", "Sail to Rothlyt Sound?", "", 773);
+        Assert.False(registration.TrySelect(["Register", "Register"], _ => throw new Exception()));
+        Assert.True(registration.TrySelect(["Register"], _ => { }));
+        Assert.False(registration.TryConfirm("", () => throw new Exception()));
+        Assert.True(registration.TryConfirm("Sail to Rothlyt Sound?", () => true));
+        Assert.True(registration.MayCommence(773));
+        Assert.False(registration.TryConfirm("Sail to Rothlyt Sound?", () => throw new Exception()));
+    }
+}

@@ -47,11 +47,13 @@ internal sealed class FishingLog(CoreContext core) : ILogDiscipline
     public bool WindowClosed => Finished && betweenWindows && failure == null;
     public string Status => failure ?? exchange?.Status ?? (stopping ? "Putting the fishing gear away" : fisher?.Status) ?? "";
 
-    public unsafe bool? Recorded(LogEntry entry)
+    public bool? Recorded(LogEntry entry) => RecordedFish(entry.Id);
+
+    internal static unsafe bool? RecordedFish(uint guideId)
     {
         if (!LogbookCharacter.Ready || PlayerState.Addresses.Instance.Value == 0) return null;
         var state = PlayerState.Instance();
-        return state == null ? null : FishingRecords.Recorded(entry.Id, state->CaughtFish, state->CaughtFishBitArray.BitCount,
+        return state == null ? null : FishingRecords.Recorded(guideId, state->CaughtFish, state->CaughtFishBitArray.BitCount,
             state->CaughtSpearfish, state->CaughtSpearfishBitArray.BitCount);
     }
 

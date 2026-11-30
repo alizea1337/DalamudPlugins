@@ -29,6 +29,7 @@ public sealed class Configuration : IPluginConfiguration
     /// <summary>Allied societies (the Tribes page): the day's goal, which societies, and how.</summary>
     public Modules.Tribes.TribeSettings Tribes { get; set; } = new();
     public Modules.GrandCompany.CompanySettings GrandCompany { get; set; } = new();
+    public Modules.Ocean.OceanSettings Ocean { get; set; } = new();
     /// <summary>What was started last ("order", "cosmic", "deliveries", "tribes"): the compact strip shows that one when nothing runs.</summary>
     public string LastLoop { get; set; } = "";
     public ConsumableSettings Consumables { get; set; } = new();
@@ -86,6 +87,7 @@ public sealed class Configuration : IPluginConfiguration
         }
         c.Characters ??= new();
         c.Tribes ??= new();
+        c.Ocean ??= new();
         c.Tribes.LeftOut ??= new();
         c.GrandCompany ??= new();
         c.Consumables ??= new();

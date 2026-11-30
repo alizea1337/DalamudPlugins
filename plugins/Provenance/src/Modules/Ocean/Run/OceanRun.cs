@@ -1,0 +1,331 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Dalamud.Game.ClientState.Conditions;
+using Provenance.Core;
+using Provenance.Core.Data;
+using Provenance.Core.Game;
+using Provenance.Core.Logic.Fishing;
+using Provenance.Core.Logic.Run;
+using Provenance.Core.Workers;
+using Provenance.Core.Workers.Fishing;
+using Provenance.Modules.Ocean.Game;
+using Provenance.Modules.Ocean.Logic;
+
+namespace Provenance.Modules.Ocean.Run;
+
+internal sealed class OceanRun(CoreContext core) : IActivity
+{
+    public const string Key = "ocean";
+    private readonly OceanBoarding boarding = new();
+    private readonly OceanAngler angler = new(core);
+    private readonly VendorSpending tackleBudget = new();
+    private Shopper? tackleShop;
+    private bool prepared;
+    private VoyageProgress? progress;
+    private IReadOnlySet<uint>? missing;
+    private Func<uint, bool?> recorded = _ => null;
+    private ulong character;
+    private uint expectedRoute;
+    private DateTimeOffset registration, equipBy, nextEquip;
+    private bool ruby, boardingStarted, missions;
+    private OceanPreset? preset;
+    private (uint Route, int Stop, bool Current, uint Weather) lastWater;
+    private DateTimeOffset refreshPreset;
+    private string? lastStage;
+
+    public string Name => Key;
+    public string BusyMessage => "An Ocean Fishing voyage is under way.";
+    public bool Active => progress != null;
+    public bool Paused => false;
+    public bool Working => Active;
+    public bool ReelingIn => angler.ReelingIn;
+    public string? StatusLine => Active ? Status : null;
+    public string Status { get; private set; } = "";
+    public string Detail { get; private set; } = "";
+    public bool Problem { get; private set; }
+    public uint Points { get; private set; }
+    public string Rewards { get; private set; } = "";
+    public int StopNumber { get; private set; }
+    public IReadOnlyList<string> MissionLines { get; private set; } = [];
+    public bool ForGuide => missing != null;
+
+    private OceanCatalog? Catalog => core.Plans.Catalog?.Part<OceanCatalog>();
+    private static DateTimeOffset Now => DateTimeOffset.FromUnixTimeSeconds(GameState.ServerTime());
+    private static bool Loading => Services.Condition[ConditionFlag.BetweenAreas] || Services.Condition[ConditionFlag.BetweenAreas51];
+    private static bool InDuty => Services.Condition[ConditionFlag.BoundByDuty] || Services.Condition[ConditionFlag.BoundByDuty56]
+        || Services.Condition[ConditionFlag.BoundByDuty95];
+
+    public string? Start() => Start(null, _ => null);
+
+    public string? StartForGuide(IReadOnlySet<uint> guideIds, Func<uint, bool?> read)
+        => Start(guideIds, read);
+
+    private string? Start(IReadOnlySet<uint>? guideIds, Func<uint, bool?> read)
+    {
+        if (Active) return BusyMessage;
+        if (core.Activities.Blocker(this) is { } busy) return busy;
+        if (OtherPlugins.StartBlocker(lookFirst: true) is { } other) return other;
+        if (core.PlaceTest.Running) return "Finish the trip on the Places page first.";
+        if (!Services.ClientState.IsLoggedIn || !Services.PlayerState.IsLoaded || Services.PlayerState.ContentId == 0
+            || Loading || Services.Objects.LocalPlayer is not { IsDead: false }) return "Wait for your character to finish loading.";
+        if (core.Angler.Active || Fisher.GearInUse || core.Activities.All.Any(a => a.ReelingIn))
+            return "Put away your fishing gear before starting a voyage.";
+        if (Catalog is not { Routes.Count: > 0 } catalog) return "The voyage data is still loading.";
+        var ship = OceanDuty.Read();
+        if (ship == null && InDuty) return "Leave your current duty before starting a voyage.";
+        if (ship?.Finished == true) return "This voyage is already over.";
+        if (GameState.CurrentJob != FishAccess.Fisher && (ship != null || GameState.BestGearset(FishAccess.Fisher) < 0))
+            return "Equip Fisher or save a Fisher gearset first.";
+        if (BagBlocker() is { } bags) return bags;
+
+        var now = Now;
+        var opens = now;
+        var routeId = ship?.RouteId ?? 0;
+        ruby = core.Config.Ocean.RubyRoute;
+        var limit = core.Config.Security.MaxRunMinutes;
+        if (ship == null)
+        {
+            if (!Vnav.Available) return "Navigation is unavailable. Check the Navigation page.";
+            var available = new Dictionary<uint, bool>();
+            var possible = new Dictionary<uint, int>();
+            var level = PlanService.JobLevel(FishAccess.Fisher);
+            int MissingOn(OceanRoute route)
+            {
+                if (!possible.TryGetValue(route.Id, out var count))
+                {
+                    bool Bait(uint id)
+                    {
+                        if (!available.TryGetValue(id, out var held))
+                            available[id] = held = GameState.BagCount(id) > 0 || core.Config.Fishing.BuyBait && HarbourOffer(id) != null;
+                        return held;
+                    }
+                    possible[route.Id] = count = OceanBoarding.RouteUnlocked(route.Id) ?
+                        OceanTargets.MissingOn(catalog, route, guideIds!, Bait, fish => CanFish(fish, level)) : 0;
+                }
+                return count;
+            }
+            var found = false;
+            // Each family has one departure per slot. For a Fish Guide run compare the two by missing entries.
+            foreach (var sailing in catalog.Sailings(now, guideIds == null ? 1 : 144))
+            {
+                if (!VoyageProgress.CanWait(now, sailing.Opens, limit)) break;
+                if (guideIds == null)
+                {
+                    if (!OceanBoarding.RouteUnlocked((ruby ? sailing.Ruby : sailing.Indigo).Id))
+                        return "The selected voyage is locked. Check the route with Dryskthota in Limsa Lominsa.";
+                }
+                else
+                {
+                    var indigo = MissingOn(sailing.Indigo);
+                    var rubyCount = MissingOn(sailing.Ruby);
+                    if (indigo == 0 && rubyCount == 0) continue;
+                    ruby = rubyCount > indigo || rubyCount == indigo && core.Config.Ocean.RubyRoute;
+                }
+                opens = sailing.Opens;
+                routeId = (ruby ? sailing.Ruby : sailing.Indigo).Id;
+                found = true;
+                break;
+            }
+            if (!found) return guideIds == null ? "Registration is outside your run time limit."
+                : "No unlocked sailing with a missing Fish Guide entry is available within the waiting time.";
+        }
+        missing = guideIds;
+        recorded = read;
+        missions = guideIds == null && core.Config.Ocean.FocusVoyageMissions;
+        character = Services.PlayerState.ContentId;
+        expectedRoute = routeId;
+        registration = opens;
+        progress = new VoyageProgress(now, opens, limit);
+        equipBy = now.AddSeconds(20);
+        nextEquip = default;
+        boardingStarted = false;
+        prepared = false;
+        tackleShop = null;
+        tackleBudget.Reset();
+        StopNumber = 0;
+        Points = 0;
+        Rewards = "";
+        MissionLines = [];
+        Problem = false;
+        Detail = "";
+        lastStage = null;
+        refreshPreset = default;
+        lastWater = default;
+        preset = null;
+        Travel.AdvancedUnstuck = core.Config.Security.AdvancedUnstuck;
+        Travel.StuckAfter = TimeSpan.FromSeconds(Math.Clamp(core.Config.Security.StuckSeconds, 3, 30));
+        core.Config.LastLoop = Key;
+        core.Config.Save();
+        DebugLog.BeginSession(Key);
+        Stage(ship == null ? "Preparing for registration" : "Joining the voyage already under way");
+        return null;
+    }
+
+    private string? BagBlocker() => Stock.FreeSlots() <= core.Config.Security.MinFreeSlots
+        ? "Your bags have reached the free-slot limit in Settings." : null;
+
+    public void Tick()
+    {
+        if (progress == null) { angler.TickStopping(); return; }
+        var now = Now;
+        if (!Services.ClientState.IsLoggedIn || Services.Condition[ConditionFlag.LoggingOut] ||
+            Services.PlayerState.IsLoaded && Services.PlayerState.ContentId != 0 && Services.PlayerState.ContentId != character)
+        {
+            Stop("The character changed or logged out.", true, true);
+            return;
+        }
+        var transferring = Loading || !Services.PlayerState.IsLoaded || Services.Objects.LocalPlayer == null;
+        var ship = transferring ? null : OceanDuty.Read();
+        if (ship is { RouteId: > 0 } && expectedRoute != 0 && ship.RouteId != expectedRoute)
+        {
+            Stop("A different voyage started. Start again aboard to fish this route.", true);
+            return;
+        }
+        var state = progress.Observe(now, ship != null, ship?.Finished == true);
+        if (state == VoyageState.Expired) { Stop("The voyage reached its run time limit."); return; }
+        if (state == VoyageState.Left) { Stop("You left the voyage before results were recorded.", true); return; }
+        if (transferring || state == VoyageState.ChangingArea) return;
+        if (state == VoyageState.Completed && ship != null)
+        {
+            UpdateScore(ship);
+            if (ship.Result is { } result)
+            {
+                Points = result.Points;
+                Rewards = $"{result.Experience:N0} EXP · {result.PurpleScrips:N0} purple scrips · {result.OrangeScrips:N0} orange scrips";
+            }
+            Stop($"Voyage complete. {Points:N0} points.");
+            return;
+        }
+        if (Services.Objects.LocalPlayer!.IsDead) { Stop("Your character is unable to continue.", true); return; }
+        if (ship == null && InDuty) { Stop("A different duty started.", true); return; }
+        if (BagBlocker() is { } bags) { Stop(bags, true); return; }
+        if (ship == null)
+        {
+            if (GameState.CurrentJob != FishAccess.Fisher)
+            {
+                if (now >= equipBy) { Stop("Could not change to Fisher.", true); return; }
+                if (now >= nextEquip && !Scene.Busy)
+                {
+                    var set = GameState.BestGearset(FishAccess.Fisher);
+                    if (set < 0) { Stop("Save a Fisher gearset first.", true); return; }
+                    GameState.EquipGearset(set);
+                    nextEquip = now.AddSeconds(3);
+                }
+                return;
+            }
+            if (!PrepareTackle(now)) return;
+            if (!boardingStarted) { boarding.Start(ruby, registration); boardingStarted = true; }
+            boarding.Tick();
+            if (boarding.Failure is { } failure) { Stop(failure, true); return; }
+            Stage(boarding.Status);
+            return;
+        }
+        if (ship.RouteId == 0) { Stage("Waiting for the ship’s route"); return; }
+        if (GameState.CurrentJob != FishAccess.Fisher) { Stop("You are no longer on Fisher.", true); return; }
+        AtSea(ship, now);
+    }
+
+    private static bool CanFish(FishInfo fish, int level) => FishAccess.NeededActions(fish).All(action => FishAccess.Learned(action, level));
+
+    private VendorOffer? HarbourOffer(uint item)
+        => core.Plans.Catalog?.Vendors.For(item).Where(o => o.TerritoryId == 129 &&
+            (core.Config.Buying.VendorMaxPrice == 0 || o.Price <= core.Config.Buying.VendorMaxPrice))
+            .OrderBy(o => o.Price).FirstOrDefault();
+
+    private bool PrepareTackle(DateTimeOffset now)
+    {
+        if (prepared) return true;
+        if (now >= registration.AddMinutes(15)) { Stop("Registration closed before boarding.", true); return false; }
+        if (tackleShop == null)
+        {
+            if (core.Config.Fishing.BuyBait)
+            {
+                var needed = new List<Purchase>();
+                foreach (var id in new uint[] { 29714, 29715, 29716 }) // ragworm, krill and plump worm
+                    if (GameState.BagCount(id) == 0 && HarbourOffer(id) is { } offer)
+                        needed.Add(new(id, Math.Clamp(20 + core.Config.Fishing.SpareBait, 20, 99), offer));
+                if (needed.Count > 0)
+                {
+                    tackleShop = new Shopper(core, (text, _) => Note(text),
+                        () => tackleBudget.Remaining(core.Config.Security.MaxGilPerRun), tackleBudget);
+                    tackleShop.Begin(needed);
+                }
+            }
+            if (tackleShop == null) { prepared = true; return true; }
+        }
+        tackleShop.Tick();
+        Stage(tackleShop.Status);
+        if (!tackleShop.Finished) return false;
+        if (tackleShop.Failure is { } problem) { Stop(problem, true); return false; }
+        tackleShop = null;
+        return prepared = true;
+    }
+
+    private void AtSea(OceanDutySnapshot ship, DateTimeOffset now)
+    {
+        var catalog = Catalog!;
+        UpdateScore(ship);
+        if (!ship.Fishing || ship.StopIndex is < 0 or > 2)
+        {
+            if (preset != null) { angler.Stop(); preset = null; }
+            refreshPreset = default;
+            Stage("Sailing to the next fishing ground");
+            return;
+        }
+        var water = (ship.RouteId, ship.StopIndex, ship.Spectral, ship.WeatherId);
+        if (now >= refreshPreset || water != lastWater)
+        {
+            var unfinished = missions ? ship.Missions.Where(m => catalog.Missions.TryGetValue(m.Id, out var objective)
+                && m.Count < objective.Required).Select(m => m.Id).ToArray() : null;
+            var level = PlanService.JobLevel(FishAccess.Fisher);
+            preset = OceanTargets.ForStop(catalog, ship.RouteId, ship.StopIndex, ship.Spectral, missing != null,
+                id => missing?.Contains(id) == true ? recorded(id) : true, ship.WeatherId,
+                id => GameState.BagCount(id) > 0, activeMissions: unfinished, canFish: fish => CanFish(fish, level));
+            lastWater = water;
+            refreshPreset = now.AddSeconds(2);
+            MissionLines = ship.Missions.Where(m => catalog.Missions.ContainsKey(m.Id))
+                .Select(m => $"{catalog.Missions[m.Id].Name}  {m.Count}/{catalog.Missions[m.Id].Required}").ToArray();
+        }
+        if (preset == null) { Stop("No fishing preset with usable bait was found for this stop.", true); return; }
+        Stage($"{preset.Stop.Name}{(ship.Spectral ? " · Spectral current" : "")}");
+        angler.Tick(ship, preset);
+        Detail = angler.Status;
+        if (preset.Skipped != null && !preset.Collection) Detail += $" · {preset.Skipped.Name}: {preset.SkipReason}";
+        if (angler.Failure is { } problem) Stop(problem, true);
+    }
+
+    private void UpdateScore(OceanDutySnapshot ship)
+    {
+        Points = ship.Points;
+        if (ship.StopIndex is >= 0 and <= 2) StopNumber = ship.StopIndex + 1;
+    }
+
+    private void Stage(string text)
+    {
+        Status = text;
+        if (lastStage == text) return;
+        lastStage = text;
+        Note(text);
+    }
+
+    public void Stop(string reason = "Voyage stopped.", bool problem = false, bool now = false)
+    {
+        if (!Active) return;
+        progress = null;
+        tackleShop?.Cancel();
+        tackleShop = null;
+        if (boardingStarted) boarding.Stop();
+        angler.Stop(now);
+        Problem = problem;
+        Detail = "";
+        Stage(reason);
+    }
+
+    public void Note(string text) => DebugLog.Write(Key, text);
+    public void Unload()
+    {
+        Stop("Provenance was unloaded.", now: true);
+        angler.Stop(true);
+    }
+}

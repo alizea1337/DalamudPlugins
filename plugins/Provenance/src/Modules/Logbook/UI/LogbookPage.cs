@@ -92,7 +92,13 @@ internal sealed class LogbookPage(CoreContext core, LogbookModule module) : Page
         {
             Ui.Text($"{snapshot.Completed:N0} of {snapshot.Total:N0} complete");
             if (snapshot.Unread > 0) Ui.Wrapped($"{snapshot.Unread:N0} records could not be read.", Palette.Warn);
-            if (snapshot.MissingElsewhere > 0) Ui.Wrapped($"{snapshot.MissingElsewhere:N0} missing {(snapshot.MissingElsewhere == 1 ? "catch requires" : "catches require")} an Ocean Fishing voyage.");
+            if (snapshot.MissingElsewhere > 0)
+            {
+                Ui.Wrapped($"{snapshot.MissingElsewhere:N0} missing {(snapshot.MissingElsewhere == 1 ? "catch requires" : "catches require")} an Ocean Fishing voyage.");
+                if (!Context.Activities.AnyActive && Ui.LinkButton("Start a Fish Guide voyage", Palette.Accent, FontAwesomeIcon.Ship,
+                    "Choose a sailing for missing fish and give them priority at each stop."))
+                    OnFramework(() => startProblem = module.StartVoyage());
+            }
             if (snapshot.Completed == snapshot.Total) Ui.Wrapped("Every entry in this log is complete.");
         }
         Ui.EndCard();

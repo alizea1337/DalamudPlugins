@@ -292,7 +292,7 @@ internal sealed class GatherData
             f.TryGetProperty("ocean", out var ocean) && ocean.GetBoolean(),
             f.TryGetProperty("big", out var big) && big.GetBoolean(),
             Ids("spots"),
-            bite);
+            bite) { Voyage = VoyageCatch.Read(f) };
     }
 
     private static FishingSpotInfo ReadSpot(uint id, JsonElement s)

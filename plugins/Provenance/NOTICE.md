@@ -59,6 +59,8 @@ Bundled data, built by `tools/GbrExport` from GatherBuddy Reborn's data (Apache 
   and stand spots for awkward nodes (from `node_offsets.json`).
 - `Resources/fish.json`: the fish database (bait, mooch chains, predators and intuition, uptime
   windows, weather, hooksets and tugs, snagging, lures, spearfishing size and speed, fishing spots).
+  Voyage points, time of day and Double Hook yields come from the fishing records in
+  `GatherBuddy.GameData/Data/Fish` (patches 5.2, 5.4, 6.4 and 7.5, revision `24f24fd5`).
 - `Resources/fishspots.json`: fishing spots with recorded places to stand (from `fish_records.json`).
 
 A copy of the Apache License 2.0 is at <https://www.apache.org/licenses/LICENSE-2.0>.

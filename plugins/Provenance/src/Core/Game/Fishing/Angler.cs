@@ -76,6 +76,8 @@ internal sealed record AnglerJob(
     /// <summary>A worker that protects manual casts records each accepted cast before waiting for the game's stance.</summary>
     public FishingGearOwnership? Ownership { get; init; }
 
+    public ICatchStrategy? Strategy { get; init; }
+
     /// <summary>
     /// Mission mode: a stellar mission's own fishing (a set of fish, how they count, what the mission lends), planned by
     /// <see cref="MissionPlanner"/>; <see cref="Target"/> and <see cref="Bait"/> are then only the first fish's, for the
@@ -148,6 +150,7 @@ internal sealed unsafe class Angler : IDisposable
         FishingIds.Mooch, FishingIds.MoochII, FishingIds.Patience, FishingIds.PatienceII, FishingIds.Chum, FishingIds.Snagging,
         FishingIds.Collect, FishingIds.PrecisionHookset, FishingIds.PowerfulHookset, FishingIds.SurfaceSlap, FishingIds.IdenticalCast,
         FishingIds.PrizeCatch, FishingIds.ThaliaksFavor, FishingIds.MakeshiftBait, FishingIds.AmbitiousLure, FishingIds.ModestLure,
+        FishingIds.DoubleHook, FishingIds.TripleHook,
     };
 
     private readonly RodHooks hooks = new();
@@ -268,10 +271,14 @@ internal sealed unsafe class Angler : IDisposable
 
         var me = Services.Objects.LocalPlayer;
         var learned = LearnedActions(GameState.JobLevel(FishAccess.Fisher));
-        plan = job.Mission is { } mission
-            ? MissionPlanner.Plan(new MissionRequest(mission, job.SpotFish, job.FishData, learned, (int)(me?.MaxGp ?? 0), job.UseBuffs, job.UseCordials))
-            : CatchPlanner.Plan(new CatchRequest(job.Target, job.Bait, job.SpotFish, job.FishData, learned, (int)(me?.MaxGp ?? 0), job.WeatherTable,
-                job.UseBuffs, job.UseCordials));
+        if (job.Mission is { } mission)
+            plan = MissionPlanner.Plan(new MissionRequest(mission, job.SpotFish, job.FishData, learned, (int)(me?.MaxGp ?? 0), job.UseBuffs, job.UseCordials));
+        else
+        {
+            var request = new CatchRequest(job.Target, job.Bait, job.SpotFish, job.FishData, learned, (int)(me?.MaxGp ?? 0), job.WeatherTable,
+                job.UseBuffs, job.UseCordials);
+            plan = job.Strategy?.Plan(request) ?? CatchPlanner.Plan(request);
+        }
         if (plan.Problem is { } problem)
         {
             Failure = Describe(problem, job);
@@ -523,7 +530,7 @@ internal sealed unsafe class Angler : IDisposable
         }
 
         var snapshot = Snapshot(read, phase, me, now);
-        Apply(CatchDecider.Next(plan!, snapshot), phase, snapshot, now);
+        Apply(job!.Strategy?.Next(plan!, snapshot) ?? CatchDecider.Next(plan!, snapshot), phase, snapshot, now);
     }
 
     /// <summary>Follows the fishing state: a new cast, a bite, the end of a cast.</summary>

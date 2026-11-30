@@ -25,6 +25,13 @@ public sealed record CatchRequest(
     bool UseBuffs = true,
     bool UseCordials = true);
 
+/// <summary>A fishing activity can keep the shared rod's game interaction and supply its own catch decisions.</summary>
+internal interface ICatchStrategy
+{
+    CatchPlan Plan(CatchRequest request);
+    RodMove Next(CatchPlan plan, RodSnapshot rod);
+}
+
 /// <summary>
 /// Builds a <see cref="CatchPlan"/> from our fish data. Ports the intent of AutoHook's FishSolver and
 /// SolverPresetBuilder (fish-solver §5–§7) with the defects of §7.9 fixed and §11's recommendations:
@@ -59,14 +66,14 @@ public static class CatchPlanner
     public static readonly TimeSpan EarlyWait = TimeSpan.FromMinutes(60);
 
     /// <summary>The catch plan for a target at a fishing hole; <see cref="CatchPlan.Problem"/> says why it can't work.</summary>
-    public static CatchPlan Plan(CatchRequest request)
+    public static CatchPlan Plan(CatchRequest request, bool atSea = false)
     {
         var target = request.Target;
         CatchProblem? problem = null;
         void Fail(CatchProblem p) => problem ??= p;
 
         if (target.Spear) Fail(new CatchProblem(CatchProblemKind.Spear, target.ItemId));
-        if (target.Ocean) Fail(new CatchProblem(CatchProblemKind.Ocean, target.ItemId));
+        if (target.Ocean && !atSea) Fail(new CatchProblem(CatchProblemKind.Ocean, target.ItemId));
 
         var targetRoute = BuildRoute(0, target, request.Bait != 0 ? request.Bait : target.Bait, 0, request, Fail);
         if (targetRoute.Bait == 0) Fail(new CatchProblem(CatchProblemKind.NoBait, target.ItemId));

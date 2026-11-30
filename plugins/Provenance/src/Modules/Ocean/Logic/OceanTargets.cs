@@ -1,0 +1,122 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Provenance.Core.Logic.Fishing;
+
+namespace Provenance.Modules.Ocean.Logic;
+
+public sealed record OceanPreset(OceanStop Stop, uint Bait, OceanFish? Target, FishInfo? Fish,
+    Tug ScoreTug, bool Collection, OceanMission? Mission = null, OceanFish? Skipped = null, string? SkipReason = null);
+
+/// <summary>Selects a bait and catch for the water the ship is fishing in now.</summary>
+public static class OceanTargets
+{
+    private sealed record Choice(OceanFish Entry, uint Bait, string? Blocker)
+    {
+        public int Points => (Entry.Angling?.Voyage?.Points ?? 0) * (Entry.Angling?.Voyage?.DoubleHook ?? 1);
+    }
+
+    public static OceanPreset? ForStop(OceanCatalog catalog, uint routeId, int stopIndex, bool spectral, bool collection,
+        Func<uint, bool?> recorded, uint weatherId = 0, Func<uint, bool>? hasBait = null, uint requestedItemId = 0,
+        IReadOnlyCollection<uint>? activeMissions = null, Func<FishInfo, bool>? canFish = null)
+    {
+        if (catalog.Route(routeId) is not { } route || (uint)stopIndex >= route.Stops.Count) return null;
+        var stop = route.Stops[stopIndex];
+        var spot = spectral ? stop.SpectralSpotId : stop.NormalSpotId;
+        var choices = catalog.FishAt(spot).Select(f => Inspect(catalog, f, spot, stop.TimeOfDay, weatherId, hasBait, canFish)).ToList();
+        var wanted = collection ? choices.Where(c => (requestedItemId == 0 || c.Entry.ItemId == requestedItemId)
+                                                  && recorded(c.Entry.GuideId) == false).ToList() : [];
+        var chosen = wanted.Where(c => c.Blocker == null).OrderByDescending(c => c.Entry.Stars)
+            .ThenByDescending(c => c.Points).ThenBy(c => c.Entry.ItemId).FirstOrDefault();
+        bool guideTarget = chosen != null;
+        OceanMission? mission = null;
+        if (chosen == null)
+        {
+            var missions = activeMissions?.Distinct().Select(id => catalog.Missions.GetValueOrDefault(id)).OfType<OceanMission>().ToArray() ?? [];
+            var score = choices.Where(c => c.Blocker == null && c.Entry.Angling is { Mooched: false, NeedsIntuition: false }
+                                       && c.Entry.ItemId != 51687)
+                .Select(c => (Choice: c, Matches: missions.Where(m => Counts(m.Id, c.Entry)).ToArray()))
+                .OrderByDescending(c => c.Matches.Length)
+                .ThenByDescending(c => c.Matches.Length > 0 ? c.Choice.Entry.Angling!.Voyage!.DoubleHook : 0)
+                .ThenByDescending(c => !spectral && TriggersCurrent(c.Choice.Entry.ItemId))
+                .ThenByDescending(c => c.Choice.Points).ThenBy(c => c.Choice.Entry.ItemId).FirstOrDefault();
+            chosen = score.Choice;
+            mission = score.Matches?.FirstOrDefault();
+        }
+        if (chosen == null) return null;
+        var skipped = wanted.FirstOrDefault(c => c.Blocker != null);
+        var angling = chosen.Entry.Angling!;
+        return new OceanPreset(stop, chosen.Bait, chosen.Entry, angling,
+            !guideTarget && angling.Voyage is { DoubleHook: > 1 } ? angling.Tug : Tug.Unknown,
+            guideTarget, mission, skipped?.Entry, skipped?.Blocker);
+    }
+
+    /// <summary>Missing species this sailing can reach, counted once even across two waters. Weather and currents are known on board.</summary>
+    public static int MissingOn(OceanCatalog catalog, OceanRoute route, IReadOnlySet<uint> missingGuideIds,
+        Func<uint, bool>? hasBait = null, Func<FishInfo, bool>? canFish = null)
+    {
+        var reachable = new HashSet<uint>();
+        foreach (var stop in route.Stops)
+        foreach (var spot in new[] { stop.NormalSpotId, stop.SpectralSpotId })
+        foreach (var entry in catalog.FishAt(spot))
+            if (missingGuideIds.Contains(entry.GuideId) && !reachable.Contains(entry.GuideId)
+                && Inspect(catalog, entry, spot, stop.TimeOfDay, null, hasBait, canFish).Blocker == null)
+                reachable.Add(entry.GuideId);
+        return reachable.Count;
+    }
+
+    private static Choice Inspect(OceanCatalog catalog, OceanFish entry, uint spot, VoyageTime time, uint? weather,
+        Func<uint, bool>? hasBait, Func<FishInfo, bool>? canFish, HashSet<uint>? chain = null)
+    {
+        if (entry.Angling is not { Voyage: { } catchData } fish)
+            return new(entry, 0, "Catching details are unknown.");
+        if (canFish?.Invoke(fish) == false) return new(entry, 0, "It needs a Fisher action you haven't learnt.");
+        if ((catchData.Times & time) == 0) return new(entry, 0, "It bites at another time of day.");
+        if (weather.HasValue && fish.Weather.Count > 0 && !fish.Weather.Contains(weather.Value))
+            return new(entry, 0, "It needs different weather.");
+
+        uint bait = fish.Bait;
+        // The Fish Guide includes this minion in both Thavnair holes. Landed on all three by players:
+        // https://na.finalfantasyxiv.com/lodestone/playguide/db/item/ee3e233af8d/?order=2
+        if (entry.ItemId == 51687 && bait == 0)
+            bait = new uint[] { 29714, 29715, 29716 }.FirstOrDefault(b => hasBait?.Invoke(b) != false);
+        if (bait == 0 || hasBait?.Invoke(bait) == false) return new(entry, bait, "Its bait is unavailable.");
+        if (fish.Mooched || fish.NeedsIntuition)
+        {
+            chain ??= [];
+            if (!chain.Add(entry.ItemId)) return new(entry, bait, "Its catch requirements are incomplete.");
+            foreach (var id in fish.Mooch.Concat(fish.Predators.Where(p => p.Count > 0).Select(p => p.ItemId)).Distinct())
+            {
+                if (catalog.ByItem(id) is not { } link || !link.SpotIds.Contains(spot))
+                    return new(entry, bait, "A fish it needs is unavailable here.");
+                if (Inspect(catalog, link, spot, time, weather, hasBait, canFish, chain).Blocker != null)
+                    return new(entry, bait, $"It needs {link.Name}, which cannot be caught here with the current bait and conditions.");
+            }
+            chain.Remove(entry.ItemId);
+        }
+        return new(entry, bait, null);
+    }
+
+    // The thirteen normal-water fish that can start a current, identified by item so client language is immaterial.
+    private static bool TriggersCurrent(uint item) => item is 29784 or 29785 or 29786 or 29787 or 32063 or 32083 or 32103
+        or 40529 or 40549 or 40569 or 40589 or 51217 or 51237;
+
+    // IKDPlayerMissionCondition supplies the objective and count. IKDFishParam lists which species bonuses
+    // (IKDContentBonus rows) each catch earns. Row IDs keep this independent of the client's language.
+    private static bool Counts(uint mission, OceanFish fish) => mission switch
+    {
+        1 => fish.BonusIds.Contains(15u) || fish.BonusIds.Contains(21u),  // jellyfish or crabs
+        7 => fish.BonusIds.Contains(14u),                              // sharks
+        13 => fish.BonusIds.Contains(21u),                             // crabs
+        19 => fish.BonusIds.Contains(20u),                             // fugu
+        25 => fish.BonusIds.Contains(42u) || fish.BonusIds.Contains(41u), // shrimp or squid
+        30 => fish.BonusIds.Contains(42u) || fish.BonusIds.Contains(40u), // shrimp or shellfish
+        35 => fish.BonusIds.Contains(56u) || fish.BonusIds.Contains(55u), // mantis shrimp or prehistoric wavekin
+        2 or 8 or 14 or 20 or 26 or 31 or 36 => fish.Stars >= 3,
+        3 or 9 or 15 or 21 => fish.Stars >= 4,
+        4 or 10 or 16 or 22 or 27 or 32 or 37 => fish.Angling?.Tug == Tug.Weak,
+        5 or 11 or 17 or 23 or 28 or 33 or 38 => fish.Angling?.Tug == Tug.Strong,
+        6 or 12 or 18 or 24 or 29 or 34 or 39 => fish.Angling?.Tug == Tug.Legendary,
+        _ => false,
+    };
+}

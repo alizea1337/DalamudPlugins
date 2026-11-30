@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text.Json;
 
 namespace Provenance.Core.Logic.Fishing;
 
@@ -8,6 +9,22 @@ public enum Tug { Unknown, Weak, Strong, Legendary }
 
 /// <summary>Which hook lands the fish.</summary>
 public enum HookSet { Unknown, Hook, Precise, Powerful, DoubleHook, TripleHook, Stellar }
+
+/// <summary>Time at the fishing ground aboard the Endeavor. Several periods may suit one fish.</summary>
+[Flags]
+public enum VoyageTime : byte { Unknown = 0, Sunset = 1, Night = 2, Day = 4, Always = Sunset | Night | Day }
+
+/// <summary>The base points per fish, the periods it bites and the lowest known catch with Double Hook.</summary>
+public sealed record VoyageCatch(int Points, VoyageTime Times, int DoubleHook)
+{
+    public static VoyageCatch? Read(JsonElement row)
+    {
+        if (!row.TryGetProperty("voyage", out var voyage)) return null;
+        var yield = row.TryGetProperty("multiHook", out var multi) && multi.ValueKind == JsonValueKind.String
+                    && multi.TryGetBytesFromBase64(out var bounds) && bounds.Length == 2 ? bounds[0] : 1;
+        return new VoyageCatch(voyage.GetProperty("points").GetInt32(), (VoyageTime)voyage.GetProperty("times").GetByte(), yield);
+    }
+}
 
 public enum SpearSize { Unknown, Small, Average, Large }
 
@@ -41,6 +58,8 @@ public sealed record FishInfo(
     IReadOnlyList<uint> Spots,
     (float Min, float Max)? BiteSeconds)
 {
+    public VoyageCatch? Voyage { get; init; }
+
     /// <summary>Caught by mooching another fish rather than with bait.</summary>
     public bool Mooched => Mooch.Count > 0;
 

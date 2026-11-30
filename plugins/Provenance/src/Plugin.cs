@@ -34,6 +34,7 @@ public sealed class Plugin : IDalamudPlugin
     // loop, its plan and its pages, and plugs into the core through Context.Add.
     internal Modules.Orders.OrdersModule Orders { get; }
     internal Modules.Logbook.LogbookModule Logbook { get; }
+    internal Modules.Ocean.OceanModule Ocean { get; }
     internal Modules.Cosmic.CosmicModule Cosmic { get; }
     internal Modules.Deliveries.DeliveriesModule Deliveries { get; }
     internal Modules.Tribes.TribesModule Tribes { get; }
@@ -82,6 +83,7 @@ public sealed class Plugin : IDalamudPlugin
             Modules.Logbook.Run.CraftingLog.GameData,
             Modules.Logbook.Run.GatheringLog.GameData,
             Modules.Logbook.Run.FishingLog.GameData,
+            Modules.Ocean.OceanModule.GameData,
             Modules.Cosmic.CosmicModule.GameData,
             Modules.Deliveries.DeliveriesModule.GameData,
             Modules.Tribes.TribesModule.GameData,
@@ -89,7 +91,13 @@ public sealed class Plugin : IDalamudPlugin
         angler = new Core.Game.Fishing.Angler();
         Context = new Core.CoreContext(Config, Plans, Raphael, Activities, angler);
         Orders = new Modules.Orders.OrdersModule(Context);
-        Logbook = new Modules.Logbook.LogbookModule(Context);
+        Ocean = new Modules.Ocean.OceanModule(Context);
+        Logbook = new Modules.Logbook.LogbookModule(Context, (missing, recorded) =>
+        {
+            var problem = Ocean.Run.StartForGuide(missing, recorded);
+            if (problem == null) Context.Main.Select(Ocean.Page);
+            return problem;
+        });
         Context.RecipeProduction = Orders.Runs.ProductionFor(Logbook.Activity);
         Cosmic = new Modules.Cosmic.CosmicModule(Context);
         Deliveries = new Modules.Deliveries.DeliveriesModule(Context);
@@ -98,6 +106,7 @@ public sealed class Plugin : IDalamudPlugin
         // In the order they tick.
         Context.Add(Orders);
         Context.Add(Logbook);
+        Context.Add(Ocean);
         Context.Add(Cosmic);
         Context.Add(Deliveries);
         Context.Add(Tribes);
@@ -128,7 +137,7 @@ public sealed class Plugin : IDalamudPlugin
                 GrandCompany.Page,
                 Logbook.Page,
                 new PlaceholderPage(Context, "The Diadem", FontAwesomeIcon.Cloud, "gathering in the Diadem"),
-                new PlaceholderPage(Context, "Ocean Fishing", FontAwesomeIcon.Ship, "ocean fishing voyages"),
+                Ocean.Page,
             }, FontAwesomeIcon.Compass),
             new(null, new Page[] { new CharacterPage(Context), new PlacesPage(Context) }),
             new("Settings", new Page[]

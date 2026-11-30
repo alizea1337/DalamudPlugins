@@ -21,9 +21,12 @@ internal sealed class LogbookModule : IModule, IFrameObserver
     private ulong character;
     private int added;
 
-    public LogbookModule(CoreContext core)
+    private readonly Func<IReadOnlySet<uint>, Func<uint, bool?>, string?> startVoyage;
+
+    public LogbookModule(CoreContext core, Func<IReadOnlySet<uint>, Func<uint, bool?>, string?> startVoyage)
     {
         this.core = core;
+        this.startVoyage = startVoyage;
         disciplines = new()
         {
             [LogKind.Crafting] = new CraftingLog(core),
@@ -42,6 +45,19 @@ internal sealed class LogbookModule : IModule, IFrameObserver
     public ICompactView CompactView => Page;
     public IPlanSection PlanSection => Page;
     public bool LoggedIn => character != 0;
+
+    /// <summary>Hands the missing voyage entries to the expedition with the character's current Fish Guide.</summary>
+    public string? StartVoyage()
+    {
+        if (!LogbookCharacter.Ready || character != Services.PlayerState.ContentId)
+            return "Wait for your Fish Guide to finish loading.";
+        if (Preview(LogKind.Fishing) is not { MissingElsewhere: > 0 } progress)
+            return "There are no known missing voyage fish.";
+        var missing = new HashSet<uint>();
+        foreach (var entry in progress.Missing)
+            if (entry.Expedition != null && FishingLog.RecordedFish(entry.Id) == false) missing.Add(entry.Id);
+        return missing.Count == 0 ? "Those voyage fish are already in your Fish Guide." : startVoyage(missing, FishingLog.RecordedFish);
+    }
 
     public void Watch(LogKind kind)
     {

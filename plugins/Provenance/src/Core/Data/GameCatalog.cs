@@ -99,7 +99,7 @@ internal sealed class GameCatalog : IGameCatalog
         // Tomes first: the browser rows carry the tome their nodes need.
         c.ApplyTomes();
         c.BuildBrowse();
-        foreach (var part in moduleData) c.parts[part.Type] = part.Read();
+        foreach (var part in moduleData) c.parts[part.Type] = part.Read(c);
         Services.Log.Information("Catalog ready: {Recipes} recipes, {Sources} sourced items, {Points} node points, {Fish} fish in {Ms} ms",
             c.recipesById.Count, c.sources.Count, c.Gather.PointCount, c.Gather.FishCount, sw.ElapsedMilliseconds);
         foreach (var part in moduleData) part.Later?.Invoke(c.parts[part.Type]);
