@@ -31,6 +31,17 @@ public sealed class ExchangePurchaseTests
     }
 
     [Fact]
+    public void A_saved_receipt_ends_this_visit_even_if_the_balance_paid_for_only_part_of_the_order()
+    {
+        Assert.False(ExchangePurchase.VisitComplete(8, 0, 0, singleExchange: true));
+        Assert.False(ExchangePurchase.VisitComplete(8, 2, 0, singleExchange: true));
+        Assert.False(ExchangePurchase.VisitComplete(8, 8, 0, singleExchange: true));
+        Assert.True(ExchangePurchase.VisitComplete(8, 2, 100, singleExchange: true));
+        Assert.False(ExchangePurchase.VisitComplete(8, 2, 100, singleExchange: false));
+        Assert.True(ExchangePurchase.VisitComplete(8, 8, 400, singleExchange: false));
+    }
+
+    [Fact]
     public void Partial_receipts_and_unrelated_bag_changes_cannot_complete_a_bulk_exchange()
     {
         var now = DateTime.UnixEpoch;

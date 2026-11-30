@@ -6,6 +6,16 @@ namespace Provenance.Tests;
 public class CosmicExpeditionGoalTests
 {
     [Theory]
+    [InlineData(MissionKind.None, MissionKind.None, true)]
+    [InlineData(MissionKind.Master, MissionKind.Master, true)]
+    [InlineData(MissionKind.Chained | MissionKind.Weather, MissionKind.Chained, false)]
+    [InlineData(MissionKind.Time, MissionKind.Weather | MissionKind.Time, true)]
+    [InlineData(MissionKind.TwoClass, MissionKind.Master, false)]
+    [InlineData(MissionKind.Critical, MissionKind.Critical, false)]
+    public void The_plan_and_live_board_agree_on_optional_missions(MissionKind mission, MissionKind enabled, bool eligible)
+        => Assert.Equal(eligible, CosmicGoals.BoardAllows(mission, enabled));
+
+    [Theory]
     [InlineData(1, 3, 10, 10, 10, 1)]
     [InlineData(6, 3, 10, 20, 20, 6)]
     [InlineData(7, 3, 10, 20, 30, 6)]

@@ -20,18 +20,29 @@ internal sealed class MechRun(CoreContext core)
     private readonly Dictionary<uint, DateTime> used = new();
     private Step step;
     private Planet planet;
+    private ulong character;
     private MechSite site = null!;
     private CosmicNpc counter = null!;
     private MechMark? target;
-    private IReadOnlyList<QuestionShape> application = [], purchase = [];
+    private IReadOnlyList<QuestionShape> application = [], priceQuestion = [], requestQuestion = [];
     private bool mayPilot, groundOnly, entered, submitted, accepted, lost, needsLicence, triedCounter, spoke, requested, applied;
-    private bool joined, joinOffered, scannerReady, delivered, confirmedEnd, personalReward, points;
+    private bool joined, joinOffered, delivered, confirmedEnd, personalReward, points;
     private int price, credits, contribution, loads;
-    private DateTime by, next, progressBy;
+    private DateTime by, next, progressBy, scannerArrived, refresh;
     public (uint Id, long Ends) Event { get; private set; }
     public bool Done => step == Step.Idle;
     public string Status { get; private set; } = "";
     public string? Failure { get; private set; }
+    public bool OwnsOperation
+    {
+        get
+        {
+            if (!Services.Framework.IsInFrameworkUpdateThread || !Services.PlayerState.IsLoaded || Services.PlayerState.ContentId != character ||
+                confirmedEnd || personalReward || GameState.ServerTime() >= Event.Ends) return false;
+            var op = MechOperation.Read();
+            return (op.Id, op.Ends) == Event && (op.Joined || joined || !lost && (submitted || accepted || op.Submitted || op.Accepted));
+        }
+    }
     private bool AllowsPilot => mayPilot && core.Config.Cosmic.ApplyAsPilot && !groundOnly;
     private bool CanBuy(int amount) => CosmicSideRules.CanBuyLicence(AllowsPilot, core.Config.Cosmic.BuyPilotLicence,
         GameState.CurrencyCount(planet.CreditItem()), amount);
@@ -41,12 +52,15 @@ internal sealed class MechRun(CoreContext core)
     {
         if (!Done || ArtifactSearch.Dialogue || ArtifactSearch.AppraisalOpen || MechOperation.Site(op, p) is not { } found) return false;
         planet = p; site = found; mayPilot = applyAsPilot; Event = (op.Id, op.Ends);
+        character = Services.PlayerState.ContentId;
         entered = groundOnly = lost = needsLicence = triedCounter = spoke = requested = applied = false;
-        joinOffered = scannerReady = delivered = confirmedEnd = personalReward = points = false;
+        joinOffered = delivered = confirmedEnd = personalReward = points = false;
         submitted = op.Submitted; accepted = op.Accepted; joined = op.Joined;
         contribution = MechOperation.Contribution(); points = joined && contribution > 0;
         used.Clear(); target = null; loads = 0; Failure = null;
-        application = Questions.Addon(16991); purchase = Questions.Raw(MechOperation.Counter, 1, 0, 5);
+        application = Questions.Addon(16991);
+        priceQuestion = Questions.Raw(MechOperation.Counter, 1, 0);
+        requestQuestion = Questions.Raw(MechOperation.Counter, 1, 5);
         price = 0;
         Game.Cosmic.CloseBoard();
         Services.Chat.LogMessage += OnLog;
@@ -56,6 +70,8 @@ internal sealed class MechRun(CoreContext core)
 
     private void OnLog(ILogMessage message)
     {
+        if (MechObjectives.LicenceMissing(message.LogMessageId, applied, submitted || accepted))
+        { needsLicence = true; return; }
         switch (message.LogMessageId)
         {
             case 10831: submitted = true; break;
@@ -63,12 +79,14 @@ internal sealed class MechRun(CoreContext core)
             case 10838 when submitted || applied: lost = true; accepted = false; break;
             case 10844: joinOffered = true; break;
             case 10845: joined = true; break;
-            case 10851 when joined: points = true; progressBy = DateTime.UtcNow.AddSeconds(75); break;
-            case 10864 when joined: delivered = true; progressBy = DateTime.UtcNow.AddSeconds(75); break;
+            case 10851 when joined: points = true; Progress(); break;
+            case 10864 when joined: delivered = true; Progress(); break;
             case 10855 when joined: confirmedEnd = true; break;
             case 10859 when joined: personalReward = true; break;
-            case 10894 when step is Step.Panel or Step.Apply: needsLicence = true; break;
+            case 10892 when applied || submitted:
+                lost = true; submitted = false; Failure = "Your pilot application was withdrawn."; break;
             case 10837 when accepted: case 10846: case 10847: case 10849 when joined: case 10853 when joined: case 10856:
+                joined = accepted = submitted = false; lost = true;
                 Failure = "The game ended your participation in this mech operation."; break;
         }
     }
@@ -78,7 +96,8 @@ internal sealed class MechRun(CoreContext core)
         if (Done) return;
         var now = DateTime.UtcNow;
         if (Failure is { } reported) { Fail(reported); return; }
-        if (Game.Cosmic.CurrentPlanet != planet || Game.Cosmic.ActiveMission != 0 || Services.Objects.LocalPlayer is not { IsDead: false } ||
+        if (!Services.PlayerState.IsLoaded || Services.PlayerState.ContentId != character || Game.Cosmic.CurrentPlanet != planet ||
+            Game.Cosmic.ActiveMission != 0 || Services.Objects.LocalPlayer is not { IsDead: false } ||
             GameState.CurrentJob is < 8 or > 18 || Services.Condition[ConditionFlag.InDutyQueue])
         { Fail("The character, planet or duty changed during the mech operation."); return; }
         if (personalReward || confirmedEnd && points) { Finish($"Completed {site.Name} with a confirmed contribution."); return; }
@@ -93,18 +112,30 @@ internal sealed class MechRun(CoreContext core)
         if (op.Accepted && !lost) accepted = true;
         if (op.Joined) joined = true;
         if (accepted && !AllowsPilot) { Fail("The pilot option is off. Your pilot selection is waiting in the game."); return; }
-        if (now >= by) { Fail($"Timed out while {Status.TrimEnd('.').ToLowerInvariant()}."); return; }
+        if (step is Step.Work or Step.Target or Step.Scanner)
+        {
+            var score = MechOperation.Contribution();
+            if (score > contribution) { contribution = score; points = true; Progress(); }
+        }
+        if (MechObjectives.TimedOut(now, by, progressBy, step == Step.Work))
+        { Fail(step == Step.Work ? "The mech operation did not confirm any further contribution." : $"Timed out while {Status.TrimEnd('.').ToLowerInvariant()}."); return; }
         if (step is Step.CounterTrip or Step.Field or Step.Target)
         {
             if (step == Step.CounterTrip && (!CanBuy(1) || !Open(op))) { CancelTravel(); groundOnly = true; Set(Step.Choose, "Waiting for ground support", 120); return; }
             if (step == Step.Target && (!op.Joined || !op.Active)) { CancelTravel(); Set(Step.Choose, "Checking mech operation participation"); return; }
+            if (step == Step.Target && now >= refresh && target is { } previous)
+            {
+                refresh = now.AddMilliseconds(600);
+                target = MechOperation.Marks(site, accepted, previous.Object.Station).FirstOrDefault(m => m.Key == previous.Key);
+                if (target == null) { CancelTravel(); Set(Step.Work, $"Contributing to {site.Name}", 80); return; }
+            }
             travel.Tick(); Status = travel.Status;
             if (travel.Current == Travel.State.Failed) { Fail(travel.Failure ?? "Could not reach the mech operation."); return; }
             if (travel.Current == Travel.State.Arrived)
             {
                 if (step == Step.CounterTrip) Set(Step.Counter, "Requesting one pilot application from Alerot", 45);
                 else if (step == Step.Field) Set(Step.Join, "Joining the ground support team", 90);
-                else if (target is { Scanner: true }) Set(Step.Scanner, "Delivering gathered resources to the field scanner", 12);
+                else if (target is { Object.Station: not MechStation.None }) AtStation();
                 else Set(Step.Work, $"Contributing to {site.Name}", 80);
             }
             return;
@@ -121,8 +152,8 @@ internal sealed class MechRun(CoreContext core)
                 if (Scene.Busy || ArtifactSearch.Dialogue) break;
                 if (Interact.IsOpen(MechOperation.EntryName))
                 {
-                    if (MechOperation.ClickNamed(MechOperation.EntryName, 16829, 33, 34))
-                    { applied = true; Set(Step.Apply, "Checking the pilot application", 20); }
+                    if (MechOperation.ClickNamed(MechOperation.EntryName, 16829, () => applied = true, 33, 34))
+                        Set(Step.Apply, "Checking the pilot application", 20);
                     else if (MechOperation.ApplicationUnavailable()) Licence(op);
                 }
                 else if (!entered && MechOperation.OpenPanel()) entered = true;
@@ -130,7 +161,7 @@ internal sealed class MechRun(CoreContext core)
             case Step.Apply:
                 if (submitted || accepted) { ClosePanel(); Set(Step.Lottery, "Waiting for pilot selection", 180); break; }
                 if (needsLicence) { Licence(op); break; }
-                if (AllowsPilot && Open(op) && !Scene.Busy && Interact.IsOpen("SelectYesno") &&
+                if (AllowsPilot && Open(op) && ArtifactSearch.CanConfirm() &&
                     Questions.Answer(application) == QuestionAnswer.Answered) Set(Step.Lottery, "Waiting for the pilot application receipt", 180);
                 break;
             case Step.Lottery:
@@ -159,7 +190,8 @@ internal sealed class MechRun(CoreContext core)
                 break;
             case Step.Join:
                 if (op.Joined) { StartWork(); break; }
-                if (op.Active && joinOffered && !Scene.Busy && !ArtifactSearch.Dialogue && MechOperation.Join())
+                if (op.Active && !Scene.Busy && !ArtifactSearch.Dialogue && Services.Objects.LocalPlayer is { } support &&
+                    Vector3.Distance(support.Position, site.Entrance) <= 30f && MechOperation.Join(site.Name, joinOffered))
                     Set(Step.Joining, "Checking ground support registration");
                 break;
             case Step.Joining:
@@ -167,9 +199,11 @@ internal sealed class MechRun(CoreContext core)
                 break;
             case Step.Work: Work(op, now); break;
             case Step.Scanner:
-                if (delivered || target != null && used.TryGetValue(target.Layout, out var arrival) && now - arrival >= TimeSpan.FromSeconds(7))
+                if (target != null && MechObjectives.Supplied(target.Object.Station, delivered, MechOperation.HasFormula) ||
+                    now - scannerArrived >= TimeSpan.FromSeconds(7))
                 {
-                    if (delivered) { loads = 0; scannerReady = false; }
+                    if (target != null) used[target.Key] = now.AddSeconds(12);
+                    loads = 0;
                     target = null;
                     Set(Step.Work, $"Contributing to {site.Name}", 80);
                 }
@@ -197,16 +231,31 @@ internal sealed class MechRun(CoreContext core)
     private void Licence(MechEvent op)
     {
         ClosePanel();
-        if (!CanBuy(1) || !Open(op) || triedCounter || MechOperation.CounterNpc(planet) is not { } npc)
+        if (!CanBuy(1) || !MayIssue(op) || triedCounter || MechOperation.CounterNpc(planet) is not { } npc)
         { groundOnly = true; Set(Step.Choose, "Waiting for ground support", 150); return; }
         triedCounter = true; counter = npc;
         TravelTo("Alerot", npc.Position, 3f, () => MechOperation.CounterNpc(planet) is { } here ? ArtifactSearch.Npc(here.Id)?.Position : null, false);
         Set(Step.CounterTrip, "Travelling to Alerot for a pilot application", 150);
     }
 
+    private bool MayIssue(MechEvent op) => Services.PlayerState.IsLoaded && CosmicSideRules.MayIssueLicence(
+        core.Config.Cosmic.PilotPurchases ??= [], Services.PlayerState.ContentId, op, GameState.ServerTime());
+
+    private bool RecordPurchase(MechEvent op)
+    {
+        if (!CanBuy(price) || !MayIssue(op)) return false;
+        var now = GameState.ServerTime();
+        var issued = core.Config.Cosmic.PilotPurchases;
+        issued.RemoveAll(r => r.Ends <= now);
+        issued.Add(new(Services.PlayerState.ContentId, op.Id, op.Ends));
+        // Save before issuing the only priced click. A disconnect after the click can leave its receipt unavailable.
+        core.Config.Save();
+        return true;
+    }
+
     private void Counter(MechEvent op)
     {
-        if (!CanBuy(1) || !Open(op))
+        if (!CanBuy(1) || !MayIssue(op))
         { Fail("Pilot registration or the authorised credit balance changed at Alerot's counter."); return; }
         if (!spoke)
         {
@@ -219,14 +268,22 @@ internal sealed class MechRun(CoreContext core)
         if (Scene.Busy) return;
         if (Interact.IsOpen("SelectYesno"))
         {
-            if (!requested || !CanBuy(price)) return;
+            if (!requested || !CanBuy(price) || !ArtifactSearch.CanConfirm()) return;
             credits = GameState.CurrencyCount(planet.CreditItem());
-            if (Questions.Answer(purchase) == QuestionAnswer.Answered)
+            bool priced = MechOperation.PriceQuote(planet, "SelectYesno") == price;
+            var known = priced ? priceQuestion : requestQuestion;
+            if (QuestionShape.AnyFits(Questions.Prompt(), known) && RecordPurchase(op) && Questions.Answer(known) == QuestionAnswer.Answered)
                 Set(Step.Purchase, "Checking the pilot application's credit receipt", 25);
         }
         else if (Interact.IsOpen("SelectString"))
         {
-            if (!requested) requested = ArtifactSearch.Choose(ArtifactSearch.Text(MechOperation.Counter, 7));
+            if (!requested) { requested = ArtifactSearch.Choose(ArtifactSearch.Text(MechOperation.Counter, 7)); return; }
+            if (CanBuy(price) && MechOperation.PriceQuote(planet, "SelectString") == price)
+            {
+                credits = GameState.CurrencyCount(planet.CreditItem());
+                if (ArtifactSearch.Choose(MechOperation.YesLabel(), () => RecordPurchase(op)))
+                    Set(Step.Purchase, "Checking the pilot application's credit receipt", 25);
+            }
             else ArtifactSearch.Choose(MechOperation.PlanetLabel(planet));
         }
         else Interact.SkipTalk();
@@ -238,43 +295,52 @@ internal sealed class MechRun(CoreContext core)
         Set(Step.Work, $"Contributing to {site.Name}", 80);
     }
 
+    private void Progress()
+    {
+        progressBy = DateTime.UtcNow.AddSeconds(75);
+    }
+
     private void Work(MechEvent op, DateTime now)
     {
         if (!op.Active || !op.Joined || Scene.Busy || ArtifactSearch.Dialogue) return;
         bool pilot = MechOperation.Piloting(site);
         if (accepted != pilot || pilot && !AllowsPilot) return;
-        var score = MechOperation.Contribution();
-        if (score > contribution) { contribution = score; points = true; progressBy = now.AddSeconds(75); }
-        if (now >= progressBy) { Fail("The mech operation did not confirm any further contribution."); return; }
         if (Services.Objects.LocalPlayer is not { } me) return;
-        bool scanner = !pilot && scannerReady;
-        var marks = MechOperation.Marks(site, pilot, scanner);
-        if (scanner && marks.Count == 0) { scannerReady = false; target = null; return; }
-        if (target != null && !marks.Any(m => m.Layout == target.Layout)) target = null;
-        target ??= marks.Where(m => !used.TryGetValue(m.Layout, out var time) || now >= time)
+        var station = site.Objectives.Station(pilot, MechOperation.HasFormula, loads);
+        var marks = MechOperation.Marks(site, pilot, station);
+        if (station != MechStation.None && marks.All(m => used.TryGetValue(m.Key, out var time) && now < time))
+        { station = MechStation.None; marks = MechOperation.Marks(site, pilot, station); }
+        if (target != null) target = marks.FirstOrDefault(m => m.Key == target.Key);
+        target ??= marks.Where(m => !used.TryGetValue(m.Key, out var time) || now >= time)
             .OrderBy(m => Vector3.Distance(me.Position, m.At)).FirstOrDefault();
         if (target == null) return;
-        if (Vector3.Distance(me.Position, target.At) > (scanner ? 2.8f : 7f))
+        var device = station != MechStation.None;
+        var name = station switch { MechStation.Tank => "the formula tank", MechStation.Scanner => "the field scanner", _ => "the operation target" };
+        if (Vector3.Distance(me.Position, target.At) > (device ? 2.8f : 7f))
         {
-            var mark = target;
-            TravelTo(scanner ? "the field scanner" : "the operation target", mark.At, scanner ? 2f : 5f,
-                () => MechOperation.Marks(site, pilot, scanner).FirstOrDefault(m => m.Layout == mark.Layout)?.At, true);
-            if (scanner) { delivered = false; used[mark.Layout] = now; }
-            Set(Step.Target, scanner ? "Taking resources to the field scanner" : "Approaching the operation target", 65);
+            TravelTo(name, target.At, device ? 2f : 5f, () => target?.At, true);
+            refresh = now.AddMilliseconds(600);
+            if (device) delivered = false;
+            Set(Step.Target, $"Approaching {name}", 65);
             return;
         }
-        if (scanner)
+        if (device)
         {
-            delivered = false; used[target.Layout] = now;
-            Set(Step.Scanner, "Delivering gathered resources to the field scanner", 12);
+            delivered = false; AtStation();
             return;
         }
         if (MechOperation.Work(site, pilot, target))
         {
-            used[target.Layout] = now.AddSeconds(5);
-            if (!pilot && ++loads >= 2) scannerReady = true;
+            used[target.Key] = now.AddSeconds(5);
+            if (!pilot) loads++;
             target = null; next = now.AddSeconds(2);
         }
+    }
+
+    private void AtStation()
+    {
+        scannerArrived = DateTime.UtcNow;
+        Set(Step.Scanner, target?.Object.Station == MechStation.Tank ? "Replenishing the sprayer at a formula tank" : "Delivering gathered resources to the field scanner", 12);
     }
 
     private void TravelTo(string label, Vector3 at, float range, Func<Vector3?> exact, bool participating)

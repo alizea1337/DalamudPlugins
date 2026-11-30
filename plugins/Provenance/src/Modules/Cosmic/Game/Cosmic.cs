@@ -99,19 +99,26 @@ internal static unsafe class Cosmic
     /// FFXIVClientStructs) against the server time. Null when it can't be read or doesn't fit the mission's time limit.
     /// </summary>
     public static double? GameSecondsLeft(int timeLimitSeconds)
+        => MissionEndTimestamp is { } end ? StellarGathering.SecondsLeft(end,
+            FFXIVClientStructs.FFXIV.Client.System.Framework.Framework.GetServerTime(), timeLimitSeconds) : null;
+
+    /// <summary>The native server deadline for the active mission, shared by its timer and registration identity checks.</summary>
+    public static long? MissionEndTimestamp
     {
-        var ui = UIState.Instance();
-        if (ui == null || ActiveMission == 0) return null;
-        var director = ui->MassivePcContentTodo.Director;
-        if (director == null) return null;
-        var sets = director->MassivePcContentTodos;
-        if (sets.Length < 2) return null;
-        var todos = sets[1];
-        var count = todos.LongCount;
-        if (count < 2 || count > 16) return null;
-        ref var t = ref todos[1];
-        if (!t.Enabled || t.EndTimestamp <= 0) return null;
-        return StellarGathering.SecondsLeft(t.EndTimestamp, FFXIVClientStructs.FFXIV.Client.System.Framework.Framework.GetServerTime(), timeLimitSeconds);
+        get
+        {
+            var ui = UIState.Instance();
+            if (ui == null || ActiveMission == 0) return null;
+            var director = ui->MassivePcContentTodo.Director;
+            if (director == null) return null;
+            var sets = director->MassivePcContentTodos;
+            if (sets.Length < 2) return null;
+            var todos = sets[1];
+            var count = todos.LongCount;
+            if (count < 2 || count > 16) return null;
+            ref var t = ref todos[1];
+            return t.Enabled && t.EndTimestamp > 0 ? t.EndTimestamp : null;
+        }
     }
 
     /// <summary>The gathering windows are open ("Gathering", "GatheringMasterpiece").</summary>

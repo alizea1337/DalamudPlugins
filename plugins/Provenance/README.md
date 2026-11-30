@@ -126,9 +126,9 @@ supplies, safety and the interface with the real settings; *Take the tour again*
   Fisher. Pick a Cosmocredit amount, a shopping list, a tool stage, a class score or a class level.
   You can also keep running until stopped. The Plan page shows the next mission for each selected class
   and how it contributes to your goal. The shopping list supports Cosmocredits, dronebits and each planet’s exploration tokens.
-  - Enable *Red alerts and critical missions* to finish the current mission and then help at the active collection site.
+  - *Red alerts and critical missions* is enabled by default. The run finishes its current mission, then helps at the active collection site. Switch it off to skip alerts.
     *Mech ops* joins as ground support. *Apply as a pilot* lets the expedition spend a licence on the pilot lottery.
-    A separate setting allows it to buy a missing licence for 1,000 planetary credits.
+    A separate setting allows it to buy a missing licence for up to 1,000 planetary credits.
   - *Artifact Search* uses a drone module on Oizys or Auxesia and returns the recovered record to Kaede for appraisal.
     Two-class missions on Sinus Ardorum and Cosmic Fortunes are also available under *Extras*.
   - Miner and Botanist missions: limited gathering points, item counts, time attack, chains, Gatherer's Boon

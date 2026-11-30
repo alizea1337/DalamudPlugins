@@ -11,6 +11,7 @@ using Provenance.Core.Game;
 using Provenance.Core.Game.Fishing;
 using Provenance.Core.Logic.Fishing;
 using Provenance.Modules.Cosmic.Data;
+using Provenance.Modules.Cosmic.Game;
 using Provenance.Modules.Cosmic.Logic;
 using GameObjectStruct = FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject;
 
@@ -28,7 +29,7 @@ namespace Provenance.Modules.Cosmic.Run;
 /// </summary>
 internal sealed unsafe class StellarFisher : IStellarWorker
 {
-    private enum Step { Idle, Choose, Travel, Land, Face, CastCheck, Jiggle, Fishing, AwaitMedal, Leave, Done }
+    private enum Step { Idle, Choose, Travel, Land, Face, CastCheck, Jiggle, Fishing, AwaitMedal, Leave, Interrupted, Done }
 
     private const uint LandOrDismount = 23;
     /// <summary>A score change this soon after a catch is logged as that catch's.</summary>
@@ -47,6 +48,7 @@ internal sealed unsafe class StellarFisher : IStellarWorker
     private readonly Action<string, bool> log;
     private readonly Angler rod;
     private readonly FishingGearOwnership gear = new();
+    private StellarSession session;
     private readonly Travel travel = new();
 
     private Step step = Step.Idle;
@@ -114,14 +116,13 @@ internal sealed unsafe class StellarFisher : IStellarWorker
     public StellarResult Outcome { get; private set; }
     public string Reason { get; private set; } = "";
     public bool Finished => step == Step.Done;
+    public bool ReelingIn => windingDown;
     public string Progress => tally is { } t ? $"{t.Describe()}, {sessions} sessions, {moves} stand moves" : "";
 
     private CosmicSettings Settings => core.Config.Cosmic;
     private GatherData? Gather => core.Plans.Catalog?.Gather;
     private bool OurRod => rod.Active && rod.BelongsTo(gear);
-    private bool InMission => mission != null && Game.Cosmic.ActiveMission == mission.Id && Game.Cosmic.CurrentPlanet == mission.Planet
-        && GameState.CurrentJob == FishAccess.Fisher && Services.Objects.LocalPlayer is { IsDead: false }
-        && !Services.Condition[ConditionFlag.BetweenAreas] && !Services.Condition[ConditionFlag.BetweenAreas51];
+    private bool InMission => session.Active(StellarPlayer.Read());
     private void ObserveGear() => gear.Observe(DateTime.UtcNow, rod.RodOut, false, Services.Condition[ConditionFlag.Gathering]);
 
     public void Begin(CosmicMission m, DateTime taken, bool exact)
@@ -129,6 +130,7 @@ internal sealed unsafe class StellarFisher : IStellarWorker
         Release();
         windingDown = false;
         mission = m;
+        session = StellarPlayer.For(m);
         takenAt = taken;
         takenExact = exact;
         timeSource = "";
@@ -182,13 +184,13 @@ internal sealed unsafe class StellarFisher : IStellarWorker
     {
         travel.Cancel();
         Vnav.Stop();
-        if (InMission) ObserveGear();
-        if (InMission && !gear.Foreign && (OurRod || gear.MayRelease(FishingGear.Rod)))
+        var live = StellarPlayer.Read();
+        if (session.SamePlace(live)) ObserveGear();
+        if (session.SamePlace(live) && live.Job == FishAccess.Fisher && !gear.Foreign && (OurRod || gear.MayRelease(FishingGear.Rod)))
         {
-            // The fish on the line is landed (and counted), then the rod comes in: WindDown, while the loop is paused or over.
-            if (OurRod) rod.RequestStop();
+            if (OurRod && session.Active(live)) rod.RequestStop();
+            if (!windingDown) windDownUntil = DateTime.UtcNow.AddSeconds(session.Active(live) ? WindDownSeconds : 10);
             windingDown = true;
-            windDownUntil = DateTime.UtcNow.AddSeconds(WindDownSeconds);
         }
         else Release();
         if (!Finished) step = Step.Idle;
@@ -197,7 +199,8 @@ internal sealed unsafe class StellarFisher : IStellarWorker
     public void WindDown()
     {
         if (!windingDown) return;
-        if (!InMission) { Release(); return; }
+        var live = StellarPlayer.Read();
+        if (!session.Active(live)) { StowAfterChange(live, windDownUntil); return; }
         ObserveGear();
         if (gear.Foreign || rod.Active && !OurRod) { Release(); return; }
         if (OurRod && DateTime.UtcNow < windDownUntil) { rod.Tick(); return; }
@@ -212,6 +215,24 @@ internal sealed unsafe class StellarFisher : IStellarWorker
             return;
         }
         Release();
+    }
+
+    // Keep the angler listening for a manual cast until its own rod is down. Its mission plan must never run here.
+    private bool StowAfterChange(StellarSession live, DateTime until)
+    {
+        var now = DateTime.UtcNow;
+        if (!session.SamePlace(live) || live.Job != FishAccess.Fisher) { Release(); return false; }
+        ObserveGear();
+        if (now >= until || gear.Foreign || !gear.MayRelease(FishingGear.Rod) || rod.Active && !OurRod)
+        {
+            Release();
+            return false;
+        }
+        if (now < waitUntil || Scene.Busy || Services.Condition[ConditionFlag.OccupiedInCutSceneEvent] ||
+            Services.Condition[ConditionFlag.WatchingCutscene] || Services.Condition[ConditionFlag.WatchingCutscene78]) return true;
+        var action = session.StowRod(live, gear, rod.Active && !OurRod, RodGame.Phase(RodGame.Read().State));
+        if (action != 0 && RodGame.Ready(action)) { RodGame.Use(action); Wait(0.7); }
+        return true;
     }
 
     /// <summary>Lets go of the angler at once (the plugin unloading): the rod is told to stop and nothing listens any more.</summary>
@@ -261,11 +282,21 @@ internal sealed unsafe class StellarFisher : IStellarWorker
     {
         if (step is Step.Idle or Step.Done) return;
         // A stopped session still reeling in (after a pause): let it finish before anything else.
-        if (!InMission)
+        var live = StellarPlayer.Read();
+        if (step == Step.Interrupted || !session.Active(live))
         {
-            Release();
-            Failure = "The active fishing mission changed.";
-            Finish(StellarResult.Failed, Failure);
+            if (step != Step.Interrupted)
+            {
+                Unsubscribe();
+                travel.Cancel();
+                Vnav.Stop();
+                Failure = "The active fishing mission or class changed.";
+                Status = "Putting the rod away";
+                waitUntil = default;
+                deadline = DateTime.UtcNow.AddSeconds(10);
+                step = Step.Interrupted;
+            }
+            if (!StowAfterChange(live, deadline)) Finish(session.Expired(live) ? StellarResult.Failed : StellarResult.Interrupted, Failure!);
             return;
         }
         ObserveGear();
@@ -273,7 +304,7 @@ internal sealed unsafe class StellarFisher : IStellarWorker
         {
             Release();
             Failure = "Another fishing or gathering interaction is in progress.";
-            Finish(StellarResult.Failed, Failure);
+            Finish(StellarResult.Interrupted, Failure);
             return;
         }
         if (windingDown) { WindDown(); return; }
@@ -601,7 +632,7 @@ internal sealed unsafe class StellarFisher : IStellarWorker
     /// <summary>A fish landed: into the tally, into the debug log (size, stars, collectable, the score at the catch), and the stand remembered.</summary>
     private void OnCaught(FishCatch c)
     {
-        if (tally == null || mission == null) return;
+        if (tally == null || mission == null || !InMission || !OurRod) return;
         var counted = tally.Add(c.ItemId, c.Amount, c.Collectable);
         catches++;
         if (FisherMissions.CountsHole(mission) && mission.AreaFish.Count > 0 && !mission.AreaFish.Contains(c.ItemId))

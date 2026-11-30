@@ -5,7 +5,7 @@ using Provenance.Modules.Cosmic.Logic;
 namespace Provenance.Modules.Cosmic.Run;
 
 /// <summary>How an own mission's worker ended: report it, give it up, or a problem of the run's own.</summary>
-internal enum StellarResult { None, Report, Abandon, Failed }
+internal enum StellarResult { None, Report, Abandon, Failed, Interrupted }
 
 /// <summary>
 /// A worker for a gatherer's or fisher's own mission (<see cref="StellarGatherer"/>, <see cref="StellarFisher"/>): it works

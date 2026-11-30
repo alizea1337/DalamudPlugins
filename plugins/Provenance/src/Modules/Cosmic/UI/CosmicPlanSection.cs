@@ -75,11 +75,11 @@ internal sealed class CosmicPlanSection : IPlanLead
                     Config.Save();
                 },
                 Tooltip: "Unticks the crafters and gatherers on the Cosmic Exploration page, so this page goes back to the order. The goal, extras and shopping list stay.");
-            yield return new FooterAction("Start", Ui.Kind.Primary, FontAwesomeIcon.Play, () =>
+            yield return new FooterAction("Start", Ui.Kind.Primary, FontAwesomeIcon.Play, () => Services.Framework.RunOnFrameworkThread(() =>
                 {
                     cosmicStartProblem = loop.Start();
                     if (cosmicStartProblem == null) ShowLoop();
-                },
+                }),
                 Tooltip: "Starts the Cosmic Exploration loop with this plan: the missions each class reliably golds, until the goal is met.");
         }
     }

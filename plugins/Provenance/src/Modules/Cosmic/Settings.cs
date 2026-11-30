@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Provenance.Modules.Cosmic.Logic;
 
 namespace Provenance.Modules.Cosmic;
 
@@ -62,6 +63,8 @@ public sealed class CosmicSettings
     public List<CosmicWish> Shopping { get; set; } = new();
     public Core.Logic.Run.ExchangeBalance? PendingPurchase { get; set; }
     public ulong PurchaseOwner { get; set; }
+    public bool PendingArtifactModule { get; set; }
+    public List<Logic.ArtifactModule> ArtifactModules { get; set; } = new();
     /// <summary>The plan's food and medicine suggestion was taken: use the crafting food and medicine while they last.</summary>
     public bool UseConsumables { get; set; }
     /// <summary>Which way <see cref="Records"/> were learned; older ones are dropped on load (they stopped after one craft).</summary>
@@ -88,6 +91,8 @@ public sealed class CosmicSettings
     /// <summary>Apply to pilot in a mech operation. Otherwise join on the ground without spending a licence.</summary>
     public bool ApplyAsPilot { get; set; }
     public bool BuyPilotLicence { get; set; }
+    /// <summary>Paid application requests issued for operations which may still be open, across characters and planets.</summary>
+    public List<Logic.PilotLicencePurchase> PilotPurchases { get; set; } = new();
     /// <summary>Upgrade a tool at Researchingway as soon as it has the research (off: the run stops and says so).</summary>
     public bool UpgradeTools { get; set; } = true;
     /// <summary>Upgrade tools that have materia melded too (off: the run stops first and asks).</summary>
@@ -104,4 +109,14 @@ public sealed class CosmicSettings
     public const int DefaultWeight = 50;
 
     public bool Has(CosmicExtra extra) => extra != CosmicExtra.None && (Extras & extra) == extra;
+
+    public bool Allows(CosmicMission mission)
+    {
+        var kinds = MissionKind.None;
+        if (Has(CosmicExtra.ChainedMissions)) kinds |= MissionKind.Chained;
+        if (Has(CosmicExtra.WeatherTimeMissions)) kinds |= MissionKind.Weather | MissionKind.Time;
+        if (Has(CosmicExtra.MasterMissions)) kinds |= MissionKind.Master;
+        if (Has(CosmicExtra.TwoClassMissions) && Classes.Contains(mission.SecondClassJob)) kinds |= MissionKind.TwoClass;
+        return !(NoExMissions && mission.Rank > MissionRank.A) && CosmicGoals.BoardAllows(mission.Kinds, kinds);
+    }
 }

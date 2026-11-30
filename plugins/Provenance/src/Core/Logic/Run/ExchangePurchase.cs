@@ -17,6 +17,9 @@ internal sealed class ExchangePurchase(ExchangeRow row, int quantity, int owned,
     public long Cost => (long)quantity * row.Price;
     public ExchangeState Read(int count, DateTime observed) => receipt.Read(count, observed);
 
+    public static bool VisitComplete(int requested, int received, long confirmedCost, bool singleExchange)
+        => singleExchange ? confirmedCost > 0 : received >= requested;
+
     public bool Matches(ExchangeRow? current, int count, ushort dialog)
     {
         if (closed || dialog == 0 || current != row || count != quantity || (firstDialog != 0 && firstDialog != dialog)) return false;

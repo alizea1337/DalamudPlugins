@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- Ocean Fishing and The Diadem now appear under Expeditions. Ocean Fishing fishes for voyage points, can focus
+  on voyage missions, and takes Fish Guide targets from Logbook. The Diadem can gather, inspect materials,
+  earn Skybuilders’ Scrips for a shopping list and scratch the side you choose on a Kupo of Fortune card.
+- Cosmic Exploration can now help during red alerts. If you kept the default Extras settings, your existing
+  setup will finish its current stellar mission and then join an eligible alert. Switch off *Red alerts and
+  critical missions* under *Extras* to skip them.
+- Cosmic mech operations use ground support by default. You can apply for the pilot lottery and choose
+  separately whether to buy a missing licence. Cosmic Exploration also supports class-level goals, planetary
+  shopping, Artifact Search, Stellar Reduction and Tool Mastery.
+
 ## 0.30.0
 
 - Provenance now moves your character with its own navigation, on by default: vnavmesh is no longer needed. It

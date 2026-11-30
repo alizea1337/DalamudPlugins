@@ -292,11 +292,11 @@ mission has reached gold this way, the plan counts it as gold from then on.
 
 ### Can it join a red alert or mech operation?
 
-Turn on *Red alerts and critical missions* under *Extras*. Provenance finishes the current stellar mission,
-then joins an active alert on one of your selected classes and takes its supplies to the marked collection site.
+*Red alerts and critical missions* is enabled by default under *Extras*. Provenance finishes the current stellar
+mission, then joins an active alert on one of your selected classes and delivers its supplies to the marked collection site.
 For *Mech ops*, ground support is the default. Turn on *Apply as a pilot* to spend a pilot's licence on a lottery
 application. The game decides who gets a seat. With no licence, the expedition joins ground support unless
-you also turn on *Buy a missing pilot's licence* for 1,000 planetary credits.
+you also turn on *Buy a missing pilot's licence*. That setting allows a quoted price of up to 1,000 planetary credits.
 
 ### What does Artifact Search do?
 

@@ -1,3 +1,6 @@
+using System.Collections.Generic;
+using System.Linq;
+
 namespace Provenance.Modules.Cosmic.Logic;
 
 public enum ArtifactWork { None, Buy, Deploy, Retrieve, Appraise }
@@ -5,6 +8,14 @@ public enum MechWork { None, Apply, WaitSelection, Board, Ground, Support, Pilot
 
 public readonly record struct MechEvent(uint Id, long AppliesFrom, long AppliesUntil, long SupportFrom, long Ends,
     bool ApplicationsOpen, bool SupportOpen, bool Active, bool Joined, bool Submitted, bool Accepted);
+public sealed record PilotLicencePurchase(ulong Owner, uint Event, long Ends);
+public sealed record ArtifactModule(ulong Owner, uint Item, int Keep, bool Issued = false)
+{
+    public bool CanLaunch(ulong owner, uint item, int held)
+        => !Issued && Owner == owner && Item == item && Keep >= 0 && (long)held == (long)Keep + 1;
+    public bool Consumed(ulong owner, uint item, int held, bool found)
+        => Issued && Owner == owner && Item == item && held == Keep && found;
+}
 
 public static class CosmicSideRules
 {
@@ -16,6 +27,16 @@ public static class CosmicSideRules
     public static bool RegistrationOpen(MechEvent op, long now)
         => op.ApplicationsOpen && op.AppliesFrom > 0 && now >= op.AppliesFrom && now < op.AppliesUntil;
 
+    public static bool MayIssueLicence(IReadOnlyCollection<PilotLicencePurchase> issued, ulong owner, MechEvent op, long now)
+        => owner != 0 && op.Id != 0 && op.Ends > now && RegistrationOpen(op, now) && !issued.Contains(new(owner, op.Id, op.Ends));
+
+    public static bool PlayerOwns(MechEvent op, long now, bool enabled, bool pilot)
+    {
+        if (op.Id == 0 || op.Ends <= now) return false;
+        if (op.Accepted || op.Submitted) return !enabled || !pilot;
+        return op.Joined && !enabled;
+    }
+
     public static ArtifactWork Artifact(bool marker, int records, int modules, int dronebits, int price,
         bool protectModules = false, int reservedBits = 0)
     {
@@ -24,9 +45,6 @@ public static class CosmicSideRules
         if (modules > 0 && !protectModules) return ArtifactWork.Deploy;
         return price > 0 && (long)dronebits - reservedBits >= price ? ArtifactWork.Buy : ArtifactWork.None;
     }
-
-    public static bool Bought(int oldBits, int bits, int oldModules, int modules, int cost)
-        => cost > 0 && oldBits - bits == cost && modules - oldModules == 1;
 
     public static MechWork Mech(MechEvent op, long now, bool allowPilot, bool lost)
     {

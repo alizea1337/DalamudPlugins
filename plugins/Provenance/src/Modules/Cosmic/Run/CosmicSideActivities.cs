@@ -13,7 +13,9 @@ internal sealed class CosmicSideActivities(CoreContext core)
     private readonly ArtifactRun artifacts = new(core);
     private readonly MechRun mech = new(core);
     private bool workingMech;
-    private (uint Id, long Ends) finishedOp;
+    private CosmicSideSchedule schedule = new();
+    private ulong character;
+    private Planet planet;
     private DateTime poll;
     public bool Done => workingMech ? mech.Done : artifacts.Done;
     public string Status => workingMech ? mech.Status : artifacts.Status;
@@ -29,24 +31,52 @@ internal sealed class CosmicSideActivities(CoreContext core)
         if (mechOps)
         {
             var op = MechOperation.Read();
-            if ((op.Id, op.Ends) != finishedOp && CosmicSideRules.Mech(op, GameState.ServerTime(), applyAsPilot, false) != MechWork.None &&
+            if (schedule.CanWork(op) && CosmicSideRules.Mech(op, GameState.ServerTime(), applyAsPilot, false) != MechWork.None &&
                 mech.TryStart(p, op, applyAsPilot))
             {
                 workingMech = true;
+                character = Services.PlayerState.ContentId;
+                planet = p;
                 return true;
             }
         }
-        if (!artifactSearch || !artifacts.TryStart(p)) return false;
+        if (!artifactSearch || !schedule.CanSearch || !artifacts.TryStart(p)) return false;
         workingMech = false;
+        character = Services.PlayerState.ContentId;
+        planet = p;
         return true;
     }
 
     public void Tick()
     {
-        if (!workingMech) { artifacts.Tick(); return; }
-        mech.Tick();
-        if (mech.Done) finishedOp = mech.Event;
+        if (workingMech)
+        {
+            mech.Tick();
+            if (mech.Done) schedule.FinishedMech(mech.Event);
+        }
+        else
+        {
+            artifacts.Tick();
+            if (artifacts.Done) schedule.Searched();
+        }
     }
+    public void ReportedMission() => schedule.ReportedMission();
+
+    public bool WaitingForExit => workingMech && mech.Done && schedule.WaitingForExit(MechOperation.Read(), GameState.ServerTime(), mech.OwnsOperation);
+
+    public string? RecoveryProblem()
+    {
+        if (!Services.ClientState.IsLoggedIn || !Services.PlayerState.IsLoaded || Services.PlayerState.ContentId != character ||
+            Game.Cosmic.CurrentPlanet != planet || Services.Objects.LocalPlayer is not { IsDead: false } ||
+            Services.Condition[ConditionFlag.InDutyQueue] || Services.Condition[ConditionFlag.BetweenAreas] ||
+            Services.Condition[ConditionFlag.BetweenAreas51])
+            return "The character, planet or duty changed during the side activity.";
+        if (Game.Cosmic.ActiveMission != 0) return "A stellar mission started during the side activity.";
+        if (Failure != null && (ArtifactSearch.Dialogue || ArtifactSearch.AppraisalOpen || Interact.IsOpen("ShopExchangeItemDialog") ||
+            Interact.IsOpen("ShopExchangeCurrencyDialog"))) return "Check the open game window before continuing.";
+        return null;
+    }
+
     public void Stop() { mech.Stop(); artifacts.Stop(); }
-    public void ResetSession() { Stop(); finishedOp = default; poll = default; workingMech = false; }
+    public void ResetSession() { Stop(); schedule = new(); poll = default; workingMech = false; }
 }

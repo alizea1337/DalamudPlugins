@@ -60,10 +60,10 @@ internal sealed class CosmicCompact : ICompactView
             if (loop.Active) return CosmicPage.CosmicRunActions(loop).ToList();
             return new List<FooterAction>
             {
-                new("Start", Ui.Kind.Primary, FontAwesomeIcon.Play, () =>
+                new("Start", Ui.Kind.Primary, FontAwesomeIcon.Play, () => Services.Framework.RunOnFrameworkThread(() =>
                 {
                     if (loop.Start() is { } why) Services.Chat.PrintError("[Provenance] Can't start Cosmic Exploration: " + why);
-                }, Tooltip: "Starts the Cosmic Exploration loop."),
+                }), Tooltip: "Starts the Cosmic Exploration loop."),
             };
         }
     }

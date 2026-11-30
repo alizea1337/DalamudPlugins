@@ -23,10 +23,9 @@ using GameObject = FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject;
 
 namespace Provenance.Modules.Cosmic.Game;
 
-internal sealed record MechObject(uint Layout, uint Base, byte Kind);
 internal sealed record MechSite(uint Id, string Name, Vector3 Entrance, uint Mount, uint[] MountActions, uint[] SupportActions,
-    IReadOnlyDictionary<uint, MechObject> Objects);
-internal sealed record MechMark(uint Layout, Vector3 At, bool Scanner);
+    MechObjectives Objectives);
+internal sealed record MechMark(uint Key, MechObject Object, Vector3 At);
 
 internal static unsafe class MechOperation
 {
@@ -66,6 +65,15 @@ internal static unsafe class MechOperation
         return e == null ? 0 : e->Contribution;
     }
 
+    internal static string? PlayerOwns(bool enabled, bool pilot)
+    {
+        if (!Services.Framework.IsInFrameworkUpdateThread || !Services.ClientState.IsLoggedIn || Services.Objects.LocalPlayer == null)
+            return null;
+        var op = Read();
+        return CosmicSideRules.PlayerOwns(op, GameState.ServerTime(), enabled, pilot)
+            ? "Your current mech operation or pilot application is waiting in the game." : null;
+    }
+
     internal static bool Piloting(MechSite site) => Services.Objects.LocalPlayer is { Address: not 0 } me &&
         ((Player*)me.Address)->Mount.MountId == site.Mount;
 
@@ -81,15 +89,15 @@ internal static unsafe class MechOperation
             1 => [42150], 5 => [42258], 6 => [44925], 7 => [44926], 8 => [42065], 9 => [42066], 10 => [42252], 11 => [42256, 42257], _ => []
         };
         if (actions.Length == 0) return null;
-        var objects = new Dictionary<uint, MechObject>();
+        var objects = new List<MechObject>();
         var groups = Services.Data.GetSubrowExcelSheet<WKSMechaEventObjectGroup>();
         var rows = Services.Data.GetExcelSheet<WKSMechaEventObject>();
         foreach (var group in new[] { d.Unknown22, d.Unknown23, d.Unknown24, d.Unknown25 }.Where(i => i != 0 && groups.HasRow(i)))
             foreach (var member in groups.GetRow(group))
-                if (member.Unknown0 > 0 && rows.GetRowOrDefault(member.Unknown0) is { Unknown0: > 0, Unknown1: > 0 } obj)
-                    objects[obj.Unknown0] = new(obj.Unknown0, (uint)obj.Unknown1, obj.Unknown3);
+                if (member.Unknown0 > 0 && rows.GetRowOrDefault(member.Unknown0) is { Unknown1: > 0 } obj)
+                    objects.Add(new(obj.Unknown0, (uint)obj.Unknown1, obj.Unknown3));
         var pilot = mount.MountAction.Value.Action.Where(a => a.RowId != 0).Select(a => a.RowId).ToArray();
-        return new(op.Id, d.Name.ExtractText(), new(entrance.X, entrance.Y, entrance.Z), mount.RowId, pilot, actions, objects);
+        return new(op.Id, d.Name.ExtractText(), new(entrance.X, entrance.Y, entrance.Z), mount.RowId, pilot, actions, new(objects));
     }
 
     internal static CosmicNpc? CounterNpc(Planet planet)
@@ -114,29 +122,37 @@ internal static unsafe class MechOperation
         return new(actor, planet.Territory(), position);
     }
 
-    internal static List<MechMark> Marks(MechSite site, bool pilot, bool scanners)
+    internal static bool HasFormula => Services.Objects.LocalPlayer?.StatusList.Any(s => s.StatusId == 5412) == true;
+
+    internal static List<MechMark> Marks(MechSite site, bool pilot, MechStation station)
     {
         var result = new List<MechMark>();
         var e = Current(Module());
-        if (e == null || e->WKSMechaEventDataRowId != site.Id || e->MapMarkerPtrs.LongCount is < 0 or > 40) return result;
+        if (e == null || e->WKSMechaEventDataRowId != site.Id || !Read().Joined || e->MapMarkerPtrs.LongCount is < 0 or > 40) return result;
         foreach (var pointer in e->MapMarkerPtrs)
         {
             var marker = pointer.Value;
-            if (marker == null || marker->WKSMechaEventDataRowId != site.Id || !site.Objects.TryGetValue(marker->LayoutId, out var item)) continue;
-            Add(item, marker->MapMarkerData.Position);
+            if (marker == null || marker->WKSMechaEventDataRowId != site.Id) continue;
+            foreach (var item in site.Objectives.Placed[marker->LayoutId]) Add(marker->LayoutId, item, marker->MapMarkerData.Position);
         }
         // Some client-only objectives have no individual marker. The event's layout/object pair identifies them in view.
         foreach (var obj in Services.Objects)
-            if (obj.ObjectKind == ObjectKind.EventObj && obj.Address != 0 &&
-                site.Objects.TryGetValue(((GameObject*)obj.Address)->LayoutId, out var item) && obj.BaseId == item.Base &&
-                !result.Any(r => r.Layout == item.Layout)) Add(item, obj.Position);
+        {
+            if (obj.ObjectKind != ObjectKind.EventObj || obj.Address == 0) continue;
+            var live = (GameObject*)obj.Address;
+            foreach (var item in site.Objectives.Placed[live->LayoutId])
+                if (obj.BaseId == item.Base) Add(live->LayoutId, item, obj.Position);
+            // Four directives create per-player resources only after joining. Their sheet rows deliberately have no layout ID.
+            foreach (var item in site.Objectives.Spawned[obj.BaseId])
+                Add(MechObjectives.LiveKey(live->ObjectIndex), item, obj.Position);
+        }
         return result;
 
-        void Add(MechObject item, Vector3 at)
+        void Add(uint key, MechObject item, Vector3 at)
         {
             if (!float.IsFinite(at.X) || !float.IsFinite(at.Y) || !float.IsFinite(at.Z) || at == Vector3.Zero) return;
-            bool scanner = item.Kind is 7 or 10;
-            if (scanners ? scanner : item.Kind == (pilot ? 3 : 4)) result.Add(new(item.Layout, at, scanner));
+            if ((station != MechStation.None ? item.Station == station : item.Kind == (pilot ? 3 : 4)) && result.All(r => r.Key != key))
+                result.Add(new(key, item, at));
         }
     }
 
@@ -149,7 +165,7 @@ internal static unsafe class MechOperation
         master.Mech(); return true;
     }
 
-    internal static bool ClickNamed(string addon, uint label, params uint[] buttons)
+    internal static bool ClickNamed(string addon, uint label, System.Action? beforeClick, params uint[] buttons)
     {
         var a = Interact.Ready(addon);
         var name = Services.Data.GetExcelSheet<Addon>().GetRowOrDefault(label)?.Text.ExtractText();
@@ -158,6 +174,7 @@ internal static unsafe class MechOperation
         {
             var b = a->GetComponentButtonById(id);
             if (!Interact.ButtonReady(b) || b->ButtonTextNode == null || !MenuText.Same(name, b->ButtonTextNode->NodeText.ToString())) continue;
+            beforeClick?.Invoke();
             b->ClickAddonButton(a); return true;
         }
         return false;
@@ -183,32 +200,38 @@ internal static unsafe class MechOperation
         var row = Services.Data.GetExcelSheet<WKSTerritoryInfo>().FirstOrDefault(w => w.TerritoryType.RowId == p.Territory());
         return row.RowId == 0 ? "" : Services.Data.GetExcelSheet<PlaceName>().GetRowOrDefault(row.Unknown7)?.Name.ExtractText() ?? "";
     }
-    internal static bool Board() => ClickNamed("WKSMechaOperationEntryAccept", 16839, 13, 14, 15) ||
-        ClickNamed("WKSMechaEntryAccept", 16839, 13, 14, 15);
+    internal static bool Board() => ClickNamed("WKSMechaOperationEntryAccept", 16839, null, 13, 14, 15) ||
+        ClickNamed("WKSMechaEntryAccept", 16839, null, 13, 14, 15);
 
-    internal static bool Join()
+    internal static bool Join(string directive, bool offered)
     {
         var instruction = Services.Data.GetExcelSheet<LogMessage>().GetRowOrDefault(10844)?.Text.ExtractText() ?? "";
-        var joinFate = Services.Data.GetExcelSheet<Addon>().GetRowOrDefault(1144)?.Text.ExtractText() ?? "";
+        if (instruction.Length == 0 || Scene.Busy) return false;
         foreach (var name in new[] { "_ToDoContents", "_ToDoList" })
         {
             var window = Interact.Ready(name);
             if (window == null || window->RootNode == null) continue;
-            if (Find(&window->UldManager, 0) is var b && b != null)
+            bool named = false;
+            AtkComponentButton* button = null;
+            int matches = 0;
+            Find(&window->UldManager, 0, ref named, ref matches, &button);
+            if (matches == 1 && button != null && (offered || named))
             {
-                b->ClickAddonButton(window);
+                button->ClickAddonButton(window);
                 return true;
             }
         }
         return false;
 
-        AtkComponentButton* Find(AtkUldManager* tree, int depth)
+        void Find(AtkUldManager* tree, int depth, ref bool named, ref int matches, AtkComponentButton** result)
         {
-            if (tree == null || tree->NodeList == null || tree->NodeListCount > 1024 || depth > 3) return null;
+            if (tree == null || tree->NodeList == null || tree->NodeListCount > 1024 || depth > 3 || matches > 1) return;
             for (var i = 0; i < tree->NodeListCount; i++)
             {
                 var node = tree->NodeList[i];
-                if (node == null || !node->IsVisible() || (int)node->Type < 1000) continue;
+                if (node == null || !node->IsVisible()) continue;
+                if (node->Type == NodeType.Text && MenuText.Same(directive, ((AtkTextNode*)node)->NodeText.ToString())) named = true;
+                if ((int)node->Type < 1000) continue;
                 var c = node->GetAsAtkComponentNode();
                 if (c == null || c->Component == null) continue;
                 var b = node->GetAsAtkComponentButton();
@@ -216,20 +239,18 @@ internal static unsafe class MechOperation
                 if (Interact.ButtonReady(b) && b->ButtonTextNode != null)
                 {
                     var label = b->ButtonTextNode->NodeText.ToString().Trim();
-                    if (label.Length >= 3 && (MenuText.Same(joinFate, label) || instruction.Contains(label, StringComparison.CurrentCultureIgnoreCase))) return b;
+                    if (MechObjectives.JoinButton(instruction, label) && *result != b) { matches++; *result = b; }
                 }
-                var nested = Find(&c->Component->UldManager, depth + 1);
-                if (nested != null) return nested;
+                Find(&c->Component->UldManager, depth + 1, ref named, ref matches, result);
             }
-            return null;
         }
     }
 
-    internal static int PriceQuote(Planet p)
+    internal static int PriceQuote(Planet p, string? window = null)
     {
         var raw = Services.Data.GetExcelSheet<RawRow>(name: Counter).GetRowOrDefault(0);
         if (raw is not { } row) return 0;
-        foreach (var addon in new[] { "SelectYesno", "SelectString", "Talk" })
+        foreach (var addon in window != null ? new[] { window } : new[] { "SelectYesno", "SelectString", "Talk" })
         {
             var w = Interact.Ready(addon);
             if (w == null || w->AtkValues == null) continue;
@@ -246,14 +267,15 @@ internal static unsafe class MechOperation
         return 0;
     }
 
+    internal static string YesLabel() => Services.Data.GetExcelSheet<Addon>().GetRowOrDefault(26)?.Text.ExtractText() ?? "";
+
     internal static bool Work(MechSite site, bool pilot, MechMark mark)
     {
         var e = Current(Module());
         var me = Services.Objects.LocalPlayer;
         var am = ActionManager.Instance();
         if (e == null || e->WKSMechaEventDataRowId != site.Id || !Read().Joined || me == null || am == null || Scene.Busy || ArtifactSearch.Dialogue ||
-            Services.Condition[ConditionFlag.Casting] || !site.Objects.TryGetValue(mark.Layout, out var resource) ||
-            resource.Kind != (pilot ? 3 : 4) || Vector3.Distance(me.Position, mark.At) > 9f) return false;
+            Services.Condition[ConditionFlag.Casting] || mark.Object.Kind != (pilot ? 3 : 4) || Vector3.Distance(me.Position, mark.At) > 9f) return false;
         var at = mark.At;
         am->AutoFaceTargetPosition(&at);
         if (pilot)

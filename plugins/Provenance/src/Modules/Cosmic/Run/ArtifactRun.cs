@@ -7,6 +7,7 @@ using FFXIVClientStructs.FFXIV.Client.Game;
 using Provenance.Core;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
+using Provenance.Core.Logic.Run;
 using Provenance.Core.Logic.Text;
 using Provenance.Core.Workers;
 using Provenance.Modules.Cosmic.Data;
@@ -23,6 +24,7 @@ internal sealed class ArtifactRun
     private readonly Travel travel = new();
     private Step step;
     private Planet planet;
+    private ulong character;
     private CosmicShopItem module = null!;
     private CosmicNpc kaede = null!;
     private uint[] records = [];
@@ -31,14 +33,14 @@ internal sealed class ArtifactRun
     private int beforeModules, beforeBits, owned;
     private ushort listId;
     private Vector3 mark;
-    private bool spoke, menu, quantity, prize, holding, boughtExtra;
+    private bool spoke, menu, quantity, prize, holding;
     private IReadOnlyList<QuestionShape> allowed = [];
     private DateTime by, next;
 
     public ArtifactRun(CoreContext core)
     {
         this.core = core;
-        buyer = new BookBuyer(core, (s, _) => DebugLog.Write("cosmic", s)) { ExactMenu = true };
+        buyer = new BookBuyer(core, (s, _) => DebugLog.Write("cosmic", s)) { ExactMenu = true, BeforeExchange = SavePurchase };
     }
 
     public bool Done => step == Step.Idle;
@@ -48,24 +50,40 @@ internal sealed class ArtifactRun
     public bool TryStart(Planet p)
     {
         var catalog = core.Plans.Catalog;
-        if (catalog?.Cosmic().Shop.FirstOrDefault(x => x.Planet == p && x.Dronebits && x.Count == 1) is not { } entry ||
-            CosmicData.DroneTrader(p) is not { } npc || Game.Cosmic.ActiveMission != 0 || ArtifactSearch.AppraisalOpen || ArtifactSearch.Dialogue) return false;
+        if (Owner == 0 || core.Config.Cosmic.PendingPurchase != null ||
+            catalog?.Cosmic().Shop.FirstOrDefault(x => x.Planet == p && x.Dronebits && x.Count == 1) is not { } entry ||
+            CosmicData.DroneTrader(p) is not { } npc || Game.Cosmic.ActiveMission != 0 || MechOperation.PlayerOwns(false, false) != null ||
+            ArtifactSearch.AppraisalOpen || ArtifactSearch.Dialogue) return false;
         records = ArtifactSearch.Records(p);
         if (records.Length != 3 || GameState.CurrentJob is < 8 or > 18) return false;
         var marker = ArtifactSearch.Mark(p);
         beforeRecords = Counts();
         beforeBits = GameState.CurrencyCount(p.Dronebit());
         beforeModules = GameState.BagCount(entry.ItemId);
-        boughtExtra = false;
+        Failure = null;
+        planet = p; module = entry; kaede = npc; character = Owner;
+        var saved = SavedModule();
+        if (saved != null && (saved.Consumed(Owner, entry.ItemId, beforeModules, marker.HasValue || beforeRecords.Sum() > 0) ||
+            !saved.Issued && beforeModules <= saved.Keep))
+        { ReplaceModule(null); saved = null; }
+        if (saved is { Issued: true })
+        {
+            Listen();
+            Set(Step.Scan, "Checking the previous drone launch and its marked site", 35);
+            return true;
+        }
         var action = CosmicSideRules.Artifact(marker.HasValue, beforeRecords.Sum(), beforeModules, beforeBits, entry.Cost,
             ProtectModules, CosmicPlanner.DronebitCost(core.Config.Cosmic, catalog.Cosmic(), p));
+        if (saved != null && action is not (ArtifactWork.Retrieve or ArtifactWork.Appraise))
+        {
+            if (!saved.CanLaunch(Owner, entry.ItemId, beforeModules))
+            { Fail("The drone module count changed after purchase. Check your modules and map before starting another search."); return true; }
+            action = ArtifactWork.Deploy;
+        }
         if (action == ArtifactWork.None) return false;
-        Failure = null;
-        planet = p; module = entry; kaede = npc;
         if (Stock.FreeSlots() <= core.Config.Security.MinFreeSlots)
         { Fail("Make room in your bags before starting an artifact search."); return true; }
-        Services.Chat.LogMessage += OnLog;
-        holding = true;
+        Listen();
         Game.Cosmic.CloseBoard();
         switch (action)
         {
@@ -82,7 +100,44 @@ internal sealed class ArtifactRun
     }
 
     private int[] Counts() => records.Select(id => GameState.BagCount(id)).ToArray();
+    private void Listen()
+    {
+        if (holding) return;
+        Services.Chat.LogMessage += OnLog;
+        holding = true;
+    }
     private bool ProtectModules => core.Config.Cosmic.Goal == CosmicGoal.ShoppingList || core.Config.Cosmic.Shopping.Count > 0;
+    private static ulong Owner => Services.PlayerState.IsLoaded ? Services.PlayerState.ContentId : 0;
+    private ArtifactModule? SavedModule() => (core.Config.Cosmic.ArtifactModules ??= []).FirstOrDefault(r => r.Owner == Owner && r.Item == module.ItemId);
+
+    private void ReplaceModule(ArtifactModule? value)
+    {
+        var list = core.Config.Cosmic.ArtifactModules;
+        list.RemoveAll(r => r.Owner == Owner && r.Item == module.ItemId);
+        if (value != null) list.Add(value);
+        core.Config.Save();
+    }
+
+    private bool SavePurchase(int held, int balance, int count)
+    {
+        var settings = core.Config.Cosmic;
+        if (settings.PendingPurchase != null || Owner == 0 || count != 1 || SavedModule() != null || held != beforeModules || balance != beforeBits ||
+            core.Plans.Catalog is not { } catalog || (long)balance - CosmicPlanner.DronebitCost(settings, catalog.Cosmic(), planet) < module.Cost) return false;
+        settings.PendingPurchase = new(module.ItemId, module.Currency, held, balance, 1, module.Cost, 1);
+        settings.PurchaseOwner = Owner; settings.PendingArtifactModule = true;
+        core.Config.Save();
+        return true;
+    }
+
+    // Both the live exchange and the normal run's interrupted-exchange recovery call this after the exact bag and currency receipt.
+    internal static bool RecordPurchased(CosmicSettings settings, ExchangeBalance receipt)
+    {
+        if (!settings.PendingArtifactModule) return false;
+        var modules = settings.ArtifactModules ??= [];
+        modules.RemoveAll(r => r.Owner == settings.PurchaseOwner && r.Item == receipt.Item);
+        modules.Add(new(settings.PurchaseOwner, receipt.Item, receipt.OwnedBefore));
+        return true;
+    }
     private void OnLog(ILogMessage message)
     {
         if (step is Step.Confirm or Step.Receipt && message.LogMessageId == 11383) prize = true;
@@ -92,7 +147,7 @@ internal sealed class ArtifactRun
     {
         mark = at;
         travel.GoTo("the marked artifact", planet.Territory(), new(at.X, at.Z), 3f,
-            () => ArtifactSearch.Object(ArtifactSearch.Artifact) is { } artifact && Vector3.Distance(artifact.Position, mark) < 20f ? artifact.Position : null, at.Y);
+            () => ArtifactSearch.AtMark(mark)?.Position, at.Y == 0 ? null : at.Y);
         Set(Step.Field, "Travelling to the marked artifact", 240);
     }
 
@@ -108,7 +163,8 @@ internal sealed class ArtifactRun
     {
         if (Done) return;
         var now = DateTime.UtcNow;
-        if (Game.Cosmic.CurrentPlanet != planet || Game.Cosmic.ActiveMission != 0) { Fail("An active mission or planet change interrupted the artifact search."); return; }
+        if (Owner != character || Game.Cosmic.CurrentPlanet != planet || Game.Cosmic.ActiveMission != 0 || MechOperation.PlayerOwns(false, false) != null)
+        { Fail("An active mission, mech operation or planet change interrupted the artifact search."); return; }
         if (now >= by) { Fail($"Timed out while {Status.TrimEnd('.').ToLowerInvariant()}. Check your map and inventory."); return; }
         if (step == Step.Buy)
         {
@@ -117,9 +173,13 @@ internal sealed class ArtifactRun
             { Fail("The shopping list now needs the dronebits set aside for the artifact search."); return; }
             buyer.Tick(); Status = buyer.Status;
             if (!buyer.Finished) return;
-            if (buyer.Failure != null || !CosmicSideRules.Bought(beforeBits, GameState.CurrencyCount(planet.Dronebit()), beforeModules,
-                GameState.BagCount(module.ItemId), module.Cost)) { Fail(buyer.Failure ?? "Could not confirm the drone module and its dronebit price."); return; }
-            beforeModules++; boughtExtra = true;
+            var settings = core.Config.Cosmic;
+            if (buyer.Failure != null || settings.PurchaseOwner != Owner || settings.PendingPurchase is not { } receipt ||
+                !receipt.Received(GameState.BagCount(module.ItemId), GameState.CurrencyCount(planet.Dronebit())) || !RecordPurchased(settings, receipt))
+            { Fail(buyer.Failure ?? "Could not confirm the drone module and its dronebit price. Check the last planetary exchange."); return; }
+            settings.PendingPurchase = null; settings.PurchaseOwner = 0; settings.PendingArtifactModule = false;
+            core.Config.Save();
+            beforeModules++;
             Set(Step.Deploy, "Launching the purchased reconnaissance drone");
             return;
         }
@@ -140,17 +200,28 @@ internal sealed class ArtifactRun
         {
             case Step.Deploy:
                 if (ArtifactSearch.Mark(planet) is { } existing) { Field(existing); break; }
-                if (!boughtExtra && ProtectModules) { Finish("Kept the drone module for the shopping list."); break; }
-                if (!Scene.Busy && !ArtifactSearch.Dialogue && GameState.BagCount(module.ItemId) == beforeModules && beforeModules > 0 &&
-                    GameState.CanUse(ActionType.Item, module.ItemId) && GameState.UseItem(module.ItemId, false))
-                    Set(Step.Scan, "Waiting for the drone's marked site", 35);
+                var saved = SavedModule();
+                if (saved == null && ProtectModules) { Finish("Kept the drone module for the shopping list."); break; }
+                if (Scene.Busy || ArtifactSearch.Dialogue || beforeModules < 1 || GameState.BagCount(module.ItemId) != beforeModules ||
+                    !GameState.CanUse(ActionType.Item, module.ItemId)) break;
+                var permit = saved ?? new ArtifactModule(Owner, module.ItemId, beforeModules - 1);
+                if (!permit.CanLaunch(Owner, module.ItemId, beforeModules)) { Fail("The saved drone module no longer matches your bag."); break; }
+                ReplaceModule(permit with { Issued = true });
+                if (!GameState.UseItem(module.ItemId, false)) { ReplaceModule(saved); break; }
+                Set(Step.Scan, "Waiting for the drone's marked site", 35);
                 break;
             case Step.Scan:
-                if (GameState.BagCount(module.ItemId) == beforeModules - 1 && ArtifactSearch.Mark(planet) is { } found) Field(found);
+                var found = ArtifactSearch.Mark(planet);
+                var recovered = found.HasValue ? 0u : records.FirstOrDefault(id => GameState.BagCount(id) > 0);
+                if (SavedModule()?.Consumed(Owner, module.ItemId, GameState.BagCount(module.ItemId), found.HasValue || recovered != 0) == true)
+                {
+                    ReplaceModule(null);
+                    if (found.HasValue) Field(found.Value); else Appraise(recovered);
+                }
                 break;
             case Step.Examine:
                 if (Scene.Busy || ArtifactSearch.Dialogue || ArtifactSearch.Mark(planet) is not { } current || Vector3.Distance(current, mark) >= 1 ||
-                    ArtifactSearch.Object(ArtifactSearch.Artifact) is not { IsTargetable: true } target || Vector3.Distance(target.Position, mark) >= 20f) break;
+                    ArtifactSearch.AtMark(mark) is not { } target) break;
                 beforeRecords = Counts();
                 if (Interact.With(target)) Set(Step.Find, "Checking the recovered record", 35);
                 break;

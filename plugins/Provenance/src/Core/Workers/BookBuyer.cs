@@ -61,7 +61,7 @@ internal sealed unsafe class BookBuyer
     public bool NeedsReview { get; private set; }
     /// <summary>A shop with an exact menu path may accept only the menu labels from its own game script.</summary>
     public bool ExactMenu { get; init; }
-    /// <summary>Persists an expedition's receipt before the exchange can take currency.</summary>
+    /// <summary>Persists one expedition exchange. The visit ends after the confirmed trade so the owner can settle it.</summary>
     public Func<int, int, int, bool>? BeforeExchange { get; init; }
 
     public void Begin(IEnumerable<BookOrder> books)
@@ -157,7 +157,7 @@ internal sealed unsafe class BookBuyer
                 CloseWindows();
                 if (Windows.Any(Interact.IsOpen) || Dialogs.Any(Interact.IsOpen)) { Wait(0.3); return; }
                 orders.Dequeue();
-                if (orders.Count == 0) { step = Step.Done; Status = "Bought everything"; return; }
+                if (orders.Count == 0) { step = Step.Done; Status = BeforeExchange == null ? "Bought everything" : "Exchange complete"; return; }
                 StartOrder();
                 Wait(0.5);
                 return;
@@ -238,7 +238,7 @@ internal sealed unsafe class BookBuyer
         }
         if (purchase != null || Scene.Busy) return;
         var got = Math.Max(0, owned - startCount);
-        if (got >= order.Amount)
+        if (ExchangePurchase.VisitComplete(order.Amount, got, spent, BeforeExchange != null))
         {
             log(got == 1 ? $"Bought {name} for {spent:N0} {o.CurrencyName}."
                 : $"Bought {got:N0} {name} for {spent:N0} {core.Plans.Catalog?.ItemNamePlural(o.CurrencyItemId) ?? o.CurrencyName}.", false);

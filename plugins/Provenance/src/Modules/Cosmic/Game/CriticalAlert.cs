@@ -27,7 +27,7 @@ internal sealed record CriticalAlert(int EventId, int Variant, CriticalDemand De
     {
         get
         {
-            if (!Services.Framework.IsInFrameworkUpdateThread || !Services.ClientState.IsLoggedIn ||
+            if (!Services.Framework.IsInFrameworkUpdateThread || !Services.ClientState.IsLoggedIn || !Services.PlayerState.IsLoaded ||
                 Services.Objects.LocalPlayer is not { IsDead: false } || Services.Condition[ConditionFlag.BetweenAreas] ||
                 Services.Condition[ConditionFlag.BetweenAreas51]) return false;
             var manager = WKSManager.Instance();
@@ -73,9 +73,22 @@ internal sealed record CriticalAlert(int EventId, int Variant, CriticalDemand De
         return false;
     }
 
+    public static CriticalIdentity? Identity(CosmicMission mission)
+    {
+        if (!Ready || !Services.PlayerState.IsLoaded || Cosmic.ActiveMission != mission.Id || Cosmic.CurrentPlanet != mission.Planet ||
+            GameState.CurrentJob != mission.ClassJob || Cosmic.MissionEndTimestamp is not { } ends) return null;
+        return new(mission.Id, Services.ClientState.TerritoryType, mission.ClassJob, Services.PlayerState.ContentId, ends);
+    }
+
+    public static bool CanRelease(CosmicMission mission) => Ready && !Scene.Busy && !Cosmic.Busy &&
+        Cosmic.ActiveMission == mission.Id && Cosmic.CurrentPlanet == mission.Planet && GameState.CurrentJob == mission.ClassJob &&
+        !Cosmic.GatheringWindowOpen && !Interact.IsOpen("Talk") && !Interact.IsOpen("SelectYesno") && !Interact.IsOpen("SelectString") &&
+        !Interact.IsOpen("Synthesis");
+
     public static unsafe void ShowMissions()
     {
-        if (Scene.Busy || Cosmic.ActiveMission != 0 || !Ready) return;
+        if (!Ready || Scene.Busy || Cosmic.Busy || Cosmic.ActiveMission != 0 || Interact.IsOpen("SelectYesno") ||
+            Interact.IsOpen("SelectString") || Interact.IsOpen("Talk")) return;
         var window = Interact.Ready("WKSMission");
         if (window == null) { Cosmic.OpenBoard(); return; }
         if (Cosmic.BoardTab == 2) return;
@@ -87,10 +100,13 @@ internal sealed record CriticalAlert(int EventId, int Variant, CriticalDemand De
         m.Is(MissionKind.Critical) && m.Objectives is [{ }, { Text: 144, Type: 10, Marker: { } marker }] ? marker : null;
 
     public static IGameObject? CollectionPoint(MissionMarker site)
-        => Services.Objects.Where(o => o.ObjectKind == ObjectKind.EventObj && o.IsTargetable && o.BaseId is 2014616 or 2014618 &&
+    {
+        if (!Ready) return null;
+        return Services.Objects.Where(o => o.ObjectKind == ObjectKind.EventObj && o.IsTargetable && o.BaseId is 2014616 or 2014618 &&
                 Vector2.Distance(new(o.Position.X, o.Position.Z), new(site.X, site.Z)) <= 40 &&
                 Services.Data.GetExcelSheet<EObj>().GetRowOrDefault(o.BaseId)?.Data.RowId == CollectionScript)
             .OrderBy(o => Vector2.DistanceSquared(new(o.Position.X, o.Position.Z), new(site.X, site.Z))).FirstOrDefault();
+    }
 
     // Both EObjs have exactly this script. Only its text in our own object's exchange is advanced.
     public static unsafe int Dialogue(ulong ownedObject)

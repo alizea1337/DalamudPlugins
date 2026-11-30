@@ -28,28 +28,37 @@ internal static unsafe class ArtifactSearch
     internal static string Text(string sheet, uint row) =>
         Services.Data.GetExcelSheet<RawRow>(name: sheet).GetRowOrDefault(row)?.ReadStringColumn(1).ExtractText() ?? "";
 
-    internal static bool Choose(string label)
+    internal static bool Choose(string label, Func<bool>? beforeClick = null)
     {
         if (Scene.Busy || string.IsNullOrEmpty(label) || Interact.Menu() is not { } menu) return false;
         var choices = menu.Where(e => MenuText.Same(e.Text, label)).ToList();
-        if (choices.Count != 1) return false;
+        if (choices.Count != 1 || beforeClick?.Invoke() == false) return false;
         choices[0].Select(); return true;
     }
 
     internal static bool Dialogue => Interact.IsOpen("Talk") || Interact.IsOpen("SelectString") || Interact.IsOpen("SelectIconString") ||
         Interact.IsOpen("SelectYesno") || Interact.IsOpen("InputNumeric");
     internal static bool AppraisalOpen => Interact.IsOpen("ItemInspectionList") || Interact.IsOpen("ItemInspectionResult");
-    internal static IGameObject? Object(uint id) => Interact.Nearest(ObjectKind.EventObj, o => o == id);
+    internal static bool CanConfirm()
+    {
+        var dialog = (AddonSelectYesno*)Interact.Ready("SelectYesno");
+        return dialog != null && !Scene.Busy && Interact.ButtonReady(dialog->YesButton);
+    }
+    internal static IGameObject? AtMark(Vector3 mark)
+        => Services.Objects.Where(o => o.ObjectKind == ObjectKind.EventObj && o.BaseId == Artifact && o.IsTargetable)
+            .Select(o => (Actor: o, Range: Vector2.Distance(new(o.Position.X, o.Position.Z), new(mark.X, mark.Z))))
+            .Where(x => x.Range < 20f).OrderBy(x => x.Range).Select(x => x.Actor).FirstOrDefault();
     internal static IGameObject? Npc(uint id) => Interact.Nearest(ObjectKind.EventNpc, o => o == id);
 
     internal static Vector3? Mark(Planet planet)
     {
         var map = AgentMap.Instance();
-        if (map == null || Services.ClientState.TerritoryType != planet.Territory() || map->EventMarkers.LongCount > 512) return null;
+        if (map == null || Services.ClientState.TerritoryType != planet.Territory() || map->EventMarkers.LongCount is < 0 or > 512) return null;
         Vector3? mark = null;
         foreach (var m in map->EventMarkers)
         {
-            if (m.IconId != ArtifactIcon || m.TerritoryTypeId != planet.Territory()) continue;
+            if (m.IconId != ArtifactIcon || m.TerritoryTypeId != planet.Territory() &&
+                !(m.TerritoryTypeId == 0 && map->CurrentTerritoryId == planet.Territory() && m.MapId != 0 && m.MapId == map->CurrentMapId)) continue;
             var at = (Vector3)m.Position;
             if (!float.IsFinite(at.X) || !float.IsFinite(at.Y) || !float.IsFinite(at.Z)) continue;
             if (mark.HasValue && Vector3.Distance(mark.Value, at) > 1f) return null;
@@ -118,7 +127,7 @@ internal static unsafe class ArtifactSearch
     internal static bool Confirm(ushort parent, string name, IReadOnlyList<QuestionShape> allowed)
     {
         var dialog = Interact.Ready("SelectYesno");
-        if (dialog == null || !Related(dialog, parent) || Questions.Prompt() is not { } prompt || name.Length == 0 ||
+        if (dialog == null || !CanConfirm() || !Related(dialog, parent) || Questions.Prompt() is not { } prompt || name.Length == 0 ||
             !prompt.Contains(name, StringComparison.CurrentCultureIgnoreCase)) return false;
         return Questions.Answer(allowed) == QuestionAnswer.Answered;
     }

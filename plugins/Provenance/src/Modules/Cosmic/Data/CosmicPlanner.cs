@@ -666,10 +666,17 @@ internal sealed class CosmicPlanner
         closed = new List<SkippedMission>();
         var open = new Dictionary<MissionRank, bool>();
         var list = new List<CosmicMission>();
+        var settings = core.Config.Cosmic;
+        var currency = settings.Goal == CosmicGoal.ShoppingList ? ShoppingCurrency(settings, data, planet) : 0;
         foreach (var m in data.For(planet, classJob))
         {
-            // Basic missions only: a crafter's, or a miner's, botanist's or fisher's own of a kind the loop does.
-            if (!(m.IsCraft || m.IsOwnMission) || m.ClassJob != classJob || m.Kinds != MissionKind.None) continue;
+            if (!(m.IsCraft || m.IsOwnMission) || m.ClassJob != classJob) continue;
+            // Some currencies are earned on special boards. An enabled source can guide the choice of class;
+            // the live board still determines which missions can actually be accepted.
+            if (m.Kinds != MissionKind.None && (currency == 0 || currency == Planets.Cosmocredit ||
+                m.Is(MissionKind.TwoClass) || !settings.Allows(m) ||
+                !(m.Reward.TokenItem == currency || currency == planet.Dronebit() && m.Reward.Dronebits > 0) ||
+                m.Is(MissionKind.Master) && ranksKnown && CosmicResearch.Tool(classJob)?.Held != CosmicTools.FinalStage)) continue;
             if (core.Config.Cosmic.NoExMissions && m.Rank > MissionRank.A)
             {
                 if (!closed.Any(c => c.Mission.Rank == m.Rank)) closed.Add(new SkippedMission(m, ExLeftOut));

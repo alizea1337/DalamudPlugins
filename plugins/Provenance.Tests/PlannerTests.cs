@@ -106,15 +106,15 @@ public class PlannerTests
     }
 
     [Theory]
-    [InlineData(Obtain.FishElsewhere, Place.Diadem, "Only fished in the Diadem, which Provenance doesn't support yet")]
-    [InlineData(Obtain.FishElsewhere, Place.OceanFishing, "Only fished in Ocean Fishing, which Provenance doesn't support yet")]
-    [InlineData(Obtain.CraftElsewhere, Place.CosmicExploration, "Only crafted in Cosmic Exploration, which Provenance doesn't support yet")]
+    [InlineData(Obtain.FishElsewhere, Place.Diadem, "Only fished in the Diadem, available under Expeditions")]
+    [InlineData(Obtain.FishElsewhere, Place.OceanFishing, "Only fished in Ocean Fishing, available under Expeditions")]
+    [InlineData(Obtain.CraftElsewhere, Place.CosmicExploration, "Only crafted in Cosmic Exploration, available under Expeditions")]
     [InlineData(Obtain.GatherElsewhere | Obtain.FishElsewhere, Place.Diadem | Place.Other,
-        "Only gathered or fished in the Diadem, which Provenance doesn't support yet")]
+        "Only gathered or fished in the Diadem, available under Expeditions")]
     [InlineData(Obtain.GatherElsewhere, Place.Other, "Only gathered during quests or in content that's no longer in the game")]
     [InlineData(Obtain.GatherElsewhere, Place.Diadem | Place.CosmicExploration,
-        "Only gathered in the Diadem or Cosmic Exploration, which Provenance doesn't support yet")]
-    [InlineData(Obtain.None, Place.CosmicExploration, "Only from Cosmic Exploration, which Provenance doesn't support yet")]
+        "Only gathered in the Diadem or Cosmic Exploration, available under Expeditions")]
+    [InlineData(Obtain.None, Place.CosmicExploration, "Only from Cosmic Exploration, available under Expeditions")]
     public void Special_content_is_named_in_the_reason(Obtain how, Place where, string reason)
     {
         var catalog = new FakeCatalog();

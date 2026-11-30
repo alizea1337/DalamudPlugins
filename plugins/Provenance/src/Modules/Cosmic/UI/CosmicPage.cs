@@ -52,7 +52,8 @@ internal sealed class CosmicPage : Page
             }
             yield return new FooterAction("See the plan", Ui.Kind.Secondary, FontAwesomeIcon.ListUl, Context.ShowPlan,
                 Tooltip: "Which mission each class would take, what it pays an hour, and how long the goal takes.");
-            yield return new FooterAction("Start", Ui.Kind.Primary, FontAwesomeIcon.Play, () => startProblem = Loop.Start());
+            yield return new FooterAction("Start", Ui.Kind.Primary, FontAwesomeIcon.Play,
+                () => Services.Framework.RunOnFrameworkThread(() => { startProblem = Loop.Start(); }));
         }
     }
 
@@ -60,14 +61,14 @@ internal sealed class CosmicPage : Page
     /// <summary>The Cosmic loop's buttons while it runs: Stop, and Pause / Resume.</summary>
     public static IEnumerable<FooterAction> CosmicRunActions(Run.CosmicRun loop)
     {
-        yield return new FooterAction("Stop", Ui.Kind.Danger, FontAwesomeIcon.Stop, () => loop.Stop(),
+        yield return new FooterAction("Stop", Ui.Kind.Danger, FontAwesomeIcon.Stop, () => Services.Framework.RunOnFrameworkThread(() => loop.Stop()),
             Tooltip: loop.Paused ? "Ends the loop. A mission under way stays as it is." : "Stops once the item being crafted is finished. A mission under way stays as it is.");
         if (loop.Paused)
-            yield return new FooterAction("Resume", Ui.Kind.Primary, FontAwesomeIcon.Play, loop.Resume, Tooltip: "Carries on where it paused.");
+            yield return new FooterAction("Resume", Ui.Kind.Primary, FontAwesomeIcon.Play, () => Services.Framework.RunOnFrameworkThread(loop.Resume), Tooltip: "Carries on where it paused.");
         else if (loop.Pausing)
-            yield return new FooterAction("Keep going", Ui.Kind.Secondary, FontAwesomeIcon.Play, loop.Resume, Tooltip: "Never mind the pause.");
+            yield return new FooterAction("Keep going", Ui.Kind.Secondary, FontAwesomeIcon.Play, () => Services.Framework.RunOnFrameworkThread(loop.Resume), Tooltip: "Never mind the pause.");
         else
-            yield return new FooterAction("Pause", Ui.Kind.Secondary, FontAwesomeIcon.Pause, loop.Pause,
+            yield return new FooterAction("Pause", Ui.Kind.Secondary, FontAwesomeIcon.Pause, () => Services.Framework.RunOnFrameworkThread(loop.Pause),
                 Tooltip: "Pauses after the item being crafted, otherwise right away (a trip, buying, fortunes or gathering stop where they are; fishing reels in). "
                          + "A mission's own time limit keeps running meanwhile.");
     }

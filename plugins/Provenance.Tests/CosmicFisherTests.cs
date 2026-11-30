@@ -119,7 +119,7 @@ public class CosmicFisherTests
     {
         Assert.Null(GatherGoal.FishToolMastery.SkipReason());
         Assert.Null(GatherGoal.ToolMastery.SkipReason());
-        Assert.Equal("Red alert missions are left out: they end in gold or nothing", GatherGoal.Critical.SkipReason());
+        Assert.Equal("Available from the Critical tab during a red alert", GatherGoal.Critical.SkipReason());
         Assert.Null(GatherGoal.Reduction.SkipReason());
         Assert.Equal("Not a gathering mission", GatherGoal.None.SkipReason());
         Assert.Null(GatherGoal.Chains.SkipReason());
@@ -335,7 +335,7 @@ public class CosmicFisherTests
         Assert.Equal("No bait is known for its fish",
             FisherMissions.Plan(Fisher(4, GatherGoal.FishSize, scored: new uint[] { 45695 }, baits: Array.Empty<MissionBait>()), Data).SkipReason);
         Assert.Equal("Its three Tool Mastery stages are missing or inconsistent", FisherMissions.Plan(Fisher(5, GatherGoal.FishToolMastery, area: Hole3), Data).SkipReason);
-        Assert.Equal("Red alert missions are left out: they end in gold or nothing", FisherMissions.Plan(Fisher(6, GatherGoal.Critical, area: Hole3), Data).SkipReason);
+        Assert.Equal("Available from the Critical tab during a red alert", FisherMissions.Plan(Fisher(6, GatherGoal.Critical, area: Hole3), Data).SkipReason);
         Assert.Equal("Not a fisher mission", FisherMissions.Plan(Fisher(7, GatherGoal.FishVariety, second: 9, area: Hole3), Data).SkipReason);
     }
 

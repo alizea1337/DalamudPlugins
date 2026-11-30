@@ -106,10 +106,10 @@ public static class GatherGoals
     /// <summary>Has collectables to gather (the collectable window opens on its gathering points).</summary>
     public static bool HasCollectables(this GatherGoal goal) => goal is GatherGoal.Collectables or GatherGoal.CollectablesAndItems;
 
-    /// <summary>A fisher's own mission kind (113–122 and Tool Mastery's 315–317); red alerts and two-class missions aren't.</summary>
+    /// <summary>A fisher's standard or Tool Mastery objective. Critical and two-class missions use their own workers.</summary>
     public static bool IsFishing(this GatherGoal goal) => goal is >= GatherGoal.FishVariety and <= GatherGoal.FishToolMastery;
 
-    /// <summary>A fisher's own mission kind the loop does now (everything but Tool Mastery).</summary>
+    /// <summary>The fisher's standard and Tool Mastery objectives handled by the fishing worker.</summary>
     public static bool FisherSupported(this GatherGoal goal) => goal.IsFishing();
 
     /// <summary>The time left is scored (10 points a second): a gatherer's time attack, and the fisher's three "as quickly as possible" kinds.</summary>
@@ -130,7 +130,7 @@ public static class GatherGoals
     /// <summary>Why the loop doesn't take a gatherer's or fisher's own mission of this kind, for the Cosmic Exploration page; null when it does.</summary>
     public static string? SkipReason(this GatherGoal goal) => goal switch
     {
-        GatherGoal.Critical => "Red alert missions are left out: they end in gold or nothing",
+        GatherGoal.Critical => "Available from the Critical tab during a red alert",
         GatherGoal.None => "Not a gathering mission",
         _ => null,
     };
