@@ -389,6 +389,27 @@ public sealed class Plugin : IDalamudPlugin
         else Services.Chat.PrintError("[Provenance] " + (Vnav.Failure?.Text ?? $"{Vnav.Name} is already busy with another path."));
     }
 
+    private string? lastNavError;
+    private DateTime lastNavErrorAt;
+
+    /// <summary>
+    /// The map watch in a try of its own: a fault in reading or building the zone's map must never skip what comes
+    /// after it in the tick (the security guard above all), and the same fault is logged once a minute, not every
+    /// second.
+    /// </summary>
+    private void TickNavigation()
+    {
+        try { Context.Navigation.Tick(); }
+        catch (Exception e)
+        {
+            var what = e.GetType().Name + ": " + e.Message;
+            if (what == lastNavError && DateTime.UtcNow - lastNavErrorAt < TimeSpan.FromMinutes(1)) return;
+            lastNavError = what;
+            lastNavErrorAt = DateTime.UtcNow;
+            Services.Log.Error(e, "Own navigation: the map watch failed");
+        }
+    }
+
     private void OnUpdate(Dalamud.Plugin.Services.IFramework framework)
     {
         try
@@ -400,7 +421,7 @@ public sealed class Plugin : IDalamudPlugin
             if (Main.IsOpen && Services.ClientState.IsLoggedIn) Context.PlaceWatch.Refresh();
             Activities.Tick();
             serverBar?.Update();
-            Context.Navigation.Tick();
+            TickNavigation();
             mapBar?.Update();
             guard.Tick();
             Context.Observe();
