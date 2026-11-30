@@ -686,7 +686,7 @@ internal sealed class MapSession
         try
         {
             Apply(CurrentPlan);
-            var map = AirMapBuilder.Build(world, env.Air, seeds, out _, cancel: token);
+            var map = AirMapBuilder.Build(world, env.Air, seeds, out _, cancel: token, aetheryteSeeds: true);
             map.Prepare();
             air = map;
             freshFlight = MapPacking.Pack(map, fingerprint);

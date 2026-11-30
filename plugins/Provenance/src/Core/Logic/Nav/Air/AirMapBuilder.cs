@@ -102,13 +102,15 @@ public static class AirMapBuilder
     /// Builds the map for the places that matter: only the free space that can be reached, flying or diving, from
     /// near one of the points is kept (as <see cref="AirMap.Keep"/> does, but without ever working out the rest:
     /// the sky over a zone's lid and the space outside its walls are most of a zone's free space and of no use).
-    /// Without points, or when none of them has free space near it, everything is kept.
+    /// Without points, or when none of the ordinary points has free space near it, everything is kept.
     /// </summary>
     /// <param name="near">Where the player stands, the zone's aetherytes, the places to be flown to.</param>
     /// <param name="watch">A spot (X and Z) the builder is to explain in <see cref="AirBuildStats.Watched"/>.</param>
     /// <param name="cancel">Checked between placements and between the steps: a build that is no longer wanted ends within a few milliseconds (<see cref="OperationCanceledException"/>).</param>
+    /// <param name="aetheryteSeeds">The points are placed crystals, whose centres may be inside their own collision.</param>
+    /// <exception cref="InvalidOperationException">Aetherytes were supplied but none can reach a flight region.</exception>
     public static AirMap Build(ZoneScene scene, AirSettings? settings, IReadOnlyList<Vector3>? near, out AirBuildStats stats, Vector2? watch = null,
-        System.Threading.CancellationToken cancel = default)
+        System.Threading.CancellationToken cancel = default, bool aetheryteSeeds = false)
     {
         settings ??= new AirSettings();
         if (!(settings.Cell > 0.1f) || settings.Widen < 0 || settings.Margin < 0 || !(settings.HeightStep > 0))
@@ -267,7 +269,9 @@ public static class AirMapBuilder
         var places = new AirPlaces.Places(minX, minZ, width, depth, first, low.ToArray(), high.ToArray(), flags.ToArray());
         low = high = null!;
         flags = null!;
-        if (near is { Count: > 0 }) places = AirPlaces.Keep(places, near, settings, yLow, step);
+        if (near is { Count: > 0 })
+            places = AirPlaces.Keep(places, near, settings, yLow, step,
+                aetheryteSeeds ? point => new AetheryteCollision(scene, point, settings.SnapReach, cancel).CanReach : null);
         stats.Kept = places.Low.Length;
         stats.KeepMs = clock.Elapsed.TotalMilliseconds;
         cancel.ThrowIfCancellationRequested();

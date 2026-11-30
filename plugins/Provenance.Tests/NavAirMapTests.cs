@@ -278,6 +278,53 @@ public class NavAirMapTests
         Assert.Equal(whole.PlaceCount, AirMapBuilder.Build(scene, null, new[] { new Vector3(30, -500, 30) }, out _).PlaceCount);
     }
 
+    [Theory]
+    [InlineData(ColliderOrigin.Terrain)]
+    [InlineData(ColliderOrigin.Part)]
+    public void AnAetheryteInACaveKeepsTheCaveAndItsLakeBelowASingleSidedRoof(ColliderOrigin roofOrigin)
+    {
+        // The upper ground is a single sheet, as on stacked levels in the game. The crystal
+        // reaches almost to it. Sky through the roof is closer than free air beside the crystal.
+        var world = Ground()
+            .Floor(12, 12, 52, 52, 5, DiveWater)
+            .Block(new(11, 0, 11), new(13, 20, 53)).Block(new(51, 0, 11), new(53, 20, 53))
+            .Block(new(11, 0, 11), new(53, 20, 13)).Block(new(11, 0, 51), new(53, 20, 53))
+            .Block(new(30, 0, 30), new(34, 17.9f, 34));
+        var roof = world.Mesh(new Vector3[] { new(12, 17, 12), new(52, 19, 12), new(52, 19, 52), new(12, 17, 52) },
+            new[] { 0, 2, 1, 0, 3, 2 });
+        world.Place(roof, Matrix4x4.Identity, origin: roofOrigin);
+        var map = AirMapBuilder.Build(world.Build(), null, new[] { new Vector3(32, 17.7f, 32) }, out _, aetheryteSeeds: true);
+
+        var cave = map.RegionAt(new(22, 12, 22));
+        var lake = map.RegionAt(new(22, 2, 22));
+        Assert.True(map.Joined(cave, lake, AirMode.Either), $"cave {cave}, lake {lake}");
+        Assert.Equal(-1, map.RegionAt(new(22, 22, 22)));
+    }
+
+    [Fact]
+    public void ACrystalWithNestedOpenEndedShellsCanSeedTheAirBesideIt()
+    {
+        var world = Ground();
+        var corners = UnitShapes.Box.Vertices;
+        var sides = UnitShapes.Box.Indices.Chunk(3)
+            .Where(t => corners[t[0]].Y != corners[t[1]].Y || corners[t[0]].Y != corners[t[2]].Y)
+            .SelectMany(t => t).ToArray();
+        // Several game crystals put two or more enclosing rings in a single collision file.
+        var vertices = new[] { 1f, 2f }.SelectMany(r => corners.Select(c => new Vector3(30 + r * c.X, 15 + 15 * c.Y, 30 + r * c.Z)));
+        var rings = world.Mesh(vertices.ToArray(), sides.Concat(sides.Select(i => i + corners.Length)).ToArray());
+        world.Place(rings, Matrix4x4.Identity);
+        var map = AirMapBuilder.Build(world.Build(), null, new[] { new Vector3(30, 3, 30) }, out _, aetheryteSeeds: true);
+        Assert.True(map.RegionAt(new(15, 6, 30)) >= 0);
+    }
+
+    [Fact]
+    public void AnAetheryteInASealedPocketCannotOpenTheSkyAcrossItsWalls()
+    {
+        var scene = Room(Ground(), new(20, 0, 20), new(40, 12, 40)).Build();
+        Assert.Throws<InvalidOperationException>(() =>
+            AirMapBuilder.Build(scene, null, new[] { new Vector3(30, 6, 30) }, out _, aetheryteSeeds: true));
+    }
+
     [Fact]
     public void AGapNarrowerThanThreeColumnsIsNotFlownThrough()
     {

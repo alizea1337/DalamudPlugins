@@ -166,6 +166,37 @@ public class NavMapsTests
     }
 
     [Fact]
+    public async Task AnAetheryteOnADeckKeepsTheAirAboveIt()
+    {
+        // The crystal stands on the roof of a closed room. From inside the crystal the room is
+        // closer than the clear air beside it, but reaching the room would cross the deck.
+        static LayoutPiece Box(Vector3 centre, Vector3 halfSize) => new(PieceShape.Box, "",
+            Matrix4x4.CreateScale(halfSize) * Matrix4x4.CreateTranslation(centre), 0, 0, ColliderOrigin.Part, 0);
+        var layout = new ZoneLayout
+        {
+            Territory = 500,
+            Flight = true,
+            TerrainFolders = new[] { Folder },
+            Pieces = new[]
+            {
+                Box(new(32, 10, 32), new(20, 0.25f, 20)),
+                Box(new(12, 5, 32), new(1, 5, 20)), Box(new(52, 5, 32), new(1, 5, 20)),
+                Box(new(32, 5, 12), new(20, 5, 1)), Box(new(32, 5, 52), new(20, 5, 1)),
+                Box(new(32, 18, 32), new(2, 7.75f, 2)),
+            },
+            Aetherytes = new[] { new Vector3(32, 10.8f, 32) },
+        };
+        using var maps = new Setup().Maps();
+        maps.Enter(layout, new Vector3(20, 14, 22));
+        Assert.True(maps.WaitSettled(Long));
+
+        var above = await maps.FlyPath(new(20, 14, 22), new(44, 14, 22), AirMode.Fly, Long);
+        var below = await maps.FlyPath(new(20, 5, 22), new(44, 5, 22), AirMode.Fly, Long);
+        Assert.True(above.Value!.Complete, above.Value.Reason.ToString());
+        Assert.Equal(AirReason.StartNotFree, below.Value!.Reason);
+    }
+
+    [Fact]
     public void TheTilesRoundTheCharacterAreBuiltFirst()
     {
         var setup = new Setup();

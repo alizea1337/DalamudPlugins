@@ -56,7 +56,8 @@ internal static class AirPlaces
     /// lid nearest): a space is kept only when at least a twentieth as many points belong to it as to the space
     /// most points belong to.
     /// </summary>
-    internal static Places Keep(Places all, IReadOnlyList<Vector3> near, AirSettings settings, float yLow, float step)
+    internal static Places Keep(Places all, IReadOnlyList<Vector3> near, AirSettings settings, float yLow, float step,
+        Func<Vector3, Predicate<Vector3>>? reachableFrom = null)
     {
         var join = JoinSteps(settings, step);
         const int Kept = 1, Pocket = 2, FirstSpace = 3;
@@ -68,7 +69,7 @@ internal static class AirPlaces
         var mark = new int[all.Low.Length];
         var stack = new Stack<(int Place, int Column)>();
         var flood = new List<int>();
-        var candidates = new List<(float Distance, int Place, int Column)>();
+        var candidates = new List<(float Distance, int Place, int Column, Vector3 Position)>();
         Span<int> beside = stackalloc int[4];
         var any = false;
         foreach (var point in near)
@@ -87,12 +88,14 @@ internal static class AirPlaces
                     {
                         var y = Math.Clamp(point.Y, yLow + all.Low[i] * step, yLow + all.High[i] * step);
                         var distance = flat + (y - point.Y) * (y - point.Y);
-                        if (distance <= settings.SnapReach * settings.SnapReach) candidates.Add((distance, i, column));
+                        if (distance <= settings.SnapReach * settings.SnapReach) candidates.Add((distance, i, column, new(nearX, y, nearZ)));
                     }
                 }
-            candidates.Sort();
-            foreach (var (_, seed, seedColumn) in candidates)
+            candidates.Sort(static (a, b) => a.Distance != b.Distance ? a.Distance.CompareTo(b.Distance) : a.Place.CompareTo(b.Place));
+            var reachable = reachableFrom?.Invoke(point);
+            foreach (var (_, seed, seedColumn, position) in candidates)
             {
+                if (reachable != null && !reachable(position)) continue;
                 if (mark[seed] >= FirstSpace)
                 {
                     votes[mark[seed] - FirstSpace]++;
@@ -135,7 +138,11 @@ internal static class AirPlaces
                 break;
             }
         }
-        if (!any) return all;
+        if (!any)
+        {
+            if (reachableFrom != null) throw new InvalidOperationException("No flight region can be reached from the zone's aetherytes.");
+            return all;
+        }
         var most = 0;
         foreach (var vote in votes) most = Math.Max(most, vote);
         for (var i = 0; i < mark.Length; i++)

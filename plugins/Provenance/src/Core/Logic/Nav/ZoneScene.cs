@@ -254,6 +254,27 @@ public sealed class ZoneScene
         }
     }
 
+    /// <summary>Whether the segment goes through the triangle (from either side), and where.</summary>
+    public static bool Crosses(in Vector3 p, in Vector3 q, in Vector3 a, in Vector3 b, in Vector3 c, out Vector3 at)
+    {
+        at = default;
+        Vector3 e1 = b - a, e2 = c - a, d = q - p;
+        var h = Vector3.Cross(d, e2);
+        var det = Vector3.Dot(e1, h);
+        if (MathF.Abs(det) < 1e-12f) return false; // along the triangle's own plane
+        var inv = 1f / det;
+        var s = p - a;
+        var u = Vector3.Dot(s, h) * inv;
+        if (u < 0 || u > 1) return false;
+        var k = Vector3.Cross(s, e1);
+        var v = Vector3.Dot(d, k) * inv;
+        if (v < 0 || u + v > 1) return false;
+        var t = Vector3.Dot(e2, k) * inv;
+        if (t < 0 || t > 1) return false;
+        at = p + d * t;
+        return true;
+    }
+
     /// <summary>Puts a scene together: by the zone readers, and by tests that need a small world of their own.</summary>
     public sealed class Builder
     {
