@@ -51,6 +51,8 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
     private TripPhase lastPhase;
     private bool disposed;
     private double occupiedSince = double.NaN;
+    /// <summary>Notes already said in the chat, by zone (cleared on a zone change).</summary>
+    private readonly HashSet<(uint, string)> said = new();
     /// <summary>A trip waits this long at most while the character talks to someone.</summary>
     private static readonly TimeSpan OccupiedLimit = TimeSpan.FromMinutes(1);
 
@@ -122,6 +124,7 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
             Mounted: mounted, InAir: inAir, Diving: c[ConditionFlag.Diving]);
         destination = to;
         fly = mayFly;
+        if (Services.ClientState.TerritoryType != territory) said.Clear();
         territory = Services.ClientState.TerritoryType;
         this.announce = announce;
         trip = new Trip(request, Environment.TickCount, OpenAhead);
@@ -196,7 +199,7 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
         var c = Services.Condition;
         if (!Services.ClientState.IsLoggedIn || Services.Objects.LocalPlayer is not { } me) { End("The character isn't there any more.", release: true); return; }
         if (c[ConditionFlag.BetweenAreas] || c[ConditionFlag.BetweenAreas51] || Services.ClientState.TerritoryType != territory)
-        { End("The zone changed.", release: true); return; }
+        { said.Clear(); End("The zone changed.", release: true); return; }
         if (c[ConditionFlag.OccupiedInCutSceneEvent] || c[ConditionFlag.WatchingCutscene] || c[ConditionFlag.WatchingCutscene78])
         { End("A cutscene started.", release: true); return; }
         if (c[ConditionFlag.Unconscious]) { End("The character was knocked out.", release: true); return; }
@@ -271,7 +274,9 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
             maps.Show(points, plan.Legs.Any(l => l.Kind == LegKind.Fly));
             Note($"way: {string.Join(", then ", plan.Legs.Select(l => $"{(l.Kind == LegKind.Fly ? l.Land ? "fly and land" : "fly" : "walk")} {Length(l):0} yalms ({l.Points.Count} corners)"))}"
                  + (plan.MountFirst ? ", mounting first" : "") + (plan.Note.Length > 0 ? $"; {plan.Note}" : ""));
-            if (plan.Note.Length > 0 && announce) Services.Chat.Print("[Provenance] " + plan.Note);
+            // A choice the player should know of (the ground for a failed flight map): said in the chat, once a zone visit
+            // (every time for the test command).
+            if (plan.Note.Length > 0 && (announce || said.Add((territory, plan.Note)))) Services.Chat.Print("[Provenance] " + plan.Note);
         }
         trip.Planned(plan, Now);
     }
