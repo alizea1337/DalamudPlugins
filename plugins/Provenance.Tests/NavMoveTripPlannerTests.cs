@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Provenance.Core.Logic.Nav.Air;
 using Provenance.Core.Logic.Nav.Ground;
+using Provenance.Core.Logic.Nav.Links;
 using Provenance.Core.Logic.Nav.Maps;
 using Provenance.Core.Logic.Nav.Move;
 using Xunit;
@@ -48,7 +49,58 @@ public class NavMoveTripPlannerTests
     private static TripRequest Request(Vector3 to, bool mayFly = false, bool mounted = false, float range = 1f, bool mayMount = true)
         => new(Vector3.Zero, to, range, mayFly, mayMount, mounted, Flying: false, Diving: false);
 
-    private static TripPlan Plan(FakeMaps maps, TripRequest r) => TripPlanner.Plan(maps, r, CancellationToken.None).GetAwaiter().GetResult();
+    private static TripPlan Plan(FakeMaps maps, TripRequest r, params NavLink[] links)
+        => TripPlanner.Plan(maps, r, CancellationToken.None, links).GetAwaiter().GetResult();
+
+    private static NavLink Lift(Vector3 from, Vector3 to, uint id = 131092)
+        => new(id, 128, LinkTableKind.Lift, new LinkHolder(LinkTrigger.Npc, 1003597), from, to, id, 0, 0, 0, Array.Empty<uint>(), false, 0, false, 0, "");
+
+    /// <summary>Two floors, joined on foot only far round: a walk between them takes this long, and none at all when 0.</summary>
+    private static FakeMaps TwoFloors(float round)
+        => new()
+        {
+            WalkAnswer = (a, b) => (a.Y > 50) == (b.Y > 50) ? Ready(Straight(a, b))
+                : round > 0 ? Ready(new GroundPath(PathEnd.Complete, new[] { a, new Vector3(a.X + round / 2, a.Y, a.Z), b }, polygons: 3))
+                : Ready(new GroundPath(PathEnd.Unreachable, new[] { a, a + new Vector3(1, 0, 0) }, polygons: 1)),
+        };
+
+    [Fact]
+    public void ALiftOnTheWayIsWalkedToTakenAndTheRestWalked()
+    {
+        var plan = Plan(TwoFloors(600), Request(new Vector3(20, 90, 0)), Lift(new(5, 0, 0), new(5, 90, 5)));
+
+        Assert.Null(plan.Failure);
+        Assert.Equal(new[] { LegKind.Walk, LegKind.Link, LegKind.Walk }, plan.Legs.Select(l => l.Kind));
+        Assert.Equal(131092u, plan.Legs[1].Link!.Id);
+        Assert.Equal(new Vector3(5, 90, 5), plan.Legs[2].Points[0]);
+        Assert.Equal(new Vector3(20, 90, 0), plan.Legs[2].Points[^1]);
+        // A short walk to the lift isn't ridden.
+        Assert.False(plan.MountFirst);
+    }
+
+    [Fact]
+    public void AGoalNoWalkReachesIsReachedOverALink()
+    {
+        var plan = Plan(TwoFloors(0), Request(new Vector3(20, 90, 0)), Lift(new(5, 0, 0), new(5, 90, 5)));
+        Assert.Null(plan.Failure);
+        Assert.Contains(plan.Legs, l => l.Kind == LegKind.Link);
+    }
+
+    [Fact]
+    public void AQuickWalkIsNotTradedForALinkAndNeedsNoMoreSearches()
+    {
+        var maps = TwoFloors(600);
+        var plan = Plan(maps, Request(new Vector3(20, 0, 0)), Lift(new(5, 0, 0), new(5, 90, 5)));
+        Assert.Equal(LegKind.Walk, Assert.Single(plan.Legs).Kind);
+        Assert.Single(maps.Walks);
+    }
+
+    [Fact]
+    public void AStandingAtTheLiftNeedsNoWalkFirst()
+    {
+        var plan = Plan(TwoFloors(0), Request(new Vector3(20, 90, 0)), Lift(new(0.5f, 0, 0), new(5, 90, 5)));
+        Assert.Equal(new[] { LegKind.Link, LegKind.Walk }, plan.Legs.Select(l => l.Kind));
+    }
 
     [Fact]
     public void AShortTripIsWalked()
@@ -148,7 +200,7 @@ public class NavMoveTripPlannerTests
     }
 
     [Fact]
-    public void AWayThatNeedsAFerryIsNotWalkedYet()
+    public void AWayOverADropOrJumpOfTheMapIsNotWalkedYet()
     {
         var maps = new FakeMaps
         {
@@ -157,7 +209,7 @@ public class NavMoveTripPlannerTests
         };
         var plan = Plan(maps, Request(new Vector3(0, 0, 100)));
         Assert.NotNull(plan.Failure);
-        Assert.Contains("ferry", plan.Failure);
+        Assert.Contains("jump", plan.Failure);
         Assert.False(plan.Retryable);
     }
 

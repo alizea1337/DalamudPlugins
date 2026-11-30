@@ -8,9 +8,12 @@ using System.Threading.Tasks;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.Config;
 using Dalamud.Plugin.Ipc;
+using Dalamud.Game.ClientState.Objects.Enums;
 using FFXIVClientStructs.FFXIV.Client.Game;
+using FFXIVClientStructs.FFXIV.Client.Game.UI;
 using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
+using Provenance.Core.Logic.Nav.Links;
 using Provenance.Core.Logic.Nav.Maps;
 using Provenance.Core.Logic.Nav.Move;
 
@@ -21,7 +24,10 @@ namespace Provenance.Core.Game.Nav;
 /// <see cref="TripDriver"/>'s; this reads the game for it once a frame, works the way out on the thread pool
 /// (<see cref="TripPlanner"/>), presses mount, jump and dismount when the trip asks, hands the heading to the movement
 /// hooks (<see cref="MoveHooks"/>) and resets the idle timers on frames our input really moved the character. With no trip
-/// the hooks are off. Framework thread only. While it runs, other plugins can ask <c>Provenance.Nav.IsRunning</c>.
+/// the hooks are off. The zone's links from the shipped table (lifts, ferries, shards, cosmoliners, a ward's other half)
+/// go to the planner once their conditions are read here (quests done, the shard attuned, the holder there when it is
+/// near), and a link on the way is taken by a <see cref="LinkTaker"/>; one that fails is not used again this session.
+/// Framework thread only. While it runs, other plugins can ask <c>Provenance.Nav.IsRunning</c>.
 /// </summary>
 internal sealed unsafe class OwnNavigator : INavigator, IDisposable
 {
@@ -34,6 +40,10 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
     private static readonly TimeSpan LegacyEvery = TimeSpan.FromSeconds(1);
     /// <summary>Whether vnavmesh moves the character too is asked this often during a trip.</summary>
     private static readonly TimeSpan OtherEvery = TimeSpan.FromSeconds(0.5);
+    /// <summary>A link's holder this near the character must be in the object table, or the link isn't offered (a quest NPC, a Cosmic stage not reached).</summary>
+    private const float HolderSeenWithin = 50f;
+    /// <summary>The holder counts as there this near where the table puts it.</summary>
+    private const float HolderWithin = 6f;
 
     private readonly Configuration config;
     private readonly NavMaps maps;
@@ -53,6 +63,13 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
     private TripPhase lastPhase;
     private string lastOutcome = "none yet";
     private bool disposed;
+    private LinkTable? linkTable;
+    private bool linkTableTried;
+    private uint linksZone = uint.MaxValue;
+    private IReadOnlyList<NavLink> zoneLinks = Array.Empty<NavLink>();
+    /// <summary>Links that failed this session: never offered again until the plugin starts afresh.</summary>
+    private readonly HashSet<uint> badLinks = new();
+    private LinkTaker? taker;
 
     public OwnNavigator(Configuration config, NavMaps maps)
     {
@@ -229,6 +246,8 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
         }
 
         var order = driver.Tick(World());
+        if (order.Take is { } link) TakeLink(link);
+        else taker = null;
         if (driver.Trip is { } trip)
         {
             if (trip.Phase != lastPhase)
@@ -268,6 +287,82 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
             announce = false;
             if (end.Failure is { ByPlayer: true } mine) StoppedByPlayer?.Invoke(mine);
         }
+    }
+
+    /// <summary>A link on the way: taken by its taker, frame by frame, until it says how it went.</summary>
+    private void TakeLink(NavLink link)
+    {
+        if (taker == null || !ReferenceEquals(taker.Link, link))
+        {
+            taker = new LinkTaker(link, Now, Services.Objects.LocalPlayer?.Position ?? link.From);
+            Note($"taking {link}");
+        }
+        var step = taker.Tick(Now);
+        if (step.Done)
+        {
+            taker = null;
+            Note($"took {link.What}");
+            driver.LinkTaken(Now, Services.Objects.LocalPlayer?.Position);
+        }
+        else if (step.Failure != null)
+        {
+            taker = null;
+            badLinks.Add(link.Id);
+            Note($"[!] {step.Failure} ({link}); not used again this session");
+            driver.LinkFailed(step.Failure, Now);
+        }
+    }
+
+    /// <summary>The zone's links usable now (framework thread): not failed this session, quests done, the shard left from attuned, the holder there when it is near.</summary>
+    private IReadOnlyList<NavLink> UsableLinks(uint zone, Vector3 me)
+    {
+        var all = LinksOf(zone);
+        if (all.Count == 0) return all;
+        var ui = UIState.Instance();
+        var holders = new List<(ObjectKind Kind, uint Id, Vector3 At)>();
+        foreach (var o in Services.Objects)
+            if (o.IsTargetable && o.ObjectKind is ObjectKind.EventNpc or ObjectKind.EventObj or ObjectKind.Aetheryte) holders.Add((o.ObjectKind, o.BaseId, o.Position));
+        var usable = new List<NavLink>(all.Count);
+        foreach (var l in all)
+        {
+            if (badLinks.Contains(l.Id)) continue;
+            if (l.Quests.Any(q => !QuestManager.IsQuestComplete(q))) continue;
+            if (l.Kind == LinkTableKind.Shard && (ui == null || !ui->IsAetheryteUnlocked(l.FromStop))) continue;
+            if (Vector3.Distance(me, l.From) <= HolderSeenWithin && !holders.Any(h => Holds(h.Kind, h.Id, l.Holder) && Vector3.Distance(h.At, l.From) <= HolderWithin)) continue;
+            usable.Add(l);
+        }
+        return usable;
+    }
+
+    private static bool Holds(ObjectKind kind, uint id, LinkHolder holder) => holder.Type switch
+    {
+        LinkTrigger.Npc => kind == ObjectKind.EventNpc && id == holder.Id,
+        LinkTrigger.Object => kind == ObjectKind.EventObj && id == holder.Id,
+        // A town's shard is an event object of its own id: any crystal at the spot.
+        _ => kind is ObjectKind.Aetheryte or ObjectKind.EventObj,
+    };
+
+    /// <summary>The zone's links from the shipped table (read once; a table that can't be read gives none, logged).</summary>
+    private IReadOnlyList<NavLink> LinksOf(uint zone)
+    {
+        if (zone == linksZone) return zoneLinks;
+        if (!linkTableTried)
+        {
+            linkTableTried = true;
+            try
+            {
+                using var stream = typeof(OwnNavigator).Assembly.GetManifestResourceStream("Provenance.Resources.links.json")
+                                   ?? throw new System.IO.InvalidDataException("links.json isn't in the plugin");
+                linkTable = LinkTable.Read(stream);
+            }
+            catch (Exception e)
+            {
+                Services.Log.Warning(e, "The zones' links (links.json) couldn't be read; Provenance's navigation takes no lifts, ferries or shards");
+            }
+        }
+        linksZone = zone;
+        zoneLinks = linkTable == null ? Array.Empty<NavLink>() : ZoneLinks.Of(linkTable, zone);
+        return zoneLinks;
     }
 
     /// <summary>The game as the driver needs it, read once.</summary>
@@ -337,8 +432,8 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
     {
         if (plan.Failure == null)
         {
-            maps.Show(plan.Legs.SelectMany(l => l.Points).ToList(), plan.Legs.Any(l => l.Kind == LegKind.Fly));
-            Note($"way: {string.Join(", then ", plan.Legs.Select(l => $"{(l.Kind == LegKind.Fly ? l.Land ? "fly and land" : "fly" : "walk")} {l.Length:0} yalms ({l.Points.Count} corners)"))}"
+            maps.Show(plan.Legs.Where(l => l.Kind != LegKind.Link).SelectMany(l => l.Points).ToList(), plan.Legs.Any(l => l.Kind == LegKind.Fly));
+            Note($"way: {string.Join(", then ", plan.Legs.Select(l => l.Link is { } link ? $"take {link}" : $"{(l.Kind == LegKind.Fly ? l.Land ? "fly and land" : "fly" : "walk")} {l.Length:0} yalms ({l.Points.Count} corners)"))}"
                  + (plan.MountFirst ? ", mounting first" : "") + (plan.Note.Length > 0 ? $"; {plan.Note}" : ""));
             if (plan.Note.Length > 0) Say(plan.Note);
         }
@@ -360,7 +455,9 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
         cancel = new CancellationTokenSource();
         var token = cancel.Token;
         var tripMaps = new NavTripMaps(maps);
-        planning = Task.Run(() => TripPlanner.Plan(tripMaps, request, token), token);
+        // The links' conditions are read here, on the framework thread; the planner only gets plain data.
+        var links = UsableLinks(Services.ClientState.TerritoryType, request.From);
+        planning = Task.Run(() => TripPlanner.Plan(tripMaps, request, token, links), token);
     }
 
     private void CancelPlanning()
@@ -368,6 +465,7 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
         cancel?.Cancel();
         cancel = null;
         planning = null;
+        taker = null;
     }
 
     /// <summary>Whether the map has a straight walk from a to b (a gate it counts as open, when the way is blocked there).</summary>

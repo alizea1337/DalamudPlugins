@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Provenance.Core.Logic.Nav.Air;
 using Provenance.Core.Logic.Nav.Ground;
+using Provenance.Core.Logic.Nav.Links;
 using Provenance.Core.Logic.Nav.Maps;
 
 namespace Provenance.Core.Logic.Nav.Move;
@@ -44,16 +45,23 @@ public sealed record TripRequest(Vector3 From, Vector3 To, float Range, bool May
     public bool InAir => Flying || Diving;
 }
 
-public enum LegKind : byte { Walk, Fly }
+public enum LegKind : byte { Walk, Fly, Link }
 
-/// <summary>One leg of a trip: walked (or ridden) on the ground, or flown; a flown leg that lands ends just over the ground.</summary>
-public sealed record TripLeg(LegKind Kind, IReadOnlyList<Vector3> Points, AirMode Mode = AirMode.Fly, bool Land = false)
+/// <summary>
+/// One leg of a trip: walked (or ridden) on the ground, or flown (a flown leg that lands ends just over the ground), or a
+/// link taken (<see cref="Link"/>: from its holder to its far end, its two points).
+/// </summary>
+public sealed record TripLeg(LegKind Kind, IReadOnlyList<Vector3> Points, AirMode Mode = AirMode.Fly, bool Land = false, NavLink? Link = null)
 {
-    /// <summary>Along its corners, in yalms.</summary>
+    /// <summary>A link taken, from its holder's spot to where it puts the character.</summary>
+    public static TripLeg Taking(NavLink link) => new(LegKind.Link, new[] { link.From, link.To }, Link: link);
+
+    /// <summary>Along its corners, in yalms (a link: none, nothing is moved along).</summary>
     public float Length
     {
         get
         {
+            if (Kind == LegKind.Link) return 0;
             var sum = 0f;
             for (var i = 1; i < Points.Count; i++) sum += Vector3.Distance(Points[i - 1], Points[i]);
             return sum;
@@ -77,7 +85,8 @@ public sealed record TripPlan(IReadOnlyList<TripLeg> Legs, bool MountFirst, stri
 /// straight below, and the rest walked. A goal with no open air near it (in a tunnel, under an overhang) is flown to the
 /// nearest point of the ground joined on foot to it that has open air over it (the tunnel's mouth), from the ground or
 /// from the air alike. A zone whose flight map couldn't be made goes on the ground with a plain word, never quietly.
-/// Runs on the thread pool.
+/// On the ground the zone's links (lifts, ferries, shards, cosmoliners, a ward's other half) are taken where they make
+/// the way quicker or are the only way (<see cref="LinkPlanner"/>). Runs on the thread pool.
 /// </summary>
 /// <remarks>
 /// Stage 4 adds the shipped fix table and the stuck spots learned on this PC here, before the searches: blocked spots
@@ -101,7 +110,11 @@ public static class TripPlanner
     /// <summary>A way ending this near the goal (or within the trip's range) and this little above or below counts as there.</summary>
     internal const float Beside = 1.5f, BesideRise = 3f;
 
-    public static async Task<TripPlan> Plan(ITripMaps maps, TripRequest r, CancellationToken cancel)
+    /// <param name="links">
+    /// The zone's links usable now (lifts, ferries, shards, cosmoliners …; see <see cref="LinkPlanner"/>), taken on the
+    /// ground when they make the way quicker or are the only way. Null or empty: walking and flying only.
+    /// </param>
+    public static async Task<TripPlan> Plan(ITripMaps maps, TripRequest r, CancellationToken cancel, IReadOnlyList<NavLink>? links = null)
     {
         if (r.InAir) return await FromTheAir(maps, r, cancel).ConfigureAwait(false);
 
@@ -111,6 +124,7 @@ public static class TripPlanner
         var length = ground.Corners.Count > 0 ? ground.Length : Vector3.Distance(r.From, r.To);
         var wantsAir = r.MayFly && (r.Mounted || r.MayMount) && (!onFoot || length >= FlyFrom);
         var note = "";
+        string? failure = null;
         if (wantsAir)
         {
             var flight = await maps.FlightReady(cancel).ConfigureAwait(false);
@@ -118,15 +132,68 @@ public static class TripPlanner
             {
                 var (flown, flightWhy) = await Flown(maps, r, r.From, cancel).ConfigureAwait(false);
                 if (flown != null) return await Finish(maps, r, flown, cancel).ConfigureAwait(false);
-                if (!onFoot) return TripPlan.Fail($"No way there: {why}, and {flightWhy}.", passing);
-                note = $"No way through the air was found ({flightWhy}); going on the ground.";
+                if (!onFoot) failure = $"No way there: {why}, and {flightWhy}.";
+                else note = $"No way through the air was found ({flightWhy}); going on the ground.";
             }
             else if (!onFoot)
-                return TripPlan.Fail($"No way there: {why}, and {NoFlight(flight)}.", passing || flight == NavStatus.NotReady);
+            {
+                failure = $"No way there: {why}, and {NoFlight(flight)}.";
+                passing |= flight == NavStatus.NotReady;
+            }
             else note = flight == NavStatus.NoFlightMap ? "This zone's flight map couldn't be made; going on the ground." : "";
         }
+
+        // On the ground: a link may be the only way, or quicker than the walk (a link costs at least its ride's time).
+        if (links is { Count: > 0 } && (!onFoot || length > Cheapest(links)))
+        {
+            var direct = new LinkWalkAnswer(onFoot ? new LinkWalk(ground.Corners, length) : null, passing);
+            var routed = await LinkPlanner.Plan(new MapWalks(maps), r.From, r.To, r.Range, links, cancel, direct).ConfigureAwait(false);
+            if (routed.Route is { Links.Count: > 0 } route) return ViaLinks(r, route, note);
+            passing |= routed.Passing;
+        }
+
+        if (failure != null) return TripPlan.Fail(failure, passing);
         if (!onFoot) return TripPlan.Fail($"No way there: {why}.", passing);
         return new TripPlan(new[] { new TripLeg(LegKind.Walk, ground.Corners) }, r.MayMount && !r.Mounted && length >= RideFrom, note, null);
+    }
+
+    /// <summary>A walk shorter than this before or after a link is left out (a leg ends within 0.8 of its end anyway).</summary>
+    private const float NothingToWalk = 1f;
+
+    /// <summary>The least a link costs: a walk no longer than this is never beaten by one.</summary>
+    private static float Cheapest(IReadOnlyList<NavLink> links)
+    {
+        var least = float.MaxValue;
+        foreach (var l in links) least = MathF.Min(least, l.Cost);
+        return least;
+    }
+
+    /// <summary>A way over links as legs: each walk (left out when there's nothing to walk), each link; ridden when the first walk is far.</summary>
+    private static TripPlan ViaLinks(TripRequest r, LinkRoute route, string note)
+    {
+        var legs = new List<TripLeg>();
+        for (var i = 0; i < route.Walks.Count; i++)
+        {
+            var w = route.Walks[i];
+            if (w.Points.Count >= 2 && w.Length >= NothingToWalk) legs.Add(new TripLeg(LegKind.Walk, w.Points));
+            if (i < route.Links.Count) legs.Add(TripLeg.Taking(route.Links[i]));
+        }
+        var ride = r.MayMount && !r.Mounted && legs[0].Kind == LegKind.Walk && legs[0].Length >= RideFrom;
+        return new TripPlan(legs, ride, note, null);
+    }
+
+    /// <summary>The ground map's walks for the search over links, judged as the trip judges its own.</summary>
+    private sealed class MapWalks(ITripMaps maps) : ILinkWalks
+    {
+        public async Task<LinkWalkAnswer> Walk(Vector3 from, Vector3 to, float range, CancellationToken cancel)
+        {
+            var walk = await maps.Walk(from, to, cancel).ConfigureAwait(false);
+            if (walk.Status != NavStatus.Ready || walk.Value is not { } ground) return new LinkWalkAnswer(null, walk.Status == NavStatus.NotReady);
+            var (onFoot, _, passing) = Judge(ground, to, range);
+            if (!onFoot) return new LinkWalkAnswer(null, passing);
+            var points = ground.Corners.Count >= 2 ? ground.Corners : new[] { from, from };
+            return new LinkWalkAnswer(new LinkWalk(points, ground.Length), false);
+        }
     }
 
     /// <summary>Flying or diving already: fly on, or come down where the character is and walk.</summary>
@@ -231,7 +298,7 @@ public static class TripPlanner
     /// <summary>Whether a ground path gets there, and if not, the plain reason and whether it passes.</summary>
     private static (bool OnFoot, string Why, bool Passing) Judge(GroundPath ground, Vector3 goal, float range)
     {
-        if (ground.Links.Count > 0) return (false, "the way there takes a ferry, a boat or a lift, which Provenance's navigation doesn't use yet", false);
+        if (ground.Links.Count > 0) return (false, "the map's way there takes a drop or a jump off a ledge, which Provenance's movement doesn't do yet", false);
         switch (ground.End)
         {
             case PathEnd.StartOffMesh: return (false, "the map has no ground where you stand (step a few yalms and try again)", false);

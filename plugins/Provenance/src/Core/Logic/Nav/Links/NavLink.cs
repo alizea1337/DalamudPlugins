@@ -1,0 +1,94 @@
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+using Provenance.Core.Logic.Nav.Ground;
+using Provenance.Core.Logic.Nav.Move;
+
+namespace Provenance.Core.Logic.Nav.Links;
+
+/// <summary>
+/// One way across a zone that isn't walked, as the search above the map uses it: interact with <see cref="Holder"/>
+/// at <see cref="From"/> (talk, a menu, a Yes/No or the aethernet's list) and the character stands at <see cref="To"/>.
+/// One way. Made from the shipped table by <see cref="ZoneLinks"/>.
+/// </summary>
+/// <param name="Id">The link's own number: a warp's <c>Warp</c> row, or a number of a network's two stops (top bit set).</param>
+/// <param name="Warp">The <c>Warp</c> row whose name is the menu entry and whose question is the one Yes/No answered; 0 for a network.</param>
+/// <param name="Stop">A network's stop gone to: its <c>Aetheryte</c>, <c>HousingAethernet</c> or <c>WKSAetheryte</c> row; 0 for a warp.</param>
+/// <param name="Place">The <c>PlaceName</c> row the menu or the aethernet's list shows for <see cref="Stop"/>; 0 for a warp.</param>
+/// <param name="Gil">What the game charges: never part of the cost (the owner's rule), said in the chat when taken.</param>
+/// <param name="GoalInside">Into a building: taken only as the last link, when the goal lies inside.</param>
+/// <param name="Grade">Cosmic Exploration: the development grade from which it exists (its holder is there only then).</param>
+/// <param name="NewInstance">A loading screen into another instance of the same zone (a ward's other half).</param>
+/// <param name="FromStop">A network's stop left from (its row); 0 for a warp.</param>
+/// <param name="Name">The English menu text or nothing, for the debug log.</param>
+public sealed record NavLink(uint Id, uint Territory, LinkTableKind Kind, LinkHolder Holder, Vector3 From, Vector3 To, uint Warp, uint Stop, uint Place,
+    int Gil, IReadOnlyList<uint> Quests, bool GoalInside, int Grade, bool NewInstance, uint FromStop, string Name)
+{
+    /// <summary>
+    /// What taking it costs the search, in yalms: the time from the first word with the holder to standing at the other
+    /// end (<see cref="NavFilter.InteractionSeconds"/>) at running speed. A teleport's distance and the gil don't count.
+    /// </summary>
+    public float Cost => NavFilter.InteractionSeconds(LinkTable.GroundKind(Kind)) * NavFilter.RunSpeed;
+
+    /// <summary>A plain word for the kind, for the player ("the lift", "the ferry").</summary>
+    public string What => Kind switch
+    {
+        LinkTableKind.Lift => "the lift",
+        LinkTableKind.Ferry => "the ferry",
+        LinkTableKind.Interior => "the door",
+        LinkTableKind.Teleporter => "the transporter",
+        LinkTableKind.Elevator => "the elevator",
+        LinkTableKind.Shard => "the aethernet",
+        LinkTableKind.HousingShard => "the district's aethernet",
+        LinkTableKind.Cosmoliner => "the cosmoliner",
+        _ => "the link",
+    };
+
+    public override string ToString()
+        => $"{What} {(Warp != 0 ? $"(warp {Warp})" : $"({FromStop} to {Stop})")} from {NavText.Where(From)} to {NavText.Where(To)}";
+}
+
+/// <summary>A zone's links, from the shipped table.</summary>
+public static class ZoneLinks
+{
+    /// <summary>
+    /// Every link of <paramref name="territory"/>: each warp as it is, and from each stop of a network (an aethernet,
+    /// the cosmoliners) to every other one; never from a stop that is only arrived at (a field gate).
+    /// </summary>
+    public static IReadOnlyList<NavLink> Of(LinkTable table, uint territory)
+    {
+        var links = new List<NavLink>();
+        foreach (var w in table.Warps)
+        {
+            if (w.Territory != territory) continue;
+            links.Add(new NavLink(w.Warp, w.Territory, w.Kind, w.Holder, w.From, w.To, w.Warp, 0, 0, w.Gil, w.Quests, w.GoalInside, w.Grade, false, 0, w.Menu));
+        }
+        foreach (var n in table.Networks)
+        {
+            if (n.Territory != territory) continue;
+            foreach (var from in n.Stops)
+            {
+                if (from.ArrivalOnly) continue;
+                foreach (var to in n.Stops)
+                {
+                    if (ReferenceEquals(from, to) || to.Row == from.Row) continue;
+                    links.Add(new NavLink(NetworkId(n.Territory, n.Kind, from.Row, to.Row), n.Territory, n.Kind, from.Trigger, from.At, to.Arrival, 0, to.Row, to.Place,
+                        0, Array.Empty<uint>(), false, Math.Max(from.Grade, to.Grade), from.Half != to.Half, from.Row, ""));
+                }
+            }
+        }
+        return links;
+    }
+
+    /// <summary>A network link's number: the same on every PC, its top bit set so it never meets a warp's row.</summary>
+    private static uint NetworkId(uint territory, LinkTableKind kind, uint from, uint to)
+    {
+        var hash = Fnv.Start();
+        hash.Add((int)territory);
+        hash.Add((int)kind);
+        hash.Add((int)from);
+        hash.Add((int)to);
+        var v = hash.Value;
+        return 0x8000_0000u | (uint)((v ^ (v >> 32)) & 0x7FFF_FFFF);
+    }
+}

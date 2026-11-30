@@ -1,6 +1,8 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using Provenance.Core.Logic.Nav.Links;
 using Provenance.Core.Logic.Nav.Move;
 using Xunit;
 
@@ -25,9 +27,9 @@ public class NavMoveDriverTests
         public readonly List<DriverOrder> Orders = new();
 
         public NavWorld See(bool talking = false, bool casting = false, InputSeen input = InputSeen.None, bool cutscene = false, uint zone = Zone,
-            bool otherNavigator = false, NavFailure? refusal = null)
+            bool otherNavigator = false, NavFailure? refusal = null, bool loading = false)
             => new(new TripSense(T, At, Facing, false, false, false, false), zone, Talking: talking, Casting: casting, Input: input,
-                Cutscene: cutscene, OtherNavigator: otherNavigator, Refusal: refusal, InjectedLastFrame: Injected);
+                Cutscene: cutscene, OtherNavigator: otherNavigator, Refusal: refusal, InjectedLastFrame: Injected, Loading: loading);
 
         public DriverOrder Step(TripDriver d, NavWorld? seen = null, bool moves = true)
         {
@@ -338,5 +340,60 @@ public class NavMoveDriverTests
         w.At = new Vector3(35, -8, 100);
         Assert.Equal(GoResult.Started, d.Go(Request(w.At, goal, 1f), Zone, w.T).Result);
         Assert.Null(d.Short);
+    }
+
+    private static readonly NavLink Shard = new(0x8000_0001u, Zone, LinkTableKind.HousingShard, new LinkHolder(LinkTrigger.Object, 2000001), new Vector3(0, 0, 5),
+        new Vector3(600, 0, 600), 0, 2, 102, 0, Array.Empty<uint>(), false, 0, NewInstance: true, 1, "");
+
+    /// <summary>A trip that walks to a ward's shard and stands at it, asked to take it.</summary>
+    private static TripDriver AtTheShard(World w)
+    {
+        var d = new TripDriver(seed: 1);
+        d.Go(Request(w.At, new Vector3(600, 0, 610)), Zone, w.T);
+        d.Planned(new TripPlan(new[]
+        {
+            new TripLeg(LegKind.Walk, new[] { w.At, Shard.From }),
+            TripLeg.Taking(Shard),
+            new TripLeg(LegKind.Walk, new[] { Shard.To, new Vector3(600, 0, 610) }),
+        }, false, "", null), w.T);
+        for (var i = 0; i < 300 && d.Trip!.Phase != TripPhase.Link; i++) w.Step(d);
+        Assert.Equal(TripPhase.Link, d.Trip!.Phase);
+        return d;
+    }
+
+    [Fact]
+    public void ALinkIsHandedToTheGameSideWithNothingPutIn()
+    {
+        var w = new World();
+        var d = AtTheShard(w);
+        var o = w.Step(d);
+        Assert.Same(Shard, o.Take);
+        Assert.False(o.Move);
+    }
+
+    [Fact]
+    public void TheTalkAndTheLoadingScreenOfALinkDontStopTheTrip()
+    {
+        var w = new World();
+        var d = AtTheShard(w);
+        for (var i = 0; i < 30; i++) w.Step(d, w.See(talking: true));
+        for (var i = 0; i < 90; i++) w.Step(d, w.See(loading: true));
+        for (var i = 0; i < 30; i++) w.Step(d, w.See(cutscene: true));
+        Assert.True(d.Busy);
+        w.At = Shard.To;
+        d.LinkTaken(w.T);
+        for (var i = 0; i < 400 && d.Busy; i++) w.Step(d);
+        Assert.True(d.TakeEnd()!.Arrived);
+    }
+
+    [Fact]
+    public void ALoadingScreenOutsideALinkStillEndsTheTrip()
+    {
+        var w = new World();
+        var d = Walking(w, new Vector3(0, 0, 30));
+        w.Step(d);
+        w.Step(d, w.See(loading: true));
+        Assert.False(d.Busy);
+        Assert.True(d.Failure!.Retryable);
     }
 }

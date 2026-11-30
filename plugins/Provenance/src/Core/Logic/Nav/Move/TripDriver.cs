@@ -1,5 +1,6 @@
 using System;
 using System.Numerics;
+using Provenance.Core.Logic.Nav.Links;
 
 namespace Provenance.Core.Logic.Nav.Move;
 
@@ -55,7 +56,8 @@ public readonly record struct NavWorld(
 /// <param name="Move">Put the heading (and pitch) in this frame.</param>
 /// <param name="Plan">Work this out on the thread pool and hand it to <see cref="TripDriver.Planned"/>.</param>
 /// <param name="ResetIdle">The character moved on our input last frame: its idle timers start over.</param>
-public readonly record struct DriverOrder(bool Hooks, bool Move, float Heading, float Pitch, TripPress Press, TripRequest? Plan, bool ResetIdle)
+/// <param name="Take">Take this link now and say how it went (<see cref="TripDriver.LinkTaken"/>, <see cref="TripDriver.LinkFailed"/>).</param>
+public readonly record struct DriverOrder(bool Hooks, bool Move, float Heading, float Pitch, TripPress Press, TripRequest? Plan, bool ResetIdle, NavLink? Take = null)
 {
     public static DriverOrder Off => default;
 }
@@ -82,8 +84,9 @@ public enum GoResult : byte
 /// each frame whether the movement hooks are on and what they put in. The hooks are on only while a trip is under way
 /// and has started moving; with no trip nothing is put in. A trip ends with a kept reason (<see cref="Failure"/>, until
 /// the next trip starts) on the player's own input, another plugin steering, a switch-off, a hook error, a zone change,
-/// a cutscene, a knock-out or a refusal; talking to someone or a cast holds it (a minute at most for talking). The idle
-/// timers start over only on frames the character really moved on our input.
+/// a cutscene, a knock-out or a refusal; talking to someone or a cast holds it (a minute at most for talking). While a
+/// link is taken, its talk, its loading screen and its scene are part of it and stop nothing (the link is bounded on its
+/// own). The idle timers start over only on frames the character really moved on our input.
 /// </summary>
 public sealed class TripDriver
 {
@@ -167,6 +170,12 @@ public sealed class TripDriver
     /// <summary>The way worked out for the trip (the first, after a step aside, or for a new goal).</summary>
     public void Planned(TripPlan plan, double now) => trip?.Planned(plan, now);
 
+    /// <summary>The link handed over (<see cref="DriverOrder.Take"/>) was taken, the character now at <paramref name="at"/>: see <see cref="Trip.LinkTaken"/>.</summary>
+    public void LinkTaken(double now, Vector3? at = null) => trip?.LinkTaken(now, at);
+
+    /// <summary>The link handed over couldn't be taken (marked bad for the session by the caller): see <see cref="Trip.LinkFailed"/>.</summary>
+    public void LinkFailed(string why, double now) => trip?.LinkFailed(why, now);
+
     /// <summary>Stops the trip going on. The last failure is kept (a stop is no failure of its own).</summary>
     public void Stop(NavFailure? why = null, double now = 0)
     {
@@ -193,9 +202,13 @@ public sealed class TripDriver
             return DriverOrder.Off;
         }
 
+        // A link's own loading screen and scene are part of taking it (the zone stays the same).
+        var linking = t.Phase == TripPhase.Link;
         var stop = !w.SwitchOn ? new NavFailure("Provenance's own navigation was switched off.")
             : w.HookFault ? new NavFailure("Provenance's movement stopped after an error in the game's input (the log has it).")
             : !w.Present ? new NavFailure("The character isn't there any more.", Retryable: true)
+            : linking ? (w.Territory != territory && !w.Loading ? new NavFailure("The zone changed.", Retryable: true) : null)
+              ?? (w.Input == InputSeen.Player ? new NavFailure("You moved the character yourself, so the trip stopped.", ByPlayer: true) : null)
             : w.Loading || w.Territory != territory ? new NavFailure("The zone changed.", Retryable: true)
             : w.Cutscene ? new NavFailure("A cutscene started.", Retryable: true)
             : w.KnockedOut ? new NavFailure("The character was knocked out.")
@@ -209,8 +222,8 @@ public sealed class TripDriver
             return DriverOrder.Off;
         }
 
-        // Talking to someone or casting: the trip waits, its clocks with it.
-        if (w.Talking || w.Casting)
+        // Talking to someone or casting: the trip waits, its clocks with it (a link's talk is the link's own).
+        if ((w.Talking || w.Casting) && !linking)
         {
             if (w.Talking)
             {
@@ -234,7 +247,7 @@ public sealed class TripDriver
         }
         var plan = order.Replan ? t.Request with { From = s.Position, Mounted = s.Mounted, Flying = s.Flying, Diving = s.Diving } : null;
         hooks |= order.Move;
-        return new DriverOrder(hooks, hooks && order.Move, order.Heading, order.Pitch, order.Press, plan, w.InjectedLastFrame && moved);
+        return new DriverOrder(hooks, hooks && order.Move, order.Heading, order.Pitch, order.Press, plan, w.InjectedLastFrame && moved, order.Take);
     }
 
     /// <summary>The trip is over by itself (arrived, or failed on its own): said once, the hooks off.</summary>

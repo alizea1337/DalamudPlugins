@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using Provenance.Core.Logic.Nav.Air;
+using Provenance.Core.Logic.Nav.Links;
 using Provenance.Core.Logic.Nav.Move;
 using Xunit;
 
@@ -425,5 +426,106 @@ public class NavMoveTripTests
             Assert.Equal(TripPhase.Done, trip.Phase);
             Assert.True(Vector3.Distance(sim.At, goal) <= 2.5f, $"seed {seed}: stopped at {sim.At}");
         }
+    }
+
+    // ---- Links ----
+
+    private static readonly NavLink Lift = new(131092, 128, LinkTableKind.Lift, new LinkHolder(LinkTrigger.Npc, 1003597), new Vector3(0, 0, 10), new Vector3(0, 90, 10),
+        131092, 0, 0, 0, Array.Empty<uint>(), false, 0, false, 0, "");
+
+    /// <summary>Walk to the lift, ride it, walk on at the top.</summary>
+    private static TripPlan ByLift(bool mountFirst = false)
+        => new(new[]
+        {
+            new TripLeg(LegKind.Walk, new[] { Vector3.Zero, new Vector3(0, 0, 10) }),
+            TripLeg.Taking(Lift),
+            new TripLeg(LegKind.Walk, new[] { new Vector3(0, 90, 10), new Vector3(0, 90, 30) }),
+        }, mountFirst, "", null);
+
+    [Fact]
+    public void AtALinkTheTripStandsStillAndAsksForItToBeTakenThenWalksOnFromItsFarEnd()
+    {
+        var sim = new Sim();
+        var trip = Started(sim, Request(new Vector3(0, 90, 30)), ByLift());
+        sim.Run(trip, 20, t => t.Phase == TripPhase.Link);
+        Assert.Equal(TripPhase.Link, trip.Phase);
+        var o = sim.Step(trip);
+        Assert.False(o.Move);
+        Assert.Same(Lift, o.Take);
+        // Taking it takes a while (a talk, a ride): the trip waits, its clocks with it.
+        sim.Run(trip, 30, t => t.Over);
+        Assert.Equal(TripPhase.Link, trip.Phase);
+
+        sim.At = new Vector3(0, 90, 10);
+        trip.LinkTaken(sim.T);
+        Assert.Equal(TripPhase.Walk, trip.Phase);
+        sim.Run(trip, 20);
+        Assert.Equal(TripPhase.Done, trip.Phase);
+        Assert.True(Vector3.Distance(sim.At, new Vector3(0, 90, 30)) <= 1f, $"stopped at {sim.At}");
+    }
+
+    [Fact]
+    public void ALinkIsTakenOnFootTheMountSentAwayFirst()
+    {
+        var sim = new Sim();
+        var trip = Started(sim, Request(new Vector3(0, 90, 30)), ByLift(mountFirst: true));
+        sim.Run(trip, 20, t => t.Phase == TripPhase.Link);
+        Assert.True(sim.Mounted);
+        var o = sim.Step(trip);
+        Assert.Equal(TripPress.Dismount, o.Press);
+        Assert.Null(o.Take);
+        sim.Mounted = false;
+        sim.Step(trip);
+        Assert.Same(Lift, sim.Step(trip).Take);
+    }
+
+    [Fact]
+    public void ALinkThatFailsAsksOnceForAWayWithoutItThenTheReasonEndsTheTrip()
+    {
+        var sim = new Sim();
+        var trip = Started(sim, Request(new Vector3(0, 90, 30)), ByLift());
+        sim.Run(trip, 20, t => t.Phase == TripPhase.Link);
+        trip.LinkFailed("The lift's attendant isn't there.", sim.T);
+        Assert.Equal(TripPhase.Replanning, trip.Phase);
+        Assert.Contains(sim.Orders.Concat(new[] { sim.Step(trip) }), o => o.Replan);
+
+        trip.Planned(ByLift(), sim.T);
+        sim.Run(trip, 20, t => t.Phase == TripPhase.Link);
+        trip.LinkFailed("The lift's attendant isn't there.", sim.T);
+        Assert.Equal(TripPhase.Failed, trip.Phase);
+        Assert.Equal("The lift's attendant isn't there.", trip.Failure);
+    }
+
+    [Fact]
+    public void TakingALinkIsBounded()
+    {
+        var sim = new Sim();
+        var trip = Started(sim, Request(new Vector3(0, 90, 30)), ByLift());
+        sim.Run(trip, 20, t => t.Phase == TripPhase.Link);
+        sim.Run(trip, Trip.LinkLimit.TotalSeconds + 5);
+        Assert.Equal(TripPhase.Failed, trip.Phase);
+        Assert.Contains("lift", trip.Failure);
+    }
+
+    [Fact]
+    public void ALinksFarEndCountsForNothingInTheTimeLimit()
+    {
+        var far = Lift with { To = new Vector3(0, 0, 5000) };
+        var trip = new Trip(Request(new Vector3(0, 0, 5010)), seed: 3, openAhead: null);
+        trip.Planned(new TripPlan(new[] { TripLeg.Taking(far), new TripLeg(LegKind.Walk, new[] { far.To, new Vector3(0, 0, 5010) }) }, false, "", null), 0);
+        // Its own time is bounded on its own (LinkLimit) and held out of the trip's.
+        Assert.InRange(trip.TimeLimit, 30, 100);
+    }
+
+    [Fact]
+    public void PutDownAwayFromWhereTheWayGoesOnTheRestIsWorkedOutAgain()
+    {
+        var sim = new Sim();
+        var trip = Started(sim, Request(new Vector3(0, 90, 30)), ByLift());
+        sim.Run(trip, 20, t => t.Phase == TripPhase.Link);
+        sim.At = new Vector3(25, 90, 10);
+        trip.LinkTaken(sim.T, sim.At);
+        Assert.Equal(TripPhase.Replanning, trip.Phase);
+        Assert.True(sim.Step(trip).Replan);
     }
 }

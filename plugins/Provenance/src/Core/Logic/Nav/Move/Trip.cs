@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using Provenance.Core.Logic.Nav.Links;
 
 namespace Provenance.Core.Logic.Nav.Move;
 
@@ -17,6 +18,8 @@ public enum TripPhase : byte
     Land,
     /// <summary>Walking or riding along a leg on the ground.</summary>
     Walk,
+    /// <summary>At a link's holder: the game side takes the link (talk, menu, Yes/No, the ride), the trip waits for its word.</summary>
+    Link,
     /// <summary>Stuck: a short step to the side before a new path.</summary>
     StepAside,
     /// <summary>Waiting for the new path after the step aside.</summary>
@@ -35,7 +38,11 @@ public readonly record struct TripSense(double Time, Vector3 Position, float Fac
 
 /// <summary>What the trip wants this frame: move along a heading (and pitch, in the air or under water), and maybe an action.</summary>
 /// <param name="Replan">Work the way out again from where the character is, and hand it to <see cref="Trip.Planned"/>.</param>
-public readonly record struct TripOrder(bool Move, float Heading, float Pitch, TripPress Press, bool Replan)
+/// <param name="Take">
+/// Take this link now (the game side does it, and says how it went: <see cref="Trip.LinkTaken"/> or
+/// <see cref="Trip.LinkFailed"/>); null on every other frame.
+/// </param>
+public readonly record struct TripOrder(bool Move, float Heading, float Pitch, TripPress Press, bool Replan, NavLink? Take = null)
 {
     public static TripOrder Still(TripPress press = TripPress.None) => new(false, 0, 0, press, false);
 }
@@ -43,7 +50,9 @@ public readonly record struct TripOrder(bool Move, float Heading, float Pitch, T
 /// <summary>
 /// One trip, as a bounded sequence: mount (when the plan says so), take off, cruise, land, walk, leg by leg. Every step
 /// has a time limit and is tried once more before the trip fails with a plain reason, except mounting for a leg on the
-/// ground, which goes on on foot instead. Steering is smooth (<see cref="Steering"/>), with a short pause at a sharp
+/// ground, which goes on on foot instead. At a link (a lift, a shard …) the trip gets off the mount and hands the link to
+/// the game side, waiting for its word (bounded on its own); a link that fails is left out of one new way, and a second
+/// failure ends the trip with its reason. Steering is smooth (<see cref="Steering"/>), with a short pause at a sharp
 /// corner on foot and an arrival spot that varies a little within the trip's range. The stuck guard
 /// (<see cref="StuckGuard"/>) judges the walking and flying: stuck once, a step aside and a new path; again, a reason.
 /// The whole trip has a time limit from its length. It is done within its range of the goal itself, or at the way's end
@@ -53,6 +62,11 @@ public sealed class Trip
 {
     /// <summary>Working out the way (each part of it bounded on its own) ends after this at the latest.</summary>
     public static readonly TimeSpan PlanLimit = TimeSpan.FromSeconds(38);
+    /// <summary>
+    /// Taking one link (the game side's steps are bounded on their own, tried twice) ends after this at the latest. Its
+    /// time is held out of the trip's own time limit, as a talk's is.
+    /// </summary>
+    public static readonly TimeSpan LinkLimit = TimeSpan.FromSeconds(150);
     /// <summary>Each try of mounting, taking off and landing gets this long; there are two tries.</summary>
     private const double MountTry = 5, TakeOffTry = 3, LandTry = 4;
     private const int Tries = 2;
@@ -64,6 +78,8 @@ public sealed class Trip
     private const double PauseShortest = 0.15, PauseLongest = 0.4;
     /// <summary>A leg that isn't the last ends within this; a flight that lands, within <see cref="LandArrive"/>.</summary>
     private const float LegArrive = 0.8f, LandArrive = 2f;
+    /// <summary>Put down by a link further than this from where the next leg starts: the rest is worked out again.</summary>
+    private const float LandedOff = 5f;
     /// <summary>
     /// The last leg ends within the trip's range of the goal (on the way's last stretch), or this near the way's end: where
     /// the goal itself is out of reach (behind a counter), that end is as close as the map gets and is walked to.
@@ -102,6 +118,8 @@ public sealed class Trip
     private bool retargeting;
     /// <summary>The time of the last frame seen (ticked or waited).</summary>
     private double lastSeen = double.NaN;
+    /// <summary>A link failed and a way without it was asked for: a second failure ends the trip.</summary>
+    private bool linkReplanned;
 
     /// <param name="seed">For the small variations (the wander, pauses, where it stops).</param>
     /// <param name="openAhead">Whether the map says one walks straight from a to b (for naming a closed gate); null: never said.</param>
@@ -181,7 +199,7 @@ public sealed class Trip
             TimeLimit = limit;
             deadline = now + TimeLimit;
         }
-        ShortBy = WayEnd is { } end && legs[^1] is not { Kind: LegKind.Fly, Land: true }
+        ShortBy = WayEnd is { } end && legs[^1] is not { Kind: LegKind.Fly, Land: true } and not { Kind: LegKind.Link }
                   && !(legs[^1].Kind == LegKind.Fly ? Vector3.Distance(end, request.To) <= MathF.Max(request.Range, TripPlanner.Beside) : TripPlanner.GetsThere(end, request.To, request.Range))
             ? Vector3.Distance(end, request.To) : 0f;
         groundGuard.Recovered(now);
@@ -236,10 +254,45 @@ public sealed class Trip
         if (!Over) Fail(reason);
     }
 
+    /// <summary>
+    /// The link of the leg under way was taken: the trip walks on from its far end, or works the rest out again when the
+    /// character was put down away from where the way goes on (<paramref name="at"/>).
+    /// </summary>
+    public void LinkTaken(double now, Vector3? at = null)
+    {
+        if (Phase != TripPhase.Link) return;
+        NextLeg(now);
+        if (at is { } here && Phase == TripPhase.Walk && Vector3.Distance(here, legs[leg].Points[0]) > LandedOff)
+        {
+            Enter(TripPhase.Replanning, now);
+            replanAsked = false;
+        }
+    }
+
+    /// <summary>
+    /// The link of the leg under way couldn't be taken (the game side has marked it bad for the session): the first time,
+    /// a way without it is asked for from where the character stands; the second time, the trip ends with the reason.
+    /// </summary>
+    public void LinkFailed(string why, double now)
+    {
+        if (Phase != TripPhase.Link) return;
+        if (linkReplanned)
+        {
+            Fail(why);
+            return;
+        }
+        linkReplanned = true;
+        Note = why;
+        Enter(TripPhase.Replanning, now);
+        replanAsked = false;
+    }
+
     /// <summary>One frame.</summary>
     public TripOrder Tick(TripSense s)
     {
         if (Over) return TripOrder.Still();
+        // A link's time (a talk, a ride, a loading screen) is bounded on its own, not by the trip's time limit.
+        if (Phase == TripPhase.Link && !double.IsNaN(lastSeen) && s.Time > lastSeen) deadline += s.Time - lastSeen;
         lastSeen = s.Time;
         var before = hasPrevious ? previous : s.Position;
         previous = s.Position;
@@ -262,9 +315,33 @@ public sealed class Trip
             TripPhase.Land => Landing(s),
             TripPhase.Cruise or TripPhase.Walk => Following(s, before),
             TripPhase.StepAside => SteppingAside(s),
+            TripPhase.Link => Linking(s),
             TripPhase.Replanning => Replanning(s),
             _ => TripOrder.Still(),
         };
+    }
+
+    /// <summary>At a link: off the mount first (bounded), then the game side is asked to take it, every frame until it says how it went.</summary>
+    private TripOrder Linking(TripSense s)
+    {
+        Hold(s.Time);
+        var link = legs[leg].Link!;
+        if (s.Time - phaseSince > LinkLimit.TotalSeconds)
+        {
+            Fail($"Taking {link.What} at {NavText.Where(link.From)} took too long.");
+            return TripOrder.Still();
+        }
+        if (s.Mounted)
+        {
+            var press = Try(s, MountTry, TripPress.Dismount);
+            if (press == null)
+            {
+                Fail($"Couldn't get off the mount to take {link.What}.");
+                return TripOrder.Still();
+            }
+            return TripOrder.Still(press.Value);
+        }
+        return new TripOrder(false, 0, 0, TripPress.None, false, link);
     }
 
     private TripOrder Mounting(TripSense s)
@@ -429,6 +506,7 @@ public sealed class Trip
     {
         var current = legs[leg];
         if (current.Kind == LegKind.Fly) Enter(TripPhase.TakeOff, now);
+        else if (current.Kind == LegKind.Link) Enter(TripPhase.Link, now);
         else BeginFollow(null, TripPhase.Walk, now);
     }
 
