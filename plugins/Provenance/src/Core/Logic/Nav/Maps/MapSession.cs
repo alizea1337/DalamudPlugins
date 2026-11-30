@@ -56,6 +56,9 @@ public sealed class MapEnvironment
     /// only takes back now and then, so without a limit the heap of a big zone's build climbs past 1.5 GB. 0: no limit.
     /// </summary>
     public long MemoryBudget { get; init; } = 512L << 20;
+
+    /// <summary>At least this long between two collections asked for by the budget, however many tiles go by.</summary>
+    public TimeSpan MemoryGap { get; init; } = TimeSpan.FromSeconds(10);
 }
 
 /// <summary>
@@ -91,10 +94,10 @@ internal sealed class MapSession
     private readonly ConcurrentDictionary<TileCoord, SavedTile?> fresh = new();
     private readonly ManualResetEventSlim settled = new(false);
     private readonly ManualResetEventSlim building = new(true);
-    /// <summary>The managed heap when the visit began, for <see cref="MapEnvironment.MemoryBudget"/>.</summary>
-    private readonly long heapAtStart = GC.GetTotalMemory(false);
-    private int collecting;
-    private int budgetStops;
+    private readonly MemoryGuard guard;
+    private readonly MapSession? inherit;
+    /// <summary>The fingerprint of the scene for the air, once the zone is read (a later visit compares with it).</summary>
+    private ulong flightPrint;
 
     private ZoneScene? scene;
     private HashSet<TileCoord>? zoneTiles;
@@ -116,16 +119,34 @@ internal sealed class MapSession
 
     /// <param name="previous">The zone's visit before this one, still stopping: its save is waited for before the saved map is read.</param>
     /// <param name="onSettled">Called (on the coordinating thread) once the visit has ended and saved.</param>
-    public MapSession(ZoneLayout layout, MapEnvironment env, Vector3 at, MapSession? previous = null, Action<MapSession>? onSettled = null)
+    /// <param name="inherit">
+    /// The same zone's visit this one carries on from (colliders were switched within the zone): its ground map and
+    /// flight map go on answering while this visit reads the zone again, and only the tiles whose fingerprint changed
+    /// are built again. It is also the previous visit whose save is waited for.
+    /// </param>
+    public MapSession(ZoneLayout layout, MapEnvironment env, Vector3 at, MapSession? previous = null, Action<MapSession>? onSettled = null,
+        MapSession? inherit = null)
     {
         Layout = layout;
         this.env = env;
-        this.previous = previous;
+        this.previous = inherit ?? previous;
         this.onSettled = onSettled;
+        this.inherit = inherit;
         plan = env.Plan;
+        guard = Guard(env);
         focus = env.Ground.TileOf(at);
-        Ground = new GroundMap(env.Ground);
+        Ground = inherit?.Ground ?? new GroundMap(env.Ground);
         flight = layout.Flight ? FlightState.Waiting : FlightState.NotHere;
+        if (inherit != null)
+        {
+            // Answers go on from the inherited maps until this visit knows what changed.
+            zoneTiles = inherit.zoneTiles;
+            air = inherit.air;
+            if (layout.Flight && air != null) flight = FlightState.Ready;
+            total = inherit.total;
+            done = inherit.done;
+            if (inherit.phase is MapPhase.Ready or MapPhase.Building) phase = inherit.phase;
+        }
         coordinator = new Thread(Run) { IsBackground = true, Name = $"Provenance map {layout.Territory}", Priority = plan.Priority };
     }
 
@@ -274,27 +295,58 @@ internal sealed class MapSession
                 phase = MapPhase.NotMapped;
                 return;
             }
-            total = tiles.Count;
             // The zone's previous visit may still be saving: wait for it, so this visit reads what it wrote.
             if (previous is { IsSettled: false } before) WaitHandle.WaitAny(new[] { before.Settled, token.WaitHandle }, PreviousWait);
             token.ThrowIfCancellationRequested();
-            ReadSaved(new HashSet<TileCoord>(tiles));
+            var zone = new HashSet<TileCoord>(tiles);
+            ReadSaved(zone);
 
             var seeds = Layout.Aetherytes.Count > 0 ? new List<Vector3>(Layout.Aetherytes) : null;
-            var flightPrint = Layout.Flight ? MapFingerprints.Flight(world, env.Air, seeds) : 0UL;
+            flightPrint = Layout.Flight ? MapFingerprints.Flight(world, env.Air, seeds) : 0UL;
+
+            // Carrying on from a visit of the same zone: its tiles that are still the same stay as they are (and go on
+            // answering); only the rest is queued. Tiles no longer in the zone leave the map.
+            var queued = tiles;
+            var kept = 0;
+            if (inherit != null)
+            {
+                foreach (var coord in Ground.Tiles())
+                    if (!zone.Contains(coord)) Ground.Remove(coord);
+                queued = new List<TileCoord>();
+                foreach (var coord in tiles)
+                {
+                    token.ThrowIfCancellationRequested();
+                    if (Ground.Tile(coord) is { Problem: null } have && have.Fingerprint == TileFingerprint.Of(world, coord, env.Ground)) kept++;
+                    else queued.Add(coord);
+                }
+            }
 
             lock (focusGate)
             {
-                queue = new TileQueue(tiles, focus);
-                near = TileQueue.Near(tiles, focus, env.NearRadius);
+                queue = new TileQueue(queued, focus);
+                near = TileQueue.Near(queued, focus, env.NearRadius);
                 nearLeft = near.Count;
             }
-            zoneTiles = new HashSet<TileCoord>(tiles);
-            phase = MapPhase.Building;
-            Log($"{tiles.Count} tiles, {saved.Count} saved; read in {clock.ElapsedMilliseconds} ms");
+            zoneTiles = zone;
+            Interlocked.Exchange(ref loaded, kept);
+            total = tiles.Count;
+            Volatile.Write(ref done, kept);
+            if (Layout.Flight && inherit is { air: { } inherited } && inherit.flightPrint == flightPrint)
+            {
+                // The zone's scene is the same for the air: the flight map stays (with its saved bytes, or packed again).
+                air = inherited;
+                freshFlight = savedFlight?.Fingerprint == flightPrint ? savedFlight : MapPacking.Pack(inherited, flightPrint);
+                flightVisited = true;
+                flight = FlightState.Ready;
+            }
+            else if (Layout.Flight) flight = FlightState.Waiting;
+            phase = queued.Count == 0 && flight is not FlightState.Waiting ? MapPhase.Ready : MapPhase.Building;
+            Log(inherit != null
+                ? $"read again: {queued.Count} of {tiles.Count} tiles changed, flight map {(flight == FlightState.Ready ? "unchanged" : "to make again")}; in {clock.ElapsedMilliseconds} ms"
+                : $"{tiles.Count} tiles, {saved.Count} saved; read in {clock.ElapsedMilliseconds} ms");
             Spawn();
             // The saved flight map is unpacked once the builders are at work: the ground round the character comes first.
-            if (Layout.Flight && savedFlight is { } keptFlight && keptFlight.Fingerprint == flightPrint) UnpackFlight(keptFlight);
+            if (Layout.Flight && flight == FlightState.Waiting && savedFlight is { } keptFlight && keptFlight.Fingerprint == flightPrint) UnpackFlight(keptFlight);
 
             var lastSave = Stopwatch.StartNew();
             while (!token.IsCancellationRequested)
@@ -315,7 +367,7 @@ internal sealed class MapSession
             {
                 phase = MapPhase.Ready;
                 var c = Counts;
-                Log($"ready in {clock.Elapsed.TotalSeconds:0.0} s: {c.Built} built, {c.Loaded} from the saved map, {c.Problems} with a problem, {c.Failed} failed; flight {flight}; stopped {BudgetStops} times for memory");
+                Log($"ready in {clock.Elapsed.TotalSeconds:0.0} s: {c.Built} built, {c.Loaded} from the saved map, {c.Problems} with a problem, {c.Failed} failed; flight {flight}; {BudgetStops} collection(s) asked for memory");
             }
         }
         catch (OperationCanceledException)
@@ -433,7 +485,7 @@ internal sealed class MapSession
                     applied = p;
                     Apply(p);
                 }
-                KeepToBudget(token);
+                guard.Check();
                 // Held while the flight map is made (the memory peak); a stop lets go at once.
                 building.Wait(token);
                 if (queue == null || !queue.TryTake(out var tile)) break;
@@ -455,26 +507,21 @@ internal sealed class MapSession
     }
 
     /// <summary>
-    /// Over the memory budget: one builder asks for a background collection (it runs beside the game, not stopping it)
-    /// and every builder waits until the heap is back under, at most a second, then goes on whatever happened.
+    /// The memory budget (<see cref="MemoryGuard"/>): a background collection now and then, at most one per
+    /// <see cref="MapEnvironment.MemoryGap"/>. Where the runtime has no background collector (concurrent collection
+    /// off), a collection would stop the game's frame, so none is asked for.
     /// </summary>
-    private void KeepToBudget(CancellationToken token, long? within = null)
+    private static MemoryGuard Guard(MapEnvironment env)
     {
-        var budget = within ?? env.MemoryBudget;
-        if (budget <= 0 || GC.GetTotalMemory(false) - heapAtStart <= budget) return;
-        if (Interlocked.CompareExchange(ref collecting, 1, 0) == 0)
-        {
-            Interlocked.Increment(ref budgetStops);
-            try { GC.Collect(2, GCCollectionMode.Forced, blocking: false); }
-            finally { Volatile.Write(ref collecting, 0); }
-        }
         var clock = Stopwatch.StartNew();
-        while (GC.GetTotalMemory(false) - heapAtStart > budget && clock.ElapsedMilliseconds < 1000 && !token.IsCancellationRequested)
-            Thread.Sleep(20);
+        var background = System.Runtime.GCSettings.LatencyMode != System.Runtime.GCLatencyMode.Batch;
+        return new MemoryGuard(background ? env.MemoryBudget : 0, env.MemoryGap, () => GC.GetTotalMemory(false),
+            () => GC.Collect(2, GCCollectionMode.Forced, blocking: false), () => GC.CollectionCount(2), () => GC.GetGCMemoryInfo().HeapSizeBytes,
+            () => clock.Elapsed, Thread.Sleep);
     }
 
-    /// <summary>How often the builders stopped for the garbage collector (for the log).</summary>
-    public int BudgetStops => Volatile.Read(ref budgetStops);
+    /// <summary>How often a collection was asked for (for the log).</summary>
+    public int BudgetStops => guard.Collections;
 
     private void Process(GroundTileBuilder builder, TileCoord coord)
     {
@@ -553,7 +600,7 @@ internal sealed class MapSession
         var clock = Stopwatch.StartNew();
         if (env.HoldBuildersForFlight) building.Reset();
         // The flight builder's own few hundred megabytes come on top of whatever the tiles left: clear that first.
-        KeepToBudget(token, env.MemoryBudget / 2);
+        guard.Check();
         try
         {
             Apply(CurrentPlan);

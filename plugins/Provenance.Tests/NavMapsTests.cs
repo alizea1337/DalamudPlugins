@@ -322,6 +322,48 @@ public class NavMapsTests
     }
 
     [Fact]
+    public void ASwitchedColliderKeepsTheReadyTilesAnsweringWhileTheChangedOnesAreBuilt()
+    {
+        var setup = new Setup();
+        using var maps = setup.Maps(workers: 1);
+        maps.Enter(Zone(rock: new Vector3(40, 0, 40), flight: true), new Vector3(8, 0, 8));
+        Assert.True(maps.WaitSettled(Long));
+        Assert.Equal(MapPhase.Ready, maps.Progress.Phase);
+
+        // The rock moves (a quest step switched it): the builder is held, yet the rest of the map answers.
+        setup.Gate = new ManualResetEventSlim(false);
+        maps.Refresh(Zone(rock: new Vector3(41, 0, 40), flight: true), new Vector3(8, 0, 8));
+        for (var i = 0; i < 20; i++)
+        {
+            Assert.Equal(NavStatus.Ready, maps.Nearest(new Vector3(8, 0, 8), 1, 2).Status);
+            Assert.NotEqual(MapPhase.Reading, maps.Progress.Phase);
+            Thread.Sleep(10);
+        }
+        setup.Gate.Set();
+        Assert.True(maps.WaitSettled(Long));
+        Assert.Equal(MapPhase.Ready, maps.Progress.Phase);
+        Assert.InRange(maps.Counts.Built, 1, 9);
+        Assert.Equal(FlightState.Ready, maps.Progress.Flight);
+        Assert.Equal(maps.Progress.TilesTotal, ZoneArchive.FromBytes(setup.Store.Files[500]).Tiles.Count);
+    }
+
+    [Fact]
+    public void ARefreshWithNothingChangedBuildsNothing()
+    {
+        var setup = new Setup();
+        using var maps = setup.Maps();
+        maps.Enter(Zone(flight: true), new Vector3(8, 0, 8));
+        Assert.True(maps.WaitSettled(Long));
+        var worked = setup.Order.Count;
+        maps.Refresh(Zone(flight: true), new Vector3(8, 0, 8));
+        Assert.True(maps.WaitSettled(Long));
+        Assert.Equal(MapPhase.Ready, maps.Progress.Phase);
+        Assert.Equal(0, maps.Counts.Built);
+        Assert.Equal(worked, setup.Order.Count);
+        Assert.Equal(FlightState.Ready, maps.Progress.Flight);
+    }
+
+    [Fact]
     public void UnloadingSavesNothingAndWaitsAtMostASecond()
     {
         var setup = new Setup { Gate = new ManualResetEventSlim(false) };

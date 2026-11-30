@@ -15,8 +15,10 @@ namespace Provenance.Core.Game.Nav;
 /// <remarks>
 /// The zone is the one the layout names (<see cref="ZoneReader.LayoutKey"/>), so its tiles are always filed under the
 /// zone they were read from. Within a zone, colliders switched on or off (quest steps, Cosmic stages, festivals) are
-/// noticed every few seconds (<see cref="ZoneReader.ActiveHash"/>): the zone is read again and only the tiles whose
-/// fingerprint changed are built again. Housing interiors (intended use 14) are read with the collision the game has
+/// noticed by a walk spread over frames (<see cref="ActiveWalk"/>); once a change has held for <see cref="Settle"/>
+/// the zone is read again and its map carries on (<see cref="NavMaps.Refresh"/>): the tiles already built go on
+/// answering, and only those whose fingerprint changed are built again. A collider that keeps switching never sets
+/// off a re-read. Housing interiors (intended use 14) are read with the collision the game has
 /// loaded, once its loading has settled (tried once a second, at most <see cref="HouseWait"/>), and are not saved:
 /// furniture changes. Furniture moved afterwards is not followed (entering again maps the house again).
 /// </remarks>
@@ -26,8 +28,10 @@ internal sealed class MapWatch : IDisposable
     private static readonly TimeSpan HouseWait = TimeSpan.FromSeconds(15);
     /// <summary>How often a house waiting for its collision is tried again.</summary>
     private static readonly TimeSpan HouseRetry = TimeSpan.FromSeconds(1);
-    /// <summary>How often the zone's switched colliders are looked at.</summary>
-    private static readonly TimeSpan ActiveEvery = TimeSpan.FromSeconds(4);
+    /// <summary>A walk over the zone's switched colliders starts this often (each takes a few frames).</summary>
+    private static readonly TimeSpan ActiveEvery = TimeSpan.FromSeconds(2);
+    /// <summary>A change in the switched colliders is acted on once it has held this long.</summary>
+    private static readonly TimeSpan Settle = TimeSpan.FromSeconds(10);
     private const uint HousingIndoor = 14;
 
     private readonly Configuration config;
@@ -35,9 +39,12 @@ internal sealed class MapWatch : IDisposable
     private readonly Stopwatch sinceKey = Stopwatch.StartNew();
     private readonly Stopwatch sinceActive = Stopwatch.StartNew();
     private readonly Stopwatch sinceTry = Stopwatch.StartNew();
+    private readonly Stopwatch clock = Stopwatch.StartNew();
+    private readonly ActiveWalk walk = new();
+    private SteadyChange steady = new(Settle);
+    private bool walking;
     private ulong? zoneKey;
     private ulong? pendingKey;
-    private ulong? activeHash;
     private Stopwatch? houseClock;
     private MapBuildSpeed? speed;
     private string? lastProblem;
@@ -101,17 +108,20 @@ internal sealed class MapWatch : IDisposable
             }
         }
 
-        // Within the zone: colliders switched on or off since it was read.
-        if (zoneKey is { } current && sinceActive.Elapsed >= ActiveEvery)
+        // Within the zone: colliders switched on or off since it was read, a little of the walk each frame.
+        if (zoneKey is { } current && (walking || sinceActive.Elapsed >= ActiveEvery))
         {
-            sinceActive.Restart();
-            var now = ZoneReader.ActiveHash();
-            if (now != null && activeHash != null && now != activeHash && ZoneReader.LayoutKey() is { } layout && layout.Key == current)
+            walking = true;
+            if (walk.Step() is { } hash)
             {
-                DebugLog.Write("map", $"zone {layout.Territory}: colliders were switched on or off; reading the zone again");
-                Enter(layout.Key, layout.Territory, reread: true);
+                walking = false;
+                sinceActive.Restart();
+                if (steady.Observe(hash, clock.Elapsed) && ZoneReader.LayoutKey() is { } layout && layout.Key == current)
+                {
+                    DebugLog.Write("map", $"zone {layout.Territory}: colliders were switched on or off; reading the zone again");
+                    Enter(layout.Key, layout.Territory, reread: true);
+                }
             }
-            else if (now != null) activeHash = now;
         }
 
         if (zoneKey != null && sinceFocus.ElapsedMilliseconds >= 500 && Services.Objects.LocalPlayer is { } me)
@@ -123,8 +133,18 @@ internal sealed class MapWatch : IDisposable
 
     private void Forget()
     {
-        zoneKey = pendingKey = activeHash = null;
+        zoneKey = pendingKey = null;
         houseClock = null;
+        StartWatch();
+    }
+
+    /// <summary>A new zone: the switched colliders' first full walk is taken as they are.</summary>
+    private void StartWatch()
+    {
+        walk.Restart();
+        walking = false;
+        steady = new SteadyChange(Settle);
+        sinceActive.Restart();
     }
 
     /// <summary>
@@ -176,8 +196,13 @@ internal sealed class MapWatch : IDisposable
         pendingKey = null;
         houseClock = null;
         zoneKey = key;
-        activeHash = ZoneReader.ActiveHash();
-        sinceActive.Restart();
+        if (reread)
+        {
+            // The same zone with colliders switched: its map carries on, ready tiles answering meanwhile.
+            Maps.Refresh(layout, me.Position);
+            return;
+        }
+        StartWatch();
         Maps.Enter(layout, me.Position);
     }
 

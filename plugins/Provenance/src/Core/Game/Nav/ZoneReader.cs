@@ -66,43 +66,6 @@ internal static unsafe class ZoneReader
     }
 
     /// <summary>
-    /// A number for which of the zone's colliders are on right now: every layer, and every visible part and invisible
-    /// collider with its on/off bit. Quest steps, Cosmic Exploration's stages and festivals switch layers and
-    /// instances on and off within a zone; when this changes, the zone is read again and the tiles whose fingerprint
-    /// changed are built again. Reads tens of thousands of instances: a few times a minute, not every frame. Null
-    /// while the layout isn't loaded.
-    /// </summary>
-    public static ulong? ActiveHash()
-    {
-        var world = LayoutWorld.Instance();
-        if (world == null || world->ActiveLayout == null || world->ActiveLayout->InitState != 7) return null;
-        var layout = world->ActiveLayout;
-        var hash = 14695981039346656037UL;
-        void Mix(ulong value)
-        {
-            for (var shift = 0; shift < 64; shift += 8)
-            {
-                hash ^= (byte)(value >> shift);
-                hash *= 1099511628211UL;
-            }
-        }
-        foreach (ref var entry in layout->Layers)
-        {
-            Mix(entry.Item1);
-            if (entry.Item2.Value is var layer && layer != null) Mix((ulong)layer->FestivalId << 16 | layer->FestivalSubId);
-        }
-        foreach (var type in new[] { InstanceType.BgPart, InstanceType.CollisionBox })
-        {
-            var key = type;
-            if (!layout->InstancesByType.TryGetValuePointer(in key, out var inner) || inner == null || inner->Value == null) continue;
-            Mix((ulong)inner->Value->LongCount);
-            foreach (ref var entry in *inner->Value)
-                if (entry.Item2.Value is var instance && instance != null) Mix(entry.Item1 << 1 | (instance->IsActive ? 1UL : 0));
-        }
-        return hash;
-    }
-
-    /// <summary>
     /// The zone as laid out now; null with the reason when it can't be read. <paramref name="bg"/> is the territory's
     /// background path (<c>TerritoryType.Bg</c>), the fallback for the ground's folder.
     /// </summary>

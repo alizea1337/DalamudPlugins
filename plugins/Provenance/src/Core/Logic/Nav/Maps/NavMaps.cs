@@ -103,6 +103,34 @@ public sealed class NavMaps : INavMaps, IDisposable
         }
     }
 
+    /// <summary>
+    /// The zone the character is in has switched colliders on or off (a quest step, a stage, a festival): read again
+    /// as <paramref name="zone"/>, its map carries on. The tiles already built go on answering while the zone is read,
+    /// and only those whose fingerprint changed are built again; the flight map is made again only when the zone's
+    /// scene changed for it, the old one answering meanwhile. With no visit of that zone under way it is entered.
+    /// </summary>
+    public void Refresh(ZoneLayout zone, Vector3 position)
+    {
+        lock (gate)
+        {
+            var old = session;
+            if (old == null || old.Layout.Territory != zone.Territory || !enabled || disposed)
+            {
+                StopCurrent(save: true);
+                layout = zone;
+                at = position;
+                if (enabled && !disposed) StartLocked();
+                return;
+            }
+            StopCurrent(save: true);
+            layout = zone;
+            at = position;
+            var s = new MapSession(zone, env, position, onSettled: Settled, inherit: old);
+            session = s;
+            s.Start();
+        }
+    }
+
     /// <summary>The zone is left (or is loading): its build stops after the tiles under way, and what was built is saved.</summary>
     public void Leave()
     {
