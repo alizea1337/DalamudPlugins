@@ -166,7 +166,7 @@ internal static unsafe class CharacterReader
                     slot->Materia.ToArray(), slot->MateriaGrades.ToArray(), result.Count, type == InventoryType.EquippedItems ? i : -1));
             }
         }
-        return result;
+        var sameItem = result.ToLookup(p => (p.ItemId, p.Hq));
+        return result.Select(p => p with { Copies = sameItem[(p.ItemId, p.Hq)].Count(q => GearMatcher.SameMelds(q, p)) }).ToList();
     }
-
 }

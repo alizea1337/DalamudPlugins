@@ -83,7 +83,7 @@ internal sealed class CharacterPage : Page
     }
 
     /// <summary>The part the page shows before the character is checked; its settings point the search there meanwhile.</summary>
-    private static readonly Ui.SettingRef NotChecked = new("The character isn't checked yet");
+    internal static readonly Ui.SettingRef NotChecked = new("The character isn't checked yet");
 
     public override void Draw()
     {

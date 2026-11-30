@@ -22,6 +22,8 @@ internal sealed class MateriaHelper
     private long budget = MeldPlanner.DefaultSearchBudget;
     private uint selected;
     private int expanded = -1;
+    private MeldPlan? sharedPlan;
+    private readonly List<string> sharedWarnings = new();
     private IReadOnlyList<DropdownItem>? jobOptions;
 
     public void Draw(CharacterProfile? profile, PlanService plans, Configuration config)
@@ -33,14 +35,22 @@ internal sealed class MateriaHelper
             foreach (var d in new[] { Discipline.Hand, Discipline.Land })
             {
                 var checkedJob = profile?.Job(selected);
-                var visible = open && editTargets && checkedJob?.MeldGearComplete == true &&
+                var visible = open && editTargets && checkedJob is { MeldGearComplete: true, MeldGear.Count: > 0 } &&
                     checkedJob.BaselineForMelds().Source is StatSource.Measured or StatSource.GearAndBase && ClassJobs.Of(selected) == d;
-                using var reveal = Ui.Reveal(visible, setting.Ref, $"Open the materia helper, pick a {(d == Discipline.Hand ? "crafter" : "gatherer")} with checked stats and choose Edit stat targets.");
+                var parent = profile == null ? CharacterPage.NotChecked : setting.Ref;
+                var note = profile == null ? "Choose Check character to read your gear first." :
+                    $"Open the materia helper, pick a {(d == Discipline.Hand ? "crafter" : "gatherer")} with checked stats and choose Edit stat targets.";
+                using var reveal = Ui.Reveal(visible, parent, note);
                 TargetFields(default, d);
             }
             return;
         }
-        if (profile == null || plans.Catalog is not { } catalog) return;
+        if (profile == null) return;
+        if (plans.Catalog is not { } catalog)
+        {
+            Ui.Wrapped("Reading game data for the materia helper…", Palette.TextMuted);
+            return;
+        }
         ImGui.Dummy(new Vector2(0, 6 * Ui.S));
         using (Ui.F.Strong.Push()) Ui.Text("Materia helper");
         if (Ui.Button(open ? "Hide meld plan" : "Plan materia melds", Ui.Kind.Secondary))
@@ -120,7 +130,7 @@ internal sealed class MateriaHelper
             "Gathering helps you gather successfully, Perception helps with Gatherer's Boon and GP pays for gathering actions.", Palette.TextMuted);
         if (!plan.Complete)
         {
-            Ui.Wrapped("Best set found so far. Another combination may come closer to your targets or need fewer replacements.", Palette.Warn);
+            Ui.Wrapped("Best set found so far. A longer comparison can check more requirements and meld combinations.", Palette.Warn);
             if (Ui.LinkButton("Compare more sets", Palette.Accent)) budget = budget > long.MaxValue / 4 ? long.MaxValue : budget * 4;
         }
         targets = plan.Targets;
@@ -137,6 +147,29 @@ internal sealed class MateriaHelper
                 "The sets compared so far favour keeping your current melds.", Palette.Text);
             return;
         }
+        if (!ReferenceEquals(sharedPlan, plan))
+        {
+            sharedPlan = plan;
+            sharedWarnings.Clear();
+            foreach (var jobWithTarget in profile.Jobs.Where(j => j.ClassJobId != selected && j.MeldGearComplete &&
+                         j.MeldGear != null && profile.MeldTargets.ContainsKey(j.ClassJobId)))
+            {
+                var snapshot = jobWithTarget.BaselineForMelds();
+                if (snapshot.Source is not (StatSource.Measured or StatSource.GearAndBase)) continue;
+                var other = ClassJobs.Of(jobWithTarget.ClassJobId);
+                var (low, high) = plan.SharedChange(jobWithTarget.MeldGear!, catalog.MeldMateriaFor(other));
+                var target = profile.MeldTargets[jobWithTarget.ClassJobId];
+                for (var stat = 0; stat < 3; stat++)
+                {
+                    var after = snapshot.Stats[stat] + low[stat];
+                    if (low[stat] >= 0 || after >= target[stat]) continue;
+                    var effect = low[stat] == high[stat] ? "would fall to" : "could fall as low as";
+                    sharedWarnings.Add($"With the full set of changes, {ClassJobs.Abbreviation(jobWithTarget.ClassJobId)} " +
+                        $"{ClassJobs.StatName(other, stat)} {effect} {after:N0}, below its target of {target[stat]:N0}.");
+                }
+            }
+        }
+        foreach (var warning in sharedWarnings) Ui.Wrapped(warning, Palette.Warn);
         Ui.Wrapped("Choose a piece to see the melding order. Advanced melds can fail and consume materia.", Palette.TextMuted);
         foreach (var item in plan.Items)
             if (item.Removed != 0 || item.Added != 0) DrawItem(item, profile, catalog, discipline);
@@ -187,27 +220,9 @@ internal sealed class MateriaHelper
         Ui.Wrapped(string.Join("  ·  ", gains), Palette.Text);
         if (expanded != p.Slot) return;
 
-        var shared = new List<string>();
-        foreach (var job in profile.Jobs.Where(j => j.ClassJobId != selected))
-        {
-            var copy = job.MeldGear?.FirstOrDefault(p.MayBeSameCopy);
-            if (copy == null) continue;
-            var name = ClassJobs.Abbreviation(job.ClassJobId);
-            shared.Add(name);
-            var baseline = job.BaselineForMelds();
-            if (baseline.Source is StatSource.GearOnly or StatSource.None) continue;
-            var other = ClassJobs.Of(job.ClassJobId);
-            var gain = item.GainOn(copy, catalog.MeldMateriaFor(other));
-            var targets = profile.MeldTargets.GetValueOrDefault(job.ClassJobId);
-            for (var stat = 0; stat < 3; stat++)
-            {
-                var after = baseline.Stats[stat] + gain[stat];
-                if (gain[stat] < 0 && after < targets[stat])
-                    Ui.Wrapped($"If {name} wears this piece, this change takes its {ClassJobs.StatName(other, stat)} to {after:N0}, " +
-                        $"{targets[stat] - after:N0} below its target.", Palette.Warn);
-            }
-        }
-        if (shared.Count > 0)
+        var shared = profile.Jobs.Where(j => j.ClassJobId != selected && j.MeldGear?.Any(p.MayBeSameCopy) == true)
+            .Select(j => ClassJobs.Abbreviation(j.ClassJobId)).ToArray();
+        if (shared.Length > 0)
             Ui.Wrapped($"This piece may also be worn by {string.Join(", ", shared)}. Changing it affects every job that wears it.", Palette.Warn);
         if (item.Removed > 0)
             Ui.Wrapped($"Retrieve materia from slot {p.Current.Length} back to slot {item.Kept + 1}. Retrieval can lose materia.", Palette.Warn);

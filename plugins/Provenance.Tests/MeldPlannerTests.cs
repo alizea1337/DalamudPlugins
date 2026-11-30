@@ -117,6 +117,41 @@ public class MeldPlannerTests
         Assert.Equal(new MeldBaseline(new(120, 180, 310), StatSource.GearOnly), saved.BaselineForMelds());
     }
 
+    [Fact]
+    public void A_recipe_can_need_a_mix_of_stats_absent_from_every_single_stat_maximum()
+    {
+        var a = new MeldPiece(0, 101, 0, true, 100, 1, false, new(1, 1, 1), []);
+        var b = a with { Slot = 1, ItemId = 102, Location = 1 };
+        var goal = new MeldGoal(200, 50, 1, new(101, 101, 0));
+        MeldMateria[] choices = [Materia(1, 0, 1), Materia(2, 1, 1), Materia(3, 2, 1)];
+        var result = MeldPlanner.Build(8, new(100, 100, 20), [a, b], choices, default, goals: [goal]);
+        Assert.Equal(goal, result.Goal);
+        Assert.Equal(new MeldStats(101, 101, 20), result.After);
+    }
+
+    [Fact]
+    public void An_explicit_target_wins_when_an_automatic_minimum_needs_the_same_slot()
+    {
+        var gear = new MeldPiece(0, 301, 3, false, 100, 1, false, new(1, 1, 0), []);
+        var plan = MeldPlanner.Build(8, new(100, 100, 20), [gear], [Materia(1, 0, 1), Materia(2, 1, 1)],
+            new(101, 0, 0), goals: [new(200, 50, 1, new(0, 101, 0))]);
+        Assert.Equal(new MeldStats(101, 100, 20), plan.After);
+    }
+
+    [Fact]
+    public void The_shared_set_combines_losses_and_accounts_for_an_indistinguishable_spare_ring()
+    {
+        var ring = new MeldPiece(11, 301, 40, true, 100, 1, false, new(20, 20, 15), [2], Copies: 2);
+        var other = ring with { Slot = 4, ItemId = 306, Location = 44, Copies = 1 };
+        var plan = new MeldPlan(default, [new(ring, [1], default, 0), new(other, [1], default, 0)], default, null, true);
+        MeldMateria[] options = [Materia(1, 0, 4), Materia(2, 1, 6)];
+        var range = plan.SharedChange([ring, other], options);
+        Assert.Equal(-12, range.Low.Secondary);
+        Assert.Equal(-6, range.High.Secondary);
+        var bothRings = plan.SharedChange([ring, ring with { Slot = 12, Location = 41 }, other], options);
+        Assert.Equal(-12, bothRings.High.Secondary);
+    }
+
     [Theory]
     [InlineData(8u, 1u)]
     [InlineData(16u, 3u)]

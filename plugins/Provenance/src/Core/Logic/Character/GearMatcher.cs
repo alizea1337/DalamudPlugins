@@ -5,7 +5,7 @@ using System.Linq;
 namespace Provenance.Core.Logic.Character;
 
 /// <summary>A copy of a gearset or inventory slot. Location identifies a physical copy during one character check.</summary>
-public sealed record GearCopy(uint ItemId, bool Hq, ushort[] Materia, byte[] Grades, int Location = -1, int Slot = -1);
+public sealed record GearCopy(uint ItemId, bool Hq, ushort[] Materia, byte[] Grades, int Location = -1, int Slot = -1, int Copies = 1);
 
 public static class GearMatcher
 {
@@ -32,7 +32,7 @@ public static class GearMatcher
         return matched.Select((p, i) => p ?? saved[i]).ToArray();
     }
 
-    private static bool SameMelds(GearCopy a, GearCopy b)
+    internal static bool SameMelds(GearCopy a, GearCopy b)
     {
         if (!a.Materia.AsSpan().SequenceEqual(b.Materia) || a.Grades.Length < a.Materia.Length || b.Grades.Length < b.Materia.Length) return false;
         for (var i = 0; i < a.Materia.Length; i++)

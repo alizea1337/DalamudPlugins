@@ -116,7 +116,7 @@ internal static class GearStats
                 current.Add(row.Item[piece.Grades[slot]].RowId);
             }
             var meldPiece = new MeldPiece(piece.Slot, piece.ItemId, piece.Location, piece.Hq, (int)item.LevelItem.RowId,
-                item.MateriaSlotCount, item.IsAdvancedMeldingPermitted, room, current.ToArray());
+                item.MateriaSlotCount, item.IsAdvancedMeldingPermitted, room, current.ToArray(), piece.Copies);
             if (valid && current.Count <= meldPiece.Slots) pieces.Add(meldPiece);
             else complete = false;
         }

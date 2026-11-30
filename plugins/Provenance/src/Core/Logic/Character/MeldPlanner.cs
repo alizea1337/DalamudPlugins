@@ -34,7 +34,7 @@ public sealed record MeldMateria(uint ItemId, int Stat, int Value, int RequiredL
 }
 
 /// <summary>One physical item at character check. Room is the stat cap left after the item's own NQ or HQ stats.</summary>
-public sealed record MeldPiece(int Slot, uint ItemId, int Location, bool Hq, int ItemLevel, int Guaranteed, bool Advanced, MeldStats Room, uint[] Current)
+public sealed record MeldPiece(int Slot, uint ItemId, int Location, bool Hq, int ItemLevel, int Guaranteed, bool Advanced, MeldStats Room, uint[] Current, int Copies = 1)
 {
     public int Slots => Guaranteed > 0 && Advanced ? 5 : Math.Clamp(Guaranteed, 0, 5);
     public bool MayBeSameCopy(MeldPiece other) => Location == other.Location ||
@@ -55,7 +55,33 @@ public sealed record ItemMeldPlan(MeldPiece Piece, uint[] Melds, MeldStats Gain,
 }
 
 public sealed record MeldGoal(uint ItemId, int Level, int Stars, MeldStats Required);
-public sealed record MeldPlan(MeldStats After, ItemMeldPlan[] Items, MeldStats Targets, MeldGoal? Goal, bool Complete);
+public sealed record MeldPlan(MeldStats After, ItemMeldPlan[] Items, MeldStats Targets, MeldGoal? Goal, bool Complete)
+{
+    /// <summary>Effect of the whole plan on another job. With identical rings it could wear either physical copy.</summary>
+    public (MeldStats Low, MeldStats High) SharedChange(IReadOnlyList<MeldPiece> gear, IReadOnlyList<MeldMateria> choices)
+    {
+        var seen = new HashSet<int>();
+        var low = default(MeldStats);
+        var high = default(MeldStats);
+        foreach (var piece in gear)
+        {
+            if (seen.Contains(piece.Location)) continue;
+            var worn = gear.Where(piece.MayBeSameCopy).ToArray();
+            foreach (var copy in worn) seen.Add(copy.Location);
+            var changes = Items.Where(p => piece.MayBeSameCopy(p.Piece) && (p.Added != 0 || p.Removed != 0))
+                .Select(p => p.GainOn(piece, choices)).ToArray();
+            if (changes.Length == 0) continue;
+            var unchanged = Math.Clamp(Math.Max(piece.Copies, worn.Length) - changes.Length, 0, worn.Length);
+            for (var stat = 0; stat < 3; stat++)
+            {
+                var values = changes.Select(g => g[stat]).Concat(Enumerable.Repeat(0, unchanged)).Order().ToArray();
+                low = low.With(stat, low[stat] + values.Take(worn.Length).Sum());
+                high = high.With(stat, high[stat] + values.TakeLast(worn.Length).Sum());
+            }
+        }
+        return (low, high);
+    }
+}
 
 /// <summary>Ranks complete legal arrangements of materia. Equal stats favour keeping the existing melds in place.</summary>
 public static class MeldPlanner
@@ -76,40 +102,76 @@ public static class MeldPlanner
                 .ThenBy(p => p.Removed).ThenBy(p => p.Added).ToArray();
         }).ToArray();
         MeldStats Total(ItemMeldPlan[] items) => items.Aggregate(before, (total, item) => total + item.Gain);
-        var best = options.Select(o => o[0]).ToArray();
-        var after = Total(best);
-        var examples = new List<ItemMeldPlan[]>();
+        var ordinary = options.Select(o => o[0]).ToArray();
+        var examples = new List<ItemMeldPlan[]> { ordinary };
         MeldGoal? goal = null;
+        var checkedGoals = true;
         if (goals is { Count: > 0 })
         {
-            // Use a real, wearable set as evidence for an automatic content target. Three more
-            // sets show what favouring each stat could open beyond the general-purpose plan.
             examples.Add(options.Select(o => o.First(p => p.Removed == 0 && p.Added == 0)).ToArray());
+            var ceiling = before;
             for (var stat = 0; stat < 3; stat++)
-                examples.Add(options.Select(o => o.MaxBy(p => p.Gain[stat])!).ToArray());
-            var totals = examples.Select(Total).Append(after).ToArray();
-            goal = goals.Where(g => totals.Any(t => t.Min(g.Required) == g.Required))
-                .OrderByDescending(g => g.Level).ThenByDescending(g => g.Stars)
-                .ThenByDescending(g => g.Required.Primary + g.Required.Secondary).ThenBy(g => g.ItemId).FirstOrDefault();
-            if (goal != null)
-                for (var stat = 0; stat < 3; stat++)
-                    if (targets[stat] == 0) targets = targets.With(stat, goal.Required[stat]);
+            {
+                var extreme = options.Select(o => o.MaxBy(p => p.Gain[stat])!).ToArray();
+                ceiling = ceiling.With(stat, Total(extreme)[stat]);
+                examples.Add(extreme);
+            }
+            var totals = examples.Select(Total).ToArray();
+            var remaining = searchBudget;
+            var candidates = goals.Where(g => Meets(ceiling, g.Required)).OrderByDescending(g => g.Level)
+                .ThenByDescending(g => g.Stars).ThenByDescending(g => g.Required.Primary + g.Required.Secondary)
+                .ThenBy(g => g.ItemId).DistinctBy(g => g.Required);
+            foreach (var candidate in candidates)
+            {
+                if (totals.Any(t => Meets(t, candidate.Required))) { goal = candidate; break; }
+                if (remaining <= 0) { checkedGoals = false; continue; }
+                // Two individually attainable stats may compete for the same slots. Try combinations
+                // until one actual set meets both, before using the candidate as a reference.
+                var witness = Choose(options, examples, before, weights, default, candidate.Required, true, remaining, cancellation);
+                remaining -= witness.Visited;
+                if (Meets(witness.After, candidate.Required))
+                {
+                    goal = candidate;
+                    examples.Add(witness.Items);
+                    break;
+                }
+                if (!witness.Complete) checkedGoals = false;
+            }
         }
-        if (after.Min(targets) == targets) return new(after, best, targets, goal, true);
+        var effective = targets;
+        if (goal != null)
+            for (var stat = 0; stat < 3; stat++)
+                if (effective[stat] == 0) effective = effective.With(stat, goal.Required[stat]);
+        var choice = Choose(options, examples, before, weights, targets, effective, false, searchBudget, cancellation);
+        return new(choice.After, choice.Items, effective, goal, checkedGoals && choice.Complete);
+    }
 
-        // Costs only decide ties. A target outranks the general-purpose score; once a
-        // target is met, adding more of that stat earns only its usual value.
-        (int, int, int, int) Rank(MeldStats total, int removed, int added) =>
-            ((total.Min(targets) - targets).Score(weights), total.Score(weights), -removed, -added);
+    private static bool Meets(MeldStats total, MeldStats targets) => total.Min(targets) == targets;
+
+    private sealed record Selection(MeldStats After, ItemMeldPlan[] Items, bool Complete, long Visited);
+
+    private static Selection Choose(ItemMeldPlan[][] options, List<ItemMeldPlan[]> examples, MeldStats before, MeldStats weights,
+        MeldStats personal, MeldStats targets, bool firstFeasible, long budget, CancellationToken cancellation)
+    {
+        MeldStats Total(ItemMeldPlan[] items) => items.Aggregate(before, (total, item) => total + item.Gain);
+        var best = (ItemMeldPlan[])examples[0].Clone();
+        var after = Total(best);
+        if (Meets(after, targets)) return new(after, best, true, 0);
+
+        // Explicit player targets outrank automatic requirements; after both, more useful stats
+        // win. Retrieval and new melds only decide ties.
+        (int, int, int, int, int) Rank(MeldStats total, int removed, int added) =>
+            ((total.Min(personal) - personal).Score(weights), (total.Min(targets) - targets).Score(weights),
+                total.Score(weights), -removed, -added);
         var bestRank = Rank(after, best.Sum(i => i.Removed), best.Sum(i => i.Added));
-        foreach (var example in examples)
+        foreach (var example in examples.Skip(1))
         {
             var total = Total(example);
             var rank = Rank(total, example.Sum(i => i.Removed), example.Sum(i => i.Added));
             if (rank.CompareTo(bestRank) <= 0) continue;
-            (best, after, bestRank) = (example, total, rank);
+            (best, after, bestRank) = ((ItemMeldPlan[])example.Clone(), total, rank);
         }
-        // Start with a complete plan, including when a player stops a long comparison.
+        // Start with a wearable plan even when the search needs more than one comparison.
         for (var i = 0; i < options.Length; i++)
         {
             var other = after - best[i].Gain;
@@ -118,36 +180,41 @@ public static class MeldPlanner
             after = other + pick.Gain;
         }
         bestRank = Rank(after, best.Sum(i => i.Removed), best.Sum(i => i.Added));
+        if (firstFeasible && Meets(after, targets)) return new(after, best, true, 0);
 
         // For each subset of the three stats, how much could all remaining pieces add
         // if they pursued that subset alone? This bounds even competing, unattainable targets.
         var masks = Enumerable.Range(0, 8).Select(m => new MeldStats(
             (m & 1) != 0 ? weights.Primary : 0, (m & 2) != 0 ? weights.Secondary : 0,
             (m & 4) != 0 ? weights.Points : 0)).ToArray();
-        var upper = new int[pieces.Count + 1, 8];
-        var lower = new MeldStats[pieces.Count + 1];
-        for (var i = pieces.Count - 1; i >= 0; i--)
+        var upper = new int[options.Length + 1, 8];
+        var lower = new MeldStats[options.Length + 1];
+        for (var i = options.Length - 1; i >= 0; i--)
         {
             for (var mask = 1; mask < masks.Length; mask++)
                 upper[i, mask] = upper[i + 1, mask] + options[i].Max(p => p.Gain.Score(masks[mask]));
             lower[i] = lower[i + 1] + new MeldStats(options[i].Min(p => p.Gain.Primary),
                 options[i].Min(p => p.Gain.Secondary), options[i].Min(p => p.Gain.Points));
         }
-        var path = new ItemMeldPlan[pieces.Count];
+        var path = new ItemMeldPlan[options.Length];
         var seen = new Dictionary<(int, MeldStats), (int, int, int)>();
         long visited = 0;
         Search(0, before, 0, 0);
-        return new(after, best, targets, goal, visited <= searchBudget);
+        return new(after, best, visited <= budget, visited);
 
         void Search(int index, MeldStats total, int removed, int added)
         {
             cancellation.ThrowIfCancellationRequested();
-            if (++visited > searchBudget) return;
-            var shortfall = 0;
+            if (++visited > budget) return;
+            var personalBound = 0;
+            var targetBound = 0;
             for (var mask = 1; mask < masks.Length; mask++)
-                shortfall = Math.Min(shortfall, (total - targets).Score(masks[mask]) + upper[index, mask]);
+            {
+                personalBound = Math.Min(personalBound, (total - personal).Score(masks[mask]) + upper[index, mask]);
+                targetBound = Math.Min(targetBound, (total - targets).Score(masks[mask]) + upper[index, mask]);
+            }
             var score = total.Score(weights);
-            if ((shortfall, score + upper[index, 7], -removed, -added).CompareTo(bestRank) <= 0) return;
+            if ((personalBound, targetBound, score + upper[index, 7], -removed, -added).CompareTo(bestRank) <= 0) return;
             if (index == options.Length)
             {
                 bestRank = Rank(total, removed, added);
@@ -166,7 +233,7 @@ public static class MeldPlanner
             {
                 path[index] = item;
                 Search(index + 1, total + item.Gain, removed + item.Removed, added + item.Added);
-                if (visited > searchBudget) break;
+                if (visited > budget || firstFeasible && Meets(after, targets)) break;
             }
         }
     }

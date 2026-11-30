@@ -97,8 +97,8 @@ your gear can meet. It then weighs the remaining stat gains for your job. Fisher
 shown on the page. Use **Edit stat targets** to set your own unbuffed totals. The plan shows any shortfall.
 For a long comparison, **Compare more sets** continues looking for a better combination.
 
-A shared piece changes for every job that wears it. Expand the piece to see the other jobs that may use
-it and whether changing that piece would put one below a saved target. Food and medicine are excluded.
+The helper warns if all the proposed changes together could put another job below one of its saved targets.
+Expand a piece to see which jobs may wear it. Food and medicine are excluded.
 
 ### Which of my items count, and why does it make more of an item I already have?
 
