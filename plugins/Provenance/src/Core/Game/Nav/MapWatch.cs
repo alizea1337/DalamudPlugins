@@ -1,7 +1,10 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Text.Json;
 using Dalamud.Game.ClientState.Conditions;
+using Provenance.Core.Logic.Diagnostics;
+using Provenance.Core.Logic.Nav.Ground;
 using Provenance.Core.Logic.Nav.Maps;
 
 namespace Provenance.Core.Game.Nav;
@@ -22,7 +25,7 @@ namespace Provenance.Core.Game.Nav;
 /// loaded, once its loading has settled (tried once a second, at most <see cref="HouseWait"/>), and are not saved:
 /// furniture changes. Furniture moved afterwards is not followed (entering again maps the house again).
 /// </remarks>
-internal sealed class MapWatch : IDisposable
+internal sealed class MapWatch : IDisposable, IReportSection
 {
     /// <summary>A house is read once the game has loaded its collision, or after this long regardless.</summary>
     private static readonly TimeSpan HouseWait = TimeSpan.FromSeconds(15);
@@ -52,14 +55,38 @@ internal sealed class MapWatch : IDisposable
     public MapWatch(Configuration config)
     {
         this.config = config;
+        Experience = new NavigationExperience();
         Maps = new NavMaps(new MapEnvironment
         {
             Files = path => Services.Data.GetFile(path)?.Data,
+            Fixes = ReadFixes(),
+            LearnedCosts = Experience.Costs,
             Store = new FolderMapStore(Path.Combine(Services.PluginInterface.ConfigDirectory.FullName, "maps")),
             Plan = CpuCores.Plan(config.Navigation.BuildSpeed),
             Log = line => DebugLog.Write("map", line),
             OnWorkerPlan = CpuCores.Apply,
         });
+    }
+
+    public NavigationExperience Experience { get; }
+    public int Order => 50;
+    public string What => "Navigation observations";
+    public void Write(ReportWriter report) => Experience.Write(report, Maps);
+
+    private static NavFixTable ReadFixes()
+    {
+        try
+        {
+            using var stream = typeof(MapWatch).Assembly.GetManifestResourceStream("Provenance.Resources.nav-fixes.json")
+                ?? throw new FileNotFoundException("Navigation fix table is missing.");
+            using var reader = new StreamReader(stream);
+            return NavFixTable.Read(reader.ReadToEnd());
+        }
+        catch (Exception e) when (e is IOException or JsonException)
+        {
+            DebugLog.Write("map", $"Ignored the navigation fix table ({e.Message}).");
+            return NavFixTable.Empty;
+        }
     }
 
     /// <summary>The maps and the questions they answer.</summary>
@@ -68,6 +95,7 @@ internal sealed class MapWatch : IDisposable
     /// <summary>Every frame.</summary>
     public void Tick()
     {
+        Experience.Tick();
         var nav = config.Navigation;
         if (speed != nav.BuildSpeed)
         {
@@ -209,5 +237,9 @@ internal sealed class MapWatch : IDisposable
     }
 
     /// <summary>Stops building; nothing is saved after this.</summary>
-    public void Dispose() => Maps.Dispose();
+    public void Dispose()
+    {
+        Maps.Dispose();
+        Experience.Flush();
+    }
 }

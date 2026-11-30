@@ -36,7 +36,8 @@ internal sealed class CoreContext
         PlaceTest = new PlaceTest(this);
         PlaceWatch = new PlaceWatch(this);
         Navigation = new Game.Nav.MapWatch(config);
-        Mover = new Game.Nav.OwnNavigator(config, Navigation.Maps);
+        Mover = new Game.Nav.OwnNavigator(config, Navigation);
+        reportSections.Add(Navigation);
     }
 
     /// <summary>Provenance's version, as in the window and the bug report: "1.2.3".</summary>

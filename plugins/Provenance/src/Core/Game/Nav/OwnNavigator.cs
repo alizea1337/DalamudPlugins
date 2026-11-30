@@ -80,11 +80,11 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
     /// <summary>Links whose menu entry wasn't found this session (and character): the second time they are bad links too.</summary>
     private readonly MenuMisses menuMisses = new();
 
-    public OwnNavigator(Configuration config, NavMaps maps)
+    public OwnNavigator(Configuration config, MapWatch navigation)
     {
         this.config = config;
-        this.maps = maps;
-        driver = new TripDriver(OpenAhead, Environment.TickCount);
+        maps = navigation.Maps;
+        driver = new TripDriver(OpenAhead, Environment.TickCount, navigation.Experience.Trips);
         try
         {
             running = Services.PluginInterface.GetIpcProvider<bool>(RunningIpc);
@@ -433,7 +433,8 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
         RefreshLegacy();
         var sense = new TripSense(Now, me?.Position ?? Vector3.Zero, me?.Rotation ?? 0, state.Mounted, state.Flying, state.Diving,
             Busy: c[ConditionFlag.Mounting] || c[ConditionFlag.Mounting71] || c[ConditionFlag.MountOrOrnamentTransition]
-                  || c[ConditionFlag.Jumping] || c[ConditionFlag.Jumping61] || c[ConditionFlag.Casting]);
+                  || c[ConditionFlag.Jumping] || c[ConditionFlag.Jumping61] || c[ConditionFlag.Casting],
+            MayLearn: !c[ConditionFlag.InCombat] && !c[ConditionFlag.BoundByDuty] && !c[ConditionFlag.BoundByDuty56] && !c[ConditionFlag.BoundByDuty95]);
         var frame = MoveHooks.Frame;
         return new NavWorld(sense, Services.ClientState.TerritoryType,
             SwitchOn: config.Navigation.UseOwn,
@@ -554,7 +555,7 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
         CancelPlanning();
         cancel = new CancellationTokenSource();
         var token = cancel.Token;
-        var tripMaps = new NavTripMaps(maps);
+        var tripMaps = new NavTripMaps(maps, request.Mounted);
         // The links' conditions are read here, on the framework thread; the planner only gets plain data.
         var links = UsableLinks(Services.ClientState.TerritoryType, request.From);
         planning = Task.Run(() => TripPlanner.Plan(tripMaps, request, token, links), token);

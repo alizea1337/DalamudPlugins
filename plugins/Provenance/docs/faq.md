@@ -47,6 +47,13 @@ much of the PC that may take. The server info bar shows the map of the zone you'
 "Map: 40%" while building); clicking it opens the Navigation page. *Show the path and map* there draws the
 trip's path and the mapped ground into the game world, for checking the map.
 
+### Why does Provenance walk a different way after getting stuck?
+
+When a step aside and a new route both fail at the same place, Provenance remembers the spot and the direction
+it was walking. After three failures there within a week it looks for a way round. If the original route is the
+only one it can find, it keeps it. Walking successfully through the spot in that direction reduces its count.
+The observations stay on your PC. The bug report includes the current zone's observations and map correction IDs.
+
 ### Why aren't Grand Company supply missions, the Doman Enclave or leves supported?
 
 They aren't planned for now. They may come later if players ask for them.
