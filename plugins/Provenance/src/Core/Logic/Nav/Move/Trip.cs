@@ -140,6 +140,27 @@ public sealed class Trip
     private const int MostLandedOff = 2;
     /// <summary>Times a flight came down away from its spot (each a new way, at most <see cref="MostLandedAway"/>).</summary>
     private int landedAway;
+    /// <summary>Came down away from its spot: the way on from there is being worked out.</summary>
+    private bool downElsewhere;
+
+    /// <summary>
+    /// Bringing the character down: a flight that lands lies ahead (mounting and taking off for it included) or is
+    /// under way, or the way on is being worked out after coming down away from its spot. Nothing else should stop or
+    /// cut into the trip then: stopped in the air, the mount comes down wherever it is. Not while working out a first
+    /// way, nor walking after the landing.
+    /// </summary>
+    public bool Landing
+    {
+        get
+        {
+            if (Over) return false;
+            if (Phase == TripPhase.Replanning) return downElsewhere;
+            if (Phase == TripPhase.Planning) return false;
+            for (var i = leg; i < legs.Count; i++)
+                if (legs[i] is { Kind: LegKind.Fly, Land: true }) return true;
+            return false;
+        }
+    }
 
     /// <param name="seed">For the small variations (the wander, pauses, where it stops).</param>
     /// <param name="openAhead">Whether the map says one walks straight from a to b (for naming a closed gate); null: never said.</param>
@@ -205,6 +226,7 @@ public sealed class Trip
         }
         if (plan.Note.Length > 0) Note = plan.Note;
         var again = Phase == TripPhase.Replanning;
+        downElsewhere = false;
         var swap = retargeting;
         retargeting = false;
         legs = plan.Legs;
@@ -344,7 +366,7 @@ public sealed class Trip
         {
             TripPhase.Mount => Mounting(s),
             TripPhase.TakeOff => TakingOff(s),
-            TripPhase.Land => Landing(s),
+            TripPhase.Land => Land(s),
             TripPhase.Cruise or TripPhase.Walk => Following(s, before),
             TripPhase.StepAside => SteppingAside(s),
             TripPhase.Link => Linking(s),
@@ -434,7 +456,7 @@ public sealed class Trip
     /// down. Down on the ground: on the spot, the next leg; elsewhere (drifted onto a roof or a ledge beside it), the way
     /// on is worked out again from there, at most <see cref="MostLandedAway"/> times.
     /// </summary>
-    private TripOrder Landing(TripSense s)
+    private TripOrder Land(TripSense s)
     {
         Hold(s.Time);
         var spot = legs[leg].Points[^1] - new Vector3(0, TripPlanner.Hover, 0);
@@ -451,6 +473,7 @@ public sealed class Trip
                 return TripOrder.Still();
             }
             Note = $"Came down at {NavText.Where(s.Position)}, not on the landing spot {NavText.Where(spot)}; working out the way on from here.";
+            downElsewhere = true;
             Enter(TripPhase.Replanning, s.Time);
             replanAsked = false;
             return TripOrder.Still();

@@ -27,6 +27,8 @@ public class NavMoveTripPlannerTests
         public Func<Vector3, Vector3?> AirNearAnswer = p => new Vector3(p.X, Math.Max(p.Y, 2f), p.Z);
         public Func<Vector3, Vector3, AirPath> FlyAnswer = (a, b) => AirPaths.Straight(a, b);
         public Func<Vector3, float?> GroundUnderAnswer = _ => 0f;
+        /// <summary>Ground that is a small island of its own (a roof, a ledge): none unless told.</summary>
+        public Func<Vector3, bool> SmallIslandAnswer = _ => false;
         public readonly List<(Vector3, Vector3)> Walks = new();
 
         public Task<NavAnswer<GroundPath?>> Walk(Vector3 from, Vector3 to, CancellationToken cancel)
@@ -40,6 +42,7 @@ public class NavMoveTripPlannerTests
         public Vector3? AirNear(Vector3 point, AirMode mode, Vector3 from) => AirNearAnswer(point);
         public AirPath Fly(Vector3 from, Vector3 to, AirMode mode) => FlyAnswer(from, to);
         public float? GroundUnder(Vector3 point, float depth) => GroundUnderAnswer(point);
+        public bool? SmallIsland(Vector3 point) => SmallIslandAnswer(point);
     }
 
     private static NavAnswer<GroundPath?> Ready(GroundPath p) => new(NavStatus.Ready, p);
@@ -276,6 +279,7 @@ public class NavMoveTripPlannerTests
                 ? new Vector3(0, roofHeight + 1.5f, 301.5f)
                 : new Vector3(p.X, Math.Max(p.Y, OnRoof(p) ? roofHeight + 1 : 1), p.Z),
             GroundUnderAnswer = p => OnRoof(p) ? roofHeight : 0f,
+            SmallIslandAnswer = p => p.Y > 0.5f && OnRoof(p),
             WalkAnswer = (a, b) =>
             {
                 var aRoof = a.Y > 0.5f && OnRoof(a);
@@ -344,6 +348,23 @@ public class NavMoveTripPlannerTests
         Assert.Equal(r.From, walk.Points[0]);
         Assert.Equal(new Vector3(0, 0, 301.2f), walk.Points[1]);
         Assert.Equal(goal, walk.Points[^1]);
+        // The step off the edge is named, for the game's collision to say whether it is open.
+        Assert.Equal(0, walk.Drop);
+    }
+
+    [Fact]
+    public void AnEdgeTheGameSaysIsntOpenIsNotWalkedOffButFlownOffOrSaid()
+    {
+        var maps = StreetBesideARoof(roofHeight: 2f);
+        var shut = FromTheRoof() with { From = new Vector3(0, 2, 303), WalkOff = false };
+        var plan = Plan(maps, shut);
+        Assert.NotNull(plan.Failure);
+        Assert.Contains("isn't open", plan.Failure);
+
+        var flown = Plan(maps, shut with { MayFly = true, Mounted = true });
+        Assert.Null(flown.Failure);
+        Assert.Equal(LegKind.Fly, flown.Legs[0].Kind);
+        Assert.True(MathF.Abs(flown.Legs[0].Points[^1].Y - TripPlanner.Hover) < 0.1f, $"lands at {flown.Legs[0].Points[^1]}");
     }
 
     [Fact]
@@ -369,6 +390,33 @@ public class NavMoveTripPlannerTests
         Assert.NotNull(plan.Failure);
         Assert.Contains("roof or ledge", plan.Failure);
         Assert.Contains("no way down", plan.Failure);
+    }
+
+    [Fact]
+    public void AWayEndingOnTheWideGroundAboveAGoalInAHollowCountsAsThere()
+    {
+        // A gathering point down in a hollow whose floor the map can't join: the way ends on the rim, 2 yalms above it.
+        var maps = new FakeMaps
+        {
+            WalkAnswer = (a, b) => Ready(new GroundPath(PathEnd.Unreachable, new[] { a, new Vector3(0, 2, 49) }, polygons: 40)),
+        };
+        var plan = Plan(maps, Request(new Vector3(0, 0, 50), range: 1.5f));
+        Assert.Null(plan.Failure);
+        Assert.Equal(LegKind.Walk, Assert.Single(plan.Legs).Kind);
+    }
+
+    [Fact]
+    public void AWayEndingOnASmallIslandHighAboveTheGoalIsNotThere()
+    {
+        // The same rim, but a roof of its own beside the goal: from up there the game refuses the talk.
+        var maps = new FakeMaps
+        {
+            WalkAnswer = (a, b) => Ready(new GroundPath(PathEnd.Unreachable, new[] { a, new Vector3(0, 2, 49) }, polygons: 40)),
+            SmallIslandAnswer = p => p.Y > 1,
+        };
+        var plan = Plan(maps, Request(new Vector3(0, 0, 50), range: 1.5f));
+        Assert.NotNull(plan.Failure);
+        Assert.Contains("roof or ledge", plan.Failure);
     }
 
     [Fact]

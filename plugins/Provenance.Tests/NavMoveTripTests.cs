@@ -261,6 +261,79 @@ public class NavMoveTripTests
     }
 
     [Fact]
+    public void ATripIsLandingOnlyWhileAFlightThatLandsIsAheadOrItWorksTheWayOutAfterComingDownElsewhere()
+    {
+        // Working out a walk, or walking: not landing.
+        var walker = new Trip(Request(new Vector3(0, 0, 30)), seed: 3, openAhead: null);
+        walker.Begin(0);
+        Assert.False(walker.Landing);
+        walker.Planned(Walk(Vector3.Zero, new Vector3(0, 0, 30)), 0);
+        Assert.False(walker.Landing);
+
+        // Mounting for a flight that lands, flying it, coming down: landing; walking the rest after it: not.
+        var sim = new Sim();
+        var trip = Started(sim, Request(new Vector3(0, 0, 200), mayFly: true), Flight());
+        Assert.True(trip.Landing);
+        sim.Run(trip, 20, t => t.Phase == TripPhase.Cruise);
+        Assert.True(trip.Landing);
+
+        var landing = new Vector3(0, 0, 120);
+        var down = new Sim { Mounted = true, Flying = true, At = new Vector3(0, 20, 0), Speed = 15f };
+        var r = new TripRequest(down.At, landing + new Vector3(1.5f, 0, 0), 1f, MayFly: true, MayMount: true, Mounted: true, Flying: true, Diving: false);
+        var then = Started(down, r, LevelThenDown(landing));
+        down.Run(then, 60, t => t.Phase == TripPhase.Walk);
+        Assert.False(then.Landing);
+
+        // Came down on a roof beside the spot: working the way out from there is still the landing's.
+        var drifted = new Sim { Mounted = true, Flying = true, At = new Vector3(0, 20, 0), Speed = 15f, LandDrift = new Vector3(0, 0, 3), GroundAt = p => p.Z > 121.5f ? 2f : 0f };
+        var away = Started(drifted, r, LevelThenDown(landing));
+        drifted.Run(away, 60, t => t.Phase == TripPhase.Replanning);
+        Assert.True(away.Landing);
+    }
+
+    [Fact]
+    public void ComingDownAwayFromItsSpotAThirdTimeEndsTheTripWithAReason()
+    {
+        var landing = new Vector3(0, 0, 120);
+        var sim = new Sim { Mounted = true, Flying = true, At = new Vector3(0, 20, 0), Speed = 15f, LandDrift = new Vector3(0, 0, 3), GroundAt = p => p.Z > 121.5f ? 2f : 0f };
+        var r = new TripRequest(sim.At, landing + new Vector3(1.5f, 0, 0), 1f, MayFly: true, MayMount: true, Mounted: true, Flying: true, Diving: false);
+        var trip = Started(sim, r, LevelThenDown(landing));
+        for (var round = 1; round <= 3; round++)
+        {
+            sim.Run(trip, 60, t => t.Phase is TripPhase.Replanning or TripPhase.Failed);
+            if (round < 3)
+            {
+                Assert.Equal(TripPhase.Replanning, trip.Phase);
+                // The new way flies off the roof and down to the spot again; the mount drifts onto the roof again.
+                sim.Flying = true;
+                sim.At = new Vector3(0, 20, 0);
+                trip.Planned(LevelThenDown(landing), sim.T);
+            }
+        }
+        Assert.Equal(TripPhase.Failed, trip.Phase);
+        Assert.Contains("Came down away from the landing spot", trip.Failure);
+        Assert.Contains("3 times", trip.Failure);
+    }
+
+    [Fact]
+    public void GettingBackOverTheSpotIsBoundedThenTheMountIsBroughtDownWhereItIs()
+    {
+        // Something keeps the character 1.5 yalms short of its spot (a wall in the air at z 118.5): after 6 seconds of
+        // trying to get over it, Dismount where it is.
+        var landing = new Vector3(0, 0, 120);
+        var sim = new Sim { Mounted = true, Flying = true, At = new Vector3(0, 1.5f, 118.2f), Speed = 15f, WallAtZ = 118.5f };
+        var r = new TripRequest(sim.At, landing, 1f, MayFly: true, MayMount: true, Mounted: true, Flying: true, Diving: false);
+        var leg = new TripLeg(LegKind.Fly, new[] { sim.At, landing + new Vector3(0, TripPlanner.Hover, 0) }, AirMode.Fly, Land: true);
+        var trip = Started(sim, r, new TripPlan(new[] { leg }, false, "", null));
+        sim.Run(trip, 1, t => t.Phase == TripPhase.Land);
+        Assert.Equal(TripPhase.Land, trip.Phase);
+        var entered = sim.T;
+        sim.Run(trip, 10, _ => sim.Presses.Contains(TripPress.Dismount));
+        Assert.Contains(TripPress.Dismount, sim.Presses);
+        Assert.InRange(sim.T - entered, 5.5, 6.5);
+    }
+
+    [Fact]
     public void ALandingThatFailsTwiceEndsTheTripWithAReason()
     {
         var sim = new Sim { LandWorks = false };

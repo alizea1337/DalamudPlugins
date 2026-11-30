@@ -33,13 +33,23 @@ public interface ITripMaps
     /// solid between) within <paramref name="depth"/>; null otherwise.
     /// </summary>
     float? GroundUnder(Vector3 point, float depth);
+
+    /// <summary>
+    /// Whether the ground at a point is a small island of its own (a roof, a ledge, the top of a crate: fewer polygons
+    /// joined on foot than a closed pocket has); null when that can't be told yet.
+    /// </summary>
+    bool? SmallIsland(Vector3 point);
 }
 
 /// <summary>Where a trip starts and what the character may do.</summary>
 /// <param name="Range">The trip is done this near the goal.</param>
 /// <param name="MayFly">The caller lets it fly.</param>
 /// <param name="MayMount">Mounting up is allowed (not carrying something a mount would drop, the zone allows mounts).</param>
-public sealed record TripRequest(Vector3 From, Vector3 To, float Range, bool MayFly, bool MayMount, bool Mounted, bool Flying, bool Diving)
+/// <param name="WalkOff">
+/// A small drop off a roof or ledge beside the goal may be walked off (<see cref="TripPlanner.MaxDrop"/>); false once the
+/// game's collision said that edge isn't open (a railing, a wall, a gap under it).
+/// </param>
+public sealed record TripRequest(Vector3 From, Vector3 To, float Range, bool MayFly, bool MayMount, bool Mounted, bool Flying, bool Diving, bool WalkOff = true)
 {
     /// <summary>Flying or under water now.</summary>
     public bool InAir => Flying || Diving;
@@ -49,9 +59,10 @@ public enum LegKind : byte { Walk, Fly, Link }
 
 /// <summary>
 /// One leg of a trip: walked (or ridden) on the ground, or flown (a flown leg that lands ends just over the ground), or a
-/// link taken (<see cref="Link"/>: from its holder to its far end, its two points).
+/// link taken (<see cref="Link"/>: from its holder to its far end, its two points). A walk that steps off a roof or ledge
+/// names the corner at its edge (<see cref="Drop"/>; the next corner is the ground below), -1 for none.
 /// </summary>
-public sealed record TripLeg(LegKind Kind, IReadOnlyList<Vector3> Points, AirMode Mode = AirMode.Fly, bool Land = false, NavLink? Link = null)
+public sealed record TripLeg(LegKind Kind, IReadOnlyList<Vector3> Points, AirMode Mode = AirMode.Fly, bool Land = false, NavLink? Link = null, int Drop = -1)
 {
     /// <summary>A link taken, from its holder's spot to where it puts the character.</summary>
     public static TripLeg Taking(NavLink link) => new(LegKind.Link, new[] { link.From, link.To }, Link: link);
@@ -110,8 +121,8 @@ public static class TripPlanner
     /// <summary>A way ending this near the goal (or within the trip's range) and this little above or below counts as there.</summary>
     internal const float Beside = 1.5f, BesideRise = 3f;
     /// <summary>
-    /// A way that doesn't reach the goal's own floor and ends beside it at most this high above it counts as there (an NPC
-    /// behind a counter); higher, it ends on a roof or a ledge over the goal, from where the game doesn't let one talk.
+    /// A way that doesn't reach the goal's own floor and ends beside it on a small island of its own more than this
+    /// high above it isn't there: a roof or a ledge over the goal (<see cref="UpOnALedge"/>).
     /// </summary>
     private const float BesideAbove = 1.5f;
 
@@ -126,14 +137,17 @@ public static class TripPlanner
         var walk = await maps.Walk(r.From, r.To, cancel).ConfigureAwait(false);
         if (walk.Status != NavStatus.Ready || walk.Value is not { } ground) return NotAnswered(walk.Status, "the ground");
         var (onFoot, why, passing) = Judge(ground, r.To, r.Range);
+        if (onFoot && UpOnALedge(maps, ground, r.To) is { } ledge) (onFoot, why) = (false, ledge);
         var corners = ground.Corners;
+        var drop = -1;
         var length = ground.Corners.Count > 0 ? ground.Length : Vector3.Distance(r.From, r.To);
         // Standing on a roof or a ledge beside the goal (an island of its own): a small drop is walked off.
-        if (!onFoot && await OffTheEdge(maps, r, ground, cancel).ConfigureAwait(false) is var (down, stuck))
+        if (!onFoot && await OffTheEdge(maps, r, ground, cancel).ConfigureAwait(false) is var (down, edge, stuck))
         {
             if (down != null)
             {
                 corners = down;
+                drop = edge;
                 length = Length(down);
                 onFoot = true;
             }
@@ -171,7 +185,7 @@ public static class TripPlanner
 
         if (failure != null) return TripPlan.Fail(failure, passing);
         if (!onFoot) return TripPlan.Fail($"No way there: {why}.", passing);
-        return new TripPlan(new[] { new TripLeg(LegKind.Walk, corners) }, r.MayMount && !r.Mounted && length >= RideFrom, note, null);
+        return new TripPlan(new[] { new TripLeg(LegKind.Walk, corners, Drop: drop) }, r.MayMount && !r.Mounted && length >= RideFrom, note, null);
     }
 
     /// <summary>
@@ -194,29 +208,47 @@ public static class TripPlanner
     /// ground where the walk starts (a roof too small or steep for the map, whose walk starts on the ground under it),
     /// or on ground of its own whose walk ends at its edge. From there (the character, or the walk's end) the goal's
     /// ground nearest, found by a walk out from the goal: a drop of at most <see cref="MaxDrop"/> onto it is walked off,
-    /// then on to the goal. Otherwise the plain reason. Both null when the character isn't on a roof or ledge beside it.
+    /// then on to the goal (the ground below is the goal's own: the walk out from the goal ends on it). Otherwise the
+    /// plain reason. The walk, the index of its corner at the edge, and the reason: walk and reason null when the
+    /// character isn't on a roof or ledge beside it. Whether the edge is open (no railing, no gap under it) the game's
+    /// collision tells: the navigator asks it before walking off, and plans again with <see cref="TripRequest.WalkOff"/>
+    /// false when it isn't.
     /// </summary>
-    private static async Task<(IReadOnlyList<Vector3>? Walk, string? Why)> OffTheEdge(ITripMaps maps, TripRequest r, GroundPath ground, CancellationToken cancel)
+    private static async Task<(IReadOnlyList<Vector3>? Walk, int Edge, string? Why)> OffTheEdge(ITripMaps maps, TripRequest r, GroundPath ground, CancellationToken cancel)
     {
-        if (ground.Links.Count > 0) return (null, null);
+        if (ground.Links.Count > 0) return (null, -1, null);
         IReadOnlyList<Vector3> toEdge;
         if (ground.End == PathEnd.StartOffMesh || ground.Corners.Count > 0 && r.From.Y - ground.Corners[0].Y > LedgeAbove) toEdge = new[] { r.From };
         else if (ground.End == PathEnd.Unreachable && ground.Corners.Count > 0) toEdge = ground.Corners;
-        else return (null, null);
+        else return (null, -1, null);
         var edge = toEdge[^1];
-        if (Flat(edge, r.To) > DropBeside) return (null, null);
+        if (Flat(edge, r.To) > DropBeside) return (null, -1, null);
         var fromGoal = await maps.Walk(r.To, edge, cancel).ConfigureAwait(false);
-        if (!fromGoal.IsReady || fromGoal.Value is not { End: PathEnd.Complete or PathEnd.Unreachable, Corners.Count: > 0 } up || up.Links.Count > 0) return (null, null);
+        if (!fromGoal.IsReady || fromGoal.Value is not { End: PathEnd.Complete or PathEnd.Unreachable, Corners.Count: > 0 } up || up.Links.Count > 0) return (null, -1, null);
         var below = up.Corners[^1];
         var drop = edge.Y - below.Y;
-        if (drop < LedgeAbove) return (null, null);
+        if (drop < LedgeAbove) return (null, -1, null);
         var beside = $"the character is on a roof or ledge {Flat(edge, r.To):0} yalms beside it, not joined on foot to its ground,";
-        if (Flat(edge, below) > DropOut) return (null, $"{beside} with no way down");
-        if (drop > MaxDrop) return (null, $"{beside} with no way down (a {drop:0.0}-yalm drop; more than {MaxDrop:0.0} isn't walked off)");
+        if (Flat(edge, below) > DropOut) return (null, -1, $"{beside} with no way down");
+        if (drop > MaxDrop) return (null, -1, $"{beside} with no way down (a {drop:0.0}-yalm drop; more than {MaxDrop:0.0} isn't walked off)");
+        if (!r.WalkOff) return (null, -1, $"{beside} with no way down (its edge isn't open: a railing or a wall, or a gap under it)");
         var walk = new List<Vector3>(toEdge.Count + up.Corners.Count);
         walk.AddRange(toEdge);
         for (var i = up.Corners.Count - 1; i >= 0; i--) walk.Add(up.Corners[i]);
-        return (walk, null);
+        return (walk, toEdge.Count - 1, null);
+    }
+
+    /// <summary>
+    /// A way that doesn't reach the goal's floor and ends beside it, more than <see cref="BesideAbove"/> above it, on a
+    /// small island of its own: a roof or a ledge over the goal, from where the game doesn't let one talk. The plain
+    /// reason, or null (an end on the wide ground round a goal in a hollow still counts as there).
+    /// </summary>
+    private static string? UpOnALedge(ITripMaps maps, GroundPath ground, Vector3 goal)
+    {
+        if (ground.End != PathEnd.Unreachable || ground.Corners.Count == 0) return null;
+        var end = ground.Corners[^1];
+        if (end.Y - goal.Y <= BesideAbove || maps.SmallIsland(end) != true) return null;
+        return $"the way ends on a roof or ledge {end.Y - goal.Y:0} yalms above it";
     }
 
     private static float Flat(Vector3 a, Vector3 b) => Vector2.Distance(new Vector2(a.X, a.Z), new Vector2(b.X, b.Z));
@@ -356,6 +388,7 @@ public static class TripPlanner
             (flight, landing, path) = instead;
         if (Joined(path) && Near(landing, r.To, r.Range)) return new TripPlan(new[] { flight.Leg }, mount, "", null);
         var (onFoot, why, passing) = Judge(path, r.To, r.Range);
+        if (onFoot && UpOnALedge(maps, path, r.To) is { } ledge) (onFoot, why) = (false, ledge);
         if (!onFoot) return TripPlan.Fail($"No way there: the flight lands {Vector3.Distance(landing, r.To):0} yalms from it, and from there {why}.", passing);
         return new TripPlan(new[] { flight.Leg, new TripLeg(LegKind.Walk, path.Corners) }, mount, "", null);
     }
@@ -474,7 +507,7 @@ public static class TripPlanner
         }
         if (ground.Corners.Count == 0) return (false, "the map found no way on foot", false);
         var end = ground.Corners[^1];
-        if (ground.End == PathEnd.Complete || Near(end, goal, range) && end.Y - goal.Y <= BesideAbove) return (true, "", false);
+        if (ground.End == PathEnd.Complete || Near(end, goal, range)) return (true, "", false);
         var flat = Vector2.Distance(new Vector2(end.X, end.Z), new Vector2(goal.X, goal.Z));
         return (false, $"on foot the map's way ends {flat:0} yalms short of it", false);
     }

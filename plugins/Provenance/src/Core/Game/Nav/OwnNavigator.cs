@@ -14,6 +14,7 @@ using FFXIVClientStructs.FFXIV.Client.Game.UI;
 using FFXIVClientStructs.FFXIV.Client.Game.WKS;
 using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
+using FFXIVClientStructs.FFXIV.Common.Component.BGCollision;
 using Provenance.Core.Logic.Nav.Links;
 using Provenance.Core.Logic.Nav.Maps;
 using Provenance.Core.Logic.Nav.Move;
@@ -107,6 +108,8 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
     public bool Busy => driver.Busy;
 
     public bool Pathfinding => driver.Pathfinding;
+
+    public bool Landing => driver.Trip is { Landing: true };
 
     public NavFailure? Failure => driver.Failure;
 
@@ -459,6 +462,17 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
 
     private void Planned(TripPlan plan)
     {
+        // A walk off a roof or ledge beside the goal: the game's collision says whether its edge is open. Shut (a railing,
+        // a wall, a gap under it), the way is worked out again without walking off (flown off, or a plain reason).
+        if (plan.Failure == null && driver.Trip is { Request.WalkOff: true } shutFor && Services.Objects.LocalPlayer is { } me
+            && plan.Legs.FirstOrDefault(l => l.Drop >= 0 && l.Drop + 1 < l.Points.Count) is { } walkOff
+            && DropShut(walkOff.Points[walkOff.Drop], walkOff.Points[walkOff.Drop + 1], shutFor.Request.To) is { } shut)
+        {
+            Note($"not walking off at {NavText.Where(walkOff.Points[walkOff.Drop])}: {shut}; working the way out again without it");
+            var state = State();
+            StartPlanning(shutFor.Request with { From = me.Position, Mounted = state.Mounted, Flying = state.Flying, Diving = state.Diving, WalkOff = false });
+            return;
+        }
         if (plan.Failure == null)
         {
             maps.Show(plan.Legs.Where(l => l.Kind != LegKind.Link).SelectMany(l => l.Points).ToList(), plan.Legs.Any(l => l.Kind == LegKind.Fly));
@@ -470,6 +484,36 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
         if (driver.Trip is { TimeLimit: > 0 } trip && plan.Failure == null) Note($"time limit {trip.TimeLimit:0} s");
         if (plan.Failure == null && driver.Trip is { WayEnd: { } end } t && Vector3.Distance(end, t.Request.To) is var off and > 1f)
             Note($"the way ends {off:0.0} yalms from the goal itself, as near as the map's ground reaches");
+    }
+
+    /// <summary>The walk-off is checked for a railing or wall at these heights over its edge.</summary>
+    private static readonly float[] DropRailAt = { 0.6f, 1.4f };
+    /// <summary>The ground where a walk-off comes down may lie at most this far under the ground the planner found there.</summary>
+    private const float DropGapSlack = 0.6f;
+
+    /// <summary>
+    /// Whether the edge of a walk-off isn't open, by the game's collision (framework thread): something solid across it
+    /// at knee or chest height (a railing, a wall), or no ground right under where it comes down (a gap). The plain
+    /// reason, or null when it is open.
+    /// </summary>
+    private static string? DropShut(Vector3 edge, Vector3 below, Vector3 goal)
+    {
+        var across = new Vector3(below.X - edge.X, 0, below.Z - edge.Z);
+        if (across.Length() < 0.3f) across = new Vector3(goal.X - edge.X, 0, goal.Z - edge.Z);
+        if (across.Length() < 1e-3f) return null;
+        var way = Vector3.Normalize(across);
+        var reach = MathF.Max(1.5f, across.Length() + 0.5f);
+        foreach (var up in DropRailAt)
+            if (BGCollisionModule.RaycastMaterialFilter(edge + new Vector3(0, up, 0), way, out _, reach)) return "something solid across its edge (a railing or a wall)";
+        // Straight down where it comes down, a yalm out and at the ground below: the ground must be there.
+        var fall = edge.Y - below.Y + 0.5f + DropGapSlack;
+        foreach (var at in new[] { edge + way, below })
+        {
+            var from = new Vector3(at.X, edge.Y + 0.5f, at.Z);
+            if (!BGCollisionModule.RaycastMaterialFilter(from, -Vector3.UnitY, out var hit, fall) || hit.Point.Y < below.Y - DropGapSlack)
+                return "no ground right under where it comes down (a gap)";
+        }
+        return null;
     }
 
     /// <summary>A choice the player should know of: in the chat once a zone visit (every time for the test command).</summary>

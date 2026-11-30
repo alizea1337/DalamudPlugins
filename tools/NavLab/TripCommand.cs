@@ -94,6 +94,8 @@ public sealed class TripCommand : ICommand
 
         public AirPath Fly(Vector3 from, Vector3 to, AirMode mode) => air.Find(from, to, mode);
 
+        public bool? SmallIsland(Vector3 point) => ground.SmallIsland(point);
+
         public float? GroundUnder(Vector3 point, float depth)
         {
             if (air.FloorUnder(point) is not { } floor || point.Y - floor > depth + air.Settings.Margin) return null;

@@ -71,6 +71,8 @@ public sealed class NavTripMaps : ITripMaps
     public AirPath Fly(Vector3 from, Vector3 to, AirMode mode)
         => maps.Air is { } air ? air.Find(from, to, mode) : AirPath.None(AirReason.StartNotFree);
 
+    public bool? SmallIsland(Vector3 point) => maps.SmallIsland(point) is { IsReady: true } answer ? answer.Value : null;
+
     public float? GroundUnder(Vector3 point, float depth)
     {
         // With a flight map: the floor of the free space the point is in, which is clear straight down by its making.

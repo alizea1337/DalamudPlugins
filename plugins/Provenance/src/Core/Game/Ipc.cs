@@ -107,6 +107,8 @@ internal interface INavigator
     float BuildProgress { get; }
     bool Busy { get; }
     bool Pathfinding { get; }
+    /// <summary>The trip is bringing the character down (a flight that lands lies ahead or is under way); vnavmesh: never said.</summary>
+    bool Landing { get; }
     /// <param name="mayMount">It may mount up on its own (Provenance's navigation only; vnavmesh never mounts).</param>
     bool MoveTo(Vector3 destination, bool fly, bool mayMount = true);
     bool MoveCloseTo(Vector3 destination, bool fly, float range, bool mayMount = true);
@@ -133,6 +135,7 @@ internal sealed class Vnavmesh : INavigator
     public float BuildProgress => Ipc.Func("vnavmesh.Nav.BuildProgress", -1f);
     public bool Busy => Ipc.Func("vnavmesh.SimpleMove.PathfindInProgress", false) || Ipc.Func("vnavmesh.Path.IsRunning", false);
     public bool Pathfinding => Ipc.Func("vnavmesh.SimpleMove.PathfindInProgress", false);
+    public bool Landing => false;
 
     public bool MoveTo(Vector3 destination, bool fly, bool mayMount = true)
         => Ipc.Func("vnavmesh.SimpleMove.PathfindAndMoveTo", destination, fly, false);
@@ -208,6 +211,9 @@ internal static class Vnav
 
     /// <summary>True while a path is still being worked out: the character stands still meanwhile (a long flight can take several seconds).</summary>
     public static bool Pathfinding => Current.Pathfinding;
+
+    /// <summary>Provenance's own navigation is bringing the character down (<see cref="Logic.Nav.Move.Trip.Landing"/>); never with vnavmesh.</summary>
+    public static bool Landing => Current.Landing;
 
     /// <summary>
     /// Still moving on a trip given a time to finish: with vnavmesh until then; with Provenance's own navigation for as

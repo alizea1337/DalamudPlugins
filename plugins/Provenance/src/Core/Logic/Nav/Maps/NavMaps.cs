@@ -328,6 +328,20 @@ public sealed class NavMaps : INavMaps, IDisposable
     public bool BuiltAround(Vector3 point, float half)
         => Unanswerable(out var s) == null && Built(s!, Area.Round(point, half));
 
+    /// <summary>
+    /// Whether the ground at a point is a small island of its own (a roof, a ledge, the top of a crate), counted over the
+    /// tiles built round it.
+    /// </summary>
+    public NavAnswer<bool> SmallIsland(Vector3 point)
+    {
+        if (Unanswerable(out var s) is { } why) return new(why, false);
+        if (!Built(s!, Area.Round(point, SmallIslandAround))) return new(NavStatus.NotReady, false);
+        return new(NavStatus.Ready, s!.Ground.SmallIsland(point));
+    }
+
+    /// <summary>The tiles this far round a point are built before its island is counted (a small island lies within them).</summary>
+    private const float SmallIslandAround = 16f;
+
     public NavAnswer<float?> HeightAt(float x, float z, float nearY, float within = 4f, bool walkOnly = false)
     {
         if (Unanswerable(out var s) is { } why) return new(why, null);

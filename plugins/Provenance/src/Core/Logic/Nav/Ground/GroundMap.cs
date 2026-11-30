@@ -207,6 +207,12 @@ public sealed class GroundMap : IDisposable
     internal int Reachable(Vector3 point, int limit = 100_000) => Island(point, limit, null);
 
     /// <summary>
+    /// Whether the ground nearest <paramref name="point"/> is a small island of its own: fewer polygons joined on foot
+    /// than a closed pocket has (<see cref="PocketLimit"/>). False off the map.
+    /// </summary>
+    public bool SmallIsland(Vector3 point) => Island(point, PocketLimit, null) is > 0 and < PocketLimit;
+
+    /// <summary>
     /// The corners of every polygon on the island <see cref="Reachable"/> counts (up to <paramref name="limit"/>
     /// polygons), for the bench's look at where two islands come closest.
     /// </summary>
