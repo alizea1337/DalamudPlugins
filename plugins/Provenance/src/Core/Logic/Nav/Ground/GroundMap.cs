@@ -220,19 +220,33 @@ public sealed class GroundMap : IDisposable
     }
 
     /// <summary>
-    /// Every polygon joined on the ground (walked or swum) to the ground nearest <paramref name="point"/> whose centre
-    /// lies within <paramref name="reach"/> of it across, at most <paramref name="limit"/>, handed to
-    /// <paramref name="sink"/> under the map's shared lock: for drawing the ground round the character, without the
-    /// islands nobody gets to from there (a stream sunk between walls, the top of a crate).
+    /// Every polygon joined on the ground (walked or swum) to the ground nearest <paramref name="point"/> (within a yalm
+    /// across and <paramref name="upDown"/> up or down, so from a flight too) whose centre lies within
+    /// <paramref name="reach"/> of it across, at most <paramref name="limit"/>, handed to <paramref name="sink"/> under the
+    /// map's shared lock: for drawing the ground round the character, without the islands nobody gets to from there (a
+    /// stream sunk between walls, the top of a crate).
     /// </summary>
-    public void JoinedAround(Vector3 point, float reach, int limit, PolygonSink sink)
-        => Read((point, reach, limit, sink), static (map, s, q) => map.Joined(s, q.point, q.reach, q.limit, q.sink));
+    public void JoinedAround(Vector3 point, float reach, int limit, PolygonSink sink, float upDown = 2f)
+        => Read((point, reach, limit, sink, upDown), static (map, s, q) => map.Joined(s, q.point, q.reach, q.limit, q.sink, q.upDown));
 
-    private int Joined(Searcher s, Vector3 point, float reach, int limit, PolygonSink sink)
+    /// <summary>The flood's own buffers, kept from one call to the next (one flood at a time: the overlay's).</summary>
+    private readonly object joinedGate = new();
+    private readonly HashSet<long> joinedSeen = new();
+    private readonly Queue<long> joinedQueue = new();
+
+    private int Joined(Searcher s, Vector3 point, float reach, int limit, PolygonSink sink, float upDown)
     {
-        if (!Locate(s, point, 1f, Settings.AgentHeight, out var start, out _)) return 0;
-        var seen = new HashSet<long> { start };
-        var queue = new Queue<long>();
+        if (!Locate(s, point, 1f, MathF.Max(upDown, Settings.AgentHeight), out var start, out _)) return 0;
+        lock (joinedGate) return Joined(start, point, reach, limit, sink);
+    }
+
+    private int Joined(long start, Vector3 point, float reach, int limit, PolygonSink sink)
+    {
+        var seen = joinedSeen;
+        var queue = joinedQueue;
+        seen.Clear();
+        queue.Clear();
+        seen.Add(start);
         queue.Enqueue(start);
         Span<Vector3> corners = stackalloc Vector3[DtDetour.DT_VERTS_PER_POLYGON];
         var sent = 0;

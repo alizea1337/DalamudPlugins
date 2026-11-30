@@ -206,6 +206,8 @@ public sealed class Trip
         request = request with { To = to, Range = range };
         finalArrive = Arrival(range);
         retargeting = true;
+        // How short of the new goal the way ends is known once its way is there.
+        ShortBy = 0;
         return true;
     }
 

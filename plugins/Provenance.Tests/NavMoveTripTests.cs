@@ -380,6 +380,18 @@ public class NavMoveTripTests
     }
 
     [Fact]
+    public void ANewGoalIsNotSaidToBeShortUntilItsWayIsThere()
+    {
+        var sim = new Sim { At = new Vector3(30, 0, 0) };
+        var trip = new Trip(new TripRequest(sim.At, new Vector3(22, 0, 0), 1f, false, false, false, false, false), 3, null);
+        trip.Planned(Walk(sim.At, new Vector3(26, 0, 0)), sim.T);
+        Assert.True(trip.ShortBy > 3);
+        sim.Run(trip, 0.2);
+        Assert.True(trip.Retarget(new Vector3(30, 0, 10), 1f));
+        Assert.Equal(0f, trip.ShortBy);
+    }
+
+    [Fact]
     public void AFlightThatLandsBesideTheGoalIsNotShort()
     {
         var goal = new Vector3(0, 0, 100);

@@ -676,10 +676,11 @@ internal sealed unsafe partial class Travel
             {
                 Vnav.Stop();
                 // The game's check not there (a patch moved it): unknown, so the talk itself is tried from here.
-                if (Interact.InReach(there) is not false)
+                var inReach = Interact.InReach(there);
+                if (inReach is not false)
                 {
                     Note($"{what}: arrived as close as {Vnav.MapName} gets, {flat:0.0} yalms from the target ({near.By:0.0} yalms past the map's ground); "
-                         + (Interact.InReach(there) == true ? "the game lets the character interact from here" : "the game's reach check isn't there, trying from here"));
+                         + (inReach == true ? "the game lets the character interact from here" : "the game's reach check isn't there, trying from here"));
                     Current = State.Arrived;
                     Status = "Arrived at " + what;
                     return;

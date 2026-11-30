@@ -29,17 +29,20 @@ internal sealed unsafe class MapOverlay
     /// <summary>Points closer to the camera's plane than this are cut off (in the projection's w: yalms in front).</summary>
     private const float Near = 0.1f;
 
-    private readonly record struct Polygon(Vector3[] Corners, GroundFlags Flags, Vector3 Centre);
 
     private readonly Configuration config;
     private readonly NavMaps maps;
     private readonly Func<bool> tripRunning;
     private readonly PathFade fade = new();
     private readonly System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
-    /// <summary>The ground is asked for again at least this often (tiles are built meanwhile).</summary>
-    private const double AskEvery = 1.0;
+    /// <summary>The ground is asked for again at least this often (tiles are built meanwhile), and never more often than <see cref="AskAtMost"/>.</summary>
+    private const double AskEvery = 1.0, AskAtMost = 0.5;
+    /// <summary>The ground under a flying character is looked for this far down.</summary>
+    private const float FlightDepth = 60f;
     private readonly List<Vector2> clipped = new(16);
-    private readonly List<Polygon> chosen = new();
+    /// <summary>The polygons drawn: their corners one after another in <see cref="chosenCorners"/>, kept from one ask to the next.</summary>
+    private readonly List<(int Start, int Count, GroundFlags Flags)> chosen = new();
+    private readonly List<Vector3> chosenCorners = new();
     private Vector3 chosenAt = new(float.MaxValue);
     private double chosenWhen = double.NegativeInfinity;
     private uint territory;
@@ -50,7 +53,11 @@ internal sealed unsafe class MapOverlay
         this.config = config;
         this.maps = maps;
         this.tripRunning = tripRunning;
+        collect = Collect;
     }
+
+    /// <summary><see cref="Collect"/>, made once (no delegate made per ask).</summary>
+    private readonly PolygonSink collect;
 
     public void Draw()
     {
@@ -80,10 +87,12 @@ internal sealed unsafe class MapOverlay
 
         if (config.Navigation.ShowMapGround)
         {
-            foreach (var polygon in Chosen(ground, me.Position))
+            Choose(ground, me.Position);
+            var all = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(chosenCorners);
+            foreach (var polygon in chosen)
             {
                 var water = (polygon.Flags & GroundFlags.Swim) != 0;
-                if (Project(polygon.Corners, view, screen, origin, closed: true) < 3) continue;
+                if (Project(all.Slice(polygon.Start, polygon.Count), view, screen, origin, closed: true) < 3) continue;
                 for (var i = 1; i + 1 < clipped.Count; i++) draw.AddTriangleFilled(clipped[0], clipped[i], clipped[i + 1], water ? waterFill : walkFill);
                 for (var i = 0; i < clipped.Count; i++) draw.AddLine(clipped[i], clipped[(i + 1) % clipped.Count], water ? waterLine : walkLine, 1f);
             }
@@ -117,21 +126,22 @@ internal sealed unsafe class MapOverlay
     /// most <see cref="MostPolygons"/>. Asked again only when the character has moved a yalm or <see cref="AskEvery"/>
     /// has passed.
     /// </summary>
-    private List<Polygon> Chosen(GroundMap ground, Vector3 here)
+    private void Choose(GroundMap ground, Vector3 here)
     {
         var now = clock.Elapsed.TotalSeconds;
-        if (Vector3.DistanceSquared(here, chosenAt) <= 1f && now - chosenWhen < AskEvery) return chosen;
+        var since = now - chosenWhen;
+        if (since < AskAtMost || Vector3.DistanceSquared(here, chosenAt) <= 1f && since < AskEvery) return;
         chosenAt = here;
         chosenWhen = now;
         chosen.Clear();
-        ground.JoinedAround(here, Reach, MostPolygons, (corners, flags) =>
-        {
-            var copy = corners.ToArray();
-            var sum = Vector3.Zero;
-            foreach (var p in copy) sum += p;
-            chosen.Add(new Polygon(copy, flags, sum / copy.Length));
-        });
-        return chosen;
+        chosenCorners.Clear();
+        ground.JoinedAround(here, Reach, MostPolygons, collect, FlightDepth);
+    }
+
+    private void Collect(ReadOnlySpan<Vector3> corners, GroundFlags flags)
+    {
+        chosen.Add((chosenCorners.Count, corners.Length, flags));
+        foreach (var c in corners) chosenCorners.Add(c);
     }
 
     /// <summary>
