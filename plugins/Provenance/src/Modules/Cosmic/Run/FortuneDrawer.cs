@@ -336,7 +336,9 @@ internal sealed unsafe class FortuneDrawer
     private static readonly Lazy<IReadOnlyList<QuestionShape>> PriceQuestion = new(() => Questions.Raw("custom/009/CtsWksLot_00918", 1, 24, 25));
 
     /// <summary>After a spin: "Pay … to draw another cosmic fortune?" and "Trade … to draw another Big Bang fortune?" (Addon 16915, 16934).</summary>
-    private static readonly Lazy<IReadOnlyList<QuestionShape>> AgainQuestion = new(() => Questions.Addon(16915, 16934));
+    public static readonly uint[] AgainQuestionRows = { 16915, 16934 };
+
+    private static readonly Lazy<IReadOnlyList<QuestionShape>> AgainQuestion = new(() => Questions.Addon(AgainQuestionRows));
 
     /// <summary>Either of them (the wheels' Yes/No may be either).</summary>
     private static readonly Lazy<IReadOnlyList<QuestionShape>> DrawQuestions = new(() => PriceQuestion.Value.Concat(AgainQuestion.Value).ToList());

@@ -148,8 +148,8 @@ internal static class BugReport
         // One that fails as a whole says so like any other part, and the rest of the report still comes.
         foreach (var section in core.ReportSections) report.Write(section);
 
-        // What a game update broke: the last /prov selfcheck, or one run now (a few seconds, only reading).
-        Part("The self-check", () => (Game.SelfCheck.Last ?? Game.SelfCheck.Run(core)).Write(report));
+        // What a game update broke: the last /prov selfcheck with its time, or that none was run (never one run here).
+        Part("The self-check", () => Game.SelfCheck.Write(report));
 
         Part("The debug log", () =>
         {

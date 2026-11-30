@@ -80,39 +80,42 @@ internal sealed unsafe class RodHooks : IDisposable
     }
 
     /// <summary>
-    /// For <c>/prov selfcheck</c>: each function has an address (ClientStructs', else the fallback pattern found exactly
-    /// once), and each hook can be made: the ones already made are reported as such, the others are made disabled and
-    /// let go at once (only a fishing session enables them). Framework thread.
+    /// For <c>/prov selfcheck</c>, only reading: each function has an address (ClientStructs', else the fallback pattern
+    /// matching exactly once), and the hooks are reported as made, failed, or (not made yet) checked at the first cast.
+    /// It never makes a hook. Any thread.
     /// </summary>
     public List<CheckItem> SelfCheck()
     {
         var items = new List<CheckItem>();
         const string feature = "Fishing";
         const string off = "rod fishing can't run until it's fixed (a fishing step stops with that reason)";
-        var ua = ActionManager.Addresses.UseAction.Value;
-        var uc = AgentCatch.Addresses.UpdateCatch.Value;
-        if (ua == 0) items.Add(GameChecks.Signature(feature, "casting (ActionManager.UseAction)", UseActionSignature, off));
-        if (uc == 0) items.Add(GameChecks.Signature(feature, "catching (AgentCatch.UpdateCatch)", UpdateCatchSignature, off));
-        if (ua == 0 && Services.SigScanner.TryScanText(UseActionSignature, out var foundUa)) ua = foundUa;
-        if (uc == 0 && Services.SigScanner.TryScanText(UpdateCatchSignature, out var foundUc)) uc = foundUc;
-        items.Add(useAction != null && !disposed ? CheckItem.Ok(feature, CheckKind.Hook, "casting (made)")
-            : GameChecks.Hook<ActionManager.Delegates.UseAction>(feature, "casting", ua, UseActionDetour, off));
-        items.Add(updateCatch != null && !disposed ? CheckItem.Ok(feature, CheckKind.Hook, "catching (made)")
-            : GameChecks.Hook<AgentCatch.Delegates.UpdateCatch>(feature, "catching", uc, UpdateCatchDetour, off));
-        items.Add(playAnimation != null && !disposed ? CheckItem.Ok(feature, CheckKind.Hook, "the bite (made)")
-            : GameChecks.Hook<FishingEventHandler.Delegates.PlayAnimation>(feature, "the bite", PlayAnimationAddress(), PlayAnimationDetour, off));
+        items.Add(ActionManager.Addresses.UseAction.Value != 0
+            ? CheckItem.Ok(feature, CheckKind.Function, "casting (ActionManager.UseAction)")
+            : GameChecks.Signature(feature, "casting (ActionManager.UseAction)", UseActionSignature, off));
+        items.Add(AgentCatch.Addresses.UpdateCatch.Value != 0
+            ? CheckItem.Ok(feature, CheckKind.Function, "catching (AgentCatch.UpdateCatch)")
+            : GameChecks.Signature(feature, "catching (AgentCatch.UpdateCatch)", UpdateCatchSignature, off));
+        var table = FishingEventHandler.StaticVirtualTablePointer;
+        items.Add(table != null
+            ? CheckItem.Ok(feature, CheckKind.Function, "the bite (FishingEventHandler's table)")
+            : new CheckItem(feature, CheckKind.Function, "the bite (FishingEventHandler's table)", CheckState.WhenSeen, "taken from the live fishing handler at the first cast"));
+        if (Working) items.Add(CheckItem.Ok(feature, CheckKind.Hook, "casting, catching and the bite (made)"));
+        else if (Failure != null) items.Add(CheckItem.Broken(feature, CheckKind.Hook, "casting, catching and the bite", Failure, off));
+        else items.Add(new CheckItem(feature, CheckKind.Hook, "casting, catching and the bite", CheckState.WhenSeen, "made at the first cast"));
         return items;
     }
 
+    /// <summary>ClientStructs' address, else the fallback pattern's when it matches exactly once (never the first of several).</summary>
     private static nint Resolve(string name, nint known, string signature)
     {
         if (known != 0) return known;
-        if (Services.SigScanner.TryScanText(signature, out var found) && found != 0)
+        var found = Signatures.Unique(signature, out var why);
+        if (found != 0)
         {
             Services.Log.Warning($"{name}: ClientStructs had no address, found it by signature at {found:X}");
             return found;
         }
-        Services.Log.Error($"{name}: no address (signature {signature})");
+        Services.Log.Error($"{name}: no address; the fallback pattern {why} (signature {signature})");
         return 0;
     }
 

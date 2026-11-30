@@ -46,6 +46,10 @@ internal sealed class CosmicChecks : ISelfCheckPart
         }
         else yield return new CheckItem(Feature, CheckKind.Table, "the tables against this game's missions", CheckState.WhenSeen, "the catalogue is still being read; run it again in a moment");
 
+        const string asks = "that question is left alone, so the step stops at it";
+        foreach (var item in GameChecks.AddonTexts(Feature, "the draw-again question", asks, Run.FortuneDrawer.AgainQuestionRows)) yield return item;
+        foreach (var item in GameChecks.AddonTexts(Feature, "the flight's question", asks, Run.PlanetTrip.TravelQuestionRows)) yield return item;
+
         const string menus = "that step falls back to English words or stops at the menu";
         yield return GameChecks.RawSheet(Feature, "custom/009/CtsWksSdgAttendant_00920", "the tool upgrade's question isn't recognised, so it is declined and the upgrade stops");
         yield return GameChecks.RawSheet(Feature, "custom/009/CtsWksLot_00918", menus);

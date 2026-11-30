@@ -772,7 +772,9 @@ internal sealed unsafe class DeliveryRun : IActivity
     private static string SkipperText() => Scene.CutsceneSkipperHooked?.ToString() ?? "unknown";
 
     /// <summary>The game's question when the scrips would go over the cap: "Unable to receive the following items: … Proceed?" (Addon 5719).</summary>
-    private static readonly Lazy<IReadOnlyList<Core.Logic.Text.QuestionShape>> CapQuestion = new(() => Questions.Addon(5719));
+    public static readonly uint[] CapQuestionRows = { 5719 };
+
+    private static readonly Lazy<IReadOnlyList<Core.Logic.Text.QuestionShape>> CapQuestion = new(() => Questions.Addon(CapQuestionRows));
 
     /// <summary>After the hand-over: the scrip-cap question, a rank-up (cutscene, rewards), the client's thanks; done once the game counts it.</summary>
     private void TickAfter(PlannedDelivery d, int count)

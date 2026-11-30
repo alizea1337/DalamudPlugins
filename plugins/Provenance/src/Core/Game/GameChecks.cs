@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
-using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.LayoutEngine;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using Lumina.Excel;
@@ -22,40 +21,16 @@ internal static unsafe class GameChecks
     private const string FunctionEffect = "the steps that need it fail with an error and the activity stops with a reason";
 
     /// <summary>
-    /// A byte pattern Provenance scans the game's code for itself: found exactly once. Several places mean the first is
-    /// taken, which may be the wrong one after an update.
+    /// A byte pattern Provenance scans the game's code for itself: it matches exactly once and leads into the game's
+    /// code (<see cref="Signatures"/>; several matches are never used). Any thread.
     /// </summary>
     /// <param name="what">The game function in a few words: "walking input".</param>
     public static CheckItem Signature(string feature, string what, string signature, string effect)
     {
         var label = $"{what} [{signature}]";
-        nint[] found;
-        try { found = Services.SigScanner.ScanAllText(signature); }
-        catch (Exception e)
-        {
-            return CheckItem.Broken(feature, CheckKind.Signature, label, $"the game's {what} couldn't be looked for ({e.GetType().Name})", effect);
-        }
-        return found.Length switch
-        {
-            1 => CheckItem.Ok(feature, CheckKind.Signature, label),
-            0 => CheckItem.Broken(feature, CheckKind.Signature, label, $"the game's {what} wasn't found", effect),
-            var n => CheckItem.Broken(feature, CheckKind.Signature, label, $"the pattern for the game's {what} matches {n} places (one expected)", effect),
-        };
-    }
-
-    /// <summary>A hook on this address can be made: made disabled and let go at once (it never runs).</summary>
-    public static CheckItem Hook<T>(string feature, string what, nint address, T detour, string effect) where T : Delegate
-    {
-        if (address == 0) return CheckItem.Broken(feature, CheckKind.Hook, what, $"the hook on the game's {what} has no address", effect);
-        try
-        {
-            using var hook = Services.GameInterop.HookFromAddress(address, detour);
-            return CheckItem.Ok(feature, CheckKind.Hook, what);
-        }
-        catch (Exception e)
-        {
-            return CheckItem.Broken(feature, CheckKind.Hook, what, $"the hook on the game's {what} couldn't be made ({e.GetType().Name})", effect);
-        }
+        return Signatures.Unique(signature, out var why) != 0
+            ? CheckItem.Ok(feature, CheckKind.Signature, label)
+            : CheckItem.Broken(feature, CheckKind.Signature, label, $"the game's {what} {why}", effect);
     }
 
     /// <summary>
@@ -144,58 +119,23 @@ internal static unsafe class GameChecks
     }
 
     /// <summary>
-    /// Plausible values in what is read from memory: the singletons Provenance reaches for are there, the agents it asks
-    /// for exist, the zone's layout is the zone the client is in, the character's position is a real one, the bags have
-    /// their sizes. Most need a character logged in; without one they wait to be seen.
+    /// Plausible values in what is read from memory, only by reading static addresses and fields (never calling a game
+    /// function, whose table slot may have moved): the zone's layout is the zone the client is in, the character's
+    /// position is a real one. The agents Provenance asks for are reached through the UI module's functions, so they are
+    /// checked when used. Framework thread; most need a character logged in.
     /// </summary>
     public static List<CheckItem> Structures(CodeScan scan)
     {
-        const string effect = "what reads it may misbehave; check the features that use it";
         var items = new List<CheckItem>();
-        // The agents are reached through the UI module: never asked for before it is there (that would read through null).
-        var framework = FFXIVClientStructs.FFXIV.Client.System.Framework.Framework.Instance();
-        var uiReady = framework != null && framework->UIModule != null;
-        foreach (var (type, features) in scan.Instances.OrderBy(i => i.Key.Name, StringComparer.Ordinal))
-        {
-            var feature = CodeScan.Join(features);
-            var what = $"{type.Name}.Instance()";
-            if (!uiReady && (type.Name.StartsWith("Agent", StringComparison.Ordinal) || type.Name == "UIModule"))
-            {
-                items.Add(new CheckItem(feature, CheckKind.Structure, what, CheckState.WhenSeen, "the game's interface isn't there yet"));
-                continue;
-            }
-            bool there;
-            try
-            {
-                var result = type.GetMethod("Instance", BindingFlags.Public | BindingFlags.Static, Type.EmptyTypes)!.Invoke(null, null);
-                there = result is Pointer pointer && Pointer.Unbox(pointer) != null;
-            }
-            catch (Exception e)
-            {
-                var inner = e is TargetInvocationException { InnerException: { } x } ? x : e;
-                items.Add(CheckItem.Broken(feature, CheckKind.Structure, what, $"{what} couldn't be reached ({inner.GetType().Name})", effect));
-                continue;
-            }
-            // Agents are always there once the agent module is; the other singletons may wait for a zone or a log-in.
-            if (there) items.Add(CheckItem.Ok(feature, CheckKind.Structure, what));
-            else if (type.Name.StartsWith("Agent", StringComparison.Ordinal) && Services.ClientState.IsLoggedIn)
-                items.Add(CheckItem.Broken(feature, CheckKind.Structure, what, $"the game's {type.Name} wasn't there", effect));
-            else items.Add(new CheckItem(feature, CheckKind.Structure, what, CheckState.WhenSeen, "not there right now (logged out or not in its place)"));
-        }
-
-        var agents = uiReady ? AgentModule.Instance() : null;
         foreach (var (id, features) in scan.AgentIds.OrderBy(a => a.Key))
-        {
-            var what = $"agent {(AgentId)id}";
-            var feature = CodeScan.Join(features);
-            if (agents == null) items.Add(new CheckItem(feature, CheckKind.Structure, what, CheckState.WhenSeen, "the agent module isn't there yet"));
-            else if (agents->GetAgentByInternalId((AgentId)id) != null) items.Add(CheckItem.Ok(feature, CheckKind.Structure, what));
-            else items.Add(CheckItem.Broken(feature, CheckKind.Structure, what, $"the game's {what} wasn't there", effect));
-        }
+            items.Add(new CheckItem(CodeScan.Join(features), CheckKind.Structure, $"agent {(AgentId)id}", CheckState.WhenSeen, "checked when used"));
+        foreach (var (type, features) in scan.Instances.Where(i => i.Key.Name.StartsWith("Agent", StringComparison.Ordinal) && i.Key.Name != "AgentModule")
+                     .OrderBy(i => i.Key.Name, StringComparer.Ordinal))
+            items.Add(new CheckItem(CodeScan.Join(features), CheckKind.Structure, type.Name, CheckState.WhenSeen, "checked when used"));
 
         if (!Services.ClientState.IsLoggedIn || Services.Objects.LocalPlayer is not { } me)
         {
-            items.Add(new CheckItem("Provenance's core", CheckKind.Structure, "character, zone layout and bags", CheckState.WhenSeen, "log in and run /prov selfcheck again"));
+            items.Add(new CheckItem("Provenance's core", CheckKind.Structure, "the character and the zone's layout", CheckState.WhenSeen, "log in and run /prov selfcheck again"));
             return items;
         }
 
@@ -204,6 +144,7 @@ internal static unsafe class GameChecks
             ? CheckItem.Ok("Own navigation", CheckKind.Structure, "the character's position")
             : CheckItem.Broken("Own navigation", CheckKind.Structure, "the character's position", "the character's position doesn't look real", "trips may go the wrong way"));
 
+        if (LayoutWorld.Addresses.Instance.Value == 0) return items; // listed with the game functions
         var world = LayoutWorld.Instance();
         var layout = world == null ? null : world->ActiveLayout;
         var territory = Services.ClientState.TerritoryType;
@@ -214,25 +155,6 @@ internal static unsafe class GameChecks
         else
             items.Add(CheckItem.Broken("Own navigation", CheckKind.Structure, "the zone's layout",
                 $"the layout says zone {layout->TerritoryTypeId}, the client {territory}", "the map is read for the wrong zone; own navigation can't be trusted until it's fixed"));
-
-        var inventory = InventoryManager.Instance();
-        if (inventory == null) return items;
-        foreach (var (type, size) in new[]
-                 {
-                     (InventoryType.Inventory1, 35), (InventoryType.Inventory2, 35), (InventoryType.Inventory3, 35), (InventoryType.Inventory4, 35),
-                     (InventoryType.EquippedItems, 14), (InventoryType.Crystals, 18),
-                 })
-        {
-            var container = inventory->GetInventoryContainer(type);
-            var what = $"bag {type}";
-            if (container == null || !container->IsLoaded)
-                items.Add(new CheckItem("Plan and recipes", CheckKind.Structure, what, CheckState.WhenSeen, "not loaded yet"));
-            else if (container->Size == size)
-                items.Add(CheckItem.Ok("Plan and recipes", CheckKind.Structure, $"{what} ({size} slots)"));
-            else
-                items.Add(CheckItem.Broken("Plan and recipes", CheckKind.Structure, what, $"{what} has {container->Size} slots, {size} expected",
-                    "counting items in the bags may be wrong, so plans and runs may misjudge what you have"));
-        }
         return items;
     }
 }

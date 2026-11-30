@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Threading.Tasks;
 using Provenance.Core.Data;
 using Provenance.Core.Logic.Diagnostics;
 using Provenance.Core.Workers;
@@ -9,65 +10,90 @@ using Provenance.Core.Workers;
 namespace Provenance.Core.Game;
 
 /// <summary>
-/// <c>/prov selfcheck</c>: everything a game update can break under Provenance, checked in a few seconds and only by
-/// reading. The core's own fragile points are declared next to their code (the movement and fishing hooks, the
-/// window clicks, the door questions, the shipped tables); Provenance's compiled code is read for every ClientStructs
-/// function, sheet, agent and window it uses (<see cref="CodeScan"/>); each module adds its own
-/// (<see cref="ISelfCheckPart"/>). The summary goes to the chat, the full list to the debug log, and the last result
-/// into the bug report. Framework thread (a chat command is).
+/// <c>/prov selfcheck</c>: everything a game update can break under Provenance, checked only by reading. It never makes
+/// a hook and never calls a game function. The core's own fragile points are declared next to their code (the movement
+/// and fishing hooks, the window clicks, the Yes/No questions, the shipped tables); Provenance's compiled code is read
+/// for every ClientStructs function, sheet, agent and window it uses (<see cref="CodeScan"/>); each module adds its own
+/// (<see cref="ISelfCheckPart"/>). The summary goes to the chat, the full list to the debug log, the last result into the
+/// bug report.
 /// </summary>
+/// <remarks>
+/// Almost all of it runs off the framework thread, so the game doesn't hitch: reading the plugin's code, the patterns
+/// (Dalamud's scanner keeps no shared state for them), the ClientStructs addresses (static values), and the sheets
+/// (Lumina keeps its sheets in a ConcurrentDictionary and its languages in Lazy values; the catalogue is read off the
+/// framework thread the same way, <see cref="PlanService"/>). Only what reads game memory that changes (the layout, the
+/// character, the scene tasks, the windows seen) runs on the framework thread afterwards, a few reads.
+/// </remarks>
 internal static class SelfCheck
 {
     /// <summary>The last check this session, for the bug report.</summary>
     public static SelfCheckResult? Last { get; private set; }
 
-    public static SelfCheckResult Run(CoreContext core)
-    {
-        var watch = Stopwatch.StartNew();
-        var items = new List<CheckItem>();
-        void Part(string feature, Func<IEnumerable<CheckItem>> part)
-        {
-            try { items.AddRange(part().ToList()); }
-            catch (Exception e)
-            {
-                Services.Log.Error(e, "Self-check: the part for {Feature} failed", feature);
-                items.Add(CheckItem.Broken(feature, CheckKind.Structure, "its self-check", $"its check failed ({e.GetType().Name}: {e.Message})",
-                    "what it covers is unknown; the log has the error"));
-            }
-        }
+    private static Task? running;
 
-        CodeScan? scan = null;
-        Part("Provenance's core", () =>
+    /// <summary>The command: starts the check; the chat hears the result a moment later.</summary>
+    public static void Command(CoreContext core)
+    {
+        if (running is { IsCompleted: false })
         {
-            scan = CodeScan.Provenance;
-            return Array.Empty<CheckItem>();
-        });
+            Services.Chat.Print("[Provenance] The self-check is already running; its result follows in a moment.");
+            return;
+        }
+        Services.Chat.Print("[Provenance] Self-check started; the result follows in a few seconds.");
+        var parts = core.SelfChecks.ToList();
+        var watch = Stopwatch.StartNew();
+        running = Task.Run(() => Background(core, parts))
+            .ContinueWith(t => Services.Framework.RunOnFrameworkThread(() => Finish(t, watch)));
+    }
+
+    /// <summary>Everything that reads no changing game memory: any thread.</summary>
+    private static List<CheckItem> Background(CoreContext core, IReadOnlyList<ISelfCheckPart> modules)
+    {
+        var items = new List<CheckItem>();
+        void Part(string feature, Func<IEnumerable<CheckItem>> part) => Collect(items, feature, part);
+        var scan = CodeScan.Provenance;
         Part("Own navigation", core.Mover.SelfCheck);
         Part("Fishing", core.Angler.SelfCheck);
         Part("Window clicks", Interact.SelfCheck);
-        Part("Window clicks", Scene.SelfCheck);
         Part("Places", PlaceDoors.SelfCheck);
+        Part("Yes/No questions", WhitelistTexts);
         Part("Travel", () => new[] { GameChecks.RawSheet("Travel", "transport/Aetheryte", "aethernet menus are chosen by Provenance's fallback words only") });
         Part("Plan and recipes", () => new[] { GameChecks.RawSheet("Plan and recipes", "BaseParam", "gear stats aren't capped by the game's own limits") });
         Part("Shipped tables", ShippedTables.Check);
-        if (scan != null)
+        Part("Game functions", () => GameChecks.Functions(scan));
+        Part("Game data", () => GameChecks.Sheets(scan));
+        foreach (var part in modules) Part(part.Feature, part.Check);
+        return items;
+    }
+
+    /// <summary>The core's Yes/No questions: each one's game text is there (a missing one leaves its question alone).</summary>
+    private static IEnumerable<CheckItem> WhitelistTexts()
+    {
+        const string asks = "that question is left alone, so the step stops at it";
+        return GameChecks.AddonTexts("Vendors", "the shop's purchase question", asks, Shopper.QuestionRows)
+            .Concat(GameChecks.AddonTexts("Collectables for scrips", "the scrip-cap question", asks, Appraiser.QuestionRows))
+            .Concat(GameChecks.AddonTexts("Crafting", "self-repair's questions", asks, Crafter.RepairQuestionRows))
+            .Concat(GameChecks.AddonTexts("Order run, allied societies", "the knock-out questions", "a knocked-out character isn't got back up; the run stops after its limit",
+                Questions.KnockOutRows));
+    }
+
+    /// <summary>On the framework thread: the few reads of changing game memory, then the result to the chat and the logs.</summary>
+    private static void Finish(Task<List<CheckItem>> background, Stopwatch watch)
+    {
+        var items = new List<CheckItem>();
+        if (background.IsCompletedSuccessfully) items.AddRange(background.Result);
+        else
         {
-            Part("Game functions", () => GameChecks.Functions(scan));
-            Part("Game data", () => GameChecks.Sheets(scan));
-            Part("Game structures", () => GameChecks.Structures(scan));
-            Part("Windows", () => WindowWatch.Check(scan.Windows));
+            Services.Log.Error(background.Exception, "Self-check: the background part failed");
+            items.Add(CheckItem.Broken("Provenance's core", CheckKind.Structure, "the self-check", "its main part failed (the log has the error)",
+                "what it covers is unknown"));
         }
-        foreach (var part in core.SelfChecks) Part(part.Feature, part.Check);
+        Collect(items, "Window clicks", Scene.SelfCheck);
+        Collect(items, "Game structures", () => GameChecks.Structures(CodeScan.Provenance));
+        Collect(items, "Windows", () => WindowWatch.Check(CodeScan.Provenance.Windows));
 
         var result = new SelfCheckResult(items, watch.Elapsed);
         Last = result;
-        return result;
-    }
-
-    /// <summary>The command: runs it, says the summary and what is broken in the chat, writes the full list to the debug log.</summary>
-    public static void Command(CoreContext core)
-    {
-        var result = Run(core);
         var chat = result.ChatLines();
         Services.Chat.Print("[Provenance] " + chat[0]);
         foreach (var line in chat.Skip(1))
@@ -79,5 +105,27 @@ internal static class SelfCheck
         foreach (var line in result.Lines()) DebugLog.Write("selfcheck", line);
         Services.Log.Information("[Provenance] {Summary} {Kinds}", result.Summary, result.Kinds);
         if (CodeScan.Provenance.Unreadable > 0) DebugLog.Write("selfcheck", $"{CodeScan.Provenance.Unreadable} methods' code couldn't be read for the list");
+    }
+
+    private static void Collect(List<CheckItem> items, string feature, Func<IEnumerable<CheckItem>> part)
+    {
+        try { items.AddRange(part().ToList()); }
+        catch (Exception e)
+        {
+            Services.Log.Error(e, "Self-check: the part for {Feature} failed", feature);
+            items.Add(CheckItem.Broken(feature, CheckKind.Structure, "its self-check", $"its check failed ({e.GetType().Name}: {e.Message})",
+                "what it covers is unknown; the log has the error"));
+        }
+    }
+
+    /// <summary>The self-check's part of the bug report: the last result with its time, or that none was run (the report never runs one).</summary>
+    public static void Write(ReportWriter report)
+    {
+        if (Last is { } last) last.Write(report);
+        else
+        {
+            report.Section("Self-check");
+            report.Line("Not run this session (/prov selfcheck runs it).");
+        }
     }
 }

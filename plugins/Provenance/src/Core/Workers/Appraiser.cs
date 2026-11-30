@@ -148,7 +148,9 @@ internal sealed unsafe class Appraiser
     }
 
     /// <summary>"You are unable to carry any more … Proceed with the transaction?" (Addon 5452) and the weekly-limit one (5451).</summary>
-    private static readonly Lazy<IReadOnlyList<Logic.Text.QuestionShape>> CapQuestion = new(() => Questions.Addon(5452, 5451));
+    public static readonly uint[] QuestionRows = { 5452, 5451 };
+
+    private static readonly Lazy<IReadOnlyList<Logic.Text.QuestionShape>> CapQuestion = new(() => Questions.Addon(QuestionRows));
 
     private void Trade()
     {

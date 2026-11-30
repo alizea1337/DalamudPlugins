@@ -162,7 +162,9 @@ internal sealed unsafe class Shopper
     }
 
     /// <summary>The shop's own question, "Purchase … for … gil?" (Addon 3406): the only Yes/No buying answers.</summary>
-    private static readonly Lazy<IReadOnlyList<Logic.Text.QuestionShape>> PurchaseQuestion = new(() => Questions.Addon(3406));
+    public static readonly uint[] QuestionRows = { 3406 };
+
+    private static readonly Lazy<IReadOnlyList<Logic.Text.QuestionShape>> PurchaseQuestion = new(() => Questions.Addon(QuestionRows));
 
     /// <summary>Yes to the shop's purchase question; another Yes/No is left alone and buying stops with the reason. True when a Yes/No was up.</summary>
     private bool AnswerPurchase()

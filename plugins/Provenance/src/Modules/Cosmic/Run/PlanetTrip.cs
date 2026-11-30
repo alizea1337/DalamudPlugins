@@ -182,7 +182,9 @@ internal sealed unsafe class PlanetTrip
     /// The flight's questions: "Travel to the selected destination?" (Addon 17015) and the one about the destination's
     /// instances (17016). The aetheryte's own entries are a menu; no other Yes/No belongs to the trip.
     /// </summary>
-    private static readonly Lazy<System.Collections.Generic.IReadOnlyList<Core.Logic.Text.QuestionShape>> TravelQuestions = new(() => Questions.Addon(17015, 17016));
+    public static readonly uint[] TravelQuestionRows = { 17015, 17016 };
+
+    private static readonly Lazy<System.Collections.Generic.IReadOnlyList<Core.Logic.Text.QuestionShape>> TravelQuestions = new(() => Questions.Addon(TravelQuestionRows));
 
     /// <summary>Yes to the flight's question; any other Yes/No is left for the player and the trip stops with the reason. True when a Yes/No was up.</summary>
     private bool AnswerTravel()

@@ -47,6 +47,7 @@ internal sealed class DeliveriesModule : IModule, IFrameObserver
     public IReportSection ReportSection { get; }
     public ICompactView CompactView { get; }
     public IPlanSection PlanSection { get; }
+    public ISelfCheckPart SelfCheck { get; } = new DeliveryChecks();
 
     /// <summary>Every frame: a client's delivery window, when open, is compared with the requests worked out for the week.</summary>
     public void Observe() => Game.Deliveries.Observe(core.Plans.Catalog?.Deliveries());

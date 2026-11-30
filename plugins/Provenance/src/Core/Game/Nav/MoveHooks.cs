@@ -131,8 +131,8 @@ internal sealed unsafe class MoveHooks : IDisposable
         tried = true;
         try
         {
-            if (Scan(InputEnabled1Signature, "the first input check") is var e1 and not 0
-                && Scan(InputEnabled2Signature, "the second input check") is var e2 and not 0
+            if (Scan(InputEnabled1Signature, "first input check") is var e1 and not 0
+                && Scan(InputEnabled2Signature, "second input check") is var e2 and not 0
                 && Scan(WalkSignature, "walking input") is var w and not 0
                 && Scan(FlySignature, "flying input") is var f and not 0)
             {
@@ -151,7 +151,7 @@ internal sealed unsafe class MoveHooks : IDisposable
         }
         if (!Ready)
         {
-            Failure = "Provenance's navigation can't move the character: the game's movement input wasn't found (the game may have been updated; wait for a plugin update).";
+            Failure = $"Provenance's navigation can't move the character: the game's {missing ?? "movement input"} (the game may have been updated; wait for a plugin update).";
             walk?.Dispose();
             fly?.Dispose();
             walk = null;
@@ -161,8 +161,8 @@ internal sealed unsafe class MoveHooks : IDisposable
     }
 
     /// <summary>
-    /// For <c>/prov selfcheck</c>: each pattern is found exactly once, and the hooks are made (disabled, as the first trip
-    /// makes them; they stay for the trips). Framework thread.
+    /// For <c>/prov selfcheck</c>, only reading: each pattern matches exactly once and leads into the game's code; the
+    /// hooks are reported as made, failed, or (not made yet) checked on the first trip. It never makes a hook. Any thread.
     /// </summary>
     public IEnumerable<CheckItem> SelfCheck()
     {
@@ -174,19 +174,29 @@ internal sealed unsafe class MoveHooks : IDisposable
         yield return GameChecks.Signature(feature, "first input check", InputEnabled1Signature, moves);
         yield return GameChecks.Signature(feature, "second input check", InputEnabled2Signature, moves);
         yield return GameChecks.Signature(feature, "camera input", CameraSignature, turns);
-        Ensure();
+        if (!tried)
+        {
+            yield return new CheckItem(feature, CheckKind.Hook, "walking, flying and camera input", CheckState.WhenSeen, "made on the first trip with own navigation");
+            yield break;
+        }
         yield return Ready
-            ? CheckItem.Ok(feature, CheckKind.Hook, "walking and flying input")
-            : CheckItem.Broken(feature, CheckKind.Hook, "walking and flying input", "the walking and flying hooks couldn't be made", moves);
+            ? CheckItem.Ok(feature, CheckKind.Hook, "walking and flying input (made)")
+            : CheckItem.Broken(feature, CheckKind.Hook, "walking and flying input", Failure ?? "the walking and flying hooks couldn't be made", moves);
         yield return HasCamera
-            ? CheckItem.Ok(feature, CheckKind.Hook, "camera input")
+            ? CheckItem.Ok(feature, CheckKind.Hook, "camera input (made)")
             : CheckItem.Broken(feature, CheckKind.Hook, "camera input", "the camera hook couldn't be made", turns);
     }
 
-    private static nint Scan(string signature, string what)
+    /// <summary>The first pattern that couldn't be used, in words, for <see cref="Failure"/>.</summary>
+    private string? missing;
+
+    /// <summary>The address of a pattern that matches exactly once; 0 (and the reason noted) otherwise: never the first of several.</summary>
+    private nint Scan(string signature, string what)
     {
-        if (Services.SigScanner.TryScanText(signature, out var found) && found != 0) return found;
-        Services.Log.Error($"Provenance's movement: no address for {what} (signature {signature})");
+        var found = Signatures.Unique(signature, out var why);
+        if (found != 0) return found;
+        missing ??= $"{what} {why}";
+        Services.Log.Error($"Provenance's movement: {what} {why} (signature {signature})");
         return 0;
     }
 

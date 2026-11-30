@@ -457,7 +457,9 @@ internal sealed unsafe class Crafter
     }
 
     /// <summary>Self-repair's questions: Addon 863 and 17221 ("Repair as many … using the following materials?"), 14943 (a higher grade of dark matter).</summary>
-    private static readonly Lazy<IReadOnlyList<Logic.Text.QuestionShape>> RepairQuestions = new(() => Questions.Addon(863, 17221, 14943));
+    public static readonly uint[] RepairQuestionRows = { 863, 17221, 14943 };
+
+    private static readonly Lazy<IReadOnlyList<Logic.Text.QuestionShape>> RepairQuestions = new(() => Questions.Addon(RepairQuestionRows));
 
     private void Repair()
     {
