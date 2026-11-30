@@ -152,6 +152,10 @@ internal sealed unsafe partial class Fisher : IDisposable
     public TimeSpan Forecast { get; init; } = SpotChoice.Horizon;
     public bool SingleCatch { get; init; }
     public bool ProtectManualGear { get; init; }
+    /// <summary>A fishing hole inside the current duty with its observed weather. The caller ends the visit when that weather closes.</summary>
+    public (FishingSpotInfo Spot, uint Weather)? DutyGround { get; init; }
+    private IReadOnlyList<(uint Weather, int Rate)> WeatherAt(FishingSpotInfo hole)
+        => DutyGround is { } ground && ground.Spot.Id == hole.Id ? [(ground.Weather, 100)] : Data.WeatherTable(hole.TerritoryId);
     /// <summary>This worker has finished its own actions, including putting away its fishing gear after Stop.</summary>
     public bool Idle => step == Step.Idle;
     public bool HandlingCatch => step is Step.Fish or Step.Spear or Step.Settle or Step.Ending;

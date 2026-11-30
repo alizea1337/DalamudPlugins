@@ -23,7 +23,7 @@ internal sealed record BookOrder(uint ItemId, ExchangeOffer Offer, int Amount = 
 /// </summary>
 internal sealed unsafe class BookBuyer
 {
-    private enum Step { Idle, Travel, Talk, Menu, Window, Closing, Done, Failed }
+    private enum Step { Idle, Destination, Travel, Talk, Menu, Window, Closing, Done, Failed }
 
     private static readonly string[] Windows = { "InclusionShop", "ShopExchangeCurrency", "ShopExchangeItem" };
     private static readonly string[] Dialogs = { "ShopExchangeItemDialog", "ShopExchangeCurrencyDialog" };
@@ -32,6 +32,7 @@ internal sealed unsafe class BookBuyer
     private readonly Action<string, bool> log;
     /// <summary>Vendors stand in shops and under roofs: the buildings rules are on.</summary>
     private readonly Travel travel = new() { RoofAware = true };
+    private IExchangeTrip? destination;
     private readonly Queue<BookOrder> orders = new();
     private Step step = Step.Idle;
     private DateTime waitUntil;
@@ -57,6 +58,10 @@ internal sealed unsafe class BookBuyer
     public string? Failure { get; private set; }
     public bool Finished => step is Step.Done or Step.Failed;
     public bool NeedsReview { get; private set; }
+    /// <summary>A shop with an exact menu path may accept only the menu labels from its own game script.</summary>
+    public bool ExactMenu { get; init; }
+    /// <summary>Persists an expedition's receipt before the exchange can take currency.</summary>
+    public Func<int, int, int, bool>? BeforeExchange { get; init; }
 
     public void Begin(IEnumerable<BookOrder> books)
     {
@@ -70,6 +75,8 @@ internal sealed unsafe class BookBuyer
 
     public void Cancel()
     {
+        destination?.Cancel();
+        destination = null;
         travel.Cancel();
         if (step is Step.Talk or Step.Menu or Step.Window or Step.Closing) CloseWindows();
         if (!Finished) step = Step.Idle;
@@ -82,6 +89,20 @@ internal sealed unsafe class BookBuyer
     {
         var o = Current.Offer;
         if (o.ItemId != Current.ItemId || o.Cost <= 0 || o.Units == 0) { Fail("The exchange offer does not match the requested item."); return; }
+        if (Services.ClientState.TerritoryType != o.TerritoryId && o.StartTrip != null)
+        {
+            if (o.DestinationOpen?.Invoke() == false) { Fail($"The route to {o.PlaceName} is locked."); return; }
+            destination = o.StartTrip();
+            deadline = DateTime.UtcNow.AddMinutes(6);
+            step = Step.Destination;
+            return;
+        }
+        Approach();
+    }
+
+    private void Approach()
+    {
+        var o = Current.Offer;
         travel.GoTo($"{o.NpcName} in {o.PlaceName}", o.TerritoryId, o.Position, 3.5f,
             () => Interact.Nearest(ObjectKind.EventNpc, id => id == o.NpcId)?.Position);
         talkTries = 0;
@@ -97,6 +118,19 @@ internal sealed unsafe class BookBuyer
     public void Tick()
     {
         if (Finished || step == Step.Idle || DateTime.UtcNow < waitUntil) return;
+        if (step == Step.Destination && destination != null)
+        {
+            if (DateTime.UtcNow >= deadline) { Cancel(); Fail("Travel to the exchange took too long."); return; }
+            destination.Tick();
+            Status = destination.Status;
+            if (!destination.Finished) return;
+            var problem = destination.Failure;
+            destination = null;
+            if (problem != null || Services.ClientState.TerritoryType != Current.Offer.TerritoryId)
+                Fail(problem ?? "The expedition exchange is in a different area.");
+            else Approach();
+            return;
+        }
         if (step != Step.Travel)
         {
             if (DateTime.UtcNow >= deadline)
@@ -153,6 +187,14 @@ internal sealed unsafe class BookBuyer
         if (WindowOpen) { step = Step.Window; return; }
         var menu = Interact.Menu();
         if (menu == null) { step = Step.Talk; Wait(0.3); return; }
+        if (ExactMenu || Current.Offer.ExactMenu)
+        {
+            var matches = menu.Where(m => Current.Offer.MenuLabels.Contains(m.Text.Trim(), StringComparer.Ordinal)).ToArray();
+            if (matches.Length != 1) { Fail($"The expected exchange is unavailable at {Current.Offer.NpcName}."); return; }
+            matches[0].Select();
+            Wait(0.6);
+            return;
+        }
         if (menuTry == 0 && Interact.Choose(Current.Offer.MenuLabels)) { menuTry = 1; Wait(0.6); return; }
         var index = Math.Max(0, menuTry - 1);
         if (index >= menu.Count - 1) { Fail($"Couldn't find the exchange at {Current.Offer.NpcName}."); return; }
@@ -249,6 +291,11 @@ internal sealed unsafe class BookBuyer
         var transactions = ((long)Current.Amount - got + row.Units - 1) / row.Units;
         var amount = (int)Math.Min(Math.Min(transactions, MaxPerExchange), have / row.Price);
         if (amount <= 0) return;
+        if (BeforeExchange?.Invoke(owned, have, amount) == false)
+        {
+            Fail("Review the previous exchange before spending again.");
+            return;
+        }
         purchase = new ExchangePurchase(row, amount, owned, DateTime.UtcNow);
         if (row.Shop == ExchangeShop.Inclusion) Callback.Fire(shop, true, 14, (uint)row.Index, (uint)amount);
         else Callback.Fire(shop, true, 0, row.Index, amount, 0);

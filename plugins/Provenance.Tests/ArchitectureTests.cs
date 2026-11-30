@@ -43,6 +43,7 @@ public class ArchitectureTests
         ("TribeLoop", "Tribes"), ("TribePlanning", "Tribes"), ("Tribes", "Tribes"),
         ("GrandCompany", "GrandCompany"),
         ("Ocean", "Ocean"),
+        ("Diadem", "Diadem"),
     };
 
     /// <summary>The folders a module may have, each a namespace of its own.</summary>

@@ -87,7 +87,7 @@ internal sealed unsafe partial class Fisher
         var buy = new List<Purchase>();
         uint restock = 0;
         bool Available(uint id) => GameState.BagCount(id) > 0 || restock == id || buy.Any(b => b.ItemId == id);
-        VendorOffer? Shop(uint id) => s.BuyBait && !unbuyable.ContainsKey(id) ? baitShop.Offer(id) : null;
+        VendorOffer? Shop(uint id) => DutyGround == null && s.BuyBait && !unbuyable.ContainsKey(id) ? baitShop.Offer(id) : null;
 
         var target = Need(f, catches);
         if (target.Supply == BaitSupply.Missing) return new BaitPlan(0, [], NoBait(f.Bait));
@@ -103,7 +103,7 @@ internal sealed unsafe partial class Fisher
         (uint Item, BaitSupply Supply) Need(FishInfo fish, int number)
         {
             var choice = BaitChoice.Find(fish.Bait, CanSubstituteBait ? FishAccess.VersatileLure : 0,
-                Available, b => Shop(b) != null, b => s.BuyBait && canRestock(b));
+                Available, b => Shop(b) != null, b => DutyGround == null && s.BuyBait && canRestock(b));
             if (choice.Supply == BaitSupply.Vendor && Shop(choice.Item) is { } offer)
                 buy.Add(new Purchase(choice.Item, SpotChoice.BaitToBuy(fish, number, s.SpareBait), offer));
             if (choice.Supply == BaitSupply.Exchange && restock == 0) restock = choice.Item;
@@ -114,6 +114,7 @@ internal sealed unsafe partial class Fisher
     private string NoBait(uint baitId)
     {
         var name = baitId == 0 ? "bait" : Name(baitId);
+        if (DutyGround != null) return $"bring {name} to the fishing ground";
         var why = unbuyable.TryGetValue(baitId, out var failed) ? $"no {name} in your bags, and buying it failed ({failed.TrimEnd('.')})"
             : !Settings.BuyBait ? $"no {name} in your bags, and buying bait is off in Settings"
             : $"no {name} in your bags, and no vendor you can reach sells it for gil{(core.Config.Buying.VendorMaxPrice > 0 ? " under your price cap" : "")}";
@@ -417,7 +418,7 @@ internal sealed unsafe partial class Fisher
         var t = current!.Value;
         var s = spot!;
         CountSession();
-        angler.Begin(new AnglerJob(fish!, s, Data.WeatherTable(s.TerritoryId), bait, Data.Fish, () => left(t), Settings.UseBuffs, Settings.UseCordials)
+        angler.Begin(new AnglerJob(fish!, s, WeatherAt(s), bait, Data.Fish, () => left(t), Settings.UseBuffs, Settings.UseCordials)
         {
             // The fish living here let the angler tell a missing predator apart and hook a tug only the target has.
             SpotFish = Data.FishAt(s.Id),
@@ -539,7 +540,7 @@ internal sealed unsafe partial class Fisher
         var here = Services.ClientState.TerritoryType;
         var lead = Lead(fish!);
         var other = Places(t.ItemId).Spots.Any(p => p.Spot.Id != s.Id && SpotChoice.Workable(Candidate(t.ItemId, fish!, p, now, here), lead));
-        if (other || amissLeaves >= 2)
+        if (other || amissLeaves >= 2 || DutyGround != null)
         {
             Rest(s, "the fish sensed something amiss");
             log(other

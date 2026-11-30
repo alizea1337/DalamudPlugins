@@ -2,6 +2,16 @@ using System;
 
 namespace Provenance.Core.Data;
 
+/// <summary>Travel to a shop in a destination with its own entry procedure.</summary>
+internal interface IExchangeTrip
+{
+    bool Finished { get; }
+    string? Failure { get; }
+    string Status { get; }
+    void Tick();
+    void Cancel();
+}
+
 /// <summary>
 /// A module's own game data, read along with the catalogue. The core doesn't know what it is: it keeps it with the
 /// catalogue it was read for and hands it back by its type (<see cref="GameCatalog.Part{T}"/>), so it is there

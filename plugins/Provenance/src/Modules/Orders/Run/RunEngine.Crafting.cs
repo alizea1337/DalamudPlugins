@@ -21,7 +21,7 @@ internal sealed partial class RunEngine
             .Select(l => scripPhase && l.IsTarget && catalog.Collectable(l.ItemId) is { } c
                 // Collectables: quality for the top collectability (collectability is quality / 10).
                 ? new CraftJob(l.Recipe!, l.Crafts, false, c.HighCollectability * 10)
-                : new CraftJob(l.Recipe!, l.Crafts, !scripPhase && l.Hq)).ToList();
+                : new CraftJob(l.Recipe!, l.Crafts, !scripPhase && l.Hq, !scripPhase && l.IsTarget ? plans.QualityFor(l.Recipe!.RecipeId) : null)).ToList();
     }
 
     /// <summary>Everything gathered: craft whatever is left (or all of it when nothing was gathered).</summary>

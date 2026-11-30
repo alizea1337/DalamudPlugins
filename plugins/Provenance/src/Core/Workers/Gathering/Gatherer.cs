@@ -25,7 +25,7 @@ namespace Provenance.Core.Workers.Gathering;
 /// marker, else the game's exported gathering area), the gathering point base whose points spawn there, and the class
 /// that gathers it.
 /// </summary>
-internal sealed record GatherArea(uint Territory, Vector3 Centre, float Radius, uint PointBase, uint ClassJob);
+internal sealed record GatherArea(uint Territory, Vector3 Centre, float Radius, uint PointBase, uint ClassJob, uint PointId = 0);
 
 /// <summary>A single discovery at a chosen node group, with the first known position to approach.</summary>
 internal sealed record GatherVisit(uint BaseId, uint Territory, Vector3 Position, bool MaximumCollectability, DateTimeOffset? OpensAt);
@@ -378,7 +378,7 @@ internal sealed unsafe class Gatherer
             WaitingToRetry = false;
             current = t;
             area = a;
-            nodePoints = Catalog.Gather.PointsOfBase(a.PointBase).ToHashSet();
+            nodePoints = a.PointId != 0 ? [a.PointId] : Catalog.Gather.PointsOfBase(a.PointBase).ToHashSet();
             node = new GatherPoint(nodePoints.FirstOrDefault(), a.PointBase, a.Territory, a.ClassJob, 0, false, 0, 0, 0, false);
             Go(Step.Gear);
             return;
@@ -457,9 +457,10 @@ internal sealed unsafe class Gatherer
         var spots = new List<(uint Point, Vector3 At)>();
         // Seen before: points of the base are only ever in the society's zone, but keep to the area's surroundings.
         var reach = a.Radius > 0 ? a.Radius + InView : float.MaxValue;
-        foreach (var point in Catalog.Gather.PointsOfBase(a.PointBase))
+        foreach (var point in nodePoints)
         foreach (var pos in Catalog.Gather.Positions(point))
             if (Across(pos, a.Centre) <= reach) spots.Add((point, pos));
+        if (a.PointId != 0) return spots.Count > 0 ? spots : [(a.PointId, a.Centre)];
         spots.Add((0, a.Centre));
         if (a.Radius > WideArea)
             for (var k = 0; k < 4; k++)

@@ -1,0 +1,234 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
+using Dalamud.Game.ClientState.Conditions;
+using Dalamud.Game.ClientState.Objects.Enums;
+using FFXIVClientStructs.FFXIV.Client.Game;
+using Lumina.Excel.Sheets;
+using Provenance.Core;
+using Provenance.Core.Data;
+using Provenance.Core.Game;
+using Provenance.Core.Logic.Fishing;
+using Provenance.Core.Logic.Gathering;
+using Provenance.Core.Logic.Planning;
+using Provenance.Core.Logic.Run;
+using Provenance.Core.Workers.Fishing;
+using Provenance.Core.Workers.Gathering;
+using Provenance.Modules.Diadem.Data;
+using Provenance.Modules.Diadem.Game;
+using Provenance.Modules.Diadem.Logic;
+
+namespace Provenance.Modules.Diadem.Run;
+
+/// <summary>One raw material order inside the Diadem. Workers own the window or rod, including its release.</summary>
+internal sealed class DiademGatherer(CoreContext core)
+{
+    public static CatalogPart GameData { get; } = CatalogPart.FromCatalog(DiademResources.Read);
+    public static IReadOnlyList<DiademTarget> Targets(GameCatalog catalog) => catalog.Part<DiademResources>().Targets;
+    private static readonly IReadOnlySet<uint> NoReductions = new HashSet<uint>();
+    private DiademTarget? target;
+    private Gatherer? land;
+    private Fisher? rod;
+    private GatheringDeparture? departure;
+    private DiademPick? pick;
+    private DiademNodes route = new();
+    private DateTime started, nodeBy, noProgressBy;
+    private int startingCount, amount, nodeStart, lastCount, searches;
+    private bool sawNode, stopping, releasing, cloudedDepleted;
+    private string weatherName = "";
+
+    public string Status { get; private set; } = "";
+    public string? Failure { get; private set; }
+    public bool Finished => target == null;
+    public bool ReelingIn => releasing;
+
+    public void Start(DiademTarget selected, int quantity)
+    {
+        if (!Finished) return;
+        Failure = null;
+        if (!Safe() || core.Plans.Catalog is not { } catalog) { FailStart("Enter the Diadem before gathering."); return; }
+        var known = Targets(catalog).FirstOrDefault(t => t.ItemId == selected.ItemId);
+        if (known == null || quantity < 1) { FailStart("Choose a Diadem material and an amount to gather."); return; }
+        if (GameState.JobLevel(known.Job) < Math.Max(10, known.Level)) { FailStart($"This material needs gatherer level {Math.Max(10, known.Level)}."); return; }
+        if (GameState.CurrentJob != known.Job && GameState.BestGearset(known.Job) < 0) { FailStart("Save a gearset for this gathering job."); return; }
+        if (core.Angler.Active || Fisher.GearInUse || Interact.IsOpen("Gathering") || Interact.IsOpen("GatheringMasterpiece"))
+        { FailStart("Finish your current gathering or fishing interaction first."); return; }
+        target = known;
+        amount = quantity;
+        startingCount = lastCount = GameState.BagCount(known.ItemId);
+        started = DateTime.UtcNow;
+        noProgressBy = started.AddMinutes(30);
+        stopping = releasing = cloudedDepleted = false;
+        searches = 0;
+        route = new DiademNodes();
+        weatherName = known.Weather == 0 ? "" : Services.Data.GetExcelSheet<Weather>().GetRowOrDefault(known.Weather)?.Name.ExtractText() ?? "umbral weather";
+        Status = $"Looking for {known.Name}";
+    }
+
+    public void Tick()
+    {
+        if (target is not { } goal) return;
+        if (!Safe()) { Failure ??= "Diadem gathering stopped when the duty or character changed."; Stop(now: true); return; }
+        if (releasing) { TickRelease(); return; }
+        var now = DateTime.UtcNow;
+        if (now - started >= TimeSpan.FromMinutes(180)) { Fail("The time for this Diadem visit is up."); return; }
+        var count = GameState.BagCount(goal.ItemId);
+        if ((long)count - startingCount >= amount) { Status = $"Gathered {amount} {goal.Name}"; Stop(); return; }
+        if (count > lastCount) { lastCount = count; noProgressBy = now.AddMinutes(30); }
+        if (Stock.FreeSlots() == 0) { Fail("The inventory is full."); return; }
+        var weather = CurrentWeather();
+        if (goal.Weather != 0 && weather != goal.Weather)
+        {
+            if (cloudedDepleted) { cloudedDepleted = false; route = new DiademNodes(); }
+            noProgressBy = now.AddMinutes(30);
+            Status = $"Waiting for {weatherName}";
+            BeginRelease();
+            return;
+        }
+        if (cloudedDepleted) { Status = $"Waiting for the next {weatherName}"; return; }
+        if (now >= noProgressBy) { Fail($"No {goal.Name} was gathered in 30 minutes."); return; }
+        if (core.Plans.Catalog is not { } catalog) { Fail("The game catalogue is unavailable."); return; }
+        if (goal.Job == FishAccess.Fisher) Fish(goal, catalog.Gather, weather);
+        else Gather(goal, catalog.Part<DiademResources>(), now);
+    }
+
+    private void Gather(DiademTarget goal, DiademResources data, DateTime now)
+    {
+        if (Scene.Busy) return;
+        if (land != null && pick != null)
+        {
+            if (land.OwnsNode && land.NodeWindowOpen) sawNode = true;
+            if (sawNode && !land.NodeWindowOpen)
+            {
+                if (GameState.BagCount(pick.Item) > nodeStart)
+                {
+                    route.Harvested(pick.Node.Point);
+                    if (pick.Node.Weather != 0) cloudedDepleted = true;
+                    searches = 0;
+                }
+                else route.Missed(pick.Node.Point);
+                land.Stop();
+                land = null;
+                pick = null;
+                return;
+            }
+            land.Tick();
+            Status = pick.Item == goal.ItemId ? land.Status : $"Advancing to the next node · {land.Status}";
+            if (land.NeedsReview) { Fail(land.Failure ?? GatheringDeparture.ManualClose); return; }
+            if (land.Failure != null || now >= nodeBy || land.WaitingToRetry)
+            {
+                route.Missed(pick.Node.Point);
+                BeginRelease();
+            }
+            return;
+        }
+        var me = Services.Objects.LocalPlayer!;
+        var visible = Services.Objects.Where(o => o.ObjectKind == ObjectKind.GatheringPoint && o.IsTargetable)
+            .GroupBy(o => o.BaseId).ToDictionary(g => g.Key, g => g.MinBy(o => Vector3.DistanceSquared(o.Position, me.Position))!.Position);
+        pick = route.Choose(data.Nodes, goal, GameState.JobLevel(goal.Job), goal.Weather, me.Position, visible);
+        if (pick == null)
+        {
+            if (++searches > 1) { Fail($"Could not find an available node for {goal.Name}."); return; }
+            route = new DiademNodes();
+            return;
+        }
+        sawNode = false;
+        nodeStart = GameState.BagCount(pick.Item);
+        nodeBy = now.AddMinutes(2);
+        var area = new GatherArea(DiademAccess.Territory, pick.Position, 0, pick.Node.Base, goal.Job, pick.Node.Point);
+        var visit = new GatherVisit(pick.Node.Base, DiademAccess.Territory, pick.Position, false, null);
+        land = new Gatherer(core, Log, automaticReduction: false) { ProtectManualNodes = true };
+        land.Begin([new GatherTarget(pick.Item, Supply.Gather, 1, 1)], _ => 1, () => NoReductions,
+            gatherAreas: new Dictionary<uint, GatherArea> { [pick.Item] = area }, visit: visit);
+        Status = $"Looking for the {goal.Name} node";
+    }
+
+    private void Fish(DiademTarget goal, GatherData data, uint weather)
+    {
+        if (rod == null)
+        {
+            if (data.Fish(goal.ItemId) is not { } fish || GameState.BagCount(goal.Bait) == 0)
+            { Fail($"Bring {core.Plans.Catalog!.ItemName(goal.Bait)} to catch {goal.Name}."); return; }
+            var at = Services.Objects.LocalPlayer!.Position;
+            var hole = fish.Spots.Select(data.Spot).OfType<FishingSpotInfo>()
+                .Where(h => h.TerritoryId == DiademAccess.Territory && h.Level <= GameState.JobLevel(goal.Job) && data.StandsFor(h.Id).Count > 0)
+                .MinBy(h => data.StandsFor(h.Id).Min(s => Vector3.DistanceSquared(at, new(s.X, s.Y, s.Z))));
+            if (hole == null) { Fail($"No fishing hole is available for {goal.Name}."); return; }
+            rod = new Fisher(core, Log, () => 0, core.Angler, allowBaitSubstitution: false, automaticReduction: false)
+                { ProtectManualGear = true, DutyGround = (hole, weather) };
+            rod.Begin([new GatherTarget(goal.ItemId, Supply.Fish, amount, 1)],
+                _ => Math.Max(0, amount - Math.Max(0, GameState.BagCount(goal.ItemId) - startingCount)),
+                () => NoReductions, (_, _) => { }, allowUpkeep: false);
+        }
+        if (Scene.Busy && !rod.HandlingCatch) return;
+        rod.Tick();
+        Status = rod.Status;
+        if (rod.Failure is { } why) Fail(why);
+    }
+
+    public void Stop(bool now = false)
+    {
+        if (target == null) return;
+        stopping = true;
+        if (!now && Safe()) { BeginRelease(); return; }
+        land?.Stop();
+        rod?.Stop(now: true);
+        FinishRelease();
+    }
+
+    private void BeginRelease()
+    {
+        if (releasing) return;
+        if (land != null) { departure = land.StopAtNode(DateTimeOffset.UtcNow); land = null; }
+        rod?.Stop();
+        releasing = departure != null || rod is { Idle: false };
+        if (!releasing) FinishRelease();
+    }
+
+    private void TickRelease()
+    {
+        if (departure != null)
+        {
+            var action = Gatherer.LeaveNode(departure, DateTimeOffset.UtcNow);
+            if (action == LeaveGathering.NeedsReview) { Failure ??= GatheringDeparture.ManualClose; stopping = true; }
+            if (action is not (LeaveGathering.Done or LeaveGathering.NeedsReview)) return;
+            departure = null;
+        }
+        if (rod is { Idle: false }) { rod.Tick(); return; }
+        FinishRelease();
+    }
+
+    private void FinishRelease()
+    {
+        rod?.Dispose();
+        rod = null;
+        land = null;
+        pick = null;
+        departure = null;
+        releasing = false;
+        if (stopping) target = null;
+    }
+
+    private static unsafe uint CurrentWeather()
+    {
+        var manager = WeatherManager.Instance();
+        return manager == null ? 0u : manager->GetCurrentWeather();
+    }
+
+    private static bool Safe()
+    {
+        if (!Services.Framework.IsInFrameworkUpdateThread || !DiademAccess.Inside || Services.Objects.LocalPlayer is not { IsDead: false }) return false;
+        var c = Services.Condition;
+        return !c[ConditionFlag.BetweenAreas] && !c[ConditionFlag.BetweenAreas51] && !c[ConditionFlag.LoggingOut]
+            && !c[ConditionFlag.OccupiedInCutSceneEvent] && !c[ConditionFlag.WatchingCutscene] && !c[ConditionFlag.WatchingCutscene78];
+    }
+
+    private void FailStart(string reason) => Status = Failure = reason;
+    private void Fail(string reason) { FailStart(reason); Stop(); }
+    private static void Log(string message, bool problem)
+    {
+        if (problem) Services.Log.Warning("Diadem: {Message}", message);
+        else Services.Log.Information("Diadem: {Message}", message);
+    }
+}

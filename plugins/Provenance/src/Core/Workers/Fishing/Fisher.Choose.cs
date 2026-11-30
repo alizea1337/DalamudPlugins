@@ -94,6 +94,12 @@ internal sealed partial class Fisher
             return known;
         var result = new FishPlaces { CheckedAt = DateTime.UtcNow };
         if (Data.Fish(itemId) is not { } f) result.Blocker = "Provenance has no fishing data for it";
+        else if (DutyGround is { } ground)
+        {
+            if (ground.Spot.TerritoryId == Services.ClientState.TerritoryType && !f.Spear && f.Spots.Contains(ground.Spot.Id))
+                result.Spots.Add(PlaceOf(f, ground.Spot, now));
+            else result.Blocker = "the fishing hole is outside the current duty";
+        }
         else
         {
             var (spots, blocker) = core.Plans.FishLocations(Data, f);
@@ -117,7 +123,7 @@ internal sealed partial class Fisher
     /// </summary>
     private Place PlaceOf(FishInfo f, FishingSpotInfo s, DateTimeOffset now)
     {
-        var table = Data.WeatherTable(s.TerritoryId);
+        var table = WeatherAt(s);
         if (ShadowPredator(f, s) is { } p)
         {
             var (wait, bites) = SpotChoice.Window(CatchWindow.For(f, Data.Fish, table),

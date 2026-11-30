@@ -6,7 +6,7 @@ namespace Provenance.Core.Workers;
 internal interface IRecipeProduction
 {
     void StartSession();
-    void Begin(RecipeInfo recipe);
+    void Begin(RecipeInfo recipe, int minimumQuality = 0);
     void Tick();
     void RequestStop();
     void Cancel();

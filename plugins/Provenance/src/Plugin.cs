@@ -35,6 +35,7 @@ public sealed class Plugin : IDalamudPlugin
     internal Modules.Orders.OrdersModule Orders { get; }
     internal Modules.Logbook.LogbookModule Logbook { get; }
     internal Modules.Ocean.OceanModule Ocean { get; }
+    internal Modules.Diadem.DiademModule Diadem { get; }
     internal Modules.Cosmic.CosmicModule Cosmic { get; }
     internal Modules.Deliveries.DeliveriesModule Deliveries { get; }
     internal Modules.Tribes.TribesModule Tribes { get; }
@@ -84,6 +85,9 @@ public sealed class Plugin : IDalamudPlugin
             Modules.Logbook.Run.GatheringLog.GameData,
             Modules.Logbook.Run.FishingLog.GameData,
             Modules.Ocean.OceanModule.GameData,
+            Modules.Diadem.Run.DiademGatherer.GameData,
+            Modules.Diadem.DiademModule.ShopData,
+            Modules.Diadem.DiademModule.SupplyData,
             Modules.Cosmic.CosmicModule.GameData,
             Modules.Deliveries.DeliveriesModule.GameData,
             Modules.Tribes.TribesModule.GameData,
@@ -92,6 +96,8 @@ public sealed class Plugin : IDalamudPlugin
         Context = new Core.CoreContext(Config, Plans, Raphael, Activities, angler);
         Orders = new Modules.Orders.OrdersModule(Context);
         Ocean = new Modules.Ocean.OceanModule(Context);
+        Diadem = new Modules.Diadem.DiademModule(Context);
+        Diadem.Run.Fortune.Production = Orders.Runs.ProductionFor(Diadem.Activity);
         Logbook = new Modules.Logbook.LogbookModule(Context, (missing, recorded) =>
         {
             var problem = Ocean.Run.StartForGuide(missing, recorded);
@@ -107,6 +113,7 @@ public sealed class Plugin : IDalamudPlugin
         Context.Add(Orders);
         Context.Add(Logbook);
         Context.Add(Ocean);
+        Context.Add(Diadem);
         Context.Add(Cosmic);
         Context.Add(Deliveries);
         Context.Add(Tribes);
@@ -136,7 +143,7 @@ public sealed class Plugin : IDalamudPlugin
                 Deliveries.Page,
                 GrandCompany.Page,
                 Logbook.Page,
-                new PlaceholderPage(Context, "The Diadem", FontAwesomeIcon.Cloud, "gathering in the Diadem"),
+                Diadem.Page,
                 Ocean.Page,
             }, FontAwesomeIcon.Compass),
             new(null, new Page[] { new CharacterPage(Context), new PlacesPage(Context) }),

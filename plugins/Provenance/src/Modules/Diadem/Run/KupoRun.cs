@@ -1,0 +1,330 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
+using Dalamud.Game.Chat;
+using Provenance.Core;
+using Provenance.Core.Data;
+using Provenance.Core.Game;
+using Provenance.Core.Logic.Text;
+using Provenance.Core.Workers;
+using Provenance.Modules.Diadem.Data;
+using Provenance.Modules.Diadem.Game;
+using Provenance.Modules.Diadem.Logic;
+
+namespace Provenance.Modules.Diadem.Run;
+
+/// <summary>Earn one additional voucher with the chosen recipe, and redeem held vouchers on the player's chosen side.</summary>
+internal sealed class KupoRun(CoreContext core)
+{
+    private enum Step { Idle, Equip, Travel, Talk, Supply, CloseSupply, Craft, Offer, Picker, Pick, HandIn, Receipt, Invite, Card, Reveal, Prize, Farewell, Stopping }
+    private readonly Travel travel = new();
+    private Step step;
+    private uint npc;
+    private int? chest, expectedCards;
+    private (int Stage, int Selected)? reveal;
+    private int beforeScrips, startingCards, handIns, prizes;
+    private RestorationSupply? supply;
+    private List<KupoItem> originals = [];
+    private KupoItem? made;
+    private DateTime by, next;
+    private bool spoke, held, tab, voucherMessage, prizeMessage, confirmation, clearingCap, earned, closed;
+    private IReadOnlyList<QuestionShape> play = [], replay = [];
+    public IRecipeProduction? Production { get; set; }
+    public bool Done => step == Step.Idle;
+    public string Status { get; private set; } = "";
+    public string? Failure { get; private set; }
+    private int Scrips => GameState.CurrencyCount(RestorationShop.Scrip);
+
+    public void Begin(FortuneStamp side, uint recipeId = 0)
+    {
+        if (!Done) return;
+        Failure = null;
+        supply = recipeId == 0 ? null : core.Plans.Catalog?.Part<RestorationSupplies>().Rows.FirstOrDefault(r => r.RecipeId == recipeId);
+        if (recipeId != 0 && (supply == null || Production == null))
+        { Fail("The chosen restoration recipe is unavailable."); return; }
+        if (supply != null && !supply.Eligible(GameState.JobLevel(supply.JobId)))
+        { Fail("This recipe does not earn stamps at your crafter's current level."); return; }
+        chest = side switch { FortuneStamp.Left => 0, FortuneStamp.Right => 1, _ => null };
+        if (supply == null && chest == null) { Finish("Choose a recipe to earn stamps or a side to redeem your vouchers."); return; }
+        if (DiademWindows.AnyDialogue || KupoWindow.Supply || KupoWindow.Request || KupoWindow.Picker || KupoWindow.Card)
+        { Fail("Close the current dialogue, supply or prize window before starting."); return; }
+        originals = []; made = null; expectedCards = null; reveal = null;
+        handIns = prizes = 0;
+        earned = clearingCap = voucherMessage = prizeMessage = confirmation = false;
+        play = Questions.Raw(KupoWindow.LotteryText, 1, 18);
+        replay = Questions.Raw(KupoWindow.LotteryText, 1, 22);
+        Production?.StartSession();
+        Services.Chat.LogMessage += OnLog;
+        OtherPlugins.HoldForHandIn(true);
+        held = true;
+        if (supply == null) Go(KupoWindow.Lizbeth);
+        else Set(Step.Equip, "Preparing for Potkin's supplies", 30);
+    }
+
+    private void OnLog(ILogMessage entry)
+    {
+        if (step == Step.Receipt && entry.LogMessageId == 3985) voucherMessage = true;
+        if (step is Step.Reveal or Step.Prize && entry.LogMessageId == 3988) prizeMessage = true;
+    }
+
+    private void Go(uint target)
+    {
+        npc = target; spoke = false; tab = false;
+        var lizbeth = target == KupoWindow.Lizbeth;
+        var name = lizbeth ? "Lizbeth" : "Potkin";
+        // Current Firmament planevent, independently of which zone the child crafter finished in.
+        travel.GoTo(name, Travel.Firmament, lizbeth ? new Vector2(52.80828f, 170.6196f) : new Vector2(50.5531f, 168.4494f),
+            3f, () => DiademWindows.Npc(target)?.Position, lizbeth ? -16f : -16.00671f);
+        Set(Step.Travel, $"Travelling to {name}", 420);
+    }
+
+    public void Tick()
+    {
+        if (Done) return;
+        if (step == Step.Stopping) { Production?.Tick(); if (Production?.Finished != false) Finish("Crafting stopped."); return; }
+        if (DateTime.UtcNow >= by) { Fail($"Timed out while {Status.TrimEnd('.').ToLowerInvariant()}. Check the current step in game."); return; }
+        if (!DiademWindows.Ready) return;
+        if (step == Step.Craft) { Craft(); return; }
+        if (step == Step.Travel)
+        {
+            travel.Tick(); Status = travel.Status;
+            if (travel.Current == Travel.State.Failed) Fail(travel.Failure ?? "Could not reach the Firmament counter.");
+            else if (travel.Current == Travel.State.Arrived) Set(Step.Talk, $"Speaking to {(npc == KupoWindow.Potkin ? "Potkin" : "Lizbeth")}", 55);
+            return;
+        }
+        if (DateTime.UtcNow < next) return;
+        next = DateTime.UtcNow.AddMilliseconds(350);
+        if (step is not (Step.Equip or Step.CloseSupply) && (Services.ClientState.TerritoryType != Travel.Firmament ||
+            spoke && Services.Targets.Target?.BaseId != npc)) { Fail("The counter or your selected NPC changed."); return; }
+        switch (step)
+        {
+            case Step.Equip: Equip(); break;
+            case Step.Talk: Talk(); break;
+            case Step.Supply: Supply(); break;
+            case Step.CloseSupply: AfterClosingSupply(); break;
+            case Step.Offer:
+                if (!ValidItem()) break;
+                if (KupoWindow.SelectSupply(supply!, ref tab)) Set(Step.Picker, "Checking Potkin's item request");
+                break;
+            case Step.Picker:
+                if (!ValidItem() || !KupoWindow.Request) break;
+                if (!KupoWindow.ExactRequest(supply!.ItemId, made!.Value.Rating) || ItemRequest.CanHandOver)
+                { Fail("Potkin's request has changed or already contains an item."); break; }
+                if (KupoWindow.OpenPicker(supply, made.Value)) Set(Step.Pick, "Selecting the newly crafted item");
+                break;
+            case Step.Pick:
+                if (ValidItem() && KupoWindow.Pick(supply!, made!.Value)) Set(Step.HandIn, "Handing the newly crafted item to Potkin");
+                break;
+            case Step.HandIn: HandIn(); break;
+            case Step.Receipt: Receipt(); break;
+            case Step.Invite: Invite(); break;
+            case Step.Card:
+                if (chest is { } choice && KupoWindow.Scratch(choice))
+                { reveal = null; prizeMessage = false; Set(Step.Reveal, "Revealing the chosen chest", 30); }
+                break;
+            case Step.Reveal:
+                if (KupoWindow.CardState() is { Stage: 3 } card)
+                {
+                    if (card.Selected != chest) { Fail("The opened chest differs from the one selected. Check your card."); break; }
+                    if (KupoWindow.CloseResult(card.Selected)) { reveal = card; Set(Step.Prize, "Checking the prize with Lizbeth", 30); }
+                }
+                break;
+            case Step.Prize: Prize(); break;
+            case Step.Farewell: Farewell(); break;
+        }
+    }
+
+    private void Equip()
+    {
+        if (supply == null) { Fail("Choose a restoration recipe first."); return; }
+        if (GameState.CurrentJob == supply.JobId) { Go(KupoWindow.Potkin); return; }
+        var gearset = GameState.BestGearset(supply.JobId);
+        if (gearset < 0) { Fail("Save a gearset for the chosen crafting job first."); return; }
+        if (!Scene.Busy) { GameState.EquipGearset(gearset); next = DateTime.UtcNow.AddSeconds(3); }
+    }
+
+    private void Talk()
+    {
+        if (!spoke)
+        {
+            if (Scene.Busy || DiademWindows.AnyDialogue || KupoWindow.Supply || KupoWindow.Request || KupoWindow.Card ||
+                DiademWindows.Npc(npc) is not { } target) return;
+            if (Interact.Refusal(target) is { } reason) { Fail(reason); return; }
+            spoke = Interact.With(target);
+            return;
+        }
+        if (npc == KupoWindow.Potkin && KupoWindow.Supply) { Set(Step.Supply, "Checking vouchers at Potkin's counter"); return; }
+        if (npc == KupoWindow.Lizbeth)
+        {
+            if (KupoWindow.TalkMatches(16)) { Finish("There are no kupo vouchers to redeem."); return; }
+            if (KupoWindow.TalkMatches(17)) { Fail("Make room in your bags for the Kupo of Fortune prize."); return; }
+            if (Interact.IsOpen("SelectYesno")) { Set(Step.Invite, "Checking Lizbeth's invitation"); return; }
+        }
+        if (!Interact.IsOpen("SelectYesno")) Interact.SkipTalk();
+    }
+
+    private void Supply()
+    {
+        if (KupoWindow.Vouchers() is not { } cards || supply == null) return;
+        if (!supply.Eligible(GameState.JobLevel(supply.JobId))) { Fail("Your current level no longer earns a stamp for this supply."); return; }
+        if (made.HasValue) { Set(Step.Offer, $"Finding {supply.Name} in Potkin's supply list"); return; }
+        if (handIns == 0) startingCards = cards;
+        else if (cards == startingCards + 1) { earned = true; expectedCards = cards; }
+        if (cards >= KupoFortune.CardLimit && !earned)
+        {
+            if (chest == null) { Interact.Close("HWDSupply"); Finish("You hold ten kupo vouchers. Redeem one before earning more stamps."); return; }
+            clearingCap = true; expectedCards = cards;
+        }
+        CloseSupply();
+    }
+
+    private void CloseSupply()
+    {
+        if (Scene.Busy) return;
+        Interact.Close("HWDSupply");
+        closed = false;
+        Set(Step.CloseSupply, "Closing Potkin's supply list");
+    }
+
+    private void AfterClosingSupply()
+    {
+        if (KupoWindow.Supply || KupoWindow.Request || KupoWindow.Picker || Scene.Busy) return;
+        if (Interact.SkipTalk()) return;
+        if (DiademWindows.AnyDialogue) return;
+        if (earned || clearingCap)
+        {
+            if (chest == null) Finish($"Earned one kupo voucher from {handIns} deliveries.");
+            else Go(KupoWindow.Lizbeth);
+            return;
+        }
+        if (supply == null || core.Plans.Catalog?.Recipe(supply.RecipeId) is not { } recipe || Production == null)
+        { Fail("The selected recipe became unavailable."); return; }
+        if (Stock.FreeSlots() <= core.Config.Security.MinFreeSlots) { Fail("Make room in your bags for the next collectable."); return; }
+        if (KupoWindow.Copies(supply.ItemId) is not { } copies) return;
+        originals = copies;
+        Production.Begin(recipe, supply.MinCollectability * 10);
+        Set(Step.Craft, $"Crafting {supply.Name}", 3600);
+    }
+
+    private void Craft()
+    {
+        var production = Production!;
+        production.Tick(); Status = production.Status;
+        if (!production.Finished) return;
+        if (production.Failure != null || production.NeedsReview) { Fail(production.Failure ?? "Check the last craft before continuing."); return; }
+        if (supply == null || KupoWindow.Copies(supply.ItemId) is not { } copies) return;
+        made = KupoFortune.NewCraft(originals, copies, supply.MinCollectability);
+        if (made == null) { Fail("Could not identify one new collectable of the required quality in your bags."); return; }
+        Set(Step.Equip, "Returning the crafted item to Potkin", 30);
+    }
+
+    private bool ValidItem()
+    {
+        if (supply != null && made is { } item && KupoWindow.Copies(supply.ItemId) is { } copies &&
+            KupoFortune.NewCraft(originals, copies, supply.MinCollectability) == item &&
+            GameState.CurrentJob == supply.JobId && supply.Eligible(GameState.JobLevel(supply.JobId))) return true;
+        Fail("The crafted item, bag slots or crafting job changed. Check the hand-in with Potkin.");
+        return false;
+    }
+
+    private void HandIn()
+    {
+        if (!ValidItem() || Scene.Busy || KupoWindow.Picker || !KupoWindow.ExactRequest(supply!.ItemId, made!.Value.Rating)) return;
+        beforeScrips = Scrips;
+        if (!supply.Fits(beforeScrips, made.Value.Rating)) { Fail("Spend some skybuilders' scrips before handing this item to Potkin."); return; }
+        if (!ItemRequest.CanHandOver) return;
+        confirmation = voucherMessage = false;
+        // Arm the receipt before the click in case the game emits a synchronous log message.
+        Set(Step.Receipt, "Checking Potkin's hand-in and scrip reward", 30);
+        if (!ItemRequest.HandOver()) Set(Step.HandIn, "Waiting for Potkin's hand-over button");
+    }
+
+    private void Receipt()
+    {
+        if (Interact.IsOpen("SelectYesno"))
+        {
+            if (!confirmation && ValidItem() && Questions.Answer(Questions.Addon(12762)) == QuestionAnswer.Answered) confirmation = true;
+            return;
+        }
+        if (KupoWindow.Request || KupoWindow.Picker || supply == null || made is not { } item ||
+            KupoWindow.Copies(supply.ItemId) is not { } copies || !KupoFortune.Received(originals, copies, beforeScrips, Scrips, supply.Reward(item.Rating)) ||
+            KupoWindow.Vouchers() is not { } cards) return;
+        if (cards < startingCards || cards > startingCards + 1) { Fail("The voucher balance changed unexpectedly. Check it with Potkin."); return; }
+        if (cards == startingCards && !voucherMessage && handIns + 1 >= KupoFortune.StampsPerCard) return;
+        handIns++;
+        made = null;
+        earned = voucherMessage || cards == startingCards + 1;
+        if (earned) expectedCards = startingCards + 1;
+        CloseSupply();
+        if (step == Step.Receipt) Set(Step.Supply, "Finishing the supply hand-in");
+    }
+
+    private void Invite()
+    {
+        if (chest == null || KupoWindow.Card) return;
+        if (Stock.FreeSlots() <= core.Config.Security.MinFreeSlots) { Fail("Make room in your bags for the prize."); return; }
+        if (Interact.IsOpen("SelectYesno"))
+        {
+            if (KupoWindow.OfferedCards() is { } offered)
+            {
+                if (expectedCards.HasValue && expectedCards != offered) { Fail("Lizbeth's voucher count changed. Check it before drawing."); return; }
+                expectedCards = offered;
+                if (Questions.Answer(play) == QuestionAnswer.Answered) Set(Step.Card, "Opening the chosen Kupo of Fortune chest", 35);
+            }
+            else if (expectedCards is > 0 && prizes > 0 && Questions.Answer(replay) == QuestionAnswer.Answered)
+                Set(Step.Card, "Opening the next Kupo of Fortune chest", 35);
+            return;
+        }
+        Interact.SkipTalk();
+    }
+
+    private void Prize()
+    {
+        if (KupoWindow.Card) return;
+        if (!prizeMessage) { if (!Interact.IsOpen("SelectYesno")) Interact.SkipTalk(); return; }
+        if (expectedCards is not > 0 || reveal is not { } card || !KupoFortune.DrawReceived(card.Stage, card.Selected, chest!.Value, prizeMessage))
+        { Fail("Could not confirm Lizbeth's prize."); return; }
+        expectedCards--;
+        prizes++;
+        if (expectedCards == 0) { closed = false; Set(Step.Farewell, "Finishing the last prize"); }
+        else Set(Step.Invite, "Checking Lizbeth's next invitation", 35);
+    }
+
+    private void Farewell()
+    {
+        if (KupoWindow.Card || Scene.Busy && !Interact.IsOpen("Talk")) return;
+        if (Interact.SkipTalk()) return;
+        if (DiademWindows.AnyDialogue) return;
+        if (!closed) { closed = true; next = DateTime.UtcNow.AddSeconds(1); return; }
+        if (clearingCap) { clearingCap = false; expectedCards = null; Set(Step.Equip, "Preparing to earn one more voucher"); return; }
+        Finish(earned ? $"Earned one kupo voucher and received {prizes} prizes." : $"Received {prizes} Kupo of Fortune prizes.");
+    }
+
+    private void Set(Step value, string status, int seconds = 20)
+    { step = value; Status = status; by = DateTime.UtcNow.AddSeconds(seconds); next = default; }
+
+    public void Stop(bool now = false)
+    {
+        if (Done) return;
+        if (step is Step.Craft or Step.Stopping && Production is { Finished: false } production)
+        {
+            if (!now) { production.RequestStop(); Set(Step.Stopping, "Finishing the current craft", 50); return; }
+            production.Cancel();
+        }
+        Finish("Kupo of Fortune stopped.");
+    }
+
+    private void Finish(string status)
+    {
+        if (step == Step.Travel) travel.Cancel();
+        if (held) { OtherPlugins.HoldForHandIn(false); Services.Chat.LogMessage -= OnLog; held = false; }
+        Status = status; step = Step.Idle;
+    }
+
+    private void Fail(string reason)
+    {
+        if (step == Step.Craft && Production is { Finished: false } production) production.Cancel();
+        Failure = reason; Finish(reason);
+    }
+}

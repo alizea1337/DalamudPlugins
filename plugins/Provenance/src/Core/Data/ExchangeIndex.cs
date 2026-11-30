@@ -17,6 +17,9 @@ internal sealed record ExchangeOffer(uint ItemId, uint NpcId, string NpcName, ui
     uint CurrencyItemId, string CurrencyName, int Cost, uint SpecialShopId, uint InclusionShopId, int Page, int SubPage,
     IReadOnlyList<string> MenuLabels, int NpcEntries = 1, uint Units = 1)
 {
+    public Func<bool>? DestinationOpen { get; init; }
+    public Func<IExchangeTrip>? StartTrip { get; init; }
+    public bool ExactMenu { get; init; }
     public string PlaceName => Services.Data.GetExcelSheet<TerritoryType>().GetRowOrDefault(TerritoryId)?.PlaceName.ValueNullable?.Name.ExtractText() ?? "";
 
     /// <summary>The NPC for use in a sentence: "the scrip exchange" for generic names, "Hodge" for named ones.</summary>
@@ -52,6 +55,12 @@ internal sealed class ExchangeIndex
 
     /// <summary>Every item some reachable exchange sells.</summary>
     public IEnumerable<uint> Items => offers.Keys;
+
+    public void Add(ExchangeOffer offer)
+    {
+        if (!offers.TryGetValue(offer.ItemId, out var item)) offers.Add(offer.ItemId, item = new());
+        if (item.All(o => o.NpcId != offer.NpcId || o.SpecialShopId != offer.SpecialShopId)) item.Add(offer);
+    }
 
     /// <summary>The offers for a set of items.</summary>
     public static ExchangeIndex Build(IReadOnlySet<uint> wanted, IReadOnlyDictionary<uint, (uint Territory, Vector2 Position)> positions)

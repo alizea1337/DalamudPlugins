@@ -68,6 +68,7 @@ internal sealed class PlanService : IDisposable
     private readonly PlanService? stockSource;
     private readonly Logic.Orders.Order? temporaryOrder;
     private RecipeInfo? exactRecipe;
+    private int exactQuality;
     private Dictionary<uint, int> owned = new();
     /// <summary>The high-quality part of <see cref="owned"/> (bags and saddlebag).</summary>
     private Dictionary<uint, int> ownedHq = new();
@@ -104,10 +105,13 @@ internal sealed class PlanService : IDisposable
 
     public Logic.Orders.Order Order => temporaryOrder ?? config().Order;
 
-    public void PrepareRecipe(RecipeInfo recipe)
+    public int? QualityFor(uint recipeId) => exactQuality > 0 && exactRecipe?.RecipeId == recipeId ? exactQuality : null;
+
+    public void PrepareRecipe(RecipeInfo recipe, int minimumQuality = 0)
     {
         if (temporaryOrder == null) throw new InvalidOperationException("Recipe production needs its own plan.");
         exactRecipe = recipe;
+        exactQuality = Math.Max(0, minimumQuality);
         temporaryOrder.Name = Catalog!.ItemName(recipe.ItemId);
         temporaryOrder.Lines.Clear();
         temporaryOrder.Add(recipe.ItemId, 1, recipe.RecipeId, hq: false);
@@ -653,13 +657,14 @@ internal sealed class PlanService : IDisposable
         // Prices in different currencies don't compare: first what you can pay now, then a scrip the
         // run can earn with collectables, then the most of the price you already have; cheapest within that.
         var earnable = catalog.Collectables.Select(c => c.Currency).ToHashSet();
-        return catalog.Exchanges.For(itemId).Where(o => CanReach(o.TerritoryId))
+        return catalog.Exchanges.For(itemId).Where(o => o.DestinationOpen?.Invoke() ?? CanReach(o.TerritoryId))
             .OrderByDescending(o => GameState.CurrencyCount(o.CurrencyItemId) >= o.Cost)
             .ThenByDescending(o => earnable.Contains(o.CurrencyItemId))
             .ThenByDescending(o => Math.Min(1.0, GameState.CurrencyCount(o.CurrencyItemId) / (double)Math.Max(1, o.Cost)))
             .ThenBy(o => o.Cost)
             // A dedicated exchange (one or two things on offer) opens straight away; among those the trip decides.
             .ThenBy(o => o.NpcEntries <= 2 ? 0 : 1)
+            .ThenByDescending(o => o.TerritoryId == Services.ClientState.TerritoryType)
             .ThenBy(o => TripCost(o.TerritoryId))
             .ThenBy(o => o.NpcEntries)
             .ThenBy(o => Services.Data.GetExcelSheet<TerritoryType>().GetRowOrDefault(o.TerritoryId)?.TerritoryIntendedUse.RowId == 0 ? 0 : 1)
@@ -743,7 +748,8 @@ internal sealed class PlanService : IDisposable
             return new BookPurchase(true, string.Create(CultureInfo.InvariantCulture, $"{Capital(each)}, {total:N0} for {amount:N0} (you have {have:N0}): the run {first}earns the rest with {catalog.ItemName(task.Option.ItemId)}{rounds}, then buys them from {where}"));
         }
         if (!catalog.Collectables.Any(c => c.Currency == offer.CurrencyItemId))
-            return new BookPurchase(false, $"Sold for {each} by {where}, which a run can't earn");
+            return new BookPurchase(false, string.Create(CultureInfo.InvariantCulture,
+                $"Sold for {each} by {where}. You have {have:N0}. Obtain the remaining currency before starting this order."));
         var why = have >= total ? string.Create(CultureInfo.InvariantCulture, $"your {have:N0} go to the cheaper purchases first") : string.Create(CultureInfo.InvariantCulture, $"you have {have:N0}");
         return new BookPurchase(false, string.Create(CultureInfo.InvariantCulture, $"{Capital(each)} from {where}, {total:N0} for {amount:N0}; {why}") +
             (config().Run.EarnScrips ? "" : ". Turn on \"Earn scrips when short\" in Settings to have the run earn them"));

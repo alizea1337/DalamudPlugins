@@ -1,0 +1,303 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
+using ECommons.Automation.UIInput;
+using ECommons.UIHelpers.AddonMasterImplementations;
+using FFXIVClientStructs.FFXIV.Client.Game;
+using FFXIVClientStructs.FFXIV.Client.UI;
+using FFXIVClientStructs.FFXIV.Client.UI.Agent;
+using FFXIVClientStructs.FFXIV.Component.GUI;
+using Lumina.Excel.Sheets;
+using Provenance.Core.Game;
+using Provenance.Core.Logic.Nav.Links;
+using Provenance.Modules.Diadem.Logic;
+
+namespace Provenance.Modules.Diadem.Game;
+
+/// <summary>Selected resources presented to Flotpassant in the Firmament. ULD: HWDGathererInspection.</summary>
+internal sealed unsafe class DiademInspection
+{
+    private const uint Flotpassant = 1031693, Scrip = 28063;
+    private const string Window = "HWDGathereInspect";
+    private sealed record Material(uint Raw, uint Approved, int Tab, int Batch, int Scrips, uint Icon, string RawName, string ApprovedName);
+    private static readonly Lazy<Dictionary<uint, Material>> Materials = new(ReadMaterials);
+    private static readonly InventoryType[] Bags = [InventoryType.Inventory1, InventoryType.Inventory2, InventoryType.Inventory3, InventoryType.Inventory4];
+    private enum Step { Idle, Travel, Talk, Prepare, Stage, Confirm, Receipt, Done, Failed }
+    private readonly Travel travel = new();
+    private uint[] selected = [];
+    private Step step;
+    private DateTime deadline, next;
+    private bool spoke, viaContext;
+    private uint windowId;
+    private Material? item;
+    private InspectionReceipt? receipt;
+    private int tabAttempt;
+    private InventoryType sourceBag;
+    private int sourceSlot;
+
+    public bool Done => step is Step.Done or Step.Failed;
+    public string Status { get; private set; } = "";
+    public string? Failure { get; private set; }
+    public int Approved { get; private set; }
+    public static int BatchFor(uint itemId) => Materials.Value.GetValueOrDefault(itemId)?.Batch ?? 0;
+    public static int ScripsFor(uint itemId) => Materials.Value.GetValueOrDefault(itemId)?.Scrips ?? 0;
+    public static bool HasBatch(uint itemId) => BatchFor(itemId) is > 0 and var batch && GameState.BagCount(itemId, false) >= batch;
+
+    private static Dictionary<uint, Material> ReadMaterials()
+    {
+        var result = new Dictionary<uint, Material>();
+        var items = Services.Data.GetExcelSheet<Item>();
+        foreach (var category in Services.Data.GetExcelSheet<HWDGathererInspection>())
+        {
+            if (category.RowId is < 1 or > 3) continue;
+            foreach (var entry in category.HWDGathererInspectionData)
+            {
+                var input = category.RowId == 3 ? entry.FishParameter.ValueNullable?.Item.RowId : entry.RequiredItem.ValueNullable?.Item.RowId;
+                if (input is not (> 0 and var id) || entry.AmountRequired == 0 || entry.ItemReceived.RowId == 0 ||
+                    items.GetRowOrDefault(id) is not { } raw || entry.ItemReceived.ValueNullable is not { } approved) continue;
+                // Reward[1] is the post-restoration reward for a complete set. The former seasonal tier was Reward[0].
+                result[id] = new(id, approved.RowId, (int)category.RowId - 1, entry.AmountRequired, entry.Reward[1].ValueNullable?.Scrips ?? 0,
+                    raw.Icon, raw.Name.ExtractText(), approved.Name.ExtractText());
+            }
+        }
+        return result;
+    }
+
+    public void Start(IReadOnlySet<uint> eligibleItemIds)
+    {
+        Stop();
+        Failure = null;
+        Approved = 0;
+        spoke = false;
+        windowId = 0;
+        selected = eligibleItemIds.Where(HasBatch).Order().ToArray();
+        if (selected.Length == 0) { Finish(); return; }
+        if (!DiademWindows.Ready || DiademWindows.InDuty || Interact.IsOpen(Window))
+        { Fail("Return to the Firmament and close any open inspection before starting."); return; }
+        deadline = DateTime.UtcNow.AddMinutes(7);
+        step = Step.Travel;
+        // ENpcBase 1031693 in the Firmament planevent, beside Aurvael.
+        travel.GoTo("Flotpassant", Travel.Firmament, new Vector2(-21.2258f, 138.9632f), 3f,
+            () => DiademWindows.Npc(Flotpassant)?.Position, -16f);
+        Status = "Travelling to Flotpassant";
+    }
+
+    public void Tick()
+    {
+        if (step is Step.Idle or Step.Done or Step.Failed) return;
+        var now = DateTime.UtcNow;
+        if (now >= deadline) { Fail($"Timed out while {Status.TrimEnd('.').ToLowerInvariant()}."); return; }
+        if (!DiademWindows.Ready) return;
+        if (step == Step.Travel)
+        {
+            travel.Tick();
+            Status = travel.Status;
+            if (travel.Current == Travel.State.Failed) Fail(travel.Failure ?? "Could not reach Flotpassant.");
+            else if (travel.Current == Travel.State.Arrived) Move(Step.Talk, "Opening resource control", 45);
+            return;
+        }
+        if (Services.ClientState.TerritoryType != Travel.Firmament) { Fail("The character left the Firmament."); return; }
+        if (now < next) return;
+        next = now.AddMilliseconds(450);
+        var window = Interact.Ready(Window);
+        if (step == Step.Talk) { Talk(window); return; }
+        if (step == Step.Receipt && item != null && receipt != null)
+        {
+            var received = receipt.Received(GameState.BagCount(item.Raw, false), GameState.BagCount(item.Approved, false), now);
+            if (received < 0) { Fail("The bags did not confirm the inspection. Check your resources before restarting."); return; }
+            if (received == 0) return;
+            Approved += received;
+            receipt = null;
+            if (!selected.Any(HasBatch)) { Finish(); return; }
+            Move(Step.Prepare, "Selecting the next resource", 25);
+        }
+        if (window == null || window->Id != windowId) return;
+        if (Interact.IsOpen("SelectYesno")) { Fail("Flotpassant is asking for confirmation. Review the inspection and your scrip balance."); return; }
+        if (Scene.Busy) return;
+        if (step == Step.Prepare) { Prepare(window); return; }
+        if (item == null || ActiveTab(window) != item.Tab) { Fail("The selected inspection category changed."); return; }
+        if (step == Step.Stage) Stage(window, item);
+        else if (step == Step.Confirm) Confirm(window, item, now);
+    }
+
+    private void Talk(AtkUnitBase* window)
+    {
+        if (!spoke)
+        {
+            if (window != null || DiademWindows.AnyDialogue || Scene.Busy || DiademWindows.Npc(Flotpassant) is not { } npc) return;
+            if (Interact.Refusal(npc) is { } reason) { Fail(reason); return; }
+            spoke = Interact.With(npc);
+            return;
+        }
+        if (Services.Targets.Target?.BaseId != Flotpassant) return;
+        if (window != null)
+        {
+            windowId = window->Id;
+            Move(Step.Prepare, "Selecting a resource for inspection", 25);
+        }
+        else if (!DiademWindows.Choose(DiademWindows.AddonText(13460), DiademWindows.AddonText(13463)) && !Interact.IsOpen("SelectYesno")) Interact.SkipTalk();
+    }
+
+    private static int ActiveTab(AtkUnitBase* window)
+        => window->AtkValues != null && window->AtkValuesCount >= 2 && window->AtkValues[1].Type is AtkValueType.Int or AtkValueType.UInt
+            ? window->AtkValues[1].Int : -1;
+
+    private void Prepare(AtkUnitBase* window)
+    {
+        var id = selected.FirstOrDefault(HasBatch);
+        if (id == 0) { Finish(); return; }
+        item = Materials.Value[id];
+        if (ActiveTab(window) != item.Tab)
+        {
+            // Three radio buttons share the same group. Verify the resulting category in AtkValues on the next frame.
+            if (tabAttempt > 5) { Fail("Flotpassant did not open the selected gathering category."); return; }
+            DiademWindows.Click(window, 3u + (uint)((item.Tab + tabAttempt++) % 3), radio: true);
+            return;
+        }
+        tabAttempt = 0;
+        if (ReadRows(window, item) != 0) { Fail("Clear the staged resources before starting this inspection."); return; }
+        viaContext = Materials.Value.Values.Any(m => m.Tab == item.Tab && m.Raw != id && HasBatch(m.Raw));
+        if (!viaContext)
+        {
+            if (DiademWindows.Click(window, 8, 13462)) Move(Step.Confirm, $"Checking {item.RawName}", 20);
+            return;
+        }
+        if (Interact.IsOpen("ContextMenu") || Interact.IsOpen("InputNumeric") || !FindStack(item, out sourceBag, out sourceSlot)) return;
+        var agent = AgentInventoryContext.Instance();
+        if (agent == null) return;
+        // Open the normal item menu for this physical stack, scoped to this inspection window.
+        agent->OpenForItemSlot(sourceBag, sourceSlot, 0, window->Id);
+        Move(Step.Stage, $"Presenting {item.RawName}", 18);
+    }
+
+    private static bool FindStack(Material item, out InventoryType bag, out int index)
+    {
+        var inventory = InventoryManager.Instance();
+        if (inventory != null)
+            foreach (var place in Bags)
+            {
+                var container = inventory->GetInventoryContainer(place);
+                if (container == null || !container->IsLoaded) continue;
+                for (var i = 0; i < container->Size; i++)
+                {
+                    var slot = container->GetInventorySlot(i);
+                    if (slot == null || slot->ItemId != item.Raw || slot->IsHighQuality() || slot->IsCollectable() || slot->Quantity < item.Batch) continue;
+                    bag = place;
+                    index = i;
+                    return true;
+                }
+            }
+        bag = InventoryType.Invalid;
+        index = -1;
+        return false;
+    }
+
+    private void Stage(AtkUnitBase* window, Material material)
+    {
+        var menu = Interact.Ready("ContextMenu");
+        if (menu == null)
+        {
+            if (ReadRows(window, material) > 0) Move(Step.Confirm, $"Checking {material.RawName}", 18);
+            return;
+        }
+        var agent = AgentInventoryContext.Instance();
+        if (agent == null || agent->OwnerAddonId != window->Id || agent->TargetInventoryId != sourceBag || agent->TargetInventorySlotId != sourceSlot ||
+            agent->TargetInventorySlot == null || agent->TargetInventorySlot->ItemId != material.Raw || agent->TargetInventorySlot->IsHighQuality() ||
+            agent->TargetInventorySlot->IsCollectable() || menu->AtkValues == null || menu->AtkValuesCount < 9 ||
+            menu->AtkValues[0].Type != AtkValueType.UInt || menu->AtkValues[0].UInt is 0 or > 32 || menu->AtkValuesCount < 8 + menu->AtkValues[0].UInt) return;
+        var context = new AddonMaster.ContextMenu((nint)menu);
+        if (context.ListComponent == null || context.ListItems.Count != context.EntriesCount) return;
+        foreach (var entry in context.Entries)
+        {
+            if (!entry.IsNativeEntry || !entry.Enabled || !MenuText.Same(entry.Text, DiademWindows.AddonText(88))) continue;
+            if (entry.Select()) Move(Step.Confirm, $"Checking {material.RawName}", 18);
+            return;
+        }
+        Fail($"The inventory menu did not offer to hand over {material.RawName}. The other resources are still in your bags.");
+    }
+
+    private void Confirm(AtkUnitBase* window, Material material, DateTime now)
+    {
+        var numeric = (AddonInputNumeric*)Interact.Ready("InputNumeric");
+        if (numeric != null)
+        {
+            if (!viaContext || (numeric->ParentId != windowId && numeric->BlockedParentId != windowId) || numeric->AtkValues == null ||
+                numeric->AtkValuesCount < 5 || numeric->AtkValues[3].Type != AtkValueType.UInt ||
+                numeric->NumericInput == null || !Interact.ButtonReady(numeric->OkButton)) return;
+            var maximum = numeric->AtkValues[3].UInt;
+            if (maximum == 0 || maximum > GameState.BagCount(material.Raw, false)) return;
+            numeric->NumericInput->SetValue((int)maximum);
+            numeric->OkButton->ClickAddonButton((AtkUnitBase*)numeric);
+            return;
+        }
+        var qty = ReadRows(window, material);
+        if (qty < 0) { Fail("The staged items differ from the selected resource. Review the inspection."); return; }
+        if (qty == 0 || qty % material.Batch != 0) return;
+        var raw = GameState.BagCount(material.Raw, false);
+        if (qty > raw) return;
+        // Without positive stack selection, repeat the eligibility check immediately before the exchange.
+        if (!viaContext && Materials.Value.Values.Any(m => m.Tab == material.Tab && m.Raw != material.Raw && HasBatch(m.Raw)))
+        { Fail("The contents of your bags changed before inspection."); return; }
+        if (GameState.CurrencyCount(Scrip) + (long)(qty / material.Batch) * material.Scrips > 10_000)
+        { Fail("Spend some skybuilders’ scrips before inspecting this batch."); return; }
+        var before = new InspectionReceipt(raw, GameState.BagCount(material.Approved, false), material.Batch, now);
+        if (!DiademWindows.Click(window, 10, 13463)) return;
+        receipt = before;
+        Move(Step.Receipt, "Checking the approved resources in your bags", 20);
+    }
+
+    // The five physical staging slots in HWDGathererInspection.uld share one component. The text group holds
+    // the raw name (4), set size (5), quantity (6) and approved name (7). The official restoration guide shows
+    // both labels ellipsised. Also check the raw icon and set size, then check the resulting item IDs in the bags.
+    private static int ReadRows(AtkUnitBase* window, Material material)
+    {
+        var quantity = 0;
+        for (uint id = 21; id <= 25; id++)
+        {
+            var row = window->GetComponentByNodeId(id);
+            if (row == null) return -1;
+            var group = row->GetNodeById(3);
+            if (group == null) return -1;
+            if (!group->IsVisible()) continue;
+            var raw = Label(row, 4);
+            var approved = Label(row, 7);
+            if (raw.Length == 0 && approved.Length == 0) continue;
+            var iconNode = row->GetNodeById(2);
+            var drag = iconNode == null ? null : iconNode->GetAsAtkComponentDragDrop();
+            if (drag == null || drag->GetIconId() != material.Icon || !InspectionReceipt.Displayed(raw, material.RawName) ||
+                !InspectionReceipt.Displayed(approved, material.ApprovedName) || Number(row, 5) != material.Batch ||
+                Number(row, 6) is not (> 0 and var amount) || amount > 9999) return -1;
+            quantity += amount;
+        }
+        return quantity;
+    }
+
+    private static string Label(AtkComponentBase* row, uint id)
+    {
+        var text = row->GetTextNodeById(id);
+        return text == null ? "" : text->NodeText.ToString();
+    }
+
+    private static int Number(AtkComponentBase* row, uint id)
+        => int.TryParse(new string(Label(row, id).Where(char.IsDigit).ToArray()), out var value) ? value : 0;
+
+    private void Move(Step to, string status, int seconds) { step = to; Status = status; deadline = DateTime.UtcNow.AddSeconds(seconds); }
+
+    public void Stop()
+    {
+        if (step == Step.Travel) travel.Cancel();
+        if (windowId != 0 && DiademWindows.Ready && !Scene.Busy && !DiademWindows.AnyDialogue &&
+            !Interact.IsOpen("InputNumeric") && !Interact.IsOpen("ContextMenu") && Interact.Ready(Window) is var window && window != null && window->Id == windowId)
+            Interact.Close(Window);
+        step = Step.Idle;
+        windowId = 0;
+        item = null;
+        receipt = null;
+        tabAttempt = 0;
+        next = default;
+    }
+
+    private void Finish() { Stop(); step = Step.Done; Status = $"Inspection complete · {Approved} approved"; }
+    private void Fail(string reason) { Stop(); step = Step.Failed; Status = Failure = reason; }
+}

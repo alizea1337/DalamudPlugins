@@ -17,7 +17,11 @@ internal sealed partial class RunEngine
     private string? scripReview;
 
     /// <summary>A child executor owned and ticked by an expedition. The usual order stays available to edit.</summary>
-    public IRecipeProduction ProductionFor(IActivity owner) => production ??= new RecipeProduction(core, owner);
+    public IRecipeProduction ProductionFor(IActivity owner)
+    {
+        if (!production.TryGetValue(owner, out var child)) production.Add(owner, child = new RecipeProduction(core, owner));
+        return child;
+    }
 
     private sealed class RecipeProduction : IRecipeProduction, IDisposable
     {
@@ -63,7 +67,7 @@ internal sealed partial class RunEngine
             spending.Reset();
         }
 
-        public void Begin(RecipeInfo recipe)
+        public void Begin(RecipeInfo recipe, int minimumQuality = 0)
         {
             Cancel();
             Failure = null;
@@ -77,7 +81,7 @@ internal sealed partial class RunEngine
                 Failure = "The expedition is no longer running.";
                 return;
             }
-            plans.PrepareRecipe(recipe);
+            plans.PrepareRecipe(recipe, minimumQuality);
             if (plans.Plan.Missing.FirstOrDefault() is { } missing)
                 Failure = $"{plans.Catalog!.ItemName(missing.ItemId)}: {missing.ManualReason ?? "get this material first"}.";
             else if (plans.Readiness.FirstOrDefault(i => i.Blocking) is { } issue)

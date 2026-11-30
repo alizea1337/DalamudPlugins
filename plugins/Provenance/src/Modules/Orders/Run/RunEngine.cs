@@ -76,7 +76,7 @@ internal sealed partial class RunEngine : IDisposable, IActivity
     private readonly PlanService plans;
     private readonly bool hosted;
     private readonly VendorSpending? vendorSpending;
-    private RecipeProduction? production;
+    private readonly Dictionary<IActivity, RecipeProduction> production = new();
     private readonly StartChecks startChecks;
 
     private readonly List<RunLogEntry> log = new();
@@ -470,7 +470,8 @@ internal sealed partial class RunEngine : IDisposable, IActivity
     /// <summary>Plugin unload: stops a run under way, and always lets the fisher go of the angler (the plugin removes the fishing hooks after).</summary>
     public void Dispose()
     {
-        production?.Dispose();
+        foreach (var child in production.Values) child.Dispose();
+        production.Clear();
         if (Active)
         {
             try

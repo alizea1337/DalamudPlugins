@@ -98,8 +98,8 @@ internal sealed class GameCatalog : IGameCatalog
         c.IndexOtherWays();
         // Tomes first: the browser rows carry the tome their nodes need.
         c.ApplyTomes();
-        c.BuildBrowse();
         foreach (var part in moduleData) c.parts[part.Type] = part.Read(c);
+        c.BuildBrowse();
         Services.Log.Information("Catalog ready: {Recipes} recipes, {Sources} sourced items, {Points} node points, {Fish} fish in {Ms} ms",
             c.recipesById.Count, c.sources.Count, c.Gather.PointCount, c.Gather.FishCount, sw.ElapsedMilliseconds);
         foreach (var part in moduleData) part.Later?.Invoke(c.parts[part.Type]);
@@ -848,6 +848,12 @@ internal sealed class GameCatalog : IGameCatalog
 
     /// <summary>Scrip and token exchanges that sell master books and folklore tomes, and the materials sold for scrips.</summary>
     public ExchangeIndex Exchanges { get; private set; } = new();
+
+    public void AddExchange(ExchangeOffer offer, Place place)
+    {
+        Exchanges.Add(offer);
+        Add(offer.ItemId, Obtain.Exchange, place);
+    }
 
     public string MasterBookName(uint id) => MasterBooks.FirstOrDefault(b => b.Id == id)?.Name ?? "a master book";
 
