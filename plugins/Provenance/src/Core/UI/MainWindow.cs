@@ -241,6 +241,7 @@ internal sealed class MainWindow : Window
 
     public override void OnClose()
     {
+        core.Plans.CancelMeldPlan();
         tour.Finale.Stop();
         core.Config.Window.LastPage = pages[selected].Title;
         core.Config.Save();

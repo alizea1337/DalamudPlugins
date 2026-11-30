@@ -1,0 +1,137 @@
+using System;
+using System.Linq;
+using System.Threading;
+using Provenance.Core.Logic.Character;
+using Xunit;
+
+namespace Provenance.Tests;
+
+public class MeldPlannerTests
+{
+    private static MeldMateria Materia(uint id, int stat, int value, int level = 1, bool firstOnly = false)
+        => new(id, stat, value, level, firstOnly ? [17, 0, 0, 0] : [17, 10, 7, 5], firstOnly ? [12, 0, 0, 0] : [12, 6, 3, 2]);
+
+    [Fact]
+    public void Combined_targets_get_the_best_feasible_set_even_when_the_three_totals_compete()
+    {
+        var choices = new[] { Materia(1, 0, 11), Materia(2, 1, 8), Materia(3, 2, 5) };
+        MeldPiece[] pieces = [
+            new(0, 101, 0, false, 100, 1, false, new(9, 8, 1), [1]),
+            new(1, 102, 1, false, 100, 1, false, new(11, 7, 5), [3]),
+            new(3, 103, 2, false, 100, 1, false, new(8, 8, 2), []),
+            new(4, 104, 3, false, 100, 1, false, new(4, 8, 5), []),
+        ];
+        var before = new MeldStats(109, 100, 105);
+        var weights = MeldPlanner.Weights(8);
+        foreach (var target in new[] { new MeldStats(115, 114, 105), new(119, 116, 104), new(134, 127, 115), default })
+        {
+            (int, int) Rank(MeldStats s) => (s.Min(target).Score(weights), s.Score(weights));
+            var expected = (0, 0);
+            // Enumerate all 3^4 full sets independently. No slot can be left empty to improve these totals.
+            for (var pattern = 0; pattern < 81; pattern++)
+            {
+                var score = new MeldStats(100, 100, 100);
+                var code = pattern;
+                foreach (var p in pieces)
+                {
+                    var m = choices[code % 3];
+                    code /= 3;
+                    score = score.With(m.Stat, score[m.Stat] + Math.Min(p.Room[m.Stat], m.Value));
+                }
+                if (Rank(score).CompareTo(expected) > 0) expected = Rank(score);
+            }
+            Assert.Equal(expected, Rank(MeldPlanner.Build(8, before, pieces, choices, target).After));
+        }
+    }
+
+    [Fact]
+    public void A_full_crafting_set_can_trade_stats_across_advanced_slots()
+    {
+        var pieces = Enumerable.Range(0, 12).Select(i =>
+            new MeldPiece(i, (uint)(100 + i), i, true, 700, i < 7 ? 2 : 1, true,
+                new(42 + i, 34 - i, 15 + i % 3), [])).ToArray();
+        MeldMateria[] materia = [Materia(1, 0, 33, firstOnly: true), Materia(2, 0, 22),
+            Materia(3, 1, 23, firstOnly: true), Materia(4, 1, 15), Materia(5, 2, 11, firstOnly: true), Materia(6, 2, 9)];
+        using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        var result = MeldPlanner.Build(8, default, pieces, materia, new(270, 280, 145), cancel.Token);
+        Assert.Equal(12, result.Items.Length);
+        Assert.True(result.After.Primary >= 270 && result.After.Secondary >= 280 && result.After.Points >= 145);
+    }
+
+    [Theory]
+    [InlineData(8u, 1u)]
+    [InlineData(16u, 3u)]
+    [InlineData(17u, 3u)]
+    [InlineData(18u, 2u)]
+    public void Automatic_priorities_depend_on_the_job(uint job, uint expected)
+    {
+        var piece = new MeldPiece(0, 100, 0, true, 100, 1, false, new(50, 50, 50), []);
+        MeldMateria[] choices = [Materia(1, 1, 14), Materia(2, 0, 20), Materia(3, 2, 6)];
+        Assert.Equal(expected, Assert.Single(MeldPlanner.Build(job, default, [piece], choices, default).Items).Melds.Single());
+    }
+
+    [Fact]
+    public void A_capped_piece_keeps_its_original_prefix_including_an_unrelated_meld()
+    {
+        var piece = new MeldPiece(3, 101, 0, true, 100, 2, false, new(4, 0, 0), [99, 1]);
+        var plan = MeldPlanner.Build(8, new(104, 20, 30), [piece], [Materia(1, 0, 5), Materia(2, 0, 15)], default);
+        var item = Assert.Single(plan.Items);
+        Assert.Equal(2, item.Kept);
+        Assert.Equal(0, item.Added);
+        Assert.Equal(new MeldStats(104, 20, 30), plan.After);
+    }
+
+    [Fact]
+    public void A_grade_with_the_same_capped_gain_fills_a_guaranteed_slot_without_adding_overmelds()
+    {
+        var piece = new MeldPiece(3, 101, 0, false, 100, 1, false, new(4, 0, 0), []);
+        var plan = MeldPlanner.Build(8, new(100, 0, 0), [piece], [Materia(1, 0, 5), Materia(2, 0, 15)], new(120, 0, 0));
+        Assert.Equal(104, plan.After.Primary);
+        Assert.Equal(new uint[] { 1 }, plan.Items.Single().Melds);
+    }
+
+    [Fact]
+    public void A_saved_piece_is_uncertain_when_two_different_physical_copies_could_be_the_changed_item()
+    {
+        var saved = new GearCopy(301, true, [21], [1], Slot: 11);
+        var result = GearMatcher.Match([saved], [saved with { Grades = [2], Location = 1 }, saved with { Grades = [3], Location = 2 }]);
+        Assert.Equal(-1, result.Single().Location);
+        Assert.Equal(-1, GearMatcher.Match([saved], []).Single().Location);
+    }
+
+    [Fact]
+    public void Matching_reserves_the_exact_graded_ring_before_falling_back_for_the_other_finger()
+    {
+        var low = new GearCopy(300, true, [21], [1], 40);
+        var high = new GearCopy(300, true, [21], [5], 41);
+        var saved = new[] { new GearCopy(300, true, [21], [3], Slot: 11), high with { Location = -1, Slot = 12 } };
+        var result = GearMatcher.Match(saved, [low, high]);
+
+        Assert.Equal(new[] { 40, 41 }, result.Select(p => p.Location));
+        Assert.Equal(new[] { 11, 12 }, result.Select(p => p.Slot));
+    }
+
+    [Fact]
+    public void A_custom_target_leaves_the_flexible_piece_free_for_the_larger_gain()
+    {
+        var flexible = new MeldPiece(3, 101, 1, false, 100, 1, false, new(12, 10, 0), []);
+        var other = new MeldPiece(4, 102, 2, false, 100, 1, false, new(12, 3, 0), []);
+        MeldMateria[] materia = [Materia(1, 0, 12), Materia(2, 1, 10)];
+        var plan = MeldPlanner.Build(8, new(100, 100, 20), [flexible, other], materia, new(124, 0, 0));
+
+        Assert.Equal(new MeldStats(124, 100, 20), plan.After);
+        var partial = MeldPlanner.Build(8, new(100, 100, 20), [flexible, other], materia, new(112, 0, 0));
+        Assert.Equal(new MeldStats(112, 110, 20), partial.After);
+    }
+
+    [Fact]
+    public void Plans_the_whole_item_including_replacements_and_only_legal_advanced_slots()
+    {
+        var gear = new MeldPiece(0, 101, 7, true, 100, 1, true, new(100, 0, 0), [1]);
+        MeldMateria[] choices = [Materia(1, 0, 1), Materia(2, 0, 10, firstOnly: true), Materia(3, 0, 6), Materia(4, 0, 99, 101)];
+        var plan = MeldPlanner.Build(8, new(51, 20, 30), [gear], choices, default);
+
+        Assert.Equal(new MeldStats(88, 20, 30), plan.After);
+        Assert.Equal(new uint[] { 2, 2, 3, 3, 3 }, Assert.Single(plan.Items).Melds);
+    }
+}

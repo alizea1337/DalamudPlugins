@@ -64,6 +64,10 @@ internal sealed class GameCatalog : IGameCatalog
     private readonly Dictionary<uint, List<uint>> reductionSources = new();
     public IReadOnlyList<MasterBook> MasterBooks { get; private set; } = Array.Empty<MasterBook>();
     public IReadOnlyList<FolkloreTome> FolkloreTomes { get; private set; } = Array.Empty<FolkloreTome>();
+    private readonly List<MeldMateria> craftMateria = GearStats.MateriaFor(Discipline.Hand);
+    private readonly List<MeldMateria> gatherMateria = GearStats.MateriaFor(Discipline.Land);
+    public IReadOnlyList<MeldMateria> MeldMateriaFor(Discipline discipline) => discipline == Discipline.Hand ? craftMateria : gatherMateria;
+
     /// <summary>Foods and medicines that raise crafting or gathering stats, highest item level first.</summary>
     public IReadOnlyList<ConsumableInfo> Consumables { get; private set; } = Array.Empty<ConsumableInfo>();
 

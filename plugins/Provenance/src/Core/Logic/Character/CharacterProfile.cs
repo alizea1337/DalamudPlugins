@@ -80,6 +80,10 @@ public sealed class JobStats
     /// <summary>Craftsmanship, Control, CP — or Gathering, Perception, GP.</summary>
     public int[] Stats { get; set; } = new int[3];
     public StatSource Source { get; set; }
+    /// <summary>Null on checks saved before the materia helper. One entry per physical meldable piece.</summary>
+    public List<MeldPiece>? MeldGear { get; set; }
+    public bool MeldGearComplete { get; set; }
+    public bool WornGear { get; set; }
 
     public bool Specialist { get; set; }
     /// <summary>Crafters only: the Manipulation action is learned.</summary>
@@ -95,6 +99,8 @@ public sealed class CharacterProfile
     public DateTime CheckedAtUtc { get; set; }
 
     public List<JobStats> Jobs { get; set; } = new();
+    /// <summary>Player's unbuffed stat targets per job. Zero leaves a stat to the automatic plan.</summary>
+    public Dictionary<uint, MeldStats> MeldTargets { get; set; } = new();
     /// <summary>SecretRecipeBook rows the character has learned.</summary>
     public List<uint> MasterBooks { get; set; } = new();
     /// <summary>Folklore tomes read, by the tome's item id.</summary>

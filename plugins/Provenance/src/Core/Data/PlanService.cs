@@ -855,6 +855,7 @@ internal sealed class PlanService : IDisposable
         var profile = CharacterReader.Read(catalog, Profile);
         if (profile == null) return null;
         var c = config();
+        CancelMeldPlan();
         c.Characters[profile.ContentId] = profile;
         c.Save();
         dirty = true;
@@ -935,8 +936,39 @@ internal sealed class PlanService : IDisposable
         return true;
     }
 
+    private CancellationTokenSource? meldCancellation;
+    private Task<MeldPlan>? meldPlan;
+    private JobStats? meldJob;
+    private MeldStats meldTargets;
+
+    /// <summary>The search uses only the last character check and immutable catalogue data, away from the game thread.</summary>
+    public Task<MeldPlan> MeldPlanFor(JobStats job, MeldStats targets, GameCatalog catalog)
+    {
+        if (ReferenceEquals(meldJob, job) && meldTargets == targets && meldPlan != null) return meldPlan;
+        CancelMeldPlan();
+        meldJob = job;
+        meldTargets = targets;
+        meldCancellation = new();
+        var token = meldCancellation.Token;
+        var before = new MeldStats(job.Stats[0], job.Stats[1], job.Stats[2]);
+        var choices = catalog.MeldMateriaFor(ClassJobs.Of(job.ClassJobId));
+        var pieces = job.MeldGear!;
+        meldPlan = Task.Run(() => MeldPlanner.Build(job.ClassJobId, before, pieces, choices, targets, token), token);
+        return meldPlan;
+    }
+
+    public void CancelMeldPlan()
+    {
+        meldCancellation?.Cancel();
+        meldCancellation?.Dispose();
+        meldCancellation = null;
+        meldPlan = null;
+        meldJob = null;
+    }
+
     public void Dispose()
     {
+        CancelMeldPlan();
         Services.ClientState.ClassJobChanged -= OnClassJobChanged;
         Services.ClientState.LevelChanged -= OnLevelChanged;
         Services.ClientState.Login -= OnLogin;

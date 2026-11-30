@@ -1,7 +1,8 @@
 // Stat maths adapted from GatherBuddy Reborn's Vulcan (GatherBuddy/Crafting/GearsetStatsReader.cs),
 // Copyright the GatherBuddy Reborn contributors, Apache License 2.0. See NOTICE.md.
 using System;
-using Lumina.Excel;
+using System.Collections.Generic;
+using System.Linq;
 using Lumina.Excel.Sheets;
 using Provenance.Core.Logic.Character;
 
@@ -10,14 +11,11 @@ namespace Provenance.Core.Data;
 /// <summary>Sums crafting or gathering stats over a set of gear pieces, materia included, capped like the game does.</summary>
 internal static class GearStats
 {
-    private const int MaxEquipSlotCategory = 22;
 
     /// <summary>BaseParam ids for [primary, secondary, points].</summary>
     public static uint[] Params(Discipline d) => d == Discipline.Hand ? new uint[] { 70, 71, 11 } : new uint[] { 72, 73, 10 };
 
-    public sealed record Piece(uint ItemId, bool Hq, ushort[] Materia, byte[] Grades);
-
-    public static int[] Sum(Discipline discipline, ReadOnlySpan<Piece> pieces)
+    public static int[] Sum(Discipline discipline, ReadOnlySpan<GearCopy> pieces)
     {
         var ids = Params(discipline);
         var total = new int[3];
@@ -26,14 +24,8 @@ internal static class GearStats
         foreach (var piece in pieces)
         {
             if (piece.ItemId == 0 || items.GetRowOrDefault(piece.ItemId) is not { } item) continue;
-            var baseStats = new int[3];
+            var baseStats = BaseStats(item, ids, piece.Hq);
             var meld = new int[3];
-
-            for (var i = 0; i < item.BaseParam.Count && i < item.BaseParamValue.Count; i++)
-                Add(baseStats, ids, item.BaseParam[i].RowId, item.BaseParamValue[i]);
-            if (piece.Hq)
-                for (var i = 0; i < item.BaseParamSpecial.Count && i < item.BaseParamValueSpecial.Count; i++)
-                    Add(baseStats, ids, item.BaseParamSpecial[i].RowId, item.BaseParamValueSpecial[i]);
 
             for (var m = 0; m < piece.Materia.Length && m < piece.Grades.Length; m++)
             {
@@ -42,7 +34,11 @@ internal static class GearStats
                 if (grade < materia.Value.Count) Add(meld, ids, materia.BaseParam.RowId, materia.Value[grade]);
             }
 
-            for (var s = 0; s < 3; s++) total[s] += Effective(item, ids[s], s, baseStats[s], meld[s], discipline);
+            for (var s = 0; s < 3; s++)
+            {
+                var room = MeldRoom(item, ids[s], s, baseStats[s], discipline);
+                total[s] += baseStats[s] + Math.Min(meld[s], room ?? meld[s]);
+            }
         }
         return total;
     }
@@ -54,30 +50,92 @@ internal static class GearStats
         if (i >= 0) stats[i] += value;
     }
 
-    /// <summary>Materia can't push a stat past the item's cap (item level stat × slot modifier).</summary>
-    private static int Effective(Item item, uint param, int index, int baseValue, int melded, Discipline d)
+    private static int[] BaseStats(Item item, uint[] ids, bool hq)
     {
-        var uncapped = baseValue + melded;
-        if (uncapped == 0) return 0;
-        var slot = (int)item.EquipSlotCategory.RowId;
-        if (slot <= 0 || slot > MaxEquipSlotCategory) return uncapped;
-        var level = item.LevelItem.ValueNullable;
-        if (level is not { } lvl) return uncapped;
-        int levelStat = (d, index) switch
+        var stats = new int[3];
+        for (var i = 0; i < item.BaseParam.Count; i++)
+            Add(stats, ids, item.BaseParam[i].RowId, item.BaseParamValue[i]);
+        if (hq)
+            for (var i = 0; i < item.BaseParamSpecial.Count; i++)
+                Add(stats, ids, item.BaseParamSpecial[i].RowId, item.BaseParamValueSpecial[i]);
+        return stats;
+    }
+
+    /// <summary>All six crafting and gathering stats use a 100% role modifier. The slot modifier is in thousandths.</summary>
+    private static int? MeldRoom(Item item, uint param, int stat, int baseValue, Discipline discipline)
+    {
+        if (item.LevelItem.ValueNullable is not { } level || Services.Data.GetExcelSheet<BaseParam>().GetRowOrDefault(param) is not { } row)
+            return null;
+        int levelStat = (discipline, stat) switch
         {
-            (Discipline.Hand, 0) => lvl.Craftsmanship,
-            (Discipline.Hand, 1) => lvl.Control,
-            (Discipline.Hand, 2) => lvl.CP,
-            (Discipline.Land, 0) => lvl.Gathering,
-            (Discipline.Land, 1) => lvl.Perception,
-            _ => lvl.GP,
+            (Discipline.Hand, 0) => level.Craftsmanship, (Discipline.Hand, 1) => level.Control, (Discipline.Hand, 2) => level.CP,
+            (Discipline.Land, 0) => level.Gathering, (Discipline.Land, 1) => level.Perception, _ => level.GP,
         };
-        if (levelStat <= 0) return Math.Min(uncapped, baseValue);
-        var baseParams = Services.Data.GetExcelSheet<RawRow>(name: "BaseParam");
-        if (baseParams.GetRowOrDefault(param) is not { } row) return uncapped;
-        var modifier = row.ReadInt16Column(slot + 3);
-        if (modifier <= 0) return uncapped;
-        var cap = Math.Max(baseValue, (int)Math.Round(levelStat * modifier / 1000d, MidpointRounding.AwayFromZero));
-        return Math.Min(uncapped, cap);
+        int? modifier = item.EquipSlotCategory.RowId switch
+        {
+            1 => row.OneHandWeaponPercent, 2 => row.OffHandPercent, 3 => row.HeadPercent, 4 => row.ChestPercent,
+            5 => row.HandsPercent, 6 => row.WaistPercent, 7 => row.LegsPercent, 8 => row.FeetPercent,
+            9 => row.EarringPercent, 10 => row.NecklacePercent, 11 => row.BraceletPercent, 12 => row.RingPercent,
+            13 => row.TwoHandWeaponPercent, 14 => row.UnderArmorPercent, 15 => row.ChestHeadPercent,
+            16 => row.ChestHeadLegsFeetPercent, 18 => row.LegsFeetPercent, 19 => row.HeadChestHandsLegsFeetPercent,
+            20 => row.ChestLegsGlovesPercent, 21 => row.ChestLegsFeetPercent, _ => null,
+        };
+        if (modifier == null) return null;
+        return Math.Max(0, (levelStat * modifier.Value + 500) / 1000 - baseValue);
+    }
+
+    /// <summary>Copies a checked piece for the advisor. A missing or ambiguous meldable item needs another character check.</summary>
+    public static (List<MeldPiece> Pieces, bool Complete) ReadMelds(Discipline discipline, GearCopy[] gear)
+    {
+        var ids = Params(discipline);
+        var pieces = new List<MeldPiece>();
+        var complete = true;
+        var items = Services.Data.GetExcelSheet<Item>();
+        var materia = Services.Data.GetExcelSheet<Materia>();
+        foreach (var piece in gear)
+        {
+            if (items.GetRowOrDefault(piece.ItemId) is not { } item) { complete = false; continue; }
+            if (item.MateriaSlotCount == 0) continue;
+            var baseStats = BaseStats(item, ids, piece.Hq);
+            var room = default(MeldStats);
+            var current = new List<uint>();
+            var valid = piece.Location >= 0;
+            for (var stat = 0; stat < 3; stat++)
+            {
+                var value = MeldRoom(item, ids[stat], stat, baseStats[stat], discipline);
+                if (value == null) valid = false;
+                room = room.With(stat, value ?? 0);
+            }
+            for (var slot = 0; slot < piece.Materia.Length; slot++)
+            {
+                if (piece.Materia[slot] == 0) continue;
+                if (current.Count != slot || materia.GetRowOrDefault(piece.Materia[slot]) is not { } row ||
+                    slot >= piece.Grades.Length || piece.Grades[slot] >= row.Item.Count || row.Item[piece.Grades[slot]].RowId == 0)
+                { valid = false; break; }
+                current.Add(row.Item[piece.Grades[slot]].RowId);
+            }
+            if (!valid) { complete = false; continue; }
+            pieces.Add(new(piece.Slot, piece.ItemId, piece.Location, piece.Hq, (int)item.LevelItem.RowId,
+                item.MateriaSlotCount, item.IsAdvancedMeldingPermitted, room, current.ToArray()));
+        }
+        return (pieces, complete);
+    }
+
+    public static List<MeldMateria> MateriaFor(Discipline discipline)
+    {
+        var ids = Params(discipline);
+        var grades = Services.Data.GetExcelSheet<MateriaGrade>();
+        var list = new List<MeldMateria>();
+        foreach (var row in Services.Data.GetExcelSheet<Materia>())
+        {
+            var stat = Array.IndexOf(ids, row.BaseParam.RowId);
+            if (stat < 0) continue;
+            for (var grade = 0; grade < row.Item.Count && grade < row.Value.Count; grade++)
+                if (row.Value[grade] > 0 && row.Item[grade].RowId != 0 && row.Item[grade].ValueNullable is { } item &&
+                    grades.GetRowOrDefault((uint)grade) is { } rules)
+                    list.Add(new(item.RowId, stat, row.Value[grade], (int)item.LevelItem.RowId,
+                        rules.OvermeldHQPercent.ToArray(), rules.OvermeldNQPercent.ToArray()));
+        }
+        return list;
     }
 }

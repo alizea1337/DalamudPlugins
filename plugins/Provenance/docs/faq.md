@@ -85,6 +85,18 @@ recipes, the Craftsmanship, Control and Perception asked for, and whether a rota
 with your best gearsets plus the food and medicine you picked. It goes by the last check of your character;
 *Check again* on that card reads gearsets, stats, books and tomes again after you level or change gear.
 
+### How do I see which materia to meld?
+
+On **Character**, choose **Check character**, then **Plan materia melds** and pick a crafter or gatherer.
+The helper compares whole sets for that job, shows the resulting stats and gives the order for each piece.
+It reads the item's quality, stat caps and meld slots. For advanced melds it shows the chance per attempt.
+You carry out the melds in the game and check your character again afterwards.
+
+The automatic priorities favour different stats for crafting, mining and botany, and fishing. Use
+**Edit stat targets** to prioritise a particular unbuffed total. If the gear cannot reach all your targets
+together, the plan shows how far it falls short. A shared piece changes for every job that wears it.
+Food and medicine are excluded from these totals.
+
 ### Which of my items count, and why does it make more of an item I already have?
 
 Materials count from your inventory, crystals and saddlebag, and from your retainers with *Retainers* ticked

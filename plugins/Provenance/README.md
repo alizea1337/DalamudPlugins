@@ -51,6 +51,9 @@ supplies, safety and the interface with the real settings; *Take the tour again*
   folklore tomes live: a recipe you can't craft yet or a legendary node you can't see becomes
   *get it yourself*, with the reason. Food and medicine for crafting and for gathering are picked here
   too; every stat shows what they add in brackets, for example `5,844 (+92)`.
+  *Plan materia melds* compares the current and suggested totals for each job. Choose a piece to see
+  which materia to keep or retrieve and what to meld in each slot, including advanced slots.
+  *Edit stat targets* lets you set the unbuffed totals the plan should aim for.
 
 - **Run (gathering)**: Provenance gathers by itself. It picks the next node (timed nodes while
   they are up, then the current zone, then the cheapest teleport), changes into the gatherer's

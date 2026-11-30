@@ -23,6 +23,7 @@ internal sealed class CharacterPage : Page
     private static readonly TimeSpan NoteFor = TimeSpan.FromSeconds(30);
     /// <summary>Size of the round add button at the end of each book row (before scaling).</summary>
     private const float AddButton = 28;
+    private readonly MateriaHelper materia = new();
     private bool checking;
     private string? error;
 
@@ -98,6 +99,7 @@ internal sealed class CharacterPage : Page
             {
                 ConsumableRow(Discipline.Hand);
                 ConsumableRow(Discipline.Land);
+                materia.Draw(p, Plans, Config);
             }
             return;
         }
@@ -128,6 +130,7 @@ internal sealed class CharacterPage : Page
         SectionTitle("Gatherers");
         ConsumableRow(Discipline.Land);
         Grid(ClassJobs.Gatherers, 3, p);
+        materia.Draw(p, Plans, Config);
 
         if (catalog == null) return;
         var missingBooks = ClassJobs.Crafters.ToDictionary(job => job, job =>

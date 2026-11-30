@@ -32,6 +32,7 @@ internal static unsafe class CharacterReader
             Name = Services.PlayerState.CharacterName,
             World = Services.PlayerState.HomeWorld.ValueNullable?.Name.ExtractText() ?? "",
             CheckedAtUtc = DateTime.UtcNow,
+            MeldTargets = previous?.MeldTargets ?? new(),
             BaseStats = previous?.BaseStats != null ? new Dictionary<string, int[]>(previous.BaseStats) : new(),
         };
 
@@ -40,6 +41,8 @@ internal static unsafe class CharacterReader
         var buffed = Services.Objects.LocalPlayer?.StatusList.Any(st => st.StatusId is WellFed or Medicated) ?? false;
         var notes = new List<string>();
 
+        var owned = OwnedGear();
+        var equipped = owned.Where(p => p.Slot >= 0).ToArray();
         // Measure base stats on the current job first, so the other jobs of its kind can use them.
         int[]? live = null;
         if (ClassJobs.IsCrafter(currentJob) || ClassJobs.IsGatherer(currentJob))
@@ -47,14 +50,16 @@ internal static unsafe class CharacterReader
             var d = ClassJobs.Of(currentJob);
             var ids = GearStats.Params(d);
             live = new[] { ps->Attributes[(int)ids[0]], ps->Attributes[(int)ids[1]], ps->Attributes[(int)ids[2]] };
-            if (buffed)
+            if (equipped.Length == 0)
+                live = null;
+            else if (buffed)
             {
                 live = null;
                 notes.Add("Food or medicine is active, so this check didn't measure base stats. Check again without them for exact numbers.");
             }
             else
             {
-                var gear = GearStats.Sum(d, EquippedPieces());
+                var gear = GearStats.Sum(d, equipped);
                 profile.BaseStats[CharacterProfile.BaseKey(d, Level(currentJob))] = StatMath.BaseFrom(live, gear);
             }
         }
@@ -63,9 +68,8 @@ internal static unsafe class CharacterReader
             notes.Add("Switch to a crafter or gatherer before checking to measure base stats; until then, other jobs show gear stats only.");
         }
 
-        var owned = OwnedGear();
         foreach (var job in ClassJobs.Crafters.Concat(ClassJobs.Gatherers))
-            profile.Jobs.Add(ReadJob(job, gearsets, currentJob, live, profile, catalog, owned));
+            profile.Jobs.Add(ReadJob(job, gearsets, currentJob, live, profile, catalog, owned, equipped));
 
         foreach (var book in catalog.MasterBooks)
             if (ps->IsSecretRecipeBookUnlocked(book.Id)) profile.MasterBooks.Add(book.Id);
@@ -77,7 +81,7 @@ internal static unsafe class CharacterReader
     }
 
     private static JobStats ReadJob(uint job, RaptureGearsetModule* module, uint currentJob, int[]? live, CharacterProfile profile, GameCatalog catalog,
-        Dictionary<uint, List<GearStats.Piece>> owned)
+        List<GearCopy> owned, GearCopy[] equipped)
     {
         var d = ClassJobs.Of(job);
         var stats = new JobStats { ClassJobId = job, Level = Level(job) };
@@ -105,14 +109,17 @@ internal static unsafe class CharacterReader
         stats.OtherGearsets = count - 1;
         stats.Specialist = ClassJobs.IsCrafter(job) && entry.Items[SoulCrystalSlot].ItemId != 0;
 
-        if (job == currentJob && live != null && module->CurrentGearsetIndex == best)
+        stats.WornGear = job == currentJob && module->CurrentGearsetIndex == best && equipped.Length > 0;
+        var pieces = stats.WornGear ? equipped : GearMatcher.Match(SavedPieces(entry), owned);
+        (stats.MeldGear, stats.MeldGearComplete) = GearStats.ReadMelds(d, pieces);
+        if (stats.WornGear && live != null)
         {
             stats.Stats = live;
             stats.Source = StatSource.Measured;
             return stats;
         }
 
-        var gear = GearStats.Sum(d, GearsetPieces(entry, owned));
+        var gear = GearStats.Sum(d, pieces);
         var (total, source) = StatMath.Combine(gear, profile.BaseStats.GetValueOrDefault(CharacterProfile.BaseKey(d, stats.Level)));
         stats.Stats = total;
         stats.Source = source;
@@ -125,40 +132,16 @@ internal static unsafe class CharacterReader
         return row is { } cj ? Services.PlayerState.GetClassJobLevel(cj) : 0;
     }
 
-    /// <summary>
-    /// A saved gearset only records item ids and materia; whether a piece is HQ isn't reliable there.
-    /// So each piece is matched to the real item in the armoury chest or equipped slots (same materia
-    /// preferred), and its HQ flag and materia are read from that item. Unmatched pieces fall back to
-    /// the gearset's own record.
-    /// </summary>
-    private static GearStats.Piece[] GearsetPieces(RaptureGearsetModule.GearsetEntry entry, Dictionary<uint, List<GearStats.Piece>> owned)
+    private static List<GearCopy> SavedPieces(RaptureGearsetModule.GearsetEntry entry)
     {
-        var pieces = new List<GearStats.Piece>(14);
-        var used = new HashSet<GearStats.Piece>(ReferenceEqualityComparer.Instance);
-        foreach (var item in entry.Items)
+        var pieces = new List<GearCopy>();
+        for (var i = 0; i < entry.Items.Length; i++)
         {
-            if (item.ItemId == 0) continue;
-            var baseId = item.ItemId % 1_000_000;
-            var materia = item.Materia.ToArray();
-            var grades = item.MateriaGrades.ToArray();
-            GearStats.Piece? match = null;
-            if (owned.TryGetValue(baseId, out var candidates))
-            {
-                var free = candidates.Where(c => !used.Contains(c)).ToList();
-                match = free.FirstOrDefault(c => c.Materia.SequenceEqual(materia)) ?? free.FirstOrDefault();
-            }
-            if (match != null)
-            {
-                used.Add(match);
-                pieces.Add(match);
-            }
-            else
-            {
-                Services.Log.Debug("Gearset {Name}: item {Raw} not found in armoury or equipped slots", entry.NameString, item.ItemId);
-                pieces.Add(new GearStats.Piece(baseId, item.ItemId >= 1_000_000, materia, grades));
-            }
+            var item = entry.Items[i];
+            if (item.ItemId != 0)
+                pieces.Add(new(item.ItemId % 1_000_000, item.ItemId >= 1_000_000, item.Materia.ToArray(), item.MateriaGrades.ToArray(), Slot: i));
         }
-        return pieces.ToArray();
+        return pieces;
     }
 
     private static readonly InventoryType[] GearContainers =
@@ -171,9 +154,9 @@ internal static unsafe class CharacterReader
     };
 
     /// <summary>Every piece of gear the character carries in equipped slots and the armoury chest, by item id.</summary>
-    private static Dictionary<uint, List<GearStats.Piece>> OwnedGear()
+    private static List<GearCopy> OwnedGear()
     {
-        var result = new Dictionary<uint, List<GearStats.Piece>>();
+        var result = new List<GearCopy>();
         var manager = InventoryManager.Instance();
         if (manager == null) return result;
         foreach (var type in GearContainers)
@@ -184,37 +167,11 @@ internal static unsafe class CharacterReader
             {
                 var slot = container->GetInventorySlot(i);
                 if (slot == null || slot->GetBaseItemId() == 0) continue;
-                var piece = PieceOf(slot);
-                if (!result.TryGetValue(piece.ItemId, out var list)) result[piece.ItemId] = list = new List<GearStats.Piece>(1);
-                list.Add(piece);
+                result.Add(new(slot->GetBaseItemId(), slot->GetFlags().HasFlag(InventoryItem.ItemFlags.HighQuality),
+                    slot->Materia.ToArray(), slot->MateriaGrades.ToArray(), result.Count, type == InventoryType.EquippedItems ? i : -1));
             }
         }
         return result;
     }
 
-    private static GearStats.Piece PieceOf(InventoryItem* slot)
-    {
-        var materia = new ushort[5];
-        var grades = new byte[5];
-        for (var m = 0; m < 5; m++)
-        {
-            materia[m] = slot->Materia[m];
-            grades[m] = slot->MateriaGrades[m];
-        }
-        return new GearStats.Piece(slot->GetBaseItemId(), slot->GetFlags().HasFlag(InventoryItem.ItemFlags.HighQuality), materia, grades);
-    }
-
-    private static GearStats.Piece[] EquippedPieces()
-    {
-        var pieces = new List<GearStats.Piece>(14);
-        var container = InventoryManager.Instance()->GetInventoryContainer(InventoryType.EquippedItems);
-        if (container == null) return pieces.ToArray();
-        for (var i = 0; i < container->Size; i++)
-        {
-            var slot = container->GetInventorySlot(i);
-            if (slot == null || slot->GetBaseItemId() == 0) continue;
-            pieces.Add(PieceOf(slot));
-        }
-        return pieces.ToArray();
-    }
 }
