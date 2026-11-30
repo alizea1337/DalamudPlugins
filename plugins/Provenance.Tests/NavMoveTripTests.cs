@@ -186,6 +186,65 @@ public class NavMoveTripTests
     private static TripPlan Flight(bool mountFirst = true)
         => new(new[] { new TripLeg(LegKind.Fly, new[] { Vector3.Zero, new Vector3(0, 30, 100), new Vector3(0, 1, 200) }, AirMode.Fly, Land: true) }, mountFirst, "", null);
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(90)]
+    [InlineData(180)]
+    [InlineData(-90)]
+    public void FlightClimbsOutOfTheTakeOffColumnBeforeSettingOut(float facingDegrees)
+    {
+        // The Lakeland departure from Regitt has two corners directly overhead before the long eastward leg.
+        var sim = new Sim { Mounted = true, Facing = facingDegrees * MathF.PI / 180 };
+        var clearance = new Vector3(0, 7.4f, 0);
+        var ahead = new Vector3(252.1f, 40.5f, -47);
+        var plan = new TripPlan([new TripLeg(LegKind.Fly, [Vector3.Zero, new(0, 2.9f, 0), clearance, ahead])], false, "", null);
+        var trip = Started(sim, Request(ahead, mayFly: true, mounted: true), plan);
+
+        var widest = 0f;
+        sim.Run(trip, 4, _ =>
+        {
+            widest = MathF.Max(widest, new Vector2(sim.At.X, sim.At.Z).Length());
+            return sim.At.Y >= clearance.Y - 0.6f;
+        });
+        Assert.True(sim.At.Y >= clearance.Y - 0.6f, $"Did not clear the launch, stopped at {sim.At}.");
+        Assert.True(widest <= 1.5f, $"Swung {widest:F1} yalms away from the take-off column.");
+
+        sim.Run(trip, 4, _ => sim.At.X > 25f);
+        Assert.True(sim.At.X > 25f, $"Did not join the eastward leg, stopped at {sim.At}.");
+        Assert.Equal(TripPhase.Cruise, trip.Phase);
+        Assert.DoesNotContain(sim.Orders, order => order.Replan);
+    }
+
+    [Fact]
+    public void AnAirborneDepartureCanReachANearCornerBehindTheMount()
+    {
+        var sim = new Sim { Mounted = true, Flying = true, Speed = 15f };
+        var goal = new Vector3(0, 0, -80);
+        var plan = new TripPlan([new TripLeg(LegKind.Fly, [Vector3.Zero, new(0, 0, -2), goal])], false, "", null);
+        var trip = Started(sim, Request(goal, mayFly: true, mounted: true) with { Flying = true }, plan);
+
+        var furthestForward = 0f;
+        sim.Run(trip, 4, _ =>
+        {
+            furthestForward = MathF.Max(furthestForward, sim.At.Z);
+            return sim.At.Z < -20;
+        });
+        Assert.True(furthestForward <= 0.6f, $"Flew {furthestForward:F1} yalms away from the first corner.");
+        Assert.True(sim.At.Z < -20, $"Did not join the route behind the mount, stopped at {sim.At}.");
+    }
+
+    [Fact]
+    public void AnObstructionAfterTurningOntoTheFlightStillTriggersRecovery()
+    {
+        var sim = new Sim { Mounted = true, Flying = true, Speed = 15f, Facing = MathF.PI, WallAtZ = 0 };
+        var goal = new Vector3(0, 0, 80);
+        var plan = new TripPlan([new TripLeg(LegKind.Fly, [Vector3.Zero, goal])], false, "", null);
+        var trip = Started(sim, Request(goal, mayFly: true, mounted: true) with { Flying = true }, plan);
+
+        sim.Run(trip, 8, _ => sim.Orders[^1].Replan);
+        Assert.Contains(sim.Orders, order => order.Replan);
+    }
+
     [Fact]
     public void AFlightMountsTakesOffCruisesAndLands()
     {

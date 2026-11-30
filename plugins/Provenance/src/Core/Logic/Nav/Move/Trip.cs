@@ -113,6 +113,8 @@ public sealed partial class Trip
     private const double BaseLimit = 30, SlowSpeed = 5, LongestLimit = 900;
     /// <summary>Climbs and dives are steered at most this steep.</summary>
     private const float SteepestPitch = 80f * MathF.PI / 180f;
+    /// <summary>Hover until the steered direction is within 25 degrees of the next waypoint. Moving sooner can orbit a short climb.</summary>
+    private static readonly float MinFlightAlignment = MathF.Cos(25f * MathF.PI / 180f);
     /// <summary>The map is asked whether the way straight on is open this far ahead.</summary>
     private const float OpenAheadDistance = 3f;
 
@@ -581,6 +583,7 @@ public sealed partial class Trip
         }
         var pitch = f.Flying ? Math.Clamp(Heading.Pitch(to), -SteepestPitch, SteepestPitch) : 0f;
         var (heading, steeredPitch) = Steer(s, f.Flying).Step(wanted, pitch, (float)Frame(s));
+        var move = !f.Flying || Vector3.Dot(Heading.Direction(heading, steeredPitch), to) >= to.Length() * MinFlightAlignment;
         if (!s.MayLearn || s.Busy || s.Flying || s.Diving) groundObservableSince = s.Time;
         if (!f.Flying && (s.Busy || s.Flying || s.Diving))
         {
@@ -590,7 +593,7 @@ public sealed partial class Trip
         }
         var observed = !f.Flying && s.Time - groundObservableSince >= StuckLimits.OnFoot.Window.TotalSeconds;
         var open = !f.Flying && openAhead != null && openAhead(s.Position, s.Position + Heading.Direction(wanted) * OpenAheadDistance);
-        switch (guard.Check(s.Time, f.Remaining(s.Position), s.Position, heading, open))
+        switch (guard.Check(s.Time, f.Remaining(s.Position), s.Position, move ? heading : null, open))
         {
             case StuckVerdict.StepAside:
                 if (!f.Flying) observedRecovery = observed ? (s.Position, wanted) : null;
@@ -610,7 +613,7 @@ public sealed partial class Trip
                 });
                 return TripOrder.Still();
         }
-        return new TripOrder(true, heading, steeredPitch, TripPress.None, false);
+        return new TripOrder(move, heading, steeredPitch, TripPress.None, false);
     }
 
     private TripOrder SteppingAside(TripSense s)

@@ -27,6 +27,10 @@ public static class Heading
     /// <summary>The unit direction on the ground of a heading.</summary>
     public static Vector3 Direction(float heading) => new(MathF.Sin(heading), 0, MathF.Cos(heading));
 
+    /// <summary>The unit direction of a heading and pitch in flight.</summary>
+    public static Vector3 Direction(float heading, float pitch)
+        => Direction(heading) * MathF.Cos(pitch) + Vector3.UnitY * MathF.Sin(pitch);
+
     /// <summary>The game's movement input (left, forward) that goes towards <paramref name="desired"/> seen from <paramref name="reference"/>.</summary>
     public static (float Left, float Forward) Input(float desired, float reference)
     {
