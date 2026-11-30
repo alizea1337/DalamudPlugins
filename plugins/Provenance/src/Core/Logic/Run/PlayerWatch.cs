@@ -14,7 +14,20 @@ public readonly record struct SeenPlayer(ulong Id, Vector3 Position, bool Hidden
 public enum WatcherKind { GameMaster, Appeared, Hidden }
 
 /// <summary>Someone who may be watching: who (the object id), what about them, and how far away (on the ground).</summary>
-public sealed record Watcher(WatcherKind Kind, ulong Id, float Yalms);
+public sealed record Watcher(WatcherKind Kind, ulong Id, float Yalms)
+{
+    public (string Report, string Chat) Messages(string? localName)
+    {
+        var reason = Kind switch
+        {
+            WatcherKind.GameMaster => "a game master is around",
+            WatcherKind.Appeared => $"a player appeared {Yalms:N0} yalms away without walking there",
+            _ => $"a player the game doesn't draw is {Yalms:N0} yalms away",
+        };
+        var report = $"Provenance stopped because {reason} (Security tab).";
+        return (report, string.IsNullOrEmpty(localName) ? report : $"{report} The player was {localName}.");
+    }
+}
 
 /// <summary>What to look for, and what counts as close by.</summary>
 public readonly record struct WatchFor(bool GameMasters, bool Appearing, bool Hidden, float NearYalms);

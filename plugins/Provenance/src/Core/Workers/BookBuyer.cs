@@ -3,10 +3,12 @@ using System.Collections.Generic;
 using System.Linq;
 using Dalamud.Game.ClientState.Objects.Enums;
 using ECommons.Automation;
-using FFXIVClientStructs.FFXIV.Client.UI.Agent;
+using ECommons.Automation.UIInput;
+using ECommons.UIHelpers.AddonMasterImplementations;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
+using Provenance.Core.Logic.Run;
 
 namespace Provenance.Core.Workers;
 
@@ -36,13 +38,12 @@ internal sealed unsafe class BookBuyer
     private DateTime deadline;
     private int talkTries;
     private int menuTry;
-    private int buyTries;
+    private ExchangePurchase? purchase;
     /// <summary>0: pick the page next, 1: the subpage, 2: both picked.</summary>
     private int pageStep;
     private int subPage;
     private int startCount;
-    /// <summary>Bought of the current order so far (bags now less bags at the start).</summary>
-    private int got;
+    private long spent;
     /// <summary>The exchange window hands over at most this many in one go.</summary>
     private const int MaxPerExchange = 99;
 
@@ -55,12 +56,14 @@ internal sealed unsafe class BookBuyer
     public string Status { get; private set; } = "";
     public string? Failure { get; private set; }
     public bool Finished => step is Step.Done or Step.Failed;
+    public bool NeedsReview { get; private set; }
 
     public void Begin(IEnumerable<BookOrder> books)
     {
         orders.Clear();
         foreach (var b in books) orders.Enqueue(b);
         Failure = null;
+        NeedsReview = false;
         if (orders.Count == 0) { step = Step.Done; return; }
         StartOrder();
     }
@@ -68,7 +71,7 @@ internal sealed unsafe class BookBuyer
     public void Cancel()
     {
         travel.Cancel();
-        CloseWindows();
+        if (step is Step.Talk or Step.Menu or Step.Window or Step.Closing) CloseWindows();
         if (!Finished) step = Step.Idle;
     }
 
@@ -78,35 +81,46 @@ internal sealed unsafe class BookBuyer
     private void StartOrder()
     {
         var o = Current.Offer;
+        if (o.ItemId != Current.ItemId || o.Cost <= 0 || o.Units == 0) { Fail("The exchange offer does not match the requested item."); return; }
         travel.GoTo($"{o.NpcName} in {o.PlaceName}", o.TerritoryId, o.Position, 3.5f,
             () => Interact.Nearest(ObjectKind.EventNpc, id => id == o.NpcId)?.Position);
         talkTries = 0;
         menuTry = 0;
-        buyTries = 0;
+        purchase = null;
         pageStep = 0;
         subPage = o.SubPage;
         startCount = GameState.BagCount(Current.ItemId);
-        got = 0;
+        spent = 0;
         step = Step.Travel;
     }
 
     public void Tick()
     {
         if (Finished || step == Step.Idle || DateTime.UtcNow < waitUntil) return;
+        if (step != Step.Travel)
+        {
+            if (DateTime.UtcNow >= deadline)
+            {
+                if (Dialogs.Any(Interact.IsOpen) || Interact.IsOpen("SelectYesno")) LeaveConfirmation();
+                else Fail($"The exchange did not finish buying {Name(Current.ItemId)}.");
+                return;
+            }
+            if (Scene.Busy) return;
+        }
         switch (step)
         {
             case Step.Travel:
                 travel.Tick();
                 Status = travel.Status;
                 if (travel.Current == Travel.State.Failed) { Fail(travel.Failure!); return; }
-                if (travel.Current == Travel.State.Arrived) { step = Step.Talk; deadline = DateTime.UtcNow.AddSeconds(15); }
+                if (travel.Current == Travel.State.Arrived) { step = Step.Talk; deadline = DateTime.UtcNow.AddSeconds(60); }
                 return;
             case Step.Talk: Talk(); return;
             case Step.Menu: Menu(); return;
             case Step.Window: Window(); return;
             case Step.Closing:
                 CloseWindows();
-                if (Windows.Any(Interact.IsOpen)) { Wait(0.3); return; }
+                if (Windows.Any(Interact.IsOpen) || Dialogs.Any(Interact.IsOpen)) { Wait(0.3); return; }
                 orders.Dequeue();
                 if (orders.Count == 0) { step = Step.Done; Status = "Bought everything"; return; }
                 StartOrder();
@@ -120,12 +134,11 @@ internal sealed unsafe class BookBuyer
     private void Talk()
     {
         var o = Current.Offer;
-        if (WindowOpen) { step = Step.Window; deadline = DateTime.UtcNow.AddSeconds(30); return; }
+        if (WindowOpen) { step = Step.Window; return; }
         // A menu entry opened something else (a gil shop): close it, the next talk tries the next entry.
         if (Interact.Ready("Shop") != null) { Interact.Close("Shop"); menuTry = Math.Max(menuTry, 1); Wait(0.6); return; }
         if (Interact.Menu() != null) { step = Step.Menu; return; }
         if (Interact.SkipTalk()) { Wait(0.3); return; }
-        if (DateTime.UtcNow > deadline) { Fail($"{o.NpcName} didn't answer."); return; }
         var npc = Interact.Nearest(ObjectKind.EventNpc, id => id == o.NpcId);
         if (npc == null) { Fail($"Couldn't find {o.NpcName} here."); return; }
         Status = "Talking to " + o.NpcName;
@@ -137,7 +150,7 @@ internal sealed unsafe class BookBuyer
     /// <summary>Picks the entry by name; when nothing matches, tries the entries one by one.</summary>
     private void Menu()
     {
-        if (WindowOpen) { step = Step.Window; deadline = DateTime.UtcNow.AddSeconds(30); return; }
+        if (WindowOpen) { step = Step.Window; return; }
         var menu = Interact.Menu();
         if (menu == null) { step = Step.Talk; Wait(0.3); return; }
         if (menuTry == 0 && Interact.Choose(Current.Offer.MenuLabels)) { menuTry = 1; Wait(0.6); return; }
@@ -154,27 +167,45 @@ internal sealed unsafe class BookBuyer
         var o = order.Offer;
         var name = Name(order.ItemId);
 
-        var now = Math.Max(0, GameState.BagCount(order.ItemId) - startCount);
-        if (now > got) { got = now; buyTries = 0; }
-        if (got >= order.Amount)
+        var owned = GameState.BagCount(order.ItemId);
+        var state = purchase?.Read(owned, DateTime.UtcNow);
+        if (Interact.IsOpen("SelectYesno") || Dialogs.All(Interact.IsOpen)) { LeaveConfirmation(); return; }
+        foreach (var d in Dialogs)
         {
-            log(order.Amount == 1 ? $"Bought {name} for {o.Cost:N0} {o.CurrencyName}."
-                : $"Bought {got:N0} {name} for {(long)got * o.Cost:N0} {core.Plans.Catalog?.ItemNamePlural(o.CurrencyItemId) ?? o.CurrencyName}.", false);
-            step = Step.Closing;
+            if (!Interact.IsOpen(d)) continue;
+            var dialog = Interact.Ready(d);
+            if (dialog == null) return;
+            if (purchase == null || !MatchesDialog(purchase, d, dialog) || state == ExchangeState.TimedOut)
+            {
+                LeaveConfirmation();
+                return;
+            }
+            var button = d == "ShopExchangeItemDialog" ? new AddonMaster.ShopExchangeItemDialog(dialog).ExchangeButton
+                : new AddonMaster.ShopExchangeCurrencyDialog(dialog).ExchangeButton;
+            if (state == ExchangeState.Waiting && purchase.TryConfirm(DateTime.UtcNow, Scene.Busy, Interact.ButtonReady(button))) button->ClickAddonButton(dialog);
             return;
         }
-        // Confirmation dialogs after picking the row.
-        foreach (var d in Dialogs)
-            if (Interact.Ready(d) is var dialog && dialog != null) { Callback.Fire(dialog, true, 0); Wait(1); return; }
-        // Buying asks through the exchange's own dialogs above; no Yes/No belongs to it. One that is up is left for the
-        // player, and buying stops with the reason.
-        if (Interact.Ready("SelectYesno") != null) { Fail($"Stopped buying {name}: {Questions.NotOursReason}."); return; }
-
-        if (DateTime.UtcNow > deadline) { Fail($"Couldn't buy {name} at {o.NpcName}."); return; }
+        purchase?.DialogClosed();
+        if (state == ExchangeState.TimedOut) { Fail($"The exchange did not hand over {name}."); return; }
+        if (state == ExchangeState.Received)
+        {
+            spent += purchase!.Cost;
+            purchase = null;
+            deadline = DateTime.UtcNow.AddSeconds(60);
+        }
+        if (purchase != null || Scene.Busy) return;
+        var got = Math.Max(0, owned - startCount);
+        if (got >= order.Amount)
+        {
+            log(got == 1 ? $"Bought {name} for {spent:N0} {o.CurrencyName}."
+                : $"Bought {got:N0} {name} for {spent:N0} {core.Plans.Catalog?.ItemNamePlural(o.CurrencyItemId) ?? o.CurrencyName}.", false);
+            step = Step.Closing;
+            deadline = DateTime.UtcNow.AddSeconds(10);
+            return;
+        }
         var have = GameState.CurrencyCount(o.CurrencyItemId);
         if (have < o.Cost) { Fail($"{name} costs {o.Cost:N0} {o.CurrencyName}; you have {have:N0}."); return; }
         // As many as are still wanted, what the scrips at hand pay for, and the window takes at once.
-        var amount = Math.Max(1, Math.Min(Math.Min(order.Amount - got, MaxPerExchange), have / Math.Max(1, o.Cost)));
         Status = order.Amount == 1 ? $"Buying {name} for {o.Cost:N0} {o.CurrencyName}" : $"Buying {name} ({got:N0} of {order.Amount:N0})";
 
         if (Interact.Ready("InclusionShop") is var shop && shop != null)
@@ -187,8 +218,7 @@ internal sealed unsafe class BookBuyer
                 Wait(0.8);
                 return;
             }
-            var row = InclusionRow(shop, order.ItemId);
-            if (row < 0)
+            if (ExchangeWindow.Find(ExchangeShop.Inclusion, shop, o, core.Plans.Catalog!) is not { } row)
             {
                 // Not on the expected subpage: look through the others of that page.
                 subPage = subPage >= 12 ? 1 : subPage + 1;
@@ -197,73 +227,65 @@ internal sealed unsafe class BookBuyer
                 Wait(0.8);
                 return;
             }
-            if (++buyTries > 4) { Fail($"The exchange didn't hand over {name}."); return; }
-            Callback.Fire(shop, true, 14, (uint)row, (uint)amount);
-            Wait(1.2);
+            Submit(row, shop, owned, got, have);
             return;
         }
 
-        foreach (var w in new[] { "ShopExchangeCurrency", "ShopExchangeItem" })
+        foreach (var kind in new[] { ExchangeShop.Currency, ExchangeShop.Item })
         {
-            var exchange = Interact.Ready(w);
+            var exchange = Interact.Ready(ExchangeWindow.Name(kind));
             if (exchange == null) continue;
-            var row = AgentRow(order.ItemId);
-            if (row < 0) { CloseWindows(); step = Step.Talk; menuTry = Math.Max(menuTry, 1); deadline = DateTime.UtcNow.AddSeconds(15); Wait(0.8); return; }
-            if (++buyTries > 4) { Fail($"The exchange didn't hand over {name}."); return; }
-            Callback.Fire(exchange, true, 0, row, amount, 0);
-            Wait(1.2);
+            if (ExchangeWindow.Find(kind, exchange, o, core.Plans.Catalog!) is not { } row)
+            { CloseWindows(); step = Step.Talk; menuTry = Math.Max(menuTry, 1); Wait(0.8); return; }
+            Submit(row, exchange, owned, got, have);
             return;
         }
         Wait(0.3);
     }
 
-    /// <summary>Row of an item on the inclusion shop's current subpage (AtkValues: count at 298, item ids from 300 every 18).</summary>
-    private static int InclusionRow(AtkUnitBase* addon, uint itemId)
+    private void Submit(ExchangeRow row, AtkUnitBase* shop, int owned, int got, int have)
     {
-        var count = (int)ReadUInt(addon, 298);
-        for (var i = 0; i < count && i < 200; i++)
-            if (ReadUInt(addon, 300 + i * 18) == itemId) return i;
-        return -1;
+        if (Scene.Busy) return;
+        var transactions = ((long)Current.Amount - got + row.Units - 1) / row.Units;
+        var amount = (int)Math.Min(Math.Min(transactions, MaxPerExchange), have / row.Price);
+        if (amount <= 0) return;
+        purchase = new ExchangePurchase(row, amount, owned, DateTime.UtcNow);
+        if (row.Shop == ExchangeShop.Inclusion) Callback.Fire(shop, true, 14, (uint)row.Index, (uint)amount);
+        else Callback.Fire(shop, true, 0, row.Index, amount, 0);
     }
 
-    /// <summary>Row of an item in a plain exchange window, from the shop agent's list.</summary>
-    private static int AgentRow(uint itemId)
-    {
-        var agent = (AgentShop*)AgentModule.Instance()->GetAgentByInternalId(AgentId.Shop);
-        if (agent == null || agent->ItemReceive == null) return -1;
-        var rows = agent->ItemReceiveSpan;
-        for (var i = 0; i < rows.Length; i++)
-            if (rows[i].ItemId == itemId) return i;
-        return -1;
-    }
+    private bool MatchesDialog(ExchangePurchase ticket, string name, AtkUnitBase* dialog)
+        => core.Plans.Catalog is { } catalog && ExchangeWindow.Matches(ticket, dialog, name == "ShopExchangeCurrencyDialog", Current.Offer, catalog);
 
-    private static uint ReadUInt(AtkUnitBase* addon, int index)
+    private void LeaveConfirmation() => Fail($"The exchange confirmation for {Name(Current.ItemId)} could not be verified. Check the open window.", leaveWindows: true);
+
+    private void CloseWindows()
     {
-        if (index < 0 || index >= addon->AtkValuesCount) return 0;
-        var v = addon->AtkValues[index];
-        return v.Type switch
+        if (Interact.IsOpen("SelectYesno") || Dialogs.All(Interact.IsOpen)) { LeaveConfirmation(); return; }
+        foreach (var d in Dialogs)
         {
-            AtkValueType.UInt => v.UInt,
-            AtkValueType.Int => (uint)Math.Max(0, v.Int),
-            _ => 0,
-        };
-    }
-
-    private static void CloseWindows()
-    {
-        foreach (var d in Dialogs) Interact.Close(d);
+            if (!Interact.IsOpen(d)) continue;
+            var dialog = Interact.Ready(d);
+            if (Scene.Busy || dialog == null || purchase == null || !MatchesDialog(purchase, d, dialog)) { LeaveConfirmation(); return; }
+            var button = d == "ShopExchangeItemDialog" ? new AddonMaster.ShopExchangeItemDialog(dialog).CancelButton
+                : new AddonMaster.ShopExchangeCurrencyDialog(dialog).CancelButton;
+            if (!Scene.Busy && Interact.ButtonReady(button)) button->ClickAddonButton(dialog);
+            return;
+        }
+        if (Scene.Busy) return;
         foreach (var w in Windows) Interact.Close(w);
         Interact.Close("SelectIconString");
         Interact.Close("SelectString");
     }
 
-    private void Fail(string message)
+    private void Fail(string message, bool leaveWindows = false)
     {
+        NeedsReview = leaveWindows;
         Failure = message;
         Status = message;
         step = Step.Failed;
         travel.Cancel();
-        CloseWindows();
+        if (!leaveWindows) CloseWindows();
     }
 
     private void Wait(double seconds) => waitUntil = DateTime.UtcNow.AddSeconds(seconds);

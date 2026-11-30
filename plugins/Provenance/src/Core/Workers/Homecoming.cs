@@ -48,7 +48,7 @@ internal sealed unsafe class Homecoming
     private DateTime yardLoadingSince;
     private static readonly Random Chance = new();
     private uint arriveIn;
-    private bool sawLoading;
+    private uint? arrivalLoad;
     private DateTime deadline;
     private DateTime waitUntil;
     private int tries;
@@ -251,6 +251,7 @@ internal sealed unsafe class Homecoming
     private void Walk(string what, uint territory, Vector2 xz, float within, Then next, Func<Vector3?>? exact = null)
     {
         travel.GoTo(what, territory, xz, within, exact);
+        arrivalLoad = null;
         then = next;
         step = Step.Travel;
     }
@@ -271,10 +272,10 @@ internal sealed unsafe class Homecoming
     {
         var busy = !Finished && step != Step.Idle;
         StopYardWalk();
+        var loading = Services.Condition[ConditionFlag.BetweenAreas] || Services.Condition[ConditionFlag.BetweenAreas51];
         travel.Cancel();
-        if (busy && Services.Condition[ConditionFlag.Casting]) PlaceDoors.CancelCast();
-        CancelNote = busy && (Services.Condition[ConditionFlag.BetweenAreas] || Services.Condition[ConditionFlag.BetweenAreas51])
-            ? "The teleport was already under way." : "";
+        if (busy && !loading && Services.Condition[ConditionFlag.Casting]) PlaceDoors.CancelCast();
+        CancelNote = busy && loading ? "The teleport was already under way." : "";
         if (!Finished) step = Step.Idle;
     }
 
@@ -295,9 +296,9 @@ internal sealed unsafe class Homecoming
 
     private void TickStep()
     {
-        if (Finished || step == Step.Idle) return;
+        if (Finished || step == Step.Idle || GameState.AreaLoads.Loading) return;
         // Removed or unticked on the way: not past a loading screen already under way, which can't be undone.
-        if (spot != null && stillWanted?.Invoke(spot) == false && !Services.Condition[ConditionFlag.BetweenAreas] && !Services.Condition[ConditionFlag.Casting])
+        if (spot != null && stillWanted?.Invoke(spot) == false && !Services.Condition[ConditionFlag.Casting])
         {
             Dropped = true;
             Fail("The place was removed or unticked on the way.");
@@ -363,22 +364,22 @@ internal sealed unsafe class Homecoming
                     Wait(1);
                     return;
                 }
-                sawLoading = false;
+                arrivalLoad = GameState.AreaLoads.Sequence;
                 step = Step.Arriving;
                 deadline = DateTime.UtcNow.AddSeconds(45);
                 return;
 
             case Step.Arriving:
-                if (Services.Condition[ConditionFlag.BetweenAreas] || Services.Condition[ConditionFlag.BetweenAreas51]) { sawLoading = true; return; }
                 // To a place the zone may not change (a teleport within the housing district), so only a loading screen
                 // counts as arriving there. Through the door of a house whose inside zone isn't known yet: inside one.
-                var landed = arriveIn == 0 ? sawLoading && PlaceReach.InsideAHouse() : Services.ClientState.TerritoryType == arriveIn;
-                if (landed && Services.Objects.LocalPlayer != null && (sawLoading || spot == null))
+                var loaded = EntryLoaded;
+                var landed = arriveIn == 0 ? loaded && PlaceReach.InsideAHouse() : Services.ClientState.TerritoryType == arriveIn;
+                if (landed && Services.Objects.LocalPlayer != null && (loaded || spot == null))
                 {
                     Arrived();
                     return;
                 }
-                if (!sawLoading && home != null && !Services.Condition[ConditionFlag.Casting] && DateTime.UtcNow > deadline - TimeSpan.FromSeconds(35))
+                if (!loaded && home != null && !Services.Condition[ConditionFlag.Casting] && DateTime.UtcNow > deadline - TimeSpan.FromSeconds(35))
                 {
                     // The cast didn't happen: try again, a few times at most.
                     if (++teleportTries >= MaxTeleportTries) { Fail($"The teleport didn't start ({MaxTeleportTries} tries)."); return; }
@@ -411,7 +412,7 @@ internal sealed unsafe class Homecoming
     {
         var i = inn!;
         Status = "Asking " + i.NpcName + " for a room";
-        if (Loading()) return;
+        if (AwaitEntry()) return;
         // An innkeeper asks nothing before the room: a question after the trip's click is declined, anyone else's left alone.
         switch (PlaceDoors.AnswerQuestion(_ => false, FromOurClick))
         {
@@ -423,7 +424,7 @@ internal sealed unsafe class Homecoming
         if (Interact.Menu() is { Count: > 0 })
         {
             if (PlaceDoors.InnRoomEntry(i) is not { } entry) { Fail($"Couldn't read what {i.NpcName} offers, so the room wasn't asked for."); return; }
-            if (PlaceDoors.ChooseExactly(new[] { entry })) { clickedAt = DateTime.UtcNow; Wait(1); return; }
+            if (PlaceDoors.ChooseExactly(new[] { entry })) { MarkEntryClick(); Wait(1); return; }
             core.PlaceWatch.MarkInnClosed(i.NpcId);
             Interact.Close("SelectString");
             Fail($"{i.NpcName} didn't offer a room: this inn room isn't open to you yet.");
@@ -433,7 +434,7 @@ internal sealed unsafe class Homecoming
         var npc = Interact.Nearest(ObjectKind.EventNpc, id => id == i.NpcId);
         if (npc != null && Interact.Refusal(npc) is { } why) { Fail($"Couldn't talk to {i.NpcName}: {why}."); return; }
         if (DateTime.UtcNow > deadline || ++tries > 8) { Fail($"{i.NpcName} didn't let you in."); return; }
-        if (npc != null && Interact.With(npc, travels: true)) clickedAt = DateTime.UtcNow;
+        if (npc != null && Interact.With(npc, travels: true)) MarkEntryClick();
         Wait(1.5);
     }
 
@@ -446,7 +447,7 @@ internal sealed unsafe class Homecoming
         var s = spot!;
         Status = "Going inside";
         arriveIn = s.Kind == PlaceKind.House && s.HasPoint ? s.Territory : 0;
-        if (Loading()) return;
+        if (AwaitEntry()) return;
         var answer = PlaceDoors.AnswerQuestion(s.Kind == PlaceKind.Apartment ? PlaceDoors.IsApartmentQuestion : PlaceDoors.IsHouseQuestion, FromOurClick);
         if (answer == PlaceDoors.Answer.Declined) { Fail("The door asked something unexpected, so it was declined."); return; }
         if (answer == PlaceDoors.Answer.NotOurs) { WaitOutForeign(); return; }
@@ -455,7 +456,7 @@ internal sealed unsafe class Homecoming
         if (answer == PlaceDoors.Answer.Yes) { Wait(1); return; }
         if (Interact.Menu() is { Count: > 0 })
         {
-            if (s.Kind == PlaceKind.Apartment && PlaceDoors.ChooseExactly(PlaceDoors.ApartmentEntry())) { clickedAt = DateTime.UtcNow; Wait(1); return; }
+            if (s.Kind == PlaceKind.Apartment && PlaceDoors.ChooseExactly(PlaceDoors.ApartmentEntry())) { MarkEntryClick(); Wait(1); return; }
             Interact.Close("SelectString");
             Fail(s.Kind == PlaceKind.Apartment ? "The entrance didn't offer \"Go to your apartment\"." : "The door showed a menu instead of asking to enter.");
             return;
@@ -464,7 +465,7 @@ internal sealed unsafe class Homecoming
         var door = PlaceDoors.Door(s);
         if (door != null && Interact.Refusal(door) is { } why) { Fail($"Couldn't use the door: {why}."); return; }
         if (DateTime.UtcNow > deadline || ++tries > 8) { Fail("The door didn't open (no access to this house any more?)."); return; }
-        if (door != null && Interact.With(door, travels: true)) clickedAt = DateTime.UtcNow;
+        if (door != null && Interact.With(door, travels: true)) MarkEntryClick();
         Wait(1.5);
     }
 
@@ -480,11 +481,18 @@ internal sealed unsafe class Homecoming
         Wait(0.5);
     }
 
-    /// <summary>A loading screen started (into the inn room or the house): wait for the arrival.</summary>
-    private bool Loading()
+    private void MarkEntryClick()
     {
-        if (!Services.Condition[ConditionFlag.BetweenAreas] && !Services.Condition[ConditionFlag.BetweenAreas51]) return false;
-        sawLoading = true;
+        clickedAt = DateTime.UtcNow;
+        arrivalLoad = GameState.AreaLoads.Sequence;
+    }
+
+    private bool EntryLoaded => arrivalLoad is uint sequence && GameState.AreaLoads.FinishedSince(sequence);
+
+    /// <summary>The game loaded an area after our interaction with the innkeeper or entrance.</summary>
+    private bool AwaitEntry()
+    {
+        if (!EntryLoaded) return false;
         step = Step.Arriving;
         deadline = DateTime.UtcNow.AddSeconds(45);
         return true;

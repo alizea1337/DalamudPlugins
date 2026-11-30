@@ -5,6 +5,7 @@ using Dalamud.Game.ClientState.Objects.Enums;
 using ECommons.UIHelpers.AddonMasterImplementations;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
+using Provenance.Core.Logic.Run;
 
 namespace Provenance.Core.Workers;
 
@@ -23,6 +24,7 @@ internal sealed unsafe class Shopper
     private readonly Action<string, bool> log;
     /// <summary>Gil this shopper may still spend (null: no limit), asked from whoever owns it before each purchase.</summary>
     private readonly Func<long?> gilBudget;
+    private readonly VendorSpending? spending;
     /// <summary>Vendors stand in shops and under roofs: the buildings rules are on.</summary>
     private readonly Travel travel = new() { RoofAware = true };
     private readonly List<IGrouping<uint, Purchase>> stops = new();
@@ -36,16 +38,18 @@ internal sealed unsafe class Shopper
     private bool pauseRequested;
 
     /// <param name="gilBudget">Gil this shopper may still spend under its owner's limit (null: no limit).</param>
-    public Shopper(CoreContext core, Action<string, bool> log, Func<long?> gilBudget)
+    public Shopper(CoreContext core, Action<string, bool> log, Func<long?> gilBudget, VendorSpending? spending = null)
     {
         this.core = core;
         this.log = log;
         this.gilBudget = gilBudget;
+        this.spending = spending;
     }
 
     public string Status { get; private set; } = "";
 
     private long? BudgetLeft => gilBudget();
+    private bool OtherPurchasePending => spending?.PendingItem > 0 && spending.PendingFor(this) == 0;
     public string? Failure { get; private set; }
     public bool Finished => step is Step.Done or Step.Failed;
     public bool IsPaused { get; private set; }
@@ -169,6 +173,11 @@ internal sealed unsafe class Shopper
     /// <summary>Yes to the shop's purchase question; another Yes/No is left alone and buying stops with the reason. True when a Yes/No was up.</summary>
     private bool AnswerPurchase()
     {
+        if (spending != null && Interact.Ready("SelectYesno") != null)
+        {
+            if (spending.PendingFor(this) == 0) { Fail("A purchase question was already open before buying."); return true; }
+            if (!spending.TryConfirm(DateTime.UtcNow, Scene.Busy, this)) { Wait(0.3); return true; }
+        }
         switch (Questions.Answer(PurchaseQuestion.Value))
         {
             case QuestionAnswer.Answered: Wait(0.5); return true;
@@ -180,16 +189,21 @@ internal sealed unsafe class Shopper
 
     private void Buy()
     {
+        if (OtherPurchasePending) { Fail("Another vendor purchase is still pending."); return; }
+        if (spending?.PendingFor(this) is > 0 and var item && spending.Read(GameState.BagCount(item), DateTime.UtcNow, this) == ExchangeState.TimedOut)
+        {
+            Fail($"The shop did not confirm the purchase of {core.Plans.Catalog!.ItemName(item)}.");
+            return;
+        }
+        if (AnswerPurchase()) return;
+        if (spending?.PendingItem > 0) { Wait(0.3); return; }
         var shopAddon = Interact.Ready("Shop");
         if (shopAddon == null)
         {
-            if (AnswerPurchase()) return;
             if (Interact.Menu() != null) { step = Step.Menu; return; }
             Wait(0.2);
             return;
         }
-        if (AnswerPurchase()) return;
-
         var next = NextToBuy();
         if (next == null) { step = Step.Closing; return; }
 
@@ -208,6 +222,11 @@ internal sealed unsafe class Shopper
 
         var left = next.Amount - Bought(next.ItemId);
         var amount = Math.Min(99, left);
+        if (spending != null && core.Config.Buying.VendorMaxPrice is var cap and > 0 && items[index].CostAmount > cap)
+        {
+            Fail($"The price of {core.Plans.Catalog!.ItemName(next.ItemId)} exceeds your vendor price cap.");
+            return;
+        }
         long gil = GameState.BagCount(1);
         if (BudgetLeft is { } budget) gil = Math.Min(gil, budget);
         var cost = (long)items[index].CostAmount * amount;
@@ -223,7 +242,7 @@ internal sealed unsafe class Shopper
             }
         }
         Status = $"Buying {amount}× {core.Plans.Catalog!.ItemName(next.ItemId)}";
-        var before = GameState.BagCount(next.ItemId);
+        spending?.Order(next.ItemId, GameState.BagCount(next.ItemId), amount, items[index].CostAmount, DateTime.UtcNow, this);
         items[index].Select(amount);
         log($"Bought {amount}× {core.Plans.Catalog!.ItemName(next.ItemId)} from {next.Offer.NpcName}.", false);
         deadline = DateTime.UtcNow.AddSeconds(6);
@@ -233,16 +252,21 @@ internal sealed unsafe class Shopper
     public void Cancel()
     {
         travel.Cancel();
-        Interact.Close("Shop");
+        if (spending?.PendingFor(this) > 0)
+            spending.Cancel(Services.ClientState.IsLoggedIn && !Scene.Busy
+                && Questions.Answer(PurchaseQuestion.Value, yes: false) == QuestionAnswer.Answered, this);
+        if (!OtherPurchasePending && step is Step.Talk or Step.Menu or Step.Buying or Step.Closing) Interact.Close("Shop");
+        step = Step.Idle;
     }
 
     private void Fail(string message)
     {
+        spending?.Cancel(declined: false, this);
         Failure = message;
         Status = message;
         step = Step.Failed;
         travel.Cancel();
-        Interact.Close("Shop");
+        if (!OtherPurchasePending) Interact.Close("Shop");
     }
 
     private void Wait(double seconds) => waitUntil = DateTime.UtcNow.AddSeconds(seconds);

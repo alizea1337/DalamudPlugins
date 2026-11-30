@@ -35,7 +35,7 @@ internal sealed unsafe class Guard
         WatchOtherPlugins();
         Watch();
         var s = core.Config.Security;
-        if (!s.DeclineTrades || (s.TradesOnlyDuringRuns && !core.Activities.AnyActive)) return;
+        if (!s.DeclineTrades || (s.TradesOnlyDuringRuns && !core.Activities.AnyActive) || Scene.Busy) return;
         if (!GenericHelpers.TryGetAddonByName<AtkUnitBase>("Trade", out var trade) || !trade->IsVisible) return;
         if (DateTime.UtcNow - lastTrade < TimeSpan.FromSeconds(1)) return;
         lastTrade = DateTime.UtcNow;
@@ -100,27 +100,8 @@ internal sealed unsafe class Guard
         if (loading || explained) players.Unsettle(now);
         if (me == null) return;
         if (players.Feed(now, me.Position, Around(me), look) is not { } who) return;
-        var obj = Services.Objects.SearchById(who.Id);
-        var name = obj?.Name.TextValue is { Length: > 0 } n ? n : "someone";
-        var seen = who.Kind switch
-        {
-            WatcherKind.GameMaster => $"a game master ({name}) is around",
-            WatcherKind.Appeared => $"{name} appeared {who.Yalms:N0} yalms away without walking there",
-            _ => $"a player the game doesn't draw ({name}) is {who.Yalms:N0} yalms away",
-        };
-        StopEverything(seen, $"{who.Kind} player {who.Yalms:0.0} yalms away, ref {Reference(obj)}");
-    }
-
-    /// <summary>
-    /// Who set the tripwire off, for the debug log: "Name@World" in base64. The debug log goes into bug reports, so the
-    /// name doesn't read at a glance there, but it decodes for debugging. Base64 is an encoding, not a hash: anyone who
-    /// decodes it reads the name.
-    /// </summary>
-    private static string Reference(Dalamud.Game.ClientState.Objects.Types.IGameObject? obj)
-    {
-        if (obj?.Name.TextValue is not { Length: > 0 } name) return "-";
-        var world = (obj as IPlayerCharacter)?.HomeWorld.ValueNullable?.Name.ExtractText();
-        return Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(world is { Length: > 0 } ? $"{name}@{world}" : name));
+        var message = who.Messages(Services.Objects.SearchById(who.Id)?.Name.TextValue);
+        StopAll(message.Report, $"{who.Kind} player {who.Yalms:0.0} yalms away", message.Chat);
     }
 
     /// <summary>The other players in the object table, with what the watch needs to know about each.</summary>
@@ -151,7 +132,7 @@ internal sealed unsafe class Guard
     private void StopEverything(string what, string forLog) => StopAll($"Stopped everything: {what} (Security tab).", forLog);
 
     /// <summary>Stops the run and the loops at once (even mid-craft), stops walking and flying, and says why.</summary>
-    private void StopAll(string reason, string forLog)
+    private void StopAll(string reason, string forLog, string? chat = null)
     {
         moves.Reset();
         players.Reset();
@@ -159,7 +140,7 @@ internal sealed unsafe class Guard
         DebugLog.Write("guard", $"[!] {forLog}; {core.Activities.DescribeWorking()}");
         core.Activities.StopWorking(reason);
         Vnav.Stop();
-        Services.Chat.PrintError("[Provenance] " + reason);
+        Services.Chat.PrintError("[Provenance] " + (chat ?? reason));
     }
 
     private static string ZoneName(uint territory)

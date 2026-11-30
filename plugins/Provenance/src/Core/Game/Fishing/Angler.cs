@@ -73,6 +73,9 @@ internal sealed record AnglerJob(
     /// </summary>
     public uint FallbackBait { get; init; } = FishAccess.VersatileLure;
 
+    /// <summary>A worker that protects manual casts records each accepted cast before waiting for the game's stance.</summary>
+    public FishingGearOwnership? Ownership { get; init; }
+
     /// <summary>
     /// Mission mode: a stellar mission's own fishing (a set of fish, how they count, what the mission lends), planned by
     /// <see cref="MissionPlanner"/>; <see cref="Target"/> and <see cref="Bait"/> are then only the first fish's, for the
@@ -199,6 +202,7 @@ internal sealed unsafe class Angler : IDisposable
     private bool castFromAction;
     private DateTime castAt;
     private DateTime? castSentUntil;
+    private bool pressingCast;
     private uint moochedFish;
     private Tug tug;
     private DateTime? biteAt;
@@ -237,6 +241,7 @@ internal sealed unsafe class Angler : IDisposable
 
     /// <summary>The catch plan of the current (or last) session.</summary>
     public CatchPlan? Plan => plan;
+    public bool BelongsTo(FishingGearOwnership owner) => ReferenceEquals(job?.Ownership, owner);
 
     /// <summary>Every fish landed (the target or anything else).</summary>
     public event Action<FishCatch>? Caught;
@@ -315,10 +320,18 @@ internal sealed unsafe class Angler : IDisposable
         nextDecision = DateTime.MinValue;
     }
 
-    /// <summary>Reels in now (a bite is let go) and ends the session as <see cref="AnglerSignal.Stopped"/>.</summary>
-    public void Stop()
+    /// <summary>Reels in and ends the session. With <paramref name="now"/>, drops the session without further game input.</summary>
+    public void Stop(bool now = false)
     {
         if (!Active) return;
+        // The owner cannot give the session another tick after logout or an emergency stop.
+        if (now)
+        {
+            End(CatchEnd.Stopped);
+            job = null;
+            ResetSession();
+            return;
+        }
         BeginEnding(CatchEnd.Stopped, true);
         letGo = true;
         // A hook about to go out is called off and the bite decided again (Rest now); a Rest waiting out its
@@ -372,7 +385,7 @@ internal sealed unsafe class Angler : IDisposable
     /// Whether the yes/no up (and ready) is the game's collectable question: true, false (another question), or null (none
     /// ready yet). A question whose text can't be read, or a game text that can't be read, isn't answered.
     /// </summary>
-    private static bool? CollectablePrompt()
+    internal static bool? CollectablePrompt()
     {
         var yesno = Interact.Ready("SelectYesno");
         if (yesno == null) return null;
@@ -709,7 +722,7 @@ internal sealed unsafe class Angler : IDisposable
                 return;
             case RodMoveKind.Cast or RodMoveKind.Mooch:
                 var failedBefore = failedCasts;
-                if (!RodGame.Use(move.Id))
+                if (!Cast(move.Id))
                 {
                     // Once, also when the game already said so while the action was pressed.
                     if (failedCasts == failedBefore) CastDidntGoOut("the game refused it");
@@ -717,6 +730,7 @@ internal sealed unsafe class Angler : IDisposable
                     return;
                 }
                 castSentUntil ??= now + CastConfirm;
+                job?.Ownership?.Issued(FishingGear.Rod, now);
                 Status = move.Kind == RodMoveKind.Mooch ? $"Mooching for {Name(move.Fish)}" : CastStatus(move.Fish, s);
                 return;
             case RodMoveKind.Hook:
@@ -857,6 +871,13 @@ internal sealed unsafe class Angler : IDisposable
 
     private void Lock(DateTime now) => lockUntil = now + TimeSpan.FromMilliseconds(rng.Next(LockMin, LockMax + 1));
 
+    private bool Cast(uint action)
+    {
+        pressingCast = true;
+        try { return RodGame.Use(action); }
+        finally { pressingCast = false; }
+    }
+
     // ------------------------------------------------------------------ game events
 
     private void OnCastStarted(uint actionId)
@@ -865,6 +886,11 @@ internal sealed unsafe class Angler : IDisposable
         var read = RodGame.Read();
         if (RodGame.Phase(read.State) is not (RodPhase.Ready or RodPhase.Idle)) return;
         var now = DateTime.UtcNow;
+        if (Active && !pressingCast && job?.Ownership is { } owned)
+        {
+            owned.ManualCast(now);
+            Stop(now: true);
+        }
         // A mooch casts with the fish just landed, which leaves the bags. A cast with a swimbait selected goes
         // out with that fish (banked earlier: nothing more leaves the bags).
         if (actionId == FishingIds.Cast) StartCast(read.Swimbait, 0, now);

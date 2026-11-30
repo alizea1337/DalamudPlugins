@@ -1,0 +1,228 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using FFXIVClientStructs.FFXIV.Client.Game.UI;
+using Provenance.Core;
+using Provenance.Core.Data;
+using Provenance.Core.Game;
+using Provenance.Core.Logic.Fishing;
+using Provenance.Core.Logic.Planning;
+using Provenance.Core.Logic.Run;
+using Provenance.Core.Workers;
+using Provenance.Core.Workers.Fishing;
+using Provenance.Modules.Logbook.Data;
+using Provenance.Modules.Logbook.Game;
+using Provenance.Modules.Logbook.Logic;
+
+namespace Provenance.Modules.Logbook.Run;
+
+internal sealed class FishingLog(CoreContext core) : ILogDiscipline
+{
+    public static CatalogPart GameData { get; } = CatalogPart.Of(FishingLogData.Read);
+    public IReadOnlyList<LogEntry> Entries(GameCatalog catalog) => catalog.Part<FishingLogData>().Entries;
+
+    public string? StartBlocker() => FishingRecords.StartBlocker(core.Activities.All.Any(a => a.ReelingIn),
+        core.Angler.Active, Fisher.GearInUse);
+
+    private static readonly IReadOnlySet<uint> NoReductions = new HashSet<uint>();
+    private BaitRestock restock = new();
+    private readonly Dictionary<uint, ExchangeOffer?> exchanges = [];
+    private DateTimeOffset refreshExchanges;
+    private uint exchangeTerritory;
+    private VendorSpending spending = new();
+    private DateTime nextWindowCheck;
+    private Fisher? fisher;
+    private BookBuyer? exchange;
+    private LogEntry? target;
+    private bool stopping;
+    private bool betweenWindows;
+    private string? failure;
+
+    // Both planning and fishing use the same tackle, spot and window rules. Only a started catch owns any actions.
+    private Fisher Worker => fisher ??= new Fisher(core, Log, GilLeft, core.Angler, allowBaitSubstitution: false, spending: spending)
+        { Forecast = FishingRecords.Forecast, SingleCatch = true, ProtectManualGear = true };
+    public bool Finished => target == null;
+    public string? Failure => Finished || NeedsReview ? failure : null;
+    public bool NeedsReview { get; private set; }
+    public bool WindowClosed => Finished && betweenWindows && failure == null;
+    public string Status => failure ?? exchange?.Status ?? (stopping ? "Putting the fishing gear away" : fisher?.Status) ?? "";
+
+    public unsafe bool? Recorded(LogEntry entry)
+    {
+        if (!LogbookCharacter.Ready || PlayerState.Addresses.Instance.Value == 0) return null;
+        var state = PlayerState.Instance();
+        return state == null ? null : FishingRecords.Recorded(entry.Id, state->CaughtFish, state->CaughtFishBitArray.BitCount,
+            state->CaughtSpearfish, state->CaughtSpearfishBitArray.BitCount);
+    }
+
+    public LogOpportunity Inspect(LogEntry entry, DateTimeOffset now)
+    {
+        if (entry.Expedition != null) return new(Blocked: $"Catch {entry.Name} on an Ocean Fishing voyage.");
+        if (core.Plans.Catalog is not { } catalog || Services.Objects.LocalPlayer == null || !Services.PlayerState.IsLoaded)
+            return new(Blocked: "Waiting for the fishing log.");
+        if (PlanService.JobLevel(FishAccess.Fisher) < entry.Level) return new(Blocked: $"Needs Fisher level {entry.Level}.");
+        if (GameState.CurrentJob != FishAccess.Fisher && GameState.BestGearset(FishAccess.Fisher) < 0)
+            return new(Blocked: "Save a Fisher gearset first.");
+        if (catalog.Sources(entry.ItemId).Tome is var tome and not 0 && !ItemUnlocks.IsLearned(tome))
+            return new(Blocked: $"Learn {catalog.ItemName(tome)} first.");
+        var trip = Worker.InspectCatch(entry.ItemId, now, CanExchange);
+        if (trip.Problem is { } why) return new(Blocked: why);
+        return new(trip.TravelCost, now + trip.OpensIn, DepartsAt: now + trip.DepartsIn, ArrivesAt: now + trip.ArrivesIn);
+    }
+
+    public void Begin(LogEntry entry, int startingGil)
+    {
+        if (target != null) return;
+        failure = null;
+        NeedsReview = stopping = betweenWindows = false;
+        restock = new BaitRestock();
+        if (Recorded(entry) != false) return;
+        if (StartBlocker() is { } busy) { failure = busy; NeedsReview = true; return; }
+        if (Inspect(entry, DateTimeOffset.UtcNow).Blocked is { } blocked) { failure = blocked; return; }
+        target = entry;
+        Worker.Begin([new GatherTarget(entry.ItemId, Supply.Fish, 1, 1)],
+            _ => Worker.Caught(entry.ItemId) == 0 && Recorded(entry) == false ? 1 : 0,
+            () => NoReductions, (_, _) => { }, restockable: CanExchange, allowUpkeep: false);
+    }
+
+    public void Tick()
+    {
+        if (target == null || fisher == null) return;
+        if (!stopping)
+        {
+            if (fisher.ManualGear)
+            {
+                NeedsReview = true;
+                failure = "Finish your current fishing session before resuming.";
+                RequestStop();
+            }
+            var recorded = Recorded(target);
+            if (recorded == null) failure = "The game has not supplied the fishing log.";
+            if (recorded != false || fisher.Caught(target.ItemId) > 0) RequestStop();
+        }
+        if (exchange is { } buyer)
+        {
+            if (!core.Config.Fishing.BuyBait) { failure = "Buying bait is switched off."; RequestStop(); return; }
+            if (Scene.Busy) return;
+            buyer.Tick();
+            if (!buyer.Finished) return;
+            failure = buyer.Failure;
+            NeedsReview = buyer.NeedsReview;
+            exchange = null;
+            if (failure == null && !restock.Received(GameState.BagCount(restock.Pending)))
+                failure = "The exchange did not hand over the requested bait.";
+            if (failure != null) { RequestStop(); return; }
+            fisher.BaitRestocked();
+        }
+        // A catch or its cleanup uses fishing actions and enabled buttons. Trips and shops can send addon callbacks.
+        if (Scene.Busy && !fisher.Idle && !fisher.HandlingCatch) return;
+        fisher.Tick();
+        if (fisher.Failure is { } why)
+        {
+            // The fisher has already begun reeling in on failure.
+            failure ??= why;
+            stopping = true;
+        }
+        if (stopping && fisher.Idle)
+        {
+            if (fisher.GearOut)
+            {
+                NeedsReview = true;
+                failure = "Put the rod away or close the spearfishing window, then resume.";
+            }
+            target = null;
+        }
+        else if (!stopping && (fisher.Waiting && fisher.Windowed(target.ItemId) || MissedWindowAtStand(target.ItemId)))
+        {
+            betweenWindows = true;
+            RequestStop();
+        }
+        else if (!stopping && fisher.RestockBait is var bait and not 0) BuyBait(bait);
+    }
+
+    private bool MissedWindowAtStand(uint item)
+    {
+        if (fisher?.WaitingForWindow != true || DateTimeOffset.UtcNow < fisher.CurrentWindowCloses || DateTime.UtcNow < nextWindowCheck) return false;
+        nextWindowCheck = DateTime.UtcNow.AddSeconds(3);
+        return FishingRecords.WaitElsewhere(fisher.WaitFor(item), fisher.LeadFor(item));
+    }
+
+    public void RequestStop()
+    {
+        if (target == null || stopping) return;
+        stopping = true;
+        exchange?.Cancel();
+        exchange = null;
+        fisher?.Stop(); // Subsequent ticks finish reeling in or leaving the spearfishing node.
+    }
+
+    public void Cancel()
+    {
+        if (target == null) return;
+        exchange?.Cancel();
+        exchange = null;
+        fisher?.Stop(now: true);
+        target = null;
+        stopping = false;
+    }
+
+    public void Reset()
+    {
+        Cancel();
+        fisher?.Dispose();
+        fisher = null;
+        exchanges.Clear();
+        spending = new VendorSpending();
+        failure = null;
+        stopping = betweenWindows = NeedsReview = false;
+    }
+
+    private long? GilLeft() => spending.Remaining(core.Config.Security.MaxGilPerRun);
+
+    private bool CanExchange(uint bait)
+        => core.Config.Fishing.BuyBait && ExchangeFor(bait) is { Cost: > 0 } offer
+            && GameState.CurrencyCount(offer.CurrencyItemId) >= offer.Cost;
+
+    private ExchangeOffer? ExchangeFor(uint bait)
+    {
+        var zone = Services.ClientState.TerritoryType;
+        if (DateTimeOffset.UtcNow >= refreshExchanges || exchangeTerritory != zone)
+        {
+            exchanges.Clear();
+            refreshExchanges = DateTimeOffset.UtcNow.AddSeconds(10);
+            exchangeTerritory = zone;
+        }
+        if (exchanges.TryGetValue(bait, out var known)) return known;
+        // A log run can spend the gatherers' scrips already held on tackle.
+        var offer = core.Plans.BookOffer(bait);
+        return exchanges[bait] = offer != null && core.Plans.Catalog!.Collectables.Any(c =>
+            c.ClassJobId is 16 or 17 or 18 && c.Currency == offer.CurrencyItemId) ? offer : null;
+    }
+
+    private void BuyBait(uint bait)
+    {
+        var catalog = core.Plans.Catalog!;
+        var held = GameState.BagCount(bait);
+        if (held > 0) { fisher!.BaitRestocked(); return; }
+        if (core.Config.Fishing.BuyBait && ExchangeFor(bait) is { } offer
+            && catalog.Gather.Fish(target!.ItemId) is { } fish)
+        {
+            var wanted = SpotChoice.BaitToBuy(fish, 1, core.Config.Fishing.SpareBait);
+            var amount = FishingRecords.BaitExchangeAmount(wanted, offer.Cost, GameState.CurrencyCount(offer.CurrencyItemId));
+            if (amount > 0 && restock.Order(bait, held))
+            {
+                exchange = new BookBuyer(core, Log);
+                exchange.Begin([new BookOrder(bait, offer, amount)]);
+                return;
+            }
+        }
+        failure = $"Bring more {catalog.ItemName(bait)} to catch {target!.Name}.";
+        RequestStop();
+    }
+
+    private static void Log(string text, bool problem)
+    {
+        if (problem) Services.Log.Warning("Fishing log: {Message}", text);
+        else Services.Log.Information("Fishing log: {Message}", text);
+    }
+}

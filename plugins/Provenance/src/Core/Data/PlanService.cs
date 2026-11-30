@@ -46,7 +46,7 @@ internal sealed record FishOutlook(FishInfo Fish, string? Blocker, IReadOnlyList
 }
 
 /// <summary>When a fish bites, in words (<see cref="PlanService.Rule"/>), and what that rule keeps to.</summary>
-/// <param name="Text">"18:00–06:00 ET in Fog or Rain after Clear Skies"; "" for a fish that bites any time.</param>
+/// <param name="Text">"18:00â€“06:00 ET in Fog or Rain after Clear Skies"; "" for a fish that bites any time.</param>
 /// <param name="Hours">It keeps Eorzea hours.</param>
 /// <param name="Weather">It keeps a weather (the one now, or the one before).</param>
 /// <param name="From">The links of the mooch chain whose hours or weather it names, the fish having none of its own.</param>
@@ -65,6 +65,9 @@ internal sealed class PlanService : IDisposable
     private readonly Raphael raphael;
     private DateTime nextEstimate = DateTime.MinValue;
     private readonly Task<GameCatalog> loading;
+    private readonly PlanService? stockSource;
+    private readonly Logic.Orders.Order? temporaryOrder;
+    private RecipeInfo? exactRecipe;
     private Dictionary<uint, int> owned = new();
     /// <summary>The high-quality part of <see cref="owned"/> (bags and saddlebag).</summary>
     private Dictionary<uint, int> ownedHq = new();
@@ -84,6 +87,34 @@ internal sealed class PlanService : IDisposable
         Services.ClientState.Logout += OnLogout;
         // Loaded or updated while already logged in: no login comes, so look shortly.
         if (Services.ClientState.IsLoggedIn) autoCheckAt = DateTime.UtcNow.AddSeconds(5);
+    }
+
+    /// <summary>A separate production plan sharing the catalogue and character's stock snapshots. Only the main
+    /// plan subscribes to character changes, refreshes the bags and reads the saved order.</summary>
+    private PlanService(PlanService source)
+    {
+        config = source.config;
+        raphael = source.raphael;
+        loading = source.loading;
+        stockSource = source;
+        temporaryOrder = new();
+    }
+
+    public PlanService ForRecipeProduction() => new(this);
+
+    public Logic.Orders.Order Order => temporaryOrder ?? config().Order;
+
+    public void PrepareRecipe(RecipeInfo recipe)
+    {
+        if (temporaryOrder == null) throw new InvalidOperationException("Recipe production needs its own plan.");
+        exactRecipe = recipe;
+        temporaryOrder.Name = Catalog!.ItemName(recipe.ItemId);
+        temporaryOrder.Lines.Clear();
+        temporaryOrder.Add(recipe.ItemId, 1, recipe.RecipeId, hq: false);
+        // A previous synthesis can use the last of a material between the usual stock checks.
+        stockSource!.RefreshStock();
+        Invalidate();
+        Tick();
     }
 
     /// <summary>When to check the character by itself: shortly after a job change, a level-up or a login.</summary>
@@ -168,24 +199,23 @@ internal sealed class PlanService : IDisposable
     {
         var catalog = Catalog;
         if (catalog == null) return;
+        if (stockSource != null)
+        {
+            if (dirty || owned != stockSource.owned || ownedHq != stockSource.ownedHq || DateTime.UtcNow >= nextRebuild)
+            {
+                owned = stockSource.owned;
+                ownedHq = stockSource.ownedHq;
+                Rebuild();
+                Readiness = Data.Readiness.Check(Plan, catalog, Profile, config(), RotationProblem, Outlook, QualityNote, Order);
+            }
+            return;
+        }
         // A character never checked here (a second character, say) is checked by itself too.
         if (autoCheckAt == null && Services.ClientState.IsLoggedIn && Services.PlayerState.IsLoaded && Profile == null)
             autoCheckAt = DateTime.UtcNow.AddSeconds(5);
         if (autoCheckAt is { } at && DateTime.UtcNow >= at) AutoCheck();
 
-        if (DateTime.UtcNow >= nextStockCheck && Services.ClientState.IsLoggedIn)
-        {
-            nextStockCheck = DateTime.UtcNow.AddSeconds(1);
-            RetainerCache.Tick(config());
-            var hq = new Dictionary<uint, int>();
-            var snapshot = Stock.Snapshot(config(), hq);
-            if (!SameCounts(snapshot, owned) || !SameCounts(hq, ownedHq))
-            {
-                owned = snapshot;
-                ownedHq = hq;
-                dirty = true;
-            }
-        }
+        if (DateTime.UtcNow >= nextStockCheck && Services.ClientState.IsLoggedIn) RefreshStock();
 
         // Levels and books change without touching the bags; rebuild now and then to pick them up.
         if (DateTime.UtcNow >= nextRebuild) dirty = true;
@@ -208,6 +238,18 @@ internal sealed class PlanService : IDisposable
         Rebuild();
     }
 
+    private void RefreshStock()
+    {
+        nextStockCheck = DateTime.UtcNow.AddSeconds(1);
+        RetainerCache.Tick(config());
+        var hq = new Dictionary<uint, int>();
+        var snapshot = Stock.Snapshot(config(), hq);
+        if (SameCounts(snapshot, owned) && SameCounts(hq, ownedHq)) return;
+        owned = snapshot;
+        ownedHq = hq;
+        dirty = true;
+    }
+
     /// <summary>Plans the order now (framework thread), and the scrips to earn first when books need more than you have.</summary>
     public void Rebuild()
     {
@@ -220,7 +262,7 @@ internal sealed class PlanService : IDisposable
         earning.Clear();
         // A run in the middle of earning scrips keeps its collectables (see KeepScripTasks).
         var held = KeepScripTasks?.Invoke() == true ? ScripTasks : Array.Empty<Logic.Scrips.ScripTask>();
-        Plan = BuildPlan(c.Order, catalog);
+        Plan = BuildPlan(Order, catalog);
         ScripTasks = Array.Empty<Logic.Scrips.ScripTask>();
         ScripPlan = Plan.Empty;
         var tasks = held.ToList();
@@ -237,14 +279,14 @@ internal sealed class PlanService : IDisposable
         SeveralScripRounds = earning.Keys.Any(cur => ScripSpend(cur) > ScripCap(cur));
         if (tasks.Count == 0)
         {
-            Plan = BuildPlan(c.Order, catalog); // the books now know which the scrips at hand buy
+            Plan = BuildPlan(Order, catalog); // the books now know which the scrips at hand buy
             return;
         }
         ScripTasks = tasks;
         var scripOrder = new Logic.Orders.Order { Name = "Scrips" };
         foreach (var t in tasks) scripOrder.Lines.Add(new Logic.Orders.OrderLine(t.Option.ItemId, t.Count, 0, false));
         ScripPlan = BuildPlan(scripOrder, catalog);
-        Plan = BuildPlan(c.Order, catalog); // books now count the scrips the collectables bring in
+        Plan = BuildPlan(Order, catalog); // books now count the scrips the collectables bring in
     }
 
     /// <summary>
@@ -284,6 +326,7 @@ internal sealed class PlanService : IDisposable
     /// <summary>A collectable the character can make or gather now: level, book, stats and folklore all fine; no fishing.</summary>
     private bool CanEarnWith(Logic.Scrips.CollectableOption o, GameCatalog catalog)
     {
+        if (stockSource?.NeedsCollectable(o.ItemId) == true) return false;
         if (o.ClassJobId == 18) return false;
         if (o.Crafted)
         {
@@ -301,8 +344,17 @@ internal sealed class PlanService : IDisposable
         return true;
     }
 
+    /// <summary>Collectables the player has ordered or expects to hand in for that order's scrips.</summary>
+    public bool NeedsCollectable(uint itemId) => Order.Lines.Any(l => l.ItemId == itemId && l.Quantity > 0)
+        || ScripTasks.Any(t => t.Option.ItemId == itemId);
+
     private Plan BuildPlan(Logic.Orders.Order order, GameCatalog catalog)
-        => Planner.Build(order, catalog, owned, OptionsFor(catalog));
+    {
+        var options = OptionsFor(catalog);
+        return exactRecipe != null && order == temporaryOrder
+            ? Planner.CraftOnce(exactRecipe, catalog, owned, options)
+            : Planner.Build(order, catalog, owned, options);
+    }
 
     /// <summary>The character's recipe, source and bait choices, also used to plan a separate expedition.</summary>
     public PlannerOptions OptionsFor(GameCatalog catalog)
@@ -364,14 +416,7 @@ internal sealed class PlanService : IDisposable
         string? blocker = null;
         var spots = new List<FishingSpotInfo>();
         if (Services.ClientState.IsLoggedIn && Services.PlayerState.IsLoaded)
-        {
-            var level = JobLevel(FishAccess.Fisher);
-            if (level > 0)
-                spots = fish.Spots.Select(data.Spot).OfType<FishingSpotInfo>()
-                    .Where(s => s.Spear == fish.Spear && SpotBlocker(data, s, level) == null)
-                    .OrderBy(s => s.Level).ThenBy(s => s.Id).ToList();
-            blocker = FishBlocker(data, fish, level, spots);
-        }
+            (spots, blocker) = FishLocations(data, fish);
         // None usable: the window is still worth showing, from every open-world spot it lives at.
         if (spots.Count == 0)
             spots = fish.Spots.Select(data.Spot).OfType<FishingSpotInfo>()
@@ -383,6 +428,16 @@ internal sealed class PlanService : IDisposable
         var outlook = new FishOutlook(fish, blocker, spots, FishSchedule.Times(fish, data.Fish, tables, now, FishHorizon), now);
         outlooks[itemId] = outlook;
         return outlook;
+    }
+
+    /// <summary>Usable fishing holes with the same reach cache as the plan, without computing a week's windows.</summary>
+    public (List<FishingSpotInfo> Spots, string? Blocker) FishLocations(GatherData data, FishInfo fish)
+    {
+        var level = JobLevel(FishAccess.Fisher);
+        var spots = level <= 0 ? new List<FishingSpotInfo>() : fish.Spots.Select(data.Spot).OfType<FishingSpotInfo>()
+            .Where(s => s.Spear == fish.Spear && SpotBlocker(data, s, level) == null)
+            .OrderBy(s => s.Level).ThenBy(s => s.Id).ToList();
+        return (spots, FishBlocker(data, fish, level, spots));
     }
 
     /// <summary>
@@ -518,13 +573,13 @@ internal sealed class PlanService : IDisposable
     private FishInputs FishInputsFor()
         => new(id => Outlook(id) is { } o ? new FishTime(CatchSeconds(id), o.Windows) : null, DateTimeOffset.UtcNow);
 
-    /// <summary>"18:00–06:00 ET in Fog or Rain after Clear Skies": when a fish bites; "" for fish that bite any time.</summary>
+    /// <summary>"18:00â€“06:00 ET in Fog or Rain after Clear Skies": when a fish bites; "" for fish that bite any time.</summary>
     public static string BiteRule(FishInfo fish) => Rule(fish, Array.Empty<FishInfo>()).Text;
 
     /// <summary>
     /// When a fish can be caught, in words: its own hours and weather (<see cref="BiteRule"/>), and those it has none of
     /// from <paramref name="links"/>, the links of its mooch chain that keep some (<see cref="CatchTimes.Links"/>): it's
-    /// only caught while they bite. Nautilus bites any time, but only mooched from a Fullmoon Sardine: "18:00–06:00 ET".
+    /// only caught while they bite. Nautilus bites any time, but only mooched from a Fullmoon Sardine: "18:00â€“06:00 ET".
     /// </summary>
     public static BiteRuleText Rule(FishInfo fish, IReadOnlyList<FishInfo> links)
     {
@@ -534,7 +589,7 @@ internal sealed class PlanService : IDisposable
         var weather = Of(f => f.Weather.Count > 0);
         var previous = Of(f => f.PreviousWeather.Count > 0);
         var parts = new List<string>(3);
-        if (hours?.Window is { } w) parts.Add($"{EorzeaClock(w.Shift)}–{EorzeaClock(w.Shift + w.On)} ET");
+        if (hours?.Window is { } w) parts.Add($"{EorzeaClock(w.Shift)}â€“{EorzeaClock(w.Shift + w.On)} ET");
         if (weather != null) parts.Add("in " + WeatherNames(weather.Weather));
         if (previous != null) parts.Add("after " + WeatherNames(previous.PreviousWeather));
         var from = new[] { hours, weather, previous }.OfType<FishInfo>().Where(f => f.ItemId != fish.ItemId).DistinctBy(f => f.ItemId).ToList();
@@ -984,6 +1039,7 @@ internal sealed class PlanService : IDisposable
     public void Dispose()
     {
         CancelMeldPlan();
+        if (stockSource != null) return;
         Services.ClientState.ClassJobChanged -= OnClassJobChanged;
         Services.ClientState.LevelChanged -= OnLevelChanged;
         Services.ClientState.Login -= OnLogin;

@@ -23,7 +23,7 @@ internal sealed partial class RunEngine
 
     private void StartVendors()
     {
-        core.Plans.Invalidate();
+        plans.Invalidate();
         var purchases = Purchases();
         if (purchases.Count == 0) { StartHunt(); return; }
         Stage = RunStage.Vendors;

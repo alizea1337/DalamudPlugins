@@ -52,6 +52,11 @@ internal sealed partial class RunEngine
                 return;
             }
         }
+        if (hosted && CraftingLeft() && !SafeHere())
+        {
+            Stop("Could not reach a safe crafting place.", problem: true, now: true);
+            return;
+        }
         Stage = RunStage.Craft;
         craftingBetween = false;
         yielding = false;
@@ -102,6 +107,7 @@ internal sealed partial class RunEngine
                 NoteFailed(failed.Id, toPlaceWhat);
                 placeTried = false;
             }
+            else if (hosted && !SafeHere()) { Stop($"Could not reach {toPlaceWhat}: {why}", true, now: true); return; }
             else Add($"Couldn't get to {toPlaceWhat}: {why} Crafting here instead.", true);
         }
         StartCrafting();

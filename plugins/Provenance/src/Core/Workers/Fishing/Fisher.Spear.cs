@@ -363,7 +363,7 @@ internal sealed unsafe partial class Fisher
         if (current is { } ct && SetCollect(ct.ItemId)) return;
         if (++openTries > 4) { GiveUpNode(live, "Couldn't open the spearfishing node"); return; }
         Status = "Opening the node";
-        Interact.With(live);
+        if (Interact.With(live) && ProtectManualGear) gear.Issued(FishingGear.Spear, DateTime.UtcNow);
         Wait(1.2);
     }
 
@@ -395,7 +395,7 @@ internal sealed unsafe partial class Fisher
                 return true;
             }
         }
-        var soonest = wanted.Select(f => FishWindow.UntilOpen(f, table, now, SpotChoice.Horizon)).OfType<TimeSpan>().DefaultIfEmpty(TimeSpan.Zero).Min();
+        var soonest = wanted.Select(f => FishWindow.UntilOpen(f, table, now, Forecast)).OfType<TimeSpan>().DefaultIfEmpty(TimeSpan.Zero).Min();
         Status = $"Waiting at the node for {Name(wanted[0].ItemId)} to bite{(soonest > TimeSpan.Zero ? $" (in {Span(soonest)})" : "")}";
         Wait(1);
         return true;
@@ -485,7 +485,14 @@ internal sealed unsafe partial class Fisher
             Fail("Couldn't leave the spearfishing node; close it, then start again.");
             return;
         }
-        spear.Leave();
+        LeaveSpear();
+    }
+
+    private void LeaveSpear()
+    {
+        if (ProtectManualGear && (ManualGear || !gear.MayRelease(FishingGear.Spear))) return;
+        var confirming = ProtectManualGear && SpearGame.AbandonAsked;
+        if (spear.Leave() && ProtectManualGear) gear.LeavingSpear(DateTime.UtcNow, confirming);
     }
 
     /// <summary>"Ichimonji", "Ichimonji and Snailfish", "Ichimonji, Snailfish and Garden Eel".</summary>

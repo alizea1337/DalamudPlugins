@@ -92,6 +92,9 @@ internal sealed unsafe partial class Fisher : IDisposable
     /// <summary>The plugin's rod-fishing session runner (it holds the fishing hooks); the fisher listens to its catches for as long as it lives.</summary>
     private readonly Angler angler;
     private readonly SpearGame spear = new();
+    private readonly FishingGearOwnership gear = new();
+    private readonly bool allowBaitSubstitution;
+    private bool allowUpkeep = true;
 
     private List<GatherTarget> targets = new();
     private Func<GatherTarget, int> left = _ => 0;
@@ -130,14 +133,15 @@ internal sealed unsafe partial class Fisher : IDisposable
     /// <param name="gilBudget">Gil the bait buying may still spend under its owner's limit (null: no limit).</param>
     /// <param name="angler">The plugin's rod-fishing session runner; the plugin removes its hooks on unload.</param>
     /// <param name="automaticReduction">Allow the game to reduce the remaining collectables in one batch.</param>
-    public Fisher(CoreContext core, Action<string, bool> log, Func<long?> gilBudget, Angler angler, bool automaticReduction = true)
+    public Fisher(CoreContext core, Action<string, bool> log, Func<long?> gilBudget, Angler angler, bool allowBaitSubstitution = true, bool automaticReduction = true, VendorSpending? spending = null)
     {
         this.core = core;
         this.log = log;
         this.gilBudget = gilBudget;
         this.angler = angler;
+        this.allowBaitSubstitution = allowBaitSubstitution;
         upkeep = new Upkeep(core, log, automaticReduction);
-        shopper = new Shopper(core, log, gilBudget);
+        shopper = new Shopper(core, log, gilBudget, spending);
         baitShop = new BaitShop(core);
         angler.Caught += OnCaught;
         angler.UsedAsBait += OnUsedAsBait;
@@ -145,6 +149,14 @@ internal sealed unsafe partial class Fisher : IDisposable
     }
 
     public string Status { get; private set; } = "";
+    public TimeSpan Forecast { get; init; } = SpotChoice.Horizon;
+    public bool SingleCatch { get; init; }
+    public bool ProtectManualGear { get; init; }
+    /// <summary>This worker has finished its own actions, including putting away its fishing gear after Stop.</summary>
+    public bool Idle => step == Step.Idle;
+    public bool HandlingCatch => step is Step.Fish or Step.Spear or Step.Settle or Step.Ending;
+    public bool GearOut => SomethingOut;
+    public int Caught(uint itemId) => caught.GetValueOrDefault(itemId);
     /// <summary>Why the fisher gave up (no gearset, no bait anywhere, nothing reachable); the run stops on it.</summary>
     public string? Failure { get; private set; }
     /// <summary>Has fish to work on and isn't paused (nor stopped and only reeling in).</summary>
@@ -222,6 +234,7 @@ internal sealed unsafe partial class Fisher : IDisposable
     private GameCatalog Catalog => core.Plans.Catalog!;
     private GatherData Data => Catalog.Gather;
     private FishingSettings Settings => core.Config.Fishing;
+    private bool CanSubstituteBait => allowBaitSubstitution && Settings.VersatileLureFallback;
     private static bool RodOut => Services.Condition[ConditionFlag.Fishing];
 
     /// <summary>
@@ -232,7 +245,26 @@ internal sealed unsafe partial class Fisher : IDisposable
         => RodOut || Services.Condition[ConditionFlag.Gathering] && GameState.CurrentJob == FishAccess.Fisher && !SpearGame.WindowOpen;
 
     /// <summary>Something to reel in or close first: the rod (or the stance), a session, a spearfishing window or its abandon question.</summary>
-    private bool SomethingOut => StanceUp || angler.Active || spear.Active || SpearGame.WindowOpen || SpearGame.AbandonAsked;
+    private bool SomethingOut => angler.Active || spear.Active || GearInUse;
+
+    private bool OurAngler => angler.Active && (!ProtectManualGear || angler.BelongsTo(gear));
+    private bool OurGearPending => ProtectManualGear ? gear.Owned != FishingGear.None || OurAngler : SomethingOut;
+    public bool MayQuitRod => !ProtectManualGear || !ManualGear && gear.MayRelease(FishingGear.Rod);
+
+    /// <summary>Fresh ownership check before a tick, cancellation, or a last-resort Quit.</summary>
+    public bool ManualGear
+    {
+        get
+        {
+            if (!ProtectManualGear) return false;
+            gear.Observe(DateTime.UtcNow, RodOut, SpearGame.WindowOpen || SpearGame.AbandonAsked,
+                Services.Condition[ConditionFlag.Gathering] && GameState.CurrentJob == FishAccess.Fisher);
+            return gear.Foreign || angler.Active && !OurAngler;
+        }
+    }
+
+    /// <summary>Also sees a rod taken out or a spearfishing window opened manually.</summary>
+    public static bool GearInUse => StanceUp || SpearGame.WindowOpen || SpearGame.AbandonAsked;
 
     /// <summary>
     /// Starts with the run's fish targets (other targets are ignored).
@@ -244,9 +276,12 @@ internal sealed unsafe partial class Fisher : IDisposable
     /// <param name="collect">Fish to catch as collectables (for aetherial reduction): Collector's Glove goes on for them.</param>
     /// <param name="restockable">Bait the run can buy more of at a scrip exchange (paying or earning the scrips).</param>
     public void Begin(IEnumerable<GatherTarget> targets, Func<GatherTarget, int> left, Func<IReadOnlySet<uint>> neededCollectables, Action<uint, int> consumed,
-        Func<IReadOnlySet<uint>>? reduceNow = null, Func<uint, bool>? collect = null, Func<uint, bool>? restockable = null)
+        Func<IReadOnlySet<uint>>? reduceNow = null, Func<uint, bool>? collect = null, Func<uint, bool>? restockable = null,
+        bool allowUpkeep = true)
     {
+        if (ManualGear) { Fail("Finish your current fishing session before resuming."); return; }
         this.restockable = restockable ?? (_ => false);
+        this.allowUpkeep = allowUpkeep;
         this.targets = targets.Where(t => t.Supply == Supply.Fish).ToList();
         this.left = left;
         this.neededCollectables = neededCollectables;
@@ -257,7 +292,7 @@ internal sealed unsafe partial class Fisher : IDisposable
         travel.Cancel();
         shopper.Cancel();
         if (spear.Active) spear.Stop();
-        if (angler.Active) angler.Stop();
+        if (OurAngler) angler.Stop(ProtectManualGear && gear.Owned != FishingGear.Rod);
         ResetRun();
         if (this.targets.Count == 0) { step = Step.Idle; return; }
         // Anything still out from before (the rod, a spearfishing window) is put away first.
@@ -324,8 +359,15 @@ internal sealed unsafe partial class Fisher : IDisposable
         if (me == null || me.IsDead) return;
         if (c[ConditionFlag.OccupiedInCutSceneEvent] || c[ConditionFlag.WatchingCutscene] || c[ConditionFlag.WatchingCutscene78]) return;
 
+        if (ManualGear)
+        {
+            if (step == Step.Ending) EndWindDown();
+            else Fail("Finish your current fishing session before resuming.");
+            return;
+        }
+
         // The angler and the spearfishing game need every frame while they work (and from the frame they start).
-        if (angler.Active || step == Step.Fish) angler.Tick();
+        if (OurAngler) angler.Tick();
         if (spear.Active || step == Step.Spear) spear.Tick();
 
         switch (step)
@@ -377,11 +419,12 @@ internal sealed unsafe partial class Fisher : IDisposable
     public void Pause()
     {
         if (step is Step.Idle or Step.Paused or Step.Ending) return;
+        if (ManualGear) { Fail("Finish your current fishing session before resuming."); return; }
         pausing = true;
         travel.Cancel();
         Vnav.Stop();
         if (step == Step.Shop) shopper.Cancel();
-        if (angler.Active) angler.Stop();
+        if (OurAngler) angler.Stop(ProtectManualGear && gear.Owned != FishingGear.Rod);
         switch (step)
         {
             case Step.Upkeep:
@@ -420,7 +463,8 @@ internal sealed unsafe partial class Fisher : IDisposable
     public void RequestPause()
     {
         if (step is Step.Idle or Step.Paused or Step.Ending) return;
-        if (angler.Active)
+        if (ManualGear) { Fail("Finish your current fishing session before resuming."); return; }
+        if (OurAngler)
         {
             pausing = true;
             angler.RequestStop();
@@ -482,6 +526,7 @@ internal sealed unsafe partial class Fisher : IDisposable
     public void Stop(bool now = false)
     {
         var wasWorking = step != Step.Idle;
+        var manual = !now && ManualGear;
         // Only what the fisher itself has out is put away (not a rod the player took out while the run was paused).
         var reelIn = !now && step is not (Step.Idle or Step.Paused);
         pausing = false;
@@ -490,18 +535,20 @@ internal sealed unsafe partial class Fisher : IDisposable
         shopper.Cancel();
         if (wasWorking) Vnav.Stop();
         if (spear.Active) spear.Stop();
-        if (angler.Active) angler.Stop();
+        if (wasWorking && OurAngler) angler.Stop(now || ProtectManualGear && (manual || gear.Owned != FishingGear.Rod));
         // Quit right away when the game allows it; the ticks that follow finish the rest.
-        if (reelIn && StanceUp) QuitRod();
+        if (reelIn && !manual && MayQuitRod && StanceUp) QuitRod();
         Waiting = false;
         current = null;
+        if (ProtectManualGear) { targets.Clear(); RestockBait = 0; }
         Status = "";
-        if (reelIn && SomethingOut)
+        if (reelIn && !manual && OurGearPending)
         {
             Go(Step.Ending);
             Status = "Reeling in";
             return;
         }
+        gear.Clear();
         step = Step.Idle;
     }
 
@@ -554,6 +601,14 @@ internal sealed unsafe partial class Fisher : IDisposable
     /// <summary>Out of this bait, which only a scrip exchange sells: the run buys more, then fishing goes on. 0 otherwise.</summary>
     public uint RestockBait { get; private set; }
 
+    /// <summary>A caller finished buying the missing tackle while the rod was put away.</summary>
+    public void BaitRestocked()
+    {
+        if (step != Step.Restock) return;
+        RestockBait = 0;
+        Go(Step.Choose);
+    }
+
     /// <summary>What a session with the fish's own bait started with: the fish, the bait, the bait in the bags, its catches so far.</summary>
     private (uint Fish, uint Bait, int InBags, int Caught)? sessionStart;
 
@@ -578,14 +633,14 @@ internal sealed unsafe partial class Fisher : IDisposable
     private void SettleTick()
     {
         var since = DateTime.UtcNow - stepSince;
-        if (angler.Active)
+        if (OurAngler)
         {
             settleSawWork = true;
             Status = "Reeling in";
             if (since > TimeSpan.FromSeconds(45)) { Fail("The fishing didn't end; reel in and start again."); return; }
             return;
         }
-        if (SpearGame.WindowOpen || SpearGame.AbandonAsked)
+        if ((!ProtectManualGear || gear.MayRelease(FishingGear.Spear)) && (SpearGame.WindowOpen || SpearGame.AbandonAsked))
         {
             settleSawWork = true;
             // A window nobody works on (opened by hand, or as a pause came). Spearfishing for a fish still wanted:
@@ -599,7 +654,7 @@ internal sealed unsafe partial class Fisher : IDisposable
             LeaveNode();
             return;
         }
-        if (StanceUp)
+        if (MayQuitRod && StanceUp)
         {
             settleSawWork = true;
             Status = "Putting the rod away";
@@ -607,6 +662,11 @@ internal sealed unsafe partial class Fisher : IDisposable
             // The angler leaves the rod in when its session ends; when it doesn't, Quit here.
             if (since > TimeSpan.FromSeconds(2)) QuitRod();
             Wait(1.5);
+            return;
+        }
+        if (ProtectManualGear && gear.Owned != FishingGear.None)
+        {
+            if (since > EndingLimit) Fail("The fishing gear did not settle. Check it before resuming.");
             return;
         }
         if (afterSettle == Step.Paused || pausing)
@@ -627,21 +687,31 @@ internal sealed unsafe partial class Fisher : IDisposable
     private void EndingTick()
     {
         var since = DateTime.UtcNow - stepSince;
-        if (since > EndingLimit) { step = Step.Idle; return; }
+        if (since > EndingLimit) { EndWindDown(); return; }
         // The angler lets the bite go, reels in and stows the rod itself (ticked above while it's Active).
-        if (angler.Active) return;
-        if (SpearGame.WindowOpen || SpearGame.AbandonAsked)
+        if (OurAngler) return;
+        if ((!ProtectManualGear || gear.MayRelease(FishingGear.Spear)) && (SpearGame.WindowOpen || SpearGame.AbandonAsked))
         {
-            spear.Leave();
+            LeaveSpear();
             return;
         }
-        if (StanceUp)
+        if (MayQuitRod && StanceUp)
         {
             // The angler leaves the rod in when its session ends; when it doesn't, Quit here.
             if (since > TimeSpan.FromSeconds(2)) QuitRod();
             Wait(1.5);
             return;
         }
+        if (ProtectManualGear && gear.Owned != FishingGear.None) return;
+        step = Step.Idle;
+    }
+
+    /// <summary>No more cleanup ticks are available. Drop only this worker's ending session.</summary>
+    public void EndWindDown()
+    {
+        if (step != Step.Ending) return;
+        if (OurAngler) angler.Stop(now: true);
+        gear.Clear();
         step = Step.Idle;
     }
 
@@ -720,13 +790,16 @@ internal sealed unsafe partial class Fisher : IDisposable
         return core.Plans.Plan.Lines.Any(l => l.ItemId == itemId) || core.Plans.ScripPlan.Lines.Any(l => l.ItemId == itemId);
     }
 
-    private void OnCaught(FishCatch c) => Landed(c.ItemId, c.Amount);
+    private void OnCaught(FishCatch c)
+    {
+        if (!ProtectManualGear || angler.BelongsTo(gear) && gear.Owned == FishingGear.Rod) Landed(c.ItemId, c.Amount);
+    }
 
     private void OnSpearCaught(uint itemId, int amount) => Landed(itemId, amount);
 
     private void Landed(uint itemId, int amount)
     {
-        if (itemId == 0 || amount <= 0) return;
+        if (step is Step.Idle or Step.Paused or Step.Ending || itemId == 0 || amount <= 0) return;
         caught[itemId] = caught.GetValueOrDefault(itemId) + amount;
         // A catch shows the fish still bite here, and that the bait works.
         amissLeaves = 0;
@@ -742,7 +815,7 @@ internal sealed unsafe partial class Fisher : IDisposable
     /// </summary>
     private void OnUsedAsBait(uint itemId)
     {
-        if (!byCatch.TryGetValue(itemId, out var n)) return;
+        if (step is Step.Idle or Step.Paused or Step.Ending || !byCatch.TryGetValue(itemId, out var n)) return;
         if (n <= 1) byCatch.Remove(itemId);
         else byCatch[itemId] = n - 1;
     }
@@ -841,18 +914,8 @@ internal sealed unsafe partial class Fisher : IDisposable
     private void Fail(string message)
     {
         Failure ??= message;
+        Stop();
         Status = Failure;
-        travel.Cancel();
-        shopper.Cancel();
-        Vnav.Stop();
-        if (angler.Active) angler.Stop();
-        if (spear.Active) spear.Stop();
-        if (StanceUp) QuitRod();
-        Waiting = false;
-        pausing = false;
-        leaveSince = null;
-        if (SomethingOut) Go(Step.Ending);
-        else step = Step.Idle;
     }
 
     private void Go(Step next, double wait = 0)

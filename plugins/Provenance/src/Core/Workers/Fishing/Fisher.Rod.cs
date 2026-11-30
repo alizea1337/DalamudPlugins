@@ -80,43 +80,35 @@ internal sealed unsafe partial class Fisher
     /// bought). The fish caught first for Fisher's Intuition need their bait too. <paramref name="catches"/>
     /// sizes the purchase.
     /// </summary>
-    private BaitPlan PlanBait(FishInfo f, int catches)
+    private BaitPlan PlanBait(FishInfo f, int catches, Func<uint, bool>? canRestock = null)
     {
+        canRestock ??= restockable;
         var s = Settings;
-        var lure = FishAccess.VersatileLure;
         var buy = new List<Purchase>();
-        bool InBags(uint id) => GameState.BagCount(id) > 0;
+        uint restock = 0;
+        bool Available(uint id) => GameState.BagCount(id) > 0 || restock == id || buy.Any(b => b.ItemId == id);
         VendorOffer? Shop(uint id) => s.BuyBait && !unbuyable.ContainsKey(id) ? baitShop.Offer(id) : null;
 
-        uint use;
-        if (InBags(f.Bait)) use = f.Bait;
-        else if (Shop(f.Bait) is { } own)
-        {
-            use = f.Bait;
-            buy.Add(new Purchase(f.Bait, SpotChoice.BaitToBuy(f, catches, s.SpareBait), own));
-        }
-        // Sold only at a scrip exchange, and the scrips are there or can be earned: the run buys more, not Versatile Lure.
-        else if (s.BuyBait && restockable(f.Bait)) return new BaitPlan(0, new List<Purchase>(), null, f.Bait);
-        else if (s.VersatileLureFallback && InBags(lure)) use = lure;
-        else if (s.VersatileLureFallback && Shop(lure) is { } lureOffer)
-        {
-            use = lure;
-            buy.Add(new Purchase(lure, SpotChoice.BaitToBuy(f, catches, s.SpareBait), lureOffer));
-        }
-        else return new BaitPlan(0, new List<Purchase>(), NoBait(f.Bait));
+        var target = Need(f, catches);
+        if (target.Supply == BaitSupply.Missing) return new BaitPlan(0, [], NoBait(f.Bait));
 
         foreach (var (id, count) in f.Predators)
         {
-            if (Data.Fish(id) is not { Spear: false } p || p.Bait == 0 || p.Bait == use || InBags(p.Bait) || buy.Any(b => b.ItemId == p.Bait)) continue;
-            var amount = SpotChoice.BaitToBuy(p, Math.Max(1, count) * Math.Max(1, catches), s.SpareBait);
-            if (Shop(p.Bait) is { } offer) { buy.Add(new Purchase(p.Bait, amount, offer)); continue; }
-            if (s.BuyBait && restockable(p.Bait)) return new BaitPlan(0, new List<Purchase>(), null, p.Bait);
-            // Versatile Lure stands in for it as well.
-            if (s.VersatileLureFallback && (use == lure || InBags(lure) || buy.Any(b => b.ItemId == lure))) continue;
-            if (s.VersatileLureFallback && Shop(lure) is { } stand) { buy.Add(new Purchase(lure, amount, stand)); continue; }
-            return new BaitPlan(0, new List<Purchase>(), $"{NoBait(p.Bait)} (for {Name(id)}, caught first for Fisher's Intuition)");
+            if (Data.Fish(id) is not { Spear: false, Bait: not 0 } p) continue;
+            if (Need(p, Math.Max(1, count) * Math.Max(1, catches)).Supply == BaitSupply.Missing)
+                return new BaitPlan(0, [], $"{NoBait(p.Bait)} (for {Name(id)}, caught first for Fisher's Intuition)");
         }
-        return new BaitPlan(use, buy, null);
+        return new BaitPlan(target.Item, buy, null, restock);
+
+        (uint Item, BaitSupply Supply) Need(FishInfo fish, int number)
+        {
+            var choice = BaitChoice.Find(fish.Bait, CanSubstituteBait ? FishAccess.VersatileLure : 0,
+                Available, b => Shop(b) != null, b => s.BuyBait && canRestock(b));
+            if (choice.Supply == BaitSupply.Vendor && Shop(choice.Item) is { } offer)
+                buy.Add(new Purchase(choice.Item, SpotChoice.BaitToBuy(fish, number, s.SpareBait), offer));
+            if (choice.Supply == BaitSupply.Exchange && restock == 0) restock = choice.Item;
+            return choice;
+        }
     }
 
     private string NoBait(uint baitId)
@@ -125,7 +117,7 @@ internal sealed unsafe partial class Fisher
         var why = unbuyable.TryGetValue(baitId, out var failed) ? $"no {name} in your bags, and buying it failed ({failed.TrimEnd('.')})"
             : !Settings.BuyBait ? $"no {name} in your bags, and buying bait is off in Settings"
             : $"no {name} in your bags, and no vendor you can reach sells it for gil{(core.Config.Buying.VendorMaxPrice > 0 ? " under your price cap" : "")}";
-        return Settings.VersatileLureFallback && baitId != FishAccess.VersatileLure ? why + "; no Versatile Lure either" : why;
+        return CanSubstituteBait && baitId != FishAccess.VersatileLure ? why + "; no Versatile Lure either" : why;
     }
 
     private void BaitStep()
@@ -172,6 +164,7 @@ internal sealed unsafe partial class Fisher
 
     private void ShopTick()
     {
+        if (!Settings.BuyBait) { shopper.Cancel(); Go(Step.Choose); return; }
         shopper.Tick();
         Status = shopper.Status;
         if (shopper.Failure is { } why)
@@ -429,7 +422,8 @@ internal sealed unsafe partial class Fisher
             // The fish living here let the angler tell a missing predator apart and hook a tug only the target has.
             SpotFish = Data.FishAt(s.Id),
             // A predator whose own bait isn't in the bags may be fished with Versatile Lure only when the setting allows it.
-            FallbackBait = Settings.VersatileLureFallback ? FishAccess.VersatileLure : 0,
+            FallbackBait = CanSubstituteBait ? FishAccess.VersatileLure : 0,
+            Ownership = ProtectManualGear ? gear : null,
         });
         sessionCounted = false;
         // Fishing with its own bait: learn how much of it a catch really takes (see LearnBait).

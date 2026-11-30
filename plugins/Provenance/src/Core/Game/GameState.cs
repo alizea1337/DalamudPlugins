@@ -5,6 +5,7 @@ using Dalamud.Game.ClientState.Conditions;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.UI.Misc;
 using Provenance.Core.Logic.Character;
+using Provenance.Core.Logic.Run;
 using GamePlayerState = FFXIVClientStructs.FFXIV.Client.Game.UI.PlayerState;
 
 namespace Provenance.Core.Game;
@@ -14,6 +15,8 @@ internal static unsafe class GameState
 {
     private const uint WellFed = 48;
     private const uint Medicated = 49;
+
+    public static AreaLoads AreaLoads { get; } = new();
 
     public static uint CurrentJob => Services.Objects.LocalPlayer?.ClassJob.RowId ?? 0;
 

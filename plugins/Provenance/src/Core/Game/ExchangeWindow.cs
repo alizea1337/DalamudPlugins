@@ -1,0 +1,170 @@
+using Dalamud.Memory;
+using FFXIVClientStructs.FFXIV.Client.UI;
+using FFXIVClientStructs.FFXIV.Client.UI.Agent;
+using FFXIVClientStructs.FFXIV.Component.GUI;
+using Provenance.Core.Data;
+using Provenance.Core.Logic.Run;
+
+namespace Provenance.Core.Game;
+
+/// <summary>Reads the current exchange row and the confirmation it owns. Native pointers live for this call only.</summary>
+internal static unsafe class ExchangeWindow
+{
+    public static string Name(ExchangeShop shop) => shop switch
+    {
+        ExchangeShop.Inclusion => "InclusionShop",
+        ExchangeShop.Currency => "ShopExchangeCurrency",
+        _ => "ShopExchangeItem",
+    };
+
+    public static ExchangeRow? Find(ExchangeShop kind, AtkUnitBase* shop, ExchangeOffer offer, GameCatalog catalog)
+    {
+        if (shop == null || shop->Id == 0 || shop->AtkValues == null || offer.ItemId == 0 || offer.CurrencyItemId == 0 || offer.Cost <= 0 || offer.Units == 0) return null;
+        if (kind == ExchangeShop.Inclusion)
+        {
+            var inclusion = AgentInclusionShop.Instance();
+            if (inclusion == null || !inclusion->IsAgentActive() || inclusion->Data == null || inclusion->Data->InclusionShopId != offer.InclusionShopId) return null;
+            return Inclusion(shop, offer);
+        }
+        var agent = AgentShop.Instance();
+        if (agent == null || !agent->IsAgentActive() || agent->ItemReceive == null || agent->ItemReceiveCount is < 1 or > 200) return null;
+        return kind == ExchangeShop.Currency ? Currency(shop, agent, offer, catalog) : Items(shop, agent, offer);
+    }
+
+    private static ExchangeRow? Inclusion(AtkUnitBase* shop, ExchangeOffer offer)
+    {
+        var values = ((AddonInclusionShop*)shop)->TypedAtkValues;
+        if (shop->AtkValuesCount <= 298 || Number(values->ItemCount) is not uint count || count > 60 || shop->AtkValuesCount < 299 + count * 18) return null;
+        ExchangeRow? match = null;
+        for (var i = 0; i < count; i++)
+        {
+            ref var item = ref values->Items[i];
+            if (Number(item.ItemId) != offer.ItemId || Number(item.GiveCount) != 1 || Number(item.GiveItemId[0]) != offer.CurrencyItemId
+                || Number(item.GiveAmount[0]) != offer.Cost || Number(item.Stacksize) != offer.Units
+                || Number(item.Index) is not (<= 59 and var index)) continue;
+            if (match != null) return null;
+            match = new(ExchangeShop.Inclusion, shop->Id, (int)index, offer.ItemId, offer.Units, offer.CurrencyItemId, (uint)offer.Cost);
+        }
+        return match;
+    }
+
+    private static ExchangeRow? Items(AtkUnitBase* shop, AgentShop* agent, ExchangeOffer offer)
+    {
+        var rows = agent->ItemReceiveCount;
+        if (agent->ItemCost == null || agent->ItemCostCount != rows * 3) return null;
+        ExchangeRow? match = null;
+        for (var i = 0; i < rows; i++)
+        {
+            ref var item = ref agent->ItemReceiveSpan[i];
+            if (item.ItemId != offer.ItemId || item.ItemCount != offer.Units) continue;
+            var costs = agent->ItemCostSpan.Slice(i * 3, 3);
+            var used = 0;
+            var matches = false;
+            foreach (ref var cost in costs)
+            {
+                if (cost.ItemId == 0 && cost.ItemCount == 0) continue;
+                used++;
+                matches = cost.ItemId == offer.CurrencyItemId && cost.ItemCount == offer.Cost;
+            }
+            if (used != 1 || !matches) continue;
+            if (match != null) return null;
+            match = new(ExchangeShop.Item, shop->Id, i, item.ItemId, item.ItemCount, offer.CurrencyItemId, (uint)offer.Cost);
+        }
+        return match;
+    }
+
+    // The currency list exposes a visible item's id, price and underlying shop index in separate arrays.
+    // Its currency icon alone only identifies a currency if a single named game item uses that icon.
+    private static ExchangeRow? Currency(AtkUnitBase* shop, AgentShop* agent, ExchangeOffer offer, GameCatalog catalog)
+    {
+        if (At(shop, 3) != agent->ItemReceiveCount || At(shop, 4) is not (> 0 and <= 122 and var count)
+            || shop->AtkValuesCount < 1310 + count || catalog.SoleItemWithIcon(At(shop, 87) ?? 0) != offer.CurrencyItemId) return null;
+        ExchangeRow? match = null;
+        for (var i = 0; i < count; i++)
+        {
+            if (At(shop, 1066 + i) != offer.ItemId || At(shop, 456 + i) != offer.Cost
+                || At(shop, 1310 + i) is not uint index || index >= agent->ItemReceiveCount) continue;
+            ref var item = ref agent->ItemReceiveSpan[(int)index];
+            if (item.ItemId != offer.ItemId || item.ItemCount != offer.Units) continue;
+            if (match != null) return null;
+            match = new(ExchangeShop.Currency, shop->Id, (int)index, item.ItemId, item.ItemCount, offer.CurrencyItemId, (uint)offer.Cost);
+        }
+        return match;
+    }
+
+    public static bool Matches(ExchangePurchase ticket, AtkUnitBase* dialog, bool currencyDialog, ExchangeOffer offer, GameCatalog catalog)
+    {
+        var row = ticket.Row;
+        if (dialog == null || dialog->Id == 0 || dialog->AtkValues == null || (row.Shop == ExchangeShop.Item && currencyDialog)
+            || (row.Shop == ExchangeShop.Currency && !currencyDialog)) return false;
+        var parent = Interact.Ready(Name(row.Shop));
+        if (parent == null || parent->Id != row.Parent) return false;
+        var linked = dialog->ParentId == row.Parent || dialog->BlockedParentId == row.Parent;
+        if (row.Shop == ExchangeShop.Inclusion)
+        {
+            var agent = AgentInclusionShop.Instance();
+            if (!linked || agent == null || agent->Data == null || agent->Data->SelectedItemIndex != row.Index) return false;
+        }
+        else
+        {
+            var agent = AgentShop.Instance();
+            if (agent == null || agent->SelectedItemIndex != row.Index || agent->DialogAddonId != 0 && agent->DialogAddonId != dialog->Id) return false;
+            if (!linked && (agent->AddonId != row.Parent || agent->DialogAddonId != dialog->Id)) return false;
+        }
+        var live = Find(row.Shop, parent, offer, catalog);
+        if (currencyDialog)
+        {
+            // The installed currency dialog shows the balance and its currency icon at the top, then the quantity in node 13.
+            var node = dialog->GetNodeById(13);
+            var input = node != null && node->IsVisible() ? node->GetAsAtkComponentNumericInput() : null;
+            return input != null && CurrencyTerms(dialog, ticket, GameState.CurrencyCount(row.Currency), catalog.ItemIcon(row.Item),
+                catalog.SoleItemWithIcon(Icon(dialog->GetImageNodeById(3)))) && HasItemName(dialog, catalog.ItemName(row.Item))
+                && ticket.Matches(live, input->Value, dialog->Id);
+        }
+        return ItemTerms(dialog, ticket) && ticket.Matches(live, ticket.Quantity, dialog->Id);
+    }
+
+    private static bool CurrencyTerms(AtkUnitBase* dialog, ExchangePurchase ticket, int balance, uint itemIcon, uint currency)
+        => currency == ticket.Row.Currency && itemIcon != 0 && At(dialog, 1) == balance
+            && At(dialog, 2) == ticket.Row.Price && At(dialog, 3) == itemIcon;
+
+    private static uint Icon(AtkImageNode* node)
+    {
+        if (node == null || !node->IsVisible() || node->PartsList == null || node->PartsList->Parts == null
+            || node->PartId >= node->PartsList->PartCount) return 0;
+        var asset = node->PartsList->Parts[node->PartId].UldAsset;
+        if (asset == null || asset->AtkTexture.TextureType != TextureType.Resource || asset->AtkTexture.Resource == null) return 0;
+        return asset->AtkTexture.Resource->IconId;
+    }
+
+    private static bool Empty(AtkValue value) => value.Type is AtkValueType.Undefined or AtkValueType.Null || Number(value) == 0;
+
+    private static bool ItemTerms(AtkUnitBase* dialog, ExchangePurchase ticket)
+    {
+        var row = ticket.Row;
+        // The fixed item-exchange dialog lists two reward slots and three cost slots. Require exactly one of each.
+        // A single reward can omit its quantity label. All other reward quantities and the total cost must be explicit.
+        if (dialog->AtkValuesCount != 35 || At(dialog, 8) != row.Item || At(dialog, 9) != 0 || At(dialog, 19) != 0
+            || At(dialog, 18) is not uint units || (units == 0 ? 1 : units) != ticket.Outputs
+            || At(dialog, 23) != row.Currency || At(dialog, 24) != 0 || At(dialog, 25) != 0 || At(dialog, 29) != ticket.Cost
+            || !Empty(dialog->AtkValues[30]) || !Empty(dialog->AtkValues[31])) return false;
+        return true;
+    }
+
+    private static bool HasItemName(AtkUnitBase* dialog, string name)
+    {
+        if (name.Length == 0 || dialog->AtkValuesCount is 0 or > 128) return false;
+        foreach (ref var value in dialog->AtkValuesSpan)
+            if (value.Type is AtkValueType.String or AtkValueType.ConstString or AtkValueType.ManagedString && value.String.Value != null
+                && MemoryHelper.ReadSeStringNullTerminated((nint)value.String.Value).TextValue == name) return true;
+        return false;
+    }
+
+    private static uint? At(AtkUnitBase* addon, int index) => index < addon->AtkValuesCount ? Number(addon->AtkValues[index]) : null;
+    private static uint? Number(AtkValue value) => value.Type switch
+    {
+        AtkValueType.UInt => value.UInt,
+        AtkValueType.Int when value.Int >= 0 => (uint)value.Int,
+        _ => null,
+    };
+}

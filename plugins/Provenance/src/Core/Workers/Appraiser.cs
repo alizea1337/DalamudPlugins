@@ -2,10 +2,15 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Dalamud.Game.ClientState.Objects.Enums;
-using Dalamud.Memory;
 using ECommons.Automation;
+using ECommons.Automation.UIInput;
+using ECommons.UIHelpers.AddonMasterImplementations;
+using FFXIVClientStructs.FFXIV.Client.Game;
+using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using Provenance.Core.Game;
+using Provenance.Core.Logic.Run;
+using Provenance.Core.Logic.Scrips;
 
 namespace Provenance.Core.Workers;
 
@@ -29,10 +34,14 @@ internal sealed unsafe class Appraiser
     private Step step = Step.Idle;
     private DateTime waitUntil;
     private DateTime deadline;
+    private DateTime selectionBy;
     private int talkTries;
     private int menuTry;
     private int turnedIn;
     private int tries;
+    private uint selectingItem;
+    private ExchangeReceipt? receipt;
+    private bool closingSent;
     /// <summary>0: pick the tab, 1: pick the row, 2: submit.</summary>
     private int phase;
 
@@ -44,6 +53,7 @@ internal sealed unsafe class Appraiser
 
     public string Status { get; private set; } = "";
     public string? Failure { get; private set; }
+    public bool NeedsReview { get; private set; }
     public bool Finished => step is Step.Done or Step.Failed;
     public bool Capped { get; private set; }
     /// <summary>Collectables handed over this time.</summary>
@@ -56,9 +66,11 @@ internal sealed unsafe class Appraiser
     {
         items.Clear();
         Failure = null;
+        NeedsReview = false;
         Problem = null;
         Capped = false;
         turnedIn = 0;
+        receipt = null;
         var catalog = core.Plans.Catalog!;
         var low = new List<string>();
         foreach (var item in collectables.Distinct())
@@ -86,6 +98,7 @@ internal sealed unsafe class Appraiser
         talkTries = 0;
         menuTry = 0;
         phase = 0;
+        selectingItem = 0;
         tries = 0;
         step = Step.Travel;
     }
@@ -93,27 +106,42 @@ internal sealed unsafe class Appraiser
     public void Cancel()
     {
         travel.Cancel();
-        Interact.Close(Window);
+        if (step is Step.Talk or Step.Menu or Step.Window or Step.Closing) Interact.Close(Window);
         if (!Finished) step = Step.Idle;
     }
 
     public void Tick()
     {
         if (Finished || step == Step.Idle || DateTime.UtcNow < waitUntil) return;
+        if (step != Step.Travel)
+        {
+            if (DateTime.UtcNow >= deadline)
+            { Fail("The appraiser did not finish the exchange.", leaveWindow: step == Step.Window && receipt == null); return; }
+            if (Scene.Busy) return;
+        }
         switch (step)
         {
             case Step.Travel:
                 travel.Tick();
                 Status = travel.Status;
                 if (travel.Current == Travel.State.Failed) { Fail(travel.Failure!); return; }
-                if (travel.Current == Travel.State.Arrived) { step = Step.Talk; deadline = DateTime.UtcNow.AddSeconds(15); }
+                if (travel.Current == Travel.State.Arrived) { step = Step.Talk; deadline = DateTime.UtcNow.AddSeconds(60); }
                 return;
             case Step.Talk: Talk(); return;
             case Step.Menu: Menu(); return;
             case Step.Window: Trade(); return;
             case Step.Closing:
-                if (Interact.Ready(Window) is var open && open != null) Callback.Fire(open, true, -1);
-                Interact.Close(Window);
+                if (Interact.IsOpen(Window))
+                {
+                    if (!closingSent && Interact.Ready(Window) is var open && open != null && !Scene.Busy)
+                    {
+                        closingSent = true;
+                        Callback.Fire(open, true, -1);
+                    }
+                    else Interact.Close(Window);
+                    Wait(0.5);
+                    return;
+                }
                 step = Step.Done;
                 Status = turnedIn > 0 ? $"Turned in {turnedIn} collectables" : "Nothing to turn in";
                 return;
@@ -122,10 +150,9 @@ internal sealed unsafe class Appraiser
 
     private void Talk()
     {
-        if (Interact.Ready(Window) != null) { step = Step.Window; deadline = DateTime.UtcNow.AddSeconds(60); return; }
+        if (Interact.Ready(Window) != null) { step = Step.Window; return; }
         if (Interact.Menu() != null) { step = Step.Menu; return; }
         if (Interact.SkipTalk()) { Wait(0.3); return; }
-        if (DateTime.UtcNow > deadline) { Fail($"The {npc.Name} didn't answer."); return; }
         var target = Interact.Nearest(ObjectKind.EventNpc, id => id == npc.NpcId);
         if (target == null) { Fail($"Couldn't find the {npc.Name} here."); return; }
         Status = "Talking to the " + npc.Name;
@@ -136,7 +163,7 @@ internal sealed unsafe class Appraiser
 
     private void Menu()
     {
-        if (Interact.Ready(Window) != null) { step = Step.Window; deadline = DateTime.UtcNow.AddSeconds(60); return; }
+        if (Interact.Ready(Window) != null) { step = Step.Window; return; }
         var menu = Interact.Menu();
         if (menu == null) { step = Step.Talk; Wait(0.3); return; }
         if (menuTry == 0 && Interact.Choose(new[] { "collectable", "Sammlerstück", "collector", "収集品" })) { menuTry = 1; Wait(0.6); return; }
@@ -157,34 +184,56 @@ internal sealed unsafe class Appraiser
         var catalog = core.Plans.Catalog!;
         // The game's question when the scrips are capped (Addon 5452, or 5451 for a weekly limit): no, and turning in
         // stops. Any other Yes/No is left for the player, and turning in stops with the reason.
-        switch (Questions.Answer(CapQuestion.Value, yes: false))
+        var question = Interact.Ready("SelectYesno");
+        if (question != null)
         {
-            case QuestionAnswer.Answered:
-                Capped = true;
-                log("Your scrips are at their cap; stopped turning in.", true);
-                step = Step.Closing;
-                Wait(0.5);
-                return;
-            case QuestionAnswer.NotOurs: Fail($"Stopped turning in: {Questions.NotOursReason}."); return;
-            case QuestionAnswer.Unclickable: Fail($"Stopped turning in: {Questions.UnclickableReason}."); return;
+            if (receipt == null) { Fail($"Stopped turning in: {Questions.NotOursReason}.", leaveWindow: true); return; }
+            if (Scene.Busy || !Interact.ButtonReady(((AddonSelectYesno*)question)->NoButton)) return;
+            switch (Questions.Answer(CapQuestion.Value, yes: false))
+            {
+                case QuestionAnswer.Answered:
+                    Capped = true;
+                    log("Your scrips are at their cap; stopped turning in.", true);
+                    Close();
+                    Wait(0.5);
+                    return;
+                case QuestionAnswer.NotOurs: Fail($"Stopped turning in: {Questions.NotOursReason}.", leaveWindow: true); return;
+                case QuestionAnswer.Unclickable: Fail($"Stopped turning in: {Questions.UnclickableReason}.", leaveWindow: true); return;
+            }
+        }
+        // The submitted item stays first until the bags confirm it was taken. Do not send a second trade while waiting.
+        if (receipt != null)
+        {
+            var left = Eligible(items[0]);
+            switch (receipt.Read(left, DateTime.UtcNow))
+            {
+                case ExchangeState.Waiting: Wait(0.3); return;
+                case ExchangeState.TimedOut: Fail("The appraiser did not take the collectable."); return;
+            }
+            receipt = null;
+            turnedIn++;
+            tries = 0;
+            phase = left > 0 ? 1 : 0;
+            deadline = DateTime.UtcNow.AddSeconds(60);
         }
         var window = Interact.Ready(Window);
         if (window == null)
         {
-            if (DateTime.UtcNow > deadline) { Fail("The appraiser's window closed."); return; }
+            phase = 0;
             step = Step.Talk;
-            deadline = DateTime.UtcNow.AddSeconds(15);
             return;
         }
 
         items.RemoveAll(i => Eligible(i) == 0);
-        if (items.Count == 0) { step = Step.Closing; return; }
+        if (items.Count == 0) { Close(); return; }
         var item = items[0];
+        if (selectingItem != item) { selectingItem = item; phase = 0; tries = 0; }
         var option = catalog.Collectable(item);
         var name = catalog.ItemName(item);
         Status = $"Turning in {name} ({Eligible(item)} left)";
         if (option == null) { items.RemoveAt(0); return; }
 
+        if (Scene.Busy) return;
         switch (phase)
         {
             case 0:
@@ -193,24 +242,36 @@ internal sealed unsafe class Appraiser
                 Wait(0.6);
                 return;
             case 1:
-                var row = RowOf(window, name);
-                if (row < 0)
+                var tree = ItemTree(window);
+                var row = RowOf(tree, item);
+                if (row is not { } target)
                 {
-                    if (++tries > 4) { log($"The appraiser doesn't list {name}; turn it in yourself.", true); items.RemoveAt(0); tries = 0; phase = 0; return; }
+                    if (++tries > 4) { Fail($"Couldn't identify a single row for {name}. The appraiser is open for manual turn-in.", leaveWindow: true); return; }
                     phase = 0;
                     Wait(0.8);
                     return;
                 }
-                Callback.Fire(window, false, 12, (uint)row);
+                tree->SelectItem(target.TreeIndex, dispatchEvent: false);
+                Callback.Fire(window, false, 12, target.CallbackIndex);
+                selectionBy = DateTime.UtcNow.AddSeconds(8);
                 phase = 2;
                 Wait(0.6);
                 return;
             default:
-                var before = Eligible(item);
-                Callback.Fire(window, true, 15, 0u);
-                turnedIn++;
-                phase = before > 1 ? 1 : 0;
-                tries = 0;
+                var selectedTree = ItemTree(window);
+                var currentRow = RowOf(selectedTree, item);
+                if (selectedTree == null || !AppraisalSelection.CanTrade(item, currentRow, selectedTree->SelectedItemIndex, OfferedItems(window)))
+                {
+                    Status = $"Waiting for the appraiser to show {name}.";
+                    if (DateTime.UtcNow >= selectionBy)
+                    { Fail($"Couldn't confirm {name} in the appraiser's selection. The window is open for manual turn-in.", leaveWindow: true); return; }
+                    Wait(0.3);
+                    return;
+                }
+                var button = new AddonMaster.CollectablesShop(window).TradeButton;
+                if (!Interact.ButtonReady(button)) { Wait(0.3); return; }
+                receipt = new ExchangeReceipt(Eligible(item), buying: false, DateTime.UtcNow);
+                button->ClickAddonButton(window);
                 Wait(1.0);
                 return;
         }
@@ -223,42 +284,70 @@ internal sealed unsafe class Appraiser
         return GameState.Collectables(item).Count(c => c >= min);
     }
 
-    /// <summary>Row of an item in the appraiser's list (the tree list, headers skipped), matched by name.</summary>
-    private static int RowOf(AtkUnitBase* window, string name)
+    private static AtkComponentTreeList* ItemTree(AtkUnitBase* window)
     {
-        AtkComponentTreeList* list = null;
-        for (var i = 0; i < window->UldManager.NodeListCount; i++)
-        {
-            var node = window->UldManager.NodeList[i];
-            if (node == null || (int)node->Type != 1028 || node->NodeId != 28) continue;
-            var component = node->GetAsAtkComponentNode();
-            if (component != null && component->Component != null) list = (AtkComponentTreeList*)component->Component;
-            break;
-        }
-        if (list == null) return -1;
-        var row = 0;
-        foreach (var entry in list->Items)
-        {
-            var item = entry.Value;
-            if (item == null) continue;
-            if (item->Type is TreeListItemType.Group or TreeListItemType.SectionHeader) continue;
-            if (item->StringValues.LongCount > 0)
-            {
-                var label = MemoryHelper.ReadSeStringNullTerminated((nint)item->StringValues[0].Value).TextValue;
-                if (label.Contains(name, StringComparison.OrdinalIgnoreCase)) return row;
-            }
-            row++;
-        }
-        return -1;
+        var node = window->GetNodeById(28);
+        return node == null ? null : node->GetAsAtkComponentTreeList();
     }
 
-    private void Fail(string message)
+    private static AppraisalRow? RowOf(AtkComponentTreeList* tree, uint wanted)
+    {
+        if (tree == null || tree->LayoutRefreshPending || tree->Items.LongCount is <= 0 or > 300) return null;
+        var rows = new List<AppraisalRow>();
+        for (var i = 0; i < tree->Items.LongCount; i++)
+        {
+            var leaf = tree->Items[i].Value;
+            if (leaf == null) return null;
+            if ((leaf->Type & (TreeListItemType.Group | TreeListItemType.SectionHeader)) != 0) continue;
+            if (leaf->UIntValues.LongCount < 3) return null;
+            // The game supplies each leaf's callback index and item ID, even when headers or sorting change its position.
+            rows.Add(new AppraisalRow(i, leaf->UIntValues[1], leaf->UIntValues[2]));
+        }
+        return AppraisalSelection.Find(wanted, rows);
+    }
+
+    /// <summary>The selected item's turn-in list. Read every offered bag slot afresh because the player can choose any copy.</summary>
+    private static IReadOnlyList<uint> OfferedItems(AtkUnitBase* window)
+    {
+        // CollectablesShop publishes 5,146 values. Its detail refresh supplies the count, then up to 100 ratings, bags and slots.
+        const int valueCount = 5146, countAt = 4843, bagsAt = 4946, slotsAt = 5046;
+        var values = window->AtkValues;
+        if (values == null || window->AtkValuesCount != valueCount || values[countAt].Type != AtkValueType.UInt) return [];
+        var count = values[countAt].UInt;
+        if (count is 0 or > 100) return [];
+        var inventory = InventoryManager.Instance();
+        if (inventory == null) return [];
+        var offered = new uint[count];
+        for (var i = 0; i < count; i++)
+        {
+            if (values[bagsAt + i].Type != AtkValueType.UInt || values[slotsAt + i].Type != AtkValueType.UInt) return [];
+            var bagId = values[bagsAt + i].UInt;
+            var slotId = values[slotsAt + i].UInt;
+            if (bagId > (uint)InventoryType.Inventory4) return [];
+            var bag = inventory->GetInventoryContainer((InventoryType)bagId);
+            if (bag == null || !bag->IsLoaded || slotId >= bag->Size) return [];
+            var slot = bag->GetInventorySlot((int)slotId);
+            if (slot == null || !slot->IsCollectable() || slot->GetQuantity() == 0) return [];
+            offered[i] = slot->GetBaseItemId();
+        }
+        return offered;
+    }
+
+    private void Close()
+    {
+        step = Step.Closing;
+        closingSent = false;
+        deadline = DateTime.UtcNow.AddSeconds(10);
+    }
+
+    private void Fail(string message, bool leaveWindow = false)
     {
         Failure = message;
+        NeedsReview = leaveWindow;
         Status = message;
         step = Step.Failed;
         travel.Cancel();
-        Interact.Close(Window);
+        if (!leaveWindow) Interact.Close(Window);
     }
 
     private void Wait(double seconds) => waitUntil = DateTime.UtcNow.AddSeconds(seconds);

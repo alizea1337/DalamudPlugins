@@ -58,14 +58,25 @@ internal sealed partial class RunEngine : IDisposable, IActivity
     private long startGil;
 
     /// <summary>Gil a vendor stop may still spend under the Security tab's limit; null when there's no limit.</summary>
-    private long? GilLeft => core.Config.Security.MaxGilPerRun <= 0 ? null
-        : Math.Max(0, core.Config.Security.MaxGilPerRun - (startGil - Core.Game.GameState.BagCount(1)));
+    private long? GilLeft
+    {
+        get
+        {
+            var limit = core.Config.Security.MaxGilPerRun;
+            if (vendorSpending != null) return vendorSpending.Remaining(limit);
+            return limit > 0 ? Math.Max(0, limit - (startGil - GameState.BagCount(1))) : null;
+        }
+    }
 
     /// <summary>A line in the run log from outside the run (the security checks), through <see cref="ActivityHost.Note"/>.</summary>
     void IActivity.Note(string text) => Add(text, true);
     private static readonly TimeSpan CheckEvery = TimeSpan.FromMilliseconds(500);
 
     private readonly CoreContext core;
+    private readonly PlanService plans;
+    private readonly bool hosted;
+    private readonly VendorSpending? vendorSpending;
+    private RecipeProduction? production;
     private readonly StartChecks startChecks;
 
     private readonly List<RunLogEntry> log = new();
@@ -189,20 +200,27 @@ internal sealed partial class RunEngine : IDisposable, IActivity
 
     /// <param name="angler">The plugin's rod-fishing session runner, for the run's fisher.</param>
     public RunEngine(CoreContext core, Core.Game.Fishing.Angler angler)
+        : this(core, angler, core.Plans, null, null) { }
+
+    private RunEngine(CoreContext core, Core.Game.Fishing.Angler angler, PlanService plans, IActivity? owner, VendorSpending? vendorSpending)
     {
         this.core = core;
+        this.plans = plans;
+        this.vendorSpending = vendorSpending;
+        hosted = owner != null;
         Crafter = new Crafter(core, Add);
         Crafter.Crafted += OnCrafted;
-        Shopper = new Shopper(core, Add, () => GilLeft);
+        Shopper = new Shopper(core, Add, () => GilLeft, vendorSpending);
         Retainers = new RetainerRun(core, Add);
         Books = new BookBuyer(core, Add);
         TurnIn = new Appraiser(core, Add);
         Hunt = new Hunter(core, Add);
         Home = new Homecoming(core, Add);
-        Gather = new Core.Workers.Gathering.Gatherer(core, Add);
-        Fish = new Core.Workers.Fishing.Fisher(core, Add, () => GilLeft, angler);
+        Gather = new Core.Workers.Gathering.Gatherer(core, Add, automaticReduction: !hosted) { ProtectManualNodes = hosted };
+        Fish = new Core.Workers.Fishing.Fisher(core, Add, () => GilLeft, angler, automaticReduction: !hosted, spending: vendorSpending)
+            { ProtectManualGear = hosted };
         cleanup = new ExtrasCleanup(Add, id => core.Plans.Catalog?.ItemName(id) ?? "item " + id);
-        startChecks = new StartChecks(core, this, () => ActivePlan, () => RetainerWork().Count, () => { HuntOrders(out var noSpot); return noSpot; });
+        startChecks = new StartChecks(core, plans, owner ?? this, () => ActivePlan, () => RetainerWork().Count, () => { HuntOrders(out var noSpot); return noSpot; });
     }
 
     public RunPhase Phase { get; private set; } = RunPhase.Idle;
@@ -263,7 +281,7 @@ internal sealed partial class RunEngine : IDisposable, IActivity
     public Appraiser TurnIn { get; private set; } = null!;
 
     /// <summary>The plan the stages work on: the collectables for scrips first, then the order.</summary>
-    private Plan ActivePlan => scripPhase ? core.Plans.ScripPlan : core.Plans.Plan;
+    private Plan ActivePlan => scripPhase ? plans.ScripPlan : plans.Plan;
 
     /// <summary>Why a run can't start now, or null when it can.</summary>
     public string? StartBlocker() => startChecks.StartBlocker(Active);
@@ -272,16 +290,20 @@ internal sealed partial class RunEngine : IDisposable, IActivity
 
     public void Start()
     {
+        if (TryStart() is { } why) Notify("Can't start: " + why, true);
+    }
+
+    private string? TryStart()
+    {
         // Questionable as it is this moment: StartBlocker goes by the last look (the pages ask it every frame).
         OtherPlugins.Look();
-        if (StartBlocker() is { } why)
+        if (StartBlocker() is { } why) return why;
+        if (!hosted)
         {
-            Notify("Can't start: " + why, true);
-            return;
+            core.Config.LastLoop = "order";
+            DebugLog.BeginSession("order");
         }
-        core.Config.LastLoop = "order";
-        DebugLog.BeginSession("order");
-        DebugLog.Write("run", $"order \"{core.Config.Order.Name}\": " + string.Join(", ", core.Config.Order.Lines.Select(l => $"{l.Quantity}x {l.ItemId}{(l.Hq ? " HQ" : "")}")));
+        DebugLog.Write("run", $"order \"{plans.Order.Name}\": " + string.Join(", ", plans.Order.Lines.Select(l => $"{l.Quantity}x {l.ItemId}{(l.Hq ? " HQ" : "")}")));
 
         log.Clear();
         consumed.Clear();
@@ -314,23 +336,24 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         placeTried = false;
         placeBetween = false;
         safeWaitSaid = false;
-        startGil = Core.Game.GameState.BagCount(1);
+        if (!hosted) startGil = GameState.BagCount(1);
         Core.Game.Travel.AdvancedUnstuck = core.Config.Security.AdvancedUnstuck;
         Core.Game.Travel.StuckAfter = TimeSpan.FromSeconds(Math.Clamp(core.Config.Security.StuckSeconds, 3, 30));
-        scripPhase = core.Plans.ScripTasks.Count > 0;
+        scripPhase = plans.ScripTasks.Count > 0;
         bookStop = false;
         if (scripPhase && ScripBuysNow() > 0)
         {
             // The scrips at hand buy some books or materials now; buying them first leaves room under the cap for the round.
             BeginBookStop();
-            if (Active) Notify("Run started for " + core.Config.Order.Name + ".", false);
-            return;
+            if (Active) Notify("Run started for " + plans.Order.Name + ".", false);
+            return null;
         }
         if (scripPhase) LogScripRound("Earning scrips first: ");
 
         // Retainers first (a book may be with a retainer), then books, vendors, gathering, crafting.
         StartRetainers();
-        if (Active) Notify("Run started for " + core.Config.Order.Name + ".", false);
+        if (Active) Notify("Run started for " + plans.Order.Name + ".", false);
+        return null;
     }
 
     /// <summary>Restocks of scrip bait this run, per bait: a cap keeps a restock that brings none from going round for ever.</summary>
@@ -447,6 +470,7 @@ internal sealed partial class RunEngine : IDisposable, IActivity
     /// <summary>Plugin unload: stops a run under way, and always lets the fisher go of the angler (the plugin removes the fishing hooks after).</summary>
     public void Dispose()
     {
+        production?.Dispose();
         if (Active)
         {
             try

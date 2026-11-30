@@ -214,7 +214,7 @@ internal sealed unsafe class SpearGame
             return true;
         }
         var addon = Window();
-        if (addon == null) return false;
+        if (addon == null || Scene.Busy) return false;
         nextLeave = now + LeaveRetryMs;
         addon->AtkUnitBase.Close(true);
         Services.Log.Debug("Spearfishing: closing the window");
@@ -365,15 +365,11 @@ internal sealed unsafe class SpearGame
     }
 
     /// <summary>
-    /// With Collect on, a catch may ask whether to keep it as a collectable: keep it. Never the question about
-    /// abandoning the teeming waters. True when it answered (then wait, as after any action). Without the abandon
-    /// question's text (the game's texts couldn't be read, e.g. after a game update) no yes/no is answered at all: the
-    /// abandon question couldn't be told apart.
+    /// With Collect on, keep a catch only when the game displays the collectable question from the Addon sheet.
     /// </summary>
     private bool KeepCollectable()
     {
-        var yesno = Interact.Ready("SelectYesno");
-        if (yesno == null || AbandonText.Value.Length == 0 || AbandonPrompt() != null || !Interact.Yes(yesno)) return false;
+        if (Angler.CollectablePrompt() != true || !Interact.Yes()) return false;
         blockUntil = Environment.TickCount64 + rng.Next(MinDelayMs, MaxDelayMs + 1);
         Services.Log.Debug("Spearfishing: kept a catch as a collectable");
         return true;

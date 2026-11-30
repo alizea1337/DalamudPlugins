@@ -5,7 +5,7 @@ crystals, shows where each one comes from, and then gets it all and crafts it fo
 books, vendors, monster drops, gathering, fishing and crafting in one run.
 
 Open it with `/provenance` (or `/prov`). The pages are in a sidebar: Browse and Plan on top, then
-Run under Status, Cosmic Exploration, Tribes, Custom Deliveries and Grand Company under Expeditions, Character and Places under Tools, and the settings, one page each for General, Interface, Crafting,
+Run under Status, Cosmic Exploration, Tribes, Custom Deliveries, Grand Company and Logbook under Expeditions, Character and Places under Tools, and the settings, one page each for General, Interface, Crafting,
 Gathering, Fishing, Monster drops, After the order, Navigation and Security. The *Places* page lists where a run
 crafts and where it goes when it ends: inn rooms, houses and apartments from your teleport list, and spots
 saved where you stand (with a name and how close the run has to get). Each place has two ticks, *Craft here*
@@ -109,6 +109,11 @@ supplies, safety and the interface with the real settings; *Take the tour again*
   *Go here when a run ends* (staying put when it's already at one) (Settings).
 - **Security**: advanced unstuck, refusing trade requests, and limits for a run (gil, time,
   knock-outs, free inventory slots).
+- **Logbook** under *Expeditions* shows the Crafting Log, the combined Miner and Botanist Gathering Log, and
+  the Fish Guide. Choose a tab and select *Start missing entries*. Provenance works from your character's
+  in-game records. It makes each missing recipe on its own class, gathers nearby discoveries, and uses the
+  target fish's bait, time and weather. It can wait for the next known window within your Security run time
+  limit. Voyage fish count towards completion and are marked *Ocean Fishing*. They need a separate voyage.
 - **Cosmic Exploration** (*Expeditions*): a loop of stellar missions with your crafters, Miner, Botanist and
   Fisher, on the planet you pick. It takes the best-paying mission each ticked class reliably golds with its gearset
   (silver when none does), crafts it with a Raphael rotation, gathers it or fishes it, reports it, and goes on until the

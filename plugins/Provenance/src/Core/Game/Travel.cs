@@ -93,7 +93,7 @@ internal sealed unsafe partial class Travel
     private DateTime deadline;
     private DateTime walkDeadline;
     private DateTime nextTry;
-    private bool sawLoading;
+    private uint arrivalLoad;
     private int stuckCount;
     private Vector3? walkingTo;
     private readonly Queue<(DateTime At, Vector3 Pos)> trail = new();
@@ -318,7 +318,7 @@ internal sealed unsafe partial class Travel
 
     public void Tick()
     {
-        if (Done || Current == State.Idle) return;
+        if (Done || Current == State.Idle || GameState.AreaLoads.Loading) return;
         var player = Services.Objects.LocalPlayer;
         switch (Current)
         {
@@ -326,7 +326,7 @@ internal sealed unsafe partial class Travel
                 if (DateTime.UtcNow < nextTry) return;
                 // Something else (GatherBuddy Reborn) may have brought us here already. Not for a teleport within the zone,
                 // which is wanted for itself.
-                if (!forceTeleport && Services.ClientState.TerritoryType == territory && !Services.Condition[ConditionFlag.BetweenAreas] && !Services.Condition[ConditionFlag.Casting])
+                if (!forceTeleport && Services.ClientState.TerritoryType == territory && !Services.Condition[ConditionFlag.Casting])
                 {
                     Enter(State.WaitingForMap, 90);
                     return;
@@ -340,7 +340,6 @@ internal sealed unsafe partial class Travel
                     nextTry = DateTime.UtcNow.AddSeconds(1);
                     return;
                 }
-                sawLoading = false;
                 Enter(State.Arriving, 45);
                 return;
 
@@ -383,7 +382,6 @@ internal sealed unsafe partial class Travel
                     MoveIntent.Expect(40, "to the Firmament");
                     Note($"{what}: \"{options[entry].Text.Trim()}\"");
                     options[entry].Select();
-                    sawLoading = false;
                     Enter(State.Arriving, 40);
                     return;
                 }
@@ -405,7 +403,7 @@ internal sealed unsafe partial class Travel
                 {
                     if (listSince == default) listSince = DateTime.UtcNow;
                     var pick = Teleporter.TakeAethernet(hopTo);
-                    if (pick == Teleporter.AethernetPick.Taken) { sawLoading = false; Enter(State.Arriving, 40); return; }
+                    if (pick == Teleporter.AethernetPick.Taken) { Enter(State.Arriving, 40); return; }
                     if (pick != Teleporter.AethernetPick.NotReady && DateTime.UtcNow - listSince > ListPatience)
                     {
                         // The window is open but can't take us there: close it, so the character isn't left in it.
@@ -453,14 +451,14 @@ internal sealed unsafe partial class Travel
                 return;
 
             case State.Arriving:
-                if (Services.Condition[ConditionFlag.BetweenAreas] || Services.Condition[ConditionFlag.BetweenAreas51]) { sawLoading = true; return; }
-                if (Services.ClientState.TerritoryType == territory && player != null && sawLoading)
+                var loaded = GameState.AreaLoads.FinishedSince(arrivalLoad);
+                if (loaded && Services.ClientState.TerritoryType == territory && player != null)
                 {
                     forceTeleport = false;
                     Enter(State.WaitingForMap, 90);
                     return;
                 }
-                if (!sawLoading && !Services.Condition[ConditionFlag.Casting] && DateTime.UtcNow > deadline - TimeSpan.FromSeconds(30))
+                if (!loaded && !Services.Condition[ConditionFlag.Casting] && DateTime.UtcNow > deadline - TimeSpan.FromSeconds(30))
                 {
                     // Nothing happened (cast interrupted, window closed); try again.
                     Note($"{what}: no loading screen came (cast interrupted or window closed); trying again");
@@ -1165,7 +1163,7 @@ internal sealed unsafe partial class Travel
         {
             if (listSince == default) listSince = DateTime.UtcNow;
             var pick = Teleporter.TakeAethernetPlace(firmamentTo);
-            if (pick == Teleporter.AethernetPick.Taken) { sawLoading = false; Enter(State.Arriving, 40); return; }
+            if (pick == Teleporter.AethernetPick.Taken) { Enter(State.Arriving, 40); return; }
             if (pick != Teleporter.AethernetPick.NotReady && DateTime.UtcNow - listSince > ListPatience)
             {
                 Note($"{what}: the aethernet list {(pick == Teleporter.AethernetPick.Locked ? "has " + PlaceText(firmamentTo) + " locked (not attuned yet)" : "doesn't list " + PlaceText(firmamentTo))}; walking");
@@ -1206,7 +1204,6 @@ internal sealed unsafe partial class Travel
             MoveIntent.Expect(30, "aethernet to " + name);
             Note($"{what}: \"{options[entry].Text.Trim()}\"");
             options[entry].Select();
-            sawLoading = false;
             Enter(State.Arriving, 40);
             return;
         }
@@ -1251,6 +1248,7 @@ internal sealed unsafe partial class Travel
     {
         if (next != Current) Note($"{what}: {Current} -> {next}");
         if (next != State.Walking) pathFailNoted = false;
+        if (next == State.Arriving) arrivalLoad = GameState.AreaLoads.Sequence;
         idleFrom = null;
         // Each walk starts afresh where the character is now (after a teleport, at the aetheryte).
         if (next == State.Walking) ResetIndoors(trip: false);

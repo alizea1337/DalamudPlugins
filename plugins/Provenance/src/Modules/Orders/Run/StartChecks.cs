@@ -20,6 +20,7 @@ namespace Provenance.Modules.Orders.Run;
 internal sealed class StartChecks
 {
     private readonly CoreContext core;
+    private readonly PlanService plans;
     private readonly IActivity run;
     private readonly Func<Plan> activePlan;
     private readonly Func<int> retainerStops;
@@ -32,9 +33,10 @@ internal sealed class StartChecks
     /// A monster drop without a spawn area the combat job can handle and the character can reach, or null (the run's
     /// <c>HuntOrders</c>).
     /// </param>
-    public StartChecks(CoreContext core, IActivity run, Func<Plan> activePlan, Func<int> retainerStops, Func<uint?> dropWithoutSpot)
+    public StartChecks(CoreContext core, PlanService plans, IActivity run, Func<Plan> activePlan, Func<int> retainerStops, Func<uint?> dropWithoutSpot)
     {
         this.core = core;
+        this.plans = plans;
         this.run = run;
         this.activePlan = activePlan;
         this.retainerStops = retainerStops;
@@ -44,21 +46,23 @@ internal sealed class StartChecks
     private int MinFreeSlots => core.Config.Security.MinFreeSlots;
     private Plan ActivePlan => activePlan();
 
+    public void Invalidate() => fishCheckedAt = huntCheckedAt = reachCheckedAt = default;
+
     /// <summary>Why a run can't start now, or null when it can.</summary>
     /// <param name="active">A run is under way.</param>
     public string? StartBlocker(bool active)
     {
-        var plan = core.Plans.Plan;
+        var plan = plans.Plan;
         if (active) return "A run is already going.";
         if (core.Activities.Blocker(run) is { } busy) return busy;
         if (OtherPlugins.StartBlocker() is { } inTheWay) return inTheWay;
-        if (StartRules.OrderBlocker(core.Plans.Catalog != null, core.Config.Order.IsEmpty, plan.CanStart, core.Plans.Ready,
-                core.Plans.ScripPlan.CanStart, core.Plans.ScripTasks.Count) is { } order) return order;
+        if (StartRules.OrderBlocker(plans.Catalog != null, plans.Order.IsEmpty, plan.CanStart, plans.Ready,
+                plans.ScripPlan.CanStart, plans.ScripTasks.Count) is { } order) return order;
         if (!Services.ClientState.IsLoggedIn) return "Log in first.";
         if (Services.Condition[ConditionFlag.Fishing]) return "Put the fishing rod away first (Quit).";
         if (Stock.FreeSlots() <= MinFreeSlots) return $"Your inventory has {MinFreeSlots} or fewer free slots.";
         var gather = GatherTargets.Build(plan, GameState.GatheredInBags).Count > 0;
-        var scripGather = core.Plans.ScripTasks.Count > 0 && GatherTargets.Build(core.Plans.ScripPlan, GameState.GatheredInBags).Count > 0;
+        var scripGather = plans.ScripTasks.Count > 0 && GatherTargets.Build(plans.ScripPlan, GameState.GatheredInBags).Count > 0;
         var craft = plan.CraftSteps.Any(l => l.Crafts > 0);
         if (StartRules.NothingToDo(plan, gather, craft) is { } nothing) return nothing;
 
@@ -68,7 +72,7 @@ internal sealed class StartChecks
             return "vnavmesh isn't loaded; it walks to vendors, exchanges and summoning bells.";
         if (HuntBlocker() is { } hunt) return hunt;
         if (UnreachableVendorItem() is { } unreachable)
-            return $"No vendor you can reach sells {core.Plans.Catalog!.ItemName(unreachable)} under your price cap; get it yourself, or attune to more aetherytes and aethernet shards.";
+            return $"No vendor you can reach sells {plans.Catalog!.ItemName(unreachable)} under your price cap; get it yourself, or attune to more aetherytes and aethernet shards.";
         if (craft && Raphael.ExecutablePath() == null) return "raphael-cli.exe wasn't found; reinstall Provenance.";
         return null;
     }
@@ -86,7 +90,6 @@ internal sealed class StartChecks
         if (DateTime.UtcNow - fishCheckedAt < TimeSpan.FromSeconds(3)) return fishResult;
         fishCheckedAt = DateTime.UtcNow;
         fishResult = null;
-        var plans = core.Plans;
         var fish = plans.Plan.Lines.Concat(plans.ScripTasks.Count > 0 ? plans.ScripPlan.Lines : Enumerable.Empty<PlanLine>())
             .Where(l => l.Supply == Supply.Fish && l.Remaining > 0).Select(l => l.ItemId).Distinct().ToList();
         if (fish.Count == 0) return null;
@@ -113,10 +116,10 @@ internal sealed class StartChecks
         if (DateTime.UtcNow - huntCheckedAt < TimeSpan.FromSeconds(3)) return huntResult;
         huntCheckedAt = DateTime.UtcNow;
         huntResult = null;
-        var plan = core.Plans.Plan;
+        var plan = plans.Plan;
         var drops = plan.Lines.Where(l => l.Supply == Supply.Drop && l.Remaining > 0).ToList();
         if (drops.Count == 0) return null;
-        var catalog = core.Plans.Catalog!;
+        var catalog = plans.Catalog!;
         var job = core.Config.Combat.ClassJob;
         if (job == 0) return huntResult = "This order has monster drops; pick a combat job in Settings.";
         if (Core.Workers.Combat.BasicCombo.For(job) == null) return huntResult = "Provenance has no combo for the combat job picked in Settings.";
@@ -142,7 +145,7 @@ internal sealed class StartChecks
         reachResult = null;
         foreach (var line in ActivePlan.Lines.Where(l => l.Supply == Supply.Vendor && l.Remaining > 0))
         {
-            var ok = core.Plans.Catalog!.Vendors.For(line.ItemId).Where(o => cap == 0 || o.Price <= cap)
+            var ok = plans.Catalog!.Vendors.For(line.ItemId).Where(o => cap == 0 || o.Price <= cap)
                 .Any(o => areas.TryGetValue(o.TerritoryId, out var r) ? r : areas[o.TerritoryId] = Teleporter.CanReach(o.TerritoryId));
             if (!ok) { reachResult = line.ItemId; break; }
         }

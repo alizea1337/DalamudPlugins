@@ -1,0 +1,156 @@
+using System;
+using System.Collections.Generic;
+using FFXIVClientStructs.FFXIV.Client.Game;
+using Provenance.Core;
+using Provenance.Core.Data;
+using Provenance.Core.Game;
+using Provenance.Core.Logic.Character;
+using Provenance.Core.Logic.Gathering;
+using Provenance.Core.Logic.Planning;
+using Provenance.Core.Logic.Run;
+using Provenance.Core.Logic.Timing;
+using Provenance.Core.Workers.Gathering;
+using Provenance.Modules.Logbook.Data;
+using Provenance.Modules.Logbook.Game;
+using Provenance.Modules.Logbook.Logic;
+
+namespace Provenance.Modules.Logbook.Run;
+
+internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline
+{
+    private static readonly IReadOnlySet<uint> NoCollectables = new HashSet<uint>();
+    private readonly Gatherer gatherer = new(core, (message, _) => DebugLog.Write(LogbookRun.Key, message));
+    private GatheringSurvey? survey;
+    private DateTimeOffset surveyUntil;
+    private ulong surveyCharacter;
+    private uint surveyZone;
+    private LogEntry? current;
+    private GatheringSite site;
+    private int startingCount;
+    private bool visitedNode, stopping;
+    private DateTimeOffset nextCheck;
+    private GatheringDeparture? departure;
+    private string? pendingFailure;
+
+    public static CatalogPart GameData => CatalogPart.Of(GatheringBookReader.Read);
+
+    public IReadOnlyList<LogEntry> Entries(GameCatalog catalog) => catalog.Part<GatheringBook>().Entries;
+
+    public string Status { get; private set; } = "";
+    public bool Finished { get; private set; } = true;
+    public string? Failure => Finished || NeedsReview ? pendingFailure : null;
+    public bool NeedsReview { get; private set; }
+    public bool WindowClosed { get; private set; }
+
+    public bool? Recorded(LogEntry entry)
+        => LogbookCharacter.Ready && entry.Id is > 0 and < 10_000 && QuestManager.Addresses.Instance.Value != 0
+            && QuestManager.Instance() != null && QuestManager.MemberFunctionPointers.IsGatheringItemGathered != null
+            ? QuestManager.IsGatheringItemGathered((ushort)entry.Id) : null;
+
+    public LogOpportunity Inspect(LogEntry entry, DateTimeOffset now)
+    {
+        if (!LogbookCharacter.Ready || core.Plans.Catalog is not { } catalog) return new LogOpportunity(Blocked: "Waiting for your character.");
+        if (survey == null || now >= surveyUntil || surveyCharacter != Services.PlayerState.ContentId || surveyZone != Services.ClientState.TerritoryType)
+        {
+            survey = new GatheringSurvey(core, catalog);
+            surveyUntil = now.AddSeconds(1);
+            surveyCharacter = Services.PlayerState.ContentId;
+            surveyZone = Services.ClientState.TerritoryType;
+        }
+        return survey.Inspect(entry, now).Opportunity;
+    }
+
+    public void Begin(LogEntry entry, int startingGil)
+    {
+        pendingFailure = null;
+        NeedsReview = WindowClosed = visitedNode = stopping = false;
+        Finished = true;
+        Status = $"Gathering {entry.Name}";
+        if (Recorded(entry) is not false || core.Plans.Catalog is not { } catalog) return;
+        if (gatherer.NodeWindowOpen) { NeedsReview = true; pendingFailure = "Close the gathering window before starting Logbook."; return; }
+        var now = DateTimeOffset.UtcNow;
+        var (opportunity, chosen) = new GatheringSurvey(core, catalog).Inspect(entry, now);
+        if (chosen == null) { pendingFailure = opportunity.Blocked; return; }
+        if (opportunity.DepartsAt > now) { WindowClosed = true; return; }
+        site = chosen.Value;
+        var here = Services.ClientState.TerritoryType;
+        if (site.Territory != here)
+        {
+            var teleport = Teleporter.NearestTo(site.Territory, site.Position) ?? Teleporter.AethernetRoute(site.Territory)?.Main;
+            if (teleport != null && teleport.TerritoryId != here && teleport.GilCost > GameState.BagCount(1))
+            { pendingFailure = $"You need {teleport.GilCost:N0} gil for this teleport."; return; }
+        }
+        current = entry;
+        var discovery = catalog.Part<GatheringBook>()[entry.Id];
+        startingCount = GameState.GatheredInBags(entry.ItemId);
+        nextCheck = default;
+        var target = new GatherTarget(discovery.NodeItemId, site.Timed ? Supply.GatherTimed : Supply.Gather, 1, 1);
+        gatherer.Begin([target], _ => Recorded(entry) == false ? 1 : 0, () => NoCollectables,
+            visit: new GatherVisit(site.BaseId, site.Territory, site.Position, discovery.NodeItemId != entry.ItemId, opportunity.OpensAt));
+        Finished = false;
+    }
+
+    public void Tick()
+    {
+        if (Finished || current == null) return;
+        var now = DateTimeOffset.UtcNow;
+        if (stopping) { CloseNode(now); return; }
+        if (!LogbookCharacter.Ready || Scene.Busy) return;
+        visitedNode |= gatherer.OwnsNode;
+        if (now >= nextCheck)
+        {
+            nextCheck = now.AddMilliseconds(300);
+            // A fresh item from this visit ends the physical attempt. Only the game's notebook can award credit.
+            if (Recorded(current) == true || (visitedNode && GameState.GatheredInBags(current.ItemId) > startingCount))
+            { RequestStop(); return; }
+            var need = core.Plans.Catalog!.Part<GatheringBook>()[current.Id].Perception;
+            if (need > 0 && GameState.CurrentJob == site.JobId && GameState.LiveStats(Discipline.Land)[1] < need)
+            { pendingFailure = $"Requires {need} Perception."; RequestStop(); return; }
+        }
+        gatherer.Tick();
+        Status = gatherer.Status;
+        if (gatherer.NeedsReview)
+        {
+            NeedsReview = Finished = true;
+            pendingFailure = gatherer.Failure;
+            current = null;
+        }
+        else if (gatherer.Failure is { } why) { pendingFailure = why; RequestStop(); }
+        else if (gatherer.Waiting && site.Timed && !Eorzea.IsUp(site.Mask, now))
+        { WindowClosed = true; RequestStop(); }
+    }
+
+    public void RequestStop()
+    {
+        if (Finished || stopping) return;
+        stopping = true;
+        var now = DateTimeOffset.UtcNow;
+        departure = gatherer.StopAtNode(now);
+        Status = "Leaving the gathering point";
+        CloseNode(now);
+    }
+
+    private void CloseNode(DateTimeOffset now)
+    {
+        var action = departure == null ? LeaveGathering.Done : Gatherer.LeaveNode(departure, now);
+        if (action is not (LeaveGathering.Done or LeaveGathering.NeedsReview)) return;
+        if (action == LeaveGathering.NeedsReview) { NeedsReview = true; pendingFailure = GatheringDeparture.ManualClose; }
+        Finished = true;
+        current = null;
+        departure = null;
+    }
+
+    public void Cancel()
+    {
+        if (!Finished && !stopping) gatherer.Stop();
+        departure = null;
+        current = null;
+        Finished = true;
+    }
+
+    public void Reset()
+    {
+        Cancel();
+        survey = null;
+    }
+}

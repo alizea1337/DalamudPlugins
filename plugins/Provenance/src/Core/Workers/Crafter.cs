@@ -207,6 +207,8 @@ internal sealed unsafe class Crafter
            || pending.Any(j => MissingIngredient(j.Recipe) == null);
     /// <summary>A synthesis is under way; stopping now would lose materials.</summary>
     public bool MidCraft => step is Step.Synthesize or Step.Acting or Step.WaitResult;
+    /// <summary>The synthesis button was pressed and its result is still outstanding.</summary>
+    public bool SynthesisUnderWay => MidCraft && result != null;
 
     public void Begin(IEnumerable<CraftJob> jobs)
     {
@@ -703,7 +705,9 @@ internal sealed unsafe class Crafter
         if (deadline == default) deadline = DateTime.UtcNow.AddSeconds(10);
         if (DateTime.UtcNow > deadline) { Fail("The recipe didn't open."); return; }
         Status = "Opening the recipe";
-        AgentRecipeNote.Instance()->OpenRecipeByRecipeId(id);
+        var agent = AgentRecipeNote.Instance();
+        if (Scene.Busy || agent == null) return;
+        agent->OpenRecipeByRecipeId(id);
         Wait(1);
     }
 

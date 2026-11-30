@@ -25,6 +25,9 @@ public interface IActivity
     /// <summary>Under way and paused (by the player's Pause; a pause still waited for doesn't count).</summary>
     bool Paused { get; }
 
+    /// <summary>A stopped activity still owns a fishing session while it puts the gear away.</summary>
+    bool ReelingIn => false;
+
     /// <summary>What it is doing right now, in a line, for the server info bar. Null when it has no such line.</summary>
     string? StatusLine => null;
 

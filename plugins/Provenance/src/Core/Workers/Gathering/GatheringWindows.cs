@@ -71,6 +71,7 @@ internal sealed unsafe class CollectableWindow
 
     public uint ItemId => U(2);
     public int Collectability => (int)U(13);
+    public int MaximumCollectability => (int)U(14);
     public int Integrity => (int)U(62);
     public int MaxIntegrity => (int)U(63);
     public int ScourGain => (int)U(48);

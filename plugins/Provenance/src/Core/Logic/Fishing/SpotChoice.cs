@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Provenance.Core.Logic.SavedPlaces;
 
 namespace Provenance.Core.Logic.Fishing;
 
@@ -16,13 +17,22 @@ namespace Provenance.Core.Logic.Fishing;
 /// <param name="Here">The spot is in the zone the player is in.</param>
 /// <param name="TeleportCost">Gil the teleport to the spot's zone costs (0 when here).</param>
 /// <param name="Resting">Skipped for a while: the fish there sensed something amiss, or no place to stand worked.</param>
-public readonly record struct SpotCandidate(uint ItemId, uint SpotId, bool Restricted, TimeSpan? Wait, TimeSpan Bites, bool Here, int TeleportCost, bool Resting = false)
+public readonly record struct SpotCandidate(uint ItemId, uint SpotId, bool Restricted, TimeSpan? Wait, TimeSpan Bites, bool Here, int TeleportCost, bool Resting = false, TimeSpan? TravelTime = null, TimeSpan? CatchTime = null)
 {
     /// <summary>When the window closes, from now; <see cref="TimeSpan.MaxValue"/> without a window or when it never opens.</summary>
     public TimeSpan Closes => Wait is not { } w || Bites == TimeSpan.MaxValue || TimeSpan.MaxValue - w < Bites ? TimeSpan.MaxValue : w + Bites;
 
     /// <summary>Bound to a window that ends: worked on before fish that always bite (<see cref="SpotChoice.Rank"/>).</summary>
     public bool Timed => Restricted && Bites != TimeSpan.MaxValue;
+
+    // A single log catch can set off in time to reach the water even with no extra preparation configured.
+    public TimeSpan DepartsIn(TimeSpan lead)
+    {
+        var wait = Wait.GetValueOrDefault();
+        if (wait <= lead) return TimeSpan.Zero;
+        var travel = TravelTime.GetValueOrDefault();
+        return wait - lead > travel ? wait - lead - travel : TimeSpan.Zero;
+    }
 }
 
 /// <summary>
@@ -157,18 +167,26 @@ public static class SpotChoice
     /// <summary>The fish only bites in a window: its own, or its mooch chain's.</summary>
     private static bool Bounded(FishInfo fish, Func<uint, FishInfo?> fishData) => CatchWindow.For(fish, fishData, AnyWeather).Restricted;
 
+    /// <summary>Time from the player's position to the water and time for one bite at the chosen hole or node.</summary>
+    public static SpotCandidate ForOneCatch(SpotCandidate spot, FishInfo fish, double? distance)
+    {
+        var travel = !spot.Here ? MinUsefulAway : distance is { } d
+            ? TimeSpan.FromSeconds(Math.Max(0, d - SpotStands.StandRange) / TripTime.YalmsPerSecond) : MinUsefulHere;
+        return spot with { TravelTime = travel, CatchTime = TimeSpan.FromSeconds(Math.Max(1, fish.BiteSeconds?.Min ?? 1)) };
+    }
+
     /// <summary>
     /// Worth working on now: it bites within the lead, its window stays open long enough for the way there,
     /// and the spot isn't resting.
     /// </summary>
     public static bool Workable(SpotCandidate c, TimeSpan lead)
     {
-        if (c.Resting || c.Wait is not { } wait || wait > lead) return false;
+        if (c.Resting || c.Wait is not { } wait || c.DepartsIn(lead) > TimeSpan.Zero) return false;
         if (!c.Restricted || c.Bites == TimeSpan.MaxValue) return true;
         // Time left once there: a window open now loses the way; one opening later keeps all of it.
-        var way = c.Here ? MinUsefulHere : MinUsefulAway;
+        var way = c.TravelTime ?? (c.Here ? MinUsefulHere : MinUsefulAway);
         var usable = wait >= way ? c.Bites : c.Bites - (way - wait);
-        return usable >= MinUsefulHere;
+        return usable >= (c.CatchTime ?? MinUsefulHere);
     }
 
     /// <summary>
@@ -193,6 +211,27 @@ public static class SpotChoice
             .ThenBy(c => c.SpotId)
             .Cast<SpotCandidate?>()
             .FirstOrDefault();
+
+    /// <summary>When to set out and when the fish actually bites. A closing window may leave time to reach the next one.</summary>
+    public static (SpotCandidate Spot, TimeSpan In)? NextTrip(IReadOnlyList<SpotCandidate> spots, TimeSpan lead,
+        Func<SpotCandidate, SpotCandidate?> afterClosing)
+    {
+        if (Best(spots, lead) is { } ready) return (ready, TimeSpan.Zero);
+        var trips = new List<(SpotCandidate Spot, TimeSpan In)>();
+        foreach (var spot in spots)
+        {
+            if (spot.Resting || spot.Wait == null) continue;
+            // The worker still sees the current window until it closes. Then it can prepare for the following one.
+            var tooShort = !Workable(spot, TimeSpan.MaxValue);
+            var next = tooShort ? afterClosing(spot) : spot;
+            if (next is not { Wait: not null } s || !Workable(s, TimeSpan.MaxValue)) continue;
+            var earliest = tooShort ? spot.Closes : TimeSpan.Zero;
+            var departs = s.DepartsIn(lead);
+            trips.Add((s, departs > earliest ? departs : earliest));
+        }
+        return trips.Count == 0 ? null : trips.OrderBy(t => t.In).ThenBy(t => t.Spot.Wait)
+            .ThenByDescending(t => t.Spot.Here).ThenBy(t => t.Spot.TeleportCost).ThenBy(t => t.Spot.SpotId).First();
+    }
 
     /// <summary>
     /// The order to work on fish in, from each fish's best spot: fish with a window first, the one closing

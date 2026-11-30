@@ -21,6 +21,7 @@ internal sealed partial class RunEngine
     {
         var set = Targets.Select(t => t.ItemId).ToHashSet();
         CollectableProtection.AddOrder(set, core.Config.Order, core.Plans.Plan, core.Plans.ScripTasks);
+        if (hosted) CollectableProtection.AddOrder(set, plans.Order, plans.Plan, plans.ScripTasks);
         return set;
     }
 

@@ -15,7 +15,7 @@ namespace Provenance.Core.Data;
 /// <param name="SubPage">Inclusion shop subpage (1-based).</param>
 internal sealed record ExchangeOffer(uint ItemId, uint NpcId, string NpcName, uint TerritoryId, Vector2 Position,
     uint CurrencyItemId, string CurrencyName, int Cost, uint SpecialShopId, uint InclusionShopId, int Page, int SubPage,
-    IReadOnlyList<string> MenuLabels, int NpcEntries = 1)
+    IReadOnlyList<string> MenuLabels, int NpcEntries = 1, uint Units = 1)
 {
     public string PlaceName => Services.Data.GetExcelSheet<TerritoryType>().GetRowOrDefault(TerritoryId)?.PlaceName.ValueNullable?.Name.ExtractText() ?? "";
 
@@ -120,13 +120,13 @@ internal sealed class ExchangeIndex
 
             void Add(uint special, uint inclusion, int page, int sub, List<string> labels)
             {
-                foreach (var (item, currency, cost) in sales[special])
+                foreach (var (item, currency, cost, units) in sales[special])
                 {
                     if (!index.offers.TryGetValue(item, out var list)) index.offers[item] = list = new();
                     if (list.Any(o => o.NpcId == npcId && o.SpecialShopId == special)) continue;
                     var row = items.GetRowOrDefault(currency);
                     var currencyName = row is { } r ? (cost > 1 ? GameCatalog.Plural(r) : r.Name.ExtractText()) : "currency";
-                    list.Add(new ExchangeOffer(item, npcId, npcName, territory, position, currency, currencyName, cost, special, inclusion, page, sub, labels, services));
+                    list.Add(new ExchangeOffer(item, npcId, npcName, territory, position, currency, currencyName, cost, special, inclusion, page, sub, labels, services, units));
                 }
             }
         }
@@ -137,22 +137,22 @@ internal sealed class ExchangeIndex
     /// Special shop entries that sell an item <paramref name="want"/> takes, with their (single) price, per special
     /// shop row: whoever sells them, wherever they stand.
     /// </summary>
-    public static Dictionary<uint, List<(uint Item, uint Currency, int Cost)>> Sales(Func<uint, uint, bool> want)
+    public static Dictionary<uint, List<(uint Item, uint Currency, int Cost, uint Units)>> Sales(Func<uint, uint, bool> want)
     {
         var tomes = new Dictionary<uint, uint>();
         foreach (var row in Services.Data.GetExcelSheet<TomestonesItem>())
             if (row.Tomestones.RowId > 0 && row.CurrencyInventorySlot > 0) tomes.TryAdd(row.Tomestones.RowId, row.Item.RowId);
-        var sales = new Dictionary<uint, List<(uint Item, uint Currency, int Cost)>>();
+        var sales = new Dictionary<uint, List<(uint Item, uint Currency, int Cost, uint Units)>>();
         foreach (var shop in Services.Data.GetExcelSheet<SpecialShop>())
             foreach (var entry in shop.Item)
             {
                 var costs = entry.ItemCosts.Where(c => c.ItemCost.RowId != 0 && c.CurrencyCost > 0).ToList();
                 if (costs.Count != 1) continue; // exchanges that take several things at once are left alone
                 var currency = ConvertCurrency(shop.RowId, costs[0].ItemCost.RowId, shop.UseCurrencyType, tomes);
-                var receive = entry.ReceiveItems.Select(r => r.Item.RowId).FirstOrDefault(id => id != 0 && want(id, currency));
-                if (receive == 0) continue;
+                var rewards = entry.ReceiveItems.Where(r => r.Item.RowId != 0).ToArray();
+                if (rewards.Length != 1 || rewards[0].ReceiveCount == 0 || !want(rewards[0].Item.RowId, currency)) continue;
                 if (!sales.TryGetValue(shop.RowId, out var list)) sales[shop.RowId] = list = new();
-                list.Add((receive, currency, (int)costs[0].CurrencyCost));
+                list.Add((rewards[0].Item.RowId, currency, (int)costs[0].CurrencyCost, rewards[0].ReceiveCount));
             }
         return sales;
     }

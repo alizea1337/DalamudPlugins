@@ -1,0 +1,73 @@
+using System;
+using System.Numerics;
+using Provenance.Modules.Logbook.Logic;
+using Xunit;
+
+namespace Provenance.Tests;
+
+public sealed class GatheringLogTests
+{
+    [Fact]
+    public void Reaching_the_precise_end_of_a_window_waits_for_the_next_opening()
+    {
+        var now = DateTimeOffset.UnixEpoch.AddTicks(5_000);
+        var site = new GatheringSite(1, 10, Vector3.Zero, 349.9995, true, 1u << 1);
+        Assert.Equal(DateTimeOffset.UnixEpoch.AddSeconds(4_375), GatheringRoute.Pick([site], now)?.OpensAt);
+    }
+
+    [Fact]
+    public void A_node_open_across_midnight_can_be_reached_in_the_same_window()
+    {
+        var now = DateTimeOffset.UnixEpoch.AddSeconds(4_180); // Late in the 23rd Eorzean hour.
+        var night = new GatheringSite(1, 10, Vector3.Zero, 50, true, (1u << 23) | 1);
+        var route = GatheringRoute.Pick([night], now);
+        Assert.NotNull(route);
+        Assert.Null(route.Value.OpensAt);
+        Assert.Null(GatheringRoute.Pick([night with { Mask = 0 }], now));
+    }
+
+    [Fact]
+    public void Leaves_before_a_short_node_window_and_skips_an_opening_it_cannot_reach()
+    {
+        var now = DateTimeOffset.UnixEpoch;
+        var site = new GatheringSite(1, 10, Vector3.Zero, 60, true, 1u << 1);
+        var next = GatheringRoute.Pick([site], now)!.Value;
+        Assert.Equal(now.AddSeconds(175), next.OpensAt);
+        Assert.Equal(now.AddSeconds(115), next.DepartsAt);
+
+        var late = GatheringRoute.Pick([site with { TravelSeconds = 390 }], now)!.Value;
+        Assert.Equal(now.AddSeconds(4_375), late.OpensAt);
+        Assert.Equal(now.AddSeconds(3_985), late.DepartsAt);
+    }
+
+    [Fact]
+    public void A_timed_node_that_closes_before_arrival_waits_for_its_next_window()
+    {
+        var now = DateTimeOffset.UnixEpoch.AddSeconds(170);
+        var site = new GatheringSite(1, 10, Vector3.Zero, 15, true, 1);
+        Assert.Equal(DateTimeOffset.UnixEpoch.AddMinutes(70), GatheringRoute.Pick([site], now)?.OpensAt);
+    }
+
+    [Fact]
+    public void Visits_the_quickest_open_node_and_keeps_a_future_window_when_there_is_no_open_node()
+    {
+        var now = DateTimeOffset.UnixEpoch; // midnight Eorzea time
+        var soon = new GatheringSite(1, 10, Vector3.Zero, 2, true, 1u << 1);
+        var far = new GatheringSite(2, 20, Vector3.Zero, 45, false, 0);
+        var near = new GatheringSite(3, 10, Vector3.Zero, 7, false, 0);
+        Assert.Equal(near, GatheringRoute.Pick([soon, far, near], now)?.Site);
+        Assert.Equal(now.AddSeconds(175), GatheringRoute.Pick([soon], now)?.OpensAt);
+    }
+
+    [Fact]
+    public void Notebook_counts_a_shared_discovery_once_allows_either_job_and_leaves_out_supplemental_rows()
+    {
+        var shard = new GatheringDiscovery(1, 2, 1, "Fire Shard", 2, 0, 0, false);
+        var rarefied = new GatheringDiscovery(10598, 32969, 51, "Rarefied Pyrite", 32969, 0, 0, true);
+        var book = new GatheringBook([(0, 0, shard), (40, 0, shard), (80, 0, shard), (2039, 17, shard),
+            (2220, 16, rarefied)]);
+
+        var entry = Assert.Single(book.Entries);
+        Assert.Equal((1u, 16u, 17u), (entry.Id, entry.JobId, entry.OtherJobId));
+    }
+}

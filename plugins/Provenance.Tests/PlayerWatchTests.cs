@@ -16,6 +16,20 @@ public class PlayerWatchTests
 
     private static DateTime At(double s) => T0.AddSeconds(s);
 
+    [Theory]
+    [InlineData(WatcherKind.GameMaster)]
+    [InlineData(WatcherKind.Appeared)]
+    [InlineData(WatcherKind.Hidden)]
+    public void Tripwire_diagnostics_keep_player_identity_in_the_local_chat_message_only(WatcherKind kind)
+    {
+        var watcher = new Watcher(kind, 918273, 8);
+        var text = watcher.Messages("Example Adventurer");
+        Assert.Contains("Example Adventurer", text.Chat);
+        Assert.DoesNotContain("Example Adventurer", text.Report);
+        Assert.DoesNotContain("918273", text.Report);
+        Assert.Equal(text.Report, watcher.Messages("A Different Player").Report);
+    }
+
     [Fact]
     public void EveryoneAlreadyThereAtTheStartIsKnown()
     {

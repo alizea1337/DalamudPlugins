@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Numerics;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Fishing;
@@ -60,6 +61,7 @@ internal sealed partial class Fisher
     private Dictionary<uint, int> teleportCosts = new();
     private DateTime costsAt;
     private (DateTime At, List<Pick> Picks)? ranked;
+    public DateTimeOffset CurrentWindowCloses { get; private set; }
 
     private void ResetChoice()
     {
@@ -70,6 +72,7 @@ internal sealed partial class Fisher
         brokenCounts.Clear();
         costsAt = default;
         ranked = null;
+        CurrentWindowCloses = default;
         baitShop.Clear();
     }
 
@@ -93,11 +96,11 @@ internal sealed partial class Fisher
         if (Data.Fish(itemId) is not { } f) result.Blocker = "Provenance has no fishing data for it";
         else
         {
-            var level = PlanService.JobLevel(FishAccess.Fisher);
-            result.Blocker = FishAccess.Blocker(Data, f, level);
+            var (spots, blocker) = core.Plans.FishLocations(Data, f);
+            result.Blocker = blocker;
             if (result.Blocker == null)
             {
-                foreach (var s in FishAccess.UsableSpots(Data, f, level)) result.Spots.Add(PlaceOf(f, s, now));
+                foreach (var s in spots) result.Spots.Add(PlaceOf(f, s, now));
                 if (result.Spots.Count == 0) result.Blocker = "no fishing spot you can use";
             }
             // With no spot to look at, its own window and its mooch chain's decide.
@@ -118,10 +121,10 @@ internal sealed partial class Fisher
         if (ShadowPredator(f, s) is { } p)
         {
             var (wait, bites) = SpotChoice.Window(CatchWindow.For(f, Data.Fish, table),
-                CatchWindow.For(p.Fish, Data.Fish, Data.WeatherTable(p.Parent.TerritoryId)), now, SpotChoice.Horizon);
+                CatchWindow.For(p.Fish, Data.Fish, Data.WeatherTable(p.Parent.TerritoryId)), now, Forecast);
             return ToPlace(s, now, wait, bites, p.Fish.ItemId);
         }
-        var (opensIn, lasts, predator) = SpotChoice.Window(f, Data.Fish, table, now, SpotChoice.Horizon);
+        var (opensIn, lasts, predator) = SpotChoice.Window(f, Data.Fish, table, now, Forecast);
         return ToPlace(s, now, opensIn, lasts, predator);
     }
 
@@ -140,7 +143,7 @@ internal sealed partial class Fisher
     private Place Effective(uint itemId, FishInfo f, Place p, DateTimeOffset now)
     {
         if (p.Predator == 0 || !f.Spear || current?.ItemId != itemId || pool?.Id != p.Spot.Id) return p;
-        var (wait, bites) = SpotChoice.Window(CatchWindow.For(f, Data.Fish, Data.WeatherTable(p.Spot.TerritoryId)), now, SpotChoice.Horizon);
+        var (wait, bites) = SpotChoice.Window(CatchWindow.For(f, Data.Fish, Data.WeatherTable(p.Spot.TerritoryId)), now, Forecast);
         return ToPlace(p.Spot, now, wait, bites);
     }
 
@@ -223,14 +226,24 @@ internal sealed partial class Fisher
             wait = opens <= now ? TimeSpan.Zero : opens - now;
             bites = p.Closes == DateTimeOffset.MaxValue ? TimeSpan.MaxValue : p.Closes - (opens <= now ? now : opens);
         }
-        var isHere = p.Spot.TerritoryId == here;
-        return new SpotCandidate(itemId, p.Spot.Id, p.Timed, wait, bites, isHere, isHere ? 0 : CostTo(p.Spot.TerritoryId), IsResting(p.Spot.Id));
+        var isHere = p.Spot.TerritoryId == (SingleCatch ? Services.ClientState.TerritoryType : here);
+        var c = new SpotCandidate(itemId, p.Spot.Id, p.Timed, wait, bites, isHere, isHere ? 0 : CostTo(p.Spot.TerritoryId), IsResting(p.Spot.Id));
+        return SingleCatch ? SpotChoice.ForOneCatch(c, f, isHere ? DistanceTo(p.Spot) : null) : c;
+    }
+
+    private double? DistanceTo(FishingSpotInfo spot)
+    {
+        if (Services.Objects.LocalPlayer is not { } me) return null;
+        var from = me.Position;
+        var positions = spot.Spear ? Data.PointsOfBase(spot.PointBase).SelectMany(Data.Positions)
+            : Data.StandsFor(spot.Id).Select(s => new Vector3(s.X, s.Y, s.Z)).Where(p => !failedStands.Contains(Key(spot.Id, p)));
+        return positions.Select(p => (double?)Vector3.Distance(from, p)).Min();
     }
 
     /// <summary>Why a target can't be fished at all (level, reach, actions, bait, no window within the forecast), or null.</summary>
-    private string? Problem(GatherTarget t)
+    private string? Problem(uint itemId, int catches, Func<uint, bool>? canRestock = null, bool checkFunds = false)
     {
-        var p = Places(t.ItemId);
+        var p = Places(itemId);
         if (p.Blocker != null) return p.Blocker;
         if (p.Spots.All(x => IsBroken(x.Spot.Id)))
         {
@@ -238,18 +251,40 @@ internal sealed partial class Fisher
             var last = p.Spots.Select(x => resting.TryGetValue(x.Spot.Id, out var r) ? r.Why : "").FirstOrDefault(w => w.Length > 0) ?? "nothing worked";
             return $"tried {names} {BrokenAfter} times: {last}";
         }
-        var f = Data.Fish(t.ItemId)!;
+        var f = Data.Fish(itemId)!;
         // The run waits for any window within the forecast (window after window as it moves on). A fish with none
         // at any spot it can use can't be had by a run; the plan blocks it as well. It counts again once one comes.
         var now = DateTimeOffset.UtcNow;
-        if (p.Windowed && p.Spots.All(x => Effective(t.ItemId, f, x, now).Opens == null)) return NoWindow(f, p);
-        return f.Spear ? null : PlanBait(f, Math.Max(1, left(t))).Problem;
+        if (p.Windowed && p.Spots.All(x => Effective(itemId, f, x, now).Opens == null)) return NoWindow(f, p);
+        if (f.Spear) return null;
+        var bait = PlanBait(f, Math.Max(1, catches), canRestock);
+        if (bait.Problem != null || bait.Buy.Count == 0 || !checkFunds) return bait.Problem;
+        var gil = Math.Min(GameState.BagCount(1), gilBudget() ?? long.MaxValue);
+        return bait.Buy.Sum(b => (long)b.Offer.Price) > gil
+            ? $"bring {string.Join(" and ", bait.Buy.Select(b => Name(b.ItemId)))} or allow enough gil to buy the bait" : null;
+    }
+
+    /// <summary>The first trip for one catch, using the same spot, weather, preparation and bait checks as the worker.</summary>
+    public (double TravelCost, TimeSpan DepartsIn, TimeSpan? OpensIn, TimeSpan? ArrivesIn, string? Problem) InspectCatch(
+        uint itemId, DateTimeOffset now, Func<uint, bool> canRestock)
+    {
+        if (Problem(itemId, 1, canRestock, checkFunds: true) is { } why) return (0, default, null, null, why);
+        var f = Data.Fish(itemId)!;
+        var here = Services.ClientState.TerritoryType;
+        var spots = Places(itemId).Spots.Select(p => Candidate(itemId, f, p, now, here)).ToList();
+        return SpotChoice.NextTrip(spots, Lead(f), Following) is { } trip
+            ? (trip.Spot.Here ? trip.Spot.TravelTime.GetValueOrDefault().TotalSeconds : 10_000d + trip.Spot.TeleportCost,
+                trip.In, trip.Spot.Timed ? trip.Spot.Wait : null, trip.In + trip.Spot.TravelTime, null)
+            : (0, default, null, null, "no fishing window at a reachable spot within the forecast");
+
+        SpotCandidate? Following(SpotCandidate closing) => Data.Spot(closing.SpotId) is { } spot
+            ? Candidate(itemId, f, PlaceOf(f, spot, now + closing.Closes), now, here) : null;
     }
 
     /// <summary>"it only bites in Fog after Rain, which doesn't come in the next 7 days of the weather forecast", and the like.</summary>
     private string NoWindow(FishInfo f, FishPlaces p)
     {
-        var days = $"the next {SpotChoice.Horizon.TotalDays:0} days of the weather forecast";
+        var days = $"the next {Forecast.TotalDays:0} days of the weather forecast";
         if (p.Spots.FirstOrDefault(x => x.Predator != 0) is { } bound)
             return f.Spear
                 ? $"its swimming shadows need {Name(bound.Predator)} gigged first, and {(f.Restricted ? "the two don't bite at the same time" : "that doesn't bite")} in {days}"
@@ -259,7 +294,7 @@ internal sealed partial class Fisher
         {
             if (!f.Restricted) return $"it's mooched from {Name(link.ItemId)}, which doesn't bite in {days}";
             var now = DateTimeOffset.UtcNow;
-            if (p.Spots.Any(x => FishWindow.NextOpen(f, Data.WeatherTable(x.Spot.TerritoryId), now, SpotChoice.Horizon) != null))
+            if (p.Spots.Any(x => FishWindow.NextOpen(f, Data.WeatherTable(x.Spot.TerritoryId), now, Forecast) != null))
                 return $"it and the {Name(link.ItemId)} it's mooched from don't bite at the same time in {days}";
         }
         var rule = WeatherRule(f);
@@ -290,7 +325,7 @@ internal sealed partial class Fisher
         foreach (var t in targets)
         {
             if (left(t) <= 0) continue;
-            if (Problem(t) is { } why)
+            if (Problem(t.ItemId, left(t)) is { } why)
             {
                 NoteUnreachable(t.ItemId, why);
                 continue;
@@ -314,7 +349,7 @@ internal sealed partial class Fisher
         Waiting = false;
         if (SomethingOut) { Settle(Step.Choose); return; }
         if (pausing) { PauseOnceIn(); return; }
-        if (upkeep.Begin(neededCollectables, reduceNow())) { Go(Step.Upkeep); return; }
+        if (allowUpkeep && upkeep.Begin(neededCollectables, reduceNow())) { Go(Step.Upkeep); return; }
 
         var needed = targets.Where(t => left(t) > 0).ToList();
         if (needed.Count == 0)
@@ -369,6 +404,8 @@ internal sealed partial class Fisher
 
     private void SetTarget(Pick pick)
     {
+        CurrentWindowCloses = pick.Candidate.Closes == TimeSpan.MaxValue
+            ? DateTimeOffset.MaxValue : DateTimeOffset.UtcNow + pick.Candidate.Closes;
         var sameSpot = spot?.Id == pick.Spot.Id;
         if (!sameSpot)
         {
@@ -413,6 +450,7 @@ internal sealed partial class Fisher
         if (p.Blocker != null || p.Spots.FirstOrDefault(x => x.Spot.Id == spot.Id) is not { } place) return false;
         // Under way, the way there is already being made: judge as if there.
         var c = Candidate(t.ItemId, fish, place, DateTimeOffset.UtcNow, spot.TerritoryId) with { Resting = false };
+        if (SingleCatch) return DateTimeOffset.UtcNow < CurrentWindowCloses && SpotChoice.Workable(c, TimeSpan.MaxValue);
         return SpotChoice.Workable(c, Lead(fish) + TimeSpan.FromMinutes(1));
     }
 }

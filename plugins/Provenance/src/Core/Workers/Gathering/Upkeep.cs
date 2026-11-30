@@ -68,6 +68,7 @@ internal sealed unsafe class Upkeep
 
     /// <summary>Collectables the order needs (scrip collectables, ordered collectables): reduction is off while a reducible one is in the bags.</summary>
     private Func<IReadOnlySet<uint>> neededCollectables = () => new HashSet<uint>();
+    private IReadOnlySet<uint>? requested;
 
     /// <summary>Reducible collectables in the bags (base item ids), and whether any reducible collectable in the bags is needed.</summary>
     private (List<uint> Spare, bool AnyNeeded) Reducible()
@@ -104,6 +105,7 @@ internal sealed unsafe class Upkeep
     {
         if (Busy) return true;
         this.neededCollectables = neededCollectables;
+        requested = reduceNow;
         var s = core.Config.Run;
         var c = Services.Condition;
         // Never with the rod out: extraction and reduction with the fishing stance up aren't checked in game.
@@ -134,6 +136,8 @@ internal sealed unsafe class Upkeep
             string Name(uint id) => items.GetRowOrDefault(id)?.Name.ExtractText() ?? "a collectable";
             if (r.AnyNeeded)
                 ReduceBlocked = "the bags also hold a reducible collectable the order needs, and reduction would take it too";
+            else if (!automaticReduction && others.Count > 0)
+                ReduceBlocked = $"the bags also hold other reducible collectables ({string.Join(", ", others.Take(3).Select(Name))}). Put them away before this expedition reduces its materials";
             else if (others.Count > 0 && !s.ReduceCollectables)
                 ReduceBlocked = $"the bags also hold other reducible collectables ({string.Join(", ", others.Take(3).Select(Name))}) and \"Reduce spare collectables\" is off; put them in a retainer or turn the setting on";
             else
@@ -147,7 +151,7 @@ internal sealed unsafe class Upkeep
             }
         }
         // The game's reduction window reduces whatever it lists, so it only runs while no needed reducible collectable is in the bags.
-        if (s.ReduceCollectables && Data.Stock.FreeSlots() < ReduceBelowFreeSlots && QuestDone(ReductionQuest)
+        if (automaticReduction && s.ReduceCollectables && Data.Stock.FreeSlots() < ReduceBelowFreeSlots && QuestDone(ReductionQuest)
             && Reducible() is { Spare.Count: > 0, AnyNeeded: false })
         {
             step = Step.Reduce;
@@ -169,7 +173,7 @@ internal sealed unsafe class Upkeep
         {
             case Step.Materia:
                 if (Interact.Ready("MaterializeDialog") is var dialog && dialog != null) { new AddonMaster.MaterializeDialog(dialog).Materialize(); extracted++; Wait(1.5); return; }
-                if (occupied) { Wait(0.3); return; }
+                if (occupied || Scene.Busy) { Wait(0.3); return; }
                 if (FullySpiritbonded() == 0)
                 {
                     if (Interact.Ready("Materialize") is var done && done != null) Callback.Fire(done, true, -1);
@@ -206,7 +210,7 @@ internal sealed unsafe class Upkeep
                     return;
                 }
                 var (spare, anyNeeded) = Reducible();
-                var more = spare.Count > 0 && !anyNeeded;
+                var more = spare.Count > 0 && !anyNeeded && (automaticReduction || (requested != null && spare.All(requested.Contains)));
                 // The result of one reduction: the rest in one go while there is more, else close it.
                 if (Interact.Ready("PurifyResult") is var result && result != null)
                 {
@@ -220,6 +224,7 @@ internal sealed unsafe class Upkeep
                 if (occupied) { Wait(0.5); return; }
                 if (Interact.Ready("PurifyItemSelector") is var selector && selector != null)
                 {
+                    if (Scene.Busy) return;
                     if (!more) { Callback.Fire(selector, true, -1); Wait(0.5); Finish(null); return; }
                     Callback.Fire(selector, true, 12, 0u);
                     Wait(1.5);
@@ -239,7 +244,7 @@ internal sealed unsafe class Upkeep
     {
         if (Interact.Ready("PurifyAutoDialog") is var a && a != null) new AddonMaster.PurifyAutoDialog(a).CancelExit();
         if (Interact.Ready("PurifyResult") is var r && r != null) new AddonMaster.PurifyResult(r).Close();
-        if (Interact.Ready("PurifyItemSelector") is var s && s != null) Callback.Fire(s, true, -1);
+        if (!Scene.Busy && Interact.Ready("PurifyItemSelector") is var s && s != null) Callback.Fire(s, true, -1);
     }
 
     private void Finish(string? problem)

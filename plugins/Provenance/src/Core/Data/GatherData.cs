@@ -198,6 +198,9 @@ internal sealed class GatherData
                     var a = o.EnumerateArray().Select(x => x.GetSingle()).ToArray();
                     d.offsets.Add((new Vector3(a[0], a[1], a[2]), new Vector3(a[3], a[4], a[5])));
                 }
+                // Purpure Shell Chip has no recorded spawn in the shipped list. ExportedGatheringPoint 682 gives
+                // its one-yalm area. The Tempest's walkable cave floor at its centre is 241.6 yalms below zero.
+                d.points.TryAdd(32988, [new Vector3(646.822f, -241.6f, 495.68f)]);
             }
             using (var fishDoc = Open("fish.json"))
                 foreach (var f in fishDoc.RootElement.GetProperty("fish").EnumerateObject())

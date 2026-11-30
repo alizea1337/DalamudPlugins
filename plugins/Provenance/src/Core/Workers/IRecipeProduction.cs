@@ -1,0 +1,17 @@
+using Provenance.Core.Logic.Catalog;
+
+namespace Provenance.Core.Workers;
+
+/// <summary>One expedition's supply and crafting work, with its own order and the expedition's gil budget.</summary>
+internal interface IRecipeProduction
+{
+    void StartSession();
+    void Begin(RecipeInfo recipe);
+    void Tick();
+    void RequestStop();
+    void Cancel();
+    bool Finished { get; }
+    string Status { get; }
+    string? Failure { get; }
+    bool NeedsReview { get; }
+}

@@ -194,7 +194,7 @@ internal sealed unsafe class StellarFisher : IStellarWorker
         if (rod.Active)
         {
             DebugLog.Write("stellar", $"the rod didn't come in within {WindDownSeconds:0} s of stopping; stowing it");
-            rod.Stop();
+            rod.Stop(now: true);
         }
         if (Services.Condition[ConditionFlag.Fishing]) RodGame.Use(FishingIds.Quit);
         windingDown = false;
@@ -204,7 +204,7 @@ internal sealed unsafe class StellarFisher : IStellarWorker
     /// <summary>Lets go of the angler at once (the plugin unloading): the rod is told to stop and nothing listens any more.</summary>
     public void Release()
     {
-        if (rod.Active && subscribed) rod.Stop();
+        if (rod.Active && subscribed) rod.Stop(now: true);
         windingDown = false;
         Unsubscribe();
     }

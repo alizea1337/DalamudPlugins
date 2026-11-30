@@ -1,0 +1,333 @@
+using System;
+using System.Collections.Generic;
+using Provenance.Modules.Logbook.Logic;
+using Xunit;
+
+namespace Provenance.Tests;
+
+public class LogbookSessionTests
+{
+    private static readonly DateTimeOffset Now = DateTimeOffset.UnixEpoch;
+    private static readonly LogEntry Near = new(1, 200, 16, 5, "Copper Ore");
+    private static readonly LogEntry Far = new(2, 201, 16, 6, "Tin Ore");
+    private static readonly LogEntry Timed = new(3, 202, 16, 50, "Gold Ore");
+
+    private sealed class Worker : ILogWorker
+    {
+        public readonly Dictionary<uint, bool?> Credit = [];
+        public readonly Dictionary<uint, LogOpportunity> Routes = [];
+        public readonly List<(uint Id, int Gil)> Starts = [];
+        public bool Stopping, Cancelled;
+        public bool Finished { get; set; }
+        public string? Failure { get; set; }
+        public bool NeedsReview { get; set; }
+        public bool WindowClosed { get; set; }
+        public string Status => "Gathering";
+        public bool? Recorded(LogEntry entry) => Credit.GetValueOrDefault(entry.Id, false);
+        public LogOpportunity Inspect(LogEntry entry, DateTimeOffset now) => Routes.GetValueOrDefault(entry.Id);
+        public void Begin(LogEntry entry, int startingGil)
+        {
+            Starts.Add((entry.Id, startingGil));
+            Stopping = Finished = false;
+            Failure = null;
+        }
+        public void Tick() { }
+        public void RequestStop() => Stopping = true;
+        public void Cancel() => Cancelled = true;
+    }
+
+    private static LogSession Make(Worker worker, params LogEntry[] entries) =>
+        new(worker, entries, 5000);
+
+    // Several game frames can share a timestamp. Advancing them must never start the same entry twice.
+    private static void Frames(LogSession run, DateTimeOffset time, DateTimeOffset? runUntil = null)
+    {
+        for (var i = 0; i < 8; i++) run.Tick(time, 134, runUntil);
+    }
+
+    [Fact]
+    public void A_node_that_opens_in_time_still_needs_to_be_reachable_before_the_run_ends()
+    {
+        var worker = new Worker();
+        worker.Routes[Timed.Id] = new(220, Now.AddSeconds(175), DepartsAt: Now.AddSeconds(-45), ArrivesAt: Now.AddSeconds(220));
+        var run = Make(worker, Timed);
+        Frames(run, Now, Now.AddSeconds(200));
+        Assert.True(run.Paused);
+        Assert.Empty(worker.Starts);
+        Assert.Contains(Timed.Name, run.Status);
+        Assert.Contains("reach", run.Status);
+    }
+
+    [Fact]
+    public void A_node_that_opened_during_the_survey_is_available_before_a_future_departure()
+    {
+        var worker = new Worker();
+        worker.Routes[Near.Id] = new(25, Now.AddSeconds(1), DepartsAt: Now);
+        worker.Routes[Timed.Id] = new(5, Now.AddSeconds(5), DepartsAt: Now);
+        var run = Make(worker, Timed, Near);
+        run.Tick(Now, 134);
+        Frames(run, Now.AddSeconds(2));
+        Assert.Equal(Near.Id, Assert.Single(worker.Starts).Id);
+    }
+
+    [Fact]
+    public void Does_work_available_now_before_setting_off_for_a_future_opening()
+    {
+        var worker = new Worker();
+        worker.Routes[Near.Id] = new(25);
+        worker.Routes[Timed.Id] = new(5, Now.AddSeconds(3), DepartsAt: Now.AddSeconds(-2));
+        var run = Make(worker, Timed, Near);
+        Frames(run, Now);
+        Assert.Equal(Near.Id, Assert.Single(worker.Starts).Id);
+        worker.Credit[Near.Id] = worker.Finished = true;
+        Frames(run, Now.AddSeconds(1));
+        Assert.Equal(Timed.Id, worker.Starts[1].Id);
+    }
+
+    [Fact]
+    public void Starts_nearest_available_then_verifies_credit_and_reuses_the_original_gil_baseline()
+    {
+        var worker = new Worker();
+        worker.Routes[Near.Id] = new(2);
+        worker.Routes[Far.Id] = new(12);
+        worker.Routes[Timed.Id] = new(1, Now.AddMinutes(6));
+        var run = Make(worker, Far, Timed, Near);
+        Frames(run, Now);
+        Assert.Equal([(Near.Id, 5000)], worker.Starts);
+        worker.Finished = true;
+        Frames(run, Now.AddSeconds(1));
+        Assert.Equal(0, run.Added);
+        worker.Credit[Near.Id] = true;
+        Frames(run, Now.AddSeconds(2));
+        Assert.Equal(1, run.Added);
+        Assert.Equal([(Near.Id, 5000), (Far.Id, 5000)], worker.Starts);
+        worker.Credit[Far.Id] = true;
+        Frames(run, Now.AddSeconds(3));
+        Assert.True(worker.Stopping);
+        worker.Finished = true;
+        Frames(run, Now.AddSeconds(4));
+        Assert.Equal(Now.AddMinutes(6), run.NextWindow);
+        Assert.False(run.Paused);
+        Frames(run, Now.AddMinutes(6));
+        Assert.Equal(Timed.Id, worker.Starts[^1].Id);
+    }
+
+    [Fact]
+    public void Skips_an_unconfirmed_action_without_repeating_it_and_can_finish_after_manual_credit()
+    {
+        var worker = new Worker();
+        var run = Make(worker, Near, Far);
+        Frames(run, Now);
+        worker.Finished = true;
+        Frames(run, Now.AddSeconds(1));
+        Frames(run, Now.AddMinutes(1));
+        Assert.Equal([(Near.Id, 5000), (Far.Id, 5000)], worker.Starts);
+        worker.Finished = true;
+        worker.Credit[Far.Id] = true;
+        Frames(run, Now.AddMinutes(2));
+        Assert.True(run.Paused);
+        Assert.Contains("Copper Ore", run.Status);
+        Assert.Equal(1, run.Added);
+        worker.Credit[Near.Id] = true;
+        run.Resume();
+        Frames(run, Now.AddMinutes(3));
+        Assert.False(run.Active);
+        Assert.Equal(2, worker.Starts.Count);
+        Assert.Equal(1, run.Added);
+    }
+
+    [Fact]
+    public void Waits_within_the_original_run_limit_and_reports_a_later_revised_forecast()
+    {
+        var worker = new Worker();
+        worker.Routes[Timed.Id] = new(0, Now.AddMinutes(45));
+        var run = Make(worker, Timed);
+        var limit = Now.AddHours(1);
+        Frames(run, Now, limit);
+        Assert.Equal(Now.AddMinutes(45), run.NextWindow);
+        Frames(run, Now.AddMinutes(20), limit);
+        Assert.False(run.Paused);
+        worker.Routes[Timed.Id] = new(0, Now.AddHours(2));
+        Frames(run, Now.AddMinutes(30), limit);
+        Assert.True(run.Paused);
+        Assert.Equal(Now.AddHours(2), run.NextWindow);
+        Assert.Contains(Timed.Name, run.Status);
+        Assert.Empty(worker.Starts);
+        worker.Routes[Timed.Id] = new(0);
+        run.Resume();
+        Frames(run, Now.AddMinutes(31), limit);
+        Assert.Single(worker.Starts);
+    }
+
+    [Fact]
+    public void Starts_preparing_in_time_but_checks_the_actual_bite_time_against_the_run_limit()
+    {
+        var worker = new Worker();
+        var opens = Now.AddMinutes(70);
+        worker.Routes[Timed.Id] = new(OpensAt: opens, DepartsAt: Now.AddMinutes(50));
+        var run = Make(worker, Timed);
+        Frames(run, Now, Now.AddHours(1));
+        Assert.True(run.Paused);
+        Assert.Equal(opens, run.NextWindow);
+        Assert.Empty(worker.Starts);
+        run.Resume();
+        Frames(run, Now, Now.AddHours(2));
+        Assert.Equal(opens, run.NextWindow);
+        Frames(run, Now.AddMinutes(50), Now.AddHours(2));
+        Assert.Equal(Timed.Id, Assert.Single(worker.Starts).Id);
+    }
+
+    [Fact]
+    public void No_configured_limit_waits_for_a_known_window_until_it_opens()
+    {
+        var worker = new Worker();
+        worker.Routes[Timed.Id] = new(OpensAt: Now.AddDays(2));
+        var run = Make(worker, Timed);
+        Frames(run, Now);
+        Frames(run, Now.AddDays(1));
+        Assert.False(run.Paused);
+        Assert.Empty(worker.Starts);
+        Frames(run, Now.AddDays(2));
+        Assert.Equal(Timed.Id, Assert.Single(worker.Starts).Id);
+    }
+
+    [Fact]
+    public void Unread_or_unavailable_entries_never_report_completion()
+    {
+        var worker = new Worker();
+        worker.Credit[Near.Id] = null;
+        worker.Routes[Far.Id] = new(Blocked: "Equip a Miner gearset.");
+        var run = Make(worker, Near, Far);
+        Frames(run, Now);
+        Assert.True(run.Active && run.Paused);
+        Assert.Contains("gearset", run.Status);
+        Assert.Empty(worker.Starts);
+        worker.Credit[Near.Id] = false;
+        run.Resume();
+        Frames(run, Now);
+        Assert.Equal(Near.Id, Assert.Single(worker.Starts).Id);
+    }
+
+    [Fact]
+    public void A_window_lost_while_travelling_is_rescheduled_after_other_work()
+    {
+        var worker = new Worker();
+        var run = Make(worker, Near, Far);
+        Frames(run, Now);
+        worker.WindowClosed = worker.Finished = true;
+        worker.Routes[Near.Id] = new(OpensAt: Now.AddHours(1));
+        Frames(run, Now.AddSeconds(1));
+        Assert.Equal([(Near.Id, 5000), (Far.Id, 5000)], worker.Starts);
+        worker.WindowClosed = false;
+        worker.Credit[Far.Id] = worker.Finished = true;
+        Frames(run, Now.AddSeconds(2));
+        Assert.Equal(Now.AddHours(1), run.NextWindow);
+        Assert.False(run.Paused);
+    }
+
+    [Fact]
+    public void Releases_the_character_for_ocean_fishing_when_only_voyage_entries_remain()
+    {
+        var worker = new Worker();
+        var voyage = Timed with { Expedition = "Ocean Fishing" };
+        var run = Make(worker, Near, voyage);
+        Frames(run, Now);
+        worker.Credit[Near.Id] = worker.Finished = true;
+        Frames(run, Now.AddSeconds(1));
+        Assert.False(run.Active);
+        Assert.False(run.Problem);
+        Assert.Contains("Ocean Fishing", run.Status);
+        Assert.DoesNotContain("are complete", run.Status);
+        Assert.Single(worker.Starts);
+        var progress = new LogScan([Near, voyage]).Advance(2, worker.Recorded)!;
+        Assert.Equal(1, progress.Completed);
+        Assert.Equal(1, progress.MissingElsewhere);
+    }
+
+    [Fact]
+    public void Pauses_before_an_entry_if_the_player_takes_the_gear_out_while_waiting()
+    {
+        var worker = new Worker();
+        worker.Routes[Timed.Id] = new(OpensAt: Now.AddHours(1));
+        string? busy = null;
+        var run = new LogSession(worker, [Timed], 5000, beforeEntry: () => busy);
+        Frames(run, Now);
+        busy = "Put the rod away first.";
+        Frames(run, Now.AddHours(1));
+        Assert.True(run.Paused);
+        Assert.Equal(busy, run.Status);
+        Assert.Empty(worker.Starts);
+        busy = null;
+        run.Resume();
+        Frames(run, Now.AddHours(1));
+        Assert.Single(worker.Starts);
+    }
+
+    [Fact]
+    public void Manual_stop_waits_for_worker_cleanup_and_starts_no_further_entry()
+    {
+        var worker = new Worker();
+        var run = Make(worker, Near, Far);
+        Frames(run, Now);
+        run.Stop("Stopped.", false, false, Now);
+        Assert.True(worker.Stopping);
+        Frames(run, Now);
+        Assert.True(run.Active);
+        worker.Finished = true;
+        Frames(run, Now.AddSeconds(2));
+        Assert.False(run.Active);
+        Assert.Single(worker.Starts);
+    }
+
+    [Fact]
+    public void Reaching_the_bag_reserve_finishes_the_current_action_and_prevents_another()
+    {
+        var worker = new Worker();
+        var run = Make(worker, Near, Far);
+        Assert.Null(LogSession.InventoryBlocker(3, 2));
+        Frames(run, Now);
+        var reason = LogSession.InventoryBlocker(2, 2);
+        Assert.NotNull(reason);
+        run.Tick(Now, 134, securityStop: reason);
+        Assert.True(worker.Stopping);
+        worker.Finished = true;
+        run.Tick(Now, 134, securityStop: reason);
+        Assert.False(run.Active);
+        Assert.Equal(reason, run.Status);
+        Assert.Single(worker.Starts);
+        Assert.NotNull(LogSession.InventoryBlocker(0, 0));
+    }
+
+    [Fact]
+    public void Reaching_a_time_limit_prevents_new_work_and_allows_the_worker_to_put_gear_away()
+    {
+        var worker = new Worker();
+        var run = Make(worker, Near, Far);
+        Frames(run, Now);
+        var limit = Now.AddMinutes(2);
+        Frames(run, limit, limit);
+        Assert.True(worker.Stopping);
+        Assert.True(run.Active);
+        Assert.False(worker.Cancelled);
+        worker.Finished = true;
+        Frames(run, Now.AddMinutes(2));
+        Assert.False(run.Active);
+        Assert.True(run.Problem);
+        Assert.Contains("run time limit", run.Status);
+        Assert.Single(worker.Starts);
+    }
+
+    [Fact]
+    public void Uncertain_craft_requires_review_even_when_another_recipe_is_available()
+    {
+        var worker = new Worker();
+        var run = Make(worker, Near, Far);
+        Frames(run, Now);
+        worker.Failure = "Check your last synthesis.";
+        worker.NeedsReview = worker.Finished = true;
+        Frames(run, Now.AddSeconds(1));
+        Assert.True(run.Paused);
+        Assert.Equal("Check your last synthesis.", run.Status);
+        Assert.Single(worker.Starts);
+    }
+}

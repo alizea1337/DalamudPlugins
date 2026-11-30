@@ -1,0 +1,139 @@
+using System;
+using System.Collections.Generic;
+using Dalamud.Game.ClientState.Conditions;
+using Provenance.Core;
+using Provenance.Core.Data;
+using Provenance.Core.Game;
+using Provenance.Core.Logic.Run;
+using Provenance.Modules.Logbook.Game;
+using Provenance.Modules.Logbook.Logic;
+
+namespace Provenance.Modules.Logbook.Run;
+
+internal sealed class LogbookRun(CoreContext core, IReadOnlyDictionary<LogKind, ILogDiscipline> disciplines) : IActivity
+{
+    private LogSession? session;
+    private ulong character;
+    private DateTimeOffset started, loadingBy;
+
+    public const string Key = "logbook";
+    public string Name => Key;
+    public string BusyMessage => "The Logbook expedition is running.";
+    public LogKind Kind { get; private set; }
+    public bool Active => session?.Active == true;
+    public bool Paused => session?.Paused == true;
+    public bool Pausing => session?.Pausing == true;
+    public bool Working => Active && !Paused;
+    public bool Problem => session?.Problem == true;
+    public int Added => session?.Added ?? 0;
+    public string Status => session?.Status ?? "";
+    public string? StatusLine => Active ? $"{Kind} · {Status}" : null;
+
+    public string? Start(LogKind kind)
+    {
+        if (Active) return BusyMessage;
+        if (core.Activities.Blocker(this) is { } busy) return busy;
+        if (OtherPlugins.StartBlocker(lookFirst: true) is { } conflict) return conflict;
+        if (core.PlaceTest.Running) return "Finish the trip on the Places page first.";
+        if (!LogbookCharacter.Ready || Services.Objects.LocalPlayer is not { } player) return "Wait for your character to finish loading.";
+        if (InDuty || player.IsDead) return "Start Logbook outside a duty, with your character ready to act.";
+        if (core.Plans.Catalog is not { } catalog) return "The game data is still loading.";
+        if (kind != LogKind.Crafting && !Vnav.Available) return "Navigation is unavailable. Check the Navigation page.";
+        var discipline = disciplines[kind];
+        if (InventoryBlocker() is { } inventory) return inventory;
+        if (GearBlocker() is { } occupied) return occupied;
+        var entries = discipline.Entries(catalog);
+        if (entries.Count == 0) return "The game has supplied no entries for this log.";
+        core.Plans.CheckCharacter();
+        character = Services.PlayerState.ContentId;
+        started = DateTimeOffset.UtcNow;
+        loadingBy = default;
+        Kind = kind;
+        var gil = GameState.BagCount(1);
+        discipline.StartSession(gil);
+        session = new LogSession(discipline, entries, gil, kind != LogKind.Crafting, GearBlocker);
+        Travel.AdvancedUnstuck = core.Config.Security.AdvancedUnstuck;
+        Travel.StuckAfter = TimeSpan.FromSeconds(Math.Clamp(core.Config.Security.StuckSeconds, 3, 30));
+        core.Config.LastLoop = Key;
+        core.Config.Save();
+        DebugLog.BeginSession(Key);
+        Note($"Started the {kind} log.");
+        return null;
+    }
+
+    private static bool InDuty => Services.Condition[ConditionFlag.BoundByDuty] ||
+        Services.Condition[ConditionFlag.BoundByDuty56] || Services.Condition[ConditionFlag.BoundByDuty95];
+
+    private string? InventoryBlocker() => LogSession.InventoryBlocker(Stock.FreeSlots(), core.Config.Security.MinFreeSlots);
+
+    private string? GearBlocker()
+    {
+        foreach (var discipline in disciplines.Values)
+            if (discipline.StartBlocker() is { } reason) return reason;
+        if (Services.Condition[ConditionFlag.Gathering]) return "Leave the gathering point before starting an entry.";
+        if (Services.Condition[ConditionFlag.ExecutingCraftingAction] || Interact.IsOpen("Synthesis"))
+            return "Finish your current synthesis before starting an entry.";
+        return null;
+    }
+
+    public void Tick()
+    {
+        if (session is not { Active: true } run) return;
+        var now = DateTimeOffset.UtcNow;
+        var who = Services.PlayerState.IsLoaded ? Services.PlayerState.ContentId : 0;
+        if (!Services.ClientState.IsLoggedIn || Services.Condition[ConditionFlag.LoggingOut] || who != 0 && who != character)
+        {
+            Stop("The character changed or logged out.", true, true);
+            return;
+        }
+        if (who == 0 || Services.Objects.LocalPlayer == null ||
+            Services.Condition[ConditionFlag.BetweenAreas] || Services.Condition[ConditionFlag.BetweenAreas51])
+        {
+            if (loadingBy == default) loadingBy = now.AddMinutes(2);
+            if (now >= loadingBy) Stop("The area did not finish loading.", true, true);
+            return;
+        }
+        loadingBy = default;
+        if (InDuty || Services.Objects.LocalPlayer.IsDead)
+        {
+            Stop("Your character can no longer work on this log.", true, true);
+            return;
+        }
+        if (run.Paused) return;
+        var minutes = core.Config.Security.MaxRunMinutes;
+        DateTimeOffset? limit = minutes > 0 ? started.AddMinutes(minutes) : null;
+        var previous = run.Current;
+        run.Tick(now, Services.ClientState.TerritoryType, limit, InventoryBlocker());
+        if (run.Current != previous && run.Current is { } next) Note($"Working on {next.Name} (log entry {next.Id}).");
+        if (!run.Active || run.Paused) Note(run.Status);
+    }
+
+    public void Pause()
+    {
+        session?.Pause(DateTimeOffset.UtcNow);
+        if (Paused) Note(Status);
+    }
+
+    public void Resume()
+    {
+        if (!Paused) return;
+        if (OtherPlugins.StartBlocker(lookFirst: true) is { } conflict) { Note(conflict); Services.Chat.PrintError("[Provenance] " + conflict); return; }
+        if (InventoryBlocker() is { } inventory) { Services.Chat.PrintError("[Provenance] " + inventory); return; }
+        session!.Resume();
+    }
+
+    public void Stop(string reason = "Stopped.", bool problem = false, bool now = false)
+    {
+        if (!Active) return;
+        session!.Stop(reason, problem, now, DateTimeOffset.UtcNow);
+        if (!Active) Note(Status);
+    }
+
+    public void Note(string text) => DebugLog.Write(Key, text);
+
+    public void Unload()
+    {
+        Stop("Provenance was unloaded.", true, true);
+        foreach (var discipline in disciplines.Values) discipline.Reset();
+    }
+}

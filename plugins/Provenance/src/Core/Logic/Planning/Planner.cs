@@ -20,6 +20,17 @@ public static class Planner
     private const int MaxTreeDepth = 12;
 
     public static Plan Build(Order order, IGameCatalog catalog, IReadOnlyDictionary<uint, int> owned, PlannerOptions options)
+        => Build(order, catalog, owned, options, null);
+
+    /// <summary>Make one synthesis of this particular recipe, using the usual supply choices for its ingredients.</summary>
+    public static Plan CraftOnce(RecipeInfo recipe, IGameCatalog catalog, IReadOnlyDictionary<uint, int> owned, PlannerOptions options)
+    {
+        var order = new Order();
+        order.Add(recipe.ItemId, 1, recipe.RecipeId, hq: false);
+        return Build(order, catalog, owned, options, recipe);
+    }
+
+    private static Plan Build(Order order, IGameCatalog catalog, IReadOnlyDictionary<uint, int> owned, PlannerOptions options, RecipeInfo? exactRecipe)
     {
         var ordered = order.Lines.Where(l => l.Quantity > 0).ToList();
         // Master books and folklore tomes on the order are read, not made: they become book lines below (one
@@ -192,7 +203,7 @@ public static class Planner
             // Order items are made or gathered on top of what's already owned ("2000 more"), unless the
             // user asks to count them. Materials always use what's owned first. Bait only counts what the
             // run can cast with.
-            var ignoreStock = line.IsTarget && !options.CountOwnedTargets;
+            var ignoreStock = line.IsTarget && (exactRecipe != null || !options.CountOwnedTargets);
             // Made in high quality: only the HQ ones owned count (NQ ones would pull the quality down).
             var stock = ignoreStock ? 0
                 : Math.Max(0, isBait && options.BaitOnHand != null ? options.BaitOnHand(id)
@@ -283,7 +294,14 @@ public static class Planner
             var line = new PlanLine { ItemId = itemId, IsTarget = isTarget };
             lines[itemId] = line;
 
-            var (recipe, blocked) = PickRecipe(itemId, recipeId);
+            var required = isTarget ? exactRecipe : null;
+            if (required != null && options.RecipeBlocker?.Invoke(required) is { } why)
+            {
+                line.Supply = Supply.Manual;
+                line.ManualReason = why;
+                return line;
+            }
+            var (recipe, blocked) = required != null ? (required, (string?)null) : PickRecipe(itemId, recipeId);
             if (recipe != null)
             {
                 line.Supply = Supply.Craft;

@@ -69,6 +69,7 @@ internal sealed partial class RunEngine
     /// </summary>
     private void StartCraftingBetween(TimeSpan next)
     {
+        if (hosted && !SafeHere()) { HandBackToGathering(log: false); return; }
         Gather.Pause();
         Fish.Pause();
         craftingBetween = true;

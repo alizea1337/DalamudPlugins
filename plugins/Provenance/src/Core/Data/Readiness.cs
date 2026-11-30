@@ -27,11 +27,12 @@ internal static class Readiness
     /// <param name="fishOutlook">Where and when a fish can be fished (<see cref="PlanService.Outlook"/>); null skips the fish checks.</param>
     /// <param name="qualityNote">For a craft made in high quality: how often it comes out HQ when its best rotation falls short; null when it doesn't (or isn't known yet).</param>
     public static List<ReadinessIssue> Check(Plan plan, GameCatalog catalog, CharacterProfile? profile, Configuration cfg,
-        Func<RecipeInfo, bool, string?> rotationProblem, Func<uint, FishOutlook?>? fishOutlook = null, Func<RecipeInfo, string?>? qualityNote = null)
+        Func<RecipeInfo, bool, string?> rotationProblem, Func<uint, FishOutlook?>? fishOutlook = null, Func<RecipeInfo, string?>? qualityNote = null,
+        Logic.Orders.Order? order = null)
     {
         var issues = new List<ReadinessIssue>();
         if (plan.Lines.Count == 0) return issues;
-        var hqItems = cfg.Order.Lines.Where(o => o.Hq).Select(o => o.ItemId).ToHashSet();
+        var hqItems = (order ?? cfg.Order).Lines.Where(o => o.Hq).Select(o => o.ItemId).ToHashSet();
 
         // Crafting: the game's minimum stats, specialist recipes, and whether any rotation finishes the craft.
         foreach (var line in plan.CraftSteps.Where(l => l.Recipe != null && l.Crafts > 0))

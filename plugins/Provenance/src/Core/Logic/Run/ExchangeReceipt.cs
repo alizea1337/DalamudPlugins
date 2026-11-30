@@ -1,0 +1,26 @@
+using System;
+
+namespace Provenance.Core.Logic.Run;
+
+internal enum ExchangeState { Waiting, Received, TimedOut }
+
+/// <summary>One submitted exchange. Keep its confirmation and inventory acknowledgement together.</summary>
+internal sealed class ExchangeReceipt(int owned, bool buying, DateTime sent, long countExpected = 1)
+{
+    private readonly DateTime deadline = sent.AddSeconds(12);
+    private bool confirmed;
+
+    public ExchangeState Read(int count, DateTime now)
+    {
+        var moved = buying ? (long)count - owned : (long)owned - count;
+        if (moved >= countExpected) return ExchangeState.Received;
+        return now >= deadline ? ExchangeState.TimedOut : ExchangeState.Waiting;
+    }
+
+    public bool TryConfirm(DateTime now, bool sceneBusy, bool buttonReady)
+    {
+        if (!buying || confirmed || now >= deadline || sceneBusy || !buttonReady) return false;
+        confirmed = true;
+        return true;
+    }
+}

@@ -216,7 +216,7 @@ internal static unsafe class Interact
 
     public static void Close(string name)
     {
-        if (GenericHelpers.TryGetAddonByName<AtkUnitBase>(name, out var a) && a->IsVisible) a->Close(true);
+        if (GenericHelpers.TryGetAddonByName<AtkUnitBase>(name, out var a) && a->IsVisible && !Scene.Busy) a->Close(true);
     }
 
     /// <summary>A button that's there, enabled and wired to its event (each pointer checked before it's followed).</summary>

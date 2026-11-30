@@ -182,8 +182,9 @@ internal sealed partial class RunEngine
         if (log.Count > 80) log.RemoveAt(log.Count - 1);
     }
 
-    private static void Notify(string text, bool problem)
+    private void Notify(string text, bool problem)
     {
+        if (hosted) return;
         Services.Notifications.AddNotification(new Notification
         {
             Title = "Provenance",

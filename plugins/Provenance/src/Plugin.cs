@@ -33,6 +33,7 @@ public sealed class Plugin : IDalamudPlugin
     // The modules, in the order their activities tick. Only this file knows them by name: each owns its run or
     // loop, its plan and its pages, and plugs into the core through Context.Add.
     internal Modules.Orders.OrdersModule Orders { get; }
+    internal Modules.Logbook.LogbookModule Logbook { get; }
     internal Modules.Cosmic.CosmicModule Cosmic { get; }
     internal Modules.Deliveries.DeliveriesModule Deliveries { get; }
     internal Modules.Tribes.TribesModule Tribes { get; }
@@ -78,6 +79,9 @@ public sealed class Plugin : IDalamudPlugin
         // order, as part of it (the allied societies only start theirs once it is ready).
         Plans = new PlanService(() => Config, Raphael, new[]
         {
+            Modules.Logbook.Run.CraftingLog.GameData,
+            Modules.Logbook.Run.GatheringLog.GameData,
+            Modules.Logbook.Run.FishingLog.GameData,
             Modules.Cosmic.CosmicModule.GameData,
             Modules.Deliveries.DeliveriesModule.GameData,
             Modules.Tribes.TribesModule.GameData,
@@ -85,12 +89,15 @@ public sealed class Plugin : IDalamudPlugin
         angler = new Core.Game.Fishing.Angler();
         Context = new Core.CoreContext(Config, Plans, Raphael, Activities, angler);
         Orders = new Modules.Orders.OrdersModule(Context);
+        Logbook = new Modules.Logbook.LogbookModule(Context);
+        Context.RecipeProduction = Orders.Runs.ProductionFor(Logbook.Activity);
         Cosmic = new Modules.Cosmic.CosmicModule(Context);
         Deliveries = new Modules.Deliveries.DeliveriesModule(Context);
         Tribes = new Modules.Tribes.TribesModule(Context);
         GrandCompany = new Modules.GrandCompany.GrandCompanyModule(Context);
         // In the order they tick.
         Context.Add(Orders);
+        Context.Add(Logbook);
         Context.Add(Cosmic);
         Context.Add(Deliveries);
         Context.Add(Tribes);
@@ -119,6 +126,7 @@ public sealed class Plugin : IDalamudPlugin
                 Tribes.Page,
                 Deliveries.Page,
                 GrandCompany.Page,
+                Logbook.Page,
                 new PlaceholderPage(Context, "The Diadem", FontAwesomeIcon.Cloud, "gathering in the Diadem"),
                 new PlaceholderPage(Context, "Ocean Fishing", FontAwesomeIcon.Ship, "ocean fishing voyages"),
             }, FontAwesomeIcon.Compass),
@@ -451,6 +459,8 @@ public sealed class Plugin : IDalamudPlugin
     {
         try
         {
+            var pause = TickPause();
+            GameState.AreaLoads.Observe(pause.Loading);
             // First: YesAlready and TextAdvance stand aside before a run that just started or resumed does anything.
             OtherPlugins.Tick(Context);
             Plans.Tick();
@@ -458,7 +468,6 @@ public sealed class Plugin : IDalamudPlugin
             if (Main.IsOpen && Services.ClientState.IsLoggedIn) Context.PlaceWatch.Refresh();
             // One that throws doesn't skip the rest of the frame (the security checks); one that keeps throwing is stopped.
             var now = DateTime.UtcNow;
-            var pause = TickPause();
             Activities.Tick((a, e) => Services.Log.Error(e, "{Activity} tick failed", a.Name), now, pause);
             serverBar?.Update();
             TickNavigation();

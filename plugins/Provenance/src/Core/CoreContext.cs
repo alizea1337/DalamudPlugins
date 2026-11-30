@@ -45,6 +45,7 @@ internal sealed class CoreContext
 
     public Configuration Config { get; }
     public PlanService Plans { get; }
+    public IRecipeProduction RecipeProduction { get; set; } = null!;
     public Raphael Raphael { get; }
 
     /// <summary>The order run and the loops as one: only one is under way at a time.</summary>

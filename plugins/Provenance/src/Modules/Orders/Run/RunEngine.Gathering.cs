@@ -15,7 +15,7 @@ internal sealed partial class RunEngine
 {
     private void StartGatherOrCraft()
     {
-        core.Plans.Invalidate();
+        plans.Invalidate();
         var targets = GatherTargets.Build(ActivePlan, BagNq);
         if (targets.Count > 0) StartGathering(targets);
         else StartCrafting();
@@ -70,6 +70,8 @@ internal sealed partial class RunEngine
     private void TickGathering()
     {
         if (Gather.Failure is { } failure) { Stop(failure, true, now: true); return; }
+        // Let the land worker observe the result of its accepted click before handing its targets to another worker.
+        if (hosted && worker == Worker.Land && Gather.OpeningNode) { Detail = Gather.Status; return; }
         // The collectables for a reduction are in, but reducing them would take something else too: say what.
         if (((Gather.Waiting && Gather.ReduceBlocked is { } landBlocked ? landBlocked : null)
              ?? (!Fish.Running && Fish.ReduceBlocked is { } fishBlocked ? fishBlocked : null)) is { } blocked
@@ -132,7 +134,7 @@ internal sealed partial class RunEngine
             }
             Core.Workers.Gathering.Upkeep.CloseReductionWindows();
             // The fisher's by-catch tally is read before it stops.
-            var byCatch = fishBegun ? ByCatchToDiscard().ToList() : new List<(uint, int)>();
+            var byCatch = !hosted && fishBegun ? ByCatchToDiscard().ToList() : new List<(uint, int)>();
             Gather.Pause();
             Gather.Stop();
             StopFisher();
@@ -145,7 +147,7 @@ internal sealed partial class RunEngine
                 Add("Caught and used as bait along the way: " + string.Join(", ", usedAsBait.Select(kv => $"{kv.Value}× {ItemName(kv.Key)}")) + ".", false);
             fishWaits.Clear();
             // While earning scrips the extras stay: they become more collectables. By-catch goes either way.
-            var extras = Settings.DiscardExtras && !scripPhase ? TargetExtras() : new List<(uint, int)>();
+            var extras = !hosted && Settings.DiscardExtras && !scripPhase ? TargetExtras() : new List<(uint, int)>();
             cleanup.Begin(extras, byCatch);
             if (!cleanup.Done)
             {

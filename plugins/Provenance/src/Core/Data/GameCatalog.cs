@@ -43,6 +43,7 @@ internal sealed class GameCatalog : IGameCatalog
     private readonly Dictionary<uint, RecipeInfo> recipesById = new();
     private readonly Dictionary<uint, ItemSources> sources = new();
     private readonly Dictionary<string, uint> itemsByName = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<uint, uint> soleItemByIcon = new();
     private readonly ConcurrentDictionary<uint, (string Name, uint Icon)> itemCache = new();
 
     public IReadOnlyList<BrowseEntry> Browse { get; private set; } = Array.Empty<BrowseEntry>();
@@ -134,6 +135,8 @@ internal sealed class GameCatalog : IGameCatalog
         return string.Join(' ', p);
     }
     public uint ItemIcon(uint itemId) => Lookup(itemId).Icon;
+    /// <summary>A currency-only exchange exposes its currency as an icon. Shared icons cannot establish its identity.</summary>
+    public uint SoleItemWithIcon(uint icon) => soleItemByIcon.GetValueOrDefault(icon);
     public IReadOnlyList<RecipeInfo> RecipesFor(uint itemId) => recipesByItem.TryGetValue(itemId, out var l) ? l : NoRecipes;
     public RecipeInfo? Recipe(uint recipeId) => recipesById.GetValueOrDefault(recipeId);
 
@@ -648,6 +651,7 @@ internal sealed class GameCatalog : IGameCatalog
         {
             var name = item.Name.ExtractText();
             if (name.Length == 0) continue;
+            if (item.Icon != 0 && !soleItemByIcon.TryAdd(item.Icon, item.RowId)) soleItemByIcon[item.Icon] = 0;
             // Several rows can share a name: keep the first, unless a later one is craftable or obtainable and it isn't.
             if (!itemsByName.TryGetValue(name, out var existing) || (!IsUseful(existing) && IsUseful(item.RowId)))
                 itemsByName[name] = item.RowId;
@@ -767,7 +771,7 @@ internal sealed class GameCatalog : IGameCatalog
         bool Want(uint item, uint currency) => wanted.Contains(item) && !scrips.Contains(currency);
         var where = ExchangeIndex.Build(Want, npcPositions);
         foreach (var group in ExchangeIndex.Sales(Want).Values.SelectMany(l => l).GroupBy(s => s.Item))
-            foreach (var (item, currency, cost) in group.GroupBy(s => s.Currency).Select(g => g.MinBy(s => s.Cost)).OrderBy(s => s.Cost))
+            foreach (var (item, currency, cost, _) in group.GroupBy(s => s.Currency).Select(g => g.MinBy(s => s.Cost)).OrderBy(s => s.Cost))
             {
                 var offer = where.For(item).FirstOrDefault(o => o.CurrencyItemId == currency);
                 var at = offer == null ? "" : offer.PlaceName.Length > 0 ? $"{offer.Who} in {offer.PlaceName}" : offer.Who;

@@ -317,6 +317,22 @@ As soon as it's gold; a time attack as soon as the items are in. With only a few
 reports whatever medal it has, and it abandons the mission only when it's below bronze then. It reports only
 once the gathering window is closed and nothing else is under way.
 
+## Logbook
+
+### Why is an item I own still missing?
+
+The game records the recipe you made, the gathering entry you discovered or the fish you caught. Buying an
+item or bringing it out of storage does not earn that record. Logbook can use materials you already own.
+If two crafters have recipes for the same item, each recipe earns its own check mark. A shared Miner and
+Botanist discovery counts once.
+
+### What happens when only timed entries or voyage fish are left?
+
+Logbook works on entries available now before waiting for a known gathering or fishing window. If that
+window opens beyond your run time limit in Security, the expedition pauses and shows its local opening
+time. With no limit set, it waits until the window opens. Fish caught on an Ocean Fishing voyage count in
+the Fishing tab. Voyage fish carry the *Ocean Fishing* label so you can see which ones to catch at sea.
+
 ## Custom Deliveries
 
 ### Which goal does the delivery run pick for me?
@@ -608,11 +624,10 @@ game master can summon a character, for example) or a game master is around, and
 player appears close by or a hidden player is close by. Your own teleports, Provenance's own trips and your
 party never count; it's under Settings, Security.
 
-### Why is a player in the debug log shown as a "ref"?
+### What does a Tripwire stop record?
 
-When a player sets the Tripwire off, the debug log writes their name and world base64-encoded, as a "ref", so
-it doesn't read at a glance in a bug report. Base64 is an encoding, not a hash: anyone can decode it, which is
-what makes it useful for debugging. Remove that line before you post a report if you'd rather not share it.
+Your in-game chat can show the player's name. New debug logs and bug reports record the reason for the stop
+and how far away the player was. Older logs can contain a name and world in an encoded reference.
 
 ### Which plugins get in Provenance's way?
 

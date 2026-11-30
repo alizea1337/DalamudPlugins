@@ -69,37 +69,51 @@ internal sealed partial class RunEngine
     /// Ends fishing. With the rod still out (or a catch or spearfishing window under way), the fisher keeps
     /// its ticks for a while after this until it has reeled in: <see cref="TickFishWindDown"/>.
     /// </summary>
-    private void StopFisher()
+    private void StopFisher(bool now = false)
     {
-        if (!fishBegun) return;
+        if (!fishBegun && !ReelingIn) return;
+        if (now)
+        {
+            Fish.Stop(now: true);
+            fishWindDownUntil = default;
+            return;
+        }
         var gone = !Services.ClientState.IsLoggedIn || Services.Objects.LocalPlayer is not { IsDead: false };
         var rodOut = Fish.Busy || Services.Condition[ConditionFlag.Fishing];
         Fish.Stop(now: gone);
-        if (!rodOut || gone) return;
+        if ((hosted ? Fish.Idle : !rodOut) || gone) return;
         fishWindDownUntil = DateTime.UtcNow + WindDown;
         windDownTickFailed = false;
     }
 
     /// <summary>The fisher's tick threw during the wind-down: only Quit is pressed from then on.</summary>
     private bool windDownTickFailed;
+    private bool windDownNeedsReview;
+    private const string CheckFishingGear = "Put the rod away or close the spearfishing window before continuing.";
 
     /// <summary>
     /// Fishing stopped with something still out (the run ended, or went on past gathering): the fisher keeps its
     /// ticks while it is busy, as it reels in, lets the bite go and closes a spearfishing window; Quit is pressed
     /// here too in the last seconds. A gathering stage ticks the fisher itself.
     /// </summary>
-    private void TickFishWindDown()
+    private void TickFishWindDown(bool ownsTick = false)
     {
-        if (!Fish.Busy && !Services.Condition[ConditionFlag.Fishing])
+        if (hosted ? Fish.Idle : !Fish.Busy && !Services.Condition[ConditionFlag.Fishing])
         {
             fishWindDownUntil = default;
             return;
         }
-        if (Active && Stage == RunStage.Gather) return;
+        if (!ownsTick && Active && Stage == RunStage.Gather) return;
         var now = DateTime.UtcNow;
         if (now > fishWindDownUntil)
         {
             fishWindDownUntil = default;
+            Fish.EndWindDown();
+            if (hosted && Fish.GearOut)
+            {
+                windDownNeedsReview = true;
+                if (Active) Stop(CheckFishingGear, true, now: true);
+            }
             if (Services.Condition[ConditionFlag.Fishing]) Add("The fishing rod is still out; use Quit to put it away.", true);
             return;
         }
@@ -118,11 +132,13 @@ internal sealed partial class RunEngine
         if (fishWindDownUntil - now < TimeSpan.FromSeconds(10)) LastResortQuit();
     }
 
+    public bool ReelingIn => fishWindDownUntil != default;
+
     /// <summary>The fisher didn't reel in: Quit, at most every 3 s, never while dead, zoning or in a cutscene.</summary>
     private void LastResortQuit()
     {
         var c = Services.Condition;
-        if (!c[ConditionFlag.Fishing] || DateTime.UtcNow < nextQuitPress) return;
+        if (!c[ConditionFlag.Fishing] || DateTime.UtcNow < nextQuitPress || !Fish.MayQuitRod) return;
         if (Services.Objects.LocalPlayer is not { IsDead: false } || c[ConditionFlag.BetweenAreas]
             || c[ConditionFlag.OccupiedInCutSceneEvent] || c[ConditionFlag.WatchingCutscene] || c[ConditionFlag.WatchingCutscene78]) return;
         nextQuitPress = DateTime.UtcNow.AddSeconds(3);

@@ -37,6 +37,7 @@ public class ArchitectureTests
     private static readonly (string Member, string Module)[] PluginMembers =
     {
         ("Runs", "Orders"), ("Orders", "Orders"),
+        ("Logbook", "Logbook"),
         ("CosmicLoop", "Cosmic"), ("CosmicPlanner", "Cosmic"), ("Cosmic", "Cosmic"),
         ("DeliveryLoop", "Deliveries"), ("DeliveryPlanning", "Deliveries"), ("Deliveries", "Deliveries"),
         ("TribeLoop", "Tribes"), ("TribePlanning", "Tribes"), ("Tribes", "Tribes"),

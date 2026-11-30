@@ -1,0 +1,130 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
+using FFXIVClientStructs.FFXIV.Client.Game;
+using Lumina.Excel.Sheets;
+using Provenance.Core;
+using Provenance.Core.Data;
+using Provenance.Core.Game;
+using Provenance.Core.Logic.Catalog;
+using Provenance.Core.Logic.Character;
+using Provenance.Core.Logic.SavedPlaces;
+using Provenance.Modules.Logbook.Logic;
+
+namespace Provenance.Modules.Logbook.Game;
+
+/// <summary>One framework-thread survey. Entries share the same gear, travel origins and node distances.</summary>
+internal sealed class GatheringSurvey
+{
+    private readonly CoreContext core;
+    private readonly GameCatalog catalog;
+    private readonly uint here = Services.ClientState.TerritoryType;
+    private readonly Vector3 player = Services.Objects.LocalPlayer!.Position;
+    private readonly List<Teleporter.Destination> destinations = Teleporter.Unlocked();
+    private readonly Dictionary<uint, (int Level, bool Ready, int? Perception)> jobs = new();
+    private readonly Dictionary<uint, bool> tomes = new();
+    private readonly Dictionary<uint, bool> quests = new();
+    private readonly Dictionary<uint, (Vector3[] Landings, bool Aethernet)?> zones = new();
+    private readonly Dictionary<uint, GatheringSite?> sites = new();
+
+    public GatheringSurvey(CoreContext core, GameCatalog catalog)
+    {
+        this.core = core;
+        this.catalog = catalog;
+    }
+
+    public (LogOpportunity Opportunity, GatheringSite? Site) Inspect(LogEntry entry, DateTimeOffset now)
+    {
+        var discovery = catalog.Part<GatheringBook>()[entry.Id];
+        if (discovery.Collectable && !QuestDone(67631)) return Block("Unlock collectables through Inscrutable Tastes.");
+        if (discovery.QuestId != 0 && !QuestDone(discovery.QuestId))
+        {
+            var name = Services.Data.GetExcelSheet<Quest>().GetRowOrDefault(discovery.QuestId)?.Name.ExtractText();
+            return Block($"Complete {name ?? "the gathering quest"} to gather this item.");
+        }
+        if (Items.IsCrystal(entry.ItemId) && GameState.BagCount(entry.ItemId, false) >= 9999)
+            return Block("Make room in your crystal inventory.");
+
+        var first = InspectJob(discovery, entry.JobId, now);
+        if (entry.OtherJobId == 0) return first;
+        var other = InspectJob(discovery, entry.OtherJobId, now);
+        if (first.Site == null) return other.Site == null && first.Opportunity.Blocked != other.Opportunity.Blocked
+            ? Block($"{first.Opportunity.Blocked} {other.Opportunity.Blocked}") : other;
+        if (other.Site == null) return first;
+        var a = (first.Opportunity.OpensAt ?? now, first.Opportunity.TravelCost);
+        var b = (other.Opportunity.OpensAt ?? now, other.Opportunity.TravelCost);
+        return a.CompareTo(b) <= 0 ? first : other;
+    }
+
+    private (LogOpportunity Opportunity, GatheringSite? Site) InspectJob(GatheringDiscovery discovery, uint jobId, DateTimeOffset now)
+    {
+        var job = Job(jobId);
+        if (job.Level < discovery.Level) return Block($"Requires {ClassJobs.Abbreviation(jobId)} level {discovery.Level}.");
+        if (!job.Ready) return Block($"Save a gearset for {ClassJobs.Abbreviation(jobId)}.");
+        if (discovery.Perception > job.Perception) return Block($"Requires {discovery.Perception} Perception on {ClassJobs.Abbreviation(jobId)}.");
+        uint missingTome = 0;
+        var level = int.MaxValue;
+        var anyUnlocked = false;
+        var options = new List<GatheringSite>();
+        foreach (var point in catalog.GatherPoints(discovery.NodeItemId))
+        {
+            if (point.ClassJobId != jobId) continue;
+            level = Math.Min(level, point.Level);
+            if (job.Level < point.Level) continue;
+            if (point.Tome != 0 && !TomeRead(point.Tome)) { missingTome = point.Tome; continue; }
+            anyUnlocked = true;
+            if (Site(point) is { } site) options.Add(site);
+        }
+        if (GatheringRoute.Pick(options, now) is { } pick)
+            return (new LogOpportunity(pick.Site.TravelSeconds, pick.OpensAt, DepartsAt: pick.DepartsAt,
+                ArrivesAt: now.AddSeconds(pick.Site.TravelSeconds)), pick.Site);
+        if (level != int.MaxValue && job.Level < level) return Block($"Requires {ClassJobs.Abbreviation(jobId)} level {level}.");
+        if (!anyUnlocked && missingTome != 0) return Block($"Read {catalog.ItemName(missingTome)}.");
+        return Block("No reachable gathering point with a known position and opening time.");
+    }
+
+    private static (LogOpportunity, GatheringSite?) Block(string reason) => (new LogOpportunity(Blocked: reason), null);
+
+    private bool QuestDone(uint id) => quests.TryGetValue(id, out var done) ? done : quests[id] = QuestManager.IsQuestComplete(id);
+
+    private bool TomeRead(uint item) => tomes.TryGetValue(item, out var read) ? read : tomes[item] = ItemUnlocks.IsLearned(item);
+
+    private (int Level, bool Ready, int? Perception) Job(uint job)
+    {
+        if (jobs.TryGetValue(job, out var cached)) return cached;
+        var equipped = GameState.CurrentJob == job;
+        int? perception = equipped ? GameState.LiveStats(Discipline.Land)[1]
+            : core.Plans.Profile?.Job(job) is { Source: StatSource.Measured or StatSource.GearAndBase, Stats.Length: >= 2 } j ? j.Stats[1] : null;
+        return jobs[job] = (PlanService.JobLevel(job), equipped || GameState.BestGearset(job) >= 0, perception);
+    }
+
+    private GatheringSite? Site(GatherPoint point)
+    {
+        if (sites.TryGetValue(point.PointId, out var cached)) return cached;
+        GatheringSite? best = null;
+        if (Origin(point.TerritoryId) is { } origin)
+        {
+            var remote = point.TerritoryId != here;
+            foreach (var position in catalog.Gather.Positions(point.PointId))
+            {
+                var walk = origin.Landings.Length == 0 ? 35f : origin.Landings.Min(p => Vector3.Distance(p, position));
+                var seconds = TripTime.Seconds(new Trip(Teleport: remote, Aethernet: origin.Aethernet, WalkYalms: walk));
+                if (best == null || seconds < best.Value.TravelSeconds)
+                    best = new GatheringSite(point.BaseId, point.TerritoryId, position, seconds, point.Timed, point.Mask, point.ClassJobId);
+            }
+        }
+        return sites[point.PointId] = best;
+    }
+
+    private (Vector3[] Landings, bool Aethernet)? Origin(uint zone)
+    {
+        if (zones.TryGetValue(zone, out var known)) return known;
+        if (zone == here) return zones[zone] = ([player], false);
+        var direct = destinations.Where(d => d.TerritoryId == zone && d.Estate == null).ToList();
+        if (direct.Count > 0) return zones[zone] = (direct.Select(d => Teleporter.Position(d.AetheryteId)).OfType<Vector3>().ToArray(), false);
+        if (Teleporter.AethernetRoute(zone) is { } route)
+            return zones[zone] = (Teleporter.Position(route.Shard) is { } pos ? [pos] : [], true);
+        return zones[zone] = null;
+    }
+}

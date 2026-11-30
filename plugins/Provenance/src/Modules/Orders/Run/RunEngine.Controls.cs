@@ -101,7 +101,7 @@ internal sealed partial class RunEngine
         }
         Gather.Pause();
         Gather.Stop();
-        StopFisher();
+        StopFisher(now: hosted && now);
         CancelNodeTrip();
         cleanup.Cancel();
         cleaning = false;
@@ -109,6 +109,11 @@ internal sealed partial class RunEngine
         Retainers.Cancel();
         Books.Cancel();
         TurnIn.Cancel();
+        if (hosted)
+        {
+            if (Stage == RunStage.Learn && buyingBooks && Books.NeedsReview) scripReview = Books.Failure;
+            if (Stage == RunStage.TurnIn && TurnIn.NeedsReview) scripReview = TurnIn.Failure;
+        }
         Hunt.Cancel();
         Home.Cancel();
         pendingEnd = null;
@@ -118,7 +123,7 @@ internal sealed partial class RunEngine
 
     private void Finish()
     {
-        if (scripPhase && !extrasCrafted && ExtraCollectables() is { Count: > 0 } extra)
+        if (!hosted && scripPhase && !extrasCrafted && ExtraCollectables() is { Count: > 0 } extra)
         {
             // Leftover materials make more collectables: craft them before going to the appraiser.
             extrasCrafted = true;
@@ -139,7 +144,7 @@ internal sealed partial class RunEngine
             ? "Everything for this order is gathered and crafted."
             : $"Done, but {skipped.Count} {(skipped.Count == 1 ? "recipe was" : "recipes were")} skipped: " + string.Join("; ", skipped.Select(h => $"{core.Plans.Catalog!.ItemName(h.Job.Recipe.ItemId)} ({h.Skipped})")) + ".";
         var headline = skipped.Count > 0 ? "Order not finished" : "Order done";
-        if (Home.Begin(core.Config.AfterOrder, startedAt))
+        if (!hosted && Home.Begin(core.Config.AfterOrder, startedAt))
         {
             pendingEnd = (headline, detail, skipped.Count > 0);
             Stage = RunStage.Return;
@@ -170,6 +175,6 @@ internal sealed partial class RunEngine
         Detail = detail;
         NextWindow = null;
         Add(detail, problem);
-        Notify(phase == RunPhase.Finished ? headline + " for " + core.Config.Order.Name + ". " + detail : detail, problem);
+        Notify(phase == RunPhase.Finished ? headline + " for " + plans.Order.Name + ". " + detail : detail, problem);
     }
 }
