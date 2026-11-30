@@ -99,6 +99,8 @@ public class OceanAnglingTests
     [InlineData(30, true, true, RodPhase.Bite, OceanRodStep.Fish)]
     [InlineData(31, false, false, RodPhase.Idle, OceanRodStep.Begin)]
     [InlineData(270, true, true, RodPhase.LineOut, OceanRodStep.ReelIn)]
+    [InlineData(270, true, true, RodPhase.Bite, OceanRodStep.Fish)]
+    [InlineData(270, true, true, RodPhase.Busy, OceanRodStep.Fish)]
     [InlineData(270, true, true, RodPhase.Ready, OceanRodStep.Begin)]
     [InlineData(270, true, false, RodPhase.Bite, OceanRodStep.Fish)]
     public void The_last_cast_can_land_and_a_change_of_water_replaces_the_old_preset(int secondsLeft, bool active,

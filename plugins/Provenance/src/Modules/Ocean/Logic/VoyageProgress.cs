@@ -20,9 +20,10 @@ public sealed class VoyageProgress
     }
 
     public static bool CanWait(DateTimeOffset start, DateTimeOffset registration, int maxMinutes)
-        => maxMinutes <= 0 || registration < start.AddMinutes(maxMinutes);
+        // The duty can fill at the end of registration. Reserve the queue window plus 30 minutes at sea.
+        => registration.AddMinutes(45) <= start.AddMinutes(maxMinutes > 0 ? maxMinutes : 24 * 60);
 
-    public VoyageState Observe(DateTimeOffset now, bool onShip, bool finished)
+    public VoyageState Observe(DateTimeOffset now, bool onShip, bool finished, bool enteringDuty = false)
     {
         if (onShip && finished) return VoyageState.Completed;
         if (now >= deadline) return VoyageState.Expired;
@@ -32,7 +33,7 @@ public sealed class VoyageProgress
             lostShip = null;
             return VoyageState.AtSea;
         }
-        if (!sawShip) return VoyageState.BeforeBoarding;
+        if (!sawShip && !enteringDuty && lostShip == null) return VoyageState.BeforeBoarding;
         lostShip ??= now;
         return now - lostShip.Value < TimeSpan.FromSeconds(30) ? VoyageState.ChangingArea : VoyageState.Left;
     }

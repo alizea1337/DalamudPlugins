@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
 using Provenance.Core.Logic.Fishing;
 using Xunit;
@@ -27,5 +28,15 @@ public class OceanCatalogDataTests
             if (File.Exists(path)) return JsonDocument.Parse(File.ReadAllBytes(path));
         }
         throw new FileNotFoundException("Provenance/Resources/fish.json");
+    }
+
+    [Fact]
+    public void Every_shipped_voyage_species_has_a_score_and_time_band()
+    {
+        using var fish = Shipped();
+        var ocean = fish.RootElement.GetProperty("fish").EnumerateObject()
+            .Where(p => p.Value.GetProperty("ocean").GetBoolean()).ToArray();
+        Assert.Equal(259, ocean.Length);
+        Assert.All(ocean, p => Assert.NotNull(VoyageCatch.Read(p.Value)));
     }
 }

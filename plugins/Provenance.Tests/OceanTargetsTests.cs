@@ -45,6 +45,17 @@ public class OceanTargetsTests
     }
 
     [Fact]
+    public void A_guide_sailing_prepares_special_bait_only_for_reachable_missing_fish()
+    {
+        var target = Entry(29753, 238, 50, 2, Tug.Weak, 27590);
+        var known = Entry(29756, 238, 100, 2, Tug.Weak, 36593);
+        var catalog = Catalog(target, known);
+        var tackle = OceanTargets.TackleFor(catalog, Rhotano, new HashSet<uint> { target.GuideId }, _ => true, _ => true);
+        Assert.Contains(27590u, tackle);
+        Assert.DoesNotContain(36593u, tackle);
+    }
+
+    [Fact]
     public void Missing_bait_keeps_the_guide_target_visible_while_fishing_with_owned_bait()
     {
         var wanted = Entry(29753, 238, 500, 4, Tug.Weak, 29715);

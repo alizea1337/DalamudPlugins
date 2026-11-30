@@ -44,7 +44,8 @@ internal sealed class OceanPage(CoreContext core, OceanRun run) : Page(core), IC
                         startProblem = run.Start();
                         if (startProblem != null) Services.Chat.PrintError("[Provenance] " + startProblem);
                     }), Enabled: !Context.Activities.AnyActive && Plans.Catalog != null,
-                    Tooltip: "Register for one voyage, or fish on the voyage you are already on.");
+                    Tooltip: Context.Activities.AnyActive ? "Stop the current expedition first."
+                        : Plans.Catalog == null ? "Wait for the sailing schedule to load." : "Register for one voyage, or fish on the voyage you are already on.");
         }
     }
 
@@ -106,7 +107,8 @@ internal sealed class OceanPage(CoreContext core, OceanRun run) : Page(core), IC
             else Ui.Text($"{achievements.Count(a => a.Complete == true)} of {achievements.Count} voyage achievements earned");
             foreach (var entry in achievements)
             {
-                Ui.Text(entry.Name, entry.Complete == true ? Palette.Good : Palette.Text);
+                var state = entry.Complete switch { true => "Earned", false => "Still to earn", null => "Status unknown" };
+                Ui.Text($"{entry.Name} · {state}", entry.Complete == true ? Palette.Good : Palette.Text);
                 Ui.Wrapped(entry.Reward.Length == 0 ? entry.Requirement : $"{entry.Requirement}  ·  {entry.Reward}", Palette.TextMuted);
             }
             Ui.EndCard();

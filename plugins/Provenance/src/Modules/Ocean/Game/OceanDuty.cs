@@ -46,8 +46,10 @@ internal static unsafe class OceanDuty
         if (finished)
         {
             ref var personal = ref ship->IndividualResult;
-            result = new(personal.TotalPoints, personal.ExperiencePoints, personal.Scrip1Amount, personal.Scrip2Amount,
-                personal.Bonuses.ToArray().Where(b => b != 0).ToArray());
+            var resultAgent = AgentIKDResult.Instance();
+            if (personal.TotalPoints > 0 || personal.ExperiencePoints > 0 || resultAgent != null && resultAgent->IsAddonShown())
+                result = new(personal.TotalPoints, personal.ExperiencePoints, personal.Scrip1Amount, personal.Scrip2Amount,
+                    personal.Bonuses.ToArray().Where(b => b != 0).ToArray());
         }
         // The log agent has the personal score during the voyage. The director's result includes the bonuses.
         var log = AgentIKDFishingLog.Instance();

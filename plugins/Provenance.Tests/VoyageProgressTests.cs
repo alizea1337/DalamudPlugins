@@ -13,9 +13,12 @@ public class VoyageProgressTests
     {
         Assert.False(VoyageProgress.CanWait(Now, Now.AddMinutes(40), 40));
         Assert.False(VoyageProgress.CanWait(Now, Now.AddMinutes(40), 5));
-        Assert.True(VoyageProgress.CanWait(Now, Now.AddMinutes(40), 41));
+        Assert.False(VoyageProgress.CanWait(Now, Now.AddMinutes(40), 41));
+        Assert.True(VoyageProgress.CanWait(Now, Now.AddMinutes(40), 85));
         Assert.True(VoyageProgress.CanWait(Now, Now.AddMinutes(115), 0));
-        Assert.True(VoyageProgress.CanWait(Now, Now.AddMinutes(-14), 1));
+        Assert.False(VoyageProgress.CanWait(Now, Now.AddMinutes(-14), 1));
+        Assert.True(VoyageProgress.CanWait(Now, Now.AddMinutes(-14), 31));
+        Assert.False(VoyageProgress.CanWait(Now, Now.AddHours(25), 0));
     }
 
     [Fact]
@@ -26,6 +29,17 @@ public class VoyageProgressTests
         Assert.Equal(VoyageState.BeforeBoarding, voyage.Observe(opens, false, false));
         Assert.Equal(VoyageState.AtSea, voyage.Observe(opens.AddMinutes(14), true, false));
         Assert.Equal(VoyageState.Expired, voyage.Observe(opens.AddHours(2), true, false));
+    }
+
+    [Fact]
+    public void Entering_the_duty_waits_for_the_director_without_registering_again()
+    {
+        var voyage = new VoyageProgress(Now, Now, 90);
+        Assert.Equal(VoyageState.ChangingArea, voyage.Observe(Now, false, false, enteringDuty: true));
+        Assert.Equal(VoyageState.AtSea, voyage.Observe(Now.AddSeconds(5), true, false));
+        var foreign = new VoyageProgress(Now, Now, 90);
+        foreign.Observe(Now, false, false, enteringDuty: true);
+        Assert.Equal(VoyageState.Left, foreign.Observe(Now.AddSeconds(31), false, false, enteringDuty: true));
     }
 
     [Fact]

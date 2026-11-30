@@ -14,6 +14,7 @@ public class ActivityHostTests
         public bool Active { get; set; }
         public bool Paused { get; set; }
         public bool Working => Active && !Paused;
+        public bool ReelingIn { get; set; }
         public bool Skips { get; set; }
         public bool SkipCutscenesNow => Skips;
         public string? Line { get; set; }
@@ -80,6 +81,16 @@ public class ActivityHostTests
         cosmic.Active = true;
         Assert.Equal("cosmic is going; stop it first.", host.Blocker(run));
         Assert.Same(cosmic, host.Current);
+    }
+
+    [Fact]
+    public void Reeling_in_holds_the_character_until_the_rod_is_put_away()
+    {
+        var (host, run, cosmic, _) = Three();
+        run.ReelingIn = true;
+        Assert.NotNull(host.Blocker(cosmic));
+        run.ReelingIn = false;
+        Assert.Null(host.Blocker(cosmic));
     }
 
     [Fact]

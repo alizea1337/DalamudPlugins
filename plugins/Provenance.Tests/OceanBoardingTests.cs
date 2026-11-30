@@ -55,4 +55,32 @@ public class OceanBoardingTests
         Assert.True(registration.MayCommence(773));
         Assert.False(registration.TryConfirm("Sail to Rothlyt Sound?", () => throw new Exception()));
     }
+
+    [Fact]
+    public void WithdrawalRequiresTheSameRegistrationTimeAndTheOnlyQueuedDuty()
+    {
+        var reg = new OceanRegistration("Register", "Ruby", "Sail to Ruby?", "", 952);
+        Assert.False(reg.OwnsQueuedDuty(952, 100, 100));
+        reg.TrySelect(["Register"], _ => { });
+        reg.TryConfirm("Sail to Ruby?", () => true);
+        Assert.False(reg.OwnsQueuedDuty(721, 100, 100));
+        Assert.False(reg.OwnsQueuedDuty(952, 100, 120));
+        Assert.True(reg.OwnsQueuedDuty(952, 100, 103));
+        Assert.False(reg.OwnsQueuedDuty(952, 100, 108));
+        Assert.True(reg.OwnsQueuedDuty(952, 100, 103));
+    }
+
+    [Fact]
+    public void CommenceRetriesOnlyWhileTheSameConfirmedOfferIsStillReady()
+    {
+        var reg = new OceanRegistration("Register", "Ruby", "Sail to Ruby?", "", 952);
+        reg.TrySelect(["Register"], _ => { });
+        reg.TryConfirm("Sail to Ruby?", () => true);
+        Assert.True(reg.ClaimClick(952, 92, 100));
+        Assert.False(reg.ClaimClick(952, 92, 101));
+        Assert.False(reg.ClaimClick(721, 92, 105));
+        Assert.True(reg.ClaimClick(952, 92, 105));
+        Assert.False(reg.ClaimClick(952, 92, 110));
+        Assert.True(reg.ClaimClick(952, 112, 115));
+    }
 }

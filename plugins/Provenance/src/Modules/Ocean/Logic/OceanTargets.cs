@@ -11,6 +11,29 @@ public sealed record OceanPreset(OceanStop Stop, uint Bait, OceanFish? Target, F
 /// <summary>Selects a bait and catch for the water the ship is fishing in now.</summary>
 public static class OceanTargets
 {
+    private static readonly uint[] VoyageBait = [29714, 29715, 29716];
+
+    public static IReadOnlyCollection<uint> TackleFor(OceanCatalog catalog, OceanRoute route, IReadOnlySet<uint>? missing,
+        Func<uint, bool> available, Func<FishInfo, bool> canFish)
+    {
+        var needed = new HashSet<uint>(VoyageBait.Where(available));
+        if (missing == null) return needed;
+        foreach (var stop in route.Stops)
+        foreach (var spot in new[] { stop.NormalSpotId, stop.SpectralSpotId })
+        foreach (var entry in catalog.FishAt(spot).Where(f => missing.Contains(f.GuideId)))
+        {
+            var chain = new HashSet<uint>();
+            bool Usable(uint bait)
+            {
+                if (!available(bait)) return false;
+                chain.Add(bait);
+                return true;
+            }
+            if (Inspect(catalog, entry, spot, stop.TimeOfDay, null, Usable, canFish).Blocker == null) needed.UnionWith(chain);
+        }
+        return needed;
+    }
+
     private sealed record Choice(OceanFish Entry, uint Bait, string? Blocker)
     {
         public int Points => (Entry.Angling?.Voyage?.Points ?? 0) * (Entry.Angling?.Voyage?.DoubleHook ?? 1);
@@ -79,7 +102,7 @@ public static class OceanTargets
         // The Fish Guide includes this minion in both Thavnair holes. Landed on all three by players:
         // https://na.finalfantasyxiv.com/lodestone/playguide/db/item/ee3e233af8d/?order=2
         if (entry.ItemId == 51687 && bait == 0)
-            bait = new uint[] { 29714, 29715, 29716 }.FirstOrDefault(b => hasBait?.Invoke(b) != false);
+            bait = VoyageBait.FirstOrDefault(b => hasBait?.Invoke(b) != false);
         if (bait == 0 || hasBait?.Invoke(bait) == false) return new(entry, bait, "Its bait is unavailable.");
         if (fish.Mooched || fish.NeedsIntuition)
         {

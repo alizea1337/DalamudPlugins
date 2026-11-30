@@ -15,7 +15,7 @@ internal sealed class OceanAngling(bool collection, bool spectral, Tug scoreTug,
         var between = phase is RodPhase.Idle or RodPhase.Ready;
         if (secondsLeft <= 30) return secondsLeft > 0 && active && !between ? OceanRodStep.Fish : OceanRodStep.Wait;
         if (!active) return OceanRodStep.Begin;
-        if (!newPreset) return OceanRodStep.Fish;
+        if (!newPreset || phase is RodPhase.Bite or RodPhase.Busy) return OceanRodStep.Fish;
         return between ? OceanRodStep.Begin : OceanRodStep.ReelIn;
     }
 

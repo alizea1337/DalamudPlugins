@@ -9,6 +9,8 @@ public sealed class OceanRegistration(string register, string destination, strin
 {
     private enum Step { Register, Destination, Question, Confirmed }
     private Step step;
+    private long queueEntered, readyOffer, nextClick;
+    private int clicks;
 
     public bool Confirmed => step == Step.Confirmed;
 
@@ -40,4 +42,21 @@ public sealed class OceanRegistration(string register, string destination, strin
     }
 
     public bool MayCommence(uint poppedDutyId) => Confirmed && dutyId != 0 && poppedDutyId == dutyId;
+
+    public bool OwnsQueuedDuty(uint onlyDuty, long confirmedAt, long entered)
+    {
+        if (!MayCommence(onlyDuty) || entered <= 0 || entered < confirmedAt - 1 || entered > confirmedAt + 12) return false;
+        if (queueEntered == 0) queueEntered = entered;
+        return queueEntered == entered;
+    }
+
+    public bool ClaimClick(uint poppedDuty, long readyAt, long now)
+    {
+        if (!MayCommence(poppedDuty)) return false;
+        if (readyOffer != readyAt) { readyOffer = readyAt; clicks = 0; nextClick = 0; }
+        if (clicks >= 2 || now < nextClick) return false;
+        clicks++;
+        nextClick = now + 4;
+        return true;
+    }
 }

@@ -2,7 +2,6 @@ using System;
 using System.Linq;
 using System.Numerics;
 using Dalamud.Game.ClientState.Conditions;
-using Dalamud.Game.ClientState.Objects.SubKinds;
 using Provenance.Core;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
@@ -23,6 +22,8 @@ internal sealed class OceanAngler(CoreContext core)
     private (uint Route, int Stop, bool Spectral, uint Fish, uint Bait, bool Guide, uint Mission)? session;
     private DateTime reelBy, nextPress;
     private DateTime? setupSince, noBaitSince;
+    private uint missingBait;
+    private int rejectedBaits;
     private (Vector3 Point, float Facing)? stand;
     private Vector3? rejectedStand;
     private bool walking;
@@ -62,9 +63,9 @@ internal sealed class OceanAngler(CoreContext core)
                 Status = "Waiting for the ship to move on";
                 return;
             case OceanRodStep.ReelIn:
-                Rod.Stop();
+                Rod.RequestStop();
                 Rod.Tick();
-                Status = "Reeling in to change the fishing preset";
+                Status = "Reeling in to change tackle";
                 return;
             case OceanRodStep.Fish:
                 Rod.Tick();
@@ -81,6 +82,7 @@ internal sealed class OceanAngler(CoreContext core)
             relocations = 0;
             rejectedStand = null;
         }
+        if (session != key) { missingBait = 0; rejectedBaits = 0; noBaitSince = null; }
         session = key;
         ReelingIn = false;
         var gather = core.Plans.Catalog?.Gather;
@@ -90,7 +92,7 @@ internal sealed class OceanAngler(CoreContext core)
             Failure = "The fishing ground does not match the ship's current location.";
             return;
         }
-        if (preset.Bait == 0 || GameState.BagCount(preset.Bait) == 0)
+        if (preset.Bait == 0 || GameState.BagCount(preset.Bait) == 0 || missingBait != 0 && GameState.BagCount(missingBait) == 0)
         {
             WaitForBait(now);
             return;
@@ -118,6 +120,12 @@ internal sealed class OceanAngler(CoreContext core)
         switch (Rod.Signal)
         {
             case AnglerSignal.NoBait:
+                missingBait = Rod.MissingBait != 0 ? Rod.MissingBait : session?.Bait ?? 0;
+                if (missingBait != 0 && GameState.BagCount(missingBait) > 0 && ++rejectedBaits >= 3)
+                {
+                    Failure = "The game could not put this bait on the line. Select it before starting again.";
+                    return;
+                }
                 WaitForBait(now);
                 break;
             case AnglerSignal.CantCast or AnglerSignal.Wary or AnglerSignal.Amiss:
@@ -149,7 +157,8 @@ internal sealed class OceanAngler(CoreContext core)
         if ((now - setupSince.Value).TotalSeconds >= 30)
         {
             StopWalking();
-            Failure = "Could not reach a place to cast. Stand at the ship's rail and start again.";
+            Failure = stand != null && !Vnav.Ready ? "Navigation to the ship's rail did not become ready. Walk to the rail and start again."
+                : "Could not reach a place to cast. Stand at the ship's rail and start again.";
             return false;
         }
         if (now < nextPress || Scene.Busy) return false;
@@ -176,14 +185,25 @@ internal sealed class OceanAngler(CoreContext core)
         var aim = stand.Value;
         if (!SpotStands.At(me.Position, aim.Point))
         {
+            if (!Vnav.Available)
+            {
+                Failure = "Navigation is unavailable. Stand at the ship's rail and start again.";
+                return false;
+            }
             Status = "Walking to the ship's rail";
             if (walking && !Vnav.Busy)
             {
                 if (Vnav.Failure is { ByPlayer: true }) { Failure = "The walk to the rail was stopped by you."; return false; }
+                if (Vnav.Failure is { } why && relocations >= 2)
+                {
+                    Failure = $"Navigation could not reach the ship's rail. {why.Text}";
+                    return false;
+                }
                 RejectStand();
                 return false;
             }
             if (!walking && Vnav.Ready) walking = Vnav.MoveCloseTo(aim.Point, false, 0.45f, mayMount: false);
+            else if (!walking) Status = "Waiting for navigation to the ship's rail";
             return false;
         }
         StopWalking();
@@ -281,6 +301,8 @@ internal sealed class OceanAngler(CoreContext core)
         session = null;
         rejectedStand = null;
         noBaitSince = null;
+        missingBait = 0;
+        rejectedBaits = 0;
         relocations = 0;
         ReelingIn = false;
     }
