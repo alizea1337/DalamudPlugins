@@ -15,23 +15,20 @@ using GameObjectStruct = FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject;
 namespace Provenance.Core.Game.Nav;
 
 /// <summary>
-/// Takes one link in the game (<see cref="LinkTake"/> decides, this senses and acts): finds the holder in the object
-/// table near where the table puts it, talks to it, picks the link's entry in a menu (the warp's own name, the stop's
-/// name, or the aethernet), answers Yes only when the question is the link's own <c>Warp</c> question in the client's
-/// language, picks the stop in the aethernet's list, and clicks through a talk. Menus and the aethernet's list are only
-/// touched while the game is not between scene steps (<see cref="Scene.Busy"/>); Yes is a click on the button, and only
-/// on one that is there. A link with a fare says so in the chat once taken. Framework thread; no pointer is kept.
+/// Takes one link in the game (<see cref="LinkTake"/> decides, this senses and acts): finds the holder
+/// (<see cref="LinkHolders"/>), talks to it, picks the link's entry in a menu by the game's own text (the warp's name, the
+/// stop's name, or the aethernet; <see cref="MenuText"/>) or closes a menu without it, answers Yes only when the question
+/// is the link's own <c>Warp</c> question in the client's language, picks the stop in the aethernet's list, and clicks
+/// through a talk. Menus and the aethernet's list are only touched while the game is not between scene steps
+/// (<see cref="Scene.Busy"/>); Yes is a click on the button, and only on one that is there. Framework thread; no pointer
+/// is kept.
 /// </summary>
 internal sealed unsafe class LinkTaker
 {
-    /// <summary>The holder is this near where the table puts it (an NPC that turns, a shard on its plinth).</summary>
-    private const float HolderWithin = 6f;
-
     private readonly NavLink link;
     private readonly LinkTake take;
     private readonly IReadOnlyList<QuestionShape> question;
     private readonly string[] entries;
-    private bool farePaid;
 
     public LinkTaker(NavLink link, double now, Vector3 at)
     {
@@ -48,7 +45,7 @@ internal sealed unsafe class LinkTaker
     {
         var me = Services.Objects.LocalPlayer;
         var c = Services.Condition;
-        var holder = Holder();
+        var holder = LinkHolders.Find(link);
         var window = Window(out var menu);
         var sense = new LinkSense(now, me?.Position ?? Vector3.Zero,
             Loading: c[ConditionFlag.BetweenAreas] || c[ConditionFlag.BetweenAreas51],
@@ -57,26 +54,25 @@ internal sealed unsafe class LinkTaker
             Window: window,
             OurQuestion: window == LinkWindow.YesNo && question.Count > 0 && QuestionShape.AnyFits(Questions.Prompt(), question),
             MenuHasOurs: window == LinkWindow.Menu && OursIn(menu) >= 0,
-            Occupied: c[ConditionFlag.OccupiedInEvent] || c[ConditionFlag.OccupiedInQuestEvent] || c[ConditionFlag.OccupiedInCutSceneEvent]);
+            Occupied: c[ConditionFlag.OccupiedInEvent] || c[ConditionFlag.OccupiedInQuestEvent] || c[ConditionFlag.OccupiedInCutSceneEvent]
+                      || c[ConditionFlag.WatchingCutscene] || c[ConditionFlag.WatchingCutscene78] || c[ConditionFlag.Occupied33],
+            Fighting: c[ConditionFlag.InCombat]);
         var step = take.Tick(sense);
-        if (step.Done || step.Failure != null) return step;
         switch (step.Act)
         {
             case LinkAct.Interact when holder != null:
                 Talk(holder);
                 break;
             case LinkAct.Yes:
-                var answer = Questions.Answer(question);
-                if (answer == QuestionAnswer.Unclickable) take.Refused(Questions.UnclickableReason);
-                else if (answer == QuestionAnswer.Answered && link.Gil > 0 && !farePaid)
-                {
-                    farePaid = true;
-                    Services.Chat.Print($"[Provenance] Taking {link.What} ({link.Gil} gil): it's the quicker way there.");
-                }
+                if (Questions.Answer(question) == QuestionAnswer.Unclickable) take.Refused(Questions.UnclickableReason, bad: false);
                 break;
             case LinkAct.Choose:
                 var i = OursIn(menu);
                 if (i >= 0) menu![i].Select();
+                break;
+            case LinkAct.CloseMenu:
+                Interact.Close("SelectString");
+                Interact.Close("SelectIconString");
                 break;
             case LinkAct.Pick:
                 Pick();
@@ -86,30 +82,6 @@ internal sealed unsafe class LinkTaker
                 break;
         }
         return step;
-    }
-
-    /// <summary>The holder in the object table, near where the table puts it; null when it isn't there.</summary>
-    private IGameObject? Holder()
-    {
-        var at = link.From;
-        IGameObject? best = null;
-        var bestAway = HolderWithin;
-        foreach (var o in Services.Objects)
-        {
-            if (!o.IsTargetable) continue;
-            var fits = link.Holder.Type switch
-            {
-                LinkTrigger.Npc => o.ObjectKind == ObjectKind.EventNpc && o.BaseId == link.Holder.Id,
-                LinkTrigger.Object => o.ObjectKind == ObjectKind.EventObj && o.BaseId == link.Holder.Id,
-                _ => o.ObjectKind == ObjectKind.Aetheryte && o.BaseId == link.Holder.Id || Interact.IsCrystal(o),
-            };
-            if (!fits) continue;
-            var away = Vector3.Distance(o.Position, at);
-            if (away > bestAway) continue;
-            best = o;
-            bestAway = away;
-        }
-        return best;
     }
 
     /// <summary>Talks to the holder (the take paces the clicks: twice at most, seconds apart).</summary>
@@ -137,20 +109,17 @@ internal sealed unsafe class LinkTaker
         return LinkWindow.None;
     }
 
-    /// <summary>The menu entry that is the link's: the warp's own name or the stop's name exactly, or the aethernet's entry.</summary>
+    /// <summary>The menu entry that is the link's: the warp's own name or the stop's name, or the aethernet's entry.</summary>
     private int OursIn(List<(string Text, Action Select)>? menu)
     {
         if (menu == null) return -1;
-        for (var i = 0; i < menu.Count; i++)
-        {
-            var text = menu[i].Text.Trim();
-            foreach (var e in entries)
-                if (string.Equals(text, e, StringComparison.CurrentCultureIgnoreCase)) return i;
-        }
+        var texts = menu.Select(e => e.Text).ToList();
+        var i = MenuText.Find(texts, entries);
+        if (i >= 0) return i;
         // A main aetheryte asks first which of its services: its aethernet.
-        if (link.Kind is LinkTableKind.Shard or LinkTableKind.HousingShard && Teleporter.AethernetMenuText is { Length: > 0 } aethernet)
-            for (var i = 0; i < menu.Count; i++)
-                if (menu[i].Text.Contains(aethernet, StringComparison.CurrentCultureIgnoreCase)) return i;
+        if (link.Kind is LinkTableKind.Shard or LinkTableKind.HousingShard && MenuText.Plain(Teleporter.AethernetMenuText) is { Length: > 0 } aethernet)
+            for (var k = 0; k < texts.Count; k++)
+                if (MenuText.Plain(texts[k]).Contains(aethernet, StringComparison.Ordinal)) return k;
         return -1;
     }
 
@@ -165,11 +134,11 @@ internal sealed unsafe class LinkTaker
                 break;
             case Teleporter.AethernetPick.Locked:
                 Interact.Close("TelepotTown");
-                take.Refused($"The aethernet stop {Place(link.Place)} isn't attuned yet.");
+                take.Refused($"The aethernet stop {Place(link.Place)} isn't attuned yet.", bad: true);
                 break;
             case Teleporter.AethernetPick.Missing:
                 Interact.Close("TelepotTown");
-                take.Refused($"The aethernet here doesn't list {Place(link.Place)}.");
+                take.Refused($"The aethernet here doesn't list {Place(link.Place)}.", bad: true);
                 break;
         }
     }
@@ -195,7 +164,7 @@ internal sealed unsafe class LinkTaker
         var texts = new List<string>();
         try
         {
-            if (link.Warp != 0 && Services.Data.GetExcelSheet<Warp>().GetRowOrDefault(link.Warp)?.Name.ExtractText().Trim() is { Length: > 0 } name) texts.Add(name);
+            if (link.Warp != 0 && Services.Data.GetExcelSheet<Warp>().GetRowOrDefault(link.Warp)?.Name.ExtractText() is { Length: > 0 } name) texts.Add(name);
             if (link.Place != 0 && Place(link.Place) is { Length: > 0 } place) texts.Add(place);
         }
         catch (Exception e)
@@ -206,4 +175,35 @@ internal sealed unsafe class LinkTaker
     }
 
     private static string Place(uint row) => Services.Data.GetExcelSheet<PlaceName>().GetRowOrDefault(row)?.Name.ExtractText().Trim() ?? "";
+}
+
+/// <summary>A link's holder in the object table: the one check the planner's offer and the taker both use.</summary>
+internal static class LinkHolders
+{
+    /// <summary>The holder is this near where the table puts it (an NPC that turns, a shard on its plinth).</summary>
+    public const float Within = 6f;
+
+    /// <summary>Whether an object is the link's holder: the NPC or object of its row, or for a town's aethernet the aetheryte of its row or a shard.</summary>
+    public static bool Is(IGameObject o, LinkHolder holder) => holder.Type switch
+    {
+        LinkTrigger.Npc => o.ObjectKind == ObjectKind.EventNpc && o.BaseId == holder.Id,
+        LinkTrigger.Object => o.ObjectKind == ObjectKind.EventObj && o.BaseId == holder.Id,
+        _ => o.ObjectKind == ObjectKind.Aetheryte && o.BaseId == holder.Id || Interact.IsCrystal(o),
+    };
+
+    /// <summary>The link's holder, targetable and within <see cref="Within"/> of where the table puts it; null when it isn't there.</summary>
+    public static IGameObject? Find(NavLink link)
+    {
+        IGameObject? best = null;
+        var bestAway = Within;
+        foreach (var o in Services.Objects)
+        {
+            if (!o.IsTargetable || !Is(o, link.Holder)) continue;
+            var away = Vector3.Distance(o.Position, link.From);
+            if (away > bestAway) continue;
+            best = o;
+            bestAway = away;
+        }
+        return best;
+    }
 }

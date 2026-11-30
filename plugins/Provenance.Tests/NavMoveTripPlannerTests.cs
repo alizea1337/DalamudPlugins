@@ -261,6 +261,18 @@ public class NavMoveTripPlannerTests
         // The way to the mouth was asked from the goal: its ground is the goal's own.
         Assert.Contains(maps.Walks, w => w.Item1 == goal);
     }
+
+    [Fact]
+    public void AWalkGetsThereOnlyAsTheTripJudgesIt()
+    {
+        var goal = new Vector3(0, 0, 100);
+        Assert.True(TripPlanner.WalkGetsThere(Straight(Vector3.Zero, goal), goal, 1f));
+        // Ending right beside it counts; a way over a drop or a jump of the map doesn't (the mover doesn't take them yet).
+        Assert.True(TripPlanner.WalkGetsThere(new GroundPath(PathEnd.Unreachable, new[] { Vector3.Zero, new Vector3(0, 0, 99) }), goal, 1f));
+        Assert.False(TripPlanner.WalkGetsThere(new GroundPath(PathEnd.Complete, new[] { Vector3.Zero, new Vector3(0, -3, 50), goal }, links: new[] { (1, 7u) }), goal, 1f));
+        Assert.False(TripPlanner.WalkGetsThere(new GroundPath(PathEnd.Unreachable, new[] { Vector3.Zero, new Vector3(0, 0, 80) }), goal, 1f));
+        Assert.False(TripPlanner.WalkGetsThere(new GroundPath(PathEnd.GoalOffMesh, new[] { Vector3.Zero, goal }), goal, 1f));
+    }
 }
 
 /// <summary>Flight paths for the fake maps.</summary>

@@ -1,0 +1,103 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
+using Provenance.Core.Logic.Nav.Links;
+using Xunit;
+
+namespace Provenance.Tests;
+
+/// <summary>
+/// Which of a zone's links are offered to the planner, from what the game says now, and how a menu entry is matched
+/// against the game's own text in every client language.
+/// </summary>
+public class NavLinkOfferTests
+{
+    private static NavLink Link(uint id, LinkTableKind kind = LinkTableKind.Lift, int grade = 0, uint from = 0, uint stop = 0, uint place = 0, uint[]? quests = null)
+        => new(id, 1, kind, new LinkHolder(LinkTrigger.Npc, id), default, new Vector3(100, 0, 0), kind is LinkTableKind.Lift or LinkTableKind.Ferry ? id : 0, stop, place, 0,
+            quests ?? Array.Empty<uint>(), false, grade, false, from, "");
+
+    private static uint[] Offered(LinkFacts facts, params NavLink[] links) => LinkOffer.Usable(links, facts).Select(l => l.Id).ToArray();
+
+    [Fact]
+    public void ACosmicStopIsOfferedOnlyFromItsDevelopmentGradeOn()
+    {
+        var early = Link(1, LinkTableKind.Cosmoliner, grade: 3);
+        var later = Link(2, LinkTableKind.Elevator, grade: 186);
+        var always = Link(3, LinkTableKind.Cosmoliner);
+
+        Assert.Equal(new[] { 1u, 3u }, Offered(new LinkFacts { Grade = 150 }, early, later, always));
+        Assert.Equal(new[] { 1u, 2u, 3u }, Offered(new LinkFacts { Grade = 186 }, early, later, always));
+        // Not known: no stop that needs a grade is planned.
+        Assert.Equal(new[] { 3u }, Offered(new LinkFacts { Grade = null }, early, later, always));
+    }
+
+    [Fact]
+    public void ATownsAethernetNeedsBothStopsAttunedButAGateIsJustArrivedAt()
+    {
+        var attuned = new HashSet<uint> { 10, 11 };
+        var facts = new LinkFacts { Attuned = attuned.Contains };
+        var both = Link(1, LinkTableKind.Shard, from: 10, stop: 11);
+        var toLocked = Link(2, LinkTableKind.Shard, from: 10, stop: 12);
+        var fromLocked = Link(3, LinkTableKind.Shard, from: 12, stop: 11);
+        var toGate = Link(4, LinkTableKind.Shard, from: 10, stop: 13) with { ToGate = true };
+
+        Assert.Equal(new[] { 1u, 4u }, Offered(facts, both, toLocked, fromLocked, toGate));
+    }
+
+    [Fact]
+    public void ADistrictsStopSeenLockedInItsListIsNotOffered()
+    {
+        var facts = new LinkFacts { HousingAttuned = place => place switch { 201 => true, 202 => false, _ => null } };
+        var open = Link(1, LinkTableKind.HousingShard, place: 201);
+        var locked = Link(2, LinkTableKind.HousingShard, place: 202);
+        var unknown = Link(3, LinkTableKind.HousingShard, place: 203);
+
+        Assert.Equal(new[] { 1u, 3u }, Offered(facts, open, locked, unknown));
+    }
+
+    [Fact]
+    public void FailedLinksUnfinishedQuestsAndMissingHoldersAreLeftOut()
+    {
+        var facts = new LinkFacts
+        {
+            Bad = new HashSet<uint> { 1 },
+            QuestDone = q => q != 65638,
+            HolderMissing = l => l.Id == 3,
+        };
+        Assert.Equal(new[] { 4u }, Offered(facts, Link(1), Link(2, quests: new uint[] { 65638 }), Link(3), Link(4)));
+    }
+
+    [Fact]
+    public void NoLinkIsOfferedInAFightOrADuty()
+    {
+        Assert.Empty(Offered(new LinkFacts { Fighting = true }, Link(1)));
+        Assert.Empty(Offered(new LinkFacts { InDuty = true }, Link(1)));
+    }
+
+    // Rows read from the game (Warp 131093, PlaceName 5459) in each client language.
+    [Theory]
+    [InlineData("Zur Aben­teurer­gilde in der Ertränkten Sorge (1. OG)", "Zur Abenteurergilde in der Ertränkten Sorge (1. OG)")]
+    [InlineData("Zur Abenteurergilde in der\nErtränkten Sorge (1. OG)", "Zur Aben­teurer­gilde in der Ertränkten Sorge (1. OG)")]
+    [InlineData("zur abenteurergilde in der ertränkten sorge (1. og) ", "Zur Abenteurergilde in der Ertränkten Sorge (1. OG)")]
+    [InlineData("Bâtiment ombré", "Bâtiment ombré")]
+    [InlineData("Guilde des aventuriers (1er étage)", "Guilde des aventuriers (1er étage)")]
+    [InlineData("「2F：冒険者ギルド「溺れた海豚亭」」へ行く", "「2F：冒険者ギルド「溺れた海豚亭」」へ行く")]
+    [InlineData("Ride Lift to the  Drowning Wench", "Ride Lift to the Drowning Wench")]
+    public void AMenuEntryReadsAsItsGameTextInEveryLanguage(string entry, string text) => Assert.True(MenuText.Same(entry, text));
+
+    [Theory]
+    [InlineData("Batiment ombre", "Bâtiment ombré")]
+    [InlineData("Zum Luftschiff-Landeplatz (3. OG)", "Zur Abenteurergilde in der Ertränkten Sorge (1. OG)")]
+    [InlineData("Zum LuftschiffLandeplatz (3. OG)", "Zum Luftschiff-Landeplatz (3. OG)")]
+    [InlineData("Anything", "")]
+    public void AnotherEntryIsNotTaken(string entry, string text) => Assert.False(MenuText.Same(entry, text));
+
+    [Fact]
+    public void TheEntryIsFoundAmongTheOthers()
+    {
+        var menu = new[] { "Zum Luftschiff-Landeplatz (3. OG)", "Zur Abenteurergilde in der Ertränkten Sorge (1. OG)", "Abbrechen" };
+        Assert.Equal(1, MenuText.Find(menu, new[] { "Zur Aben­teurer­gilde in der Ertränkten Sorge (1. OG)" }));
+        Assert.Equal(-1, MenuText.Find(menu, new[] { "Schattenflotte" }));
+    }
+}

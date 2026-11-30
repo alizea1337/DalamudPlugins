@@ -120,6 +120,9 @@ public sealed class Trip
     private double lastSeen = double.NaN;
     /// <summary>A link failed and a way without it was asked for: a second failure ends the trip.</summary>
     private bool linkReplanned;
+    /// <summary>Times a link put the character down away from where the way went on (each a new way, at most <see cref="MostLandedOff"/>).</summary>
+    private int landedOff;
+    private const int MostLandedOff = 2;
 
     /// <param name="seed">For the small variations (the wander, pauses, where it stops).</param>
     /// <param name="openAhead">Whether the map says one walks straight from a to b (for naming a closed gate); null: never said.</param>
@@ -264,18 +267,30 @@ public sealed class Trip
         NextLeg(now);
         if (at is { } here && Phase == TripPhase.Walk && Vector3.Distance(here, legs[leg].Points[0]) > LandedOff)
         {
+            if (++landedOff > MostLandedOff)
+            {
+                Fail($"Links put the character down away from the way {landedOff} times; stopped at {NavText.Where(here)}.");
+                return;
+            }
             Enter(TripPhase.Replanning, now);
             replanAsked = false;
         }
     }
 
     /// <summary>
-    /// The link of the leg under way couldn't be taken (the game side has marked it bad for the session): the first time,
-    /// a way without it is asked for from where the character stands; the second time, the trip ends with the reason.
+    /// The link of the leg under way couldn't be taken. Its own failure (<paramref name="bad"/>: the game side has marked
+    /// it bad for the session): the first time a way without it is asked for from where the character stands, the second
+    /// time the trip ends with the reason. Anything else (a fight, another window, a menu worded otherwise) ends the trip
+    /// with the reason at once, <paramref name="retryable"/> or not.
     /// </summary>
-    public void LinkFailed(string why, double now)
+    public void LinkFailed(string why, double now, bool bad = true, bool retryable = false)
     {
         if (Phase != TripPhase.Link) return;
+        if (!bad)
+        {
+            Fail(why, retryable);
+            return;
+        }
         if (linkReplanned)
         {
             Fail(why);

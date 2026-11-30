@@ -528,4 +528,37 @@ public class NavMoveTripTests
         Assert.Equal(TripPhase.Replanning, trip.Phase);
         Assert.True(sim.Step(trip).Replan);
     }
+
+    [Fact]
+    public void ALinkInterruptedByAFightEndsTheTripAsOneToTryAgainWithoutANewWay()
+    {
+        var sim = new Sim();
+        var trip = Started(sim, Request(new Vector3(0, 90, 30)), ByLift());
+        sim.Run(trip, 20, t => t.Phase == TripPhase.Link);
+        trip.LinkFailed("A fight started at the lift; it wasn't taken.", sim.T, bad: false, retryable: true);
+        Assert.Equal(TripPhase.Failed, trip.Phase);
+        Assert.True(trip.FailureRetryable);
+    }
+
+    [Fact]
+    public void PutDownAwayFromTheWayIsWorkedOutAgainTwiceAtMost()
+    {
+        var sim = new Sim();
+        var trip = Started(sim, Request(new Vector3(0, 90, 30)), ByLift());
+        for (var i = 0; i < 2; i++)
+        {
+            sim.Run(trip, 20, t => t.Phase == TripPhase.Link);
+            sim.At = new Vector3(25, 90, 10);
+            trip.LinkTaken(sim.T, sim.At);
+            Assert.Equal(TripPhase.Replanning, trip.Phase);
+            sim.Step(trip);
+            sim.At = Vector3.Zero;
+            trip.Planned(ByLift(), sim.T);
+        }
+        sim.Run(trip, 20, t => t.Phase == TripPhase.Link);
+        sim.At = new Vector3(25, 90, 10);
+        trip.LinkTaken(sim.T, sim.At);
+        Assert.Equal(TripPhase.Failed, trip.Phase);
+        Assert.Contains("away from the way", trip.Failure);
+    }
 }

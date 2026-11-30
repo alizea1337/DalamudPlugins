@@ -312,6 +312,12 @@ public static class TripPlanner
         return (false, $"on foot the map's way ends {flat:0} yalms short of it", false);
     }
 
+    /// <summary>
+    /// Whether a ground path gets to <paramref name="goal"/> as a trip judges it: complete, or ending right beside it,
+    /// and over no drop or jump of the map (the mover doesn't take them yet). The bench uses the same rule.
+    /// </summary>
+    public static bool WalkGetsThere(GroundPath ground, Vector3 goal, float range) => Judge(ground, goal, range).OnFoot;
+
     /// <summary>A way on the ground ending at <paramref name="a"/> gets to the goal (within its range, or right beside it, across; little above or below).</summary>
     internal static bool GetsThere(Vector3 a, Vector3 goal, float range) => Near(a, goal, range);
 

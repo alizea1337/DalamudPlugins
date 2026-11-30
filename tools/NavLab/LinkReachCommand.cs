@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Numerics;
 using Provenance.Core.Logic.Nav.Ground;
 using Provenance.Core.Logic.Nav.Links;
+using Provenance.Core.Logic.Nav.Move;
 
 namespace NavLab;
 
@@ -96,17 +97,14 @@ public sealed class LinkReachCommand : ICommand
 
     private static string Percent(int part, int whole) => whole == 0 ? "-" : string.Create(CultureInfo.InvariantCulture, $"{part * 100.0 / whole:0.0}%");
 
-    /// <summary>Walks on the whole zone built: a complete path, or one that ends right beside the place.</summary>
+    /// <summary>Walks on the whole zone built, judged by the plugin's own rule (<see cref="TripPlanner.WalkGetsThere"/>).</summary>
     private sealed class MapWalks(GroundMap map) : ILinkWalks
     {
         public Task<LinkWalkAnswer> Walk(Vector3 from, Vector3 to, float range, CancellationToken cancel)
         {
             var path = map.FindPath(from, to);
-            if (path.Corners.Count == 0) return Task.FromResult(new LinkWalkAnswer(null, false));
-            var end = path.Corners[^1];
-            var near = path.IsComplete
-                       || Vector2.Distance(new Vector2(end.X, end.Z), new Vector2(to.X, to.Z)) <= MathF.Max(range, 1.5f) && MathF.Abs(end.Y - to.Y) <= 3f;
-            return Task.FromResult(new LinkWalkAnswer(near ? new LinkWalk(path.Corners, path.Length) : null, false));
+            var gets = TripPlanner.WalkGetsThere(path, to, range);
+            return Task.FromResult(new LinkWalkAnswer(gets ? new LinkWalk(path.Corners.Count >= 2 ? path.Corners : new[] { from, from }, path.Length) : null, false));
         }
     }
 }

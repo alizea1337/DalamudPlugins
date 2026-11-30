@@ -173,8 +173,8 @@ public sealed class TripDriver
     /// <summary>The link handed over (<see cref="DriverOrder.Take"/>) was taken, the character now at <paramref name="at"/>: see <see cref="Trip.LinkTaken"/>.</summary>
     public void LinkTaken(double now, Vector3? at = null) => trip?.LinkTaken(now, at);
 
-    /// <summary>The link handed over couldn't be taken (marked bad for the session by the caller): see <see cref="Trip.LinkFailed"/>.</summary>
-    public void LinkFailed(string why, double now) => trip?.LinkFailed(why, now);
+    /// <summary>The link handed over couldn't be taken (<paramref name="bad"/>: its own failure, marked bad for the session by the caller): see <see cref="Trip.LinkFailed"/>.</summary>
+    public void LinkFailed(string why, double now, bool bad = true, bool retryable = false) => trip?.LinkFailed(why, now, bad, retryable);
 
     /// <summary>Stops the trip going on. The last failure is kept (a stop is no failure of its own).</summary>
     public void Stop(NavFailure? why = null, double now = 0)
@@ -207,10 +207,9 @@ public sealed class TripDriver
         var stop = !w.SwitchOn ? new NavFailure("Provenance's own navigation was switched off.")
             : w.HookFault ? new NavFailure("Provenance's movement stopped after an error in the game's input (the log has it).")
             : !w.Present ? new NavFailure("The character isn't there any more.", Retryable: true)
-            : linking ? (w.Territory != territory && !w.Loading ? new NavFailure("The zone changed.", Retryable: true) : null)
-              ?? (w.Input == InputSeen.Player ? new NavFailure("You moved the character yourself, so the trip stopped.", ByPlayer: true) : null)
-            : w.Loading || w.Territory != territory ? new NavFailure("The zone changed.", Retryable: true)
-            : w.Cutscene ? new NavFailure("A cutscene started.", Retryable: true)
+            : linking && w.Territory != territory && !w.Loading ? new NavFailure("The zone changed.", Retryable: true)
+            : !linking && (w.Loading || w.Territory != territory) ? new NavFailure("The zone changed.", Retryable: true)
+            : !linking && w.Cutscene ? new NavFailure("A cutscene started.", Retryable: true)
             : w.KnockedOut ? new NavFailure("The character was knocked out.")
             : w.Refusal
               ?? (w.Input == InputSeen.Player ? new NavFailure("You moved the character yourself, so the trip stopped.", ByPlayer: true)

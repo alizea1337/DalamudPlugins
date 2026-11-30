@@ -21,11 +21,11 @@ public class NavLinkTakeTests
     {
         public double T;
         public Vector3 At = new(8, 40, 15);
-        public bool Loading, Busy, Holder = true, Occupied;
+        public bool Loading, Busy, Holder = true, Occupied, Fighting;
         public LinkWindow Window;
         public bool Ours = true, MenuHasOurs = true;
 
-        public LinkSense See() => new(T, At, Loading, Busy, Holder, Window, Ours, MenuHasOurs, Occupied);
+        public LinkSense See() => new(T, At, Loading, Busy, Holder, Window, Ours, MenuHasOurs, Occupied, Fighting);
 
         public LinkStep Step(LinkTake take)
         {
@@ -84,25 +84,104 @@ public class NavLinkTakeTests
     }
 
     [Fact]
-    public void AQuestionThatIsntTheLinksOwnIsLeftForThePlayer()
+    public void AnotherQuestionIsLeftForThePlayerAndTheLinkGoesOnOnceItIsGone()
     {
         var g = new Game { Ours = false };
         var take = new LinkTake(Lift, g.T, g.At);
         g.Step(take);
         g.Window = LinkWindow.YesNo;
-        var s = g.Step(take);
-        Assert.NotEqual(LinkAct.Yes, s.Act);
-        Assert.Contains("left for you", s.Failure);
+        for (var i = 0; i < 60; i++)
+        {
+            var s = g.Step(take);
+            Assert.Equal(LinkAct.Wait, s.Act);
+            Assert.Null(s.Failure);
+        }
+        // The player answered it (a party invite): the link's own question comes next.
+        g.Window = LinkWindow.YesNo;
+        g.Ours = true;
+        Assert.Equal(LinkAct.Yes, g.Step(take).Act);
     }
 
     [Fact]
-    public void AMenuWithoutTheLinksEntryEndsItWithAReason()
+    public void AnotherQuestionLeftUpEndsItAsInterruptedNotAsABadLink()
+    {
+        var g = new Game { Ours = false };
+        var take = new LinkTake(Lift, g.T, g.At);
+        g.Step(take);
+        g.Window = LinkWindow.YesNo;
+        var s = g.Until(take, LinkAct.Yes, LinkTake.ForeignWait + 2);
+        Assert.NotEqual(LinkAct.Yes, s.Act);
+        Assert.Contains("left for you", s.Failure);
+        Assert.False(s.Bad);
+        Assert.True(s.Retryable);
+        Assert.InRange(g.T, LinkTake.ForeignWait, LinkTake.ForeignWait + 1);
+    }
+
+    [Fact]
+    public void AMenuWithoutTheLinksEntryIsClosedAndNotHeldAgainstTheLink()
     {
         var g = new Game { MenuHasOurs = false };
         var take = new LinkTake(Lift, g.T, g.At);
         g.Step(take);
         g.Window = LinkWindow.Menu;
-        Assert.NotNull(g.Step(take).Failure);
+        var s = g.Step(take);
+        Assert.Equal(LinkAct.CloseMenu, s.Act);
+        Assert.Contains("entry", s.Failure);
+        Assert.False(s.Bad);
+        Assert.False(s.Retryable);
+    }
+
+    [Fact]
+    public void ALinkIsNeverStartedInAFightAndAFightEndsItAsInterrupted()
+    {
+        var g = new Game { Fighting = true };
+        var take = new LinkTake(Lift, g.T, g.At);
+        var s = g.Step(take);
+        Assert.NotEqual(LinkAct.Interact, s.Act);
+        Assert.False(s.Bad);
+        Assert.True(s.Retryable);
+
+        var h = new Game();
+        var later = new LinkTake(Lift, h.T, h.At);
+        Assert.Equal(LinkAct.Interact, h.Step(later).Act);
+        h.Window = LinkWindow.Menu;
+        h.Fighting = true;
+        var mid = h.Step(later);
+        Assert.NotEqual(LinkAct.Choose, mid.Act);
+        Assert.NotNull(mid.Failure);
+        Assert.False(mid.Bad);
+    }
+
+    [Fact]
+    public void ArrivingDuringAScenesIsDoneOnlyOnceTheSceneIsOver()
+    {
+        var g = new Game();
+        var take = new LinkTake(Lift, g.T, g.At);
+        g.Step(take);
+        g.Window = LinkWindow.YesNo;
+        g.Step(take);
+        g.Window = LinkWindow.None;
+        g.Occupied = true;
+        g.At = Lift.To;
+        for (var i = 0; i < 90; i++) Assert.False(g.Step(take).Done);
+        g.Occupied = false;
+        Assert.True(g.Step(take).Done);
+    }
+
+    [Fact]
+    public void ASceneThatNeverEndsAtTheFarEndIsBounded()
+    {
+        var g = new Game();
+        var take = new LinkTake(Lift, g.T, g.At);
+        g.Step(take);
+        g.Window = LinkWindow.YesNo;
+        g.Step(take);
+        g.Window = LinkWindow.None;
+        g.Occupied = true;
+        g.At = Lift.To;
+        var s = g.Until(take, LinkAct.Interact, LinkTake.SceneWait + 2);
+        Assert.NotNull(s.Failure);
+        Assert.False(s.Bad);
     }
 
     [Fact]
@@ -201,8 +280,17 @@ public class NavLinkTakeTests
         var g = new Game();
         var take = new LinkTake(Lift, g.T, g.At);
         g.Step(take);
-        take.Refused("The aethernet stop isn't attuned.");
-        Assert.Equal("The aethernet stop isn't attuned.", g.Step(take).Failure);
+        take.Refused("The aethernet stop isn't attuned.", bad: true);
+        var s = g.Step(take);
+        Assert.Equal("The aethernet stop isn't attuned.", s.Failure);
+        Assert.True(s.Bad);
+    }
+
+    [Fact]
+    public void TheLinksOwnFailuresMarkItBad()
+    {
+        var g = new Game { Holder = false };
+        Assert.True(g.Until(new LinkTake(Lift, g.T, g.At), LinkAct.Interact, 10).Bad);
     }
 
     [Fact]

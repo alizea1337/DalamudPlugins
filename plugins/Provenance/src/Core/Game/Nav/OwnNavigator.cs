@@ -11,6 +11,7 @@ using Dalamud.Plugin.Ipc;
 using Dalamud.Game.ClientState.Objects.Enums;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.UI;
+using FFXIVClientStructs.FFXIV.Client.Game.WKS;
 using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using Provenance.Core.Logic.Nav.Links;
@@ -25,8 +26,8 @@ namespace Provenance.Core.Game.Nav;
 /// (<see cref="TripPlanner"/>), presses mount, jump and dismount when the trip asks, hands the heading to the movement
 /// hooks (<see cref="MoveHooks"/>) and resets the idle timers on frames our input really moved the character. With no trip
 /// the hooks are off. The zone's links from the shipped table (lifts, ferries, shards, cosmoliners, a ward's other half)
-/// go to the planner once their conditions are read here (quests done, the shard attuned, the holder there when it is
-/// near), and a link on the way is taken by a <see cref="LinkTaker"/>; one that fails is not used again this session.
+/// go to the planner once their conditions are read here (<see cref="LinkOffer"/>), and a link on the way is taken by a
+/// <see cref="LinkTaker"/>; one that fails by its own fault is not used again this session.
 /// Framework thread only. While it runs, other plugins can ask <c>Provenance.Nav.IsRunning</c>.
 /// </summary>
 internal sealed unsafe class OwnNavigator : INavigator, IDisposable
@@ -42,8 +43,6 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
     private static readonly TimeSpan OtherEvery = TimeSpan.FromSeconds(0.5);
     /// <summary>A link's holder this near the character must be in the object table, or the link isn't offered (a quest NPC, a Cosmic stage not reached).</summary>
     private const float HolderSeenWithin = 50f;
-    /// <summary>The holder counts as there this near where the table puts it.</summary>
-    private const float HolderWithin = 6f;
 
     private readonly Configuration config;
     private readonly NavMaps maps;
@@ -70,6 +69,8 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
     /// <summary>Links that failed this session: never offered again until the plugin starts afresh.</summary>
     private readonly HashSet<uint> badLinks = new();
     private LinkTaker? taker;
+    /// <summary>A housing district's aethernet stops as its list last showed them, by zone and place name: attuned or not.</summary>
+    private readonly Dictionary<(uint Zone, uint Place), bool> housingStops = new();
 
     public OwnNavigator(Configuration config, NavMaps maps)
     {
@@ -245,6 +246,7 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
             Planned(plan);
         }
 
+        WatchHousingAethernet();
         var order = driver.Tick(World());
         if (order.Take is { } link) TakeLink(link);
         else taker = null;
@@ -302,45 +304,72 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
         {
             taker = null;
             Note($"took {link.What}");
+            // Said once it has happened (the fare is taken with the ride).
+            if (link.Gil > 0) Services.Chat.Print($"[Provenance] Took {link.What} ({link.Gil} gil): the quicker way there.");
             driver.LinkTaken(Now, Services.Objects.LocalPlayer?.Position);
         }
         else if (step.Failure != null)
         {
             taker = null;
-            badLinks.Add(link.Id);
-            Note($"[!] {step.Failure} ({link}); not used again this session");
-            driver.LinkFailed(step.Failure, Now);
+            // Only the link's own failures keep it out for the session; a fight or another window doesn't.
+            if (step.Bad) badLinks.Add(link.Id);
+            Note($"[!] {step.Failure} ({link}){(step.Bad ? "; not used again this session" : "")}");
+            driver.LinkFailed(step.Failure, Now, step.Bad, step.Retryable);
         }
     }
 
-    /// <summary>The zone's links usable now (framework thread): not failed this session, quests done, the shard left from attuned, the holder there when it is near.</summary>
+    /// <summary>
+    /// What the aethernet's list shows while it is open in a housing district: which stops (by place name) are attuned.
+    /// The game keeps no other record of a district's attunement that Provenance can read, so this is learned as the list
+    /// is seen, for the session.
+    /// </summary>
+    private void WatchHousingAethernet()
+    {
+        if (Interact.Ready("TelepotTown") == null) return;
+        var agent = AgentTelepotTown.Instance();
+        if (agent == null || agent->Data == null) return;
+        var data = agent->Data;
+        var zone = Services.ClientState.TerritoryType;
+        for (byte i = 0; i < data->AetheryteCount && i < 64; i++)
+        {
+            var e = data->Entries[i];
+            if (e.PlaceNameId != 0) housingStops[(zone, e.PlaceNameId)] = !(e.IsLocked || e.IsUnusable);
+        }
+    }
+
+    /// <summary>
+    /// The zone's links usable now (framework thread; <see cref="LinkOffer"/> decides): not failed this session, quests
+    /// done, a town's stops attuned, a district's stop not seen locked, a Cosmic stop from its grade on, the holder there
+    /// when it should be in sight; none in a fight or a duty.
+    /// </summary>
     private IReadOnlyList<NavLink> UsableLinks(uint zone, Vector3 me)
     {
         var all = LinksOf(zone);
         if (all.Count == 0) return all;
         var ui = UIState.Instance();
-        var holders = new List<(ObjectKind Kind, uint Id, Vector3 At)>();
-        foreach (var o in Services.Objects)
-            if (o.IsTargetable && o.ObjectKind is ObjectKind.EventNpc or ObjectKind.EventObj or ObjectKind.Aetheryte) holders.Add((o.ObjectKind, o.BaseId, o.Position));
-        var usable = new List<NavLink>(all.Count);
-        foreach (var l in all)
+        var c = Services.Condition;
+        var facts = new LinkFacts
         {
-            if (badLinks.Contains(l.Id)) continue;
-            if (l.Quests.Any(q => !QuestManager.IsQuestComplete(q))) continue;
-            if (l.Kind == LinkTableKind.Shard && (ui == null || !ui->IsAetheryteUnlocked(l.FromStop))) continue;
-            if (Vector3.Distance(me, l.From) <= HolderSeenWithin && !holders.Any(h => Holds(h.Kind, h.Id, l.Holder) && Vector3.Distance(h.At, l.From) <= HolderWithin)) continue;
-            usable.Add(l);
-        }
-        return usable;
+            Bad = badLinks,
+            QuestDone = q => QuestManager.IsQuestComplete(q),
+            Attuned = row => ui != null && ui->IsAetheryteUnlocked(row),
+            HousingAttuned = place => housingStops.TryGetValue((zone, place), out var open) ? open : null,
+            Grade = all.Any(l => l.Grade > 0) ? Grade(zone) : null,
+            HolderMissing = l => Vector3.Distance(me, l.From) <= HolderSeenWithin && LinkHolders.Find(l) == null,
+            Fighting = c[ConditionFlag.InCombat],
+            InDuty = c[ConditionFlag.BoundByDuty] || c[ConditionFlag.BoundByDuty56] || c[ConditionFlag.BoundByDuty95],
+        };
+        return LinkOffer.Usable(all, facts);
     }
 
-    private static bool Holds(ObjectKind kind, uint id, LinkHolder holder) => holder.Type switch
+    /// <summary>The Cosmic Exploration zone's development grade now (a <c>WKSDevGrade</c> row), or null when it can't be read here.</summary>
+    private static int? Grade(uint zone)
     {
-        LinkTrigger.Npc => kind == ObjectKind.EventNpc && id == holder.Id,
-        LinkTrigger.Object => kind == ObjectKind.EventObj && id == holder.Id,
-        // A town's shard is an event object of its own id: any crystal at the spot.
-        _ => kind is ObjectKind.Aetheryte or ObjectKind.EventObj,
-    };
+        var m = WKSManager.Instance();
+        if (m == null || !m->IsLoaded || m->TerritoryId != zone) return null;
+        var grade = m->State.DevGrade;
+        return grade == 0 ? null : grade;
+    }
 
     /// <summary>The zone's links from the shipped table (read once; a table that can't be read gives none, logged).</summary>
     private IReadOnlyList<NavLink> LinksOf(uint zone)

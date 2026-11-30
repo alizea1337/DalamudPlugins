@@ -30,6 +30,9 @@ public sealed record NavLink(uint Id, uint Territory, LinkTableKind Kind, LinkHo
     /// </summary>
     public float Cost => NavFilter.InteractionSeconds(LinkTable.GroundKind(Kind)) * NavFilter.RunSpeed;
 
+    /// <summary>A network's stop gone to is only arrived at (a town's gate or landing): nothing there to attune.</summary>
+    public bool ToGate { get; init; }
+
     /// <summary>A plain word for the kind, for the player ("the lift", "the ferry").</summary>
     public string What => Kind switch
     {
@@ -73,7 +76,7 @@ public static class ZoneLinks
                 {
                     if (ReferenceEquals(from, to) || to.Row == from.Row) continue;
                     links.Add(new NavLink(NetworkId(n.Territory, n.Kind, from.Row, to.Row), n.Territory, n.Kind, from.Trigger, from.At, to.Arrival, 0, to.Row, to.Place,
-                        0, Array.Empty<uint>(), false, Math.Max(from.Grade, to.Grade), from.Half != to.Half, from.Row, ""));
+                        0, Array.Empty<uint>(), false, Math.Max(from.Grade, to.Grade), from.Half != to.Half, from.Row, "") { ToGate = to.ArrivalOnly });
                 }
             }
         }

@@ -27,9 +27,9 @@ public class NavMoveDriverTests
         public readonly List<DriverOrder> Orders = new();
 
         public NavWorld See(bool talking = false, bool casting = false, InputSeen input = InputSeen.None, bool cutscene = false, uint zone = Zone,
-            bool otherNavigator = false, NavFailure? refusal = null, bool loading = false)
+            bool otherNavigator = false, NavFailure? refusal = null, bool loading = false, bool knockedOut = false)
             => new(new TripSense(T, At, Facing, false, false, false, false), zone, Talking: talking, Casting: casting, Input: input,
-                Cutscene: cutscene, OtherNavigator: otherNavigator, Refusal: refusal, InjectedLastFrame: Injected, Loading: loading);
+                Cutscene: cutscene, OtherNavigator: otherNavigator, Refusal: refusal, InjectedLastFrame: Injected, Loading: loading, KnockedOut: knockedOut);
 
         public DriverOrder Step(TripDriver d, NavWorld? seen = null, bool moves = true)
         {
@@ -395,5 +395,23 @@ public class NavMoveDriverTests
         w.Step(d, w.See(loading: true));
         Assert.False(d.Busy);
         Assert.True(d.Failure!.Retryable);
+    }
+
+    [Fact]
+    public void DuringALinkAKnockOutARefusalOrAnotherPluginStillEndTheTrip()
+    {
+        foreach (var seen in new Func<World, NavWorld>[]
+                 {
+                     w => w.See(knockedOut: true),
+                     w => w.See(refusal: new NavFailure("The character is crafting.", Retryable: true)),
+                     w => w.See(otherNavigator: true),
+                     w => w.See(input: InputSeen.Other),
+                 })
+        {
+            var w = new World();
+            var d = AtTheShard(w);
+            w.Step(d, seen(w));
+            Assert.False(d.Busy);
+        }
     }
 }

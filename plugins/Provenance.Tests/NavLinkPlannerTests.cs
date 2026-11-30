@@ -52,6 +52,8 @@ public class NavLinkPlannerTests
         Assert.Equal(new Vector3(0, 0, 0), oneToThree.From);
         Assert.Equal(new Vector3(2, 0, 100), oneToThree.To);
         Assert.Equal(103u, oneToThree.Place);
+        Assert.True(oneToThree.ToGate);
+        Assert.False(links.Single(l => l.FromStop == 1 && l.Stop == 2).ToGate);
         Assert.Equal(links.Count, links.Select(l => l.Id).Distinct().Count());
         Assert.DoesNotContain(links, l => l.Id is >= 1 and < 0x8000_0000u);
     }
