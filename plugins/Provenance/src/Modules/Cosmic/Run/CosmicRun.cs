@@ -211,10 +211,10 @@ internal sealed unsafe class CosmicRun : IActivity
             return;
         }
         trip.Pause();
-        if (step == Step.Critical) critical.Pause();
-        if (step == Step.SideActivity) side.Stop();
         buyer.Cancel();
         fortunes.Cancel();
+        if (step == Step.Critical) critical.Pause();
+        if (step == Step.SideActivity) side.Stop();
         gatherer.Cancel();
         upgrade.Cancel();
         stellar.Cancel();

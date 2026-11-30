@@ -5,6 +5,7 @@ using System.Numerics;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Types;
 using FFXIVClientStructs.FFXIV.Client.Game;
+using FFXIVClientStructs.FFXIV.Client.Game.Event;
 using Provenance.Core;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
@@ -30,6 +31,7 @@ namespace Provenance.Modules.Cosmic.Run;
 internal sealed unsafe class StellarFisher : IStellarWorker
 {
     private enum Step { Idle, Choose, Travel, Land, Face, CastCheck, Jiggle, Fishing, AwaitMedal, Leave, Interrupted, Done }
+    private enum Stowing { Waiting, Done, TakenOver, NeedsReview }
 
     private const uint LandOrDismount = 23;
     /// <summary>A score change this soon after a catch is logged as that catch's.</summary>
@@ -102,6 +104,7 @@ internal sealed unsafe class StellarFisher : IStellarWorker
     private string pendingReason = "";
     /// <summary>Cancelled (a pause, the loop stopped) while the rod was out: <see cref="WindDown"/> reels it in.</summary>
     private bool windingDown;
+    private bool requestRodStop;
     private DateTime windDownUntil;
 
     public StellarFisher(CoreContext core, Action<string, bool> log, Angler angler)
@@ -184,12 +187,13 @@ internal sealed unsafe class StellarFisher : IStellarWorker
     {
         travel.Cancel();
         Vnav.Stop();
-        var live = StellarPlayer.Read();
-        if (session.SamePlace(live)) ObserveGear();
-        if (session.SamePlace(live) && live.Job == FishAccess.Fisher && !gear.Foreign && (OurRod || gear.MayRelease(FishingGear.Rod)))
+        if (!gear.Foreign && (OurRod || gear.MayRelease(FishingGear.Rod)))
         {
-            if (OurRod && session.Active(live)) rod.RequestStop();
-            if (!windingDown) windDownUntil = DateTime.UtcNow.AddSeconds(session.Active(live) ? WindDownSeconds : 10);
+            if (!windingDown)
+            {
+                windDownUntil = DateTime.UtcNow.AddSeconds(WindDownSeconds);
+                requestRodStop = true;
+            }
             windingDown = true;
         }
         else Release();
@@ -198,8 +202,14 @@ internal sealed unsafe class StellarFisher : IStellarWorker
 
     public void WindDown()
     {
-        if (!windingDown) return;
+        if (!windingDown || !Services.Framework.IsInFrameworkUpdateThread) return;
         var live = StellarPlayer.Read();
+        if (requestRodStop)
+        {
+            requestRodStop = false;
+            if (!session.Active(live)) windDownUntil = DateTime.UtcNow.AddSeconds(10);
+            else if (OurRod) rod.RequestStop();
+        }
         if (!session.Active(live)) { StowAfterChange(live, windDownUntil); return; }
         ObserveGear();
         if (gear.Foreign || rod.Active && !OurRod) { Release(); return; }
@@ -218,21 +228,31 @@ internal sealed unsafe class StellarFisher : IStellarWorker
     }
 
     // Keep the angler listening for a manual cast until its own rod is down. Its mission plan must never run here.
-    private bool StowAfterChange(StellarSession live, DateTime until)
+    private Stowing StowAfterChange(StellarSession live, DateTime until)
     {
         var now = DateTime.UtcNow;
-        if (!session.SamePlace(live) || live.Job != FishAccess.Fisher) { Release(); return false; }
+        if (!session.SamePlace(live) || live.Job != FishAccess.Fisher) { Release(); return Stowing.Done; }
         ObserveGear();
-        if (now >= until || gear.Foreign || !gear.MayRelease(FishingGear.Rod) || rod.Active && !OurRod)
+        if (gear.Foreign || rod.Active && !OurRod) { Release(); return Stowing.TakenOver; }
+        if (!gear.MayRelease(FishingGear.Rod)) { Release(); return Stowing.Done; }
+        if (now >= until)
         {
+            var stillOut = rod.RodOut;
             Release();
-            return false;
+            if (stillOut) log("The rod is still out. Put it away before starting another run.", true);
+            return stillOut ? Stowing.NeedsReview : Stowing.Done;
         }
         if (now < waitUntil || Scene.Busy || Services.Condition[ConditionFlag.OccupiedInCutSceneEvent] ||
-            Services.Condition[ConditionFlag.WatchingCutscene] || Services.Condition[ConditionFlag.WatchingCutscene78]) return true;
-        var action = session.StowRod(live, gear, rod.Active && !OurRod, RodGame.Phase(RodGame.Read().State));
+            Services.Condition[ConditionFlag.WatchingCutscene] || Services.Condition[ConditionFlag.WatchingCutscene78]) return Stowing.Waiting;
+        var state = RodGame.Read().State;
+        if (OurRod && state == FishingState.ConfirmingCollectable && Angler.CollectablePrompt() == true && Interact.Yes())
+        {
+            Wait(0.7);
+            return Stowing.Waiting;
+        }
+        var action = session.StowRod(live, gear, rod.Active && !OurRod, RodGame.Phase(state));
         if (action != 0 && RodGame.Ready(action)) { RodGame.Use(action); Wait(0.7); }
-        return true;
+        return Stowing.Waiting;
     }
 
     /// <summary>Lets go of the angler at once (the plugin unloading): the rod is told to stop and nothing listens any more.</summary>
@@ -241,6 +261,7 @@ internal sealed unsafe class StellarFisher : IStellarWorker
         if (OurRod) rod.Stop(now: true);
         gear.Clear();
         windingDown = false;
+        requestRodStop = false;
         Unsubscribe();
     }
 
@@ -296,7 +317,10 @@ internal sealed unsafe class StellarFisher : IStellarWorker
                 deadline = DateTime.UtcNow.AddSeconds(10);
                 step = Step.Interrupted;
             }
-            if (!StowAfterChange(live, deadline)) Finish(session.Expired(live) ? StellarResult.Failed : StellarResult.Interrupted, Failure!);
+            var stowing = StowAfterChange(live, deadline);
+            if (stowing == Stowing.TakenOver) Finish(StellarResult.Interrupted, "Another fishing or gathering interaction is in progress.");
+            else if (stowing == Stowing.NeedsReview) Finish(StellarResult.Interrupted, "Put the rod away before starting another run.");
+            else if (stowing == Stowing.Done) Finish(session.Expired(live) ? StellarResult.Failed : StellarResult.Interrupted, Failure!);
             return;
         }
         ObserveGear();

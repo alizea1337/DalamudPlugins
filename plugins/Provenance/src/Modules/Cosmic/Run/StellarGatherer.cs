@@ -51,6 +51,7 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
     private Step step = Step.Idle;
     private StellarSession session;
     private GatheringDeparture? departure;
+    private bool closeReduction;
     private DateTime waitUntil;
     private DateTime deadline;
 
@@ -119,11 +120,18 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
     public bool Finished => step == Step.Done;
     public string Progress => $"visits {visits}";
 
-    public bool WindingDown => departure != null && step != Step.Leave;
+    public bool WindingDown => closeReduction || departure != null && step != Step.Leave;
 
     public void WindDown()
     {
-        if (WindingDown && CloseNode() == LeaveGathering.NeedsReview) log(GatheringDeparture.ManualClose, true);
+        if (!Services.Framework.IsInFrameworkUpdateThread) return;
+        if (closeReduction)
+        {
+            var live = StellarPlayer.Read();
+            if (session.SamePlace(live) && (live.Mission == 0 || live.Mission == session.Mission)) reduction?.Close();
+            closeReduction = false;
+        }
+        if (departure != null && step != Step.Leave && CloseNode() == LeaveGathering.NeedsReview) log(GatheringDeparture.ManualClose, true);
     }
 
     private CosmicSettings Settings => core.Config.Cosmic;
@@ -135,6 +143,7 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
         mission = m;
         session = StellarPlayer.For(m);
         departure = null;
+        closeReduction = false;
         reduction = m.Goal == GatherGoal.Reduction ? new StellarReducer() : null;
         opening = new();
         takenAt = taken;
@@ -193,13 +202,9 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
 
     public void Cancel()
     {
-        var live = StellarPlayer.Read();
-        if (session.SamePlace(live))
-        {
-            if (live.Mission == 0 || live.Mission == session.Mission) reduction?.Close();
-            if (opening.Confirmed || opening.PendingUntil > DateTimeOffset.UtcNow)
-                departure ??= new GatheringDeparture(DateTimeOffset.UtcNow, opening);
-        }
+        if (step is not (Step.Idle or Step.Done) && reduction != null) closeReduction = true;
+        if (opening.Confirmed || opening.PendingUntil > DateTimeOffset.UtcNow)
+            departure ??= new GatheringDeparture(DateTimeOffset.UtcNow, opening);
         travel.Cancel();
         Vnav.Stop();
         if (!Finished) step = Step.Idle;
