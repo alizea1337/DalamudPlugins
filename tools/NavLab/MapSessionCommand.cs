@@ -169,16 +169,13 @@ public sealed class MapSessionCommand : ICommand
             pieces.Add(new LayoutPiece(shape, shape == PieceShape.Mesh ? name : "", at.World, at.MaterialId, at.MaterialMask, at.Origin, at.Key));
         }
         var row = bench.Game.GetExcelSheet<TerritoryType>()!.GetRow(zone.Zone.Territory);
-        // In game the aetherytes come from the layout with their heights; here the sheets often lack them, so the
-        // flight bench's own seeds stand in (aetherytes with a height, and the places Provenance knows in the zone).
-        var aetherytes = AirLab.Seeds(bench, zone.Zone.Territory);
         var folder = zone.Files.TerrainFolder.Length > 0 ? zone.Files.TerrainFolder : "bg/" + zone.Zone.Bg[..zone.Zone.Bg.LastIndexOf("/level/", StringComparison.Ordinal)];
         return new ZoneLayout
         {
             Territory = zone.Zone.Territory,
             TerrainFolders = new[] { folder },
             Pieces = pieces,
-            Aetherytes = aetherytes,
+            Aetherytes = zone.Aetherytes,
             Flight = FlightRule.HasFlightMap(row.TerritoryIntendedUse.RowId, row.AetherCurrentCompFlgSet.RowId),
         };
     }

@@ -28,6 +28,7 @@ public class NavMoveTripPlannerTests
         public Func<Vector3, Vector3?> AirNearAnswer = p => new Vector3(p.X, Math.Max(p.Y, 2f), p.Z);
         public Func<Vector3, Vector3, AirPath> FlyAnswer = (a, b) => AirPaths.Straight(a, b);
         public Func<Vector3, float?> GroundUnderAnswer = _ => 0f;
+        public Func<Vector3, NavStatus> GroundStatus = _ => NavStatus.Ready;
         /// <summary>Ground that is a small island of its own (a roof, a ledge): none unless told.</summary>
         public Func<Vector3, bool> SmallIslandAnswer = _ => false;
         public Func<Vector3, Vector3, bool> ClosedGate = (_, _) => false;
@@ -43,7 +44,7 @@ public class NavMoveTripPlannerTests
         public Vector3? Lift(Vector3 point, AirMode mode) => new Vector3(point.X, Math.Max(point.Y, 2f), point.Z);
         public Vector3? AirNear(Vector3 point, AirMode mode, Vector3 from) => AirNearAnswer(point);
         public AirPath Fly(Vector3 from, Vector3 to, AirMode mode) => FlyAnswer(from, to);
-        public float? GroundUnder(Vector3 point, float depth) => GroundUnderAnswer(point);
+        public NavAnswer<float?> GroundUnder(Vector3 point, float depth) => new(GroundStatus(point), GroundUnderAnswer(point));
         public bool? SmallIsland(Vector3 point) => SmallIslandAnswer(point);
         public bool QuestGateAhead(Vector3 from, Vector3 to) => ClosedGate(from, to);
     }
@@ -220,6 +221,24 @@ public class NavMoveTripPlannerTests
         Assert.Null(plan.Failure);
         Assert.Equal(LegKind.Walk, Assert.Single(plan.Legs).Kind);
         Assert.Contains("flight map", plan.Note);
+    }
+
+    [Fact]
+    public void ACompleteWalkIsUsedWhenTheFlightApproachStillNeedsTiles()
+    {
+        var goal = new Vector3(0, 0, 80);
+        var maps = new FakeMaps
+        {
+            AirNearAnswer = _ => null,
+            WalkAnswer = (a, b) => Ready(a == goal ? new GroundPath(PathEnd.NeedsTiles) : Straight(a, b)),
+        };
+
+        var plan = Plan(maps, Request(goal, mayFly: true));
+
+        Assert.Null(plan.Failure);
+        var walk = Assert.Single(plan.Legs);
+        Assert.Equal(LegKind.Walk, walk.Kind);
+        Assert.Equal(goal, walk.Points[^1]);
     }
 
     [Fact]
@@ -428,6 +447,22 @@ public class NavMoveTripPlannerTests
     }
 
     [Fact]
+    public void AFlightWaitsForTheTileUnderItsLanding()
+    {
+        var goal = new Vector3(0, 12, 60);
+        var maps = new FakeMaps
+        {
+            AirNearAnswer = _ => goal + new Vector3(3, 2, 0),
+            GroundUnderAnswer = _ => null,
+            GroundStatus = p => p.X == 3 ? NavStatus.NotReady : NavStatus.Ready,
+            WalkAnswer = (_, _) => Ready(new GroundPath(PathEnd.StartOffMesh)),
+        };
+        var plan = Plan(maps, Request(goal, range: 1.5f) with { From = new Vector3(0, 22, 0), Flying = true, Mounted = true });
+        Assert.Empty(plan.Legs);
+        Assert.True(plan.Retryable);
+    }
+
+    [Fact]
     public void AFlightCannotReachAPlatformByWalkingToTheFloorBelowIt()
     {
         var goal = new Vector3(0, 12, 60);
@@ -497,6 +532,23 @@ public class NavMoveTripPlannerTests
     }
 
     [Fact]
+    public void AFlightReachesAnAirborneGoalAboveAWalkablePlatform()
+    {
+        var goal = new Vector3(0, 41, 60);
+        var maps = new FakeMaps
+        {
+            GroundUnderAnswer = _ => 33,
+            WalkAnswer = (a, b) => Ready(new GroundPath(b == goal ? PathEnd.GoalOffMesh : PathEnd.StartOffMesh)),
+        };
+        var plan = Plan(maps, Request(goal, range: 1.5f) with { From = new Vector3(0, 45, 0), Flying = true, Mounted = true });
+
+        Assert.Null(plan.Failure);
+        var flight = Assert.Single(plan.Legs);
+        Assert.False(flight.Land);
+        Assert.InRange(Vector3.Distance(flight.Points[^1], goal), 0, 1.5f);
+    }
+
+    [Fact]
     public void AFlightCannotEnterItsFirstWaypointThroughADeck()
     {
         var underDeck = new Vector3(25, 14.4f, -184);
@@ -511,6 +563,29 @@ public class NavMoveTripPlannerTests
         Assert.NotNull(blocked.Failure);
         Assert.Empty(blocked.Legs);
         Assert.Same(plan, plan.CheckFlightStart(underDeck, CrossesDeck));
+        var moved = underDeck + new Vector3(6, 0, 0);
+        var clear = plan.CheckFlightStart(moved, CrossesDeck);
+        Assert.Null(clear.Failure);
+        Assert.Equal(moved, clear.Legs[0].Points[0]);
+        Assert.Equal(underDeck, clear.Legs[0].Points[1]);
+    }
+
+    [Fact]
+    public void AReplannedFlightContinuesAheadWhenTheCharacterIsAlreadyOnItsFirstSegment()
+    {
+        var start = new Vector3(0, 20, 0);
+        var corner = new Vector3(0, 20, 15);
+        var goal = new Vector3(0, 25, 40);
+        var flight = new TripLeg(LegKind.Fly, new[] { start, start, corner, goal });
+        var plan = new TripPlan(new[] { flight }, false, "", null);
+        var here = start + new Vector3(0, 0, 6);
+        var probes = new List<(Vector3, Vector3)>();
+
+        var clear = plan.CheckFlightStart(here, (a, b) => { probes.Add((a, b)); return false; });
+
+        Assert.Equal((here, corner), Assert.Single(probes));
+        Assert.Equal(new[] { here, corner, goal }, Assert.Single(clear.Legs).Points);
+        Assert.NotNull(plan.CheckFlightStart(here, (_, b) => b == corner).Failure);
     }
 
     /// <summary>

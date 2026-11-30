@@ -85,15 +85,12 @@ public static class GroundBench
     /// bases), unless --stage names another or --no-stage asks for only what all stages share.
     /// </summary>
     public static ZoneScene Load(Bench bench, ZoneInfo zone, string[] args)
+        => LoadZone(bench, zone, args).Scene;
+
+    public static OfflineZone LoadZone(Bench bench, ZoneInfo zone, string[] args)
     {
-        var options = SceneCommand.Options(args);
-        if (options.Stage == null && !args.Contains("--no-stage") && zone.Use == 60)
-        {
-            var files = bench.LoadZone(zone.Territory, options).Files;
-            var first = files.Variants.Where(v => v.Territory == 0).Select(v => (uint?)v.Key).FirstOrDefault();
-            if (first != null) options = options with { Stage = first };
-        }
-        return bench.Load(zone.Territory, options);
+        var options = SceneCommand.Options(args) with { FirstStage = zone.Use == 60 && !args.Contains("--no-stage") };
+        return bench.LoadZone(zone.Territory, options);
     }
 
     /// <summary>Every place Provenance or the game names in a territory.</summary>

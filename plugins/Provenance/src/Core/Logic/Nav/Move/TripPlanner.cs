@@ -35,7 +35,7 @@ public interface ITripMaps
     /// The height of walkable ground straight below a free point, when the free space reaches down to it (nothing
     /// solid between) within <paramref name="depth"/>; null otherwise.
     /// </summary>
-    float? GroundUnder(Vector3 point, float depth);
+    NavAnswer<float?> GroundUnder(Vector3 point, float depth);
 
     /// <summary>
     /// Whether the ground at a point is a small island of its own (a roof, a ledge, the top of a crate: fewer polygons
@@ -98,9 +98,26 @@ public sealed record TripPlan(IReadOnlyList<TripLeg> Legs, bool MountFirst, stri
     public TripPlan CheckFlightStart(Vector3 position, Func<Vector3, Vector3, bool> crossesSolid)
     {
         if (Failure != null || Legs.Count == 0 || Legs[0] is not { Kind: LegKind.Fly, Points.Count: > 1 } flight) return this;
-        var first = flight.Points[1];
-        if (Vector3.DistanceSquared(position, first) <= 0.0001f || !crossesSolid(position, first)) return this;
-        return Fail("There is no clear way from here to the start of the flight.");
+        var first = 1;
+        // A moving retarget may already be partway from the snapped start to the first turn.
+        if (flight.Points[0] != position && flight.Points.Count > 2 && OnSegment(position, flight.Points[1], flight.Points[2]))
+            first = 2;
+        if (Vector3.DistanceSquared(position, flight.Points[first]) > 0.0001f && crossesSolid(position, flight.Points[first]))
+            return Fail("There is no clear way from here to the start of the flight.");
+        if (flight.Points[0] == position) return this;
+        var points = new List<Vector3>(flight.Points.Count) { position };
+        for (var i = first; i < flight.Points.Count; i++) points.Add(flight.Points[i]);
+        var legs = new List<TripLeg>(Legs) { [0] = flight with { Points = points } };
+        return this with { Legs = legs };
+    }
+
+    private static bool OnSegment(Vector3 point, Vector3 from, Vector3 to)
+    {
+        var segment = to - from;
+        var lengthSquared = segment.LengthSquared();
+        if (lengthSquared < 0.0001f) return false;
+        var along = Vector3.Dot(point - from, segment) / lengthSquared;
+        return along is > 0 and <= 1 && Vector3.DistanceSquared(point, from + along * segment) <= 0.6f * 0.6f;
     }
 }
 
@@ -182,8 +199,12 @@ public static class TripPlanner
             if (flight == NavStatus.Ready)
             {
                 var (flown, flightWhy) = await Flown(maps, r, r.From, cancel).ConfigureAwait(false);
-                if (flown != null) return flown;
-                if (!onFoot) failure = $"No way there: {why}, and {flightWhy}.";
+                if (flown != null)
+                {
+                    if (flown.Failure == null || !onFoot || !JoinedAtGoal(ground, r)) return flown;
+                    note = "Taking the walking route because no flight to the goal was found.";
+                }
+                else if (!onFoot) failure = $"No way there: {why}, and {flightWhy}.";
                 else note = $"No way through the air was found ({flightWhy}); going on the ground.";
             }
             else if (!onFoot)
@@ -371,14 +392,15 @@ public static class TripPlanner
         string note;
         if (flight == NavStatus.Ready)
         {
-            var ground = below is { } y ? new Vector3(r.From.X, y, r.From.Z) : r.From;
+            var ground = below.Value is { } y ? new Vector3(r.From.X, y, r.From.Z) : r.From;
             var (flown, flightWhy) = await Flown(maps, r, ground, cancel).ConfigureAwait(false);
             if (flown != null) return flown;
             whyNotFly = flightWhy;
             note = $"No way through the air was found ({flightWhy}); landing here and going on the ground.";
         }
         else note = flight == NavStatus.NoFlightMap ? "This zone's flight map couldn't be made; landing here and going on the ground." : $"Landing here: {NoFlight(flight)}.";
-        if (below is not { } floor || r.Diving) return TripPlan.Fail($"Can't fly on or land here ({whyNotFly}).", flight == NavStatus.NotReady);
+        if (!r.Diving && !below.IsReady) return NotAnswered(below.Status, "the ground below you");
+        if (below.Value is not { } floor || r.Diving) return TripPlan.Fail($"Can't fly on or land here ({whyNotFly}).", flight == NavStatus.NotReady);
         var landing = new Vector3(r.From.X, floor, r.From.Z);
         var down = new TripLeg(LegKind.Fly, new[] { r.From, landing + new Vector3(0, Hover, 0) }, AirMode.Fly, Land: true);
         var walk = await maps.Walk(landing, r.To, cancel).ConfigureAwait(false);
@@ -445,15 +467,19 @@ public static class TripPlanner
         var end = air.Points[^1];
         var miss = Vector3.Distance(end.Position, r.To);
         TripPlan? direct = null;
-        if (end.Medium == AirMedium.Air && maps.GroundUnder(end.Position, LandDepth) is { } floor)
+        var below = end.Medium == AirMedium.Air ? maps.GroundUnder(end.Position, LandDepth) : new NavAnswer<float?>(NavStatus.Ready, null);
+        if (!below.IsReady) return (NotAnswered(below.Status, "the ground where the flight lands"), "");
+        var airborneGoal = below.Value == null;
+        if (below.Value is { } floor)
         {
             var landing = new Vector3(end.Position.X, floor, end.Position.Z);
             var walk = await maps.Walk(landing, r.To, cancel).ConfigureAwait(false);
             if (!walk.IsReady || walk.Value is not { } path) return (NotAnswered(walk.Status, "the ground where the flight lands"), "");
             direct = AfterLanding(maps, r, Along(r, air, mode, landing), landing, path);
             if (JoinedAtGoal(path, r, maps) || path.End == PathEnd.NeedsTiles) return (direct, "");
+            airborneGoal = path.End == PathEnd.GoalOffMesh && r.To.Y - floor > BesideRise;
         }
-        else if (miss <= MathF.Max(r.Range, Beside))
+        if (airborneGoal && miss <= MathF.Max(r.Range, Beside))
             return (new TripPlan(new[] { Along(r, air, mode, null) }, !r.Mounted, "", null), "");
 
         // The nearest free air can be across a floor from the goal. Look for a landing joined to it on foot.
@@ -517,7 +543,9 @@ public static class TripPlanner
         {
             if (maps.AirNear(at + new Vector3(0, 1, 0), mode, start) is not { } free) continue;
             if (Flat(free, at) > LandingAcross) continue;
-            if (maps.GroundUnder(free, LandDepth) is not { } floor || MathF.Abs(floor - at.Y) > level) continue;
+            var below = maps.GroundUnder(free, LandDepth);
+            if (!below.IsReady) { status = below.Status; continue; }
+            if (below.Value is not { } floor || MathF.Abs(floor - at.Y) > level) continue;
             if (++checks > LandingChecks) break;
             var landing = new Vector3(free.X, floor, free.Z);
             var walk = await maps.WalkOnFloor(landing, r.To, cancel).ConfigureAwait(false);

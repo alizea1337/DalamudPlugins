@@ -33,6 +33,9 @@ public sealed record ZoneOptions
     /// </summary>
     public uint? Stage { get; init; }
 
+    /// <summary>Use the first stage named by the layout when no stage was requested.</summary>
+    public bool FirstStage { get; init; }
+
     /// <summary>The order the three turns of a placement are applied in; only <c>navlab layout --check</c> tries others.</summary>
     public string TurnOrder { get; init; } = LayoutTransform.Order;
 }
@@ -75,7 +78,9 @@ public sealed class OfflineZone
     private readonly List<string> meshNames = new();
     private readonly List<int> meshTriangles = new();
     private readonly List<string> notes = new();
+    private readonly List<Vector3> aetherytes = new();
     private readonly HashSet<string> missing = new(StringComparer.Ordinal);
+    private uint? stage;
 
     private OfflineZone(GameData game, ZoneInfo zone, ZoneOptions options)
     {
@@ -90,6 +95,9 @@ public sealed class OfflineZone
 
     /// <summary>What each mesh of the scene is: its file, or the simple shape. In step with <see cref="ZoneScene.Meshes"/>.</summary>
     public IReadOnlyList<string> MeshNames => meshNames;
+
+    /// <summary>The aetherytes placed in the loaded layers, including those inside prefabs.</summary>
+    public IReadOnlyList<Vector3> Aetherytes => aetherytes;
 
     /// <summary>Things that were not as expected (a file that is named but missing, a broken file).</summary>
     public IReadOnlyList<string> Notes => notes;
@@ -145,6 +153,9 @@ public sealed class OfflineZone
             notes.Add("no usable .lvb: the usual seven layout files were tried");
         }
         Variant = Files.Variants.Where(v => v.Territory == Zone.Territory).OrderBy(v => v.Duty).Select(v => v.Key).FirstOrDefault();
+        stage = options.Stage;
+        if (stage == null && options.FirstStage)
+            stage = Files.Variants.Where(v => v.Territory == 0).Select(v => (uint?)v.Key).FirstOrDefault();
 
         Terrain(Files.TerrainFolder.Length > 0 ? Files.TerrainFolder : folder);
 
@@ -215,6 +226,16 @@ public sealed class OfflineZone
             if (depth == 0 && apart == Apart.Variant) Counts.VariantLayers++;
         }
 
+        if (Included(apart))
+        {
+            foreach (var marker in layer.Markers)
+            {
+                if (marker.Type != LayoutReader.Aetheryte) continue;
+                var at = Vector3.Transform(marker.Transform.Translation, parent);
+                if (float.IsFinite(at.X + at.Y + at.Z) && !aetherytes.Contains(at)) aetherytes.Add(at);
+            }
+        }
+
         foreach (var item in layer.Items)
         {
             // The game names an instance inside a prefab by the top prefab's key and a sub-number: one byte per level
@@ -240,21 +261,21 @@ public sealed class OfflineZone
     }
 
     /// <summary>The layer belongs to the zone as loaded: to the territory's own variant or to the stage that was asked for.</summary>
-    public bool Shown(LayoutLayer layer) => options.Stage is { } stage ? layer.ShownFor(Variant, stage) : layer.ShownFor(Variant);
+    public bool Shown(LayoutLayer layer) => stage is { } selected ? layer.ShownFor(Variant, selected) : layer.ShownFor(Variant);
+
+    private bool Included(Apart apart) => apart switch
+    {
+        Apart.Festival => options.Festivals,
+        Apart.Variant => options.AllVariants,
+        _ => true,
+    };
 
     private void Place(LayoutItem item, in Matrix4x4 parent, ulong key, int depth, Apart apart)
     {
         var invisible = item.Type == LayoutReader.CollisionBox;
-        if (apart == Apart.Festival)
-        {
-            Counts.FestivalColliders++;
-            if (!options.Festivals) return;
-        }
-        if (apart == Apart.Variant)
-        {
-            Counts.VariantColliders++;
-            if (!options.AllVariants) return;
-        }
+        if (apart == Apart.Festival) Counts.FestivalColliders++;
+        if (apart == Apart.Variant) Counts.VariantColliders++;
+        if (!Included(apart)) return;
         if (invisible)
         {
             if (item.OtherLayer) Counts.OtherLayer++;

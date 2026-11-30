@@ -79,22 +79,21 @@ public sealed class NavTripMaps : ITripMaps
 
     public bool QuestGateAhead(Vector3 from, Vector3 to) => maps.QuestGateAhead(from, to);
 
-    public float? GroundUnder(Vector3 point, float depth)
+    public NavAnswer<float?> GroundUnder(Vector3 point, float depth)
     {
         // With a flight map: the floor of the free space the point is in, which is clear straight down by its making.
         if (maps.Air is { } air)
         {
-            if (air.FloorUnder(point) is not { } floor || point.Y - floor > depth + air.Settings.Margin) return null;
+            if (air.FloorUnder(point) is not { } floor || point.Y - floor > depth + air.Settings.Margin) return new(NavStatus.Ready, null);
             var at = maps.HeightAt(point.X, point.Z, floor, FloorSlack, walkOnly: true);
-            return at.IsReady && at.Value is { } g && g <= point.Y ? g : null;
+            return at.Value > point.Y ? new(at.Status, null) : at;
         }
         // Without one (it failed): the highest walkable ground below, a few yalms at a time.
         for (var below = 0f; below <= depth; below += 4f)
         {
             var at = maps.HeightAt(point.X, point.Z, point.Y - below - 2f, 2f, walkOnly: true);
-            if (!at.IsReady) return null;
-            if (at.Value is { } g && g <= point.Y) return g;
+            if (!at.IsReady || at.Value <= point.Y) return at;
         }
-        return null;
+        return new(NavStatus.Ready, null);
     }
 }

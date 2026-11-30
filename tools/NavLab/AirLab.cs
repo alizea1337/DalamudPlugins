@@ -109,8 +109,8 @@ public static class AirLab
     }
 
     /// <summary>
-    /// Builds a zone's map as the plugin would: the whole of it first, then only what belongs to the zone's
-    /// aetherytes and targets (<see cref="Seeds"/>), unless <c>--whole</c> is given or the zone has none.
+    /// Builds a map for the flight benchmarks from the zone's aetherytes and targets (<see cref="Seeds"/>),
+    /// unless <c>--whole</c> is given or the zone has none.
     /// </summary>
     /// <param name="planMs">How long making the search's rough plan of the map took, on top of the builder's own time.</param>
     public static AirMap Build(Bench bench, uint territory, ZoneScene scene, string[] args, out AirBuildStats stats, out double planMs)
