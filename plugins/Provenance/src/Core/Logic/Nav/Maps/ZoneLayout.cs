@@ -1,0 +1,51 @@
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+
+namespace Provenance.Core.Logic.Nav.Maps;
+
+/// <summary>
+/// One collider the zone places, as read from the game's memory: a collision file by its path or a simple shape,
+/// where it stands, and its material override. For a simple shape <see cref="World"/> already holds the shape's place
+/// inside its part (<see cref="LayoutShapes.OnPart"/>) and the game's rounding (<see cref="LayoutShapes.Round"/>).
+/// </summary>
+/// <param name="Path">The collision file (<c>.pcb</c>) of a <see cref="PieceShape.Mesh"/>; empty for a simple shape.</param>
+/// <param name="Key">The game's id of the placement (instance key in the low half, the prefab sub-id in the high half), for fix tables.</param>
+public readonly record struct LayoutPiece(PieceShape Shape, string Path, Matrix4x4 World, ulong MaterialId, ulong MaterialMask, ColliderOrigin Origin, ulong Key);
+
+/// <summary>
+/// A collider copied from what the game has loaded right now (a house's furniture): its triangles in its own space,
+/// copied out of game memory, and where it stands.
+/// </summary>
+public sealed record LiveMesh(Vector3[] Vertices, int[] Indices, ulong[] Materials, Matrix4x4 World, ulong MaterialId, ulong MaterialMask, ulong Key);
+
+/// <summary>
+/// Everything a zone's map is built from, as plain data: read from the game's memory on the framework thread in one
+/// go, then put together into a <see cref="ZoneScene"/> on a background thread (<see cref="SceneAssembler"/>), which
+/// loads the collision files. Holds no pointer into the game.
+/// </summary>
+public sealed class ZoneLayout
+{
+    public uint Territory { get; init; }
+
+    /// <summary>The folders whose <c>collision/list.pcb</c> names the zone's ground pieces.</summary>
+    public IReadOnlyList<string> TerrainFolders { get; init; } = Array.Empty<string>();
+
+    public IReadOnlyList<LayoutPiece> Pieces { get; init; } = Array.Empty<LayoutPiece>();
+
+    public IReadOnlyList<LiveMesh> LiveMeshes { get; init; } = Array.Empty<LiveMesh>();
+
+    /// <summary>Where the zone's aetherytes stand: the flight map keeps the free space that can be reached from them.</summary>
+    public IReadOnlyList<Vector3> Aetherytes { get; init; } = Array.Empty<Vector3>();
+
+    /// <summary>The map is saved (false for a house's inside: its furniture is read live and changes).</summary>
+    public bool Saved { get; init; } = true;
+
+    /// <summary>A flight map is made (people can fly here).</summary>
+    public bool Flight { get; init; }
+
+    /// <summary>For the log: what was read, by count only.</summary>
+    public override string ToString()
+        => $"zone {Territory}: {TerrainFolders.Count} ground folder(s), {Pieces.Count} placed colliders, {LiveMeshes.Count} live, {Aetherytes.Count} aetheryte(s)"
+           + (Flight ? ", flight map" : "") + (Saved ? "" : ", not saved");
+}

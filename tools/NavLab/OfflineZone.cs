@@ -287,7 +287,7 @@ public sealed class OfflineZone
             // A simple shape has no materials of its own: the game uses the placement's and ignores the mask.
             mask = ulong.MaxValue;
             place = invisible
-                ? (item.Transform with { Scale = Round(item.Shape, item.Transform.Scale) }).MatrixIn(options.TurnOrder) * parent
+                ? (item.Transform with { Scale = LayoutShapes.Round(Piece(item.Shape), item.Transform.Scale) }).MatrixIn(options.TurnOrder) * parent
                 : OnPart(item) * item.Transform.MatrixIn(options.TurnOrder) * parent;
         }
 
@@ -312,27 +312,21 @@ public sealed class OfflineZone
         }
     }
 
-    /// <summary>
-    /// Where a visible part's simple shape sits inside the part. The file gives the model's own box and a transform:
-    /// the shape first fills the box, then the transform is applied to it as it stands (so a scale also pulls the
-    /// shape towards the part's origin, which is how a tree's trunk is made from the box round its whole crown).
-    /// Not stated anywhere; found by trying the possible readings on shapes whose model makes the answer plain
-    /// (tree trunks, a pole at the far end of its sign, an upright stone ring).
-    /// </summary>
+    /// <summary>Where a visible part's simple shape sits inside the part (<see cref="LayoutShapes.OnPart"/>).</summary>
     private Matrix4x4 OnPart(LayoutItem item)
     {
         var own = item.ShapeTransform;
-        return Matrix4x4.CreateScale(Round(item.Shape, item.ShapeBounds.Size * 0.5f * own.Scale))
-             * Matrix4x4.CreateTranslation(item.ShapeBounds.Centre * own.Scale)
-             * (own with { Scale = Vector3.One }).MatrixIn(options.TurnOrder);
+        return LayoutShapes.OnPart(Piece(item.Shape), item.ShapeBounds, own.Scale, (own with { Scale = Vector3.One }).MatrixIn(options.TurnOrder));
     }
 
-    /// <summary>The game's cylinder is round (its depth follows its width) and its ball has one radius (the width).</summary>
-    private static Vector3 Round(LayoutShape shape, Vector3 scale) => shape switch
+    private static PieceShape Piece(LayoutShape shape) => shape switch
     {
-        LayoutShape.Cylinder => new Vector3(scale.X, scale.Y, scale.X),
-        LayoutShape.Sphere => new Vector3(scale.X),
-        _ => scale,
+        LayoutShape.Box => PieceShape.Box,
+        LayoutShape.Sphere => PieceShape.Sphere,
+        LayoutShape.Cylinder => PieceShape.Cylinder,
+        LayoutShape.Plane => PieceShape.Plane,
+        LayoutShape.PlaneTwoSided => PieceShape.PlaneTwoSided,
+        _ => PieceShape.Mesh,
     };
 
     private List<LayoutLayer>? Prefab(string path)

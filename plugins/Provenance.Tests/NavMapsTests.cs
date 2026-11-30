@@ -1,0 +1,386 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Numerics;
+using System.Threading;
+using System.Threading.Tasks;
+using Provenance.Core.Logic.Nav;
+using Provenance.Core.Logic.Nav.Air;
+using Provenance.Core.Logic.Nav.Ground;
+using Provenance.Core.Logic.Nav.Maps;
+using Xunit;
+
+namespace Provenance.Tests;
+
+/// <summary>A store that keeps saved maps in memory.</summary>
+internal sealed class MemoryStore : IMapStore
+{
+    public readonly ConcurrentDictionary<uint, byte[]> Files = new();
+    public int Saves;
+
+    public byte[]? Load(uint territory) => Files.TryGetValue(territory, out var b) ? b : null;
+    public void Save(uint territory, byte[] bytes)
+    {
+        Files[territory] = bytes;
+        Interlocked.Increment(ref Saves);
+    }
+    public void Delete(uint territory) => Files.TryRemove(territory, out _);
+    public void Clear() => Files.Clear();
+    public (int Zones, long Bytes) Size() => (Files.Count, Files.Values.Sum(b => (long)b.Length));
+}
+
+/// <summary>
+/// The map-building tests start builder threads of their own: they run alone, so they neither slow nor are slowed by
+/// the tests that measure time or garbage.
+/// </summary>
+[CollectionDefinition("Map building", DisableParallelization = true)]
+public sealed class MapBuildingCollection { }
+
+/// <summary>
+/// The zone's maps in game, without the game: a zone is entered (what it places, the files it reads), its tiles are
+/// built round the character and then everywhere, saved, taken back from the saved file next time, and questions are
+/// answered "not ready" until the tiles they need are built.
+/// </summary>
+[Collection("Map building")]
+public class NavMapsTests
+{
+    private static readonly GroundSettings Small = GroundSettings.Game with { TileCells = 80 }; // tiles of 16 yalms
+    private const string Folder = "bg/test/zone";
+    private static readonly TimeSpan Long = TimeSpan.FromSeconds(60);
+
+    /// <summary>A floor of 64 by 64 yalms (16 tiles) and a rock file.</summary>
+    private static Dictionary<string, byte[]> Files() => new()
+    {
+        [Folder + "/collision/list.pcb"] = NavTestFiles.TerrainList(1),
+        [Folder + "/collision/tr0001.pcb"] = NavTestFiles.FloorPcb(0, 0, 64, 64, 0),
+        ["bg/test/rock.pcb"] = NavTestFiles.Pcb(0x7004,
+            (new Vector3(-1, 0, -1), new Vector3(1, 3, 1), new Vector3(1, 0, -1)),
+            (new Vector3(-1, 0, -1), new Vector3(-1, 3, 1), new Vector3(1, 3, 1))),
+    };
+
+    private static ZoneLayout Zone(Vector3? rock = null, bool flight = false, bool saved = true, uint territory = 500) => new()
+    {
+        Territory = territory,
+        TerrainFolders = new[] { Folder },
+        Pieces = rock is { } at ? new[] { new LayoutPiece(PieceShape.Mesh, "bg/test/rock.pcb", Matrix4x4.CreateTranslation(at), 0, 0, ColliderOrigin.Part, 1) } : Array.Empty<LayoutPiece>(),
+        Aetherytes = new[] { new Vector3(8, 0, 8) },
+        Flight = flight,
+        Saved = saved,
+    };
+
+    private sealed class Setup
+    {
+        public readonly MemoryStore Store = new();
+        public readonly ConcurrentQueue<string> Log = new();
+        public readonly ConcurrentQueue<TileCoord> Order = new();
+        public ManualResetEventSlim? Gate;
+        /// <summary>How many tiles a worker has come to (before the gate).</summary>
+        public int Arrived;
+        public Dictionary<string, byte[]> Files = NavMapsTests.Files();
+
+        public NavMaps Maps(int workers = 2)
+        {
+            var maps = new NavMaps(new MapEnvironment
+            {
+                Files = path => Files.TryGetValue(path, out var b) ? b : null,
+                Store = Store,
+                Ground = Small,
+                Plan = new WorkerPlan(workers, ThreadPriority.Normal, false),
+                Log = Log.Enqueue,
+                BeforeTile = tile =>
+                {
+                    Interlocked.Increment(ref Arrived);
+                    Gate?.Wait(Long);
+                    Order.Enqueue(tile);
+                },
+            });
+            maps.Enabled = true;
+            return maps;
+        }
+    }
+
+    [Fact]
+    public void AFreshZoneIsBuiltWholeSavedAndReady()
+    {
+        var setup = new Setup();
+        using var maps = setup.Maps();
+        maps.Enter(Zone(flight: true), new Vector3(8, 0, 8));
+        Assert.True(maps.WaitSettled(Long));
+        var progress = maps.Progress;
+        Assert.Equal(MapPhase.Ready, progress.Phase);
+        Assert.Equal(progress.TilesTotal, progress.TilesDone);
+        Assert.True(progress.TilesTotal >= 16);
+        Assert.Equal(FlightState.Ready, progress.Flight);
+        Assert.Equal(progress.TilesTotal, maps.Counts.Built);
+        Assert.Equal(0, maps.Counts.Loaded);
+        var archive = ZoneArchive.FromBytes(setup.Store.Files[500]);
+        Assert.Equal(progress.TilesTotal, archive.Tiles.Count);
+        Assert.NotNull(archive.Flight);
+    }
+
+    [Fact]
+    public void TheTilesRoundTheCharacterAreBuiltFirst()
+    {
+        var setup = new Setup();
+        using var maps = setup.Maps(workers: 1);
+        maps.Enter(Zone(), new Vector3(56, 0, 56));
+        Assert.True(maps.WaitSettled(Long));
+        Assert.Equal(new TileCoord(3, 3), setup.Order.First());
+    }
+
+    [Fact]
+    public void TheSecondVisitTakesEveryTileFromTheSavedMap()
+    {
+        var setup = new Setup();
+        using (var first = setup.Maps())
+        {
+            first.Enter(Zone(flight: true), new Vector3(8, 0, 8));
+            Assert.True(first.WaitSettled(Long));
+        }
+        using var maps = setup.Maps();
+        maps.Enter(Zone(flight: true), new Vector3(8, 0, 8));
+        Assert.True(maps.WaitSettled(Long));
+        Assert.Equal(MapPhase.Ready, maps.Progress.Phase);
+        Assert.Equal(0, maps.Counts.Built);
+        Assert.Equal(maps.Progress.TilesTotal, maps.Counts.Loaded);
+        Assert.True(maps.Counts.FlightLoaded);
+    }
+
+    [Fact]
+    public void AChangeInTheZoneRebuildsOnlyTheTilesItTouchesAndTheFlightMap()
+    {
+        var setup = new Setup();
+        using (var first = setup.Maps())
+        {
+            first.Enter(Zone(rock: new Vector3(40, 0, 40), flight: true), new Vector3(8, 0, 8));
+            Assert.True(first.WaitSettled(Long));
+        }
+        // The rock moves a little, as a patch might move it: only the tiles round it change.
+        using var maps = setup.Maps();
+        maps.Enter(Zone(rock: new Vector3(41, 0, 40), flight: true), new Vector3(8, 0, 8));
+        Assert.True(maps.WaitSettled(Long));
+        Assert.Equal(MapPhase.Ready, maps.Progress.Phase);
+        Assert.InRange(maps.Counts.Built, 1, 9);
+        Assert.Equal(maps.Progress.TilesTotal, maps.Counts.Built + maps.Counts.Loaded);
+        Assert.False(maps.Counts.FlightLoaded);
+        Assert.Equal(FlightState.Ready, maps.Progress.Flight);
+    }
+
+    [Fact]
+    public void ADamagedSavedMapIsTurnedAwayAndBuiltAgain()
+    {
+        var setup = new Setup();
+        using (var first = setup.Maps())
+        {
+            first.Enter(Zone(), new Vector3(8, 0, 8));
+            Assert.True(first.WaitSettled(Long));
+        }
+        var bytes = setup.Store.Files[500];
+        bytes[bytes.Length / 2] ^= 0x40;
+        using var maps = setup.Maps();
+        maps.Enter(Zone(), new Vector3(8, 0, 8));
+        Assert.True(maps.WaitSettled(Long));
+        Assert.Equal(MapPhase.Ready, maps.Progress.Phase);
+        Assert.Equal(0, maps.Counts.Loaded);
+        Assert.Contains(setup.Log, l => l.Contains("damaged") && l.Contains("500"));
+        // And the new file is whole again.
+        ZoneArchive.FromBytes(setup.Store.Files[500]);
+    }
+
+    [Fact]
+    public void AHouseInsideIsNeverSaved()
+    {
+        var setup = new Setup();
+        using var maps = setup.Maps();
+        maps.Enter(Zone(saved: false), new Vector3(8, 0, 8));
+        Assert.True(maps.WaitSettled(Long));
+        Assert.Equal(MapPhase.Ready, maps.Progress.Phase);
+        Assert.Empty(setup.Store.Files);
+    }
+
+    [Fact]
+    public void AZoneWithNothingToStandOnIsNotMapped()
+    {
+        var setup = new Setup();
+        setup.Files.Remove(Folder + "/collision/list.pcb");
+        using var maps = setup.Maps();
+        maps.Enter(Zone(), new Vector3(8, 0, 8));
+        Assert.True(maps.WaitSettled(Long));
+        Assert.Equal(MapPhase.NotMapped, maps.Progress.Phase);
+        Assert.Equal(NavStatus.NotMapped, maps.Nearest(new Vector3(8, 0, 8), 2, 2).Status);
+    }
+
+    [Fact]
+    public void AQuestionBeforeItsTilesAreBuiltIsNotReadyAndThoseTilesGoFirst()
+    {
+        var setup = new Setup { Gate = new ManualResetEventSlim(false) };
+        using var maps = setup.Maps(workers: 1);
+        maps.Enter(Zone(), new Vector3(8, 0, 8));
+        // Wait until the zone is read and the one worker waits at the gate with its first tile.
+        Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref setup.Arrived) == 1, Long));
+        var far = new Vector3(56, 0, 56);
+        Assert.Equal(NavStatus.NotReady, maps.Nearest(far, 1, 2).Status);
+        setup.Gate.Set();
+        Assert.True(maps.WaitSettled(Long));
+        // The first tile was already taken; the one the question needed came next.
+        Assert.Equal(new TileCoord(3, 3), setup.Order.Skip(1).First());
+        var answer = maps.Nearest(far, 1, 2);
+        Assert.Equal(NavStatus.Ready, answer.Status);
+        Assert.NotNull(answer.Value);
+    }
+
+    [Fact]
+    public async Task APathWaitsForItsTilesWithinTheBound()
+    {
+        var setup = new Setup();
+        using var maps = setup.Maps();
+        maps.Enter(Zone(), new Vector3(8, 0, 8));
+        var answer = await maps.FindPath(new Vector3(8, 0, 8), new Vector3(56, 0, 56), Long);
+        Assert.Equal(NavStatus.Ready, answer.Status);
+        Assert.True(answer.Value!.IsComplete);
+        Assert.Same(answer.Value.Corners, maps.LastPath!.Points);
+    }
+
+    [Fact]
+    public async Task AWaitThatRunsOutAnswersNotReady()
+    {
+        var setup = new Setup { Gate = new ManualResetEventSlim(false) };
+        using var maps = setup.Maps(workers: 1);
+        maps.Enter(Zone(), new Vector3(8, 0, 8));
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var answer = await maps.FindPath(new Vector3(8, 0, 8), new Vector3(56, 0, 56), TimeSpan.FromMilliseconds(300));
+        Assert.Equal(NavStatus.NotReady, answer.Status);
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(10));
+        setup.Gate.Set();
+    }
+
+    [Fact]
+    public async Task FlyingWhereNobodyFliesSaysSo()
+    {
+        var setup = new Setup();
+        using var maps = setup.Maps();
+        maps.Enter(Zone(flight: false), new Vector3(8, 0, 8));
+        Assert.True(maps.WaitSettled(Long));
+        Assert.Equal(FlightState.NotHere, maps.Progress.Flight);
+        var answer = await maps.FlyPath(new Vector3(8, 5, 8), new Vector3(50, 5, 50), AirMode.Fly, Long);
+        Assert.Equal(NavStatus.NoFlightHere, answer.Status);
+    }
+
+    [Fact]
+    public async Task AFlightPathComesFromTheFlightMap()
+    {
+        var setup = new Setup();
+        using var maps = setup.Maps();
+        maps.Enter(Zone(flight: true), new Vector3(8, 0, 8));
+        var answer = await maps.FlyPath(new Vector3(8, 5, 8), new Vector3(50, 5, 50), AirMode.Fly, Long);
+        Assert.Equal(NavStatus.Ready, answer.Status);
+        Assert.True(answer.Value!.Complete);
+    }
+
+    [Fact]
+    public void LeavingTheZoneStopsTheBuildAndSavesWhatWasBuilt()
+    {
+        var setup = new Setup { Gate = new ManualResetEventSlim(false) };
+        using var maps = setup.Maps(workers: 1);
+        maps.Enter(Zone(), new Vector3(8, 0, 8));
+        Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref setup.Arrived) == 1, Long));
+        maps.Leave();
+        setup.Gate.Set();
+        Assert.True(maps.WaitSettled(Long));
+        Assert.Equal(MapPhase.Waiting, maps.Progress.Phase);
+        // The tile under way was finished and saved; nothing after it was started.
+        Assert.Single(setup.Order);
+        Assert.Single(ZoneArchive.FromBytes(setup.Store.Files[500]).Tiles);
+    }
+
+    [Fact]
+    public void SwitchedOffNothingIsBuiltAndQuestionsSaySo()
+    {
+        var setup = new Setup();
+        using var maps = setup.Maps();
+        maps.Enabled = false;
+        maps.Enter(Zone(), new Vector3(8, 0, 8));
+        Assert.True(maps.WaitSettled(Long));
+        Assert.Equal(MapPhase.Off, maps.Progress.Phase);
+        Assert.Equal(NavStatus.Off, maps.Nearest(new Vector3(8, 0, 8), 2, 2).Status);
+        Assert.Empty(setup.Order);
+    }
+
+    [Fact]
+    public void ClearingTheSavedMapsBuildsTheZoneAgain()
+    {
+        var setup = new Setup();
+        using var maps = setup.Maps();
+        maps.Enter(Zone(), new Vector3(8, 0, 8));
+        Assert.True(maps.WaitSettled(Long));
+        setup.Store.Files[777] = new byte[] { 1 };
+        maps.ClearSaved();
+        Assert.True(maps.WaitSettled(Long));
+        Assert.False(setup.Store.Files.ContainsKey(777));
+        Assert.Equal(MapPhase.Ready, maps.Progress.Phase);
+        Assert.Equal(maps.Progress.TilesTotal, maps.Counts.Built);
+        Assert.Equal(0, maps.Counts.Loaded);
+    }
+
+    [Fact]
+    public void AnswersAreReadyOnceTheMapIs()
+    {
+        var setup = new Setup();
+        using var maps = setup.Maps();
+        maps.Enter(Zone(), new Vector3(8, 0, 8));
+        Assert.True(maps.WaitSettled(Long));
+        Assert.Equal(NavStatus.Ready, maps.Walkable(new Vector3(4, 0, 4), new Vector3(60, 0, 60)).Status);
+        Assert.True(maps.Walkable(new Vector3(4, 0, 4), new Vector3(60, 0, 60)).Value);
+        var height = maps.HeightAt(30, 30, 1);
+        Assert.Equal(NavStatus.Ready, height.Status);
+        Assert.NotNull(height.Value);
+        Assert.InRange(height.Value!.Value, -0.3f, 0.3f);
+    }
+}
+
+/// <summary>Where saved maps live on disk: one file per zone, written whole or not at all.</summary>
+public class NavFolderStoreTests
+{
+    [Fact]
+    public void SavedLoadedSizedAndCleared()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "prov-maps-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var store = new FolderMapStore(folder);
+            Assert.Null(store.Load(1));
+            store.Save(1, new byte[] { 1, 2, 3 });
+            store.Save(2, new byte[10]);
+            store.Save(1, new byte[] { 4, 5 });
+            Assert.Equal(new byte[] { 4, 5 }, store.Load(1));
+            Assert.Equal((2, 12L), store.Size());
+            Assert.Empty(Directory.GetFiles(folder, "*.tmp"));
+            store.Delete(2);
+            Assert.Null(store.Load(2));
+            store.Clear();
+            Assert.Equal((0, 0L), store.Size());
+        }
+        finally
+        {
+            if (Directory.Exists(folder)) Directory.Delete(folder, true);
+        }
+    }
+}
+
+/// <summary>Where a flight map is made: where people can fly, never in the Cosmic Exploration zones.</summary>
+public class NavFlightRuleTests
+{
+    [Theory]
+    [InlineData(1237u, 60u, 0u, false)] // Sinus Ardorum
+    [InlineData(1291u, 60u, 0u, false)] // Phaenna
+    [InlineData(1310u, 60u, 0u, false)] // Oizys
+    [InlineData(1319u, 60u, 0u, false)] // Auxesia
+    [InlineData(398u, 1u, 21u, true)]   // the Dravanian Forelands: aether currents
+    [InlineData(129u, 0u, 0u, false)]   // Limsa Lominsa Lower Decks: a city
+    [InlineData(901u, 47u, 0u, true)]   // the Diadem
+    [InlineData(1237u, 60u, 5u, false)] // a Cosmic zone stays without, whatever the data says
+    public void FlightMapsOnlyWherePeopleFly(uint territory, uint intendedUse, uint aetherCurrents, bool flight)
+        => Assert.Equal(flight, FlightRule.HasFlightMap(territory, intendedUse, aetherCurrents));
+}
