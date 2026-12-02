@@ -40,7 +40,7 @@
     "InternalName": "Provenance",
     "Punchline": "Turns a Teamcraft list into finished items: gathers, fishes, buys and crafts every material for you.",
     "Description": "Provenance takes a Teamcraft list (link, copied text or import string) or items you pick in its recipe browser, works out every material down to the crystals, then gets everything and crafts it in one run: items from your retainers, master books and folklore tomes from scrip exchanges (earning the scrips with collectables when needed), vendors, monster drops with a basic combo, its own gathering including timed nodes and collectables, its own fishing and spearfishing including mooch chains, Fisher's Intuition and fish windows, and crafting with Raphael rotations. Expeditions include Cosmic Exploration, Custom Deliveries, Grand Company, Logbook, Ocean Fishing and the Diadem. Provenance uses its own navigation by default. Open /provenance to get started.",
-    "Changelog": "**Smoother turns on the ground and in flight**\n\nWhen you use Provenance's own navigation, your character now turns gradually around open corners while walking or riding. In flight, your mount can start turning earlier and spend less time hovering at a bend.\n\n### Detailed changelog\n\n- **Walking and riding.** Provenance checks the floor before rounding a corner. Beside a wall, it can turn through the original waypoint on the open side. It keeps the original corner if a closed quest gate, a known trouble spot or the edge of the walkable ground rules out the turn.\n- **Flying and diving.** A mount can take a clear diagonal across an open bend. Tight turns, steep switchbacks and crossings of the water surface keep their original waypoints.\n- **Precise approaches.** The route keeps the marked positions for jumps, drops, take-off and landing, and the spot where the character needs to stand for an interaction.\r\n",
+    "Changelog": "**Allied society dailies and travel**\n\nIf a daily from before the reset blocks today's offers, Tribes now finishes the older dailies it can do and tells you which ones need your help. It can also confirm the journey to the Bestways Burrow aetheryte on the way to Managingway.\n\nProvenance's own navigation now recognises Elysion as it develops. This fixes the map staying at 0% when an Omicron daily such as *Sold Out* sends you there to gather.\n\n### Detailed changelog\n\n- **Dailies from before the reset.** Tribes checks why the game has disabled Accept, hands in older dailies first and returns for today's offers. If you hand one in yourself while the run is paused, it counts when you resume.\n- **Crystals and the quest journal.** A daily that's ready to hand in no longer sends the run to fetch crafting crystals. If the journal stays unavailable between dailies, Tribes pauses after 75 seconds and tells you how to resume.\n- **Bestways Burrow.** When the run speaks to the transporter, it recognises the game's travel question in your client's language. Unrelated questions still go to you.\n- **Elysion.** Navigation builds the map for the settlement stage you've unlocked, including the gathering grounds and the route back to A-4 Research once those grounds open.\r\n",
     "Tags": [
       "crafting",
       "gathering",
@@ -62,12 +62,12 @@
     "FeedbackMessage": null,
     "IsHide": false,
     "IsTestingExclusive": false,
-    "AssemblyVersion": "0.32.3.0",
-    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.32.3/latest.zip",
-    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.32.3/latest.zip",
+    "AssemblyVersion": "0.32.4.0",
+    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.32.4/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.32.4/latest.zip",
     "TestingAssemblyVersion": null,
     "TestingDalamudApiLevel": null,
     "DownloadLinkTesting": null,
-    "LastUpdate": 1796244260
+    "LastUpdate": 1796248235
   }
 ]
