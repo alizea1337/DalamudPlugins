@@ -209,6 +209,17 @@ a crafting place when there are 10 minutes or more to spare, crafts where it is 
 an aetheryte of the next node's zone; with less time it waits on the mount. Cosmic Exploration always crafts
 on the planet it's on.
 
+When the chosen place is a house or apartment, the run checks its estate teleport and entrance against the saved
+address. If the game cannot confirm a shared house's world while you are visiting another world, return to your
+home world before using that place.
+
+### How does an order pick up a craft after a gathering window?
+
+The order waits for the result of any synthesis already under way, closes the crafting log and switches to gathering. When
+crafting resumes, it equips the unfinished recipe's job and carries on with the remaining batch. If a gearset
+is missing, it can make other recipes between windows or during the final crafting pass. It keeps materials
+reserved for the unfinished work. The run log says which job or recipe needs attention.
+
 ### Where do the crafting rotations come from?
 
 From Raphael, a solver that works out a rotation for your live stats, food and medicine: the best quality for

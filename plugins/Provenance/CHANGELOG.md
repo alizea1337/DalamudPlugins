@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.32.2
+
+**Crafting between gathering windows and travelling home**
+
+Orders now switch back to the right crafting job after gathering and pick up where they left off in a batch. If a recipe has to wait for its gearset, the order can work on other recipes and keep the ingredients it still needs.
+
+Choosing a saved house in Places now takes you to that estate's teleport and entrance. A saved apartment is checked against its division and room, even when another building has the same room number.
+
+### Detailed changelog
+
+- **Returning to a craft.** After a timed gathering or fishing window, the crafter checks the job and its equipment before continuing the unfinished recipe. Completed crafts still count towards the batch.
+- **Handing back to gathering.** The crafter gives a submitted gearset or recipe window time to appear and closes the crafting log before gathering takes over. A craft already started is accounted for before the order moves on.
+- **Cosmic mission recipes.** If the mission notebook closes before a recipe selection takes effect, Provenance can reopen the list and select the intended recipe again.
+- **Keeping work moving.** Between windows and during the final crafting pass, a missing gearset or an unavailable recipe can wait while suitable recipes from the order go ahead. Ingredients owed to unfinished recipes stay reserved.
+- **Houses and apartments.** Places checks the estate address before using its teleport or entering the building. A shared-house ticket missing its world is matched only on the confirmed home world. Trips to saved outdoor spots stay in their housing ward during recovery.
+
 ## 0.32.1
 
 **Qitari daily quests**
