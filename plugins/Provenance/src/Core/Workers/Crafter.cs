@@ -211,6 +211,7 @@ internal sealed unsafe class Crafter
 
     public void Begin(IEnumerable<CraftJob> jobs, bool betweenWindows = false)
     {
+        EndLanding();
         pending.Clear();
         availability.Begin(betweenWindows);
         History.Clear();
@@ -283,29 +284,44 @@ internal sealed unsafe class Crafter
     /// <summary>Getting off the mount before crafting: since when, and how often the button was pressed.</summary>
     private DateTime dismountSince;
     private int dismountPresses;
+    private ulong? descentRequest;
+
+    private void EndLanding()
+    {
+        if (descentRequest is { } ours && Game.Vnav.ActiveRequest == ours) Game.Vnav.Stop();
+        descentRequest = null;
+        dismountSince = default;
+        dismountPresses = 0;
+    }
 
     /// <summary>
     /// Nothing about crafting works on a mount (the job change, the log, the synthesis), and the run can arrive
     /// mounted or in the air (after travelling ahead to a timed node). Gets off first, landing when flying; when a
-    /// landing doesn't take, flies down to the ground below and tries again. True while still on the mount.
+    /// landing doesn't take, tries a descent the worker can cancel on handoff. True while still on the mount.
     /// </summary>
     private bool GetOffMount()
     {
         var c = Services.Condition;
         if (!c[ConditionFlag.Mounted] && !c[ConditionFlag.InFlight])
         {
-            dismountSince = default;
-            dismountPresses = 0;
+            EndLanding();
             return false;
         }
         var now = DateTime.UtcNow;
         if (dismountSince == default) dismountSince = now;
-        if (now - dismountSince > TimeSpan.FromSeconds(40)) { Fail("Couldn't get off the mount to craft."); return true; }
+        if (now - dismountSince > TimeSpan.FromSeconds(40))
+        {
+            const string reason = "Couldn't get off the mount to craft.";
+            if (result != null) Fail(reason, reviewResult: true);
+            else CannotPrepare(reason);
+            return true;
+        }
         if (Game.Vnav.Busy) { Status = "Flying down to the ground to craft"; return true; }
-        if (c[ConditionFlag.InFlight] && dismountPresses > 0 && dismountPresses % 3 == 0
+        // vnavmesh cannot identify or cancel its pending descent. Keep using the normal dismount there.
+        if (c[ConditionFlag.InFlight] && dismountPresses > 0 && dismountPresses % 3 == 0 && Game.Vnav.IsOwn
             && Services.Objects.LocalPlayer is { } me && Game.Vnav.NearestPoint(me.Position, 5f, 60f) is { } ground)
         {
-            Game.Vnav.MoveTo(ground, true);
+            if (Game.Vnav.MoveTo(ground, true, mayMount: false)) descentRequest = Game.Vnav.ActiveRequest;
             dismountPresses++;
             Wait(1);
             return true;
@@ -1273,6 +1289,7 @@ internal sealed unsafe class Crafter
     /// <summary>The run stopped or ended: the serve process goes now, not a few minutes later.</summary>
     public void Release(string why)
     {
+        EndLanding();
         EndResultWatch();
         if (replanning is { } waiting)
         {
@@ -1512,6 +1529,7 @@ internal sealed unsafe class Crafter
     {
         var recipe = Current!.Recipe;
         if (!availability.Defer(recipe, reason, pending.Select(j => j.Recipe).Append(recipe), onlyThisRecipe)) { Fail(reason); return; }
+        EndLanding();
         DeferCurrent();
         if (availability.BetweenWindows || HasReadyWork())
             log($"{reason} The unfinished crafts stay queued.", true);
@@ -1528,8 +1546,7 @@ internal sealed unsafe class Crafter
 
     private void Pause()
     {
-        dismountSince = default;
-        dismountPresses = 0;
+        EndLanding();
         if (leaveStanceOnPause && (GameState.InCraftingStance || Visible("Synthesis")))
         {
             Status = "Closing the crafting log";
@@ -1544,6 +1561,7 @@ internal sealed unsafe class Crafter
 
     private void Fail(string message, bool reviewResult = false)
     {
+        EndLanding();
         EndResultWatch();
         ResultNeedsReview = reviewResult;
         Failure = message;
