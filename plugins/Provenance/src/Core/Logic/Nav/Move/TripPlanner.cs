@@ -44,6 +44,12 @@ public interface ITripMaps
     bool? SmallIsland(Vector3 point);
 
     bool QuestGateAhead(Vector3 from, Vector3 to) => false;
+
+    /// <summary>Whether this exact segment can be walked on the intended floor while respecting the route's obstacles.</summary>
+    bool GroundTurnClear(Vector3 from, Vector3 to) => false;
+
+    /// <summary>Whether this exact segment stays in free space in the same flight or diving medium.</summary>
+    bool AirTurnClear(Vector3 from, Vector3 to) => false;
 }
 
 /// <summary>Where a trip starts and what the character may do.</summary>
@@ -225,7 +231,7 @@ public static class TripPlanner
                 { RoutingCost = routingCost, CrossesRepeatedSpot = crossesRepeatedSpot } : null, passing);
             var walks = new MapWalks(maps, r.To);
             var routed = await LinkPlanner.Plan(walks, r.From, r.To, r.Range, links, cancel, direct).ConfigureAwait(false);
-            if (routed.Route is { Links.Count: > 0 } route) return ViaLinks(r, route, note);
+            if (routed.Route is { Links.Count: > 0 } route) return ViaLinks(maps, r, route, note);
             if (!onFoot && walks.GoalBehindGate) why = ClosedGate;
             passing |= routed.Passing;
         }
@@ -234,7 +240,7 @@ public static class TripPlanner
         if (!onFoot) return TripPlan.Fail($"No way there: {why}.", passing);
         var legs = new List<TripLeg>();
         if (drop >= 0) legs.Add(new TripLeg(LegKind.Walk, corners, Drop: drop));
-        else AddGround(legs, corners, ground.Links);
+        else AddGround(legs, corners, ground.Links, maps, r);
         return new TripPlan(legs, r.MayMount && !r.Mounted && length >= RideFrom, note, null);
     }
 
@@ -322,8 +328,11 @@ public static class TripPlanner
     private const float NothingToWalk = 1f;
 
     /// <summary>The ground between two activities, split exactly where the character must jump or walk off a ledge.</summary>
-    private static void AddGround(List<TripLeg> legs, IReadOnlyList<Vector3> points, IReadOnlyList<GroundCrossing> links)
+    private static void AddGround(List<TripLeg> legs, IReadOnlyList<Vector3> points, IReadOnlyList<GroundCrossing> links, ITripMaps maps, TripRequest request)
     {
+        // Even a walk-over has a specific pair of endpoints. Keep those routes and measured standing approaches intact.
+        if (links.Count == 0 && !request.PreciseEnd)
+            points = WaypointTurns.Round(points, flying: false, maps.GroundTurnClear);
         var start = 0;
         foreach (var crossing in links)
         {
@@ -355,16 +364,19 @@ public static class TripPlanner
     }
 
     /// <summary>A way over links as legs: each walk (left out when there's nothing to walk), each link; ridden when the first walk is far.</summary>
-    private static TripPlan ViaLinks(TripRequest r, LinkRoute route, string note)
+    private static TripPlan ViaLinks(ITripMaps maps, TripRequest r, LinkRoute route, string note)
     {
         var legs = new List<TripLeg>();
         for (var i = 0; i < route.Walks.Count; i++)
         {
             var w = route.Walks[i];
-            if (w.Points.Count >= 2 && (w.Length >= NothingToWalk || w.Crossings.Count > 0)) AddGround(legs, w.Points, w.Crossings);
+            if (w.Points.Count >= 2 && (w.Length >= NothingToWalk || w.Crossings.Count > 0)) AddGround(legs, w.Points, w.Crossings, maps, r);
             if (i < route.Links.Count) legs.Add(TripLeg.Taking(route.Links[i]));
         }
-        var ride = r.MayMount && !r.Mounted && legs[0].Kind == LegKind.Walk && legs[0].Length >= RideFrom;
+        // Use the planned distance to the transport. If a crossing splits the approach, only its lead-in can be ridden.
+        var firstWalk = route.Walks[0];
+        var approachLength = firstWalk.Crossings.Count == 0 ? firstWalk.Length : legs[0].Length;
+        var ride = r.MayMount && !r.Mounted && legs[0].Kind == LegKind.Walk && approachLength >= RideFrom;
         return new TripPlan(legs, ride, note, null);
     }
 
@@ -411,7 +423,7 @@ public static class TripPlanner
         var (onFoot, why, passing) = JudgeLandingWalk(path, r, maps);
         if (!onFoot) return TripPlan.Fail($"No way there: {why}, and it can't be flown ({whyNotFly}).", passing);
         var legs = new List<TripLeg> { down };
-        AddGround(legs, path.Corners, path.Links);
+        AddGround(legs, path.Corners, path.Links, maps, r);
         return new TripPlan(legs, false, note, null);
     }
 
@@ -450,12 +462,16 @@ public static class TripPlanner
     }
 
     /// <summary>The flight along a path found, landing at <paramref name="landing"/> (null: it ends in the air).</summary>
-    private static TripLeg Along(TripRequest r, AirPath path, AirMode mode, Vector3? landing)
+    private static TripLeg Along(ITripMaps maps, TripRequest r, AirPath path, AirMode mode, Vector3? landing)
     {
         var points = new List<Vector3>(path.Points.Count + 2) { r.From };
         foreach (var p in path.Points) points.Add(p.Position);
         if (landing is { } at) points.Add(at + new Vector3(0, Hover, 0));
-        return new TripLeg(LegKind.Fly, points, mode, Land: landing.HasValue);
+        var way = WaypointTurns.Round(points, flying: true, maps.AirTurnClear, i =>
+            // The first flight direction is used to join a moving trip. The final hover and surface crossings are mandatory.
+            i >= 3 && i < path.Points.Count && path.Points[i - 2].Medium == path.Points[i - 1].Medium
+                && path.Points[i - 1].Medium == path.Points[i].Medium);
+        return new TripLeg(LegKind.Fly, way, mode, Land: landing.HasValue);
     }
 
     /// <summary>
@@ -478,12 +494,12 @@ public static class TripPlanner
             var landing = new Vector3(end.Position.X, floor, end.Position.Z);
             var walk = await maps.Walk(landing, r.To, cancel).ConfigureAwait(false);
             if (!walk.IsReady || walk.Value is not { } path) return (NotAnswered(walk.Status, "the ground where the flight lands"), "");
-            direct = AfterLanding(maps, r, Along(r, air, mode, landing), landing, path);
+            direct = AfterLanding(maps, r, Along(maps, r, air, mode, landing), landing, path);
             if (JoinedAtGoal(path, r, maps) || path.End == PathEnd.NeedsTiles) return (direct, "");
             airborneGoal = path.End == PathEnd.GoalOffMesh && r.To.Y - floor > BesideRise;
         }
         if (airborneGoal && miss <= MathF.Max(r.Range, Beside))
-            return (new TripPlan(new[] { Along(r, air, mode, null) }, !r.Mounted, "", null), "");
+            return (new TripPlan(new[] { Along(maps, r, air, mode, null) }, !r.Mounted, "", null), "");
 
         // The nearest free air can be across a floor from the goal. Look for a landing joined to it on foot.
         var approach = await OnTheGoalsGround(maps, r, air.Points[0].Position, mode, ground, cancel).ConfigureAwait(false);
@@ -501,7 +517,7 @@ public static class TripPlanner
         if (!onFoot) return TripPlan.Fail($"No way there: the flight lands {Vector3.Distance(landing, r.To):0} yalms from it, and from there {why}.", passing);
         if (Joined(path, maps, r.To) && Near(landing, r.To, r.Range)) return new TripPlan(new[] { flight }, mount, "", null);
         var legs = new List<TripLeg> { flight };
-        AddGround(legs, path.Corners, path.Links);
+        AddGround(legs, path.Corners, path.Links, maps, r);
         return new TripPlan(legs, mount, "", null);
     }
 
@@ -559,7 +575,7 @@ public static class TripPlanner
             if (!JoinedAtGoal(path, r, maps) || Vector3.Distance(path.Corners[0], landing) > GroundLink.Reach) continue;
             var air = maps.Fly(start, free, mode);
             if (!air.Complete || air.Points[^1].Medium != AirMedium.Air) continue;
-            return new(NavStatus.Ready, AfterLanding(maps, r, Along(r, air, mode, landing), landing, path));
+            return new(NavStatus.Ready, AfterLanding(maps, r, Along(maps, r, air, mode, landing), landing, path));
         }
         return new(status, null);
     }

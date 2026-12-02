@@ -32,6 +32,8 @@ public class NavMoveTripPlannerTests
         /// <summary>Ground that is a small island of its own (a roof, a ledge): none unless told.</summary>
         public Func<Vector3, bool> SmallIslandAnswer = _ => false;
         public Func<Vector3, Vector3, bool> ClosedGate = (_, _) => false;
+        public Func<Vector3, Vector3, bool> ClearGround = (_, _) => false;
+        public Func<Vector3, Vector3, bool> ClearAir = (_, _) => false;
         public readonly List<(Vector3, Vector3)> Walks = new();
 
         public Task<NavAnswer<GroundPath?>> Walk(Vector3 from, Vector3 to, CancellationToken cancel)
@@ -47,6 +49,8 @@ public class NavMoveTripPlannerTests
         public NavAnswer<float?> GroundUnder(Vector3 point, float depth) => new(GroundStatus(point), GroundUnderAnswer(point));
         public bool? SmallIsland(Vector3 point) => SmallIslandAnswer(point);
         public bool QuestGateAhead(Vector3 from, Vector3 to) => ClosedGate(from, to);
+        public bool GroundTurnClear(Vector3 from, Vector3 to) => ClearGround(from, to);
+        public bool AirTurnClear(Vector3 from, Vector3 to) => ClearAir(from, to);
     }
 
     private static NavAnswer<GroundPath?> Ready(GroundPath p) => new(NavStatus.Ready, p);
@@ -58,6 +62,141 @@ public class NavMoveTripPlannerTests
 
     private static TripPlan Plan(FakeMaps maps, TripRequest r, params NavLink[] links)
         => TripPlanner.Plan(maps, r, CancellationToken.None, links).GetAwaiter().GetResult();
+
+    [Fact]
+    public void AnOpenWalkingBendTurnsInStagesAndKeepsItsDestination()
+    {
+        var bend = new Vector3(0, 0, 25);
+        var goal = new Vector3(25, 0, 25);
+        var maps = new FakeMaps
+        {
+            WalkAnswer = (from, to) => Ready(new GroundPath(PathEnd.Complete, [from, bend, to])),
+            ClearGround = (_, _) => true,
+        };
+        var walk = Assert.Single(Plan(maps, Request(goal)).Legs);
+        Assert.Equal(Vector3.Zero, walk.Points[0]);
+        Assert.Equal(goal, walk.Points[^1]);
+        var follower = new PathFollower(walk.Points, false, 1f);
+        Assert.All(Enumerable.Range(1, walk.Points.Count - 2),
+            corner => Assert.InRange(follower.TurnAt(corner), 0f, MathF.PI / 3));
+    }
+
+    [Fact]
+    public void ACornerBesideAWallCanTurnThroughTheWaypointOnTheOpenSide()
+    {
+        var bend = new Vector3(0, 0, 25);
+        var goal = new Vector3(25, 0, 25);
+        var wall = new Box3(new(0.001f, -1, 0), new(30, 1, 24.999f));
+        var maps = new FakeMaps
+        {
+            WalkAnswer = (from, to) => Ready(new GroundPath(PathEnd.Complete, [from, bend, to])),
+            ClearGround = (a, b) => !wall.IntersectsSegment(a, b),
+        };
+        var points = Assert.Single(Plan(maps, Request(goal)).Legs).Points;
+        Assert.Contains(bend, points);
+        Assert.Contains(points, p => p.X < -0.02f && p.Z < bend.Z);
+        Assert.All(points.Zip(points.Skip(1)), edge => Assert.False(wall.IntersectsSegment(edge.First, edge.Second)));
+    }
+
+    [Fact]
+    public void AFlightBendsGraduallyAfterItsTakeOffColumnAndKeepsItsLanding()
+    {
+        var goal = new Vector3(50, 0, 60);
+        var lift = new Vector3(0, 12, 0);
+        var bend = new Vector3(0, 12, 60);
+        var maps = new FakeMaps
+        {
+            FlyAnswer = (a, b) => new AirPath(AirEnd.Complete, AirReason.None,
+                [new(a, AirMedium.Air), new(lift, AirMedium.Air), new(bend, AirMedium.Air), new(b, AirMedium.Air)], 120, 4),
+            ClearAir = (_, _) => true,
+        };
+        var flight = Assert.Single(Plan(maps, Request(goal, mayFly: true)).Legs);
+        Assert.Equal(LegKind.Fly, flight.Kind);
+        Assert.True(flight.Land);
+        Assert.Equal(lift, flight.Points[2]);
+        Assert.Equal(goal + Vector3.UnitY * TripPlanner.Hover, flight.Points[^1]);
+        Assert.Contains(flight.Points.Zip(flight.Points.Skip(1)), edge =>
+            edge.First.Z > 20 && edge.First.Z < bend.Z && edge.Second.X > edge.First.X + 1 && edge.Second.Z > edge.First.Z + 1);
+        var follower = new PathFollower(flight.Points, true, 1f);
+        Assert.All(Enumerable.Range(3, flight.Points.Count - 5),
+            corner => Assert.InRange(follower.TurnAt(corner), 0f, MathF.PI / 3));
+    }
+
+    [Fact]
+    public void AShortJogInFlightKeepsItsTwoCorners()
+    {
+        var goal = new Vector3(65, 0, 60);
+        var lift = new Vector3(0, 12, 0);
+        var first = new Vector3(0, 12, 60);
+        var second = new Vector3(5, 14, 62);
+        var maps = new FakeMaps
+        {
+            FlyAnswer = (a, b) => new AirPath(AirEnd.Complete, AirReason.None,
+                [new(a, AirMedium.Air), new(lift, AirMedium.Air), new(first, AirMedium.Air),
+                    new(second, AirMedium.Air), new(b, AirMedium.Air)], 140, 5),
+            ClearAir = (_, _) => true,
+        };
+        var flight = Assert.Single(Plan(maps, Request(goal, mayFly: true)).Legs);
+        Assert.Equal(new[] { lift, first, second }, flight.Points.Skip(2).Take(3));
+        Assert.Equal(7, flight.Points.Count);
+    }
+
+    [Fact]
+    public void AdjacentFlightTurnsNeverSendTheMountBackAlongTheirSharedEdge()
+    {
+        var goal = new Vector3(12, 0, 85);
+        var lift = new Vector3(0, 12, 0);
+        var first = new Vector3(0, 12, 30);
+        var second = new Vector3(12, 12, 30);
+        var maps = new FakeMaps
+        {
+            FlyAnswer = (a, b) => new AirPath(AirEnd.Complete, AirReason.None,
+                [new(a, AirMedium.Air), new(lift, AirMedium.Air), new(first, AirMedium.Air),
+                    new(second, AirMedium.Air), new(b, AirMedium.Air)], 100, 5),
+            ClearAir = (_, _) => true,
+        };
+        var points = Assert.Single(Plan(maps, Request(goal, mayFly: true)).Legs).Points;
+        Assert.DoesNotContain(first, points);
+        Assert.Contains(second, points);
+        Assert.All(points.Zip(points.Skip(1)), edge => Assert.True(edge.Second.X >= edge.First.X));
+    }
+
+    [Fact]
+    public void TheCornersOnEitherSideOfTheWaterSurfaceStayInPlace()
+    {
+        var goal = new Vector3(80, 0, 60);
+        var lift = new Vector3(0, 12, 0);
+        var surface = new Vector3(0, 12, 60);
+        var aboveWater = new Vector3(35, 16, 60);
+        var maps = new FakeMaps
+        {
+            FlyAnswer = (a, b) => new AirPath(AirEnd.Complete, AirReason.None,
+                [new(a, AirMedium.Water), new(lift, AirMedium.Water), new(surface, AirMedium.Water),
+                    new(aboveWater, AirMedium.Air), new(b, AirMedium.Air)], 140, 5),
+            ClearAir = (_, _) => true,
+        };
+        var request = Request(goal, mounted: true) with { From = new(0, 6, 0), Diving = true };
+        var flight = Assert.Single(Plan(maps, request).Legs);
+        Assert.Equal(AirMode.Either, flight.Mode);
+        Assert.Equal(new[] { lift, surface, aboveWater }, flight.Points.Skip(2).Take(3));
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void AnExactApproachAWalkOverOrAnUnverifiedBendKeepsItsOriginalPoints(bool precise, bool walkOver)
+    {
+        Vector3[] points = [Vector3.Zero, new(0, 0, 25), new(25, 0, 25), new(25, 0, 32)];
+        var maps = new FakeMaps
+        {
+            WalkAnswer = (_, _) => Ready(new GroundPath(PathEnd.Complete, points,
+                links: walkOver ? [new(1, 21, LinkKind.WalkOver)] : [])),
+            ClearGround = (a, b) => precise || walkOver || a.Z < 24 && b.Z < 24,
+        };
+        var walk = Assert.Single(Plan(maps, Request(points[^1]) with { PreciseEnd = precise }).Legs);
+        Assert.Equal(points, walk.Points);
+    }
 
     private static NavLink Lift(Vector3 from, Vector3 to, uint id = 131092)
         => new(id, 128, LinkTableKind.Lift, new LinkHolder(LinkTrigger.Npc, 1003597), from, to, id, 0, 0, 0, Array.Empty<uint>(), false, 0, false, 0, "");
@@ -83,6 +222,21 @@ public class NavMoveTripPlannerTests
         Assert.Equal(new Vector3(20, 90, 0), plan.Legs[2].Points[^1]);
         // A short walk to the lift isn't ridden.
         Assert.False(plan.MountFirst);
+    }
+
+    [Fact]
+    public void TurningOnTheWayToALiftKeepsTheOriginalDecisionToMount()
+    {
+        var lift = Lift(new(20.25f, 0, 20.25f), new(5, 90, 5));
+        var maps = TwoFloors(0);
+        var otherWalks = maps.WalkAnswer;
+        maps.WalkAnswer = (a, b) => a == Vector3.Zero && b == lift.From
+            ? Ready(new GroundPath(PathEnd.Complete, [a, new(0, 0, b.Z), b])) : otherWalks(a, b);
+        maps.ClearGround = (_, _) => true;
+        var plan = Plan(maps, Request(new(20, 90, 0)), lift);
+        Assert.Equal(new[] { LegKind.Walk, LegKind.Link, LegKind.Walk }, plan.Legs.Select(l => l.Kind));
+        Assert.True(plan.Legs[0].Length < TripPlanner.RideFrom);
+        Assert.True(plan.MountFirst);
     }
 
     [Fact]
