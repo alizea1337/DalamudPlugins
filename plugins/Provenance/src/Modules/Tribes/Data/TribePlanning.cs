@@ -52,11 +52,11 @@ internal sealed class TribePlanning
     }
 
     /// <summary>
-    /// The plan now. The Tribes run's planning passes what it gave up on today (<paramref name="excluded"/>,
-    /// <paramref name="excludedGivers"/>), and only that planning notes the class that's on (<see cref="Record"/>); the
-    /// pages' plan, a bug report's and the one a run starts from pass nothing and note nothing.
+    /// Builds the plan from the current journal. The running expedition passes the quests and givers it has
+    /// skipped, records the current class and checks live objectives. Other callers get a preview.
     /// </summary>
-    public TribePlan Build(IReadOnlyDictionary<uint, string>? excluded = null, IReadOnlyDictionary<uint, string>? excludedGivers = null)
+    public TribePlan Build(IReadOnlyDictionary<uint, string>? excluded = null, IReadOnlyDictionary<uint, string>? excludedGivers = null,
+        IReadOnlyDictionary<uint, string>? excludedCarryovers = null)
     {
         // A plan made while no run goes (the pages', and the one a run starts from) ends the last run's history.
         if (!Running) history.RunOver();
@@ -83,8 +83,9 @@ internal sealed class TribePlanning
                 ItemName = catalog.ItemName,
                 ItemNamePlural = catalog.ItemNamePlural,
                 ClassName = ClassJobs.Abbreviation,
-                CraftsLeft = CraftsLeft,
+                CraftsLeft = a => CraftsLeft(a, forRun: excluded != null),
                 Excluded = excluded ?? new Dictionary<uint, string>(),
+                ExcludedCarryovers = excludedCarryovers ?? new Dictionary<uint, string>(),
                 ExcludedGivers = excludedGivers ?? new Dictionary<uint, string>(),
             });
         }
@@ -145,11 +146,24 @@ internal sealed class TribePlanning
     }
 
     /// <summary>
-    /// Crafts still to do for a quest in the journal: one per materials item in the bags (the quest hands one out per
-    /// craft). Null when none are in the bags yet (they may be handed out later in the quest).
+    /// An accepted daily ready to hand in needs no more crafts. Some dailies still craft at their report sequence:
+    /// the run checks their live objectives and waits if an older daily's objectives haven't loaded.
+    /// Otherwise each material in the bags covers one craft, up to the usual estimate when none are held yet.
     /// </summary>
-    private static int? CraftsLeft(TribeQuest q)
-        => q.Craft is { Materials: not 0 } c && QuestSteps.ItemCount(c.Materials) is > 0 and var n ? n : null;
+    private static int? CraftsLeft(AcceptedTribeQuest a, bool forRun)
+    {
+        if (a.Sequence == 255)
+        {
+            var script = QuestSteps.Script(a.Quest.RowId);
+            if (script != null && StepRules.ReportOnly(script, a.Sequence, a.AcceptClassJob)) return 0;
+            if (forRun)
+            {
+                var left = script == null ? null : TribePlanner.CraftsAtReport(script, QuestSteps.Snapshot(script));
+                if (left.HasValue || a.Leftover) return left;
+            }
+        }
+        return a.Quest.Craft is { Materials: not 0 } c && QuestSteps.ItemCount(c.Materials) is > 0 and var n ? n : QuestCraft.MostCrafts;
+    }
 
     private (TribePlan Plan, DateTime At, List<CrystalNeed> Needs)? shown;
 

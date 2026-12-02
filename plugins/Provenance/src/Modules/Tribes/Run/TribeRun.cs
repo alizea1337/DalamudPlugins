@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Numerics;
+using Dalamud.Game.Chat;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.Text.SeStringHandling;
@@ -67,11 +68,14 @@ internal sealed unsafe class TribeRun : IActivity
     private readonly List<(DateTime At, string Text, bool Problem)> log = new();
     /// <summary>Quests the run gave up on today (Quest sheet row), with why: the plan leaves them out.</summary>
     private readonly Dictionary<uint, string> excluded = new();
+    /// <summary>A failure while finishing yesterday's daily applies only to that instance of the quest.</summary>
+    private readonly Dictionary<uint, string> excludedCarryovers = new();
     /// <summary>Givers the run couldn't get to (ENpc id), with why.</summary>
     private readonly Dictionary<uint, string> excludedGivers = new();
-    /// <summary>Crystals already asked of the retainers, and gathered, this run (each is tried once).</summary>
+    /// <summary>Crystals already sought for the older dailies or for today's run. Each source is tried once per phase.</summary>
     private readonly HashSet<uint> fromRetainers = new();
     private readonly HashSet<uint> gatheredCrystals = new();
+    private readonly BlockWatch journalWait = new();
     /// <summary>Crystals to have on hand while gathering them.</summary>
     private readonly Dictionary<uint, int> crystalWant = new();
 
@@ -218,8 +222,8 @@ internal sealed unsafe class TribeRun : IActivity
         if (!Game.Tribes.Ready) return "Your character's quest data isn't readable yet; try again in a moment.";
         var first = module.Planning.Build();
         if (first.Count == 0) return NothingToDo(first);
-        if (first.Quests.Any(q => q.Recipe != null) && Raphael.ExecutablePath() == null)
-            return "Provenance's crafting solver (raphael-cli.exe) is missing next to it, so the crafting dailies can't be done. Reinstalling Provenance brings it back.";
+        // The framework tick checks older quests against their live objectives before deciding whether they need a craft.
+        if (!first.HasCarryoverVisits && CraftingBlocker(first) is { } cantCraft) return cantCraft;
 
         core.Config.LastLoop = "tribes";
         // Tribes has been used: the hand watch may run from now on (when its option is on).
@@ -227,17 +231,20 @@ internal sealed unsafe class TribeRun : IActivity
         core.Config.Save();
         log.Clear();
         excluded.Clear();
+        excludedCarryovers.Clear();
         excludedGivers.Clear();
         fromRetainers.Clear();
         gatheredCrystals.Clear();
         crystalWant.Clear();
+        journalWait.Reset();
         Problem = null;
         Waiting = null;
         WaitingForCutscene = false;
         Completed = AcceptedCount = 0;
         visits = 0;
+        replanning = false;
         visit = null;
-        batch = null;
+        SetBatch(null);
         quest = null;
         crafting = gathering = false;
         Paused = Pausing = false;
@@ -266,7 +273,7 @@ internal sealed unsafe class TribeRun : IActivity
     private static string NothingToDo(TribePlan p)
     {
         if (p.Blocked != null && !p.Quests.Any())
-            return Game.Tribes.AllowancesLeft <= 0 ? $"No allowances left today; they come back at {Game.Tribes.NextReset:HH:mm}." : p.Blocked;
+            return p.NeedsPlayerHandIn || Game.Tribes.AllowancesLeft > 0 ? p.Blocked : $"No allowances left today; they come back at {Game.Tribes.NextReset:HH:mm}.";
         var reasons = p.LeftOut.Select(l => $"{l.Quest.Name}: {l.Reason}").Take(3).ToList();
         if (reasons.Count == 0 && p.Notices.Count > 0) reasons.AddRange(p.Notices.Select(n => $"{n.Tribe.Name}: {n.Text}").Take(2));
         return "Nothing the run can do today" + (reasons.Count > 0 ? " (" + string.Join("; ", reasons) + ")." : ": no society is unlocked and ticked, or today's dailies are done.");
@@ -348,6 +355,7 @@ internal sealed unsafe class TribeRun : IActivity
     public void Resume()
     {
         if (!Active || !(Paused || Pausing)) return;
+        journalWait.Reset();
         var wasPaused = Paused;
         Paused = Pausing = false;
         Waiting = null;
@@ -389,7 +397,7 @@ internal sealed unsafe class TribeRun : IActivity
         crafting = gathering = false;
         quest = null;
         visit = null;
-        batch = null;
+        SetBatch(null);
         if (problem)
         {
             Problem = reason;
@@ -447,7 +455,13 @@ internal sealed unsafe class TribeRun : IActivity
 
     public void Tick()
     {
-        if (!Active || Paused) return;
+        if (!Active) return;
+        if (!Services.ClientState.IsLoggedIn && (plan.HasCarryoverVisits || plan.NeedsPlayerHandIn || replanning))
+        {
+            Finish("Logged out while finishing dailies from before the reset.", false);
+            return;
+        }
+        if (Paused) return;
         try
         {
             if (HandleKnockOut()) return;
@@ -549,7 +563,7 @@ internal sealed unsafe class TribeRun : IActivity
                 if (quest != null && atReport) Log($"Knocked out while handing in \"{quest.Quest.Name}\"; it's handed in after getting back up.", true);
                 else if (quest != null)
                 {
-                    excluded[quest.Quest.RowId] = "You were knocked out during it; it's left to you today";
+                    ExclusionsFor(quest)[quest.Quest.RowId] = "You were knocked out during it; it's left to you today";
                     Log($"You were knocked out during \"{quest.Quest.Name}\"; it's left to you today.", true);
                 }
                 // Whatever was under way ends here.
@@ -562,7 +576,7 @@ internal sealed unsafe class TribeRun : IActivity
                 var waiting = WaitingNote();
                 quest = null;
                 visit = null;
-                batch = null;
+                SetBatch(null);
                 defender.Reset();
                 pauseWhenUp = Pausing;
                 Pausing = false;
@@ -644,20 +658,50 @@ internal sealed unsafe class TribeRun : IActivity
 
     // ------------------------------------------------------------------ planning and crystals
 
+    private static string? CraftingBlocker(TribePlan work)
+        => work.Quests.Any(q => q.Crafts > 0) && Raphael.ExecutablePath() == null
+            ? "Provenance's crafting solver (raphael-cli.exe) is missing next to it, so the crafting dailies can't be done. Reinstalling Provenance brings it back."
+            : null;
+
     private void TickPlanning()
     {
-        plan = module.Planning.Build(excluded, excludedGivers);
+        if (plan.WaitForJournal(QuestSteps.Loading, Game.Tribes.Ready))
+        {
+            WaitForJournal("Waiting for your quest journal to load", "Your quest journal is still unavailable. Wait for the area to load, then resume.");
+            return;
+        }
+        var next = module.Planning.Build(excluded, excludedGivers, excludedCarryovers);
+        if (plan.HasCarryoverVisits != next.HasCarryoverVisits)
+        {
+            fromRetainers.Clear();
+            gatheredCrystals.Clear();
+        }
+        plan = next;
         NotePlan(plan);
         if (plan.Visits.Count == 0)
         {
+            if (plan.NeedsPlayerHandIn)
+            {
+                AwaitUser(plan.Blocked + " Then resume.");
+                return;
+            }
             Finish(Completed == 0 && AcceptedCount == 0
                 ? NothingToDo(plan)
                 : $"Done: {Completed} {(Completed == 1 ? "daily" : "dailies")}, {Game.Tribes.AllowancesLeft} {(Game.Tribes.AllowancesLeft == 1 ? "allowance" : "allowances")} left today.", false);
             return;
         }
 
-        // Crystals the crafting dailies may use: the bags and the crystal bag, then the retainers, then gathering.
-        var needs = module.Planning.Crystals(plan).Where(n => n.Short > 0).ToList();
+        var preparation = plan.ForPreparation();
+        if (preparation.Quests.FirstOrDefault(q => q.Crafts == null) is { } pending)
+        {
+            WaitForJournal($"Checking the crafting objective for \"{pending.Quest.Name}\"",
+                $"The game still won't show the crafting objective for \"{pending.Quest.Name}\". Close any open dialogue and go to the quest area, or hand it in yourself, then resume.");
+            return;
+        }
+        journalWait.Reset();
+        if (CraftingBlocker(preparation) is { } cantCraft) { Finish(cantCraft, true); return; }
+        // Crystals for the dailies we can work on now: bags first, then retainers, then gathering.
+        var needs = module.Planning.Crystals(preparation).Where(n => n.Short > 0).ToList();
         if (needs.Count > 0)
         {
             DebugLog.Write("tribes", "crystals short: " + string.Join(", ", needs.Select(n => $"{n.ItemId} need {n.Needed}, have {n.OnHand}, retainers {n.Retainers}")));
@@ -674,6 +718,7 @@ internal sealed unsafe class TribeRun : IActivity
             var toGather = needs.Where(n => !gatheredCrystals.Contains(n.ItemId) && CanGather(n.ItemId)).ToList();
             if (toGather.Count > 0)
             {
+                crystalWant.Clear();
                 foreach (var n in toGather)
                 {
                     gatheredCrystals.Add(n.ItemId);
@@ -687,9 +732,16 @@ internal sealed unsafe class TribeRun : IActivity
                 return;
             }
             // Still short: the dailies not accepted yet that the crystals don't cover are left out.
-            if (LeaveOutShort(plan)) { Wait(0.1); return; }
+            if (LeaveOutShort(preparation)) { Wait(0.1); return; }
         }
         BeginVisit(plan.Visits[0]);
+    }
+
+    private void WaitForJournal(string status, string ask)
+    {
+        Status = status;
+        if (journalWait.Feed(true, "", DateTime.UtcNow)) AwaitUser(ask);
+        else Wait(0.5);
     }
 
     /// <summary>A gatherer of the player's can get the crystal somewhere (a node at its level, with a gearset).</summary>
@@ -824,7 +876,7 @@ internal sealed unsafe class TribeRun : IActivity
         }
         visit = v;
         acceptedHere.Clear();
-        batch = null;
+        SetBatch(null);
         batchQuests.Clear();
         skippedHere.Clear();
         chainedVisits.Clear();
@@ -952,7 +1004,7 @@ internal sealed unsafe class TribeRun : IActivity
             excludedGivers[g.NpcId] = why;
             Log(why, true);
             visit = null;
-            batch = null;
+            SetBatch(null);
             Go(Step.Planning);
             Wait(1);
             return;
@@ -988,6 +1040,8 @@ internal sealed unsafe class TribeRun : IActivity
         Status = $"Changing to {ClassJobs.Abbreviation(job)}";
         Wait(2);
     }
+
+    private Dictionary<uint, string> ExclusionsFor(PlannedQuest q) => q.Leftover ? excludedCarryovers : excluded;
 
     /// <summary>The dailies to accept here couldn't be: left out for today, and on.</summary>
     private void FailAccepts(string why)
@@ -1040,15 +1094,10 @@ internal sealed unsafe class TribeRun : IActivity
             else if (DateTime.UtcNow - pendingSince > TimeSpan.FromSeconds(10)) pendingAccept = null;
         }
 
-        // A daily left over from before the reset turned up (the giver's list showed none of today's): the game takes
-        // no new ones until it's done, so the day is planned again with it first.
+        // The journal or the giver's list can reveal a carryover before the quest offer opens.
         if (Leftovers().Except(leftoversAtVisit).ToList() is { Count: > 0 } left)
         {
-            var names = left.Select(r => Catalog?.Tribes() is { } td && td.Quest(r) is { } tq ? $"\"{tq.Name}\"" : $"{r - 0x10000}");
-            Log($"{string.Join(", ", names)} {(left.Count == 1 ? "is" : "are")} left over from before the daily reset; planning again.", false);
-            DebugLog.Write("tribes", $"leftover found at {g.Name}: [{string.Join(",", left.Select(r => r - 0x10000))}]; planning again");
-            replanning = true;
-            To(Visit.Leave);
+            ReplanForLeftovers(left);
             return;
         }
 
@@ -1057,10 +1106,22 @@ internal sealed unsafe class TribeRun : IActivity
             var title = StepRules.Normal(TribeData.CleanName(QuestSteps.OfferTitle() ?? ""));
             var mine = v.ToAccept.FirstOrDefault(q => !QuestSteps.Accepted(q.Quest.RowId)
                                                       && StepRules.Normal(TribeData.CleanName(q.Quest.Name)).Equals(title, StringComparison.CurrentCultureIgnoreCase));
+            if (mine != null && QuestSteps.OfferRequiresOlderDailies())
+            {
+                ReplanForLeftovers(Leftovers(giverBlocked: true));
+                return;
+            }
+            if (DateTime.UtcNow >= deadline)
+            {
+                AwaitUser(mine == null
+                    ? "Close the unplanned quest offer, then resume."
+                    : $"The game hasn't accepted \"{mine.Quest.Name}\". Check the quest window, then resume.");
+                return;
+            }
             if (mine == null || Game.Tribes.AllowancesLeft <= 0)
             {
-                DebugLog.Write("tribes", $"offer \"{title}\" declined ({(mine == null ? "not in the plan" : "no allowances left")})");
-                QuestSteps.Decline();
+                if (QuestSteps.Decline())
+                    DebugLog.Write("tribes", $"offer \"{title}\" declined ({(mine == null ? "not in the plan" : "no allowances left")})");
                 if (mine != null) { FailAccepts("no allowances are left"); return; }
                 Wait(1);
                 return;
@@ -1068,13 +1129,15 @@ internal sealed unsafe class TribeRun : IActivity
             // Not on the visit's class (changed meanwhile): declined, and the class put on first.
             if (GameState.CurrentJob != v.ClassJob)
             {
-                DebugLog.Write("tribes", $"offer \"{title}\" declined: on {GameState.CurrentJob}, not {v.ClassJob}");
-                QuestSteps.Decline();
-                To(Visit.SwitchJob);
+                if (QuestSteps.Decline())
+                {
+                    DebugLog.Write("tribes", $"offer \"{title}\" declined: on {GameState.CurrentJob}, not {v.ClassJob}");
+                    To(Visit.SwitchJob);
+                }
                 Wait(1);
                 return;
             }
-            if (QuestSteps.Accept())
+            if (pendingAccept == null && QuestSteps.Accept())
             {
                 DebugLog.Write("tribes", $"accept \"{title}\"");
                 pendingAccept = mine;
@@ -1217,6 +1280,11 @@ internal sealed unsafe class TribeRun : IActivity
     {
         if (DateTime.UtcNow > deadline)
         {
+            if (replanning && Interact.Ready("JournalAccept") != null)
+            {
+                AwaitUser("Close the quest offer, then resume to finish the older dailies.");
+                return;
+            }
             DebugLog.Write("tribes", $"leaving {visit?.Giver.Name}: windows still open after a while; going on");
             AfterVisit();
             return;
@@ -1249,8 +1317,23 @@ internal sealed unsafe class TribeRun : IActivity
     }
 
     /// <summary>The society dailies in the journal left over from before the reset (Quest sheet rows).</summary>
-    private HashSet<uint> Leftovers()
-        => Catalog?.Tribes() is { } data ? Game.Tribes.Accepted(data).Where(a => a.Leftover).Select(a => a.Quest.RowId).ToHashSet() : new HashSet<uint>();
+    private HashSet<uint> Leftovers(bool giverBlocked = false)
+        => Catalog?.Tribes() is { } data ? Game.Tribes.Accepted(data, giverBlocked).Where(a => a.Leftover).Select(a => a.Quest.RowId).ToHashSet() : new HashSet<uint>();
+
+    private void ReplanForLeftovers(IReadOnlyCollection<uint> rows)
+    {
+        replanning = true;
+        To(Visit.Leave);
+        if (rows.Count == 0)
+        {
+            AwaitUser("The game says an allied society daily from before the reset is still active. Close this offer, hand in the older daily in your journal, then resume.");
+            return;
+        }
+        var data = Catalog?.Tribes();
+        var names = rows.Select(r => data?.Quest(r)?.Name ?? $"Quest {r - 0x10000}");
+        Log($"Finishing {string.Join(", ", names)} from before the daily reset first.", false);
+        DebugLog.Write("tribes", $"planning again for prior-day dailies [{string.Join(",", rows.Select(r => r - 0x10000))}]");
+    }
 
     private void AfterVisit()
     {
@@ -1265,17 +1348,31 @@ internal sealed unsafe class TribeRun : IActivity
         {
             // Nothing came of it: not planned again today.
             foreach (var q in v.Quests)
-                excluded.TryAdd(q.Quest.RowId, $"Nothing came of the visit to {v.Giver.Name} (see the log)");
+                ExclusionsFor(q).TryAdd(q.Quest.RowId, $"Nothing came of the visit to {v.Giver.Name} (see the log)");
             DebugLog.Write("tribes", $"[!] visit to {v.Giver.Name} made no progress; its quests are left out for today");
         }
         visit = null;
-        batch = null;
+        SetBatch(null);
         quest = null;
         Go(Step.Planning);
         Wait(0.5);
     }
 
     // ------------------------------------------------------------------ the quests: the batch
+
+    private void SetBatch(TribeBatch? next)
+    {
+        if (batch?.HasCarryovers == true) Services.Chat.LogMessage -= OnQuestLog;
+        batch = next;
+        if (batch?.HasCarryovers == true) Services.Chat.LogMessage += OnQuestLog;
+    }
+
+    private void OnQuestLog(ILogMessage entry)
+    {
+        if (entry.LogMessageId is 1601 or 1602 or 1604 && entry.TryGetIntParameter(0, out var row)
+            && batch?.ObserveQuestLog(entry.LogMessageId, row) == true)
+            Game.Tribes.NoteReaccepted((uint)row);
+    }
 
     /// <summary>
     /// The visit's dailies as one batch: the ones in the journal and the ones just accepted (on every class the giver
@@ -1287,7 +1384,7 @@ internal sealed unsafe class TribeRun : IActivity
         var all = journalAtVisit.Concat(acceptedHere).GroupBy(q => q.Quest.RowId).Select(g => g.First()).ToList();
         batchQuests.Clear();
         foreach (var q in all) batchQuests[q.Quest.RowId] = q;
-        batch = new TribeBatch(all.Select(q => q.Quest.RowId));
+        SetBatch(new TribeBatch(all.Select(q => q.Quest.RowId), all.Where(q => q.Leftover).Select(q => q.Quest.RowId).ToHashSet()));
         craftGroups.Clear();
         craftGroup = null;
         craftTrip = null;
@@ -1334,6 +1431,14 @@ internal sealed unsafe class TribeRun : IActivity
         {
             if (DateTime.UtcNow < waitUntil) return;
             if (Services.Objects.LocalPlayer is not { } me) return;
+            if (!Game.Tribes.Ready || QuestSteps.Loading) return;
+            var now = DateTime.UtcNow;
+            if (batch.HasCarryovers)
+                foreach (var done in batch.TakeHandIns(QuestSteps.Accepted, QuestSteps.CompletedToday, now))
+                {
+                    Completed++;
+                    Log($"Finished \"{batchQuests[done].Quest.Name}\".", false);
+                }
             var here = Services.ClientState.TerritoryType;
             var at = me.Position;
             var next = reporting
@@ -1345,10 +1450,12 @@ internal sealed unsafe class TribeRun : IActivity
                 return;
             }
             var pq = batchQuests[row];
-            if (!QuestSteps.Accepted(row))
+            var carryover = batch.Carryover(row);
+            var inJournal = QuestSteps.Accepted(row);
+            if (StepRules.JournalOutcome(inJournal, !inJournal && QuestSteps.CompletedToday(row), now, carryover) is { } outcome)
             {
-                // Handed in by the player meanwhile: done all the same. Otherwise abandoned: skipped.
-                if (QuestSteps.CompletedToday(row))
+                if (outcome == StepKind.Wait) { Wait(0.3); return; }
+                if (outcome == StepKind.Done)
                 {
                     Completed++;
                     batch.Done(row);
@@ -1367,7 +1474,7 @@ internal sealed unsafe class TribeRun : IActivity
             if (reporting) batch.TurningIn(TurnInOf(row).Npc);
             // The combat job (Settings, Monster drops) is for a fight of a quest accepted as a crafter (the Ixal's).
             stepper.Begin(row, new StepOptions(Settings.PauseForCutscenes, Settings.LeaveOutSay, core.Config.Combat.ClassJob, Settings.HandInLosingTomestones,
-                StopAtReport: !reporting));
+                StopAtReport: !reporting, Carryover: carryover));
             Log(reporting ? $"Turning in \"{pq.Quest.Name}\"." : $"Working on \"{pq.Quest.Name}\" ({pq.Quest.Number}).", false);
             return;
         }
@@ -1440,7 +1547,7 @@ internal sealed unsafe class TribeRun : IActivity
                 var why = stepper.Problem ?? "The quest couldn't go on.";
                 var inTheWay = GameWantsThePlayer(quest);
                 var name = quest.Quest.Name;
-                excluded[number] = why;
+                ExclusionsFor(quest)[number] = why;
                 batch.Skip(number, why);
                 if (stepper.Problem == null) Log($"\"{name}\" couldn't go on.", true);
                 stepper.Stop();
@@ -1505,7 +1612,7 @@ internal sealed unsafe class TribeRun : IActivity
     private void LeaveToPlayer(PlannedQuest q, string why)
     {
         var row = q.Quest.RowId;
-        excluded[row] = "Left to you: " + why;
+        ExclusionsFor(q)[row] = "Left to you: " + why;
         batch?.Skip(row, why);
         stepper.Stop();
         quest = null;
@@ -1810,6 +1917,7 @@ internal sealed unsafe class TribeRun : IActivity
         if (stepper.Craft is { } c) yield return "stepper wants crafted: " + c;
         if (stepper.Gather is { } g) yield return "stepper wants gathered: " + g;
         foreach (var (row, why) in excluded) yield return $"given up today: {row - 0x10000}: {why}";
+        foreach (var (row, why) in excludedCarryovers) yield return $"prior-day quest left to the player: {row - 0x10000}: {why}";
         foreach (var (npc, why) in excludedGivers) yield return $"giver given up today: {npc}: {why}";
         if (gathering || step == Step.Gather)
             foreach (var l in gatherer.Describe()) yield return "gatherer: " + l;

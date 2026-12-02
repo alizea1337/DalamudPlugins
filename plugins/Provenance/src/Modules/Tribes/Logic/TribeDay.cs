@@ -87,12 +87,73 @@ public sealed record TribeToday(Tribe Tribe, int Rank, bool RankedUpToday, int V
 }
 
 /// <summary>
-/// Telling the dailies left over from before the reset, besides the game's slots. <c>Game.Tribes</c> takes a
-/// daily in the journal without one of today's slots as left over, which rests on the game clearing the slots at the
-/// reset while the quest stays in the journal (not checked in game yet). This is the fallback for when it doesn't.
+/// A daily without a slot for today is already marked as left over. A giver can also confirm that the journal's
+/// allied society dailies predate the reset, even when the game still shows their slots.
 /// </summary>
-public static class TribeLeftovers
+public sealed class TribeLeftovers
 {
+    private readonly HashSet<uint> confirmed = new();
+    private (ulong Character, long Day) owner;
+    public bool ConfirmedToday { get; private set; }
+    public bool HasPending => confirmed.Count > 0;
+
+    /// <summary>A new acceptance after the old entry ended can fall between two journal reads.</summary>
+    public void NoteReaccepted(ulong character, long day, uint row)
+    {
+        if (owner == (character, day)) confirmed.Remove(row);
+    }
+
+    /// <summary>The blocked offer shows the game's localised prior-day requirement, possibly alongside other conditions.</summary>
+    public static bool IsCarryoverReason(string shown, string requirement)
+    {
+        var expected = StepRules.Normal(requirement);
+        if (expected.Length == 0) return false;
+        var lines = shown.ReplaceLineEndings("\n").Split('\n').Select(StepRules.Normal).ToArray();
+        for (var start = 0; start < lines.Length; start++)
+        {
+            var remaining = expected.AsSpan();
+            for (var i = start; i < lines.Length; i++)
+            {
+                var line = lines[i];
+                if (line.Length == 0 || !remaining.StartsWith(line, StringComparison.Ordinal)) break;
+                remaining = remaining[line.Length..].TrimStart(' ');
+                if (remaining.IsEmpty) return true;
+            }
+        }
+        return false;
+    }
+
+    /// <summary>A hand-in while the planner is idle must retire the old instance before the same quest can be accepted again.</summary>
+    public void ObserveJournal(ulong character, long day, Predicate<uint> missing)
+    {
+        if (owner != (character, day))
+        {
+            confirmed.Clear();
+            ConfirmedToday = false;
+            owner = (character, day);
+        }
+        if (HasPending) confirmed.RemoveWhere(missing);
+    }
+
+    /// <summary>Apply a giver's evidence only to the same character's dailies while they are still in the journal.</summary>
+    public void Apply(ulong character, long day, List<AcceptedTribeQuest> journal, bool giverBlocked = false)
+    {
+        ObserveJournal(character, day, row => !journal.Exists(a => a.Quest.RowId == row));
+        if (character == 0) return;
+        if (!giverBlocked && !HasPending) return;
+        for (var i = 0; i < journal.Count; i++)
+        {
+            var a = journal[i];
+            if (!a.Quest.IsDaily) continue;
+            if (giverBlocked)
+            {
+                confirmed.Add(a.Quest.RowId);
+                ConfirmedToday = true;
+            }
+            if (a.Today && confirmed.Contains(a.Quest.RowId)) journal[i] = a with { Today = false };
+        }
+    }
+
     /// <summary>
     /// A giver's "Daily Quests" list shows none of its dailies although allowances are left, the giver has room today,
     /// some of what it offers today is open, and society dailies are in the journal: the game holds new dailies back,

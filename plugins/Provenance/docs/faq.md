@@ -511,6 +511,13 @@ ARR battle societies (Amalj'aa, Sylphs, Kobolds, Sahagin) have one for each rank
 possible there. On the day you rank up, the giver offers 3 more when the new rank has dailies of its own:
 reaching Sworn gives none for most societies, and reaching Bloodsworn none for any.
 
+### Why is Accept grey when a society giver offers me a new daily?
+
+An allied society daily left in your journal from before the reset can block new dailies across all societies.
+When the game shows that requirement, Tribes finishes and hands in the older dailies it can do, then returns
+to today's offers. If an older daily needs you, Tribes asks you to hand it in. Choose *Resume* afterwards if
+the expedition is paused.
+
 ### What does Rank up do with my allowances?
 
 Reputation past a full bar is lost until the rank quest is done, so *Rank up* first takes the dailies that

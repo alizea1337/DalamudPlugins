@@ -139,6 +139,8 @@ public sealed class StepMemory
 {
     public string Signature { get; private set; } = "";
     public DateTime ProgressAt { get; private set; }
+    /// <summary>The batch's hand-in evidence for this quest when it was accepted before the reset.</summary>
+    public CarryoverHandIn? Carryover { get; init; }
     /// <summary>Objects (<see cref="StepObject.Key"/>) talked to or acted on since the last progress without anything changing.</summary>
     public HashSet<ulong> Tried { get; } = new();
     /// <summary>To-do spots and markers gone to and looked at since the last progress.</summary>
@@ -392,6 +394,14 @@ public static class StepRules
             _ => null,
         };
 
+    /// <summary>A completed, missing or replaced journal entry; null while its current quest can continue.</summary>
+    public static StepKind? JournalOutcome(bool accepted, bool completed, DateTime now, CarryoverHandIn? carryover)
+    {
+        if (carryover != null) return carryover.Result(accepted, completed, now);
+        if (accepted) return null;
+        return completed ? StepKind.Done : StepKind.Failed;
+    }
+
     /// <summary>
     /// After a /say or an emote, this long with nothing changing before it's sent again (emotes) or the step goes to
     /// the player: the game takes a moment to count it.
@@ -468,8 +478,10 @@ public static class StepRules
     /// </param>
     public static StepPlan Decide(QuestScript q, StepSnapshot s, StepMemory m, DateTime now, bool leaveOutSay = false, uint combatJob = 0, bool stopAtReport = false)
     {
-        if (!s.Accepted)
-            return s.Completed ? new StepPlan(StepKind.Done, "The quest is complete.") : new StepPlan(StepKind.Failed, "The quest isn't in the journal any more.");
+        var outcome = JournalOutcome(s.Accepted, s.Completed, now, m.Carryover);
+        if (outcome == StepKind.Done) return new StepPlan(StepKind.Done, "The quest is complete.");
+        if (outcome == StepKind.Wait) return new StepPlan(StepKind.Wait, "Waiting for the game to confirm the hand-in.");
+        if (outcome == StepKind.Failed) return new StepPlan(StepKind.Failed, "The quest isn't in the journal any more.");
         var stale = m.ProgressAt != default && now - m.ProgressAt > NoProgressLimit;
         // Before the wait for a busy game: a game that stays busy doesn't stop the clock.
         if (s.Busy) return stale ? Ask(Stale()) : new StepPlan(StepKind.Wait, "busy");

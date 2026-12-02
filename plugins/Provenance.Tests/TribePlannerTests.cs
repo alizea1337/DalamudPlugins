@@ -43,13 +43,14 @@ public class TribePlannerTests
 
     private static TribePlan Plan(IReadOnlyList<TribeToday> days, int allowances = 12, TribeGoal? goal = null, IReadOnlyList<AcceptedTribeQuest>? accepted = null,
         List<ClassInfo>? classes = null, uint current = 8, bool leaveOutSay = false, Dictionary<uint, string>? excluded = null, Func<uint, bool>? owns = null,
-        Func<TribeQuest, int?>? craftsLeft = null, HashSet<uint>? leftOut = null)
+        Func<AcceptedTribeQuest, int?>? craftsLeft = null, HashSet<uint>? leftOut = null, Dictionary<uint, string>? excludedCarryovers = null)
         => TribePlanner.Plan(new TribePlanInput
         {
             Days = days, Accepted = accepted ?? Array.Empty<AcceptedTribeQuest>(), Allowances = allowances, Goal = goal,
             LeftOut = leftOut ?? new HashSet<uint>(), LeaveOutSay = leaveOutSay, Classes = classes ?? Crafters(current), CurrentJob = current,
             Territory = Here, Owns = owns ?? (_ => true), ItemName = id => $"Item {id}", ItemNamePlural = id => $"Items {id}", ClassName = id => $"Class {id}",
-            CraftsLeft = craftsLeft ?? (_ => null), Excluded = excluded ?? new Dictionary<uint, string>(),
+            CraftsLeft = craftsLeft ?? (_ => QuestCraft.MostCrafts), Excluded = excluded ?? new Dictionary<uint, string>(),
+            ExcludedCarryovers = excludedCarryovers ?? new Dictionary<uint, string>(),
         });
 
     private static TribeToday Three(uint id, int rank, int value = 0, int needed = 1000, bool rankedUp = false, int taken = 0, int maxRank = 8)
@@ -237,6 +238,84 @@ public class TribePlannerTests
     }
 
     [Fact]
+    public void ListedButBlockedOfferSendsTheRunToTheOldDailiesThenBackToTodaysOffers()
+    {
+        var giver = Three(1, 3);
+        var other = Three(2, 3);
+        var old = Daily(2, 29, other.Tribe.Givers[0].NpcId);
+        var oldWithSlot = new AcceptedTribeQuest(old, 255, 9, Today: true);
+        var journal = new List<AcceptedTribeQuest> { oldWithSlot };
+        var held = new TribeLeftovers();
+        const string requirement = "No allied society daily quests accepted prior to today may be active.";
+
+        held.Apply(1, 10, journal, giverBlocked: TribeLeftovers.IsCarryoverReason(requirement, requirement));
+        var plan = Plan(new[] { giver, other }, goal: TribeGoal.Currency, accepted: journal);
+        Assert.True(plan.Visits[0].Leftover);
+        Assert.Equal(old.RowId, Assert.Single(plan.Visits[0].InJournal).Quest.RowId);
+        Assert.Empty(plan.Visits[0].ToAccept);
+
+        journal.Clear();
+        held.Apply(1, 10, journal);
+        Assert.Equal(6, Plan(new[] { giver, other }, goal: TribeGoal.Currency, accepted: journal).ToAccept);
+        journal.Add(oldWithSlot);
+        held.Apply(1, 10, journal);
+        Assert.False(Assert.Single(journal).Leftover);
+    }
+
+    [Theory]
+    [InlineData("This quest is not yet available.", "Keine Aufträge von gestern aktiv", false)]
+    [InlineData("Benötigte Stufe nicht erreicht.", "Keine Aufträge von gestern aktiv", false)]
+    [InlineData("Keine Aufträge von gestern aktiv.", "", false)]
+    [InlineData("Andere Bedingung\nKeine Aufträge von gestern aktiv", "Keine Aufträge von gestern aktiv", true)]
+    [InlineData("Keine Aufträge von gestern\naktiv", "Keine Aufträge von gestern aktiv", true)]
+    [InlineData("Andere Bedingung\nKeine Aufträge von gestern\naktiv", "Keine Aufträge von gestern aktiv", true)]
+    [InlineData("Hinweis: Keine Aufträge von gestern aktiv", "Keine Aufträge von gestern aktiv", false)]
+    [InlineData("別の条件\n前日までに受注した\nクエスト", "前日までに受注したクエスト", true)]
+    public void OnlyTheGamesLocalisedPriorDayConditionIdentifiesACarryover(string shown, string requirement, bool expected)
+        => Assert.Equal(expected, TribeLeftovers.IsCarryoverReason(shown, requirement));
+
+    [Theory]
+    [InlineData(2, 10)]
+    [InlineData(1, 11)]
+    public void ABlockedOfferDoesNotFollowAQuestRowIntoAnotherCharacterOrDay(ulong character, long day)
+    {
+        var old = new AcceptedTribeQuest(Daily(1, 19, 100), 1, 8, Today: true);
+        var story = old with { Quest = old.Quest with { RowId = old.Quest.RowId + 1, Kind = TribeQuestKind.RankUp } };
+        var journal = new List<AcceptedTribeQuest> { old, story };
+        var held = new TribeLeftovers();
+        held.Apply(1, 10, journal, giverBlocked: true);
+        Assert.True(journal[0].Leftover);
+        Assert.True(journal[1].Today);
+        var next = new List<AcceptedTribeQuest> { old };
+        held.Apply(character, day, next);
+        Assert.False(Assert.Single(next).Leftover);
+    }
+
+    [Fact]
+    public void AHandInWhilePausedRetiresOnlyThatDailyBeforeTheSameRowIsTakenAgain()
+    {
+        var first = new AcceptedTribeQuest(Daily(1, 19, 100), 255, 8, Today: true);
+        var second = new AcceptedTribeQuest(Daily(1, 20, 100), 1, 8, Today: true);
+        var held = new TribeLeftovers();
+        held.Apply(1, 10, new() { first, second }, giverBlocked: true);
+        // The frame observer sees the hand-ins while the planner is paused. The next plan already has a repeat.
+        held.ObserveJournal(1, 10, missing: row => row == first.Quest.RowId);
+        var remaining = new List<AcceptedTribeQuest> { second };
+        held.Apply(1, 10, remaining);
+        Assert.True(Assert.Single(remaining).Leftover);
+        held.ObserveJournal(1, 10, missing: _ => true);
+        var next = new List<AcceptedTribeQuest> { second with { Sequence = 1 } };
+        held.Apply(1, 10, next);
+        Assert.False(Assert.Single(next).Leftover);
+
+        held.Apply(1, 10, next, giverBlocked: true);
+        held.ObserveJournal(0, 0, missing: _ => false);
+        var relog = new List<AcceptedTribeQuest> { second };
+        held.Apply(1, 10, relog);
+        Assert.False(Assert.Single(relog).Leftover);
+    }
+
+    [Fact]
     public void ALeftoverTheRunCantDoBlocksNewDailies()
     {
         var a = Three(1, 3);
@@ -244,7 +323,29 @@ public class TribePlannerTests
         var plan = Plan(new[] { a }, accepted: new[] { new AcceptedTribeQuest(snipe, 1, 8, false) });
         Assert.Equal(0, plan.ToAccept);
         Assert.Contains("\"Quest 3124\"", plan.Blocked);
+        Assert.True(plan.NeedsPlayerHandIn);
+        Assert.Contains("hand in", plan.Blocked, StringComparison.OrdinalIgnoreCase);
         Assert.Contains(plan.LeftOut, l => l.Quest.Number == 3124);
+    }
+
+    [Fact]
+    public void ACarryoverLeftToThePlayerDoesNotExcludeTodaysRepeat()
+    {
+        var day = Three(1, 3);
+        var repeat = day.Offers.First().Quest;
+        var old = new AcceptedTribeQuest(repeat, 255, 8, Today: false);
+        var failed = new Dictionary<uint, string> { [repeat.RowId] = "The hand-in needs the player" };
+        var waiting = Plan(new[] { day }, accepted: new[] { old }, excludedCarryovers: failed);
+        Assert.True(waiting.NeedsPlayerHandIn);
+        Assert.Equal(0, waiting.ToAccept);
+
+        var after = Plan(new[] { day }, excludedCarryovers: failed);
+        Assert.Contains(after.Quests, q => !q.Accepted && q.Quest.RowId == repeat.RowId);
+        var offers = day.Offers.Select(o => o.Quest == repeat ? o with { State = OfferState.Accepted, AcceptedAs = 8 } : o).ToArray();
+        var retaken = Plan(new[] { Day(day.Tribe, taken: 1, offers: offers) },
+            accepted: new[] { old with { Today = true, Sequence = 1 } }, excludedCarryovers: failed);
+        Assert.True(Assert.Single(retaken.Quests, q => q.Quest.RowId == repeat.RowId).Accepted);
+        Assert.Equal(2, retaken.ToAccept);
     }
 
     [Fact]
@@ -387,6 +488,79 @@ public class TribePlannerTests
         var mine = Daily(1, 19, day.Tribe.Givers[0].NpcId);
         var plan = Plan(new[] { day }, allowances: 0, accepted: new[] { new AcceptedTribeQuest(mine, 1, 8, true) }, craftsLeft: _ => 2);
         Assert.Equal(16, plan.Quests.Single().Crystals.First().Amount);
+    }
+
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(2, 16)]
+    public void TheRunPreparesOnlyTheOlderCraftsUntilTheirHandIn(int craftsLeft, int crystalsForTheOlderQuest)
+    {
+        var days = new[] { Three(1, 3) };
+        var old = Daily(1, 19, days[0].Tribe.Givers[0].NpcId);
+        var journal = new[] { new AcceptedTribeQuest(old, 255, 8, Today: false) };
+        var preview = Plan(days, allowances: 1, accepted: journal, craftsLeft: _ => craftsLeft);
+        Assert.Equal(1, preview.ToAccept);
+        Assert.Equal(32 + crystalsForTheOlderQuest, preview.Crystals()[10]);
+
+        var before = preview.ForPreparation();
+        Assert.Equal(old, Assert.Single(before.Quests).Quest);
+        Assert.Equal(crystalsForTheOlderQuest, before.Crystals().GetValueOrDefault(10u));
+        if (craftsLeft == 0) Assert.Empty(before.Crystals());
+
+        var after = Plan(days, allowances: 1).ForPreparation();
+        Assert.Equal(1, after.ToAccept);
+        Assert.Equal(32, after.Crystals()[10]);
+    }
+
+    [Fact]
+    public void AnUnreadableCarryoverObjectiveDoesNotReserveCrystalsUntilItCanBeChecked()
+    {
+        var days = new[] { Three(1, 3) };
+        var old = Daily(1, 3903, days[0].Tribe.Givers[0].NpcId);
+        var journal = new[] { new AcceptedTribeQuest(old, 255, 8, Today: false) };
+        var preview = Plan(days, allowances: 1, accepted: journal);
+        Assert.Equal(4, Assert.Single(preview.Quests, q => q.Leftover).Crafts);
+        var whileBusy = Plan(days, allowances: 1, accepted: journal, craftsLeft: _ => null).ForPreparation();
+
+        Assert.Null(Assert.Single(whileBusy.Quests).Crafts);
+        Assert.Empty(whileBusy.Crystals());
+
+        var readable = Plan(days, allowances: 1, accepted: journal, craftsLeft: _ => 0).ForPreparation();
+        Assert.Equal(0, Assert.Single(readable.Quests).Crafts);
+    }
+
+    [Fact]
+    public void ACraftAtTheReportUsesTheLiveObjectiveOnceTheGameSettles()
+    {
+        var old = new QuestScript { Quest = 0x10000 + 3903, Product = 31147, Materials = 31146 };
+        StepSnapshot Snapshot(bool read, uint have) => new()
+        {
+            Quest = old.Quest, Accepted = true, Sequence = 255, AcceptJob = 8, ScriptRead = read,
+            Todos = new[] { new TodoProgress(0, false, have, 3, old.Product) },
+            Items = new Dictionary<uint, int> { [old.Product] = (int)have },
+        };
+
+        Assert.Null(TribePlanner.CraftsAtReport(old, null));
+        Assert.Null(TribePlanner.CraftsAtReport(old, Snapshot(read: false, have: 3)));
+        Assert.Equal(0, TribePlanner.CraftsAtReport(old, Snapshot(read: true, have: 3)));
+        Assert.Equal(2, TribePlanner.CraftsAtReport(old, Snapshot(read: true, have: 1)));
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public void TheRunKeepsItsCarryoversWhileTheJournalLoads(bool loading, bool journalReady)
+    {
+        var days = new[] { Three(1, 3) };
+        var giver = days[0].Tribe.Givers[0].NpcId;
+        var old = new AcceptedTribeQuest(Daily(1, 3903, giver), 255, 8, Today: false);
+        var plan = Plan(days, accepted: new[] { old });
+        Assert.True(plan.WaitForJournal(loading, journalReady));
+        Assert.False(plan.WaitForJournal(loading: false, journalReady: true));
+
+        var manual = old with { Quest = Daily(1, 3124, giver, craft: false, steps: StepKinds.Snipe) };
+        Assert.True(Plan(days, accepted: new[] { manual }).WaitForJournal(loading, journalReady));
+        Assert.False(Plan(days).WaitForJournal(loading, journalReady));
     }
 
     [Fact]

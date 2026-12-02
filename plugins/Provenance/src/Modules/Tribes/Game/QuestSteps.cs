@@ -914,6 +914,28 @@ internal static unsafe class QuestSteps
         return true;
     }
 
+    // JournalAccept.uld: 28 is the unavailable-quest overlay. Its title (29) is shared by every refusal.
+    // Its two other text nodes show the actual conditions, in the client's language.
+    private static readonly Lazy<string> previousDayRequirement = new(() => AddonTexts(102262).FirstOrDefault() ?? "");
+
+    public static bool OfferRequiresOlderDailies()
+    {
+        var a = Interact.Ready("JournalAccept");
+        if (a == null) return false;
+        var button = ((AddonJournalAccept*)a)->AcceptButton;
+        if (button == null || button->IsEnabled) return false;
+        var overlay = a->GetNodeById(28);
+        if (overlay == null || !overlay->IsVisible()) return false;
+        for (uint id = 30; id <= 31; id++)
+        {
+            var node = a->GetNodeById(id);
+            if (node == null || node->Type != NodeType.Text || node->ParentNode != overlay || !node->IsVisible()) continue;
+            var reason = Dalamud.Utility.Utf8StringExtensions.ExtractText(((AtkTextNode*)node)->NodeText);
+            if (TribeLeftovers.IsCarryoverReason(reason, previousDayRequirement.Value)) return true;
+        }
+        return false;
+    }
+
     /// <summary>The title of the quest the journal window offers (its title text, as shown), or null when none is offered.</summary>
     public static string? OfferTitle()
     {

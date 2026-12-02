@@ -36,10 +36,15 @@ public enum BatchState
 /// <summary>A quest of the batch and where it is.</summary>
 public sealed class BatchQuest
 {
-    public BatchQuest(uint quest) => Quest = quest;
+    public BatchQuest(uint quest, bool carryover = false)
+    {
+        Quest = quest;
+        Carryover = carryover ? new CarryoverHandIn() : null;
+    }
 
     /// <summary>The Quest sheet row.</summary>
     public uint Quest { get; }
+    public CarryoverHandIn? Carryover { get; }
     public BatchState State { get; internal set; }
     /// <summary>Why it was skipped (for the log), when it was.</summary>
     public string? Why { get; internal set; }
@@ -47,6 +52,44 @@ public sealed class BatchQuest
     public bool Supplied { get; internal set; }
     /// <summary>The crafting put off, while it waits for it.</summary>
     public BatchCraft? Craft { get; internal set; }
+}
+
+/// <summary>Hand-in evidence for one prior-day journal entry, shared by its batch and its active stepper.</summary>
+public sealed class CarryoverHandIn
+{
+    private StepKind? receipt;
+    private bool acceptedAgain;
+    private DateTime? missingSince;
+
+    /// <returns>True when the game reports accepting a new copy after this entry ended.</returns>
+    internal bool Observe(uint message)
+    {
+        if (acceptedAgain) return false;
+        switch (message)
+        {
+            case 1602: receipt ??= StepKind.Done; break;
+            case 1604: receipt ??= StepKind.Failed; break;
+            case 1601 when receipt != null:
+                acceptedAgain = true;
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>The old entry's outcome, or null while it is still in the journal.</summary>
+    public StepKind? Result(bool accepted, bool completedToday, DateTime now)
+    {
+        if (accepted && !acceptedAgain)
+        {
+            missingSince = null;
+            return null;
+        }
+        if (receipt != null) return receipt;
+        if (completedToday) return StepKind.Done;
+        // The journal can change a few frames before the game's completion message reaches the chat queue.
+        missingSince ??= now;
+        return now - missingSince.Value < TimeSpan.FromSeconds(3) ? StepKind.Wait : StepKind.Failed;
+    }
 }
 
 /// <summary>
@@ -65,7 +108,32 @@ public sealed class TribeBatch
     private uint lastTurnIn;
 
     /// <param name="questRows">The quests (Quest sheet rows), in the order the plan has them.</param>
-    public TribeBatch(IEnumerable<uint> questRows) => quests = questRows.Distinct().Select(q => new BatchQuest(q)).ToList();
+    public TribeBatch(IEnumerable<uint> questRows, IReadOnlySet<uint>? carryovers = null)
+    {
+        quests = questRows.Distinct().Select(q => new BatchQuest(q, carryovers?.Contains(q) == true)).ToList();
+        HasCarryovers = quests.Any(q => q.Carryover != null);
+    }
+
+    public bool HasCarryovers { get; }
+    public CarryoverHandIn? Carryover(uint quest) => Find(quest)?.Carryover;
+
+    /// <summary>The game's accepted, completed and abandoned messages name the full Quest sheet row in argument zero.</summary>
+    public bool ObserveQuestLog(uint message, int questRow) => questRow > 0 && Carryover((uint)questRow)?.Observe(message) == true;
+
+    /// <summary>Before choosing the next step, count hand-ins the player made while another quest was selected or the run paused.</summary>
+    public IEnumerable<uint> TakeHandIns(Func<uint, bool> accepted, Func<uint, bool> completedToday, DateTime now)
+    {
+        foreach (var q in quests)
+        {
+            if (q.Carryover == null || q.State == BatchState.Done) continue;
+            var inJournal = accepted(q.Quest);
+            if (q.Carryover.Result(inJournal, !inJournal && completedToday(q.Quest), now) != StepKind.Done) continue;
+            q.State = BatchState.Done;
+            q.Why = null;
+            q.Craft = null;
+            yield return q.Quest;
+        }
+    }
 
     public IReadOnlyList<BatchQuest> Quests => quests;
     public IEnumerable<BatchQuest> Skipped => quests.Where(q => q.State == BatchState.Skipped);

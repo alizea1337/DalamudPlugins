@@ -41,7 +41,7 @@ namespace Provenance.Modules.Tribes.Game;
 /// <para>
 /// Not checked in game yet: that the reset clears the slots while a daily stays in the journal (the slots carry no
 /// date, so a daily without one is taken as left over). The first read of each day goes to the debug log to show it,
-/// and a giver that lists none of its dailies when nothing else explains it marks the journal's dailies as left over.
+/// and a giver can confirm the journal's dailies as left over in its list or in the quest offer itself.
 /// </para>
 /// </remarks>
 internal static unsafe class Tribes
@@ -54,6 +54,8 @@ internal static unsafe class Tribes
 
     private static QuestManager* Manager
         => Services.ClientState.IsLoggedIn && Services.Objects.LocalPlayer != null ? QuestManager.Instance() : null;
+
+    private static ulong CharacterId => Services.PlayerState.IsLoaded ? Services.PlayerState.ContentId : 0;
 
     /// <summary>The game's quest state can be read (logged in).</summary>
     public static bool Ready => Manager != null;
@@ -97,10 +99,9 @@ internal static unsafe class Tribes
 
     /// <summary>
     /// Society quests in the journal, with their step and the class they're locked to. A daily without one of today's
-    /// slots is left over from before the reset, and so is every daily in the journal on a day a giver held new ones back
-    /// (<see cref="TribeLeftovers.HeldBack"/>: the fallback, in case the game keeps the slots past the reset).
+    /// slots is left over from before the reset, as is a daily in the journal when a giver blocked new ones.
     /// </summary>
-    public static List<AcceptedTribeQuest> Accepted(TribeData data)
+    public static List<AcceptedTribeQuest> Accepted(TribeData data, bool giverBlocked = false)
     {
         var list = new List<AcceptedTribeQuest>();
         var m = Manager;
@@ -108,13 +109,12 @@ internal static unsafe class Tribes
         var slots = DailySlots();
         var today = slots.Select(s => s.Row).ToHashSet();
         var day = DayNumber;
-        var stale = heldBack is { } h && h.Day == day ? h.Rows : null;
         foreach (ref var q in m->NormalQuests)
         {
             if (q.QuestId == 0 || data.Quest(0x10000u + q.QuestId) is not { } quest) continue;
-            var todays = today.Contains(quest.RowId) && !(stale?.Contains(quest.RowId) ?? false);
-            list.Add(new AcceptedTribeQuest(quest, q.Sequence, q.AcceptClassJob, todays));
+            list.Add(new AcceptedTribeQuest(quest, q.Sequence, q.AcceptClassJob, today.Contains(quest.RowId)));
         }
+        if (CharacterId is > 0 and var character) heldBack.Apply(character, day, list, giverBlocked);
         FirstLook(day, slots, list);
         return list;
     }
@@ -150,10 +150,11 @@ internal static unsafe class Tribes
     }
 
     /// <summary>
-    /// The society dailies in the journal on the day a giver held new ones back (<see cref="TribeLeftovers.HeldBack"/>):
-    /// they're from before the reset, whatever the slots say. Dailies accepted later that day aren't among them.
+    /// The current character's dailies that a giver confirmed were already in the journal before the reset.
     /// </summary>
-    private static (long Day, HashSet<uint> Rows)? heldBack;
+    private static readonly TribeLeftovers heldBack = new();
+
+    public static void NoteReaccepted(uint row) => heldBack.NoteReaccepted(CharacterId, DayNumber, row);
 
     /// <summary>
     /// A society today: rank and reputation, and per giver today's offers (worked out from the seed) with what's taken.
@@ -309,12 +310,12 @@ internal static unsafe class Tribes
     });
 
     /// <summary>Per giver: the day, seed and rank byte it was checked at, and whether the game's list matched.</summary>
-    private static readonly Dictionary<uint, (long Day, byte Seed, int Rank, bool RankedUp, bool Match)> Checked = new();
+    private static readonly Dictionary<uint, (ulong Character, long Day, byte Seed, int Rank, bool RankedUp, bool Match)> Checked = new();
 
     /// <summary>The check for a giver: true when its list matched the worked-out offers today, false when not, null when not seen.</summary>
     public static bool? Matches(uint giver)
     {
-        if (!Checked.TryGetValue(giver, out var c) || c.Day != DayNumber || c.Seed != Seed) return null;
+        if (!Checked.TryGetValue(giver, out var c) || c.Character != CharacterId || c.Day != DayNumber || c.Seed != Seed) return null;
         return c.Match;
     }
 
@@ -328,7 +329,15 @@ internal static unsafe class Tribes
     {
         try
         {
-            if (data == null || data.Tribes.Count == 0 || !Ready || TitleText.Value.Length == 0) return;
+            if (!Services.ClientState.IsLoggedIn)
+            {
+                heldBack.ObserveJournal(0, 0, static _ => true);
+                Checked.Clear();
+                return;
+            }
+            if (!Ready || CharacterId == 0 || QuestSteps.Loading) return;
+            if (heldBack.HasPending) heldBack.ObserveJournal(CharacterId, DayNumber, static row => !QuestSteps.Accepted(row));
+            if (data == null || data.Tribes.Count == 0 || TitleText.Value.Length == 0) return;
             var addon = Interact.Ready("SelectIconString");
             if (addon == null || addon->AtkValuesCount < 1
                 || !string.Equals(Clean(Text(addon->AtkValues[0])), TitleText.Value, StringComparison.OrdinalIgnoreCase)) return;
@@ -337,12 +346,14 @@ internal static unsafe class Tribes
             var (rank, rankedUp, _) = Reputation(tribe.Id);
             var day = DayNumber;
             var seed = Seed;
-            if (Checked.TryGetValue(giver.NpcId, out var seen) && seen.Day == day && seen.Seed == seed && seen.Rank == rank && seen.RankedUp == rankedUp) return;
+            if (Checked.TryGetValue(giver.NpcId, out var seen) && seen.Character == CharacterId && seen.Day == day && seen.Seed == seed && seen.Rank == rank && seen.RankedUp == rankedUp) return;
 
             var listed = new AddonMaster.SelectIconString((nint)addon).Entries.Select(e => Clean(e.Text)).Where(t => t.Length > 0).ToList();
             var names = tribe.Dailies.ToDictionary(q => q.RowId, q => Clean(q.Name));
             var dailyNames = names.Values.ToHashSet(StringComparer.OrdinalIgnoreCase);
             var gameDailies = listed.Where(dailyNames.Contains).ToList();
+            // Before the final "Nothing" entry appears, an empty list may still be loading.
+            if (gameDailies.Count == 0 && StepRules.LeaveEntry(listed, QuestSteps.LeaveTexts) < 0) return;
             var others = listed.Where(t => !dailyNames.Contains(t)).ToList();
 
             var accepted = Accepted(data);
@@ -355,15 +366,13 @@ internal static unsafe class Tribes
             // The fallback for leftovers: none of its dailies listed, though nothing else explains it.
             var room = giverToday == null ? 0 : Math.Max(0, today.CapPerGiver - giverToday.Taken);
             var journal = accepted.Where(a => a.Quest.IsDaily).ToList();
-            if (heldBack is not { } held || held.Day != day)
-                if (TribeLeftovers.HeldBack(allowances, gameDailies.Count, mine.Count(o => o.State == OfferState.Open), room, journal.Count)
-                    && journal.Any(a => !a.Leftover))
-                {
-                    heldBack = (day, journal.Select(a => a.Quest.RowId).ToHashSet());
-                    DebugLog.Write("tribes", $"[!] {tribe.Name} giver {giver.NpcId} lists none of its dailies with {allowances} allowances left and room for {room}: "
-                                             + $"the dailies in the journal [{string.Join(", ", journal.Select(a => a.Quest.Number))}] are taken as left over from before the reset");
-                    accepted = Accepted(data);
-                }
+            if (!heldBack.ConfirmedToday && TribeLeftovers.HeldBack(allowances, gameDailies.Count, mine.Count(o => o.State == OfferState.Open), room, journal.Count)
+                && journal.Any(a => !a.Leftover))
+            {
+                DebugLog.Write("tribes", $"[!] {tribe.Name} giver {giver.NpcId} lists none of its dailies with {allowances} allowances left and room for {room}: "
+                                         + $"the dailies in the journal [{string.Join(", ", journal.Select(a => a.Quest.Number))}] are taken as left over from before the reset");
+                accepted = Accepted(data, giverBlocked: true);
+            }
 
             // With no allowances left, or a daily left over from before the reset, the giver may list no dailies at all:
             // then only what it does list is checked.
@@ -371,7 +380,7 @@ internal static unsafe class Tribes
             var open = blocked ? new List<string>() : mine.Where(o => o.State == OfferState.Open).Select(o => names[o.Quest.RowId]).ToList();
             var match = gameDailies.All(n => worked.Contains(n, StringComparer.OrdinalIgnoreCase))
                         && open.All(n => gameDailies.Contains(n, StringComparer.OrdinalIgnoreCase));
-            Checked[giver.NpcId] = (day, seed, rank, rankedUp, match);
+            Checked[giver.NpcId] = (CharacterId, day, seed, rank, rankedUp, match);
             DebugLog.Write("tribes", $"{(match ? "" : "[!] ")}{tribe.Name} giver {giver.NpcId} ({giver.Name}) rank {rank}{(rankedUp ? " (ranked up today)" : "")}, seed {seed}{(blocked ? ", nothing can be taken" : "")}: "
                                      + $"game [{string.Join(" | ", gameDailies)}], worked out [{string.Join(" | ", mine.Select(o => $"{names[o.Quest.RowId]} ({o.State})"))}]"
                                      + (others.Count > 0 ? $", other entries [{string.Join(" | ", others)}]" : "") + ": " + (match ? "match" : "MISMATCH"));

@@ -313,6 +313,61 @@ public class BatchTurnInTests
         Assert.True(batch.ReportsDue);
     }
 
+    [Fact]
+    public void PausedBetweenObjectivesAndReportsTheBatchCountsEachManualOldHandInOnce()
+    {
+        const uint a = 69438, b = 69439, c = 69440;
+        var old = new HashSet<uint> { a, b, c };
+        var batch = new TribeBatch(old, old);
+        batch.AtReport(a);
+        batch.AtReport(b);
+        Assert.Equal(c, batch.NextObjective(Zone, Vector3.Zero, _ => null));
+        batch.ObserveQuestLog(1602, (int)a);
+        batch.ObserveQuestLog(1602, (int)b);
+        batch.AtReport(c);
+        batch.ObserveQuestLog(1601, (int)a);
+        var journal = new HashSet<uint> { a, c };
+
+        Assert.Equal(new[] { a, b }, batch.TakeHandIns(journal.Contains, _ => false, T0).Order());
+        Assert.Empty(batch.TakeHandIns(journal.Contains, _ => false, T0));
+        Assert.Equal(c, batch.NextReport(Zone, Vector3.Zero, _ => new BatchTurnIn(Giver, null)));
+    }
+
+    [Theory]
+    [InlineData(1, 10, false)]
+    [InlineData(2, 10, true)]
+    [InlineData(1, 11, true)]
+    public void ANewAcceptanceBetweenJournalReadsRetiresOnlyThatCharactersOldEntry(ulong character, long day, bool stillOld)
+    {
+        var a = new AcceptedTribeQuest(Daily(3902, Giver), 255, Crp, Today: true);
+        var b = new AcceptedTribeQuest(Daily(3903, Giver), 1, Crp, Today: true);
+        var held = new TribeLeftovers();
+        held.Apply(1, 10, new List<AcceptedTribeQuest> { a, b }, giverBlocked: true);
+        var rows = new HashSet<uint> { a.Quest.RowId, b.Quest.RowId };
+        var batch = new TribeBatch(rows, rows);
+        Assert.False(batch.ObserveQuestLog(1602, (int)a.Quest.RowId));
+        Assert.True(batch.ObserveQuestLog(1601, (int)a.Quest.RowId));
+        held.NoteReaccepted(character, day, a.Quest.RowId);
+        var current = new List<AcceptedTribeQuest> { a, b };
+        held.Apply(1, 10, current);
+        Assert.Equal(stillOld, current[0].Leftover);
+        Assert.True(current[1].Leftover);
+    }
+
+    [Fact]
+    public void AbandoningAndRetakingAPriorDayDailyDoesNotCountAsAHandIn()
+    {
+        const uint row = 69438;
+        var old = new HashSet<uint> { row };
+        var batch = new TribeBatch(old, old);
+        Assert.False(batch.ObserveQuestLog(1604, (int)row));
+        Assert.False(batch.ObserveQuestLog(1602, (int)row));
+        Assert.Equal(StepKind.Failed, batch.Carryover(row)!.Result(false, true, T0));
+        Assert.True(batch.ObserveQuestLog(1601, (int)row));
+        Assert.Empty(batch.TakeHandIns(_ => true, _ => true, T0));
+        Assert.Equal(StepKind.Failed, batch.Carryover(row)!.Result(true, true, T0));
+    }
+
     // ------------------------------------------------------------------ one giver's dailies on two classes, one batch
 
     private static TribeQuest Daily(ushort number, uint giver)

@@ -46,7 +46,8 @@ internal enum StepperState
 /// Stop where only the report is left (<see cref="StepperState.AtReport"/>): the run does every accepted daily's
 /// objectives first and turns them in together afterwards (Begin again without it for the report).
 /// </param>
-internal sealed record StepOptions(bool PauseForCutscenes, bool LeaveOutSay, uint CombatJob = 0, bool TomestonesLost = false, bool StopAtReport = false);
+/// <param name="Carryover">The batch's hand-in evidence when this daily was accepted before the reset.</param>
+internal sealed record StepOptions(bool PauseForCutscenes, bool LeaveOutSay, uint CombatJob = 0, bool TomestonesLost = false, bool StopAtReport = false, CarryoverHandIn? Carryover = null);
 
 /// <summary>What the quest wants crafted.</summary>
 /// <param name="Product">The item to craft (its recipe for <paramref name="ClassJob"/>, the class the quest was accepted as).</param>
@@ -292,7 +293,7 @@ internal sealed unsafe class QuestStepper
     public void Begin(uint questRowId, StepOptions stepOptions)
     {
         if (questRowId is > 0 and < 65536) questRowId += 65536;
-        Reset();
+        Reset(stepOptions.Carryover);
         options = stepOptions;
         Travel.AdvancedUnstuck = core.Config.Security.AdvancedUnstuck;
         Travel.StuckAfter = TimeSpan.FromSeconds(Math.Clamp(core.Config.Security.StuckSeconds, 3, 30));
@@ -404,7 +405,7 @@ internal sealed unsafe class QuestStepper
         nextSnap = default;
     }
 
-    private void Reset()
+    private void Reset(CarryoverHandIn? carryover = null)
     {
         State = StepperState.Idle;
         Status = "";
@@ -413,7 +414,7 @@ internal sealed unsafe class QuestStepper
         Gather = null;
         Paused = false;
         script = null;
-        memory = new StepMemory { Public = PublicAttemptStore.Shared };
+        memory = new StepMemory { Public = PublicAttemptStore.Shared, Carryover = carryover };
         phase = Phase.Decide;
         plan = null;
         lastPlan = "";
@@ -1737,8 +1738,8 @@ internal sealed unsafe class QuestStepper
             }
             if (QuestSteps.PressComplete())
             {
-                Note($"completed in the reward window{(rewardTaken != null ? $", reward {rewardTaken}" : "")}");
-                Log($"Reported {script.Name}{(rewardTaken != null ? $" and took {Took(rewardTaken)}" : "")}.", false);
+                Note($"pressed Complete in the reward window{(rewardTaken != null ? $", reward {rewardTaken}" : "")}");
+                Log($"Handing in {script.Name}{(rewardTaken != null ? $" with {Took(rewardTaken)} selected" : "")}.", false);
                 Wait(1.5);
                 return true;
             }

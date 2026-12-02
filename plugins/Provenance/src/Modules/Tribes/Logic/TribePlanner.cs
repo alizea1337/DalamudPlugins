@@ -14,14 +14,15 @@ namespace Provenance.Modules.Tribes.Logic;
 /// <param name="Leftover">Accepted before the last reset (it blocks new dailies until it's handed in).</param>
 /// <param name="Recipe">The recipe it crafts with on that class (null when it doesn't craft on it).</param>
 /// <param name="Crafts">
-/// The crafts its crystals are counted for: what's left when the game says (the quest's materials in the bags), else
-/// <see cref="QuestCraft.MostCrafts"/> (the count isn't known before accepting).
+/// The crafts its crystals are counted for. An offer uses <see cref="QuestCraft.MostCrafts"/>.
+/// Null while an older daily's objectives cannot be checked.
 /// </param>
-public sealed record PlannedQuest(TribeQuest Quest, uint ClassJob, bool Accepted, bool Leftover, QuestRecipe? Recipe, int Crafts)
+public sealed record PlannedQuest(TribeQuest Quest, uint ClassJob, bool Accepted, bool Leftover, QuestRecipe? Recipe, int? Crafts)
 {
     /// <summary>The crystals it may use: per craft, times <see cref="Crafts"/>. Empty when it doesn't craft.</summary>
     public IReadOnlyList<(uint ItemId, int Amount)> Crystals
-        => Recipe == null ? Array.Empty<(uint, int)>() : Recipe.Crystals.Select(c => (c.ItemId, c.Amount * Math.Max(0, Crafts))).ToList();
+        => Recipe != null && Crafts is int count && count > 0
+            ? Recipe.Crystals.Select(c => (c.ItemId, c.Amount * count)).ToList() : Array.Empty<(uint, int)>();
 }
 
 /// <summary>
@@ -57,11 +58,25 @@ public sealed record TribePlan(TribeGoal Goal, IReadOnlyList<TribeVisit> Visits,
 
     public IEnumerable<PlannedQuest> Quests => Visits.SelectMany(v => v.Quests);
 
+    /// <summary>A daily from before the reset needs the player before the game will offer new ones.</summary>
+    public bool NeedsPlayerHandIn { get; init; }
+
     /// <summary>Dailies the run does (to accept and in the journal).</summary>
     public int Count => Visits.Sum(v => v.Quests.Count);
 
     /// <summary>Dailies to accept (each takes an allowance).</summary>
     public int ToAccept => Quests.Count(q => !q.Accepted);
+
+    /// <summary>The first visits finish dailies from before the reset.</summary>
+    public bool HasCarryoverVisits => Visits.Count > 0 && Visits[0].Leftover;
+
+    /// <summary>Keep known older dailies in the plan while a zone change makes the journal unreadable.</summary>
+    public bool WaitForJournal(bool loading, bool journalReady)
+        => (HasCarryoverVisits || NeedsPlayerHandIn) && (loading || !journalReady);
+
+    /// <summary>Prepare for the older dailies first. Today's offers are planned again once those are handed in.</summary>
+    public TribePlan ForPreparation()
+        => HasCarryoverVisits ? this with { Visits = Visits.TakeWhile(v => v.Leftover).ToArray() } : this;
 
     /// <summary>Crystals the whole plan may use, by item.</summary>
     public Dictionary<uint, int> Crystals()
@@ -102,10 +117,12 @@ public sealed class TribePlanInput
     /// <summary>An item's name in the plural ("Ixali Oaknots"); the name itself when not given.</summary>
     public Func<uint, string>? ItemNamePlural { get; init; }
     public Func<uint, string> ClassName { get; init; } = id => $"class {id}";
-    /// <summary>Crafts still to do for a quest in the journal, when the game says (its materials in the bags); null when not known.</summary>
-    public Func<TribeQuest, int?> CraftsLeft { get; init; } = _ => null;
+    /// <summary>Crafts to budget for a journal quest. Null when the run must check an older daily's objectives again.</summary>
+    public Func<AcceptedTribeQuest, int?> CraftsLeft { get; init; } = _ => QuestCraft.MostCrafts;
     /// <summary>Quests the run gave up on today (Quest sheet row), with why.</summary>
     public IReadOnlyDictionary<uint, string> Excluded { get; init; } = new Dictionary<uint, string>();
+    /// <summary>Older instances that need the player. A new offer can have the same quest row.</summary>
+    public IReadOnlyDictionary<uint, string> ExcludedCarryovers { get; init; } = new Dictionary<uint, string>();
     /// <summary>Givers the run couldn't get to or talk to today (ENpc id), with why.</summary>
     public IReadOnlyDictionary<uint, string> ExcludedGivers { get; init; } = new Dictionary<uint, string>();
 }
@@ -156,7 +173,7 @@ public static class TribePlanner
                 continue;
             }
             var recipe = RecipeFor(a.Quest, a.AcceptClassJob);
-            var crafts = recipe == null ? 0 : input.CraftsLeft(a.Quest) ?? QuestCraft.MostCrafts;
+            var crafts = recipe == null ? 0 : input.CraftsLeft(a);
             var planned = new PlannedQuest(a.Quest, a.AcceptClassJob, true, a.Leftover, recipe, crafts);
             var giver = GiverOf(day.Tribe, a.Quest);
             if (a.Leftover) leftovers.Add((day.Tribe, giver, planned));
@@ -171,8 +188,7 @@ public static class TribePlanner
         if (blockers.Count > 0)
         {
             var names = string.Join(", ", blockers.Select(b => $"\"{b.Quest.Name}\""));
-            blocked = $"{names} from before the reset {(blockers.Count == 1 ? "is" : "are")} still in your journal: the game gives no new dailies until "
-                      + $"{(blockers.Count == 1 ? "it's" : "they're")} handed in or abandoned.";
+            blocked = $"Hand in {names} from before the daily reset to unlock today's allied society quests.";
         }
         else if (input.Allowances <= 0) blocked = "No allowances left today: they come back at the daily reset.";
 
@@ -264,7 +280,7 @@ public static class TribePlanner
                 visits.Add(new TribeVisit(day.Tribe, GiverOf(day.Tribe, q), journal[0].ClassJob, journal));
         }
 
-        return new TribePlan(goal, visits, left, notices, input.Allowances, blocked);
+        return new TribePlan(goal, visits, left, notices, input.Allowances, blocked) { NeedsPlayerHandIn = blockers.Count > 0 };
 
         // A giver's open offers that the run can take, by class (one class per visit), within its room and the
         // allowances. Under Rank up, the dailies its bar doesn't need wait for the spare pass.
@@ -367,6 +383,7 @@ public static class TribePlanner
         var judgement = QuestPolicy.Judge(q, new PolicyOptions(input.LeaveOutSay, a.AcceptClassJob));
         if (!judgement.RunCanDo) return judgement.Reason;
         if (input.LeftOut.Contains(tribe.Id)) return $"You left {tribe.Name} out of the run";
+        if (a.Leftover && input.ExcludedCarryovers.TryGetValue(q.RowId, out var carryover)) return carryover;
         if (input.Excluded.TryGetValue(q.RowId, out var excluded)) return excluded;
         if (input.ExcludedGivers.TryGetValue(q.Giver, out var giver)) return giver;
         var info = input.Classes.FirstOrDefault(c => c.ClassJob == a.AcceptClassJob);
@@ -396,6 +413,15 @@ public static class TribePlanner
 
     /// <summary>The recipe a quest crafts with on a class (a gatherer on a Namazu daily gathers instead: none).</summary>
     public static QuestRecipe? RecipeFor(TribeQuest q, uint classJob) => q.Craft?.For(classJob);
+
+    /// <summary>A daily that crafts at its report: wait for current objectives, then use the game's count.</summary>
+    public static int? CraftsAtReport(QuestScript q, StepSnapshot? snapshot)
+    {
+        if (snapshot is not { Accepted: true, Sequence: 255, ScriptRead: true, Remembered: false, InCombat: false, Busy: false }
+            || snapshot.Quest != q.Quest || snapshot.Todos.Count == 0) return null;
+        if (StepRules.Supplied(q, snapshot)) return 0;
+        return StepRules.Craft(q, snapshot)?.Count ?? QuestCraft.MostCrafts;
+    }
 
     /// <summary>The giver of a quest, as the society lists it (its first giver when the data names another).</summary>
     public static TribeGiver GiverOf(Tribe tribe, TribeQuest q)

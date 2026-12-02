@@ -46,13 +46,83 @@ public class StepRulesTests
 
     // ------------------------------------------------------------------ end states
 
-    [Fact]
-    public void CompletedQuestIsDone()
-        => Assert.Equal(StepKind.Done, Decide(Quest(), Snap(255, accepted: false, completed: true)).Kind);
+    private static (TribeBatch Batch, StepMemory Memory) CarryoverReport(uint row)
+    {
+        var old = new HashSet<uint> { row };
+        var batch = new TribeBatch(old, old);
+        return (batch, new StepMemory { Carryover = batch.Carryover(row) });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CompletedQuestIsDone(bool carryover)
+    {
+        var q = Quest();
+        var memory = carryover ? CarryoverReport(q.Quest).Memory : new StepMemory();
+        Assert.Equal(StepKind.Done, Decide(q, Snap(255, accepted: false, completed: true), memory).Kind);
+    }
 
     [Fact]
     public void AbandonedQuestFails()
         => Assert.Equal(StepKind.Failed, Decide(Quest(), Snap(1, accepted: false)).Kind);
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ACarryoverHandedInWithoutTodaysCompletionFlagFinishesWhenItLeavesTheJournal(bool stopAtReport)
+    {
+        var q = Quest();
+        var (batch, memory) = CarryoverReport(q.Quest);
+        batch.ObserveQuestLog(1602, (int)q.Quest);
+
+        Assert.NotEqual(StepKind.Done, Decide(q, Snap(255), memory).Kind);
+        Assert.Equal(StepKind.Done, StepRules.Decide(q, Snap(0, accepted: false), memory, T0, stopAtReport: stopAtReport).Kind);
+    }
+
+    [Fact]
+    public void TheCarryoverHandInCanBeConfirmedAfterTheJournalUpdates()
+    {
+        var q = Quest();
+        var (batch, memory) = CarryoverReport(q.Quest);
+        var gone = Snap(0, accepted: false);
+        Assert.Equal(StepKind.Wait, Decide(q, gone, memory, T0).Kind);
+
+        batch.ObserveQuestLog(1602, (int)q.Quest);
+        Assert.Equal(StepKind.Done, Decide(q, gone, memory, T0.AddSeconds(1)).Kind);
+    }
+
+    [Theory]
+    [InlineData(1603, 69438)] // Objective fulfilled.
+    [InlineData(1602, 69439)] // Another quest's hand-in.
+    [InlineData(1602, 3902)]  // The message takes a sheet row, not a journal number.
+    public void AnUnconfirmedCarryoverDisappearanceOnlyWaitsBrieflyForItsOwnHandIn(uint message, int row)
+    {
+        var q = Quest();
+        var (batch, memory) = CarryoverReport(q.Quest);
+        var gone = Snap(0, accepted: false);
+        batch.ObserveQuestLog(message, row);
+
+        Assert.Equal(StepKind.Wait, Decide(q, gone, memory, T0).Kind);
+        Assert.Equal(StepKind.Failed, Decide(q, gone, memory, T0.AddSeconds(10)).Kind);
+    }
+
+    [Fact]
+    public void HandingInAndManuallyTakingTheSameDailyBeforeResumeEndsOnlyTheOldReport()
+    {
+        var q = Quest();
+        var (batch, memory) = CarryoverReport(q.Quest);
+        var row = (int)q.Quest;
+        batch.ObserveQuestLog(1601, row);
+        Assert.NotEqual(StepKind.Done, Decide(q, Snap(1), memory).Kind);
+        batch.ObserveQuestLog(1602, row);
+        batch.ObserveQuestLog(1601, row + 1);
+        Assert.NotEqual(StepKind.Done, Decide(q, Snap(255), memory).Kind);
+
+        batch.ObserveQuestLog(1601, row);
+        Assert.Equal(StepKind.Done, Decide(q, Snap(1), memory).Kind);
+        Assert.NotEqual(StepKind.Done, Decide(q, Snap(1), new StepMemory()).Kind);
+    }
 
     [Fact]
     public void BusyWaits()
