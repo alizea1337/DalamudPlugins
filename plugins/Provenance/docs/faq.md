@@ -72,6 +72,9 @@ With Provenance's own navigation, your mount climbs straight up when the next po
 If the route turns sharply to one side, the mount faces that way before moving forwards. You can steer
 manually to take over during the turn.
 
+Once airborne, the mount can turn earlier by flying diagonally across an open bend. At a tight turn or a
+steep switchback, it follows the original waypoints and may still pause to face the next one.
+
 ### Why did navigation stop at a ledge or gate?
 
 Before crossing a ledge, a trip checks the take-off point and landing. If the character misses the jump, it

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.32.3
+
+**Smoother turns on the ground and in flight**
+
+When you use Provenance's own navigation, your character now turns gradually around open corners while walking or riding. In flight, your mount can start turning earlier and spend less time hovering at a bend.
+
+### Detailed changelog
+
+- **Walking and riding.** Provenance checks the floor before rounding a corner. Beside a wall, it can turn through the original waypoint on the open side. It keeps the original corner if a closed quest gate, a known trouble spot or the edge of the walkable ground rules out the turn.
+- **Flying and diving.** A mount can take a clear diagonal across an open bend. Tight turns, steep switchbacks and crossings of the water surface keep their original waypoints.
+- **Precise approaches.** The route keeps the marked positions for jumps, drops, take-off and landing, and the spot where the character needs to stand for an interaction.
+
 ## 0.32.2
 
 **Crafting between gathering windows and travelling home**
