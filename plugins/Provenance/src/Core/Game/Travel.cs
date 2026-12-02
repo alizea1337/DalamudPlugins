@@ -5,6 +5,7 @@ using System.Linq;
 using System.Numerics;
 using Dalamud.Game.ClientState.Conditions;
 using FFXIVClientStructs.FFXIV.Client.Game;
+using Provenance.Core.Logic.Nav.Links;
 
 namespace Provenance.Core.Game;
 
@@ -103,6 +104,7 @@ internal sealed unsafe partial class Travel
     private static readonly TimeSpan PathfindPatience = TimeSpan.FromSeconds(40);
     /// <summary>Areas without an aetheryte: teleport to the city's crystal, then take the aethernet.</summary>
     private Travel? crystalTrip;
+    private ulong? walkRequest;
     /// <summary>Aethernet hop under way: the crystal to use and the shard to go to.</summary>
     private uint hopFrom;
     private uint hopTo;
@@ -165,6 +167,14 @@ internal sealed unsafe partial class Travel
     public string Status { get; private set; } = "";
     public string? Failure { get; private set; }
     public bool Done => Current is State.Arrived or State.Failed;
+
+    /// <summary>Navigation is handling a transport event on this walk or on its approach to a crystal.</summary>
+    public LinkEventState TransportEvent => Current switch
+    {
+        State.Walking => Vnav.LinkEventFor(walkRequest),
+        State.ToCrystal or State.ToFirmament => crystalTrip?.TransportEvent ?? LinkEventState.None,
+        _ => LinkEventState.None,
+    };
 
     /// <summary>
     /// Walk only: no mount, no flying, no teleport to get unstuck (carrying something for a quest, which a mount or a
@@ -242,6 +252,7 @@ internal sealed unsafe partial class Travel
         hopped = !useAethernet;
         aethernetOnly = false;
         crystalTrip = null;
+        walkRequest = null;
         viaFoundation = false;
         firmamentHop = false;
         landingSince = default;
@@ -526,9 +537,28 @@ internal sealed unsafe partial class Travel
     /// </summary>
     public static bool OwnTripLanding => Vnav.IsOwn && Vnav.Busy && (Vnav.Landing || Services.Condition[ConditionFlag.InFlight]);
 
+    /// <summary>Keep the navigator's request ID so a transport event on this walk can run until its own deadline.</summary>
+    private bool MoveTo(Vector3 destination, bool fly, bool mayMount = true, float? within = null)
+    {
+        var accepted = within is { } range ? Vnav.MoveCloseTo(destination, fly, range, mayMount) : Vnav.MoveTo(destination, fly, mayMount);
+        walkRequest = accepted ? Vnav.ActiveRequest : null;
+        return accepted;
+    }
+
     private void Walk(Vector3? position)
     {
         if (position is not { } me) return;
+        var transport = TransportEvent;
+        if (transport == LinkEventState.LeftForPlayer)
+        {
+            Fail("the transport left a window open for you to answer.");
+            return;
+        }
+        if (transport == LinkEventState.Taking)
+        {
+            trail.Clear();
+            return;
+        }
         var seen = exact?.Invoke();
         var target = seen ?? Approximate(me);
         Status = "Walking to " + what;
@@ -566,7 +596,7 @@ internal sealed unsafe partial class Travel
                 case Logic.Run.ReachStep.CloseIn:
                     // The walk ended within the trip's reach but out of the game's: as near as the ground reaches, once.
                     closedIn = true;
-                    Vnav.MoveCloseTo(target, false, CloseInWithin, mayMount: false);
+                    MoveTo(target, false, mayMount: false, within: CloseInWithin);
                     walkingTo = target;
                     lastIssue = DateTime.UtcNow;
                     lastIssuedTo = target;
@@ -590,7 +620,7 @@ internal sealed unsafe partial class Travel
                     return;
                 }
                 var goal = RaisedGoal(me, target, maxRise);
-                Vnav.MoveTo(goal, Services.Condition[ConditionFlag.InFlight] || Services.Condition[ConditionFlag.Diving], MayMount);
+                MoveTo(goal, Services.Condition[ConditionFlag.InFlight] || Services.Condition[ConditionFlag.Diving], MayMount);
                 walkingTo = goal;
                 return;
             }
@@ -632,7 +662,7 @@ internal sealed unsafe partial class Travel
             if (!Vnav.Busy && DateTime.UtcNow - landingSince > TimeSpan.FromSeconds(2))
             {
                 var goal = RaisedGoal(me, target, maxRise);
-                Vnav.MoveTo(goal, Services.Condition[ConditionFlag.InFlight] || Services.Condition[ConditionFlag.Diving], MayMount);
+                MoveTo(goal, Services.Condition[ConditionFlag.InFlight] || Services.Condition[ConditionFlag.Diving], MayMount);
                 walkingTo = goal;
             }
             if (DateTime.UtcNow - landingSince > TimeSpan.FromSeconds(30)) { Vnav.Stop(); Fail($"Couldn't get down (or up) to {what}."); }
@@ -747,7 +777,7 @@ internal sealed unsafe partial class Travel
             if (!retarget && lastIssuedTo is { } before && Vector3.Distance(before, dest) <= 1f && DateTime.UtcNow - lastIssue < ReissueEvery) return;
             if (retarget) Vnav.Stop();
             flying = !OnFoot && !StayOnFoot && (Services.Condition[ConditionFlag.InFlight] || !NoFly && CanFlyHere());
-            if (Vnav.MoveCloseTo(dest, flying, outSpot != null ? 1f : landing != null ? LandingSpotWithin : Math.Max(1, range - 1), MayMount))
+            if (MoveTo(dest, flying, MayMount, outSpot != null ? 1f : landing != null ? LandingSpotWithin : Math.Max(1, range - 1)))
             {
                 walkingTo = dest;
                 lastIssue = DateTime.UtcNow;
@@ -928,7 +958,7 @@ internal sealed unsafe partial class Travel
                 var away = Vector3.Normalize(new Vector3(me.X - target.X, 0, me.Z - target.Z));
                 if (float.IsNaN(away.X)) away = Vector3.UnitX;
                 var back = Vnav.NearestPoint(me + away * 6f, 4, 10) ?? me + away * 6f;
-                Vnav.MoveTo(back, flying, mayMount: false);
+                MoveTo(back, flying, mayMount: false);
                 unstuckUntil = DateTime.UtcNow.AddSeconds(3);
                 stuckCount = 2;
                 return true;
@@ -939,7 +969,7 @@ internal sealed unsafe partial class Travel
                 Note($"{what}: unstuck, side-stepping");
                 var angle = Rng.NextDouble() * Math.PI * 2;
                 var side = me + new Vector3((float)Math.Cos(angle), 0, (float)Math.Sin(angle)) * 12f;
-                if (Vnav.NearestPoint(side, 6, 10) is { } spot) Vnav.MoveTo(spot, flying, mayMount: false);
+                if (Vnav.NearestPoint(side, 6, 10) is { } spot) MoveTo(spot, flying, mayMount: false);
                 unstuckUntil = DateTime.UtcNow.AddSeconds(4);
                 return true;
             }

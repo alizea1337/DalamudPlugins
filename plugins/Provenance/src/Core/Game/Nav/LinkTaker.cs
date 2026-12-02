@@ -6,6 +6,7 @@ using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.ClientState.Objects.Types;
 using FFXIVClientStructs.FFXIV.Client.Game.Control;
+using FFXIVClientStructs.FFXIV.Client.Game.Event;
 using PlaceName = Lumina.Excel.Sheets.PlaceName;
 using Warp = Lumina.Excel.Sheets.Warp;
 using Provenance.Core.Logic.Nav.Links;
@@ -40,28 +41,36 @@ internal sealed unsafe class LinkTaker
 
     public NavLink Link => link;
 
+    /// <summary>The link whose holder this taker has actually interacted with. Its event may precede its question.</summary>
+    public NavLink? InteractedLink => take.InteractedLink;
+
     /// <summary>One frame: the step done, or how it ended.</summary>
     public LinkStep Tick(double now)
     {
         var me = Services.Objects.LocalPlayer;
         var c = Services.Condition;
-        var holder = LinkHolders.Find(link);
         var window = Window(out var menu);
+        var holder = window == LinkWindow.None ? LinkHolders.Find(link) : null;
+        var events = EventFramework.Instance();
         var sense = new LinkSense(now, me?.Position ?? Vector3.Zero,
             Loading: c[ConditionFlag.BetweenAreas] || c[ConditionFlag.BetweenAreas51],
-            SceneBusy: Scene.Busy,
+            SceneBusy: events == null || Scene.Busy,
             HolderHere: holder != null,
             Window: window,
             OurQuestion: window == LinkWindow.YesNo && question.Count > 0 && QuestionShape.AnyFits(Questions.Prompt(), question),
             MenuHasOurs: window == LinkWindow.Menu && OursIn(menu) >= 0,
             Occupied: c[ConditionFlag.OccupiedInEvent] || c[ConditionFlag.OccupiedInQuestEvent] || c[ConditionFlag.OccupiedInCutSceneEvent]
                       || c[ConditionFlag.WatchingCutscene] || c[ConditionFlag.WatchingCutscene78] || c[ConditionFlag.Occupied33],
-            Fighting: c[ConditionFlag.InCombat]);
+            Fighting: c[ConditionFlag.InCombat],
+            SceneActor: events == null ? 0 : events->SceneGameObjectId.Id,
+            TargetActor: Services.Targets.Target?.GameObjectId ?? 0,
+            ListHasDestination: window == LinkWindow.Aethernet && Teleporter.AethernetLists(
+                link.Kind == LinkTableKind.Shard ? link.Stop : link.Place, byPlace: link.Kind != LinkTableKind.Shard));
         var step = take.Tick(sense);
         switch (step.Act)
         {
             case LinkAct.Interact when holder != null:
-                Talk(holder);
+                take.InteractionResult(holder.GameObjectId, Talk(holder));
                 break;
             case LinkAct.Yes:
                 if (Questions.Answer(question) == QuestionAnswer.Unclickable) take.Refused(Questions.UnclickableReason, bad: false);
@@ -75,7 +84,7 @@ internal sealed unsafe class LinkTaker
                 Interact.Close("SelectIconString");
                 break;
             case LinkAct.Pick:
-                Pick();
+                Pick(sense.ListHasDestination);
                 break;
             case LinkAct.SkipTalk:
                 Interact.SkipTalk();
@@ -85,14 +94,16 @@ internal sealed unsafe class LinkTaker
     }
 
     /// <summary>Talks to the holder (the take paces the clicks: twice at most, seconds apart).</summary>
-    private void Talk(IGameObject holder)
+    private bool Talk(IGameObject holder)
     {
         var ts = TargetSystem.Instance();
-        if (ts == null) return;
-        MoveIntent.Expect(30, "taking " + link.What);
+        if (ts == null) return false;
+        var distance = Interact.Distance(holder);
         ts->Target = (GameObjectStruct*)holder.Address;
-        ts->InteractWithObject((GameObjectStruct*)holder.Address, true);
-        DebugLog.Write("nav", $"talking to {link.What}'s holder {Interact.Distance(holder):0.0} yalms away ({link})");
+        var accepted = ts->InteractWithObject((GameObjectStruct*)holder.Address, true) != 0;
+        if (accepted) MoveIntent.Expect(30, "taking " + link.What);
+        DebugLog.Write("nav", $"talking to {link.What}'s holder {distance:0.0} yalms away ({link}): {(accepted ? "accepted" : "refused")}");
+        return accepted;
     }
 
     private static LinkWindow Window(out List<(string Text, Action Select)>? menu)
@@ -124,12 +135,13 @@ internal sealed unsafe class LinkTaker
     }
 
     /// <summary>Picks the stop in the aethernet's list: a town's by its aetheryte row, a district's by its place name.</summary>
-    private void Pick()
+    private void Pick(bool listed)
     {
         var pick = link.Kind == LinkTableKind.Shard ? Teleporter.TakeAethernet(link.Stop) : Teleporter.TakeAethernetPlace(link.Place);
         switch (pick)
         {
             case Teleporter.AethernetPick.NotReady:
+            case Teleporter.AethernetPick.Missing when listed: // The previously observed list changed before the click.
                 take.NotYet();
                 break;
             case Teleporter.AethernetPick.Locked:

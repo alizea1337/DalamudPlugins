@@ -12,6 +12,7 @@ namespace Provenance.Tests;
 public class NavLinkTakeTests
 {
     private const double Frame = 1 / 30.0;
+    private const ulong HolderInstance = 42;
 
     private static readonly NavLink Lift = new(131092, 128, LinkTableKind.Lift, new LinkHolder(LinkTrigger.Npc, 1003597), new Vector3(8, 40, 17), new Vector3(-10, 91, -16),
         131092, 0, 0, 0, Array.Empty<uint>(), false, 0, false, 0, "");
@@ -23,13 +24,15 @@ public class NavLinkTakeTests
         public Vector3 At = new(8, 40, 15);
         public bool Loading, Busy, Holder = true, Occupied, Fighting;
         public LinkWindow Window;
-        public bool Ours = true, MenuHasOurs = true;
+        public bool Ours = true, MenuHasOurs = true, AcceptsInteraction = true, ListHasDestination;
+        public ulong SceneActor = HolderInstance, TargetActor = HolderInstance;
 
-        public LinkSense See() => new(T, At, Loading, Busy, Holder, Window, Ours, MenuHasOurs, Occupied, Fighting);
+        public LinkSense See() => new(T, At, Loading, Busy, Holder, Window, Ours, MenuHasOurs, Occupied, Fighting, SceneActor, TargetActor, ListHasDestination);
 
         public LinkStep Step(LinkTake take)
         {
             var s = take.Tick(See());
+            if (s.Act == LinkAct.Interact) take.InteractionResult(HolderInstance, AcceptsInteraction);
             T += Frame;
             return s;
         }
@@ -75,7 +78,10 @@ public class NavLinkTakeTests
     {
         var g = new Game();
         var take = new LinkTake(Lift, g.T, g.At);
-        g.Step(take);
+        g.Busy = true;
+        Assert.Equal(LinkAct.Wait, g.Step(take).Act);
+        g.Busy = false;
+        Assert.Equal(LinkAct.Interact, g.Step(take).Act);
         g.Window = LinkWindow.YesNo;
         g.Busy = true;
         for (var i = 0; i < 20; i++) Assert.Equal(LinkAct.Wait, g.Step(take).Act);
@@ -115,6 +121,116 @@ public class NavLinkTakeTests
         Assert.False(s.Bad);
         Assert.True(s.Retryable);
         Assert.InRange(g.T, LinkTake.ForeignWait, LinkTake.ForeignWait + 1);
+    }
+
+    [Theory]
+    [InlineData(LinkWindow.Menu, true)]
+    [InlineData(LinkWindow.Menu, false)]
+    [InlineData(LinkWindow.Talk, false)]
+    [InlineData(LinkWindow.Aethernet, false)]
+    [InlineData(LinkWindow.YesNo, false)]
+    public void AWindowBeforeOrAfterARefusedInteractionIsLeftForThePlayer(LinkWindow window, bool hasEntry)
+    {
+        var g = new Game { Window = window, MenuHasOurs = hasEntry, AcceptsInteraction = false };
+        var take = new LinkTake(Lift, g.T, g.At);
+        Assert.Equal(LinkAct.Wait, g.Step(take).Act);
+        g.Window = LinkWindow.None;
+        Assert.Equal(LinkAct.Interact, g.Step(take).Act);
+        g.Window = window;
+        Assert.Equal(LinkAct.Wait, g.Step(take).Act);
+        g.T += LinkTake.ForeignWait + Frame;
+        var timeout = g.Step(take);
+        Assert.Equal(LinkAct.Wait, timeout.Act);
+        Assert.True(timeout.Retryable);
+        Assert.False(timeout.Bad);
+    }
+
+    [Theory]
+    [InlineData(LinkTableKind.Teleporter, 0u, 0u)]
+    [InlineData(LinkTableKind.Ferry, 2u, 102u)]
+    [InlineData(LinkTableKind.Shard, 0u, 102u)]
+    [InlineData(LinkTableKind.HousingShard, 2u, 0u)]
+    [InlineData(LinkTableKind.Cosmoliner, 2u, 0u)]
+    public void TheAethernetListNeedsAValidNetworkDestinationEvenAfterInteraction(LinkTableKind kind, uint stop, uint place)
+    {
+        var link = Lift with { Kind = kind, Stop = stop, Place = place };
+        var g = new Game();
+        var take = new LinkTake(link, g.T, g.At);
+        Assert.Equal(LinkAct.Interact, g.Step(take).Act);
+        g.Window = LinkWindow.Aethernet;
+        Assert.Equal(LinkAct.Wait, g.Step(take).Act);
+        g.T += LinkTake.ForeignWait + Frame;
+        Assert.True(g.Step(take).Retryable);
+    }
+
+    [Fact]
+    public void AnAcceptedRideCanHideItsHolderWhileTheQuestionAndBoardingContinue()
+    {
+        var g = new Game();
+        var take = new LinkTake(Lift, g.T, g.At);
+        Assert.Equal(LinkAct.Interact, g.Step(take).Act);
+        g.Holder = false;
+        g.SceneActor = g.TargetActor = 0;
+        g.T += LinkTake.HolderWait + Frame;
+        g.Window = LinkWindow.YesNo;
+        Assert.Equal(LinkAct.Yes, g.Step(take).Act);
+        g.Window = LinkWindow.None;
+        g.T += LinkTake.ArriveWait / 2;
+        Assert.Equal(LinkStep.Wait, g.Step(take));
+        g.At = Lift.To;
+        Assert.True(g.Step(take).Done);
+    }
+
+    [Theory]
+    [InlineData(LinkWindow.Talk, 99ul, HolderInstance)]
+    [InlineData(LinkWindow.Menu, 99ul, HolderInstance)]
+    [InlineData(LinkWindow.YesNo, 99ul, HolderInstance)]
+    [InlineData(LinkWindow.Talk, 0ul, 99ul)]
+    [InlineData(LinkWindow.Menu, 0ul, 99ul)]
+    [InlineData(LinkWindow.Talk, 0xE0000000ul, 0ul)]
+    [InlineData(LinkWindow.Menu, 0ul, 0xE0000000ul)]
+    public void TheLinkLeavesAnotherOrUnidentifiedActorsDialogueOpenAfterContact(LinkWindow window, ulong sceneActor, ulong targetActor)
+    {
+        var g = new Game();
+        var take = new LinkTake(Lift, g.T, g.At);
+        Assert.Equal(LinkAct.Interact, g.Step(take).Act);
+        g.Window = window;
+        g.SceneActor = sceneActor;
+        g.TargetActor = targetActor;
+        g.Holder = false;
+        g.MenuHasOurs = false;
+        Assert.Equal(LinkAct.Wait, g.Step(take).Act);
+        g.T += LinkTake.ForeignWait + Frame;
+        Assert.True(g.Step(take).Retryable);
+    }
+
+    [Theory]
+    [InlineData(HolderInstance, 99ul)]
+    [InlineData(0xE0000000ul, HolderInstance)]
+    public void TheSceneHolderOrTheStillSelectedHolderMayContinueItsTalk(ulong sceneActor, ulong targetActor)
+    {
+        var g = new Game();
+        var take = new LinkTake(Lift, g.T, g.At);
+        Assert.Equal(LinkAct.Interact, g.Step(take).Act);
+        g.Holder = false;
+        g.SceneActor = sceneActor;
+        g.TargetActor = targetActor;
+        g.Window = LinkWindow.Talk;
+        Assert.Equal(LinkAct.SkipTalk, g.Step(take).Act);
+    }
+
+    [Fact]
+    public void AnAethernetListWithoutActorsNeedsTheActualDestinationBeforeItMayBeUsed()
+    {
+        var link = Lift with { Kind = LinkTableKind.HousingShard, Warp = 0, Stop = 2, Place = 102 };
+        var g = new Game();
+        var take = new LinkTake(link, g.T, g.At);
+        Assert.Equal(LinkAct.Interact, g.Step(take).Act);
+        g.Window = LinkWindow.Aethernet;
+        g.SceneActor = g.TargetActor = 0;
+        Assert.Equal(LinkAct.Wait, g.Step(take).Act);
+        g.ListHasDestination = true;
+        Assert.Equal(LinkAct.Pick, g.Step(take).Act);
     }
 
     [Fact]
@@ -184,6 +300,20 @@ public class NavLinkTakeTests
         var s = g.Until(take, LinkAct.Interact, LinkTake.SceneWait + 2);
         Assert.NotNull(s.Failure);
         Assert.False(s.Bad);
+    }
+
+    [Fact]
+    public void AForeignDialogueAtArrivalStaysWithThePlayerAfterTheSceneTimesOut()
+    {
+        var g = new Game();
+        var take = new LinkTake(Lift, g.T, g.At);
+        Assert.Equal(LinkAct.Interact, g.Step(take).Act);
+        g.At = Lift.To;
+        g.Window = LinkWindow.Talk;
+        g.SceneActor = 99;
+        Assert.Equal(LinkStep.Wait, g.Step(take));
+        g.T += LinkTake.SceneWait + Frame;
+        Assert.True(g.Step(take).LeftForPlayer);
     }
 
     [Fact]

@@ -415,10 +415,10 @@ internal static class QuestWatch
             if (c != carrying) { carrying = c; Write(c); }
         }
 
-        var m2 = QuestSteps.Menu() is { } open ? $"menu \"{open.Prompt}\": [{string.Join(" / ", open.Entries.Select(StepRules.Normal))}]" : "";
+        var m2 = QuestSteps.Menu() is { } open ? QuestWindowLog.Menu(open.Prompt, open.Entries, watched.Values.Select(w => w.Script)) : "";
         if (m2 != menu) { menu = m2; if (m2.Length > 0) Write(m2); }
 
-        var q = QuestSteps.Question() is { } text ? $"question \"{text}\" (on the known list: {StepRules.KnownQuestion(text, QuestSteps.KnownQuestions)})" : "";
+        var q = QuestSteps.Question() is { } text ? QuestWindowLog.Question(text, QuestSteps.KnownQuestions) : "";
         if (q != question) { question = q; if (q.Length > 0) Write(q); }
 
         // Once it's ready, so its choices can be read: what it offers and what the run would take.

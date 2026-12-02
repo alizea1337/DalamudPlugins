@@ -1,11 +1,11 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Numerics;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.ClientState.Objects.Types;
 using Provenance.Core.Game;
+using Provenance.Core.Logic.Nav.Links;
 using Provenance.Core.Logic.Run;
 using Provenance.Modules.Tribes.Data;
 using Provenance.Modules.Tribes.Game;
@@ -81,8 +81,11 @@ internal sealed class QuestTravel
     public bool Hopping => Current is State.Travelling or State.ToPortal
                            && travel.Current is Travel.State.Teleporting or Travel.State.Aethernet or Travel.State.FirmamentMenu;
 
-    /// <summary>On the way through a portal (the character jumps; the Security check expects it).</summary>
-    public bool AtPortal => Current == State.AtPortal;
+    /// <summary>The navigator has interacted with a transporter on this leg and owns its dialogue and ride.</summary>
+    public LinkEventState TransportEvent => Current is State.Travelling or State.ToPortal ? travel.TransportEvent : LinkEventState.None;
+
+    /// <summary>On the way through either a planned society portal or a transporter on a walking leg.</summary>
+    public bool AtPortal => Current == State.AtPortal || TransportEvent != LinkEventState.None;
 
     /// <param name="exactPosition">The real target once it's in view; null until then.</param>
     /// <param name="knownHeight">
@@ -138,7 +141,7 @@ internal sealed class QuestTravel
         {
             case State.Travelling:
                 // A phased giver may first appear after the flight has started.
-                if (giverLanding.HasValue && DateTime.UtcNow >= nextGiverCheck)
+                if (giverLanding.HasValue && DateTime.UtcNow >= nextGiverCheck && TransportEvent == LinkEventState.None)
                 {
                     nextGiverCheck = DateTime.UtcNow.AddSeconds(0.5);
                     if (FollowMovedGiver()) return;
@@ -312,7 +315,7 @@ internal sealed class QuestTravel
                 nextTry = DateTime.UtcNow.AddSeconds(2);
                 return;
             }
-            Fail($"the portal asked \"{question}\", which isn't its own question; answer it yourself.");
+            Fail(Questions.NotOursReason + ".");
             return;
         }
         if (QuestSteps.Menu() is { } menu)
@@ -323,7 +326,7 @@ internal sealed class QuestTravel
             var at = menu.Entries.FindIndex(e => StepRules.Normal(e) is var n && n.Length > 0
                                                   && (name.Length > 0 && n.Equals(name, StringComparison.CurrentCultureIgnoreCase)
                                                       || question2.Length > 0 && n.TrimEnd('.', '?').Equals(question2, StringComparison.CurrentCultureIgnoreCase)));
-            if (at < 0) { Fail($"the portal's menu has no entry for it ({string.Join(" / ", menu.Entries.Select(StepRules.Normal))}); go through yourself."); return; }
+            if (at < 0) { Fail("the portal's menu has no entry for the destination. Go through yourself."); return; }
             Note($"{what}: menu \"{StepRules.Normal(menu.Entries[at])}\"");
             menu.Select(at);
             nextTry = DateTime.UtcNow.AddSeconds(1);

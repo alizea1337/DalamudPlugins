@@ -112,6 +112,7 @@ public sealed class TripDriver
     private readonly Random seeds;
     private Trip? trip;
     private ulong requestNumber;
+    private ulong? playerWindowRequest;
     private uint territory;
     private bool hooks;
     private double talkSince = double.NaN;
@@ -134,6 +135,15 @@ public sealed class TripDriver
     /// <summary>The request moving the character. Another call to Go takes ownership even when it reuses the same path.</summary>
     public ulong? ActiveRequest => Busy ? requestNumber : null;
 
+    /// <summary>The link's dialogue for this request, including a foreign window left open when its trip ended.</summary>
+    public LinkEventState LinkEventFor(ulong? request, NavLink? interactedLink)
+    {
+        if (!request.HasValue || request != requestNumber) return LinkEventState.None;
+        if (request == playerWindowRequest) return LinkEventState.LeftForPlayer;
+        return interactedLink != null && trip is { Phase: TripPhase.Link } && ReferenceEquals(trip.Legs[trip.Leg].Link, interactedLink)
+            ? LinkEventState.Taking : LinkEventState.None;
+    }
+
     public bool Pathfinding => trip is { Phase: TripPhase.Planning or TripPhase.Replanning };
 
     /// <summary>Why the last trip ended without arriving; kept until a new trip starts.</summary>
@@ -149,6 +159,7 @@ public sealed class TripDriver
     public (GoResult Result, TripRequest? Plan) Go(TripRequest r, uint zone, double now, NavFailure? refusal = null)
     {
         requestNumber++;
+        playerWindowRequest = null;
         if (refusal != null)
         {
             End(refusal, now);
@@ -187,11 +198,16 @@ public sealed class TripDriver
     public void LinkTaken(double now, Vector3? at = null) => trip?.LinkTaken(now, at);
 
     /// <summary>The link handed over couldn't be taken (<paramref name="bad"/>: its own failure, marked bad for the session by the caller): see <see cref="Trip.LinkFailed"/>.</summary>
-    public void LinkFailed(string why, double now, bool bad = true, bool retryable = false) => trip?.LinkFailed(why, now, bad, retryable);
+    public void LinkFailed(string why, double now, bool bad = true, bool retryable = false, bool leftForPlayer = false)
+    {
+        if (leftForPlayer && trip is { Phase: TripPhase.Link }) playerWindowRequest = ActiveRequest;
+        trip?.LinkFailed(why, now, bad, retryable);
+    }
 
     /// <summary>Stops the trip going on. The last failure is kept (a stop is no failure of its own).</summary>
     public void Stop(NavFailure? why = null, double now = 0)
     {
+        playerWindowRequest = null;
         if (trip is { Over: false }) End(why, now);
         if (why != null) Failure = why;
     }

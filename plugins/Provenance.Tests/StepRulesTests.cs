@@ -1351,6 +1351,17 @@ public class StepRulesTests
     }
 
     [Fact]
+    public void TheQuestBusyWatchRestartsAfterAnOwnedTransportHasFinished()
+    {
+        var watch = new BlockWatch();
+        Assert.False(watch.Feed(true, "2|00", T0));
+        Assert.False(watch.Feed(true, "2|00", T0 + BlockWatch.Limit + TimeSpan.FromSeconds(1), takingTransport: true));
+        var arrived = T0 + BlockWatch.Limit * 2;
+        Assert.False(watch.Feed(true, "2|00", arrived));
+        Assert.True(watch.Feed(true, "2|00", arrived + BlockWatch.Limit + TimeSpan.FromSeconds(1)));
+    }
+
+    [Fact]
     public void TheBusyWatchStartsOverOnAChangeOrWhenTheGameIsFree()
     {
         var w = new BlockWatch();

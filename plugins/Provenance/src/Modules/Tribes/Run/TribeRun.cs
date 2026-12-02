@@ -1496,7 +1496,7 @@ internal sealed unsafe class TribeRun : IActivity
             || c[ConditionFlag.Casting] || c[ConditionFlag.Casting87] || c[ConditionFlag.BetweenAreas] || c[ConditionFlag.BetweenAreas51])
             return true;
         if (QuestSteps.Question() != null || QuestSteps.Menu() != null || Interact.Ready("JournalResult") != null || Interact.Ready("JournalAccept") != null
-            || QuestSteps.TradeOpen || Interact.IsOpen("Talk"))
+            || QuestSteps.TradeOpen || Interact.IsOpen("Talk") || Interact.Ready("TelepotTown") != null)
             return true;
         return q != null && QuestSteps.Script(q.Quest.RowId) is { } script && QuestSteps.Snapshot(script) is { } snap && StepRules.HoldsQuestThings(script, snap);
     }

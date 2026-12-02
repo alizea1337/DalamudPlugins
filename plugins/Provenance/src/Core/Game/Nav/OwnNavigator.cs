@@ -125,6 +125,8 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
 
     public ulong? ActiveRequest => driver.ActiveRequest;
 
+    public LinkEventState LinkEventFor(ulong request) => driver.LinkEventFor(request, taker?.InteractedLink);
+
     public bool Pathfinding => driver.Pathfinding;
 
     public bool Landing => driver.Trip is { Landing: true };
@@ -361,7 +363,7 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
             var bad = step.Bad || step.EntryMissing && menuMisses.Missed(link.Id);
             if (bad) badLinks.Add(link.Id);
             Note($"[!] {step.Failure} ({link}){(bad ? step.Bad ? "; not used again this session" : $"; its menu entry wasn't found {MenuMisses.MostMisses} times, not used again this session" : "")}");
-            driver.LinkFailed(step.Failure, Now, step.Bad, step.Retryable);
+            driver.LinkFailed(step.Failure, Now, step.Bad, step.Retryable, step.LeftForPlayer);
         }
     }
 

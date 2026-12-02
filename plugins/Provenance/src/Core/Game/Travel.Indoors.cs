@@ -462,7 +462,7 @@ internal sealed unsafe partial class Travel
         {
             descent = Descent.Down;
             descentPaths++;
-            Vnav.MoveTo(at, true);
+            MoveTo(at, true);
         }
         else if (Services.Condition[ConditionFlag.Mounted])
         {
@@ -530,7 +530,7 @@ internal sealed unsafe partial class Travel
                 if (descentPaths < DescentPaths)
                 {
                     descentPaths++;
-                    Vnav.MoveTo(descentTo, true);
+                    MoveTo(descentTo, true);
                 }
                 return true;
 

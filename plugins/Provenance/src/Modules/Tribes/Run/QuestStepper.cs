@@ -6,6 +6,7 @@ using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Types;
 using Provenance.Core;
 using Provenance.Core.Game;
+using Provenance.Core.Logic.Nav.Links;
 using Provenance.Core.Logic.Run;
 using Provenance.Modules.Tribes.Game;
 using Provenance.Modules.Tribes.Logic;
@@ -506,10 +507,11 @@ internal sealed unsafe class QuestStepper
 
         // The game busy (an event, a cutscene, a cast, scene tasks, combat) for long with nothing about the quest
         // changing. A fight under way has its own limits.
+        var transport = phase == Phase.Travel ? travel.TransportEvent : LinkEventState.None;
         if (now >= nextBlockCheck)
         {
             nextBlockCheck = now + LookEvery;
-            if (blocked.Feed(phase != Phase.Fight && QuestSteps.Busy, QuestSteps.Progress(script.Quest), now))
+            if (blocked.Feed(phase != Phase.Fight && QuestSteps.Busy, QuestSteps.Progress(script.Quest), now, transport != LinkEventState.None))
             {
                 AskUser(QuestSteps.InCombat && !QuestSteps.Occupied
                     ? $"You've been in combat for over {BlockWatch.Limit.TotalSeconds:0} seconds with nothing changing, and the run couldn't end it; deal with it yourself, then resume."
@@ -519,7 +521,17 @@ internal sealed unsafe class QuestStepper
         }
 
         if (now < waitUntil) return;
-        if (HandleWindows(now)) return;
+        // A transport holder starts a quest event before its window opens. Navigation ticks independently and owns
+        // that event until the ride finishes. Cutscenes still honour the player's choices and pause setting.
+        var inCutscene = QuestSteps.InCutscene;
+        switch (StepRules.DuringTransport(transport, inCutscene))
+        {
+            case StepKind.Wait: return;
+            case StepKind.AskUser:
+                AskUser("Finish the open dialogue, then resume.");
+                return;
+        }
+        if (HandleWindows(now, inCutscene)) return;
 
         // The trip goes on every frame (it watches the loading too); the quest is looked at four times a second.
         if (phase == Phase.Travel && !Services.Condition[ConditionFlag.Casting] && !Services.Condition[ConditionFlag.Casting87]) travel.Tick();
@@ -1592,9 +1604,9 @@ internal sealed unsafe class QuestStepper
     // ------------------------------------------------------------------ windows
 
     /// <summary>The windows a step brings up, each answered by the rules above. True when it took the tick.</summary>
-    private bool HandleWindows(DateTime now)
+    private bool HandleWindows(DateTime now, bool inCutscene)
     {
-        if (QuestSteps.InCutscene)
+        if (inCutscene)
         {
             if (!cutsceneNoted)
             {
@@ -1633,7 +1645,7 @@ internal sealed unsafe class QuestStepper
                 && StepRules.ChooseEntry(prompt.Prompt, prompt.Entries, script!, memory, QuestSteps.SkipQuestions) == 0
                 && QuestSteps.SkipQuestions.Any(q => StepRules.Normal(q).Equals(StepRules.Normal(prompt.Prompt), StringComparison.CurrentCultureIgnoreCase)))
             {
-                Note($"cutscene question \"{prompt.Prompt}\" -> \"{prompt.Entries[0]}\"");
+                Note("selected the first entry in the cutscene skip menu");
                 prompt.Select(0);
                 Wait(1);
             }
@@ -1668,15 +1680,15 @@ internal sealed unsafe class QuestStepper
                 if (QuestSteps.Yes())
                 {
                     answered = true;
-                    Note($"question \"{question.Replace('\n', ' ')}\" -> Yes{(own ? " (the quest's own question, from whoever the step talks to)" : "")}");
+                    Note(own ? "answered Yes to the current quest NPC's question" : "answered Yes to a recognised question");
                 }
                 Wait(0.8);
                 return true;
             }
-            // The reward warning not taken: what it was compared with, for the debug log.
+            // An unrecognised prompt may contain a player name. Only record the setting.
             if (question.Split('\n')[0].Trim() is var first && QuestSteps.RewardWarning.Split('\n')[0].Trim() == first)
-                Note($"reward warning not answered: setting {options.TomestonesLost}, prompt [{question.Replace("\n", "|")}], template [{QuestSteps.RewardWarning.Replace("\n", "|")}]");
-            AskUser($"The game asks “{question}”; answer it yourself, then resume.");
+                Note($"reward warning not answered: setting {options.TomestonesLost}");
+            AskUser($"Paused because {Questions.NotOursReason}. Resume afterwards.");
             return true;
         }
 
@@ -1833,13 +1845,12 @@ internal sealed unsafe class QuestStepper
             var pick = StepRules.ChooseEntry(menu.Prompt, menu.Entries, script!, memory, QuestSteps.SkipQuestions);
             if (pick < 0)
             {
-                Note($"[!] menu \"{menu.Prompt}\": [{string.Join(" / ", menu.Entries.Select(StepRules.Normal))}] isn't the quest's own");
-                AskUser($"A menu came up ({string.Join(" / ", menu.Entries.Select(StepRules.Normal))}); choose yourself, then resume.");
+                AskUser("Choose from the open menu yourself, then resume.");
                 return true;
             }
             StepRules.Answered(menu.Prompt, menu.Entries, pick, memory);
             answered = true;
-            Note($"menu \"{menu.Prompt}\" -> \"{StepRules.Normal(menu.Entries[pick])}\" ({pick + 1} of {menu.Entries.Count})");
+            Note($"{QuestWindowLog.Menu(menu.Prompt, menu.Entries, [script!])} -> entry {pick + 1} of {menu.Entries.Count}");
             menu.Select(pick);
             Wait(0.8);
             return true;

@@ -5,6 +5,7 @@ using System.Numerics;
 using Dalamud.Game.ClientState.Conditions;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.UI;
+using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using Lumina.Excel.Sheets;
 using Provenance.Core.Logic.SavedPlaces;
 
@@ -280,23 +281,37 @@ internal static unsafe class Teleporter
         Locked,
     }
 
+    /// <summary>Whether the open list actually contains this destination, without selecting or closing anything.</summary>
+    public static bool AethernetLists(uint destination, bool byPlace)
+    {
+        var agent = AgentTelepotTown.Instance();
+        return agent != null && AethernetEntry(agent->Data, destination, byPlace).HasValue;
+    }
+
+    private static byte? AethernetEntry(AgentTelepotTownData* data, uint destination, bool byPlace)
+    {
+        if (data == null || destination == 0) return null;
+        for (byte i = 0; i < data->AetheryteCount && i < 64; i++)
+        {
+            var e = data->Entries[i];
+            if (byPlace ? e.PlaceNameId == destination || e.PlaceNameId2 == destination : e.AetheryteId == destination) return i;
+        }
+        return null;
+    }
+
     /// <summary>Picks an aethernet destination in the open aethernet window.</summary>
     public static AethernetPick TakeAethernet(uint shardId)
     {
-        var agent = FFXIVClientStructs.FFXIV.Client.UI.Agent.AgentTelepotTown.Instance();
+        var agent = AgentTelepotTown.Instance();
         if (agent == null || agent->Data == null) return AethernetPick.NotReady;
         var data = agent->Data;
         if (data->AetheryteCount == 0) return AethernetPick.NotReady;
-        for (byte i = 0; i < data->AetheryteCount && i < 64; i++)
-        {
-            if (data->Entries[i].AetheryteId != shardId) continue;
-            if (data->Entries[i].IsLocked) return AethernetPick.Locked;
-            MoveIntent.Expect(30, "aethernet to " + AethernetName(shardId));
-            agent->TeleportToAetheryte(i);
-            DebugLog.Write("travel", $"aethernet to {AethernetName(shardId)} (shard {shardId}) in zone {Services.ClientState.TerritoryType}");
-            return AethernetPick.Taken;
-        }
-        return AethernetPick.Missing;
+        if (AethernetEntry(data, shardId, byPlace: false) is not { } i) return AethernetPick.Missing;
+        if (data->Entries[i].IsLocked) return AethernetPick.Locked;
+        MoveIntent.Expect(30, "aethernet to " + AethernetName(shardId));
+        agent->TeleportToAetheryte(i);
+        DebugLog.Write("travel", $"aethernet to {AethernetName(shardId)} (shard {shardId}) in zone {Services.ClientState.TerritoryType}");
+        return AethernetPick.Taken;
     }
 
     /// <summary>
@@ -305,22 +320,18 @@ internal static unsafe class Teleporter
     /// </summary>
     public static AethernetPick TakeAethernetPlace(uint placeNameId)
     {
-        var agent = FFXIVClientStructs.FFXIV.Client.UI.Agent.AgentTelepotTown.Instance();
+        var agent = AgentTelepotTown.Instance();
         if (agent == null || agent->Data == null) return AethernetPick.NotReady;
         var data = agent->Data;
         if (data->AetheryteCount == 0) return AethernetPick.NotReady;
-        for (byte i = 0; i < data->AetheryteCount && i < 64; i++)
-        {
-            var e = data->Entries[i];
-            if (e.PlaceNameId != placeNameId && e.PlaceNameId2 != placeNameId) continue;
-            if (e.IsLocked || e.IsUnusable) return AethernetPick.Locked;
-            var name = Services.Data.GetExcelSheet<PlaceName>().GetRowOrDefault(placeNameId)?.Name.ExtractText() ?? placeNameId.ToString();
-            MoveIntent.Expect(30, "aethernet to " + name);
-            agent->TeleportToAetheryte(i);
-            DebugLog.Write("travel", $"aethernet to {name} (place {placeNameId}) in zone {Services.ClientState.TerritoryType}");
-            return AethernetPick.Taken;
-        }
-        return AethernetPick.Missing;
+        if (AethernetEntry(data, placeNameId, byPlace: true) is not { } i) return AethernetPick.Missing;
+        var e = data->Entries[i];
+        if (e.IsLocked || e.IsUnusable) return AethernetPick.Locked;
+        var name = Services.Data.GetExcelSheet<PlaceName>().GetRowOrDefault(placeNameId)?.Name.ExtractText() ?? placeNameId.ToString();
+        MoveIntent.Expect(30, "aethernet to " + name);
+        agent->TeleportToAetheryte(i);
+        DebugLog.Write("travel", $"aethernet to {name} (place {placeNameId}) in zone {Services.ClientState.TerritoryType}");
+        return AethernetPick.Taken;
     }
 
     /// <summary>An aetheryte row is a city's main aetheryte (not an aethernet shard).</summary>

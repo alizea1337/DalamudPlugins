@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using Provenance.Core.Logic.Nav.Links;
 
 namespace Provenance.Modules.Tribes.Logic;
 
@@ -335,7 +336,7 @@ public sealed class PublicAttemptStore
 
 /// <summary>
 /// The game staying busy (an event, a cutscene, a cast, scene tasks pending) with nothing about the quest changing.
-/// Every wait for the game is bounded by it: after <see cref="Limit"/> the step is the player's.
+/// After <see cref="Limit"/> the step is the player's. A transport's own event has its own deadline.
 /// </summary>
 public sealed class BlockWatch
 {
@@ -346,10 +347,11 @@ public sealed class BlockWatch
 
     /// <param name="blocked">The game is busy now.</param>
     /// <param name="questState">The quest's state as far as it can be read while busy (sequence, variables).</param>
+    /// <param name="takingTransport">The navigation link owns this event and times its own waits.</param>
     /// <returns>True once blocked for longer than <see cref="Limit"/> with the same state (then it starts over).</returns>
-    public bool Feed(bool blocked, string questState, DateTime now)
+    public bool Feed(bool blocked, string questState, DateTime now, bool takingTransport = false)
     {
-        if (!blocked)
+        if (!blocked || takingTransport)
         {
             since = default;
             return false;
@@ -381,6 +383,15 @@ public sealed class BlockWatch
 /// </remarks>
 public static class StepRules
 {
+    /// <summary>Leave foreign dialogue to the player. A current transport's cutscenes follow the usual quest settings.</summary>
+    public static StepKind? DuringTransport(LinkEventState transport, bool inCutscene)
+        => transport switch
+        {
+            LinkEventState.LeftForPlayer => StepKind.AskUser,
+            LinkEventState.Taking when !inCutscene => StepKind.Wait,
+            _ => null,
+        };
+
     /// <summary>
     /// After a /say or an emote, this long with nothing changing before it's sent again (emotes) or the step goes to
     /// the player: the game takes a moment to count it.

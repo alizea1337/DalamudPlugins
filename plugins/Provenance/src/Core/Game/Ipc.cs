@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using System.Numerics;
+using Provenance.Core.Logic.Nav.Links;
 
 namespace Provenance.Core.Game;
 
@@ -108,6 +109,8 @@ internal interface INavigator
     bool Busy { get; }
     /// <summary>The movement request currently running, when this navigator can identify it.</summary>
     ulong? ActiveRequest => null;
+    /// <summary>The request has interacted with a transport holder and is still taking that link.</summary>
+    LinkEventState LinkEventFor(ulong request) => LinkEventState.None;
     bool Pathfinding { get; }
     /// <summary>The trip is bringing the character down (a flight that lands lies ahead or is under way); vnavmesh: never said.</summary>
     bool Landing { get; }
@@ -212,6 +215,8 @@ internal static class Vnav
     public static bool Busy => Current.Busy;
 
     public static ulong? ActiveRequest => Current.ActiveRequest;
+
+    public static LinkEventState LinkEventFor(ulong? request) => request is { } id ? Current.LinkEventFor(id) : LinkEventState.None;
 
     /// <summary>True while a path is still being worked out: the character stands still meanwhile (a long flight can take several seconds).</summary>
     public static bool Pathfinding => Current.Pathfinding;

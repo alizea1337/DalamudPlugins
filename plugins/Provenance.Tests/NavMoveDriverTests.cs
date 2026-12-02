@@ -4,6 +4,8 @@ using System.Linq;
 using System.Numerics;
 using Provenance.Core.Logic.Nav.Links;
 using Provenance.Core.Logic.Nav.Move;
+using Provenance.Core.Logic.Text;
+using Provenance.Modules.Tribes.Logic;
 using Xunit;
 
 namespace Provenance.Tests;
@@ -537,6 +539,73 @@ public class NavMoveDriverTests
         d.LinkTaken(w.T);
         for (var i = 0; i < 400 && d.Busy; i++) w.Step(d);
         Assert.True(d.TakeEnd()!.Arrived);
+    }
+
+    [Fact]
+    public void TheBestwaysBurrowTransportOwnsTheQuestEventFromInteractionUntilArrival()
+    {
+        var holder = new Vector3(-172.84f, -47.62f, -297.97f);
+        var arrival = new Vector3(-26.87f, -132.95f, -454.79f);
+        var goal = new Vector3(-691, -153, -707);
+        var burrow = new NavLink(131510, 959, LinkTableKind.Teleporter, new LinkHolder(LinkTrigger.Object, 2013248), holder, arrival,
+            131510, 0, 0, 0, Array.Empty<uint>(), false, 0, false, 0, "");
+        var d = new TripDriver();
+        d.Go(Request(holder, goal), 959, 0);
+        var request = d.ActiveRequest;
+        d.Planned(new TripPlan([TripLeg.Taking(burrow), new TripLeg(LegKind.Walk, [arrival, goal])], false, "", null), 0);
+        var character = new TripSense(0, holder, 0, false, false, false, false);
+        var link = Assert.IsType<NavLink>(d.Tick(new NavWorld(character, 959)).Take);
+        var take = new LinkTake(link, 0, holder);
+        var frame = new LinkSense(0, holder, false, false, true, LinkWindow.None, false, false, false);
+        Assert.Equal(LinkEventState.None, d.LinkEventFor(request, take.InteractedLink));
+        Assert.Equal(LinkAct.Wait, take.Tick(frame with { Window = LinkWindow.YesNo, OurQuestion = true }).Act);
+        Assert.Equal(LinkAct.Interact, take.Tick(frame).Act);
+        take.InteractionResult(42, accepted: true);
+
+        // The game raises OccupiedInQuestEvent before SelectYesno appears. The trip still owns that event.
+        Assert.Equal(StepKind.Wait, StepRules.DuringTransport(d.LinkEventFor(request, take.InteractedLink), inCutscene: false));
+        Assert.Null(StepRules.DuringTransport(d.LinkEventFor(request, take.InteractedLink), inCutscene: true));
+        Assert.Equal(LinkEventState.None, d.LinkEventFor(null, link));
+        Assert.Equal(LinkEventState.None, d.LinkEventFor(request + 1, link));
+        Assert.Equal(LinkEventState.None, d.LinkEventFor(request, Shard));
+        Assert.Same(link, d.Tick(new NavWorld(character with { Time = 0.1 }, 959, Talking: true)).Take);
+        var prompt = QuestionShape.FromMacro("Proceed to the Bestways Burrow aetheryte?");
+        var question = frame with { Time = 0.5, Window = LinkWindow.YesNo, Occupied = true };
+        Assert.Equal(LinkAct.Wait, take.Tick(question with { OurQuestion = prompt.Fits("Open the FINAL FANTASY XIV Lodestone playguide in your default web browser?") }).Act);
+        Assert.Equal(LinkAct.Wait, take.Tick(question with { OurQuestion = prompt.Fits("Proceed to Hoper's Hold?") }).Act);
+        Assert.Equal(LinkAct.Wait, take.Tick(question with { OurQuestion = true, SceneBusy = true }).Act);
+        Assert.Equal(LinkAct.Yes, take.Tick(question with { OurQuestion = prompt.Fits("Proceed to the Bestways Burrow aetheryte?") }).Act);
+        Assert.True(take.Tick(frame with { Time = 2, Position = arrival }).Done);
+        d.LinkTaken(2, arrival);
+        Assert.Equal(LinkEventState.None, d.LinkEventFor(request, take.InteractedLink));
+        Assert.Equal(TripPhase.Walk, d.Trip!.Phase);
+    }
+
+    [Theory]
+    [InlineData(LinkWindow.Talk)]
+    [InlineData(LinkWindow.Menu)]
+    public void AForeignWindowThatOutlastsItsTripStaysWithThePlayerUntilANewRequest(LinkWindow window)
+    {
+        var w = new World();
+        var d = AtTheShard(w);
+        var request = d.ActiveRequest;
+        var link = Assert.IsType<NavLink>(w.Step(d).Take);
+        var take = new LinkTake(link, w.T, w.At);
+        var atHolder = new LinkSense(w.T, w.At, false, false, true, LinkWindow.None, false, false, false);
+        Assert.Equal(LinkAct.Interact, take.Tick(atHolder).Act);
+        take.InteractionResult(42, true);
+        var foreign = atHolder with { Window = window, SceneActor = 99, TargetActor = 42 };
+        Assert.Equal(LinkAct.Wait, take.Tick(foreign).Act);
+        var expired = take.Tick(foreign with { Time = w.T + LinkTake.ForeignWait + 1 });
+        Assert.NotNull(expired.Failure);
+        d.LinkFailed(expired.Failure!, w.T, expired.Bad, expired.Retryable, expired.LeftForPlayer);
+        Assert.Equal(StepKind.AskUser, StepRules.DuringTransport(d.LinkEventFor(request, null), inCutscene: false));
+        Assert.Equal(StepKind.AskUser, StepRules.DuringTransport(d.LinkEventFor(request, null), inCutscene: true));
+
+        d.Go(Request(w.At, link.To), Zone, w.T);
+        Assert.NotEqual(request, d.ActiveRequest);
+        Assert.Null(StepRules.DuringTransport(d.LinkEventFor(request, null), inCutscene: false));
+        Assert.Null(StepRules.DuringTransport(d.LinkEventFor(d.ActiveRequest, null), inCutscene: false));
     }
 
     [Fact]

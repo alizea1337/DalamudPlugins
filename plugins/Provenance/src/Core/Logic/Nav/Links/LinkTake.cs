@@ -26,8 +26,11 @@ public enum LinkWindow : byte
 /// <param name="MenuHasOurs">The menu up has the link's entry (the warp's name, the stop's name, the aethernet).</param>
 /// <param name="Occupied">Busy with an event or a scene (talking, a ride under way, a cutscene) with no window up.</param>
 /// <param name="Fighting">In combat.</param>
+/// <param name="SceneActor">The game object's instance ID for the current scene, if the game supplies one.</param>
+/// <param name="TargetActor">The selected game object's instance ID, if any.</param>
+/// <param name="ListHasDestination">The open aethernet list contains this network's destination row.</param>
 public readonly record struct LinkSense(double Time, Vector3 Position, bool Loading, bool SceneBusy, bool HolderHere, LinkWindow Window, bool OurQuestion,
-    bool MenuHasOurs, bool Occupied, bool Fighting = false);
+    bool MenuHasOurs, bool Occupied, bool Fighting = false, ulong SceneActor = 0, ulong TargetActor = 0, bool ListHasDestination = false);
 
 public enum LinkAct : byte
 {
@@ -46,6 +49,9 @@ public enum LinkAct : byte
     CloseMenu,
 }
 
+/// <summary>Who handles dialogue on a walk that takes a transport link.</summary>
+public enum LinkEventState : byte { None, Taking, LeftForPlayer }
+
 /// <summary>What to do this frame, or how the take ended (<see cref="Done"/>, or <see cref="Failure"/> with the reason).</summary>
 /// <param name="Bad">The failure is the link's own (its holder missing, its ride not coming, put down elsewhere): it is not offered again this session.</param>
 /// <param name="Retryable">The failure passes (a fight, another window, a long scene): asking again later may work.</param>
@@ -53,7 +59,8 @@ public enum LinkAct : byte
 /// The holder's menu had no entry for the link: not held against it once, but counted (<see cref="MenuMisses"/>), as a
 /// link whose entry is never found would otherwise be planned and fail on every trip.
 /// </param>
-public readonly record struct LinkStep(LinkAct Act, bool Done = false, string? Failure = null, bool Bad = false, bool Retryable = false, bool EntryMissing = false)
+public readonly record struct LinkStep(LinkAct Act, bool Done = false, string? Failure = null, bool Bad = false, bool Retryable = false,
+    bool EntryMissing = false, bool LeftForPlayer = false)
 {
     public static LinkStep Wait => default;
 }
@@ -75,14 +82,14 @@ public sealed class LinkTake
     public const double WindowWait = 6;
     /// <summary>After the answer, the character is put down at the far end within this (loading screens included).</summary>
     public const double ArriveWait = 45;
-    /// <summary>Another Yes/No (a party invite, another plugin's) is left up for the player this long at most.</summary>
+    /// <summary>A window outside this interaction (a party invite, another plugin's) is left up for the player this long at most.</summary>
     public const double ForeignWait = 60;
     /// <summary>Put down at the far end, a scene there ends within this.</summary>
     public const double SceneWait = 60;
     /// <summary>The whole take ends after this at the latest (waits for another window or a scene not counted).</summary>
     public const double Limit = 120;
     /// <summary>
-    /// The longest a take can last, its own waits included: <see cref="Limit"/>, other questions left up
+    /// The longest a take can last, its own waits included: <see cref="Limit"/>, other windows left up
     /// (<see cref="ForeignWait"/> in all), a scene at the far end (<see cref="SceneWait"/>) and the settling after it.
     /// Loading screens aren't counted: the game ends those.
     /// </summary>
@@ -104,12 +111,14 @@ public sealed class LinkTake
     private double lastActivity;
     private double answeredAt = double.NaN;
     private double foreignSince = double.NaN;
+    private double missingSince = double.NaN;
     private double held;
     private double lastSeen;
     private bool talked;
     private bool moved;
     private double movedAt;
     private LinkStep? end;
+    private ulong actor;
 
     public LinkTake(NavLink link, double now, Vector3 at)
     {
@@ -122,6 +131,12 @@ public sealed class LinkTake
 
     /// <summary>Talks to the holder so far.</summary>
     public int Tries { get; private set; }
+
+    /// <summary>The link whose holder accepted the latest interaction. Its event may precede its first window.</summary>
+    public NavLink? InteractedLink => actor != 0 ? link : null;
+
+    /// <summary>The game accepted or refused the interaction requested by <see cref="LinkAct.Interact"/>.</summary>
+    public void InteractionResult(ulong holder, bool accepted) => actor = accepted && HasActor(holder) ? holder : 0;
 
     /// <summary>
     /// The game side couldn't do the step asked for: the take ends with this. <paramref name="bad"/>: the link's own
@@ -152,7 +167,8 @@ public sealed class LinkTake
             // Put down: done once any scene there is over (bounded).
             if (s.Occupied || s.Window != LinkWindow.None)
             {
-                if (s.Time - movedAt >= SceneWait) return Interrupted($"A scene kept the character busy after {link.What}");
+                if (s.Time - movedAt >= SceneWait)
+                    return Interrupted($"A scene kept the character busy after {link.What}", leftForPlayer: s.Window != LinkWindow.None && !OwnsWindow(s));
                 return LinkStep.Wait;
             }
             var across = Vector2.Distance(new Vector2(s.Position.X, s.Position.Z), new Vector2(link.To.X, link.To.Z));
@@ -165,28 +181,21 @@ public sealed class LinkTake
 
         if (s.Fighting) return Interrupted($"A fight started at {link.What}; it wasn't taken");
 
-        // Another Yes/No (a party invite, another plugin's): left for the player, a while.
-        if (s.Window == LinkWindow.YesNo && !s.OurQuestion)
+        // A window already up, or one after the holder refused, belongs to someone else even if its words match.
+        if (s.Window != LinkWindow.None && !OwnsWindow(s))
         {
             if (double.IsNaN(foreignSince)) foreignSince = s.Time;
             held += dt;
             lastActivity = s.Time;
-            if (s.Time - foreignSince >= ForeignWait) return Interrupted($"A question Provenance doesn't know stayed up at {link.What} (left for you to answer)");
+            if (s.Time - foreignSince >= ForeignWait) return Interrupted($"A window at {link.What} stayed open (left for you to answer)", leftForPlayer: true);
             return LinkStep.Wait;
         }
         foreignSince = double.NaN;
 
         if (s.Time - start - held > Limit) return Bad($"Taking {link.What} at {NavText.Where(link.From)} took too long");
 
-        if (!s.HolderHere)
-        {
-            if (s.Time - start >= HolderWait)
-                return Bad($"{Capital(link.What)}'s {Holder} isn't there at {NavText.Where(link.From)} (a quest or the area's development may be needed first)");
-            return LinkStep.Wait;
-        }
-
         if (s.Window != LinkWindow.None || s.Occupied) lastActivity = s.Time;
-        if (s.Window != LinkWindow.None && s.SceneBusy) return LinkStep.Wait;
+        if (s.SceneBusy) return LinkStep.Wait;
         switch (s.Window)
         {
             case LinkWindow.YesNo:
@@ -219,11 +228,41 @@ public sealed class LinkTake
         else if (!double.IsNaN(lastClick) && (s.Time - lastClick < WindowWait || s.Time - lastActivity < WindowWait)) return LinkStep.Wait;
         if (Tries >= MostTries)
             return Bad(talked ? $"The game said no to {link.What} (a quest or the fare may be needed)" : $"Talking to {link.What}'s {Holder} opened nothing");
+        // The holder only needs to be targetable for the interaction itself. Boarding can hide it.
+        if (!s.HolderHere)
+        {
+            if (double.IsNaN(missingSince)) missingSince = s.Time;
+            if (s.Time - missingSince >= HolderWait)
+                return Bad($"{Capital(link.What)}'s {Holder} isn't there at {NavText.Where(link.From)} (a quest or the area's development may be needed first)");
+            return LinkStep.Wait;
+        }
+        missingSince = double.NaN;
         Tries++;
+        actor = 0;
         lastClick = s.Time;
         lastActivity = s.Time;
         return new LinkStep(LinkAct.Interact);
     }
+
+    private bool HasAethernetDestination => link.Stop != 0 && (link.Kind == LinkTableKind.Shard
+        || (link.Kind is LinkTableKind.HousingShard or LinkTableKind.Cosmoliner) && link.Place != 0);
+
+    private bool OwnsWindow(LinkSense s)
+    {
+        if (actor == 0) return false;
+        var owner = HasActor(s.SceneActor) ? s.SceneActor : s.TargetActor;
+        if (HasActor(owner) && owner != actor) return false;
+        // The game can clear both IDs as the holder disappears. The warp's exact question and a network's named
+        // destination still identify their windows. Generic talk and menus need a matching actor.
+        return s.Window switch
+        {
+            LinkWindow.YesNo => s.OurQuestion,
+            LinkWindow.Aethernet => HasAethernetDestination && (owner == actor || s.ListHasDestination),
+            _ => owner == actor,
+        };
+    }
+
+    private static bool HasActor(ulong id) => id is not (0 or 0xE000_0000);
 
     private string Holder => link.Holder.Type switch
     {
@@ -240,9 +279,9 @@ public sealed class LinkTake
     }
 
     /// <summary>Something else got in the way: the link stays offered, and the trip can be asked for again.</summary>
-    private LinkStep Interrupted(string why)
+    private LinkStep Interrupted(string why, bool leftForPlayer = false)
     {
-        end = new LinkStep(LinkAct.Wait, Failure: why + ".", Retryable: true);
+        end = new LinkStep(LinkAct.Wait, Failure: why + ".", Retryable: true, LeftForPlayer: leftForPlayer);
         return end.Value;
     }
 
