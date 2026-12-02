@@ -65,5 +65,16 @@ internal sealed class PlaceWatch
         LastTerritory = Services.ClientState.TerritoryType;
         Homes = Teleporter.Homes();
         World = Services.Objects.LocalPlayer?.CurrentWorld.RowId ?? 0;
+        // Older versions wrote the raw teleport row's default ward and plot into the display text.
+        // Refresh that text only when the character's teleport list confirms the saved address.
+        var changed = false;
+        foreach (var place in core.Config.Places.List)
+        {
+            if (!place.IsHome || World == 0 || (place.World != 0 && place.World != World)) continue;
+            if (PlaceCapture.EstateOf(place, Homes)?.Estate is not { } label || place.Zone == label) continue;
+            place.Zone = label;
+            changed = true;
+        }
+        if (changed) core.Config.Save();
     }
 }

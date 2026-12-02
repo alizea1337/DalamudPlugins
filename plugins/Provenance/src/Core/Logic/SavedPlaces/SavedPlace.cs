@@ -46,6 +46,8 @@ public sealed class SavedPlace
     public int? Ward { get; set; }
     public int? Plot { get; set; }
     public int? Room { get; set; }
+    /// <summary>The apartment's building: 0 in the main division, 1 in the subdivision, null for older places.</summary>
+    public int? ApartmentDivision { get; set; }
     public uint World { get; set; }
     /// <summary>House or apartment (or a spot out in a housing ward): its entry in the teleport list.</summary>
     public uint Aetheryte { get; set; }
@@ -72,7 +74,10 @@ public sealed class SavedPlace
         return Kind switch
         {
             PlaceKind.InnRoom => (InnNpc != 0 && InnNpc == other.InnNpc) || (Territory != 0 && Territory == other.Territory),
-            PlaceKind.House or PlaceKind.Apartment => Aetheryte != 0 && other.IsEstate(Aetheryte, SubIndex, District, Ward, Plot),
+            PlaceKind.House or PlaceKind.Apartment => Aetheryte != 0 && other.IsEstate(Aetheryte, SubIndex, District, Ward, Plot)
+                && (World == 0 || other.World == 0 || World == other.World)
+                && (Kind != PlaceKind.Apartment || ((Room == null || other.Room == null || Room == other.Room)
+                    && (ApartmentDivision == null || other.ApartmentDivision == null || ApartmentDivision == other.ApartmentDivision))),
             _ => false,
         };
     }
@@ -85,6 +90,17 @@ public sealed class SavedPlace
     public bool IsEstate(uint aetheryte, byte subIndex, uint district, int? ward, int? plot)
         => aetheryte == Aetheryte && subIndex == SubIndex && district == District && ward == Ward
            && (Kind != PlaceKind.House || plot == Plot);
+
+    /// <summary>Whether this teleport still leads to the saved property, or to the ward of an outdoor spot.</summary>
+    public bool IsEstate(uint aetheryte, byte subIndex, EstateAddress address)
+    {
+        if (!IsEstate(aetheryte, subIndex, address.District, address.Ward, address.Plot)) return false;
+        if (World != 0 && address.World != 0 && World != address.World) return false;
+        if (InHousingWard) return true;
+        if (!IsHome || address.Apartment != (Kind == PlaceKind.Apartment)) return false;
+        return !address.Apartment || ((Room == null || Room == address.Room)
+            && (ApartmentDivision == null || ApartmentDivision == address.ApartmentDivision));
+    }
 }
 
 /// <summary>The list of places: adding to it.</summary>
