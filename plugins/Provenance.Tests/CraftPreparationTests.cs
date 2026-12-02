@@ -55,4 +55,29 @@ public sealed class CraftPreparationTests
         Assert.Equal(CraftReadiness.Wait, preparation.Check(Alchemist, Alchemist, changed, RotationStats, Start.AddSeconds(4)));
         Assert.Equal(CraftReadiness.PlanRotation, preparation.Check(Alchemist, Alchemist, changed, RotationStats, Start.AddSeconds(4.5)));
     }
+
+    [Fact]
+    public void A_submitted_gearset_or_recipe_waits_for_its_own_id_until_the_deadline()
+    {
+        var deadline = Start.AddSeconds(10);
+        var request = new CraftSetupRequest(Alchemist, deadline);
+        const uint botanist = 17;
+        Assert.Equal(CraftSetupProgress.Waiting, request.Observe(null, Start));
+        Assert.Equal(CraftSetupProgress.Waiting, request.Observe(botanist, Start.AddSeconds(9)));
+        Assert.Equal(CraftSetupProgress.TimedOut, request.Observe(botanist, deadline));
+        Assert.Equal(CraftSetupProgress.Applied, request.Observe(Alchemist, deadline));
+    }
+
+    [Fact]
+    public void Opening_the_mission_notebook_is_acknowledged_before_selecting_its_recipe()
+    {
+        var deadline = Start.AddSeconds(12);
+        var open = new CraftSetupRequest(null, deadline);
+        var select = new CraftSetupRequest(37820, deadline);
+        Assert.Equal(CraftSetupProgress.Waiting, open.Observe(null, Start));
+        Assert.Equal(CraftSetupProgress.TimedOut, open.Observe(null, deadline));
+        Assert.Equal(CraftSetupProgress.Applied, open.Observe(0, Start.AddSeconds(1)));
+        Assert.Equal(CraftSetupProgress.Waiting, select.Observe(37822, Start.AddSeconds(2)));
+        Assert.Equal(CraftSetupProgress.Applied, select.Observe(37820, Start.AddSeconds(3)));
+    }
 }

@@ -5,6 +5,18 @@ namespace Provenance.Core.Logic.Crafting;
 
 internal enum CraftReadiness { EquipJob, Wait, UseRotation, PlanRotation, Unavailable }
 
+internal enum CraftSetupProgress { Waiting, Applied, TimedOut }
+
+/// <summary>A submitted gearset or recipe change. Opening the mission notebook first needs its list, before a recipe can be selected.</summary>
+internal readonly record struct CraftSetupRequest(uint? ExpectedId, DateTime Deadline)
+{
+    public CraftSetupProgress Observe(uint? observedId, DateTime now)
+    {
+        if (observedId.HasValue && (ExpectedId == null || observedId == ExpectedId)) return CraftSetupProgress.Applied;
+        return now >= Deadline ? CraftSetupProgress.TimedOut : CraftSetupProgress.Waiting;
+    }
+}
+
 /// <summary>Checks live stats before a recipe uses a rotation, including after a gathering window.</summary>
 internal sealed class CraftPreparation
 {
