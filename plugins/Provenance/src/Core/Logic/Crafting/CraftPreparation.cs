@@ -8,12 +8,15 @@ internal enum CraftReadiness { EquipJob, Wait, UseRotation, PlanRotation, Unavai
 internal enum CraftSetupProgress { Waiting, Applied, TimedOut }
 
 /// <summary>A submitted gearset or recipe change. Opening the mission notebook first needs its list, before a recipe can be selected.</summary>
-internal readonly record struct CraftSetupRequest(uint? ExpectedId, DateTime Deadline)
+internal readonly record struct CraftSetupRequest(uint? ExpectedId, DateTime SubmittedAt, TimeSpan ConfirmationWindow, bool Repeated = false)
 {
     public CraftSetupProgress Observe(uint? observedId, DateTime now)
     {
-        if (observedId.HasValue && (ExpectedId == null || observedId == ExpectedId)) return CraftSetupProgress.Applied;
-        return now >= Deadline ? CraftSetupProgress.TimedOut : CraftSetupProgress.Waiting;
+        var elapsed = now - SubmittedAt >= ConfirmationWindow;
+        // After a retry, either request can produce the first matching observation. Allow the last one time to settle.
+        if (observedId.HasValue && (ExpectedId == null || observedId == ExpectedId) && (!Repeated || elapsed))
+            return CraftSetupProgress.Applied;
+        return elapsed ? CraftSetupProgress.TimedOut : CraftSetupProgress.Waiting;
     }
 }
 

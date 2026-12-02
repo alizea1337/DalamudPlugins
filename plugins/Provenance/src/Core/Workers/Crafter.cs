@@ -120,6 +120,8 @@ internal sealed unsafe class Crafter
     private bool pauseRequested;
     private bool leaveStanceOnPause;
     private CraftSetupRequest? submittedSetup;
+    private bool retryingSetup;
+    private bool missionListConfirmed;
     private DateTime lastEquip;
 
     /// <summary>A <see cref="CraftJob.LiveRecipe"/> job: the game's numbers for the recipe when they differ from the sheet's (null: the sheet's).</summary>
@@ -228,7 +230,6 @@ internal sealed unsafe class Crafter
         ResultNeedsReview = false;
         pauseRequested = false;
         leaveStanceOnPause = false;
-        submittedSetup = null;
         // Nothing of an earlier list carries over: a rotation still being worked out, the one in use, its quality.
         solving = null;
         solvingFor = null;
@@ -492,7 +493,7 @@ internal sealed unsafe class Crafter
         if (deadline == default)
         {
             Status = $"Switching to {Current.Recipe.Job}";
-            deadline = DateTime.UtcNow.AddSeconds(15);
+            deadline = DateTime.UtcNow + SetupWindow;
             lastEquip = default;
         }
         if (DateTime.UtcNow > deadline) { CannotPrepare($"Couldn't switch to {Current.Recipe.Job}."); return; }
@@ -501,7 +502,7 @@ internal sealed unsafe class Crafter
         {
             var gearset = GameState.BestGearset(job);
             if (gearset < 0) { CannotPrepare($"Save a gearset for {Current.Recipe.Job} to craft this recipe."); return; }
-            if (GameState.EquipGearset(gearset)) submittedSetup = new(job, deadline);
+            if (GameState.EquipGearset(gearset)) TrackSetup(job);
             lastEquip = DateTime.UtcNow;
         }
         Wait(0.3);
@@ -741,7 +742,7 @@ internal sealed unsafe class Crafter
             Go(Step.Ingredients, keepWait: true);
             return;
         }
-        if (deadline == default) deadline = DateTime.UtcNow.AddSeconds(10);
+        if (deadline == default) deadline = DateTime.UtcNow + SetupWindow;
         if (DateTime.UtcNow > deadline) { Fail("The recipe didn't open."); return; }
         Status = "Opening the recipe";
         RequestRecipeLog(id);
@@ -759,14 +760,14 @@ internal sealed unsafe class Crafter
         var notebook = Addon(CosmicNotebook);
         var ready = notebook != null && GenericHelpers.IsAddonReady(notebook);
         if (ready && SelectedRecipe() == id) { Wait(0.4); Go(Step.Ingredients, keepWait: true); return; }
-        if (deadline == default) deadline = DateTime.UtcNow.AddSeconds(12);
+        if (deadline == default) deadline = DateTime.UtcNow + SetupWindow;
         if (DateTime.UtcNow > deadline) { Fail("The mission's crafting log didn't open on its recipe."); return; }
         Status = "Opening the mission's recipe";
         if (Scene.Busy) return;
         if (ready && RecipeRow(id) is >= 0 and var row)
         {
             Callback.Fire(notebook, false, 0, row);
-            submittedSetup = new(id, deadline);
+            TrackSetup(id);
             Wait(0.6);
             return;
         }
@@ -778,9 +779,13 @@ internal sealed unsafe class Crafter
         var agent = AgentRecipeNote.Instance();
         if (Scene.Busy || agent == null) return;
         agent->OpenRecipeByRecipeId(id);
-        submittedSetup = new(Current!.Cosmic ? null : id, deadline);
+        TrackSetup(Current!.Cosmic ? null : id);
         Wait(1);
     }
+
+    private TimeSpan SetupWindow => TimeSpan.FromSeconds(step == Step.SwitchJob ? 15 : Current!.Cosmic ? 12 : 10);
+
+    private void TrackSetup(uint? expected) => submittedSetup = new(expected, DateTime.UtcNow, SetupWindow, retryingSetup);
 
     private bool AwaitSubmittedSetup()
     {
@@ -801,12 +806,31 @@ internal sealed unsafe class Crafter
         {
             case CraftSetupProgress.Applied:
                 submittedSetup = null;
+                retryingSetup = false;
+                if (request.ExpectedId == null && !missionListConfirmed)
+                {
+                    // Opening the mission list and selecting a row are two separate game requests.
+                    missionListConfirmed = true;
+                    deadline = now + SetupWindow;
+                }
                 return false;
             case CraftSetupProgress.Waiting:
                 Wait(0.2);
                 return true;
             default:
-                Fail(step == Step.SwitchJob ? $"Couldn't confirm the gearset change to {Current!.Recipe.Job}." : "Couldn't confirm the recipe in the crafting log.");
+                if (!pauseRequested && !request.Repeated)
+                {
+                    // Keep observing the first request while the normal scene and job checks decide if a retry can be sent.
+                    if (!retryingSetup) { retryingSetup = true; deadline = now + SetupWindow; }
+                    return false;
+                }
+                if (step == Step.SwitchJob)
+                {
+                    var reason = $"Couldn't confirm the gearset change to {Current!.Recipe.Job}.";
+                    if (pauseRequested) Fail(reason);
+                    else CannotPrepare(reason);
+                }
+                else Fail("Couldn't confirm the recipe in the crafting log.");
                 return true;
         }
     }
@@ -1620,6 +1644,9 @@ internal sealed unsafe class Crafter
         if (next is Step.Finished or Step.Failed) DropReplanner(next == Step.Finished ? "all crafts done" : "crafting stopped");
         step = next;
         preparation = null;
+        submittedSetup = null;
+        retryingSetup = false;
+        missionListConfirmed = false;
         deadline = default;
         if (next is not Step.Ingredients) { attempts = 0; swaps = 0; }
         if (!keepWait) waitUntil = DateTime.UtcNow;
