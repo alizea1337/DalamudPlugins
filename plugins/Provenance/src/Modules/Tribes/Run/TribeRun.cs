@@ -667,7 +667,7 @@ internal sealed unsafe class TribeRun : IActivity
     {
         if (plan.WaitForJournal(QuestSteps.Loading, Game.Tribes.Ready))
         {
-            WaitForJournal("Waiting for your quest journal to load", "Your quest journal is still unavailable. Wait for the area to load, then resume.");
+            WaitForJournal();
             return;
         }
         var next = module.Planning.Build(excluded, excludedGivers, excludedCarryovers);
@@ -737,7 +737,8 @@ internal sealed unsafe class TribeRun : IActivity
         BeginVisit(plan.Visits[0]);
     }
 
-    private void WaitForJournal(string status, string ask)
+    private void WaitForJournal(string status = "Waiting for your quest journal to load",
+        string ask = "Your quest journal is still unavailable. Wait for the area to load, then resume.")
     {
         Status = status;
         if (journalWait.Feed(true, "", DateTime.UtcNow)) AwaitUser(ask);
@@ -1430,8 +1431,12 @@ internal sealed unsafe class TribeRun : IActivity
         if (quest == null)
         {
             if (DateTime.UtcNow < waitUntil) return;
-            if (Services.Objects.LocalPlayer is not { } me) return;
-            if (!Game.Tribes.Ready || QuestSteps.Loading) return;
+            if (Services.Objects.LocalPlayer is not { } me || QuestSteps.Loading || !Game.Tribes.Ready)
+            {
+                WaitForJournal();
+                return;
+            }
+            journalWait.Reset();
             var now = DateTime.UtcNow;
             if (batch.HasCarryovers)
                 foreach (var done in batch.TakeHandIns(QuestSteps.Accepted, QuestSteps.CompletedToday, now))
