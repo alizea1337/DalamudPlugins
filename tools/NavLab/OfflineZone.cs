@@ -26,10 +26,8 @@ public sealed record ZoneOptions
     public bool AllVariants { get; init; }
 
     /// <summary>
-    /// A further variant of the background to show beside the territory's own, by its key (<c>navlab layout</c>
-    /// lists them). Some zones have variants that belong to no territory: stages the game picks as it runs (how
-    /// far Cosmic Exploration or the Firmament has been built, how far a story has got). The files don't say which
-    /// stage a player is at, so without this the scene holds only what every stage shares.
+    /// The active stage key from <c>navlab layout</c>. A key belonging to this territory selects its variant
+    /// (as in Elysion). A stage with no territory adds layers to the territory's base (as in Cosmic Exploration).
     /// </summary>
     public uint? Stage { get; init; }
 
@@ -152,9 +150,13 @@ public sealed class OfflineZone
             foreach (var name in new[] { "bg", "planmap", "planevent", "planlive", "planner", "vfx", "sound" }) Files.Layouts.Add($"{folder}/level/{name}.lgb");
             notes.Add("no usable .lvb: the usual seven layout files were tried");
         }
-        Variant = Files.Variants.Where(v => v.Territory == Zone.Territory).OrderBy(v => v.Duty).Select(v => v.Key).FirstOrDefault();
-        stage = options.Stage;
-        if (stage == null && options.FirstStage)
+        var territoryVariants = Files.Variants.Where(v => v.Territory == Zone.Territory);
+        Variant = territoryVariants.OrderBy(v => v.Duty).Select(v => v.Key).FirstOrDefault();
+        if (options.Stage is { } key && territoryVariants.Any(v => v.Key == key))
+            Variant = key;
+        else if (options.Stage is { } overlay)
+            stage = overlay;
+        else if (options.FirstStage)
             stage = Files.Variants.Where(v => v.Territory == 0).Select(v => (uint?)v.Key).FirstOrDefault();
 
         Terrain(Files.TerrainFolder.Length > 0 ? Files.TerrainFolder : folder);

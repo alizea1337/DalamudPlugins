@@ -134,10 +134,10 @@ internal sealed unsafe partial class NavProbe : IDisposable
     {
         var layout = Active();
         if (layout == null) return "The zone's layout isn't loaded yet; try again in a moment.";
-        var territory = layout->TerritoryTypeId;
+        var territory = ZoneReader.LayoutKey(layout)?.Territory ?? 0;
         var row = Services.Data.GetExcelSheet<TerritoryType>().GetRowOrDefault(territory);
         var me = Services.Objects.LocalPlayer;
-        Log($"=== snapshot: zone {territory}, intended use {row?.TerritoryIntendedUse.RowId ?? 0}, content {layout->CfcId}, filter key {layout->LayerFilterKey:X}, "
+        Log($"=== snapshot: zone {territory}, layout territory {layout->TerritoryTypeId}, intended use {row?.TerritoryIntendedUse.RowId ?? 0}, content {layout->CfcId}, filter key {layout->LayerFilterKey:X}, "
             + $"festivals [{string.Join(' ', Festivals(layout))}], housing type {layout->HousingType}, at {(me == null ? "?" : Show(me.Position))}");
 
         var counts = Counts(layout);
@@ -426,12 +426,14 @@ internal sealed unsafe partial class NavProbe : IDisposable
 
         // 8: the cost of a hash over the list and of a whole zone read.
         var watch = Stopwatch.StartNew();
-        var visit = new YardVisit(layout->TerritoryTypeId, hm->GetCurrentWard(), hm->GetCurrentDivision());
+        var key = ZoneReader.LayoutKey(layout);
+        var visit = new YardVisit(key?.Territory ?? 0, hm->GetCurrentWard(), hm->GetCurrentDivision());
         var placed = records.Select(r => new YardRecord(r.Id, r.At, r.Rotation)).ToArray();
         var hash = YardSnapshot.Fingerprint(visit, placed);
         var hashMs = watch.Elapsed.TotalMilliseconds;
         watch.Restart();
-        var read = row is { } zone ? ZoneReader.Read(zone.RowId, zone.Bg.ExtractText(), flight: false, saved: false, out _) : null;
+        var read = row is { } zone && key is { } current && current.Territory == zone.RowId
+            ? ZoneReader.Read(current, zone.Bg.ExtractText(), flight: false, saved: false, out _) : null;
         Log($"cost: hashing the list {hashMs:0.000} ms (hash {hash:X}), a whole zone read {watch.Elapsed.TotalMilliseconds:0.0} ms ({read?.Pieces.Count ?? 0} pieces)");
         if (row?.TerritoryIntendedUse.RowId == 13 && read != null && hm->OutdoorTerritory != null && territory != null && territory->IsLoaded())
             StartWardProbe(visit, Services.Objects.LocalPlayer?.CurrentWorld.RowId ?? 0, placed, read);
@@ -612,7 +614,7 @@ internal sealed unsafe partial class NavProbe : IDisposable
         return world->ActiveLayout;
     }
 
-    private static uint Territory() => Active() is var layout && layout != null ? layout->TerritoryTypeId : 0;
+    private static uint Territory() => ZoneReader.LayoutKey(Active())?.Territory ?? 0;
 
     private static List<nint> Instances(LayoutManager* layout, InstanceType type)
     {

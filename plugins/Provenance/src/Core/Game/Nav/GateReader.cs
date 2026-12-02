@@ -16,11 +16,11 @@ namespace Provenance.Core.Game.Nav;
 internal sealed unsafe class GateReader
 {
     private readonly record struct DoorEntry(PlotGateSource Group, GroundLink Link);
-    private sealed record Visit(uint Territory, HashSet<ulong> DoorBoxes, HashSet<ulong> DoorLeaves, Dictionary<uint, DoorEntry> Doors, LoadingPlotGates Loading);
+    private sealed record Visit(MapLayoutKey Key, HashSet<ulong> DoorBoxes, HashSet<ulong> DoorLeaves, Dictionary<uint, DoorEntry> Doors, LoadingPlotGates Loading);
 
     // Only native keys and plain values live between framework ticks.
     private static Visit? visit;
-    private readonly uint territory;
+    private readonly MapLayoutKey key;
     private readonly bool ward;
     private readonly HashSet<uint> quests = new();
     private readonly HashSet<ulong> activeDoorBoxes = new(), activeDoorLeaves = new();
@@ -36,10 +36,10 @@ internal sealed unsafe class GateReader
     public List<LayoutPiece> ClosedPlots { get; } = new();
     public bool WaitingForSolidPlot { get; private set; }
 
-    public GateReader(uint territory)
+    public GateReader(MapLayoutKey key)
     {
-        this.territory = territory;
-        var row = Services.Data.GetExcelSheet<TerritoryType>().GetRowOrDefault(territory);
+        this.key = key;
+        var row = Services.Data.GetExcelSheet<TerritoryType>().GetRowOrDefault(key.Territory);
         if (row is not { } zone) return;
         ward = zone.TerritoryIntendedUse.RowId == 13;
         if (zone.ZoneSharedGroup.RowId == 0
@@ -55,14 +55,14 @@ internal sealed unsafe class GateReader
 
     public bool IsDoorBox(nint address) => boxes.Contains(address);
     public bool TryLeaf(nint address, out Matrix4x4? rest) => leaves.TryGetValue(address, out rest);
-    public static bool IsWatchedDoorBox(uint territory, ulong mapKey)
-        => visit is { } seen && seen.Territory == territory && seen.DoorBoxes.Contains(mapKey);
-    public static bool IsWatchedDoorLeaf(uint territory, ulong mapKey)
-        => visit is { } seen && seen.Territory == territory && seen.DoorLeaves.Contains(mapKey);
+    public static bool IsWatchedDoorBox(MapLayoutKey key, ulong mapKey)
+        => visit is { } seen && seen.Key == key && seen.DoorBoxes.Contains(mapKey);
+    public static bool IsWatchedDoorLeaf(MapLayoutKey key, ulong mapKey)
+        => visit is { } seen && seen.Key == key && seen.DoorLeaves.Contains(mapKey);
 
     public IReadOnlyList<GroundLink> Publish()
     {
-        visit = new Visit(territory, activeDoorBoxes, activeDoorLeaves, doors, loading);
+        visit = new Visit(key, activeDoorBoxes, activeDoorLeaves, doors, loading);
         var links = new List<GroundLink>(doors.Count);
         foreach (var entry in doors.Values) links.Add(entry.Link);
         links.Sort((a, b) => a.Id.CompareTo(b.Id));
@@ -74,8 +74,7 @@ internal sealed unsafe class GateReader
     {
         var world = LayoutWorld.Instance();
         if (visit is not { } seen || !seen.Doors.TryGetValue(id, out var entry) || world == null
-            || world->ActiveLayout == null || world->ActiveLayout->InitState != 7
-            || world->ActiveLayout->TerritoryTypeId != seen.Territory) return null;
+            || ZoneReader.LayoutKey(world->ActiveLayout) != seen.Key) return null;
         var layout = entry.Group.Global ? world->GlobalLayout : world->ActiveLayout;
         var group = FindGroup(layout, entry.Group.MapKey);
         if (group == null) return null;
@@ -84,12 +83,11 @@ internal sealed unsafe class GateReader
     }
 
     /// <summary>After a collider-watch pass, recheck a bounded number of partially loaded plots by their fixed group keys.</summary>
-    public static bool PlotBecameReady(uint territory)
+    public static bool PlotBecameReady(MapLayoutKey key)
     {
-        if (visit is not { } seen || seen.Territory != territory || seen.Loading.Empty) return false;
+        if (visit is not { } seen || seen.Key != key || seen.Loading.Empty) return false;
         var world = LayoutWorld.Instance();
-        if (world == null || world->ActiveLayout == null || world->ActiveLayout->InitState != 7
-            || world->ActiveLayout->TerritoryTypeId != territory) return false;
+        if (world == null || ZoneReader.LayoutKey(world->ActiveLayout) != key) return false;
         return seen.Loading.AnyReady(source =>
         {
             var layout = source.Global ? world->GlobalLayout : world->ActiveLayout;

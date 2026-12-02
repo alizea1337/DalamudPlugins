@@ -16,7 +16,7 @@ namespace Provenance.Core.Game.Nav;
 /// building itself runs on background threads.
 /// </summary>
 /// <remarks>
-/// The zone is the one the layout names (<see cref="ZoneReader.LayoutKey"/>), so its tiles are always filed under the
+/// The zone is the one the layout names (<see cref="MapLayoutKey"/>), so its tiles are always filed under the
 /// zone they were read from. Within a zone, colliders switched on or off (quest steps, Cosmic stages, festivals) are
 /// noticed by a walk spread over frames (<see cref="ActiveWalk"/>); once a change has held for <see cref="Settle"/>
 /// the zone is read again and its map carries on (<see cref="NavMaps.Refresh"/>): the tiles already built go on
@@ -44,13 +44,14 @@ internal sealed class MapWatch : IDisposable, IReportSection
     private readonly Stopwatch sinceTry = Stopwatch.StartNew();
     private readonly Stopwatch clock = Stopwatch.StartNew();
     private readonly ActiveWalk walk = new();
+    private readonly SteadyChange layoutWait = new(TimeSpan.FromSeconds(5));
     private readonly YardReader yardReader = new();
     private YardChanges yard = new();
     private uint intendedUse;
     private SteadyChange steady = new(Settle);
     private bool walking;
-    private ulong? zoneKey;
-    private ulong? pendingKey;
+    private MapLayoutKey? zoneKey;
+    private MapLayoutKey? pendingKey;
     private Stopwatch? houseClock;
     private MapBuildSpeed? speed;
     private string? lastProblem;
@@ -58,6 +59,7 @@ internal sealed class MapWatch : IDisposable, IReportSection
     public MapWatch(Configuration config)
     {
         this.config = config;
+        layoutWait.Reset(0);
         Experience = new NavigationExperience();
         Maps = new NavMaps(new MapEnvironment
         {
@@ -111,18 +113,19 @@ internal sealed class MapWatch : IDisposable, IReportSection
             {
                 Maps.Leave();
                 Maps.Enabled = false;
+                Forget();
             }
-            Forget();
             return;
         }
         Maps.Enabled = true;
 
         // Logged out, or on the way to another zone: that zone's build stops. A trip within the zone (the aethernet,
         // a teleport to another of its aetherytes) keeps it: the zone's layout stays as it was.
-        if (!Services.ClientState.IsLoggedIn || (Maps.Territory != 0 && Services.ClientState.TerritoryType != Maps.Territory))
+        var clientTerritory = Services.ClientState.TerritoryType;
+        if (!Services.ClientState.IsLoggedIn || clientTerritory == 0 || (Maps.Territory != 0 && clientTerritory != Maps.Territory))
         {
-            if (zoneKey != null || pendingKey != null || Maps.Territory != 0) Maps.Leave();
-            Forget();
+            if (zoneKey != null || pendingKey != null || Maps.Territory != 0) { Maps.Leave(); Forget(); }
+            else layoutWait.Reset(0);
             return;
         }
         var c = Services.Condition;
@@ -130,6 +133,7 @@ internal sealed class MapWatch : IDisposable, IReportSection
         {
             // Wards and subdivisions share a territory id. No geometry from this visit may answer in the next.
             if (intendedUse == HousingOutdoor) { Maps.Leave(); Forget(); }
+            layoutWait.Reset(0);
             return;
         }
 
@@ -137,10 +141,18 @@ internal sealed class MapWatch : IDisposable, IReportSection
         if (sinceKey.Elapsed >= TimeSpan.FromMilliseconds(250) && (pendingKey == null || sinceTry.Elapsed >= HouseRetry))
         {
             sinceKey.Restart();
-            if (ZoneReader.LayoutKey() is { } layout && layout.Key != zoneKey)
+            if (ZoneReader.LayoutKey() is not { } layout)
+            {
+                if (zoneKey != null || pendingKey != null) { Maps.Leave(); Forget(); }
+                if (layoutWait.Observe(clientTerritory, clock.Elapsed))
+                    DebugLog.Write("map", $"zone {clientTerritory}: still waiting for its layout ({ZoneReader.DescribeWait()})");
+                return;
+            }
+            layoutWait.Reset(0);
+            if (layout != zoneKey)
             {
                 sinceTry.Restart();
-                Enter(layout.Key, layout.Territory, reread: false);
+                Enter(layout, reread: false);
             }
         }
 
@@ -153,7 +165,7 @@ internal sealed class MapWatch : IDisposable, IReportSection
                 // The character may move directly to a different ward without changing the layout's territory key.
                 Maps.Leave();
                 Forget();
-                Enter(wardKey, territory, reread: false);
+                Enter(wardKey, reread: false);
                 if (zoneKey != wardKey) return;
             }
             var accepted = yard.Observe(snapshot, clock.Elapsed);
@@ -165,15 +177,15 @@ internal sealed class MapWatch : IDisposable, IReportSection
         if (zoneKey is { } current && (walking || sinceActive.Elapsed >= ActiveEvery))
         {
             walking = true;
-            if (walk.Step() is { } hash)
+            if (walk.Step(current) is { } hash)
             {
                 walking = false;
                 sinceActive.Restart();
-                var changed = steady.Observe(hash, clock.Elapsed) || GateReader.PlotBecameReady(Maps.Territory);
-                if (changed && ZoneReader.LayoutKey() is { } layout && layout.Key == current)
+                var changed = steady.Observe(hash, clock.Elapsed) || GateReader.PlotBecameReady(current);
+                if (changed && ZoneReader.LayoutKey() == current)
                 {
-                    DebugLog.Write("map", $"zone {layout.Territory}: collision changed; reading the zone again");
-                    Enter(layout.Key, layout.Territory, reread: true);
+                    DebugLog.Write("map", $"zone {current.Territory}: collision changed; reading the zone again");
+                    Enter(current, reread: true);
                 }
             }
         }
@@ -188,6 +200,7 @@ internal sealed class MapWatch : IDisposable, IReportSection
     private void Forget()
     {
         zoneKey = pendingKey = null;
+        layoutWait.Reset(0);
         houseClock = null;
         if (intendedUse == HousingOutdoor) yard = new YardChanges();
         intendedUse = 0;
@@ -207,8 +220,9 @@ internal sealed class MapWatch : IDisposable, IReportSection
     /// The zone as laid out now is new (or its switched colliders changed, <paramref name="reread"/>): read it and hand
     /// it over (a house once its collision has loaded).
     /// </summary>
-    private void Enter(ulong key, uint territory, bool reread)
+    private void Enter(MapLayoutKey key, bool reread)
     {
+        var territory = key.Territory;
         var row = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.TerritoryType>().GetRowOrDefault(territory);
         if (row is not { } zone || Services.Objects.LocalPlayer is not { } me) return;
         if (!reread && pendingKey != key)
@@ -230,7 +244,7 @@ internal sealed class MapWatch : IDisposable, IReportSection
             houseClock ??= Stopwatch.StartNew();
             var waited = houseClock.Elapsed >= HouseWait;
             if (ZoneReader.CollisionLoading() && !waited) return;
-            var plain = ZoneReader.Read(territory, zone.Bg.ExtractText(), flight: false, saved: false, out why);
+            var plain = ZoneReader.Read(key, zone.Bg.ExtractText(), flight: false, saved: false, out why);
             layout = plain == null ? null : ZoneReader.WithLive(plain, out why);
             // The collision scene stayed busy: map the house from its layout alone rather than not at all.
             if (layout == null && plain != null && waited)
@@ -243,7 +257,7 @@ internal sealed class MapWatch : IDisposable, IReportSection
         else
         {
             var clock = Stopwatch.StartNew();
-            layout = ZoneReader.Read(territory, zone.Bg.ExtractText(), flight, saved: true, out why);
+            layout = ZoneReader.Read(key, zone.Bg.ExtractText(), flight, saved: true, out why);
             if (layout != null) DebugLog.Write("map", $"zone {territory}: laid out from memory in {clock.Elapsed.TotalMilliseconds:0} ms (framework thread)");
             if (layout == null)
             {

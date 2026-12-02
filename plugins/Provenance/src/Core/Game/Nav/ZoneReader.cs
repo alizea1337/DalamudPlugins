@@ -36,58 +36,80 @@ internal static unsafe class ZoneReader
     private const int MaxLive = 20_000;
 
     /// <summary>
-    /// A number for the zone as the game has it laid out right now (zone, content, layer filter, festivals and their
-    /// phases) and the zone itself as the layout names it, or null while it is loading or changing: when the number
-    /// changes, the zone is read again. Cheap: a few reads, no allocation. The zone comes from the layout, not from the
-    /// client's idea of where it is, so a zone's tiles are always filed under the zone they were read from.
+    /// The zone and stage the loaded layout identifies, once it agrees with the client. A layout still in
+    /// transition is tried on a later frame.
     /// </summary>
-    public static (ulong Key, uint Territory)? LayoutKey()
+    public static MapLayoutKey? LayoutKey()
     {
         var world = LayoutWorld.Instance();
-        if (world == null) return null;
-        var layout = world->ActiveLayout;
-        if (layout == null || layout->InitState != 7) return null;
-        // 1-4: festivals being switched (layers come and go over about a second).
-        if (layout->FestivalStatus is >= 1 and <= 4 || layout->InsideFestivalTransitionLayerUpdate) return null;
+        return world == null ? null : LayoutKey(world->ActiveLayout);
+    }
+
+    /// <summary>Samples the reason for a long wait once, on the framework thread.</summary>
+    public static string DescribeWait()
+    {
+        var world = LayoutWorld.Instance();
+        return world == null ? "no layout world" : DescribeLayout(world->ActiveLayout);
+    }
+
+    internal static string DescribeLayout(LayoutManager* layout)
+    {
+        if (layout == null) return "no active layout";
+        if (layout->InitState != 7) return $"layout loading state {layout->InitState} (ready is 7)";
+        if (!Settled(layout)) return $"festival state {layout->FestivalStatus}, updating layers {layout->InsideFestivalTransitionLayerUpdate}";
+        return layout->TerritoryTypeId != 0
+            ? $"layout territory {layout->TerritoryTypeId}, layer filter {layout->LayerFilterKey:X}"
+            : $"layout territory 0, layer filter {layout->LayerFilterKey:X} (territory {FilterTerritory(layout)})";
+    }
+
+    // 1-4: festival layers come and go over about a second.
+    internal static bool Settled(LayoutManager* layout) => layout != null && layout->InitState == 7
+        && layout->FestivalStatus is not (>= 1 and <= 4) && !layout->InsideFestivalTransitionLayerUpdate;
+
+    internal static MapLayoutKey? LayoutKey(LayoutManager* layout)
+    {
+        if (!Settled(layout) || !Services.ClientState.IsLoggedIn) return null;
         var hash = 14695981039346656037UL;
-        void Mix(ulong value)
+        foreach (var festival in layout->ActiveFestivals)
         {
-            for (var shift = 0; shift < 64; shift += 8)
-            {
-                hash ^= (byte)(value >> shift);
-                hash *= 1099511628211UL;
-            }
+            hash ^= (uint)festival.Id << 16 | festival.Phase;
+            hash *= 1099511628211UL;
         }
-        Mix(layout->TerritoryTypeId);
-        Mix(layout->CfcId);
-        Mix(layout->LayerFilterKey);
-        foreach (var festival in layout->ActiveFestivals) Mix((ulong)festival.Id << 16 | festival.Phase);
-        return (hash, layout->TerritoryTypeId);
+        return MapLayoutKey.For(Services.ClientState.TerritoryType, layout->TerritoryTypeId, FilterTerritory(layout),
+            layout->CfcId, layout->LayerFilterKey, hash);
+    }
+
+    private static uint FilterTerritory(LayoutManager* layout)
+    {
+        var key = layout->LayerFilterKey;
+        if (layout->TerritoryTypeId != 0 || key == 0) return 0;
+        return layout->Filters.TryGetValuePointer(in key, out var filter) && filter != null && filter->Value != null
+            ? filter->Value->TerritoryTypeId : 0;
     }
 
     /// <summary>
     /// The zone as laid out now; null with the reason when it can't be read. <paramref name="bg"/> is the territory's
     /// background path (<c>TerritoryType.Bg</c>), the fallback for the ground's folder.
     /// </summary>
-    public static ZoneLayout? Read(uint territory, string bg, bool flight, bool saved, out string? why)
+    public static ZoneLayout? Read(MapLayoutKey expected, string bg, bool flight, bool saved, out string? why)
     {
         why = null;
         var world = LayoutWorld.Instance();
-        if (world == null || world->ActiveLayout == null || world->ActiveLayout->InitState != 7)
+        if (world == null || !Settled(world->ActiveLayout))
         {
             why = "the zone's layout isn't loaded";
             return null;
         }
-        if (world->ActiveLayout->TerritoryTypeId != territory)
+        if (LayoutKey(world->ActiveLayout) != expected)
         {
-            why = "the layout is another zone's";
+            why = "the zone's layout has changed";
             return null;
         }
         var folders = new List<string>();
         var pieces = new List<LayoutPiece>();
         var aetherytes = new List<Vector3>();
         var seen = new HashSet<nint>();
-        var gates = new GateReader(territory);
+        var gates = new GateReader(expected);
         foreach (var layout in new[] { world->ActiveLayout, world->GlobalLayout })
         {
             if (layout == null || layout->InitState != 7) continue;
@@ -113,7 +135,7 @@ internal static unsafe class ZoneReader
         }
         return new ZoneLayout
         {
-            Territory = territory,
+            Territory = expected.Territory,
             TerrainFolders = folders,
             Pieces = pieces,
             Doors = gates.Publish(),

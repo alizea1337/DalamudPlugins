@@ -1,5 +1,6 @@
 using FFXIVClientStructs.FFXIV.Client.LayoutEngine;
 using FFXIVClientStructs.FFXIV.Client.LayoutEngine.Layer;
+using Provenance.Core.Logic.Nav.Maps;
 
 namespace Provenance.Core.Game.Nav;
 
@@ -29,10 +30,10 @@ internal sealed unsafe class ActiveWalk
     }
 
     /// <summary>One frame's share of the walk: the number when this frame finished a pass, otherwise null.</summary>
-    public ulong? Step()
+    public ulong? Step(MapLayoutKey visit)
     {
         var world = LayoutWorld.Instance();
-        if (world == null || world->ActiveLayout == null || world->ActiveLayout->InitState != 7)
+        if (world == null || ZoneReader.LayoutKey(world->ActiveLayout) != visit)
         {
             Restart();
             return null;
@@ -68,9 +69,9 @@ internal sealed unsafe class ActiveWalk
                     {
                         var box = (CollisionBoxLayoutInstance*)instance;
                         var material = (ulong)box->MaterialIdHigh << 32 | box->MaterialIdLow;
-                        present = ZoneReader.BoxPresent(instance, material, GateReader.IsWatchedDoorBox(layout->TerritoryTypeId, entry.Item1));
+                        present = ZoneReader.BoxPresent(instance, material, GateReader.IsWatchedDoorBox(visit, entry.Item1));
                     }
-                    else if (GateReader.IsWatchedDoorLeaf(layout->TerritoryTypeId, entry.Item1)) present = false;
+                    else if (GateReader.IsWatchedDoorLeaf(visit, entry.Item1)) present = false;
                     Mix(entry.Item1 << 1 | (present ? 1UL : 0));
                 }
                 position++;

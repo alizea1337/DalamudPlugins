@@ -13,9 +13,9 @@ public sealed class SceneCommand : ICommand
     public string Help => "scene <territory|all> [--festivals] [--conditional] [--all-variants] [--stage KEY]\n"
         + "Loads the zone from the game's files and prints what it holds: placements by origin, meshes, triangles,\n"
         + "bounds, load time, memory, and how many triangles carry each kind of surface and each raw material.\n"
-        + "--festivals adds the layers of seasonal events, --conditional the colliders the game switches on and off,\n"
-        + "--all-variants the layers of every variant of the background at once, --stage those of one more variant\n"
-        + "(a stage of Cosmic Exploration, say; navlab layout lists the keys).";
+        + "--festivals adds seasonal layers. --conditional includes colliders the game switches on and off.\n"
+        + "--all-variants loads every variant at once. --stage selects a territory variant or adds a stage\n"
+        + "to the territory's base layout. Run navlab layout to list the keys.";
 
     public int Run(string[] args, Bench bench)
     {
@@ -54,7 +54,7 @@ public sealed class SceneCommand : ICommand
         var scene = zone.Scene;
         var c = zone.Counts;
 
-        Console.WriteLine($"{info.Territory} {info.Name} ({Bench.WalkableUses.GetValueOrDefault(info.Use, "use " + info.Use)}; {info.Bg}; variant {zone.Variant:X}{(options.Stage is { } stage ? $" with stage {stage:X}" : "")})");
+        Console.WriteLine($"{info.Territory} {info.Name} ({Bench.WalkableUses.GetValueOrDefault(info.Use, "use " + info.Use)}; {info.Bg}; variant {zone.Variant:X}{(options.Stage is { } stage && stage != zone.Variant ? $" with stage {stage:X}" : "")})");
         var stages = zone.Files.Variants.Where(v => v.Territory == 0).Select(v => v.Key.ToString("X")).ToList();
         if (stages.Count > 0 && options.Stage == null && !options.AllVariants)
             Console.WriteLine($"  the background has {stages.Count} stages the game picks as it runs (--stage {stages[0]} … {stages[^1]}); none is loaded, so only what all stages share is here");

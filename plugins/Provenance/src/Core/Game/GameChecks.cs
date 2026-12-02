@@ -5,6 +5,7 @@ using System.Reflection;
 using FFXIVClientStructs.FFXIV.Client.LayoutEngine;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using Lumina.Excel;
+using Provenance.Core.Game.Nav;
 using Provenance.Core.Logic.Diagnostics;
 
 namespace Provenance.Core.Game;
@@ -148,13 +149,13 @@ internal static unsafe class GameChecks
         var world = LayoutWorld.Instance();
         var layout = world == null ? null : world->ActiveLayout;
         var territory = Services.ClientState.TerritoryType;
-        if (layout == null || layout->InitState != 7)
+        if (!ZoneReader.Settled(layout))
             items.Add(new CheckItem("Own navigation", CheckKind.Structure, "the zone's layout", CheckState.WhenSeen, "still loading; run it again in a moment"));
-        else if (layout->TerritoryTypeId == territory)
+        else if (ZoneReader.LayoutKey(layout) != null)
             items.Add(CheckItem.Ok("Own navigation", CheckKind.Structure, $"the zone's layout (zone {territory})"));
         else
             items.Add(CheckItem.Broken("Own navigation", CheckKind.Structure, "the zone's layout",
-                $"the layout says zone {layout->TerritoryTypeId}, the client {territory}", "the map is read for the wrong zone; own navigation can't be trusted until it's fixed"));
+                $"{ZoneReader.DescribeLayout(layout)}, client territory {territory}", "the map waits until the layout and the client agree"));
         return items;
     }
 }

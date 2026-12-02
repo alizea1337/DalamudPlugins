@@ -560,6 +560,41 @@ public class NavMapsTests
     }
 
     [Fact]
+    public void EnteringElysionReadsAndSavesTheMapForItsActiveStage()
+    {
+        const uint elysion = 1073;
+        var setup = new Setup();
+        using var maps = setup.Maps();
+        var start = new Vector3(8, 0, 8);
+
+        // Elysion's level lists these two stage filters against territory 1073.
+        // The layout can identify a stage by its filter and leave the direct territory at zero.
+        var stage = MapLayoutKey.For(elysion, layoutTerritory: 0, filterTerritory: elysion, content: 0, layerFilter: 0x4161E, festivals: 0);
+        Assert.True(stage.HasValue);
+        maps.Enter(Zone(territory: stage.Value.Territory), start);
+        Assert.True(maps.WaitSettled(Long));
+        Assert.Equal(elysion, maps.Progress.Territory);
+        Assert.Equal(NavStatus.Ready, maps.Nearest(start, 1, 2).Status);
+        Assert.Equal(elysion, Assert.Single(setup.Store.Files).Key);
+        var next = MapLayoutKey.For(elysion, layoutTerritory: 0, filterTerritory: elysion, content: 0, layerFilter: 0x4161F, festivals: 0);
+        Assert.True(next.HasValue);
+        Assert.NotEqual(stage, next);
+    }
+
+    [Theory]
+    [InlineData(1073, 960, 0x4161E, 1073)] // The old layout still names Ultima Thule.
+    [InlineData(960, 0, 0x4161E, 1073)]    // The old Elysion stage is still visible on the return trip.
+    [InlineData(1073, 0, 0x41EDC, 0)]      // This Elysion filter has no territory of its own.
+    [InlineData(1073, 0, 0, 1073)]         // No active filter to identify the layout.
+    [InlineData(0, 1073, 0, 0)]            // The client is between zones.
+    public void LoadingOrUnidentifiedLayoutsCannotBecomeTheClientsMap(uint client, uint direct, uint filter, uint filteredTerritory)
+        => Assert.Null(MapLayoutKey.For(client, direct, filteredTerritory, content: 0, layerFilter: filter, festivals: 0));
+
+    [Fact]
+    public void ALayoutNamingTheCurrentZoneNeedsNoFilter()
+        => Assert.Equal(960u, MapLayoutKey.For(960, 960, filterTerritory: 0, content: 0, layerFilter: 0, festivals: 0)?.Territory);
+
+    [Fact]
     public void ASwitchedColliderKeepsTheReadyTilesAnsweringWhileTheChangedOnesAreBuilt()
     {
         var setup = new Setup();
