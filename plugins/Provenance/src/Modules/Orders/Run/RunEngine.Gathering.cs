@@ -34,9 +34,8 @@ internal sealed partial class RunEngine
 
         // The crafter gets the whole order now, so it can work between timed nodes and fish windows.
         var jobs = CraftJobs();
-        Crafter.Begin(jobs);
+        Crafter.Begin(jobs, betweenWindows: true);
         craftQueueBuilt = true;
-        Crafter.DeferMissing = true;
         Crafter.RequestPause();
 
         workTargets = GathererTargets(targets);
@@ -199,6 +198,7 @@ internal sealed partial class RunEngine
 
         var decision = Decide();
         NextWindow = decision.NextWindow;
+        if (decision.Mode == GatherMode.Gather) Crafter.AllowDeferredJobs();
         if (StuckOnUnreachable()) return;
         var (want, work) = WantedWorker();
         if (TickSwitch(want, busy)) return;
@@ -262,7 +262,7 @@ internal sealed partial class RunEngine
         if (Phase != RunPhase.Running || yielding) return;
         // The fisher wants to be at the water early (its lead, the predators for Fisher's Intuition).
         var fishCalls = Fish.HasWorkNow;
-        if (decision.Mode != GatherMode.CraftMeanwhile || fishCalls || Crafter.WaitingForMaterials || Crafter.Finished)
+        if (decision.Mode != GatherMode.CraftMeanwhile || fishCalls || Crafter.WaitingForReadyRecipe || Crafter.Finished)
         {
             yielding = true;
             Crafter.RequestYield();

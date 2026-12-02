@@ -75,7 +75,6 @@ internal sealed partial class RunEngine
         craftingBetween = true;
         yielding = false;
         safeWaitSaid = false;
-        Crafter.DeferMissing = true;
         Crafter.Resume();
         Headline = CraftingWhile();
         Add(CraftMeanwhileReason(next) + "; crafting in the meantime.", false);
