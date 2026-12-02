@@ -20,6 +20,31 @@ internal readonly record struct CraftSetupRequest(uint? ExpectedId, DateTime Sub
     }
 }
 
+internal enum MissionRecipeInput { OpenList, SelectRow }
+
+/// <summary>One mission recipe may open its list twice and select its row twice, including any recovery after the list closes.</summary>
+internal sealed class MissionRecipeSetup(DateTime startedAt)
+{
+    public static readonly TimeSpan Window = TimeSpan.FromSeconds(12);
+    // Four inputs, each with a window to submit it and a window to observe it.
+    private readonly DateTime finishBy = startedAt + Window * 8;
+    private readonly (int Sent, bool Outstanding)[] inputs = new (int, bool)[2];
+
+    public bool Expired(DateTime now) => now >= finishBy;
+
+    public bool TrySubmit(MissionRecipeInput input, DateTime now, out bool repeated)
+    {
+        ref var state = ref inputs[(int)input];
+        repeated = state.Outstanding;
+        if (state.Sent >= 2 || now + Window > finishBy) return false;
+        state.Sent++;
+        state.Outstanding = true;
+        return true;
+    }
+
+    public void Confirm(MissionRecipeInput input) => inputs[(int)input].Outstanding = false;
+}
+
 /// <summary>Checks live stats before a recipe uses a rotation, including after a gathering window.</summary>
 internal sealed class CraftPreparation
 {

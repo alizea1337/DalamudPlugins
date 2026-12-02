@@ -121,7 +121,7 @@ internal sealed unsafe class Crafter
     private bool leaveStanceOnPause;
     private CraftSetupRequest? submittedSetup;
     private bool retryingSetup;
-    private bool missionListConfirmed;
+    private MissionRecipeSetup? missionSetup;
     private DateTime lastEquip;
 
     /// <summary>A <see cref="CraftJob.LiveRecipe"/> job: the game's numbers for the recipe when they differ from the sheet's (null: the sheet's).</summary>
@@ -745,11 +745,16 @@ internal sealed unsafe class Crafter
         if (deadline == default) deadline = DateTime.UtcNow + SetupWindow;
         if (DateTime.UtcNow > deadline) { Fail("The recipe didn't open."); return; }
         Status = "Opening the recipe";
-        RequestRecipeLog(id);
+        var agent = AgentRecipeNote.Instance();
+        if (Scene.Busy || agent == null) return;
+        agent->OpenRecipeByRecipeId(id);
+        TrackSetup(id);
+        Wait(1);
     }
 
     /// <summary>The mission's crafting log (Cosmic Exploration).</summary>
     private const string CosmicNotebook = "WKSRecipeNotebook";
+    private const string MissionRecipeOpenFailure = "The mission's crafting log didn't open on its recipe.";
 
     /// <summary>
     /// A mission recipe: the game opens the mission's own crafting log for it, listing only the mission's recipes;
@@ -757,33 +762,36 @@ internal sealed unsafe class Crafter
     /// </summary>
     private void OpenCosmicRecipe(uint id)
     {
+        var now = DateTime.UtcNow;
+        missionSetup ??= new(now);
         var notebook = Addon(CosmicNotebook);
         var ready = notebook != null && GenericHelpers.IsAddonReady(notebook);
         if (ready && SelectedRecipe() == id) { Wait(0.4); Go(Step.Ingredients, keepWait: true); return; }
-        if (deadline == default) deadline = DateTime.UtcNow + SetupWindow;
-        if (DateTime.UtcNow > deadline) { Fail("The mission's crafting log didn't open on its recipe."); return; }
+        if (deadline == default) deadline = now + MissionRecipeSetup.Window;
+        if (now > deadline || missionSetup.Expired(now)) { Fail(MissionRecipeOpenFailure); return; }
         Status = "Opening the mission's recipe";
         if (Scene.Busy) return;
-        if (ready && RecipeRow(id) is >= 0 and var row)
+        var row = ready ? RecipeRow(id) : -1;
+        var input = row >= 0 ? MissionRecipeInput.SelectRow : MissionRecipeInput.OpenList;
+        var agent = row < 0 ? AgentRecipeNote.Instance() : null;
+        if (row < 0 && agent == null) return;
+        if (!missionSetup.TrySubmit(input, now, out var repeated)) { Fail(MissionRecipeOpenFailure); return; }
+        if (row >= 0)
         {
             Callback.Fire(notebook, false, 0, row);
-            TrackSetup(id);
             Wait(0.6);
-            return;
         }
-        RequestRecipeLog(id);
+        else
+        {
+            agent->OpenRecipeByRecipeId(id);
+            Wait(1);
+        }
+        submittedSetup = new(row >= 0 ? id : null, DateTime.UtcNow, MissionRecipeSetup.Window, repeated);
+        retryingSetup = false;
     }
 
-    private void RequestRecipeLog(uint id)
-    {
-        var agent = AgentRecipeNote.Instance();
-        if (Scene.Busy || agent == null) return;
-        agent->OpenRecipeByRecipeId(id);
-        TrackSetup(Current!.Cosmic ? null : id);
-        Wait(1);
-    }
-
-    private TimeSpan SetupWindow => TimeSpan.FromSeconds(step == Step.SwitchJob ? 15 : Current!.Cosmic ? 12 : 10);
+    private TimeSpan SetupWindow => step == Step.SwitchJob ? TimeSpan.FromSeconds(15)
+        : Current!.Cosmic ? MissionRecipeSetup.Window : TimeSpan.FromSeconds(10);
 
     private void TrackSetup(uint? expected) => submittedSetup = new(expected, DateTime.UtcNow, SetupWindow, retryingSetup);
 
@@ -807,11 +815,11 @@ internal sealed unsafe class Crafter
             case CraftSetupProgress.Applied:
                 submittedSetup = null;
                 retryingSetup = false;
-                if (request.ExpectedId == null && !missionListConfirmed)
+                if (missionSetup != null)
                 {
-                    // Opening the mission list and selecting a row are two separate game requests.
-                    missionListConfirmed = true;
-                    deadline = now + SetupWindow;
+                    var input = request.ExpectedId.HasValue ? MissionRecipeInput.SelectRow : MissionRecipeInput.OpenList;
+                    missionSetup.Confirm(input);
+                    if (input == MissionRecipeInput.OpenList) deadline = now + MissionRecipeSetup.Window;
                 }
                 return false;
             case CraftSetupProgress.Waiting:
@@ -850,7 +858,12 @@ internal sealed unsafe class Crafter
     private void CosmicIngredients()
     {
         if (macro.Count == 0) { Go(Step.Solve); return; }
-        if (!Ready(CosmicNotebook) || SelectedRecipe() != Current!.Recipe.RecipeId) { Go(Step.OpenRecipe); return; }
+        if (!Ready(CosmicNotebook) || SelectedRecipe() != Current!.Recipe.RecipeId)
+        {
+            if (missionSetup?.Expired(DateTime.UtcNow) == true) Fail(MissionRecipeOpenFailure);
+            else Go(Step.OpenRecipe);
+            return;
+        }
         var entry = SelectedEntry();
         if (entry == null) { Wait(0.3); return; }
         var ingredients = entry->Ingredients;
@@ -1646,7 +1659,7 @@ internal sealed unsafe class Crafter
         preparation = null;
         submittedSetup = null;
         retryingSetup = false;
-        missionListConfirmed = false;
+        if (next is not (Step.OpenRecipe or Step.Ingredients)) missionSetup = null;
         deadline = default;
         if (next is not Step.Ingredients) { attempts = 0; swaps = 0; }
         if (!keepWait) waitUntil = DateTime.UtcNow;

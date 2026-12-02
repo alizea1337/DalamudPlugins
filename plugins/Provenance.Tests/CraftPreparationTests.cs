@@ -99,4 +99,30 @@ public sealed class CraftPreparationTests
         Assert.Equal(CraftSetupProgress.Applied, retry.Observe(37820, Start.AddSeconds(10)));
         Assert.Equal(CraftSetupProgress.TimedOut, retry.Observe(37822, Start.AddSeconds(10)));
     }
+
+    [Fact]
+    public void Reopening_a_confirmed_mission_list_preserves_the_unanswered_row_selection()
+    {
+        var setup = new MissionRecipeSetup(Start);
+        Assert.True(setup.TrySubmit(MissionRecipeInput.OpenList, Start, out var repeatOpen));
+        Assert.False(repeatOpen);
+        setup.Confirm(MissionRecipeInput.OpenList);
+        Assert.True(setup.TrySubmit(MissionRecipeInput.SelectRow, Start.AddSeconds(1), out var repeatRow));
+        Assert.False(repeatRow);
+        Assert.True(setup.TrySubmit(MissionRecipeInput.OpenList, Start.AddSeconds(14), out repeatOpen));
+        Assert.False(repeatOpen);
+        setup.Confirm(MissionRecipeInput.OpenList);
+        Assert.True(setup.TrySubmit(MissionRecipeInput.SelectRow, Start.AddSeconds(15), out repeatRow));
+        Assert.True(repeatRow);
+        Assert.False(setup.TrySubmit(MissionRecipeInput.OpenList, Start.AddSeconds(16), out _));
+        Assert.False(setup.TrySubmit(MissionRecipeInput.SelectRow, Start.AddSeconds(16), out _));
+    }
+
+    [Fact]
+    public void A_mission_setup_has_a_last_submission_time_even_with_unused_inputs()
+    {
+        var setup = new MissionRecipeSetup(Start);
+        Assert.False(setup.TrySubmit(MissionRecipeInput.OpenList, Start.AddMinutes(2), out _));
+        Assert.False(setup.TrySubmit(MissionRecipeInput.SelectRow, Start.AddMinutes(2), out _));
+    }
 }
