@@ -253,12 +253,12 @@ internal sealed unsafe class QuestFighter
             hurtAt = now;
             closedIn = false;
         }
-        // Once, before anything is done to it: does the game let the character attack it at all? (Not asked of one
-        // that was subdued or isn't hostile any more: that one takes no attack anyway, and the item's own answer counts.)
+        // Check the game will allow the first attack, including a pull on a passive quest target.
+        // For a subdued mob or a passive target that only needs an item, the item supplies its own check.
         if (!asked)
         {
             asked = true;
-            if (mob.StatusFlags.HasFlag(StatusFlags.Hostile) && !QuestSteps.Subdued(mob) && Refusal(me, mob) == InvalidTarget) { NotOurs(mob); return; }
+            if ((!itemOnly || mob.StatusFlags.HasFlag(StatusFlags.Hostile)) && !QuestSteps.Subdued(mob) && Refusal(me, mob) == InvalidTarget) { NotOurs(mob); return; }
         }
 
         switch (step)

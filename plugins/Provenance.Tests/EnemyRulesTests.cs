@@ -276,6 +276,29 @@ public class EnemyRulesTests
 
     private static EnemyVerdict Verdict(QuestScript q, StepSnapshot s, StepEnemy e) => EnemyRules.Judge(q, s, e).Verdict;
 
+    [Theory]
+    [InlineData(134u, 912u, 9)] // Wildfire sprite in A Shell to Scry On.
+    [InlineData(12u, 56u, 5)] // A defeat objective for a water sprite.
+    public void APassiveFieldEnemyIsPulledOnlyForItsNamedDefeatObjective(uint kind, uint name, byte task)
+    {
+        var q = new QuestScript { Enemies = EnemyRules.Read([], [Row(kind, 1, name, task, 1)], _ => null) };
+        var sprite = Mob(1, kind, name, 130, 0, hostile: false);
+        var s = Snap(q, 1, Thanalan, InZaharak, [sprite], [EliteMarker]);
+        Assert.Equal(sprite, EnemyRules.Next(q, s, new StepMemory()));
+        Assert.Equal(EnemyVerdict.No, Verdict(q, s, sprite with { NameId = 24 }));
+        Assert.Equal(EnemyVerdict.No, Verdict(q, s, sprite with { Position = new Vector3(700, 0, 0) }));
+        Assert.Equal(EnemyVerdict.No, Verdict(q, s, sprite with { Target = EnemyTarget.OtherPlayer, InCombat = true }));
+        Assert.Equal(EnemyVerdict.No, Verdict(q, s, sprite with { Fate = 1 }));
+        Assert.Equal(EnemyVerdict.No, Verdict(q, s, sprite with { Weakened = true }));
+        Assert.Null(EnemyRules.Next(q, Snap(q, 2, Thanalan, InZaharak, [sprite], [EliteMarker]), new StepMemory()));
+        Assert.Null(EnemyRules.Next(q, Snap(q, 1, Forelands, InZaharak, [sprite], [EliteMarker]), new StepMemory()));
+        var unmarked = Snap(q, 1, Thanalan, InZaharak, [sprite]);
+        Assert.Null(EnemyRules.Next(q, unmarked, new StepMemory()));
+        Assert.Equal(EnemyVerdict.Marked, Verdict(q, unmarked, sprite with { Icon = 71224 }));
+        var wildcard = new QuestScript { Enemies = EnemyRules.Read([], [Row(kind, 1, 0, task, 1)], _ => null) };
+        Assert.Equal(EnemyVerdict.No, Verdict(wildcard, s, sprite));
+    }
+
     [Fact]
     public void WhateverAttacksIsAlwaysFought()
     {
