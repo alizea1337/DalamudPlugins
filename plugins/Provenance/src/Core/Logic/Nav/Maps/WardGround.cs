@@ -76,8 +76,8 @@ internal sealed class WardGround(ZoneScene scene, List<TileCoord> tiles, GroundS
         {
             if (piece.GardenGateForward is not { } forward) continue;
             gateKeys.Add(piece.Key);
-            // Approach the opening squarely. A diagonal shortcut round a post can clip the character's shoulder.
-            // Extend the posts along the approach only, without narrowing the opening or adding a walkable top.
+            // Half a radius along the approach keeps diagonal turns clear without closing paths alongside the posts.
+            var approach = ground.AgentRadius * 0.5f;
             for (var side = -1; side <= 1; side += 2)
             {
                 var key = Fnv.Start();
@@ -86,7 +86,7 @@ internal sealed class WardGround(ZoneScene scene, List<TileCoord> tiles, GroundS
                 key.Add(side);
                 pieces.Add(piece with
                 {
-                    World = piece.World * Matrix4x4.CreateTranslation(forward * (side * ground.AgentRadius)),
+                    World = piece.World * Matrix4x4.CreateTranslation(forward * (side * approach)),
                     Key = key.Value, MaterialId = Surfaces.WalkersOnly, MaterialMask = ulong.MaxValue,
                 });
                 gateKeys.Add(key.Value);

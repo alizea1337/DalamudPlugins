@@ -92,13 +92,14 @@ public class NavYardOverlayTests
     [InlineData(1.12f, 0.785f, 16f, true)]
     [InlineData(1.12f, 0.413f, 16f, true)]
     [InlineData(1.12f, 0.6f, 16.03125f, true)]
+    [InlineData(1.12f, 2.410f, 15.828125f, true, 15.6875f)]
     [InlineData(1.8f, 0.413f, 16f, true)]
     [InlineData(0.90f, 0f, 16f, false)]
     [InlineData(0.95f, 0.785f, 16f, false)]
     [InlineData(0f, 0f, 8f, false)]
-    public void WalkingThroughAGardenGateRequiresRoomForTheCharacter(float opening, float yaw, float z, bool passable)
+    public void WalkingThroughAGardenGateRequiresRoomForTheCharacter(float opening, float yaw, float z, bool passable, float x = 7.96875f)
     {
-        var gate = new Vector3(7.96875f, 0, z);
+        var gate = new Vector3(x, 0, z);
         var world = Matrix4x4.CreateRotationY(yaw) * Matrix4x4.CreateTranslation(gate);
         var floor = NavTestFiles.FloorPcb(-2.25f, -32, 2.25f, 32, 0);
         using var maps = new NavMaps(new MapEnvironment
@@ -119,7 +120,7 @@ public class NavYardOverlayTests
         if (!passable) return;
 
         Assert.True(Matrix4x4.Invert(world, out var local));
-        foreach (var (outsideX, insideX) in new[] { (1f, 0f), (1.4f, 1.4f), (-1.4f, -1.4f) })
+        foreach (var (outsideX, insideX) in new[] { (1f, 0f), (1.4f, 1.4f), (-1.4f, -1.4f), (1.6f, -1.6f) })
         {
             var a = Vector3.Transform(new Vector3(outsideX, 0, -5), world);
             var b = Vector3.Transform(new Vector3(insideX, 0, 5), world);
@@ -145,6 +146,41 @@ public class NavYardOverlayTests
                     Assert.True(distance >= Settings.AgentRadius - 0.0001f, $"Only {distance:F4} yalms of clearance beside the gatepost.");
                 }
             }
+        }
+    }
+
+    [Theory]
+    [InlineData(0f, 8.0625f, 1.55f)]
+    [InlineData(0.413f, 16.03125f, 1.55f)]
+    [InlineData(0f, 8.0625f, 1.425f)]
+    public void WalkingAlongTheFrontOfAGatePreservesTheSidePassage(float yaw, float z, float width)
+    {
+        var gate = new Vector3(8, 0, z);
+        var world = Matrix4x4.CreateRotationY(yaw) * Matrix4x4.CreateTranslation(gate);
+        const float postEnd = 0.25f;
+        var passage = NavTestFiles.FloorPcb(-4, -0.625f, 4, postEnd + width, 0);
+        var room = NavTestFiles.FloorPcb(-2, -3, 2, 4, 0);
+        LayoutPiece Floor(string file, float x, ulong key) => new(PieceShape.Mesh, file,
+            Matrix4x4.CreateTranslation(x, 0, 0) * world, 0, 0, ColliderOrigin.Terrain, key);
+        using var maps = new NavMaps(new MapEnvironment
+        {
+            Files = file => file == "passage.pcb" ? passage : room,
+            Ground = Settings, Plan = new WorkerPlan(1, ThreadPriority.Normal, false),
+        }) { Enabled = true };
+        maps.Enter(new ZoneLayout
+        {
+            Territory = 340, OutdoorWard = true, Yard = GardenGate(1.12f, new YardRecord(342, gate, yaw)),
+            Pieces = [Floor("room.pcb", -6, 1), Floor("passage.pcb", 0, 2), Floor("room.pcb", 6, 3)],
+        }, gate);
+        Assert.True(maps.WaitSettled(Wait));
+        var middle = postEnd + width / 2;
+        var a = Vector3.Transform(new Vector3(-6, 0, middle), world);
+        var b = Vector3.Transform(new Vector3(6, 0, middle), world);
+        var walking = new NavRules { Links = GroundLinkUse.WalkOver };
+        foreach (var path in new[] { maps.Ground!.FindPath(a, b, rules: walking), maps.Ground.FindPath(b, a, rules: walking) })
+        {
+            Assert.Equal(PathEnd.Complete, path.End);
+            Assert.Empty(path.Links);
         }
     }
 

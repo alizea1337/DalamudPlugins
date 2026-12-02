@@ -1,6 +1,20 @@
 # Changelog
 
+## 0.32.6
+
+**Walking home through garden gates**
+
+Trips from an estate teleport to the front door can now pass through a narrow garden gate. If the route goes along the front of the gate, Provenance leaves room to walk beside the posts.
+
+### Detailed changelog
+
+- **Gate openings.** The Garden Gate, Wooden Garden Gate and Gardener's Gate are mapped in finer detail. Approaches from either side allow room to turn between the posts, including where two map tiles meet.
+- **Side passages.** A garden path that runs across the front of the gate stays open when there is room between the posts and the edge of the path.
+- **Garden changes.** Routes account for nearby furnishings and overhead clearance. Moving or removing a gate updates that part of the ward map.
+
 ## 0.32.5
+
+*The first gate fix was tagged during testing. The stable updater received these changes in 0.32.6.*
 
 **Walking through narrow garden gates**
 
