@@ -253,8 +253,10 @@ internal sealed unsafe class Homecoming
     private void Walk(string what, uint territory, Vector2 xz, float within, Then next, Func<Vector3?>? exact = null)
     {
         var estateWalk = next == Then.Door || (next == Then.Done && spot?.IsHome == true);
+        var wardWalk = spot?.InHousingWard == true;
         travel.OnFoot = estateWalk;
-        travel.GoTo(what, territory, xz, within, exact, useAethernet: !estateWalk, useSavedLanding: !estateWalk);
+        travel.AllowInZoneTeleport = !estateWalk && !wardWalk;
+        travel.GoTo(what, territory, xz, within, exact, useAethernet: !estateWalk, useSavedLanding: !estateWalk && !wardWalk);
         arrivalLoad = null;
         then = next;
         step = Step.Travel;
@@ -343,6 +345,11 @@ internal sealed unsafe class Homecoming
                         deadline = DateTime.UtcNow.AddSeconds(20);
                         return;
                     default:
+                        if (spot != null && (spot.IsHome || spot.InHousingWard) && !PlaceReach.InPlace(spot))
+                        {
+                            Fail("The walk ended outside the saved place.");
+                            return;
+                        }
                         Done(spot != null ? $"At {PlaceWords.Describe(spot)}." : "Back where the run started.");
                         return;
                 }

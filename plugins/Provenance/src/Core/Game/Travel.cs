@@ -188,6 +188,12 @@ internal sealed unsafe partial class Travel
     /// </summary>
     public bool FailFast { get; set; }
 
+    /// <summary>Allow a walk to restart from an aetheryte in this zone. Housing districts share a zone across wards.</summary>
+    public bool AllowInZoneTeleport { get; set; } = true;
+
+    private bool CanRecoverByTeleport => AllowInZoneTeleport && !OnFoot && !aethernetOnly && inZoneTeleports == 0
+        && Teleporter.NearestTo(territory, null) != null;
+
     /// <summary>
     /// The rules for buildings and raised floors (Travel.Indoors.cs): out of a building on foot first, a target under a
     /// roof reached by an open spot near it, and never getting off in the air beside the target. For trips to NPCs
@@ -852,7 +858,7 @@ internal sealed unsafe partial class Travel
         // Stuck in the air near a target under a roof (rubbing along its wall): come down right here and walk in.
         if (LandWhereStuck(me, target)) return;
         if (AdvancedUnstuck && Unstuck(me, target)) return;
-        if (stuckCount == 2 && !OnFoot && !aethernetOnly && inZoneTeleports == 0 && Teleporter.NearestTo(territory, null) != null)
+        if (stuckCount == 2 && CanRecoverByTeleport)
         {
             // Second time: start over from the zone's aetheryte.
             TeleportInZone();
@@ -939,7 +945,7 @@ internal sealed unsafe partial class Travel
             }
             default:
                 // 4: teleport to the zone's aetheryte (when there is one), 5 and later: give up.
-                if (stuckCount == 4 && !OnFoot && !aethernetOnly && inZoneTeleports == 0 && Teleporter.NearestTo(territory, null) != null)
+                if (stuckCount == 4 && CanRecoverByTeleport)
                 {
                     TeleportInZone();
                     return true;
@@ -960,7 +966,7 @@ internal sealed unsafe partial class Travel
     private void StartReachCheck(Vector3 me, float walk)
     {
         reachChecked = true;
-        if (!RoofAware || OnFoot || KeepMount || FailFast || aethernetOnly || walk <= ReachCheckFrom) return;
+        if (!RoofAware || !AllowInZoneTeleport || OnFoot || KeepMount || FailFast || aethernetOnly || walk <= ReachCheckFrom) return;
         if (Services.ClientState.TerritoryType != territory || Teleporter.NearestTo(territory, null) == null) return;
         // A trip that may fly isn't bound to the walking path (the island zones are flown across).
         if (!NoFly && MayFlyHere()) return;
