@@ -40,7 +40,7 @@
     "InternalName": "Provenance",
     "Punchline": "Turns a Teamcraft list into finished items: gathers, fishes, buys and crafts every material for you.",
     "Description": "Provenance takes a Teamcraft list (link, copied text or import string) or items you pick in its recipe browser, works out every material down to the crystals, then gets everything and crafts it in one run: items from your retainers, master books and folklore tomes from scrip exchanges (earning the scrips with collectables when needed), vendors, monster drops with a basic combo, its own gathering including timed nodes and collectables, its own fishing and spearfishing including mooch chains, Fisher's Intuition and fish windows, and crafting with Raphael rotations. Expeditions include Cosmic Exploration, Custom Deliveries, Grand Company, Logbook, Ocean Fishing and the Diadem. Provenance uses its own navigation by default. Open /provenance to get started.",
-    "Changelog": "**Crafting between gathering windows and travelling home**\n\nOrders now switch back to the right crafting job after gathering and pick up where they left off in a batch. If a recipe has to wait for its gearset, the order can work on other recipes and keep the ingredients it still needs.\n\nChoosing a saved house in Places now takes you to that estate's teleport and entrance. A saved apartment is checked against its division and room, even when another building has the same room number.\n\n### Detailed changelog\n\n- **Returning to a craft.** After a timed gathering or fishing window, the crafter checks the job and its equipment before continuing the unfinished recipe. Completed crafts still count towards the batch.\n- **Handing back to gathering.** The crafter gives a submitted gearset or recipe window time to appear and closes the crafting log before gathering takes over. A craft already started is accounted for before the order moves on.\n- **Cosmic mission recipes.** If the mission notebook closes before a recipe selection takes effect, Provenance can reopen the list and select the intended recipe again.\n- **Keeping work moving.** Between windows and during the final crafting pass, a missing gearset or an unavailable recipe can wait while suitable recipes from the order go ahead. Ingredients owed to unfinished recipes stay reserved.\n- **Houses and apartments.** Places checks the estate address before using its teleport or entering the building. A shared-house ticket missing its world is matched only on the confirmed home world. Trips to saved outdoor spots stay in their housing ward during recovery.\r\n",
+    "Changelog": "**Smoother turns on the ground and in flight**\n\nWhen you use Provenance's own navigation, your character now turns gradually around open corners while walking or riding. In flight, your mount can start turning earlier and spend less time hovering at a bend.\n\n### Detailed changelog\n\n- **Walking and riding.** Provenance checks the floor before rounding a corner. Beside a wall, it can turn through the original waypoint on the open side. It keeps the original corner if a closed quest gate, a known trouble spot or the edge of the walkable ground rules out the turn.\n- **Flying and diving.** A mount can take a clear diagonal across an open bend. Tight turns, steep switchbacks and crossings of the water surface keep their original waypoints.\n- **Precise approaches.** The route keeps the marked positions for jumps, drops, take-off and landing, and the spot where the character needs to stand for an interaction.\r\n",
     "Tags": [
       "crafting",
       "gathering",
@@ -62,12 +62,12 @@
     "FeedbackMessage": null,
     "IsHide": false,
     "IsTestingExclusive": false,
-    "AssemblyVersion": "0.32.2.0",
-    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.32.2/latest.zip",
-    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.32.2/latest.zip",
+    "AssemblyVersion": "0.32.3.0",
+    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.32.3/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.32.3/latest.zip",
     "TestingAssemblyVersion": null,
     "TestingDalamudApiLevel": null,
     "DownloadLinkTesting": null,
-    "LastUpdate": 1796243140
+    "LastUpdate": 1796244260
   }
 ]
