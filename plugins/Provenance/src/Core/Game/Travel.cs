@@ -6,6 +6,7 @@ using System.Numerics;
 using Dalamud.Game.ClientState.Conditions;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using Provenance.Core.Logic.Nav.Links;
+using Provenance.Core.Logic.Run;
 
 namespace Provenance.Core.Game;
 
@@ -104,7 +105,7 @@ internal sealed unsafe partial class Travel
     private static readonly TimeSpan PathfindPatience = TimeSpan.FromSeconds(40);
     /// <summary>Areas without an aetheryte: teleport to the city's crystal, then take the aethernet.</summary>
     private Travel? crystalTrip;
-    private ulong? walkRequest;
+    private TravelLeg walkLeg;
     /// <summary>Aethernet hop under way: the crystal to use and the shard to go to.</summary>
     private uint hopFrom;
     private uint hopTo;
@@ -171,7 +172,7 @@ internal sealed unsafe partial class Travel
     /// <summary>Navigation is handling a transport event on this walk or on its approach to a crystal.</summary>
     public LinkEventState TransportEvent => Current switch
     {
-        State.Walking => Vnav.LinkEventFor(walkRequest),
+        State.Walking => Vnav.LinkEventFor(walkLeg.Request),
         State.ToCrystal or State.ToFirmament => crystalTrip?.TransportEvent ?? LinkEventState.None,
         _ => LinkEventState.None,
     };
@@ -252,7 +253,7 @@ internal sealed unsafe partial class Travel
         hopped = !useAethernet;
         aethernetOnly = false;
         crystalTrip = null;
-        walkRequest = null;
+        walkLeg = default;
         viaFoundation = false;
         firmamentHop = false;
         landingSince = default;
@@ -538,10 +539,10 @@ internal sealed unsafe partial class Travel
     public static bool OwnTripLanding => Vnav.IsOwn && Vnav.Busy && (Vnav.Landing || Services.Condition[ConditionFlag.InFlight]);
 
     /// <summary>Keep the navigator's request ID so a transport event on this walk can run until its own deadline.</summary>
-    private bool MoveTo(Vector3 destination, bool fly, bool mayMount = true, float? within = null)
+    private bool MoveTo(Vector3 destination, bool fly, bool mayMount = true, float? within = null, bool fixedGround = false)
     {
         var accepted = within is { } range ? Vnav.MoveCloseTo(destination, fly, range, mayMount) : Vnav.MoveTo(destination, fly, mayMount);
-        walkRequest = accepted ? Vnav.ActiveRequest : null;
+        walkLeg = accepted ? new TravelLeg(Vnav.ActiveRequest, fixedGround ? destination : null) : default;
         return accepted;
     }
 
@@ -560,7 +561,7 @@ internal sealed unsafe partial class Travel
             return;
         }
         var seen = exact?.Invoke();
-        var target = seen ?? Approximate(me);
+        var target = seen ?? walkLeg.GroundFor(Vnav.ActiveRequest) ?? Approximate(me);
         Status = "Walking to " + what;
         if (reachPath != null && TickReach(me, target)) return;
 
@@ -776,8 +777,10 @@ internal sealed unsafe partial class Travel
             // Never the same walk more than a few times a second, whatever the navigator says.
             if (!retarget && lastIssuedTo is { } before && Vector3.Distance(before, dest) <= 1f && DateTime.UtcNow - lastIssue < ReissueEvery) return;
             if (retarget) Vnav.Stop();
-            flying = !OnFoot && !StayOnFoot && (Services.Condition[ConditionFlag.InFlight] || !NoFly && CanFlyHere());
-            if (MoveTo(dest, flying, MayMount, outSpot != null ? 1f : landing != null ? LandingSpotWithin : Math.Max(1, range - 1)))
+            flying = MayMount && (Services.Condition[ConditionFlag.InFlight] || !NoFly &&
+                TravelLeg.MayTakeOff(Vnav.IsOwn, Services.Condition[ConditionFlag.Mounted] || Services.Condition[ConditionFlag.Diving], MayFlyHere()));
+            if (MoveTo(dest, flying, MayMount, outSpot != null ? 1f : landing != null ? LandingSpotWithin : Math.Max(1, range - 1),
+                fixedGround: exact == null && !walkingOut && landing == null))
             {
                 walkingTo = dest;
                 lastIssue = DateTime.UtcNow;
