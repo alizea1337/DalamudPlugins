@@ -24,6 +24,8 @@ public sealed class TribeSettings
     /// alone is answered; anything else stops the run to ask.
     /// </summary>
     public bool HandInLosingTomestones { get; set; }
+    /// <summary>The stat wanted from a materia reward, at any grade. Zero uses the usual reward order.</summary>
+    public uint PreferredMateriaStat { get; set; }
     /// <summary>
     /// While you do a society quest yourself (no Provenance loop going), note in the debug log what the run would do,
     /// for bug reports (the Tribes page's options). Only once the Tribes page has been opened (<see cref="Seen"/>).

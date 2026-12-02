@@ -29,6 +29,8 @@ internal sealed class TribesPage : Page
 {
     private readonly HashSet<uint> open = new();
     private List<DropdownItem>? goalItems;
+    private (uint Stat, string Name, string StatName, uint Icon)[]? materiaTypes;
+    private List<DropdownItem>? materiaItems;
     private Snapshot? snapshot;
     private DateTime snapshotAt;
     private string? startProblem;
@@ -429,6 +431,7 @@ internal sealed class TribesPage : Page
             S.HandInLosingTomestones = v;
             Config.Save();
         }
+        DrawPreferredMateria();
         v = S.WatchByHand;
         if (Ui.Checkbox("Note what the run would do while I do society quests myself", ref v,
                 "For bug reports: the debug log notes the steps and targets the run would pick. It only watches, it never acts."))
@@ -437,6 +440,31 @@ internal sealed class TribesPage : Page
             Config.Save();
         }
         Ui.EndCard();
+    }
+
+    private void DrawPreferredMateria()
+    {
+        const string title = "Preferred materia";
+        const string help = "Takes any grade of your chosen materia when a society quest offers it. Otherwise the run uses its usual reward order.";
+        using var setting = Ui.Setting(title, help);
+        if (Ui.Collecting) return;
+
+        materiaTypes ??= MateriaItems.RewardFamilies().OrderBy(m => m.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
+        var index = Array.FindIndex(materiaTypes, m => m.Stat == S.PreferredMateriaStat);
+        using (Ui.F.Strong.Push()) Ui.Text(title);
+        if (Ui.DropdownField("##tribemateria", index < 0 ? "Automatic" : materiaTypes[index].Name, "Choose materia",
+                320 * Ui.S, gameIcon: index < 0 ? 0 : materiaTypes[index].Icon))
+        {
+            materiaItems ??= [new("Automatic"), .. materiaTypes.Select(m => new DropdownItem(m.Name, Sub: m.StatName, GameIcon: m.Icon))];
+        }
+        var pick = Ui.DropdownList("##tribemateria", materiaItems, index + 1, "");
+        if (pick >= 0)
+        {
+            S.PreferredMateriaStat = pick == 0 ? 0 : materiaTypes[pick - 1].Stat;
+            Config.Save();
+        }
+        Ui.Wrapped(help, Palette.TextMuted);
+        ImGui.Dummy(new Vector2(0, 4 * Ui.S));
     }
 
     /// <summary>

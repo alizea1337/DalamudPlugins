@@ -23,6 +23,8 @@ public sealed record RewardOption(int Slot, uint ItemId, bool Hq, uint Icon, uin
         => IsGil ? $"{Slot + 1}: {Amount} gil" : $"{Slot + 1}: {Name}{(Hq ? " (HQ)" : "")} x{Amount} (item {ItemId}, sells for {VendorValue} gil)";
 }
 
+public enum RewardAction { Wait, Select, Complete }
+
 /// <summary>
 /// Chooses among the displayed rewards by materia stat, with gil and vendor value as fallbacks.
 /// </summary>
@@ -33,17 +35,18 @@ public static class RewardChoice
     /// <summary>The item id of gil.</summary>
     public const uint GilItem = 1;
 
-    private enum Preference { Vendor, Gil, SpecialistMateria, SpeedMateria, CommonMateria, PreferredMateria }
+    private enum Preference { Vendor, Gil, SpecialistMateria, SpeedMateria, CommonMateria, PriorityMateria, PlayerChoice }
 
     private static bool OnlyMateria(IReadOnlyList<RewardOption> options)
         => options.All(o => o.MateriaParam != 0 && !o.IsGil);
 
-    private static (Preference Kind, ulong Value) Rank(RewardOption option, bool onlyMateria)
+    private static (Preference Kind, ulong Value) Rank(RewardOption option, bool onlyMateria, uint preferredStat)
     {
         if (option.IsGil) return (Preference.Gil, option.Amount);
+        if (preferredStat != 0 && option.MateriaParam == preferredStat) return (Preference.PlayerChoice, 0);
         return option.MateriaParam switch
         {
-            27 or 11 or 10 => (Preference.PreferredMateria, 0), // Critical Hit, CP, GP
+            27 or 11 or 10 => (Preference.PriorityMateria, 0), // Critical Hit, CP, GP
             22 or 44 => (Preference.CommonMateria, 0), // Direct Hit, Determination
             70 or 71 or 72 or 73 => (Preference.CommonMateria, 0), // Craftsmanship, Control, Gathering, Perception
             45 or 46 when onlyMateria => (Preference.SpeedMateria, 0), // Skill Speed, Spell Speed
@@ -53,18 +56,32 @@ public static class RewardChoice
     }
 
     /// <summary>The reward to take, or null when the window offers no choice. Equal ranks go to the first listed slot.</summary>
-    public static RewardOption? Pick(IReadOnlyList<RewardOption> options)
+    public static RewardOption? Pick(IReadOnlyList<RewardOption> options, uint preferredStat = 0)
     {
         var onlyMateria = OnlyMateria(options);
-        return options.OrderBy(o => o.Slot).MaxBy(o => Rank(o, onlyMateria));
+        return options.OrderBy(o => o.Slot).MaxBy(o => Rank(o, onlyMateria, preferredStat));
+    }
+
+    /// <summary>An optional reward must be selected before the hand-in, even if Complete is already lit.</summary>
+    public static RewardAction Next(bool expectsChoice, RewardOption? pick, RewardOption? selected, bool canComplete, bool submitted = false)
+    {
+        if (pick != null)
+        {
+            if (submitted || !canComplete || selected == null || selected.Slot != pick.Slot || selected.ItemId != pick.ItemId || selected.Hq != pick.Hq)
+                return RewardAction.Select;
+            return RewardAction.Complete;
+        }
+        if (canComplete && (!expectsChoice || selected != null && !submitted)) return RewardAction.Complete;
+        return RewardAction.Wait;
     }
 
     /// <summary>Why the pick is the one taken (for the log).</summary>
-    public static string Why(RewardOption pick, IReadOnlyList<RewardOption> options)
+    public static string Why(RewardOption pick, IReadOnlyList<RewardOption> options, uint preferredStat = 0)
     {
-        switch (Rank(pick, OnlyMateria(options)).Kind)
+        switch (Rank(pick, OnlyMateria(options), preferredStat).Kind)
         {
-            case Preference.PreferredMateria:
+            case Preference.PlayerChoice: return "your preferred materia";
+            case Preference.PriorityMateria:
             case Preference.CommonMateria: return "commonly used materia";
             case Preference.SpeedMateria: return "speed materia for a shorter recast";
             case Preference.SpecialistMateria: return "the first listed materia";

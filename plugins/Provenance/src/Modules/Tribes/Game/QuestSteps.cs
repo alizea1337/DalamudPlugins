@@ -994,13 +994,20 @@ internal static unsafe class QuestSteps
         return ResultOwner.Unknown;
     }
 
-    /// <summary>Completes the quest in the reward window: a click on its Complete button, only when it can be pressed.</summary>
+    private static AddonJournalResult* CompletableResult()
+    {
+        var j = (AddonJournalResult*)Interact.Ready("JournalResult");
+        return j != null && j->CompleteButton != null && j->CompleteButton->IsEnabled ? j : null;
+    }
+
+    public static bool CanComplete() => CompletableResult() != null;
+
+    /// <summary>Clicks the reward window's Complete button when enabled.</summary>
     public static bool PressComplete()
     {
-        if (Interact.Ready("JournalResult") is var a && a == null) return false;
-        var j = (AddonJournalResult*)a;
-        if (j->CompleteButton == null || !j->CompleteButton->IsEnabled) return false;
-        new AddonMaster.JournalResult((nint)a).Complete();
+        var j = CompletableResult();
+        if (j == null) return false;
+        new AddonMaster.JournalResult((nint)j).Complete();
         return true;
     }
 
@@ -1060,10 +1067,12 @@ internal static unsafe class QuestSteps
     /// fact from TextAdvance (no licence; facts only, own code). The canvas is <c>AddonJournalResult</c>'s
     /// <c>AtkComponentJournalCanvas268</c> (FFXIVClientStructs, MIT).
     /// </remarks>
-    public static bool PickReward(int slot)
+    public static bool PickReward(RewardOption reward)
     {
+        var slot = reward.Slot;
         if (slot is < 0 or >= RewardSlots || Scene.Busy) return false;
         if (Interact.Ready("JournalResult") is var a && a == null) return false;
+        if (AtkNumber(a, 82 + slot) != reward.ItemId + (reward.Hq ? 1_000_000u : 0u)) return false;
         var canvas = ((AddonJournalResult*)a)->AtkComponentJournalCanvas268;
         if (canvas == null) return false;
         var evt = stackalloc byte[64];

@@ -699,7 +699,11 @@ altogether. Emotes get one more try after 15 seconds when nothing changed.
 
 ### Which reward does the run choose when a society quest offers several?
 
-The run prefers materia for Critical Hit, CP or GP. Its next choices are Direct Hit, Determination, Craftsmanship,
+Under **Expeditions → Tribes → Options**, use **Preferred materia** to choose a kind such as Battledance.
+The run takes your preferred kind whenever it is offered, at any grade. If it is missing, or you leave the
+setting on **Automatic**, the usual priorities apply.
+
+Automatic favours materia for Critical Hit, CP or GP. Its next choices are Direct Hit, Determination, Craftsmanship,
 Control, Gathering and Perception. When every option is specialist materia, it favours Skill Speed or Spell Speed.
 Between equally preferred materia it takes the first one shown, whatever its grade.
 

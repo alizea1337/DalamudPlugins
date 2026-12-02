@@ -188,6 +188,7 @@ internal sealed unsafe class QuestStepper
     private int rewardPicks;
     private DateTime nextRewardPick;
     private RewardOption? rewardTaken;
+    private bool rewardSubmitted;
     private bool rewardListed;
     private bool cutscenePaused;
     private bool cutsceneNoted;
@@ -1710,6 +1711,7 @@ internal sealed unsafe class QuestStepper
                 rewardPicks = 0;
                 nextRewardPick = default;
                 rewardTaken = null;
+                rewardSubmitted = false;
                 rewardListed = false;
             }
             Status = "Completing " + script!.Name;
@@ -1734,14 +1736,7 @@ internal sealed unsafe class QuestStepper
             else if (owner == QuestSteps.ResultOwner.Unknown && !resultNoted)
             {
                 resultNoted = true;
-                Note($"reward window: \"{script.Name}\" isn't among its texts and the quest isn't at its report; only its Complete button is pressed (no reward is picked)");
-            }
-            if (QuestSteps.PressComplete())
-            {
-                Note($"pressed Complete in the reward window{(rewardTaken != null ? $", reward {rewardTaken}" : "")}");
-                Log($"Handing in {script.Name}{(rewardTaken != null ? $" with {Took(rewardTaken)} selected" : "")}.", false);
-                Wait(1.5);
-                return true;
+                Note($"reward window: \"{script.Name}\" isn't among its texts and the quest isn't at its report; waiting for the quest to be recognised before choosing a reward");
             }
             if (now - resultSince > TimeSpan.FromSeconds(20))
             {
@@ -1749,14 +1744,26 @@ internal sealed unsafe class QuestStepper
                 AskUser("The quest's reward window didn't complete; complete it yourself, then resume.");
                 return true;
             }
-            // Complete stays off until one of this quest's displayed rewards is picked.
-            if (owner == QuestSteps.ResultOwner.This && QuestSteps.RewardOptions() is { Count: > 0 } options)
+            var offered = QuestSteps.RewardOptions();
+            var recognised = owner == QuestSteps.ResultOwner.This;
+            var preferredStat = core.Config.Tribes.PreferredMateriaStat;
+            var pick = recognised ? RewardChoice.Pick(offered, preferredStat) : null;
+            var expectsChoice = script.OptionalRewards.Count > 0 || offered.Count > 0 || rewardTaken != null;
+            var action = RewardChoice.Next(expectsChoice, pick, recognised ? rewardTaken : null, QuestSteps.CanComplete(), rewardSubmitted);
+            if (action == RewardAction.Complete && QuestSteps.PressComplete())
             {
-                var pick = RewardChoice.Pick(options)!;
+                rewardSubmitted = true;
+                Note($"pressed Complete in the reward window{(rewardTaken != null ? $", reward {rewardTaken}" : "")}");
+                Log($"Handing in {script.Name}{(rewardTaken != null ? $" with {Took(rewardTaken)} selected" : "")}.", false);
+                Wait(1.5);
+                return true;
+            }
+            if (action == RewardAction.Select && pick != null)
+            {
                 if (!rewardListed)
                 {
                     rewardListed = true;
-                    Note($"reward window offers [{string.Join("; ", options)}] (the quest's own list [{string.Join(",", script.OptionalRewards)}]); picking {pick.Slot + 1}: {RewardChoice.Why(pick, options)}");
+                    Note($"reward window offers [{string.Join("; ", offered)}] (the quest's own list [{string.Join(",", script.OptionalRewards)}]); picking {pick.Slot + 1}: {RewardChoice.Why(pick, offered, preferredStat)}");
                 }
                 if (now < nextRewardPick) { Wait(0.3); return true; }
                 if (rewardPicks >= RewardPickTries)
@@ -1766,10 +1773,11 @@ internal sealed unsafe class QuestStepper
                     return true;
                 }
                 // A click on a reward is the window's own event: never while the game has scene tasks pending.
-                if (!Scene.Busy && QuestSteps.PickReward(pick.Slot))
+                if (QuestSteps.PickReward(pick))
                 {
                     rewardPicks++;
                     rewardTaken = pick;
+                    rewardSubmitted = false;
                     nextRewardPick = now + RewardPickEvery;
                     Note($"reward: picked {pick} (try {rewardPicks} of {RewardPickTries})");
                 }

@@ -148,7 +148,7 @@ internal static class QuestWatch
             foreach (var q in quests) Look(q, now, core.Config.Combat.ClassJob);
             Mobs(now);
             Said();
-            Surroundings();
+            Surroundings(settings.PreferredMateriaStat);
             Settle(now);
         }
         catch (Exception e)
@@ -399,7 +399,7 @@ internal static class QuestWatch
     }
 
     /// <summary>The character and the windows, for all watched quests: riding, carrying, menus, questions, the reward window, the map's slots.</summary>
-    private static unsafe void Surroundings()
+    private static unsafe void Surroundings(uint preferredMateriaStat)
     {
         var mount = Services.Condition[ConditionFlag.Mounted] && Services.Objects.LocalPlayer is { } p
             ? ((FFXIVClientStructs.FFXIV.Client.Game.Character.Character*)p.Address)->Mount.MountId : (ushort)0;
@@ -427,9 +427,9 @@ internal static class QuestWatch
         {
             var list = string.Join(" | ", watched.Values.Where(w => w.Script.OptionalRewards.Count > 0).Select(w => $"{w.Script.Quest - 65536}: [{string.Join(",", w.Script.OptionalRewards)}]"));
             var options = QuestSteps.RewardOptions();
-            var pick = RewardChoice.Pick(options);
+            var pick = RewardChoice.Pick(options, preferredMateriaStat);
             Write($"reward window open; optional rewards: {(list.Length > 0 ? list : "none")}; the window offers "
-                  + (options.Count == 0 ? "no choice" : $"[{string.Join("; ", options)}], the run would pick {pick!.Slot + 1}: {RewardChoice.Why(pick, options)}"));
+                  + (options.Count == 0 ? "no choice" : $"[{string.Join("; ", options)}], the run would pick {pick!.Slot + 1}: {RewardChoice.Why(pick, options, preferredMateriaStat)}"));
         }
         rewardOpen = reward;
 

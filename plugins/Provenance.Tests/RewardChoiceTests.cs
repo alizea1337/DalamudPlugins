@@ -16,6 +16,70 @@ public class RewardChoiceTests
         => Assert.Null(RewardChoice.Pick(Array.Empty<RewardOption>()));
 
     [Fact]
+    public void QuickarmBattledanceAndSavageMightAreRankedBeforePressingAnEnabledCompleteButton()
+    {
+        var quickarm = Item(0, 5717, 90) with { MateriaParam = 45 };
+        var battledance = Item(1, 5682, 90) with { MateriaParam = 19 };
+        var savageMight = Item(2, 5677, 90) with { MateriaParam = 44 };
+        var best = RewardChoice.Pick(new[] { quickarm, battledance, savageMight });
+        Assert.Equal(savageMight, best);
+        Assert.Equal(RewardAction.Select, RewardChoice.Next(true, best, null, canComplete: true));
+        Assert.Equal(RewardAction.Select, RewardChoice.Next(true, best, quickarm, canComplete: true));
+        Assert.Equal(RewardAction.Select, RewardChoice.Next(true, best, savageMight, canComplete: false));
+        Assert.Equal(RewardAction.Complete, RewardChoice.Next(true, best, savageMight, canComplete: true));
+    }
+
+    [Fact]
+    public void AStickySituationSelectsHeavensEyeFromItsOwnThreeRewards()
+    {
+        var piety = Item(0, 5632, 90) with { MateriaParam = 6 };
+        var heavensEye = Item(1, 5667, 90) with { MateriaParam = 22 };
+        var quickarm = Item(2, 5717, 90) with { MateriaParam = 45 };
+        Assert.Equal(heavensEye, RewardChoice.Pick(new[] { piety, heavensEye, quickarm }));
+    }
+
+    [Theory]
+    [InlineData(5717, 45)] // Quickarm IV
+    [InlineData(5679, 19)] // Battledance I
+    [InlineData(5682, 19)] // Battledance IV
+    [InlineData(5692, 73)] // Gatherer's Guile IV
+    public void ThePreferredMateriaBeatsTheAutomaticPickAtAnyGrade(uint id, uint stat)
+    {
+        var usual = Item(0, 5672, 90) with { MateriaParam = 27 };
+        var preferred = Item(2, id, 10) with { MateriaParam = stat };
+        var options = new[] { usual, Gil(1, 2000), preferred };
+        Assert.Equal(preferred, RewardChoice.Pick(options, stat));
+        Assert.Contains("your preferred materia", RewardChoice.Why(preferred, options, stat));
+        Assert.Equal(usual, RewardChoice.Pick(options, 0));
+        Assert.Equal(usual, RewardChoice.Pick(options, 11)); // CP isn't offered.
+        Assert.Equal(usual, RewardChoice.Pick(options, uint.MaxValue));
+    }
+
+    [Fact]
+    public void APreferenceNeverChangesAnOrdinaryRewardIntoMateria()
+    {
+        var valuable = Item(0, 5825, 8000);
+        var gil = Gil(1, 1000);
+        Assert.Equal(gil, RewardChoice.Pick(new[] { valuable, gil }, 19));
+    }
+
+    [Fact]
+    public void AQuestWithOptionsWaitsForThemAndAnOrdinaryHandInCanComplete()
+    {
+        Assert.Equal(RewardAction.Wait, RewardChoice.Next(true, null, null, canComplete: true));
+        Assert.Equal(RewardAction.Wait, RewardChoice.Next(false, null, null, canComplete: false));
+        Assert.Equal(RewardAction.Complete, RewardChoice.Next(false, null, null, canComplete: true));
+    }
+
+    [Fact]
+    public void ALingeringRewardWindowRetriesItsVisibleChoiceAfterComplete()
+    {
+        var reward = Item(0, 5682, 90) with { MateriaParam = 19 };
+        Assert.Equal(RewardAction.Select, RewardChoice.Next(true, reward, reward, canComplete: true, submitted: true));
+        Assert.Equal(RewardAction.Wait, RewardChoice.Next(true, null, reward, canComplete: true, submitted: true));
+    }
+
+    [Fact]
     public void BaGosBehestPicksCriticalHitFromTheThreeOfferedMateria()
     {
         var options = new[]
