@@ -659,6 +659,10 @@ too.
 
 At Qhoterl Pasol's camp, the run lands clear of the table and approaches the giver on foot. For *Mother's Recipe*, the miner checks known Splendid Ant Egg spots before searching the centre of the quest marker. If one spot is empty or the path to it fails, it tries another.
 
+### Can Tribes gather in Elysion for the Omicrons?
+
+Yes. When *Sold Out* sends you to Elysion, Provenance's own navigation maps the settlement stage you've unlocked. Once the gathering grounds are open, it can find a route to the nodes and back to the A-4 Research portal.
+
 ### Why doesn't it take gatherer dailies as Fisher?
 
 The game data has no fishing spot or bait for those quest fish. Gatherer dailies are taken as Miner or

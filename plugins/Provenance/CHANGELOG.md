@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.32.4
+
+**Allied society dailies and travel**
+
+If a daily from before the reset blocks today's offers, Tribes now finishes the older dailies it can do and tells you which ones need your help. It can also confirm the journey to the Bestways Burrow aetheryte on the way to Managingway.
+
+Provenance's own navigation now recognises Elysion as it develops. This fixes the map staying at 0% when an Omicron daily such as *Sold Out* sends you there to gather.
+
+### Detailed changelog
+
+- **Dailies from before the reset.** Tribes checks why the game has disabled Accept, hands in older dailies first and returns for today's offers. If you hand one in yourself while the run is paused, it counts when you resume.
+- **Crystals and the quest journal.** A daily that's ready to hand in no longer sends the run to fetch crafting crystals. If the journal stays unavailable between dailies, Tribes pauses after 75 seconds and tells you how to resume.
+- **Bestways Burrow.** When the run speaks to the transporter, it recognises the game's travel question in your client's language. Unrelated questions still go to you.
+- **Elysion.** Navigation builds the map for the settlement stage you've unlocked, including the gathering grounds and the route back to A-4 Research once those grounds open.
+
 ## 0.32.3
 
 **Smoother turns on the ground and in flight**
