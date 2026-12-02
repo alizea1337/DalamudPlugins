@@ -6,6 +6,7 @@ using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.ClientState.Objects.Types;
 using ECommons.UIHelpers.AddonMasterImplementations;
 using FFXIVClientStructs.FFXIV.Client.Game.UI;
+using FFXIVClientStructs.FFXIV.Client.LayoutEngine;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.SavedPlaces;
@@ -28,10 +29,6 @@ internal static unsafe class PlaceDoors
     private static readonly int[] ApartmentMenuRows = { 0, 4 };
     /// <summary>Addon row: "Enter your room?", the one question the apartment entrance may ask.</summary>
     private const uint ApartmentRoomQuestion = 6782;
-    /// <summary>A house's door this close to its plot's marker on the map is that plot's own.</summary>
-    private const float PlotDoorWithin = 30f;
-    /// <summary>An apartment building's entrance this close to where the estate's teleport lands.</summary>
-    private const float ApartmentDoorWithin = 60f;
 
     private static HashSet<uint>? houseDoors, apartmentDoors;
     private static readonly Dictionary<uint, string?> InnEntries = new();
@@ -56,42 +53,57 @@ internal static unsafe class PlaceDoors
     }
 
     /// <summary>
-    /// The door to go through: the saved plot's own door (the one nearest its marker on the housing map), or the apartment
+    /// The door to go through: the saved plot's own door at its loaded entrance, or the apartment
     /// building's entrance where the estate's teleport lands. Null when it isn't in sight.
     /// </summary>
-    public static IGameObject? Door(SavedPlace s)
+    public static IGameObject? EntranceFromHere(SavedPlace s, bool usedEstateTeleport, Teleporter.Destination? estate)
+    {
+        if (!PlaceReach.OutsideInWard(s, estate)) return null;
+        var atApartmentBuilding = false;
+        if (s.Kind == PlaceKind.Apartment)
+        {
+            if ((s.ApartmentDivision ?? estate?.Address?.ApartmentDivision) is { } division)
+            {
+                if (PlaceReach.WardHere()?.Division != division + 1) return null;
+                atApartmentBuilding = true;
+            }
+            else if (!usedEstateTeleport) return null;
+        }
+        var door = Door(s);
+        return door != null && EstateApproach.CanWalkToDoor(s.Kind, usedEstateTeleport, Interact.Distance(door), atApartmentBuilding) ? door : null;
+    }
+
+    private static IGameObject? Door(SavedPlace s)
     {
         if (s.Kind == PlaceKind.Apartment)
         {
             apartmentDoors ??= SameEvent(ApartmentEntrance);
-            var entrance = Interact.Nearest(ObjectKind.EventObj, apartmentDoors.Contains);
-            return entrance != null && Interact.Distance(entrance) < ApartmentDoorWithin ? entrance : null;
+            return Interact.Nearest(ObjectKind.EventObj, apartmentDoors.Contains);
         }
-        if (PlotMarker(s) is not { } marker) return null;
+        if (s.Plot is not { } plot || plot < 0) return null;
+        var world = LayoutWorld.Instance();
+        var layout = world == null ? null : world->ActiveLayout;
+        if (layout == null || layout->InitState != 7 || layout->TerritoryTypeId != s.District ||
+            layout->HousingLayoutDataUpdatePending || layout->OutdoorAreaData == null) return null;
+        var plots = layout->OutdoorAreaData->Plots;
+        if (plot >= plots.Length || (Vector3)plots[plot].EntrancePosition == Vector3.Zero) return null;
+        // The fixed-size array has one entrance per plot. Unloaded houses have a zero entrance.
+        Span<Vector3> entrances = stackalloc Vector3[plots.Length];
+        for (var i = 0; i < entrances.Length; i++) entrances[i] = plots[i].EntrancePosition;
         houseDoors ??= WithEvent(HouseEnterWarp);
-        return Services.Objects
-            .Where(o => o.ObjectKind == ObjectKind.EventObj && o.IsTargetable && houseDoors.Contains(o.BaseId))
-            .Select(o => (Door: o, Away: Vector2.Distance(new Vector2(o.Position.X, o.Position.Z), marker)))
-            .Where(x => x.Away <= PlotDoorWithin)
-            .OrderBy(x => x.Away)
-            .Select(x => x.Door)
-            .FirstOrDefault();
-    }
-
-    /// <summary>Where the housing map marks the place's plot (the same in every ward of the district).</summary>
-    private static Vector2? PlotMarker(SavedPlace s)
-    {
-        if (s.Plot is not { } plot || s.District == 0) return null;
-        try
+        IGameObject? best = null;
+        var nearest = float.MaxValue;
+        foreach (var obj in Services.Objects)
         {
-            var row = Services.Data.GetSubrowExcelSheet<Lumina.Excel.Sheets.HousingMapMarkerInfo>().GetSubrowOrDefault(s.District, (ushort)plot);
-            return row is { } m ? new Vector2(m.X, m.Z) : null;
+            if (obj.ObjectKind != ObjectKind.EventObj || !obj.IsTargetable || !houseDoors.Contains(obj.BaseId)) continue;
+            var pos = obj.Position;
+            if (!EstateApproach.IsPlotDoor(entrances, plot, pos)) continue;
+            var distance = Vector3.DistanceSquared(entrances[plot], pos);
+            if (distance >= nearest) continue;
+            best = obj;
+            nearest = distance;
         }
-        catch (Exception e)
-        {
-            Services.Log.Warning(e, "Couldn't read the housing map's plot markers");
-            return null;
-        }
+        return best;
     }
 
     /// <summary>Every EObj whose event is this one (a house's door is the warp into the estate hall).</summary>
@@ -161,14 +173,14 @@ internal static unsafe class PlaceDoors
     public enum Answer { NoQuestion, Yes, Declined, NotOurs, Unclickable }
 
     /// <summary>
-    /// Answers a Yes/No that's up: Yes only when its text is one of ours (from the game's own texts). Any other is
-    /// declined only when it came from the trip's own click (<paramref name="fromOurClick"/>); one the player or
-    /// something else opened is left alone (<see cref="Answer.NotOurs"/>). The text itself is never logged (it can name a player).
+    /// Only answers a question from the trip's own click. Yes requires the matching text from the game.
+    /// The text itself is never logged (it can name a player).
     /// </summary>
     public static Answer AnswerQuestion(Func<string, bool> ours, bool fromOurClick)
     {
         var yesno = Interact.Ready("SelectYesno");
         if (yesno == null) return Answer.NoQuestion;
+        if (!fromOurClick) return Answer.NotOurs;
         string text;
         try { text = new AddonMaster.SelectYesno((nint)yesno).Text ?? ""; }
         catch (Exception) { text = ""; }
@@ -177,7 +189,6 @@ internal static unsafe class PlaceDoors
             // A Yes button the game moved isn't clicked: the trip stops with the reason.
             return Interact.Yes(yesno) ? Answer.Yes : Answer.Unclickable;
         }
-        if (!fromOurClick) return Answer.NotOurs;
         if (!Interact.No(yesno)) return Answer.Unclickable;
         DebugLog.Write("travel", "[!] a question that isn't on the list was declined");
         return Answer.Declined;

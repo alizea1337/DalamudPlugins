@@ -41,19 +41,24 @@ internal static unsafe class PlaceReach
     /// <summary>In the place's zone, and for a house or apartment inside the right one: what's left is a walk.</summary>
     public static bool InPlace(SavedPlace s)
     {
-        if (s.InHousingWard)
-            return (!Furnished(s) || s.World == 0 || Services.Objects.LocalPlayer?.CurrentWorld.RowId == s.World) && OutsideInWard(s);
+        if (s.InHousingWard) return OutsideInWard(s);
         if (s.IsHome)
         {
             if (s.HasPoint && Services.ClientState.TerritoryType != s.Territory) return false;
             var hm = HousingManager.Instance();
             if (hm == null || !hm->IsInside()) return false;
             var id = hm->GetCurrentIndoorHouseId();
+            if (id.Id is 0 or ulong.MaxValue) return false;
+            var world = EstateWorld(s);
             var apartment = s.Kind == PlaceKind.Apartment;
-            return id.IsApartment == apartment && id.WardIndex == s.Ward
-                   && (apartment ? s.Room == null || id.RoomNumber == s.Room : id.PlotIndex == s.Plot && id.RoomNumber == 0)
-                   && (id.TerritoryTypeId == 0 || id.TerritoryTypeId == s.District)
-                   && (s.World == 0 || id.WorldId == s.World);
+            if (id.IsApartment != apartment || id.WardIndex != s.Ward || id.TerritoryTypeId != s.District ||
+                world == 0 || world != Services.Objects.LocalPlayer?.CurrentWorld.RowId ||
+                (id.WorldId != 0 && world != id.WorldId)) return false;
+            if (!apartment) return id.PlotIndex == s.Plot && id.RoomNumber == 0;
+            if (id.RoomNumber == 0) return false;
+            if (s.Room is > 0 && s.ApartmentDivision is { } division) return id.RoomNumber == s.Room && id.ApartmentDivision == division;
+            // Older places may omit the building or the room. Check the character's own apartment before counting arrival.
+            return PlaceCapture.EstateOf(s, Teleporter.Homes()) is { } ticket && PlaceCapture.InsideHome(ticket, id);
         }
         return s.Territory != 0 && Services.ClientState.TerritoryType == s.Territory;
     }
@@ -83,19 +88,18 @@ internal static unsafe class PlaceReach
     }
 
     /// <summary>Outside in the place's housing district, in its ward.</summary>
-    public static bool OutsideInWard(SavedPlace s)
+    public static bool OutsideInWard(SavedPlace s, Teleporter.Destination? estate = null)
     {
         if (s.District == 0 || Services.ClientState.TerritoryType != s.District) return false;
+        var world = EstateWorld(s, estate);
+        if (world == 0 || Services.Objects.LocalPlayer?.CurrentWorld.RowId != world) return false;
         var hm = HousingManager.Instance();
         return hm != null && hm->IsOutside() && hm->GetCurrentWard() == s.Ward;
     }
 
-    /// <summary>Inside some house or apartment (after a door whose inside zone isn't known).</summary>
-    public static bool InsideAHouse()
-    {
-        var hm = HousingManager.Instance();
-        return hm != null && hm->IsInside();
-    }
+    // Older places sometimes have no world. Their current, matching estate ticket can supply it.
+    internal static uint EstateWorld(SavedPlace s, Teleporter.Destination? estate = null) =>
+        s.World != 0 ? s.World : (estate ?? PlaceCapture.EstateOf(s, Teleporter.Homes()))?.Address?.World ?? 0;
 
     /// <summary>
     /// Monsters can't interrupt crafting here: a zone safe anywhere (a city, an inn room, a housing district, a house or
@@ -176,7 +180,7 @@ internal static unsafe class PlaceReach
             return result;
         }
         var unlocked = Teleporter.Unlocked();
-        var homes = unlocked.Where(d => d.Estate != null).ToList();
+        var homes = Teleporter.Homes(unlocked);
         var here = HereZones(catalog);
         foreach (var p in list)
         {
@@ -209,9 +213,10 @@ internal static unsafe class PlaceReach
         switch (p.Kind)
         {
             case PlaceKind.Spot when p.InHousingWard:
-                if (p.World != 0 && p.World != world) return ("That ward's world isn't your current world.", default);
+                var yardWorld = EstateWorld(p);
+                if (yardWorld != 0 && yardWorld != world) return ("That ward's world isn't your current world.", default);
                 if (OutsideInWard(p)) return (null, new Trip(WalkYalms: Walk(at, point)));
-                if (PlaceCapture.EstateOf(p, homes) == null) return ("The house that leads to that ward isn't in this character's teleport list.", default);
+                if (PlaceCapture.EstateOf(p, homes) == null) return (PlaceCapture.MissingEstate(p), default);
                 return (null, new Trip(Teleport: true, WalkYalms: UnknownWalk));
 
             case PlaceKind.Spot:
@@ -234,12 +239,14 @@ internal static unsafe class PlaceReach
                 return ($"No aetheryte you've unlocked leads to {inn.City}.", default);
 
             default:
-                if (p.World != 0 && p.World != world) return ("That house's world isn't your current world.", default);
+                var homeWorld = EstateWorld(p);
+                if (homeWorld != 0 && homeWorld != world) return ("That house's world isn't your current world.", default);
                 if (InPlace(p)) return (null, new Trip(WalkYalms: p.HasPoint ? Walk(at, point) : 0));
                 var corner = p.HasPoint ? EstateWalk : 0;
-                if (PlaceCapture.EstateOf(p, homes) == null)
-                    return (p.Kind == PlaceKind.Apartment ? "That apartment isn't in this character's teleport list." : "That house isn't in this character's teleport list.", default);
-                if (OutsideInWard(p)) return (null, new Trip(Doors: 1, WalkYalms: EstateWalk + corner));
+                if (PlaceCapture.EstateOf(p, homes) is not { } estate)
+                    return (PlaceCapture.MissingEstate(p), default);
+                if (PlaceDoors.EntranceFromHere(p, usedEstateTeleport: false, estate) is { } door)
+                    return (null, new Trip(Doors: 1, WalkYalms: Interact.Distance(door) + corner));
                 return (null, new Trip(Teleport: true, Doors: 1, WalkYalms: EstateWalk + corner));
         }
     }

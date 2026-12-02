@@ -3,8 +3,10 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using Dalamud.Game.ClientState.Conditions;
+using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.UI;
 using Lumina.Excel.Sheets;
+using Provenance.Core.Logic.SavedPlaces;
 
 namespace Provenance.Core.Game;
 
@@ -19,9 +21,23 @@ internal static unsafe class Teleporter
     /// <param name="Plot">For houses: the plot (0-based).</param>
     /// <param name="House">For houses and apartments: the game's id of the house (a HouseId), 0 for aetherytes.</param>
     /// <param name="Kind">For houses and apartments: what kind of estate it is.</param>
+    /// <param name="EstateWorld">The world of this teleport list, for entries without a world in their house id.</param>
     public sealed record Destination(uint AetheryteId, byte SubIndex, string Name, uint TerritoryId, uint GilCost, string? Estate = null,
         int Ward = -1, int Plot = -1, bool Apartment = false, ulong House = 0,
-        FFXIVClientStructs.FFXIV.Client.Game.EstateType Kind = FFXIVClientStructs.FFXIV.Client.Game.EstateType.Unknown3);
+        EstateType Kind = EstateType.Unknown3, uint EstateWorld = 0)
+    {
+        public EstateAddress? Address
+        {
+            get
+            {
+                if (Estate == null) return null;
+                if (House is 0 or ulong.MaxValue)
+                    return Ward >= 0 && Plot >= 0 && !Apartment ? new EstateAddress(TerritoryId, Ward, Plot, EstateWorld) : null;
+                if (AddressOf((HouseId)House) is not { } address || address.District != TerritoryId || address.Apartment != Apartment) return null;
+                return address.World == 0 ? address with { World = EstateWorld } : address;
+            }
+        }
+    }
 
     private static List<Destination> lastList = new();
     private static DateTime lastListAt = DateTime.MinValue;
@@ -47,8 +63,8 @@ internal static unsafe class Teleporter
             if (info.AetheryteId == 0) continue;
             var row = sheet.GetRowOrDefault(info.AetheryteId);
             var name = row?.PlaceName.ValueNullable?.Name.ExtractText() ?? "Aetheryte " + info.AetheryteId;
-            result.Add(new Destination(info.AetheryteId, info.SubIndex, name, info.TerritoryId, info.GilCost, EstateLabel(info),
-                info.Ward, info.Plot, info.IsApartment, info.HouseId.Id, info.EstateType));
+            var destination = new Destination(info.AetheryteId, info.SubIndex, name, info.TerritoryId, info.GilCost);
+            result.Add(DescribeEstate(destination, info, row?.PlaceName.RowId ?? 0));
         }
         lastList = result;
         lastListAt = DateTime.UtcNow;
@@ -68,23 +84,87 @@ internal static unsafe class Teleporter
         return !(c[ConditionFlag.BetweenAreas] || c[ConditionFlag.BetweenAreas51] || c[ConditionFlag.LoggingOut]);
     }
 
-    /// <summary>Houses and apartments in the teleport list (their zone is a housing area).</summary>
-    public static List<Destination> Homes() => Unlocked().Where(d => d.Estate != null).ToList();
+    /// <summary>Estates with an address and an unambiguous (aetheryte, sub-index) pair for the native teleport.</summary>
+    public static List<Destination> Homes() => Homes(Unlocked());
 
-    private static string? EstateLabel(TeleportInfo info)
+    public static List<Destination> Homes(IEnumerable<Destination> destinations) => destinations.Where(d => d.Estate != null)
+        .GroupBy(d => (d.AetheryteId, d.SubIndex)).Where(g => g.Count() == 1).Select(g => g.First())
+        .Where(d => d.Address != null).ToList();
+
+    // The Aetheryte sheet uses these PlaceName rows across all five districts, independently of client language.
+    private const uint FreeCompanyEstateName = 1145, PrivateEstateName = 1160;
+
+    private static Destination DescribeEstate(Destination destination, TeleportInfo info, uint placeName)
     {
+        if (placeName is not (0 or FreeCompanyEstateName or PrivateEstateName)) return destination;
         var territory = Services.Data.GetExcelSheet<TerritoryType>().GetRowOrDefault(info.TerritoryId);
-        if (territory?.TerritoryIntendedUse.RowId != 13) return null;
-        var area = territory.Value.PlaceName.ValueNullable?.Name.ExtractText() ?? "Housing";
-        var kind = info.EstateType switch
+        if (placeName == 0 && territory?.TerritoryIntendedUse.RowId != SafeZones.HousingDistrict) return destination;
+        var area = territory?.PlaceName.ValueNullable?.Name.ExtractText() ?? "Housing";
+        // Keep an unreadable estate out of public-aetheryte routes as well as the picker.
+        var unresolved = destination with { Estate = area };
+        if (placeName == 0 || territory?.TerritoryIntendedUse.RowId != SafeZones.HousingDistrict || EstateKind(info, placeName) is not { } kind) return unresolved;
+        var apartment = kind is EstateType.ApartmentRoom or EstateType.ApartmentBuilding;
+        var house = info.HouseId;
+        var packed = AddressOf(house);
+        if (house.Id is not (0 or ulong.MaxValue) && packed == null) return unresolved;
+        if (packed is { } entry && (entry.District != info.TerritoryId || entry.Apartment != apartment)) return unresolved;
+        if (kind != EstateType.SharedEstate && (packed == null || (apartment && packed.Value.Room == null)))
         {
-            FFXIVClientStructs.FFXIV.Client.Game.EstateType.FreeCompanyEstate => "free company house",
-            FFXIVClientStructs.FFXIV.Client.Game.EstateType.PersonalChambers => "private chambers",
-            FFXIVClientStructs.FFXIV.Client.Game.EstateType.SharedEstate => "shared house",
-            FFXIVClientStructs.FFXIV.Client.Game.EstateType.ApartmentBuilding or FFXIVClientStructs.FFXIV.Client.Game.EstateType.ApartmentRoom => "apartment",
+            // A building ticket can omit the room. Its owned room must be in that very building.
+            if (HousingManager.MemberFunctionPointers.GetOwnedHouseId == null) return unresolved;
+            var ownedId = HousingManager.GetOwnedHouseId(apartment ? EstateType.ApartmentRoom : kind);
+            if (AddressOf(ownedId) is { } owned)
+            {
+                if (packed is { } building && !building.SameBuilding(owned)) return unresolved;
+                house = ownedId;
+                packed = owned;
+            }
+        }
+        var address = EstateAddress.ForTeleport(info.TerritoryId, apartment ? PlaceKind.Apartment : PlaceKind.House, info.Ward, info.Plot, packed);
+        if (address is not { } target || (apartment && target.Room == null) ||
+            (!apartment && kind != EstateType.PersonalChambers && target.Room != null)) return unresolved;
+        var description = kind switch
+        {
+            EstateType.FreeCompanyEstate => "free company house",
+            EstateType.PersonalChambers => "private chambers",
+            EstateType.SharedEstate => "shared house",
+            EstateType.ApartmentBuilding or EstateType.ApartmentRoom => "apartment",
             _ => "house",
         };
-        return info.IsApartment ? $"{area}, ward {info.Ward + 1} ({kind})" : $"{area}, ward {info.Ward + 1}, plot {info.Plot + 1} ({kind})";
+        return destination with { Estate = target.Label(area, description), Ward = target.Ward, Plot = target.Plot ?? -1,
+            Apartment = apartment, House = packed == null ? 0 : house.Id, Kind = kind,
+            EstateWorld = Services.Objects.LocalPlayer?.CurrentWorld.RowId ?? 0 };
+    }
+
+    private static EstateType? EstateKind(TeleportInfo info, uint placeName)
+    {
+        var type = info.EstateType;
+        var saysApartment = type is EstateType.ApartmentBuilding or EstateType.ApartmentRoom;
+        if (placeName == FreeCompanyEstateName)
+        {
+            if (saysApartment || info.IsApartment || info.Ward != 0 || info.Plot != 0 ||
+                type is EstateType.PersonalEstate or EstateType.SharedEstate) return null;
+            if (type == EstateType.PersonalChambers) return type;
+            return info.SubIndex == 0 ? EstateType.FreeCompanyEstate : null;
+        }
+        var selector = EstateAddress.PrivateTeleportKind(info.SubIndex, info.Ward, info.Plot);
+        if (selector == null) return null;
+        if (selector == PlaceKind.Apartment)
+        {
+            if (type is EstateType.SharedEstate or EstateType.PersonalEstate or EstateType.PersonalChambers) return null;
+            return type == EstateType.ApartmentBuilding ? type : EstateType.ApartmentRoom;
+        }
+        if (saysApartment || type == EstateType.PersonalChambers) return null;
+        if (info.IsSharedHouse)
+            return type == EstateType.PersonalEstate ? null : EstateType.SharedEstate;
+        return type == EstateType.SharedEstate ? null : EstateType.PersonalEstate;
+    }
+
+    internal static EstateAddress? AddressOf(HouseId id)
+    {
+        if (id.Id is 0 or ulong.MaxValue || id.TerritoryTypeId == 0 || id.IsWorkshop || (!id.IsApartment && id.Unit.Value >= 60)) return null;
+        return new EstateAddress(id.TerritoryTypeId, id.WardIndex, id.IsApartment ? null : id.PlotIndex, id.WorldId,
+            id.RoomNumber > 0 ? id.RoomNumber : null, id.IsApartment ? id.ApartmentDivision : null);
     }
 
     /// <summary>Best match by name: exact first, then starts-with, then contains.</summary>
