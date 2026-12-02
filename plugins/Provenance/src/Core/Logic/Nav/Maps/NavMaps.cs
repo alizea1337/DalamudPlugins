@@ -113,6 +113,30 @@ public sealed class NavMaps : INavMaps, IDisposable
     internal bool QuestGateAhead(Vector3 from, Vector3 to)
         => session is { } s && QuestGates.BlocksExit(s.ClosedQuestGates, from, to);
 
+    internal sealed record TripSnapshot(MapSession? Visit, Lazy<NavRules> Rules);
+
+    internal TripSnapshot SnapshotTrip()
+    {
+        var visit = session;
+        // The adapter is created on the framework thread. Read learned costs once on the planning worker.
+        return new(visit, new(() => visit == null ? NavRules.None : GroundRules(visit)));
+    }
+
+    // On a refresh both maps can initially describe the previous layout. The coordinator publishes
+    // YardCompared for every zone after comparing its inherited tiles and reading the active gates.
+    private bool TurnReady(MapSession visit) => !yardPending && visit.YardCompared && visit.Phase is MapPhase.Building or MapPhase.Ready
+        && Unanswerable(out var current) == null && current == visit;
+
+    internal bool GroundTurnClear(TripSnapshot trip, Vector3 from, Vector3 to)
+        => trip.Visit is { } visit && TurnReady(visit)
+            && !QuestGates.BlocksGroundTurn(visit.ClosedQuestGates, from, to, visit.Ground.Settings)
+            && !visit.Fixes.TurnCrossesCost(from, to) && trip.Rules.Value.Learned?.TurnCrossesCost(from, to) != true
+            && visit.Ground.GroundTurnClear(from, to) && TurnReady(visit);
+
+    internal bool AirTurnClear(TripSnapshot trip, Vector3 from, Vector3 to)
+        => trip.Visit is { } visit && TurnReady(visit) && visit.Air is { } air
+            && !QuestGates.BlocksAirTurn(visit.ClosedQuestGates, from, to, air.Settings) && air.Clear(from, to) && TurnReady(visit);
+
     /// <summary>The zone's flight map once it is built (null before, with none, or with no zone); for planning trips.</summary>
     public AirMap? Air
     {
@@ -417,12 +441,12 @@ public sealed class NavMaps : INavMaps, IDisposable
         => QueryGroundPath(from, to, wait, cancel, GroundLinkUse.All);
 
     /// <summary>A walk whose corners can be followed directly. Also used to prove a flight landing is on the goal's floor.</summary>
-    internal Task<NavAnswer<GroundPath?>> FindWalkingPath(Vector3 from, Vector3 to, TimeSpan wait, CancellationToken cancel = default)
-        => QueryGroundPath(from, to, wait, cancel, GroundLinkUse.WalkOver);
+    internal Task<NavAnswer<GroundPath?>> FindWalkingPath(Vector3 from, Vector3 to, TimeSpan wait, CancellationToken cancel = default, TripSnapshot? trip = null)
+        => QueryGroundPath(from, to, wait, cancel, GroundLinkUse.WalkOver, trip);
 
     /// <summary>The trip driver can take distinct jump and drop legs, both on foot and on a ground mount.</summary>
-    internal Task<NavAnswer<GroundPath?>> FindTripPath(Vector3 from, Vector3 to, TimeSpan wait, CancellationToken cancel)
-        => QueryGroundPath(from, to, wait, cancel, GroundLinkUse.Movement);
+    internal Task<NavAnswer<GroundPath?>> FindTripPath(Vector3 from, Vector3 to, TimeSpan wait, CancellationToken cancel, TripSnapshot? trip = null)
+        => QueryGroundPath(from, to, wait, cancel, GroundLinkUse.Movement, trip);
 
     internal void RejectGroundLink(uint territory, uint link)
     {
@@ -430,7 +454,17 @@ public sealed class NavMaps : INavMaps, IDisposable
         if (visit?.Layout.Territory == territory) visit.Ground.RejectLink(link);
     }
 
-    private Task<NavAnswer<GroundPath?>> QueryGroundPath(Vector3 from, Vector3 to, TimeSpan wait, CancellationToken cancel, GroundLinkUse links)
+    private NavRules GroundRules(MapSession visit)
+    {
+        var learned = env.LearnedCosts?.Invoke(visit.Layout.Territory);
+        return learned == null && !visit.Fixes.HasCosts ? NavRules.None : new NavRules
+        {
+            StepCosts = visit.Fixes.HasCosts ? visit.Fixes : null, Learned = learned,
+            Report = line => env.Log($"zone {visit.Layout.Territory}: {line}"),
+        };
+    }
+
+    private Task<NavAnswer<GroundPath?>> QueryGroundPath(Vector3 from, Vector3 to, TimeSpan wait, CancellationToken cancel, GroundLinkUse links, TripSnapshot? trip = null)
     {
         GroundPath? last = null;
         NavRules? rules = null;
@@ -441,12 +475,8 @@ public sealed class NavMaps : INavMaps, IDisposable
             if (visited != s)
             {
                 visited = s;
-                var learned = env.LearnedCosts?.Invoke(s.Layout.Territory);
-                rules = links == GroundLinkUse.All && learned == null && !s.Fixes.HasCosts ? null : new NavRules
-                {
-                    Links = links, StepCosts = s.Fixes.HasCosts ? s.Fixes : null, Learned = learned,
-                    Report = line => env.Log($"zone {s.Layout.Territory}: {line}"),
-                };
+                var costs = trip?.Visit == s ? trip.Rules.Value : GroundRules(s);
+                rules = links == GroundLinkUse.All ? costs : costs with { Links = links };
             }
             var path = s.Ground.FindPath(from, to, rules: rules);
             if (path.End != PathEnd.NeedsTiles) return Answer(path);

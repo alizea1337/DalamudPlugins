@@ -4,6 +4,7 @@ using System.Numerics;
 using System.Threading;
 using Provenance.Core.Logic.Nav;
 using Provenance.Core.Logic.Nav.Maps;
+using Provenance.Core.Logic.Nav.Move;
 using Xunit;
 
 namespace Provenance.Tests;
@@ -38,15 +39,21 @@ public class NavQuestGateRefreshTests
         maps.Enter(zone, near);
         Assert.True(maps.WaitSettled(wait));
         Assert.True(maps.QuestGateAhead(near, goal));
+        var before = new NavTripMaps(maps);
+        var side = Vector3.UnitZ * 5;
+        Assert.True(before.GroundTurnClear(near + side, goal + side));
         Volatile.Write(ref hold, true);
         try
         {
             maps.Refresh(zone, near);
             Assert.True(reading.Wait(wait));
             Assert.True(maps.QuestGateAhead(near, goal));
+            Assert.False(before.GroundTurnClear(near + side, goal + side));
+            Assert.False(new NavTripMaps(maps).GroundTurnClear(near + side, goal + side));
         }
         finally { release.Set(); }
         Assert.True(maps.WaitSettled(wait));
         Assert.True(maps.QuestGateAhead(near, goal));
+        Assert.True(new NavTripMaps(maps).GroundTurnClear(near + side, goal + side));
     }
 }

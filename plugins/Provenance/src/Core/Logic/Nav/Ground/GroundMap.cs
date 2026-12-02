@@ -223,18 +223,23 @@ public sealed class GroundMap : IDisposable
     /// below it; null where there is none. With <paramref name="walkOnly"/> the top of water doesn't count.
     /// </summary>
     public float? HeightAt(float x, float z, float nearY, float within = 4f, bool walkOnly = false)
-        => Read((x, z, nearY, within, walkOnly), static (map, s, q) => map.Height(s, q.x, q.z, q.nearY, q.within, q.walkOnly));
+        => Read((x, z, nearY, within, walkOnly), static (map, s, q) => map.Height(s, q.x, q.z, q.nearY, q.within, q.walkOnly, out _));
 
-    private float? Height(Searcher s, float x, float z, float nearY, float within, bool walkOnly)
+    private float? Height(Searcher s, float x, float z, float nearY, float within, bool walkOnly, out long polygon)
     {
         var centre = new RcVec3f(x, nearY, z);
         var found = Collect(s, centre, new RcVec3f(0.01f, within, 0.01f), walkOnly ? walkFilter : filter);
         float? best = null;
+        polygon = 0;
         for (var i = 0; i < found; i++)
         {
             // Only a polygon the line goes through has a height there.
             if (s.Query.GetPolyHeight(s.Box[i], centre, out var height).Failed() || MathF.Abs(height - nearY) > within) continue;
-            if (best == null || MathF.Abs(height - nearY) < MathF.Abs(best.Value - nearY)) best = height;
+            if (best == null || MathF.Abs(height - nearY) < MathF.Abs(best.Value - nearY))
+            {
+                best = height;
+                polygon = s.Box[i];
+            }
         }
         return best;
     }
@@ -245,6 +250,22 @@ public sealed class GroundMap : IDisposable
     /// </summary>
     public bool Walkable(Vector3 a, Vector3 b)
         => Read((a, b), static (map, s, q) => map.Straight(s, q.a, q.b));
+
+    /// <summary>A turn the character can walk at the supplied X/Z coordinates and floor heights, without snapping either end.</summary>
+    public bool GroundTurnClear(Vector3 from, Vector3 to)
+        => Read((from, to), static (map, s, q) =>
+        {
+            var climb = map.Settings.AgentClimb;
+            if (!map.tiles.ContainsKey(map.Settings.TileOf(q.from)) || !map.tiles.ContainsKey(map.Settings.TileOf(q.to))) return false;
+            if (map.Height(s, q.from.X, q.from.Z, q.from.Y, climb, true, out var first) is not { } floor) return false;
+            var end = Rc(q.to);
+            var status = s.Query.Raycast(first, Rc(q.from with { Y = floor }), end, map.walkFilter,
+                out var t, out _, s.Ray, out var count, MaxRayPolygons);
+            // Detour casts in X/Z. Check the floor it reached, including its exact border at a tile seam.
+            return status.Succeeded() && !status.Has(DtStatus.DT_BUFFER_TOO_SMALL) && t == float.MaxValue && count > 0
+                && s.Query.ClosestPointOnPoly(s.Ray[count - 1], end, out var reached, out _).Succeeded()
+                && reached.X == end.X && reached.Z == end.Z && MathF.Abs(reached.Y - end.Y) <= climb;
+        });
 
     private bool Straight(Searcher s, Vector3 a, Vector3 b, bool walkOnly = false)
     {

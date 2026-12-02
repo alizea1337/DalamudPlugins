@@ -67,6 +67,17 @@ public sealed class ZoneFixes : IStepCosts
         foreach (var fix in costs) cost += distance * fix.Volume!.Fraction(from, to) * (fix.Factor - 1);
         return cost;
     }
+
+    /// <summary>A turn follows the floor between its endpoints, so compare its X/Z with each costly footprint.</summary>
+    internal bool TurnCrossesCost(Vector3 from, Vector3 to)
+    {
+        foreach (var fix in costs)
+        {
+            var y = fix.Bounds.Min.Y;
+            if (fix.Factor > 1 && fix.Volume!.Fraction(new(from.X, y, from.Z), new(to.X, y, to.Z)) > 0) return true;
+        }
+        return false;
+    }
 }
 
 /// <summary>The versioned table produced by NavLab. Every entry is validated before any is used.</summary>

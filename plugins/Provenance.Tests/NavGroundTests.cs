@@ -52,6 +52,32 @@ public class NavGroundTests
     }
 
     [Fact]
+    public void ATurnMustStayOnTheFloorEvenJustPastItsErodedEdge()
+    {
+        using var map = BuildAll(new ZoneScene.Builder().Floor(0, 0, 24, 16, 0).Build());
+        var inside = new Vector3(8, 0, 8);
+        var edge = Assert.IsType<Vector3>(map.Nearest(new(8, 0, 0), 2f, 1f, walkOnly: true));
+        var outside = edge - Vector3.UnitZ * 0.02f;
+
+        Assert.True(map.Walkable(outside, inside));
+        Assert.True(map.GroundTurnClear(inside, new(18, 0, 8)));
+        Assert.False(map.GroundTurnClear(outside, inside));
+        Assert.False(map.GroundTurnClear(inside, outside));
+    }
+
+    [Fact]
+    public void ATurnCanEndExactlyOnTheSeamOfTwoBuiltTiles()
+    {
+        using var map = BuildAll(new ZoneScene.Builder().Floor(0, 0, 64, 64, 0).Build());
+        var inside = new Vector3(31.6875f, 0.2f, 12.8125f);
+        var onSeam = new Vector3(32, 0.2f, 15);
+        Assert.True(map.GroundTurnClear(inside, onSeam));
+        Assert.True(map.GroundTurnClear(onSeam, inside));
+        map.Remove(new TileCoord(2, 0));
+        Assert.False(map.GroundTurnClear(inside, onSeam));
+    }
+
+    [Fact]
     public void AWallIsPassedThroughItsGap()
     {
         var scene = new ZoneScene.Builder()
@@ -202,10 +228,12 @@ public class NavGroundTests
         Assert.Equal(PathEnd.NeedsTiles, first.End);
         Assert.Equal(new TileCoord(1, 0), first.Needed[0]);
         Assert.True(first.Corners[^1].X <= 16.1f, "the partial path stops at the edge of what is built");
+        Assert.False(map.GroundTurnClear(from, to));
 
         map.Add(new GroundTileBuilder(Small).Build(scene, new TileCoord(1, 0)));
         var second = map.FindPath(from, to);
         Assert.Equal(PathEnd.Complete, second.End);
+        Assert.True(map.GroundTurnClear(from, to));
         Near(40, second.Length, 0.3f, "length");
     }
 
@@ -260,6 +288,19 @@ public class NavGroundTests
         var top = builder.Mesh(new[] { new Vector3(0, 0, 0), new Vector3(30, 0, 0), new Vector3(30, 0, 30), new Vector3(0, 0, 30) }, new[] { 0, 2, 1, 0, 3, 2 });
         builder.Place(top, Matrix4x4.Identity);
         return builder.Floor(13, 13, 17, 17, -2.5f).Build();
+    }
+
+    [Fact]
+    public void ATurnMustFinishAtTheHeightOfTheFloorItsRayReached()
+    {
+        using var map = BuildAll(Pocket());
+        var from = new Vector3(5, 0, 5);
+        var top = new Vector3(15, 0, 15);
+        var bottom = top with { Y = -2.5f };
+        Assert.NotNull(map.HeightAt(bottom.X, bottom.Z, bottom.Y, Small.AgentClimb, walkOnly: true));
+        Assert.True(map.GroundTurnClear(from, top));
+        Assert.False(map.GroundTurnClear(from, bottom));
+        Assert.False(map.GroundTurnClear(top + Vector3.UnitY * 1.5f, from));
     }
 
     [Fact]
@@ -537,6 +578,7 @@ public class NavGroundTests
         Assert.Null(map.Nearest(new Vector3(16, 4, 8), 1, 1, walkOnly: true));
         Assert.NotNull(map.HeightAt(16, 8, 4));
         Assert.Null(map.HeightAt(16, 8, 4, walkOnly: true));
+        Assert.False(map.GroundTurnClear(new(5, 4, 8), new(27, 4, 8)));
         // Beside the pool the floor counts either way, and the nearest floor to a point over the water is its edge.
         Assert.NotNull(map.HeightAt(5, 8, 4, walkOnly: true));
         var shore = map.Nearest(new Vector3(11, 4, 8), 3, 1, walkOnly: true);

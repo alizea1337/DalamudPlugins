@@ -32,15 +32,16 @@ public sealed class TripCommand : ICommand
         var settings = GroundBench.Settings(args);
         var layout = GroundBench.LoadZone(bench, zone, args);
         var scene = layout.Scene;
+        var fixes = NavFixTable.Read(File.ReadAllText(Path.Combine(GroundBench.Resources(), "nav-fixes.json"))).For(zone.Territory);
 
         var only = new List<TileCoord>();
         var low = settings.TileOf(Vector3.Min(from, to) - new Vector3(around));
         var high = settings.TileOf(Vector3.Max(from, to) + new Vector3(around));
-        var wanted = GroundTileBuilder.TilesToBuild(scene, settings).ToHashSet();
+        var wanted = GroundTileBuilder.TilesToBuild(scene, settings, fixes).ToHashSet();
         for (var x = low.X; x <= high.X; x++)
             for (var z = low.Z; z <= high.Z; z++)
                 if (wanted.Contains(new TileCoord(x, z))) only.Add(new TileCoord(x, z));
-        var build = GroundBench.BuildZone(scene, settings, GroundBench.Threads(args), only);
+        var build = GroundBench.BuildZone(scene, settings, GroundBench.Threads(args), only, fixes);
         using var ground = build.Map;
         var aetherytes = args.Contains("--whole") ? null : layout.Aetherytes;
         Console.WriteLine($"{zone.Territory} {zone.Name}: {only.Count} ground tiles"
@@ -61,11 +62,12 @@ public sealed class TripCommand : ICommand
         }
 
         var request = new TripRequest(from, to, range, MayFly: !walkOnly, MayMount: !walkOnly, Mounted: !walkOnly, Flying: inAir, Diving: false);
-        var plan = TripPlanner.Plan(new BenchTripMaps(ground, air), request, CancellationToken.None).GetAwaiter().GetResult();
+        var maps = new BenchTripMaps(ground, air, fixes);
+        var plan = TripPlanner.Plan(maps, request, CancellationToken.None).GetAwaiter().GetResult();
         // The walks on foot both ways, as the planner first sees them.
         foreach (var (a, b, name) in new[] { (from, to, "on foot"), (to, from, "from the goal") })
         {
-            var walk = ground.FindPath(a, b);
+            var walk = ground.FindPath(a, b, rules: maps.Costs);
             Console.WriteLine($"  {name}: {walk}, ends {(walk.Corners.Count > 0 ? Text.Show(walk.Corners[^1]) : "-")}, island {ground.Reachable(a).ToString(CultureInfo.InvariantCulture)}");
         }
         if (plan.Failure != null)
@@ -98,7 +100,7 @@ public sealed class TripCommand : ICommand
             Console.WriteLine($"  lands at {Text.Show(at)}, its floor {(floor is { } f ? Text.Show(f) : "none")}, island {(floor is { } f2 ? ground.Reachable(f2).ToString(CultureInfo.InvariantCulture) : "-")}");
             if (floor is { } lf && goalFloor is { } gl)
             {
-                var walk = ground.FindPath(lf, gl);
+                var walk = ground.FindPath(lf, gl, rules: maps.Costs);
                 Console.WriteLine($"  landing -> goal's floor on foot: {walk}; joined: {walk.IsComplete}");
             }
         }
@@ -106,8 +108,10 @@ public sealed class TripCommand : ICommand
     }
 
     /// <summary>The bench's maps as the trip planner asks them (no waits: everything is built).</summary>
-    private sealed class BenchTripMaps(GroundMap ground, AirMap? air) : ITripMaps
+    private sealed class BenchTripMaps(GroundMap ground, AirMap? air, ZoneFixes fixes) : ITripMaps
     {
+        public NavRules Costs { get; } = fixes.HasCosts ? new NavRules { StepCosts = fixes } : NavRules.None;
+
         public Task<NavAnswer<GroundPath?>> Walk(Vector3 from, Vector3 to, CancellationToken cancel)
             => GroundPath(from, to, GroundLinkUse.Movement);
 
@@ -115,7 +119,7 @@ public sealed class TripCommand : ICommand
             => GroundPath(from, to, GroundLinkUse.WalkOver);
 
         private Task<NavAnswer<GroundPath?>> GroundPath(Vector3 from, Vector3 to, GroundLinkUse use)
-            => Task.FromResult(new NavAnswer<GroundPath?>(NavStatus.Ready, ground.FindPath(from, to, rules: new NavRules { Links = use })));
+            => Task.FromResult(new NavAnswer<GroundPath?>(NavStatus.Ready, ground.FindPath(from, to, rules: Costs with { Links = use })));
 
         public Task<NavStatus> FlightReady(CancellationToken cancel) => Task.FromResult(air == null ? NavStatus.NoFlightMap : NavStatus.Ready);
 
@@ -126,6 +130,11 @@ public sealed class TripCommand : ICommand
         public AirPath Fly(Vector3 from, Vector3 to, AirMode mode) => air?.Find(from, to, mode) ?? AirPath.None(AirReason.StartNotFree);
 
         public bool? SmallIsland(Vector3 point) => ground.SmallIsland(point);
+
+        public bool GroundTurnClear(Vector3 from, Vector3 to)
+            => !fixes.TurnCrossesCost(from, to) && ground.GroundTurnClear(from, to);
+
+        public bool AirTurnClear(Vector3 from, Vector3 to) => air?.Clear(from, to) == true;
 
         public NavAnswer<float?> GroundUnder(Vector3 point, float depth)
         {

@@ -89,7 +89,7 @@ public class NavMapsTests
         /// <summary>How long each tile takes at least (to catch a visit half-way).</summary>
         public int TileMs;
 
-        public NavMaps Maps(int workers = 2, NavFixTable? fixes = null)
+        public NavMaps Maps(int workers = 2, NavFixTable? fixes = null, Func<uint, StuckRouteCosts?>? learned = null)
         {
             // Each NavMaps closes its store when it is done (as the plugin does when it unloads); a reloaded plugin
             // gets a new one, as this one is opened again here.
@@ -99,6 +99,7 @@ public class NavMapsTests
                 Files = path => Files.TryGetValue(path, out var b) ? b : null,
                 Store = Store,
                 Fixes = fixes ?? NavFixTable.Empty,
+                LearnedCosts = learned,
                 Ground = Small,
                 Plan = new WorkerPlan(workers, ThreadPriority.Normal, false),
                 Air = Air,
@@ -114,6 +115,145 @@ public class NavMapsTests
             maps.Enabled = true;
             return maps;
         }
+    }
+
+    [Fact]
+    public async Task ATurnRespectsShippedCostsAndLearnedHeadingsFromTheTripsGroundSearch()
+    {
+        var fixes = NavFixTable.Read("""
+            {"format":1,"builder":6,"zones":{"500":{"entries":[
+            {"id":"rough","kind":"cost","why":"Difficult ground","factor":2,"box":{"min":[8,-1,6],"max":[10,1,10]}}
+            ]}}}
+            """);
+        var observations = new LearnedStuck();
+        observations.Fail(500, new(26, 0, 8), MathF.PI / 2, StuckCause.BlockedWhereOpen, 1);
+        var snapshots = 0;
+        using var maps = new Setup().Maps(fixes: fixes, learned: zone =>
+        {
+            Interlocked.Increment(ref snapshots);
+            return new StuckRouteCosts(observations.For(zone, 1), 1);
+        });
+        var from = new Vector3(20, 0, 8);
+        var to = new Vector3(30, 0, 8);
+        maps.Enter(Zone(), from);
+        Assert.True(maps.WaitSettled(Long));
+        var trip = new NavTripMaps(maps);
+        Assert.Equal(0, snapshots); // Constructed on the framework thread.
+        Assert.True((await trip.Walk(from, to, CancellationToken.None)).Value!.IsComplete);
+        Assert.True((await trip.WalkOnFloor(from, to, CancellationToken.None)).Value!.IsComplete);
+
+        Assert.False(trip.GroundTurnClear(from, to));
+        Assert.True(trip.GroundTurnClear(to, from));
+        Assert.False(trip.GroundTurnClear(new(6, 0, 8), new(12, 0, 8)));
+        Assert.True(trip.GroundTurnClear(new(6, 0, 12), new(12, 0, 12)));
+        Assert.Equal(1, snapshots);
+    }
+
+    [Fact]
+    public void ATurnCanOnlyUseTheMapsFromItsOwnVisit()
+    {
+        var from = new Vector3(8, 0, 8);
+        var to = new Vector3(24, 0, 8);
+        var up = Vector3.UnitY * 6;
+        using var maps = new Setup().Maps();
+        maps.Enter(Zone(flight: true), from);
+        Assert.True(maps.WaitSettled(Long));
+        var trip = new NavTripMaps(maps);
+        Assert.True(trip.GroundTurnClear(from, to));
+        Assert.True(trip.AirTurnClear(from + up, to + up));
+        Assert.False(trip.AirTurnClear(from, to + up)); // Starts below the free air.
+
+        maps.Leave();
+        Assert.False(trip.GroundTurnClear(from, to));
+        Assert.False(trip.AirTurnClear(from + up, to + up));
+        maps.Enter(Zone(flight: true), from);
+        Assert.True(maps.WaitSettled(Long));
+        Assert.False(trip.GroundTurnClear(from, to));
+        Assert.False(trip.AirTurnClear(from + up, to + up));
+        var next = new NavTripMaps(maps);
+        Assert.True(next.GroundTurnClear(from, to));
+        Assert.True(next.AirTurnClear(from + up, to + up));
+    }
+
+    [Fact]
+    public void ATurnChecksTheWholeClosedGateAtGroundAndFlightClearance()
+    {
+        var setup = new Setup();
+        const string gateMesh = "bg/test/gate.pcb";
+        // The posts leave a gap in both maps. The active quest gate spans that gap, above the walker's feet.
+        setup.Files[gateMesh] = NavTestFiles.Pcb(0x7004,
+            (new(16, 1.75f, 4), new(16, 4, 4), new(16, 1.75f, 6)),
+            (new(16, 1.75f, 20), new(16, 4, 20), new(16, 1.75f, 22)));
+        var zone = Zone(flight: true) with
+        {
+            Pieces = [new(PieceShape.Mesh, gateMesh, Matrix4x4.Identity, 0, 0, ColliderOrigin.Part, 7)],
+            QuestGatePieces = new HashSet<ulong> { 7 },
+        };
+        var from = new Vector3(6, 0, 14);
+        var to = new Vector3(26, 0, 14);
+        var low = Vector3.UnitY * 5;
+        using var maps = setup.Maps();
+        maps.Enter(zone, from);
+        Assert.True(maps.WaitSettled(Long));
+        Assert.True(maps.Ground!.GroundTurnClear(from, to));
+        Assert.True(maps.Air!.Clear(from + low, to + low));
+
+        var trip = new NavTripMaps(maps);
+        Assert.False(trip.GroundTurnClear(from, to));
+        var floor = Assert.IsType<float>(maps.Ground.HeightAt(from.X, from.Z, from.Y));
+        var below = new Vector3(from.X, floor - 0.55f, from.Z);
+        var endBelow = to with { Y = below.Y };
+        Assert.True(maps.Ground.GroundTurnClear(below, endBelow));
+        Assert.False(trip.GroundTurnClear(below, endBelow));
+        Assert.False(trip.AirTurnClear(from + low, to + low));
+        Assert.True(trip.GroundTurnClear(from + Vector3.UnitZ * 14, to + Vector3.UnitZ * 14));
+        Assert.True(trip.AirTurnClear(from + Vector3.UnitY * 8, to + Vector3.UnitY * 8));
+    }
+
+    [Theory]
+    [InlineData(8, false, false)]  // Gate, above the line between the feet.
+    [InlineData(18, false, false)] // Shipped cost at the crest.
+    [InlineData(28, false, true)]  // Learned failure going east.
+    [InlineData(35, true, true)]   // Open in both directions.
+    public void AGroundTurnChecksGatesAndCostsOnTheCrestBetweenItsEndpoints(int z, bool east, bool west)
+    {
+        var setup = new Setup();
+        var terrain = new List<(Vector3, Vector3, Vector3)>();
+        var profile = new (float X, float Y)[] { (0, 0), (8, 0), (16, 3), (24, 0), (32, 0) };
+        for (var i = 1; i < profile.Length; i++)
+        {
+            var (x0, y0) = profile[i - 1];
+            var (x1, y1) = profile[i];
+            terrain.Add((new(x0, y0, 0), new(x1, y1, 40), new(x1, y1, 0)));
+            terrain.Add((new(x0, y0, 0), new(x0, y0, 40), new(x1, y1, 40)));
+        }
+        setup.Files[Folder + "/collision/tr0001.pcb"] = NavTestFiles.Pcb(0x7004, terrain.ToArray());
+        const string gateMesh = "bg/test/crest-gate.pcb";
+        setup.Files[gateMesh] = NavTestFiles.Pcb(0x7004,
+            (new(16, 4.5f, 4), new(16, 6, 4), new(16, 4.5f, 5)),
+            (new(16, 4.5f, 11), new(16, 6, 11), new(16, 4.5f, 12)));
+        var zone = Zone() with
+        {
+            Pieces = [new(PieceShape.Mesh, gateMesh, Matrix4x4.Identity, 0, 0, ColliderOrigin.Part, 7)],
+            QuestGatePieces = new HashSet<ulong> { 7 },
+        };
+        var fixes = NavFixTable.Read("""
+            {"format":1,"builder":6,"zones":{"500":{"entries":[
+            {"id":"crest","kind":"cost","why":"Difficult ground","factor":2,"box":{"min":[15,2.5,17],"max":[17,3.8,19]}}
+            ]}}}
+            """);
+        var observations = new LearnedStuck();
+        observations.Fail(500, new(16, 3, 28), MathF.PI / 2, StuckCause.BlockedWhereOpen, 1);
+        using var maps = setup.Maps(fixes: fixes, learned: id => new StuckRouteCosts(observations.For(id, 1), 1));
+        maps.Enter(zone, new(6, 0, 8));
+        Assert.True(maps.WaitSettled(Long));
+        var trip = new NavTripMaps(maps);
+        var start = new Vector3(6, 0.2f, z);
+        var end = new Vector3(26, 0.2f, z);
+        Assert.True(maps.Ground!.GroundTurnClear(start, end));
+        Assert.InRange(maps.Ground.HeightAt(16, z, 3) ?? float.NaN, 2.5f, 3.8f);
+        Assert.Equal(east, trip.GroundTurnClear(start, end));
+        Assert.Equal(west, trip.GroundTurnClear(end, start));
     }
 
     [Fact]

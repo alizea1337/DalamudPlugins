@@ -25,6 +25,16 @@ public sealed class StuckRouteCosts : IStepCosts
 
     public float Extra(Vector3 from, Vector3 to) => Extra(from, to, 0, walked: true);
 
+    /// <summary>A turn follows the floor's height. Check the horizontal footprint in the recorded direction.</summary>
+    internal bool TurnCrossesCost(Vector3 from, Vector3 to)
+    {
+        var delta = new Vector3(to.X - from.X, 0, to.Z - from.Z);
+        var lengthSq = delta.LengthSquared();
+        foreach (var e in all) // At most 64 observations in a zone, checked on the planning worker.
+            if (e.Spot.Count > 0 && Matches(e, new(from.X, e.Spot.Y, from.Z), delta, lengthSq, link: 0, walked: true)) return true;
+        return false;
+    }
+
     internal float Extra(Vector3 from, Vector3 to, uint link, bool walked)
     {
         if (all.Length == 0) return 0;

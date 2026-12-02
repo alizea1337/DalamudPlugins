@@ -26,10 +26,15 @@ public sealed class NavTripMaps : ITripMaps
     private const float FloorSlack = 2.5f;
 
     private readonly NavMaps maps;
+    private readonly NavMaps.TripSnapshot trip;
     private readonly Stopwatch clock = Stopwatch.StartNew();
 
     /// <summary>One per plan: its waits share <see cref="Budget"/>.</summary>
-    public NavTripMaps(NavMaps maps) => this.maps = maps;
+    public NavTripMaps(NavMaps maps)
+    {
+        this.maps = maps;
+        trip = maps.SnapshotTrip();
+    }
 
     private TimeSpan Left(TimeSpan most)
     {
@@ -38,10 +43,10 @@ public sealed class NavTripMaps : ITripMaps
     }
 
     public Task<NavAnswer<GroundPath?>> Walk(Vector3 from, Vector3 to, CancellationToken cancel)
-        => maps.FindTripPath(from, to, Left(WalkWait), cancel);
+        => maps.FindTripPath(from, to, Left(WalkWait), cancel, trip);
 
     public Task<NavAnswer<GroundPath?>> WalkOnFloor(Vector3 from, Vector3 to, CancellationToken cancel)
-        => maps.FindWalkingPath(from, to, Left(WalkWait), cancel);
+        => maps.FindWalkingPath(from, to, Left(WalkWait), cancel, trip);
 
     public async Task<NavStatus> FlightReady(CancellationToken cancel)
     {
@@ -78,6 +83,10 @@ public sealed class NavTripMaps : ITripMaps
     public bool? SmallIsland(Vector3 point) => maps.SmallIsland(point) is { IsReady: true } answer ? answer.Value : null;
 
     public bool QuestGateAhead(Vector3 from, Vector3 to) => maps.QuestGateAhead(from, to);
+
+    public bool GroundTurnClear(Vector3 from, Vector3 to) => maps.GroundTurnClear(trip, from, to);
+
+    public bool AirTurnClear(Vector3 from, Vector3 to) => maps.AirTurnClear(trip, from, to);
 
     public NavAnswer<float?> GroundUnder(Vector3 point, float depth)
     {
