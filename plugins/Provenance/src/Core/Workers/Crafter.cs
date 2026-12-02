@@ -196,11 +196,11 @@ internal sealed unsafe class Crafter
     public bool WaitingForReadyRecipe => step == Step.WaitingForReadyRecipe;
     public bool Started => step != Step.Idle;
 
-    /// <summary>Whether any recipe still to craft has its materials in the bags.</summary>
+    /// <summary>Whether an available recipe can start with the materials in the bags.</summary>
     public bool HasReadyWork()
         => (Current != null && doneThisJob < Current.Crafts && ReadyToCraft(Current)) || pending.Any(ReadyToCraft);
 
-    private bool ReadyToCraft(CraftJob job) => availability.CanTry(job.Recipe.Job) && Missing(job) == null;
+    private bool ReadyToCraft(CraftJob job) => availability.CanTry(job.Recipe) && Missing(job) == null;
 
     /// <summary>A gathering or fishing window is due. Its next gap may try those gearsets again.</summary>
     public void AllowDeferredJobs() => availability.RetryDeferred();
@@ -267,7 +267,10 @@ internal sealed unsafe class Crafter
         pauseRequested = false;
         leaveStanceOnPause = false;
         if (step is Step.Paused or Step.WaitingForReadyRecipe)
+        {
+            preClickReplans = 0;
             Go(Current != null && doneThisJob < Current.Crafts ? Step.SwitchJob : Step.NextRecipe);
+        }
     }
 
     /// <summary>Gathering is done: craft everything left, skipping recipes whose materials are missing.</summary>
@@ -319,6 +322,15 @@ internal sealed unsafe class Crafter
         // The run ended: a note still waiting for its HQ chance isn't said any more.
         if (Finished || step == Step.Idle) qualityNote = null;
         if (Finished || step is Step.Idle or Step.Paused) return;
+        // A yield before the synthesis click releases the worker even if it is still trying to land.
+        // A repair already in progress finishes its confirmation before handing over.
+        if (pauseRequested && (step is Step.SwitchJob or Step.Consumables or Step.Solve or Step.OpenRecipe or Step.Ingredients
+            || step == Step.Repair && deadline == default || step == Step.Synthesize && result == null))
+        {
+            solving = null;
+            Pause();
+            return;
+        }
         // Crafting: the serve process stays (it ends a few minutes after the last tick in a pause, and when the run stops).
         if (serveKey != null && !WaitingForReadyRecipe)
         {
@@ -394,6 +406,7 @@ internal sealed unsafe class Crafter
             pending.Remove(next);
             Current = next;
             doneThisJob = 0;
+            preClickReplans = 0;
             macro.Clear();
             ForgetLive();
             DropReplanner("another recipe");
@@ -418,15 +431,20 @@ internal sealed unsafe class Crafter
     /// <summary>Closes the recipe log so the job can change, items can be used or gear repaired.</summary>
     private void LeaveStance()
     {
-        if (!GameState.InCraftingStance)
+        var synthesising = Services.Condition[ConditionFlag.ExecutingCraftingAction] || Visible("Synthesis");
+        if (!synthesising && !GameState.InCraftingStance)
         {
             if (afterLeave == Step.Paused) { Status = "Paused"; CurrentAction = ""; }
             Go(afterLeave);
             return;
         }
-        if (Services.Condition[ConditionFlag.ExecutingCraftingAction] || Visible("Synthesis")) { Wait(0.3); return; }
         if (deadline == default) deadline = DateTime.UtcNow.AddSeconds(10);
-        if (DateTime.UtcNow > deadline) { Fail("Couldn't close the crafting log."); return; }
+        if (DateTime.UtcNow >= deadline)
+        {
+            Fail(synthesising ? "A synthesis is still open. Finish it before starting again." : "Couldn't close the crafting log.");
+            return;
+        }
+        if (synthesising) { Wait(0.3); return; }
         if (Addon("RecipeNote") is var note && note != null) note->Close(true);
         if (Addon(CosmicNotebook) is var cosmic && cosmic != null) cosmic->Close(true);
         Wait(0.5);
@@ -434,7 +452,6 @@ internal sealed unsafe class Crafter
 
     private void SwitchJob()
     {
-        if (pauseRequested) { Pause(); return; }
         var job = Current!.Recipe.Job.ClassJobId();
         var equipped = GameState.CurrentJob;
         if (equipped == job)
@@ -443,7 +460,7 @@ internal sealed unsafe class Crafter
             Go(Step.Repair, keepWait: deadline != default);
             return;
         }
-        if (equipped != 0 && GameState.InCraftingStance)
+        if (equipped != 0 && (GameState.InCraftingStance || Visible("Synthesis")))
         {
             afterLeave = Step.SwitchJob;
             Go(Step.LeaveStance);
@@ -574,7 +591,6 @@ internal sealed unsafe class Crafter
 
     private void Solve()
     {
-        if (pauseRequested) { solving = null; Pause(); return; }
         var r = Current!.Recipe;
         if (solving != null && GameState.CurrentJob != r.Job.ClassJobId()) solving = null;
         if (solving == null)
@@ -582,7 +598,7 @@ internal sealed unsafe class Crafter
             var stats = GameState.LiveStats(Discipline.Hand);
             var ready = (preparation ??= new()).Check(GameState.CurrentJob, r.Job.ClassJobId(), stats,
                 macro.Count > 0 ? macroStats : null, DateTime.UtcNow);
-            if (ready == CraftReadiness.EquipJob) { Go(Step.SwitchJob); return; }
+            if (ready == CraftReadiness.EquipJob) { RecoverRecipeJob(); return; }
             if (ready == CraftReadiness.UseRotation) { Go(Step.OpenRecipe); return; }
             if (ready == CraftReadiness.Unavailable) { CannotPrepare($"Couldn't read stable crafting stats for {r.Job}. Check the equipped gearset."); return; }
             if (ready == CraftReadiness.Wait)
@@ -640,7 +656,7 @@ internal sealed unsafe class Crafter
                 Go(Step.OpenRecipe);
                 return;
             }
-            Fail("Raphael couldn't plan this craft: " + why);
+            CannotPrepare($"Raphael couldn't plan {core.Plans.Catalog!.ItemName(r.ItemId)}. {why}", onlyThisRecipe: true);
             return;
         }
         var solution = task.Result;
@@ -780,7 +796,6 @@ internal sealed unsafe class Crafter
     /// </summary>
     private void Ingredients()
     {
-        if (pauseRequested) { Pause(); return; }
         if (Current!.Cosmic) { CosmicIngredients(); return; }
         if (!Ready("RecipeNote") || SelectedRecipe() != Current!.Recipe.RecipeId) { Go(Step.OpenRecipe); return; }
         if (Missing(Current) is { } missing)
@@ -894,14 +909,14 @@ internal sealed unsafe class Crafter
             Go(Step.Acting);
             return;
         }
-        // A window can open between filling the ingredients and pressing Synthesize.
-        if (pauseRequested && result == null) { Pause(); return; }
         if (deadline == default)
         {
             // Also runs on a retry, but never once the synthesis window has opened.
             var job = Current!;
+            if (result != null) { Fail("Couldn't confirm that synthesis started. Check your materials before starting again.", reviewResult: true); return; }
+            if (GameState.CurrentJob != job.Recipe.Job.ClassJobId()) { RecoverRecipeJob(); return; }
             var start = CraftStartCheck.Decide(plannedFor, GameState.LiveStats(Discipline.Hand), job.UseConsumables && !job.Cosmic, preClickReplans);
-            if (start == CraftStart.Stop) { Fail("Couldn't confirm your crafting stats before starting the craft."); return; }
+            if (start == CraftStart.Stop) { CannotPrepare($"Couldn't confirm your {job.Recipe.Job} stats before starting the craft. Check the equipped gearset."); return; }
             if (start != CraftStart.Click)
             {
                 preClickReplans++;
@@ -1487,13 +1502,19 @@ internal sealed unsafe class Crafter
 
     // ------------------------------------------------------------------ helpers
 
-    private void CannotPrepare(string reason)
+    private void RecoverRecipeJob()
     {
-        var job = Current!.Recipe.Job;
-        if (!availability.Defer(job, reason)) { Fail(reason); return; }
+        if (++preClickReplans > 2) { CannotPrepare($"Couldn't keep the {Current!.Recipe.Job} gearset equipped."); return; }
+        Go(Step.SwitchJob);
+    }
+
+    private void CannotPrepare(string reason, bool onlyThisRecipe = false)
+    {
+        var recipe = Current!.Recipe;
+        if (!availability.Defer(recipe, reason, pending.Select(j => j.Recipe).Append(recipe), onlyThisRecipe)) { Fail(reason); return; }
         DeferCurrent();
         if (availability.BetweenWindows || HasReadyWork())
-            log($"{reason} Keeping the remaining {job} crafts queued and carrying on with the order.", true);
+            log($"{reason} The unfinished crafts stay queued.", true);
     }
 
     private void DeferCurrent()
@@ -1507,7 +1528,9 @@ internal sealed unsafe class Crafter
 
     private void Pause()
     {
-        if (leaveStanceOnPause && GameState.InCraftingStance)
+        dismountSince = default;
+        dismountPresses = 0;
+        if (leaveStanceOnPause && (GameState.InCraftingStance || Visible("Synthesis")))
         {
             Status = "Closing the crafting log";
             afterLeave = Step.Paused;
