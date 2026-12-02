@@ -7,6 +7,8 @@ namespace Provenance.Core.Logic.Nav.Move;
 /// <summary>Rounds ordinary bends during planning. Every new chord must fit the map; the rest of the route stays on its original segments.</summary>
 internal static class WaypointTurns
 {
+    private const float MaxVerticalFraction = 0.85f;
+
     public static IReadOnlyList<Vector3> Round(IReadOnlyList<Vector3> points, bool flying, Func<Vector3, Vector3, bool> clear,
         Func<int, bool>? eligible = null)
     {
@@ -47,14 +49,17 @@ internal static class WaypointTurns
         var away = outgoing / departure;
         var cosine = Vector3.Dot(along, away);
         // Below five degrees the original way is already smooth. Hairpins and steep ascents need deliberate alignment.
-        if (cosine > 0.9962f || cosine < -0.17365f || MathF.Abs(along.Y) > 0.85f || MathF.Abs(away.Y) > 0.85f) return 0;
+        if (cosine > 0.9962f || cosine < -0.17365f
+            || MathF.Abs(along.Y) > MaxVerticalFraction || MathF.Abs(away.Y) > MaxVerticalFraction) return 0;
 
         var enter = corner - along * trim;
         var leave = corner + away * trim;
         if (flying)
         {
-            // Flight already eases into a heading. Closely spaced targets can make it hover or pitch straight up.
-            if (Vector3.Dot(enter - previousTarget, along) <= 0 || !FlightGap(previousTarget, enter)
+            // Flight already eases into a heading. A close target or a steep shortcut through a rising switchback can force a hover.
+            var chord = leave - enter;
+            if (MathF.Abs(chord.Y) > MaxVerticalFraction * chord.Length()
+                || Vector3.Dot(enter - previousTarget, along) <= 0 || !FlightGap(previousTarget, enter)
                 || !FlightGap(enter, leave) || !FlightGap(leave, after) || !clear(enter, leave)) return 0;
             arc[0] = enter;
             arc[1] = leave;

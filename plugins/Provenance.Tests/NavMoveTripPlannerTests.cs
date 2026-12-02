@@ -162,6 +162,27 @@ public class NavMoveTripPlannerTests
     }
 
     [Fact]
+    public void AnAscendingSwitchbackDoesNotBecomeANearlyVerticalFlight()
+    {
+        var pitch = 50 * MathF.PI / 180;
+        var turn = 168 * MathF.PI / 180;
+        var start = new Vector3(0, 10, 0);
+        var corner = start + 40 * new Vector3(MathF.Cos(pitch), MathF.Sin(pitch), 0);
+        var goal = corner + 40 * new Vector3(MathF.Cos(pitch) * MathF.Cos(turn), MathF.Sin(pitch), MathF.Cos(pitch) * MathF.Sin(turn));
+        var maps = new FakeMaps
+        {
+            AirNearAnswer = _ => goal,
+            GroundUnderAnswer = _ => null,
+            FlyAnswer = (a, b) => new AirPath(AirEnd.Complete, AirReason.None,
+                [new(a, AirMedium.Air), new(start, AirMedium.Air), new(corner, AirMedium.Air), new(b, AirMedium.Air)], 88, 4),
+            ClearAir = (_, _) => true,
+        };
+        var request = Request(goal, mounted: true) with { From = new(0, 10, -8), Flying = true };
+        var flight = Assert.Single(Plan(maps, request).Legs);
+        Assert.Equal(new[] { start, corner, goal }, flight.Points.Skip(2));
+    }
+
+    [Fact]
     public void TheCornersOnEitherSideOfTheWaterSurfaceStayInPlace()
     {
         var goal = new Vector3(80, 0, 60);
