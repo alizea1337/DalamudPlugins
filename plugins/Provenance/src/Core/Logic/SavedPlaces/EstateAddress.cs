@@ -20,13 +20,18 @@ public readonly record struct EstateAddress(uint District, int Ward, int? Plot, 
     }
 
     /// <summary>Private teleports leave the two shared-estate fields empty. Shared estates number them from one.</summary>
-    public static EstateAddress? ForTeleport(uint district, PlaceKind expected, int sharedWard, int sharedPlot, EstateAddress? house)
+    public static EstateAddress? ForTeleport(uint district, PlaceKind expected, int sharedWard, int sharedPlot, EstateAddress? house,
+        uint verifiedHomeWorld = 0)
     {
         if (district == 0 || expected is not (PlaceKind.House or PlaceKind.Apartment)) return null;
         if (house is { } id && (id.District != district || id.Apartment != (expected == PlaceKind.Apartment))) return null;
-        if (sharedWard == 0 && sharedPlot == 0) return house;
-        if (expected != PlaceKind.House || sharedWard is < 1 or > 64 || sharedPlot is < 1 or > 60) return null;
-        if (house is { } packed && (packed.Ward != sharedWard - 1 || packed.Plot != sharedPlot - 1)) return null;
-        return house ?? new EstateAddress(district, sharedWard - 1, sharedPlot - 1);
+        if (sharedWard != 0 || sharedPlot != 0)
+        {
+            if (expected != PlaceKind.House || sharedWard is < 1 or > 64 || sharedPlot is < 1 or > 60) return null;
+            if (house is { } packed && (packed.Ward != sharedWard - 1 || packed.Plot != sharedPlot - 1)) return null;
+            house ??= new EstateAddress(district, sharedWard - 1, sharedPlot - 1);
+        }
+        if (house is not { } address || address.World != 0) return house;
+        return verifiedHomeWorld != 0 ? address with { World = verifiedHomeWorld } : null;
     }
 }

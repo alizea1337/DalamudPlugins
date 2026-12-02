@@ -21,8 +21,25 @@ public class EstateAddressTests
     [InlineData(30, 60, 29, 59)]
     public void SharedTeleportsSupplyTheirOwnOneBasedAddress(int ward, int plot, int expectedWard, int expectedPlot)
     {
-        Assert.Equal(new EstateAddress(641, expectedWard, expectedPlot),
-            EstateAddress.ForTeleport(641, PlaceKind.House, ward, plot, null));
+        Assert.Equal(new EstateAddress(641, expectedWard, expectedPlot, 42),
+            EstateAddress.ForTeleport(641, PlaceKind.House, ward, plot, null, verifiedHomeWorld: 42));
+    }
+
+    [Fact]
+    public void ASharedTeleportWithoutAPackedIdNeedsAVerifiedHomeWorld()
+    {
+        Assert.Null(EstateAddress.ForTeleport(641, PlaceKind.House, 6, 10, null));
+    }
+
+    [Fact]
+    public void TheVerifiedHomeWorldOnlyFillsAWorldMissingFromTheTicket()
+    {
+        var house = new EstateAddress(641, 5, 9);
+        Assert.Null(EstateAddress.ForTeleport(641, PlaceKind.House, 0, 0, house));
+        Assert.Equal(house with { World = 42 },
+            EstateAddress.ForTeleport(641, PlaceKind.House, 0, 0, house, verifiedHomeWorld: 42));
+        Assert.Equal(house with { World = 43 },
+            EstateAddress.ForTeleport(641, PlaceKind.House, 0, 0, house with { World = 43 }, verifiedHomeWorld: 42));
     }
 
     [Fact]

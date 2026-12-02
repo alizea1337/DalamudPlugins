@@ -21,7 +21,7 @@ internal static unsafe class Teleporter
     /// <param name="Plot">For houses: the plot (0-based).</param>
     /// <param name="House">For houses and apartments: the game's id of the house (a HouseId), 0 for aetherytes.</param>
     /// <param name="Kind">For houses and apartments: what kind of estate it is.</param>
-    /// <param name="EstateWorld">The world of this teleport list, for entries without a world in their house id.</param>
+    /// <param name="EstateWorld">The verified world of an estate whose house id omits it.</param>
     public sealed record Destination(uint AetheryteId, byte SubIndex, string Name, uint TerritoryId, uint GilCost, string? Estate = null,
         int Ward = -1, int Plot = -1, bool Apartment = false, ulong House = 0,
         EstateType Kind = EstateType.Unknown3, uint EstateWorld = 0)
@@ -120,7 +120,11 @@ internal static unsafe class Teleporter
                 packed = owned;
             }
         }
-        var address = EstateAddress.ForTeleport(info.TerritoryId, apartment ? PlaceKind.Apartment : PlaceKind.House, info.Ward, info.Plot, packed);
+        // Residence sharing is unavailable on World Visit. A ticket missing its world can identify a home only here.
+        var homeWorld = Services.PlayerState.HomeWorld.RowId;
+        var verifiedHomeWorld = homeWorld == Services.Objects.LocalPlayer?.CurrentWorld.RowId ? homeWorld : 0;
+        var address = EstateAddress.ForTeleport(info.TerritoryId, apartment ? PlaceKind.Apartment : PlaceKind.House, info.Ward, info.Plot,
+            packed, verifiedHomeWorld);
         if (address is not { } target || (apartment && target.Room == null) ||
             (!apartment && kind != EstateType.PersonalChambers && target.Room != null)) return unresolved;
         var description = kind switch
@@ -133,7 +137,7 @@ internal static unsafe class Teleporter
         };
         return destination with { Estate = target.Label(area, description), Ward = target.Ward, Plot = target.Plot ?? -1,
             Apartment = apartment, House = packed == null ? 0 : house.Id, Kind = kind,
-            EstateWorld = Services.Objects.LocalPlayer?.CurrentWorld.RowId ?? 0 };
+            EstateWorld = target.World };
     }
 
     private static EstateType? EstateKind(TeleportInfo info, uint placeName)

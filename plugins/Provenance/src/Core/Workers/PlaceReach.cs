@@ -48,15 +48,15 @@ internal static unsafe class PlaceReach
             var hm = HousingManager.Instance();
             if (hm == null || !hm->IsInside()) return false;
             var id = hm->GetCurrentIndoorHouseId();
-            if (id.Id is 0 or ulong.MaxValue) return false;
+            if (Teleporter.AddressOf(id) is not { } here) return false;
             var world = EstateWorld(s);
             var apartment = s.Kind == PlaceKind.Apartment;
-            if (id.IsApartment != apartment || id.WardIndex != s.Ward || id.TerritoryTypeId != s.District ||
+            if (here.Apartment != apartment || here.Ward != s.Ward || here.District != s.District ||
                 world == 0 || world != Services.Objects.LocalPlayer?.CurrentWorld.RowId ||
-                (id.WorldId != 0 && world != id.WorldId)) return false;
-            if (!apartment) return id.PlotIndex == s.Plot && id.RoomNumber == 0;
-            if (id.RoomNumber == 0) return false;
-            if (s.Room is > 0 && s.ApartmentDivision is { } division) return id.RoomNumber == s.Room && id.ApartmentDivision == division;
+                (here.World != 0 && world != here.World)) return false;
+            if (!apartment) return here.Plot == s.Plot && here.Room == null;
+            if (here.Room == null) return false;
+            if (s.Room is > 0 && s.ApartmentDivision is { } division) return here.Room == s.Room && here.ApartmentDivision == division;
             // Older places may omit the building or the room. Check the character's own apartment before counting arrival.
             return PlaceCapture.EstateOf(s, Teleporter.Homes()) is { } ticket && PlaceCapture.InsideHome(ticket, id);
         }
