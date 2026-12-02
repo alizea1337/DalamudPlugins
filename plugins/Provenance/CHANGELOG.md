@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.32.5
+
+**Walking through narrow garden gates**
+
+Trips home could stop outside a Wooden Garden Gate even when there was room to walk through. Provenance's own navigation now maps the opening more precisely, so it can find the walk from the estate teleport to the front door.
+
+### Detailed changelog
+
+- **Housing routes.** Provenance maps the Garden Gate, Wooden Garden Gate and Gardener's Gate in finer detail, including gates on the edge of two map tiles. Approaching at an angle now leaves room to turn between the posts.
+- **Changes to the garden.** The route takes nearby furnishings and overhead clearance into account. Moving or removing a gate updates the affected part of the ward map automatically.
+
 ## 0.32.4
 
 **Allied society dailies and travel**

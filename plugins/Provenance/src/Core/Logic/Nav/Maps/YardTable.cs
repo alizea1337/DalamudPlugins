@@ -77,7 +77,11 @@ public sealed class YardTable
                 var part = parts[index];
                 var key = placement;
                 key.Add(index);
-                pieces.Add(new LayoutPiece(part.Shape, part.Path, part.Local * world, part.Material, part.Mask, ColliderOrigin.Live, key.Value));
+                pieces.Add(new LayoutPiece(part.Shape, part.Path, part.Local * world, part.Material, part.Mask, ColliderOrigin.Live, key.Value)
+                {
+                    // HousingYardObject model keys: Garden Gate, Wooden Garden Gate and Gardener's Gate.
+                    GardenGateForward = model is 257 or 320 or 329 ? Vector3.TransformNormal(Vector3.UnitZ, world) : null,
+                });
             }
         }
         return pieces;

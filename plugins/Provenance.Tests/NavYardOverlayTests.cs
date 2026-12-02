@@ -85,6 +85,144 @@ public class NavYardOverlayTests
         Assert.Equal(stored.Fingerprint, ZoneArchive.FromBytes(store.Files[340]).Tiles[coord].Fingerprint);
     }
 
+    [Theory]
+    [InlineData(1.12f, 0f, 8f, true)]
+    [InlineData(1.12f, 0f, 16f, true)]
+    [InlineData(1.12f, 1.571f, 16f, true)]
+    [InlineData(1.12f, 0.785f, 16f, true)]
+    [InlineData(1.12f, 0.413f, 16f, true)]
+    [InlineData(1.12f, 0.6f, 16.03125f, true)]
+    [InlineData(1.8f, 0.413f, 16f, true)]
+    [InlineData(0.90f, 0f, 16f, false)]
+    [InlineData(0.95f, 0.785f, 16f, false)]
+    [InlineData(0f, 0f, 8f, false)]
+    public void WalkingThroughAGardenGateRequiresRoomForTheCharacter(float opening, float yaw, float z, bool passable)
+    {
+        var gate = new Vector3(7.96875f, 0, z);
+        var world = Matrix4x4.CreateRotationY(yaw) * Matrix4x4.CreateTranslation(gate);
+        var floor = NavTestFiles.FloorPcb(-2.25f, -32, 2.25f, 32, 0);
+        using var maps = new NavMaps(new MapEnvironment
+        {
+            Files = _ => floor, Ground = Settings, Plan = new WorkerPlan(2, ThreadPriority.Normal, false),
+        }) { Enabled = true };
+        maps.Enter(new ZoneLayout
+        {
+            Territory = 340, OutdoorWard = true, Yard = GardenGate(opening, new YardRecord(342, gate, yaw)),
+            Pieces = [new(PieceShape.Mesh, "street.pcb", world, 0, 0, ColliderOrigin.Terrain, 1)],
+        }, gate);
+        Assert.True(maps.WaitSettled(Wait));
+        var outside = Vector3.Transform(new Vector3(1, 0, -20), world);
+        var inside = Vector3.Transform(new Vector3(0, 0, 20), world);
+        var walking = new NavRules { Links = GroundLinkUse.WalkOver };
+        Assert.Equal(passable, maps.Ground!.FindPath(outside, inside, rules: walking).End == PathEnd.Complete);
+        Assert.Equal(passable, maps.Ground.FindPath(inside, outside, rules: walking).End == PathEnd.Complete);
+        if (!passable) return;
+
+        Assert.True(Matrix4x4.Invert(world, out var local));
+        foreach (var (outsideX, insideX) in new[] { (1f, 0f), (1.4f, 1.4f), (-1.4f, -1.4f) })
+        {
+            var a = Vector3.Transform(new Vector3(outsideX, 0, -5), world);
+            var b = Vector3.Transform(new Vector3(insideX, 0, 5), world);
+            CheckClearance(maps.Ground.FindPath(a, b, rules: walking));
+            CheckClearance(maps.Ground.FindPath(b, a, rules: walking));
+        }
+
+        void CheckClearance(GroundPath path)
+        {
+            Assert.Equal(PathEnd.Complete, path.End);
+            Assert.Empty(path.Links);
+            for (var i = 1; i < path.Corners.Count; i++)
+            {
+                var a = Vector3.Transform(path.Corners[i - 1], local);
+                var b = Vector3.Transform(path.Corners[i], local);
+                // In this corridor the nearest jamb starts at half the opening and extends 0.25 either side in Z.
+                var samples = Math.Max(1, (int)MathF.Ceiling(Vector3.Distance(a, b) / 0.01f));
+                for (var n = 0; n <= samples; n++)
+                {
+                    var p = Vector3.Lerp(a, b, (float)n / samples);
+                    var distance = new Vector2(MathF.Max(0, opening / 2 - MathF.Abs(p.X)),
+                        MathF.Max(0, MathF.Abs(p.Z) - 0.25f)).Length();
+                    Assert.True(distance >= Settings.AgentRadius - 0.0001f, $"Only {distance:F4} yalms of clearance beside the gatepost.");
+                }
+            }
+        }
+    }
+
+    [Fact]
+    public void ABlockedGateStillAllowsAWalkAroundItsPosts()
+    {
+        var floor = NavTestFiles.FloorPcb(0, 0, 16, 16, 0);
+        using var maps = new NavMaps(new MapEnvironment
+        {
+            Files = _ => floor, Ground = Settings, Plan = new WorkerPlan(1, ThreadPriority.Normal, false),
+        }) { Enabled = true };
+        maps.Enter(new ZoneLayout
+        {
+            Territory = 340, OutdoorWard = true, Yard = GardenGate(0, new YardRecord(342, Spot, 0)),
+            Pieces = [new(PieceShape.Mesh, "street.pcb", Matrix4x4.Identity, 0, 0, ColliderOrigin.Terrain, 1)],
+        }, Spot);
+        Assert.True(maps.WaitSettled(Wait));
+        var path = maps.Ground!.FindPath(Spot - 4 * Vector3.UnitZ, Spot + 4 * Vector3.UnitZ,
+            rules: new NavRules { Links = GroundLinkUse.WalkOver });
+        Assert.Equal(PathEnd.Complete, path.End);
+        Assert.Empty(path.Links);
+        Assert.Contains(path.Corners, p => MathF.Abs(p.X - Spot.X) >= 2.5f + Settings.AgentRadius - 0.01f);
+        Assert.Null(maps.Ground.HeightAt(Spot.X + 1.25f, Spot.Z + 0.65f, 3f, within: 0.2f));
+    }
+
+    [Fact]
+    public void MovingAnOverhangIntoTheGateClosesItAndRemovingTheGateRestoresTheSavedGround()
+    {
+        var store = new MemoryStore();
+        var gate = new YardRecord(342, Spot, 0);
+        var overhang = new YardRecord(218, Spot, 0);
+        var floor = NavTestFiles.FloorPcb(5.75f, -32, 10.25f, 96, 0);
+        using var maps = new NavMaps(new MapEnvironment
+        {
+            Files = _ => floor, Ground = Settings, Store = store, Plan = new WorkerPlan(2, ThreadPriority.Normal, false),
+        }) { Enabled = true };
+        maps.Enter(new ZoneLayout
+        {
+            Territory = 340, OutdoorWard = true, Yard = GardenGate(1.12f, gate),
+            Pieces = [new(PieceShape.Mesh, "street.pcb", Matrix4x4.Identity, 0, 0, ColliderOrigin.Terrain, 1)],
+        }, Spot);
+        Assert.True(maps.WaitSettled(Wait));
+        var ground = maps.Ground!;
+        var coord = Settings.TileOf(Spot);
+        var openTile = ground.Tile(coord)!;
+        var saved = ZoneArchive.FromBytes(store.Files[340]).Tiles[coord].Fingerprint;
+        Assert.NotEqual(saved, openTile.Fingerprint);
+        var walking = new NavRules { Links = GroundLinkUse.WalkOver };
+        bool CanCross() => ground.FindPath(Spot - 6 * Vector3.UnitZ, Spot + 6 * Vector3.UnitZ, rules: walking).End == PathEnd.Complete;
+        Assert.True(CanCross());
+
+        maps.RefreshYard(GardenGate(1.12f, gate, overhang with { Position = Spot + 64 * Vector3.UnitZ }), Spot);
+        Assert.True(maps.WaitSettled(Wait));
+        Assert.Same(openTile, ground.Tile(coord));
+        maps.RefreshYard(GardenGate(1.12f, gate, overhang), Spot);
+        Assert.True(maps.WaitSettled(Wait));
+        Assert.False(CanCross());
+        maps.RefreshYard(GardenGate(1.12f), Spot);
+        Assert.True(maps.WaitSettled(Wait));
+        Assert.True(CanCross());
+        Assert.Equal(saved, ground.Tile(coord)!.Fingerprint);
+        Assert.Equal(saved, ZoneArchive.FromBytes(store.Files[340]).Tiles[coord].Fingerprint);
+    }
+
+    private static YardSnapshot GardenGate(float opening, params YardRecord[] records)
+    {
+        var table = new YardTable();
+        table.Rows.Add(342, 320); // Wooden Garden Gate
+        YardPart Jamb(float side) => YardPart.Create(PieceShape.Box, "",
+            Matrix4x4.CreateScale(1.25f, 1.5f, 0.25f) *
+            Matrix4x4.CreateTranslation(side * (1.25f + opening / 2), 1.5f, 0), 0, ulong.MaxValue);
+        table.Models.Add(320, [Jamb(-1), Jamb(1)]);
+        table.Rows.Add(218, 204);
+        table.Models.Add(204, [YardPart.Create(PieceShape.Box, "", Matrix4x4.CreateScale(2.6f, 0.25f, 0.5f) *
+            Matrix4x4.CreateTranslation(0, 1.9f, 0), 0, ulong.MaxValue)]);
+        return new(Visit, YardSnapshot.Fingerprint(Visit, records), records, table);
+    }
+
     [Fact]
     public void APlaceWaitsThroughTheRebuildAndAnEditKeepsTheFarGround()
     {

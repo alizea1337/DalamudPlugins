@@ -101,7 +101,8 @@ internal sealed class MapSession
     private readonly MemoryGuard guard;
     private MapSession? inherit;
     private volatile WardGround? wardGround;
-    private HashSet<TileCoord> furnished = [];
+    private Dictionary<TileCoord, GroundSettings> furnished = [];
+    private readonly ConcurrentQueue<TileCoord> busyGates = new();
     private volatile bool comparedYard;
     private readonly object publishGate;
     /// <summary>The fingerprint of the scene for the air, once the zone is read (a later visit compares with it).</summary>
@@ -309,7 +310,7 @@ internal sealed class MapSession
             List<TileCoord> tiles;
             if (Layout.OutdoorWard)
             {
-                wardGround ??= new WardGround(fixedWorld, GroundTileBuilder.TilesToBuild(fixedWorld, env.Ground, Fixes));
+                wardGround ??= new WardGround(fixedWorld, GroundTileBuilder.TilesToBuild(fixedWorld, env.Ground, Fixes), env.Ground);
                 world = wardGround.Furnish(Layout.Yard, env, token, notes, out tiles, out furnished);
             }
             else tiles = GroundTileBuilder.TilesToBuild(fixedWorld, env.Ground, Fixes);
@@ -362,11 +363,13 @@ internal sealed class MapSession
                 foreach (var coord in tiles)
                 {
                     token.ThrowIfCancellationRequested();
-                    var print = wardGround != null && !furnished.Contains(coord)
-                        ? wardGround.Fingerprint(coord, env.Ground, Layout.Doors, Fixes)
-                        : TileFingerprint.Of(world, coord, env.Ground, Layout.Doors, Fixes);
+                    var print = furnished.TryGetValue(coord, out var liveSettings)
+                        ? TileFingerprint.Of(world, coord, liveSettings, Layout.Doors, Fixes)
+                        : wardGround?.Fingerprint(coord, env.Ground, Layout.Doors, Fixes)
+                          ?? TileFingerprint.Of(world, coord, env.Ground, Layout.Doors, Fixes);
                     if (Ground.Tile(coord) is { Problem: null } have
-                        && have.Fingerprint == print) kept++;
+                        && (have.Fingerprint == print || have.FailedGateFingerprint == print
+                            && have.Fingerprint == TileFingerprint.Of(world, coord, env.Ground, Layout.Doors, Fixes))) kept++;
                     else
                     {
                         // A route made before the switch must not continue through the old collider while rebuilding.
@@ -421,6 +424,7 @@ internal sealed class MapSession
             JoinBuilders();
             if (!token.IsCancellationRequested && Volatile.Read(ref done) >= total)
             {
+                RetryBusyGates(world, token);
                 phase = MapPhase.Ready;
                 var c = Counts;
                 Log($"ready in {clock.Elapsed.TotalSeconds:0.0} s: {c.Built} built, {c.Loaded} from the saved map, {c.Problems} with a problem, {c.Failed} failed; flight {flight}; {BudgetStops} collection(s) asked for memory");
@@ -596,7 +600,6 @@ internal sealed class MapSession
             env.BeforeTile?.Invoke(coord);
             var combined = scene ?? throw new OperationCanceledException();
             var world = wardGround?.Scene ?? combined;
-            var isFurnished = furnished.Contains(coord);
             var fingerprint = wardGround?.Fingerprint(coord, env.Ground, Layout.Doors, Fixes)
                 ?? TileFingerprint.Of(world, coord, env.Ground, Layout.Doors, Fixes);
             GroundTile? tile = null;
@@ -627,14 +630,22 @@ internal sealed class MapSession
             // Only the fixed ward tile can reach the archive, even on a cold first visit to a furnished plot.
             fresh[coord] = packed;
             if (needsBase) Volatile.Write(ref dirty, 1);
-            if (isFurnished)
+            var liveSettings = furnished.GetValueOrDefault(coord);
+            if (liveSettings != null)
             {
                 stop.Token.ThrowIfCancellationRequested();
-                tile = builder.Build(combined, coord, Layout.Doors, Fixes);
+                var refine = liveSettings != env.Ground;
+                var gateTile = refine
+                    ? wardGround!.BuildGate(combined, coord, Layout.Doors, Fixes, stop.Token) : null;
+                if (refine && gateTile == null) busyGates.Enqueue(coord);
+                if (refine && (gateTile == null || gateTile.Problem != null))
+                    TileLog($"garden gate tile {coord}: {gateTile?.Problem ?? "the fine builder is busy"}; using the usual resolution");
+                tile = gateTile is { Problem: null } ? gateTile : builder.Build(combined, coord, Layout.Doors, Fixes);
+                if (gateTile?.Problem != null) tile.FailedGateFingerprint = gateTile.Fingerprint;
                 if (tile.Problem != null) { Interlocked.Increment(ref problems); TileLog(tile.Problem); }
             }
             if (tile == null) return;
-            if (needsBase || isFurnished) Interlocked.Increment(ref built);
+            if (needsBase || liveSettings != null) Interlocked.Increment(ref built);
             else Interlocked.Increment(ref loaded);
             lock (publishGate)
             {
@@ -655,6 +666,24 @@ internal sealed class MapSession
             Interlocked.Increment(ref done);
             if (near.Contains(coord)) Interlocked.Decrement(ref nearLeft);
             changed.Set();
+        }
+    }
+
+    // Competition for the fine builder can pass during this visit. Keep the ordinary tiles usable while retrying.
+    private void RetryBusyGates(ZoneScene combined, CancellationToken token)
+    {
+        while (busyGates.TryDequeue(out var coord))
+        {
+            token.ThrowIfCancellationRequested();
+            guard.Check();
+            var tile = wardGround!.BuildGate(combined, coord, Layout.Doors, Fixes, token);
+            if (tile == null) break; // The slot is still held after the bounded retry.
+            lock (publishGate)
+            {
+                token.ThrowIfCancellationRequested();
+                if (tile.Problem == null) Ground.Add(tile);
+                else if (Ground.Tile(coord) is { } fallback) fallback.FailedGateFingerprint = tile.Fingerprint;
+            }
         }
     }
 

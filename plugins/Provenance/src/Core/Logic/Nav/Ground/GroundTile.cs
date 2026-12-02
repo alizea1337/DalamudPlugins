@@ -82,6 +82,9 @@ public sealed class GroundTile
     /// <summary>Of everything it was built from (<see cref="TileFingerprint"/>).</summary>
     public ulong Fingerprint { get; }
 
+    // Live ward tiles only. An unchanged gate that failed at fine resolution keeps its usable ordinary tile.
+    internal ulong? FailedGateFingerprint { get; set; }
+
     /// <summary>Detour's tile, or null when the square holds no walkable ground.</summary>
     internal DtMeshData? Data { get; }
 

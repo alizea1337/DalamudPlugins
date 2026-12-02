@@ -12,7 +12,10 @@ namespace Provenance.Core.Logic.Nav.Maps;
 /// </summary>
 /// <param name="Path">The collision file (<c>.pcb</c>) of a <see cref="PieceShape.Mesh"/>; empty for a simple shape.</param>
 /// <param name="Key">The game's id of the placement (instance key in the low half, the prefab sub-id in the high half), for fix tables.</param>
-public readonly record struct LayoutPiece(PieceShape Shape, string Path, Matrix4x4 World, ulong MaterialId, ulong MaterialMask, ColliderOrigin Origin, ulong Key);
+public readonly record struct LayoutPiece(PieceShape Shape, string Path, Matrix4x4 World, ulong MaterialId, ulong MaterialMask, ColliderOrigin Origin, ulong Key)
+{
+    public Vector3? GardenGateForward { get; init; }
+}
 
 /// <summary>
 /// A collider copied from what the game has loaded right now (a house's furniture): its triangles in its own space,
