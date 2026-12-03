@@ -378,6 +378,21 @@ public class DeliveryPlannerTests
     }
 
     [Fact]
+    public void WhenTwoClientsCanFillTheSamePurseKeepTheOtherPayingRequestAvailable()
+    {
+        var flex = Week(1, 5, used: 5) with { Requests = [
+            Req(DeliveryKind.Craft, Pay(300, 1000), bonus: true),
+            Req(DeliveryKind.Gather, Pay(100, 1000, currency: 4))] };
+        var craft = Week(2, 5, used: 5) with { Requests = [Req(DeliveryKind.Craft, Pay(200, 1000))] };
+        DeliveryPlan Plan(int left) => DeliveryPlanner.Plan([flex, craft], _ => null, (_, _) => Can, left,
+            Options(DeliveryGoal.Scrips) with { HandInLosingScrips = true }, new Dictionary<byte, int> { [2] = 3850 });
+        Assert.Equal(flex.Client.Id, Assert.Single(Plan(1).Deliveries).Client.Id);
+        var plan = Plan(2);
+        Assert.Equal(2, plan.Count);
+        Assert.Equal(new Dictionary<byte, int> { [2] = 150, [4] = 100 }, plan.ScripsKept());
+    }
+
+    [Fact]
     public void AClientsOtherRequestCanPayScripsWhenTheBonusPurseIsFull()
     {
         var week = Week(1, 5) with { Requests = [

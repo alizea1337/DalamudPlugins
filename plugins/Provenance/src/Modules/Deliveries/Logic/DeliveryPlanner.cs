@@ -85,7 +85,19 @@ public static class DeliveryPlanner
 
     private const string TitleEarned = "title already earned";
     private sealed record Pick(ClientWeek Week, (DeliveryRequest Request, DeliveryAbility Ability)[] Choices, int Count, int ToTitle);
-    private sealed record Offer(PlannedDelivery Delivery, int FromBags, bool LosesScrips);
+    private sealed record Offer(PlannedDelivery Delivery, int FromBags, bool LosesScrips)
+    {
+        public int Kept => Delivery.ScripsKept + Delivery.SecondScripsKept;
+
+        public int BestOtherPurse(List<Offer> offers)
+        {
+            var best = 0;
+            foreach (var other in offers)
+                if (other.Delivery.Client.Id == Delivery.Client.Id && other.Delivery.ScripCurrency != Delivery.ScripCurrency)
+                    best = Math.Max(best, other.Kept);
+            return best;
+        }
+    }
 
     /// <param name="weeks">Every client this week (requests worked out).</param>
     /// <param name="deliverable">Null when the client takes deliveries now; otherwise why not (locked, a story quest first, ...).</param>
@@ -222,7 +234,10 @@ public static class DeliveryPlanner
             }
             if (offers.Count == 0) break;
             var capped = offers.Any(o => o.LosesScrips);
-            var best = offers.OrderByDescending(o => capped ? o.Delivery.ScripsKept + o.Delivery.SecondScripsKept : 0)
+            // If two hand-ins keep the same amount, save the client who can still pay from another purse.
+            var anotherAllowance = allowance + 1 < remaining;
+            var best = offers.OrderByDescending(o => capped ? o.Kept : 0)
+                .ThenBy(o => capped && anotherAllowance ? o.BestOtherPurse(offers) : 0)
                 .ThenByDescending(o => o.Delivery.Request.Bonus).ThenByDescending(o => o.Delivery.ScripsEach)
                 .ThenBy(o => o.Delivery.Client.Id).ThenBy(o => o.Delivery.Kind).First();
             var d = best.Delivery;
