@@ -3163,26 +3163,6 @@
         "path": "bgcommon/hou/outdoor/general/0257/collision/gar_b0_m0257.pcb",
         "material": 0,
         "mask": 0
-      },
-      {
-        "shape": "box",
-        "path": "",
-        "material": 9222,
-        "mask": 18446744073709551615,
-        "transform": [
-          1.478269,
-          0,
-          0,
-          0,
-          1.75,
-          0,
-          0,
-          0,
-          0.1,
-          0,
-          1.75,
-          0
-        ]
       }
     ],
     "258": [
@@ -3926,26 +3906,6 @@
         "path": "bgcommon/hou/outdoor/general/0329/collision/gar_b0_m0329.pcb",
         "material": 24576,
         "mask": 0
-      },
-      {
-        "shape": "box",
-        "path": "",
-        "material": 25606,
-        "mask": 18446744073709551615,
-        "transform": [
-          1.522557,
-          0,
-          0,
-          0,
-          2.047019,
-          0,
-          0,
-          0,
-          0.1551668,
-          0,
-          1.803107,
-          -5.960464E-08
-        ]
       }
     ],
     "330": [

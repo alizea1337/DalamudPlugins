@@ -3,12 +3,15 @@ using System.IO;
 using System.Linq;
 using System.Numerics;
 using System.Runtime.CompilerServices;
+using System.Threading;
 using Provenance.Core.Logic.Nav;
+using Provenance.Core.Logic.Nav.Ground;
 using Provenance.Core.Logic.Nav.Maps;
 using Xunit;
 
 namespace Provenance.Tests;
 
+[Collection("Map building")]
 public class NavYardRecordsTests
 {
     [Fact]
@@ -63,10 +66,7 @@ public class NavYardRecordsTests
     [Fact]
     public void TheShippedTableResolvesTheProbedCollisionFileAndWardsSimpleShapes()
     {
-        static string Shipped([CallerFilePath] string source = "") =>
-            Path.Combine(Path.GetDirectoryName(source)!, "..", "Provenance", "Resources", "yard-colliders.json");
-        using var file = File.OpenRead(Shipped());
-        var table = YardTable.Read(file);
+        var table = ShippedTable();
         var piece = Assert.Single(table.Place([new YardRecord(218, Vector3.Zero, 0)]));
         Assert.Equal("bgcommon/hou/outdoor/general/0204/collision/gar_b0_m0204.pcb", piece.Path);
         Assert.Equal(Matrix4x4.Identity, piece.World);
@@ -74,5 +74,66 @@ public class NavYardRecordsTests
         Assert.Equal(PieceShape.Box, box.Shape);
         Assert.True(box.World.M22 > 1 && box.World.M33 < .3f);
         Assert.Contains(table.Models.Values, parts => parts.Any(p => p.Shape == PieceShape.Cylinder));
+    }
+
+    [Theory]
+    [InlineData(275u)] // Garden Gate
+    [InlineData(357u)] // Gardener's Gate from the Lavender Beds probe
+    public void TheStreetAndPlotAreJoinedThroughAnOpeningGateUnlessFurnitureBlocksIt(uint row)
+    {
+        var table = ShippedTable();
+        var visit = new YardVisit(340, 0, 2);
+        var gate = new YardRecord(row, new(-718.85f, 23.50f, -580.23f), -2.0071f);
+        var world = Matrix4x4.CreateRotationY(gate.Rotation) * Matrix4x4.CreateTranslation(gate.Position);
+        var forward = Vector3.TransformNormal(Vector3.UnitZ, world);
+        var floor = NavTestFiles.FloorPcb(-2.2f, -12, 2.2f, 12, 0);
+        // Stand-ins for the fixed posts. The only route across this floor goes between them.
+        var box = UnitShapes.Box;
+        Vector3 Post(int index, int side) => box.Vertices[index] * new Vector3(.65f, 1.5f, .3f) + new Vector3(side * 1.85f, 1.5f, 0);
+        var posts = NavTestFiles.Pcb(0x7004, (from side in new[] { -1, 1 }
+            from face in box.Indices.Chunk(3) select (Post(face[0], side), Post(face[1], side), Post(face[2], side))).ToArray());
+        var mesh = Assert.Single(table.Place([gate]), p => p.Shape == PieceShape.Mesh);
+        using var maps = new NavMaps(new MapEnvironment
+        {
+            Files = path => path == "street.pcb" ? floor : path == mesh.Path ? posts : null,
+            Plan = new WorkerPlan(1, ThreadPriority.Normal, false),
+        }) { Enabled = true };
+        YardSnapshot Yard(params YardRecord[] records) => new(visit, YardSnapshot.Fingerprint(visit, records), records, table);
+        maps.Enter(new ZoneLayout
+        {
+            Territory = visit.Territory, OutdoorWard = true, Yard = Yard(gate),
+            Pieces = [new(PieceShape.Mesh, "street.pcb", world, 0, 0, ColliderOrigin.Terrain, 1)],
+        }, gate.Position);
+        CheckCrossing(true);
+
+        // A separate furnishing with a fixed, three-yalm-wide box spans the same opening.
+        maps.RefreshYard(Yard(gate, gate with { Id = 286 }), gate.Position);
+        CheckCrossing(false);
+
+        void CheckCrossing(bool open)
+        {
+            Assert.True(maps.WaitSettled(TimeSpan.FromSeconds(20)));
+            var ground = maps.Ground!;
+            var walk = new NavRules { Links = GroundLinkUse.WalkOver };
+            foreach (var direction in new[] { forward, -forward })
+            {
+                var from = gate.Position - 7 * direction;
+                var to = gate.Position + 7 * direction;
+                Assert.Equal(open, ground.FindPath(from, to, rules: walk).End == PathEnd.Complete);
+                var drawsOtherSide = false;
+                ground.JoinedAround(from, 40, 3000, (corners, _) =>
+                {
+                    foreach (var corner in corners)
+                        if (Vector3.Dot(corner - gate.Position, direction) > 5) drawsOtherSide = true;
+                });
+                Assert.Equal(open, drawsOtherSide);
+            }
+        }
+    }
+
+    private static YardTable ShippedTable([CallerFilePath] string source = "")
+    {
+        using var file = File.OpenRead(Path.Combine(Path.GetDirectoryName(source)!, "..", "Provenance", "Resources", "yard-colliders.json"));
+        return YardTable.Read(file);
     }
 }

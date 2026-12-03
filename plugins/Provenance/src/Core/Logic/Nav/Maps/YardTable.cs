@@ -53,6 +53,9 @@ public sealed class YardTable
 
     public void Write(Stream output) => JsonSerializer.Serialize(output, this, Json);
 
+    // HousingYardObject model keys for the Garden Gate, Wooden Garden Gate and Gardener's Gate.
+    internal static bool IsGardenGate(ushort model) => model is 257 or 320 or 329;
+
     public IReadOnlyList<LayoutPiece> Place(IReadOnlyList<YardRecord> records)
     {
         var sorted = records.ToArray();
@@ -79,8 +82,7 @@ public sealed class YardTable
                 key.Add(index);
                 pieces.Add(new LayoutPiece(part.Shape, part.Path, part.Local * world, part.Material, part.Mask, ColliderOrigin.Live, key.Value)
                 {
-                    // HousingYardObject model keys: Garden Gate, Wooden Garden Gate and Gardener's Gate.
-                    GardenGateForward = model is 257 or 320 or 329 ? Vector3.TransformNormal(Vector3.UnitZ, world) : null,
+                    GardenGateForward = IsGardenGate(model) ? Vector3.TransformNormal(Vector3.UnitZ, world) : null,
                 });
             }
         }

@@ -25,7 +25,8 @@ public sealed class YardTableCommand : ICommand
             table.Rows.Add(row.RowId & 0xffff, row.ModelKey);
             if (table.Models.ContainsKey(row.ModelKey)) continue;
             var parts = new List<YardPart>();
-            ReadGroup($"bgcommon/hou/outdoor/general/{row.ModelKey:D4}/asset/gar_b0_m{row.ModelKey:D4}.sgb", Matrix4x4.Identity, parts);
+            ReadGroup($"bgcommon/hou/outdoor/general/{row.ModelKey:D4}/asset/gar_b0_m{row.ModelKey:D4}.sgb",
+                Matrix4x4.Identity, parts, YardTable.IsGardenGate(row.ModelKey));
             table.Models.Add(row.ModelKey, parts.ToArray());
         }
 
@@ -43,7 +44,7 @@ public sealed class YardTableCommand : ICommand
             + $"{partsByModel.Count(parts => parts.Length == 0)} without collision; {checkedMeshes.Count} collision files checked.");
         return 0;
 
-        void ReadGroup(string path, Matrix4x4 parent, List<YardPart> parts)
+        void ReadGroup(string path, Matrix4x4 parent, List<YardPart> parts, bool gardenGateRoot)
         {
             if (groups.Count >= 24 || !groups.Add(path)) throw new BenchException($"Nested or cyclic furnishing group: {path}");
             var data = bench.Game.GetFile(path)?.Data ?? throw new BenchException($"Missing furnishing group: {path}");
@@ -52,10 +53,14 @@ public sealed class YardTableCommand : ICommand
             {
                 if (item.Type == LayoutReader.SharedGroup)
                 {
-                    ReadGroup(item.Path, item.Transform.Matrix * parent, parts);
+                    ReadGroup(item.Path, item.Transform.Matrix * parent, parts, gardenGateRoot: false);
                     continue;
                 }
                 if (item.Shape == LayoutShape.None || !item.ActiveByDefault || item.OtherLayer) continue;
+                // In the gate's root group, collider 5 is the switchable panel across the opening.
+                // The separate mesh supplies the fixed posts for the furnished map.
+                if (gardenGateRoot && item.Type == LayoutReader.CollisionBox && item.Key == 5 &&
+                    item.Shape == LayoutShape.Box && Surfaces.IsSwitched(item.MaterialId)) continue;
                 var mesh = item.Shape == LayoutShape.Mesh;
                 if (mesh && checkedMeshes.Add(item.Path))
                 {
