@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.32.9
+
+**Ga Zi's workshop and custom deliveries at the scrip cap**
+
+- **The Sly Salvages.** Tribes answers Ga Zi's invitation to enter the workshop. Once inside, it searches the golem sites until the four required golems are defeated, then takes the waymaker bomb to the swaystone. After a loading screen, Tribes gives quest objects time to reappear even when you stay in the same zone.
+- **Custom Deliveries.** Under **Expeditions → Custom Deliveries → Options**, turn on **Hand in even when scrips would be lost** to continue with any client or goal. Only purple or orange scrips above the cap are lost. With this option on, the **Scrips** goal favours rewards you can still keep.
+
 ## 0.32.8
 
 **Neutral quest enemies and garden gates**
