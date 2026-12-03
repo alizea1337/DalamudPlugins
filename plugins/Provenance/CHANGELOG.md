@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.32.7
+
+**Materia rewards and allied society dailies**
+
+You can now choose which materia Tribes takes as a quest reward. It also recognises passive enemies that count towards a daily. Two travel fixes help with the landing for *A Sappy Ending* and the trip to Bo Zu in Outer La Noscea.
+
+### Detailed changelog
+
+- **Materia rewards.** Under **Expeditions → Tribes → Options**, set **Preferred materia** to take that kind at any grade. If it is missing, Tribes uses its usual priorities. With Quickarm IV, Battledance IV and Savage Might IV on offer, **Automatic** picks Savage Might IV. Tribes selects the reward before pressing Complete.
+- **Passive quest enemies.** Tribes can now attack a passive creature that the current objective identifies, including a named sprite in the marked quest area. It leaves FATE enemies and other players’ fights alone.
+- **A Sappy Ending.** On the flight to the marked area, Provenance keeps the landing spot it chose before take-off. Passing above a lower floor could previously send the route to the wrong ledge.
+- **Kobold quest giver.** When travelling to Bo Zu on foot with flight unlocked, Provenance’s own navigation can now include mounting and flying in the route.
+
 ## 0.32.6
 
 **Walking home through garden gates**
