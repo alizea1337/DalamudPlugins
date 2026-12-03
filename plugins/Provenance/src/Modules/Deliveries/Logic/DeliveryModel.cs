@@ -18,10 +18,15 @@ public sealed record DeliveryCandidate(int SubRow, uint ItemId, DeliveryKind Kin
 
 /// <summary>What a delivery pays per collectability tier (index 0, 1, 2).</summary>
 /// <param name="FirstCurrency">Special currency id of the first reward (2 purple crafters', 4 purple gatherers').</param>
-/// <param name="SecondCurrency">Special currency id of the second reward (6 orange crafters', 7 orange gatherers'), paid at the level cap.</param>
+/// <param name="SecondCurrency">Special currency id of the second reward (6 orange crafters', 7 orange gatherers').</param>
 /// <param name="BonusMultiplier">Percent: 100, or 150 for a bonus item.</param>
+/// <param name="MinLevelForSecondReward">Minimum hand-in job level for the second reward. Zero uses the current level cap.</param>
 public sealed record DeliveryReward(uint RowId, byte FirstCurrency, int[] First, byte SecondCurrency, int[] Second, int[] Satisfaction, int[] Gil,
-    int BonusMultiplier);
+    int BonusMultiplier, byte MinLevelForSecondReward = 0)
+{
+    public bool PaysSecondCurrency(int jobLevel, bool atLevelCap)
+        => SecondCurrency != 0 && jobLevel > 0 && (MinLevelForSecondReward == 0 ? atLevelCap : jobLevel >= MinLevelForSecondReward);
+}
 
 /// <summary>A satisfaction level of a client: where its requests are and what completing it gives.</summary>
 /// <param name="Required">Satisfaction to complete the level (0 at the top level).</param>

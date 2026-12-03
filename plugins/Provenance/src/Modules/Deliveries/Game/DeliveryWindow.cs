@@ -27,15 +27,26 @@ internal static unsafe class DeliveryWindow
     /// The delivery window is open, filled in, for this client, and safe to use: nothing on top of it (talk, the
     /// hand-over, a menu, a question, a cutscene), as ffxiv_satisfy found it has to be.
     /// </summary>
-    public static bool SupplyReady(uint client)
+    public static bool SupplyReady(uint client) => ReadySupply(client) != null;
+
+    private static AgentSatisfactionSupply* ReadySupply(uint client)
     {
         var agent = AgentSatisfactionSupply.Instance();
-        if (agent == null || !agent->IsAgentActive() || agent->NpcInfo.Id != client || !agent->NpcInfo.Valid || !agent->NpcInfo.Initialized) return false;
-        if (Interact.Ready("SatisfactionSupply") == null || Scene.Busy) return false;
-        if (Interact.IsOpen("Talk") || Interact.IsOpen("Request") || Interact.IsOpen("SelectString") || Interact.IsOpen("SelectYesno")) return false;
+        if (agent == null || !agent->IsAgentActive() || agent->NpcInfo.Id != client || !agent->NpcInfo.Valid || !agent->NpcInfo.Initialized) return null;
+        if (Interact.Ready("SatisfactionSupply") == null || Scene.Busy) return null;
+        if (Interact.IsOpen("Talk") || Interact.IsOpen("Request") || Interact.IsOpen("SelectString") || Interact.IsOpen("SelectYesno")) return null;
         var trade = AgentNpcTrade.Instance();
-        if (trade != null && trade->IsAgentActive()) return false;
-        return !Services.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.OccupiedInCutSceneEvent];
+        if (trade != null && trade->IsAgentActive()) return null;
+        return Services.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.OccupiedInCutSceneEvent] ? null : agent;
+    }
+
+    /// <summary>Copy the selected request and its actual reward item IDs before the window closes.</summary>
+    public static (uint Item, uint FirstReward, uint SecondReward)? RequestDetails(uint client, int slot)
+    {
+        var agent = ReadySupply(client);
+        if (agent == null || slot is < 0 or >= 3) return null;
+        ref var item = ref agent->Items[slot];
+        return item.Id == 0 ? null : (item.Id, item.Reward1Id, item.Reward2Id);
     }
 
     /// <summary>Picks a request in the delivery window (0 crafted, 1 gathered, 2 fish).</summary>

@@ -457,10 +457,11 @@ try the next included client. Other goals run up to three rounds.
 
 ### Why does it skip a client's delivery at the scrip cap?
 
-Scrips stop at 4,000, and what a delivery pays past the cap is lost. So the plan only makes as many deliveries
-as the scrips still fit, and a client whose scrips wouldn't fit at all gets nothing this time ("its scrips
-would go over the cap"). Under *Rank up*, *Deliver anyway while ranking up* delivers to the clients below the
-top level regardless. A shopping list to spend scrips at the cap is planned.
+Purple and orange scrips each stop at 4,000. By default the plan stops before a hand-in would lose scrips.
+Under *Expeditions → Custom Deliveries → Options*, turn on *Hand in even when scrips would be lost* to
+continue with any goal, including *Achievement*. The run confirms the scrip warning and only the amount above
+the cap is lost. To allow this just for clients below the top level under *Rank up*, use *Deliver anyway while
+ranking up* on its own. A shopping list to spend scrips at the cap is planned.
 
 ### Why are fishing deliveries not done yet?
 

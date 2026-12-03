@@ -71,6 +71,7 @@ internal sealed unsafe class DeliveryRun : IActivity
     private int deliveredHere;
     private int usedBefore;
     private int rankBefore;
+    private (uint First, uint Second) handInRewards;
     /// <summary>Paused right now for a rank-up cutscene (Resume carries on in the hand-over's aftermath).</summary>
     private DeliveryCutsceneClock cutsceneClock = new();
     private DateTime RunNow => cutsceneClock.Now(DateTime.UtcNow);
@@ -176,7 +177,7 @@ internal sealed unsafe class DeliveryRun : IActivity
         Travel.StuckAfter = TimeSpan.FromSeconds(Math.Clamp(core.Config.Security.StuckSeconds, 3, 30));
         DebugLog.BeginSession("deliveries");
         DebugLog.Write("deliveries", $"goal {GoalName(Settings.Goal)}, left out [{string.Join(",", Settings.LeftOut)}], prefer craft/gather {Settings.PreferCraftGather}, "
-                                     + $"anyway {Settings.DeliverAnywayWhileRanking}, pause for cutscenes {Settings.PauseForCutscenes}, consumables {Settings.UseConsumables}, "
+                                     + $"allow scrip loss {Settings.HandInLosingScrips}, while ranking {Settings.DeliverAnywayWhileRanking}, pause for cutscenes {Settings.PauseForCutscenes}, consumables {Settings.UseConsumables}, "
                                      + $"{Deliver.Remaining} left, seed {Deliver.Seed}, cutscene skipper hooked {SkipperText()}");
         Log("Started.", false);
         // Gearsets saved or changed since the last character check count from the start.
@@ -682,16 +683,16 @@ internal sealed unsafe class DeliveryRun : IActivity
 
             case Visit.Pick:
             {
-                if (!DeliveryWindow.SupplyReady(client.Id))
+                var slot = (int)d.Kind - 1;
+                if (DeliveryWindow.RequestDetails(client.Id, slot) is not { } request)
                 {
                     if (Interact.SkipTalk()) { Wait(0.3); return; }
                     if (++tries > 30) FailVisit("the delivery window closed."); else Wait(0.3);
                     return;
                 }
-                var slot = (int)d.Kind - 1;
-                if (Deliver.Window() is { } window && window.Items[slot] != d.Request.Item.ItemId)
+                if (request.Item != d.Request.Item.ItemId)
                 {
-                    FailVisit($"the window asks for item {window.Items[slot]} instead of {Catalog!.ItemName(d.Request.Item.ItemId)}.");
+                    FailVisit($"the window asks for item {request.Item} instead of {Catalog!.ItemName(d.Request.Item.ItemId)}.");
                     return;
                 }
                 usedBefore = Deliver.Used(client.Id);
@@ -703,6 +704,7 @@ internal sealed unsafe class DeliveryRun : IActivity
                 rewardsSeen = default;
                 calmSince = default;
                 if (!DeliveryWindow.PickRequest(slot)) { Wait(0.3); return; }
+                handInRewards = (request.FirstReward, request.SecondReward);
                 tries = 0;
                 deadline = RunNow.AddSeconds(15);
                 visit = Visit.Fill;
@@ -868,10 +870,7 @@ internal sealed unsafe class DeliveryRun : IActivity
 
     private static string SkipperText() => Scene.CutsceneSkipperHooked?.ToString() ?? "unknown";
 
-    /// <summary>The game's question when the scrips would go over the cap: "Unable to receive the following items: … Proceed?" (Addon 5719).</summary>
-    public static readonly uint[] CapQuestionRows = { 5719 };
-
-    private static readonly Lazy<IReadOnlyList<Core.Logic.Text.QuestionShape>> CapQuestion = new(() => Questions.Addon(CapQuestionRows));
+    private static readonly Lazy<IReadOnlyList<Core.Logic.Text.QuestionShape>> LossQuestion = new(() => Questions.Addon(Deliver.ScripCapQuestionRow));
 
     /// <summary>After the hand-over: the scrip-cap question, a rank-up (cutscene, rewards), the client's thanks; done once the game counts it.</summary>
     private void TickAfter(PlannedDelivery d, int count)
@@ -881,15 +880,16 @@ internal sealed unsafe class DeliveryRun : IActivity
         if (Scene.Busy) { Wait(0.2); return; }
         if (Interact.Ready("SelectYesno") != null)
         {
-            // "Unable to receive the following items... Proceed?" (Addon 5719): the scrips would go over the cap. Only that
-            // question is answered; any other is left for the player and the visit stops.
-            var anyway = goal == DeliveryGoal.RankUp && Settings.DeliverAnywayWhileRanking && rankBefore < DeliveryClient.TopLevel;
-            switch (Questions.Answer(CapQuestion.Value, yes: anyway))
+            var allowLoss = DeliveryPlanner.AllowsScripLoss(goal, rankBefore, Settings.HandInLosingScrips, Settings.DeliverAnywayWhileRanking);
+            // The game uses this warning for other items too. Only the exact scrip list may be accepted.
+            var questions = allowLoss ? Deliver.ScripCapQuestions(d.Kind, handInRewards) : LossQuestion.Value;
+            switch (Questions.Answer(questions, yes: allowLoss))
             {
+                case QuestionAnswer.None: return;
                 case QuestionAnswer.NotOurs: FailVisit(Questions.NotOursReason + "."); return;
                 case QuestionAnswer.Unclickable: FailVisit(Questions.UnclickableReason + "."); return;
             }
-            if (anyway) Log($"{client.Name}: delivered past the scrip cap (ranking up).", false);
+            if (allowLoss) Log($"{client.Name}: accepted the scrip cap warning.", false);
             else { FailVisit("the scrips would go over the cap, so no more for them."); Wait(1); return; }
             Wait(1);
             return;

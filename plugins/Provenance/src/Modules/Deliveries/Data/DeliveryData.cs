@@ -87,7 +87,7 @@ internal sealed class DeliveryData
                 (byte)data[1].RewardCurrency, new int[] { data[1].QuantityLow, data[1].QuantityMid, data[1].QuantityHigh },
                 new int[] { r.SatisfactionLow, r.SatisfactionMid, r.SatisfactionHigh },
                 new int[] { r.GilLow, r.GilMid, r.GilHigh },
-                r.BonusMultiplier);
+                r.BonusMultiplier, r.MinLevelForSecondReward);
         }
     }
 

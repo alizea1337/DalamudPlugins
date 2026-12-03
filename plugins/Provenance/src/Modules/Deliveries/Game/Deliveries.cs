@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Dalamud.Game.Text.Evaluator;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.UI;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using Provenance.Core.Game;
+using Provenance.Core.Logic.Text;
 using Provenance.Modules.Deliveries.Data;
 using Provenance.Modules.Deliveries.Logic;
 
@@ -93,7 +95,27 @@ internal static unsafe class Deliveries
     {
         var cm = CurrencyManager.Instance();
         if (cm != null && cm->GetItemIdBySpecialId(special) is var id and > 0) return id;
-        return special switch { 2 => 33913, 4 => 33914, 6 => 41784, 7 => 41785, _ => 0 };
+        return special switch
+        {
+            2 => DeliveryScripWarning.PurpleCrafters, 4 => DeliveryScripWarning.PurpleGatherers,
+            6 => DeliveryScripWarning.OrangeCrafters, 7 => DeliveryScripWarning.OrangeGatherers, _ => 0,
+        };
+    }
+
+    public const uint ScripCapQuestionRow = 5719;
+
+    public static IReadOnlyList<QuestionShape> ScripCapQuestions(DeliveryKind kind, (uint First, uint Second) rewards)
+    {
+        try { return DeliveryScripWarning.For(kind, rewards.First, rewards.Second, Format); }
+        catch (Exception e)
+        {
+            Services.Log.Warning(e, "Couldn't read the custom delivery scrip warning");
+            return [];
+        }
+
+        static string Format(uint? first, uint? second) => Services.SeStrings.EvaluateFromAddon(ScripCapQuestionRow,
+            new SeStringParameter[] { first.HasValue ? 1u : 0u, first ?? 0, second.HasValue ? 1u : 0u, second ?? 0 },
+            Services.ClientState.ClientLanguage).ExtractText();
     }
 
     /// <summary>The client's level, satisfaction, deliveries and the week's requests worked out (no requests without data).</summary>

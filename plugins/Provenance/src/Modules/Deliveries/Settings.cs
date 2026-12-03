@@ -13,6 +13,8 @@ public sealed class DeliverySettings
     public HashSet<uint> LeftOut { get; set; } = new();
     /// <summary>Fish only when neither the crafted nor the gathered request can be done.</summary>
     public bool PreferCraftGather { get; set; } = true;
+    /// <summary>Allow scrips above the cap to be lost on any custom delivery.</summary>
+    public bool HandInLosingScrips { get; set; }
     /// <summary>Under "Rank up", deliver to clients below the top level even when the scrips would go over the cap.</summary>
     public bool DeliverAnywayWhileRanking { get; set; }
     /// <summary>Pause the run for a client's rank-up cutscene, so it can be watched; otherwise the run carries on after it.</summary>

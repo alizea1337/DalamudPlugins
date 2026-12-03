@@ -193,8 +193,9 @@ supplies, safety and the interface with the real settings; *Take the tour again*
   cutscenes* pauses for it instead). A rank-up changes the client's requests, so after the tour the run plans
   again while deliveries are left. The *Achievement* goal can continue through the week's allowances. The
   run can also try another included title if a visit fails. The other goals run up to three rounds after successful hand-ins. A
-  delivery whose scrips would go over the 4,000 cap is left out; under Rank up, *Deliver anyway while ranking
-  up* still delivers to the clients below the top level (the scrips over the cap are lost). Open a client's
+  delivery whose scrips would go over the 4,000 cap is normally left out. Turn on *Hand in even when scrips
+  would be lost* to allow it for every goal. For clients below the top level under *Rank up*, you can use
+  *Deliver anyway while ranking up* on its own. Only the scrips above the cap are lost. Open a client's
   row to find *Include in the run*. With *Achievement* you can choose a client before unlocking them.
   The week's plan (what goes to whom, made by
   which class, at which collectability, and who gets nothing this time and why) shows on the page, and on the

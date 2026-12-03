@@ -20,15 +20,14 @@ namespace Provenance.Modules.Deliveries.Data;
 /// </summary>
 internal sealed class DeliveryPlanning
 {
-    private sealed record TitlePreview(List<ClientWeek> Weeks, DeliveryPlan Plan);
-    private static readonly TitlePreview Loading = new(new(), DeliveryPlan.Empty with { EmptyReason = "Waiting for the game to load this week's custom deliveries." });
+    private sealed record WeekPreview(List<ClientWeek> Weeks, DeliveryPlan Plan);
+    private static readonly WeekPreview Loading = new(new(), DeliveryPlan.Empty with { EmptyReason = "Waiting for the game to load this week's custom deliveries." });
     private readonly CoreContext core;
     private readonly Func<DeliveryClient, int?> titleCount;
-    private DeliveryPlan cached = DeliveryPlan.Empty;
-    private DateTime builtAt;
-    private volatile TitlePreview titlePreview = Loading;
+    private volatile WeekPreview preview = Loading;
     private DateTime previewAt;
     private ulong previewCharacter;
+    private DeliveryGoal? previewGoal;
     private int previewRequested;
 
     public DeliveryPlanning(CoreContext core, Func<DeliveryClient, int?> titleCount)
@@ -38,7 +37,7 @@ internal sealed class DeliveryPlanning
     }
 
     /// <summary>Crafted requests still being worked out by Raphael in the page preview.</summary>
-    public int Pending => Settings.Goal == DeliveryGoal.Achievements ? titlePreview.Plan.Pending : cached.Pending;
+    public int Pending => preview.Plan.Pending;
 
     /// <summary>Each client's crafting-component vendor (ENpc), next to the client (game data: the GilShop selling the recipe's component).</summary>
     public static readonly IReadOnlyDictionary<uint, uint> Vendors = new Dictionary<uint, uint>
@@ -64,40 +63,30 @@ internal sealed class DeliveryPlanning
         => weeks.Any(w => w.Rank is > 0 and < DeliveryClient.TopLevel && Deliver.QuestDone(w.Client.UnlockQuest));
 
     /// <summary>The plan, rebuilt at most once a second.</summary>
-    public DeliveryPlan Current
-    {
-        get
-        {
-            if (Settings.Goal == DeliveryGoal.Achievements) return RequestPreview().Plan;
-            if (DateTime.UtcNow - builtAt < TimeSpan.FromSeconds(1)) return cached;
-            builtAt = DateTime.UtcNow;
-            cached = Build();
-            return cached;
-        }
-    }
+    public DeliveryPlan Current => RequestPreview().Plan;
 
-    public List<ClientWeek> Weeks() => Settings.Goal == DeliveryGoal.Achievements ? RequestPreview().Weeks
-        : core.Plans.Catalog?.Deliveries() is { } data ? ReadWeeks(data) : new List<ClientWeek>();
+    public List<ClientWeek> Weeks() => RequestPreview().Weeks;
 
-    private TitlePreview RequestPreview()
+    private WeekPreview RequestPreview()
     {
         Interlocked.Exchange(ref previewRequested, 1);
-        return titlePreview;
+        return preview;
     }
 
     private List<ClientWeek> ReadWeeks(DeliveryData data)
         => data.Clients.Select(c => Deliver.Week(data, c) with { TitleDeliveries = titleCount(c) }).ToList();
 
-    /// <summary>Publish the title plan for the page from the framework thread, after achievement progress has been observed.</summary>
+    /// <summary>Read balances and job levels on the framework thread, after achievement progress has been observed.</summary>
     public void Observe()
     {
-        var character = Settings.Goal == DeliveryGoal.Achievements && Services.ClientState.IsLoggedIn && Services.PlayerState.IsLoaded
+        var character = Services.ClientState.IsLoggedIn && Services.PlayerState.IsLoaded
             ? Services.PlayerState.ContentId : 0;
-        if (character != previewCharacter)
+        if (character != previewCharacter || previewGoal != Settings.Goal)
         {
             previewCharacter = character;
+            previewGoal = Settings.Goal;
             previewAt = default;
-            titlePreview = Loading;
+            preview = Loading;
         }
         if (character != 0 && DateTime.UtcNow - previewAt >= TimeSpan.FromSeconds(1) && Interlocked.Exchange(ref previewRequested, 0) != 0)
             Build();
@@ -105,44 +94,42 @@ internal sealed class DeliveryPlanning
 
     public DeliveryPlan Build(IReadOnlySet<uint>? unavailableClients = null)
     {
-        var titles = Settings.Goal == DeliveryGoal.Achievements;
-        var publishPreview = titles && unavailableClients == null;
-        if (titles && !Services.Framework.IsInFrameworkUpdateThread) return publishPreview ? titlePreview.Plan : Loading.Plan;
+        var publishPreview = unavailableClients == null;
+        if (!Services.Framework.IsInFrameworkUpdateThread) return publishPreview ? RequestPreview().Plan : Loading.Plan;
         if (publishPreview) previewAt = DateTime.UtcNow;
         if (core.Plans.Catalog is not { } catalog)
         {
-            if (publishPreview) titlePreview = Loading;
-            return titles ? Loading.Plan : DeliveryPlan.Empty;
+            if (publishPreview) preview = Loading;
+            return Loading.Plan;
         }
         if (!Deliver.Loaded)
         {
-            if (publishPreview) titlePreview = new TitlePreview(ReadWeeks(catalog.Deliveries()), Loading.Plan);
-            return titles ? Loading.Plan : DeliveryPlan.Empty;
+            if (publishPreview) preview = new WeekPreview(ReadWeeks(catalog.Deliveries()), Loading.Plan);
+            return Loading.Plan;
         }
         var weeks = ReadWeeks(catalog.Deliveries());
         var goal = Goal(weeks);
         var options = new DeliveryOptions(goal,
             weeks.Select(w => w.Client.Id).Where(id => !Settings.LeftOut.Contains(id)).ToHashSet(),
             new HashSet<DeliveryKind> { DeliveryKind.Craft, DeliveryKind.Gather },
-            Settings.PreferCraftGather, Settings.DeliverAnywayWhileRanking);
+            Settings.PreferCraftGather, Settings.DeliverAnywayWhileRanking, HandInLosingScrips: Settings.HandInLosingScrips);
         var scrips = new Dictionary<byte, int>
         {
             [2] = GameState.CurrencyCount(Deliver.CurrencyItem(2)),
             [4] = GameState.CurrencyCount(Deliver.CurrencyItem(4)),
+            [6] = GameState.CurrencyCount(Deliver.CurrencyItem(6)),
+            [7] = GameState.CurrencyCount(Deliver.CurrencyItem(7)),
         };
-        if (titles)
-        {
-            scrips[6] = GameState.CurrencyCount(Deliver.CurrencyItem(6));
-            scrips[7] = GameState.CurrencyCount(Deliver.CurrencyItem(7));
-        }
         var pending = 0;
         var plan = DeliveryPlanner.Plan(weeks, Deliverable, (w, r) =>
         {
             var a = Judge(catalog, w, r, goal);
             if (a.Why == StillWorking) pending++;
-            return a;
+            if (!a.Possible || r.Reward == null) return a;
+            var level = PlanService.JobLevel(a.ClassJob);
+            return a with { EarnsSecondCurrency = r.Reward.PaysSecondCurrency(level, AtLevelCap(level)) };
         }, Deliver.Remaining, options, scrips, unavailableClients) with { Pending = pending };
-        if (publishPreview) titlePreview = new TitlePreview(weeks, plan);
+        if (publishPreview) preview = new WeekPreview(weeks, plan);
         return plan;
     }
 
@@ -177,7 +164,7 @@ internal sealed class DeliveryPlanning
         var ability = stock.Length >= needed && handIn != 0 ? fromBags : Make(catalog, week, request, goal);
         if (!ability.Possible && handIn != 0) ability = fromBags;
         if (!ability.Possible) return ability;
-        return ability with { BagCollectabilities = stock, EarnsSecondCurrency = AtLevelCap(PlanService.JobLevel(ability.ClassJob)) };
+        return ability with { BagCollectabilities = stock };
     }
 
     // At the expansion's level cap there is no experience cost for the following level in ParamGrow.

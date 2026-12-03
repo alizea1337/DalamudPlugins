@@ -217,9 +217,13 @@ internal sealed class DeliveriesPage : Page
         var v = S.PreferCraftGather;
         if (Ui.Checkbox("Prefer crafting and gathering", ref v, "Fish only when neither the crafted nor the gathered request can be done. Fish come in a later version."))
         { S.PreferCraftGather = v; Config.Save(); }
+        v = S.HandInLosingScrips;
+        if (Ui.Checkbox("Hand in even when scrips would be lost", ref v,
+                "Applies to every client and goal. Any purple or orange scrips above the cap are lost."))
+        { S.HandInLosingScrips = v; Config.Save(); }
         v = S.DeliverAnywayWhileRanking;
         if (Ui.Checkbox("Deliver anyway while ranking up", ref v,
-                "Under Rank up, clients below the top level still get their deliveries when the scrips would go over the cap. The scrips over the cap are lost."))
+                "Allow scrips above the cap to be lost only for clients below the top level under Rank up.", enabled: !S.HandInLosingScrips))
         { S.DeliverAnywayWhileRanking = v; Config.Save(); }
         v = S.PauseForCutscenes;
         if (Ui.Checkbox("Pause for rank-up cutscenes", ref v,
@@ -260,7 +264,7 @@ internal sealed class DeliveriesPage : Page
             {
                 var gil = plan.Deliveries.Sum(d => d.GilEach * d.Count);
                 Ui.Wrapped($"{plan.Count} of the {Deliver.Remaining} deliveries left this week, for about {gil:N0} gil and "
-                           + string.Join(" and ", plan.Deliveries.GroupBy(d => d.ScripCurrency).Select(g => $"{g.Sum(d => d.ScripsEach * d.Count):N0} {ScripName(g.Key)}")) + ".",
+                           + string.Join(" and ", plan.Deliveries.GroupBy(d => d.ScripCurrency).Select(g => $"{g.Sum(d => d.ScripsKept):N0} {ScripName(g.Key)}")) + ".",
                     Palette.TextMuted);
             }
             ImGui.Dummy(new Vector2(0, 2 * s));

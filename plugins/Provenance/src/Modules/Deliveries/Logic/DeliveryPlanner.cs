@@ -32,6 +32,8 @@ public sealed record PlannedDelivery(ClientWeek Week, DeliveryRequest Request, i
 {
     public DeliveryClient Client => Week.Client;
     public DeliveryKind Kind => Request.Item.Kind;
+    /// <summary>First-currency scrips that fit across this client's planned hand-ins.</summary>
+    public int ScripsKept { get; init; }
     /// <summary>The collectability the item needs for the tier.</summary>
     public int Collectability => Tier switch { 2 => Request.Item.High, 1 => Request.Item.Mid, _ => Request.Item.Low };
 }
@@ -51,8 +53,9 @@ public sealed record DeliveryPlan(IReadOnlyList<PlannedDelivery> Deliveries, IRe
 /// <param name="Kinds">Kinds of request this version can make.</param>
 /// <param name="PreferCraftGather">Fish only when neither the crafted nor the gathered request can be done.</param>
 /// <param name="DeliverAnywayWhileRanking">Under "Rank up", deliver to clients below the top level even when the scrips would go over the cap.</param>
+/// <param name="HandInLosingScrips">Allow any included client to receive deliveries that lose scrips, under every goal.</param>
 public sealed record DeliveryOptions(DeliveryGoal Goal, IReadOnlySet<uint> Clients, IReadOnlySet<DeliveryKind> Kinds, bool PreferCraftGather,
-    bool DeliverAnywayWhileRanking, int ScripCap = 4000);
+    bool DeliverAnywayWhileRanking, int ScripCap = 4000, bool HandInLosingScrips = false);
 
 /// <summary>
 /// Plans the week's deliveries: one request per client, delivered as often as the goal wants, within the 12 a week
@@ -61,8 +64,11 @@ public sealed record DeliveryOptions(DeliveryGoal Goal, IReadOnlySet<uint> Clien
 /// </summary>
 public static class DeliveryPlanner
 {
+    public static bool AllowsScripLoss(DeliveryGoal goal, int rank, bool handInLosingScrips, bool whileRanking)
+        => handInLosingScrips || whileRanking && goal == DeliveryGoal.RankUp && rank is > 0 and < DeliveryClient.TopLevel;
+
     private const string TitleEarned = "title already earned";
-    private sealed record Offer(PlannedDelivery Delivery, int FromBags, int FirstTotal, byte SecondCurrency, int SecondTotal);
+    private sealed record Offer(PlannedDelivery Delivery, int FromBags, byte SecondCurrency, int SecondTotal);
 
     /// <param name="weeks">Every client this week (requests worked out).</param>
     /// <param name="deliverable">Null when the client takes deliveries now; otherwise why not (locked, a story quest first, ...).</param>
@@ -152,7 +158,7 @@ public static class DeliveryPlanner
             }
             var best = offers.OrderByDescending(o => o.Delivery.Count).ThenByDescending(o => o.FromBags).ThenBy(o => o.Delivery.Kind).First();
             var d = best.Delivery;
-            if (best.FirstTotal > 0) held[d.ScripCurrency] = held.GetValueOrDefault(d.ScripCurrency) + best.FirstTotal;
+            if (d.ScripsKept > 0) held[d.ScripCurrency] = held.GetValueOrDefault(d.ScripCurrency) + d.ScripsKept;
             if (best.SecondTotal > 0) held[best.SecondCurrency] = held.GetValueOrDefault(best.SecondCurrency) + best.SecondTotal;
             deliveries.Add(d);
             left -= d.Count;
@@ -190,20 +196,21 @@ public static class DeliveryPlanner
         if (titles && can.BagsOnly) count = Math.Min(count, bagTiers.Length);
         var firstRoom = Math.Max(0, options.ScripCap - held.GetValueOrDefault(first));
         var secondRoom = Math.Max(0, options.ScripCap - held.GetValueOrDefault(second));
-        var anyway = options.Goal == DeliveryGoal.RankUp && options.DeliverAnywayWhileRanking && !week.Maxed;
+        var anyway = AllowsScripLoss(options.Goal, week.Rank, options.HandInLosingScrips, options.DeliverAnywayWhileRanking);
         int accepted = 0, firstTotal = 0, secondTotal = 0;
         for (; accepted < count; accepted++)
         {
             // The hand-over picks the lowest qualifying copy in the bags first when working towards a title.
             var actualTier = accepted < bagTiers.Length ? bagTiers[accepted] : tier;
             var primary = Reward(pay?.First, actualTier);
-            var secondary = titles && can.EarnsSecondCurrency && second != 0 ? Reward(pay?.Second, actualTier) : 0;
+            var secondary = can.EarnsSecondCurrency && second != 0 ? Reward(pay?.Second, actualTier) : 0;
             if (!anyway && (primary > firstRoom - firstTotal || secondary > secondRoom - secondTotal)) break;
             firstTotal += primary;
             secondTotal += secondary;
         }
-        var delivery = new PlannedDelivery(week, request, accepted, tier, can.ClassJob, Reward(pay?.First, tier), first, Reward(pay?.Gil, tier));
-        return new Offer(delivery, Math.Min(accepted, bagTiers.Length), firstTotal, second, secondTotal);
+        var delivery = new PlannedDelivery(week, request, accepted, tier, can.ClassJob, Reward(pay?.First, tier), first, Reward(pay?.Gil, tier))
+        { ScripsKept = Math.Min(firstTotal, firstRoom) };
+        return new Offer(delivery, Math.Min(accepted, bagTiers.Length), second, Math.Min(secondTotal, secondRoom));
     }
 
     /// <summary>One accepted item gives the same progress at every tier for a rank or a delivery title.</summary>

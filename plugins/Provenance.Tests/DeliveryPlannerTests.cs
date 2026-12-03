@@ -286,4 +286,64 @@ public class DeliveryPlannerTests
         Assert.Equal(1, plan.Deliveries.Single().Tier);
         Assert.Equal(60, plan.Deliveries.Single().Collectability);
     }
+
+    [Theory]
+    [InlineData(DeliveryGoal.RankUp)]
+    [InlineData(DeliveryGoal.Scrips)]
+    [InlineData(DeliveryGoal.Gil)]
+    [InlineData(DeliveryGoal.Achievements)]
+    public void AllGoalsCanHandInAtTheCapOnlyWithTheGeneralOptIn(DeliveryGoal goal)
+    {
+        var clients = new[] { TitleWeek(1, 145, used: 4) };
+        var held = new Dictionary<byte, int> { [2] = 4000 };
+        var rankOnly = Options(goal, anyway: true);
+        DeliveryPlan Plan(DeliveryOptions options, int left) =>
+            DeliveryPlanner.Plan(clients, _ => null, (_, _) => Can, left, options, held);
+
+        Assert.Equal(0, Plan(rankOnly, 12).Count);
+        var all = rankOnly with { HandInLosingScrips = true, DeliverAnywayWhileRanking = false };
+        Assert.Equal(2, Plan(all, 12).Count);
+        Assert.Equal(1, Plan(all, 1).Count);
+        Assert.Equal(0, Plan(all, 0).Count);
+    }
+
+    [Theory]
+    [InlineData(DeliveryGoal.RankUp, DeliveryKind.Craft, 2, 6)]
+    [InlineData(DeliveryGoal.Scrips, DeliveryKind.Gather, 4, 7)]
+    [InlineData(DeliveryGoal.Gil, DeliveryKind.Craft, 2, 6)]
+    [InlineData(DeliveryGoal.Achievements, DeliveryKind.Gather, 4, 7)]
+    public void OrangeScripsOnlyLimitJobsThatEarnThem(DeliveryGoal goal, DeliveryKind kind, byte purple, byte orange)
+    {
+        var reward = Pay(150, 1000, currency: purple) with { SecondCurrency = orange, Second = new[] { 70, 70, 70 } };
+        var client = TitleWeek(1, 145) with { Requests = new[] { Req(kind, reward) } };
+        var held = new Dictionary<byte, int> { [orange] = 3930 };
+        DeliveryPlan Plan(bool earnsOrange, bool allowLoss) => DeliveryPlanner.Plan(new[] { client }, _ => null,
+            (_, _) => Can with { EarnsSecondCurrency = earnsOrange }, 3, Options(goal) with { HandInLosingScrips = allowLoss }, held);
+
+        Assert.Equal(1, Plan(true, false).Count);
+        Assert.Equal(3, Plan(true, true).Count);
+        Assert.Equal(3, Plan(false, false).Count);
+    }
+
+    [Fact]
+    public void ScripPreviewCountsOnlyWhatFitsAcrossAllClientsSharingTheCurrency()
+    {
+        var held = new Dictionary<byte, int> { [2] = 3940 };
+        var plan = DeliveryPlanner.Plan(new[] { Week(1, 5, used: 5), Week(2, 5) }, _ => null, (_, _) => Can,
+            3, Options(DeliveryGoal.Gil) with { HandInLosingScrips = true }, held);
+
+        Assert.Equal(3, plan.Count);
+        Assert.Equal(new[] { 60, 0 }, plan.Deliveries.Select(d => d.ScripsKept));
+    }
+
+    [Theory]
+    [InlineData(0, 99, false, false)]
+    [InlineData(0, 100, true, true)]
+    [InlineData(80, 79, false, false)]
+    [InlineData(80, 80, false, true)]
+    public void TheHandInJobsLevelDeterminesTheSecondScripReward(byte minimum, int level, bool levelCap, bool expected)
+    {
+        var reward = Pay(150, 1000) with { SecondCurrency = 6, MinLevelForSecondReward = minimum };
+        Assert.Equal(expected, reward.PaysSecondCurrency(level, levelCap));
+    }
 }
