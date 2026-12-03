@@ -776,6 +776,9 @@ public static class StepRules
     /// </summary>
     private static StepPlan Step(QuestScript q, StepSnapshot s, StepMemory m, DateTime now, bool leaveOutSay, bool riding, bool fights)
     {
+        if (q.Workshop is { } workshop && KoboldWorkshop.Active(s.Sequence))
+            return workshop.Next(q, s, m, now);
+
         // Crafting: the to-do line is about the product, or (older quests) the materials are in the bags and products
         // are still short. Short of both: talk to whoever the step marks (a crate, the materials NPC hands more out).
         var craftShort = false;
@@ -1116,7 +1119,7 @@ public static class StepRules
     private static StepPlan? UseItem(QuestScript q, StepSnapshot s, StepMemory m, KeyItemFact item, bool carrying, bool named, IReadOnlySet<uint> spotObjects,
         IReadOnlySet<uint>? itemObjects = null)
     {
-        var use = item.Ground ? ItemUse.Ground : item.Self ? ItemUse.Self : ItemUse.Target;
+        var use = item.Use;
         var strict = use == ItemUse.Ground || !named;
         // What the quest's listeners say the item goes on, when they name NPCs or objects at this sequence: those only.
         // Otherwise, thrown on the ground or used without the line naming it, only an object the line's spots name.
@@ -1126,9 +1129,8 @@ public static class StepRules
         // Never on an object the game said isn't a target for this item (563 "Invalid target"): that one is talked to.
         Func<StepObject, bool> only = o => (aim?.Invoke(o) ?? true) && !m.NotForItem(s, item.Id, o.Key);
         var target = Pick(q, s, m, only);
-        var within = use == ItemUse.Self ? 2f : Math.Max(1.5f, item.Range - 1f);
         if (target != null)
-            return new StepPlan(StepKind.UseItem, $"use the {item.Name}") { Target = target, Territory = s.Territory, Within = within, Id = item.Id, Use = use, OnFoot = carrying, Key = $"item:{item.Id}:{target.Key}" };
+            return UseItemOn(item, target, s.Territory, carrying);
         // Only objects the game turned the item down for are in view: the step's talk (below) is about them.
         if (Live(q, s, m).Any(o => (aim?.Invoke(o) ?? true) && m.NotForItem(s, item.Id, o.Key))) return null;
         if (Where(q, s, m) is { } go)
@@ -1267,7 +1269,15 @@ public static class StepRules
         return Ask("Can't find who this quest is reported to (the crafting or gathering is done); report it yourself, then resume.");
     }
 
-    private static StepPlan Talk(StepObject target, string what)
+    internal static StepPlan UseItemOn(KeyItemFact item, StepObject target, uint territory, bool onFoot)
+        => new(StepKind.UseItem, $"use the {item.Name}")
+        {
+            Target = target, Territory = territory, Within = item.Use == ItemUse.Self ? 2f : Math.Max(1.5f, item.Range - 1f),
+            Id = item.Id, Use = item.Use,
+            OnFoot = onFoot, Key = $"item:{item.Id}:{target.Key}",
+        };
+
+    internal static StepPlan Talk(StepObject target, string what)
         => new(StepKind.Talk, what) { Target = target, Within = TalkWithin, Key = $"talk:{target.Key}" };
 
     private static StepPlan Ask(string text) => new(StepKind.AskUser, text);
@@ -1472,6 +1482,10 @@ public static class StepRules
         if (talking is not { Kind: StepKind.Talk, Target: { Kind: StepObjectKind.Npc } npc }) return false;
         if (!q.TodosAt(sequence).SelectMany(t => t.Spots).Any(p => p.Object == npc.BaseId)) return false;
         var asked = Normal(question);
+        // The first conversation can advance the journal to the golem step before Ga Zi offers entry.
+        if (asked.Length > 0 && KoboldWorkshop.Active(sequence)
+            && q.Workshop is { } workshop && npc.BaseId == workshop.Keeper.Object
+            && asked.Equals(Normal(workshop.EntryQuestion), StringComparison.Ordinal)) return true;
         return asked.Length > 0 && q.MenuPrompts.Any(k => Normal(k).Equals(asked, StringComparison.CurrentCultureIgnoreCase));
     }
 

@@ -540,10 +540,13 @@ internal sealed unsafe class QuestStepper
         if (QuestSteps.Loading || now < nextSnap) return;
         nextSnap = now + LookEvery;
         if (QuestSteps.Snapshot(script) is not { } snap) return;
+        if ((phase is Phase.Decide or Phase.Settle) && script.Workshop?.CompleteEntry(plan, snap, memory) == true)
+            phase = Phase.Decide;
         if (snap.ScriptRead && memory.Observe(snap.Signature(), now))
         {
             Note($"progress: {memory.Signature}");
-            if (phase == Phase.Settle) phase = Phase.Decide;
+            // A golem range can set its journal flag before the golem appears. Finish the current spawn wait.
+            if (phase == Phase.Settle && !(snap.Sequence == 2 && script.Workshop?.IsGolemRange(plan) == true)) phase = Phase.Decide;
         }
         // A new sequence has its own enemies: what was learnt about the last one's kinds goes.
         if (snap.Sequence != lastSequence)
@@ -698,6 +701,7 @@ internal sealed unsafe class QuestStepper
             : p.Within;
         Func<Vector3?>? seen = target != null ? () => Live(target)?.Position
             : enemy != null ? () => QuestSteps.FindEnemy(enemy.Id)?.Position
+            : script!.Workshop?.IsGolemRange(p) == true ? () => p.Spot
             : null;
         tripInCombat = snap.InCombat;
         rodeOnSince = default;
@@ -714,6 +718,12 @@ internal sealed unsafe class QuestStepper
     {
         Status = travel.Status;
         var p = plan!;
+        if (snap.Sequence != 2 && script?.Workshop?.IsGolemRange(p) == true)
+        {
+            travel.Cancel();
+            phase = Phase.Decide;
+            return;
+        }
         // Attacked on the way, on a combat job: the fight comes first (not from the air: nothing follows there). On one's
         // own mount the trip rides on past what isn't of the quest's kinds (it's soon left behind); that is fought once
         // it keeps up for long (StepRules.RidesOn). Otherwise a trip goes on under attack only when it's to the enemy
@@ -806,6 +816,8 @@ internal sealed unsafe class QuestStepper
                 lastPlan = "";
                 return;
             }
+            // The workshop has six possible golem sites. A ledge at one should not end the search.
+            if (Vnav.Failure?.ByPlayer != true && NextGolemRange(p, snap, travel.Failure)) return;
             AskUser($"Couldn't get to {Describe(p)}: {travel.Failure} Go there yourself, then resume.");
             return;
         }
@@ -843,6 +855,15 @@ internal sealed unsafe class QuestStepper
         }
     }
 
+    private bool NextGolemRange(StepPlan p, StepSnapshot snap, string? reason)
+    {
+        if (script?.Workshop?.TryAnotherRange(p, snap, memory) != true) return false;
+        Note($"couldn't reach golem site {p.Level} ({reason}); trying another");
+        phase = Phase.Decide;
+        lastPlan = "";
+        return true;
+    }
+
     /// <summary>Does the plan's step once, then waits for it to count.</summary>
     private void Act(StepPlan p, StepSnapshot snap)
     {
@@ -856,6 +877,12 @@ internal sealed unsafe class QuestStepper
         spawnWaited = false;
         if (p.Kind == StepKind.Go)
         {
+            if (script?.Workshop?.IsGolemRange(p) == true && !KoboldWorkshop.AtGolemRange(p, snap.Player))
+            {
+                if (!NextGolemRange(p, snap, "outside the trigger after arrival"))
+                    AskUser("Couldn't reach the last golem site. Walk to it near the swaystone, then resume.");
+                return;
+            }
             Status = "Looking around " + Describe(p);
             settleUntil = now + LookAround;
             return;
@@ -1721,6 +1748,9 @@ internal sealed unsafe class QuestStepper
                 if (QuestSteps.Yes())
                 {
                     answered = true;
+                    // The entrance moves the player within the same territory, sometimes after the dialogue has closed.
+                    if (own && script!.Workshop is { } workshop && plan?.Target?.BaseId == workshop.Keeper.Object)
+                        settleUntil = now + SettleTalk;
                     Note(own ? "answered Yes to the current quest NPC's question" : "answered Yes to a recognised question");
                 }
                 Wait(0.8);
@@ -1930,7 +1960,7 @@ internal sealed unsafe class QuestStepper
 
     /// <summary>The target is close enough to act on.</summary>
     /// <param name="onQuestMount">Riding the quest mount: a spot is reached by the distance on the ground alone.</param>
-    private static bool InReach(StepPlan p, Vector3 me, bool onQuestMount = false)
+    private bool InReach(StepPlan p, Vector3 me, bool onQuestMount = false)
     {
         // An enemy moves: where it is now.
         var at = p.Target?.Position ?? (p.Enemy != null ? QuestSteps.FindEnemy(p.Enemy.Id)?.Position : null) ?? p.Spot;
@@ -1939,6 +1969,7 @@ internal sealed unsafe class QuestStepper
         return p.Kind switch
         {
             StepKind.Talk => flat <= p.Within && Math.Abs(me.Y - a.Y) <= 3f,
+            StepKind.Go when script?.Workshop?.IsGolemRange(p) == true => KoboldWorkshop.AtGolemRange(p, me),
             // A spot whose height is known: at the foot of its cliff isn't there.
             StepKind.Go => flat <= p.Within && (!p.Height || onQuestMount || Math.Abs(me.Y - Travel.FloorNear(a).Y) <= Math.Max(Travel.SpotRise, p.Within)),
             StepKind.Say when p.Target == null => flat <= p.Within,

@@ -225,6 +225,8 @@ public static class EnemyRules
         var lines = q.Enemies.Where(x => x.Base == e.BaseId && ActiveIn(x, s.Sequence)).ToList();
         if (lines.Count == 0) return No(q.Enemies.Any(x => x.Base == e.BaseId) ? "the quest's kind, but not at this step" : "not one of the quest's kinds");
         if (e.Fate != 0) return No("part of a FATE");
+        if (s.Sequence == 2 && q.Workshop is { } workshop && !workshop.Inside(s.Territory, s.Player))
+            return No("enter the workshop before looking for its golems");
         if (LacovieTortoisesComplete(q, s, e)) return No("the three Bronze Tortoises have already been defeated");
 
         var item = lines.Any(l => l.Task == EnemyTask.UseItem);

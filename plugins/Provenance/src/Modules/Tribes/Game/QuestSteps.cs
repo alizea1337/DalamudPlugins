@@ -188,6 +188,7 @@ internal static unsafe class QuestSteps
             CraftEquip = craftEquip,
             GatherItems = gather,
             KeyItems = keyItems,
+            Workshop = row == KoboldWorkshop.QuestRow ? ReadWorkshop(facts, todos, Text(KoboldWorkshop.EntryTextKey)) : null,
             Mount = mount,
             Say = say,
             Emotes = emotes,
@@ -200,6 +201,24 @@ internal static unsafe class QuestSteps
             ItemObjects = EnemyRules.ItemObjects(facts.Listeners),
             ItemSequences = EnemyRules.ItemSequences(facts.Listeners),
         };
+    }
+
+    private static KoboldWorkshop? ReadWorkshop(QuestFacts facts, List<ScriptTodo> todos, string entryQuestion)
+    {
+        var keeper = todos.Where(t => t.Sequence == 1).SelectMany(t => t.Spots).FirstOrDefault(p => p.Object == facts.Arg("ACTOR1"));
+        var stone = todos.Where(t => t.Sequence == 3).SelectMany(t => t.Spots).FirstOrDefault(p => p.Object == facts.Arg("EOBJECT7"));
+        var landing = QuestFacts.LevelSpot(facts.Arg("POPRANGE0") ?? 0);
+        if (keeper == null || stone == null || landing == null || facts.Arg("ITEM0") is not { } bomb
+            || keeper.Territory != stone.Territory || landing.Territory != stone.Territory) return null;
+
+        var triggers = facts.Listeners.Where(l => l is { Sequence: 2, Listener: 5_000_000, Kind: 10, ConditionType: 3 })
+            .Select(l => l.ConditionValue).ToHashSet();
+        var ranges = new ScriptSpot?[6];
+        for (var i = 0; i < ranges.Length; i++)
+            if (facts.Arg($"EVENTRANGE{i}") is { } level && triggers.Contains(level)
+                && QuestFacts.LevelSpot(level) is { } spot && spot.Territory == stone.Territory)
+                ranges[i] = spot;
+        return new KoboldWorkshop(keeper, landing, stone, bomb, ranges, entryQuestion);
     }
 
     /// <summary>An action that works around its user (it can only target them, and isn't aimed at a single target).</summary>
@@ -342,25 +361,14 @@ internal static unsafe class QuestSteps
     /// <summary>Between areas (a zone change or a warp under way): nothing is read from the quest's script then.</summary>
     public static bool Loading => Services.Condition[ConditionFlag.BetweenAreas] || Services.Condition[ConditionFlag.BetweenAreas51];
 
-    /// <summary>After a zone change (or a warp within one), this long before the quest's script is asked anything.</summary>
-    private static readonly TimeSpan ZoneSettle = TimeSpan.FromSeconds(2);
-    private static uint zoneSeen;
-    private static DateTime zoneSince;
+    private static readonly QuestAreaSettle ScriptSettle = new();
+    private static (uint Territory, uint Load) CurrentArea => (Services.ClientState.TerritoryType, GameState.AreaLoads.Sequence);
 
     /// <summary>
-    /// Not between areas, and the zone hasn't changed for <see cref="ZoneSettle"/>: the quest's objects are set up
-    /// again. Called by whoever reads the script (the stepper, the watch), often enough to notice each change.
+    /// The quest's objects have had two seconds to set up after loading. The framework observes warps within the
+    /// same territory even while the quest readers are paused.
     /// </summary>
-    public static bool Settled(DateTime now)
-    {
-        var zone = Services.ClientState.TerritoryType;
-        if (Loading || zone != zoneSeen || zoneSince == default)
-        {
-            zoneSeen = zone;
-            zoneSince = now;
-        }
-        return now - zoneSince >= ZoneSettle;
-    }
+    public static bool Settled(DateTime now) => ScriptSettle.Ready(CurrentArea, Loading, now);
 
     /// <summary>The quest's state as far as it reads without its script (journal step and variables), for the busy watch.</summary>
     public static string Progress(uint questRow)
@@ -401,8 +409,8 @@ internal static unsafe class QuestSteps
         var occupied = Occupied;
         var inCombat = InCombat;
         var busy = occupied || inCombat;
-        var territory = Services.ClientState.TerritoryType;
-        var settled = Settled(DateTime.UtcNow);
+        var area = CurrentArea;
+        var settled = ScriptSettle.Ready(area, Loading, DateTime.UtcNow);
         var handler = accepted && !busy && settled ? Handler(q.Quest) : null;
         var loaded = handler != null && handler->LuaEventHandler.LuaState != null;
         var read = !accepted || (!busy && settled && (handler == null || loaded));
@@ -423,10 +431,10 @@ internal static unsafe class QuestSteps
             }
             marks = new Dictionary<ulong, uint>();
             objects = Objects(handler, marks);
-            CalmLooks[q.Quest] = new CalmLook(territory, Progress(sequence, vars), todos, objects, marks);
+            CalmLooks[q.Quest] = new CalmLook(area, Progress(sequence, vars), todos, objects, marks);
         }
         else if (accepted && inCombat && !occupied && settled && CalmLooks.TryGetValue(q.Quest, out var calm)
-            && calm.Territory == territory && calm.Progress == Progress(sequence, vars))
+            && calm.Area == area && calm.Progress == Progress(sequence, vars))
         {
             // In combat the script isn't asked. While the quest hasn't moved since the last calm look, its lines and
             // objects are still those (the objects where they stand now): a class that doesn't fight carries on by them.
@@ -470,7 +478,7 @@ internal static unsafe class QuestSteps
             Variables = vars,
             AcceptJob = work != null ? work->AcceptClassJob : 0u,
             Job = player.ClassJob.RowId,
-            Territory = territory,
+            Territory = area.Territory,
             Player = player.Position,
             Mounted = Services.Condition[ConditionFlag.Mounted],
             MountReady = busy || !settled || !accepted || !EnemyRules.Fights(q, sequence) || Travel.CanMountNow,
@@ -497,7 +505,7 @@ internal static unsafe class QuestSteps
     /// held (with the icon it gave each), together with the quest's state then. In combat the script isn't asked, so
     /// the marks on mobs come from here, and so do the lines and objects while the state hasn't changed.
     /// </summary>
-    private sealed record CalmLook(uint Territory, string Progress, List<TodoProgress> Todos, List<StepObject> Objects, Dictionary<ulong, uint> Marks);
+    private sealed record CalmLook((uint Territory, uint Load) Area, string Progress, List<TodoProgress> Todos, List<StepObject> Objects, Dictionary<ulong, uint> Marks);
 
     private static readonly Dictionary<uint, CalmLook> CalmLooks = new();
 

@@ -34,6 +34,7 @@ public sealed record ScriptTodo(int Index, byte Sequence, byte Count, IReadOnlyL
 public sealed record KeyItemFact(uint Id, string Name, uint Action, bool Ground, bool Self, float Range, float CastSeconds, IReadOnlyList<string> Words)
 {
     public bool Usable => Action != 0;
+    public ItemUse Use => Ground ? ItemUse.Ground : Self ? ItemUse.Self : ItemUse.Target;
 }
 
 /// <summary>The quest mount and its action (<c>MOUNT0</c>, <c>ACTION0</c>).</summary>
@@ -137,6 +138,7 @@ public sealed class QuestScript
     public IReadOnlyDictionary<uint, uint> GatherItems { get; init; } = new Dictionary<uint, uint>();
 
     public IReadOnlyList<KeyItemFact> KeyItems { get; init; } = Array.Empty<KeyItemFact>();
+    public KoboldWorkshop? Workshop { get; init; }
     public MountFact? Mount { get; init; }
     /// <summary>The phrase to /say, by to-do line (the line's text names the phrase).</summary>
     public IReadOnlyDictionary<int, string> Say { get; init; } = new Dictionary<int, string>();
