@@ -309,10 +309,11 @@ public static class EnemyRules
         if (!s.Todos.Any(t => t.Checked)) return true;
         if (s.Todos.All(t => t.Checked)) return false;
         var closed = s.Todos.Where(t => t.Checked).Select(t => t.Index).ToHashSet();
-        var named = lines.Where(t => e.Name.Length != 0 && t.Text.Contains(e.Name, StringComparison.OrdinalIgnoreCase)).ToList();
+        var named = lines.Where(t => t.EnemyNameIds.Count > 0 ? t.EnemyNameIds.Contains(e.NameId)
+            : e.Name.Length != 0 && t.Text.Contains(e.Name, StringComparison.OrdinalIgnoreCase)).ToList();
         if (named.Count != 0) return named.Any(t => !closed.Contains(t.Index));
         var nearby = lines.Where(t => t.Spots.Any(p => p.Area && p.Territory == s.Territory && Flat(p.Position, e.Position) <= DefaultArea)).ToList();
-        return nearby.Count != 0 && nearby.All(t => !closed.Contains(t.Index));
+        return nearby.Any(t => t.EnemyNameIds.Count == 0) && nearby.All(t => !closed.Contains(t.Index));
     }
 
     /// <summary>A nameplate icon that marks a quest's target (anything drawn but the FATE NPC icons).</summary>

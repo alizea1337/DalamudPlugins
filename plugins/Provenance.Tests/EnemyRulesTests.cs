@@ -422,6 +422,25 @@ public class EnemyRulesTests
     }
 
     [Fact]
+    public void WithOneStoneIdentifiesTheOpenEnemyByItsNameRowInATranslatedJournal()
+    {
+        var area = new ScriptSpot(4505826, Shroud, Vector3.Zero, 0, true);
+        var q = new QuestScript
+        {
+            Quest = 65536 + 1267,
+            Enemies = [new(403, 567, 1, true, EnemyTask.Defeat), new(764, 69, 1, true, EnemyTask.Defeat)],
+            Todos = [new(0, 1, 0, [area], " besiegen") { EnemyNameIds = [567] },
+                     new(1, 1, 0, [area], " besiegen") { EnemyNameIds = [69] }],
+        };
+        var condor = Mob(1, 403, 567, 5, 0, hostile: false, icon: 71224);
+        var snarl = Mob(2, 764, 69, 2, 0, hostile: false, icon: 71224);
+        var s = Snap(q, 1, Shroud, Vector3.Zero, [snarl, condor], todos: [new(0, false, 1, 2, 0), new(1, true, 2, 2, 0)]);
+
+        Assert.Equal(condor, EnemyRules.Next(q, s, new()));
+        Assert.Null(EnemyRules.PlannedTarget(q, s, new(), snarl));
+    }
+
+    [Fact]
     public void StartsTheFightWithTheIdleQuestSpawnWhenOnlyItsNameplateIsMarked()
     {
         var q = Shaft();

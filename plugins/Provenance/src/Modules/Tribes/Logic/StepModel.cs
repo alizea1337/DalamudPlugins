@@ -18,7 +18,11 @@ public sealed record ScriptSpot(uint Level, uint Territory, Vector3 Position, ui
 /// <summary>A to-do line of the quest: shown while the quest is at <paramref name="Sequence"/>.</summary>
 /// <param name="Count">How many targets the line wants (not an item count).</param>
 /// <param name="Text">The journal line in the client's language (item names can be blank: the game fills them in).</param>
-public sealed record ScriptTodo(int Index, byte Sequence, byte Count, IReadOnlyList<ScriptSpot> Spots, string Text);
+public sealed record ScriptTodo(int Index, byte Sequence, byte Count, IReadOnlyList<ScriptSpot> Spots, string Text)
+{
+    /// <summary>BNpcName rows embedded in the translated journal text.</summary>
+    public IReadOnlyList<uint> EnemyNameIds { get; init; } = Array.Empty<uint>();
+}
 
 /// <summary>A key item of the quest and how it's used.</summary>
 /// <param name="Action">The item's action (<c>EventItem.Action</c>); 0 means it's handed over by talking, not used.</param>

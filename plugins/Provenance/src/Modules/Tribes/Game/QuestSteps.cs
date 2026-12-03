@@ -94,7 +94,7 @@ internal static unsafe class QuestSteps
 
         var todos = facts.Todos.Select(t => new ScriptTodo(t.Index, t.Sequence, t.Count,
             t.Spots.Select(p => new ScriptSpot(p.Level, p.Territory, p.Position, p.Object, p.Object == 0)).ToList(),
-            Text($"TODO_{t.Index:00}"))).ToList();
+            Text($"TODO_{t.Index:00}")) { EnemyNameIds = facts.TodoEnemyNames(prefix + $"TODO_{t.Index:00}") }).ToList();
 
         ScriptSpot? giverSpot = null;
         if (quest.IssuerLocation.ValueNullable is { } issuer)

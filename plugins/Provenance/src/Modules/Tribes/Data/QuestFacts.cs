@@ -4,6 +4,8 @@ using System.Linq;
 using System.Numerics;
 using System.Threading;
 using Lumina.Excel.Sheets;
+using Lumina.Text.Payloads;
+using Lumina.Text.ReadOnly;
 using Provenance.Modules.Tribes.Logic;
 
 namespace Provenance.Modules.Tribes.Data;
@@ -45,12 +47,18 @@ internal sealed class QuestFacts
     /// </summary>
     public IReadOnlyList<ListenerRow> Listeners { get; private init; } = Array.Empty<ListenerRow>();
 
-    private readonly Lazy<IReadOnlyDictionary<string, string>> text;
+    private sealed class TextSheet
+    {
+        public readonly Dictionary<string, string> Lines = new(StringComparer.Ordinal);
+        public readonly Dictionary<string, uint[]> EnemyNames = new(StringComparer.Ordinal);
+    }
+
+    private readonly Lazy<TextSheet> text;
     private readonly Lazy<bool> wantsHq;
 
     private QuestFacts()
     {
-        text = new Lazy<IReadOnlyDictionary<string, string>>(ReadText, LazyThreadSafetyMode.ExecutionAndPublication);
+        text = new Lazy<TextSheet>(ReadText, LazyThreadSafetyMode.ExecutionAndPublication);
         wantsHq = new Lazy<bool>(ReadWantsHq, LazyThreadSafetyMode.ExecutionAndPublication);
     }
 
@@ -129,7 +137,9 @@ internal sealed class QuestFacts
     /// The quest's own text in the client's language, keyed by row key (<c>TEXT_BANDWA002_03897_TODO_00</c>). Empty
     /// when the sheet can't be read. Read the first time it's asked for, once, whichever thread asks.
     /// </summary>
-    public IReadOnlyDictionary<string, string> Text => text.Value;
+    public IReadOnlyDictionary<string, string> Text => text.Value.Lines;
+
+    public IReadOnlyList<uint> TodoEnemyNames(string key) => text.Value.EnemyNames.GetValueOrDefault(key, Array.Empty<uint>());
 
     /// <summary>
     /// The quest counts only high-quality copies of the item it has made: its script
@@ -160,9 +170,9 @@ internal sealed class QuestFacts
     }
 
     /// <summary>Reads the text sheet into a dictionary of its own, which is only handed out once it's complete.</summary>
-    private IReadOnlyDictionary<string, string> ReadText()
+    private TextSheet ReadText()
     {
-        var result = new Dictionary<string, string>(StringComparer.Ordinal);
+        var result = new TextSheet();
         try
         {
             var underscore = Key.LastIndexOf('_');
@@ -172,7 +182,11 @@ internal sealed class QuestFacts
             foreach (var row in sheet)
             {
                 var k = row.ReadStringColumn(0).ExtractText();
-                if (k.Length > 0) result[k] = row.ReadStringColumn(1).ExtractText();
+                if (k.Length == 0) continue;
+                var line = row.ReadStringColumn(1);
+                result.Lines[k] = line.ExtractText();
+                if (k.Contains("_TODO_", StringComparison.Ordinal) && ReadEnemyNames(line) is { Length: > 0 } ids)
+                    result.EnemyNames[k] = ids;
             }
         }
         catch (Exception e)
@@ -180,6 +194,35 @@ internal sealed class QuestFacts
             Services.Log.Debug("Quest text {Key} couldn't be read: {Message}", Key, e.Message);
         }
         return result;
+    }
+
+    // Translated to-do lines can insert the inflected enemy name from its BNpcName row.
+    // ExtractText keeps the surrounding sentence but discards those references.
+    internal static uint[] ReadEnemyNames(ReadOnlySeString line)
+    {
+        var ids = new HashSet<uint>();
+        void Add(ReadOnlySeExpression table, ReadOnlySeExpression row)
+        {
+            if (table.TryGetString(out var name) && name.ExtractText() == "BNpcName" && row.TryGetUInt(out var id) && id != 0)
+                ids.Add(id);
+        }
+        void Walk(ReadOnlySeString text)
+        {
+            foreach (var p in text)
+            {
+                if (p.Type != ReadOnlySePayloadType.Macro) continue;
+                if (p.MacroCode == MacroCode.Sheet && p.TryGetExpression(out var table, out var row))
+                    Add(table, row);
+                else if (p.MacroCode is MacroCode.DeNoun or MacroCode.FrNoun or MacroCode.JaNoun or MacroCode.EnNoun
+                    && p.TryGetExpression(out table, out _, out row))
+                    Add(table, row);
+                else
+                    foreach (var expression in p)
+                        if (expression.TryGetString(out var child)) Walk(child);
+            }
+        }
+        Walk(line);
+        return ids.ToArray();
     }
 
     /// <summary>The journal's to-do lines in order (<c>..._TODO_00</c>, <c>_01</c>, ...), as the game shows them.</summary>
