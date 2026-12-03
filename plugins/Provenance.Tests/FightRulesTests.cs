@@ -768,6 +768,21 @@ public class FightRulesTests
     }
 
     [Fact]
+    public void TheQuestMountLeavesAnotherPlayersAntAloneEvenWhenListedAsAnNpc()
+    {
+        var q = Ants();
+        var ant = Mob(5, 8593, 7100, 483, 352, EnemyTarget.OtherPlayer, drawn: 71224, hostile: false);
+        var npc = Obj(ant.Id, ant.BaseId, 483, 352, StepObjectKind.Npc, 71224);
+        var s = Snap(q, 2, Fringes, new Vector3(470, 42, 345), [ant], [npc], mounted: true, mount: Marid);
+
+        var plan = Decide(q, s);
+
+        Assert.NotEqual(StepKind.MountAction, plan.Kind);
+        Assert.Null(plan.Enemy);
+        Assert.Null(plan.Target);
+    }
+
+    [Fact]
     public void OnTheQuestMountWhateverElseAttacksIsRiddenPast()
     {
         // A field mob of the Fringes bites the marid: Trample is for the ants, and getting off would lose the mount.

@@ -855,7 +855,7 @@ public static class StepRules
         // A passive enemy can also be listed as an NPC. If it isn't eligible for combat, keep looking for the
         // quest's enemies. Explicit interactions above still use their own quest data.
         bool CanTalkTo(StepObject o) => (!carrying || m.CarryGiver == 0 || o.BaseId != m.CarryGiver)
-            && !(o.Kind == StepObjectKind.Npc && EnemyRules.OfQuest(q, s, o.BaseId));
+            && !IsQuestEnemy(q, s, o);
         if (Pick(q, s, m, CanTalkTo) is { } target)
         {
             // Getting the quest mount (or what's carried) back again and again: something takes it away; the player's.
@@ -930,6 +930,10 @@ public static class StepRules
             : mount.Range <= 0 ? Math.Max(2f, mount.EffectRange - 2f)
             : Math.Max(2f, mount.Range - 2f);
 
+    // A passive battle NPC can be present in both lists. Only the combat rules may select it as an enemy.
+    private static bool IsQuestEnemy(QuestScript q, StepSnapshot s, StepObject o)
+        => o.Kind == StepObjectKind.Npc && EnemyRules.OfQuest(q, s, o.BaseId);
+
     /// <summary>
     /// On the quest mount: its action on the next target, riding into the area, or (at the report) getting off. Before
     /// the report, a mount with nothing to do in view and nowhere left to look is the player's: getting off would lose it.
@@ -940,7 +944,8 @@ public static class StepRules
         var noFly = !mount.CanFly;
         // Not targets of the action: whoever put you on the mount (talked to in an earlier sequence), and the giver.
         var earlier = q.Todos.Where(t => t.Sequence < s.Sequence).SelectMany(t => t.Spots).Select(p => p.Object).Where(o => o != 0).ToHashSet();
-        var targets = Live(q, s, m).Where(o => o.BaseId != m.MountGiver && o.BaseId != q.Giver && !earlier.Contains(o.BaseId)).ToList();
+        var targets = Live(q, s, m).Where(o => o.BaseId != m.MountGiver && o.BaseId != q.Giver && !earlier.Contains(o.BaseId)
+            && !IsQuestEnemy(q, s, o)).ToList();
         if (mount.Action != 0 && targets.Count > 0)
         {
             var t = Nearest(targets, s.Player);
