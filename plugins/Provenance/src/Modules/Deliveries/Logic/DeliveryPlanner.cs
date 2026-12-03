@@ -32,8 +32,16 @@ public sealed record PlannedDelivery(ClientWeek Week, DeliveryRequest Request, i
 {
     public DeliveryClient Client => Week.Client;
     public DeliveryKind Kind => Request.Item.Kind;
+    public bool CanHandInAs(uint currentJob, int currentLevel) => currentJob == ClassJob && currentLevel >= Client.LevelUnlock;
     /// <summary>First-currency scrips that fit across this client's planned hand-ins.</summary>
     public int ScripsKept { get; init; }
+    public int SecondScripsKept { get; init; }
+    internal void CreditScrips(Dictionary<byte, int> balances)
+    {
+        if (ScripsKept > 0) balances[ScripCurrency] = balances.GetValueOrDefault(ScripCurrency) + ScripsKept;
+        if (SecondScripsKept > 0 && Request.Reward is { } reward)
+            balances[reward.SecondCurrency] = balances.GetValueOrDefault(reward.SecondCurrency) + SecondScripsKept;
+    }
     /// <summary>The collectability the item needs for the tier.</summary>
     public int Collectability => Tier switch { 2 => Request.Item.High, 1 => Request.Item.Mid, _ => Request.Item.Low };
 }
@@ -42,6 +50,12 @@ public sealed record PlannedDelivery(ClientWeek Week, DeliveryRequest Request, i
 public sealed record DeliveryPlan(IReadOnlyList<PlannedDelivery> Deliveries, IReadOnlyList<(DeliveryClient Client, string Why)> Skipped)
 {
     public int Count => Deliveries.Sum(d => d.Count);
+    public IReadOnlyDictionary<byte, int> ScripsKept()
+    {
+        var totals = new Dictionary<byte, int>();
+        foreach (var delivery in Deliveries) delivery.CreditScrips(totals);
+        return totals;
+    }
     /// <summary>Crafted requests the planner is still checking with the gear solver.</summary>
     public int Pending { get; init; }
     public string? EmptyReason { get; init; }
@@ -58,7 +72,7 @@ public sealed record DeliveryOptions(DeliveryGoal Goal, IReadOnlySet<uint> Clien
     bool DeliverAnywayWhileRanking, int ScripCap = 4000, bool HandInLosingScrips = false);
 
 /// <summary>
-/// Plans the week's deliveries: one request per client, delivered as often as the goal wants, within the 12 a week
+/// Plans the week's requests for each client, within the 12 a week
 /// (and 6 per client). Ranking up serves lower ranks first. Scrips and gil favour bonus rewards.
 /// Delivery titles favour the closest unfinished client.
 /// </summary>
@@ -67,8 +81,11 @@ public static class DeliveryPlanner
     public static bool AllowsScripLoss(DeliveryGoal goal, int rank, bool handInLosingScrips, bool whileRanking)
         => handInLosingScrips || whileRanking && goal == DeliveryGoal.RankUp && rank is > 0 and < DeliveryClient.TopLevel;
 
+    public static bool PickHighestCollectability(DeliveryGoal goal) => goal is DeliveryGoal.Scrips or DeliveryGoal.Gil;
+
     private const string TitleEarned = "title already earned";
-    private sealed record Offer(PlannedDelivery Delivery, int FromBags, byte SecondCurrency, int SecondTotal);
+    private sealed record Pick(ClientWeek Week, (DeliveryRequest Request, DeliveryAbility Ability)[] Choices, int Count, int ToTitle);
+    private sealed record Offer(PlannedDelivery Delivery, int FromBags, bool LosesScrips);
 
     /// <param name="weeks">Every client this week (requests worked out).</param>
     /// <param name="deliverable">Null when the client takes deliveries now; otherwise why not (locked, a story quest first, ...).</param>
@@ -81,8 +98,9 @@ public static class DeliveryPlanner
         IReadOnlySet<uint>? unavailableClients = null)
     {
         var titles = options.Goal == DeliveryGoal.Achievements;
+        var scripsAtCap = options.Goal == DeliveryGoal.Scrips && options.HandInLosingScrips;
         var skipped = new List<(DeliveryClient Client, string Why)>();
-        var picks = new List<(ClientWeek Week, (DeliveryRequest Request, DeliveryAbility Ability)[] Choices, int Count, int ToTitle)>();
+        var picks = new List<Pick>();
         foreach (var week in weeks)
         {
             var c = week.Client;
@@ -120,17 +138,19 @@ public static class DeliveryPlanner
                 continue;
             }
 
-            var choices = titles ? doable.ToArray() : doable.OrderByDescending(p => p.Request.Bonus)
+            var choices = titles || scripsAtCap ? doable.ToArray() : doable.OrderByDescending(p => p.Request.Bonus)
                 .ThenByDescending(p => Value(p.Request, Tier(p.Ability, week, options), options.Goal))
                 .ThenBy(p => p.Request.Item.Kind) // crafted before gathered: the components are bought next to the client
                 .Take(1).ToArray();
             // The requests change at the next level. Build a fresh plan there.
-            var count = (options.Goal is DeliveryGoal.RankUp or DeliveryGoal.Achievements) && !week.Maxed && week.ToNextLevel > 0
+            var count = (options.Goal is DeliveryGoal.RankUp or DeliveryGoal.Achievements || scripsAtCap) && !week.Maxed && week.ToNextLevel > 0
                 ? Math.Min(week.LeftThisWeek, week.ToNextLevel)
                 : week.LeftThisWeek;
             if (titles) count = Math.Min(count, toTitle);
-            picks.Add((week, choices, count, toTitle));
+            picks.Add(new Pick(week, choices, count, toTitle));
         }
+
+        if (scripsAtCap) return PlanScripsAtCap(picks, skipped, remaining, options, scrips);
 
         // A title earns one point per hand-in regardless of a request's bonus or collectability.
         var ordered = titles ? picks.OrderBy(p => p.ToTitle).ThenBy(p => p.Week.Client.Id) : picks
@@ -158,8 +178,7 @@ public static class DeliveryPlanner
             }
             var best = offers.OrderByDescending(o => o.Delivery.Count).ThenByDescending(o => o.FromBags).ThenBy(o => o.Delivery.Kind).First();
             var d = best.Delivery;
-            if (d.ScripsKept > 0) held[d.ScripCurrency] = held.GetValueOrDefault(d.ScripCurrency) + d.ScripsKept;
-            if (best.SecondTotal > 0) held[best.SecondCurrency] = held.GetValueOrDefault(best.SecondCurrency) + best.SecondTotal;
+            d.CreditScrips(held);
             deliveries.Add(d);
             left -= d.Count;
             if (titles && left > 0 && d.Count < Math.Min(toTitle, week.LeftThisWeek))
@@ -180,8 +199,51 @@ public static class DeliveryPlanner
         return plan with { EmptyReason = emptyReason };
     }
 
+    // At most twelve choices. After each allowance the best paying request can move to another purse,
+    // including the same client's other request. Keep the usual bonus order while the rewards fit.
+    private static DeliveryPlan PlanScripsAtCap(List<Pick> picks, List<(DeliveryClient Client, string Why)> skipped,
+        int remaining, DeliveryOptions options, IReadOnlyDictionary<byte, int> scrips)
+    {
+        var held = new Dictionary<byte, int>(scrips);
+        var perClient = new Dictionary<uint, int>();
+        var batches = new Dictionary<(uint Client, DeliveryKind Kind), PlannedDelivery>();
+        for (var allowance = 0; allowance < remaining; allowance++)
+        {
+            var offers = new List<Offer>();
+            foreach (var pick in picks)
+            {
+                var id = pick.Week.Client.Id;
+                if (perClient.GetValueOrDefault(id) >= pick.Count) continue;
+                foreach (var (request, ability) in pick.Choices)
+                {
+                    var used = batches.GetValueOrDefault((id, request.Item.Kind))?.Count ?? 0;
+                    offers.Add(WithinBudget(pick.Week, request, ability, 1, options, held, used));
+                }
+            }
+            if (offers.Count == 0) break;
+            var capped = offers.Any(o => o.LosesScrips);
+            var best = offers.OrderByDescending(o => capped ? o.Delivery.ScripsKept + o.Delivery.SecondScripsKept : 0)
+                .ThenByDescending(o => o.Delivery.Request.Bonus).ThenByDescending(o => o.Delivery.ScripsEach)
+                .ThenBy(o => o.Delivery.Client.Id).ThenBy(o => o.Delivery.Kind).First();
+            var d = best.Delivery;
+            d.CreditScrips(held);
+            var key = (d.Client.Id, d.Kind);
+            var previous = batches.GetValueOrDefault(key);
+            batches[key] = d with
+            {
+                Count = (previous?.Count ?? 0) + 1,
+                ScripsKept = (previous?.ScripsKept ?? 0) + d.ScripsKept,
+                SecondScripsKept = (previous?.SecondScripsKept ?? 0) + d.SecondScripsKept,
+            };
+            perClient[d.Client.Id] = perClient.GetValueOrDefault(d.Client.Id) + 1;
+        }
+        foreach (var pick in picks.Where(p => !perClient.ContainsKey(p.Week.Client.Id)))
+            skipped.Add((pick.Week.Client, "no deliveries left this week"));
+        return new DeliveryPlan(batches.Values.ToList(), skipped);
+    }
+
     private static Offer WithinBudget(ClientWeek week, DeliveryRequest request,
-        DeliveryAbility can, int count, DeliveryOptions options, IReadOnlyDictionary<byte, int> held)
+        DeliveryAbility can, int count, DeliveryOptions options, IReadOnlyDictionary<byte, int> held, int copiesUsed = 0)
     {
         var tier = Tier(can, week, options);
         var pay = request.Reward;
@@ -191,8 +253,13 @@ public static class DeliveryPlanner
         var second = pay?.SecondCurrency ?? 0;
         var titles = options.Goal == DeliveryGoal.Achievements;
         var item = request.Item;
-        var bagTiers = titles ? can.BagCollectabilities.Where(c => c >= item.Low).Order()
-            .Take(count).Select(c => c >= item.High ? 2 : c >= item.Mid ? 1 : 0).ToArray() : Array.Empty<int>();
+        int[] bagTiers = [];
+        if (can.BagCollectabilities.Count > 0)
+        {
+            var stock = can.BagCollectabilities.Where(c => c >= item.Low);
+            bagTiers = (PickHighestCollectability(options.Goal) ? stock.OrderDescending() : stock.Order())
+                .Skip(copiesUsed).Take(count).Select(c => c >= item.High ? 2 : c >= item.Mid ? 1 : 0).ToArray();
+        }
         if (titles && can.BagsOnly) count = Math.Min(count, bagTiers.Length);
         var firstRoom = Math.Max(0, options.ScripCap - held.GetValueOrDefault(first));
         var secondRoom = Math.Max(0, options.ScripCap - held.GetValueOrDefault(second));
@@ -200,7 +267,6 @@ public static class DeliveryPlanner
         int accepted = 0, firstTotal = 0, secondTotal = 0;
         for (; accepted < count; accepted++)
         {
-            // The hand-over picks the lowest qualifying copy in the bags first when working towards a title.
             var actualTier = accepted < bagTiers.Length ? bagTiers[accepted] : tier;
             var primary = Reward(pay?.First, actualTier);
             var secondary = can.EarnsSecondCurrency && second != 0 ? Reward(pay?.Second, actualTier) : 0;
@@ -209,8 +275,8 @@ public static class DeliveryPlanner
             secondTotal += secondary;
         }
         var delivery = new PlannedDelivery(week, request, accepted, tier, can.ClassJob, Reward(pay?.First, tier), first, Reward(pay?.Gil, tier))
-        { ScripsKept = Math.Min(firstTotal, firstRoom) };
-        return new Offer(delivery, Math.Min(accepted, bagTiers.Length), second, Math.Min(secondTotal, secondRoom));
+        { ScripsKept = Math.Min(firstTotal, firstRoom), SecondScripsKept = Math.Min(secondTotal, secondRoom) };
+        return new Offer(delivery, Math.Min(accepted, bagTiers.Length), firstTotal > firstRoom || secondTotal > secondRoom);
     }
 
     /// <summary>One accepted item gives the same progress at every tier for a rank or a delivery title.</summary>

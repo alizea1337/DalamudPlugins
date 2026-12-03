@@ -621,7 +621,12 @@ internal sealed unsafe class DeliveryRun : IActivity
         var (d, count) = tour[tourIndex];
         var client = d.Client;
         if (TickRankUpScene(client)) return;
-        if (goal == DeliveryGoal.Achievements && (visit is Visit.Pick or Visit.Fill) && !ReadyForTitleHandIn(d)) return;
+        if (visit is Visit.Pick or Visit.Fill)
+        {
+            var job = GameState.CurrentJob;
+            if (!d.CanHandInAs(job, PlanService.JobLevel(job))) { FailVisit("the delivering class changed.", refreshTitle: true); return; }
+            if (goal == DeliveryGoal.Achievements && !ReadyForTitleHandIn(d)) return;
+        }
         switch (visit)
         {
             case Visit.Travel:
@@ -634,10 +639,9 @@ internal sealed unsafe class DeliveryRun : IActivity
 
             case Visit.SwitchJob:
             {
-                // Deliver as a crafter or gatherer at the client's level: the class that made the item, if need be.
+                // The class used in the plan determines whether this hand-in also pays orange scrips.
                 var job = GameState.CurrentJob;
-                if ((goal != DeliveryGoal.Achievements || job == d.ClassJob) &&
-                    (ClassJobs.IsCrafter(job) || ClassJobs.IsGatherer(job)) && PlanService.JobLevel(job) >= client.LevelUnlock)
+                if (d.CanHandInAs(job, PlanService.JobLevel(job)))
                 {
                     visit = Visit.Talk;
                     return;
@@ -723,7 +727,7 @@ internal sealed unsafe class DeliveryRun : IActivity
                     return;
                 }
                 if (DeliveryWindow.RequestOpen && !DeliveryWindow.Fill(d.Request.Item.ItemId, d.Request.Item.Low,
-                        goal is DeliveryGoal.Scrips or DeliveryGoal.Gil, out var noneFits) && noneFits)
+                        DeliveryPlanner.PickHighestCollectability(goal), out var noneFits) && noneFits)
                 {
                     FailVisit($"no {Catalog!.ItemName(d.Request.Item.ItemId)} with collectability {d.Request.Item.Low} or more in the bags.");
                     return;
@@ -750,8 +754,6 @@ internal sealed unsafe class DeliveryRun : IActivity
             FailVisit("the game hasn't confirmed this character's delivery data.", refreshTitle: true);
             return false;
         }
-        if (GameState.CurrentJob != delivery.ClassJob) { FailVisit("the delivering class changed.", refreshTitle: true); return false; }
-
         var lifetime = module.Titles.CountBeforeHandIn(client);
         if (lifetime == null && module.Titles.Reading)
         {
@@ -870,8 +872,6 @@ internal sealed unsafe class DeliveryRun : IActivity
 
     private static string SkipperText() => Scene.CutsceneSkipperHooked?.ToString() ?? "unknown";
 
-    private static readonly Lazy<IReadOnlyList<Core.Logic.Text.QuestionShape>> LossQuestion = new(() => Questions.Addon(Deliver.ScripCapQuestionRow));
-
     /// <summary>After the hand-over: the scrip-cap question, a rank-up (cutscene, rewards), the client's thanks; done once the game counts it.</summary>
     private void TickAfter(PlannedDelivery d, int count)
     {
@@ -881,8 +881,8 @@ internal sealed unsafe class DeliveryRun : IActivity
         if (Interact.Ready("SelectYesno") != null)
         {
             var allowLoss = DeliveryPlanner.AllowsScripLoss(goal, rankBefore, Settings.HandInLosingScrips, Settings.DeliverAnywayWhileRanking);
-            // The game uses this warning for other items too. Only the exact scrip list may be accepted.
-            var questions = allowLoss ? Deliver.ScripCapQuestions(d.Kind, handInRewards) : LossQuestion.Value;
+            // The game also uses this warning for other items. Only answer for this request's exact scrips.
+            var questions = Deliver.ScripCapQuestions(d.Kind, handInRewards);
             switch (Questions.Answer(questions, yes: allowLoss))
             {
                 case QuestionAnswer.None: return;

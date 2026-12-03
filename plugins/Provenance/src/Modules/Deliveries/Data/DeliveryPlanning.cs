@@ -155,8 +155,12 @@ internal sealed class DeliveryPlanning
     /// <summary>Whether a request can be made and delivered, by which class, and the best tier reached reliably.</summary>
     private DeliveryAbility Judge(GameCatalog catalog, ClientWeek week, DeliveryRequest request, DeliveryGoal goal)
     {
-        if (goal != DeliveryGoal.Achievements) return Make(catalog, week, request, goal);
         var item = request.Item;
+        if (goal != DeliveryGoal.Achievements)
+        {
+            var made = Make(catalog, week, request, goal);
+            return made.Possible ? made with { BagCollectabilities = GameState.Collectables(item.ItemId) } : made;
+        }
         var stock = GameState.Collectables(item.ItemId).Where(value => value >= item.Low).ToArray();
         var handIn = stock.Length == 0 ? 0u : HandInJob(item.Kind, week.Client.LevelUnlock);
         var needed = Math.Min(week.LeftThisWeek, week.Client.TitleGoal!.Required - week.TitleDeliveries!.Value);

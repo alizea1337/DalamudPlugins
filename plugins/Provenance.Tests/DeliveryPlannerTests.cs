@@ -346,4 +346,82 @@ public class DeliveryPlannerTests
         var reward = Pay(150, 1000) with { SecondCurrency = 6, MinLevelForSecondReward = minimum };
         Assert.Equal(expected, reward.PaysSecondCurrency(level, levelCap));
     }
+
+    [Theory]
+    [InlineData(DeliveryGoal.RankUp, 70, 0)]
+    [InlineData(DeliveryGoal.Scrips, 50, 1)]
+    [InlineData(DeliveryGoal.Gil, 50, 1)]
+    public void TheCapUsesTheCollectabilityOfTheCopyAlreadyInTheBags(DeliveryGoal goal, int stock, int count)
+    {
+        var reward = Pay(150, 1000) with { Second = [70, 80, 90] };
+        var week = Week(1, 3) with { Requests = [Req(DeliveryKind.Craft, reward)] };
+        var plan = DeliveryPlanner.Plan([week], _ => null,
+            (_, _) => Can with { EarnsSecondCurrency = true, BagCollectabilities = [stock] },
+            1, Options(goal), new Dictionary<byte, int> { [6] = 3920 });
+        Assert.Equal(count, plan.Count);
+    }
+
+    [Fact]
+    public void AtTheCapTheScripsGoalUsesPayingClientsBeforeSpendingTheRestOfTheWeek()
+    {
+        var crafting = Week(1, 5) with { Requests = [Req(DeliveryKind.Craft, Pay(300, 1000), bonus: true)] };
+        var gathering = Week(2, 5, used: 4) with { Requests = [Req(DeliveryKind.Gather, Pay(200, 1000, currency: 4))] };
+        var held = new Dictionary<byte, int> { [2] = 4000 };
+        var options = Options(DeliveryGoal.Scrips) with { HandInLosingScrips = true };
+        DeliveryPlan Plan(int left) => DeliveryPlanner.Plan([crafting, gathering], _ => null, (_, _) => Can, left, options, held);
+
+        var last = Assert.Single(Plan(1).Deliveries);
+        Assert.Equal((2u, 200), (last.Client.Id, last.ScripsKept));
+        var week = Plan(4);
+        Assert.Equal(4, week.Count);
+        Assert.Equal(400, week.Deliveries.Sum(d => d.ScripsKept));
+    }
+
+    [Fact]
+    public void AClientsOtherRequestCanPayScripsWhenTheBonusPurseIsFull()
+    {
+        var week = Week(1, 5) with { Requests = [
+            Req(DeliveryKind.Craft, Pay(300, 1000), bonus: true),
+            Req(DeliveryKind.Gather, Pay(200, 1000, currency: 4))] };
+        var plan = DeliveryPlanner.Plan([week], _ => null, (_, _) => Can, 2,
+            Options(DeliveryGoal.Scrips) with { HandInLosingScrips = true }, new Dictionary<byte, int> { [2] = 4000 });
+        var pick = Assert.Single(plan.Deliveries);
+        Assert.Equal((DeliveryKind.Gather, 400), (pick.Kind, pick.ScripsKept));
+    }
+
+    [Fact]
+    public void TheNextAllowanceUsesTheBalancesAfterEarlierHandInsIncludingOrange()
+    {
+        var craft = Pay(200, 1000) with { Second = [100, 100, 100] };
+        var gather = Pay(200, 1000, currency: 4) with { SecondCurrency = 7, Second = [70, 70, 70] };
+        var first = Week(1, 5) with { Requests = [Req(DeliveryKind.Craft, craft, bonus: true)] };
+        var second = Week(2, 5) with { Requests = [Req(DeliveryKind.Gather, gather)] };
+        var held = new Dictionary<byte, int> { [2] = 4000, [4] = 4000, [6] = 3900 };
+        var plan = DeliveryPlanner.Plan([first, second], _ => null, (_, _) => Can with { EarnsSecondCurrency = true },
+            3, Options(DeliveryGoal.Scrips) with { HandInLosingScrips = true }, held);
+        Assert.Equal(new[] { (1u, 1), (2u, 2) }, plan.Deliveries.Select(d => (d.Client.Id, d.Count)));
+        Assert.Equal(new Dictionary<byte, int> { [6] = 100, [7] = 140 }, plan.ScripsKept());
+    }
+
+    [Fact]
+    public void WhenOnePurseFillsAClientCanTakeTheOtherKindWithinTheirRemainingAllowance()
+    {
+        var client = Week(1, 5, used: 4) with { Requests = [
+            Req(DeliveryKind.Craft, Pay(300, 1000), bonus: true),
+            Req(DeliveryKind.Gather, Pay(200, 1000, currency: 4))] };
+        var plan = DeliveryPlanner.Plan([client], _ => null, (_, _) => Can, 12,
+            Options(DeliveryGoal.Scrips) with { HandInLosingScrips = true }, new Dictionary<byte, int> { [2] = 3700 });
+        Assert.Equal(new[] { (DeliveryKind.Craft, 1), (DeliveryKind.Gather, 1) }, plan.Deliveries.Select(d => (d.Kind, d.Count)));
+        Assert.Equal(new Dictionary<byte, int> { [2] = 300, [4] = 200 }, plan.ScripsKept());
+    }
+
+    [Fact]
+    public void TheVisitUsesTheJobWhoseScripRewardWasBudgeted()
+    {
+        var plan = DeliveryPlanner.Plan([Week(1, 5)], _ => null, (_, _) => Can, 1, Options(DeliveryGoal.Gil), NoScrips);
+        var handIn = Assert.Single(plan.Deliveries);
+        Assert.True(handIn.CanHandInAs(Can.ClassJob, handIn.Client.LevelUnlock));
+        Assert.False(handIn.CanHandInAs(Can.ClassJob, handIn.Client.LevelUnlock - 1));
+        Assert.False(handIn.CanHandInAs(16, 100));
+    }
 }

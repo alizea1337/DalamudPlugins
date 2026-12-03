@@ -435,7 +435,8 @@ again. This gives Provenance another chance to read that client's progress.
 The 12 deliveries a week are shared between all clients, and a delivery to a top-level client levels nobody.
 Under *Rank up* the clients below the top level get theirs first, the lowest level first, up to their next
 level; what's left goes to the top-level clients, bonus requests first. Under *Scrips* and *Gil*, bonus
-requests come first.
+requests come first. If you allow scrip loss under *Scrips*, the run favours the request paying the most
+scrips you can still keep when a purse reaches its limit.
 
 ### Why does Rank up use the lowest collectability?
 

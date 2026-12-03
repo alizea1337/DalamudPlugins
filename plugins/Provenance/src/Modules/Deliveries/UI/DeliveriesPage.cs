@@ -225,6 +225,7 @@ internal sealed class DeliveriesPage : Page
         if (Ui.Checkbox("Deliver anyway while ranking up", ref v,
                 "Allow scrips above the cap to be lost only for clients below the top level under Rank up.", enabled: !S.HandInLosingScrips))
         { S.DeliverAnywayWhileRanking = v; Config.Save(); }
+        if (S.HandInLosingScrips) Ui.Tooltip("Hand-ins at the cap are already allowed for every goal.");
         v = S.PauseForCutscenes;
         if (Ui.Checkbox("Pause for rank-up cutscenes", ref v,
                 "Off: the run skips a client's rank-up cutscene. On: the run pauses so you can watch it, and Resume carries on."))
@@ -263,9 +264,10 @@ internal sealed class DeliveriesPage : Page
             else
             {
                 var gil = plan.Deliveries.Sum(d => d.GilEach * d.Count);
-                Ui.Wrapped($"{plan.Count} of the {Deliver.Remaining} deliveries left this week, for about {gil:N0} gil and "
-                           + string.Join(" and ", plan.Deliveries.GroupBy(d => d.ScripCurrency).Select(g => $"{g.Sum(d => d.ScripsKept):N0} {ScripName(g.Key)}")) + ".",
-                    Palette.TextMuted);
+                var scrips = plan.ScripsKept();
+                var rewards = scrips.Count == 0 ? "0 scrips"
+                    : string.Join(" and ", scrips.OrderBy(p => p.Key).Select(p => $"{p.Value:N0} {ScripName(p.Key)}"));
+                Ui.Wrapped($"{plan.Count} of the {Deliver.Remaining} deliveries left this week, for about {gil:N0} gil and {rewards}.", Palette.TextMuted);
             }
             ImGui.Dummy(new Vector2(0, 2 * s));
             foreach (var d in plan.Deliveries) DrawPlanned(catalog, d);
