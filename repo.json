@@ -40,7 +40,7 @@
     "InternalName": "Provenance",
     "Punchline": "Turns a Teamcraft list into finished items: gathers, fishes, buys and crafts every material for you.",
     "Description": "Provenance takes a Teamcraft list (link, copied text or import string) or items you pick in its recipe browser, works out every material down to the crystals, then gets everything and crafts it in one run: items from your retainers, master books and folklore tomes from scrip exchanges (earning the scrips with collectables when needed), vendors, monster drops with a basic combo, its own gathering including timed nodes and collectables, its own fishing and spearfishing including mooch chains, Fisher's Intuition and fish windows, and crafting with Raphael rotations. Expeditions include Cosmic Exploration, Custom Deliveries, Grand Company, Logbook, Ocean Fishing and the Diadem. Provenance uses its own navigation by default. Open /provenance to get started.",
-    "Changelog": "**Materia rewards and allied society dailies**\n\nYou can now choose which materia Tribes takes as a quest reward. It also recognises passive enemies that count towards a daily. Two travel fixes help with the landing for *A Sappy Ending* and the trip to Bo Zu in Outer La Noscea.\n\n### Detailed changelog\n\n- **Materia rewards.** Under **Expeditions → Tribes → Options**, set **Preferred materia** to take that kind at any grade. If it is missing, Tribes uses its usual priorities. With Quickarm IV, Battledance IV and Savage Might IV on offer, **Automatic** picks Savage Might IV. Tribes selects the reward before pressing Complete.\n- **Passive quest enemies.** Tribes can now attack a passive creature that the current objective identifies, including a named sprite in the marked quest area. It leaves FATE enemies and other players’ fights alone.\n- **A Sappy Ending.** On the flight to the marked area, Provenance keeps the landing spot it chose before take-off. Passing above a lower floor could previously send the route to the wrong ledge.\n- **Kobold quest giver.** When travelling to Bo Zu on foot with flight unlocked, Provenance’s own navigation can now include mounting and flying in the route.\r\n",
+    "Changelog": "**Neutral quest enemies and garden gates**\n\n- **Allied society dailies.** Tribes can approach and land the first hit on a passive enemy required by the current defeat objective, including Wildfire Sprites in *A Shell to Scry On*. It checks the objective and who is fighting the creature before attacking. If it cannot mount for the approach, it can try on foot.\n- **Quest progress.** In *Luring Lacovie*, Tribes stops hunting Bronze Tortoises after the third kill. In translated journals it can tell which enemy is still needed when two objectives share a hunting area.\n- **Housing.** The Garden Gate and Gardener's Gate now have a walkable opening on the furnished ward map. Routes and the map overlay can connect the street to the garden when the way between the posts is clear.\r\n",
     "Tags": [
       "crafting",
       "gathering",
@@ -62,12 +62,12 @@
     "FeedbackMessage": null,
     "IsHide": false,
     "IsTestingExclusive": false,
-    "AssemblyVersion": "0.32.7.0",
-    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.32.7/latest.zip",
-    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.32.7/latest.zip",
+    "AssemblyVersion": "0.32.8.0",
+    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.32.8/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.32.8/latest.zip",
     "TestingAssemblyVersion": null,
     "TestingDalamudApiLevel": null,
     "DownloadLinkTesting": null,
-    "LastUpdate": 1796317581
+    "LastUpdate": 1796323238
   }
 ]
