@@ -349,7 +349,7 @@ public class FightRulesTests
         Assert.Equal(boss, Decide(q, At(0x30, tortoise, boss)).Enemy);
         var afterBoss = At(0x30, tortoise with { Held = true, Icon = 71224 });
         Assert.Null(Decide(q, afterBoss).Enemy);
-        Assert.Null(EnemyRules.PlannedTarget(q, afterBoss, new(), tortoise));
+        Assert.Null(EnemyRules.PlannedTarget(q, afterBoss, new(), tortoise, Thanalan));
         var attacker = tortoise with { InCombat = true, Target = EnemyTarget.You };
         Assert.Equal(attacker, Decide(q, At(0x30, attacker)).Enemy);
     }

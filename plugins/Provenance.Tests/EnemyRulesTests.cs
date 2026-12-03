@@ -325,8 +325,10 @@ public class EnemyRulesTests
         var q = new QuestScript { Enemies = [new(134, 912, 1, true, EnemyTask.DefeatForItem)] };
         var first = Mob(1, 134, 912, 20, 0, hostile: false);
         var moved = first with { Position = new(25, 0, 0) };
-        StepEnemy? Recheck(StepEnemy current) => EnemyRules.PlannedTarget(q, Snap(q, 1, Thanalan, Vector3.Zero, [current]), new(), first);
+        StepEnemy? Recheck(StepEnemy current, uint zone = Thanalan)
+            => EnemyRules.PlannedTarget(q, Snap(q, 1, zone, Vector3.Zero, [current]), new(), first, Thanalan);
         Assert.Equal(moved, Recheck(moved));
+        Assert.Null(Recheck(moved, Forelands));
         Assert.Null(Recheck(moved with { Target = EnemyTarget.OtherPlayer, InCombat = true }));
         Assert.Null(Recheck(moved with { InCombat = true }));
         Assert.Null(Recheck(moved with { Id = 2 }));
@@ -339,7 +341,7 @@ public class EnemyRulesTests
         var q = new QuestScript { Enemies = [new(134, 912, 1, true, EnemyTask.DefeatForItem)] };
         var planned = Mob(1, 134, 912, 20, 0, hostile: false);
         StepEnemy? BeforeFire(StepEnemy current)
-            => EnemyRules.PlannedTarget(q, Snap(q, 1, Thanalan, Vector3.Zero, [current]), new(), current, mountAction: true);
+            => EnemyRules.PlannedTarget(q, Snap(q, 1, Thanalan, Vector3.Zero, [current]), new(), current, Thanalan, mountAction: true);
         Assert.Equal(planned, BeforeFire(planned));
         Assert.Null(BeforeFire(planned with { InCombat = true, Target = EnemyTarget.OtherPlayer }));
         Assert.Null(BeforeFire(planned with { BaseId = 9999, InCombat = true, Target = EnemyTarget.You }));
@@ -392,8 +394,8 @@ public class EnemyRulesTests
         var stillMarked = sprite with { Icon = 71224, Held = true };
         var beforeStrike = AtCores(false, false, stillMarked);
         var afterCores = AtCores(false, true, stillMarked);
-        Assert.Equal(stillMarked, EnemyRules.PlannedTarget(q, beforeStrike, new(), sprite));
-        Assert.Null(EnemyRules.PlannedTarget(q, afterCores, new(), sprite));
+        Assert.Equal(stillMarked, EnemyRules.PlannedTarget(q, beforeStrike, new(), sprite, Thanalan));
+        Assert.Null(EnemyRules.PlannedTarget(q, afterCores, new(), sprite, Thanalan));
         Assert.Null(EnemyRules.Next(q, afterCores, new()));
         Assert.Equal(tortoise, EnemyRules.Next(q, Snap(q, 1, Thanalan, shell.Position, [tortoise], todos: afterCores.Todos.ToArray()), new()));
         // A localised name may be declined differently in the objective; the locations still distinguish them.
@@ -417,7 +419,7 @@ public class EnemyRulesTests
         var lancer = Mob(1, 739, 1837, 135, 0, hostile: false, icon: 71224);
         var archer = Mob(2, 741, 1838, 136, 0, hostile: false) with { Name = "Zahar'ak archer" };
         var s = Snap(q, 1, Thanalan, InZaharak, [lancer, archer], todos: [new(0, true, 1, 1, 0), new(1, false, 0, 1, 0)]);
-        Assert.Null(EnemyRules.PlannedTarget(q, s, new(), lancer));
+        Assert.Null(EnemyRules.PlannedTarget(q, s, new(), lancer, Thanalan));
         Assert.Equal(archer, EnemyRules.Next(q, s, new()));
     }
 
@@ -437,7 +439,7 @@ public class EnemyRulesTests
         var s = Snap(q, 1, Shroud, Vector3.Zero, [snarl, condor], todos: [new(0, false, 1, 2, 0), new(1, true, 2, 2, 0)]);
 
         Assert.Equal(condor, EnemyRules.Next(q, s, new()));
-        Assert.Null(EnemyRules.PlannedTarget(q, s, new(), snarl));
+        Assert.Null(EnemyRules.PlannedTarget(q, s, new(), snarl, Shroud));
     }
 
     [Fact]
@@ -783,6 +785,8 @@ public class EnemyRulesTests
         var fighting = Mob(1, 79, 2000, -77, -105, target: EnemyTarget.You);
         var s = Snap(q, 1, Thanalan, AtGround, new[] { fighting }, items: Ash);
         Assert.NotNull(EnemyRules.ItemNow(q, s, fighting, new StepMemory(), stalled: true));
+        var fateEnemy = fighting with { Fate = 7 };
+        Assert.Null(EnemyRules.ItemNow(q, Snap(q, 1, Thanalan, AtGround, [fateEnemy], items: Ash), fateEnemy, new(), stalled: true));
         // Never on a kind the quest names no item for.
         var stranger = Mob(2, 9999, 1, -77, -105, target: EnemyTarget.You);
         Assert.Null(EnemyRules.ItemNow(q, s, stranger, new StepMemory(), stalled: true));

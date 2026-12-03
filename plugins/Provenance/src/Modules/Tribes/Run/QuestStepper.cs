@@ -756,7 +756,7 @@ internal sealed unsafe class QuestStepper
         }
         if (p.Kind is (StepKind.Fight or StepKind.MountAction) && p.Enemy is { } planned && !snap.Busy && !travel.AtPortal && !travel.VisitingGiver)
         {
-            var target = EnemyRules.PlannedTarget(script!, snap, memory, planned, mountAction: p.Kind == StepKind.MountAction);
+            var target = EnemyRules.PlannedTarget(script!, snap, memory, planned, p.Territory, mountAction: p.Kind == StepKind.MountAction);
             if (target == null)
             {
                 Note($"on the way, {planned.Name} was no longer ours to fight");
@@ -998,7 +998,7 @@ internal sealed unsafe class QuestStepper
     private void Fire(StepPlan p, IGameObject? target, StepSnapshot snap, DateTime now)
     {
         pendingFire = false;
-        if (p.Enemy is { } enemy && (target == null || EnemyRules.PlannedTarget(script!, snap, memory, enemy, mountAction: true) == null))
+        if (p.Enemy is { } enemy && (target == null || EnemyRules.PlannedTarget(script!, snap, memory, enemy, p.Territory, mountAction: true) == null))
         {
             Note($"{enemy.Name} is no longer a target for the quest mount");
             phase = Phase.Decide;
@@ -1223,7 +1223,7 @@ internal sealed unsafe class QuestStepper
     {
         // A trip can outlast the objective or another player can engage the mob on the way.
         var target = p.Enemy!;
-        var enemy = EnemyRules.PlannedTarget(script!, snap, memory, target);
+        var enemy = EnemyRules.PlannedTarget(script!, snap, memory, target, p.Territory);
         if (enemy == null)
         {
             Note($"{target.Name} is no longer a target for this fight");
@@ -1244,7 +1244,8 @@ internal sealed unsafe class QuestStepper
     private void Engage(StepEnemy enemy, StepSnapshot snap)
     {
         var onlyItem = EnemyRules.ItemOnly(script!, snap, enemy);
-        fighter.Engage(enemy, onlyItem, memory.Fought.Contains(enemy.Id), () => CanStrike(enemy));
+        var territory = snap.Territory;
+        fighter.Engage(enemy, onlyItem, memory.Fought.Contains(enemy.Id), () => CanStrike(enemy, territory));
         memory.Striking = 0;
         memory.RestSince = default;
         overtimeTold = false;
@@ -1256,10 +1257,10 @@ internal sealed unsafe class QuestStepper
     }
 
     // The party can finish this objective while the fighter closes the last few yalms between quest updates.
-    private bool CanStrike(StepEnemy planned)
+    private bool CanStrike(StepEnemy planned, uint territory)
     {
         if (script == null || QuestSteps.Snapshot(script) is not { } snap) return false;
-        var enemy = EnemyRules.PlannedTarget(script, snap, memory, planned);
+        var enemy = EnemyRules.PlannedTarget(script, snap, memory, planned, territory);
         return enemy is { Weakened: false } && (enemy.Attacking || !EnemyRules.ItemOnly(script, snap, enemy));
     }
 

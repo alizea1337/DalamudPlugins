@@ -192,10 +192,11 @@ public static class EnemyRules
         => !inCombat || target is EnemyTarget.You or EnemyTarget.YourChocobo || target == EnemyTarget.None && began;
 
     /// <summary>Recheck a planned enemy after moving or aiming. A quest mount only uses its action on the quest's own enemies.</summary>
-    public static StepEnemy? PlannedTarget(QuestScript q, StepSnapshot s, StepMemory m, StepEnemy planned, bool mountAction = false)
+    public static StepEnemy? PlannedTarget(QuestScript q, StepSnapshot s, StepMemory m, StepEnemy planned, uint plannedTerritory, bool mountAction = false)
     {
+        if (s.Territory != plannedTerritory || !s.Accepted || s.Busy) return null;
         var enemy = s.Hostiles.FirstOrDefault(e => e.Id == planned.Id && e.BaseId == planned.BaseId);
-        if (enemy == null || !s.Accepted || s.Busy) return null;
+        if (enemy == null) return null;
         var why = mountAction ? Own(q, s, enemy, m) : Judge(q, s, enemy, m);
         return why.Allowed ? enemy : null;
     }
@@ -432,6 +433,7 @@ public static class EnemyRules
     /// </summary>
     public static KeyItemFact? ItemNow(QuestScript q, StepSnapshot s, StepEnemy e, StepMemory m, bool stalled = false)
     {
+        if (e.Fate != 0) return null;
         var lines = q.Enemies.Where(x => x.Base == e.BaseId && ActiveIn(x, s.Sequence)).ToList();
         if (!lines.Any(l => l.Task == EnemyTask.UseItem)) return null;
         if (EnemyItem(q, s) is not { } item) return null;
