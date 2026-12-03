@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.32.8
+
+**Neutral quest enemies and garden gates**
+
+- **Allied society dailies.** Tribes can approach and land the first hit on a passive enemy required by the current defeat objective, including Wildfire Sprites in *A Shell to Scry On*. It checks the objective and who is fighting the creature before attacking. If it cannot mount for the approach, it can try on foot.
+- **Housing.** The Garden Gate and Gardener's Gate now have a walkable opening on the furnished ward map. Routes and the map overlay can connect the street to the garden when the way between the posts is clear.
+
 ## 0.32.7
 
 **Materia rewards and allied society dailies**
