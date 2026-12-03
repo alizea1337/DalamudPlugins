@@ -377,19 +377,22 @@ public class DeliveryPlannerTests
         Assert.Equal(400, week.Deliveries.Sum(d => d.ScripsKept));
     }
 
-    [Fact]
-    public void WhenTwoClientsCanFillTheSamePurseKeepTheOtherPayingRequestAvailable()
+    [Theory]
+    [InlineData(3850, 100, 150)]
+    [InlineData(3760, 100, 200)]
+    [InlineData(3680, 200, 200)]
+    public void WhenTwoClientsShareAPurseKeepTheOtherPayingRequestAvailable(int held, int gatheringReward, int craftingKept)
     {
         var flex = Week(1, 5, used: 5) with { Requests = [
             Req(DeliveryKind.Craft, Pay(300, 1000), bonus: true),
-            Req(DeliveryKind.Gather, Pay(100, 1000, currency: 4))] };
+            Req(DeliveryKind.Gather, Pay(gatheringReward, 1000, currency: 4))] };
         var craft = Week(2, 5, used: 5) with { Requests = [Req(DeliveryKind.Craft, Pay(200, 1000))] };
         DeliveryPlan Plan(int left) => DeliveryPlanner.Plan([flex, craft], _ => null, (_, _) => Can, left,
-            Options(DeliveryGoal.Scrips) with { HandInLosingScrips = true }, new Dictionary<byte, int> { [2] = 3850 });
+            Options(DeliveryGoal.Scrips) with { HandInLosingScrips = true }, new Dictionary<byte, int> { [2] = held });
         Assert.Equal(flex.Client.Id, Assert.Single(Plan(1).Deliveries).Client.Id);
         var plan = Plan(2);
         Assert.Equal(2, plan.Count);
-        Assert.Equal(new Dictionary<byte, int> { [2] = 150, [4] = 100 }, plan.ScripsKept());
+        Assert.Equal(new Dictionary<byte, int> { [2] = craftingKept, [4] = gatheringReward }, plan.ScripsKept());
     }
 
     [Fact]

@@ -89,15 +89,14 @@ public static class DeliveryPlanner
     {
         public int Kept => Delivery.ScripsKept + Delivery.SecondScripsKept;
 
-        public int BestOtherPurse(List<Offer> offers)
+        public int KeptAt(IReadOnlyDictionary<byte, int> balances, int cap)
         {
-            var best = 0;
-            foreach (var other in offers)
-                if (other.Delivery.Client.Id == Delivery.Client.Id && other.Delivery.ScripCurrency != Delivery.ScripCurrency)
-                    best = Math.Max(best, other.Kept);
-            return best;
+            int Fits(byte currency, int amount) => Math.Min(amount, Math.Max(0, cap - balances.GetValueOrDefault(currency)));
+            return Fits(Delivery.ScripCurrency, Delivery.ScripsKept)
+                + Fits(Delivery.Request.Reward?.SecondCurrency ?? 0, Delivery.SecondScripsKept);
         }
     }
+    private sealed record ScripChoice(Offer Single, Offer? TwoCopies);
 
     /// <param name="weeks">Every client this week (requests worked out).</param>
     /// <param name="deliverable">Null when the client takes deliveries now; otherwise why not (locked, a story quest first, ...).</param>
@@ -221,26 +220,24 @@ public static class DeliveryPlanner
         var batches = new Dictionary<(uint Client, DeliveryKind Kind), PlannedDelivery>();
         for (var allowance = 0; allowance < remaining; allowance++)
         {
-            var offers = new List<Offer>();
+            var anotherAllowance = allowance + 1 < remaining;
+            var offers = new List<ScripChoice>();
             foreach (var pick in picks)
             {
                 var id = pick.Week.Client.Id;
-                if (perClient.GetValueOrDefault(id) >= pick.Count) continue;
+                var clientLeft = pick.Count - perClient.GetValueOrDefault(id);
+                if (clientLeft <= 0) continue;
                 foreach (var (request, ability) in pick.Choices)
                 {
                     var used = batches.GetValueOrDefault((id, request.Item.Kind))?.Count ?? 0;
-                    offers.Add(WithinBudget(pick.Week, request, ability, 1, options, held, used));
+                    var single = WithinBudget(pick.Week, request, ability, 1, options, held, used);
+                    var two = anotherAllowance && clientLeft >= 2
+                        ? WithinBudget(pick.Week, request, ability, 2, options, held, used) : null;
+                    offers.Add(new ScripChoice(single, two));
                 }
             }
             if (offers.Count == 0) break;
-            var capped = offers.Any(o => o.LosesScrips);
-            // If two hand-ins keep the same amount, save the client who can still pay from another purse.
-            var anotherAllowance = allowance + 1 < remaining;
-            var best = offers.OrderByDescending(o => capped ? o.Kept : 0)
-                .ThenBy(o => capped && anotherAllowance ? o.BestOtherPurse(offers) : 0)
-                .ThenByDescending(o => o.Delivery.Request.Bonus).ThenByDescending(o => o.Delivery.ScripsEach)
-                .ThenBy(o => o.Delivery.Client.Id).ThenBy(o => o.Delivery.Kind).First();
-            var d = best.Delivery;
+            var d = PickScripHandIn(offers, held, options.ScripCap, anotherAllowance);
             d.CreditScrips(held);
             var key = (d.Client.Id, d.Kind);
             var previous = batches.GetValueOrDefault(key);
@@ -255,6 +252,43 @@ public static class DeliveryPlanner
         foreach (var pick in picks.Where(p => !perClient.ContainsKey(p.Week.Client.Id)))
             skipped.Add((pick.Week.Client, "no deliveries left this week"));
         return new DeliveryPlan(batches.Values.ToList(), skipped);
+    }
+
+    private static PlannedDelivery PickScripHandIn(List<ScripChoice> choices, Dictionary<byte, int> held, int cap, bool anotherAllowance)
+    {
+        var capped = choices.Any(c => c.Single.LosesScrips || c.TwoCopies?.LosesScrips == true);
+        var scores = new List<(Offer Offer, int PairKept, int OtherPurse)>(choices.Count);
+        foreach (var choice in choices)
+        {
+            var first = choice.Single;
+            var pairKept = choice.TwoCopies?.Kept ?? first.Kept;
+            var otherPurse = 0;
+            if (anotherAllowance)
+            {
+                var after = new Dictionary<byte, int>(held);
+                first.Delivery.CreditScrips(after);
+                foreach (var other in choices)
+                {
+                    if (ReferenceEquals(choice, other)) continue;
+                    var next = other.Single;
+                    if (next.Delivery.Client.Id == first.Delivery.Client.Id)
+                    {
+                        if (next.Delivery.ScripCurrency != first.Delivery.ScripCurrency)
+                            otherPurse = Math.Max(otherPurse, next.Kept);
+                        if (choice.TwoCopies == null) continue; // This is the client's last allowance.
+                    }
+                    var nextKept = next.KeptAt(after, cap);
+                    capped |= nextKept < next.Kept;
+                    pairKept = Math.Max(pairKept, first.Kept + nextKept);
+                }
+            }
+            scores.Add((first, pairKept, otherPurse));
+        }
+        // A flexible client's last allowance can earn more in the other purse when another client fills this one.
+        return scores.OrderByDescending(s => capped ? s.PairKept : 0).ThenByDescending(s => capped ? s.Offer.Kept : 0)
+            .ThenBy(s => capped ? s.OtherPurse : 0).ThenByDescending(s => s.Offer.Delivery.Request.Bonus)
+            .ThenByDescending(s => s.Offer.Delivery.ScripsEach).ThenBy(s => s.Offer.Delivery.Client.Id)
+            .ThenBy(s => s.Offer.Delivery.Kind).First().Offer.Delivery;
     }
 
     private static Offer WithinBudget(ClientWeek week, DeliveryRequest request,
