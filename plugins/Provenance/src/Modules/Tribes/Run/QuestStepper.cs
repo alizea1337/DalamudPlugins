@@ -732,7 +732,8 @@ internal sealed unsafe class QuestStepper
         else if (snap.InCombat && snap.Fighter && !snap.Flying && !travel.AtPortal)
         {
             var back = StepRules.Decide(script!, snap, memory, now, options.LeaveOutSay, options.CombatJob);
-            if (back.Enemy != null && back.Enemy.Id != p.Enemy?.Id && back.Kind is StepKind.Fight or StepKind.MountAction)
+            if (back.Enemy != null && back.Kind is (StepKind.Fight or StepKind.MountAction)
+                && (back.Enemy.Id != p.Enemy?.Id || back.OnFoot && !p.OnFoot))
             {
                 Note($"attacked on the way{(rodeOnSince != default ? $" for over {StepRules.RideOnFor.TotalSeconds:0} seconds" : "")}: {back}");
                 NoteEnemies(snap);
@@ -750,6 +751,25 @@ internal sealed unsafe class QuestStepper
                 travel.Cancel();
                 phase = Phase.Decide;
                 lastPlan = "";
+                return;
+            }
+        }
+        if (p.Kind is (StepKind.Fight or StepKind.MountAction) && p.Enemy is { } planned && !snap.Busy && !travel.AtPortal && !travel.VisitingGiver)
+        {
+            var target = EnemyRules.PlannedTarget(script!, snap, memory, planned, mountAction: p.Kind == StepKind.MountAction);
+            if (target == null)
+            {
+                Note($"on the way, {planned.Name} was no longer ours to fight");
+                travel.Cancel();
+                phase = Phase.Decide;
+                lastPlan = "";
+                return;
+            }
+            if (travel.Current == QuestTravel.State.Failed && Vnav.Failure?.ByPlayer != true && StepRules.RetryFightOnFoot(p, snap))
+            {
+                Note($"couldn't ride to {target.Name}; trying the approach on foot");
+                travel.Cancel();
+                Approach(p with { Enemy = target, Spot = target.Position, OnFoot = true }, snap);
                 return;
             }
         }
@@ -790,7 +810,7 @@ internal sealed unsafe class QuestStepper
             return;
         }
         // Going for an enemy that is no more (someone else got to it first): decide again.
-        if (p.Enemy != null && now >= nextLook)
+        if (p.Kind != StepKind.Fight && p.Enemy != null && now >= nextLook)
         {
             nextLook = now.AddSeconds(1);
             if (QuestSteps.FindEnemy(p.Enemy.Id) is not { IsDead: false })
@@ -966,7 +986,7 @@ internal sealed unsafe class QuestStepper
                     Wait(0.4);
                     return;
                 }
-                Fire(p, target, now);
+                Fire(p, target, snap, now);
                 return;
             }
         }
@@ -975,9 +995,17 @@ internal sealed unsafe class QuestStepper
     /// <summary>The quest mount's action, after turning when it needed that.</summary>
     private bool pendingFire;
 
-    private void Fire(StepPlan p, IGameObject? target, DateTime now)
+    private void Fire(StepPlan p, IGameObject? target, StepSnapshot snap, DateTime now)
     {
         pendingFire = false;
+        if (p.Enemy is { } enemy && (target == null || EnemyRules.PlannedTarget(script!, snap, memory, enemy, mountAction: true) == null))
+        {
+            Note($"{enemy.Name} is no longer a target for the quest mount");
+            phase = Phase.Decide;
+            lastPlan = "";
+            faced = false;
+            return;
+        }
         var self = script!.Mount is { } m && m.Range <= 0;
         if (p.Face && target != null && !QuestSteps.Facing(target.Position)) QuestSteps.Face(target.Position);
         // Thrown at the target's place on the ground (the hippo cart's gulal), around the rider, or on the target.
@@ -1003,7 +1031,7 @@ internal sealed unsafe class QuestStepper
         var p = plan!;
         if (pendingFire)
         {
-            Fire(p, LiveTarget(p), now);
+            Fire(p, LiveTarget(p), snap, now);
             return;
         }
         // One of the quest's enemies turned up, or something attacks: the fight comes first (unless the step itself is
@@ -1193,10 +1221,12 @@ internal sealed unsafe class QuestStepper
     /// <summary>Starts on the plan's enemy (on foot, close enough for the fight to close the rest).</summary>
     private void StartFight(StepPlan p, StepSnapshot snap)
     {
-        var enemy = p.Enemy!;
-        if (QuestSteps.FindEnemy(enemy.Id) is not { IsDead: false })
+        // A trip can outlast the objective or another player can engage the mob on the way.
+        var target = p.Enemy!;
+        var enemy = EnemyRules.PlannedTarget(script!, snap, memory, target);
+        if (enemy == null)
         {
-            Note($"{enemy.Name} ({enemy.BaseId}) isn't there any more");
+            Note($"{target.Name} is no longer a target for this fight");
             phase = Phase.Decide;
             Wait(0.3);
             return;
@@ -1214,7 +1244,7 @@ internal sealed unsafe class QuestStepper
     private void Engage(StepEnemy enemy, StepSnapshot snap)
     {
         var onlyItem = EnemyRules.ItemOnly(script!, snap, enemy);
-        fighter.Engage(enemy, onlyItem);
+        fighter.Engage(enemy, onlyItem, memory.Fought.Contains(enemy.Id), () => CanStrike(enemy));
         memory.Striking = 0;
         memory.RestSince = default;
         overtimeTold = false;
@@ -1223,6 +1253,14 @@ internal sealed unsafe class QuestStepper
         Status = $"Fighting {enemy.Name}";
         Note($"fight {QuestSteps.EnemyLine(script!, snap, enemy, memory)}{(onlyItem ? "; the quest wants only its item used on this kind: no attack unless it attacks" : "")}");
         Log(onlyItem ? $"Going for {enemy.Name} with the quest's item." : $"Fighting {enemy.Name}.", false);
+    }
+
+    // The party can finish this objective while the fighter closes the last few yalms between quest updates.
+    private bool CanStrike(StepEnemy planned)
+    {
+        if (script == null || QuestSteps.Snapshot(script) is not { } snap) return false;
+        var enemy = EnemyRules.PlannedTarget(script, snap, memory, planned);
+        return enemy is { Weakened: false } && (enemy.Attacking || !EnemyRules.ItemOnly(script, snap, enemy));
     }
 
     /// <summary>

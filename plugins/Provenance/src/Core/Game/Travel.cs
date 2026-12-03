@@ -1095,12 +1095,15 @@ internal sealed unsafe partial class Travel
     /// </summary>
     public static Vector3 FloorNear(Vector3 guess) => Vnav.NearestPoint(guess, 5, 200) ?? Vnav.NearestPoint(guess, 40, 300) ?? guess;
 
+    internal static bool CanMountNow => MountReady(ActionManager.Instance());
+
+    private static bool MountReady(ActionManager* am) => am != null && am->GetActionStatus(ActionType.GeneralAction, MountRoulette) == 0;
+
     /// <summary>Mount roulette, when the game allows it here. True when the cast started.</summary>
     private static bool TryMount()
     {
         var am = ActionManager.Instance();
-        if (am == null || am->GetActionStatus(ActionType.GeneralAction, MountRoulette) != 0) return false;
-        return am->UseAction(ActionType.GeneralAction, MountRoulette);
+        return MountReady(am) && am->UseAction(ActionType.GeneralAction, MountRoulette);
     }
 
     /// <summary>

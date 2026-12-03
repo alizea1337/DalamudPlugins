@@ -564,10 +564,10 @@ under Settings, Monster drops", a level ("PLD is below level 60") or a gearset (
 
 ### What does the run attack?
 
-On a combat job, the run fights the quest's enemies and defends you and your chocobo. It can start a fight
-with a passive creature, such as a wildfire sprite, when the current step asks you to defeat it and the
-quest identifies it or names it in the marked area. It leaves other players' fights and unrelated creatures
-alone. On a crafting or gathering job it carries on with the quest step.
+On a combat job, the run approaches and attacks passive creatures that the current quest asks you to defeat.
+For example, it can make the first attack on an idle Wildfire Sprite. It follows the quest's mark or matches
+the creature to the defeat objective, using the hunting area when the quest gives one. It also defends you and
+your chocobo, and leaves other players' fights alone. On a crafting or gathering job it carries on with the quest step.
 
 Riding its own mount on the way, the run rides on past things that attack unless they're the quest's, and
 fights when it's still attacked on arrival. It gets off its own mount for a fight. On a quest mount with an

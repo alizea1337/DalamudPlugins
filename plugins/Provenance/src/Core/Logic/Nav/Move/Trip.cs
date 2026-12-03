@@ -444,20 +444,22 @@ public sealed partial class Trip
             StartLeg(s.Time);
             return TripOrder.Still();
         }
+        if (s.InCombat && StartOnFoot(s.Time)) return TripOrder.Still();
         var press = Try(s, MountTry, TripPress.Mount);
         if (press == null)
         {
-            // Riding was only for speed on the ground: on foot it goes on. A flight can't.
-            if (legs[leg].Kind is LegKind.Walk or LegKind.Crossing)
-            {
-                Note = "The mount didn't come; going on foot.";
-                StartLeg(s.Time);
-                return TripOrder.Still();
-            }
-            Fail("Couldn't mount up to fly there.");
+            if (!StartOnFoot(s.Time)) Fail("Couldn't mount up to fly there.");
             return TripOrder.Still();
         }
         return TripOrder.Still(press.Value);
+    }
+
+    private bool StartOnFoot(double now)
+    {
+        if (legs[leg].Kind is not (LegKind.Walk or LegKind.Crossing)) return false;
+        Note = "Continuing on foot.";
+        StartLeg(now);
+        return true;
     }
 
     private TripOrder TakingOff(TripSense s)
