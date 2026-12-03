@@ -1,4 +1,6 @@
+using System;
 using Provenance.Core.Logic.Run;
+using Provenance.Modules.Tribes.Logic;
 using Xunit;
 
 namespace Provenance.Tests;
@@ -36,5 +38,40 @@ public class AreaLoadTests
         loads.Observe(false);
         Assert.True(loads.FinishedSince(door));
         Assert.False(loads.FinishedSince(firstLoadingFrame));
+    }
+
+    [Fact]
+    public void TheQuestScriptSettlesAgainWhenGaZiWarpsWithinTheSameTerritory()
+    {
+        var area = new QuestAreaSettle();
+        var loads = new AreaLoads();
+        var now = DateTime.UtcNow;
+        bool Ready(double seconds) => area.Ready((180, loads.Sequence), loads.Loading, now.AddSeconds(seconds));
+        Assert.False(Ready(0));
+        Assert.True(Ready(2));
+        // The quest readers skip the screen, but the framework observes both edges.
+        loads.Observe(true);
+        loads.Observe(false);
+        Assert.False(Ready(12));
+        Assert.False(Ready(13.9));
+        Assert.True(Ready(14));
+    }
+
+    [Fact]
+    public void ALongLoadingScreenOrANewTerritoryStartsAFreshQuestScriptWait()
+    {
+        var area = new QuestAreaSettle();
+        var now = DateTime.UtcNow;
+        Assert.False(area.Ready((180, 0), false, now));
+        Assert.True(area.Ready((180, 0), false, now.AddSeconds(3)));
+        Assert.False(area.Ready((180, 1), true, now.AddSeconds(5)));
+        Assert.False(area.Ready((180, 1), true, now.AddSeconds(10)));
+        Assert.False(area.Ready((180, 1), false, now.AddSeconds(20)));
+        Assert.True(area.Ready((180, 1), false, now.AddSeconds(22)));
+        Assert.False(area.Ready((129, 1), false, now.AddSeconds(23)));
+        Assert.True(area.Ready((129, 1), false, now.AddSeconds(25)));
+        Assert.False(area.Ready((0, 1), false, now.AddSeconds(26)));
+        Assert.False(area.Ready((0, 1), false, now.AddSeconds(30)));
+        Assert.False(area.Ready((129, 1), false, now.AddSeconds(31)));
     }
 }
