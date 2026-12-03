@@ -271,6 +271,38 @@ public class NavMoveTripTests
     private static TripPlan Flight(bool mountFirst = true)
         => new(new[] { new TripLeg(LegKind.Fly, new[] { Vector3.Zero, new Vector3(0, 30, 100), new Vector3(0, 1, 200) }, AirMode.Fly, Land: true) }, mountFirst, "", null);
 
+    [Fact]
+    public void ARefusedOptionalMountStartsWalkingOnTheNextFrame()
+    {
+        var goal = new Vector3(0, 0, 44);
+        var sim = new Sim { MountWorks = false };
+        var trip = Started(sim, Request(goal), Walk(Vector3.Zero, goal) with { MountFirst = true });
+        Assert.Equal(TripPress.Mount, sim.Step(trip).Press);
+
+        trip.MountRefused(sim.T);
+
+        Assert.True(sim.Step(trip).Move);
+        sim.Run(trip, 12);
+        Assert.Equal(TripPhase.Done, trip.Phase);
+        Assert.Single(sim.Presses);
+    }
+
+    [Fact]
+    public void ARefusedMountForFlightStillWaitsForItsBoundedRetry()
+    {
+        var sim = new Sim { MountWorks = false };
+        var trip = Started(sim, Request(new Vector3(0, 1, 200), mayFly: true), Flight());
+        Assert.Equal(TripPress.Mount, sim.Step(trip).Press);
+
+        trip.MountRefused(sim.T);
+
+        Assert.Equal(TripPhase.Mount, trip.Phase);
+        sim.Run(trip, 20);
+        Assert.Equal(TripPhase.Failed, trip.Phase);
+        Assert.Equal(2, sim.Presses.Count(p => p == TripPress.Mount));
+        Assert.DoesNotContain(sim.Orders, o => o.Move);
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(90)]

@@ -197,8 +197,8 @@ public sealed record StepMarker(uint Territory, Vector3 Position, float Radius, 
 public enum EnemyTarget { None, You, YourChocobo, OtherPlayer, Other }
 
 /// <summary>
-/// A mob around the character, from the game's object table: every hostile one in view, and the quest's own kinds
-/// even when they've stopped being hostile (subdued, waiting for the quest's item). Its own fields are read whatever
+/// A mob from the game's object table: nearby hostile or fighting mobs, and the quest's own kinds even when idle or
+/// subdued. A loaded enemy with the quest handler's mark is also read farther away. Its own fields are read whatever
 /// the game is doing; what the quest's handler says of it (<see cref="Icon"/>, <see cref="Held"/>) comes from the
 /// last calm look, since the handler is asked nothing in combat.
 /// </summary>
@@ -231,8 +231,8 @@ public sealed record StepEnemy(ulong Id, uint BaseId, uint NameId, string Name, 
 
     /// <summary>It fights the character or the character's chocobo.</summary>
     public bool AttacksMe => InCombat && Target is EnemyTarget.You or EnemyTarget.YourChocobo;
-    /// <summary>A hostile mob that can be targeted and fights the character or the chocobo: what the run fights back against.</summary>
-    public bool Attacking => Hostile && Targetable && AttacksMe;
+    /// <summary>A mob the run can fight back against. A passive mob can already be attacking with its hostile flag clear.</summary>
+    public bool Attacking => Targetable && !Weakened && AttacksMe;
     /// <summary>
     /// It fights someone else (its target says so): theirs, not the run's. One in combat without a target is judged by
     /// whether the run began that fight (<see cref="EnemyRules.Own"/>).
@@ -296,7 +296,7 @@ public sealed class StepSnapshot
     public IReadOnlyList<TodoProgress> Todos { get; init; } = Array.Empty<TodoProgress>();
     public IReadOnlyList<StepObject> Objects { get; init; } = Array.Empty<StepObject>();
     public IReadOnlyList<StepMarker> Markers { get; init; } = Array.Empty<StepMarker>();
-    /// <summary>The mobs around (hostile ones, and the quest's own kinds), read whatever the game is doing.</summary>
+    /// <summary>The visible mobs for combat decisions, including passive quest targets.</summary>
     public IReadOnlyList<StepEnemy> Hostiles { get; init; } = Array.Empty<StepEnemy>();
     /// <summary>Counts of the quest's items in the bags (normal and high quality together; key items too).</summary>
     public IReadOnlyDictionary<uint, int> Items { get; init; } = new Dictionary<uint, int>();

@@ -293,10 +293,46 @@ public class EnemyRulesTests
         Assert.Null(EnemyRules.Next(q, Snap(q, 2, Thanalan, InZaharak, [sprite], [EliteMarker]), new StepMemory()));
         Assert.Null(EnemyRules.Next(q, Snap(q, 1, Forelands, InZaharak, [sprite], [EliteMarker]), new StepMemory()));
         var unmarked = Snap(q, 1, Thanalan, InZaharak, [sprite]);
-        Assert.Null(EnemyRules.Next(q, unmarked, new StepMemory()));
         Assert.Equal(EnemyVerdict.Marked, Verdict(q, unmarked, sprite with { Icon = 71224 }));
         var wildcard = new QuestScript { Enemies = EnemyRules.Read([], [Row(kind, 1, 0, task, 1)], _ => null) };
         Assert.Equal(EnemyVerdict.No, Verdict(wildcard, s, sprite));
+    }
+
+    [Theory]
+    [InlineData(134u, 912u, 9)] // Wildfire Sprite, defeated for an item.
+    [InlineData(12u, 56u, 5)] // A different sprite on a defeat objective.
+    public void StartsTheFightWithTheNamedIdleSpriteWhenTheQuestHasNoHuntingCircle(uint kind, uint name, byte task)
+    {
+        var q = new QuestScript { Enemies = EnemyRules.Read([], [Row(kind, 1, name, task, 1)], _ => null) };
+        var sprite = Mob(1, kind, name, 150, 0, hostile: false);
+        var otherName = sprite with { Id = 2, NameId = name + 1, Position = InZaharak };
+        var otherKind = sprite with { Id = 3, BaseId = kind + 1, Position = InZaharak };
+        var taken = sprite with { Id = 4, InCombat = true, Target = EnemyTarget.OtherPlayer, Position = InZaharak };
+        var s = Snap(q, 1, Thanalan, InZaharak, [otherName, otherKind, taken, sprite]);
+
+        var plan = StepRules.Decide(q, s, new StepMemory(), DateTime.UnixEpoch);
+
+        Assert.False(s.InCombat);
+        Assert.False(sprite.InCombat);
+        Assert.Equal(EnemyTarget.None, sprite.Target);
+        Assert.Equal(StepKind.Fight, plan.Kind);
+        Assert.Equal(sprite, plan.Enemy);
+    }
+
+    [Fact]
+    public void StartsTheFightWithTheIdleQuestSpawnWhenOnlyItsNameplateIsMarked()
+    {
+        var q = Shaft();
+        var spawn = Mob(1, 5550, 4100, 297, 175, hostile: false, drawn: 71224);
+        var far = spawn with { Id = 2, Position = new Vector3(500, 0, 500) };
+        var s = Snap(q, 1, Forelands, far.Position, [far, spawn]);
+
+        var plan = StepRules.Decide(q, s, new StepMemory(), DateTime.UnixEpoch);
+
+        Assert.Equal(StepKind.Fight, plan.Kind);
+        Assert.Equal(spawn, plan.Enemy);
+        Assert.Equal(EnemyVerdict.No, Verdict(q, s, far));
+        Assert.Equal(EnemyVerdict.No, Verdict(q, s, spawn with { Drawn = 0 }));
     }
 
     [Fact]
@@ -314,12 +350,73 @@ public class EnemyRulesTests
         Assert.Equal(EnemyVerdict.Attacker, Verdict(q, Snap(q, 255, Thanalan, InZaharak, new[] { stranger }), stranger));
     }
 
+    [Theory]
+    [InlineData(EnemyTarget.You)]
+    [InlineData(EnemyTarget.YourChocobo)]
+    public void APassiveSpriteAttackingThePartyIsFoughtOnFoot(EnemyTarget target)
+    {
+        var q = Elite();
+        var sprite = Mob(1, 134, 912, 164, 0, hostile: false, target: target);
+        var s = Snap(q, 1, Thanalan, InZaharak, [sprite]);
+
+        var plan = StepRules.Decide(q, s, new StepMemory(), DateTime.UnixEpoch);
+
+        Assert.True(sprite.Attacking);
+        Assert.Equal(StepKind.Fight, plan.Kind);
+        Assert.Equal(sprite, plan.Enemy);
+        Assert.True(plan.OnFoot);
+        Assert.Equal(EnemyVerdict.No, Verdict(q, s, sprite with { InCombat = false }));
+        Assert.Equal(EnemyVerdict.No, Verdict(q, s, sprite with { Target = EnemyTarget.OtherPlayer }));
+        Assert.Equal(EnemyVerdict.No, Verdict(q, s, sprite with { Weakened = true }));
+    }
+
+    [Theory]
+    [InlineData(true, false, 44, true)]
+    [InlineData(false, false, 223, false)]
+    [InlineData(true, true, 44, false)]
+    public void LuringLacovieApproachesTheMarkedTortoiseForCombat(bool inCombat, bool mounted, float distance, bool onFoot)
+    {
+        var q = new QuestScript { Quest = 65536 + 1225, Enemies = [new QuestEnemy(358, 2511, 1, true, EnemyTask.Defeat)] };
+        var tortoise = Mob(1, 358, 2511, distance, 0, hostile: false, icon: 71224, held: true);
+        var s = new StepSnapshot
+        {
+            Quest = q.Quest, Accepted = true, Sequence = 1, Job = 31, Fighter = true, Territory = Thanalan,
+            Hostiles = [tortoise], InCombat = inCombat, Mounted = mounted,
+        };
+
+        var plan = StepRules.Decide(q, s, new StepMemory(), DateTime.UnixEpoch);
+
+        Assert.Equal(StepKind.Fight, plan.Kind);
+        Assert.Equal(tortoise, plan.Enemy);
+        Assert.Equal(onFoot, plan.OnFoot);
+    }
+
     [Fact]
-    public void AnEnemyTheRunIsFightingStaysInTheFightWhileItFightsNobodyElse()
+    public void LuringLacovieApproachesTheHuntingAreaWhenOnlyTheHandlerStillListsTheTortoise()
+    {
+        var q = new QuestScript { Quest = 65536 + 1225, Enemies = [new QuestEnemy(358, 2511, 1, true, EnemyTask.Defeat)] };
+        var area = new StepMarker(Thanalan, new Vector3(-106, -1, -18), 50, 60493, 1, 0);
+        var tortoise = new StepObject(1, 358, StepObjectKind.Npc, "bronze tortoise", area.Position, 71224, true, true);
+        var s = new StepSnapshot
+        {
+            Quest = q.Quest, Accepted = true, Sequence = 1, Job = 31, Fighter = true, Territory = Thanalan,
+            Player = new Vector3(-199, 3, -220), Markers = [area], Objects = [tortoise],
+        };
+
+        var plan = StepRules.Decide(q, s, new StepMemory(), DateTime.UnixEpoch);
+
+        Assert.Equal(StepKind.Go, plan.Kind);
+        Assert.Equal(area.Position, plan.Spot);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnEnemyTheRunIsFightingStaysInTheFightWhileItFightsNobodyElse(bool hostile)
     {
         // A quest spawn nothing marks, fought because it attacked: between two attacks it has no target.
         var q = Shaft();
-        var melia = Mob(5, 5550, 4100, 296, 174, combat: true);
+        var melia = Mob(5, 5550, 4100, 296, 174, hostile: hostile, combat: true);
         var s = Snap(q, 1, Forelands, new Vector3(300, -70, 170), new[] { melia });
         var m = new StepMemory();
         Assert.Equal(EnemyVerdict.No, EnemyRules.Judge(q, s, melia, m).Verdict);
@@ -617,6 +714,7 @@ public class EnemyRulesTests
         fought.Fought.Add(3);
         Assert.Equal(EnemyVerdict.Subdued, EnemyRules.Judge(q, s, subdued, fought).Verdict);
         Assert.Equal(EnemyVerdict.Subdued, EnemyRules.Judge(q, s, stillHostile, fought).Verdict);
+        Assert.Equal(EnemyVerdict.Subdued, Verdict(q, s, subdued with { InCombat = true, Target = EnemyTarget.YourChocobo }));
         Assert.Equal(1ul, EnemyRules.Next(q, s, fought, keep: 1)!.Id);
         Assert.Equal(EnemyVerdict.No, Verdict(q, s, passive));
         // With no ash left there's nothing to do with it.
@@ -818,8 +916,8 @@ public class EnemyRulesTests
         var tempered = Mob(2, 79, 2000, -77, -105);
         Assert.False(EnemyRules.ItemOnly(q, Snap(q, 1, Thanalan, AtGround, new[] { tempered }), tempered));
         var lancer = Mob(3, 739, 1837, 180, 0);
-        Assert.True(EnemyRules.OfQuest(Elite(), Snap(Elite(), 1, Thanalan, InZaharak, new[] { lancer }), lancer));
-        Assert.False(EnemyRules.OfQuest(Elite(), Snap(Elite(), 255, Thanalan, InZaharak, new[] { lancer }), lancer));
+        Assert.True(EnemyRules.OfQuest(Elite(), Snap(Elite(), 1, Thanalan, InZaharak, new[] { lancer }), lancer.BaseId));
+        Assert.False(EnemyRules.OfQuest(Elite(), Snap(Elite(), 255, Thanalan, InZaharak, new[] { lancer }), lancer.BaseId));
     }
 
     // ------------------------------------------------------------------ where to look

@@ -46,8 +46,8 @@ public readonly record struct EnemyJudgement(EnemyVerdict Verdict, string Why)
 /// then a hostile mob of one of the quest's kinds that the quest marks (its handler's own icon; a quest icon drawn
 /// over it, for a kind the quest puts somewhere only where it puts it, and not over one the handler holds without an
 /// icon; or held by the handler where the quest puts its mobs); then, for a field-mob line, kind and name both
-/// matching, inside the marked area. A passive defeat target needs the handler's own mark, its declared spawn
-/// and handler, or a matching field name in the current quest area. Never one that someone else fights: its target says so, or it's in combat
+/// matching, inside the marked area if one is given. A passive defeat target needs the handler's own mark, a mark
+/// at its declared spawn, or an exact named field defeat objective. Never one that someone else fights: its target says so, or it's in combat
 /// without a target and the run didn't begin that fight. One that was subdued gets the quest's item when the quest
 /// marks it or the run is the one that fought it. A mob of the same kind that fits none of these is never attacked.
 /// None of the marks is confirmed in game yet: the hand watch logs each of them per mob, with this filter's verdict,
@@ -59,7 +59,7 @@ public static class EnemyRules
 {
     /// <summary>Listeners (and script values) below this are BNpcBase ids; from here on they're NPCs, objects, Level rows.</summary>
     public const uint FirstNpc = 1_000_000;
-    /// <summary>How far around the character mobs are read from the object table.</summary>
+    /// <summary>How far to scan for mobs, apart from loaded enemies explicitly marked by the quest handler.</summary>
     public const float ViewRange = 100f;
     /// <summary>
     /// Within this the game draws quest icons over nameplates (beyond about 50 yalms it doesn't), so here a field mob
@@ -189,8 +189,8 @@ public static class EnemyRules
         if (!e.Targetable) return No("can't be targeted");
         // 1. It attacks the character or the chocobo: always. One the run is fighting stays in the fight while it's in
         // combat with nobody else (between two attacks a mob can be without a target), unless the run gave it up.
-        if (e.Hostile && e.AttacksMe) return new EnemyJudgement(EnemyVerdict.Attacker, "it attacks you or your chocobo");
-        if (e.Hostile && e.InCombat && !e.FightsOther && !e.Weakened && m != null && m.Fought.Contains(e.Id) && !m.GivenUp.Contains(e.Id))
+        if (e.Attacking) return new EnemyJudgement(EnemyVerdict.Attacker, "it attacks you or your chocobo");
+        if (e.InCombat && !e.FightsOther && !e.Weakened && m != null && m.Fought.Contains(e.Id) && !m.GivenUp.Contains(e.Id))
             return new EnemyJudgement(EnemyVerdict.Attacker, "the run is fighting it");
         return Own(q, s, e, m);
     }
@@ -236,38 +236,36 @@ public static class EnemyRules
         if (e.Weakened && item)
         {
             if (!held) return No("subdued, but the quest's item isn't in the bags");
-            return mark != null || m?.Fought.Contains(e.Id) == true
+            return mark != null || e.AttacksMe || m?.Fought.Contains(e.Id) == true
                 ? new EnemyJudgement(EnemyVerdict.Subdued, "subdued, waiting for the quest's item")
                 : No("subdued, but not by the run, and the quest doesn't mark it");
         }
-        if (!e.Hostile)
-        {
-            // Some field targets only turn hostile after the first hit. A shared base or another quest's
-            // nameplate alone isn't enough to pull one.
-            if (!defeat || e.Weakened) return No("no defeat target here");
-            if (e.Icon == 0 && !(e.Held && atSpawn)
-                && !(e.NameId != 0 && lines.Any(l => l.Field && l.Name == e.NameId && l.Task != EnemyTask.UseItem)
-                    && InArea(q, s, e, requireArea: true)))
-                return No("the quest doesn't identify this passive mob here");
-        }
+        if (!e.Hostile && (!defeat || e.Weakened)) return No("no defeat target here");
         if (e.FightsOther) return No("someone else is fighting it");
         // In combat, but not with the character or the chocobo, and not a fight the run began: someone else's (a mob
         // can be without a target between two attacks). As the order run's monster farming leaves such mobs alone.
         if (e.InCombat && !e.AttacksMe && !mine) return No("in combat, and not with you");
-        if (mark != null) return new EnemyJudgement(EnemyVerdict.Marked, mark);
+        if (mark != null && (e.Hostile || e.Icon != 0 || atSpawn))
+            return new EnemyJudgement(EnemyVerdict.Marked, mark);
+
+        // Field mobs can be passive until the first hit. Match both game IDs against a defeat objective.
+        // A shared base, a nameplate from another quest, or an item-use objective alone cannot start a fight.
+        if (!e.Hostile && (e.NameId == 0 || !lines.Any(l => l.Field && l.Name == e.NameId && l.Task != EnemyTask.UseItem)))
+            return No("the quest doesn't identify this passive mob here");
 
         // 3. A field-mob line: kind and name match, inside the marked area. Close by, where the game would draw the
         // quest's icon, one without it among others that have it isn't wanted (its line is done).
         if (named == true)
         {
             if (!InArea(q, s, e)) return No("outside the marked area");
+            if (mark != null) return new EnemyJudgement(EnemyVerdict.Marked, mark);
             if (Flat(e.Position, s.Player) <= IconRange && OthersMarked(q, s, e)) return No("the quest marks others of its kinds nearby, not this one");
             // Its last defeats didn't count (where defeats were seen to count) while the quest still wants another
             // kind: this kind's line is done.
             if (m is { DefeatsCount: true } && m.IdleDefeats.GetValueOrDefault(e.BaseId) >= IdleDefeats && lines.All(l => l.Task == EnemyTask.Defeat)
                 && q.Enemies.Any(x => x.Base != e.BaseId && ActiveIn(x, s.Sequence)))
                 return No($"its last {m.IdleDefeats[e.BaseId]} defeats didn't count: the quest wants its other kinds now");
-            return new EnemyJudgement(EnemyVerdict.FieldMob, "a field mob the quest counts, in the marked area");
+            return new EnemyJudgement(EnemyVerdict.FieldMob, "a field mob the current quest objective counts");
         }
         return No(named == false ? "the quest's kind, but not the name it counts" : "the quest's kind, but the quest doesn't mark it");
     }
@@ -279,15 +277,17 @@ public static class EnemyRules
 
     /// <summary>
     /// Inside the area the quest marks: a live area marker in this zone (its real radius, and a margin), else an open
-    /// to-do line's area spot (its radius in the sheet is a code, so a generous distance). A named passive mob
-    /// requires an area in this zone. Hostile field mobs can still qualify when the quest supplies no area.
+    /// to-do line's area spot (its radius in the sheet is a code, so a generous distance). A field objective
+    /// with no hunting area can identify a passive mob by its exact kind and name alone.
     /// </summary>
-    private static bool InArea(QuestScript q, StepSnapshot s, StepEnemy e, bool requireArea = false)
+    private static bool InArea(QuestScript q, StepSnapshot s, StepEnemy e)
     {
         var areas = s.Markers.Where(k => k.IsArea && k.Territory == s.Territory).ToList();
         if (areas.Count > 0) return areas.Any(k => Flat(k.Position, e.Position) <= k.Radius + Math.Max(AreaMargin, k.Radius * 0.5f));
-        var spots = StepRules.OpenLines(q, s).SelectMany(t => t.Spots).Where(p => p.Area && p.Territory == s.Territory).ToList();
-        return spots.Count == 0 ? !requireArea : spots.Any(p => Flat(p.Position, e.Position) <= DefaultArea);
+        var spots = StepRules.OpenLines(q, s).SelectMany(t => t.Spots).Where(p => p.Area).ToList();
+        if (spots.Any(p => p.Territory == s.Territory))
+            return spots.Any(p => p.Territory == s.Territory && Flat(p.Position, e.Position) <= DefaultArea);
+        return e.Hostile || (spots.Count == 0 && !s.Markers.Any(k => k.IsArea));
     }
 
     /// <summary>Another mob of the quest's kinds, close enough for its icon to be drawn, carries the quest's icon.</summary>
@@ -363,7 +363,7 @@ public static class EnemyRules
         => s.Hostiles.Any(e => e.Attacking && m.CantHit.Contains(e.Id));
 
     /// <summary>The mob is of one of the quest's kinds at this sequence (by its kind alone: nothing says yet it's this quest's).</summary>
-    public static bool OfQuest(QuestScript q, StepSnapshot s, StepEnemy e) => q.Enemies.Any(x => x.Base == e.BaseId && ActiveIn(x, s.Sequence));
+    public static bool OfQuest(QuestScript q, StepSnapshot s, uint baseId) => q.Enemies.Any(x => x.Base == baseId && ActiveIn(x, s.Sequence));
 
     /// <summary>The quest wants nothing but its item used on this kind (no defeat): it isn't attacked unless it attacks.</summary>
     public static bool ItemOnly(QuestScript q, StepSnapshot s, StepEnemy e)

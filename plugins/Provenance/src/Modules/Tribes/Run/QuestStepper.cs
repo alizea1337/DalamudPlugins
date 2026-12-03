@@ -732,7 +732,8 @@ internal sealed unsafe class QuestStepper
         else if (snap.InCombat && snap.Fighter && !snap.Flying && !travel.AtPortal)
         {
             var back = StepRules.Decide(script!, snap, memory, now, options.LeaveOutSay, options.CombatJob);
-            if (back.Enemy != null && back.Enemy.Id != p.Enemy?.Id && back.Kind is StepKind.Fight or StepKind.MountAction)
+            if (back.Enemy != null && back.Kind is (StepKind.Fight or StepKind.MountAction)
+                && (back.Enemy.Id != p.Enemy?.Id || back.OnFoot && !p.OnFoot))
             {
                 Note($"attacked on the way{(rodeOnSince != default ? $" for over {StepRules.RideOnFor.TotalSeconds:0} seconds" : "")}: {back}");
                 NoteEnemies(snap);
@@ -1193,10 +1194,12 @@ internal sealed unsafe class QuestStepper
     /// <summary>Starts on the plan's enemy (on foot, close enough for the fight to close the rest).</summary>
     private void StartFight(StepPlan p, StepSnapshot snap)
     {
-        var enemy = p.Enemy!;
-        if (QuestSteps.FindEnemy(enemy.Id) is not { IsDead: false })
+        // A trip can outlast the objective or another player can engage the mob on the way.
+        var target = p.Enemy!;
+        var enemy = snap.Hostiles.FirstOrDefault(e => e.Id == target.Id);
+        if (enemy == null || !EnemyRules.Judge(script!, snap, enemy, memory).Allowed)
         {
-            Note($"{enemy.Name} ({enemy.BaseId}) isn't there any more");
+            Note($"{target.Name} is no longer a target for this fight");
             phase = Phase.Decide;
             Wait(0.3);
             return;

@@ -69,7 +69,7 @@ public sealed record StepPlan(StepKind Kind, string What)
     public ItemUse Use { get; init; }
     /// <summary>Turn to the target before acting (an action that goes out in a line).</summary>
     public bool Face { get; init; }
-    /// <summary>Carrying something: walk (no mount, no teleport).</summary>
+    /// <summary>Approach on foot while carrying something or fighting on the ground.</summary>
     public bool OnFoot { get; init; }
     /// <summary>
     /// The step's marked target, talked to because the quest marks it (not a hand-in, the report or the facility
@@ -648,7 +648,7 @@ public static class StepRules
     {
         if (!s.Mounted || RidingQuestMount(q, s)) return false;
         var attackers = s.Hostiles.Where(e => e.Attacking).ToList();
-        if (attackers.Count == 0 || attackers.Any(e => EnemyRules.OfQuest(q, s, e))) return false;
+        if (attackers.Count == 0 || attackers.Any(e => EnemyRules.OfQuest(q, s, e.BaseId))) return false;
         return since == default || now - since <= RideOnFor;
     }
 
@@ -852,8 +852,11 @@ public static class StepRules
         // Nothing made yet and nothing to make it from: whoever hands the materials out, before the one the work goes to.
         else if (Source(q, s, m, craftShort) is { } source) return source with { OnFoot = carrying };
 
-        // Carrying something: not to whoever handed it over (talking to them again only says where it goes).
-        if (Pick(q, s, m, carrying && m.CarryGiver != 0 ? o => o.BaseId != m.CarryGiver : null) is { } target)
+        // A passive enemy can also be listed as an NPC. If it isn't eligible for combat, keep looking for the
+        // quest's enemies. Explicit interactions above still use their own quest data.
+        bool CanTalkTo(StepObject o) => (!carrying || m.CarryGiver == 0 || o.BaseId != m.CarryGiver)
+            && !(o.Kind == StepObjectKind.Npc && EnemyRules.OfQuest(q, s, o.BaseId));
+        if (Pick(q, s, m, CanTalkTo) is { } target)
         {
             // Getting the quest mount (or what's carried) back again and again: something takes it away; the player's.
             if (!riding && q.Mount != null && s.Sequence != 255 && m.MountGiver != 0 && target.BaseId == m.MountGiver && m.Mounts > MaxRegains)
@@ -899,6 +902,7 @@ public static class StepRules
         })
         {
             Enemy = enemy, Spot = enemy.Position, Territory = s.Territory, Within = EngageWithin, Key = $"fight:{enemy.Id}",
+            OnFoot = !s.Mounted && !s.Flying && (s.InCombat || enemy.Attacking),
         };
 
     /// <summary>

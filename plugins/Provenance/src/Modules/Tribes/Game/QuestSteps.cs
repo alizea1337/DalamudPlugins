@@ -510,8 +510,8 @@ internal static unsafe class QuestSteps
 
     /// <summary>
     /// The mobs around, from the object table (safe whatever the game is doing: only their own fields are read): every
-    /// hostile one within <see cref="EnemyRules.ViewRange"/>, and the quest's own kinds even when not hostile (one that
-    /// was subdued waits for the quest's item). What the quest's handler said of each comes from the last calm look.
+    /// hostile or fighting mob within <see cref="EnemyRules.ViewRange"/>, and the quest's own kinds even when idle.
+    /// A loaded enemy marked by this quest's handler is also visible farther away. The marks come from the last calm look.
     /// </summary>
     private static List<StepEnemy> Mobs(QuestScript q, IPlayerCharacter me)
     {
@@ -522,12 +522,14 @@ internal static unsafe class QuestSteps
         foreach (var o in Services.Objects)
         {
             if (o is not IBattleNpc n || n.BattleNpcKind != BattleNpcSubKind.Combatant || n.IsDead || n.CurrentHp == 0) continue;
-            if (Vector3.Distance(n.Position, me.Position) > EnemyRules.ViewRange) continue;
-            var flags = n.StatusFlags;
-            var hostile = flags.HasFlag(StatusFlags.Hostile);
             uint icon = 0;
             var held = marks != null && marks.TryGetValue(n.GameObjectId, out icon);
-            if (!hostile && !held && kinds?.Contains(n.BaseId) != true) continue;
+            var questKind = kinds?.Contains(n.BaseId) == true;
+            if (Vector3.DistanceSquared(n.Position, me.Position) > EnemyRules.ViewRange * EnemyRules.ViewRange && !(questKind && icon != 0)) continue;
+            var flags = n.StatusFlags;
+            var hostile = flags.HasFlag(StatusFlags.Hostile);
+            var inCombat = flags.HasFlag(StatusFlags.InCombat);
+            if (!hostile && !inCombat && !held && !questKind) continue;
             var chara = (Character*)n.Address;
             var target = TargetOf(n, me.GameObjectId, buddy);
             list.Add(new StepEnemy(n.GameObjectId, n.BaseId, n.NameId, n.Name.TextValue, n.Position)
@@ -535,7 +537,7 @@ internal static unsafe class QuestSteps
                 Radius = n.HitboxRadius,
                 Hostile = hostile,
                 Targetable = n.IsTargetable,
-                InCombat = flags.HasFlag(StatusFlags.InCombat),
+                InCombat = inCombat,
                 Target = target,
                 Weakened = (chara->ActorControlFlags & SubduedFlag) != 0,
                 Fate = chara->FateId,
