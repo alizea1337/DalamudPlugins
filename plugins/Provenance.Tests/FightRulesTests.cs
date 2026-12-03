@@ -333,6 +333,28 @@ public class FightRulesTests
     };
 
     [Fact]
+    public void LuringLacovieOnlyPullsBronzeTortoisesUntilTheThirdKill()
+    {
+        var q = Lacovie();
+        var tortoise = Mob(30, 358, 2511, -106, -22, drawn: 71224, hostile: false);
+        var boss = Mob(31, 2451, 2360, -107, 22, drawn: 71224);
+        StepSnapshot At(byte counter, params StepEnemy[] enemies) => new()
+        {
+            Quest = q.Quest, Accepted = true, Sequence = 1, Territory = Thanalan, Player = InZanrak,
+            Fighter = true, InCombat = true, ScriptRead = false, Hostiles = enemies,
+            Variables = [0, counter, 0, 0, 0, 0],
+        };
+
+        Assert.Equal(tortoise, Decide(q, At(0x20, tortoise)).Enemy);
+        Assert.Equal(boss, Decide(q, At(0x30, tortoise, boss)).Enemy);
+        var afterBoss = At(0x30, tortoise with { Held = true, Icon = 71224 });
+        Assert.Null(Decide(q, afterBoss).Enemy);
+        Assert.Null(EnemyRules.PlannedTarget(q, afterBoss, new(), tortoise));
+        var attacker = tortoise with { InCombat = true, Target = EnemyTarget.You };
+        Assert.Equal(attacker, Decide(q, At(0x30, attacker)).Enemy);
+    }
+
+    [Fact]
     public void WhatTheLastKillCallsUpIsFoughtBeforeAnyTripTowardsTheReport()
     {
         var q = Lacovie();

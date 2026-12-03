@@ -224,6 +224,7 @@ public static class EnemyRules
         var lines = q.Enemies.Where(x => x.Base == e.BaseId && ActiveIn(x, s.Sequence)).ToList();
         if (lines.Count == 0) return No(q.Enemies.Any(x => x.Base == e.BaseId) ? "the quest's kind, but not at this step" : "not one of the quest's kinds");
         if (e.Fate != 0) return No("part of a FATE");
+        if (LacovieTortoisesComplete(q, s, e)) return No("the three Bronze Tortoises have already been defeated");
 
         var item = lines.Any(l => l.Task == EnemyTask.UseItem);
         var defeat = lines.Any(l => l.Task != EnemyTask.UseItem);
@@ -293,6 +294,12 @@ public static class EnemyRules
     private static bool NamesDefeat(QuestEnemy line, StepEnemy e)
         => line.Field && line.Base == e.BaseId && line.Name != 0 && line.Name == e.NameId && line.Task != EnemyTask.UseItem;
 
+    // Luring Lacovie shares one journal line and sequence between the three tortoises and the boss.
+    // The live quest counts the tortoises in the high nibble of its second variable, even during combat.
+    private static bool LacovieTortoisesComplete(QuestScript q, StepSnapshot s, StepEnemy e)
+        => q.Quest == 65536 + 1225 && s.Sequence == 1 && e.BaseId == 358 && e.NameId == 2511
+           && s.Variables.Length > 1 && (s.Variables[1] >> 4) >= 3;
+
     // Two different field mobs can share a sequence. Once a line is ticked, the mob needs an open
     // line naming it, or a hunting area belonging only to open lines. Icons may linger after collection.
     private static bool OpenFieldObjective(QuestScript q, StepSnapshot s, StepEnemy e)
@@ -331,7 +338,8 @@ public static class EnemyRules
     {
         var active = Active(q, s.Sequence);
         return s.Hostiles.Any(o => o.Id != e.Id && (o.Icon != 0 || QuestIcon(o.Drawn)) && Flat(o.Position, s.Player) <= IconRange
-            && active.Any(l => l.Base == o.BaseId) && (o.Hostile || !active.Any(l => NamesDefeat(l, o)) || OpenFieldObjective(q, s, o)));
+            && active.Any(l => l.Base == o.BaseId) && !LacovieTortoisesComplete(q, s, o)
+            && (o.Hostile || !active.Any(l => NamesDefeat(l, o)) || OpenFieldObjective(q, s, o)));
     }
 
     /// <summary>
