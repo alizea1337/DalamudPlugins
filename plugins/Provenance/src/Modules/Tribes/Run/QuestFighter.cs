@@ -121,6 +121,7 @@ internal sealed unsafe class QuestFighter
     /// <summary>The run's attacks on this enemy: when the last one went out, and the enemy's health when the first did.</summary>
     private DateTime struckAt;
     private bool ourFight;
+    private Func<bool>? confirmFirstStrike;
     private uint hpAtStrike;
     /// <summary>Actions refused in a row for where the character stands.</summary>
     private int refusedHere;
@@ -159,7 +160,7 @@ internal sealed unsafe class QuestFighter
 
     /// <summary>Starts on an enemy (dropping the one before).</summary>
     /// <param name="onlyItem">The quest wants only its item used on this kind: it isn't attacked unless it attacks.</param>
-    public void Engage(StepEnemy enemy, bool onlyItem = false, bool alreadyFought = false)
+    public void Engage(StepEnemy enemy, bool onlyItem = false, bool alreadyFought = false, Func<bool>? confirmFirstStrike = null)
     {
         var now = DateTime.UtcNow;
         StopWalking();
@@ -181,6 +182,7 @@ internal sealed unsafe class QuestFighter
         waitUntil = default;
         note = null;
         itemOnly = onlyItem;
+        this.confirmFirstStrike = confirmFirstStrike;
         asked = false;
         getOffTries = 0;
         struckAt = default;
@@ -212,6 +214,7 @@ internal sealed unsafe class QuestFighter
     public void Stop()
     {
         StopWalking();
+        confirmFirstStrike = null;
         step = Step.Idle;
         Outcome = End.None;
         Status = "";
@@ -385,8 +388,15 @@ internal sealed unsafe class QuestFighter
             Wait(0.2);
             return;
         }
+        if (next != 0 && placement == 0 && confirmFirstStrike?.Invoke() == false)
+        {
+            note = $"{mob.Name} is no longer a target for the first attack";
+            Stop();
+            return;
+        }
         if (next != 0 && placement == 0 && BasicCombo.Use(next, mob.GameObjectId))
         {
+            confirmFirstStrike = null;
             if (struckAt == default) hpAtStrike = mob.CurrentHp;
             struckAt = now;
             if (refusedHere >= CloseInAfter) StopWalking();

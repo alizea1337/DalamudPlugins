@@ -191,9 +191,14 @@ public static class EnemyRules
     public static bool MayFight(bool inCombat, EnemyTarget target, bool began)
         => !inCombat || target is EnemyTarget.You or EnemyTarget.YourChocobo || target == EnemyTarget.None && began;
 
-    /// <summary>Recheck a planned fight against the current enemies and quest progress after travelling.</summary>
-    public static StepEnemy? PlannedTarget(QuestScript q, StepSnapshot s, StepMemory m, StepEnemy planned)
-        => s.Hostiles.FirstOrDefault(e => e.Id == planned.Id && e.BaseId == planned.BaseId && Judge(q, s, e, m).Allowed);
+    /// <summary>Recheck a planned enemy after moving or aiming. A quest mount only uses its action on the quest's own enemies.</summary>
+    public static StepEnemy? PlannedTarget(QuestScript q, StepSnapshot s, StepMemory m, StepEnemy planned, bool mountAction = false)
+    {
+        var enemy = s.Hostiles.FirstOrDefault(e => e.Id == planned.Id && e.BaseId == planned.BaseId);
+        if (enemy == null || !s.Accepted || s.Busy) return null;
+        var why = mountAction ? Own(q, s, enemy, m) : Judge(q, s, enemy, m);
+        return why.Allowed ? enemy : null;
+    }
 
     /// <summary>What to make of a mob: fought (and why), or left alone (and why).</summary>
     /// <param name="m">What the run remembers (which enemies it fought); null for a look that fights nothing (the watch).</param>
@@ -256,7 +261,7 @@ public static class EnemyRules
                 : No("subdued, but not by the run, and the quest doesn't mark it");
         }
         if (!e.Hostile && (!defeat || e.Weakened)) return No("no defeat target here");
-        var namedDefeat = e.NameId != 0 && lines.Any(l => l.Field && l.Name == e.NameId && l.Task != EnemyTask.UseItem);
+        var namedDefeat = lines.Any(l => NamesDefeat(l, e));
         if (!e.Hostile && namedDefeat && !OpenFieldObjective(q, s, e)) return No("its quest objective is complete or cannot be identified");
         if (mark != null && (e.Hostile || e.Icon != 0 || atSpawn))
             return new EnemyJudgement(EnemyVerdict.Marked, mark);
@@ -285,20 +290,22 @@ public static class EnemyRules
 
     private static EnemyJudgement No(string why) => new(EnemyVerdict.No, why);
 
-    // Two different field mobs can share a sequence. Once a line is ticked, an unmarked mob needs an open
-    // line naming it, or a hunting area belonging only to open lines. A lingering icon cannot reopen a named line.
+    private static bool NamesDefeat(QuestEnemy line, StepEnemy e)
+        => line.Field && line.Base == e.BaseId && line.Name != 0 && line.Name == e.NameId && line.Task != EnemyTask.UseItem;
+
+    // Two different field mobs can share a sequence. Once a line is ticked, the mob needs an open
+    // line naming it, or a hunting area belonging only to open lines. Icons may linger after collection.
     private static bool OpenFieldObjective(QuestScript q, StepSnapshot s, StepEnemy e)
     {
-        var lines = q.TodosAt(s.Sequence);
-        if (!s.ScriptRead && lines.Skip(1).Any()) return false;
+        var lines = q.TodosAt(s.Sequence).ToList();
+        if (lines.Count > 1 && (!s.ScriptRead || lines.Any(line => !s.Todos.Any(t => t.Index == line.Index)))) return false;
         if (!s.Todos.Any(t => t.Checked)) return true;
         if (s.Todos.All(t => t.Checked)) return false;
         var closed = s.Todos.Where(t => t.Checked).Select(t => t.Index).ToHashSet();
         var named = lines.Where(t => e.Name.Length != 0 && t.Text.Contains(e.Name, StringComparison.OrdinalIgnoreCase)).ToList();
         if (named.Count != 0) return named.Any(t => !closed.Contains(t.Index));
         var nearby = lines.Where(t => t.Spots.Any(p => p.Area && p.Territory == s.Territory && Flat(p.Position, e.Position) <= DefaultArea)).ToList();
-        if (nearby.Count == 0) return e.Icon != 0;
-        return nearby.Any(t => !closed.Contains(t.Index)) && (e.Icon != 0 || nearby.All(t => !closed.Contains(t.Index)));
+        return nearby.Count != 0 && nearby.All(t => !closed.Contains(t.Index));
     }
 
     /// <summary>A nameplate icon that marks a quest's target (anything drawn but the FATE NPC icons).</summary>
@@ -322,8 +329,9 @@ public static class EnemyRules
     /// <summary>Another mob of the quest's kinds, close enough for its icon to be drawn, carries the quest's icon.</summary>
     private static bool OthersMarked(QuestScript q, StepSnapshot s, StepEnemy e)
     {
-        var kinds = q.Enemies.Where(x => ActiveIn(x, s.Sequence)).Select(x => x.Base).ToHashSet();
-        return s.Hostiles.Any(o => o.Id != e.Id && kinds.Contains(o.BaseId) && (o.Icon != 0 || QuestIcon(o.Drawn)) && Flat(o.Position, s.Player) <= IconRange);
+        var active = Active(q, s.Sequence);
+        return s.Hostiles.Any(o => o.Id != e.Id && (o.Icon != 0 || QuestIcon(o.Drawn)) && Flat(o.Position, s.Player) <= IconRange
+            && active.Any(l => l.Base == o.BaseId) && (o.Hostile || !active.Any(l => NamesDefeat(l, o)) || OpenFieldObjective(q, s, o)));
     }
 
     /// <summary>

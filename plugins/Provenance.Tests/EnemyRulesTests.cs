@@ -334,6 +334,30 @@ public class EnemyRulesTests
     }
 
     [Fact]
+    public void TheQuestMountRechecksItsOwnEnemyImmediatelyBeforeFiring()
+    {
+        var q = new QuestScript { Enemies = [new(134, 912, 1, true, EnemyTask.DefeatForItem)] };
+        var planned = Mob(1, 134, 912, 20, 0, hostile: false);
+        StepEnemy? BeforeFire(StepEnemy current)
+            => EnemyRules.PlannedTarget(q, Snap(q, 1, Thanalan, Vector3.Zero, [current]), new(), current, mountAction: true);
+        Assert.Equal(planned, BeforeFire(planned));
+        Assert.Null(BeforeFire(planned with { InCombat = true, Target = EnemyTarget.OtherPlayer }));
+        Assert.Null(BeforeFire(planned with { BaseId = 9999, InCombat = true, Target = EnemyTarget.You }));
+    }
+
+    [Fact]
+    public void AFailedRideToAnEnemyCanTryWalkingOnceEvenWhenTheMountReportedReady()
+    {
+        var plan = new StepPlan(StepKind.Fight, "") { Enemy = Mob(1, 134, 912, 80, 0, hostile: false) };
+        var grounded = new StepSnapshot { MountReady = true };
+        Assert.True(StepRules.RetryFightOnFoot(plan, grounded));
+        Assert.False(StepRules.RetryFightOnFoot(plan with { OnFoot = true }, grounded));
+        Assert.False(StepRules.RetryFightOnFoot(plan, new StepSnapshot { Flying = true }));
+        Assert.False(StepRules.RetryFightOnFoot(plan, new StepSnapshot { Mounted = true }));
+        Assert.False(StepRules.RetryFightOnFoot(plan with { Kind = StepKind.MountAction }, grounded));
+    }
+
+    [Fact]
     public void TheObjectScanKeepsNearbyFightersAndTheCurrentQuestsDistantMarkedMobs()
     {
         Assert.True(EnemyRules.InView(223 * 223, questKind: true, handlerIcon: 71224, hostile: false, inCombat: false));
@@ -366,7 +390,10 @@ public class EnemyRulesTests
         Assert.Equal(sprite, StepRules.Decide(q, AtCores(false, false, sprite), new(), DateTime.UnixEpoch).Enemy);
         Assert.Equal(sprite, EnemyRules.Next(q, AtCores(true, false, sprite), new()));
         var stillMarked = sprite with { Icon = 71224, Held = true };
+        var beforeStrike = AtCores(false, false, stillMarked);
         var afterCores = AtCores(false, true, stillMarked);
+        Assert.Equal(stillMarked, EnemyRules.PlannedTarget(q, beforeStrike, new(), sprite));
+        Assert.Null(EnemyRules.PlannedTarget(q, afterCores, new(), sprite));
         Assert.Null(EnemyRules.Next(q, afterCores, new()));
         Assert.Equal(tortoise, EnemyRules.Next(q, Snap(q, 1, Thanalan, shell.Position, [tortoise], todos: afterCores.Todos.ToArray()), new()));
         // A localised name may be declined differently in the objective; the locations still distinguish them.
@@ -376,6 +403,22 @@ public class EnemyRulesTests
         var unread = new StepSnapshot { Quest = q.Quest, Accepted = true, Sequence = 1, Fighter = true, Territory = Thanalan,
             Player = cores.Position, InCombat = true, ScriptRead = false, Hostiles = [sprite] };
         Assert.Null(EnemyRules.Next(q, unread, new()));
+        Assert.Null(EnemyRules.Next(q, Snap(q, 1, Thanalan, cores.Position, [sprite]), new()));
+        Assert.Null(EnemyRules.Next(q, Snap(q, 1, Thanalan, cores.Position, [sprite], todos: [new(0, false, 0, 1, 0)]), new()));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ALingeringIconCannotIdentifyWhichOfTwoFieldObjectivesIsStillOpen(bool sharedArea)
+    {
+        var q = Elite();
+        if (!sharedArea) q = new QuestScript { Enemies = q.Enemies, Todos = q.Todos.Select(t => t with { Spots = [] }).ToList() };
+        var lancer = Mob(1, 739, 1837, 135, 0, hostile: false, icon: 71224);
+        var archer = Mob(2, 741, 1838, 136, 0, hostile: false) with { Name = "Zahar'ak archer" };
+        var s = Snap(q, 1, Thanalan, InZaharak, [lancer, archer], todos: [new(0, true, 1, 1, 0), new(1, false, 0, 1, 0)]);
+        Assert.Null(EnemyRules.PlannedTarget(q, s, new(), lancer));
+        Assert.Equal(archer, EnemyRules.Next(q, s, new()));
     }
 
     [Fact]

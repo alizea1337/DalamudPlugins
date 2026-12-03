@@ -905,6 +905,10 @@ public static class StepRules
             OnFoot = !s.Mounted && !s.Flying && (s.InCombat || enemy.Attacking || !s.MountReady),
         };
 
+    /// <summary>A failed mounted approach to a visible enemy gets one attempt on foot while grounded.</summary>
+    public static bool RetryFightOnFoot(StepPlan plan, StepSnapshot s)
+        => plan.Kind == StepKind.Fight && !plan.OnFoot && !s.Mounted && !s.Flying;
+
     /// <summary>
     /// The quest mount's action on one of the quest's own enemies (<see cref="EnemyRules.NextOwn"/>; a mount without
     /// an action has no such target). An enemy it did nothing to in <see cref="InteractTries"/> uses the game took is
