@@ -291,7 +291,7 @@ internal static unsafe class QuestSteps
             Fighter = Core.Workers.Combat.BasicCombo.For(player.ClassJob.RowId) != null,
             Hp = player.MaxHp > 0 ? (int)(player.CurrentHp * 100 / player.MaxHp) : 100,
             ScriptRead = false,
-            Hostiles = Mobs(NoQuest, player),
+            Hostiles = Mobs(NoQuest, player, 0, null),
         };
     }
 
@@ -401,6 +401,7 @@ internal static unsafe class QuestSteps
         var occupied = Occupied;
         var inCombat = InCombat;
         var busy = occupied || inCombat;
+        var territory = Services.ClientState.TerritoryType;
         var settled = Settled(DateTime.UtcNow);
         var handler = accepted && !busy && settled ? Handler(q.Quest) : null;
         var loaded = handler != null && handler->LuaEventHandler.LuaState != null;
@@ -408,6 +409,7 @@ internal static unsafe class QuestSteps
         if (!loaded) handler = null;
         var todos = new List<TodoProgress>();
         var objects = new List<StepObject>();
+        Dictionary<ulong, uint>? marks = null;
         var remembered = false;
         if (!accepted) CalmLooks.Remove(q.Quest);
         if (handler != null)
@@ -419,16 +421,18 @@ internal static unsafe class QuestSteps
                 handler->GetTodoArgs(me, (byte)t.Index, &a0, &a1, &a2);
                 todos.Add(new TodoProgress(t.Index, handler->IsTodoChecked(me, (byte)t.Index), a0, a1, a2));
             }
-            var marks = new Dictionary<ulong, uint>();
+            marks = new Dictionary<ulong, uint>();
             objects = Objects(handler, marks);
-            CalmLooks[q.Quest] = new CalmLook(Progress(sequence, vars), todos, objects, marks);
+            CalmLooks[q.Quest] = new CalmLook(territory, Progress(sequence, vars), todos, objects, marks);
         }
-        else if (accepted && inCombat && !occupied && settled && CalmLooks.TryGetValue(q.Quest, out var calm) && calm.Progress == Progress(sequence, vars))
+        else if (accepted && inCombat && !occupied && settled && CalmLooks.TryGetValue(q.Quest, out var calm)
+            && calm.Territory == territory && calm.Progress == Progress(sequence, vars))
         {
             // In combat the script isn't asked. While the quest hasn't moved since the last calm look, its lines and
             // objects are still those (the objects where they stand now): a class that doesn't fight carries on by them.
             todos = calm.Todos;
             objects = Refreshed(calm.Objects);
+            marks = calm.Marks;
             remembered = true;
             read = true;
         }
@@ -466,9 +470,10 @@ internal static unsafe class QuestSteps
             Variables = vars,
             AcceptJob = work != null ? work->AcceptClassJob : 0u,
             Job = player.ClassJob.RowId,
-            Territory = Services.ClientState.TerritoryType,
+            Territory = territory,
             Player = player.Position,
             Mounted = Services.Condition[ConditionFlag.Mounted],
+            MountReady = busy || !settled || !accepted || !EnemyRules.Fights(q, sequence) || Travel.CanMountNow,
             Mount = Services.Condition[ConditionFlag.Mounted] ? chara->Mount.MountId : 0u,
             Flying = Services.Condition[ConditionFlag.InFlight],
             Busy = occupied,
@@ -480,7 +485,7 @@ internal static unsafe class QuestSteps
             Todos = todos,
             Objects = objects,
             Markers = Markers(q.Quest),
-            Hostiles = accepted ? Mobs(q, player) : new List<StepEnemy>(),
+            Hostiles = accepted ? Mobs(q, player, sequence, marks) : new List<StepEnemy>(),
             Items = items,
             Statuses = statuses,
             Expiring = expiring,
@@ -492,7 +497,7 @@ internal static unsafe class QuestSteps
     /// held (with the icon it gave each), together with the quest's state then. In combat the script isn't asked, so
     /// the marks on mobs come from here, and so do the lines and objects while the state hasn't changed.
     /// </summary>
-    private sealed record CalmLook(string Progress, List<TodoProgress> Todos, List<StepObject> Objects, Dictionary<ulong, uint> Marks);
+    private sealed record CalmLook(uint Territory, string Progress, List<TodoProgress> Todos, List<StepObject> Objects, Dictionary<ulong, uint> Marks);
 
     private static readonly Dictionary<uint, CalmLook> CalmLooks = new();
 
@@ -513,11 +518,10 @@ internal static unsafe class QuestSteps
     /// hostile or fighting mob within <see cref="EnemyRules.ViewRange"/>, and the quest's own kinds even when idle.
     /// A loaded enemy marked by this quest's handler is also visible farther away. The marks come from the last calm look.
     /// </summary>
-    private static List<StepEnemy> Mobs(QuestScript q, IPlayerCharacter me)
+    private static List<StepEnemy> Mobs(QuestScript q, IPlayerCharacter me, byte sequence, Dictionary<ulong, uint>? marks)
     {
         var list = new List<StepEnemy>();
-        var marks = CalmLooks.TryGetValue(q.Quest, out var calm) ? calm.Marks : null;
-        var kinds = q.Enemies.Count == 0 ? null : q.Enemies.Select(e => e.Base).ToHashSet();
+        var kinds = q.Enemies.Count == 0 ? null : q.Enemies.Where(e => EnemyRules.ActiveIn(e, sequence)).Select(e => e.Base).ToHashSet();
         var buddy = Services.Buddies.CompanionBuddy?.GameObject?.GameObjectId ?? 0;
         foreach (var o in Services.Objects)
         {
@@ -525,11 +529,10 @@ internal static unsafe class QuestSteps
             uint icon = 0;
             var held = marks != null && marks.TryGetValue(n.GameObjectId, out icon);
             var questKind = kinds?.Contains(n.BaseId) == true;
-            if (Vector3.DistanceSquared(n.Position, me.Position) > EnemyRules.ViewRange * EnemyRules.ViewRange && !(questKind && icon != 0)) continue;
             var flags = n.StatusFlags;
             var hostile = flags.HasFlag(StatusFlags.Hostile);
             var inCombat = flags.HasFlag(StatusFlags.InCombat);
-            if (!hostile && !inCombat && !held && !questKind) continue;
+            if (!EnemyRules.InView(Vector3.DistanceSquared(n.Position, me.Position), questKind, held ? icon : null, hostile, inCombat)) continue;
             var chara = (Character*)n.Address;
             var target = TargetOf(n, me.GameObjectId, buddy);
             list.Add(new StepEnemy(n.GameObjectId, n.BaseId, n.NameId, n.Name.TextValue, n.Position)
@@ -576,8 +579,13 @@ internal static unsafe class QuestSteps
     public static bool AttacksMe(IBattleNpc mob)
     {
         if (Services.Objects.LocalPlayer is not { } me || !mob.StatusFlags.HasFlag(StatusFlags.InCombat)) return false;
+        return CombatTarget(mob, me.GameObjectId) is EnemyTarget.You or EnemyTarget.YourChocobo;
+    }
+
+    public static EnemyTarget CombatTarget(IBattleNpc mob, ulong me)
+    {
         var buddy = Services.Buddies.CompanionBuddy?.GameObject?.GameObjectId ?? 0;
-        return TargetOf(mob, me.GameObjectId, buddy) is EnemyTarget.You or EnemyTarget.YourChocobo;
+        return TargetOf(mob, me, buddy);
     }
 
     /// <summary>The loaded mob for an id, when it's still there.</summary>

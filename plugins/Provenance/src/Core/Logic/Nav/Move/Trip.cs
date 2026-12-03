@@ -444,20 +444,20 @@ public sealed partial class Trip
             StartLeg(s.Time);
             return TripOrder.Still();
         }
+        if (s.InCombat && StartOnFoot(s.Time)) return TripOrder.Still();
         var press = Try(s, MountTry, TripPress.Mount);
         if (press == null)
         {
-            if (!MountRefused(s.Time)) Fail("Couldn't mount up to fly there.");
+            if (!StartOnFoot(s.Time)) Fail("Couldn't mount up to fly there.");
             return TripOrder.Still();
         }
         return TripOrder.Still(press.Value);
     }
 
-    /// <summary>Start a walk immediately if the game declines its optional mount. A flight still needs its mount.</summary>
-    public bool MountRefused(double now)
+    private bool StartOnFoot(double now)
     {
-        if (Phase != TripPhase.Mount || legs[leg].Kind is not (LegKind.Walk or LegKind.Crossing)) return false;
-        Note = "The mount didn't come. Continuing on foot.";
+        if (legs[leg].Kind is not (LegKind.Walk or LegKind.Crossing)) return false;
+        Note = "Continuing on foot.";
         StartLeg(now);
         return true;
     }

@@ -120,6 +120,7 @@ internal sealed unsafe class QuestFighter
     private int getOffTries;
     /// <summary>The run's attacks on this enemy: when the last one went out, and the enemy's health when the first did.</summary>
     private DateTime struckAt;
+    private bool ourFight;
     private uint hpAtStrike;
     /// <summary>Actions refused in a row for where the character stands.</summary>
     private int refusedHere;
@@ -158,7 +159,7 @@ internal sealed unsafe class QuestFighter
 
     /// <summary>Starts on an enemy (dropping the one before).</summary>
     /// <param name="onlyItem">The quest wants only its item used on this kind: it isn't attacked unless it attacks.</param>
-    public void Engage(StepEnemy enemy, bool onlyItem = false)
+    public void Engage(StepEnemy enemy, bool onlyItem = false, bool alreadyFought = false)
     {
         var now = DateTime.UtcNow;
         StopWalking();
@@ -183,6 +184,7 @@ internal sealed unsafe class QuestFighter
         asked = false;
         getOffTries = 0;
         struckAt = default;
+        ourFight = alreadyFought || enemy.AttacksMe;
         hpAtStrike = 0;
         refusedHere = 0;
         closeReach = null;
@@ -243,8 +245,18 @@ internal sealed unsafe class QuestFighter
         if (me == null || me.IsDead || Services.Condition[ConditionFlag.BetweenAreas]) return;
 
         var mob = QuestSteps.FindEnemy(targetId);
-        if (mob == null) { Finish(End.Gone, "it's gone"); return; }
+        if (mob == null || mob.BaseId != targetBase) { Finish(End.Gone, "it's gone"); return; }
         if (mob.IsDead || mob.CurrentHp == 0) { Finish(End.Defeated, ""); return; }
+        if (mob.StatusFlags.HasFlag(StatusFlags.InCombat))
+        {
+            var target = QuestSteps.CombatTarget(mob, me.GameObjectId);
+            if (!EnemyRules.MayFight(true, target, ourFight || struckAt != default))
+            {
+                Finish(End.NotOurs, "it is fighting someone else");
+                return;
+            }
+            if (target is EnemyTarget.You or EnemyTarget.YourChocobo) ourFight = true;
+        }
         // Over its time: one that isn't attacking is left; one that attacks is fought on while it can be hit.
         if (now - since > FightFor && !QuestSteps.AttacksMe(mob)) { Finish(End.GaveUp, "the fight took too long"); return; }
         if (mob.CurrentHp < lowestHp)

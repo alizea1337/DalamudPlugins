@@ -902,7 +902,7 @@ public static class StepRules
         })
         {
             Enemy = enemy, Spot = enemy.Position, Territory = s.Territory, Within = EngageWithin, Key = $"fight:{enemy.Id}",
-            OnFoot = !s.Mounted && !s.Flying && (s.InCombat || enemy.Attacking),
+            OnFoot = !s.Mounted && !s.Flying && (s.InCombat || enemy.Attacking || !s.MountReady),
         };
 
     /// <summary>

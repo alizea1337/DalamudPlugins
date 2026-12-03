@@ -320,7 +320,7 @@ public class FightRulesTests
     /// down, Lacovie (2451) appears at Level 4534639 (-106.8, -2.4, 21.5), and the quest wants her defeated too. Then the
     /// report to Fibubb Gah, some 420 yalms off.
     /// </summary>
-    private static QuestScript Lacovie() => new()
+    internal static QuestScript Lacovie() => new()
     {
         Quest = 65536 + 1225, Name = "Luring Lacovie", Giver = 1005550, TargetEnd = 1005550, GiverSpot = Fibubb,
         Enemies = EnemyRules.Read(new[] { ("ENEMY0", 358u), ("ENEMY1", 4534639u) }, new[] { Row(358, 1, 2511, 5, 1), Row(2451, 3, 4534639, 5, 1) },

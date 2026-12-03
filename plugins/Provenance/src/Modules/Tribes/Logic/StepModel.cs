@@ -267,6 +267,8 @@ public sealed class StepSnapshot
     public uint Territory { get; init; }
     public Vector3 Player { get; init; }
     public bool Mounted { get; init; }
+    /// <summary>Mount roulette is available when planning an approach to a quest enemy.</summary>
+    public bool MountReady { get; init; } = true;
     /// <summary>The mount ridden (0 when not mounted or unknown).</summary>
     public uint Mount { get; init; }
     public bool Flying { get; init; }

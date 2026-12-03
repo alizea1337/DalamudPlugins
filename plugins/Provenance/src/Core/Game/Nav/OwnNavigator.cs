@@ -309,14 +309,10 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
             hooks.Steer(order.Move, order.Heading, order.Pitch);
         }
         else Release();
-        if (!Press(order.Press))
+        if (!Press(order.Press) && order.Press == TripPress.Jump && driver.Trip?.JumpRefused(Now) is { } refused)
         {
-            if (order.Press == TripPress.Mount) driver.Trip?.MountRefused(Now);
-            else if (order.Press == TripPress.Jump && driver.Trip?.JumpRefused(Now) is { } refused)
-            {
-                hooks.Steer(false, 0, 0);
-                RejectCrossing(refused);
-            }
+            hooks.Steer(false, 0, 0);
+            RejectCrossing(refused);
         }
         if (order.ResetIdle) ResetIdleTimers();
 

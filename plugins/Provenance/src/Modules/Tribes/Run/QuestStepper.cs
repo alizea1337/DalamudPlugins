@@ -754,6 +754,24 @@ internal sealed unsafe class QuestStepper
                 return;
             }
         }
+        if (p.Kind == StepKind.Fight && p.Enemy is { } planned && !snap.Busy && !travel.AtPortal && !travel.VisitingGiver)
+        {
+            var target = EnemyRules.PlannedTarget(script!, snap, memory, planned);
+            if (target == null)
+            {
+                Note($"on the way, {planned.Name} was no longer ours to fight");
+                travel.Cancel();
+                phase = Phase.Decide;
+                lastPlan = "";
+                return;
+            }
+            if (travel.Current == QuestTravel.State.Failed && !p.OnFoot && !snap.Mounted && !snap.Flying && !snap.MountReady)
+            {
+                travel.Cancel();
+                Approach(p with { Enemy = target, Spot = target.Position, OnFoot = true }, snap);
+                return;
+            }
+        }
         if (p.Kind != StepKind.Go && (p.Target != null || p.Enemy != null) && !travel.AtPortal && !travel.VisitingGiver && snap.Territory == (p.Territory != 0 ? p.Territory : snap.Territory)
             && InReach(p, snap.Player) && !WouldDropBeside(p, snap))
         {
@@ -791,7 +809,7 @@ internal sealed unsafe class QuestStepper
             return;
         }
         // Going for an enemy that is no more (someone else got to it first): decide again.
-        if (p.Enemy != null && now >= nextLook)
+        if (p.Kind != StepKind.Fight && p.Enemy != null && now >= nextLook)
         {
             nextLook = now.AddSeconds(1);
             if (QuestSteps.FindEnemy(p.Enemy.Id) is not { IsDead: false })
@@ -1196,8 +1214,8 @@ internal sealed unsafe class QuestStepper
     {
         // A trip can outlast the objective or another player can engage the mob on the way.
         var target = p.Enemy!;
-        var enemy = snap.Hostiles.FirstOrDefault(e => e.Id == target.Id);
-        if (enemy == null || !EnemyRules.Judge(script!, snap, enemy, memory).Allowed)
+        var enemy = EnemyRules.PlannedTarget(script!, snap, memory, target);
+        if (enemy == null)
         {
             Note($"{target.Name} is no longer a target for this fight");
             phase = Phase.Decide;
@@ -1217,7 +1235,7 @@ internal sealed unsafe class QuestStepper
     private void Engage(StepEnemy enemy, StepSnapshot snap)
     {
         var onlyItem = EnemyRules.ItemOnly(script!, snap, enemy);
-        fighter.Engage(enemy, onlyItem);
+        fighter.Engage(enemy, onlyItem, memory.Fought.Contains(enemy.Id));
         memory.Striking = 0;
         memory.RestSince = default;
         overtimeTold = false;

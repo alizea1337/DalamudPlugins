@@ -264,11 +264,11 @@ public class EnemyRulesTests
         };
 
     private static StepSnapshot Snap(QuestScript q, byte seq, uint zone, Vector3 me, IEnumerable<StepEnemy> mobs, IEnumerable<StepMarker>? markers = null,
-        Dictionary<uint, int>? items = null)
+        Dictionary<uint, int>? items = null, params TodoProgress[] todos)
         => new()
         {
             Quest = q.Quest, Accepted = true, Sequence = seq, AcceptJob = 19, Job = 19, Fighter = true, Territory = zone, Player = me,
-            Hostiles = mobs.ToList(), Markers = markers?.ToList() ?? new List<StepMarker>(), Items = items ?? new Dictionary<uint, int>(),
+            Hostiles = mobs.ToList(), Markers = markers?.ToList() ?? new List<StepMarker>(), Items = items ?? new Dictionary<uint, int>(), Todos = todos,
         };
 
     private static readonly StepMarker EliteMarker = new(Thanalan, new Vector3(128.9f, -0.3f, -9.6f), 125, 60493, 4505574, 0);
@@ -320,11 +320,70 @@ public class EnemyRulesTests
     }
 
     [Fact]
+    public void APlannedPullIsRecheckedWhenTheTargetMovesOrSomeoneElseClaimsIt()
+    {
+        var q = new QuestScript { Enemies = [new(134, 912, 1, true, EnemyTask.DefeatForItem)] };
+        var first = Mob(1, 134, 912, 20, 0, hostile: false);
+        var moved = first with { Position = new(25, 0, 0) };
+        StepEnemy? Recheck(StepEnemy current) => EnemyRules.PlannedTarget(q, Snap(q, 1, Thanalan, Vector3.Zero, [current]), new(), first);
+        Assert.Equal(moved, Recheck(moved));
+        Assert.Null(Recheck(moved with { Target = EnemyTarget.OtherPlayer, InCombat = true }));
+        Assert.Null(Recheck(moved with { InCombat = true }));
+        Assert.Null(Recheck(moved with { Id = 2 }));
+        Assert.Null(Recheck(moved with { BaseId = 9999, Target = EnemyTarget.You, InCombat = true }));
+    }
+
+    [Fact]
+    public void TheObjectScanKeepsNearbyFightersAndTheCurrentQuestsDistantMarkedMobs()
+    {
+        Assert.True(EnemyRules.InView(223 * 223, questKind: true, handlerIcon: 71224, hostile: false, inCombat: false));
+        Assert.False(EnemyRules.InView(223 * 223, true, 0, false, false));
+        Assert.False(EnemyRules.InView(223 * 223, false, 71224, false, false));
+        Assert.True(EnemyRules.InView(100 * 100, true, null, false, false));
+        Assert.True(EnemyRules.InView(100 * 100, false, null, false, true));
+        Assert.False(EnemyRules.InView(101 * 101, false, null, false, true));
+        Assert.False(EnemyRules.InView(0, false, null, false, false));
+    }
+
+    [Fact]
+    public void AShellToScryOnOnlyPullsTheSpriteWhileItsCoresAreOutstanding()
+    {
+        var shell = new ScriptSpot(4505440, Thanalan, new(-194, 0, 119), 0, true);
+        var cores = new ScriptSpot(4505437, Thanalan, new(-58, 0, -150), 0, true);
+        var q = new QuestScript
+        {
+            Quest = 65536 + 1222, Name = "A Shell to Scry On",
+            Enemies = EnemyRules.Read([], [Row(358, 1, 243, 9, 1), Row(134, 1, 912, 9, 1)], _ => null),
+            Todos = [new(0, 1, 1, [shell], "Obtain a shell from an iron tortoise."),
+                new(1, 1, 2, [cores], "Obtain fire sprite cores from wildfire sprites.")],
+        };
+        var sprite = Mob(1, 134, 912, -58, -150, hostile: false) with { Name = "Wildfire Sprite" };
+        var tortoise = Mob(2, 358, 243, -194, 119, hostile: false) with { Name = "Iron Tortoise" };
+        StepSnapshot AtCores(bool shellDone, bool coresDone, params StepEnemy[] enemies)
+            => Snap(q, 1, Thanalan, cores.Position, enemies, todos: [new(0, shellDone, shellDone ? 1u : 0u, 1, 0),
+                new(1, coresDone, coresDone ? 2u : 1u, 2, 0)]);
+
+        Assert.Equal(sprite, StepRules.Decide(q, AtCores(false, false, sprite), new(), DateTime.UnixEpoch).Enemy);
+        Assert.Equal(sprite, EnemyRules.Next(q, AtCores(true, false, sprite), new()));
+        var stillMarked = sprite with { Icon = 71224, Held = true };
+        var afterCores = AtCores(false, true, stillMarked);
+        Assert.Null(EnemyRules.Next(q, afterCores, new()));
+        Assert.Equal(tortoise, EnemyRules.Next(q, Snap(q, 1, Thanalan, shell.Position, [tortoise], todos: afterCores.Todos.ToArray()), new()));
+        // A localised name may be declined differently in the objective; the locations still distinguish them.
+        Assert.Null(EnemyRules.Next(q, AtCores(false, true, stillMarked with { Name = "unmatched localised form" }), new()));
+        Assert.Null(EnemyRules.Next(q, AtCores(true, true, stillMarked), new()));
+        // Quest variables changed during combat. Wait for the next readable list before starting another optional fight.
+        var unread = new StepSnapshot { Quest = q.Quest, Accepted = true, Sequence = 1, Fighter = true, Territory = Thanalan,
+            Player = cores.Position, InCombat = true, ScriptRead = false, Hostiles = [sprite] };
+        Assert.Null(EnemyRules.Next(q, unread, new()));
+    }
+
+    [Fact]
     public void StartsTheFightWithTheIdleQuestSpawnWhenOnlyItsNameplateIsMarked()
     {
         var q = Shaft();
-        var spawn = Mob(1, 5550, 4100, 297, 175, hostile: false, drawn: 71224);
-        var far = spawn with { Id = 2, Position = new Vector3(500, 0, 500) };
+        var spawn = Mob(1, 5550, 4100, 297, 175, hostile: false, drawn: 71224) with { Position = new(297, -70, 175) };
+        var far = spawn with { Id = 2, Position = new Vector3(375, -70, 175) };
         var s = Snap(q, 1, Forelands, far.Position, [far, spawn]);
 
         var plan = StepRules.Decide(q, s, new StepMemory(), DateTime.UnixEpoch);
@@ -371,17 +430,18 @@ public class EnemyRulesTests
     }
 
     [Theory]
-    [InlineData(true, false, 44, true)]
-    [InlineData(false, false, 223, false)]
-    [InlineData(true, true, 44, false)]
-    public void LuringLacovieApproachesTheMarkedTortoiseForCombat(bool inCombat, bool mounted, float distance, bool onFoot)
+    [InlineData(true, false, true, 44, true)]
+    [InlineData(false, false, true, 223, false)]
+    [InlineData(false, false, false, 80, true)]
+    [InlineData(true, true, true, 44, false)]
+    public void LuringLacovieApproachesTheMarkedTortoiseForCombat(bool inCombat, bool mounted, bool mountReady, float distance, bool onFoot)
     {
-        var q = new QuestScript { Quest = 65536 + 1225, Enemies = [new QuestEnemy(358, 2511, 1, true, EnemyTask.Defeat)] };
+        var q = FightRulesTests.Lacovie();
         var tortoise = Mob(1, 358, 2511, distance, 0, hostile: false, icon: 71224, held: true);
         var s = new StepSnapshot
         {
             Quest = q.Quest, Accepted = true, Sequence = 1, Job = 31, Fighter = true, Territory = Thanalan,
-            Hostiles = [tortoise], InCombat = inCombat, Mounted = mounted,
+            Hostiles = [tortoise], InCombat = inCombat, Mounted = mounted, MountReady = mountReady,
         };
 
         var plan = StepRules.Decide(q, s, new StepMemory(), DateTime.UnixEpoch);
@@ -394,7 +454,7 @@ public class EnemyRulesTests
     [Fact]
     public void LuringLacovieApproachesTheHuntingAreaWhenOnlyTheHandlerStillListsTheTortoise()
     {
-        var q = new QuestScript { Quest = 65536 + 1225, Enemies = [new QuestEnemy(358, 2511, 1, true, EnemyTask.Defeat)] };
+        var q = FightRulesTests.Lacovie();
         var area = new StepMarker(Thanalan, new Vector3(-106, -1, -18), 50, 60493, 1, 0);
         var tortoise = new StepObject(1, 358, StepObjectKind.Npc, "bronze tortoise", area.Position, 71224, true, true);
         var s = new StepSnapshot
@@ -733,6 +793,8 @@ public class EnemyRulesTests
         // One the quest marks is the run's even when it was found subdued (after a knock-out, say).
         var marked = theirs with { Drawn = 71224 };
         Assert.Equal(EnemyVerdict.Subdued, EnemyRules.Judge(q, Snap(q, 1, Thanalan, AtGround, new[] { marked }, items: Ash), marked, new StepMemory()).Verdict);
+        var claimed = marked with { Target = EnemyTarget.OtherPlayer, InCombat = true };
+        Assert.Equal(EnemyVerdict.No, EnemyRules.Judge(q, Snap(q, 1, Thanalan, AtGround, [claimed], items: Ash), claimed, new()).Verdict);
     }
 
     // ------------------------------------------------------------------ which one next

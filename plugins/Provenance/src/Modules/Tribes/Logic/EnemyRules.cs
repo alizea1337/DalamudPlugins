@@ -182,6 +182,19 @@ public static class EnemyRules
 
     // ------------------------------------------------------------------ the filter
 
+    /// <summary>A distant loaded mob needs the current quest handler's own mark to be followed.</summary>
+    public static bool InView(float distanceSquared, bool questKind, uint? handlerIcon, bool hostile, bool inCombat)
+        => questKind && handlerIcon.GetValueOrDefault() != 0
+           || distanceSquared <= ViewRange * ViewRange && (questKind || handlerIcon.HasValue || hostile || inCombat);
+
+    /// <summary>An idle target can be engaged first. A target already fighting must be fighting us.</summary>
+    public static bool MayFight(bool inCombat, EnemyTarget target, bool began)
+        => !inCombat || target is EnemyTarget.You or EnemyTarget.YourChocobo || target == EnemyTarget.None && began;
+
+    /// <summary>Recheck a planned fight against the current enemies and quest progress after travelling.</summary>
+    public static StepEnemy? PlannedTarget(QuestScript q, StepSnapshot s, StepMemory m, StepEnemy planned)
+        => s.Hostiles.FirstOrDefault(e => e.Id == planned.Id && e.BaseId == planned.BaseId && Judge(q, s, e, m).Allowed);
+
     /// <summary>What to make of a mob: fought (and why), or left alone (and why).</summary>
     /// <param name="m">What the run remembers (which enemies it fought); null for a look that fights nothing (the watch).</param>
     public static EnemyJudgement Judge(QuestScript q, StepSnapshot s, StepEnemy e, StepMemory? m = null)
@@ -230,6 +243,8 @@ public static class EnemyRules
             : null;
         // The run's own fight: it began it (the mob attacked, or lost health to the run), or its attack has just gone out.
         var mine = m != null && (m.Fought.Contains(e.Id) || m.Striking == e.Id);
+        if (!MayFight(e.InCombat, e.Target, mine))
+            return No(e.FightsOther ? "someone else is fighting it" : "in combat, and not with you");
 
         // Subdued (it attacks no more, takes no damage and waits for the quest's item): the item goes on it when the
         // quest marks it or the run is the one that subdued it. Someone else's, at the same spawn point, is left alone.
@@ -241,16 +256,14 @@ public static class EnemyRules
                 : No("subdued, but not by the run, and the quest doesn't mark it");
         }
         if (!e.Hostile && (!defeat || e.Weakened)) return No("no defeat target here");
-        if (e.FightsOther) return No("someone else is fighting it");
-        // In combat, but not with the character or the chocobo, and not a fight the run began: someone else's (a mob
-        // can be without a target between two attacks). As the order run's monster farming leaves such mobs alone.
-        if (e.InCombat && !e.AttacksMe && !mine) return No("in combat, and not with you");
+        var namedDefeat = e.NameId != 0 && lines.Any(l => l.Field && l.Name == e.NameId && l.Task != EnemyTask.UseItem);
+        if (!e.Hostile && namedDefeat && !OpenFieldObjective(q, s, e)) return No("its quest objective is complete or cannot be identified");
         if (mark != null && (e.Hostile || e.Icon != 0 || atSpawn))
             return new EnemyJudgement(EnemyVerdict.Marked, mark);
 
         // Field mobs can be passive until the first hit. Match both game IDs against a defeat objective.
         // A shared base, a nameplate from another quest, or an item-use objective alone cannot start a fight.
-        if (!e.Hostile && (e.NameId == 0 || !lines.Any(l => l.Field && l.Name == e.NameId && l.Task != EnemyTask.UseItem)))
+        if (!e.Hostile && !namedDefeat)
             return No("the quest doesn't identify this passive mob here");
 
         // 3. A field-mob line: kind and name match, inside the marked area. Close by, where the game would draw the
@@ -271,6 +284,22 @@ public static class EnemyRules
     }
 
     private static EnemyJudgement No(string why) => new(EnemyVerdict.No, why);
+
+    // Two different field mobs can share a sequence. Once a line is ticked, an unmarked mob needs an open
+    // line naming it, or a hunting area belonging only to open lines. A lingering icon cannot reopen a named line.
+    private static bool OpenFieldObjective(QuestScript q, StepSnapshot s, StepEnemy e)
+    {
+        var lines = q.TodosAt(s.Sequence);
+        if (!s.ScriptRead && lines.Skip(1).Any()) return false;
+        if (!s.Todos.Any(t => t.Checked)) return true;
+        if (s.Todos.All(t => t.Checked)) return false;
+        var closed = s.Todos.Where(t => t.Checked).Select(t => t.Index).ToHashSet();
+        var named = lines.Where(t => e.Name.Length != 0 && t.Text.Contains(e.Name, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (named.Count != 0) return named.Any(t => !closed.Contains(t.Index));
+        var nearby = lines.Where(t => t.Spots.Any(p => p.Area && p.Territory == s.Territory && Flat(p.Position, e.Position) <= DefaultArea)).ToList();
+        if (nearby.Count == 0) return e.Icon != 0;
+        return nearby.Any(t => !closed.Contains(t.Index)) && (e.Icon != 0 || nearby.All(t => !closed.Contains(t.Index)));
+    }
 
     /// <summary>A nameplate icon that marks a quest's target (anything drawn but the FATE NPC icons).</summary>
     public static bool QuestIcon(uint drawn) => drawn != 0 && Array.IndexOf(FateIcons, drawn) < 0;
