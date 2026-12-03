@@ -789,17 +789,20 @@ public class FightRulesTests
         Assert.Equal(StepKind.MountAction, attacked.Kind);
     }
 
-    [Fact]
-    public void TheQuestMountLeavesAnotherPlayersAntAloneEvenWhenListedAsAnNpc()
+    [Theory]
+    [InlineData(2)]
+    [InlineData(255)]
+    public void TheQuestMountLeavesAnotherPlayersAntAloneEvenWhenListedAsAnNpc(byte sequence)
     {
         var q = Ants();
         var ant = Mob(5, 8593, 7100, 483, 352, EnemyTarget.OtherPlayer, drawn: 71224, hostile: false);
         var npc = Obj(ant.Id, ant.BaseId, 483, 352, StepObjectKind.Npc, 71224);
-        var s = Snap(q, 2, Fringes, new Vector3(470, 42, 345), [ant], [npc], mounted: true, mount: Marid);
+        var s = Snap(q, sequence, Fringes, new Vector3(470, 42, 345), [ant], [npc], mounted: true, mount: Marid);
 
         var plan = Decide(q, s);
 
         Assert.NotEqual(StepKind.MountAction, plan.Kind);
+        if (sequence == 255) Assert.Equal(StepKind.Dismount, plan.Kind);
         Assert.Null(plan.Enemy);
         Assert.Null(plan.Target);
     }
