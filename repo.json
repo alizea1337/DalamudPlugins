@@ -40,7 +40,7 @@
     "InternalName": "Provenance",
     "Punchline": "Turns a Teamcraft list into finished items: gathers, fishes, buys and crafts every material for you.",
     "Description": "Provenance takes a Teamcraft list (link, copied text or import string) or items you pick in its recipe browser, works out every material down to the crystals, then gets everything and crafts it in one run: items from your retainers, master books and folklore tomes from scrip exchanges (earning the scrips with collectables when needed), vendors, monster drops with a basic combo, its own gathering including timed nodes and collectables, its own fishing and spearfishing including mooch chains, Fisher's Intuition and fish windows, and crafting with Raphael rotations. Expeditions include Cosmic Exploration, Custom Deliveries, Grand Company, Logbook, Ocean Fishing and the Diadem. Provenance uses its own navigation by default. Open /provenance to get started.",
-    "Changelog": "**Neutral quest enemies and garden gates**\n\n- **Allied society dailies.** Tribes can approach and land the first hit on a passive enemy required by the current defeat objective, including Wildfire Sprites in *A Shell to Scry On*. It checks the objective and who is fighting the creature before attacking. If it cannot mount for the approach, it can try on foot.\n- **Quest progress.** In *Luring Lacovie*, Tribes stops hunting Bronze Tortoises after the third kill. In translated journals it can tell which enemy is still needed when two objectives share a hunting area.\n- **Housing.** The Garden Gate and Gardener's Gate now have a walkable opening on the furnished ward map. Routes and the map overlay can connect the street to the garden when the way between the posts is clear.\r\n",
+    "Changelog": "**Ga Zi's workshop and custom deliveries at the scrip cap**\n\n- **The Sly Salvages.** Tribes answers Ga Zi's invitation to enter the workshop. Once inside, it searches the golem sites until the four required golems are defeated, then takes the waymaker bomb to the swaystone. After a loading screen, Tribes gives quest objects time to reappear even when you stay in the same zone.\n- **Custom Deliveries.** Under **Expeditions → Custom Deliveries → Options**, turn on **Hand in even when scrips would be lost** to continue with any client or goal. Only purple or orange scrips above the cap are lost. With this option on, the **Scrips** goal favours rewards you can still keep.\r\n",
     "Tags": [
       "crafting",
       "gathering",
@@ -62,12 +62,12 @@
     "FeedbackMessage": null,
     "IsHide": false,
     "IsTestingExclusive": false,
-    "AssemblyVersion": "0.32.8.0",
-    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.32.8/latest.zip",
-    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.32.8/latest.zip",
+    "AssemblyVersion": "0.32.9.0",
+    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.32.9/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.32.9/latest.zip",
     "TestingAssemblyVersion": null,
     "TestingDalamudApiLevel": null,
     "DownloadLinkTesting": null,
-    "LastUpdate": 1796323238
+    "LastUpdate": 1796328549
   }
 ]
