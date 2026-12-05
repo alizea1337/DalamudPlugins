@@ -56,7 +56,7 @@ internal sealed class DeliveriesModule : IModule, IFrameObserver
     public void Observe()
     {
         var data = core.Plans.Catalog?.Deliveries();
-        Titles.Observe(data);
+        Titles.Observe(data, Loop.Active);
         Planning.Observe();
         Game.Deliveries.Observe(data);
     }

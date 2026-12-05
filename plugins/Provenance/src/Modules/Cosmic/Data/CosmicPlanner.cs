@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using Provenance.Core;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Crafting;
@@ -9,17 +10,6 @@ using Provenance.Modules.Cosmic.Game;
 using Provenance.Modules.Cosmic.Logic;
 
 namespace Provenance.Modules.Cosmic.Data;
-
-/// <summary>The food and medicine the plan suggests: with them a class reliably golds a better mission.</summary>
-/// <param name="MinutesSaved">How much sooner the goal is reached; null when the goal has no end (then <paramref name="ExtraPerHour"/> says it).</param>
-internal sealed record ConsumableHint(uint ClassJob, uint Food, bool FoodHq, int FoodCount, uint Medicine, bool MedicineHq, int MedicineCount,
-    MissionChoice Without, MissionChoice With, double? MinutesSaved, double ExtraPerHour);
-
-/// <param name="Problem">Why the class can't take missions at all ("no gearset saved"), or null.</param>
-/// <param name="Pending">Rotations are still being worked out, or more missions are about to be judged: the ranking may still change.</param>
-/// <param name="Judged">Missions whose rotation is worked out, of <paramref name="Total"/> to judge.</param>
-internal sealed record CosmicClassPlan(uint ClassJob, int Level, MissionRanking Ranking, string? Problem, ConsumableHint? Hint, bool Pending = false,
-    int Judged = 0, int Total = 0);
 
 /// <param name="ToGoal">Time left to the goal at the best class's pace; null when the goal has no end or nothing can be done.</param>
 /// <param name="Settled">The rotations are worked out (or the time for it is up): the ranking holds until something changes.</param>
@@ -84,21 +74,32 @@ internal sealed class CosmicPlanner
     public ulong CurrentCharacter => character;
     public ArtifactModule? LaunchToCheck { get; private set; }
     private DateTime nextRead;
-    private volatile bool classPreviewRequested;
-    private volatile CosmicPlan? classPreview;
+    private const int PreviewRequested = 1, HintsRequested = 2;
+    private int previewRequests;
+    private sealed record Preview(CosmicGoal Goal, CosmicPlan Plan);
+    private volatile Preview? classPreview;
 
     // Drawing only asks for a preview. Plan() may read live research and must run on the framework thread.
-    public CosmicPlan? RequestClassPreview()
+    public CosmicPlan? RequestClassPreview(bool hints = false)
     {
-        classPreviewRequested = true;
-        return classPreview;
+        Interlocked.Or(ref previewRequests, hints ? HintsRequested : PreviewRequested);
+        var preview = classPreview;
+        return preview?.Goal == core.Config.Cosmic.Goal ? preview.Plan : null;
     }
 
-    public void ObserveClassPreview()
+    public void ObserveClassPreview(bool liveTools)
     {
-        if (!classPreviewRequested) return;
-        classPreviewRequested = false;
-        classPreview = StellarPlayer.PlayerLoaded && !StellarPlayer.LoggedOut ? Plan() : null;
+        var requests = Interlocked.Exchange(ref previewRequests, 0);
+        if (requests == 0 && classPreview == null) return;
+        var goal = core.Config.Cosmic.Goal;
+        if (character == 0 || goal == CosmicGoal.Tools && !liveTools || !StellarPlayer.PlayerLoaded || StellarPlayer.LoggedOut)
+        {
+            classPreview = null;
+            return;
+        }
+        if (classPreview?.Goal != goal) classPreview = null;
+        if (requests != 0)
+            classPreview = new(goal, Plan(fresh: classPreview == null, hints: (requests & HintsRequested) != 0));
     }
 
     public void ObserveCharacter()
@@ -161,13 +162,15 @@ internal sealed class CosmicPlanner
     }
 
     private bool lastWithHints;
+    private CosmicGoal lastGoal;
 
     /// <param name="fresh">Rebuild now rather than within the second.</param>
     /// <param name="hints">Also work out the food and medicine suggestions (the Plan page; they cost rotations of their own).</param>
     public CosmicPlan Plan(bool fresh = false, bool hints = false)
     {
-        if (!fresh && last != null && DateTime.UtcNow - builtAt < TimeSpan.FromSeconds(1) && (lastWithHints || !hints)) return last;
+        if (!fresh && lastGoal == core.Config.Cosmic.Goal && last != null && DateTime.UtcNow - builtAt < TimeSpan.FromSeconds(1) && (lastWithHints || !hints)) return last;
         builtAt = DateTime.UtcNow;
+        lastGoal = core.Config.Cosmic.Goal;
         lastWithHints = hints;
         last = Build(hints);
         return last;
@@ -261,9 +264,8 @@ internal sealed class CosmicPlanner
             if (toGoal is { } t && s.TimeLimitMinutes > 0 && t.TotalMinutes > s.TimeLimitMinutes) toGoal = TimeSpan.FromMinutes(s.TimeLimitMinutes);
         }
         // The food suggestion is worked out in Cosmocredits: not for the tool and score goals.
-        if (withHints && !ByClass(s.Goal) && !localCurrency) foreach (var c in classes) WithHint(c, needed, s);
-        else hints.Clear();
-        return new CosmicPlan(planet, classes.OrderByDescending(c => c.Ranking.Best?.ValuePerHour ?? -1).ToList(), best, toGoal, needed, null, ranksKnown,
+        var ranked = CosmicClassPlan.Ranked(classes, withHints && !ByClass(s.Goal) && !localCurrency ? c => HintFor(c, needed, s) : null);
+        return new CosmicPlan(planet, ranked, best, toGoal, needed, null, ranksKnown,
             settled, secondsLeft, order, focus);
     }
 
@@ -795,36 +797,29 @@ internal sealed class CosmicPlanner
     /// The suggestion for a class: judged again with the crafting food and medicine picked under Settings, Crafting
     /// (those in the bags), does a better mission reliably gold? Only while the suggestion isn't taken yet.
     /// </summary>
-    private void WithHint(CosmicClassPlan plan, int needed, CosmicSettings s)
+    private ConsumableHint? HintFor(CosmicClassPlan plan, int needed, CosmicSettings s)
     {
-        hints.Remove(plan.ClassJob);
-        if (s.UseConsumables || plan.Ranking.Best is not { } without || plan.Problem != null) return;
+        if (s.UseConsumables || plan.Ranking.Best is not { } without || plan.Problem != null) return null;
         var (food, medicine) = core.Config.Consumables.For(Core.Logic.Character.Discipline.Hand);
         var foodId = food.ItemId != 0 && GameState.BagCount(food.ItemId) > 0 ? food.ItemId : 0;
         var potionId = medicine.ItemId != 0 && GameState.BagCount(medicine.ItemId) > 0 ? medicine.ItemId : 0;
-        if (foodId == 0 && potionId == 0) return;
+        if (foodId == 0 && potionId == 0) return null;
         var foodHq = food.Hq && GameState.BagCount(food.ItemId, true) > 0;
         var potionHq = medicine.Hq && GameState.BagCount(medicine.ItemId, true) > 0;
         var job = core.Plans.Profile?.Job(plan.ClassJob);
-        if (job == null || core.Plans.Catalog is not { } catalog || TargetPlanet(s) is not { } planet) return;
+        if (job == null || core.Plans.Catalog is not { } catalog || TargetPlanet(s) is not { } planet) return null;
         var candidates = Candidates(catalog.Cosmic(), planet, plan.ClassJob, job.Level, Game.Cosmic.Loaded, out _)
             .Take(judgeLimit.GetValueOrDefault(plan.ClassJob, JudgeFirst)).ToList();
         var with = CosmicPicker.Rank(candidates, m => Judge(m, job.Level, job.Stats, job.Manipulation, (foodId, foodHq, potionId, potionHq)), Record).Best;
-        if (with == null || with.CreditsPerHour <= without.CreditsPerHour * 1.05) return;
+        if (with == null || with.CreditsPerHour <= without.CreditsPerHour * 1.05) return null;
 
         var minutesWith = needed > 0 ? needed / with.CreditsPerHour * 60 : s.TimeLimitMinutes;
         var minutesWithout = needed > 0 ? needed / without.CreditsPerHour * 60 : (double?)null;
         var lasting = minutesWith > 0 ? minutesWith : 60;
-        var hint = new ConsumableHint(plan.ClassJob, foodId, foodHq, foodId == 0 ? 0 : (int)Math.Ceiling(lasting / 30.0),
+        return new ConsumableHint(plan.ClassJob, foodId, foodHq, foodId == 0 ? 0 : (int)Math.Ceiling(lasting / 30.0),
             potionId, potionHq, potionId == 0 ? 0 : (int)Math.Ceiling(lasting / 15.0), without, with,
             minutesWithout is { } mw ? mw - minutesWith : null, with.CreditsPerHour - without.CreditsPerHour);
-        hints[plan.ClassJob] = hint;
     }
-
-    private readonly Dictionary<uint, ConsumableHint> hints = new();
-
-    /// <summary>The food and medicine suggestion for a class, from the last plan.</summary>
-    public ConsumableHint? Hint(uint classJob) => core.Config.Cosmic.UseConsumables ? null : hints.GetValueOrDefault(classJob);
 
     public static string JobName(uint classJob)
     {

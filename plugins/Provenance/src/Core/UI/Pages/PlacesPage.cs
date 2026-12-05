@@ -27,7 +27,7 @@ internal sealed class PlacesPage : Page
 {
     private const float LabelColumn = 170f;
     private const float RowIcon = 34f;
-    private static readonly string[] Rules = { "Craft where it's safe", "Go to a crafting place" };
+    private static readonly string[] Rules = { "Craft where it's safe", "Go to the nearest place" };
 
     private string spotName = "";
     private int spotRadius = (int)SavedPlace.DefaultRadius;
@@ -67,7 +67,8 @@ internal sealed class PlacesPage : Page
         var w = MathF.Min(ImGui.GetContentRegionAvail().X, 760 * s);
         if (!Ui.Collecting)
         {
-            Ui.Heading("Places", "Choose where the run crafts and where it goes when it ends. Places in the current zone come first.");
+            Ui.Heading("Places", "Choose where the run crafts and where it goes when it ends. By default it picks the nearest ticked place by travel time, "
+                                 + "with places in this zone first. When several are about as near, it picks one at random.");
             ImGui.Dummy(new Vector2(0, 2 * s));
             DrawOldNote(w);
         }
@@ -443,7 +444,9 @@ internal sealed class PlacesPage : Page
         }
         ImGui.Dummy(new Vector2(0, 6 * s));
         var a = "Right there when it's safe already: in a city, an inn room, a housing district or a house, or by an aetheryte. Out in the field, at the zone's nearest aetheryte.";
-        var b = "Travels to a place ticked \"Craft here\" in another zone. With none it can reach, it crafts where it's safe.";
+        var b = randomise ? "Travels to a random reachable place ticked \"Craft here\" in another zone."
+            : "Travels to the nearest reachable place ticked \"Craft here\" in another zone.";
+        b += " With none it can reach, it crafts where it's safe.";
         using (Ui.Setting("When this zone has no crafting place", $"{Rules[0]}: {a} {Rules[1]}: {b}"))
         {
             using (Ui.F.Strong.Push()) Ui.Text("When this zone has no crafting place");

@@ -36,6 +36,15 @@ public readonly record struct CraftDecision(CraftAt At, int? Place = null);
 /// <summary>Which saved place a run goes to: pure, so it's tested without the game.</summary>
 public static class PlaceChoice
 {
+    /// <summary>The Run page describes the rule because the crafting zone may only be known after gathering.</summary>
+    public static string OrderCraftRule(NoPlaceRule rule, bool randomise)
+    {
+        var choice = randomise ? "one at random" : "the nearest one";
+        return rule == NoPlaceRule.CraftWhereSafe
+            ? $"If this zone has a reachable crafting place, the run picks {choice}."
+            : $"If the run can reach a crafting place, it picks {choice}, with places in this zone first.";
+    }
+
     /// <summary>
     /// The place to go to: places in this zone first, else every place; of those the nearest by travel time, picked at
     /// random among the ones about as near (so the run doesn't go to the same one every time). Null when there are none.

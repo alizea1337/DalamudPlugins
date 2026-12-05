@@ -25,6 +25,8 @@ internal sealed class PlanPage : Page
     private const float RowHeight = 36f;
 
     private DateTime favouriteSavedUntil;
+    private string? copiedName;
+    private double copiedUntil;
     private DateTime clearArmedUntil = DateTime.MinValue;
     private static OrderEstimate currentEstimate = OrderEstimate.Empty;
 
@@ -415,28 +417,40 @@ internal sealed class PlanPage : Page
         Ui.EndCard();
     }
 
-    private static void PlanItemName(string name, Vector4? colour = null, float? wrapWidth = null)
+    private bool PlanItemName(string name, Vector4? colour = null, float? wrapWidth = null)
     {
         if (wrapWidth is { } width) Ui.Wrapped(name, colour ?? Palette.Text, Math.Max(1f, width));
         else Ui.Text(name, colour);
-        if (!ImGui.IsItemHovered()) return;
+        if (!ImGui.IsItemHovered()) return false;
         ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
-        if (ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left)) ImGui.SetClipboardText(name);
+        if (ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left)) CopyName(name);
+        Ui.ShowTooltip(JustCopied(name) ? "Copied" : "Double-click to copy the name");
+        return true;
     }
 
-    private static void PlanItemNameAt(string name, Vector2 position, float right, Vector4 colour)
+    private bool PlanItemNameAt(string name, Vector2 position, float right, Vector4 colour)
     {
-        if (right <= position.X) return;
+        if (right <= position.X) return false;
         ImGui.SetCursorScreenPos(position);
         ImGui.PushClipRect(position, new Vector2(right, position.Y + ImGui.GetTextLineHeight()), true);
-        PlanItemName(name, colour);
+        var hovered = PlanItemName(name, colour);
         ImGui.PopClipRect();
+        return hovered;
     }
 
-    private static void CopyItemName(string id, string name)
+    private bool JustCopied(string name) => copiedName == name && ImGui.GetTime() < copiedUntil;
+
+    private void CopyName(string name)
     {
-        if (Ui.IconButton(id, FontAwesomeIcon.Copy, "Copy item name", size: 28))
-            ImGui.SetClipboardText(name);
+        ImGui.SetClipboardText(name);
+        copiedName = name;
+        copiedUntil = ImGui.GetTime() + 1.5;
+    }
+
+    private void CopyItemName(string id, string name)
+    {
+        if (Ui.IconButton(id, FontAwesomeIcon.Copy, JustCopied(name) ? "Copied" : "Copy item name", size: 28))
+            CopyName(name);
     }
 
     /// <summary>How many to get yourself: what's missing, or for bait the run only crafts after the fishing, the casts it lacks.</summary>
@@ -747,7 +761,7 @@ internal sealed class PlanPage : Page
         float lw;
         using (Ui.F.Strong.Push()) lw = ImGui.CalcTextSize(leftText).X;
         var leftX = barX - 14 * s - lw;
-        PlanItemNameAt(name, new Vector2(tx, textY), leftX - 8 * s, done ? Palette.TextMuted : Palette.Text);
+        var nameHovered = PlanItemNameAt(name, new Vector2(tx, textY), leftX - 8 * s, done ? Palette.TextMuted : Palette.Text);
 
         // Detail chips: how it is obtained when that needs saying, as much of it as fits before the counts.
         FitChips(Chips(line, catalog), chipX, start.Y + (h - 20 * s) / 2, leftX - 12 * s);
@@ -759,7 +773,7 @@ internal sealed class PlanPage : Page
         using (Ui.F.Strong.Push())
             dl.AddText(new Vector2(leftX, textY), Palette.U32(done ? Palette.Accent : Palette.Text), leftText);
 
-        if (hovered) Ui.ShowTooltip(RowTooltip(line, catalog));
+        if (hovered && !nameHovered) Ui.ShowTooltip(RowTooltip(line, catalog));
 
         ImGui.SetCursorScreenPos(new Vector2(start.X, start.Y + h));
         ImGui.Dummy(new Vector2(width, 0));

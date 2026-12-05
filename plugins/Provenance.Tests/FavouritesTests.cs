@@ -59,12 +59,24 @@ public class FavouritesTests
         order.Lines.Clear();
         order.Add(3, 1);
 
-        var stored = System.Text.Json.JsonSerializer.Serialize(favourites);
-        var restored = System.Text.Json.JsonSerializer.Deserialize<List<FavouriteOrder>>(stored)!;
+        var restored = DalamudConfigJson.Reload(favourites);
         var loaded = Assert.Single(restored).ToOrder();
         Assert.Equal("Supplies", loaded.Name);
         Assert.Equal(new[] { (1u, 7, 37825u, true), (2u, 13, 0u, false) },
             loaded.Lines.Select(l => (l.ItemId, l.Quantity, l.RecipeId, l.Hq)));
+    }
+
+    [Fact]
+    public void Reads_a_favourite_written_by_the_plugin_assembly()
+    {
+        var favourite = DalamudConfigJson.Read<FavouriteOrder>("""
+            {"$type":"Provenance.Modules.Orders.Logic.FavouriteOrder, Provenance","Name":"Workshop","Lines":[
+              {"$type":"Provenance.Core.Logic.Orders.OrderLine, Provenance","ItemId":1,"Quantity":7,"RecipeId":37825,"Hq":true}]}
+            """);
+        var order = favourite.ToOrder();
+        Assert.Equal("Workshop", order.Name);
+        var line = Assert.Single(order.Lines);
+        Assert.Equal((1u, 7, 37825u, true), (line.ItemId, line.Quantity, line.RecipeId, line.Hq));
     }
 
     [Fact]

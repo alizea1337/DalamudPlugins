@@ -15,6 +15,19 @@ public class CosmicPickerTests
             StellarAction.None, 0, new MissionReward(credits, 10, 0));
 
     [Fact]
+    public void A_hint_free_build_leaves_the_published_class_hint_intact()
+    {
+        var without = new MissionChoice(Mission(1, 10), new(Tier.Gold, Basis.Estimated, "", 60), 10, 600);
+        var withFood = without with { Mission = Mission(2, 20), Credits = 20, CreditsPerHour = 1200 };
+        CosmicClassPlan[] classes = [new(8, 100, new([without], [], false), null, null)];
+        var hint = new ConsumableHint(8, 100, true, 1, 0, false, 0, without, withFood, null, 600);
+        var published = CosmicClassPlan.Ranked(classes, _ => hint);
+        var withoutHints = CosmicClassPlan.Ranked(classes, null);
+        Assert.Null(Assert.Single(withoutHints).Hint);
+        Assert.Same(hint, Assert.Single(published).Hint);
+    }
+
+    [Fact]
     public void Gold_missions_are_ranked_by_credits_per_hour()
     {
         var quick = Mission(1, 10);  // 10 credits base, 60 s

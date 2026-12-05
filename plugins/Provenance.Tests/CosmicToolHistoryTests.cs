@@ -1,5 +1,4 @@
 using System;
-using System.Text.Json;
 using Provenance.Modules.Cosmic.Logic;
 using Xunit;
 
@@ -29,7 +28,7 @@ public class CosmicToolHistoryTests
         Assert.True(history.Remember(11, 8, new ToolProgress(8, 3, 5, amounts), Now));
         Assert.True(history.Remember(22, 8, null, Now));
         amounts[2] = 900;
-        var stored = JsonSerializer.Deserialize<CosmicToolHistory>(JsonSerializer.Serialize(history))!;
+        var stored = DalamudConfigJson.Reload(history);
         var record = stored.For(11, 8)!;
         Assert.Equal(3, record.Tool!.Held);
         Assert.Equal(5, record.Tool.Unlocked);
@@ -39,6 +38,22 @@ public class CosmicToolHistoryTests
         Assert.Null(stored.For(22, 8)!.Tool);
         Assert.Null(stored.For(11, 9));
         Assert.Null(stored.For(0, 8));
+    }
+
+    [Fact]
+    public void Reads_nested_tool_records_written_by_the_plugin_assembly()
+    {
+        var history = DalamudConfigJson.Read<CosmicToolHistory>("""
+            {"$type":"Provenance.Modules.Cosmic.Logic.CosmicToolHistory, Provenance","Characters":{
+              "$type":"System.Collections.Generic.Dictionary`2[[System.UInt64, System.Private.CoreLib],[System.Collections.Generic.Dictionary`2[[System.UInt32, System.Private.CoreLib],[Provenance.Modules.Cosmic.Logic.ConfirmedTool, Provenance]], System.Private.CoreLib]], System.Private.CoreLib",
+              "41":{"$type":"System.Collections.Generic.Dictionary`2[[System.UInt32, System.Private.CoreLib],[Provenance.Modules.Cosmic.Logic.ConfirmedTool, Provenance]], System.Private.CoreLib",
+                "8":{"$type":"Provenance.Modules.Cosmic.Logic.ConfirmedTool, Provenance","ConfirmedUtc":"1970-01-01T00:00:00Z",
+                  "Tool":{"$type":"Provenance.Modules.Cosmic.Logic.ToolProgress, Provenance","ClassJob":8,"Held":3,"Unlocked":5,"Current":[0,7,31,6,9,1,44]}}}}}
+            """);
+        var record = Assert.IsType<ConfirmedTool>(history.For(41, 8));
+        Assert.Equal(Now, record.ConfirmedUtc);
+        Assert.Equal((8u, 3, 5), (record.Tool!.ClassJob, record.Tool.Held, record.Tool.Unlocked));
+        Assert.Equal(new[] { 0, 7, 31, 6, 9, 1, 44 }, record.Tool.Current);
     }
 
     [Fact]

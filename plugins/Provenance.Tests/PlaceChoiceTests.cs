@@ -99,6 +99,17 @@ public class PlaceChoiceTests
         Assert.Equal(new CraftDecision(CraftAt.Place, 2), d);
     }
 
+    [Theory]
+    [InlineData(false, "the nearest one")]
+    [InlineData(true, "one at random")]
+    public void The_run_step_only_offers_a_place_in_this_zone_under_the_safe_rule(bool randomise, string choice)
+    {
+        var decision = PlaceChoice.ForCrafting([Option(1, 40)], NoPlaceRule.CraftWhereSafe, false, false, true, new Random(1), randomise: randomise);
+        Assert.Equal(CraftAt.Aetheryte, decision.At);
+        Assert.Equal($"If this zone has a reachable crafting place, the run picks {choice}.",
+            PlaceChoice.OrderCraftRule(NoPlaceRule.CraftWhereSafe, randomise));
+    }
+
     [Fact]
     public void TravellingWithNoPlaceAnywhereFallsBackToWhereItsSafe()
     {

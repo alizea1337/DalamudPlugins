@@ -435,7 +435,7 @@ internal sealed class CosmicPage : Page
                                      + "Miner, Botanist and Fisher take their own missions.", small: true)) { }
         if (!collecting && tools && !liveTools)
             using (Ui.F.Small.Push()) Ui.Wrapped("Visit a Cosmic Exploration planet to update your tool and research readings.", Palette.TextMuted);
-        else if (!collecting && S.Goal == CosmicGoal.ClassScore && !CosmicResearch.Loaded)
+        else if (!collecting && !tools && S.Goal != CosmicGoal.ClassLevel && !CosmicResearch.Loaded)
             using (Ui.F.Small.Push()) Ui.Wrapped("Each class's score shows once you're on a Cosmic Exploration planet.", Palette.TextFaint);
         ImGui.Dummy(new Vector2(0, 4 * s));
 

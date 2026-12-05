@@ -508,17 +508,7 @@ internal sealed class DeliveriesPage : Page
         var (live, saved) = module.Titles.ReadingFor(week.Client);
         var earned = live?.Complete == true || saved?.Complete == true;
         var reward = earned ? $"Title earned · {title.Reward}" : title.Reward;
-        var progress = (live?.Count, saved?.Count) switch
-        {
-            ({ } known, _) => $"Live · {Math.Min(known, title.Required)} of {title.Required} deliveries",
-            (_, { } previous) => $"Saved · {Math.Min(previous, title.Required)} of {title.Required} deliveries",
-            _ when live?.Complete == false || saved?.Complete == false =>
-                $"{(live?.Complete == false ? "Live" : "Saved")} · Title not yet earned ({title.Required} deliveries needed, count unknown)",
-            _ when state == State.Locked => $"Unlock to track {title.Required} deliveries",
-            _ when !included => $"Include to read progress ({title.Required} deliveries needed)",
-            _ when reading && state is not (State.NoData or State.Unknown) => $"Reading delivery count… ({title.Required} deliveries needed)",
-            _ => $"Count not read yet ({title.Required} deliveries needed)",
-        };
+        var progress = title.ProgressText(live, saved, S.Goal, state == State.Locked, included, reading && state is not (State.NoData or State.Unknown));
         var weekly = !showWeek || state is State.Locked or State.NoData or State.Unknown ? "" : $"   ·   {week.Used} of {week.Client.PerWeek} used this week";
         return $"{reward}   ·   {progress}{weekly}";
     }

@@ -12,8 +12,6 @@ internal sealed class CosmicToolJournal(Configuration config)
     private ulong owner;
     private bool live;
     private long nextSample;
-    private long nextSave;
-    private bool unsavedTime;
 
     public (ConfirmedTool? Record, bool Live) Reading(uint job)
     {
@@ -31,11 +29,9 @@ internal sealed class CosmicToolJournal(Configuration config)
         {
             if (owner != character || !available)
             {
-                save = unsavedTime;
-                unsavedTime = false;
                 owner = character;
                 live = false;
-                nextSample = nextSave = 0;
+                nextSample = 0;
             }
 
             var now = Environment.TickCount64;
@@ -46,9 +42,6 @@ internal sealed class CosmicToolJournal(Configuration config)
                     save |= config.Cosmic.ToolHistory.Remember(owner, job, CosmicResearch.Tool(job), time);
                 live = true;
                 nextSample = now + 5_000;
-                save |= now >= nextSave;
-                unsavedTime = !save;
-                if (save) nextSave = now + 60_000;
             }
         }
         if (save) config.Save();

@@ -32,6 +32,9 @@ internal sealed class CosmicPlanSection : IPlanLead
 
     private Configuration Config => core.Config;
     private PlanService Plans => core.Plans;
+    private string WaitingForPreview => Config.Cosmic.Goal == CosmicGoal.Tools && !module.ToolJournal.Live
+        ? "Visit a Cosmic Exploration planet to update your tool and research readings."
+        : "Working out the missions…";
 
     /// <summary>Shown when classes are ticked for Cosmic Exploration and the order is empty, or while the loop runs.</summary>
     public bool Shows => Config.Cosmic.Classes.Any(c => c is >= 8 and <= 18) && (Config.Order.IsEmpty || module.Loop.Active);
@@ -48,7 +51,8 @@ internal sealed class CosmicPlanSection : IPlanLead
         {
             var loop = module.Loop;
             if (loop.Active) return ("Cosmic Exploration: " + loop.Status, Palette.Accent);
-            var plan = module.Planner.Plan();
+            var plan = module.Planner.RequestClassPreview();
+            if (plan == null) return ("Cosmic Exploration: " + WaitingForPreview, Palette.TextMuted);
             if (!plan.Settled) return ("Cosmic Exploration: working out the missions", Palette.TextMuted);
             if (plan.AllDone) return ("Cosmic Exploration: every ticked class is at the goal", Palette.Accent);
             return plan.Best is { Ranking.Best: { } } best
@@ -88,9 +92,9 @@ internal sealed class CosmicPlanSection : IPlanLead
     {
         var s = Ui.S;
         var w = MathF.Min(ImGui.GetContentRegionAvail().X, 760 * s);
-        var plan = module.Planner.Plan(hints: true);
+        var plan = module.Planner.RequestClassPreview(hints: true);
         var cs = Config.Cosmic;
-        Ui.Heading("Cosmic Exploration", plan.Planet is { } p ? $"On {p.Name()}: {GoalLine(cs)}." : null);
+        Ui.Heading("Cosmic Exploration", plan == null ? WaitingForPreview : plan.Planet is { } p ? $"On {p.Name()}: {GoalLine(cs)}." : null);
         ImGui.Dummy(new Vector2(0, 2 * s));
         if (cosmicStartProblem != null && !module.Loop.Active)
         {
@@ -99,6 +103,7 @@ internal sealed class CosmicPlanSection : IPlanLead
             Ui.Wrapped("Can't start: " + cosmicStartProblem, Palette.Warn, w);
             ImGui.Dummy(new Vector2(0, 2 * s));
         }
+        if (plan == null) return;
         if (plan.Problem != null)
         {
             Ui.BeginCard(Palette.WithAlpha(Palette.Warn, 0.08f), width: w);
@@ -153,7 +158,7 @@ internal sealed class CosmicPlanSection : IPlanLead
         if (Ui.LinkButton("Work it out again", Palette.TextMuted, FontAwesomeIcon.Redo,
                 "Judges the missions again, with what Provenance has worked out since (the plan otherwise stays as it is until the planet, crafters, gear or food change).",
                 "##replan"))
-            module.Planner.Replan();
+            Services.Framework.RunOnFrameworkThread(module.Planner.Replan);
         // Where the missions are crafted: a note when the planet has no crafting place (the run crafts where it stands).
         if (plan.Planet is { } planet && cs.Classes.Any(Core.Logic.Character.ClassJobs.IsCrafter)
             && Core.Workers.PlaceChooser.CraftNote(core, planet.Territory(), cosmic: true) is { } placeNote)
@@ -295,7 +300,7 @@ internal sealed class CosmicPlanSection : IPlanLead
         else
             Ui.Wrapped("No mission it can open reaches silver with this gear.", Palette.Warn);
 
-        if (module.Planner.Hint(c.ClassJob) is { } hint) DrawHint(hint);
+        if (!Config.Cosmic.UseConsumables && c.Hint is { } hint) DrawHint(hint);
 
         // The missions it won't take, with why: folded away.
         var skipped = c.Ranking.Skipped.Where(x => !x.Reason.StartsWith("Still working")).ToList();

@@ -39,7 +39,22 @@ public sealed record DeliveryLevel(int Level, int SupplyIndex, int Required, IRe
 public sealed record DeliveryQuest(uint QuestId, string Name, int Level, IReadOnlyList<uint> Rewards, bool Gates = false);
 
 /// <summary>The client's lifetime delivery achievement and the title it awards.</summary>
-public sealed record DeliveryTitle(uint Id, string Name, string Reward, int Required);
+public sealed record DeliveryTitle(uint Id, string Name, string Reward, int Required)
+{
+    internal string ProgressText(DeliveryTitleRecord? live, DeliveryTitleRecord? saved, DeliveryGoal? goal, bool locked, bool included, bool reading)
+        => (live?.Count, saved?.Count) switch
+        {
+            ({ } known, _) => $"Live · {Math.Min(known, Required)} of {Required} deliveries",
+            (_, { } previous) => $"Saved · {Math.Min(previous, Required)} of {Required} deliveries",
+            _ when locked => $"Unlock to track {Required} deliveries",
+            _ when goal != DeliveryGoal.Achievements => $"Choose the Achievement goal to read progress ({Required} deliveries needed)",
+            _ when !included => $"Include to read progress ({Required} deliveries needed)",
+            _ when live?.Complete == false || saved?.Complete == false =>
+                $"{(live?.Complete == false ? "Live" : "Saved")} · Title not yet earned ({Required} deliveries needed, count unknown)",
+            _ when reading => $"Reading delivery count… ({Required} deliveries needed)",
+            _ => $"Count not read yet ({Required} deliveries needed)",
+        };
+}
 
 /// <summary>A custom-delivery client (a <c>SatisfactionNpc</c> row).</summary>
 /// <param name="Id">The <c>SatisfactionNpc</c> row (1-based; the game's arrays use Id - 1).</param>

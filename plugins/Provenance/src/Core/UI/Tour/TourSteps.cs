@@ -40,7 +40,7 @@ internal sealed partial class TourView
                 c.Combat.ChocoboStance = Recommended.ChocoboStance;
             });
         list[(int)TourStep.Places] = new StepInfo("Where the run crafts",
-            "A run crafts at a place you tick, or somewhere safe from monsters when there's none. Add one now, or keep crafting where it's safe.",
+            "By default an order crafts at the nearest place you tick, with places in this zone first. Add one now, or keep crafting where it's safe.",
             DrawPlaces, "Crafts where it's safe when a zone has no crafting place. Places are yours to add.", () =>
             {
                 c.Places.WhenNoPlace = Recommended.WhenNoPlace;

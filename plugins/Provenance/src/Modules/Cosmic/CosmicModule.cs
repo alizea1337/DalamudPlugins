@@ -51,7 +51,7 @@ internal sealed class CosmicModule : IModule, IFrameObserver
     {
         Planner.ObserveCharacter();
         ToolJournal.Observe(Planner.CurrentCharacter);
-        Planner.ObserveClassPreview();
+        Planner.ObserveClassPreview(ToolJournal.Live);
     }
     public IReportSection ReportSection { get; }
     public ICompactView CompactView { get; }

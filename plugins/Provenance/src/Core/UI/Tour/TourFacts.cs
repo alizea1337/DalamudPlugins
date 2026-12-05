@@ -35,6 +35,7 @@ internal static class TourFacts
             GatherersWithGearset = profile?.Jobs.Count(j => ClassJobs.IsGatherer(j.ClassJobId) && j.Source != StatSource.None) ?? 0,
             CombatJob = c.Combat.ClassJob != 0 ? SettingRows.JobName(c.Combat.ClassJob) : null,
             CraftPlaces = c.Places.List.Count(p => p.CraftHere),
+            RandomOrderCraftingPlace = c.Places.RandomOrderCraftingPlace,
             KeptSafeCrafting = c.Tour?.KeptSafeCrafting ?? false,
             CraftFood = c.Consumables.CraftFood.ItemId != 0,
             GatherFood = c.Consumables.GatherFood.ItemId != 0,

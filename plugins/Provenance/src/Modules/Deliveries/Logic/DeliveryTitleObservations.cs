@@ -3,6 +3,18 @@ using System.Collections.Generic;
 
 namespace Provenance.Modules.Deliveries.Logic;
 
+internal readonly record struct DeliveryTitleActivity(bool Tracking, bool Running)
+{
+    public bool MayRequest => Tracking || Running;
+
+    public DeliveryTitleSample? Select(DeliveryTitleSample sample, bool leftOut, bool refresh, uint? pendingId)
+    {
+        if (MayRequest && refresh) return sample with { AwaitingCredit = true };
+        if (Tracking && !leftOut) return sample;
+        return pendingId == sample.Id ? sample with { ReplyOnly = true } : null;
+    }
+}
+
 /// <summary>Recognises fresh readings in the game's shared slot and watches weekly allowance changes
 /// even for clients outside the current plan. Only a game reply can confirm the lifetime count.</summary>
 internal sealed class DeliveryTitleObservations
@@ -10,12 +22,25 @@ internal sealed class DeliveryTitleObservations
     private readonly Dictionary<uint, int> used = new();
     private readonly Dictionary<uint, Refresh> refreshes = new();
     private readonly HashSet<uint> awaitingWeekReset = new();
-    private readonly record struct Refresh(int Minimum, long After, long Until);
+    // The minimum survives the request window, including a hand-in observed entirely while idle.
+    private readonly record struct Refresh(int Minimum, long After, long? Until);
     private ulong owner;
     private long resetWeek;
     private bool slotSeen;
     private DeliveryTitleResult? previous;
     private DeliveryTitleResult? visible;
+
+    /// <summary>Returns whether the reader must discard its confirmed counts and outstanding request.</summary>
+    public bool ObserveAvailability(ulong? character, bool available)
+    {
+        if (character is { } current && owner != current)
+        {
+            Bind(current, 0);
+            return true;
+        }
+        if (!available) ForgetSlot();
+        return false;
+    }
 
     public void Bind(ulong character, long week)
     {
@@ -44,7 +69,11 @@ internal sealed class DeliveryTitleObservations
         return visible;
     }
 
-    public void ObserveUse(uint client, int current, int? lastCount, int required, long now)
+    public static int? ViewedCount(DeliveryTitleResult? viewed, uint title, int required, int minimum)
+        => viewed is { } reply && reply.Id == title && reply.Max == required &&
+           reply.Current >= minimum && reply.Current <= reply.Max ? (int)reply.Current : null;
+
+    public void ObserveUse(uint client, int current, int? lastCount, int required, long now, bool mayRequest)
     {
         if (!used.TryGetValue(client, out var before))
         {
@@ -65,7 +94,7 @@ internal sealed class DeliveryTitleObservations
 
         int minimum = Math.Min(required, Math.Max(lastCount ?? 0, Minimum(client)) + (current - before));
         // Without a previous total, give the server time to credit the delivery before asking.
-        refreshes[client] = new(minimum, lastCount.HasValue ? now : now + 15_000, now + 25_000);
+        refreshes[client] = new(minimum, lastCount.HasValue ? now : now + 15_000, mayRequest ? now + 25_000 : null);
     }
 
     public int Minimum(uint client) => refreshes.GetValueOrDefault(client).Minimum;
@@ -73,9 +102,7 @@ internal sealed class DeliveryTitleObservations
     public bool RefreshDue(uint client, long now)
     {
         if (!refreshes.TryGetValue(client, out var refresh)) return false;
-        if (now < refresh.Until) return now >= refresh.After;
-        refreshes.Remove(client);
-        return false;
+        return now >= refresh.After && now < refresh.Until;
     }
 
     public void Accept(uint client, int count)

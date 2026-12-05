@@ -8,6 +8,7 @@ using Provenance.Core;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Catalog;
 using Provenance.Core.Logic.Planning;
+using Provenance.Core.Logic.SavedPlaces;
 using Provenance.Core.UI;
 using Provenance.Core.UI.Pages;
 using Provenance.Core.UI.Theme;
@@ -517,7 +518,8 @@ internal sealed class RunPage : Page
             (fish > 0 && land == 0 ? FontAwesomeIcon.Fish : FontAwesomeIcon.Leaf, fish == 0 ? "Gather" : land == 0 ? "Fish" : "Gather and fish",
                 gatherDetail, land + fish > 0, true),
             (FontAwesomeIcon.Hammer, "Craft", crafts > 0 ? $"{crafts} crafts with Raphael rotations, ingredients first."
-                + (Config.Places.List.Any(p => p.CraftHere) ? " At a saved crafting place." : "") : "Nothing to craft.", crafts > 0, true),
+                + (Config.Places.List.Any(p => p.CraftHere) ? " " + PlaceChoice.OrderCraftRule(Config.Places.WhenNoPlace, Config.Places.RandomOrderCraftingPlace) : "")
+                : "Nothing to craft.", crafts > 0, true),
         };
 
         for (var i = 0; i < steps.Length; i++)

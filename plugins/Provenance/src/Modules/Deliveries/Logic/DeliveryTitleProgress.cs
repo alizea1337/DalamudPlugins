@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace Provenance.Modules.Deliveries.Logic;
 
 /// <summary>One selected client's title, weekly use and achievement completion from the game.</summary>
-internal readonly record struct DeliveryTitleSample(uint Id, int Required, int Used, bool Complete, int Minimum = 0, bool AwaitingCredit = false);
+internal readonly record struct DeliveryTitleSample(uint Id, int Required, int Used, bool Complete, int Minimum = 0, bool AwaitingCredit = false, bool ReplyOnly = false);
 internal readonly record struct DeliveryTitleResult(uint Id, uint Current, uint Max);
 
 /// <summary>Coordinates the game's single shared achievement progress slot. Only the server gives a lifetime count.</summary>
@@ -41,6 +41,7 @@ internal sealed class DeliveryTitleProgress
     private Request? pending;
 
     public bool Reading { get; private set; }
+    public uint? PendingId => pending?.Id;
     public int? Count(uint id) => checks.TryGetValue(id, out var check) && check.Seen == frame ? check.Count : null;
 
     public void RetryUnavailable()
@@ -96,6 +97,7 @@ internal sealed class DeliveryTitleProgress
         {
             foreach (var sample in selected)
             {
+                if (sample.ReplyOnly) continue;
                 var check = checks[sample.Id];
                 var limit = check.Revision == 0 ? AttemptsPerTitle : CreditRetryGapsMs.Length + 1;
                 if (check.Count != null || check.Attempts >= limit || now >= check.CreditUntil) continue;

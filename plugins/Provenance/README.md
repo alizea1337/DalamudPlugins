@@ -100,10 +100,13 @@ supplies, safety and the interface with the real settings; *Take the tour again*
   come from Teamcraft's crowd-sourced data, so not every drop is covered.
 - **Where it crafts**. By default an order uses the nearest reachable place marked *Craft here* in
   the current zone, choosing randomly between places with similar travel times. Turn on *Choose a
-  random crafting place for each order* on the Places page to include farther spots. The order keeps
-  its choice while the place remains eligible. In a zone with no eligible place, *Go to a crafting
-  place* allows travel to another zone. Otherwise the order crafts somewhere safe, such as a city,
-  house or aetheryte. The plan shows when it expects to use this fallback. Cosmic Exploration never leaves the planet to craft: it walks to a crafting
+  random crafting place for each order* on the Places page to include farther spots. During a stretch of
+  crafting, the order keeps its random choice for as long as that place remains eligible.
+  If none are reachable in this zone, *Go to the nearest place*
+  applies the same choice across other zones. With *Craft where it's safe*, or with no reachable
+  place anywhere, the run stays where it is if it's safe or the zone has no aetheryte. Otherwise it
+  goes to the nearest aetheryte. The plan shows when it expects to use this fallback.
+  Cosmic Exploration never leaves the planet to craft: it walks to a crafting
   place on that planet before taking a crafting mission, otherwise it crafts where the character stands.
 - **After the order**: stay, go back to where the run started, or go to the nearest place ticked
   *Go here when a run ends* (staying put when it's already at one) (Settings).
@@ -160,7 +163,9 @@ supplies, safety and the interface with the real settings; *Take the tour again*
     pay that the next tool still needs (silver ones too, when they pay more of it), and the loop flies to
     whichever open planet's missions pay it most. As soon as a tool has the research, the loop upgrades it at
     Researchingway; the new tool only goes on when it beats the main hand in the class's gearset (research
-    comes in either way). Miner, Botanist and Fisher work through their own missions. The Tools page keeps each character's last confirmed stage and research amounts for each class, with the time they were read.
+    comes in either way). Miner, Botanist and Fisher work through their own missions. With the Tools goal selected,
+    the Classes card on the Cosmic Exploration page shows each character's last confirmed tool stage and research
+    amounts for each class, with the time they were read.
   - *Class score*: raises the ticked classes' cosmic class score to a target (500,000 earns a class its
     title), on the missions that bring the most score an hour.
   - For Cosmocredits, missions of class A and up that keep the gold count going count with its bonus.

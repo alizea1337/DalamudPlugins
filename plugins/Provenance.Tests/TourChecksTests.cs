@@ -96,6 +96,13 @@ public class TourChecksTests
 
     // ------------------------------------------------------------------ the summary at the end
 
+    [Theory]
+    [InlineData(false, "Nearest of 3 places when reachable")]
+    [InlineData(true, "Random choice from 3 places when reachable")]
+    public void Crafting_summary_uses_the_orders_place_setting(bool random, string text)
+        => Assert.Equal(text, TourChecks.Summary(AllSet with { CraftPlaces = 3, RandomOrderCraftingPlace = random })
+            .Single(l => l.Part == "Crafting").Text);
+
     [Fact]
     public void TheSummaryShowsEachPartSetWhenAllIsSet()
     {

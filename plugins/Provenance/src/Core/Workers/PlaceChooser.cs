@@ -87,7 +87,9 @@ internal static class PlaceChooser
         if (covered) return null;
         var zone = PlaceWords.ZoneName(t);
         if (cosmic) return $"No crafting place on {zone}: missions are crafted where the character stands.";
-        if (places.WhenNoPlace == NoPlaceRule.TravelToNearest && reachable.Count > 0) return $"No crafting place in {zone}: the run will travel to another zone to craft.";
+        if (places.WhenNoPlace == NoPlaceRule.TravelToNearest && reachable.Count > 0)
+            return places.RandomOrderCraftingPlace ? $"No crafting place in {zone}: the run will travel to a random crafting place in another zone."
+                : $"No crafting place in {zone}: the run will travel to the nearest crafting place in another zone.";
         return PlaceReach.SafeZone(t)
             ? $"No crafting place in {zone}: the run will craft right there."
             : $"No crafting place in {zone}: the run will craft at the aetheryte.";
