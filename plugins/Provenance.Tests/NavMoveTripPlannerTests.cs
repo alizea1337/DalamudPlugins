@@ -419,6 +419,58 @@ public class NavMoveTripPlannerTests
         Assert.False(plan.MountFirst);
     }
 
+    /// <summary>Requests as the debug log writes them, each with a part the lab tool couldn't ask before (links, an exact end, a floor rule, an unmounted start).</summary>
+    public static TheoryData<string> LoggedTrips => new() { "lift", "flight", "precise", "air" };
+
+    [Theory]
+    [MemberData(nameof(LoggedTrips))]
+    public async Task ALoggedRequestAndSeedPlanTheSameTripAgain(string which)
+    {
+        var lift = Lift(new(5.25f, 0, 0.1f), new(5, 90, 5));
+        var otherLift = Lift(new(-40, 0, 0), new(-40, 90, 0), id: 131093);
+        var zoneLinks = new[] { otherLift, lift };
+        var (maps, request, usable) = which switch
+        {
+            "lift" => (TwoFloors(600), Request(new Vector3(20.3f, 90, -0.7f)) with { Floor = RouteFloor.Nearby, WalkOff = false }, new[] { lift }),
+            "flight" => (new FakeMaps(), new TripRequest(new(0.1f, 0.2f, -3.3333f), new(12.75f, 0, 301.0625f), 2.8f, MayFly: true, MayMount: true,
+                Mounted: false, Flying: false, Diving: false) { Floor = RouteFloor.Flag }, Array.Empty<NavLink>()),
+            "precise" => (new FakeMaps(), Request(new Vector3(7.123f, 0, 9.87f), range: 0.1f, mayMount: false) with { PreciseEnd = true }, zoneLinks),
+            _ => (new FakeMaps(), new TripRequest(new(0, 30.5f, 0), new(0, 0, 250), 1.5f, MayFly: true, MayMount: true, Mounted: true, Flying: true,
+                Diving: false), Array.Empty<NavLink>()),
+        };
+        var variation = new TripVariation(-1897345612, Exact: which == "precise");
+        var planned = await TripPlanner.Plan(maps, request, CancellationToken.None, usable, variation);
+
+        var logged = TripReplay.Arguments(128, request, variation, usable);
+        var replay = TripReplay.Read(logged.Split(' '));
+        Assert.Equal("128", replay.Zone);
+        Assert.Equal(request, replay.Request);
+        Assert.Equal(variation, replay.Variation);
+        Assert.Equal(usable, replay.Pick(zoneLinks));
+        var again = await TripPlanner.Plan(maps, replay.Request, CancellationToken.None, replay.Pick(zoneLinks), replay.Variation);
+
+        Assert.Null(planned.Failure);
+        Assert.Equal(Describe(planned), Describe(again));
+    }
+
+    [Fact]
+    public void TheLabToolsOwnOptionsAndDefaultsStillRead()
+    {
+        // Lab options the request knows nothing of are passed over; with no request options it plans as it always has.
+        var plain = TripReplay.Read("132 1 2 3 4 5 6 --around 200 --whole".Split(' '));
+        Assert.Equal(new TripRequest(new(1, 2, 3), new(4, 5, 6), 1.5f, MayFly: true, MayMount: true, Mounted: true, Flying: false, Diving: false), plain.Request);
+        Assert.Equal(new TripVariation(0), plain.Variation);
+        Assert.Empty(plain.Pick(new[] { Lift(Vector3.Zero, Vector3.One) }));
+
+        var walk = TripReplay.Read("132 1 2 3 4 5 6 --walk --air --links all".Split(' '));
+        Assert.Equal(new TripRequest(new(1, 2, 3), new(4, 5, 6), 1.5f, MayFly: false, MayMount: false, Mounted: false, Flying: false, Diving: false), walk.Request);
+        Assert.Single(walk.Pick(new[] { Lift(Vector3.Zero, Vector3.One) }));
+    }
+
+    private static string Describe(TripPlan plan)
+        => $"{plan.Failure}|{plan.Note}|{plan.MountFirst}|" + string.Join(" / ", plan.Legs.Select(l =>
+            $"{l.Kind} {l.Mode} land {l.Land} drop {l.Drop} link {l.Link?.Id} crossing {l.Crossing?.Id}: {string.Join(" ", l.Points)}"));
+
     [Fact]
     public void TurningOnTheWayToALiftKeepsTheOriginalDecisionToMount()
     {

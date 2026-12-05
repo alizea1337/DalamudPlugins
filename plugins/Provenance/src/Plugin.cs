@@ -383,6 +383,7 @@ public sealed class Plugin : IDalamudPlugin
         var what = words.Length > 1 ? words[1] : "";
         if (verb == "probe") { probe.Command(what); return; }
         if (verb == "jumplog") { jumpLog.Toggle(); return; }
+        if (verb == "exact") { ExactCommand(what); return; }
         if (verb != "go" || what is not ("flag" or "target"))
         {
             Services.Chat.Print("[Provenance] " + L("/prov nav go flag — to the map flag; /prov nav go target — to your target; /prov nav stop — stop."));
@@ -417,6 +418,32 @@ public sealed class Plugin : IDalamudPlugin
             Services.Chat.Print("[Provenance] " + (fly ? L($"Working out the way to {goal} (it flies where that's worth it). /prov nav stop stops.") : L($"Working out the way to {goal}. /prov nav stop stops.")));
         }
         else Services.Chat.PrintError("[Provenance] " + (Context.Mover.Failure?.Text ?? L("Couldn't start the trip.")));
+    }
+
+    /// <summary>
+    /// /prov nav exact on|off: Provenance's own navigation plans trips without variation (the best route, no wander off
+    /// the shortest line), for chasing a bug. A switch for the session: not saved and on no page; the bug report says
+    /// whether it is on. The answer to a typed command, so it always shows in the chat.
+    /// </summary>
+    private void ExactCommand(string what)
+    {
+        var mover = Context.Mover;
+        switch (what)
+        {
+            case "on":
+                mover.Exact = true;
+                Services.Chat.Print("[Provenance] " + L("Exact mode on: trips from now on take the best route without variation. It isn't saved and ends when the plugin restarts."));
+                return;
+            case "off":
+                mover.Exact = false;
+                Services.Chat.Print("[Provenance] " + L("Exact mode off: trips from now on vary their routes again."));
+                return;
+            default:
+                Services.Chat.Print("[Provenance] " + (mover.Exact
+                    ? L("Exact mode is on. /prov nav exact off switches it off.")
+                    : L("Exact mode is off. /prov nav exact on plans trips without variation, for chasing a bug.")));
+                return;
+        }
     }
 
     /// <summary>/prov flag: walks (or flies, when airborne) to the map flag with the navigation in use (vnavmesh, or Provenance's own when switched on).</summary>

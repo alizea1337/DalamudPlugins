@@ -80,6 +80,56 @@ public class NavMoveDriverTests
     }
 
     [Fact]
+    public void ATripKeepsItsSeedForEveryPlanAndOnlyTheNextTripDrawsAnother()
+    {
+        var world = new World();
+        var goal = 30 * Vector3.UnitZ;
+        var driver = Walking(world, goal);
+        var trip = driver.Trip!;
+        var variation = trip.Variation;
+        Assert.True(world.Step(driver).Move);
+
+        // A new goal nearby: the same trip plans again with the same seed.
+        var moved = driver.Go(Request(world.At, goal + 4 * Vector3.UnitX), Zone, world.T);
+        Assert.Equal(GoResult.Retargeted, moved.Result);
+        Assert.NotNull(moved.Plan);
+        Assert.Same(trip, driver.Trip);
+        Assert.Equal(variation, driver.Trip!.Variation);
+        driver.Planned(Walk(world.At, goal + 4 * Vector3.UnitX), world.T);
+
+        // The map changed under the way: planned again, still the same trip and seed.
+        Assert.True(trip.MapChanged(world.T));
+        Assert.Contains(Enumerable.Range(0, 5).Select(_ => world.Step(driver)), o => o.Plan != null);
+        Assert.Same(trip, driver.Trip);
+        Assert.Equal(variation, driver.Trip!.Variation);
+
+        // The next trip draws afresh.
+        Assert.Equal(GoResult.Started, driver.Go(Request(world.At, 300 * Vector3.UnitX), Zone, world.T).Result);
+        Assert.NotEqual(variation.Seed, driver.Trip!.Variation.Seed);
+    }
+
+    [Fact]
+    public void ExactModeAppliesFromTheNextTripAndIsKeptByTheTripItStarted()
+    {
+        var driver = new TripDriver(seed: 5);
+        driver.Go(Request(Vector3.Zero, 30 * Vector3.UnitZ), Zone, 0);
+        var varied = driver.Trip!;
+        Assert.False(varied.Variation.Exact);
+
+        driver.Exact = true;
+        Assert.False(varied.Variation.Exact);
+        driver.Go(Request(Vector3.Zero, 300 * Vector3.UnitX), Zone, 1);
+        var exact = driver.Trip!;
+        Assert.NotSame(varied, exact);
+        Assert.True(exact.Variation.Exact);
+
+        driver.Exact = false;
+        driver.Go(Request(Vector3.Zero, 302 * Vector3.UnitX), Zone, 2);
+        Assert.Same(exact, driver.Trip);
+        Assert.True(driver.Trip!.Variation.Exact);
+    }
+
+    [Fact]
     public void AFarGoalDuringPlanningStartsWithItsOwnWaitAndQueryBudget()
     {
         var driver = new TripDriver();

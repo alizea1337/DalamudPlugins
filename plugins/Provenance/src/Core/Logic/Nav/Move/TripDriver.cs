@@ -135,6 +135,12 @@ public sealed class TripDriver
         seeds = new Random(seed);
     }
 
+    /// <summary>
+    /// Exact mode (<c>/prov nav exact on</c>, for the session only): trips asked for from now on are planned without
+    /// variation; the trip under way keeps what it started with.
+    /// </summary>
+    public bool Exact { get; set; }
+
     /// <summary>The trip under way (or just over), for the bug report.</summary>
     public Trip? Trip => trip;
 
@@ -220,7 +226,7 @@ public sealed class TripDriver
         Short = null;
         territory = zone;
         talkSince = double.NaN;
-        trip = new Trip(r, seeds.Next(), openAhead);
+        trip = new Trip(r, seeds.Next(), openAhead, Exact);
         trip.Begin(now);
         return (GoResult.Started, r);
     }

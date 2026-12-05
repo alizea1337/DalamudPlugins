@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Numerics;
 using Provenance.Core.Logic.Nav.Air;
 using Provenance.Core.Logic.Nav.Ground;
+using Provenance.Core.Logic.Nav.Links;
 using Provenance.Core.Logic.Nav.Maps;
 using Provenance.Core.Logic.Nav.Move;
 
@@ -12,23 +13,29 @@ public sealed class TripCommand : ICommand
 {
     public string Name => "trip";
 
-    public string Help => "trip <territory> <x y z> <x y z> [--range R] [--air] [--around N] [stage options]\n"
+    public string Help => "trip <territory> <x y z> <x y z> [--range R] [--seed N] [--exact] [--air] [--around N] [request options] [stage options]\n"
         + "Plans a trip from the first point to the second as the plugin does (TripPlanner): mounted and allowed to fly;\n"
         + "--air starts it in flight, --walk on foot with no mount and no flying. The ground map is built for the tiles within --around yalms (default 160) of the\n"
         + "two points. The flight map uses the loaded layout's aetherytes. Prints the legs, checks each flight against\n"
-        + "the zone's triangles, and shows whether the landing is joined on foot to the goal.";
+        + "the zone's triangles, and shows whether the landing is joined on foot to the goal.\n"
+        + "Replaying a report: the debug log's \"plan asked\" line ends with these arguments (after \"replay: navlab trip\").\n"
+        + "Request options: --seed N (the trip's seed), --exact (exact mode), --precise (an exact end), --floor exact|nearby|flag,\n"
+        + "--links none|all|id,id,... (the zone's links from the shipped links.json; default none), --unmounted, --no-mount,\n"
+        + "--no-fly, --dive, --no-walk-off.";
 
     public int Run(string[] args, Bench bench)
     {
         GroundBench.Pin(args);
         if (args.Length < 7) throw new BenchException(Help.Split('\n')[0]);
         var zone = bench.Need(args[0]);
-        var from = AirLab.Point(args, 1);
-        var to = AirLab.Point(args, 4);
-        var range = GroundBench.Number(args, "--range") ?? 1.5f;
+        TripReplay asked;
+        try { asked = TripReplay.Read(args); }
+        catch (FormatException e) { throw new BenchException(e.Message); }
+        var request = asked.Request;
+        var (from, to) = (request.From, request.To);
         var around = GroundBench.Number(args, "--around") ?? 160f;
-        var walkOnly = args.Contains("--walk");
-        var inAir = !walkOnly && args.Contains("--air");
+        // No flight map is built for a trip that can't fly.
+        var walkOnly = !request.MayFly && !request.InAir;
         var settings = GroundBench.Settings(args);
         var layout = GroundBench.LoadZone(bench, zone, args);
         var scene = layout.Scene;
@@ -61,9 +68,12 @@ public sealed class TripCommand : ICommand
             }
         }
 
-        var request = new TripRequest(from, to, range, MayFly: !walkOnly, MayMount: !walkOnly, Mounted: !walkOnly, Flying: inAir, Diving: false);
+        var links = Links(asked, zone.Territory);
+        Console.WriteLine($"  seed {asked.Variation.Seed}, exact mode {(asked.Variation.Exact ? "on" : "off")}, within {request.Range.ToString(CultureInfo.InvariantCulture)}"
+            + $"{(request.PreciseEnd ? ", exact end" : "")}, floor {request.Floor}{(request.WalkOff ? "" : ", no walking off")}, "
+            + $"links: {(links.Count == 0 ? "none" : string.Join(", ", links.Select(l => l.Id)))}");
         var maps = new BenchTripMaps(ground, air, fixes);
-        var plan = TripPlanner.Plan(maps, request, CancellationToken.None).GetAwaiter().GetResult();
+        var plan = TripPlanner.Plan(maps, request, CancellationToken.None, links, asked.Variation).GetAwaiter().GetResult();
         AirProof? proof = null;
         plan = plan.CheckDeparture(request, (a, b) =>
         {
@@ -73,7 +83,7 @@ public sealed class TripCommand : ICommand
         if (walkRequest != null)
         {
             Console.WriteLine("  flight departure crosses solid terrain; checking a ground route");
-            plan = TripPlanner.Plan(maps, walkRequest, CancellationToken.None).GetAwaiter().GetResult();
+            plan = TripPlanner.Plan(maps, walkRequest, CancellationToken.None, links, asked.Variation).GetAwaiter().GetResult();
         }
         // The walks on foot both ways, as the planner first sees them.
         foreach (var (a, b, name) in new[] { (from, to, "on foot"), (to, from, "from the goal") })
@@ -115,6 +125,18 @@ public sealed class TripCommand : ICommand
             }
         }
         return 0;
+    }
+
+    /// <summary>The zone's links from the shipped table that the request names (the table is read only when it names some).</summary>
+    private static IReadOnlyList<NavLink> Links(TripReplay asked, uint territory)
+    {
+        if (asked.Links is { Count: 0 }) return [];
+        LinkTable table;
+        using (var file = File.OpenRead(Path.Combine(GroundBench.Resources(), "links.json"))) table = LinkTable.Read(file);
+        var links = asked.Pick(ZoneLinks.Of(table, territory));
+        if (asked.Links is { } ids && ids.Except(links.Select(l => l.Id)).ToList() is { Count: > 0 } missing)
+            Console.WriteLine($"  links not in this zone's table (left out): {string.Join(", ", missing)}");
+        return links;
     }
 
     /// <summary>The bench's maps as the trip planner asks them (no waits: everything is built).</summary>

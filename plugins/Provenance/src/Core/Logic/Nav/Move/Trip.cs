@@ -192,11 +192,16 @@ public sealed partial class Trip
         }
     }
 
-    /// <param name="seed">For the small variations (the wander, pauses, where it stops).</param>
+    /// <param name="seed">
+    /// The trip's seed: for the small variations of the movement (the wander, pauses, where it stops) and, as
+    /// <see cref="Variation"/>, for every plan of the trip.
+    /// </param>
     /// <param name="openAhead">Whether the map says one walks straight from a to b (for naming a closed gate); null: never said.</param>
-    public Trip(TripRequest request, int seed, Func<Vector3, Vector3, bool>? openAhead)
+    /// <param name="exact">Exact mode was on when the trip was asked for (it keeps it to the end).</param>
+    public Trip(TripRequest request, int seed, Func<Vector3, Vector3, bool>? openAhead, bool exact = false)
     {
         this.request = request;
+        Variation = new TripVariation(seed, exact);
         rng = new Random(seed);
         this.openAhead = openAhead;
         finalArrive = Arrival(request.Range);
@@ -225,6 +230,9 @@ public sealed partial class Trip
     public double TimeLimit { get; private set; }
 
     public TripRequest Request => request;
+
+    /// <summary>The seed and exact mode every plan of this trip is made with (a re-plan or a new goal keeps them).</summary>
+    public TripVariation Variation { get; }
     internal RoutePlanWindow InitialPlanWindow { get; private set; }
     internal TripRequest? InitialQueryOwner { get; private set; }
 

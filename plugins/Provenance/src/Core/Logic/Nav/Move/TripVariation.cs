@@ -1,0 +1,70 @@
+namespace Provenance.Core.Logic.Nav.Move;
+
+/// <summary>
+/// The kinds of variation a trip draws, each from a stream of its own (<see cref="TripVariation.Stream"/>). The numbers
+/// are the streams' salts: a logged seed replays only while they stay the same, so never change or reuse one; a new
+/// kind takes a new number.
+/// </summary>
+public enum TripStream : uint
+{
+    /// <summary>Which of the nearly-as-good routes is taken.</summary>
+    Draw = 1,
+    /// <summary>How far each ground corner keeps off the wall.</summary>
+    WallOffsets = 2,
+    /// <summary>The gentle bows in long straight stretches.</summary>
+    Bows = 3,
+    /// <summary>How high above the lowest line a long flight cruises.</summary>
+    CruiseHeight = 4,
+    /// <summary>Which of the working landing spots is taken.</summary>
+    Landing = 5,
+    /// <summary>Where inside the allowed range the character stops.</summary>
+    EndSpot = 6,
+    /// <summary>The few yalms ridden before a take-off.</summary>
+    GroundRun = 7,
+}
+
+/// <summary>
+/// How a trip may vary: its seed, made once when the trip is asked for and kept for every plan of it (a re-plan after a
+/// map change, a new goal or getting stuck draws the same), and exact mode (<c>/prov nav exact on</c>: no variation, for
+/// chasing a bug). Planning stays deterministic for a given seed and map, so a logged seed replays in the lab tool.
+/// </summary>
+public readonly record struct TripVariation(int Seed, bool Exact = false)
+{
+    /// <summary>The draws for one kind of variation: they depend on the seed and the kind only.</summary>
+    public TripRandom Stream(TripStream kind) => new(Seed, kind);
+}
+
+/// <summary>
+/// One stream of draws. Its own small generator (SplitMix64), not <see cref="System.Random"/>, so the same seed draws the
+/// same on every PC and every .NET version; each stream starts from the seed and its kind alone, so drawing more from one
+/// never shifts another.
+/// </summary>
+public sealed class TripRandom
+{
+    private ulong state;
+
+    public TripRandom(int seed, TripStream kind)
+    {
+        state = ((ulong)(uint)seed << 32) | (uint)kind;
+        // Mixed once so that neighbouring seeds and kinds don't start from neighbouring states.
+        state = NextBits();
+    }
+
+    /// <summary>64 random bits.</summary>
+    public ulong NextBits()
+    {
+        var z = state += 0x9E3779B97F4A7C15UL;
+        z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9UL;
+        z = (z ^ (z >> 27)) * 0x94D049BB133111EBUL;
+        return z ^ (z >> 31);
+    }
+
+    /// <summary>A number from 0 up to (not including) 1.</summary>
+    public double NextDouble() => (NextBits() >> 11) * (1.0 / (1UL << 53));
+
+    /// <summary>A number from <paramref name="low"/> to <paramref name="high"/>.</summary>
+    public float Between(float low, float high) => System.Math.Clamp(low + (high - low) * (float)NextDouble(), System.Math.Min(low, high), System.Math.Max(low, high));
+
+    /// <summary>A whole number from 0 up to (not including) <paramref name="count"/>; 0 when there is at most one.</summary>
+    public int Next(int count) => count <= 1 ? 0 : (int)(((NextBits() >> 32) * (ulong)count) >> 32);
+}

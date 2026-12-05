@@ -195,7 +195,12 @@ public static class TripPlanner
     /// The zone's links usable now (lifts, ferries, shards, cosmoliners …; see <see cref="LinkPlanner"/>), taken on the
     /// ground when they make the way quicker or are the only way. Null or empty: walking and flying only.
     /// </param>
-    public static async Task<TripPlan> Plan(ITripMaps maps, TripRequest r, CancellationToken cancel, IReadOnlyList<NavLink>? links = null)
+    /// <param name="variation">
+    /// The trip's seed and exact mode, the same for every plan of one trip. Nothing varies yet: the candidates, the draw
+    /// and the humanising pass that use them come with the next steps of the route-choice work.
+    /// </param>
+    public static async Task<TripPlan> Plan(ITripMaps maps, TripRequest r, CancellationToken cancel, IReadOnlyList<NavLink>? links = null,
+        TripVariation variation = default)
     {
         if (r.InAir) return await FromTheAir(maps, r, cancel).ConfigureAwait(false);
 

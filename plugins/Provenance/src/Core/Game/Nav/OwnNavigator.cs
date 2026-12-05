@@ -150,10 +150,20 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
 
     public NavShort? Short => driver.Short;
 
+    /// <summary>
+    /// Exact mode (<c>/prov nav exact on|off</c>): trips asked for from now on are planned without variation. For the
+    /// session only: never saved, on no page; the bug report states it.
+    /// </summary>
+    public bool Exact
+    {
+        get => driver.Exact;
+        set => driver.Exact = value;
+    }
+
     /// <summary>One line for the bug report: the movement hooks, the camera setting, the trip now or how the last one ended.</summary>
     public string Report(bool turnCamera)
         => $"Own movement: hooks {(hooks.Ready ? "found" : hooks.Failure != null ? "missing" : "not set up yet")}{(hooks.Ready && !hooks.HasCamera ? ", no camera hook" : "")}, "
-           + $"camera turning {(turnCamera ? "on" : "off")}; trip: {RouteMapStatus ?? (driver.Trip is { Over: false } t ? t.Phase.ToString() : "none")}; last: {lastOutcome}";
+           + $"camera turning {(turnCamera ? "on" : "off")}, exact mode {(driver.Exact ? "on" : "off")}; trip: {RouteMapStatus ?? (driver.Trip is { Over: false } t ? t.Phase.ToString() : "none")}; last: {lastOutcome}";
 
     public bool MoveTo(Vector3 destination, bool fly, bool mayMount = true, RouteFloor floor = RouteFloor.Exact)
         => Go(destination, fly, MoveToRange, mayMount, announce: floor == RouteFloor.Flag, floor: floor);
@@ -793,7 +803,24 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
         var token = cancel.Token;
         // The links' conditions are read here, on the framework thread; the planner only gets plain data.
         var links = UsableLinks(saidZone, from);
-        planning = Task.Run(() => TripPlanner.Plan(tripMaps, request, token, links), token);
+        // Every plan of the trip gets the trip's seed and exact mode, so its choices hold through re-plans.
+        var variation = trip.Variation;
+        NoteAsked(request, variation, links);
+        planning = Task.Run(() => TripPlanner.Plan(tripMaps, request, token, links, variation), token);
+    }
+
+    /// <summary>
+    /// Everything the planner is asked, for the debug log: the seed, exact mode, which map it plans on (the ground map's
+    /// revision, the zone's tiles built, the flight map's state; a seed replays only on the same map) and the request as
+    /// the lab tool's trip arguments, so a report's trip can be planned again offline.
+    /// </summary>
+    private void NoteAsked(TripRequest request, TripVariation variation, IReadOnlyList<NavLink> links)
+    {
+        var p = maps.Progress;
+        Note($"plan asked: seed {variation.Seed}, exact mode {(variation.Exact ? "on" : "off")}, map of zone {p.Territory} at revision {planningRevision}"
+             + $" ({p.TilesDone}/{p.TilesTotal} tiles, flight {p.Flight}), {links.Count} usable link(s)"
+             + (request.FloorHint is { } hint ? $", goal moved onto its floor from {Spot(hint)}" : "")
+             + $"; replay: navlab trip {TripReplay.Arguments(saidZone, request, variation, links)}");
     }
 
     private bool MayPlan(RouteCoverage coverage, double now)

@@ -17,6 +17,9 @@
     <AssemblyName>navlab</AssemblyName>
     <ServerGarbageCollector>false</ServerGarbageCollector>
     <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- Loc (the navigation texts) asks for the en-GB and de-DE cultures: in invariant mode they then behave as the
+         invariant culture instead of throwing, so the lab's output stays the same on every PC. -->
+    <PredefinedCulturesOnly>false</PredefinedCulturesOnly>
     <!-- Every method is compiled at full strength the first time it runs. With the usual two-step compiling the
          first second or two of a run are several times slower, which would spoil every time measured here. -->
     <TieredCompilation>false</TieredCompilation>
