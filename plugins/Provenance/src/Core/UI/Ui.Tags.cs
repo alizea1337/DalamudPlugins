@@ -3,6 +3,7 @@ using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Provenance.Core.UI.Theme;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.UI;
 
@@ -18,11 +19,11 @@ internal static partial class Ui
 
     /// <summary>The tag for a tick, when <paramref name="show"/> (in the tour); null on the settings pages.</summary>
     public static Recommend? Recommendation(bool show, bool value, bool recommended)
-        => show ? new Recommend(recommended ? "Recommended" : "Recommended: off", value == recommended) : null;
+        => show ? new Recommend(recommended ? L("Recommended") : L("Recommended: off"), value == recommended) : null;
 
     /// <summary>The tag for a value, when <paramref name="show"/>: "Recommended: <paramref name="text"/>".</summary>
     public static Recommend? Recommendation(bool show, bool matches, string text)
-        => show ? new Recommend("Recommended: " + text, matches) : null;
+        => show ? new Recommend(L($"Recommended: {text}"), matches) : null;
 
     private const float TagHeight = 18f;
 

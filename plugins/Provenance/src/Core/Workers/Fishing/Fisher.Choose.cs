@@ -6,6 +6,7 @@ using Provenance.Core.Data;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Fishing;
 using Provenance.Core.Logic.Run;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Workers.Fishing;
 
@@ -93,12 +94,12 @@ internal sealed partial class Fisher
         if (places.TryGetValue(itemId, out var known) && DateTime.UtcNow - known.CheckedAt < PlacesKeep && known.Spots.All(p => p.Closes > now))
             return known;
         var result = new FishPlaces { CheckedAt = DateTime.UtcNow };
-        if (Data.Fish(itemId) is not { } f) result.Blocker = "Provenance has no fishing data for it";
+        if (Data.Fish(itemId) is not { } f) result.Blocker = L("Provenance has no fishing data for it");
         else if (DutyGround is { } ground)
         {
             if (ground.Spot.TerritoryId == Services.ClientState.TerritoryType && !f.Spear && f.Spots.Contains(ground.Spot.Id))
                 result.Spots.Add(PlaceOf(f, ground.Spot, now));
-            else result.Blocker = "the fishing hole is outside the current duty";
+            else result.Blocker = L("the fishing hole is outside the current duty");
         }
         else
         {
@@ -107,7 +108,7 @@ internal sealed partial class Fisher
             if (result.Blocker == null)
             {
                 foreach (var s in spots) result.Spots.Add(PlaceOf(f, s, now));
-                if (result.Spots.Count == 0) result.Blocker = "no fishing spot you can use";
+                if (result.Spots.Count == 0) result.Blocker = L("no fishing spot you can use");
             }
             // With no spot to look at, its own window and its mooch chain's decide.
             result.Windowed = result.Spots.Count > 0 ? result.Spots.Any(p => p.Timed) : CatchWindow.For(f, Data.Fish, AnyWeather).Restricted;
@@ -184,7 +185,7 @@ internal sealed partial class Fisher
            && fish is { NeedsIntuition: true } && angler.IntuitionLeft is { } up && up > TimeSpan.Zero;
 
     /// <summary>"trying it again in 10 minutes", or "giving up on it for this run" once it's broken.</summary>
-    private string AfterRest(bool broken) => broken ? "giving up on it for this run" : $"trying it again in {RestFor.TotalMinutes:0} minutes";
+    private string AfterRest(bool broken) => broken ? L("giving up on it for this run") : L($"trying it again in {RestFor.TotalMinutes:0} minutes");
 
     /// <summary>The run's wait for a fish (see <see cref="WaitFor"/>), with resting spots counted from the end of their rest.</summary>
     private TimeSpan? WindowWait(uint itemId)
@@ -253,9 +254,9 @@ internal sealed partial class Fisher
         if (p.Blocker != null) return p.Blocker;
         if (p.Spots.All(x => IsBroken(x.Spot.Id)))
         {
-            var names = string.Join(" or ", p.Spots.Select(x => SpotName(x.Spot)).Distinct());
-            var last = p.Spots.Select(x => resting.TryGetValue(x.Spot.Id, out var r) ? r.Why : "").FirstOrDefault(w => w.Length > 0) ?? "nothing worked";
-            return $"tried {names} {BrokenAfter} times: {last}";
+            var names = string.Join(L(" or "), p.Spots.Select(x => SpotName(x.Spot)).Distinct());
+            var last = p.Spots.Select(x => resting.TryGetValue(x.Spot.Id, out var r) ? r.Why : "").FirstOrDefault(w => w.Length > 0) ?? L("nothing worked");
+            return L($"tried {names} {BrokenAfter} times: {last}");
         }
         var f = Data.Fish(itemId)!;
         // The run waits for any window within the forecast (window after window as it moves on). A fish with none
@@ -267,7 +268,7 @@ internal sealed partial class Fisher
         if (bait.Problem != null || bait.Buy.Count == 0 || !checkFunds) return bait.Problem;
         var gil = Math.Min(GameState.BagCount(1), gilBudget() ?? long.MaxValue);
         return bait.Buy.Sum(b => (long)b.Offer.Price) > gil
-            ? $"bring {string.Join(" and ", bait.Buy.Select(b => Name(b.ItemId)))} or allow enough gil to buy the bait" : null;
+            ? L($"bring {string.Join(L(" and "), bait.Buy.Select(b => Name(b.ItemId)))} or allow enough gil to buy the bait") : null;
     }
 
     /// <summary>The first trip for one catch, using the same spot, weather, preparation and bait checks as the worker.</summary>
@@ -281,7 +282,7 @@ internal sealed partial class Fisher
         return SpotChoice.NextTrip(spots, Lead(f), Following) is { } trip
             ? (trip.Spot.Here ? trip.Spot.TravelTime.GetValueOrDefault().TotalSeconds : 10_000d + trip.Spot.TeleportCost,
                 trip.In, trip.Spot.Timed ? trip.Spot.Wait : null, trip.In + trip.Spot.TravelTime, null)
-            : (0, default, null, null, "no fishing window at a reachable spot within the forecast");
+            : (0, default, null, null, L("no fishing window at a reachable spot within the forecast"));
 
         SpotCandidate? Following(SpotCandidate closing) => Data.Spot(closing.SpotId) is { } spot
             ? Candidate(itemId, f, PlaceOf(f, spot, now + closing.Closes), now, here) : null;
@@ -290,22 +291,22 @@ internal sealed partial class Fisher
     /// <summary>"it only bites in Fog after Rain, which doesn't come in the next 7 days of the weather forecast", and the like.</summary>
     private string NoWindow(FishInfo f, FishPlaces p)
     {
-        var days = $"the next {Forecast.TotalDays:0} days of the weather forecast";
+        var days = L($"the next {Forecast.TotalDays:0} days of the weather forecast");
         if (p.Spots.FirstOrDefault(x => x.Predator != 0) is { } bound)
             return f.Spear
-                ? $"its swimming shadows need {Name(bound.Predator)} gigged first, and {(f.Restricted ? "the two don't bite at the same time" : "that doesn't bite")} in {days}"
-                : $"it needs {Name(bound.Predator)} caught first for Fisher's Intuition, and that doesn't bite in {days}";
+                ? f.Restricted ? L($"its swimming shadows need {Name(bound.Predator)} gigged first, and the two don't bite at the same time in {days}") : L($"its swimming shadows need {Name(bound.Predator)} gigged first, and that doesn't bite in {days}")
+                : L($"it needs {Name(bound.Predator)} caught first for Fisher's Intuition, and that doesn't bite in {days}");
         // Mooched from a fish that only bites at some hours or in some weather: both have to bite.
         if (CatchWindow.For(f, Data.Fish, AnyWeather).Links.FirstOrDefault() is { } link)
         {
-            if (!f.Restricted) return $"it's mooched from {Name(link.ItemId)}, which doesn't bite in {days}";
+            if (!f.Restricted) return L($"it's mooched from {Name(link.ItemId)}, which doesn't bite in {days}");
             var now = DateTimeOffset.UtcNow;
             if (p.Spots.Any(x => FishWindow.NextOpen(f, Data.WeatherTable(x.Spot.TerritoryId), now, Forecast) != null))
-                return $"it and the {Name(link.ItemId)} it's mooched from don't bite at the same time in {days}";
+                return L($"it and the {Name(link.ItemId)} it's mooched from don't bite at the same time in {days}");
         }
         var rule = WeatherRule(f);
-        if (rule.Length == 0) return $"it doesn't bite at any spot you can use in {days}";
-        return $"it only bites {rule}{(f.Window != null ? " at its Eorzea hours" : "")}, which doesn't come in {days}";
+        if (rule.Length == 0) return L($"it doesn't bite at any spot you can use in {days}");
+        return f.Window != null ? L($"it only bites {rule} at its Eorzea hours, which doesn't come in {days}") : L($"it only bites {rule}, which doesn't come in {days}");
     }
 
     private void NoteUnreachable(uint itemId, string why)
@@ -313,7 +314,7 @@ internal sealed partial class Fisher
         unreachable[itemId] = why;
         if (reported.TryGetValue(itemId, out var said) && said == why) return;
         reported[itemId] = why;
-        log($"Can't fish {Name(itemId)}: {why}.", true);
+        log(L($"Can't fish {Name(itemId)}: {why}."), true);
     }
 
     /// <summary>
@@ -361,7 +362,7 @@ internal sealed partial class Fisher
         if (needed.Count == 0)
         {
             current = null;
-            Status = "Every fish is caught";
+            Status = L("Every fish is caught");
             Wait(3);
             return;
         }
@@ -369,7 +370,7 @@ internal sealed partial class Fisher
         if (needed.All(t => unreachable.ContainsKey(t.ItemId)))
         {
             var why = string.Join("; ", needed.Select(t => $"{Name(t.ItemId)} ({unreachable[t.ItemId]})"));
-            Fail($"Can't fish {why}. Get {(needed.Count == 1 ? "it" : "them")} yourself.");
+            Fail(needed.Count == 1 ? L($"Can't fish {why}. Get it yourself.") : L($"Can't fish {why}. Get them yourself."));
             return;
         }
         if (picks.Count == 0)
@@ -399,13 +400,13 @@ internal sealed partial class Fisher
                 var c = Candidate(t.ItemId, f, p, now, here);
                 (string, TimeSpan)? option = null;
                 if (c.Resting && resting.TryGetValue(p.Spot.Id, out var r))
-                    option = ($"{Name(t.ItemId)} at {SpotName(p.Spot)}: {r.Why}; again in {Span(r.Until - DateTime.UtcNow)}", r.Until - DateTime.UtcNow);
+                    option = (L($"{Name(t.ItemId)} at {SpotName(p.Spot)}: {r.Why}; again in {Span(r.Until - DateTime.UtcNow)}"), r.Until - DateTime.UtcNow);
                 else if (c.Wait is { } w)
-                    option = ($"{Name(t.ItemId)}: {WindowText(f, p.Spot, true)}", w);
+                    option = (L($"{Name(t.ItemId)}: {WindowText(f, p.Spot, true)}"), w);
                 if (option is { } o && (best == null || o.Item2 < best.Value.Wait)) best = o;
             }
         }
-        return best is { } b ? "Waiting for " + b.Text : "No fish left bites within the forecast";
+        return best is { } b ? L($"Waiting for {b.Text}") : L("No fish left bites within the forecast");
     }
 
     private void SetTarget(Pick pick)
@@ -426,7 +427,7 @@ internal sealed partial class Fisher
             // The bait step picks this fish's bait.
             bait = 0;
             var window = WindowText(pick.Fish, pick.Spot, true);
-            log($"Fishing for {Name(pick.Target.ItemId)} at {SpotLabel(pick.Spot)}{(window.Length > 0 ? $" ({window})" : "")}.", false);
+            log(window.Length > 0 ? L($"Fishing for {Name(pick.Target.ItemId)} at {SpotLabel(pick.Spot)} ({window}).") : L($"Fishing for {Name(pick.Target.ItemId)} at {SpotLabel(pick.Spot)}."), false);
         }
         current = pick.Target;
         fish = pick.Fish;
@@ -445,7 +446,7 @@ internal sealed partial class Fisher
         if (first == null || first.Target.ItemId == cur.ItemId || !first.Candidate.Timed || Places(cur.ItemId).Windowed) return null;
         // "Silverfin bites in 2 min (in Fog)", or "Snailfish: Ichimonji bites in 2 min, for the swimming shadows".
         var named = PlaceAt(first.Fish, first.Spot.Id) is { Predator: not 0 } ? ":" : "";
-        return $"{Name(first.Target.ItemId)}{named} {WindowText(first.Fish, first.Spot, true)}; going there after this catch.";
+        return L($"{Name(first.Target.ItemId)}{named} {WindowText(first.Fish, first.Spot, true)}; going there after this catch.");
     }
 
     /// <summary>The fish and spot under way are still worth the trip (enough wanted, the window within the lead; its own, its chain's or a predator's).</summary>

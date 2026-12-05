@@ -1,5 +1,6 @@
 using System;
 using System.Numerics;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Logic.Run;
 
@@ -90,7 +91,7 @@ public sealed class TalkTries
         {
             var since = stepping ? stepSince : clickedAt;
             return now - since < StepPatience ? new TalkDecision(TalkMove.Wait)
-                : Give(now, me, "another trip is moving the character");
+                : Give(now, me, L("another trip is moving the character"));
         }
         if (stepping)
         {
@@ -104,8 +105,8 @@ public sealed class TalkTries
             stepping = false;
             if (Vector3.Distance(me, stepFrom) <= SameSpot)
                 return Give(now, me, stepFailure is { Length: > 0 } why
-                    ? $"the game doesn't let the character do that from where it stands, and stepping nearer failed: {why}"
-                    : "the game doesn't let the character do that from where it stands, and there's no ground nearer to it");
+                    ? L($"the game doesn't let the character do that from where it stands, and stepping nearer failed: {why}")
+                    : L("the game doesn't let the character do that from where it stands, and there's no ground nearer to it"));
         }
         if (refused && Vector3.Distance(me, clickedFrom) <= SameSpot)
         {
@@ -145,7 +146,7 @@ public sealed class TalkTries
         return true;
     }
 
-    private const string EvenNearer = "the game doesn't let the character do that from where it stands, even after stepping nearer";
+    private static string EvenNearer => L("the game doesn't let the character do that from where it stands, even after stepping nearer");
 
     private void Start(ulong id)
     {

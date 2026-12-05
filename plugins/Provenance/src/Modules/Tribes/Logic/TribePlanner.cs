@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Tribes.Logic;
 
@@ -188,9 +189,9 @@ public static class TribePlanner
         if (blockers.Count > 0)
         {
             var names = string.Join(", ", blockers.Select(b => $"\"{b.Quest.Name}\""));
-            blocked = $"Hand in {names} from before the daily reset to unlock today's allied society quests.";
+            blocked = L($"Hand in {names} from before the daily reset to unlock today's allied society quests.");
         }
-        else if (input.Allowances <= 0) blocked = "No allowances left today: they come back at the daily reset.";
+        else if (input.Allowances <= 0) blocked = L("No allowances left today: they come back at the daily reset.");
 
         var visits = new List<TribeVisit>();
         // Left over from before the reset: first, one visit per giver.
@@ -213,8 +214,8 @@ public static class TribePlanner
             var tribe = day.Tribe;
             if (day.RankQuestReady is { } ready)
                 notices.Add(new TribeNotice(tribe, goal == TribeGoal.RankUp
-                    ? $"Rank quest ready: do it yourself for now (\"{ready.Name}\"). Until it's done its dailies give no reputation, so the run takes others."
-                    : $"Rank quest ready: do it yourself for now (\"{ready.Name}\")."));
+                    ? L($"Rank quest ready: do it yourself for now (\"{ready.Name}\"). Until it's done its dailies give no reputation, so the run takes others.")
+                    : L($"Rank quest ready: do it yourself for now (\"{ready.Name}\").")));
             var newOnes = blocked == null && !(goal == TribeGoal.RankUp && day.BarFull);
             // Rank up: first the dailies that fill the bar, counting every daily in the journal (today's, and those left
             // over from before the reset: handed in today, their reputation counts too).
@@ -247,9 +248,9 @@ public static class TribePlanner
         foreach (var (stop, q, job, recipe) in spare)
         {
             string? why = null;
-            if (stop.Room <= 0) why = $"{stop.Giver.Giver.Name} gives no more dailies today";
+            if (stop.Room <= 0) why = L($"{stop.Giver.Giver.Name} gives no more dailies today");
             else if (allowances <= 0)
-                why = "Not needed for the next rank (the dailies before it fill the bar), and the day's allowances went to dailies that are";
+                why = L("Not needed for the next rank (the dailies before it fill the bar), and the day's allowances went to dailies that are");
             if (why != null)
             {
                 left.Add(new LeftOutQuest(stop.Day.Tribe, q, why));
@@ -314,12 +315,12 @@ public static class TribePlanner
                     var recipe = RecipeFor(q, job);
                     string? why = null;
                     if (recipe is { EquipItem: not 0 } r && !input.Owns(r.EquipItem))
-                        why = $"Needs {input.ItemName(r.EquipItem)} equipped to craft it (the society's vendor sells it)";
-                    else if (stop.Room <= 0) why = $"{giver.Giver.Name} gives no more dailies today";
+                        why = L($"Needs {input.ItemName(r.EquipItem)} equipped to craft it (the society's vendor sells it)");
+                    else if (stop.Room <= 0) why = L($"{giver.Giver.Name} gives no more dailies today");
                     else if (allowances <= 0)
                         why = lastPass
-                            ? $"No allowances left for it today: this giver's dailies pay no {Currency(tribe, input)}, so they come last under Currency"
-                            : "No allowances left for it today";
+                            ? L($"No allowances left for it today: this giver's dailies pay no {Currency(tribe, input)}, so they come last under Currency")
+                            : L("No allowances left for it today");
                     else if (forRank && projected >= day.Needed)
                     {
                         spare.Add((stop, q, job, recipe));
@@ -382,15 +383,15 @@ public static class TribePlanner
         var q = a.Quest;
         var judgement = QuestPolicy.Judge(q, new PolicyOptions(input.LeaveOutSay, a.AcceptClassJob));
         if (!judgement.RunCanDo) return judgement.Reason;
-        if (input.LeftOut.Contains(tribe.Id)) return $"You left {tribe.Name} out of the run";
+        if (input.LeftOut.Contains(tribe.Id)) return L($"You left {tribe.Name} out of the run");
         if (a.Leftover && input.ExcludedCarryovers.TryGetValue(q.RowId, out var carryover)) return carryover;
         if (input.Excluded.TryGetValue(q.RowId, out var excluded)) return excluded;
         if (input.ExcludedGivers.TryGetValue(q.Giver, out var giver)) return giver;
         var info = input.Classes.FirstOrDefault(c => c.ClassJob == a.AcceptClassJob);
         if (a.AcceptClassJob != 0 && a.AcceptClassJob != input.CurrentJob && !info.HasGearset)
-            return $"Accepted as {input.ClassName(a.AcceptClassJob)}, which has no saved gearset to change back to";
+            return L($"Accepted as {input.ClassName(a.AcceptClassJob)}, which has no saved gearset to change back to");
         if (RecipeFor(q, a.AcceptClassJob) is { EquipItem: not 0 } r && !input.Owns(r.EquipItem))
-            return $"Needs {input.ItemName(r.EquipItem)} equipped to craft it (the society's vendor sells it)";
+            return L($"Needs {input.ItemName(r.EquipItem)} equipped to craft it (the society's vendor sells it)");
         // A crafter's daily with a fight (the Ixal's): the fight needs the Monster drops job.
         if (TribeClasses.FighterNeed(q, who) is { } fight) return fight.Text;
         return null;
@@ -409,7 +410,7 @@ public static class TribePlanner
 
     /// <summary>The society's currency by name, in the plural ("Ixali Oaknots"), for a reason; "society currency" when it has none.</summary>
     private static string Currency(Tribe tribe, TribePlanInput input)
-        => tribe.CurrencyItem == 0 ? "society currency" : (input.ItemNamePlural ?? input.ItemName)(tribe.CurrencyItem);
+        => tribe.CurrencyItem == 0 ? L("society currency") : (input.ItemNamePlural ?? input.ItemName)(tribe.CurrencyItem);
 
     /// <summary>The recipe a quest crafts with on a class (a gatherer on a Namazu daily gathers instead: none).</summary>
     public static QuestRecipe? RecipeFor(TribeQuest q, uint classJob) => q.Craft?.For(classJob);

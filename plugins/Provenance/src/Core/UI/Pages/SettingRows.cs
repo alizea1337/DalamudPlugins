@@ -8,6 +8,7 @@ using Provenance.Core.Game;
 using Provenance.Core.Logic.Run;
 using Provenance.Core.Logic.Tour;
 using Provenance.Core.UI.Theme;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.UI.Pages;
 
@@ -24,7 +25,7 @@ internal static class SettingRows
     {
         var st = core.Config.Stock;
         var v = st.Saddlebag;
-        if (Ui.Checkbox("Saddlebag", ref v, "Counted once you've opened the saddlebag this session.", tag: Ui.Recommendation(tour, v, Recommended.Saddlebag)))
+        if (Ui.Checkbox(L("Saddlebag"), ref v, L("Counted once you've opened the saddlebag this session."), tag: Ui.Recommendation(tour, v, Recommended.Saddlebag)))
         { st.Saddlebag = v; core.Changed(); }
     }
 
@@ -36,14 +37,14 @@ internal static class SettingRows
         var v = st.Retainers;
         var known = Services.PlayerState.IsLoaded ? Data.RetainerCache.For(core.Config, Services.PlayerState.ContentId) : null;
         var hint = known is { Count: > 0 }
-            ? $"Counts what your {known.Count} known retainers held when last opened; a run takes it out at a summoning bell."
-            : "Open each retainer once at a summoning bell so Provenance knows what they hold; a run then takes it out.";
-        if (Ui.Checkbox("Retainers", ref v, hint, tag: Ui.Recommendation(tour, v, Recommended.Retainers))) { st.Retainers = v; core.Changed(); }
+            ? L($"Counts what your {known.Count} known retainers held when last opened; a run takes it out at a summoning bell.")
+            : L("Open each retainer once at a summoning bell so Provenance knows what they hold; a run then takes it out.");
+        if (Ui.Checkbox(L("Retainers"), ref v, hint, tag: Ui.Recommendation(tour, v, Recommended.Retainers))) { st.Retainers = v; core.Changed(); }
         if (!st.Retainers || known is not { Count: > 0 }) return;
         foreach (var r in known.Values.OrderBy(r => r.Name))
         {
             ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 30 * s);
-            using (Ui.F.Small.Push()) Ui.Muted($"{r.Name}: {r.Items.Count} kinds of items, seen {Logic.Text.Words.Ago(r.SeenUtc)}");
+            using (Ui.F.Small.Push()) Ui.Muted(L($"{r.Name}: {r.Items.Count} kinds of items, seen {Logic.Text.Words.Ago(r.SeenUtc)}"));
         }
     }
 
@@ -53,8 +54,8 @@ internal static class SettingRows
     {
         var cr = core.Config.Crafting;
         var repair = cr.RepairBelow;
-        if (Ui.SliderSetting("Repair gear below", "##repair", ref repair, 0, 99, repair == 0 ? "never" : "%d%%",
-                "Self-repair needs Dark Matter of a high enough grade in your bags.",
+        if (Ui.SliderSetting(L("Repair gear below"), "##repair", ref repair, 0, 99, repair == 0 ? L("never") : "%d%%",
+                L("Self-repair needs Dark Matter of a high enough grade in your bags."),
                 tag: Ui.Recommendation(tour, repair == Recommended.RepairBelow, $"{Recommended.RepairBelow}%")))
         { cr.RepairBelow = repair; core.Config.Save(); }
     }
@@ -65,14 +66,14 @@ internal static class SettingRows
         var s = Ui.S;
         var rs = core.Config.Run;
         var v = rs.WaitForCollectableGp;
-        if (Ui.Checkbox("Wait for GP before collectables", ref v, "The top reward needs the full collectable rotation (Scrutiny, Solid Reason), which takes 600 GP. On regular nodes the run waits next to the node until the GP is back; timed nodes are never waited for.",
+        if (Ui.Checkbox(L("Wait for GP before collectables"), ref v, L("The top reward needs the full collectable rotation (Scrutiny, Solid Reason), which takes 600 GP. On regular nodes the run waits next to the node until the GP is back; timed nodes are never waited for."),
                 tag: Ui.Recommendation(tour, v, Recommended.WaitForCollectableGp)))
         { rs.WaitForCollectableGp = v; core.Config.Save(); }
         using var waiting = Ui.Reveal(rs.WaitForCollectableGp, Ui.Last);
         if (!waiting) return;
         ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 30 * s);
         v = rs.UseCordials;
-        if (Ui.Checkbox("Drink cordials instead of waiting", ref v, "Uses a Hi-Cordial, Cordial or Watered Cordial from your bags, the smallest that fills the gap, whenever one is off cooldown. Never buys any.",
+        if (Ui.Checkbox(L("Drink cordials instead of waiting"), ref v, L("Uses a Hi-Cordial, Cordial or Watered Cordial from your bags, the smallest that fills the gap, whenever one is off cooldown. Never buys any."),
                 tag: Ui.Recommendation(tour, v, Recommended.GatheringCordials)))
         { rs.UseCordials = v; core.Config.Save(); }
     }
@@ -81,7 +82,7 @@ internal static class SettingRows
     {
         var f = core.Config.Fishing;
         var v = f.UseCordials;
-        if (Ui.Checkbox("Drink cordials for GP", ref v, "Uses a Hi-Cordial, Cordial or Watered Cordial from your bags when a buff the catch needs is short of GP. Never buys any.",
+        if (Ui.Checkbox(L("Drink cordials for GP"), ref v, L("Uses a Hi-Cordial, Cordial or Watered Cordial from your bags when a buff the catch needs is short of GP. Never buys any."),
                 tag: Ui.Recommendation(tour, v, Recommended.FishingCordials)))
         { f.UseCordials = v; core.Config.Save(); }
     }
@@ -96,17 +97,17 @@ internal static class SettingRows
     {
         var s = Ui.S;
         var c = core.Config.Combat;
-        using var setting = Ui.Setting("Combat job", "The job monsters are fought on, in its highest item level gearset. Only jobs with a saved gearset are listed.");
+        using var setting = Ui.Setting(L("Combat job"), L("The job monsters are fought on, in its highest item level gearset. Only jobs with a saved gearset are listed."));
         var picked = c.ClassJob != 0;
-        if (Ui.DropdownField("##combatjob", picked ? JobName(c.ClassJob) : null, "Pick a combat job", 340 * s, FontAwesomeIcon.FistRaised,
-                job: c.ClassJob, detail: picked ? $"level {Data.PlanService.JobLevel(c.ClassJob)}" : null))
+        if (Ui.DropdownField("##combatjob", picked ? JobName(c.ClassJob) : null, L("Pick a combat job"), 340 * s, FontAwesomeIcon.FistRaised,
+                job: c.ClassJob, detail: picked ? L($"level {Data.PlanService.JobLevel(c.ClassJob)}") : null))
         {
             combatJobs = Workers.Combat.BasicCombo.Jobs.Where(j => GameState.BestGearset(j) >= 0)
                 .OrderBy(j => Logic.Character.ClassJobs.RoleOf(j)).ThenBy(JobName).ToList();
-            combatJobItems = combatJobs.Select(j => new DropdownItem(JobName(j), $"level {Data.PlanService.JobLevel(j)}",
+            combatJobItems = combatJobs.Select(j => new DropdownItem(JobName(j), L($"level {Data.PlanService.JobLevel(j)}"),
                 Keywords: Logic.Character.ClassJobs.Abbreviation(j), Job: j)).ToList();
         }
-        var pick = Ui.DropdownList("##combatjob", combatJobItems, combatJobs.IndexOf(c.ClassJob), "Save a gearset for a combat job first.");
+        var pick = Ui.DropdownList("##combatjob", combatJobItems, combatJobs.IndexOf(c.ClassJob), L("Save a gearset for a combat job first."));
         if (pick >= 0) { c.ClassJob = combatJobs[pick]; core.Config.Save(); }
     }
 
@@ -118,7 +119,7 @@ internal static class SettingRows
             : string.Join(' ', name.Split(' ').Select(w => w.Length == 0 ? w : char.ToUpperInvariant(w[0]) + w[1..]));
     }
 
-    private static readonly string[] Stances = { "Free", "Defender", "Attacker", "Healer" };
+    private static string[] Stances => new[] { L("Free"), L("Defender"), L("Attacker"), L("Healer") };
 
     /// <summary>Calling the chocobo, and under it its stance.</summary>
     public static void Chocobo(CoreContext core, bool tour = false)
@@ -128,15 +129,15 @@ internal static class SettingRows
         var v = c.Chocobo;
         // The bags aren't asked while the search reads the page.
         var greens = Ui.Collecting ? 0 : GameState.BagCount(Workers.Combat.Chocobo.GysahlGreens);
-        if (Ui.Checkbox("Call the chocobo", ref v, greens > 0
-                ? $"Uses Gysahl Greens from your bags ({greens} there) and puts the chocobo in the stance below."
-                : "Needs Gysahl Greens in your bags; without them the run fights alone.", tag: Ui.Recommendation(tour, v, Recommended.Chocobo)))
+        if (Ui.Checkbox(L("Call the chocobo"), ref v, greens > 0
+                ? L($"Uses Gysahl Greens from your bags ({greens} there) and puts the chocobo in the stance below.")
+                : L("Needs Gysahl Greens in your bags; without them the run fights alone."), tag: Ui.Recommendation(tour, v, Recommended.Chocobo)))
         { c.Chocobo = v; core.Config.Save(); }
         using var chocobo = Ui.Reveal(c.Chocobo, Ui.Last);
         if (!chocobo) return;
         var stance = (int)Math.Clamp(c.ChocoboStance, 4, 7) - 4;
         ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 30 * s);
-        using (Ui.Setting("Chocobo stance", string.Join(", ", Stances)))
+        using (Ui.Setting(L("Chocobo stance"), string.Join(", ", Stances)))
             if (Ui.Segmented("##stance", Stances, ref stance, 320 * s)) { c.ChocoboStance = (uint)(stance + 4); core.Config.Save(); }
         Ui.Tag(Ui.Recommendation(tour, c.ChocoboStance == Recommended.ChocoboStance, Stances[Recommended.ChocoboStance - 4]));
     }
@@ -149,8 +150,7 @@ internal static class SettingRows
         var c = core.Config.Security;
         var v = c.PauseOtherPlugins;
         if (Ui.Checkbox(PluginConflicts.PauseSetting, ref v,
-                "Both stand aside while a run works and carry on as soon as it pauses, finishes or stops; their own settings stay as they are. "
-                + "Off: only YesAlready is paused, and only while custom deliveries are handed in.", tag: Ui.Recommendation(tour, v, Recommended.PauseOtherPlugins)))
+                L("Both stand aside while a run works and carry on as soon as it pauses, finishes or stops; their own settings stay as they are. Off: only YesAlready is paused, and only while custom deliveries are handed in."), tag: Ui.Recommendation(tour, v, Recommended.PauseOtherPlugins)))
         { c.PauseOtherPlugins = v; core.Config.Save(); }
     }
 
@@ -160,12 +160,12 @@ internal static class SettingRows
         var s = Ui.S;
         var c = core.Config.Security;
         var v = c.DeclineTrades;
-        if (Ui.Checkbox("Refuse trade requests", ref v, tag: Ui.Recommendation(tour, v, Recommended.DeclineTrades))) { c.DeclineTrades = v; core.Config.Save(); }
+        if (Ui.Checkbox(L("Refuse trade requests"), ref v, tag: Ui.Recommendation(tour, v, Recommended.DeclineTrades))) { c.DeclineTrades = v; core.Config.Save(); }
         using var refusing = Ui.Reveal(c.DeclineTrades, Ui.Last);
         if (!refusing) return;
         ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 30 * s);
         v = c.TradesOnlyDuringRuns;
-        if (Ui.Checkbox("Only while a run is going", ref v, tag: Ui.Recommendation(tour, v, Recommended.TradesOnlyDuringRuns))) { c.TradesOnlyDuringRuns = v; core.Config.Save(); }
+        if (Ui.Checkbox(L("Only while a run is going"), ref v, tag: Ui.Recommendation(tour, v, Recommended.TradesOnlyDuringRuns))) { c.TradesOnlyDuringRuns = v; core.Config.Save(); }
     }
 
     /// <summary>The tripwire's four stops, and how near counts as close by.</summary>
@@ -173,64 +173,62 @@ internal static class SettingRows
     {
         var c = core.Config.Security;
         var v = c.StopWhenMoved;
-        if (Ui.Checkbox("Stop when the character is moved", ref v,
-                "Another zone, or far across this one in an instant, with no teleport, aethernet, door or knock-out before it. "
-                + "A game master can summon a character, for example.", tag: Ui.Recommendation(tour, v, Recommended.StopWhenMoved)))
+        if (Ui.Checkbox(L("Stop when the character is moved"), ref v,
+                L("Another zone, or far across this one in an instant, with no teleport, aethernet, door or knock-out before it. A game master can summon a character, for example."), tag: Ui.Recommendation(tour, v, Recommended.StopWhenMoved)))
         { c.StopWhenMoved = v; core.Config.Save(); }
         v = c.StopForGameMaster;
-        if (Ui.Checkbox("Stop when a game master is around", ref v, "Anyone the game shows as a game master, at any distance.",
+        if (Ui.Checkbox(L("Stop when a game master is around"), ref v, L("Anyone the game shows as a game master, at any distance."),
                 tag: Ui.Recommendation(tour, v, Recommended.StopForGameMaster)))
         { c.StopForGameMaster = v; core.Config.Save(); }
         v = c.StopWhenPlayerAppears;
-        if (Ui.Checkbox("Stop when a player appears close by", ref v,
-                "Someone who didn't walk there. Arrivals at an aetheryte don't count, but in busy places players also log in or come back from a duty right next to you.",
+        if (Ui.Checkbox(L("Stop when a player appears close by"), ref v,
+                L("Someone who didn't walk there. Arrivals at an aetheryte don't count, but in busy places players also log in or come back from a duty right next to you."),
                 tag: Ui.Recommendation(tour, v, Recommended.StopWhenPlayerAppears)))
         { c.StopWhenPlayerAppears = v; core.Config.Save(); }
         var appears = Ui.Last;
         v = c.StopForHiddenPlayer;
-        if (Ui.Checkbox("Stop when a hidden player is close by", ref v,
-                "Someone the game knows is there but doesn't draw, for 3 seconds. A low character display limit hides players in busy places too. "
-                + "A game master the game doesn't send to you at all can't be seen by any plugin.", tag: Ui.Recommendation(tour, v, Recommended.StopForHiddenPlayer)))
+        if (Ui.Checkbox(L("Stop when a hidden player is close by"), ref v,
+                L("Someone the game knows is there but doesn't draw, for 3 seconds. A low character display limit hides players in busy places too. A game master the game doesn't send to you at all can't be seen by any plugin."), tag: Ui.Recommendation(tour, v, Recommended.StopForHiddenPlayer)))
         { c.StopForHiddenPlayer = v; core.Config.Save(); }
         using var watching = Ui.Reveal(c.StopWhenPlayerAppears || c.StopForHiddenPlayer, appears);
         if (watching)
-            Slider(core, "Close by", "##nearby", c.NearbyYalms, 5, 50, "within %d yalms", x => c.NearbyYalms = x,
-                "How near, in yalms, a player has to be for the two settings above to count them.",
-                Ui.Recommendation(tour, c.NearbyYalms == Recommended.NearbyYalms, $"{Recommended.NearbyYalms} yalms"));
+            Slider(core, L("Close by"), "##nearby", c.NearbyYalms, 5, 50, L("within %d yalms"), x => c.NearbyYalms = x,
+                L("How near, in yalms, a player has to be for the two settings above to count them."),
+                Ui.Recommendation(tour, c.NearbyYalms == Recommended.NearbyYalms, L($"{Recommended.NearbyYalms} yalms")));
     }
 
     public static void GilLimit(CoreContext core, bool tour = false)
     {
         var s = Ui.S;
         var c = core.Config.Security;
-        const string hint = "gil at vendors per run";
-        using var setting = Ui.Setting("Gil to spend", hint);
-        Ui.Text("Gil to spend");
+        var hint = L("gil at vendors per run");
+        using var setting = Ui.Setting(L("Gil to spend"), hint);
+        Ui.Text(L("Gil to spend"));
         ImGui.SameLine(LabelWidth * s);
         ImGui.SetNextItemWidth(160 * s);
         var value = c.MaxGilPerRun;
         if (ImGui.InputInt("##gil", ref value, 1000, 10000)) { c.MaxGilPerRun = Math.Clamp(value, 0, 99_999_999); core.Config.Save(); }
         ImGui.SameLine(0, 8 * s);
         Ui.Muted(hint);
-        Ui.Tag(Ui.Recommendation(tour, c.MaxGilPerRun == Recommended.MaxGilPerRun, Limit(Recommended.MaxGilPerRun, $"{Recommended.MaxGilPerRun:N0} gil")));
+        Ui.Tag(Ui.Recommendation(tour, c.MaxGilPerRun == Recommended.MaxGilPerRun, Limit(Recommended.MaxGilPerRun, L($"{Recommended.MaxGilPerRun:N0} gil"))));
     }
 
     public static void TimeLimit(CoreContext core, bool tour = false)
     {
         var c = core.Config.Security;
-        Slider(core, "Time limit", "##minutes", c.MaxRunMinutes, 0, 600, c.MaxRunMinutes == 0 ? "no limit" : "%d minutes", x => c.MaxRunMinutes = x,
-            "Minutes a run may take before it stops itself; 0 means no limit.",
-            Ui.Recommendation(tour, c.MaxRunMinutes == Recommended.MaxRunMinutes, Limit(Recommended.MaxRunMinutes, $"{Recommended.MaxRunMinutes} minutes")));
+        Slider(core, L("Time limit"), "##minutes", c.MaxRunMinutes, 0, 600, c.MaxRunMinutes == 0 ? L("no limit") : L("%d minutes"), x => c.MaxRunMinutes = x,
+            L("Minutes a run may take before it stops itself; 0 means no limit."),
+            Ui.Recommendation(tour, c.MaxRunMinutes == Recommended.MaxRunMinutes, Limit(Recommended.MaxRunMinutes, L($"{Recommended.MaxRunMinutes} minutes"))));
     }
 
     /// <summary>How a recommended limit reads in its tag: "no limit" for 0.</summary>
-    private static string Limit(int value, string text) => value == 0 ? "no limit" : text;
+    private static string Limit(int value, string text) => value == 0 ? L("no limit") : text;
 
     public static void FreeSlots(CoreContext core, bool tour = false)
     {
         var c = core.Config.Security;
-        Slider(core, "Free slots", "##slots", c.MinFreeSlots, 1, 20, "stop at %d free inventory slots", x => c.MinFreeSlots = x,
-            "The run stops when the inventory is down to this many free slots.",
+        Slider(core, L("Free slots"), "##slots", c.MinFreeSlots, 1, 20, L("stop at %d free inventory slots"), x => c.MinFreeSlots = x,
+            L("The run stops when the inventory is down to this many free slots."),
             Ui.Recommendation(tour, c.MinFreeSlots == Recommended.MinFreeSlots, Recommended.MinFreeSlots.ToString()));
     }
 
@@ -256,7 +254,7 @@ internal static class SettingRows
         ImGui.Dummy(new Vector2(0, 2 * s));
         if (statuses.Count == 0)
         {
-            Ui.Wrapped("YesAlready, TextAdvance and Questionable aren't loaded, so none of them is in a run's way.", Palette.TextMuted);
+            Ui.Wrapped(L("YesAlready, TextAdvance and Questionable aren't loaded, so none of them is in a run's way."), Palette.TextMuted);
             return;
         }
 
@@ -298,18 +296,40 @@ internal static class SettingRows
 
     // ------------------------------------------------------------------ interface
 
+    /// <summary>
+    /// The language of Provenance's own text: Automatic (the game's), English or Deutsch. The language names stay in
+    /// their own language so each can be found whatever is showing. Item names always come from the game.
+    /// </summary>
+    public static void Language(CoreContext core)
+    {
+        var s = Ui.S;
+        var win = core.Config.Window;
+        var label = L("Language");
+        using var setting = Ui.Setting(label, L("Automatic (game language)") + ", English, Deutsch");
+        using (Ui.F.Strong.Push()) Ui.Text(label);
+        var names = new[] { L("Automatic (game language)"), "English", "Deutsch" };
+        var index = (int)win.Language;
+        if (Ui.Segmented("##uilanguage", names, ref index, MathF.Min(Ui.RemainingWidth(), 460 * s)))
+        {
+            win.Language = (Logic.Text.UiLanguage)index;
+            core.Config.Save();
+            Data.Translations.Apply(win.Language);
+        }
+        Ui.Wrapped(L("Provenance's own text. Item, place and quest names always come from the game, in the game's language."), Palette.TextMuted);
+    }
+
     public static void ReduceMotion(CoreContext core, bool tour = false)
     {
         var win = core.Config.Window;
         var v = win.ReduceMotion;
-        if (Ui.Checkbox("Reduce motion", ref v, "Pages, the sidebar and switches change in place instead of sliding. Fades stay, shorter.",
+        if (Ui.Checkbox(L("Reduce motion"), ref v, L("Pages, the sidebar and switches change in place instead of sliding. Fades stay, shorter."),
                 tag: Ui.Recommendation(tour, v, Recommended.ReduceMotion)))
         { win.ReduceMotion = v; core.Config.Save(); }
     }
 
-    private static readonly string[] TooltipSizeNames = { "Small", "Normal", "Large", "Larger", "Largest" };
-    private static readonly List<DropdownItem> TooltipSizeItems = TooltipSizeNames
-        .Select(n => new DropdownItem(n, n == "Normal" ? "default" : null)).ToList();
+    private static string[] TooltipSizeNames => new[] { L("Small"), L("Normal"), L("Large"), L("Larger"), L("Largest") };
+    /// <summary>The sizes as list rows; "Normal" (the second) is the default.</summary>
+    private static List<DropdownItem> TooltipSizeItems => TooltipSizeNames.Select((n, i) => new DropdownItem(n, i == 1 ? L("default") : null)).ToList();
 
     /// <summary>The tooltip size recommended: the plugin's own first size.</summary>
     public const TooltipSize RecommendedTooltipSize = (TooltipSize)Recommended.TooltipSize;
@@ -318,20 +338,20 @@ internal static class SettingRows
     public static void TooltipSizePicker(CoreContext core, bool tour = false)
     {
         var s = Ui.S;
-        const string label = "Tooltip size";
+        var label = L("Tooltip size");
         using var setting = Ui.Setting(label, string.Join(", ", TooltipSizeNames));
         Ui.Text(label);
         var current = (int)core.Config.Window.TooltipSize;
-        Ui.DropdownField("##tooltipsize", TooltipSizeNames[current], "Pick a size", 220 * s, FontAwesomeIcon.CommentAlt);
+        Ui.DropdownField("##tooltipsize", TooltipSizeNames[current], L("Pick a size"), 220 * s, FontAwesomeIcon.CommentAlt);
         ImGui.SameLine(0, 14 * s);
         ImGui.SetCursorPosY(ImGui.GetCursorPosY() + (34 * s - ImGui.GetTextLineHeight()) / 2);
         using (Ui.Group())
         {
             Ui.Icon(FontAwesomeIcon.InfoCircle, Palette.TextFaint, small: true);
             ImGui.SameLine(0, 6 * s);
-            Ui.Muted("Hover for a sample");
+            Ui.Muted(L("Hover for a sample"));
         }
-        Ui.Tooltip("Tooltips look like this. They explain the chips, buttons and plan rows you hover across Provenance.");
+        Ui.Tooltip(L("Tooltips look like this. They explain the chips, buttons and plan rows you hover across Provenance."));
         Ui.Tag(Ui.Recommendation(tour, core.Config.Window.TooltipSize == RecommendedTooltipSize, TooltipSizeNames[(int)RecommendedTooltipSize]));
         var pick = Ui.DropdownList("##tooltipsize", TooltipSizeItems, current, "");
         if (pick >= 0) { core.Config.Window.TooltipSize = (TooltipSize)pick; core.Config.Save(); }

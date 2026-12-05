@@ -5,15 +5,30 @@ using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Dalamud.Interface.Windowing;
+using Provenance.Core.Data;
 using Provenance.Core.Logic.Appearance;
 using Provenance.Core.Logic.Run;
+using Provenance.Core.Logic.Text;
 using Provenance.Core.UI.Pages;
 using Provenance.Core.UI.Theme;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.UI;
 
-/// <summary>A group in the sidebar: an optional caption over its pages.</summary>
-internal sealed record NavGroup(string? Caption, Page[] Pages, FontAwesomeIcon Icon = FontAwesomeIcon.None);
+/// <summary>
+/// A group in the sidebar: an optional caption over its pages. <see cref="Caption"/> is the English name and stays the
+/// group's stable key (the saved list of open groups holds it); <see cref="Shown"/> is what the player reads.
+/// </summary>
+internal sealed record NavGroup(string? Caption, Page[] Pages, FontAwesomeIcon Icon = FontAwesomeIcon.None)
+{
+    public string? Shown => Caption switch
+    {
+        null => null,
+        "Expeditions" => L("Expeditions"),
+        "Settings" => L("Settings"),
+        _ => Caption,
+    };
+}
 
 /// <summary>
 /// Window shell: a sidebar on the left (wordmark, then the pages in groups), the selected page in a
@@ -82,8 +97,8 @@ internal sealed class MainWindow : Window
         this.core = core;
         this.groups = groups.ToList();
         pages = this.groups.SelectMany(g => g.Pages).ToList();
-        selected = Math.Max(0, pages.FindIndex(p => p.Title == core.Config.Window.LastPage));
-        search = new SettingsSearch(pages, i => this.groups[GroupOf(i)].Caption, i =>
+        selected = Math.Max(0, pages.FindIndex(p => PageKey(p) == core.Config.Window.LastPage));
+        search = new SettingsSearch(pages, i => this.groups[GroupOf(i)].Shown, i =>
         {
             selected = i;
             openedFor = -1; // its group unfolds, even when it's the page already open
@@ -268,11 +283,24 @@ internal sealed class MainWindow : Window
         ImGui.PopStyleVar(3);
     }
 
+    /// <summary>
+    /// What the saved "last page" holds: the page's English title, so switching the language doesn't lose it.
+    /// A title is looked up in the language in use, so English is switched on for a moment to read it.
+    /// </summary>
+    private string PageKey(Page page)
+    {
+        if (Loc.Current == UiLanguage.English) return page.Title;
+        var language = Loc.Current;
+        Loc.Use(UiLanguage.English, null);
+        try { return page.Title; }
+        finally { Loc.Use(language, language == UiLanguage.German ? Translations.German : null); }
+    }
+
     public override void OnClose()
     {
         core.Plans.CancelMeldPlan();
         tour.Finale.Stop();
-        core.Config.Window.LastPage = pages[selected].Title;
+        core.Config.Window.LastPage = PageKey(pages[selected]);
         core.Config.Save();
     }
 
@@ -383,9 +411,9 @@ internal sealed class MainWindow : Window
         var left = pos.X + side;
         var width = size.X - side;
         ImGui.SetCursorScreenPos(new Vector2(pos.X + size.X - 24 * s - 64 * s, pos.Y + (TopBarHeight * s - 30 * s) / 2));
-        if (Ui.IconButton("##compact", FontAwesomeIcon.CompressAlt, "Compact view")) SetCompact(true);
+        if (Ui.IconButton("##compact", FontAwesomeIcon.CompressAlt, L("Compact view"))) SetCompact(true);
         ImGui.SameLine(0, 4 * s);
-        if (Ui.IconButton("##close", FontAwesomeIcon.Times, "Close")) IsOpen = false;
+        if (Ui.IconButton("##close", FontAwesomeIcon.Times, L("Close"))) IsOpen = false;
 
         var top = TopBarHeight * s;
         var footer = FooterHeight * s;
@@ -404,7 +432,7 @@ internal sealed class MainWindow : Window
                 // The cards it left open are closed, so later frames and pages start with the card stack as it was.
                 Ui.UnwindCards(cards);
                 Services.Log.Error(e, "Page {Page} failed to draw", pages[current].Title);
-                Ui.Wrapped("This page hit an error and couldn't be drawn: " + e.Message, Palette.Danger);
+                Ui.Wrapped(L($"This page hit an error and couldn't be drawn: {e.Message}"), Palette.Danger);
             }
             search.AfterPage(current, alpha >= 1f && rise == 0f);
             ImGui.Dummy(new Vector2(0, 12 * s));
@@ -497,7 +525,7 @@ internal sealed class MainWindow : Window
         float textW;
         using (Ui.F.Small.Push())
         {
-            var version = "Version " + CoreContext.Version;
+            var version = L($"Version {CoreContext.Version}");
             textW = ImGui.CalcTextSize(version).X;
             dl.AddText(new Vector2(start.X, start.Y - ImGui.GetTextLineHeight() / 2), Palette.U32(Palette.TextFaint), version);
         }
@@ -513,8 +541,8 @@ internal sealed class MainWindow : Window
         var hovered = ImGui.IsItemHovered();
         if (hovered) ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
         var copied = (DateTime.UtcNow - reportCopiedAt).TotalSeconds < CopiedSeconds;
-        Ui.Tooltip(copied ? "Bug report copied. Paste it into your report."
-            : "Copy bug report: the debug log and what Provenance is doing right now, without your character's name, world or retainers.");
+        Ui.Tooltip(copied ? L("Bug report copied. Paste it into your report.")
+            : L("Copy bug report: the debug log and what Provenance is doing right now, without your character's name, world or retainers."));
 
         var hover = Ui.Fade(ImGui.GetID("##sidebarbughover"), hovered ? 1f : 0f, 22f);
         var c = bmin + new Vector2(d / 2);
@@ -535,7 +563,7 @@ internal sealed class MainWindow : Window
         }
         if (done > 0.01f)
             using (Ui.F.Small.Push())
-                dl.AddText(new Vector2(bmin.X + d + 4 * s, start.Y - ImGui.GetTextLineHeight() / 2), Palette.U32(Palette.WithAlpha(Palette.Accent, done)), "Copied");
+                dl.AddText(new Vector2(bmin.X + d + 4 * s, start.Y - ImGui.GetTextLineHeight() / 2), Palette.U32(Palette.WithAlpha(Palette.Accent, done)), L("Copied"));
     }
 
     private void DrawNav(float w, float s)
@@ -712,7 +740,7 @@ internal sealed class MainWindow : Window
                 Palette.U32(Palette.Mix(Palette.Mix(Palette.TextFaint, Palette.TextMuted, lift), Palette.Accent, on)), glyph);
         }
         dl.AddText(new Vector2(min.X + 38 * s, midY - ImGui.GetTextLineHeight() / 2),
-            Palette.U32(Palette.Mix(Palette.Mix(Palette.TextMuted, Palette.Text, lift), Palette.Text, on)), caption);
+            Palette.U32(Palette.Mix(Palette.Mix(Palette.TextMuted, Palette.Text, lift), Palette.Text, on)), group.Shown!);
 
         // The chevron, drawn as a line so it can turn: 0 points right, 1 points down.
         var c = new Vector2(max.X - 14 * s, midY);
@@ -819,7 +847,7 @@ internal sealed class MainWindow : Window
         // A page not built yet sits a step quieter (still readable: about 5:1 on the sidebar) and says so on hover.
         var idleText = page.Placeholder ? Palette.Mix(Palette.TextMuted, Palette.TextFaint, 0.35f) : Palette.TextMuted;
         var textColor = Palette.Mix(Palette.Mix(idleText, Palette.Text, lift), Palette.Text, on);
-        if (page.Placeholder && hovered) Ui.ShowTooltip("Not built yet: this page is a placeholder.");
+        if (page.Placeholder && hovered) Ui.ShowTooltip(L("Not built yet: this page is a placeholder."));
         dl.AddText(new Vector2(min.X + (child ? 14 : 38) * s, midY - ImGui.GetTextLineHeight() / 2), Palette.U32(textColor), page.Title);
 
         var right = max.X - 10 * s;

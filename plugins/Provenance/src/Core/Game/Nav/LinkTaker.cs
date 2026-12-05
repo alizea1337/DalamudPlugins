@@ -12,6 +12,7 @@ using Warp = Lumina.Excel.Sheets.Warp;
 using Provenance.Core.Logic.Nav.Links;
 using Provenance.Core.Logic.Text;
 using GameObjectStruct = FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Game.Nav;
 
@@ -52,7 +53,7 @@ internal sealed unsafe class LinkTaker
         var window = Window(out var menu);
         var holder = window == LinkWindow.None ? LinkHolders.Find(link) : null;
         var events = EventFramework.Instance();
-        if (events == null) return new LinkStep(LinkAct.Wait, Failure: "The game's event data is unavailable.", Retryable: true);
+        if (events == null) return new LinkStep(LinkAct.Wait, Failure: L("The game's event data is unavailable."), Retryable: true);
         var sense = new LinkSense(now, me?.Position ?? Vector3.Zero,
             Loading: c[ConditionFlag.BetweenAreas] || c[ConditionFlag.BetweenAreas51],
             SceneBusy: Scene.Busy,
@@ -147,11 +148,11 @@ internal sealed unsafe class LinkTaker
                 break;
             case Teleporter.AethernetPick.Locked:
                 Interact.Close("TelepotTown");
-                take.Refused($"The aethernet stop {Place(link.Place)} isn't attuned yet.", bad: true);
+                take.Refused(L($"The aethernet stop {Place(link.Place)} isn't attuned yet."), bad: true);
                 break;
             case Teleporter.AethernetPick.Missing:
                 Interact.Close("TelepotTown");
-                take.Refused($"The aethernet here doesn't list {Place(link.Place)}.", bad: true);
+                take.Refused(L($"The aethernet here doesn't list {Place(link.Place)}."), bad: true);
                 break;
         }
     }

@@ -10,6 +10,7 @@ using Provenance.Core.Game;
 using Provenance.Core.Game.Fishing;
 using Provenance.Core.Logic.Fishing;
 using GameObjectStruct = FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Workers.Fishing;
 
@@ -96,7 +97,7 @@ internal sealed unsafe partial class Fisher
         {
             if (Data.Fish(id) is not { Spear: false, Bait: not 0 } p) continue;
             if (Need(p, Math.Max(1, count) * Math.Max(1, catches)).Supply == BaitSupply.Missing)
-                return new BaitPlan(0, [], $"{NoBait(p.Bait)} (for {Name(id)}, caught first for Fisher's Intuition)");
+                return new BaitPlan(0, [], L($"{NoBait(p.Bait)} (for {Name(id)}, caught first for Fisher's Intuition)"));
         }
         return new BaitPlan(target.Item, buy, null, restock);
 
@@ -113,12 +114,12 @@ internal sealed unsafe partial class Fisher
 
     private string NoBait(uint baitId)
     {
-        var name = baitId == 0 ? "bait" : Name(baitId);
-        if (DutyGround != null) return $"bring {name} to the fishing ground";
-        var why = unbuyable.TryGetValue(baitId, out var failed) ? $"no {name} in your bags, and buying it failed ({failed.TrimEnd('.')})"
-            : !Settings.BuyBait ? $"no {name} in your bags, and buying bait is off in Settings"
-            : $"no {name} in your bags, and no vendor you can reach sells it for gil{(core.Config.Buying.VendorMaxPrice > 0 ? " under your price cap" : "")}";
-        return CanSubstituteBait && baitId != FishAccess.VersatileLure ? why + "; no Versatile Lure either" : why;
+        var name = baitId == 0 ? L("bait") : Name(baitId);
+        if (DutyGround != null) return L($"bring {name} to the fishing ground");
+        var why = unbuyable.TryGetValue(baitId, out var failed) ? L($"no {name} in your bags, and buying it failed ({failed.TrimEnd('.')})")
+            : !Settings.BuyBait ? L($"no {name} in your bags, and buying bait is off in Settings")
+            : core.Config.Buying.VendorMaxPrice > 0 ? L($"no {name} in your bags, and no vendor you can reach sells it for gil under your price cap") : L($"no {name} in your bags, and no vendor you can reach sells it for gil");
+        return CanSubstituteBait && baitId != FishAccess.VersatileLure ? L($"{why}; no Versatile Lure either") : why;
     }
 
     private void BaitStep()
@@ -136,8 +137,8 @@ internal sealed unsafe partial class Fisher
         {
             // The run sees this and goes to the exchange (earning the scrips first when short); fishing starts again after.
             RestockBait = plan.Restock;
-            log($"Out of {Name(plan.Restock)}; it's sold for scrips, so the run goes and buys more.", false);
-            Status = $"Out of {Name(plan.Restock)}; buying more at a scrip exchange";
+            log(L($"Out of {Name(plan.Restock)}; it's sold for scrips, so the run goes and buys more."), false);
+            Status = L($"Out of {Name(plan.Restock)}; buying more at a scrip exchange");
             Go(Step.Restock);
             return;
         }
@@ -146,20 +147,20 @@ internal sealed unsafe partial class Fisher
             // In a fight the trip would fail (no teleport, no talking to the vendor): buy after it.
             if (Services.Condition[ConditionFlag.InCombat])
             {
-                Status = "In combat; buying bait after the fight";
+                Status = L("In combat; buying bait after the fight");
                 Wait(1);
                 return;
             }
             // The rod is in (Choose and every signal reel in first): off to the vendor, then back.
             buying = plan.Buy;
-            log($"Buying bait: {string.Join(", ", plan.Buy.Select(p => $"{p.Amount}× {Name(p.ItemId)} from {p.Offer.NpcName}"))}.", false);
+            log(L($"Buying bait: {string.Join(", ", plan.Buy.Select(p => L($"{p.Amount}× {Name(p.ItemId)} from {p.Offer.NpcName}")))}."), false);
             shopper.Begin(plan.Buy);
             Go(Step.Shop);
             return;
         }
         bait = plan.Use;
         if (bait == FishAccess.VersatileLure && fish.Bait != bait && lureNoted.Add(fish.ItemId))
-            log($"Fishing for {Name(fish.ItemId)} with Versatile Lure: there's no {Name(fish.Bait)} to be had.", false);
+            log(L($"Fishing for {Name(fish.ItemId)} with Versatile Lure: there's no {Name(fish.Bait)} to be had."), false);
         Go(Step.Stand);
     }
 
@@ -180,10 +181,10 @@ internal sealed unsafe partial class Fisher
                 if (fails >= BuyTries || !CanAfford(p.Offer)) unbuyable.TryAdd(p.ItemId, why);
             }
             var retry = missing.Any(p => !unbuyable.ContainsKey(p.ItemId));
-            log(retry ? $"Couldn't buy bait: {why.TrimEnd('.')}. Trying again in {BuyRetryAfter.TotalSeconds:0} seconds." : $"Couldn't buy bait: {why}", true);
+            log(retry ? L($"Couldn't buy bait: {why.TrimEnd('.')}. Trying again in {BuyRetryAfter.TotalSeconds:0} seconds.") : L($"Couldn't buy bait: {why}"), true);
             ranked = null;
             if (pausing) { PauseOnceIn(); return; }
-            if (retry) Status = $"Couldn't buy bait; trying again in {BuyRetryAfter.TotalSeconds:0} seconds";
+            if (retry) Status = L($"Couldn't buy bait; trying again in {BuyRetryAfter.TotalSeconds:0} seconds");
             Go(Step.Choose, retry ? BuyRetryAfter.TotalSeconds : 1);
             return;
         }
@@ -222,8 +223,8 @@ internal sealed unsafe partial class Fisher
         {
             // Every stand failed: give them another chance later and leave the spot alone for a while.
             failedStands.RemoveWhere(x => x.Spot == s.Id);
-            var broken = Rest(s, "no place to stand there worked", broken: true);
-            log($"No place to stand at {SpotLabel(s)} worked; {AfterRest(broken)}.", true);
+            var broken = Rest(s, L("no place to stand there worked"), broken: true);
+            log(L($"No place to stand at {SpotLabel(s)} worked; {AfterRest(broken)}."), true);
             Go(Step.Choose);
             return;
         }
@@ -255,16 +256,16 @@ internal sealed unsafe partial class Fisher
         Status = travel.Status;
         if (travel.Current == Travel.State.Failed)
         {
-            var why = travel.Failure ?? "the way there failed";
+            var why = travel.Failure ?? L("the way there failed");
             if (Services.ClientState.TerritoryType != spot!.TerritoryId)
             {
                 // Not even in the zone (the teleport failed): another stand won't help.
-                var broken = Rest(spot, "couldn't get there", broken: true);
-                log($"Couldn't get to {SpotLabel(spot)}: {why.TrimEnd('.')}; {AfterRest(broken)}.", true);
+                var broken = Rest(spot, L("couldn't get there"), broken: true);
+                log(L($"Couldn't get to {SpotLabel(spot)}: {why.TrimEnd('.')}; {AfterRest(broken)}."), true);
                 Go(Step.Choose, 2);
                 return;
             }
-            StandFailed($"Couldn't get to the place to stand at {SpotName(spot)}: {why}");
+            StandFailed(L($"Couldn't get to the place to stand at {SpotName(spot)}: {why}"));
             return;
         }
         if (travel.Current != Travel.State.Arrived)
@@ -293,7 +294,7 @@ internal sealed unsafe partial class Fisher
         Vnav.Stop();
         if (standKey is { } k) failedStands.Add(k);
         standKey = null;
-        log($"{why.TrimEnd('.')}. Trying another place to stand.", false);
+        log(L($"{why.TrimEnd('.')}. Trying another place to stand."), false);
         Settle(Step.Stand, 0.5);
     }
 
@@ -304,11 +305,11 @@ internal sealed unsafe partial class Fisher
         if (c[ConditionFlag.InFlight] || c[ConditionFlag.Mounted]) { Land(me); return; }
         if (!SpotStands.At(me.Position, standPos))
         {
-            if (Vnav.Moving(walkUntil)) { Status = "Walking onto the place to stand"; return; }
+            if (Vnav.Moving(walkUntil)) { Status = L("Walking onto the place to stand"); return; }
             Vnav.Stop();
-            if (standWalks > 0 && Vnav.Failure is { Retryable: false } navWhy) { StandFailed($"Couldn't step onto the place to stand at {SpotName(spot!)}: {navWhy.Text.TrimEnd('.')}"); return; }
-            if (++standWalks > 3) { StandFailed($"Couldn't step onto the place to stand at {SpotName(spot!)}"); return; }
-            Status = "Walking onto the place to stand";
+            if (standWalks > 0 && Vnav.Failure is { Retryable: false } navWhy) { StandFailed(L($"Couldn't step onto the place to stand at {SpotName(spot!)}: {navWhy.Text.TrimEnd('.')}")); return; }
+            if (++standWalks > 3) { StandFailed(L($"Couldn't step onto the place to stand at {SpotName(spot!)}")); return; }
+            Status = L("Walking onto the place to stand");
             Vnav.MoveTo(standPos, c[ConditionFlag.Diving], mayMount: false);
             walkUntil = DateTime.UtcNow.AddSeconds(10);
             Wait(0.5);
@@ -316,7 +317,7 @@ internal sealed unsafe partial class Fisher
         }
         Vnav.Stop();
         // Nobody casts while swimming.
-        if (c[ConditionFlag.Swimming] || c[ConditionFlag.Diving]) { StandFailed($"The place to stand at {SpotName(spot!)} is in the water"); return; }
+        if (c[ConditionFlag.Swimming] || c[ConditionFlag.Diving]) { StandFailed(L($"The place to stand at {SpotName(spot!)} is in the water")); return; }
         faceTries = 0;
         Go(Step.Face);
     }
@@ -327,24 +328,24 @@ internal sealed unsafe partial class Fisher
     /// </summary>
     private void Land(IGameObject me)
     {
-        if (Vnav.Moving(walkUntil)) { Status = "Flying down to the ground"; return; }
+        if (Vnav.Moving(walkUntil)) { Status = L("Flying down to the ground"); return; }
         var inFlight = Services.Condition[ConditionFlag.InFlight];
         if (!inFlight || landPresses < 2)
         {
-            if (++landPresses > 8) { StandFailed($"Couldn't get off the mount at {SpotName(spot!)}"); return; }
-            Status = inFlight ? "Landing" : "Dismounting";
+            if (++landPresses > 8) { StandFailed(L($"Couldn't get off the mount at {SpotName(spot!)}")); return; }
+            Status = inFlight ? L("Landing") : L("Dismounting");
             var am = ActionManager.Instance();
             if (am != null) am->UseAction(ActionType.GeneralAction, LandOrDismount);
             Wait(1.2);
             return;
         }
-        if (landMoves >= 2) { StandFailed($"Couldn't land at {SpotName(spot!)}"); return; }
+        if (landMoves >= 2) { StandFailed(L($"Couldn't land at {SpotName(spot!)}")); return; }
         Vector3? ground = landMoves == 0 ? Vnav.NearestPoint(standPos, 2f, 5f) ?? standPos : Vnav.NearestPoint(me.Position, 5f, 30f);
         landMoves++;
         landPresses = 0;
         if (ground is { } g)
         {
-            Status = "Flying down to the ground";
+            Status = L("Flying down to the ground");
             Vnav.MoveTo(g, true);
             walkUntil = DateTime.UtcNow.AddSeconds(6);
         }
@@ -357,11 +358,11 @@ internal sealed unsafe partial class Fisher
         if (SpotStands.Faces(me.Rotation, standFacing) || ++faceTries > 5)
         {
             if (faceTries > 5) Services.Log.Debug("Fisher: facing stayed at {Rotation} instead of {Facing}", me.Rotation, standFacing);
-            Status = "Checking the cast";
+            Status = L("Checking the cast");
             Go(Step.CastCheck, 1.0);
             return;
         }
-        Status = "Facing the water";
+        Status = L("Facing the water");
         ((GameObjectStruct*)me.Address)->SetRotation(standFacing);
         Wait(0.2);
     }
@@ -374,7 +375,7 @@ internal sealed unsafe partial class Fisher
     {
         if (current is not { } t || left(t) <= 0) { Go(Step.Choose); return; }
         var c = Services.Condition;
-        if (c[ConditionFlag.InCombat]) { Status = "In combat; fishing after the fight"; Wait(1); return; }
+        if (c[ConditionFlag.InCombat]) { Status = L("In combat; fishing after the fight"); Wait(1); return; }
         if (c[ConditionFlag.InFlight] || c[ConditionFlag.Mounted]) { landPresses = landMoves = 0; Go(Step.Land); return; }
         if (GameState.CurrentJob != FishAccess.Fisher) { Go(Step.Gear); return; }
         if (SetCollect(t.ItemId)) return;
@@ -384,11 +385,11 @@ internal sealed unsafe partial class Fisher
             StartSession();
             return;
         }
-        if (jiggles >= 3) { StandFailed($"The line can't be cast from this place at {SpotName(spot!)}"); return; }
+        if (jiggles >= 3) { StandFailed(L($"The line can't be cast from this place at {SpotName(spot!)}")); return; }
         var since = DateTime.UtcNow - lastJiggle;
         if (since < TimeSpan.FromSeconds(5))
         {
-            Status = "Can't cast here; trying a step forward";
+            Status = L("Can't cast here; trying a step forward");
             Wait(5 - since.TotalSeconds);
             return;
         }
@@ -397,7 +398,7 @@ internal sealed unsafe partial class Fisher
         // No mesh a yalm ahead counts as a try too.
         if (Vnav.NearestPoint(SpotStands.Ahead(me.Position, me.Rotation), 0.5f, 1f) is not { } ahead) { Wait(0.5); return; }
         standPos = ahead;
-        Status = "Stepping forward to cast";
+        Status = L("Stepping forward to cast");
         Vnav.MoveTo(ahead, false, mayMount: false);
         walkUntil = DateTime.UtcNow.AddSeconds(4);
         Go(Step.Jiggle, 0.3);
@@ -432,7 +433,7 @@ internal sealed unsafe partial class Fisher
         standLearned = false;
         switching = false;
         nextCheck = DateTime.UtcNow.AddSeconds(3);
-        Status = $"Fishing for {Name(t.ItemId)}";
+        Status = L($"Fishing for {Name(t.ItemId)}");
         Go(Step.Fish);
     }
 
@@ -461,7 +462,7 @@ internal sealed unsafe partial class Fisher
         if (signal == AnglerSignal.None)
         {
             // Not started yet; a session that never starts is something a retry won't fix.
-            if (DateTime.UtcNow - stepSince > TimeSpan.FromSeconds(5)) Fail("The fishing didn't start; cast once by hand, then start again.");
+            if (DateTime.UtcNow - stepSince > TimeSpan.FromSeconds(5)) Fail(L("The fishing didn't start; cast once by hand, then start again."));
             return;
         }
         CountSession();
@@ -482,14 +483,14 @@ internal sealed unsafe partial class Fisher
                 // The game says there's no bait while the bags hold it (it can't be selected): retrying won't help.
                 if (GameState.BagCount(missing) > 0 && ++noBaitStreak >= 3)
                 {
-                    Fail($"The game keeps saying there's no bait, though {Name(missing)} is in your bags. Select it once by hand, then start again.");
+                    Fail(L($"The game keeps saying there's no bait, though {Name(missing)} is in your bags. Select it once by hand, then start again."));
                     return;
                 }
                 // Reel in, then buy more (or fall back to Versatile Lure), then come back.
                 Settle(Step.Bait);
                 return;
             case AnglerSignal.CantCast:
-                StandFailed($"The line can't be cast from this place at {SpotName(spot!)}");
+                StandFailed(L($"The line can't be cast from this place at {SpotName(spot!)}"));
                 return;
             default:
                 // Done, the window closed, or stopped for another fish: choose again.
@@ -518,11 +519,11 @@ internal sealed unsafe partial class Fisher
         lastJiggle = default;
         if (i < 0)
         {
-            log($"The fish at {SpotName(s)} turned wary, and there's no other place to stand there.", false);
+            log(L($"The fish at {SpotName(s)} turned wary, and there's no other place to stand there."), false);
             Amiss();
             return;
         }
-        log($"The fish turned wary; moving to another place to stand {Vector3.Distance(positions[i], standPos):0} yalms away.", false);
+        log(L($"The fish turned wary; moving to another place to stand {Vector3.Distance(positions[i], standPos):0} yalms away."), false);
         UseStand(s, stands[i]);
         Settle(Step.Stand);
     }
@@ -542,16 +543,16 @@ internal sealed unsafe partial class Fisher
         var other = Places(t.ItemId).Spots.Any(p => p.Spot.Id != s.Id && SpotChoice.Workable(Candidate(t.ItemId, fish!, p, now, here), lead));
         if (other || amissLeaves >= 2 || DutyGround != null)
         {
-            Rest(s, "the fish sensed something amiss");
+            Rest(s, L("the fish sensed something amiss"));
             log(other
-                ? $"The fish at {SpotLabel(s)} sense something amiss; trying another fishing hole."
-                : $"The fish at {SpotLabel(s)} keep sensing something amiss; trying it again in {RestFor.TotalMinutes:0} minutes.", false);
+                ? L($"The fish at {SpotLabel(s)} sense something amiss; trying another fishing hole.")
+                : L($"The fish at {SpotLabel(s)} keep sensing something amiss; trying it again in {RestFor.TotalMinutes:0} minutes."), false);
             Settle(Step.Choose);
             return;
         }
         amissLeaves++;
         leaveTo = null;
-        log($"The fish at {SpotLabel(s)} sense something amiss; leaving the area for a moment.", false);
+        log(L($"The fish at {SpotLabel(s)} sense something amiss; leaving the area for a moment."), false);
         Settle(Step.Leave);
     }
 
@@ -576,7 +577,7 @@ internal sealed unsafe partial class Fisher
         Status = travel.Status;
         var arrived = Services.ClientState.TerritoryType == leaveTo.TerritoryId && travel.Current is not (Travel.State.Teleporting or Travel.State.Arriving);
         if (!arrived && travel.Current != Travel.State.Failed) return;
-        if (!arrived) log($"Couldn't leave the area ({travel.Failure?.TrimEnd('.')}); waiting here a moment instead.", false);
+        if (!arrived) log(L($"Couldn't leave the area ({travel.Failure?.TrimEnd('.')}); waiting here a moment instead."), false);
         travel.Cancel();
         leaveTo = null;
         lingerUntil = DateTime.UtcNow.AddSeconds(arrived ? 10 : 30);
@@ -588,7 +589,7 @@ internal sealed unsafe partial class Fisher
         var wait = lingerUntil - DateTime.UtcNow;
         if (wait > TimeSpan.Zero)
         {
-            Status = $"Letting the fish settle ({Math.Ceiling(wait.TotalSeconds):0} s)";
+            Status = L($"Letting the fish settle ({Math.Ceiling(wait.TotalSeconds):0} s)");
             Wait(1);
             return;
         }

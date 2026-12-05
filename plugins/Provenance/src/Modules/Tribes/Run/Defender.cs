@@ -5,6 +5,7 @@ using Provenance.Core;
 using Provenance.Core.Game;
 using Provenance.Modules.Tribes.Game;
 using Provenance.Modules.Tribes.Logic;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Tribes.Run;
 
@@ -94,12 +95,12 @@ internal sealed class Defender
                     fighter.Engage(enemy);
                     Note($"fight {QuestSteps.EnemyLine(None, s, enemy, memory)}: {plan.What}");
                 }
-                Status = fighter.Active ? fighter.Status : $"Fighting {enemy.Name}";
+                Status = fighter.Active ? fighter.Status : L($"Fighting {enemy.Name}");
                 holding = true;
                 return true;
             case DefenceStep.Wait:
                 Stop();
-                Status = plan.What.Length > 0 ? char.ToUpperInvariant(plan.What[0]) + plan.What[1..] : "In combat";
+                Status = plan.What.Length > 0 ? char.ToUpperInvariant(plan.What[0]) + plan.What[1..] : L("In combat");
                 holding = true;
                 return true;
             case DefenceStep.Ask:

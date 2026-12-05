@@ -3,6 +3,7 @@ using System.Diagnostics;
 using Dalamud.Game.Gui.Dtr;
 using Dalamud.Game.Text.SeStringHandling;
 using Provenance.Core.Logic.Nav.Maps;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Game.Nav;
 
@@ -47,7 +48,7 @@ internal sealed class MapBar : IDisposable
         if (key == shown) return;
         shown = key;
         entry.Text = new SeStringBuilder().AddText(progress.BarText).Build();
-        entry.Tooltip = new SeStringBuilder().AddText($"Provenance's map of this zone: {progress.Words.ToLowerInvariant()}.\nClick to open the Navigation page.").Build();
+        entry.Tooltip = new SeStringBuilder().AddText(L($"Provenance's map of this zone: {(Provenance.Core.Logic.Text.Loc.Current == Provenance.Core.Logic.Text.UiLanguage.German ? progress.Words : progress.Words.ToLowerInvariant())}.\nClick to open the Navigation page.")).Build();
         entry.Shown = true;
     }
 

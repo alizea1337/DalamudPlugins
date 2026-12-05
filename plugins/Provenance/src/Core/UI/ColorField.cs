@@ -5,6 +5,7 @@ using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Provenance.Core.Logic.Appearance;
 using Provenance.Core.UI.Theme;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.UI;
 
@@ -212,10 +213,10 @@ internal static partial class Ui
             // Back to the first colour, while it isn't that.
             if (rgb != fallback)
             {
-                var label = "Default";
+                var label = L("Default");
                 var resetSize = LinkButtonSize(label, FontAwesomeIcon.Undo);
                 ImGui.SetCursorScreenPos(new Vector2(top.X + inner - resetSize.X, rowY + (rowH - resetSize.Y) / 2));
-                if (LinkButton(label, Palette.TextMuted, FontAwesomeIcon.Undo, "Back to " + ThemeColors.ToHex(fallback) + ", the first colour.", "##default"))
+                if (LinkButton(label, Palette.TextMuted, FontAwesomeIcon.Undo, L($"Back to {ThemeColors.ToHex(fallback)}, the first colour."), "##default"))
                 {
                     rgb = fallback;
                     st.Typing = false;

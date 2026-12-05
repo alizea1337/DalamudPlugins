@@ -11,6 +11,7 @@ using Provenance.Core.Workers;
 using Provenance.Core.Workers.Combat;
 using Provenance.Modules.Tribes.Game;
 using Provenance.Modules.Tribes.Logic;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Tribes.Run;
 
@@ -193,7 +194,7 @@ internal sealed unsafe class QuestFighter
         closedIn = false;
         if (kit == null)
         {
-            Finish(End.GaveUp, "this class has no actions to fight with");
+            Finish(End.GaveUp, L("this class has no actions to fight with"));
             return;
         }
         Go(Step.Ready);
@@ -248,20 +249,20 @@ internal sealed unsafe class QuestFighter
         if (me == null || me.IsDead || Services.Condition[ConditionFlag.BetweenAreas]) return;
 
         var mob = QuestSteps.FindEnemy(targetId);
-        if (mob == null || mob.BaseId != targetBase) { Finish(End.Gone, "it's gone"); return; }
+        if (mob == null || mob.BaseId != targetBase) { Finish(End.Gone, L("it's gone")); return; }
         if (mob.IsDead || mob.CurrentHp == 0) { Finish(End.Defeated, ""); return; }
         if (mob.StatusFlags.HasFlag(StatusFlags.InCombat))
         {
             var target = QuestSteps.CombatTarget(mob, me.GameObjectId);
             if (!EnemyRules.MayFight(true, target, ourFight || struckAt != default))
             {
-                Finish(End.NotOurs, "it is fighting someone else");
+                Finish(End.NotOurs, L("it is fighting someone else"));
                 return;
             }
             if (target is EnemyTarget.You or EnemyTarget.YourChocobo) ourFight = true;
         }
         // Over its time: one that isn't attacking is left; one that attacks is fought on while it can be hit.
-        if (now - since > FightFor && !QuestSteps.AttacksMe(mob)) { Finish(End.GaveUp, "the fight took too long"); return; }
+        if (now - since > FightFor && !QuestSteps.AttacksMe(mob)) { Finish(End.GaveUp, L("the fight took too long")); return; }
         if (mob.CurrentHp < lowestHp)
         {
             lowestHp = mob.CurrentHp;
@@ -295,7 +296,7 @@ internal sealed unsafe class QuestFighter
             if (wait > 0)
             {
                 chocoboTries++;
-                Status = "Calling your chocobo";
+                Status = L("Calling your chocobo");
                 Wait(wait);
                 return;
             }
@@ -309,7 +310,7 @@ internal sealed unsafe class QuestFighter
 
     private void Approach(IGameObject me, IBattleNpc mob, DateTime now)
     {
-        Status = $"Going for {mob.Name}";
+        Status = L($"Going for {mob.Name}");
         var reach = closeReach ?? Reach(mob);
         if (Vector3.Distance(me.Position, mob.Position) <= reach)
         {
@@ -318,7 +319,7 @@ internal sealed unsafe class QuestFighter
             // The stepper gets off the mount before a fight; should the character still ride, off first (a few tries).
             if (Services.Condition[ConditionFlag.Mounted])
             {
-                if (++getOffTries > GetOffTries) { EndUndone(mob, "couldn't get off the mount to fight it"); return; }
+                if (++getOffTries > GetOffTries) { EndUndone(mob, L("couldn't get off the mount to fight it")); return; }
                 QuestSteps.GetOff();
                 Wait(1);
                 return;
@@ -327,29 +328,29 @@ internal sealed unsafe class QuestFighter
             Go(Step.Fight);
             return;
         }
-        if (now - stepSince > ReachFor) { EndUndone(mob, "couldn't reach it"); return; }
+        if (now - stepSince > ReachFor) { EndUndone(mob, L("couldn't reach it")); return; }
         // Provenance's own navigation couldn't make the walk it was given: that is the answer, not another walk.
-        if (walking && !Vnav.Busy && Vnav.Failure is { Retryable: false } navWhy) { EndUndone(mob, $"couldn't reach it ({navWhy.Text.TrimEnd('.')})"); return; }
+        if (walking && !Vnav.Busy && Vnav.Failure is { Retryable: false } navWhy) { EndUndone(mob, L($"couldn't reach it ({navWhy.Text.TrimEnd('.')})")); return; }
         Walk(mob.Position, Math.Max(1f, reach - 1f), now);
     }
 
     private void Fight(IGameObject me, IBattleNpc mob, DateTime now)
     {
-        Status = $"Fighting {mob.Name} ({mob.CurrentHp * 100 / Math.Max(1, mob.MaxHp)}%)";
+        Status = L($"Fighting {mob.Name} ({mob.CurrentHp * 100 / Math.Max(1, mob.MaxHp)}%)");
         // Subdued: it takes no more damage and waits for the quest's item (the stepper sends it). With none coming, on.
         if (QuestSteps.Subdued(mob))
         {
             if (subduedSince == default) subduedSince = now;
-            Status = $"{mob.Name} is subdued";
-            if (now - subduedSince > SubduedFor) EndUndone(mob, "it's subdued, and the quest's item couldn't be used on it");
+            Status = L($"{mob.Name} is subdued");
+            if (now - subduedSince > SubduedFor) EndUndone(mob, L("it's subdued, and the quest's item couldn't be used on it"));
             return;
         }
         subduedSince = default;
-        if (now - hurtAt > UnhurtFor) { EndUndone(mob, itemOnly && struckAt == default ? "the quest's item did nothing to it" : "nothing hurt it"); return; }
+        if (now - hurtAt > UnhurtFor) { EndUndone(mob, itemOnly && struckAt == default ? L("the quest's item did nothing to it") : L("nothing hurt it")); return; }
         // Only the quest's item is wanted of it (the stepper sends it): it isn't attacked unless it attacks.
         if (itemOnly && !QuestSteps.AttacksMe(mob))
         {
-            Status = $"Waiting to see what the item did to {mob.Name}";
+            Status = L($"Waiting to see what the item did to {mob.Name}");
             Wait(0.25);
             return;
         }
@@ -438,7 +439,7 @@ internal sealed unsafe class QuestFighter
     private void Item(IGameObject me, IBattleNpc mob, DateTime now)
     {
         var it = item!;
-        Status = $"Using the {it.Name} on {mob.Name}";
+        Status = L($"Using the {it.Name} on {mob.Name}");
         if (now < itemUntil) return;
         if (itemCast)
         {
@@ -452,7 +453,7 @@ internal sealed unsafe class QuestFighter
         var reach = Math.Max(1.5f, it.Range - 0.5f) + mob.HitboxRadius;
         if (Vector3.Distance(me.Position, mob.Position) > reach)
         {
-            if (now - stepSince > ReachFor) { EndUndone(mob, "couldn't get close enough to use the quest's item on it"); return; }
+            if (now - stepSince > ReachFor) { EndUndone(mob, L("couldn't get close enough to use the quest's item on it")); return; }
             Walk(mob.Position, Math.Max(1f, reach - 1f), now);
             return;
         }
@@ -515,8 +516,8 @@ internal sealed unsafe class QuestFighter
     private void NotOurs(IBattleNpc mob)
     {
         note = $"the game says {mob.Name} ({mob.BaseId}) can't be attacked or have the item used on it (status {InvalidTarget}, \"Invalid target\")";
-        if (QuestSteps.AttacksMe(mob)) Finish(End.CantHit, "the game doesn't let you attack it");
-        else Finish(End.NotOurs, "the game doesn't let you attack it (it's someone else's)");
+        if (QuestSteps.AttacksMe(mob)) Finish(End.CantHit, L("the game doesn't let you attack it"));
+        else Finish(End.NotOurs, L("the game doesn't let you attack it (it's someone else's)"));
     }
 
     /// <summary>What the fight is doing, for a bug report.</summary>

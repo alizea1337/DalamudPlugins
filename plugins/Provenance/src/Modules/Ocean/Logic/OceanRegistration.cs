@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Provenance.Core.Logic.Nav.Links;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Ocean.Logic;
 
@@ -16,8 +17,8 @@ public sealed class OceanRegistration(string register, string destination, strin
     private long? verifyBy, boardBy;
     private bool sawQueue;
 
-    internal string QueueEndedReason => step == Step.HandedOff ? "The unverified voyage offer was left to you in the Duty Finder."
-        : "The game has no active registration for this sailing.";
+    internal string QueueEndedReason => step == Step.HandedOff ? L("The unverified voyage offer was left to you in the Duty Finder.")
+        : L("The game has no active registration for this sailing.");
 
     public bool Confirmed => step == Step.Confirmed;
     internal bool Verifying => verifyBy.HasValue;
@@ -75,12 +76,12 @@ public sealed class OceanRegistration(string register, string destination, strin
             if (queueEntered != 0 && entered > 0 && entered != queueEntered) return HandOff();
             verifyBy ??= (queueEntered == 0 ? confirmedAt : now) + 15;
         }
-        if (now >= boardBy) return "The duty did not begin before the boarding time limit.";
+        if (now >= boardBy) return L("The duty did not begin before the boarding time limit.");
         if (state == OceanQueueState.None && boardBy == null && !AwaitingQueue(confirmedAt, now)) return QueueEndedReason;
         // Zero means the ready entry is still empty. Null is a known non-regular duty.
         if (state == OceanQueueState.Ready && poppedDuty != 0)
         {
-            if (poppedDuty is not { } duty || !MatchesDuty(duty)) return "A different duty is ready. Check the Duty Finder window.";
+            if (poppedDuty is not { } duty || !MatchesDuty(duty)) return L("A different duty is ready. Check the Duty Finder window.");
             if (!OwnsOffer(duty, confirmedAt, entered, queuedDuty == 0 || queuedDuty == duty)) return HandOff();
             verifyBy = null;
             return null;

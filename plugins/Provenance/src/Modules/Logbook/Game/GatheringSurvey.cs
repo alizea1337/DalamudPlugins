@@ -11,6 +11,7 @@ using Provenance.Core.Logic.Catalog;
 using Provenance.Core.Logic.Character;
 using Provenance.Core.Logic.SavedPlaces;
 using Provenance.Modules.Logbook.Logic;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Logbook.Game;
 
@@ -37,14 +38,15 @@ internal sealed class GatheringSurvey
     public (LogOpportunity Opportunity, GatheringSite? Site) Inspect(LogEntry entry, DateTimeOffset now)
     {
         var discovery = catalog.Part<GatheringBook>()[entry.Id];
-        if (discovery.Collectable && !QuestDone(67631)) return Block("Unlock collectables through Inscrutable Tastes.");
+        if (discovery.Collectable && !QuestDone(67631)) return Block(L("Unlock collectables through Inscrutable Tastes."));
         if (discovery.QuestId != 0 && !QuestDone(discovery.QuestId))
         {
             var name = Services.Data.GetExcelSheet<Quest>().GetRowOrDefault(discovery.QuestId)?.Name.ExtractText();
-            return Block($"Complete {name ?? "the gathering quest"} to gather this item.");
+            var quest = name ?? L("the gathering quest");
+            return Block(L($"Complete {quest} to gather this item."));
         }
         if (Items.IsCrystal(entry.ItemId) && GameState.BagCount(entry.ItemId, false) >= 9999)
-            return Block("Make room in your crystal inventory.");
+            return Block(L("Make room in your crystal inventory."));
 
         var first = InspectJob(discovery, entry.JobId, now);
         if (entry.OtherJobId == 0) return first;
@@ -60,9 +62,9 @@ internal sealed class GatheringSurvey
     private (LogOpportunity Opportunity, GatheringSite? Site) InspectJob(GatheringDiscovery discovery, uint jobId, DateTimeOffset now)
     {
         var job = Job(jobId);
-        if (job.Level < discovery.Level) return Block($"Requires {ClassJobs.Abbreviation(jobId)} level {discovery.Level}.");
-        if (!job.Ready) return Block($"Save a gearset for {ClassJobs.Abbreviation(jobId)}.");
-        if (discovery.Perception > job.Perception) return Block($"Requires {discovery.Perception} Perception on {ClassJobs.Abbreviation(jobId)}.");
+        if (job.Level < discovery.Level) return Block(L($"Requires {ClassJobs.Abbreviation(jobId)} level {discovery.Level}."));
+        if (!job.Ready) return Block(L($"Save a gearset for {ClassJobs.Abbreviation(jobId)}."));
+        if (discovery.Perception > job.Perception) return Block(L($"Requires {discovery.Perception} Perception on {ClassJobs.Abbreviation(jobId)}."));
         uint missingTome = 0;
         var level = int.MaxValue;
         var anyUnlocked = false;
@@ -79,9 +81,9 @@ internal sealed class GatheringSurvey
         if (GatheringRoute.Pick(options, now) is { } pick)
             return (new LogOpportunity(pick.Site.TravelSeconds, pick.OpensAt, DepartsAt: pick.DepartsAt,
                 ArrivesAt: now.AddSeconds(pick.Site.TravelSeconds)), pick.Site);
-        if (level != int.MaxValue && job.Level < level) return Block($"Requires {ClassJobs.Abbreviation(jobId)} level {level}.");
-        if (!anyUnlocked && missingTome != 0) return Block($"Read {catalog.ItemName(missingTome)}.");
-        return Block("No reachable gathering point with a known position and opening time.");
+        if (level != int.MaxValue && job.Level < level) return Block(L($"Requires {ClassJobs.Abbreviation(jobId)} level {level}."));
+        if (!anyUnlocked && missingTome != 0) return Block(L($"Read {catalog.ItemName(missingTome)}."));
+        return Block(L("No reachable gathering point with a known position and opening time."));
     }
 
     private static (LogOpportunity, GatheringSite?) Block(string reason) => (new LogOpportunity(Blocked: reason), null);

@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Provenance.Core.Logic.Nav.Air;
 using Provenance.Core.Logic.Nav.Ground;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Logic.Nav.Maps;
 
@@ -34,8 +35,8 @@ internal static class MapReadiness
 {
     internal static string? Reason(NavStatus status) => status switch
     {
-        NavStatus.WardUnavailable => "The map for this ward is unavailable: a plot gate couldn't be located.",
-        NavStatus.NotMapped => "This zone has no map (Provenance's navigation doesn't cover it).",
+        NavStatus.WardUnavailable => L("The map for this ward is unavailable: a plot gate couldn't be located."),
+        NavStatus.NotMapped => L("This zone has no map (Provenance's navigation doesn't cover it)."),
         _ => null,
     };
 }

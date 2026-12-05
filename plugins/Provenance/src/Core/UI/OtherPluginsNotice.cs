@@ -4,6 +4,7 @@ using Provenance.Core.Game;
 using Provenance.Core.Logic.Run;
 using Provenance.Core.UI.Pages;
 using Provenance.Core.UI.Theme;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.UI;
 
@@ -34,7 +35,7 @@ internal static class OtherPluginsNotice
             {
                 // The link's text starts 10 px inside its box: moved out so it lines up with the text above.
                 ImGui.SetCursorPosX(ImGui.GetCursorPosX() - 10 * s);
-                if (Ui.LinkButton("Open Security", Palette.Accent, FontAwesomeIcon.ShieldAlt, id: "##otherpluginssecurity"))
+                if (Ui.LinkButton(L("Open Security"), Palette.Accent, FontAwesomeIcon.ShieldAlt, id: "##otherpluginssecurity"))
                     core.Main.Select<SecurityPage>();
             }
             ImGui.EndGroup();

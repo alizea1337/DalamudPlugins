@@ -7,6 +7,7 @@ using Provenance.Core.Logic.Planning;
 using Provenance.Core.Logic.Run;
 using Provenance.Core.Workers;
 using Provenance.Modules.Orders.Logic;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Orders.Run;
 
@@ -43,7 +44,7 @@ internal sealed partial class RunEngine
         // Reduced only from collectables the order wants as themselves: nothing would ever gather for it.
         if (targets.FirstOrDefault(t => t.Supply == Supply.Reduce && !reduceFor.ContainsValue(t)) is { ItemId: not 0 } orphan)
         {
-            Stop($"Can't get {ItemName(orphan.ItemId)}: the collectables it's reduced from are on the order as themselves. Get it yourself.", true, now: true);
+            Stop(L($"Can't get {ItemName(orphan.ItemId)}: the collectables it's reduced from are on the order as themselves. Get it yourself."), true, now: true);
             return;
         }
         Fish.Begin(workTargets.Where(t => t.Supply == Supply.Fish), GathererLeft, NeededCollectables, OnUsedAsBait, ReduceNow, reduceFor.ContainsKey, CanRestock);
@@ -57,12 +58,16 @@ internal sealed partial class RunEngine
         worker = want ?? (land > 0 ? Worker.Land : Worker.Fish);
         if (worker == Worker.Fish) Gather.Pause();
         else Fish.Pause();
-        Headline = worker == Worker.Fish ? "Fishing" : "Gathering";
+        Headline = worker == Worker.Fish ? L("Fishing") : L("Gathering");
 
-        var fishText = fish == 1 ? $"fishing for {ItemName(workTargets.First(t => t.Supply == Supply.Fish).ItemId)}" : $"fishing for {fish} kinds of fish";
-        Add(fish == 0 ? $"Gathering {land} {(land == 1 ? "item" : "items")}."
-            : land == 0 ? char.ToUpperInvariant(fishText[0]) + fishText[1..] + "."
-            : $"Gathering {land} {(land == 1 ? "item" : "items")} and {fishText}.", false);
+        var fishName = fish == 1 ? ItemName(workTargets.First(t => t.Supply == Supply.Fish).ItemId) : "";
+        Add(fish == 0
+                ? land == 1 ? L($"Gathering {land} item.") : L($"Gathering {land} items.")
+                : land == 0
+                    ? fish == 1 ? L($"Fishing for {fishName}.") : L($"Fishing for {fish} kinds of fish.")
+                    : land == 1
+                        ? fish == 1 ? L($"Gathering {land} item and fishing for {fishName}.") : L($"Gathering {land} item and fishing for {fish} kinds of fish.")
+                        : fish == 1 ? L($"Gathering {land} items and fishing for {fishName}.") : L($"Gathering {land} items and fishing for {fish} kinds of fish."), false);
         LogReductionSources(targets);
     }
 
@@ -76,7 +81,10 @@ internal sealed partial class RunEngine
              ?? (!Fish.Running && Fish.ReduceBlocked is { } fishBlocked ? fishBlocked : null)) is { } blocked
             && reduceFor.Values.Any(t => Left(t) > 0))
         {
-            Stop($"Can't reduce the collectables for {string.Join(", ", reduceFor.Values.Where(t => Left(t) > 0).Select(t => ItemName(t.ItemId)).Distinct())}: {blocked}.", true, now: true);
+            {
+                var reducing = string.Join(", ", reduceFor.Values.Where(t => Left(t) > 0).Select(t => ItemName(t.ItemId)).Distinct());
+                Stop(L($"Can't reduce the collectables for {reducing}: {blocked}."), true, now: true);
+            }
             return;
         }
         if (Fish.Failure is { } fishFailure) { Stop(fishFailure, true, now: true); return; }
@@ -84,10 +92,10 @@ internal sealed partial class RunEngine
         if (fisherStuck)
         {
             fisherStuck = false;
-            Stop("The fisher couldn't reel in or close the spearfishing window; do that yourself, then start again.", true, now: true);
+            Stop(L("The fisher couldn't reel in or close the spearfishing window; do that yourself, then start again."), true, now: true);
             return;
         }
-        if (!Vnav.Available) { Stop("vnavmesh was unloaded.", true, now: true); return; }
+        if (!Vnav.Available) { Stop(L("vnavmesh was unloaded."), true, now: true); return; }
         // Out of bait only a scrip exchange sells: buy more (earning the scrips first when short), then carry on.
         if (Fish.RestockBait is var restock and not 0 && !craftingBetween) { RestockAtExchange(restock); return; }
 
@@ -97,7 +105,7 @@ internal sealed partial class RunEngine
         if (cleaning)
         {
             cleanup.Tick();
-            Headline = "Throwing away extras";
+            Headline = L("Throwing away extras");
             Detail = cleanup.Status;
             if (!cleanup.Done) return;
             cleaning = false;
@@ -111,24 +119,24 @@ internal sealed partial class RunEngine
             // The amount is in, but the fish on the line is landed and the rod comes in first.
             if (!craftingBetween && !FisherIn())
             {
-                Headline = "Finishing this catch";
+                Headline = L("Finishing this catch");
                 Detail = Fish.View is { Spear: true }
-                    ? "The order's amount is in; finishing this spearfishing node."
-                    : "The order's amount is in; landing the fish on the line, then reeling in.";
+                    ? L("The order's amount is in; finishing this spearfishing node.")
+                    : L("The order's amount is in; landing the fish on the line, then reeling in.");
                 return;
             }
             // The amount is in, but a node is gathered to the end.
             if (!craftingBetween && Services.Condition[ConditionFlag.Gathering])
             {
-                Headline = "Finishing this node";
-                Detail = "The order's amount is in; gathering what's left on the node.";
+                Headline = L("Finishing this node");
+                Detail = L("The order's amount is in; gathering what's left on the node.");
                 return;
             }
             // The amount came in with a reduction: let it finish and close its windows.
             if (!craftingBetween && (Gather.UpkeepBusy || Fish.UpkeepBusy))
             {
-                Headline = "Finishing the reduction";
-                Detail = "The order's amount is in; closing the aetherial reduction.";
+                Headline = L("Finishing the reduction");
+                Detail = L("The order's amount is in; closing the aetherial reduction.");
                 return;
             }
             Core.Workers.Gathering.Upkeep.CloseReductionWindows();
@@ -140,10 +148,13 @@ internal sealed partial class RunEngine
             CancelNodeTrip();
             LearnRates();
             NextWindow = null;
-            Add(workTargets.All(t => t.Supply == Supply.Fish) ? "Fishing done."
-                : workTargets.Any(t => t.Supply == Supply.Fish) ? "Gathering and fishing done." : "Gathering done.", false);
+            Add(workTargets.All(t => t.Supply == Supply.Fish) ? L("Fishing done.")
+                : workTargets.Any(t => t.Supply == Supply.Fish) ? L("Gathering and fishing done.") : L("Gathering done."), false);
             if (usedAsBait.Count > 0)
-                Add("Caught and used as bait along the way: " + string.Join(", ", usedAsBait.Select(kv => $"{kv.Value}× {ItemName(kv.Key)}")) + ".", false);
+                {
+                var bait = string.Join(", ", usedAsBait.Select(kv => $"{kv.Value}× {ItemName(kv.Key)}"));
+                Add(L($"Caught and used as bait along the way: {bait}."), false);
+            }
             fishWaits.Clear();
             // While earning scrips the extras stay: they become more collectables. By-catch goes either way.
             var extras = !hosted && Settings.DiscardExtras && !scripPhase ? TargetExtras() : new List<(uint, int)>();
@@ -151,7 +162,7 @@ internal sealed partial class RunEngine
             if (!cleanup.Done)
             {
                 cleaning = true;
-                Headline = "Throwing away extras";
+                Headline = L("Throwing away extras");
                 return;
             }
             StartCrafting();
@@ -186,9 +197,9 @@ internal sealed partial class RunEngine
                 switchingTo = null;
                 handoverAt = default;
                 Phase = RunPhase.Paused;
-                Headline = "Paused";
-                Detail = "Resume to carry on.";
-                Add("Paused.", false);
+                Headline = L("Paused");
+                Detail = L("Resume to carry on.");
+                Add(L("Paused."), false);
                 return;
             case RunPhase.Running:
                 break;
@@ -229,7 +240,7 @@ internal sealed partial class RunEngine
             if (!safeWaitSaid)
             {
                 safeWaitSaid = true;
-                Add($"The next window opens in {Short(next)}: too soon to go somewhere safe from monsters to craft, so waiting here.", false);
+                Add(L($"The next window opens in {Short(next)}: too soon to go somewhere safe from monsters to craft, so waiting here."), false);
             }
         }
 
@@ -240,7 +251,7 @@ internal sealed partial class RunEngine
             return;
         }
         Detail = Gather.Status;
-        Headline = decision.Mode == GatherMode.Wait || Gather.Waiting ? WaitingHeadline() : "Gathering";
+        Headline = decision.Mode == GatherMode.Wait || Gather.Waiting ? WaitingHeadline() : L("Gathering");
     }
 
     private void TickCraftingBetween()
@@ -255,7 +266,7 @@ internal sealed partial class RunEngine
         if (Crafter.IsPaused)
         {
             if (Phase == RunPhase.Stopping) { Stop(pendingStop ?? "Stopped.", pendingStopProblem, now: true); return; }
-            if (Phase == RunPhase.Pausing) { Phase = RunPhase.Paused; Headline = "Paused"; Detail = "Resume to carry on."; Add("Paused.", false); return; }
+            if (Phase == RunPhase.Pausing) { Phase = RunPhase.Paused; Headline = L("Paused"); Detail = L("Resume to carry on."); Add(L("Paused."), false); return; }
             if (yielding) { HandBackToGathering(log: true); return; }
         }
 
@@ -266,8 +277,10 @@ internal sealed partial class RunEngine
         {
             yielding = true;
             Crafter.RequestYield();
-            var back = fishCalls && (DueFish() != null || !LandWorkByTargets()) ? "fishing" : "gathering";
-            Headline = Crafter.MidCraft ? $"Back to {back} after this craft" : $"Back to {back}";
+            var backToFish = fishCalls && (DueFish() != null || !LandWorkByTargets());
+            Headline = Crafter.MidCraft
+                ? backToFish ? L("Back to fishing after this craft") : L("Back to gathering after this craft")
+                : backToFish ? L("Back to fishing") : L("Back to gathering");
             return;
         }
         Headline = CraftingWhile();
@@ -282,8 +295,8 @@ internal sealed partial class RunEngine
         var (want, _) = WantedWorker();
         var next = want ?? worker;
         Activate(next);
-        Headline = next == Worker.Fish ? "Fishing" : "Gathering";
-        if (log) Add(next == Worker.Fish ? "Back to fishing." : "Back to gathering for the timed nodes.", false);
+        Headline = next == Worker.Fish ? L("Fishing") : L("Gathering");
+        if (log) Add(next == Worker.Fish ? L("Back to fishing.") : L("Back to gathering for the timed nodes."), false);
     }
 
     private GatherDecision Decide()
@@ -329,7 +342,8 @@ internal sealed partial class RunEngine
         }
         onlyUnreachableSince ??= DateTime.UtcNow;
         if (DateTime.UtcNow - onlyUnreachableSince < TimeSpan.FromSeconds(10)) return false;
-        Stop($"Nothing left that the run can get: {string.Join(", ", left.Select(t => ItemName(t.ItemId)))}. Get {(left.Count == 1 ? "it" : "them")} yourself, then start again.", true, now: true);
+        var leftNames = string.Join(", ", left.Select(t => ItemName(t.ItemId)));
+        Stop(left.Count == 1 ? L($"Nothing left that the run can get: {leftNames}. Get it yourself, then start again.") : L($"Nothing left that the run can get: {leftNames}. Get them yourself, then start again."), true, now: true);
         return true;
     }
 }

@@ -1,4 +1,5 @@
 using System;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Logic.Gathering;
 
@@ -7,7 +8,7 @@ internal enum LeaveGathering { Wait, CloseCollectable, CloseGathering, Done, Nee
 /// <summary>Waits for an interaction already sent, then closes the collectable and gathering windows in that order.</summary>
 internal sealed class GatheringDeparture(DateTimeOffset now, GatheringInteraction interaction, bool landWorker = true)
 {
-    public const string ManualClose = "Close the gathering window before continuing.";
+    public static string ManualClose => L("Close the gathering window before continuing.");
     public static readonly TimeSpan OpeningTime = TimeSpan.FromSeconds(2);
     private readonly DateTimeOffset closeBy = now.AddSeconds(12);
     private DateTimeOffset nextClose;

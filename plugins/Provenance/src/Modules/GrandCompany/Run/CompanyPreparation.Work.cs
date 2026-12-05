@@ -13,6 +13,7 @@ using Provenance.Core.Workers.Fishing;
 using Provenance.Core.Workers.Gathering;
 using Provenance.Modules.GrandCompany.Game;
 using Provenance.Modules.GrandCompany.Logic;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.GrandCompany.Run;
 
@@ -52,7 +53,7 @@ internal sealed partial class CompanyPreparation
         {
             foreach (var buy in buys)
                 targetCounts[buy.ItemId] = Usable(buy.ItemId) + (CompanyBaitRestocks.IsExchangeBait(plan[buy.ItemId]!) ? 1 : buy.Amount);
-            Set(Step.Exchange, "Buying supplies at an exchange", TimeSpan.FromMinutes(30));
+            Set(Step.Exchange, L("Buying supplies at an exchange"), TimeSpan.FromMinutes(30));
             exchange.Begin(buys);
             return;
         }
@@ -61,7 +62,7 @@ internal sealed partial class CompanyPreparation
         {
             reading = book.ItemId;
             readSent = false;
-            Set(Step.Learn, "Reading " + Catalog.ItemName(reading), TimeSpan.FromSeconds(20));
+            Set(Step.Learn, L($"Reading {Catalog.ItemName(reading)}"), TimeSpan.FromSeconds(20));
             return;
         }
 
@@ -69,26 +70,26 @@ internal sealed partial class CompanyPreparation
         if (purchases.Count > 0)
         {
             foreach (var p in purchases) targetCounts[p.ItemId] = Usable(p.ItemId) + p.Amount;
-            Set(Step.Shop, "Buying materials", TimeSpan.FromMinutes(45));
+            Set(Step.Shop, L("Buying materials"), TimeSpan.FromMinutes(45));
             shopper.Begin(purchases);
             return;
         }
         if (plan.Lines.FirstOrDefault(l => l.Supply == Supply.Vendor && l.Remaining > 0) is { } noVendor)
         {
-            Block(noVendor.ItemId, "no reachable vendor sells it within your price limit.");
+            Block(noVendor.ItemId, L("no reachable vendor sells it within your price limit."));
             return;
         }
 
         var hunts = sourceRetries.Select(MaterialStops.Hunts(core, plan, out var noSpot), h => h.ItemId);
         if (noSpot is { } missing)
         {
-            Block(missing, "there is no reachable hunting spot for the selected combat job.");
+            Block(missing, L("there is no reachable hunting spot for the selected combat job."));
             return;
         }
         if (hunts.Count > 0)
         {
             foreach (var h in hunts) targetCounts[h.ItemId] = Usable(h.ItemId) + h.Amount;
-            Set(Step.Hunt, "Getting materials from monsters", TimeSpan.FromHours(1));
+            Set(Step.Hunt, L("Getting materials from monsters"), TimeSpan.FromHours(1));
             hunter.Begin(hunts, core.Config.Combat.ClassJob);
             return;
         }
@@ -98,7 +99,7 @@ internal sealed partial class CompanyPreparation
         if (targets.FirstOrDefault(t => t.Supply == Supply.Reduce &&
                 !reductions.Any(kv => kv.Value.ItemId == t.ItemId && !blocked.ContainsKey(kv.Key))) is { ItemId: > 0 } orphan)
         {
-            Block(orphan.ItemId, "no usable collectable remains for aetherial reduction.");
+            Block(orphan.ItemId, L("no usable collectable remains for aetherial reduction."));
             return;
         }
         work.RemoveAll(t => blocked.ContainsKey(t.ItemId));
@@ -106,7 +107,7 @@ internal sealed partial class CompanyPreparation
         if (fieldWork.Count > 0)
         {
             RememberGatherGoals();
-            Set(Step.Gather, "Gathering materials", TimeSpan.FromHours(2));
+            Set(Step.Gather, L("Gathering materials"), TimeSpan.FromHours(2));
             gatherer.Begin(fieldWork, LeftToGather, NeededCollectables, ReduceNow);
             return;
         }
@@ -114,7 +115,7 @@ internal sealed partial class CompanyPreparation
         if (fieldWork.Count > 0)
         {
             RememberGatherGoals();
-            Set(Step.Fish, "Fishing for supplies", TimeSpan.FromHours(2));
+            Set(Step.Fish, L("Fishing for supplies"), TimeSpan.FromHours(2));
             fisher = new Fisher(core, Log, GilLeft, core.Angler, automaticReduction: false);
             fisher.Begin(fieldWork, LeftToGather, NeededCollectables, (_, _) => { }, ReduceNow, IsReductionSource,
                 id => core.Plans.BookOffer(id) is { } offer && baitRestocks.CanRequest(id, Affordable(offer)));
@@ -129,7 +130,7 @@ internal sealed partial class CompanyPreparation
         var (at, place) = PlaceChooser.ForCrafting(core, cosmic: false);
         if (place != null && travel.BeginSpot(place, p => at != CraftAt.Place || p.CraftHere))
         {
-            Set(Step.Travel, "Going to the crafting place", TimeSpan.FromMinutes(15));
+            Set(Step.Travel, L("Going to the crafting place"), TimeSpan.FromMinutes(15));
             return;
         }
         StartCrafting();
@@ -139,10 +140,10 @@ internal sealed partial class CompanyPreparation
     {
         if (!PlaceReach.SafeHere() && !core.Config.Places.List.Any(p => p.CraftHere && PlaceReach.IsAt(core, p)))
         {
-            End("Could not reach a safe place to craft.");
+            End(L("Could not reach a safe place to craft."));
             return;
         }
-        Set(Step.Craft, "Crafting the requested items", TimeSpan.FromMinutes(10 + 5 * jobs.Sum(j => j.Crafts)));
+        Set(Step.Craft, L("Crafting the requested items"), TimeSpan.FromMinutes(10 + 5 * jobs.Sum(j => j.Crafts)));
         crafter.Begin(jobs);
     }
 
@@ -153,16 +154,16 @@ internal sealed partial class CompanyPreparation
         switch (line.Supply)
         {
             case Supply.Craft when line.Recipe is { } r:
-                if (Raphael.ExecutablePath() == null) return $"{name} needs the crafting solver. Reinstall Provenance to restore it.";
+                if (Raphael.ExecutablePath() == null) return L($"{name} needs the crafting solver. Reinstall Provenance to restore it.");
                 if (GameState.CurrentJob != r.Job.ClassJobId() && GameState.BestGearset(r.Job.ClassJobId()) < 0)
-                    return $"{name} needs a saved {r.Job.Abbreviation()} gearset.";
+                    return L($"{name} needs a saved {r.Job.Abbreviation()} gearset.");
                 break;
             case Supply.Fish when core.Plans.FishProblem(line.ItemId) is { } fish:
                 return $"{name}: {fish}.";
             case Supply.Drop when BasicCombo.For(core.Config.Combat.ClassJob) == null || GameState.BestGearset(core.Config.Combat.ClassJob) < 0:
-                return $"{name} needs a combat job with a saved gearset in Settings.";
+                return L($"{name} needs a combat job with a saved gearset in Settings.");
             case Supply.Reduce when !Upkeep.ReductionUnlocked:
-                return $"{name} needs aetherial reduction, which this character has yet to unlock.";
+                return L($"{name} needs aetherial reduction, which this character has yet to unlock.");
         }
         return null;
     }
@@ -171,7 +172,7 @@ internal sealed partial class CompanyPreparation
     {
         if (core.Plans.BookOffer(itemId) is not { } offer) return null;
         var enough = GameState.CurrencyCount(offer.CurrencyItemId) >= (long)amount * offer.Cost;
-        return new(enough, enough ? offer.Who : $"Needs {(long)amount * offer.Cost:N0} {offer.CurrencyName} at the exchange");
+        return new(enough, enough ? offer.Who : L($"Needs {(long)amount * offer.Cost:N0} {offer.CurrencyName} at the exchange"));
     }
 
     private static int Affordable(ExchangeOffer offer) =>
@@ -183,13 +184,13 @@ internal sealed partial class CompanyPreparation
         if (!readSent && !Scene.Busy && !Interact.IsOpen("SelectYesno") && !GameState.InCraftingStance)
         {
             readSent = GameState.UseItem(reading, false);
-            if (!readSent) { Block(reading, "the book could not be read."); Replan(); }
+            if (!readSent) { Block(reading, L("the book could not be read.")); Replan(); }
         }
     }
 
     private void BoughtOrHunted(string? problem)
     {
-        CompleteBatch(targetCounts.Count, [], problem ?? "the required amount did not reach your bags.");
+        CompleteBatch(targetCounts.Count, [], problem ?? L("the required amount did not reach your bags."));
     }
 
     private IReadOnlySet<uint> NeededCollectables()
@@ -255,14 +256,14 @@ internal sealed partial class CompanyPreparation
     private void EndField(string? problem)
     {
         CompleteBatch(fieldWork.Count, fieldWork.Where(StillInField).Select(t => t.ItemId).ToHashSet(),
-            problem ?? "there is no accessible gathering or fishing spot.");
+            problem ?? L("there is no accessible gathering or fishing spot."));
     }
 
     private void ReelIn(string? problem)
     {
         fieldProblem = problem;
         fisher!.Stop();
-        Set(Step.ReelIn, "Putting the fishing rod away", TimeSpan.FromMinutes(2));
+        Set(Step.ReelIn, L("Putting the fishing rod away"), TimeSpan.FromMinutes(2));
     }
 
     private void CompleteBatch(int batchSize, HashSet<uint> unfinished, string problem)
@@ -272,7 +273,7 @@ internal sealed partial class CompanyPreparation
             if (blocked.ContainsKey(id)) continue;
             if (Usable(id) < expected) unfinished.Add(id);
             else if (reserved.TryGetValue(id, out var amount) && CompanyOfficer.HandInQuantity(id) < amount)
-                Block(id, "the new supplies arrived in separate stacks. Put the required quantity in one stack of the same quality.");
+                Block(id, L("the new supplies arrived in separate stacks. Put the required quantity in one stack of the same quality."));
             if (id == baitRestocks.Pending && InBags(id) > 0) baitRestocks.FinishRequest();
         }
         foreach (var id in unfinished)

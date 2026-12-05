@@ -10,6 +10,7 @@ using FFXIVClientStructs.FFXIV.Component.GUI;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Run;
 using GameObjectStruct = FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Workers;
 
@@ -41,8 +42,8 @@ internal sealed unsafe class Guard
         lastTrade = DateTime.UtcNow;
         Callback.Fire(trade, true, -1);
         trade->Close(true);
-        core.Activities.Note("Declined a trade request.");
-        Services.Chat.Print("[Provenance] Declined a trade request (Security tab).");
+        core.Activities.Note(L("Declined a trade request."));
+        Services.Chat.Print("[Provenance] " + L("Declined a trade request (Security tab)."));
     }
 
     /// <summary>
@@ -88,9 +89,9 @@ internal sealed unsafe class Guard
             && moves.Feed(new MoveSample(now, Services.ClientState.TerritoryType, me?.Position ?? default, loading, explained)) is { } move)
         {
             var what = move.ZoneChanged
-                ? $"the character was moved to {ZoneName(move.To)}"
-                : $"the character was moved {move.Yalms:N0} yalms in an instant";
-            StopEverything($"{what} without a teleport, the aethernet, a door or anything Provenance did",
+                ? L($"the character was moved to {ZoneName(move.To)}")
+                : L($"the character was moved {move.Yalms:N0} yalms in an instant");
+            StopEverything(L($"{what} without a teleport, the aethernet, a door or anything Provenance did"),
                 $"unexpected move: zone {move.From} -> {move.To}, {move.Yalms:0.0} yalms");
             return;
         }
@@ -129,7 +130,7 @@ internal sealed unsafe class Guard
     }
 
     /// <summary>The tripwire went off: everything stops (<see cref="StopAll"/>), with what set it off.</summary>
-    private void StopEverything(string what, string forLog) => StopAll($"Stopped everything: {what} (Security tab).", forLog);
+    private void StopEverything(string what, string forLog) => StopAll(L($"Stopped everything: {what} (Security tab)."), forLog);
 
     /// <summary>Stops the run and the loops at once (even mid-craft), stops walking and flying, and says why.</summary>
     private void StopAll(string reason, string forLog, string? chat = null)
@@ -144,5 +145,5 @@ internal sealed unsafe class Guard
     }
 
     private static string ZoneName(uint territory)
-        => Data.FishAccess.Zone(territory) is { Length: > 0 } name ? name : "another zone";
+        => Data.FishAccess.Zone(territory) is { Length: > 0 } name ? name : L("another zone");
 }

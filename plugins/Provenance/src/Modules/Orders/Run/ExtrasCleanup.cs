@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Dalamud.Game.ClientState.Conditions;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using Provenance.Core.Game;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Orders.Run;
 
@@ -63,17 +64,17 @@ internal sealed unsafe class ExtrasCleanup
         var (item, keep, start, byCatch) = work.Peek();
         var have = GameState.BagCount(item, false);
         var extra = have - keep;
-        Status = byCatch ? $"Throwing away {Math.Max(0, extra)} {name(item)} caught on the side" : $"Throwing away {Math.Max(0, extra)} extra {name(item)}";
+        Status = byCatch ? L($"Throwing away {Math.Max(0, extra)} {name(item)} caught on the side") : L($"Throwing away {Math.Max(0, extra)} extra {name(item)}");
         if (extra <= 0)
         {
-            log(byCatch ? $"Threw away {start - have} {name(item)} caught on the side." : $"Threw away {start - have} extra {name(item)}.", false);
+            log(byCatch ? L($"Threw away {start - have} {name(item)} caught on the side.") : L($"Threw away {start - have} extra {name(item)}."), false);
             Next();
             return;
         }
         if (++steps > MaxSteps)
         {
-            log(byCatch ? $"Couldn't throw away the {extra} {name(item)} caught on the side; do it yourself if you don't want them."
-                : $"Couldn't throw away the {extra} extra {name(item)}; do it yourself if you don't want them.", true);
+            log(byCatch ? L($"Couldn't throw away the {extra} {name(item)} caught on the side; do it yourself if you don't want them.")
+                : L($"Couldn't throw away the {extra} extra {name(item)}; do it yourself if you don't want them."), true);
             Next();
             return;
         }

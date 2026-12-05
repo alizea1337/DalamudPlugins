@@ -2,6 +2,7 @@ using System;
 using Provenance.Core;
 using Provenance.Modules.Logbook.Game;
 using Provenance.Modules.Logbook.Logic;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Logbook.Run;
 
@@ -32,7 +33,7 @@ internal sealed class LogbookSales : ILogSaleVisit
         {
             if (Failure is { } why) return why;
             if (start.Finished) return seller.Status;
-            return outputs.HasPendingOutputs ? "Checking which items reached your bags" : "Checking materials for future crafts";
+            return outputs.HasPendingOutputs ? L("Checking which items reached your bags") : L("Checking materials for future crafts");
         }
     }
     public string? Failure => problem ?? start.Failure ?? (visiting ? seller.Failure : null);

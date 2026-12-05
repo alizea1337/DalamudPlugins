@@ -6,6 +6,7 @@ using Dalamud.Interface;
 using Provenance.Core.Game.Nav;
 using Provenance.Core.Logic.Nav.Maps;
 using Provenance.Core.UI.Theme;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.UI.Pages;
 
@@ -15,7 +16,7 @@ namespace Provenance.Core.UI.Pages;
 /// </summary>
 internal sealed class NavigationPage : Page
 {
-    private static readonly string[] Speeds = { "Gentle", "Normal", "Fast" };
+    private static string[] Speeds => new[] { L("Gentle"), L("Normal"), L("Fast") };
 
     private readonly Stopwatch sinceSize = new();
     private (int Zones, long Bytes) saved;
@@ -27,9 +28,9 @@ internal sealed class NavigationPage : Page
 
     private NavMaps Maps => Context.Maps;
 
-    public override string Title => "Navigation";
+    public override string Title => L("Navigation");
     public override FontAwesomeIcon Icon => FontAwesomeIcon.Map;
-    public override (string Text, Vector4 Color)? Status => ("Changes are saved as you make them", Palette.TextFaint);
+    public override (string Text, Vector4 Color)? Status => (L("Changes are saved as you make them"), Palette.TextFaint);
 
     /// <summary>A pulsing dot in the sidebar while this zone is being mapped.</summary>
     public override (Vector4 Color, bool Pulse)? Live
@@ -39,8 +40,7 @@ internal sealed class NavigationPage : Page
     {
         var s = Ui.S;
         var w = MathF.Min(Ui.RemainingWidth(), 720 * s);
-        Ui.Heading("Navigation", "Provenance's own way of finding paths and moving your character, to replace vnavmesh. "
-                                 + "Switched off, vnavmesh moves your character as before.");
+        Ui.Heading(L("Navigation"), L("Provenance's own way of finding paths and moving your character, to replace vnavmesh. Switched off, vnavmesh moves your character as before."));
         ImGui.Dummy(new Vector2(0, 2 * s));
         DrawSwitch(w);
         DrawZone(w);
@@ -54,12 +54,10 @@ internal sealed class NavigationPage : Page
         Ui.BeginCard(width: w);
         var on = nav.UseOwn;
         // Once the movement hooks were looked for (the first trip, or /prov selfcheck) and not found, the switch says so.
-        var description = "Maps every zone you enter, in the background, keeps the maps for next time, and moves your character on "
-                          + "Provenance's trips instead of vnavmesh. A trip it can't make stops with the reason.";
+        var description = L("Maps every zone you enter, in the background, keeps the maps for next time, and moves your character on Provenance's trips instead of vnavmesh. A trip it can't make stops with the reason.");
         if (Context.Mover.MoveFailure != null)
-            description += " Right now it can't move your character: the game's movement wasn't found (the game may have been updated), "
-                           + "so every trip stops at once. Switch it off to use vnavmesh until a plugin update.";
-        if (Ui.Checkbox("Use Provenance's own navigation", ref on, description))
+            description += L(" Right now it can't move your character: the game's movement wasn't found (the game may have been updated), so every trip stops at once. Switch it off to use vnavmesh until a plugin update.");
+        if (Ui.Checkbox(L("Use Provenance's own navigation"), ref on, description))
         {
             nav.UseOwn = on;
             Config.Save();
@@ -73,9 +71,8 @@ internal sealed class NavigationPage : Page
                 ImGui.Dummy(new Vector2(0, 2 * s));
                 ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 30 * s);
                 var show = nav.ShowPathAndMap;
-                if (Ui.Checkbox("Show the path and map", ref show,
-                        "Draws the path of the trip under way, and the mapped ground round your character, into the game world. "
-                        + "For checking the map; nothing else changes."))
+                if (Ui.Checkbox(L("Show the path and map"), ref show,
+                        L("Draws the path of the trip under way, and the mapped ground round your character, into the game world. For checking the map; nothing else changes.")))
                 {
                     nav.ShowPathAndMap = show;
                     Config.Save();
@@ -87,8 +84,8 @@ internal sealed class NavigationPage : Page
                         ImGui.Dummy(new Vector2(0, 2 * s));
                         ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 60 * s);
                         var ground = nav.ShowMapGround;
-                        if (Ui.Checkbox("Also draw the mapped ground", ref ground,
-                                "The ground Provenance can walk on round your character, as faint shapes. Off: only the path is drawn."))
+                        if (Ui.Checkbox(L("Also draw the mapped ground"), ref ground,
+                                L("The ground Provenance can walk on round your character, as faint shapes. Off: only the path is drawn.")))
                         {
                             nav.ShowMapGround = ground;
                             Config.Save();
@@ -98,9 +95,8 @@ internal sealed class NavigationPage : Page
                 ImGui.Dummy(new Vector2(0, 2 * s));
                 ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 30 * s);
                 var camera = nav.TurnCamera;
-                if (Ui.Checkbox("Turn the camera the way the character is going", ref camera,
-                        "While Provenance moves your character, the camera turns slowly round behind it, unless you turn it "
-                        + "yourself. Off, the camera is left alone."))
+                if (Ui.Checkbox(L("Turn the camera the way the character is going"), ref camera,
+                        L("While Provenance moves your character, the camera turns slowly round behind it, unless you turn it yourself. Off, the camera is left alone.")))
                 {
                     nav.TurnCamera = camera;
                     Config.Save();
@@ -115,7 +111,7 @@ internal sealed class NavigationPage : Page
     {
         var s = Ui.S;
         Ui.BeginCard(width: w);
-        using (Ui.Section("This zone's map", "Building, ready, not mapped, or no flight here: how far the map of the zone you're in has got."))
+        using (Ui.Section(L("This zone's map"), L("Building, ready, not mapped, or no flight here: how far the map of the zone you're in has got.")))
         {
             ImGui.Dummy(new Vector2(0, 4 * s));
             // The search only reads the part's name: the state is the game's, not a setting.
@@ -151,16 +147,16 @@ internal sealed class NavigationPage : Page
         switch (progress.Phase)
         {
             case MapPhase.Off:
-                Ui.Wrapped("Switch on Provenance's own navigation above to map the zones you visit.", Palette.TextMuted);
+                Ui.Wrapped(L("Switch on Provenance's own navigation above to map the zones you visit."), Palette.TextMuted);
                 break;
             case MapPhase.Waiting:
-                Ui.Wrapped("The map is started once the zone has finished loading.", Palette.TextMuted);
+                Ui.Wrapped(L("The map is started once the zone has finished loading."), Palette.TextMuted);
                 break;
             case MapPhase.NotMapped:
-                Ui.Wrapped("There's nothing to walk on here, or it's a kind of place Provenance's navigation doesn't cover.", Palette.TextMuted);
+                Ui.Wrapped(L("There's nothing to walk on here, or it's a kind of place Provenance's navigation doesn't cover."), Palette.TextMuted);
                 break;
             case MapPhase.Failed:
-                Ui.Wrapped("Something went wrong reading or mapping this zone. A bug report (Settings › General) carries what happened.", Palette.TextMuted);
+                Ui.Wrapped(L("Something went wrong reading or mapping this zone. A bug report (Settings › General) carries what happened."), Palette.TextMuted);
                 break;
             default:
                 DrawProgress(progress);
@@ -183,23 +179,24 @@ internal sealed class NavigationPage : Page
 
         var counts = Maps.Counts;
         var ground = progress.Phase == MapPhase.Reading
-            ? "Reading what the zone holds and its collision files."
-            : $"{progress.TilesDone:N0} of {progress.TilesTotal:N0} parts of the ground mapped, the ones round you first.";
+            ? L("Reading what the zone holds and its collision files.")
+            : L($"{progress.TilesDone:N0} of {progress.TilesTotal:N0} parts of the ground mapped, the ones round you first.");
         Ui.Wrapped(ground);
         var flight = progress.Flight switch
         {
-            FlightState.NotHere => "No flight map: nobody flies in this zone.",
-            FlightState.Waiting => "The flight map is made once the ground round you is mapped.",
-            FlightState.Building => "The flight map is being made.",
-            FlightState.Ready => counts.FlightLoaded ? "Flight map ready, from the saved map." : "Flight map ready.",
-            _ => "The flight map couldn't be made. A bug report carries why.",
+            FlightState.NotHere => L("No flight map: nobody flies in this zone."),
+            FlightState.Waiting => L("The flight map is made once the ground round you is mapped."),
+            FlightState.Building => L("The flight map is being made."),
+            FlightState.Ready => counts.FlightLoaded ? L("Flight map ready, from the saved map.") : L("Flight map ready."),
+            _ => L("The flight map couldn't be made. A bug report carries why."),
         };
         Ui.Wrapped(flight, progress.Flight == FlightState.Failed ? Palette.Warn : Palette.TextMuted);
         if (counts.Built + counts.Loaded > 0)
         {
-            var parts = $"{counts.Loaded:N0} taken from the saved map, {counts.Built:N0} mapped now";
-            if (counts.Problems + counts.Failed > 0) parts += $", {counts.Problems + counts.Failed:N0} to try again next time";
-            using (Ui.F.Small.Push()) Ui.Wrapped(parts + ".", Palette.TextMuted);
+            var parts = counts.Problems + counts.Failed > 0
+                ? L($"{counts.Loaded:N0} taken from the saved map, {counts.Built:N0} mapped now, {counts.Problems + counts.Failed:N0} to try again next time.")
+                : L($"{counts.Loaded:N0} taken from the saved map, {counts.Built:N0} mapped now.");
+            using (Ui.F.Small.Push()) Ui.Wrapped(parts, Palette.TextMuted);
         }
     }
 
@@ -209,10 +206,10 @@ internal sealed class NavigationPage : Page
         var s = Ui.S;
         var nav = Config.Navigation;
         Ui.BeginCard(width: w);
-        using (Ui.F.Strong.Push()) Ui.Text("Map building");
+        using (Ui.F.Strong.Push()) Ui.Text(L("Map building"));
         ImGui.Dummy(new Vector2(0, 2 * s));
-        const string speedHint = "How much of your PC map building may use while you play. The game always comes first.";
-        using (Ui.Setting("Map building speed", "Gentle, Normal, Fast. " + speedHint))
+        var speedHint = L("How much of your PC map building may use while you play. The game always comes first.");
+        using (Ui.Setting(L("Map building speed"), L("Gentle, Normal, Fast. ") + speedHint))
         {
             var pick = (int)nav.BuildSpeed;
             if (Ui.Segmented("##mapspeed", Speeds, ref pick, 360 * s))
@@ -232,14 +229,14 @@ internal sealed class NavigationPage : Page
     {
         var plan = CpuCores.Plan(speed);
         var cores = CpuCores.Physical;
-        var threads = plan.Workers == 1 ? "1 thread" : $"{plan.Workers} threads";
+        var threads = plan.Workers == 1 ? L("1 thread") : L($"{plan.Workers} threads");
         return speed switch
         {
             MapBuildSpeed.Gentle => plan.EfficiencyCoresOnly
-                ? $"{threads} at the lowest priority, kept on your processor's efficiency cores so the game has the fast ones to itself. A big zone takes a few minutes."
-                : $"{threads} at the lowest priority (your PC has {cores} cores). A big zone takes a few minutes.",
-            MapBuildSpeed.Fast => $"{threads} at low priority (your PC has {cores} cores): the quickest maps, and the busiest PC while a new zone is mapped.",
-            _ => $"{threads} at low priority (your PC has {cores} cores). Recommended.",
+                ? L($"{threads} at the lowest priority, kept on your processor's efficiency cores so the game has the fast ones to itself. A big zone takes a few minutes.")
+                : L($"{threads} at the lowest priority (your PC has {cores} cores). A big zone takes a few minutes."),
+            MapBuildSpeed.Fast => L($"{threads} at low priority (your PC has {cores} cores): the quickest maps, and the busiest PC while a new zone is mapped."),
+            _ => L($"{threads} at low priority (your PC has {cores} cores). Recommended."),
         };
     }
 
@@ -247,8 +244,8 @@ internal sealed class NavigationPage : Page
     private void DrawSaved()
     {
         var s = Ui.S;
-        const string hint = "Maps are kept for each zone and only the parts a game patch changed are made again. Clearing them maps every zone afresh when you next enter it.";
-        using (Ui.Section("Saved maps", hint))
+        var hint = L("Maps are kept for each zone and only the parts a game patch changed are made again. Clearing them maps every zone afresh when you next enter it.");
+        using (Ui.Section(L("Saved maps"), hint))
         {
             ImGui.Dummy(new Vector2(0, 4 * s));
             if (!Ui.Collecting && (!sinceSize.IsRunning || sinceSize.ElapsedMilliseconds > 5000))
@@ -256,13 +253,14 @@ internal sealed class NavigationPage : Page
                 saved = Maps.SavedSize();
                 sinceSize.Restart();
             }
-            var size = saved.Zones == 0 ? "No maps saved yet." : $"{saved.Zones:N0} {(saved.Zones == 1 ? "zone" : "zones")} saved, {Megabytes(saved.Bytes)}.";
+            var size = saved.Zones == 0 ? L("No maps saved yet.")
+                : saved.Zones == 1 ? L($"{saved.Zones:N0} zone saved, {Megabytes(saved.Bytes)}.") : L($"{saved.Zones:N0} zones saved, {Megabytes(saved.Bytes)}.");
             var now = DateTime.UtcNow;
             var clearing = !Ui.Collecting && Maps.Clearing;
             if (now < confirmUntil && !Ui.Collecting)
             {
-                Ui.Text("Delete every saved map?", Palette.Warn);
-                if (Ui.Button("Clear them", Ui.Kind.Danger, FontAwesomeIcon.TrashAlt, id: "##clearmapsyes"))
+                Ui.Text(L("Delete every saved map?"), Palette.Warn);
+                if (Ui.Button(L("Clear them"), Ui.Kind.Danger, FontAwesomeIcon.TrashAlt, id: "##clearmapsyes"))
                 {
                     confirmUntil = DateTime.MinValue;
                     clearedAt = now;
@@ -270,29 +268,29 @@ internal sealed class NavigationPage : Page
                     sinceSize.Reset();
                 }
                 ImGui.SameLine(0, 8 * s);
-                if (Ui.Button("Keep them", Ui.Kind.Ghost, id: "##clearmapsno")) confirmUntil = DateTime.MinValue;
+                if (Ui.Button(L("Keep them"), Ui.Kind.Ghost, id: "##clearmapsno")) confirmUntil = DateTime.MinValue;
             }
             else
             {
-                if (Ui.Button("Clear saved maps", Ui.Kind.Secondary, FontAwesomeIcon.TrashAlt, enabled: !clearing && saved.Zones > 0, id: "##clearmaps",
-                        tooltip: saved.Zones > 0 ? null : "Nothing is saved yet.")
+                if (Ui.Button(L("Clear saved maps"), Ui.Kind.Secondary, FontAwesomeIcon.TrashAlt, enabled: !clearing && saved.Zones > 0, id: "##clearmaps",
+                        tooltip: saved.Zones > 0 ? null : L("Nothing is saved yet."))
                     && !Ui.Collecting)
                     confirmUntil = now.AddSeconds(8);
                 ImGui.SameLine(0, 12 * s);
                 ImGui.SetCursorPosY(ImGui.GetCursorPosY() + (34 * s - ImGui.GetTextLineHeight()) / 2);
                 var cleared = now - clearedAt < TimeSpan.FromSeconds(6);
-                Ui.Text(clearing ? "Clearing…" : cleared ? "Cleared. This zone is being mapped again." : size, cleared ? Palette.Accent : Palette.TextMuted);
+                Ui.Text(clearing ? L("Clearing…") : cleared ? L("Cleared. This zone is being mapped again.") : size, cleared ? Palette.Accent : Palette.TextMuted);
             }
         }
     }
 
     private static string Megabytes(long bytes)
-        => bytes < 1024 * 1024 ? $"{Math.Max(1, bytes / 1024):N0} KB" : $"{bytes / (1024.0 * 1024.0):0.0} MB";
+        => bytes < 1024 * 1024 ? L($"{Math.Max(1, bytes / 1024):N0} KB") : L($"{bytes / (1024.0 * 1024.0):0.0} MB");
 
     private static string ZoneName(uint territory)
     {
-        if (territory == 0) return "No zone yet";
+        if (territory == 0) return L("No zone yet");
         var name = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.TerritoryType>().GetRowOrDefault(territory)?.PlaceName.ValueNullable?.Name.ExtractText();
-        return string.IsNullOrEmpty(name) ? $"Zone {territory}" : name;
+        return string.IsNullOrEmpty(name) ? L($"Zone {territory}") : name;
     }
 }

@@ -3,6 +3,7 @@ using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Provenance.Core.UI.Theme;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.UI.Pages;
 
@@ -38,8 +39,8 @@ internal sealed class PlaceholderPage : Page
         Ui.Icon(FontAwesomeIcon.InfoCircle, Palette.Accent);
         ImGui.SameLine(0, 10 * s);
         ImGui.BeginGroup();
-        using (Ui.F.Strong.Push()) Ui.Text("This page is a placeholder");
-        Ui.Wrapped($"Planned for a later version: {plannedFor}. Nothing here works yet.", Palette.TextMuted);
+        using (Ui.F.Strong.Push()) Ui.Text(L("This page is a placeholder"));
+        Ui.Wrapped(L($"Planned for a later version: {plannedFor}. Nothing here works yet."), Palette.TextMuted);
         ImGui.EndGroup();
         Ui.EndCard();
     }

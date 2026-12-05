@@ -4,6 +4,7 @@ using ECommons.UIHelpers.AddonMasterImplementations;
 using Lumina.Excel;
 using Lumina.Text.ReadOnly;
 using Provenance.Core.Logic.Text;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Game;
 
@@ -101,8 +102,8 @@ internal static unsafe class Questions
     public static readonly TimeSpan KnockOutLimit = TimeSpan.FromMinutes(3);
 
     /// <summary>Why a step stops at a Yes/No it doesn't know: for the step's own failure message.</summary>
-    public const string NotOursReason = "a question Provenance doesn't know is open (left for you to answer)";
+    public static string NotOursReason => L("a question Provenance doesn't know is open (left for you to answer)");
 
     /// <summary>Why a step stops at its own question whose button isn't where it should be.</summary>
-    public const string UnclickableReason = "the game's Yes/No window isn't as Provenance expects (the game may have been updated), so it wasn't clicked";
+    public static string UnclickableReason => L("the game's Yes/No window isn't as Provenance expects (the game may have been updated), so it wasn't clicked");
 }

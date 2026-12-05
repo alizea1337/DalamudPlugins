@@ -8,6 +8,7 @@ using Provenance.Core.Game;
 using Provenance.Core.Logic.Nav;
 using Provenance.Core.Logic.Nav.Maps;
 using Provenance.Core.Logic.SavedPlaces;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Workers;
 
@@ -126,20 +127,20 @@ internal sealed unsafe class Homecoming
                 }
                 if (!Teleporter.CanReach(s.Territory))
                 {
-                    log("The run started somewhere it can't travel back to (a house or a duty); staying here.", true);
+                    log(L("The run started somewhere it can't travel back to (a house or a duty); staying here."), true);
                     return false;
                 }
-                Walk("where the run started", s.Territory, new Vector2(s.Position.X, s.Position.Z), 4f, Then.Done);
+                Walk(L("where the run started"), s.Territory, new Vector2(s.Position.X, s.Position.Z), 4f, Then.Done);
                 return true;
 
             case AfterOrderPlace.SavedPlace:
                 var (place, there) = PlaceChooser.ForAfterRun(core);
-                if (there) { log("Already at a place ticked \"Go here when a run ends\"; staying here.", false); return false; }
+                if (there) { log(L("Already at a place ticked \"Go here when a run ends\"; staying here."), false); return false; }
                 if (place == null)
                 {
                     log(core.Config.Places.List.Any(p => p.AfterRun)
-                        ? "None of the places ticked \"Go here when a run ends\" can be reached from here; staying here."
-                        : "No place is ticked \"Go here when a run ends\" on the Places page; staying here.", true);
+                        ? L("None of the places ticked \"Go here when a run ends\" can be reached from here; staying here.")
+                        : L("No place is ticked \"Go here when a run ends\" on the Places page; staying here."), true);
                     return false;
                 }
                 return BeginSpot(place, p => p.AfterRun);
@@ -164,7 +165,7 @@ internal sealed unsafe class Homecoming
         var world = s.IsHome || s.InHousingWard ? PlaceReach.EstateWorld(s) : 0;
         if (world != 0 && Services.Objects.LocalPlayer?.CurrentWorld.RowId != world)
         {
-            Fail("That ward's world isn't your current world.");
+            Fail(L("That ward's world isn't your current world."));
             return true;
         }
         if (PlaceReach.IsAt(core, s)) return false;
@@ -197,20 +198,20 @@ internal sealed unsafe class Homecoming
     private void NextLeg()
     {
         var s = spot!;
-        if (++legs > MaxLegs) { Fail("Couldn't get there: every way in led somewhere else."); return; }
+        if (++legs > MaxLegs) { Fail(L("Couldn't get there: every way in led somewhere else.")); return; }
         var outInWard = s.InHousingWard;
         var inPlace = PlaceReach.InPlace(s);
-        if (inPlace && !s.HasPoint) { Done($"At {PlaceWords.Describe(s)}."); return; }
+        if (inPlace && !s.HasPoint) { Done(L($"At {PlaceWords.Describe(s)}.")); return; }
         if (inPlace && PlaceReach.Furnished(s))
         {
             if (PlaceReach.WardHere() is { } visit && core.Mover.OtherWardDivision(visit.Territory, visit.Division, new(s.X, s.Y, s.Z)) is { } shard)
-                Walk("the other half of the ward", visit.Territory, new(shard.X, shard.Z), 3, Then.Yard, () => shard);
+                Walk(L("the other half of the ward"), visit.Territory, new(shard.X, shard.Z), 3, Then.Yard, () => shard);
             else WaitForYard();
             return;
         }
         if (inPlace || (s.Kind == PlaceKind.Spot && !outInWard))
         {
-            if (!inPlace && !Teleporter.CanReach(s.Territory)) { Fail("No unlocked aetheryte leads there any more."); return; }
+            if (!inPlace && !Teleporter.CanReach(s.Territory)) { Fail(L("No unlocked aetheryte leads there any more.")); return; }
             Walk(PlaceWords.Describe(s), outInWard ? s.District : inPlace && s.IsHome ? Services.ClientState.TerritoryType : s.Territory,
                 spotTarget, spotWithin, Then.Done);
             return;
@@ -219,19 +220,19 @@ internal sealed unsafe class Homecoming
         {
             case PlaceKind.InnRoom:
                 inn = PlaceReach.InnOf(s, core.Plans.Catalog);
-                if (inn == null) { Fail("The inn of the saved room isn't known."); return; }
+                if (inn == null) { Fail(L("The inn of the saved room isn't known.")); return; }
                 StartInn();
                 return;
 
             default:
                 // A house or an apartment: through its door, from outside in its ward; else teleport there first. Out in
                 // a housing ward: the estate's teleport lands in the ward, and the walk follows.
-                if (outInWard && teleported) { Fail("The teleport didn't land in the spot's ward."); return; }
+                if (outInWard && teleported) { Fail(L("The teleport didn't land in the spot's ward.")); return; }
                 home = PlaceCapture.EstateOf(s, Teleporter.Homes());
                 if (home == null) { Fail(PlaceCapture.MissingEstate(s)); return; }
                 if (!outInWard && PlaceDoors.EntranceFromHere(s, teleported, home) is { } door)
                 {
-                    Walk("the entrance", s.District, new Vector2(door.Position.X, door.Position.Z), 2.5f, Then.Door,
+                    Walk(L("the entrance"), s.District, new Vector2(door.Position.X, door.Position.Z), 2.5f, Then.Door,
                         () => PlaceDoors.EntranceFromHere(s, teleported, home)?.Position);
                     return;
                 }
@@ -266,7 +267,7 @@ internal sealed unsafe class Homecoming
     {
         var i = inn!;
         arriveIn = i.RoomTerritory;
-        Walk($"{i.NpcName} in {i.City}", i.TerritoryId, i.Position, 3.5f, Then.Talk,
+        Walk(L($"{i.NpcName} in {i.City}"), i.TerritoryId, i.Position, 3.5f, Then.Talk,
             () => Interact.Nearest(ObjectKind.EventNpc, id => id == i.NpcId)?.Position);
     }
 
@@ -281,7 +282,7 @@ internal sealed unsafe class Homecoming
         var loading = Services.Condition[ConditionFlag.BetweenAreas] || Services.Condition[ConditionFlag.BetweenAreas51];
         travel.Cancel();
         if (busy && !loading && Services.Condition[ConditionFlag.Casting]) PlaceDoors.CancelCast();
-        CancelNote = busy && loading ? "The teleport was already under way." : "";
+        CancelNote = busy && loading ? L("The teleport was already under way.") : "";
         if (!Finished) step = Step.Idle;
     }
 
@@ -307,7 +308,7 @@ internal sealed unsafe class Homecoming
             (Services.Condition[ConditionFlag.BetweenAreas] || Services.Condition[ConditionFlag.BetweenAreas51])))
         {
             if (loadingSince == default) loadingSince = DateTime.UtcNow;
-            if (DateTime.UtcNow - loadingSince >= TimeSpan.FromSeconds(45)) Fail("The area did not finish loading.");
+            if (DateTime.UtcNow - loadingSince >= TimeSpan.FromSeconds(45)) Fail(L("The area did not finish loading."));
             return;
         }
         loadingSince = default;
@@ -315,7 +316,7 @@ internal sealed unsafe class Homecoming
         if (spot != null && stillWanted?.Invoke(spot) == false && !Services.Condition[ConditionFlag.Casting])
         {
             Dropped = true;
-            Fail("The place was removed or unticked on the way.");
+            Fail(L("The place was removed or unticked on the way."));
             return;
         }
         if (DateTime.UtcNow < waitUntil) return;
@@ -347,10 +348,10 @@ internal sealed unsafe class Homecoming
                     default:
                         if (spot != null && (spot.IsHome || spot.InHousingWard) && !PlaceReach.InPlace(spot))
                         {
-                            Fail("The walk ended outside the saved place.");
+                            Fail(L("The walk ended outside the saved place."));
                             return;
                         }
-                        Done(spot != null ? $"At {PlaceWords.Describe(spot)}." : "Back where the run started.");
+                        Done(spot != null ? L($"At {PlaceWords.Describe(spot)}.") : L("Back where the run started."));
                         return;
                 }
 
@@ -365,7 +366,7 @@ internal sealed unsafe class Homecoming
             case Step.Entering:
                 // The interior can load several frames before its address. Never teleport back out while it settles.
                 if (PlaceReach.InPlace(spot!)) { Arrived(); return; }
-                if (DateTime.UtcNow >= deadline) Fail("Couldn't confirm arrival inside the saved home.");
+                if (DateTime.UtcNow >= deadline) Fail(L("Couldn't confirm arrival inside the saved home."));
                 return;
 
             case Step.Next:
@@ -373,9 +374,9 @@ internal sealed unsafe class Homecoming
                 return;
 
             case Step.FindDoor:
-                Status = "Looking for the entrance";
+                Status = L("Looking for the entrance");
                 if (PlaceReach.InPlace(spot!) || PlaceDoors.EntranceFromHere(spot!, teleported, home) != null) { NextLeg(); return; }
-                if (DateTime.UtcNow > deadline) { Fail(spot!.Kind == PlaceKind.Apartment ? "Couldn't find the apartment building's entrance." : "Couldn't find that plot's own entrance."); return; }
+                if (DateTime.UtcNow > deadline) { Fail(spot!.Kind == PlaceKind.Apartment ? L("Couldn't find the apartment building's entrance.") : L("Couldn't find that plot's own entrance.")); return; }
                 Wait(0.5);
                 return;
 
@@ -385,14 +386,14 @@ internal sealed unsafe class Homecoming
                     home = PlaceCapture.EstateOf(spot, Teleporter.Homes());
                     if (home == null) { Fail(PlaceCapture.MissingEstate(spot)); return; }
                     var targetWorld = PlaceReach.EstateWorld(spot, home);
-                    if (targetWorld == 0 || targetWorld != Services.Objects.LocalPlayer?.CurrentWorld.RowId) { Fail("Couldn't confirm the estate is on your current world."); return; }
+                    if (targetWorld == 0 || targetWorld != Services.Objects.LocalPlayer?.CurrentWorld.RowId) { Fail(L("Couldn't confirm the estate is on your current world.")); return; }
                 }
-                Status = spot != null ? "Teleporting to " + (home!.Estate ?? home.Name) : "Teleporting home";
+                Status = spot != null ? L($"Teleporting to {home!.Estate ?? home.Name}") : L("Teleporting home");
                 // Already in the zone: done for a trip home; a house or apartment still needs its ward and plot.
                 if (spot == null && Services.ClientState.TerritoryType == arriveIn) { Arrived(); return; }
                 if (Teleporter.Teleport(home!) is { } why)
                 {
-                    if (DateTime.UtcNow > deadline) { Fail($"Couldn't teleport {(spot != null ? "there" : "home")}: {why}."); return; }
+                    if (DateTime.UtcNow > deadline) { Fail(spot != null ? L($"Couldn't teleport there: {why}.") : L($"Couldn't teleport home: {why}.")); return; }
                     Wait(1);
                     return;
                 }
@@ -413,12 +414,12 @@ internal sealed unsafe class Homecoming
                 if (!loaded && home != null && !Services.Condition[ConditionFlag.Casting] && DateTime.UtcNow > deadline - TimeSpan.FromSeconds(35))
                 {
                     // The cast didn't happen: try again, a few times at most.
-                    if (++teleportTries >= MaxTeleportTries) { Fail($"The teleport didn't start ({MaxTeleportTries} tries)."); return; }
+                    if (++teleportTries >= MaxTeleportTries) { Fail(L($"The teleport didn't start ({MaxTeleportTries} tries).")); return; }
                     step = Step.Teleport;
                     deadline = DateTime.UtcNow.AddSeconds(20);
                     return;
                 }
-                if (DateTime.UtcNow > deadline) Fail("Didn't arrive.");
+                if (DateTime.UtcNow > deadline) Fail(L("Didn't arrive."));
                 return;
         }
     }
@@ -432,7 +433,7 @@ internal sealed unsafe class Homecoming
             Wait(1.5);
             return;
         }
-        Done(inn != null ? $"Resting at the inn in {inn.City}." : $"Home: {home!.Estate}.");
+        Done(inn != null ? L($"Resting at the inn in {inn.City}.") : L($"Home: {home!.Estate}."));
     }
 
     /// <summary>
@@ -442,29 +443,29 @@ internal sealed unsafe class Homecoming
     private void Talk()
     {
         var i = inn!;
-        Status = "Asking " + i.NpcName + " for a room";
+        Status = L($"Asking {i.NpcName} for a room");
         if (AwaitEntry()) return;
         // An innkeeper asks nothing before the room: a question after the trip's click is declined, anyone else's left alone.
         switch (PlaceDoors.AnswerQuestion(_ => false, FromOurClick))
         {
-            case PlaceDoors.Answer.Declined: Fail($"{i.NpcName} asked something unexpected, so it was declined."); return;
+            case PlaceDoors.Answer.Declined: Fail(L($"{i.NpcName} asked something unexpected, so it was declined.")); return;
             case PlaceDoors.Answer.NotOurs: WaitOutForeign(); return;
             case PlaceDoors.Answer.Unclickable: Fail(PlaceDoors.UnclickableReason); return;
         }
         foreignSince = default;
         if (Interact.Menu() is { Count: > 0 })
         {
-            if (PlaceDoors.InnRoomEntry(i) is not { } entry) { Fail($"Couldn't read what {i.NpcName} offers, so the room wasn't asked for."); return; }
+            if (PlaceDoors.InnRoomEntry(i) is not { } entry) { Fail(L($"Couldn't read what {i.NpcName} offers, so the room wasn't asked for.")); return; }
             if (PlaceDoors.ChooseExactly(new[] { entry })) { MarkEntryClick(); Wait(1); return; }
             core.PlaceWatch.MarkInnClosed(i.NpcId);
             Interact.Close("SelectString");
-            Fail($"{i.NpcName} didn't offer a room: this inn room isn't open to you yet.");
+            Fail(L($"{i.NpcName} didn't offer a room: this inn room isn't open to you yet."));
             return;
         }
         if (Interact.SkipTalk()) { Wait(0.3); return; }
         var npc = Interact.Nearest(ObjectKind.EventNpc, id => id == i.NpcId);
-        if (npc != null && Interact.Refusal(npc) is { } why) { Fail($"Couldn't talk to {i.NpcName}: {why}."); return; }
-        if (DateTime.UtcNow > deadline || ++tries > 8) { Fail($"{i.NpcName} didn't let you in."); return; }
+        if (npc != null && Interact.Refusal(npc) is { } why) { Fail(L($"Couldn't talk to {i.NpcName}: {why}.")); return; }
+        if (DateTime.UtcNow > deadline || ++tries > 8) { Fail(L($"{i.NpcName} didn't let you in.")); return; }
         if (npc != null && Interact.With(npc, travels: true)) MarkEntryClick();
         Wait(1.5);
     }
@@ -476,11 +477,11 @@ internal sealed unsafe class Homecoming
     private void Door()
     {
         var s = spot!;
-        Status = "Going inside";
+        Status = L("Going inside");
         if (AwaitEntry()) return;
-        if (DateTime.UtcNow >= deadline) { Fail("The door didn't open in time."); return; }
+        if (DateTime.UtcNow >= deadline) { Fail(L("The door didn't open in time.")); return; }
         var answer = PlaceDoors.AnswerQuestion(s.Kind == PlaceKind.Apartment ? PlaceDoors.IsApartmentQuestion : PlaceDoors.IsHouseQuestion, FromOurClick);
-        if (answer == PlaceDoors.Answer.Declined) { Fail("The door asked something unexpected, so it was declined."); return; }
+        if (answer == PlaceDoors.Answer.Declined) { Fail(L("The door asked something unexpected, so it was declined.")); return; }
         if (answer == PlaceDoors.Answer.NotOurs) { WaitOutForeign(); return; }
         if (answer == PlaceDoors.Answer.Unclickable) { Fail(PlaceDoors.UnclickableReason); return; }
         if (answer == PlaceDoors.Answer.Yes) { Wait(1); return; }
@@ -489,14 +490,14 @@ internal sealed unsafe class Homecoming
             if (!FromOurClick) { WaitOutForeign(); return; }
             if (s.Kind == PlaceKind.Apartment && PlaceDoors.ChooseExactly(PlaceDoors.ApartmentEntry())) { MarkEntryClick(); Wait(1); return; }
             Interact.Close("SelectString");
-            Fail(s.Kind == PlaceKind.Apartment ? "The entrance didn't offer \"Go to your apartment\"." : "The door showed a menu instead of asking to enter.");
+            Fail(s.Kind == PlaceKind.Apartment ? L("The entrance didn't offer \"Go to your apartment\".") : L("The door showed a menu instead of asking to enter."));
             return;
         }
         if (FromOurClick && Interact.SkipTalk()) { Wait(0.3); return; }
         foreignSince = default;
         var door = PlaceDoors.EntranceFromHere(s, teleported, home);
-        if (door != null && Interact.Refusal(door) is { } why) { Fail($"Couldn't use the door: {why}."); return; }
-        if (++tries > 8) { Fail("The door didn't open (no access to this house any more?)."); return; }
+        if (door != null && Interact.Refusal(door) is { } why) { Fail(L($"Couldn't use the door: {why}.")); return; }
+        if (++tries > 8) { Fail(L("The door didn't open (no access to this house any more?).")); return; }
         if (door != null && Interact.With(door, travels: true)) MarkEntryClick();
         Wait(1.5);
     }
@@ -508,8 +509,8 @@ internal sealed unsafe class Homecoming
     private void WaitOutForeign()
     {
         if (foreignSince == default) foreignSince = DateTime.UtcNow;
-        Status = "Waiting for a window the run didn't open";
-        if (DateTime.UtcNow - foreignSince > ForeignWait) { Fail("A window the run didn't open stayed in the way, so the trip stopped."); return; }
+        Status = L("Waiting for a window the run didn't open");
+        if (DateTime.UtcNow - foreignSince > ForeignWait) { Fail(L("A window the run didn't open stayed in the way, so the trip stopped.")); return; }
         Wait(0.5);
     }
 
@@ -552,7 +553,7 @@ internal sealed unsafe class Homecoming
     private void WaitForYard()
     {
         step = Step.YardFloor;
-        Status = "Checking the ground around the saved spot";
+        Status = L("Checking the ground around the saved spot");
         deadline = DateTime.UtcNow.AddSeconds(30);
     }
 
@@ -573,13 +574,13 @@ internal sealed unsafe class Homecoming
         if (step == Step.YardWalk && core.Mover.FinishingCrossing) return;
         if (!PlaceReach.InPlace(place))
         {
-            Fail("The character left the saved spot's ward.");
+            Fail(L("The character left the saved spot's ward."));
             return;
         }
         if (step == Step.YardWalk && yardRevision != core.Maps.YardRevision)
         {
             StopYardWalk();
-            if (++yardChanges > 3) { Fail("The yard kept changing before the spot could be reached."); return; }
+            if (++yardChanges > 3) { Fail(L("The yard kept changing before the spot could be reached.")); return; }
             WaitForYard();
         }
         var me = Services.Objects.LocalPlayer;
@@ -592,22 +593,22 @@ internal sealed unsafe class Homecoming
                 else Wait(0.25);
                 return;
             }
-            if (!answer.IsReady) { Fail("The map of that spot is unavailable."); return; }
+            if (!answer.IsReady) { Fail(L("The map of that spot is unavailable.")); return; }
             if (answer.Value is not { } floor) { Fail(YardSpot.Blocked); return; }
-            if (me != null && YardSpot.At(floor, me.Position)) { Done($"At {PlaceWords.Describe(place)}."); return; }
+            if (me != null && YardSpot.At(floor, me.Position)) { Done(L($"At {PlaceWords.Describe(place)}.")); return; }
             yardFloor = floor;
             yardRevision = core.Maps.YardRevision;
             if (!core.Mover.Go(floor, mayFly: false, range: YardSpot.Step, mayMount: true, announce: false))
             {
-                Fail(core.Mover.Failure?.Text ?? "Couldn't set off for that spot.");
+                Fail(core.Mover.Failure?.Text ?? L("Couldn't set off for that spot."));
                 return;
             }
-            Status = "Walking to " + PlaceWords.Describe(place);
+            Status = L($"Walking to {PlaceWords.Describe(place)}");
             step = Step.YardWalk;
             return;
         }
         if (core.Mover.Busy) return;
-        if (me != null && YardSpot.At(yardFloor, me.Position)) Done($"At {PlaceWords.Describe(place)}.");
-        else Fail(core.Mover.Failure?.Text ?? "The walk ended before the saved spot was reached.");
+        if (me != null && YardSpot.At(yardFloor, me.Position)) Done(L($"At {PlaceWords.Describe(place)}."));
+        else Fail(core.Mover.Failure?.Text ?? L("The walk ended before the saved spot was reached."));
     }
 }

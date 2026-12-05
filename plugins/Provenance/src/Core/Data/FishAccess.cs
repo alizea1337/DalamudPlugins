@@ -4,6 +4,7 @@ using FFXIVClientStructs.FFXIV.Client.Game.UI;
 using Lumina.Excel.Sheets;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Fishing;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Data;
 
@@ -57,10 +58,10 @@ internal static unsafe class FishAccess
     /// <summary>Why a run can't fish at this spot, or null when it can.</summary>
     public static string? SpotBlocker(GatherData data, FishingSpotInfo spot, int fisherLevel)
     {
-        if (!OpenWorld(spot.TerritoryId)) return "not in the open world";
-        if (spot.Level > fisherLevel) return $"needs Fisher level {spot.Level}";
-        if (!Teleporter.CanReach(spot.TerritoryId)) return Zone(spot.TerritoryId) is var z && z.Length > 0 ? $"{z} can't be reached (no aetheryte or house there)" : "can't be reached";
-        if (!HasPlaces(data, spot)) return spot.Spear ? "no known node position" : "no known place to stand";
+        if (!OpenWorld(spot.TerritoryId)) return L("not in the open world");
+        if (spot.Level > fisherLevel) return L($"needs Fisher level {spot.Level}");
+        if (!Teleporter.CanReach(spot.TerritoryId)) return Zone(spot.TerritoryId) is var z && z.Length > 0 ? L($"{z} can't be reached (no aetheryte or house there)") : L("can't be reached");
+        if (!HasPlaces(data, spot)) return spot.Spear ? L("no known node position") : L("no known place to stand");
         return null;
     }
 
@@ -76,11 +77,11 @@ internal static unsafe class FishAccess
     /// </summary>
     public static string? Blocker(GatherData data, FishInfo fish, int fisherLevel)
     {
-        if (fisherLevel <= 0) return "Fisher isn't unlocked";
-        if (!fish.Spear && fish.Bait == 0) return "no known bait for it";
-        if (fish.Ocean) return "only caught on ocean fishing voyages";
+        if (fisherLevel <= 0) return L("Fisher isn't unlocked");
+        if (!fish.Spear && fish.Bait == 0) return L("no known bait for it");
+        if (fish.Ocean) return L("only caught on ocean fishing voyages");
         var spots = fish.Spots.Select(data.Spot).OfType<FishingSpotInfo>().Where(s => s.Spear == fish.Spear).ToList();
-        if (spots.Count == 0) return "no known fishing spot";
+        if (spots.Count == 0) return L("no known fishing spot");
         if (!spots.Any(s => SpotBlocker(data, s, fisherLevel) == null))
         {
             // The easiest spot's reason says the most ("needs Fisher level 50" over "can't be reached").
@@ -90,7 +91,7 @@ internal static unsafe class FishAccess
             return name.Length > 0 ? $"{name}: {why}" : why;
         }
         var missing = MissingActions(fish, fisherLevel);
-        if (missing.Count > 0) return "needs " + string.Join(" and ", missing);
+        if (missing.Count > 0) return L($"needs {string.Join(L(" and "), missing)}");
         return null;
     }
 

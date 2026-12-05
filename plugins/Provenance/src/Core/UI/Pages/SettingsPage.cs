@@ -202,6 +202,10 @@ internal sealed class SettingsPage : Page
         DrawColors(w);
 
         Ui.BeginCard(width: w);
+        SettingRows.Language(Context);
+        Ui.EndCard();
+
+        Ui.BeginCard(width: w);
         using (Ui.F.Strong.Push()) Ui.Text("Motion");
         SettingRows.ReduceMotion(Context);
         Ui.EndCard();

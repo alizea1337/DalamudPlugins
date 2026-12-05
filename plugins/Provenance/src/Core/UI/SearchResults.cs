@@ -7,6 +7,7 @@ using Dalamud.Interface;
 using Provenance.Core.Logic.Search;
 using Provenance.Core.UI.Pages;
 using Provenance.Core.UI.Theme;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.UI;
 
@@ -53,7 +54,7 @@ internal static class SearchResults
         {
             using (Ui.F.Body.Push())
                 dl.AddText(min + new Vector2(16 * s, (max.Y - min.Y - ImGui.GetTextLineHeight()) / 2), Palette.U32(Palette.TextMuted),
-                    Ui.Fit($"Nothing matches “{typed}”. Try a shorter word.", width - 32 * s));
+                    Ui.Fit(L($"Nothing matches “{typed}”. Try a shorter word."), width - 32 * s));
             return null;
         }
         SearchHit? picked = null;

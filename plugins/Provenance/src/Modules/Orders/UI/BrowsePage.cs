@@ -11,6 +11,7 @@ using Provenance.Core.Logic.Character;
 using Provenance.Core.UI;
 using Provenance.Core.UI.Pages;
 using Provenance.Core.UI.Theme;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Orders.UI;
 
@@ -62,7 +63,7 @@ internal sealed partial class BrowsePage : Page
     public override bool DrawOverlay(Vector2 windowPos, Vector2 windowSize, Vector2 pageMin, Vector2 pageSize)
         => import.Draw(windowPos, windowSize, pageMin, pageSize);
 
-    public override string Title => "Browse";
+    public override string Title => L("Browse");
     public override FontAwesomeIcon Icon => FontAwesomeIcon.Search;
 
     /// <summary>No settings here: the search finds the page by its title only.</summary>
@@ -73,7 +74,7 @@ internal sealed partial class BrowsePage : Page
 
     public override IEnumerable<FooterAction> Actions
     {
-        get { yield return new FooterAction("Open plan", Ui.Kind.Primary, FontAwesomeIcon.Sitemap, Go<PlanPage>, Enabled: !Config.Order.IsEmpty, Tooltip: Config.Order.IsEmpty ? "Add something first" : null); }
+        get { yield return new FooterAction(L("Open plan"), Ui.Kind.Primary, FontAwesomeIcon.Sitemap, Go<PlanPage>, Enabled: !Config.Order.IsEmpty, Tooltip: Config.Order.IsEmpty ? L("Add something first") : null); }
     }
 
     public override void Draw()
@@ -82,11 +83,11 @@ internal sealed partial class BrowsePage : Page
         var catalog = Plans.Catalog;
         if (catalog == null)
         {
-            Ui.Heading("Find items", Plans.LoadError is { } err ? "Game data couldn't be read: " + err : "Reading recipes and gathering data from the game…");
+            Ui.Heading(L("Find items"), Plans.LoadError is { } err ? L($"Game data couldn't be read: {err}") : L("Reading recipes and gathering data from the game…"));
             return;
         }
 
-        Ui.Heading("Find items");
+        Ui.Heading(L("Find items"));
         ImGui.Dummy(new Vector2(0, 2 * s));
         if (saveQueryAt != default && DateTime.UtcNow >= saveQueryAt) { saveQueryAt = default; Config.Save(); }
 
@@ -100,7 +101,7 @@ internal sealed partial class BrowsePage : Page
         }
         ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(38, 10) * s);
         ImGui.SetNextItemWidth(searchW);
-        ImGui.InputTextWithHint("##search", Config.Browse.ShowFavourites ? "Search favourite orders by name or item" : "Search by name, or filter: job:fsh level:50-70 is:timed", ref query, 256);
+        ImGui.InputTextWithHint("##search", Config.Browse.ShowFavourites ? L("Search favourite orders by name or item") : L("Search by name, or filter: job:fsh level:50-70 is:timed"), ref query, 256);
         // Escape while typing empties the search (the field itself would only undo the last edit).
         if (ImGui.IsItemDeactivated() && ImGui.IsKeyPressed(ImGuiKey.Escape)) query = "";
         if (query != Config.Browse.Query) { Config.Browse.Query = query; saveQueryAt = DateTime.UtcNow.AddSeconds(1); }
@@ -128,7 +129,7 @@ internal sealed partial class BrowsePage : Page
                 refocusSearch = true;
             }
             var hovered = ImGui.IsItemHovered();
-            Ui.Tooltip("Clear the search");
+            Ui.Tooltip(L("Clear the search"));
             if (hovered) searchDl.AddCircleFilled(at + new Vector2(d / 2), d / 2, Palette.U32(Palette.RaisedHover));
             using (Ui.F.IconSmall.Push())
             {
@@ -144,7 +145,7 @@ internal sealed partial class BrowsePage : Page
         {
             var after = ImGui.GetCursorScreenPos();
             ImGui.SetCursorScreenPos(new Vector2(searchMin.X + searchW + 8 * s, searchMin.Y + (searchH - 30 * s) / 2));
-            if (Ui.IconButton("##searchhelp", FontAwesomeIcon.QuestionCircle, "How to search and filter")) ImGui.OpenPopup(HelpPopup);
+            if (Ui.IconButton("##searchhelp", FontAwesomeIcon.QuestionCircle, L("How to search and filter"))) ImGui.OpenPopup(HelpPopup);
             DrawSearchHelp();
             ImGui.SetCursorScreenPos(after);
         }
@@ -153,17 +154,17 @@ internal sealed partial class BrowsePage : Page
         // centred on the field. It opens the import over the page.
         {
             var after = ImGui.GetCursorScreenPos();
-            const string label = "Import list";
+            var label = L("Import list");
             var bw = Ui.ButtonWidth(label, FontAwesomeIcon.FileImport);
             var rowRight = searchMin.X + w;
             if (rowRight - bw >= helpRight + 12 * s)
             {
                 ImGui.SetCursorScreenPos(new Vector2(rowRight - bw, searchMin.Y + (searchH - 34 * s) / 2));
-                if (Ui.Button(label, Ui.Kind.Secondary, FontAwesomeIcon.FileImport, tooltip: "Bring in a Teamcraft list: a link, an import string or copied text.", id: "##openimport"))
+                if (Ui.Button(label, Ui.Kind.Secondary, FontAwesomeIcon.FileImport, tooltip: L("Bring in a Teamcraft list: a link, an import string or copied text."), id: "##openimport"))
                     import.Open();
                 ImGui.SetCursorScreenPos(after);
             }
-            else if (Ui.Button(label, Ui.Kind.Secondary, FontAwesomeIcon.FileImport, tooltip: "Bring in a Teamcraft list: a link, an import string or copied text.", id: "##openimport"))
+            else if (Ui.Button(label, Ui.Kind.Secondary, FontAwesomeIcon.FileImport, tooltip: L("Bring in a Teamcraft list: a link, an import string or copied text."), id: "##openimport"))
                 import.Open();
         }
 
@@ -176,7 +177,7 @@ internal sealed partial class BrowsePage : Page
         var b = Config.Browse;
         var jobsRight = ImGui.GetCursorScreenPos().X + ImGui.GetContentRegionAvail().X;
         ImGui.BeginDisabled(b.ShowFavourites);
-        if (Ui.ToggleChip("##job_all", "All jobs", Palette.Accent, b.JobMask == 0)) { b.JobMask = 0; Config.Save(); }
+        if (Ui.ToggleChip("##job_all", L("All jobs"), Palette.Accent, b.JobMask == 0)) { b.JobMask = 0; Config.Save(); }
         foreach (var job in ClassJobs.Crafters.Concat(ClassJobs.Gatherers))
         {
             var gap = (job == ClassJobs.Gatherers[0] ? 18 : 6) * s;
@@ -188,7 +189,7 @@ internal sealed partial class BrowsePage : Page
         // Content chips: all, the open world a run goes to, then the special content it can't, and last the
         // favourite orders. They wrap when the window is narrow. Picking content leaves the favourites.
         var right = ImGui.GetCursorScreenPos().X + ImGui.GetContentRegionAvail().X;
-        if (Ui.ToggleChip("##place_all", "All content", Palette.Accent, b.PlaceMask == 0 && !b.ShowFavourites)) { b.PlaceMask = 0; b.ShowFavourites = false; Config.Save(); }
+        if (Ui.ToggleChip("##place_all", L("All content"), Palette.Accent, b.PlaceMask == 0 && !b.ShowFavourites)) { b.PlaceMask = 0; b.ShowFavourites = false; Config.Save(); }
         foreach (var place in PlaceOrder)
         {
             var label = PlaceLabel(place);
@@ -204,40 +205,40 @@ internal sealed partial class BrowsePage : Page
             Ui.Tooltip(PlaceHint(place));
         }
         {
-            var label = Config.Favourites.Count > 0 ? $"Favourites  {Config.Favourites.Count}" : "Favourites";
+            var label = Config.Favourites.Count > 0 ? L($"Favourites  {Config.Favourites.Count}") : L("Favourites");
             var gap = 18 * s;
             if (ImGui.GetItemRectMax().X + gap + Ui.ToggleChipWidth(label) <= right) ImGui.SameLine(0, gap);
             if (Ui.ToggleChip("##favourites", label, Palette.Accent, b.ShowFavourites)) { b.ShowFavourites = !b.ShowFavourites; armed = null; Config.Save(); }
-            Ui.Tooltip("Orders you saved, to load again with one click, rename, or copy out as Teamcraft text.");
+            Ui.Tooltip(L("Orders you saved, to load again with one click, rename, or copy out as Teamcraft text."));
         }
 
         if (b.ShowFavourites)
         {
             ImGui.Dummy(new Vector2(0, 4 * s));
             if (parsed.HasFilters)
-                using (Ui.F.Small.Push()) Ui.Wrapped("Filters like job:fsh only narrow the items; favourites are searched by their plain words.", Palette.TextMuted);
+                using (Ui.F.Small.Push()) Ui.Wrapped(L("Filters like job:fsh only narrow the items; favourites are searched by their plain words."), Palette.TextMuted);
             DrawFavourites(catalog, w);
             return;
         }
 
         // Level range
-        using (Ui.F.Strong.Push()) Ui.Text("Job level");
+        using (Ui.F.Strong.Push()) Ui.Text(L("Job level"));
         ImGui.SameLine(0, 10 * s);
-        Ui.Muted($"{b.MinLevel} to {b.MaxLevel}");
+        Ui.Muted(L($"{b.MinLevel} to {b.MaxLevel}"));
         int lo = b.MinLevel, hi = b.MaxLevel;
         if (Ui.RangeSlider("##levels", ref lo, ref hi, 1, 100, MathF.Min(w, 420 * s))) { b.MinLevel = lo; b.MaxLevel = hi; }
         if (ImGui.IsItemDeactivated()) Config.Save();
 
         Refilter(catalog);
         ImGui.Dummy(new Vector2(0, 2 * s));
-        Ui.Muted(results.Count == 1 ? "1 item" : $"{results.Count:N0} items");
+        Ui.Muted(results.Count == 1 ? L("1 item") : L($"{results.Count:N0} items"));
         if (b.JobMask != 0 || b.PlaceMask != 0 || b.MinLevel > 1 || b.MaxLevel < 100 || query.Trim().Length > 0)
         {
             // Back to everything: the search, the chips and the level range in one go.
             ImGui.SameLine(0, 10 * s);
             var lineH = ImGui.GetTextLineHeight();
-            ImGui.SetCursorPosY(ImGui.GetCursorPosY() + (lineH - Ui.LinkButtonSize("Reset filters", FontAwesomeIcon.Undo).Y) / 2);
-            if (Ui.LinkButton("Reset filters", Palette.TextMuted, FontAwesomeIcon.Undo, "Clear the search and show every job, all content and every level.", "##resetfilters"))
+            ImGui.SetCursorPosY(ImGui.GetCursorPosY() + (lineH - Ui.LinkButtonSize(L("Reset filters"), FontAwesomeIcon.Undo).Y) / 2);
+            if (Ui.LinkButton(L("Reset filters"), Palette.TextMuted, FontAwesomeIcon.Undo, L("Clear the search and show every job, all content and every level."), "##resetfilters"))
             {
                 b.JobMask = 0;
                 b.PlaceMask = 0;
@@ -253,13 +254,15 @@ internal sealed partial class BrowsePage : Page
             if (otherJobs != 0)
             {
                 // The picked jobs have nothing here but others do, like Ocean Fishing with MIN and BTN.
-                Ui.Wrapped($"Nothing for {JobList(b.JobMask)} here. {JobList(otherJobs)} {(JobCount(otherJobs) == 1 ? "has" : "have")} items.", Palette.TextMuted);
+                Ui.Wrapped(JobCount(otherJobs) == 1
+                    ? L($"Nothing for {JobList(b.JobMask)} here. {JobList(otherJobs)} has items.")
+                    : L($"Nothing for {JobList(b.JobMask)} here. {JobList(otherJobs)} have items."), Palette.TextMuted);
                 ImGui.Dummy(new Vector2(0, 4 * s));
-                if (Ui.Button("Show all jobs", Ui.Kind.Secondary, id: "##show_all_jobs")) { b.JobMask = 0; Config.Save(); }
+                if (Ui.Button(L("Show all jobs"), Ui.Kind.Secondary, id: "##show_all_jobs")) { b.JobMask = 0; Config.Save(); }
             }
             else Ui.Wrapped(parsed.IsEmpty
-                ? "Nothing matches. Widen the level range, try another name, or pick other content."
-                : "Nothing matches the search and the filters together. Loosen the search, or use Reset filters above.", Palette.TextMuted);
+                ? L("Nothing matches. Widen the level range, try another name, or pick other content.")
+                : L("Nothing matches the search and the filters together. Loosen the search, or use Reset filters above."), Palette.TextMuted);
             return;
         }
 
@@ -278,10 +281,10 @@ internal sealed partial class BrowsePage : Page
     /// <summary>The same words on the filter chips and on the rows' hints.</summary>
     private static string PlaceLabel(Place place) => place switch
     {
-        Place.OpenWorld => "Open world",
-        Place.Diadem => "The Diadem",
-        Place.CosmicExploration => "Cosmic Exploration",
-        _ => "Ocean Fishing",
+        Place.OpenWorld => L("Open world"),
+        Place.Diadem => L("The Diadem"),
+        Place.CosmicExploration => L("Cosmic Exploration"),
+        _ => L("Ocean Fishing"),
     };
 
     /// <summary>Amber marks content a run can't go to, on the filter and on the rows.</summary>
@@ -289,10 +292,10 @@ internal sealed partial class BrowsePage : Page
 
     private static string PlaceHint(Place place) => place switch
     {
-        Place.OpenWorld => "What a run can get: gathering and fishing in field zones, cities and housing districts, and regular recipes.",
-        Place.Diadem => "Only gathered or fished in the Diadem.",
-        Place.CosmicExploration => "Only gathered, fished or crafted in Cosmic Exploration.",
-        _ => "Only fished on Ocean Fishing voyages (Fisher).",
+        Place.OpenWorld => L("What a run can get: gathering and fishing in field zones, cities and housing districts, and regular recipes."),
+        Place.Diadem => L("Only gathered or fished in the Diadem."),
+        Place.CosmicExploration => L("Only gathered, fished or crafted in Cosmic Exploration."),
+        _ => L("Only fished on Ocean Fishing voyages (Fisher)."),
     };
 
     private void JobChip(uint job, BrowseSettings b)
@@ -301,7 +304,7 @@ internal sealed partial class BrowsePage : Page
         if (Ui.ToggleChip("##job_" + job, ClassJobs.Abbreviation(job), Palette.ClassJobColor(job), (b.JobMask & bit) != 0, job)) { b.JobMask ^= bit; Config.Save(); }
         var lvl = PlanService.JobLevel(job);
         var name = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.ClassJob>().GetRowOrDefault(job)?.Name.ExtractText() ?? ClassJobs.Abbreviation(job);
-        Ui.Tooltip(lvl > 0 ? $"{name}, your level {lvl}" : name);
+        Ui.Tooltip(lvl > 0 ? L($"{name}, your level {lvl}") : name);
     }
 
     private void DrawRow(BrowseEntry e, float width, float s)
@@ -325,33 +328,35 @@ internal sealed partial class BrowsePage : Page
         var titleMin = new Vector2(tx, pos.Y + 7 * s);
         if (ImGui.IsWindowHovered() && ImGui.IsMouseHoveringRect(titleMin, titleMin + titleSize))
         {
-            var about = string.Join(", ", new[] { e.Category, e.ItemLevel > 0 ? $"item level {e.ItemLevel}" : "" }.Where(p => p.Length > 0));
+            var about = string.Join(", ", new[] { e.Category, e.ItemLevel > 0 ? L($"item level {e.ItemLevel}") : "" }.Where(p => p.Length > 0));
             if (about.Length > 0) Ui.ShowTooltip(about);
         }
 
         ImGui.SetCursorScreenPos(new Vector2(tx, pos.Y + 28 * s));
         Ui.Chip(ClassJobs.Abbreviation(e.ClassJobId), Palette.ClassJobColor(e.ClassJobId), job: e.ClassJobId);
         ImGui.SameLine(0, 6 * s);
-        Ui.Chip("level " + e.Level, Palette.TextMuted);
+        Ui.Chip(L($"level {e.Level}"), Palette.TextMuted);
         switch (e.Kind)
         {
             case BrowseKind.Recipe:
-                if (e.Stars > 0) { ImGui.SameLine(0, 6 * s); Ui.Chip(e.Stars == 1 ? "1 star" : $"{e.Stars} stars", Palette.Warn, FontAwesomeIcon.Star); }
-                if (e.Expert) { ImGui.SameLine(0, 6 * s); Ui.Chip("expert", Palette.Danger); }
+                if (e.Stars > 0) { ImGui.SameLine(0, 6 * s); Ui.Chip(e.Stars == 1 ? L("1 star") : L($"{e.Stars} stars"), Palette.Warn, FontAwesomeIcon.Star); }
+                if (e.Expert) { ImGui.SameLine(0, 6 * s); Ui.Chip(L("expert"), Palette.Danger); }
                 if (e.MasterBook != 0)
                 {
                     ImGui.SameLine(0, 6 * s);
                     var catalog = Plans.Catalog!;
                     var bookName = catalog.MasterBookName(e.MasterBook);
                     var learned = PlanService.IsBookLearned(e.MasterBook);
-                    Ui.Chip(learned ? "master book learned" : "needs " + bookName, learned ? Palette.TextMuted : Palette.Warn, FontAwesomeIcon.Book);
+                    Ui.Chip(learned ? L("master book learned") : L($"needs {bookName}"), learned ? Palette.TextMuted : Palette.Warn, FontAwesomeIcon.Book);
                     if (!learned)
                     {
                         var item = catalog.MasterBookItem(e.MasterBook);
-                        var where = catalog.SoldAt(item) is { } shop ? $" It's sold at the {shop} exchange." : "";
                         var have = item != 0 && Plans.Owned.GetValueOrDefault(item) > 0;
-                        Ui.Tooltip($"This recipe needs {bookName}, which you haven't learned." +
-                                   (have ? " It's in your bags: a run reads it before anything else." : where + " Add the recipe anyway: the plan lists the book first, and once it's in your bags the run reads it before anything else."));
+                        Ui.Tooltip(have
+                            ? L($"This recipe needs {bookName}, which you haven't learned. It's in your bags: a run reads it before anything else.")
+                            : catalog.SoldAt(item) is { } shop
+                                ? L($"This recipe needs {bookName}, which you haven't learned. It's sold at the {shop} exchange. Add the recipe anyway: the plan lists the book first, and once it's in your bags the run reads it before anything else.")
+                                : L($"This recipe needs {bookName}, which you haven't learned. Add the recipe anyway: the plan lists the book first, and once it's in your bags the run reads it before anything else."));
                     }
                 }
                 break;
@@ -360,43 +365,43 @@ internal sealed partial class BrowsePage : Page
                 ImGui.SameLine(0, 6 * s);
                 var cat = Plans.Catalog!;
                 var from = cat.ReductionSources(e.ItemId);
-                var names = string.Join(", ", from.Take(4).Select(cat.ItemName)) + (from.Count > 4 ? $" and {from.Count - 4} more" : "");
+                var names = string.Join(", ", from.Take(4).Select(cat.ItemName)) + (from.Count > 4 ? L($" and {from.Count - 4} more") : "");
                 if (e.ReducedByRun)
                 {
-                    Ui.Chip("aetherial reduction", Palette.SupplyColor(Core.Logic.Planning.Supply.Reduce), FontAwesomeIcon.Magic);
-                    Ui.Tooltip($"Comes from reducing collectables: {names}. A run gathers or fishes them as collectables and reduces them.");
+                    Ui.Chip(L("aetherial reduction"), Palette.SupplyColor(Core.Logic.Planning.Supply.Reduce), FontAwesomeIcon.Magic);
+                    Ui.Tooltip(L($"Comes from reducing collectables: {names}. A run gathers or fishes them as collectables and reduces them."));
                 }
                 else
                 {
-                    Ui.Chip("aetherial reduction", Palette.Warn, FontAwesomeIcon.Magic);
-                    Ui.Tooltip($"Comes from reducing collectables: {names}. They come from content Provenance doesn't support yet: added to the order, it's listed under things to get yourself.");
+                    Ui.Chip(L("aetherial reduction"), Palette.Warn, FontAwesomeIcon.Magic);
+                    Ui.Tooltip(L($"Comes from reducing collectables: {names}. They come from content Provenance doesn't support yet: added to the order, it's listed under things to get yourself."));
                 }
                 break;
             }
             case BrowseKind.Gather:
                 ImGui.SameLine(0, 6 * s);
-                Ui.Chip(e.TimedOnly ? "timed node" : "gather", e.TimedOnly ? Palette.SupplyColor(Core.Logic.Planning.Supply.GatherTimed) : Palette.SupplyColor(Core.Logic.Planning.Supply.Gather));
+                Ui.Chip(e.TimedOnly ? L("timed node") : L("gather"), e.TimedOnly ? Palette.SupplyColor(Core.Logic.Planning.Supply.GatherTimed) : Palette.SupplyColor(Core.Logic.Planning.Supply.Gather));
                 break;
             case BrowseKind.Fish:
                 ImGui.SameLine(0, 6 * s);
-                Ui.Chip("fish", Palette.SupplyColor(Core.Logic.Planning.Supply.Fish));
+                Ui.Chip(L("fish"), Palette.SupplyColor(Core.Logic.Planning.Supply.Fish));
                 break;
         }
         if (e.Places != Place.OpenWorld)
         {
-            var how = e.Kind switch { BrowseKind.Recipe => "Crafted", BrowseKind.Fish => "Fished", _ => "Gathered" };
+            var how = e.Kind switch { BrowseKind.Recipe => L("Crafted"), BrowseKind.Fish => L("Fished"), _ => L("Gathered") };
             foreach (var place in PlaceOrder)
             {
                 if (place == Place.OpenWorld || (e.Places & place) == 0) continue;
                 ImGui.SameLine(0, 6 * s);
                 Ui.Chip(PlaceLabel(place), PlaceColor(place), FontAwesomeIcon.MapMarkerAlt);
-                Ui.Tooltip($"{how} only in {Places.Describe(e.Places)}. A run can't get it there: added to the order, it's listed under things to get yourself.");
+                Ui.Tooltip(L($"{how} only in {Places.Describe(e.Places)}. A run can't get it there: added to the order, it's listed under things to get yourself."));
             }
         }
 
         // Right side: amount + add
         var inOrder = Config.Order.Lines.Where(l => l.ItemId == e.ItemId).Sum(l => l.Quantity);
-        var addW = Ui.ButtonWidth("Add", FontAwesomeIcon.Plus);
+        var addW = Ui.ButtonWidth(L("Add"), FontAwesomeIcon.Plus);
         var qtyW = 96 * s;
         var hqW = e.CanHq ? 62 * s : 0;
         // The star sits left of the HQ chip and the amount; the "in the order" note moves over for it.
@@ -406,7 +411,7 @@ internal sealed partial class BrowsePage : Page
         var y = pos.Y + (h - 4 * s - 34 * s) / 2;
         if (inOrder > 0)
         {
-            var label = $"{inOrder} in the order";
+            var label = L($"{inOrder} in the order");
             using (Ui.F.Small.Push())
             {
                 var lw = ImGui.CalcTextSize(label).X;
@@ -420,8 +425,8 @@ internal sealed partial class BrowsePage : Page
         ImGui.SetCursorScreenPos(new Vector2(right - addW - qtyW - 8 * s - hqW - starW, y + (34 * s - starD) / 2));
         var amount = quantities.GetValueOrDefault(e.Key, 1);
         if (StarButton("##star" + e.Key, starred != null, starred != null
-                ? $"In your favourites as \"{starred.Name}\". Click to remove it."
-                : $"Save {amount}× {e.Name}{(hq ? " (HQ)" : "")} as a favourite order of its own."))
+                ? L($"In your favourites as \"{starred.Name}\". Click to remove it.")
+                : hq ? L($"Save {amount}× {e.Name} (HQ) as a favourite order of its own.") : L($"Save {amount}× {e.Name} as a favourite order of its own.")))
         {
             if (starred != null) Config.Favourites.Remove(starred);
             else
@@ -436,14 +441,14 @@ internal sealed partial class BrowsePage : Page
         {
             ImGui.SetCursorScreenPos(new Vector2(right - addW - qtyW - 8 * s - hqW, y + 2 * s));
             if (Ui.ToggleChip("##hq" + e.Key, "HQ", Palette.Accent, hq)) hqChoice[e.Key] = !hq;
-            Ui.Tooltip(hq ? "Crafted aiming for high quality, with HQ ingredients (the crafted ones are made HQ too)." : "Crafted with the fastest rotation, normal quality.");
+            Ui.Tooltip(hq ? L("Crafted aiming for high quality, with HQ ingredients (the crafted ones are made HQ too).") : L("Crafted with the fastest rotation, normal quality."));
         }
         ImGui.SetCursorScreenPos(new Vector2(right - addW - qtyW - 8 * s, y + 1 * s));
         var qty = quantities.GetValueOrDefault(e.Key, 1);
         ImGui.SetNextItemWidth(qtyW);
         if (ImGui.InputInt("##qty" + e.Key, ref qty, 1, 10)) quantities[e.Key] = Math.Clamp(qty, 1, 9999);
         ImGui.SetCursorScreenPos(new Vector2(right - addW, y));
-        if (Ui.Button("Add", Ui.Kind.Secondary, FontAwesomeIcon.Plus, id: "##add" + e.Key))
+        if (Ui.Button(L("Add"), Ui.Kind.Secondary, FontAwesomeIcon.Plus, id: "##add" + e.Key))
         {
             Config.Order.Add(e.ItemId, quantities.GetValueOrDefault(e.Key, 1), e.RecipeId, hq);
             Changed();
@@ -498,19 +503,19 @@ internal sealed partial class BrowsePage : Page
             var lineH = ImGui.GetTextLineHeight();
             Ui.Icon(FontAwesomeIcon.ExclamationTriangle, Palette.Warn, small: true);
             ImGui.SameLine(0, 6 * s);
-            Ui.Text(p.Message + (p.Fix != null ? ". Did you mean" : "."), Palette.Warn);
+            Ui.Text(p.Message + (p.Fix != null ? L(". Did you mean") : "."), Palette.Warn);
             if (p.Fix != null)
             {
                 ImGui.SameLine(0, 2 * s);
                 ImGui.SetCursorPosY(ImGui.GetCursorPosY() + (lineH - Ui.LinkButtonSize(p.Fix).Y) / 2);
-                if (Ui.LinkButton(p.Fix, Palette.Accent, tooltip: "Use this instead", id: "##queryfix"))
+                if (Ui.LinkButton(p.Fix, Palette.Accent, tooltip: L("Use this instead"), id: "##queryfix"))
                     SetQuery(query[..p.Start] + p.Fix + query[(p.Start + p.Length)..]);
             }
             if (parsed.Problems.Count > 1)
             {
                 ImGui.SameLine(0, 8 * s);
-                Ui.Text($"and {parsed.Problems.Count - 1} more", Palette.TextMuted);
-                Ui.Tooltip(string.Join("\n", parsed.Problems.Skip(1).Select(x => x.Message + (x.Fix != null ? $" (did you mean {x.Fix}?)" : ""))));
+                Ui.Text(L($"and {parsed.Problems.Count - 1} more"), Palette.TextMuted);
+                Ui.Tooltip(string.Join("\n", parsed.Problems.Skip(1).Select(x => x.Message + (x.Fix != null ? L($" (did you mean {x.Fix}?)") : ""))));
             }
         }
     }
@@ -532,33 +537,33 @@ internal sealed partial class BrowsePage : Page
         {
             // The window's text size, also while its fonts are built (see MainWindow.Draw).
             ImGui.SetWindowFontScale(Ui.TextScale / Ui.F.Scale);
-            using (Ui.F.Strong.Push()) Ui.Text("Search and filter");
+            using (Ui.F.Strong.Push()) Ui.Text(L("Search and filter"));
             using (Ui.F.Small.Push())
-                Ui.Wrapped("Words search item names. Filters are field:value. Everything you type has to match, together with the chips and the level range.", Palette.TextMuted, width);
+                Ui.Wrapped(L("Words search item names. Filters are field:value. Everything you type has to match, together with the chips and the level range."), Palette.TextMuted, width);
             ImGui.Dummy(new Vector2(0, 4 * s));
             HelpTable("##help_filters", width, new[]
             {
-                ("job:fsh", "A job: abbreviation or name, in English or your game's language. Also crafter or gatherer."),
-                ("level:50-70", "Job level: 70, 50-70, >=50, <70, 90+, or mine (up to your own level)."),
-                ("ilvl:600+", "Item level, in the same ways. stars:1+ works like it."),
-                ("cat:metal", "Item category, as the item's tooltip names it."),
-                ("in:diadem", "Where it comes from: world, diadem, cosmic or ocean."),
-                ("is:timed", "recipe, gather, fish, timed, reduction, expert, hq, book, unlearned, specialist, or ready (you can make it now)."),
+                ("job:fsh", L("A job: abbreviation or name, in English or your game's language. Also crafter or gatherer.")),
+                ("level:50-70", L("Job level: 70, 50-70, >=50, <70, 90+, or mine (up to your own level).")),
+                ("ilvl:600+", L("Item level, in the same ways. stars:1+ works like it.")),
+                ("cat:metal", L("Item category, as the item's tooltip names it.")),
+                ("in:diadem", L("Where it comes from: world, diadem, cosmic or ocean.")),
+                ("is:timed", L("recipe, gather, fish, timed, reduction, expert, hq, book, unlearned, specialist, or ready (you can make it now).")),
             });
             ImGui.Dummy(new Vector2(0, 4 * s));
-            using (Ui.F.Strong.Push()) Ui.Text("Combining");
+            using (Ui.F.Strong.Push()) Ui.Text(L("Combining"));
             HelpTable("##help_combine", width, new[]
             {
-                ("job:min or job:btn is:timed", "or goes first: MIN or BTN, and timed."),
-                ("job:fsh,min", "A comma means one of these."),
-                ("-is:expert", "A minus (or not) leaves out."),
-                ("\"iron ore\"", "Quotes keep words together."),
-                ("(job:fsh is:timed) or is:reduction", "Brackets group."),
+                ("job:min or job:btn is:timed", L("or goes first: MIN or BTN, and timed.")),
+                ("job:fsh,min", L("A comma means one of these.")),
+                ("-is:expert", L("A minus (or not) leaves out.")),
+                ("\"iron ore\"", L("Quotes keep words together.")),
+                ("(job:fsh is:timed) or is:reduction", L("Brackets group.")),
             });
             ImGui.Dummy(new Vector2(0, 4 * s));
-            using (Ui.F.Small.Push()) Ui.Wrapped("Click an example to try it. In Favourites, only plain words search.", Palette.TextMuted, width);
+            using (Ui.F.Small.Push()) Ui.Wrapped(L("Click an example to try it. In Favourites, only plain words search."), Palette.TextMuted, width);
             ImGui.Dummy(new Vector2(0, 2 * s));
-            if (Ui.LinkButton("Full guide on GitHub", Palette.Accent, FontAwesomeIcon.ExternalLinkAlt, "Every filter and word the search understands, with examples.", "##searchguide"))
+            if (Ui.LinkButton(L("Full guide on GitHub"), Palette.Accent, FontAwesomeIcon.ExternalLinkAlt, L("Every filter and word the search understands, with examples."), "##searchguide"))
                 Dalamud.Utility.Util.OpenLink(GuideUrl);
             ImGui.EndPopup();
         }
@@ -621,7 +626,10 @@ internal sealed partial class BrowsePage : Page
     private static string JobList(int mask)
     {
         var names = ClassJobs.Crafters.Concat(ClassJobs.Gatherers).Where(j => (mask & (1 << (int)(j - 8))) != 0).Select(ClassJobs.Abbreviation).ToList();
-        return names.Count <= 1 ? string.Concat(names) : string.Join(", ", names.Take(names.Count - 1)) + " and " + names[^1];
+        if (names.Count <= 1) return string.Concat(names);
+        var head = string.Join(", ", names.Take(names.Count - 1));
+        var last = names[^1];
+        return L($"{head} and {last}");
     }
 
     private static int JobCount(int mask) => System.Numerics.BitOperations.PopCount((uint)mask);

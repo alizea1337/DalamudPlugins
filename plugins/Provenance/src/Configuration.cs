@@ -470,6 +470,8 @@ public sealed class WindowSettings
     /// <summary>Where the compact card was when the full window took its place (screen pixels); null until known.</summary>
     public float? CompactX { get; set; }
     public float? CompactY { get; set; }
+    /// <summary>The language of Provenance's own text; Automatic follows the game (German), else English.</summary>
+    public Core.Logic.Text.UiLanguage Language { get; set; } = Core.Logic.Text.UiLanguage.Automatic;
     /// <summary>Pages, the sidebar and switches change in place instead of sliding; fades stay, shorter.</summary>
     public bool ReduceMotion { get; set; } = false;
     /// <summary>How big the text in tooltips is.</summary>

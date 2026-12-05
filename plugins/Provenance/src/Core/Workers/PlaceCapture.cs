@@ -6,6 +6,7 @@ using FFXIVClientStructs.FFXIV.Client.Game;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.SavedPlaces;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Workers;
 
@@ -22,7 +23,7 @@ internal static unsafe class PlaceCapture
     public static (SavedPlace? Place, string? Why) Capture(GameCatalog? catalog, string name, float radius)
     {
         var me = Services.Objects.LocalPlayer;
-        if (me == null || Services.Condition[ConditionFlag.BetweenAreas]) return (null, "Stand where the place should be first.");
+        if (me == null || Services.Condition[ConditionFlag.BetweenAreas]) return (null, L("Stand where the place should be first."));
         var territory = Services.ClientState.TerritoryType;
         var place = new SavedPlace
         {
@@ -33,11 +34,11 @@ internal static unsafe class PlaceCapture
         var hm = HousingManager.Instance();
         if (hm != null && hm->IsInside())
         {
-            if (hm->IsInWorkshop()) return (null, "That's the workshop. Stand in the house itself.");
+            if (hm->IsInWorkshop()) return (null, L("That's the workshop. Stand in the house itself."));
             var id = hm->GetCurrentIndoorHouseId();
-            if (id.IsApartment && id.RoomNumber == 0) return (null, "Stand inside your apartment to save a spot in it.");
+            if (id.IsApartment && id.RoomNumber == 0) return (null, L("Stand inside your apartment to save a spot in it."));
             if (!id.IsApartment && id.RoomNumber > 0)
-                return (null, "A run can't open private chambers yet. Stand in the house's main rooms.");
+                return (null, L("A run can't open private chambers yet. Stand in the house's main rooms."));
             var homes = Teleporter.Homes();
             var home = MatchHome(homes, id);
             if (home?.Address is not { } address)
@@ -45,7 +46,7 @@ internal static unsafe class PlaceCapture
                 Services.Log.Information("Places: no teleport entry matches the house here (ward {Ward}, plot {Plot}, room {Room}, apartment {Apartment}, district {District}). Estates in the teleport list: {Homes}",
                     id.WardIndex, id.PlotIndex, id.RoomNumber, id.IsApartment, id.TerritoryTypeId,
                     string.Join("; ", homes.Select(d => $"[{d.Kind}, ward {d.Ward}, plot {d.Plot}, district {d.TerritoryId}]")));
-                return (null, "This house isn't in your teleport list, so a run couldn't come back to it. Use your own house, your free company's, a shared house or your apartment. (What was compared is in /xllog.)");
+                return (null, L("This house isn't in your teleport list, so a run couldn't come back to it. Use your own house, your free company's, a shared house or your apartment. (What was compared is in /xllog.)"));
             }
             place.Kind = id.IsApartment ? PlaceKind.Apartment : PlaceKind.House;
             place.World = id.WorldId != 0 ? id.WorldId : me.CurrentWorld.RowId;
@@ -65,7 +66,7 @@ internal static unsafe class PlaceCapture
             var home = Teleporter.Homes().FirstOrDefault(d => !IsChambers(d) && d.Address is { } a && a.District == territory &&
                 a.Ward == ward && (a.World == 0 || a.World == me.CurrentWorld.RowId));
             if (home?.Address is not { } address)
-                return (null, $"Out in {zone}, a run can only come back to a ward with a house or apartment of yours in the teleport list. Stand inside one, or in its ward.");
+                return (null, L($"Out in {zone}, a run can only come back to a ward with a house or apartment of yours in the teleport list. Stand inside one, or in its ward."));
             place.Kind = PlaceKind.Spot;
             Fill(place, home, address);
             place.World = me.CurrentWorld.RowId;
@@ -76,7 +77,7 @@ internal static unsafe class PlaceCapture
         if (row?.TerritoryIntendedUse.RowId == SafeZones.InnRoom)
         {
             var inn = catalog?.Inns.FirstOrDefault(i => i.RoomTerritory == territory);
-            if (inn == null) return (null, "Provenance doesn't know the innkeeper for this inn room, so a run couldn't come back to it.");
+            if (inn == null) return (null, L("Provenance doesn't know the innkeeper for this inn room, so a run couldn't come back to it."));
             place.Kind = PlaceKind.InnRoom;
             place.InnNpc = inn.NpcId;
             place.Zone = "Inn room in " + inn.City;
@@ -88,7 +89,7 @@ internal static unsafe class PlaceCapture
         if (row?.TerritoryIntendedUse.RowId == SafeZones.CosmicPlanet) return (place, null);
         // Reachable from anywhere, not just from here: an aetheryte of the zone, or the aethernet.
         if (!Teleporter.Unlocked().Any(d => d.TerritoryId == territory && d.Estate == null) && Teleporter.AethernetRoute(territory) == null)
-            return (null, "A run can't travel back here by itself (a duty, an instance, or somewhere without an aetheryte).");
+            return (null, L("A run can't travel back here by itself (a duty, an instance, or somewhere without an aetheryte)."));
         return (place, null);
     }
 
@@ -116,8 +117,8 @@ internal static unsafe class PlaceCapture
         => !IsChambers(d) && d.Address is { } a && p.IsEstate(d.AetheryteId, d.SubIndex, a);
 
     public static string MissingEstate(SavedPlace p) => p.InHousingWard
-        ? "The estate teleport saved for this ward is no longer available."
-        : "This saved address doesn't match a current estate teleport. If the home is still listed under Add a place, select it again.";
+        ? L("The estate teleport saved for this ward is no longer available.")
+        : L("This saved address doesn't match a current estate teleport. If the home is still listed under Add a place, select it again.");
 
     /// <summary>The native teleport only takes a slot. Two rows sharing it cannot be selected separately.</summary>
     public static Teleporter.Destination? EstateOf(SavedPlace p, IEnumerable<Teleporter.Destination> homes)

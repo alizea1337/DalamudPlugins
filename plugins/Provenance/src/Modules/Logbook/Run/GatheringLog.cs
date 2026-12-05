@@ -13,6 +13,7 @@ using Provenance.Core.Workers.Gathering;
 using Provenance.Modules.Logbook.Data;
 using Provenance.Modules.Logbook.Game;
 using Provenance.Modules.Logbook.Logic;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Logbook.Run;
 
@@ -56,7 +57,7 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline
 
     public LogOpportunity Inspect(LogEntry entry, DateTimeOffset now)
     {
-        if (!LogbookCharacter.Ready || core.Plans.Catalog is not { } catalog) return new LogOpportunity(Blocked: "Waiting for your character.");
+        if (!LogbookCharacter.Ready || core.Plans.Catalog is not { } catalog) return new LogOpportunity(Blocked: L("Waiting for your character."));
         if (survey == null || now >= surveyUntil || surveyCharacter != Services.PlayerState.ContentId || surveyZone != Services.ClientState.TerritoryType)
         {
             survey = new GatheringSurvey(core, catalog);
@@ -72,9 +73,9 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline
         pendingFailure = null;
         NeedsReview = WindowClosed = visitedNode = stopping = false;
         Finished = true;
-        Status = $"Gathering {entry.Name}";
+        Status = L($"Gathering {entry.Name}");
         if (Recorded(entry) is not false || core.Plans.Catalog is not { } catalog) return;
-        if (gatherer.NodeWindowOpen) { NeedsReview = true; pendingFailure = "Close the gathering window before starting Logbook."; return; }
+        if (gatherer.NodeWindowOpen) { NeedsReview = true; pendingFailure = L("Close the gathering window before starting Logbook."); return; }
         var now = DateTimeOffset.UtcNow;
         var (opportunity, chosen) = new GatheringSurvey(core, catalog).Inspect(entry, now);
         if (chosen == null) { pendingFailure = opportunity.Blocked; return; }
@@ -85,7 +86,7 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline
         {
             var teleport = Teleporter.NearestTo(site.Territory, site.Position) ?? Teleporter.AethernetRoute(site.Territory)?.Main;
             if (teleport != null && teleport.TerritoryId != here && teleport.GilCost > GameState.BagCount(1))
-            { pendingFailure = $"You need {teleport.GilCost:N0} gil for this teleport."; return; }
+            { pendingFailure = L($"You need {teleport.GilCost:N0} gil for this teleport."); return; }
         }
         current = entry;
         var discovery = catalog.Part<GatheringBook>()[entry.Id];
@@ -113,7 +114,7 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline
             { RequestStop(); return; }
             var need = core.Plans.Catalog!.Part<GatheringBook>()[current.Id].Perception;
             if (need > 0 && GameState.CurrentJob == site.JobId && GameState.LiveStats(Discipline.Land)[1] < need)
-            { pendingFailure = $"Requires {need} Perception."; RequestStop(); return; }
+            { pendingFailure = L($"Requires {need} Perception."); RequestStop(); return; }
         }
         gatherer.Tick();
         Status = gatherer.Status;
@@ -134,7 +135,7 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline
         stopping = true;
         var now = DateTimeOffset.UtcNow;
         departure = gatherer.StopAtNode(now);
-        Status = "Leaving the gathering point";
+        Status = L("Leaving the gathering point");
         CloseNode(now);
     }
 

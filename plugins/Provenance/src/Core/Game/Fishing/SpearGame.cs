@@ -14,6 +14,7 @@ using Provenance.Core.Data;
 using Provenance.Core.Logic.Fishing;
 using AddonSpearFishing = FFXIVClientStructs.FFXIV.Client.UI.AddonSpearFishing;
 using GatheringPointObject = FFXIVClientStructs.FFXIV.Client.Game.Object.GatheringPointObject;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Game.Fishing;
 
@@ -143,7 +144,7 @@ internal sealed unsafe class SpearGame
         if (!gigLearned) Services.Log.Warning("Spearfishing: Gig isn't learned yet (Fisher level 61 and its quest)");
         watching = Watching(gigLearned);
         Active = WindowOpen;
-        Status = Active ? watching : "Waiting for the spearfishing window to open";
+        Status = Active ? watching : L("Waiting for the spearfishing window to open");
         Services.Log.Debug("Spearfishing: gigging {Fish}", this.wanted.Count == 0
             ? "every fish"
             : string.Join(", ", this.wanted.Select(f => $"{f.ItemId} ({f.Size}, {f.Speed})")));
@@ -169,10 +170,10 @@ internal sealed unsafe class SpearGame
         seenOpen = true;
         closedAt = null;
         Active = !stopped;
-        var caught = Catches > 0 ? $" ({Catches} caught here)" : "";
+        var caught = Catches > 0 ? L($" ({Catches} caught here)") : "";
         if (stopped)
         {
-            Status = "Stopped gigging" + caught;
+            Status = L("Stopped gigging") + caught;
             return;
         }
         Status = watching + caught;
@@ -191,7 +192,7 @@ internal sealed unsafe class SpearGame
     {
         stopped = true;
         Active = false;
-        if (begun && !Finished) Status = "Stopped gigging";
+        if (begun && !Finished) Status = L("Stopped gigging");
     }
 
     /// <summary>
@@ -294,11 +295,11 @@ internal sealed unsafe class SpearGame
         {
             if (now - begunAt < OpenTimeout)
             {
-                Status = "Waiting for the spearfishing window to open";
+                Status = L("Waiting for the spearfishing window to open");
                 return;
             }
             Services.Log.Warning("Spearfishing: the window didn't open");
-            Finish("The spearfishing window didn't open");
+            Finish(L("The spearfishing window didn't open"));
             return;
         }
         closedAt ??= now;
@@ -307,10 +308,10 @@ internal sealed unsafe class SpearGame
         var since = now - closedAt.Value;
         if (since < SettleMax && (since < Settle || gathering))
         {
-            Status = "Finishing at the node";
+            Status = L("Finishing at the node");
             return;
         }
-        Finish(Catches > 0 ? $"Done at this node ({Catches} caught)" : "Done at this node");
+        Finish(Catches > 0 ? L($"Done at this node ({Catches} caught)") : L("Done at this node"));
     }
 
     private void Finish(string status)
@@ -360,7 +361,7 @@ internal sealed unsafe class SpearGame
         collectToggled = true;
         Use(FishAccess.Collect);
         Services.Log.Information(Collect ? "Spearfishing: turned Collect on, for collectables to reduce"
-            : "Spearfishing: Collect was on; turned it off so the fish come in as normal items");
+            : L("Spearfishing: Collect was on; turned it off so the fish come in as normal items"));
         return true;
     }
 
@@ -403,17 +404,17 @@ internal sealed unsafe class SpearGame
 
     private string Watching(bool gigLearned)
     {
-        if (!gigLearned) return "Gig isn't learned yet, so nothing can be caught";
-        if (wanted.Count == 0) return "Gigging every fish that swims by";
+        if (!gigLearned) return L("Gig isn't learned yet, so nothing can be caught");
+        if (wanted.Count == 0) return L("Gigging every fish that swims by");
         var names = wanted.Where(SpearFish.Recognisable).Select(f => Name(f.ItemId)).Distinct().ToList();
-        if (names.Count == 0) return "Can't tell the wanted fish by size and speed, so not gigging";
+        if (names.Count == 0) return L("Can't tell the wanted fish by size and speed, so not gigging");
         var list = names.Count switch
         {
             1 => names[0],
-            2 => $"{names[0]} or {names[1]}",
-            _ => $"{names[0]}, {names[1]} or {names.Count - 2} more",
+            2 => L($"{names[0]} or {names[1]}"),
+            _ => L($"{names[0]}, {names[1]} or {names.Count - 2} more"),
         };
-        return $"Waiting for {list} to swim by";
+        return L($"Waiting for {list} to swim by");
     }
 
     private static string Name(uint itemId)

@@ -12,6 +12,7 @@ using Provenance.Core.Logic.Orders;
 using Provenance.Core.UI;
 using Provenance.Core.UI.Theme;
 using Provenance.Modules.Orders.Logic;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Orders.UI;
 
@@ -29,7 +30,7 @@ internal sealed class ImportDialog
 {
     private const double OpenSeconds = 0.16;
     private const float Slide = 10f;
-    private static readonly string[] ModeLabels = { "Replace the order", "Add to the order" };
+    private static string[] ModeLabels => [L("Replace the order"), L("Add to the order")];
 
     private readonly CoreContext core;
     private string input = "";
@@ -135,8 +136,8 @@ internal sealed class ImportDialog
     private void DrawForm(float width)
     {
         var s = Ui.S;
-        Header("Import a Teamcraft list", width);
-        Ui.Wrapped("Paste a list link, an import string, or the text Teamcraft gives you under Copy as text.", Palette.TextMuted, width);
+        Header(L("Import a Teamcraft list"), width);
+        Ui.Wrapped(L("Paste a list link, an import string, or the text Teamcraft gives you under Copy as text."), Palette.TextMuted, width);
 
         if (focusField)
         {
@@ -159,7 +160,7 @@ internal sealed class ImportDialog
         DrawDetection(width);
 
         var ignore = Config.Import.IgnoreTeamcraftProgress;
-        if (Ui.Checkbox("Ignore Teamcraft progress", ref ignore, "Make the full amounts, even for items the list marks as done. Applies to list links."))
+        if (Ui.Checkbox(L("Ignore Teamcraft progress"), ref ignore, L("Make the full amounts, even for items the list marks as done. Applies to list links.")))
         {
             Config.Import.IgnoreTeamcraftProgress = ignore;
             core.Changed();
@@ -173,18 +174,18 @@ internal sealed class ImportDialog
         ImGui.Dummy(new Vector2(0, 2 * s));
         var ready = core.Plans.Catalog != null;
         var canImport = pending == null && ready && input.Trim().Length > 0;
-        var importLabel = pending != null ? "Importing" : "Import";
-        var cancelW = Ui.ButtonWidth("Cancel");
+        var importLabel = pending != null ? L("Importing") : L("Import");
+        var cancelW = Ui.ButtonWidth(L("Cancel"));
         var importW = Ui.ButtonWidth(importLabel, FontAwesomeIcon.FileImport);
         var row = ImGui.GetCursorScreenPos();
         ImGui.SetCursorScreenPos(new Vector2(row.X + width - importW - cancelW - 10 * s, row.Y));
-        if (Ui.Button("Cancel", Ui.Kind.Ghost, tooltip: pending != null ? "Stop the download and keep the order as it is." : null, id: "##importcancel"))
+        if (Ui.Button(L("Cancel"), Ui.Kind.Ghost, tooltip: pending != null ? L("Stop the download and keep the order as it is.") : null, id: "##importcancel"))
         {
             if (pending != null) cancel?.Cancel();
             else Close();
         }
         ImGui.SameLine(0, 10 * s);
-        var tip = !ready ? "Still reading game data" : input.Trim().Length == 0 ? "Paste something from Teamcraft first" : "Ctrl+Enter";
+        var tip = !ready ? L("Still reading game data") : input.Trim().Length == 0 ? L("Paste something from Teamcraft first") : "Ctrl+Enter";
         if (Ui.Button(importLabel, Ui.Kind.Primary, FontAwesomeIcon.FileImport, enabled: canImport, tooltip: tip, id: "##importgo")) StartImport();
 
         // Keyboard: Ctrl+Enter imports, Escape closes once the field has let go of it.
@@ -208,7 +209,7 @@ internal sealed class ImportDialog
         var after = ImGui.GetCursorScreenPos();
         const float d = 28;
         ImGui.SetCursorScreenPos(new Vector2(start.X + width - d * s, start.Y + (h - d * s) / 2));
-        if (Ui.IconButton("##importclose", FontAwesomeIcon.Times, "Close", Ui.Kind.Ghost, d)) Close();
+        if (Ui.IconButton("##importclose", FontAwesomeIcon.Times, L("Close"), Ui.Kind.Ghost, d)) Close();
         ImGui.SetCursorScreenPos(after);
     }
 
@@ -218,12 +219,12 @@ internal sealed class ImportDialog
         if (kind == InputKind.Empty) return;
         var (icon, color, text) = kind switch
         {
-            InputKind.ListLink => (FontAwesomeIcon.Link, Palette.Accent, "Teamcraft list link. The list is downloaded when you import it."),
+            InputKind.ListLink => (FontAwesomeIcon.Link, Palette.Accent, L("Teamcraft list link. The list is downloaded when you import it.")),
             InputKind.ImportString => TeamcraftFormats.TryParseImportString(payload, out var lines)
-                ? (FontAwesomeIcon.Barcode, Palette.Accent, $"Teamcraft import string with {lines.Count} {(lines.Count == 1 ? "item" : "items")}.")
-                : (FontAwesomeIcon.ExclamationTriangle, Palette.Warn, "This looks like an import link, but the string inside can't be read."),
-            InputKind.Text => (FontAwesomeIcon.AlignLeft, Palette.Accent, $"Copied list with {TeamcraftFormats.ParseText(payload).Count} lines. Materials are dropped and only the final items are kept."),
-            _ => (FontAwesomeIcon.QuestionCircle, Palette.Warn, "This doesn't look like a Teamcraft link, import string or copied list."),
+                ? (FontAwesomeIcon.Barcode, Palette.Accent, lines.Count == 1 ? L("Teamcraft import string with 1 item.") : L($"Teamcraft import string with {lines.Count} items."))
+                : (FontAwesomeIcon.ExclamationTriangle, Palette.Warn, L("This looks like an import link, but the string inside can't be read.")),
+            InputKind.Text => (FontAwesomeIcon.AlignLeft, Palette.Accent, L($"Copied list with {TeamcraftFormats.ParseText(payload).Count} lines. Materials are dropped and only the final items are kept.")),
+            _ => (FontAwesomeIcon.QuestionCircle, Palette.Warn, L("This doesn't look like a Teamcraft link, import string or copied list.")),
         };
         Ui.Icon(icon, color, small: true);
         ImGui.SameLine(0, 8 * Ui.S);
@@ -236,7 +237,7 @@ internal sealed class ImportDialog
         Ui.BeginCard(Palette.WithAlpha(Palette.Danger, 0.08f), width: width);
         Ui.Icon(FontAwesomeIcon.ExclamationCircle, Palette.Danger);
         ImGui.SameLine(0, 10 * s);
-        using (Ui.F.Strong.Push()) Ui.Text("Nothing was imported", Palette.Danger);
+        using (Ui.F.Strong.Push()) Ui.Text(L("Nothing was imported"), Palette.Danger);
         Ui.Wrapped(r.Error ?? "", Palette.TextMuted);
         Ui.EndCard();
     }
@@ -247,10 +248,10 @@ internal sealed class ImportDialog
     {
         var s = Ui.S;
         var catalog = core.Plans.Catalog;
-        Header(r.ListName.Length > 0 ? $"Imported {r.Lines.Count} items from “{r.ListName}”" : $"Imported {r.Lines.Count} items", width);
+        Header(r.ListName.Length > 0 ? L($"Imported {r.Lines.Count} items from “{r.ListName}”") : L($"Imported {r.Lines.Count} items"), width);
         var notes = new List<string>();
-        if (r.MaterialsSkipped > 0) notes.Add($"{r.MaterialsSkipped} pasted materials were left out because the final items already need them.");
-        if (r.AlreadyDone > 0) notes.Add($"{r.AlreadyDone} items Teamcraft marks as done were skipped.");
+        if (r.MaterialsSkipped > 0) notes.Add(L($"{r.MaterialsSkipped} pasted materials were left out because the final items already need them."));
+        if (r.AlreadyDone > 0) notes.Add(L($"{r.AlreadyDone} items Teamcraft marks as done were skipped."));
         foreach (var n in notes) Ui.Wrapped(n, Palette.TextMuted, width);
 
         foreach (var line in r.Lines.Take(6))
@@ -262,29 +263,29 @@ internal sealed class ImportDialog
             ImGui.SameLine(0, 8 * s);
             Ui.Muted("×" + line.Quantity);
         }
-        if (r.Lines.Count > 6) Ui.Muted($"and {r.Lines.Count - 6} more");
+        if (r.Lines.Count > 6) Ui.Muted(L($"and {r.Lines.Count - 6} more"));
 
         if (r.Unmatched.Count > 0)
         {
             Ui.Icon(FontAwesomeIcon.ExclamationTriangle, Palette.Warn, small: true);
             ImGui.SameLine(0, 8 * s);
-            Ui.Wrapped($"{r.Unmatched.Count} names didn't match an item in your game language, so they weren't imported: " +
-                       string.Join(", ", r.Unmatched.Take(12)) + (r.Unmatched.Count > 12 ? ", …" : "."), Palette.Warn, width - 24 * s);
+            var unmatched = string.Join(", ", r.Unmatched.Take(12)) + (r.Unmatched.Count > 12 ? ", …" : ".");
+            Ui.Wrapped(L($"{r.Unmatched.Count} names didn't match an item in your game language, so they weren't imported: {unmatched}"), Palette.Warn, width - 24 * s);
         }
 
         ImGui.Dummy(new Vector2(0, 2 * s));
-        var againW = Ui.ButtonWidth("Import another");
-        var planW = Ui.ButtonWidth("Open plan", FontAwesomeIcon.Sitemap);
+        var againW = Ui.ButtonWidth(L("Import another"));
+        var planW = Ui.ButtonWidth(L("Open plan"), FontAwesomeIcon.Sitemap);
         var row = ImGui.GetCursorScreenPos();
         ImGui.SetCursorScreenPos(new Vector2(row.X + width - planW - againW - 10 * s, row.Y));
-        if (Ui.Button("Import another", Ui.Kind.Ghost, id: "##importagain"))
+        if (Ui.Button(L("Import another"), Ui.Kind.Ghost, id: "##importagain"))
         {
             last = null;
             input = "";
             focusField = true;
         }
         ImGui.SameLine(0, 10 * s);
-        if (Ui.Button("Open plan", Ui.Kind.Primary, FontAwesomeIcon.Sitemap, id: "##importplan"))
+        if (Ui.Button(L("Open plan"), Ui.Kind.Primary, FontAwesomeIcon.Sitemap, id: "##importplan"))
         {
             Close();
             core.Main.Select<PlanPage>();
@@ -311,7 +312,7 @@ internal sealed class ImportDialog
         pending = null;
         last = task.IsCompletedSuccessfully
             ? task.Result
-            : new ImportResult { Error = task.IsCanceled ? "The import was stopped, or Teamcraft took too long to answer. Try again." : "The import failed: " + task.Exception?.GetBaseException().Message };
+            : new ImportResult { Error = task.IsCanceled ? L("The import was stopped, or Teamcraft took too long to answer. Try again.") : L($"The import failed: {task.Exception?.GetBaseException().Message}") };
         if (!last.Ok) return;
 
         if (Config.Import.Replace)
@@ -324,7 +325,7 @@ internal sealed class ImportDialog
         Services.Notifications.AddNotification(new Notification
         {
             Title = "Provenance",
-            Content = $"Imported {last.Lines.Count} items into the order.",
+            Content = L($"Imported {last.Lines.Count} items into the order."),
             Type = NotificationType.Success,
         });
     }
@@ -333,6 +334,6 @@ internal sealed class ImportDialog
     internal static string OrderSummary(Order order)
     {
         var n = order.Lines.Count(l => l.Quantity > 0);
-        return n == 0 ? "The order is empty" : n == 1 ? "1 item in the order" : $"{n} items in the order";
+        return n == 0 ? L("The order is empty") : n == 1 ? L("1 item in the order") : L($"{n} items in the order");
     }
 }

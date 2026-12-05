@@ -19,6 +19,7 @@ using Provenance.Core.Logic.Character;
 using Provenance.Core.Logic.Crafting;
 using Provenance.Core.Logic.Estimating;
 using EventFramework = FFXIVClientStructs.FFXIV.Client.Game.Event.EventFramework;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Workers;
 
@@ -317,12 +318,12 @@ internal sealed unsafe class Crafter
         if (dismountSince == default) dismountSince = now;
         if (now - dismountSince > TimeSpan.FromSeconds(40))
         {
-            const string reason = "Couldn't get off the mount to craft.";
+            var reason = L("Couldn't get off the mount to craft.");
             if (result != null) Fail(reason, reviewResult: true);
             else CannotPrepare(reason);
             return true;
         }
-        if (Game.Vnav.Busy) { Status = "Flying down to the ground to craft"; return true; }
+        if (Game.Vnav.Busy) { Status = L("Flying down to the ground to craft"); return true; }
         // vnavmesh cannot identify or cancel its pending descent. Keep using the normal dismount there.
         if (c[ConditionFlag.InFlight] && dismountPresses > 0 && dismountPresses % 3 == 0 && Game.Vnav.IsOwn
             && Services.Objects.LocalPlayer is { } me && Game.Vnav.NearestPoint(me.Position, 5f, 60f) is { } ground)
@@ -333,7 +334,7 @@ internal sealed unsafe class Crafter
             return true;
         }
         dismountPresses++;
-        Status = c[ConditionFlag.InFlight] ? "Landing to craft" : "Getting off the mount to craft";
+        Status = c[ConditionFlag.InFlight] ? L("Landing to craft") : L("Getting off the mount to craft");
         ActionManager.Instance()->UseAction(ActionType.GeneralAction, 23);
         Wait(1.5);
         return true;
@@ -392,7 +393,7 @@ internal sealed unsafe class Crafter
         catch (Exception e)
         {
             Services.Log.Error(e, "Crafter step {Step} failed", step);
-            Fail("Crafting hit an error: " + e.Message);
+            Fail(L($"Crafting hit an error: {e.Message}"));
         }
     }
 
@@ -411,7 +412,7 @@ internal sealed unsafe class Crafter
         {
             if (pending.Count == 0)
             {
-                Status = "All crafts done";
+                Status = L("All crafts done");
                 if (InStanceOrLog) { afterLeave = Step.Finished; Go(Step.LeaveStance); }
                 else Go(Step.Finished);
                 return;
@@ -422,7 +423,7 @@ internal sealed unsafe class Crafter
             {
                 var blocked = availability.BlockedReason;
                 if (!availability.BetweenWindows && blocked != null) { Fail(blocked); return; }
-                Status = blocked == null ? "Waiting for materials" : "Waiting for the next gathering or fishing window";
+                Status = blocked == null ? L("Waiting for materials") : L("Waiting for the next gathering or fishing window");
                 CurrentAction = "";
                 Go(Step.WaitingForReadyRecipe);
                 return;
@@ -439,8 +440,8 @@ internal sealed unsafe class Crafter
         var catalog = core.Plans.Catalog!;
         if (Missing(Current) is { } missing)
         {
-            var reason = $"missing {missing.Amount}× {catalog.ItemName(missing.ItemId)} in your bags";
-            log($"Skipped {catalog.ItemName(Current.Recipe.ItemId)}: {reason}.", true);
+            var reason = L($"missing {missing.Amount}× {catalog.ItemName(missing.ItemId)} in your bags");
+            log(L($"Skipped {catalog.ItemName(Current.Recipe.ItemId)}: {reason}."), true);
             History.Add((Current, doneThisJob, reason));
             CraftsTotal -= Current.Crafts - doneThisJob;
             Current = null;
@@ -448,7 +449,7 @@ internal sealed unsafe class Crafter
             return;
         }
 
-        Status = "Getting ready for " + catalog.ItemName(Current.Recipe.ItemId);
+        Status = L($"Getting ready for {catalog.ItemName(Current.Recipe.ItemId)}");
         Go(Step.SwitchJob);
     }
 
@@ -458,14 +459,14 @@ internal sealed unsafe class Crafter
         var synthesising = Services.Condition[ConditionFlag.ExecutingCraftingAction] || Visible("Synthesis");
         if (!synthesising && !InStanceOrLog)
         {
-            if (afterLeave == Step.Paused) { Status = "Paused"; CurrentAction = ""; }
+            if (afterLeave == Step.Paused) { Status = L("Paused"); CurrentAction = ""; }
             Go(afterLeave);
             return;
         }
         if (deadline == default) deadline = DateTime.UtcNow.AddSeconds(10);
         if (DateTime.UtcNow >= deadline)
         {
-            Fail(synthesising ? "A synthesis is still open. Finish it before starting again." : "Couldn't close the crafting log.");
+            Fail(synthesising ? L("A synthesis is still open. Finish it before starting again.") : L("Couldn't close the crafting log."));
             return;
         }
         if (synthesising) { Wait(0.3); return; }
@@ -492,16 +493,16 @@ internal sealed unsafe class Crafter
         }
         if (deadline == default)
         {
-            Status = $"Switching to {Current.Recipe.Job}";
+            Status = L($"Switching to {Current.Recipe.Job}");
             deadline = DateTime.UtcNow + SetupWindow;
             lastEquip = default;
         }
-        if (DateTime.UtcNow > deadline) { CannotPrepare($"Couldn't switch to {Current.Recipe.Job}."); return; }
+        if (DateTime.UtcNow > deadline) { CannotPrepare(L($"Couldn't switch to {Current.Recipe.Job}.")); return; }
         if (equipped != 0 && !Scene.Busy && DateTime.UtcNow - lastEquip > TimeSpan.FromSeconds(2.5) && !Services.Condition[ConditionFlag.Gathering]
             && !Services.Condition[ConditionFlag.Fishing] && !Services.Condition[ConditionFlag.Casting])
         {
             var gearset = GameState.BestGearset(job);
-            if (gearset < 0) { CannotPrepare($"Save a gearset for {Current.Recipe.Job} to craft this recipe."); return; }
+            if (gearset < 0) { CannotPrepare(L($"Save a gearset for {Current.Recipe.Job} to craft this recipe.")); return; }
             if (GameState.EquipGearset(gearset)) TrackSetup(job);
             lastEquip = DateTime.UtcNow;
         }
@@ -525,14 +526,14 @@ internal sealed unsafe class Crafter
         if (InStanceOrLog) { afterLeave = Step.Repair; Go(Step.LeaveStance); return; }
         if (deadline == default)
         {
-            Status = "Repairing gear";
-            log($"Gear below {threshold}%; repairing.", false);
+            Status = L("Repairing gear");
+            log(L($"Gear below {threshold}%; repairing."), false);
             deadline = DateTime.UtcNow.AddSeconds(15);
         }
         if (DateTime.UtcNow > deadline)
         {
             CloseIfOpen("Repair");
-            Fail("Couldn't repair. Self-repair needs Dark Matter of a high enough grade in your bags.");
+            Fail(L("Couldn't repair. Self-repair needs Dark Matter of a high enough grade in your bags."));
             return;
         }
         // "Repair as many … using the following materials?" (Addon 863, 17221) and "… dark matter of a higher grade …
@@ -540,8 +541,8 @@ internal sealed unsafe class Crafter
         switch (Questions.Answer(RepairQuestions.Value))
         {
             case QuestionAnswer.Answered: Wait(1.5); return;
-            case QuestionAnswer.NotOurs: CloseIfOpen("Repair"); Fail($"Couldn't repair: {Questions.NotOursReason}."); return;
-            case QuestionAnswer.Unclickable: CloseIfOpen("Repair"); Fail($"Couldn't repair: {Questions.UnclickableReason}."); return;
+            case QuestionAnswer.NotOurs: CloseIfOpen("Repair"); Fail(L($"Couldn't repair: {Questions.NotOursReason}.")); return;
+            case QuestionAnswer.Unclickable: CloseIfOpen("Repair"); Fail(L($"Couldn't repair: {Questions.UnclickableReason}.")); return;
         }
         if (GenericHelpers.TryGetAddonByName<AtkUnitBase>("Repair", out var repair) && GenericHelpers.IsAddonReady(repair))
         {
@@ -569,13 +570,13 @@ internal sealed unsafe class Crafter
             if (GameState.BagCount(choice.ItemId, hq) == 0)
             {
                 if (warnedOnce.Add("none" + choice.ItemId))
-                    log($"No {core.Plans.Catalog!.ItemName(choice.ItemId)} left; crafting without it.", true);
+                    log(L($"No {core.Plans.Catalog!.ItemName(choice.ItemId)} left; crafting without it."), true);
                 continue;
             }
             // One try at a time; if the buff doesn't show up, carry on rather than loop.
             if (lastUse.TryGetValue(choice.ItemId, out var tried) && DateTime.UtcNow - tried < TimeSpan.FromSeconds(20)) continue;
             if (InStanceOrLog) { afterLeave = Step.Consumables; Go(Step.LeaveStance); return; }
-            Status = isMedicine ? "Taking medicine" : "Eating";
+            Status = isMedicine ? L("Taking medicine") : L("Eating");
             GameState.UseItem(choice.ItemId, hq);
             DebugLog.Write("crafter", $"{(isMedicine ? "medicine" : "food")} {choice.ItemId}{(hq ? " HQ" : "")}: used ({GameState.BagCount(choice.ItemId, hq)} in the bags before)");
             lastUse[choice.ItemId] = DateTime.UtcNow;
@@ -624,10 +625,10 @@ internal sealed unsafe class Crafter
                 macro.Count > 0 ? macroStats : null, DateTime.UtcNow);
             if (ready == CraftReadiness.EquipJob) { RecoverRecipeJob(); return; }
             if (ready == CraftReadiness.UseRotation) { Go(Step.OpenRecipe); return; }
-            if (ready == CraftReadiness.Unavailable) { CannotPrepare($"Couldn't read stable crafting stats for {r.Job}. Check the equipped gearset."); return; }
+            if (ready == CraftReadiness.Unavailable) { CannotPrepare(L($"Couldn't read stable crafting stats for {r.Job}. Check the equipped gearset.")); return; }
             if (ready == CraftReadiness.Wait)
             {
-                Status = "Reading your stats";
+                Status = L("Reading your stats");
                 Wait(0.3);
                 return;
             }
@@ -653,7 +654,7 @@ internal sealed unsafe class Crafter
                 manipulation, specialist,
                 Current.Quality ?? (Current.Hq ? null : 0), hqIn, Math.Max(0, Current.SteadyHand - SteadyHandUsed),
                 Live: Current.LiveRecipe ? live : null);
-            Status = "Working out the rotation";
+            Status = L("Working out the rotation");
             DebugLog.Write("crafter", $"solve recipe {r.RecipeId} ({core.Plans.Catalog!.ItemName(r.ItemId)}), level {request.Level}, stats {request.Craftsmanship}/{request.Control}/{request.Cp}, "
                                       + $"Steady Hand {request.SteadyHand}, target {request.TargetQuality?.ToString() ?? "max"}, specialist {request.Specialist}, manipulation {request.Manipulation}, cosmic {Current.Cosmic}"
                                       + (request.Live is { } l ? $", the game's numbers ({l})" : ""));
@@ -673,14 +674,14 @@ internal sealed unsafe class Crafter
             // No quality wanted: Basic Synthesis finishes the item just the same.
             if ((Current.Quality ?? (Current.Hq ? -1 : 0)) == 0)
             {
-                log($"{why} Finishing {core.Plans.Catalog!.ItemName(r.ItemId)} with Basic Synthesis instead.", true);
+                log(L($"{why} Finishing {core.Plans.Catalog!.ItemName(r.ItemId)} with Basic Synthesis instead."), true);
                 macro = new List<uint> { BasicSynthesis };
                 planned = null;
                 plannedFor = null;
                 Go(Step.OpenRecipe);
                 return;
             }
-            CannotPrepare($"Raphael couldn't plan {core.Plans.Catalog!.ItemName(r.ItemId)}. {why}", onlyThisRecipe: true);
+            CannotPrepare(L($"Raphael couldn't plan {core.Plans.Catalog!.ItemName(r.ItemId)}. {why}"), onlyThisRecipe: true);
             return;
         }
         var solution = task.Result;
@@ -700,12 +701,12 @@ internal sealed unsafe class Crafter
             && warnedOnce.Add($"quality {r.RecipeId} {solution.FinalQuality}"))
         {
             var allHq = macroHq != null && Current.Recipe.Ingredients.Where(i => !Items.IsCrystal(i.ItemId)).Select(i => i.Amount).SequenceEqual(macroHq);
-            var head = $"{name}: the best rotation reaches {solution.FinalQuality:N0} of {solution.MaxQuality:N0} quality";
-            var hint = allHq ? "Food and medicine (Character page) or better gear raise it." : "More HQ ingredients, food and medicine (Character page) or better gear raise it.";
+            var head = L($"{name}: the best rotation reaches {solution.FinalQuality:N0} of {solution.MaxQuality:N0} quality");
+            var hint = allHq ? L("Food and medicine (Character page) or better gear raise it.") : L("More HQ ingredients, food and medicine (Character page) or better gear raise it.");
             // How often it comes out HQ with Good and Excellent steps is worked out in the background; said once it's known.
             if (solvingFor is { } asked2 && solution.Simulable && CraftActions.NormalConditions(r.RecipeId))
                 qualityNote = (asked2, solution, head, hint, core.Config.Crafting.ReactToConditions, DateTime.UtcNow);
-            else log($"{head}, so it comes out HQ only sometimes. {hint}", true);
+            else log(L($"{head}, so it comes out HQ only sometimes. {hint}"), true);
         }
         Go(Step.OpenRecipe);
     }
@@ -743,8 +744,8 @@ internal sealed unsafe class Crafter
             return;
         }
         if (deadline == default) deadline = DateTime.UtcNow + SetupWindow;
-        if (DateTime.UtcNow > deadline) { Fail("The recipe didn't open."); return; }
-        Status = "Opening the recipe";
+        if (DateTime.UtcNow > deadline) { Fail(L("The recipe didn't open.")); return; }
+        Status = L("Opening the recipe");
         var agent = AgentRecipeNote.Instance();
         if (Scene.Busy || agent == null) return;
         agent->OpenRecipeByRecipeId(id);
@@ -754,7 +755,7 @@ internal sealed unsafe class Crafter
 
     /// <summary>The mission's crafting log (Cosmic Exploration).</summary>
     private const string CosmicNotebook = "WKSRecipeNotebook";
-    private const string MissionRecipeOpenFailure = "The mission's crafting log didn't open on its recipe.";
+    private static string MissionRecipeOpenFailure => L("The mission's crafting log didn't open on its recipe.");
 
     /// <summary>
     /// A mission recipe: the game opens the mission's own crafting log for it, listing only the mission's recipes;
@@ -769,7 +770,7 @@ internal sealed unsafe class Crafter
         if (ready && SelectedRecipe() == id) { Wait(0.4); Go(Step.Ingredients, keepWait: true); return; }
         if (deadline == default) deadline = now + MissionRecipeSetup.Window;
         if (now > deadline || missionSetup.Expired(now)) { Fail(MissionRecipeOpenFailure); return; }
-        Status = "Opening the mission's recipe";
+        Status = L("Opening the mission's recipe");
         if (Scene.Busy) return;
         var row = ready ? RecipeRow(id) : -1;
         var input = row >= 0 ? MissionRecipeInput.SelectRow : MissionRecipeInput.OpenList;
@@ -834,11 +835,11 @@ internal sealed unsafe class Crafter
                 }
                 if (step == Step.SwitchJob)
                 {
-                    var reason = $"Couldn't confirm the gearset change to {Current!.Recipe.Job}.";
+                    var reason = L($"Couldn't confirm the gearset change to {Current!.Recipe.Job}.");
                     if (pauseRequested) Fail(reason);
                     else CannotPrepare(reason);
                 }
-                else Fail("Couldn't confirm the recipe in the crafting log.");
+                else Fail(L("Couldn't confirm the recipe in the crafting log."));
                 return true;
         }
     }
@@ -877,7 +878,7 @@ internal sealed unsafe class Crafter
         if (++attempts > 6)
         {
             // Nothing left to put in: the mission's supplies are used up.
-            Fail("The mission's supplies ran out before the craft could start.");
+            Fail(L("The mission's supplies ran out before the craft could start."));
             return;
         }
         var notebook = new AddonMaster.WKSRecipeNotebook((nint)Addon(CosmicNotebook));
@@ -903,8 +904,8 @@ internal sealed unsafe class Crafter
                 DeferCurrent();
                 return;
             }
-            var reason = $"ran out of {catalog.ItemName(missing.ItemId)}";
-            log($"Stopped crafting {catalog.ItemName(Current.Recipe.ItemId)} after {doneThisJob}: {reason}.", true);
+            var reason = L($"ran out of {catalog.ItemName(missing.ItemId)}");
+            log(L($"Stopped crafting {catalog.ItemName(Current.Recipe.ItemId)} after {doneThisJob}: {reason}."), true);
             History.Add((Current, doneThisJob, reason));
             CraftsTotal -= Current.Crafts - doneThisJob;
             Current = null;
@@ -940,18 +941,18 @@ internal sealed unsafe class Crafter
             var usesReserved = AvailableIngredient != null && (ing.NQCount > nqAvailable || ing.HQCount > hqAvailable);
             if (full && usesReserved && (swaps >= MaxSwaps || !swapsWork))
             {
-                Fail("Couldn't leave the ingredients reserved for hand-in in your bags.");
+                Fail(L("Couldn't leave the ingredients reserved for hand-in in your bags."));
                 return;
             }
             if (full && !usesReserved && (ing.HQCount >= hqWanted || swaps >= MaxSwaps || !swapsWork)) continue;
             if (Scene.Busy)
             {
                 if (deadline == default) deadline = DateTime.UtcNow.AddSeconds(30);
-                if (DateTime.UtcNow >= deadline) Fail("The scene stayed busy while filling in the ingredients.");
+                if (DateTime.UtcNow >= deadline) Fail(L("The scene stayed busy while filling in the ingredients."));
                 return;
             }
             deadline = default;
-            if (++attempts > 60) { Fail("Couldn't fill in the ingredients."); return; }
+            if (++attempts > 60) { Fail(L("Couldn't fill in the ingredients.")); return; }
             if (full) swaps++;
             var hq = usesReserved ? ing.NQCount > nqAvailable : hqFirst
                 ? ing.HQCount < hqWanted
@@ -962,7 +963,7 @@ internal sealed unsafe class Crafter
             return;
         }
         if (swaps >= MaxSwaps && warnedOnce.Add("hq swap"))
-            log("The NQ ingredients the game put in didn't swap for HQ ones, so this craft starts with less quality.", true);
+            log(L("The NQ ingredients the game put in didn't swap for HQ ones, so this craft starts with less quality."), true);
         attempts = 0;
         swaps = 0;
         Go(Step.Synthesize);
@@ -970,13 +971,13 @@ internal sealed unsafe class Crafter
 
     private void Synthesize()
     {
-        if (result is { Outcome: not CraftOutcome.Unknown }) { Fail("The craft ended before its start could be confirmed.", reviewResult: true); return; }
+        if (result is { Outcome: not CraftOutcome.Unknown }) { Fail(L("The craft ended before its start could be confirmed."), reviewResult: true); return; }
         if (Visible("Synthesis"))
         {
-            if (result == null) { Fail("Another synthesis is already open."); return; }
+            if (result == null) { Fail(L("Another synthesis is already open.")); return; }
             var activeRecipe = ActiveRecipe();
             if (activeRecipe == 0 && DateTime.UtcNow < deadline) { Wait(0.1); return; }
-            if (!result.MatchesRecipe(activeRecipe)) { Fail("Couldn't confirm the recipe in the synthesis window.", reviewResult: true); return; }
+            if (!result.MatchesRecipe(activeRecipe)) { Fail(L("Couldn't confirm the recipe in the synthesis window."), reviewResult: true); return; }
             synthStarted = DateTime.UtcNow;
             preClickReplans = 0;
             actionsUsed = 0;
@@ -1008,7 +1009,7 @@ internal sealed unsafe class Crafter
             miracleWaitUntil = default;
             DebugLog.Write("crafter", $"synthesis started: recipe {Current!.Recipe.RecipeId}, craft {doneThisJob + 1} of {Current.Crafts}, rotation {macro.Count} steps; "
                                       + (watch != null ? "reacting to Good and Excellent steps" : "not reacting: " + notWatching));
-            Status = $"Crafting {core.Plans.Catalog!.ItemName(Current!.Recipe.ItemId)}";
+            Status = L($"Crafting {core.Plans.Catalog!.ItemName(Current!.Recipe.ItemId)}");
             Go(Step.Acting);
             return;
         }
@@ -1016,10 +1017,10 @@ internal sealed unsafe class Crafter
         {
             // Also runs on a retry, but never once the synthesis window has opened.
             var job = Current!;
-            if (result != null) { Fail("Couldn't confirm that synthesis started. Check your materials before starting again.", reviewResult: true); return; }
+            if (result != null) { Fail(L("Couldn't confirm that synthesis started. Check your materials before starting again."), reviewResult: true); return; }
             if (GameState.CurrentJob != job.Recipe.Job.ClassJobId()) { RecoverRecipeJob(); return; }
             var start = CraftStartCheck.Decide(plannedFor, GameState.LiveStats(Discipline.Hand), job.UseConsumables && !job.Cosmic, preClickReplans);
-            if (start == CraftStart.Stop) { CannotPrepare($"Couldn't confirm your {job.Recipe.Job} stats before starting the craft. Check the equipped gearset."); return; }
+            if (start == CraftStart.Stop) { CannotPrepare(L($"Couldn't confirm your {job.Recipe.Job} stats before starting the craft. Check the equipped gearset.")); return; }
             if (start != CraftStart.Click)
             {
                 preClickReplans++;
@@ -1034,14 +1035,14 @@ internal sealed unsafe class Crafter
             var notebook = Addon(job.Cosmic ? CosmicNotebook : "RecipeNote");
             if (notebook != null && GenericHelpers.IsAddonReady(notebook))
             {
-                if (SelectedRecipe() != job.Recipe.RecipeId) { Fail("The selected recipe changed before synthesis."); return; }
+                if (SelectedRecipe() != job.Recipe.RecipeId) { Fail(L("The selected recipe changed before synthesis.")); return; }
                 var button = job.Cosmic ? new AddonMaster.WKSRecipeNotebook(notebook).SynthesizeButton
                     : new AddonMaster.RecipeNote(notebook).Addon->SynthesizeButton;
                 if (notebook->IsVisible && button != null && button->AtkResNode != null && button->IsEnabled && button->AtkResNode->IsVisible())
                 {
                     if (AvailableIngredient != null && !SelectedIngredientsFit())
                     {
-                        if (++preClickReplans > 2) { Fail("The selected ingredients keep changing. Check the recipe before starting again."); return; }
+                        if (++preClickReplans > 2) { Fail(L("The selected ingredients keep changing. Check the recipe before starting again.")); return; }
                         Go(Step.Ingredients);
                         return;
                     }
@@ -1056,8 +1057,8 @@ internal sealed unsafe class Crafter
         }
         if (DateTime.UtcNow > deadline)
         {
-            if (result != null) { Fail("Couldn't confirm that synthesis started. Check your materials before starting again.", reviewResult: true); return; }
-            if (++attempts > 2) { Fail("The synthesis didn't start."); return; }
+            if (result != null) { Fail(L("Couldn't confirm that synthesis started. Check your materials before starting again."), reviewResult: true); return; }
+            if (++attempts > 2) { Fail(L("The synthesis didn't start.")); return; }
             deadline = default;
         }
         Wait(0.3);
@@ -1097,7 +1098,7 @@ internal sealed unsafe class Crafter
             seenStep = synth->AtkValues[15].Int;
         }
         if (Services.Condition[ConditionFlag.ExecutingCraftingAction] || !GenericHelpers.IsAddonReady(synth)) { Wait(0.1); return; }
-        if (result?.MatchesRecipe(ActiveRecipe()) != true) { Fail("Couldn't confirm the active recipe before using a crafting action.", reviewResult: true); return; }
+        if (result?.MatchesRecipe(ActiveRecipe()) != true) { Fail(L("Couldn't confirm the active recipe before using a crafting action."), reviewResult: true); return; }
 
         var stepIndex = synth->AtkValuesCount > 15 ? synth->AtkValues[15].Int : -1;
         if (actionPending)
@@ -1132,7 +1133,7 @@ internal sealed unsafe class Crafter
         {
             if (!fallback)
             {
-                log("The rotation ended before the item was finished; completing it with Basic Synthesis. The next craft gets a fresh rotation.", true);
+                log(L("The rotation ended before the item was finished; completing it with Basic Synthesis. The next craft gets a fresh rotation."), true);
                 // Planned on stats that weren't right: plan the next one again from the live numbers.
                 macro = new List<uint>();
                 planned = null;
@@ -1155,7 +1156,7 @@ internal sealed unsafe class Crafter
             if (SpecialistActions.Contains(raphaelId) && !specialistRefused)
             {
                 specialistRefused = true;
-                log("Specialist actions are left out of the rotations from now on (one was refused).", true);
+                log(L("Specialist actions are left out of the rotations from now on (one was refused)."), true);
             }
             // The rest of this rotation was planned with that action in it (and a first-step action like Reflect only
             // works first): the next craft gets a rotation worked out afresh, instead of the same one going wrong again.
@@ -1170,13 +1171,13 @@ internal sealed unsafe class Crafter
             // Not one the rotation hangs on: go on without it, and Basic Synthesis finishes what progress is left at the end.
             if (!fallback && !Essential.Contains(raphaelId))
             {
-                log($"Couldn't use {CurrentAction} ({why}); going on without it.", true);
+                log(L($"Couldn't use {CurrentAction} ({why}); going on without it."), true);
                 LastQuality = -1;
                 actionIndex++;
                 deadline = default;
                 return;
             }
-            log($"Couldn't use {CurrentAction} ({why}); finishing with Basic Synthesis.", true);
+            log(L($"Couldn't use {CurrentAction} ({why}); finishing with Basic Synthesis."), true);
             fallback = true;
             LastQuality = -1;
             deadline = default;
@@ -1209,8 +1210,8 @@ internal sealed unsafe class Crafter
         {
             case ResultStep.Wait: Wait(0.2); return;
             case ResultStep.Count: break;
-            case ResultStep.Failed: Fail("The synthesis failed or was cancelled. Check your materials before starting again.", reviewResult: true); return;
-            default: Fail("Couldn't confirm the craft result. Check the item before starting again.", reviewResult: true); return;
+            case ResultStep.Failed: Fail(L("The synthesis failed or was cancelled. Check your materials before starting again."), reviewResult: true); return;
+            default: Fail(L("Couldn't confirm the craft result. Check the item before starting again."), reviewResult: true); return;
         }
         EndResultWatch();
         doneThisJob++;
@@ -1225,7 +1226,7 @@ internal sealed unsafe class Crafter
             if (perAction is > 0.5 and < 10) t.SecondsPerAction = Timings.Blend(t.SecondsPerAction, perAction);
         }
         var name = core.Plans.Catalog!.ItemName(Current!.Recipe.ItemId);
-        log($"Crafted {name} ({doneThisJob} of {Current.Crafts}).", false);
+        log(L($"Crafted {name} ({doneThisJob} of {Current.Crafts})."), false);
         if (watch is { } w)
         {
             watch = null;
@@ -1339,7 +1340,7 @@ internal sealed unsafe class Crafter
         MiracleUsed++;
         watch!.Miracle = true;
         DebugLog.Write("crafter", $"Material Miracle used ({MiracleUsed} of {job.MaterialMiracle}): rotation quality {rotationQuality} of {p.MaxQuality}; re-planning on its conditions");
-        log($"Used Material Miracle: the rotation alone reaches {rotationQuality:N0} of {p.MaxQuality:N0} quality.", false);
+        log(L($"Used Material Miracle: the rotation alone reaches {rotationQuality:N0} of {p.MaxQuality:N0} quality."), false);
         Wait(1);
         return false;
     }
@@ -1528,8 +1529,8 @@ internal sealed unsafe class Crafter
         if (estimate == null && DateTime.UtcNow - note.Since < TimeSpan.FromSeconds(5)) return;
         qualityNote = null;
         log(estimate is { } e
-            ? $"{note.Text}. Estimated with the Good and Excellent steps that come along: {HqChance.Describe(e.HqPercent, note.React && raphael.Server.Works)}. {note.Hint}"
-            : $"{note.Text}, so it comes out HQ only sometimes. {note.Hint}", true);
+            ? L($"{note.Text}. Estimated with the Good and Excellent steps that come along: {HqChance.Describe(e.HqPercent, note.React && raphael.Server.Works)}. {note.Hint}")
+            : L($"{note.Text}, so it comes out HQ only sometimes. {note.Hint}"), true);
     }
 
     // ------------------------------------------------------------------ recipes the game adjusts
@@ -1608,7 +1609,7 @@ internal sealed unsafe class Crafter
 
     private void RecoverRecipeJob()
     {
-        if (++preClickReplans > 2) { CannotPrepare($"Couldn't keep the {Current!.Recipe.Job} gearset equipped."); return; }
+        if (++preClickReplans > 2) { CannotPrepare(L($"Couldn't keep the {Current!.Recipe.Job} gearset equipped.")); return; }
         Go(Step.SwitchJob);
     }
 
@@ -1619,7 +1620,7 @@ internal sealed unsafe class Crafter
         EndLanding();
         DeferCurrent();
         if (availability.BetweenWindows || HasReadyWork())
-            log($"{reason} The unfinished crafts stay queued.", true);
+            log(L($"{reason} The unfinished crafts stay queued."), true);
     }
 
     private void DeferCurrent()
@@ -1636,12 +1637,12 @@ internal sealed unsafe class Crafter
         EndLanding();
         if (leaveStanceOnPause && (InStanceOrLog || Visible("Synthesis")))
         {
-            Status = "Closing the crafting log";
+            Status = L("Closing the crafting log");
             afterLeave = Step.Paused;
             Go(Step.LeaveStance);
             return;
         }
-        Status = "Paused";
+        Status = L("Paused");
         CurrentAction = "";
         Go(Step.Paused);
     }
@@ -1660,7 +1661,7 @@ internal sealed unsafe class Crafter
 
     private void Go(Step next, bool keepWait = false)
     {
-        if (next == Step.Finished) Status = "All crafts done";
+        if (next == Step.Finished) Status = L("All crafts done");
         if (next is Step.Finished or Step.Failed) DropReplanner(next == Step.Finished ? "all crafts done" : "crafting stopped");
         step = next;
         preparation = null;

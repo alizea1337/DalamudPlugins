@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Numerics;
 using Provenance.Core.Logic.Nav.Ground;
 using Provenance.Core.Logic.Nav.Links;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Logic.Nav.Move;
 
@@ -256,7 +257,7 @@ public sealed partial class Trip
         legs = plan.Legs;
         if (request.PreciseEnd && !PathFollower.AtStandingPosition(WayEnd ?? request.From, request.To, request.Range))
         {
-            Fail("The mapped walk ends short of the standing position.");
+            Fail(L("The mapped walk ends short of the standing position."));
             return;
         }
         leg = 0;
@@ -341,7 +342,7 @@ public sealed partial class Trip
         {
             if (++landedOff > MostLandedOff)
             {
-                Fail($"Links put the character down away from the way {landedOff} times; stopped at {NavText.Where(here)}.");
+                Fail(L($"Links put the character down away from the way {landedOff} times; stopped at {NavText.Where(here)}."));
                 return;
             }
             Enter(TripPhase.Replanning, now);
@@ -393,12 +394,12 @@ public sealed partial class Trip
         if (Phase == TripPhase.Planning)
         {
             if (double.IsNaN(planSince)) planSince = s.Time;
-            if (s.Time - planSince > PlanLimit.TotalSeconds) Fail("Working out the way there took too long.");
+            if (s.Time - planSince > PlanLimit.TotalSeconds) Fail(L("Working out the way there took too long."));
             return TripOrder.Still();
         }
         if (s.Time > deadline)
         {
-            Fail("Took too long to get there.");
+            Fail(L("Took too long to get there."));
             return TripOrder.Still();
         }
         return Phase switch
@@ -423,7 +424,7 @@ public sealed partial class Trip
         var link = legs[leg].Link!;
         if (s.Time - phaseSince > LinkLimit.TotalSeconds)
         {
-            Fail($"Taking {link.What} at {NavText.Where(link.From)} took too long.");
+            Fail(L($"Taking {link.What} at {NavText.Where(link.From)} took too long."));
             return TripOrder.Still();
         }
         if (s.Mounted)
@@ -431,7 +432,7 @@ public sealed partial class Trip
             var press = Try(s, MountTry, TripPress.Dismount);
             if (press == null)
             {
-                Fail($"Couldn't get off the mount to take {link.What}.");
+                Fail(L($"Couldn't get off the mount to take {link.What}."));
                 return TripOrder.Still();
             }
             return TripOrder.Still(press.Value);
@@ -451,7 +452,7 @@ public sealed partial class Trip
         var press = Try(s, MountTry, TripPress.Mount);
         if (press == null)
         {
-            if (!StartOnFoot(s.Time)) Fail("Couldn't mount up to fly there.");
+            if (!StartOnFoot(s.Time)) Fail(L("Couldn't mount up to fly there."));
             return TripOrder.Still();
         }
         return TripOrder.Still(press.Value);
@@ -460,7 +461,7 @@ public sealed partial class Trip
     private bool StartOnFoot(double now)
     {
         if (legs[leg].Kind is not (LegKind.Walk or LegKind.Crossing)) return false;
-        Note = "Continuing on foot.";
+        Note = L("Continuing on foot.");
         StartLeg(now);
         return true;
     }
@@ -475,14 +476,14 @@ public sealed partial class Trip
         }
         if (!s.Mounted)
         {
-            Fail("The mount was lost before taking off.");
+            Fail(L("The mount was lost before taking off."));
             return TripOrder.Still();
         }
         var before = tries;
         var press = Try(s, TakeOffTry, TripPress.Jump);
         if (press == null)
         {
-            Fail($"Couldn't take off at {NavText.Where(s.Position)} (the game didn't let the mount fly).");
+            Fail(L($"Couldn't take off at {NavText.Where(s.Position)} (the game didn't let the mount fly)."));
             return TripOrder.Still();
         }
         if (tries != before) secondJump = false;
@@ -523,10 +524,10 @@ public sealed partial class Trip
             }
             if (++landedAway > MostLandedAway)
             {
-                Fail($"Came down away from the landing spot {NavText.Where(spot)} {landedAway} times, last at {NavText.Where(s.Position)}.");
+                Fail(L($"Came down away from the landing spot {NavText.Where(spot)} {landedAway} times, last at {NavText.Where(s.Position)}."));
                 return TripOrder.Still();
             }
-            Note = $"Came down at {NavText.Where(s.Position)}, not on the landing spot {NavText.Where(spot)}; working out the way on from here.";
+            Note = L($"Came down at {NavText.Where(s.Position)}, not on the landing spot {NavText.Where(spot)}; working out the way on from here.");
             downElsewhere = true;
             Enter(TripPhase.Replanning, s.Time);
             replanAsked = false;
@@ -541,7 +542,7 @@ public sealed partial class Trip
         var press = Try(s, LandTry, TripPress.Dismount);
         if (press == null)
         {
-            Fail($"Couldn't land at {NavText.Where(s.Position)}.");
+            Fail(L($"Couldn't land at {NavText.Where(s.Position)}."));
             return TripOrder.Still();
         }
         return TripOrder.Still(press.Value);
@@ -565,7 +566,7 @@ public sealed partial class Trip
         f.Advance(before, s.Position);
         if (f.OvershotStandingPosition)
         {
-            Fail("Moved past the standing position.");
+            Fail(L("Moved past the standing position."));
             return TripOrder.Still();
         }
         if (f.Arrived || AtTheGoal(f, s.Position) || OverTheSpot(f, s.Position))
@@ -614,7 +615,7 @@ public sealed partial class Trip
         switch (guard.Check(s.Time, f.Remaining(s.Position), s.Position, order.Move ? order.Heading : null, open))
         {
             case StuckVerdict.StepAside when PreciseFinalCorner(f):
-                Fail("Couldn't stand close enough at the end of the walk.");
+                Fail(L("Couldn't stand close enough at the end of the walk."));
                 return TripOrder.Still();
             case StuckVerdict.StepAside:
                 if (!f.Flying) observedRecovery = observed ? (s.Position, wanted) : null;
@@ -628,9 +629,9 @@ public sealed partial class Trip
                     GroundFailure = (guard.Cause, wanted);
                 Fail(guard.Cause switch
                 {
-                    StuckCause.SteeredElsewhere => "Something else is steering the character at the same time (another plugin?); stopped.",
-                    StuckCause.BlockedWhereOpen => $"The way is blocked at {NavText.Where(s.Position)} where the map has it open: most likely a closed gate or door.",
-                    _ => $"Stuck at {NavText.Where(s.Position)}; a step aside and a new path didn't help.",
+                    StuckCause.SteeredElsewhere => L("Something else is steering the character at the same time (another plugin?); stopped."),
+                    StuckCause.BlockedWhereOpen => L($"The way is blocked at {NavText.Where(s.Position)} where the map has it open: most likely a closed gate or door."),
+                    _ => L($"Stuck at {NavText.Where(s.Position)}; a step aside and a new path didn't help."),
                 });
                 return TripOrder.Still();
         }
@@ -689,14 +690,14 @@ public sealed partial class Trip
         {
             if (s.MoveState != 0 || s.Flying || s.Diving)
             {
-                if (s.Time - phaseSince >= FeetLimit) Fail("The character did not reach the ground after leaving the ledge.", retryable: true);
+                if (s.Time - phaseSince >= FeetLimit) Fail(L("The character did not reach the ground after leaving the ledge."), retryable: true);
                 return TripOrder.Still();
             }
             awaitFeet = false;
         }
         if (s.Time - phaseSince > PlanLimit.TotalSeconds)
         {
-            Fail("Working out a new way took too long.");
+            Fail(L("Working out a new way took too long."));
             return TripOrder.Still();
         }
         if (replanAsked) return TripOrder.Still();

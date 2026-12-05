@@ -7,6 +7,7 @@ using ECommons.UIHelpers.AddonMasterImplementations;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.UI;
 using Provenance.Core.Game;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Workers.Gathering;
 
@@ -117,7 +118,7 @@ internal sealed unsafe class Upkeep
             if (reduceNow is not { Count: > 0 } || !QuestDone(ReductionQuest) || !Reducible().Spare.Any(reduceNow.Contains)) return false;
             step = Step.Dismount;
             deadline = DateTime.UtcNow.AddSeconds(20);
-            Status = "Getting off the mount to reduce collectables";
+            Status = L("Getting off the mount to reduce collectables");
             return true;
         }
         if (s.ExtractMateria && FullySpiritbonded() > 0 && QuestDone(MateriaQuest))
@@ -125,7 +126,7 @@ internal sealed unsafe class Upkeep
             step = Step.Materia;
             extracted = 0;
             deadline = DateTime.UtcNow.AddSeconds(60);
-            Status = "Extracting materia";
+            Status = L("Extracting materia");
             return true;
         }
         ReduceBlocked = null;
@@ -133,20 +134,20 @@ internal sealed unsafe class Upkeep
         {
             var others = r.Spare.Where(id => !reduceNow.Contains(id)).Distinct().ToList();
             var items = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Item>();
-            string Name(uint id) => items.GetRowOrDefault(id)?.Name.ExtractText() ?? "a collectable";
+            string Name(uint id) => items.GetRowOrDefault(id)?.Name.ExtractText() ?? L("a collectable");
             if (r.AnyNeeded)
-                ReduceBlocked = "the bags also hold a reducible collectable the order needs, and reduction would take it too";
+                ReduceBlocked = L("the bags also hold a reducible collectable the order needs, and reduction would take it too");
             else if (!automaticReduction && others.Count > 0)
-                ReduceBlocked = $"the bags also hold other reducible collectables ({string.Join(", ", others.Take(3).Select(Name))}). Put them away before this expedition reduces its materials";
+                ReduceBlocked = L($"the bags also hold other reducible collectables ({string.Join(", ", others.Take(3).Select(Name))}). Put them away before this expedition reduces its materials");
             else if (others.Count > 0 && !s.ReduceCollectables)
-                ReduceBlocked = $"the bags also hold other reducible collectables ({string.Join(", ", others.Take(3).Select(Name))}) and \"Reduce spare collectables\" is off; put them in a retainer or turn the setting on";
+                ReduceBlocked = L($"the bags also hold other reducible collectables ({string.Join(", ", others.Take(3).Select(Name))}) and \"Reduce spare collectables\" is off; put them in a retainer or turn the setting on");
             else
             {
                 step = Step.Reduce;
                 automatics = 0;
                 deadline = DateTime.UtcNow.AddSeconds(120);
-                Status = "Aetherial reduction";
-                log($"Reducing {string.Join(", ", r.Spare.Where(reduceNow.Contains).Distinct().Select(Name))}.", false);
+                Status = L("Aetherial reduction");
+                log(L($"Reducing {string.Join(", ", r.Spare.Where(reduceNow.Contains).Distinct().Select(Name))}."), false);
                 return true;
             }
         }
@@ -157,8 +158,8 @@ internal sealed unsafe class Upkeep
             step = Step.Reduce;
             automatics = 0;
             deadline = DateTime.UtcNow.AddSeconds(120);
-            Status = "Aetherial reduction";
-            log("Bags are filling up; reducing spare collectables.", false);
+            Status = L("Aetherial reduction");
+            log(L("Bags are filling up; reducing spare collectables."), false);
             return true;
         }
         return false;
@@ -167,7 +168,7 @@ internal sealed unsafe class Upkeep
     public void Tick()
     {
         if (!Busy || DateTime.UtcNow < waitUntil) return;
-        if (DateTime.UtcNow > deadline) { Finish("took too long; carrying on"); return; }
+        if (DateTime.UtcNow > deadline) { Finish(L("took too long; carrying on")); return; }
         var occupied = Services.Condition[ConditionFlag.Occupied39];
         switch (step)
         {
@@ -177,7 +178,7 @@ internal sealed unsafe class Upkeep
                 if (FullySpiritbonded() == 0)
                 {
                     if (Interact.Ready("Materialize") is var done && done != null) Callback.Fire(done, true, -1);
-                    if (extracted > 0) log($"Extracted materia from {extracted} {(extracted == 1 ? "piece" : "pieces")} of gear.", false);
+                    if (extracted > 0) log(extracted == 1 ? L($"Extracted materia from {extracted} piece of gear.") : L($"Extracted materia from {extracted} pieces of gear."), false);
                     Finish(null);
                     return;
                 }

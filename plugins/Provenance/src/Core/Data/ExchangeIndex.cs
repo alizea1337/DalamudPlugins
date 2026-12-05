@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using Lumina.Excel.Sheets;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Data;
 
@@ -23,7 +24,7 @@ internal sealed record ExchangeOffer(uint ItemId, uint NpcId, string NpcName, ui
     public string PlaceName => Services.Data.GetExcelSheet<TerritoryType>().GetRowOrDefault(TerritoryId)?.PlaceName.ValueNullable?.Name.ExtractText() ?? "";
 
     /// <summary>The NPC for use in a sentence: "the scrip exchange" for generic names, "Hodge" for named ones.</summary>
-    public string Who => NpcName.Length > 0 && char.IsLower(NpcName[0]) ? "the " + NpcName : NpcName;
+    public string Who => NpcName.Length > 0 && char.IsLower(NpcName[0]) ? L($"the {NpcName}") : NpcName;
 }
 
 /// <summary>

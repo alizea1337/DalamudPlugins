@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Text;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Logic.Catalog;
 
@@ -351,7 +352,7 @@ public sealed class BrowseQuery
             if (!Fields.TryGetValue(t.Field, out var field))
             {
                 var near = Closest(t.Field, Fields.Keys);
-                Problems.Add(new QueryProblem(t.Start, t.Length, $"Ignored \"{t.Text}\": there's no \"{t.Field}\" filter",
+                Problems.Add(new QueryProblem(t.Start, t.Length, L($"Ignored \"{t.Text}\": there's no \"{t.Field}\" filter"),
                     near == null ? null : Rebuild(t, Canonical(Fields[near]), t.Value)));
                 return null;
             }
@@ -366,7 +367,7 @@ public sealed class BrowseQuery
             {
                 var (test, problem, fix) = Value(field, value);
                 if (test != null) tests.Add(test);
-                else Problems.Add(new QueryProblem(t.Start, t.Length, $"Ignored \"{(values.Length > 1 ? Canonical(field) + ":" + value : t.Text)}\"{problem}",
+                else Problems.Add(new QueryProblem(t.Start, t.Length, L($"Ignored \"{(values.Length > 1 ? Canonical(field) + ":" + value : t.Text)}\"{problem}"),
                     fix == null ? null : Rebuild(t, Canonical(field), values.Length > 1 ? string.Join(",", values.Select(v => v == value ? fix : v)) : fix)));
             }
             return Any(tests);
@@ -444,7 +445,7 @@ public sealed class BrowseQuery
         private static (Test? Test, string Problem, string? Fix) Number(string value, Func<BrowseEntry, int> of)
             => NumberRange.TryParse(value, out var lo, out var hi)
                 ? ((e, _) => of(e) >= lo && of(e) <= hi, "", null)
-                : (null, ": use a number or a range like 50-70, >=50 or 90+", null);
+                : (null, L(": use a number or a range like 50-70, >=50 or 90+"), null);
 
         /// <summary>The token again with another field and value, keeping its "-".</summary>
         private static string Rebuild(Token t, string field, string value)

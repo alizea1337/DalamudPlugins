@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Provenance.Core.Logic.Nav.Ground;
 using Provenance.Core.Logic.Nav.Links;
 using Provenance.Core.Logic.Nav.Maps;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Logic.Nav;
 
@@ -14,8 +15,8 @@ internal static class YardSpot
 {
     internal const float Step = 0.5f;
     private const float RingTolerance = 0.3f;
-    internal const string Blocked = "Couldn't reach the spot: a placed object is in the way.";
-    internal const string NotBuilt = "The map of that spot is not built yet.";
+    internal static string Blocked => L("Couldn't reach the spot: a placed object is in the way.");
+    internal static string NotBuilt => L("The map of that spot is not built yet.");
 
     internal static float Radius(float saved, float fallback)
         => float.IsFinite(saved) && saved > 0 ? MathF.Min(saved, 10f) : fallback;

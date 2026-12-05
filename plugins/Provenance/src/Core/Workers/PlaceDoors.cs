@@ -10,6 +10,7 @@ using FFXIVClientStructs.FFXIV.Client.LayoutEngine;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.SavedPlaces;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Workers;
 
@@ -167,7 +168,7 @@ internal static unsafe class PlaceDoors
     public static bool IsApartmentQuestion(string text) => ApartmentQuestion.Value.Length > 0 && Squash(text).Contains(ApartmentQuestion.Value, StringComparison.Ordinal);
 
     /// <summary>Why a trip stops when the Yes/No window's button isn't where it should be.</summary>
-    public const string UnclickableReason = "The game's Yes/No window isn't as Provenance expects (the game may have been updated), so it wasn't clicked.";
+    public static string UnclickableReason => L("The game's Yes/No window isn't as Provenance expects (the game may have been updated), so it wasn't clicked.");
 
     /// <summary>What a Yes/No that's up came to.</summary>
     public enum Answer { NoQuestion, Yes, Declined, NotOurs, Unclickable }

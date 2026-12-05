@@ -4,6 +4,7 @@ using System.Linq;
 using Provenance.Core.Logic.Catalog;
 using Provenance.Core.Logic.Gathering;
 using Provenance.Core.Logic.Planning;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Logic.Estimating;
 
@@ -204,8 +205,8 @@ public static class Estimator
     /// <summary>"under a minute", "about 12 min", "about 1 h 05 min".</summary>
     public static string Describe(TimeSpan span)
     {
-        if (span.TotalSeconds < 60) return "under a minute";
+        if (span.TotalSeconds < 60) return L("under a minute");
         var minutes = (int)Math.Round(span.TotalMinutes);
-        return minutes < 60 ? $"about {minutes} min" : $"about {minutes / 60} h {minutes % 60:00} min";
+        return minutes < 60 ? L($"about {minutes} min") : L($"about {minutes / 60} h {minutes % 60:00} min");
     }
 }

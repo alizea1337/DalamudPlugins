@@ -6,6 +6,7 @@ using Provenance.Modules.Logbook.Game;
 using Provenance.Modules.Logbook.Logic;
 using Provenance.Modules.Logbook.Run;
 using Provenance.Modules.Logbook.UI;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Logbook;
 
@@ -50,13 +51,13 @@ internal sealed class LogbookModule : IModule, IFrameObserver
     public string? StartVoyage()
     {
         if (!LogbookCharacter.Ready || character != Services.PlayerState.ContentId)
-            return "Wait for your Fish Guide to finish loading.";
+            return L("Wait for your Fish Guide to finish loading.");
         if (Preview(LogKind.Fishing) is not { MissingElsewhere: > 0 } progress)
-            return "There are no known missing voyage fish.";
+            return L("There are no known missing voyage fish.");
         var missing = new HashSet<uint>();
         foreach (var entry in progress.Missing)
             if (entry.Expedition != null && FishingLog.RecordedFish(entry.Id) == false) missing.Add(entry.Id);
-        return missing.Count == 0 ? "Those voyage fish are already in your Fish Guide." :
+        return missing.Count == 0 ? L("Those voyage fish are already in your Fish Guide.") :
             startVoyage(new(missing, FishingLog.RecordedFish, ownsRod =>
                 new FishGuideCatches(core, disciplines[LogKind.Crafting].Recorded, Run.GearBlocker, ownsRod)));
     }

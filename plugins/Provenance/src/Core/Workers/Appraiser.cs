@@ -11,6 +11,7 @@ using FFXIVClientStructs.FFXIV.Component.GUI;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Run;
 using Provenance.Core.Logic.Scrips;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Workers;
 
@@ -81,21 +82,21 @@ internal sealed unsafe class Appraiser
             if (have.Count == 0) continue;
             var min = catalog.Collectable(item)?.LowCollectability ?? 0;
             if (Eligible(item) > 0) items.Add(item);
-            else low.Add($"{catalog.ItemName(item)} reached collectability {have.Max()}, the appraiser wants {min}");
+            else low.Add(L($"{catalog.ItemName(item)} reached collectability {have.Max()}, the appraiser wants {min}"));
         }
         if (low.Count > 0)
         {
-            Problem = "Collectability too low to turn in: " + string.Join("; ", low) + ".";
+            Problem = L($"Collectability too low to turn in: {string.Join("; ", low)}.");
             log(Problem, true);
         }
         if (items.Count == 0) { step = Step.Done; return; }
         var reachable = catalog.Appraisers.Where(a => Teleporter.CanReach(a.TerritoryId)).ToList();
-        if (reachable.Count == 0) { Fail("No collectable appraiser you can teleport to is known."); return; }
+        if (reachable.Count == 0) { Fail(L("No collectable appraiser you can teleport to is known.")); return; }
         // Here (or elsewhere in this city) first, then the city the teleport costs the least to.
         var unlocked = Teleporter.Unlocked();
         npc = reachable.OrderBy(a => Teleporter.TripCost(a.TerritoryId, unlocked) ?? long.MaxValue).First();
         var place = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.TerritoryType>().GetRowOrDefault(npc.TerritoryId)?.PlaceName.ValueNullable?.Name.ExtractText() ?? "";
-        travel.GoTo($"the collectable appraiser in {place}", npc.TerritoryId, npc.Position, 3.5f,
+        travel.GoTo(L($"the collectable appraiser in {place}"), npc.TerritoryId, npc.Position, 3.5f,
             () => Interact.Nearest(ObjectKind.EventNpc, id => id == npc.NpcId)?.Position);
         talkTries = 0;
         menuTry = 0;
@@ -127,7 +128,7 @@ internal sealed unsafe class Appraiser
         if (step != Step.Travel)
         {
             if (DateTime.UtcNow >= deadline)
-            { Fail("The appraiser did not finish the exchange.", leaveWindow: step == Step.Window && receipt == null); return; }
+            { Fail(L("The appraiser did not finish the exchange."), leaveWindow: step == Step.Window && receipt == null); return; }
             if (Scene.Busy) return;
         }
         switch (step)
@@ -154,7 +155,7 @@ internal sealed unsafe class Appraiser
                     return;
                 }
                 step = Step.Done;
-                Status = turnedIn > 0 ? $"Turned in {turnedIn} collectables" : "Nothing to turn in";
+                Status = turnedIn > 0 ? L($"Turned in {turnedIn} collectables") : L("Nothing to turn in");
                 return;
         }
     }
@@ -165,9 +166,9 @@ internal sealed unsafe class Appraiser
         if (Interact.Menu() != null) { step = Step.Menu; return; }
         if (Interact.SkipTalk()) { Wait(0.3); return; }
         var target = Interact.Nearest(ObjectKind.EventNpc, id => id == npc.NpcId);
-        if (target == null) { Fail($"Couldn't find the {npc.Name} here."); return; }
-        Status = "Talking to the " + npc.Name;
-        if (++talkTries > 6) { Fail($"Couldn't talk to the {npc.Name}."); return; }
+        if (target == null) { Fail(L($"Couldn't find the {npc.Name} here.")); return; }
+        Status = L($"Talking to the {npc.Name}");
+        if (++talkTries > 6) { Fail(L($"Couldn't talk to the {npc.Name}.")); return; }
         if (Interact.With(target)) failureWindow.Contacted(target.GameObjectId);
         Wait(1);
     }
@@ -179,7 +180,7 @@ internal sealed unsafe class Appraiser
         if (menu == null) { step = Step.Talk; Wait(0.3); return; }
         if (menuTry == 0 && Interact.Choose(new[] { "collectable", "Sammlerstück", "collector", "収集品" })) { menuTry = 1; Wait(0.6); return; }
         var index = Math.Max(0, menuTry - 1);
-        if (index >= menu.Count - 1) { Fail($"Couldn't open the appraiser's window at the {npc.Name}."); return; }
+        if (index >= menu.Count - 1) { Fail(L($"Couldn't open the appraiser's window at the {npc.Name}.")); return; }
         menu[index].Select();
         menuTry = index + 2;
         Wait(0.6);
@@ -198,18 +199,18 @@ internal sealed unsafe class Appraiser
         var question = Interact.Ready("SelectYesno");
         if (question != null)
         {
-            if (receipt == null) { Fail($"Stopped turning in: {Questions.NotOursReason}.", leaveWindow: true); return; }
+            if (receipt == null) { Fail(L($"Stopped turning in: {Questions.NotOursReason}."), leaveWindow: true); return; }
             if (Scene.Busy || !Interact.ButtonReady(((AddonSelectYesno*)question)->NoButton)) return;
             switch (Questions.Answer(CapQuestion.Value, yes: false))
             {
                 case QuestionAnswer.Answered:
                     Capped = true;
-                    log("Your scrips are at their cap; stopped turning in.", true);
+                    log(L("Your scrips are at their cap; stopped turning in."), true);
                     Close();
                     Wait(0.5);
                     return;
-                case QuestionAnswer.NotOurs: Fail($"Stopped turning in: {Questions.NotOursReason}.", leaveWindow: true); return;
-                case QuestionAnswer.Unclickable: Fail($"Stopped turning in: {Questions.UnclickableReason}.", leaveWindow: true); return;
+                case QuestionAnswer.NotOurs: Fail(L($"Stopped turning in: {Questions.NotOursReason}."), leaveWindow: true); return;
+                case QuestionAnswer.Unclickable: Fail(L($"Stopped turning in: {Questions.UnclickableReason}."), leaveWindow: true); return;
             }
         }
         // The submitted item stays first until the bags confirm it was taken. Do not send a second trade while waiting.
@@ -219,7 +220,7 @@ internal sealed unsafe class Appraiser
             switch (receipt.Read(left, DateTime.UtcNow))
             {
                 case ExchangeState.Waiting: Wait(0.3); return;
-                case ExchangeState.TimedOut: Fail("The appraiser did not take the collectable."); return;
+                case ExchangeState.TimedOut: Fail(L("The appraiser did not take the collectable.")); return;
             }
             receipt = null;
             turnedIn++;
@@ -241,7 +242,7 @@ internal sealed unsafe class Appraiser
         if (selectingItem != item) { selectingItem = item; phase = 0; tries = 0; }
         var option = catalog.Collectable(item);
         var name = catalog.ItemName(item);
-        Status = $"Turning in {name} ({Eligible(item)} left)";
+        Status = L($"Turning in {name} ({Eligible(item)} left)");
         if (option == null) { items.RemoveAt(0); return; }
 
         if (Scene.Busy) return;
@@ -257,7 +258,7 @@ internal sealed unsafe class Appraiser
                 var row = RowOf(tree, item);
                 if (row is not { } target)
                 {
-                    if (++tries > 4) { Fail($"Couldn't identify a single row for {name}. The appraiser is open for manual turn-in.", leaveWindow: true); return; }
+                    if (++tries > 4) { Fail(L($"Couldn't identify a single row for {name}. The appraiser is open for manual turn-in."), leaveWindow: true); return; }
                     phase = 0;
                     Wait(0.8);
                     return;
@@ -273,9 +274,9 @@ internal sealed unsafe class Appraiser
                 var currentRow = RowOf(selectedTree, item);
                 if (selectedTree == null || !AppraisalSelection.CanTrade(item, currentRow, selectedTree->SelectedItemIndex, OfferedItems(window)))
                 {
-                    Status = $"Waiting for the appraiser to show {name}.";
+                    Status = L($"Waiting for the appraiser to show {name}.");
                     if (DateTime.UtcNow >= selectionBy)
-                    { Fail($"Couldn't confirm {name} in the appraiser's selection. The window is open for manual turn-in.", leaveWindow: true); return; }
+                    { Fail(L($"Couldn't confirm {name} in the appraiser's selection. The window is open for manual turn-in."), leaveWindow: true); return; }
                     Wait(0.3);
                     return;
                 }

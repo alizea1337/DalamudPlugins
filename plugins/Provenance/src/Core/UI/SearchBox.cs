@@ -6,6 +6,7 @@ using Dalamud.Interface;
 using Provenance.Core.Logic.Search;
 using Provenance.Core.UI.Pages;
 using Provenance.Core.UI.Theme;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.UI;
 
@@ -22,7 +23,7 @@ internal sealed class SearchBox
     private const double ListOpenSeconds = 0.16;
     private const float ListSlide = 8f;
     private const string PopupId = "##settingssearch";
-    private const string Placeholder = "Search…";
+    private static string Placeholder => L("Search…");
 
     private readonly SearchIndex index;
     private readonly IReadOnlyList<Page> pages;

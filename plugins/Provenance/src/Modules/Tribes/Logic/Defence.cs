@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Tribes.Logic;
 
@@ -48,19 +49,19 @@ public static class Defence
             m.Fought.Clear();
         }
         var attacked = s.Hostiles.Any(e => e.Attacking);
-        if (!attacked && !s.InCombat) return new DefencePlan(DefenceStep.CarryOn, "nothing attacks");
-        if (s.Flying) return new DefencePlan(DefenceStep.CarryOn, "in the air: nothing follows there");
+        if (!attacked && !s.InCombat) return new DefencePlan(DefenceStep.CarryOn, L("nothing attacks"));
+        if (s.Flying) return new DefencePlan(DefenceStep.CarryOn, L("in the air: nothing follows there"));
         if (!s.Fighter)
-            return groundTrip ? new DefencePlan(DefenceStep.CarryOn, "a class that doesn't fight walks on") : CombatWait(m, now);
+            return groundTrip ? new DefencePlan(DefenceStep.CarryOn, L("a class that doesn't fight walks on")) : CombatWait(m, now);
         if (attacked && groundTrip && StepRules.RidesOn(None, s, rodeOnSince, now))
         {
             m.CombatWaitSince = default;
-            return new DefencePlan(DefenceStep.RideOn, "riding on past what attacks");
+            return new DefencePlan(DefenceStep.RideOn, L("riding on past what attacks"));
         }
         if (EnemyRules.Next(None, s, m) is { } enemy)
         {
             m.CombatWaitSince = default;
-            return new DefencePlan(DefenceStep.Fight, "fight back: " + EnemyRules.Judge(None, s, enemy, m).Why, enemy);
+            return new DefencePlan(DefenceStep.Fight, L($"fight back: {EnemyRules.Judge(None, s, enemy, m).Why}"), enemy);
         }
         if (EnemyRules.AttackedBeyondReach(s, m))
             return StepRules.Held(m, now) is { } ask ? new DefencePlan(DefenceStep.Ask, ask.What) : new DefencePlan(DefenceStep.Wait, StepRules.HeldByAttacker);
@@ -73,6 +74,6 @@ public static class Defence
         if (m.CombatWaitSince == default) m.CombatWaitSince = now;
         return now - m.CombatWaitSince > BlockWatch.Limit
             ? new DefencePlan(DefenceStep.Ask, StepRules.CombatTooLong)
-            : new DefencePlan(DefenceStep.Wait, "in combat: waiting until that's over");
+            : new DefencePlan(DefenceStep.Wait, L("in combat: waiting until that's over"));
     }
 }

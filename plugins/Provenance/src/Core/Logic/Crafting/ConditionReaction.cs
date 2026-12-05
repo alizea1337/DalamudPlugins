@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Text.RegularExpressions;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Logic.Crafting;
 
@@ -104,9 +105,9 @@ public static class ConditionReaction
         }
 
         public string Describe(IReadOnlyList<SimAction> rest)
-            => Pulled > 0 ? $"{Name(rest[Pulled])} pulled forward from {Pulled + 1} actions ahead, before {Name(rest[0])}"
-                : Replace ? $"{Name(Addition)} in place of {Name(rest[0])}"
-                : $"{Name(Addition)} before {Name(rest[0])}";
+            => Pulled > 0 ? L($"{Name(rest[Pulled])} pulled forward from {Pulled + 1} actions ahead, before {Name(rest[0])}")
+                : Replace ? L($"{Name(Addition)} in place of {Name(rest[0])}")
+                : L($"{Name(Addition)} before {Name(rest[0])}");
     }
 
     private static IEnumerable<Candidate> Candidates(IReadOnlyList<SimAction> rest)
@@ -166,12 +167,12 @@ public static class ConditionReaction
         var parts = new List<string>();
         if (good > 0) parts.Add(Steps(good, "Good"));
         if (excellent > 0) parts.Add(Steps(excellent, "Excellent"));
-        var line = $"Reacted to {string.Join(" and ", parts)}";
-        if (replanned > 0) line += good + excellent == 1 ? " (re-planned)" : $" ({replanned} re-planned)";
+        var line = L($"Reacted to {string.Join(L(" and "), parts)}");
+        if (replanned > 0) line += good + excellent == 1 ? L(" (re-planned)") : L($" ({replanned} re-planned)");
         if (finalQuality < 0) return line + ".";
         return plannedQuality >= 0
-            ? string.Create(CultureInfo.InvariantCulture, $"{line}: quality {finalQuality:N0} instead of the planned {plannedQuality:N0}.")
-            : string.Create(CultureInfo.InvariantCulture, $"{line}: quality {finalQuality:N0}.");
+            ? L($"{line}: quality {finalQuality:N0} instead of the planned {plannedQuality:N0}.")
+            : L($"{line}: quality {finalQuality:N0}.");
     }
 }
 
@@ -196,10 +197,10 @@ public static class HqChance
     public static string Describe(double hqPercent, bool floor = false)
     {
         var n = (int)Math.Round(hqPercent, MidpointRounding.AwayFromZero);
-        return n >= 100 ? "nearly every craft comes out HQ"
-            : n < 1 ? "hardly any craft comes out HQ"
-            : floor ? $"at least about {n}% of crafts come out HQ"
-            : $"about {n}% of crafts come out HQ";
+        return n >= 100 ? L("nearly every craft comes out HQ")
+            : n < 1 ? L("hardly any craft comes out HQ")
+            : floor ? L($"at least about {n}% of crafts come out HQ")
+            : L($"about {n}% of crafts come out HQ");
     }
 
     /// <param name="initialQuality">The quality the HQ ingredients start the craft with.</param>

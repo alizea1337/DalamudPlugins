@@ -15,6 +15,7 @@ using Provenance.Modules.Tribes.Data;
 using Provenance.Modules.Tribes.Logic;
 using Tribe = Provenance.Modules.Tribes.Logic.Tribe;
 using TribeRun = Provenance.Modules.Tribes.Run.TribeRun;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Tribes.UI;
 
@@ -43,16 +44,16 @@ internal sealed class TribesPage : Page
     private TribeRun Loop => module.Loop;
     private TribeData? Data => Plans.Catalog?.Tribes();
 
-    public override string Title => "Tribes";
+    public override string Title => L("Tribes");
     public override FontAwesomeIcon Icon => FontAwesomeIcon.Handshake;
 
     public override (string Text, Vector4 Color)? Status
         => Loop.Active
             ? Loop.Waiting != null
-                ? (Loop.WaitingForCutscene ? "Paused for a quest cutscene" : "Waiting for you: see the top of the page", Palette.Warn)
+                ? (Loop.WaitingForCutscene ? L("Paused for a quest cutscene") : L("Waiting for you: see the top of the page"), Palette.Warn)
                 : (Loop.Status, Loop.Paused || Loop.Pausing ? Palette.Warn : Palette.Accent)
-            : Loop.Problem != null ? ("The run stopped with a problem; see below", Palette.Warn)
-            : Data is { Tribes.Count: > 0 } && Game.Tribes.Ready ? ($"{Game.Tribes.AllowancesLeft} of {Game.Tribes.DailyAllowance} allowances left today", Palette.TextMuted) : null;
+            : Loop.Problem != null ? (L("The run stopped with a problem; see below"), Palette.Warn)
+            : Data is { Tribes.Count: > 0 } && Game.Tribes.Ready ? (L($"{Game.Tribes.AllowancesLeft} of {Game.Tribes.DailyAllowance} allowances left today"), Palette.TextMuted) : null;
 
     public override (Vector4 Color, bool Pulse)? Live
         => Loop.Active ? (Loop.Paused || Loop.Pausing ? Palette.Warn : Palette.Accent, Loop.Working) : null;
@@ -66,25 +67,25 @@ internal sealed class TribesPage : Page
                 foreach (var a in TribeRunActions(Loop)) yield return a;
                 yield break;
             }
-            yield return new FooterAction("Start", Ui.Kind.Primary, FontAwesomeIcon.Play, () => startProblem = Loop.Start(),
-                Tooltip: "Accepts today's planned dailies at each society and does them: the crafting, the gathering, the fights and the errands.");
+            yield return new FooterAction(L("Start"), Ui.Kind.Primary, FontAwesomeIcon.Play, () => startProblem = Loop.Start(),
+                Tooltip: L("Accepts today's planned dailies at each society and does them: the crafting, the gathering, the fights and the errands."));
         }
     }
 
     /// <summary>The run's buttons while it goes: Stop, and Pause / Resume (also on the compact strip).</summary>
     public static IEnumerable<FooterAction> TribeRunActions(TribeRun loop)
     {
-        yield return new FooterAction("Stop", Ui.Kind.Danger, FontAwesomeIcon.Stop, () => loop.Stop(),
-            Tooltip: (loop.Paused ? "Ends the run." : "Stops once the item being crafted is finished; anything else stops right away.")
-                     + " Dailies already accepted stay in your journal.");
+        yield return new FooterAction(L("Stop"), Ui.Kind.Danger, FontAwesomeIcon.Stop, () => loop.Stop(),
+            Tooltip: loop.Paused ? L("Ends the run. Dailies already accepted stay in your journal.")
+                : L("Stops once the item being crafted is finished; anything else stops right away. Dailies already accepted stay in your journal."));
         if (loop.Paused)
-            yield return new FooterAction("Resume", Ui.Kind.Primary, FontAwesomeIcon.Play, loop.Resume,
-                Tooltip: loop.Waiting != null && !loop.WaitingForCutscene ? "Carries on once you've done what it asked." : "Carries on where it paused.");
+            yield return new FooterAction(L("Resume"), Ui.Kind.Primary, FontAwesomeIcon.Play, loop.Resume,
+                Tooltip: loop.Waiting != null && !loop.WaitingForCutscene ? L("Carries on once you've done what it asked.") : L("Carries on where it paused."));
         else if (loop.Pausing)
-            yield return new FooterAction("Keep going", Ui.Kind.Secondary, FontAwesomeIcon.Play, loop.Resume, Tooltip: "Never mind the pause.");
+            yield return new FooterAction(L("Keep going"), Ui.Kind.Secondary, FontAwesomeIcon.Play, loop.Resume, Tooltip: L("Never mind the pause."));
         else
-            yield return new FooterAction("Pause", Ui.Kind.Secondary, FontAwesomeIcon.Pause, loop.Pause,
-                Tooltip: "Pauses after the item being crafted, the node being gathered or the enemy being fought, otherwise right away.");
+            yield return new FooterAction(L("Pause"), Ui.Kind.Secondary, FontAwesomeIcon.Pause, loop.Pause,
+                Tooltip: L("Pauses after the item being crafted, the node being gathered or the enemy being fought, otherwise right away."));
     }
 
     /// <summary>What the page shows, read from the game at most twice a second.</summary>
@@ -111,7 +112,7 @@ internal sealed class TribesPage : Page
             // Read unseen by the search: the settings alone, nothing read or planned and nothing changed (the page
             // doesn't count as opened). Until the societies are read they don't show; picking one then points at
             // the part that says so.
-            using (Ui.Reveal(Data is { Tribes.Count: > 0 } && Game.Tribes.Ready, NotRead, "Shows once your societies have been read."))
+            using (Ui.Reveal(Data is { Tribes.Count: > 0 } && Game.Tribes.Ready, NotRead, L("Shows once your societies have been read.")))
                 DrawSettings(null, w);
             return;
         }
@@ -121,22 +122,21 @@ internal sealed class TribesPage : Page
             S.Seen = true;
             Config.Save();
         }
-        Ui.Heading("Tribes", "The allied societies' daily quests: twelve a day between them, three from each giver. Open a society for "
-                             + "today's quests, how far its next rank is, and what its ranks open.");
+        Ui.Heading(L("Tribes"), L("The allied societies' daily quests: twelve a day between them, three from each giver. Open a society for today's quests, how far its next rank is, and what its ranks open."));
         ImGui.Dummy(new Vector2(0, 2 * s));
         OtherPluginsNotice.Draw(Context, w);
         if (startProblem != null && !Loop.Active)
         {
             Ui.Icon(FontAwesomeIcon.ExclamationTriangle, Palette.Warn, small: true);
             ImGui.SameLine(0, 8 * s);
-            Ui.Wrapped("Can't start: " + startProblem, Palette.Warn, w);
+            Ui.Wrapped(L($"Can't start: {startProblem}"), Palette.Warn, w);
             ImGui.Dummy(new Vector2(0, 2 * s));
         }
         if (Data is not { Tribes.Count: > 0 } data)
         {
             // The societies are read after the rest of the catalog.
             using (Ui.Anchor(NotRead))
-                Ui.Wrapped(Plans.Catalog?.TribesRead() != true ? "Reading the game data…" : "The game data has no allied societies.", Palette.TextMuted);
+                Ui.Wrapped(Plans.Catalog?.TribesRead() != true ? L("Reading the game data…") : L("The game data has no allied societies."), Palette.TextMuted);
             return;
         }
         if (!Game.Tribes.Ready)
@@ -154,7 +154,7 @@ internal sealed class TribesPage : Page
     }
 
     /// <summary>The part the page shows while the societies can't be read yet; the settings point the search there meanwhile.</summary>
-    private static readonly Ui.SettingRef NotRead = new("The societies aren't read yet");
+    private static Ui.SettingRef NotRead => new(L("The societies aren't read yet"));
 
     private static void DrawNotLoggedIn(float w)
     {
@@ -163,21 +163,20 @@ internal sealed class TribesPage : Page
         Ui.Icon(FontAwesomeIcon.InfoCircle, Palette.Warn);
         ImGui.SameLine(0, 10 * s);
         ImGui.BeginGroup();
-        using (Ui.F.Strong.Push()) Ui.Text("Log in to see your societies");
-        Ui.Wrapped("Ranks, today's quests and allowances come from your character.", Palette.TextMuted);
+        using (Ui.F.Strong.Push()) Ui.Text(L("Log in to see your societies"));
+        Ui.Wrapped(L("Ranks, today's quests and allowances come from your character."), Palette.TextMuted);
         ImGui.EndGroup();
         Ui.EndCard();
     }
 
     // ------------------------------------------------------------------ the run (goal and options)
 
-    private static readonly (TribeGoal Goal, string Label, string Text)[] Goals =
-    {
-        (TribeGoal.RankUp, "Rank up", "Societies below their top rank first, the lowest rank first. A society whose bar is full waits for its rank quest, and its quests go to the others."),
-        (TribeGoal.Currency, "Currency", "As many dailies as the day allows, for each society's currency (and gil and crystals)."),
-        (TribeGoal.Levelling, "Levelling", "As many dailies as the day allows, each on the lowest class that can take it; a battle quest on the lowest combat job "
-                                           + "at least 5 levels above it."),
-    };
+    private static (TribeGoal Goal, string Label, string Text)[] Goals =>
+    [
+        (TribeGoal.RankUp, L("Rank up"), L("Societies below their top rank first, the lowest rank first. A society whose bar is full waits for its rank quest, and its quests go to the others.")),
+        (TribeGoal.Currency, L("Currency"), L("As many dailies as the day allows, for each society's currency (and gil and crystals).")),
+        (TribeGoal.Levelling, L("Levelling"), L("As many dailies as the day allows, each on the lowest class that can take it; a battle quest on the lowest combat job at least 5 levels above it.")),
+    ];
 
     /// <summary>
     /// The run's place on the page, laid out like the Custom Deliveries page: what it waits for you to do (when it does),
@@ -205,14 +204,14 @@ internal sealed class TribesPage : Page
         Ui.Icon(cutscene ? FontAwesomeIcon.Film : FontAwesomeIcon.UserCheck, tint);
         ImGui.SameLine(0, 10 * s);
         ImGui.BeginGroup();
-        using (Ui.F.Strong.Push()) Ui.Text(cutscene ? "Paused for the cutscene" : "Waiting for you");
-        Ui.Wrapped(cutscene ? "Watch it, then Resume carries on with the quest." : Loop.Waiting ?? "", Palette.Text);
+        using (Ui.F.Strong.Push()) Ui.Text(cutscene ? L("Paused for the cutscene") : L("Waiting for you"));
+        Ui.Wrapped(cutscene ? L("Watch it, then Resume carries on with the quest.") : Loop.Waiting ?? "", Palette.Text);
         if (Loop.Doing is { } quest)
             using (Ui.F.Small.Push())
                 Ui.Wrapped(Loop.Visiting is { } tribe ? $"\"{quest.Name}\", {tribe.Name}" : $"\"{quest.Name}\"", Palette.TextMuted);
         ImGui.Dummy(new Vector2(0, 4 * s));
-        if (Ui.Button("Resume", Ui.Kind.Primary, FontAwesomeIcon.Play, id: "##tribesresume",
-                tooltip: cutscene ? "Carries on with the quest." : "Carries on from the step you did.")) Loop.Resume();
+        if (Ui.Button(L("Resume"), Ui.Kind.Primary, FontAwesomeIcon.Play, id: "##tribesresume",
+                tooltip: cutscene ? L("Carries on with the quest.") : L("Carries on from the step you did."))) Loop.Resume();
         ImGui.EndGroup();
         Ui.EndCard();
     }
@@ -222,13 +221,13 @@ internal sealed class TribesPage : Page
     {
         var s = Ui.S;
         Ui.BeginCard(width: w);
-        using (Ui.F.Strong.Push()) Ui.Text(Loop.Active ? "Under way" : "Last run");
+        using (Ui.F.Strong.Push()) Ui.Text(Loop.Active ? L("Under way") : L("Last run"));
         if (Loop.Active && Loop.Waiting == null) Ui.Wrapped(Loop.Status, Palette.Text);
         if (Loop.Active && Loop.Visiting is { } tribe) Ui.Chip(tribe.Name, Palette.Accent, FontAwesomeIcon.Handshake);
         using (Ui.F.Small.Push())
         {
-            var done = $"{Loop.Completed} {(Loop.Completed == 1 ? "daily" : "dailies")} done, {Loop.AcceptedCount} accepted";
-            Ui.Muted(Loop.Active ? $"{done}, {Loop.Plan.Count} still planned" : done);
+            var done = Loop.Completed == 1 ? L($"{Loop.Completed} daily done, {Loop.AcceptedCount} accepted") : L($"{Loop.Completed} dailies done, {Loop.AcceptedCount} accepted");
+            Ui.Muted(Loop.Active ? L($"{done}, {Loop.Plan.Count} still planned") : done);
         }
         ImGui.Dummy(new Vector2(0, 2 * s));
         foreach (var (at, text, problem) in Loop.Lines.Reverse().Take(8))
@@ -256,20 +255,23 @@ internal sealed class TribesPage : Page
         var loop = module.Loop;
         var plan = loop.Active ? loop.Plan : module.Planning.Current;
         Ui.BeginCard(width: w);
-        using (Ui.F.Strong.Push()) Ui.Text("Today's plan");
+        using (Ui.F.Strong.Push()) Ui.Text(L("Today's plan"));
         if (plan.Count == 0)
         {
-            Ui.Wrapped(plan.Blocked ?? (Game.Tribes.AllowancesLeft == 0 ? "No allowances left today." : "Nothing for the run today with the current options."), Palette.TextMuted);
+            Ui.Wrapped(plan.Blocked ?? (Game.Tribes.AllowancesLeft == 0 ? L("No allowances left today.") : L("Nothing for the run today with the current options.")), Palette.TextMuted);
         }
         else
         {
             var societies = plan.Visits.Select(v => v.Tribe.Id).Distinct().Count();
             var inJournal = plan.Count - plan.ToAccept;
             var parts = new List<string>();
-            if (plan.ToAccept > 0) parts.Add($"{plan.ToAccept} {(plan.ToAccept == 1 ? "daily" : "dailies")} to accept");
-            if (inJournal > 0) parts.Add($"{inJournal} in your journal");
-            Ui.Wrapped($"{GoalName(plan.Goal)}: {Join(parts)} at {societies} {(societies == 1 ? "society" : "societies")}, "
-                       + $"with {plan.Allowances} of {Game.Tribes.DailyAllowance} allowances left.", Palette.TextMuted);
+            if (plan.ToAccept > 0) parts.Add(plan.ToAccept == 1 ? L($"{plan.ToAccept} daily to accept") : L($"{plan.ToAccept} dailies to accept"));
+            if (inJournal > 0) parts.Add(L($"{inJournal} in your journal"));
+            var goalName = GoalName(plan.Goal);
+            var partList = Join(parts);
+            Ui.Wrapped(societies == 1
+                ? L($"{goalName}: {partList} at {societies} society, with {plan.Allowances} of {Game.Tribes.DailyAllowance} allowances left.")
+                : L($"{goalName}: {partList} at {societies} societies, with {plan.Allowances} of {Game.Tribes.DailyAllowance} allowances left."), Palette.TextMuted);
             if (plan.Blocked != null) Ui.Wrapped(plan.Blocked, Palette.Warn);
             ImGui.Dummy(new Vector2(0, 2 * s));
             foreach (var v in plan.Visits)
@@ -285,19 +287,19 @@ internal sealed class TribesPage : Page
         if (plan.LeftOut.Count > 0)
         {
             ImGui.Dummy(new Vector2(0, 4 * s));
-            Ui.Muted("Not this time:");
+            Ui.Muted(L("Not this time:"));
             const int shown = 6;
             var reasons = LeftOutLines(plan);
             foreach (var line in reasons.Take(shown))
                 using (Ui.F.Small.Push()) Ui.Wrapped(line, Palette.TextMuted);
             if (reasons.Count > shown)
                 using (Ui.F.Small.Push())
-                    Ui.Wrapped($"And {reasons.Count - shown} more reasons. Open a society on the Tribes page for each quest's reason.", Palette.TextFaint);
+                    Ui.Wrapped(L($"And {reasons.Count - shown} more reasons. Open a society on the Tribes page for each quest's reason."), Palette.TextFaint);
         }
         if (fromPlanPage)
         {
             ImGui.Dummy(new Vector2(0, 4 * s));
-            if (Ui.LinkButton("Open Tribes", Palette.Accent, FontAwesomeIcon.Handshake)) core.Main.Select<TribesPage>();
+            if (Ui.LinkButton(L("Open Tribes"), Palette.Accent, FontAwesomeIcon.Handshake)) core.Main.Select<TribesPage>();
         }
         Ui.EndCard();
     }
@@ -316,9 +318,10 @@ internal sealed class TribesPage : Page
         {
             var all = group.ToList();
             var societies = all.Select(l => l.Tribe.Name).Distinct().ToList();
-            var where = societies.Count <= 3 ? Join(societies) : $"{string.Join(", ", societies.Take(2))} and {societies.Count - 2} more societies";
-            var what = all.Count <= 2 ? Join(all.Select(l => $"\"{l.Quest.Name}\"")) : $"{all.Count} dailies";
-            lines.Add($"{what} ({where}): {group.Key}.");
+            var firstTwo = string.Join(", ", societies.Take(2));
+            var where = societies.Count <= 3 ? Join(societies) : L($"{firstTwo} and {societies.Count - 2} more societies");
+            var what = all.Count <= 2 ? Join(all.Select(l => $"\"{l.Quest.Name}\"")) : L($"{all.Count} dailies");
+            lines.Add(L($"{what} ({where}): {group.Key}."));
         }
         return lines;
     }
@@ -335,9 +338,9 @@ internal sealed class TribesPage : Page
         DrawQuestIcon(dl, catalog, q.Quest, q.ClassJob, start + new Vector2(0, (h - 28 * s) / 2));
 
         var (chip, color, icon, job) = q.Leftover
-            ? ("Left over from yesterday", Palette.Warn, FontAwesomeIcon.ExclamationTriangle, 0u)
+            ? (L("Left over from yesterday"), Palette.Warn, FontAwesomeIcon.ExclamationTriangle, 0u)
             : q.Accepted
-                ? ($"Accepted as {ClassJobs.Abbreviation(q.ClassJob)}", Palette.ClassJobColor(q.ClassJob), (FontAwesomeIcon?)null, q.ClassJob)
+                ? (L($"Accepted as {ClassJobs.Abbreviation(q.ClassJob)}"), Palette.ClassJobColor(q.ClassJob), (FontAwesomeIcon?)null, q.ClassJob)
                 : (ClassJobs.Abbreviation(q.ClassJob), Palette.ClassJobColor(q.ClassJob), null, q.ClassJob);
         var chipW = Ui.ChipWidth(chip, icon, job);
         var x = start.X + 38 * s;
@@ -363,15 +366,16 @@ internal sealed class TribesPage : Page
         var crystals = module.Planning.CrystalsShown(plan);
         if (crystals.Count == 0) return;
         ImGui.Dummy(new Vector2(0, 4 * s));
-        Ui.Wrapped("Crystals, for up to " + QuestCraft.MostCrafts + " crafts a daily: "
-                   + Join(crystals.Select(c => string.Create(CultureInfo.InvariantCulture, $"{c.Needed:N0} {catalog.ItemNamePlural(c.ItemId)} (you have {c.OnHand:N0})"))) + ".", Palette.TextMuted);
+        var crystalList = Join(crystals.Select(c => L($"{c.Needed:N0} {catalog.ItemNamePlural(c.ItemId)} (you have {c.OnHand:N0})")));
+        Ui.Wrapped(L($"Crystals, for up to {QuestCraft.MostCrafts} crafts a daily: {crystalList}."), Palette.TextMuted);
         var shortOnes = crystals.Where(c => c.Short > 0).ToList();
         if (shortOnes.Count == 0) return;
         var fromRetainers = shortOnes.Where(c => c.Retainers > 0).ToList();
+        var retainerList = Join(fromRetainers.Select(c => $"{c.Retainers:N0} {catalog.ItemNamePlural(c.ItemId)}"));
         var text = fromRetainers.Count > 0
-            ? $"Before the tour the run takes what's short from your retainers ({Join(fromRetainers.Select(c => $"{c.Retainers:N0} {catalog.ItemNamePlural(c.ItemId)}"))}) and gathers the rest. "
-            : "Before the tour the run gathers what's short. ";
-        using (Ui.F.Small.Push()) Ui.Wrapped(text + "A daily the crystals still don't cover is left out.", Palette.TextFaint);
+            ? L($"Before the tour the run takes what's short from your retainers ({retainerList}) and gathers the rest. A daily the crystals still don't cover is left out.")
+            : L("Before the tour the run gathers what's short. A daily the crystals still don't cover is left out.");
+        using (Ui.F.Small.Push()) Ui.Wrapped(text, Palette.TextFaint);
     }
 
 
@@ -380,17 +384,17 @@ internal sealed class TribesPage : Page
     {
         var s = Ui.S;
         Ui.BeginCard(width: w);
-        const string title = "Goal";
+        var title = L("Goal");
         var effective = snap == null ? S.Goal ?? Goals[0].Goal : TribeGoals.Effective(S.Goal, snap.Days, S.LeftOut, snap.Who, S.LeaveOutSay);
         using (Ui.Setting(title, string.Join(", ", Goals.Select(g => g.Label))))
         {
             using (Ui.F.Strong.Push()) Ui.Text(title);
             var shown = Goals.First(g => g.Goal == effective).Label;
-            if (Ui.DropdownField("##tribegoal", shown, "Pick a goal", 320 * s, FontAwesomeIcon.Flag, detail: S.Goal == null ? "picked for you" : null))
+            if (Ui.DropdownField("##tribegoal", shown, L("Pick a goal"), 320 * s, FontAwesomeIcon.Flag, detail: S.Goal == null ? L("picked for you") : null))
             {
                 goalItems = new List<DropdownItem>
                 {
-                    new("Pick for me", Sub: "Rank up while a society whose dailies the run can do is below its top rank, then Currency"),
+                    new(L("Pick for me"), Sub: L("Rank up while a society whose dailies the run can do is below its top rank, then Currency")),
                 };
                 goalItems.AddRange(Goals.Select(g => new DropdownItem(g.Label, Sub: g.Text)));
             }
@@ -407,34 +411,32 @@ internal sealed class TribesPage : Page
         if (snap != null) DrawCombatJob(snap, TribeGoals.Taking(snap.Days, S.LeftOut), effective == TribeGoal.Levelling);
 
         ImGui.Dummy(new Vector2(0, 6 * s));
-        using (Ui.F.Strong.Push()) Ui.Text("Options");
+        using (Ui.F.Strong.Push()) Ui.Text(L("Options"));
         var v = S.PauseForCutscenes;
-        if (Ui.Checkbox("Pause for cutscenes", ref v, "Off: the run skips quest cutscenes. On: it pauses so you can watch, and Resume carries on."))
+        if (Ui.Checkbox(L("Pause for cutscenes"), ref v, L("Off: the run skips quest cutscenes. On: it pauses so you can watch, and Resume carries on.")))
         {
             S.PauseForCutscenes = v;
             Config.Save();
         }
         v = S.LeaveOutSay;
-        if (Ui.Checkbox("Leave out quests that /say in public", ref v,
-                "Some dailies have you say a phrase in /say, which players nearby see. The run says only the quest's own phrase, and never twice: "
-                + "if the game misses it, the run asks you to do that step. On: those quests are yours to do."))
+        if (Ui.Checkbox(L("Leave out quests that /say in public"), ref v,
+                L("Some dailies have you say a phrase in /say, which players nearby see. The run says only the quest's own phrase, and never twice: if the game misses it, the run asks you to do that step. On: those quests are yours to do.")))
         {
             S.LeaveOutSay = v;
             Config.Save();
             snapshot = null;
         }
         v = S.HandInLosingTomestones;
-        if (Ui.Checkbox("Hand in even when tomestones would be lost", ref v,
-                "For when your Allagan Tomestones are at the cap: the game warns before a hand-in that would lose some, and the run stops to ask you. "
-                + "On: the run hands in anyway when only tomestones or reputation would be lost. If Company Seals or anything else would be lost, it still asks."))
+        if (Ui.Checkbox(L("Hand in even when tomestones would be lost"), ref v,
+                L("For when your Allagan Tomestones are at the cap: the game warns before a hand-in that would lose some, and the run stops to ask you. On: the run hands in anyway when only tomestones or reputation would be lost. If Company Seals or anything else would be lost, it still asks.")))
         {
             S.HandInLosingTomestones = v;
             Config.Save();
         }
         DrawPreferredMateria();
         v = S.WatchByHand;
-        if (Ui.Checkbox("Note what the run would do while I do society quests myself", ref v,
-                "For bug reports: the debug log notes the steps and targets the run would pick. It only watches, it never acts."))
+        if (Ui.Checkbox(L("Note what the run would do while I do society quests myself"), ref v,
+                L("For bug reports: the debug log notes the steps and targets the run would pick. It only watches, it never acts.")))
         {
             S.WatchByHand = v;
             Config.Save();
@@ -444,18 +446,18 @@ internal sealed class TribesPage : Page
 
     private void DrawPreferredMateria()
     {
-        const string title = "Preferred materia";
-        const string help = "Takes any grade of your chosen materia when a society quest offers it. Otherwise the run uses its usual reward order.";
+        var title = L("Preferred materia");
+        var help = L("Takes any grade of your chosen materia when a society quest offers it. Otherwise the run uses its usual reward order.");
         using var setting = Ui.Setting(title, help);
         if (Ui.Collecting) return;
 
         materiaTypes ??= MateriaItems.RewardFamilies().OrderBy(m => m.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
         var index = Array.FindIndex(materiaTypes, m => m.Stat == S.PreferredMateriaStat);
         using (Ui.F.Strong.Push()) Ui.Text(title);
-        if (Ui.DropdownField("##tribemateria", index < 0 ? "Automatic" : materiaTypes[index].Name, "Choose materia",
+        if (Ui.DropdownField("##tribemateria", index < 0 ? L("Automatic") : materiaTypes[index].Name, L("Choose materia"),
                 320 * Ui.S, gameIcon: index < 0 ? 0 : materiaTypes[index].Icon))
         {
-            materiaItems ??= [new("Automatic"), .. materiaTypes.Select(m => new DropdownItem(m.Name, Sub: m.StatName, GameIcon: m.Icon))];
+            materiaItems = [new(L("Automatic")), .. materiaTypes.Select(m => new DropdownItem(m.Name, Sub: m.StatName, GameIcon: m.Icon))];
         }
         var pick = Ui.DropdownList("##tribemateria", materiaItems, index + 1, "");
         if (pick >= 0)
@@ -476,21 +478,20 @@ internal sealed class TribesPage : Page
         if (!taking.Any(d => d.Tribe.Kind == TribeKind.Battle || d.Tribe.Id == QuestPolicy.IxalId)) return;
         var s = Ui.S;
         ImGui.Dummy(new Vector2(0, 6 * s));
-        using (Ui.F.Strong.Push()) Ui.Text("Combat job");
+        using (Ui.F.Strong.Push()) Ui.Text(L("Combat job"));
         var job = snap.Who.CombatJob;
         if (job != 0 && snap.Who.Of(job) is { Fights: true } picked)
         {
-            Ui.Chip($"{ClassName(job)}, level {picked.Level}", Palette.ClassJobColor(job), job: job);
-            Ui.Wrapped("The job picked under Settings, Monster drops. Battle societies' dailies and the fights in Ixal dailies are done on it, "
-                       + "in its best gearset, with the chocobo as set there."
-                       + (levelling ? " Under Levelling a battle daily goes to a lower combat job when one is at least 5 levels above it." : ""), Palette.TextMuted);
+            Ui.Chip(L($"{ClassName(job)}, level {picked.Level}"), Palette.ClassJobColor(job), job: job);
+            Ui.Wrapped(levelling
+                ? L("The job picked under Settings, Monster drops. Battle societies' dailies and the fights in Ixal dailies are done on it, in its best gearset, with the chocobo as set there. Under Levelling a battle daily goes to a lower combat job when one is at least 5 levels above it.")
+                : L("The job picked under Settings, Monster drops. Battle societies' dailies and the fights in Ixal dailies are done on it, in its best gearset, with the chocobo as set there."), Palette.TextMuted);
             if (!picked.HasGearset)
-                Ui.Wrapped($"No gearset is saved for {ClassName(job)}: the run can only change to a job with one.", Palette.Warn);
+                Ui.Wrapped(L($"No gearset is saved for {ClassName(job)}: the run can only change to a job with one."), Palette.Warn);
             return;
         }
-        Ui.Chip(job == 0 ? "None picked" : $"No combo for {ClassJobs.Abbreviation(job)}", Palette.Warn, FontAwesomeIcon.ExclamationTriangle);
-        Ui.Wrapped("Battle societies' dailies and the fights in Ixal dailies need a combat job: pick one under Settings, Monster drops. "
-                   + "Without one, battle dailies are only taken on the combat job you're on when you start, and Ixal dailies with a fight are left out.", Palette.TextMuted);
+        Ui.Chip(job == 0 ? L("None picked") : L($"No combo for {ClassJobs.Abbreviation(job)}"), Palette.Warn, FontAwesomeIcon.ExclamationTriangle);
+        Ui.Wrapped(L("Battle societies' dailies and the fights in Ixal dailies need a combat job: pick one under Settings, Monster drops. Without one, battle dailies are only taken on the combat job you're on when you start, and Ixal dailies with a fight are left out."), Palette.TextMuted);
     }
 
     // ------------------------------------------------------------------ the day
@@ -502,27 +503,28 @@ internal sealed class TribesPage : Page
         Ui.Icon(FontAwesomeIcon.CalendarAlt, Palette.Accent);
         ImGui.SameLine(0, 10 * s);
         ImGui.BeginGroup();
-        using (Ui.F.Strong.Push()) Ui.Text($"{snap.Allowances} of {Game.Tribes.DailyAllowance} allowances left today");
+        using (Ui.F.Strong.Push()) Ui.Text(L($"{snap.Allowances} of {Game.Tribes.DailyAllowance} allowances left today"));
         var reset = Game.Tribes.NextReset;
-        Ui.Wrapped($"They come back in {Until(reset)}, at {reset:HH:mm} your time. Each giver offers up to 3 dailies a day, "
-                   + "and 3 more of the new rank on the day you rank up, when that rank has dailies of its own.", Palette.TextMuted);
+        Ui.Wrapped(L($"They come back in {Until(reset)}, at {reset:HH:mm} your time. Each giver offers up to 3 dailies a day, and 3 more of the new rank on the day you rank up, when that rank has dailies of its own."), Palette.TextMuted);
         ImGui.EndGroup();
 
         var leftovers = snap.Accepted.Where(a => a.Leftover).ToList();
         if (leftovers.Count > 0)
         {
             ImGui.Dummy(new Vector2(0, 4 * s));
-            Ui.Chip("Left over from yesterday", Palette.Warn, FontAwesomeIcon.ExclamationTriangle);
+            Ui.Chip(L("Left over from yesterday"), Palette.Warn, FontAwesomeIcon.ExclamationTriangle);
             var names = string.Join(", ", leftovers.Select(a => $"\"{a.Quest.Name}\""));
-            Ui.Wrapped($"{names} {(leftovers.Count == 1 ? "was" : "were")} accepted before the reset. The game gives no new dailies until "
-                       + $"{(leftovers.Count == 1 ? "it's" : "they're")} handed in or abandoned.", Palette.Warn);
+            Ui.Wrapped(leftovers.Count == 1
+                ? L($"{names} was accepted before the reset. The game gives no new dailies until it's handed in or abandoned.")
+                : L($"{names} were accepted before the reset. The game gives no new dailies until they're handed in or abandoned."), Palette.Warn);
         }
 
         var ready = snap.Days.Where(d => d.RankQuestReady != null).ToList();
         if (ready.Count > 0)
         {
             ImGui.Dummy(new Vector2(0, 4 * s));
-            Ui.Wrapped($"Rank quest ready for {Join(ready.Select(d => d.Tribe.Name))}. Do it yourself for now: a button for it comes in a later version.",
+            var readyNames = Join(ready.Select(d => d.Tribe.Name));
+            Ui.Wrapped(L($"Rank quest ready for {readyNames}. Do it yourself for now: a button for it comes in a later version."),
                 Palette.Text);
         }
         Ui.EndCard();
@@ -536,10 +538,10 @@ internal sealed class TribesPage : Page
         var days = snap.Days.Where(d => d.Tribe.CraftOrGather == craftOrGather).ToList();
         if (days.Count == 0) return;
         Ui.BeginCard(width: w);
-        using (Ui.F.Strong.Push()) Ui.Text(craftOrGather ? "Crafter and gatherer societies" : "Battle societies");
+        using (Ui.F.Strong.Push()) Ui.Text(craftOrGather ? L("Crafter and gatherer societies") : L("Battle societies"));
         Ui.Wrapped(craftOrGather
-            ? "Their dailies are the run's: open one for today's quests and what's in the way."
-            : "Their dailies are the run's too, fights included, on your combat job: open one for today's quests and what's in the way.", Palette.TextMuted);
+            ? L("Their dailies are the run's: open one for today's quests and what's in the way.")
+            : L("Their dailies are the run's too, fights included, on your combat job: open one for today's quests and what's in the way."), Palette.TextMuted);
         ImGui.Dummy(new Vector2(0, 4 * s));
         foreach (var day in days)
         {
@@ -630,26 +632,26 @@ internal sealed class TribesPage : Page
     private static string RankText(TribeData data, TribeToday day)
     {
         var name = data.RankName(day.Tribe, day.Rank, day.Allied);
-        return day.AtTop && !day.Allied ? $"{name}, the top" : name;
+        return day.AtTop && !day.Allied ? L($"{name}, the top") : name;
     }
 
     /// <summary>"2 of 3 today": taken, of what the day allows the society (6 on a rank-up day, more with several givers).</summary>
     private static string TodayText(TribeToday day)
     {
         var all = day.Taken + day.LeftToday(Game.Tribes.DailyAllowance);
-        return all == 0 ? "" : $"{day.Taken} of {all} today";
+        return all == 0 ? "" : L($"{day.Taken} of {all} today");
     }
 
     /// <summary>The status chip: what stands in the way, or what's done; nothing while today's quests are open.</summary>
     private static (string? Text, Vector4 Color, FontAwesomeIcon? Icon) Chip(TribeToday day, State state) => state switch
     {
-        State.Locked => ("Locked", Palette.TextMuted, FontAwesomeIcon.Lock),
-        State.Leftover => ("Left over from yesterday", Palette.Warn, FontAwesomeIcon.ExclamationTriangle),
-        State.RankQuest => ("Rank quest ready", Palette.Warn, FontAwesomeIcon.Book),
-        State.DoneToday => ("Done today", Palette.Accent, FontAwesomeIcon.Check),
-        State.UnderWay => ("Under way", Palette.Accent, FontAwesomeIcon.Hourglass),
-        State.LeftOut => ("Left out", Palette.TextMuted, FontAwesomeIcon.MinusCircle),
-        State.Top => day.Offers.Any() ? (null, default, null) : ("Top rank", Palette.Accent, FontAwesomeIcon.Crown),
+        State.Locked => (L("Locked"), Palette.TextMuted, FontAwesomeIcon.Lock),
+        State.Leftover => (L("Left over from yesterday"), Palette.Warn, FontAwesomeIcon.ExclamationTriangle),
+        State.RankQuest => (L("Rank quest ready"), Palette.Warn, FontAwesomeIcon.Book),
+        State.DoneToday => (L("Done today"), Palette.Accent, FontAwesomeIcon.Check),
+        State.UnderWay => (L("Under way"), Palette.Accent, FontAwesomeIcon.Hourglass),
+        State.LeftOut => (L("Left out"), Palette.TextMuted, FontAwesomeIcon.MinusCircle),
+        State.Top => day.Offers.Any() ? (null, default, null) : (L("Top rank"), Palette.Accent, FontAwesomeIcon.Crown),
         _ => (null, default, null),
     };
 
@@ -669,7 +671,7 @@ internal sealed class TribesPage : Page
         {
             var include = !S.LeftOut.Contains(t.Id);
             ImGui.PushID((int)t.Id);
-            if (Ui.Checkbox("Include in the run", ref include, "Left out, the run doesn't visit this society.", search: false))
+            if (Ui.Checkbox(L("Include in the run"), ref include, L("Left out, the run doesn't visit this society."), search: false))
             {
                 if (include) S.LeftOut.Remove(t.Id);
                 else S.LeftOut.Add(t.Id);
@@ -677,7 +679,7 @@ internal sealed class TribesPage : Page
             }
             ImGui.PopID();
             foreach (var left in snap.Accepted.Where(a => a.Leftover && a.Quest.TribeId == t.Id))
-                Ui.Wrapped($"\"{left.Quest.Name}\" is left over from before the reset: hand it in or abandon it, and the giver offers today's dailies.", Palette.Warn);
+                Ui.Wrapped(L($"\"{left.Quest.Name}\" is left over from before the reset: hand it in or abandon it, and the giver offers today's dailies."), Palette.Warn);
             DrawRank(data, day, snap);
             DrawQuests(day, snap);
         }
@@ -694,17 +696,19 @@ internal sealed class TribesPage : Page
         var steps = t.Unlock.Where(u => !Game.Tribes.QuestDone(u.QuestId)).ToList();
         if (steps.Count == 0)
         {
-            Ui.Wrapped("Its unlock quests are done, but the game hasn't sent the rank yet.", Palette.TextMuted);
+            Ui.Wrapped(L("Its unlock quests are done, but the game hasn't sent the rank yet."), Palette.TextMuted);
             return;
         }
         var first = steps[0];
-        Ui.Wrapped($"Unlock it with the quest \"{first.Name}\" from {first.NpcName} in {Where(first.Place, first.MapPosition)}"
-                   + (first.Requirement.Length > 0 ? $", on {first.Requirement}." : "."), Palette.Text);
+        var firstWhere = Where(first.Place, first.MapPosition);
+        Ui.Wrapped(first.Requirement.Length > 0
+            ? L($"Unlock it with the quest \"{first.Name}\" from {first.NpcName} in {firstWhere}, on {first.Requirement}.")
+            : L($"Unlock it with the quest \"{first.Name}\" from {first.NpcName} in {firstWhere}."), Palette.Text);
         var before = first.Previous.Where(p => !Game.Tribes.QuestDone(p.QuestId)).Select(p => $"\"{p.Name}\"").ToList();
-        if (before.Count > 0) Ui.Wrapped($"It needs {Join(before)} done first.", Palette.TextMuted);
+        if (before.Count > 0) Ui.Wrapped(L($"It needs {Join(before)} done first."), Palette.TextMuted);
         foreach (var next in steps.Skip(1))
-            Ui.Wrapped($"Then \"{next.Name}\" from {next.NpcName} in {Where(next.Place, next.MapPosition)}.", Palette.TextMuted);
-        using (Ui.F.Small.Push()) Ui.Wrapped("The run doesn't do unlock quests.", Palette.TextFaint);
+            Ui.Wrapped(L($"Then \"{next.Name}\" from {next.NpcName} in {Where(next.Place, next.MapPosition)}."), Palette.TextMuted);
+        using (Ui.F.Small.Push()) Ui.Wrapped(L("The run doesn't do unlock quests."), Palette.TextFaint);
         ImGui.Dummy(new Vector2(0, 2 * s));
     }
 
@@ -716,20 +720,23 @@ internal sealed class TribesPage : Page
         ImGui.Dummy(new Vector2(0, 2 * s));
         if (day.RankQuestReady is { } rq)
         {
-            Ui.Wrapped($"The bar is full: the rank quest \"{rq.Name}\" is next, from {rq.NpcName} in {Where(rq.Place, rq.MapPosition)}. "
-                       + "Until it's done, dailies give no reputation.", Palette.Warn);
+            Ui.Wrapped(L($"The bar is full: the rank quest \"{rq.Name}\" is next, from {rq.NpcName} in {Where(rq.Place, rq.MapPosition)}. Until it's done, dailies give no reputation."), Palette.Warn);
             var first = rq.OneOfFirst.Where(q => !Game.Tribes.QuestDone(q.QuestId)).ToList();
             if (first.Count == rq.OneOfFirst.Count && first.Count > 0)
-                Ui.Wrapped($"Before it, one of {Join(first.Select(q => $"\"{q.Name}\""), "or")} (either does).", Palette.TextMuted);
-            using (Ui.F.Small.Push()) Ui.Wrapped("Do it yourself for now: a button for it comes in a later version.", Palette.TextMuted);
+                {
+                var either = JoinOr(first.Select(q => $"\"{q.Name}\""));
+                Ui.Wrapped(L($"Before it, one of {either} (either does)."), Palette.TextMuted);
+            }
+            using (Ui.F.Small.Push()) Ui.Wrapped(L("Do it yourself for now: a button for it comes in a later version."), Palette.TextMuted);
             return;
         }
         if (day.AtTop)
         {
             var allied = t.IntersocietalQuest != 0 && !day.Allied && t.Expansion > 0
-                ? $" The quest \"{t.IntersocietalName}\" makes it Allied, once all three of the expansion's societies are at the top (it takes a combat class)."
+                ? L($" The quest \"{t.IntersocietalName}\" makes it Allied, once all three of the expansion's societies are at the top (it takes a combat class).")
                 : "";
-            Ui.Wrapped($"{data.RankName(t, day.Rank, day.Allied)}, the top rank. The dailies still pay currency and gil.{allied}", Palette.TextMuted);
+            var topRank = data.RankName(t, day.Rank, day.Allied);
+            Ui.Wrapped(L($"{topRank}, the top rank. The dailies still pay currency and gil.{allied}"), Palette.TextMuted);
             return;
         }
         var ladder = data.Ladder(t.Id);
@@ -737,18 +744,21 @@ internal sealed class TribesPage : Page
         var next = TribeRanks.ToNext(ladder, standing);
         var top = TribeRanks.ToTop(ladder, standing);
         var nextName = data.RankName(t, day.Rank + 1, day.Allied);
-        var line = $"{day.Value:N0} of {day.Needed:N0} reputation. {Dailies(next)} to {nextName}{Days(next)}";
+        var line = L($"{day.Value:N0} of {day.Needed:N0} reputation. {Dailies(next)} to {nextName}{Days(next)}");
         if (day.Rank + 1 < t.MaxRank && top.Known)
-            line += $", {Dailies(top)} to {data.RankName(t, t.MaxRank, false)}{Days(top)}";
+        {
+            var topName = data.RankName(t, t.MaxRank, false);
+            line = L($"{line}, {Dailies(top)} to {topName}{Days(top)}");
+        }
         Ui.Wrapped(line + ".", Palette.TextMuted);
         if (t.RankQuest(day.Rank) is { } upcoming)
-            using (Ui.F.Small.Push()) Ui.Wrapped($"Then the rank quest \"{upcoming.Name}\".", Palette.TextFaint);
+            using (Ui.F.Small.Push()) Ui.Wrapped(L($"Then the rank quest \"{upcoming.Name}\"."), Palette.TextFaint);
     }
 
-    private static string Dailies(RankEstimate e) => e.Known ? $"{e.Dailies} more {(e.Dailies == 1 ? "daily" : "dailies")}" : "some dailies";
+    private static string Dailies(RankEstimate e) => !e.Known ? L("some dailies") : e.Dailies == 1 ? L($"{e.Dailies} more daily") : L($"{e.Dailies} more dailies");
 
     private static string Days(RankEstimate e)
-        => !e.Known || e.Days == 0 ? "" : e.LastDay == 0 ? ", today" : e.Days == 1 ? ", tomorrow" : $", about {e.Days} days";
+        => !e.Known || e.Days == 0 ? "" : e.LastDay == 0 ? L(", today") : e.Days == 1 ? L(", tomorrow") : L($", about {e.Days} days");
 
     // ------------------------------------------------------------------ today's quests
 
@@ -757,13 +767,13 @@ internal sealed class TribesPage : Page
         var s = Ui.S;
         var catalog = Plans.Catalog!;
         ImGui.Dummy(new Vector2(0, 6 * s));
-        using (Ui.F.Strong.Push()) Ui.Text("Today's quests");
+        using (Ui.F.Strong.Push()) Ui.Text(L("Today's quests"));
         var withOffers = day.Givers.Where(g => g.Offers.Count > 0).ToList();
         if (withOffers.Count == 0)
         {
             Ui.Wrapped(day.RankedUpToday
-                ? "You ranked up today, and this rank has no dailies of its own: the givers offer nothing more until the reset."
-                : "Nothing offered today.", Palette.TextMuted);
+                ? L("You ranked up today, and this rank has no dailies of its own: the givers offer nothing more until the reset.")
+                : L("Nothing offered today."), Palette.TextMuted);
             return;
         }
         foreach (var giver in withOffers)
@@ -797,33 +807,33 @@ internal sealed class TribesPage : Page
         string sub;
         if (offer.State == OfferState.Done)
         {
-            (chip, color, icon, sub) = ("Done today", Palette.Accent, FontAwesomeIcon.Check, What(catalog, q, job, fighter));
+            (chip, color, icon, sub) = (L("Done today"), Palette.Accent, FontAwesomeIcon.Check, What(catalog, q, job, fighter));
         }
         else if (!judgement.RunCanDo)
         {
-            (chip, color, icon, sub) = ("Do it yourself", Palette.TextMuted, FontAwesomeIcon.UserCheck, judgement.Reason ?? "");
-            if (offer.State == OfferState.Accepted && offer.AcceptedAs != 0) sub = $"Accepted as {ClassJobs.Abbreviation(offer.AcceptedAs)}. " + sub;
+            (chip, color, icon, sub) = (L("Do it yourself"), Palette.TextMuted, FontAwesomeIcon.UserCheck, judgement.Reason ?? "");
+            if (offer.State == OfferState.Accepted && offer.AcceptedAs != 0) sub = L($"Accepted as {ClassJobs.Abbreviation(offer.AcceptedAs)}. {sub}");
         }
         else if (offer.State == OfferState.Accepted && TribeClasses.FighterNeed(q, snap.Who) is { } fight)
         {
             // In the journal as its crafter, but nothing to do its fight on.
             (chip, color, icon, sub) = (NeedChip(fight.Need), Palette.Warn, FontAwesomeIcon.ExclamationTriangle,
-                $"Accepted as {ClassJobs.Abbreviation(offer.AcceptedAs)}. {fight.Text}{CombatJobHint(fight)}");
+                L($"Accepted as {ClassJobs.Abbreviation(offer.AcceptedAs)}. {fight.Text}{CombatJobHint(fight)}"));
         }
         else if (offer.State == OfferState.Accepted)
         {
-            (chip, color, chipJob, sub) = ($"Accepted as {ClassJobs.Abbreviation(offer.AcceptedAs)}", Palette.ClassJobColor(offer.AcceptedAs), offer.AcceptedAs,
+            (chip, color, chipJob, sub) = (L($"Accepted as {ClassJobs.Abbreviation(offer.AcceptedAs)}"), Palette.ClassJobColor(offer.AcceptedAs), offer.AcceptedAs,
                 What(catalog, q, offer.AcceptedAs, fighter));
         }
         else if (ready is { Ready: false } need)
         {
             (chip, color, icon, sub) = (NeedChip(need.Need), Palette.Warn, FontAwesomeIcon.ExclamationTriangle, need.Text ?? "");
-            if (need.Need == NeedKind.Crystals) sub += " in your bags. The run takes them from your retainers, or gathers them, when it can.";
+            if (need.Need == NeedKind.Crystals) sub += L(" in your bags. The run takes them from your retainers, or gathers them, when it can.");
             else sub += CombatJobHint(need);
         }
         else
         {
-            (chip, color, icon, sub) = ("The run does it", Palette.Accent, FontAwesomeIcon.Check, What(catalog, q, job, fighter));
+            (chip, color, icon, sub) = (L("The run does it"), Palette.Accent, FontAwesomeIcon.Check, What(catalog, q, job, fighter));
         }
 
         var start = ImGui.GetCursorScreenPos();
@@ -850,12 +860,12 @@ internal sealed class TribesPage : Page
 
     private static string NeedChip(NeedKind need) => need switch
     {
-        NeedKind.Crystals => "Needs crystals",
-        NeedKind.ClassLevel => "Needs a higher level",
-        NeedKind.Gearset => "Needs a gearset",
-        NeedKind.EquipItem => "Needs an item",
-        NeedKind.CombatJob => "Needs a combat job",
-        _ => "Needs something",
+        NeedKind.Crystals => L("Needs crystals"),
+        NeedKind.ClassLevel => L("Needs a higher level"),
+        NeedKind.Gearset => L("Needs a gearset"),
+        NeedKind.EquipItem => L("Needs an item"),
+        NeedKind.CombatJob => L("Needs a combat job"),
+        _ => L("Needs something"),
     };
 
     /// <summary>
@@ -864,8 +874,8 @@ internal sealed class TribesPage : Page
     /// </summary>
     private static string CombatJobHint(QuestReadiness need) => !need.AboutCombatJob ? "" : need.Need switch
     {
-        NeedKind.ClassLevel => ". The run fights on the job picked under Settings, Monster drops.",
-        NeedKind.Gearset => ". Save one, or pick another job under Settings, Monster drops.",
+        NeedKind.ClassLevel => L(". The run fights on the job picked under Settings, Monster drops."),
+        NeedKind.Gearset => L(". Save one, or pick another job under Settings, Monster drops."),
         _ => "",
     };
 
@@ -923,40 +933,41 @@ internal sealed class TribesPage : Page
         {
             // What a crafting daily does in public or on another job is said too: a fight (the Ixal's), a /say phrase.
             var besides = new List<string>();
-            if (q.Has(StepKinds.Combat)) besides.Add($"fights {Enemies(q)}{As(fighter)}");
-            if (q.Has(StepKinds.Say)) besides.Add("says a phrase in /say");
-            return $"Crafts {catalog.ItemName(c.Product)}{As(job)}, up to {QuestCraft.MostCrafts}{(c.NeedsHq ? ", high quality only" : "")}"
-                   + (besides.Count > 0 ? ", and " + Join(besides) : "");
+            if (q.Has(StepKinds.Combat)) besides.Add(L($"fights {Enemies(q)}{As(fighter)}"));
+            if (q.Has(StepKinds.Say)) besides.Add(L("says a phrase in /say"));
+            var craftName = catalog.ItemName(c.Product);
+            var crafts = c.NeedsHq ? L($"Crafts {craftName}{As(job)}, up to {QuestCraft.MostCrafts}, high quality only") : L($"Crafts {craftName}{As(job)}, up to {QuestCraft.MostCrafts}");
+            return besides.Count > 0 ? L($"{crafts}, and {Join(besides)}") : crafts;
         }
         if (q.Gather.Count > 0 && (job == 0 || job is 16 or 17))
         {
             var g = q.GatherFor(job) ?? q.Gather[0];
-            return $"Gathers {catalog.ItemName(g.ItemId)}{As(job)}";
+            return L($"Gathers {catalog.ItemName(g.ItemId)}{As(job)}");
         }
         var parts = new List<string>();
-        if (q.Has(StepKinds.Mount)) parts.Add(q.Has(StepKinds.MountAction) ? "rides a quest mount and uses its action" : "rides a quest mount");
-        if (q.Has(StepKinds.Say)) parts.Add("says a phrase in /say");
-        if (q.Emotes.Count > 0) parts.Add("uses " + Join(q.Emotes.Select(EmoteCommand)));
-        if (q.Has(StepKinds.Carry)) parts.Add("carries a load");
-        if (q.Has(StepKinds.ItemOnEnemy)) parts.Add("uses a key item on an enemy");
-        else if (q.Has(StepKinds.UseItem)) parts.Add("uses a key item");
-        else if (q.Has(StepKinds.KeyItem)) parts.Add("hands over a key item");
-        if (q.SubZones.Count > 0) parts.Add("goes to " + Join(q.SubZones.Select(ZoneName).Where(z => z.Length > 0).Distinct()));
-        if (q.Has(StepKinds.Snipe)) parts.Add("shoots targets");
-        if (q.Has(StepKinds.Stealth)) parts.Add("stays unseen under a spell");
+        if (q.Has(StepKinds.Mount)) parts.Add(q.Has(StepKinds.MountAction) ? L("rides a quest mount and uses its action") : L("rides a quest mount"));
+        if (q.Has(StepKinds.Say)) parts.Add(L("says a phrase in /say"));
+        if (q.Emotes.Count > 0) parts.Add(L($"uses {Join(q.Emotes.Select(EmoteCommand))}"));
+        if (q.Has(StepKinds.Carry)) parts.Add(L("carries a load"));
+        if (q.Has(StepKinds.ItemOnEnemy)) parts.Add(L("uses a key item on an enemy"));
+        else if (q.Has(StepKinds.UseItem)) parts.Add(L("uses a key item"));
+        else if (q.Has(StepKinds.KeyItem)) parts.Add(L("hands over a key item"));
+        if (q.SubZones.Count > 0) parts.Add(L($"goes to {Join(q.SubZones.Select(ZoneName).Where(z => z.Length > 0).Distinct())}"));
+        if (q.Has(StepKinds.Snipe)) parts.Add(L("shoots targets"));
+        if (q.Has(StepKinds.Stealth)) parts.Add(L("stays unseen under a spell"));
         if (q.Has(StepKinds.Combat))
-            return $"Fights {Enemies(q)}{As(job)}" + (parts.Count > 0 ? "; also " + Join(parts) : "");
-        return $"An errand{As(job)}: " + (parts.Count == 0 ? "talks to people nearby" : Join(parts));
+            return parts.Count > 0 ? L($"Fights {Enemies(q)}{As(job)}; also {Join(parts)}") : L($"Fights {Enemies(q)}{As(job)}");
+        return parts.Count == 0 ? L($"An errand{As(job)}: talks to people nearby") : L($"An errand{As(job)}: {Join(parts)}");
     }
 
     /// <summary>" as Paladin" (nothing while no class is known).</summary>
-    private static string As(uint job) => job != 0 ? $" as {ClassName(job)}" : "";
+    private static string As(uint job) => job != 0 ? L($" as {ClassName(job)}") : "";
 
     /// <summary>
     /// Who a quest fights: the field monsters it counts by name ("Zahar'ak lancers and Zahar'ak archers"), else the
     /// enemies that appear for it (the game data gives those no name).
     /// </summary>
-    private static string Enemies(TribeQuest q) => q.FieldEnemies.Count > 0 ? Join(q.FieldEnemies) : "the quest's own enemies";
+    private static string Enemies(TribeQuest q) => q.FieldEnemies.Count > 0 ? Join(q.FieldEnemies) : L("the quest's own enemies");
 
     /// <summary>Whether the offers worked out for a giver match what its list showed today.</summary>
     private static void DrawCheck(TribeGiver giver)
@@ -966,15 +977,15 @@ internal sealed class TribesPage : Page
         switch (Game.Tribes.Matches(giver.NpcId))
         {
             case true:
-                Ui.Chip("Matches the game", Palette.Accent, FontAwesomeIcon.Check);
+                Ui.Chip(L("Matches the game"), Palette.Accent, FontAwesomeIcon.Check);
                 break;
             case false:
-                Ui.Chip("Differs from the game", Palette.Danger, FontAwesomeIcon.ExclamationTriangle);
-                Ui.Wrapped($"{giver.Name}'s list showed other quests. A bug report (Settings, General) helps fix this.", Palette.Danger);
+                Ui.Chip(L("Differs from the game"), Palette.Danger, FontAwesomeIcon.ExclamationTriangle);
+                Ui.Wrapped(L($"{giver.Name}'s list showed other quests. A bug report (Settings, General) helps fix this."), Palette.Danger);
                 break;
             default:
                 using (Ui.F.Small.Push())
-                    Ui.Wrapped($"Worked out from today's data. Talking to {giver.Name} checks them.", Palette.TextFaint);
+                    Ui.Wrapped(L($"Worked out from today's data. Talking to {giver.Name} checks them."), Palette.TextFaint);
                 break;
         }
         ImGui.Dummy(new Vector2(0, 2 * s));
@@ -989,7 +1000,7 @@ internal sealed class TribesPage : Page
         var t = day.Tribe;
         if (t.Shop.Count == 0 || Plans.Catalog is not { } catalog) return;
         ImGui.Dummy(new Vector2(0, 6 * s));
-        using (Ui.F.Strong.Push()) Ui.Text("What its ranks open");
+        using (Ui.F.Strong.Push()) Ui.Text(L("What its ranks open"));
         // One entry per item, at the earliest rank that opens it.
         var items = t.Shop.GroupBy(i => i.ItemId).Select(g => g.OrderBy(i => i.Rank < 0 ? int.MaxValue : i.Rank).First()).ToList();
         var labelW = 120 * s;
@@ -997,9 +1008,9 @@ internal sealed class TribesPage : Page
         {
             var label = group.Key switch
             {
-                0 => "From the start",
-                TribeShopItem.AlliedRank => "Allied",
-                < 0 => "After quests",
+                0 => L("From the start"),
+                TribeShopItem.AlliedRank => L("Allied"),
+                < 0 => L("After quests"),
                 _ => data.RankName(t, group.Key, false),
             };
             var reached = group.Key switch
@@ -1019,7 +1030,7 @@ internal sealed class TribesPage : Page
             ImGui.Dummy(new Vector2(0, 2 * s));
         }
         using (Ui.F.Small.Push())
-            Ui.Wrapped("A check marks what you already have (mounts, minions, orchestrion rolls, cards and the like). Hover for the price.", Palette.TextFaint);
+            Ui.Wrapped(L("A check marks what you already have (mounts, minions, orchestrion rolls, cards and the like). Hover for the price."), Palette.TextFaint);
     }
 
     /// <summary>Shop icons are this big (before the interface scale).</summary>
@@ -1058,9 +1069,9 @@ internal sealed class TribesPage : Page
             }
             if (ImGui.IsItemHovered())
             {
-                var cost = item.Currency == 1 ? $"{item.Cost:N0} gil" : $"{item.Cost:N0} {(item.Cost == 1 ? catalog.ItemName(item.Currency) : catalog.ItemNamePlural(item.Currency))}";
-                var gate = item.Rank < 0 && item.GateName.Length > 0 ? $"\nAfter the quest \"{item.GateName}\"." : "";
-                var have = owned switch { true => "\nYou have it.", false => "\nNot yours yet.", _ => "" };
+                var cost = item.Currency == 1 ? L($"{item.Cost:N0} gil") : $"{item.Cost:N0} {(item.Cost == 1 ? catalog.ItemName(item.Currency) : catalog.ItemNamePlural(item.Currency))}";
+                var gate = item.Rank < 0 && item.GateName.Length > 0 ? "\n" + L($"After the quest \"{item.GateName}\".") : "";
+                var have = owned switch { true => "\n" + L("You have it."), false => "\n" + L("Not yours yet."), _ => "" };
                 Ui.ShowTooltip($"{catalog.ItemName(item.ItemId)}{(item.Count > 1 ? $" x{item.Count}" : "")}\n{cost}.{gate}{have}");
             }
         }
@@ -1071,13 +1082,13 @@ internal sealed class TribesPage : Page
         var s = Ui.S;
         if (t.Achievements.Count == 0) return;
         ImGui.Dummy(new Vector2(0, 6 * s));
-        using (Ui.F.Strong.Push()) Ui.Text("Achievements");
+        using (Ui.F.Strong.Push()) Ui.Text(L("Achievements"));
         foreach (var a in t.Achievements)
         {
-            var what = a.Intersocietal ? "the intersocietal quests" : data.RankName(t, a.Rank, false);
-            var title = a.Title.Length > 0 ? $", title \"{a.Title}\"" : "";
-            var state = Game.Tribes.AchievementDone(a.Id) switch { true => "done", false => "not yet", _ => "open the Achievements window once to see" };
-            Ui.Muted($"\"{a.Name}\" ({what}{title}): {state}");
+            var what = a.Intersocietal ? L("the intersocietal quests") : data.RankName(t, a.Rank, false);
+            var title = a.Title.Length > 0 ? L($", title \"{a.Title}\"") : "";
+            var state = Game.Tribes.AchievementDone(a.Id) switch { true => L("done"), false => L("not yet"), _ => L("open the Achievements window once to see") };
+            Ui.Muted(L($"\"{a.Name}\" ({what}{title}): {state}"));
         }
     }
 
@@ -1085,15 +1096,22 @@ internal sealed class TribesPage : Page
 
     private static string Where(string place, Vector2 map) => map == Vector2.Zero ? place : $"{place} ({map.X:0.0}, {map.Y:0.0})";
 
-    private static string Join(IEnumerable<string> parts, string last = "and")
+    private static string Join(IEnumerable<string> parts)
     {
         var list = parts.ToList();
-        return list.Count switch
-        {
-            0 => "",
-            1 => list[0],
-            _ => string.Join(", ", list.Take(list.Count - 1)) + $" {last} " + list[^1],
-        };
+        if (list.Count < 2) return list.Count == 0 ? "" : list[0];
+        var head = string.Join(", ", list.Take(list.Count - 1));
+        var tail = list[^1];
+        return L($"{head} and {tail}");
+    }
+
+    private static string JoinOr(IEnumerable<string> parts)
+    {
+        var list = parts.ToList();
+        if (list.Count < 2) return list.Count == 0 ? "" : list[0];
+        var head = string.Join(", ", list.Take(list.Count - 1));
+        var tail = list[^1];
+        return L($"{head} or {tail}");
     }
 
     /// <summary>A class's name as the game spells it, each word capitalised ("Carpenter", "Dark Knight"); its abbreviation when the sheet has none.</summary>
@@ -1104,7 +1122,7 @@ internal sealed class TribesPage : Page
     }
 
     private static string EmoteCommand(uint emote)
-        => Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Emote>().GetRowOrDefault(emote)?.TextCommand.ValueNullable?.Command.ExtractText() is { Length: > 0 } c ? c : "an emote";
+        => Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Emote>().GetRowOrDefault(emote)?.TextCommand.ValueNullable?.Command.ExtractText() is { Length: > 0 } c ? c : L("an emote");
 
     private static string ZoneName(uint territory)
         => Services.Data.GetExcelSheet<Lumina.Excel.Sheets.TerritoryType>().GetRowOrDefault(territory)?.PlaceName.ValueNullable?.Name.ExtractText() ?? "";
@@ -1112,8 +1130,8 @@ internal sealed class TribesPage : Page
     private static string Until(DateTime when)
     {
         var left = when - DateTime.Now;
-        if (left <= TimeSpan.Zero) return "a moment";
-        if (left.TotalHours >= 1) return $"{(int)left.TotalHours} h {left.Minutes} min";
-        return $"{Math.Max(1, left.Minutes)} min";
+        if (left <= TimeSpan.Zero) return L("a moment");
+        if (left.TotalHours >= 1) return L($"{(int)left.TotalHours} h {left.Minutes} min");
+        return L($"{Math.Max(1, left.Minutes)} min");
     }
 }

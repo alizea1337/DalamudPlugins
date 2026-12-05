@@ -12,6 +12,7 @@ using FFXIVClientStructs.FFXIV.Component.GUI;
 using Provenance.Core.Game;
 using Provenance.Modules.GrandCompany.Data;
 using Provenance.Modules.GrandCompany.Logic;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.GrandCompany.Game;
 
@@ -51,13 +52,13 @@ internal sealed unsafe partial class CompanyOfficer
         this.company = company;
         if (!CurrentCompany() || CompanyOfficers.Location(company) is not { } location)
         {
-            Fail("Couldn't find your company's personnel officer in the game data.");
+            Fail(L("Couldn't find your company's personnel officer in the game data."));
             return;
         }
         npcId = location.Object.RowId;
         territory = location.Territory.RowId;
         menuText = CompanyOfficers.MenuText();
-        if (menuText.Length == 0) { Fail("Couldn't read the officer's delivery menu in your language."); return; }
+        if (menuText.Length == 0) { Fail(L("Couldn't read the officer's delivery menu in your language.")); return; }
 
         var board = Interact.Ready(BoardWindow);
         var live = CompanyMissions.Read(); // Also expires a previous board that has since closed.
@@ -74,12 +75,12 @@ internal sealed unsafe partial class CompanyOfficer
                 && Interact.Menu() is { } entries && entries.Any(e => SameMenuText(e.Text)))
             {
                 actor = target.GameObjectId;
-                Enter(Step.Menu, "Opening the officer's delivery menu");
+                Enter(Step.Menu, L("Opening the officer's delivery menu"));
                 return;
             }
         }
-        if (board != null || OtherWindow()) { Fail("Close the open conversation or hand-over window, then start the visit again."); return; }
-        travel.GoTo("your company's personnel officer", territory, new Vector2(location.X, location.Z),
+        if (board != null || OtherWindow()) { Fail(L("Close the open conversation or hand-over window, then start the visit again.")); return; }
+        travel.GoTo(L("your company's personnel officer"), territory, new Vector2(location.X, location.Z),
             3.5f, () => FindOfficer()?.Position, location.Y);
         Enter(Step.Travel, travel.Status, 420);
     }
@@ -87,13 +88,13 @@ internal sealed unsafe partial class CompanyOfficer
     public void TickVisit()
     {
         if (step is not (Step.Travel or Step.Talk or Step.Menu or Step.Board) || !CanTick()) return;
-        if (!CurrentCompany()) { Fail("Your Grand Company changed during the visit."); return; }
+        if (!CurrentCompany()) { Fail(L("Your Grand Company changed during the visit.")); return; }
         if (step == Step.Travel)
         {
             travel.Tick();
             Status = travel.Status;
-            if (travel.Current == Travel.State.Failed) { Fail(travel.Failure ?? "Couldn't reach the personnel officer."); return; }
-            if (travel.Current == Travel.State.Arrived) Enter(Step.Talk, "Talking to your company's personnel officer");
+            if (travel.Current == Travel.State.Failed) { Fail(travel.Failure ?? L("Couldn't reach the personnel officer.")); return; }
+            if (travel.Current == Travel.State.Arrived) Enter(Step.Talk, L("Talking to your company's personnel officer"));
             return;
         }
         if (step == Step.Menu && WithOfficer() && !Interact.IsOpen("SelectYesno") && !Interact.IsOpen("SelectString")
@@ -107,15 +108,15 @@ internal sealed unsafe partial class CompanyOfficer
             if (Interact.With(officer))
             {
                 actor = officer.GameObjectId;
-                Enter(Step.Menu, "Waiting for the officer's delivery menu");
+                Enter(Step.Menu, L("Waiting for the officer's delivery menu"));
             }
             Delay();
             return;
         }
-        if (!WithOfficer()) { Fail("The conversation with your personnel officer changed."); return; }
+        if (!WithOfficer()) { Fail(L("The conversation with your personnel officer changed.")); return; }
         if (Interact.IsOpen("SelectYesno") || Interact.IsOpen("Request"))
         {
-            Fail("A different question opened while speaking to the personnel officer.");
+            Fail(L("A different question opened while speaking to the personnel officer."));
             return;
         }
         if (step == Step.Menu)
@@ -123,16 +124,16 @@ internal sealed unsafe partial class CompanyOfficer
             if (Interact.Menu() is { Count: > 0 } entries)
             {
                 var choices = entries.Where(e => SameMenuText(e.Text)).ToArray();
-                if (choices.Length != 1) { Fail("The officer's menu has no matching supply and provisioning entry."); return; }
+                if (choices.Length != 1) { Fail(L("The officer's menu has no matching supply and provisioning entry.")); return; }
                 choices[0].Select();
-                Enter(Step.Board, "Waiting for today's delivery list");
+                Enter(Step.Board, L("Waiting for today's delivery list"));
                 return;
             }
         }
         if (step != Step.Board) return;
         var board = Interact.Ready(BoardWindow);
         if (boardId != 0 && (board == null || board->Id != boardId))
-        { Fail("The officer's delivery list changed during the visit."); return; }
+        { Fail(L("The officer's delivery list changed during the visit.")); return; }
         if (board != null && !OtherWindow()) InspectBoard(board, CompanyMissions.Read());
     }
 
@@ -143,7 +144,7 @@ internal sealed unsafe partial class CompanyOfficer
         lastDismissed = 0;
         closedMenu = false;
         quietSince = default;
-        Enter(Step.Leave, "Leaving the personnel officer");
+        Enter(Step.Leave, L("Leaving the personnel officer"));
     }
 
     public void TickLeave()
@@ -153,7 +154,7 @@ internal sealed unsafe partial class CompanyOfficer
         if (hasWindow)
         {
             quietSince = default;
-            if (!WithOfficer() || !DismissOwned()) Fail("Close the open window to finish leaving the personnel officer.");
+            if (!WithOfficer() || !DismissOwned()) Fail(L("Close the open window to finish leaving the personnel officer."));
             return;
         }
         if (Services.Condition[ConditionFlag.OccupiedInQuestEvent]) { quietSince = default; return; }
@@ -163,7 +164,7 @@ internal sealed unsafe partial class CompanyOfficer
         ReleaseHold();
         actor = 0;
         boardId = 0;
-        Enter(cap ? Step.Limit : Step.Closed, cap ? "Spend some company seals, then resume." : "Left the personnel officer");
+        Enter(cap ? Step.Limit : Step.Closed, cap ? L("Spend some company seals, then resume.") : L("Left the personnel officer"));
     }
 
     // Stop may be called while another worker is travelling or a stranger's prompt is open.
@@ -272,15 +273,15 @@ internal sealed unsafe partial class CompanyOfficer
         switch (CompanyMissionBoard.Inspect(WithOfficer(), boardId, board->Id, company, rows))
         {
             case OfficerBoard.Foreign:
-                Fail("The open delivery list belongs to a different conversation.");
+                Fail(L("The open delivery list belongs to a different conversation."));
                 return;
             case OfficerBoard.Waiting:
                 boardId = board->Id;
-                if (step != Step.Board) Enter(Step.Board, "Waiting for today's delivery list");
+                if (step != Step.Board) Enter(Step.Board, L("Waiting for today's delivery list"));
                 return;
             case OfficerBoard.Ready:
                 boardId = board->Id;
-                Enter(Step.Ready, "Reading today's delivery list");
+                Enter(Step.Ready, L("Reading today's delivery list"));
                 return;
         }
     }
@@ -296,7 +297,7 @@ internal sealed unsafe partial class CompanyOfficer
     private bool CanTick()
     {
         if (DateTime.UtcNow < deadline) return DateTime.UtcNow >= nextAction;
-        Fail($"Timed out. {Status}.");
+        Fail(L($"Timed out. {Status}."));
         return false;
     }
     private void Delay() => nextAction = DateTime.UtcNow.AddMilliseconds(350);

@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Linq;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using Provenance.Core.Logic.Gathering;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Game;
 
@@ -73,6 +74,6 @@ internal static unsafe class Cordials
     public static string Name(Cordial c)
     {
         var name = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Item>().GetRowOrDefault(c.ItemId)?.Name.ExtractText() ?? "cordial";
-        return c.Hq ? name + " (high quality)" : name;
+        return c.Hq ? L($"{name} (high quality)") : name;
     }
 }

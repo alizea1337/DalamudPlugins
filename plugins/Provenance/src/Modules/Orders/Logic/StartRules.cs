@@ -1,4 +1,5 @@
 using Provenance.Core.Logic.Planning;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Orders.Logic;
 
@@ -17,11 +18,11 @@ public static class StartRules
     /// <param name="scripTasks">How many kinds of collectables the run would earn scrips with (0: none are needed).</param>
     public static string? OrderBlocker(bool gameDataRead, bool orderEmpty, bool planCanStart, bool characterReady, bool scripPlanCanStart, int scripTasks)
     {
-        if (!gameDataRead) return "Still reading game data.";
-        if (orderEmpty) return "Add items to the order first.";
-        if (!planCanStart) return "Get the missing items first; they are listed at the top of the plan.";
-        if (!characterReady) return "Your character can't do everything in this order yet; the plan lists what's in the way.";
-        if (!scripPlanCanStart && scripTasks > 0) return "The collectables for scrips need items you have to get yourself; they are listed in the plan.";
+        if (!gameDataRead) return L("Still reading game data.");
+        if (orderEmpty) return L("Add items to the order first.");
+        if (!planCanStart) return L("Get the missing items first; they are listed at the top of the plan.");
+        if (!characterReady) return L("Your character can't do everything in this order yet; the plan lists what's in the way.");
+        if (!scripPlanCanStart && scripTasks > 0) return L("The collectables for scrips need items you have to get yourself; they are listed in the plan.");
         return null;
     }
 
@@ -33,6 +34,6 @@ public static class StartRules
     /// <param name="craft">The plan has a recipe to craft.</param>
     public static string? NothingToDo(Plan plan, bool gather, bool craft)
         => !gather && !craft && plan.Learn.Count == 0 && plan.Count(Supply.Vendor) == 0 && plan.Count(Supply.Drop) == 0
-            ? "Nothing to gather, buy or craft for this order."
+            ? L("Nothing to gather, buy or craft for this order.")
             : null;
 }

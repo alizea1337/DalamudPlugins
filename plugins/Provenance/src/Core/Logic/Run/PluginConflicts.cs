@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Logic.Run;
 
@@ -47,13 +48,13 @@ public static class PluginConflicts
     public const string Questionable = "Questionable";
 
     /// <summary>The setting's name, the same wherever it's shown.</summary>
-    public const string PauseSetting = "Pause YesAlready and TextAdvance while a run is going";
+    public static string PauseSetting => L("Pause YesAlready and TextAdvance while a run is going");
 
     /// <summary>Why a run doesn't start while Questionable runs.</summary>
-    public const string QuestionableBlocksStart = "Questionable is running its own quests; stop it first.";
+    public static string QuestionableBlocksStart => L("Questionable is running its own quests; stop it first.");
 
     /// <summary>Why a run that works stops once Questionable runs.</summary>
-    public const string QuestionableStarted = "Questionable started running; two plugins can't drive the character at once.";
+    public static string QuestionableStarted => L("Questionable started running; two plugins can't drive the character at once.");
 
     /// <summary>
     /// Whose stop list "Provenance" belongs in. Either reason keeps the entry in YesAlready's: the hand-in's goes
@@ -88,22 +89,20 @@ public static class PluginConflicts
         return list;
     }
 
-    private static readonly PluginNotice QuestionableRuns = new("Questionable is running",
-        "Two plugins can't drive the character at once, so a run won't start until Questionable is stopped.", BlocksStart: true, InSettings: false);
+    private static PluginNotice QuestionableRuns => new(L("Questionable is running"),
+        L("Two plugins can't drive the character at once, so a run won't start until Questionable is stopped."), BlocksStart: true, InSettings: false);
 
-    private static readonly string TurnOn = $"Turn on \"{PauseSetting}\" on the Security page, or switch ";
+    private static PluginNotice BothNotPaused => new(L("YesAlready and TextAdvance aren't paused"),
+        L($"While a run is going they still answer the game's windows and click through its dialogue by themselves, including the ones the run is working with. Turn on \"{PauseSetting}\" on the Security page, or switch them off yourself for the run."),
+        BlocksStart: false, InSettings: true);
 
-    private static readonly PluginNotice BothNotPaused = new("YesAlready and TextAdvance aren't paused",
-        "While a run is going they still answer the game's windows and click through its dialogue by themselves, including the ones the run is working with. "
-        + TurnOn + "them off yourself for the run.", BlocksStart: false, InSettings: true);
+    private static PluginNotice YesAlreadyNotPaused => new(L("YesAlready isn't paused"),
+        L($"While a run is going it still answers the game's windows by itself, including the ones the run is working with. Turn on \"{PauseSetting}\" on the Security page, or switch it off yourself for the run."),
+        BlocksStart: false, InSettings: true);
 
-    private static readonly PluginNotice YesAlreadyNotPaused = new("YesAlready isn't paused",
-        "While a run is going it still answers the game's windows by itself, including the ones the run is working with. "
-        + TurnOn + "it off yourself for the run.", BlocksStart: false, InSettings: true);
-
-    private static readonly PluginNotice TextAdvanceNotPaused = new("TextAdvance isn't paused",
-        "While a run is going it still clicks through dialogue and quest windows by itself, including the ones the run is working with. "
-        + TurnOn + "it off yourself for the run.", BlocksStart: false, InSettings: true);
+    private static PluginNotice TextAdvanceNotPaused => new(L("TextAdvance isn't paused"),
+        L($"While a run is going it still clicks through dialogue and quest windows by itself, including the ones the run is working with. Turn on \"{PauseSetting}\" on the Security page, or switch it off yourself for the run."),
+        BlocksStart: false, InSettings: true);
 
     private static PluginNotice? NotPaused(bool yesAlready, bool textAdvance)
         => yesAlready && textAdvance ? BothNotPaused : yesAlready ? YesAlreadyNotPaused : textAdvance ? TextAdvanceNotPaused : null;
@@ -117,31 +116,31 @@ public static class PluginConflicts
     {
         var list = new List<PluginStatus>(3);
         if (s.YesAlready)
-            list.Add(held.YesAlready ? new PluginStatus(YesAlready, "paused now", StatusTone.Fine,
-                    pauseOthers ? UntilTheRunRests : "While custom deliveries are handed in.")
+            list.Add(held.YesAlready ? new PluginStatus(YesAlready, L("paused now"), StatusTone.Fine,
+                    pauseOthers ? UntilTheRunRests : L("While custom deliveries are handed in."))
                 : pauseOthers ? new PluginStatus(YesAlready, PausedForRuns, StatusTone.Fine)
-                : new PluginStatus(YesAlready, "not paused", StatusTone.Warning,
-                    "It stays active while a run is going, except while custom deliveries are handed in."));
+                : new PluginStatus(YesAlready, L("not paused"), StatusTone.Warning,
+                    L("It stays active while a run is going, except while custom deliveries are handed in.")));
         if (s.TextAdvance)
-            list.Add(held.TextAdvance ? new PluginStatus(TextAdvance, "paused now", StatusTone.Fine, UntilTheRunRests)
+            list.Add(held.TextAdvance ? new PluginStatus(TextAdvance, L("paused now"), StatusTone.Fine, UntilTheRunRests)
                 : pauseOthers ? new PluginStatus(TextAdvance, PausedForRuns, StatusTone.Fine)
-                : s.TextAdvanceActs ? new PluginStatus(TextAdvance, "not paused", StatusTone.Warning, "It stays active while a run is going.")
-                : new PluginStatus(TextAdvance, "not paused", StatusTone.Plain, "It's switched off right now, so it isn't in a run's way."));
+                : s.TextAdvanceActs ? new PluginStatus(TextAdvance, L("not paused"), StatusTone.Warning, L("It stays active while a run is going."))
+                : new PluginStatus(TextAdvance, L("not paused"), StatusTone.Plain, L("It's switched off right now, so it isn't in a run's way.")));
         if (s.Questionable)
             list.Add(s.QuestionableRunning switch
             {
-                true => new PluginStatus(Questionable, "running now", StatusTone.Warning, "A run won't start until it's stopped."),
-                false => new PluginStatus(Questionable, "can't be paused", StatusTone.Plain,
-                    "A run won't start while it's running. If it starts during a run, the run stops."),
+                true => new PluginStatus(Questionable, L("running now"), StatusTone.Warning, L("A run won't start until it's stopped.")),
+                false => new PluginStatus(Questionable, L("can't be paused"), StatusTone.Plain,
+                    L("A run won't start while it's running. If it starts during a run, the run stops.")),
                 // Loaded, but it doesn't say (an older version, or still starting up): nothing is promised then.
-                null => new PluginStatus(Questionable, "not answering", StatusTone.Plain,
-                    "Provenance can't tell whether it's running, so stop it yourself before a run."),
+                null => new PluginStatus(Questionable, L("not answering"), StatusTone.Plain,
+                    L("Provenance can't tell whether it's running, so stop it yourself before a run.")),
             });
         return list;
     }
 
-    private const string PausedForRuns = "paused while a run is going";
-    private const string UntilTheRunRests = "Until the run pauses, finishes or stops.";
+    private static string PausedForRuns => L("paused while a run is going");
+    private static string UntilTheRunRests => L("Until the run pauses, finishes or stops.");
 
     /// <summary>The three plugins and the setting in one line, for a bug report.</summary>
     public static string Describe(OtherPluginState s, bool pauseOthers, StopListHolds held)

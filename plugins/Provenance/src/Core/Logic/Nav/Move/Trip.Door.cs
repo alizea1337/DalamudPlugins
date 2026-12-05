@@ -1,5 +1,6 @@
 using System;
 using Provenance.Core.Logic.Nav.Ground;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Logic.Nav.Move;
 
@@ -12,7 +13,7 @@ public sealed partial class Trip
         Hold(s.Time);
         var door = legs[leg].Crossing!.Value;
         if (s.Time - phaseSince >= 8)
-            return MissedCrossing(door, s.Time, "The plot gate did not let the character through.", observed: false);
+            return MissedCrossing(door, s.Time, L("The plot gate did not let the character through."), observed: false);
         if (s.DoorOpen != true || s.Busy) return TripOrder.Still();
         if (Across(s.Position, door.To) <= 0.6f && MathF.Abs(s.Position.Y - door.To.Y) <= GroundSettings.Game.AgentClimb)
         {

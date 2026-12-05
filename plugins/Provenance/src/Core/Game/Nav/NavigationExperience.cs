@@ -6,6 +6,7 @@ using Provenance.Core.Logic.Diagnostics;
 using Provenance.Core.Logic.Nav.Ground;
 using Provenance.Core.Logic.Nav.Maps;
 using Provenance.Core.Logic.Nav.Move;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Game.Nav;
 
@@ -74,7 +75,7 @@ internal sealed class NavigationExperience
     private string? Save()
     {
         try { store.TrySave(path, out var warning); return warning; }
-        catch (Exception e) { return $"The learned stuck file could not be saved ({e.GetType().Name})."; }
+        catch (Exception e) { return L($"The learned stuck file could not be saved ({e.GetType().Name})."); }
     }
 
     public void Flush()

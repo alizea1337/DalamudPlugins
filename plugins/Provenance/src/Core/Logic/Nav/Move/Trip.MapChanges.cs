@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Numerics;
 using Provenance.Core.Logic.Nav.Ground;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Logic.Nav.Move;
 
@@ -49,10 +50,10 @@ public sealed partial class Trip
     {
         if (++mapReplans > 3)
         {
-            Fail("The ground on the way kept changing.");
+            Fail(L("The ground on the way kept changing."));
             return;
         }
-        Note = "The ground on the way changed. Finding a new way from here.";
+        Note = L("The ground on the way changed. Finding a new way from here.");
         mapChangedDuringTransfer = false;
         Enter(TripPhase.Replanning, now);
         replanAsked = false;

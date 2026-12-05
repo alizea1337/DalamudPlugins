@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using Provenance.Core.Logic.Character;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Tribes.Logic;
 
@@ -219,10 +220,10 @@ public static class TribeClasses
     /// <summary>"a crafter", "a Miner or Botanist", "a crafter, Miner or Botanist".</summary>
     public static string Who(TribeKind classes) => classes switch
     {
-        TribeKind.Crafter => "a crafter",
-        TribeKind.Gatherer => "a Miner or Botanist",
-        TribeKind.Either => "a crafter, Miner or Botanist",
-        _ => "a combat class",
+        TribeKind.Crafter => L("a crafter"),
+        TribeKind.Gatherer => L("a Miner or Botanist"),
+        TribeKind.Either => L("a crafter, Miner or Botanist"),
+        _ => L("a combat class"),
     };
 
     /// <summary>
@@ -247,15 +248,15 @@ public static class TribeClasses
     {
         if (!FightsOnAnotherJob(quest)) return null;
         if (who.CombatJob == 0)
-            return new QuestReadiness(0, NeedKind.CombatJob, "Has a fight: pick a combat job under Settings, Monster drops") { AboutCombatJob = true };
+            return new QuestReadiness(0, NeedKind.CombatJob, L("Has a fight: pick a combat job under Settings, Monster drops")) { AboutCombatJob = true };
         var name = ClassJobs.Abbreviation(who.CombatJob);
         if (who.Of(who.CombatJob) is not { Fights: true } job)
-            return new QuestReadiness(0, NeedKind.CombatJob, $"Has a fight, and Provenance has no combo for {name}: pick another combat job under Settings, Monster drops") { AboutCombatJob = true };
+            return new QuestReadiness(0, NeedKind.CombatJob, L($"Has a fight, and Provenance has no combo for {name}: pick another combat job under Settings, Monster drops")) { AboutCombatJob = true };
         if (job.Level < CrafterFightLevel)
-            return new QuestReadiness(0, NeedKind.ClassLevel, $"Has a fight: {name} is below level {CrafterFightLevel}") { AboutCombatJob = true };
+            return new QuestReadiness(0, NeedKind.ClassLevel, L($"Has a fight: {name} is below level {CrafterFightLevel}")) { AboutCombatJob = true };
         // The run changes from the crafter to it and back, so being on it now isn't enough.
         if (!job.HasGearset)
-            return new QuestReadiness(0, NeedKind.Gearset, $"Has a fight: no gearset saved for {name}") { AboutCombatJob = true };
+            return new QuestReadiness(0, NeedKind.Gearset, L($"Has a fight: no gearset saved for {name}")) { AboutCombatJob = true };
         return null;
     }
 
@@ -273,18 +274,18 @@ public static class TribeClasses
         {
             // What keeps the Monster drops job from it (the current job, had it qualified, would have been chosen).
             if (who.CombatJob == 0)
-                return new QuestReadiness(0, NeedKind.CombatJob, "Pick a combat job under Settings, Monster drops") { AboutCombatJob = true };
+                return new QuestReadiness(0, NeedKind.CombatJob, L("Pick a combat job under Settings, Monster drops")) { AboutCombatJob = true };
             var name = ClassJobs.Abbreviation(who.CombatJob);
             if (who.Of(who.CombatJob) is not { Fights: true } picked)
-                return new QuestReadiness(0, NeedKind.CombatJob, $"Provenance has no combo for {name}: pick another combat job under Settings, Monster drops") { AboutCombatJob = true };
+                return new QuestReadiness(0, NeedKind.CombatJob, L($"Provenance has no combo for {name}: pick another combat job under Settings, Monster drops")) { AboutCombatJob = true };
             return picked.Level < level
-                ? new QuestReadiness(0, NeedKind.ClassLevel, $"{name} is below level {level}") { AboutCombatJob = true }
-                : new QuestReadiness(0, NeedKind.Gearset, $"No gearset saved for {name}") { AboutCombatJob = true };
+                ? new QuestReadiness(0, NeedKind.ClassLevel, L($"{name} is below level {level}")) { AboutCombatJob = true }
+                : new QuestReadiness(0, NeedKind.Gearset, L($"No gearset saved for {name}")) { AboutCombatJob = true };
         }
         var atLevel = who.All.Any(c => c.Level >= level && CanTake(c, quest.Classes));
         return atLevel
-            ? new QuestReadiness(0, NeedKind.Gearset, $"Needs a saved gearset for {Who(quest.Classes)} at level {level}")
-            : new QuestReadiness(0, NeedKind.ClassLevel, $"Needs {Who(quest.Classes)} at level {level}");
+            ? new QuestReadiness(0, NeedKind.Gearset, L($"Needs a saved gearset for {Who(quest.Classes)} at level {level}"))
+            : new QuestReadiness(0, NeedKind.ClassLevel, L($"Needs {Who(quest.Classes)} at level {level}"));
     }
 
     /// <summary>
@@ -304,14 +305,13 @@ public static class TribeClasses
         if (quest.Craft?.For(job) is { } recipe)
         {
             if (recipe.EquipItem != 0 && !owns(recipe.EquipItem))
-                return new QuestReadiness(job, NeedKind.EquipItem, $"Needs {name(recipe.EquipItem)} equipped to craft it (the society's vendor sells it)");
+                return new QuestReadiness(job, NeedKind.EquipItem, L($"Needs {name(recipe.EquipItem)} equipped to craft it (the society's vendor sells it)"));
             var missing = recipe.Crystals
                 .Select(c => (c.ItemId, Need: c.Amount * QuestCraft.MostCrafts, Have: onHand(c.ItemId)))
                 .Where(c => c.Have < c.Need).ToList();
             if (missing.Count > 0)
                 return new QuestReadiness(job, NeedKind.Crystals,
-                    "Needs up to " + string.Join(" and ", missing.Select(c => $"{c.Need} {plural(c.ItemId)}"))
-                    + $" (you have {string.Join(" and ", missing.Select(c => c.Have.ToString("N0", CultureInfo.InvariantCulture)))})");
+                    L($"Needs up to {string.Join(L(" and "), missing.Select(c => $"{c.Need} {plural(c.ItemId)}"))} (you have {string.Join(L(" and "), missing.Select(c => c.Have.ToString("N0", CultureInfo.InvariantCulture)))})"));
         }
         return new QuestReadiness(job, NeedKind.None, null);
     }

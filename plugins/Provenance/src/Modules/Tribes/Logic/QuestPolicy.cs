@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Tribes.Logic;
 
@@ -86,6 +87,19 @@ public static class QuestPolicy
     private const string Stealth = "A stealth quest, done while a spell keeps you unseen and before it runs out: do it yourself for now";
     private const string OtherClass = "Has a step for a Miner, Botanist or Fisher partway through, and the run doesn't change to a gatherer inside a quest yet: do it yourself for now";
     private const string Emote = "An emote the quest names nobody for (it points at an area or an object): Provenance only emotes at someone it's sure of, so do this one yourself for now";
+    private const string Deliverance = "Ixal \"Deliverance\": a quota of deliveries, not steps the run can follow";
+
+    /// <summary>The reason in the language in use (the constants above are the English texts the tests and the table key on).</summary>
+    private static string Localised(string reason) => reason switch
+    {
+        Minigame => L("A shooting minigame: Provenance doesn't fake its result"),
+        Fate => L("A FATE quest: the run doesn't take part in FATEs"),
+        Stealth => L("A stealth quest, done while a spell keeps you unseen and before it runs out: do it yourself for now"),
+        OtherClass => L("Has a step for a Miner, Botanist or Fisher partway through, and the run doesn't change to a gatherer inside a quest yet: do it yourself for now"),
+        Emote => L("An emote the quest names nobody for (it points at an area or an object): Provenance only emotes at someone it's sure of, so do this one yourself for now"),
+        Deliverance => L("Ixal \"Deliverance\": a quota of deliveries, not steps the run can follow"),
+        _ => reason,
+    };
 
     /// <summary>
     /// The society quests with a snipe or bow minigame: Namazu's daily, three battle dailies, two rank quests. Their
@@ -102,7 +116,7 @@ public static class QuestPolicy
         // The nine ARR FATE dailies (Amalj'aa, Sylphs, Kobolds, Sahagin).
         [1245] = Fate, [1264] = Fate, [1284] = Fate, [1336] = Fate, [1364] = Fate, [1372] = Fate, [1379] = Fate, [1396] = Fate, [1409] = Fate,
         // Ixal "Deliverance": deliveries for quota points, with no quest steps to follow.
-        [1569] = "Ixal \"Deliverance\": a quota of deliveries, not steps the run can follow",
+        [1569] = Deliverance,
     };
 
     /// <summary>Miner and Botanist: the classes gatherer dailies are taken on.</summary>
@@ -111,25 +125,25 @@ public static class QuestPolicy
     /// <summary>The verdict on a society quest.</summary>
     public static QuestJudgement Judge(TribeQuest quest, PolicyOptions options = default)
     {
-        if (Never.TryGetValue(quest.Number, out var never)) return new QuestJudgement(PolicyRule.Never, never);
+        if (Never.TryGetValue(quest.Number, out var never)) return new QuestJudgement(PolicyRule.Never, Localised(never));
         // A minigame the list above doesn't have yet (a later patch's): the data still shows it.
-        if (quest.Has(StepKinds.Snipe)) return new QuestJudgement(PolicyRule.Never, Minigame);
+        if (quest.Has(StepKinds.Snipe)) return new QuestJudgement(PolicyRule.Never, Localised(Minigame));
         switch (quest.Kind)
         {
             case TribeQuestKind.RankUp:
-                return new QuestJudgement(PolicyRule.RankQuest, "A rank quest: do it yourself for now, a button for it comes in a later version");
+                return new QuestJudgement(PolicyRule.RankQuest, L("A rank quest: do it yourself for now, a button for it comes in a later version"));
             case TribeQuestKind.Unlock or TribeQuestKind.Side:
-                return new QuestJudgement(PolicyRule.StoryQuest, "A story quest: the run only does dailies");
+                return new QuestJudgement(PolicyRule.StoryQuest, L("A story quest: the run only does dailies"));
         }
-        if (quest.Has(StepKinds.Stealth)) return new QuestJudgement(PolicyRule.Stealth, Stealth);
-        if (quest.Has(StepKinds.OtherClass)) return new QuestJudgement(PolicyRule.OtherClass, OtherClass);
+        if (quest.Has(StepKinds.Stealth)) return new QuestJudgement(PolicyRule.Stealth, Localised(Stealth));
+        if (quest.Has(StepKinds.OtherClass)) return new QuestJudgement(PolicyRule.OtherClass, Localised(OtherClass));
         if (CannonQuests.Contains(quest.Number) && !CannonAims)
-            return new QuestJudgement(PolicyRule.NeedsHint, "Fires the Rolling Tankard's cannon, which has to be aimed: Provenance can't aim it yet");
-        if (quest.Has(StepKinds.EmoteUnnamed) || EmoteAtArea.Contains(quest.Number)) return new QuestJudgement(PolicyRule.NeedsHint, Emote);
+            return new QuestJudgement(PolicyRule.NeedsHint, L("Fires the Rolling Tankard's cannon, which has to be aimed: Provenance can't aim it yet"));
+        if (quest.Has(StepKinds.EmoteUnnamed) || EmoteAtArea.Contains(quest.Number)) return new QuestJudgement(PolicyRule.NeedsHint, Localised(Emote));
         if (options.AcceptedAs == FisherId && quest.Has(StepKinds.Gather | StepKinds.Fish))
-            return new QuestJudgement(PolicyRule.TakenAsFisher, "Taken as Fisher: the run does gatherer dailies as Miner or Botanist only");
+            return new QuestJudgement(PolicyRule.TakenAsFisher, L("Taken as Fisher: the run does gatherer dailies as Miner or Botanist only"));
         if (options.LeaveOutSay && quest.Has(StepKinds.Say))
-            return new QuestJudgement(PolicyRule.LeftOutSay, "Says a phrase in /say, and you chose to leave those out");
+            return new QuestJudgement(PolicyRule.LeftOutSay, L("Says a phrase in /say, and you chose to leave those out"));
         return QuestJudgement.Run;
     }
 

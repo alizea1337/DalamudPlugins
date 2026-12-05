@@ -10,6 +10,7 @@ using Provenance.Core.Game;
 using Provenance.Core.Logic.Planning;
 using Provenance.Core.Logic.Run;
 using Provenance.Core.Workers;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Orders.Run;
 
@@ -30,11 +31,12 @@ internal sealed partial class RunEngine
         if (buy.Count > 0)
         {
             Stage = RunStage.Learn;
-            Headline = "Buying at the scrip exchange";
+            Headline = L("Buying at the scrip exchange");
             buyingBooks = true;
             learnDeadline = default;
             Books.Begin(buy);
-            Add($"Buying with scrips first: {string.Join(", ", buy.Select(b => (b.Amount > 1 ? $"{b.Amount:N0}× " : "") + plans.Catalog!.ItemName(b.ItemId)))}.", false);
+            var buyList = string.Join(", ", buy.Select(b => (b.Amount > 1 ? $"{b.Amount:N0}× " : "") + plans.Catalog!.ItemName(b.ItemId)));
+            Add(L($"Buying with scrips first: {buyList}."), false);
             return;
         }
         ReadBooks();
@@ -47,9 +49,9 @@ internal sealed partial class RunEngine
         foreach (var l in LearnPlan.Learn.Where(l => GameState.BagCount(l.ItemId) > 0)) toLearn.Enqueue(l.ItemId);
         if (toLearn.Count == 0) { StartAfterLearning(); return; }
         Stage = RunStage.Learn;
-        Headline = "Learning";
+        Headline = L("Learning");
         learnDeadline = default;
-        Add($"Reading {toLearn.Count} {(toLearn.Count == 1 ? "book" : "books")} first.", false);
+        Add(toLearn.Count == 1 ? L($"Reading {toLearn.Count} book first.") : L($"Reading {toLearn.Count} books first."), false);
     }
 
     private void StartAfterLearning()
@@ -80,7 +82,7 @@ internal sealed partial class RunEngine
     {
         bookStop = true;
         booksBeforeStop = ScripBuysLeft();
-        Add("Buying what your scrips pay for now, before earning more.", false);
+        Add(L("Buying what your scrips pay for now, before earning more."), false);
         StartLearning();
     }
 
@@ -95,9 +97,9 @@ internal sealed partial class RunEngine
         {
             if (progress) scripRounds = 0;
             scripPhase = true;
-            LogScripRound($"{plans.PurchasesForLater} more to buy with scrips: ");
+            Add(L($"{plans.PurchasesForLater} more to buy with scrips: {ScripTaskList()}."), false);
         }
-        else Add("Bought with scrips; on to the order.", false);
+        else Add(L("Bought with scrips; on to the order."), false);
         StartRetainers();
     }
 
@@ -118,15 +120,19 @@ internal sealed partial class RunEngine
         plans.Rebuild();
         scripPhase = plans.ScripTasks.Count > 0;
         bookStop = false;
-        Add($"Out of {ItemName(bait)}: {(scripPhase ? "earning scrips, then buying more" : "buying more")} at the scrip exchange.", false);
+        Add(scripPhase ? L($"Out of {ItemName(bait)}: earning scrips, then buying more at the scrip exchange.") : L($"Out of {ItemName(bait)}: buying more at the scrip exchange."), false);
         if (scripPhase && ScripBuysNow() > 0) { BeginBookStop(); return; }
-        if (scripPhase) LogScripRound("Earning scrips first: ");
+        if (scripPhase) Add(L($"Earning scrips first: {ScripTaskList()}."), false);
         StartRetainers();
     }
 
+    /// <summary>The run's scrip round in the log; the lead texts are the engine's English ones, shown in the language in use.</summary>
     private void LogScripRound(string lead)
-        => Add(lead + string.Join(", ", plans.ScripTasks.Select(t =>
-            $"{t.Count}× {plans.Catalog!.ItemName(t.Option.ItemId)} for about {t.Expected:N0} {plans.Catalog!.ItemNamePlural(t.Option.Currency)}")) + ".", false);
+        => Add(lead == "Earning scrips first: " ? L($"Earning scrips first: {ScripTaskList()}.") : $"{lead}{ScripTaskList()}.", false);
+
+    private string ScripTaskList()
+        => string.Join(", ", plans.ScripTasks.Select(t =>
+            L($"{t.Count}× {plans.Catalog!.ItemName(t.Option.ItemId)} for about {t.Expected:N0} {plans.Catalog!.ItemNamePlural(t.Option.Currency)}")));
 
     /// <summary>More of each scrip collectable the bags still hold every ingredient for (at most 20).</summary>
     private List<CraftJob> ExtraCollectables()
@@ -151,9 +157,9 @@ internal sealed partial class RunEngine
         StopFisher();
         Stage = RunStage.TurnIn;
         placeTried = false; // the next round's crafting goes back to a crafting place
-        Headline = "Turning in collectables";
+        Headline = L("Turning in collectables");
         TurnIn.Begin(plans.ScripTasks.Select(t => t.Option.ItemId));
-        Add("Collectables done; turning them in for scrips.", false);
+        Add(L("Collectables done; turning them in for scrips."), false);
     }
 
     /// <summary>Scrips earned: plan again; earn more if still short (up to three rounds), else on to the order.</summary>
@@ -162,7 +168,7 @@ internal sealed partial class RunEngine
         if (TurnIn.TurnedIn == 0)
         {
             // Another round would end the same way: say why and stop.
-            Stop(TurnIn.Problem ?? "The appraiser took none of the collectables.", true, now: true);
+            Stop(TurnIn.Problem ?? L("The appraiser took none of the collectables."), true, now: true);
             return;
         }
         scripPhase = false;
@@ -172,12 +178,12 @@ internal sealed partial class RunEngine
         if (plans.ScripTasks.Count > 0)
         {
             // Rounds that buy no book in between go nowhere; a batch of books that needs several rounds is fine.
-            if (++scripRounds >= 3) { Stop("Still short of scrips after three rounds of collectables without buying anything with them; the plan says how many are missing.", true, now: true); return; }
+            if (++scripRounds >= 3) { Stop(L("Still short of scrips after three rounds of collectables without buying anything with them; the plan says how many are missing."), true, now: true); return; }
             if (ScripBuysNow() > 0) { BeginBookStop(); return; }
             scripPhase = true;
-            Add("Still short of scrips; another round of collectables.", true);
+            Add(L("Still short of scrips; another round of collectables."), true);
         }
-        else Add("Scrips earned; on to the order.", false);
+        else Add(L("Scrips earned; on to the order."), false);
         StartRetainers();
     }
 
@@ -209,16 +215,16 @@ internal sealed partial class RunEngine
             ReadBooks();
             return;
         }
-        if (Phase is RunPhase.Pausing) { Phase = RunPhase.Paused; Headline = "Paused"; return; }
+        if (Phase is RunPhase.Pausing) { Phase = RunPhase.Paused; Headline = L("Paused"); return; }
         if (Phase != RunPhase.Running) return;
         if (!toLearn.TryPeek(out var item)) { plans.Invalidate(); StartAfterLearning(); return; }
         var name = plans.Catalog!.ItemName(item);
-        Headline = "Learning";
-        Detail = "Reading " + name;
+        Headline = L("Learning");
+        Detail = L($"Reading {name}");
 
         if (Learned(item))
         {
-            Add($"Learned {name}.", false);
+            Add(L($"Learned {name}."), false);
             toLearn.Dequeue();
             learnDeadline = default;
             plans.Invalidate();
@@ -229,7 +235,7 @@ internal sealed partial class RunEngine
         if (Interact.Ready("SelectYesno") != null)
         {
             if (learnDeadline == default) learnDeadline = DateTime.UtcNow.AddSeconds(12);
-            else if (DateTime.UtcNow > learnDeadline) Stop($"Couldn't read {name}: {Questions.NotOursReason}.", true);
+            else if (DateTime.UtcNow > learnDeadline) Stop(L($"Couldn't read {name}: {Questions.NotOursReason}."), true);
             return;
         }
         if (learnDeadline == default)
@@ -239,7 +245,7 @@ internal sealed partial class RunEngine
             GameState.UseItem(item, false);
             return;
         }
-        if (DateTime.UtcNow > learnDeadline) Stop($"Couldn't read {name}. Use it from your bags yourself, then start again.", true);
+        if (DateTime.UtcNow > learnDeadline) Stop(L($"Couldn't read {name}. Use it from your bags yourself, then start again."), true);
     }
 
     /// <summary>Master books by their recipe book flag, folklore tomes by the item's learned state.</summary>

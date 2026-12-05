@@ -1,6 +1,7 @@
 using System;
 using System.Numerics;
 using Provenance.Core.Logic.Nav.Move;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Logic.Nav.Links;
 
@@ -178,18 +179,18 @@ public sealed class LinkTake
             if (!dialogue && across <= within && MathF.Abs(s.Position.Y - link.To.Y) <= ArriveRise)
                 return new LinkStep(LinkAct.Wait, Done: true);
             if (sceneTime >= SceneWait)
-                return Interrupted($"A scene kept the character busy after {link.What}", leftForPlayer: s.Window != LinkWindow.None && !OwnsWindow(s));
+                return Interrupted(L($"A scene kept the character busy after {link.What}"), leftForPlayer: s.Window != LinkWindow.None && !OwnsWindow(s));
             if (waitingForScene) return LinkStep.Wait;
             if (s.Time - movedAt >= Settle)
-                return Bad($"{Capital(link.What)} put the character down elsewhere ({NavText.Where(s.Position)}), not where Provenance's table has it ({NavText.Where(link.To)})");
+                return Bad(L($"{Capital(link.What)} put the character down elsewhere ({NavText.Where(s.Position)}), not where Provenance's table has it ({NavText.Where(link.To)})"));
             return LinkStep.Wait;
         }
 
         if (sceneTime >= SceneWait)
-            return Interrupted($"A scene kept the character busy at {link.What}", leftForPlayer: s.Window != LinkWindow.None && !OwnsWindow(s));
+            return Interrupted(L($"A scene kept the character busy at {link.What}"), leftForPlayer: s.Window != LinkWindow.None && !OwnsWindow(s));
         if (s.SceneBusy) return LinkStep.Wait;
 
-        if (s.Fighting) return Interrupted($"A fight started at {link.What}; it wasn't taken");
+        if (s.Fighting) return Interrupted(L($"A fight started at {link.What}; it wasn't taken"));
 
         // A window already up, or one after the holder refused, belongs to someone else even if its words match.
         if (s.Window != LinkWindow.None && !OwnsWindow(s))
@@ -197,12 +198,12 @@ public sealed class LinkTake
             if (double.IsNaN(foreignSince)) foreignSince = s.Time;
             held += dt;
             lastActivity = s.Time;
-            if (s.Time - foreignSince >= ForeignWait) return Interrupted($"A window at {link.What} stayed open (left for you to answer)", leftForPlayer: true);
+            if (s.Time - foreignSince >= ForeignWait) return Interrupted(L($"A window at {link.What} stayed open (left for you to answer)"), leftForPlayer: true);
             return LinkStep.Wait;
         }
         foreignSince = double.NaN;
 
-        if (s.Time - start - held > Limit) return Bad($"Taking {link.What} at {NavText.Where(link.From)} took too long");
+        if (s.Time - start - held > Limit) return Bad(L($"Taking {link.What} at {NavText.Where(link.From)} took too long"));
 
         if (s.Window != LinkWindow.None || s.Occupied) lastActivity = s.Time;
         switch (s.Window)
@@ -213,7 +214,7 @@ public sealed class LinkTake
             case LinkWindow.Menu:
                 if (!s.MenuHasOurs)
                 {
-                    end = new LinkStep(LinkAct.Wait, Failure: $"{Capital(link.What)}'s menu entry wasn't found (a quest may be needed, the stop may not be open yet, or the game words it otherwise).", EntryMissing: true);
+                    end = new LinkStep(LinkAct.Wait, Failure: L($"{Capital(link.What)}'s menu entry wasn't found (a quest may be needed, the stop may not be open yet, or the game words it otherwise)."), EntryMissing: true);
                     return end.Value with { Act = LinkAct.CloseMenu };
                 }
                 return new LinkStep(LinkAct.Choose);
@@ -232,17 +233,17 @@ public sealed class LinkTake
         {
             if (s.Time - answeredAt < ArriveWait) return LinkStep.Wait;
             answeredAt = double.NaN;
-            if (Tries >= MostTries) return Bad($"{Capital(link.What)} didn't take the character across");
+            if (Tries >= MostTries) return Bad(L($"{Capital(link.What)} didn't take the character across"));
         }
         else if (!double.IsNaN(lastClick) && (s.Time - lastClick < WindowWait || s.Time - lastActivity < WindowWait)) return LinkStep.Wait;
         if (Tries >= MostTries)
-            return Bad(talked ? $"The game said no to {link.What} (a quest or the fare may be needed)" : $"Talking to {link.What}'s {Holder} opened nothing");
+            return Bad(talked ? L($"The game said no to {link.What} (a quest or the fare may be needed)") : L($"Talking to {link.What}'s {Holder} opened nothing"));
         // The holder only needs to be targetable for the interaction itself. Boarding can hide it.
         if (!s.HolderHere)
         {
             if (double.IsNaN(missingSince)) missingSince = s.Time;
             if (s.Time - missingSince >= HolderWait)
-                return Bad($"{Capital(link.What)}'s {Holder} isn't there at {NavText.Where(link.From)} (a quest or the area's development may be needed first)");
+                return Bad(L($"{Capital(link.What)}'s {Holder} isn't there at {NavText.Where(link.From)} (a quest or the area's development may be needed first)"));
             return LinkStep.Wait;
         }
         missingSince = double.NaN;

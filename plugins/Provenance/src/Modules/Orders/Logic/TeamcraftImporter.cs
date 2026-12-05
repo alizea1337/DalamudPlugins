@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Provenance.Core.Logic.Catalog;
 using Provenance.Core.Logic.Orders;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Orders.Logic;
 
@@ -36,7 +37,7 @@ public static class TeamcraftImporter
         switch (kind)
         {
             case InputKind.Empty:
-                return new ImportResult { Kind = kind, Error = "Paste a Teamcraft link, import string or copied list first." };
+                return new ImportResult { Kind = kind, Error = L("Paste a Teamcraft link, import string or copied list first.") };
 
             case InputKind.ListLink:
             {
@@ -47,7 +48,7 @@ public static class TeamcraftImporter
                 }
                 catch (Exception e) when (e is not OperationCanceledException)
                 {
-                    return new ImportResult { Kind = kind, Error = "Couldn't load that list from Teamcraft: " + e.Message };
+                    return new ImportResult { Kind = kind, Error = L($"Couldn't load that list from Teamcraft: {e.Message}") };
                 }
                 var lines = new List<OrderLine>();
                 var done = 0;
@@ -58,14 +59,14 @@ public static class TeamcraftImporter
                     if (qty > 0) lines.Add(new OrderLine(e.ItemId, qty, e.RecipeId));
                 }
                 return lines.Count == 0
-                    ? new ImportResult { Kind = kind, ListName = doc.Name, AlreadyDone = done, Error = done > 0 ? "Every item on that list is already marked done in Teamcraft." : "That list has no final items." }
+                    ? new ImportResult { Kind = kind, ListName = doc.Name, AlreadyDone = done, Error = done > 0 ? L("Every item on that list is already marked done in Teamcraft.") : L("That list has no final items.") }
                     : new ImportResult { Kind = kind, ListName = doc.Name, Lines = lines, AlreadyDone = done };
             }
 
             case InputKind.ImportString:
                 return TeamcraftFormats.TryParseImportString(payload, out var parsed)
                     ? new ImportResult { Kind = kind, Lines = parsed }
-                    : new ImportResult { Kind = kind, Error = "That import string couldn't be read. Copy it again from Teamcraft." };
+                    : new ImportResult { Kind = kind, Error = L("That import string couldn't be read. Copy it again from Teamcraft.") };
 
             case InputKind.Text:
             {
@@ -84,12 +85,12 @@ public static class TeamcraftImporter
                     Lines = lines,
                     Unmatched = unmatched,
                     MaterialsSkipped = entries.Count - finals.Count,
-                    Error = lines.Count == 0 ? (unmatched.Count > 0 ? "None of the pasted item names matched your game language." : "No items found in the pasted text.") : null,
+                    Error = lines.Count == 0 ? (unmatched.Count > 0 ? L("None of the pasted item names matched your game language.") : L("No items found in the pasted text.")) : null,
                 };
             }
 
             default:
-                return new ImportResult { Kind = kind, Error = "That doesn't look like a Teamcraft link, import string or copied list." };
+                return new ImportResult { Kind = kind, Error = L("That doesn't look like a Teamcraft link, import string or copied list.") };
         }
     }
 

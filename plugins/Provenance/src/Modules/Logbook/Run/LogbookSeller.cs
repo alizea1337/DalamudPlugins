@@ -9,13 +9,14 @@ using Provenance.Core.Game;
 using Provenance.Core.Logic.Nav.Links;
 using Provenance.Modules.Logbook.Game;
 using Provenance.Modules.Logbook.Logic;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Logbook.Run;
 
 /// <summary>One visit to a gil merchant. Every physical stack is chosen afresh by the current run's ledger.</summary>
 internal sealed unsafe class LogbookSeller(CoreContext core, Func<LogSaleSelection> next, Action<LogSaleSlot> forgetStack) : ILogSaleCounter
 {
-    public const string CheckLastSale = "Check your bags and the merchant's shop, then press Resume. If the last sale still cannot be confirmed, stop Logbook and start a new run.";
+    public static string CheckLastSale => L("Check your bags and the merchant's shop, then press Resume. If the last sale still cannot be confirmed, stop Logbook and start a new run.");
     private enum Step { Idle, Travel, Talk, Choose, Context, DismissContext, Receipt, Close, Done, Failed }
     private readonly Travel travel = new() { RoofAware = true };
     private Step step;
@@ -41,16 +42,16 @@ internal sealed unsafe class LogbookSeller(CoreContext core, Func<LogSaleSelecti
         character = Services.PlayerState.ContentId;
         if (!CheckGil(LogbookShop.Gil, first)) return;
         if (ShopOrMenuOpen || Interact.IsOpen("Talk") || LogbookShop.AnyDialog)
-        { Fail("Close the open shop or dialogue before Logbook visits a merchant."); return; }
+        { Fail(L("Close the open shop or dialogue before Logbook visits a merchant.")); return; }
         vendor = Merchant();
-        if (vendor == null) { Fail("Logbook could not find a gil merchant you can reach."); return; }
+        if (vendor == null) { Fail(L("Logbook could not find a gil merchant you can reach.")); return; }
         var npc = Interact.Nearest(ObjectKind.EventNpc, id => id == vendor.NpcId);
         if (npc != null && Services.ClientState.TerritoryType == vendor.TerritoryId && Interact.InReach(npc) == true)
-        { Move(Step.Talk, $"Opening the shop at {vendor.NpcName}", 30); return; }
-        if (!Vnav.Available) { Fail("Navigation is unavailable for the trip to the merchant."); return; }
+        { Move(Step.Talk, L($"Opening the shop at {vendor.NpcName}"), 30); return; }
+        if (!Vnav.Available) { Fail(L("Navigation is unavailable for the trip to the merchant.")); return; }
         travel.GoTo(vendor.NpcName, vendor.TerritoryId, vendor.Position, 3.5f,
             () => Interact.Nearest(ObjectKind.EventNpc, id => id == vendor.NpcId)?.Position, useAethernet: false);
-        Move(Step.Travel, $"Visiting {vendor.NpcName} to sell Logbook items", 360);
+        Move(Step.Travel, L($"Visiting {vendor.NpcName} to sell Logbook items"), 360);
     }
 
     private bool Ready => LogbookCharacter.Ready && character != 0 && Services.PlayerState.ContentId == character;
@@ -83,18 +84,18 @@ internal sealed unsafe class LogbookSeller(CoreContext core, Func<LogSaleSelecti
         if (now >= (transaction?.Deadline ?? deadline))
         {
             if (transaction != null) TickReceipt(now);
-            else Fail("The merchant visit took too long.");
+            else Fail(L("The merchant visit took too long."));
             return;
         }
         if (!Ready || now < nextAction) return;
         if (step == Step.Travel)
         {
             if (ShopOrMenuOpen || Interact.IsOpen("Talk") || Interact.IsOpen("TelepotTown") || LogbookShop.AnyDialog)
-            { Fail("A dialogue opened on the way to the merchant. Close it before resuming."); return; }
+            { Fail(L("A dialogue opened on the way to the merchant. Close it before resuming.")); return; }
             travel.Tick();
             Status = travel.Status;
-            if (travel.Current == Travel.State.Failed) Fail(travel.Failure ?? "Could not reach the merchant.");
-            else if (travel.Current == Travel.State.Arrived) Move(Step.Talk, $"Opening the shop at {vendor!.NpcName}", 30);
+            if (travel.Current == Travel.State.Failed) Fail(travel.Failure ?? L("Could not reach the merchant."));
+            else if (travel.Current == Travel.State.Arrived) Move(Step.Talk, L($"Opening the shop at {vendor!.NpcName}"), 30);
             return;
         }
         if (Scene.Busy) return;
@@ -105,13 +106,13 @@ internal sealed unsafe class LogbookSeller(CoreContext core, Func<LogSaleSelecti
             return;
         }
         if (LogbookShop.Open() != (vendor!.ShopId, shopWindow))
-        { Fail("The merchant's shop changed or closed during the visit."); return; }
+        { Fail(L("The merchant's shop changed or closed during the visit.")); return; }
         switch (step)
         {
             case Step.Choose: Choose(); break;
             case Step.Context: Select(); break;
             case Step.DismissContext:
-                if (!Interact.IsOpen("ContextMenu")) Move(Step.Choose, "Checking the next Logbook stack", 12);
+                if (!Interact.IsOpen("ContextMenu")) Move(Step.Choose, L("Checking the next Logbook stack"), 12);
                 break;
             case Step.Receipt: TickReceipt(now); break;
         }
@@ -120,35 +121,35 @@ internal sealed unsafe class LogbookSeller(CoreContext core, Func<LogSaleSelecti
     private void Talk(DateTime now)
     {
         var offer = vendor!;
-        if (LogbookShop.AnyDialog) { Fail("Another dialogue opened before the merchant was ready."); return; }
+        if (LogbookShop.AnyDialog) { Fail(L("Another dialogue opened before the merchant was ready.")); return; }
         if (Interact.IsOpen("Shop"))
         {
-            if (!spoke) { Fail("Another shop was already open."); return; }
+            if (!spoke) { Fail(L("Another shop was already open.")); return; }
             if (LogbookShop.Open() is not { } open) return;
-            if (open.Shop != offer.ShopId) { Fail("The merchant opened a different shop."); return; }
+            if (open.Shop != offer.ShopId) { Fail(L("The merchant opened a different shop.")); return; }
             shopWindow = open.Window;
             Interact.StopApproach(actor);
-            Move(Step.Choose, "Checking the items Logbook can sell", 12);
+            Move(Step.Choose, L("Checking the items Logbook can sell"), 12);
             return;
         }
         if (Interact.Menu() is { } menu)
         {
-            if (!spoke || Services.Targets.Target?.GameObjectId != actor) { Fail("Another menu is open."); return; }
+            if (!spoke || Services.Targets.Target?.GameObjectId != actor) { Fail(L("Another menu is open.")); return; }
             var matches = menu.Where(m => offer.MenuLabels.Any(label => MenuText.Same(m.Text, label))).ToArray();
-            if (matches.Length != 1) { Fail($"Could not identify the gil shop at {offer.NpcName}."); return; }
+            if (matches.Length != 1) { Fail(L($"Could not identify the gil shop at {offer.NpcName}.")); return; }
             matches[0].Select();
             nextAction = now.AddSeconds(0.7);
             return;
         }
         if (Interact.IsOpen("Talk"))
         {
-            if (!spoke || Services.Targets.Target?.GameObjectId != actor) { Fail("Another conversation is open."); return; }
+            if (!spoke || Services.Targets.Target?.GameObjectId != actor) { Fail(L("Another conversation is open.")); return; }
             if (Interact.SkipTalk()) nextAction = now.AddSeconds(0.5);
             return;
         }
         if (spoke) return;
         var npc = Interact.Nearest(ObjectKind.EventNpc, id => id == offer.NpcId);
-        if (Services.ClientState.TerritoryType != offer.TerritoryId || npc == null) { Fail($"Could not find {offer.NpcName} here."); return; }
+        if (Services.ClientState.TerritoryType != offer.TerritoryId || npc == null) { Fail(L($"Could not find {offer.NpcName} here.")); return; }
         if (Interact.Refusal(npc) is { } why) { Fail(why); return; }
         actor = npc.GameObjectId;
         spoke = Interact.With(npc);
@@ -157,14 +158,14 @@ internal sealed unsafe class LogbookSeller(CoreContext core, Func<LogSaleSelecti
 
     private void Choose()
     {
-        if (LogbookShop.AnyDialog) { Fail("Another inventory menu or dialogue opened at the merchant."); return; }
+        if (LogbookShop.AnyDialog) { Fail(L("Another inventory menu or dialogue opened at the merchant.")); return; }
         if (!LogbookShop.Idle) return;
         var selection = next();
         if (!selection.Readable) return;
         if (selection.Stack is not { } candidate)
         {
             Interact.Close("Shop");
-            Move(Step.Close, "Closing the merchant's shop", 8);
+            Move(Step.Close, L("Closing the merchant's shop"), 8);
             return;
         }
         selected = candidate;
@@ -175,35 +176,35 @@ internal sealed unsafe class LogbookSeller(CoreContext core, Func<LogSaleSelecti
         }
         if (requestedBags && openedBags == 0) openedBags = LogbookShop.InventoryWindow;
         if (LogbookShop.OpenContext(candidate, out contextOwner))
-            Move(Step.Context, "Selecting the Logbook stack to sell", 8);
+            Move(Step.Context, L("Selecting the Logbook stack to sell"), 8);
     }
 
     private void Select()
     {
         if (Interact.IsOpen("SelectYesno") || Interact.IsOpen("InputNumeric"))
-        { Fail("An unexpected question opened before selling."); return; }
+        { Fail(L("An unexpected question opened before selling.")); return; }
         if (Interact.Ready("ContextMenu") == null) return;
         // Check the remaining crafting needs and stock again at the actual sale, after all travel and menu waits.
-        if (!LogbookShop.OwnsContext(selected, contextOwner)) { Fail("The selected stack or its inventory menu changed."); return; }
+        if (!LogbookShop.OwnsContext(selected, contextOwner)) { Fail(L("The selected stack or its inventory menu changed.")); return; }
         var maySell = next().MaySell(selected);
         if (maySell == null) return;
         if (maySell == false)
         {
             Interact.Close("ContextMenu");
-            Move(Step.DismissContext, "Keeping the stack and checking the remaining Logbook items", 8);
+            Move(Step.DismissContext, L("Keeping the stack and checking the remaining Logbook items"), 8);
             return;
         }
         if (!LogbookShop.Idle || LogbookShop.Count(selected) is not { } before || before < selected.Quantity) return;
         var gil = LogbookShop.Gil;
         if (!CheckGil(gil, selected)) return;
-        Move(Step.Receipt, "Waiting for the merchant to pay for the stack", 12);
+        Move(Step.Receipt, L("Waiting for the merchant to pay for the stack"), 12);
         transaction = new(new LogSaleReceipt(before, selected.Quantity, gil.GetValueOrDefault()), deadline);
         // Set the pending receipt before sending the click, so even an exception cannot cause another sale attempt.
         if (!LogbookShop.ClickSell(selected, contextOwner))
         {
             transaction = null;
             step = Step.Context;
-            Fail("This merchant did not offer to buy the selected stack.");
+            Fail(L("This merchant did not offer to buy the selected stack."));
         }
     }
 
@@ -222,12 +223,12 @@ internal sealed unsafe class LogbookSeller(CoreContext core, Func<LogSaleSelecti
         }
         if (progress == LogSaleProgress.Wait)
         {
-            if (sale.Declining) Status = "Keeping the stack in your bags";
+            if (sale.Declining) Status = L("Keeping the stack in your bags");
             return;
         }
         transaction = null;
         if (progress == LogSaleProgress.Sold || sale.ProtectedStack) forgetStack(selected);
-        Move(Step.Choose, "Checking the next Logbook stack", 12);
+        Move(Step.Choose, L("Checking the next Logbook stack"), 12);
     }
 
     LogSalePrompt? ILogSaleCounter.Prompt => Ready && !Scene.Busy && vendor != null && LogbookShop.Open() == (vendor.ShopId, shopWindow)
@@ -273,7 +274,7 @@ internal sealed unsafe class LogbookSeller(CoreContext core, Func<LogSaleSelecti
     {
         if (LogSaleReceipt.CanReceiveGil(gil, Services.Condition[ConditionFlag.OnFreeTrial],
                 merchantQuote ?? LogbookShop.UnitPrice(stack.ItemId), stack.Quantity, merchantQuote == null && stack.HighQuality)) return true;
-        Fail(gil == null ? "Logbook could not read your gil balance." : "You cannot receive the full price of this stack. Spend some gil before selling.");
+        Fail(gil == null ? L("Logbook could not read your gil balance.") : L("You cannot receive the full price of this stack. Spend some gil before selling."));
         return false;
     }
 
@@ -310,7 +311,7 @@ internal sealed unsafe class LogbookSeller(CoreContext core, Func<LogSaleSelecti
         actor = shopWindow = contextOwner = openedBags = 0;
     }
 
-    private void Finish() { Cancel(); step = Step.Done; Status = "Finished selling Logbook items"; }
+    private void Finish() { Cancel(); step = Step.Done; Status = L("Finished selling Logbook items"); }
     private void Fail(string reason)
     {
         Cancel();

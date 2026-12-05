@@ -6,6 +6,7 @@ using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Provenance.Core.Logic.Run;
 using Provenance.Core.UI.Theme;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.UI;
 
@@ -115,15 +116,15 @@ internal sealed class CompactCard
         using (Ui.F.Strong.Push())
             dl.AddText(new Vector2(x0 + 24 * s, pos.Y + 24 * s - ImGui.GetTextLineHeight() / 2), Palette.U32(Palette.Text), "Provenance");
         ImGui.SetCursorScreenPos(new Vector2(pos.X + size.X - pad - 58 * s, pos.Y + 10 * s));
-        if (Ui.IconButton("##expand", FontAwesomeIcon.ExpandAlt, "Full view", size: 28)) expand();
+        if (Ui.IconButton("##expand", FontAwesomeIcon.ExpandAlt, L("Full view"), size: 28)) expand();
         ImGui.SameLine(0, 2 * s);
-        if (Ui.IconButton("##closec", FontAwesomeIcon.Times, "Close", size: 28)) close();
+        if (Ui.IconButton("##closec", FontAwesomeIcon.Times, L("Close"), size: 28)) close();
     }
 
     private static void DrawEmpty(ImDrawListPtr dl, Vector2 pos, Vector2 size, float s)
     {
         var c = pos + size / 2;
-        string title = "Nothing is running", sub = "Start a run from its page in the full view.";
+        string title = L("Nothing is running"), sub = L("Start a run from its page in the full view.");
         Vector2 ts;
         using (Ui.F.Strong.Push())
         {
@@ -274,7 +275,7 @@ internal sealed class CompactCard
     private void DrawSteps(ImDrawListPtr dl, Vector2 at, float inner, float s, CompactDetails details)
     {
         using (Ui.F.Strong.Push())
-            dl.AddText(at, Palette.U32(Palette.Text), "Next");
+            dl.AddText(at, Palette.U32(Palette.Text), L("Next"));
         var steps = details.Next.Take(3).ToArray();
         nextRows.Update(steps.Select((st, i) => st.Text + "\u0001" + st.Icon).ToArray(), ImGui.GetIO().DeltaTime, Ui.ReduceMotion);
         var listTop = at.Y + 22 * s;
@@ -321,11 +322,11 @@ internal sealed class CompactCard
         var y = at.Y;
         if (label)
         {
-            using (Ui.F.Strong.Push()) dl.AddText(at, Palette.U32(Palette.Text), "Latest");
+            using (Ui.F.Strong.Push()) dl.AddText(at, Palette.U32(Palette.Text), L("Latest"));
             y += 22 * s;
             if (log.Count == 0)
             {
-                dl.AddText(new Vector2(at.X, y), Palette.U32(Palette.TextMuted), "Nothing logged yet.");
+                dl.AddText(new Vector2(at.X, y), Palette.U32(Palette.TextMuted), L("Nothing logged yet."));
                 return;
             }
         }

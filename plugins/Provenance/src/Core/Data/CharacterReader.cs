@@ -6,6 +6,7 @@ using FFXIVClientStructs.FFXIV.Client.UI.Misc;
 using Lumina.Excel.Sheets;
 using Provenance.Core.Logic.Character;
 using GamePlayerState = FFXIVClientStructs.FFXIV.Client.Game.UI.PlayerState;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Data;
 
@@ -55,7 +56,7 @@ internal static unsafe class CharacterReader
             if (buffed)
             {
                 live = null;
-                notes.Add("Food or medicine is active, so this check didn't measure base stats. Check again without them for exact numbers.");
+                notes.Add(L("Food or medicine is active, so this check didn't measure base stats. Check again without them for exact numbers."));
             }
             else
             {
@@ -65,7 +66,7 @@ internal static unsafe class CharacterReader
         }
         else
         {
-            notes.Add("Switch to a crafter or gatherer before checking to measure base stats; until then, other jobs show gear stats only.");
+            notes.Add(L("Switch to a crafter or gatherer before checking to measure base stats; until then, other jobs show gear stats only."));
         }
 
         foreach (var job in ClassJobs.Crafters.Concat(ClassJobs.Gatherers))

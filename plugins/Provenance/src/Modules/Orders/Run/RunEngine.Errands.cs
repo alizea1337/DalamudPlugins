@@ -5,6 +5,7 @@ using Provenance.Core.Data;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Planning;
 using Provenance.Core.Workers;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Orders.Run;
 
@@ -16,9 +17,9 @@ internal sealed partial class RunEngine
         var work = core.Config.Stock.Retainers ? RetainerWork() : new();
         if (work.Count == 0) { StartLearning(); return; }
         Stage = RunStage.Retainers;
-        Headline = "Taking items from retainers";
+        Headline = L("Taking items from retainers");
         Retainers.Begin(work);
-        Add($"Taking items from {work.Count} {(work.Count == 1 ? "retainer" : "retainers")}.", false);
+        Add(work.Count == 1 ? L($"Taking items from {work.Count} retainer.") : L($"Taking items from {work.Count} retainers."), false);
     }
 
     private void StartVendors()
@@ -27,10 +28,13 @@ internal sealed partial class RunEngine
         var purchases = Purchases();
         if (purchases.Count == 0) { StartHunt(); return; }
         Stage = RunStage.Vendors;
-        Headline = "Buying from vendors";
+        Headline = L("Buying from vendors");
         Shopper.Begin(purchases);
         var stops = purchases.Select(p => p.Offer.NpcId).Distinct().Count();
-        Add($"Buying {purchases.Count} {(purchases.Count == 1 ? "item" : "items")} from {stops} {(stops == 1 ? "vendor" : "vendors")}.", false);
+        var buying = purchases.Count;
+        Add(buying == 1
+            ? stops == 1 ? L($"Buying {buying} item from {stops} vendor.") : L($"Buying {buying} item from {stops} vendors.")
+            : stops == 1 ? L($"Buying {buying} items from {stops} vendor.") : L($"Buying {buying} items from {stops} vendors."), false);
     }
 
     private List<HuntOrder> HuntOrders(out uint? noSpot) => MaterialStops.Hunts(core, ActivePlan, out noSpot);
@@ -41,9 +45,11 @@ internal sealed partial class RunEngine
         var orders = HuntOrders(out _);
         if (orders.Count == 0) { StartGatherOrCraft(); return; }
         Stage = RunStage.Hunt;
-        Headline = "Farming monster drops";
+        Headline = L("Farming monster drops");
         Hunt.Begin(orders, core.Config.Combat.ClassJob);
-        Add($"Farming {string.Join(", ", orders.Select(o => $"{o.Amount}× {core.Plans.Catalog!.ItemName(o.ItemId)}"))} as {Core.Logic.Character.ClassJobs.Abbreviation(core.Config.Combat.ClassJob)}.", false);
+        var farming = string.Join(", ", orders.Select(o => $"{o.Amount}× {core.Plans.Catalog!.ItemName(o.ItemId)}"));
+        var farmer = Core.Logic.Character.ClassJobs.Abbreviation(core.Config.Combat.ClassJob);
+        Add(L($"Farming {farming} as {farmer}."), false);
     }
 
     /// <summary>

@@ -7,6 +7,7 @@ using Provenance.Core.Game;
 using Provenance.Core.Logic.Run;
 using Provenance.Modules.Logbook.Game;
 using Provenance.Modules.Logbook.Logic;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Logbook.Run;
 
@@ -20,7 +21,7 @@ internal sealed class LogbookRun(CoreContext core, IReadOnlyDictionary<LogKind, 
 
     public const string Key = "logbook";
     public string Name => Key;
-    public string BusyMessage => "The Logbook expedition is running.";
+    public string BusyMessage => L("The Logbook expedition is running.");
     public LogKind Kind { get; private set; }
     public bool Active => session?.Active == true;
     public bool Paused => session?.Paused == true;
@@ -31,27 +32,29 @@ internal sealed class LogbookRun(CoreContext core, IReadOnlyDictionary<LogKind, 
     public string Status => session?.Status ?? "";
     /// <summary>The entry being worked on now, if any.</summary>
     public LogEntry? Current => session?.Current;
-    public string? StatusLine => Active ? $"{Kind} · {Status}" : null;
+    public string? StatusLine => Active ? $"{KindName(Kind)} · {Status}" : null;
+
+    private static string KindName(LogKind kind) => kind switch { LogKind.Crafting => L("Crafting"), LogKind.Gathering => L("Gathering"), _ => L("Fishing") };
 
     public string? Start(LogKind kind)
     {
         if (Active) return BusyMessage;
         if (core.Activities.Blocker(this) is { } busy) return busy;
         if (OtherPlugins.StartBlocker(lookFirst: true) is { } conflict) return conflict;
-        if (core.PlaceTest.Running) return "Finish the trip on the Places page first.";
-        if (!LogbookCharacter.Ready || Services.Objects.LocalPlayer is not { } player) return "Wait for your character to finish loading.";
-        if (InDuty || player.IsDead) return "Start Logbook outside a duty, with your character ready to act.";
-        if (core.Plans.Catalog is not { } catalog) return "The game data is still loading.";
-        if (kind != LogKind.Crafting && !Vnav.Available) return "Navigation is unavailable. Check the Navigation page.";
+        if (core.PlaceTest.Running) return L("Finish the trip on the Places page first.");
+        if (!LogbookCharacter.Ready || Services.Objects.LocalPlayer is not { } player) return L("Wait for your character to finish loading.");
+        if (InDuty || player.IsDead) return L("Start Logbook outside a duty, with your character ready to act.");
+        if (core.Plans.Catalog is not { } catalog) return L("The game data is still loading.");
+        if (kind != LogKind.Crafting && !Vnav.Available) return L("Navigation is unavailable. Check the Navigation page.");
         var discipline = disciplines[kind];
         if (InventoryBlocker() is { } inventory) return inventory;
         if (GearBlocker() is { } occupied) return occupied;
         var entries = discipline.Entries(catalog);
-        if (entries.Count == 0) return "The game has supplied no entries for this log.";
+        if (entries.Count == 0) return L("The game has supplied no entries for this log.");
         if (kind == LogKind.Crafting)
         {
             entries = LogJobs.Pick(entries, core.Config.LogbookCraftJobs);
-            if (entries.Count == 0) return "The picked jobs have no crafting log entries.";
+            if (entries.Count == 0) return L("The picked jobs have no crafting log entries.");
         }
         core.Plans.CheckCharacter();
         character = Services.PlayerState.ContentId;
@@ -70,7 +73,7 @@ internal sealed class LogbookRun(CoreContext core, IReadOnlyDictionary<LogKind, 
         core.Config.Save();
         DebugLog.BeginSession(Key);
         lines.Clear();
-        Note($"Started the {kind} log.");
+        Note(kind switch { LogKind.Crafting => L("Started the Crafting log."), LogKind.Gathering => L("Started the Gathering log."), _ => L("Started the Fishing log.") });
         return null;
     }
 
@@ -83,9 +86,9 @@ internal sealed class LogbookRun(CoreContext core, IReadOnlyDictionary<LogKind, 
     {
         foreach (var discipline in disciplines.Values)
             if (discipline.StartBlocker() is { } reason) return reason;
-        if (Services.Condition[ConditionFlag.Gathering]) return "Leave the gathering point before starting an entry.";
+        if (Services.Condition[ConditionFlag.Gathering]) return L("Leave the gathering point before starting an entry.");
         if (Services.Condition[ConditionFlag.ExecutingCraftingAction] || Interact.IsOpen("Synthesis"))
-            return "Finish your current synthesis before starting an entry.";
+            return L("Finish your current synthesis before starting an entry.");
         return null;
     }
 
@@ -96,7 +99,7 @@ internal sealed class LogbookRun(CoreContext core, IReadOnlyDictionary<LogKind, 
         var who = Services.PlayerState.IsLoaded ? Services.PlayerState.ContentId : 0;
         if (!Services.ClientState.IsLoggedIn || Services.Condition[ConditionFlag.LoggingOut] || who != 0 && who != character)
         {
-            Stop("The character changed or logged out.", true, true);
+            Stop(L("The character changed or logged out."), true, true);
             return;
         }
         if (who == 0 || Services.Objects.LocalPlayer == null ||
@@ -104,19 +107,19 @@ internal sealed class LogbookRun(CoreContext core, IReadOnlyDictionary<LogKind, 
         {
             outputs?.Tick();
             if (loadingBy == default) loadingBy = now.AddMinutes(2);
-            if (now >= loadingBy) Stop("The area did not finish loading.", true, true);
+            if (now >= loadingBy) Stop(L("The area did not finish loading."), true, true);
             return;
         }
         if (InDuty || Services.Objects.LocalPlayer.IsDead)
         {
-            Stop("Your character can no longer work on this log.", true, true);
+            Stop(L("Your character can no longer work on this log."), true, true);
             return;
         }
         outputs!.Tick();
         if (!outputs.InventoryReady)
         {
             if (loadingBy == default) loadingBy = now.AddMinutes(2);
-            if (now >= loadingBy) Stop("Your bags did not finish loading.", true, true);
+            if (now >= loadingBy) Stop(L("Your bags did not finish loading."), true, true);
             return;
         }
         loadingBy = default;
@@ -130,7 +133,7 @@ internal sealed class LogbookRun(CoreContext core, IReadOnlyDictionary<LogKind, 
         var added = run.Added;
         run.Tick(now, Services.ClientState.TerritoryType, limit, LogSession.InventoryBlocker(free, core.Config.Security.MinFreeSlots), sellOutputs, free);
         if (Kind == LogKind.Crafting && run.Added > added && previous != null) sales!.RecipeCompleted(previous.Id);
-        if (run.Current != previous && run.Current is { } next) Note($"Working on {next.Name} (log entry {next.Id}).");
+        if (run.Current != previous && run.Current is { } next) Note(L($"Working on {next.Name} (log entry {next.Id})."));
         if (!run.Active || run.Paused) Note(run.Status);
         if (!run.Active) ClearOutputs();
     }
@@ -144,7 +147,7 @@ internal sealed class LogbookRun(CoreContext core, IReadOnlyDictionary<LogKind, 
     public void Resume()
     {
         if (!Paused) return;
-        if (outputs?.InventoryReady != true) { Services.Chat.PrintError("[Provenance] Wait for your bags to finish loading."); return; }
+        if (outputs?.InventoryReady != true) { Services.Chat.PrintError("[Provenance] " + L("Wait for your bags to finish loading.")); return; }
         if (sales?.ResumeBlocker() is { } saleProblem) { Services.Chat.PrintError("[Provenance] " + saleProblem); return; }
         if (OtherPlugins.StartBlocker(lookFirst: true) is { } conflict) { Note(conflict); Services.Chat.PrintError("[Provenance] " + conflict); return; }
         var free = Stock.FreeSlots();
@@ -154,10 +157,10 @@ internal sealed class LogbookRun(CoreContext core, IReadOnlyDictionary<LogKind, 
         session!.Resume();
     }
 
-    public void Stop(string reason = "Stopped.", bool problem = false, bool now = false)
+    public void Stop(string? reason = null, bool problem = false, bool now = false)
     {
         if (!Active) return;
-        session!.Stop(reason, problem, now, DateTimeOffset.UtcNow);
+        session!.Stop(reason ?? L("Stopped."), problem, now, DateTimeOffset.UtcNow);
         if (!Active) { ClearOutputs(); Note(Status); }
     }
 
@@ -183,7 +186,7 @@ internal sealed class LogbookRun(CoreContext core, IReadOnlyDictionary<LogKind, 
 
     public void Unload()
     {
-        Stop("Provenance was unloaded.", true, true);
+        Stop(L("Provenance was unloaded."), true, true);
         ClearOutputs();
         foreach (var discipline in disciplines.Values) discipline.Reset();
     }

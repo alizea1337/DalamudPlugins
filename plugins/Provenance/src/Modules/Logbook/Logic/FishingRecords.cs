@@ -1,4 +1,5 @@
 using System;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Logbook.Logic;
 
@@ -32,8 +33,8 @@ internal static class FishingRecords
 
     public static string? StartBlocker(bool reelingIn, bool anglerActive, bool gearOut)
     {
-        if (reelingIn || anglerActive) return "Wait for the previous fishing session to finish.";
-        return gearOut ? "Put the rod away or close the spearfishing window first." : null;
+        if (reelingIn || anglerActive) return L("Wait for the previous fishing session to finish.");
+        return gearOut ? L("Put the rod away or close the spearfishing window first.") : null;
     }
 }
 

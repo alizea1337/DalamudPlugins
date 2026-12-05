@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Provenance.Core.Data;
 using Provenance.Core.Logic.Diagnostics;
 using Provenance.Core.Workers;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Game;
 
@@ -38,10 +39,10 @@ internal static class SelfCheck
     {
         if (busy)
         {
-            Services.Chat.Print("[Provenance] The self-check is already running; its result follows in a moment.");
+            Services.Chat.Print("[Provenance] " + L("The self-check is already running; its result follows in a moment."));
             return;
         }
-        Services.Chat.Print("[Provenance] Self-check started; the result follows in a few seconds.");
+        Services.Chat.Print("[Provenance] " + L("Self-check started; the result follows in a few seconds."));
         var parts = core.SelfChecks.ToList();
         var watch = Stopwatch.StartNew();
         busy = true;
@@ -53,7 +54,7 @@ internal static class SelfCheck
                 {
                     busy = false;
                     Services.Log.Error(e, "Self-check failed");
-                    Services.Chat.PrintError("[Provenance] The self-check failed; the log has the error.");
+                    Services.Chat.PrintError("[Provenance] " + L("The self-check failed; the log has the error."));
                 }
             }));
     }

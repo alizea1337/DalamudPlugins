@@ -8,6 +8,7 @@ using FFXIVClientStructs.FFXIV.Client.System.Input;
 using FFXIVClientStructs.FFXIV.Client.UI;
 using Provenance.Core.Logic.Diagnostics;
 using Provenance.Core.Logic.Nav.Move;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Game.Nav;
 
@@ -154,7 +155,7 @@ internal sealed unsafe class MoveHooks : IDisposable
         }
         if (!Ready)
         {
-            Failure = $"Provenance's navigation can't move the character: the game's {missing ?? "movement input"} (the game may have been updated; wait for a plugin update).";
+            Failure = L($"Provenance's navigation can't move the character: the game's {missing ?? L("movement input")} (the game may have been updated; wait for a plugin update).");
             walk?.Dispose();
             fly?.Dispose();
             walk = null;

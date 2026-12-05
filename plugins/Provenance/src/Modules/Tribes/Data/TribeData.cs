@@ -6,6 +6,7 @@ using System.Text.RegularExpressions;
 using Lumina.Excel.Sheets;
 using Provenance.Modules.Tribes.Logic;
 using Tribe = Provenance.Modules.Tribes.Logic.Tribe;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Tribes.Data;
 
@@ -530,7 +531,7 @@ internal sealed class TribeData
         var (npc, npcName, zone, place, map) = Issuer(q);
         var who = Who(q.ClassJobCategory0.RowId, q.ClassJobCategory0.ValueNullable?.Name.ExtractText() ?? "");
         var level = q.ClassJobLevel.Count > 0 ? q.ClassJobLevel[0] : 0;
-        var requirement = who.Length == 0 ? "" : level > 1 ? $"{who} at level {level}" : who;
+        var requirement = who.Length == 0 ? "" : level > 1 ? L($"{who} at level {level}") : who;
         var previous = q.PreviousQuest.Where(p => p.RowId != 0)
             .Select(p => (p.RowId, CleanName(p.ValueNullable?.Name.ExtractText() ?? ""))).ToList();
         return new TribeUnlockStep(q.RowId, CleanName(q.Name.ExtractText()), npc, npcName, zone, place, map, requirement, previous);
@@ -544,11 +545,11 @@ internal sealed class TribeData
     public static string Who(uint category, string gameName) => category switch
     {
         0 or 1 => "",
-        32 => "a gatherer",
-        33 => "a crafter",
-        35 => "a crafter or gatherer",
-        142 => "a combat class",
-        _ when gameName.StartsWith("Disciple ", StringComparison.Ordinal) => "a " + gameName,
+        32 => L("a gatherer"),
+        33 => L("a crafter"),
+        35 => L("a crafter or gatherer"),
+        142 => L("a combat class"),
+        _ when gameName.StartsWith("Disciple ", StringComparison.Ordinal) => L($"a {gameName}"),
         _ => gameName,
     };
 

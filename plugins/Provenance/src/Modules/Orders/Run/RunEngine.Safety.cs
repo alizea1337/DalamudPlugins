@@ -1,6 +1,7 @@
 using System;
 using Dalamud.Game.ClientState.Conditions;
 using Provenance.Core.Game;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Orders.Run;
 
@@ -26,22 +27,22 @@ internal sealed partial class RunEngine
                 Vnav.Stop();
                 if (knockOuts > MaxKnockOuts)
                 {
-                    Stop($"Knocked out {knockOuts} times; stopping.", true, now: true);
+                    Stop(L($"Knocked out {knockOuts} times; stopping."), true, now: true);
                     return true;
                 }
-                Headline = "Knocked out";
-                Add($"Knocked out ({knockOuts} of {MaxKnockOuts}); getting back up, then carrying on.", true);
+                Headline = L("Knocked out");
+                Add(L($"Knocked out ({knockOuts} of {MaxKnockOuts}); getting back up, then carrying on."), true);
             }
             // Give a party member a moment to raise, then take a raise or the home point: only the game's own questions
             // for those (a party invite or anything else is left alone), and never longer than the limit.
             var down = DateTime.UtcNow - knockedOutAt;
             if (down > Questions.KnockOutLimit)
             {
-                Stop($"Knocked out for {Questions.KnockOutLimit.TotalMinutes:0} minutes without a raise or a way home; stopping.", true, now: true);
+                Stop(L($"Knocked out for {Questions.KnockOutLimit.TotalMinutes:0} minutes without a raise or a way home; stopping."), true, now: true);
                 return true;
             }
             if (down > TimeSpan.FromSeconds(4) && Questions.Answer(Questions.KnockOut) == QuestionAnswer.Unclickable)
-                Stop("Knocked out, and " + Questions.UnclickableReason + "; stopping.", true, now: true);
+                Stop(L($"Knocked out, and {Questions.UnclickableReason}; stopping."), true, now: true);
             return true;
         }
         if (!knockedOut) return false;
@@ -49,7 +50,7 @@ internal sealed partial class RunEngine
         if (Services.Condition[ConditionFlag.BetweenAreas] || DateTime.UtcNow - revivedAt < TimeSpan.FromSeconds(4)) return true;
         knockedOut = false;
         revivedAt = default;
-        Add("Back up; carrying on.", false);
+        Add(L("Back up; carrying on."), false);
         if (Phase == RunPhase.Running && Stage == RunStage.Gather && !craftingBetween) HandBackToGathering(log: false);
         else if (Stage == RunStage.ToPlace) ResumeTripToPlace(); // up again: the trip starts over from here
         return false;
@@ -65,14 +66,14 @@ internal sealed partial class RunEngine
             Gather.Pause();
             if (Stage == RunStage.Gather) Fish.Pause();
             CancelNodeTrip();
-            Headline = "Paused for a duty";
-            Add("Duty started; the run waits until it ends.", false);
+            Headline = L("Paused for a duty");
+            Add(L("Duty started; the run waits until it ends."), false);
             return true;
         }
         if (!pausedForDuty) return false;
         if (inDuty) return true;
         pausedForDuty = false;
-        Add("Duty over; carrying on.", false);
+        Add(L("Duty over; carrying on."), false);
         if (Phase == RunPhase.Running && Stage == RunStage.Gather && !craftingBetween) HandBackToGathering(log: false);
         else if (Stage == RunStage.ToPlace) ResumeTripToPlace(); // back from the duty: the trip starts over from here
         return false;

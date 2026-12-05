@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Logbook.Logic;
 
@@ -38,20 +39,20 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     public bool Paused => phase == Phase.Paused;
     public bool Pausing => requestedPause != null || requestedStop != null;
     public bool Problem { get; private set; }
-    public string Status { get; private set; } = "Checking missing entries";
+    public string Status { get; private set; } = L("Checking missing entries");
     public LogEntry? Current { get; private set; }
     public int Added { get; private set; }
     public DateTimeOffset? NextWindow { get; private set; }
 
     public static string? InventoryBlocker(int freeSlots, int reserve) => freeSlots <= reserve
-        ? $"Your inventory has {reserve} or fewer free slots." : null;
+        ? L($"Your inventory has {reserve} or fewer free slots.") : null;
 
     public void Tick(DateTimeOffset now, uint territory, DateTimeOffset? runUntil = null, string? securityStop = null,
         bool sellOutputs = false, int freeSlots = int.MaxValue)
     {
         if (Active && !Paused && requestedStop == null)
         {
-            if (now >= runUntil) Stop("The expedition reached the run time limit in Security.", true, false, now);
+            if (now >= runUntil) Stop(L("The expedition reached the run time limit in Security."), true, false, now);
             else CheckInventory(now, securityStop, sellOutputs, freeSlots);
         }
         switch (phase)
@@ -72,7 +73,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
                 if (worker.Recorded(Current!) == true) { Added++; AfterEntry(); }
                 else if (now >= deadline)
                 {
-                    failed[Current!] = "The game did not confirm this log entry. Check it before retrying.";
+                    failed[Current!] = L("The game did not confirm this log entry. Check it before retrying.");
                     AfterEntry();
                 }
                 break;
@@ -129,7 +130,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         windowEntry = null;
         ready.Clear();
         phase = Phase.Survey;
-        Status = "Checking missing entries";
+        Status = L("Checking missing entries");
     }
 
     private void Survey(DateTimeOffset now, DateTimeOffset? runUntil)
@@ -171,8 +172,8 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         if (opportunity.ArrivesAt >= runUntil && !(opportunity.OpensAt >= runUntil))
         {
             var detail = opportunity.OpensAt is { } opening && opening > now
-                ? $"The window opens at {opening.LocalDateTime:g} local time. " : "";
-            RememberBlock(entry, detail + "You cannot reach it within your run time limit.");
+                ? L($"The window opens at {opening.LocalDateTime:g} local time. ") : "";
+            RememberBlock(entry, detail + L("You cannot reach it within your run time limit."));
             return true;
         }
         if (opportunity.OpensAt is not { } opens || opens <= now) return false;
@@ -212,17 +213,17 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         if (consumed) { NewSurvey(); return; }
         if (NextWindow is { } next && windowEntry is { } timed)
         {
-            var when = next.LocalDateTime.ToString("g");
-            if (next >= runUntil) { Hold($"The next window for {timed.Name} opens at {when} local time, beyond your run time limit."); return; }
+            var when = next.LocalDateTime.ToString("g", Provenance.Core.Logic.Text.Loc.Culture);
+            if (next >= runUntil) { Hold(L($"The next window for {timed.Name} opens at {when} local time, beyond your run time limit.")); return; }
             phase = Phase.Wait;
             checkWindowsAt = now.AddSeconds(30);
-            Status = $"Waiting for {timed.Name}. The next window opens at {when} local time.";
+            Status = L($"Waiting for {timed.Name}. The next window opens at {when} local time.");
             return;
         }
         if (firstBlock != null) { Hold(firstBlock); return; }
-        if (unread > 0 || entries.Count == 0) { Hold("The game has not supplied all the log records. Resume to check again."); return; }
-        if (otherExpedition != null) { End($"Only {otherExpedition} entries remain.", false); return; }
-        End("All entries in this log are complete.", false);
+        if (unread > 0 || entries.Count == 0) { Hold(L("The game has not supplied all the log records. Resume to check again.")); return; }
+        if (otherExpedition != null) { var ocean = L("Ocean Fishing"); End(L($"Only {ocean} entries remain."), false); return; }
+        End(L("All entries in this log are complete."), false);
     }
 
     private void Work(DateTimeOffset now)
@@ -233,7 +234,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         Status = requestedStop ?? requestedPause ?? worker.Status;
         if (worker.NeedsReview)
         {
-            var why = worker.Failure ?? "Check the last action in game before resuming.";
+            var why = worker.Failure ?? L("Check the last action in game before resuming.");
             worker.Cancel();
             if (requestedStop != null) End(why, true);
             else Hold(why);
@@ -241,7 +242,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         }
         if (!worker.Finished && worker.Failure == null)
         {
-            if (now >= deadline) Stop("The current action took too long to finish. Check it in game.", true, true, now);
+            if (now >= deadline) Stop(L("The current action took too long to finish. Check it in game."), true, true, now);
             return;
         }
 
@@ -251,7 +252,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         worker.Cancel();
         if (credited) Added++;
         if (requestedStop is { } stop) { End(stop, stopProblem); return; }
-        if (requestedPause != null) { Hold("Paused"); return; }
+        if (requestedPause != null) { Hold(L("Paused")); return; }
         if (credited) { AfterEntry(); return; }
         if (stoppingForBags && failure == null)
         {
@@ -269,7 +270,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         }
         phase = Phase.Confirm;
         deadline = now.AddSeconds(8);
-        Status = $"Checking the log for {entry.Name}";
+        Status = L($"Checking the log for {entry.Name}");
     }
 
     private void AfterEntry()
@@ -277,7 +278,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         Current = null;
         checkSalesAt = default;
         if (rankAfterTravel) NewSurvey();
-        else { phase = Phase.Choose; Status = "Checking the next entry"; }
+        else { phase = Phase.Choose; Status = L("Checking the next entry"); }
     }
 
     private void RequestWorkerStop(DateTimeOffset now)
@@ -291,9 +292,9 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     public void Pause(DateTimeOffset now)
     {
         if (!Active || Paused || Pausing) return;
-        if (phase == Phase.Selling) { sales!.Cancel(); Hold(sales.Failure ?? "Paused"); return; }
-        if (phase != Phase.Work) { Hold("Paused"); return; }
-        requestedPause = "Pausing after the current action";
+        if (phase == Phase.Selling) { sales!.Cancel(); Hold(sales.Failure ?? L("Paused")); return; }
+        if (phase != Phase.Work) { Hold(L("Paused")); return; }
+        requestedPause = L("Pausing after the current action");
         RequestWorkerStop(now);
     }
 

@@ -7,6 +7,7 @@ using Provenance.Core.Logic.Run;
 using Provenance.Core.UI;
 using Provenance.Core.UI.Pages;
 using Provenance.Core.UI.Theme;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Tribes.UI;
 
@@ -32,15 +33,15 @@ internal sealed class TribeCompact : ICompactView
         get
         {
             var loop = module.Loop;
-            var left = $"{Game.Tribes.AllowancesLeft} of {Game.Tribes.DailyAllowance} allowances left today";
+            var left = L($"{Game.Tribes.AllowancesLeft} of {Game.Tribes.DailyAllowance} allowances left today");
             if (!loop.Active)
-                return new(Palette.TextFaint, "Tribes", "not running", null, Game.Tribes.Ready ? left : "");
-            var detail = loop.Waiting != null ? loop.WaitingForCutscene ? "paused for a cutscene" : "waiting for you"
-                : loop.Paused ? "paused" : loop.Pausing ? "pausing after this craft or node" : loop.Visiting is { } t ? t.Name : loop.Status;
+                return new(Palette.TextFaint, L("Tribes"), L("not running"), null, Game.Tribes.Ready ? left : "");
+            var detail = loop.Waiting != null ? loop.WaitingForCutscene ? L("paused for a cutscene") : L("waiting for you")
+                : loop.Paused ? L("paused") : loop.Pausing ? L("pausing after this craft or node") : loop.Visiting is { } t ? t.Name : loop.Status;
             var total = loop.Completed + loop.Plan.Count;
             float? fraction = total > 0 ? Math.Clamp(loop.Completed / (float)total, 0f, 1f) : null;
-            return new(loop.Paused || loop.Pausing ? Palette.Warn : Palette.Accent, "Tribes", detail, fraction,
-                $"{loop.Completed} of {total} {(total == 1 ? "daily" : "dailies")} done, {left}");
+            return new(loop.Paused || loop.Pausing ? Palette.Warn : Palette.Accent, L("Tribes"), detail, fraction,
+                total == 1 ? L($"{loop.Completed} of {total} daily done, {left}") : L($"{loop.Completed} of {total} dailies done, {left}"));
         }
     }
 
@@ -79,10 +80,10 @@ internal sealed class TribeCompact : ICompactView
             if (loop.Active) return TribesPage.TribeRunActions(loop).ToList();
             return new List<FooterAction>
             {
-                new("Start", Ui.Kind.Primary, FontAwesomeIcon.Play, () =>
+                new(L("Start"), Ui.Kind.Primary, FontAwesomeIcon.Play, () =>
                 {
-                    if (loop.Start() is { } why) Services.Chat.PrintError("[Provenance] Can't start the allied society run: " + why);
-                }, Tooltip: "Accepts today's planned dailies at each society and does them."),
+                    if (loop.Start() is { } why) Services.Chat.PrintError("[Provenance] " + L($"Can't start the allied society run: {why}"));
+                }, Tooltip: L("Accepts today's planned dailies at each society and does them.")),
             };
         }
     }

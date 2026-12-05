@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Logic.Run;
 
@@ -16,8 +17,8 @@ public static class CompactText
     /// </summary>
     public static string Timing(TimeSpan? left, TimeSpan? elapsed)
     {
-        if (left is { } l && l > TimeSpan.Zero) return l.TotalSeconds < 60 ? "under a minute left" : Span(l) + " left";
-        if (elapsed is { } e && e >= TimeSpan.Zero) return e.TotalSeconds < 60 ? "just started" : Span(e) + " so far";
+        if (left is { } l && l > TimeSpan.Zero) return l.TotalSeconds < 60 ? L("under a minute left") : L($"{Span(l)} left");
+        if (elapsed is { } e && e >= TimeSpan.Zero) return e.TotalSeconds < 60 ? L("just started") : L($"{Span(e)} so far");
         return "";
     }
 
@@ -25,7 +26,7 @@ public static class CompactText
     public static string Span(TimeSpan span)
     {
         var minutes = Math.Max(1, (int)Math.Round(span.TotalMinutes));
-        return minutes < 60 ? $"{minutes} min" : $"{minutes / 60} h {minutes % 60:00} min";
+        return minutes < 60 ? L($"{minutes} min") : L($"{minutes / 60} h {minutes % 60:00} min");
     }
 
     /// <summary>

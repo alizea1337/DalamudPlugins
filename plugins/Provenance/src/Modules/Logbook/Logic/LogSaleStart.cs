@@ -1,4 +1,5 @@
 using System;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Logbook.Logic;
 
@@ -19,7 +20,7 @@ internal sealed class LogSaleStart
     public void Tick(DateTimeOffset now, Func<LogSaleSelection> select, Action<LogSaleSlot> visit)
     {
         if (Finished) return;
-        if (now >= deadline) { Failure = "Logbook could not check your bags and crafting materials. Check them before resuming."; Finished = true; return; }
+        if (now >= deadline) { Failure = L("Logbook could not check your bags and crafting materials. Check them before resuming."); Finished = true; return; }
         var selection = select();
         if (!selection.Readable) return;
         Finished = true;

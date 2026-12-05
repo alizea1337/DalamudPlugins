@@ -14,6 +14,7 @@ using Provenance.Core.Logic.Crafting;
 using Provenance.Core.Logic.Estimating;
 using Provenance.Core.Logic.Fishing;
 using Provenance.Core.Logic.Planning;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Data;
 
@@ -450,11 +451,11 @@ internal sealed class PlanService : IDisposable
     /// </summary>
     private string? SpotBlocker(GatherData data, FishingSpotInfo spot, int fisherLevel)
     {
-        if (!FishAccess.OpenWorld(spot.TerritoryId)) return "not in the open world";
-        if (spot.Level > fisherLevel) return $"needs Fisher level {spot.Level}";
+        if (!FishAccess.OpenWorld(spot.TerritoryId)) return L("not in the open world");
+        if (spot.Level > fisherLevel) return L($"needs Fisher level {spot.Level}");
         if (!CanReach(spot.TerritoryId))
-            return FishAccess.Zone(spot.TerritoryId) is { Length: > 0 } z ? $"{z} can't be reached (no aetheryte or house there)" : "can't be reached";
-        if (!FishAccess.HasPlaces(data, spot)) return spot.Spear ? "no known node position" : "no known place to stand";
+            return FishAccess.Zone(spot.TerritoryId) is { Length: > 0 } z ? L($"{z} can't be reached (no aetheryte or house there)") : L("can't be reached");
+        if (!FishAccess.HasPlaces(data, spot)) return spot.Spear ? L("no known node position") : L("no known place to stand");
         return null;
     }
 
@@ -464,13 +465,13 @@ internal sealed class PlanService : IDisposable
     /// </summary>
     private string? FishBlocker(GatherData data, FishInfo fish, int fisherLevel, IReadOnlyList<FishingSpotInfo> usable)
     {
-        if (fisherLevel <= 0) return "Fisher isn't unlocked";
-        if (!fish.Spear && fish.Bait == 0) return "no known bait for it";
-        if (fish.Ocean) return "only caught on ocean fishing voyages";
+        if (fisherLevel <= 0) return L("Fisher isn't unlocked");
+        if (!fish.Spear && fish.Bait == 0) return L("no known bait for it");
+        if (fish.Ocean) return L("only caught on ocean fishing voyages");
         if (usable.Count == 0)
         {
             var spots = fish.Spots.Select(data.Spot).OfType<FishingSpotInfo>().Where(s => s.Spear == fish.Spear).ToList();
-            if (spots.Count == 0) return "no known fishing spot";
+            if (spots.Count == 0) return L("no known fishing spot");
             // The easiest spot's reason says the most ("needs Fisher level 50" over "can't be reached").
             var best = spots.OrderBy(s => s.Level).First();
             var why = SpotBlocker(data, best, fisherLevel);
@@ -478,7 +479,7 @@ internal sealed class PlanService : IDisposable
             return name.Length > 0 ? $"{name}: {why}" : why;
         }
         var missing = FishAccess.MissingActions(fish, fisherLevel);
-        return missing.Count > 0 ? "needs " + string.Join(" and ", missing) : null;
+        return missing.Count > 0 ? L($"needs {string.Join(L(" and "), missing)}") : null;
     }
 
     /// <summary>
@@ -487,9 +488,9 @@ internal sealed class PlanService : IDisposable
     /// </summary>
     public string? FishProblem(uint itemId)
     {
-        if (Outlook(itemId) is not { } o) return "Provenance has no fishing data for it";
+        if (Outlook(itemId) is not { } o) return L("Provenance has no fishing data for it");
         if (o.Blocker != null) return o.Blocker;
-        if (Services.ClientState.IsLoggedIn && GameState.BestGearset(FishAccess.Fisher) < 0) return "no gearset saved for Fisher";
+        if (Services.ClientState.IsLoggedIn && GameState.BestGearset(FishAccess.Fisher) < 0) return L("no gearset saved for Fisher");
         return null;
     }
 
@@ -570,7 +571,7 @@ internal sealed class PlanService : IDisposable
         var offers = baitExchanges.Result.For(bait);
         if (offers.Count == 0) return null;
         var offer = offers.Where(o => CanReach(o.TerritoryId)).OrderBy(o => o.Cost).FirstOrDefault() ?? offers.OrderBy(o => o.Cost).First();
-        return $"Sold for {offer.Cost:N0} {offer.CurrencyName} by {offer.Who} in {offer.PlaceName}, not for gil";
+        return L($"Sold for {offer.Cost:N0} {offer.CurrencyName} by {offer.Who} in {offer.PlaceName}, not for gil");
     }
 
     /// <summary>The estimate's view of fish: catch time from the fish data, windows from the outlook.</summary>
@@ -594,8 +595,8 @@ internal sealed class PlanService : IDisposable
         var previous = Of(f => f.PreviousWeather.Count > 0);
         var parts = new List<string>(3);
         if (hours?.Window is { } w) parts.Add(FishWindow.FormatHours(w.Shift, w.On));
-        if (weather != null) parts.Add("in " + WeatherNames(weather.Weather));
-        if (previous != null) parts.Add("after " + WeatherNames(previous.PreviousWeather));
+        if (weather != null) parts.Add(L($"in {WeatherNames(weather.Weather)}"));
+        if (previous != null) parts.Add(L($"after {WeatherNames(previous.PreviousWeather)}"));
         var from = new[] { hours, weather, previous }.OfType<FishInfo>().Where(f => f.ItemId != fish.ItemId).DistinctBy(f => f.ItemId).ToList();
         return new BiteRuleText(string.Join(" ", parts), hours != null, weather != null || previous != null, from);
     }
@@ -604,8 +605,8 @@ internal sealed class PlanService : IDisposable
     public static string WeatherNames(IReadOnlyList<uint> weathers)
     {
         var sheet = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Weather>();
-        var names = weathers.Select(id => sheet.GetRowOrDefault(id)?.Name.ExtractText() is { Length: > 0 } n ? n : $"weather {id}").Distinct().ToList();
-        return names.Count <= 1 ? string.Join("", names) : string.Join(", ", names.Take(names.Count - 1)) + " or " + names[^1];
+        var names = weathers.Select(id => sheet.GetRowOrDefault(id)?.Name.ExtractText() is { Length: > 0 } n ? n : L($"weather {id}")).Distinct().ToList();
+        return names.Count <= 1 ? string.Join("", names) : L($"{string.Join(", ", names.Take(names.Count - 1))} or {names[^1]}");
     }
 
     private readonly Dictionary<uint, bool> reachable = new();
@@ -670,16 +671,16 @@ internal sealed class PlanService : IDisposable
     public string? BookBlocker(uint itemId)
     {
         var catalog = Catalog;
-        if (catalog == null) return "the game data isn't read yet";
+        if (catalog == null) return L("the game data isn't read yet");
         var all = catalog.Exchanges.For(itemId);
-        if (all.Count == 0) return "not sold at a scrip or token exchange";
+        if (all.Count == 0) return L("not sold at a scrip or token exchange");
         if (BookOffer(itemId) is not { } offer)
-            return $"sold by {all[0].Who} in {all[0].PlaceName}, which you can't teleport to yet";
+            return L($"sold by {all[0].Who} in {all[0].PlaceName}, which you can't teleport to yet");
         if (GameState.CurrencyCount(offer.CurrencyItemId) >= offer.Cost) return null;
         if (!catalog.Collectables.Any(c => c.Currency == offer.CurrencyItemId))
-            return string.Create(CultureInfo.InvariantCulture, $"sold for {offer.Cost:N0} {offer.CurrencyName}, which a run can't earn");
+            return L($"sold for {offer.Cost:N0} {offer.CurrencyName}, which a run can't earn");
         if (!config().Run.EarnScrips)
-            return string.Create(CultureInfo.InvariantCulture, $"costs {offer.Cost:N0} {offer.CurrencyName}; turn on \"Earn scrips when short\" in Settings to have the run earn them");
+            return L($"costs {offer.Cost:N0} {offer.CurrencyName}; turn on \"Earn scrips when short\" in Settings to have the run earn them");
         return null;
     }
 
@@ -693,21 +694,21 @@ internal sealed class PlanService : IDisposable
         if (BookOffer(itemId) is not { } offer)
         {
             var any = all.OrderBy(o => o.Cost).First();
-            return new BookPurchase(false, string.Create(CultureInfo.InvariantCulture, $"Sold for {any.Cost:N0} {any.CurrencyName} by {any.Who} in {any.PlaceName}, which you can't teleport to yet"));
+            return new BookPurchase(false, L($"Sold for {any.Cost:N0} {any.CurrencyName} by {any.Who} in {any.PlaceName}, which you can't teleport to yet"));
         }
         var have = GameState.CurrencyCount(offer.CurrencyItemId);
         if (scripBudget.BuyNow.ContainsKey(itemId))
-            return new BookPurchase(true, string.Create(CultureInfo.InvariantCulture, $"The run buys it for {offer.Cost:N0} {offer.CurrencyName} from {offer.Who} in {offer.PlaceName} (you have {have:N0})"));
+            return new BookPurchase(true, L($"The run buys it for {offer.Cost:N0} {offer.CurrencyName} from {offer.Who} in {offer.PlaceName} (you have {have:N0})"));
         if (earning.TryGetValue(offer.CurrencyItemId, out var task))
         {
             // Earned in rounds: each round of collectables fills the scrips up to the cap, then books are bought.
             var cap = ScripCap(offer.CurrencyItemId);
-            var rounds = ScripSpend(offer.CurrencyItemId) > cap ? string.Create(CultureInfo.InvariantCulture, $" over several rounds (scrips stop at {cap:N0})") : "";
-            return new BookPurchase(true, string.Create(CultureInfo.InvariantCulture, $"Costs {offer.Cost:N0} {offer.CurrencyName} (you have {have:N0}); the run earns them with {catalog.ItemName(task.Option.ItemId)}{rounds}, then buys it from {offer.Who} in {offer.PlaceName}"));
+            var rounds = ScripSpend(offer.CurrencyItemId) > cap ? L($" over several rounds (scrips stop at {cap:N0})") : "";
+            return new BookPurchase(true, L($"Costs {offer.Cost:N0} {offer.CurrencyName} (you have {have:N0}); the run earns them with {catalog.ItemName(task.Option.ItemId)}{rounds}, then buys it from {offer.Who} in {offer.PlaceName}"));
         }
-        var why = have >= offer.Cost ? string.Create(CultureInfo.InvariantCulture, $"your {have:N0} go to the cheaper purchases first") : string.Create(CultureInfo.InvariantCulture, $"you have {have:N0}");
-        return new BookPurchase(false, string.Create(CultureInfo.InvariantCulture, $"Costs {offer.Cost:N0} {offer.CurrencyName} from {offer.Who} in {offer.PlaceName}; {why}") +
-            (config().Run.EarnScrips ? "" : ". Turn on \"Earn scrips when short\" in Settings to have the run earn them"));
+        var why = have >= offer.Cost ? L($"your {have:N0} go to the cheaper purchases first") : L($"you have {have:N0}");
+        return new BookPurchase(false, L($"Costs {offer.Cost:N0} {offer.CurrencyName} from {offer.Who} in {offer.PlaceName}; {why}") +
+            (config().Run.EarnScrips ? "" : L(". Turn on \"Earn scrips when short\" in Settings to have the run earn them")));
     }
 
     /// <summary>
@@ -723,28 +724,27 @@ internal sealed class PlanService : IDisposable
         if (BookOffer(itemId) is not { } offer)
         {
             var any = all.OrderBy(o => o.Cost).First();
-            return new BookPurchase(false, string.Create(CultureInfo.InvariantCulture, $"Sold for {any.Cost:N0} {any.CurrencyName} each by {any.Who} in {any.PlaceName}, which you can't teleport to yet"));
+            return new BookPurchase(false, L($"Sold for {any.Cost:N0} {any.CurrencyName} each by {any.Who} in {any.PlaceName}, which you can't teleport to yet"));
         }
         var have = GameState.CurrencyCount(offer.CurrencyItemId);
-        var each = string.Create(CultureInfo.InvariantCulture, $"{offer.Cost:N0} {offer.CurrencyName} each");
+        var each = L($"{offer.Cost:N0} {offer.CurrencyName} each");
         var total = (long)offer.Cost * amount;
-        var where = $"{offer.Who} in {offer.PlaceName}";
+        var where = L($"{offer.Who} in {offer.PlaceName}");
         var now = scripBudget.BuyNow.GetValueOrDefault(itemId);
         if (now >= amount)
-            return new BookPurchase(true, string.Create(CultureInfo.InvariantCulture, $"The run buys {amount:N0} for {each} from {where} ({total:N0} of your {have:N0})"));
+            return new BookPurchase(true, L($"The run buys {amount:N0} for {each} from {where} ({total:N0} of your {have:N0})"));
         if (earning.TryGetValue(offer.CurrencyItemId, out var task))
         {
             var cap = ScripCap(offer.CurrencyItemId);
-            var rounds = ScripSpend(offer.CurrencyItemId) > cap ? string.Create(CultureInfo.InvariantCulture, $" over several rounds (scrips stop at {cap:N0})") : "";
-            var first = now > 0 ? string.Create(CultureInfo.InvariantCulture, $"buys {now:N0} with what you have, ") : "";
-            return new BookPurchase(true, string.Create(CultureInfo.InvariantCulture, $"{Capital(each)}, {total:N0} for {amount:N0} (you have {have:N0}): the run {first}earns the rest with {catalog.ItemName(task.Option.ItemId)}{rounds}, then buys them from {where}"));
+            var rounds = ScripSpend(offer.CurrencyItemId) > cap ? L($" over several rounds (scrips stop at {cap:N0})") : "";
+            var first = now > 0 ? L($"buys {now:N0} with what you have, ") : "";
+            return new BookPurchase(true, L($"{Capital(each)}, {total:N0} for {amount:N0} (you have {have:N0}): the run {first}earns the rest with {catalog.ItemName(task.Option.ItemId)}{rounds}, then buys them from {where}"));
         }
         if (!catalog.Collectables.Any(c => c.Currency == offer.CurrencyItemId))
-            return new BookPurchase(false, string.Create(CultureInfo.InvariantCulture,
-                $"Sold for {each} by {where}. You have {have:N0}. Obtain the remaining currency before starting this order."));
-        var why = have >= total ? string.Create(CultureInfo.InvariantCulture, $"your {have:N0} go to the cheaper purchases first") : string.Create(CultureInfo.InvariantCulture, $"you have {have:N0}");
-        return new BookPurchase(false, string.Create(CultureInfo.InvariantCulture, $"{Capital(each)} from {where}, {total:N0} for {amount:N0}; {why}") +
-            (config().Run.EarnScrips ? "" : ". Turn on \"Earn scrips when short\" in Settings to have the run earn them"));
+            return new BookPurchase(false, L($"Sold for {each} by {where}. You have {have:N0}. Obtain the remaining currency before starting this order."));
+        var why = have >= total ? L($"your {have:N0} go to the cheaper purchases first") : L($"you have {have:N0}");
+        return new BookPurchase(false, L($"{Capital(each)} from {where}, {total:N0} for {amount:N0}; {why}") +
+            (config().Run.EarnScrips ? "" : L(". Turn on \"Earn scrips when short\" in Settings to have the run earn them")));
     }
 
     private static string Capital(string s) => s.Length == 0 ? s : char.ToUpperInvariant(s[0]) + s[1..];
@@ -810,18 +810,17 @@ internal sealed class PlanService : IDisposable
         var task = raphael.Solve(request);
         if (!task.IsCompletedSuccessfully || task.Result is not { FinalQuality: >= 0, MaxQuality: > 0 } solution) return null;
         var missing = Catalog is { } catalog ? MissingConsumables(catalog, config()) : "";
-        var them = missing.Contains(" and ", StringComparison.Ordinal) ? "them" : "it";
+        var them = missing.Contains(L(" and "), StringComparison.Ordinal) ? L("them") : L("it");
         if (solution.ReachesMax)
             return missing.Length == 0 ? null
-                : $"The best rotation reaches full quality with {missing} as picked on the Character page, but you have none in your bags: "
-                  + $"the crafter goes without {them} and may fall short.";
-        var head = $"The best rotation reaches {solution.FinalQuality:N0} of {solution.MaxQuality:N0} quality";
+                : L($"The best rotation reaches full quality with {missing} as picked on the Character page, but you have none in your bags: the crafter goes without {them} and may fall short.");
+        var head = L($"The best rotation reaches {solution.FinalQuality:N0} of {solution.MaxQuality:N0} quality");
         var estimate = CraftActions.NormalConditions(recipe.RecipeId) ? raphael.HqEstimateFor(request, solution, config().Crafting.ReactToConditions) : null;
         var note = estimate is { } e
-            ? $"{head}. Estimated with the Good and Excellent steps that come along: {HqChance.Describe(e.HqPercent, config().Crafting.ReactToConditions && raphael.Server.Works)}."
-            : $"{head}, so it comes out HQ only sometimes.";
+            ? L($"{head}. Estimated with the Good and Excellent steps that come along: {HqChance.Describe(e.HqPercent, config().Crafting.ReactToConditions && raphael.Server.Works)}.")
+            : L($"{head}, so it comes out HQ only sometimes.");
         return missing.Length == 0 ? note
-            : $"{note} This counts {missing} as picked on the Character page, but you have none in your bags: without {them} the crafter reaches less.";
+            : L($"{note} This counts {missing} as picked on the Character page, but you have none in your bags: without {them} the crafter reaches less.");
     }
 
     /// <summary>
@@ -878,9 +877,9 @@ internal sealed class PlanService : IDisposable
         {
             if (choice.ItemId == 0 || catalog.Consumable(choice.ItemId) == null) continue;
             if (GameState.BagCount(choice.ItemId, choice.Hq) > 0) continue;
-            missing.Add(catalog.ItemName(choice.ItemId) + (choice.Hq ? " (HQ)" : ""));
+            missing.Add(catalog.ItemName(choice.ItemId) + (choice.Hq ? L(" (HQ)") : ""));
         }
-        return string.Join(" and ", missing);
+        return string.Join(L(" and "), missing);
     }
 
     /// <summary>For the estimate: items that only come as collectables, the gatherer's GP, the cordials in the bags.</summary>
@@ -926,8 +925,8 @@ internal sealed class PlanService : IDisposable
     {
         if (!Services.PlayerState.IsLoaded) return null;
         var level = JobLevel(recipe.Job);
-        if (level == 0) return $"Needs {recipe.Job}, which this character hasn't unlocked";
-        if (level < recipe.Level) return $"Needs {recipe.Job} level {recipe.Level}; yours is {level}";
+        if (level == 0) return L($"Needs {recipe.Job}, which this character hasn't unlocked");
+        if (level < recipe.Level) return L($"Needs {recipe.Job} level {recipe.Level}; yours is {level}");
         return null;
     }
 

@@ -9,6 +9,7 @@ using Provenance.Core.Logic.Run;
 using Provenance.Core.Workers;
 using Provenance.Core.Workers.Gathering;
 using Provenance.Modules.Orders.Logic;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Orders.Run;
 
@@ -56,9 +57,9 @@ internal sealed partial class RunEngine
             get
             {
                 if (Failure != null) return Failure;
-                if (departure != null) return "Leaving the gathering point";
-                if (guard.Stopping && !Finished) return stoppingWithRod ? "Reeling in" : "Finishing the current craft";
-                if (pendingStart) return "Waiting to start the recipe";
+                if (departure != null) return L("Leaving the gathering point");
+                if (guard.Stopping && !Finished) return stoppingWithRod ? L("Reeling in") : L("Finishing the current craft");
+                if (pendingStart) return L("Waiting to start the recipe");
                 return run.Detail.Length > 0 ? run.Detail : run.Headline;
             }
         }
@@ -80,12 +81,12 @@ internal sealed partial class RunEngine
             guard = new RecipeProductionGuard();
             if (core.Activities.Current != owner || !owner.Working)
             {
-                Failure = "The expedition is no longer running.";
+                Failure = L("The expedition is no longer running.");
                 return;
             }
             plans.PrepareRecipe(recipe, minimumQuality);
             if (plans.Plan.Missing.FirstOrDefault() is { } missing)
-                Failure = $"{plans.Catalog!.ItemName(missing.ItemId)}: {missing.ManualReason ?? "get this material first"}.";
+                Failure = $"{plans.Catalog!.ItemName(missing.ItemId)}: {missing.ManualReason ?? L("get this material first")}.";
             else if (plans.Readiness.FirstOrDefault(i => i.Blocking) is { } issue)
                 Failure = issue.Text;
             else
@@ -120,9 +121,9 @@ internal sealed partial class RunEngine
                 case ProductionAction.Wait: return;
                 case ProductionAction.StopTimedOut:
                 case ProductionAction.SceneTimedOut:
-                    Failure = synthesis ? "Could not confirm the end of synthesis. Check your materials."
-                        : fishing ? "Could not confirm that the fishing gear was put away. Check the rod before continuing."
-                        : "The game stayed busy while preparing this recipe.";
+                    Failure = synthesis ? L("Could not confirm the end of synthesis. Check your materials.")
+                        : fishing ? L("Could not confirm that the fishing gear was put away. Check the rod before continuing.")
+                        : L("The game stayed busy while preparing this recipe.");
                     NeedsReview = synthesis || fishing;
                     Cancel();
                     return;
@@ -164,7 +165,7 @@ internal sealed partial class RunEngine
             plans.Tick();
             if (run.Stage == RunStage.TurnIn && plans.ScripTasks.Any(t => core.Plans.NeedsCollectable(t.Option.ItemId)))
             {
-                run.Stop("Your saved order now needs these collectables. They are staying in your bags.", true, now: true);
+                run.Stop(L("Your saved order now needs these collectables. They are staying in your bags."), true, now: true);
                 CheckEnd();
                 return;
             }

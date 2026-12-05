@@ -13,6 +13,7 @@ using Provenance.Core.Workers.Fishing;
 using Provenance.Modules.Logbook.Data;
 using Provenance.Modules.Logbook.Game;
 using Provenance.Modules.Logbook.Logic;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Logbook.Run;
 
@@ -45,7 +46,7 @@ internal sealed class FishingLog(CoreContext core) : ILogDiscipline
     public string? Failure => Finished || NeedsReview ? failure : null;
     public bool NeedsReview { get; private set; }
     public bool WindowClosed => Finished && betweenWindows && failure == null;
-    public string Status => failure ?? exchange?.Status ?? (stopping ? "Putting the fishing gear away" : fisher?.Status) ?? "";
+    public string Status => failure ?? exchange?.Status ?? (stopping ? L("Putting the fishing gear away") : fisher?.Status) ?? "";
 
     public bool? Recorded(LogEntry entry) => RecordedFish(entry.Id);
     public bool OwnsOutput(LogOutputAction action, uint itemId) => target != null && action switch
@@ -65,14 +66,14 @@ internal sealed class FishingLog(CoreContext core) : ILogDiscipline
 
     public LogOpportunity Inspect(LogEntry entry, DateTimeOffset now)
     {
-        if (entry.Expedition != null) return new(Blocked: $"Catch {entry.Name} on an Ocean Fishing voyage.");
+        if (entry.Expedition != null) return new(Blocked: L($"Catch {entry.Name} on an Ocean Fishing voyage."));
         if (core.Plans.Catalog is not { } catalog || Services.Objects.LocalPlayer == null || !Services.PlayerState.IsLoaded)
-            return new(Blocked: "Waiting for the fishing log.");
-        if (PlanService.JobLevel(FishAccess.Fisher) < entry.Level) return new(Blocked: $"Needs Fisher level {entry.Level}.");
+            return new(Blocked: L("Waiting for the fishing log."));
+        if (PlanService.JobLevel(FishAccess.Fisher) < entry.Level) return new(Blocked: L($"Needs Fisher level {entry.Level}."));
         if (GameState.CurrentJob != FishAccess.Fisher && GameState.BestGearset(FishAccess.Fisher) < 0)
-            return new(Blocked: "Save a Fisher gearset first.");
+            return new(Blocked: L("Save a Fisher gearset first."));
         if (catalog.Sources(entry.ItemId).Tome is var tome and not 0 && !ItemUnlocks.IsLearned(tome))
-            return new(Blocked: $"Learn {catalog.ItemName(tome)} first.");
+            return new(Blocked: L($"Learn {catalog.ItemName(tome)} first."));
         var trip = Worker.InspectCatch(entry.ItemId, now, CanExchange);
         if (trip.Problem is { } why) return new(Blocked: why);
         return new(trip.TravelCost, now + trip.OpensIn, DepartsAt: now + trip.DepartsIn, ArrivesAt: now + trip.ArrivesIn);
@@ -101,16 +102,16 @@ internal sealed class FishingLog(CoreContext core) : ILogDiscipline
             if (fisher.ManualGear)
             {
                 NeedsReview = true;
-                failure = "Finish your current fishing session before resuming.";
+                failure = L("Finish your current fishing session before resuming.");
                 RequestStop();
             }
             var recorded = Recorded(target);
-            if (recorded == null) failure = "The game has not supplied the fishing log.";
+            if (recorded == null) failure = L("The game has not supplied the fishing log.");
             if (recorded != false || fisher.Caught(target.ItemId) > 0) RequestStop();
         }
         if (exchange is { } buyer)
         {
-            if (!core.Config.Fishing.BuyBait) { failure = "Buying bait is switched off."; RequestStop(); return; }
+            if (!core.Config.Fishing.BuyBait) { failure = L("Buying bait is switched off."); RequestStop(); return; }
             if (Scene.Busy) return;
             buyer.Tick();
             if (!buyer.Finished) return;
@@ -118,7 +119,7 @@ internal sealed class FishingLog(CoreContext core) : ILogDiscipline
             NeedsReview = buyer.NeedsReview;
             exchange = null;
             if (failure == null && !restock.Received(GameState.BagCount(restock.Pending)))
-                failure = "The exchange did not hand over the requested bait.";
+                failure = L("The exchange did not hand over the requested bait.");
             if (failure != null) { RequestStop(); return; }
             fisher.BaitRestocked();
         }
@@ -136,7 +137,7 @@ internal sealed class FishingLog(CoreContext core) : ILogDiscipline
             if (fisher.GearOut)
             {
                 NeedsReview = true;
-                failure = "Put the rod away or close the spearfishing window, then resume.";
+                failure = L("Put the rod away or close the spearfishing window, then resume.");
             }
             target = null;
         }
@@ -224,7 +225,7 @@ internal sealed class FishingLog(CoreContext core) : ILogDiscipline
                 return;
             }
         }
-        failure = $"Bring more {catalog.ItemName(bait)} to catch {target!.Name}.";
+        failure = L($"Bring more {catalog.ItemName(bait)} to catch {target!.Name}.");
         RequestStop();
     }
 

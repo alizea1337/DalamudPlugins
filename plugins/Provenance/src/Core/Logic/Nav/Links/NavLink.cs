@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Numerics;
 using Provenance.Core.Logic.Nav.Ground;
 using Provenance.Core.Logic.Nav.Move;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Logic.Nav.Links;
 
@@ -36,15 +37,15 @@ public sealed record NavLink(uint Id, uint Territory, LinkTableKind Kind, LinkHo
     /// <summary>A plain word for the kind, for the player ("the lift", "the ferry").</summary>
     public string What => Kind switch
     {
-        LinkTableKind.Lift => "the lift",
-        LinkTableKind.Ferry => "the ferry",
-        LinkTableKind.Interior => "the door",
-        LinkTableKind.Teleporter => "the transporter",
-        LinkTableKind.Elevator => "the elevator",
-        LinkTableKind.Shard => "the aethernet",
-        LinkTableKind.HousingShard => "the district's aethernet",
-        LinkTableKind.Cosmoliner => "the cosmoliner",
-        _ => "the link",
+        LinkTableKind.Lift => L("the lift"),
+        LinkTableKind.Ferry => L("the ferry"),
+        LinkTableKind.Interior => L("the door"),
+        LinkTableKind.Teleporter => L("the transporter"),
+        LinkTableKind.Elevator => L("the elevator"),
+        LinkTableKind.Shard => L("the aethernet"),
+        LinkTableKind.HousingShard => L("the district's aethernet"),
+        LinkTableKind.Cosmoliner => L("the cosmoliner"),
+        _ => L("the link"),
     };
 
     public override string ToString()

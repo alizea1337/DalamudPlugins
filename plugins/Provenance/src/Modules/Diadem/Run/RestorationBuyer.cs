@@ -5,6 +5,7 @@ using Provenance.Core.Game;
 using Provenance.Core.Workers;
 using Provenance.Modules.Diadem.Data;
 using Provenance.Modules.Diadem.Logic;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Diadem.Run;
 
@@ -49,9 +50,9 @@ internal sealed class RestorationBuyer
     {
         if (Settings.PendingPurchase is not { } receipt) return null;
         if (!Services.PlayerState.IsLoaded || Services.PlayerState.ContentId != Settings.PurchaseOwner)
-            return "The character who started the exchange must check its receipt.";
+            return L("The character who started the exchange must check its receipt.");
         if (receipt.Check(GameState.BagCount(receipt.Item), GameState.CurrencyCount(RestorationShop.Scrip)) != PurchaseEvidence.Received)
-            return "Check your bags and scrip balance before clearing the pending exchange.";
+            return L("Check your bags and scrip balance before clearing the pending exchange.");
         if (Settings.Shopping.FirstOrDefault(w => w.ItemId == receipt.Item) is { } wish)
         {
             wish.Count = Math.Max(0, wish.Count - receipt.Units * receipt.Exchanges);

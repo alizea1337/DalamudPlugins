@@ -16,6 +16,7 @@ using Provenance.Core.Game;
 using Provenance.Core.Logic.Text;
 using Provenance.Modules.GrandCompany.Data;
 using Provenance.Modules.GrandCompany.Logic;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.GrandCompany.Game;
 
@@ -75,34 +76,34 @@ internal sealed unsafe partial class CompanyOfficer
     {
         if (!Ready || ReadBoard() is not { } day || day.Company != company)
         {
-            Fail("The officer's delivery list is no longer open.");
+            Fail(L("The officer's delivery list is no longer open."));
             return;
         }
         request = day.Requests.FirstOrDefault(r => r.JobId == expected.JobId);
         if (request == null || request.ItemId != expected.ItemId || request.Quantity != expected.Quantity
             || request.JobId is < 8 or > 18 || request.Seals <= 0)
         {
-            Fail("The officer's request changed before the hand-in.");
+            Fail(L("The officer's request changed before the hand-in."));
             return;
         }
         allowance = day.Reset;
         itemName = Services.Data.GetExcelSheet<Item>().GetRowOrDefault(request.ItemId)?.Name.ExtractText() ?? "";
-        if (itemName.Length == 0) { Fail("Couldn't read the requested item's name from the game."); return; }
+        if (itemName.Length == 0) { Fail(L("Couldn't read the requested item's name from the game.")); return; }
         slot = -1;
         answeredQuality = false;
         lastDismissed = 0;
         OtherPlugins.HoldForHandIn(true);
         holding = true;
-        Enter(Step.Tab, $"Finding {itemName} on the officer's list");
+        Enter(Step.Tab, L($"Finding {itemName} on the officer's list"));
     }
 
     public void TickDelivery()
     {
         if (step == Step.Leave) { TickLeave(); return; }
         if (step is < Step.Tab or > Step.Verify || request == null || !CanTick()) return;
-        if (!WithOfficer()) { Fail("The conversation with your personnel officer changed."); return; }
+        if (!WithOfficer()) { Fail(L("The conversation with your personnel officer changed.")); return; }
         var serverTime = Framework.GetServerTime();
-        if (serverTime <= 0 || serverTime >= allowance.ToUnixTimeSeconds()) { Fail("The company allowance changed. Start again to read today's requests."); return; }
+        if (serverTime <= 0 || serverTime >= allowance.ToUnixTimeSeconds()) { Fail(L("The company allowance changed. Start again to read today's requests.")); return; }
         if (Scene.Busy) return;
 
         if (Interact.Ready("SelectYesno") is var question && question != null)
@@ -112,7 +113,7 @@ internal sealed unsafe partial class CompanyOfficer
                 SealsToSpend = null;
                 cap = true;
                 Leave();
-                if (!DismissQuestion(question)) Fail("Couldn't decline the company's seal-limit warning.");
+                if (!DismissQuestion(question)) Fail(L("Couldn't decline the company's seal-limit warning."));
                 return;
             }
             if (step == Step.Reward && hq && slot >= 0 && QuestionShape.AnyFits(Questions.Prompt(), HighQualityQuestion.Value))
@@ -127,7 +128,7 @@ internal sealed unsafe partial class CompanyOfficer
         if (Interact.IsOpen("SelectYesno")) return;
         if (Interact.IsOpen("SelectString") || Interact.IsOpen("SelectIconString") || Interact.IsOpen("Talk"))
         {
-            Fail("A different conversation opened during the hand-in.");
+            Fail(L("A different conversation opened during the hand-in."));
             return;
         }
         switch (step)
@@ -148,22 +149,22 @@ internal sealed unsafe partial class CompanyOfficer
                 if (Interact.IsOpen(RewardWindow) || Interact.IsOpen("Request") || Interact.IsOpen("ContextIconMenu")) return;
                 var day = ReadBoard();
                 if (day == null) return;
-                if (day.Company != company || day.Reset != allowance) { Fail("The officer's delivery list changed."); return; }
+                if (day.Company != company || day.Reset != allowance) { Fail(L("The officer's delivery list changed.")); return; }
                 if (day.Requests.Any(r => r.JobId == request.JobId) || GameState.BagCount(request.ItemId, hq) > before - request.Quantity) return;
                 ReleaseHold();
-                Enter(Step.Delivered, $"Delivered {itemName}");
+                Enter(Step.Delivered, L($"Delivered {itemName}"));
                 break;
         }
     }
 
     private void SelectRow(CompanyRequest expected)
     {
-        if (OtherWindow()) { Fail("Another window opened over the officer's delivery list."); return; }
+        if (OtherWindow()) { Fail(L("Another window opened over the officer's delivery list.")); return; }
         var list = (AddonGrandCompanySupplyList*)Interact.Ready(BoardWindow);
         if (list == null || list->Id != boardId || CompanyMissions.Read() is not { } day) return;
         if (day.Company != company || day.Reset != allowance || !day.Requests.Contains(expected))
         {
-            Fail("The officer's request changed before the item was selected.");
+            Fail(L("The officer's request changed before the item was selected."));
             return;
         }
         var tab = expected.JobId < 16 ? 0 : 1;
@@ -173,7 +174,7 @@ internal sealed unsafe partial class CompanyOfficer
             var button = tab == 0 ? list->SupplyRadioButton : list->ProvisioningRadioButton;
             if (button == null || !Interact.ButtonReady(&button->AtkComponentButton)) return;
             button->ClickRadioButton(&list->AtkUnitBase);
-            Enter(Step.Row, $"Waiting for the officer's list for {itemName}");
+            Enter(Step.Row, L($"Waiting for the officer's list for {itemName}"));
             return;
         }
         var agent = AgentGrandCompanySupply.Instance();
@@ -189,23 +190,23 @@ internal sealed unsafe partial class CompanyOfficer
             choices[i] = ((uint)item, quantity);
         }
         var row = CompanyHandover.DisplayedRow(choices, expected.ItemId, expected.Quantity);
-        if (row < 0) { Status = $"Waiting for a unique matching row for {itemName}"; return; }
+        if (row < 0) { Status = L($"Waiting for a unique matching row for {itemName}"); return; }
         Callback.Fire(&list->AtkUnitBase, true, 1, row, Callback.ZeroAtkValue);
-        Enter(Step.Request, $"Waiting for the officer to request {itemName}");
+        Enter(Step.Request, L($"Waiting for the officer to request {itemName}"));
     }
 
     private void FillRequest(CompanyRequest expected)
     {
         var window = Interact.Ready("Request");
         if (window == null) return;
-        if (((AddonRequest*)window)->EntryCount != 1 || !RequestMatches()) { Fail("The hand-over window asks for a different item or quantity."); return; }
+        if (((AddonRequest*)window)->EntryCount != 1 || !RequestMatches()) { Fail(L("The hand-over window asks for a different item or quantity.")); return; }
         var trade = AgentNpcTrade.Instance();
         if (trade == null || !trade->IsAgentActive()) return;
         if (step == Step.Request)
         {
             if (Interact.IsOpen("ContextIconMenu")) return;
             Callback.Fire(window, false, 2, 0, 0, 0);
-            Enter(Step.Options, $"Choosing {itemName} from your bags");
+            Enter(Step.Options, L($"Choosing {itemName} from your bags"));
             return;
         }
         if (step == Step.Options)
@@ -221,7 +222,7 @@ internal sealed unsafe partial class CompanyOfficer
         var chosen = container != null && container->IsLoaded && slot >= 0 && slot < container->Size ? container->GetInventorySlot(slot) : null;
         if (!CanOffer(chosen, expected.ItemId) || chosen->IsHighQuality() != hq || chosen->Quantity < expected.Quantity)
         {
-            Fail("The selected stack changed before it could be handed over.");
+            Fail(L("The selected stack changed before it could be handed over."));
             return;
         }
         var staging = inventory->GetInventoryContainer(InventoryType.HandIn);
@@ -229,10 +230,10 @@ internal sealed unsafe partial class CompanyOfficer
         if (offered == null) return;
         if (!StagedOffer(offered).Matches(expected, hq))
         {
-            Fail("Couldn't verify that the offered item is the unprotected stack chosen from your bags.");
+            Fail(L("Couldn't verify that the offered item is the unprotected stack chosen from your bags."));
             return;
         }
-        if (ItemRequest.HandOver()) Enter(Step.Reward, $"Checking the reward for {itemName}");
+        if (ItemRequest.HandOver()) Enter(Step.Reward, L($"Checking the reward for {itemName}"));
     }
 
     private void ChooseStack(AtkUnitBase* menu, AgentNpcTrade* trade, CompanyRequest expected)
@@ -258,11 +259,11 @@ internal sealed unsafe partial class CompanyOfficer
             slot = item->Slot;
             hq = quality;
         }
-        if (pick < 0) { Fail($"There is no eligible stack of {expected.Quantity} {itemName} in your main bags."); return; }
+        if (pick < 0) { Fail(L($"There is no eligible stack of {expected.Quantity} {itemName} in your main bags.")); return; }
         safeCopies = !(hq ? unsafeHigh : unsafeNormal);
         before = GameState.BagCount(expected.ItemId, hq);
         Callback.Fire(menu, true, 0, pick, 1021003, 0, 0);
-        Enter(Step.Filled, $"Offering {itemName}");
+        Enter(Step.Filled, L($"Offering {itemName}"));
     }
 
     private CompanyOffer StagedOffer(InventoryItem* offered)
@@ -291,14 +292,14 @@ internal sealed unsafe partial class CompanyOfficer
         if (Interact.IsOpen("Request") || Interact.IsOpen("ContextIconMenu")) return;
         var reward = Interact.Ready(RewardWindow);
         if (reward == null) return;
-        if (!RewardMatches(reward)) { Fail("The reward window names a different item."); return; }
+        if (!RewardMatches(reward)) { Fail(L("The reward window names a different item.")); return; }
         var (result, spend) = CompanyHandover.CheckSeals(expected, hq, Number(reward, 9) ?? 0, SealBonus(), CompanyMissions.SealRoom());
-        if (result == SealCheck.Unknown) { Fail("Couldn't verify the officer's seal reward and your available space."); return; }
+        if (result == SealCheck.Unknown) { Fail(L("Couldn't verify the officer's seal reward and your available space.")); return; }
         if (result == SealCheck.Full) { SealsToSpend = spend; cap = true; Leave(); return; }
         var button = ((AddonGrandCompanySupplyReward*)reward)->DeliverButton;
         if (!Interact.ButtonReady(button)) return;
         button->ClickAddonButton(reward);
-        Enter(Step.Verify, $"Waiting for the officer to confirm {itemName}");
+        Enter(Step.Verify, L($"Waiting for the officer to confirm {itemName}"));
     }
 
     private static int SealBonus()

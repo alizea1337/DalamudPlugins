@@ -18,6 +18,7 @@ using Provenance.Core.Workers.Gathering;
 using Provenance.Modules.Diadem.Data;
 using Provenance.Modules.Diadem.Game;
 using Provenance.Modules.Diadem.Logic;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Diadem.Run;
 
@@ -47,13 +48,13 @@ internal sealed class DiademGatherer(CoreContext core)
     {
         if (!Finished) return;
         Failure = null;
-        if (!Safe() || core.Plans.Catalog is not { } catalog) { FailStart("Enter the Diadem before gathering."); return; }
+        if (!Safe() || core.Plans.Catalog is not { } catalog) { FailStart(L("Enter the Diadem before gathering.")); return; }
         var known = Targets(catalog).FirstOrDefault(t => t.ItemId == selected.ItemId);
-        if (known == null || quantity < 1) { FailStart("Choose a Diadem material and an amount to gather."); return; }
-        if (GameState.JobLevel(known.Job) < Math.Max(10, known.Level)) { FailStart($"This material needs gatherer level {Math.Max(10, known.Level)}."); return; }
-        if (GameState.CurrentJob != known.Job && GameState.BestGearset(known.Job) < 0) { FailStart("Save a gearset for this gathering job."); return; }
+        if (known == null || quantity < 1) { FailStart(L("Choose a Diadem material and an amount to gather.")); return; }
+        if (GameState.JobLevel(known.Job) < Math.Max(10, known.Level)) { FailStart(L($"This material needs gatherer level {Math.Max(10, known.Level)}.")); return; }
+        if (GameState.CurrentJob != known.Job && GameState.BestGearset(known.Job) < 0) { FailStart(L("Save a gearset for this gathering job.")); return; }
         if (core.Angler.Active || Fisher.GearInUse || Interact.IsOpen("Gathering") || Interact.IsOpen("GatheringMasterpiece"))
-        { FailStart("Finish your current gathering or fishing interaction first."); return; }
+        { FailStart(L("Finish your current gathering or fishing interaction first.")); return; }
         target = known;
         amount = quantity;
         startingCount = lastCount = GameState.BagCount(known.ItemId);
@@ -63,23 +64,23 @@ internal sealed class DiademGatherer(CoreContext core)
         augerSettled = default;
         searches = 0;
         route = new DiademNodes();
-        weatherName = known.Weather == 0 ? "" : Services.Data.GetExcelSheet<Weather>().GetRowOrDefault(known.Weather)?.Name.ExtractText() ?? "umbral weather";
-        Status = $"Looking for {known.Name}";
+        weatherName = known.Weather == 0 ? "" : Services.Data.GetExcelSheet<Weather>().GetRowOrDefault(known.Weather)?.Name.ExtractText() ?? L("umbral weather");
+        Status = L($"Looking for {known.Name}");
     }
 
     public void Tick()
     {
         if (target is not { } goal) return;
-        if (!Safe()) { Failure ??= "Diadem gathering stopped when the duty or character changed."; Stop(now: true); return; }
+        if (!Safe()) { Failure ??= L("Diadem gathering stopped when the duty or character changed."); Stop(now: true); return; }
         if (releasing) { TickRelease(); return; }
         var now = DateTime.UtcNow;
-        if (now - started >= TimeSpan.FromMinutes(180)) { Fail("The time for this Diadem visit is up."); return; }
+        if (now - started >= TimeSpan.FromMinutes(180)) { Fail(L("The time for this Diadem visit is up.")); return; }
         var count = GameState.BagCount(goal.ItemId);
-        if ((long)count - startingCount >= amount) { Status = $"Gathered {amount} {goal.Name}"; Stop(); return; }
+        if ((long)count - startingCount >= amount) { Status = L($"Gathered {amount} {goal.Name}"); Stop(); return; }
         if (count > lastCount) { lastCount = count; noProgressBy = now.AddMinutes(30); }
         if (Stock.FreeSlots() <= core.Config.Security.MinFreeSlots)
         {
-            Status = "Finished gathering at the free-slot limit in Settings.";
+            Status = L("Finished gathering at the free-slot limit in Settings.");
             Stop();
             return;
         }
@@ -88,13 +89,13 @@ internal sealed class DiademGatherer(CoreContext core)
         {
             if (cloudedDepleted) { cloudedDepleted = false; route = new DiademNodes(); }
             noProgressBy = now.AddMinutes(30);
-            Status = $"Waiting for {weatherName}";
+            Status = L($"Waiting for {weatherName}");
             BeginRelease();
             return;
         }
-        if (cloudedDepleted) { Status = $"Waiting for the next {weatherName}"; return; }
-        if (now >= noProgressBy) { Fail($"No {goal.Name} was gathered in 30 minutes."); return; }
-        if (core.Plans.Catalog is not { } catalog) { Fail("The game catalogue is unavailable."); return; }
+        if (cloudedDepleted) { Status = L($"Waiting for the next {weatherName}"); return; }
+        if (now >= noProgressBy) { Fail(L($"No {goal.Name} was gathered in 30 minutes.")); return; }
+        if (core.Plans.Catalog is not { } catalog) { Fail(L("The game catalogue is unavailable.")); return; }
         if (goal.Job == FishAccess.Fisher) Fish(goal, catalog.Gather, weather);
         else Gather(goal, catalog.Part<DiademResources>(), now);
     }
@@ -121,7 +122,7 @@ internal sealed class DiademGatherer(CoreContext core)
                 return;
             }
             land.Tick();
-            Status = pick.Item == goal.ItemId ? land.Status : $"Advancing to the next node · {land.Status}";
+            Status = pick.Item == goal.ItemId ? land.Status : L($"Advancing to the next node · {land.Status}");
             if (land.NeedsReview) { Fail(land.Failure ?? GatheringDeparture.ManualClose); return; }
             if (land.Failure != null || now >= nodeBy || land.WaitingToRetry)
             {
@@ -134,7 +135,7 @@ internal sealed class DiademGatherer(CoreContext core)
         {
             augerUsed = true;
             augerSettled = now.AddSeconds(5);
-            Status = $"Using the Aetheromatic Auger for {goal.Name}";
+            Status = L($"Using the Aetheromatic Auger for {goal.Name}");
             return;
         }
         var me = Services.Objects.LocalPlayer!;
@@ -143,7 +144,7 @@ internal sealed class DiademGatherer(CoreContext core)
         pick = route.Choose(data.Nodes, goal, GameState.JobLevel(goal.Job), goal.Weather, me.Position, visible);
         if (pick == null)
         {
-            if (++searches > 1) { Fail($"Could not find an available node for {goal.Name}."); return; }
+            if (++searches > 1) { Fail(L($"Could not find an available node for {goal.Name}.")); return; }
             route = new DiademNodes();
             return;
         }
@@ -155,7 +156,7 @@ internal sealed class DiademGatherer(CoreContext core)
         land = new Gatherer(core, Log, automaticReduction: false) { ProtectManualNodes = true };
         land.Begin([new GatherTarget(pick.Item, Supply.Gather, 1, 1)], _ => 1, () => NoReductions,
             gatherAreas: new Dictionary<uint, GatherArea> { [pick.Item] = area }, visit: visit);
-        Status = $"Looking for the {goal.Name} node";
+        Status = L($"Looking for the {goal.Name} node");
     }
 
     private void Fish(DiademTarget goal, GatherData data, uint weather)
@@ -163,12 +164,12 @@ internal sealed class DiademGatherer(CoreContext core)
         if (rod == null)
         {
             if (data.Fish(goal.ItemId) is not { } fish || GameState.BagCount(goal.Bait) == 0)
-            { Fail($"Bring {core.Plans.Catalog!.ItemName(goal.Bait)} to catch {goal.Name}."); return; }
+            { Fail(L($"Bring {core.Plans.Catalog!.ItemName(goal.Bait)} to catch {goal.Name}.")); return; }
             var at = Services.Objects.LocalPlayer!.Position;
             var hole = fish.Spots.Select(data.Spot).OfType<FishingSpotInfo>()
                 .Where(h => h.TerritoryId == DiademAccess.Territory && h.Level <= GameState.JobLevel(goal.Job) && data.StandsFor(h.Id).Count > 0)
                 .MinBy(h => data.StandsFor(h.Id).Min(s => Vector3.DistanceSquared(at, new(s.X, s.Y, s.Z))));
-            if (hole == null) { Fail($"No fishing hole is available for {goal.Name}."); return; }
+            if (hole == null) { Fail(L($"No fishing hole is available for {goal.Name}.")); return; }
             rod = new Fisher(core, Log, () => 0, core.Angler, allowBaitSubstitution: false, automaticReduction: false)
                 { ProtectManualGear = true, DutyGround = (hole, weather) };
             rod.Begin([new GatherTarget(goal.ItemId, Supply.Fish, amount, 1)],

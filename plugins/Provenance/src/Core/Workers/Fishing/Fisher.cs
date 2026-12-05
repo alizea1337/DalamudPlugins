@@ -11,6 +11,7 @@ using Provenance.Core.Logic.Fishing;
 using Provenance.Core.Logic.Planning;
 using Provenance.Core.Logic.Run;
 using Provenance.Core.Workers.Gathering;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Workers.Fishing;
 
@@ -285,7 +286,7 @@ internal sealed unsafe partial class Fisher : IDisposable
         Func<IReadOnlySet<uint>>? reduceNow = null, Func<uint, bool>? collect = null, Func<uint, bool>? restockable = null,
         bool allowUpkeep = true)
     {
-        if (ManualGear) { Fail("Finish your current fishing session before resuming."); return; }
+        if (ManualGear) { Fail(L("Finish your current fishing session before resuming.")); return; }
         this.restockable = restockable ?? (_ => false);
         this.allowUpkeep = allowUpkeep;
         this.targets = targets.Where(t => t.Supply == Supply.Fish).ToList();
@@ -368,7 +369,7 @@ internal sealed unsafe partial class Fisher : IDisposable
         if (ManualGear)
         {
             if (step == Step.Ending) EndWindDown();
-            else Fail("Finish your current fishing session before resuming.");
+            else Fail(L("Finish your current fishing session before resuming."));
             return;
         }
 
@@ -425,7 +426,7 @@ internal sealed unsafe partial class Fisher : IDisposable
     public void Pause()
     {
         if (step is Step.Idle or Step.Paused or Step.Ending) return;
-        if (ManualGear) { Fail("Finish your current fishing session before resuming."); return; }
+        if (ManualGear) { Fail(L("Finish your current fishing session before resuming.")); return; }
         pausing = true;
         travel.Cancel();
         Vnav.Stop();
@@ -434,17 +435,17 @@ internal sealed unsafe partial class Fisher : IDisposable
         switch (step)
         {
             case Step.Upkeep:
-                Status = "Pausing after this";
+                Status = L("Pausing after this");
                 return;
             case Step.Spear:
                 // A node only ends by itself once its fish are gigged: leave it now (SpearTick).
                 leaveSince ??= DateTime.UtcNow;
-                Status = "Leaving the spearfishing node";
+                Status = L("Leaving the spearfishing node");
                 return;
             case Step.SpearOpen when openTries > 0:
                 // The node may be opening as the pause comes: give its window a moment to show, then leave it.
                 Settle(Step.Paused, 2);
-                Status = "Pausing";
+                Status = L("Pausing");
                 return;
         }
         PauseOnceIn();
@@ -456,45 +457,45 @@ internal sealed unsafe partial class Fisher : IDisposable
         if (SomethingOut)
         {
             Settle(Step.Paused);
-            Status = "Pausing";
+            Status = L("Pausing");
             return;
         }
         CountSession();
         pausing = false;
         Go(Step.Paused);
-        Status = "Paused";
+        Status = L("Paused");
     }
 
     /// <summary>Pause after the current catch (or spearfishing node): <see cref="IsPaused"/> once the rod is in.</summary>
     public void RequestPause()
     {
         if (step is Step.Idle or Step.Paused or Step.Ending) return;
-        if (ManualGear) { Fail("Finish your current fishing session before resuming."); return; }
+        if (ManualGear) { Fail(L("Finish your current fishing session before resuming.")); return; }
         if (OurAngler)
         {
             pausing = true;
             angler.RequestStop();
-            Status = "Pausing after this catch";
+            Status = L("Pausing after this catch");
             return;
         }
         if (step is Step.Spear or Step.SpearOpen || spear.Active)
         {
             // The node is gigged to its end (or left when its fish can't come any more).
             pausing = true;
-            Status = "Pausing after this node";
+            Status = L("Pausing after this node");
             return;
         }
         if (step == Step.Upkeep)
         {
             pausing = true;
-            Status = "Pausing after this";
+            Status = L("Pausing after this");
             return;
         }
         if (step == Step.Shop)
         {
             pausing = true;
             shopper.RequestPause();
-            Status = "Pausing after this vendor";
+            Status = L("Pausing after this vendor");
             return;
         }
         if (step == Step.Settle)
@@ -551,7 +552,7 @@ internal sealed unsafe partial class Fisher : IDisposable
         if (reelIn && !manual && OurGearPending)
         {
             Go(Step.Ending);
-            Status = "Reeling in";
+            Status = L("Reeling in");
             return;
         }
         gear.Clear();
@@ -642,8 +643,8 @@ internal sealed unsafe partial class Fisher : IDisposable
         if (OurAngler)
         {
             settleSawWork = true;
-            Status = "Reeling in";
-            if (since > TimeSpan.FromSeconds(45)) { Fail("The fishing didn't end; reel in and start again."); return; }
+            Status = L("Reeling in");
+            if (since > TimeSpan.FromSeconds(45)) { Fail(L("The fishing didn't end; reel in and start again.")); return; }
             return;
         }
         if ((!ProtectManualGear || gear.MayRelease(FishingGear.Spear)) && (SpearGame.WindowOpen || SpearGame.AbandonAsked))
@@ -663,8 +664,8 @@ internal sealed unsafe partial class Fisher : IDisposable
         if (MayQuitRod && StanceUp)
         {
             settleSawWork = true;
-            Status = "Putting the rod away";
-            if (since > TimeSpan.FromSeconds(30)) { Fail("Couldn't put the rod away; reel in and start again."); return; }
+            Status = L("Putting the rod away");
+            if (since > TimeSpan.FromSeconds(30)) { Fail(L("Couldn't put the rod away; reel in and start again.")); return; }
             // The angler leaves the rod in when its session ends; when it doesn't, Quit here.
             if (since > TimeSpan.FromSeconds(2)) QuitRod();
             Wait(1.5);
@@ -672,14 +673,14 @@ internal sealed unsafe partial class Fisher : IDisposable
         }
         if (ProtectManualGear && gear.Owned != FishingGear.None)
         {
-            if (since > EndingLimit) Fail("The fishing gear did not settle. Check it before resuming.");
+            if (since > EndingLimit) Fail(L("The fishing gear did not settle. Check it before resuming."));
             return;
         }
         if (afterSettle == Step.Paused || pausing)
         {
             pausing = false;
             Go(Step.Paused);
-            Status = "Paused";
+            Status = L("Paused");
             return;
         }
         // Standing up takes a moment; moving or teleporting right away is refused (GBR waits after Quit).
@@ -743,11 +744,11 @@ internal sealed unsafe partial class Fisher : IDisposable
         {
             collectTries = 0;
             if (!on) return false; // left on: the angler keeps whatever the collectable prompt asks about
-            Fail("Couldn't turn Collector's Glove on, which fish caught for aetherial reduction need.");
+            Fail(L("Couldn't turn Collector's Glove on, which fish caught for aetherial reduction need."));
             return true;
         }
         if (!GatherActions.Use(FishAccess.Collect)) { Wait(0.5); return true; }
-        Status = on ? "Turning Collector's Glove on" : "Turning Collector's Glove off";
+        Status = on ? L("Turning Collector's Glove on") : L("Turning Collector's Glove off");
         Wait(1);
         return true;
     }
@@ -765,24 +766,24 @@ internal sealed unsafe partial class Fisher : IDisposable
 
     private void Gear()
     {
-        Status = "Changing to Fisher";
+        Status = L("Changing to Fisher");
         if (GameState.CurrentJob == FishAccess.Fisher)
         {
             Go(fish!.Spear ? Step.SpearFind : Step.Bait);
             return;
         }
         var set = GameState.BestGearset(FishAccess.Fisher);
-        if (set < 0) { Fail("No gearset saved for Fisher."); return; }
+        if (set < 0) { Fail(L("No gearset saved for Fisher.")); return; }
         var c = Services.Condition;
         if (c[ConditionFlag.InCombat] || c[ConditionFlag.Casting])
         {
             // The gearset can't change now; the fight doesn't count against the time to change.
-            Status = "Changing to Fisher after the fight";
+            Status = L("Changing to Fisher after the fight");
             stepSince = DateTime.UtcNow;
             Wait(1);
             return;
         }
-        if (DateTime.UtcNow - stepSince > TimeSpan.FromSeconds(10)) { Fail("Couldn't change to Fisher."); return; }
+        if (DateTime.UtcNow - stepSince > TimeSpan.FromSeconds(10)) { Fail(L("Couldn't change to Fisher.")); return; }
         GameState.EquipGearset(set);
         Wait(1.5);
     }
@@ -838,10 +839,10 @@ internal sealed unsafe partial class Fisher : IDisposable
         if (spotLabels.TryGetValue(s.Id, out var known)) return known;
         var zone = FishAccess.Zone(s.TerritoryId);
         var label = s.Name.Length == 0 ? zone : zone.Length == 0 || zone == s.Name ? s.Name : $"{s.Name}, {zone}";
-        return spotLabels[s.Id] = label.Length > 0 ? label : "the fishing spot";
+        return spotLabels[s.Id] = label.Length > 0 ? label : L("the fishing spot");
     }
 
-    private static string SpotName(FishingSpotInfo s) => s.Name.Length > 0 ? s.Name : "the fishing spot";
+    private static string SpotName(FishingSpotInfo s) => s.Name.Length > 0 ? s.Name : L("the fishing spot");
 
     private static readonly Dictionary<uint, string> WeatherNames = new();
 
@@ -849,34 +850,34 @@ internal sealed unsafe partial class Fisher : IDisposable
     {
         if (WeatherNames.TryGetValue(id, out var known)) return known;
         var name = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Weather>().GetRowOrDefault(id)?.Name.ExtractText() ?? "";
-        return WeatherNames[id] = name.Length > 0 ? name : "weather " + id;
+        return WeatherNames[id] = name.Length > 0 ? name : L($"weather {id}");
     }
 
     /// <summary>"Fog", "Fog or Rain", "Fog, Rain or Clouds".</summary>
     private static string Either(IReadOnlyList<uint> weathers)
     {
         var names = weathers.Select(WeatherName).Distinct().ToList();
-        return names.Count <= 1 ? names.FirstOrDefault() ?? "" : string.Join(", ", names.Take(names.Count - 1)) + " or " + names[^1];
+        return names.Count <= 1 ? names.FirstOrDefault() ?? "" : L($"{string.Join(", ", names.Take(names.Count - 1))} or {names[^1]}");
     }
 
     /// <summary>"in Fog after Rain", or "" for a fish that only keeps Eorzea hours.</summary>
     private static string WeatherRule(FishInfo f)
     {
         var parts = new List<string>();
-        if (f.Weather.Count > 0) parts.Add("in " + Either(f.Weather));
-        if (f.PreviousWeather.Count > 0) parts.Add("after " + Either(f.PreviousWeather));
+        if (f.Weather.Count > 0) parts.Add(L($"in {Either(f.Weather)}"));
+        if (f.PreviousWeather.Count > 0) parts.Add(L($"after {Either(f.PreviousWeather)}"));
         return string.Join(" ", parts);
     }
 
     /// <summary>" (in Fog after Rain)", or "" for a fish that only keeps Eorzea hours.</summary>
-    private static string WeatherNote(FishInfo f) => WeatherRule(f) is { Length: > 0 } rule ? $" ({rule})" : "";
+    private static string WeatherNote(FishInfo f) => WeatherRule(f) is { Length: > 0 } rule ? L($" ({rule})") : "";
 
     /// <summary>"8 min", "under a minute", "2 h 05 min".</summary>
     private static string Span(TimeSpan t)
     {
-        if (t.TotalSeconds < 60) return "under a minute";
+        if (t.TotalSeconds < 60) return L("under a minute");
         var minutes = (int)Math.Round(t.TotalMinutes);
-        return minutes < 60 ? $"{minutes} min" : $"{minutes / 60} h {minutes % 60:00} min";
+        return minutes < 60 ? L($"{minutes} min") : L($"{minutes / 60} h {minutes % 60:00} min");
     }
 
     /// <summary>The fish whose weather a window waits for: the fish, or (without a rule of its own) the first link of its mooch chain with one.</summary>
@@ -896,18 +897,18 @@ internal sealed unsafe partial class Fisher : IDisposable
         var predator = place?.Predator ?? 0;
         var now = DateTimeOffset.UtcNow;
         string text;
-        if (place is not { Opens: { } opens }) text = "doesn't bite within the forecast";
+        if (place is not { Opens: { } opens }) text = L("doesn't bite within the forecast");
         else if (opens <= now)
         {
             var open = place.Closes - now;
             var minutes = (int)Math.Round(open.TotalMinutes);
-            text = open.TotalSeconds < 60 ? "bites for under a minute more"
-                : minutes < 60 ? $"bites for {minutes} more {(minutes == 1 ? "minute" : "minutes")}"
-                : $"bites for {Span(open)} more";
+            text = open.TotalSeconds < 60 ? L("bites for under a minute more")
+                : minutes < 60 ? (minutes == 1 ? L($"bites for {minutes} more minute") : L($"bites for {minutes} more minutes"))
+                : L($"bites for {Span(open)} more");
         }
-        else text = $"bites in {Span(opens - now)}{WeatherNote(WeatherFish(predator != 0 && Data.Fish(predator) is { } p ? p : f))}";
+        else text = L($"bites in {Span(opens - now)}{WeatherNote(WeatherFish(predator != 0 && Data.Fish(predator) is { } p ? p : f))}");
         // The predator's name starts it, whatever the case asked for.
-        if (predator != 0) return $"{Name(predator)} {text}, {(f.Spear ? "for the swimming shadows" : "for Fisher's Intuition")}";
+        if (predator != 0) return f.Spear ? L($"{Name(predator)} {text}, for the swimming shadows") : L($"{Name(predator)} {text}, for Fisher's Intuition");
         return lower ? text : char.ToUpperInvariant(text[0]) + text[1..];
     }
 

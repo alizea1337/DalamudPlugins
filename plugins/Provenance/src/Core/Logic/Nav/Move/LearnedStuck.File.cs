@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Logic.Nav.Move;
 
@@ -43,7 +44,7 @@ public sealed partial class LearnedStuck
                 if (number != Format)
                 {
                     store.preserveFile = true;
-                    warning = "The learned stuck file uses an unknown format. It was left in place.";
+                    warning = L("The learned stuck file uses an unknown format. It was left in place.");
                     return store;
                 }
                 data = doc.RootElement.Deserialize<FileData>(Json) ?? throw new InvalidDataException();
@@ -60,18 +61,18 @@ public sealed partial class LearnedStuck
                 var backup = path + ".bad";
                 if (File.Exists(backup)) backup += "." + Guid.NewGuid().ToString("N");
                 File.Move(path, backup);
-                warning = "The learned stuck file was unreadable. The original was kept with a .bad suffix.";
+                warning = L("The learned stuck file was unreadable. The original was kept with a .bad suffix.");
             }
             catch (Exception io) when (io is IOException or UnauthorizedAccessException)
             {
                 store.preserveFile = true;
-                warning = "The learned stuck file could not be backed up. It was left in place.";
+                warning = L("The learned stuck file could not be backed up. It was left in place.");
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             store.preserveFile = true;
-            warning = "The learned stuck file could not be opened. It was left in place.";
+            warning = L("The learned stuck file could not be opened. It was left in place.");
         }
         return store;
     }
@@ -118,7 +119,7 @@ public sealed partial class LearnedStuck
             Trim(spots);
         }
         if (zones.Values.Sum(s => s.Count) != kept.Count || changedVersion || invalid != 0) revision++;
-        warning = invalid == 0 ? null : "Invalid records in the learned stuck file were skipped.";
+        warning = invalid == 0 ? null : L("Invalid records in the learned stuck file were skipped.");
     }
 
     private static bool Valid(StuckSpot s) =>
@@ -133,7 +134,7 @@ public sealed partial class LearnedStuck
         warning = null;
         if (preserveFile)
         {
-            warning = "The existing learned stuck file was left in place.";
+            warning = L("The existing learned stuck file was left in place.");
             return false;
         }
 
@@ -155,7 +156,7 @@ public sealed partial class LearnedStuck
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
-                warning = "The learned stuck file could not be saved.";
+                warning = L("The learned stuck file could not be saved.");
                 return false;
             }
         }

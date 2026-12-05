@@ -6,6 +6,7 @@ using Dalamud.Game.ClientState.Conditions;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Common.Component.BGCollision;
 using Provenance.Core.Logic.Run;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Game;
 
@@ -141,7 +142,7 @@ internal sealed unsafe partial class Travel
         if (indoorPath is not { } task) return false;
         if (!task.IsCompleted && now - indoorPathSince < DoorPatience)
         {
-            Status = "Checking the walk to " + what;
+            Status = L($"Checking the walk to {what}");
             return true;
         }
         indoorPath = null;
@@ -476,7 +477,7 @@ internal sealed unsafe partial class Travel
     private bool TickDescent(Vector3 me)
     {
         var now = DateTime.UtcNow;
-        Status = "Coming down near " + what;
+        Status = L($"Coming down near {what}");
         switch (descent)
         {
             case Descent.Down:

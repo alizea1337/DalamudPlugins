@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using ECommons;
 using Provenance.Core.Workers;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Orders.Run;
 
@@ -18,29 +19,29 @@ internal sealed partial class RunEngine
         if (Crafting)
         {
             Crafter.RequestPause();
-            Headline = "Pausing after this craft";
+            Headline = L("Pausing after this craft");
         }
-        else if (Stage == RunStage.Vendors) { Shopper.RequestPause(); Headline = "Pausing after this vendor"; }
-        else if (Stage == RunStage.Retainers) { Retainers.RequestPause(); Headline = "Pausing after this retainer"; }
-        else if (Stage == RunStage.Hunt) { Hunt.RequestPause(); Headline = "Pausing after this fight"; }
-        else if (Stage == RunStage.ToPlace) Headline = "Pausing at " + toPlaceWhat;
+        else if (Stage == RunStage.Vendors) { Shopper.RequestPause(); Headline = L("Pausing after this vendor"); }
+        else if (Stage == RunStage.Retainers) { Retainers.RequestPause(); Headline = L("Pausing after this retainer"); }
+        else if (Stage == RunStage.Hunt) { Hunt.RequestPause(); Headline = L("Pausing after this fight"); }
+        else if (Stage == RunStage.ToPlace) Headline = L($"Pausing at {toPlaceWhat}");
         else if (Stage == RunStage.Return)
         {
             // The trip after the order stops where it is; Resume sets off again.
             Home.Cancel();
             Phase = RunPhase.Paused;
-            Headline = "Paused on the way back";
-            Add("Paused on the way back.", false);
+            Headline = L("Paused on the way back");
+            Add(L("Paused on the way back."), false);
             return;
         }
         else if (FishingNow)
         {
             // The rod stays out between casts: the fisher lands the catch under way, then reels in.
             Fish.RequestPause();
-            Headline = Fish.View is { Spear: true } ? "Pausing after this node" : "Pausing after this catch";
+            Headline = Fish.View is { Spear: true } ? L("Pausing after this node") : L("Pausing after this catch");
         }
-        else Headline = "Pausing after this node";
-        Add("Pause asked for; finishing what's under way first.", false);
+        else Headline = L("Pausing after this node");
+        Add(L("Pause asked for; finishing what's under way first."), false);
     }
 
     public void Resume()
@@ -66,19 +67,19 @@ internal sealed partial class RunEngine
             reelInSince = null;
             reelInHard = false;
         }
-        Headline = Crafting ? "Crafting" : Stage switch
+        Headline = Crafting ? L("Crafting") : Stage switch
         {
-            RunStage.Learn => "Learning",
-            RunStage.Retainers => "Taking items from retainers",
-            RunStage.Vendors => "Buying from vendors",
-            RunStage.Hunt => "Farming monster drops",
-            RunStage.Return => "Heading back",
-            RunStage.ToPlace => "Going to " + toPlaceWhat,
-            RunStage.TurnIn => "Turning in collectables",
-            RunStage.Gather when worker == Worker.Fish => "Fishing",
-            _ => "Gathering",
+            RunStage.Learn => L("Learning"),
+            RunStage.Retainers => L("Taking items from retainers"),
+            RunStage.Vendors => L("Buying from vendors"),
+            RunStage.Hunt => L("Farming monster drops"),
+            RunStage.Return => L("Heading back"),
+            RunStage.ToPlace => L($"Going to {toPlaceWhat}"),
+            RunStage.TurnIn => L("Turning in collectables"),
+            RunStage.Gather when worker == Worker.Fish => L("Fishing"),
+            _ => L("Gathering"),
         };
-        Add("Resumed.", false);
+        Add(L("Resumed."), false);
     }
 
     /// <summary>
@@ -86,17 +87,18 @@ internal sealed partial class RunEngine
     /// unless <paramref name="now"/> is set because the game or a plugin went away. A rod that is out
     /// is reeled in either way (the fisher keeps its ticks for that after the run).
     /// </summary>
-    public void Stop(string reason = "Stopped.", bool problem = false, bool now = false)
+    public void Stop(string? reason = null, bool problem = false, bool now = false)
     {
         if (!Active) return;
+        reason ??= L("Stopped.");
         if (!now && Crafting && Crafter.MidCraft)
         {
             pendingStop = reason;
             pendingStopProblem = problem;
             Crafter.RequestPause();
             Phase = RunPhase.Stopping;
-            Headline = "Stopping after this craft";
-            Add("Stopping once the current craft is finished.", problem);
+            Headline = L("Stopping after this craft");
+            Add(L("Stopping once the current craft is finished."), problem);
             return;
         }
         Gather.Pause();
@@ -118,7 +120,7 @@ internal sealed partial class RunEngine
         Home.Cancel();
         pendingEnd = null;
         buyingBooks = false;
-        End(RunPhase.Stopped, problem ? "Stopped" : "Stopped by you", reason, problem);
+        End(RunPhase.Stopped, problem ? L("Stopped") : L("Stopped by you"), reason, problem);
     }
 
     private void Finish()
@@ -130,8 +132,8 @@ internal sealed partial class RunEngine
             Crafter.Begin(extra);
             Crafter.FinalPass();
             Stage = RunStage.Craft;
-            Headline = "Crafting more collectables";
-            Add($"Materials left for {extra.Sum(j => j.Crafts)} more {core.Plans.Catalog!.ItemName(extra[0].Recipe.ItemId)}; crafting them too.", false);
+            Headline = L("Crafting more collectables");
+            Add(L($"Materials left for {extra.Sum(j => j.Crafts)} more {core.Plans.Catalog!.ItemName(extra[0].Recipe.ItemId)}; crafting them too."), false);
             return;
         }
         if (scripPhase) { StartTurnIn(); return; }
@@ -140,15 +142,18 @@ internal sealed partial class RunEngine
         Gather.Stop();
         StopFisher();
         var skipped = Crafter.History.Where(h => h.Skipped != null).ToList();
+        var skippedList = string.Join("; ", skipped.Select(h => $"{core.Plans.Catalog!.ItemName(h.Job.Recipe.ItemId)} ({h.Skipped})"));
         var detail = skipped.Count == 0
-            ? "Everything for this order is gathered and crafted."
-            : $"Done, but {skipped.Count} {(skipped.Count == 1 ? "recipe was" : "recipes were")} skipped: " + string.Join("; ", skipped.Select(h => $"{core.Plans.Catalog!.ItemName(h.Job.Recipe.ItemId)} ({h.Skipped})")) + ".";
-        var headline = skipped.Count > 0 ? "Order not finished" : "Order done";
+            ? L("Everything for this order is gathered and crafted.")
+            : skipped.Count == 1
+                ? L($"Done, but {skipped.Count} recipe was skipped: {skippedList}.")
+                : L($"Done, but {skipped.Count} recipes were skipped: {skippedList}.");
+        var headline = skipped.Count > 0 ? L("Order not finished") : L("Order done");
         if (!hosted && Home.Begin(core.Config.AfterOrder, startedAt))
         {
             pendingEnd = (headline, detail, skipped.Count > 0);
             Stage = RunStage.Return;
-            Headline = headline + "; heading back";
+            Headline = L($"{headline}; heading back");
             Add(detail, skipped.Count > 0);
             return;
         }
@@ -160,7 +165,7 @@ internal sealed partial class RunEngine
     {
         Detail = Home.Status;
         if (!Home.Finished || pendingEnd is not { } end) return;
-        if (Home.Failure is { } why) Add("Couldn't get back: " + why, true);
+        if (Home.Failure is { } why) Add(L($"Couldn't get back: {why}"), true);
         pendingEnd = null;
         End(RunPhase.Finished, end.Headline, end.Detail, end.Problem);
     }
@@ -175,6 +180,6 @@ internal sealed partial class RunEngine
         Detail = detail;
         NextWindow = null;
         Add(detail, problem);
-        Notify(phase == RunPhase.Finished ? headline + " for " + plans.Order.Name + ". " + detail : detail, problem);
+        Notify(phase == RunPhase.Finished ? L($"{headline} for {plans.Order.Name}. {detail}") : detail, problem);
     }
 }

@@ -10,6 +10,7 @@ using Provenance.Core.Logic.Fishing;
 using Provenance.Modules.Ocean.Game;
 using Provenance.Modules.Ocean.Logic;
 using GameObjectStruct = FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Ocean.Run;
 
@@ -49,7 +50,7 @@ internal sealed class OceanAngler(CoreContext core)
         ObserveGear(now);
         if (gear.Foreign || Rod.Active && !OurRod)
         {
-            Failure = "Fishing was taken over. Put away your rod before starting again.";
+            Failure = L("Fishing was taken over. Put away your rod before starting again.");
             return;
         }
 
@@ -63,12 +64,12 @@ internal sealed class OceanAngler(CoreContext core)
                 StopWalking();
                 if (OurRod && duty.SecondsLeft > 0) { Rod.Stop(); Rod.Tick(); }
                 else if (OurRod) Rod.Stop(now: true);
-                Status = "Waiting for the ship to move on";
+                Status = L("Waiting for the ship to move on");
                 return;
             case OceanRodStep.ReelIn:
                 Rod.RequestStop();
                 Rod.Tick();
-                Status = "Reeling in to change tackle";
+                Status = L("Reeling in to change tackle");
                 return;
             case OceanRodStep.Fish:
                 Rod.Tick();
@@ -92,7 +93,7 @@ internal sealed class OceanAngler(CoreContext core)
         var hole = gather?.Spot(duty.Spectral ? preset.Stop.SpectralSpotId : preset.Stop.NormalSpotId);
         if (gather == null || hole == null || hole.TerritoryId != Services.ClientState.TerritoryType)
         {
-            Failure = "The fishing ground does not match the ship's current location.";
+            Failure = L("The fishing ground does not match the ship's current location.");
             return;
         }
         if (preset.Bait == 0 || GameState.BagCount(preset.Bait) == 0 || missingBait != 0 && GameState.BagCount(missingBait) == 0)
@@ -114,7 +115,7 @@ internal sealed class OceanAngler(CoreContext core)
         };
         Rod.Begin(job);
         Status = Rod.Status;
-        if (!Rod.Active) Failure = Rod.Failure ?? "Could not start fishing at this stop.";
+        if (!Rod.Active) Failure = Rod.Failure ?? L("Could not start fishing at this stop.");
     }
 
     private void SessionEnded(DateTime now)
@@ -126,7 +127,7 @@ internal sealed class OceanAngler(CoreContext core)
                 missingBait = Rod.MissingBait != 0 ? Rod.MissingBait : session?.Bait ?? 0;
                 if (missingBait != 0 && GameState.BagCount(missingBait) > 0 && ++rejectedBaits >= 3)
                 {
-                    Failure = "The game could not put this bait on the line. Select it before starting again.";
+                    Failure = L("The game could not put this bait on the line. Select it before starting again.");
                     return;
                 }
                 WaitForBait(now);
@@ -135,7 +136,7 @@ internal sealed class OceanAngler(CoreContext core)
                 RejectStand();
                 break;
             case AnglerSignal.Stopped:
-                if (gear.Foreign) Failure = "Fishing was taken over.";
+                if (gear.Foreign) Failure = L("Fishing was taken over.");
                 break;
         }
     }
@@ -143,8 +144,8 @@ internal sealed class OceanAngler(CoreContext core)
     private void WaitForBait(DateTime now)
     {
         noBaitSince ??= now;
-        Status = "Looking for another bait in your bags";
-        if ((now - noBaitSince.Value).TotalSeconds >= 4) Failure = "There is no usable bait for this fishing ground.";
+        Status = L("Looking for another bait in your bags");
+        if ((now - noBaitSince.Value).TotalSeconds >= 4) Failure = L("There is no usable bait for this fishing ground.");
     }
 
     private unsafe bool AtRail(GatherData data, FishingSpotInfo hole, uint bait, DateTime now)
@@ -160,8 +161,8 @@ internal sealed class OceanAngler(CoreContext core)
         if ((now - setupSince.Value).TotalSeconds >= 30)
         {
             StopWalking();
-            Failure = stand != null && !Vnav.Ready ? "Navigation to the ship's rail did not become ready. Walk to the rail and start again."
-                : "Could not reach a place to cast. Stand at the ship's rail and start again.";
+            Failure = stand != null && !Vnav.Ready ? L("Navigation to the ship's rail did not become ready. Walk to the rail and start again.")
+                : L("Could not reach a place to cast. Stand at the ship's rail and start again.");
             return false;
         }
         if (now < nextPress || Scene.Busy) return false;
@@ -170,7 +171,7 @@ internal sealed class OceanAngler(CoreContext core)
         if (RodGame.Read().Bait != bait)
         {
             RodGame.ChangeBait(bait);
-            Status = "Putting bait on the line";
+            Status = L("Putting bait on the line");
             return false;
         }
         if (stand == null)
@@ -182,7 +183,7 @@ internal sealed class OceanAngler(CoreContext core)
             var points = stands.Select(p => new Vector3(p.X, p.Y, p.Z)).ToArray();
             var index = rejectedStand is { } bad ? SpotStands.Relocate(points, bad, _ => false)
                 : SpotStands.First(points, me.Position, _ => false);
-            if (index < 0) { Failure = "No place to cast is recorded for this ship. Move to the rail and start again."; return false; }
+            if (index < 0) { Failure = L("No place to cast is recorded for this ship. Move to the rail and start again."); return false; }
             stand = (points[index], stands[index].Facing);
         }
         var aim = stand.Value;
@@ -190,30 +191,30 @@ internal sealed class OceanAngler(CoreContext core)
         {
             if (!Vnav.Available)
             {
-                Failure = "Navigation is unavailable. Stand at the ship's rail and start again.";
+                Failure = L("Navigation is unavailable. Stand at the ship's rail and start again.");
                 return false;
             }
-            Status = "Walking to the ship's rail";
+            Status = L("Walking to the ship's rail");
             if (walking && !Vnav.Busy)
             {
-                if (Vnav.Failure is { ByPlayer: true }) { Failure = "The walk to the rail was stopped by you."; return false; }
+                if (Vnav.Failure is { ByPlayer: true }) { Failure = L("The walk to the rail was stopped by you."); return false; }
                 if (Vnav.Failure is { } why && relocations >= 2)
                 {
-                    Failure = $"Navigation could not reach the ship's rail. {why.Text}";
+                    Failure = L($"Navigation could not reach the ship's rail. {why.Text}");
                     return false;
                 }
                 RejectStand();
                 return false;
             }
             if (!walking && Vnav.Ready) walking = Vnav.MoveCloseTo(aim.Point, false, 0.45f, mayMount: false);
-            else if (!walking) Status = "Waiting for navigation to the ship's rail";
+            else if (!walking) Status = L("Waiting for navigation to the ship's rail");
             return false;
         }
         StopWalking();
         if (!SpotStands.Faces(me.Rotation, aim.Facing))
         {
             ((GameObjectStruct*)me.Address)->SetRotation(aim.Facing);
-            Status = "Facing the water";
+            Status = L("Facing the water");
             return false;
         }
         if (!Angler.CanCastHere())
@@ -230,8 +231,8 @@ internal sealed class OceanAngler(CoreContext core)
         rejectedStand = stand?.Point ?? Services.Objects.LocalPlayer?.Position;
         StopWalking();
         stand = null;
-        if (++relocations > 2) Failure = "Could not cast from the ship's rail. Move to a fishing spot and start again.";
-        else Status = "Trying another place at the rail";
+        if (++relocations > 2) Failure = L("Could not cast from the ship's rail. Move to a fishing spot and start again.");
+        else Status = L("Trying another place at the rail");
     }
 
     public void Stop(bool now = false)

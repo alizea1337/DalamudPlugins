@@ -6,6 +6,7 @@ using ECommons.UIHelpers.AddonMasterImplementations;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Run;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Workers;
 
@@ -85,7 +86,7 @@ internal sealed unsafe class Shopper
     private void StartStop()
     {
         var offer = Stop.First().Offer;
-        travel.GoTo($"{offer.NpcName} in {offer.PlaceName}", offer.TerritoryId, offer.Position, 3.5f,
+        travel.GoTo(L($"{offer.NpcName} in {offer.PlaceName}"), offer.TerritoryId, offer.Position, 3.5f,
             () => Interact.Nearest(ObjectKind.EventNpc, id => id == offer.NpcId)?.Position);
         failureWindow.Reset();
         menuTry = 0;
@@ -136,8 +137,8 @@ internal sealed unsafe class Shopper
                 Interact.Close("SelectString");
                 if (Interact.IsOpen("Shop")) { Wait(0.3); return; }
                 stopIndex++;
-                if (pauseRequested) { IsPaused = true; Status = "Paused"; pauseRequested = false; if (stopIndex >= stops.Count) step = Step.Done; return; }
-                if (stopIndex >= stops.Count) { step = Step.Done; Status = "Bought everything"; return; }
+                if (pauseRequested) { IsPaused = true; Status = L("Paused"); pauseRequested = false; if (stopIndex >= stops.Count) step = Step.Done; return; }
+                if (stopIndex >= stops.Count) { step = Step.Done; Status = L("Bought everything"); return; }
                 StartStop();
                 Wait(0.5);
                 return;
@@ -150,12 +151,12 @@ internal sealed unsafe class Shopper
         if (failureWindow.Open()) { step = Step.Buying; return; }
         if (Interact.Menu() != null) { step = Step.Menu; return; }
         if (Interact.SkipTalk()) { Wait(0.3); return; }
-        if (DateTime.UtcNow > deadline) { Fail($"{offer.NpcName} didn't answer."); return; }
+        if (DateTime.UtcNow > deadline) { Fail(L($"{offer.NpcName} didn't answer.")); return; }
         var npc = Interact.Nearest(ObjectKind.EventNpc, id => id == offer.NpcId);
-        if (npc == null) { Fail($"Couldn't find {offer.NpcName} here."); return; }
-        Status = "Talking to " + offer.NpcName;
-        if (Interact.Refusal(npc) is { } why) { Fail($"Couldn't talk to {offer.NpcName}: {why}."); return; }
-        if (++talkTries > 6) { Fail($"Couldn't talk to {offer.NpcName}."); return; }
+        if (npc == null) { Fail(L($"Couldn't find {offer.NpcName} here.")); return; }
+        Status = L($"Talking to {offer.NpcName}");
+        if (Interact.Refusal(npc) is { } why) { Fail(L($"Couldn't talk to {offer.NpcName}: {why}.")); return; }
+        if (++talkTries > 6) { Fail(L($"Couldn't talk to {offer.NpcName}.")); return; }
         if (Interact.With(npc)) failureWindow.Contacted(npc.GameObjectId);
         Wait(1);
     }
@@ -170,7 +171,7 @@ internal sealed unsafe class Shopper
         if (menuTry == 0 && Interact.Choose(labels)) { menuTry = 1; Wait(0.6); return; }
         // Name didn't match: try each entry (the last is usually "Cancel").
         var index = Math.Max(0, menuTry - 1);
-        if (index >= menu.Count - 1) { Fail($"Couldn't find the right shop at {Stop.First().Offer.NpcName}."); return; }
+        if (index >= menu.Count - 1) { Fail(L($"Couldn't find the right shop at {Stop.First().Offer.NpcName}.")); return; }
         menu[index].Select();
         menuTry = index + 2;
         Wait(0.6);
@@ -186,24 +187,24 @@ internal sealed unsafe class Shopper
     {
         if (spending != null && Interact.Ready("SelectYesno") != null)
         {
-            if (spending.PendingFor(this) == 0) { Fail("A purchase question was already open before buying."); return true; }
+            if (spending.PendingFor(this) == 0) { Fail(L("A purchase question was already open before buying.")); return true; }
             if (!spending.TryConfirm(DateTime.UtcNow, Scene.Busy, this)) { Wait(0.3); return true; }
         }
         switch (Questions.Answer(PurchaseQuestion.Value))
         {
             case QuestionAnswer.Answered: Wait(0.5); return true;
-            case QuestionAnswer.NotOurs: Fail($"Stopped buying: {Questions.NotOursReason}."); return true;
-            case QuestionAnswer.Unclickable: Fail($"Stopped buying: {Questions.UnclickableReason}."); return true;
+            case QuestionAnswer.NotOurs: Fail(L($"Stopped buying: {Questions.NotOursReason}.")); return true;
+            case QuestionAnswer.Unclickable: Fail(L($"Stopped buying: {Questions.UnclickableReason}.")); return true;
             default: return false;
         }
     }
 
     private void Buy()
     {
-        if (OtherPurchasePending) { Fail("Another vendor purchase is still pending."); return; }
+        if (OtherPurchasePending) { Fail(L("Another vendor purchase is still pending.")); return; }
         if (spending?.PendingFor(this) is > 0 and var item && spending.Read(GameState.BagCount(item), DateTime.UtcNow, this) == ExchangeState.TimedOut)
         {
-            Fail($"The shop did not confirm the purchase of {core.Plans.Catalog!.ItemName(item)}.");
+            Fail(L($"The shop did not confirm the purchase of {core.Plans.Catalog!.ItemName(item)}."));
             return;
         }
         if (AnswerPurchase()) return;
@@ -235,7 +236,7 @@ internal sealed unsafe class Shopper
         var amount = Math.Min(99, left);
         if (spending != null && core.Config.Buying.VendorMaxPrice is var cap and > 0 && items[index].CostAmount > cap)
         {
-            Fail($"The price of {core.Plans.Catalog!.ItemName(next.ItemId)} exceeds your vendor price cap.");
+            Fail(L($"The price of {core.Plans.Catalog!.ItemName(next.ItemId)} exceeds your vendor price cap."));
             return;
         }
         long gil = GameState.BagCount(1);
@@ -247,15 +248,15 @@ internal sealed unsafe class Shopper
             if (amount <= 0)
             {
                 Fail(BudgetLeft is { } budgetLeft && budgetLeft < GameState.BagCount(1)
-                    ? $"The run reached its gil limit (Security tab) before buying {core.Plans.Catalog!.ItemName(next.ItemId)}."
-                    : $"Not enough gil for {core.Plans.Catalog!.ItemName(next.ItemId)}.");
+                    ? L($"The run reached its gil limit (Security tab) before buying {core.Plans.Catalog!.ItemName(next.ItemId)}.")
+                    : L($"Not enough gil for {core.Plans.Catalog!.ItemName(next.ItemId)}."));
                 return;
             }
         }
-        Status = $"Buying {amount}× {core.Plans.Catalog!.ItemName(next.ItemId)}";
+        Status = L($"Buying {amount}× {core.Plans.Catalog!.ItemName(next.ItemId)}");
         spending?.Order(next.ItemId, GameState.BagCount(next.ItemId), amount, items[index].CostAmount, DateTime.UtcNow, this);
         items[index].Select(amount);
-        log($"Bought {amount}× {core.Plans.Catalog!.ItemName(next.ItemId)} from {next.Offer.NpcName}.", false);
+        log(L($"Bought {amount}× {core.Plans.Catalog!.ItemName(next.ItemId)} from {next.Offer.NpcName}."), false);
         deadline = DateTime.UtcNow.AddSeconds(6);
         Wait(1.2);
     }

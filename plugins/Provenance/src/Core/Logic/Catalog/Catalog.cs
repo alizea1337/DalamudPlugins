@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Logic.Catalog;
 
@@ -109,19 +110,19 @@ public static class Places
     /// <summary>"the Diadem", "Cosmic Exploration", "Ocean Fishing".</summary>
     public static string Name(Place place) => place switch
     {
-        Place.OpenWorld => "the open world",
-        Place.Diadem => "the Diadem",
-        Place.CosmicExploration => "Cosmic Exploration",
-        Place.OceanFishing => "Ocean Fishing",
-        Place.Other => "quests or content that's no longer in the game",
-        _ => "special content",
+        Place.OpenWorld => L("the open world"),
+        Place.Diadem => L("the Diadem"),
+        Place.CosmicExploration => L("Cosmic Exploration"),
+        Place.OceanFishing => L("Ocean Fishing"),
+        Place.Other => L("quests or content that's no longer in the game"),
+        _ => L("special content"),
     };
 
     /// <summary>Every flag named, joined with "or": "the Diadem or Cosmic Exploration".</summary>
     public static string Describe(Place places)
     {
         var names = Enum.GetValues<Place>().Where(p => p != Place.None && (places & p) != 0).Select(Name).ToList();
-        return names.Count == 0 ? Name(Place.None) : string.Join(" or ", names);
+        return names.Count == 0 ? Name(Place.None) : string.Join(L(" or "), names);
     }
 }
 

@@ -3,6 +3,7 @@ using System.Linq;
 using Dalamud.Game.ClientState.Conditions;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Planning;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Orders.Run;
 
@@ -143,7 +144,7 @@ internal sealed partial class RunEngine
         {
             if (!FisherIn())
             {
-                Headline = Fish.View is { Spear: true } ? "Gathering after this spearfishing node" : "Gathering after this catch";
+                Headline = Fish.View is { Spear: true } ? L("Gathering after this spearfishing node") : L("Gathering after this catch");
                 Detail = Fish.Status;
                 return true;
             }
@@ -152,7 +153,7 @@ internal sealed partial class RunEngine
         {
             // On a node (or one that opened as the gatherer was paused): it's gathered to the end first.
             if (handoverAt != default) { Gather.Resume(); handoverAt = default; }
-            Headline = "Fishing after this node";
+            Headline = L("Fishing after this node");
             Detail = Gather.Status;
             return true;
         }
@@ -167,10 +168,10 @@ internal sealed partial class RunEngine
 
         string? why = null;
         if (target == Worker.Fish)
-            why = DueFish() is { } due ? $"{ItemName(due.ItemId)} {(due.Wait > TimeSpan.Zero ? "bites in " + Short(due.Wait) : "bites now")}; fishing first."
-                : !Targets.Any(t => t.Supply != Supply.Fish && Left(t) > 0) ? "Gathering done; on to fishing."
-                : Fish.HasWorkNow ? "Nothing to gather right now; fishing meanwhile." : null;
-        else if (LandWorkByTargets()) why = "Back to gathering.";
+            why = DueFish() is { } due ? due.Wait > TimeSpan.Zero ? L($"{ItemName(due.ItemId)} bites in {Short(due.Wait)}; fishing first.") : L($"{ItemName(due.ItemId)} bites now; fishing first.")
+                : !Targets.Any(t => t.Supply != Supply.Fish && Left(t) > 0) ? L("Gathering done; on to fishing.")
+                : Fish.HasWorkNow ? L("Nothing to gather right now; fishing meanwhile.") : null;
+        else if (LandWorkByTargets()) why = L("Back to gathering.");
         Activate(target, why);
         return false;
     }
@@ -249,7 +250,7 @@ internal sealed partial class RunEngine
         {
             reelInHard = true;
             Fish.Pause();
-            Add("The catch under way took too long; letting it go and reeling in.", true);
+            Add(L("The catch under way took too long; letting it go and reeling in."), true);
         }
         else if (reelInHard && now - since > ReelInPatience + TimeSpan.FromSeconds(20))
         {
@@ -272,6 +273,6 @@ internal sealed partial class RunEngine
         }
         strayNodeSince ??= DateTime.UtcNow;
         if (DateTime.UtcNow - strayNodeSince < TimeSpan.FromSeconds(2)) return;
-        Activate(Worker.Land, "A node opened just as fishing took over; gathering it first.");
+        Activate(Worker.Land, L("A node opened just as fishing took over; gathering it first."));
     }
 }

@@ -19,6 +19,7 @@ using Lumina.Excel.Sheets;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
 using Provenance.Modules.Ocean.Logic;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Ocean.Game;
 
@@ -52,19 +53,19 @@ internal sealed unsafe class OceanBoarding
         Stop();
         Failure = null;
         Status = "";
-        if (!OceanDuty.CharacterReady) { Fail("Wait for your character to finish loading."); return; }
-        if (GameState.CurrentJob != FishAccess.Fisher) { Fail("Change to Fisher before registering."); return; }
-        if (AlreadyQueued()) { Fail("Leave your current duty queue before registering for a voyage."); return; }
+        if (!OceanDuty.CharacterReady) { Fail(L("Wait for your character to finish loading.")); return; }
+        if (GameState.CurrentJob != FishAccess.Fisher) { Fail(L("Change to Fisher before registering.")); return; }
+        if (AlreadyQueued()) { Fail(L("Leave your current duty queue before registering for a voyage.")); return; }
         var groups = GroupManager.Instance();
         if (groups != null && groups->MainGroup.MemberCount > 1
             && !groups->MainGroup.IsEntityIdPartyLeader(Services.Objects.LocalPlayer!.EntityId))
-        { Fail("The party leader must register with Dryskthota."); return; }
+        { Fail(L("The party leader must register with Dryskthota.")); return; }
 
         opens = registrationOpens;
         var now = DateTimeOffset.FromUnixTimeSeconds(GameState.ServerTime());
-        if (now >= opens.AddMinutes(15)) { Fail("Registration closed for this sailing."); return; }
-        if (route == null || route.Name.Length == 0 || route.DutyId == 0) { Fail("The sailing has no destination in the game data."); return; }
-        if (!RouteUnlocked(route)) { Fail("This voyage is locked. Check the route with Dryskthota."); return; }
+        if (now >= opens.AddMinutes(15)) { Fail(L("Registration closed for this sailing.")); return; }
+        if (route == null || route.Name.Length == 0 || route.DutyId == 0) { Fail(L("The sailing has no destination in the game data.")); return; }
+        if (!RouteUnlocked(route)) { Fail(L("This voyage is locked. Check the route with Dryskthota.")); return; }
         routeId = route.Id;
 
         // Rows 9–11 evaluate the actual IKDRoute destination, and row 11 also the actual prerequisite quest.
@@ -73,7 +74,7 @@ internal sealed unsafe class OceanBoarding
         var destination = Text(9);
         var question = Text(10);
         if (register.Length == 0 || destination.Length == 0 || question.Length == 0)
-        { Fail("The registration dialogue could not be read."); return; }
+        { Fail(L("The registration dialogue could not be read.")); return; }
         registration = new(register, destination, question, route.UnlockQuest == 0 ? "" : Text(11), route.DutyId);
         string Text(uint id)
         {
@@ -84,13 +85,13 @@ internal sealed unsafe class OceanBoarding
 
         if (Services.Data.GetExcelSheet<Level>().GetRowOrDefault(RegistrarLevel) is not { } place
             || place.Object.RowId != Registrar || place.Territory.RowId == 0)
-        { Fail("Dryskthota's position could not be read."); return; }
+        { Fail(L("Dryskthota's position could not be read.")); return; }
         spoke = false;
         nextClick = default;
         step = Step.Travel;
         deadline = now.AddMinutes(7);
         travel.GoTo("Dryskthota", place.Territory.RowId, new Vector2(place.X, place.Z), 3f, () => FindRegistrar()?.Position, place.Y);
-        Status = "Travelling to Dryskthota";
+        Status = L("Travelling to Dryskthota");
     }
 
     public void Tick()
@@ -100,31 +101,31 @@ internal sealed unsafe class OceanBoarding
         if (OceanDuty.Read() is { } ship)
         {
             if (ship.RouteId == 0) return;
-            if (ship.RouteId != routeId) { Fail("A different voyage started."); return; }
+            if (ship.RouteId != routeId) { Fail(L("A different voyage started.")); return; }
             step = Step.Aboard;
-            Status = "Aboard the Endeavor";
+            Status = L("Aboard the Endeavor");
             return;
         }
         if (step == Step.Queue) { TickQueue(now); return; }
-        if (now >= opens.AddMinutes(15)) { Fail("Registration closed before you boarded."); return; }
-        if (AlreadyQueued()) { Fail("Another duty queue started before registration finished."); return; }
+        if (now >= opens.AddMinutes(15)) { Fail(L("Registration closed before you boarded.")); return; }
+        if (AlreadyQueued()) { Fail(L("Another duty queue started before registration finished.")); return; }
         switch (step)
         {
             case Step.Travel:
-                if (now >= deadline) { Fail("Could not reach Dryskthota in time."); return; }
+                if (now >= deadline) { Fail(L("Could not reach Dryskthota in time.")); return; }
                 travel.Tick();
                 Status = travel.Status;
-                if (travel.Current == Travel.State.Failed) { Fail(travel.Failure ?? "Could not reach Dryskthota."); return; }
+                if (travel.Current == Travel.State.Failed) { Fail(travel.Failure ?? L("Could not reach Dryskthota.")); return; }
                 if (travel.Current == Travel.State.Arrived) step = Step.AtDocks;
                 break;
             case Step.AtDocks:
-                if (now < opens) { Status = $"Waiting for registration at {opens.ToLocalTime():HH:mm}"; return; }
+                if (now < opens) { Status = L($"Waiting for registration at {opens.ToLocalTime():HH:mm}"); return; }
                 step = Step.Register;
                 deadline = now.AddSeconds(35);
-                Status = "Registering with Dryskthota";
+                Status = L("Registering with Dryskthota");
                 break;
             case Step.Register:
-                if (now >= deadline) { Fail("Dryskthota did not confirm the selected sailing in time."); return; }
+                if (now >= deadline) { Fail(L("Dryskthota did not confirm the selected sailing in time.")); return; }
                 if (now >= nextClick) TickRegistrar(now);
                 break;
         }
@@ -158,7 +159,7 @@ internal sealed unsafe class OceanBoarding
                     && Interact.Yes(dialog, respectDisabled: true)))
             {
                 step = Step.Queue;
-                Status = "Waiting to board the Endeavor";
+                Status = L("Waiting to board the Endeavor");
                 confirmedAt = now;
                 // At the fifteen-minute cutoff the game matches the remaining crew, even on a partly filled boat.
                 deadline = opens.AddMinutes(17);
@@ -173,7 +174,7 @@ internal sealed unsafe class OceanBoarding
 
     private void TickQueue(DateTimeOffset now)
     {
-        if (now >= deadline) { Fail("The duty did not begin before the boarding time limit."); return; }
+        if (now >= deadline) { Fail(L("The duty did not begin before the boarding time limit.")); return; }
         var finder = ContentsFinder.Instance();
         if (registration == null) return;
         var confirmed = confirmedAt.ToUnixTimeSeconds();
@@ -204,7 +205,7 @@ internal sealed unsafe class OceanBoarding
         {
             case OceanQueueState.Queued:
                 // The game can put us back in the same queue if another player misses the duty confirmation.
-                Status = registration.Verifying ? "Waiting to verify the voyage registration" : "Waiting to board the Endeavor";
+                Status = registration.Verifying ? L("Waiting to verify the voyage registration") : L("Waiting to board the Endeavor");
                 return;
             case OceanQueueState.Ready:
                 var entry = queue.PoppedQueueEntry;
@@ -215,7 +216,7 @@ internal sealed unsafe class OceanBoarding
                         queue.QueueReadyTimestamp, time)) return;
                 MoveIntent.Expect(50, "boarding the Endeavor");
                 new AddonMaster.ContentsFinderConfirm((nint)confirm).Commence();
-                Status = "Boarding the Endeavor";
+                Status = L("Boarding the Endeavor");
                 return;
         }
     }
@@ -259,7 +260,7 @@ internal sealed unsafe class OceanBoarding
                 finder->QueueInfo.CancelQueue();
             else if (finder == null || finder->QueueInfo.QueueState != ContentsFinderQueueState.None ||
                 registration.AwaitingQueue(confirmedAt.ToUnixTimeSeconds(), GameState.ServerTime()))
-                status = "Check your voyage registration in the Duty Finder.";
+                status = L("Check your voyage registration in the Duty Finder.");
         }
         registration = null;
         step = Step.Idle;

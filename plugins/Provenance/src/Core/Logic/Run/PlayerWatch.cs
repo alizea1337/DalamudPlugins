@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Logic.Run;
 
@@ -20,12 +21,12 @@ public sealed record Watcher(WatcherKind Kind, ulong Id, float Yalms)
     {
         var reason = Kind switch
         {
-            WatcherKind.GameMaster => "a game master is around",
-            WatcherKind.Appeared => $"a player appeared {Yalms:N0} yalms away without walking there",
-            _ => $"a player the game doesn't draw is {Yalms:N0} yalms away",
+            WatcherKind.GameMaster => L("a game master is around"),
+            WatcherKind.Appeared => L($"a player appeared {Yalms:N0} yalms away without walking there"),
+            _ => L($"a player the game doesn't draw is {Yalms:N0} yalms away"),
         };
-        var report = $"Provenance stopped because {reason} (Security tab).";
-        return (report, string.IsNullOrEmpty(localName) ? report : $"{report} The player was {localName}.");
+        var report = L($"Provenance stopped because {reason} (Security tab).");
+        return (report, string.IsNullOrEmpty(localName) ? report : L($"{report} The player was {localName}."));
     }
 }
 

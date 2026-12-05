@@ -4,6 +4,7 @@ using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Provenance.Core.Logic.Tour;
 using Provenance.Core.UI.Theme;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.UI.Tour;
 
@@ -77,8 +78,8 @@ internal sealed partial class TourView
     /// Places page's trip.
     /// </summary>
     public static string? Busy(CoreContext core)
-        => core.Activities.AnyActive ? "A run is going: the tour would cover its page and its Stop button. Stop it first."
-            : core.PlaceTest.Running ? "A trip to a place is under way: wait for it to end first."
+        => core.Activities.AnyActive ? L("A run is going: the tour would cover its page and its Stop button. Stop it first.")
+            : core.PlaceTest.Running ? L("A trip to a place is under way: wait for it to end first.")
             : null;
 
     /// <summary>The tour starts showing (first time, or taken again): from the start, the welcome playing and the bar empty.</summary>
@@ -138,7 +139,7 @@ internal sealed partial class TourView
             }
             else DrawStep(pos, size, step, now - enteredAt);
             ImGui.SetCursorScreenPos(new Vector2(pos.X + size.X - 24 * s - 30 * s, pos.Y + (HeaderHeight * s - 30 * s) / 2));
-            if (Ui.IconButton("##tourclose", FontAwesomeIcon.Times, "Close the window. The tour opens again at this step.")) close();
+            if (Ui.IconButton("##tourclose", FontAwesomeIcon.Times, L("Close the window. The tour opens again at this step."))) close();
             // The header, the bar and the footer fade while the end gathers away (the step's own parts lift in DrawDone).
             if (Finale.Gathering) TourEffects.Transform(dl, chromeFirst, Vector2.Zero, TourFinale.Chrome(Finale.Seconds));
             if (disabled && !dialog)
@@ -226,8 +227,8 @@ internal sealed partial class TourView
         // The light comes up with the name and keeps drifting while the welcome is open.
         TourEffects.Aether(dl, pos, pos + size, seconds, reduce, Math.Clamp((float)seconds / 1.2f, 0f, 1f));
 
-        const string tagline = "Turns a Teamcraft list into finished items, from the crystals up.";
-        const string subline = "A few short steps set it up for your character.";
+        var tagline = L("Turns a Teamcraft list into finished items, from the crystals up.");
+        var subline = L("A few short steps set it up for your character.");
         float nameH, nameW, tagH, tagW, subH, subW;
         using (Ui.F.Display.Push()) { var z = ImGui.CalcTextSize("Provenance"); nameW = z.X; nameH = z.Y; }
         using (Ui.F.Title.Push()) { var z = ImGui.CalcTextSize(tagline); tagW = z.X; tagH = z.Y; }
@@ -263,17 +264,33 @@ internal sealed partial class TourView
         // The buttons last, a faint glow under the first.
         var w3 = TourMotion.Welcome(seconds, 3, reduce);
         first = dl.VtxBuffer.Size;
-        const string start = "Get started";
+        var start = L("Get started");
         var startW = Ui.ButtonWidth(start, FontAwesomeIcon.ArrowRight) + 28 * s;
         var startMin = new Vector2(cx - startW / 2, y);
         TourEffects.GlowUnder(dl, startMin, startMin + new Vector2(startW, buttonH), TourMotion.Glow(seconds, reduce));
         ImGui.SetCursorScreenPos(startMin);
         if (Ui.Button(start, Ui.Kind.Primary, FontAwesomeIcon.ArrowRight, startW, id: "##tourstart")) Next();
         y += buttonH + 12 * s;
-        const string skip = "Skip tour";
+        var skip = L("Skip tour");
         var skipW = Ui.ButtonWidth(skip);
         ImGui.SetCursorScreenPos(new Vector2(cx - skipW / 2, y));
         if (Ui.Button(skip, Ui.Kind.Ghost, width: skipW, id: "##tourskipwelcome")) AskSkip();
+        y += buttonH + 18 * s;
+        // The tour starts in the game's language; English or Deutsch can be picked right here. Picking the game's own
+        // language keeps Automatic, so a later change of the game's language is followed.
+        string[] languages = ["English", "Deutsch"];
+        var shown = Logic.Text.Loc.Current == Logic.Text.UiLanguage.German ? 1 : 0;
+        var langW = 230 * s;
+        ImGui.SetCursorScreenPos(new Vector2(cx - langW / 2, y));
+        if (Ui.Segmented("##tourlanguage", languages, ref shown, langW))
+        {
+            var picked = shown == 1 ? Logic.Text.UiLanguage.German : Logic.Text.UiLanguage.English;
+            var win = core.Config.Window;
+            win.Language = Logic.Text.Loc.Resolve(Logic.Text.UiLanguage.Automatic, Data.Translations.GameIsGerman) == picked
+                ? Logic.Text.UiLanguage.Automatic : picked;
+            core.Config.Save();
+            Data.Translations.Apply(win.Language);
+        }
         TourEffects.Transform(dl, first, new Vector2(0, w3.Rise * 12 * s), w3.Alpha);
     }
 
@@ -302,7 +319,7 @@ internal sealed partial class TourView
             dl.AddText(pos + new Vector2(48 * s, (h - ImGui.GetTextLineHeight()) / 2), Palette.U32(Palette.Text), "Provenance");
         using (Ui.F.Small.Push())
         {
-            var where = $"Step {tour.Number} of {TourProgress.Count}";
+            var where = L($"Step {tour.Number} of {TourProgress.Count}");
             var ww = ImGui.CalcTextSize(where).X;
             dl.AddText(new Vector2(pos.X + size.X - 24 * s - 30 * s - 12 * s - ww, pos.Y + (h - ImGui.GetTextLineHeight()) / 2), Palette.U32(Palette.TextMuted), where);
         }
@@ -377,7 +394,7 @@ internal sealed partial class TourView
         float titleH;
         using (Ui.F.Title.Push()) titleH = ImGui.GetTextLineHeight();
         var justSet = recommendedSet is { } r && r.Step == step && (DateTime.UtcNow - r.At).TotalSeconds < 2.5;
-        var label = justSet ? "Recommended values set" : "Use recommended";
+        var label = justSet ? L("Recommended values set") : L("Use recommended");
         var icon = justSet ? FontAwesomeIcon.Check : FontAwesomeIcon.Magic;
         var linkSize = Ui.LinkButtonSize(label, icon);
         ImGui.SetCursorScreenPos(new Vector2(start.X + columnWidth - linkSize.X, start.Y + (titleH - linkSize.Y) / 2));
@@ -404,10 +421,10 @@ internal sealed partial class TourView
         if (step != TourStep.Done)
         {
             ImGui.SetCursorScreenPos(new Vector2(pos.X + 22 * s, by));
-            if (Ui.Button("Skip tour", Ui.Kind.Ghost, id: "##tourskip")) AskSkip();
+            if (Ui.Button(L("Skip tour"), Ui.Kind.Ghost, id: "##tourskip")) AskSkip();
         }
 
-        var (label, icon) = step == TourStep.Done ? ("Start using Provenance", FontAwesomeIcon.Check) : ("Next", FontAwesomeIcon.ArrowRight);
+        var (label, icon) = step == TourStep.Done ? (L("Start using Provenance"), FontAwesomeIcon.Check) : (L("Next"), FontAwesomeIcon.ArrowRight);
         var x = pos.X + size.X - 28 * s - Ui.ButtonWidth(label, icon);
         ImGui.SetCursorScreenPos(new Vector2(x, by));
         if (Ui.Button(label, Ui.Kind.Primary, icon, id: "##tournext"))
@@ -415,9 +432,9 @@ internal sealed partial class TourView
             if (step == TourStep.Done) StartFinale();
             else Next();
         }
-        x -= 10 * s + Ui.ButtonWidth("Back", FontAwesomeIcon.ArrowLeft);
+        x -= 10 * s + Ui.ButtonWidth(L("Back"), FontAwesomeIcon.ArrowLeft);
         ImGui.SetCursorScreenPos(new Vector2(x, by));
-        if (Ui.Button("Back", Ui.Kind.Secondary, FontAwesomeIcon.ArrowLeft, id: "##tourback")) Back();
+        if (Ui.Button(L("Back"), Ui.Kind.Secondary, FontAwesomeIcon.ArrowLeft, id: "##tourback")) Back();
     }
 
     // ------------------------------------------------------------------ skipping
@@ -440,18 +457,18 @@ internal sealed partial class TourView
         Ui.BeginCard(Palette.Surface, 22, w);
         Ui.Icon(FontAwesomeIcon.ExclamationTriangle, Palette.Warn);
         ImGui.SameLine(0, 10 * s);
-        using (Ui.F.Title.Push()) Ui.Text("Skip the tour?");
+        using (Ui.F.Title.Push()) Ui.Text(L("Skip the tour?"));
         ImGui.Dummy(new Vector2(0, 2 * s));
         Ui.Wrapped(TourChecks.SkipWarning(TourFacts.Read(core)), Palette.TextMuted);
         ImGui.Dummy(new Vector2(0, 8 * s));
         var inner = Ui.CardInnerWidth;
         var lineX = ImGui.GetCursorScreenPos().X;
-        var backW = Ui.ButtonWidth("Go back");
-        var skipW = Ui.ButtonWidth("Skip anyway");
+        var backW = Ui.ButtonWidth(L("Go back"));
+        var skipW = Ui.ButtonWidth(L("Skip anyway"));
         ImGui.SetCursorScreenPos(new Vector2(lineX + inner - backW - 10 * s - skipW, ImGui.GetCursorScreenPos().Y));
-        var skipAnyway = Ui.Button("Skip anyway", Ui.Kind.Secondary, id: "##tourskipanyway");
+        var skipAnyway = Ui.Button(L("Skip anyway"), Ui.Kind.Secondary, id: "##tourskipanyway");
         ImGui.SameLine(0, 10 * s);
-        var goBack = Ui.Button("Go back", Ui.Kind.Primary, id: "##tourgoback");
+        var goBack = Ui.Button(L("Go back"), Ui.Kind.Primary, id: "##tourgoback");
         Ui.EndCard(0);
         dialogHeight = ImGui.GetCursorScreenPos().Y - min.Y;
         TourEffects.Transform(dl, first, new Vector2(0, (1f - a) * 8 * s * (Ui.ReduceMotion ? 0 : 1)), a);

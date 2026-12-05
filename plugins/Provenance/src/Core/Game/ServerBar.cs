@@ -2,6 +2,7 @@ using System;
 using Dalamud.Game.Gui.Dtr;
 using Dalamud.Game.Text;
 using Dalamud.Game.Text.SeStringHandling;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Game;
 
@@ -41,7 +42,7 @@ internal sealed class ServerBar : IDisposable
 
         entry.Text = new SeStringBuilder().AddText(SeIconChar.BoxedLetterP.ToIconString()).Build();
         var tip = Name + (state != null ? ": " + state : "") + (status is { Length: > 0 } ? "\n" + status : "");
-        entry.Tooltip = new SeStringBuilder().AddText(tip + "\nClick to open or close it.").Build();
+        entry.Tooltip = new SeStringBuilder().AddText(tip + L("\nClick to open or close it.")).Build();
         entry.Shown = true;
     }
 

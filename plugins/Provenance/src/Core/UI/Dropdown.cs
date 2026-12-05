@@ -5,6 +5,7 @@ using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Provenance.Core.UI.Theme;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.UI;
 
@@ -225,7 +226,7 @@ internal static partial class Ui
                 if (appearing) ImGui.SetKeyboardFocusHere();
                 ImGui.SetNextItemWidth(-1);
                 var before = st.Search;
-                using (F.Body.Push()) ImGui.InputTextWithHint("##search", "Search", ref st.Search, 64);
+                using (F.Body.Push()) ImGui.InputTextWithHint("##search", L("Search"), ref st.Search, 64);
                 var boxMin = ImGui.GetItemRectMin();
                 var boxH = ImGui.GetItemRectSize().Y;
                 ImGui.PopStyleVar(2);
@@ -271,7 +272,7 @@ internal static partial class Ui
                     var at = ImGui.GetCursorScreenPos();
                     using (F.Body.Push())
                         ImGui.GetWindowDrawList().AddText(at + new Vector2(10 * s, (listH - bodyH) / 2), Palette.U32(Palette.TextMuted),
-                            query.Length > 0 ? "Nothing matches." : empty);
+                            query.Length > 0 ? L("Nothing matches.") : empty);
                     ImGui.Dummy(new Vector2(1, listH));
                 }
                 for (var k = 0; k < rows.Count; k++)

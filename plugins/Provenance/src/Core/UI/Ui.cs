@@ -6,6 +6,7 @@ using Dalamud.Interface;
 using Dalamud.Interface.Textures;
 using Dalamud.Interface.Utility;
 using Provenance.Core.UI.Theme;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.UI;
 
@@ -343,7 +344,7 @@ internal static partial class Ui
         var before = value;
         var by = ImGui.GetIO().KeyShift ? step * 10 : step;
         ImGui.SetCursorScreenPos(pos + new Vector2(2 * s, 2 * s));
-        if (IconButton(id + "-", FontAwesomeIcon.Minus, by == 1 ? "One fewer (Shift: ten)" : $"{by} fewer", size: 30, enabled: value > min)) value -= by;
+        if (IconButton(id + "-", FontAwesomeIcon.Minus, by == 1 ? L("One fewer (Shift: ten)") : L($"{by} fewer"), size: 30, enabled: value > min)) value -= by;
         // The number: typed in place, on the pill's own colour.
         var fieldW = w - 2 * 34 * s;
         float lineH;
@@ -361,7 +362,7 @@ internal static partial class Ui
         ImGui.PopStyleVar();
         ImGui.PopStyleColor(3);
         ImGui.SetCursorScreenPos(pos + new Vector2(w - 32 * s, 2 * s));
-        if (IconButton(id + "+", FontAwesomeIcon.Plus, by == 1 ? "One more (Shift: ten)" : $"{by} more", size: 30, enabled: value < max)) value += by;
+        if (IconButton(id + "+", FontAwesomeIcon.Plus, by == 1 ? L("One more (Shift: ten)") : L($"{by} more"), size: 30, enabled: value < max)) value += by;
         value = Math.Clamp(value, min, max);
         ImGui.SetCursorScreenPos(pos);
         ImGui.Dummy(new Vector2(w, h));

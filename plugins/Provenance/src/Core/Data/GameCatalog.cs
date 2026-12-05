@@ -6,6 +6,7 @@ using System.Linq;
 using Lumina.Excel.Sheets;
 using Provenance.Core.Logic.Catalog;
 using Provenance.Core.Logic.Character;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Data;
 
@@ -774,7 +775,7 @@ internal sealed class GameCatalog : IGameCatalog
             foreach (var (item, currency, cost, _) in group.GroupBy(s => s.Currency).Select(g => g.MinBy(s => s.Cost)).OrderBy(s => s.Cost))
             {
                 var offer = where.For(item).FirstOrDefault(o => o.CurrencyItemId == currency);
-                var at = offer == null ? "" : offer.PlaceName.Length > 0 ? $"{offer.Who} in {offer.PlaceName}" : offer.Who;
+                var at = offer == null ? "" : offer.PlaceName.Length > 0 ? L($"{offer.Who} in {offer.PlaceName}") : offer.Who;
                 Note(item, new OtherSource(OtherWay.Shop, cost == 1 ? ItemName(currency) : ItemNamePlural(currency), ItemNamePlural(currency), cost, at));
             }
 
@@ -855,7 +856,7 @@ internal sealed class GameCatalog : IGameCatalog
         Add(offer.ItemId, Obtain.Exchange, place);
     }
 
-    public string MasterBookName(uint id) => MasterBooks.FirstOrDefault(b => b.Id == id)?.Name ?? "a master book";
+    public string MasterBookName(uint id) => MasterBooks.FirstOrDefault(b => b.Id == id)?.Name ?? L("a master book");
 
     /// <summary>
     /// Notes a node or fishing hole for the browser row of (item, job). Open-world ones decide the

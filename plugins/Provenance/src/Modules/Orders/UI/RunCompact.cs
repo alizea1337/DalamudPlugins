@@ -7,7 +7,9 @@ using Provenance.Core.Logic.Estimating;
 using Provenance.Core.Logic.Run;
 using Provenance.Core.UI.Pages;
 using Provenance.Core.UI.Theme;
+using Provenance.Core.Workers;
 using Provenance.Modules.Orders.Run;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Orders.UI;
 
@@ -38,9 +40,9 @@ internal sealed class RunCompact : ICompactView
             if (runs.Phase == RunPhase.Idle)
             {
                 var order = core.Config.Order;
-                return new(Palette.TextFaint, "Not running", order.IsEmpty ? "the order is empty" : order.Name,
-                    null, order.IsEmpty ? "" : plan.Missing.Count > 0 ? $"{plan.Missing.Count} items to get yourself first"
-                        : $"{plan.CraftSteps.Sum(l => l.Crafts)} crafts planned, " + Estimator.Describe(core.Plans.Estimate.Total));
+                return new(Palette.TextFaint, L("Not running"), order.IsEmpty ? L("the order is empty") : order.Name,
+                    null, order.IsEmpty ? "" : plan.Missing.Count > 0 ? L($"{plan.Missing.Count} items to get yourself first")
+                        : L($"{plan.CraftSteps.Sum(l => l.Crafts)} crafts planned, {Estimator.Describe(core.Plans.Estimate.Total)}"));
             }
 
             var dot = runs.Phase switch
@@ -54,23 +56,27 @@ internal sealed class RunCompact : ICompactView
             {
                 var c = runs.Crafter;
                 var detail = c.Current is { } cur && catalog != null
-                    ? $"{catalog.ItemName(cur.Recipe.ItemId)}, craft {Math.Min(c.DoneThisRecipe + 1, cur.Crafts)} of {cur.Crafts}" + (c.CurrentAction.Length > 0 ? ", " + c.CurrentAction : "")
+                    ? catalog.ItemName(cur.Recipe.ItemId) + ", " + CraftOf(c, cur)
                     : runs.Detail;
-                return new(dot, runs.Headline, detail, c.CraftsDone / (float)c.CraftsTotal, $"{c.CraftsDone} of {c.CraftsTotal} crafts" + TimeLeftText());
+                return new(dot, runs.Headline, detail, c.CraftsDone / (float)c.CraftsTotal, L($"{c.CraftsDone} of {c.CraftsTotal} crafts") + TimeLeftText());
             }
             var targets = runs.Targets;
             if (targets.Count > 0)
             {
                 // Kinds of materials done: "2 of 3 gathered", "1 of 2 caught", "3 of 5 gathered or caught".
                 var got = targets.Count(t => runs.Left(t) == 0);
-                return new(dot, runs.Headline, runs.Detail, got / (float)targets.Count, $"{got} of {targets.Count} {RunEngine.GotWord(targets)}" + TimeLeftText());
+                return new(dot, runs.Headline, runs.Detail, got / (float)targets.Count, L($"{got} of {targets.Count} {RunEngine.GotWord(targets)}") + TimeLeftText());
             }
             return new(dot, runs.Headline, runs.Detail, null, "");
         }
     }
 
     private string TimeLeftText()
-        => module.Runs.TimeLeft() is { } left && left > TimeSpan.Zero ? ", " + Estimator.Describe(left).Replace("about ", "") + " left" : "";
+        => module.Runs.TimeLeft() is { } left && left > TimeSpan.Zero ? L($", {Estimator.Describe(left).Replace("about ", "")} left") : "";
+
+    /// <summary>"Craft 2 of 5", with the step being worked on after a comma.</summary>
+    private static string CraftOf(Crafter c, CraftJob cur)
+        => L($"Craft {Math.Min(c.DoneThisRecipe + 1, cur.Crafts)} of {cur.Crafts}") + (c.CurrentAction.Length > 0 ? ", " + c.CurrentAction : "");
 
     private (DateTime At, string Text) timing;
 
@@ -98,10 +104,10 @@ internal sealed class RunCompact : ICompactView
             {
                 var c = runs.Crafter;
                 var item = cur.Recipe.ItemId;
-                var action = $"Craft {Math.Min(c.DoneThisRecipe + 1, cur.Crafts)} of {cur.Crafts}" + (c.CurrentAction.Length > 0 ? ", " + c.CurrentAction : "");
+                var action = CraftOf(c, cur);
                 current = new(catalog.ItemName(item), action, catalog.ItemIcon(item), cur.Recipe.Job.ClassJobId(), cur.Hq);
                 next = CompactText.First(c.Upcoming.Select(j => new CompactStep(catalog.ItemName(j.Recipe.ItemId),
-                    j.Crafts == 1 ? "1 craft" : $"{j.Crafts} crafts", catalog.ItemIcon(j.Recipe.ItemId), j.Recipe.Job.ClassJobId())), 3);
+                    j.Crafts == 1 ? L("1 craft") : L($"{j.Crafts} crafts"), catalog.ItemIcon(j.Recipe.ItemId), j.Recipe.Job.ClassJobId())), 3);
             }
             else
             {
@@ -109,8 +115,8 @@ internal sealed class RunCompact : ICompactView
                 if (open.Count > 0)
                 {
                     var t = open[0];
-                    current = new(catalog.ItemName(t.ItemId), $"{runs.Left(t)} still to get", catalog.ItemIcon(t.ItemId));
-                    next = CompactText.First(open.Skip(1).Select(o => new CompactStep(catalog.ItemName(o.ItemId), $"{runs.Left(o)} to go", catalog.ItemIcon(o.ItemId))), 3);
+                    current = new(catalog.ItemName(t.ItemId), L($"{runs.Left(t)} still to get"), catalog.ItemIcon(t.ItemId));
+                    next = CompactText.First(open.Skip(1).Select(o => new CompactStep(catalog.ItemName(o.ItemId), L($"{runs.Left(o)} to go"), catalog.ItemIcon(o.ItemId))), 3);
                 }
             }
             return new(Dalamud.Interface.FontAwesomeIcon.Hammer, current, next, log, timing.Text);

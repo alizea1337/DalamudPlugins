@@ -9,6 +9,7 @@ using Provenance.Core.Logic.Character;
 using Provenance.Modules.Logbook.Data;
 using Provenance.Modules.Logbook.Game;
 using Provenance.Modules.Logbook.Logic;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Logbook.Run;
 
@@ -32,7 +33,7 @@ internal sealed class CraftingLog(CoreContext core) : ILogDiscipline
     public LogOpportunity Inspect(LogEntry entry, DateTimeOffset now)
     {
         if (!Services.PlayerState.IsLoaded || core.Plans.Catalog?.Recipe(entry.Id) is not { } recipe)
-            return new(Blocked: "The character or recipe details are unavailable.");
+            return new(Blocked: L("The character or recipe details are unavailable."));
         if (now >= jobRefresh || character != Services.PlayerState.ContentId)
         {
             character = Services.PlayerState.ContentId;
@@ -42,10 +43,10 @@ internal sealed class CraftingLog(CoreContext core) : ILogDiscipline
         if (!jobs.TryGetValue(entry.JobId, out var job))
             jobs[entry.JobId] = job = (PlanService.JobLevel(entry.JobId), GameState.BestGearset(entry.JobId) >= 0);
         var abbr = ClassJobs.Abbreviation(entry.JobId);
-        if (job.Level < entry.Level) return new(Blocked: $"Needs {abbr} level {entry.Level}.");
-        if (!job.Gear && GameState.CurrentJob != entry.JobId) return new(Blocked: $"Save a gearset for {abbr}.");
+        if (job.Level < entry.Level) return new(Blocked: L($"Needs {abbr} level {entry.Level}."));
+        if (!job.Gear && GameState.CurrentJob != entry.JobId) return new(Blocked: L($"Save a gearset for {abbr}."));
         if (recipe.MasterBook != 0 && !PlanService.IsBookLearned(recipe.MasterBook))
-            return new(Blocked: $"Read {core.Plans.Catalog.MasterBookName(recipe.MasterBook)}.");
+            return new(Blocked: L($"Read {core.Plans.Catalog.MasterBookName(recipe.MasterBook)}."));
         // A ready recipe can be made without travelling for its materials.
         var missing = 0;
         foreach (var material in recipe.Ingredients)
@@ -60,7 +61,7 @@ internal sealed class CraftingLog(CoreContext core) : ILogDiscipline
         failure = null;
         if (core.Plans.Catalog?.Recipe(entry.Id) is not { } recipe || recipe.ItemId != entry.ItemId || recipe.Job.ClassJobId() != entry.JobId)
         {
-            failure = "The selected recipe is unavailable.";
+            failure = L("The selected recipe is unavailable.");
             return;
         }
         core.RecipeProduction.Begin(recipe);

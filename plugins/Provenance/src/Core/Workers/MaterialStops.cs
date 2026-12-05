@@ -4,6 +4,7 @@ using System.Linq;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Planning;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Workers;
 
@@ -63,7 +64,7 @@ internal static class MaterialStops
                 .ToList();
             if (offers.Count == 0)
             {
-                log($"No vendor you can reach sells {catalog.ItemName(line.ItemId)}; get it yourself.", true);
+                log(L($"No vendor you can reach sells {catalog.ItemName(line.ItemId)}; get it yourself."), true);
                 continue;
             }
             var onRoute = offers.FirstOrDefault(o => chosen.Any(c => c.Offer.NpcId == o.NpcId));

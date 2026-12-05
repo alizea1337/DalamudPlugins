@@ -9,6 +9,7 @@ using Provenance.Core.Data;
 using Provenance.Core.Game;
 using Provenance.Core.Game.Fishing;
 using Provenance.Core.Logic.Fishing;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Workers.Fishing;
 
@@ -132,7 +133,7 @@ internal sealed unsafe partial class Fisher
                 wanted = WantedAt(s, others);
                 return true;
             }
-            log($"No swimming shadows showed up at {SpotName(s)}; gigging more {Name(predator)} first.", false);
+            log(L($"No swimming shadows showed up at {SpotName(s)}; gigging more {Name(predator)} first."), false);
             shadowPrep = (predator, need, caught.GetValueOrDefault(predator));
             shadowSearchUntil = null;
         }
@@ -147,7 +148,7 @@ internal sealed unsafe partial class Fisher
         if (!PredatorDue(f, s))
         {
             ranked = null;
-            log($"{Name(predator)} doesn't bite at {SpotName(parent)} yet; waiting for it before gigging it for the swimming shadows.", false);
+            log(L($"{Name(predator)} doesn't bite at {SpotName(parent)} yet; waiting for it before gigging it for the swimming shadows."), false);
             return false;
         }
         pool = parent;
@@ -208,12 +209,12 @@ internal sealed unsafe partial class Fisher
             if (positions.Count == 0 || ++exploreRounds > 3)
             {
                 exploreRounds = 0;
-                var broken = Rest(spot, "no spearfishing node showed up", broken: true);
-                log($"No spearfishing node showed up at {SpotLabel(p)}; {AfterRest(broken)}.", true);
+                var broken = Rest(spot, L("no spearfishing node showed up"), broken: true);
+                log(L($"No spearfishing node showed up at {SpotLabel(p)}; {AfterRest(broken)}."), true);
                 Go(Step.Choose);
                 return;
             }
-            Status = $"No node up at {SpotName(p)} right now; looking again";
+            Status = L($"No node up at {SpotName(p)} right now; looking again");
             Wait(5);
             return;
         }
@@ -231,7 +232,7 @@ internal sealed unsafe partial class Fisher
         nodePoint = live.BaseId;
         toNode = true;
         openTries = approachWalks = landPresses = 0;
-        travel.GoTo($"the {Name(fish!.ItemId)} node", pool!.TerritoryId, Xz(live.Position), 2.5f, () => LiveNode()?.Position);
+        travel.GoTo(L($"the {Name(fish!.ItemId)} node"), pool!.TerritoryId, Xz(live.Position), 2.5f, () => LiveNode()?.Position);
         nextCheck = DateTime.UtcNow.AddSeconds(5);
         Go(Step.SpearTravel);
     }
@@ -271,15 +272,15 @@ internal sealed unsafe partial class Fisher
         }
         if (travel.Current == Travel.State.Failed)
         {
-            var why = travel.Failure ?? "the way there failed";
+            var why = travel.Failure ?? L("the way there failed");
             if (!here)
             {
-                var broken = Rest(spot!, "couldn't get there", broken: true);
-                log($"Couldn't get to {SpotLabel(p)}: {why.TrimEnd('.')}; {AfterRest(broken)}.", true);
+                var broken = Rest(spot!, L("couldn't get there"), broken: true);
+                log(L($"Couldn't get to {SpotLabel(p)}: {why.TrimEnd('.')}; {AfterRest(broken)}."), true);
                 Go(Step.Choose, 2);
                 return;
             }
-            log($"Couldn't get to the {(toNode ? "node" : "spot")} at {SpotName(p)}: {why.TrimEnd('.')}. Trying another.", false);
+            log(toNode ? L($"Couldn't get to the node at {SpotName(p)}: {why.TrimEnd('.')}. Trying another.") : L($"Couldn't get to the spot at {SpotName(p)}: {why.TrimEnd('.')}. Trying another."), false);
             if (toNode) skipNodes.Add(nodeObject);
             else seen.Add(Key(p.Id, exploreAt));
             Go(Step.SpearFind, 1);
@@ -320,8 +321,8 @@ internal sealed unsafe partial class Fisher
             Vnav.Stop();
             if (mounted)
             {
-                if (++landPresses > 8) { GiveUpNode(live, "Couldn't get off the mount next to the spearfishing node"); return; }
-                Status = c[ConditionFlag.InFlight] ? "Landing" : "Dismounting";
+                if (++landPresses > 8) { GiveUpNode(live, L("Couldn't get off the mount next to the spearfishing node")); return; }
+                Status = c[ConditionFlag.InFlight] ? L("Landing") : L("Dismounting");
                 var am = ActionManager.Instance();
                 if (am != null) am->UseAction(ActionType.GeneralAction, LandOrDismount);
                 Wait(1.2);
@@ -345,7 +346,7 @@ internal sealed unsafe partial class Fisher
         var goal = swim ? live.Position : Vnav.NearestPoint(live.Position, 3f, 4f) ?? live.Position;
         if (!Vnav.MoveCloseTo(goal, swim, 1.5f, mayMount: false)) Vnav.MoveTo(goal, swim, mayMount: false);
         walkUntil = DateTime.UtcNow.AddSeconds(10);
-        Status = "Moving up to the node";
+        Status = L("Moving up to the node");
         Wait(0.5);
     }
 
@@ -354,15 +355,15 @@ internal sealed unsafe partial class Fisher
         if (SpearGame.WindowOpen) { StartSpear(); return; }
         if (LiveNode() is not { } live) { Go(Step.SpearFind, 0.5); return; }
         var c = Services.Condition;
-        if (c[ConditionFlag.InCombat]) { Status = "In combat; spearfishing after the fight"; Wait(1); return; }
+        if (c[ConditionFlag.InCombat]) { Status = L("In combat; spearfishing after the fight"); Wait(1); return; }
         if (c[ConditionFlag.InFlight] || c[ConditionFlag.Mounted]) { Go(Step.SpearApproach); return; }
         if (!SpotNodes.InReach(live.Position, me.Position) && approachWalks < 3) { Go(Step.SpearApproach); return; }
         if (GameState.CurrentJob != FishAccess.Fisher) { Go(Step.Gear); return; }
         // A pause asked for before this node was opened: it isn't opened at all.
         if (pausing && openTries == 0) { PauseOnceIn(); return; }
         if (current is { } ct && SetCollect(ct.ItemId)) return;
-        if (++openTries > 4) { GiveUpNode(live, "Couldn't open the spearfishing node"); return; }
-        Status = "Opening the node";
+        if (++openTries > 4) { GiveUpNode(live, L("Couldn't open the spearfishing node")); return; }
+        Status = L("Opening the node");
         if (Interact.With(live) && ProtectManualGear) gear.Issued(FishingGear.Spear, DateTime.UtcNow);
         Wait(1.2);
     }
@@ -371,7 +372,7 @@ internal sealed unsafe partial class Fisher
     {
         Vnav.Stop();
         skipNodes.Add(live.GameObjectId);
-        log($"{why}; trying another.", false);
+        log(L($"{why}; trying another."), false);
         Go(Step.SpearFind, 1);
     }
 
@@ -396,7 +397,7 @@ internal sealed unsafe partial class Fisher
             }
         }
         var soonest = wanted.Select(f => FishWindow.UntilOpen(f, table, now, Forecast)).OfType<TimeSpan>().DefaultIfEmpty(TimeSpan.Zero).Min();
-        Status = $"Waiting at the node for {Name(wanted[0].ItemId)} to bite{(soonest > TimeSpan.Zero ? $" (in {Span(soonest)})" : "")}";
+        Status = soonest > TimeSpan.Zero ? L($"Waiting at the node for {Name(wanted[0].ItemId)} to bite (in {Span(soonest)})") : L($"Waiting at the node for {Name(wanted[0].ItemId)} to bite");
         Wait(1);
         return true;
     }
@@ -410,7 +411,7 @@ internal sealed unsafe partial class Fisher
         nodeGigs = 0;
         lastGigAt = DateTime.UtcNow;
         leaveSince = null;
-        Status = $"Spearfishing for {Name(fish!.ItemId)}";
+        Status = L($"Spearfishing for {Name(fish!.ItemId)}");
         Go(Step.Spear);
     }
 
@@ -467,11 +468,11 @@ internal sealed unsafe partial class Fisher
     private string? WhyLeave(DateTime now)
     {
         var at = pool ?? spot;
-        var where = at != null ? SpotName(at) : "the spearfishing spot";
+        var where = at != null ? SpotName(at) : L("the spearfishing spot");
         if (at != null && SpotNodes.NoneBite(wanted, Data.WeatherTable(at.TerritoryId), DateTimeOffset.UtcNow))
-            return $"{Names(wanted)} {(wanted.Count == 1 ? "doesn't" : "don't")} bite at {where} any more for now; leaving the spearfishing node.";
+            return wanted.Count == 1 ? L($"{Names(wanted)} doesn't bite at {where} any more for now; leaving the spearfishing node.") : L($"{Names(wanted)} don't bite at {where} any more for now; leaving the spearfishing node.");
         if (now - lastGigAt > NoGigLimit)
-            return $"Nothing wanted swam by at {where} for {NoGigLimit.TotalMinutes:0} minutes; leaving the spearfishing node.";
+            return L($"Nothing wanted swam by at {where} for {NoGigLimit.TotalMinutes:0} minutes; leaving the spearfishing node.");
         return null;
     }
 
@@ -479,10 +480,10 @@ internal sealed unsafe partial class Fisher
     private void LeaveNode()
     {
         leaveSince ??= DateTime.UtcNow;
-        Status = "Leaving the spearfishing node";
+        Status = L("Leaving the spearfishing node");
         if (DateTime.UtcNow - leaveSince > LeaveLimit)
         {
-            Fail("Couldn't leave the spearfishing node; close it, then start again.");
+            Fail(L("Couldn't leave the spearfishing node; close it, then start again."));
             return;
         }
         LeaveSpear();
@@ -499,6 +500,6 @@ internal sealed unsafe partial class Fisher
     private string Names(IReadOnlyList<FishInfo> fish)
     {
         var names = fish.Select(f => Name(f.ItemId)).Distinct().ToList();
-        return names.Count <= 1 ? names.FirstOrDefault() ?? "The fish" : string.Join(", ", names.Take(names.Count - 1)) + " and " + names[^1];
+        return names.Count <= 1 ? names.FirstOrDefault() ?? L("The fish") : L($"{string.Join(", ", names.Take(names.Count - 1))} and {names[^1]}");
     }
 }

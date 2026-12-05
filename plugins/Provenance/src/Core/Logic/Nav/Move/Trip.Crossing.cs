@@ -1,6 +1,7 @@
 using System;
 using System.Numerics;
 using Provenance.Core.Logic.Nav.Ground;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Logic.Nav.Move;
 
@@ -40,7 +41,7 @@ public sealed partial class Trip
     public TripOrder JumpRefused(double now)
     {
         if (Phase != TripPhase.Crossing || crossing != CrossingStage.Leaving || legs[leg].Crossing is not { Kind: LinkKind.Jump } link) return TripOrder.Still();
-        if (jumpRefused) return MissedCrossing(link, now, "The game did not allow the jump at the ledge.", observed: false);
+        if (jumpRefused) return MissedCrossing(link, now, L("The game did not allow the jump at the ledge."), observed: false);
         jumpRefused = true;
         crossing = CrossingStage.Run;
         lastRunFrame = double.NaN;
@@ -60,8 +61,8 @@ public sealed partial class Trip
         Hold(s.Time);
         if (s.InCombat || s.Flying || s.Diving || s.MoveState > 5)
         {
-            Fail(s.InCombat ? "A fight started at the ledge." : s.Flying || s.Diving
-                ? "The character left the ground route at the ledge." : "Could not tell whether the character was on the ground at the ledge.",
+            Fail(s.InCombat ? L("A fight started at the ledge.") : s.Flying || s.Diving
+                ? L("The character left the ground route at the ledge.") : L("Could not tell whether the character was on the ground at the ledge."),
                 retryable: true);
             return TripOrder.Still();
         }
@@ -73,13 +74,13 @@ public sealed partial class Trip
 
         if (crossing is CrossingStage.Leaving or CrossingStage.Airborne)
         {
-            if (s.Time - phaseSince > CrossingLimit) return MissedCrossing(link, s.Time, "Taking the ledge took too long.");
+            if (s.Time - phaseSince > CrossingLimit) return MissedCrossing(link, s.Time, L("Taking the ledge took too long."));
             // State 1 is the crouch. The probe saw 2 when stepping off, 3 rising, 4 falling, 5 landing.
             if (s.MoveState is >= 2 and <= 5) crossing = CrossingStage.Airborne;
             if (s.MoveState == 0 && crossing == CrossingStage.Airborne)
             {
                 if (Across(s.Position, link.To) > LandingRadius || MathF.Abs(s.Position.Y - link.To.Y) > LandingLevel)
-                    return MissedCrossing(link, s.Time, $"Came down away from the landing spot at {NavText.Where(link.To)}.");
+                    return MissedCrossing(link, s.Time, L($"Came down away from the landing spot at {NavText.Where(link.To)}."));
                 if (mapChangedDuringTransfer) ReplanAfterMapChange(s.Time);
                 else if (replanOnLanding)
                 {
@@ -90,7 +91,7 @@ public sealed partial class Trip
                 return TripOrder.Still();
             }
             if (crossing == CrossingStage.Leaving && s.Time - triedAt > LeaveLimit)
-                return MissedCrossing(link, s.Time, "The character did not leave the ledge.");
+                return MissedCrossing(link, s.Time, L("The character did not leave the ledge."));
             // Stop pushing forward once above the landing, including a mount arriving there before its feet come down.
             var forward = Vector3.Dot(link.To - s.Position, direction) > 0.1f;
             if (link.Kind == LinkKind.Jump && s.MoveState == 0 && along >= 0.3f) forward = false;
@@ -100,7 +101,7 @@ public sealed partial class Trip
         if (s.MoveState != 0)
         {
             // A manual jump need not include any movement-key input. We did not ask the character to leave the ground.
-            Note = "The character left the ground before the planned crossing.";
+            Note = L("The character left the ground before the planned crossing.");
             WaitForCrossingGround(s.Time);
             return TripOrder.Still();
         }
@@ -108,12 +109,12 @@ public sealed partial class Trip
         {
             var press = Try(s, 3, TripPress.Dismount);
             if (press == null || s.Time - phaseSince > CrossingLimit)
-                return MissedCrossing(link, s.Time, "Couldn't get off the mount for the ledge.", observed: false);
+                return MissedCrossing(link, s.Time, L("Couldn't get off the mount for the ledge."), observed: false);
             return TripOrder.Still(press.Value);
         }
-        if (s.Time - phaseSince > CrossingLimit) return MissedCrossing(link, s.Time, "Taking the ledge took too long.", observed: !s.Busy);
+        if (s.Time - phaseSince > CrossingLimit) return MissedCrossing(link, s.Time, L("Taking the ledge took too long."), observed: !s.Busy);
         if (MathF.Abs(s.Position.Y - key.Y) > LandingLevel)
-            return MissedCrossing(link, s.Time, "The take-off point is on a different level.");
+            return MissedCrossing(link, s.Time, L("The take-off point is on a different level."));
         if (s.Busy || jumpRefused && s.Time - triedAt < 0.25) return TripOrder.Still();
         var side = Across(s.Position, key + direction * along);
         if (crossing == CrossingStage.LineUp)
@@ -132,7 +133,7 @@ public sealed partial class Trip
             crossing = CrossingStage.LineUp;
             return TripOrder.Still();
         }
-        if (side > RunwayWidth) return MissedCrossing(link, s.Time, "Moved aside from the take-off point.");
+        if (side > RunwayWidth) return MissedCrossing(link, s.Time, L("Moved aside from the take-off point."));
         if (link.Kind == LinkKind.Jump && along > 0.101f)
         {
             // A long frame missed the take-off window. Step back on the checked strip and line up once more.
@@ -143,7 +144,7 @@ public sealed partial class Trip
                 lastRunFrame = double.NaN;
                 return TripOrder.Still();
             }
-            return MissedCrossing(link, s.Time, "Missed the moment to jump from the ledge.", observed: false);
+            return MissedCrossing(link, s.Time, L("Missed the moment to jump from the ledge."), observed: false);
         }
         // From is 0.7 y before the lip. At 30 fps a mount can pass the entire 0.2 y key window in one frame.
         // Press on the last safe approach frame if another stride like the one just observed would miss it.

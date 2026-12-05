@@ -2,6 +2,7 @@ using System;
 using System.Numerics;
 using Provenance.Core.Logic.Nav.Ground;
 using Provenance.Core.Logic.Nav.Links;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Logic.Nav.Move;
 
@@ -242,16 +243,16 @@ public sealed class TripDriver
 
         // A link's own loading screen and scene are part of taking it (the zone stays the same).
         var linking = t.Phase == TripPhase.Link;
-        var stop = !w.SwitchOn ? new NavFailure("Provenance's own navigation was switched off.")
-            : w.HookFault ? new NavFailure("Provenance's movement stopped after an error in the game's input (the log has it).")
-            : !w.Present ? new NavFailure("The character isn't there any more.", Retryable: true)
-            : linking && w.Territory != territory && !w.Loading ? new NavFailure("The zone changed.", Retryable: true)
-            : !linking && (w.Loading || w.Territory != territory) ? new NavFailure("The zone changed.", Retryable: true)
-            : !linking && w.Cutscene ? new NavFailure("A cutscene started.", Retryable: true)
-            : w.KnockedOut ? new NavFailure("The character was knocked out.")
+        var stop = !w.SwitchOn ? new NavFailure(L("Provenance's own navigation was switched off."))
+            : w.HookFault ? new NavFailure(L("Provenance's movement stopped after an error in the game's input (the log has it)."))
+            : !w.Present ? new NavFailure(L("The character isn't there any more."), Retryable: true)
+            : linking && w.Territory != territory && !w.Loading ? new NavFailure(L("The zone changed."), Retryable: true)
+            : !linking && (w.Loading || w.Territory != territory) ? new NavFailure(L("The zone changed."), Retryable: true)
+            : !linking && w.Cutscene ? new NavFailure(L("A cutscene started."), Retryable: true)
+            : w.KnockedOut ? new NavFailure(L("The character was knocked out."))
             : w.Refusal
-              ?? (w.Input == InputSeen.Player ? new NavFailure("You moved the character yourself, so the trip stopped.", ByPlayer: true)
-                  : w.Input == InputSeen.Other || w.OtherNavigator ? new NavFailure("Stopped: another plugin (vnavmesh, for one) is steering the character at the same time.")
+              ?? (w.Input == InputSeen.Player ? new NavFailure(L("You moved the character yourself, so the trip stopped."), ByPlayer: true)
+                  : w.Input == InputSeen.Other || w.OtherNavigator ? new NavFailure(L("Stopped: another plugin (vnavmesh, for one) is steering the character at the same time."))
                   : null);
         if (stop != null)
         {
@@ -267,7 +268,7 @@ public sealed class TripDriver
                 if (double.IsNaN(talkSince)) talkSince = s.Time;
                 if (s.Time - talkSince > TalkLimit.TotalSeconds)
                 {
-                    End(new NavFailure("The character stayed busy talking to someone; the trip stopped.", Retryable: true), s.Time);
+                    End(new NavFailure(L("The character stayed busy talking to someone; the trip stopped."), Retryable: true), s.Time);
                     return DriverOrder.Off;
                 }
             }
@@ -303,7 +304,7 @@ public sealed class TripDriver
         }
         else
         {
-            Failure = new NavFailure(t.Failure ?? "Stopped.", t.FailureRetryable);
+            Failure = new NavFailure(t.Failure ?? L("Stopped."), t.FailureRetryable);
             ended = new NavEnd(false, Failure);
         }
     }
@@ -315,7 +316,7 @@ public sealed class TripDriver
         if (trip == null) return;
         var t = trip;
         trip = null;
-        if (!t.Over) t.Stop(why?.Text ?? "Stopped.");
+        if (!t.Over) t.Stop(why?.Text ?? L("Stopped."));
         if (why != null)
         {
             Failure = why;

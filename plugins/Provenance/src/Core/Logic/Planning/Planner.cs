@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using Provenance.Core.Logic.Catalog;
 using Provenance.Core.Logic.Orders;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Logic.Planning;
 
@@ -124,7 +125,7 @@ public static class Planner
             {
                 ItemId = book, Supply = Supply.Learn, Needed = 1, FromStock = have, NeededFor = still, Purchase = purchase,
                 IsTarget = booksToLearn.Contains(book),
-                ManualReason = have > 0 ? null : purchase?.Text ?? "Not learned yet and not in your bags",
+                ManualReason = have > 0 ? null : purchase?.Text ?? L("Not learned yet and not in your bags"),
             };
         }
         // Items from a scrip exchange: bought by the run (with the scrips at hand, or earned first), or why not.
@@ -132,7 +133,7 @@ public static class Planner
         {
             line.Purchase = line.Remaining > 0 ? options.BuyExchange?.Invoke(line.ItemId, line.Remaining) : null;
             line.ManualReason = line.Remaining > 0 && line.Purchase is not { CanBuy: true }
-                ? line.Purchase?.Text ?? "Sold at a scrip exchange, which a run doesn't buy from here"
+                ? line.Purchase?.Text ?? L("Sold at a scrip exchange, which a run doesn't buy from here")
                 : null;
         }
         return new Plan(lines, craftSteps, tree);
@@ -246,10 +247,9 @@ public static class Planner
                         if (line.MissingBait > 0)
                         {
                             var src = catalog.Sources(id);
-                            line.ManualReason = $"Crafted ({line.Recipe?.Job.Abbreviation()}) only after the fishing, so the run can't cast the ones it makes"
-                                                + (src.Has(Obtain.Vendor)
-                                                    ? string.Create(CultureInfo.InvariantCulture, $", and its vendor price {src.VendorPrice:N0} gil is above your cap of {options.VendorMaxPrice:N0}")
-                                                    : "");
+                            line.ManualReason = src.Has(Obtain.Vendor)
+                                ? L($"Crafted ({line.Recipe?.Job.Abbreviation()}) only after the fishing, so the run can't cast the ones it makes, and its vendor price {src.VendorPrice:N0} gil is above your cap of {options.VendorMaxPrice:N0}")
+                                : L($"Crafted ({line.Recipe?.Job.Abbreviation()}) only after the fishing, so the run can't cast the ones it makes");
                         }
                         casts = 0;
                     }
@@ -378,9 +378,9 @@ public static class Planner
             if (src.Has(Obtain.Vendor)) return Reasons.VendorCap(src.VendorPrice, options.VendorMaxPrice);
             if (options.BaitSource?.Invoke(bait) is { Length: > 0 } where) return where;
             var recipes = catalog.RecipesFor(bait);
-            if (recipes.Count > 0) return $"Crafted ({recipes[0].Job.Abbreviation()}) and not sold for gil; a run buys bait but doesn't craft it";
+            if (recipes.Count > 0) return L($"Crafted ({recipes[0].Job.Abbreviation()}) and not sold for gil; a run buys bait but doesn't craft it");
             var others = catalog.OtherSources(bait);
-            return others.Count > 0 ? Reasons.NoWay(src, others, options.VendorMaxPrice) : "Not sold by any gil vendor a run can reach";
+            return others.Count > 0 ? Reasons.NoWay(src, others, options.VendorMaxPrice) : L("Not sold by any gil vendor a run can reach");
         }
 
         bool VendorOk(ItemSources src) => VendorSells(src, options.VendorMaxPrice);

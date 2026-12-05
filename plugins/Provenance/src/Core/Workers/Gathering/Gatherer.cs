@@ -17,6 +17,7 @@ using Provenance.Core.Logic.Gathering;
 using Provenance.Core.Logic.Planning;
 using Provenance.Core.Logic.Run;
 using Provenance.Core.Logic.Timing;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Workers.Gathering;
 
@@ -243,7 +244,7 @@ internal sealed unsafe class Gatherer
         travel.Cancel();
         Vnav.Stop();
         step = Step.Paused;
-        Status = "Paused";
+        Status = L("Paused");
     }
 
     public void Resume()
@@ -374,8 +375,8 @@ internal sealed unsafe class Gatherer
             {
                 if (unreachable.Add(t.ItemId))
                     log(abandoned.Contains(a.PointBase)
-                        ? $"Stopped trying to gather {Catalog.ItemName(t.ItemId)}: its node couldn't be landed at or opened {MaxGiveUps} times in a row."
-                        : $"Can't get to where {Catalog.ItemName(t.ItemId)} is gathered.", true);
+                        ? L($"Stopped trying to gather {Catalog.ItemName(t.ItemId)}: its node couldn't be landed at or opened {MaxGiveUps} times in a row.")
+                        : L($"Can't get to where {Catalog.ItemName(t.ItemId)} is gathered."), true);
                 continue;
             }
             if (givenUp.TryGetValue(a.PointBase, out var until) && DateTime.UtcNow < until) { skipped = true; continue; }
@@ -413,15 +414,15 @@ internal sealed unsafe class Gatherer
             }
             if (!any && unreachable.Add(t.ItemId))
                 log(dropped
-                    ? $"Stopped trying to gather {Catalog.ItemName(t.ItemId)}: its node couldn't be landed at or opened {MaxGiveUps} times in a row."
-                    : $"No node you can reach and gather {Catalog.ItemName(t.ItemId)} at (level, folklore tome, zone, or no known position).", true);
+                    ? L($"Stopped trying to gather {Catalog.ItemName(t.ItemId)}: its node couldn't be landed at or opened {MaxGiveUps} times in a row.")
+                    : L($"No node you can reach and gather {Catalog.ItemName(t.ItemId)} at (level, folklore tome, zone, or no known position)."), true);
         }
 
         // Every item still needed has no node the character can get to: nothing to wait for.
         var stillNeeded = targets.Where(t => left(t) > 0).ToList();
         if (stillNeeded.Count > 0 && stillNeeded.All(t => unreachable.Contains(t.ItemId)))
         {
-            Fail($"Can't gather {string.Join(", ", stillNeeded.Select(t => Catalog.ItemName(t.ItemId)))}: no node you can reach (level, folklore tome, zone, no known position, or a node that couldn't be landed at or opened). Get them yourself.");
+            Fail(L($"Can't gather {string.Join(", ", stillNeeded.Select(t => Catalog.ItemName(t.ItemId)))}: no node you can reach (level, folklore tome, zone, no known position, or a node that couldn't be landed at or opened). Get them yourself."));
             return;
         }
         if (best is not { } pick)
@@ -429,7 +430,7 @@ internal sealed unsafe class Gatherer
             Waiting = true;
             WaitingToRetry = skipped;
             lastVisitEnd = null;
-            Status = skipped ? "Gave up on a node for a while; trying it again soon" : "No node is up right now";
+            Status = skipped ? L("Gave up on a node for a while; trying it again soon") : L("No node is up right now");
             Wait(3);
             return;
         }
@@ -481,11 +482,11 @@ internal sealed unsafe class Gatherer
     private void Gear()
     {
         var job = node!.ClassJobId;
-        Status = $"Changing to {ClassJobs.Abbreviation(job)}";
+        Status = L($"Changing to {ClassJobs.Abbreviation(job)}");
         if (GameState.CurrentJob == job) { Go(Step.Buffs); return; }
-        if (DateTime.UtcNow - stepSince > TimeSpan.FromSeconds(10)) { Fail($"Couldn't change to {ClassJobs.Abbreviation(job)}."); return; }
+        if (DateTime.UtcNow - stepSince > TimeSpan.FromSeconds(10)) { Fail(L($"Couldn't change to {ClassJobs.Abbreviation(job)}.")); return; }
         var set = GameState.BestGearset(job);
-        if (set < 0) { Fail($"No gearset saved for {ClassJobs.Abbreviation(job)}."); return; }
+        if (set < 0) { Fail(L($"No gearset saved for {ClassJobs.Abbreviation(job)}.")); return; }
         if (!Services.Condition[ConditionFlag.InCombat]) GameState.EquipGearset(set);
         Wait(1.5);
     }
@@ -518,7 +519,7 @@ internal sealed unsafe class Gatherer
     {
         travel.Cancel();
         Vnav.Stop();
-        log($"The {Catalog.ItemName(current!.Value.ItemId)} node's time is over; on to what can be gathered now.", false);
+        log(L($"The {Catalog.ItemName(current!.Value.ItemId)} node's time is over; on to what can be gathered now."), false);
         Go(Step.Choose);
     }
 
@@ -544,7 +545,7 @@ internal sealed unsafe class Gatherer
             {
                 if (area != null && ++areaRounds >= AreaRounds)
                 {
-                    Fail($"Couldn't find the node for {Catalog.ItemName(current.Value.ItemId)} around the quest's gathering area; gather it yourself.");
+                    Fail(L($"Couldn't find the node for {Catalog.ItemName(current.Value.ItemId)} around the quest's gathering area; gather it yourself."));
                     return;
                 }
                 // Every spot seen: the group may have respawned.
@@ -555,7 +556,7 @@ internal sealed unsafe class Gatherer
         }
         var stand = Catalog.Gather.StandFor(spot.Point, spot.At);
         var range = AntEggLedge.IsNode(spot.Point, spot.At) ? AntEggLedge.HandoffRange : 2.8f;
-        travel.GoTo($"the {Catalog.ItemName(current!.Value.ItemId)} node", node.TerritoryId, new Vector2(stand.X, stand.Z), range,
+        travel.GoTo(L($"the {Catalog.ItemName(current!.Value.ItemId)} node"), node.TerritoryId, new Vector2(stand.X, stand.Z), range,
             VisibleStand, spot.ApproachHeight(stand));
         Go(Step.Travel);
     }
@@ -590,7 +591,7 @@ internal sealed unsafe class Gatherer
         Status = travel.Status;
         if (travel.Current == Travel.State.Failed)
         {
-            log($"Couldn't get to the {Catalog.ItemName(current!.Value.ItemId)} node: {travel.Failure}", true);
+            log(L($"Couldn't get to the {Catalog.ItemName(current!.Value.ItemId)} node: {travel.Failure}"), true);
             if (liveDestination is { } failed)
                 skipNodes[failed.Id] = DateTime.UtcNow + GiveUpFor;
             MarkTravelledSpot();
@@ -600,7 +601,7 @@ internal sealed unsafe class Gatherer
         if (travel.Current != Travel.State.Arrived) return;
         if (visit?.OpensAt is { } opens && opens > DateTimeOffset.UtcNow)
         {
-            Status = $"Waiting for {Catalog.ItemName(current!.Value.ItemId)}. The node opens at {opens.LocalDateTime:g} local time.";
+            Status = L($"Waiting for {Catalog.ItemName(current!.Value.ItemId)}. The node opens at {opens.LocalDateTime:g} local time.");
             Wait(0.5);
             return;
         }
@@ -675,7 +676,7 @@ internal sealed unsafe class Gatherer
         // Provenance's own navigation couldn't make the last walk: said once, and opened from here (no new walk).
         if (approachWalks > 0 && approachWalks < ApproachWalks && Vnav.Failure is { Retryable: false } navWhy)
         {
-            log($"Walking up to the node: {navWhy.Text}", false);
+            log(L($"Walking up to the node: {navWhy.Text}"), false);
             approachWalks = ApproachWalks;
         }
         Vnav.Stop();
@@ -686,7 +687,7 @@ internal sealed unsafe class Gatherer
             return;
         }
         approachWalks++;
-        Status = "Walking up to the node";
+        Status = L("Walking up to the node");
         // A node set in a wall or on a ledge can open from its recorded stand alongside it.
         var stand = Catalog.Gather.StandFor(live.BaseId, live.Position);
         var bank = AntEggLedge.IsNode(live.BaseId, live.Position);
@@ -704,7 +705,7 @@ internal sealed unsafe class Gatherer
     /// </summary>
     private void Land(IGameObject me, IGameObject live)
     {
-        if (Vnav.Moving(walkUntil)) { Status = "Flying down to the ground"; return; }
+        if (Vnav.Moving(walkUntil)) { Status = L("Flying down to the ground"); return; }
         var inFlight = Services.Condition[ConditionFlag.InFlight];
         // High above the node (came in over a cliff edge): fly down beside it first, or the landing
         // ends up on top of the cliff.
@@ -714,7 +715,7 @@ internal sealed unsafe class Gatherer
             landPresses = 0;
             if (Vnav.NearestPoint(Catalog.Gather.StandFor(live.BaseId, live.Position), 4f, 6f) is { } beside)
             {
-                Status = "Flying down to the node";
+                Status = L("Flying down to the node");
                 Vnav.MoveTo(beside, true);
                 walkUntil = DateTime.UtcNow.AddSeconds(8);
             }
@@ -723,15 +724,15 @@ internal sealed unsafe class Gatherer
         }
         if (!inFlight || landPresses < 2)
         {
-            if (++landPresses > 8) { LandingFailed(live, $"Couldn't get off the mount next to the {Catalog.ItemName(current!.Value.ItemId)} node."); return; }
-            Status = Services.Condition[ConditionFlag.InFlight] ? "Landing" : "Dismounting";
+            if (++landPresses > 8) { LandingFailed(live, L($"Couldn't get off the mount next to the {Catalog.ItemName(current!.Value.ItemId)} node.")); return; }
+            Status = Services.Condition[ConditionFlag.InFlight] ? L("Landing") : L("Dismounting");
             ActionManager.Instance()->UseAction(ActionType.GeneralAction, LandOrDismount);
             Wait(1.2);
             return;
         }
         // Two presses changed nothing. A landing just for a cordial never flies off (opening from the
         // mount right here still works); otherwise try the ground below, then ground a few yalms away.
-        if (landingForCordial || landMoves >= 2) { LandingFailed(live, $"Couldn't land next to the {Catalog.ItemName(current!.Value.ItemId)} node."); return; }
+        if (landingForCordial || landMoves >= 2) { LandingFailed(live, L($"Couldn't land next to the {Catalog.ItemName(current!.Value.ItemId)} node.")); return; }
         var away = new Vector2(me.Position.X - live.Position.X, me.Position.Z - live.Position.Z);
         away = away.LengthSquared() > 0.01f ? Vector2.Normalize(away) : Vector2.UnitX;
         var floor = landMoves == 0
@@ -741,7 +742,7 @@ internal sealed unsafe class Gatherer
         landPresses = 0;
         if (floor is { } ground)
         {
-            Status = "Flying down to the ground";
+            Status = L("Flying down to the ground");
             Vnav.MoveTo(ground, true);
             walkUntil = DateTime.UtcNow.AddSeconds(5);
         }
@@ -790,7 +791,7 @@ internal sealed unsafe class Gatherer
         if (LiveNode() is { } other && Vector3.Distance(other.Position, live.Position) < InView
             || area != null && BasePositions(current!.Value.ItemId, node!.BaseId).Any(s => s.Point != 0 && !spotSearch.Visited(s)))
         {
-            log($"{why} Trying another {Catalog.ItemName(current!.Value.ItemId)} node.", false);
+            log(L($"{why} Trying another {Catalog.ItemName(current!.Value.ItemId)} node."), false);
             mustLand = false;
             NextSpot();
             return;
@@ -801,11 +802,11 @@ internal sealed unsafe class Gatherer
         {
             // The same failure again and again: retrying every 10 minutes would never end.
             abandoned.Add(group);
-            log($"{why} Not trying this node again in this run.", true);
+            log(L($"{why} Not trying this node again in this run."), true);
         }
         else
         {
-            log($"{why} Trying other nodes; this one again in {(int)GiveUpFor.TotalMinutes} min.", false);
+            log(L($"{why} Trying other nodes; this one again in {(int)GiveUpFor.TotalMinutes} min."), false);
             givenUp[group] = DateTime.UtcNow + GiveUpFor;
         }
         mustLand = false;
@@ -822,7 +823,7 @@ internal sealed unsafe class Gatherer
             if (approachWalks < ApproachWalks) { Go(Step.Approach); return; }
             if (AntEggLedge.IsNode(live.BaseId, live.Position))
             {
-                GiveUp(live, $"Couldn't reach the {Catalog.ItemName(current!.Value.ItemId)} node from the bank.");
+                GiveUp(live, L($"Couldn't reach the {Catalog.ItemName(current!.Value.ItemId)} node from the bank."));
                 return;
             }
         }
@@ -862,18 +863,18 @@ internal sealed unsafe class Gatherer
                 }
                 else if (GpBudget.Pick(Cordials.Ready(), (int)gp.Have, gp.Need, gp.Max) is { } cordial && Cordials.Drink(cordial))
                 {
-                    log($"Drank a {Cordials.Name(cordial)} (+{cordial.Gp} GP) instead of waiting for GP.", false);
+                    log(L($"Drank a {Cordials.Name(cordial)} (+{cordial.Gp} GP) instead of waiting for GP."), false);
                     Wait(1.5);
                     return;
                 }
             }
-            Status = $"Waiting for GP for a full collectable rotation ({gp.Have} of {gp.Need})";
+            Status = L($"Waiting for GP for a full collectable rotation ({gp.Have} of {gp.Need})");
             Wait(1);
             return;
         }
         EndGpWait();
-        if (++interactTries > 4) { GiveUp(live, $"Couldn't open the {Catalog.ItemName(current!.Value.ItemId)} node."); return; }
-        Status = "Opening the node";
+        if (++interactTries > 4) { GiveUp(live, L($"Couldn't open the {Catalog.ItemName(current!.Value.ItemId)} node.")); return; }
+        Status = L("Opening the node");
         lastNodePosition = live.Position;
         lastNodeObject = live.GameObjectId;
         if (Interact.With(live) && (ProtectManualNodes || visit != null))
@@ -976,7 +977,7 @@ internal sealed unsafe class Gatherer
             Wait(1);
             return;
         }
-        Status = $"Gathering {Catalog.ItemName(slot.ItemId)}";
+        Status = L($"Gathering {Catalog.ItemName(slot.ItemId)}");
         if (visit != null || !useSkills || slot.Collectable)
         {
             if (visit != null) visitClick = (slot.ItemId, DateTime.UtcNow.AddSeconds(3));
@@ -996,7 +997,7 @@ internal sealed unsafe class Gatherer
         if (plan == null)
         {
             solving ??= GatherSolver.SolveAsync(SolverInput(slot, window, node?.Timed ?? false));
-            if (!solving.IsCompleted) { Status = "Working out the best actions"; Wait(0.05); return; }
+            if (!solving.IsCompleted) { Status = L("Working out the best actions"); Wait(0.05); return; }
             plan = solving.IsCompletedSuccessfully ? solving.Result.GetEnumerator() : Enumerable.Empty<GatherAction>().GetEnumerator();
             solving = null;
         }
@@ -1059,7 +1060,7 @@ internal sealed unsafe class Gatherer
             GatherActions.HasStatus(GatherActions.EurekaMoment), GatherActions.HasStatus(GatherActions.Status(GatherAction.Scrutiny)),
             GatherActions.HasStatus(GatherActions.CollectorsHighStandard), GatherActions.HasStatus(GatherActions.CollectorsStandard), itemsLeft);
         var next = CollectableRotation.Next(state, GatherActions.ForCollectables(), collectableFull);
-        Status = $"Collectable {Catalog.ItemName(w.ItemId)}: {w.Collectability}";
+        Status = L($"Collectable {Catalog.ItemName(w.ItemId)}: {w.Collectability}");
         if (!GatherActions.Use(next, job)) GatherActions.Use(GatherAction.Collect, job);
         Wait(0.6);
     }

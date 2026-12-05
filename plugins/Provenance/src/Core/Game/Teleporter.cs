@@ -8,6 +8,7 @@ using FFXIVClientStructs.FFXIV.Client.Game.UI;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using Lumina.Excel.Sheets;
 using Provenance.Core.Logic.SavedPlaces;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Game;
 
@@ -407,15 +408,15 @@ internal static unsafe class Teleporter
     public static string? Blocked()
     {
         var c = Services.Condition;
-        if (!Services.ClientState.IsLoggedIn || Services.Objects.LocalPlayer == null) return "not logged in";
-        if (Services.Objects.LocalPlayer.IsDead) return "you are knocked out";
-        if (c[ConditionFlag.BetweenAreas] || c[ConditionFlag.BetweenAreas51]) return "already changing areas";
-        if (c[ConditionFlag.InCombat]) return "you are in combat";
-        if (c[ConditionFlag.Casting]) return "you are casting";
-        if (c[ConditionFlag.BoundByDuty] || c[ConditionFlag.BoundByDuty56]) return "you are in a duty";
-        if (c[ConditionFlag.Crafting] || c[ConditionFlag.Gathering] || c[ConditionFlag.Fishing]) return "you are crafting or gathering";
-        if (c[ConditionFlag.OccupiedInQuestEvent] || c[ConditionFlag.Occupied]) return "you are busy with something else";
-        if (c[ConditionFlag.Jumping]) return "you are jumping";
+        if (!Services.ClientState.IsLoggedIn || Services.Objects.LocalPlayer == null) return L("not logged in");
+        if (Services.Objects.LocalPlayer.IsDead) return L("you are knocked out");
+        if (c[ConditionFlag.BetweenAreas] || c[ConditionFlag.BetweenAreas51]) return L("already changing areas");
+        if (c[ConditionFlag.InCombat]) return L("you are in combat");
+        if (c[ConditionFlag.Casting]) return L("you are casting");
+        if (c[ConditionFlag.BoundByDuty] || c[ConditionFlag.BoundByDuty56]) return L("you are in a duty");
+        if (c[ConditionFlag.Crafting] || c[ConditionFlag.Gathering] || c[ConditionFlag.Fishing]) return L("you are crafting or gathering");
+        if (c[ConditionFlag.OccupiedInQuestEvent] || c[ConditionFlag.Occupied]) return L("you are busy with something else");
+        if (c[ConditionFlag.Jumping]) return L("you are jumping");
         return null;
     }
 
@@ -424,7 +425,7 @@ internal static unsafe class Teleporter
     {
         if (Blocked() is { } why) { NoteRefusal(d, why); return why; }
         var telepo = Telepo.Instance();
-        if (telepo == null) { NoteRefusal(d, "the teleport menu isn't available"); return "the teleport menu isn't available"; }
+        if (telepo == null) { NoteRefusal(d, "the teleport menu isn't available"); return L("the teleport menu isn't available"); }
         MoveIntent.Expect(40, "teleport to " + (d.Estate ?? d.Name));
         if (telepo->Teleport(d.AetheryteId, d.SubIndex))
         {
@@ -432,7 +433,7 @@ internal static unsafe class Teleporter
             return null;
         }
         NoteRefusal(d, "the game refused the teleport");
-        return "the game refused the teleport";
+        return L("the game refused the teleport");
     }
 
     private static (uint Aetheryte, string Why) lastRefusal;

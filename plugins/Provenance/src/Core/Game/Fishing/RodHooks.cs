@@ -7,6 +7,7 @@ using FFXIVClientStructs.FFXIV.Client.Game.Event;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using Provenance.Core.Logic.Diagnostics;
 using Provenance.Core.Logic.Fishing;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Game.Fishing;
 
@@ -75,7 +76,7 @@ internal sealed unsafe class RodHooks : IDisposable
             return true;
         }
         var missing = useAction == null ? "casting" : updateCatch == null ? "catching" : "the bite";
-        Failure = $"Rod fishing can't run: the game function for {missing} wasn't found (the game may have been updated; wait for a plugin update).";
+        Failure = L($"Rod fishing can't run: the game function for {missing} wasn't found (the game may have been updated; wait for a plugin update).");
         return false;
     }
 

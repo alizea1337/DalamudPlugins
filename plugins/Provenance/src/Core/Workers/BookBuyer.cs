@@ -10,6 +10,7 @@ using Provenance.Core.Data;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Nav.Links;
 using Provenance.Core.Logic.Run;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Workers;
 
@@ -89,10 +90,10 @@ internal sealed unsafe class BookBuyer
     private void StartOrder()
     {
         var o = Current.Offer;
-        if (o.ItemId != Current.ItemId || o.Cost <= 0 || o.Units == 0) { Fail("The exchange offer does not match the requested item."); return; }
+        if (o.ItemId != Current.ItemId || o.Cost <= 0 || o.Units == 0) { Fail(L("The exchange offer does not match the requested item.")); return; }
         if (Services.ClientState.TerritoryType != o.TerritoryId && o.StartTrip != null)
         {
-            if (o.DestinationOpen?.Invoke() == false) { Fail($"The route to {o.PlaceName} is locked."); return; }
+            if (o.DestinationOpen?.Invoke() == false) { Fail(L($"The route to {o.PlaceName} is locked.")); return; }
             destination = o.StartTrip();
             deadline = DateTime.UtcNow.AddMinutes(6);
             step = Step.Destination;
@@ -104,7 +105,7 @@ internal sealed unsafe class BookBuyer
     private void Approach()
     {
         var o = Current.Offer;
-        travel.GoTo($"{o.NpcName} in {o.PlaceName}", o.TerritoryId, o.Position, 3.5f,
+        travel.GoTo(L($"{o.NpcName} in {o.PlaceName}"), o.TerritoryId, o.Position, 3.5f,
             () => Interact.Nearest(ObjectKind.EventNpc, id => id == o.NpcId)?.Position);
         talkTries = 0;
         menuTry = 0;
@@ -121,14 +122,14 @@ internal sealed unsafe class BookBuyer
         if (Finished || step == Step.Idle || DateTime.UtcNow < waitUntil) return;
         if (step == Step.Destination && destination != null)
         {
-            if (DateTime.UtcNow >= deadline) { Cancel(); Fail("Travel to the exchange took too long."); return; }
+            if (DateTime.UtcNow >= deadline) { Cancel(); Fail(L("Travel to the exchange took too long.")); return; }
             destination.Tick();
             Status = destination.Status;
             if (!destination.Finished) return;
             var problem = destination.Failure;
             destination = null;
             if (problem != null || Services.ClientState.TerritoryType != Current.Offer.TerritoryId)
-                Fail(problem ?? "The expedition exchange is in a different area.");
+                Fail(problem ?? L("The expedition exchange is in a different area."));
             else Approach();
             return;
         }
@@ -137,7 +138,7 @@ internal sealed unsafe class BookBuyer
             if (DateTime.UtcNow >= deadline)
             {
                 if (Dialogs.Any(Interact.IsOpen) || Interact.IsOpen("SelectYesno")) LeaveConfirmation();
-                else Fail($"The exchange did not finish buying {Name(Current.ItemId)}.");
+                else Fail(L($"The exchange did not finish buying {Name(Current.ItemId)}."));
                 return;
             }
             if (Scene.Busy) return;
@@ -157,7 +158,7 @@ internal sealed unsafe class BookBuyer
                 CloseWindows();
                 if (Windows.Any(Interact.IsOpen) || Dialogs.Any(Interact.IsOpen)) { Wait(0.3); return; }
                 orders.Dequeue();
-                if (orders.Count == 0) { step = Step.Done; Status = BeforeExchange == null ? "Bought everything" : "Exchange complete"; return; }
+                if (orders.Count == 0) { step = Step.Done; Status = BeforeExchange == null ? L("Bought everything") : L("Exchange complete"); return; }
                 StartOrder();
                 Wait(0.5);
                 return;
@@ -175,9 +176,9 @@ internal sealed unsafe class BookBuyer
         if (Interact.Menu() != null) { step = Step.Menu; return; }
         if (Interact.SkipTalk()) { Wait(0.3); return; }
         var npc = Interact.Nearest(ObjectKind.EventNpc, id => id == o.NpcId);
-        if (npc == null) { Fail($"Couldn't find {o.NpcName} here."); return; }
-        Status = "Talking to " + o.NpcName;
-        if (++talkTries > 6) { Fail($"Couldn't talk to {o.NpcName}."); return; }
+        if (npc == null) { Fail(L($"Couldn't find {o.NpcName} here.")); return; }
+        Status = L($"Talking to {o.NpcName}");
+        if (++talkTries > 6) { Fail(L($"Couldn't talk to {o.NpcName}.")); return; }
         Interact.With(npc);
         Wait(1);
     }
@@ -191,14 +192,14 @@ internal sealed unsafe class BookBuyer
         if (ExactMenu || Current.Offer.ExactMenu)
         {
             var matches = menu.Where(m => Current.Offer.MenuLabels.Any(label => MenuText.Same(m.Text, label))).ToArray();
-            if (matches.Length != 1) { Fail($"The expected exchange is unavailable at {Current.Offer.NpcName}."); return; }
+            if (matches.Length != 1) { Fail(L($"The expected exchange is unavailable at {Current.Offer.NpcName}.")); return; }
             matches[0].Select();
             Wait(0.6);
             return;
         }
         if (menuTry == 0 && Interact.Choose(Current.Offer.MenuLabels)) { menuTry = 1; Wait(0.6); return; }
         var index = Math.Max(0, menuTry - 1);
-        if (index >= menu.Count - 1) { Fail($"Couldn't find the exchange at {Current.Offer.NpcName}."); return; }
+        if (index >= menu.Count - 1) { Fail(L($"Couldn't find the exchange at {Current.Offer.NpcName}.")); return; }
         menu[index].Select();
         menuTry = index + 2;
         Wait(0.6);
@@ -229,7 +230,7 @@ internal sealed unsafe class BookBuyer
             return;
         }
         purchase?.DialogClosed();
-        if (state == ExchangeState.TimedOut) { Fail($"The exchange did not hand over {name}."); return; }
+        if (state == ExchangeState.TimedOut) { Fail(L($"The exchange did not hand over {name}.")); return; }
         if (state == ExchangeState.Received)
         {
             spent += purchase!.Cost;
@@ -240,16 +241,16 @@ internal sealed unsafe class BookBuyer
         var got = Math.Max(0, owned - startCount);
         if (ExchangePurchase.VisitComplete(order.Amount, got, spent, BeforeExchange != null))
         {
-            log(got == 1 ? $"Bought {name} for {spent:N0} {o.CurrencyName}."
-                : $"Bought {got:N0} {name} for {spent:N0} {core.Plans.Catalog?.ItemNamePlural(o.CurrencyItemId) ?? o.CurrencyName}.", false);
+            log(got == 1 ? L($"Bought {name} for {spent:N0} {o.CurrencyName}.")
+                : L($"Bought {got:N0} {name} for {spent:N0} {core.Plans.Catalog?.ItemNamePlural(o.CurrencyItemId) ?? o.CurrencyName}."), false);
             step = Step.Closing;
             deadline = DateTime.UtcNow.AddSeconds(10);
             return;
         }
         var have = GameState.CurrencyCount(o.CurrencyItemId);
-        if (have < o.Cost) { Fail($"{name} costs {o.Cost:N0} {o.CurrencyName}; you have {have:N0}."); return; }
+        if (have < o.Cost) { Fail(L($"{name} costs {o.Cost:N0} {o.CurrencyName}; you have {have:N0}.")); return; }
         // As many as are still wanted, what the scrips at hand pay for, and the window takes at once.
-        Status = order.Amount == 1 ? $"Buying {name} for {o.Cost:N0} {o.CurrencyName}" : $"Buying {name} ({got:N0} of {order.Amount:N0})";
+        Status = order.Amount == 1 ? L($"Buying {name} for {o.Cost:N0} {o.CurrencyName}") : L($"Buying {name} ({got:N0} of {order.Amount:N0})");
 
         if (Interact.Ready("InclusionShop") is var shop && shop != null)
         {
@@ -265,7 +266,7 @@ internal sealed unsafe class BookBuyer
             {
                 // Not on the expected subpage: look through the others of that page.
                 subPage = subPage >= 12 ? 1 : subPage + 1;
-                if (subPage == o.SubPage) { Fail($"Couldn't find {name} in the exchange at {o.NpcName}."); return; }
+                if (subPage == o.SubPage) { Fail(L($"Couldn't find {name} in the exchange at {o.NpcName}.")); return; }
                 Callback.Fire(shop, true, 13, (uint)subPage);
                 Wait(0.8);
                 return;
@@ -294,7 +295,7 @@ internal sealed unsafe class BookBuyer
         if (amount <= 0) return;
         if (BeforeExchange?.Invoke(owned, have, amount) == false)
         {
-            Fail("Review the previous exchange before spending again.");
+            Fail(L("Review the previous exchange before spending again."));
             return;
         }
         purchase = new ExchangePurchase(row, amount, owned, DateTime.UtcNow);
@@ -305,7 +306,7 @@ internal sealed unsafe class BookBuyer
     private bool MatchesDialog(ExchangePurchase ticket, string name, AtkUnitBase* dialog)
         => core.Plans.Catalog is { } catalog && ExchangeWindow.Matches(ticket, dialog, name == "ShopExchangeCurrencyDialog", Current.Offer, catalog);
 
-    private void LeaveConfirmation() => Fail($"The exchange confirmation for {Name(Current.ItemId)} could not be verified. Check the open window.", leaveWindows: true);
+    private void LeaveConfirmation() => Fail(L($"The exchange confirmation for {Name(Current.ItemId)} could not be verified. Check the open window."), leaveWindows: true);
 
     private void CloseWindows()
     {

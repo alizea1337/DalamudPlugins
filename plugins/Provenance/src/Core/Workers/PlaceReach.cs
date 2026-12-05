@@ -8,6 +8,7 @@ using Provenance.Core.Game;
 using Provenance.Core.Logic.Nav;
 using Provenance.Core.Logic.Nav.Maps;
 using Provenance.Core.Logic.SavedPlaces;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Workers;
 
@@ -130,7 +131,7 @@ internal static unsafe class PlaceReach
         return new SavedPlace
         {
             Kind = PlaceKind.Spot, Territory = territory, HasPoint = true, X = at.X, Y = at.Y, Z = at.Z, Radius = 8f,
-            Zone = $"the {dest.Name} aetheryte",
+            Zone = L($"the {dest.Name} aetheryte"),
         };
     }
 
@@ -176,7 +177,7 @@ internal static unsafe class PlaceReach
         var me = Services.Objects.LocalPlayer;
         if (me == null || !Services.ClientState.IsLoggedIn)
         {
-            foreach (var p in list) result[p.Id] = new PlaceState("Log in first.", 0, false, false, ZonesOf(p, catalog));
+            foreach (var p in list) result[p.Id] = new PlaceState(L("Log in first."), 0, false, false, ZonesOf(p, catalog));
             return result;
         }
         var unlocked = Teleporter.Unlocked();
@@ -214,33 +215,33 @@ internal static unsafe class PlaceReach
         {
             case PlaceKind.Spot when p.InHousingWard:
                 var yardWorld = EstateWorld(p);
-                if (yardWorld != 0 && yardWorld != world) return ("That ward's world isn't your current world.", default);
+                if (yardWorld != 0 && yardWorld != world) return (L("That ward's world isn't your current world."), default);
                 if (OutsideInWard(p)) return (null, new Trip(WalkYalms: Walk(at, point)));
                 if (PlaceCapture.EstateOf(p, homes) == null) return (PlaceCapture.MissingEstate(p), default);
                 return (null, new Trip(Teleport: true, WalkYalms: UnknownWalk));
 
             case PlaceKind.Spot:
                 if (territory == p.Territory) return (null, new Trip(WalkYalms: Walk(at, point)));
-                if (IsPlanet(p.Territory)) return ($"Only while you're on {PlaceWords.ZoneName(p.Territory)}.", default);
+                if (IsPlanet(p.Territory)) return (L($"Only while you're on {PlaceWords.ZoneName(p.Territory)}."), default);
                 if (AetherytePos(unlocked, p.Territory, point) is { } landing) return (null, new Trip(Teleport: true, WalkYalms: Walk(landing, point)));
                 if (Teleporter.AethernetRoute(p.Territory) != null) return (null, new Trip(Teleport: true, Aethernet: true, WalkYalms: UnknownWalk));
-                return ($"No aetheryte you've unlocked leads to {PlaceWords.ZoneName(p.Territory)}.", default);
+                return (L($"No aetheryte you've unlocked leads to {PlaceWords.ZoneName(p.Territory)}."), default);
 
             case PlaceKind.InnRoom:
-                if (InnOf(p, catalog) is not { } inn) return ("Provenance doesn't know this inn's innkeeper.", default);
-                if (core.PlaceWatch.InnClosed(inn.NpcId)) return ("This inn room isn't open to you yet: the innkeeper didn't offer it.", default);
-                if (PlaceDoors.InnRoomEntry(inn) == null) return ("Provenance couldn't read what the innkeeper offers, so a run couldn't ask for the room.", default);
+                if (InnOf(p, catalog) is not { } inn) return (L("Provenance doesn't know this inn's innkeeper."), default);
+                if (core.PlaceWatch.InnClosed(inn.NpcId)) return (L("This inn room isn't open to you yet: the innkeeper didn't offer it."), default);
+                if (PlaceDoors.InnRoomEntry(inn) == null) return (L("Provenance couldn't read what the innkeeper offers, so a run couldn't ask for the room."), default);
                 var inside = p.HasPoint ? EstateWalk : 0;
                 if (territory == inn.RoomTerritory) return (null, new Trip(WalkYalms: p.HasPoint ? Walk(at, point) : 0));
                 if (territory == inn.TerritoryId) return (null, new Trip(Doors: 1, WalkYalms: Walk(at, inn.Position) + inside));
                 if (AetherytePos(unlocked, inn.TerritoryId, inn.Position) is { } cityLanding)
                     return (null, new Trip(Teleport: true, Doors: 1, WalkYalms: Walk(cityLanding, inn.Position) + inside));
                 if (Teleporter.AethernetRoute(inn.TerritoryId) != null) return (null, new Trip(Teleport: true, Aethernet: true, Doors: 1, WalkYalms: UnknownWalk + inside));
-                return ($"No aetheryte you've unlocked leads to {inn.City}.", default);
+                return (L($"No aetheryte you've unlocked leads to {inn.City}."), default);
 
             default:
                 var homeWorld = EstateWorld(p);
-                if (homeWorld != 0 && homeWorld != world) return ("That house's world isn't your current world.", default);
+                if (homeWorld != 0 && homeWorld != world) return (L("That house's world isn't your current world."), default);
                 if (InPlace(p)) return (null, new Trip(WalkYalms: p.HasPoint ? Walk(at, point) : 0));
                 var corner = p.HasPoint ? EstateWalk : 0;
                 if (PlaceCapture.EstateOf(p, homes) is not { } estate)

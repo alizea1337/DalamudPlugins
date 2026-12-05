@@ -1,4 +1,5 @@
 using System;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Logic.Nav.Maps;
 
@@ -60,31 +61,31 @@ public readonly record struct MapProgress(uint Territory, MapPhase Phase, int Ti
     /// <summary>The server bar's text: "Map: Ready", "Map: 40%", or a dash while there is no map to have.</summary>
     public string BarText => Phase switch
     {
-        MapPhase.Ready => "Map: Ready",
-        MapPhase.Waiting or MapPhase.Reading or MapPhase.Building => $"Map: {Percent}%",
-        _ => "Map: —",
+        MapPhase.Ready => L("Map: Ready"),
+        MapPhase.Waiting or MapPhase.Reading or MapPhase.Building => L($"Map: {Percent}%"),
+        _ => L("Map: —"),
     };
 
     /// <summary>The state in a word or three: the Navigation page's chip, and the start of <see cref="Words"/>. The one place that names the phases.</summary>
     public string State => Phase switch
     {
-        MapPhase.Off => "Off",
-        MapPhase.Waiting => "Waiting for the zone to load",
-        MapPhase.Reading => "Reading the zone",
-        MapPhase.Building => "Building",
-        MapPhase.Ready => "Ready",
-        MapPhase.NotMapped => "Not mapped",
-        _ => "Couldn't be mapped",
+        MapPhase.Off => L("Off"),
+        MapPhase.Waiting => L("Waiting for the zone to load"),
+        MapPhase.Reading => L("Reading the zone"),
+        MapPhase.Building => L("Building"),
+        MapPhase.Ready => L("Ready"),
+        MapPhase.NotMapped => L("Not mapped"),
+        _ => L("Couldn't be mapped"),
     };
 
     /// <summary>This zone's state in full: the server bar's tooltip, the bug report.</summary>
     public string Words => Phase switch
     {
-        MapPhase.Building => $"{State}, {Percent}%" + (Flight == FlightState.NotHere ? "; no flight here" : ""),
+        MapPhase.Building => $"{State}, {Percent}%" + (Flight == FlightState.NotHere ? L("; no flight here") : ""),
         MapPhase.Ready => Flight switch
         {
-            FlightState.NotHere => $"{State}; no flight here",
-            FlightState.Failed => $"{State} on the ground; the flight map failed",
+            FlightState.NotHere => L($"{State}; no flight here"),
+            FlightState.Failed => L($"{State} on the ground; the flight map failed"),
             _ => State,
         },
         _ => State,

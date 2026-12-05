@@ -11,6 +11,7 @@ using Provenance.Core.UI.Pages;
 using Provenance.Core.UI.Theme;
 using Provenance.Modules.Orders.Run;
 using Provenance.Modules.Orders.UI;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance;
 
@@ -72,6 +73,7 @@ public sealed class Plugin : IDalamudPlugin
         pluginInterface.Create<Services>();
         ECommons.ECommonsMain.Init(pluginInterface, this);
         Config = Configuration.Load();
+        Translations.Apply(Config.Window.Language);
         fonts = new Fonts(Config.Window.TextScaleFactor, Config.Window.ScaleFactor);
         Ui.Init(fonts);
         Ui.Scale = Config.Window.ScaleFactor;
@@ -178,7 +180,7 @@ public sealed class Plugin : IDalamudPlugin
         mapOverlay = new Core.Game.Nav.MapOverlay(Config, Context.Maps, () => Context.Mover.Busy);
         pluginInterface.UiBuilder.Draw += DrawMapOverlay;
 
-        var help = new CommandInfo(OnCommand) { HelpMessage = "Open Provenance. /provenance plan | browse | import | character | settings | start | pause | stop | compact | bugreport | selfcheck | landing | tp <aetheryte> | flag | nav go flag|target | nav stop" };
+        var help = new CommandInfo(OnCommand) { HelpMessage = L("Open Provenance. /provenance plan | browse | import | character | settings | start | pause | stop | compact | bugreport | selfcheck | landing | tp <aetheryte> | flag | nav go flag|target | nav stop") };
         Services.Commands.AddHandler(Command, help);
         Services.Commands.AddHandler(Alias, new CommandInfo(OnCommand) { ShowInHelp = false });
         pluginInterface.UiBuilder.Draw += windows.Draw;
@@ -216,12 +218,12 @@ public sealed class Plugin : IDalamudPlugin
             System.IO.Directory.CreateDirectory(dir);
             var file = System.IO.Path.Combine(dir, $"report-{DateTime.Now:yyyy-MM-dd_HH-mm-ss}.log");
             System.IO.File.WriteAllText(file, plain);
-            Services.Chat.Print($"[Provenance] Bug report unpacked into {file}.");
+            Services.Chat.Print("[Provenance] " + L($"Bug report unpacked into {file}."));
             Dalamud.Utility.Util.OpenLink(file);
         }
         catch (Exception e) when (e is FormatException or System.IO.IOException or UnauthorizedAccessException)
         {
-            Services.Chat.PrintError("[Provenance] Couldn't read the bug report on the clipboard: " + e.Message);
+            Services.Chat.PrintError("[Provenance] " + L($"Couldn't read the bug report on the clipboard: {e.Message}"));
         }
     }
 
@@ -237,13 +239,13 @@ public sealed class Plugin : IDalamudPlugin
         var word = rest.ToLowerInvariant();
         if (word == "list")
         {
-            if (Config.Landings.Count == 0) { Services.Chat.Print("[Provenance] No landing spots saved. Stand where a trip should end, target the NPC or object and type /prov landing."); return; }
+            if (Config.Landings.Count == 0) { Services.Chat.Print("[Provenance] " + L("No landing spots saved. Stand where a trip should end, target the NPC or object and type /prov landing.")); return; }
             foreach (var l in Config.Landings.OrderBy(l => l.Territory).ThenBy(l => l.Name))
-                Services.Chat.Print($"[Provenance] {l.Name} in {Core.Game.Travel.Place(l.Territory)}: X {l.X:0.0}, Y {l.Y:0.0}, Z {l.Z:0.0}");
+                Services.Chat.Print("[Provenance] " + L($"{l.Name} in {Core.Game.Travel.Place(l.Territory)}: X {l.X:0.0}, Y {l.Y:0.0}, Z {l.Z:0.0}"));
             return;
         }
         var me = Services.Objects.LocalPlayer;
-        if (me == null) { Services.Chat.PrintError("[Provenance] Log in first."); return; }
+        if (me == null) { Services.Chat.PrintError("[Provenance] " + L("Log in first.")); return; }
         // An NPC or a quest object (a pot, a crate): the target, else the nearest of either.
         static bool Kind(Dalamud.Game.ClientState.Objects.Types.IGameObject o)
             => o.ObjectKind is Dalamud.Game.ClientState.Objects.Enums.ObjectKind.EventNpc or Dalamud.Game.ClientState.Objects.Enums.ObjectKind.EventObj;
@@ -256,7 +258,7 @@ public sealed class Plugin : IDalamudPlugin
                 .Where(o => o != null).OrderBy(o => System.Numerics.Vector3.Distance(o!.Position, me.Position)).FirstOrDefault();
         if (npc == null || System.Numerics.Vector3.Distance(npc.Position, me.Position) > LandingReach)
         {
-            Services.Chat.PrintError($"[Provenance] Target the NPC or object (or stand next to it, within {LandingReach:0} yalms) first.");
+            Services.Chat.PrintError("[Provenance] " + L($"Target the NPC or object (or stand next to it, within {LandingReach:0} yalms) first."));
             return;
         }
         var territory = Services.ClientState.TerritoryType;
@@ -265,10 +267,10 @@ public sealed class Plugin : IDalamudPlugin
         {
             var removed = Config.Landings.RemoveAll(l => l.Npc == npc.BaseId && l.Territory == territory);
             Config.Save();
-            Services.Chat.Print(removed > 0 ? $"[Provenance] Forgot the landing spot for {name}." : $"[Provenance] No landing spot was saved for {name}.");
+            Services.Chat.Print(removed > 0 ? "[Provenance] " + L($"Forgot the landing spot for {name}.") : "[Provenance] " + L($"No landing spot was saved for {name}."));
             return;
         }
-        if (word.Length > 0) { Services.Chat.PrintError("[Provenance] /prov landing saves a spot for the targeted NPC or object; /prov landing remove forgets it; /prov landing list shows them."); return; }
+        if (word.Length > 0) { Services.Chat.PrintError("[Provenance] " + L("/prov landing saves a spot for the targeted NPC or object; /prov landing remove forgets it; /prov landing list shows them.")); return; }
         Core.Logic.Run.SavedLandings.Save(Config.Landings, new Core.Logic.Run.SavedLanding
         {
             Npc = npc.BaseId, Name = name, Territory = territory,
@@ -277,7 +279,7 @@ public sealed class Plugin : IDalamudPlugin
         });
         Config.Save();
         DebugLog.Write("travel", $"landing spot saved for {name} ({npc.BaseId}) in zone {territory}: {me.Position.X:0.0},{me.Position.Y:0.0},{me.Position.Z:0.0} (NPC at {npc.Position.X:0.0},{npc.Position.Y:0.0},{npc.Position.Z:0.0})");
-        Services.Chat.Print($"[Provenance] Landing spot saved: trips to {name} now end here (X {me.Position.X:0.0}, Y {me.Position.Y:0.0}, Z {me.Position.Z:0.0}). /prov landing remove forgets it.");
+        Services.Chat.Print("[Provenance] " + L($"Landing spot saved: trips to {name} now end here (X {me.Position.X:0.0}, Y {me.Position.Y:0.0}, Z {me.Position.Z:0.0}). /prov landing remove forgets it."));
     }
 
     private void OpenSettings()
@@ -297,7 +299,7 @@ public sealed class Plugin : IDalamudPlugin
             case "start":
                 Main.IsOpen = true;
                 // No run starts while the first-time tour covers the window.
-                if (Config.Tour is { Showing: true } || Main.Finishing) { Services.Chat.Print("[Provenance] Finish or skip the tour in Provenance's window first."); return; }
+                if (Config.Tour is { Showing: true } || Main.Finishing) { Services.Chat.Print("[Provenance] " + L("Finish or skip the tour in Provenance's window first.")); return; }
                 Runs.Start();
                 Main.Select<RunPage>();
                 return;
@@ -310,7 +312,7 @@ public sealed class Plugin : IDalamudPlugin
             {
                 var (text, lines, length) = Core.Data.BugReport.BuildCompressed(Context);
                 ImGuiCopy(text);
-                Services.Chat.Print($"[Provenance] Bug report copied to the clipboard ({lines:N0} lines in {Core.Data.BugReport.Size(length)}). Paste all of it into your report.");
+                Services.Chat.Print("[Provenance] " + L($"Bug report copied to the clipboard ({lines:N0} lines in {Core.Data.BugReport.Size(length)}). Paste all of it into your report."));
                 return;
             }
             case "readreport": ReadReportCommand(); return;
@@ -332,12 +334,12 @@ public sealed class Plugin : IDalamudPlugin
     /// <summary>/prov tp &lt;name&gt;: teleports to an unlocked aetheryte with Provenance's own teleport.</summary>
     private static void TeleportCommand(string name)
     {
-        if (name.Length == 0) { Services.Chat.Print("[Provenance] Usage: /prov tp <aetheryte name>"); return; }
+        if (name.Length == 0) { Services.Chat.Print("[Provenance] " + L("Usage: /prov tp <aetheryte name>")); return; }
         var d = Teleporter.Find(name);
-        if (d == null) { Services.Chat.PrintError($"[Provenance] No unlocked aetheryte matches \"{name}\"."); return; }
+        if (d == null) { Services.Chat.PrintError("[Provenance] " + L($"No unlocked aetheryte matches \"{name}\".")); return; }
         var why = Teleporter.Teleport(d);
-        if (why == null) Services.Chat.Print($"[Provenance] Teleporting to {d.Name} ({d.GilCost:N0} gil).");
-        else Services.Chat.PrintError($"[Provenance] Can't teleport to {d.Name}: {why}.");
+        if (why == null) Services.Chat.Print("[Provenance] " + L($"Teleporting to {d.Name} ({d.GilCost:N0} gil)."));
+        else Services.Chat.PrintError("[Provenance] " + L($"Can't teleport to {d.Name}: {why}."));
     }
 
     /// <summary>
@@ -347,7 +349,7 @@ public sealed class Plugin : IDalamudPlugin
     private void StoppedByPlayer(Core.Logic.Nav.Move.NavFailure why)
     {
         if (PlaceTest.Running) PlaceTest.Stop();
-        if (Activities.Current is { Working: true } current) current.Stop("Stopped by you: you moved the character yourself.");
+        if (Activities.Current is { Working: true } current) current.Stop(L("Stopped by you: you moved the character yourself."));
     }
 
     /// <summary>
@@ -362,8 +364,8 @@ public sealed class Plugin : IDalamudPlugin
         var testing = PlaceTest.Running;
         if (testing) PlaceTest.Stop();
         if (Activities.StopCurrent() || testing) return;
-        if (walking) Services.Chat.Print("[Provenance] Stopped moving.");
-        else Services.Chat.Print("[Provenance] Nothing to stop.");
+        if (walking) Services.Chat.Print("[Provenance] " + L("Stopped moving."));
+        else Services.Chat.Print("[Provenance] " + L("Nothing to stop."));
     }
 
     /// <summary>
@@ -382,17 +384,17 @@ public sealed class Plugin : IDalamudPlugin
         if (verb == "jumplog") { jumpLog.Toggle(); return; }
         if (verb != "go" || what is not ("flag" or "target"))
         {
-            Services.Chat.Print("[Provenance] /prov nav go flag — to the map flag; /prov nav go target — to your target; /prov nav stop — stop.");
+            Services.Chat.Print("[Provenance] " + L("/prov nav go flag — to the map flag; /prov nav go target — to your target; /prov nav stop — stop."));
             return;
         }
-        if (!Config.Navigation.UseOwn) { Services.Chat.PrintError("[Provenance] Switch on \"Use Provenance's own navigation\" on the Navigation page first."); return; }
+        if (!Config.Navigation.UseOwn) { var own = L("Use Provenance's own navigation"); Services.Chat.PrintError("[Provenance] " + L($"Switch on \"{own}\" on the Navigation page first.")); return; }
         System.Numerics.Vector3 to;
         float range;
         if (what == "flag")
         {
             if (Context.Mover.FlagPoint is not { } flag)
             {
-                Services.Chat.PrintError("[Provenance] Place a map flag in this zone first (or wait a moment: the map round it may still be being built).");
+                Services.Chat.PrintError("[Provenance] " + L("Place a map flag in this zone first (or wait a moment: the map round it may still be being built)."));
                 return;
             }
             to = flag;
@@ -400,7 +402,7 @@ public sealed class Plugin : IDalamudPlugin
         }
         else
         {
-            if (Services.Targets.Target is not { } target) { Services.Chat.PrintError("[Provenance] Target something first."); return; }
+            if (Services.Targets.Target is not { } target) { Services.Chat.PrintError("[Provenance] " + L("Target something first.")); return; }
             to = target.Position;
             range = MathF.Max(1.5f, target.HitboxRadius + 1f);
         }
@@ -408,19 +410,22 @@ public sealed class Plugin : IDalamudPlugin
         var fly = c[Dalamud.Game.ClientState.Conditions.ConditionFlag.InFlight] || c[Dalamud.Game.ClientState.Conditions.ConditionFlag.Diving]
                   || Core.Game.Travel.MayFlyHere();
         if (Context.Mover.Go(to, fly, range, mayMount: true, announce: true))
-            Services.Chat.Print($"[Provenance] Working out the way to the {what}{(fly ? " (it flies where that's worth it)" : "")}. /prov nav stop stops.");
-        else Services.Chat.PrintError("[Provenance] " + (Context.Mover.Failure?.Text ?? "Couldn't start the trip."));
+        {
+            var goal = what == "flag" ? L("the flag") : L("the target");
+            Services.Chat.Print("[Provenance] " + (fly ? L($"Working out the way to {goal} (it flies where that's worth it). /prov nav stop stops.") : L($"Working out the way to {goal}. /prov nav stop stops.")));
+        }
+        else Services.Chat.PrintError("[Provenance] " + (Context.Mover.Failure?.Text ?? L("Couldn't start the trip.")));
     }
 
     /// <summary>/prov flag: walks (or flies, when airborne) to the map flag with the navigation in use (vnavmesh, or Provenance's own when switched on).</summary>
     private static void FlagCommand()
     {
-        if (!Vnav.Available) { Services.Chat.PrintError($"[Provenance] {Vnav.Name} isn't loaded."); return; }
-        if (!Vnav.Ready) { Services.Chat.PrintError("[Provenance] " + (Vnav.ReadinessProblem ?? $"{Vnav.Name} is still building the map for this zone.")); return; }
-        if (Vnav.FlagPoint is not { } point) { Services.Chat.PrintError("[Provenance] Place a map flag first."); return; }
+        if (!Vnav.Available) { Services.Chat.PrintError("[Provenance] " + L($"{Vnav.Name} isn't loaded.")); return; }
+        if (!Vnav.Ready) { Services.Chat.PrintError("[Provenance] " + (Vnav.ReadinessProblem ?? L($"{Vnav.Name} is still building the map for this zone."))); return; }
+        if (Vnav.FlagPoint is not { } point) { Services.Chat.PrintError("[Provenance] " + L("Place a map flag first.")); return; }
         var fly = Services.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.InFlight];
-        if (Vnav.MoveTo(point, fly)) Services.Chat.Print($"[Provenance] Moving to the flag{(fly ? " by air" : "")}. Type /prov stop to stop.");
-        else Services.Chat.PrintError("[Provenance] " + (Vnav.Failure is { } why ? why.Text + Vnav.SwitchBackHint() : $"{Vnav.Name} is already busy with another path."));
+        if (Vnav.MoveTo(point, fly)) Services.Chat.Print("[Provenance] " + (fly ? L("Moving to the flag by air. Type /prov stop to stop.") : L("Moving to the flag. Type /prov stop to stop.")));
+        else Services.Chat.PrintError("[Provenance] " + (Vnav.Failure is { } why ? why.Text + Vnav.SwitchBackHint() : L($"{Vnav.Name} is already busy with another path.")));
     }
 
     private string? lastNavError;

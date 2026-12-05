@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Logic.Diagnostics;
 
@@ -53,6 +54,14 @@ public sealed record CheckItem(string Feature, CheckKind Kind, string What, Chec
         CheckState.WhenSeen => Problem.Length > 0 ? $"{Feature}: {Problem}" : $"{Feature}: checked when the window is open.",
         _ => $"{Feature}: ok.",
     };
+
+    /// <summary><see cref="Sentence"/> in the language of the chat (the logs and the bug report keep English).</summary>
+    public string ChatSentence => State switch
+    {
+        CheckState.Broken => Fix.Length > 0 ? L($"{Feature}: {Problem}; {Effect}. Rebuild needed: {Fix}") : L($"{Feature}: {Problem}; {Effect}."),
+        CheckState.WhenSeen => Problem.Length > 0 ? $"{Feature}: {Problem}" : L($"{Feature}: checked when the window is open."),
+        _ => L($"{Feature}: ok."),
+    };
 }
 
 /// <summary>
@@ -78,6 +87,9 @@ public sealed class SelfCheckResult
 
     public string Summary => $"Self-check: {Ok} ok, {Broken} broken, {WhenSeen} to check when seen ({Took.TotalSeconds:0.0} s).";
 
+    /// <summary><see cref="Summary"/> in the language of the chat.</summary>
+    public string ChatSummary => L($"Self-check: {Ok} ok, {Broken} broken, {WhenSeen} to check when seen ({Took.TotalSeconds:0.0} s).");
+
     /// <summary>"signatures 6 of 7 ok, hooks 6 of 6 ok, …, windows 30 to check when seen", in the order of <see cref="CheckKind"/>.</summary>
     public string Kinds => string.Join(", ", Items.GroupBy(i => i.Kind).OrderBy(g => g.Key).Select(g =>
     {
@@ -97,23 +109,23 @@ public sealed class SelfCheckResult
     /// </summary>
     public IReadOnlyList<string> ChatLines(int most = 8)
     {
-        var lines = new List<string> { Summary };
+        var lines = new List<string> { ChatSummary };
         var broken = Items.Where(i => i.State == CheckState.Broken)
             .GroupBy(i => (i.Feature, i.Effect, i.Fix))
             .Select(g =>
             {
                 var problems = g.Select(i => i.Problem).Distinct().ToList();
-                if (problems.Count == 1) return g.First().Sentence;
-                return (g.First() with { Problem = $"{problems.Count} problems ({problems[0]}, and {problems.Count - 1} more)" }).Sentence;
+                if (problems.Count == 1) return g.First().ChatSentence;
+                return (g.First() with { Problem = L($"{problems.Count} problems ({problems[0]}, and {problems.Count - 1} more)") }).ChatSentence;
             })
             .ToList();
         if (broken.Count == 0)
         {
-            lines.Add("Nothing broken. The full list is in the debug log.");
+            lines.Add(L("Nothing broken. The full list is in the debug log."));
             return lines;
         }
         lines.AddRange(broken.Take(most));
-        if (broken.Count > most) lines.Add($"… and {broken.Count - most} more; the full list is in the debug log (/prov bugreport has it too).");
+        if (broken.Count > most) lines.Add(L($"… and {broken.Count - most} more; the full list is in the debug log (/prov bugreport has it too)."));
         return lines;
     }
 

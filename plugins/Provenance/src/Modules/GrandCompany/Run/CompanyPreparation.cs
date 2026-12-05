@@ -10,6 +10,7 @@ using Provenance.Core.Workers.Fishing;
 using Provenance.Core.Workers.Gathering;
 using Provenance.Modules.GrandCompany.Game;
 using Provenance.Modules.GrandCompany.Logic;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.GrandCompany.Run;
 
@@ -82,7 +83,7 @@ internal sealed partial class CompanyPreparation
         startGil = startingGil;
         nextSafety = default;
         stopAfterAction = null;
-        Set(Step.Plan, "Checking the items in your bags", TimeSpan.FromMinutes(1));
+        Set(Step.Plan, L("Checking the items in your bags"), TimeSpan.FromMinutes(1));
     }
 
     public void Tick()
@@ -90,8 +91,8 @@ internal sealed partial class CompanyPreparation
         if (step is Step.Idle or Step.Finished || Paused) return;
         if (DateTime.UtcNow >= deadline)
         {
-            if (step == Step.Learn && !pauseRequested) { Block(reading, "the book could not be read."); Replan(); return; }
-            var timeout = $"Timed out while preparing supplies ({Status}).";
+            if (step == Step.Learn && !pauseRequested) { Block(reading, L("the book could not be read.")); Replan(); return; }
+            var timeout = L($"Timed out while preparing supplies ({Status}).");
             if (!pauseRequested && !Scene.Busy)
             {
                 if (step is Step.Shop or Step.Exchange or Step.Hunt) { BoughtOrHunted(timeout); return; }
@@ -108,7 +109,7 @@ internal sealed partial class CompanyPreparation
             nextSafety = DateTime.UtcNow.AddSeconds(2);
             if (Stock.FreeSlots() <= core.Config.Security.MinFreeSlots)
             {
-                stopAfterAction = "The bags reached the free-slot limit in Security.";
+                stopAfterAction = L("The bags reached the free-slot limit in Security.");
                 Pause();
                 return;
             }
@@ -166,7 +167,7 @@ internal sealed partial class CompanyPreparation
                 Status = travel.Status;
                 if (!travel.Finished) break;
                 if (travel.Failure != null || travel.Dropped)
-                    End(travel.Failure ?? "The saved crafting place changed during the trip.");
+                    End(travel.Failure ?? L("The saved crafting place changed during the trip."));
                 else StartCrafting();
                 break;
             case Step.Craft:
@@ -189,7 +190,7 @@ internal sealed partial class CompanyPreparation
         if (step == Step.Fish) fisher!.RequestPause();
         if (step == Step.Shop) shopper.RequestPause();
         if (step == Step.Hunt) hunter.RequestPause();
-        Status = "Finishing the current action before pausing";
+        Status = L("Finishing the current action before pausing");
     }
 
     private void TickPause()
@@ -222,7 +223,7 @@ internal sealed partial class CompanyPreparation
         ReleaseWorker();
         step = Step.Plan;
         Paused = true;
-        Status = "Paused";
+        Status = L("Paused");
     }
 
     public void Cancel()
@@ -247,7 +248,7 @@ internal sealed partial class CompanyPreparation
                 fisher = null;
                 break;
             case Step.Travel: travel.Cancel(); break;
-            case Step.Craft: crafter.Release("the Grand Company preparation ended"); break;
+            case Step.Craft: crafter.Release(L("the Grand Company preparation ended")); break;
         }
     }
 
@@ -260,20 +261,20 @@ internal sealed partial class CompanyPreparation
         {
             var stock = CompanyOfficer.Stock(request.ItemId);
             if (stock.LargestStack >= request.Quantity) continue;
-            var name = core.Plans.Catalog?.ItemName(request.ItemId) ?? $"item {request.ItemId}";
+            var name = core.Plans.Catalog?.ItemName(request.ItemId) ?? L($"item {request.ItemId}");
             if (stock.NormalQuality + stock.HighQuality >= request.Quantity)
-                reasons.Add($"{name} needs one stack of the same quality for hand-in.");
+                reasons.Add(L($"{name} needs one stack of the same quality for hand-in."));
             else if (skipped.TryGetValue(request.ItemId, out var why)) reasons.Add(why);
-            else reasons.Add($"Still short of {name} in your bags ({stock.LargestStack} of {request.Quantity}).");
+            else reasons.Add(L($"Still short of {name} in your bags ({stock.LargestStack} of {request.Quantity})."));
         }
         Failure = reasons.Count > 0 ? string.Join(" ", reasons.Distinct()) : null;
         NeedsReview = review;
         Paused = pauseRequested = false;
         step = Step.Finished;
-        Status = Failure ?? "The requested items are ready";
+        Status = Failure ?? L("The requested items are ready");
     }
 
-    private void Replan() => Set(Step.Plan, "Checking the items in your bags", TimeSpan.FromMinutes(1));
+    private void Replan() => Set(Step.Plan, L("Checking the items in your bags"), TimeSpan.FromMinutes(1));
 
     private bool TimeToCheckField()
     {

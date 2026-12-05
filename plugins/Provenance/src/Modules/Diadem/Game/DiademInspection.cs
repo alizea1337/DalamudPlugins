@@ -12,6 +12,7 @@ using Lumina.Excel.Sheets;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Nav.Links;
 using Provenance.Modules.Diadem.Logic;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Diadem.Game;
 
@@ -76,30 +77,30 @@ internal sealed unsafe class DiademInspection
         allowance = InspectionReceipt.Quantity(GameState.BagCount(rawItem, false), maximum, BatchFor(rawItem));
         if (allowance == 0) { Finish(); return; }
         if (!DiademWindows.Ready || DiademWindows.InDuty || Interact.IsOpen(Window))
-        { Fail("Return to the Firmament and close any open inspection before starting."); return; }
+        { Fail(L("Return to the Firmament and close any open inspection before starting.")); return; }
         deadline = DateTime.UtcNow.AddMinutes(7);
         step = Step.Travel;
         // ENpcBase 1031693 in the Firmament planevent, beside Aurvael.
         travel.GoTo("Flotpassant", Travel.Firmament, new Vector2(-21.2258f, 138.9632f), 3f,
             () => DiademWindows.Npc(Flotpassant)?.Position, -16f);
-        Status = "Travelling to Flotpassant";
+        Status = L("Travelling to Flotpassant");
     }
 
     public void Tick()
     {
         if (step is Step.Idle or Step.Done or Step.Failed) return;
         var now = DateTime.UtcNow;
-        if (now >= deadline) { Fail($"Timed out while {Status.TrimEnd('.').ToLowerInvariant()}."); return; }
+        if (now >= deadline) { Fail(L($"Timed out while {Status.TrimEnd('.').ToLowerInvariant()}.")); return; }
         if (!DiademWindows.Ready) return;
         if (step == Step.Travel)
         {
             travel.Tick();
             Status = travel.Status;
-            if (travel.Current == Travel.State.Failed) Fail(travel.Failure ?? "Could not reach Flotpassant.");
-            else if (travel.Current == Travel.State.Arrived) Move(Step.Talk, "Opening resource control", 45);
+            if (travel.Current == Travel.State.Failed) Fail(travel.Failure ?? L("Could not reach Flotpassant."));
+            else if (travel.Current == Travel.State.Arrived) Move(Step.Talk, L("Opening resource control"), 45);
             return;
         }
-        if (Services.ClientState.TerritoryType != Travel.Firmament) { Fail("The character left the Firmament."); return; }
+        if (Services.ClientState.TerritoryType != Travel.Firmament) { Fail(L("The character left the Firmament.")); return; }
         if (now < next) return;
         next = now.AddMilliseconds(450);
         var window = Interact.Ready(Window);
@@ -107,18 +108,18 @@ internal sealed unsafe class DiademInspection
         if (step == Step.Receipt && item != null && receipt != null)
         {
             var received = receipt.Received(GameState.BagCount(item.Raw, false), GameState.BagCount(item.Approved, false), now);
-            if (received < 0) { Fail("The bags did not confirm the inspection. Check your resources before restarting."); return; }
+            if (received < 0) { Fail(L("The bags did not confirm the inspection. Check your resources before restarting.")); return; }
             if (received == 0) return;
             Approved += received;
             receipt = null;
             if (Approved >= allowance || !HasBatch(selected)) { Finish(); return; }
-            Move(Step.Prepare, "Selecting the next resource", 25);
+            Move(Step.Prepare, L("Selecting the next resource"), 25);
         }
         if (window == null || window->Id != windowId) return;
-        if (Interact.IsOpen("SelectYesno")) { Fail("Flotpassant is asking for confirmation. Review the inspection and your scrip balance."); return; }
+        if (Interact.IsOpen("SelectYesno")) { Fail(L("Flotpassant is asking for confirmation. Review the inspection and your scrip balance.")); return; }
         if (Scene.Busy) return;
         if (step == Step.Prepare) { Prepare(window); return; }
-        if (item == null || ActiveTab(window) != item.Tab) { Fail("The selected inspection category changed."); return; }
+        if (item == null || ActiveTab(window) != item.Tab) { Fail(L("The selected inspection category changed.")); return; }
         if (step == Step.Stage) Stage(window, item);
         else if (step == Step.Confirm) Confirm(window, item, now);
     }
@@ -136,7 +137,7 @@ internal sealed unsafe class DiademInspection
         if (window != null)
         {
             windowId = window->Id;
-            Move(Step.Prepare, "Selecting a resource for inspection", 25);
+            Move(Step.Prepare, L("Selecting a resource for inspection"), 25);
         }
         else if (!DiademWindows.Choose(DiademWindows.AddonText(13460), DiademWindows.AddonText(13463)) && !Interact.IsOpen("SelectYesno")) Interact.SkipTalk();
     }
@@ -153,17 +154,17 @@ internal sealed unsafe class DiademInspection
         if (ActiveTab(window) != item.Tab)
         {
             // Three radio buttons share the same group. Verify the resulting category in AtkValues on the next frame.
-            if (tabAttempt > 5) { Fail("Flotpassant did not open the selected gathering category."); return; }
+            if (tabAttempt > 5) { Fail(L("Flotpassant did not open the selected gathering category.")); return; }
             DiademWindows.Click(window, 3u + (uint)((item.Tab + tabAttempt++) % 3), radio: true);
             return;
         }
         tabAttempt = 0;
-        if (ReadRows(window, item) != 0) { Fail("Clear the staged resources before starting this inspection."); return; }
+        if (ReadRows(window, item) != 0) { Fail(L("Clear the staged resources before starting this inspection.")); return; }
         viaContext = InspectionReceipt.Quantity(GameState.BagCount(id, false), int.MaxValue, item.Batch) > allowance - Approved ||
             Materials.Value.Values.Any(m => m.Tab == item.Tab && m.Raw != id && HasBatch(m.Raw));
         if (!viaContext)
         {
-            if (DiademWindows.Click(window, 8, 13462)) Move(Step.Confirm, $"Checking {item.RawName}", 20);
+            if (DiademWindows.Click(window, 8, 13462)) Move(Step.Confirm, L($"Checking {item.RawName}"), 20);
             return;
         }
         if (Interact.IsOpen("ContextMenu") || Interact.IsOpen("InputNumeric") || !FindStack(item, out sourceBag, out sourceSlot)) return;
@@ -171,7 +172,7 @@ internal sealed unsafe class DiademInspection
         if (agent == null) return;
         // Open the normal item menu for this physical stack, scoped to this inspection window.
         agent->OpenForItemSlot(sourceBag, sourceSlot, 0, window->Id);
-        Move(Step.Stage, $"Presenting {item.RawName}", 18);
+        Move(Step.Stage, L($"Presenting {item.RawName}"), 18);
     }
 
     private static bool FindStack(Material item, out InventoryType bag, out int index)
@@ -201,7 +202,7 @@ internal sealed unsafe class DiademInspection
         var menu = Interact.Ready("ContextMenu");
         if (menu == null)
         {
-            if (ReadRows(window, material) > 0) Move(Step.Confirm, $"Checking {material.RawName}", 18);
+            if (ReadRows(window, material) > 0) Move(Step.Confirm, L($"Checking {material.RawName}"), 18);
             return;
         }
         var agent = AgentInventoryContext.Instance();
@@ -214,10 +215,10 @@ internal sealed unsafe class DiademInspection
         foreach (var entry in context.Entries)
         {
             if (!entry.IsNativeEntry || !entry.Enabled || !MenuText.Same(entry.Text, DiademWindows.AddonText(88))) continue;
-            if (entry.Select()) Move(Step.Confirm, $"Checking {material.RawName}", 18);
+            if (entry.Select()) Move(Step.Confirm, L($"Checking {material.RawName}"), 18);
             return;
         }
-        Fail($"The inventory menu did not offer to hand over {material.RawName}. The other resources are still in your bags.");
+        Fail(L($"The inventory menu did not offer to hand over {material.RawName}. The other resources are still in your bags."));
     }
 
     private void Confirm(AtkUnitBase* window, Material material, DateTime now)
@@ -231,25 +232,25 @@ internal sealed unsafe class DiademInspection
             var maximum = numeric->AtkValues[3].UInt;
             if (maximum == 0 || maximum > GameState.BagCount(material.Raw, false)) return;
             var amount = InspectionReceipt.Quantity((int)maximum, allowance - Approved, material.Batch);
-            if (amount == 0) { Fail("This stack cannot supply another complete inspection set."); return; }
+            if (amount == 0) { Fail(L("This stack cannot supply another complete inspection set.")); return; }
             numeric->NumericInput->SetValue(amount);
             numeric->OkButton->ClickAddonButton((AtkUnitBase*)numeric);
             return;
         }
         var qty = ReadRows(window, material);
-        if (qty < 0) { Fail("The staged items differ from the selected resource. Review the inspection."); return; }
+        if (qty < 0) { Fail(L("The staged items differ from the selected resource. Review the inspection.")); return; }
         if (qty == 0 || qty % material.Batch != 0) return;
         var raw = GameState.BagCount(material.Raw, false);
-        if (qty > raw || qty > allowance - Approved) { Fail("The staged quantity exceeds the selected inspection amount."); return; }
+        if (qty > raw || qty > allowance - Approved) { Fail(L("The staged quantity exceeds the selected inspection amount.")); return; }
         // Without positive stack selection, repeat the eligibility check immediately before the exchange.
         if (!viaContext && Materials.Value.Values.Any(m => m.Tab == material.Tab && m.Raw != material.Raw && HasBatch(m.Raw)))
-        { Fail("The contents of your bags changed before inspection."); return; }
+        { Fail(L("The contents of your bags changed before inspection.")); return; }
         if (GameState.CurrencyCount(Scrip) + (long)(qty / material.Batch) * material.Scrips > 10_000)
-        { Fail("Spend some skybuilders’ scrips before inspecting this batch."); return; }
+        { Fail(L("Spend some skybuilders’ scrips before inspecting this batch.")); return; }
         var before = new InspectionReceipt(raw, GameState.BagCount(material.Approved, false), qty, now);
         if (!DiademWindows.Click(window, 10, 13463)) return;
         receipt = before;
-        Move(Step.Receipt, "Checking the approved resources in your bags", 20);
+        Move(Step.Receipt, L("Checking the approved resources in your bags"), 20);
     }
 
     // The five physical staging slots in HWDGathererInspection.uld share one component. The text group holds
@@ -303,6 +304,6 @@ internal sealed unsafe class DiademInspection
         next = default;
     }
 
-    private void Finish() { Stop(); step = Step.Done; Status = $"Inspection complete · {Approved} approved"; }
+    private void Finish() { Stop(); step = Step.Done; Status = L($"Inspection complete · {Approved} approved"); }
     private void Fail(string reason) { Stop(); step = Step.Failed; Status = Failure = reason; }
 }

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Logic.Run;
 
@@ -77,7 +78,7 @@ public sealed class ActivityHost
 
     /// <summary>Why <paramref name="starting"/> can't start: another activity is under way. Null when none is.</summary>
     public string? Blocker(IActivity starting) => all.FirstOrDefault(a => a != starting && a.Active)?.BusyMessage
-        ?? (all.Any(a => a.ReelingIn) ? "Wait for the fishing rod to be put away." : null);
+        ?? (all.Any(a => a.ReelingIn) ? L("Wait for the fishing rod to be put away.") : null);
 
     /// <summary>Errors within <see cref="FailureWindow"/> before an activity is stopped (and at least half its ticks there).</summary>
     public const int FailuresBeforeStop = 10;
@@ -86,7 +87,7 @@ public sealed class ActivityHost
     public static readonly TimeSpan FailureWindow = TimeSpan.FromSeconds(3);
 
     /// <summary>What an activity that keeps failing is stopped with.</summary>
-    public const string FailedReason = "Stopped: it ran into an error again and again (the game may have been updated; /prov selfcheck says what broke).";
+    public static string FailedReason => L("Stopped: it ran into an error again and again (the game may have been updated; /prov selfcheck says what broke).");
 
     /// <summary>After a start, a loading screen, a cutscene or a log-in, errors aren't counted for this long (things settle).</summary>
     public static readonly TimeSpan Grace = TimeSpan.FromSeconds(2);

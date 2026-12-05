@@ -13,12 +13,13 @@ using Provenance.Core.UI.Theme;
 using Provenance.Modules.Ocean.Data;
 using Provenance.Modules.Ocean.Logic;
 using Provenance.Modules.Ocean.Run;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Ocean.UI;
 
 internal sealed class OceanPage(CoreContext core, OceanRun run) : Page(core), ICompactView
 {
-    private static readonly string[] Families = ["Indigo route", "Ruby route"];
+    private static string[] Families => [L("Indigo route"), L("Ruby route")];
     private string? startProblem;
     private bool showAchievements;
     private DateTime watchUntil, readAfter;
@@ -35,18 +36,18 @@ internal sealed class OceanPage(CoreContext core, OceanRun run) : Page(core), IC
         get
         {
             if (run.Active)
-                yield return new("Stop", Ui.Kind.Danger, FontAwesomeIcon.Stop,
+                yield return new(L("Stop"), Ui.Kind.Danger, FontAwesomeIcon.Stop,
                     () => Services.Framework.RunOnFrameworkThread(() => run.Stop()),
-                    Tooltip: "Stops Provenance. You can finish the voyage yourself.");
+                    Tooltip: L("Stops Provenance. You can finish the voyage yourself."));
             else
-                yield return new("Start voyage", Ui.Kind.Primary, FontAwesomeIcon.Play,
+                yield return new(L("Start voyage"), Ui.Kind.Primary, FontAwesomeIcon.Play,
                     () => Services.Framework.RunOnFrameworkThread(() =>
                     {
                         startProblem = run.Start();
                         if (startProblem != null) Services.Chat.PrintError("[Provenance] " + startProblem);
                     }), Enabled: !Context.Activities.AnyActive && Plans.Catalog != null,
-                    Tooltip: Context.Activities.AnyActive ? "Stop the current expedition first."
-                        : Plans.Catalog == null ? "Wait for the sailing schedule to load." : "Register for one voyage, or fish on the voyage you are already on.");
+                    Tooltip: Context.Activities.AnyActive ? L("Stop the current expedition first.")
+                        : Plans.Catalog == null ? L("Wait for the sailing schedule to load.") : L("Register for one voyage, or fish on the voyage you are already on."));
         }
     }
 
@@ -54,7 +55,7 @@ internal sealed class OceanPage(CoreContext core, OceanRun run) : Page(core), IC
     {
         var s = Ui.S;
         var width = MathF.Min(ImGui.GetContentRegionAvail().X, 760 * s);
-        Ui.Heading(Title, "Registers for a voyage on the Endeavor and fishes all three stops, for the best score, your voyage missions or the Fish Guide.");
+        Ui.Heading(L("Ocean Fishing"), L("Registers for a voyage on the Endeavor and fishes all three stops, for the best score, your voyage missions or the Fish Guide."));
         ImGui.Dummy(new Vector2(0, 2 * s));
         if (!Ui.Collecting)
         {
@@ -63,7 +64,7 @@ internal sealed class OceanPage(CoreContext core, OceanRun run) : Page(core), IC
             {
                 Ui.Icon(FontAwesomeIcon.ExclamationTriangle, Palette.Warn, small: true);
                 ImGui.SameLine(0, 8 * s);
-                Ui.Wrapped("Can't start: " + startProblem, Palette.Warn, width);
+                Ui.Wrapped(L($"Can't start: {startProblem}"), Palette.Warn, width);
                 ImGui.Dummy(new Vector2(0, 2 * s));
             }
             if (run.Status.Length > 0) DrawRun(width);
@@ -72,7 +73,7 @@ internal sealed class OceanPage(CoreContext core, OceanRun run) : Page(core), IC
         if (Ui.Collecting) return;
         if (Plans.Catalog?.Part<OceanCatalog>() is not { Routes.Count: > 0 } catalog)
         {
-            Ui.Wrapped("Reading the sailing schedule…", Palette.TextMuted, width);
+            Ui.Wrapped(L("Reading the sailing schedule…"), Palette.TextMuted, width);
             return;
         }
         DrawSchedule(catalog, width);
@@ -85,7 +86,7 @@ internal sealed class OceanPage(CoreContext core, OceanRun run) : Page(core), IC
     {
         var s = Ui.S;
         Ui.BeginCard(width: width);
-        using (Ui.F.Strong.Push()) Ui.Text(run.Active ? "Under way" : "Last voyage");
+        using (Ui.F.Strong.Push()) Ui.Text(run.Active ? L("Under way") : L("Last voyage"));
         Ui.Wrapped(run.Status, run.Problem ? Palette.Warn : Palette.Text);
         if (run.Detail.Length > 0) Ui.Wrapped(run.Detail, Palette.TextMuted);
         if (run.StopNumber > 0 && run.Route is { Stops.Count: > 0 } route)
@@ -94,14 +95,14 @@ internal sealed class OceanPage(CoreContext core, OceanRun run) : Page(core), IC
             DrawStops(route, run.StopNumber);
         }
         ImGui.Dummy(new Vector2(0, 4 * s));
-        if (run.StopNumber > 0 || run.Points > 0) { Ui.Chip($"{run.Points:N0} points", Palette.Accent, FontAwesomeIcon.Star); ImGui.SameLine(0, 6 * s); }
-        if (run.Active && run.ForGuide) { Ui.Chip("Fish Guide voyage", Palette.SupplyColor(Core.Logic.Planning.Supply.Fish), FontAwesomeIcon.BookOpen); ImGui.SameLine(0, 6 * s); }
+        if (run.StopNumber > 0 || run.Points > 0) { Ui.Chip(L($"{run.Points:N0} points"), Palette.Accent, FontAwesomeIcon.Star); ImGui.SameLine(0, 6 * s); }
+        if (run.Active && run.ForGuide) { Ui.Chip(L("Fish Guide voyage"), Palette.SupplyColor(Core.Logic.Planning.Supply.Fish), FontAwesomeIcon.BookOpen); ImGui.SameLine(0, 6 * s); }
         ImGui.NewLine();
         if (run.Rewards.Length > 0) Ui.Wrapped(run.Rewards, Palette.Text);
         if (run.MissionLines.Count > 0)
         {
             ImGui.Dummy(new Vector2(0, 4 * s));
-            using (Ui.F.Strong.Push()) Ui.Text("Voyage missions");
+            using (Ui.F.Strong.Push()) Ui.Text(L("Voyage missions"));
             foreach (var mission in run.MissionLines)
             {
                 Ui.Icon(FontAwesomeIcon.Fish, Palette.SupplyColor(Core.Logic.Planning.Supply.Fish), small: true);
@@ -160,12 +161,20 @@ internal sealed class OceanPage(CoreContext core, OceanRun run) : Page(core), IC
         ImGui.Dummy(new Vector2(inner, h));
     }
 
+    private static string TimeWordLower(VoyageTime time) => time switch
+    {
+        VoyageTime.Day => L("day"),
+        VoyageTime.Sunset => L("sunset"),
+        VoyageTime.Night => L("night"),
+        _ => L("time unknown"),
+    };
+
     private static string TimeWord(VoyageTime time) => time switch
     {
-        VoyageTime.Day => "Day",
-        VoyageTime.Sunset => "Sunset",
-        VoyageTime.Night => "Night",
-        _ => "Time unknown",
+        VoyageTime.Day => L("Day"),
+        VoyageTime.Sunset => L("Sunset"),
+        VoyageTime.Night => L("Night"),
+        _ => L("Time unknown"),
     };
 
     private static FontAwesomeIcon TimeIcon(VoyageTime time) => time switch
@@ -182,9 +191,9 @@ internal sealed class OceanPage(CoreContext core, OceanRun run) : Page(core), IC
     {
         var s = Ui.S;
         Ui.BeginCard(width: width);
-        using (Ui.Setting("Route", "Indigo route, Ruby route"))
+        using (Ui.Setting(L("Route"), string.Join(", ", Families)))
         {
-            using (Ui.F.Strong.Push()) Ui.Text("Route");
+            using (Ui.F.Strong.Push()) Ui.Text(L("Route"));
             var family = Config.Ocean.RubyRoute ? 1 : 0;
             ImGui.BeginDisabled(run.Active);
             if (Ui.Segmented("##oceanroute", Families, ref family, 320 * s))
@@ -193,14 +202,14 @@ internal sealed class OceanPage(CoreContext core, OceanRun run) : Page(core), IC
                 Config.Save();
             }
             ImGui.EndDisabled();
-            Ui.Wrapped(Config.Ocean.RubyRoute ? "The Ruby route sails from Limsa Lominsa towards the Far East: Kugane, the Ruby Sea and One River."
-                : "The Indigo route sails the waters of La Noscea and beyond: Galadion Bay, the Rhotano Sea, the Bloodbrine and more.", Palette.TextMuted);
+            Ui.Wrapped(Config.Ocean.RubyRoute ? L("The Ruby route sails from Limsa Lominsa towards the Far East: Kugane, the Ruby Sea and One River.")
+                : L("The Indigo route sails the waters of La Noscea and beyond: Galadion Bay, the Rhotano Sea, the Bloodbrine and more."), Palette.TextMuted);
         }
         ImGui.Dummy(new Vector2(0, 6 * s));
-        using (Ui.F.Strong.Push()) Ui.Text("Options");
+        using (Ui.F.Strong.Push()) Ui.Text(L("Options"));
         var focus = Config.Ocean.FocusVoyageMissions;
-        if (Ui.Checkbox("Focus on voyage missions", ref focus,
-                "Favour catches for your unfinished voyage missions. Otherwise fish for the highest voyage score."))
+        if (Ui.Checkbox(L("Focus on voyage missions"), ref focus,
+                L("Favour catches for your unfinished voyage missions. Otherwise fish for the highest voyage score.")))
         {
             Config.Ocean.FocusVoyageMissions = focus;
             Config.Save();
@@ -215,7 +224,7 @@ internal sealed class OceanPage(CoreContext core, OceanRun run) : Page(core), IC
     {
         var s = Ui.S;
         Ui.BeginCard(width: width);
-        using (Ui.F.Strong.Push()) Ui.Text("Sailing schedule");
+        using (Ui.F.Strong.Push()) Ui.Text(L("Sailing schedule"));
         ImGui.Dummy(new Vector2(0, 2 * s));
         var now = DateTimeOffset.UtcNow;
         var dl = ImGui.GetWindowDrawList();
@@ -235,10 +244,10 @@ internal sealed class OceanPage(CoreContext core, OceanRun run) : Page(core), IC
             var closes = sailing.Opens.AddMinutes(15);
             var row = ImGui.GetCursorScreenPos();
             using (Ui.F.Strong.Push())
-                dl.AddText(row, Palette.U32(Palette.Text), sailing.Opens.ToLocalTime().ToString("ddd HH:mm"));
+                dl.AddText(row, Palette.U32(Palette.Text), sailing.Opens.ToLocalTime().ToString("ddd HH:mm", Provenance.Core.Logic.Text.Loc.Culture));
             using (Ui.F.Small.Push())
                 dl.AddText(row + new Vector2(0, ImGui.GetTextLineHeight() + 6 * s), Palette.U32(Palette.TextMuted), Ui.Fit(route.Name, 150 * s));
-            var chip = open ? $"Registration open, {CompactText.Span(closes - now)} left" : $"Opens in {CompactText.Span(sailing.Opens - now)}";
+            var chip = open ? L($"Registration open, {CompactText.Span(closes - now)} left") : L($"Opens in {CompactText.Span(sailing.Opens - now)}");
             var cw = Ui.ChipWidth(chip, open ? FontAwesomeIcon.DoorOpen : FontAwesomeIcon.Clock);
             ImGui.SetCursorScreenPos(new Vector2(row.X + inner - cw, row.Y));
             Ui.Chip(chip, open ? Palette.Accent : Palette.TextMuted, open ? FontAwesomeIcon.DoorOpen : FontAwesomeIcon.Clock);
@@ -253,7 +262,7 @@ internal sealed class OceanPage(CoreContext core, OceanRun run) : Page(core), IC
                 if (x + w > row.X + inner) { x = row.X + 160 * s; y += 24 * s; }
                 ImGui.SetCursorScreenPos(new Vector2(x, y));
                 Ui.Chip(label, Palette.SupplyColor(Core.Logic.Planning.Supply.Fish), TimeIcon(stop.TimeOfDay));
-                if (ImGui.IsItemHovered()) Ui.ShowTooltip($"Stop {i + 1}: {stop.Name}, {TimeWord(stop.TimeOfDay).ToLowerInvariant()}");
+                if (ImGui.IsItemHovered()) Ui.ShowTooltip(L($"Stop {i + 1}: {stop.Name}, {TimeWordLower(stop.TimeOfDay)}"));
                 x += w + 6 * s;
             }
             ImGui.SetCursorScreenPos(new Vector2(row.X, y + 28 * s));
@@ -269,8 +278,8 @@ internal sealed class OceanPage(CoreContext core, OceanRun run) : Page(core), IC
         var s = Ui.S;
         Ui.BeginCard(width: width);
         var head = ImGui.GetCursorScreenPos();
-        using (Ui.F.Strong.Push()) Ui.Text("Voyage achievements");
-        var label = showAchievements ? "Hide" : "Show";
+        using (Ui.F.Strong.Push()) Ui.Text(L("Voyage achievements"));
+        var label = showAchievements ? L("Hide") : L("Show");
         var lw = Ui.LinkButtonSize(label, showAchievements ? FontAwesomeIcon.AngleUp : FontAwesomeIcon.AngleDown).X;
         var after = ImGui.GetCursorScreenPos();
         ImGui.SetCursorScreenPos(new Vector2(head.X + Ui.CardInnerWidth - lw, head.Y - 2 * s));
@@ -279,17 +288,17 @@ internal sealed class OceanPage(CoreContext core, OceanRun run) : Page(core), IC
         ImGui.SetCursorScreenPos(after);
         if (!showAchievements)
         {
-            Ui.Wrapped("The titles and mounts the Endeavor's voyages award, and which you have earned.", Palette.TextMuted);
+            Ui.Wrapped(L("The titles and mounts the Endeavor's voyages award, and which you have earned."), Palette.TextMuted);
             Ui.EndCard();
             return;
         }
         watchUntil = DateTime.UtcNow.AddSeconds(1);
-        if (achievements.Count == 0) { Ui.Wrapped("Reading the voyage achievements…", Palette.TextMuted); Ui.EndCard(); return; }
-        if (achievements[0].Complete == null) Ui.Wrapped("Open Achievements in the game once to see which you have earned.", Palette.TextMuted);
+        if (achievements.Count == 0) { Ui.Wrapped(L("Reading the voyage achievements…"), Palette.TextMuted); Ui.EndCard(); return; }
+        if (achievements[0].Complete == null) Ui.Wrapped(L("Open Achievements in the game once to see which you have earned."), Palette.TextMuted);
         else
         {
             var earned = achievements.Count(a => a.Complete == true);
-            Ui.Text($"{earned} of {achievements.Count} earned");
+            Ui.Text(L($"{earned} of {achievements.Count} earned"));
             Ui.Bar("##oceanachbar", (float)earned / achievements.Count, Palette.Accent, Ui.CardInnerWidth);
         }
         ImGui.Dummy(new Vector2(0, 4 * s));
@@ -306,7 +315,7 @@ internal sealed class OceanPage(CoreContext core, OceanRun run) : Page(core), IC
             using (Ui.Group())
             {
                 using (Ui.F.Strong.Push()) Ui.Text(entry.Name, entry.Complete == true ? Palette.Text : Palette.TextMuted);
-                Ui.Wrapped(entry.Reward.Length == 0 ? entry.Requirement : $"{entry.Requirement} Reward: {entry.Reward}.", Palette.TextMuted);
+                Ui.Wrapped(entry.Reward.Length == 0 ? entry.Requirement : L($"{entry.Requirement} Reward: {entry.Reward}."), Palette.TextMuted);
             }
             ImGui.Dummy(new Vector2(0, 2 * s));
         }
@@ -326,8 +335,8 @@ internal sealed class OceanPage(CoreContext core, OceanRun run) : Page(core), IC
     // ------------------------------------------------------------------ compact card
 
     CompactClaim ICompactView.Claim => new(run.Active, false, OceanRun.Key, false);
-    CompactState ICompactView.State => new(run.Problem ? Palette.Warn : Palette.Accent, Title, run.Status,
-        run.StopNumber == 0 ? null : run.StopNumber / 3f, run.StopNumber == 0 ? "" : $"Stop {run.StopNumber} of 3, {run.Points:N0} points");
+    CompactState ICompactView.State => new(run.Problem ? Palette.Warn : Palette.Accent, L("Ocean Fishing"), run.Status,
+        run.StopNumber == 0 ? null : run.StopNumber / 3f, run.StopNumber == 0 ? "" : L($"Stop {run.StopNumber} of 3, {run.Points:N0} points"));
     IReadOnlyList<FooterAction> ICompactView.Actions => Actions.ToArray();
 
     /// <summary>The stop fished now, the stops after it, and the run's log.</summary>
@@ -343,7 +352,7 @@ internal sealed class OceanPage(CoreContext core, OceanRun run) : Page(core), IC
             {
                 var stop = route.Stops[n - 1];
                 current = new(stop.Name, run.Status);
-                next = route.Stops.Skip(n).Select((st, i) => new CompactStep(st.Name, $"Stop {n + i + 1}, {TimeWord(st.TimeOfDay).ToLowerInvariant()}")).ToArray();
+                next = route.Stops.Skip(n).Select((st, i) => new CompactStep(st.Name, L($"Stop {n + i + 1}, {TimeWordLower(st.TimeOfDay)}"))).ToArray();
             }
             return new(Icon, current, next, log, "");
         }

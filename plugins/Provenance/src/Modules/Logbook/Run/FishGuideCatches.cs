@@ -4,6 +4,7 @@ using Provenance.Core.Data;
 using Provenance.Core.Logic.Run;
 using Provenance.Modules.Logbook.Game;
 using Provenance.Modules.Logbook.Logic;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Logbook.Run;
 
@@ -34,7 +35,7 @@ internal sealed class FishGuideCatches : IFishGuideCatches
     public bool Finished => sales.Finished;
     public string Status => sales.Status;
     public string? Failure => sales.Failure == LogbookSeller.CheckLastSale
-        ? "The last sale could not be confirmed. Check your bags and the merchant's shop before starting another voyage."
+        ? L("The last sale could not be confirmed. Check your bags and the merchant's shop before starting another voyage.")
         : sales.Failure;
 
     public void Close()

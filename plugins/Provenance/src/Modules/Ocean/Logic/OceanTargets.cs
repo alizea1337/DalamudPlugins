@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Provenance.Core.Logic.Fishing;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Ocean.Logic;
 
@@ -92,28 +93,28 @@ public static class OceanTargets
         Func<uint, bool>? hasBait, Func<FishInfo, bool>? canFish, HashSet<uint>? chain = null)
     {
         if (entry.Angling is not { Voyage: { } catchData } fish)
-            return new(entry, 0, "Catching details are unknown.");
-        if (canFish?.Invoke(fish) == false) return new(entry, 0, "It needs a Fisher action you haven't learnt.");
-        if ((catchData.Times & time) == 0) return new(entry, 0, "It bites at another time of day.");
+            return new(entry, 0, L("Catching details are unknown."));
+        if (canFish?.Invoke(fish) == false) return new(entry, 0, L("It needs a Fisher action you haven't learnt."));
+        if ((catchData.Times & time) == 0) return new(entry, 0, L("It bites at another time of day."));
         if (weather.HasValue && fish.Weather.Count > 0 && !fish.Weather.Contains(weather.Value))
-            return new(entry, 0, "It needs different weather.");
+            return new(entry, 0, L("It needs different weather."));
 
         uint bait = fish.Bait;
         // The Fish Guide includes this minion in both Thavnair holes. Landed on all three by players:
         // https://na.finalfantasyxiv.com/lodestone/playguide/db/item/ee3e233af8d/?order=2
         if (entry.ItemId == 51687 && bait == 0)
             bait = VoyageBait.FirstOrDefault(b => hasBait?.Invoke(b) != false);
-        if (bait == 0 || hasBait?.Invoke(bait) == false) return new(entry, bait, "Its bait is unavailable.");
+        if (bait == 0 || hasBait?.Invoke(bait) == false) return new(entry, bait, L("Its bait is unavailable."));
         if (fish.Mooched || fish.NeedsIntuition)
         {
             chain ??= [];
-            if (!chain.Add(entry.ItemId)) return new(entry, bait, "Its catch requirements are incomplete.");
+            if (!chain.Add(entry.ItemId)) return new(entry, bait, L("Its catch requirements are incomplete."));
             foreach (var id in fish.Mooch.Concat(fish.Predators.Where(p => p.Count > 0).Select(p => p.ItemId)).Distinct())
             {
                 if (catalog.ByItem(id) is not { } link || !link.SpotIds.Contains(spot))
-                    return new(entry, bait, "A fish it needs is unavailable here.");
+                    return new(entry, bait, L("A fish it needs is unavailable here."));
                 if (Inspect(catalog, link, spot, time, weather, hasBait, canFish, chain).Blocker != null)
-                    return new(entry, bait, $"It needs {link.Name}, which cannot be caught here with the current bait and conditions.");
+                    return new(entry, bait, L($"It needs {link.Name}, which cannot be caught here with the current bait and conditions."));
             }
             chain.Remove(entry.ItemId);
         }

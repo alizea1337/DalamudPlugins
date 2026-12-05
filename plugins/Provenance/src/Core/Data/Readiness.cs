@@ -7,6 +7,7 @@ using Provenance.Core.Logic.Character;
 using Provenance.Core.Logic.Estimating;
 using Provenance.Core.Logic.Fishing;
 using Provenance.Core.Logic.Planning;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Data;
 
@@ -45,22 +46,22 @@ internal static class Readiness
             if (job == null || job.Source == StatSource.None)
             {
                 if (profile != null)
-                    issues.Add(new ReadinessIssue(line.ItemId, classJob, $"No gearset saved for {abbr}; save one so the run can put it on.", true));
+                    issues.Add(new ReadinessIssue(line.ItemId, classJob, L($"No gearset saved for {abbr}; save one so the run can put it on."), true));
                 continue;
             }
             var stats = WithConsumables(job.Stats, Discipline.Hand, catalog, cfg);
             // Gear-only numbers leave out base stats, so they read low: warn, don't block.
             var sure = job.Source != StatSource.GearOnly;
-            var unsure = sure ? "" : " (gear only; switch to it once and check your character again)";
+            var unsure = sure ? "" : L(" (gear only; switch to it once and check your character again)");
             if (needs.Craftsmanship > stats[0])
-                issues.Add(new ReadinessIssue(line.ItemId, classJob, $"Needs {needs.Craftsmanship:N0} Craftsmanship to start; your {abbr} gearset has {stats[0]:N0}{unsure}.", sure));
+                issues.Add(new ReadinessIssue(line.ItemId, classJob, L($"Needs {needs.Craftsmanship:N0} Craftsmanship to start; your {abbr} gearset has {stats[0]:N0}{unsure}."), sure));
             if (needs.Control > stats[1])
-                issues.Add(new ReadinessIssue(line.ItemId, classJob, $"Needs {needs.Control:N0} Control to start; your {abbr} gearset has {stats[1]:N0}{unsure}.", sure));
+                issues.Add(new ReadinessIssue(line.ItemId, classJob, L($"Needs {needs.Control:N0} Control to start; your {abbr} gearset has {stats[1]:N0}{unsure}."), sure));
             if (needs.Specialist && !job.Specialist)
-                issues.Add(new ReadinessIssue(line.ItemId, classJob, $"Only a {abbr} specialist can craft this; equip a Soul of the {recipe.Job} in the gearset.", true));
+                issues.Add(new ReadinessIssue(line.ItemId, classJob, L($"Only a {abbr} specialist can craft this; equip a Soul of the {recipe.Job} in the gearset."), true));
             var hq = line.IsTarget ? recipe.CanHq && hqItems.Contains(line.ItemId) : line.Hq;
             if (rotationProblem(recipe, hq) is { } why)
-                issues.Add(new ReadinessIssue(line.ItemId, classJob, $"{why} With your {abbr} stats no rotation finishes this craft{unsure}.", sure));
+                issues.Add(new ReadinessIssue(line.ItemId, classJob, L($"{why} With your {abbr} stats no rotation finishes this craft{unsure}."), sure));
             else if (hq && qualityNote?.Invoke(recipe) is { } note)
                 issues.Add(new ReadinessIssue(line.ItemId, classJob, note, false));
         }
@@ -73,7 +74,7 @@ internal static class Readiness
         {
             if (Services.ClientState.IsLoggedIn && !Workers.Gathering.Upkeep.ReductionUnlocked)
             {
-                issues.Add(new ReadinessIssue(line.ItemId, 0, "Comes from aetherial reduction, which this character hasn't unlocked yet: it comes with the quest \"No Longer a Collectable\" in Mor Dhona (a gatherer at level 56).", true));
+                issues.Add(new ReadinessIssue(line.ItemId, 0, L("Comes from aetherial reduction, which this character hasn't unlocked yet: it comes with the quest \"No Longer a Collectable\" in Mor Dhona (a gatherer at level 56)."), true));
                 continue;
             }
             var sources = Reduction.Sources(catalog, line.ItemId, cfg.Fishing.FishForReduction);
@@ -83,7 +84,7 @@ internal static class Readiness
             {
                 var (id, needs) = known.OrderBy(x => x.Needs.Level).First();
                 issues.Add(new ReadinessIssue(line.ItemId, needs.ClassJobId,
-                    $"Comes from reducing {catalog.ItemName(id)}, which needs {ClassJobs.Abbreviation(needs.ClassJobId)} level {needs.Level}; yours is {Level(needs.ClassJobId)}.", true));
+                    L($"Comes from reducing {catalog.ItemName(id)}, which needs {ClassJobs.Abbreviation(needs.ClassJobId)} level {needs.Level}; yours is {Level(needs.ClassJobId)}."), true));
             }
         }
 
@@ -100,12 +101,12 @@ internal static class Readiness
             var level = Level(needs.ClassJobId);
             if (level == 0)
             {
-                issues.Add(new ReadinessIssue(line.ItemId, needs.ClassJobId, $"Needs {abbr}, which this character hasn't unlocked.", true));
+                issues.Add(new ReadinessIssue(line.ItemId, needs.ClassJobId, L($"Needs {abbr}, which this character hasn't unlocked."), true));
                 continue;
             }
             if (level < needs.Level)
             {
-                issues.Add(new ReadinessIssue(line.ItemId, needs.ClassJobId, $"Needs {abbr} level {needs.Level}; yours is {level}.", true));
+                issues.Add(new ReadinessIssue(line.ItemId, needs.ClassJobId, L($"Needs {abbr} level {needs.Level}; yours is {level}."), true));
                 continue;
             }
             if (line.Supply == Supply.Fish)
@@ -117,16 +118,16 @@ internal static class Readiness
             var stats = WithConsumables(job.Stats, Discipline.Land, catalog, cfg);
             if (stats[1] < needs.Perception)
                 issues.Add(job.Source == StatSource.GearOnly
-                    ? new ReadinessIssue(line.ItemId, needs.ClassJobId, $"Needs {needs.Perception:N0} Perception; your {abbr} gear alone has {stats[1]:N0} (switch to it once and check your character again).", false)
-                    : new ReadinessIssue(line.ItemId, needs.ClassJobId, $"Needs {needs.Perception:N0} Perception; your {abbr} gearset has {stats[1]:N0}. The item can't be gathered without it.", true));
+                    ? new ReadinessIssue(line.ItemId, needs.ClassJobId, L($"Needs {needs.Perception:N0} Perception; your {abbr} gear alone has {stats[1]:N0} (switch to it once and check your character again)."), false)
+                    : new ReadinessIssue(line.ItemId, needs.ClassJobId, L($"Needs {needs.Perception:N0} Perception; your {abbr} gearset has {stats[1]:N0}. The item can't be gathered without it."), true));
         }
 
         // The run changes into the Fisher gearset before it fishes.
         if (fishing && Services.ClientState.IsLoggedIn && GameState.BestGearset(FishAccess.Fisher) < 0)
-            issues.Add(new ReadinessIssue(0, FishAccess.Fisher, "No gearset saved for FSH; save one so the run can change into it to fish.", true));
+            issues.Add(new ReadinessIssue(0, FishAccess.Fisher, L("No gearset saved for FSH; save one so the run can change into it to fish."), true));
 
         if (profile == null)
-            issues.Add(new ReadinessIssue(0, 0, "Check your character on the Character page so your gearsets' stats can be compared with what the order asks for.", false));
+            issues.Add(new ReadinessIssue(0, 0, L("Check your character on the Character page so your gearsets' stats can be compared with what the order asks for."), false));
         return issues;
 
         void CheckFishLine(PlanLine line)
@@ -136,7 +137,7 @@ internal static class Readiness
             if (fishOutlook(line.ItemId) is { } outlook) CheckFish(issues, plan, line, outlook, catalog, cfg);
             else
                 issues.Add(new ReadinessIssue(line.ItemId, FishAccess.Fisher,
-                    "Provenance has no fishing data for this fish (where and on what it bites), so a run can't catch it.", true));
+                    L("Provenance has no fishing data for this fish (where and on what it bites), so a run can't catch it."), true));
         }
     }
 
@@ -151,7 +152,7 @@ internal static class Readiness
         var fish = outlook.Fish;
         if (outlook.Blocker is { } why)
         {
-            issues.Add(new ReadinessIssue(line.ItemId, FishAccess.Fisher, $"Can't fish this yet ({why}).", true));
+            issues.Add(new ReadinessIssue(line.ItemId, FishAccess.Fisher, L($"Can't fish this yet ({why})."), true));
             return;
         }
 
@@ -166,32 +167,33 @@ internal static class Readiness
             issues.Add(new ReadinessIssue(line.ItemId, FishAccess.Fisher, NoWindow(outlook, catalog), true));
             return;
         }
-        if (fish.Big) notes.Add("A big fish: it can take many casts, sometimes more than one window.");
+        if (fish.Big) notes.Add(L("A big fish: it can take many casts, sometimes more than one window."));
         var rule = PlanService.Rule(fish, outlook.Times.Links);
         if (rule.Weather)
-            notes.Add($"Only bites {rule.Text}{MoochedFrom(rule, catalog)}; that weather can take hours to come round, and the run gathers or crafts in the meantime when it can.");
+            notes.Add(L($"Only bites {rule.Text}{MoochedFrom(rule, catalog)}; that weather can take hours to come round, and the run gathers or crafts in the meantime when it can."));
         else if (outlook.Windows is { Count: > 0 } windows)
         {
             // A short window may not fit the whole catch: say so when the fishing takes longer than one window.
             var fishing = TimeSpan.FromSeconds(line.Remaining * BaitNeeds.SecondsPerCatch(fish, catalog.Gather.Fish));
             var open = windows.Max(w => w.End - w.Start);
             if (fishing > open)
-                notes.Add($"Only bites {rule.Text}{MoochedFrom(rule, catalog)}, {Short(open)} at a time; catching {line.Remaining} likely takes several windows.");
+                notes.Add(L($"Only bites {rule.Text}{MoochedFrom(rule, catalog)}, {Short(open)} at a time; catching {line.Remaining} likely takes several windows."));
         }
         if (fish.NeedsIntuition)
         {
-            var first = string.Join(" and ", fish.Predators.Select(p => $"{p.Count}× {catalog.ItemName(p.ItemId)}"));
+            var first = string.Join(L(" and "), fish.Predators.Select(p => $"{p.Count}× {catalog.ItemName(p.ItemId)}"));
             notes.Add(fish.Spear
-                ? $"Shows up in swimming shadows after gigging {first} (the run does that first)."
-                : $"Needs Fisher's Intuition first: the run catches {first}" + (fish.IntuitionSeconds > 0 ? $", then it bites for {Short(TimeSpan.FromSeconds(fish.IntuitionSeconds))}." : "."));
+                ? L($"Shows up in swimming shadows after gigging {first} (the run does that first).")
+                : fish.IntuitionSeconds > 0 ? L($"Needs Fisher's Intuition first: the run catches {first}, then it bites for {Short(TimeSpan.FromSeconds(fish.IntuitionSeconds))}.") : L($"Needs Fisher's Intuition first: the run catches {first}."));
             // Predators that bite less often than the fish: the run sits waiting for them between tries.
             var slow = outlook.Times.Predators.Where(p => p.Slows).ToList();
             if (slow.Count > 0)
-                notes.Add(And(slow.Select(p => $"{catalog.ItemName(p.Fish.ItemId)} only bites {PlanService.Rule(p.Fish, p.Links).Text}").ToList())
-                          + $": waiting for {(slow.Count == 1 ? "it" : "them")} before each try can make catches slow.");
+                notes.Add(slow.Count == 1
+                    ? L($"{And(slow.Select(p => L($"{catalog.ItemName(p.Fish.ItemId)} only bites {PlanService.Rule(p.Fish, p.Links).Text}")).ToList())}: waiting for it before each try can make catches slow.")
+                    : L($"{And(slow.Select(p => L($"{catalog.ItemName(p.Fish.ItemId)} only bites {PlanService.Rule(p.Fish, p.Links).Text}")).ToList())}: waiting for them before each try can make catches slow."));
         }
         if (cfg.Fishing.BuyBait && StandInFor(plan, line.ItemId, fish, catalog, cfg) is { Length: > 0 } replaced)
-            notes.Add($"{replaced} can't be bought for gil, so the run casts Versatile Lure instead once your bags run out; bites may come slower.");
+            notes.Add(L($"{replaced} can't be bought for gil, so the run casts Versatile Lure instead once your bags run out; bites may come slower."));
         if (notes.Count > 0) issues.Add(new ReadinessIssue(line.ItemId, FishAccess.Fisher, string.Join(" ", notes), false));
     }
 
@@ -203,29 +205,30 @@ internal static class Readiness
     private static string NoWindow(FishOutlook outlook, GameCatalog catalog)
     {
         var days = PlanService.FishHorizon.TotalDays;
-        const string later = "Get it yourself, or start the run once that weather is in the forecast.";
+        var later = L("Get it yourself, or start the run once that weather is in the forecast.");
         if (outlook.Times.PredatorBeyond is { } p)
         {
             var name = catalog.ItemName(p.Fish.ItemId);
             var theirs = PlanService.Rule(p.Fish, p.Links);
             return theirs.Weather
-                ? $"{name}, caught first for Fisher's Intuition, only bites {theirs.Text}; not in the next {days:0} days of the weather forecast, so a run can't catch this fish yet. {later}"
-                : $"{name}, caught first for Fisher's Intuition, doesn't bite in the next {days:0} days at any spot you can use, so a run can't catch this fish. Get it yourself.";
+                ? L($"{name}, caught first for Fisher's Intuition, only bites {theirs.Text}; not in the next {days:0} days of the weather forecast, so a run can't catch this fish yet. {later}")
+                : L($"{name}, caught first for Fisher's Intuition, doesn't bite in the next {days:0} days at any spot you can use, so a run can't catch this fish. Get it yourself.");
         }
         var rule = PlanService.Rule(outlook.Fish, outlook.Times.Links);
         return rule.Weather
-            ? $"Only bites {rule.Text}{MoochedFrom(rule, catalog)}; not in the next {days:0} days of the weather forecast, so a run can't catch it yet. {later}"
-            : $"Doesn't bite in the next {days:0} days at any spot you can use, so a run can't catch it. Get it yourself.";
+            ? L($"Only bites {rule.Text}{MoochedFrom(rule, catalog)}; not in the next {days:0} days of the weather forecast, so a run can't catch it yet. {later}")
+            : L($"Doesn't bite in the next {days:0} days at any spot you can use, so a run can't catch it. Get it yourself.");
     }
 
     /// <summary>" (mooched from Fullmoon Sardine, which only bites then)" when a rule's hours or weather are a mooch link's; "" otherwise.</summary>
     private static string MoochedFrom(BiteRuleText rule, GameCatalog catalog)
         => rule.From.Count == 0 ? ""
-            : $" (mooched from {And(rule.From.Select(l => catalog.ItemName(l.ItemId)).ToList())}, which only {(rule.From.Count == 1 ? "bites" : "bite")} then)";
+            : rule.From.Count == 1 ? L($" (mooched from {And(rule.From.Select(l => catalog.ItemName(l.ItemId)).ToList())}, which only bites then)")
+                : L($" (mooched from {And(rule.From.Select(l => catalog.ItemName(l.ItemId)).ToList())}, which only bite then)");
 
     /// <summary>"A", "A and B", "A, B and C".</summary>
     private static string And(IReadOnlyList<string> parts)
-        => parts.Count <= 1 ? string.Concat(parts) : string.Join(", ", parts.Take(parts.Count - 1)) + " and " + parts[^1];
+        => parts.Count <= 1 ? string.Concat(parts) : L($"{string.Join(", ", parts.Take(parts.Count - 1))} and {parts[^1]}");
 
     /// <summary>With buying bait off: blocking when the bags hold none of a bait (and no stand-in), a note when they hold less than the estimate.</summary>
     private static void CheckOwnBait(List<ReadinessIssue> issues, List<string> notes, PlanLine line, FishInfo fish, GameCatalog catalog, Configuration cfg)
@@ -239,11 +242,11 @@ internal static class Readiness
             var name = catalog.ItemName(bait);
             if (have == 0 && lure == 0)
                 issues.Add(new ReadinessIssue(line.ItemId, FishAccess.Fisher,
-                    $"No {name} in your bags, and buying bait is off in Settings: bring about {need} (bait in the saddlebag can't be cast).", true));
+                    L($"No {name} in your bags, and buying bait is off in Settings: bring about {need} (bait in the saddlebag can't be cast)."), true));
             else if (have == 0)
-                notes.Add($"No {name} in your bags; the run casts your Versatile Lure instead (buying bait is off).");
+                notes.Add(L($"No {name} in your bags; the run casts your Versatile Lure instead (buying bait is off)."));
             else if (have < need)
-                notes.Add($"About {need} {name} needed, your bags hold {have}; buying bait is off in Settings.");
+                notes.Add(L($"About {need} {name} needed, your bags hold {have}; buying bait is off in Settings."));
         }
     }
 
@@ -257,11 +260,11 @@ internal static class Readiness
         var replaced = BaitNeeds.PerCatch(fish, catalog.Gather.Fish)
             .Where(b => b.Bait != FishAccess.VersatileLure && !Planner.BuysBait(plan, catalog, b.Bait, cfg.Buying.VendorMaxPrice))
             .Select(b => catalog.ItemName(b.Bait)).ToList();
-        return replaced.Count == 0 ? "" : string.Join(" and ", replaced);
+        return replaced.Count == 0 ? "" : string.Join(L(" and "), replaced);
     }
 
     /// <summary>"12 min", "1 h 05 min", "under a minute".</summary>
-    private static string Short(TimeSpan span) => Estimator.Describe(span).Replace("about ", "");
+    private static string Short(TimeSpan span) => Estimator.Describe(span).Replace(L("about "), "");
 
     /// <summary>Gearset stats plus the food and medicine picked for that discipline.</summary>
     private static int[] WithConsumables(int[] stats, Discipline discipline, GameCatalog catalog, Configuration cfg)

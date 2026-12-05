@@ -7,6 +7,7 @@ using Dalamud.Game.ClientState.Conditions;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using Provenance.Core.Logic.Nav.Links;
 using Provenance.Core.Logic.Run;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Game;
 
@@ -282,11 +283,11 @@ internal sealed unsafe partial class Travel
         Note($"trip to {what} in {Place(territory)} (zone {territory}), within {range:0.#} yalms, from {Place(Services.ClientState.TerritoryType)} (zone {Services.ClientState.TerritoryType})"
              + (saved != null ? $"; to the spot saved for {saved.Name}, {Where(saved.Spot)}" : ""));
         if (Services.ClientState.TerritoryType == territory) { Enter(State.WaitingForMap); return; }
-        if (OnFoot) { Fail($"{what} is in another zone, and what you carry doesn't go along on a teleport."); return; }
+        if (OnFoot) { Fail(L($"{what} is in another zone, and what you carry doesn't go along on a teleport.")); return; }
         if (useAethernet && territory == Firmament) { StartFirmament(); return; }
         if (Teleporter.NearestTo(territory, null) != null) { Enter(State.Teleporting); return; }
-        if (!useAethernet) { Fail($"No unlocked aetheryte leads directly to {Place(territory)}."); return; }
-        if (Teleporter.AethernetRoute(territory) is not { } r) { Fail($"No unlocked aetheryte or aethernet shard leads to {Place(territory)}."); return; }
+        if (!useAethernet) { Fail(L($"No unlocked aetheryte leads directly to {Place(territory)}.")); return; }
+        if (Teleporter.AethernetRoute(territory) is not { } r) { Fail(L($"No unlocked aetheryte or aethernet shard leads to {Place(territory)}.")); return; }
         aethernetOnly = true;
         hopped = true;
         StartHop(r.Main.TerritoryId, r.Main.AetheryteId, r.Shard);
@@ -299,7 +300,7 @@ internal sealed unsafe partial class Travel
         var crystal = Teleporter.Position(FoundationAetheryte) ?? Vector3.Zero;
         Note($"{what}: to the Firmament through Foundation's aetheryte");
         crystalTrip = new Travel { hopped = true };
-        crystalTrip.GoTo("Foundation's aetheryte", Foundation, new Vector2(crystal.X, crystal.Z), MainCrystalRange, () => Interact.Crystal(FoundationAetheryte)?.Position);
+        crystalTrip.GoTo(L("Foundation's aetheryte"), Foundation, new Vector2(crystal.X, crystal.Z), MainCrystalRange, () => Interact.Crystal(FoundationAetheryte)?.Position);
         crystalTrip.hopped = true;
         Enter(State.ToFirmament, 180);
     }
@@ -323,7 +324,7 @@ internal sealed unsafe partial class Travel
         Note($"{what}: taking the aethernet from {Teleporter.AethernetName(from)} to {Teleporter.AethernetName(to)}");
         var crystal = Teleporter.Position(from) ?? Vector3.Zero;
         crystalTrip = new Travel { hopped = true };
-        crystalTrip.GoTo("the aethernet", crystalTerritory, new Vector2(crystal.X, crystal.Z),
+        crystalTrip.GoTo(L("the aethernet"), crystalTerritory, new Vector2(crystal.X, crystal.Z),
             Teleporter.IsMainAetheryte(from) ? MainCrystalRange : ShardRange,
             () => Interact.Crystal(from)?.Position);
         crystalTrip.hopped = true; // the walk to the crystal itself never hops
@@ -354,11 +355,11 @@ internal sealed unsafe partial class Travel
                     return;
                 }
                 var dest = Teleporter.NearestTo(territory, new Vector3(approx.X, 0, approx.Y));
-                if (dest == null) { Fail($"No unlocked aetheryte leads to {Place(territory)}."); return; }
-                Status = $"Teleporting to {dest.Name}";
+                if (dest == null) { Fail(L($"No unlocked aetheryte leads to {Place(territory)}.")); return; }
+                Status = L($"Teleporting to {dest.Name}");
                 if (Teleporter.Teleport(dest) is { } why)
                 {
-                    if (DateTime.UtcNow > deadline) { Fail($"Couldn't teleport to {dest.Name}: {why}."); return; }
+                    if (DateTime.UtcNow > deadline) { Fail(L($"Couldn't teleport to {dest.Name}: {why}.")); return; }
                     nextTry = DateTime.UtcNow.AddSeconds(1);
                     return;
                 }
@@ -381,14 +382,14 @@ internal sealed unsafe partial class Travel
 
             case State.FirmamentMenu:
             {
-                Status = "Travelling to the Firmament";
+                Status = L("Travelling to the Firmament");
                 if (DateTime.UtcNow < nextTry) return;
                 if (Interact.Menu() is { Count: > 0 } options)
                 {
                     // A menu entry is a callback: never while the game has scene tasks pending.
                     if (Scene.Busy)
                     {
-                        if (DateTime.UtcNow > deadline) { Fail("Foundation's aetheryte stayed busy."); return; }
+                        if (DateTime.UtcNow > deadline) { Fail(L("Foundation's aetheryte stayed busy.")); return; }
                         nextTry = DateTime.UtcNow.AddSeconds(0.3);
                         return;
                     }
@@ -398,7 +399,7 @@ internal sealed unsafe partial class Travel
                     {
                         Note($"{what}: Foundation's aetheryte menu has no Firmament entry: {string.Join(" / ", options.Select(e => e.Text.Trim()))}");
                         Interact.Close("SelectString");
-                        Fail("Foundation's aetheryte doesn't offer the Firmament (it opens once Ishgard's restoration has begun).");
+                        Fail(L("Foundation's aetheryte doesn't offer the Firmament (it opens once Ishgard's restoration has begun)."));
                         return;
                     }
                     MoveIntent.Expect(40, "to the Firmament");
@@ -408,7 +409,7 @@ internal sealed unsafe partial class Travel
                     return;
                 }
                 if (Interact.SkipTalk()) { nextTry = DateTime.UtcNow.AddSeconds(0.3); return; }
-                if (DateTime.UtcNow > deadline || ++tries > 6) { Fail("Foundation's aetheryte didn't open its menu."); return; }
+                if (DateTime.UtcNow > deadline || ++tries > 6) { Fail(L("Foundation's aetheryte didn't open its menu.")); return; }
                 if (Interact.Crystal(FoundationAetheryte) is { } crystal) Interact.With(crystal, travels: true);
                 nextTry = DateTime.UtcNow.AddSeconds(1.5);
                 return;
@@ -419,7 +420,7 @@ internal sealed unsafe partial class Travel
                 return;
 
             case State.Aethernet:
-                Status = "Taking the aethernet";
+                Status = L("Taking the aethernet");
                 if (DateTime.UtcNow < nextTry) return;
                 if (Interact.Ready("TelepotTown") != null)
                 {
@@ -432,8 +433,8 @@ internal sealed unsafe partial class Travel
                         Interact.Close("TelepotTown");
                         var stop = Teleporter.AethernetName(hopTo);
                         Fail(pick == Teleporter.AethernetPick.Locked
-                            ? $"The aethernet stop {stop} isn't attuned."
-                            : $"The aethernet here doesn't list {stop}.");
+                            ? L($"The aethernet stop {stop} isn't attuned.")
+                            : L($"The aethernet here doesn't list {stop}."));
                         return;
                     }
                     nextTry = DateTime.UtcNow.AddSeconds(0.5);
@@ -445,18 +446,18 @@ internal sealed unsafe partial class Travel
                     // A menu entry is a callback: never while the game has scene tasks pending.
                     if (Scene.Busy)
                     {
-                        if (DateTime.UtcNow > deadline) { Fail($"The aethernet at {Teleporter.AethernetName(hopFrom)} stayed busy."); return; }
+                        if (DateTime.UtcNow > deadline) { Fail(L($"The aethernet at {Teleporter.AethernetName(hopFrom)} stayed busy.")); return; }
                         nextTry = DateTime.UtcNow.AddSeconds(0.3);
                         return;
                     }
-                    aethernetSaw = "a menu came up (" + string.Join(" / ", menu.Select(e => e.Text.Trim())) + "), but not the aethernet";
+                    aethernetSaw = L($"a menu came up ({string.Join(" / ", menu.Select(e => e.Text.Trim()))}), but not the aethernet");
                     if (!ChooseAethernet(menu)) menu[0].Select();
                     nextTry = DateTime.UtcNow.AddSeconds(1);
                     return;
                 }
                 if (DateTime.UtcNow > deadline || ++tries > 6)
                 {
-                    var failure = $"The aethernet didn't open at {Teleporter.AethernetName(hopFrom)}: {aethernetSaw}.";
+                    var failure = L($"The aethernet didn't open at {Teleporter.AethernetName(hopFrom)}: {aethernetSaw}.");
                     Services.Log.Warning("Travel: {Failure}", failure);
                     Fail(failure);
                     return;
@@ -465,10 +466,10 @@ internal sealed unsafe partial class Travel
                 {
                     var away = Interact.Distance(crystalObj);
                     aethernetSaw = Interact.With(crystalObj, travels: true)
-                        ? $"talking to the crystal ({away:0.0} yalms away) opened nothing"
-                        : $"the crystal ({away:0.0} yalms away) couldn't be talked to";
+                        ? L($"talking to the crystal ({away:0.0} yalms away) opened nothing")
+                        : L($"the crystal ({away:0.0} yalms away) couldn't be talked to");
                 }
-                else aethernetSaw = "no aetheryte or aethernet shard was found there";
+                else aethernetSaw = L("no aetheryte or aethernet shard was found there");
                 nextTry = DateTime.UtcNow.AddSeconds(1.5);
                 return;
 
@@ -489,12 +490,12 @@ internal sealed unsafe partial class Travel
                     else Enter(State.Teleporting, 20);
                     return;
                 }
-                if (DateTime.UtcNow > deadline) Fail($"Didn't arrive in {Place(territory)}.");
+                if (DateTime.UtcNow > deadline) Fail(L($"Didn't arrive in {Place(territory)}."));
                 return;
 
             case State.WaitingForMap:
                 var mapProblem = Vnav.ReadinessProblem;
-                Status = mapProblem ?? $"Waiting for {Vnav.MapName} of this area";
+                Status = mapProblem ?? L($"Waiting for {Vnav.MapName} of this area");
                 if (Vnav.Ready)
                 {
                     // A shard much closer to the target than walking: take the aethernet first. Not while carrying
@@ -520,7 +521,7 @@ internal sealed unsafe partial class Travel
                     Enter(State.Walking);
                     return;
                 }
-                if (DateTime.UtcNow > deadline) Fail(mapProblem ?? $"{Vnav.Name} didn't finish its map of this area.");
+                if (DateTime.UtcNow > deadline) Fail(mapProblem ?? L($"{Vnav.Name} didn't finish its map of this area."));
                 return;
 
             case State.Walking:
@@ -553,7 +554,7 @@ internal sealed unsafe partial class Travel
         var transport = TransportEvent;
         if (transport == LinkEventState.LeftForPlayer)
         {
-            Fail("the transport left a window open for you to answer.");
+            Fail(L("the transport left a window open for you to answer."));
             return;
         }
         if (transport == LinkEventState.Taking)
@@ -563,7 +564,7 @@ internal sealed unsafe partial class Travel
         }
         var seen = exact?.Invoke();
         var target = seen ?? walkLeg.GroundFor(Vnav.ActiveRequest) ?? Approximate(me);
-        Status = "Walking to " + what;
+        Status = L($"Walking to {what}");
         if (reachPath != null && TickReach(me, target)) return;
 
         // Coming down onto a floor point (an open spot near a target under a roof, the floor at a raised target): that first.
@@ -593,7 +594,7 @@ internal sealed unsafe partial class Travel
                     Vnav.Stop();
                     Note($"{what}: arrived, {flat:0.0} yalms from the target");
                     Current = State.Arrived;
-                    Status = "Arrived at " + what;
+                    Status = L($"Arrived at {what}");
                     return;
                 case Logic.Run.ReachStep.CloseIn:
                     // The walk ended within the trip's reach but out of the game's: as near as the ground reaches, once.
@@ -633,7 +634,7 @@ internal sealed unsafe partial class Travel
                 Vnav.Stop();
                 Note($"{what}: no way up found to the target {rise:0} yalms above in {RaisedPatience.TotalSeconds:0} seconds; {Vector3.Distance(me, target):0.0} yalms away, trying it from here");
                 Current = State.Arrived;
-                Status = "Arrived at " + what;
+                Status = L($"Arrived at {what}");
                 return;
             }
             // Flying and still above it after a while: land (dismounting brings the mount straight down), then walk the
@@ -667,11 +668,11 @@ internal sealed unsafe partial class Travel
                 MoveTo(goal, Services.Condition[ConditionFlag.InFlight] || Services.Condition[ConditionFlag.Diving], MayMount);
                 walkingTo = goal;
             }
-            if (DateTime.UtcNow - landingSince > TimeSpan.FromSeconds(30)) { Vnav.Stop(); Fail($"Couldn't get down (or up) to {what}."); }
+            if (DateTime.UtcNow - landingSince > TimeSpan.FromSeconds(30)) { Vnav.Stop(); Fail(L($"Couldn't get down (or up) to {what}.")); }
             return;
         }
         landingSince = default;
-        if (DateTime.UtcNow > walkDeadline) { Vnav.Stop(); Fail($"Took too long to reach {what}."); return; }
+        if (DateTime.UtcNow > walkDeadline) { Vnav.Stop(); Fail(L($"Took too long to reach {what}.")); return; }
 
         // Backing off or side-stepping to get unstuck: let it play out, then path again.
         if (unstuckUntil != default)
@@ -702,7 +703,7 @@ internal sealed unsafe partial class Travel
         else if (!OnFoot && !StayOnFoot && !Vnav.Busy && !Services.Condition[ConditionFlag.Mounted] && Vector3.Distance(me, target) > RideFrom && TryMount())
         {
             mountUntil = DateTime.UtcNow.AddSeconds(4);
-            Status = "Mounting up";
+            Status = L("Mounting up");
             Note($"{what}: mounting up, {Vector3.Distance(me, target):0} yalms to go");
             return;
         }
@@ -725,7 +726,7 @@ internal sealed unsafe partial class Travel
                 lastNavFailure = ended;
                 if (ended.ByPlayer)
                 {
-                    Fail($"Stopped by you: {ended.Text}");
+                    Fail(L($"Stopped by you: {ended.Text}"));
                     return;
                 }
                 if (!ended.Retryable)
@@ -751,11 +752,11 @@ internal sealed unsafe partial class Travel
                     Note($"{what}: arrived as close as {Vnav.MapName} gets, {flat:0.0} yalms from the target ({near.By:0.0} yalms past the map's ground); "
                          + (inReach == true ? "the game lets the character interact from here" : "the game's reach check isn't there, trying from here"));
                     Current = State.Arrived;
-                    Status = "Arrived at " + what;
+                    Status = L($"Arrived at {what}");
                     return;
                 }
                 Note($"{what}: as close as {Vnav.MapName} gets is {flat:0.0} yalms from the target, at {Where(me)}; the game doesn't let the character interact from here");
-                Fail($"Can't get closer to {what} than {flat:0.0} yalms: {Vnav.MapName} has no ground nearer to it, and the game doesn't let the character talk to it from there.");
+                Fail(L($"Can't get closer to {what} than {flat:0.0} yalms: {Vnav.MapName} has no ground nearer to it, and the game doesn't let the character talk to it from there."));
                 return;
             }
             // Paths issued again and again without the character getting anywhere (vnavmesh's path ends where it
@@ -799,7 +800,7 @@ internal sealed unsafe partial class Travel
                 // Refused outright (not a passing state such as a cast): that is the answer.
                 if (Vnav.Failure is { Retryable: false } refused)
                 {
-                    Fail($"Can't get to {what}: {refused.Text}{Vnav.SwitchBackHint()}");
+                    Fail(L($"Can't get to {what}: {refused.Text}{Vnav.SwitchBackHint()}"));
                     return;
                 }
                 noPath = true;
@@ -812,7 +813,7 @@ internal sealed unsafe partial class Travel
             trail.Clear();
             return;
         }
-        if (flying) Status = "Flying to " + what;
+        if (flying) Status = L($"Flying to {what}");
 
         // Working out the path isn't being stuck: vnavmesh takes several seconds over a long flight, and the character
         // stands still meanwhile. The clock starts once the path is there (a path that never comes counts after a while).
@@ -886,7 +887,7 @@ internal sealed unsafe partial class Travel
         // A trip that's to fail fast (to an enemy): one more path, then it's over. No teleport, no long unsticking.
         if (FailFast && stuckCount >= 2)
         {
-            Fail($"Got stuck on the way to {what}{Reason()}.{Vnav.SwitchBackHint()}");
+            Fail(L($"Got stuck on the way to {what}{Reason()}.{Vnav.SwitchBackHint()}"));
             return;
         }
         // Stuck in the air near a target under a roof (rubbing along its wall): come down right here and walk in.
@@ -898,7 +899,7 @@ internal sealed unsafe partial class Travel
             TeleportInZone();
             return;
         }
-        if (stuckCount >= 3) Fail($"Got stuck on the way to {what}. {Vnav.Name} can't find a way there from here{Reason()}; move a bit and start again.{Vnav.SwitchBackHint()}");
+        if (stuckCount >= 3) Fail(L($"Got stuck on the way to {what}. {Vnav.Name} can't find a way there from here{Reason()}; move a bit and start again.{Vnav.SwitchBackHint()}"));
     }
 
     /// <summary>
@@ -937,7 +938,7 @@ internal sealed unsafe partial class Travel
             var am = ActionManager.Instance();
             if (am != null && am->GetActionStatus(ActionType.GeneralAction, Dismount) == 0) am->UseAction(ActionType.GeneralAction, Dismount);
         }
-        Status = "Landing near " + what;
+        Status = L($"Landing near {what}");
         return true;
     }
 
@@ -950,12 +951,12 @@ internal sealed unsafe partial class Travel
         switch (stuckCount)
         {
             case 1:
-                Status = "Stuck; finding another way";
+                Status = L("Stuck; finding another way");
                 Note($"{what}: unstuck, finding another way");
                 return true; // the next tick paths again
             case 2:
             {
-                Status = "Stuck; jumping and backing off";
+                Status = L("Stuck; jumping and backing off");
                 Note($"{what}: unstuck, jumping and backing off");
                 var am = ActionManager.Instance();
                 if (am != null && !Services.Condition[ConditionFlag.Mounted]) am->UseAction(ActionType.GeneralAction, Jump);
@@ -969,7 +970,7 @@ internal sealed unsafe partial class Travel
             }
             case 3:
             {
-                Status = "Stuck; side-stepping";
+                Status = L("Stuck; side-stepping");
                 Note($"{what}: unstuck, side-stepping");
                 var angle = Rng.NextDouble() * Math.PI * 2;
                 var side = me + new Vector3((float)Math.Cos(angle), 0, (float)Math.Sin(angle)) * 12f;
@@ -986,7 +987,7 @@ internal sealed unsafe partial class Travel
                 }
                 if (stuckCount >= 4)
                 {
-                    Fail($"Got stuck on the way to {what}, even after jumping, backing off{(inZoneTeleports > 0 ? ", side-stepping and teleporting" : " and side-stepping")}{Reason()}. Move a bit and start again.{Vnav.SwitchBackHint()}");
+                    Fail(inZoneTeleports > 0 ? L($"Got stuck on the way to {what}, even after jumping, backing off, side-stepping and teleporting{Reason()}. Move a bit and start again.{Vnav.SwitchBackHint()}") : L($"Got stuck on the way to {what}, even after jumping, backing off and side-stepping{Reason()}. Move a bit and start again.{Vnav.SwitchBackHint()}"));
                     return true;
                 }
                 return false;
@@ -1019,7 +1020,7 @@ internal sealed unsafe partial class Travel
         {
             if (DateTime.UtcNow - reachSince < ReachPatience)
             {
-                Status = "Working out the way to " + what;
+                Status = L($"Working out the way to {what}");
                 return true;
             }
             reachPath = null;
@@ -1185,7 +1186,7 @@ internal sealed unsafe partial class Travel
         Note($"{what}: taking the Firmament's aethernet to {PlaceText(to)}");
         crystalTrip = new Travel { hopped = true };
         // From 4 yalms the game answered "You can't do that from there"; 3 is safely within reach.
-        crystalTrip.GoTo("the aethernet shard", Firmament, from, FirmamentShardRange, () => FirmamentShardObject(from)?.Position);
+        crystalTrip.GoTo(L("the aethernet shard"), Firmament, from, FirmamentShardRange, () => FirmamentShardObject(from)?.Position);
         crystalTrip.hopped = true;
         Enter(State.ToCrystal, 120);
     }
@@ -1204,7 +1205,7 @@ internal sealed unsafe partial class Travel
     /// <summary>At a Firmament shard: talk to it and pick the destination; a destination not in its menu (not attuned yet) means walking.</summary>
     private void TickFirmamentAethernet()
     {
-        Status = "Taking the Firmament's aethernet";
+        Status = L("Taking the Firmament's aethernet");
         if (DateTime.UtcNow < nextTry) return;
         if (Interact.Ready("TelepotTown") != null)
         {
@@ -1274,7 +1275,7 @@ internal sealed unsafe partial class Travel
     {
         tries = 0;
         listSince = default;
-        aethernetSaw = "nothing happened";
+        aethernetSaw = L("nothing happened");
         Enter(State.Aethernet, 20);
     }
 

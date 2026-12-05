@@ -5,6 +5,7 @@ using Dalamud.Game.ClientState.Conditions;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Planning;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Orders.Run;
 
@@ -89,7 +90,7 @@ internal sealed partial class RunEngine
     /// <summary>The fisher's tick threw during the wind-down: only Quit is pressed from then on.</summary>
     private bool windDownTickFailed;
     private bool windDownNeedsReview;
-    private const string CheckFishingGear = "Put the rod away or close the spearfishing window before continuing.";
+    private static string CheckFishingGear => L("Put the rod away or close the spearfishing window before continuing.");
 
     /// <summary>
     /// Fishing stopped with something still out (the run ended, or went on past gathering): the fisher keeps its
@@ -114,7 +115,7 @@ internal sealed partial class RunEngine
                 windDownNeedsReview = true;
                 if (Active) Stop(CheckFishingGear, true, now: true);
             }
-            if (Services.Condition[ConditionFlag.Fishing]) Add("The fishing rod is still out; use Quit to put it away.", true);
+            if (Services.Condition[ConditionFlag.Fishing]) Add(L("The fishing rod is still out; use Quit to put it away."), true);
             return;
         }
         if (Services.Objects.LocalPlayer is not { IsDead: false } || Services.Condition[ConditionFlag.BetweenAreas]) return;

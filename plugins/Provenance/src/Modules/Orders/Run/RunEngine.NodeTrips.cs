@@ -4,6 +4,7 @@ using System.Linq;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
 using Provenance.Modules.Orders.Logic;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Orders.Run;
 
@@ -30,17 +31,17 @@ internal sealed partial class RunEngine
             }
             if (Gather.Running) Gather.Pause();
             nodeTrip.Tick();
-            Headline = $"Heading to the {name} node (opens in {Short(left)})";
+            Headline = L($"Heading to the {name} node (opens in {Short(left)})");
             Detail = nodeTrip.Status;
             if (nodeTrip.Current == Travel.State.Failed)
             {
                 tripFailed.Add(spot);
-                Add($"Couldn't get to the {name} node ahead of time ({nodeTrip.Failure}); the gatherer goes there when it opens.", true);
+                Add(L($"Couldn't get to the {name} node ahead of time ({nodeTrip.Failure}); the gatherer goes there when it opens."), true);
                 EndNodeTrip();
                 return false;
             }
             if (nodeTrip.Current != Travel.State.Arrived) return true;
-            Add($"At the {name} node; it opens in {Short(left)}.", false);
+            Add(L($"At the {name} node; it opens in {Short(left)}."), false);
             EndNodeTrip();
             return false;
         }
@@ -61,8 +62,8 @@ internal sealed partial class RunEngine
         tripSpot = next.Spot;
         tripItem = next.ItemId;
         // Aim for the middle of the spawn area; anywhere well inside it is close enough.
-        nodeTrip.GoTo($"the {catalog.ItemName(next.ItemId)} node", next.Spot.TerritoryId, next.Spot.Position, Math.Clamp(next.Spot.Radius * 0.4f, 15f, 40f), null);
-        Add($"Heading to where {catalog.ItemName(next.ItemId)} spawns while its node is closed.", false);
+        nodeTrip.GoTo(L($"the {catalog.ItemName(next.ItemId)} node"), next.Spot.TerritoryId, next.Spot.Position, Math.Clamp(next.Spot.Radius * 0.4f, 15f, 40f), null);
+        Add(L($"Heading to where {catalog.ItemName(next.ItemId)} spawns while its node is closed."), false);
         return true;
     }
 

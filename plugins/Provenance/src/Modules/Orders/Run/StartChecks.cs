@@ -8,6 +8,7 @@ using Provenance.Core.Game;
 using Provenance.Core.Logic.Planning;
 using Provenance.Core.Logic.Run;
 using Provenance.Modules.Orders.Logic;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Orders.Run;
 
@@ -53,27 +54,27 @@ internal sealed class StartChecks
     public string? StartBlocker(bool active)
     {
         var plan = plans.Plan;
-        if (active) return "A run is already going.";
+        if (active) return L("A run is already going.");
         if (core.Activities.Blocker(run) is { } busy) return busy;
         if (OtherPlugins.StartBlocker() is { } inTheWay) return inTheWay;
         if (StartRules.OrderBlocker(plans.Catalog != null, plans.Order.IsEmpty, plan.CanStart, plans.Ready,
                 plans.ScripPlan.CanStart, plans.ScripTasks.Count) is { } order) return order;
-        if (!Services.ClientState.IsLoggedIn) return "Log in first.";
-        if (Services.Condition[ConditionFlag.Fishing]) return "Put the fishing rod away first (Quit).";
-        if (Stock.FreeSlots() <= MinFreeSlots) return $"Your inventory has {MinFreeSlots} or fewer free slots.";
+        if (!Services.ClientState.IsLoggedIn) return L("Log in first.");
+        if (Services.Condition[ConditionFlag.Fishing]) return L("Put the fishing rod away first (Quit).");
+        if (Stock.FreeSlots() <= MinFreeSlots) return L($"Your inventory has {MinFreeSlots} or fewer free slots.");
         var gather = GatherTargets.Build(plan, GameState.GatheredInBags).Count > 0;
         var scripGather = plans.ScripTasks.Count > 0 && GatherTargets.Build(plans.ScripPlan, GameState.GatheredInBags).Count > 0;
         var craft = plan.CraftSteps.Any(l => l.Crafts > 0);
         if (StartRules.NothingToDo(plan, gather, craft) is { } nothing) return nothing;
 
-        if ((gather || scripGather) && !Vnav.Available) return "vnavmesh isn't loaded.";
+        if ((gather || scripGather) && !Vnav.Available) return L("vnavmesh isn't loaded.");
         if (FishBlocker() is { } fish) return fish;
         if ((plan.Count(Supply.Vendor) > 0 || plan.Learn.Any(l => l.WillBuy) || (core.Config.Stock.Retainers && retainerStops() > 0)) && !Vnav.Available)
-            return "vnavmesh isn't loaded; it walks to vendors, exchanges and summoning bells.";
+            return L("vnavmesh isn't loaded; it walks to vendors, exchanges and summoning bells.");
         if (HuntBlocker() is { } hunt) return hunt;
         if (UnreachableVendorItem() is { } unreachable)
-            return $"No vendor you can reach sells {plans.Catalog!.ItemName(unreachable)} under your price cap; get it yourself, or attune to more aetherytes and aethernet shards.";
-        if (craft && Raphael.ExecutablePath() == null) return "raphael-cli.exe wasn't found; reinstall Provenance.";
+            return L($"No vendor you can reach sells {plans.Catalog!.ItemName(unreachable)} under your price cap; get it yourself, or attune to more aetherytes and aethernet shards.");
+        if (craft && Raphael.ExecutablePath() == null) return L("raphael-cli.exe wasn't found; reinstall Provenance.");
         return null;
     }
 
@@ -98,12 +99,12 @@ internal sealed class StartChecks
         foreach (var id in fish)
         {
             if (catalog.Gather.Fish(id) is not { } info)
-                return fishResult = $"Provenance doesn't know where {catalog.ItemName(id)} bites; get it yourself.";
+                return fishResult = L($"Provenance doesn't know where {catalog.ItemName(id)} bites; get it yourself.");
             if (FishAccess.Blocker(catalog.Gather, info, level) is { } why)
-                return fishResult = $"Can't fish {catalog.ItemName(id)} yet ({why}).";
+                return fishResult = L($"Can't fish {catalog.ItemName(id)} yet ({why}).");
         }
         if (GameState.BestGearset(FishAccess.Fisher) < 0)
-            return fishResult = "No gearset saved for Fisher; save one so the run can change into it.";
+            return fishResult = L("No gearset saved for Fisher; save one so the run can change into it.");
         return null;
     }
 
@@ -121,14 +122,14 @@ internal sealed class StartChecks
         if (drops.Count == 0) return null;
         var catalog = plans.Catalog!;
         var job = core.Config.Combat.ClassJob;
-        if (job == 0) return huntResult = "This order has monster drops; pick a combat job in Settings.";
-        if (Core.Workers.Combat.BasicCombo.For(job) == null) return huntResult = "Provenance has no combo for the combat job picked in Settings.";
-        if (GameState.BestGearset(job) < 0) return huntResult = $"No gearset saved for {Core.Logic.Character.ClassJobs.Abbreviation(job)}, the combat job picked in Settings.";
-        if (!Vnav.Available) return huntResult = "vnavmesh isn't loaded; it walks to the monsters.";
+        if (job == 0) return huntResult = L("This order has monster drops; pick a combat job in Settings.");
+        if (Core.Workers.Combat.BasicCombo.For(job) == null) return huntResult = L("Provenance has no combo for the combat job picked in Settings.");
+        if (GameState.BestGearset(job) < 0) return huntResult = L($"No gearset saved for {Core.Logic.Character.ClassJobs.Abbreviation(job)}, the combat job picked in Settings.");
+        if (!Vnav.Available) return huntResult = L("vnavmesh isn't loaded; it walks to the monsters.");
         var noMobs = drops.FirstOrDefault(l => catalog.Mobs.For(l.ItemId).Count == 0);
-        if (noMobs != null) return huntResult = $"Provenance doesn't know where monsters that drop {catalog.ItemName(noMobs.ItemId)} spawn; get it yourself.";
+        if (noMobs != null) return huntResult = L($"Provenance doesn't know where monsters that drop {catalog.ItemName(noMobs.ItemId)} spawn; get it yourself.");
         if (dropWithoutSpot() is { } item)
-            return huntResult = $"The monsters that drop {catalog.ItemName(item)} are too strong for your {Core.Logic.Character.ClassJobs.Abbreviation(job)} or in zones you can't teleport to yet.";
+            return huntResult = L($"The monsters that drop {catalog.ItemName(item)} are too strong for your {Core.Logic.Character.ClassJobs.Abbreviation(job)} or in zones you can't teleport to yet.");
         return null;
     }
 

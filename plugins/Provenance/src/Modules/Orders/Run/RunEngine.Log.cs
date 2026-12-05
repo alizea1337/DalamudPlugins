@@ -10,6 +10,7 @@ using Provenance.Core.Logic.Estimating;
 using Provenance.Core.Logic.Planning;
 using Provenance.Core.Logic.Run;
 using Provenance.Core.Workers;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Orders.Run;
 
@@ -20,7 +21,7 @@ internal sealed partial class RunEngine
     public static string GotWord(IReadOnlyCollection<GatherTarget> targets)
     {
         var fish = targets.Count(t => t.Supply == Supply.Fish);
-        return fish == 0 ? "gathered" : fish == targets.Count ? "caught" : "gathered or caught";
+        return fish == 0 ? L("gathered") : fish == targets.Count ? L("caught") : L("gathered or caught");
     }
 
     /// <summary>What the run is doing and knows, line by line, for a bug report (the workers' own lines follow it).</summary>
@@ -60,14 +61,14 @@ internal sealed partial class RunEngine
             {
                 var spot = catalog.Gather.Fish(id)?.Spots.Select(catalog.Gather.Spot).OfType<Core.Logic.Fishing.FishingSpotInfo>().FirstOrDefault();
                 var zone = spot != null ? FishAccess.Zone(spot.TerritoryId) : "";
-                if (Fish.Unreachable.Contains(id)) { list.Add(new ReductionSource(id, FishAccess.Fisher, zone, "the fisher can't get it (see the log)", true, waiting)); continue; }
+                if (Fish.Unreachable.Contains(id)) { list.Add(new ReductionSource(id, FishAccess.Fisher, zone, L("the fisher can't get it (see the log)"), true, waiting)); continue; }
                 var wait = fishWaits.TryGetValue(id, out var w) ? w : Fish.WaitFor(id);
                 var state = wait switch
                 {
-                    null => "bites any time",
-                    { } x when x == TimeSpan.MaxValue => "doesn't bite within the weather forecast",
-                    { } x when x <= TimeSpan.Zero => "bites now",
-                    { } x => $"bites in {Short(x)}",
+                    null => L("bites any time"),
+                    { } x when x == TimeSpan.MaxValue => L("doesn't bite within the weather forecast"),
+                    { } x when x <= TimeSpan.Zero => L("bites now"),
+                    { } x => L($"bites in {Short(x)}"),
                 };
                 list.Add(new ReductionSource(id, FishAccess.Fisher, zone, state, false, waiting));
                 continue;
@@ -75,12 +76,12 @@ internal sealed partial class RunEngine
             var points = catalog.GatherPoints(id);
             var job = points.Select(p => p.ClassJobId).FirstOrDefault();
             var where = points.Count > 0 ? FishAccess.Zone(points[0].TerritoryId) : "";
-            if (Gather.Unreachable.Contains(id)) { list.Add(new ReductionSource(id, job, where, "no node the run can reach (see the log)", true, waiting)); continue; }
+            if (Gather.Unreachable.Contains(id)) { list.Add(new ReductionSource(id, job, where, L("no node the run can reach (see the log)"), true, waiting)); continue; }
             var mask = catalog.TimedMask(id);
-            if (mask == 0 || catalog.Sources(id).Has(Obtain.Gather)) { list.Add(new ReductionSource(id, job, where, "regular nodes", false, waiting)); continue; }
+            if (mask == 0 || catalog.Sources(id).Has(Obtain.Gather)) { list.Add(new ReductionSource(id, job, where, L("regular nodes"), false, waiting)); continue; }
             var opens = Core.Logic.Timing.Eorzea.UntilOpen(mask, now);
-            var text = opens is not { } o ? "never up" : o <= TimeSpan.Zero ? "node up now" : $"node opens in {Short(o)}";
-            list.Add(new ReductionSource(id, job, where, $"{text} ({Hours(mask)} ET)", opens == null, waiting));
+            var text = opens is not { } o ? L("never up") : o <= TimeSpan.Zero ? L("node up now") : L($"node opens in {Short(o)}");
+            list.Add(new ReductionSource(id, job, where, L($"{text} ({Hours(mask)} ET)"), opens == null, waiting));
         }
         return list;
     }
@@ -102,7 +103,10 @@ internal sealed partial class RunEngine
             spans[^1] = spans[^1][..5] + spans[0][5..];
             spans.RemoveAt(0);
         }
-        return spans.Count <= 1 ? spans.FirstOrDefault() ?? "" : string.Join(", ", spans.Take(spans.Count - 1)) + " and " + spans[^1];
+        if (spans.Count <= 1) return spans.FirstOrDefault() ?? "";
+        var head = string.Join(", ", spans.Take(spans.Count - 1));
+        var last = spans[^1];
+        return L($"{head} and {last}");
     }
 
     /// <summary>"Levinchrome Aethersand comes from reducing Levin Quartz (MIN, Living Memory, node 00:00–04:00 ET), ...".</summary>
@@ -115,12 +119,15 @@ internal sealed partial class RunEngine
                 var job = Core.Logic.Character.ClassJobs.Abbreviation(src.ClassJobId);
                 var where = src.Zone.Length > 0 ? ", " + src.Zone : "";
                 var mask = core.Plans.Catalog!.TimedMask(src.ItemId);
-                var how = src.ClassJobId == FishAccess.Fisher ? "fished"
-                    : mask != 0 && !core.Plans.Catalog!.Sources(src.ItemId).Has(Obtain.Gather) ? $"node {Hours(mask)} ET" : "regular nodes";
+                var how = src.ClassJobId == FishAccess.Fisher ? L("fished")
+                    : mask != 0 && !core.Plans.Catalog!.Sources(src.ItemId).Has(Obtain.Gather) ? L($"node {Hours(mask)} ET") : L("regular nodes");
                 return $"{ItemName(src.ItemId)} ({job}{where}, {how})";
             }).ToList();
             if (parts.Count > 0)
-                Add($"{ItemName(t.ItemId)} comes from reducing {string.Join(", ", parts)}. Whichever is up is gathered or fished as a collectable and reduced.", false);
+                {
+                var sources = string.Join(", ", parts);
+                Add(L($"{ItemName(t.ItemId)} comes from reducing {sources}. Whichever is up is gathered or fished as a collectable and reduced."), false);
+            }
         }
     }
 
@@ -129,9 +136,9 @@ internal sealed partial class RunEngine
     {
         var view = Fish.View;
         if (!Fish.Busy && view is { Fish: not 0 } v && FishWait(v.Fish) is { } w && w > TimeSpan.Zero && w != TimeSpan.MaxValue)
-            return $"Waiting for {ItemName(v.Fish)} (bites in {Short(w)})";
+            return L($"Waiting for {ItemName(v.Fish)} (bites in {Short(w)})");
         if (Fish.Waiting) return WaitingHeadline();
-        return view is { Spear: true } ? "Spearfishing" : "Fishing";
+        return view is { Spear: true } ? L("Spearfishing") : L("Fishing");
     }
 
     /// <summary>Nothing to do right now: the window that comes first, a fish's or a timed node's.</summary>
@@ -139,17 +146,17 @@ internal sealed partial class RunEngine
     {
         var land = LandNextWindow();
         if (SoonestFishWindow() is { } fish && (land is not { } l || fish.Wait <= l))
-            return $"Waiting for {ItemName(fish.ItemId)}" + (fish.Wait > TimeSpan.Zero ? $" (bites in {Short(fish.Wait)})" : "");
+            return fish.Wait > TimeSpan.Zero ? L($"Waiting for {ItemName(fish.ItemId)} (bites in {Short(fish.Wait)})") : L($"Waiting for {ItemName(fish.ItemId)}");
         if (land is { } next)
-            return "Waiting for a timed node" + (next > TimeSpan.Zero ? $" (opens in {Short(next)})" : "");
+            return next > TimeSpan.Zero ? L($"Waiting for a timed node (opens in {Short(next)})") : L("Waiting for a timed node");
         // A node that couldn't be landed at or opened, given up on for a few minutes.
-        if (Gather.WaitingToRetry) return "Waiting to try a node again";
+        if (Gather.WaitingToRetry) return L("Waiting to try a node again");
         // Only fish whose weather isn't in the forecast yet (fish the fisher can't get at all are reported, not waited for).
         foreach (var (id, wait) in fishWaits)
-            if (wait == TimeSpan.MaxValue && !Fish.Unreachable.Contains(id)) return $"Waiting for {ItemName(id)}'s weather";
+            if (wait == TimeSpan.MaxValue && !Fish.Unreachable.Contains(id)) return L($"Waiting for {ItemName(id)}'s weather");
         if (worker == Worker.Fish)
-            return "Waiting for a fish window" + (Fish.NextWindow is { } n && n > TimeSpan.Zero ? $" (opens in {Short(n)})" : "");
-        return "Waiting for a timed node";
+            return Fish.NextWindow is { } n && n > TimeSpan.Zero ? L($"Waiting for a fish window (opens in {Short(n)})") : L("Waiting for a fish window");
+        return L("Waiting for a timed node");
     }
 
     /// <summary>"Crafting while timed nodes are closed (next opens in 12 min)" or "Crafting while waiting for Sculptor (bites in 12 min)".</summary>
@@ -157,8 +164,8 @@ internal sealed partial class RunEngine
     {
         var land = LandNextWindow();
         if (SoonestFishWindow() is { } fish && (land is not { } l || fish.Wait <= l))
-            return $"Crafting while waiting for {ItemName(fish.ItemId)} (bites in {Short(fish.Wait)})";
-        return "Crafting while timed nodes are closed" + (land is { } w ? $" (next opens in {Short(w)})" : "");
+            return L($"Crafting while waiting for {ItemName(fish.ItemId)} (bites in {Short(fish.Wait)})");
+        return land is { } w ? L($"Crafting while timed nodes are closed (next opens in {Short(w)})") : L("Crafting while timed nodes are closed");
     }
 
     /// <summary>The log line's first part when crafting starts between windows.</summary>
@@ -166,11 +173,11 @@ internal sealed partial class RunEngine
     {
         var timed = LandNextWindow() != null;
         var fish = SoonestFishWindow();
-        if (fish is { } f && !timed) return $"Only fish with time or weather windows left and {ItemName(f.ItemId)} bites in {Short(f.Wait)}";
-        return (fish != null ? "Only timed nodes and fish with time or weather windows left" : "Only timed nodes left") + $" and the next opens in {Short(next)}";
+        if (fish is { } f && !timed) return L($"Only fish with time or weather windows left and {ItemName(f.ItemId)} bites in {Short(f.Wait)}");
+        return fish != null ? L($"Only timed nodes and fish with time or weather windows left and the next opens in {Short(next)}") : L($"Only timed nodes left and the next opens in {Short(next)}");
     }
 
-    private string ItemName(uint itemId) => core.Plans.Catalog?.ItemName(itemId) ?? "item " + itemId;
+    private string ItemName(uint itemId) => core.Plans.Catalog?.ItemName(itemId) ?? L($"item {itemId}");
 
     /// <summary>"12 min", "under a minute": <see cref="Estimator.Describe"/> without "about".</summary>
     private static string Short(TimeSpan span) => Estimator.Describe(span).Replace("about ", "");

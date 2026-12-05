@@ -7,6 +7,7 @@ using ECommons.UIHelpers.AddonMasterImplementations;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Catalog;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Workers;
 
@@ -102,7 +103,7 @@ internal sealed unsafe class RetainerRun
                 if (travel.Current != Travel.State.Arrived) return;
                 // Arrived near the aetheryte: now walk the last bit to the bell itself.
                 if (Bell() is { } b && Interact.Distance(b) > 4) { step = Step.FindBell; return; }
-                if (Bell() == null) { Fail("There's no summoning bell near the aetheryte set in Settings; pick another one."); return; }
+                if (Bell() == null) { Fail(L("There's no summoning bell near the aetheryte set in Settings; pick another one.")); return; }
                 Go(Step.Talk, 15);
                 return;
             case Step.Talk: Talk(); return;
@@ -114,7 +115,7 @@ internal sealed unsafe class RetainerRun
                 Interact.Close("RetainerList");
                 if (Interact.IsOpen("RetainerList")) { Wait(0.3); return; }
                 step = Step.Done;
-                Status = "Took everything out";
+                Status = L("Took everything out");
                 return;
         }
     }
@@ -128,17 +129,17 @@ internal sealed unsafe class RetainerRun
         if (bell != null && Interact.Distance(bell) < 120)
         {
             var pos = bell.Position;
-            travel.GoTo("the summoning bell", Services.ClientState.TerritoryType, new Vector2(pos.X, pos.Z), 2.5f, () => Bell()?.Position);
+            travel.GoTo(L("the summoning bell"), Services.ClientState.TerritoryType, new Vector2(pos.X, pos.Z), 2.5f, () => Bell()?.Position);
             step = Step.Travel;
             return;
         }
-        if (travelledByTeleport) { Fail("There's no summoning bell near the aetheryte set in Settings; pick another one."); return; }
+        if (travelledByTeleport) { Fail(L("There's no summoning bell near the aetheryte set in Settings; pick another one.")); return; }
         var aetheryte = core.Config.Run.BellAetheryte;
         var row = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Aetheryte>().GetRowOrDefault(aetheryte);
         var at = Teleporter.Position(aetheryte);
-        if (row == null || at == null) { Fail("The aetheryte set for summoning bells isn't known; pick another one in Settings."); return; }
+        if (row == null || at == null) { Fail(L("The aetheryte set for summoning bells isn't known; pick another one in Settings.")); return; }
         travelledByTeleport = true;
-        travel.GoTo("the summoning bell", row.Value.Territory.RowId, new Vector2(at.Value.X, at.Value.Z), 15f, () => Bell()?.Position);
+        travel.GoTo(L("the summoning bell"), row.Value.Territory.RowId, new Vector2(at.Value.X, at.Value.Z), 15f, () => Bell()?.Position);
         step = Step.Travel;
     }
 
@@ -146,19 +147,19 @@ internal sealed unsafe class RetainerRun
     {
         if (Interact.Ready("RetainerList") != null) { Go(Step.PickRetainer, 10); return; }
         if (Interact.SkipTalk()) { Wait(0.3); return; }
-        if (DateTime.UtcNow > deadline) { Fail("The summoning bell didn't open."); return; }
+        if (DateTime.UtcNow > deadline) { Fail(L("The summoning bell didn't open.")); return; }
         var bell = Bell();
         if (bell == null) { step = Step.FindBell; return; }
-        Status = "Using the summoning bell";
-        if (Interact.Refusal(bell) is { } why) { Fail($"Couldn't use the summoning bell: {why}."); return; }
-        if (++tries > 5) { Fail("Couldn't use the summoning bell."); return; }
+        Status = L("Using the summoning bell");
+        if (Interact.Refusal(bell) is { } why) { Fail(L($"Couldn't use the summoning bell: {why}.")); return; }
+        if (++tries > 5) { Fail(L("Couldn't use the summoning bell.")); return; }
         Interact.With(bell);
         Wait(1.2);
     }
 
     private void PickRetainer()
     {
-        if (pauseRequested) { step = Step.CloseList; IsPaused = true; pauseRequested = false; Status = "Paused"; return; }
+        if (pauseRequested) { step = Step.CloseList; IsPaused = true; pauseRequested = false; Status = L("Paused"); return; }
         if (current == null)
         {
             if (!work.TryDequeue(out var next)) { step = Step.CloseList; return; }
@@ -179,13 +180,13 @@ internal sealed unsafe class RetainerRun
             var r = rm->GetRetainerBySortedIndex(i);
             if (r == null || r->RetainerId != current.Value.Retainer) continue;
             number = (int)i + 1;
-            Status = $"Calling retainer {number}";
+            Status = L($"Calling retainer {number}");
             new AddonMaster.RetainerList((nint)list).Retainers[i].Select();
             Go(Step.RetainerMenu, 10);
             Wait(1);
             return;
         }
-        log("One of the retainers wasn't found at the bell; skipped.", true);
+        log(L("One of the retainers wasn't found at the bell; skipped."), true);
         current = null;
     }
 
@@ -194,7 +195,7 @@ internal sealed unsafe class RetainerRun
         if (Interact.Ready("InventoryRetainerLarge") != null || Interact.Ready("InventoryRetainer") != null) { Go(Step.Withdraw, 30); return; }
         if (Interact.SkipTalk()) { Wait(0.3); return; }
         if (Interact.Choose(ItemsEntry)) { Wait(1); return; }
-        if (DateTime.UtcNow > deadline) { Fail($"Retainer {number}'s menu didn't open."); return; }
+        if (DateTime.UtcNow > deadline) { Fail(L($"Retainer {number}'s menu didn't open.")); return; }
         Wait(0.3);
     }
 
@@ -217,12 +218,12 @@ internal sealed unsafe class RetainerRun
                     var slot = c->GetInventorySlot(s);
                     if (slot == null || slot->GetBaseItemId() != item || slot->GetQuantity() == 0) continue;
                     var (dstType, dstSlot) = crystal ? (InventoryType.Crystals, (int)item - 2) : EmptyBagSlot();
-                    if (dstSlot < 0) { Fail("Your bags are full; make room and start again."); return; }
-                    Status = $"Taking {core.Plans.Catalog!.ItemName(item)} from retainer {number}";
+                    if (dstSlot < 0) { Fail(L("Your bags are full; make room and start again.")); return; }
+                    Status = L($"Taking {core.Plans.Catalog!.ItemName(item)} from retainer {number}");
                     var qty = (int)slot->GetQuantity();
                     inv->MoveItemSlot(page, (ushort)s, dstType, (ushort)dstSlot, true);
                     movedThisRetainer[item] = movedThisRetainer.GetValueOrDefault(item) + qty;
-                    log($"Took {qty}× {core.Plans.Catalog!.ItemName(item)} from retainer {number}.", false);
+                    log(L($"Took {qty}× {core.Plans.Catalog!.ItemName(item)} from retainer {number}."), false);
                     Wait(0.6);
                     return; // one move per tick, so the game keeps up
                 }
@@ -241,7 +242,7 @@ internal sealed unsafe class RetainerRun
         if (Interact.SkipTalk()) { Wait(0.3); return; }
         var menu = Interact.Menu();
         if (menu != null && menu.Count > 0) { menu[^1].Select(); Wait(1); return; } // last entry: Quit
-        if (DateTime.UtcNow > deadline) { Fail("Couldn't dismiss the retainer."); return; }
+        if (DateTime.UtcNow > deadline) { Fail(L("Couldn't dismiss the retainer.")); return; }
         Wait(0.3);
     }
 

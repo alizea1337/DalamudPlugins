@@ -7,6 +7,7 @@ using Dalamud.Interface;
 using Provenance.Core.Logic.Character;
 using Provenance.Core.Logic.Text;
 using Provenance.Core.UI.Theme;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.UI.Pages;
 
@@ -29,16 +30,16 @@ internal sealed class CharacterPage : Page
 
     public CharacterPage(CoreContext core) : base(core) { }
 
-    public override string Title => "Character";
+    public override string Title => L("Character");
     public override FontAwesomeIcon Icon => FontAwesomeIcon.User;
 
     public override (string Text, Vector4 Color)? Status
     {
         get
         {
-            if (!Services.ClientState.IsLoggedIn) return ("Log in to check your character", Palette.TextFaint);
+            if (!Services.ClientState.IsLoggedIn) return (L("Log in to check your character"), Palette.TextFaint);
             var p = Plans.Profile;
-            return p == null ? ("Not checked yet", Palette.Warn) : ("Checked " + Words.Ago(p.CheckedAtUtc), Palette.Accent);
+            return p == null ? (L("Not checked yet"), Palette.Warn) : (L($"Checked {Words.Ago(p.CheckedAtUtc)}"), Palette.Accent);
         }
     }
 
@@ -47,8 +48,8 @@ internal sealed class CharacterPage : Page
         get
         {
             var ready = Services.ClientState.IsLoggedIn && Plans.Catalog != null && !checking;
-            yield return new FooterAction(checking ? "Checking" : "Check character", Ui.Kind.Primary, FontAwesomeIcon.UserCheck, Check,
-                Enabled: ready, Tooltip: !Services.ClientState.IsLoggedIn ? "Log in first" : Plans.Catalog == null ? "Still reading game data" : null);
+            yield return new FooterAction(checking ? L("Checking") : L("Check character"), Ui.Kind.Primary, FontAwesomeIcon.UserCheck, Check,
+                Enabled: ready, Tooltip: !Services.ClientState.IsLoggedIn ? L("Log in first") : Plans.Catalog == null ? L("Still reading game data") : null);
         }
     }
 
@@ -68,12 +69,12 @@ internal sealed class CharacterPage : Page
         {
             try
             {
-                if (Plans.CheckCharacter() == null) error = "The character isn't fully loaded yet. Try again in a moment.";
+                if (Plans.CheckCharacter() == null) error = L("The character isn't fully loaded yet. Try again in a moment.");
             }
             catch (Exception e)
             {
                 Services.Log.Error(e, "Character check failed");
-                error = "The check failed: " + e.Message;
+                error = L($"The check failed: {e.Message}");
             }
             finally
             {
@@ -83,7 +84,7 @@ internal sealed class CharacterPage : Page
     }
 
     /// <summary>The part the page shows before the character is checked; its settings point the search there meanwhile.</summary>
-    internal static readonly Ui.SettingRef NotChecked = new("The character isn't checked yet");
+    internal static Ui.SettingRef NotChecked => new(L("The character isn't checked yet"));
 
     public override void Draw()
     {
@@ -95,7 +96,7 @@ internal sealed class CharacterPage : Page
         {
             // Read unseen by the search: the food and medicine pickers are this page's settings. Until the character
             // is checked they don't show; picking one then points at the part that says so.
-            using (Ui.Reveal(p != null && catalog != null, NotChecked, "Shows once your character has been checked."))
+            using (Ui.Reveal(p != null && catalog != null, NotChecked, L("Shows once your character has been checked.")))
             {
                 ConsumableRow(Discipline.Hand);
                 ConsumableRow(Discipline.Land);
@@ -107,14 +108,14 @@ internal sealed class CharacterPage : Page
         if (p == null)
         {
             using var waiting = Ui.Anchor(NotChecked);
-            Ui.Heading("Your character", "Check your character to read its gearsets, crafting and gathering stats, master books and folklore tomes. The plan uses them to tell which recipes and legendary nodes are open to you.");
+            Ui.Heading(L("Your character"), L("Check your character to read its gearsets, crafting and gathering stats, master books and folklore tomes. The plan uses them to tell which recipes and legendary nodes are open to you."));
             ImGui.Dummy(new Vector2(0, 4 * s));
             if (error != null) Ui.Wrapped(error, Palette.Danger);
-            if (Services.ClientState.IsLoggedIn && catalog != null && Ui.Button(checking ? "Checking" : "Check character", Ui.Kind.Primary, FontAwesomeIcon.UserCheck, enabled: !checking, id: "##checkinline")) Check();
+            if (Services.ClientState.IsLoggedIn && catalog != null && Ui.Button(checking ? L("Checking") : L("Check character"), Ui.Kind.Primary, FontAwesomeIcon.UserCheck, enabled: !checking, id: "##checkinline")) Check();
             return;
         }
 
-        Ui.Heading(p.World.Length > 0 ? $"{p.Name} of {p.World}" : p.Name, $"Checked {Words.Ago(p.CheckedAtUtc)}, and again by itself shortly after every job change. Each job shows its highest item level gearset, the one a run would equip.");
+        Ui.Heading(p.World.Length > 0 ? L($"{p.Name} of {p.World}") : p.Name, L($"Checked {Words.Ago(p.CheckedAtUtc)}, and again by itself shortly after every job change. Each job shows its highest item level gearset, the one a run would equip."));
         if (error != null) Ui.Wrapped(error, Palette.Danger);
         if (p.Note != null)
         {
@@ -124,10 +125,10 @@ internal sealed class CharacterPage : Page
         }
         ImGui.Dummy(new Vector2(0, 4 * s));
 
-        SectionTitle("Crafters");
+        SectionTitle(L("Crafters"));
         ConsumableRow(Discipline.Hand);
         Grid(ClassJobs.Crafters, 4, p);
-        SectionTitle("Gatherers");
+        SectionTitle(L("Gatherers"));
         ConsumableRow(Discipline.Land);
         Grid(ClassJobs.Gatherers, 3, p);
         materia.Draw(p, Plans, Config);
@@ -135,8 +136,8 @@ internal sealed class CharacterPage : Page
         if (catalog == null) return;
         var missingBooks = ClassJobs.Crafters.ToDictionary(job => job, job =>
             catalog.MasterBooks.Where(b => b.Job.HasValue && (uint)b.Job.Value + 8 == job && !p.MasterBooks.Contains(b.Id)).Select(b => (b.ItemId, b.Name)).ToList());
-        BookSectionTitle("Master books", "master", missingBooks.Values.SelectMany(l => l.Select(b => b.ItemId)).ToList());
-        Ui.Wrapped("Master recipes can only be crafted once their book is learned.", Palette.TextMuted);
+        BookSectionTitle(L("Master books"), "master", missingBooks.Values.SelectMany(l => l.Select(b => b.ItemId)).ToList());
+        Ui.Wrapped(L("Master recipes can only be crafted once their book is learned."), Palette.TextMuted);
         AddNote("master");
         foreach (var job in ClassJobs.Crafters)
         {
@@ -146,8 +147,8 @@ internal sealed class CharacterPage : Page
         ImGui.Dummy(new Vector2(0, 6 * s));
         var missingTomes = ClassJobs.Gatherers.ToDictionary(job => job, job =>
             catalog.FolkloreTomes.Where(t => t.ClassJobId == job && !p.FolkloreTomes.Contains(t.ItemId)).Select(t => (t.ItemId, t.Name)).ToList());
-        BookSectionTitle("Folklore tomes", "folklore", missingTomes.Values.SelectMany(l => l.Select(t => t.ItemId)).ToList());
-        Ui.Wrapped("Legendary nodes and some fishing holes only appear once their tome is read.", Palette.TextMuted);
+        BookSectionTitle(L("Folklore tomes"), "folklore", missingTomes.Values.SelectMany(l => l.Select(t => t.ItemId)).ToList());
+        Ui.Wrapped(L("Legendary nodes and some fishing holes only appear once their tome is read."), Palette.TextMuted);
         AddNote("folklore");
         foreach (var job in ClassJobs.Gatherers)
         {
@@ -179,14 +180,16 @@ internal sealed class CharacterPage : Page
         var toAdd = missing.Where(id => !ordered.Contains(id)).ToList();
         if (toAdd.Count == 0) return;
         var after = ImGui.GetCursorScreenPos();
-        const string label = "Add all missing";
+        var label = L("Add all missing");
         var size = Ui.LinkButtonSize(label, FontAwesomeIcon.Plus);
         var iconInset = (AddButton * s - Ui.IconSize(FontAwesomeIcon.Plus).X) / 2;
         // The link's text ends 10 px inside its box: line that end up with the right edge of the rows' plus icons.
         var right = start.X + width - iconInset + 10 * s;
         ImGui.SetCursorScreenPos(new Vector2(right - size.X, start.Y + (titleH - size.Y) / 2));
         if (Ui.LinkButton(label, Palette.Accent, FontAwesomeIcon.Plus,
-                $"Puts the {toAdd.Count} missing {(section == "master" ? "master books" : "folklore tomes")} on the order. The run earns the scrips with collectables, buys them and reads them.",
+                section == "master"
+                    ? L($"Puts the {toAdd.Count} missing master books on the order. The run earns the scrips with collectables, buys them and reads them.")
+                    : L($"Puts the {toAdd.Count} missing folklore tomes on the order. The run earns the scrips with collectables, buys them and reads them."),
                 "##addall" + section))
             AddBooks(toAdd, section);
         ImGui.SetCursorScreenPos(after);
@@ -226,12 +229,15 @@ internal sealed class CharacterPage : Page
         }
         var text = added.Count switch
         {
-            0 => "Nothing added.",
-            1 => $"Added {catalog.ItemName(added[0])} to the order.",
-            _ => $"Added {added.Count} books to the order.",
+            0 => L("Nothing added."),
+            1 => L($"Added {catalog.ItemName(added[0])} to the order."),
+            _ => L($"Added {added.Count} books to the order."),
         };
         if (skipped.Count > 0)
-            text += $" Left out {skipped.Count}, which a run can't get: " + string.Join("; ", skipped.Take(6)) + (skipped.Count > 6 ? $"; and {skipped.Count - 6} more." : ".");
+        {
+            var list = string.Join("; ", skipped.Take(6));
+            text += skipped.Count > 6 ? L($" Left out {skipped.Count}, which a run can't get: {list}; and {skipped.Count - 6} more.") : L($" Left out {skipped.Count}, which a run can't get: {list}.");
+        }
         addNotes[section] = (text, added.Count == 0 || skipped.Count > 0, DateTime.UtcNow);
     }
 
@@ -283,7 +289,7 @@ internal sealed class CharacterPage : Page
             dl.AddText(new Vector2(x + 26 * s, y), Palette.U32(color), ClassJobs.Abbreviation(job));
         }
         var level = js?.Level ?? 0;
-        var levelText = level > 0 ? "level " + level : "not unlocked";
+        var levelText = level > 0 ? L($"level {level}") : L("not unlocked");
         float lw;
         using (Ui.F.Small.Push())
         {
@@ -295,14 +301,14 @@ internal sealed class CharacterPage : Page
         if (js == null || js.Source == StatSource.None)
         {
             using (Ui.F.Small.Push())
-                dl.AddText(ImGui.GetFont(), ImGui.GetFontSize(), new Vector2(x, y), Palette.U32(Palette.TextFaint), level > 0 ? "No gearset saved for this job." : "", w - pad * 2);
+                dl.AddText(ImGui.GetFont(), ImGui.GetFontSize(), new Vector2(x, y), Palette.U32(Palette.TextFaint), level > 0 ? L("No gearset saved for this job.") : "", w - pad * 2);
             return;
         }
 
         using (Ui.F.Small.Push())
         {
-            var set = js.GearsetName.Length > 0 ? js.GearsetName : "Gearset " + js.GearsetNumber;
-            var label = $"{set}, item level {js.ItemLevel}";
+            var set = js.GearsetName.Length > 0 ? js.GearsetName : L($"Gearset {js.GearsetNumber}");
+            var label = L($"{set}, item level {js.ItemLevel}");
             while (label.Length > 4 && ImGui.CalcTextSize(label).X > w - pad * 2) label = label[..^2] + "…";
             dl.AddText(new Vector2(x, y), Palette.U32(Palette.TextMuted), label);
         }
@@ -330,19 +336,19 @@ internal sealed class CharacterPage : Page
         // Footer: how the numbers were found, plus specialist / Manipulation.
         var (srcText, srcColor, srcTip) = js.Source switch
         {
-            StatSource.Measured => ("measured", Palette.Accent, "Read from the game while on this job in this gearset."),
-            StatSource.GearAndBase => ("from gearset", Palette.TextMuted, "Gearset items and materia plus base stats measured on another job at the same level."),
-            _ => ("gear only", Palette.Warn, "Gear and materia only. Check again while on any job of this kind at this level to add base stats."),
+            StatSource.Measured => (L("measured"), Palette.Accent, L("Read from the game while on this job in this gearset.")),
+            StatSource.GearAndBase => (L("from gearset"), Palette.TextMuted, L("Gearset items and materia plus base stats measured on another job at the same level.")),
+            _ => (L("gear only"), Palette.Warn, L("Gear and materia only. Check again while on any job of this kind at this level to add base stats.")),
         };
         ImGui.SetCursorScreenPos(new Vector2(x, pos.Y + h - 30 * s));
         Ui.Chip(srcText, srcColor);
         Ui.Tooltip(srcTip);
-        if (js.Specialist) { ImGui.SameLine(0, 6 * s); Ui.Chip("specialist", Palette.Accent); }
+        if (js.Specialist) { ImGui.SameLine(0, 6 * s); Ui.Chip(L("specialist"), Palette.Accent); }
         if (ClassJobs.IsCrafter(job) && !js.Manipulation && level > 0)
         {
             ImGui.SameLine(0, 6 * s);
-            Ui.Chip("no Manipulation", Palette.Warn);
-            Ui.Tooltip("Manipulation isn't learned on this crafter yet; it comes from a class quest.");
+            Ui.Chip(L("no Manipulation"), Palette.Warn);
+            Ui.Tooltip(L("Manipulation isn't learned on this crafter yet; it comes from a class quest."));
         }
     }
 
@@ -377,14 +383,14 @@ internal sealed class CharacterPage : Page
             JobIcons.Draw(dl, job, new Vector2(start.X + 19 * s, start.Y + h / 2), 18 * s);
             dl.AddText(new Vector2(start.X + 34 * s, textY), Palette.U32(color), ClassJobs.Abbreviation(job));
         }
-        var count = have == total ? $"all {total}" : $"{have} of {total}";
+        var count = have == total ? L($"all {total}") : L($"{have} of {total}");
         dl.AddText(new Vector2(start.X + 88 * s, textY), Palette.U32(have == total ? Palette.Accent : Palette.Text), count);
         ImGui.SetCursorScreenPos(new Vector2(start.X + 174 * s, start.Y + (h - 6 * s) / 2));
         Ui.Bar("##bookbar" + job, total == 0 ? 0 : have / (float)total, have == total ? Palette.Accent : color, MathF.Min(260 * s, width - 324 * s));
         if (canOpen)
         {
             var onOrder = toAdd.Count == 0;
-            var hint = isOpen ? "hide missing" : onOrder ? $"{missing.Count} missing, on the order" : $"{missing.Count} missing";
+            var hint = isOpen ? L("hide missing") : onOrder ? L($"{missing.Count} missing, on the order") : L($"{missing.Count} missing");
             using (Ui.F.Small.Push())
             {
                 var hw = ImGui.CalcTextSize(hint).X;
@@ -395,17 +401,20 @@ internal sealed class CharacterPage : Page
         if (toAdd.Count > 0)
         {
             ImGui.SetCursorScreenPos(new Vector2(start.X + fullWidth - AddButton * s, start.Y + (h - AddButton * s) / 2));
-            var what = section == "master" ? (toAdd.Count == 1 ? "master book" : "master books") : (toAdd.Count == 1 ? "folklore tome" : "folklore tomes");
-            if (Ui.IconButton("##addbooks" + job, FontAwesomeIcon.Plus,
-                    $"Put the {toAdd.Count} missing {ClassJobs.Abbreviation(job)} {what} on the order: the run earns the scrips, buys them and reads them.",
-                    Ui.Kind.Ghost, AddButton))
+            var abbreviation = ClassJobs.Abbreviation(job);
+            var tip = section == "master"
+                ? toAdd.Count == 1 ? L($"Put the {toAdd.Count} missing {abbreviation} master book on the order: the run earns the scrips, buys them and reads them.")
+                    : L($"Put the {toAdd.Count} missing {abbreviation} master books on the order: the run earns the scrips, buys them and reads them.")
+                : toAdd.Count == 1 ? L($"Put the {toAdd.Count} missing {abbreviation} folklore tome on the order: the run earns the scrips, buys them and reads them.")
+                    : L($"Put the {toAdd.Count} missing {abbreviation} folklore tomes on the order: the run earns the scrips, buys them and reads them.");
+            if (Ui.IconButton("##addbooks" + job, FontAwesomeIcon.Plus, tip, Ui.Kind.Ghost, AddButton))
                 AddBooks(toAdd, section);
         }
         ImGui.SetCursorScreenPos(new Vector2(start.X, start.Y + h + 2 * s));
         if (isOpen && canOpen)
         {
             ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 88 * s);
-            Ui.Wrapped(string.Join(", ", missing.Select(b => ordered.Contains(b.ItemId) ? b.Name + " (on the order)" : b.Name)), Palette.TextMuted, width - 80 * s);
+            Ui.Wrapped(string.Join(", ", missing.Select(b => ordered.Contains(b.ItemId) ? L($"{b.Name} (on the order)") : b.Name)), Palette.TextMuted, width - 80 * s);
             ImGui.Dummy(new Vector2(0, 2 * s));
         }
     }
@@ -451,10 +460,10 @@ internal sealed class CharacterPage : Page
         var stacked = (avail - gap) / 2 < CellMin * s;
         var cell = MathF.Min(stacked ? avail : (avail - gap) / 2, CellMax * s);
         var start = ImGui.GetCursorScreenPos();
-        Picker("##food" + d, "Food", ConsumableKind.Food, d, food, cell, tour);
+        Picker("##food" + d, L("Food"), ConsumableKind.Food, d, food, cell, tour);
         var bottom = ImGui.GetCursorScreenPos().Y;
         if (!stacked) ImGui.SetCursorScreenPos(new Vector2(start.X + cell + gap, start.Y));
-        Picker("##med" + d, "Medicine", ConsumableKind.Medicine, d, medicine, cell, tour);
+        Picker("##med" + d, L("Medicine"), ConsumableKind.Medicine, d, medicine, cell, tour);
         ImGui.SetCursorScreenPos(new Vector2(start.X, MathF.Max(bottom, ImGui.GetCursorScreenPos().Y)));
         ImGui.Dummy(Vector2.Zero);
     }
@@ -473,17 +482,18 @@ internal sealed class CharacterPage : Page
         var catalog = Plans.Catalog;
         // The search reads the picker's name before the game data is there too.
         if (catalog == null && !Ui.Collecting) return;
-        var group = d == Discipline.Hand ? "crafters" : "gatherers";
-        var noun = label.ToLowerInvariant();
-        using var setting = Ui.Setting($"{label} for {group}",
-            $"The {noun} picked for your {group}. The list ranks each {noun} by what it adds at your stats and marks the best three.");
+        var group = d == Discipline.Hand ? L("crafters") : L("gatherers");
+        var food = kind == ConsumableKind.Food;
+        using var setting = food
+            ? Ui.Setting(L($"Food for {group}"), L($"The food picked for your {group}. The list ranks each food by what it adds at your stats and marks the best three."))
+            : Ui.Setting(L($"Medicine for {group}"), L($"The medicine picked for your {group}. The list ranks each medicine by what it adds at your stats and marks the best three."));
         if (catalog == null) return;
         var current = catalog.Consumable(choice.ItemId);
         var start = ImGui.GetCursorScreenPos();
-        if (Ui.DropdownField(id, current?.Name, "None", width, prefix: label, gameIcon: current?.Icon ?? 0, hq: choice.Hq && current is { CanBeHq: true }))
+        if (Ui.DropdownField(id, current?.Name, L("None"), width, prefix: label, gameIcon: current?.Icon ?? 0, hq: choice.Hq && current is { CanBeHq: true }))
         {
             var options = catalog.Consumables.Where(c => c.Kind == kind && c.Discipline == d).ToList();
-            var items = new List<DropdownItem> { new("None", Sub: "No " + label.ToLowerInvariant()) };
+            var items = new List<DropdownItem> { new(L("None"), Sub: food ? L("No food") : L("No medicine")) };
             var best = Ranked(kind, d).Select(r => r.C.ItemId).ToList();
             foreach (var c in options)
             {
@@ -491,21 +501,21 @@ internal sealed class CharacterPage : Page
                 // The three that add the most at your stats wear a gold, silver or bronze pill (word and medal, not just colour).
                 (string, Vector4, FontAwesomeIcon)? pill = best.IndexOf(c.ItemId) switch
                 {
-                    0 => ("Best", Palette.Gold, FontAwesomeIcon.Medal),
-                    1 => ("2nd best", Palette.Silver, FontAwesomeIcon.Medal),
-                    2 => ("3rd best", Palette.Bronze, FontAwesomeIcon.Medal),
+                    0 => (L("Best"), Palette.Gold, FontAwesomeIcon.Medal),
+                    1 => (L("2nd best"), Palette.Silver, FontAwesomeIcon.Medal),
+                    2 => (L("3rd best"), Palette.Bronze, FontAwesomeIcon.Medal),
                     _ => null,
                 };
-                items.Add(new DropdownItem(c.Name, Sub: Describe(c, choice.Hq, d), Badge: owned > 0 ? $"{owned} in your bags" : null,
+                items.Add(new DropdownItem(c.Name, Sub: Describe(c, choice.Hq, d), Badge: owned > 0 ? L($"{owned} in your bags") : null,
                     GameIcon: c.Icon, Hq: choice.Hq && c.CanBeHq, Pill: pill,
-                    Tooltip: pill == null ? null : $"{pill.Value.Item1} at your stats: ranked by what it adds, {ClassJobs.StatName(d, 2)} counting double."));
+                    Tooltip: pill == null ? null : L($"{pill.Value.Item1} at your stats: ranked by what it adds, {ClassJobs.StatName(d, 2)} counting double.")));
             }
             pickerOptions[id] = options;
             pickerItems[id] = items;
         }
         Ui.Tooltip((current == null
-            ? $"No {label.ToLowerInvariant()} is used."
-            : $"Picked: {current.Name}: {Describe(current, choice.Hq, d)}.") + BestText(kind, d));
+            ? food ? L("No food is used.") : L("No medicine is used.")
+            : L($"Picked: {current.Name}: {Describe(current, choice.Hq, d)}.")) + BestText(kind, d));
 
         // Read unseen by the search: the field's name is all it needs.
         if (Ui.Collecting) return;
@@ -516,7 +526,7 @@ internal sealed class CharacterPage : Page
         var right = start.X + width;
         if (current is { CanBeHq: true })
         {
-            if (Ui.TagToggle(id + "hq", new Vector2(x, lineY), "HQ", choice.Hq, "Use the high-quality version, which adds more."))
+            if (Ui.TagToggle(id + "hq", new Vector2(x, lineY), "HQ", choice.Hq, L("Use the high-quality version, which adds more.")))
             {
                 choice.Hq = !choice.Hq;
                 Config.Save();
@@ -526,9 +536,9 @@ internal sealed class CharacterPage : Page
         if (tour && Best(kind, d) is { } top)
         {
             var picked = top.ItemId == choice.ItemId;
-            var tag = new Ui.Recommend(picked ? "Recommended" : "Recommended: " + top.Name, picked);
+            var tag = new Ui.Recommend(picked ? L("Recommended") : L($"Recommended: {top.Name}"), picked);
             if (Ui.TagButton(id + "best", new Vector2(x, lineY), tag, right - x,
-                    $"Picks {top.Name}{(top.CanBeHq ? " (HQ)" : "")}: it adds the most at your stats."))
+                    top.CanBeHq ? L($"Picks {top.Name} (HQ): it adds the most at your stats.") : L($"Picks {top.Name}: it adds the most at your stats.")))
             {
                 choice.ItemId = top.ItemId;
                 choice.Hq = top.CanBeHq;
@@ -541,7 +551,7 @@ internal sealed class CharacterPage : Page
         var listed = pickerOptions.GetValueOrDefault(id);
         var at = listed?.FindIndex(c => c.ItemId == choice.ItemId) ?? -1;
         var selected = choice.ItemId == 0 ? 0 : at >= 0 ? at + 1 : -1;
-        var pick = Ui.DropdownList(id, pickerItems.GetValueOrDefault(id), selected, "Nothing of this kind in the game data.", 460 * s);
+        var pick = Ui.DropdownList(id, pickerItems.GetValueOrDefault(id), selected, L("Nothing of this kind in the game data."), 460 * s);
         if (pick == 0) { choice.ItemId = 0; Config.Save(); }
         else if (pick > 0 && listed != null) { choice.ItemId = listed[pick - 1].ItemId; Config.Save(); }
     }
@@ -569,7 +579,7 @@ internal sealed class CharacterPage : Page
     {
         var ranked = Ranked(kind, d);
         var nl = Environment.NewLine;
-        if (ranked.Count == 0) return nl + nl + "Check your character to see which add the most at your stats.";
+        if (ranked.Count == 0) return nl + nl + L("Check your character to see which add the most at your stats.");
         var stats = ranked[0].Stats;
         var lines = ranked.Select((r, i) =>
         {
@@ -577,9 +587,9 @@ internal sealed class CharacterPage : Page
             return $"{i + 1}. {r.C.Name}{(r.C.CanBeHq ? " (HQ)" : "")}: {string.Join(", ", gains)}";
         });
         var points = ClassJobs.StatName(d, 2);
-        return nl + nl + $"Best at your stats ({ClassJobs.StatName(d, 0)} {stats[0]:N0}, {ClassJobs.StatName(d, 1)} {stats[1]:N0}, {points} {stats[2]:N0}):"
+        return nl + nl + L($"Best at your stats ({ClassJobs.StatName(d, 0)} {stats[0]:N0}, {ClassJobs.StatName(d, 1)} {stats[1]:N0}, {points} {stats[2]:N0}):")
                + nl + string.Join(nl, lines)
-               + nl + nl + $"Ranked by what each adds at those stats, {points} counting double (it's what runs out first).";
+               + nl + nl + L($"Ranked by what each adds at those stats, {points} counting double (it's what runs out first).");
     }
 
     private static string Describe(ConsumableInfo c, bool hq, Discipline d)
@@ -590,7 +600,7 @@ internal sealed class CharacterPage : Page
             var value = useHq ? p.ValueHq : p.Value;
             var max = useHq ? p.MaxHq : p.Max;
             var stat = ClassJobs.StatName(d, p.StatIndex);
-            return p.Relative ? $"{stat} +{value}% (max {max})" : $"{stat} +{value}";
+            return p.Relative ? L($"{stat} +{value}% (max {max})") : $"{stat} +{value}";
         });
         return string.Join(", ", parts) + (useHq ? ", HQ" : "");
     }

@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Numerics;
 using Provenance.Core.Logic.Nav.Links;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Game;
 
@@ -135,7 +136,7 @@ internal sealed class Vnavmesh : INavigator
 
     public string Name => "vnavmesh";
     public string Owner => "vnavmesh's";
-    public string MapName => "vnavmesh's map";
+    public string MapName => L("vnavmesh's map");
     public bool Available => Ipc.IsLoaded(InternalName);
     public bool Ready => Ipc.Func("vnavmesh.Nav.IsReady", false);
     public float BuildProgress => Ipc.Func("vnavmesh.Nav.BuildProgress", -1f);
@@ -271,6 +272,6 @@ internal static class Vnav
     {
         if (!IsOwn || hinted) return "";
         hinted = true;
-        return " You can switch back to vnavmesh under Settings › Navigation.";
+        return L(" You can switch back to vnavmesh under Settings › Navigation.");
     }
 }

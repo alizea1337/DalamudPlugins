@@ -8,6 +8,7 @@ using FFXIVClientStructs.FFXIV.Client.Game.Event;
 using Provenance.Core.Data;
 using Provenance.Core.Logic.Fishing;
 using Provenance.Core.Logic.Gathering;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Game.Fishing;
 
@@ -264,7 +265,7 @@ internal sealed unsafe class Angler : IDisposable
         if (disposed) return;
         if (!Wire())
         {
-            Failure = hooks.Failure ?? "Rod fishing can't run: the fishing hooks aren't available.";
+            Failure = hooks.Failure ?? L("Rod fishing can't run: the fishing hooks aren't available.");
             Status = Failure;
             return;
         }
@@ -290,7 +291,7 @@ internal sealed unsafe class Angler : IDisposable
         territory = Services.ClientState.TerritoryType;
         hadIntuition = HasStatus(FishingIds.IntuitionStatus);
         Active = true;
-        Status = $"Fishing for {TargetName()}";
+        Status = L($"Fishing for {TargetName()}");
         if (plan.Mission is { } m)
         {
             Services.Log.Information($"[Angler] Mission fishing at {job.Spot.Name} ({job.Spot.Id}): {m.Describe()}; routes "
@@ -315,7 +316,7 @@ internal sealed unsafe class Angler : IDisposable
         catch (Exception e)
         {
             Services.Log.Error(e, "[Angler] Tick");
-            Fail("Rod fishing stopped on an unexpected error (see the Dalamud log).");
+            Fail(L("Rod fishing stopped on an unexpected error (see the Dalamud log)."));
         }
     }
 
@@ -480,7 +481,7 @@ internal sealed unsafe class Angler : IDisposable
                     if (now - unknownPromptSince > UnknownPromptLimit)
                     {
                         unknownPromptSince = null;
-                        Fail("A yes/no Provenance doesn't know is up after a catch; answer it, then start again.");
+                        Fail(L("A yes/no Provenance doesn't know is up after a catch; answer it, then start again."));
                     }
                     return;
                 default:
@@ -516,14 +517,14 @@ internal sealed unsafe class Angler : IDisposable
                 failedCasts = 0;
                 // A window that opens (and closes) during the fight still counts as seen.
                 if (plan!.Window.IsOpen(DateTimeOffset.UtcNow)) windowSeenOpen = true;
-                Status = "In combat; fishing after the fight";
+                Status = L("In combat; fishing after the fight");
                 return;
             }
             if (castSentUntil is { } until)
             {
                 if (phase is RodPhase.Ready or RodPhase.Idle && now < until) return;
                 castSentUntil = null;
-                if (phase is RodPhase.Ready or RodPhase.Idle) CastDidntGoOut("the line didn't go out");
+                if (phase is RodPhase.Ready or RodPhase.Idle) CastDidntGoOut(L("the line didn't go out"));
             }
             if (phase is not (RodPhase.LineOut or RodPhase.Ready or RodPhase.Idle) || now < nextDecision) return;
             nextDecision = now + (phase == RodPhase.LineOut ? LineOutThrottle : ReadyThrottle);
@@ -616,7 +617,7 @@ internal sealed unsafe class Angler : IDisposable
                 progress.Clear();
                 predatorsDoneAt = null;
                 if (++intuitionMisses >= MaxIntuitionMisses)
-                    Fail($"Fisher's Intuition for {Name(p.Target.ItemId)} didn't come after catching its fish {MaxIntuitionMisses} times over.");
+                    Fail(L($"Fisher's Intuition for {Name(p.Target.ItemId)} didn't come after catching its fish {MaxIntuitionMisses} times over."));
                 else Services.Log.Information("[Angler] Every predator caught but no Fisher's Intuition; counting them again");
             }
         }
@@ -690,7 +691,7 @@ internal sealed unsafe class Angler : IDisposable
                     nextDecision = now + LineOutThrottle;
                     return;
                 }
-                Status = $"Using {FishAccess.ActionName(move.Id)}";
+                Status = L($"Using {FishAccess.ActionName(move.Id)}");
                 Services.Log.Debug($"[Angler] {FishAccess.ActionName(move.Id)} (GP {s.Gp})");
                 if (move.Id is FishingIds.AmbitiousLure or FishingIds.ModestLure) lureAt = now;
                 else Lock(now);
@@ -698,7 +699,7 @@ internal sealed unsafe class Angler : IDisposable
             case RodMoveKind.Drink:
                 if (move.Cordial is { } cordial && Cordials.Drink(cordial))
                 {
-                    Status = $"Drinking {Cordials.Name(cordial)}";
+                    Status = L($"Drinking {Cordials.Name(cordial)}");
                     Services.Log.Debug($"[Angler] Drank {Cordials.Name(cordial)} at {s.Gp} GP");
                 }
                 Lock(now);
@@ -719,12 +720,12 @@ internal sealed unsafe class Angler : IDisposable
                     }
                     if (++baitTries > MaxBaitTries)
                     {
-                        Fail($"Couldn't put {Name(move.Id)} on the line.");
+                        Fail(L($"Couldn't put {Name(move.Id)} on the line."));
                         return;
                     }
                 }
                 RodGame.ChangeBait(move.Id);
-                Status = $"Putting {Name(move.Id)} on the line";
+                Status = L($"Putting {Name(move.Id)} on the line");
                 Lock(now);
                 return;
             case RodMoveKind.Cast or RodMoveKind.Mooch:
@@ -732,32 +733,32 @@ internal sealed unsafe class Angler : IDisposable
                 if (!Cast(move.Id))
                 {
                     // Once, also when the game already said so while the action was pressed.
-                    if (failedCasts == failedBefore) CastDidntGoOut("the game refused it");
+                    if (failedCasts == failedBefore) CastDidntGoOut(L("the game refused it"));
                     nextDecision = now + TimeSpan.FromSeconds(1);
                     return;
                 }
                 castSentUntil ??= now + CastConfirm;
                 job?.Ownership?.Issued(FishingGear.Rod, now);
-                Status = move.Kind == RodMoveKind.Mooch ? $"Mooching for {Name(move.Fish)}" : CastStatus(move.Fish, s);
+                Status = move.Kind == RodMoveKind.Mooch ? L($"Mooching for {Name(move.Fish)}") : CastStatus(move.Fish, s);
                 return;
             case RodMoveKind.Hook:
                 var hookAt = now + TimeSpan.FromMilliseconds(rng.Next(HookDelayMin, HookDelayMax));
                 scheduled = (move, hookAt > lockUntil ? hookAt : lockUntil, now + BiteRetry);
-                Status = move.Fish != 0 ? $"Hooking {Name(move.Fish)}" : "Hooking";
+                Status = move.Fish != 0 ? L($"Hooking {Name(move.Fish)}") : L("Hooking");
                 Services.Log.Debug($"[Angler] {s.Tug} bite at {s.SinceCast:0.0} s: {FishAccess.ActionName(move.Id)} for {Name(move.Fish)}");
                 return;
             case RodMoveKind.Rest when move.AfterBite:
                 scheduled = (move, now + TimeSpan.FromMilliseconds(rng.Next(RestDelayMin, RestDelayMax)), now + BiteRetry);
-                Status = "Letting the bite go";
+                Status = L("Letting the bite go");
                 Services.Log.Debug($"[Angler] {s.Tug} bite at {s.SinceCast:0.0} s: not wanted, Rest");
                 return;
             case RodMoveKind.Rest:
                 if (!RodGame.Use(FishingIds.Rest)) return;
-                Status = ending != CatchEnd.None ? "Reeling in" : "Reeling in to cast again";
+                Status = ending != CatchEnd.None ? L("Reeling in") : L("Reeling in to cast again");
                 Services.Log.Debug($"[Angler] Rest at {s.SinceCast:0.0} s{(ending != CatchEnd.None ? $" ({ending})" : "")}");
                 return;
             case RodMoveKind.Quit:
-                if (RodGame.Use(FishingIds.Quit)) Status = "Stowing the rod";
+                if (RodGame.Use(FishingIds.Quit)) Status = L("Stowing the rod");
                 Lock(now);
                 return;
             case RodMoveKind.End:
@@ -787,17 +788,17 @@ internal sealed unsafe class Angler : IDisposable
         var target = TargetName();
         Status = move.Wait switch
         {
-            RodWait.Window when s.Intuition => $"Holding Fisher's Intuition until {target} bites ({Until(s.Window.OpensIn)})",
+            RodWait.Window when s.Intuition => L($"Holding Fisher's Intuition until {target} bites ({Until(s.Window.OpensIn)})"),
             // The last catch for Fisher's Intuition waits until the intuition would last into the window.
-            RodWait.Window when move.Fish != 0 && move.Fish != plan!.Target.ItemId => $"Holding back the last {Name(move.Fish)} for Fisher's Intuition: {target} bites {Until(s.Window.OpensIn)}",
-            RodWait.Window => $"Waiting for {target} to bite ({Until(s.Window.OpensIn)})",
-            RodWait.Predator => $"Waiting for {Name(move.Fish)} to bite ({Until(s.PredatorWindow(move.Fish).OpensIn)}), caught first for Fisher's Intuition",
-            RodWait.Intuition => "Waiting for Fisher's Intuition",
-            RodWait.Gp => $"Waiting for GP for the lure ({s.Gp} GP)",
-            RodWait.Action when move.Id == FishingIds.Quit => "Stowing the rod",
-            RodWait.Action when move.Id == FishingIds.Cast => "Waiting until a cast is possible",
-            RodWait.Action when move.Id is FishingIds.Mooch or FishingIds.MoochII => "Mooching",
-            _ when phase == RodPhase.LineOut => $"Waiting for a bite ({s.SinceCast:0} s)",
+            RodWait.Window when move.Fish != 0 && move.Fish != plan!.Target.ItemId => L($"Holding back the last {Name(move.Fish)} for Fisher's Intuition: {target} bites {Until(s.Window.OpensIn)}"),
+            RodWait.Window => L($"Waiting for {target} to bite ({Until(s.Window.OpensIn)})"),
+            RodWait.Predator => L($"Waiting for {Name(move.Fish)} to bite ({Until(s.PredatorWindow(move.Fish).OpensIn)}), caught first for Fisher's Intuition"),
+            RodWait.Intuition => L("Waiting for Fisher's Intuition"),
+            RodWait.Gp => L($"Waiting for GP for the lure ({s.Gp} GP)"),
+            RodWait.Action when move.Id == FishingIds.Quit => L("Stowing the rod"),
+            RodWait.Action when move.Id == FishingIds.Cast => L("Waiting until a cast is possible"),
+            RodWait.Action when move.Id is FishingIds.Mooch or FishingIds.MoochII => L("Mooching"),
+            _ when phase == RodPhase.LineOut => L($"Waiting for a bite ({s.SinceCast:0} s)"),
             _ => Status,
         };
     }
@@ -805,10 +806,10 @@ internal sealed unsafe class Angler : IDisposable
     /// <summary>"in 8 min", "in under a minute", "in 2 h 05 min" (a mooch chain's or a predator's window can be hours away).</summary>
     private static string Until(TimeSpan? opensIn)
     {
-        if (opensIn is not { } t) return "not soon";
-        if (t < TimeSpan.FromMinutes(1)) return "in under a minute";
+        if (opensIn is not { } t) return L("not soon");
+        if (t < TimeSpan.FromMinutes(1)) return L("in under a minute");
         var minutes = (int)Math.Ceiling(t.TotalMinutes);
-        return minutes < 60 ? $"in {minutes} min" : $"in {minutes / 60} h {minutes % 60:00} min";
+        return minutes < 60 ? L($"in {minutes} min") : L($"in {minutes / 60} h {minutes % 60:00} min");
     }
 
     private string CastStatus(uint fish, RodSnapshot s)
@@ -816,9 +817,9 @@ internal sealed unsafe class Angler : IDisposable
         if (plan is { NeedsIntuition: true } p && !s.Intuition)
         {
             var have = p.Predators.Sum(r => Math.Min(r.Count, s.Caught(r.Fish.ItemId)));
-            return $"Casting for {Name(fish)}: Fisher's Intuition {have} of {p.Predators.Sum(r => r.Count)}";
+            return L($"Casting for {Name(fish)}: Fisher's Intuition {have} of {p.Predators.Sum(r => r.Count)}");
         }
-        return $"Casting for {Name(fish)}";
+        return L($"Casting for {Name(fish)}");
     }
 
     /// <summary>A hook or Rest that waited out its delay: sent while the fish still bites (a Rest also while the line is out).</summary>
@@ -855,7 +856,7 @@ internal sealed unsafe class Angler : IDisposable
         }
         Services.Log.Warning($"[Angler] A bite without a readable tug at {(DateTime.UtcNow - castAt).TotalSeconds:0.0} s");
         if (++unknownTugs >= MaxUnknownTugs)
-            Fail("Rod fishing can't read the bites (the bite animation hook isn't working; the game may have been updated).");
+            Fail(L("Rod fishing can't read the bites (the bite animation hook isn't working; the game may have been updated)."));
     }
 
     /// <summary>A cast that didn't go out counts once toward <see cref="MaxFailedCasts"/> (the 4-second check doesn't count it again).</summary>
@@ -945,13 +946,13 @@ internal sealed unsafe class Angler : IDisposable
                 break;
             case RodMessage.CastFailed:
                 // Only for a cast still waiting to go out: one already counted (refused, or timed out) isn't counted again.
-                if (castSentUntil != null) CastDidntGoOut("unable to fish at this time");
+                if (castSentUntil != null) CastDidntGoOut(L("unable to fish at this time"));
                 break;
             case RodMessage.BaitTooHigh:
                 // The refused change leaves the old bait on the line: name the one that was being put on.
                 var equipped = RodGame.Read().Bait;
                 var tooHigh = baitTried != 0 && baitTried != equipped ? baitTried : equipped != 0 ? equipped : job?.Bait ?? 0;
-                Fail($"Your Fisher level is too low for {Name(tooHigh)}.");
+                Fail(L($"Your Fisher level is too low for {Name(tooHigh)}."));
                 break;
             case RodMessage.LureHit:
                 // The lure's general success counts only when the lure fish's own line is unknown.
@@ -1045,14 +1046,14 @@ internal sealed unsafe class Angler : IDisposable
         if (Failure == null)
             Status = Signal switch
             {
-                AnglerSignal.Done => "Caught enough",
-                AnglerSignal.Wary => "The fish became wary",
-                AnglerSignal.Amiss => "The fish sense something amiss",
-                AnglerSignal.NoBait => "Out of bait",
-                AnglerSignal.CantCast => "Can't cast from here",
-                AnglerSignal.WindowClosed => "The fish stopped biting",
-                AnglerSignal.NoTargets => "Nothing left here counts for the mission",
-                _ => "Stopped",
+                AnglerSignal.Done => L("Caught enough"),
+                AnglerSignal.Wary => L("The fish became wary"),
+                AnglerSignal.Amiss => L("The fish sense something amiss"),
+                AnglerSignal.NoBait => L("Out of bait"),
+                AnglerSignal.CantCast => L("Can't cast from here"),
+                AnglerSignal.WindowClosed => L("The fish stopped biting"),
+                AnglerSignal.NoTargets => L("Nothing left here counts for the mission"),
+                _ => L("Stopped"),
             };
         Services.Log.Information($"[Angler] Session over: {Signal} after {Casts} casts");
     }
@@ -1071,36 +1072,36 @@ internal sealed unsafe class Angler : IDisposable
     private static bool UseAction(uint id) => FishingIds.IsDutyAction(id) ? DutyActions.Use(id) : RodGame.Use(id);
 
     /// <summary>What the session fishes for, for the status line and the log: the target's name, or the mission's fish.</summary>
-    private string TargetName() => job?.Mission != null ? "the mission's fish" : Name(job?.Target.ItemId ?? 0);
+    private string TargetName() => job?.Mission != null ? L("the mission's fish") : Name(job?.Target.ItemId ?? 0);
 
     private static string Name(uint item)
     {
-        if (item == 0) return "no bait";
+        if (item == 0) return L("no bait");
         var name = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Item>().GetRowOrDefault(item)?.Name.ExtractText();
-        return string.IsNullOrEmpty(name) ? $"item {item}" : name;
+        return string.IsNullOrEmpty(name) ? L($"item {item}") : name;
     }
 
     private static string Describe(CatchProblem problem, AnglerJob job)
     {
         var target = Name(job.Target.ItemId);
-        var spot = job.Spot.Name.Length > 0 ? job.Spot.Name : "this fishing hole";
+        var spot = job.Spot.Name.Length > 0 ? job.Spot.Name : L("this fishing hole");
         if (job.Mission != null)
             return problem.Kind switch
             {
-                CatchProblemKind.NoBait => "The mission hands out no bait, and none is known for its fish.",
-                CatchProblemKind.MissingAction => $"The mission needs {FishAccess.ActionName(problem.Action)}, which this Fisher hasn't learned yet.",
-                _ => "None of the mission's fish can be fished for here.",
+                CatchProblemKind.NoBait => L("The mission hands out no bait, and none is known for its fish."),
+                CatchProblemKind.MissingAction => L($"The mission needs {FishAccess.ActionName(problem.Action)}, which this Fisher hasn't learned yet."),
+                _ => L("None of the mission's fish can be fished for here."),
             };
         return problem.Kind switch
         {
-            CatchProblemKind.Spear => $"{Name(problem.Item)} is caught by spearfishing, not with a rod.",
-            CatchProblemKind.Ocean => $"{Name(problem.Item)} is only caught on ocean fishing voyages.",
-            CatchProblemKind.NoBait => $"No bait is known for {Name(problem.Item)}.",
-            CatchProblemKind.UnknownFish => $"{Name(problem.Item)} is missing from the fish data, so {target} can't be fished for.",
-            CatchProblemKind.MissingAction => $"Catching {Name(problem.Item)} needs {FishAccess.ActionName(problem.Action)}, which this Fisher hasn't learned yet.",
-            CatchProblemKind.NestedIntuition => $"{Name(problem.Item)} needs Fisher's Intuition of its own, so {target} can't be fished for.",
-            CatchProblemKind.NotAtSpot => $"{Name(problem.Item)} doesn't bite at {spot}, so Fisher's Intuition for {target} can't be built there.",
-            _ => $"{target} can't be fished for.",
+            CatchProblemKind.Spear => L($"{Name(problem.Item)} is caught by spearfishing, not with a rod."),
+            CatchProblemKind.Ocean => L($"{Name(problem.Item)} is only caught on ocean fishing voyages."),
+            CatchProblemKind.NoBait => L($"No bait is known for {Name(problem.Item)}."),
+            CatchProblemKind.UnknownFish => L($"{Name(problem.Item)} is missing from the fish data, so {target} can't be fished for."),
+            CatchProblemKind.MissingAction => L($"Catching {Name(problem.Item)} needs {FishAccess.ActionName(problem.Action)}, which this Fisher hasn't learned yet."),
+            CatchProblemKind.NestedIntuition => L($"{Name(problem.Item)} needs Fisher's Intuition of its own, so {target} can't be fished for."),
+            CatchProblemKind.NotAtSpot => L($"{Name(problem.Item)} doesn't bite at {spot}, so Fisher's Intuition for {target} can't be built there."),
+            _ => L($"{target} can't be fished for."),
         };
     }
 }
