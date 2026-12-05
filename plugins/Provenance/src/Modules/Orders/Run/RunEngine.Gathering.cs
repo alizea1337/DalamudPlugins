@@ -242,7 +242,7 @@ internal sealed partial class RunEngine
 
         if (Crafter.IsPaused)
         {
-            if (Phase == RunPhase.Stopping) { Stop(pendingStop ?? "Stopped.", pendingStopProblem, now: true); return; }
+            if (Phase == RunPhase.Stopping) { Stop(pendingStop ?? L("Stopped."), pendingStopProblem, now: true); return; }
             if (Phase == RunPhase.Pausing) { Phase = RunPhase.Paused; Headline = L("Paused"); Detail = L("Resume to carry on."); Add(L("Paused."), false); return; }
             if (yielding) { HandBackToGathering(log: true); return; }
         }

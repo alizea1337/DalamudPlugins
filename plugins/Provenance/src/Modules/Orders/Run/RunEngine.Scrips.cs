@@ -209,7 +209,7 @@ internal sealed partial class RunEngine
         {
             Detail = Books.Status;
             if (Books.Failure is { } why) { Stop(why, true, now: true); return; }
-            if (Phase == RunPhase.Stopping) { Stop(pendingStop ?? "Stopped.", pendingStopProblem, now: true); return; }
+            if (Phase == RunPhase.Stopping) { Stop(pendingStop ?? L("Stopped."), pendingStopProblem, now: true); return; }
             if (!Books.Finished) return; // a pause waits until the books are bought
             plans.Invalidate();
             ReadBooks();

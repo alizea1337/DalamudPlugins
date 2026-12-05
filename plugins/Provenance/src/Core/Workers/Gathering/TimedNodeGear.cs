@@ -3,6 +3,7 @@ using Dalamud.Game.ClientState.Conditions;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Character;
 using Provenance.Core.Logic.Gathering;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Workers.Gathering;
 
@@ -30,34 +31,34 @@ internal sealed class TimedNodeGear
         var logOpen = current != job && (Interact.IsOpen("RecipeNote") || Interact.IsOpen("WKSRecipeNotebook"));
         var step = preparation.Next(DateTime.UtcNow, job, current, blocked || GameState.InCraftingStance && !logOpen,
             c[ConditionFlag.Mounted], NeedsSneak(job, territory));
-        status = current != job ? $"Changing to {ClassJobs.Abbreviation(job)}" : "Getting ready to travel to the node";
+        status = current != job ? L($"Changing to {ClassJobs.Abbreviation(job)}") : L("Getting ready to travel to the node");
         failure = null;
         switch (step)
         {
             case TimedNodeStep.Ready: return true;
             case TimedNodeStep.Dismount:
-                status = current != job ? "Dismounting to change gear" : "Dismounting to use Sneak";
+                status = current != job ? L("Dismounting to change gear") : L("Dismounting to use Sneak");
                 Travel.GetOff();
                 break;
             case TimedNodeStep.Equip:
                 if (logOpen)
                 {
-                    status = "Closing the crafting log to change gear";
+                    status = L("Closing the crafting log to change gear");
                     Interact.Close("RecipeNote");
                     Interact.Close("WKSRecipeNotebook");
                     break;
                 }
                 var set = GameState.BestGearset(job);
-                if (set < 0) failure = $"No gearset saved for {ClassJobs.Abbreviation(job)}.";
+                if (set < 0) failure = L($"No gearset saved for {ClassJobs.Abbreviation(job)}.");
                 else GameState.EquipGearset(set);
                 break;
             case TimedNodeStep.Sneak:
-                status = "Using Sneak before approaching the node";
+                status = L("Using Sneak before approaching the node");
                 GatherActions.Use(GatherActions.Sneak(job).Action);
                 break;
             case TimedNodeStep.TimedOut:
-                failure = current != job ? $"Couldn't change to {ClassJobs.Abbreviation(job)} for the timed node."
-                    : "Couldn't get ready to approach the timed node. Check that you can move and use Sneak.";
+                failure = current != job ? L($"Couldn't change to {ClassJobs.Abbreviation(job)} for the timed node.")
+                    : L("Couldn't get ready to approach the timed node. Check that you can move and use Sneak.");
                 break;
         }
         return false;

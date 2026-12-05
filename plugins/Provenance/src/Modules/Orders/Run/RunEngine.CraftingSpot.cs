@@ -51,14 +51,14 @@ internal sealed partial class RunEngine
         var next = decision.NextWindow!.Value;
         if (action == WaitAction.ContinueTrip)
         {
-            Headline = (craft ? "Going to craft at " : "Going to wait at ") + placeBetweenWhat;
+            Headline = craft ? L($"Going to craft at {placeBetweenWhat}") : L($"Going to wait at {placeBetweenWhat}");
             Detail = Home.Status;
             if (!Home.Finished) return true;
             if (Home.Failure != null || Home.Dropped || !SafeHere())
             {
-                var why = Home.Failure ?? (Home.Dropped ? "The place is no longer available." : "This spot is outside the safe area.");
+                var why = Home.Failure ?? (Home.Dropped ? L("The place is no longer available.") : L("This spot is outside the safe area."));
                 NoteFailed(placeBetweenId, placeBetweenWhat);
-                WaitTripFailed($"Couldn't get to {placeBetweenWhat}. {why}");
+                WaitTripFailed(L($"Couldn't get to {placeBetweenWhat}. {why}"));
             }
             else if (craft)
             {
@@ -98,7 +98,7 @@ internal sealed partial class RunEngine
         }
         if (place == null || !Home.BeginSpot(place, p => p.CraftHere, allowLocalTeleport: action != WaitAction.LocalCrystal))
         {
-            WaitTripFailed("Couldn't find a reachable safe place.");
+            WaitTripFailed(L("Couldn't find a reachable safe place."));
             return true;
         }
         Gather.Pause();
@@ -106,7 +106,7 @@ internal sealed partial class RunEngine
         placeBetween = true;
         placeBetweenId = place.Id;
         placeBetweenWhat = place.Id == 0 ? place.Zone : PlaceWords.Describe(place);
-        Headline = (craft ? "Going to craft at " : "Going to wait at ") + placeBetweenWhat;
+        Headline = craft ? L($"Going to craft at {placeBetweenWhat}") : L($"Going to wait at {placeBetweenWhat}");
         Detail = Home.Status;
         Add(Headline + ".", false);
         return true;
@@ -142,7 +142,7 @@ internal sealed partial class RunEngine
         gatheringWait.Reset();
         Crafter.Resume();
         Headline = CraftingWhile();
-        Add(CraftMeanwhileReason(next) + "; " + L("crafting in the meantime."), false);
+        Add(L($"{CraftMeanwhileReason(next)}; crafting in the meantime."), false);
     }
 
     /// <summary>

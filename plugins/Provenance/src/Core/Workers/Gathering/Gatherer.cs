@@ -652,11 +652,11 @@ internal sealed unsafe class Gatherer
                     }
                     if (spots.Count == 0 || node.Mask == Eorzea.AllHours)
                     {
-                        GiveUpGroup($"Couldn't confirm the spawn spots and next opening for {Catalog.ItemName(current.Value.ItemId)}.");
+                        GiveUpGroup(L($"Couldn't confirm the spawn spots and next opening for {Catalog.ItemName(current.Value.ItemId)}."));
                         return;
                     }
                     if (TimedWindows.RetryAfterSweep(node.TerritoryId, node.BaseId, node.Mask, now))
-                        log($"No node found at the {Catalog.ItemName(current.Value.ItemId)} spawn spots this window. Trying again at its next opening.", false);
+                        log(L($"No node found at the {Catalog.ItemName(current.Value.ItemId)} spawn spots this window. Trying again at its next opening."), false);
                     Go(Step.Choose);
                     return;
                 }
@@ -736,7 +736,7 @@ internal sealed unsafe class Gatherer
                     return;
                 case SpotArrival.Unreachable:
                     if (live != null && liveDestination?.Id != live.GameObjectId) { NextSpot(); return; }
-                    FailedTimedSpot(liveDestination?.Spot ?? spot, $"Couldn't reach the {Catalog.ItemName(current!.Value.ItemId)} spawn spot.");
+                    FailedTimedSpot(liveDestination?.Spot ?? spot, L($"Couldn't reach the {Catalog.ItemName(current!.Value.ItemId)} spawn spot."));
                     return;
                 case SpotArrival.Empty:
                     NextSpot();
@@ -759,7 +759,7 @@ internal sealed unsafe class Gatherer
 
     private void WaitForSkippedNode()
     {
-        Status = "Waiting to check the node again";
+        Status = L("Waiting to check the node again");
         Go(Step.Buffs, 0.5);
     }
 

@@ -10,6 +10,7 @@ using Provenance.Core.Game;
 using Provenance.Core.Logic.Character;
 using Provenance.Core.Logic.Diagnostics;
 using Provenance.Core.Logic.Planning;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Data;
 
@@ -217,7 +218,7 @@ internal static class BugReport
     }
 
     /// <summary>A size in plain words: "840 characters", "21 KB".</summary>
-    public static string Size(int length) => length < 1024 ? $"{length} characters" : $"{Math.Max(1, (int)Math.Round(length / 1024.0))} KB";
+    public static string Size(int length) => length < 1024 ? L($"{length} characters") : L($"{Math.Max(1, (int)Math.Round(length / 1024.0))} KB");
 
     private static readonly JsonSerializerOptions Json = new() { Converters = { new JsonStringEnumConverter() } };
 

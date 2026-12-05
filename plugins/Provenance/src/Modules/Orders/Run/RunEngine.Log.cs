@@ -180,7 +180,7 @@ internal sealed partial class RunEngine
     private string ItemName(uint itemId) => core.Plans.Catalog?.ItemName(itemId) ?? L($"item {itemId}");
 
     /// <summary>"12 min", "under a minute": <see cref="Estimator.Describe"/> without "about".</summary>
-    private static string Short(TimeSpan span) => Estimator.Describe(span).Replace("about ", "");
+    private static string Short(TimeSpan span) => Estimator.Describe(span).Replace(L("about "), "").Trim();
 
     private void Add(string text, bool problem)
     {

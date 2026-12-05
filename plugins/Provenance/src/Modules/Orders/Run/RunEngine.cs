@@ -10,6 +10,7 @@ using Provenance.Core.Logic.Planning;
 using Provenance.Core.Logic.Run;
 using Provenance.Core.Workers;
 using Provenance.Modules.Orders.Logic;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Orders.Run;
 
@@ -213,13 +214,15 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         Gather = new Core.Workers.Gathering.Gatherer(core, Add, automaticReduction: !hosted) { ProtectManualNodes = hosted };
         Fish = new Core.Workers.Fishing.Fisher(core, Add, () => GilLeft, angler, automaticReduction: !hosted, spending: vendorSpending)
             { ProtectManualGear = hosted };
-        cleanup = new ExtrasCleanup(Add, id => core.Plans.Catalog?.ItemName(id) ?? "item " + id);
+        cleanup = new ExtrasCleanup(Add, id => core.Plans.Catalog?.ItemName(id) ?? L($"item {id}"));
         startChecks = new StartChecks(core, plans, owner ?? this, () => ActivePlan, () => RetainerWork().Count, () => { HuntOrders(out var noSpot); return noSpot; });
     }
 
     public RunPhase Phase { get; private set; } = RunPhase.Idle;
     public RunStage Stage { get; private set; } = RunStage.Gather;
-    public string Headline { get; private set; } = "Not running";
+    /// <summary>Null until the first run, read as "Not running" in the language in use.</summary>
+    private string? headline;
+    public string Headline { get => headline ?? L("Not running"); private set => headline = value; }
     public string Detail { get; private set; } = "";
     public DateTime? StartedAt { get; private set; }
     public DateTime? EndedAt { get; private set; }
@@ -247,7 +250,7 @@ internal sealed partial class RunEngine : IDisposable, IActivity
     public TimeSpan? NextWindow { get; private set; }
 
     string IActivity.Name => "run";
-    string IActivity.BusyMessage => "An order run is going; stop it first.";
+    string IActivity.BusyMessage => L("An order run is going; stop it first.");
     bool IActivity.Paused => Phase == RunPhase.Paused;
     void IActivity.Unload() => Dispose();
 
@@ -284,7 +287,7 @@ internal sealed partial class RunEngine : IDisposable, IActivity
 
     public void Start()
     {
-        if (TryStart() is { } why) Notify("Can't start: " + why, true);
+        if (TryStart() is { } why) Notify(L($"Can't start: {why}"), true);
     }
 
     private string? TryStart()
@@ -344,14 +347,14 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         {
             // The scrips at hand buy some books or materials now; buying them first leaves room under the cap for the round.
             BeginBookStop();
-            if (Active) Notify("Run started for " + plans.Order.Name + ".", false);
+            if (Active) Notify(L($"Run started for {plans.Order.Name}."), false);
             return null;
         }
         if (scripPhase) LogScripRound("Earning scrips first: ");
 
         // Retainers first (a book may be with a retainer), then books, vendors, gathering, crafting.
         StartRetainers();
-        if (Active) Notify("Run started for " + plans.Order.Name + ".", false);
+        if (Active) Notify(L($"Run started for {plans.Order.Name}."), false);
         return null;
     }
 
@@ -396,16 +399,16 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         if (DateTime.UtcNow < nextCheck) return;
         nextCheck = DateTime.UtcNow + CheckEvery;
 
-        if (!Services.ClientState.IsLoggedIn) { Stop("You logged out.", true, now: true); return; }
+        if (!Services.ClientState.IsLoggedIn) { Stop(L("You logged out."), true, now: true); return; }
         var player = Services.Objects.LocalPlayer;
         if (player == null) return; // zoning
         if (HandleKnockOut(player.IsDead)) return;
-        if (Stock.FreeSlots() <= MinFreeSlots && Phase != RunPhase.Stopping) { Stop($"Only {MinFreeSlots} inventory slots left.", true); return; }
+        if (Stock.FreeSlots() <= MinFreeSlots && Phase != RunPhase.Stopping) { Stop(L($"Only {MinFreeSlots} inventory slots left."), true); return; }
         if (HandleDuty()) return;
         var maxMinutes = core.Config.Security.MaxRunMinutes;
         if (maxMinutes > 0 && StartedAt is { } began && DateTime.Now - began > TimeSpan.FromMinutes(maxMinutes) && Phase == RunPhase.Running)
         {
-            Stop($"The run reached its time limit of {maxMinutes} minutes (Security tab).", true);
+            Stop(L($"The run reached its time limit of {maxMinutes} minutes (Security tab)."), true);
             return;
         }
 
@@ -438,7 +441,7 @@ internal sealed partial class RunEngine : IDisposable, IActivity
             // A one-off glitch is logged; one that keeps coming back stops the run.
             var now = DateTime.UtcNow;
             if (now - workerErrorsSince > TimeSpan.FromSeconds(10)) { workerErrorsSince = now; workerErrors = 0; }
-            if (++workerErrors >= 5) workerError ??= (which == Worker.Fish ? "Fishing hit an error: " : "Gathering hit an error: ") + e.Message;
+            if (++workerErrors >= 5) workerError ??= which == Worker.Fish ? L($"Fishing hit an error: {e.Message}") : L($"Gathering hit an error: {e.Message}");
         }
     }
 
@@ -447,8 +450,8 @@ internal sealed partial class RunEngine : IDisposable, IActivity
     {
         Detail = status;
         if (failure != null) { Stop(failure, true, now: true); return; }
-        if (Phase == RunPhase.Stopping) { Stop(pendingStop ?? "Stopped.", pendingStopProblem, now: true); return; }
-        if (paused && Phase == RunPhase.Pausing) { Phase = RunPhase.Paused; Headline = "Paused"; Add("Paused.", false); return; }
+        if (Phase == RunPhase.Stopping) { Stop(pendingStop ?? L("Stopped."), pendingStopProblem, now: true); return; }
+        if (paused && Phase == RunPhase.Pausing) { Phase = RunPhase.Paused; Headline = L("Paused"); Add(L("Paused."), false); return; }
         if (finished && Phase == RunPhase.Running) next();
     }
 
