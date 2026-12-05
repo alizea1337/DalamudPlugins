@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.34.0
+
+**German, timed nodes done properly, safer combat and manual flying take-off**
+
+- **German.** Provenance can show its window, its tour and its run messages in German. Pick it on Settings → Interface, or in the tour's first step. *Automatic* follows the game's language. Item, place and NPC names always come from the game.
+- **Timed nodes.** *Go to the next timed node while waiting* sets off only shortly before the node opens (the time under *Back to gathering*) instead of straight away. During longer waits the run crafts, or waits by an aetheryte or at a saved crafting place, instead of standing in the field. A gathered node is left alone until its next opening, so the run no longer circles its spawn spots. When several nodes the order needs are open at once, it gathers them all in that window. The gathering job and Sneak are set just before setting off. An interrupted order keeps its timed gathering count for each character. Unspoiled, legendary, folklore and ephemeral nodes can only be gathered on your Home World; Provenance now says so instead of searching.
+- **Combat.** After the last monster drop, the run waits for 5 quiet seconds before the next step, also after a pause, a duty or being knocked out; if the fight goes on for a minute, the run stops and says why. Monsters that attack you or your chocobo are fought off, also passive ones, and a monster another player has claimed is left alone. Fights, approaches and chocobo summons have limits, so a run can't get stuck on them. Items taken from a retainer are counted once.
+- **Chat updates.** Settings → General has *Updates in the chat*. Turn it off to keep Provenance's updates ("Run started", "Arrived." and so on) out of the chat. Errors, warnings and answers to /prov commands always show.
+- **Navigation.** Flying take-off works with *Flying Mount Takeoff* set to *Manual*: Provenance presses jump again while the mount is in the air. In a zone whose map is still being built, a trip waits up to 20 seconds for the map along its way before setting off, instead of failing or taking a poor route, and a map that is still loading no longer counts as being stuck. Flags and markers whose ground isn't built yet are resolved once it is. Moving targets keep their wait, and talking to someone or walking to the ship's rail on Ocean Fishing allows for it.
+
 ## 0.33.0
 
 **A new compact view, reworked pages, steadier combat, and quest and order fixes**
