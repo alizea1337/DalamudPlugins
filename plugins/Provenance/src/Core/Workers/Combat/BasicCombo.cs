@@ -91,16 +91,23 @@ internal static unsafe class BasicCombo
             return Ready(step, targetId);
         }
 
-        var last = am->Combo.Timer > 0 ? am->Combo.Action : 0;
-        for (var i = 0; i < learned.Count - 1; i++)
+        // The chain from the game's own combo data (Heated Slug Shot continues Heated Split Shot), continuing the combo
+        // the game remembers, or the weaponskill used last while its combo window is open.
+        var last = Logic.Combat.ComboChain.Last(am->Combo.Action, am->Combo.Timer > 0, lastUsed, DateTime.UtcNow - lastUsedAt, ComboWindow);
+        var actions = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Action>();
+        var steps = learned.Select(a =>
         {
-            if (am->GetAdjustedActionId(learned[i]) != last) continue;
-            // PLD lists Royal Authority before Rage of Halone: take the first learned follow-up.
-            for (var j = i + 1; j < learned.Count; j++)
-                if (Ready(learned[j], targetId) is var next && next != 0) return next;
-        }
-        return Ready(learned[0], targetId);
+            var adjusted = am->GetAdjustedActionId(a);
+            var from = actions.GetRowOrDefault(adjusted)?.ActionCombo.RowId ?? 0;
+            return new Logic.Combat.ComboStep(a, adjusted, from, Ready(a, targetId) != 0);
+        }).ToList();
+        return Logic.Combat.ComboChain.Next(steps, last);
     }
+
+    /// <summary>How long a combo stays open after a weaponskill (the game's own window is 30 seconds).</summary>
+    private static readonly TimeSpan ComboWindow = TimeSpan.FromSeconds(30);
+    private static uint lastUsed;
+    private static DateTime lastUsedAt;
 
     /// <summary>The adjusted action id when it can be used on the target now; 0 otherwise.</summary>
     public static uint Ready(uint action, ulong targetId)
@@ -110,8 +117,14 @@ internal static unsafe class BasicCombo
         return am->GetActionStatus(ActionType.Action, adjusted, targetId, true, true, null) == 0 ? adjusted : 0;
     }
 
+    /// <summary>Uses the action on the target; a weaponskill used is remembered for the combo (see <see cref="Next"/>).</summary>
     public static bool Use(uint adjustedAction, ulong targetId)
-        => ActionManager.Instance()->UseAction(ActionType.Action, adjustedAction, targetId);
+    {
+        if (!ActionManager.Instance()->UseAction(ActionType.Action, adjustedAction, targetId)) return false;
+        lastUsed = adjustedAction;
+        lastUsedAt = DateTime.UtcNow;
+        return true;
+    }
 
     /// <summary>
     /// Whether the action reaches the target from where the character stands: 0 when it does, 562 "Target not in line

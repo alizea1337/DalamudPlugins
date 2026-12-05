@@ -23,10 +23,12 @@ internal sealed record HuntOrder(uint ItemId, int Amount, IReadOnlyList<MobSpot>
 /// </summary>
 internal sealed unsafe class Hunter
 {
-    private enum Step { Idle, Gear, Travel, Search, Approach, Fight, Loot, Done, Failed }
+    private enum Step { Idle, Gear, Travel, Search, Approach, Fight, Loot, Calm, Done, Failed }
 
     private static readonly TimeSpan SearchFor = TimeSpan.FromSeconds(25);
     private static readonly TimeSpan FightFor = TimeSpan.FromSeconds(120);
+    /// <summary>After the last fight: out of combat this long before the run changes jobs (at most a minute).</summary>
+    private readonly Logic.Combat.CombatCalm calm = new(TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(60));
 
     private readonly CoreContext core;
     private readonly Action<string, bool> log;
@@ -106,15 +108,28 @@ internal sealed unsafe class Hunter
         if (me == null || me.IsDead || Services.Condition[ConditionFlag.BetweenAreas]) return;
 
         // Whatever attacks us comes first, wherever we are.
-        if (step is Step.Travel or Step.Search && Attacker(me) is { } attacker)
+        if (step is Step.Travel or Step.Search or Step.Calm && Attacker(me) is { } attacker)
         {
             travel.Cancel();
             Engage(attacker);
             return;
         }
 
+        // Enough already (a monster can drop more than one, another kill on the way): no more searching or travelling.
+        if (step is Step.Travel or Step.Search or Step.Approach && orders.Count > 0 && Got(Current.ItemId) >= Current.Amount)
+        {
+            travel.Cancel();
+            Vnav.Stop();
+            Complete();
+            return;
+        }
+
         switch (step)
         {
+            case Step.Calm:
+                Status = "Waiting for the fight to be over";
+                if (calm.Settled(Services.Condition[ConditionFlag.InCombat], DateTime.UtcNow)) { step = Step.Done; Status = "All monster drops in"; }
+                return;
             case Step.Gear: Gear(); return;
             case Step.Travel:
                 travel.Tick();
@@ -211,7 +226,7 @@ internal sealed unsafe class Hunter
     private void Approach(IGameObject me)
     {
         var mob = Target();
-        if (mob == null) { Vnav.Stop(); Go(Step.Search); return; }
+        if (mob == null) { Vnav.Stop(); Go(orders.Count == 0 ? Step.Calm : Step.Search); return; }
         Status = $"Going for {mob.Name}";
         var distance = Vector3.Distance(me.Position, mob.Position);
         if (distance <= Range(mob))
@@ -282,19 +297,32 @@ internal sealed unsafe class Hunter
 
     private void AfterKill()
     {
-        var order = Current;
-        if (Got(order.ItemId) >= order.Amount)
-        {
-            log($"Got {Got(order.ItemId)} {Name(order.ItemId)} from {kills} {(kills == 1 ? "fight" : "fights")}.", false);
-            orders.Dequeue();
-            kills = 0;
-            spotIndex = 0;
-            if (orders.Count == 0) { step = Step.Done; Status = "All monster drops in"; return; }
-            StartTravel();
-            return;
-        }
+        // A fight while waiting for calm after the last drop (something attacked): back to waiting.
+        if (orders.Count == 0) { calm.Begin(DateTime.UtcNow); Go(Step.Calm); return; }
+        if (Got(Current.ItemId) >= Current.Amount) { Complete(); return; }
         if (pauseRequested) { IsPaused = true; pauseRequested = false; Status = "Paused"; return; }
         Go(Step.Search);
+    }
+
+    /// <summary>
+    /// The drop in hand is done: the next drop, or once all are in, a calm stretch out of combat first so the run's
+    /// change of job isn't refused for being in a fight.
+    /// </summary>
+    private void Complete()
+    {
+        var order = Current;
+        log($"Got {Got(order.ItemId)} {Name(order.ItemId)} from {kills} {(kills == 1 ? "fight" : "fights")}.", false);
+        orders.Dequeue();
+        kills = 0;
+        spotIndex = 0;
+        if (orders.Count == 0)
+        {
+            calm.Begin(DateTime.UtcNow);
+            Go(Step.Calm);
+            Status = "Waiting for the fight to be over";
+            return;
+        }
+        StartTravel();
     }
 
     private void NextSpot(IGameObject me)
@@ -313,7 +341,7 @@ internal sealed unsafe class Hunter
         givenUp.Add(mob.GameObjectId);
         Vnav.Stop();
         log($"Left {mob.Name} alone: {why}.", true);
-        Go(Step.Search);
+        Go(orders.Count == 0 ? Step.Calm : Step.Search);
     }
 
     /// <summary>An enemy fighting us or our chocobo, nearest first.</summary>
