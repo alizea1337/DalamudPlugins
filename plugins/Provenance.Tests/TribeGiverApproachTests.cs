@@ -10,6 +10,16 @@ public class TribeGiverApproachTests
     private static readonly Vector3 Qhoterl = new(787f, -45.9f, -218.6f);
 
     [Fact]
+    public void NoRootForYouAcceptsTheTravelWorkersArrivalAtTheProjectedMarker()
+    {
+        // The worker arrived within 25 yalms of the walkable point, 28 from the raw marker.
+        Assert.True(GiverApproach.Reached(false, false, null, arrivedAtMarker: true));
+        Assert.False(GiverApproach.Reached(false, false, null, arrivedAtMarker: false));
+        Assert.False(GiverApproach.Reached(false, false, GiverAction.Approach, arrivedAtMarker: true));
+        Assert.False(GiverApproach.Reached(false, true, GiverAction.WalkToGiver, arrivedAtMarker: true));
+    }
+
+    [Fact]
     public void TheFlightEndsOnTheOpenPatchWithAFiveYalmWalkToQhoterl()
     {
         var spot = Assert.IsType<Vector3>(GiverApproach.Landing(817, 1032643, Qhoterl));

@@ -46,6 +46,18 @@ public class StepRulesTests
 
     // ------------------------------------------------------------------ end states
 
+    [Fact]
+    public void TravelReplansWhenTheJournalMovesToTheReportAndKeepsTheActualReportTrip()
+    {
+        Assert.True(Snap(255).AdvancedFrom(2));
+        Assert.True(Snap(3).AdvancedFrom(2));
+        Assert.False(Snap(255).AdvancedFrom(255));
+        Assert.False(Snap(255, busy: true).AdvancedFrom(2));
+        Assert.False(Snap(255, accepted: false).AdvancedFrom(2));
+        Assert.False(new StepSnapshot { Accepted = true, Sequence = 255, Remembered = true }.AdvancedFrom(2));
+        Assert.False(new StepSnapshot { Accepted = true, Sequence = 255, ScriptRead = false }.AdvancedFrom(2));
+    }
+
     private static (TribeBatch Batch, StepMemory Memory) CarryoverReport(uint row)
     {
         var old = new HashSet<uint> { row };

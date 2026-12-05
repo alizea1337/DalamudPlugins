@@ -219,6 +219,7 @@ internal sealed unsafe class QuestStepper
     private bool spawnWaited;
     /// <summary>The trip under way started while the character was attacked (on foot: the game mounts nobody in combat).</summary>
     private bool tripInCombat;
+    private byte approachSequence;
     private bool knockedOut;
     /// <summary>
     /// What the player is to be asked once the fight is over (null: nothing), since when, and since when nothing has
@@ -681,6 +682,7 @@ internal sealed unsafe class QuestStepper
     private void Approach(StepPlan p, StepSnapshot snap)
     {
         plan = p;
+        approachSequence = snap.Sequence;
         var zone = p.Territory != 0 ? p.Territory : snap.Territory;
         var ridingOwn = StepRules.RidingQuestMount(script!, snap);
         var giver = ridingOwn ? 0u : GiverApproach.ForStep(script!, p, zone);
@@ -718,10 +720,12 @@ internal sealed unsafe class QuestStepper
     {
         Status = travel.Status;
         var p = plan!;
-        if (snap.Sequence != 2 && script?.Workshop?.IsGolemRange(p) == true)
+        if (!travel.AtPortal && !(travel.Current == QuestTravel.State.Failed && Vnav.Failure?.ByPlayer == true)
+            && snap.AdvancedFrom(approachSequence))
         {
             travel.Cancel();
             phase = Phase.Decide;
+            lastPlan = "";
             return;
         }
         // Attacked on the way, on a combat job: the fight comes first (not from the air: nothing follows there). On one's
@@ -843,7 +847,7 @@ internal sealed unsafe class QuestStepper
         if (p.Kind == StepKind.Go && now >= nextLook && !travel.AtPortal && !travel.VisitingGiver)
         {
             nextLook = now.AddSeconds(2);
-            var again = StepRules.Decide(script!, snap, memory, now, options.LeaveOutSay, options.CombatJob);
+            var again = StepRules.Decide(script!, snap, memory, now, options.LeaveOutSay, options.CombatJob, options.StopAtReport);
             if ((again.Target != null || again.Enemy != null) && again.Kind != StepKind.Go)
             {
                 Note($"on the way, {again.Target?.Name ?? again.Enemy!.Name} came into view: {again}");
@@ -1025,9 +1029,9 @@ internal sealed unsafe class QuestStepper
     private void Fire(StepPlan p, IGameObject? target, StepSnapshot snap, DateTime now)
     {
         pendingFire = false;
-        if (p.Enemy is { } enemy && (target == null || EnemyRules.PlannedTarget(script!, snap, memory, enemy, p.Territory, mountAction: true) == null))
+        if (target is not { IsTargetable: true } || !StepRules.MountTargetStillValid(script!, snap, memory, p, approachSequence))
         {
-            Note($"{enemy.Name} is no longer a target for the quest mount");
+            Note("mount action held: the quest target changed or is out of reach");
             phase = Phase.Decide;
             lastPlan = "";
             faced = false;

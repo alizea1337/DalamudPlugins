@@ -16,8 +16,8 @@ public static class GiverApproach
     private static readonly Vector3 Qhoterl = new(787f, -45.9f, -218.6f);
     private static readonly Vector3 TableApproach = new(788f, -45.8f, -214f);
 
-    internal static bool Reached(bool nearSpot, bool goingToLanding, GiverAction? action)
-        => nearSpot || !goingToLanding && action is GiverAction.Talk or GiverAction.Dismount;
+    internal static bool Reached(bool nearSpot, bool goingToLanding, GiverAction? action, bool arrivedAtMarker = false)
+        => nearSpot || !goingToLanding && (action is GiverAction.Talk or GiverAction.Dismount || action == null && arrivedAtMarker);
 
     public static GiverAction Next(float? distance, bool flying, bool mounted, bool? inReach, bool atLanding = false)
     {

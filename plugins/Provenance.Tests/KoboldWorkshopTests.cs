@@ -27,6 +27,55 @@ public class KoboldWorkshopTests
     private static readonly StepObject Swaystone = new(12, Stone.Object, StepObjectKind.Object, "Swaystone", Stone.Position, 71223, true, true);
     private static readonly StepEnemy Golem = new(23, 2849, 0, "Cobalt Golem", Ranges[3].Position) { Icon = 71223 };
 
+    [Theory]
+    [InlineData(1341, 2, 0x80, 2003885u, 2003886u, 4634820u, 2001274u, "00018")]
+    [InlineData(1341, 3, 0, 2003882u, 2003888u, 4634822u, 2001275u, "00030")]
+    [InlineData(1341, 4, 0x80, 2003889u, 2003890u, 4634824u, 0u, "00060")]
+    [InlineData(1342, 1, 0x80, 2003729u, 2003730u, 4627327u, 0u, "00021")]
+    public void WorkshopDailiesEnterWithGaZiThenActOnTheUnspentObject(int row, byte seq, byte flags,
+        uint decoy, uint wanted, uint level, uint item, string scene)
+    {
+        var landing = new ScriptSpot(4622687, 180, Landing, 0, true);
+        var place = new ScriptSpot(level, 180, Landing + Vector3.UnitX * 5, wanted, false);
+        var wrongPlace = place with { Object = GaZi.BaseId, Level = level + 100 };
+        var objects = row == 1341 ? new uint[] { 2003885, 2003886, 2003887, 2003882, 2003888, 2003889, 2003890, 2003891, 2003892, 2003893 }
+            : [2003729, 2003730, 2003731, 2003732, 2003733];
+        var args = objects.Select((id, i) => (Key: $"EOBJECT{i}", Id: id)).ToDictionary(x => x.Key, x => x.Id);
+        args[row == 1341 ? "ACTOR2" : "ACTOR1"] = GaZi.BaseId;
+        args["POPRANGE0"] = landing.Level;
+        args["ITEM0"] = 2001274; args["ITEM1"] = 2001275;
+        ScriptTodo[] todos = [new(0, seq, 1, [Gate], "workshop objective")];
+        var quest = 65536u + (uint)row;
+        var workshop = KoboldWorkshop.ReadDaily(quest, todos, k => args.GetValueOrDefault(k),
+            l => l == landing.Level ? landing : l == level ? place : wrongPlace, k => k);
+        var q = new QuestScript { Quest = quest, Todos = todos, Workshop = workshop,
+            KeyItems = item == 0 ? [] : [new(item, "quest item", 1, false, false, 3, 0, [])] };
+        var target = new StepObject(113, wanted, StepObjectKind.Object, "target", place.Position, 0, true, true);
+        var nearby = new[] { GaZi, target with { Id = 114, BaseId = decoy, Position = Landing }, target };
+        StepSnapshot View(Vector3 me, StepObject[] visible, byte? credited = null) => new() { Quest = quest, Sequence = seq, Accepted = true,
+            Territory = 180, Player = me, Objects = visible, Variables = [0, 0, 0, 0, 0, credited ?? flags], Items = new Dictionary<uint, int> { [item] = 1 } };
+        var outside = StepRules.Decide(q, View(Landing with { Y = Gate.Position.Y }, nearby), new(), DateTime.UtcNow);
+        Assert.Equal(GaZi, outside.Target);
+        var prompt = $"SCENE{scene}_EVENTAREA_WARP_YESNO_TITLE";
+        Assert.True(StepRules.OwnQuestion(q, seq, outside, prompt));
+        Assert.False(StepRules.OwnQuestion(q, seq, outside, prompt + "!"));
+        Assert.False(StepRules.OwnQuestion(q, 255, outside, prompt));
+        var inside = StepRules.Decide(q, View(Landing, nearby), new(), DateTime.UtcNow);
+        Assert.Equal(item == 0 ? StepKind.Talk : StepKind.UseItem, inside.Kind);
+        Assert.Equal(target, inside.Target);
+        Assert.Equal(item, inside.Id);
+        var unseen = StepRules.Decide(q, View(Landing, [GaZi]), new(), DateTime.UtcNow);
+        Assert.Equal(StepKind.Go, unseen.Kind);
+        Assert.Equal(level, unseen.Level);
+        Assert.True(unseen.OnFoot);
+        var credited = View(Landing, nearby, 0xff);
+        var now = DateTime.UtcNow;
+        var memory = new StepMemory();
+        memory.Observe(credited.Signature(), now);
+        Assert.Equal(StepKind.Wait, StepRules.Decide(q, credited, memory, now).Kind);
+        Assert.Equal(StepKind.AskUser, StepRules.Decide(q, credited, memory, now.AddMinutes(1)).Kind);
+    }
+
     private static QuestScript Salvages(string entryQuestion = Enter, ScriptSpot?[]? ranges = null) => new()
     {
         Quest = 66876, Giver = 1005929, TargetEnd = 1005929,

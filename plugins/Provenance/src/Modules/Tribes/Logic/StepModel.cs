@@ -45,6 +45,61 @@ public sealed record KeyItemFact(uint Id, string Name, uint Action, bool Ground,
 /// <param name="CanFly">The mount may fly (the Mount sheet gives it a flying condition).</param>
 public sealed record MountFact(uint Mount, uint Action, float Range, float EffectRange, bool Line, bool CanFly)
 {
+    public readonly record struct ActionTarget(uint Object, byte Sequence, int JournalSlot, ScriptSpot? Spot);
+    public IReadOnlyList<ActionTarget> Targets { get; init; } = Array.Empty<ActionTarget>();
+
+    // The two Sylph goobbue quests each choose one pair of EOBJECT slots. Their scripts use
+    // GetQuestUI8DH for the 1-based selection and GetQuestBitFlag8(1..5) for individual credit.
+    private sealed record GoobbueLayout(uint[] Levels, (int First, int Second)[] Pairs);
+    private static readonly Dictionary<uint, GoobbueLayout> GoobbueQuests = new()
+    {
+        [65536 + 1261] = new([4544034, 4544035, 4544036, 4544037, 4544038], [(1, 2), (1, 3), (0, 2), (0, 4), (3, 4)]),
+        [65536 + 1271] = new([4546744, 4546746, 4546748, 4546750, 4546752], [(3, 4), (1, 2), (0, 2), (1, 3), (0, 4)]),
+    };
+
+    public static IReadOnlyList<ActionTarget> ReadTargets(uint quest, IReadOnlyList<ListenerRow> listeners, Func<string, uint?> arg, Func<uint, ScriptSpot?> level)
+    {
+        var slots = new Dictionary<uint, (int Index, ScriptSpot? Spot)>();
+        if (GoobbueQuests.TryGetValue(quest, out var layout))
+            for (var i = 0; i < layout.Levels.Length; i++)
+            {
+                if (arg($"EOBJECT{i}") is not { } id || id == 0) continue;
+                var spot = level(layout.Levels[i]);
+                slots[id] = (i, spot?.Object == id && spot.Territory == 152 ? spot : null);
+            }
+        return listeners.Where(l => l.Kind == 18 && l.Listener is >= 1_000_000 and < 3_000_000)
+            .Select(l => slots.TryGetValue(l.Listener, out var slot) ? new ActionTarget(l.Listener, l.Sequence, slot.Index, slot.Spot)
+                : new ActionTarget(l.Listener, l.Sequence, -1, null)).Distinct().ToList();
+    }
+
+    private static (int First, int Second)? AssignedPair(StepSnapshot s)
+    {
+        var selection = s.Variables.Length > 3 ? s.Variables[3] >> 4 : 0;
+        return GoobbueQuests.TryGetValue(s.Quest, out var layout) && selection > 0 && selection <= layout.Pairs.Length
+            ? layout.Pairs[selection - 1] : null;
+    }
+
+    private static bool Assigned(int slot, (int First, int Second)? pair)
+        => pair == null || slot == pair.Value.First || slot == pair.Value.Second;
+
+    internal bool Accepts(StepSnapshot s, StepObject o) => Targets.Count == 0 || Targets.Any(t =>
+        t.Object == o.BaseId && t.Sequence == s.Sequence && (t.JournalSlot < 0
+            || o.Active && !s.SlotComplete(t.JournalSlot) && Assigned(t.JournalSlot, AssignedPair(s))));
+
+    internal StepPlan? FindGoobbueSite(StepSnapshot s, StepMemory memory)
+    {
+        if (s.Sequence != 2 || !s.ScriptRead || s.Remembered || AssignedPair(s) is not { } pair) return null;
+        if (s.SlotComplete(pair.First) && s.SlotComplete(pair.Second))
+            return new(StepKind.Wait, "waiting for credit for the mount's action");
+        var next = Targets.Where(t => t.Sequence == s.Sequence && Assigned(t.JournalSlot, pair) && !s.SlotComplete(t.JournalSlot))
+            .Select(t => t.Spot).OfType<ScriptSpot>().Where(p => !memory.Looked.Contains(p.Level))
+            .MinBy(p => Vector3.DistanceSquared(s.Player, p.Position));
+        return next == null ? null : new(StepKind.Go, "ride to the quest target")
+        {
+            Territory = next.Territory, Spot = next.Position, Level = next.Level, Within = 4, NoFly = !CanFly,
+        };
+    }
+
     /// <summary>
     /// Every action the quest names for the mount (<c>ACTION0</c>, <c>ACTION1</c> ...), the first being
     /// <see cref="Action"/>. The Arkasodara's hippo cart has three (a colour of gulal per target): the next one is
@@ -313,6 +368,11 @@ public sealed class StepSnapshot
     public IReadOnlySet<uint> Expiring { get; init; } = new HashSet<uint>();
 
     public int Count(uint item) => item == 0 ? 0 : Items.GetValueOrDefault(item);
+
+    public bool AdvancedFrom(byte plannedSequence)
+        => Accepted && ScriptRead && !Remembered && !Busy && Sequence != plannedSequence;
+
+    internal bool SlotComplete(int index) => Variables.Length > 5 && (Variables[5] & (0x80 >> index)) != 0;
 
     /// <summary>How many high-quality copies of an item the bags hold (kept under the id with the high-quality mark).</summary>
     public int CountHq(uint item) => item == 0 ? 0 : Items.GetValueOrDefault(item % 1_000_000 + 1_000_000);

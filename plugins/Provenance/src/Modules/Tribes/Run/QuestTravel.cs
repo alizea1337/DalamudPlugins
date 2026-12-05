@@ -229,7 +229,9 @@ internal sealed class QuestTravel
         var inAirBeside = !afterTrip && seen != null && !KeepMount && Services.Condition[ConditionFlag.InFlight] && !Landing.RightAboveIt(me.Value, spot);
         var nearSpot = Flat(me.Value, spot) <= reach + 0.5f && level && !inAirBeside;
         GiverAction? action = VisitingGiver ? ActionAtGiver(actor, giverLanding.HasValue) : null;
-        if (here == territory && GiverApproach.Reached(nearSpot, giverLanding.HasValue, action))
+        // Travel may project a journal marker horizontally onto the walkable floor. Its arrival there finishes
+        // the search leg. A live target, exact trigger or separate giver landing still needs its own reach check.
+        if (here == territory && GiverApproach.Reached(nearSpot, giverLanding.HasValue, action, afterTrip && exact == null))
         {
             if (action == GiverAction.Dismount)
             {

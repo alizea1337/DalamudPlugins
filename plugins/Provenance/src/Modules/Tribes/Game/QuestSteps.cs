@@ -151,6 +151,7 @@ internal static unsafe class QuestSteps
             mount = new MountFact(mountId, actionId, self ? 0 : act?.Range ?? 0, act?.EffectRange ?? 0, line, canFly)
             {
                 Others = named.Skip(1).ToList(),
+                Targets = MountFact.ReadTargets(row, facts.Listeners, facts.Arg, QuestFacts.LevelSpot),
                 Ground = act?.TargetArea ?? false,
             };
         }
@@ -188,7 +189,8 @@ internal static unsafe class QuestSteps
             CraftEquip = craftEquip,
             GatherItems = gather,
             KeyItems = keyItems,
-            Workshop = row == KoboldWorkshop.QuestRow ? ReadWorkshop(facts, todos, Text(KoboldWorkshop.EntryTextKey)) : null,
+            Workshop = row == KoboldWorkshop.QuestRow ? ReadWorkshop(facts, todos, Text(KoboldWorkshop.EntryTextKey))
+                : KoboldWorkshop.ReadDaily(row, todos, facts.Arg, QuestFacts.LevelSpot, Text),
             Mount = mount,
             Say = say,
             Emotes = emotes,

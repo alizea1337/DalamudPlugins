@@ -102,6 +102,20 @@ public sealed record TripPlan(IReadOnlyList<TripLeg> Legs, bool MountFirst, stri
 {
     public static TripPlan Fail(string why, bool retryable = false) => new(Array.Empty<TripLeg>(), false, "", why, retryable);
 
+    /// <summary>A grounded character whose take-off is obstructed can still ask the ground map for a way out.</summary>
+    public TripPlan CheckDeparture(TripRequest request, Func<Vector3, Vector3, bool> crossesSolid, out TripRequest? walk)
+    {
+        if (Failure == null && request.InAir && Legs.Count > 0 && Legs[0].Kind != LegKind.Fly)
+        {
+            walk = null;
+            return Fail("The character left the ground while the walking route was being planned.", retryable: true);
+        }
+        var checkedPlan = CheckFlightStart(request.From, crossesSolid);
+        walk = Failure == null && checkedPlan.Failure != null && request.MayFly && !request.InAir
+            ? request with { MayFly = false } : null;
+        return checkedPlan;
+    }
+
     /// <summary>Check the approach to the first flight waypoint from where the character is now. The flight map
     /// only proves the way from that waypoint onwards; the character may also have moved while it was planning.</summary>
     public TripPlan CheckFlightStart(Vector3 position, Func<Vector3, Vector3, bool> crossesSolid)

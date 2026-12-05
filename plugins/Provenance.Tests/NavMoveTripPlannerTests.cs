@@ -787,6 +787,38 @@ public class NavMoveTripPlannerTests
     }
 
     [Fact]
+    public void BlockedTakeoffGetsOneGroundPlanToTheSameObjective()
+    {
+        var here = new Vector3(45, 6, 255);
+        var goal = new Vector3(182, 9, 200);
+        var request = new TripRequest(here, goal, 5, true, true, true, false, false) { PreciseEnd = true };
+        var flight = new TripPlan([new(LegKind.Fly, [here, new(44, 7, 260), goal])], false, "", null);
+        var blocked = flight.CheckDeparture(request, (_, _) => true, out var retry);
+
+        Assert.NotNull(blocked.Failure);
+        Assert.Equal(request with { MayFly = false }, retry);
+        var walk = Plan(new FakeMaps(), retry!);
+        Assert.Null(walk.CheckDeparture(retry!, (_, _) => true, out var second).Failure);
+        Assert.All(walk.Legs, leg => Assert.Equal(LegKind.Walk, leg.Kind));
+        Assert.Equal(goal, walk.Legs[^1].Points[^1]);
+        Assert.Null(second);
+        foreach (var airborne in new[] { retry! with { Flying = true }, retry! with { Diving = true } })
+        {
+            var stale = walk.CheckDeparture(airborne, (_, _) => false, out var another);
+            Assert.NotNull(stale.Failure);
+            Assert.True(stale.Retryable);
+            Assert.Null(another);
+        }
+        foreach (var other in new[] { request with { Flying = true }, request with { Diving = true }, retry! })
+        {
+            Assert.NotNull(flight.CheckDeparture(other, (_, _) => true, out var invalid).Failure);
+            Assert.Null(invalid);
+        }
+        Assert.Same(flight, flight.CheckDeparture(request, (_, _) => false, out var clear));
+        Assert.Null(clear);
+    }
+
+    [Fact]
     public void AFlightCannotEnterItsFirstWaypointThroughADeck()
     {
         var underDeck = new Vector3(25, 14.4f, -184);

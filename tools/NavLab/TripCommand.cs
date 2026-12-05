@@ -64,6 +64,17 @@ public sealed class TripCommand : ICommand
         var request = new TripRequest(from, to, range, MayFly: !walkOnly, MayMount: !walkOnly, Mounted: !walkOnly, Flying: inAir, Diving: false);
         var maps = new BenchTripMaps(ground, air, fixes);
         var plan = TripPlanner.Plan(maps, request, CancellationToken.None).GetAwaiter().GetResult();
+        AirProof? proof = null;
+        plan = plan.CheckDeparture(request, (a, b) =>
+        {
+            var departure = (proof ??= new AirProof(scene)).Check([a + Vector3.UnitY * 0.05f, b]);
+            return departure.Crossings > 0 || departure.WaterCrossings > 0;
+        }, out var walkRequest);
+        if (walkRequest != null)
+        {
+            Console.WriteLine("  flight departure crosses solid terrain; checking a ground route");
+            plan = TripPlanner.Plan(maps, walkRequest, CancellationToken.None).GetAwaiter().GetResult();
+        }
         // The walks on foot both ways, as the planner first sees them.
         foreach (var (a, b, name) in new[] { (from, to, "on foot"), (to, from, "from the goal") })
         {
@@ -76,7 +87,6 @@ public sealed class TripCommand : ICommand
             return 1;
         }
         if (plan.Note.Length > 0) Console.WriteLine($"  note: {plan.Note}");
-        AirProof? proof = null;
         foreach (var leg in plan.Legs)
         {
             var action = leg.Crossing is { } crossing ? $"{crossing.Kind} {crossing.Id}" : leg.Kind.ToString();

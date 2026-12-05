@@ -776,7 +776,7 @@ public static class StepRules
     /// </summary>
     private static StepPlan Step(QuestScript q, StepSnapshot s, StepMemory m, DateTime now, bool leaveOutSay, bool riding, bool fights)
     {
-        if (q.Workshop is { } workshop && KoboldWorkshop.Active(s.Sequence))
+        if (q.Workshop is { } workshop && workshop.Active(s.Sequence))
             return workshop.Next(q, s, m, now);
 
         // Crafting: the to-do line is about the product, or (older quests) the materials are in the bags and products
@@ -937,6 +937,27 @@ public static class StepRules
     private static bool IsQuestEnemy(QuestScript q, StepObject o)
         => o.Kind == StepObjectKind.Npc && q.Enemies.Any(e => e.Base == o.BaseId);
 
+    private static IEnumerable<StepObject> MountTargets(QuestScript q, StepSnapshot s, StepMemory m)
+    {
+        var mount = q.Mount!;
+        var live = Live(q, s, m).Where(o => !IsQuestEnemy(q, o));
+        if (mount.Targets.Count > 0) return live.Where(o => mount.Accepts(s, o));
+        var earlier = q.Todos.Where(t => t.Sequence < s.Sequence).SelectMany(t => t.Spots).Select(p => p.Object).ToHashSet();
+        return live.Where(o => o.BaseId != m.MountGiver && o.BaseId != q.Giver && !earlier.Contains(o.BaseId));
+    }
+
+    // Called again after travelling or turning. Even a rider-centred action still needs its intended target.
+    internal static bool MountTargetStillValid(QuestScript q, StepSnapshot s, StepMemory m, StepPlan plan, byte plannedSequence)
+    {
+        if (!s.Accepted || s.Quest != q.Quest || s.Sequence != plannedSequence || s.Busy || s.Territory != plan.Territory
+            || !RidingQuestMount(q, s)) return false;
+        if (plan.Enemy is { } enemy)
+            return EnemyRules.PlannedTarget(q, s, m, enemy, plan.Territory, mountAction: true) is { } current
+                && Vector3.DistanceSquared(current.Position, s.Player) <= plan.Within * plan.Within;
+        return s.ScriptRead && !s.Remembered && plan.Target is { } target && MountTargets(q, s, m).Any(o =>
+            o.BaseId == target.BaseId && o.Key == target.Key && Vector3.DistanceSquared(o.Position, s.Player) <= plan.Within * plan.Within);
+    }
+
     /// <summary>
     /// On the quest mount: its action on the next target, riding into the area, or (at the report) getting off. Before
     /// the report, a mount with nothing to do in view and nowhere left to look is the player's: getting off would lose it.
@@ -945,10 +966,7 @@ public static class StepRules
     {
         var mount = q.Mount!;
         var noFly = !mount.CanFly;
-        // Not targets of the action: whoever put you on the mount (talked to in an earlier sequence), and the giver.
-        var earlier = q.Todos.Where(t => t.Sequence < s.Sequence).SelectMany(t => t.Spots).Select(p => p.Object).Where(o => o != 0).ToHashSet();
-        var targets = Live(q, s, m).Where(o => o.BaseId != m.MountGiver && o.BaseId != q.Giver && !earlier.Contains(o.BaseId)
-            && !IsQuestEnemy(q, o)).ToList();
+        var targets = MountTargets(q, s, m).ToList();
         if (mount.Action != 0 && targets.Count > 0)
         {
             var t = Nearest(targets, s.Player);
@@ -962,6 +980,7 @@ public static class StepRules
         }
         if (s.Sequence == 255)
             return new StepPlan(StepKind.Dismount, "the quest mount has nothing more to do (the quest can't be reported while riding it)");
+        if (mount.FindGoobbueSite(s, m) is { } site) return site;
         // Nothing to use the action on in view: the marked area (or the spot of the line). Not the places of earlier
         // lines while another is left: whoever put you on the mount stays marked (the line's second place: the mount
         // can be had again there), and riding back there only to look around loses a long way.
@@ -1482,10 +1501,9 @@ public static class StepRules
         if (talking is not { Kind: StepKind.Talk, Target: { Kind: StepObjectKind.Npc } npc }) return false;
         if (!q.TodosAt(sequence).SelectMany(t => t.Spots).Any(p => p.Object == npc.BaseId)) return false;
         var asked = Normal(question);
-        // The first conversation can advance the journal to the golem step before Ga Zi offers entry.
-        if (asked.Length > 0 && KoboldWorkshop.Active(sequence)
-            && q.Workshop is { } workshop && npc.BaseId == workshop.Keeper.Object
-            && asked.Equals(Normal(workshop.EntryQuestion), StringComparison.Ordinal)) return true;
+        if (q.Workshop is { } workshop && npc.BaseId == workshop.Keeper.Object)
+            return asked.Length > 0 && workshop.EntryQuestion(sequence) is { } entry
+                && asked.Equals(Normal(entry), StringComparison.Ordinal);
         return asked.Length > 0 && q.MenuPrompts.Any(k => Normal(k).Equals(asked, StringComparison.CurrentCultureIgnoreCase));
     }
 

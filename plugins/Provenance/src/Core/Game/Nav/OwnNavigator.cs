@@ -59,6 +59,7 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
     private readonly HashSet<(uint, string)> said = new();
     private readonly ICallGateProvider<bool>? running;
     private Task<TripPlan>? planning;
+    private TripRequest? planningRequest;
     private GroundMap? planningGround, routeGround;
     private long planningRevision, routeRevision;
     private CancellationTokenSource? cancel;
@@ -540,25 +541,30 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
 
     private void Planned(TripPlan plan)
     {
-        if (plan.Failure != null && driver.Trip is { Over: false } pending && Services.Objects.LocalPlayer is { } current
-            && (planningGround != maps.Ground || planningGround != null && planningRevision != planningGround.Revision))
+        if (driver.Trip is { Over: false } && planningRequest is { } request && Services.Objects.LocalPlayer is { } player)
         {
             var fresh = State();
-            StartPlanning(pending.Request with { From = current.Position, Mounted = fresh.Mounted, Flying = fresh.Flying, Diving = fresh.Diving });
-            return;
-        }
-        if (Services.Objects.LocalPlayer is { } player)
-            plan = plan.CheckFlightStart(player.Position, FlightStartBlocked);
-        // A walk off a roof or ledge beside the goal: the game's collision says whether its edge is open. Shut (a railing,
-        // a wall, a gap under it), the way is worked out again without walking off (flown off, or a plain reason).
-        if (plan.Failure == null && driver.Trip is { Request.WalkOff: true } shutFor && Services.Objects.LocalPlayer is { } me
-            && plan.Legs.FirstOrDefault(l => l.Drop >= 0 && l.Drop + 1 < l.Points.Count) is { } walkOff
-            && DropShut(walkOff.Points[walkOff.Drop], walkOff.Points[walkOff.Drop + 1], shutFor.Request.To) is { } shut)
-        {
-            Note($"not walking off at {NavText.Where(walkOff.Points[walkOff.Drop])}: {shut}; working the way out again without it");
-            var state = State();
-            StartPlanning(shutFor.Request with { From = me.Position, Mounted = state.Mounted, Flying = state.Flying, Diving = state.Diving, WalkOff = false });
-            return;
+            request = request with { From = player.Position, Mounted = fresh.Mounted, Flying = fresh.Flying, Diving = fresh.Diving };
+            if (plan.Failure != null && (planningGround != maps.Ground || planningGround != null && planningRevision != planningGround.Revision))
+            {
+                StartPlanning(request);
+                return;
+            }
+            plan = plan.CheckDeparture(request, FlightStartBlocked, out var walk);
+            if (walk != null)
+            {
+                Note("the start of the flight is obstructed; looking for a ground route");
+                StartPlanning(walk);
+                return;
+            }
+            if (plan.Failure == null && request.WalkOff
+                && plan.Legs.FirstOrDefault(l => l.Drop >= 0 && l.Drop + 1 < l.Points.Count) is { } walkOff
+                && DropShut(walkOff.Points[walkOff.Drop], walkOff.Points[walkOff.Drop + 1], request.To) is { } shut)
+            {
+                Note($"not walking off at {NavText.Where(walkOff.Points[walkOff.Drop])}: {shut}; working the way out again without it");
+                StartPlanning(request with { WalkOff = false });
+                return;
+            }
         }
         if (plan.Failure == null)
         {
@@ -649,6 +655,7 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
         CancelPlanning();
         cancel = new CancellationTokenSource();
         var token = cancel.Token;
+        planningRequest = request;
         planningGround = maps.Ground;
         planningRevision = planningGround?.Revision ?? 0;
         var tripMaps = new NavTripMaps(maps);
@@ -661,6 +668,7 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
     {
         cancel?.Cancel();
         cancel = null;
+        planningRequest = null;
         planning = null;
         taker = null;
     }
