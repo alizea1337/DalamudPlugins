@@ -60,7 +60,7 @@ internal sealed unsafe class FortuneDrawer
         giveUpAt = DateTime.UtcNow.AddMinutes(8);
         var npc = CosmicData.Fortunes(p);
         travel.GoTo("Orbitingway", npc.Territory, new System.Numerics.Vector2(npc.Position.X, npc.Position.Z), 3.5f,
-            () => Interact.Nearest(ObjectKind.EventNpc, id => CosmicData.FortuneIds.Contains(id))?.Position);
+            () => Interact.Nearest(ObjectKind.EventNpc, id => CosmicData.FortuneIds.Contains(id))?.Position, variedEnd: true);
         step = Step.Travel;
         Status = L("Going to the Cosmic Fortunes counter");
     }

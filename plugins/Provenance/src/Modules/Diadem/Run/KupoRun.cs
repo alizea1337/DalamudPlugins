@@ -76,7 +76,7 @@ internal sealed class KupoRun(CoreContext core)
         var name = lizbeth ? "Lizbeth" : "Potkin";
         // Current Firmament planevent, independently of which zone the child crafter finished in.
         travel.GoTo(name, Travel.Firmament, lizbeth ? new Vector2(52.80828f, 170.6196f) : new Vector2(50.5531f, 168.4494f),
-            3f, () => DiademWindows.Npc(target)?.Position, lizbeth ? -16f : -16.00671f);
+            3f, () => DiademWindows.Npc(target)?.Position, lizbeth ? -16f : -16.00671f, variedEnd: true);
         Set(Step.Travel, L($"Travelling to {name}"), 420);
     }
 

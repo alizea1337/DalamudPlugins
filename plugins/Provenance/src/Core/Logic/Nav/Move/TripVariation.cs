@@ -57,6 +57,13 @@ public readonly record struct TripVariation(int Seed, bool Exact = false)
     /// </summary>
     public float? Raise { get; init; }
 
+    /// <summary>
+    /// The varied spot the trip's way ends at, from the last plan that took one (null: none): a re-plan walks to it again while it
+    /// still lies inside the range of the goal it is asked for, so the character doesn't change its mind about where to stand
+    /// (<see cref="Move.EndSpot"/>).
+    /// </summary>
+    public System.Numerics.Vector3? EndSpot { get; init; }
+
     /// <summary>The draws for one kind of variation: they depend on the seed and the kind only.</summary>
     public TripRandom Stream(TripStream kind) => new(Seed, kind);
 

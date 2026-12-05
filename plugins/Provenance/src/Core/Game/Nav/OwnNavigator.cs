@@ -174,16 +174,17 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
         => Go(destination, fly, MoveToRange, mayMount, announce: floor == RouteFloor.Flag, floor: floor);
 
     public bool MoveCloseTo(Vector3 destination, bool fly, float range, bool mayMount = true, bool preciseEnd = false,
-        double? mapWaitSeconds = null, RouteFloor floor = RouteFloor.Exact)
-        => Go(destination, fly, MathF.Max(range, preciseEnd ? 0.10f : 0.5f), mayMount, announce: false, preciseEnd, floor, mapWaitSeconds);
+        double? mapWaitSeconds = null, RouteFloor floor = RouteFloor.Exact, bool variedEnd = false)
+        => Go(destination, fly, MathF.Max(range, preciseEnd ? 0.10f : 0.5f), mayMount, announce: false, preciseEnd, floor, mapWaitSeconds, variedEnd);
 
     /// <summary>
     /// A trip (the one going on carries on when it goes there already, or takes the new goal when it moved a little).
     /// False when it can't start now, with <see cref="Failure"/>.
     /// </summary>
     /// <param name="mayMount">It may mount up where the zone allows: false for a trip that carries something a mount would drop, or chases an enemy.</param>
+    /// <param name="variedEnd">The trip may end at a varied spot inside its range (<see cref="TripRequest.VariedEnd"/>).</param>
     public bool Go(Vector3 to, bool mayFly, float range, bool mayMount, bool announce, bool preciseEnd = false,
-        RouteFloor floor = RouteFloor.Exact, double? mapWaitSeconds = null)
+        RouteFloor floor = RouteFloor.Exact, double? mapWaitSeconds = null, bool variedEnd = false)
     {
         if (disposed) return false;
         if (Services.Objects.LocalPlayer is not { } me)
@@ -208,7 +209,7 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
             MayFly: mayFly && (state.Flying || state.Diving || Travel.MayFlyHere()),
             MayMount: mayMount && (row?.Mount ?? false),
             Mounted: state.Mounted, Flying: state.Flying, Diving: state.Diving)
-            { PreciseEnd = preciseEnd, Floor = floor, MapWaitSeconds = mapWaitSeconds };
+            { PreciseEnd = preciseEnd, VariedEnd = variedEnd && !preciseEnd, Floor = floor, MapWaitSeconds = mapWaitSeconds };
         // A cast refuses only a new trip: the one going on may be casting its own mount.
         var (result, plan) = driver.Go(request, zone, Now, Refusal(starting: !driver.Busy), waitingForMap: RouteMapStatus != null);
         // A new trip ends the one going on: its times are written before the new one starts.

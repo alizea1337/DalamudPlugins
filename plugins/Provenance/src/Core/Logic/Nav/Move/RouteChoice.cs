@@ -241,7 +241,8 @@ public static class RouteChoice
               + (c.Fallback ? " (fallback only)" : "") + (i == plan.Chosen ? " <- taken" : ""));
         var shaped = plan.Chosen >= 0 && plan.Chosen < plan.Candidates.Count && MathF.Abs(plan.Seconds - plan.Candidates[plan.Chosen].Seconds) >= 0.05f
             ? string.Create(CultureInfo.InvariantCulture, $"; taken as shaped: {plan.Seconds:0.0} s") : "";
-        return $"candidates: {string.Join("; ", parts)}{shaped}";
+        var spot = plan.EndSpot is { } at ? string.Create(CultureInfo.InvariantCulture, $"; ends at a varied spot {at.X:0.00} {at.Y:0.00} {at.Z:0.00}") : "";
+        return $"candidates: {string.Join("; ", parts)}{shaped}{spot}";
     }
 
     private static string Name(RouteKind kind) => kind.ToString().ToLowerInvariant();

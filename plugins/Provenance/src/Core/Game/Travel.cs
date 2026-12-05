@@ -100,6 +100,8 @@ internal sealed unsafe partial class Travel
     /// <summary>Arriving at a spot whose height is known (and isn't in view yet): this far above or below it at most, or the trip's own reach when wider.</summary>
     public const float SpotRise = 10f;
     private float range;
+    /// <summary>The trip's end may vary inside its range (<see cref="GoTo"/>'s <c>variedEnd</c>).</summary>
+    private bool variedEnd;
     private Func<Vector3?>? exact;
     private string what = "";
     private DateTime deadline;
@@ -230,8 +232,13 @@ internal sealed unsafe partial class Travel
     /// </param>
     /// <param name="useAethernet">Allow shard menus along the way. A direct trip uses a regular teleport and ordinary movement.</param>
     /// <param name="useSavedLanding">Apply the player's landing, unless the caller routes via that spot itself.</param>
+    /// <param name="variedEnd">
+    /// The trip may end anywhere inside its range (an NPC, a vendor, an ordinary gathering node): Provenance's own navigation then
+    /// ends at a varied spot on the side it arrives from. Never for a spot to stand on (a fishing stand, a recorded stand), and
+    /// never on the way to a saved landing, an open spot near a target under a roof or out of a building.
+    /// </param>
     public void GoTo(string description, uint territoryId, Vector2 approximateXz, float withinYalms, Func<Vector3?>? exactPosition, float? height = null,
-        bool useAethernet = true, bool useSavedLanding = true)
+        bool useAethernet = true, bool useSavedLanding = true, bool variedEnd = false)
     {
         // A spot the player saved for this NPC: the trip ends there, at its height (walked to like any known spot).
         var saved = useSavedLanding && Landings?.Invoke() is { Count: > 0 } all ? Logic.Run.SavedLandings.For(all, territoryId, approximateXz) : null;
@@ -249,6 +256,8 @@ internal sealed unsafe partial class Travel
         approx = approximateXz;
         approxHeight = height;
         range = withinYalms;
+        // A saved landing is the player's own spot: the trip ends on it.
+        this.variedEnd = variedEnd && saved == null;
         exact = exactPosition;
         stuckCount = 0;
         Failure = null;
@@ -552,9 +561,9 @@ internal sealed unsafe partial class Travel
 
     /// <summary>Keep the navigator's request ID so a transport event on this walk can run until its own deadline.</summary>
     private bool MoveTo(Vector3 destination, bool fly, bool mayMount = true, float? within = null, bool fixedGround = false,
-        RouteFloor floor = RouteFloor.Exact, bool followTarget = false)
+        RouteFloor floor = RouteFloor.Exact, bool followTarget = false, bool variedEnd = false)
     {
-        var accepted = within is { } range ? Vnav.MoveCloseTo(destination, fly, range, mayMount, floor: floor)
+        var accepted = within is { } range ? Vnav.MoveCloseTo(destination, fly, range, mayMount, floor: floor, variedEnd: variedEnd)
             : Vnav.MoveTo(destination, fly, mayMount, floor: floor);
         var planning = accepted && Vnav.IsOwn && Vnav.Pathfinding;
         walkLeg.Issued(accepted ? Vnav.ActiveRequest : null, fixedGround ? destination : null, followTarget ? destination : null, floor, planning);
@@ -803,7 +812,8 @@ internal sealed unsafe partial class Travel
             flying = MayMount && (Services.Condition[ConditionFlag.InFlight] || !NoFly &&
                 TravelLeg.MayTakeOff(Vnav.IsOwn, Services.Condition[ConditionFlag.Mounted] || Services.Condition[ConditionFlag.Diving], MayFlyHere()));
             if (MoveTo(dest, flying, MayMount, outSpot != null ? 1f : landing != null ? LandingSpotWithin : Math.Max(1, range - 1),
-                fixedGround: !Vnav.IsOwn && exact == null && follow, floor: routeFloor, followTarget: follow))
+                fixedGround: !Vnav.IsOwn && exact == null && follow, floor: routeFloor, followTarget: follow,
+                variedEnd: variedEnd && outSpot == null && landing == null))
             {
                 walkingTo = dest;
                 lastIssue = DateTime.UtcNow;
@@ -896,7 +906,7 @@ internal sealed unsafe partial class Travel
             return true;
         }
         if (DateTime.UtcNow > walkDeadline) { Vnav.Stop(); Fail(L($"Took too long to reach {what}.")); return true; }
-        if (step == TravelMapStep.UpdateGoal && MoveTo(goal, flying, MayMount, Math.Max(1, range - 1), floor: floor, followTarget: true))
+        if (step == TravelMapStep.UpdateGoal && MoveTo(goal, flying, MayMount, Math.Max(1, range - 1), floor: floor, followTarget: true, variedEnd: variedEnd))
         {
             walkingTo = lastIssuedTo = goal;
             lastIssue = DateTime.UtcNow;

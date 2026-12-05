@@ -81,7 +81,7 @@ internal sealed unsafe partial class CompanyOfficer
         }
         if (board != null || OtherWindow()) { Fail(L("Close the open conversation or hand-over window, then start the visit again.")); return; }
         travel.GoTo(L("your company's personnel officer"), territory, new Vector2(location.X, location.Z),
-            3.5f, () => FindOfficer()?.Position, location.Y);
+            3.5f, () => FindOfficer()?.Position, location.Y, variedEnd: true);
         Enter(Step.Travel, travel.Status, 420);
     }
 

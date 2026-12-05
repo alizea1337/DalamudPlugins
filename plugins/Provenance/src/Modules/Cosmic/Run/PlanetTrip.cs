@@ -196,7 +196,7 @@ internal sealed unsafe class PlanetTrip : Core.Data.IExchangeTrip
         departure = here;
         var npc = CosmicData.Cruiser(here);
         travel.GoTo("Cruisingway", npc.Territory, new Vector2(npc.Position.X, npc.Position.Z), CruiserRange,
-            () => Interact.Nearest(ObjectKind.EventNpc, id => id == npc.Id)?.Position, npc.Position.Y);
+            () => Interact.Nearest(ObjectKind.EventNpc, id => id == npc.Id)?.Position, npc.Position.Y, variedEnd: true);
         step = Step.ToCruiser;
         Status = L("Going to Cruisingway");
     }

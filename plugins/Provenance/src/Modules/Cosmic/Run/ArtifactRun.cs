@@ -159,7 +159,7 @@ internal sealed class ArtifactRun
     {
         record = identified; owned = GameState.BagCount(record); spoke = menu = quantity = prize = false;
         allowed = Questions.Raw(ArtifactSearch.Appraisal, 1, 6);
-        travel.GoTo("Kaede", planet.Territory(), new(kaede.Position.X, kaede.Position.Z), 3f, () => ArtifactSearch.Npc(kaede.Id)?.Position, kaede.Position.Y);
+        travel.GoTo("Kaede", planet.Territory(), new(kaede.Position.X, kaede.Position.Z), 3f, () => ArtifactSearch.Npc(kaede.Id)?.Position, kaede.Position.Y, variedEnd: true);
         Set(Step.Trader, L("Taking the ancient record to Kaede"), 240);
     }
 

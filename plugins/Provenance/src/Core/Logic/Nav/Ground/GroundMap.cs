@@ -385,6 +385,43 @@ public sealed class GroundMap : IDisposable
             return placed;
         });
 
+    /// <summary>
+    /// A random point of walkable ground strictly inside the circle of <paramref name="radius"/> round <paramref name="centre"/>
+    /// (across), on the centre's own ground: Detour's <c>FindRandomPointWithinCircle</c>, which takes only polygons joined on foot
+    /// to the centre's within the circle and cuts each to the circle (its "around" sibling can land outside), from a generator
+    /// seeded with <paramref name="seed"/> (the same seed and map, the same point). The point must also lie at most
+    /// <paramref name="rise"/> above or below the centre's ground. Null off the map, where its tile isn't built, or where the
+    /// point drawn misses either rule (a caller draws again with another seed).
+    /// </summary>
+    public Vector3? RandomPointWithin(Vector3 centre, float radius, float rise, ulong seed)
+        => Read((centre, radius, rise, seed), static (map, s, q) =>
+        {
+            if (!(q.radius > 0) || !map.RoomGround(s, q.centre, out var polygon, out var at)) return (Vector3?)null;
+            var status = s.Query.FindRandomPointWithinCircle(polygon, Rc(at), q.radius, map.walkFilter, new SeededDraws(q.seed), out var drawn, out var point);
+            if (status.Failed() || drawn == 0 || s.Query.ClosestPointOnPoly(drawn, point, out var onGround, out _).Failed()) return null;
+            var p = V(onGround);
+            var across = Vector2.Distance(new Vector2(p.X, p.Z), new Vector2(at.X, at.Z));
+            return across < q.radius && MathF.Abs(p.Y - at.Y) <= q.rise ? p : null;
+        });
+
+    /// <summary>Detour's random numbers from a seed (SplitMix64): the same on every PC and .NET version.</summary>
+    private sealed class SeededDraws(ulong seed) : DotRecast.Core.IRcRand
+    {
+        private ulong state = seed;
+
+        private ulong Bits()
+        {
+            var z = state += 0x9E3779B97F4A7C15UL;
+            z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9UL;
+            z = (z ^ (z >> 27)) * 0x94D049BB133111EBUL;
+            return z ^ (z >> 31);
+        }
+
+        public double NextDouble() => (Bits() >> 11) * (1.0 / (1UL << 53));
+        public float Next() => (Bits() >> 40) * (1f / (1 << 24));
+        public int NextInt32() => (int)(Bits() >> 33);
+    }
+
     /// <summary>Whether a point of the ground lies at least <paramref name="clearance"/> off the edge of walkable ground.</summary>
     private bool Keeps(Searcher s, long polygon, Vector3 at, float clearance)
     {

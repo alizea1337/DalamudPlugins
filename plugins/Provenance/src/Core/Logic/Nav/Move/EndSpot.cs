@@ -1,0 +1,144 @@
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+using System.Threading;
+using System.Threading.Tasks;
+using Provenance.Core.Logic.Nav.Ground;
+
+namespace Provenance.Core.Logic.Nav.Move;
+
+/// <summary>
+/// A varied spot to end at, for a trip whose caller lets its end vary (<see cref="TripRequest.VariedEnd"/>: an NPC, a vendor, an
+/// ordinary gathering node), so the character doesn't stand on the same spot every time. The spot is a random walkable point
+/// strictly inside the trip's range of the goal, on the goal's own floor, on the side the character arrives from: within
+/// <see cref="HalfSector"/> either side of the way's last stretch, seen from the goal (a 120-degree sector). The way's last
+/// stretch is then walked to the spot instead of to the goal, and the trip ends there (<see cref="Trip"/> stops within half a
+/// yalm of it, so the spot keeps <see cref="Inside"/> inside the range and the stop is inside it too). After
+/// <see cref="Tries"/> draws that don't fit, the end is as today. Exact mode, an exact end (<see cref="TripRequest.PreciseEnd"/>),
+/// a range under <see cref="LeastRange"/> (a stand or a spot to be on) or over <see cref="MostRange"/> (an area to get into)
+/// keep today's end, and so does a re-plan after getting stuck.
+/// </summary>
+/// <remarks>
+/// Written from scratch; the idea of favouring the side one arrives from came from another plugin, no code did. The draws come
+/// from the trip's <see cref="TripStream.EndSpot"/> stream at the goal's place (<see cref="TripVariation.At"/>), so every plan
+/// of a trip to the same goal draws the same; the spot a plan took is kept by the trip (<see cref="TripVariation.EndSpot"/>) and
+/// a re-plan walks to it again while it still lies inside the range of the goal it is asked for, wherever it starts from. On the
+/// planning thread: at most <see cref="Tries"/> map questions and <see cref="MostWalks"/> short ground searches per plan.
+/// </remarks>
+internal static class EndSpot
+{
+    /// <summary>The spot lies within this either side of the way's last stretch, seen from the goal: a 120-degree sector.</summary>
+    public const float HalfSector = 60f * MathF.PI / 180f;
+
+    /// <summary>
+    /// A spot is drawn at most this many times; then the end is as today. The sector is a third of the circle, so in the open a
+    /// draw lands in it one time in three and twenty all miss about once in 3,000 trips; where they all miss, the ground on the
+    /// side the character comes from is a small part of the circle (a narrow way in), and the goal itself is the natural end.
+    /// Each draw is one short map question.
+    /// </summary>
+    public const int Tries = 20;
+
+    /// <summary>Of the draws inside the sector, at most this many are walked to (a ground search each) before giving up.</summary>
+    public const int MostWalks = 3;
+
+    /// <summary>
+    /// The spot keeps this far inside the trip's range: the trip ends within half a yalm of its way's end
+    /// (<see cref="Trip"/>'s end arrival), and a little more keeps the stop inside the range.
+    /// </summary>
+    public const float Inside = 0.6f;
+
+    /// <summary>
+    /// Only a range from this to <see cref="MostRange"/> gets a varied spot (starting values): under it the trip is to a spot to
+    /// stand on (a saved landing or a stand asks 1), over it to an area to get into (missions and hunts ask 10 or more), where
+    /// stopping on its edge already varies (<see cref="Trip"/>'s stop distance).
+    /// </summary>
+    public const float LeastRange = 1.5f, MostRange = 6f;
+
+    /// <summary>The way's last stretch is looked for from the first point at least this far from its end, across.</summary>
+    private const float ApproachLeast = 1f;
+
+    /// <summary>A walk to the spot may be at most this much longer than the way it replaces, plus the circle's radius.</summary>
+    private const float LongerMost = 1f;
+
+    /// <summary>
+    /// The plan walking its last stretch to a varied spot (with <see cref="TripPlan.EndSpot"/> set), or the plan as it is when
+    /// its end doesn't vary or no spot fits.
+    /// </summary>
+    public static async Task<TripPlan> Place(ITripMaps maps, TripRequest r, TripPlan plan, TripVariation variation, CancellationToken cancel)
+    {
+        // A re-plan after getting stuck ends as asked: the spot may be what the character got stuck on (something the map doesn't
+        // know), and the draws, keyed on the goal, would give it again.
+        if (variation.Exact || variation.TakeBest || !r.VariedEnd || r.PreciseEnd || r.Range < LeastRange || r.Range > MostRange) return plan;
+        if (plan.Failure != null || plan.Legs.Count == 0 || plan.Legs[^1] is not { Kind: LegKind.Walk, Drop: < 0, Crossing: null, Points.Count: >= 2 } last)
+            return plan;
+        var points = last.Points;
+        var end = points[^1];
+        var radius = r.Range - Inside - Across(end, r.To);
+        if (radius < LeastRange - Inside || !TripPlanner.GetsThere(end, r.To, r.Range)) return plan;
+        var from = points.Count - 2;
+        while (from > 0 && Across(points[from], end) < ApproachLeast) from--;
+        var back = Flat(points[from] - end);
+        if (back.LengthSquared() < 1e-6f) return plan;
+        back = Vector3.Normalize(back);
+        var replaced = 0f;
+        for (var i = from + 1; i < points.Count; i++) replaced += Vector3.Distance(points[i - 1], points[i]);
+
+        // A spot an earlier plan of the trip took, still inside the range: walked to again, from wherever this plan comes.
+        if (variation.EndSpot is { } kept && Across(kept, r.To) <= r.Range - Inside + 1e-3f && MathF.Abs(kept.Y - end.Y) <= TripPlanner.BesideRise
+            && MathF.Abs(kept.Y - r.To.Y) <= TripPlanner.BesideRise)
+        {
+            var again = await WalkTo(maps, plan, last, from, kept, replaced + Across(end, kept) + LongerMost, cancel).ConfigureAwait(false);
+            if (again != null) return again;
+        }
+
+        var draws = variation.At(TripStream.EndSpot, r.To);
+        var walks = 0;
+        for (var k = 0; k < Tries && walks < MostWalks; k++)
+        {
+            cancel.ThrowIfCancellationRequested();
+            if (maps.RandomPointWithin(end, radius, TripPlanner.BesideRise, draws.NextBits()) is not { } spot) continue;
+            // Inside the range and on the goal's floor by the planner's own rule (the way's end may itself lie a little off it).
+            if (Across(spot, r.To) >= r.Range - Inside + 1e-3f || MathF.Abs(spot.Y - r.To.Y) > TripPlanner.BesideRise || !InSector(spot, end, back)) continue;
+            walks++;
+            var placed = await WalkTo(maps, plan, last, from, spot, replaced + radius + LongerMost, cancel).ConfigureAwait(false);
+            if (placed != null) return placed;
+        }
+        return plan;
+    }
+
+    /// <summary>Whether a spot lies on the side the character arrives from: within <see cref="HalfSector"/> of the way back.</summary>
+    internal static bool InSector(Vector3 spot, Vector3 end, Vector3 back)
+    {
+        var away = Flat(spot - end);
+        // The way's end itself is on every side.
+        if (away.LengthSquared() < 1e-4f) return true;
+        return Vector3.Dot(Vector3.Normalize(away), back) >= MathF.Cos(HalfSector) - 1e-4f;
+    }
+
+    /// <summary>
+    /// The plan with its last leg walked from its point <paramref name="from"/> to <paramref name="spot"/>, or null when the map's
+    /// walk there doesn't get there or runs longer than <paramref name="longest"/> (the spot is behind something).
+    /// </summary>
+    private static async Task<TripPlan?> WalkTo(ITripMaps maps, TripPlan plan, TripLeg last, int from, Vector3 spot, float longest, CancellationToken cancel)
+    {
+        var start = last.Points[from];
+        var walk = await maps.Walk(start, spot, cancel).ConfigureAwait(false);
+        if (!walk.IsReady || walk.Value is not { End: PathEnd.Complete, Corners.Count: >= 2 } path || path.Links.Count > 0
+            || Across(path.Corners[^1], spot) > 0.05f || MathF.Abs(path.Corners[^1].Y - spot.Y) > 0.5f || path.Length > longest) return null;
+        var points = new List<Vector3>(from + path.Corners.Count);
+        for (var i = 0; i <= from; i++) points.Add(last.Points[i]);
+        for (var i = 1; i < path.Corners.Count - 1; i++) points.Add(path.Corners[i]);
+        points.Add(spot);
+        // The corners kept before the new piece stay kept; a kept end stays the end.
+        var pinned = new HashSet<int>();
+        foreach (var p in last.Pinned)
+            if (p <= from) pinned.Add(p);
+            else if (p == last.Points.Count - 1) pinned.Add(points.Count - 1);
+        var legs = new List<TripLeg>(plan.Legs) { [plan.Legs.Count - 1] = last with { Points = points, Pinned = pinned } };
+        return plan.Reestimated(legs, candidateFollows: false) with { EndSpot = spot };
+    }
+
+    private static Vector3 Flat(Vector3 v) => v with { Y = 0 };
+
+    private static float Across(Vector3 a, Vector3 b) => Vector2.Distance(new Vector2(a.X, a.Z), new Vector2(b.X, b.Z));
+}

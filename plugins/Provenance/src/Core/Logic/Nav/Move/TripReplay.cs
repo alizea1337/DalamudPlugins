@@ -54,6 +54,7 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
     {
         "--range", "--seed", "--exact", "--air", "--dive", "--unmounted", "--no-mount", "--no-fly", "--precise", "--no-walk-off",
         "--floor", "--links", "--walk", "--around", "--keep", "--times", "--best", "--drop-extra", "--bow-side", "--raise",
+        "--varied-end", "--end-spot",
     };
 
     /// <summary>
@@ -96,12 +97,18 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
             parts.Add("--raise");
             parts.Add(Number(raise));
         }
+        if (variation.EndSpot is { } spot)
+        {
+            parts.Add("--end-spot");
+            parts.Add(string.Join("/", Number(spot.X), Number(spot.Y), Number(spot.Z)));
+        }
         if (r.Flying) parts.Add("--air");
         if (r.Diving) parts.Add("--dive");
         if (!r.Mounted) parts.Add("--unmounted");
         if (!r.MayMount) parts.Add("--no-mount");
         if (!r.MayFly) parts.Add("--no-fly");
         if (r.PreciseEnd) parts.Add("--precise");
+        if (r.VariedEnd) parts.Add("--varied-end");
         if (!r.WalkOff) parts.Add("--no-walk-off");
         parts.Add("--floor");
         parts.Add(r.Floor.ToString().ToLowerInvariant());
@@ -207,6 +214,7 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
             WalkOff: !Has("--no-walk-off"))
         {
             PreciseEnd = Has("--precise"),
+            VariedEnd = Has("--varied-end"),
             Floor = floor,
         };
         RouteKind? keep = Value("--keep") is { } keepText
@@ -220,7 +228,8 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
             var other => throw new FormatException($"--bow-side: \"{other}\" is neither left nor right."),
         };
         float? raise = Value("--raise") is { } raiseText ? ReadFloat(raiseText, "--raise") : null;
-        return new TripReplay(args[0], request, new TripVariation(seed, Has("--exact")) { Keep = keep, TakeBest = Has("--best"), BowSide = bowSide, Raise = raise },
+        Vector3? endSpot = Value("--end-spot") is { } spotText ? ReadSpot(spotText) : null;
+        return new TripReplay(args[0], request, new TripVariation(seed, Has("--exact")) { Keep = keep, TakeBest = Has("--best"), BowSide = bowSide, Raise = raise, EndSpot = endSpot },
             ReadLinks(Value("--links")),
             ReadTimes(Value("--times"))) { DropExtra = Has("--drop-extra") };
     }
@@ -252,6 +261,14 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
 
     // .NET writes the shortest text that reads back to the same float.
     private static string Number(float value) => value.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>A point written as <c>x/y/z</c> (one argument: <c>--end-spot</c>; no commas, which read as decimal ones).</summary>
+    private static Vector3 ReadSpot(string text)
+    {
+        var parts = text.Split('/');
+        if (parts.Length != 3) throw new FormatException($"--end-spot: \"{text}\" is no x/y/z.");
+        return new Vector3(ReadFloat(parts[0], "--end-spot"), ReadFloat(parts[1], "--end-spot"), ReadFloat(parts[2], "--end-spot"));
+    }
 
     private static Vector3 ReadPoint(IReadOnlyList<string> args, int at)
         => new(ReadFloat(args[at], "a point"), ReadFloat(args[at + 1], "a point"), ReadFloat(args[at + 2], "a point"));

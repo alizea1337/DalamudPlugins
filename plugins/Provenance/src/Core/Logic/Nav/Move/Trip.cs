@@ -282,7 +282,11 @@ public sealed partial class Trip
     /// where it can. A re-plan after getting stuck chooses afresh and takes the best (<see cref="TripVariation.TakeBest"/>):
     /// being stuck is evidence against the way taken.
     /// </summary>
-    public TripVariation Variation => variation with { Keep = stuckReplan ? null : Chosen, TakeBest = stuckReplan, BowSide = bowSide, Raise = raise };
+    public TripVariation Variation => variation with { Keep = stuckReplan ? null : Chosen, TakeBest = stuckReplan, BowSide = bowSide, Raise = raise, EndSpot = endSpot };
+    /// <summary>The varied spot the trip's way ends at (null: none), kept for re-plans while it lies inside the goal's range.</summary>
+    private Vector3? endSpot;
+    /// <summary>The request the way to <see cref="endSpot"/> was planned for: a new goal meanwhile stops the way as before.</summary>
+    private TripRequest? endSpotFor;
     /// <summary>The side the trip's first bowed plan bowed to (null before): the line doesn't switch sides on a re-plan.</summary>
     private int? bowSide;
     /// <summary>How much higher the trip's first plan with a long flight cruises (null before): kept for every re-plan.</summary>
@@ -399,6 +403,10 @@ public sealed partial class Trip
         else Chosen ??= plan.Kind;
         if (plan.BowSide != 0) bowSide ??= plan.BowSide;
         raise ??= plan.Raise;
+        // Every plan says where it ends: a re-plan keeps the spot while it still fits, a new goal may need another or none.
+        // (A spot outside the range now asked, the request having changed while the plan was made, isn't one.)
+        endSpot = plan.EndSpot is { } spot && Across(spot, request.To) < request.Range ? spot : null;
+        endSpotFor = request;
         stuckReplan = false;
         if (request.PreciseEnd && !PathFollower.AtStandingPosition(WayEnd ?? request.From, request.To, request.Range))
         {
@@ -1062,10 +1070,15 @@ public sealed partial class Trip
     private bool PreciseFinalCorner(PathFollower f)
         => request.PreciseEnd && !f.Flying && leg == legs.Count - 1 && f.Next == f.Points.Count - 1;
 
-    /// <summary>On the last stretch of the last leg (not a flight that lands), within the trip's arrival range of the goal itself.</summary>
+    /// <summary>
+    /// On the last stretch of the last leg (not a flight that lands), within the trip's arrival range of the goal itself. A way
+    /// to a varied end spot is never cut short so: it ends at the spot (within the end arrival of its last point), which lies
+    /// inside the range already (<see cref="EndSpot"/>), so the stop distance would only stop it short of the spot.
+    /// </summary>
     private bool AtTheGoal(PathFollower f, Vector3 at)
     {
         if (leg != legs.Count - 1 || legs[leg] is { Kind: LegKind.Fly, Land: true } || f.Next != f.Points.Count - 1) return false;
+        if (endSpot != null && ReferenceEquals(endSpotFor, request)) return false;
         var goal = request.To;
         if (f.Flying) return Vector3.Distance(at, goal) <= finalArrive;
         if (request.PreciseEnd) return PathFollower.AtStandingPosition(at, goal, finalArrive);

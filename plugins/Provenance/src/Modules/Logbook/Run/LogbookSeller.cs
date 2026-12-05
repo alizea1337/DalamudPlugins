@@ -50,7 +50,7 @@ internal sealed unsafe class LogbookSeller(CoreContext core, Func<LogSaleSelecti
         { Move(Step.Talk, L($"Opening the shop at {vendor.NpcName}"), 30); return; }
         if (!Vnav.Available) { Fail(L("Navigation is unavailable for the trip to the merchant.")); return; }
         travel.GoTo(vendor.NpcName, vendor.TerritoryId, vendor.Position, 3.5f,
-            () => Interact.Nearest(ObjectKind.EventNpc, id => id == vendor.NpcId)?.Position, useAethernet: false);
+            () => Interact.Nearest(ObjectKind.EventNpc, id => id == vendor.NpcId)?.Position, useAethernet: false, variedEnd: true);
         Move(Step.Travel, L($"Visiting {vendor.NpcName} to sell Logbook items"), 360);
     }
 

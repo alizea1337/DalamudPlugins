@@ -251,7 +251,7 @@ internal sealed unsafe class CosmicGatherer
         nodeId = node.GameObjectId;
         nodeBase = node.BaseId;
         gathering.Opening = new();
-        travel.GoTo(L("a gathering point"), mission.Planet.Territory(), new Vector2(node.Position.X, node.Position.Z), 2.5f, () => Node?.Position);
+        travel.GoTo(L("a gathering point"), mission.Planet.Territory(), new Vector2(node.Position.X, node.Position.Z), 2.5f, () => Node?.Position, variedEnd: true);
         step = Step.ToNode;
         Status = L("Going to a gathering point");
     }

@@ -106,7 +106,7 @@ internal sealed unsafe class BookBuyer
     {
         var o = Current.Offer;
         travel.GoTo(L($"{o.NpcName} in {o.PlaceName}"), o.TerritoryId, o.Position, 3.5f,
-            () => Interact.Nearest(ObjectKind.EventNpc, id => id == o.NpcId)?.Position);
+            () => Interact.Nearest(ObjectKind.EventNpc, id => id == o.NpcId)?.Position, variedEnd: true);
         talkTries = 0;
         menuTry = 0;
         purchase = null;

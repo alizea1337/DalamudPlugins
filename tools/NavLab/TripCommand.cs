@@ -78,12 +78,13 @@ public sealed class TripCommand : ICommand
         Console.WriteLine($"  map: {MapFingerprints.Line(tiles, groundPrint, flightPrint)} (the same as the log's \"plan made on the map\" line: the same map)");
         var links = Links(asked, zone.Territory);
         Console.WriteLine($"  seed {asked.Variation.Seed}, exact mode {(asked.Variation.Exact ? "on" : "off")}, within {request.Range.ToString(CultureInfo.InvariantCulture)}"
-            + $"{(request.PreciseEnd ? ", exact end" : "")}, floor {request.Floor}{(request.WalkOff ? "" : ", no walking off")}, "
+            + $"{(request.PreciseEnd ? ", exact end" : "")}{(request.VariedEnd ? ", end may vary" : "")}, floor {request.Floor}{(request.WalkOff ? "" : ", no walking off")}, "
             + $"links: {(links.Count == 0 ? "none" : string.Join(", ", links.Select(l => l.Id)))}"
             + $", times: {(TripReplay.TimesText(asked.Times) is { Length: > 0 } measured ? measured : "the starting values")}"
             + (asked.DropExtra ? ", the extra candidate's search dropped as in game" : "")
             + (asked.Variation.BowSide is { } side ? $", bows kept {(side > 0 ? "left" : "right")}" : "")
-            + (asked.Variation.Raise is { } kept ? $", cruise raise kept at {kept.ToString(CultureInfo.InvariantCulture)} yalms" : ""));
+            + (asked.Variation.Raise is { } kept ? $", cruise raise kept at {kept.ToString(CultureInfo.InvariantCulture)} yalms" : "")
+            + (asked.Variation.EndSpot is { } keptSpot ? $", end spot kept at {Text.Show(keptSpot)}" : ""));
         var maps = new BenchTripMaps(ground, air, fixes) { DropExtra = asked.DropExtra };
         var plan = TripPlanner.Plan(maps, request, CancellationToken.None, links, asked.Variation, asked.Times).GetAwaiter().GetResult();
         AirProof? proof = null;
@@ -215,6 +216,8 @@ public sealed class TripCommand : ICommand
         }
 
         public WallRoom? WallDistance(Vector3 point, float reach) => ground.WallDistance(point, reach);
+
+        public Vector3? RandomPointWithin(Vector3 centre, float radius, float rise, ulong seed) => ground.RandomPointWithin(centre, radius, rise, seed);
 
         public IReadOnlyList<Vector3>? GroundCurve(IReadOnlyList<Vector3> points, float clearance)
         {

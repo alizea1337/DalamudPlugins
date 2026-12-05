@@ -131,6 +131,8 @@ public sealed class NavTripMaps : ITripMaps
 
     public WallRoom? WallDistance(Vector3 point, float reach) => maps.WallDistance(trip, point, reach);
 
+    public Vector3? RandomPointWithin(Vector3 centre, float radius, float rise, ulong seed) => maps.RandomPointWithin(trip, centre, radius, rise, seed);
+
     public IReadOnlyList<Vector3>? GroundCurve(IReadOnlyList<Vector3> points, float clearance) => maps.GroundCurve(trip, points, clearance);
 
     public SideRoom? FreeWidth(Vector3 from, Vector3 to, float reach) => maps.FreeWidth(trip, from, to, reach);

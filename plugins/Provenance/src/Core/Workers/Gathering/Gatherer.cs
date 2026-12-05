@@ -667,8 +667,9 @@ internal sealed unsafe class Gatherer
         }
         var stand = Catalog.Gather.StandFor(spot.Point, spot.At);
         var range = AntEggLedge.IsNode(spot.Point, spot.At) ? AntEggLedge.HandoffRange : 2.8f;
+        // An ordinary node (stood beside, not at a recorded stand) is left from a varied spot on the side the trip comes from.
         travel.GoTo(L($"the {Catalog.ItemName(current!.Value.ItemId)} node"), node.TerritoryId, new Vector2(stand.X, stand.Z), range,
-            VisibleStand, spot.ApproachHeight(stand));
+            VisibleStand, spot.ApproachHeight(stand), variedEnd: stand == spot.At);
         Go(Step.Travel);
     }
 

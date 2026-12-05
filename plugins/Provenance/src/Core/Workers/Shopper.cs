@@ -87,7 +87,7 @@ internal sealed unsafe class Shopper
     {
         var offer = Stop.First().Offer;
         travel.GoTo(L($"{offer.NpcName} in {offer.PlaceName}"), offer.TerritoryId, offer.Position, 3.5f,
-            () => Interact.Nearest(ObjectKind.EventNpc, id => id == offer.NpcId)?.Position);
+            () => Interact.Nearest(ObjectKind.EventNpc, id => id == offer.NpcId)?.Position, variedEnd: true);
         failureWindow.Reset();
         menuTry = 0;
         talkTries = 0;

@@ -90,7 +90,7 @@ internal sealed unsafe class OceanBoarding
         nextClick = default;
         step = Step.Travel;
         deadline = now.AddMinutes(7);
-        travel.GoTo("Dryskthota", place.Territory.RowId, new Vector2(place.X, place.Z), 3f, () => FindRegistrar()?.Position, place.Y);
+        travel.GoTo("Dryskthota", place.Territory.RowId, new Vector2(place.X, place.Z), 3f, () => FindRegistrar()?.Position, place.Y, variedEnd: true);
         Status = L("Travelling to Dryskthota");
     }
 

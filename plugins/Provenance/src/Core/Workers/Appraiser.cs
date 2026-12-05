@@ -97,7 +97,7 @@ internal sealed unsafe class Appraiser
         npc = reachable.OrderBy(a => Teleporter.TripCost(a.TerritoryId, unlocked) ?? long.MaxValue).First();
         var place = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.TerritoryType>().GetRowOrDefault(npc.TerritoryId)?.PlaceName.ValueNullable?.Name.ExtractText() ?? "";
         travel.GoTo(L($"the collectable appraiser in {place}"), npc.TerritoryId, npc.Position, 3.5f,
-            () => Interact.Nearest(ObjectKind.EventNpc, id => id == npc.NpcId)?.Position);
+            () => Interact.Nearest(ObjectKind.EventNpc, id => id == npc.NpcId)?.Position, variedEnd: true);
         talkTries = 0;
         menuTry = 0;
         phase = 0;

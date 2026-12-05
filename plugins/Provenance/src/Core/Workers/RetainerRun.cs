@@ -134,7 +134,7 @@ internal sealed unsafe class RetainerRun
         if (bell != null && Interact.Distance(bell) < 120)
         {
             var pos = bell.Position;
-            travel.GoTo(L("the summoning bell"), Services.ClientState.TerritoryType, new Vector2(pos.X, pos.Z), 2.5f, () => Bell()?.Position);
+            travel.GoTo(L("the summoning bell"), Services.ClientState.TerritoryType, new Vector2(pos.X, pos.Z), 2.5f, () => Bell()?.Position, variedEnd: true);
             step = Step.Travel;
             return;
         }

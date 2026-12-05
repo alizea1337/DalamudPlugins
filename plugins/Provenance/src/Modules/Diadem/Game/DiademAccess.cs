@@ -57,7 +57,7 @@ internal sealed unsafe class DiademAccess
         deadline = DateTime.UtcNow.AddMinutes(7);
         // Firmament planevent, ENpcBase 1031694. Never load a zone layout from the running game.
         travel.GoTo("Aurvael", Travel.Firmament, new Vector2(-18.57948f, 139.0149f), 3f,
-            () => DiademWindows.Npc(Aurvael)?.Position, -16f);
+            () => DiademWindows.Npc(Aurvael)?.Position, -16f, variedEnd: true);
         Status = L("Travelling to Aurvael");
     }
 

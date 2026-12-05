@@ -113,6 +113,14 @@ public interface ITripMaps
     }
 
     /// <summary>
+    /// A random walkable point strictly inside the circle of <paramref name="radius"/> round <paramref name="centre"/>, on the
+    /// centre's own ground (joined on foot to it inside the circle, at most <paramref name="rise"/> above or below it), drawn
+    /// from <paramref name="seed"/>: the same seed and map give the same point (<see cref="GroundMap.RandomPointWithin"/>). Null
+    /// when the point drawn misses (draw again with another seed) or the map can't tell (no varied end spot then).
+    /// </summary>
+    Vector3? RandomPointWithin(Vector3 centre, float radius, float rise, ulong seed) => null;
+
+    /// <summary>
     /// How far the edge of walkable ground on the ground map lies inside the real wall (the radius its tiles were eroded by:
     /// <see cref="GroundSettings.AgentRadius"/>, half a yalm in game and on a garden gate's tiles, the lab tool's
     /// <c>--radius</c>): the answers above measure to the edge, so the real wall is this much further.
@@ -154,6 +162,12 @@ public sealed record TripRequest(Vector3 From, Vector3 To, float Range, bool May
 {
     /// <summary>The final on-foot approach to a measured standing position uses the caller's exact radius.</summary>
     public bool PreciseEnd { get; init; }
+    /// <summary>
+    /// The caller lets the trip end anywhere inside its range (an NPC, a vendor, an ordinary gathering node), so it ends at a
+    /// varied spot on the side it arrives from (<see cref="EndSpot"/>). False (every exact end: a stand, a saved landing, a walk-up,
+    /// a chase): the end is as the caller asked.
+    /// </summary>
+    public bool VariedEnd { get; init; }
     public RouteFloor Floor { get; init; }
     /// <summary>The original map point when To has been projected onto its floor.</summary>
     internal Vector3? FloorHint { get; init; }
@@ -260,6 +274,12 @@ public sealed record TripPlan(IReadOnlyList<TripLeg> Legs, bool MountFirst, stri
     /// its first such plan drew (<see cref="TripVariation.Raise"/>).
     /// </summary>
     public float? Raise { get; init; }
+
+    /// <summary>
+    /// The varied spot its last stretch ends at, inside the range of the goal (null: the end is as asked): a trip keeps it for its
+    /// re-plans (<see cref="TripVariation.EndSpot"/>) and stops there, not at its usual distance from the goal.
+    /// </summary>
+    public Vector3? EndSpot { get; init; }
 
     /// <summary>
     /// The plan with <paramref name="legs"/> instead of its own, its time estimated again (when it was estimated before). With
@@ -386,7 +406,9 @@ public static class TripPlanner
         var failure = await Route(maps, r, cancel, links, ways, Turns.Of(model)).ConfigureAwait(false);
         if (failure != null) return failure;
         var trip = variation ?? TripVariation.ExactMode;
-        return HumanisingPass.Run(maps, Choose(maps, r, ways, model, trip, cancel), trip, cancel);
+        // The end spot before the shaping: its walk is shaped like the rest (the spot itself, the leg's end, never moves).
+        var placed = await EndSpot.Place(maps, r, Choose(maps, r, ways, model, trip, cancel), trip, cancel).ConfigureAwait(false);
+        return HumanisingPass.Run(maps, placed, trip, cancel);
     }
 
     /// <summary>

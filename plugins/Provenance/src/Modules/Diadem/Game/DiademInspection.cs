@@ -82,7 +82,7 @@ internal sealed unsafe class DiademInspection
         step = Step.Travel;
         // ENpcBase 1031693 in the Firmament planevent, beside Aurvael.
         travel.GoTo("Flotpassant", Travel.Firmament, new Vector2(-21.2258f, 138.9632f), 3f,
-            () => DiademWindows.Npc(Flotpassant)?.Position, -16f);
+            () => DiademWindows.Npc(Flotpassant)?.Position, -16f, variedEnd: true);
         Status = L("Travelling to Flotpassant");
     }
 

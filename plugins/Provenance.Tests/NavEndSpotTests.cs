@@ -1,0 +1,324 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
+using System.Threading;
+using System.Threading.Tasks;
+using Provenance.Core.Logic.Nav;
+using Provenance.Core.Logic.Nav.Air;
+using Provenance.Core.Logic.Nav.Ground;
+using Provenance.Core.Logic.Nav.Maps;
+using Provenance.Core.Logic.Nav.Move;
+using Xunit;
+
+namespace Provenance.Tests;
+
+/// <summary>
+/// The varied end spot at NPCs and nodes: a trip whose caller lets its end vary ends at a random walkable spot strictly inside
+/// its range, on the goal's floor, on the side the character arrives from (a 120-degree sector); exact ends never move; a goal
+/// with no such spot ends as today; the character stops at the spot inside the range; a re-plan keeps the spot.
+/// </summary>
+public class NavEndSpotTests
+{
+    private static GroundMap Build(ZoneScene scene)
+    {
+        var settings = GroundSettings.Game with { TileCells = 200, MaxEdgeLength = 0 };
+        var ground = new GroundMap(settings);
+        var builder = new GroundTileBuilder(settings);
+        foreach (var tile in GroundTileBuilder.TilesToBuild(scene, settings)) ground.Add(builder.Build(scene, tile));
+        return ground;
+    }
+
+    private static float Across(Vector3 a, Vector3 b) => Vector2.Distance(new(a.X, a.Z), new(b.X, b.Z));
+
+    /// <summary>Open ground, 80 by 80, with a deck 4 yalms up over its middle (not joined to the ground by any ramp).</summary>
+    private static ZoneScene OpenWithDeck() => new ZoneScene.Builder()
+        .Floor(-40, -40, 40, 40, 0)
+        .Block(new Vector3(-10, 4, -10), new Vector3(10, 4.3f, 10))
+        .Build();
+
+    [Fact]
+    public void TheGroundMapAnswersARandomPointStrictlyInsideACircleOnTheCentresOwnFloor()
+    {
+        using var ground = Build(OpenWithDeck());
+        var centre = new Vector3(0, 0, 0);
+        var points = new List<Vector3>();
+        for (ulong seed = 1; seed <= 200; seed++)
+        {
+            var p = ground.RandomPointWithin(centre, 3f, TripPlanner.BesideRise, seed);
+            Assert.NotNull(p);
+            points.Add(p.Value);
+            // Strictly inside the circle across, on the ground (not up on the deck over it), and walked to from the centre.
+            Assert.True(Across(p.Value, centre) < 3f, $"seed {seed}: {p} is {Across(p.Value, centre):0.000} out");
+            Assert.InRange(p.Value.Y, -0.35f, 0.35f);
+            Assert.Equal(PathEnd.Complete, ground.FindPath(centre, p.Value).End);
+        }
+        // The same seed, the same point; the points spread over the circle (each quarter, near and far).
+        Assert.Equal(ground.RandomPointWithin(centre, 3f, TripPlanner.BesideRise, 17), ground.RandomPointWithin(centre, 3f, TripPlanner.BesideRise, 17));
+        foreach (var quarter in Enumerable.Range(0, 4))
+            Assert.Contains(points, p => (int)MathF.Floor((MathF.Atan2(p.Z, p.X) + MathF.PI) / (MathF.PI / 2)) % 4 == quarter);
+        Assert.Contains(points, p => Across(p, centre) < 1f);
+        Assert.Contains(points, p => Across(p, centre) > 2.5f);
+        // Off the map: none.
+        Assert.Null(ground.RandomPointWithin(new Vector3(200, 0, 200), 3f, TripPlanner.BesideRise, 1));
+    }
+
+    /// <summary>A real ground map as the planner asks it (no flight map); the random point can be answered otherwise.</summary>
+    private sealed class RealMaps(GroundMap ground) : ITripMaps
+    {
+        public Func<Vector3, float, float, ulong, Vector3?>? Random;
+        public int RandomAsked;
+
+        public Task<NavAnswer<GroundPath?>> Walk(Vector3 from, Vector3 to, CancellationToken cancel)
+            => Task.FromResult(new NavAnswer<GroundPath?>(NavStatus.Ready, ground.FindPath(from, to)));
+        public Task<NavStatus> FlightReady(CancellationToken cancel) => Task.FromResult(NavStatus.NoFlightMap);
+        public Vector3? Lift(Vector3 point, AirMode mode) => null;
+        public Vector3? AirNear(Vector3 point, AirMode mode, Vector3 from) => null;
+        public AirPath Fly(Vector3 from, Vector3 to, AirMode mode) => AirPath.None(AirReason.StartNotFree);
+        public NavAnswer<float?> GroundUnder(Vector3 point, float depth) => new(NavStatus.Ready, null);
+        public bool? SmallIsland(Vector3 point) => ground.SmallIsland(point);
+        public bool GroundTurnClear(Vector3 from, Vector3 to) => ground.GroundTurnClear(from, to);
+        public bool GroundPathClear(IReadOnlyList<Vector3> points) => ground.GroundPathClear(points);
+        public WallRoom? WallDistance(Vector3 point, float reach) => ground.WallDistance(point, reach);
+        public SideRoom? FreeWidth(Vector3 from, Vector3 to, float reach) => ground.FreeWidth(from, to, reach);
+        public IReadOnlyList<Vector3>? GroundCurve(IReadOnlyList<Vector3> points, float clearance) => ground.GroundCurve(points, clearance);
+        public Vector3? RandomPointWithin(Vector3 centre, float radius, float rise, ulong seed)
+        {
+            RandomAsked++;
+            return Random != null ? Random(centre, radius, rise, seed) : ground.RandomPointWithin(centre, radius, rise, seed);
+        }
+    }
+
+    private static TripPlan Plan(ITripMaps maps, TripRequest r, TripVariation variation)
+        => TripPlanner.Plan(maps, r, CancellationToken.None, variation: variation).GetAwaiter().GetResult();
+
+    /// <summary>On foot to an NPC: Travel asks 3.5 yalms to talk and walks to 1 less.</summary>
+    private static TripRequest ToAnNpc(Vector3 from, Vector3 to, float range = 2.5f)
+        => new(from, to, range, MayFly: false, MayMount: false, Mounted: false, Flying: false, Diving: false) { VariedEnd = true };
+
+    private static IReadOnlyList<Vector3> Way(TripPlan plan)
+    {
+        Assert.Null(plan.Failure);
+        return plan.Legs.SelectMany((l, i) => i == 0 ? l.Points : l.Points.Skip(1)).ToList();
+    }
+
+    /// <summary>The angle, across, from the way back towards <paramref name="from"/> to the spot, seen from the goal (degrees).</summary>
+    private static float Bearing(Vector3 spot, Vector3 goal, Vector3 from)
+    {
+        var back = MathF.Atan2(from.Z - goal.Z, from.X - goal.X);
+        var to = MathF.Atan2(spot.Z - goal.Z, spot.X - goal.X);
+        var d = (to - back) * 180 / MathF.PI;
+        while (d > 180) d -= 360;
+        while (d < -180) d += 360;
+        return d;
+    }
+
+    private static readonly Vector3 Goal = Vector3.Zero;
+
+    [Theory]
+    [InlineData(-30f, 0f)]
+    [InlineData(0f, 30f)]
+    [InlineData(21f, -21f)]
+    public void OverManySeedsTheSpotsSpreadAcrossTheApproachSideAndAreReachableInsideTheRange(float x, float z)
+    {
+        using var ground = Build(OpenWithDeck());
+        var maps = new RealMaps(ground);
+        var from = new Vector3(x, 0, z);
+        var bearings = new List<float>();
+        var distances = new List<float>();
+        for (var seed = 1; seed <= 60; seed++)
+        {
+            var plan = Plan(maps, ToAnNpc(from, Goal), new TripVariation(seed));
+            var way = Way(plan);
+            if (plan.EndSpot is not { } spot) continue;
+            Assert.Equal(spot, way[^1]);
+            // Strictly inside the range, with room for the stop; on the goal's own floor (under the deck, not on it).
+            Assert.True(Across(spot, Goal) < 2.5f - EndSpot.Inside + 1e-3f, $"seed {seed}: {spot} is {Across(spot, Goal):0.00} from the goal");
+            Assert.InRange(spot.Y, -0.35f, 0.35f);
+            // On the side the character comes from: within 60 degrees of the way back.
+            var bearing = Bearing(spot, Goal, from);
+            Assert.True(MathF.Abs(bearing) <= 60.5f || Across(spot, Goal) < 0.05f, $"seed {seed}: {spot} lies {bearing:0} degrees off the approach");
+            // Reached on foot: the way to it can be walked, and the map walks there from the start.
+            Assert.True(ground.GroundPathClear(way), $"seed {seed}: {string.Join(" ", way)} can't be walked");
+            Assert.Equal(PathEnd.Complete, ground.FindPath(from, spot).End);
+            bearings.Add(bearing);
+            distances.Add(Across(spot, Goal));
+        }
+        Assert.True(bearings.Count >= 59, $"only {bearings.Count} of 60 trips found a spot");
+        // Spread over the sector: both sides of the approach, near the goal and out towards the edge.
+        Assert.Contains(bearings, b => b < -25);
+        Assert.Contains(bearings, b => b > 25);
+        Assert.Contains(distances, d => d < 0.8f);
+        Assert.Contains(distances, d => d > 1.4f);
+    }
+
+    [Fact]
+    public void TheSameSeedGivesTheSameSpotAndExactModeTodaysEnd()
+    {
+        using var ground = Build(OpenWithDeck());
+        var maps = new RealMaps(ground);
+        var r = ToAnNpc(new Vector3(-30, 0, 0), Goal);
+        Assert.Equal(Plan(maps, r, new TripVariation(5)).EndSpot, Plan(maps, r, new TripVariation(5)).EndSpot);
+        Assert.NotEqual(Plan(maps, r, new TripVariation(5)).EndSpot, Plan(maps, r, new TripVariation(6)).EndSpot);
+        var today = Way(Plan(maps, r with { VariedEnd = false }, TripVariation.ExactMode))[^1];
+        foreach (var seed in new[] { 0, 5, 6 })
+        {
+            var exact = Plan(maps, r, new TripVariation(seed, Exact: true));
+            Assert.Null(exact.EndSpot);
+            Assert.Equal(today, Way(exact)[^1]);
+        }
+    }
+
+    [Fact]
+    public void AGoalWithNoSpotOnTheApproachSideEndsAsToday()
+    {
+        using var ground = Build(OpenWithDeck());
+        var maps = new RealMaps(ground);
+        var r = ToAnNpc(new Vector3(-30, 0, 0), Goal);
+        // Every point the map draws lies behind the goal (east, the far side from the approach): after its tries, today's end.
+        maps.Random = (centre, radius, _, _) => centre + new Vector3(radius * 0.5f, 0, 0);
+        for (var seed = 1; seed <= 5; seed++)
+        {
+            maps.RandomAsked = 0;
+            var plan = Plan(maps, r, new TripVariation(seed));
+            Assert.Null(plan.EndSpot);
+            Assert.Equal(EndSpot.Tries, maps.RandomAsked);
+            Assert.Equal(Way(Plan(maps, r with { VariedEnd = false }, new TripVariation(seed))), Way(plan));
+        }
+        // No point at all (the map can't tell): the same.
+        maps.Random = (_, _, _, _) => null;
+        var none = Plan(maps, r, new TripVariation(3));
+        Assert.Null(none.EndSpot);
+        Assert.Equal(Way(Plan(maps, r with { VariedEnd = false }, new TripVariation(3))), Way(none));
+    }
+
+    public static TheoryData<string, TripRequest> ExactEnds()
+    {
+        var from = new Vector3(-30, 0, 0);
+        TripRequest OnFoot(float range) => new(from, Goal, range, MayFly: false, MayMount: false, Mounted: false, Flying: false, Diving: false);
+        return new TheoryData<string, TripRequest>
+        {
+            // Travel walks to a fishing stand within 1 (its 1.5 less 1); the stand is exact.
+            { "a fishing stand", OnFoot(1f) },
+            // Even if a caller let it vary, a range that small is a spot to stand on.
+            { "a fishing stand let vary", OnFoot(1f) with { VariedEnd = true } },
+            // A recorded stand for an awkward node: within 1.8 (2.8 less 1), but exact.
+            { "a recorded stand", OnFoot(1.8f) },
+            // A saved landing caps the range at 1.5 (Travel walks to 1).
+            { "a saved landing", OnFoot(1f) },
+            // A measured standing position (the bank walk-up), even if marked as varied.
+            { "a precise end", OnFoot(0.8f) with { PreciseEnd = true, VariedEnd = true } },
+        };
+    }
+
+    [Theory]
+    [MemberData(nameof(ExactEnds))]
+    public void ExactEndsNeverMove(string what, TripRequest r)
+    {
+        using var ground = Build(OpenWithDeck());
+        var maps = new RealMaps(ground);
+        var today = Way(Plan(maps, r, TripVariation.ExactMode))[^1];
+        for (var seed = 1; seed <= 12; seed++)
+        {
+            var plan = Plan(maps, r, new TripVariation(seed));
+            Assert.Null(plan.EndSpot);
+            Assert.True(today == Way(plan)[^1], $"{what}, seed {seed}: ends at {Way(plan)[^1]}, not {today}");
+        }
+        Assert.Equal(0, maps.RandomAsked);
+    }
+
+    /// <summary>A character on foot following the trip, frame by frame.</summary>
+    private sealed class Walker(Vector3 at, float facing)
+    {
+        public double T;
+        public Vector3 At = at;
+        public float Facing = facing;
+
+        public void Step(Trip trip, double dt)
+        {
+            var o = trip.Tick(new TripSense(T, At, Facing, Mounted: false, Flying: false, Diving: false, Busy: false));
+            if (o.Move)
+            {
+                var dir = Heading.Direction(o.Heading);
+                At += new Vector3(dir.X, 0, dir.Z) * (6f * (float)dt);
+                Facing = o.Heading;
+            }
+            T += dt;
+        }
+    }
+
+    [Theory]
+    [InlineData(30)]
+    [InlineData(60)]
+    public void TheCharacterArrivesAtTheSpotAndStopsInsideTheRange(int framesPerSecond)
+    {
+        using var ground = Build(OpenWithDeck());
+        var maps = new RealMaps(ground);
+        var from = new Vector3(-30, 0, 0);
+        var r = ToAnNpc(from, Goal);
+        var stopped = new List<float>();
+        for (var seed = 1; seed <= 12; seed++)
+        {
+            var trip = new Trip(r, seed, openAhead: null);
+            var plan = Plan(maps, r, trip.Variation);
+            if (plan.EndSpot is not { } spot) continue;
+            var walker = new Walker(from, Heading.Of(plan.Legs[0].Points[1] - from));
+            trip.Planned(plan, 0);
+            var dt = 1.0 / framesPerSecond;
+            for (var i = 0; i < 60 * framesPerSecond && !trip.Over; i++) walker.Step(trip, dt);
+            Assert.Equal(TripPhase.Done, trip.Phase);
+            // At the spot (within the trip's end arrival and a frame's step), and inside the range the caller asked for.
+            Assert.True(Across(walker.At, spot) <= 0.5f + 6f * (float)dt + 0.01f, $"seed {seed}: stopped {Across(walker.At, spot):0.00} from the spot");
+            Assert.True(Across(walker.At, Goal) < r.Range, $"seed {seed}: stopped {Across(walker.At, Goal):0.00} from the goal");
+            stopped.Add(Across(walker.At, Goal));
+        }
+        Assert.True(stopped.Count >= 11, $"only {stopped.Count} of 12 trips found a spot");
+        // Where it stops varies with the spot (not always at the same distance from the goal).
+        Assert.True(stopped.Max() - stopped.Min() > 0.5f, string.Join(", ", stopped.Select(d => d.ToString("0.00"))));
+    }
+
+    [Fact]
+    public void ARePlanKeepsTheSpotAStuckOneEndsAsAskedAndANewGoalTakesANewOne()
+    {
+        using var ground = Build(OpenWithDeck());
+        var maps = new RealMaps(ground);
+        var from = new Vector3(-30, 0, 0);
+        for (var seed = 1; seed <= 8; seed++)
+        {
+            var r = ToAnNpc(from, Goal);
+            var trip = new Trip(r, seed, openAhead: null);
+            var plan = Plan(maps, r, trip.Variation);
+            var spot = Assert.NotNull(plan.EndSpot);
+            trip.Planned(plan, 0);
+            Assert.Equal(spot, trip.Variation.EndSpot);
+            // Planned again from further along and off to the side (another last stretch, another sector): the same spot.
+            var again = Plan(maps, r with { From = new Vector3(-12, 0, 9) }, trip.Variation);
+            Assert.Equal(spot, again.EndSpot);
+            Assert.Equal(spot, Way(again)[^1]);
+            // After getting stuck the trip ends as asked (the spot may be what it got stuck on).
+            var stuck = Plan(maps, r with { From = new Vector3(-12, 0, 9) }, trip.Variation with { TakeBest = true });
+            Assert.Null(stuck.EndSpot);
+            Assert.Equal(Way(Plan(maps, r with { From = new Vector3(-12, 0, 9), VariedEnd = false }, TripVariation.ExactMode))[^1], Way(stuck)[^1]);
+            // A goal 20 yalms on: the old spot is far outside its range, so the plan takes one of its own (or ends as today).
+            var moved = r with { From = new Vector3(-12, 0, 9), To = new Vector3(20, 0, 0) };
+            var elsewhere = Plan(maps, moved, trip.Variation);
+            Assert.NotEqual(spot, Way(elsewhere)[^1]);
+            if (elsewhere.EndSpot is { } other) Assert.True(Across(other, moved.To) < moved.Range - EndSpot.Inside + 1e-3f);
+        }
+    }
+
+    [Fact]
+    public void TheReplayCarriesTheVariedEndAndTheKeptSpot()
+    {
+        var r = ToAnNpc(new Vector3(-30, 0, 0), Goal);
+        var kept = new TripVariation(4) { EndSpot = new Vector3(-1.25f, 0.1f, 0.75f) };
+        var text = TripReplay.Arguments(132, r, kept, null);
+        Assert.Contains("--varied-end", text);
+        Assert.Contains("--end-spot -1.25/0.1/0.75", text);
+        var replay = TripReplay.Read(text.Split(' '));
+        Assert.Equal(kept, replay.Variation);
+        Assert.True(replay.Request.VariedEnd);
+        Assert.False(TripReplay.Read(TripReplay.Arguments(132, r with { VariedEnd = false }, new TripVariation(4), null).Split(' ')).Request.VariedEnd);
+        Assert.Empty(TripReplay.Unknown(text.Split(' '), new HashSet<string>()));
+    }
+}

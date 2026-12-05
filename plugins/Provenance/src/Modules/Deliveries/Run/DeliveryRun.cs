@@ -546,7 +546,7 @@ internal sealed unsafe class DeliveryRun : IActivity
         sceneWaitOver = false;
         Log(L($"To {d.Client.Name}: {count}x {Catalog!.ItemName(d.Request.Item.ItemId)}."), false);
         travel.GoTo(d.Client.Name, d.Client.Territory, new Vector2(d.Client.Position.X, d.Client.Position.Z), 3.5f,
-            () => Interact.Nearest(ObjectKind.EventNpc, id => id == d.Client.NpcId)?.Position);
+            () => Interact.Nearest(ObjectKind.EventNpc, id => id == d.Client.NpcId)?.Position, variedEnd: true);
         visit = Visit.Travel;
     }
 

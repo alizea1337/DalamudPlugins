@@ -441,7 +441,7 @@ public class NavMoveTripPlannerTests
     /// floor rule, an unmounted start, a kind of way a re-plan keeps), one whose way is drawn from its seed, and one whose
     /// way is chosen by times measured on the tester's PC.
     /// </summary>
-    public static TheoryData<string> LoggedTrips => new() { "lift", "flight", "precise", "air", "keep", "draw", "measured", "best" };
+    public static TheoryData<string> LoggedTrips => new() { "lift", "flight", "precise", "air", "keep", "draw", "measured", "best", "spot" };
 
     [Theory]
     [MemberData(nameof(LoggedTrips))]
@@ -457,10 +457,16 @@ public class NavMoveTripPlannerTests
                 Mounted: false, Flying: false, Diving: false) { Floor = RouteFloor.Flag }, Array.Empty<NavLink>()),
             "precise" => (new FakeMaps(), Request(new Vector3(7.123f, 0, 9.87f), range: 0.1f, mayMount: false) with { PreciseEnd = true }, zoneLinks),
             "keep" or "draw" or "measured" or "best" => (TwoFloors(20), Request(new Vector3(20, 90, 0), mayMount: false), new[] { lift }),
+            "spot" => (new FakeMaps(), Request(new Vector3(0.5f, 0, 30), range: 2.5f, mayMount: false) with { VariedEnd = true }, Array.Empty<NavLink>()),
             _ => (new FakeMaps(), new TripRequest(new(0, 30.5f, 0), new(0, 0, 250), 1.5f, MayFly: true, MayMount: true, Mounted: true, Flying: true,
                 Diving: false), Array.Empty<NavLink>()),
         };
-        var variation = new TripVariation(-1897345612, Exact: which is "precise" or "measured") { Keep = which == "keep" ? RouteKind.Ground : null, TakeBest = which == "best" };
+        var variation = new TripVariation(-1897345612, Exact: which is "precise" or "measured")
+        {
+            Keep = which == "keep" ? RouteKind.Ground : null, TakeBest = which == "best",
+            // A re-plan of a trip whose way ends at a varied spot: a replay that lost it would end at the goal.
+            EndSpot = which == "spot" ? new Vector3(-0.375f, 0, 29.125f) : null,
+        };
         // A slow lift on the tester's PC: walking round is quicker there, where the starting values take the lift.
         var times = which == "measured" ? new TripTimeModel { MountSeconds = 1.2345f, LinkSeconds = new Dictionary<LinkKind, float> { [LinkKind.Lift] = 20.5f } } : null;
         if (which == "draw")
@@ -491,6 +497,7 @@ public class NavMoveTripPlannerTests
         Assert.Equal(planned.Seconds, again.Seconds);
         if (which == "keep") Assert.Equal(RouteKind.Ground, again.Kind);
         if (which == "best") Assert.Equal(RouteKind.Links, again.Kind);
+        if (which == "spot") Assert.Equal(new Vector3(-0.375f, 0, 29.125f), again.Legs[^1].Points[^1]);
         if (which == "measured")
         {
             Assert.Contains("--times mount=1.2345,link.lift=20.5", logged);
@@ -529,8 +536,8 @@ public class NavMoveTripPlannerTests
     public void ALoggedRequestReadsBackTheSameOnAGermanWindows()
     {
         var request = new TripRequest(new(-123.456f, 7.5f, 0.1f), new(1234.5f, -0.25f, 98.765f), 2.8f, MayFly: true, MayMount: true,
-            Mounted: false, Flying: false, Diving: false) { PreciseEnd = true, Floor = RouteFloor.Nearby };
-        var variation = new TripVariation(-42, Exact: true) { BowSide = 1, Raise = 12.375f };
+            Mounted: false, Flying: false, Diving: false) { PreciseEnd = true, VariedEnd = true, Floor = RouteFloor.Nearby };
+        var variation = new TripVariation(-42, Exact: true) { BowSide = 1, Raise = 12.375f, EndSpot = new Vector3(1233.875f, -0.5f, 97.25f) };
         var before = System.Globalization.CultureInfo.CurrentCulture;
         System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo("de-DE");
         try
