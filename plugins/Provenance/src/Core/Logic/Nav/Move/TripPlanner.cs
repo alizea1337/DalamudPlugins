@@ -51,6 +51,24 @@ public interface ITripMaps
 
     /// <summary>Whether this exact segment stays in free space in the same flight or diving medium.</summary>
     bool AirTurnClear(Vector3 from, Vector3 to) => false;
+
+    /// <summary>
+    /// How many yalms of a walk run through passages freer than <see cref="RouteRisk.NarrowWidth"/> to the sides; null
+    /// while the map can't measure free width (a narrow passage then costs a way nothing).
+    /// </summary>
+    float? NarrowYalms(IReadOnlyList<Vector3> walk) => null;
+
+    /// <summary>
+    /// Whether there is room to take off moving forward from a spot towards a flight's first corner; null while the map
+    /// can't tell (a way then pays nothing for it).
+    /// </summary>
+    bool? ForwardTakeOffRoom(Vector3 from, Vector3 toward) => null;
+
+    /// <summary>
+    /// How long this plan may still search. The first way that works is always looked for; further candidates only while
+    /// time is left, and they are dropped, not waited for, when it runs out. Infinite: no limit.
+    /// </summary>
+    TimeSpan SearchTime => Timeout.InfiniteTimeSpan;
 }
 
 /// <summary>How the destination's floor should be found once its tiles are available.</summary>
@@ -122,6 +140,31 @@ public sealed record TripPlan(IReadOnlyList<TripLeg> Legs, bool MountFirst, stri
     /// <summary>How long the way should take in all: its legs, plus mounting, take-off and landing.</summary>
     public float Seconds => (float)(Estimate?.Total ?? 0);
 
+    /// <summary>What the way risks, in seconds (<see cref="RouteRisk"/>).</summary>
+    public RouteRisk Risk { get; init; }
+
+    /// <summary>Its time plus its risk: what the candidates were compared by.</summary>
+    public float Score => Seconds + Risk.Seconds;
+
+    /// <summary>Every candidate way the planner scored, as it scored them (none for a failure).</summary>
+    public IReadOnlyList<RouteCandidate> Candidates { get; init; } = Array.Empty<RouteCandidate>();
+
+    /// <summary>Which of <see cref="Candidates"/> this way is (-1: none).</summary>
+    public int Chosen { get; init; } = -1;
+
+    /// <summary>The kind of way chosen (null for a failure).</summary>
+    public RouteKind? Kind => Chosen >= 0 && Chosen < Candidates.Count ? Candidates[Chosen].Kind : null;
+
+    /// <summary>The shipped and learned stuck spots' cost along its walks, in yalms on foot (beyond their length).</summary>
+    internal float StuckYalms { get; init; }
+
+    /// <summary>A walk of it runs on into ground whose map isn't built yet.</summary>
+    internal bool Unbuilt { get; init; }
+
+    /// <summary>The time model and the request it was estimated with, to estimate it again when its legs change.</summary>
+    internal TripTimeModel? Times { get; init; }
+    internal TripRequest? EstimatedFor { get; init; }
+
     public static TripPlan Fail(string why, bool retryable = false) => new(Array.Empty<TripLeg>(), false, "", why, retryable);
 
     /// <summary>A grounded character whose take-off is obstructed can still ask the ground map for a way out.</summary>
@@ -153,7 +196,9 @@ public sealed record TripPlan(IReadOnlyList<TripLeg> Legs, bool MountFirst, stri
         var points = new List<Vector3>(flight.Points.Count) { position };
         for (var i = first; i < flight.Points.Count; i++) points.Add(flight.Points[i]);
         var legs = new List<TripLeg>(Legs) { [0] = flight with { Points = points } };
-        return this with { Legs = legs };
+        var moved = this with { Legs = legs };
+        // The first leg's length changed: its time and the estimate with it.
+        return Times != null && EstimatedFor != null ? Times.Estimate(moved, EstimatedFor) : moved;
     }
 
     private static bool OnSegment(Vector3 point, Vector3 from, Vector3 to)
@@ -167,15 +212,20 @@ public sealed record TripPlan(IReadOnlyList<TripLeg> Legs, bool MountFirst, stri
 }
 
 /// <summary>
-/// Plans a trip. On the ground the map's path is taken (its goal is the nearest floor joined to the start, so a closed
-/// pocket such as the hollow inside a rock is never chosen); one that ends right beside the goal counts as getting there.
+/// Plans a trip as candidate ways, each with its time and its risk (<see cref="RouteRisk"/>), and takes one of them
+/// (<see cref="RouteChoice"/>). Whether a way exists at all is decided by the rules below (ledges, roofs, gates, tunnels,
+/// the flight's start); only the ways that exist are scored. On the ground the map's path is taken (its goal is the
+/// nearest floor joined to the start, so a closed pocket such as the hollow inside a rock is never chosen); one that ends
+/// right beside the goal counts as getting there.
 /// Where flying is allowed and the trip is long (or can't be walked) it is flown: up into the free space over the
 /// character, along the flight map to the free space nearest the goal that the flight can reach, down onto the ground
 /// straight below, and the rest walked. A goal with no open air near it (in a tunnel, under an overhang) is flown to the
 /// nearest point of the ground joined on foot to it that has open air over it (the tunnel's mouth), from the ground or
 /// from the air alike. A zone whose flight map couldn't be made goes on the ground with a plain word, never quietly.
 /// On the ground the zone's links (lifts, ferries, shards, cosmoliners, a ward's other half) are taken where they make
-/// the way quicker or are the only way (<see cref="LinkPlanner"/>). Runs on the thread pool.
+/// the way quicker or are the only way (<see cref="LinkPlanner"/>). Where the character may fly and a flight exists, a trip
+/// of <see cref="FlyFrom"/> or more is flown and the ground is kept only as the fallback; otherwise the walk (or ride) and
+/// the way over links compete by score. Flights and links are never combined. Runs on the thread pool.
 /// </summary>
 /// <remarks>
 /// Stage 4 adds the shipped fix table and the stuck spots learned on this PC here, before the searches: blocked spots
@@ -186,8 +236,8 @@ public static class TripPlanner
 {
     /// <summary>Further than this on the ground, ride.</summary>
     public const float RideFrom = 40f;
-    /// <summary>A way at least this long is flown where flying is allowed.</summary>
-    public const float FlyFrom = 60f;
+    /// <summary>A way at least this long is flown where flying is allowed (the owner's rule; shorter ways are walked).</summary>
+    public const float FlyFrom = 40f;
     /// <summary>A flight that lands ends this high over the ground (then the mount is brought down).</summary>
     public const float Hover = 1f;
     /// <summary>The free space under a flight's end must reach the ground within this.</summary>
@@ -219,15 +269,67 @@ public static class TripPlanner
     public static async Task<TripPlan> Plan(ITripMaps maps, TripRequest r, CancellationToken cancel, IReadOnlyList<NavLink>? links = null,
         TripVariation? variation = null, TripTimeModel? times = null)
     {
-        _ = variation ?? TripVariation.ExactMode;
-        var plan = await Route(maps, r, cancel, links).ConfigureAwait(false);
-        return (times ?? TripTimeModel.Starting).Estimate(plan, r);
+        var ways = new Ways();
+        var failure = await Route(maps, r, cancel, links, ways).ConfigureAwait(false);
+        if (failure != null) return failure;
+        return Choose(maps, r, ways, times ?? TripTimeModel.Starting, variation ?? TripVariation.ExactMode);
     }
 
-    /// <summary>The way itself, without its times.</summary>
-    private static async Task<TripPlan> Route(ITripMaps maps, TripRequest r, CancellationToken cancel, IReadOnlyList<NavLink>? links)
+    /// <summary>The candidate ways found for a trip: each with its kind, and whether it is only the fallback.</summary>
+    private sealed class Ways
     {
-        if (r.InAir) return await FromTheAir(maps, r, cancel).ConfigureAwait(false);
+        public readonly List<(RouteKind Kind, TripPlan Plan, bool Fallback)> Found = new();
+        /// <summary>Extra candidates whose search was dropped for time.</summary>
+        public readonly List<RouteKind> Dropped = new();
+
+        /// <summary>Adds a way that works; a failure is handed back instead (null: added).</summary>
+        public TripPlan? Add(RouteKind kind, TripPlan plan, bool fallback = false)
+        {
+            if (plan.Failure != null) return plan;
+            Found.Add((kind, plan, fallback));
+            return null;
+        }
+    }
+
+    /// <summary>Each way's time and risk, then the choice; the plan taken carries every candidate for the log.</summary>
+    private static TripPlan Choose(ITripMaps maps, TripRequest r, Ways ways, TripTimeModel model, TripVariation variation)
+    {
+        var plans = new List<TripPlan>();
+        var candidates = new List<RouteCandidate>();
+        foreach (var (kind, found, fallback) in ways.Found)
+        {
+            var estimated = model.Estimate(found, r);
+            var risked = estimated with { Risk = RouteRisk.Of(estimated, r, maps) };
+            plans.Add(risked);
+            candidates.Add(new RouteCandidate(kind, risked.Seconds, risked.Risk, fallback));
+        }
+        var chosen = RouteChoice.Choose(candidates, variation);
+        foreach (var kind in ways.Dropped) candidates.Add(new RouteCandidate(kind, 0, default, Dropped: true));
+        return plans[chosen] with { Candidates = candidates, Chosen = chosen };
+    }
+
+    /// <summary>An extra candidate is looked for only with at least this much of the plan's time left.</summary>
+    private static readonly TimeSpan ExtraLeast = TimeSpan.FromSeconds(1);
+
+    /// <summary>
+    /// An extra candidate's search, once a way that works is there: run only while the plan's time allows
+    /// (<see cref="ITripMaps.SearchTime"/>) and dropped (null), not waited for, when it runs out. The trip's own
+    /// cancelling still cancels it.
+    /// </summary>
+    private static async Task<T?> Extra<T>(ITripMaps maps, Func<CancellationToken, Task<T>> search, CancellationToken cancel) where T : class
+    {
+        var left = maps.SearchTime;
+        if (left != Timeout.InfiniteTimeSpan && left < ExtraLeast) return null;
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+        if (left != Timeout.InfiniteTimeSpan) budget.CancelAfter(left);
+        try { return await search(budget.Token).WaitAsync(budget.Token).ConfigureAwait(false); }
+        catch (OperationCanceledException) when (!cancel.IsCancellationRequested) { return null; }
+    }
+
+    /// <summary>The ways there are (into <paramref name="ways"/>, without their times), or why there is none.</summary>
+    private static async Task<TripPlan?> Route(ITripMaps maps, TripRequest r, CancellationToken cancel, IReadOnlyList<NavLink>? links, Ways ways)
+    {
+        if (r.InAir) return ways.Add(RouteKind.Flight, await FromTheAir(maps, r, cancel).ConfigureAwait(false));
 
         var walk = await maps.Walk(r.From, r.To, cancel).ConfigureAwait(false);
         if (walk.Status != NavStatus.Ready || walk.Value is not { } ground) return NotAnswered(walk.Status, L("the ground"));
@@ -237,9 +339,10 @@ public static class TripPlanner
         var drop = -1;
         var length = ground.Corners.Count > 0 ? ground.Length : Vector3.Distance(r.From, r.To);
         var routingCost = ground.RoutingCost;
+        var stuck = StuckYalms(ground.RoutingCost, ground.Corners, ground.Length, ground.Links);
         var crossesRepeatedSpot = ground.CrossesRepeatedSpot;
         // Standing on a roof or a ledge beside the goal (an island of its own): a small drop is walked off.
-        if (!onFoot && why != ClosedGate && await OffTheEdge(maps, r, ground, cancel).ConfigureAwait(false) is var (down, edge, stuck, penalty, repeated))
+        if (!onFoot && why != ClosedGate && await OffTheEdge(maps, r, ground, cancel).ConfigureAwait(false) is var (down, edge, noWayDown, penalty, repeated))
         {
             if (down != null)
             {
@@ -247,10 +350,12 @@ public static class TripPlanner
                 drop = edge;
                 length = Length(down);
                 routingCost = length + penalty;
+                // A walked-off roof and the street below are walk-overs only: their whole extra cost is stuck spots and fixes.
+                stuck = penalty;
                 crossesRepeatedSpot = repeated;
                 onFoot = true;
             }
-            else if (stuck != null) why = stuck;
+            else if (noWayDown != null) why = noWayDown;
         }
         var wantsAir = r.MayFly && (r.Mounted || r.MayMount) && (!onFoot || length >= FlyFrom);
         var note = "";
@@ -263,7 +368,14 @@ public static class TripPlanner
                 var (flown, flightWhy) = await Flown(maps, r, r.From, cancel).ConfigureAwait(false);
                 if (flown != null)
                 {
-                    if (flown.Failure == null || !onFoot || !JoinedAtGoal(ground, r, maps)) return flown;
+                    if (flown.Failure == null)
+                    {
+                        // A flight exists: it is taken; the ground is kept only as the fallback (and for the log).
+                        ways.Add(RouteKind.Flight, flown);
+                        if (onFoot) ways.Add(RouteKind.Ground, Walked(maps, r, corners, drop, ground, length, stuck, note), fallback: true);
+                        return null;
+                    }
+                    if (!onFoot || !JoinedAtGoal(ground, r, maps)) return flown;
                     note = L("Taking the walking route because no flight to the goal was found.");
                 }
                 else if (!onFoot) failure = L($"No way there: {why}, and {flightWhy}.");
@@ -279,23 +391,59 @@ public static class TripPlanner
         }
 
         // On the ground: a link may be the only way, or quicker than the walk (a link costs at least its ride's time).
+        // With a walk that works, the way over links is an extra candidate: searched only while the plan's time allows.
+        var viaLinks = false;
         if (links is { Count: > 0 } && (!onFoot || crossesRepeatedSpot || routingCost > Cheapest(links)))
         {
             var direct = new LinkWalkAnswer(onFoot ? new LinkWalk(corners, length)
                 { RoutingCost = routingCost, CrossesRepeatedSpot = crossesRepeatedSpot } : null, passing);
             var walks = new MapWalks(maps, r.To);
-            var routed = await LinkPlanner.Plan(walks, r.From, r.To, r.Range, links, cancel, direct).ConfigureAwait(false);
-            if (routed.Route is { Links.Count: > 0 } route) return ViaLinks(maps, r, route, note);
-            if (!onFoot && walks.GoalBehindGate) why = ClosedGate;
-            passing |= routed.Passing;
+            var routed = onFoot
+                ? await Extra(maps, budget => LinkPlanner.Plan(walks, r.From, r.To, r.Range, links, budget, direct), cancel).ConfigureAwait(false)
+                : await LinkPlanner.Plan(walks, r.From, r.To, r.Range, links, cancel, direct).ConfigureAwait(false);
+            if (routed == null) ways.Dropped.Add(RouteKind.Links);
+            else if (routed.Route is { Links.Count: > 0 } route)
+            {
+                ways.Add(RouteKind.Links, ViaLinks(maps, r, route, note));
+                viaLinks = true;
+            }
+            else
+            {
+                if (!onFoot && walks.GoalBehindGate) why = ClosedGate;
+                passing |= routed.Passing;
+            }
         }
 
+        // A walk that still crosses a spot it failed at again and again is only the fallback to a way round it over links.
+        if (onFoot) ways.Add(RouteKind.Ground, Walked(maps, r, corners, drop, ground, length, stuck, note), fallback: viaLinks && crossesRepeatedSpot);
+        if (ways.Found.Count > 0) return null;
         if (failure != null) return MapFailure(failure, passing);
-        if (!onFoot) return MapFailure(L($"No way there: {why}."), passing);
+        return MapFailure(L($"No way there: {why}."), passing);
+    }
+
+    /// <summary>The walk (ridden when it is far) as legs: split at its crossings, or walking off a ledge at its edge.</summary>
+    private static TripPlan Walked(ITripMaps maps, TripRequest r, IReadOnlyList<Vector3> corners, int drop, GroundPath ground, float length, float stuck, string note)
+    {
         var legs = new List<TripLeg>();
         if (drop >= 0) legs.Add(new TripLeg(LegKind.Walk, corners, Drop: drop));
         else AddGround(legs, corners, ground.Links, maps, r);
-        return new TripPlan(legs, r.MayMount && !r.Mounted && length >= RideFrom, note, null);
+        return new TripPlan(legs, r.MayMount && !r.Mounted && length >= RideFrom, note, null) { StuckYalms = stuck };
+    }
+
+    /// <summary>
+    /// The shipped fixes' and learned stuck spots' cost along a walk, in yalms: its routing cost over its length, less what
+    /// its jumps and drops cost the search (their risk is counted on its own, <see cref="RouteRisk"/>).
+    /// </summary>
+    private static float StuckYalms(float routingCost, IReadOnlyList<Vector3> points, float length, IReadOnlyList<GroundCrossing> crossings)
+    {
+        var extra = routingCost - length;
+        foreach (var crossing in crossings)
+        {
+            if (crossing.Kind is not { } kind || crossing.Corner < 0 || crossing.Corner >= points.Count - 1) continue;
+            var across = Vector3.Distance(points[crossing.Corner], points[crossing.Corner + 1]);
+            extra -= NavFilter.LinkCost(kind, across) - across;
+        }
+        return MathF.Max(0, extra);
     }
 
     /// <summary>
@@ -433,7 +581,9 @@ public static class TripPlanner
         var firstWalk = route.Walks[0];
         var approachLength = firstWalk.Crossings.Count == 0 ? firstWalk.Length : legs[0].Length;
         var ride = r.MayMount && !r.Mounted && legs[0].Kind == LegKind.Walk && approachLength >= RideFrom;
-        return new TripPlan(legs, ride, note, null);
+        var stuck = 0f;
+        foreach (var w in route.Walks) stuck += StuckYalms(w.RoutingCost, w.Points, w.Length, w.Crossings);
+        return new TripPlan(legs, ride, note, null) { StuckYalms = stuck };
     }
 
     /// <summary>The ground map's walks for the search over links, judged as the trip judges its own.</summary>
@@ -443,7 +593,8 @@ public static class TripPlanner
 
         public async Task<LinkWalkAnswer> Walk(Vector3 from, Vector3 to, float range, CancellationToken cancel)
         {
-            var walk = await maps.Walk(from, to, cancel).ConfigureAwait(false);
+            // A search dropped for time must not wait on a map query that doesn't heed its cancelling.
+            var walk = await maps.Walk(from, to, cancel).WaitAsync(cancel).ConfigureAwait(false);
             if (walk.Status != NavStatus.Ready || walk.Value is not { } ground) return new LinkWalkAnswer(null, walk.Status == NavStatus.NotReady);
             var (onFoot, reason, passing) = Judge(ground, to, range, maps);
             if (!onFoot && to == goal && reason == ClosedGate) GoalBehindGate = true;
@@ -552,6 +703,7 @@ public static class TripPlanner
             var walk = await maps.Walk(landing, r.To, cancel).ConfigureAwait(false);
             if (!walk.IsReady || walk.Value is not { } path) return (NotAnswered(walk.Status, L("the ground where the flight lands")), "");
             direct = AfterLanding(maps, r, Along(maps, r, air, mode, landing), landing, path);
+            if (path.End == PathEnd.NeedsTiles) direct = direct with { Unbuilt = true };
             if (JoinedAtGoal(path, r, maps) || path.End == PathEnd.NeedsTiles) return (direct, "");
             airborneGoal = path.End == PathEnd.GoalOffMesh && r.To.Y - floor > BesideRise;
         }
@@ -575,7 +727,7 @@ public static class TripPlanner
         if (Joined(path, maps, r.To) && Near(landing, r.To, r.Range)) return new TripPlan(new[] { flight }, mount, "", null);
         var legs = new List<TripLeg> { flight };
         AddGround(legs, path.Corners, path.Links, maps, r);
-        return new TripPlan(legs, mount, "", null);
+        return new TripPlan(legs, mount, "", null) { StuckYalms = StuckYalms(path.RoutingCost, path.Corners, path.Length, path.Links) };
     }
 
     /// <summary>A walk on the ground that gets to the goal's own floor: complete, over no drop or jump of the map.</summary>

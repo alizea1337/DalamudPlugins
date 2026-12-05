@@ -33,6 +33,12 @@ public readonly record struct TripVariation(int Seed, bool Exact = false)
     /// <summary>No variation (seed 0, exact): what a plan asked for without a trip's own variation gets.</summary>
     public static TripVariation ExactMode => new(0, Exact: true);
 
+    /// <summary>
+    /// The kind of way the trip chose with its first plan (null before): a re-plan takes that kind again while it still
+    /// exists and is nearly as good as the best, so the trip doesn't switch sides on the way.
+    /// </summary>
+    public RouteKind? Keep { get; init; }
+
     /// <summary>The draws for one kind of variation: they depend on the seed and the kind only.</summary>
     public TripRandom Stream(TripStream kind) => new(Seed, kind);
 }

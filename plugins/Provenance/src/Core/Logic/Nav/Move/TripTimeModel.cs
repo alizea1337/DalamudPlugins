@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Numerics;
 using Provenance.Core.Logic.Nav.Ground;
@@ -36,10 +37,19 @@ public sealed record TripTimeModel
     /// loading screen depends on the PC). The navigator's own wait for the zone's map comes on top.
     /// </summary>
     public const float StartingTeleportSeconds = 8.5f;
-    /// <summary>A jump down a ledge: its <see cref="NavFilter.JumpCost"/> at running speed, on top of crossing its length.</summary>
-    public const float StartingJumpSeconds = NavFilter.JumpCost / NavFilter.RunSpeed;
-    /// <summary>A drop off a ledge: its <see cref="NavFilter.DropCost"/> at running speed, on top of crossing its length.</summary>
-    public const float StartingDropSeconds = NavFilter.DropCost / NavFilter.RunSpeed;
+    /// <summary>
+    /// A jump across or down a ledge, in the air from the take-off to the landing. Starting value, to be measured: the logs'
+    /// mounted jump of 10.1 yalms took 0.84 s. What a jump risks lives in the route's score
+    /// (<see cref="RouteRisk.JumpSeconds"/>), not here.
+    /// </summary>
+    public const float StartingJumpSeconds = 0.9f;
+    /// <summary>
+    /// A drop off a ledge, in the air from the edge to the ground below. Starting value, to be measured (the drops of 0.65
+    /// to 2.42 yalms measured in game fall in well under a second). What it risks lives in <see cref="RouteRisk.DropSeconds"/>.
+    /// </summary>
+    public const float StartingDropSeconds = 0.5f;
+    /// <summary>A speed handed in below this (or not a number) can't be real: the starting value or this floor is used.</summary>
+    public const float SlowestSpeed = 1f;
 
     /// <summary>The starting values, before anything has been measured.</summary>
     public static TripTimeModel Starting { get; } = new();
@@ -62,33 +72,65 @@ public sealed record TripTimeModel
     public IReadOnlyDictionary<LinkKind, float>? LinkSeconds { get; init; }
 
     /// <summary>How long taking a link of this kind takes.</summary>
-    public float Link(LinkKind kind) => LinkSeconds != null && LinkSeconds.TryGetValue(kind, out var measured) ? measured : NavFilter.InteractionSeconds(kind);
+    public float Link(LinkKind kind)
+        => LinkSeconds != null && LinkSeconds.TryGetValue(kind, out var measured) && float.IsFinite(measured) && measured >= 0
+            ? measured : NavFilter.InteractionSeconds(kind);
 
     /// <summary>
-    /// How long a jump, a drop or a plot's gate takes: its length at the pace the character crosses it (riding only
-    /// over one that is safe mounted; it gets off for any other) plus what the ledge itself costs.
+    /// How long a jump, a drop or a plot's gate takes: its length at the pace the character crosses it (riding only over
+    /// one that is safe mounted; it gets off for any other), and a jump or a drop at least its time in the air.
     /// </summary>
     public float Crossing(GroundLink crossing, bool mounted)
     {
-        var speed = mounted && crossing.MountedSafe ? RideSpeed : RunSpeed;
-        var ledge = crossing.Kind switch
+        var m = Sane();
+        var speed = mounted && crossing.MountedSafe ? m.RideSpeed : m.RunSpeed;
+        var along = Vector3.Distance(crossing.From, crossing.To) / speed;
+        return crossing.Kind switch
         {
-            LinkKind.Jump => JumpSeconds,
-            LinkKind.Drop => DropSeconds,
-            _ => 0f,
+            LinkKind.Jump => MathF.Max(along, m.JumpSeconds),
+            LinkKind.Drop => MathF.Max(along, m.DropSeconds),
+            _ => along,
         };
-        return Vector3.Distance(crossing.From, crossing.To) / speed + ledge;
+    }
+
+    /// <summary>
+    /// The model with every value it was handed made usable: a speed that isn't a number, or is infinite, takes its
+    /// starting value and one under <see cref="SlowestSpeed"/> that floor; a time that isn't a number, infinite or below
+    /// zero its starting value. A broken measurement must never make a leg last forever or turn a score into NaN.
+    /// </summary>
+    private TripTimeModel Sane()
+    {
+        static float Speed(float value, float starting) => !float.IsFinite(value) ? starting : MathF.Max(value, SlowestSpeed);
+        static float Time(float value, float starting) => float.IsFinite(value) && value >= 0 ? value : starting;
+        var sane = new TripTimeModel
+        {
+            RunSpeed = Speed(RunSpeed, StartingRunSpeed),
+            SprintSpeed = Speed(SprintSpeed, StartingSprintSpeed),
+            RideSpeed = Speed(RideSpeed, StartingRideSpeed),
+            FlySpeed = Speed(FlySpeed, StartingFlySpeed),
+            MountSeconds = Time(MountSeconds, StartingMountSeconds),
+            TakeOffSeconds = Time(TakeOffSeconds, StartingTakeOffSeconds),
+            LandSeconds = Time(LandSeconds, StartingLandSeconds),
+            TeleportSeconds = Time(TeleportSeconds, StartingTeleportSeconds),
+            JumpSeconds = Time(JumpSeconds, StartingJumpSeconds),
+            DropSeconds = Time(DropSeconds, StartingDropSeconds),
+            LinkSeconds = LinkSeconds,
+        };
+        return sane == this ? this : sane;
     }
 
     /// <summary>
     /// The plan with each leg's time and the plan's estimate: walked at running speed, ridden at riding speed (while the
     /// character is on its mount: mounted at the start or mounting first, until a link or a crossing that isn't safe
     /// mounted gets it off), flown at flying speed; plus mounting first, the take-off of a flight from the ground and the
-    /// landing of a flight that lands. A failed plan takes no time.
+    /// landing of a flight that lands. A failed plan takes no time. The plan keeps the model and the request, so a plan whose
+    /// legs change afterwards (<see cref="TripPlan.CheckFlightStart"/>) is estimated again alike.
     /// </summary>
     public TripPlan Estimate(TripPlan plan, TripRequest request)
     {
         if (plan.Failure != null) return plan;
+        var m = Sane();
+        if (m != this) return m.Estimate(plan, request) with { Times = this };
         var times = new TripSeconds();
         var legs = new TripLeg[plan.Legs.Count];
         var mounted = request.Mounted;
@@ -135,6 +177,6 @@ public sealed record TripTimeModel
             }
             legs[i] = leg with { Seconds = seconds };
         }
-        return plan with { Legs = legs, Estimate = times };
+        return plan with { Legs = legs, Estimate = times, Times = this, EstimatedFor = request };
     }
 }

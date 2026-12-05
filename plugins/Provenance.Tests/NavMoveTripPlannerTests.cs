@@ -37,13 +37,24 @@ public class NavMoveTripPlannerTests
         public Func<Vector3, Vector3, bool> ClosedGate = (_, _) => false;
         public Func<Vector3, Vector3, bool> ClearGround = (_, _) => false;
         public Func<Vector3, Vector3, bool> ClearAir = (_, _) => false;
+        /// <summary>Yalms of a walk through narrow passages, and room to take off forward: unknown unless told.</summary>
+        public Func<IReadOnlyList<Vector3>, float?> NarrowAnswer = _ => null;
+        public Func<Vector3, Vector3, bool?> TakeOffRoom = (_, _) => null;
+        public TimeSpan TimeLeft = Timeout.InfiniteTimeSpan;
+        /// <summary>Walks after this many are never answered (a search the map hasn't finished).</summary>
+        public int AnswerOnly = int.MaxValue;
         public readonly List<(Vector3, Vector3)> Walks = new();
 
         public Task<NavAnswer<GroundPath?>> Walk(Vector3 from, Vector3 to, CancellationToken cancel)
         {
             Walks.Add((from, to));
+            if (Walks.Count > AnswerOnly) return new TaskCompletionSource<NavAnswer<GroundPath?>>().Task;
             return PendingWalk ?? Task.FromResult(WalkAnswer(from, to));
         }
+
+        public float? NarrowYalms(IReadOnlyList<Vector3> walk) => NarrowAnswer(walk);
+        public bool? ForwardTakeOffRoom(Vector3 from, Vector3 toward) => TakeOffRoom(from, toward);
+        public TimeSpan SearchTime => TimeLeft;
 
         public Task<NavStatus> FlightReady(CancellationToken cancel) => Task.FromResult(Flight);
         public Vector3? Lift(Vector3 point, AirMode mode) => new Vector3(point.X, Math.Max(point.Y, 2f), point.Z);
@@ -419,8 +430,11 @@ public class NavMoveTripPlannerTests
         Assert.False(plan.MountFirst);
     }
 
-    /// <summary>Requests as the debug log writes them, each with a part the lab tool couldn't ask before (links, an exact end, a floor rule, an unmounted start).</summary>
-    public static TheoryData<string> LoggedTrips => new() { "lift", "flight", "precise", "air" };
+    /// <summary>
+    /// Requests as the debug log writes them, each with a part the lab tool couldn't ask before (links, an exact end, a
+    /// floor rule, an unmounted start, a kind of way a re-plan keeps), and one whose way is drawn from its seed.
+    /// </summary>
+    public static TheoryData<string> LoggedTrips => new() { "lift", "flight", "precise", "air", "keep", "draw" };
 
     [Theory]
     [MemberData(nameof(LoggedTrips))]
@@ -435,10 +449,23 @@ public class NavMoveTripPlannerTests
             "flight" => (new FakeMaps(), new TripRequest(new(0.1f, 0.2f, -3.3333f), new(12.75f, 0, 301.0625f), 2.8f, MayFly: true, MayMount: true,
                 Mounted: false, Flying: false, Diving: false) { Floor = RouteFloor.Flag }, Array.Empty<NavLink>()),
             "precise" => (new FakeMaps(), Request(new Vector3(7.123f, 0, 9.87f), range: 0.1f, mayMount: false) with { PreciseEnd = true }, zoneLinks),
+            "keep" or "draw" => (TwoFloors(20), Request(new Vector3(20, 90, 0), mayMount: false), new[] { lift }),
             _ => (new FakeMaps(), new TripRequest(new(0, 30.5f, 0), new(0, 0, 250), 1.5f, MayFly: true, MayMount: true, Mounted: true, Flying: true,
                 Diving: false), Array.Empty<NavLink>()),
         };
-        var variation = new TripVariation(-1897345612, Exact: which == "precise");
+        var variation = new TripVariation(-1897345612, Exact: which == "precise") { Keep = which == "keep" ? RouteKind.Ground : null };
+        if (which == "draw")
+        {
+            // A seed that draws another way than seed 0 does: a replay that lost the seed would plan seed 0's way.
+            var zero = Describe(await TripPlanner.Plan(maps, request, CancellationToken.None, usable, new TripVariation(0)));
+            for (var seed = 1; seed < 200; seed++)
+                if (Describe(await TripPlanner.Plan(maps, request, CancellationToken.None, usable, new TripVariation(seed))) != zero)
+                {
+                    variation = new TripVariation(seed);
+                    break;
+                }
+            Assert.NotEqual(-1897345612, variation.Seed);
+        }
         var planned = await TripPlanner.Plan(maps, request, CancellationToken.None, usable, variation);
 
         var logged = TripReplay.Arguments(128, request, variation, usable);
@@ -451,6 +478,8 @@ public class NavMoveTripPlannerTests
 
         Assert.Null(planned.Failure);
         Assert.Equal(Describe(planned), Describe(again));
+        Assert.Equal(planned.Kind, again.Kind);
+        if (which == "keep") Assert.Equal(RouteKind.Ground, again.Kind);
     }
 
     [Fact]
@@ -561,11 +590,13 @@ public class NavMoveTripPlannerTests
     }
 
     [Theory]
-    [InlineData(1, 23, true, false)]
-    [InlineData(3, 23, true, true)]
-    [InlineData(3, 23, false, false)]
-    [InlineData(1, 72, true, true)]
-    public void TransportIsComparedWithTheFailuresOnItsApproachAndTheDirectWalk(int failures, float goalX, bool bypassesSpot, bool takeLift)
+    [InlineData(1, 23, true, false, false)]
+    [InlineData(3, 23, true, true, false)]
+    [InlineData(3, 23, false, false, false)]
+    [InlineData(1, 72, true, true, false)]
+    // Riding round the spot is quicker than the lift's twelve seconds: by time the ride wins (it went by yalms on foot before).
+    [InlineData(1, 72, true, false, true)]
+    public void TransportIsComparedWithTheFailuresOnItsApproachAndTheDirectWalk(int failures, float goalX, bool bypassesSpot, bool takeLift, bool mayMount)
     {
         var settings = GroundSettings.Game with { TileCells = 200, MaxEdgeLength = 0 };
         var scene = new ZoneScene.Builder().Floor(0, 4, goalX + 5, 8, 0).Build();
@@ -580,10 +611,10 @@ public class NavMoveTripPlannerTests
         var start = new Vector3(2, 0, 6);
         var goal = new Vector3(goalX, 0, 6);
         var lift = Lift(new(bypassesSpot ? 4 : goalX - 5, 0, 6), new(goalX - 3, 0, 6));
-        var plan = Plan(maps, Request(goal) with { From = start }, lift);
+        var plan = Plan(maps, Request(goal, mayMount: mayMount) with { From = start }, lift);
 
         Assert.Null(plan.Failure);
-        Assert.False(plan.MountFirst);
+        Assert.Equal(mayMount && !takeLift && goalX - 2 >= TripPlanner.RideFrom, plan.MountFirst);
         Assert.Equal(takeLift, plan.Legs.Any(l => l.Link?.Id == lift.Id));
         var reverse = Plan(maps, Request(start) with { From = goal }, lift with { From = lift.To, To = lift.From });
         Assert.Equal(LegKind.Walk, Assert.Single(reverse.Legs).Kind);
@@ -1384,7 +1415,7 @@ public class NavMoveTripPlannerTests
     }
 
     [Fact]
-    public void ADropIsEstimatedAsItsLengthPlusItsCostInSecondsOnFoot()
+    public void ADropIsEstimatedAsItsTimeInTheAirAndItsRiskCountsOnlyInTheScore()
     {
         var maps = new FakeMaps
         {
@@ -1394,10 +1425,12 @@ public class NavMoveTripPlannerTests
         var plan = Plan(maps, Request(new Vector3(0, 0, 100), mayMount: false));
 
         Assert.Equal(new[] { LegKind.Walk, LegKind.Crossing, LegKind.Walk }, plan.Legs.Select(l => l.Kind));
-        // The drop's cost of 5 yalms at running speed comes on top of its own length.
-        Assert.Equal((plan.Legs[1].Length + NavFilter.DropCost) / 6f, plan.Legs[1].Seconds, 3);
-        Assert.Equal((plan.Legs[0].Length + plan.Legs[1].Length + NavFilter.DropCost + plan.Legs[2].Length) / 6f, plan.Seconds, 3);
+        // The drop takes its time in the air (longer than its 2.8 yalms at running speed); what it risks is in the score only.
+        Assert.Equal(MathF.Max(plan.Legs[1].Length / 6f, TripTimeModel.StartingDropSeconds), plan.Legs[1].Seconds, 3);
+        Assert.Equal((plan.Legs[0].Length + plan.Legs[2].Length) / 6f + plan.Legs[1].Seconds, plan.Seconds, 3);
         Assert.Equal(plan.Legs[1].Seconds, plan.Estimate![TripTimeKind.Crossing], 3);
+        Assert.Equal(RouteRisk.DropSeconds, plan.Risk.Drops, 3);
+        Assert.Equal(plan.Seconds + RouteRisk.DropSeconds, plan.Score, 3);
     }
 
     [Fact]
@@ -1433,6 +1466,248 @@ public class NavMoveTripPlannerTests
 
         Assert.Equal(20f, plan.Legs[1].Seconds, 3);
         Assert.Equal(NavFilter.InteractionSeconds(LinkKind.Shard), measured.Link(LinkKind.Shard));
+    }
+
+    // Candidates, their scores and the choice.
+
+    /// <summary>
+    /// A lift beside the start of <see cref="TwoFloors"/>(20): walking round (about 100 yalms, 16.8 s on foot) and the lift
+    /// (12 s and two short walks, 15.5 s) are nearly as good as each other.
+    /// </summary>
+    private static readonly NavLink CloseLift = Lift(new(5, 0, 0), new(5, 90, 5));
+
+    private static TripPlan PlanWith(FakeMaps maps, TripRequest r, TripVariation variation, params NavLink[] links)
+        => TripPlanner.Plan(maps, r, CancellationToken.None, links, variation).GetAwaiter().GetResult();
+
+    [Fact]
+    public void WhereFlyingIsAllowedATripOf40YalmsIsFlownAndTheGroundIsOnlyTheFallback()
+    {
+        var plan = Plan(new FakeMaps(), Request(new Vector3(0, 0, 45), mayFly: true));
+        Assert.Equal(LegKind.Fly, Assert.Single(plan.Legs).Kind);
+        Assert.Equal(RouteKind.Flight, plan.Kind);
+        Assert.True(Assert.Single(plan.Candidates, c => c.Kind == RouteKind.Ground).Fallback);
+        // The ground's score doesn't matter: whatever the seed, the flight is taken.
+        for (var seed = 0; seed < 50; seed++)
+            Assert.Equal(RouteKind.Flight, PlanWith(new FakeMaps(), Request(new Vector3(0, 0, 45), mayFly: true), new TripVariation(seed)).Kind);
+    }
+
+    [Fact]
+    public void UnderFortyYalmsTheTripIsWalkedWithoutMountingEvenWhereFlyingIsAllowed()
+    {
+        var plan = Plan(new FakeMaps(), Request(new Vector3(0, 0, 38), mayFly: true));
+        Assert.Equal(LegKind.Walk, Assert.Single(plan.Legs).Kind);
+        Assert.False(plan.MountFirst);
+        Assert.Equal(RouteKind.Ground, plan.Kind);
+    }
+
+    [Fact]
+    public void WithoutFlyingTheWalkAndTheLinksCompeteByScoreAndExactModeTakesTheBest()
+    {
+        var r = Request(new Vector3(20, 90, 0), mayMount: false);
+        var plan = Plan(TwoFloors(20), r, CloseLift);
+        Assert.Equal(RouteKind.Links, plan.Kind);
+        Assert.Equal(2, plan.Candidates.Count);
+        var walk = Assert.Single(plan.Candidates, c => c.Kind == RouteKind.Ground);
+        var lift = Assert.Single(plan.Candidates, c => c.Kind == RouteKind.Links);
+        Assert.True(lift.Score < walk.Score);
+        Assert.True(walk.Score - lift.Score <= RouteChoice.Leeway(lift.Score));
+        Assert.Equal(lift.Score, plan.Score, 3);
+        // No seed changes exact mode's choice.
+        for (var seed = 0; seed < 50; seed++)
+            Assert.Equal(RouteKind.Links, PlanWith(TwoFloors(20), r, new TripVariation(seed, Exact: true), CloseLift).Kind);
+    }
+
+    [Fact]
+    public void OverManySeedsTheDrawTakesBothNearlyAsGoodWaysTheBestMostOftenAndTheSameSeedAlike()
+    {
+        var r = Request(new Vector3(20, 90, 0), mayMount: false);
+        var counts = new Dictionary<RouteKind, int>();
+        for (var seed = 0; seed < 400; seed++)
+        {
+            var plan = PlanWith(TwoFloors(20), r, new TripVariation(seed), CloseLift);
+            counts[plan.Kind!.Value] = counts.GetValueOrDefault(plan.Kind!.Value) + 1;
+            Assert.Equal(Describe(plan), Describe(PlanWith(TwoFloors(20), r, new TripVariation(seed), CloseLift)));
+        }
+        Assert.True(counts.GetValueOrDefault(RouteKind.Ground) > 0, "the nearly-as-good walk is never drawn");
+        Assert.True(counts[RouteKind.Links] > counts[RouteKind.Ground], $"links {counts[RouteKind.Links]}, walk {counts.GetValueOrDefault(RouteKind.Ground)}");
+    }
+
+    [Fact]
+    public void AClearlySlowerWayIsNeverDrawn()
+    {
+        // Round the far side is 600 yalms on foot: far outside the leeway of the lift.
+        var r = Request(new Vector3(20, 90, 0), mayMount: false);
+        for (var seed = 0; seed < 200; seed++)
+        {
+            var plan = PlanWith(TwoFloors(600), r, new TripVariation(seed), CloseLift);
+            Assert.Equal(RouteKind.Links, plan.Kind);
+            Assert.Contains(plan.Candidates, c => c.Kind == RouteKind.Ground);
+        }
+    }
+
+    [Fact]
+    public void AReplanKeepsTheKindChosenWhileItIsInsideTheLeewayOtherwiseTheBest()
+    {
+        var r = Request(new Vector3(20, 90, 0), mayMount: false);
+        Assert.Equal(RouteKind.Ground, PlanWith(TwoFloors(20), r, new TripVariation(5) { Keep = RouteKind.Ground }, CloseLift).Kind);
+        Assert.Equal(RouteKind.Ground, PlanWith(TwoFloors(20), r, new TripVariation(5, Exact: true) { Keep = RouteKind.Ground }, CloseLift).Kind);
+        Assert.Equal(RouteKind.Links, PlanWith(TwoFloors(600), r, new TripVariation(5) { Keep = RouteKind.Ground }, CloseLift).Kind);
+        // A kind that no longer exists: the best of those that do.
+        Assert.Equal(RouteKind.Links, PlanWith(TwoFloors(20), r, new TripVariation(5) { Keep = RouteKind.Flight }, CloseLift).Kind);
+    }
+
+    [Fact]
+    public void ATripRemembersTheKindItsFirstPlanChoseAndItsReplansAskForIt()
+    {
+        var r = Request(new Vector3(20, 90, 0), mayMount: false);
+        var trip = new Trip(r, seed: 11, openAhead: null);
+        Assert.Null(trip.Variation.Keep);
+        var first = PlanWith(TwoFloors(20), r, trip.Variation, CloseLift);
+        trip.Planned(first, 0);
+        Assert.NotNull(first.Kind);
+        Assert.Equal(first.Kind, trip.Variation.Keep);
+        Assert.Equal(11, trip.Variation.Seed);
+        // A later plan of another kind (a re-plan after a step aside, say) doesn't change what the trip chose.
+        var other = PlanWith(TwoFloors(20), r, new TripVariation(0) { Keep = first.Kind == RouteKind.Links ? RouteKind.Ground : RouteKind.Links }, CloseLift);
+        Assert.NotEqual(first.Kind, other.Kind);
+        trip.Planned(other, 1);
+        Assert.Equal(first.Kind, trip.Variation.Keep);
+    }
+
+    [Fact]
+    public void WithNoTimeLeftTheLinksAreNotSearchedAndTheWalkIsTaken()
+    {
+        var maps = TwoFloors(20);
+        maps.TimeLeft = TimeSpan.Zero;
+        var plan = Plan(maps, Request(new Vector3(20, 90, 0), mayMount: false), CloseLift);
+        Assert.Null(plan.Failure);
+        Assert.Equal(RouteKind.Ground, plan.Kind);
+        Assert.Single(maps.Walks);
+        Assert.Contains(plan.Candidates, c => c.Kind == RouteKind.Links && c.Dropped);
+        Assert.Contains("links: dropped", RouteChoice.Line(plan));
+    }
+
+    [Fact]
+    public async Task AnExtraCandidateStillSearchingWhenTheTimeRunsOutIsDroppedNotWaitedFor()
+    {
+        var maps = TwoFloors(20);
+        maps.TimeLeft = TimeSpan.FromSeconds(1.2);
+        // The walk works; the link search's walks are never answered.
+        maps.AnswerOnly = 1;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var plan = await TripPlanner.Plan(maps, Request(new Vector3(20, 90, 0), mayMount: false), CancellationToken.None, new[] { CloseLift })
+            .WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.InRange(clock.Elapsed.TotalSeconds, 1.0, 5.0);
+        Assert.Equal(RouteKind.Ground, plan.Kind);
+        Assert.Contains(plan.Candidates, c => c.Kind == RouteKind.Links && c.Dropped);
+    }
+
+    [Fact]
+    public void WhenTheOnlyWayIsOverLinksItIsSearchedWhateverTheTimeLeft()
+    {
+        var maps = TwoFloors(0);
+        maps.TimeLeft = TimeSpan.Zero;
+        var plan = Plan(maps, Request(new Vector3(20, 90, 0)), CloseLift);
+        Assert.Equal(RouteKind.Links, plan.Kind);
+    }
+
+    [Fact]
+    public void AFailedFlightSearchNeverFailsATripThatCanBeWalked()
+    {
+        var maps = new FakeMaps { FlyAnswer = (_, _) => AirPath.None(AirReason.SearchLimit) };
+        var plan = Plan(maps, Request(new Vector3(0, 0, 300), mayFly: true));
+        Assert.Null(plan.Failure);
+        Assert.Equal(RouteKind.Ground, plan.Kind);
+        Assert.Contains("air", plan.Note);
+    }
+
+    [Fact]
+    public void EachRiskIsANamedPenaltyInTheScore()
+    {
+        // Narrow passages (as the map tells them) and no room to take off forward.
+        var narrow = Plan(new FakeMaps { NarrowAnswer = _ => 40 }, Request(new Vector3(0, 0, 30), mayMount: false));
+        Assert.Equal(40 / RouteRisk.NarrowStretch * RouteRisk.NarrowSeconds, narrow.Risk.Narrow, 3);
+        Assert.Equal(narrow.Seconds + narrow.Risk.Narrow, narrow.Score, 3);
+        var boxedIn = Plan(new FakeMaps { TakeOffRoom = (_, _) => false }, Request(new Vector3(0, 0, 300), mayFly: true));
+        Assert.Equal(RouteRisk.TakeOffSeconds, boxedIn.Risk.TakeOff);
+        // Unknown answers cost nothing.
+        var plain = Plan(new FakeMaps(), Request(new Vector3(0, 0, 30), mayMount: false));
+        Assert.Equal(0f, plain.Risk.Seconds);
+        Assert.Equal("none", plain.Risk.ToString());
+        // A ride stays mounted to the end; a flight from the ground too.
+        Assert.Equal(-RouteRisk.StaysMountedSeconds, Plan(new FakeMaps(), Request(new Vector3(0, 0, 120))).Risk.Mounted);
+        Assert.Equal(-RouteRisk.StaysMountedSeconds, boxedIn.Risk.Mounted);
+        // A known stuck spot: its routing cost beyond the length, at running speed.
+        var stuck = new GroundPath(PathEnd.Complete, new[] { Vector3.Zero, new Vector3(0, 0, 30) }, polygons: 2) { RoutingCost = 30 + 18 };
+        var past = Plan(new FakeMaps { WalkAnswer = (_, _) => Ready(stuck) }, Request(new Vector3(0, 0, 30), mayMount: false));
+        Assert.Equal(18 / NavFilter.RunSpeed, past.Risk.Stuck, 3);
+    }
+
+    [Fact]
+    public void AJumpsCostToTheSearchIsItsRiskNotAStuckSpot()
+    {
+        var maps = new FakeMaps
+        {
+            WalkAnswer = (a, b) => Ready(new GroundPath(PathEnd.Complete, new[] { a, new Vector3(0, 2, 10), new Vector3(0, 0, 13), b }, polygons: 9,
+                links: [new(1, 7u, LinkKind.Jump)])),
+        };
+        var plan = Plan(maps, Request(new Vector3(0, 0, 30), mayMount: false));
+        Assert.Equal(RouteRisk.JumpSeconds, plan.Risk.Jumps, 3);
+        Assert.Equal(0f, plan.Risk.Stuck, 3);
+        Assert.Equal(MathF.Max(plan.Legs[1].Length / 6f, TripTimeModel.StartingJumpSeconds), plan.Legs[1].Seconds, 3);
+    }
+
+    [Fact]
+    public void TheLogLineListsEveryCandidateItsScoreAndTheOneTaken()
+    {
+        var plan = Plan(TwoFloors(20), Request(new Vector3(20, 90, 0), mayMount: false), CloseLift);
+        var line = RouteChoice.Line(plan);
+        Assert.StartsWith("candidates: ", line);
+        Assert.Contains("ground ", line);
+        Assert.Contains("score ", line);
+        var taken = line["candidates: ".Length..].Split("; ").Single(p => p.StartsWith("links"));
+        Assert.StartsWith("links " + plan.Seconds.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " s", taken);
+        Assert.EndsWith("<- taken", taken);
+        Assert.Equal("", RouteChoice.Line(TripPlan.Fail("no")));
+    }
+
+    [Fact]
+    public void APlanAskedWithoutAVariationIsExact()
+    {
+        var r = Request(new Vector3(20, 90, 0), mayMount: false);
+        Assert.Equal(Describe(PlanWith(TwoFloors(20), r, TripVariation.ExactMode, CloseLift)), Describe(Plan(TwoFloors(20), r, CloseLift)));
+    }
+
+    [Fact]
+    public void ABrokenMeasuredSpeedNeverMakesALegLastForever()
+    {
+        foreach (var broken in new[] { 0f, -3f, float.NaN, float.PositiveInfinity })
+        {
+            var times = new TripTimeModel { RideSpeed = broken, RunSpeed = broken, FlySpeed = broken, MountSeconds = broken };
+            foreach (var r in new[] { Request(new Vector3(0, 0, 120)), Request(new Vector3(0, 0, 30)), Request(new Vector3(0, 0, 300), mayFly: true) })
+            {
+                var plan = TripPlanner.Plan(new FakeMaps(), r, CancellationToken.None, times: times).GetAwaiter().GetResult();
+                Assert.True(float.IsFinite(plan.Seconds) && plan.Seconds > 0, $"{broken}: {plan.Seconds}");
+                Assert.True(float.IsFinite(plan.Score));
+                Assert.All(plan.Legs, l => Assert.True(float.IsFinite(l.Seconds)));
+            }
+        }
+        // Not a number: the starting value; too slow: the floor.
+        Assert.Equal(1.7f + 120f / 12f, TripPlanner.Plan(new FakeMaps(), Request(new Vector3(0, 0, 120)), CancellationToken.None,
+            times: new TripTimeModel { RideSpeed = float.NaN }).GetAwaiter().GetResult().Seconds, 3);
+        Assert.Equal(1.7f + 120f / TripTimeModel.SlowestSpeed, TripPlanner.Plan(new FakeMaps(), Request(new Vector3(0, 0, 120)), CancellationToken.None,
+            times: new TripTimeModel { RideSpeed = 0.01f }).GetAwaiter().GetResult().Seconds, 3);
+    }
+
+    [Fact]
+    public void AFlightWhoseStartMovesIsEstimatedAgain()
+    {
+        var plan = Plan(new FakeMaps(), Request(new Vector3(0, 0, 300), mayFly: true));
+        var moved = plan.CheckFlightStart(new Vector3(0, 0, -60), (_, _) => false);
+        Assert.Null(moved.Failure);
+        Assert.Equal(moved.Legs[0].Length / 20f, moved.Legs[0].Seconds, 3);
+        Assert.True(moved.Seconds > plan.Seconds + 2.5f, $"{plan.Seconds} -> {moved.Seconds}");
+        Assert.Equal(moved.Seconds + moved.Risk.Seconds, moved.Score, 3);
     }
 
     [Fact]

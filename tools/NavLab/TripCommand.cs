@@ -101,6 +101,7 @@ public sealed class TripCommand : ICommand
             return 1;
         }
         if (plan.Note.Length > 0) Console.WriteLine($"  note: {plan.Note}");
+        if (RouteChoice.Line(plan) is { Length: > 0 } candidates) Console.WriteLine($"  {candidates}");
         Console.WriteLine($"  about {plan.Seconds.ToString("0.0", CultureInfo.InvariantCulture)} s{(plan.MountFirst ? ", mounting first" : "")}");
         foreach (var leg in plan.Legs)
         {

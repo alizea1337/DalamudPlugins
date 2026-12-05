@@ -58,6 +58,9 @@ public sealed class NavTripMaps : ITripMaps
         return left < TimeSpan.Zero ? TimeSpan.Zero : left < most ? left : most;
     }
 
+    /// <summary>What is left of this plan's time (extra candidates are dropped when it runs out).</summary>
+    public TimeSpan SearchTime => Left(Budget);
+
     public Task<NavAnswer<GroundPath?>> Walk(Vector3 from, Vector3 to, CancellationToken cancel)
         => maps.FindTripPath(from, to, Left(WalkWait), cancel, trip);
 

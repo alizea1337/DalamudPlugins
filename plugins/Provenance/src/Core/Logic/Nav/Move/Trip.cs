@@ -204,7 +204,7 @@ public sealed partial class Trip
     public Trip(TripRequest request, int seed, Func<Vector3, Vector3, bool>? openAhead, bool exact = false)
     {
         this.request = request;
-        Variation = new TripVariation(seed, exact);
+        variation = new TripVariation(seed, exact);
         rng = new Random(seed);
         this.openAhead = openAhead;
         finalArrive = Arrival(request.Range);
@@ -245,8 +245,15 @@ public sealed partial class Trip
 
     public TripRequest Request => request;
 
-    /// <summary>The seed and exact mode every plan of this trip is made with (a re-plan or a new goal keeps them).</summary>
-    public TripVariation Variation { get; }
+    /// <summary>
+    /// The seed and exact mode every plan of this trip is made with (a re-plan or a new goal keeps them), and the kind of
+    /// way its first plan chose, which a re-plan keeps where it can.
+    /// </summary>
+    public TripVariation Variation => variation with { Keep = Chosen };
+    private readonly TripVariation variation;
+
+    /// <summary>The kind of way the trip's first plan took (null until a way is planned).</summary>
+    public RouteKind? Chosen { get; private set; }
     internal RoutePlanWindow InitialPlanWindow { get; private set; }
     internal TripRequest? InitialQueryOwner { get; private set; }
 
@@ -335,6 +342,7 @@ public sealed partial class Trip
         legs = plan.Legs;
         Ways++;
         Estimate ??= plan.Estimate;
+        Chosen ??= plan.Kind;
         if (request.PreciseEnd && !PathFollower.AtStandingPosition(WayEnd ?? request.From, request.To, request.Range))
         {
             Fail(L("The mapped walk ends short of the standing position."));

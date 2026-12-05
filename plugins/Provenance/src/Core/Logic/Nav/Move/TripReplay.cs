@@ -45,7 +45,7 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
     public static readonly IReadOnlySet<string> Options = new HashSet<string>
     {
         "--range", "--seed", "--exact", "--air", "--dive", "--unmounted", "--no-mount", "--no-fly", "--precise", "--no-walk-off",
-        "--floor", "--links", "--walk", "--around",
+        "--floor", "--links", "--walk", "--around", "--keep",
     };
 
     /// <summary>
@@ -56,7 +56,7 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
         => args.Skip(7).Where(a => a.StartsWith("--", StringComparison.Ordinal) && !Options.Contains(a) && !others.Contains(a)).Distinct().ToList();
 
     /// <summary>
-    /// The lab tool's arguments for a plan. Numbers are written so they read back exactly. Only what differs from the
+    /// The lab tool's arguments for a plan (a re-plan's with the kind of way it keeps). Numbers are written so they read back exactly. Only what differs from the
     /// lab tool's defaults (mounted, may fly and mount, may walk off) is written as an option, except the range, the seed,
     /// the floor rule, the links and how much ground to build round the trip (<see cref="Around"/>), which are always there.
     /// </summary>
@@ -70,6 +70,11 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
         parts.Add("--seed");
         parts.Add(variation.Seed.ToString(CultureInfo.InvariantCulture));
         if (variation.Exact) parts.Add("--exact");
+        if (variation.Keep is { } keep)
+        {
+            parts.Add("--keep");
+            parts.Add(keep.ToString().ToLowerInvariant());
+        }
         if (r.Flying) parts.Add("--air");
         if (r.Diving) parts.Add("--dive");
         if (!r.Mounted) parts.Add("--unmounted");
@@ -125,7 +130,10 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
             PreciseEnd = Has("--precise"),
             Floor = floor,
         };
-        return new TripReplay(args[0], request, new TripVariation(seed, Has("--exact")), ReadLinks(Value("--links")));
+        RouteKind? keep = Value("--keep") is { } keepText
+            ? Enum.TryParse<RouteKind>(keepText, ignoreCase: true, out var k) && Enum.IsDefined(k) ? k : throw new FormatException($"--keep: \"{keepText}\" is none of {string.Join(", ", Enum.GetNames<RouteKind>()).ToLowerInvariant()}.")
+            : null;
+        return new TripReplay(args[0], request, new TripVariation(seed, Has("--exact")) { Keep = keep }, ReadLinks(Value("--links")));
     }
 
     /// <summary>The zone's links that were usable, in the zone's order (the order the plugin hands them to the planner).</summary>
