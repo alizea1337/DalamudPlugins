@@ -29,7 +29,7 @@ public class OceanBoardingTests
         var choices = new List<int>();
         var registration = new OceanRegistration("Register to board.", "Embark to the One River.",
             "Embark to the One River?", "Embark to the One River?\nA party restriction.", 952);
-        Assert.False(registration.MayCommence(952));
+        Assert.False(registration.MatchesDuty(952));
         Assert.False(registration.TryConfirm("Embark to the One River?", () => true));
         Assert.True(registration.TrySelect(["View sailing schedule.", "Register to board."], choices.Add));
         Assert.False(registration.TrySelect(["Embark to the Rhotano Sea."], choices.Add));
@@ -38,10 +38,10 @@ public class OceanBoardingTests
         Assert.False(registration.TryConfirm("Embark to the Rhotano Sea?", () => true));
         Assert.False(registration.TryConfirm("Embark to the One River? Cancel registration?", () => true));
         Assert.False(registration.TryConfirm("Embark to the One River?", () => false));
-        Assert.False(registration.MayCommence(952));
+        Assert.False(registration.MatchesDuty(952));
         Assert.True(registration.TryConfirm("Embark to the One River? A party restriction.", () => true));
-        Assert.False(registration.MayCommence(721));
-        Assert.True(registration.MayCommence(952));
+        Assert.False(registration.MatchesDuty(721));
+        Assert.True(registration.MatchesDuty(952));
     }
 
     [Fact]
@@ -52,7 +52,7 @@ public class OceanBoardingTests
         Assert.True(registration.TrySelect(["Register"], _ => { }));
         Assert.False(registration.TryConfirm("", () => throw new Exception()));
         Assert.True(registration.TryConfirm("Sail to Rothlyt Sound?", () => true));
-        Assert.True(registration.MayCommence(773));
+        Assert.True(registration.MatchesDuty(773));
         Assert.False(registration.TryConfirm("Sail to Rothlyt Sound?", () => throw new Exception()));
     }
 
@@ -76,11 +76,43 @@ public class OceanBoardingTests
         var reg = new OceanRegistration("Register", "Ruby", "Sail to Ruby?", "", 952);
         reg.TrySelect(["Register"], _ => { });
         reg.TryConfirm("Sail to Ruby?", () => true);
-        Assert.True(reg.ClaimClick(952, 92, 100));
-        Assert.False(reg.ClaimClick(952, 92, 101));
-        Assert.False(reg.ClaimClick(721, 92, 105));
-        Assert.True(reg.ClaimClick(952, 92, 105));
-        Assert.False(reg.ClaimClick(952, 92, 110));
-        Assert.True(reg.ClaimClick(952, 112, 115));
+        Assert.False(reg.ClaimClick(952, 90, 0, 92, 100));
+        Assert.False(reg.ClaimClick(952, 90, 40, 92, 100));
+        Assert.False(reg.ClaimClick(952, 90, 98, 99, 100)); // First seen ready, registered well after our click.
+        Assert.True(reg.ClaimClick(952, 90, 91, 92, 100));
+        Assert.False(reg.ClaimClick(952, 90, 91, 92, 101));
+        Assert.False(reg.ClaimClick(721, 90, 91, 92, 105));
+        Assert.True(reg.ClaimClick(952, 90, 91, 92, 105));
+        Assert.False(reg.ClaimClick(952, 90, 91, 92, 110));
+        Assert.False(reg.ClaimClick(952, 90, 94, 112, 115));
+        Assert.True(reg.ClaimClick(952, 90, 91, 112, 115));
+    }
+
+    [Theory]
+    [InlineData(3, true)]
+    [InlineData(4, false)]
+    public void First_seen_ready_allows_three_seconds_and_reports_an_unverified_offer_left_to_the_player(int delay, bool accepted)
+    {
+        var reg = new OceanRegistration("Register", "Ruby", "Sail to Ruby?", "", 952);
+        reg.TrySelect(["Register"], _ => { });
+        reg.TryConfirm("Sail to Ruby?", () => true);
+
+        Assert.Equal(accepted, reg.ClaimClick(952, 100, 100 + delay, 110, 110));
+        Assert.Equal(accepted ? "The game has no active registration for this sailing."
+            : "The unverified voyage offer was left to you in the Duty Finder.", reg.QueueEndedReason);
+    }
+
+    [Fact]
+    public void An_unverified_offer_after_commence_reports_the_handoff_immediately()
+    {
+        var reg = new OceanRegistration("Register", "Ruby", "Sail to Ruby?", "", 952);
+        reg.TrySelect(["Register"], _ => { });
+        reg.TryConfirm("Sail to Ruby?", () => true);
+        Assert.True(reg.ClaimClick(952, 100, 101, 105, 106));
+
+        // The very next Ready frame has a different registration timestamp, still for Ruby.
+        Assert.Equal("The unverified voyage offer was left to you in the Duty Finder.",
+            reg.OfferProblem(952, 100, 104));
+        Assert.False(reg.ClaimClick(952, 100, 104, 107, 107));
     }
 }

@@ -203,7 +203,7 @@ internal sealed class CompanyRun : IActivity
 
     private void ReadMissions()
     {
-        if (CompanyMissions.Read() is not { } live)
+        if (officer.ReadBoard() is not { } live)
         {
             if (DateTime.UtcNow >= readBy) Finish("The officer's mission list could not be read.", true);
             return;

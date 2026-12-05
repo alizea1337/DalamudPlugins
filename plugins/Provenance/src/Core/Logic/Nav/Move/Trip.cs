@@ -233,7 +233,7 @@ public sealed partial class Trip
     /// <summary>The way is worked out (first, or again after a step aside).</summary>
     public void Planned(TripPlan plan, double now)
     {
-        if (Over) return;
+        if (Over || planPredatesMapChange) return;
         // A new way to a moving target can finish on the thread pool while we are mid-jump.
         // Start a fresh search from the landing rather than steering to its old ground path in the air.
         if (LeavingLedge || awaitFeet || replanOnLanding && (FlyingToLanding || Phase == TripPhase.Replanning && !replanAsked))
@@ -241,6 +241,7 @@ public sealed partial class Trip
             replanOnLanding = true;
             return;
         }
+        mapChangedDuringTransfer = false;
         replanOnLanding = false;
         if (plan.Failure != null)
         {
@@ -294,6 +295,7 @@ public sealed partial class Trip
         request = request with { To = to, Range = range };
         observedRecovery = null;
         finalArrive = Arrival(range);
+        planPredatesMapChange = false;
         retargeting = true;
         // How short of the new goal the way ends is known once its way is there.
         ShortBy = 0;
@@ -356,6 +358,7 @@ public sealed partial class Trip
     public void LinkFailed(string why, double now, bool bad = true, bool retryable = false)
     {
         if (Phase != TripPhase.Link) return;
+        mapChangedDuringTransfer = false;
         if (!bad)
         {
             Fail(why, retryable);
@@ -697,6 +700,7 @@ public sealed partial class Trip
             return TripOrder.Still();
         }
         if (replanAsked) return TripOrder.Still();
+        planPredatesMapChange = false;
         replanAsked = true;
         return new TripOrder(false, 0, 0, TripPress.None, true);
     }

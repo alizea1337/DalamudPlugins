@@ -58,4 +58,21 @@ public class NavRouteChangeTests
         Assert.Equal([tile], map.ChangesSince(ref since));
         Assert.Empty(map.ChangesSince(ref since));
     }
+
+    [Fact]
+    public void Ordinary_retargets_do_not_spend_the_map_change_budget()
+    {
+        var here = Vector3.Zero;
+        var goal = Vector3.UnitZ * 40;
+        var trip = new Trip(new(here, goal, 1, false, false, false, false, false), 7, null);
+        var plan = new TripPlan([new TripLeg(LegKind.Walk, [here, goal])], false, "", null);
+        trip.Planned(plan, 0);
+        for (var t = 1; t <= 6; t++)
+        {
+            Assert.True(trip.Retarget(goal + Vector3.UnitX * t, 1));
+            trip.Planned(plan, t);
+        }
+        trip.MapChanged(7);
+        Assert.Equal(TripPhase.Replanning, trip.Phase);
+    }
 }

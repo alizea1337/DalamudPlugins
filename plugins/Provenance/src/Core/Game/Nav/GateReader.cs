@@ -34,7 +34,7 @@ internal sealed unsafe class GateReader
     public HashSet<ulong> QuestPieces { get; } = new();
     public HashSet<ulong> LiveDoorObjects { get; } = new();
     public List<LayoutPiece> ClosedPlots { get; } = new();
-    public bool WaitingForSolidPlot { get; private set; }
+    public List<PlotGateSource> Unresolved { get; } = new();
 
     public GateReader(MapLayoutKey key)
     {
@@ -60,9 +60,13 @@ internal sealed unsafe class GateReader
     public static bool IsWatchedDoorLeaf(MapLayoutKey key, ulong mapKey)
         => visit is { } seen && seen.Key == key && seen.DoorLeaves.Contains(mapKey);
 
-    public IReadOnlyList<GroundLink> Publish()
+    public IReadOnlyList<GroundLink> Publish(LoadingPlotGates? tracking, TimeSpan now)
     {
-        visit = new Visit(key, activeDoorBoxes, activeDoorLeaves, doors, loading);
+        if (tracking != null)
+        {
+            tracking.Refresh(loading, now);
+            visit = new Visit(key, activeDoorBoxes, activeDoorLeaves, doors, tracking);
+        }
         var links = new List<GroundLink>(doors.Count);
         foreach (var entry in doors.Values) links.Add(entry.Link);
         links.Sort((a, b) => a.Id.CompareTo(b.Id));
@@ -82,20 +86,103 @@ internal sealed unsafe class GateReader
         return door == null || (uint)door->State > 3 ? null : door->State == SGDoorActionController.DoorState.Open;
     }
 
+    public static void Leave() => visit = null;
+
     /// <summary>After a collider-watch pass, recheck a bounded number of partially loaded plots by their fixed group keys.</summary>
-    public static bool PlotBecameReady(MapLayoutKey key)
+    public static bool PlotBecameReady(MapLayoutKey key, TimeSpan now, Vector3 position)
     {
         if (visit is not { } seen || seen.Key != key || seen.Loading.Empty) return false;
         var world = LayoutWorld.Instance();
         if (world == null || ZoneReader.LayoutKey(world->ActiveLayout) != key) return false;
+        var active = new DoorMembers();
+        var global = new DoorMembers();
         return seen.Loading.AnyReady(source =>
         {
             var layout = source.Global ? world->GlobalLayout : world->ActiveLayout;
             var group = FindGroup(layout, source.MapKey);
             if (group == null) return false;
             var door = Controller(group);
-            return door != null && DescribeDoor(layout, group, door, source, new DoorMembers(), new(), null).Crossing.HasValue;
-        });
+            return door != null && DescribeDoor(layout, group, door, source, source.Global ? global : active, new(), null).Crossing.HasValue;
+        }, now, position, source => DebugLog.Write("map", $"zone {key.Territory}: plot gate {source.MapKey} stayed closed; checking again on approach"));
+    }
+
+    // A settled table can prove removal or replacement. Missing tables and half-loaded rows cannot.
+    private static GateLookup Identify(LayoutManager* layout, PlotGateSource source, out SharedGroupLayoutInstance* group, out string? path)
+    {
+        group = null;
+        path = null;
+        var type = InstanceType.SharedGroup;
+        if (!ZoneReader.Settled(layout) || !layout->InstancesByType.TryGetValuePointer(in type, out var groups)
+            || groups == null || groups->Value == null || groups->Value->WithOps.Tree.Head == null)
+            return source.Identify(false, null, null);
+        var key = source.MapKey;
+        if (!groups->Value->TryGetValuePointer(in key, out var entry)) return source.Identify(true, null, null);
+        if (entry == null || entry->Value == null) return GateLookup.Unreadable;
+        var instance = entry->Value;
+        if (!instance->IsActive) return source.Identify(true, false, null);
+        var asset = instance->GetPrimaryPath();
+        path = asset.HasValue ? asset.ToString() : null;
+        group = (SharedGroupLayoutInstance*)instance;
+        return source.Identify(true, true, path);
+    }
+
+    public bool SourcesReadable(LayoutWorld* world, IReadOnlyList<PlotGateSource> sources)
+    {
+        foreach (var source in sources)
+        {
+            var layout = source.Global ? world->GlobalLayout : world->ActiveLayout;
+            if (Identify(layout, source, out var group, out var path) == GateLookup.Unreadable) return false;
+            // A replacement can have its own path before its door controller arrives. Keep its identity
+            // in the validation result even though the full door walk cannot describe it yet.
+            if (group != null && path != null && LayoutGates.IsPlot(path) && Controller(group) == null)
+                Unresolved.Add(source with { Path = path });
+        }
+        return true;
+    }
+
+    public static GateLookup ProbePlacement(MapLayoutKey key, PlotGateSource source, Dictionary<PlotGateSource, ulong> boxCursors)
+    {
+        var world = LayoutWorld.Instance();
+        if (world == null || ZoneReader.LayoutKey(world->ActiveLayout) != key) return GateLookup.Unreadable;
+        var layout = source.Global ? world->GlobalLayout : world->ActiveLayout;
+        var identity = Identify(layout, source, out var group, out _);
+        if (identity != GateLookup.Unplaced) return identity;
+        var controller = Controller(group);
+        if (controller == null) return GateLookup.Unreadable;
+        var transform = ((ILayoutInstance*)group)->GetTransformImpl();
+        Matrix4x4? groupWorld = transform != null ? transform->Compose() : null;
+        var id = LayoutGates.DoorId(source.MapKey);
+        if (LayoutGates.PlanPlotDoor(source.Path, id, 1, 0, default, groupWorld).Block.HasValue) return GateLookup.Placed;
+        var box = controller->Collision;
+        if (box == null) return GateLookup.Unplaced;
+        boxCursors.TryGetValue(source, out var cursor);
+        var member = ProbeBoxMember(layout, group, (ILayoutInstance*)box, ref cursor);
+        boxCursors[source] = cursor;
+        if (!member) return GateLookup.Unplaced;
+        var threshold = box->Type == LayoutCollider.Box ? box->Transform.Compose() : default;
+        return LayoutGates.PlanPlotDoor(source.Path, id, 1, 0, threshold, groupWorld).Block.HasValue
+            ? GateLookup.Placed : GateLookup.Unplaced;
+    }
+
+    // Most thresholds are group children. For layout-owned boxes, resume a small key-ordered scan each probe.
+    // Only the integer key survives the tick. Dereference the controller's pointer only after proving membership.
+    private static bool ProbeBoxMember(LayoutManager* layout, SharedGroupLayoutInstance* group, ILayoutInstance* expected, ref ulong cursor)
+    {
+        if (InGroup(group, expected, InstanceType.CollisionBox)) return true;
+        var type = InstanceType.CollisionBox;
+        if (!layout->InstancesByType.TryGetValuePointer(in type, out var boxes) || boxes == null || boxes->Value == null)
+            return false;
+        ref var tree = ref boxes->Value->WithOps.Tree;
+        if (tree.Head == null) return false;
+        var node = tree.FindLowerBound(in cursor).Bound;
+        for (int i = 0; i < 128 && node != null && !node->_Isnil; i++, node = node->Next())
+        {
+            if (node->_Myval.Item2.Value != expected) continue;
+            cursor = node->_Myval.Item1;
+            return true;
+        }
+        cursor = node == null || node->_Isnil ? 0 : node->_Myval.Item1;
+        return false;
     }
 
     private static SharedGroupLayoutInstance* FindGroup(LayoutManager* layout, ulong key)
@@ -133,7 +220,7 @@ internal sealed unsafe class GateReader
             var source = new PlotGateSource(global, raw.Item1, ward ? path : "");
             var result = DescribeDoor(layout, group, controller, source, members, paths, this);
             loading.Watch(source, result);
-            WaitingForSolidPlot |= result.Unresolved;
+            if (result.Unresolved) Unresolved.Add(source);
             if (result.Block is { } block)
                 ClosedPlots.Add(new(PieceShape.Box, "", block, 0, ulong.MaxValue, ColliderOrigin.Part, ZoneReader.Key(instance)));
             if (result.Crossing is { } crossing) AddCrossing(source, crossing);
@@ -232,14 +319,20 @@ internal sealed unsafe class GateReader
     private static bool Listed(LayoutManager* layout, SharedGroupLayoutInstance* group, ILayoutInstance* expected, InstanceType type, ref HashSet<nint>? listed)
     {
         if (expected == null) return false;
+        if (InGroup(group, expected, type)) return true;
+        listed ??= new HashSet<nint>(ZoneReader.Instances(layout, type));
+        return listed.Contains((nint)expected);
+    }
+
+    private static bool InGroup(SharedGroupLayoutInstance* group, ILayoutInstance* expected, InstanceType type)
+    {
         var count = 0;
         foreach (var node in group->Instances.Instances)
         {
             if (++count > 4096) break;
             if (node.Value != null && node.Value->Instance == expected) return expected->Id.Type == type;
         }
-        listed ??= new HashSet<nint>(ZoneReader.Instances(layout, type));
-        return listed.Contains((nint)expected);
+        return false;
     }
 
     private static SGDoorActionController* Controller(SharedGroupLayoutInstance* group)

@@ -824,10 +824,10 @@ internal sealed unsafe class DeliveryRun : IActivity
             leaveBy = RunNow.AddSeconds(30);
             return false;
         }
-        // The skipped cutscene asks "Skip cutscene?" (and a rank-up scene can ask a question of its own): the first answer.
+        // A rank-up scene may ask its own question. Only answer the game’s skip prompt.
         if (!Settings.PauseForCutscenes && !Scene.Busy && Interact.Menu() is { Count: >= 2 } prompt)
         {
-            if (goal == DeliveryGoal.Achievements && !DeliveryWindow.IsCutsceneSkipMenu())
+            if (!DeliveryWindow.IsCutsceneSkipMenu())
             {
                 cutsceneClock.Pause(DateTime.UtcNow);
                 Paused = true;

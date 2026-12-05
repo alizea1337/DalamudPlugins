@@ -861,6 +861,21 @@ public class NavMoveTripTests
     }
 
     [Fact]
+    public void A_new_route_after_a_failed_link_does_not_inherit_the_map_change()
+    {
+        var sim = new Sim();
+        var trip = Started(sim, Request(new Vector3(0, 90, 30)), ByLift());
+        sim.Run(trip, 20, t => t.Phase == TripPhase.Link);
+        trip.MapChanged(sim.T);
+        trip.LinkFailed("Lift unavailable.", sim.T);
+        sim.Step(trip);
+        trip.Planned(ByLift(), sim.T);
+        sim.Run(trip, 20, t => t.Phase == TripPhase.Link);
+        trip.LinkTaken(sim.T);
+        Assert.Equal(TripPhase.Walk, trip.Phase);
+    }
+
+    [Fact]
     public void ASlowTakeWithinItsOwnBoundsIsWaitedForAndTheTripGoesOn()
     {
         // Another question left up, the whole take's own time, a scene at the far end: all of it the take's to bound.
@@ -939,4 +954,30 @@ public class NavMoveTripTests
         Assert.Equal(TripPhase.Failed, trip.Phase);
         Assert.Contains("away from the way", trip.Failure);
     }
+
+    [Fact]
+    public void A_cruise_retarget_returning_on_an_older_map_keeps_the_landing_replan()
+    {
+        var landing = new Vector3(0, 0, 120);
+        var goal = landing + Vector3.UnitX * 5;
+        var sim = new Sim { Mounted = true, Flying = true, At = new(0, 20, 0), Speed = 15f };
+        var trip = Started(sim, Request(landing, mayFly: true, mounted: true) with { From = sim.At, Flying = true },
+            LevelThenDown(landing));
+        sim.Run(trip, 2, t => t.Phase == TripPhase.Cruise);
+        Assert.True(trip.Retarget(goal, 1));
+        sim.Run(trip, 60, t => t.Phase == TripPhase.Land);
+        Assert.Equal(TripPhase.Land, trip.Phase);
+        Assert.True(trip.MapChanged(sim.T));
+
+        trip.Planned(Walk(landing, goal), sim.T);
+        Assert.Equal(TripPhase.Land, trip.Phase);
+        sim.Run(trip, 20, _ => sim.Orders[^1].Replan);
+        Assert.False(sim.Flying);
+        Assert.True(sim.Orders[^1].Replan);
+        trip.Planned(Walk(sim.At, goal), sim.T);
+        sim.Run(trip, 10);
+        Assert.Equal(TripPhase.Done, trip.Phase);
+        Assert.Single(sim.Orders, order => order.Replan);
+    }
+
 }

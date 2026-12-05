@@ -22,6 +22,27 @@ public class NavLedgeTripTests
         => new(t, at, 0, false, false, false, state != 0, MoveState: state);
 
     [Fact]
+    public void Replanning_on_touchdown_uses_one_of_three_map_changes()
+    {
+        var trip = Started(Jump);
+        trip.Tick(Feet(0, RunUp));
+        trip.Tick(Feet(0.24, Vector3.Zero));
+        trip.Tick(Feet(0.5, Vector3.UnitY, 4));
+        trip.MapChanged(0.6);
+        trip.MapChanged(0.7);
+        trip.Tick(Feet(1, Jump.To));
+        var goal = Jump.To + Vector3.UnitZ * 40;
+        var plan = new TripPlan([new TripLeg(LegKind.Walk, [Jump.To, goal])], false, "", null);
+        for (var t = 2; t <= 4; t++)
+        {
+            Assert.True(trip.Tick(Feet(t, Jump.To)).Replan);
+            trip.Planned(plan, t);
+            trip.MapChanged(t + 0.25);
+        }
+        Assert.Equal(TripPhase.Failed, trip.Phase);
+    }
+
+    [Fact]
     public void Running_jump_is_pressed_once_at_the_checked_point_and_ends_only_on_ground()
     {
         var trip = Started(Jump);
@@ -159,17 +180,40 @@ public class NavLedgeTripTests
     }
 
     [Fact]
-    public void The_game_refusing_the_jump_blocks_this_link_for_the_visit_and_replans_from_standing()
+    public void Only_persistent_jump_refusals_reject_the_link_and_replan_from_standing()
     {
         var trip = Started(Jump);
         trip.Tick(Feet(0, RunUp));
         Assert.Equal(TripPress.Jump, trip.Tick(Feet(0.24, Vector3.Zero)).Press);
-        Assert.Equal(Jump, trip.JumpRefused(0.24));
-        Assert.Equal(TripPhase.Replanning, trip.Phase);
-        var next = trip.Tick(Feet(0.28, new(0, 0, 0.2f)));
-        Assert.False(next.Move);
-        Assert.True(next.Replan);
-        Assert.Null(next.Rejected);
+        var refusal = trip.JumpRefused(0.24);
+        Assert.False(refusal.Move);
+        Assert.Null(refusal.Rejected);
+        Assert.False(trip.Tick(Feet(0.30, Vector3.Zero)).Move);
+        var retry = trip.Tick(Feet(0.5, Vector3.Zero));
+        Assert.Equal(TripPress.Jump, retry.Press);
+        var second = trip.JumpRefused(0.5);
+        Assert.False(second.Move);
+        Assert.Equal(Jump, second.Rejected);
+        Assert.True(trip.Tick(Feet(0.6, Vector3.Zero)).Replan);
+    }
+
+    [Fact]
+    public void Three_pairs_of_refused_presses_count_as_three_missed_crossings()
+    {
+        var trip = Started(Jump);
+        var plan = new TripPlan([new TripLeg(LegKind.Crossing, [Jump.From, Jump.To], Crossing: Jump)], false, "", null);
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            trip.Tick(Feet(attempt, RunUp));
+            Assert.Equal(TripPress.Jump, trip.Tick(Feet(attempt + 0.24, Jump.From)).Press);
+            Assert.Null(trip.JumpRefused(attempt + 0.24).Rejected);
+            Assert.Equal(TripPress.Jump, trip.Tick(Feet(attempt + 0.51, Jump.From)).Press);
+            Assert.Equal(Jump, trip.JumpRefused(attempt + 0.51).Rejected);
+            if (attempt == 2) break;
+            Assert.True(trip.Tick(Feet(attempt + 0.6, RunUp)).Replan);
+            trip.Planned(plan, attempt + 0.7);
+        }
+        Assert.Equal(TripPhase.Failed, trip.Phase);
     }
 
     [Fact]
@@ -238,5 +282,26 @@ public class NavLedgeTripTests
         trip.Tick(Feet(10.2, RunUp));
         Assert.Equal(TripPhase.Crossing, trip.Phase);
         Assert.True(trip.Tick(Feet(10.3, RunUp)).Move);
+    }
+
+    [Fact]
+    public void A_refused_jump_that_drifts_past_the_key_lines_up_and_lands()
+    {
+        var trip = Started(Jump);
+        trip.Tick(Feet(0, RunUp));
+        Assert.Equal(TripPress.Jump, trip.Tick(Feet(.2, Jump.From)).Press);
+        Assert.False(trip.JumpRefused(.2).Move);
+        var beyond = Jump.From + Vector3.UnitZ * .6f;
+        var overshoot = trip.Tick(Feet(.5, beyond));
+        Assert.Null(overshoot.Rejected);
+        Assert.False(overshoot.Move);
+        var lineUp = trip.Tick(Feet(.6, beyond));
+        Assert.True(lineUp.Move);
+        Assert.Equal(TripPress.None, lineUp.Press);
+        trip.Tick(Feet(.9, RunUp));
+        Assert.Equal(TripPress.Jump, trip.Tick(Feet(1.2, Jump.From)).Press);
+        trip.Tick(Feet(1.5, Vector3.UnitY, 4));
+        trip.Tick(Feet(2, Jump.To));
+        Assert.Equal(TripPhase.Done, trip.Phase);
     }
 }

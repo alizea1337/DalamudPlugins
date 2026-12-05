@@ -13,33 +13,31 @@ using Provenance.Modules.Logbook.Logic;
 namespace Provenance.Modules.Logbook.Run;
 
 /// <summary>One visit to a gil merchant. Every physical stack is chosen afresh by the current run's ledger.</summary>
-internal sealed unsafe class LogbookSeller(CoreContext core, Func<LogSaleSlot?> next, Action<LogSaleSlot> forgetStack)
+internal sealed unsafe class LogbookSeller(CoreContext core, Func<LogSaleSelection> next, Action<LogSaleSlot> forgetStack) : ILogSaleCounter
 {
     public const string CheckLastSale = "Check your bags and the merchant's shop, then press Resume. If the last sale still cannot be confirmed, stop Logbook and start a new run.";
-    private enum Step { Idle, Travel, Talk, Choose, Context, DismissContext, Receipt, Decline, Close, Done, Failed }
+    private enum Step { Idle, Travel, Talk, Choose, Context, DismissContext, Receipt, Close, Done, Failed }
     private readonly Travel travel = new() { RoofAware = true };
     private Step step;
     private VendorOffer? vendor;
     private ulong character, actor;
-    private bool spoke, requestedBags, observedDismissal, protectedStack;
-    private LogSalePrompt? answered;
+    private bool spoke, requestedBags;
     private uint shopWindow, contextOwner, openedBags;
     private DateTime deadline, nextAction;
     private LogSaleSlot selected;
-    private LogSaleReceipt? receipt;
+    private LogSaleTransaction? transaction;
 
     public bool Finished => step is Step.Idle or Step.Done or Step.Failed;
     public string? Failure { get; private set; }
     public string Status { get; private set; } = "";
-    public bool UnconfirmedSale => receipt.HasValue;
+    public bool UnconfirmedSale => transaction?.Pending == true;
 
-    public void Begin()
+    public void Begin(LogSaleSlot first)
     {
         if (!Finished) return;
-        if (receipt.HasValue) { step = Step.Failed; Status = Failure = CheckLastSale; return; }
+        if (UnconfirmedSale) { step = Step.Failed; Status = Failure = CheckLastSale; return; }
         Failure = null;
         nextAction = default;
-        if (!LogbookCharacter.Ready || next() is not { } first) { step = Step.Done; return; }
         character = Services.PlayerState.ContentId;
         if (!CheckGil(LogbookShop.Gil, first)) return;
         if (ShopOrMenuOpen || Interact.IsOpen("Talk") || LogbookShop.AnyDialog)
@@ -82,7 +80,12 @@ internal sealed unsafe class LogbookSeller(CoreContext core, Func<LogSaleSlot?> 
     {
         if (Finished) return;
         var now = DateTime.UtcNow;
-        if (now >= deadline) { Fail(receipt.HasValue ? CheckLastSale : "The merchant visit took too long."); return; }
+        if (now >= (transaction?.Deadline ?? deadline))
+        {
+            if (transaction != null) TickReceipt(now);
+            else Fail("The merchant visit took too long.");
+            return;
+        }
         if (!Ready || now < nextAction) return;
         if (step == Step.Travel)
         {
@@ -110,15 +113,7 @@ internal sealed unsafe class LogbookSeller(CoreContext core, Func<LogSaleSlot?> 
             case Step.DismissContext:
                 if (!Interact.IsOpen("ContextMenu")) Move(Step.Choose, "Checking the next Logbook stack", 12);
                 break;
-            case Step.Receipt: Verify(); break;
-            case Step.Decline:
-                if (DeclineConfirmed())
-                {
-                    receipt = null;
-                    if (protectedStack) forgetStack(selected);
-                    Move(Step.Choose, "Checking the next Logbook stack", 12);
-                }
-                break;
+            case Step.Receipt: TickReceipt(now); break;
         }
     }
 
@@ -164,7 +159,9 @@ internal sealed unsafe class LogbookSeller(CoreContext core, Func<LogSaleSlot?> 
     {
         if (LogbookShop.AnyDialog) { Fail("Another inventory menu or dialogue opened at the merchant."); return; }
         if (!LogbookShop.Idle) return;
-        if (next() is not { } candidate)
+        var selection = next();
+        if (!selection.Readable) return;
+        if (selection.Stack is not { } candidate)
         {
             Interact.Close("Shop");
             Move(Step.Close, "Closing the merchant's shop", 8);
@@ -188,7 +185,9 @@ internal sealed unsafe class LogbookSeller(CoreContext core, Func<LogSaleSlot?> 
         if (Interact.Ready("ContextMenu") == null) return;
         // Check the remaining crafting needs and stock again at the actual sale, after all travel and menu waits.
         if (!LogbookShop.OwnsContext(selected, contextOwner)) { Fail("The selected stack or its inventory menu changed."); return; }
-        if (next() != selected)
+        var maySell = next().MaySell(selected);
+        if (maySell == null) return;
+        if (maySell == false)
         {
             Interact.Close("ContextMenu");
             Move(Step.DismissContext, "Keeping the stack and checking the remaining Logbook items", 8);
@@ -197,66 +196,72 @@ internal sealed unsafe class LogbookSeller(CoreContext core, Func<LogSaleSlot?> 
         if (!LogbookShop.Idle || LogbookShop.Count(selected) is not { } before || before < selected.Quantity) return;
         var gil = LogbookShop.Gil;
         if (!CheckGil(gil, selected)) return;
-        receipt = new(before, selected.Quantity, gil.GetValueOrDefault());
-        answered = null;
-        observedDismissal = protectedStack = false;
         Move(Step.Receipt, "Waiting for the merchant to pay for the stack", 12);
+        transaction = new(new LogSaleReceipt(before, selected.Quantity, gil.GetValueOrDefault()), deadline);
         // Set the pending receipt before sending the click, so even an exception cannot cause another sale attempt.
         if (!LogbookShop.ClickSell(selected, contextOwner))
         {
-            receipt = null;
+            transaction = null;
             step = Step.Context;
             Fail("This merchant did not offer to buy the selected stack.");
         }
     }
 
-    private void Verify()
+    private void TickReceipt(DateTime now)
     {
-        var gil = LogbookShop.Gil;
-        if (receipt!.Value.Confirmed(LogbookShop.Count(selected), gil, LogbookShop.SlotCleared(selected)))
+        var sale = transaction!;
+        LogSaleProgress progress;
+        try { progress = sale.Tick(now, this); }
+        catch (Exception e) { UncertainTransaction(e); return; }
+        if (progress == LogSaleProgress.TimedOut)
         {
-            receipt = null;
-            forgetStack(selected);
-            Move(Step.Choose, "Checking the next Logbook stack", 12);
+            // The transaction has already tried to decline its owned prompt. Preserve it for Resume.
+            Status = Failure = CheckLastSale;
+            step = Step.Failed;
             return;
         }
-        if (LogbookShop.CurrentPrompt(selected, shopWindow, contextOwner) is not { } prompt || prompt == answered) return;
-        protectedStack |= prompt.MustKeep;
-        observedDismissal = true;
-        bool eligible = !protectedStack && next() == selected;
-        if (eligible && !CheckGil(gil, selected, LogbookShop.QuotedUnitPrice(selected))) return;
-        // An exception after a Yes click leaves its outcome unknown. A failed pre-click check leaves the prompt unanswered.
-        observedDismissal = !eligible;
-        if (ReplyOnce(prompt, eligible))
+        if (progress == LogSaleProgress.Wait)
         {
-            if (!eligible) Move(Step.Decline, "Keeping the stack in your bags", 12);
+            if (sale.Declining) Status = "Keeping the stack in your bags";
+            return;
         }
-        else if (answered == null) observedDismissal = true;
+        transaction = null;
+        if (progress == LogSaleProgress.Sold || sale.ProtectedStack) forgetStack(selected);
+        Move(Step.Choose, "Checking the next Logbook stack", 12);
     }
 
-    private bool ReplyOnce(LogSalePrompt prompt, bool accept)
+    LogSalePrompt? ILogSaleCounter.Prompt => Ready && !Scene.Busy && vendor != null && LogbookShop.Open() == (vendor.ShopId, shopWindow)
+        ? LogbookShop.CurrentPrompt(selected, shopWindow, contextOwner) : null;
+
+    bool? ILogSaleCounter.MaySell()
     {
-        try { return prompt.TrySend(ref answered, () => LogbookShop.Reply(selected, shopWindow, contextOwner, prompt, accept)); }
-        catch (Exception e)
-        {
-            Services.Log.Warning(e, "Could not confirm the Logbook merchant button press");
-            step = Step.Failed;
-            Status = Failure = CheckLastSale;
-            return false;
-        }
+        var maySell = next().MaySell(selected);
+        if (maySell != true) return maySell;
+        if (!LogbookShop.Matches(selected)) return false;
+        return CheckGil(LogbookShop.Gil, selected, LogbookShop.QuotedUnitPrice(selected)) ? true : null;
     }
 
-    private bool DeclineConfirmed() => vendor != null && receipt!.Value.Declined(observedDismissal,
-        LogbookShop.Settled(vendor.ShopId, shopWindow), LogbookShop.Count(selected), LogbookShop.Matches(selected));
+    bool ILogSaleCounter.Reply(LogSalePrompt prompt, bool accept) => LogbookShop.Reply(selected, shopWindow, contextOwner, prompt, accept);
+
+    bool ILogSaleCounter.Confirmed(LogSaleReceipt pending)
+        => pending.Confirmed(LogbookShop.Count(selected), LogbookShop.Gil, LogbookShop.SlotCleared(selected));
+
+    bool ILogSaleCounter.Declined(LogSaleReceipt pending, bool dismissed)
+        => vendor != null && pending.Declined(dismissed, LogbookShop.Settled(vendor.ShopId, shopWindow), LogbookShop.Count(selected), LogbookShop.Matches(selected));
+
+    private void UncertainTransaction(Exception e)
+    {
+        Services.Log.Warning(e, "Could not verify the Logbook merchant transaction");
+        step = Step.Failed;
+        Status = Failure = CheckLastSale;
+    }
 
     /// <summary>On explicit Resume, retire a proven sale or a recognised, dismissed sale prompt. No uncertain request is repeated.</summary>
     public string? ReviewReceipt()
     {
-        if (receipt is not { } pending) return null;
-        if (!Ready || Scene.Busy) return CheckLastSale;
-        if (!pending.Confirmed(LogbookShop.Count(selected), LogbookShop.Gil, LogbookShop.SlotCleared(selected)) && !DeclineConfirmed())
-            return CheckLastSale;
-        receipt = null;
+        if (transaction == null) return null;
+        if (!Ready || Scene.Busy || !transaction.ReviewReceipt(this)) return CheckLastSale;
+        transaction = null;
         // A player who declined during the pause has asked to keep this stack too.
         forgetStack(selected);
         Cancel();
@@ -290,23 +295,26 @@ internal sealed unsafe class LogbookSeller(CoreContext core, Func<LogSaleSlot?> 
         if (Ready && !Scene.Busy && shopWindow != 0 && vendor != null && LogbookShop.Open() == (vendor.ShopId, shopWindow))
         {
             if (step is Step.Context or Step.DismissContext && LogbookShop.OwnsContext(selected, contextOwner)) Interact.Close("ContextMenu");
-            if (receipt.HasValue && LogbookShop.CurrentPrompt(selected, shopWindow, contextOwner) is { } prompt && prompt != answered)
+            if (transaction != null)
             {
-                observedDismissal = true;
-                protectedStack |= prompt.MustKeep;
-                ReplyOnce(prompt, false);
+                try { transaction.Cancel(this); }
+                catch (Exception e) { UncertainTransaction(e); }
             }
-            if (!receipt.HasValue && !LogbookShop.AnyDialog) Interact.Close("Shop");
+            else if (!LogbookShop.AnyDialog) Interact.Close("Shop");
         }
         step = Step.Idle;
-        if (receipt.HasValue) return; // Keep character, merchant, stack and prompt evidence for an explicit Resume.
+        if (UnconfirmedSale) return; // Keep character, merchant, stack and prompt evidence for an explicit Resume.
         if (Ready && !LogbookShop.AnyDialog) LogbookShop.CloseBags(openedBags);
         vendor = null;
-        spoke = requestedBags = observedDismissal = protectedStack = false;
-        answered = null;
+        spoke = requestedBags = false;
         actor = shopWindow = contextOwner = openedBags = 0;
     }
 
     private void Finish() { Cancel(); step = Step.Done; Status = "Finished selling Logbook items"; }
-    private void Fail(string reason) { Cancel(); step = Step.Failed; Status = Failure = reason; }
+    private void Fail(string reason)
+    {
+        Cancel();
+        step = Step.Failed;
+        Status = Failure = reason;
+    }
 }

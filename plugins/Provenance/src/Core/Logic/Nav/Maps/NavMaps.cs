@@ -32,6 +32,8 @@ public sealed class NavMaps : INavMaps, IDisposable
     private volatile bool enabled;
     private volatile bool yardPending;
     private volatile bool wardUnavailable;
+    private volatile uint unmappedWard;
+    private volatile bool wardIdentityUnknown;
     private long yardRevision;
     private volatile MapPath? lastPath;
     private ZoneLayout? layout;
@@ -73,15 +75,20 @@ public sealed class NavMaps : INavMaps, IDisposable
         get
         {
             if (!enabled) return MapProgress.Off;
+            if (unmappedWard != 0) return new MapProgress(unmappedWard, MapPhase.NotMapped, 0, 0, FlightState.NotHere);
             return session?.Progress ?? new MapProgress(0, MapPhase.Waiting, 0, 0, FlightState.Waiting);
         }
     }
+
+    internal NavStatus? BlockingStatus => Unanswerable(out _);
+    internal string? ReadinessProblem => MapReadiness.Reason(enabled && unmappedWard != 0
+        ? NavStatus.WardUnavailable : BlockingStatus ?? NavStatus.Ready);
 
     /// <summary>What this zone's map counts (zeros with no zone).</summary>
     public MapCounts Counts => session?.Counts ?? default;
 
     /// <summary>The territory being mapped, 0 with none.</summary>
-    public uint Territory => session?.Layout.Territory ?? 0;
+    public uint Territory => session?.Layout.Territory ?? unmappedWard;
     public IReadOnlyList<string> AppliedFixIds => session?.AppliedFixIds ?? Array.Empty<string>();
 
     /// <summary>The zone's ground map as built so far, for drawing; null with no zone.</summary>
@@ -91,7 +98,7 @@ public sealed class NavMaps : INavMaps, IDisposable
     public long YardRevision => Interlocked.Read(ref yardRevision);
 
     /// <summary>The ward and division whose current arrangement has been accepted and compared to the fixed layout.</summary>
-    public YardVisit? CurrentYard => !yardPending && session is { YardCompared: true } visit ? visit.Layout.Yard?.Visit : null;
+    public YardVisit? CurrentYard => !wardIdentityUnknown && !yardPending && session is { YardCompared: true } visit ? visit.Layout.Yard?.Visit : null;
 
     /// <summary>The accepted ward and the ground around the requested spot are both ready. A missing tile is brought forward.</summary>
     public NavStatus YardReady(uint territory, Vector3 point, float radius)
@@ -100,6 +107,23 @@ public sealed class NavMaps : INavMaps, IDisposable
         if (visit!.Layout.Territory != territory || !visit.Layout.OutdoorWard || yardPending
             || visit.Layout.Yard == null || !visit.YardCompared) return NavStatus.NotReady;
         return Built(visit, Area.Round(point, radius)) ? NavStatus.Ready : NavStatus.NotReady;
+    }
+
+    /// <summary>A missing ward identity suspends queries. Only a confirmed new visit retires the map and its gate budget.</summary>
+    internal bool ObserveWard(WardGateReads gates, YardVisit? current)
+    {
+        if (current is { } ward && gates.Enter(ward))
+        {
+            Leave();
+            return true;
+        }
+        var unknown = current == null;
+        if (wardIdentityUnknown != unknown)
+        {
+            wardIdentityUnknown = unknown;
+            Interlocked.Increment(ref yardRevision);
+        }
+        return false;
     }
 
     internal void YardPending(bool pending, bool visitKnown = true)
@@ -168,6 +192,8 @@ public sealed class NavMaps : INavMaps, IDisposable
         {
             StopCurrent(save: true);
             layout = zone;
+            unmappedWard = 0;
+            wardIdentityUnknown = false;
             yardPending = zone.OutdoorWard && zone.Yard == null;
             wardUnavailable = yardPending;
             Interlocked.Increment(ref yardRevision);
@@ -223,12 +249,16 @@ public sealed class NavMaps : INavMaps, IDisposable
     }
 
     /// <summary>The zone is left (or is loading): its build stops after the tiles under way, and what was built is saved.</summary>
-    public void Leave()
+    public void Leave() => Leave(0);
+
+    internal void Leave(uint unavailableTerritory)
     {
         lock (gate)
         {
             StopCurrent(save: true);
             layout = null;
+            unmappedWard = unavailableTerritory;
+            wardIdentityUnknown = false;
             yardPending = false;
             wardUnavailable = false;
             Interlocked.Increment(ref yardRevision);
@@ -370,7 +400,8 @@ public sealed class NavMaps : INavMaps, IDisposable
     {
         s = session;
         if (!enabled) return NavStatus.Off;
-        if (s == null) return NavStatus.NotReady;
+        if (wardIdentityUnknown) return NavStatus.NotReady;
+        if (s == null) return unmappedWard == 0 ? NavStatus.NotReady : NavStatus.WardUnavailable;
         if (s.Phase is MapPhase.NotMapped or MapPhase.Failed) return NavStatus.NotMapped;
         // Between edits, trips can still use the last accepted ward. Places wait for the settled arrangement.
         if (s.Layout.OutdoorWard && (wardUnavailable || s.Layout.Yard == null || !s.YardCompared)) return NavStatus.NotReady;
@@ -486,7 +517,7 @@ public sealed class NavMaps : INavMaps, IDisposable
             s.Want(waiting);
             last = path;
             return null;
-        }, () => last);
+        }, () => visited is { Layout.OutdoorWard: true } && (Unanswerable(out var current) != null || current != visited) ? null : last);
     }
 
     public Task<NavAnswer<AirPath?>> FlyPath(Vector3 from, Vector3 to, AirMode mode, TimeSpan wait, CancellationToken cancel = default)
@@ -516,7 +547,12 @@ public sealed class NavMaps : INavMaps, IDisposable
                 {
                     var why = Unanswerable(out var s);
                     if (why is { } no && no != NavStatus.NotReady) return new NavAnswer<T?>(no, null);
-                    if (why == null && s != null && step(s) is { } answer) return answer;
+                    if (why == null && s != null && step(s) is { } answer)
+                    {
+                        if (s.Layout.OutdoorWard && (Unanswerable(out var current) != null || current != s))
+                            return new NavAnswer<T?>(NavStatus.NotReady, null);
+                        return answer;
+                    }
                     if (clock.Elapsed >= bound || cancel.IsCancellationRequested) return new NavAnswer<T?>(NavStatus.NotReady, sofar());
                     await Task.Delay(Poll, cancel).ConfigureAwait(false);
                 }

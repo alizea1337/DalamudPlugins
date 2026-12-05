@@ -169,7 +169,7 @@ public static class TripPlanner
     private const float BesideAbove = 1.5f;
 
     /// <param name="links">
-    /// The zone's links usable now (lifts, ferries, shards, cosmoliners Ã¢â‚¬Â¦; see <see cref="LinkPlanner"/>), taken on the
+    /// The zone's links usable now (lifts, ferries, shards, cosmoliners …; see <see cref="LinkPlanner"/>), taken on the
     /// ground when they make the way quicker or are the only way. Null or empty: walking and flying only.
     /// </param>
     public static async Task<TripPlan> Plan(ITripMaps maps, TripRequest r, CancellationToken cancel, IReadOnlyList<NavLink>? links = null)
@@ -402,6 +402,7 @@ public static class TripPlanner
     private static async Task<TripPlan> FromTheAir(ITripMaps maps, TripRequest r, CancellationToken cancel)
     {
         var flight = await maps.FlightReady(cancel).ConfigureAwait(false);
+        if (flight == NavStatus.WardUnavailable) return NotAnswered(flight, "the ward");
         var below = maps.GroundUnder(r.From, 200f);
         var whyNotFly = NoFlight(flight);
         string note;
@@ -691,7 +692,7 @@ public static class TripPlanner
     private static TripPlan NotAnswered(NavStatus status, string what) => status switch
     {
         NavStatus.Off => TripPlan.Fail("Provenance's own navigation is switched off."),
-        NavStatus.NotMapped => TripPlan.Fail("This zone has no map (Provenance's navigation doesn't cover it)."),
+        NavStatus.NotMapped or NavStatus.WardUnavailable => TripPlan.Fail(MapReadiness.Reason(status)!),
         _ => TripPlan.Fail($"The map of {what} is still being built; try again in a moment.", retryable: true),
     };
 }

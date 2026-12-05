@@ -78,7 +78,8 @@ public static class LayoutGates
             var box = Matrix4x4.CreateScale(3.553712f, 3.002425f, .1156616f) * Matrix4x4.CreateTranslation(0, 2.729477f, 0) * position;
             if (ValidBox(box)) return new(null, box);
         }
-        // A solid gate with no fixed location cannot safely be represented in this read.
+        // Both validated bounds have been tried. No plot area can be located from the remaining data,
+        // so the ward must stay unavailable if the visit's read budget expires.
         return new(null, null, true);
     }
 

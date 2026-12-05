@@ -8,6 +8,13 @@ internal readonly record struct LogBagItem(uint ItemId, bool HighQuality, int Qu
 /// <summary>One whole stack in a character bag. Bag 0 is Inventory1.</summary>
 internal readonly record struct LogSaleSlot(int Bag, int Slot, uint ItemId, bool HighQuality, int Quantity, ulong Crafter = 0);
 
+/// <summary>A stock read can be unavailable, readable with no eligible stack, or ready to sell a selected stack.</summary>
+internal readonly record struct LogSaleSelection(bool Readable, LogSaleSlot? Stack)
+{
+    internal static LogSaleSelection Read(bool ready, Func<LogSaleSlot?> choose) => ready ? new(true, choose()) : default;
+    internal bool? MaySell(LogSaleSlot selected) => Readable ? Stack == selected : null;
+}
+
 /// <summary>Pairs an owned action's result with the matching bag increase, whichever arrived first.</summary>
 internal sealed class LogOutputLedger
 {

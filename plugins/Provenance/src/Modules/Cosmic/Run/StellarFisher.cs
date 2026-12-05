@@ -30,7 +30,7 @@ namespace Provenance.Modules.Cosmic.Run;
 /// </summary>
 internal sealed unsafe class StellarFisher : IStellarWorker
 {
-    private enum Step { Idle, Choose, Travel, Land, Face, CastCheck, Jiggle, Fishing, AwaitMedal, Leave, Interrupted, Done }
+    private enum Step { Idle, Starting, Resuming, Choose, Travel, Land, Face, CastCheck, Jiggle, Fishing, AwaitMedal, Leave, Interrupted, Done }
     private enum Stowing { Waiting, Done, TakenOver, NeedsReview }
 
     private const uint LandOrDismount = 23;
@@ -49,8 +49,11 @@ internal sealed unsafe class StellarFisher : IStellarWorker
     private readonly CoreContext core;
     private readonly Action<string, bool> log;
     private readonly Angler rod;
-    private readonly FishingGearOwnership gear = new();
-    private StellarSession session;
+    private readonly StellarFishingSession fishingSession = new();
+    private FishingGearOwnership gear => fishingSession.Gear;
+    private StellarSession session => fishingSession.Mission;
+    private bool initialised;
+    private CosmicReadWait readWait = new();
     private readonly Travel travel = new();
 
     private Step step = Step.Idle;
@@ -102,8 +105,6 @@ internal sealed unsafe class StellarFisher : IStellarWorker
     // Ending.
     private StellarResult pending;
     private string pendingReason = "";
-    /// <summary>Cancelled (a pause, the loop stopped) while the rod was out: <see cref="WindDown"/> reels it in.</summary>
-    private bool windingDown;
     private bool requestRodStop;
     private DateTime windDownUntil;
 
@@ -119,7 +120,7 @@ internal sealed unsafe class StellarFisher : IStellarWorker
     public StellarResult Outcome { get; private set; }
     public string Reason { get; private set; } = "";
     public bool Finished => step == Step.Done;
-    public bool ReelingIn => windingDown;
+    public bool ReelingIn => fishingSession.WindingDown;
     public string Progress => tally is { } t ? $"{t.Describe()}, {sessions} sessions, {moves} stand moves" : "";
 
     private CosmicSettings Settings => core.Config.Cosmic;
@@ -128,18 +129,27 @@ internal sealed unsafe class StellarFisher : IStellarWorker
     private bool InMission => session.Active(StellarPlayer.Read());
     private void ObserveGear() => gear.Observe(DateTime.UtcNow, rod.RodOut, false, Services.Condition[ConditionFlag.Gathering]);
 
-    public void Begin(CosmicMission m, DateTime taken, bool exact)
+    public void Begin(CosmicMission m, DateTime taken, bool exact, ulong character)
     {
-        Release();
-        windingDown = false;
         mission = m;
-        session = StellarPlayer.For(m);
+        fishingSession.Begin(new(character, m.Planet.Territory(), m.Id, m.ClassJob), DetachRod);
+        readWait = new();
         takenAt = taken;
         takenExact = exact;
-        timeSource = "";
         Failure = null;
         Outcome = StellarResult.None;
         Reason = "";
+        initialised = false;
+        step = Step.Starting;
+        Status = "Waiting for the mission to load";
+    }
+
+    private void StartReady()
+    {
+        var m = mission;
+        initialised = true;
+        var exact = takenExact;
+        timeSource = "";
         failedStands.Clear();
         signals.Clear();
         stand = -1;
@@ -172,13 +182,21 @@ internal sealed unsafe class StellarFisher : IStellarWorker
         if (FisherMissions.SkipReason(plan, spot != null, area != null) is { } why) Fail(why + ".");
     }
 
-    public void Resume(CosmicMission m, DateTime taken, bool exact)
+    public void Resume(CosmicMission m, DateTime taken, bool exact, ulong character)
     {
-        if (mission?.Id != m.Id || Finished || tally == null) { Begin(m, taken, exact); return; }
+        if (!initialised || mission?.Id != m.Id || Finished || tally == null) { Begin(m, taken, exact, character); return; }
+        readWait = new();
+        step = Step.Resuming;
+        Status = "Waiting for the mission to load";
+    }
+
+    private void ResumeReady()
+    {
+        var m = mission;
         travel.Cancel();
         Vnav.Stop();
         restarts = 0;
-        DebugLog.Write("stellar", $"resumed fisher mission {m.Id}: {tally.Describe()}, stand {stand}, moves {moves}, score {Game.Cosmic.Score}");
+        DebugLog.Write("stellar", $"resumed fisher mission {m.Id}: {tally!.Describe()}, stand {stand}, moves {moves}, score {Game.Cosmic.Score}");
         step = Step.Choose;
         Status = "Carrying on with the mission";
     }
@@ -189,12 +207,12 @@ internal sealed unsafe class StellarFisher : IStellarWorker
         Vnav.Stop();
         if (!gear.Foreign && (OurRod || gear.MayRelease(FishingGear.Rod)))
         {
-            if (!windingDown)
+            if (!fishingSession.WindingDown)
             {
                 windDownUntil = DateTime.UtcNow.AddSeconds(WindDownSeconds);
                 requestRodStop = true;
             }
-            windingDown = true;
+            fishingSession.WindingDown = true;
         }
         else Release();
         if (!Finished) step = Step.Idle;
@@ -202,7 +220,7 @@ internal sealed unsafe class StellarFisher : IStellarWorker
 
     public void WindDown()
     {
-        if (!windingDown || !Services.Framework.IsInFrameworkUpdateThread) return;
+        if (!fishingSession.WindingDown || !Services.Framework.IsInFrameworkUpdateThread) return;
         var live = StellarPlayer.Read();
         if (requestRodStop)
         {
@@ -256,11 +274,11 @@ internal sealed unsafe class StellarFisher : IStellarWorker
     }
 
     /// <summary>Lets go of the angler at once (the plugin unloading): the rod is told to stop and nothing listens any more.</summary>
-    public void Release()
+    public void Release() => fishingSession.Release(DetachRod);
+
+    private void DetachRod()
     {
         if (OurRod) rod.Stop(now: true);
-        gear.Clear();
-        windingDown = false;
         requestRodStop = false;
         Unsubscribe();
     }
@@ -303,15 +321,22 @@ internal sealed unsafe class StellarFisher : IStellarWorker
     {
         if (step is Step.Idle or Step.Done) return;
         // A stopped session still reeling in (after a pause): let it finish before anything else.
-        var live = StellarPlayer.Read();
-        if (step == Step.Interrupted || !session.Active(live))
+        var observation = StellarPlayer.Observe(session, readWait, out var live);
+        if (observation == StellarObservation.Wait) return;
+        if (step is Step.Starting or Step.Resuming && observation != StellarObservation.Active)
+        {
+            Failure = observation == StellarObservation.Unavailable ? "The mission data could not be read in time." : "The active mission or class changed.";
+            Finish(observation == StellarObservation.Expired ? StellarResult.Failed : StellarResult.Interrupted, Failure);
+            return;
+        }
+        if (step == Step.Interrupted || observation != StellarObservation.Active)
         {
             if (step != Step.Interrupted)
             {
                 Unsubscribe();
                 travel.Cancel();
                 Vnav.Stop();
-                Failure = "The active fishing mission or class changed.";
+                Failure = observation == StellarObservation.Unavailable ? "The mission data could not be read in time." : "The active fishing mission or class changed.";
                 Status = "Putting the rod away";
                 waitUntil = default;
                 deadline = DateTime.UtcNow.AddSeconds(10);
@@ -328,10 +353,12 @@ internal sealed unsafe class StellarFisher : IStellarWorker
         {
             Release();
             Failure = "Another fishing or gathering interaction is in progress.";
-            Finish(StellarResult.Interrupted, Failure);
+            Finish(CosmicGatherFailure.ForeignRod.StellarOutcome(), Failure);
             return;
         }
-        if (windingDown) { WindDown(); return; }
+        if (step == Step.Starting) { StartReady(); return; }
+        if (step == Step.Resuming) { ResumeReady(); return; }
+        if (fishingSession.WindingDown) { WindDown(); return; }
         if (step == Step.Leave) { Leave(); return; }
         if (step == Step.Fishing && OurRod) rod.Tick();
         if (DateTime.UtcNow < waitUntil) return;

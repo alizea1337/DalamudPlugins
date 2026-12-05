@@ -223,6 +223,9 @@ internal static unsafe class Interact
         if (GenericHelpers.TryGetAddonByName<AtkUnitBase>(name, out var a) && a->IsVisible && !Scene.Busy) a->Close(true);
     }
 
+    internal static ushort VisibleWindow(string name)
+        => GenericHelpers.TryGetAddonByName<AtkUnitBase>(name, out var addon) && addon->IsVisible ? addon->Id : (ushort)0;
+
     /// <summary>A button that's there, enabled and wired to its event (each pointer checked before it's followed).</summary>
     public static bool ButtonReady(AtkComponentButton* b)
         => b != null && b->AtkComponentBase.OwnerNode != null && b->AtkResNode != null && b->IsEnabled && b->AtkResNode->IsVisible()

@@ -22,6 +22,7 @@ internal sealed class ArtifactRun
     private readonly CoreContext core;
     private readonly BookBuyer buyer;
     private readonly Travel travel = new();
+    private CosmicReadWait readWait = new();
     private Step step;
     private Planet planet;
     private ulong character;
@@ -62,6 +63,7 @@ internal sealed class ArtifactRun
         beforeModules = GameState.BagCount(entry.ItemId);
         Failure = null;
         planet = p; module = entry; kaede = npc; character = Owner;
+        readWait = new();
         var saved = SavedModule();
         if (saved != null && (saved.Consumed(Owner, entry.ItemId, beforeModules, marker.HasValue || beforeRecords.Sum() > 0) ||
             !saved.Issued && beforeModules <= saved.Keep))
@@ -164,7 +166,11 @@ internal sealed class ArtifactRun
     {
         if (Done) return;
         var now = DateTime.UtcNow;
-        if (Owner != character || Game.Cosmic.CurrentPlanet != planet || Game.Cosmic.ActiveMission != 0 || MechOperation.PlayerOwns(false, false) != null)
+        var unavailable = StellarPlayer.Unavailable(character, planet.Territory(), waitForRevival: false);
+        if (readWait.Pending(now, !unavailable)) return;
+        if (by != default) by += readWait.ResumedAfter;
+        if (unavailable) { Fail("The character or mission data could not be read in time."); return; }
+        if (StellarPlayer.LoggedOut || Owner != character || Game.Cosmic.CurrentPlanet != planet || Game.Cosmic.ActiveMission != 0 || MechOperation.PlayerOwns(false, false) != null)
         { Fail("An active mission, mech operation or planet change interrupted the artifact search."); return; }
         if (now >= by)
         {

@@ -64,10 +64,10 @@ internal sealed unsafe partial class CompanyOfficer
         if (Services.Targets.Target is { } target && target.ObjectKind == ObjectKind.EventNpc
             && target.BaseId == npcId && Interact.Distance(target) <= 8f && Services.ClientState.TerritoryType == territory)
         {
-            if (board != null && live?.Company == company && !OtherWindow())
+            if (board != null && !OtherWindow())
             {
                 actor = target.GameObjectId;
-                BoardReady(board);
+                InspectBoard(board, live);
                 return;
             }
             if (board == null && !Interact.IsOpen("SelectYesno") && !Interact.IsOpen("Request")
@@ -129,9 +129,11 @@ internal sealed unsafe partial class CompanyOfficer
                 return;
             }
         }
-        if (step == Step.Board && Interact.Ready(BoardWindow) is var board && board != null && !OtherWindow()
-            && CompanyMissions.Read()?.Company == company)
-            BoardReady(board);
+        if (step != Step.Board) return;
+        var board = Interact.Ready(BoardWindow);
+        if (boardId != 0 && (board == null || board->Id != boardId))
+        { Fail("The officer's delivery list changed during the visit."); return; }
+        if (board != null && !OtherWindow()) InspectBoard(board, CompanyMissions.Read());
     }
 
     public void Leave()
@@ -251,17 +253,36 @@ internal sealed unsafe partial class CompanyOfficer
         if (actor == 0 || !CurrentCompany() || Services.ClientState.TerritoryType != territory
             || Services.Objects.SearchById(actor) is not { } npc || npc.BaseId != npcId || Interact.Distance(npc) > 8f) return false;
         var events = EventFramework.Instance();
-        return Services.Targets.Target?.GameObjectId == actor || events != null && events->SceneGameObjectId.Id == actor;
+        return CompanyMissionBoard.WithOfficer(actor, Services.Targets.Target?.GameObjectId ?? 0,
+            events == null ? 0 : events->SceneGameObjectId.Id);
     }
 
     private static bool OtherWindow() => Interact.IsOpen("SelectString") || Interact.IsOpen("SelectIconString")
         || Interact.IsOpen("Talk") || Interact.IsOpen("Request") || Interact.IsOpen("ContextIconMenu")
         || Interact.IsOpen("SelectYesno") || Interact.IsOpen(RewardWindow);
     private bool SameMenuText(string text) => menuText.Length > 0 && text.Trim().Replace("\u00ad", "") == menuText.Replace("\u00ad", "");
-    private void BoardReady(AtkUnitBase* board)
+    public CompanyDay? ReadBoard()
     {
-        boardId = board->Id;
-        Enter(Step.Ready, "Reading today's delivery list");
+        var board = Interact.Ready(BoardWindow);
+        return board != null && board->Id == boardId && WithOfficer() ? CompanyMissions.Read() : null;
+    }
+
+    private void InspectBoard(AtkUnitBase* board, CompanyDay? rows)
+    {
+        switch (CompanyMissionBoard.Inspect(WithOfficer(), boardId, board->Id, company, rows))
+        {
+            case OfficerBoard.Foreign:
+                Fail("The open delivery list belongs to a different conversation.");
+                return;
+            case OfficerBoard.Waiting:
+                boardId = board->Id;
+                if (step != Step.Board) Enter(Step.Board, "Waiting for today's delivery list");
+                return;
+            case OfficerBoard.Ready:
+                boardId = board->Id;
+                Enter(Step.Ready, "Reading today's delivery list");
+                return;
+        }
     }
 
     private void Enter(Step next, string status, int seconds = 15)

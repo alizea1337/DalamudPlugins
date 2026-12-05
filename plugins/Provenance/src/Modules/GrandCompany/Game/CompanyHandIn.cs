@@ -73,7 +73,7 @@ internal sealed unsafe partial class CompanyOfficer
 
     public void BeginDelivery(CompanyRequest expected)
     {
-        if (!Ready || !WithOfficer() || CompanyMissions.Read() is not { } day || day.Company != company)
+        if (!Ready || ReadBoard() is not { } day || day.Company != company)
         {
             Fail("The officer's delivery list is no longer open.");
             return;
@@ -146,7 +146,7 @@ internal sealed unsafe partial class CompanyOfficer
                 break;
             case Step.Verify:
                 if (Interact.IsOpen(RewardWindow) || Interact.IsOpen("Request") || Interact.IsOpen("ContextIconMenu")) return;
-                var day = CompanyMissions.Read();
+                var day = ReadBoard();
                 if (day == null) return;
                 if (day.Company != company || day.Reset != allowance) { Fail("The officer's delivery list changed."); return; }
                 if (day.Requests.Any(r => r.JobId == request.JobId) || GameState.BagCount(request.ItemId, hq) > before - request.Quantity) return;

@@ -12,6 +12,17 @@ namespace Provenance.Core.Logic.Fishing;
 /// </summary>
 public static class FishWindow
 {
+    internal static string FormatHours(long start, long duration)
+        => $"{EorzeaClock(start)}\u2013{EorzeaClock(start + duration)} ET";
+
+    /// <summary>Eorzea time of day for a moment given in real milliseconds since the epoch ("18:00").</summary>
+    private static string EorzeaClock(long realMs)
+    {
+        const long day = 4_200_000; // one Eorzea day in real milliseconds
+        var minutes = (long)Math.Round((realMs % day + day) % day / (day / 1440.0)) % 1440;
+        return $"{minutes / 60:00}:{minutes % 60:00}";
+    }
+
     private static readonly TimeSpan Period = TimeSpan.FromSeconds(Weather.PeriodSeconds);
 
     /// <summary>

@@ -32,7 +32,8 @@ internal sealed unsafe class OceanBoarding
     private enum Step { Idle, Travel, AtDocks, Register, Queue, Boarding, Aboard, Failed }
     private readonly Travel travel = new();
     private Step step;
-    private DateTimeOffset opens, deadline, nextClick, queueExpectedBy;
+    private DateTimeOffset opens, deadline, nextClick, confirmedAt;
+    private DateTimeOffset QueueExpectedBy => confirmedAt.AddSeconds(12);
     private OceanRegistration? registration;
     private uint routeId;
     private bool spoke, sawQueue;
@@ -159,7 +160,7 @@ internal sealed unsafe class OceanBoarding
             {
                 step = Step.Queue;
                 Status = "Waiting to board the Endeavor";
-                queueExpectedBy = now.AddSeconds(12);
+                confirmedAt = now;
                 // At the fifteen-minute cutoff the game matches the remaining crew, even on a partly filled boat.
                 deadline = opens.AddMinutes(17);
             }
@@ -180,14 +181,18 @@ internal sealed unsafe class OceanBoarding
         switch (queue.QueueState)
         {
             case ContentsFinderQueueState.None:
-                if (step != Step.Boarding && (sawQueue || now >= queueExpectedBy))
-                    Fail("The game has no active registration for this sailing.");
+                if (step != Step.Boarding && (sawQueue || now >= QueueExpectedBy))
+                    Fail(registration.QueueEndedReason);
                 return;
             case ContentsFinderQueueState.Pending:
             case ContentsFinderQueueState.Queued:
                 // The game can put us back in the same queue if another player misses the duty confirmation.
                 sawQueue = true;
-                OwnedQueue(ref queue);
+                if (!OwnedQueue(ref queue))
+                {
+                    Status = "Waiting to verify the voyage registration";
+                    return;
+                }
                 step = Step.Queue;
                 deadline = opens.AddMinutes(17);
                 Status = "Waiting to board the Endeavor";
@@ -195,11 +200,21 @@ internal sealed unsafe class OceanBoarding
             case ContentsFinderQueueState.Ready:
                 var entry = queue.PoppedQueueEntry;
                 if (entry.Id == 0) return;
-                if (entry.ContentType != ContentsType.Regular || !registration.MayCommence(entry.Id))
+                if (entry.ContentType != ContentsType.Regular || !registration.MatchesDuty(entry.Id))
                 { Fail("A different duty is ready. Check the Duty Finder window."); return; }
+                var queuedDuty = QueuedDuty(ref queue, ready: true);
+                if (registration.OfferProblem(entry.Id, confirmedAt.ToUnixTimeSeconds(), queue.EnteredQueueTimestamp,
+                        queuedDuty == 0 || queuedDuty == entry.Id) is { } problem)
+                {
+                    // Stop tracking before cleanup so the player's offer remains theirs.
+                    registration = null;
+                    Fail(problem);
+                    return;
+                }
                 var confirm = (AddonContentsFinderConfirm*)Interact.Ready("ContentsFinderConfirm");
                 if (confirm == null || !Interact.ButtonReady(confirm->CommenceButton) ||
-                    !registration.ClaimClick(entry.Id, queue.QueueReadyTimestamp, now.ToUnixTimeSeconds())) return;
+                    !registration.ClaimClick(entry.Id, confirmedAt.ToUnixTimeSeconds(), queue.EnteredQueueTimestamp,
+                        queue.QueueReadyTimestamp, now.ToUnixTimeSeconds())) return;
                 MoveIntent.Expect(50, "boarding the Endeavor");
                 new AddonMaster.ContentsFinderConfirm((nint)confirm).Commence();
                 if (step != Step.Boarding) deadline = now.AddSeconds(75);
@@ -218,16 +233,22 @@ internal sealed unsafe class OceanBoarding
     }
 
     private bool OwnedQueue(ref ContentsFinderQueueInfo queue)
+        => registration?.OwnsQueuedDuty(QueuedDuty(ref queue, ready: false) ?? 0, confirmedAt.ToUnixTimeSeconds(),
+            queue.EnteredQueueTimestamp) == true;
+
+    // Zero entries can be normal for an immediate pop. An incompatible queue is never ours.
+    private static uint? QueuedDuty(ref ContentsFinderQueueInfo queue, bool ready)
     {
-        if (registration == null || queue.QueuedContentRouletteId != 0 || queue.QueuedClassJobId != FishAccess.Fisher) return false;
+        if (queue.QueuedContentRouletteId != 0) return null;
+        if (queue.QueuedClassJobId != FishAccess.Fisher && !(ready && queue.QueuedClassJobId == 0)) return null;
         uint onlyDuty = 0;
         foreach (var e in queue.QueuedEntries)
         {
             if (e.Id == 0) continue;
-            if (onlyDuty != 0 || e.ContentType != ContentsType.Regular) return false;
+            if (onlyDuty != 0 || e.ContentType != ContentsType.Regular) return null;
             onlyDuty = e.Id;
         }
-        return registration.OwnsQueuedDuty(onlyDuty, queueExpectedBy.ToUnixTimeSeconds() - 12, queue.EnteredQueueTimestamp);
+        return onlyDuty;
     }
 
     public string? Stop()
@@ -241,7 +262,7 @@ internal sealed unsafe class OceanBoarding
                 OwnedQueue(ref finder->QueueInfo))
                 finder->QueueInfo.CancelQueue();
             else if (finder == null || finder->QueueInfo.QueueState != ContentsFinderQueueState.None ||
-                !sawQueue && GameState.ServerTime() < queueExpectedBy.ToUnixTimeSeconds())
+                !sawQueue && GameState.ServerTime() < QueueExpectedBy.ToUnixTimeSeconds())
                 status = "Check your voyage registration in the Duty Finder.";
         }
         registration = null;

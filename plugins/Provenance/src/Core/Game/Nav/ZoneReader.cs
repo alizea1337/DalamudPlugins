@@ -91,7 +91,10 @@ internal static unsafe class ZoneReader
     /// The zone as laid out now; null with the reason when it can't be read. <paramref name="bg"/> is the territory's
     /// background path (<c>TerritoryType.Bg</c>), the fallback for the ground's folder.
     /// </summary>
-    public static ZoneLayout? Read(MapLayoutKey expected, string bg, bool flight, bool saved, out string? why)
+    internal const string UnknownGate = "a solid plot gate's fixed placement is still loading";
+
+    public static ZoneLayout? Read(MapLayoutKey expected, string bg, bool flight, bool saved, out string? why,
+        LoadingPlotGates? tracking = null, TimeSpan now = default, WardGateReads? ward = null)
     {
         why = null;
         var world = LayoutWorld.Instance();
@@ -105,11 +108,16 @@ internal static unsafe class ZoneReader
             why = "the zone's layout has changed";
             return null;
         }
+        var gates = new GateReader(expected);
+        if (ward != null && !gates.SourcesReadable(world, ward.Unresolved))
+        {
+            why = "the ward's plot gate table is still loading";
+            return null;
+        }
         var folders = new List<string>();
         var pieces = new List<LayoutPiece>();
         var aetherytes = new List<Vector3>();
         var seen = new HashSet<nint>();
-        var gates = new GateReader(expected);
         foreach (var layout in new[] { world->ActiveLayout, world->GlobalLayout })
         {
             if (layout == null || layout->InitState != 7) continue;
@@ -121,9 +129,10 @@ internal static unsafe class ZoneReader
             Boxes(layout, pieces, seen, paths, gates);
             Aetherytes(layout, aetherytes);
         }
-        if (gates.WaitingForSolidPlot)
+        if (gates.Unresolved.Count != 0)
         {
-            why = "a solid plot gate's fixed placement is still loading";
+            ward?.Missing(now, gates.Unresolved.ToArray());
+            why = UnknownGate;
             return null;
         }
         pieces.AddRange(gates.ClosedPlots);
@@ -138,7 +147,7 @@ internal static unsafe class ZoneReader
             Territory = expected.Territory,
             TerrainFolders = folders,
             Pieces = pieces,
-            Doors = gates.Publish(),
+            Doors = gates.Publish(tracking, now),
             QuestGatePieces = gates.QuestPieces,
             LiveDoorObjects = gates.LiveDoorObjects,
             Aetherytes = aetherytes,

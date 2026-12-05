@@ -52,9 +52,10 @@ internal sealed unsafe class LinkTaker
         var window = Window(out var menu);
         var holder = window == LinkWindow.None ? LinkHolders.Find(link) : null;
         var events = EventFramework.Instance();
+        if (events == null) return new LinkStep(LinkAct.Wait, Failure: "The game's event data is unavailable.", Retryable: true);
         var sense = new LinkSense(now, me?.Position ?? Vector3.Zero,
             Loading: c[ConditionFlag.BetweenAreas] || c[ConditionFlag.BetweenAreas51],
-            SceneBusy: events == null || Scene.Busy,
+            SceneBusy: Scene.Busy,
             HolderHere: holder != null,
             Window: window,
             OurQuestion: window == LinkWindow.YesNo && question.Count > 0 && QuestionShape.AnyFits(Questions.Prompt(), question),
@@ -62,7 +63,7 @@ internal sealed unsafe class LinkTaker
             Occupied: c[ConditionFlag.OccupiedInEvent] || c[ConditionFlag.OccupiedInQuestEvent] || c[ConditionFlag.OccupiedInCutSceneEvent]
                       || c[ConditionFlag.WatchingCutscene] || c[ConditionFlag.WatchingCutscene78] || c[ConditionFlag.Occupied33],
             Fighting: c[ConditionFlag.InCombat],
-            SceneActor: events == null ? 0 : events->SceneGameObjectId.Id,
+            SceneActor: events->SceneGameObjectId.Id,
             TargetActor: Services.Targets.Target?.GameObjectId ?? 0,
             ListHasDestination: window == LinkWindow.Aethernet && Teleporter.AethernetLists(
                 link.Kind == LinkTableKind.Shard ? link.Stop : link.Place, byPlace: link.Kind != LinkTableKind.Shard));

@@ -105,6 +105,7 @@ internal interface INavigator
     string MapName { get; }
     bool Available { get; }
     bool Ready { get; }
+    string? ReadinessProblem => null;
     float BuildProgress { get; }
     bool Busy { get; }
     /// <summary>The movement request currently running, when this navigator can identify it.</summary>
@@ -209,6 +210,7 @@ internal static class Vnav
     public static string MapName => Current.MapName;
     public static bool Available => Current.Available;
     public static bool Ready => Current.Ready;
+    public static string? ReadinessProblem => Current.ReadinessProblem;
     public static float BuildProgress => Current.BuildProgress;
 
     /// <summary>True while a path is being computed or walked.</summary>

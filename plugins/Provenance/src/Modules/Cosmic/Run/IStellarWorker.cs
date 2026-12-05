@@ -4,9 +4,6 @@ using Provenance.Modules.Cosmic.Logic;
 
 namespace Provenance.Modules.Cosmic.Run;
 
-/// <summary>How an own mission's worker ended: report it, give it up, or a problem of the run's own.</summary>
-internal enum StellarResult { None, Report, Abandon, Failed, Interrupted }
-
 /// <summary>
 /// A worker for a gatherer's or fisher's own mission (<see cref="StellarGatherer"/>, <see cref="StellarFisher"/>): it works
 /// the mission from the moment it's taken until the stop rules say to report or abandon it, which <see cref="CosmicRun"/>
@@ -25,10 +22,10 @@ internal interface IStellarWorker
     string Progress { get; }
 
     /// <param name="taken">When the mission was taken, or (<paramref name="exact"/> false) when the run took it up, already under way.</param>
-    void Begin(CosmicMission m, DateTime taken, bool exact);
+    void Begin(CosmicMission m, DateTime taken, bool exact, ulong character);
 
     /// <summary>Carries on after a pause, keeping what the same mission counted; another mission starts over.</summary>
-    void Resume(CosmicMission m, DateTime taken, bool exact);
+    void Resume(CosmicMission m, DateTime taken, bool exact, ulong character);
 
     /// <summary>Stops where it is (a rod still out is reeled in through <see cref="WindDown"/>).</summary>
     void Cancel();

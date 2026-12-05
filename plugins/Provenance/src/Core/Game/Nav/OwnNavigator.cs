@@ -109,6 +109,7 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
     public string MapName => "Provenance's map";
 
     public bool Available => !disposed;
+    public string? ReadinessProblem => maps.ReadinessProblem;
 
     /// <summary>The ground round the character is built (a path waits a bounded time for the rest).</summary>
     public bool Ready
@@ -309,10 +310,10 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
             hooks.Steer(order.Move, order.Heading, order.Pitch);
         }
         else Release();
-        if (!Press(order.Press) && order.Press == TripPress.Jump && driver.Trip?.JumpRefused(Now) is { } refused)
+        if (!Press(order.Press) && order.Press == TripPress.Jump && driver.Trip is { Phase: TripPhase.Crossing } crossing)
         {
             hooks.Steer(false, 0, 0);
-            RejectCrossing(refused);
+            if (crossing.JumpRefused(Now).Rejected is { } refused) RejectCrossing(refused);
         }
         if (order.ResetIdle) ResetIdleTimers();
 

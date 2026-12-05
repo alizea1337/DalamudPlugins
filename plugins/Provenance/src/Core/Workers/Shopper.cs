@@ -18,7 +18,8 @@ internal sealed record Purchase(uint ItemId, int Amount, VendorOffer Offer);
 /// </summary>
 internal sealed unsafe class Shopper
 {
-    private enum Step { Idle, Travel, Talk, Menu, Buying, Closing, Done, Failed }
+    private readonly FailureWindow failureWindow = new("Shop");
+    private enum Step { Idle, Travel, Talk, Menu, Buying, Closing, FailureCleanup, Done, Failed }
 
     private readonly CoreContext core;
     private readonly Action<string, bool> log;
@@ -86,6 +87,7 @@ internal sealed unsafe class Shopper
         var offer = Stop.First().Offer;
         travel.GoTo($"{offer.NpcName} in {offer.PlaceName}", offer.TerritoryId, offer.Position, 3.5f,
             () => Interact.Nearest(ObjectKind.EventNpc, id => id == offer.NpcId)?.Position);
+        failureWindow.Reset();
         menuTry = 0;
         talkTries = 0;
         step = Step.Travel;
@@ -97,6 +99,15 @@ internal sealed unsafe class Shopper
 
     public void Tick()
     {
+        if (step == Step.FailureCleanup)
+        {
+            if (failureWindow.Finished(OtherPurchasePending))
+            {
+                Failure = Status;
+                step = Step.Failed;
+            }
+            return;
+        }
         if (Finished || IsPaused || DateTime.UtcNow < waitUntil) return;
         switch (step)
         {
@@ -136,7 +147,7 @@ internal sealed unsafe class Shopper
     private void Talk()
     {
         var offer = Stop.First().Offer;
-        if (Interact.Ready("Shop") != null) { step = Step.Buying; return; }
+        if (failureWindow.Open()) { step = Step.Buying; return; }
         if (Interact.Menu() != null) { step = Step.Menu; return; }
         if (Interact.SkipTalk()) { Wait(0.3); return; }
         if (DateTime.UtcNow > deadline) { Fail($"{offer.NpcName} didn't answer."); return; }
@@ -145,14 +156,14 @@ internal sealed unsafe class Shopper
         Status = "Talking to " + offer.NpcName;
         if (Interact.Refusal(npc) is { } why) { Fail($"Couldn't talk to {offer.NpcName}: {why}."); return; }
         if (++talkTries > 6) { Fail($"Couldn't talk to {offer.NpcName}."); return; }
-        Interact.With(npc);
+        if (Interact.With(npc)) failureWindow.Contacted(npc.GameObjectId);
         Wait(1);
     }
 
     /// <summary>Picks the shop by name; when the names don't match, tries the entries one by one.</summary>
     private void Menu()
     {
-        if (Interact.Ready("Shop") != null) { step = Step.Buying; return; }
+        if (failureWindow.Open()) { step = Step.Buying; return; }
         var menu = Interact.Menu();
         if (menu == null) { step = Step.Talk; Wait(0.3); return; }
         var labels = Stop.First().Offer.MenuLabels;
@@ -262,11 +273,15 @@ internal sealed unsafe class Shopper
     private void Fail(string message)
     {
         spending?.Cancel(declined: false, this);
-        Failure = message;
-        Status = message;
-        step = Step.Failed;
         travel.Cancel();
-        if (!OtherPurchasePending) Interact.Close("Shop");
+        Status = message;
+        if (failureWindow.Begin())
+        {
+            step = Step.FailureCleanup;
+            return;
+        }
+        Failure = message;
+        step = Step.Failed;
     }
 
     private void Wait(double seconds) => waitUntil = DateTime.UtcNow.AddSeconds(seconds);

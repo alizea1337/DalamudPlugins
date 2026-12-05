@@ -17,6 +17,7 @@ internal enum CriticalProgress { Wait, Work, Ended, CheckDelivery, Foreign }
 
 internal sealed class CriticalRecovery(uint mission, CriticalIdentity? owned, DateTimeOffset expires)
 {
+    public void Claim(CriticalIdentity ticket) => owned ??= ticket;
     private DateTimeOffset next;
     private int attempts;
 

@@ -48,4 +48,14 @@ public sealed class RecipeProductionGuardTests
         Assert.Equal(ProductionAction.Wait, guard.Next(Start.AddMinutes(1), true, false, false));
         Assert.Equal(ProductionAction.SceneTimedOut, guard.Next(Start.AddMinutes(2), true, false, false));
     }
+
+    [Fact]
+    public void Stopping_waits_for_an_active_synthesis_until_the_stop_deadline()
+    {
+        var guard = new RecipeProductionGuard();
+        guard.RequestStop(Start);
+        Assert.Equal(ProductionAction.Wait, guard.Next(Start, true, true, false));
+        Assert.Equal(ProductionAction.Wait, guard.Next(Start.AddSeconds(40), true, true, false));
+        Assert.Equal(ProductionAction.StopTimedOut, guard.Next(Start.AddMinutes(2), true, true, false));
+    }
 }

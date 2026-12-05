@@ -36,6 +36,7 @@ internal static unsafe class Cosmic
 
     /// <summary>The game's Cosmic Exploration state is there (it's loaded on the planets): rank unlocks and missions done can be read.</summary>
     public static bool Loaded => Manager != null;
+    public static bool MissionReadable => Manager != null && Manager->IsLoaded && Manager->TerritoryId == Services.ClientState.TerritoryType;
 
     /// <summary>The mission under way (WKSMissionUnit row), or 0.</summary>
     public static uint ActiveMission => Manager == null ? 0u : Manager->State.CurrentMission.MissionUnitRowId;

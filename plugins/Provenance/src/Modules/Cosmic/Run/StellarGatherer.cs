@@ -30,7 +30,7 @@ namespace Provenance.Modules.Cosmic.Run;
 /// </summary>
 internal sealed unsafe class StellarGatherer : IStellarWorker
 {
-    private enum Step { Idle, Prepare, Choose, Travel, Search, Open, Node, Leave, Done }
+    private enum Step { Idle, Starting, Resuming, Prepare, Choose, Travel, Search, Open, Node, Leave, Done }
 
     /// <summary>Greater Reach is usable while this status is on (ICE's reading).</summary>
     private const uint GreaterReachStatus = 4437;
@@ -49,9 +49,10 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
     private readonly Travel travel = new();
 
     private Step step = Step.Idle;
-    private StellarSession session;
-    private GatheringDeparture? departure;
-    private bool closeReduction;
+    private readonly StellarGatheringSession gathering = new();
+    private StellarSession session => gathering.Mission;
+    private bool initialised;
+    private CosmicReadWait readWait = new();
     private DateTime waitUntil;
     private DateTime deadline;
 
@@ -93,7 +94,6 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
     private readonly Dictionary<GatherAction, DateTime> usedAt = new();
     private DateTime standardAt;
     private StellarReducer? reduction;
-    private GatheringInteraction opening = new();
     /// <summary>No progress at the point (attempts, collectability, GP, score, which window) since then: after <see cref="StuckSeconds"/> it's left.</summary>
     private DateTime progressAt;
     private (bool Collectable, int Integrity, int Collectability, uint Gp, uint Score) progress;
@@ -120,38 +120,46 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
     public bool Finished => step == Step.Done;
     public string Progress => $"visits {visits}";
 
-    public bool WindingDown => closeReduction || departure != null && step != Step.Leave;
+    public bool WindingDown => gathering.CloseReduction || gathering.Departure != null && step != Step.Leave;
 
     public void WindDown()
     {
         if (!Services.Framework.IsInFrameworkUpdateThread) return;
-        if (closeReduction)
+        if (gathering.CloseReduction)
         {
             var live = StellarPlayer.Read();
             if (session.SamePlace(live) && (live.Mission == 0 || live.Mission == session.Mission)) reduction?.Close();
-            closeReduction = false;
+            gathering.CloseReduction = false;
         }
-        if (departure != null && step != Step.Leave && CloseNode() == LeaveGathering.NeedsReview) log(GatheringDeparture.ManualClose, true);
+        if (gathering.Departure != null && step != Step.Leave && CloseNode() == LeaveGathering.NeedsReview) log(GatheringDeparture.ManualClose, true);
     }
 
     private CosmicSettings Settings => core.Config.Cosmic;
     private GameCatalog? Catalog => core.Plans.Catalog;
 
     /// <param name="taken">When the mission was taken, or (<paramref name="exact"/> false) when the run took it up, already under way.</param>
-    public void Begin(CosmicMission m, DateTime taken, bool exact)
+    public void Begin(CosmicMission m, DateTime taken, bool exact, ulong character)
     {
         mission = m;
-        session = StellarPlayer.For(m);
-        departure = null;
-        closeReduction = false;
+        gathering.Begin(new(character, m.Planet.Territory(), m.Id, m.ClassJob));
         reduction = m.Goal == GatherGoal.Reduction ? new StellarReducer() : null;
-        opening = new();
+        readWait = new();
         takenAt = taken;
         takenExact = exact;
-        timeSource = "";
         Failure = null;
         Outcome = StellarResult.None;
         Reason = "";
+        initialised = false;
+        step = Step.Starting;
+        Status = "Waiting for the mission to load";
+    }
+
+    private void StartReady()
+    {
+        var m = mission;
+        initialised = true;
+        var exact = takenExact;
+        timeSource = "";
         visits = openedThisRound = emptyRounds = travelFails = searches = 0;
         chain = nodeHits = lastIntegrity = 0;
         target = -1;
@@ -186,9 +194,17 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
     /// Carries on after a pause: the same mission keeps what it counted (visits, rounds, points done) and chooses its
     /// next point afresh; another mission starts over (<see cref="Begin"/>).
     /// </summary>
-    public void Resume(CosmicMission m, DateTime taken, bool exact)
+    public void Resume(CosmicMission m, DateTime taken, bool exact, ulong character)
     {
-        if (mission?.Id != m.Id || Finished) { Begin(m, taken, exact); return; }
+        if (!initialised || mission?.Id != m.Id || Finished) { Begin(m, taken, exact, character); return; }
+        readWait = new();
+        step = Step.Resuming;
+        Status = "Waiting for the mission to load";
+    }
+
+    private void ResumeReady()
+    {
+        var m = mission;
         reduction?.Resume();
         travel.Cancel();
         Vnav.Stop();
@@ -202,9 +218,9 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
 
     public void Cancel()
     {
-        if (step is not (Step.Idle or Step.Done) && reduction != null) closeReduction = true;
-        if (opening.Confirmed || opening.PendingUntil > DateTimeOffset.UtcNow)
-            departure ??= new GatheringDeparture(DateTimeOffset.UtcNow, opening);
+        if (step is not (Step.Idle or Step.Done) && reduction != null) gathering.CloseReduction = true;
+        if (gathering.Opening.Confirmed || gathering.Opening.PendingUntil > DateTimeOffset.UtcNow)
+            gathering.Departure ??= new GatheringDeparture(DateTimeOffset.UtcNow, gathering.Opening);
         travel.Cancel();
         Vnav.Stop();
         if (!Finished) step = Step.Idle;
@@ -237,10 +253,17 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
     public void Tick()
     {
         if (step is Step.Idle or Step.Done) return;
-        var live = StellarPlayer.Read();
-        if (!session.Active(live))
+        var observation = StellarPlayer.Observe(session, readWait, out var live);
+        if (observation == StellarObservation.Wait) return;
+        if (step is Step.Starting or Step.Resuming && observation != StellarObservation.Active)
         {
-            Failure = "The active gathering mission or class changed.";
+            Failure = observation == StellarObservation.Unavailable ? "The mission data could not be read in time." : "The active mission or class changed.";
+            Finish(observation == StellarObservation.Expired ? StellarResult.Failed : StellarResult.Interrupted, Failure);
+            return;
+        }
+        if (observation != StellarObservation.Active)
+        {
+            Failure = observation == StellarObservation.Unavailable ? "The mission data could not be read in time." : "The active gathering mission or class changed.";
             var result = session.Expired(live) ? StellarResult.Failed : StellarResult.Interrupted;
             if (step != Step.Leave) { StartLeaving(result, Failure); return; }
             pending = result;
@@ -248,9 +271,11 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
         }
         if (step == Step.Leave) { Leave(); return; }
         var open = Game.Cosmic.GatheringWindowOpen || Services.Condition[ConditionFlag.Gathering];
-        var access = opening.Observe(DateTimeOffset.UtcNow, open, open || opening.PendingUntil.HasValue ? Services.Targets.Target?.GameObjectId : null);
+        var access = gathering.Opening.Observe(DateTimeOffset.UtcNow, open, open || gathering.Opening.PendingUntil.HasValue ? Services.Targets.Target?.GameObjectId : null);
         if (access == NodeAccess.Foreign)
-        { Failure = GatheringDeparture.ManualClose; Finish(StellarResult.Interrupted, Failure); return; }
+        { Failure = GatheringDeparture.ManualClose; Finish(CosmicGatherFailure.ForeignNode.StellarOutcome(), Failure); return; }
+        if (step == Step.Starting) { StartReady(); return; }
+        if (step == Step.Resuming) { ResumeReady(); return; }
         if (access == NodeAccess.Pending || DateTime.UtcNow < waitUntil) return;
         if (Services.Condition[ConditionFlag.ExecutingGatheringAction] || Services.Condition[ConditionFlag.Casting]) { Wait(0.1); return; }
         if (Services.Objects.LocalPlayer is not { } me) return;
@@ -536,7 +561,7 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
 
     private void InteractWith(IGameObject node)
     {
-        if (Interact.With(node)) opening = new GatheringInteraction(node.GameObjectId, DateTimeOffset.UtcNow);
+        if (Interact.With(node)) gathering.Opening = new GatheringInteraction(node.GameObjectId, DateTimeOffset.UtcNow);
     }
 
     private void OnPointOpened()
@@ -866,7 +891,7 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
         Vnav.Stop();
         pending = result;
         pendingReason = why;
-        departure ??= new GatheringDeparture(DateTimeOffset.UtcNow, opening);
+        gathering.Departure ??= new GatheringDeparture(DateTimeOffset.UtcNow, gathering.Opening);
         step = Step.Leave;
         Status = result == StellarResult.Report ? "Leaving the gathering point to report" : "Leaving the gathering point";
         Leave();
@@ -887,12 +912,12 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
     private LeaveGathering CloseNode()
     {
         var action = LeaveGathering.Done;
-        if (departure != null && session.SamePlace(StellarPlayer.Read()))
+        if (gathering.Departure != null && session.SamePlace(StellarPlayer.Read()))
         {
             var now = DateTimeOffset.UtcNow;
-            action = Services.Condition[ConditionFlag.Casting] ? departure.Next(now, false, false, false, false, null) : Gatherer.LeaveNode(departure, now);
+            action = Services.Condition[ConditionFlag.Casting] ? gathering.Departure.Next(now, false, false, false, false, null) : Gatherer.LeaveNode(gathering.Departure, now);
         }
-        if (action is LeaveGathering.Done or LeaveGathering.NeedsReview) { departure = null; opening = new(); }
+        if (action is LeaveGathering.Done or LeaveGathering.NeedsReview) { gathering.Departure = null; gathering.Opening = new(); }
         return action;
     }
 

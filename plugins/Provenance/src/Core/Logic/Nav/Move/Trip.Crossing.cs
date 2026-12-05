@@ -10,7 +10,7 @@ public sealed partial class Trip
 
     private CrossingStage crossing;
     private double lastRunFrame;
-    private bool realigned;
+    private bool realigned, jumpRefused;
     private bool awaitFeet;
     private bool replanOnLanding;
     private int missedCrossings;
@@ -37,16 +37,20 @@ public sealed partial class Trip
     }
 
     /// <summary>If the game refused a ledge jump, stop moving before the character can run off without jumping.</summary>
-    public GroundLink? JumpRefused(double now)
+    public TripOrder JumpRefused(double now)
     {
-        if (Phase != TripPhase.Crossing || crossing != CrossingStage.Leaving || legs[leg].Crossing is not { Kind: LinkKind.Jump } link) return null;
-        return MissedCrossing(link, now, "The game did not allow the jump at the ledge.", observed: false).Rejected;
+        if (Phase != TripPhase.Crossing || crossing != CrossingStage.Leaving || legs[leg].Crossing is not { Kind: LinkKind.Jump } link) return TripOrder.Still();
+        if (jumpRefused) return MissedCrossing(link, now, "The game did not allow the jump at the ledge.", observed: false);
+        jumpRefused = true;
+        crossing = CrossingStage.Run;
+        lastRunFrame = double.NaN;
+        return TripOrder.Still();
     }
 
     private void BeginCrossing(double now)
     {
         crossing = CrossingStage.LineUp;
-        realigned = false;
+        jumpRefused = realigned = false;
         lastRunFrame = double.NaN;
         Enter(TripPhase.Crossing, now);
     }
@@ -76,7 +80,8 @@ public sealed partial class Trip
             {
                 if (Across(s.Position, link.To) > LandingRadius || MathF.Abs(s.Position.Y - link.To.Y) > LandingLevel)
                     return MissedCrossing(link, s.Time, $"Came down away from the landing spot at {NavText.Where(link.To)}.");
-                if (replanOnLanding)
+                if (mapChangedDuringTransfer) ReplanAfterMapChange(s.Time);
+                else if (replanOnLanding)
                 {
                     Enter(TripPhase.Replanning, s.Time);
                     replanAsked = false;
@@ -109,7 +114,7 @@ public sealed partial class Trip
         if (s.Time - phaseSince > CrossingLimit) return MissedCrossing(link, s.Time, "Taking the ledge took too long.", observed: !s.Busy);
         if (MathF.Abs(s.Position.Y - key.Y) > LandingLevel)
             return MissedCrossing(link, s.Time, "The take-off point is on a different level.");
-        if (s.Busy) return TripOrder.Still();
+        if (s.Busy || jumpRefused && s.Time - triedAt < 0.25) return TripOrder.Still();
         var side = Across(s.Position, key + direction * along);
         if (crossing == CrossingStage.LineUp)
         {
@@ -121,6 +126,11 @@ public sealed partial class Trip
                 return new TripOrder(true, Heading.Of(target - s.Position), 0, TripPress.None, false);
             }
             crossing = CrossingStage.Run;
+        }
+        if (jumpRefused && (side > RunwayWidth || along > 0.101f))
+        {
+            crossing = CrossingStage.LineUp;
+            return TripOrder.Still();
         }
         if (side > RunwayWidth) return MissedCrossing(link, s.Time, "Moved aside from the take-off point.");
         if (link.Kind == LinkKind.Jump && along > 0.101f)

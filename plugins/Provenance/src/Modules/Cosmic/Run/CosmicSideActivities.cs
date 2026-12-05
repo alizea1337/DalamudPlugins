@@ -26,7 +26,7 @@ internal sealed class CosmicSideActivities(CoreContext core)
         if (!Done || DateTime.UtcNow < poll || !Services.Framework.IsInFrameworkUpdateThread || !Services.ClientState.IsLoggedIn ||
             !Services.PlayerState.IsLoaded || Services.Objects.LocalPlayer is not { IsDead: false } || GameState.CurrentJob is < 8 or > 18 ||
             Services.Condition[ConditionFlag.BetweenAreas] || Services.Condition[ConditionFlag.InDutyQueue] ||
-            Game.Cosmic.ActiveMission != 0 || Game.Cosmic.CurrentPlanet is not { } p) return false;
+            !Game.Cosmic.MissionReadable || Game.Cosmic.ActiveMission != 0 || Game.Cosmic.CurrentPlanet is not { } p) return false;
         poll = DateTime.UtcNow.AddSeconds(1);
         if (mechOps)
         {
@@ -64,9 +64,10 @@ internal sealed class CosmicSideActivities(CoreContext core)
 
     public bool WaitingForExit => workingMech && mech.Done && schedule.WaitingForExit(MechOperation.Read(), GameState.ServerTime(), mech.OwnsOperation);
 
+    public bool RecoveryUnreadable => StellarPlayer.Unavailable(character, planet.Territory(), waitForRevival: false);
     public string? RecoveryProblem()
     {
-        if (!Services.ClientState.IsLoggedIn || !Services.PlayerState.IsLoaded || Services.PlayerState.ContentId != character ||
+        if (StellarPlayer.LoggedOut || !Services.PlayerState.IsLoaded || Services.PlayerState.ContentId != character ||
             Game.Cosmic.CurrentPlanet != planet || Services.Objects.LocalPlayer is not { IsDead: false } ||
             Services.Condition[ConditionFlag.InDutyQueue] || Services.Condition[ConditionFlag.BetweenAreas] ||
             Services.Condition[ConditionFlag.BetweenAreas51])

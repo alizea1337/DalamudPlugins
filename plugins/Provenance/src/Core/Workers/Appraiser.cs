@@ -22,7 +22,8 @@ namespace Provenance.Core.Workers;
 /// </summary>
 internal sealed unsafe class Appraiser
 {
-    private enum Step { Idle, Travel, Talk, Menu, Window, Closing, Done, Failed }
+    private readonly FailureWindow failureWindow = new(Window);
+    private enum Step { Idle, Travel, Talk, Menu, Window, Closing, FailureCleanup, Done, Failed }
     private const string Window = "CollectablesShop";
 
     private readonly CoreContext core;
@@ -64,6 +65,7 @@ internal sealed unsafe class Appraiser
     /// <summary>Turns in every collectable of these items that is in the bags.</summary>
     public void Begin(IEnumerable<uint> collectables)
     {
+        failureWindow.Reset();
         items.Clear();
         Failure = null;
         NeedsReview = false;
@@ -112,6 +114,15 @@ internal sealed unsafe class Appraiser
 
     public void Tick()
     {
+        if (step == Step.FailureCleanup)
+        {
+            if (failureWindow.Finished())
+            {
+                Failure = Status;
+                step = Step.Failed;
+            }
+            return;
+        }
         if (Finished || step == Step.Idle || DateTime.UtcNow < waitUntil) return;
         if (step != Step.Travel)
         {
@@ -150,20 +161,20 @@ internal sealed unsafe class Appraiser
 
     private void Talk()
     {
-        if (Interact.Ready(Window) != null) { step = Step.Window; return; }
+        if (failureWindow.Open()) { step = Step.Window; return; }
         if (Interact.Menu() != null) { step = Step.Menu; return; }
         if (Interact.SkipTalk()) { Wait(0.3); return; }
         var target = Interact.Nearest(ObjectKind.EventNpc, id => id == npc.NpcId);
         if (target == null) { Fail($"Couldn't find the {npc.Name} here."); return; }
         Status = "Talking to the " + npc.Name;
         if (++talkTries > 6) { Fail($"Couldn't talk to the {npc.Name}."); return; }
-        Interact.With(target);
+        if (Interact.With(target)) failureWindow.Contacted(target.GameObjectId);
         Wait(1);
     }
 
     private void Menu()
     {
-        if (Interact.Ready(Window) != null) { step = Step.Window; return; }
+        if (failureWindow.Open()) { step = Step.Window; return; }
         var menu = Interact.Menu();
         if (menu == null) { step = Step.Talk; Wait(0.3); return; }
         if (menuTry == 0 && Interact.Choose(new[] { "collectable", "Sammlerstück", "collector", "収集品" })) { menuTry = 1; Wait(0.6); return; }
@@ -342,12 +353,16 @@ internal sealed unsafe class Appraiser
 
     private void Fail(string message, bool leaveWindow = false)
     {
-        Failure = message;
         NeedsReview = leaveWindow;
-        Status = message;
-        step = Step.Failed;
         travel.Cancel();
-        if (!leaveWindow) Interact.Close(Window);
+        Status = message;
+        if (!leaveWindow && failureWindow.Begin())
+        {
+            step = Step.FailureCleanup;
+            return;
+        }
+        Failure = message;
+        step = Step.Failed;
     }
 
     private void Wait(double seconds) => waitUntil = DateTime.UtcNow.AddSeconds(seconds);

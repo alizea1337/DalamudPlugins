@@ -420,6 +420,124 @@ public class NavMapsTests
         Assert.Empty(setup.Store.Files);
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public async Task A_late_gate_resolution_or_replacement_validates_the_ward_after_ten_reads(bool global, bool replaced)
+    {
+        using var maps = new Setup().Maps();
+        var reads = new WardGateReads();
+        var ward = new YardVisit(500, 1, 1);
+        var source = new PlotGateSource(global, 77, "old plot");
+        maps.ObserveWard(reads, ward);
+        reads.Missing(TimeSpan.Zero, source);
+        maps.Leave(ward.Territory);
+        reads.ObserveHash(42);
+        for (int i = 0; i < 10; i++)
+            Assert.True(reads.Retry(TimeSpan.FromSeconds(45 + i * 30), _ => throw new Exception()));
+        Assert.False(reads.Retry(TimeSpan.FromSeconds(345), _ => GateLookup.Unreadable));
+        var from = new Vector3(8, 0, 8);
+        var to = new Vector3(20, 0, 8);
+        const string reason = "The map for this ward is unavailable: a plot gate couldn't be located.";
+        Assert.Equal(reason, maps.ReadinessProblem);
+        maps.ObserveWard(reads, null);
+        Assert.Equal(NavStatus.NotReady, maps.Nearest(from, 2, 2).Status);
+        Assert.Equal(reason, maps.ReadinessProblem);
+        maps.ObserveWard(reads, ward);
+        var plan = await TripPlanner.Plan(new NavTripMaps(maps), new(from, to, 1, false, false, false, false, false), default);
+        Assert.Equal(reason, plan.Failure);
+        Assert.False(reads.Retry(TimeSpan.FromSeconds(346), _ => throw new Exception()));
+        Assert.True(reads.Retry(TimeSpan.FromSeconds(350), gate =>
+        {
+            Assert.Equal(source, gate);
+            return replaced ? GateLookup.Changed : GateLookup.Placed;
+        }));
+        Assert.Equal(NavStatus.WardUnavailable, maps.Nearest(from, 2, 2).Status);
+        var next = new PlotGateSource(!global, 88, "another plot");
+        reads.Missing(TimeSpan.FromSeconds(350), next);
+        Assert.True(reads.Retry(TimeSpan.FromSeconds(355), gate =>
+        {
+            Assert.Equal(next, gate);
+            return GateLookup.Placed;
+        }));
+        reads.Mapped();
+        maps.Enter(Zone() with { OutdoorWard = true, Yard = new YardSnapshot(ward, 1, [], new YardTable()) }, from);
+        Assert.True(maps.WaitSettled(Long));
+        Assert.Null(maps.ReadinessProblem);
+        Assert.True((await maps.FindPath(from, to, Long)).Value!.IsComplete);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_gate_without_a_location_withholds_routes_until_another_ward_is_read(bool refresh)
+    {
+        using var maps = new Setup().Maps();
+        var gates = new WardGateReads();
+        var ward = new YardVisit(500, 1, 1);
+        var from = new Vector3(8, 0, 8);
+        var to = new Vector3(20, 0, 8);
+        ZoneLayout Ward(YardVisit visit) => Zone() with { OutdoorWard = true, Yard = new YardSnapshot(visit, 1, [], new YardTable()) };
+        gates.Enter(ward);
+        if (refresh)
+        {
+            maps.Enter(Ward(ward), from);
+            Assert.True(maps.WaitSettled(Long));
+        }
+        gates.Missing(TimeSpan.Zero);
+        maps.Leave();
+        Assert.Null(maps.Ground);
+        Assert.False(gates.CanRead(TimeSpan.FromSeconds(15)));
+        maps.Leave(ward.Territory);
+        Assert.Equal(NavStatus.WardUnavailable, (await maps.FindPath(from, to, TimeSpan.Zero)).Status);
+        var otherWard = ward with { Ward = 2 };
+        Assert.True(maps.ObserveWard(gates, otherWard));
+        Assert.Null(maps.ReadinessProblem);
+        Assert.True(gates.CanRead(TimeSpan.FromSeconds(16)));
+        maps.Enter(Ward(otherWard), from);
+        Assert.True(maps.WaitSettled(Long));
+        Assert.True((await maps.FindPath(from, to, Long)).Value!.IsComplete);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_unreadable_visit_keeps_the_map_until_the_ward_is_identified(bool changeWard)
+    {
+        using var maps = new Setup().Maps();
+        var gates = new WardGateReads();
+        var ward = new YardVisit(500, 1, 1);
+        var from = new Vector3(8, 0, 8);
+        var to = new Vector3(20, 0, 8);
+        Assert.True(maps.ObserveWard(gates, ward));
+        maps.Enter(Zone() with { OutdoorWard = true, Yard = new YardSnapshot(ward, 1, [], new YardTable()) }, from);
+        Assert.True(maps.WaitSettled(Long));
+        var ground = maps.Ground;
+        Assert.NotNull(ground);
+        gates.Missing(TimeSpan.Zero);
+
+        Assert.False(maps.ObserveWard(gates, null));
+        Assert.Same(ground, maps.Ground);
+        Assert.Null(maps.CurrentYard);
+        Assert.Equal(NavStatus.NotReady, (await maps.FindPath(from, to, TimeSpan.Zero)).Status);
+        Assert.False(gates.CanRead(TimeSpan.FromSeconds(16)));
+
+        var observed = changeWard ? ward with { Ward = 2 } : ward;
+        Assert.Equal(changeWard, maps.ObserveWard(gates, observed));
+        Assert.Equal(changeWard, gates.CanRead(TimeSpan.FromSeconds(17)));
+        if (changeWard)
+        {
+            Assert.Null(maps.Ground);
+            Assert.Equal(NavStatus.NotReady, (await maps.FindPath(from, to, TimeSpan.Zero)).Status);
+        }
+        else
+        {
+            Assert.Same(ground, maps.Ground);
+            Assert.Equal(ward, maps.CurrentYard);
+            Assert.True((await maps.FindPath(from, to, Long)).Value!.IsComplete);
+        }
+    }
+
     [Fact]
     public void AZoneWithNothingToStandOnIsNotMapped()
     {
@@ -430,6 +548,7 @@ public class NavMapsTests
         Assert.True(maps.WaitSettled(Long));
         Assert.Equal(MapPhase.NotMapped, maps.Progress.Phase);
         Assert.Equal(NavStatus.NotMapped, maps.Nearest(new Vector3(8, 0, 8), 2, 2).Status);
+        Assert.Equal("This zone has no map (Provenance's navigation doesn't cover it).", maps.ReadinessProblem);
     }
 
     [Fact]

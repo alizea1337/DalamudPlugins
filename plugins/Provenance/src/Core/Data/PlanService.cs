@@ -46,7 +46,7 @@ internal sealed record FishOutlook(FishInfo Fish, string? Blocker, IReadOnlyList
 }
 
 /// <summary>When a fish bites, in words (<see cref="PlanService.Rule"/>), and what that rule keeps to.</summary>
-/// <param name="Text">"18:00â€“06:00 ET in Fog or Rain after Clear Skies"; "" for a fish that bites any time.</param>
+/// <param name="Text">"18:00–06:00 ET in Fog or Rain after Clear Skies"; "" for a fish that bites any time.</param>
 /// <param name="Hours">It keeps Eorzea hours.</param>
 /// <param name="Weather">It keeps a weather (the one now, or the one before).</param>
 /// <param name="From">The links of the mooch chain whose hours or weather it names, the fish having none of its own.</param>
@@ -577,13 +577,13 @@ internal sealed class PlanService : IDisposable
     private FishInputs FishInputsFor()
         => new(id => Outlook(id) is { } o ? new FishTime(CatchSeconds(id), o.Windows) : null, DateTimeOffset.UtcNow);
 
-    /// <summary>"18:00â€“06:00 ET in Fog or Rain after Clear Skies": when a fish bites; "" for fish that bite any time.</summary>
+    /// <summary>"18:00–06:00 ET in Fog or Rain after Clear Skies": when a fish bites; "" for fish that bite any time.</summary>
     public static string BiteRule(FishInfo fish) => Rule(fish, Array.Empty<FishInfo>()).Text;
 
     /// <summary>
     /// When a fish can be caught, in words: its own hours and weather (<see cref="BiteRule"/>), and those it has none of
     /// from <paramref name="links"/>, the links of its mooch chain that keep some (<see cref="CatchTimes.Links"/>): it's
-    /// only caught while they bite. Nautilus bites any time, but only mooched from a Fullmoon Sardine: "18:00â€“06:00 ET".
+    /// only caught while they bite. Nautilus bites any time, but only mooched from a Fullmoon Sardine: "18:00–06:00 ET".
     /// </summary>
     public static BiteRuleText Rule(FishInfo fish, IReadOnlyList<FishInfo> links)
     {
@@ -593,19 +593,11 @@ internal sealed class PlanService : IDisposable
         var weather = Of(f => f.Weather.Count > 0);
         var previous = Of(f => f.PreviousWeather.Count > 0);
         var parts = new List<string>(3);
-        if (hours?.Window is { } w) parts.Add($"{EorzeaClock(w.Shift)}â€“{EorzeaClock(w.Shift + w.On)} ET");
+        if (hours?.Window is { } w) parts.Add(FishWindow.FormatHours(w.Shift, w.On));
         if (weather != null) parts.Add("in " + WeatherNames(weather.Weather));
         if (previous != null) parts.Add("after " + WeatherNames(previous.PreviousWeather));
         var from = new[] { hours, weather, previous }.OfType<FishInfo>().Where(f => f.ItemId != fish.ItemId).DistinctBy(f => f.ItemId).ToList();
         return new BiteRuleText(string.Join(" ", parts), hours != null, weather != null || previous != null, from);
-    }
-
-    /// <summary>Eorzea time of day for a moment given in real milliseconds since the epoch ("18:00").</summary>
-    private static string EorzeaClock(long realMs)
-    {
-        const long day = 4_200_000; // one Eorzea day in real milliseconds
-        var minutes = (long)Math.Round((realMs % day + day) % day / (day / 1440.0)) % 1440;
-        return $"{minutes / 60:00}:{minutes % 60:00}";
     }
 
     /// <summary>"Fog", "Fog or Rain", "Fog, Rain or Showers" in the client's language.</summary>

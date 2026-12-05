@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace Provenance.Modules.GrandCompany.Logic;
 
@@ -15,13 +16,47 @@ internal readonly record struct CompanyMissionRow(int Position, uint ItemId, int
     }
 }
 
+internal enum OfficerBoard { Foreign, Waiting, Ready }
+
 /// <summary>The eight supply and three provisioning slots on the personnel officer's board.</summary>
 internal sealed class CompanyMissionBoard
 {
     public const int Slots = 11;
     private DateTimeOffset? windowReset;
 
-    public void Closed() => windowReset = null;
+    private (ulong Character, ushort Window, byte Company) owner;
+    private CompanyDay? candidate;
+    private ulong sampledFrame;
+    private long stableSince;
+
+    public void Closed() { windowReset = null; candidate = null; }
+
+    public CompanyDay? Unreadable() { candidate = null; return null; }
+
+    internal static bool WithOfficer(ulong officer, ulong target, ulong scene)
+        => officer != 0 && (scene is 0 or 0xE0000000 ? target == officer : scene == officer);
+
+    public static OfficerBoard Inspect(bool withOfficer, ushort expectedWindow, ushort window, byte company, CompanyDay? rows)
+    {
+        if (!withOfficer || window == 0 || expectedWindow != 0 && window != expectedWindow) return OfficerBoard.Foreign;
+        return rows?.Company == company ? OfficerBoard.Ready : OfficerBoard.Waiting;
+    }
+
+    public CompanyDay? ReadStable(byte company, DateTimeOffset now, ReadOnlySpan<CompanyMissionRow> rows,
+        ulong character, ushort window, ulong frame, long milliseconds)
+    {
+        if (owner != (character, window, company)) Closed();
+        owner = (character, window, company);
+        var day = Read(company, now, rows);
+        if (day == null || candidate == null || !candidate.Requests.SequenceEqual(day.Requests))
+        {
+            sampledFrame = frame;
+            stableSince = milliseconds;
+            candidate = day;
+            return null;
+        }
+        return sampledFrame != frame && milliseconds - stableSince >= 400 ? day : null;
+    }
 
     public CompanyDay? Read(byte company, DateTimeOffset now, ReadOnlySpan<CompanyMissionRow> rows)
     {

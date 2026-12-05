@@ -51,8 +51,8 @@ internal sealed unsafe class LogbookOutputs
 
     public void Tick() => Refresh(DateTimeOffset.UtcNow);
 
-    public LogSaleSlot? Next(Func<uint, int> reserve, Func<uint, int>? hqReserve = null)
-        => Refresh(DateTimeOffset.UtcNow) ? ledger.Next(reserve, hqReserve, CanSell) : null;
+    public LogSaleSelection Next(Func<uint, int> reserve, Func<uint, int>? hqReserve = null)
+        => LogSaleSelection.Read(Refresh(DateTimeOffset.UtcNow), () => ledger.Next(reserve, hqReserve, CanSell));
 
     public void Forget(LogSaleSlot sale) => ledger.Forget(sale);
 

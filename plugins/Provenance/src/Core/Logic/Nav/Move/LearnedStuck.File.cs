@@ -88,8 +88,16 @@ public sealed partial class LearnedStuck
             if (zone == 0 || spots == null) { invalid++; continue; }
             foreach (var original in spots)
             {
-                if (original == null || !Valid(original, now)) { invalid++; continue; }
+                if (original == null || !Valid(original)) { invalid++; continue; }
                 var s = original;
+                if (s.Last > now)
+                {
+                    if (!ValidTime(now)) { invalid++; continue; }
+                    var shift = s.Last - now;
+                    s = s with { First = s.First - shift, Previous = s.Previous - shift, Third = s.Third - shift, Last = now };
+                    if (!Valid(s)) { invalid++; continue; }
+                    revision++;
+                }
                 if (patch) s = s.Reduce(s.Count / 2) with { PatchAged = true };
                 if (s.Count > 0 && !s.Expired(now)) kept.Add((zone, s));
                 else revision++;
@@ -113,10 +121,10 @@ public sealed partial class LearnedStuck
         warning = invalid == 0 ? null : "Invalid records in the learned stuck file were skipped.";
     }
 
-    private static bool Valid(StuckSpot s, long now) =>
+    private static bool Valid(StuckSpot s) =>
         ValidPosition(s.Position) && float.IsFinite(s.Heading) && MathF.Abs(s.Heading) <= MathF.PI &&
         s.Cause is StuckCause.NoHeadway or StuckCause.BlockedWhereOpen && Enum.IsDefined(s.Tried) &&
-        s.Count > 0 && ValidTime(s.First) && ValidTime(s.Last) && s.First <= s.Last && s.Last <= now &&
+        s.Count > 0 && ValidTime(s.First) && ValidTime(s.Last) && s.First <= s.Last &&
         (s.Previous is not { } recent || (s.Count >= 2 && recent >= s.First && recent <= s.Last)) &&
         (s.Third is not { } third || (s.Count >= 3 && third >= s.First && third <= s.Previous));
 

@@ -77,4 +77,60 @@ public sealed class CompanyMissionBoardTests
         Assert.Equal(new DateTimeOffset(2026, 12, 1, 20, 0, 0, TimeSpan.Zero), fresh.Reset);
         Assert.Empty(fresh.Requests);
     }
+
+    [Fact]
+    public void The_officers_list_must_match_on_distinct_frames_before_selection_or_completion()
+    {
+        var board = new CompanyMissionBoard();
+        var rows = new CompanyMissionRow[11];
+        CompanyDay? Observe(ulong frame) => board.ReadStable(1, BeforeReset, rows, 72, 4, frame, (long)frame * 500);
+        Assert.Null(Observe(1));
+        Assert.Null(Observe(1));
+        rows[0] = new(0, 100, 1, true, false, 8, 420, true);
+        Assert.Null(Observe(2));
+        Assert.Single(Observe(3)!.Requests);
+        rows[0] = default;
+        Assert.Null(Observe(4));
+        Assert.Null(Observe(4));
+        rows[0] = new(0, 100, 1, true, false, 8, 420, true);
+        Assert.Null(Observe(5));
+        Assert.Single(Observe(6)!.Requests);
+        Assert.Null(board.ReadStable(1, BeforeReset, rows, 73, 4, 7, 3500));
+        Assert.Null(board.ReadStable(1, BeforeReset, rows, 73, 5, 8, 4000));
+    }
+
+    [Theory]
+    [InlineData(8, 8, 0, true)]
+    [InlineData(8, 8, 8, true)]
+    [InlineData(8, 8, 99, false)]
+    [InlineData(8, 99, 0, false)]
+    public void A_board_open_on_the_first_frame_must_belong_to_the_officer(ulong officer, ulong target, ulong scene, bool expected)
+    {
+        var board = new CompanyMissionBoard();
+        var rows = new CompanyMissionRow[11];
+        var ours = CompanyMissionBoard.WithOfficer(officer, target, scene);
+        var first = board.ReadStable(1, BeforeReset, rows, 72, 4, 1, 500);
+        Assert.Equal(expected ? OfficerBoard.Waiting : OfficerBoard.Foreign, CompanyMissionBoard.Inspect(ours, 0, 4, 1, first));
+        var stable = board.ReadStable(1, BeforeReset, rows, 72, 4, 2, 1000);
+        Assert.Equal(expected ? OfficerBoard.Ready : OfficerBoard.Foreign, CompanyMissionBoard.Inspect(ours, 4, 4, 1, stable));
+        Assert.Equal(OfficerBoard.Foreign, CompanyMissionBoard.Inspect(ours, 4, 5, 1, stable));
+    }
+
+    [Fact]
+    public void Missing_rows_must_hold_for_four_hundred_milliseconds_across_framework_frames()
+    {
+        var board = new CompanyMissionBoard();
+        var rows = new CompanyMissionRow[11];
+        CompanyDay? Sample(ulong frame, long ms) => board.ReadStable(1, BeforeReset, rows, 72, 4, frame, ms);
+        rows[0] = new(0, 100, 1, true, false, 8, 420, true);
+        Assert.Null(Sample(1, 0));
+        Assert.Null(Sample(2, 16));
+        Assert.Single(Sample(3, 400)!.Requests);
+        rows[0] = default;
+        Assert.Null(Sample(4, 420));
+        Assert.Null(Sample(5, 436));
+        Assert.Null(Sample(6, 452));
+        Assert.Null(Sample(7, 819));
+        Assert.Empty(Sample(8, 820)!.Requests);
+    }
 }

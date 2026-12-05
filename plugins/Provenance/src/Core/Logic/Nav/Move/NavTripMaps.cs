@@ -58,7 +58,7 @@ public sealed class NavTripMaps : ITripMaps
             switch (p.Phase)
             {
                 case MapPhase.Off: return NavStatus.Off;
-                case MapPhase.NotMapped or MapPhase.Failed: return NavStatus.NotMapped;
+                case MapPhase.NotMapped or MapPhase.Failed: return maps.BlockingStatus ?? NavStatus.NotReady;
             }
             if (p.Phase is MapPhase.Building or MapPhase.Ready)
             {

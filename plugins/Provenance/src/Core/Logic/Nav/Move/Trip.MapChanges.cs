@@ -7,6 +7,10 @@ namespace Provenance.Core.Logic.Nav.Move;
 public sealed partial class Trip
 {
     private bool mapChangedDuringTransfer;
+    // Only the latest planning task can deliver a result. A map change invalidates that request
+    // even if its result arrives after the trip has started landing.
+    private bool planPredatesMapChange;
+    private int mapReplans;
 
     internal bool UsesChangedTile(IReadOnlyList<TileCoord> changes, GroundSettings settings, Vector3 here)
     {
@@ -35,13 +39,19 @@ public sealed partial class Trip
     internal bool MapChanged(double now)
     {
         if (Over || Phase is TripPhase.Planning or TripPhase.Replanning) return false;
-        if (Phase is TripPhase.Link or TripPhase.Land) mapChangedDuringTransfer = true;
-        else if (!DeferForLanding(request)) ReplanAfterMapChange(now);
+        planPredatesMapChange = true;
+        if (Phase is TripPhase.Link or TripPhase.Land || DeferForLanding(request)) mapChangedDuringTransfer = true;
+        else ReplanAfterMapChange(now);
         return true;
     }
 
     private void ReplanAfterMapChange(double now)
     {
+        if (++mapReplans > 3)
+        {
+            Fail("The ground on the way kept changing.");
+            return;
+        }
         Note = "The ground on the way changed. Finding a new way from here.";
         mapChangedDuringTransfer = false;
         Enter(TripPhase.Replanning, now);

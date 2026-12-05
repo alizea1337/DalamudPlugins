@@ -15,6 +15,15 @@ internal sealed unsafe class YardReader
     private readonly YardRecord[] scratch = new YardRecord[1462];
     private YardSnapshot? last;
 
+    public static YardVisit? Visit(uint territory)
+    {
+        var manager = HousingManager.Instance();
+        var outdoor = manager == null ? null : manager->OutdoorTerritory;
+        if (outdoor == null || manager->CurrentTerritory != (HousingTerritory*)outdoor || !outdoor->IsLoaded()) return null;
+        var visit = new YardVisit(territory, manager->GetCurrentWard(), manager->GetCurrentDivision());
+        return visit.Ward >= 0 && visit.Division is 1 or 2 ? visit : null;
+    }
+
     public YardSnapshot? Read(uint territory, uint intendedUse)
     {
         if (intendedUse != 13 || territory != Services.ClientState.TerritoryType) return null;

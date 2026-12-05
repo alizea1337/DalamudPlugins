@@ -128,9 +128,10 @@ internal sealed class CriticalRun(CoreContext core, Crafter crafter, CosmicGathe
             if (working != null && working != live)
             { StopForPlayer("The active registration changed. Check the current mission before continuing."); return; }
             if (requestedAt == 0) working ??= live;
-            else if (owned == null && now <= lastRequest + 12 && live.FromRequest(requester, requestedAt, lastRequest, m.TimeLimitSeconds))
+            else if (owned == null && live.FromRequest(requester, requestedAt, lastRequest, m.TimeLimitSeconds))
             {
                 working = owned = live;
+                recovery?.Claim(live);
                 runUntil = live.Ends;
             }
         }
@@ -255,7 +256,7 @@ internal sealed class CriticalRun(CoreContext core, Crafter crafter, CosmicGathe
         }
         else
         {
-            gatherer.Begin(m, m.Targets[0].ItemId, m.Targets[0].Count);
+            gatherer.Begin(m, m.Targets[0].ItemId, m.Targets[0].Count, character);
             Move(Step.Gather, $"Gathering {m.Name}", Math.Max(60, m.TimeLimitSeconds));
         }
     }

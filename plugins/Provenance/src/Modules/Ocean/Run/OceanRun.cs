@@ -185,7 +185,7 @@ internal sealed class OceanRun(CoreContext core) : IActivity
         }
         var transferring = Loading || !Services.PlayerState.IsLoaded || Services.Objects.LocalPlayer == null;
         var ship = transferring ? null : OceanDuty.Read();
-        if (ship != null && !progress.AcceptsRoute(ship.RouteId, forGuide: landing != null))
+        if (ship != null && !progress.AcceptsRoute(ship.RouteId))
         {
             Stop("A different voyage started. Start again aboard to fish this route.", true);
             return;
@@ -209,7 +209,10 @@ internal sealed class OceanRun(CoreContext core) : IActivity
             if (!transferring && !InDuty && ship == null && shipTerritory != 0 && Services.ClientState.TerritoryType == 129 &&
                 TryLanding(now, "Back at the harbour after the Fish Guide voyage.")) return;
         }
-        var state = progress.Observe(now, ship != null, ship?.Finished == true, InDuty);
+        var inDuty = InDuty;
+        var state = progress.Observe(now, ship != null, ship?.Finished == true, inDuty, transferring,
+            Catalog?.Route(progress.RouteId)?.DutyId ?? 0, inDuty && !transferring ? Services.Duty.ContentFinderCondition.RowId : 0);
+        if (state == VoyageState.DifferentDuty) { Stop("A different duty started.", true); return; }
         if (state == VoyageState.Expired) { Stop("The voyage reached its run time limit."); return; }
         if (state == VoyageState.Left) { Stop("The voyage could no longer be found. Check the duty and the results in game.", true); return; }
         if (transferring || state == VoyageState.ChangingArea) return;
@@ -228,7 +231,6 @@ internal sealed class OceanRun(CoreContext core) : IActivity
             return;
         }
         if (Services.Objects.LocalPlayer!.IsDead) { Stop("Your character is unable to continue.", true); return; }
-        if (ship == null && InDuty) { Stop("A different duty started.", true); return; }
         if (BagBlocker() is { } bags)
         {
             if (ship == null || !TryLanding(now, "Fishing stopped at your free-slot limit.",

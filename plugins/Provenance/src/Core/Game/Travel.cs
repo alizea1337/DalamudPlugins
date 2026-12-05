@@ -493,7 +493,8 @@ internal sealed unsafe partial class Travel
                 return;
 
             case State.WaitingForMap:
-                Status = $"Waiting for {Vnav.MapName} of this area";
+                var mapProblem = Vnav.ReadinessProblem;
+                Status = mapProblem ?? $"Waiting for {Vnav.MapName} of this area";
                 if (Vnav.Ready)
                 {
                     // A shard much closer to the target than walking: take the aethernet first. Not while carrying
@@ -519,7 +520,7 @@ internal sealed unsafe partial class Travel
                     Enter(State.Walking);
                     return;
                 }
-                if (DateTime.UtcNow > deadline) Fail($"{Vnav.Name} didn't finish its map of this area.");
+                if (DateTime.UtcNow > deadline) Fail(mapProblem ?? $"{Vnav.Name} didn't finish its map of this area.");
                 return;
 
             case State.Walking:

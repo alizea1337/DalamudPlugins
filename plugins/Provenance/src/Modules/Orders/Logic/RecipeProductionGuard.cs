@@ -19,6 +19,7 @@ internal sealed class RecipeProductionGuard
         if (now >= stopBy) return ProductionAction.StopTimedOut;
         if (sceneBusy)
         {
+            if (Stopping && (synthesis || fishing)) return ProductionAction.Wait;
             sceneSince ??= now;
             return now - sceneSince >= TimeSpan.FromSeconds(30) ? ProductionAction.SceneTimedOut : ProductionAction.Wait;
         }

@@ -26,6 +26,18 @@ public enum NavStatus : byte
     /// (stage 3 falls back to it with a plain word).
     /// </summary>
     NoFlightMap,
+    /// <summary>A known solid plot gate could not be placed safely in this ward.</summary>
+    WardUnavailable,
+}
+
+internal static class MapReadiness
+{
+    internal static string? Reason(NavStatus status) => status switch
+    {
+        NavStatus.WardUnavailable => "The map for this ward is unavailable: a plot gate couldn't be located.",
+        NavStatus.NotMapped => "This zone has no map (Provenance's navigation doesn't cover it).",
+        _ => null,
+    };
 }
 
 /// <summary>An answer of the maps: its status and, when there is one, the value.</summary>

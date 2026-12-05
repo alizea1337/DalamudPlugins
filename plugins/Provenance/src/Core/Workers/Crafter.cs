@@ -944,6 +944,13 @@ internal sealed unsafe class Crafter
                 return;
             }
             if (full && !usesReserved && (ing.HQCount >= hqWanted || swaps >= MaxSwaps || !swapsWork)) continue;
+            if (Scene.Busy)
+            {
+                if (deadline == default) deadline = DateTime.UtcNow.AddSeconds(30);
+                if (DateTime.UtcNow >= deadline) Fail("The scene stayed busy while filling in the ingredients.");
+                return;
+            }
+            deadline = default;
             if (++attempts > 60) { Fail("Couldn't fill in the ingredients."); return; }
             if (full) swaps++;
             var hq = usesReserved ? ing.NQCount > nqAvailable : hqFirst

@@ -145,6 +145,11 @@ public class LearnedStuckTests
         Assert.NotNull(warning);
         Assert.Equal(1, store.For(132, 10).Single().Count);
         Assert.True(store.Dirty);
+        Assert.True(store.TrySave(folder.Path, out _));
+        var repaired = LearnedStuck.Load(folder.Path, "7.5", 10, out warning);
+        Assert.Null(warning);
+        Assert.False(repaired.Dirty);
+        Assert.Equal(1, Assert.Single(repaired.For(132, 10)).Last);
     }
 
     [Fact]
@@ -203,5 +208,26 @@ public class LearnedStuckTests
         public string Directory { get; } = System.IO.Directory.CreateTempSubdirectory("provenance-stuck-").FullName;
         public string Path => System.IO.Path.Combine(Directory, "learned_stuck.json");
         public void Dispose() => System.IO.Directory.Delete(Directory, true);
+    }
+
+    [Fact]
+    public void Clock_rollback_preserves_the_spacing_of_observations_across_reload()
+    {
+        using var folder = new TempFolder();
+        var store = LearnedStuck.Load(folder.Path, "7.5", 4 * Week, out _);
+        foreach (var t in new[] { 2 * Week, 3 * Week, 3 * Week + 10 })
+            store.Fail(132, Place, 0, StuckCause.NoHeadway, t);
+        Assert.True(store.TrySave(folder.Path, out _));
+        var now = 3 * Week;
+        var restored = LearnedStuck.Load(folder.Path, "7.5", now, out var warning);
+        Assert.Null(warning);
+        Assert.True(restored.Dirty);
+        Assert.True(restored.TrySave(folder.Path, out _));
+        restored = LearnedStuck.Load(folder.Path, "7.5", now, out warning);
+        var spot = Assert.Single(restored.For(132, now));
+        Assert.False(restored.Dirty);
+        Assert.Equal(now, spot.Last);
+        Assert.Equal(2 * Week - 10, spot.First);
+        Assert.False(spot.Repeated(now));
     }
 }

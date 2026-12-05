@@ -121,7 +121,7 @@ internal sealed unsafe class QuestFighter
     /// <summary>The run's attacks on this enemy: when the last one went out, and the enemy's health when the first did.</summary>
     private DateTime struckAt;
     private bool ourFight;
-    private Func<bool>? confirmFirstStrike;
+    private FirstStrike? firstStrike;
     private uint hpAtStrike;
     /// <summary>Actions refused in a row for where the character stands.</summary>
     private int refusedHere;
@@ -182,7 +182,7 @@ internal sealed unsafe class QuestFighter
         waitUntil = default;
         note = null;
         itemOnly = onlyItem;
-        this.confirmFirstStrike = confirmFirstStrike;
+        firstStrike = confirmFirstStrike == null ? null : new FirstStrike(confirmFirstStrike);
         asked = false;
         getOffTries = 0;
         struckAt = default;
@@ -214,7 +214,7 @@ internal sealed unsafe class QuestFighter
     public void Stop()
     {
         StopWalking();
-        confirmFirstStrike = null;
+        firstStrike = null;
         step = Step.Idle;
         Outcome = End.None;
         Status = "";
@@ -388,15 +388,22 @@ internal sealed unsafe class QuestFighter
             Wait(0.2);
             return;
         }
-        if (next != 0 && placement == 0 && confirmFirstStrike?.Invoke() == false)
+        var attempt = StrikeAttempt.Refused;
+        if (next != 0 && placement == 0)
         {
-            note = $"{mob.Name} is no longer a target for the first attack";
-            Stop();
-            return;
+            bool Use() => BasicCombo.Use(next, mob.GameObjectId);
+            attempt = firstStrike?.Try(now, Use) ?? (Use() ? StrikeAttempt.Used : StrikeAttempt.Refused);
+            if (attempt == StrikeAttempt.Wait) return;
+            if (attempt == StrikeAttempt.Changed)
+            {
+                note = $"{mob.Name} is no longer a target for the first attack";
+                Stop();
+                return;
+            }
         }
-        if (next != 0 && placement == 0 && BasicCombo.Use(next, mob.GameObjectId))
+        if (attempt == StrikeAttempt.Used)
         {
-            confirmFirstStrike = null;
+            firstStrike = null;
             if (struckAt == default) hpAtStrike = mob.CurrentHp;
             struckAt = now;
             if (refusedHere >= CloseInAfter) StopWalking();

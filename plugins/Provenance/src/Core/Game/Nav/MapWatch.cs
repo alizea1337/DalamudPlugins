@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Text.Json;
@@ -47,6 +48,8 @@ internal sealed class MapWatch : IDisposable, IReportSection
     private readonly SteadyChange layoutWait = new(TimeSpan.FromSeconds(5));
     private readonly YardReader yardReader = new();
     private YardChanges yard = new();
+    private WardGateReads wardGates = new();
+    private readonly Dictionary<PlotGateSource, ulong> boxCursors = new();
     private uint intendedUse;
     private SteadyChange steady = new(Settle);
     private bool walking;
@@ -122,19 +125,34 @@ internal sealed class MapWatch : IDisposable, IReportSection
         // Logged out, or on the way to another zone: that zone's build stops. A trip within the zone (the aethernet,
         // a teleport to another of its aetherytes) keeps it: the zone's layout stays as it was.
         var clientTerritory = Services.ClientState.TerritoryType;
-        if (!Services.ClientState.IsLoggedIn || clientTerritory == 0 || (Maps.Territory != 0 && clientTerritory != Maps.Territory))
+        if (!Services.ClientState.IsLoggedIn
+            || clientTerritory != 0 && (wardGates.Visit is { } ward && ward.Territory != clientTerritory
+                || Maps.Territory != 0 && clientTerritory != Maps.Territory
+                || pendingKey is { } pending && clientTerritory != pending.Territory))
         {
-            if (zoneKey != null || pendingKey != null || Maps.Territory != 0) { Maps.Leave(); Forget(); }
+            if (zoneKey != null || pendingKey != null || wardGates.Visit.HasValue || Maps.Territory != 0) { Maps.Leave(); Forget(); }
             else layoutWait.Reset(0);
+            return;
+        }
+        if (clientTerritory == 0)
+        {
+            LayoutGap();
+            if (intendedUse == HousingOutdoor) Maps.ObserveWard(wardGates, null);
             return;
         }
         var c = Services.Condition;
         if (c[ConditionFlag.BetweenAreas] || c[ConditionFlag.BetweenAreas51])
         {
-            // Wards and subdivisions share a territory id. No geometry from this visit may answer in the next.
-            if (intendedUse == HousingOutdoor) { Maps.Leave(); Forget(); }
+            if (intendedUse == HousingOutdoor) UnknownWard();
             layoutWait.Reset(0);
             return;
+        }
+
+        if (intendedUse == HousingOutdoor)
+        {
+            var currentWard = YardReader.Visit(clientTerritory);
+            if (currentWard == null) { UnknownWard(); return; }
+            ObserveWard(currentWard);
         }
 
         // The layout is checked four times a second (cheap); a house waiting for its collision once a second.
@@ -143,7 +161,7 @@ internal sealed class MapWatch : IDisposable, IReportSection
             sinceKey.Restart();
             if (ZoneReader.LayoutKey() is not { } layout)
             {
-                if (zoneKey != null || pendingKey != null) { Maps.Leave(); Forget(); }
+                LayoutGap();
                 if (layoutWait.Observe(clientTerritory, clock.Elapsed))
                     DebugLog.Write("map", $"zone {clientTerritory}: still waiting for its layout ({ZoneReader.DescribeWait()})");
                 return;
@@ -156,32 +174,30 @@ internal sealed class MapWatch : IDisposable, IReportSection
             }
         }
 
-        if (intendedUse == HousingOutdoor && zoneKey is { } wardKey && Services.Objects.LocalPlayer is { } resident)
+        if (intendedUse == HousingOutdoor && zoneKey.HasValue && Services.Objects.LocalPlayer is { } resident)
         {
             var territory = Maps.Territory;
             var snapshot = yardReader.Read(territory, intendedUse);
-            if (snapshot != null && yard.Visit is { } prior && prior != snapshot.Visit)
-            {
-                // The character may move directly to a different ward without changing the layout's territory key.
-                Maps.Leave();
-                Forget();
-                Enter(wardKey, reread: false);
-                if (zoneKey != wardKey) return;
-            }
             var accepted = yard.Observe(snapshot, clock.Elapsed);
             Maps.YardPending(yard.Pending, visitKnown: snapshot != null);
             if (accepted != null) Maps.RefreshYard(accepted, resident.Position);
         }
 
-        // Within the zone: colliders switched on or off since it was read, a little of the walk each frame.
-        if (zoneKey is { } current && (walking || sinceActive.Elapsed >= ActiveEvery))
+        // A ward with unplaced gates has no published key. Hash its pending layout while speculative reads remain.
+        var watchKey = zoneKey ?? (wardGates.WatchHash ? pendingKey : null);
+        if (watchKey is { } current && (walking || sinceActive.Elapsed >= ActiveEvery))
         {
             walking = true;
             if (walk.Step(current) is { } hash)
             {
                 walking = false;
                 sinceActive.Restart();
-                var changed = steady.Observe(hash, clock.Elapsed) || GateReader.PlotBecameReady(current);
+                if (zoneKey == null)
+                {
+                    wardGates.ObserveHash(hash);
+                    return;
+                }
+                var changed = steady.Observe(hash, clock.Elapsed) || Services.Objects.LocalPlayer is { } player && GateReader.PlotBecameReady(current, clock.Elapsed, player.Position);
                 if (changed && ZoneReader.LayoutKey() == current)
                 {
                     DebugLog.Write("map", $"zone {current.Territory}: collision changed; reading the zone again");
@@ -197,10 +213,54 @@ internal sealed class MapWatch : IDisposable, IReportSection
         }
     }
 
+    private void UnknownWard()
+    {
+        if (sinceKey.Elapsed >= TimeSpan.FromMilliseconds(250))
+        {
+            sinceKey.Restart();
+            if (ZoneReader.LayoutKey() != (zoneKey ?? pendingKey)) LayoutGap();
+        }
+        Maps.ObserveWard(wardGates, null);
+    }
+
+    private bool ObserveWard(YardVisit? current)
+    {
+        if (!Maps.ObserveWard(wardGates, current)) return false;
+        GateReader.Leave();
+        yard = new();
+        pendingKey ??= zoneKey;
+        zoneKey = null;
+        lastProblem = null;
+        StartWatch();
+        return true;
+    }
+
+    private void LayoutGap()
+    {
+        if (zoneKey == null && pendingKey == null) return;
+        if (intendedUse != HousingOutdoor)
+        {
+            Maps.Leave();
+            Forget();
+            return;
+        }
+        // Geometry belongs to the layout key. The gate history belongs to the ward and division.
+        var unavailable = Maps.Progress.Phase == MapPhase.NotMapped && !wardGates.CanRead(clock.Elapsed);
+        Maps.Leave(unavailable ? Maps.Territory : 0);
+        GateReader.Leave();
+        zoneKey = pendingKey = null;
+        yard = new();
+        wardGates.LayoutGap();
+        StartWatch();
+    }
+
     private void Forget()
     {
+        GateReader.Leave();
+        wardGates = new();
         zoneKey = pendingKey = null;
         layoutWait.Reset(0);
+        lastProblem = null;
         houseClock = null;
         if (intendedUse == HousingOutdoor) yard = new YardChanges();
         intendedUse = 0;
@@ -210,6 +270,7 @@ internal sealed class MapWatch : IDisposable, IReportSection
     /// <summary>A new zone: the switched colliders' first full walk is taken as they are.</summary>
     private void StartWatch()
     {
+        boxCursors.Clear();
         walk.Restart();
         walking = false;
         steady = new SteadyChange(Settle);
@@ -228,6 +289,7 @@ internal sealed class MapWatch : IDisposable, IReportSection
         if (!reread && pendingKey != key)
         {
             if (zoneKey != null) Maps.Leave();
+            StartWatch();
             if (intendedUse == HousingOutdoor) yard = new YardChanges();
             intendedUse = 0;
             zoneKey = null;
@@ -235,6 +297,26 @@ internal sealed class MapWatch : IDisposable, IReportSection
             houseClock = null;
         }
         var use = zone.TerritoryIntendedUse.RowId;
+        intendedUse = use;
+        if (use == HousingOutdoor)
+        {
+            var currentWard = YardReader.Visit(territory);
+            if (ObserveWard(currentWard))
+            {
+                pendingKey = key;
+                reread = false;
+            }
+            if (currentWard == null) return;
+            if (!wardGates.CanRead(clock.Elapsed))
+            {
+                if (Maps.Progress.Phase != MapPhase.NotMapped)
+                {
+                    Maps.Leave(territory);
+                    DebugLog.Write("map", $"zone {territory}: the solid plot gate could not be located; this ward cannot be routed");
+                }
+                if (!wardGates.Retry(clock.Elapsed, source => GateReader.ProbePlacement(key, source, boxCursors))) return;
+            }
+        }
         var flight = FlightRule.HasFlightMap(use, zone.AetherCurrentCompFlgSet.RowId);
 
         ZoneLayout? layout;
@@ -244,7 +326,7 @@ internal sealed class MapWatch : IDisposable, IReportSection
             houseClock ??= Stopwatch.StartNew();
             var waited = houseClock.Elapsed >= HouseWait;
             if (ZoneReader.CollisionLoading() && !waited) return;
-            var plain = ZoneReader.Read(key, zone.Bg.ExtractText(), flight: false, saved: false, out why);
+            var plain = ZoneReader.Read(key, zone.Bg.ExtractText(), flight: false, saved: false, out why, wardGates.LoadingPlots, clock.Elapsed);
             layout = plain == null ? null : ZoneReader.WithLive(plain, out why);
             // The collision scene stayed busy: map the house from its layout alone rather than not at all.
             if (layout == null && plain != null && waited)
@@ -257,15 +339,23 @@ internal sealed class MapWatch : IDisposable, IReportSection
         else
         {
             var clock = Stopwatch.StartNew();
-            layout = ZoneReader.Read(key, zone.Bg.ExtractText(), flight, saved: true, out why);
+            layout = ZoneReader.Read(key, zone.Bg.ExtractText(), flight, saved: true, out why, wardGates.LoadingPlots, this.clock.Elapsed, use == HousingOutdoor ? wardGates : null);
             if (layout != null) DebugLog.Write("map", $"zone {territory}: laid out from memory in {clock.Elapsed.TotalMilliseconds:0} ms (framework thread)");
             if (layout == null)
             {
+                if (use == HousingOutdoor && why == ZoneReader.UnknownGate)
+                {
+                    if (zoneKey != null) { Maps.Leave(); GateReader.Leave(); }
+                    zoneKey = null;
+                    pendingKey = key;
+                    boxCursors.Clear();
+                }
                 if (why != lastProblem) DebugLog.Write("map", $"zone {territory}: not read yet ({why})");
                 lastProblem = why;
                 return;
             }
         }
+        wardGates.Mapped();
         lastProblem = null;
         intendedUse = use;
         if (use == HousingOutdoor) layout = layout with { OutdoorWard = true, Yard = yard.Accepted };

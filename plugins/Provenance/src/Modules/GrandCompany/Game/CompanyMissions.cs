@@ -36,13 +36,13 @@ internal static unsafe class CompanyMissions
             Board.Closed();
             return null;
         }
-        if (!addon->IsReady) return null;
+        if (!addon->IsReady) return Board.Unreadable();
 
         var agent = AgentGrandCompanySupply.Instance();
         if (agent == null || !agent->IsAgentActive() || agent->GetAddonId() != addon->Id || agent->SupplyProvisioningData == null ||
-            agent->ItemArray == null || agent->NumItems < CompanyMissionBoard.Slots) return null;
+            agent->ItemArray == null || agent->NumItems < CompanyMissionBoard.Slots) return Board.Unreadable();
         var serverTime = Framework.GetServerTime();
-        if (serverTime <= 0) return null;
+        if (serverTime <= 0) return Board.Unreadable();
 
         // FFXIVClientStructs documents the fixed positions. Later entries belong to Expert Delivery.
         Span<CompanyMissionRow> rows = stackalloc CompanyMissionRow[CompanyMissionBoard.Slots];
@@ -57,10 +57,13 @@ internal static unsafe class CompanyMissions
             ref readonly var detail = ref (row.Position < 8
                 ? ref agent->SupplyProvisioningData->SupplyData[row.Position]
                 : ref agent->SupplyProvisioningData->ProvisioningData[row.Position - 8]);
-            if (rows[i].NormalQualitySeals(detail.ItemId, detail.NumRequested, detail.SealReward) is not { } seals) return null;
+            if (rows[i].NormalQualitySeals(detail.ItemId, detail.NumRequested, detail.SealReward) is not { } seals) return Board.Unreadable();
             rows[i] = rows[i] with { Seals = seals };
         }
-        return Board.Read(company, DateTimeOffset.FromUnixTimeSeconds(serverTime), rows);
+        var framework = Framework.Instance();
+        if (framework == null) return Board.Unreadable();
+        return Board.ReadStable(company, DateTimeOffset.FromUnixTimeSeconds(serverTime), rows,
+            Services.PlayerState.ContentId, addon->Id, framework->FrameCounter, Environment.TickCount64);
     }
 
     /// <summary>How many company seals this character can receive before reaching the current rank's limit.</summary>

@@ -122,4 +122,19 @@ public class CriticalMissionTests
         Assert.Equal(CriticalProgress.CheckDelivery, CriticalRecovery.Progress(true, 512, 0, true));
         Assert.Equal(CriticalProgress.Foreign, CriticalRecovery.Progress(true, 512, 518, false));
     }
+
+    [Fact]
+    public void Recovery_can_receive_the_original_ticket_after_its_first_frame()
+    {
+        var now = DateTimeOffset.UnixEpoch;
+        var ticket = new CriticalIdentity(512, 1237, 16, 77, 1300);
+        var recovery = new CriticalRecovery(512, null, now.AddMinutes(2));
+        Assert.Equal(CriticalRecoveryAction.Wait, recovery.Next(now, true, 512, null, true));
+        Assert.True(ticket.FromRequest(77, 99, 101, 1200));
+        recovery.Claim(ticket);
+        Assert.Equal(CriticalRecoveryAction.Release, recovery.Next(now.AddSeconds(30), true, 512, ticket, true));
+        var replacement = ticket with { Ends = 1500 };
+        recovery.Claim(replacement);
+        Assert.Equal(CriticalRecoveryAction.Wait, recovery.Next(now.AddSeconds(31), true, 512, replacement, true));
+    }
 }

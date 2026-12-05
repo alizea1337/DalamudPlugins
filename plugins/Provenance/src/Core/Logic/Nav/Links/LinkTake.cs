@@ -90,10 +90,10 @@ public sealed class LinkTake
     public const double Limit = 120;
     /// <summary>
     /// The longest a take can last, its own waits included: <see cref="Limit"/>, other windows left up
-    /// (<see cref="ForeignWait"/> in all), a scene at the far end (<see cref="SceneWait"/>) and the settling after it.
+    /// (<see cref="ForeignWait"/> in all), busy scenes before and after the ride, and the settling after arrival.
     /// Loading screens aren't counted: the game ends those.
     /// </summary>
-    public const double Longest = Limit + ForeignWait + SceneWait + Settle;
+    public const double Longest = Limit + ForeignWait + 2 * SceneWait + Settle;
     /// <summary>Put down this near the far end, across (and <see cref="ArriveRise"/> up or down), is arriving.</summary>
     public const float ArriveWithin = 10f, ArriveRise = 10f;
     /// <summary>A cosmoliner's far end is its stop's shard (the game's data has no arrival point): anywhere this near it.</summary>
@@ -113,7 +113,8 @@ public sealed class LinkTake
     private double foreignSince = double.NaN;
     private double missingSince = double.NaN;
     private double held;
-    private double lastSeen;
+    private double lastSeen, sceneTime;
+    private bool sceneWasBusy;
     private bool talked;
     private bool moved;
     private double movedAt;
@@ -152,6 +153,15 @@ public sealed class LinkTake
         if (end is { } over) return over;
         var dt = Math.Max(0, s.Time - lastSeen);
         lastSeen = s.Time;
+        if (sceneWasBusy)
+        {
+            sceneTime += dt;
+            dt = 0;
+        }
+        sceneWasBusy = s.SceneBusy && !s.Loading;
+        if (sceneTime >= SceneWait)
+            return Interrupted($"A scene kept the character busy at {link.What}", leftForPlayer: s.Window != LinkWindow.None && !OwnsWindow(s));
+        s = s with { Time = s.Time - sceneTime };
         var jumped = Vector3.Distance(s.Position, last) > Jump;
         last = s.Position;
         if (jumped || s.Loading)
@@ -160,7 +170,7 @@ public sealed class LinkTake
             moved = true;
             lastActivity = s.Time;
         }
-        if (s.Loading) return LinkStep.Wait;
+        if (s.Loading || s.SceneBusy) return LinkStep.Wait;
 
         if (moved)
         {
@@ -195,7 +205,6 @@ public sealed class LinkTake
         if (s.Time - start - held > Limit) return Bad($"Taking {link.What} at {NavText.Where(link.From)} took too long");
 
         if (s.Window != LinkWindow.None || s.Occupied) lastActivity = s.Time;
-        if (s.SceneBusy) return LinkStep.Wait;
         switch (s.Window)
         {
             case LinkWindow.YesNo:

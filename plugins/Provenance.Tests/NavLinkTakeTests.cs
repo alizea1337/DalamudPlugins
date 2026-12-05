@@ -52,6 +52,49 @@ public class NavLinkTakeTests
     }
 
     [Fact]
+    public void The_first_clear_frame_keeps_the_time_remaining_to_find_the_holder()
+    {
+        var g = new Game { Holder = false };
+        var take = new LinkTake(Lift, 0, g.At);
+        g.Step(take);
+        g.T = 1;
+        g.Busy = true;
+        g.Step(take);
+        g.T = 40;
+        g.Busy = false;
+        Assert.Null(g.Step(take).Failure);
+        g.Holder = true;
+        Assert.Equal(LinkAct.Interact, g.Step(take).Act);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void The_second_interaction_keeps_its_window_and_arrival_time_across_a_scene(bool answered)
+    {
+        var g = new Game();
+        var take = new LinkTake(Lift, 0, g.At);
+        g.Step(take);
+        Assert.Equal(LinkAct.Interact, g.Until(take, LinkAct.Interact, LinkTake.WindowWait + 1).Act);
+        if (answered)
+        {
+            g.Window = LinkWindow.YesNo;
+            Assert.Equal(LinkAct.Yes, g.Step(take).Act);
+            g.Window = LinkWindow.None;
+        }
+        g.Busy = true;
+        g.Step(take);
+        g.T += LinkTake.ArriveWait + 2;
+        g.Busy = false;
+        Assert.Equal(LinkStep.Wait, g.Step(take));
+        if (answered) g.At = Lift.To;
+        else g.Window = LinkWindow.YesNo;
+        var next = g.Step(take);
+        if (answered) Assert.True(next.Done);
+        else Assert.Equal(LinkAct.Yes, next.Act);
+    }
+
+    [Fact]
     public void TalkMenuYesThenTheRideEndsAtTheFarEnd()
     {
         var g = new Game();

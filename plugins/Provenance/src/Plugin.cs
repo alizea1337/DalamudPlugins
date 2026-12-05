@@ -416,7 +416,7 @@ public sealed class Plugin : IDalamudPlugin
     private static void FlagCommand()
     {
         if (!Vnav.Available) { Services.Chat.PrintError($"[Provenance] {Vnav.Name} isn't loaded."); return; }
-        if (!Vnav.Ready) { Services.Chat.PrintError($"[Provenance] {Vnav.Name} is still building the map for this zone."); return; }
+        if (!Vnav.Ready) { Services.Chat.PrintError("[Provenance] " + (Vnav.ReadinessProblem ?? $"{Vnav.Name} is still building the map for this zone.")); return; }
         if (Vnav.FlagPoint is not { } point) { Services.Chat.PrintError("[Provenance] Place a map flag first."); return; }
         var fly = Services.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.InFlight];
         if (Vnav.MoveTo(point, fly)) Services.Chat.Print($"[Provenance] Moving to the flag{(fly ? " by air" : "")}. Type /prov stop to stop.");

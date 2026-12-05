@@ -61,3 +61,19 @@ public sealed class MechObjectives
         return label is "join event" or "teilnehmen" or "participer" && text.Contains(label, StringComparison.Ordinal);
     }
 }
+
+internal enum MechObservation { Current, Wait, Ended }
+
+internal sealed class MechEventWatch
+{
+    private DateTime? missing;
+    public void Unreadable() => missing = null;
+
+    public MechObservation Observe(DateTime now, bool matches, bool ended)
+    {
+        if (ended) return MechObservation.Ended;
+        if (matches) { missing = null; return MechObservation.Current; }
+        missing ??= now;
+        return now - missing < TimeSpan.FromSeconds(3) ? MechObservation.Wait : MechObservation.Ended;
+    }
+}

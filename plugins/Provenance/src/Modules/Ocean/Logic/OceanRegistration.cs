@@ -11,6 +11,10 @@ public sealed class OceanRegistration(string register, string destination, strin
     private Step step;
     private long queueEntered, readyOffer, nextClick;
     private int clicks;
+    private bool leftForPlayer;
+
+    internal string QueueEndedReason => leftForPlayer ? "The unverified voyage offer was left to you in the Duty Finder."
+        : "The game has no active registration for this sailing.";
 
     public bool Confirmed => step == Step.Confirmed;
 
@@ -41,18 +45,29 @@ public sealed class OceanRegistration(string register, string destination, strin
         return true;
     }
 
-    public bool MayCommence(uint poppedDutyId) => Confirmed && dutyId != 0 && poppedDutyId == dutyId;
+    public bool MatchesDuty(uint poppedDutyId) => Confirmed && dutyId != 0 && poppedDutyId == dutyId;
 
     public bool OwnsQueuedDuty(uint onlyDuty, long confirmedAt, long entered)
     {
-        if (!MayCommence(onlyDuty) || entered <= 0 || entered < confirmedAt - 1 || entered > confirmedAt + 12) return false;
+        if (!MatchesDuty(onlyDuty) || entered <= 0 || entered < confirmedAt - 1 || entered > confirmedAt + 12) return false;
         if (queueEntered == 0) queueEntered = entered;
         return queueEntered == entered;
     }
 
-    public bool ClaimClick(uint poppedDuty, long readyAt, long now)
+    internal string? OfferProblem(uint poppedDuty, long confirmedAt, long entered, bool matchingQueue = true)
     {
-        if (!MayCommence(poppedDuty)) return false;
+        // Allow a short delay registering an immediate pop. Once seen, its entry timestamp must match exactly.
+        var owned = matchingQueue && (queueEntered != 0 || entered <= confirmedAt + 3) && OwnsQueuedDuty(poppedDuty, confirmedAt, entered);
+        leftForPlayer = !owned;
+        return owned ? null : QueueEndedReason;
+    }
+
+    public bool OwnsOffer(uint poppedDuty, long confirmedAt, long entered, bool matchingQueue = true)
+        => OfferProblem(poppedDuty, confirmedAt, entered, matchingQueue) == null;
+
+    public bool ClaimClick(uint poppedDuty, long confirmedAt, long entered, long readyAt, long now)
+    {
+        if (!OwnsOffer(poppedDuty, confirmedAt, entered)) return false;
         if (readyOffer != readyAt) { readyOffer = readyAt; clicks = 0; nextClick = 0; }
         if (clicks >= 2 || now < nextClick) return false;
         clicks++;

@@ -1,0 +1,30 @@
+using System;
+
+namespace Provenance.Modules.Logbook.Logic;
+
+/// <summary>Waits for a readable stock check before handing the first eligible stack to the merchant visit.</summary>
+internal sealed class LogSaleStart
+{
+    private DateTimeOffset deadline;
+    public bool Finished { get; private set; } = true;
+    public string? Failure { get; private set; }
+
+    public void Begin(DateTimeOffset now)
+    {
+        Finished = false;
+        Failure = null;
+        deadline = now.AddSeconds(30);
+    }
+
+    public void Tick(DateTimeOffset now, Func<LogSaleSelection> select, Action<LogSaleSlot> visit)
+    {
+        if (Finished) return;
+        if (now >= deadline) { Failure = "Logbook could not check your bags and crafting materials. Check them before resuming."; Finished = true; return; }
+        var selection = select();
+        if (!selection.Readable) return;
+        Finished = true;
+        if (selection.Stack is { } first) visit(first);
+    }
+
+    public void Cancel() => Finished = true;
+}

@@ -107,6 +107,8 @@ internal sealed unsafe class CosmicRun : IActivity
     private Planet? tripTo;
     private Planet? afterExistingMission;
     private uint missionAtLaunch;
+    private ulong runCharacter;
+    private CosmicReadWait sideReadWait = new();
     /// <summary>The trip to the "After the order" place, when that's set to follow the loop too.</summary>
     private readonly Homecoming home;
     /// <summary>Where the loop was started from (for "Where it started").</summary>
@@ -243,7 +245,7 @@ internal sealed unsafe class CosmicRun : IActivity
                 if (Mission is { } m) StartRound2(m);
                 break;
             case Step.Stellar:
-                if (Mission is { } sm) Worker(sm).Resume(sm, missionStarted, !resumed);
+                if (Mission is { } sm) Worker(sm).Resume(sm, missionStarted, !resumed, runCharacter);
                 break;
             case Step.Report:
             case Step.Abandon:
@@ -299,7 +301,7 @@ internal sealed unsafe class CosmicRun : IActivity
         if (Active) return null;
         if (core.Activities.Blocker(this) is { } busy) return busy;
         if (OtherPlugins.StartBlocker(lookFirst: true) is { } inTheWay) return inTheWay;
-        if (!Services.ClientState.IsLoggedIn || Services.Objects.LocalPlayer == null) return "Log in first.";
+        if (!Services.ClientState.IsLoggedIn || !Services.PlayerState.IsLoaded || Services.PlayerState.ContentId == 0 || Services.Objects.LocalPlayer == null) return "Log in first.";
         if (!Vnav.Available) return "vnavmesh isn't loaded; it walks to the aetheryte, Cruisingway and the trader.";
         if (Data is not { } data) return "Still reading the game data.";
         if (SettlePurchase() is { } receipt) return receipt;
@@ -353,6 +355,7 @@ internal sealed unsafe class CosmicRun : IActivity
         // The tool and score goals pick their planet once the run is on one: start from where you are.
         if (CosmicPlanner.ByClass(Settings.Goal) && Game.Cosmic.CurrentPlanet is { } here) planet = here;
         afterExistingMission = null;
+        runCharacter = Services.PlayerState.ContentId;
         missionAtLaunch = existingId;
         if ((existingId != 0 || CosmicSideRules.PlayerOwns(existingOp, now, false, false)) &&
             Game.Cosmic.CurrentPlanet is { } current && current != planet)
@@ -1116,7 +1119,7 @@ internal sealed unsafe class CosmicRun : IActivity
     {
         var first = m.Steps[0];
         var crafts = Math.Max(1, CosmicPicker.Crafts(m)[0]);
-        gatherer.Begin(m, first.IngredientId, crafts * first.IngredientAmount);
+        gatherer.Begin(m, first.IngredientId, crafts * first.IngredientAmount, runCharacter);
         Go(Step.Gather);
     }
 
@@ -1127,8 +1130,9 @@ internal sealed unsafe class CosmicRun : IActivity
         if (!gatherer.Finished) return;
         if (gatherer.Failure is { } why)
         {
+            if (gatherer.Interrupted) { Finish(why, true, missionLeft: false, closeMissionWindows: false); return; }
             if (Game.Cosmic.ActiveMission != Mission!.Id) { Go(Step.Report, 0.5); return; }
-            if (Game.Cosmic.Rank > Tier.None) { Log(why + " Reporting what's done.", true); craftFailed = true; Go(Step.Report, 1); return; }
+            if (gatherer.FailureKind.AfterTwoClassFailure(Game.Cosmic.Rank > Tier.None) == StellarResult.Report) { Log(why + " Reporting what's done.", true); craftFailed = true; Go(Step.Report, 1); return; }
             StartAbandon(why, finish: true);
             return;
         }
@@ -1145,7 +1149,7 @@ internal sealed unsafe class CosmicRun : IActivity
         gatherFailed = false;
         // Carried on with: the time limit counts from now, the latest it can end (the game's timer is used when there is one).
         if (resumed) DebugLog.Write("cosmic", $"carried-on mission {m.Id}: its time left counts from now unless the game's timer can be read");
-        Worker(m).Begin(m, missionStarted, !resumed);
+        Worker(m).Begin(m, missionStarted, !resumed, runCharacter);
         Go(Step.Stellar);
     }
 
@@ -1391,6 +1395,7 @@ internal sealed unsafe class CosmicRun : IActivity
         Mission = null;
         Status = side.Status;
         Log(Status, false);
+        sideReadWait = new();
         Go(Step.SideActivity);
         return true;
     }
@@ -1405,6 +1410,14 @@ internal sealed unsafe class CosmicRun : IActivity
             Log(Status, side.Failure != null);
             sideEndedAt = DateTime.UtcNow;
         }
+        if (Settings.PendingPurchase != null && Settings.PurchaseOwner != runCharacter)
+        {
+            Finish("The character who started the exchange must check its receipt.", true, closeMissionWindows: false);
+            return;
+        }
+        var unreadable = side.RecoveryUnreadable;
+        if (sideReadWait.Pending(DateTime.UtcNow, !unreadable)) { Status = "Waiting for the side activity to load"; return; }
+        if (unreadable) { Finish("The side activity could not be read in time.", true, closeMissionWindows: false); return; }
         if ((SettlePurchase() ?? side.RecoveryProblem()) is { } problem) { Finish(problem, true, closeMissionWindows: false); return; }
         if (side.WaitingForExit)
         {

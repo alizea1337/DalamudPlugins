@@ -18,6 +18,9 @@ internal sealed class MechRun(CoreContext core)
     private enum Step { Idle, Choose, Panel, Apply, Lottery, CounterTrip, Counter, Purchase, Board, Boarding, Field, Join, Joining, Work, Target, Scanner, Result }
     private readonly Travel travel = new() { FailFast = true };
     private readonly Dictionary<uint, DateTime> used = new();
+    private MechEventWatch eventWatch = new();
+    private bool purchaseRecorded;
+    private CosmicReadWait readWait = new();
     private Step step;
     private Planet planet;
     private ulong character;
@@ -53,6 +56,9 @@ internal sealed class MechRun(CoreContext core)
         if (!Done || ArtifactSearch.Dialogue || ArtifactSearch.AppraisalOpen || MechOperation.Site(op, p) is not { } found) return false;
         planet = p; site = found; mayPilot = applyAsPilot; Event = (op.Id, op.Ends);
         character = Services.PlayerState.ContentId;
+        readWait = new();
+        eventWatch = new();
+        purchaseRecorded = false;
         entered = groundOnly = lost = needsLicence = triedCounter = spoke = requested = applied = false;
         joinOffered = delivered = confirmedEnd = personalReward = points = false;
         submitted = op.Submitted; accepted = op.Accepted; joined = op.Joined;
@@ -97,14 +103,25 @@ internal sealed class MechRun(CoreContext core)
         if (Done) return;
         var now = DateTime.UtcNow;
         if (Failure is { } reported) { Fail(reported); return; }
-        if (!Services.PlayerState.IsLoaded || Services.PlayerState.ContentId != character || Game.Cosmic.CurrentPlanet != planet ||
+        var unavailable = StellarPlayer.Unavailable(character, planet.Territory(), waitForRevival: false);
+        if (readWait.Pending(now, !unavailable))
+        {
+            eventWatch.Unreadable();
+            return;
+        }
+        if (by != default) by += readWait.ResumedAfter;
+        if (progressBy != default) progressBy += readWait.ResumedAfter;
+        if (unavailable) { Fail("The character or mission data could not be read in time."); return; }
+        if (StellarPlayer.LoggedOut || !Services.PlayerState.IsLoaded || Services.PlayerState.ContentId != character || Game.Cosmic.CurrentPlanet != planet ||
             Game.Cosmic.ActiveMission != 0 || Services.Objects.LocalPlayer is not { IsDead: false } ||
             GameState.CurrentJob is < 8 or > 18 || Services.Condition[ConditionFlag.InDutyQueue])
         { Fail("The character, planet or duty changed during the mech operation."); return; }
         if (personalReward || confirmedEnd && points) { Finish($"Completed {site.Name} with a confirmed contribution."); return; }
         var op = MechOperation.Read();
         var serverTime = GameState.ServerTime();
-        if (op.Id != Event.Id || op.Ends != Event.Ends || serverTime >= Event.Ends || confirmedEnd)
+        var observation = eventWatch.Observe(now, (op.Id, op.Ends) == Event, serverTime >= Event.Ends || confirmedEnd || step == Step.Result);
+        if (observation == MechObservation.Wait) return;
+        if (observation == MechObservation.Ended)
         {
             if (step != Step.Result) { CancelTravel(); Set(Step.Result, "Checking the operation result and your contribution", 12); }
             else if (now >= by) Fail("The mech operation ended without a confirmed personal contribution.");
@@ -268,11 +285,13 @@ internal sealed class MechRun(CoreContext core)
         issued.Add(new(Services.PlayerState.ContentId, op.Id, op.Ends));
         // Save before issuing the only priced click. A disconnect after the click can leave its receipt unavailable.
         core.Config.Save();
+        purchaseRecorded = true;
         return true;
     }
 
     private void Counter(MechEvent op)
     {
+        if (purchaseRecorded) { Fail("The pilot application purchase was not confirmed. Check your credits and application."); return; }
         if (!CanBuy(1) || !MayIssue(op))
         { Fail("Pilot registration or the authorised credit balance changed at Alerot's counter."); return; }
         if (!spoke)
