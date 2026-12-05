@@ -24,7 +24,7 @@ internal sealed partial class CompanyPreparation
     {
         if (core.Plans.Catalog == null || Stock.InBags() is not { } bags)
         {
-            if (DateTime.UtcNow >= deadline) End("Could not read the supplies for the next step.", review: true);
+            if (DateTime.UtcNow >= deadline) End(L("Could not read the supplies for the next step."), review: true);
             return;
         }
         foreach (var id in bags.Keys.Where(id => !reserved.ContainsKey(id) && CompanyOfficer.IsEquipment(id)).ToArray())

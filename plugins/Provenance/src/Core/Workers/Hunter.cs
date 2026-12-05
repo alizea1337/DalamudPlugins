@@ -11,6 +11,7 @@ using Provenance.Core.Game;
 using Provenance.Core.Workers.Combat;
 using Provenance.Core.Logic.Combat;
 using Step = Provenance.Core.Logic.Combat.HuntStep;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Workers;
 
@@ -88,7 +89,7 @@ internal sealed unsafe class Hunter
         waitUntil = default;
         spotIndex = 0;
         Go(HuntGoal.FirstStep(orders.Count));
-        if (step == Step.NoOrders) Status = "All monster drops in";
+        if (step == Step.NoOrders) Status = L("All monster drops in");
     }
 
     public void RequestPause() => pauseRequested = true;
@@ -174,10 +175,10 @@ internal sealed unsafe class Hunter
     {
         IsPaused = true;
         pauseRequested = false;
-        Status = "Paused";
+        Status = L("Paused");
     }
 
-    private string Name(uint item) => core.Plans.Catalog?.ItemName(item) ?? "item " + item;
+    private string Name(uint item) => core.Plans.Catalog?.ItemName(item) ?? L($"item {item}");
 
     public void Tick()
     {
@@ -209,7 +210,7 @@ internal sealed unsafe class Hunter
         var limit = engagement.CheckLimit(DateTime.UtcNow, pauseRequested, PostDrop);
         if (active && limit != HuntLimit.Continue && Target() is { IsDead: false, CurrentHp: > 0 } stuck)
         {
-            GiveUp(stuck, me, "the fight took too long");
+            GiveUp(stuck, me, L("the fight took too long"));
             if (limit == HuntLimit.Pause && !IsPaused && !Finished) PauseHere();
             return;
         }
@@ -232,7 +233,7 @@ internal sealed unsafe class Hunter
         switch (step)
         {
             case Step.Calm:
-                Status = "Waiting for the fight to be over";
+                Status = L("Waiting for the fight to be over");
                 switch (calm.Check(Services.Condition[ConditionFlag.InCombat], DateTime.UtcNow, pauseRequested))
                 {
                     case CalmState.Paused:
@@ -240,7 +241,7 @@ internal sealed unsafe class Hunter
                         return;
                     case CalmState.Quiet:
                         step = Step.Done;
-                        Status = "All monster drops in";
+                        Status = L("All monster drops in");
                         return;
                     case CalmState.TimedOut:
                         CheckDeadline();
@@ -253,7 +254,7 @@ internal sealed unsafe class Hunter
                 Status = travel.Status;
                 if (travel.Current == Travel.State.Failed)
                 {
-                    log($"Couldn't get to {Spot.Name} in {Spot.PlaceName}: {travel.Failure}", true);
+                    log(L($"Couldn't get to {Spot.Name} in {Spot.PlaceName}: {travel.Failure}"), true);
                     NextSpot(me);
                     return;
                 }
@@ -272,13 +273,13 @@ internal sealed unsafe class Hunter
 
     private void Gear()
     {
-        if (kit == null) { Fail("Provenance has no combo for that job."); return; }
-        Status = "Getting ready to fight";
+        if (kit == null) { Fail(L("Provenance has no combo for that job.")); return; }
+        Status = L("Getting ready to fight");
         if (GameState.CurrentJob != classJob)
         {
             var set = GameState.BestGearset(classJob);
-            if (set < 0) { Fail($"No gearset saved for {Logic.Character.ClassJobs.Abbreviation(classJob)}."); return; }
-            if (DateTime.UtcNow - stepSince > TimeSpan.FromSeconds(8)) { Fail("Couldn't change into the combat gearset."); return; }
+            if (set < 0) { Fail(L($"No gearset saved for {Logic.Character.ClassJobs.Abbreviation(classJob)}.")); return; }
+            if (DateTime.UtcNow - stepSince > TimeSpan.FromSeconds(8)) { Fail(L("Couldn't change into the combat gearset.")); return; }
             if (!Services.Condition[ConditionFlag.InCombat]) GameState.EquipGearset(set);
             Wait(1.5);
             return;
@@ -297,7 +298,7 @@ internal sealed unsafe class Hunter
         switch (companion.Companion(summoned, !summoned && Chocobo.CanSummon, stanceSet))
         {
             case CompanionAction.Summon:
-                Status = "Calling your chocobo";
+                Status = L("Calling your chocobo");
                 Chocobo.Summon();
                 Wait(2.5);
                 return true;
@@ -312,14 +313,14 @@ internal sealed unsafe class Hunter
     private void StartTravel()
     {
         var spot = Spot;
-        travel.GoTo($"{spot.Name} in {spot.PlaceName}", spot.TerritoryId, spot.Position, Math.Clamp(spot.Radius * 0.5f, 10f, 40f), null);
+        travel.GoTo(L($"{spot.Name} in {spot.PlaceName}"), spot.TerritoryId, spot.Position, Math.Clamp(spot.Radius * 0.5f, 10f, 40f), null);
         Go(Step.Travel);
     }
 
     private void Search(IGameObject me)
     {
         var spot = Spot;
-        Status = $"Looking for {spot.Name} ({Got(Current)}/{Current.Goal.Amount} {Name(Current.ItemId)})";
+        Status = L($"Looking for {spot.Name} ({Got(Current)}/{Current.Goal.Amount} {Name(Current.ItemId)})");
         if (Services.ClientState.TerritoryType != spot.TerritoryId) { StartTravel(); return; }
         if (Chocobos()) return;
         // Every monster of the kind within reach: the ones in or near the spawn area, or simply near the character (the
@@ -367,15 +368,15 @@ internal sealed unsafe class Hunter
         var mob = Target();
         if (mob == null) { Vnav.Stop(); AfterFight(); return; }
         if (!ContinueEngagement(mob, me)) return;
-        Status = $"Going for {mob.Name}";
+        Status = L($"Going for {mob.Name}");
         var distance = Vector3.Distance(me.Position, mob.Position);
-        if (!(PostDrop && engagement.Defending) && DateTime.UtcNow - stepSince > TimeSpan.FromSeconds(45)) { GiveUp(mob, me, "couldn't reach it"); return; }
+        if (!(PostDrop && engagement.Defending) && DateTime.UtcNow - stepSince > TimeSpan.FromSeconds(45)) { GiveUp(mob, me, L("couldn't reach it")); return; }
         if (distance <= Range(mob))
         {
             Vnav.Stop();
             switch (dismount.Mount(Services.Condition[ConditionFlag.Mounted]))
             {
-                case MountAction.GiveUp: GiveUp(mob, me, "couldn't dismount"); return;
+                case MountAction.GiveUp: GiveUp(mob, me, L("couldn't dismount")); return;
                 case MountAction.Dismount:
                     ActionManager.Instance()->UseAction(ActionType.Mount, 0);
                     Wait(1);
@@ -385,7 +386,7 @@ internal sealed unsafe class Hunter
             return;
         }
         // Provenance's own navigation couldn't make the walk it was given: that is the answer, not another walk.
-        if (nextMove != default && !Vnav.Busy && Vnav.Failure is { Retryable: false } navWhy) { GiveUp(mob, me, $"couldn't reach it ({navWhy.Text.TrimEnd('.')})"); return; }
+        if (nextMove != default && !Vnav.Busy && Vnav.Failure is { Retryable: false } navWhy) { GiveUp(mob, me, L($"couldn't reach it ({navWhy.Text.TrimEnd('.')})")); return; }
         if (DateTime.UtcNow >= nextMove)
         {
             Vnav.MoveCloseTo(mob.Position, false, Math.Max(1f, Range(mob) - 1f), mayMount: false);
@@ -403,7 +404,7 @@ internal sealed unsafe class Hunter
             return;
         }
         if (!ContinueEngagement(mob, me)) return;
-        Status = $"Fighting {mob.Name} ({mob.CurrentHp * 100 / Math.Max(1, mob.MaxHp)}%)";
+        Status = L($"Fighting {mob.Name} ({mob.CurrentHp * 100 / Math.Max(1, mob.MaxHp)}%)");
         if (Vector3.Distance(me.Position, mob.Position) > Range(mob) + 2) { Go(Step.Approach); return; }
         if (Services.Targets.Target?.GameObjectId != mob.GameObjectId) Services.Targets.Target = mob;
         if (Services.Condition[ConditionFlag.Casting]) return;
@@ -462,7 +463,7 @@ internal sealed unsafe class Hunter
         do
         {
             var order = orders.Dequeue();
-            log($"Got {Got(order)} {Name(order.ItemId)} from {kills} {(kills == 1 ? "fight" : "fights")}.", false);
+            log(kills == 1 ? L($"Got {Got(order)} {Name(order.ItemId)} from {kills} fight.") : L($"Got {Got(order)} {Name(order.ItemId)} from {kills} fights."), false);
             kills = 0;
             spotIndex = 0;
         } while (orders.Count > 0 && Satisfied(Current));
@@ -471,7 +472,7 @@ internal sealed unsafe class Hunter
             case AfterHuntDrop.Calm:
                 calm.Begin(DateTime.UtcNow);
                 Go(Step.Calm);
-                Status = "Waiting for the fight to be over";
+                Status = L("Waiting for the fight to be over");
                 break;
             case AfterHuntDrop.Pause: PauseHere(); break;
             case AfterHuntDrop.Travel: StartTravel(); break;
@@ -494,7 +495,7 @@ internal sealed unsafe class Hunter
         spotIndex++;
         if (spotIndex >= Current.Spots.Count * 3)
         {
-            Fail($"Couldn't find {Current.Spots[0].Name} for {Name(Current.ItemId)}; get the rest yourself.");
+            Fail(L($"Couldn't find {Current.Spots[0].Name} for {Name(Current.ItemId)}; get the rest yourself."));
             return;
         }
         StartTravel();
@@ -510,12 +511,12 @@ internal sealed unsafe class Hunter
                 AfterFight();
                 PauseHere();
             }
-            else Fail($"Could not fight off {mob.Name}: {why}.", FailureKind.CannotDefend);
+            else Fail(L($"Could not fight off {mob.Name}: {why}."), FailureKind.CannotDefend);
             return;
         }
         givenUp.Add(mob.GameObjectId);
         Vnav.Stop();
-        log($"Left {mob.Name} alone: {why}.", true);
+        log(L($"Left {mob.Name} alone: {why}."), true);
         AfterFight();
     }
 

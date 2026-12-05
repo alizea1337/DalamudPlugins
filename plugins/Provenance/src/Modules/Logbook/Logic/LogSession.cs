@@ -254,7 +254,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         if (requestedPause != null && requestedStop == null && yieldedHunt)
         {
             pausedHunt = entry;
-            Hold("Paused");
+            Hold(L("Paused"));
             return;
         }
         worker.Cancel();

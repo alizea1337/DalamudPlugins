@@ -211,7 +211,7 @@ internal sealed unsafe class RetainerRun
         var inv = InventoryManager.Instance();
         if (inv == null)
         {
-            if (DateTime.UtcNow >= deadline) Fail("Could not read the retainer inventory.");
+            if (DateTime.UtcNow >= deadline) Fail(L("Could not read the retainer inventory."));
             return;
         }
         if (pendingMove is { } move)
@@ -225,7 +225,7 @@ internal sealed unsafe class RetainerRun
                 arrival->GetBaseItemId() == move.Item ? (int)arrival->GetQuantity() : 0);
             if (moved == 0)
             {
-                if (DateTime.UtcNow >= deadline) Fail("Could not confirm the withdrawal from the retainer.");
+                if (DateTime.UtcNow >= deadline) Fail(L("Could not confirm the withdrawal from the retainer."));
                 return;
             }
             movedThisRetainer[move.Item] = movedThisRetainer.GetValueOrDefault(move.Item) + moved;
@@ -251,7 +251,7 @@ internal sealed unsafe class RetainerRun
                     var qty = (int)slot->GetQuantity();
                     var dest = inv->GetInventoryContainer(dstType);
                     var arrival = dest == null || !dest->IsLoaded ? null : dest->GetInventorySlot(dstSlot);
-                    if (arrival == null) { Fail("Could not read the destination bag slot."); return; }
+                    if (arrival == null) { Fail(L("Could not read the destination bag slot.")); return; }
                     var before = arrival->GetBaseItemId() == item ? (int)arrival->GetQuantity() : 0;
                     inv->MoveItemSlot(page, (ushort)s, dstType, (ushort)dstSlot, true);
                     pendingMove = new(page, s, item, qty, dstType, dstSlot, before);
@@ -265,7 +265,7 @@ internal sealed unsafe class RetainerRun
         }
         if (!Data.RetainerCache.Capture(core.Config, current.Value.Retainer))
         {
-            if (DateTime.UtcNow >= deadline) Fail("Could not confirm the items left on the retainer.");
+            if (DateTime.UtcNow >= deadline) Fail(L("Could not confirm the items left on the retainer."));
             return;
         }
         Go(Step.Dismiss, 15);

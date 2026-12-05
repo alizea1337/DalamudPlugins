@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Logic.Combat;
 
@@ -153,14 +154,14 @@ public sealed class CombatCalm(TimeSpan calm, TimeSpan limit)
 
     internal string UnconfirmedReason => interruption switch
     {
-        CalmInterruption.Knockout => "The character was knocked out before the hunt could confirm five quiet seconds after the last drop.",
-        CalmInterruption.Duty => "A duty interrupted the hunt before it could confirm five quiet seconds after the last drop.",
-        CalmInterruption.Unobserved => "Could not confirm five quiet seconds after the last drop while the game was busy.",
-        _ => "Could not confirm five quiet seconds after the last drop.",
+        CalmInterruption.Knockout => L("The character was knocked out before the hunt could confirm five quiet seconds after the last drop."),
+        CalmInterruption.Duty => L("A duty interrupted the hunt before it could confirm five quiet seconds after the last drop."),
+        CalmInterruption.Unobserved => L("Could not confirm five quiet seconds after the last drop while the game was busy."),
+        _ => L("Could not confirm five quiet seconds after the last drop."),
     };
 
     public string TimeoutReason => interruption == CalmInterruption.Combat
-        ? "Still in combat a minute after the last drop came in. Deal with the fight, then start the order again."
+        ? L("Still in combat a minute after the last drop came in. Deal with the fight, then start the order again.")
         : UnconfirmedReason;
 
     internal bool ObserveAttacker(uint currentJob, uint combatJob, bool hasKit, DateTime now)
