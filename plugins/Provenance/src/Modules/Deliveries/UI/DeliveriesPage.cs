@@ -502,20 +502,24 @@ internal sealed class DeliveriesPage : Page
         ImGui.Dummy(new Vector2(width, 0));
     }
 
-    private static string TitleLine(ClientWeek week, State state, bool included, bool reading)
+    private string TitleLine(ClientWeek week, State state, bool included, bool reading, bool showWeek = true)
     {
         if (week.Client.TitleGoal is not { } title) return "No delivery title listed.";
-        var count = week.TitleDeliveries;
-        var reward = state != State.Open && count >= title.Required ? $"Title earned · {title.Reward}" : title.Reward;
-        var progress = count switch
+        var (live, saved) = module.Titles.ReadingFor(week.Client);
+        var earned = live?.Complete == true || saved?.Complete == true;
+        var reward = earned ? $"Title earned · {title.Reward}" : title.Reward;
+        var progress = (live?.Count, saved?.Count) switch
         {
-            { } known => $"{Math.Min(known, title.Required)} of {title.Required} deliveries",
-            null when state == State.Locked => $"Unlock to track {title.Required} deliveries",
-            null when !included => $"Include to read progress ({title.Required} deliveries needed)",
-            null when reading && state is not (State.NoData or State.Unknown) => $"Reading delivery count… ({title.Required} deliveries needed)",
-            _ => $"Count unavailable ({title.Required} deliveries needed)",
+            ({ } known, _) => $"Live · {Math.Min(known, title.Required)} of {title.Required} deliveries",
+            (_, { } previous) => $"Saved · {Math.Min(previous, title.Required)} of {title.Required} deliveries",
+            _ when live?.Complete == false || saved?.Complete == false =>
+                $"{(live?.Complete == false ? "Live" : "Saved")} · Title not yet earned ({title.Required} deliveries needed, count unknown)",
+            _ when state == State.Locked => $"Unlock to track {title.Required} deliveries",
+            _ when !included => $"Include to read progress ({title.Required} deliveries needed)",
+            _ when reading && state is not (State.NoData or State.Unknown) => $"Reading delivery count… ({title.Required} deliveries needed)",
+            _ => $"Count not read yet ({title.Required} deliveries needed)",
         };
-        var weekly = state is State.Locked or State.NoData or State.Unknown ? "" : $"   ·   {week.Used} of {week.Client.PerWeek} used this week";
+        var weekly = !showWeek || state is State.Locked or State.NoData or State.Unknown ? "" : $"   ·   {week.Used} of {week.Client.PerWeek} used this week";
         return $"{reward}   ·   {progress}{weekly}";
     }
 
@@ -585,6 +589,8 @@ internal sealed class DeliveriesPage : Page
             DrawCheck(week);
         }
 
+        if (S.Goal != DeliveryGoal.Achievements && c.TitleGoal != null)
+            Ui.Wrapped(TitleLine(week, state, !S.LeftOut.Contains(c.Id), false, showWeek: false), Palette.TextMuted);
         if (state != State.Locked) DrawAhead(catalog, week);
         else DrawUnlockAhead(catalog, week);
         ImGui.Unindent(indent);
@@ -717,11 +723,7 @@ internal sealed class DeliveriesPage : Page
 
         // The two achievement series' last steps, each with a title.
         if (c.Achievements.Rank != 0) DrawAchievement(c.Achievements.Rank + 4, "reach the top level");
-        if (c.TitleGoal is { } title)
-        {
-            if (S.Goal == DeliveryGoal.Achievements) Ui.Wrapped(title.Name, Palette.TextMuted);
-            else DrawAchievement(title.Id, $"{title.Required} deliveries");
-        }
+        if (c.TitleGoal is { } title) Ui.Wrapped(title.Name, Palette.TextMuted);
     }
 
     /// <summary>A locked client: only the story quests and their rewards, as something to look forward to.</summary>

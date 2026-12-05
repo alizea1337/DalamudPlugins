@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace Provenance.Modules.Deliveries.Logic;
 
 /// <summary>One selected client's title, weekly use and achievement completion from the game.</summary>
-internal readonly record struct DeliveryTitleSample(uint Id, int Required, int Used, bool Complete);
+internal readonly record struct DeliveryTitleSample(uint Id, int Required, int Used, bool Complete, int Minimum = 0, bool AwaitingCredit = false);
 internal readonly record struct DeliveryTitleResult(uint Id, uint Current, uint Max);
 
 /// <summary>Coordinates the game's single shared achievement progress slot. Only the server gives a lifetime count.</summary>
@@ -154,6 +154,18 @@ internal sealed class DeliveryTitleProgress
     {
         if (sample.Used != check.Used && check.Count != sample.Required) Changed(check, sample.Used);
         check.Used = sample.Used;
+        if (sample.Minimum > check.Minimum)
+        {
+            if (sample.AwaitingCredit && check.Count.GetValueOrDefault(-1) < sample.Minimum) Changed(check, sample.Used);
+            else if (check.Count < sample.Minimum)
+            {
+                check.Count = null;
+                check.Attempts = 0;
+                check.RetryAt = 0;
+                passUntil = null;
+            }
+            check.Minimum = sample.Minimum;
+        }
         if (sample.Complete) check.Count = sample.Required;
     }
 
@@ -161,7 +173,7 @@ internal sealed class DeliveryTitleProgress
     // Reject a late result showing the pre-hand-in total. The next one must come from the server.
     private void Changed(Check check, int used)
     {
-        if (check.Count is { } count) check.Minimum = used > check.Used ? count + 1 : count;
+        if (check.Count is { } count) check.Minimum = Math.Max(check.Minimum, Math.Min(check.Required, count + Math.Max(0, used - check.Used)));
         check.Count = null;
         check.Used = used;
         ++check.Revision;

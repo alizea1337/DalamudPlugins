@@ -183,7 +183,7 @@ supplies, safety and the interface with the real settings; *Take the tour again*
   at the best tier your gear reliably reaches, gathered ones at the top tier), or *Achievement* for the
   twelve client titles. Each client awards a title at 150 deliveries. Use *Include in the run* for the clients
   whose titles you want. The closest known title comes first, and a client at 149 gets one hand-in.
-  Each client row shows the title and your lifetime progress.
+  Each client row shows the title and your lifetime progress. The last confirmed count is saved for each character and client, including across weekly resets.
   Until you pick a goal, it is
   Rank up while any client you've unlocked is below the top level, otherwise Scrips. The run takes what's in
   your bags first, buys the other components from the vendor next to the client (crystals are never bought:

@@ -12,6 +12,108 @@ public class DeliveryTitleProgressTests
     private static DeliveryTitleSample Client(uint id = Zhloe, int used = 0, bool complete = false) => new(id, 150, used, complete);
 
     [Fact]
+    public void ARefreshOutsideAnAchievementRunWaitsForAtLeastThePreviouslyConfirmedCountPlusOne()
+    {
+        var progress = new DeliveryTitleProgress();
+        var clients = new[] { Client(used: 2) with { Minimum = 38, AwaitingCredit = true } };
+        Assert.Equal(Zhloe, progress.Poll(1, 10, 0, clients));
+        progress.Poll(1, 10, 100, clients, new(Zhloe, 37, 150));
+        Assert.Null(progress.ForHandIn(1, 10, clients[0]));
+        Assert.Equal(Zhloe, progress.Poll(1, 10, 3100, clients));
+        progress.Poll(1, 10, 3200, clients, new(Zhloe, 38, 150));
+        Assert.Equal(38, progress.Count(Zhloe));
+    }
+
+    [Fact]
+    public void ManualHandInsScheduleOnlyThatClientOnceAndDoNotCrossWeeksOrCharacters()
+    {
+        var observations = new DeliveryTitleObservations();
+        observations.Bind(1, 10);
+        observations.ObserveUse(Zhloe, 3, 37, 150, 100);
+        Assert.False(observations.RefreshDue(Zhloe, 100));
+        observations.ObserveUse(Zhloe, 4, 37, 150, 200);
+        observations.ObserveUse(Zhloe, 4, 37, 150, 300);
+        Assert.True(observations.RefreshDue(Zhloe, 300));
+        Assert.Equal(38, observations.Minimum(Zhloe));
+        Assert.False(observations.RefreshDue(AuntTii, 300));
+        observations.ObserveUse(Zhloe, 3, 37, 150, 350);
+        observations.ObserveUse(Zhloe, 4, 37, 150, 400);
+        Assert.Equal(38, observations.Minimum(Zhloe));
+        observations.Accept(Zhloe, 37);
+        Assert.True(observations.RefreshDue(Zhloe, 500));
+        observations.Accept(Zhloe, 38);
+        Assert.False(observations.RefreshDue(Zhloe, 500));
+        observations.Bind(1, 11);
+        observations.ObserveUse(Zhloe, 0, 38, 150, 600);
+        Assert.False(observations.RefreshDue(Zhloe, 600));
+        observations.Bind(2, 11);
+        observations.ObserveUse(Zhloe, 5, null, 150, 700);
+        Assert.False(observations.RefreshDue(Zhloe, 700));
+        observations.ObserveUse(Zhloe, 6, null, 150, 750);
+        Assert.False(observations.RefreshDue(Zhloe, 750));
+        Assert.True(observations.RefreshDue(Zhloe, 16000));
+        Assert.False(observations.RefreshDue(Zhloe, 30000));
+    }
+
+    [Fact]
+    public void AnOpenedAchievementMustBeFreshForThisCharacterAndMatchTheRequestedTitle()
+    {
+        var observations = new DeliveryTitleObservations();
+        var stale = new DeliveryTitleResult(Zhloe, 37, 150);
+        observations.Bind(1, 10);
+        Assert.Null(observations.Viewed(stale, true));
+        Assert.Null(observations.Viewed(stale, true));
+        Assert.Null(observations.Viewed(null, true));
+        Assert.Equal(stale, observations.Viewed(stale, true));
+        Assert.Equal(stale, observations.Viewed(stale, true));
+        Assert.Null(observations.Viewed(stale, false));
+        observations.Bind(2, 10);
+        Assert.Null(observations.Viewed(stale, true));
+    }
+
+    [Fact]
+    public void AStoredFloorDoesNotShortenTheNormalRequestWindowOnLogin()
+    {
+        var progress = new DeliveryTitleProgress();
+        var clients = new[] { Client() with { Minimum = 37 } };
+        Assert.Null(progress.Poll(1, 10, 0, clients, playerViewing: true));
+        Assert.Equal(Zhloe, progress.Poll(1, 10, 21000, clients));
+        progress.Poll(1, 10, 21100, clients, new(Zhloe, 36, 150));
+        Assert.Null(progress.Count(Zhloe));
+        Assert.Equal(Zhloe, progress.Poll(1, 10, 21400, clients));
+        progress.Poll(1, 10, 21500, clients, new(Zhloe, 37, 150));
+        Assert.Equal(37, progress.Count(Zhloe));
+    }
+
+    [Fact]
+    public void TwoAllowancesSpentBetweenSamplesNeedBothCredits()
+    {
+        var observations = new DeliveryTitleObservations();
+        observations.Bind(1, 10);
+        observations.ObserveUse(Zhloe, 1, 37, 150, 100);
+        observations.ObserveUse(Zhloe, 3, 37, 150, 200);
+        observations.Accept(Zhloe, 38);
+        Assert.True(observations.RefreshDue(Zhloe, 300));
+        Assert.Equal(39, observations.Minimum(Zhloe));
+        observations.Accept(Zhloe, 39);
+        Assert.False(observations.RefreshDue(Zhloe, 400));
+    }
+
+    [Fact]
+    public void TheFirstNewWeekSampleMayStillBeLastWeeksAllowance()
+    {
+        var observations = new DeliveryTitleObservations();
+        observations.Bind(1, 10);
+        observations.ObserveUse(Zhloe, 6, 37, 150, 100);
+        observations.Bind(1, 11);
+        observations.ObserveUse(Zhloe, 6, 37, 150, 200);
+        observations.ObserveUse(Zhloe, 0, 37, 150, 300);
+        Assert.False(observations.RefreshDue(Zhloe, 300));
+        observations.ObserveUse(Zhloe, 1, 37, 150, 400);
+        Assert.True(observations.RefreshDue(Zhloe, 400));
+    }
+
+    [Fact]
     public void ReadsOnlyTheRequestedAchievementAndDistinguishesZeroFromUnknown()
     {
         var progress = new DeliveryTitleProgress();

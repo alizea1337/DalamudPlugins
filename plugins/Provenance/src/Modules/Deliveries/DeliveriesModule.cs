@@ -20,6 +20,7 @@ internal sealed class DeliveriesModule : IModule, IFrameObserver
     public DeliveriesModule(CoreContext core)
     {
         this.core = core;
+        Titles = new(core.Config);
         Planning = new DeliveryPlanning(core, Titles.Count);
         Loop = new DeliveryRun(core, this);
         ReportSection = new DeliveriesReport(core, this);
@@ -30,7 +31,7 @@ internal sealed class DeliveriesModule : IModule, IFrameObserver
     /// <summary>The week's custom-delivery plan (for the page and the run).</summary>
     public DeliveryPlanning Planning { get; }
 
-    public Game.DeliveryTitles Titles { get; } = new();
+    public Game.DeliveryTitles Titles { get; }
 
     /// <summary>The custom-delivery run.</summary>
     public DeliveryRun Loop { get; }
@@ -55,7 +56,7 @@ internal sealed class DeliveriesModule : IModule, IFrameObserver
     public void Observe()
     {
         var data = core.Plans.Catalog?.Deliveries();
-        Titles.Observe(data, core.Config.Deliveries);
+        Titles.Observe(data);
         Planning.Observe();
         Game.Deliveries.Observe(data);
     }

@@ -9,6 +9,7 @@ public sealed class DeliverySettings
 {
     /// <summary>The goal picked; null: "Rank up" while any client is below the top level, otherwise "Scrips".</summary>
     public Logic.DeliveryGoal? Goal { get; set; }
+    public Logic.DeliveryTitleHistory TitleHistory { get; set; } = new();
     /// <summary>Clients left out (SatisfactionNpc rows); every other client takes part.</summary>
     public HashSet<uint> LeftOut { get; set; } = new();
     /// <summary>Fish only when neither the crafted nor the gathered request can be done.</summary>

@@ -422,7 +422,7 @@ Under **Expeditions → Custom Deliveries**, choose **Achievement**. Open a clie
 in the run** to choose whose title to pursue. For *Taco Hero*, for example, include Tiisol Ja. To focus on
 her alone, untick the other clients. With several clients selected, the one closest to 150 comes first.
 
-The count beside each title is for this character across all weeks. At 149, the plan asks for one more.
+The count beside each title is for this character across all weeks. *Saved* shows the last confirmed count after a restart. *Live* shows the current reading from the game. At 149, the plan asks for one more.
 An earned title or a client whose progress the game has yet to confirm gets no hand-ins. The plan aims
 for the lowest collectability the client accepts. The usual limits of six deliveries per client and twelve
 in total apply each week. When the weekly allowances reset, start a new run to use them. Your goal and
