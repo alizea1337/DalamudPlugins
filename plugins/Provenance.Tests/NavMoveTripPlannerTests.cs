@@ -1265,6 +1265,146 @@ public class NavMoveTripPlannerTests
         Assert.False(TripPlanner.WalkGetsThere(new GroundPath(PathEnd.Unreachable, new[] { Vector3.Zero, new Vector3(0, 0, 80) }), goal, 1f));
         Assert.False(TripPlanner.WalkGetsThere(new GroundPath(PathEnd.GoalOffMesh, new[] { Vector3.Zero, goal }), goal, 1f));
     }
+
+    // How long a planned way takes, by the time model's starting values (run 6, ride 12, fly 20 y/s; mounting 1.7 s,
+    // take-off 0.75 s, landing 1.0 s; a link its interaction time).
+
+    [Fact]
+    public void AShortWalkIsEstimatedAtRunningSpeed()
+    {
+        var plan = Plan(new FakeMaps(), Request(new Vector3(0, 0, 30)));
+
+        var leg = Assert.Single(plan.Legs);
+        Assert.False(plan.MountFirst);
+        Assert.Equal(5f, leg.Seconds, 3);
+        Assert.Equal(5f, plan.Seconds, 3);
+        Assert.Equal(5.0, plan.Estimate![TripTimeKind.Walk], 3);
+        Assert.Equal(0.0, plan.Estimate[TripTimeKind.Mount]);
+    }
+
+    [Fact]
+    public void AFarWalkIsEstimatedAsARideWithMountingFirst()
+    {
+        var plan = Plan(new FakeMaps(), Request(new Vector3(0, 0, 120)));
+
+        var leg = Assert.Single(plan.Legs);
+        Assert.True(plan.MountFirst);
+        Assert.Equal(10f, leg.Seconds, 3);
+        Assert.Equal(1.7f + 10f, plan.Seconds, 3);
+        Assert.Equal(1.7, plan.Estimate![TripTimeKind.Mount], 3);
+        Assert.Equal(10.0, plan.Estimate[TripTimeKind.Ride], 3);
+        Assert.Equal(0.0, plan.Estimate[TripTimeKind.Walk]);
+    }
+
+    [Fact]
+    public void AlreadyMountedARideNeedsNoMounting()
+    {
+        var plan = Plan(new FakeMaps(), Request(new Vector3(0, 0, 120), mounted: true));
+
+        Assert.Equal(10f, plan.Seconds, 3);
+        Assert.Equal(0.0, plan.Estimate![TripTimeKind.Mount]);
+    }
+
+    [Fact]
+    public void AFlightIsEstimatedWithMountingTakeOffCruiseAndLanding()
+    {
+        var plan = Plan(new FakeMaps(), Request(new Vector3(0, 0, 300), mayFly: true));
+
+        var leg = Assert.Single(plan.Legs);
+        Assert.Equal(LegKind.Fly, leg.Kind);
+        // Up 2 yalms into the free air, 300 across, down to hover a yalm over the landing.
+        Assert.Equal(303f, leg.Length, 3);
+        Assert.Equal(303f / 20f, leg.Seconds, 3);
+        Assert.Equal(1.7f + 0.75f + 303f / 20f + 1.0f, plan.Seconds, 3);
+        Assert.Equal(1.7, plan.Estimate![TripTimeKind.Mount], 3);
+        Assert.Equal(0.75, plan.Estimate[TripTimeKind.TakeOff], 3);
+        Assert.Equal(1.0, plan.Estimate[TripTimeKind.Land], 3);
+    }
+
+    [Fact]
+    public void FromTheAirAFlightNeedsNoMountingOrTakeOff()
+    {
+        var r = new TripRequest(new Vector3(0, 30, 0), new Vector3(0, 0, 300), 1f, MayFly: true, MayMount: true, Mounted: true, Flying: true, Diving: false);
+        var plan = Plan(new FakeMaps(), r);
+
+        var leg = Assert.Single(plan.Legs);
+        Assert.Equal(LegKind.Fly, leg.Kind);
+        Assert.Equal(leg.Length / 20f + 1.0f, plan.Seconds, 3);
+        Assert.Equal(0.0, plan.Estimate![TripTimeKind.TakeOff]);
+        Assert.Equal(0.0, plan.Estimate[TripTimeKind.Mount]);
+    }
+
+    [Fact]
+    public void ALinkIsEstimatedAtItsInteractionTimeAndTheWalksAtRunningSpeed()
+    {
+        var plan = Plan(TwoFloors(600), Request(new Vector3(20, 90, 0)), Lift(new(5, 0, 0), new(5, 90, 5)));
+
+        Assert.Equal(new[] { LegKind.Walk, LegKind.Link, LegKind.Walk }, plan.Legs.Select(l => l.Kind));
+        Assert.Equal(5f / 6f, plan.Legs[0].Seconds, 3);
+        Assert.Equal(12f, plan.Legs[1].Seconds, 3);
+        Assert.Equal(MathF.Sqrt(15 * 15 + 5 * 5) / 6f, plan.Legs[2].Seconds, 3);
+        Assert.Equal(plan.Legs.Sum(l => l.Seconds), plan.Seconds, 3);
+        Assert.Equal(12.0, plan.Estimate![TripTimeKind.Link], 3);
+    }
+
+    [Fact]
+    public void ADropIsEstimatedAsItsLengthPlusItsCostInSecondsOnFoot()
+    {
+        var maps = new FakeMaps
+        {
+            WalkAnswer = (a, b) => Ready(new GroundPath(PathEnd.Complete, new[] { a, new Vector3(0, 2, 10), new Vector3(0, 0, 12), b }, polygons: 9,
+                links: [new(1, 7u, LinkKind.Drop)])),
+        };
+        var plan = Plan(maps, Request(new Vector3(0, 0, 100), mayMount: false));
+
+        Assert.Equal(new[] { LegKind.Walk, LegKind.Crossing, LegKind.Walk }, plan.Legs.Select(l => l.Kind));
+        // The drop's cost of 5 yalms at running speed comes on top of its own length.
+        Assert.Equal((plan.Legs[1].Length + NavFilter.DropCost) / 6f, plan.Legs[1].Seconds, 3);
+        Assert.Equal((plan.Legs[0].Length + plan.Legs[1].Length + NavFilter.DropCost + plan.Legs[2].Length) / 6f, plan.Seconds, 3);
+        Assert.Equal(plan.Legs[1].Seconds, plan.Estimate![TripTimeKind.Crossing], 3);
+    }
+
+    [Fact]
+    public void ARiderGetsOffForADropNotSafeMountedAndWalksTheRest()
+    {
+        var maps = new FakeMaps
+        {
+            WalkAnswer = (a, b) => Ready(new GroundPath(PathEnd.Complete, new[] { a, new Vector3(0, 2, 10), new Vector3(0, 0, 12), b }, polygons: 9,
+                links: [new(1, 7u, LinkKind.Drop)])),
+        };
+        var plan = Plan(maps, Request(new Vector3(0, 0, 100)));
+
+        Assert.True(plan.MountFirst);
+        Assert.Equal(plan.Legs[0].Length / 12f, plan.Estimate![TripTimeKind.Ride], 3);
+        Assert.Equal(plan.Legs[2].Length / 6f, plan.Estimate[TripTimeKind.Walk], 3);
+    }
+
+    [Fact]
+    public async Task TheTimeModelIsHandedInSoMeasuredSpeedsReplaceTheStartingValues()
+    {
+        var measured = new TripTimeModel { RideSpeed = 9f, MountSeconds = 2f };
+        var plan = await TripPlanner.Plan(new FakeMaps(), Request(new Vector3(0, 0, 120)), CancellationToken.None, times: measured);
+
+        Assert.Equal(2f + 120f / 9f, plan.Seconds, 3);
+    }
+
+    [Fact]
+    public async Task AMeasuredLinkTimeReplacesItsStartingValue()
+    {
+        var measured = new TripTimeModel { LinkSeconds = new Dictionary<LinkKind, float> { [LinkKind.Lift] = 20f } };
+        var plan = await TripPlanner.Plan(TwoFloors(600), Request(new Vector3(20, 90, 0)), CancellationToken.None,
+            new[] { Lift(new(5, 0, 0), new(5, 90, 5)) }, times: measured);
+
+        Assert.Equal(20f, plan.Legs[1].Seconds, 3);
+        Assert.Equal(NavFilter.InteractionSeconds(LinkKind.Shard), measured.Link(LinkKind.Shard));
+    }
+
+    [Fact]
+    public void AFailedPlanTakesNoTime()
+    {
+        var maps = new FakeMaps { WalkAnswer = (_, _) => new NavAnswer<GroundPath?>(NavStatus.NotReady, null) };
+        Assert.Equal(0f, Plan(maps, Request(new Vector3(0, 0, 100))).Seconds);
+    }
 }
 
 /// <summary>Flight paths for the fake maps.</summary>

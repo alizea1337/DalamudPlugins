@@ -172,6 +172,9 @@ public sealed partial class Trip
     private int landedAway;
     /// <summary>Came down away from its spot: the way on from there is being worked out.</summary>
     private bool downElsewhere;
+    /// <summary>The time real time was last counted up to (<see cref="Clock"/>), and whether the character was mounted then.</summary>
+    private double clockAt = double.NaN;
+    private bool clockMounted;
 
     /// <summary>
     /// Bringing the character down: a flight that lands lies ahead (mounting and taking off for it included) or is
@@ -268,10 +271,23 @@ public sealed partial class Trip
     /// <summary>The leg being followed.</summary>
     public int Leg => leg;
 
+    /// <summary>How long the first way should have taken, per kind (null until a way is planned).</summary>
+    public TripSeconds? Estimate { get; private set; }
+
+    /// <summary>The real time so far, per kind: each stretch between two frames counted under the phase it was in.</summary>
+    public TripSeconds Real { get; } = new();
+
+    /// <summary>The ways the trip was given (the first, and each new one after a step aside, a new goal or a map change).</summary>
+    public int Ways { get; private set; }
+
+    /// <summary>The estimate beside the real time, per kind and in total, for the debug log at the trip's end.</summary>
+    public string TimesLine => TripSeconds.Line(Estimate, Real, Ways);
+
     /// <summary>Working the way out starts now.</summary>
     public void Begin(double now)
     {
         Phase = TripPhase.Planning;
+        clockAt = now;
         planSince = now;
         InitialPlanWindow = new RoutePlanWindow(now, request.MapWaitSeconds);
     }
@@ -280,6 +296,7 @@ public sealed partial class Trip
     public void Planned(TripPlan plan, double now)
     {
         if (Over || planPredatesMapChange) return;
+        Clock(now);
         // A new way to a moving target can finish on the thread pool while we are mid-jump.
         // Start a fresh search from the landing rather than steering to its old ground path in the air.
         if (LeavingLedge || awaitFeet || replanOnLanding && (FlyingToLanding || Phase == TripPhase.Replanning && !replanAsked))
@@ -305,6 +322,8 @@ public sealed partial class Trip
         var swap = unfinishedRetarget.HasValue;
         unfinishedRetarget = null;
         legs = plan.Legs;
+        Ways++;
+        Estimate ??= plan.Estimate;
         if (request.PreciseEnd && !PathFollower.AtStandingPosition(WayEnd ?? request.From, request.To, request.Range))
         {
             Fail(L("The mapped walk ends short of the standing position."));
@@ -367,12 +386,19 @@ public sealed partial class Trip
     /// A frame the character can't move (talking to someone, a cast): nothing is steered, the stuck guard is held and
     /// the time limits wait too.
     /// </summary>
-    public TripOrder Wait(double now) => Wait(new TripSense { Time = now });
+    public TripOrder Wait(double now)
+    {
+        if (!Over) Clock(now);
+        return Wait(new TripSense { Time = now }, sensed: false);
+    }
 
     /// <summary>A busy frame with a known footing can still confirm the mount is in the same hop.</summary>
-    public TripOrder Wait(TripSense s)
+    public TripOrder Wait(TripSense s) => Wait(s, sensed: true);
+
+    private TripOrder Wait(TripSense s, bool sensed)
     {
         if (Over) return TripOrder.Still();
+        if (sensed) Clock(s.Time, s.Mounted);
         if (Phase == TripPhase.TakeOff)
         {
             if (s.MoveState == 0) hop = Hop.None;
@@ -405,6 +431,7 @@ public sealed partial class Trip
     public void LinkTaken(double now, Vector3? at = null)
     {
         if (Phase != TripPhase.Link) return;
+        Clock(now);
         if (mapChangedDuringTransfer) { ReplanAfterMapChange(now); return; }
         NextLeg(now);
         if (at is { } here && Phase == TripPhase.Walk && Vector3.Distance(here, legs[leg].Points[0]) > LandedOff)
@@ -428,6 +455,7 @@ public sealed partial class Trip
     public void LinkFailed(string why, double now, bool bad = true, bool retryable = false)
     {
         if (Phase != TripPhase.Link) return;
+        Clock(now);
         mapChangedDuringTransfer = false;
         if (!bad)
         {
@@ -449,6 +477,7 @@ public sealed partial class Trip
     public TripOrder Tick(TripSense s)
     {
         if (Over) return TripOrder.Still();
+        Clock(s.Time, s.Mounted);
         if (!double.IsNaN(lastSeen) && (s.Time < lastSeen || s.Time - lastSeen > TripLearning.LongestSampleGap))
         {
             groundObservableSince = s.Time;
@@ -903,6 +932,31 @@ public sealed partial class Trip
         }
         return steering;
     }
+
+    /// <summary>
+    /// Counts the real time since the last count under the phase the trip was in meanwhile (a walk on the mount as a
+    /// ride), then notes whether the character is mounted now, when that is known.
+    /// </summary>
+    private void Clock(double now, bool? mounted = null)
+    {
+        if (!double.IsNaN(clockAt) && now > clockAt && KindOf(Phase, clockMounted) is { } kind) Real.Add(kind, now - clockAt);
+        if (double.IsNaN(clockAt) || now > clockAt) clockAt = now;
+        if (mounted is { } on) clockMounted = on;
+    }
+
+    private static TripTimeKind? KindOf(TripPhase phase, bool mounted) => phase switch
+    {
+        TripPhase.Planning => TripTimeKind.Planning,
+        TripPhase.Mount => TripTimeKind.Mount,
+        TripPhase.TakeOff => TripTimeKind.TakeOff,
+        TripPhase.Cruise => TripTimeKind.Fly,
+        TripPhase.Land => TripTimeKind.Land,
+        TripPhase.Walk => mounted ? TripTimeKind.Ride : TripTimeKind.Walk,
+        TripPhase.Link => TripTimeKind.Link,
+        TripPhase.Crossing or TripPhase.Door => TripTimeKind.Crossing,
+        TripPhase.StepAside or TripPhase.Replanning => TripTimeKind.Replanning,
+        _ => null,
+    };
 
     private void Enter(TripPhase phase, double now)
     {

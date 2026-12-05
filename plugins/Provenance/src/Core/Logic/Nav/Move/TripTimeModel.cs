@@ -1,0 +1,140 @@
+using System.Collections.Generic;
+using System.Numerics;
+using Provenance.Core.Logic.Nav.Ground;
+using Provenance.Core.Logic.Nav.Links;
+
+namespace Provenance.Core.Logic.Nav.Move;
+
+/// <summary>
+/// How long the parts of a trip take: the speeds and the fixed times a plan's estimate is made from. Each value starts
+/// as the one below (sources: <c>.scratch/research/route-choice/synthesis.md</c> section 1, mostly the owner's own debug
+/// logs of Provenance 0.33 and 0.34); the values measured on this PC replace them by being handed in, so nothing deep in
+/// the planner reads a fixed number. Speeds in yalms a second, times in seconds.
+/// </summary>
+public sealed record TripTimeModel
+{
+    /// <summary>Running on foot. MoveControl row 1 GroundSpeed 6; the logs: 9 jumps at "run-up 6.0 y/s".</summary>
+    public const float StartingRunSpeed = 6f;
+    /// <summary>Sprinting on foot (+30 %). The logs: 4 jumps at "run-up 7.8 y/s, sprinting".</summary>
+    public const float StartingSprintSpeed = 7.8f;
+    /// <summary>
+    /// Riding on the ground with the zone's riding upgrade. The logs: a mounted jump in the Lavender Beds at "run-up
+    /// 12.0 y/s" (10.1 yalms in 0.84 s); <see cref="JumpSettings.MountedRunSpeed"/> agrees. 9 without the upgrade (the
+    /// MoveControl base); the real speed per character and zone comes from measuring rides.
+    /// </summary>
+    public const float StartingRideSpeed = 12f;
+    /// <summary>Flying. The logs, Lakeland: 570 yalms in 28.7 s; legs of 1,323 to 1,697 yalms at 19.2 to 21.0 y/s.</summary>
+    public const float StartingFlySpeed = 20f;
+    /// <summary>Mounting up, from the press to mounted. The logs: 1.65, 1.67, 1.68 and 1.71 s.</summary>
+    public const float StartingMountSeconds = 1.7f;
+    /// <summary>Taking off from standing, from the jump to flying. The logs: 13 take-offs of 0.74 to 0.85 s.</summary>
+    public const float StartingTakeOffSeconds = 0.75f;
+    /// <summary>Landing, from over the spot to down on the ground. The logs: 0.75, 0.92 and 1.13 s.</summary>
+    public const float StartingLandSeconds = 1.0f;
+    /// <summary>
+    /// A teleport to another zone, from the cast to standing there: 7.2 to 10.4 s over 7 teleports in the logs (the
+    /// loading screen depends on the PC). The navigator's own wait for the zone's map comes on top.
+    /// </summary>
+    public const float StartingTeleportSeconds = 8.5f;
+    /// <summary>A jump down a ledge: its <see cref="NavFilter.JumpCost"/> at running speed, on top of crossing its length.</summary>
+    public const float StartingJumpSeconds = NavFilter.JumpCost / NavFilter.RunSpeed;
+    /// <summary>A drop off a ledge: its <see cref="NavFilter.DropCost"/> at running speed, on top of crossing its length.</summary>
+    public const float StartingDropSeconds = NavFilter.DropCost / NavFilter.RunSpeed;
+
+    /// <summary>The starting values, before anything has been measured.</summary>
+    public static TripTimeModel Starting { get; } = new();
+
+    public float RunSpeed { get; init; } = StartingRunSpeed;
+    public float SprintSpeed { get; init; } = StartingSprintSpeed;
+    public float RideSpeed { get; init; } = StartingRideSpeed;
+    public float FlySpeed { get; init; } = StartingFlySpeed;
+    public float MountSeconds { get; init; } = StartingMountSeconds;
+    public float TakeOffSeconds { get; init; } = StartingTakeOffSeconds;
+    public float LandSeconds { get; init; } = StartingLandSeconds;
+    public float TeleportSeconds { get; init; } = StartingTeleportSeconds;
+    public float JumpSeconds { get; init; } = StartingJumpSeconds;
+    public float DropSeconds { get; init; } = StartingDropSeconds;
+
+    /// <summary>
+    /// Measured times of the kinds of link (a lift, a shard …), from the first word with the holder to standing at the
+    /// far end; a kind not in it takes its starting value, <see cref="NavFilter.InteractionSeconds"/>.
+    /// </summary>
+    public IReadOnlyDictionary<LinkKind, float>? LinkSeconds { get; init; }
+
+    /// <summary>How long taking a link of this kind takes.</summary>
+    public float Link(LinkKind kind) => LinkSeconds != null && LinkSeconds.TryGetValue(kind, out var measured) ? measured : NavFilter.InteractionSeconds(kind);
+
+    /// <summary>
+    /// How long a jump, a drop or a plot's gate takes: its length at the pace the character crosses it (riding only
+    /// over one that is safe mounted; it gets off for any other) plus what the ledge itself costs.
+    /// </summary>
+    public float Crossing(GroundLink crossing, bool mounted)
+    {
+        var speed = mounted && crossing.MountedSafe ? RideSpeed : RunSpeed;
+        var ledge = crossing.Kind switch
+        {
+            LinkKind.Jump => JumpSeconds,
+            LinkKind.Drop => DropSeconds,
+            _ => 0f,
+        };
+        return Vector3.Distance(crossing.From, crossing.To) / speed + ledge;
+    }
+
+    /// <summary>
+    /// The plan with each leg's time and the plan's estimate: walked at running speed, ridden at riding speed (while the
+    /// character is on its mount: mounted at the start or mounting first, until a link or a crossing that isn't safe
+    /// mounted gets it off), flown at flying speed; plus mounting first, the take-off of a flight from the ground and the
+    /// landing of a flight that lands. A failed plan takes no time.
+    /// </summary>
+    public TripPlan Estimate(TripPlan plan, TripRequest request)
+    {
+        if (plan.Failure != null) return plan;
+        var times = new TripSeconds();
+        var legs = new TripLeg[plan.Legs.Count];
+        var mounted = request.Mounted;
+        var inAir = request.InAir;
+        if (plan.MountFirst && !mounted)
+        {
+            times.Add(TripTimeKind.Mount, MountSeconds);
+            mounted = true;
+        }
+        for (var i = 0; i < legs.Length; i++)
+        {
+            var leg = plan.Legs[i];
+            float seconds;
+            switch (leg.Kind)
+            {
+                case LegKind.Fly:
+                    if (!mounted)
+                    {
+                        times.Add(TripTimeKind.Mount, MountSeconds);
+                        mounted = true;
+                    }
+                    if (!inAir) times.Add(TripTimeKind.TakeOff, TakeOffSeconds);
+                    seconds = leg.Length / FlySpeed;
+                    times.Add(TripTimeKind.Fly, seconds);
+                    // The first press of Dismount brings the mount down; the character stays on it.
+                    if (leg.Land) times.Add(TripTimeKind.Land, LandSeconds);
+                    inAir = !leg.Land;
+                    break;
+                case LegKind.Link:
+                    seconds = leg.Link is { } link ? Link(LinkTable.GroundKind(link.Kind)) : 0f;
+                    times.Add(TripTimeKind.Link, seconds);
+                    // The trip gets off the mount to take a link, and doesn't mount again after it.
+                    mounted = false;
+                    break;
+                case LegKind.Crossing when leg.Crossing is { } crossing:
+                    seconds = Crossing(crossing, mounted);
+                    times.Add(TripTimeKind.Crossing, seconds);
+                    if (!crossing.MountedSafe && crossing.Kind is LinkKind.Jump or LinkKind.Drop) mounted = false;
+                    break;
+                default:
+                    seconds = leg.Length / (mounted ? RideSpeed : RunSpeed);
+                    times.Add(mounted ? TripTimeKind.Ride : TripTimeKind.Walk, seconds);
+                    break;
+            }
+            legs[i] = leg with { Seconds = seconds };
+        }
+        return plan with { Legs = legs, Estimate = times };
+    }
+}

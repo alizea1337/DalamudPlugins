@@ -126,6 +126,7 @@ public sealed class TripDriver
     private double talkSince = double.NaN;
     private Vector3? lastPosition;
     private NavEnd? ended;
+    private string? endedTimes;
 
     /// <param name="openAhead">Whether the map says one walks straight from a to b (naming a closed gate).</param>
     public TripDriver(Func<Vector3, Vector3, bool>? openAhead = null, int seed = 0, TripLearning? learning = null)
@@ -349,6 +350,17 @@ public sealed class TripDriver
         return e;
     }
 
+    /// <summary>
+    /// The last trip's estimated and real times (<see cref="Move.Trip.TimesLine"/>), once, for the debug log: every trip
+    /// that ends has them, arrived, failed, stopped or replaced by a new one. Null when said already.
+    /// </summary>
+    public string? TakeTimes()
+    {
+        var times = endedTimes;
+        endedTimes = null;
+        return times;
+    }
+
     public DriverOrder Tick(NavWorld w)
     {
         var before = trip;
@@ -425,6 +437,7 @@ public sealed class TripDriver
         var t = trip;
         trip = null;
         hooks = false;
+        endedTimes = t.TimesLine;
         if (t.Phase == TripPhase.Done)
         {
             ended = new NavEnd(true, null, t.ShortBy);
@@ -445,6 +458,7 @@ public sealed class TripDriver
         var t = trip;
         trip = null;
         if (!t.Over) t.Stop(why?.Text ?? L("Stopped."));
+        endedTimes = t.TimesLine;
         if (why != null)
         {
             Failure = why;

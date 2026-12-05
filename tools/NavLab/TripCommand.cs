@@ -97,10 +97,11 @@ public sealed class TripCommand : ICommand
             return 1;
         }
         if (plan.Note.Length > 0) Console.WriteLine($"  note: {plan.Note}");
+        Console.WriteLine($"  about {plan.Seconds.ToString("0.0", CultureInfo.InvariantCulture)} s{(plan.MountFirst ? ", mounting first" : "")}");
         foreach (var leg in plan.Legs)
         {
             var action = leg.Crossing is { } crossing ? $"{crossing.Kind} {crossing.Id}" : leg.Kind.ToString();
-            Console.WriteLine($"  {action}{(leg.Land ? " and land" : "")}, {leg.Length:0.0} yalms, {leg.Points.Count} corners");
+            Console.WriteLine($"  {action}{(leg.Land ? " and land" : "")}, {leg.Length:0.0} yalms, {leg.Seconds.ToString("0.0", CultureInfo.InvariantCulture)} s, {leg.Points.Count} corners");
             foreach (var p in leg.Points) Console.WriteLine("    " + Text.Show(p));
             if (leg.Kind == LegKind.Fly)
             {

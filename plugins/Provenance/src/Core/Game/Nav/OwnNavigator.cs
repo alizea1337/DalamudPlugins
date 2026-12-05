@@ -206,6 +206,8 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
             { PreciseEnd = preciseEnd, Floor = floor, MapWaitSeconds = mapWaitSeconds };
         // A cast refuses only a new trip: the one going on may be casting its own mount.
         var (result, plan) = driver.Go(request, zone, Now, Refusal(starting: !driver.Busy), waitingForMap: RouteMapStatus != null);
+        // A new trip ends the one going on: its times are written before the new one starts.
+        NoteTimes();
         switch (result)
         {
             case GoResult.Refused:
@@ -253,6 +255,7 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
         routeGround = null;
         CancelPlanning();
         driver.Stop(now: Now);
+        NoteTimes();
         Release();
     }
 
@@ -394,6 +397,16 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
             announce = false;
             if (end.Failure is { ByPlayer: true } mine) StoppedByPlayer?.Invoke(mine);
         }
+        NoteTimes();
+    }
+
+    /// <summary>
+    /// A trip that has ended (arrived, failed, stopped or replaced): its estimated and real times per kind, once, so the
+    /// time model's fixed values can be corrected from reports.
+    /// </summary>
+    private void NoteTimes()
+    {
+        if (driver.TakeTimes() is { } times) Note(times);
     }
 
     private void RejectCrossing(GroundLink link)
@@ -648,7 +661,7 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
         if (plan.Failure == null)
         {
             maps.Show(plan.Legs.Where(l => l.Kind != LegKind.Link).SelectMany(l => l.Points).ToList(), plan.Legs.Any(l => l.Kind == LegKind.Fly));
-            Note($"way: {string.Join(", then ", plan.Legs.Select(l => l.Link is { } link ? $"take {link}" : l.Crossing is { } crossing
+            Note($"way (about {plan.Seconds:0} s): {string.Join(", then ", plan.Legs.Select(l => l.Link is { } link ? $"take {link}" : l.Crossing is { } crossing
                      ? $"{crossing.Kind} {crossing.Id} at {NavText.Where(crossing.From)}" : $"{(l.Kind == LegKind.Fly ? l.Land ? "fly and land" : "fly" : "walk")} {l.Length:0} yalms ({l.Points.Count} corners)"))}"
                  + (plan.MountFirst ? ", mounting first" : "") + (plan.Note.Length > 0 ? $"; {plan.Note}" : ""));
             if (plan.Note.Length > 0) Say(plan.Note);

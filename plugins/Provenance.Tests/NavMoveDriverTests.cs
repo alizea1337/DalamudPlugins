@@ -698,6 +698,35 @@ public class NavMoveDriverTests
     }
 
     [Fact]
+    public void EveryTripHandsItsTimesOnceWhenItEndsArrivedFailedOrStopped()
+    {
+        // Arrived.
+        var w = new World();
+        var d = Walking(w, new Vector3(0, 0, 3));
+        Assert.Null(d.TakeTimes());
+        for (var i = 0; i < 90 && d.Busy; i++) w.Step(d);
+        w.Step(d);
+        Assert.Contains("walk", d.TakeTimes());
+        Assert.Null(d.TakeTimes());
+
+        // Failed (a cutscene).
+        d = Walking(w, w.At + new Vector3(0, 0, 30));
+        w.Step(d);
+        w.Step(d, w.See(cutscene: true));
+        Assert.StartsWith("times", d.TakeTimes());
+
+        // Stopped, and replaced by a new trip.
+        d = Walking(w, w.At + new Vector3(0, 0, 30));
+        w.Step(d);
+        d.Stop();
+        Assert.NotNull(d.TakeTimes());
+        d = Walking(w, w.At + new Vector3(0, 0, 30));
+        w.Step(d);
+        d.Go(Request(w.At, w.At + new Vector3(0, 0, -40)), Zone, w.T);
+        Assert.NotNull(d.TakeTimes());
+    }
+
+    [Fact]
     public void TheIdleTimersStartOverOnlyWhenOurInputReallyMovedTheCharacter()
     {
         var w = new World();

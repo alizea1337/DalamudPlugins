@@ -271,6 +271,89 @@ public class NavMoveTripTests
     private static TripPlan Flight(bool mountFirst = true)
         => new(new[] { new TripLeg(LegKind.Fly, new[] { Vector3.Zero, new Vector3(0, 30, 100), new Vector3(0, 1, 200) }, AirMode.Fly, Land: true) }, mountFirst, "", null);
 
+    // The real time a trip took, per kind, from its own phase changes, beside the estimate of its first way.
+
+    [Fact]
+    public void AFlightCountsItsRealMountingTakeOffCruiseAndLandingTimes()
+    {
+        var sim = new Sim();
+        var request = Request(new Vector3(0, 0, 200), mayFly: true);
+        var plan = TripTimeModel.Starting.Estimate(Flight(), request);
+        var trip = Started(sim, request, plan);
+
+        sim.Run(trip, 60);
+
+        Assert.Equal(TripPhase.Done, trip.Phase);
+        // The simulated character mounts in 1 s, lifts off 0.5 s after the jump and comes down 1 s after the press.
+        // The trip sees each change on the frame after it happens, and presses a frame after it starts a step.
+        Assert.InRange(trip.Real[TripTimeKind.Mount], 1.0, 1.0 + 5 * Frame);
+        Assert.InRange(trip.Real[TripTimeKind.TakeOff], 0.5, 0.5 + 5 * Frame);
+        Assert.InRange(trip.Real[TripTimeKind.Land], 1.0, 1.0 + 5 * Frame);
+        Assert.True(trip.Real[TripTimeKind.Fly] > 10);
+        Assert.Equal(0.0, trip.Real[TripTimeKind.Walk]);
+        // Every frame is counted once, under one kind.
+        Assert.InRange(trip.Real.Total, sim.T - 2 * Frame, sim.T);
+        Assert.Same(plan.Estimate, trip.Estimate);
+    }
+
+    [Fact]
+    public void AWalkAndARideAreCountedApart()
+    {
+        var sim = new Sim();
+        var goal = new Vector3(0, 0, 60);
+        var trip = Started(sim, Request(goal), Walk(Vector3.Zero, goal) with { MountFirst = true });
+
+        sim.Run(trip, 30);
+
+        Assert.Equal(TripPhase.Done, trip.Phase);
+        Assert.True(trip.Real[TripTimeKind.Ride] > 5, $"ride {trip.Real[TripTimeKind.Ride]}");
+        Assert.Equal(0.0, trip.Real[TripTimeKind.Walk]);
+
+        var onFoot = new Sim();
+        var walk = Started(onFoot, Request(new Vector3(0, 0, 30)), Walk(Vector3.Zero, new Vector3(0, 0, 30)));
+        onFoot.Run(walk, 20);
+        Assert.InRange(walk.Real[TripTimeKind.Walk], 4.5, 5.5);
+        Assert.Equal(0.0, walk.Real[TripTimeKind.Ride]);
+    }
+
+    [Fact]
+    public void TheTimesLineSetsEachKindsEstimateBesideItsRealTime()
+    {
+        var sim = new Sim();
+        var request = Request(new Vector3(0, 0, 200), mayFly: true);
+        var trip = new Trip(request, seed: 3, openAhead: null);
+        trip.Begin(sim.T);
+        sim.Run(trip, 0.5);
+        trip.Planned(TripTimeModel.Starting.Estimate(Flight(), request), sim.T);
+        sim.Run(trip, 60);
+
+        var line = trip.TimesLine;
+        Assert.StartsWith("times, estimated/real seconds:", line);
+        // The simulated character mounts in 1 s, lifts off 0.5 s after the jump and lands 1 s after the press (a frame or two more each).
+        Assert.Contains("mount 1.7/1.", line);
+        Assert.Contains("take-off 0.8/0.", line);
+        Assert.Contains("land 1.0/1.", line);
+        Assert.Contains("total ", line);
+        Assert.Contains("planning 0.5", line);
+        Assert.Contains("1 way", line);
+        // Kinds the trip had nothing of are left out.
+        Assert.DoesNotContain("link", line);
+        Assert.DoesNotContain("walk", line);
+    }
+
+    [Fact]
+    public void ATripStoppedBeforeItsWayWasFoundSaysSo()
+    {
+        var trip = new Trip(Request(new Vector3(0, 0, 200)), seed: 3, openAhead: null);
+        trip.Begin(0);
+        trip.Tick(new TripSense { Time = 2 });
+        trip.Stop("stopped");
+
+        Assert.Null(trip.Estimate);
+        Assert.Contains("no way was planned", trip.TimesLine);
+        Assert.Contains("planning 2.0", trip.TimesLine);
+    }
+
     [Fact]
     public void ACharacterInCombatStartsAWalkableLegWithoutMounting()
     {

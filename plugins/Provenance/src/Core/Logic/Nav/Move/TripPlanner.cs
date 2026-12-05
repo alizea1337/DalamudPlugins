@@ -90,6 +90,12 @@ public sealed record TripLeg(LegKind Kind, IReadOnlyList<Vector3> Points, AirMod
     /// <summary>A link taken, from its holder's spot to where it puts the character.</summary>
     public static TripLeg Taking(NavLink link) => new(LegKind.Link, new[] { link.From, link.To }, Link: link);
 
+    /// <summary>
+    /// How long it takes to go along it, by the <see cref="TripTimeModel"/>: walked, ridden or flown, a link taken, a ledge
+    /// crossed. The plan's mounting, take-off and landing are not in it (<see cref="TripPlan.Estimate"/> has them).
+    /// </summary>
+    public float Seconds { get; init; }
+
     /// <summary>Along its corners, in yalms (a link: none, nothing is moved along).</summary>
     public float Length
     {
@@ -109,6 +115,13 @@ public sealed record TripLeg(LegKind Kind, IReadOnlyList<Vector3> Points, AirMod
 public sealed record TripPlan(IReadOnlyList<TripLeg> Legs, bool MountFirst, string Note, string? Failure, bool Retryable = false)
 {
     internal bool NeedsTiles { get; init; }
+
+    /// <summary>How long the way should take, per kind (null for a failure, or a plan the time model hasn't seen).</summary>
+    public TripSeconds? Estimate { get; init; }
+
+    /// <summary>How long the way should take in all: its legs, plus mounting, take-off and landing.</summary>
+    public float Seconds => (float)(Estimate?.Total ?? 0);
+
     public static TripPlan Fail(string why, bool retryable = false) => new(Array.Empty<TripLeg>(), false, "", why, retryable);
 
     /// <summary>A grounded character whose take-off is obstructed can still ask the ground map for a way out.</summary>
@@ -199,8 +212,19 @@ public static class TripPlanner
     /// The trip's seed and exact mode, the same for every plan of one trip. Nothing varies yet: the candidates, the draw
     /// and the humanising pass that use them come with the next steps of the route-choice work.
     /// </param>
+    /// <param name="times">
+    /// The speeds and fixed times the plan's estimate is made from (null: <see cref="TripTimeModel.Starting"/>); the
+    /// values measured on this PC come in here.
+    /// </param>
     public static async Task<TripPlan> Plan(ITripMaps maps, TripRequest r, CancellationToken cancel, IReadOnlyList<NavLink>? links = null,
-        TripVariation variation = default)
+        TripVariation variation = default, TripTimeModel? times = null)
+    {
+        var plan = await Route(maps, r, cancel, links).ConfigureAwait(false);
+        return (times ?? TripTimeModel.Starting).Estimate(plan, r);
+    }
+
+    /// <summary>The way itself, without its times.</summary>
+    private static async Task<TripPlan> Route(ITripMaps maps, TripRequest r, CancellationToken cancel, IReadOnlyList<NavLink>? links)
     {
         if (r.InAir) return await FromTheAir(maps, r, cancel).ConfigureAwait(false);
 
