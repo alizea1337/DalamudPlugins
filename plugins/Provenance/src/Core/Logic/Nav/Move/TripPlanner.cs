@@ -209,16 +209,17 @@ public static class TripPlanner
     /// ground when they make the way quicker or are the only way. Null or empty: walking and flying only.
     /// </param>
     /// <param name="variation">
-    /// The trip's seed and exact mode, the same for every plan of one trip. Nothing varies yet: the candidates, the draw
-    /// and the humanising pass that use them come with the next steps of the route-choice work.
+    /// The trip's seed and exact mode, the same for every plan of one trip. Null: exact mode (seed 0), so a caller that
+    /// names no seed never varies by accident.
     /// </param>
     /// <param name="times">
     /// The speeds and fixed times the plan's estimate is made from (null: <see cref="TripTimeModel.Starting"/>); the
     /// values measured on this PC come in here.
     /// </param>
     public static async Task<TripPlan> Plan(ITripMaps maps, TripRequest r, CancellationToken cancel, IReadOnlyList<NavLink>? links = null,
-        TripVariation variation = default, TripTimeModel? times = null)
+        TripVariation? variation = null, TripTimeModel? times = null)
     {
+        _ = variation ?? TripVariation.ExactMode;
         var plan = await Route(maps, r, cancel, links).ConfigureAwait(false);
         return (times ?? TripTimeModel.Starting).Estimate(plan, r);
     }

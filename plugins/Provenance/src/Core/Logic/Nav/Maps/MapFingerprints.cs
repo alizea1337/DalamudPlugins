@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Numerics;
 using Provenance.Core.Logic.Nav.Air;
 using Provenance.Core.Logic.Nav.Ground;
@@ -47,4 +48,35 @@ public static class MapFingerprints
             }
         return hash.Value;
     }
+
+    /// <summary>
+    /// The fingerprint of the ground tiles a map holds inside a box of tiles (each tile's place and
+    /// <see cref="GroundTile.Fingerprint"/>, which carries the builder's version and settings): the lab tool's map and the
+    /// game's give the same one exactly when they hold the same tiles there, built alike from the same zone.
+    /// </summary>
+    public static (int Tiles, ulong Print) Ground(GroundMap ground, TileCoord low, TileCoord high)
+    {
+        var hash = Fnv.Start();
+        var tiles = 0;
+        for (var x = low.X; x <= high.X; x++)
+            for (var z = low.Z; z <= high.Z; z++)
+            {
+                if (ground.Tile(new TileCoord(x, z)) is not { } tile) continue;
+                tiles++;
+                hash.Add(x);
+                hash.Add(z);
+                hash.Add(tile.Fingerprint);
+            }
+        return (tiles, hash.Value);
+    }
+
+    /// <summary>
+    /// The map a plan was made on, for the debug log and the lab tool alike: the builders' versions, the ground tiles
+    /// round the trip (<see cref="Ground"/>) and the flight map's fingerprint (<see cref="Flight"/>; 0: none). A logged
+    /// seed replays the same way only where these agree.
+    /// </summary>
+    public static string Line(int tiles, ulong ground, ulong flight)
+        => string.Create(CultureInfo.InvariantCulture,
+            $"tile builder {TileFingerprint.BuilderVersion}, flight builder {FlightBuilderVersion}, DotRecast {TileFingerprint.Library}; "
+            + $"{tiles} ground tiles round the trip, print {ground:x16}; flight print {(flight == 0 ? "none" : flight.ToString("x16", CultureInfo.InvariantCulture))}");
 }

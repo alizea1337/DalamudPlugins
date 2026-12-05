@@ -824,14 +824,16 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
 
     /// <summary>
     /// Everything the planner is asked, for the debug log: the seed, exact mode, which map it plans on (the ground map's
-    /// revision, the zone's tiles built, the flight map's state; a seed replays only on the same map) and the request as
-    /// the lab tool's trip arguments, so a report's trip can be planned again offline.
+    /// revision, the zone's tiles built, the flight map's state, and the fingerprints the lab tool prints for the same
+    /// tiles: a seed replays only on the same map) and the request as the lab tool's trip arguments, so a report's trip
+    /// can be planned again offline.
     /// </summary>
     private void NoteAsked(TripRequest request, TripVariation variation, IReadOnlyList<NavLink> links)
     {
         var p = maps.Progress;
+        var around = TripReplay.Around(request.From, request.To);
         Note($"plan asked: seed {variation.Seed}, exact mode {(variation.Exact ? "on" : "off")}, map of zone {p.Territory} at revision {planningRevision}"
-             + $" ({p.TilesDone}/{p.TilesTotal} tiles, flight {p.Flight}), {links.Count} usable link(s)"
+             + $" ({p.TilesDone}/{p.TilesTotal} tiles, flight {p.Flight}; {maps.MapPrint(s => TripReplay.Box(request.From, request.To, around, s))}), {links.Count} usable link(s)"
              + (request.FloorHint is { } hint ? $", goal moved onto its floor from {Spot(hint)}" : "")
              + $"; replay: navlab trip {TripReplay.Arguments(saidZone, request, variation, links)}");
     }

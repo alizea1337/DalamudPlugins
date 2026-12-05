@@ -467,6 +467,42 @@ public class NavMoveTripPlannerTests
         Assert.Single(walk.Pick(new[] { Lift(Vector3.Zero, Vector3.One) }));
     }
 
+    [Fact]
+    public void ALoggedRequestReadsBackTheSameOnAGermanWindows()
+    {
+        var request = new TripRequest(new(-123.456f, 7.5f, 0.1f), new(1234.5f, -0.25f, 98.765f), 2.8f, MayFly: true, MayMount: true,
+            Mounted: false, Flying: false, Diving: false) { PreciseEnd = true, Floor = RouteFloor.Nearby };
+        var variation = new TripVariation(-42, Exact: true);
+        var before = System.Globalization.CultureInfo.CurrentCulture;
+        System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo("de-DE");
+        try
+        {
+            var logged = TripReplay.Arguments(132, request, variation, null);
+            Assert.DoesNotContain(",", logged.Replace("--links none", ""));
+            var replay = TripReplay.Read(logged.Split(' '));
+            Assert.Equal(request, replay.Request);
+            Assert.Equal(variation, replay.Variation);
+        }
+        finally { System.Globalization.CultureInfo.CurrentCulture = before; }
+    }
+
+    [Fact]
+    public void TheLoggedReplayBuildsEnoughGroundForALongTrip()
+    {
+        var shortTrip = TripReplay.Arguments(132, Request(new Vector3(0, 0, 50)), new TripVariation(1), null).Split(' ');
+        Assert.Equal("160", shortTrip[Array.IndexOf(shortTrip, "--around") + 1]);
+        var longTrip = TripReplay.Arguments(132, Request(new Vector3(900, 0, 0)), new TripVariation(1), null).Split(' ');
+        Assert.Equal("460", longTrip[Array.IndexOf(longTrip, "--around") + 1]);
+        Assert.Equal(TripReplay.MostAround, TripReplay.Around(Vector3.Zero, new Vector3(5000, 0, 0)));
+    }
+
+    [Fact]
+    public void TheLabToolNamesAnOptionNeitherItNorTheReplayKnows()
+    {
+        var args = "132 1 2 3 4 5 6 --seed 4 --excat --around 200 --whole --range 2".Split(' ');
+        Assert.Equal(new[] { "--excat" }, TripReplay.Unknown(args, new HashSet<string> { "--whole" }));
+    }
+
     private static string Describe(TripPlan plan)
         => $"{plan.Failure}|{plan.Note}|{plan.MountFirst}|" + string.Join(" / ", plan.Legs.Select(l =>
             $"{l.Kind} {l.Mode} land {l.Land} drop {l.Drop} link {l.Link?.Id} crossing {l.Crossing?.Id}: {string.Join(" ", l.Points)}"));

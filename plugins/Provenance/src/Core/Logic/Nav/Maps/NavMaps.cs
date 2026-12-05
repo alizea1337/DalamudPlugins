@@ -95,6 +95,18 @@ public sealed class NavMaps : INavMaps, IDisposable
     public uint Territory => session?.Layout.Territory ?? unmappedWard;
     public IReadOnlyList<string> AppliedFixIds => session?.AppliedFixIds ?? Array.Empty<string>();
 
+    /// <summary>
+    /// The map a plan is made on, as <see cref="MapFingerprints.Line"/> writes it: the ground tiles in a box (the one the lab
+    /// tool builds for the trip's replay), and the flight map. Reads only what is built.
+    /// </summary>
+    internal string MapPrint(Func<GroundSettings, (TileCoord Low, TileCoord High)> box)
+    {
+        if (session is not { } visit) return "no map";
+        var (low, high) = box(visit.Ground.Settings);
+        var (tiles, print) = MapFingerprints.Ground(visit.Ground, low, high);
+        return MapFingerprints.Line(tiles, print, visit.FlightPrint);
+    }
+
     /// <summary>The zone's ground map as built so far, for drawing; null with no zone.</summary>
     public GroundMap? Ground => session?.Ground;
 

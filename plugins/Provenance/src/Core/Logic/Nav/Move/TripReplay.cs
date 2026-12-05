@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Numerics;
+using Provenance.Core.Logic.Nav.Ground;
 using Provenance.Core.Logic.Nav.Links;
 
 namespace Provenance.Core.Logic.Nav.Move;
@@ -21,9 +22,43 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
     public const float DefaultRange = 1.5f;
 
     /// <summary>
+    /// The lab tool builds the ground tiles within this many yalms of the box round the trip's two points (its
+    /// <c>--around</c>) when none is given; a long trip gets more (<see cref="Around"/>), at most <see cref="MostAround"/>.
+    /// </summary>
+    public const float DefaultAround = 160f, MostAround = 600f;
+
+    /// <summary>
+    /// How far round the trip's two points the lab tool should build the ground for a replay: half the trip's length
+    /// across (a long way can bend far round a mountain or a bay), at least <see cref="DefaultAround"/>, in steps of 20.
+    /// </summary>
+    public static float Around(Vector3 from, Vector3 to)
+    {
+        var across = Vector2.Distance(new Vector2(from.X, from.Z), new Vector2(to.X, to.Z));
+        return Math.Clamp(MathF.Ceiling(across / 2 / 20) * 20, DefaultAround, MostAround);
+    }
+
+    /// <summary>The ground tiles a replay builds: those of the box round both points, widened by <paramref name="around"/>.</summary>
+    public static (TileCoord Low, TileCoord High) Box(Vector3 from, Vector3 to, float around, GroundSettings settings)
+        => (settings.TileOf(Vector3.Min(from, to) - new Vector3(around)), settings.TileOf(Vector3.Max(from, to) + new Vector3(around)));
+
+    /// <summary>The options <see cref="Read"/> knows (with or without a value); the lab tool adds its own.</summary>
+    public static readonly IReadOnlySet<string> Options = new HashSet<string>
+    {
+        "--range", "--seed", "--exact", "--air", "--dive", "--unmounted", "--no-mount", "--no-fly", "--precise", "--no-walk-off",
+        "--floor", "--links", "--walk", "--around",
+    };
+
+    /// <summary>
+    /// The options in <paramref name="args"/> that neither <see cref="Read"/> nor <paramref name="others"/> knows (a typo
+    /// would otherwise plan a different trip without a word).
+    /// </summary>
+    public static IReadOnlyList<string> Unknown(IReadOnlyList<string> args, IReadOnlySet<string> others)
+        => args.Skip(7).Where(a => a.StartsWith("--", StringComparison.Ordinal) && !Options.Contains(a) && !others.Contains(a)).Distinct().ToList();
+
+    /// <summary>
     /// The lab tool's arguments for a plan. Numbers are written so they read back exactly. Only what differs from the
     /// lab tool's defaults (mounted, may fly and mount, may walk off) is written as an option, except the range, the seed,
-    /// the floor rule and the links, which are always there.
+    /// the floor rule, the links and how much ground to build round the trip (<see cref="Around"/>), which are always there.
     /// </summary>
     public static string Arguments(uint zone, TripRequest r, TripVariation variation, IReadOnlyList<NavLink>? links)
     {
@@ -47,6 +82,8 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
         parts.Add("--links");
         var ids = links?.Select(l => l.Id).Distinct().ToList();
         parts.Add(ids is { Count: > 0 } ? string.Join(",", ids.Select(i => i.ToString(CultureInfo.InvariantCulture))) : "none");
+        parts.Add("--around");
+        parts.Add(Number(Around(r.From, r.To)));
         return string.Join(" ", parts);
     }
 

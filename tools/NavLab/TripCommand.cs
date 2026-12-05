@@ -16,7 +16,7 @@ public sealed class TripCommand : ICommand
     public string Help => "trip <territory> <x y z> <x y z> [--range R] [--seed N] [--exact] [--air] [--around N] [request options] [stage options]\n"
         + "Plans a trip from the first point to the second as the plugin does (TripPlanner): mounted and allowed to fly;\n"
         + "--air starts it in flight, --walk on foot with no mount and no flying. The ground map is built for the tiles within --around yalms (default 160) of the\n"
-        + "two points. The flight map uses the loaded layout's aetherytes. Prints the legs, checks each flight against\n"
+        + "two points (the log's replay line names enough for a long trip). The flight map uses the loaded layout's aetherytes. Prints the legs, checks each flight against\n"
         + "the zone's triangles, and shows whether the landing is joined on foot to the goal.\n"
         + "Replaying a report: the debug log's \"plan asked\" line ends with these arguments (after \"replay: navlab trip\").\n"
         + "Request options: --seed N (the trip's seed), --exact (exact mode), --precise (an exact end), --floor exact|nearby|flag,\n"
@@ -31,9 +31,11 @@ public sealed class TripCommand : ICommand
         TripReplay asked;
         try { asked = TripReplay.Read(args); }
         catch (FormatException e) { throw new BenchException(e.Message); }
+        foreach (var unknown in TripReplay.Unknown(args, LabOptions))
+            Console.WriteLine($"  warning: {unknown} is no option of the trip command; it is passed over (a typo plans another trip)");
         var request = asked.Request;
         var (from, to) = (request.From, request.To);
-        var around = GroundBench.Number(args, "--around") ?? 160f;
+        var around = GroundBench.Number(args, "--around") ?? TripReplay.DefaultAround;
         // No flight map is built for a trip that can't fly.
         var walkOnly = !request.MayFly && !request.InAir;
         var settings = GroundBench.Settings(args);
@@ -42,8 +44,7 @@ public sealed class TripCommand : ICommand
         var fixes = NavFixTable.Read(File.ReadAllText(Path.Combine(GroundBench.Resources(), "nav-fixes.json"))).For(zone.Territory);
 
         var only = new List<TileCoord>();
-        var low = settings.TileOf(Vector3.Min(from, to) - new Vector3(around));
-        var high = settings.TileOf(Vector3.Max(from, to) + new Vector3(around));
+        var (low, high) = TripReplay.Box(from, to, around, settings);
         var wanted = GroundTileBuilder.TilesToBuild(scene, settings, fixes).ToHashSet();
         for (var x = low.X; x <= high.X; x++)
             for (var z = low.Z; z <= high.Z; z++)
@@ -68,6 +69,9 @@ public sealed class TripCommand : ICommand
             }
         }
 
+        var (tiles, groundPrint) = MapFingerprints.Ground(ground, low, high);
+        var flightPrint = air == null ? 0UL : MapFingerprints.Flight(scene, AirLab.Settings(args), aetherytes);
+        Console.WriteLine($"  map: {MapFingerprints.Line(tiles, groundPrint, flightPrint)} (the same as the log's \"plan asked\" line: the same map)");
         var links = Links(asked, zone.Territory);
         Console.WriteLine($"  seed {asked.Variation.Seed}, exact mode {(asked.Variation.Exact ? "on" : "off")}, within {request.Range.ToString(CultureInfo.InvariantCulture)}"
             + $"{(request.PreciseEnd ? ", exact end" : "")}, floor {request.Floor}{(request.WalkOff ? "" : ", no walking off")}, "
@@ -127,6 +131,14 @@ public sealed class TripCommand : ICommand
         }
         return 0;
     }
+
+    /// <summary>The options the trip command reads itself, or through the bench's ground, flight and scene settings.</summary>
+    private static readonly IReadOnlySet<string> LabOptions = new HashSet<string>
+    {
+        "--around", "--whole", "--affinity", "--threads", "--tile", "--cs", "--ch", "--radius", "--slope", "--climb", "--placed-climb",
+        "--footprint", "--partition", "--stage", "--no-stage", "--festivals", "--conditional", "--all-variants", "--cell", "--widen",
+        "--margin", "--gap", "--limit",
+    };
 
     /// <summary>The zone's links from the shipped table that the request names (the table is read only when it names some).</summary>
     private static IReadOnlyList<NavLink> Links(TripReplay asked, uint territory)

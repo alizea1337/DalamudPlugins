@@ -108,6 +108,9 @@ internal sealed class MapSession
     /// <summary>The fingerprint of the scene for the air, once the zone is read (a later visit compares with it).</summary>
     private ulong flightPrint;
 
+    /// <summary>The fingerprint the zone's flight map is built for (0 before it is known, or with no flying here).</summary>
+    public ulong FlightPrint => Volatile.Read(ref flightPrint);
+
     private ZoneScene? scene;
     private HashSet<TileCoord>? zoneTiles;
     // A refresh gets a new set because it queues absent tiles for another build.

@@ -30,6 +30,9 @@ public enum TripStream : uint
 /// </summary>
 public readonly record struct TripVariation(int Seed, bool Exact = false)
 {
+    /// <summary>No variation (seed 0, exact): what a plan asked for without a trip's own variation gets.</summary>
+    public static TripVariation ExactMode => new(0, Exact: true);
+
     /// <summary>The draws for one kind of variation: they depend on the seed and the kind only.</summary>
     public TripRandom Stream(TripStream kind) => new(Seed, kind);
 }

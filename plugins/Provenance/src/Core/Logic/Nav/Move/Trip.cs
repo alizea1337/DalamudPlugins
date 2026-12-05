@@ -210,8 +210,19 @@ public sealed partial class Trip
         finalArrive = Arrival(request.Range);
     }
 
-    /// <summary>Varies ordinary arrivals within the trip's range. A measured standing position uses its requested radius.</summary>
-    private float Arrival(float range) => request.PreciseEnd ? range : MathF.Max(0.5f, range * (0.65f + 0.25f * (float)rng.NextDouble()));
+    /// <summary>
+    /// Varies ordinary arrivals within the trip's range (in exact mode always the middle of that band). A measured
+    /// standing position uses its requested radius.
+    /// </summary>
+    private float Arrival(float range)
+    {
+        if (request.PreciseEnd) return range;
+        var share = Variation.Exact ? (ArrivalLeast + ArrivalMost) / 2 : ArrivalLeast + (ArrivalMost - ArrivalLeast) * (float)rng.NextDouble();
+        return MathF.Max(0.5f, range * share);
+    }
+
+    /// <summary>An ordinary arrival stops between these shares of the trip's range.</summary>
+    private const float ArrivalLeast = 0.65f, ArrivalMost = 0.9f;
 
     public TripPhase Phase { get; private set; } = TripPhase.Planning;
 
@@ -730,7 +741,7 @@ public sealed partial class Trip
         var guard = f.Flying ? airGuard : groundGuard;
         // A corner just passed on foot: a sharp one earns a short pause.
         if (f.Next != cornerBefore && !f.Flying && !s.Mounted && f.TurnAt(cornerBefore) > SharpCorner)
-            pauseUntil = s.Time + PauseShortest + (PauseLongest - PauseShortest) * rng.NextDouble();
+            pauseUntil = s.Time + (Variation.Exact ? (PauseShortest + PauseLongest) / 2 : PauseShortest + (PauseLongest - PauseShortest) * rng.NextDouble());
         if (s.Time < pauseUntil)
         {
             guard.Hold(s.Time);
@@ -766,7 +777,7 @@ public sealed partial class Trip
             case StuckVerdict.StepAside:
                 if (!f.Flying) observedRecovery = observed ? (s.Position, wanted) : null;
                 asideIssued = false;
-                asideHeading = Heading.Wrap(wanted + (rng.Next(2) == 0 ? 1 : -1) * MathF.PI / 2);
+                asideHeading = Heading.Wrap(wanted + (Variation.Exact || rng.Next(2) == 0 ? 1 : -1) * MathF.PI / 2);
                 Enter(TripPhase.StepAside, s.Time);
                 return TripOrder.Still();
             case StuckVerdict.Fail:
@@ -926,7 +937,8 @@ public sealed partial class Trip
     {
         if (steering == null || steeringInAir != inAir)
         {
-            steering = new Steering(inAir ? SteerLimits.Flying : SteerLimits.OnFoot, rng.Next());
+            // Exact mode steers without the wander, so two trips of the same way move alike.
+            steering = new Steering(inAir ? SteerLimits.Flying : SteerLimits.OnFoot, rng.Next(), wobble: !Variation.Exact);
             steering.Reset(s.Facing);
             steeringInAir = inAir;
         }

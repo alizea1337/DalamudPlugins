@@ -212,6 +212,24 @@ public class NavMoveTripTests
     }
 
     [Fact]
+    public void InExactModeEverySeedStopsPausesAndSteersTheSame()
+    {
+        // A sharp corner (a pause), a long stretch (the wander) and a range to stop in: none of it varies in exact mode.
+        string? first = null;
+        for (var seed = 0; seed < 6; seed++)
+        {
+            var sim = new Sim();
+            var trip = new Trip(Request(new Vector3(-10, 0, 0), range: 3f), seed, null, exact: true);
+            trip.Planned(Walk(Vector3.Zero, new Vector3(0, 0, 15), new Vector3(-10, 0, 0)), 0);
+            sim.Run(trip, 20);
+            Assert.Equal(TripPhase.Done, trip.Phase);
+            var run = string.Join(";", sim.Orders.Select(o => $"{o.Move} {o.Heading:0.0000}")) + $" stopped at {sim.At}";
+            first ??= run;
+            Assert.Equal(first, run);
+        }
+    }
+
+    [Fact]
     public void TurnsAreGradualNeverASnap()
     {
         var sim = new Sim { Facing = 0 };
