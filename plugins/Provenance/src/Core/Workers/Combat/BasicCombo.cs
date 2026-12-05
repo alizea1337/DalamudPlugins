@@ -25,6 +25,8 @@ internal static unsafe class BasicCombo
     }
 
     private const uint SecondWind = 7541;
+    /// <summary>The ActionCategory row of weaponskills.</summary>
+    private const uint WeaponskillCategory = 3;
     private const uint Rampart = 7531;
 
     private static readonly Dictionary<uint, Kit> Kits = new()
@@ -75,7 +77,9 @@ internal static unsafe class BasicCombo
     {
         var am = ActionManager.Instance();
         if (am == null) return 0;
+        // Under level sync the character fights at the synced level: only the steps it can use there.
         var level = GameState.JobLevel(GameState.CurrentJob);
+        if (Services.Objects.LocalPlayer is { Level: > 0 } synced) level = Math.Min(level, synced.Level);
         var learned = kit.Combo.Where(a => Learned(a, level)).ToList();
         if (learned.Count == 0) return 0;
 
@@ -101,8 +105,15 @@ internal static unsafe class BasicCombo
             var from = actions.GetRowOrDefault(adjusted)?.ActionCombo.RowId ?? 0;
             return new Logic.Combat.ComboStep(a, adjusted, from, Ready(a, targetId) != 0);
         }).ToList();
-        return Logic.Combat.ComboChain.Next(steps, last);
+        // A continuation that stays unusable well past a cooldown (the encounter doesn't allow it): start over.
+        var stuck = Logic.Combat.ComboChain.Continuation(steps, last) is { Ready: false };
+        if (!stuck) waitingSince = null;
+        else waitingSince ??= DateTime.UtcNow;
+        var giveUp = waitingSince is { } w && DateTime.UtcNow - w > TimeSpan.FromSeconds(3);
+        return Logic.Combat.ComboChain.Next(steps, last, giveUp);
     }
+
+    private static DateTime? waitingSince;
 
     /// <summary>How long a combo stays open after a weaponskill (the game's own window is 30 seconds).</summary>
     private static readonly TimeSpan ComboWindow = TimeSpan.FromSeconds(30);
@@ -121,8 +132,12 @@ internal static unsafe class BasicCombo
     public static bool Use(uint adjustedAction, ulong targetId)
     {
         if (!ActionManager.Instance()->UseAction(ActionType.Action, adjustedAction, targetId)) return false;
-        lastUsed = adjustedAction;
-        lastUsedAt = DateTime.UtcNow;
+        // Only weaponskills carry a combo: a heal or Second Wind in between must not overwrite the step to continue.
+        if (Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Action>().GetRowOrDefault(adjustedAction)?.ActionCategory.RowId == WeaponskillCategory)
+        {
+            lastUsed = adjustedAction;
+            lastUsedAt = DateTime.UtcNow;
+        }
         return true;
     }
 

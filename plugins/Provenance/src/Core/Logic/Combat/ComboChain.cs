@@ -21,17 +21,24 @@ public static class ComboChain
     /// the one this plugin used last while the combo window is open), else the opener. 0 while the step it should be
     /// isn't ready (the global cooldown): pressing the opener then would break the combo.
     /// </summary>
-    /// <param name="steps">The kit's steps the character has learned, opener first.</param>
-    public static uint Next(IReadOnlyList<ComboStep> steps, uint last)
+    /// <param name="steps">The kit's steps the character can use at its level, opener first.</param>
+    /// <param name="giveUpWaiting">The continuation has stayed unusable longer than a cooldown lasts (an action the
+    /// encounter doesn't allow): start over with the opener rather than wait for ever.</param>
+    public static uint Next(IReadOnlyList<ComboStep> steps, uint last, bool giveUpWaiting = false)
     {
         if (steps.Count == 0) return 0;
-        if (last != 0)
-        {
-            foreach (var step in steps)
-                if (step.ComboFrom != 0 && (step.ComboFrom == last || Continues(steps, step.ComboFrom, last)))
-                    return step.Ready ? step.Adjusted : 0;
-        }
+        if (Continuation(steps, last) is { } step && !(giveUpWaiting && !step.Ready))
+            return step.Ready ? step.Adjusted : 0;
         return steps[0].Ready ? steps[0].Adjusted : 0;
+    }
+
+    /// <summary>The step that continues <paramref name="last"/>, if any.</summary>
+    public static ComboStep? Continuation(IReadOnlyList<ComboStep> steps, uint last)
+    {
+        if (last == 0) return null;
+        foreach (var step in steps)
+            if (step.ComboFrom != 0 && (step.ComboFrom == last || Continues(steps, step.ComboFrom, last))) return step;
+        return null;
     }
 
     /// <summary>
@@ -53,29 +60,41 @@ public static class ComboChain
         => gameTimerRunning && gameCombo != 0 ? gameCombo : ownLast != 0 && sinceOwnLast < window ? ownLast : 0;
 }
 
-/// <summary>Waits for the character to be out of combat for a while before the run changes jobs.</summary>
+/// <summary>How the wait for calm after a hunt stands.</summary>
+public enum CalmState { Waiting, Quiet, TimedOut }
+
+/// <summary>
+/// Waits for the character to be out of combat for a while before the run changes jobs. The overall limit runs from
+/// <see cref="Begin"/> and is never extended; a fight in between only restarts the quiet time.
+/// </summary>
 public sealed class CombatCalm(TimeSpan calm, TimeSpan limit)
 {
     private DateTime? since, started;
 
-    /// <summary>Starts waiting.</summary>
+    /// <summary>Starts waiting (once, when the last drop is in).</summary>
     public void Begin(DateTime now)
     {
         started = now;
         since = null;
     }
 
-    /// <summary>
-    /// True once the character has been out of combat for the whole calm time, or the wait has gone on for its limit
-    /// (the run moves on either way).
-    /// </summary>
-    public bool Settled(bool inCombat, DateTime now)
+    /// <summary>A fight happened (something attacked): the quiet time starts again, the limit doesn't.</summary>
+    public void Interrupted() => since = null;
+
+    /// <summary>True once the overall limit has run out.</summary>
+    public bool Expired(DateTime now) => started is { } s && now - s >= limit;
+
+    /// <summary>Quiet once out of combat for the whole calm time; TimedOut once the limit has run out first.</summary>
+    public CalmState Check(bool inCombat, DateTime now)
     {
         started ??= now;
-        if (now - started >= limit) return true;
-        if (inCombat) { since = null; return false; }
-        since ??= now;
-        return now - since >= calm;
+        if (inCombat) since = null;
+        else
+        {
+            since ??= now;
+            if (now - since >= calm) return CalmState.Quiet;
+        }
+        return now - started >= limit ? CalmState.TimedOut : CalmState.Waiting;
     }
 }
 

@@ -46,6 +46,8 @@ internal sealed unsafe class Hunter
     private DateTime nextMove;
     /// <summary>Walking closer because the target was out of sight or range from where the character stood.</summary>
     private bool closingIn;
+    /// <summary>The target attacked us (fought off whatever the order needs), rather than one picked to farm.</summary>
+    private bool defending;
     private bool stanceSet;
     private bool pauseRequested;
     private int kills;
@@ -86,6 +88,8 @@ internal sealed unsafe class Hunter
         pauseRequested = false;
         if (!IsPaused) return;
         IsPaused = false;
+        // Paused after the last drop was in: nothing left to farm.
+        if (orders.Count == 0) { step = Step.Done; return; }
         Go(Step.Gear);
     }
 
@@ -107,16 +111,27 @@ internal sealed unsafe class Hunter
         var me = Services.Objects.LocalPlayer;
         if (me == null || me.IsDead || Services.Condition[ConditionFlag.BetweenAreas]) return;
 
-        // Whatever attacks us comes first, wherever we are.
-        if (step is Step.Travel or Step.Search or Step.Calm && Attacker(me) is { } attacker)
+        // After the last drop the wait for calm has one overall limit, fights included: still fighting by then, the run
+        // stops rather than change jobs mid-fight.
+        if (orders.Count == 0 && step is not (Step.Done or Step.Failed or Step.Idle) && calm.Expired(DateTime.UtcNow))
         {
-            travel.Cancel();
-            Engage(attacker);
+            Fail("Still in combat a minute after the last drop came in. Deal with the fight, then start the order again.");
             return;
         }
 
-        // Enough already (a monster can drop more than one, another kill on the way): no more searching or travelling.
-        if (step is Step.Travel or Step.Search or Step.Approach && orders.Count > 0 && Got(Current.ItemId) >= Current.Amount)
+        // Whatever attacks us comes first, wherever we are (also on the way to a monster picked to farm).
+        if ((step is Step.Travel or Step.Search or Step.Calm || step == Step.Approach && !defending)
+            && Attacker(me) is { } attacker && attacker.GameObjectId != targetId)
+        {
+            if (step == Step.Calm) calm.Interrupted();
+            travel.Cancel();
+            Engage(attacker, defend: true);
+            return;
+        }
+
+        // Enough already (a monster can drop more than one, another kill on the way): no more searching, travelling or
+        // going for one to farm. A fight with something that attacked us is finished first.
+        if ((step is Step.Travel or Step.Search || step == Step.Approach && !defending) && orders.Count > 0 && Got(Current.ItemId) >= Current.Amount)
         {
             travel.Cancel();
             Vnav.Stop();
@@ -128,7 +143,21 @@ internal sealed unsafe class Hunter
         {
             case Step.Calm:
                 Status = "Waiting for the fight to be over";
-                if (calm.Settled(Services.Condition[ConditionFlag.InCombat], DateTime.UtcNow)) { step = Step.Done; Status = "All monster drops in"; }
+                switch (calm.Check(Services.Condition[ConditionFlag.InCombat], DateTime.UtcNow))
+                {
+                    case Logic.Combat.CalmState.Quiet when pauseRequested:
+                        IsPaused = true;
+                        pauseRequested = false;
+                        Status = "Paused";
+                        return;
+                    case Logic.Combat.CalmState.Quiet:
+                        step = Step.Done;
+                        Status = "All monster drops in";
+                        return;
+                    case Logic.Combat.CalmState.TimedOut:
+                        Fail("Still in combat a minute after the last drop came in. Deal with the fight, then start the order again.");
+                        return;
+                }
                 return;
             case Step.Gear: Gear(); return;
             case Step.Travel:
@@ -213,7 +242,7 @@ internal sealed unsafe class Hunter
                 Vector2.Distance(new Vector2(n.Position.X, n.Position.Z), spot.Position), Vector3.Distance(n.Position, me.Position))))
             .ToList();
         var mob = kind.Where(k => Logic.Combat.MobPick.Takes(k.Seen, spot.Radius)).OrderBy(k => k.Seen.FromMe).Select(k => k.Npc).FirstOrDefault();
-        if (mob != null) { Engage(mob); return; }
+        if (mob != null) { Engage(mob, defend: false); return; }
         if (DateTime.UtcNow - stepSince > SearchFor)
         {
             DebugLog.Write("hunt", $"no {spot.Name} to fight near the spawn area in zone {spot.TerritoryId}"
@@ -222,8 +251,9 @@ internal sealed unsafe class Hunter
         }
     }
 
-    private void Engage(IBattleNpc mob)
+    private void Engage(IBattleNpc mob, bool defend)
     {
+        defending = defend;
         targetId = mob.GameObjectId;
         Services.Targets.Target = mob;
         Go(Step.Approach);
@@ -234,7 +264,7 @@ internal sealed unsafe class Hunter
     private void Approach(IGameObject me)
     {
         var mob = Target();
-        if (mob == null) { Vnav.Stop(); Go(orders.Count == 0 ? Step.Calm : Step.Search); return; }
+        if (mob == null) { Vnav.Stop(); AfterFight(); return; }
         Status = $"Going for {mob.Name}";
         var distance = Vector3.Distance(me.Position, mob.Position);
         if (distance <= Range(mob))
@@ -305,8 +335,8 @@ internal sealed unsafe class Hunter
 
     private void AfterKill()
     {
-        // A fight while waiting for calm after the last drop (something attacked): back to waiting.
-        if (orders.Count == 0) { calm.Begin(DateTime.UtcNow); Go(Step.Calm); return; }
+        // A fight while waiting for calm after the last drop (something attacked): back to waiting, the quiet time anew.
+        if (orders.Count == 0) { AfterFight(); return; }
         if (Got(Current.ItemId) >= Current.Amount) { Complete(); return; }
         if (pauseRequested) { IsPaused = true; pauseRequested = false; Status = "Paused"; return; }
         Go(Step.Search);
@@ -333,6 +363,15 @@ internal sealed unsafe class Hunter
         StartTravel();
     }
 
+    /// <summary>A fight is over or left: searching again, or after the last drop back to waiting for calm.</summary>
+    private void AfterFight()
+    {
+        defending = false;
+        if (orders.Count > 0) { Go(Step.Search); return; }
+        calm.Interrupted();
+        Go(Step.Calm);
+    }
+
     private void NextSpot(IGameObject me)
     {
         spotIndex++;
@@ -349,7 +388,7 @@ internal sealed unsafe class Hunter
         givenUp.Add(mob.GameObjectId);
         Vnav.Stop();
         log($"Left {mob.Name} alone: {why}.", true);
-        Go(orders.Count == 0 ? Step.Calm : Step.Search);
+        AfterFight();
     }
 
     /// <summary>An enemy fighting us or our chocobo, nearest first.</summary>

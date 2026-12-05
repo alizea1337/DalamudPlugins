@@ -60,38 +60,54 @@ public class ComboChainTests
         uint game, bool timer, uint own, int secondsSince, uint expected)
         => Assert.Equal(expected, ComboChain.Last(game, timer, own, TimeSpan.FromSeconds(secondsSince), TimeSpan.FromSeconds(30)));
 
+    [Fact]
+    public void A_continuation_the_encounter_never_allows_gives_way_to_the_opener()
+    {
+        ComboStep[] steps = [new(2866, 7411, 0, true), new(2868, 7412, 7411, false)];
+        Assert.Equal(0u, ComboChain.Next(steps, 7411));
+        Assert.Equal(7411u, ComboChain.Next(steps, 7411, giveUpWaiting: true));
+    }
+
     private static readonly DateTime T0 = new(2026, 12, 5, 15, 0, 0, DateTimeKind.Utc);
+
+    private static CombatCalm Calm()
+    {
+        var calm = new CombatCalm(TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(60));
+        calm.Begin(T0);
+        return calm;
+    }
 
     [Fact]
     public void The_job_changes_only_after_five_seconds_out_of_combat()
     {
-        var calm = new CombatCalm(TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(60));
-        calm.Begin(T0);
-        Assert.False(calm.Settled(true, T0.AddSeconds(1)));
-        Assert.False(calm.Settled(false, T0.AddSeconds(2)));
-        Assert.False(calm.Settled(false, T0.AddSeconds(6)));
-        Assert.True(calm.Settled(false, T0.AddSeconds(7)));
+        var calm = Calm();
+        Assert.Equal(CalmState.Waiting, calm.Check(true, T0.AddSeconds(1)));
+        Assert.Equal(CalmState.Waiting, calm.Check(false, T0.AddSeconds(2)));
+        Assert.Equal(CalmState.Waiting, calm.Check(false, T0.AddSeconds(6)));
+        Assert.Equal(CalmState.Quiet, calm.Check(false, T0.AddSeconds(7)));
     }
 
     [Fact]
-    public void Combat_again_restarts_the_calm_time()
+    public void A_fight_in_between_restarts_the_quiet_time()
     {
-        var calm = new CombatCalm(TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(60));
-        calm.Begin(T0);
-        Assert.False(calm.Settled(false, T0.AddSeconds(1)));
-        Assert.False(calm.Settled(true, T0.AddSeconds(4)));
-        Assert.False(calm.Settled(false, T0.AddSeconds(5)));
-        Assert.False(calm.Settled(false, T0.AddSeconds(9)));
-        Assert.True(calm.Settled(false, T0.AddSeconds(10)));
+        var calm = Calm();
+        Assert.Equal(CalmState.Waiting, calm.Check(false, T0.AddSeconds(1)));
+        Assert.Equal(CalmState.Waiting, calm.Check(false, T0.AddSeconds(5)));
+        calm.Interrupted(); // an attacker, fought off without the calm check seeing the combat flag
+        Assert.Equal(CalmState.Waiting, calm.Check(false, T0.AddSeconds(7)));
+        Assert.Equal(CalmState.Waiting, calm.Check(false, T0.AddSeconds(11)));
+        Assert.Equal(CalmState.Quiet, calm.Check(false, T0.AddSeconds(12)));
     }
 
     [Fact]
-    public void The_wait_has_a_limit()
+    public void The_limit_is_a_timeout_not_a_quiet_finish_and_fights_dont_extend_it()
     {
-        var calm = new CombatCalm(TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(60));
-        calm.Begin(T0);
-        Assert.False(calm.Settled(true, T0.AddSeconds(59)));
-        Assert.True(calm.Settled(true, T0.AddSeconds(60)));
+        var calm = Calm();
+        calm.Interrupted();
+        Assert.Equal(CalmState.Waiting, calm.Check(true, T0.AddSeconds(59)));
+        Assert.False(calm.Expired(T0.AddSeconds(59)));
+        Assert.Equal(CalmState.TimedOut, calm.Check(true, T0.AddSeconds(60)));
+        Assert.True(calm.Expired(T0.AddSeconds(60)));
     }
 }
 
