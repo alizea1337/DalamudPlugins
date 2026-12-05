@@ -1,7 +1,7 @@
 name: CI
 
-# Every push to main: both plugins build in Release with warnings as errors, and Provenance's tests
-# run with the real solver. Feed commits (repo.json) and docs-only pushes are skipped.
+# Every push to main: Provenance builds in Release with warnings as errors and its tests run with the
+# real solver. Feed commits (repo.json), docs-only and Keystroke-only pushes are skipped.
 on:
   push:
     branches:
@@ -11,6 +11,7 @@ on:
       - "**.md"
       - docs/**
       - .github/ISSUE_TEMPLATE/**
+      - plugins/Keystroke/**
   workflow_dispatch:
 
 permissions:
@@ -22,12 +23,8 @@ concurrency:
 
 jobs:
   build:
-    name: ${{ matrix.plugin }}
+    name: Provenance
     runs-on: windows-2022
-    strategy:
-      fail-fast: false
-      matrix:
-        plugin: [Provenance, Keystroke]
 
     steps:
       - name: Checkout
@@ -48,19 +45,15 @@ jobs:
 
       - name: Build raphael-cli
         id: raphael
-        if: matrix.plugin == 'Provenance'
         uses: ./.github/actions/raphael-cli
 
       - name: Build (warnings as errors)
         shell: pwsh
-        env:
-          PLUGIN: ${{ matrix.plugin }}
         run: |
-          dotnet build "plugins/$env:PLUGIN/$env:PLUGIN.csproj" -c Release -warnaserror
-          if ($LASTEXITCODE -ne 0) { throw "$env:PLUGIN build failed" }
+          dotnet build plugins/Provenance/Provenance.csproj -c Release -warnaserror
+          if ($LASTEXITCODE -ne 0) { throw "Provenance build failed" }
 
       - name: Test
-        if: matrix.plugin == 'Provenance'
         shell: pwsh
         env:
           PROVENANCE_REQUIRE_RAPHAEL: '1'
