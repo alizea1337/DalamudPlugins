@@ -97,7 +97,7 @@ internal static unsafe class BasicCombo
 
         // The chain from the game's own combo data (Heated Slug Shot continues Heated Split Shot), continuing the combo
         // the game remembers, or the weaponskill used last while its combo window is open.
-        var last = Logic.Combat.ComboChain.Last(am->Combo.Action, am->Combo.Timer > 0, lastUsed, DateTime.UtcNow - lastUsedAt, ComboWindow);
+        var last = Memory.Last(am->Combo.Action, am->Combo.Timer > 0, DateTime.UtcNow);
         var actions = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Action>();
         var steps = learned.Select(a =>
         {
@@ -107,18 +107,10 @@ internal static unsafe class BasicCombo
         }).ToList();
         // A continuation that stays unusable well past a cooldown (the encounter doesn't allow it): start over.
         var stuck = Logic.Combat.ComboChain.Continuation(steps, last) is { Ready: false };
-        if (!stuck) waitingSince = null;
-        else waitingSince ??= DateTime.UtcNow;
-        var giveUp = waitingSince is { } w && DateTime.UtcNow - w > TimeSpan.FromSeconds(3);
-        return Logic.Combat.ComboChain.Next(steps, last, giveUp);
+        return Logic.Combat.ComboChain.Next(steps, last, Memory.GiveUpWaiting(stuck, DateTime.UtcNow));
     }
 
-    private static DateTime? waitingSince;
-
-    /// <summary>How long a combo stays open after a weaponskill (the game's own window is 30 seconds).</summary>
-    private static readonly TimeSpan ComboWindow = TimeSpan.FromSeconds(30);
-    private static uint lastUsed;
-    private static DateTime lastUsedAt;
+    internal static readonly Logic.Combat.ComboMemory Memory = new();
 
     /// <summary>The adjusted action id when it can be used on the target now; 0 otherwise.</summary>
     public static uint Ready(uint action, ulong targetId)
@@ -134,10 +126,7 @@ internal static unsafe class BasicCombo
         if (!ActionManager.Instance()->UseAction(ActionType.Action, adjustedAction, targetId)) return false;
         // Only weaponskills carry a combo: a heal or Second Wind in between must not overwrite the step to continue.
         if (Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Action>().GetRowOrDefault(adjustedAction)?.ActionCategory.RowId == WeaponskillCategory)
-        {
-            lastUsed = adjustedAction;
-            lastUsedAt = DateTime.UtcNow;
-        }
+            Memory.Used(adjustedAction, DateTime.UtcNow);
         return true;
     }
 

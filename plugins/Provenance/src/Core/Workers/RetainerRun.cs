@@ -42,6 +42,9 @@ internal sealed unsafe class RetainerRun
     /// go into bug reports, which carry no retainer names.
     /// </summary>
     private int number;
+    private sealed record StackMove(InventoryType Page, int Slot, uint Item, int Quantity,
+        InventoryType Destination, int DestinationSlot, int BeforeDestination);
+    private StackMove? pendingMove;
     private Step step = Step.Idle;
     private DateTime waitUntil;
     private DateTime deadline;
@@ -65,6 +68,7 @@ internal sealed unsafe class RetainerRun
         work.Clear();
         foreach (var r in retainers.Where(r => r.Items.Count > 0)) work.Enqueue(r);
         current = null;
+        pendingMove = null;
         Failure = null;
         IsPaused = false;
         pauseRequested = false;
@@ -84,6 +88,7 @@ internal sealed unsafe class RetainerRun
 
     public void Cancel()
     {
+        if (step == Step.Withdraw && current is { } open) Data.RetainerCache.Capture(core.Config, open.Retainer);
         travel.Cancel();
         Interact.Close("InventoryRetainerLarge");
         Interact.Close("InventoryRetainer");
@@ -204,6 +209,29 @@ internal sealed unsafe class RetainerRun
     {
         var items = current!.Value.Items;
         var inv = InventoryManager.Instance();
+        if (inv == null)
+        {
+            if (DateTime.UtcNow >= deadline) Fail("Could not read the retainer inventory.");
+            return;
+        }
+        if (pendingMove is { } move)
+        {
+            var page = inv->GetInventoryContainer(move.Page);
+            var slot = page == null || !page->IsLoaded ? null : page->GetInventorySlot(move.Slot);
+            var dest = inv->GetInventoryContainer(move.Destination);
+            var arrival = dest == null || !dest->IsLoaded ? null : dest->GetInventorySlot(move.DestinationSlot);
+            var moved = slot == null || arrival == null ? 0 : Logic.Run.RetainerWithdrawal.Confirmed(move.Quantity,
+                slot->GetBaseItemId() == move.Item ? (int)slot->GetQuantity() : 0, move.BeforeDestination,
+                arrival->GetBaseItemId() == move.Item ? (int)arrival->GetQuantity() : 0);
+            if (moved == 0)
+            {
+                if (DateTime.UtcNow >= deadline) Fail("Could not confirm the withdrawal from the retainer.");
+                return;
+            }
+            movedThisRetainer[move.Item] = movedThisRetainer.GetValueOrDefault(move.Item) + moved;
+            log(L($"Took {moved}× {core.Plans.Catalog!.ItemName(move.Item)} from retainer {number}."), false);
+            pendingMove = null;
+        }
         foreach (var (item, amount) in items)
         {
             if (movedThisRetainer.GetValueOrDefault(item) >= amount) continue;
@@ -221,15 +249,24 @@ internal sealed unsafe class RetainerRun
                     if (dstSlot < 0) { Fail(L("Your bags are full; make room and start again.")); return; }
                     Status = L($"Taking {core.Plans.Catalog!.ItemName(item)} from retainer {number}");
                     var qty = (int)slot->GetQuantity();
+                    var dest = inv->GetInventoryContainer(dstType);
+                    var arrival = dest == null || !dest->IsLoaded ? null : dest->GetInventorySlot(dstSlot);
+                    if (arrival == null) { Fail("Could not read the destination bag slot."); return; }
+                    var before = arrival->GetBaseItemId() == item ? (int)arrival->GetQuantity() : 0;
                     inv->MoveItemSlot(page, (ushort)s, dstType, (ushort)dstSlot, true);
-                    movedThisRetainer[item] = movedThisRetainer.GetValueOrDefault(item) + qty;
-                    log(L($"Took {qty}× {core.Plans.Catalog!.ItemName(item)} from retainer {number}."), false);
+                    pendingMove = new(page, s, item, qty, dstType, dstSlot, before);
+                    deadline = DateTime.UtcNow.AddSeconds(10);
                     Wait(0.6);
                     return; // one move per tick, so the game keeps up
                 }
             }
             // Nothing (more) of it here: remembered contents were out of date.
             movedThisRetainer[item] = amount;
+        }
+        if (!Data.RetainerCache.Capture(core.Config, current.Value.Retainer))
+        {
+            if (DateTime.UtcNow >= deadline) Fail("Could not confirm the items left on the retainer.");
+            return;
         }
         Go(Step.Dismiss, 15);
     }
@@ -270,8 +307,8 @@ internal sealed unsafe class RetainerRun
     {
         Failure = message;
         Status = message;
-        step = Step.Failed;
         Cancel();
+        step = Step.Failed;
     }
 
     private void Wait(double seconds) => waitUntil = DateTime.UtcNow.AddSeconds(seconds);

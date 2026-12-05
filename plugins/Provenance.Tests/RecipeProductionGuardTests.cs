@@ -1,4 +1,5 @@
 using System;
+using Provenance.Core.Logic.Combat;
 using Provenance.Modules.Orders.Logic;
 using Xunit;
 
@@ -7,6 +8,57 @@ namespace Provenance.Tests;
 public sealed class RecipeProductionGuardTests
 {
     private static readonly DateTime Start = new(2026, 1, 1);
+
+    [Fact]
+    public void A_knockout_during_a_hosted_hunt_yield_holds_with_the_hunt_reason()
+    {
+        var guard = new RecipeProductionGuard();
+        guard.RequestStop(Start, resumeAfterHunt: true);
+        var calm = new CombatCalm(TimeSpan.FromSeconds(5), TimeSpan.FromMinutes(1));
+        calm.Begin(Start);
+        Assert.Equal(ProductionAction.FinishHunt, guard.Next(Start, false, false, false, postDrop: true));
+        calm.Interrupted(Start.AddSeconds(5), CalmInterruption.Knockout);
+        Assert.False(calm.Expired(Start.AddMinutes(2)));
+        Assert.Equal(ProductionAction.HuntTimedOut, guard.Next(Start.AddMinutes(2), false, false, false, postDrop: true));
+        Assert.Contains("knocked out", calm.UnconfirmedReason);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_busy_scene_after_the_drop_requires_review_even_while_yielding(bool stopping)
+    {
+        var guard = new RecipeProductionGuard();
+        if (stopping) guard.RequestStop(Start);
+        Assert.Equal(ProductionAction.Wait, guard.Next(Start, true, false, false, postDrop: true));
+        Assert.Equal(ProductionAction.HuntTimedOut, guard.Next(Start.AddSeconds(30), true, false, false, postDrop: true));
+    }
+
+    [Fact]
+    public void A_sale_or_pause_request_finishes_only_the_post_drop_check()
+    {
+        var guard = new RecipeProductionGuard();
+        guard.RequestStop(Start);
+        Assert.Equal(ProductionAction.FinishHunt, guard.Next(Start, false, false, false, postDrop: true));
+    }
+
+    [Fact]
+    public void A_non_resuming_owner_releases_its_child_at_the_quiet_boundary()
+    {
+        var guard = new RecipeProductionGuard();
+        guard.RequestStop(Start);
+        Assert.Equal(ProductionAction.FinishHunt, guard.Next(Start, false, false, false, postDrop: true));
+        Assert.Equal(ProductionAction.Wait, guard.AfterHuntTick(paused: false));
+        Assert.Equal(ProductionAction.Stop, guard.AfterHuntTick(paused: true));
+    }
+
+    [Fact]
+    public void Logbook_can_retain_the_quiet_hunter_for_resume()
+    {
+        var guard = new RecipeProductionGuard();
+        guard.RequestStop(Start, resumeAfterHunt: true);
+        Assert.Equal(ProductionAction.YieldHunt, guard.AfterHuntTick(paused: true));
+    }
 
     [Fact]
     public void Stopping_an_errand_releases_it_immediately_even_in_a_busy_scene()

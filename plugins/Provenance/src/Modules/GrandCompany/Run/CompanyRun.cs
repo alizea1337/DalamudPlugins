@@ -112,6 +112,7 @@ internal sealed class CompanyRun : IActivity
         if (!Services.PlayerState.IsLoaded || Services.Objects.LocalPlayer == null ||
             Services.Condition[ConditionFlag.BetweenAreas] || Services.Condition[ConditionFlag.BetweenAreas51])
         {
+            if (phase == Phase.Prepare) preparation.InterruptQuiet();
             if (loadingBy == default) loadingBy = DateTime.UtcNow.AddMinutes(2);
             if (DateTime.UtcNow >= loadingBy) Stop(L("The area did not finish loading."), true, true);
             return;
@@ -285,9 +286,10 @@ internal sealed class CompanyRun : IActivity
         if (phase == Phase.Prepare)
         {
             // The player may have delivered a missing item by hand while the workers were paused.
-            preparation.Cancel();
             prepared = false;
             preparationProblem = null;
+            if (preparation.ResumeForOfficer()) return;
+            preparation.Cancel();
         }
         VisitOfficer();
     }

@@ -33,7 +33,8 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     private string? firstBlock, otherExpedition, requestedPause, requestedStop;
     private DateTimeOffset deadline, checkWindowsAt, nextDeparture, checkSalesAt;
     private DateTimeOffset? firstOpening;
-    private LogEntry? windowEntry;
+    private LogEntry? windowEntry, pausedHunt;
+    private bool resurveyAfterHunt;
 
     public bool Active => phase != Phase.Ended;
     public bool Paused => phase == Phase.Paused;
@@ -67,7 +68,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
                 else Choose(now, runUntil);
                 break;
             case Phase.Work:
-                Work(now);
+                Work(now, sellOutputs && freeSlots < SellBelowFreeSlots);
                 break;
             case Phase.Confirm:
                 if (worker.Recorded(Current!) == true) { Added++; AfterEntry(); }
@@ -226,7 +227,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         End(L("All entries in this log are complete."), false);
     }
 
-    private void Work(DateTimeOffset now)
+    private void Work(DateTimeOffset now, bool saleDue)
     {
         var entry = Current!;
         if (!workerStopping && worker.Recorded(entry) == true && !worker.Finished) RequestWorkerStop(now);
@@ -249,10 +250,31 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         var failure = worker.Failure;
         var windowClosed = worker.WindowClosed;
         var credited = worker.Recorded(entry) == true;
+        var yieldedHunt = worker.PausedAfterHunt;
+        if (requestedPause != null && requestedStop == null && yieldedHunt)
+        {
+            pausedHunt = entry;
+            Hold("Paused");
+            return;
+        }
         worker.Cancel();
         if (credited) Added++;
         if (requestedStop is { } stop) { End(stop, stopProblem); return; }
         if (requestedPause != null) { Hold(L("Paused")); return; }
+        if (yieldedHunt && saleDue && (stoppingForBags || resurveyAfterHunt) && sales?.TryBegin() == true)
+        {
+            Current = null;
+            resurveyAfterHunt = false;
+            phase = Phase.Selling;
+            return;
+        }
+        if (resurveyAfterHunt)
+        {
+            resurveyAfterHunt = false;
+            Current = null;
+            NewSurvey();
+            return;
+        }
         if (credited) { AfterEntry(); return; }
         if (stoppingForBags && failure == null)
         {
@@ -298,10 +320,21 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         RequestWorkerStop(now);
     }
 
-    public void Resume()
+    public void Resume(DateTimeOffset now)
     {
         if (!Paused) return;
         failed.Clear();
+        if (pausedHunt is { } entry)
+        {
+            pausedHunt = null;
+            resurveyAfterHunt = true;
+            Current = entry;
+            worker.ResumeHuntCheck();
+            phase = Phase.Work;
+            deadline = now.AddMinutes(3);
+            return;
+        }
+        resurveyAfterHunt = false;
         checkSalesAt = default;
         NewSurvey();
     }
@@ -317,7 +350,8 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
             RequestWorkerStop(now);
             return;
         }
-        if (phase == Phase.Work) worker.Cancel();
+        if (phase == Phase.Work || pausedHunt != null) worker.Cancel();
+        pausedHunt = null;
         if (phase == Phase.Selling) sales!.Cancel();
         End(reason, problem);
     }

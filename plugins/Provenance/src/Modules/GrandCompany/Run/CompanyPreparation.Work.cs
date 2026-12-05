@@ -22,7 +22,11 @@ internal sealed partial class CompanyPreparation
     /// <summary>Rebuild from live bags after each kind of work, including partial purchases and incidental catches.</summary>
     private void PlanWork()
     {
-        if (core.Plans.Catalog == null || Stock.InBags() is not { } bags) return;
+        if (core.Plans.Catalog == null || Stock.InBags() is not { } bags)
+        {
+            if (DateTime.UtcNow >= deadline) End("Could not read the supplies for the next step.", review: true);
+            return;
+        }
         foreach (var id in bags.Keys.Where(id => !reserved.ContainsKey(id) && CompanyOfficer.IsEquipment(id)).ToArray())
             bags[id] = Usable(id);
         var options = core.Plans.OptionsFor(Catalog) with
@@ -34,7 +38,10 @@ internal sealed partial class CompanyPreparation
             BaitOnHand = InBags,
         };
         options = baitRestocks.ForPlan(options, id => core.Plans.BookOffer(id) is { } offer ? (Affordable(offer), offer.Who) : null, InBags);
-        var materials = CompanyMaterials.Build(requests, Catalog, bags, options, CompanyOfficer.Stock, Unavailable);
+        var handInStock = reserved.Keys.ToDictionary(id => id, CompanyOfficer.Stock);
+        var materials = CompanyMaterials.Build(requests, Catalog, bags, options, id => handInStock[id], Unavailable);
+        int HuntBaseline(uint id) => handInStock.TryGetValue(id, out var stock)
+            ? stock.NormalQuality + stock.HighQuality : bags.GetValueOrDefault(id);
         skipped = materials.Skipped;
         var plan = materials.Plan;
         keep = requests.Select(r => r.ItemId).Concat(plan.Lines.Select(l => l.ItemId)).ToHashSet();
@@ -80,7 +87,7 @@ internal sealed partial class CompanyPreparation
             return;
         }
 
-        var hunts = sourceRetries.Select(MaterialStops.Hunts(core, plan, out var noSpot), h => h.ItemId);
+        var hunts = sourceRetries.Select(MaterialStops.Hunts(core, plan, HuntBaseline, out var noSpot), h => h.ItemId);
         if (noSpot is { } missing)
         {
             Block(missing, L("there is no reachable hunting spot for the selected combat job."));
@@ -88,7 +95,7 @@ internal sealed partial class CompanyPreparation
         }
         if (hunts.Count > 0)
         {
-            foreach (var h in hunts) targetCounts[h.ItemId] = Usable(h.ItemId) + h.Amount;
+            foreach (var h in hunts) targetCounts[h.ItemId] = h.Goal.Target;
             Set(Step.Hunt, L("Getting materials from monsters"), TimeSpan.FromHours(1));
             hunter.Begin(hunts, core.Config.Combat.ClassJob);
             return;
@@ -278,7 +285,7 @@ internal sealed partial class CompanyPreparation
         }
         foreach (var id in unfinished)
             if (!blocked.ContainsKey(id) && sourceRetries.BlockAfterFailure(id, batchSize)) Block(id, problem);
-        ReleaseWorker();
+        if (step != Step.Hunt || !hunter.PostDrop) ReleaseWorker();
         Replan();
     }
 

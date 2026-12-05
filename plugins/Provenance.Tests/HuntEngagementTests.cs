@@ -1,0 +1,196 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Provenance.Core.Logic.Combat;
+using Provenance.Core.Logic.Orders;
+using Provenance.Core.Logic.Planning;
+using Provenance.Core.Logic.Run;
+using Xunit;
+
+namespace Provenance.Tests;
+
+public sealed class HuntEngagementTests
+{
+    [Fact]
+    public void Dispatching_an_empty_hunt_finishes_without_a_quiet_check()
+    {
+        Assert.Equal(HuntStep.NoOrders, HuntGoal.FirstStep(0));
+        Assert.Equal(HuntStep.Gear, HuntGoal.FirstStep(1));
+    }
+
+    [Theory]
+    [InlineData(8u, false)] // Carpenter, with Machinist configured.
+    [InlineData(31u, true)]
+    public void An_attacker_during_the_final_check_interrupts_quiet_on_either_job(uint currentJob, bool defend)
+    {
+        var start = DateTime.UnixEpoch;
+        var calm = new CombatCalm(TimeSpan.FromSeconds(5), TimeSpan.FromMinutes(1));
+        Assert.Equal(CalmState.Waiting, calm.Check(false, start));
+        Assert.Equal(defend, calm.ObserveAttacker(currentJob, combatJob: 31, hasKit: true, start.AddSeconds(4)));
+        Assert.Equal(CalmState.Waiting, calm.Check(false, start.AddSeconds(6)));
+        Assert.Equal(defend, calm.ObserveAttacker(currentJob, 31, true, start.AddSeconds(59)));
+        Assert.True(calm.Expired(start.AddMinutes(1)));
+    }
+
+    [Fact]
+    public void A_loaded_monster_130_yalms_away_is_seen_and_selected_in_a_large_area()
+    {
+        var seen = MobPick.OfKind(new[] { (Id: 12991u, Distance: 130), (Id: 1u, Distance: 10) },
+            12991, m => m.Id, m => new MobSeen(true, false, false, m.Distance, m.Distance));
+        Assert.True(MobPick.Takes(Assert.Single(seen).Seen, 98));
+        Assert.Equal("1 seen: 1 to fight", MobPick.Why(seen.Select(m => m.Seen).ToList(), 98));
+    }
+
+    [Theory]
+    [InlineData(true, false, false, true)]
+    [InlineData(true, true, false, false)]
+    [InlineData(false, false, false, false)]
+    [InlineData(false, true, true, true)]
+    public void First_strike_rechecks_demand_claim_and_defence(bool needed, bool fighting, bool defending, bool strike)
+        => Assert.Equal(strike, HuntEngagement.MayStrike(needed, fighting, defending));
+
+    [Theory]
+    [InlineData(true, true, true, true, true)]
+    [InlineData(true, true, true, false, false)]
+    [InlineData(false, true, true, true, false)]
+    [InlineData(true, false, true, true, false)]
+    [InlineData(true, true, false, true, false)]
+    public void Farming_a_passive_source_requires_a_live_offensive_target(bool combatant, bool alive,
+        bool targetable, bool offensive, bool farm)
+        => Assert.Equal(farm, new HuntCombatant(combatant, alive, targetable).Farm(offensive));
+
+    [Fact]
+    public void Crossing_range_or_promoting_the_same_target_preserves_the_limit()
+    {
+        var fight = new HuntEngagement();
+        var start = DateTime.UnixEpoch;
+        Assert.True(fight.Select(10, false, start));
+        Assert.False(fight.Defending);
+        Assert.False(fight.Select(10, true, start.AddSeconds(1))); // Promote without retargeting.
+        Assert.True(fight.Defending);
+        for (var i = 2; i < 120; i++)
+            Assert.Equal(HuntLimit.Continue, fight.CheckLimit(start.AddSeconds(i), pause: true, postDrop: false));
+        Assert.Equal(HuntLimit.Pause, fight.CheckLimit(start.AddSeconds(120), pause: true, postDrop: false));
+        Assert.Equal(HuntLimit.Continue, fight.CheckLimit(start.AddSeconds(120), pause: true, postDrop: true));
+        fight.Clear();
+        Assert.True(fight.Select(10, true, start.AddSeconds(125)));
+        Assert.Equal(HuntLimit.Continue, fight.CheckLimit(start.AddSeconds(126), true, false));
+    }
+
+    [Theory]
+    [InlineData(0, 4)]
+    [InlineData(4, 0)]
+    public void Dismissing_before_the_next_poll_counts_moved_stock_only_once(int left, int credited)
+    {
+        var sampler = new RetainerSampling();
+        var now = DateTime.UnixEpoch;
+        var cached = 0;
+        if (sampler.Due(now, beforeDismiss: false)) cached = 4;
+        var moved = RetainerWithdrawal.Confirmed(before: 4, remaining: left, bagBefore: 0, bagNow: credited);
+        Assert.Equal(credited, moved);
+        Assert.False(sampler.Due(now.AddMilliseconds(600), beforeDismiss: false));
+        if (sampler.Due(now.AddMilliseconds(650), beforeDismiss: true)) cached = left;
+        Assert.Equal(left, cached);
+
+        var order = new Order();
+        order.Add(FakeCatalog.Fang, 8);
+        var plan = Planner.Build(order, new FakeCatalog(), new Dictionary<uint, int> { [FakeCatalog.Fang] = moved + cached },
+            new PlannerOptions { CountOwnedTargets = true });
+        var goal = new HuntGoal(moved, plan[FakeCatalog.Fang]!.Remaining);
+        Assert.Equal(4, goal.Amount);
+        Assert.False(goal.Met(moved));
+    }
+
+    [Theory]
+    [InlineData(120, 20)]
+    [InlineData(100, 0)]
+    public void A_partial_withdrawal_waits_for_the_destination_stack(int bagNow, int moved)
+        => Assert.Equal(moved, RetainerWithdrawal.Confirmed(100, 80, 100, bagNow));
+
+    [Theory]
+    [InlineData(true, 4, 8, 8, true)]   // Four genuinely new items after planning.
+    [InlineData(false, 8, 8, 12, false)] // The order asks for four more than the eight owned.
+    public void Dispatch_preserves_the_stock_policy_and_credits_new_drops(bool countOwned, int atPlan,
+        int atStart, int target, bool complete)
+    {
+        var order = new Order();
+        order.Add(FakeCatalog.Fang, countOwned ? 8 : 4);
+        var plan = Planner.Build(order, new FakeCatalog(), new Dictionary<uint, int> { [FakeCatalog.Fang] = atPlan },
+            new PlannerOptions { CountOwnedTargets = countOwned });
+        var goal = new HuntGoal(atPlan, plan[FakeCatalog.Fang]!.Remaining);
+        Assert.Equal(target, goal.Target);
+        Assert.Equal(complete, goal.Met(atStart));
+    }
+
+    [Theory]
+    [InlineData(100ul, true)]
+    [InlineData(200ul, true)]
+    [InlineData(300ul, false)]
+    public void A_passive_combatant_fighting_the_character_or_companion_is_defended(ulong target, bool defend)
+        => Assert.Equal(defend, HuntEngagement.Defends(true, true, target, 100, 200));
+
+    [Theory]
+    [InlineData(0, true, false, "Calm")]
+    [InlineData(1, true, false, "Pause")]
+    [InlineData(1, false, true, "Gear")]
+    [InlineData(1, false, false, "Travel")]
+    public void Crediting_items_chooses_a_pause_before_the_next_trip(int left, bool pause, bool gear, string next)
+        => Assert.Equal(next, HuntGoal.AfterCredit(left, pause, gear).ToString());
+
+    [Fact]
+    public void A_defensive_fight_at_two_minutes_continues_until_the_final_drop_deadline()
+    {
+        var start = DateTime.UnixEpoch;
+        var fight = new HuntEngagement();
+        fight.Select(10, true, start);
+        var calm = new CombatCalm(TimeSpan.FromSeconds(5), TimeSpan.FromMinutes(1));
+        calm.Begin(start.AddSeconds(90));
+        foreach (var seconds in new[] { 120, 149 })
+        {
+            Assert.Equal(HuntLimit.Continue, fight.CheckLimit(start.AddSeconds(seconds), false, calm.Active));
+            Assert.False(calm.Expired(start.AddSeconds(seconds)));
+        }
+        Assert.True(calm.Expired(start.AddSeconds(150)));
+    }
+
+    [Fact]
+    public void A_companion_can_be_summoned_again_after_each_successful_stance()
+    {
+        var attempts = new HuntAttempts();
+        for (var cycle = 0; cycle < 5; cycle++)
+        {
+            Assert.Equal(CompanionAction.Summon, attempts.Companion(false, true, false));
+            Assert.Equal(CompanionAction.Stance, attempts.Companion(true, false, false));
+            Assert.Equal(CompanionAction.Continue, attempts.Companion(true, false, true));
+        }
+    }
+
+    [Fact]
+    public void Persistent_companion_or_mount_refusals_exhaust_the_attempts()
+    {
+        var companion = new HuntAttempts();
+        var mount = new HuntAttempts();
+        for (var i = 0; i < 4; i++)
+        {
+            Assert.Equal(CompanionAction.Stance, companion.Companion(summoned: true, canSummon: false, stanceSet: false));
+            Assert.Equal(MountAction.Dismount, mount.Mount(mounted: true));
+        }
+        Assert.Equal(CompanionAction.Continue, companion.Companion(true, false, false));
+        Assert.Equal(MountAction.GiveUp, mount.Mount(true));
+        Assert.Equal(MountAction.Continue, mount.Mount(false));
+    }
+
+    [Fact]
+    public void A_companion_that_keeps_vanishing_before_its_stance_still_runs_out_of_attempts()
+    {
+        var attempts = new HuntAttempts();
+        var actions = 0;
+        for (var i = 0; i < 20; i++)
+        {
+            if (attempts.Companion(false, true, false) != CompanionAction.Continue) actions++;
+            if (attempts.Companion(true, false, false) != CompanionAction.Continue) actions++;
+        }
+        Assert.Equal(4, actions);
+        Assert.Equal(CompanionAction.Continue, attempts.Companion(false, true, false));
+    }
+}

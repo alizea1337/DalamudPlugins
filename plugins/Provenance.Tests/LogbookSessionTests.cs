@@ -18,6 +18,8 @@ public class LogbookSessionTests
         public readonly Dictionary<uint, LogOpportunity> Routes = [];
         public readonly List<(uint Id, int Gil)> Starts = [];
         public bool Stopping, Cancelled;
+        public bool PausedAfterHunt { get; set; }
+        public void ResumeHuntCheck() { PausedAfterHunt = Finished = false; }
         public bool Finished { get; set; }
         public string? Failure { get; set; }
         public bool NeedsReview { get; set; }
@@ -91,6 +93,53 @@ public class LogbookSessionTests
         run.Tick(Now, 134, sellOutputs: true, freeSlots: 12);
         Frames(run, Now.AddSeconds(1));
         Assert.Equal(Far.Id, worker.Starts[1].Id);
+    }
+
+    [Fact]
+    public void A_hunt_pause_retains_the_worker_and_rechecks_before_a_sale_or_second_recipe()
+    {
+        var worker = new Worker();
+        var seller = new SaleVisit();
+        var run = new LogSession(worker, [Near, Far], 5000, sales: seller);
+        Frames(run, Now);
+        run.Pause(Now);
+        Frames(run, Now.AddSeconds(3));
+        Assert.False(run.Paused);
+        worker.PausedAfterHunt = worker.Finished = true;
+        Frames(run, Now.AddSeconds(10));
+        Assert.True(run.Paused);
+        Assert.False(worker.Cancelled);
+        run.Resume(Now.AddMinutes(2));
+        run.Tick(Now.AddMinutes(2), 134, securityStop: "Bag reserve", sellOutputs: true, freeSlots: 2);
+        Assert.False(worker.Finished);
+        Assert.Equal(0, seller.Visits);
+        Assert.Single(worker.Starts);
+        worker.Finished = worker.PausedAfterHunt = true;
+        run.Tick(Now.AddMinutes(2).AddSeconds(5), 134, securityStop: "Bag reserve", sellOutputs: true, freeSlots: 2);
+        Assert.Equal(1, seller.Visits);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_terminal_hunt_failure_while_yielding_holds_both_the_sale_and_second_recipe(bool pause)
+    {
+        var worker = new Worker();
+        var seller = new SaleVisit();
+        var run = new LogSession(worker, [Near, Far], 5000, sales: seller);
+        Frames(run, Now);
+        if (pause) run.Pause(Now);
+        run.Tick(Now, 134, securityStop: pause ? null : "Bag reserve", sellOutputs: true, freeSlots: pause ? 15 : 2);
+        Assert.True(worker.Stopping);
+        Assert.False(run.Paused);
+        Assert.Equal(0, seller.Visits);
+        worker.NeedsReview = worker.Finished = true;
+        worker.Failure = "Combat timed out";
+        Frames(run, Now.AddMinutes(1));
+        Assert.Equal(worker.Failure, run.Status);
+        Assert.True(run.Paused);
+        Assert.Single(worker.Starts);
+        Assert.Equal(0, seller.Visits);
     }
 
     [Fact]
@@ -271,7 +320,7 @@ public class LogbookSessionTests
         Assert.Contains("Copper Ore", run.Status);
         Assert.Equal(1, run.Added);
         worker.Credit[Near.Id] = true;
-        run.Resume();
+        run.Resume(Now);
         Frames(run, Now.AddMinutes(3));
         Assert.False(run.Active);
         Assert.Equal(2, worker.Starts.Count);
@@ -296,7 +345,7 @@ public class LogbookSessionTests
         Assert.Contains(Timed.Name, run.Status);
         Assert.Empty(worker.Starts);
         worker.Routes[Timed.Id] = new(0);
-        run.Resume();
+        run.Resume(Now);
         Frames(run, Now.AddMinutes(31), limit);
         Assert.Single(worker.Starts);
     }
@@ -312,7 +361,7 @@ public class LogbookSessionTests
         Assert.True(run.Paused);
         Assert.Equal(opens, run.NextWindow);
         Assert.Empty(worker.Starts);
-        run.Resume();
+        run.Resume(Now);
         Frames(run, Now, Now.AddHours(2));
         Assert.Equal(opens, run.NextWindow);
         Frames(run, Now.AddMinutes(50), Now.AddHours(2));
@@ -345,7 +394,7 @@ public class LogbookSessionTests
         Assert.Contains("gearset", run.Status);
         Assert.Empty(worker.Starts);
         worker.Credit[Near.Id] = false;
-        run.Resume();
+        run.Resume(Now);
         Frames(run, Now);
         Assert.Equal(Near.Id, Assert.Single(worker.Starts).Id);
     }
@@ -400,7 +449,7 @@ public class LogbookSessionTests
         Assert.Equal(busy, run.Status);
         Assert.Empty(worker.Starts);
         busy = null;
-        run.Resume();
+        run.Resume(Now);
         Frames(run, Now.AddHours(1));
         Assert.Single(worker.Starts);
     }
@@ -459,17 +508,21 @@ public class LogbookSessionTests
         Assert.Single(worker.Starts);
     }
 
-    [Fact]
-    public void Uncertain_craft_requires_review_even_when_another_recipe_is_available()
+    [Theory]
+    [InlineData("Check your last synthesis.")]
+    [InlineData("Still in combat a minute after the last drop came in. Deal with the fight, then start the order again.")]
+    [InlineData("The character was knocked out before the hunt could confirm five quiet seconds after the last drop.")]
+    [InlineData("The game stayed busy while preparing this recipe.")]
+    public void Review_holds_the_second_entry_and_keeps_the_original_reason(string reason)
     {
         var worker = new Worker();
         var run = Make(worker, Near, Far);
         Frames(run, Now);
-        worker.Failure = "Check your last synthesis.";
+        worker.Failure = reason;
         worker.NeedsReview = worker.Finished = true;
         Frames(run, Now.AddSeconds(1));
         Assert.True(run.Paused);
-        Assert.Equal("Check your last synthesis.", run.Status);
+        Assert.Equal(reason, run.Status);
         Assert.Single(worker.Starts);
     }
 }

@@ -8,7 +8,10 @@ internal interface IRecipeProduction
     void StartSession();
     void Begin(RecipeInfo recipe, int minimumQuality = 0);
     void Tick();
-    void RequestStop();
+    bool PausedAfterHunt { get; }
+    void ResumeHuntCheck();
+    void InterruptHuntCheck();
+    void RequestStop(bool resumeAfterHunt = false);
     void Cancel();
     bool OwnsSynthesis(uint itemId);
     bool Finished { get; }

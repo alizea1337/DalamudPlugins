@@ -12,7 +12,7 @@ namespace Provenance.Core.Workers;
 internal static class MaterialStops
 {
     /// <summary>Monster drops still needed, with spawn areas the combat job can handle and the character can reach.</summary>
-    public static List<HuntOrder> Hunts(CoreContext core, Plan plan, out uint? noSpot)
+    public static List<HuntOrder> Hunts(CoreContext core, Plan plan, Func<uint, int> bagCount, out uint? noSpot)
     {
         noSpot = null;
         var catalog = core.Plans.Catalog!;
@@ -27,7 +27,7 @@ internal static class MaterialStops
                 .Where(s => reach.TryGetValue(s.TerritoryId, out var r) ? r : reach[s.TerritoryId] = Teleporter.CanReach(s.TerritoryId))
                 .ToList();
             if (spots.Count == 0) { noSpot ??= line.ItemId; continue; }
-            orders.Add(new HuntOrder(line.ItemId, line.Remaining, spots));
+            orders.Add(new HuntOrder(line.ItemId, new Logic.Combat.HuntGoal(bagCount(line.ItemId), line.Remaining), spots));
         }
         return orders;
     }

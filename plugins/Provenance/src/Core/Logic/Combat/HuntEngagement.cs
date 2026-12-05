@@ -1,0 +1,88 @@
+using System;
+
+namespace Provenance.Core.Logic.Combat;
+
+internal readonly record struct HuntCombatant(bool Combatant, bool Alive, bool Targetable)
+{
+    public bool Live => Combatant && Alive && Targetable;
+    public bool Farm(bool offensiveTarget) => Live && offensiveTarget;
+}
+
+internal sealed class HuntEngagement
+{
+    public ulong Target { get; private set; }
+    private DateTime started;
+
+    public bool Defending { get; set; }
+
+    public bool Select(ulong target, bool defend, DateTime now)
+    {
+        Defending = defend;
+        if (target == Target) return false;
+        Target = target;
+        started = now;
+        return true;
+    }
+
+    public void Clear()
+    {
+        Target = 0;
+        Defending = false;
+    }
+
+    public HuntLimit CheckLimit(DateTime now, bool pause, bool postDrop)
+    {
+        if (Target == 0 || postDrop && Defending || now - started < TimeSpan.FromMinutes(2)) return HuntLimit.Continue;
+        return pause && !postDrop ? HuntLimit.Pause : HuntLimit.Leave;
+    }
+
+    public static bool MayStrike(bool needed, bool fighting, bool defending) => defending || needed && !fighting;
+    public static bool Defends(bool live, bool fighting, ulong target, ulong player, ulong buddy)
+        => live && fighting && (target == player || buddy != 0 && target == buddy);
+}
+
+internal enum HuntLimit { Continue, Leave, Pause }
+internal enum HuntStep { Idle, Gear, Travel, Search, Approach, Fight, Loot, Calm, Done, Failed, NoOrders }
+internal enum AfterHuntDrop { Calm, Pause, Gear, Travel }
+
+internal readonly record struct HuntGoal(int Start, int Amount)
+{
+    public static HuntStep FirstStep(int orders) => orders == 0 ? HuntStep.NoOrders : HuntStep.Gear;
+
+    public static AfterHuntDrop AfterCredit(int remainingOrders, bool pausing, bool preparingGear)
+    {
+        if (remainingOrders == 0) return AfterHuntDrop.Calm;
+        if (pausing) return AfterHuntDrop.Pause;
+        return preparingGear ? AfterHuntDrop.Gear : AfterHuntDrop.Travel;
+    }
+
+    public int Target => Start + Amount;
+    public bool Met(int bags) => bags >= Target;
+}
+
+internal enum CompanionAction { Continue, Summon, Stance }
+internal enum MountAction { Continue, Dismount, GiveUp }
+
+internal sealed class HuntAttempts
+{
+    private int used;
+
+    public CompanionAction Companion(bool summoned, bool canSummon, bool stanceSet)
+    {
+        // Only a chocobo that is out with its stance set counts as a success and renews the attempts, so one that keeps
+        // vanishing before its stance is confirmed still runs out of them.
+        if (summoned && stanceSet) used = 0;
+        if (!summoned) return canSummon && Take() ? CompanionAction.Summon : CompanionAction.Continue;
+        return !stanceSet && Take() ? CompanionAction.Stance : CompanionAction.Continue;
+    }
+
+    public MountAction Mount(bool mounted)
+        => !mounted ? MountAction.Continue : Take() ? MountAction.Dismount : MountAction.GiveUp;
+
+    private bool Take()
+    {
+        if (used >= 4) return false;
+        used++;
+        return true;
+    }
+}

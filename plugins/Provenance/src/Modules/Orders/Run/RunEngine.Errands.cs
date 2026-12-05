@@ -37,17 +37,18 @@ internal sealed partial class RunEngine
             : stops == 1 ? L($"Buying {buying} items from {stops} vendor.") : L($"Buying {buying} items from {stops} vendors."), false);
     }
 
-    private List<HuntOrder> HuntOrders(out uint? noSpot) => MaterialStops.Hunts(core, ActivePlan, out noSpot);
+    private List<HuntOrder> HuntOrders(out uint? noSpot) => MaterialStops.Hunts(core, ActivePlan, GameState.BagCount, out noSpot);
 
     /// <summary>Monster drops after the vendors, before gathering.</summary>
     private void StartHunt()
     {
+        plans.RefreshForHunt();
         var orders = HuntOrders(out _);
         if (orders.Count == 0) { StartGatherOrCraft(); return; }
         Stage = RunStage.Hunt;
         Headline = L("Farming monster drops");
         Hunt.Begin(orders, core.Config.Combat.ClassJob);
-        var farming = string.Join(", ", orders.Select(o => $"{o.Amount}× {core.Plans.Catalog!.ItemName(o.ItemId)}"));
+        var farming = string.Join(", ", orders.Select(o => $"{o.Goal.Amount}× {core.Plans.Catalog!.ItemName(o.ItemId)}"));
         var farmer = Core.Logic.Character.ClassJobs.Abbreviation(core.Config.Combat.ClassJob);
         Add(L($"Farming {farming} as {farmer}."), false);
     }

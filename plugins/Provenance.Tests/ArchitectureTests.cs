@@ -55,6 +55,23 @@ public class ArchitectureTests
     private sealed record Breach(string File, string What, int Line, string Text);
 
     [Fact]
+    public void The_hunter_and_order_run_read_the_same_duty_flags()
+    {
+        var src = SourceFolder();
+        foreach (var file in new[] { "Core/Workers/Hunter.cs", "Modules/Orders/Run/RunEngine.Safety.cs" })
+        {
+            var caller = CodeOnly(File.ReadAllText(Path.Combine(src, file)));
+            Assert.Contains("GameState.InDuty", caller);
+            Assert.DoesNotContain("ConditionFlag.BoundByDuty", caller);
+        }
+
+        var state = CodeOnly(File.ReadAllText(Path.Combine(src, "Core/Game/GameState.cs")));
+        var duty = Regex.Match(state, @"\bInDuty\s*=>\s*([^;]+);").Groups[1].Value;
+        var flags = Regex.Matches(duty, @"ConditionFlag\.(\w+)").Select(m => m.Groups[1].Value).Order();
+        Assert.Equal(new[] { "BoundByDuty", "BoundByDuty56", "BoundByDuty95" }, flags);
+    }
+
+    [Fact]
     public void Modules_and_the_core_keep_to_themselves()
     {
         var src = SourceFolder();

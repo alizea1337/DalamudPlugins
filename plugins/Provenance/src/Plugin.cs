@@ -481,6 +481,8 @@ public sealed class Plugin : IDalamudPlugin
     {
         try
         {
+            var player = Services.Objects.LocalPlayer;
+            Core.Workers.Combat.BasicCombo.Memory.Observe(player?.ClassJob.RowId ?? 0, player is { IsDead: false });
             var pause = TickPause();
             GameState.AreaLoads.Observe(pause.Loading);
             // First: YesAlready and TextAdvance stand aside before a run that just started or resumed does anything.

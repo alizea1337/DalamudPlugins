@@ -106,6 +106,7 @@ internal sealed class LogbookRun(CoreContext core, IReadOnlyDictionary<LogKind, 
             Services.Condition[ConditionFlag.BetweenAreas] || Services.Condition[ConditionFlag.BetweenAreas51])
         {
             outputs?.Tick();
+            if (Kind == LogKind.Crafting) core.RecipeProduction.InterruptHuntCheck();
             if (loadingBy == default) loadingBy = now.AddMinutes(2);
             if (now >= loadingBy) Stop(L("The area did not finish loading."), true, true);
             return;
@@ -118,6 +119,7 @@ internal sealed class LogbookRun(CoreContext core, IReadOnlyDictionary<LogKind, 
         outputs!.Tick();
         if (!outputs.InventoryReady)
         {
+            if (Kind == LogKind.Crafting) core.RecipeProduction.InterruptHuntCheck();
             if (loadingBy == default) loadingBy = now.AddMinutes(2);
             if (now >= loadingBy) Stop(L("Your bags did not finish loading."), true, true);
             return;
@@ -154,7 +156,7 @@ internal sealed class LogbookRun(CoreContext core, IReadOnlyDictionary<LogKind, 
         if (LogSession.InventoryBlocker(free, core.Config.Security.MinFreeSlots) is { } inventory &&
             !(core.Config.LogbookSellWhenLow && free < LogSession.SellBelowFreeSlots && (outputs?.HasOutputs == true || outputs?.HasPendingOutputs == true)))
         { Services.Chat.PrintError("[Provenance] " + inventory); return; }
-        session!.Resume();
+        session!.Resume(DateTimeOffset.UtcNow);
     }
 
     public void Stop(string? reason = null, bool problem = false, bool now = false)

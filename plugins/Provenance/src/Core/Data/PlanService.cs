@@ -243,6 +243,13 @@ internal sealed class PlanService : IDisposable
         Rebuild();
     }
 
+    // Dispatch pairs the planner's remaining quantity with the physical bags on this framework tick.
+    public void RefreshForHunt()
+    {
+        (stockSource ?? this).RefreshStock();
+        Tick();
+    }
+
     private void RefreshStock()
     {
         nextStockCheck = DateTime.UtcNow.AddSeconds(1);

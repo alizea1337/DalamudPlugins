@@ -50,6 +50,8 @@ internal interface ILogWorker
     string Status { get; }
     bool Finished { get; }
     string? Failure { get; }
+    bool PausedAfterHunt => false;
+    void ResumeHuntCheck() { }
     bool NeedsReview => false;
     bool WindowClosed => false;
     void RequestStop();

@@ -25,19 +25,22 @@ internal static unsafe class RetainerCache
         InventoryType.RetainerPage5, InventoryType.RetainerPage6, InventoryType.RetainerPage7, InventoryType.RetainerCrystals,
     };
 
-    private static DateTime next;
+    private static readonly Logic.Run.RetainerSampling Sampling = new();
 
     /// <summary>Framework thread; snapshots the open retainer about once a second.</summary>
-    public static void Tick(Configuration config)
+    public static void Tick(Configuration config) => Capture(config);
+
+    // Before closing a withdrawal window the live contents supersede the usual polling interval.
+    public static bool Capture(Configuration config, ulong? expectedRetainer = null)
     {
-        if (DateTime.UtcNow < next || !Services.PlayerState.IsLoaded) return;
-        next = DateTime.UtcNow.AddSeconds(1);
+        if (!Services.PlayerState.IsLoaded || !Sampling.Due(DateTime.UtcNow, expectedRetainer.HasValue)) return false;
         var rm = RetainerManager.Instance();
         var retainer = rm == null ? null : rm->GetActiveRetainer();
-        if (retainer == null || retainer->RetainerId == 0) return;
+        if (retainer == null || retainer->RetainerId == 0 || expectedRetainer.HasValue && expectedRetainer != retainer->RetainerId) return false;
         var inv = InventoryManager.Instance();
+        if (inv == null) return false;
         var first = inv->GetInventoryContainer(InventoryType.RetainerPage1);
-        if (first == null || !first->IsLoaded) return;
+        if (first == null || !first->IsLoaded) return false;
 
         var items = new Dictionary<uint, int>();
         foreach (var type in Pages)
@@ -54,9 +57,10 @@ internal static unsafe class RetainerCache
 
         var mine = For(config, Services.PlayerState.ContentId, create: true)!;
         var stock = new RetainerStock { Name = retainer->NameString, SeenUtc = DateTime.UtcNow, Items = items };
-        if (mine.TryGetValue(retainer->RetainerId, out var old) && SameItems(old.Items, items)) { old.SeenUtc = stock.SeenUtc; return; }
+        if (mine.TryGetValue(retainer->RetainerId, out var old) && SameItems(old.Items, items)) { old.SeenUtc = stock.SeenUtc; return true; }
         mine[retainer->RetainerId] = stock;
         config.Save();
+        return true;
     }
 
     public static Dictionary<ulong, RetainerStock>? For(Configuration config, ulong contentId, bool create = false)

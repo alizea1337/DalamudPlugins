@@ -68,6 +68,23 @@ public class ComboChainTests
         Assert.Equal(7411u, ComboChain.Next(steps, 7411, giveUpWaiting: true));
     }
 
+    [Theory]
+    [InlineData(true, 31u, 7411u, true)]
+    [InlineData(false, 31u, 0u, false)]
+    [InlineData(true, 19u, 0u, false)]
+    public void Fallback_and_wait_survive_target_changes_but_end_on_death_or_job_change(
+        bool alive, uint job, uint expected, bool stillWaiting)
+    {
+        var memory = new ComboMemory();
+        memory.Observe(31, true);
+        memory.Used(7411, T0);
+        memory.GiveUpWaiting(true, T0);
+        memory.Observe(job, alive);
+        memory.Observe(31, true); // Raised, or changed back before using another action.
+        Assert.Equal(expected, memory.Last(0, false, T0.AddSeconds(4)));
+        Assert.Equal(stillWaiting, memory.GiveUpWaiting(true, T0.AddSeconds(4)));
+    }
+
     private static readonly DateTime T0 = new(2026, 12, 5, 15, 0, 0, DateTimeKind.Utc);
 
     private static CombatCalm Calm()
@@ -93,17 +110,185 @@ public class ComboChainTests
         var calm = Calm();
         Assert.Equal(CalmState.Waiting, calm.Check(false, T0.AddSeconds(1)));
         Assert.Equal(CalmState.Waiting, calm.Check(false, T0.AddSeconds(5)));
-        calm.Interrupted(); // an attacker, fought off without the calm check seeing the combat flag
+        calm.Interrupted(T0.AddSeconds(5)); // an attacker, fought off without the calm check seeing the combat flag
         Assert.Equal(CalmState.Waiting, calm.Check(false, T0.AddSeconds(7)));
         Assert.Equal(CalmState.Waiting, calm.Check(false, T0.AddSeconds(11)));
         Assert.Equal(CalmState.Quiet, calm.Check(false, T0.AddSeconds(12)));
     }
 
     [Fact]
+    public void Combat_seen_after_a_busy_spell_reports_the_combat_timeout()
+    {
+        var calm = Calm();
+        calm.Begin(T0);
+        calm.Interrupted(T0.AddSeconds(10), CalmInterruption.Unobserved); // an event scene during the fight
+        calm.Observe(inCombat: true, T0.AddSeconds(15));                 // the scene ends, the fight goes on
+        Assert.True(calm.Expired(T0.AddSeconds(61)));
+        Assert.StartsWith("Still in combat", calm.TimeoutReason);
+    }
+
+    [Theory]
+    [InlineData(null, null, null)]
+    [InlineData(null, CalmInterruption.Unobserved, CalmInterruption.Unobserved)]
+    [InlineData(CalmInterruption.Unobserved, null, CalmInterruption.Unobserved)]
+    [InlineData(CalmInterruption.Knockout, CalmInterruption.Unobserved, CalmInterruption.Knockout)]
+    [InlineData(CalmInterruption.Duty, CalmInterruption.Unobserved, CalmInterruption.Duty)]
+    [InlineData(CalmInterruption.Unobserved, CalmInterruption.Duty, CalmInterruption.Duty)]
+    [InlineData(null, CalmInterruption.Knockout, CalmInterruption.Knockout)]
+    public void A_deadline_check_is_classified_once_with_knockouts_and_duties_first(
+        CalmInterruption? seen, CalmInterruption? reported, CalmInterruption? expected)
+        => Assert.Equal(expected, CombatCalm.Classify(seen, reported));
+
+    [Fact]
+    public void A_busy_scene_during_combat_through_the_deadline_keeps_the_busy_reason()
+    {
+        var calm = Calm();
+        calm.Begin(T0);
+        for (var s = 10; s <= 61; s++)
+        {
+            // Each frame the caller reports the scene: the check is Unobserved, so combat is not observed meanwhile.
+            if (CombatCalm.Classify(null, CalmInterruption.Unobserved) is { } why) calm.Interrupted(T0.AddSeconds(s), why);
+            else calm.Observe(inCombat: true, T0.AddSeconds(s));
+        }
+        Assert.True(calm.Expired(T0.AddSeconds(61)));
+        Assert.StartsWith("Could not confirm five quiet seconds after the last drop while the game was busy", calm.TimeoutReason);
+    }
+
+    [Fact]
+    public void A_busy_spell_that_lasts_to_the_deadline_keeps_its_own_reason()
+    {
+        var calm = Calm();
+        calm.Begin(T0);
+        calm.Observe(inCombat: false, T0.AddSeconds(5));
+        calm.Interrupted(T0.AddSeconds(10), CalmInterruption.Unobserved);
+        Assert.True(calm.Expired(T0.AddSeconds(61)));
+        Assert.StartsWith("Could not confirm five quiet seconds", calm.TimeoutReason);
+    }
+
+    [Fact]
+    public void Losing_a_drop_before_credit_returns_to_farming_and_cancels_the_old_deadline()
+    {
+        var goal = new HuntGoal(4, 2);
+        var calm = new CombatCalm(TimeSpan.FromSeconds(5), TimeSpan.FromMinutes(1));
+        calm.ObserveDrops(goal.Met(5), T0);
+        Assert.False(calm.Active);
+        calm.ObserveDrops(goal.Met(6), T0.AddSeconds(1));
+        Assert.True(calm.Active);
+        calm.ObserveDrops(goal.Met(5), T0.AddSeconds(50));
+        Assert.False(calm.Active);
+        Assert.False(calm.Expired(T0.AddSeconds(61)));
+
+        var replacement = T0.AddMinutes(2);
+        calm.ObserveDrops(goal.Met(6), replacement);
+        Assert.Equal(CalmState.Waiting, calm.Check(true, replacement.AddSeconds(59)));
+        Assert.Equal(CalmState.TimedOut, calm.Check(true, replacement.AddMinutes(1)));
+    }
+
+    [Fact]
+    public void Observing_full_bags_during_defence_never_moves_the_deadline()
+    {
+        var calm = Calm();
+        calm.Begin(T0.AddSeconds(50));
+        Assert.Equal(CalmState.TimedOut, calm.Check(true, T0.AddMinutes(1)));
+    }
+
+    [Fact]
+    public void An_acknowledged_pause_ends_the_old_window_and_resume_needs_fresh_quiet()
+    {
+        var calm = Calm();
+        calm.Check(false, T0);
+        Assert.Equal(CalmState.Quiet, calm.Check(false, T0.AddSeconds(5)));
+        calm.Reset();
+        var resume = T0.AddMinutes(2);
+        calm.Begin(resume);
+        Assert.Equal(CalmState.Waiting, calm.Check(false, resume));
+        Assert.Equal(CalmState.Quiet, calm.Check(false, resume.AddSeconds(5)));
+        Assert.Equal(CalmState.Waiting, calm.Check(true, resume.AddSeconds(6)));
+        Assert.Equal(CalmState.Waiting, calm.Check(false, resume.AddSeconds(7)));
+    }
+
+    [Theory]
+    [InlineData(true, CalmState.Paused)]
+    [InlineData(false, CalmState.Quiet)]
+    public void Published_quiet_can_pause_or_be_revoked_on_the_dispatch_frame(bool pause, CalmState safe)
+    {
+        var calm = Calm();
+        calm.Check(false, T0);
+        Assert.Equal(CalmState.Quiet, calm.Check(false, T0.AddSeconds(5)));
+        Assert.Equal(CalmState.Waiting, calm.Check(true, T0.AddSeconds(5.2), pause));
+        Assert.Equal(CalmState.Waiting, calm.Check(false, T0.AddSeconds(6), pause));
+        Assert.Equal(safe, calm.Check(false, T0.AddSeconds(11), pause));
+        Assert.Equal(!pause, calm.Active);
+    }
+
+    [Fact]
+    public void A_pause_pressed_after_done_is_acknowledged_on_the_next_frame()
+    {
+        var calm = Calm();
+        calm.Check(false, T0);
+        Assert.Equal(CalmState.Quiet, calm.Check(false, T0.AddSeconds(5)));
+        Assert.Equal(CalmState.Paused, calm.Check(false, T0.AddSeconds(5.1), true));
+        Assert.False(calm.Active);
+    }
+
+    [Fact]
+    public void Quiet_at_59_8_seconds_is_still_safe_to_consume_at_60_2()
+    {
+        var calm = Calm();
+        calm.Check(false, T0.AddSeconds(54.8));
+        Assert.Equal(CalmState.Quiet, calm.Check(false, T0.AddSeconds(59.8)));
+        Assert.False(calm.Expired(T0.AddSeconds(60.2)));
+        Assert.Equal(CalmState.Quiet, calm.Check(false, T0.AddSeconds(60.2)));
+
+        // An attacker before handoff opens a fresh minute, once.
+        Assert.Equal(CalmState.Waiting, calm.Check(true, T0.AddSeconds(61)));
+        Assert.Equal(CalmState.Waiting, calm.Check(true, T0.AddSeconds(120.9)));
+        Assert.Equal(CalmState.TimedOut, calm.Check(true, T0.AddSeconds(121)));
+    }
+
+    [Theory]
+    [InlineData(CalmInterruption.Duty)]
+    [InlineData(CalmInterruption.Knockout)]
+    public void A_suspension_after_published_quiet_gives_an_active_fight_a_fresh_minute(CalmInterruption why)
+    {
+        var calm = Calm();
+        calm.Check(false, T0);
+        Assert.Equal(CalmState.Quiet, calm.Check(false, T0.AddSeconds(5)));
+        var interrupted = T0.AddMinutes(2);
+        calm.Interrupted(interrupted, why);
+        var returned = interrupted.AddMinutes(2);
+        Assert.False(calm.Expired(returned));
+        calm.Begin(returned); // The hunter can resume in Approach or Fight before it reaches its calm step.
+        Assert.False(calm.Expired(returned.AddSeconds(59)));
+        Assert.True(calm.Expired(returned.AddMinutes(1)));
+        Assert.Equal(CalmState.TimedOut, calm.Check(true, returned.AddMinutes(1)));
+        Assert.Contains("Still in combat", calm.TimeoutReason);
+    }
+
+    [Theory]
+    [InlineData(CalmInterruption.Duty, 180)]
+    [InlineData(CalmInterruption.Knockout, 90)]
+    public void Returning_from_a_duty_or_raise_during_the_quiet_wait_requires_five_fresh_seconds(
+        CalmInterruption why, int secondsAway)
+    {
+        var calm = Calm();
+        Assert.Equal(CalmState.Waiting, calm.Check(false, T0));
+        var interrupted = T0.AddSeconds(4);
+        calm.Interrupted(interrupted, why);
+        var returned = interrupted.AddSeconds(secondsAway);
+        calm.Interrupted(returned.AddMilliseconds(-1), why);
+        Assert.True(calm.Active);
+        Assert.False(calm.Expired(returned));
+        Assert.Equal(CalmState.Waiting, calm.Check(false, returned));
+        Assert.Equal(CalmState.Waiting, calm.Check(false, returned.AddMilliseconds(4999)));
+        Assert.Equal(CalmState.Quiet, calm.Check(false, returned.AddSeconds(5)));
+    }
+
+    [Fact]
     public void The_limit_is_a_timeout_not_a_quiet_finish_and_fights_dont_extend_it()
     {
         var calm = Calm();
-        calm.Interrupted();
+        calm.Interrupted(T0.AddSeconds(5));
         Assert.Equal(CalmState.Waiting, calm.Check(true, T0.AddSeconds(59)));
         Assert.False(calm.Expired(T0.AddSeconds(59)));
         Assert.Equal(CalmState.TimedOut, calm.Check(true, T0.AddSeconds(60)));

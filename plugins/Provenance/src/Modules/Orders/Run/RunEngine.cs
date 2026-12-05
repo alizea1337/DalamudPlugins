@@ -5,6 +5,7 @@ using Dalamud.Game.ClientState.Conditions;
 using Provenance.Core;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
+using Provenance.Core.Logic.Combat;
 using Provenance.Core.Logic.Planning;
 using Provenance.Core.Logic.Run;
 using Provenance.Core.Workers;
@@ -378,7 +379,13 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         if (working && Stage == RunStage.Vendors) Shopper.Tick();
         if (working && Stage == RunStage.Retainers) Retainers.Tick();
         if (working && Stage == RunStage.TurnIn) TurnIn.Tick();
-        if (working && Stage == RunStage.Hunt) Hunt.Tick();
+        if (Stage == RunStage.Hunt)
+        {
+            if (working) Hunt.Tick();
+            else if (!Hunt.IsPaused && Hunt.ObserveDrops())
+                Hunt.CheckDeadline(knockedOut ? CalmInterruption.Knockout : pausedForDuty ? CalmInterruption.Duty : null);
+            if (Hunt.UnsafeToContinue) { Stop(Hunt.Failure!, true, now: true); return; }
+        }
         var workerTicked = working && Stage == RunStage.Gather && !craftingBetween && tripSpot == null;
         if (workerTicked) TickWorker(worker);
         // Whoever works (the gatherer, the crafter meanwhile, nobody while paused): a fisher with the rod out, a

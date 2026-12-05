@@ -4,6 +4,7 @@ using Provenance.Core;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Catalog;
+using Provenance.Core.Logic.Combat;
 using Provenance.Core.Logic.Gathering;
 using Provenance.Core.Logic.Run;
 using Provenance.Core.Workers;
@@ -49,6 +50,7 @@ internal sealed partial class RunEngine
 
         public bool Finished { get; private set; } = true;
         public bool NeedsReview { get; private set; }
+        public bool PausedAfterHunt => Finished && run.Active && run.Stage == RunStage.Hunt && run.Hunt.IsPaused;
         public string? Failure { get; private set; }
         public bool OwnsSynthesis(uint itemId) => !Finished && run.Crafting && run.Crafter.SynthesisUnderWay
             && run.Crafter.Current?.Recipe.ItemId == itemId;
@@ -58,6 +60,7 @@ internal sealed partial class RunEngine
             {
                 if (Failure != null) return Failure;
                 if (departure != null) return L("Leaving the gathering point");
+                if (guard.Stopping && run.Active && run.Stage == RunStage.Hunt) return run.Hunt.Status;
                 if (guard.Stopping && !Finished) return stoppingWithRod ? L("Reeling in") : L("Finishing the current craft");
                 if (pendingStart) return L("Waiting to start the recipe");
                 return run.Detail.Length > 0 ? run.Detail : run.Headline;
@@ -116,9 +119,26 @@ internal sealed partial class RunEngine
             }
             var synthesis = run.Active && run.Crafting && run.Crafter.SynthesisUnderWay;
             var fishing = run.ReelingIn || (run.fishBegun && run.Fish.HandlingCatch && run.Fish.GearOut);
-            switch (guard.Next(DateTime.UtcNow, Scene.Busy, synthesis, fishing))
+            var postDrop = run.Active && run.Stage == RunStage.Hunt && run.Hunt.ObserveDrops();
+            var scene = Scene.Busy;
+            if (postDrop && run.Hunt.CheckDeadline(scene ? CalmInterruption.Unobserved : null)) { HoldHuntFailure(); return; }
+            var decision = guard.Next(DateTime.UtcNow, scene, synthesis, fishing, postDrop);
+            if (decision == ProductionAction.FinishHunt)
+            {
+                run.Hunt.RequestPause();
+                run.Hunt.Tick();
+                if (run.Hunt.Failure != null) { HoldHuntFailure(); return; }
+                decision = guard.AfterHuntTick(run.Hunt.IsPaused);
+            }
+            switch (decision)
             {
                 case ProductionAction.Wait: return;
+                case ProductionAction.YieldHunt:
+                    Finished = true;
+                    return;
+                case ProductionAction.HuntTimedOut:
+                    HoldHuntFailure();
+                    return;
                 case ProductionAction.StopTimedOut:
                 case ProductionAction.SceneTimedOut:
                     Failure = synthesis ? L("Could not confirm the end of synthesis. Check your materials.")
@@ -180,21 +200,43 @@ internal sealed partial class RunEngine
             CheckEnd();
         }
 
+        private void HoldHuntFailure()
+        {
+            Failure = run.Hunt.Failure ?? run.Hunt.UnconfirmedReason;
+            NeedsReview = true;
+            Cancel();
+        }
+
+        public void InterruptHuntCheck()
+        {
+            if (run.Active && run.Stage == RunStage.Hunt) run.Hunt.InterruptQuiet();
+        }
+
+        public void ResumeHuntCheck()
+        {
+            if (!PausedAfterHunt) return;
+            guard = new RecipeProductionGuard();
+            guard.RequestStop(DateTime.UtcNow, resumeAfterHunt: true);
+            run.Hunt.Resume();
+            Finished = false;
+        }
+
         private void CheckEnd()
         {
             if (run.Active || run.ReelingIn) return;
             Finished = true;
-            NeedsReview = run.Crafter.ResultNeedsReview || run.windDownNeedsReview || run.scripReview != null;
+            NeedsReview = run.Phase == RunPhase.Stopped && run.Stage == RunStage.Hunt && run.Hunt.UnsafeToContinue
+                || run.Crafter.ResultNeedsReview || run.windDownNeedsReview || run.scripReview != null;
             if (run.scripReview != null) Failure = run.scripReview;
             else if (run.windDownNeedsReview) Failure = CheckFishingGear;
             else if (NeedsReview || run.Phase == RunPhase.Stopped) Failure = run.Detail;
             else Failure = run.Crafter.History.FirstOrDefault(h => h.Skipped != null).Skipped;
         }
 
-        public void RequestStop()
+        public void RequestStop(bool resumeAfterHunt = false)
         {
             if (Finished || guard.Stopping) return;
-            guard.RequestStop(DateTime.UtcNow);
+            guard.RequestStop(DateTime.UtcNow, resumeAfterHunt);
             if (run.Active)
             {
                 run.CancelNodeTrip();

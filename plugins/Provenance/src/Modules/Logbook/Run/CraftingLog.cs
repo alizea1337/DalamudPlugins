@@ -74,6 +74,8 @@ internal sealed class CraftingLog(CoreContext core) : ILogDiscipline
     public bool Finished => failure != null || core.RecipeProduction.Finished;
     public string? Failure => failure ?? core.RecipeProduction.Failure;
     public bool NeedsReview => failure == null && core.RecipeProduction.NeedsReview;
-    public void RequestStop() => core.RecipeProduction.RequestStop();
+    public bool PausedAfterHunt => core.RecipeProduction.PausedAfterHunt;
+    public void ResumeHuntCheck() => core.RecipeProduction.ResumeHuntCheck();
+    public void RequestStop() => core.RecipeProduction.RequestStop(resumeAfterHunt: true);
     public void Cancel() => core.RecipeProduction.Cancel();
 }

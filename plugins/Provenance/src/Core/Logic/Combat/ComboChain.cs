@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace Provenance.Core.Logic.Combat;
 
@@ -60,46 +61,133 @@ public static class ComboChain
         => gameTimerRunning && gameCombo != 0 ? gameCombo : ownLast != 0 && sinceOwnLast < window ? ownLast : 0;
 }
 
-/// <summary>How the wait for calm after a hunt stands.</summary>
-public enum CalmState { Waiting, Quiet, TimedOut }
-
-/// <summary>
-/// Waits for the character to be out of combat for a while before the run changes jobs. The overall limit runs from
-/// <see cref="Begin"/> and is never extended; a fight in between only restarts the quiet time.
-/// </summary>
-public sealed class CombatCalm(TimeSpan calm, TimeSpan limit)
+internal sealed class ComboMemory
 {
-    private DateTime? since, started;
+    private uint job, last;
+    private DateTime used;
+    private DateTime? waiting;
 
-    /// <summary>Starts waiting (once, when the last drop is in).</summary>
-    public void Begin(DateTime now)
+    public void Observe(uint currentJob, bool alive)
     {
-        started = now;
-        since = null;
+        if (!alive || job != currentJob)
+        {
+            last = 0;
+            waiting = null;
+        }
+        job = currentJob;
     }
 
-    /// <summary>A fight happened (something attacked): the quiet time starts again, the limit doesn't.</summary>
-    public void Interrupted() => since = null;
+    public void Used(uint action, DateTime now) { last = action; used = now; }
 
-    /// <summary>True once the overall limit has run out.</summary>
-    public bool Expired(DateTime now) => started is { } s && now - s >= limit;
+    public uint Last(uint game, bool timer, DateTime now)
+        => ComboChain.Last(game, timer, last, now - used, TimeSpan.FromSeconds(30));
 
-    /// <summary>Quiet once out of combat for the whole calm time; TimedOut once the limit has run out first.</summary>
-    public CalmState Check(bool inCombat, DateTime now)
+    public bool GiveUpWaiting(bool stuck, DateTime now)
     {
-        started ??= now;
-        if (inCombat) since = null;
-        else
-        {
-            since ??= now;
-            if (now - since >= calm) return CalmState.Quiet;
-        }
-        return now - started >= limit ? CalmState.TimedOut : CalmState.Waiting;
+        if (!stuck) waiting = null;
+        else waiting ??= now;
+        return waiting is { } since && now - since > TimeSpan.FromSeconds(3);
+    }
+}
+
+/// <summary>How the wait for calm after a hunt stands.</summary>
+public enum CalmState { Waiting, Quiet, Paused, TimedOut }
+
+public enum CalmInterruption { Combat, Duty, Knockout, Unobserved }
+
+/// <summary>The minute runs until quiet is observed. A duty or raise suspends observation until the run returns.</summary>
+public sealed class CombatCalm(TimeSpan calm, TimeSpan limit)
+{
+    private DateTime? since, deadline;
+    private CalmInterruption interruption;
+    private bool Suspended => interruption is CalmInterruption.Duty or CalmInterruption.Knockout;
+    public bool Active { get; private set; }
+
+    internal void ObserveDrops(bool allSatisfied, DateTime now)
+    {
+        if (allSatisfied == Active) return;
+        if (allSatisfied) Begin(now);
+        else Reset();
+    }
+
+    public void Begin(DateTime now)
+    {
+        if (Active && !Suspended) return;
+        Active = true;
+        deadline = now + limit;
+        interruption = CalmInterruption.Combat;
+    }
+
+    /// <summary>
+    /// One deadline check's classification: a knock-out or duty the hunter sees comes first, then what the caller reports
+    /// (a busy scene, its own knock-out or duty), then the hunter's own "can't see" (loading screen, no character).
+    /// Null means the frame is observable and combat can be watched.
+    /// </summary>
+    public static CalmInterruption? Classify(CalmInterruption? seen, CalmInterruption? reported)
+        => seen is CalmInterruption.Knockout or CalmInterruption.Duty ? seen : reported ?? seen;
+
+    /// <summary>
+    /// The hunter could see this frame (no scene, loading screen, duty or knock-out in the way). Starts the clock if
+    /// needed, and a fight still going on makes the eventual timeout a combat timeout again after a busy spell.
+    /// </summary>
+    public void Observe(bool inCombat, DateTime now)
+    {
+        Begin(now);
+        if (inCombat) Interrupted(now);
+    }
+
+    public void Reset()
+    {
+        Active = false;
+        deadline = since = null;
+    }
+
+    public void Interrupted(DateTime now, CalmInterruption why = CalmInterruption.Combat)
+    {
+        if (!Active) return;
+        since = null;
+        interruption = why;
+        if (Suspended) deadline = null;
+        else deadline ??= now + limit;
+    }
+
+    internal string UnconfirmedReason => interruption switch
+    {
+        CalmInterruption.Knockout => "The character was knocked out before the hunt could confirm five quiet seconds after the last drop.",
+        CalmInterruption.Duty => "A duty interrupted the hunt before it could confirm five quiet seconds after the last drop.",
+        CalmInterruption.Unobserved => "Could not confirm five quiet seconds after the last drop while the game was busy.",
+        _ => "Could not confirm five quiet seconds after the last drop.",
+    };
+
+    public string TimeoutReason => interruption == CalmInterruption.Combat
+        ? "Still in combat a minute after the last drop came in. Deal with the fight, then start the order again."
+        : UnconfirmedReason;
+
+    internal bool ObserveAttacker(uint currentJob, uint combatJob, bool hasKit, DateTime now)
+    {
+        Interrupted(now);
+        return hasKit && currentJob == combatJob;
+    }
+
+    public bool Expired(DateTime now) => now >= deadline;
+
+    public CalmState Check(bool inCombat, DateTime now, bool pauseRequested = false)
+    {
+        Begin(now);
+        if (inCombat) Interrupted(now);
+        if (Expired(now)) return CalmState.TimedOut;
+        if (inCombat) return CalmState.Waiting;
+        since ??= now;
+        if (now - since < calm) return CalmState.Waiting;
+        deadline = null;
+        if (!pauseRequested) return CalmState.Quiet;
+        Reset();
+        return CalmState.Paused;
     }
 }
 
 /// <summary>A monster of the kind being farmed, as the hunter sees it while searching.</summary>
-/// <param name="Attackable">A hostile combatant, alive and targetable.</param>
+/// <param name="Attackable">A living, targetable combatant eligible for the offensive action.</param>
 /// <param name="FromSpot">How far it is from the spawn area's centre (on the ground).</param>
 /// <param name="FromMe">How far it is from the character.</param>
 public readonly record struct MobSeen(bool Attackable, bool InCombat, bool GivenUp, float FromSpot, float FromMe);
@@ -111,6 +199,10 @@ public static class MobPick
     public const float AreaMargin = 60;
     /// <summary>A monster this close to the character counts wherever the saved spawn area is.</summary>
     public const float NearMe = 50;
+
+    public static List<(T Npc, MobSeen Seen)> OfKind<T>(IEnumerable<T> loaded, uint kind,
+        Func<T, uint> name, Func<T, MobSeen> observe)
+        => loaded.Where(n => name(n) == kind).Select(n => (n, observe(n))).ToList();
 
     public static bool Takes(MobSeen m, float radius)
         => m.Attackable && !m.InCombat && !m.GivenUp && (m.FromSpot <= radius + AreaMargin || m.FromMe <= NearMe);

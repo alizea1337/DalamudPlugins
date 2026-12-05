@@ -20,6 +20,9 @@ internal static unsafe class GameState
 
     public static uint CurrentJob => Services.Objects.LocalPlayer?.ClassJob.RowId ?? 0;
 
+    public static bool InDuty => Services.Condition[ConditionFlag.BoundByDuty] ||
+        Services.Condition[ConditionFlag.BoundByDuty56] || Services.Condition[ConditionFlag.BoundByDuty95];
+
     /// <summary>Refreshes a running automatic Away countdown. A negative countdown means the character is already away.</summary>
     public static void RefreshAutoAway()
     {

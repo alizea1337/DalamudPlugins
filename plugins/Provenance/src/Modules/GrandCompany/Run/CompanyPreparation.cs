@@ -4,6 +4,7 @@ using System.Linq;
 using Provenance.Core;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
+using Provenance.Core.Logic.Combat;
 using Provenance.Core.Logic.Run;
 using Provenance.Core.Workers;
 using Provenance.Core.Workers.Fishing;
@@ -41,7 +42,9 @@ internal sealed partial class CompanyPreparation
     private IReadOnlyDictionary<uint, string> skipped = new Dictionary<uint, string>();
     private readonly Dictionary<uint, int> targetCounts = [];
     private uint reading;
-    private bool readSent, pauseRequested;
+    private bool readSent, pauseRequested, returningToOfficer;
+    // The completed hunter remains responsible for combat across a deferred PlanWork.
+    private bool CheckingHunt => step == Step.Hunt || step == Step.Plan && hunter.PostDrop;
     private DateTime deadline, nextSafety, nextFieldCheck;
     private long startGil;
     private string? fieldProblem, stopAfterAction;
@@ -53,7 +56,7 @@ internal sealed partial class CompanyPreparation
         // The player can edit their saved order in the field. Check protection before each reduction.
         gatherer = new Gatherer(core, Log, automaticReduction: false);
         shopper = new Shopper(core, Log, GilLeft);
-        hunter = new Hunter(core, Log);
+        hunter = new Hunter(core, Log, Usable);
         exchange = new BookBuyer(core, Log);
         travel = new Homecoming(core, Log);
     }
@@ -89,7 +92,11 @@ internal sealed partial class CompanyPreparation
     public void Tick()
     {
         if (step is Step.Idle or Step.Finished || Paused) return;
-        if (DateTime.UtcNow >= deadline)
+        var postDrop = CheckingHunt && hunter.ObserveDrops();
+        var limit = CompanyHunt.Deadline(postDrop,
+            postDrop && hunter.CheckDeadline(Scene.Busy ? CalmInterruption.Unobserved : null), DateTime.UtcNow, deadline);
+        if (limit == CompanyDeadline.CombatTimeout) { End(hunter.Failure, review: true); return; }
+        if (limit == CompanyDeadline.PreparationTimeout)
         {
             if (step == Step.Learn && !pauseRequested) { Block(reading, L("the book could not be read.")); Replan(); return; }
             var timeout = L($"Timed out while preparing supplies ({Status}).");
@@ -103,6 +110,22 @@ internal sealed partial class CompanyPreparation
             return;
         }
         if (Scene.Busy) return;
+        if (CheckingHunt)
+        {
+            hunter.Tick();
+            Status = hunter.Status;
+            if (hunter.UnsafeToContinue) { End(hunter.Failure, review: true); return; }
+            switch (CompanyHunt.AfterTick(hunter.Finished, hunter.IsPaused, pauseRequested, returningToOfficer))
+            {
+                case CompanyHuntAction.VisitOfficer:
+                    // Resume rereads today's requests. Manual deliveries may already be off the board.
+                    Cancel();
+                    step = Step.Finished;
+                    return;
+                case CompanyHuntAction.Pause: FinishWorkerPause(); return;
+                case CompanyHuntAction.Wait when step == Step.Plan || pauseRequested: return;
+            }
+        }
         if (pauseRequested) { TickPause(); return; }
         if (step is not (Step.Plan or Step.Learn or Step.ReelIn) && DateTime.UtcNow >= nextSafety)
         {
@@ -130,8 +153,6 @@ internal sealed partial class CompanyPreparation
                 if (shopper.Finished) BoughtOrHunted(shopper.Failure);
                 break;
             case Step.Hunt:
-                hunter.Tick();
-                Status = hunter.Status;
                 if (hunter.Finished) BoughtOrHunted(hunter.Failure);
                 break;
             case Step.Gather:
@@ -189,7 +210,7 @@ internal sealed partial class CompanyPreparation
         if (step == Step.Craft) crafter.RequestYield();
         if (step == Step.Fish) fisher!.RequestPause();
         if (step == Step.Shop) shopper.RequestPause();
-        if (step == Step.Hunt) hunter.RequestPause();
+        if (CheckingHunt) hunter.RequestPause();
         Status = L("Finishing the current action before pausing");
     }
 
@@ -214,22 +235,39 @@ internal sealed partial class CompanyPreparation
                 shopper.Tick();
                 if (!shopper.IsPaused && !shopper.Finished) return;
                 break;
-            case Step.Hunt:
-                hunter.Tick();
-                if (!hunter.IsPaused && !hunter.Finished) return;
-                break;
         }
+        FinishWorkerPause();
+    }
+
+    private void FinishWorkerPause()
+    {
         if (stopAfterAction != null) { End(stopAfterAction); return; }
-        ReleaseWorker();
+        if (!CheckingHunt || !hunter.PostDrop) ReleaseWorker();
         step = Step.Plan;
         Paused = true;
         Status = L("Paused");
+    }
+
+    public void InterruptQuiet()
+    {
+        if (CheckingHunt) hunter.InterruptQuiet();
+    }
+
+    public bool ResumeForOfficer()
+    {
+        if (!Paused || !hunter.PostDrop) return false;
+        returningToOfficer = true;
+        Paused = pauseRequested = false;
+        hunter.Resume();
+        Set(Step.Hunt, hunter.Status, TimeSpan.FromMinutes(1));
+        return true;
     }
 
     public void Cancel()
     {
         ReleaseWorker();
         step = Step.Idle;
+        returningToOfficer = false;
         Paused = pauseRequested = false;
     }
 
@@ -239,6 +277,7 @@ internal sealed partial class CompanyPreparation
         {
             case Step.Exchange: exchange.Cancel(); break;
             case Step.Shop: shopper.Cancel(); break;
+            case Step.Plan when hunter.PostDrop:
             case Step.Hunt: hunter.Cancel(); break;
             case Step.Gather: gatherer.Stop(); break;
             case Step.Fish:
@@ -285,6 +324,8 @@ internal sealed partial class CompanyPreparation
 
     private void Set(Step next, string status, TimeSpan limit)
     {
+        if (step == Step.Plan && hunter.PostDrop && next != Step.Plan && !returningToOfficer)
+            hunter.Cancel();
         step = next;
         deadline = DateTime.UtcNow + limit;
         Status = status;
