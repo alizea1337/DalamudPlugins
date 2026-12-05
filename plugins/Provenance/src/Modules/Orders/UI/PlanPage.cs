@@ -279,7 +279,7 @@ internal sealed class PlanPage : Page
             Ui.ItemIcon(catalog.ItemIcon(line.ItemId), 28);
             ImGui.SameLine(0, 10 * s);
             ImGui.BeginGroup();
-            Ui.Text(catalog.ItemName(line.ItemId));
+            PlanItemName(catalog.ItemName(line.ItemId));
             ImGui.SameLine(0, 8 * s);
             if (line.Remaining == 0) Ui.Chip("in your bags, read first", Palette.Accent);
             else if (line.WillBuy && Plans.BuyNow(line.ItemId)) Ui.Chip("bought first", Palette.Accent);
@@ -324,7 +324,9 @@ internal sealed class PlanPage : Page
             Ui.ItemIcon(catalog.ItemIcon(t.Option.ItemId), 28);
             ImGui.SameLine(0, 10 * s);
             ImGui.BeginGroup();
-            Ui.Text($"{t.Count}× {catalog.ItemName(t.Option.ItemId)}");
+            Ui.Text($"{t.Count}×");
+            ImGui.SameLine(0, 4 * s);
+            PlanItemName(catalog.ItemName(t.Option.ItemId));
             ImGui.SameLine(0, 8 * s);
             Ui.Chip(Core.Logic.Character.ClassJobs.Abbreviation(t.Option.ClassJobId), Palette.ClassJobColor(t.Option.ClassJobId), job: t.Option.ClassJobId);
             using (Ui.F.Small.Push())
@@ -344,7 +346,20 @@ internal sealed class PlanPage : Page
         if (crafts > 0) parts.Add($"{crafts} {(crafts == 1 ? "craft" : "crafts")}");
         if (parts.Count > 0) using (Ui.F.Small.Push()) Ui.Muted("That takes " + string.Join(", ", parts) + ".");
         foreach (var line in scripPlan.Missing)
-            using (Ui.F.Small.Push()) Ui.Wrapped($"Get yourself: {ToGet(line)}× {catalog.ItemName(line.ItemId)} ({line.ManualReason}).", Palette.Danger);
+        {
+            var name = catalog.ItemName(line.ItemId);
+            CopyItemName("##copyScripMissing" + line.ItemId, name);
+            ImGui.SameLine(0, 8 * s);
+            ImGui.BeginGroup();
+            using (Ui.F.Small.Push())
+            {
+                Ui.Text($"Get yourself: {ToGet(line)}×", Palette.Danger);
+                ImGui.SameLine(0, 4 * s);
+                PlanItemName(name, Palette.Danger, wrapWidth: ImGui.GetContentRegionAvail().X);
+                Ui.Wrapped(line.ManualReason + ".", Palette.TextMuted);
+            }
+            ImGui.EndGroup();
+        }
         Ui.EndCard();
     }
 
@@ -366,19 +381,46 @@ internal sealed class PlanPage : Page
             var targets = plan.TargetsNeeding(line.ItemId);
             RemovableRow("missing" + line.ItemId, targets, line.ItemId, catalog, width =>
             {
+                var name = catalog.ItemName(line.ItemId);
+                CopyItemName("##copyMissing" + line.ItemId, name);
+                ImGui.SameLine(0, 8 * s);
                 Ui.ItemIcon(catalog.ItemIcon(line.ItemId), 28);
                 ImGui.SameLine(0, 10 * s);
                 ImGui.BeginGroup();
-                Ui.Text(catalog.ItemName(line.ItemId));
+                PlanItemName(name, wrapWidth: width - 74 * s);
                 // Bait says which fish it's for, what of it is elsewhere, and that Versatile Lure could stand in when that's switched off.
                 var text = IsBait(line)
                     ? $"Need {ToGet(line)} more as bait for {Names(line.NeededFor, catalog)}. {line.ManualReason}." + BaitElsewhere(line) + StandInHint(catalog)
                     : $"Need {ToGet(line)} more. {line.ManualReason}.";
-                using (Ui.F.Small.Push()) Ui.Wrapped(text, Palette.TextMuted, width - 38 * s);
+                using (Ui.F.Small.Push()) Ui.Wrapped(text, Palette.TextMuted, width - 74 * s);
                 ImGui.EndGroup();
             });
         }
         Ui.EndCard();
+    }
+
+    private static void PlanItemName(string name, Vector4? colour = null, float? wrapWidth = null)
+    {
+        if (wrapWidth is { } width) Ui.Wrapped(name, colour ?? Palette.Text, Math.Max(1f, width));
+        else Ui.Text(name, colour);
+        if (!ImGui.IsItemHovered()) return;
+        ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+        if (ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left)) ImGui.SetClipboardText(name);
+    }
+
+    private static void PlanItemNameAt(string name, Vector2 position, float right, Vector4 colour)
+    {
+        if (right <= position.X) return;
+        ImGui.SetCursorScreenPos(position);
+        ImGui.PushClipRect(position, new Vector2(right, position.Y + ImGui.GetTextLineHeight()), true);
+        PlanItemName(name, colour);
+        ImGui.PopClipRect();
+    }
+
+    private static void CopyItemName(string id, string name)
+    {
+        if (Ui.IconButton(id, FontAwesomeIcon.Copy, "Copy item name", size: 28))
+            ImGui.SetClipboardText(name);
     }
 
     /// <summary>How many to get yourself: what's missing, or for bait the run only crafts after the fishing, the casts it lacks.</summary>
@@ -439,7 +481,7 @@ internal sealed class PlanPage : Page
                 ImGui.BeginGroup();
                 if (issue.ItemId != 0)
                 {
-                    Ui.Text(catalog.ItemName(issue.ItemId));
+                    PlanItemName(catalog.ItemName(issue.ItemId));
                     if (issue.ClassJobId != 0)
                     {
                         ImGui.SameLine(0, 8 * s);
@@ -554,8 +596,11 @@ internal sealed class PlanPage : Page
 
             Ui.DrawItemIcon(dl, catalog.ItemIcon(orderLine.ItemId), start + new Vector2(0, (h - 32 * s) / 2), 32 * s);
             var tx = start.X + 44 * s;
+            var qtyW = 104 * s;
+            var controlsX = start.X + inner - qtyW - 40 * s;
+            if (line?.Recipe is { CanHq: true }) controlsX -= 70 * s;
             using (Ui.F.Strong.Push())
-                dl.AddText(new Vector2(tx, start.Y + 4 * s), Palette.U32(Palette.Text), catalog.ItemName(orderLine.ItemId));
+                PlanItemNameAt(catalog.ItemName(orderLine.ItemId), new Vector2(tx, start.Y + 4 * s), controlsX - 6 * s, Palette.Text);
             ImGui.SetCursorScreenPos(new Vector2(tx, start.Y + 24 * s));
             if (line?.Recipe is { } r)
             {
@@ -570,10 +615,9 @@ internal sealed class PlanPage : Page
                 ReadyChip(orderLine.ItemId);
             }
 
-            var qtyW = 104 * s;
             if (line?.Recipe is { CanHq: true })
             {
-                ImGui.SetCursorScreenPos(new Vector2(start.X + inner - qtyW - 40 * s - 70 * s, start.Y + (h - 30 * s) / 2));
+                ImGui.SetCursorScreenPos(new Vector2(controlsX, start.Y + (h - 30 * s) / 2));
                 if (Ui.ToggleChip("##hq" + orderLine.ItemId + "_" + orderLine.RecipeId, "HQ", Palette.Accent, orderLine.Hq)) { orderLine.Hq = !orderLine.Hq; Changed(); }
                 Ui.Tooltip(orderLine.Hq ? "Crafted aiming for high quality, with HQ ingredients (the crafted ones are made HQ too)." : "Crafted with the fastest rotation, normal quality.");
             }
@@ -672,7 +716,6 @@ internal sealed class PlanPage : Page
         var tx = start.X + icon + 12 * s;
         var textY = start.Y + (h - ImGui.GetTextLineHeight()) / 2;
         var name = catalog.ItemName(line.ItemId);
-        dl.AddText(new Vector2(tx, textY), Palette.U32(line.Remaining == 0 ? Palette.TextMuted : Palette.Text), name);
         var chipX = tx + ImGui.CalcTextSize(name).X + 10 * s;
 
         // Right: still to get, then have/need with a bar. Laid out first, so the chips know how much room they have.
@@ -688,6 +731,7 @@ internal sealed class PlanPage : Page
         float lw;
         using (Ui.F.Strong.Push()) lw = ImGui.CalcTextSize(leftText).X;
         var leftX = barX - 14 * s - lw;
+        PlanItemNameAt(name, new Vector2(tx, textY), leftX - 8 * s, done ? Palette.TextMuted : Palette.Text);
 
         // Detail chips: how it is obtained when that needs saying, as much of it as fits before the counts.
         FitChips(Chips(line, catalog), chipX, start.Y + (h - 20 * s) / 2, leftX - 12 * s);

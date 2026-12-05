@@ -42,7 +42,7 @@ supplies, safety and the interface with the real settings; *Take the tour again*
   drops, and intermediates to craft first, plus the crystals. Each row shows how many are still
   to get and how many you have against how many the order needs. Owned items count from your inventory, crystals and
   saddlebag; the armoury chest never counts. The plan lists anything the run can't get on its
-  own, and the order can't start until you have those.
+  own, and the order can't start until you have those. Double-click an item name on the plan to copy that name. Items you need to get yourself also have a copy button.
 - **Character**: *Check character* reads every crafter's and gatherer's level, the gearset a run
   would use (highest item level) with its Craftsmanship/Control/CP or Gathering/Perception/GP,
   specialist and Manipulation, and which master books and folklore tomes you have. The job you
