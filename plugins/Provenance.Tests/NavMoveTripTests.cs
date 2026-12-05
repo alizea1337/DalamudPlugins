@@ -890,6 +890,26 @@ public class NavMoveTripTests
     }
 
     [Fact]
+    public void The_trip_accepts_a_take_using_both_scene_allowances()
+    {
+        var sim = new Sim();
+        var trip = Started(sim, Request(new Vector3(0, 90, 30)), ByLift());
+        sim.Run(trip, 20, t => t.Phase == TripPhase.Link);
+        Assert.Same(Lift, sim.Step(trip).Take);
+        var take = new LinkTake(Lift, sim.T, sim.At);
+        var scene = new LinkSense(sim.T, sim.At, false, true, true, LinkWindow.None, false, false, false);
+        Assert.Equal(LinkStep.Wait, take.Tick(scene));
+        sim.T += LinkTake.SceneWait;
+        sim.At = Lift.To;
+        Assert.Equal(LinkStep.Wait, take.Tick(scene with { Time = sim.T, Position = sim.At, Occupied = true }));
+        sim.T += LinkTake.SceneWait;
+        Assert.Same(Lift, sim.Step(trip).Take);
+        Assert.True(take.Tick(scene with { Time = sim.T, Position = sim.At }).Done);
+        trip.LinkTaken(sim.T, sim.At);
+        Assert.Equal(TripPhase.Walk, trip.Phase);
+    }
+
+    [Fact]
     public void TakingALinkIsBounded()
     {
         var sim = new Sim();

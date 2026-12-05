@@ -330,6 +330,63 @@ public class NavLinkTakeTests
     }
 
     [Fact]
+    public void Busy_scenes_before_and_after_the_ride_have_separate_allowances()
+    {
+        var g = new Game { Busy = true };
+        var take = new LinkTake(Lift, 0, g.At);
+        Assert.Equal(LinkStep.Wait, g.Step(take));
+        g.T = 40;
+        g.At = Lift.To + 11 * Vector3.UnitY;
+        Assert.Equal(LinkStep.Wait, g.Step(take));
+        g.T = 61;
+        Assert.Equal(LinkStep.Wait, g.Step(take));
+        g.At = Lift.To;
+        Assert.True(g.Step(take).Done);
+    }
+
+    [Fact]
+    public void A_busy_scene_at_the_destination_allows_an_unoccupied_arrival()
+    {
+        var g = new Game { Busy = true };
+        var take = new LinkTake(Lift, 0, g.At);
+        Assert.Equal(LinkStep.Wait, g.Step(take));
+        g.T = 40;
+        g.At = Lift.To;
+        Assert.True(g.Step(take).Done);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_busy_scene_and_a_window_share_the_post_ride_allowance(bool foreignWindow)
+    {
+        var g = new Game();
+        var take = new LinkTake(Lift, 0, g.At);
+        g.Step(take);
+        g.T = 1;
+        g.At = Lift.To + 11 * Vector3.UnitX;
+        g.Busy = true;
+        Assert.Equal(LinkStep.Wait, g.Step(take));
+        g.T = 41;
+        if (foreignWindow)
+        {
+            g.At = Lift.To;
+            g.Window = LinkWindow.Talk;
+            g.SceneActor = 99;
+            Assert.Equal(LinkStep.Wait, g.Step(take));
+            g.Busy = false;
+        }
+        g.T = 60;
+        Assert.Equal(LinkStep.Wait, g.Step(take));
+        g.T = 61;
+        var timeout = g.Step(take);
+        Assert.NotNull(timeout.Failure);
+        Assert.True(timeout.Retryable);
+        Assert.False(timeout.Bad);
+        Assert.Equal(foreignWindow, timeout.LeftForPlayer);
+    }
+
+    [Fact]
     public void ASceneThatNeverEndsAtTheFarEndIsBounded()
     {
         var g = new Game();
@@ -428,6 +485,7 @@ public class NavLinkTakeTests
         Assert.Equal(LinkAct.Pick, g.Step(take).Act);
         g.Window = LinkWindow.None;
         g.Loading = true;
+        Assert.Equal(LinkStep.Wait, g.Step(take));
         g.Run(take, 8);
         // The other half: its arrival lies near this one in the table's numbers, so only the loading screen tells it happened.
         g.Loading = false;

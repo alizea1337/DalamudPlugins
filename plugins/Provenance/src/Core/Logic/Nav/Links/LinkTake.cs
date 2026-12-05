@@ -84,7 +84,7 @@ public sealed class LinkTake
     public const double ArriveWait = 45;
     /// <summary>A window outside this interaction (a party invite, another plugin's) is left up for the player this long at most.</summary>
     public const double ForeignWait = 60;
-    /// <summary>Put down at the far end, a scene there ends within this.</summary>
+    /// <summary>Time allowed for scenes before the ride, and again for scenes or dialogue after it.</summary>
     public const double SceneWait = 60;
     /// <summary>The whole take ends after this at the latest (waits for another window or a scene not counted).</summary>
     public const double Limit = 120;
@@ -114,7 +114,7 @@ public sealed class LinkTake
     private double missingSince = double.NaN;
     private double held;
     private double lastSeen, sceneTime;
-    private bool sceneWasBusy;
+    private bool waitingForScene;
     private bool talked;
     private bool moved;
     private double movedAt;
@@ -153,41 +153,41 @@ public sealed class LinkTake
         if (end is { } over) return over;
         var dt = Math.Max(0, s.Time - lastSeen);
         lastSeen = s.Time;
-        if (sceneWasBusy)
+        if (waitingForScene)
         {
             sceneTime += dt;
             dt = 0;
         }
-        sceneWasBusy = s.SceneBusy && !s.Loading;
-        if (sceneTime >= SceneWait)
-            return Interrupted($"A scene kept the character busy at {link.What}", leftForPlayer: s.Window != LinkWindow.None && !OwnsWindow(s));
-        s = s with { Time = s.Time - sceneTime };
         var jumped = Vector3.Distance(s.Position, last) > Jump;
         last = s.Position;
-        if (jumped || s.Loading)
+        if (!moved && (jumped || s.Loading))
         {
-            if (!moved) movedAt = s.Time;
             moved = true;
-            lastActivity = s.Time;
+            movedAt = s.Time;
+            sceneTime = 0;
         }
-        if (s.Loading || s.SceneBusy) return LinkStep.Wait;
+        var dialogue = s.Occupied || s.Window != LinkWindow.None;
+        waitingForScene = !s.Loading && (s.SceneBusy || moved && dialogue);
+        s = s with { Time = s.Time - sceneTime };
+        if (s.Loading) return LinkStep.Wait;
 
         if (moved)
         {
-            // Put down: done once any scene there is over (bounded).
-            if (s.Occupied || s.Window != LinkWindow.None)
-            {
-                if (s.Time - movedAt >= SceneWait)
-                    return Interrupted($"A scene kept the character busy after {link.What}", leftForPlayer: s.Window != LinkWindow.None && !OwnsWindow(s));
-                return LinkStep.Wait;
-            }
             var across = Vector2.Distance(new Vector2(s.Position.X, s.Position.Z), new Vector2(link.To.X, link.To.Z));
             var within = link.Kind == LinkTableKind.Cosmoliner ? CosmolinerWithin : ArriveWithin;
-            if (across <= within && MathF.Abs(s.Position.Y - link.To.Y) <= ArriveRise) return new LinkStep(LinkAct.Wait, Done: true);
+            if (!dialogue && across <= within && MathF.Abs(s.Position.Y - link.To.Y) <= ArriveRise)
+                return new LinkStep(LinkAct.Wait, Done: true);
+            if (sceneTime >= SceneWait)
+                return Interrupted($"A scene kept the character busy after {link.What}", leftForPlayer: s.Window != LinkWindow.None && !OwnsWindow(s));
+            if (waitingForScene) return LinkStep.Wait;
             if (s.Time - movedAt >= Settle)
                 return Bad($"{Capital(link.What)} put the character down elsewhere ({NavText.Where(s.Position)}), not where Provenance's table has it ({NavText.Where(link.To)})");
             return LinkStep.Wait;
         }
+
+        if (sceneTime >= SceneWait)
+            return Interrupted($"A scene kept the character busy at {link.What}", leftForPlayer: s.Window != LinkWindow.None && !OwnsWindow(s));
+        if (s.SceneBusy) return LinkStep.Wait;
 
         if (s.Fighting) return Interrupted($"A fight started at {link.What}; it wasn't taken");
 
