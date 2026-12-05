@@ -43,6 +43,7 @@ internal sealed class QuestTravel
     /// <summary>The target's height is known (a Level row, a spawn point, an object): the trip goes for that height.</summary>
     private bool heightKnown;
     private Func<Vector3?>? exact;
+    private StepKind? stepKind;
     private uint giver;
     private Vector3? giverLanding;
     private Vector3 giverAt;
@@ -94,7 +95,7 @@ internal sealed class QuestTravel
     /// </param>
     /// <param name="giver">A daily giver to reach on the ground, via their saved or known landing spot.</param>
     public void GoTo(string description, uint territoryId, Vector3 at, float withinYalms, Func<Vector3?>? exactPosition,
-        bool knownHeight = true, uint giver = 0)
+        bool knownHeight = true, uint giver = 0, StepKind? stepKind = null)
     {
         what = description;
         territory = territoryId;
@@ -102,6 +103,7 @@ internal sealed class QuestTravel
         within = withinYalms;
         heightKnown = knownHeight;
         exact = exactPosition;
+        this.stepKind = stepKind;
         this.giver = giver;
         giverLanding = null;
         nextGiverCheck = default;
@@ -227,11 +229,11 @@ internal sealed class QuestTravel
         var level = KeepMount || (seen != null ? Math.Abs(me.Value.Y - spot.Y) <= 3f
             : afterTrip || !heightKnown || Math.Abs(me.Value.Y - Travel.FloorNear(spot).Y) <= Math.Max(Travel.SpotRise, reach));
         var inAirBeside = !afterTrip && seen != null && !KeepMount && Services.Condition[ConditionFlag.InFlight] && !Landing.RightAboveIt(me.Value, spot);
-        var nearSpot = Flat(me.Value, spot) <= reach + 0.5f && level && !inAirBeside;
+        var nearSpot = level && !inAirBeside && StepPlan.WithinTravelRange(me.Value, spot, reach, stepKind, exact != null);
         GiverAction? action = VisitingGiver ? ActionAtGiver(actor, giverLanding.HasValue) : null;
         // Travel may project a journal marker horizontally onto the walkable floor. Its arrival there finishes
         // the search leg. A live target, exact trigger or separate giver landing still needs its own reach check.
-        if (here == territory && GiverApproach.Reached(nearSpot, giverLanding.HasValue, action, afterTrip && exact == null))
+        if (here == territory && GiverApproach.Reached(nearSpot, giverLanding.HasValue, action, afterTrip && exact == null ? stepKind : null))
         {
             if (action == GiverAction.Dismount)
             {

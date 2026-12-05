@@ -709,7 +709,8 @@ internal sealed unsafe class QuestStepper
         rodeOnSince = default;
         // A trip to an enemy that gets stuck isn't started over from the aetheryte: the enemy is left instead.
         travel.FailFast = enemy != null;
-        travel.GoTo(Describe(p), zone, to, within, seen, knownHeight: p.Target != null || p.Enemy != null || (p.Spot != null && p.Height), giver: giver);
+        travel.GoTo(Describe(p), zone, to, within, seen, knownHeight: p.Target != null || p.Enemy != null || (p.Spot != null && p.Height),
+            giver: giver, stepKind: p.Kind);
         Status = Capital(Describe(p));
         phase = Phase.Travel;
         nextLook = DateTime.UtcNow.AddSeconds(2);
@@ -1969,6 +1970,7 @@ internal sealed unsafe class QuestStepper
         // An enemy moves: where it is now.
         var at = p.Target?.Position ?? (p.Enemy != null ? QuestSteps.FindEnemy(p.Enemy.Id)?.Position : null) ?? p.Spot;
         if (at is not { } a) return true;
+        if (p.Kind == StepKind.MountAction) return StepPlan.InHorizontalRange(me, a, p.Within);
         var flat = Vector2.Distance(new Vector2(me.X, me.Z), new Vector2(a.X, a.Z));
         return p.Kind switch
         {

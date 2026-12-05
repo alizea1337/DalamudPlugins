@@ -13,10 +13,21 @@ public class TribeGiverApproachTests
     public void NoRootForYouAcceptsTheTravelWorkersArrivalAtTheProjectedMarker()
     {
         // The worker arrived within 25 yalms of the walkable point, 28 from the raw marker.
-        Assert.True(GiverApproach.Reached(false, false, null, arrivedAtMarker: true));
-        Assert.False(GiverApproach.Reached(false, false, null, arrivedAtMarker: false));
-        Assert.False(GiverApproach.Reached(false, false, GiverAction.Approach, arrivedAtMarker: true));
-        Assert.False(GiverApproach.Reached(false, true, GiverAction.WalkToGiver, arrivedAtMarker: true));
+        Assert.True(GiverApproach.Reached(false, false, null, arrivedFor: StepKind.Go));
+        Assert.False(GiverApproach.Reached(false, false, null));
+        Assert.False(GiverApproach.Reached(false, false, GiverAction.Approach, arrivedFor: StepKind.Go));
+        Assert.False(GiverApproach.Reached(false, true, GiverAction.WalkToGiver, arrivedFor: StepKind.Go));
+    }
+
+    [Theory]
+    [InlineData(StepKind.Say)]
+    [InlineData(StepKind.UseItem)]
+    public void AnActionAtAnAreaMustBeWithinReachBeforeItCanBeAttempted(StepKind action)
+    {
+        Assert.False(GiverApproach.Reached(false, false, null, arrivedFor: action));
+        Assert.True(GiverApproach.Reached(true, false, null, arrivedFor: action));
+        Assert.False(StepPlan.WithinTravelRange(Vector3.Zero, new(4.2f, 0, 0), 4, action, exactTarget: false));
+        Assert.True(StepPlan.WithinTravelRange(Vector3.Zero, new(4, 0, 0), 4, action, exactTarget: false));
     }
 
     [Fact]

@@ -64,7 +64,7 @@ public class TribeMountTargetTests
         var args = Enumerable.Range(0, 5).ToDictionary(i => $"EOBJECT{i}", i => first + (uint)i);
         var listeners = args.Values.Reverse().Select(id => new ListenerRow(id, 0, 0, 18, 2))
             .Append(new(1008334, 0, 0, 1, 2)).ToList();
-        var script = new QuestScript { Quest = quest, Mount = new(24, 1765, 0, 10, true, false)
+        var script = new QuestScript { Quest = quest, Mount = new(24, 1765, 0, 6, true, false)
         {
             Targets = MountFact.ReadTargets(quest, listeners, name => args.TryGetValue(name, out var id) ? id : null, _ => null),
         } };
@@ -84,6 +84,11 @@ public class TribeMountTargetTests
         Assert.Equal(StepKind.MountAction, plan.Kind);
         Assert.Equal(bomb, plan.Target);
         Assert.True(StepRules.MountTargetStillValid(script, before, memory, plan, 2));
+        Assert.Equal(4f, plan.Within);
+        Assert.False(StepPlan.WithinTravelRange(Vector3.Zero, new(4.2f, 0, 0), plan.Within, plan.Kind, exactTarget: true));
+        Assert.True(StepPlan.WithinTravelRange(Vector3.Zero, new(4, 3, 0), plan.Within, plan.Kind, exactTarget: true));
+        Assert.True(StepRules.MountTargetStillValid(script, View(2, 0x80, bomb with { Position = new(4, 3, 0) }), memory, plan, 2));
+        Assert.False(StepRules.MountTargetStillValid(script, View(2, 0x80, bomb with { Position = new(4.2f, 0, 0) }), memory, plan, 2));
         Assert.False(StepRules.MountTargetStillValid(script, View(2, 0xA0, bomb), memory, plan, 2));
         Assert.False(StepRules.MountTargetStillValid(script, View(2, 0x80, null), memory, plan, 2));
         Assert.False(StepRules.MountTargetStillValid(script, View(2, 0x80, bomb with { Targetable = false }), memory, plan, 2));
@@ -93,5 +98,32 @@ public class TribeMountTargetTests
         Assert.False(StepRules.MountTargetStillValid(script, report, memory, plan, 2));
         Assert.Equal(StepKind.Dismount, StepRules.Decide(script, report, memory, DateTime.UtcNow).Kind);
         Assert.NotEqual(StepKind.MountAction, StepRules.Decide(script, View(2, 0xA0, bomb), memory, DateTime.UtcNow).Kind);
+    }
+
+    [Fact]
+    public void TheRiderWaitsForAFreshTargetWhenAnUnrelatedFightInterruptsBigSneeze()
+    {
+        var bomb = new StepObject(3, 2003249, StepObjectKind.Object, "bomb", Vector3.Zero, 0, true, true);
+        var quest = new QuestScript { Quest = 66807, Mount = new(24, 1765, 0, 6, true, false)
+        {
+            Targets = [new(bomb.BaseId, 2, 0, null)],
+        } };
+        StepSnapshot View(bool inCombat) => new()
+        {
+            Quest = quest.Quest, Sequence = 2, Territory = 152, Accepted = true, Mounted = true, Mount = 24,
+            InCombat = inCombat, Remembered = inCombat, Variables = [0, 0, 0, 0x30, 0, 0], Objects = [bomb],
+        };
+        var memory = new StepMemory();
+        var now = DateTime.UtcNow;
+        var plan = StepRules.Decide(quest, View(false), memory, now);
+        Assert.Equal(StepKind.MountAction, plan.Kind);
+
+        var underAttack = View(true);
+        Assert.False(StepRules.MountTargetStillValid(quest, underAttack, memory, plan, 2));
+        Assert.Equal(StepKind.Wait, StepRules.Decide(quest, underAttack, memory, now.AddSeconds(1)).Kind);
+        var calm = View(false);
+        var next = StepRules.Decide(quest, calm, memory, now.AddSeconds(2));
+        Assert.Equal(bomb, next.Target);
+        Assert.True(StepRules.MountTargetStillValid(quest, calm, memory, next, 2));
     }
 }

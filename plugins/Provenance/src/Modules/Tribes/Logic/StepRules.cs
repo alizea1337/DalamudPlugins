@@ -47,6 +47,16 @@ public enum ItemUse { Target, Ground, Self }
 /// <summary>A decision: what to do, on what or where, and how close to get first.</summary>
 public sealed record StepPlan(StepKind Kind, string What)
 {
+    internal static bool InHorizontalRange(Vector3 from, Vector3 to, float within)
+        => Vector2.DistanceSquared(new(from.X, from.Z), new(to.X, to.Z)) <= within * within;
+
+    internal static bool WithinTravelRange(Vector3 from, Vector3 to, float reach, StepKind? kind, bool exactTarget)
+    {
+        // A mount action or an action at a fixed spot can only be used inside its actual range.
+        var exactReach = kind == StepKind.MountAction || !exactTarget && kind is (StepKind.Say or StepKind.UseItem);
+        return InHorizontalRange(from, to, exactReach ? reach : reach + 0.5f);
+    }
+
     public StepObject? Target { get; init; }
     /// <summary>The enemy to fight, or to use the quest mount's action on.</summary>
     public StepEnemy? Enemy { get; init; }
@@ -939,6 +949,7 @@ public static class StepRules
 
     private static IEnumerable<StepObject> MountTargets(QuestScript q, StepSnapshot s, StepMemory m)
     {
+        if (!s.ScriptRead || s.Remembered) return Array.Empty<StepObject>();
         var mount = q.Mount!;
         var live = Live(q, s, m).Where(o => !IsQuestEnemy(q, o));
         if (mount.Targets.Count > 0) return live.Where(o => mount.Accepts(s, o));
@@ -953,9 +964,9 @@ public static class StepRules
             || !RidingQuestMount(q, s)) return false;
         if (plan.Enemy is { } enemy)
             return EnemyRules.PlannedTarget(q, s, m, enemy, plan.Territory, mountAction: true) is { } current
-                && Vector3.DistanceSquared(current.Position, s.Player) <= plan.Within * plan.Within;
-        return s.ScriptRead && !s.Remembered && plan.Target is { } target && MountTargets(q, s, m).Any(o =>
-            o.BaseId == target.BaseId && o.Key == target.Key && Vector3.DistanceSquared(o.Position, s.Player) <= plan.Within * plan.Within);
+                && StepPlan.InHorizontalRange(s.Player, current.Position, plan.Within);
+        return plan.Target is { } target && MountTargets(q, s, m).Any(o =>
+            o.BaseId == target.BaseId && o.Key == target.Key && StepPlan.InHorizontalRange(s.Player, o.Position, plan.Within));
     }
 
     /// <summary>
@@ -989,6 +1000,7 @@ public static class StepRules
             return go with { NoFly = noFly, What = mount.Action == 0 ? "ride into the marked area" : go.What };
         // The mount's action is for enemies the quest puts somewhere (the marid's ants): ride to where they appear.
         if (EnemyRules.Search(q, s, m) is { } look) return look with { NoFly = noFly };
+        if (s.Remembered && mount.Action != 0) return new(StepKind.Wait, "waiting to check the mount's target");
         return Ask("On the quest mount with nothing left in view to use it on and nowhere marked; do this step yourself, then resume.");
     }
 
