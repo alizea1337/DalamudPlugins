@@ -66,6 +66,18 @@ public interface ITripMaps
     }
 
     /// <summary>
+    /// Whether a whole line of flight corners stays in free space, each piece as <see cref="AirTurnClear"/> answers it (every
+    /// changed piece of a flight is asked here before it is used).
+    /// </summary>
+    bool AirPathClear(IReadOnlyList<Vector3> points)
+    {
+        if (points.Count < 2) return false;
+        for (var i = 1; i < points.Count; i++)
+            if (!AirTurnClear(points[i - 1], points[i])) return false;
+        return true;
+    }
+
+    /// <summary>
     /// The ground at a point and how far, across, the nearest wall is from it, up to <paramref name="reach"/>
     /// (<see cref="GroundMap.WallDistance"/>). The "wall" is the edge of walkable ground on the map, which keeps
     /// <see cref="GroundSettings.AgentRadius"/> off the real wall. Null while the map can't tell (nothing then moves).
@@ -136,14 +148,16 @@ public sealed record TripLeg(LegKind Kind, IReadOnlyList<Vector3> Points, AirMod
     public float Seconds { get; init; }
 
     /// <summary>
-    /// The radius its bends are rounded to by the humanising pass (<see cref="WaypointTurns"/>, at the speed it is moved at);
-    /// 0: its corners stay corners (a walk with a crossing, an exact end).
+    /// The radius its bends are to be rounded to by the humanising pass (<see cref="WaypointTurns"/>, at the speed it is moved
+    /// at); 0: its corners stay corners (a walk with a crossing, an exact end), or the pass has rounded them already.
     /// </summary>
     internal float Turn { get; init; }
 
     /// <summary>
-    /// Corners (by index) the humanising pass leaves where they are, besides the first and the last: a crossing's ends and the
-    /// corner leading up to it, the last stretch to an exact end.
+    /// Points (by index) the humanising pass leaves where they are, besides the first and the last, and whose stretches it
+    /// doesn't bow: on a walk a crossing's ends and the corner leading up to it, the last stretch to an exact end; on a flight
+    /// its first two corners, the corner over its landing and its water crossings. The pass keeps the indices true as it adds
+    /// points.
     /// </summary>
     internal IReadOnlyCollection<int> Pinned { get; init; } = Array.Empty<int>();
 
@@ -311,44 +325,7 @@ public static class TripPlanner
         var failure = await Route(maps, r, cancel, links, ways, Turns.Of(model)).ConfigureAwait(false);
         if (failure != null) return failure;
         var trip = variation ?? TripVariation.ExactMode;
-        return Humanise(maps, Choose(maps, r, ways, model, trip), trip);
-    }
-
-    /// <summary>
-    /// The humanising pass over the chosen way, one step after another on each walk, every changed piece checked against the
-    /// map (a step that doesn't fit leaves that piece as it was): corners off the walls (variation, so not in exact mode),
-    /// then corner arcs at the walk's speed on the corners as they now are (behaviour, also in exact mode). A further step
-    /// goes into the list below in its place. The way's time is estimated again when anything changed.
-    /// </summary>
-    /// <remarks>Flight legs are rounded while the flight is put together (<see cref="Along"/>); nothing here changes them yet.</remarks>
-    private static TripPlan Humanise(ITripMaps maps, TripPlan plan, TripVariation variation)
-    {
-        var offsets = variation.Exact ? null : new WallOffsets(maps, variation.Stream(TripStream.WallOffsets));
-        TripLeg[]? changed = null;
-        for (var i = 0; i < plan.Legs.Count; i++)
-        {
-            var leg = plan.Legs[i];
-            if (leg.Kind != LegKind.Walk) continue;
-            var points = leg.Points;
-            // 1. Corners off the walls.
-            if (offsets != null) points = offsets.Move(points, leg.Pinned);
-            // 2. Corner arcs that fit the speed; at a corner moved off a wall, the arc keeps the least distance too.
-            var walk = points;
-            if (leg.Turn > 0)
-                points = WaypointTurns.Round(points, flying: false, leg.Turn, maps.GroundTurnClear, i => !leg.Pinned.Contains(i),
-                    (i, p) => walk[i] == leg.Points[i] || maps.WallDistance(p, WallOffsets.LeastOffEdge) is { } room && room.Distance >= WallOffsets.LeastOffEdge - 0.01f);
-            if (ReferenceEquals(points, leg.Points)) continue;
-            changed ??= [.. plan.Legs];
-            changed[i] = leg with { Points = points };
-        }
-        if (changed == null) return plan;
-        var humanised = plan with { Legs = changed };
-        // The walks' lengths changed: their times and the estimate with them, and the candidate it was chosen as.
-        if (plan.Times == null || plan.EstimatedFor == null) return humanised;
-        var estimated = plan.Times.Estimate(humanised, plan.EstimatedFor);
-        if (plan.Chosen < 0 || plan.Chosen >= plan.Candidates.Count) return estimated;
-        var candidates = new List<RouteCandidate>(plan.Candidates) { [plan.Chosen] = plan.Candidates[plan.Chosen] with { Seconds = estimated.Seconds } };
-        return estimated with { Candidates = candidates };
+        return HumanisingPass.Run(maps, Choose(maps, r, ways, model, trip), trip);
     }
 
     /// <summary>
@@ -635,7 +612,7 @@ public static class TripPlanner
     /// <summary>
     /// The ground between two activities, split exactly where the character must jump or walk off a ledge. A walk with no
     /// crossing at all and no exact end has its bends rounded into arcs of <paramref name="radius"/> (0: none) by the
-    /// humanising pass (<see cref="Humanise"/>), which also keeps every crossing's corners and an exact end's last stretch.
+    /// humanising pass (<see cref="HumanisingPass"/>), which also keeps every crossing's corners and an exact end's last stretch.
     /// </summary>
     private static void AddGround(List<TripLeg> legs, IReadOnlyList<Vector3> points, IReadOnlyList<GroundCrossing> links, TripRequest request, float radius)
     {
@@ -812,17 +789,23 @@ public static class TripPlanner
         return await Finish(maps, r, path, mode, ground, cancel, turns).ConfigureAwait(false);
     }
 
-    /// <summary>The flight along a path found, landing at <paramref name="landing"/> (null: it ends in the air).</summary>
-    private static TripLeg Along(ITripMaps maps, TripRequest r, AirPath path, AirMode mode, Vector3? landing, Turns turns)
+    /// <summary>
+    /// The flight along a path found, landing at <paramref name="landing"/> (null: it ends in the air). Its bends are rounded
+    /// by the humanising pass (<see cref="HumanisingPass"/>), which leaves its pinned corners as they are: the first two (the
+    /// take-off, and the first flight direction, used to join a moving trip), the corner over the landing (its final hover
+    /// is mandatory) and every corner where the flight goes into or out of water.
+    /// </summary>
+    private static TripLeg Along(TripRequest r, AirPath path, AirMode mode, Vector3? landing, Turns turns)
     {
         var points = new List<Vector3>(path.Points.Count + 2) { r.From };
         foreach (var p in path.Points) points.Add(p.Position);
         if (landing is { } at) points.Add(at + new Vector3(0, Hover, 0));
-        var way = WaypointTurns.Round(points, flying: true, turns.Flying, maps.AirTurnClear, i =>
-            // The first flight direction is used to join a moving trip. The final hover and surface crossings are mandatory.
-            i >= 3 && i < path.Points.Count && path.Points[i - 2].Medium == path.Points[i - 1].Medium
-                && path.Points[i - 1].Medium == path.Points[i].Medium);
-        return new TripLeg(LegKind.Fly, way, mode, Land: landing.HasValue);
+        // points[i] is path.Points[i - 1].
+        var pinned = new HashSet<int>();
+        for (var i = 1; i < points.Count - 1; i++)
+            if (i < 3 || i >= path.Points.Count || path.Points[i - 2].Medium != path.Points[i - 1].Medium || path.Points[i - 1].Medium != path.Points[i].Medium)
+                pinned.Add(i);
+        return new TripLeg(LegKind.Fly, points, mode, Land: landing.HasValue) { Turn = turns.Flying, Pinned = pinned };
     }
 
     /// <summary>
@@ -846,13 +829,13 @@ public static class TripPlanner
             var landing = new Vector3(end.Position.X, floor, end.Position.Z);
             var walk = await maps.Walk(landing, r.To, cancel).ConfigureAwait(false);
             if (!walk.IsReady || walk.Value is not { } path) return (NotAnswered(walk.Status, L("the ground where the flight lands")), "");
-            direct = AfterLanding(maps, r, Along(maps, r, air, mode, landing, turns), landing, path, turns);
+            direct = AfterLanding(maps, r, Along(r, air, mode, landing, turns), landing, path, turns);
             if (path.End == PathEnd.NeedsTiles) direct = direct with { Unbuilt = true };
             if (JoinedAtGoal(path, r, maps) || path.End == PathEnd.NeedsTiles) return (direct, "");
             airborneGoal = path.End == PathEnd.GoalOffMesh && r.To.Y - floor > BesideRise;
         }
         if (airborneGoal && miss <= MathF.Max(r.Range, Beside))
-            return (new TripPlan(new[] { Along(maps, r, air, mode, null, turns) }, !r.Mounted, "", null), "");
+            return (new TripPlan(new[] { Along(r, air, mode, null, turns) }, !r.Mounted, "", null), "");
 
         // The nearest free air can be across a floor from the goal. Look for a landing joined to it on foot.
         var approach = await OnTheGoalsGround(maps, r, air.Points[0].Position, mode, ground, cancel, turns).ConfigureAwait(false);
@@ -930,7 +913,7 @@ public static class TripPlanner
             if (!JoinedAtGoal(path, r, maps) || Vector3.Distance(path.Corners[0], landing) > GroundLink.Reach) continue;
             var air = maps.Fly(start, free, mode);
             if (!air.Complete || air.Points[^1].Medium != AirMedium.Air) continue;
-            return new(NavStatus.Ready, AfterLanding(maps, r, Along(maps, r, air, mode, landing, turns), landing, path, turns));
+            return new(NavStatus.Ready, AfterLanding(maps, r, Along(r, air, mode, landing, turns), landing, path, turns));
         }
         return new(status, null);
     }

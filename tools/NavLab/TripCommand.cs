@@ -191,6 +191,14 @@ public sealed class TripCommand : ICommand
 
         public bool AirTurnClear(Vector3 from, Vector3 to) => air?.Clear(from, to) == true;
 
+        public bool AirPathClear(IReadOnlyList<Vector3> points)
+        {
+            if (air == null || points.Count < 2) return false;
+            for (var i = 1; i < points.Count; i++)
+                if (!air.Clear(points[i - 1], points[i])) return false;
+            return true;
+        }
+
         public bool GroundPathClear(IReadOnlyList<Vector3> points)
         {
             for (var i = 1; i < points.Count; i++)

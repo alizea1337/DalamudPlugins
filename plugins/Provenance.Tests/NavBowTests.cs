@@ -1,0 +1,550 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
+using System.Threading;
+using System.Threading.Tasks;
+using Provenance.Core.Logic.Nav;
+using Provenance.Core.Logic.Nav.Air;
+using Provenance.Core.Logic.Nav.Ground;
+using Provenance.Core.Logic.Nav.Links;
+using Provenance.Core.Logic.Nav.Maps;
+using Provenance.Core.Logic.Nav.Move;
+using Xunit;
+
+namespace Provenance.Tests;
+
+/// <summary>
+/// Long straight stretches gently bowed: 2 to 4 % of their length, at most 3 yalms on the ground and 8 in the air, never more
+/// than 70 % of the room beside them; one side for the whole trip; every bow on walkable ground or in free air; nothing that
+/// must stay exact bowed; the character follows the bows without stopping or leaving them; the plan's time counts them.
+/// </summary>
+public class NavBowTests
+{
+    /// <summary>
+    /// Open maps: the walk and the flight as given, the room beside a stretch as told (plenty unless told), every point on the
+    /// ground at its own height and far from walls, every line clear unless told.
+    /// </summary>
+    private sealed class OpenMaps : ITripMaps
+    {
+        public Func<Vector3, Vector3, GroundPath> WalkAnswer = (a, b) => new GroundPath(PathEnd.Complete, [a, b], polygons: 2);
+        public Func<Vector3, Vector3, AirPath> FlyAnswer = AirPaths.Straight;
+        public Func<Vector3, Vector3, SideRoom> Room = (_, _) => new SideRoom(20, 20);
+        public Func<IReadOnlyList<Vector3>, bool> GroundLine = _ => true;
+        public Func<Vector3, Vector3, bool> ClearAir = (_, _) => true;
+        public Func<Vector3, float?> Floor = _ => null;
+
+        public Task<NavAnswer<GroundPath?>> Walk(Vector3 from, Vector3 to, CancellationToken cancel)
+            => Task.FromResult(new NavAnswer<GroundPath?>(NavStatus.Ready, WalkAnswer(from, to)));
+        public Task<NavStatus> FlightReady(CancellationToken cancel) => Task.FromResult(NavStatus.Ready);
+        public Vector3? Lift(Vector3 point, AirMode mode) => point.Y < 30 ? point with { Y = 30 } : point;
+        public Vector3? AirNear(Vector3 point, AirMode mode, Vector3 from) => point.Y < 30 ? point with { Y = 30 } : point;
+        public AirPath Fly(Vector3 from, Vector3 to, AirMode mode) => FlyAnswer(from, to);
+        public NavAnswer<float?> GroundUnder(Vector3 point, float depth) => new(NavStatus.Ready, Floor(point));
+        public bool? SmallIsland(Vector3 point) => false;
+        public bool GroundTurnClear(Vector3 from, Vector3 to) => GroundLine([from, to]);
+        public bool GroundPathClear(IReadOnlyList<Vector3> points) => GroundLine(points);
+        public bool AirTurnClear(Vector3 from, Vector3 to) => ClearAir(from, to);
+        public WallRoom? WallDistance(Vector3 point, float reach) => new WallRoom(point, reach);
+        public SideRoom? FreeWidth(Vector3 from, Vector3 to, float reach)
+        {
+            var room = Room(from, to);
+            return new SideRoom(MathF.Min(room.Left, reach), MathF.Min(room.Right, reach));
+        }
+    }
+
+    private static TripPlan Plan(ITripMaps maps, TripRequest r, TripVariation variation, params NavLink[] links)
+        => TripPlanner.Plan(maps, r, CancellationToken.None, links, variation).GetAwaiter().GetResult();
+
+    private static TripRequest OnFoot(Vector3 from, Vector3 to) => new(from, to, 1f, MayFly: false, MayMount: false, Mounted: false, Flying: false, Diving: false);
+    private static TripRequest Riding(Vector3 from, Vector3 to) => new(from, to, 1f, MayFly: false, MayMount: true, Mounted: true, Flying: false, Diving: false);
+    private static TripRequest InTheAir(Vector3 from, Vector3 to) => new(from, to, 2f, MayFly: true, MayMount: true, Mounted: true, Flying: true, Diving: false);
+
+    private static OpenMaps Walking(params Vector3[] way) => new() { WalkAnswer = (_, _) => new GroundPath(PathEnd.Complete, way, polygons: 9) };
+
+    private static OpenMaps Flying(params Vector3[] way)
+        => new() { FlyAnswer = (_, _) => new AirPath(AirEnd.Complete, AirReason.None, way.Select(p => new AirPoint(p, AirMedium.Air)).ToArray(), 0, way.Length) };
+
+    private static IReadOnlyList<Vector3> All(TripPlan plan)
+    {
+        Assert.Null(plan.Failure);
+        return plan.Legs.SelectMany((l, i) => i == 0 ? l.Points : l.Points.Skip(1)).ToList();
+    }
+
+    /// <summary>
+    /// How far out the way bows from the stretch a-b (across, and to which side: + left of a-b): the point of the way farthest
+    /// from its line among those whose foot lies in the stretch's middle half (clear of the corner arcs at its ends; a bow is
+    /// at least half out there, and its point nearest the middle within 1 % of its amplitude).
+    /// </summary>
+    private static float Bow(IReadOnlyList<Vector3> way, Vector3 a, Vector3 b)
+    {
+        var along = Vector3.Normalize((b - a) with { Y = 0 });
+        var left = SideRoom.LeftOf(along);
+        var length = Vector3.Distance(a with { Y = 0 }, b with { Y = 0 });
+        var most = 0f;
+        foreach (var p in way)
+        {
+            var d = (p - a) with { Y = 0 };
+            var t = Vector3.Dot(d, along);
+            if (t < 0.25f * length || t > 0.75f * length) continue;
+            var across = Vector3.Dot(d, left);
+            if (MathF.Abs(across) > MathF.Abs(most)) most = across;
+        }
+        return most;
+    }
+
+    private static readonly Vector3 Start = Vector3.Zero;
+
+    [Fact]
+    public void ABowStaysInsideTheShareTheCapAndTheRoom()
+    {
+        // In the open: a 100-yalm stretch bows 2 to 3 yalms (4 % would be 4: capped at 3 on the ground), on foot and riding;
+        // a 40-yalm stretch 0.8 to 1.6.
+        foreach (var length in new[] { 100f, 40f })
+        {
+            var end = new Vector3(0, 0, length);
+            foreach (var request in new[] { OnFoot(Start, end), Riding(Start, end) })
+                for (var seed = 1; seed <= 30; seed++)
+                {
+                    var bow = MathF.Abs(Bow(All(Plan(Walking(Start, end), request, new TripVariation(seed))), Start, end));
+                    Assert.InRange(bow, 0.99f * Bows.LeastShare * length - 0.01f, MathF.Min(Bows.MostShare * length, Bows.GroundCap) + 0.01f);
+                }
+        }
+
+        // Little room beside it: at most 70 % of what lies beyond the clearance (1 yalm to the map's edge, 0.3 kept: 0.49).
+        var narrow = Walking(Start, new Vector3(0, 0, 100));
+        narrow.Room = (_, _) => new SideRoom(1f, 1f);
+        for (var seed = 1; seed <= 20; seed++)
+        {
+            var bow = MathF.Abs(Bow(All(Plan(narrow, OnFoot(Start, new Vector3(0, 0, 100)), new TripVariation(seed))), Start, new Vector3(0, 0, 100)));
+            Assert.InRange(bow, Bows.Smallest, Bows.RoomShare * (1f - Bows.GroundClearance) + 0.01f);
+        }
+
+        // In the air: a 300-yalm stretch bows 6 to 8 yalms (12 would be 4 %: capped at 8).
+        Vector3 a = new(0, 30, 20), b = new(0, 30, 320);
+        var air = Flying(new(0, 30, 0), new(0, 30, 10), a, b);
+        for (var seed = 1; seed <= 30; seed++)
+        {
+            var bow = MathF.Abs(Bow(All(Plan(air, InTheAir(new(0, 30, 0), b), new TripVariation(seed))), a, b));
+            Assert.InRange(bow, 0.99f * Bows.LeastShare * 300 - 0.01f, Bows.AirCap + 0.01f);
+        }
+    }
+
+    [Fact]
+    public void TheBowGoesToTheFreerSideAndAStretchWithNoRoomThereStaysStraight()
+    {
+        var end = new Vector3(0, 0, 100);
+        var maps = Walking(Start, end);
+        // Going +z, left is -x: a wall half a yalm away there, open on the right.
+        maps.Room = (_, _) => new SideRoom(0.5f, 20f);
+        for (var seed = 1; seed <= 20; seed++)
+            Assert.True(Bow(All(Plan(maps, OnFoot(Start, end), new TripVariation(seed))), Start, end) < -1.9f);
+        // Room on neither side: straight.
+        maps.Room = (_, _) => new SideRoom(0.4f, 0.4f);
+        for (var seed = 1; seed <= 10; seed++)
+            Assert.Equal(new[] { Start, end }, All(Plan(maps, OnFoot(Start, end), new TripVariation(seed))));
+    }
+
+    /// <summary>A walk of four long stretches turning left and right: 70, 60, 80 and 60 yalms.</summary>
+    private static readonly Vector3[] LongZigzag = [new(0, 0, 0), new(0, 0, 70), new(42.43f, 0, 112.43f), new(42.43f, 0, 192.43f), new(0, 0, 234.86f)];
+
+    [Fact]
+    public void EveryBowOfATripIsOnTheSameSideAndTheSideDiffersFromTripToTrip()
+    {
+        var maps = Walking(LongZigzag);
+        var sides = new HashSet<int>();
+        for (var seed = 1; seed <= 30; seed++)
+        {
+            var way = All(Plan(maps, OnFoot(LongZigzag[0], LongZigzag[^1]), new TripVariation(seed)));
+            var bows = Enumerable.Range(1, LongZigzag.Length - 1).Select(i => Bow(way, LongZigzag[i - 1], LongZigzag[i])).Where(b => MathF.Abs(b) > 0.5f).ToList();
+            Assert.True(bows.Count >= 3, $"seed {seed}: only {bows.Count} stretches bowed");
+            Assert.Single(bows.Select(MathF.Sign).Distinct());
+            sides.Add(MathF.Sign(bows[0]));
+        }
+        Assert.Equal(2, sides.Count);
+    }
+
+    [Fact]
+    public void TheSameSeedGivesTheSameBowsAndExactModeNone()
+    {
+        var maps = Walking(LongZigzag);
+        var r = OnFoot(LongZigzag[0], LongZigzag[^1]);
+        Assert.Equal(All(Plan(maps, r, new TripVariation(7))), All(Plan(maps, r, new TripVariation(7))));
+        Assert.NotEqual(All(Plan(maps, r, new TripVariation(7))), All(Plan(maps, r, new TripVariation(8))));
+        var exact = All(Plan(maps, r, TripVariation.ExactMode));
+        foreach (var seed in new[] { 0, 7, 99 })
+            Assert.Equal(exact, All(Plan(maps, r, new TripVariation(seed, Exact: true))));
+        // Exact mode keeps every stretch straight (the corners still get their arcs).
+        Assert.All(Enumerable.Range(1, LongZigzag.Length - 1), i => Assert.Equal(0f, Bow(exact, LongZigzag[i - 1], LongZigzag[i]), 3));
+    }
+
+    [Fact]
+    public void AStretchUnder30YalmsIsNotBowed()
+    {
+        var end = new Vector3(0, 0, 29.5f);
+        for (var seed = 1; seed <= 20; seed++)
+            Assert.Equal(new[] { Start, end }, All(Plan(Walking(Start, end), OnFoot(Start, end), new TripVariation(seed))));
+    }
+
+    [Theory]
+    [InlineData(LinkKind.Jump)]
+    [InlineData(LinkKind.Door)]
+    [InlineData(LinkKind.WalkOver)]
+    public void TheStretchesToAndFromACrossingStayStraight(LinkKind kind)
+    {
+        // 60-yalm stretches; the crossing from corner 2 to corner 3; the last stretch is free and bows.
+        Vector3[] way = [new(0, 0, 0), new(0, 0, 60), new(0, 0, 120), new(0, 0, 123), new(0, 0, 183), new(0, 0, 243)];
+        var maps = new OpenMaps { WalkAnswer = (_, _) => new GroundPath(PathEnd.Complete, way, polygons: 9, links: [new(2, 5u, kind)]) };
+        var bowedLast = 0;
+        for (var seed = 1; seed <= 10; seed++)
+        {
+            var points = All(Plan(maps, OnFoot(way[0], way[^1]), new TripVariation(seed)));
+            for (var i = 1; i <= 4; i++) Assert.Equal(0f, Bow(points, way[i - 1], way[i]), 3);
+            if (MathF.Abs(Bow(points, way[4], way[5])) > 1f) bowedLast++;
+        }
+        Assert.True(bowedLast > 5, $"the free stretch bowed {bowedLast} times");
+    }
+
+    [Fact]
+    public void AnExactEndsLastStretchStaysStraight()
+    {
+        var maps = Walking(LongZigzag);
+        var r = OnFoot(LongZigzag[0], LongZigzag[^1]) with { PreciseEnd = true, Range = 0.3f };
+        for (var seed = 1; seed <= 10; seed++)
+        {
+            var points = All(Plan(maps, r, new TripVariation(seed)));
+            Assert.Equal(LongZigzag[^2], points[^2]);
+            Assert.Equal(LongZigzag[^1], points[^1]);
+        }
+    }
+
+    [Fact]
+    public void TheStretchesToAndFromALinkStayStraight()
+    {
+        // A lift 80 yalms along; a walk on each floor with a corner halfway, so each has one free stretch and one at the lift.
+        var holder = new Vector3(0, 0, 80);
+        var landing = new Vector3(0, 90, 85);
+        var goal = new Vector3(0, 90, 165);
+        var lift = new NavLink(131092, 128, LinkTableKind.Lift, new LinkHolder(LinkTrigger.Npc, 1003597), holder, landing, 131092, 0, 0, 0, Array.Empty<uint>(), false, 0, false, 0, "");
+        var maps = new OpenMaps
+        {
+            WalkAnswer = (a, b) => (a.Y > 50) != (b.Y > 50)
+                ? new GroundPath(PathEnd.Unreachable, [a, a + new Vector3(1, 0, 0)], polygons: 1)
+                : new GroundPath(PathEnd.Complete, [a, Vector3.Lerp(a, b, 0.5f) + new Vector3(10, 0, 0), b], polygons: 3),
+        };
+        var r = OnFoot(Start, goal);
+        var straight = 0;
+        for (var seed = 1; seed <= 10; seed++)
+        {
+            var plan = Plan(maps, r, new TripVariation(seed), lift);
+            Assert.Equal(RouteKind.Links, plan.Kind);
+            var walks = plan.Legs.Where(l => l.Kind == LegKind.Walk).ToList();
+            Assert.Equal(2, walks.Count);
+            // The stretch into the holder and the one out from the landing: straight, from their corner to the link's end.
+            var into = walks[0].Points;
+            var outOf = walks[1].Points;
+            Assert.Equal(holder, into[^1]);
+            Assert.Equal(Vector3.Lerp(Start, holder, 0.5f) + new Vector3(10, 0, 0), into[^2]);
+            Assert.Equal(landing, outOf[0]);
+            Assert.Equal(Vector3.Lerp(landing, goal, 0.5f) + new Vector3(10, 0, 0), outOf[1]);
+            if (into.Count == 3) straight++;
+        }
+        // The free stretches (start to the first corner) do bow.
+        Assert.True(straight < 5, $"the free stretch stayed straight {straight} times");
+    }
+
+    [Fact]
+    public void AFlightKeepsItsTakeOffCornersAndItsLandingApproachStraight()
+    {
+        // From the ground: up into the air, a long flight of four 100-yalm stretches, down to the hover over the landing.
+        Vector3[] air = [new(0, 30, 0), new(0, 30, 100), new(70.71f, 30, 170.71f), new(70.71f, 30, 270.71f), new(0, 30, 341.42f)];
+        var maps = Flying(air);
+        maps.Floor = _ => 0f;
+        var r = new TripRequest(new Vector3(0, 0, -10), air[^1] with { Y = 0 }, 1f, MayFly: true, MayMount: true, Mounted: false, Flying: false, Diving: false);
+        var middle = 0;
+        for (var seed = 1; seed <= 10; seed++)
+        {
+            var flight = Plan(maps, r, new TripVariation(seed)).Legs[0];
+            Assert.Equal(LegKind.Fly, flight.Kind);
+            // The take-off and the first flight direction as found; the last stretch to the landing's corner and its hover.
+            Assert.Equal(new[] { r.From, air[0], air[1] }, flight.Points.Take(3));
+            Assert.Equal(air[^1] with { Y = TripPlanner.Hover }, flight.Points[^1]);
+            Assert.Equal(air[^1], flight.Points[^2]);
+            // The stretch on from the first flight direction's corner and the final approach stay straight.
+            Assert.Equal(0f, Bow(flight.Points, air[1], air[2]), 3);
+            Assert.Equal(0f, Bow(flight.Points, air[3], air[4]), 3);
+            // The stretch in the middle may bow (between its corner arcs).
+            if (MathF.Abs(Bow(flight.Points, air[2], air[3])) > 1f) middle++;
+        }
+        Assert.True(middle > 5, $"the free flight stretch bowed {middle} times");
+    }
+
+    [Fact]
+    public void AFlightsStretchesIntoAndOutOfWaterStayStraight()
+    {
+        // Air, then down under water and along it, then up again: the stretches touching the surface crossings stay.
+        AirPoint[] path =
+        [
+            new(new(0, 30, 0), AirMedium.Air), new(new(0, 30, 10), AirMedium.Air), new(new(0, 30, 60), AirMedium.Air),
+            new(new(0, 30, 120), AirMedium.Air), new(new(0, -5, 160), AirMedium.Water), new(new(0, -5, 240), AirMedium.Water),
+            new(new(0, -5, 320), AirMedium.Water), new(new(0, 30, 360), AirMedium.Air), new(new(0, 30, 420), AirMedium.Air),
+        ];
+        var maps = new OpenMaps { FlyAnswer = (_, _) => new AirPath(AirEnd.Complete, AirReason.None, path, 0, path.Length) };
+        var r = InTheAir(path[0].Position, path[^1].Position) with { Diving = false };
+        for (var seed = 1; seed <= 10; seed++)
+        {
+            var flight = Assert.Single(Plan(maps, r, new TripVariation(seed)).Legs);
+            foreach (var (from, to) in new[] { (3, 4), (4, 5), (6, 7), (7, 8) })
+            {
+                Assert.Contains(path[from].Position, flight.Points);
+                Assert.Equal(0f, Bow(flight.Points, path[from].Position, path[to].Position), 3);
+            }
+        }
+    }
+
+    /// <summary>On a real small map: open ground with crates; every bowed way is walkable and every point keeps the clearance.</summary>
+    [Fact]
+    public void OnARealMapEveryBowIsOnWalkableGroundAndKeepsOffTheWalls()
+    {
+        var settings = GroundSettings.Game with { TileCells = 200, MaxEdgeLength = 0 };
+        var scene = new ZoneScene.Builder()
+            .Floor(-10, -10, 130, 130, 0)
+            .Block(new Vector3(20, 0, 40), new Vector3(24, 2, 44))
+            .Block(new Vector3(56, 0, 10), new Vector3(60, 3, 70))
+            .Block(new Vector3(8, 0, 80), new Vector3(50, 2, 84))
+            .Build();
+        using var ground = new GroundMap(settings);
+        var builder = new GroundTileBuilder(settings);
+        foreach (var tile in GroundTileBuilder.TilesToBuild(scene, settings)) ground.Add(builder.Build(scene, tile));
+        var maps = new RealGround(ground);
+        var bowed = 0;
+        foreach (var (from, to) in new[] { (new Vector3(5, 0, 5), new Vector3(5, 0, 115)), (new Vector3(5, 0, 60), new Vector3(110, 0, 60)), (new Vector3(30, 0, 100), new Vector3(100, 0, 5)) })
+            for (var seed = 1; seed <= 8; seed++)
+            {
+                var plan = Plan(maps, OnFoot(from, to), new TripVariation(seed));
+                var exact = All(Plan(maps, OnFoot(from, to), TripVariation.ExactMode));
+                var way = All(plan);
+                Assert.True(ground.GroundPathClear(way), $"seed {seed}: {string.Join(" ", way)} can't be walked");
+                foreach (var p in way.Where(p => !exact.Contains(p)))
+                {
+                    var room = ground.WallDistance(p, 1f);
+                    Assert.NotNull(room);
+                    Assert.True(room.Value.Distance >= Bows.GroundClearance - 0.01f, $"seed {seed}: {p} is {room.Value.Distance:0.00} from the map's edge");
+                }
+                if (way.Count > exact.Count + 4) bowed++;
+            }
+        Assert.True(bowed > 10, $"only {bowed} of 24 ways bowed");
+    }
+
+    private sealed class RealGround(GroundMap ground) : ITripMaps
+    {
+        public Task<NavAnswer<GroundPath?>> Walk(Vector3 from, Vector3 to, CancellationToken cancel)
+            => Task.FromResult(new NavAnswer<GroundPath?>(NavStatus.Ready, ground.FindPath(from, to)));
+        public Task<NavStatus> FlightReady(CancellationToken cancel) => Task.FromResult(NavStatus.NoFlightMap);
+        public Vector3? Lift(Vector3 point, AirMode mode) => null;
+        public Vector3? AirNear(Vector3 point, AirMode mode, Vector3 from) => null;
+        public AirPath Fly(Vector3 from, Vector3 to, AirMode mode) => AirPath.None(AirReason.StartNotFree);
+        public NavAnswer<float?> GroundUnder(Vector3 point, float depth) => new(NavStatus.Ready, null);
+        public bool? SmallIsland(Vector3 point) => ground.SmallIsland(point);
+        public bool GroundTurnClear(Vector3 from, Vector3 to) => ground.GroundTurnClear(from, to);
+        public bool GroundPathClear(IReadOnlyList<Vector3> points) => ground.GroundPathClear(points);
+        public WallRoom? WallDistance(Vector3 point, float reach) => ground.WallDistance(point, reach);
+        public SideRoom? FreeWidth(Vector3 from, Vector3 to, float reach) => ground.FreeWidth(from, to, reach);
+    }
+
+    /// <summary>
+    /// In random worlds of blocks, flights along random zigzags of long free legs: every bowed flight stays in free air on the
+    /// flight map and holds against the zone's own triangles; some stretches bow.
+    /// </summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void InRandomWorldsEveryFlightBowIsInFreeAir(int seed)
+    {
+        var random = new Random(seed);
+        var world = new ZoneScene.Builder().Floor(0, 0, 300, 300, 0);
+        for (var i = 0; i < 40; i++)
+        {
+            float x = random.Next(0, 290), z = random.Next(0, 290), y = random.Next(0, 3) == 0 ? random.Next(4, 20) : 0;
+            float w = random.Next(2, 24), d = random.Next(2, 24), h = random.Next(2, 40);
+            world.Block(new Vector3(x, y, z), new Vector3(x + w, y + h, z + d));
+        }
+        var scene = world.Build();
+        var air = AirMapBuilder.Build(scene);
+        var proof = new AirProof(scene);
+        var bowed = 0;
+        for (var i = 0; i < 30; i++)
+        {
+            if (Zigzag(air, random) is not { } way) continue;
+            var maps = new OpenMaps
+            {
+                FlyAnswer = (_, _) => new AirPath(AirEnd.Complete, AirReason.None, way.Select(p => new AirPoint(p, AirMedium.Air)).ToArray(), 0, way.Count),
+                ClearAir = air.Clear,
+            };
+            var plan = Plan(maps, InTheAir(way[0], way[^1]), new TripVariation(seed * 100 + i));
+            var points = Assert.Single(plan.Legs).Points;
+            var exact = Assert.Single(Plan(maps, InTheAir(way[0], way[^1]), TripVariation.ExactMode).Legs).Points;
+            for (var p = 1; p < points.Count; p++)
+                Assert.True(air.Clear(points[p - 1], points[p]) || OnTheWay(way, points[p - 1], points[p]),
+                    $"seed {seed}: {points[p - 1]} -> {points[p]} leaves the free air");
+            var check = proof.Check(points.Skip(1).ToList());
+            Assert.Equal(0, check.Crossings);
+            Assert.Equal(0, check.UnderGround);
+            if (points.Count > exact.Count + 4) bowed++;
+        }
+        Assert.True(bowed > 0, $"seed {seed}: no bow fitted anywhere");
+    }
+
+    private static bool OnTheWay(List<Vector3> way, Vector3 a, Vector3 b)
+    {
+        for (var i = 1; i < way.Count; i++)
+            if (ToSegment(a, way[i - 1], way[i]) < 0.01f && ToSegment(b, way[i - 1], way[i]) < 0.01f) return true;
+        return false;
+    }
+
+    private static float ToSegment(Vector3 p, Vector3 a, Vector3 b)
+    {
+        var ab = b - a;
+        var t = Math.Clamp(Vector3.Dot(p - a, ab) / MathF.Max(ab.LengthSquared(), 1e-8f), 0f, 1f);
+        return Vector3.Distance(p, a + ab * t);
+    }
+
+    /// <summary>A zigzag of six free points 40 to 100 yalms apart, each leg in free air; null when none is found quickly.</summary>
+    private static List<Vector3>? Zigzag(AirMap air, Random random)
+    {
+        for (var attempt = 0; attempt < 20; attempt++)
+        {
+            var start = new Vector3(random.NextSingle() * 300, 10 + random.NextSingle() * 40, random.NextSingle() * 300);
+            if (!air.Snap(start, AirMode.Fly, out start)) continue;
+            var way = new List<Vector3> { start };
+            var heading = random.NextSingle() * MathF.Tau;
+            for (var tries = 0; way.Count < 6 && tries < 60; tries++)
+            {
+                var turn = (random.NextSingle() * 2 - 1) * 100 * MathF.PI / 180;
+                var length = 40 + random.NextSingle() * 60;
+                var next = way[^1] + new Vector3(MathF.Sin(heading + turn) * length, (random.NextSingle() * 2 - 1) * 6, MathF.Cos(heading + turn) * length);
+                if (!air.Snap(next, AirMode.Fly, out var free) || Vector3.Distance(free, way[^1]) < 40 || !air.Clear(way[^1], free)) continue;
+                heading = MathF.Atan2(free.X - way[^1].X, free.Z - way[^1].Z);
+                way.Add(free);
+            }
+            if (way.Count == 6) return way;
+        }
+        return null;
+    }
+
+    public enum Moving { Running, Riding, Flying }
+
+    private static float Speed(Moving how) => how switch { Moving.Running => 6f, Moving.Riding => 12f, _ => 20f };
+
+    /// <summary>A flight of four long stretches with gentle bends, after its two first corners.</summary>
+    private static readonly Vector3[] LongFlight =
+        [new(0, 30, 0), new(0, 30, 20), new(0, 30, 120), new(50, 30, 206.6f), new(50, 30, 306.6f), new(0, 35, 393.2f)];
+
+    private sealed class Rider(Vector3 at, float facing, Moving how)
+    {
+        public double T;
+        public Vector3 At = at;
+        public float Facing = facing;
+        public readonly List<(Vector3 At, TripOrder Order, TripPhase Phase)> Frames = new();
+
+        public void Step(Trip trip, double dt)
+        {
+            var flying = how == Moving.Flying;
+            var o = trip.Tick(new TripSense(T, At, Facing, Mounted: how != Moving.Running, Flying: flying, Diving: false, Busy: false));
+            Frames.Add((At, o, trip.Phase));
+            if (o.Move)
+            {
+                var dir = Heading.Direction(o.Heading);
+                var step = flying ? new Vector3(dir.X * MathF.Cos(o.Pitch), MathF.Sin(o.Pitch), dir.Z * MathF.Cos(o.Pitch)) : new Vector3(dir.X, 0, dir.Z);
+                At += step * (Speed(how) * (float)dt);
+                Facing = o.Heading;
+            }
+            T += dt;
+        }
+    }
+
+    [Theory]
+    [InlineData(Moving.Running, 30)]
+    [InlineData(Moving.Running, 60)]
+    [InlineData(Moving.Riding, 30)]
+    [InlineData(Moving.Riding, 60)]
+    [InlineData(Moving.Flying, 30)]
+    [InlineData(Moving.Flying, 60)]
+    public void TheCharacterFollowsABowedWayWithoutStoppingDoublingBackOrLeavingIt(Moving how, int framesPerSecond)
+    {
+        var flying = how == Moving.Flying;
+        var maps = flying ? Flying(LongFlight) : Walking(LongZigzag);
+        var r = how switch
+        {
+            Moving.Running => OnFoot(LongZigzag[0], LongZigzag[^1]),
+            Moving.Riding => Riding(LongZigzag[0], LongZigzag[^1]),
+            _ => InTheAir(LongFlight[0], LongFlight[^1]),
+        };
+        foreach (var seed in new[] { 3, 8 })
+        {
+            var plan = Plan(maps, r, new TripVariation(seed));
+            var way = Assert.Single(plan.Legs).Points;
+            Assert.True(way.Count > (flying ? LongFlight.Length + 6 : LongZigzag.Length + 6), "nothing was bowed");
+            var trip = new Trip(r, seed, openAhead: null);
+            var rider = new Rider(r.From, Heading.Of(way[flying ? 2 : 1] - way[0]), how);
+            trip.Planned(plan, 0);
+            var dt = 1.0 / framesPerSecond;
+            for (var i = 0; i < 120 * framesPerSecond && !trip.Over; i++) rider.Step(trip, dt);
+            Assert.Equal(TripPhase.Done, trip.Phase);
+            var gone = 0f;
+            var moving = false;
+            foreach (var (at, order, phase) in rider.Frames)
+            {
+                var (beside, along) = Nearest(way, at, flying);
+                Assert.True(beside <= (flying ? 1.2f : 0.4f), $"{how} at {framesPerSecond} fps, seed {seed}: {beside:0.00} yalms off the way at {at}");
+                Assert.True(along >= gone - 0.05f, $"{how} at {framesPerSecond} fps, seed {seed}: went back from {gone:0.00} to {along:0.00} at {at}");
+                gone = MathF.Max(gone, along);
+                // Once under way it never stops (until it is there).
+                var under = phase is TripPhase.Walk or TripPhase.Cruise;
+                if (under && moving && along < Length(way) - 3f) Assert.True(order.Move, $"{how}: stopped at {at}");
+                moving = under && order.Move;
+            }
+            Assert.True(gone > Length(way) - 3f, $"{how}: only {gone:0.0} of {Length(way):0.0} yalms gone");
+        }
+    }
+
+    [Fact]
+    public void ThePlansLengthAndTimeCountTheBows()
+    {
+        var maps = Walking(LongZigzag);
+        var r = OnFoot(LongZigzag[0], LongZigzag[^1]);
+        var exact = Plan(maps, r, TripVariation.ExactMode);
+        var bowed = Plan(maps, r, new TripVariation(5));
+        var extra = Assert.Single(bowed.Legs).Length - Assert.Single(exact.Legs).Length;
+        Assert.True(extra > 0.05f, $"the bows added {extra:0.000} yalms");
+        // Running at 6 yalms a second: the extra length's time, no more.
+        Assert.Equal(extra / 6f, bowed.Seconds - exact.Seconds, 2);
+        Assert.Equal(bowed.Seconds, bowed.Candidates[bowed.Chosen].Seconds, 3);
+    }
+
+    private static float Length(IReadOnlyList<Vector3> way)
+    {
+        var sum = 0f;
+        for (var i = 1; i < way.Count; i++) sum += Vector3.Distance(way[i - 1], way[i]);
+        return sum;
+    }
+
+    private static (float Beside, float Along) Nearest(IReadOnlyList<Vector3> way, Vector3 p, bool flying)
+    {
+        Vector3 Flat(Vector3 v) => flying ? v : v with { Y = 0 };
+        var best = (Beside: float.MaxValue, Along: 0f);
+        var start = 0f;
+        for (var i = 1; i < way.Count; i++)
+        {
+            var a = Flat(way[i - 1]);
+            var ab = Flat(way[i]) - a;
+            var length = ab.Length();
+            var t = length < 1e-5f ? 0 : Math.Clamp(Vector3.Dot(Flat(p) - a, ab) / (length * length), 0f, 1f);
+            var beside = Vector3.Distance(Flat(p), a + ab * t);
+            if (beside < best.Beside - 1e-4f) best = (beside, start + t * length);
+            start += length;
+        }
+        return best;
+    }
+}

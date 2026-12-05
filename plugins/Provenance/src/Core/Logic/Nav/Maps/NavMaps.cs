@@ -221,6 +221,18 @@ public sealed class NavMaps : INavMaps, IDisposable
         => trip.Visit is { } visit && TurnReady(visit) && visit.Air is { } air
             && !QuestGates.BlocksAirTurn(visit.ClosedQuestGates, from, to, air.Settings) && air.Clear(from, to) && TurnReady(visit);
 
+    /// <summary>A whole line of flight corners as <see cref="AirTurnClear"/> answers each piece, with the map's state looked at once.</summary>
+    internal bool AirPathClear(TripSnapshot trip, IReadOnlyList<Vector3> points)
+    {
+        if (points.Count < 2 || trip.Visit is not { } visit || !TurnReady(visit) || visit.Air is not { } air) return false;
+        for (var i = 1; i < points.Count; i++)
+        {
+            var (from, to) = (points[i - 1], points[i]);
+            if (QuestGates.BlocksAirTurn(visit.ClosedQuestGates, from, to, air.Settings) || !air.Clear(from, to)) return false;
+        }
+        return TurnReady(visit);
+    }
+
     /// <summary>The zone's flight map once it is built (null before, with none, or with no zone); for planning trips.</summary>
     public AirMap? Air
     {

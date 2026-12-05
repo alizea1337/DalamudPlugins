@@ -123,6 +123,8 @@ public sealed class NavTripMaps : ITripMaps
 
     public bool AirTurnClear(Vector3 from, Vector3 to) => maps.AirTurnClear(trip, from, to);
 
+    public bool AirPathClear(IReadOnlyList<Vector3> points) => maps.AirPathClear(trip, points);
+
     public bool GroundPathClear(IReadOnlyList<Vector3> points) => maps.GroundPathClear(trip, points);
 
     public WallRoom? WallDistance(Vector3 point, float reach) => maps.WallDistance(trip, point, reach);
