@@ -164,7 +164,7 @@ internal static class WaypointTurns
     /// How far, at most, the character may run wide of a curve on the ground. The steering turns at its gain times how far its
     /// heading lags, so at speed v on a bend of radius r it lags by v / (r gain) and runs about v^2 / (r gain^2) wide: a curve
     /// bending tighter than v^2 / (gain^2 this) (an arc capped by short legs, the curve through a corner, when riding) is not
-    /// used, the corner stays a corner and the trip turns at it standing when it rides. A starting value, tried in the
+    /// used, the corner stays a corner and, riding, the trip turns in early and fast for it. A starting value, tried in the
     /// simulated character (about the map's half-yalm margin from walls and ledges).
     /// </summary>
     internal const float FollowWide = 0.6f;

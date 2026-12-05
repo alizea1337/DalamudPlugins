@@ -589,6 +589,45 @@ public class NavCornerArcTests
         }
     }
 
+    /// <summary>
+    /// A ridden walk with plain corners the planner couldn't round (a crate inside each sharp bend, or legs too short for an arc
+    /// at riding speed): the mount turns in a little before each corner and turns faster there, never stopping, and stays
+    /// within the wall margin of the checked chords.
+    /// </summary>
+    [Theory]
+    [InlineData(Awkward.ThroughTheCorner, 30)]
+    [InlineData(Awkward.ThroughTheCorner, 60)]
+    [InlineData(Awkward.ShortLegs, 30)]
+    [InlineData(Awkward.ShortLegs, 60)]
+    [InlineData(Awkward.SharedShortLeg, 30)]
+    [InlineData(Awkward.SharedShortLeg, 60)]
+    public void ARiddenSharpCornerIsTurnedWithoutStopping(Awkward kind, int framesPerSecond)
+    {
+        var (way, clear) = AwkwardWay(kind, Moving.Riding);
+        var maps = new GivenMaps { WalkAnswer = (_, _) => new GroundPath(PathEnd.Complete, way, polygons: 9), ClearGround = clear };
+        var r = Request(Moving.Riding, way[0], way[^1]);
+        var points = Assert.Single(Plan(maps, r).Legs).Points;
+        // Plain ridden corners of 60 and 90 degrees are left in the way.
+        Assert.Contains(points.Skip(1).Take(points.Count - 2), p => way.Contains(p));
+        foreach (var exact in new[] { true, false })
+        {
+            var trip = new Trip(r, seed: 9, openAhead: null, exact: exact);
+            var rider = new Rider(r.From, Heading.Of(points[1] - points[0]), Moving.Riding);
+            trip.Planned(Plan(maps, r), 0);
+            var dt = 1.0 / framesPerSecond;
+            for (var i = 0; i < 60 * framesPerSecond && !trip.Over; i++) rider.Step(trip, dt);
+            Assert.Equal(TripPhase.Done, trip.Phase);
+            var moving = false;
+            foreach (var (at, order, phase) in rider.Frames)
+            {
+                // Once riding it never stops until it is there.
+                if (phase == TripPhase.Walk && moving && Vector3.Distance(at with { Y = 0 }, way[^1] with { Y = 0 }) > 1.5f)
+                    Assert.True(order.Move, $"{kind} at {framesPerSecond} fps (exact {exact}): stopped at {at}");
+                moving = phase == TripPhase.Walk && order.Move;
+            }
+        }
+    }
+
     private static float Length(IReadOnlyList<Vector3> way)
     {
         var sum = 0f;

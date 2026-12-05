@@ -131,6 +131,9 @@ public sealed class NavTripMaps : ITripMaps
 
     public SideRoom? FreeWidth(Vector3 from, Vector3 to, float reach) => maps.FreeWidth(trip, from, to, reach);
 
+    /// <summary>The margin the plan's own ground map was built with (its tiles' erosion).</summary>
+    public float WallMargin => trip.Visit?.Ground.Settings.AgentRadius ?? GroundSettings.Game.AgentRadius;
+
     public NavAnswer<float?> GroundUnder(Vector3 point, float depth)
     {
         // With a flight map: the floor of the free space the point is in, which is clear straight down by its making.

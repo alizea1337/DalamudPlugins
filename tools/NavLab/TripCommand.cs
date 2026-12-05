@@ -23,6 +23,7 @@ public sealed class TripCommand : ICommand
         + "--links none|all|id,id,... (the zone's links from the shipped links.json; default none), --unmounted, --no-mount,\n"
         + "--no-fly, --dive, --no-walk-off, --times name=value,... (the time model's values measured on the tester's PC, as logged),\n"
         + "--keep ground|flight|links (the kind a re-plan keeps), --best (a re-plan after getting stuck: the best way),\n"
+        + "--bow-side left|right (the side the trip's first bows took; its re-plans keep it),\n"
         + "--drop-extra (the plan in game dropped its extra candidate's search for time; the log's result line says so).";
 
     public int Run(string[] args, Bench bench)
@@ -209,6 +210,9 @@ public sealed class TripCommand : ICommand
         public WallRoom? WallDistance(Vector3 point, float reach) => ground.WallDistance(point, reach);
 
         public SideRoom? FreeWidth(Vector3 from, Vector3 to, float reach) => ground.FreeWidth(from, to, reach);
+
+        /// <summary>The margin the bench's ground was built with (<c>--radius</c>).</summary>
+        public float WallMargin => ground.Settings.AgentRadius;
 
         public NavAnswer<float?> GroundUnder(Vector3 point, float depth)
         {

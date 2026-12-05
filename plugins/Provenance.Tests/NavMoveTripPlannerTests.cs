@@ -39,6 +39,8 @@ public class NavMoveTripPlannerTests
         public Func<Vector3, Vector3, bool> ClearAir = (_, _) => false;
         /// <summary>The room to either side of a stretch, and room to take off forward: unknown unless told.</summary>
         public Func<Vector3, Vector3, SideRoom?> WidthAnswer = (_, _) => null;
+        /// <summary>How far the nearest wall is from a point: unknown unless told.</summary>
+        public Func<Vector3, float, WallRoom?> WallAnswer = (_, _) => null;
         public Func<Vector3, Vector3, bool?> TakeOffRoom = (_, _) => null;
         public TimeSpan TimeLeft = Timeout.InfiniteTimeSpan;
         /// <summary>Walks after this many are never answered (a search the map hasn't finished).</summary>
@@ -53,6 +55,7 @@ public class NavMoveTripPlannerTests
         }
 
         public SideRoom? FreeWidth(Vector3 from, Vector3 to, float reach) => WidthAnswer(from, to);
+        public WallRoom? WallDistance(Vector3 point, float reach) => WallAnswer(point, reach);
         public bool? ForwardTakeOffRoom(Vector3 from, Vector3 toward) => TakeOffRoom(from, toward);
         public TimeSpan SearchTime => TimeLeft;
 
@@ -527,7 +530,7 @@ public class NavMoveTripPlannerTests
     {
         var request = new TripRequest(new(-123.456f, 7.5f, 0.1f), new(1234.5f, -0.25f, 98.765f), 2.8f, MayFly: true, MayMount: true,
             Mounted: false, Flying: false, Diving: false) { PreciseEnd = true, Floor = RouteFloor.Nearby };
-        var variation = new TripVariation(-42, Exact: true);
+        var variation = new TripVariation(-42, Exact: true) { BowSide = 1 };
         var before = System.Globalization.CultureInfo.CurrentCulture;
         System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo("de-DE");
         try
@@ -570,8 +573,9 @@ public class NavMoveTripPlannerTests
         var lift = Lift(new(20.25f, 0, 20.25f), new(5, 90, 5));
         var maps = TwoFloors(0);
         var otherWalks = maps.WalkAnswer;
+        // The corner before the lift's holder is its run-up and stays; the bend before it is rounded.
         maps.WalkAnswer = (a, b) => a == Vector3.Zero && b == lift.From
-            ? Ready(new GroundPath(PathEnd.Complete, [a, new(0, 0, b.Z), b])) : otherWalks(a, b);
+            ? Ready(new GroundPath(PathEnd.Complete, [a, new(0, 0, b.Z), new(10, 0, b.Z), b])) : otherWalks(a, b);
         maps.ClearGround = (_, _) => true;
         var plan = Plan(maps, Request(new(20, 90, 0)), lift);
         Assert.Equal(new[] { LegKind.Walk, LegKind.Link, LegKind.Walk }, plan.Legs.Select(l => l.Kind));
@@ -1306,6 +1310,33 @@ public class NavMoveTripPlannerTests
             ? Ready(new GroundPath(PathEnd.Complete, [a, via, b])) : ordinary(a, b);
         var walk = Assert.Single(Plan(maps, trip).Legs);
         Assert.Contains(via, walk.Points);
+        Assert.Equal(trip.To, walk.Points[^1]);
+    }
+
+    [Fact]
+    public void AWalkOffALedgeKeepsItsEdgeItsWalkOversAndItsExactEndAsFound()
+    {
+        // Off the roof, then a winding walk on the street with a walk-over at its second corner, to an exact end. A wall stands
+        // at every corner of the street, so every corner free to move is moved off it.
+        var maps = StreetBesideARoof();
+        var ordinary = maps.WalkAnswer;
+        var trip = FromTheRoof() with { From = new Vector3(0, 2, 303), PreciseEnd = true, Range = 0.3f };
+        Vector3[] street = [new(0, 0, 300.9f), new(20, 0, 290), new(20, 0, 270), new(-20, 0, 270), new(-20, 0, 290), new(-5, 0, 299), trip.To];
+        maps.WalkAnswer = (a, b) => a.Y == 0 && a != trip.To && b == trip.To
+            ? Ready(new GroundPath(PathEnd.Complete, [a, .. street.Skip(1)], links: [new(2, 5u, LinkKind.WalkOver)])) : ordinary(a, b);
+        maps.WallAnswer = (p, reach) => new WallRoom(p, MathF.Min(reach, street.Min(c => Vector3.Distance(c with { Y = p.Y }, p))));
+        maps.WidthAnswer = (_, _) => new SideRoom(10, 10);
+        maps.ClearGround = (_, _) => true;
+        var walk = Assert.Single(TripPlanner.Plan(maps, trip, CancellationToken.None, variation: new TripVariation(4)).GetAwaiter().GetResult().Legs);
+        Assert.True(walk.Drop >= 0);
+        var at = walk.Drop + 1;
+        // The street's corners in the walk: its walk-over (corners 2 and 3) and the corner leading up to it (1) as found, the
+        // corner starting the last stretch to the exact end (5) as found, the one between (4) moved off its wall.
+        Assert.Equal(street[1], walk.Points[at + 1]);
+        Assert.Equal(street[2], walk.Points[at + 2]);
+        Assert.Equal(street[3], walk.Points[at + 3]);
+        Assert.NotEqual(street[4], walk.Points[at + 4]);
+        Assert.Equal(street[5], walk.Points[^2]);
         Assert.Equal(trip.To, walk.Points[^1]);
     }
 

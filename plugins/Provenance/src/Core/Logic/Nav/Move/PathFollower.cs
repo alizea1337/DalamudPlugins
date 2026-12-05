@@ -96,6 +96,15 @@ public sealed class PathFollower
         if (preciseEnd ? AtStandingPosition(now, End, arrive) : Near(End, now, arrive)) Arrived = true;
     }
 
+    /// <summary>
+    /// Leaves the corner being headed for behind before reaching it: the trip turns in early for it (a ridden sharp corner) and
+    /// heads for the next one. Not the last corner.
+    /// </summary>
+    public void PassCorner()
+    {
+        if (!Arrived && Next < points.Count - 1) Next++;
+    }
+
     /// <summary>The way still to go from <paramref name="now"/>, along the corners left.</summary>
     public float Remaining(Vector3 now)
     {

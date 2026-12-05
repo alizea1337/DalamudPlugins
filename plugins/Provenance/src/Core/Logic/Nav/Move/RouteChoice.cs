@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Numerics;
+using System.Threading;
 using Provenance.Core.Logic.Nav.Ground;
 using Provenance.Core.Logic.Nav.Links;
 
@@ -54,14 +55,20 @@ public readonly record struct RouteRisk(float Jumps = 0, float Drops = 0, float 
     /// map tells them (each unknown answer costs nothing), the shipped and learned stuck spots along it (their routing cost in yalms at running
     /// speed, as the ground search counts it), and whether it runs on into ground not built yet or stays mounted.
     /// </summary>
-    internal static RouteRisk Of(TripPlan plan, TripRequest request, ITripMaps maps)
+    internal static RouteRisk Of(TripPlan plan, TripRequest request, ITripMaps maps, CancellationToken cancel = default)
     {
         float jumps = 0, drops = 0, narrow = 0;
+        // The narrow probes are spread over all the way's walks together, so a long walk is priced all along.
+        var walked = 0f;
+        foreach (var leg in plan.Legs)
+            if (leg.Kind == LegKind.Walk) walked += leg.Length;
+        var spacing = MathF.Max(SideRoom.ProbeStep, walked / MostNarrowProbes);
         foreach (var leg in plan.Legs)
         {
+            cancel.ThrowIfCancellationRequested();
             if (leg.Crossing is { Kind: LinkKind.Jump }) jumps += JumpSeconds;
             else if (leg.Crossing is { Kind: LinkKind.Drop } || leg.Kind == LegKind.Walk && leg.Drop >= 0) drops += DropSeconds;
-            if (leg.Kind == LegKind.Walk) narrow += NarrowYalms(leg.Points, maps) / NarrowStretch * NarrowSeconds;
+            if (leg.Kind == LegKind.Walk) narrow += NarrowYalms(leg.Points, maps, spacing) / NarrowStretch * NarrowSeconds;
         }
         var takeOff = !request.InAir && plan.Legs.Count > 0 && plan.Legs[0] is { Kind: LegKind.Fly, Points.Count: > 1 } flight
             && maps.ForwardTakeOffRoom(flight.Points[0], flight.Points[1]) == false ? TakeOffSeconds : 0f;
@@ -70,33 +77,48 @@ public readonly record struct RouteRisk(float Jumps = 0, float Drops = 0, float 
     }
 
     /// <summary>
-    /// A walk's passages are probed at most this many times (each probe two short sideways rays): about 600 yalms; the rest
-    /// of a longer walk counts as wide.
+    /// A plan's walks are probed about this many times in all (each probe two short sideways rays): every
+    /// <see cref="SideRoom.ProbeStep"/> yalms up to about 600 yalms of walking, further apart on longer ways, so a long walk is
+    /// priced all along at the same cost.
     /// </summary>
     internal const int MostNarrowProbes = 150;
 
     /// <summary>
     /// How many yalms of a walk run through passages narrower than <see cref="NarrowWidth"/> between the real walls (the map's
-    /// edges plus <see cref="WallOffsets.Margin"/> on each side): one probe across the middle of each piece of at most
-    /// <see cref="SideRoom.ProbeStep"/> yalms (<see cref="ITripMaps.FreeWidth"/>). A piece the map can't measure counts as wide.
+    /// edges plus its margin, <see cref="ITripMaps.WallMargin"/>, on each side): one probe across the walk every
+    /// <paramref name="spacing"/> yalms along it (in the middle of each such piece; <see cref="ITripMaps.FreeWidth"/> over a
+    /// short stretch of the walk there), each standing for its piece. A piece the map can't measure counts as wide.
     /// </summary>
-    internal static float NarrowYalms(IReadOnlyList<Vector3> walk, ITripMaps maps)
+    internal static float NarrowYalms(IReadOnlyList<Vector3> walk, ITripMaps maps, float spacing)
     {
+        var length = 0f;
+        for (var i = 1; i < walk.Count; i++) length += Vector3.Distance(walk[i - 1], walk[i]);
+        if (length < 0.01f) return 0;
+        var pieces = Math.Max(1, (int)MathF.Ceiling(length / spacing - 1e-4f));
+        var piece = length / pieces;
+        var margin = maps.WallMargin;
         var narrow = 0f;
-        var probes = 0;
-        for (var i = 1; i < walk.Count; i++)
+        var segment = 1;
+        var before = 0f;
+        for (var k = 0; k < pieces; k++)
         {
-            var (a, b) = (walk[i - 1], walk[i]);
-            var length = Vector3.Distance(a, b);
-            if (length < 0.01f) continue;
-            var pieces = SideRoom.Probes(length);
-            for (var k = 0; k < pieces; k++)
+            var at = (k + 0.5f) * piece;
+            while (segment < walk.Count - 1 && before + Vector3.Distance(walk[segment - 1], walk[segment]) < at)
             {
-                if (++probes > MostNarrowProbes) return narrow;
-                if (maps.FreeWidth(Vector3.Lerp(a, b, (float)k / pieces), Vector3.Lerp(a, b, (float)(k + 1) / pieces), NarrowWidth) is { } room
-                    && room.Across + 2 * WallOffsets.Margin < NarrowWidth)
-                    narrow += length / pieces;
+                before += Vector3.Distance(walk[segment - 1], walk[segment]);
+                segment++;
             }
+            var (a, b) = (walk[segment - 1], walk[segment]);
+            var size = Vector3.Distance(a, b);
+            if (size < 0.01f) continue;
+            var along = (b - a) / size;
+            var t = Math.Clamp(at - before, 0, size);
+            // Up to a probe step's worth of the walk round that point, inside its own segment (one probe, never round a corner).
+            var half = MathF.Min(SideRoom.ProbeStep, piece) / 2;
+            var (from, to) = (a + along * MathF.Max(0, t - half), a + along * MathF.Min(size, t + half));
+            if (Vector3.Distance(from, to) < 0.01f) continue;
+            if (maps.FreeWidth(from, to, NarrowWidth) is { } room && room.Across + 2 * margin < NarrowWidth)
+                narrow += piece;
         }
         return narrow;
     }
@@ -206,8 +228,9 @@ public static class RouteChoice
     private static bool Drawable(RouteCandidate c) => !c.Fallback && !c.Dropped && float.IsFinite(c.Score);
 
     /// <summary>
-    /// One line for the debug log (and the lab tool): every candidate with its time, its risk and its score, and the one
-    /// taken; empty for a plan with no candidates (a failure).
+    /// One line for the debug log (and the lab tool): every candidate with its time, its risk and its score as it was scored,
+    /// and the one taken; then, when shaping the way taken (<see cref="HumanisingPass"/>) changed its time, that time on its
+    /// own, so the choice never looks as if it had been made outside the leeway. Empty for a plan with no candidates (a failure).
     /// </summary>
     public static string Line(TripPlan plan)
     {
@@ -216,7 +239,9 @@ public static class RouteChoice
             ? $"{Name(c.Kind)}: dropped, the plan's time ran out"
             : string.Create(CultureInfo.InvariantCulture, $"{Name(c.Kind)} {c.Seconds:0.0} s, risk {c.Risk}, score {c.Score:0.0}")
               + (c.Fallback ? " (fallback only)" : "") + (i == plan.Chosen ? " <- taken" : ""));
-        return $"candidates: {string.Join("; ", parts)}";
+        var shaped = plan.Chosen >= 0 && plan.Chosen < plan.Candidates.Count && MathF.Abs(plan.Seconds - plan.Candidates[plan.Chosen].Seconds) >= 0.05f
+            ? string.Create(CultureInfo.InvariantCulture, $"; taken as shaped: {plan.Seconds:0.0} s") : "";
+        return $"candidates: {string.Join("; ", parts)}{shaped}";
     }
 
     private static string Name(RouteKind kind) => kind.ToString().ToLowerInvariant();

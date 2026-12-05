@@ -1,6 +1,6 @@
 using System.Collections.Generic;
-using System.Linq;
 using System.Numerics;
+using System.Threading;
 
 namespace Provenance.Core.Logic.Nav.Move;
 
@@ -15,18 +15,21 @@ namespace Provenance.Core.Logic.Nav.Move;
 /// <item>Bows on the long straight stretches left between the arcs (<see cref="Bows"/>; variation): a bow starts and ends where
 /// an arc ends and begins, along the same line, so it never cuts an arc and joins it without a kink.</item>
 /// </list>
-/// The way's time is estimated again when anything changed. Nothing here is searched for: only the chosen way is shaped, so
-/// the candidates were scored on their plain corners.
+/// The way's time is estimated again when anything changed (the candidates keep the seconds they were scored with). Nothing
+/// here is searched for: only the chosen way is shaped, so the candidates were scored on their plain corners. The side the
+/// bows went to is handed back on the plan (<see cref="TripPlan.BowSide"/>) for the trip to keep.
 /// </summary>
 internal static class HumanisingPass
 {
-    public static TripPlan Run(ITripMaps maps, TripPlan plan, TripVariation variation)
+    /// <param name="cancel">The plan's own cancelling: looked at before each leg, so a cancelled plan stops asking the map.</param>
+    public static TripPlan Run(ITripMaps maps, TripPlan plan, TripVariation variation, CancellationToken cancel = default)
     {
-        var offsets = variation.Exact ? null : new WallOffsets(maps, variation.Stream(TripStream.WallOffsets));
-        var bows = variation.Exact ? null : new Bows(maps, variation.Stream(TripStream.Bows));
+        var offsets = variation.Exact ? null : new WallOffsets(maps, variation);
+        var bows = variation.Exact ? null : new Bows(maps, variation);
         TripLeg[]? changed = null;
         for (var i = 0; i < plan.Legs.Count; i++)
         {
+            cancel.ThrowIfCancellationRequested();
             var leg = plan.Legs[i];
             if (leg.Kind is not (LegKind.Walk or LegKind.Fly)) continue;
             var flying = leg.Kind == LegKind.Fly;
@@ -63,25 +66,25 @@ internal static class HumanisingPass
             // The arcs are made: no later pass may round again; the pinned corners are where they now are.
             changed[i] = leg with { Points = points, Pinned = pinned, Turn = 0 };
         }
-        if (changed == null) return plan;
-        var humanised = plan with { Legs = changed };
-        // The legs' lengths changed: their times and the estimate with them, and the candidate it was chosen as.
-        if (plan.Times == null || plan.EstimatedFor == null) return humanised;
-        var estimated = plan.Times.Estimate(humanised, plan.EstimatedFor);
-        if (plan.Chosen < 0 || plan.Chosen >= plan.Candidates.Count) return estimated;
-        var candidates = new List<RouteCandidate>(plan.Candidates) { [plan.Chosen] = plan.Candidates[plan.Chosen] with { Seconds = estimated.Seconds } };
-        return estimated with { Candidates = candidates };
+        var side = bows?.Side ?? 0;
+        if (changed == null) return side == plan.BowSide ? plan : plan with { BowSide = side };
+        // The legs' lengths changed: their times and the estimate with them. The candidate keeps the seconds it was scored with,
+        // so the log shows the choice as it was made (the shaped way's time is logged beside it).
+        return plan.Reestimated(changed, candidateFollows: false) with { BowSide = side };
     }
 
     /// <summary>A point of an arc keeps the least distance off the map's edge that a moved corner keeps (0.8 off the real wall).</summary>
     private static bool KeepsOff(ITripMaps maps, Vector3 p)
-        => maps.WallDistance(p, WallOffsets.LeastOffEdge) is { } room && room.Distance >= WallOffsets.LeastOffEdge - 0.01f;
+    {
+        var least = WallOffsets.LeastOffEdge(maps);
+        return maps.WallDistance(p, least) is { } room && room.Distance >= least - 0.01f;
+    }
 
     /// <summary>
     /// The pinned corners at their indices after the arcs: an arc replaces only the corner it rounds (never a pinned one) and
     /// adds points of its own, so each kept corner is found again, in order, as the same point.
     /// </summary>
-    private static IReadOnlyCollection<int> Kept(IReadOnlyList<Vector3> corners, IReadOnlyList<Vector3> rounded, IReadOnlyCollection<int> pinned)
+    private static IReadOnlySet<int> Kept(IReadOnlyList<Vector3> corners, IReadOnlyList<Vector3> rounded, IReadOnlySet<int> pinned)
     {
         if (ReferenceEquals(corners, rounded) || pinned.Count == 0) return pinned;
         var kept = new HashSet<int>();

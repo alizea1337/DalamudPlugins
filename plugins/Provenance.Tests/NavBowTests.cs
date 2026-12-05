@@ -117,7 +117,7 @@ public class NavBowTests
         for (var seed = 1; seed <= 20; seed++)
         {
             var bow = MathF.Abs(Bow(All(Plan(narrow, OnFoot(Start, new Vector3(0, 0, 100)), new TripVariation(seed))), Start, new Vector3(0, 0, 100)));
-            Assert.InRange(bow, Bows.Smallest, Bows.RoomShare * (1f - Bows.GroundClearance) + 0.01f);
+            Assert.InRange(bow, Bows.Smallest, Bows.RoomShare * (1f - Bows.GroundClearance(narrow)) + 0.01f);
         }
 
         // In the air: a 300-yalm stretch bows 6 to 8 yalms (12 would be 4 %: capped at 8).
@@ -162,6 +162,41 @@ public class NavBowTests
             sides.Add(MathF.Sign(bows[0]));
         }
         Assert.Equal(2, sides.Count);
+    }
+
+    [Fact]
+    public void ARePlanOfTheTripKeepsTheSideItsFirstBowTook()
+    {
+        // The first plan: room on the left only (going +z, left is -x), so the bow goes left. Further along the room is wider on
+        // the right; a plan of a new trip would bow right there, a re-plan of this trip bows left again (where it has room).
+        var start = new Vector3(0, 0, 0);
+        var end = new Vector3(0, 0, 200);
+        var first = Walking(start, end);
+        first.Room = (_, _) => new SideRoom(20, 0.4f);
+        var later = Walking(new Vector3(0, 0, 60), end);
+        later.Room = (_, _) => new SideRoom(3, 20);
+        for (var seed = 1; seed <= 10; seed++)
+        {
+            var r = OnFoot(start, end);
+            var trip = new Trip(r, seed, openAhead: null);
+            var plan = Plan(first, r, trip.Variation);
+            Assert.True(Bow(All(plan), start, end) > 1f);
+            Assert.Equal(1, plan.BowSide);
+            trip.Planned(plan, 0);
+            Assert.Equal(1, trip.Variation.BowSide);
+
+            var again = OnFoot(new Vector3(0, 0, 60), end);
+            Assert.True(Bow(All(Plan(later, again, new TripVariation(seed))), again.From, end) < -1f, $"seed {seed}: a new trip bows right there");
+            var replanned = Plan(later, again, trip.Variation);
+            Assert.True(Bow(All(replanned), again.From, end) > 1f, $"seed {seed}: the re-plan didn't keep the left side");
+            trip.Planned(replanned, 1);
+            Assert.Equal(1, trip.Variation.BowSide);
+        }
+        // The side goes into the replay, and a replay with it bows the same way.
+        var kept = new TripVariation(4) { BowSide = -1 };
+        var replay = TripReplay.Read(TripReplay.Arguments(132, OnFoot(start, end), kept, null).Split(' '));
+        Assert.Equal(kept, replay.Variation);
+        Assert.Contains("--bow-side right", TripReplay.Arguments(132, OnFoot(start, end), kept, null));
     }
 
     [Fact]
@@ -221,36 +256,45 @@ public class NavBowTests
     [Fact]
     public void TheStretchesToAndFromALinkStayStraight()
     {
-        // A lift 80 yalms along; a walk on each floor with a corner halfway, so each has one free stretch and one at the lift.
-        var holder = new Vector3(0, 0, 80);
-        var landing = new Vector3(0, 90, 85);
-        var goal = new Vector3(0, 90, 165);
+        // A lift 160 yalms along; a walk on each floor with two corners, a quarter and half way, out to the side: the walk to the
+        // holder has its run-up (the corner starting its last stretch) kept and the stretches touching it straight, its first
+        // stretch free; out from the landing the first stretch stays straight, the later ones are free.
+        var holder = new Vector3(0, 0, 160);
+        var landing = new Vector3(0, 90, 165);
+        var goal = new Vector3(0, 90, 325);
         var lift = new NavLink(131092, 128, LinkTableKind.Lift, new LinkHolder(LinkTrigger.Npc, 1003597), holder, landing, 131092, 0, 0, 0, Array.Empty<uint>(), false, 0, false, 0, "");
+        static Vector3[] Way(Vector3 a, Vector3 b) => [a, Vector3.Lerp(a, b, 0.25f) + new Vector3(10, 0, 0), Vector3.Lerp(a, b, 0.5f) + new Vector3(10, 0, 0), b];
         var maps = new OpenMaps
         {
             WalkAnswer = (a, b) => (a.Y > 50) != (b.Y > 50)
                 ? new GroundPath(PathEnd.Unreachable, [a, a + new Vector3(1, 0, 0)], polygons: 1)
-                : new GroundPath(PathEnd.Complete, [a, Vector3.Lerp(a, b, 0.5f) + new Vector3(10, 0, 0), b], polygons: 3),
+                : new GroundPath(PathEnd.Complete, Way(a, b), polygons: 4),
         };
         var r = OnFoot(Start, goal);
-        var straight = 0;
+        var into = Way(Start, holder);
+        var outOf = Way(landing, goal);
+        int firstBowed = 0, laterBowed = 0;
         for (var seed = 1; seed <= 10; seed++)
         {
             var plan = Plan(maps, r, new TripVariation(seed), lift);
             Assert.Equal(RouteKind.Links, plan.Kind);
             var walks = plan.Legs.Where(l => l.Kind == LegKind.Walk).ToList();
             Assert.Equal(2, walks.Count);
-            // The stretch into the holder and the one out from the landing: straight, from their corner to the link's end.
-            var into = walks[0].Points;
-            var outOf = walks[1].Points;
-            Assert.Equal(holder, into[^1]);
-            Assert.Equal(Vector3.Lerp(Start, holder, 0.5f) + new Vector3(10, 0, 0), into[^2]);
-            Assert.Equal(landing, outOf[0]);
-            Assert.Equal(Vector3.Lerp(landing, goal, 0.5f) + new Vector3(10, 0, 0), outOf[1]);
-            if (into.Count == 3) straight++;
+            var before = walks[0].Points;
+            var after = walks[1].Points;
+            // Into the holder: its run-up corner as found, the stretch to it and on to the holder straight.
+            Assert.Equal(holder, before[^1]);
+            Assert.Equal(into[2], before[^2]);
+            Assert.Equal(0f, Bow(before, into[1], into[2]), 3);
+            // Out from the landing: straight to the first corner (its arc may start a little before it).
+            Assert.Equal(landing, after[0]);
+            Assert.Equal(0f, Bow(after, outOf[0], outOf[1]), 3);
+            if (MathF.Abs(Bow(before, into[0], into[1])) > 0.5f) firstBowed++;
+            if (MathF.Abs(Bow(after, outOf[2], outOf[3])) > 0.5f) laterBowed++;
         }
-        // The free stretches (start to the first corner) do bow.
-        Assert.True(straight < 5, $"the free stretch stayed straight {straight} times");
+        // The free stretches do bow.
+        Assert.True(firstBowed > 5, $"the free stretch to the lift bowed {firstBowed} times");
+        Assert.True(laterBowed > 5, $"the free stretch from the lift bowed {laterBowed} times");
     }
 
     [Fact]
@@ -329,7 +373,7 @@ public class NavBowTests
                 {
                     var room = ground.WallDistance(p, 1f);
                     Assert.NotNull(room);
-                    Assert.True(room.Value.Distance >= Bows.GroundClearance - 0.01f, $"seed {seed}: {p} is {room.Value.Distance:0.00} from the map's edge");
+                    Assert.True(room.Value.Distance >= Bows.GroundClearance(maps) - 0.01f, $"seed {seed}: {p} is {room.Value.Distance:0.00} from the map's edge");
                 }
                 if (way.Count > exact.Count + 4) bowed++;
             }
@@ -520,7 +564,16 @@ public class NavBowTests
         Assert.True(extra > 0.05f, $"the bows added {extra:0.000} yalms");
         // Running at 6 yalms a second: the extra length's time, no more.
         Assert.Equal(extra / 6f, bowed.Seconds - exact.Seconds, 2);
-        Assert.Equal(bowed.Seconds, bowed.Candidates[bowed.Chosen].Seconds, 3);
+        // The candidate keeps the seconds it was scored with (the plain corners, the same as exact mode's); the log line names
+        // the shaped way's time beside it.
+        Assert.Equal(exact.Candidates[exact.Chosen].Seconds, bowed.Candidates[bowed.Chosen].Seconds, 3);
+        Assert.Equal(MathF.Abs(bowed.Seconds - bowed.Candidates[bowed.Chosen].Seconds) >= 0.05f,
+            RouteChoice.Line(bowed).Contains(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"taken as shaped: {bowed.Seconds:0.0} s")));
+        // Riding round two square bends, the arcs cut the corners by more: the shaped time is named.
+        Vector3[] square = [new(0, 0, 0), new(0, 0, 60), new(60, 0, 60), new(60, 0, 120)];
+        var ridden = Plan(Walking(square), Riding(square[0], square[^1]), new TripVariation(5));
+        Assert.True(ridden.Candidates[ridden.Chosen].Seconds - ridden.Seconds >= 0.05f, $"{ridden.Candidates[ridden.Chosen].Seconds} against {ridden.Seconds}");
+        Assert.Contains(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"taken as shaped: {ridden.Seconds:0.0} s"), RouteChoice.Line(ridden));
     }
 
     private static float Length(IReadOnlyList<Vector3> way)

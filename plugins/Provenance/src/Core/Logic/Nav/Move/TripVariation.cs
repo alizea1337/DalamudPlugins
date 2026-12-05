@@ -45,8 +45,20 @@ public readonly record struct TripVariation(int Seed, bool Exact = false)
     /// </summary>
     public bool TakeBest { get; init; }
 
+    /// <summary>
+    /// The side the trip's bows are on, from its first plan that made one (+1 left of the way, -1 right; null before): every
+    /// re-plan bows to that side too, so the line doesn't switch sides on the way (<see cref="Bows"/>).
+    /// </summary>
+    public int? BowSide { get; init; }
+
     /// <summary>The draws for one kind of variation: they depend on the seed and the kind only.</summary>
     public TripRandom Stream(TripStream kind) => new(Seed, kind);
+
+    /// <summary>
+    /// The draws for one kind of variation at one place: they depend on the seed, the kind and the place (to the whole yalm),
+    /// not on what was drawn before, so a re-plan from further along the same way draws the same for every place still ahead.
+    /// </summary>
+    public TripRandom At(TripStream kind, System.Numerics.Vector3 place) => new(Seed, kind, TripRandom.Place(place));
 }
 
 /// <summary>
@@ -63,6 +75,20 @@ public sealed class TripRandom
         state = ((ulong)(uint)seed << 32) | (uint)kind;
         // Mixed once so that neighbouring seeds and kinds don't start from neighbouring states.
         state = NextBits();
+    }
+
+    /// <summary>A stream for one place (<see cref="Place"/>): the seed's and kind's stream, mixed once more with the place.</summary>
+    public TripRandom(int seed, TripStream kind, ulong place) : this(seed, kind)
+    {
+        state ^= place;
+        state = NextBits();
+    }
+
+    /// <summary>A place to the whole yalm (the cell it lies in), as 64 bits: neighbouring cells give unrelated streams.</summary>
+    public static ulong Place(System.Numerics.Vector3 p)
+    {
+        static ulong Cell(float v) => (ulong)(uint)(int)System.Math.Clamp(System.MathF.Floor(v), -1e9f, 1e9f);
+        return (Cell(p.X) * 0x9E3779B1UL) ^ (Cell(p.Y) * 0x85EBCA77UL << 21) ^ (Cell(p.Z) * 0xC2B2AE3DUL << 42);
     }
 
     /// <summary>64 random bits.</summary>

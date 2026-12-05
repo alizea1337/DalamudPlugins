@@ -1,8 +1,6 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Numerics;
-using Provenance.Core.Logic.Nav.Ground;
 
 namespace Provenance.Core.Logic.Nav.Move;
 
@@ -16,27 +14,28 @@ namespace Provenance.Core.Logic.Nav.Move;
 /// times while it still keeps <see cref="Least"/>, then the corner stays where it was.
 /// </summary>
 /// <remarks>
-/// Every corner of the plan draws one distance from the trip's <see cref="TripStream.WallOffsets"/> stream, in order, moved or
-/// not, so the same seed always gives the same offsets and one corner's fate never shifts another's. Corners close together
-/// that turn the same way (round one curved obstacle) keep the first one's distance, so the line round it isn't jagged and
-/// still leaves room for arcs (<see cref="Together"/>). Exact mode makes none
-/// (the planner doesn't run this step then). On the planning thread. A corner costs one look at its wall, two sideways rays
-/// and, per try, one look at the new spot's wall and two rays for the pieces: 6 map questions when the first try fits, at most
-/// 15; at most <see cref="MostCorners"/> corners of a plan are tried.
+/// Every corner draws its distance from the trip's <see cref="TripStream.WallOffsets"/> stream at its own place
+/// (<see cref="TripVariation.At"/>), moved or not, so the same seed always gives the same offsets, one corner's fate never
+/// shifts another's, and a re-plan from further along the way gives the corners still ahead the offsets they had. Corners
+/// close together that turn the same way (round one curved obstacle) keep the first one's distance, so the line round it isn't
+/// jagged and still leaves room for arcs (<see cref="Together"/>). Exact mode makes none (the planner doesn't run this step
+/// then). The real wall lies the map's own margin (<see cref="ITripMaps.WallMargin"/>) beyond the edge its answers measure to.
+/// On the planning thread. A corner costs one look at its wall, two sideways rays and, per try, one look at the new spot's wall
+/// and two rays for the pieces: 6 map questions when the first try fits, at most 15; at most <see cref="MostCorners"/> corners
+/// of a plan are tried.
 /// </remarks>
-internal sealed class WallOffsets(ITripMaps maps, TripRandom random)
+internal sealed class WallOffsets(ITripMaps maps, TripVariation variation)
 {
     /// <summary>A moved corner keeps between these many yalms off the real wall (the owner's 0.8 to 2; people keep 0.4 to 1).</summary>
     public const float Least = 0.8f, Most = 2.0f;
 
     /// <summary>
-    /// The map's edge lies this far inside the real wall (<see cref="GroundSettings.AgentRadius"/>; in whole cells it is up to
-    /// a few tenths more), and its answers measure to the edge.
+    /// The least a moved corner (and its arc) keeps off the edge of <paramref name="maps"/>' ground: <see cref="Least"/> off the
+    /// real wall, which lies the map's own margin beyond its edge.
     /// </summary>
-    public static readonly float Margin = GroundSettings.Game.AgentRadius;
+    public static float LeastOffEdge(ITripMaps maps) => Least - maps.WallMargin;
 
-    /// <summary>The least a moved corner (and its arc) keeps off the map's edge: <see cref="Least"/> off the real wall.</summary>
-    public static float LeastOffEdge => Least - Margin;
+    private readonly float margin = maps.WallMargin;
 
     /// <summary>A move that doesn't fit is halved at most this many times.</summary>
     public const int Halvings = 3;
@@ -52,8 +51,14 @@ internal sealed class WallOffsets(ITripMaps maps, TripRandom random)
     /// <summary>The room on the open side is looked for this far: enough to fit <see cref="Most"/> with as much again beyond.</summary>
     private const float Reach = 4f;
 
-    /// <summary>A probe across a corner is this long (one ray each way from the corner itself).</summary>
+    /// <summary>A probe across a corner is this long (one ray each way from its middle).</summary>
     private const float ProbeHalf = 0.05f;
+
+    /// <summary>
+    /// The probe's middle lies this far from the corner towards the open side: a ray starting exactly on a vertex of the map
+    /// can stop at once (no room), which would leave the corner where it is for no reason.
+    /// </summary>
+    private const float ProbeInset = 0.05f;
 
     /// <summary>Rounding allowed on the far end of the range.</summary>
     private const float Slack = 0.05f;
@@ -67,14 +72,14 @@ internal sealed class WallOffsets(ITripMaps maps, TripRandom random)
     /// A walk's points with its inner corners moved off the walls where they fit; the first and last point and
     /// <paramref name="pinned"/> (by index) stay. The same list when nothing moved.
     /// </summary>
-    public IReadOnlyList<Vector3> Move(IReadOnlyList<Vector3> points, IReadOnlyCollection<int> pinned)
+    public IReadOnlyList<Vector3> Move(IReadOnlyList<Vector3> points, IReadOnlySet<int> pinned)
     {
         List<Vector3>? moved = null;
         var shared = 0f;
         for (var i = 1; i < points.Count - 1; i++)
         {
-            // Drawn for every inner corner, moved or not; a corner close behind one turning the same way keeps that one's.
-            var keep = random.Between(Least, Most);
+            // Drawn for every inner corner at its place, moved or not; a corner close behind one turning the same way keeps that one's.
+            var keep = variation.At(TripStream.WallOffsets, points[i]).Between(Least, Most);
             if (i > 1 && Vector3.Distance(points[i - 1], points[i]) <= Together && Side(points, i - 1) != 0 && Side(points, i - 1) == Side(points, i))
                 keep = shared;
             shared = keep;
@@ -100,16 +105,17 @@ internal sealed class WallOffsets(ITripMaps maps, TripRandom random)
         tried++;
         var open = -Vector3.Normalize(inside);
         if (maps.WallDistance(corner, Most) is not { } here) return null;
-        var wanted = keep - Margin;
+        var wanted = keep - margin;
         if (here.Distance >= wanted) return null;
-        // One ray each way across the corner along its bisector: the left one runs out to the open side.
+        // One ray each way across the corner along its bisector, from just off the corner: the left one runs out to the open side.
+        var middle = here.At + open * ProbeInset;
         var across = new Vector3(open.Z, 0, -open.X) * ProbeHalf;
-        if (maps.FreeWidth(here.At - across, here.At + across, Reach) is not { } room) return null;
-        var move = MathF.Min(wanted - here.Distance, (room.Left - here.Distance) / 2);
-        for (var k = 0; k <= Halvings && here.Distance + move + Margin >= Least; k++, move /= 2)
+        if (maps.FreeWidth(middle - across, middle + across, Reach) is not { } room) return null;
+        var move = MathF.Min(wanted - here.Distance, (room.Left + ProbeInset - here.Distance) / 2);
+        for (var k = 0; k <= Halvings && here.Distance + move + margin >= Least; k++, move /= 2)
         {
             if (maps.WallDistance(here.At + open * move, Most) is { } there
-                && there.Distance + Margin >= Least && there.Distance + Margin <= Most + Slack
+                && there.Distance + margin >= Least && there.Distance + margin <= Most + Slack
                 && maps.GroundPathClear([previous, there.At, after]))
                 return there.At;
         }

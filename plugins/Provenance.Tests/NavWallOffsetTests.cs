@@ -189,6 +189,83 @@ public class NavWallOffsetTests
     }
 
     /// <summary>
+    /// Plans the walk with several seeds and checks every point that isn't one of today's corners: on the map, at least 0.8 off
+    /// the real wall as the map measures it, at least <paramref name="least"/> from the real obstacle (<paramref name="toWall"/>),
+    /// on the floor <paramref name="floor"/> gives for it, and the whole way walkable. Some ways must move.
+    /// </summary>
+    private static void CheckMoved(GroundMap ground, TripRequest r, Func<Vector3, float> toWall, float least, Func<Vector3, float> floor)
+    {
+        var maps = new RealMaps(ground);
+        var exact = Walk(Plan(maps, r, TripVariation.ExactMode));
+        var moved = 0;
+        for (var seed = 1; seed <= 10; seed++)
+        {
+            var way = Walk(Plan(maps, r, new TripVariation(seed)));
+            if (!way.SequenceEqual(exact)) moved++;
+            // Every piece the pass changed (one with a point not among today's corners) can be walked.
+            for (var i = 1; i < way.Count; i++)
+                if (!exact.Contains(way[i - 1]) || !exact.Contains(way[i]))
+                    Assert.True(ground.GroundTurnClear(way[i - 1], way[i]), $"seed {seed}: {way[i - 1]} -> {way[i]} can't be walked");
+            foreach (var p in way.Skip(1).Take(way.Count - 2).Where(p => !exact.Contains(p)))
+            {
+                var room = ground.WallDistance(p, 5);
+                Assert.NotNull(room);
+                Assert.True(room.Value.Distance + Radius >= 0.8f - 0.01f, $"seed {seed}: {p} is {room.Value.Distance + Radius:0.00} off the wall by the map");
+                Assert.True(toWall(p) >= least, $"seed {seed}: {p} is {toWall(p):0.00} from the obstacle");
+                Assert.True(MathF.Abs(p.Y - floor(p)) <= 0.35f, $"seed {seed}: {p} isn't on its floor ({floor(p):0.00})");
+            }
+        }
+        Assert.True(moved >= 7, $"only {moved} of 10 ways moved");
+    }
+
+    [Fact]
+    public void TheOtherWayRoundTheCornersMoveOffTheWallAsWell()
+    {
+        // The same block walked east to west: the walk turns the other way at each corner.
+        using var ground = Build(OneBlock());
+        CheckMoved(ground, OnFoot(East, West), ToBlock, 0.8f, _ => 0f);
+    }
+
+    [Fact]
+    public void OnASlopeTheMovedCornersStayOnTheSlope()
+    {
+        // The floor climbs a yalm every ten yalms northwards; the block stands on it.
+        static float Height(Vector3 p) => 0.1f * p.Z;
+        var builder = new ZoneScene.Builder();
+        var slope = builder.Mesh(new[] { new Vector3(-10, -1, -10), new Vector3(70, -1, -10), new Vector3(70, 7, 70), new Vector3(-10, 7, 70) }, new[] { 0, 2, 1, 0, 3, 2 });
+        builder.Place(slope, Matrix4x4.Identity, origin: ColliderOrigin.Terrain);
+        builder.Block(new Vector3(20, -3, 0), new Vector3(30, 10, 30));
+        using var ground = Build(builder.Build());
+        CheckMoved(ground, OnFoot(West with { Y = Height(West) }, East with { Y = Height(East) }), ToBlock, 0.8f, Height);
+    }
+
+    [Fact]
+    public void UnderAnUpperFloorTheMovedCornersStayOnTheirOwnFloor()
+    {
+        // A deck 4 yalms up over the whole ground, high enough to walk under: the corners round the block below stay below.
+        var scene = new ZoneScene.Builder()
+            .Floor(-10, -10, 70, 70, 0)
+            .Block(BlockLow, BlockHigh)
+            .Block(new Vector3(-10, 4, -10), new Vector3(70, 4.3f, 70))
+            .Build();
+        using var ground = Build(scene);
+        CheckMoved(ground, OnFoot(West, East), ToBlock, 0.8f, _ => 0f);
+    }
+
+    [Fact]
+    public void RoundACurvedObstacleTheMovedCornersKeepOffIt()
+    {
+        // A round pillar of radius 6 between the two ends. Its outline is simplified on the map, so 0.8 off its edge by the map can
+        // come to a little less off the real curve: never under 0.6 (ticket 06's comments).
+        var centre = new Vector3(25, 0, 10);
+        var builder = new ZoneScene.Builder().Floor(-10, -10, 70, 70, 0);
+        builder.Place(builder.Mesh(UnitShapes.Cylinder), Matrix4x4.CreateScale(6, 2, 6) * Matrix4x4.CreateTranslation(centre + new Vector3(0, 1, 0)));
+        using var ground = Build(builder.Build());
+        CheckMoved(ground, OnFoot(new Vector3(10, 0, 9), new Vector3(40, 0, 11)),
+            p => Vector2.Distance(new(p.X, p.Z), new(centre.X, centre.Z)) - 6, 0.6f, _ => 0f);
+    }
+
+    /// <summary>
     /// The corners alone (the arcs are tested above): each moved corner 0.8 to 2 yalms off the real wall, on the map. A
     /// crossing at the start keeps the walk's corners from being rounded, so the moved corners themselves are seen.
     /// </summary>
@@ -289,6 +366,48 @@ public class NavWallOffsetTests
         Assert.Contains("narrow", exact.Risk.ToString());
     }
 
+    /// <summary>Maps whose every passage is narrow (0.4 yalms of ground across), counting how often they are asked.</summary>
+    private sealed class NarrowEverywhere(GroundPath walk) : ITripMaps
+    {
+        public int Asked;
+
+        public Task<NavAnswer<GroundPath?>> Walk(Vector3 from, Vector3 to, CancellationToken cancel) => Task.FromResult(new NavAnswer<GroundPath?>(NavStatus.Ready, walk));
+        public Task<NavStatus> FlightReady(CancellationToken cancel) => Task.FromResult(NavStatus.NoFlightMap);
+        public Vector3? Lift(Vector3 point, AirMode mode) => null;
+        public Vector3? AirNear(Vector3 point, AirMode mode, Vector3 from) => null;
+        public AirPath Fly(Vector3 from, Vector3 to, AirMode mode) => AirPath.None(AirReason.StartNotFree);
+        public NavAnswer<float?> GroundUnder(Vector3 point, float depth) => new(NavStatus.Ready, null);
+        public bool? SmallIsland(Vector3 point) => false;
+        public bool GroundTurnClear(Vector3 from, Vector3 to) => true;
+        public SideRoom? FreeWidth(Vector3 from, Vector3 to, float reach)
+        {
+            Asked++;
+            return new SideRoom(0.2f, 0.2f);
+        }
+    }
+
+    [Fact]
+    public void AVeryLongNarrowWalkCountsAsNarrowAllAlongWithinTheProbeCap()
+    {
+        // One straight walk of 1,500 yalms, narrow all along: all of it is priced, not just its first 600 yalms, and the map is
+        // still asked no more often than the cap.
+        var maps = new NarrowEverywhere(new GroundPath(PathEnd.Complete, [Vector3.Zero, new Vector3(0, 0, 1500)], polygons: 2));
+        var plan = Plan(maps, OnFoot(Vector3.Zero, new Vector3(0, 0, 1500)), TripVariation.ExactMode);
+        Assert.Equal(1500 / RouteRisk.NarrowStretch * RouteRisk.NarrowSeconds, plan.Risk.Narrow, 1);
+        Assert.InRange(maps.Asked, 1, RouteRisk.MostNarrowProbes);
+    }
+
+    [Fact]
+    public void ACancelledPlanStopsAskingTheMap()
+    {
+        var maps = new NarrowEverywhere(new GroundPath(PathEnd.Complete, [Vector3.Zero, new Vector3(0, 0, 300)], polygons: 2));
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+        Assert.ThrowsAny<OperationCanceledException>(() => TripPlanner.Plan(maps, OnFoot(Vector3.Zero, new Vector3(0, 0, 300)), cancelled.Token,
+            variation: new TripVariation(3)).GetAwaiter().GetResult());
+        Assert.Equal(0, maps.Asked);
+    }
+
     /// <summary>
     /// Maps that answer with a given walk, where a wall stands right at each of its corners and nowhere else (a corner's wall
     /// distance is how far it is from the walk's nearest corner), with plenty of room beside.
@@ -297,6 +416,8 @@ public class NavWallOffsetTests
     {
         /// <summary>Whether a changed piece of the walk fits (everything, unless told).</summary>
         public Func<IReadOnlyList<Vector3>, bool> Fits = _ => true;
+        /// <summary>The room beside a stretch (plenty both ways, unless told).</summary>
+        public Func<Vector3, Vector3, float, SideRoom?> Room = (_, _, reach) => new SideRoom(reach, reach);
 
         public float ToCorner(Vector3 p) => walk.Corners.Min(c => Vector3.Distance(c, p));
 
@@ -310,7 +431,7 @@ public class NavWallOffsetTests
         public bool GroundTurnClear(Vector3 from, Vector3 to) => true;
         public bool GroundPathClear(IReadOnlyList<Vector3> points) => Fits(points);
         public WallRoom? WallDistance(Vector3 point, float reach) => new WallRoom(point, MathF.Min(ToCorner(point), reach));
-        public SideRoom? FreeWidth(Vector3 from, Vector3 to, float reach) => new SideRoom(reach, reach);
+        public SideRoom? FreeWidth(Vector3 from, Vector3 to, float reach) => Room(from, to, reach);
     }
 
     /// <summary>A zigzag of nine corners with 90-degree bends every 10 yalms.</summary>
@@ -341,6 +462,17 @@ public class NavWallOffsetTests
     }
 
     [Fact]
+    public void ACornerOnAVertexOfTheMapIsStillMeasuredAndMoved()
+    {
+        // A ray that starts exactly on a corner of the walk (a vertex of the map) finds no room at all; from just off it, plenty.
+        var maps = new CornerWalls(new GroundPath(PathEnd.Complete, Zigzag, polygons: 9, links: [new(0, 5u, LinkKind.WalkOver)]));
+        maps.Room = (from, to, reach) => Zigzag.Contains((from + to) / 2) ? new SideRoom(0, 0) : new SideRoom(reach, reach);
+        var way = Corners(Plan(maps, OnFoot(Zigzag[0], Zigzag[^1]), new TripVariation(3)));
+        foreach (var i in Enumerable.Range(2, 6))
+            Assert.InRange(Vector3.Distance(Zigzag[i], way[i]), WallOffsets.Least - Radius - 1e-3f, WallOffsets.Most - Radius + 1e-3f);
+    }
+
+    [Fact]
     public void AnExactEndsLastStretchStays()
     {
         var maps = new CornerWalls(new GroundPath(PathEnd.Complete, Zigzag, polygons: 9));
@@ -349,6 +481,29 @@ public class NavWallOffsetTests
         Assert.Equal(Zigzag[^2], way[^2]);
         Assert.Equal(Zigzag[^1], way[^1]);
         Assert.All(Enumerable.Range(1, Zigzag.Length - 3), i => Assert.NotEqual(Zigzag[i], way[i]));
+    }
+
+    [Fact]
+    public void ARePlanFromFurtherAlongGivesTheCornersAheadTheSameOffsets()
+    {
+        // The trip planned from the start, then again from its third corner (the same walk on from there, as the map would give
+        // it): every corner still ahead keeps the line it had, whatever corners lay behind. A walk-over at the end keeps the arcs
+        // off, so the corners themselves are seen.
+        var whole = new GroundPath(PathEnd.Complete, Zigzag, polygons: 9, links: [new(7, 5u, LinkKind.WalkOver)]);
+        var rest = new GroundPath(PathEnd.Complete, Zigzag[2..], polygons: 7, links: [new(5, 5u, LinkKind.WalkOver)]);
+        var moved = 0;
+        for (var seed = 1; seed <= 6; seed++)
+        {
+            var first = Corners(Plan(new CornerWalls(whole), OnFoot(Zigzag[0], Zigzag[^1]), new TripVariation(seed)));
+            var again = Corners(Plan(new CornerWalls(rest), OnFoot(Zigzag[2], Zigzag[^1]), new TripVariation(seed)));
+            // The corners after the re-plan's first one, up to the walk-over's run-up: each where the first plan put it.
+            for (var i = 3; i <= 5; i++)
+            {
+                Assert.Equal(first[i], again[i - 2]);
+                if (first[i] != Zigzag[i]) moved++;
+            }
+        }
+        Assert.True(moved > 12, $"only {moved} corners moved");
     }
 
     [Fact]

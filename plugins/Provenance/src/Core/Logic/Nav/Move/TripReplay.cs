@@ -53,7 +53,7 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
     public static readonly IReadOnlySet<string> Options = new HashSet<string>
     {
         "--range", "--seed", "--exact", "--air", "--dive", "--unmounted", "--no-mount", "--no-fly", "--precise", "--no-walk-off",
-        "--floor", "--links", "--walk", "--around", "--keep", "--times", "--best", "--drop-extra",
+        "--floor", "--links", "--walk", "--around", "--keep", "--times", "--best", "--drop-extra", "--bow-side",
     };
 
     /// <summary>
@@ -86,6 +86,11 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
             parts.Add(keep.ToString().ToLowerInvariant());
         }
         if (variation.TakeBest) parts.Add("--best");
+        if (variation.BowSide is { } side)
+        {
+            parts.Add("--bow-side");
+            parts.Add(side > 0 ? "left" : "right");
+        }
         if (r.Flying) parts.Add("--air");
         if (r.Diving) parts.Add("--dive");
         if (!r.Mounted) parts.Add("--unmounted");
@@ -202,7 +207,15 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
         RouteKind? keep = Value("--keep") is { } keepText
             ? Enum.TryParse<RouteKind>(keepText, ignoreCase: true, out var k) && Enum.IsDefined(k) ? k : throw new FormatException($"--keep: \"{keepText}\" is none of {string.Join(", ", Enum.GetNames<RouteKind>()).ToLowerInvariant()}.")
             : null;
-        return new TripReplay(args[0], request, new TripVariation(seed, Has("--exact")) { Keep = keep, TakeBest = Has("--best") }, ReadLinks(Value("--links")),
+        int? bowSide = Value("--bow-side") switch
+        {
+            null => null,
+            "left" => 1,
+            "right" => -1,
+            var other => throw new FormatException($"--bow-side: \"{other}\" is neither left nor right."),
+        };
+        return new TripReplay(args[0], request, new TripVariation(seed, Has("--exact")) { Keep = keep, TakeBest = Has("--best"), BowSide = bowSide },
+            ReadLinks(Value("--links")),
             ReadTimes(Value("--times"))) { DropExtra = Has("--drop-extra") };
     }
 

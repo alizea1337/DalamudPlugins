@@ -70,10 +70,16 @@ public sealed class Steering
     }
 
     /// <summary>One frame: the heading and pitch to steer along now.</summary>
-    public (float Heading, float Pitch) Step(float desiredHeading, float desiredPitch, float dt)
+    /// <param name="turnRate">
+    /// Turn the heading at this rate (radians per second) instead of the limits' (0: the limits'): a ridden sharp corner turned
+    /// in early (<see cref="Trip"/>), at the rate that keeps the curve inside the way's corridor.
+    /// </param>
+    public (float Heading, float Pitch) Step(float desiredHeading, float desiredPitch, float dt, float turnRate = 0)
     {
         dt = Math.Clamp(dt, 0f, LongestFrame);
-        heading = Heading.Wrap(heading + Toward(Heading.Wrap(desiredHeading - heading), dt));
+        var left = Heading.Wrap(desiredHeading - heading);
+        var turn = turnRate > 0 ? MathF.Sign(left) * MathF.Min(MathF.Abs(left), turnRate * dt) : Toward(left, dt);
+        heading = Heading.Wrap(heading + turn);
         pitch += Toward(desiredPitch - pitch, dt);
         if (!wobble) return (heading, pitch);
 
