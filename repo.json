@@ -40,7 +40,7 @@
     "InternalName": "Provenance",
     "Punchline": "Turns a Teamcraft list into finished items: gathers, fishes, buys and crafts every material for you.",
     "Description": "Provenance takes a Teamcraft list (link, copied text or import string) or items you pick in its recipe browser, works out every material down to the crystals, then gets everything and crafts it in one run: items from your retainers, master books and folklore tomes from scrip exchanges (earning the scrips with collectables when needed), vendors, monster drops with a basic combo, its own gathering including timed nodes and collectables, its own fishing and spearfishing including mooch chains, Fisher's Intuition and fish windows, and crafting with Raphael rotations. Expeditions include Cosmic Exploration, Custom Deliveries, Grand Company, Logbook, Ocean Fishing and the Diadem. Provenance uses its own navigation by default. Open /provenance to get started.",
-    "Changelog": "**Ga Zi's workshop and custom deliveries at the scrip cap**\n\n- **The Sly Salvages.** Tribes answers Ga Zi's invitation to enter the workshop. Once inside, it searches the golem sites until the four required golems are defeated, then takes the waymaker bomb to the swaystone. After a loading screen, Tribes gives quest objects time to reappear even when you stay in the same zone.\n- **Custom Deliveries.** Under **Expeditions → Custom Deliveries → Options**, turn on **Hand in even when scrips would be lost** to continue with any client or goal. Only purple or orange scrips above the cap are lost. With this option on, the **Scrips** goal favours rewards you can still keep.\r\n",
+    "Changelog": "**Steadier runs through loading screens and busy moments**\n\n- **Ocean Fishing.** A long loading screen while boarding the Endeavor no longer ends the run. Provenance recognises when a different duty starts, and leaves a Duty Finder offer it can't confirm as its own to you.\n- **Cosmic Exploration.** Mech operations, Artifact Search and stellar gathering and fishing missions wait through loading screens instead of stopping. A red alert mission can still be released if the game is slow to show its details.\n- **Housing districts.** If a plot gate's position can't be read, Provenance's own navigation waits a limited time, then says the ward's map is unavailable and checks again later, instead of retrying every second.\n- **Navigation.** A lift, ferry or other link is no longer ruled out for the rest of the session because a cutscene or scene held it up. A refused jump is retried before the ledge is given up.\n- **Grand Company, Logbook and Custom Deliveries.** A board or bag that is briefly unreadable no longer ends a run as \"all done\" or holds it. Unknown menus during a delivery cutscene pause the run for every goal.\n- **Allied societies and crafting.** Tribes checks the objective again right before each first strike. Stopping during a synthesis allows the full time for the craft to finish.\n- **Fish bite times.** Bite windows show \"18:00–06:00 ET\" again instead of garbled characters.\r\n",
     "Tags": [
       "crafting",
       "gathering",
@@ -62,12 +62,12 @@
     "FeedbackMessage": null,
     "IsHide": false,
     "IsTestingExclusive": false,
-    "AssemblyVersion": "0.32.9.0",
-    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.32.9/latest.zip",
-    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.32.9/latest.zip",
+    "AssemblyVersion": "0.32.10.0",
+    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.32.10/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.32.10/latest.zip",
     "TestingAssemblyVersion": null,
     "TestingDalamudApiLevel": null,
     "DownloadLinkTesting": null,
-    "LastUpdate": 1796328549
+    "LastUpdate": 1796469375
   }
 ]
