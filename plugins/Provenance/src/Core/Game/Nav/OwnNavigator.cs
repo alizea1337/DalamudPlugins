@@ -328,7 +328,7 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
             Note(end.Arrived ? "arrived" + shortBy : $"[!] {end.Failure!.Text}{(end.Failure.Retryable ? " (passing)" : "")}");
             if (announce)
             {
-                if (end.Arrived) Services.Chat.Print("[Provenance] " + L("Arrived."));
+                if (end.Arrived) Echo.Print(L("Arrived."));
                 else Services.Chat.PrintError("[Provenance] " + end.Failure!.Text);
             }
             announce = false;
@@ -356,7 +356,7 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
             taker = null;
             Note($"took {link.What}");
             // Said once it has happened (the fare is taken with the ride).
-            if (link.Gil > 0) Services.Chat.Print("[Provenance] " + L($"Took {link.What} ({link.Gil} gil): the quicker way there."));
+            if (link.Gil > 0) Echo.Print(L($"Took {link.What} ({link.Gil} gil): the quicker way there."));
             driver.LinkTaken(Now, Services.Objects.LocalPlayer?.Position);
         }
         else if (step.Failure != null)
@@ -648,7 +648,7 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
     /// <summary>A choice the player should know of: in the chat once a zone visit (every time for the test command).</summary>
     private void Say(string note)
     {
-        if (announce || said.Add((saidZone, note))) Services.Chat.Print("[Provenance] " + note);
+        if (announce || said.Add((saidZone, note))) Echo.Print(note);
     }
 
     private void StartPlanning(TripRequest request)

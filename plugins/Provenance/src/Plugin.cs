@@ -73,6 +73,7 @@ public sealed class Plugin : IDalamudPlugin
         pluginInterface.Create<Services>();
         ECommons.ECommonsMain.Init(pluginInterface, this);
         Config = Configuration.Load();
+        Core.Game.Echo.Enabled = () => Config.ChatUpdates;
         Translations.Apply(Config.Window.Language);
         fonts = new Fonts(Config.Window.TextScaleFactor, Config.Window.ScaleFactor);
         Ui.Init(fonts);

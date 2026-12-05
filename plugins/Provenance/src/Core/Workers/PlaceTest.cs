@@ -86,6 +86,6 @@ internal sealed class PlaceTest
         Failed = going.Failure != null;
         Status = going.Failure is { } why ? L($"Couldn't get there: {why}") : L("Arrived.");
         if (Failed) Services.Chat.PrintError("[Provenance] " + L($"Places: {Status}"));
-        else Services.Chat.Print("[Provenance] " + L("Arrived at the place."));
+        else Core.Game.Echo.Print(L("Arrived at the place."));
     }
 }

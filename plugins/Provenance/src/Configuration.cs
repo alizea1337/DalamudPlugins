@@ -30,6 +30,8 @@ public sealed class Configuration : IPluginConfiguration
     public Modules.Tribes.TribeSettings Tribes { get; set; } = new();
     public Modules.GrandCompany.CompanySettings GrandCompany { get; set; } = new();
     public bool LogbookSellWhenLow { get; set; } = true;
+    /// <summary>Provenance's own updates ("Run started", "Stopped.", "Arrived.") show in the chat; errors always do.</summary>
+    public bool ChatUpdates { get; set; } = true;
     /// <summary>The crafter jobs (ClassJob rows) whose crafting logs Logbook works through; empty: all of them.</summary>
     public List<uint> LogbookCraftJobs { get; set; } = new();
     public Modules.Ocean.OceanSettings Ocean { get; set; } = new();

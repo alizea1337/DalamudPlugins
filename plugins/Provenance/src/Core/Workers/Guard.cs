@@ -43,7 +43,7 @@ internal sealed unsafe class Guard
         Callback.Fire(trade, true, -1);
         trade->Close(true);
         core.Activities.Note(L("Declined a trade request."));
-        Services.Chat.Print("[Provenance] " + L("Declined a trade request (Security tab)."));
+        Core.Game.Echo.Print(L("Declined a trade request (Security tab)."));
     }
 
     /// <summary>

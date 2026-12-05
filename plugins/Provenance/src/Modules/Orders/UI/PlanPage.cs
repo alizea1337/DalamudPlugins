@@ -632,7 +632,7 @@ internal sealed class PlanPage : Page
         var removed = Config.Order.Lines.RemoveAll(l => items.Contains(l.ItemId));
         if (removed == 0) return;
         Changed();
-        Services.Chat.Print("[Provenance] " + L($"Removed from the order: {Names(items, catalog)}."));
+        Core.Game.Echo.Print(L($"Removed from the order: {Names(items, catalog)}."));
     }
 
     // ------------------------------------------------------------------ what is being made

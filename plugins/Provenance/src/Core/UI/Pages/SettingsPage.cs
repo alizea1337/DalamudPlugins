@@ -502,6 +502,15 @@ internal sealed class SettingsPage : Page
         }
         Ui.EndCard();
 
+        // Chat
+        Ui.BeginCard(width: w);
+        using (Ui.F.Strong.Push()) Ui.Text(L("Chat"));
+        var updates = Config.ChatUpdates;
+        if (Ui.Checkbox(L("Updates in the chat"), ref updates,
+                L("Provenance's updates such as \"Run started\", \"Stopped.\" and \"Arrived.\" show in the chat. Errors, warnings and answers to /prov commands always show.")))
+        { Config.ChatUpdates = updates; Changed(); }
+        Ui.EndCard();
+
         DrawBugReport(w);
         DrawTour(w);
     }

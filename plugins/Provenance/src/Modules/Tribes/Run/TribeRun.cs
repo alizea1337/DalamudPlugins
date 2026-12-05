@@ -1962,7 +1962,10 @@ internal sealed unsafe class TribeRun : IActivity
             Content = text,
             Type = problem ? NotificationType.Warning : NotificationType.Info,
         });
-        Services.Chat.Print(new SeStringBuilder().AddUiForeground("[Provenance] ", 62).AddText(text).Build());
+        var line = new SeStringBuilder().AddUiForeground("[Provenance] ", 62).AddText(text).Build();
+        // Problems always reach the chat; plain updates follow Settings, General, "Updates in the chat".
+        if (problem) Services.Chat.Print(line);
+        else Core.Game.Echo.Print(line);
     }
 
     private void Log(string text, bool problem)
