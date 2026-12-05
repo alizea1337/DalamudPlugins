@@ -98,12 +98,12 @@ supplies, safety and the interface with the real settings; *Take the tour again*
   in Settings, in its highest item level gearset, one monster at a time. With Gysahl Greens in your
   bags the chocobo is called and put in the stance you pick (attacker by default). Spawn areas
   come from Teamcraft's crowd-sourced data, so not every drop is covered.
-- **Where it crafts**: at the nearest place ticked *Craft here* by travel time, one in the zone it's in
-  first, picked at random when several are about as near. In a zone with no crafting place it crafts
-  where it's safe from monsters (right there in a city, an inn room, a housing district or a house,
-  otherwise at the zone's nearest aetheryte), or, with *Go to the nearest place* on the Places page,
-  travels to the nearest crafting place in another zone. The plan says when a run will craft somewhere
-  with no crafting place. Cosmic Exploration never leaves the planet to craft: it walks to a crafting
+- **Where it crafts**. By default an order uses the nearest reachable place marked *Craft here* in
+  the current zone, choosing randomly between places with similar travel times. Turn on *Choose a
+  random crafting place for each order* on the Places page to include farther spots. The order keeps
+  its choice while the place remains eligible. In a zone with no eligible place, *Go to a crafting
+  place* allows travel to another zone. Otherwise the order crafts somewhere safe, such as a city,
+  house or aetheryte. The plan shows when it expects to use this fallback. Cosmic Exploration never leaves the planet to craft: it walks to a crafting
   place on that planet before taking a crafting mission, otherwise it crafts where the character stands.
 - **After the order**: stay, go back to where the run started, or go to the nearest place ticked
   *Go here when a run ends* (staying put when it's already at one) (Settings).

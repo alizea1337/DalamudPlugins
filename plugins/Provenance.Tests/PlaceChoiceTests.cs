@@ -10,6 +10,41 @@ public class PlaceChoiceTests
     private static PlaceOption Option(int id, double seconds, bool here = false) => new(id, seconds, here);
 
     [Fact]
+    public void RandomCraftingCanPickADistantPlaceAndKeepsItForTheOrder()
+    {
+        PlaceOption[] options = [Option(1, 5, true), Option(2, 600, true), Option(3, 5)];
+        var picks = new HashSet<int?>();
+        for (int seed = 0; seed < 32; seed++)
+        {
+            var first = PlaceChoice.ForCrafting(options, NoPlaceRule.CraftWhereSafe, false, true, true, new Random(seed), randomise: true);
+            picks.Add(first.Place);
+            Assert.Equal(first, PlaceChoice.ForCrafting(options, NoPlaceRule.CraftWhereSafe, false, true, true, new Random(seed + 1), keep: first.Place, randomise: true));
+        }
+        Assert.Equal(new HashSet<int?> { 1, 2 }, picks);
+    }
+
+    [Fact]
+    public void RandomCraftingHonoursTravelAndReplacesAnIneligiblePlace()
+    {
+        PlaceOption[] remote = [Option(1, 10), Option(2, 900)];
+        var picks = new HashSet<int?>();
+        for (int seed = 0; seed < 32; seed++)
+            picks.Add(PlaceChoice.ForCrafting(remote, NoPlaceRule.TravelToNearest, false, true, true, new Random(seed), randomise: true).Place);
+        Assert.Equal(new HashSet<int?> { 1, 2 }, picks);
+        Assert.Equal(new CraftDecision(CraftAt.Aetheryte), PlaceChoice.ForCrafting(remote, NoPlaceRule.CraftWhereSafe, false, false, true, new Random(1), keep: 2, randomise: true));
+        Assert.Equal(new CraftDecision(CraftAt.Here), PlaceChoice.ForCrafting(remote, NoPlaceRule.TravelToNearest, true, true, true, new Random(1), keep: 2, randomise: true));
+        Assert.Equal(new CraftDecision(CraftAt.Place, 1), PlaceChoice.ForCrafting([remote[0]], NoPlaceRule.TravelToNearest, false, true, true, new Random(1), keep: 2, randomise: true));
+    }
+
+    [Fact]
+    public void RandomCraftingKeepsTheChosenPlaceOnlyWhileTheTravelSettingAllowsIt()
+    {
+        PlaceOption[] options = [Option(1, 5), Option(2, 600, true)];
+        Assert.Equal(2, PlaceChoice.ForCrafting(options, NoPlaceRule.TravelToNearest, false, true, true,
+            new Random(1), keep: 1, randomise: true).Place);
+    }
+
+    [Fact]
     public void APlaceInThisZoneComesFirstEvenWhenAnotherZonesIsQuicker()
     {
         var options = new List<PlaceOption> { Option(1, 20), Option(2, 90, here: true) };

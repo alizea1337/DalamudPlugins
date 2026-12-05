@@ -205,10 +205,11 @@ Lominsa Lower Decks instead.
 
 ### Why does it craft at a crafting place and not out in the field?
 
-Monsters attack out in the field. A run crafts at the nearest place ticked *Craft here* on the Places page,
-one in the zone it's in first. In a zone with no crafting place it crafts where it's safe: right there in a
-city, an inn room, a housing district or a house, otherwise at the zone's nearest aetheryte (or, with *Go to
-the nearest place*, at the nearest crafting place in another zone). While timed nodes are closed, it goes to
+Monsters can interrupt a craft in the field. By default an order picks the nearest reachable place marked
+*Craft here* in its current zone. Turn on *Choose a random crafting place for each order* on the Places
+page to let it pick a farther spot and keep that choice while it remains eligible. If the zone has no
+eligible place, *Go to a crafting place* lets the order choose one in another zone. Otherwise it crafts
+where it is safe, or travels to the nearest aetheryte. While timed nodes are closed, it goes to
 a crafting place when there are 10 minutes or more to spare, crafts where it is when that's safe, or goes to
 an aetheryte of the next node's zone; with less time it waits on the mount. Cosmic Exploration always crafts
 on the planet it's on.

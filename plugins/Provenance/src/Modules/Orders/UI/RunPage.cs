@@ -517,7 +517,7 @@ internal sealed class RunPage : Page
             (fish > 0 && land == 0 ? FontAwesomeIcon.Fish : FontAwesomeIcon.Leaf, fish == 0 ? "Gather" : land == 0 ? "Fish" : "Gather and fish",
                 gatherDetail, land + fish > 0, true),
             (FontAwesomeIcon.Hammer, "Craft", crafts > 0 ? $"{crafts} crafts with Raphael rotations, ingredients first."
-                + (Config.Places.List.Any(p => p.CraftHere) ? " At the nearest crafting place." : "") : "Nothing to craft.", crafts > 0, true),
+                + (Config.Places.List.Any(p => p.CraftHere) ? " At a saved crafting place." : "") : "Nothing to craft.", crafts > 0, true),
         };
 
         for (var i = 0; i < steps.Length; i++)

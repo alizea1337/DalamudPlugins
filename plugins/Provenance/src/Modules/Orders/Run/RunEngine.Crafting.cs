@@ -32,7 +32,7 @@ internal sealed partial class RunEngine
         if (!placeTried && CraftingLeft())
         {
             placeTried = true;
-            var (at, place) = PlaceChooser.ForCrafting(core, cosmic: false, skip: placesFailed);
+            var (at, place) = CraftingPlace();
             if (at == CraftAt.Place && place != null && Home.BeginSpot(place, p => p.CraftHere))
             {
                 Stage = RunStage.ToPlace;

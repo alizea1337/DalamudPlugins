@@ -65,11 +65,15 @@ public static class PlaceChoice
     /// <param name="aetheryteInZone">The zone has an aetheryte to go to.</param>
     /// <param name="keep">The place picked last time (see <see cref="Pick"/>).</param>
     public static CraftDecision ForCrafting(IReadOnlyList<PlaceOption> options, NoPlaceRule rule, bool cosmic, bool safeHere, bool aetheryteInZone, Random random,
-        int? keep = null)
+        int? keep = null, bool randomise = false)
     {
-        var inZone = options.Where(o => o.InThisZone).ToList();
-        if (inZone.Count > 0) return new CraftDecision(CraftAt.Place, Pick(inZone, random, keep));
-        if (rule == NoPlaceRule.TravelToNearest && !cosmic && options.Count > 0) return new CraftDecision(CraftAt.Place, Pick(options, random, keep));
+        var travel = rule == NoPlaceRule.TravelToNearest && !cosmic;
+        IReadOnlyList<PlaceOption> pool = options.Where(o => o.InThisZone).ToList();
+        if (pool.Count == 0 && travel) pool = options;
+        if (randomise && keep is { } chosen && pool.Any(o => o.Id == chosen))
+            return new CraftDecision(CraftAt.Place, chosen);
+        if (pool.Count > 0)
+            return new CraftDecision(CraftAt.Place, randomise ? pool[random.Next(pool.Count)].Id : Pick(pool, random, keep));
         return new CraftDecision(safeHere || !aetheryteInZone ? CraftAt.Here : CraftAt.Aetheryte);
     }
 }

@@ -375,6 +375,8 @@ public sealed class CraftingSpotSettings
 public sealed class PlacesSettings
 {
     public List<Core.Logic.SavedPlaces.SavedPlace> List { get; set; } = new();
+    /// <summary>Choose among all eligible places for an order, including ones farther away.</summary>
+    public bool RandomOrderCraftingPlace { get; set; }
     /// <summary>When the zone the run crafts in has no crafting place (Cosmic Exploration always crafts where it's safe).</summary>
     public Core.Logic.SavedPlaces.NoPlaceRule WhenNoPlace { get; set; } = Core.Logic.SavedPlaces.NoPlaceRule.CraftWhereSafe;
     /// <summary>The Places page's note that the earlier crafting spot and end-of-run place weren't moved there was dismissed.</summary>

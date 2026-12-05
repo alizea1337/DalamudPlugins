@@ -123,7 +123,7 @@ public static class TourChecks
         lines.Add(f.CraftPlaces switch
         {
             1 => new SummaryLine("Crafting", "At your crafting place", SummaryTone.Set),
-            > 1 => new SummaryLine("Crafting", $"At the nearest of {f.CraftPlaces} places", SummaryTone.Set),
+            > 1 => new SummaryLine("Crafting", $"At one of {f.CraftPlaces} places", SummaryTone.Set),
             _ when f.KeptSafeCrafting => new SummaryLine("Crafting", "Where it's safe", SummaryTone.Set),
             _ => new SummaryLine("Crafting", "No crafting place picked", SummaryTone.Missing),
         });

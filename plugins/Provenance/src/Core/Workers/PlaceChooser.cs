@@ -24,13 +24,15 @@ internal static class PlaceChooser
     /// </summary>
     /// <param name="keep">The place this stretch of crafting already picked, so it doesn't change mid-stretch; null for a fresh pick.</param>
     /// <param name="skip">Places this run already failed to get to.</param>
-    public static (CraftAt At, SavedPlace? Place) ForCrafting(CoreContext core, bool cosmic, int? keep = null, IReadOnlySet<int>? skip = null)
+    public static (CraftAt At, SavedPlace? Place) ForCrafting(CoreContext core, bool cosmic, int? keep = null, IReadOnlySet<int>? skip = null, bool randomise = false)
     {
         // The gathering loop asks every frame while it waits: the answer holds for a second, in the same zone, for the same stretch.
         var territory = Services.ClientState.TerritoryType;
         var skipped = skip?.Count ?? 0;
-        if (core.PlaceWatch.CraftCache is { } cached && cached.ForCosmic == cosmic && cached.Territory == territory && cached.Keep == keep && cached.Skipped == skipped && DateTime.UtcNow < cached.Until
-            && (cached.Place == null || cached.Place.Id == 0 || (cached.Place.CraftHere && core.Config.Places.List.Contains(cached.Place))))
+        var rule = core.Config.Places.WhenNoPlace;
+        if (core.PlaceWatch.CraftCache is { } cached && cached.ForCosmic == cosmic && cached.Randomise == randomise && cached.Rule == rule
+            && cached.Territory == territory && cached.Keep == keep && cached.Skipped == skipped && ReferenceEquals(cached.SkipSet, skip) && DateTime.UtcNow < cached.Until
+            && (cached.Place == null || cached.Place.Id == 0 || (cached.Place.CraftHere && skip?.Contains(cached.Place.Id) != true && core.Config.Places.List.Contains(cached.Place))))
             return (cached.At, cached.Place);
         var states = PlaceReach.States(core);
         var list = core.Config.Places.List;
@@ -38,14 +40,14 @@ internal static class PlaceChooser
         var me = Services.Objects.LocalPlayer;
         var near = me != null ? new Vector2(me.Position.X, me.Position.Z) : Vector2.Zero;
         var aetheryte = PlaceReach.AetheryteSpot(territory, near);
-        var d = PlaceChoice.ForCrafting(options, core.Config.Places.WhenNoPlace, cosmic, PlaceReach.SafeHere(), aetheryte != null, core.PlaceWatch.Chance, keep);
+        var d = PlaceChoice.ForCrafting(options, rule, cosmic, PlaceReach.SafeHere(), aetheryte != null, core.PlaceWatch.Chance, keep, randomise);
         (CraftAt, SavedPlace?) answer = d.At switch
         {
             CraftAt.Place => (CraftAt.Place, list.FirstOrDefault(p => p.Id == d.Place)),
             CraftAt.Aetheryte => (CraftAt.Aetheryte, aetheryte),
             _ => (CraftAt.Here, null),
         };
-        core.PlaceWatch.CraftCache = (cosmic, territory, keep, skipped, DateTime.UtcNow.AddSeconds(1), answer.Item1, answer.Item2);
+        core.PlaceWatch.CraftCache = (cosmic, randomise, rule, territory, keep, skipped, skip, DateTime.UtcNow.AddSeconds(1), answer.Item1, answer.Item2);
         return answer;
     }
 
@@ -85,7 +87,7 @@ internal static class PlaceChooser
         if (covered) return null;
         var zone = PlaceWords.ZoneName(t);
         if (cosmic) return $"No crafting place on {zone}: missions are crafted where the character stands.";
-        if (places.WhenNoPlace == NoPlaceRule.TravelToNearest && reachable.Count > 0) return $"No crafting place in {zone}: the run will travel to the nearest one to craft.";
+        if (places.WhenNoPlace == NoPlaceRule.TravelToNearest && reachable.Count > 0) return $"No crafting place in {zone}: the run will travel to another zone to craft.";
         return PlaceReach.SafeZone(t)
             ? $"No crafting place in {zone}: the run will craft right there."
             : $"No crafting place in {zone}: the run will craft at the aetheryte.";

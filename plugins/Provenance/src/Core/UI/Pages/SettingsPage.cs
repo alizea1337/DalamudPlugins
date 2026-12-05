@@ -145,7 +145,7 @@ internal sealed class SettingsPage : Page
     {
         var s = Ui.S;
         Ui.BeginCard(width: w);
-        using (Ui.Section("Where the run crafts", "At the nearest place ticked \"Craft here\", one in the zone it's in first; without one, somewhere safe from monsters."))
+        using (Ui.Section("Where the run crafts", "Orders use the crafting places and travel rules you choose on the Places page."))
         {
             ImGui.Dummy(new Vector2(0, 2 * s));
             PlacesLink("##craftplaces");

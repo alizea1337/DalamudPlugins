@@ -333,6 +333,8 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         extrasCrafted = false;
         pendingEnd = null;
         startedAt = Services.Objects.LocalPlayer is { } me ? (Services.ClientState.TerritoryType, me.Position) : null;
+        randomCraftPlace = null;
+        core.PlaceWatch.CraftCache = null;
         placeTried = false;
         placeBetween = false;
         safeWaitSaid = false;

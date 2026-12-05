@@ -49,7 +49,7 @@ internal sealed class PlaceWatch
     public Random Chance { get; } = new();
 
     /// <summary>The last crafting choice (<see cref="PlaceChooser.ForCrafting"/>), held for a second: the gathering loop asks every frame.</summary>
-    public (bool ForCosmic, uint Territory, int? Keep, int Skipped, DateTime Until, Logic.SavedPlaces.CraftAt At, Logic.SavedPlaces.SavedPlace? Place)? CraftCache { get; set; }
+    public (bool ForCosmic, bool Randomise, Logic.SavedPlaces.NoPlaceRule Rule, uint Territory, int? Keep, int Skipped, IReadOnlySet<int>? SkipSet, DateTime Until, Logic.SavedPlaces.CraftAt At, Logic.SavedPlaces.SavedPlace? Place)? CraftCache { get; set; }
 
     /// <summary>The innkeeper didn't offer the room this session: it isn't open to the character yet.</summary>
     public bool InnClosed(uint npc) => closedInns.Contains(npc);

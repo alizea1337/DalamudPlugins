@@ -9,6 +9,16 @@ namespace Provenance.Modules.Orders.Run;
 // The order run: where crafting happens (a place from the Places page, or somewhere safe from monsters) and the trip there between windows.
 internal sealed partial class RunEngine
 {
+    private int? randomCraftPlace;
+
+    private (CraftAt At, SavedPlace? Place) CraftingPlace()
+    {
+        var randomise = !hosted && core.Config.Places.RandomOrderCraftingPlace;
+        var choice = PlaceChooser.ForCrafting(core, cosmic: false, keep: randomise ? randomCraftPlace : null, skip: placesFailed, randomise: randomise);
+        randomCraftPlace = randomise && choice.At == CraftAt.Place ? choice.Place?.Id : null;
+        return choice;
+    }
+
     /// <summary>
     /// The crafting place to go to for crafting while the nodes are closed, when the wait is long enough to go there and
     /// come back: the one the Places page's rules pick, when that's a place and not here already.
@@ -16,7 +26,7 @@ internal sealed partial class RunEngine
     private SavedPlace? MeanwhilePlace(TimeSpan? next)
     {
         if (!Settings.CraftWhileWaiting || next is not { } n || n < PlaceTripWait || !Crafter.HasReadyWork()) return null;
-        var (at, place) = PlaceChooser.ForCrafting(core, cosmic: false, skip: placesFailed);
+        var (at, place) = CraftingPlace();
         return at == CraftAt.Place && place != null && !PlaceReach.IsAt(core, place) ? place : null;
     }
 
