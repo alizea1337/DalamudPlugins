@@ -426,20 +426,23 @@ internal sealed class CosmicPage : Page
         // Read unseen by the search: no plan worked out, nothing read of the tools.
         var collecting = Ui.Collecting;
         var table = collecting ? null : Plans.Catalog?.Cosmic().Tools;
-        var plan = collecting ? null : module.Planner.Plan();
+        var liveTools = !collecting && tools && module.ToolJournal.Live;
+        var plan = collecting || tools && !liveTools ? null : module.Planner.RequestClassPreview();
         var order = plan?.Order;
         var focus = plan?.Focus;
         Ui.BeginCard(width: w);
         using (Ui.Section("Classes", "Tick the classes to raise and give each a weight: the highest goes first, classes of the same weight take turns, the one furthest behind first. "
                                      + "Miner, Botanist and Fisher take their own missions.", small: true)) { }
-        if (!collecting && S.Goal != CosmicGoal.ClassLevel && !CosmicResearch.Loaded)
-            using (Ui.F.Small.Push()) Ui.Wrapped("Each class's tool and score show once you're on a Cosmic Exploration planet.", Palette.TextFaint);
+        if (!collecting && tools && !liveTools)
+            using (Ui.F.Small.Push()) Ui.Wrapped("Visit a Cosmic Exploration planet to update your tool and research readings.", Palette.TextMuted);
+        else if (!collecting && S.Goal == CosmicGoal.ClassScore && !CosmicResearch.Loaded)
+            using (Ui.F.Small.Push()) Ui.Wrapped("Each class's score shows once you're on a Cosmic Exploration planet.", Palette.TextFaint);
         ImGui.Dummy(new Vector2(0, 4 * s));
 
         var inner = Ui.CardInnerWidth;
         var progressX = 190 * s;
         var weightW = 110 * s;
-        var progressW = inner - progressX - weightW - 16 * s;
+        var progressW = Math.Max(1f, inner - progressX - weightW - 16 * s);
         var head = ImGui.GetCursorScreenPos();
         using (Ui.F.Small.Push())
         {
@@ -464,8 +467,9 @@ internal sealed class CosmicPage : Page
             }
 
             ImGui.SetCursorScreenPos(row + new Vector2(progressX, 0));
+            var reading = tools && !collecting ? module.ToolJournal.Reading(job) : default;
             if (collecting) ImGui.Dummy(new Vector2(progressW, 30 * s));
-            else if (tools) DrawToolProgress(job, table, progressW);
+            else if (tools) DrawToolProgress(job, reading.Record, table, progressW);
             else if (S.Goal == CosmicGoal.ClassLevel)
                 Ui.Text($"Level {module.Planner.LevelOf(job)} of {S.LevelTarget}", Palette.Text);
             else DrawScoreProgress(job, progressW);
@@ -480,14 +484,24 @@ internal sealed class CosmicPage : Page
             }
             Ui.Tooltip("Higher goes first (1 to 100). Classes of the same weight take turns.");
 
-            ImGui.SetCursorScreenPos(row + new Vector2(0, 34 * s));
-            if (on && order?.FirstOrDefault(c => c.ClassJob == job) is { } where)
+            var rowHeight = 34 * s;
+            if (reading.Record is { } record)
+            {
+                ImGui.SetCursorScreenPos(row + new Vector2(progressX, rowHeight));
+                using (Ui.F.Small.Push())
+                {
+                    Ui.Wrapped($"{(reading.Live ? "Live" : "Saved")} · {record.ConfirmedUtc.ToLocalTime():g}", Palette.TextMuted, Math.Max(1f, progressW));
+                    rowHeight = ImGui.GetCursorScreenPos().Y - row.Y + 2 * s;
+                }
+            }
+            ImGui.SetCursorScreenPos(row + new Vector2(0, rowHeight));
+            if (on && (!tools || reading.Live) && order?.FirstOrDefault(c => c.ClassJob == job) is { } where)
             {
                 var (note, color) = where.Done ? ("At the goal.", Palette.Accent)
                     : job == focus ? ("Next up.", Palette.Accent)
                     : where.Blocked != null ? (Capital(where.Blocked) + ".", Palette.TextMuted)
                     : ("Waits its turn.", Palette.TextFaint);
-                ImGui.SetCursorScreenPos(row + new Vector2(progressX, 32 * s));
+                ImGui.SetCursorScreenPos(row + new Vector2(progressX, rowHeight - 2 * s));
                 using (Ui.F.Small.Push()) Ui.Wrapped(note, color, progressX + progressW);
             }
             ImGui.Dummy(new Vector2(inner, 6 * s));
@@ -496,25 +510,28 @@ internal sealed class CosmicPage : Page
     }
 
     /// <summary>The tool's stage and, per research type the next stage needs, a short bar of how much is there.</summary>
-    private static void DrawToolProgress(uint job, ToolTable? table, float width)
+    private static void DrawToolProgress(uint job, ConfirmedTool? confirmed, ToolTable? table, float width)
     {
         var s = Ui.S;
         var start = ImGui.GetCursorScreenPos();
         var dl = ImGui.GetWindowDrawList();
-        var tool = CosmicResearch.Tool(job);
-        if (tool == null || table == null)
+        var tool = confirmed?.Tool;
+        if (tool == null)
         {
-            using (Ui.F.Small.Push()) dl.AddText(start + new Vector2(0, 8 * s), Palette.U32(Palette.TextFaint), CosmicResearch.Loaded ? "No tool yet" : "Not read yet");
+            using (Ui.F.Small.Push()) dl.AddText(start + new Vector2(0, 8 * s), Palette.U32(Palette.TextMuted), confirmed != null ? "No tool yet" : "Not read yet");
             ImGui.Dummy(new Vector2(width, 30 * s));
             return;
         }
         var labelW = 92 * s;
         using (Ui.F.Strong.Push())
             dl.AddText(start + new Vector2(0, (30 * s - ImGui.GetTextLineHeight()) / 2), Palette.U32(Palette.Text), Run.CosmicRun.ToolName(tool.Held));
-        if (tool.Held >= CosmicTools.FinalStage)
+        if (table == null || tool.Held >= CosmicTools.FinalStage)
         {
-            using (Ui.F.Small.Push()) dl.AddText(start + new Vector2(labelW, 8 * s), Palette.U32(Palette.Accent), "The final tool");
+            if (tool.Held >= CosmicTools.FinalStage)
+                using (Ui.F.Small.Push()) dl.AddText(start + new Vector2(labelW, 8 * s), Palette.U32(Palette.Accent), "The final tool");
             ImGui.Dummy(new Vector2(width, 30 * s));
+            if (ImGui.IsItemHovered()) Ui.ShowTooltip(string.Join("\n", Enumerable.Range(0, CosmicTools.Types)
+                .Select(i => $"Type {CosmicTools.Numeral(i + 1)} · {tool.Have(i):N0}")));
             return;
         }
         var next = tool.Held + 1;
@@ -542,7 +559,12 @@ internal sealed class CosmicPage : Page
         }
         ImGui.SetCursorScreenPos(start);
         ImGui.Dummy(new Vector2(width, 30 * s));
-        if (tip.Count > 0) Ui.Tooltip($"Towards {Run.CosmicRun.ToolName(next)}:\n" + string.Join("\n", tip));
+        if (ImGui.IsItemHovered())
+        {
+            foreach (var i in Enumerable.Range(0, CosmicTools.Types).Except(types))
+                tip.Add($"Type {CosmicTools.Numeral(i + 1)} · {tool.Have(i):N0}");
+            Ui.ShowTooltip($"Towards {Run.CosmicRun.ToolName(next)}\n" + string.Join("\n", tip));
+        }
     }
 
     /// <summary>The class score and a bar towards the target.</summary>

@@ -21,24 +21,26 @@ internal static unsafe class CosmicResearch
         }
     }
 
+    public static bool ToolsReadable => WKSResearchModule.MemberFunctionPointers.GetCurrentAnalysis != null && Loaded;
+
     /// <summary>
     /// A class's tool (job 8 … 18), or null while the game hasn't loaded it. The game counts stages from 1 (the first
     /// prototype); the plugin from 0, like the stage table.
     /// </summary>
     public static ToolProgress? Tool(uint classJob)
     {
-        if (classJob is < 8 or > 18) return null;
+        if (classJob is < 8 or > 18 || WKSResearchModule.MemberFunctionPointers.GetCurrentAnalysis == null) return null;
         var m = WKSManager.Instance();
         if (m == null || m->ResearchModule == null || !m->ResearchModule->IsLoaded) return null;
         var r = m->ResearchModule;
         var index = (int)classJob - 8;
         var toolClass = (byte)(classJob - 7);
-        var current = new int[CosmicTools.Types];
-        for (var t = 0; t < CosmicTools.Types; t++)
-            current[t] = r->GetCurrentAnalysis(toolClass, (byte)(t + 1));
         int held = r->CurrentStages[index], unlocked = r->UnlockedStages[index];
         // No tool yet (stage 0): nothing to read for this class.
         if (held == 0) return null;
+        var current = new int[CosmicTools.Types];
+        for (var t = 0; t < CosmicTools.Types; t++)
+            current[t] = r->GetCurrentAnalysis(toolClass, (byte)(t + 1));
         // The highest stage open: the game's own number, or what the opened planets allow, whichever is higher (should the
         // game's number mean something else, the upgrade at Researchingway still says whether it works).
         return new ToolProgress(classJob, held - 1, Math.Max(Math.Max(held, unlocked) - 1, PlanetLimit()), current);

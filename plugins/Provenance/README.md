@@ -160,7 +160,7 @@ supplies, safety and the interface with the real settings; *Take the tour again*
     pay that the next tool still needs (silver ones too, when they pay more of it), and the loop flies to
     whichever open planet's missions pay it most. As soon as a tool has the research, the loop upgrades it at
     Researchingway; the new tool only goes on when it beats the main hand in the class's gearset (research
-    comes in either way). Miner, Botanist and Fisher work through their own missions.
+    comes in either way). Miner, Botanist and Fisher work through their own missions. The Tools page keeps each character's last confirmed stage and research amounts for each class, with the time they were read.
   - *Class score*: raises the ticked classes' cosmic class score to a target (500,000 earns a class its
     title), on the missions that bring the most score an hour.
   - For Cosmocredits, missions of class A and up that keep the gold count going count with its bonus.

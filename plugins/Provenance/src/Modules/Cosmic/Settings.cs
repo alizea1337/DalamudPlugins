@@ -60,6 +60,7 @@ public sealed class CosmicSettings
     /// <summary>Take nothing above class A: no EX or EX+ missions, even when they'd reach gold.</summary>
     public bool NoExMissions { get; set; }
     public CosmicExtra Extras { get; set; } = CosmicExtra.CriticalMissions | CosmicExtra.RedAlerts | CosmicExtra.ChainedMissions | CosmicExtra.WeatherTimeMissions;
+    public CosmicToolHistory ToolHistory { get; set; } = new();
     public List<CosmicWish> Shopping { get; set; } = new();
     public Core.Logic.Run.ExchangeBalance? PendingPurchase { get; set; }
     public ulong PurchaseOwner { get; set; }

@@ -84,6 +84,22 @@ internal sealed class CosmicPlanner
     public ulong CurrentCharacter => character;
     public ArtifactModule? LaunchToCheck { get; private set; }
     private DateTime nextRead;
+    private volatile bool classPreviewRequested;
+    private volatile CosmicPlan? classPreview;
+
+    // Drawing only asks for a preview. Plan() may read live research and must run on the framework thread.
+    public CosmicPlan? RequestClassPreview()
+    {
+        classPreviewRequested = true;
+        return classPreview;
+    }
+
+    public void ObserveClassPreview()
+    {
+        if (!classPreviewRequested) return;
+        classPreviewRequested = false;
+        classPreview = StellarPlayer.PlayerLoaded && !StellarPlayer.LoggedOut ? Plan() : null;
+    }
 
     public void ObserveCharacter()
     {
@@ -91,6 +107,7 @@ internal sealed class CosmicPlanner
         if (who != character)
         {
             characterStats = null;
+            classPreview = null;
             LaunchToCheck = null;
             character = who;
             frozenKey = null;

@@ -20,6 +20,7 @@ internal sealed class CosmicModule : IModule, IFrameObserver
     public CosmicModule(CoreContext core)
     {
         this.core = core;
+        ToolJournal = new(core.Config);
         Planner = new CosmicPlanner(core);
         Loop = new CosmicRun(core, this, core.Angler);
         ReportSection = new CosmicReport(core, this);
@@ -45,7 +46,13 @@ internal sealed class CosmicModule : IModule, IFrameObserver
     public string Name => "Cosmic";
     public IActivity Activity => Loop;
     public IFrameObserver Observer => this;
-    public void Observe() => Planner.ObserveCharacter();
+    public Game.CosmicToolJournal ToolJournal { get; }
+    public void Observe()
+    {
+        Planner.ObserveCharacter();
+        ToolJournal.Observe(Planner.CurrentCharacter);
+        Planner.ObserveClassPreview();
+    }
     public IReportSection ReportSection { get; }
     public ICompactView CompactView { get; }
     public IPlanSection PlanSection { get; }
