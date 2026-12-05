@@ -128,6 +128,29 @@ public class NavAirMapTests
             .Build();
 
     [Fact]
+    public void TheMapTellsTheFreeHeightAboveALine()
+    {
+        // A floor with a roof 12 yalms up over its middle third (x 20 to 40), open sky elsewhere.
+        var scene = Ground().Block(new Vector3(20, 12, 0), new Vector3(40, 13, 60)).Build();
+        var map = AirMapBuilder.Build(scene);
+        var margin = map.Settings.Margin;
+        // Under the roof: up to its underside less the margin, from the line's highest point in any column (a rising line).
+        var under = map.FreeAbove(new Vector3(24, 3, 30), new Vector3(36, 5, 30));
+        Assert.NotNull(under);
+        Assert.InRange(under.Value, 12 - margin - 5 - 0.3f, 12 - margin - 5 + 0.05f);
+        // Raised by that much the line is still clear; by a yalm more it isn't.
+        Assert.True(map.Clear(new Vector3(24, 3 + under.Value, 30), new Vector3(36, 5 + under.Value, 30)));
+        Assert.False(map.Clear(new Vector3(24, 4 + under.Value, 30), new Vector3(36, 6 + under.Value, 30)));
+        // A line that passes under the roof's edge from the open: the roof decides.
+        Assert.InRange(map.FreeAbove(new Vector3(5, 3, 30), new Vector3(30, 3, 30))!.Value, 12 - margin - 3 - 0.3f, 12 - margin - 3 + 0.05f);
+        // In the open: far more (the map's headroom over the highest solid).
+        Assert.True(map.FreeAbove(new Vector3(5, 3, 5), new Vector3(15, 3, 50)) > 20);
+        // The same whichever end is named first; none for a line that isn't free.
+        Assert.Equal(under, map.FreeAbove(new Vector3(36, 5, 30), new Vector3(24, 3, 30)));
+        Assert.Null(map.FreeAbove(new Vector3(30, 12.5f, 30), new Vector3(30, 20, 40)));
+    }
+
+    [Fact]
     public void ATunnelHighEnoughIsUsed()
     {
         var scene = Tunnel(8);

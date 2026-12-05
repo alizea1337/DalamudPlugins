@@ -221,6 +221,10 @@ public sealed class NavMaps : INavMaps, IDisposable
         => trip.Visit is { } visit && TurnReady(visit) && visit.Air is { } air
             && !QuestGates.BlocksAirTurn(visit.ClosedQuestGates, from, to, air.Settings) && air.Clear(from, to) && TurnReady(visit);
 
+    /// <summary>The flight map's <see cref="AirMap.FreeAbove"/> for a trip's plan; null while the map can't be asked.</summary>
+    internal float? AirFreeHeight(TripSnapshot trip, Vector3 from, Vector3 to)
+        => trip.Visit is { } visit && TurnReady(visit) && visit.Air is { } air && air.FreeAbove(from, to) is { } room && TurnReady(visit) ? room : null;
+
     /// <summary>A whole line of flight corners as <see cref="AirTurnClear"/> answers each piece, with the map's state looked at once.</summary>
     internal bool AirPathClear(TripSnapshot trip, IReadOnlyList<Vector3> points)
     {

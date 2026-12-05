@@ -53,7 +53,7 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
     public static readonly IReadOnlySet<string> Options = new HashSet<string>
     {
         "--range", "--seed", "--exact", "--air", "--dive", "--unmounted", "--no-mount", "--no-fly", "--precise", "--no-walk-off",
-        "--floor", "--links", "--walk", "--around", "--keep", "--times", "--best", "--drop-extra", "--bow-side",
+        "--floor", "--links", "--walk", "--around", "--keep", "--times", "--best", "--drop-extra", "--bow-side", "--raise",
     };
 
     /// <summary>
@@ -90,6 +90,11 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
         {
             parts.Add("--bow-side");
             parts.Add(side > 0 ? "left" : "right");
+        }
+        if (variation.Raise is { } raise)
+        {
+            parts.Add("--raise");
+            parts.Add(Number(raise));
         }
         if (r.Flying) parts.Add("--air");
         if (r.Diving) parts.Add("--dive");
@@ -214,7 +219,8 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
             "right" => -1,
             var other => throw new FormatException($"--bow-side: \"{other}\" is neither left nor right."),
         };
-        return new TripReplay(args[0], request, new TripVariation(seed, Has("--exact")) { Keep = keep, TakeBest = Has("--best"), BowSide = bowSide },
+        float? raise = Value("--raise") is { } raiseText ? ReadFloat(raiseText, "--raise") : null;
+        return new TripReplay(args[0], request, new TripVariation(seed, Has("--exact")) { Keep = keep, TakeBest = Has("--best"), BowSide = bowSide, Raise = raise },
             ReadLinks(Value("--links")),
             ReadTimes(Value("--times"))) { DropExtra = Has("--drop-extra") };
     }

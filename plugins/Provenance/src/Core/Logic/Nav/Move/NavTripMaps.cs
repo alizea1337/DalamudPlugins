@@ -125,6 +125,8 @@ public sealed class NavTripMaps : ITripMaps
 
     public bool AirPathClear(IReadOnlyList<Vector3> points) => maps.AirPathClear(trip, points);
 
+    public float? FreeHeight(Vector3 from, Vector3 to) => maps.AirFreeHeight(trip, from, to);
+
     public bool GroundPathClear(IReadOnlyList<Vector3> points) => maps.GroundPathClear(trip, points);
 
     public WallRoom? WallDistance(Vector3 point, float reach) => maps.WallDistance(trip, point, reach);

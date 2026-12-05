@@ -1,6 +1,8 @@
+using System;
 using System.Collections.Generic;
 using System.Numerics;
 using System.Threading;
+using Provenance.Core.Logic.Nav.Air;
 
 namespace Provenance.Core.Logic.Nav.Move;
 
@@ -14,6 +16,10 @@ namespace Provenance.Core.Logic.Nav.Move;
 /// now are, so an arc is built where the walk really turns; at a corner moved off a wall the arc keeps that distance.</item>
 /// <item>Bows on the long straight stretches left between the arcs (<see cref="Bows"/>; variation): a bow starts and ends where
 /// an arc ends and begins, along the same line, so it never cuts an arc and joins it without a kink.</item>
+/// <item>A higher cruise on long flights (<see cref="CruiseHeight"/>; variation): straight up only, so it lifts every point the
+/// arcs and bows made without changing their shape from above. It comes last because it needs those points (its ramps and
+/// dips bend along them), while the bows need the stretches unsplit and at the heights the flight map found (their sideways
+/// room and steepness are judged there).</item>
 /// </list>
 /// The way's time is estimated again when anything changed (the candidates keep the seconds they were scored with). Nothing
 /// here is searched for: only the chosen way is shaped, so the candidates were scored on their plain corners. The side the
@@ -26,6 +32,7 @@ internal static class HumanisingPass
     {
         var offsets = variation.Exact ? null : new WallOffsets(maps, variation);
         var bows = variation.Exact ? null : new Bows(maps, variation);
+        float? raise = null;
         TripLeg[]? changed = null;
         for (var i = 0; i < plan.Legs.Count; i++)
         {
@@ -61,16 +68,23 @@ internal static class HumanisingPass
                     firstFree: flying || before is LegKind.Walk or LegKind.Fly, lastFree: flying || after is LegKind.Walk or LegKind.Fly);
             }
 
+            // 4. A long flight cruises higher (a dive is not raised).
+            if (!variation.Exact && flying && leg.Mode == AirMode.Fly && leg.Length > CruiseHeight.From)
+            {
+                raise = CruiseHeight.Draw(variation);
+                (points, pinned) = CruiseHeight.Lift(maps, points, pinned, raise.Value);
+            }
+
             if (ReferenceEquals(points, leg.Points)) continue;
             changed ??= [.. plan.Legs];
             // The arcs are made: no later pass may round again; the pinned corners are where they now are.
             changed[i] = leg with { Points = points, Pinned = pinned, Turn = 0 };
         }
         var side = bows?.Side ?? 0;
-        if (changed == null) return side == plan.BowSide ? plan : plan with { BowSide = side };
+        if (changed == null) return side == plan.BowSide && raise == plan.Raise ? plan : plan with { BowSide = side, Raise = raise };
         // The legs' lengths changed: their times and the estimate with them. The candidate keeps the seconds it was scored with,
         // so the log shows the choice as it was made (the shaped way's time is logged beside it).
-        return plan.Reestimated(changed, candidateFollows: false) with { BowSide = side };
+        return plan.Reestimated(changed, candidateFollows: false) with { BowSide = side, Raise = raise };
     }
 
     /// <summary>A point of an arc keeps the least distance off the map's edge that a moved corner keeps (0.8 off the real wall).</summary>
@@ -92,6 +106,9 @@ internal static class HumanisingPass
         for (var c = 0; c < corners.Count; c++)
         {
             if (!pinned.Contains(c)) continue;
+            // An arc replaces one corner by two points or more, so a corner is never found before its own index: a flight that
+            // starts where its first corner is (the same point twice) keeps its pin on the second.
+            at = Math.Max(at, c);
             while (at < rounded.Count && rounded[at] != corners[c]) at++;
             if (at < rounded.Count) kept.Add(at++);
         }

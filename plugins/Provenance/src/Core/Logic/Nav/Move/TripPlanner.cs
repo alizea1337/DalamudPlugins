@@ -99,6 +99,13 @@ public interface ITripMaps
     float WallMargin => GroundSettings.Game.AgentRadius;
 
     /// <summary>
+    /// How far a straight line of flight could be lifted and still lie in free space all the way (<see cref="AirMap.FreeAbove"/>:
+    /// the flight map's column intervals, the map's margin below any ceiling already kept). Null when the line isn't free or
+    /// the map can't tell (nothing is then lifted).
+    /// </summary>
+    float? FreeHeight(Vector3 from, Vector3 to) => null;
+
+    /// <summary>
     /// Whether there is room to take off moving forward from a spot towards a flight's first corner; null while the map
     /// can't tell (a way then pays nothing for it).
     /// </summary>
@@ -226,6 +233,12 @@ public sealed record TripPlan(IReadOnlyList<TripLeg> Legs, bool MountFirst, stri
     /// a bow chose (<see cref="TripVariation.BowSide"/>).
     /// </summary>
     public int BowSide { get; init; }
+
+    /// <summary>
+    /// How much higher its long flight was raised to cruise, at most (null: it has none, or exact mode): a trip keeps the amount
+    /// its first such plan drew (<see cref="TripVariation.Raise"/>).
+    /// </summary>
+    public float? Raise { get; init; }
 
     /// <summary>
     /// The plan with <paramref name="legs"/> instead of its own, its time estimated again (when it was estimated before). With

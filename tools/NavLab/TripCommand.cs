@@ -24,6 +24,7 @@ public sealed class TripCommand : ICommand
         + "--no-fly, --dive, --no-walk-off, --times name=value,... (the time model's values measured on the tester's PC, as logged),\n"
         + "--keep ground|flight|links (the kind a re-plan keeps), --best (a re-plan after getting stuck: the best way),\n"
         + "--bow-side left|right (the side the trip's first bows took; its re-plans keep it),\n"
+        + "--raise N (how many yalms higher the trip's long flights cruise, from its first plan with one; its re-plans keep it),\n"
         + "--drop-extra (the plan in game dropped its extra candidate's search for time; the log's result line says so).";
 
     public int Run(string[] args, Bench bench)
@@ -80,7 +81,9 @@ public sealed class TripCommand : ICommand
             + $"{(request.PreciseEnd ? ", exact end" : "")}, floor {request.Floor}{(request.WalkOff ? "" : ", no walking off")}, "
             + $"links: {(links.Count == 0 ? "none" : string.Join(", ", links.Select(l => l.Id)))}"
             + $", times: {(TripReplay.TimesText(asked.Times) is { Length: > 0 } measured ? measured : "the starting values")}"
-            + (asked.DropExtra ? ", the extra candidate's search dropped as in game" : ""));
+            + (asked.DropExtra ? ", the extra candidate's search dropped as in game" : "")
+            + (asked.Variation.BowSide is { } side ? $", bows kept {(side > 0 ? "left" : "right")}" : "")
+            + (asked.Variation.Raise is { } kept ? $", cruise raise kept at {kept.ToString(CultureInfo.InvariantCulture)} yalms" : ""));
         var maps = new BenchTripMaps(ground, air, fixes) { DropExtra = asked.DropExtra };
         var plan = TripPlanner.Plan(maps, request, CancellationToken.None, links, asked.Variation, asked.Times).GetAwaiter().GetResult();
         AirProof? proof = null;
@@ -107,7 +110,9 @@ public sealed class TripCommand : ICommand
         }
         if (plan.Note.Length > 0) Console.WriteLine($"  note: {plan.Note}");
         if (RouteChoice.Line(plan) is { Length: > 0 } candidates) Console.WriteLine($"  {candidates}");
-        Console.WriteLine($"  about {plan.Seconds.ToString("0.0", CultureInfo.InvariantCulture)} s{(plan.MountFirst ? ", mounting first" : "")}");
+        Console.WriteLine($"  about {plan.Seconds.ToString("0.0", CultureInfo.InvariantCulture)} s{(plan.MountFirst ? ", mounting first" : "")}"
+            + (plan.BowSide != 0 ? $", bows {(plan.BowSide > 0 ? "left" : "right")}" : "")
+            + (plan.Raise is { } raise ? $", long flight raised up to {raise.ToString("0.00", CultureInfo.InvariantCulture)} yalms" : ""));
         foreach (var leg in plan.Legs)
         {
             var action = leg.Crossing is { } crossing ? $"{crossing.Kind} {crossing.Id}" : leg.Kind.ToString();
@@ -191,6 +196,8 @@ public sealed class TripCommand : ICommand
             => !fixes.TurnCrossesCost(from, to) && ground.GroundTurnClear(from, to);
 
         public bool AirTurnClear(Vector3 from, Vector3 to) => air?.Clear(from, to) == true;
+
+        public float? FreeHeight(Vector3 from, Vector3 to) => air?.FreeAbove(from, to);
 
         public bool AirPathClear(IReadOnlyList<Vector3> points)
         {

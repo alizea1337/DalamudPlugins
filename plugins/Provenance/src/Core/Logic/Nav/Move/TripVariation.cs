@@ -51,6 +51,12 @@ public readonly record struct TripVariation(int Seed, bool Exact = false)
     /// </summary>
     public int? BowSide { get; init; }
 
+    /// <summary>
+    /// How much higher the trip's long flights cruise, from its first plan with one (null before): every re-plan raises by the
+    /// same, so the mount doesn't change height on the way for no reason (<see cref="CruiseHeight"/>).
+    /// </summary>
+    public float? Raise { get; init; }
+
     /// <summary>The draws for one kind of variation: they depend on the seed and the kind only.</summary>
     public TripRandom Stream(TripStream kind) => new(Seed, kind);
 

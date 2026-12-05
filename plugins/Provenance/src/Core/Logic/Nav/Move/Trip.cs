@@ -282,9 +282,11 @@ public sealed partial class Trip
     /// where it can. A re-plan after getting stuck chooses afresh and takes the best (<see cref="TripVariation.TakeBest"/>):
     /// being stuck is evidence against the way taken.
     /// </summary>
-    public TripVariation Variation => variation with { Keep = stuckReplan ? null : Chosen, TakeBest = stuckReplan, BowSide = bowSide };
+    public TripVariation Variation => variation with { Keep = stuckReplan ? null : Chosen, TakeBest = stuckReplan, BowSide = bowSide, Raise = raise };
     /// <summary>The side the trip's first bowed plan bowed to (null before): the line doesn't switch sides on a re-plan.</summary>
     private int? bowSide;
+    /// <summary>How much higher the trip's first plan with a long flight cruises (null before): kept for every re-plan.</summary>
+    private float? raise;
     private readonly TripVariation variation;
     /// <summary>The re-plan under way follows getting stuck (a step aside).</summary>
     private bool stuckReplan;
@@ -396,6 +398,7 @@ public sealed partial class Trip
         if (stuckReplan) Chosen = plan.Kind ?? Chosen;
         else Chosen ??= plan.Kind;
         if (plan.BowSide != 0) bowSide ??= plan.BowSide;
+        raise ??= plan.Raise;
         stuckReplan = false;
         if (request.PreciseEnd && !PathFollower.AtStandingPosition(WayEnd ?? request.From, request.To, request.Range))
         {

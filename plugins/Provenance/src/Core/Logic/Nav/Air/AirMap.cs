@@ -221,14 +221,21 @@ public sealed class AirMap
     }
 
     /// <summary>Whether the column is free of this kind from <paramref name="from"/> up to <paramref name="to"/> in one stretch.</summary>
-    internal bool Covers(int column, float from, float to, bool water)
+    internal bool Covers(int column, float from, float to, bool water) => Headroom(column, from, to, water) >= 0;
+
+    /// <summary>
+    /// How far above <paramref name="to"/> the column's stretch that holds <paramref name="from"/> to <paramref name="to"/> (of
+    /// this kind) reaches (its ceiling less the map's margin), at least 0; -1 when no one stretch holds it.
+    /// </summary>
+    private float Headroom(int column, float from, float to, bool water)
     {
         for (var i = First[column]; i < First[column + 1]; i++)
         {
-            if (to > YLow + High[i] * Step + Slack) continue;
-            return from >= YLow + Low[i] * Step - Slack && ((Info[i] & WaterBit) != 0) == water;
+            var high = YLow + High[i] * Step;
+            if (to > high + Slack) continue;
+            return from >= YLow + Low[i] * Step - Slack && ((Info[i] & WaterBit) != 0) == water ? MathF.Max(0, high - to) : -1;
         }
-        return false;
+        return -1;
     }
 
     /// <summary>
@@ -242,12 +249,29 @@ public sealed class AirMap
     }
 
     /// <summary>
+    /// How far the straight line between two free points could be lifted and still lie in the same free stretches all the
+    /// way (in air or in water alike): the least, over the columns under it, of how far its stretch there reaches above the
+    /// line's highest point over it, the map's margin below any ceiling already kept. The map's own top counts as a ceiling
+    /// in open sky. Null when the line isn't free (<see cref="Clear"/>).
+    /// </summary>
+    public float? FreeAbove(Vector3 a, Vector3 b)
+    {
+        int from = Locate(a, AirMode.Either), to = Locate(b, AirMode.Either);
+        if (from < 0 || to < 0 || IsWater(from) != IsWater(to)) return null;
+        return Along(a, b, IsWater(from), out var room) ? room : null;
+    }
+
+    /// <summary>
     /// Walks the columns under the line from <paramref name="from"/> to <paramref name="to"/> and asks of each that the
     /// part of the line over it lies in one free stretch. Because the heights of a line run on without a jump from
     /// one column into the next, the stretches it passes through are joined to each other.
     /// </summary>
-    internal bool Sight(in Vector3 from, in Vector3 to, bool water)
+    internal bool Sight(in Vector3 from, in Vector3 to, bool water) => Along(from, to, water, out _);
+
+    /// <summary><see cref="Sight"/>, also telling the least room above the line (<see cref="FreeAbove"/>).</summary>
+    private bool Along(in Vector3 from, in Vector3 to, bool water, out float room)
     {
+        room = float.MaxValue;
         // Always walked the same way round, so that a line is free or not whichever end is named first.
         var swap = to.X != from.X ? to.X < from.X : to.Z != from.Z ? to.Z < from.Z : to.Y < from.Y;
         Vector3 a = swap ? to : from, b = swap ? from : to;
@@ -269,7 +293,9 @@ public sealed class AirMap
             var last = nx == 0 && nz == 0;
             var next = last ? 1 : Math.Min(1, Math.Min(tx, tz));
             float y0 = (float)(a.Y + dy * t), y1 = (float)(a.Y + dy * next);
-            if (!Covers(cz * Width + cx, MathF.Min(y0, y1), MathF.Max(y0, y1), water)) return false;
+            var here = Headroom(cz * Width + cx, MathF.Min(y0, y1), MathF.Max(y0, y1), water);
+            if (here < 0) return false;
+            room = MathF.Min(room, here);
             if (last) return true;
             if (tx < tz)
             {
@@ -286,7 +312,9 @@ public sealed class AirMap
             else
             {
                 // Straight through the corner where four columns meet: the two it only touches must be free there too.
-                if (!Covers(cz * Width + cx + sx, y1, y1, water) || !Covers((cz + sz) * Width + cx, y1, y1, water)) return false;
+                var beside = MathF.Min(Headroom(cz * Width + cx + sx, y1, y1, water), Headroom((cz + sz) * Width + cx, y1, y1, water));
+                if (beside < 0) return false;
+                room = MathF.Min(room, beside);
                 cx += sx;
                 cz += sz;
                 t = tx;

@@ -530,7 +530,7 @@ public class NavMoveTripPlannerTests
     {
         var request = new TripRequest(new(-123.456f, 7.5f, 0.1f), new(1234.5f, -0.25f, 98.765f), 2.8f, MayFly: true, MayMount: true,
             Mounted: false, Flying: false, Diving: false) { PreciseEnd = true, Floor = RouteFloor.Nearby };
-        var variation = new TripVariation(-42, Exact: true) { BowSide = 1 };
+        var variation = new TripVariation(-42, Exact: true) { BowSide = 1, Raise = 12.375f };
         var before = System.Globalization.CultureInfo.CurrentCulture;
         System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo("de-DE");
         try
