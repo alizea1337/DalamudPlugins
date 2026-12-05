@@ -119,8 +119,12 @@ public sealed class TripDriver
     private readonly TripLearning? learning;
     private readonly MoveMeasures? measures;
     private readonly Random seeds;
-    /// <summary>The steps aside taken by this driver's trips so far: in exact mode the next trip steps to the other side.</summary>
+    /// <summary>
+    /// The steps aside taken by this driver's trips to <see cref="asidesGoal"/> so far: in exact mode the next trip there
+    /// steps to the other side. A new goal starts again from none, so one exact trip doesn't depend on earlier ones.
+    /// </summary>
     private int asides;
+    private Vector3? asidesGoal;
     private Trip? trip;
     private ulong requestNumber;
     private ulong? playerWindowRequest;
@@ -233,6 +237,8 @@ public sealed class TripDriver
         Short = null;
         territory = zone;
         talkSince = double.NaN;
+        if (asidesGoal is not { } goal || Vector3.Distance(goal, r.To) > SameLeast) asides = 0;
+        asidesGoal = r.To;
         trip = new Trip(r, seeds.Next(), openAhead, Exact, asides);
         trip.Begin(now);
         return (GoResult.Started, r);

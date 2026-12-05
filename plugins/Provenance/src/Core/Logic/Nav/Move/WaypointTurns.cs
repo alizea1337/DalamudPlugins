@@ -8,10 +8,11 @@ namespace Provenance.Core.Logic.Nav.Move;
 /// Rounds ordinary bends during planning into circular arcs that fit the speed the leg is moved at: the radius is the speed
 /// over the turn rate Provenance's own steering keeps up in a long turn (<see cref="SteerLimits.Sustained"/>), so a run
 /// turns tighter than a ride and a ride tighter than a flight. An arc starts and ends a trim of r tan(theta / 2) from the
-/// corner (theta: how far the way turns there), never more than half the shorter leg, so every leg keeps a straight part
-/// (a short leg gets a tighter arc). Every chord of an arc must fit the map; on foot a corner whose arc doesn't fit (a wall
-/// on the inside) is turned through the corner on the open side instead, and otherwise keeps its corner. The rest of the
-/// route stays on its original segments. Arcs are behaviour, not variation: they draw nothing and are the same in exact mode.
+/// corner (theta: how far the way turns there), never more than half the shorter leg (a short leg gets a tighter arc, and two
+/// arcs on one short leg meet in its middle). Every chord of an arc must fit the map; on foot a corner whose arc doesn't fit
+/// (a wall on the inside) is turned through the corner on the open side instead, and otherwise keeps its corner. A curve
+/// tighter than the steering follows at the speed keeps the corner too. The rest of the route stays on its original
+/// segments. Arcs are behaviour, not variation: they draw nothing and are the same in exact mode.
 /// </summary>
 internal static class WaypointTurns
 {
@@ -34,14 +35,34 @@ internal static class WaypointTurns
     /// <summary>Corners closer than this are the same corner.</summary>
     private const float Same = 1e-3f;
 
-    /// <summary>The radius of a turn at <paramref name="speed"/> (yalms a second) with the steering's <paramref name="limits"/>.</summary>
-    public static float Radius(float speed, SteerLimits limits) => speed / limits.Sustained;
+    /// <summary>
+    /// The radii an arc keeps to, on the ground and in the air, whatever speed it is handed: a wrong measured speed must not
+    /// give arcs of half a yalm or forty. Starting values: a walk of 4 to 16 yalms a second, a flight of 11 to 31 (a smaller radius in the air has chords too short to fly gently).
+    /// </summary>
+    public const float LeastGroundRadius = 2.5f, MostGroundRadius = 10f, LeastAirRadius = 14f, MostAirRadius = 40f;
+
+    /// <summary>
+    /// The radius of a turn at <paramref name="speed"/> (yalms a second) with the steering's <paramref name="limits"/>, kept
+    /// inside the band of the ground or the air (by which turn rate the limits have).
+    /// </summary>
+    public static float Radius(float speed, SteerLimits limits)
+    {
+        var radius = speed / limits.Sustained;
+        var air = limits.Sustained < SteerLimits.OnFoot.Sustained;
+        if (!float.IsFinite(radius)) return air ? LeastAirRadius : LeastGroundRadius;
+        return air ? Math.Clamp(radius, LeastAirRadius, MostAirRadius) : Math.Clamp(radius, LeastGroundRadius, MostGroundRadius);
+    }
 
     /// <param name="radius">The turn's radius for the speed the leg is moved at (<see cref="Radius"/>).</param>
     /// <param name="clear">Whether a straight chord fits the map (walkable on the same floor, or free air in the same medium).</param>
     /// <param name="eligible">Which corners (by index) may be rounded; null: every inner corner.</param>
+    /// <param name="keepsOff">
+    /// On the ground, whether a point of the curve at corner i keeps far enough off the wall (a corner moved off a wall must
+    /// not have it taken back by its arc); a curve with a point that doesn't is tried once at half the radius, then the corner
+    /// stays. Null: no such check. The corners and the legs' points are not asked.
+    /// </param>
     public static IReadOnlyList<Vector3> Round(IReadOnlyList<Vector3> points, bool flying, float radius, Func<Vector3, Vector3, bool> clear,
-        Func<int, bool>? eligible = null)
+        Func<int, bool>? eligible = null, Func<int, Vector3, bool>? keepsOff = null)
     {
         if (!(radius > 0) || !float.IsFinite(radius)) return points;
         List<Vector3>? rounded = null;
@@ -50,7 +71,14 @@ internal static class WaypointTurns
         {
             arc.Clear();
             var previous = rounded?[^1] ?? points[i - 1];
-            if (eligible?.Invoke(i) != false) Bend(points[i - 1], points[i], points[i + 1], previous, flying, radius, clear, arc);
+            if (eligible?.Invoke(i) != false)
+            {
+                var corner = i;
+                Func<Vector3, bool>? keeps = keepsOff == null || flying ? null : p => keepsOff(corner, p);
+                Bend(points[i - 1], points[i], points[i + 1], previous, flying, radius, radius, clear, keeps, arc);
+                // Half the radius cuts in a little over half as far: it may still keep the moved corner's distance.
+                if (arc.Count == 0 && keeps != null) Bend(points[i - 1], points[i], points[i + 1], previous, flying, radius / 2, radius, clear, keeps, arc);
+            }
             if (arc.Count == 0)
             {
                 rounded?.Add(points[i]);
@@ -70,8 +98,10 @@ internal static class WaypointTurns
         return rounded;
     }
 
-    private static void Bend(Vector3 before, Vector3 corner, Vector3 after, Vector3 previousTarget, bool flying, float radius,
-        Func<Vector3, Vector3, bool> clear, List<Vector3> arc)
+    /// <param name="radius">The arc's radius.</param>
+    /// <param name="speedRadius">The radius at the leg's speed: how tight a curve the steering follows (<see cref="TightestFollowed"/>).</param>
+    private static void Bend(Vector3 before, Vector3 corner, Vector3 after, Vector3 previousTarget, bool flying, float radius, float speedRadius,
+        Func<Vector3, Vector3, bool> clear, Func<Vector3, bool>? keeps, List<Vector3> arc)
     {
         var incoming = corner - before;
         var outgoing = after - corner;
@@ -98,13 +128,16 @@ internal static class WaypointTurns
             if (MathF.Abs(chord.Y) > MaxVerticalFraction * chord.Length()) return;
             var joins = Vector3.DistanceSquared(previousTarget, enter) < Same * Same;
             if (!joins && (Vector3.Dot(enter - previousTarget, along) <= 0 || !FlightGap(previousTarget, enter)) || !FlightGap(leave, after)) return;
-            Circle(enter, leave, corner, along, away, turn, trim / half, AirSteps(turn, trim / half), arc);
-            if (!Gaps(arc) || !Clear(arc, clear)) arc.Clear();
+            // Chords too short to fly at gentle steps: fewer, longer ones would turn so far each that the mount stops to turn.
+            var steps = Steps(turn, AirStep);
+            if (AirSteps(turn, trim / half) < steps) return;
+            Circle(enter, leave, corner, along, away, turn, trim / half, steps, arc);
+            if (!Gaps(arc) || !Level(arc) || !Clear(arc, clear)) arc.Clear();
             return;
         }
 
         Circle(enter, leave, corner, along, away, turn, trim / half, Steps(turn, GroundStep), arc);
-        if (Clear(arc, clear)) return;
+        if (Followable(arc, speedRadius) && KeepsOff(arc, keeps) && Clear(arc, clear)) return;
 
         // A pulled path often hugs a wall on the inside. Try meeting the original waypoint on a shared tangent.
         arc.Clear();
@@ -115,7 +148,50 @@ internal static class WaypointTurns
         arc.Add(corner);
         for (var i = 1; i <= 2; i++) arc.Add(Cubic(corner, corner + tangent, leave - away * handle, leave, i / 3f));
         arc.Add(leave);
-        if (!Clear(arc, clear)) arc.Clear();
+        if (!Followable(arc, speedRadius) || !KeepsOff(arc, keeps) || !Clear(arc, clear)) arc.Clear();
+    }
+
+    /// <summary>Whether every point of a curve between its ends, and the middle of every chord, keeps off the wall as asked.</summary>
+    private static bool KeepsOff(List<Vector3> curve, Func<Vector3, bool>? keeps)
+    {
+        if (keeps == null) return true;
+        for (var i = 1; i < curve.Count; i++)
+            if (i < curve.Count - 1 && !keeps(curve[i]) || !keeps((curve[i - 1] + curve[i]) / 2)) return false;
+        return true;
+    }
+
+    /// <summary>
+    /// How far, at most, the character may run wide of a curve on the ground. The steering turns at its gain times how far its
+    /// heading lags, so at speed v on a bend of radius r it lags by v / (r gain) and runs about v^2 / (r gain^2) wide: a curve
+    /// bending tighter than v^2 / (gain^2 this) (an arc capped by short legs, the curve through a corner, when riding) is not
+    /// used, the corner stays a corner and the trip turns at it standing when it rides. A starting value, tried in the
+    /// simulated character (about the map's half-yalm margin from walls and ledges).
+    /// </summary>
+    internal const float FollowWide = 0.6f;
+
+    /// <summary>The tightest bend the steering follows on the ground at the speed whose arc radius is <paramref name="radius"/>.</summary>
+    internal static float TightestFollowed(float radius)
+    {
+        var limits = SteerLimits.OnFoot;
+        var speed = radius * limits.Sustained;
+        return speed * speed / (limits.Gain * limits.Gain * FollowWide);
+    }
+
+    /// <summary>Whether no point of a curve bends tighter than the steering follows (<see cref="TightestFollowed"/>).</summary>
+    private static bool Followable(List<Vector3> curve, float radius)
+    {
+        var least = TightestFollowed(radius);
+        for (var i = 1; i < curve.Count - 1; i++)
+        {
+            var a = curve[i] - curve[i - 1];
+            var b = curve[i + 1] - curve[i];
+            float la = a.Length(), lb = b.Length();
+            if (la < Same || lb < Same) continue;
+            var bend = MathF.Acos(Math.Clamp(Vector3.Dot(a, b) / (la * lb), -1f, 1f));
+            // The circle through the bend: half of both chords over the angle turned.
+            if (bend > 1e-4f && (la + lb) / 2 / bend < least) return false;
+        }
+        return true;
     }
 
     /// <summary>
@@ -151,6 +227,17 @@ internal static class WaypointTurns
         var steps = Steps(turn, AirStep);
         while (steps > 1 && 2 * radius * MathF.Sin(turn / steps / 2) < FlightGapAcross * 1.25f) steps--;
         return steps;
+    }
+
+    /// <summary>No chord of a flight's arc climbs or dives steeper than <see cref="MaxVerticalFraction"/>.</summary>
+    private static bool Level(List<Vector3> arc)
+    {
+        for (var i = 1; i < arc.Count; i++)
+        {
+            var chord = arc[i] - arc[i - 1];
+            if (MathF.Abs(chord.Y) > MaxVerticalFraction * chord.Length()) return false;
+        }
+        return true;
     }
 
     private static bool FlightGap(Vector3 a, Vector3 b) =>

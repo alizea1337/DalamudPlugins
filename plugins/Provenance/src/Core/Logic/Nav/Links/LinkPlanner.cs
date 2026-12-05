@@ -60,15 +60,19 @@ public static class LinkPlanner
 
     /// <param name="links">The links usable now (the caller leaves out those that failed this session or whose conditions don't hold).</param>
     /// <param name="direct">The walk from start to goal, when the caller has it already (it isn't asked again).</param>
+    /// <param name="ceiling">
+    /// A way dearer than this (in yalms, as <see cref="LinkRoute.Cost"/>) is of no use to the caller: the search stops once
+    /// nothing cheaper is left, so a short walk with a town's shards near it asks the ground for next to nothing.
+    /// </param>
     public static async Task<LinkRoutePlan> Plan(ILinkWalks walks, Vector3 from, Vector3 to, float range, IReadOnlyList<NavLink> links, CancellationToken cancel,
-        LinkWalkAnswer? direct = null)
+        LinkWalkAnswer? direct = null, float ceiling = float.PositiveInfinity)
     {
         var queries = new WalkQueries(walks, direct);
-        var soft = await Search(queries, from, to, range, links, cancel, avoidRepeated: false).ConfigureAwait(false);
+        var soft = await Search(queries, from, to, range, links, cancel, avoidRepeated: false, ceiling).ConfigureAwait(false);
         if (soft.Route == null || !soft.Route.Walks.Any(w => w.CrossesRepeatedSpot)) return soft;
         // Another transport can bypass a failure that the ground on its own could not go round.
         // Keep the original reachable way when every alternative needs such a walk.
-        var clear = await Search(queries, from, to, range, links, cancel, avoidRepeated: true).ConfigureAwait(false);
+        var clear = await Search(queries, from, to, range, links, cancel, avoidRepeated: true, ceiling).ConfigureAwait(false);
         return clear.Route != null ? clear : soft with { WalksAsked = queries.Count };
     }
 
@@ -90,7 +94,7 @@ public static class LinkPlanner
     }
 
     private static async Task<LinkRoutePlan> Search(WalkQueries walks, Vector3 from, Vector3 to, float range, IReadOnlyList<NavLink> links,
-        CancellationToken cancel, bool avoidRepeated)
+        CancellationToken cancel, bool avoidRepeated, float ceiling)
     {
         // The spots links are taken at: one per holder and place.
         var spots = new List<(Vector3 At, List<int> Links)>();
@@ -145,6 +149,8 @@ public static class LinkPlanner
         while (queue.TryDequeue(out var step, out _))
         {
             cancel.ThrowIfCancellationRequested();
+            // Steps come cheapest first (a bound is never more than the real cost): nothing left is under the ceiling.
+            if (step.Cost > ceiling) break;
             if (!step.Real)
             {
                 // A bound: ask for the real walk (once for all of a spot's links).

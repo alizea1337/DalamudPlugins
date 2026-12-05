@@ -72,7 +72,7 @@ public sealed class NavTripMaps : ITripMaps
     {
         var plan = await TripPlanner.Plan(this, request, cancel, links, variation, times).ConfigureAwait(false);
         var around = TripReplay.Around(request.From, request.To);
-        return (plan, maps.MapPrint(s => TripReplay.Box(request.From, request.To, around, s)));
+        return (plan, maps.MapPrint(trip, s => TripReplay.Box(request.From, request.To, around, s)));
     }
 
     public Task<NavAnswer<GroundPath?>> Walk(Vector3 from, Vector3 to, CancellationToken cancel)

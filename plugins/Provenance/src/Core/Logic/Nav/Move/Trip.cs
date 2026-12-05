@@ -98,6 +98,13 @@ public sealed partial class Trip
     /// <summary>A corner sharper than this, on foot, earns a short pause.</summary>
     private const float SharpCorner = 100f * MathF.PI / 180f;
     private const double PauseShortest = 0.15, PauseLongest = 0.4;
+    /// <summary>
+    /// A corner sharper than this, riding on the ground, is turned standing: at riding speed the steering can't turn that
+    /// tight without running wide of the way (a plain corner the planner couldn't round to fit the speed).
+    /// </summary>
+    private const float RiddenSharpCorner = 40f * MathF.PI / 180f;
+    /// <summary>Standing to turn at a ridden corner until facing this close to the way on.</summary>
+    private const float RiddenFacing = 8f * MathF.PI / 180f;
     /// <summary>A leg that isn't the last ends within this; a flight that lands, within <see cref="LandArrive"/>.</summary>
     private const float LegArrive = 0.8f, LandArrive = 2f;
     /// <summary>Put down by a link further than this from where the next leg starts: the rest is worked out again.</summary>
@@ -154,6 +161,7 @@ public sealed partial class Trip
     private int airbornePresses;
     private double nextAirbornePress;
     private double pauseUntil;
+    private bool turningStanding;
     private float asideHeading;
     private Vector3 previous;
     private bool hasPrevious;
@@ -798,6 +806,8 @@ public sealed partial class Trip
         // A corner just passed on foot: a sharp one earns a short pause.
         if (f.Next != cornerBefore && !f.Flying && !s.Mounted && f.TurnAt(cornerBefore) > SharpCorner)
             pauseUntil = s.Time + (Variation.Exact ? (PauseShortest + PauseLongest) / 2 : PauseShortest + (PauseLongest - PauseShortest) * rng.NextDouble());
+        // On the mount: a sharp corner is turned standing, then ridden on.
+        if (f.Next != cornerBefore && !f.Flying && s.Mounted && f.TurnAt(cornerBefore) > RiddenSharpCorner) turningStanding = true;
         if (s.Time < pauseUntil)
         {
             guard.Hold(s.Time);
@@ -874,6 +884,11 @@ public sealed partial class Trip
             // On a narrow ledge, line up before walking the last short segment. Steer directly to its mapped end.
             var aligned = MathF.Abs(Heading.Wrap(heading - wanted)) <= MathF.PI / 36f;
             return new TripOrder(aligned, aligned ? wanted : heading, 0, TripPress.None, false);
+        }
+        if (!path.Flying && turningStanding)
+        {
+            if (MathF.Abs(Heading.Wrap(heading - wanted)) > RiddenFacing) return new TripOrder(false, heading, 0, TripPress.None, false);
+            turningStanding = false;
         }
         // On a steep climb the pitch alone can look well aligned even when pointing away from the corner.
         var move = !path.Flying ||
@@ -974,6 +989,7 @@ public sealed partial class Trip
         var arrive = precise ? request.Range : current.Kind == LegKind.Fly && current.Land ? LandArrive : last ? EndArrive : LegArrive;
         follower = new PathFollower(current.Points, current.Kind == LegKind.Fly, arrive, preciseEnd: precise);
         steering = null;
+        turningStanding = false;
         Enter(phase, s?.Time ?? now);
     }
 

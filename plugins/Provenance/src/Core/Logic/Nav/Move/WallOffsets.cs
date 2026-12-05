@@ -17,7 +17,9 @@ namespace Provenance.Core.Logic.Nav.Move;
 /// </summary>
 /// <remarks>
 /// Every corner of the plan draws one distance from the trip's <see cref="TripStream.WallOffsets"/> stream, in order, moved or
-/// not, so the same seed always gives the same offsets and one corner's fate never shifts another's. Exact mode makes none
+/// not, so the same seed always gives the same offsets and one corner's fate never shifts another's. Corners close together
+/// that turn the same way (round one curved obstacle) keep the first one's distance, so the line round it isn't jagged and
+/// still leaves room for arcs (<see cref="Together"/>). Exact mode makes none
 /// (the planner doesn't run this step then). On the planning thread. A corner costs one look at its wall, two sideways rays
 /// and, per try, one look at the new spot's wall and two rays for the pieces: 6 map questions when the first try fits, at most
 /// 15; at most <see cref="MostCorners"/> corners of a plan are tried.
@@ -32,6 +34,9 @@ internal sealed class WallOffsets(ITripMaps maps, TripRandom random)
     /// a few tenths more), and its answers measure to the edge.
     /// </summary>
     public static readonly float Margin = GroundSettings.Game.AgentRadius;
+
+    /// <summary>The least a moved corner (and its arc) keeps off the map's edge: <see cref="Least"/> off the real wall.</summary>
+    public static float LeastOffEdge => Least - Margin;
 
     /// <summary>A move that doesn't fit is halved at most this many times.</summary>
     public const int Halvings = 3;
@@ -53,6 +58,9 @@ internal sealed class WallOffsets(ITripMaps maps, TripRandom random)
     /// <summary>Rounding allowed on the far end of the range.</summary>
     private const float Slack = 0.05f;
 
+    /// <summary>Corners at most this far apart that turn the same way share one distance off the wall (one curved obstacle).</summary>
+    public const float Together = 4f;
+
     private int tried;
 
     /// <summary>
@@ -62,10 +70,14 @@ internal sealed class WallOffsets(ITripMaps maps, TripRandom random)
     public IReadOnlyList<Vector3> Move(IReadOnlyList<Vector3> points, IReadOnlyCollection<int> pinned)
     {
         List<Vector3>? moved = null;
+        var shared = 0f;
         for (var i = 1; i < points.Count - 1; i++)
         {
-            // Drawn for every inner corner, moved or not.
+            // Drawn for every inner corner, moved or not; a corner close behind one turning the same way keeps that one's.
             var keep = random.Between(Least, Most);
+            if (i > 1 && Vector3.Distance(points[i - 1], points[i]) <= Together && Side(points, i - 1) != 0 && Side(points, i - 1) == Side(points, i))
+                keep = shared;
+            shared = keep;
             if (pinned.Contains(i)) continue;
             var previous = moved?[i - 1] ?? points[i - 1];
             if (Offset(points[i - 1], points[i], points[i + 1], previous, keep) is not { } at) continue;
@@ -105,4 +117,14 @@ internal sealed class WallOffsets(ITripMaps maps, TripRandom random)
     }
 
     private static Vector3 Level(Vector3 v) => v with { Y = 0 };
+
+    /// <summary>Which way a walk turns at corner <paramref name="i"/>: 1 one way, -1 the other, 0 hardly at all.</summary>
+    private static int Side(IReadOnlyList<Vector3> points, int i)
+    {
+        var a = Level(points[i] - points[i - 1]);
+        var b = Level(points[i + 1] - points[i]);
+        var cross = a.X * b.Z - a.Z * b.X;
+        var size = a.Length() * b.Length();
+        return size < 1e-6f || MathF.Abs(cross) < 0.07f * size ? 0 : MathF.Sign(cross);
+    }
 }

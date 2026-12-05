@@ -97,11 +97,12 @@ public sealed class NavMaps : INavMaps, IDisposable
 
     /// <summary>
     /// The map a plan is made on, as <see cref="MapFingerprints.Line"/> writes it: the ground tiles in a box (the one the lab
-    /// tool builds for the trip's replay), and the flight map. Reads only what is built.
+    /// tool builds for the trip's replay), and the flight map. Reads only what is built, of the map the plan was made on (its
+    /// snapshot, not the session now: a ward refreshed meanwhile is another map).
     /// </summary>
-    internal string MapPrint(Func<GroundSettings, (TileCoord Low, TileCoord High)> box)
+    internal string MapPrint(TripSnapshot trip, Func<GroundSettings, (TileCoord Low, TileCoord High)> box)
     {
-        if (session is not { } visit) return "no map";
+        if (trip.Visit is not { } visit) return "no map";
         var (low, high) = box(visit.Ground.Settings);
         var (tiles, print) = MapFingerprints.Ground(visit.Ground, low, high);
         return MapFingerprints.Line(tiles, print, visit.FlightPrint);

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using System.Threading;
 using System.Threading.Tasks;
@@ -331,8 +332,11 @@ public static class TripPlanner
             var points = leg.Points;
             // 1. Corners off the walls.
             if (offsets != null) points = offsets.Move(points, leg.Pinned);
-            // 2. Corner arcs that fit the speed.
-            if (leg.Turn > 0) points = WaypointTurns.Round(points, flying: false, leg.Turn, maps.GroundTurnClear);
+            // 2. Corner arcs that fit the speed; at a corner moved off a wall, the arc keeps the least distance too.
+            var walk = points;
+            if (leg.Turn > 0)
+                points = WaypointTurns.Round(points, flying: false, leg.Turn, maps.GroundTurnClear, i => !leg.Pinned.Contains(i),
+                    (i, p) => walk[i] == leg.Points[i] || maps.WallDistance(p, WallOffsets.LeastOffEdge) is { } room && room.Distance >= WallOffsets.LeastOffEdge - 0.01f);
             if (ReferenceEquals(points, leg.Points)) continue;
             changed ??= [.. plan.Legs];
             changed[i] = leg with { Points = points };
@@ -486,14 +490,16 @@ public static class TripPlanner
         // without the walk so its best way with links comes back even when the walk is a little quicker (it may be drawn).
         var viaLinks = false;
         var required = !onFoot || crossesRepeatedSpot;
-        if (links is { Count: > 0 } && (required || Cheapest(links) < routingCost + LeewayYalms(routingCost)))
+        // A way over links dearer than the walk by more than the leeway can never be drawn: the extra search stops there.
+        var ceiling = routingCost + LeewayYalms(routingCost);
+        if (links is { Count: > 0 } && (required || Cheapest(links) < ceiling))
         {
             var direct = new LinkWalkAnswer(onFoot && required ? new LinkWalk(corners, length)
                 { RoutingCost = routingCost, CrossesRepeatedSpot = crossesRepeatedSpot } : null, passing);
             var walks = new MapWalks(maps, r.To);
             var routed = required
                 ? await LinkPlanner.Plan(walks, r.From, r.To, r.Range, links, cancel, direct).ConfigureAwait(false)
-                : await Extra(maps, budget => LinkPlanner.Plan(walks, r.From, r.To, r.Range, links, budget, direct), cancel).ConfigureAwait(false);
+                : await Extra(maps, budget => LinkPlanner.Plan(walks, r.From, r.To, r.Range, links, budget, direct, ceiling), cancel).ConfigureAwait(false);
             if (routed == null) ways.Dropped.Add(RouteKind.Links);
             else if (routed.Route is { Links.Count: > 0 } route)
             {
@@ -693,22 +699,22 @@ public static class TripPlanner
     /// <summary>A way over links as legs: each walk (left out when there's nothing to walk), each link; ridden when the first walk is far.</summary>
     private static TripPlan ViaLinks(ITripMaps maps, TripRequest r, LinkRoute route, string note, Turns turns)
     {
-        // Whether the first walk is ridden is decided on the walks as found; their bends are then rounded at that speed (on
-        // the mount up to the first link, which it gets off for, on foot after it).
-        var ride = Ridden(Legs(_ => 0f));
-        var legs = Legs(walk => turns.Ground(walk == 0 && (r.Mounted || ride)));
-
-        List<TripLeg> Legs(Func<int, float> radius)
+        // The legs are built once, their bends marked as to be rounded where they may be; whether the first walk is ridden is
+        // decided on them, and the mark then becomes the radius at that speed (on the mount up to the first link, which it gets
+        // off for, on foot after it).
+        var built = new List<TripLeg>();
+        var firstWalk = 0;
+        for (var i = 0; i < route.Walks.Count; i++)
         {
-            var built = new List<TripLeg>();
-            for (var i = 0; i < route.Walks.Count; i++)
-            {
-                var w = route.Walks[i];
-                if (w.Points.Count >= 2 && (w.Length >= NothingToWalk || w.Crossings.Count > 0)) AddGround(built, w.Points, w.Crossings, r, radius(i));
-                if (i < route.Links.Count) built.Add(TripLeg.Taking(route.Links[i]));
-            }
-            return built;
+            var w = route.Walks[i];
+            if (w.Points.Count >= 2 && (w.Length >= NothingToWalk || w.Crossings.Count > 0)) AddGround(built, w.Points, w.Crossings, r, radius: 1f);
+            if (i == 0) firstWalk = built.Count;
+            if (i < route.Links.Count) built.Add(TripLeg.Taking(route.Links[i]));
         }
+        var ride = Ridden(built);
+        var legs = new List<TripLeg>(built.Count);
+        for (var k = 0; k < built.Count; k++)
+            legs.Add(built[k].Turn > 0 ? built[k] with { Turn = turns.Ground(k < firstWalk && (r.Mounted || ride)) } : built[k]);
 
         // Use the planned distance to the transport. If a crossing splits the approach, only its lead-in can be ridden.
         bool Ridden(List<TripLeg> found)

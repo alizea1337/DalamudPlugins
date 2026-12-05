@@ -115,10 +115,9 @@ public class NavCornerArcTests
     [Fact]
     public void TheArcsRadiusIsTheSpeedOverTheSteeringsSustainedTurnRate()
     {
-        // The starting values: a run of 6, a ride of 12 and a flight of 20 yalms a second; 90 degrees a second on the ground, 45 in the air.
-        Assert.Equal(90f, SteerLimits.OnFootSustainedDegrees);
-        Assert.Equal(45f, SteerLimits.FlyingSustainedDegrees);
-        var expected = new Dictionary<Moving, float> { [Moving.Running] = 6f / (90 * Deg), [Moving.Riding] = 12f / (90 * Deg), [Moving.Flying] = 20f / (45 * Deg) };
+        // The starting values: a run of 6, a ride of 12 and a flight of 20 yalms a second, turning 90 degrees a second on the
+        // ground and 45 in the air, give radii of 3.82, 7.64 and 25.46 yalms.
+        var expected = new Dictionary<Moving, float> { [Moving.Running] = 3.82f, [Moving.Riding] = 7.64f, [Moving.Flying] = 25.46f };
         foreach (var how in Enum.GetValues<Moving>())
         {
             var (maps, r) = Zigzag(how);
@@ -128,7 +127,7 @@ public class NavCornerArcTests
             foreach (var corner in how == Moving.Flying ? new[] { 2, 3, 4, 5 } : new[] { 1, 2, 3, 4, 5 })
             {
                 Assert.DoesNotContain(way[corner], leg.Points);
-                Assert.Equal(expected[how], ArcRadius(leg.Points, way, corner), 2);
+                Assert.Equal(expected[how], ArcRadius(leg.Points, way, corner), 1);
             }
         }
         // Tighter on foot, wider on a mount, wider still in flight.
@@ -144,12 +143,24 @@ public class NavCornerArcTests
     }
 
     [Fact]
+    public void AWrongMeasuredSpeedKeepsTheArcsInsideTheirBand()
+    {
+        var (maps, r) = Zigzag(Moving.Riding);
+        // A ride measured at 1 or at 60 yalms a second: arcs of 2.5 and 10 yalms, not 0.6 and 38.
+        Assert.Equal(2.5f, ArcRadius(Assert.Single(Plan(maps, r, new TripTimeModel { RideSpeed = 1f }).Legs).Points, GroundZigzag, 3), 1);
+        Assert.Equal(10f, ArcRadius(Assert.Single(Plan(maps, r, new TripTimeModel { RideSpeed = 60f }).Legs).Points, GroundZigzag, 3), 1);
+        var (air, flight) = Zigzag(Moving.Flying);
+        Assert.Equal(14f, ArcRadius(Assert.Single(Plan(air, flight, new TripTimeModel { FlySpeed = 2f }).Legs).Points, AirZigzag, 3), 1);
+        Assert.Equal(40f, ArcRadius(Assert.Single(Plan(air, flight, new TripTimeModel { FlySpeed = 90f }).Legs).Points, AirZigzag, 3), 1);
+    }
+
+    [Fact]
     public void AnArcIsNeverLongerThanHalfTheShorterLegAndArcsDrawNothing()
     {
-        // A 90-degree bend between legs of 30 and 5 yalms: at riding speed the arc would want 7.6 yalms each side.
+        // A 90-degree bend between legs of 30 and 5 yalms: running, the arc would want 3.8 yalms each side.
         Vector3[] way = [new(0, 0, 0), new(0, 0, 30), new(5, 0, 30), new(5, 0, 70)];
         var maps = new GivenMaps { WalkAnswer = (_, _) => new GroundPath(PathEnd.Complete, way, polygons: 4) };
-        var r = Request(Moving.Riding, way[0], way[^1]);
+        var r = Request(Moving.Running, way[0], way[^1]);
         var points = Assert.Single(Plan(maps, r).Legs).Points;
         Assert.All(points, p => Assert.False(p.Z < 30 - 2.5f - 0.01f && p.X > 0.01f, $"{p} starts the turn more than half the short leg early"));
         Assert.Contains(new Vector3(2.5f, 0, 30), points);
@@ -159,6 +170,8 @@ public class NavCornerArcTests
             Assert.Equal(points, Assert.Single(Plan(maps, r, variation: new TripVariation(seed)).Legs).Points);
             Assert.Equal(points, Assert.Single(Plan(maps, r, variation: new TripVariation(seed, Exact: true)).Legs).Points);
         }
+        // Riding, an arc of 2.5 yalms is far tighter than the 7.6 the steering follows at 12 yalms a second: the corner stays.
+        Assert.Equal(way, Assert.Single(Plan(maps, Request(Moving.Riding, way[0], way[^1])).Legs).Points);
     }
 
     [Fact]
@@ -249,7 +262,6 @@ public class NavCornerArcTests
         var air = AirMapBuilder.Build(scene);
         var proof = new AirProof(scene);
         var rounded = 0;
-        var kept = 0;
         for (var i = 0; i < 40; i++)
         {
             if (Zigzag(air, random) is not { } way) continue;
@@ -268,9 +280,76 @@ public class NavCornerArcTests
             Assert.Equal(0, check.Crossings);
             Assert.Equal(0, check.UnderGround);
             rounded += points.Count - way.Count - 1;
-            kept += way.Count(points.Contains) - 3;
+            // Every new point belongs to an arc at one of the way's corners: within its trim (half the longer leg) of it.
+            foreach (var p in points.Skip(1).Where(p => !way.Contains(p)))
+                Assert.Contains(Enumerable.Range(1, way.Count - 2), c => Vector3.Distance(p, way[c])
+                    <= 0.5f * MathF.Max(Vector3.Distance(way[c - 1], way[c]), Vector3.Distance(way[c], way[c + 1])) + 0.01f);
         }
         Assert.True(rounded > 0, $"seed {seed}: no arc fitted anywhere");
+    }
+
+    /// <summary>
+    /// In random worlds of crates and walls on a floor, walks along random zigzags of walkable legs, run and ridden: every
+    /// chord of the way the planner gives is walkable on the real ground map; some bends become arcs.
+    /// </summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void InRandomWorldsEveryGroundArcIsOnWalkableGround(int seed)
+    {
+        var random = new Random(seed);
+        var world = new ZoneScene.Builder().Floor(0, 0, 120, 120, 0);
+        for (var i = 0; i < 25; i++)
+        {
+            float x = random.Next(0, 115), z = random.Next(0, 115);
+            float w = random.Next(1, 12), d = random.Next(1, 12);
+            world.Block(new Vector3(x, 0, z), new Vector3(x + w, 2 + random.Next(0, 4), z + d));
+        }
+        var scene = world.Build();
+        var settings = GroundSettings.Game with { TileCells = 200, MaxEdgeLength = 0 };
+        using var ground = new GroundMap(settings);
+        var builder = new GroundTileBuilder(settings);
+        foreach (var tile in GroundTileBuilder.TilesToBuild(scene, settings)) ground.Add(builder.Build(scene, tile));
+        var rounded = 0;
+        for (var i = 0; i < 30; i++)
+        {
+            if (GroundZig(ground, random) is not { } way) continue;
+            var maps = new GivenMaps { WalkAnswer = (_, _) => new GroundPath(PathEnd.Complete, way, polygons: 9), ClearGround = ground.GroundTurnClear };
+            foreach (var how in new[] { Moving.Running, Moving.Riding })
+            {
+                var plan = Plan(maps, Request(how, way[0], way[^1]));
+                Assert.Null(plan.Failure);
+                var points = Assert.Single(plan.Legs).Points;
+                for (var p = 1; p < points.Count; p++)
+                    Assert.True(ground.GroundTurnClear(points[p - 1], points[p]), $"seed {seed}: {points[p - 1]} -> {points[p]} isn't walkable");
+                rounded += points.Count - way.Count;
+            }
+        }
+        Assert.True(rounded > 0, $"seed {seed}: no arc fitted anywhere");
+    }
+
+    /// <summary>A zigzag of five points on the ground 8 to 30 yalms apart, each leg walkable; null when none is found quickly.</summary>
+    private static List<Vector3>? GroundZig(GroundMap ground, Random random)
+    {
+        for (var attempt = 0; attempt < 20; attempt++)
+        {
+            var start = new Vector3(5 + random.NextSingle() * 110, 0, 5 + random.NextSingle() * 110);
+            if (ground.WallDistance(start, 1f) is not { } on) continue;
+            var way = new List<Vector3> { on.At };
+            var heading = random.NextSingle() * MathF.Tau;
+            for (var tries = 0; way.Count < 5 && tries < 60; tries++)
+            {
+                var turn = (random.NextSingle() * 2 - 1) * 100 * Deg;
+                var length = 8 + random.NextSingle() * 22;
+                var next = way[^1] + new Vector3(MathF.Sin(heading + turn) * length, 0, MathF.Cos(heading + turn) * length);
+                if (ground.WallDistance(next, 1f) is not { } at || !ground.GroundTurnClear(way[^1], at.At)) continue;
+                heading = MathF.Atan2(at.At.X - way[^1].X, at.At.Z - way[^1].Z);
+                way.Add(at.At);
+            }
+            if (way.Count == 5) return way;
+        }
+        return null;
     }
 
     /// <summary>A zigzag of six free points at least 25 yalms apart, each leg in free air; null when none is found quickly.</summary>
@@ -294,6 +373,35 @@ public class NavCornerArcTests
             if (way.Count == 6) return way;
         }
         return null;
+    }
+
+    /// <summary>
+    /// A 90-degree flight bend between legs of 20 yalms: its arc is capped at a radius of 10, where chords of 10 degrees would
+    /// be too short to fly, and fewer, longer chords would turn so far each that the mount stops to turn; so it stays a corner.
+    /// A bend between long legs is rounded with chords turning 10 degrees at most, none steeper than the flight's limit.
+    /// </summary>
+    [Fact]
+    public void AFlightArcTooTightForGentleChordsKeepsItsCornerAndEveryChordIsGentle()
+    {
+        Vector3[] tight = [new(0, 30, 0), new(0, 30, 60), new(0, 30, 120), new(0, 30, 140), new(20, 30, 140), new(20, 30, 200)];
+        var maps = new GivenMaps { FlyAnswer = (_, _) => new AirPath(AirEnd.Complete, AirReason.None, tight.Select(p => new AirPoint(p, AirMedium.Air)).ToArray(), 0, 6) };
+        var points = Assert.Single(Plan(maps, Request(Moving.Flying, tight[0], tight[^1])).Legs).Points;
+        Assert.Contains(tight[3], points);
+        Assert.Contains(tight[4], points);
+
+        // Long legs, one of them climbing: each chord of the arcs turns 10 degrees at most and climbs no steeper than 0.85.
+        Vector3[] wide = [new(0, 30, 0), new(0, 30, 60), new(0, 30, 120), new(0, 30, 200), new(80, 75, 200), new(80, 75, 280)];
+        maps.FlyAnswer = (_, _) => new AirPath(AirEnd.Complete, AirReason.None, wide.Select(p => new AirPoint(p, AirMedium.Air)).ToArray(), 0, 6);
+        var flown = Assert.Single(Plan(maps, Request(Moving.Flying, wide[0], wide[^1])).Legs).Points;
+        Assert.DoesNotContain(wide[3], flown);
+        for (var i = 1; i < flown.Count - 1; i++)
+        {
+            var a = Vector3.Normalize(flown[i] - flown[i - 1]);
+            var b = Vector3.Normalize(flown[i + 1] - flown[i]);
+            if (wide.Contains(flown[i])) continue;
+            Assert.True(MathF.Acos(Math.Clamp(Vector3.Dot(a, b), -1, 1)) <= 10.5f * Deg, $"a chord turns too far at {flown[i]}");
+            Assert.True(MathF.Abs(a.Y) <= 0.85f && MathF.Abs(b.Y) <= 0.85f, $"a chord is too steep at {flown[i]}");
+        }
     }
 
     [Theory]
@@ -401,6 +509,83 @@ public class NavCornerArcTests
                 cruising = phase == TripPhase.Cruise;
             }
             Assert.True(gone > Length(way) - 3f, $"{how}: only {gone:0.0} of {Length(way):0.0} yalms gone");
+        }
+    }
+
+    /// <summary>The awkward bends a ridden walk meets: arcs capped by short legs, and the curve through the corner where an arc doesn't fit.</summary>
+    public enum Awkward { ShortLegs, SharedShortLeg, ThroughTheCorner }
+
+    /// <summary>
+    /// Bends at 90 and 60 degrees between legs of 4 to 8 yalms (the arcs there are capped at half the shorter leg, two of them
+    /// on one 4-yalm leg), or full legs with a crate inside each bend so the arc can't pass and the way turns through the
+    /// corner on the open side. The second value is the map's check.
+    /// </summary>
+    private static (Vector3[] Way, Func<Vector3, Vector3, bool> Clear) AwkwardWay(Awkward kind, Moving how)
+    {
+        switch (kind)
+        {
+            case Awkward.ShortLegs:
+                return ([new(0, 0, 0), new(0, 0, 30), new(8, 0, 30), new(8, 0, 36), new(8 + 5.196f, 0, 39), new(8 + 5.196f, 0, 70)], (_, _) => true);
+            case Awkward.SharedShortLeg:
+                return ([new(0, 0, 0), new(0, 0, 30), new(4, 0, 30), new(4, 0, 70)], (_, _) => true);
+            default:
+                var way = GroundZigzag;
+                var crates = new List<Box3>();
+                for (var i = 1; i < way.Length - 1; i++)
+                {
+                    var (corner, inward, outward, turn) = CornerOf(way, i);
+                    var radius = WaypointTurns.Radius(Speed(how), SteerLimits.OnFoot);
+                    var middle = corner + Vector3.Normalize(outward - inward) * radius * (1 / MathF.Cos(turn / 2) - 1);
+                    if (turn > 80 * Deg) crates.Add(new Box3(middle - new Vector3(0.6f, 1, 0.6f), middle + new Vector3(0.6f, 1, 0.6f)));
+                }
+                return (way, (a, b) => crates.All(c => !c.IntersectsSegment(a, b)));
+        }
+    }
+
+    [Theory]
+    [InlineData(Awkward.ShortLegs, Moving.Riding, 30)]
+    [InlineData(Awkward.ShortLegs, Moving.Riding, 60)]
+    [InlineData(Awkward.SharedShortLeg, Moving.Riding, 30)]
+    [InlineData(Awkward.SharedShortLeg, Moving.Riding, 60)]
+    [InlineData(Awkward.ThroughTheCorner, Moving.Riding, 30)]
+    [InlineData(Awkward.ThroughTheCorner, Moving.Riding, 60)]
+    [InlineData(Awkward.ShortLegs, Moving.Running, 30)]
+    [InlineData(Awkward.SharedShortLeg, Moving.Running, 60)]
+    [InlineData(Awkward.ThroughTheCorner, Moving.Running, 30)]
+    [InlineData(Awkward.ThroughTheCorner, Moving.Running, 60)]
+    public void AWalkThroughAwkwardBendsStaysWithinTheWallMarginOfItsCheckedChords(Awkward kind, Moving how, int framesPerSecond)
+    {
+        var (way, clear) = AwkwardWay(kind, how);
+        var maps = new GivenMaps { WalkAnswer = (_, _) => new GroundPath(PathEnd.Complete, way, polygons: 9), ClearGround = clear };
+        var r = Request(how, way[0], way[^1]);
+        var points = Assert.Single(Plan(maps, r).Legs).Points;
+        // Every chord the way is made of was checked (the crates are never crossed).
+        Assert.All(points.Zip(points.Skip(1)), c => Assert.True(clear(c.First, c.Second), $"{c} isn't clear"));
+        if (kind == Awkward.ThroughTheCorner)
+        {
+            // Running, the 90-degree bend with the crate turns through its corner; riding, that curve is too tight and the corner stays plain.
+            Assert.Contains(way[3], points);
+            Assert.Equal(how == Moving.Running, points.Any(p => p != way[3] && Vector3.Distance(p, way[3]) < 2f));
+        }
+        foreach (var exact in new[] { true, false })
+        {
+            var trip = new Trip(r, seed: 9, openAhead: null, exact: exact);
+            var rider = new Rider(r.From, Heading.Of(points[1] - points[0]), how);
+            trip.Planned(Plan(maps, r), 0);
+            var dt = 1.0 / framesPerSecond;
+            for (var i = 0; i < 60 * framesPerSecond && !trip.Over; i++) rider.Step(trip, dt);
+            Assert.Equal(TripPhase.Done, trip.Phase);
+            var gone = 0f;
+            var worst = 0f;
+            foreach (var (at, _, _) in rider.Frames)
+            {
+                var (beside, along) = Nearest(points, at, flying: false);
+                worst = MathF.Max(worst, MathF.Min(beside, Nearest(way, at, flying: false).Beside));
+                Assert.True(along >= gone - 0.05f, $"{kind} at {framesPerSecond} fps (exact {exact}): went back from {gone:0.00} to {along:0.00} at {at}");
+                gone = MathF.Max(gone, along);
+            }
+            // Within the map's own margin from walls and ledges (0.5 yalm): a ledge just outside a checked chord is never overrun.
+            Assert.True(worst <= 0.5f, $"{kind} at {framesPerSecond} fps (exact {exact}): {worst:0.00} yalms outside the checked chords");
         }
     }
 

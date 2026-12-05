@@ -105,4 +105,29 @@ public class NavMoveSteeringTests
         Assert.True(max - min > Deg(0.5f), "no variation at all");
         Assert.True(max <= SteerLimits.OnFoot.Wobble + 1e-4f && min >= -SteerLimits.OnFoot.Wobble - 1e-4f, $"wobble {min}..{max}");
     }
+
+    /// <summary>
+    /// The turn rate the corner arcs are sized by is one the steering really keeps up: turning steadily at it, the heading
+    /// lags the wanted one by no more than the arcs allow (on the ground under one arc chord's 15 degrees; in the air under
+    /// the 12 degrees at which a flight corner counts as gentle), so the sustained rates and the gains can't drift apart.
+    /// </summary>
+    [Theory]
+    [InlineData(false, 15f)]
+    [InlineData(true, 12f)]
+    public void TheSustainedTurnRateIsOneTheSteeringKeepsUpWithASmallLag(bool flying, float mostLagDegrees)
+    {
+        var limits = flying ? SteerLimits.Flying : SteerLimits.OnFoot;
+        var s = new Steering(limits, seed: 1, wobble: false);
+        s.Reset(0);
+        var wanted = 0f;
+        var lag = 0f;
+        for (var i = 0; i < 300; i++)
+        {
+            wanted += limits.Sustained / 60f;
+            var (h, _) = s.Step(wanted, 0, 1 / 60f);
+            if (i > 120) lag = MathF.Max(lag, MathF.Abs(Heading.Wrap(wanted - h)));
+        }
+        Assert.True(lag <= Deg(mostLagDegrees), $"lags {lag * 180 / MathF.PI:0.0} degrees");
+        Assert.True(lag > 0, "no lag at all: the turn wasn't steered");
+    }
 }

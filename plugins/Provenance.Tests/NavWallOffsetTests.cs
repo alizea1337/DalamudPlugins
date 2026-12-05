@@ -109,9 +109,11 @@ public class NavWallOffsetTests
     private sealed class RealMaps(GroundMap ground) : ITripMaps
     {
         public bool Rooms = true;
+        /// <summary>A walk to answer with instead of the map's own search.</summary>
+        public GroundPath? Given;
 
         public Task<NavAnswer<GroundPath?>> Walk(Vector3 from, Vector3 to, CancellationToken cancel)
-            => Task.FromResult(new NavAnswer<GroundPath?>(NavStatus.Ready, ground.FindPath(from, to)));
+            => Task.FromResult(new NavAnswer<GroundPath?>(NavStatus.Ready, Given ?? ground.FindPath(from, to)));
         public Task<NavStatus> FlightReady(CancellationToken cancel) => Task.FromResult(NavStatus.NoFlightMap);
         public Vector3? Lift(Vector3 point, AirMode mode) => null;
         public Vector3? AirNear(Vector3 point, AirMode mode, Vector3 from) => null;
@@ -128,12 +130,6 @@ public class NavWallOffsetTests
         => TripPlanner.Plan(maps, r, CancellationToken.None, variation: variation, times: times).GetAwaiter().GetResult();
 
     private static TripRequest OnFoot(Vector3 from, Vector3 to) => new(from, to, 1f, MayFly: false, MayMount: false, Mounted: false, Flying: false, Diving: false);
-
-    /// <summary>
-    /// Running at 1 yalm a second the corner arcs are too small to make (they'd trim under a yalm), so the corners
-    /// themselves are seen.
-    /// </summary>
-    private static readonly TripTimeModel NoArcs = new() { RunSpeed = 1f };
 
     /// <summary>Open ground with a block (10 by 30, 2 high) the walk from (10, 10) to (40, 10) goes round at its southern end.</summary>
     private static readonly Vector3 BlockLow = new(20, 0, 0), BlockHigh = new(30, 2, 30);
@@ -163,34 +159,67 @@ public class NavWallOffsetTests
         using var ground = Build(OneBlock());
         var maps = new RealMaps(ground);
         var r = OnFoot(West, East);
-        var exact = Walk(Plan(maps, r, TripVariation.ExactMode, NoArcs));
         // Today's way: two corners hugging the block's southern corners, on the map's edge.
-        Assert.Equal(4, exact.Count);
-        Assert.All(exact.Skip(1).Take(2), c => Assert.InRange(ground.WallDistance(c, 3)!.Value.Distance, 0f, 0.05f));
+        var today = ground.FindPath(West, East).Corners;
+        Assert.Equal(4, today.Count);
+        Assert.All(today.Skip(1).Take(2), c => Assert.InRange(ground.WallDistance(c, 3)!.Value.Distance, 0f, 0.05f));
+        var exact = Walk(Plan(maps, r, TripVariation.ExactMode));
         var moved = 0;
         for (var seed = 1; seed <= 12; seed++)
         {
-            var way = Walk(Plan(maps, r, new TripVariation(seed), NoArcs));
-            Assert.Equal(exact.Count, way.Count);
+            // With the corner arcs on, as the trip walks it.
+            var way = Walk(Plan(maps, r, new TripVariation(seed)));
+            if (!way.SequenceEqual(exact)) moved++;
             // The start and the end stay.
-            Assert.Equal(exact[0], way[0]);
-            Assert.Equal(exact[^1], way[^1]);
-            foreach (var corner in way.Skip(1).Take(way.Count - 2))
+            Assert.Equal(today[0], way[0]);
+            Assert.Equal(today[^1], way[^1]);
+            foreach (var p in way.Skip(1).Take(way.Count - 2))
             {
-                if (exact.Contains(corner)) continue;
-                moved++;
-                // 0.8 to 2 yalms off the real wall as the map measures it (its edge plus the radius), on the map...
+                if (today.Contains(p)) continue;
+                // Every moved corner and every point of the arcs on them: at least 0.8 off the real wall as the map measures it
+                // (its edge plus the radius), on the map, and measured from the block itself.
+                var room = ground.WallDistance(p, 5);
+                Assert.NotNull(room);
+                Assert.True(room.Value.Distance + Radius >= 0.8f - 0.01f, $"seed {seed}: {p} is {room.Value.Distance + Radius:0.00} off the wall");
+                Assert.True(ToBlock(p) >= 0.8f, $"seed {seed}: {p} is {ToBlock(p):0.00} from the block");
+            }
+            Assert.True(ground.GroundPathClear(way), $"seed {seed}: the moved way can't be walked");
+        }
+        Assert.True(moved >= 10, $"only {moved} of 12 ways moved");
+    }
+
+    /// <summary>
+    /// The corners alone (the arcs are tested above): each moved corner 0.8 to 2 yalms off the real wall, on the map. A
+    /// crossing at the start keeps the walk's corners from being rounded, so the moved corners themselves are seen.
+    /// </summary>
+    [Fact]
+    public void MovedCornersAreWithinTheirDistanceOfTheWall()
+    {
+        using var ground = Build(OneBlock());
+        var today = ground.FindPath(West, East).Corners;
+        var start = today[0] - new Vector3(3, 0, 0);
+        var walk = new GroundPath(PathEnd.Complete, [start, .. today], polygons: 9, links: [new(0, 5u, LinkKind.WalkOver)]);
+        var maps = new RealMaps(ground) { Given = walk };
+        var corners = 0;
+        for (var seed = 1; seed <= 12; seed++)
+        {
+            var way = Corners(Plan(maps, OnFoot(start, East), new TripVariation(seed)));
+            Assert.Equal(walk.Corners.Count, way.Count);
+            // The walk-over's corner after it stays; the two corners round the block are moved.
+            foreach (var corner in way.Skip(2).Take(2))
+            {
+                if (today.Contains(corner)) continue;
+                corners++;
                 var room = ground.WallDistance(corner, 5);
                 Assert.NotNull(room);
                 Assert.InRange(room.Value.Distance + Radius, 0.8f - 1e-3f, 2.0f + 0.05f);
                 Assert.Equal(room.Value.At, corner);
-                // ... and measured from the block itself: never nearer than 0.8 (the map's edge lies a little more than the
-                // radius inside the wall, so up to a few tenths more than 2).
+                // From the block itself: never nearer than 0.8 (the map's edge lies a little more than the radius inside the
+                // wall, so up to a few tenths more than 2).
                 Assert.InRange(ToBlock(corner), 0.8f, 2.0f + MostMargin - Radius);
             }
-            Assert.True(ground.GroundPathClear(way), $"seed {seed}: the moved way can't be walked");
         }
-        Assert.True(moved >= 20, $"only {moved} of 24 corners moved");
+        Assert.True(corners >= 20, $"only {corners} of 24 corners moved");
     }
 
     [Fact]
@@ -241,7 +270,7 @@ public class NavWallOffsetTests
         using var ground = Build(Passage());
         var maps = new RealMaps(ground);
         var r = OnFoot(new Vector3(0.9f, 0, -5), new Vector3(20, 0, 21.1f));
-        var exact = Plan(maps, r, TripVariation.ExactMode, NoArcs);
+        var exact = Plan(maps, r, TripVariation.ExactMode);
         var way = Walk(exact);
         // The way goes up the passage and round its bend.
         Assert.True(way.Count >= 4, string.Join(" ", way));
@@ -252,8 +281,7 @@ public class NavWallOffsetTests
         Assert.InRange(ground.FreeWidth(new Vector3(0.9f, 0, 5), new Vector3(0.9f, 0, 15), 3)!.Value.Across, 0.05f, 0.45f);
         for (var seed = 1; seed <= 8; seed++)
         {
-            Assert.Equal(way, Walk(Plan(maps, r, new TripVariation(seed), NoArcs)));
-            Assert.Equal(Walk(Plan(maps, r, TripVariation.ExactMode)), Walk(Plan(maps, r, new TripVariation(seed))));
+            Assert.Equal(way, Walk(Plan(maps, r, new TripVariation(seed))));
         }
         // About 40 yalms of it run between walls under 1.5 apart (the passage, not the open ground before it): a narrow passage
         // in the score, at 1 second per 20 yalms.
@@ -354,6 +382,31 @@ public class NavWallOffsetTests
         }
         // Some draws halve into the window (1.2 to 0.6 to 0.3), others can't without going under 0.3 (0.9 to 0.45 to 0.225).
         Assert.True(moved > 0 && kept > 0, $"moved {moved}, kept {kept}");
+    }
+
+    /// <summary>
+    /// A walk round a curved obstacle: corners 2 yalms apart, all turning the same way. They share one distance off the wall,
+    /// so the line round it stays smooth instead of jagged (1.9, 0.8, 1.9 â€¦).
+    /// </summary>
+    [Fact]
+    public void CornersCloseTogetherRoundOneObstacleKeepTheSameDistance()
+    {
+        var curve = new List<Vector3> { new(0, 0, -20) };
+        for (var k = 0; k < 7; k++) curve.Add(new Vector3(10 * MathF.Cos(MathF.PI - k * 0.2f) + 10, 0, 10 * MathF.Sin(MathF.PI - k * 0.2f)));
+        curve.Add(curve[^1] + new Vector3(20, 0, -10));
+        // A walk-over at the end keeps the last corners where they are and the arcs off, so the corners themselves are seen.
+        var maps = new CornerWalls(new GroundPath(PathEnd.Complete, curve.ToArray(), polygons: 9, links: [new(curve.Count - 2, 5u, LinkKind.WalkOver)]));
+        var differ = 0;
+        for (var seed = 1; seed <= 10; seed++)
+        {
+            var way = Corners(Plan(maps, OnFoot(curve[0], curve[^1]), new TripVariation(seed)));
+            var offs = Enumerable.Range(1, 5).Select(i => Vector3.Distance(curve[i], way[i])).ToList();
+            Assert.All(offs, off => Assert.InRange(off, WallOffsets.Least - Radius - 1e-3f, WallOffsets.Most - Radius + 1e-3f));
+            Assert.All(offs, off => Assert.Equal(offs[0], off, 3));
+            if (seed > 1 && MathF.Abs(offs[0] - Vector3.Distance(curve[1], Corners(Plan(maps, OnFoot(curve[0], curve[^1]), new TripVariation(seed - 1)))[1])) > 0.01f) differ++;
+        }
+        // The shared distance still differs from trip to trip.
+        Assert.True(differ > 3, $"only {differ} seeds differ");
     }
 
     /// <summary>The character as the trip moves it: along the heading at running speed, every frame.</summary>

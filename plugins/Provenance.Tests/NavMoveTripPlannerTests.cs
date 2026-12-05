@@ -277,7 +277,8 @@ public class NavMoveTripPlannerTests
             WalkAnswer = (from, to) => Ready(new GroundPath(PathEnd.Complete, [from, bend, to])),
             ClearGround = (a, b) => !wall.IntersectsSegment(a, b),
         };
-        var points = Assert.Single(Plan(maps, Request(goal)).Legs).Points;
+        // On foot: the curve through the corner is gentle enough for running (riding, it would be too tight to follow).
+        var points = Assert.Single(Plan(maps, Request(goal, mayMount: false)).Legs).Points;
         Assert.Contains(bend, points);
         Assert.Contains(points, p => p.X < -0.02f && p.Z < bend.Z);
         Assert.All(points.Zip(points.Skip(1)), edge => Assert.False(wall.IntersectsSegment(edge.First, edge.Second)));
@@ -341,10 +342,10 @@ public class NavMoveTripPlannerTests
             ClearAir = (_, _) => true,
         };
         var points = Assert.Single(Plan(maps, Request(goal, mayFly: true)).Legs).Points;
-        // Each arc takes at most half the shared edge, so both corners are rounded and the two arcs meet in its middle.
-        Assert.DoesNotContain(first, points);
-        Assert.DoesNotContain(second, points);
-        Assert.Contains(new Vector3(6, 12, 30), points);
+        // Each arc could take at most half the 12-yalm shared edge: a radius of 6, far too tight for gentle flight chords, so
+        // both corners stay corners (changed on purpose with the arcs' review; before, two tight arcs met in its middle).
+        Assert.Contains(first, points);
+        Assert.Contains(second, points);
         Assert.All(points.Zip(points.Skip(1)), edge => Assert.True(edge.Second.X >= edge.First.X));
     }
 
@@ -1713,6 +1714,31 @@ public class NavMoveTripPlannerTests
         Assert.False(links.Dropped);
         Assert.True(links.Score > plan.Score && links.Score <= plan.Score + RouteChoice.Leeway(plan.Score), $"{plan.Score} against {links.Score}");
         Assert.Contains(Enumerable.Range(0, 200), seed => PlanWith(River(), r, new TripVariation(seed), ferry).Kind == RouteKind.Links);
+    }
+
+    /// <summary>
+    /// A short walk in a town full of shards: no way over a shard can come inside the walk's leeway (a shard alone costs
+    /// 10 s), so the extra search stops at once instead of asking the ground for walks to every shard and on from each.
+    /// </summary>
+    [Fact]
+    public void AShortWalkInATownWithShardsAsksTheGroundForAlmostNothingMore()
+    {
+        var goal = new Vector3(0, 0, 35);
+        var shards = new List<NavLink>();
+        for (var i = 0; i < 8; i++)
+        {
+            var angle = i * MathF.Tau / 8;
+            var at = new Vector3(MathF.Cos(angle) * 20, 0, MathF.Sin(angle) * 20);
+            for (var j = 0; j < 8; j++)
+                if (j != i)
+                    shards.Add(new NavLink((uint)(100 + i * 8 + j), 128, LinkTableKind.Shard, new LinkHolder(LinkTrigger.Npc, 1003597), at,
+                        new Vector3(MathF.Cos(j * MathF.Tau / 8) * 300, 0, MathF.Sin(j * MathF.Tau / 8) * 300), (uint)(j + 1), 0, 0, 0,
+                        Array.Empty<uint>(), false, 0, false, 0, ""));
+        }
+        var maps = new FakeMaps();
+        var plan = Plan(maps, Request(goal, mayMount: false), shards.ToArray());
+        Assert.Equal(RouteKind.Ground, plan.Kind);
+        Assert.Single(maps.Walks);
     }
 
     [Fact]
