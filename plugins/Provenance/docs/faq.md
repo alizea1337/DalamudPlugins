@@ -19,9 +19,10 @@ Ocean Fishing, the Diadem and Cosmic Exploration each have their own expedition 
 
 ### Can my character go Away while an expedition is waiting?
 
-While a run is working, Provenance refreshes the game's automatic Away countdown, including during stationary
-crafting and timed waits. Pausing or stopping the run lets the normal countdown resume. A character who is
-already Away keeps that status.
+The game counts only your own keys, clicks and buttons as activity. With *Stay active during runs* (Security page,
+on by default), Provenance keeps the game's inactivity timers fresh while a run is working or its own movement is
+moving your character, including during stationary crafting and timed waits, so you aren't marked Away or logged out
+for inactivity. Pausing or stopping the run lets the game's own timers run as normal. A character who is already Away, by the game or by your own `/afk`, keeps that status.
 
 ### Why doesn't Provenance use the market board?
 

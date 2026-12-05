@@ -54,7 +54,6 @@ public interface IActivity
 public sealed class ActivityHost
 {
     private readonly List<IActivity> all = new();
-    private long lastAutoAwaySecond = -1;
 
     public IReadOnlyList<IActivity> All => all;
 
@@ -136,15 +135,6 @@ public sealed class ActivityHost
             try { a.Stop(FailedReason, problem: true, now: true); }
             catch (Exception stop) { failed(a, stop); }
         }
-    }
-
-    /// <summary>After activities and their stop checks, refresh the automatic Away countdown once a second during work.</summary>
-    public void RefreshAwayWhileWorking(DateTime now, TickPause pause, Action refresh)
-    {
-        var second = now.Ticks / TimeSpan.TicksPerSecond;
-        if (pause.Loading || pause.LoggedOut || second == lastAutoAwaySecond || !AnyWorking) return;
-        lastAutoAwaySecond = second;
-        refresh();
     }
 
     private static DateTime Max(DateTime a, DateTime b) => a > b ? a : b;

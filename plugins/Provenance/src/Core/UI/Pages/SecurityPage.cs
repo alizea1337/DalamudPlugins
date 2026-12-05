@@ -58,6 +58,16 @@ internal sealed class SecurityPage : Page
         SettingRows.OtherPluginStatuses(c.PauseOtherPlugins);
         Ui.EndCard();
 
+        // Away from keyboard: the game's inactivity timers while a run works
+        Ui.BeginCard(width: w);
+        using (Ui.F.Strong.Push()) Ui.Text(L("Away from keyboard"));
+        Ui.Wrapped(L("The game counts only your own keys, clicks and buttons as activity, never what Provenance does for you."));
+        ImGui.Dummy(new Vector2(0, 2 * s));
+        var active = c.StayActiveDuringRuns;
+        if (Ui.Checkbox(L("Stay active during runs"), ref active, L("While a run is working, Provenance keeps the game from marking you away from keyboard (AFK) or logging you out for inactivity. When you stop the run, the game's own AFK timer applies as normal. Your own /afk is never changed.")))
+        { c.StayActiveDuringRuns = active; Save(); }
+        Ui.EndCard();
+
         // Tripwire: being moved and players around
         Ui.BeginCard(width: w);
         using (Ui.F.Strong.Push()) Ui.Text(L("Tripwire"));

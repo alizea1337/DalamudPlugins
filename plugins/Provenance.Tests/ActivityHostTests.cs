@@ -112,63 +112,6 @@ public class ActivityHostTests
     }
 
     [Fact]
-    public void AStationaryRunKeepsTheCharacterPresentAndAPauseLetsTheAwayCountdownResume()
-    {
-        var (host, run, _, _) = Three();
-        run.Active = true;
-        var now = Start;
-        var idleSeconds = 299;
-
-        void Second()
-        {
-            now = now.AddSeconds(1);
-            idleSeconds++;
-            host.Tick((_, ex) => throw ex, now, default);
-            host.RefreshAwayWhileWorking(now, default, () => idleSeconds = 0);
-        }
-
-        for (var i = 0; i < 900; i++)
-        {
-            Second();
-            Assert.True(idleSeconds < 300);
-        }
-        run.Paused = true;
-        for (var i = 0; i < 60; i++) Second();
-        Assert.Equal(60, idleSeconds);
-        run.Paused = false;
-        Second();
-        Assert.Equal(0, idleSeconds);
-        run.Stop();
-        for (var i = 0; i < 300; i++) Second();
-        Assert.Equal(300, idleSeconds);
-    }
-
-    [Fact]
-    public void WorkingFramesRefreshAwayOncePerSecondAndOnlyWhenInGame()
-    {
-        var (host, _, cosmic, _) = Three();
-        var refreshes = 0;
-        void Tick(int milliseconds, TickPause pause = default)
-            => host.RefreshAwayWhileWorking(Start.AddMilliseconds(milliseconds), pause, () => refreshes++);
-
-        Tick(0);
-        cosmic.Active = true;
-        Tick(10);
-        Tick(26);
-        Tick(42);
-        Assert.Equal(1, refreshes);
-        Tick(1010, new TickPause(Loading: true));
-        Tick(2010, new TickPause(LoggedOut: true));
-        Assert.Equal(1, refreshes);
-        // Delivery conversations can hold the cutscene flag while the run still works.
-        Tick(3010, new TickPause(Cutscene: true));
-        Assert.Equal(2, refreshes);
-        cosmic.Paused = true;
-        Tick(4010, new TickPause(Cutscene: true));
-        Assert.Equal(2, refreshes);
-    }
-
-    [Fact]
     public void TicksInTheOrderAdded()
     {
         var order = new List<string>();

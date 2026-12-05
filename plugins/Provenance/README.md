@@ -110,8 +110,8 @@ supplies, safety and the interface with the real settings; *Take the tour again*
   place on that planet before taking a crafting mission, otherwise it crafts where the character stands.
 - **After the order**: stay, go back to where the run started, or go to the nearest place ticked
   *Go here when a run ends* (staying put when it's already at one) (Settings).
-- **Security**: advanced unstuck, refusing trade requests, and limits for a run (gil, time,
-  knock-outs, free inventory slots).
+- **Security**: advanced unstuck, refusing trade requests, staying active (not marked Away) while a run
+  works, and limits for a run (gil, time, knock-outs, free inventory slots).
 - **Logbook** under *Expeditions* shows the Crafting Log, the combined Miner and Botanist Gathering Log, and
   the Fish Guide. Choose a tab and select *Start missing entries*. Provenance works from your character's
   in-game records. It makes each missing recipe on its own class, gathers nearby discoveries, and uses the

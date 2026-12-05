@@ -51,6 +51,7 @@ public sealed class Plugin : IDalamudPlugin
     /// <summary>The order run and the three loops as one: only one is under way at a time.</summary>
     internal Core.Logic.Run.ActivityHost Activities { get; } = new();
     private readonly Core.Workers.Guard guard;
+    private readonly StayActiveTimers stayActive = new();
     /// <summary>"Go" on the Places page: the trip to one place, outside a run.</summary>
     private Core.Workers.PlaceTest PlaceTest => Context.PlaceTest;
     internal MainWindow Main { get; }
@@ -529,7 +530,6 @@ public sealed class Plugin : IDalamudPlugin
             mapBar?.Update();
             guard.Tick();
             Context.Observe();
-            Activities.RefreshAwayWhileWorking(now, pause, GameState.RefreshAutoAway);
         }
         catch (Exception e)
         {
@@ -538,6 +538,18 @@ public sealed class Plugin : IDalamudPlugin
         // Provenance's own movement, after the activities asked for their trips this frame, in a try of its own (inside
         // Tick): whatever fails above, a trip under way is still checked every frame, and its input stops with it.
         Context.Mover.Tick();
+        // After the activities' stop checks (a run the guard stopped this frame no longer counts), in a try of its own:
+        // whatever failed above, a working run still keeps the game's inactivity timers fresh.
+        try
+        {
+            var pause = TickPause();
+            stayActive.Tick(DateTime.UtcNow, Config.Security.StayActiveDuringRuns, loggedIn: !pause.LoggedOut, loading: pause.Loading,
+                working: Activities.AnyWorking, movedByUs: Context.Mover.MovedCharacterAt);
+        }
+        catch (Exception e)
+        {
+            Services.Log.Error(e, "Keeping the inactivity timers fresh failed");
+        }
     }
 
     public void Dispose()

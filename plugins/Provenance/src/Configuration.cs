@@ -282,6 +282,11 @@ public sealed class SecuritySettings
     /// </summary>
     public bool PauseOtherPlugins { get; set; } = true;
     /// <summary>
+    /// While a run works (or Provenance's own movement moves the character), keep the game's inactivity timers at zero so
+    /// the character isn't marked away or logged out for inactivity. Never for an idle player or one already away.
+    /// </summary>
+    public bool StayActiveDuringRuns { get; set; } = true;
+    /// <summary>
     /// While a run or the Cosmic loop works: the character moved to another zone, or far within the zone in an instant,
     /// with nothing explaining it (a cast, an interaction, a knock-out, a duty, Provenance's own trip) stops everything.
     /// </summary>

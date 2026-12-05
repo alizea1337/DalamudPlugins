@@ -131,6 +131,12 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
 
     public bool Busy => driver.Busy;
 
+    /// <summary>
+    /// When our input last moved the character (UTC). The game counts injected movement as no input, so the
+    /// stay-active keeper (<see cref="StayActiveTimers"/>) treats this as Provenance working, a trip outside a run included.
+    /// </summary>
+    public DateTime? MovedCharacterAt { get; private set; }
+
     /// <summary>A yard target can be checked again once a crossing, landing or transport has finished.</summary>
     internal bool FinishingCrossing => driver.Trip is { Over: false } trip
         && (trip.NeedsFooting || trip.Phase is TripPhase.Link or TripPhase.Land);
@@ -389,7 +395,7 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
                 if (jumping.JumpRefused(Now).Rejected is { } refused) RejectCrossing(refused);
             }
         }
-        if (order.ResetIdle) ResetIdleTimers();
+        if (order.ResetIdle) MovedCharacterAt = DateTime.UtcNow;
 
         if (driver.TakeEnd() is { } end)
         {
@@ -914,17 +920,6 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
         var used = am->UseAction(ActionType.GeneralAction, id);
         Note(used ? $"{press} pressed" : $"{press}: the game declined the action");
         return used;
-    }
-
-    /// <summary>The game counts injected movement as no input: on frames our input moved the character, its idle timers start over.</summary>
-    private static void ResetIdleTimers()
-    {
-        var ui = UIModule.Instance();
-        var timers = ui == null ? null : ui->GetInputTimerModule();
-        if (timers == null) return;
-        timers->AfkTimer = 0;
-        timers->ContentInputTimer = 0;
-        timers->InputTimer = 0;
     }
 
     /// <summary>The "Legacy" movement type, read once a second (the player may change it).</summary>
