@@ -117,6 +117,7 @@ public sealed class TripDriver
 
     private readonly Func<Vector3, Vector3, bool>? openAhead;
     private readonly TripLearning? learning;
+    private readonly MoveMeasures? measures;
     private readonly Random seeds;
     private Trip? trip;
     private ulong requestNumber;
@@ -127,12 +128,15 @@ public sealed class TripDriver
     private Vector3? lastPosition;
     private NavEnd? ended;
     private string? endedTimes;
+    private string? endedMeasures;
 
     /// <param name="openAhead">Whether the map says one walks straight from a to b (naming a closed gate).</param>
-    public TripDriver(Func<Vector3, Vector3, bool>? openAhead = null, int seed = 0, TripLearning? learning = null)
+    /// <param name="measures">The movement values measured on this PC: each trip's samples go into it when it ends.</param>
+    public TripDriver(Func<Vector3, Vector3, bool>? openAhead = null, int seed = 0, TripLearning? learning = null, MoveMeasures? measures = null)
     {
         this.openAhead = openAhead;
         this.learning = learning;
+        this.measures = measures;
         seeds = new Random(seed);
     }
 
@@ -221,7 +225,7 @@ public sealed class TripDriver
         if (!r.PreciseEnd && trip is not { Over: false } && Short is { } near && near.MayFly == r.MayFly && Vector3.Distance(near.Goal, r.To) <= Math.Clamp(r.Range, SameLeast, SameMost)
             && Vector3.Distance(near.End, r.From) <= ShortStay && now - near.At < ShortHold && zone == territory)
             return (GoResult.AsCloseAsItGets, null);
-        End(null, now);
+        End(null, now, TripEnd.Replaced);
         Failure = null;
         ended = null;
         Short = null;
@@ -361,6 +365,26 @@ public sealed class TripDriver
         return times;
     }
 
+    /// <summary>
+    /// For the debug log, once per ended trip: the measured values its plans used, and what each of its samples did to
+    /// them (blended in when the trip ended). Null when said already, or when there is no store of measured values.
+    /// </summary>
+    public string? TakeMeasured()
+    {
+        var said = endedMeasures;
+        endedMeasures = null;
+        return said;
+    }
+
+    /// <summary>A trip has ended: its times for the log, and its samples into the measured values (the values it used are said first).</summary>
+    private void Ended(Trip t)
+    {
+        endedTimes = t.TimesLine;
+        if (measures == null) return;
+        var used = measures.Line();
+        endedMeasures = $"measured values used: {used}; this trip's samples: {measures.Record(t.Samples)}";
+    }
+
     public DriverOrder Tick(NavWorld w)
     {
         var before = trip;
@@ -412,7 +436,7 @@ public sealed class TripDriver
                     return DriverOrder.Off;
                 }
             }
-            t.Wait(s);
+            t.Wait(s, talking: w.Talking);
             return new DriverOrder(hooks, false, 0, 0, TripPress.None, null, false);
         }
         talkSince = double.NaN;
@@ -437,7 +461,7 @@ public sealed class TripDriver
         var t = trip;
         trip = null;
         hooks = false;
-        endedTimes = t.TimesLine;
+        Ended(t);
         if (t.Phase == TripPhase.Done)
         {
             ended = new NavEnd(true, null, t.ShortBy);
@@ -450,15 +474,15 @@ public sealed class TripDriver
         }
     }
 
-    /// <summary>Ends the trip going on (with a reason, or none for a plain stop or a new trip).</summary>
-    private void End(NavFailure? why, double now)
+    /// <summary>Ends the trip going on (with a reason, or none for a plain stop or a new trip, <paramref name="how"/>).</summary>
+    private void End(NavFailure? why, double now, TripEnd how = TripEnd.Stopped)
     {
         hooks = false;
         if (trip == null) return;
         var t = trip;
         trip = null;
-        if (!t.Over) t.Stop(why?.Text ?? L("Stopped."));
-        endedTimes = t.TimesLine;
+        if (!t.Over) t.Stop(why?.Text ?? L("Stopped."), how);
+        Ended(t);
         if (why != null)
         {
             Failure = why;

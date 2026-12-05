@@ -34,6 +34,30 @@ public class NavPlotGateTests
         Assert.Equal(TripPhase.Done, trip.Phase);
     }
 
+    [Fact]
+    public void TheWaitForTheGateIsMeasuredOnceTheCharacterIsThrough()
+    {
+        var trip = AtGate();
+        trip.Tick(Feet(0, Gate.From, false));
+        trip.Tick(Feet(1.5, Gate.From, true));
+        Assert.Empty(trip.Samples);
+        trip.Tick(Feet(2, Gate.To, true));
+
+        Assert.Equal(TripPhase.Done, trip.Phase);
+        Assert.Equal(new MeasureSample(MoveMeasure.Gate, 1.5f), Assert.Single(trip.Samples));
+    }
+
+    [Fact]
+    public void AGateThatNeverLetTheCharacterThroughIsNoSample()
+    {
+        var trip = AtGate();
+        trip.Tick(Feet(0, Gate.From, false));
+        trip.Tick(Feet(1.5, Gate.From, true));
+        trip.Tick(Feet(2, Gate.From, false));
+        trip.Tick(Feet(10, Gate.From, false));
+        Assert.Empty(trip.Samples);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(null)]

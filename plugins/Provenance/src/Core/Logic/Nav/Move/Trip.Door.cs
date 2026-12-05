@@ -15,8 +15,10 @@ public sealed partial class Trip
         if (s.Time - phaseSince >= 8)
             return MissedCrossing(door, s.Time, L("The plot gate did not let the character through."), observed: false);
         if (s.DoorOpen != true || s.Occupied) return TripOrder.Still();
+        GateOpen(s.Time);
         if (Across(s.Position, door.To) <= 0.6f && MathF.Abs(s.Position.Y - door.To.Y) <= GroundSettings.Game.AgentClimb)
         {
+            ThroughGate();
             NextLeg(s.Time);
             return TripOrder.Still();
         }

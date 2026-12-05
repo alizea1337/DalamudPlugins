@@ -727,6 +727,55 @@ public class NavMoveDriverTests
     }
 
     [Fact]
+    public void EachTripsTimesSayHowItEnded()
+    {
+        var w = new World();
+        var d = Walking(w, new Vector3(0, 0, 3));
+        for (var i = 0; i < 90 && d.Busy; i++) w.Step(d);
+        w.Step(d);
+        Assert.EndsWith("; arrived", d.TakeTimes());
+
+        d = Walking(w, w.At + new Vector3(0, 0, 30));
+        w.Step(d);
+        w.Step(d, w.See(cutscene: true));
+        Assert.EndsWith("; stopped", d.TakeTimes());
+
+        d = Walking(w, w.At + new Vector3(0, 0, 30));
+        w.Step(d);
+        d.Go(Request(w.At, w.At + new Vector3(0, 0, -40)), Zone, w.T);
+        Assert.EndsWith("; replaced by a new trip", d.TakeTimes());
+    }
+
+    [Fact]
+    public void AnEndedTripHandsItsSamplesToTheMeasuredValuesOnceAndSaysWhatTheyDid()
+    {
+        var w = new World();
+        var measures = new MoveMeasures();
+        var d = new TripDriver(seed: 1, measures: measures);
+        var lift = new NavLink(131092, 128, LinkTableKind.Lift, new LinkHolder(LinkTrigger.Npc, 1003597), new Vector3(0, 0, 3), new Vector3(0, 90, 3),
+            131092, 0, 0, 0, Array.Empty<uint>(), false, 0, false, 0, "");
+        d.Go(Request(w.At, new Vector3(0, 90, 6)), Zone, w.T);
+        d.Planned(new TripPlan(new[]
+        {
+            new TripLeg(LegKind.Walk, new[] { w.At, lift.From }),
+            TripLeg.Taking(lift),
+            new TripLeg(LegKind.Walk, new[] { lift.To, new Vector3(0, 90, 6) }),
+        }, false, "", null), w.T);
+        for (var i = 0; i < 90 && w.Orders.LastOrDefault().Take == null; i++) w.Step(d);
+        Assert.NotNull(w.Orders[^1].Take);
+        for (var i = 0; i < 300; i++) w.Step(d);
+        w.At = lift.To;
+        d.LinkTaken(w.T, w.At);
+        for (var i = 0; i < 120 && d.Busy; i++) w.Step(d);
+        w.Step(d);
+
+        Assert.Equal(1, measures.Count(MoveMeasure.LinkLift));
+        var said = d.TakeMeasured();
+        Assert.StartsWith("measured values used: all at their expected values; this trip's samples: link lift 10.0", said);
+        Assert.Null(d.TakeMeasured());
+    }
+
+    [Fact]
     public void TheIdleTimersStartOverOnlyWhenOurInputReallyMovedTheCharacter()
     {
         var w = new World();

@@ -38,8 +38,12 @@ public class NavMoveTripTests
         public Func<Vector3, float> GroundAt = _ => 0f;
         /// <summary>The game puts the mount down this far from where it was when landing ends (it drifts on).</summary>
         public Vector3 LandDrift;
+        /// <summary>The game's take-off mode as the trip reads it (null: unknown).</summary>
+        public bool? Manual;
+        /// <summary>The mount climbs no steeper than this in flight, whatever it is told.</summary>
+        public float? ClimbCapDegrees;
 
-        public TripSense Sense() => new(T, At, Facing, Mounted, Flying, Diving: false, Busy: PendingMount != null, InCombat: InCombat);
+        public TripSense Sense() => new(T, At, Facing, Mounted, Flying, Diving: false, Busy: PendingMount != null, InCombat: InCombat, ManualTakeOff: Manual);
 
         public TripOrder Step(Trip trip)
         {
@@ -67,7 +71,8 @@ public class NavMoveTripTests
             {
                 var dir = Heading.Direction(o.Heading);
                 var step = dir * (Speed * (float)Frame);
-                if (Flying) step = new Vector3(dir.X * MathF.Cos(o.Pitch), MathF.Sin(o.Pitch), dir.Z * MathF.Cos(o.Pitch)) * (Speed * (float)Frame);
+                var pitch = ClimbCapDegrees is { } cap ? MathF.Min(o.Pitch, cap * MathF.PI / 180) : o.Pitch;
+                if (Flying) step = new Vector3(dir.X * MathF.Cos(pitch), MathF.Sin(pitch), dir.Z * MathF.Cos(pitch)) * (Speed * (float)Frame);
                 var next = At + step;
                 if (WallAtZ is { } wall && next.Z > wall) next.Z = wall;
                 At = next;
@@ -370,6 +375,223 @@ public class NavMoveTripTests
         Assert.Null(trip.Estimate);
         Assert.Contains("no way was planned", trip.TimesLine);
         Assert.Contains("planning 2.0", trip.TimesLine);
+    }
+
+    // The movement values the trip measures for itself: only steps that finished normally give a sample.
+
+    private static float? SampleOf(Trip trip, MoveMeasure what)
+        => trip.Samples.Where(s => s.What == what).Select(s => (float?)s.Value).SingleOrDefault();
+
+    [Fact]
+    public void AFlightMeasuresItsMountingTakeOffAndLanding()
+    {
+        var sim = new Sim { Manual = false };
+        var trip = Started(sim, Request(new Vector3(0, 0, 200), mayFly: true), Flight());
+
+        sim.Run(trip, 60);
+
+        Assert.Equal(TripPhase.Done, trip.Phase);
+        // The simulated character mounts 1 s after the press, flies 0.5 s after the jump (in place) and is down 1 s after
+        // the press; the trip sees each a frame or two later.
+        Assert.InRange(SampleOf(trip, MoveMeasure.Mount) ?? -1, 1.0f, 1.0f + 3 * (float)Frame);
+        Assert.InRange(SampleOf(trip, MoveMeasure.TakeOffStandingAuto) ?? -1, 0.5f, 0.5f + 3 * (float)Frame);
+        Assert.InRange(SampleOf(trip, MoveMeasure.TakeOffStandingAutoYalms) ?? -1, 0f, 0.3f);
+        Assert.InRange(SampleOf(trip, MoveMeasure.Land) ?? -1, 1.0f, 1.0f + 3 * (float)Frame);
+        Assert.Null(SampleOf(trip, MoveMeasure.TakeOffStandingManual));
+    }
+
+    [Fact]
+    public void TakeOffsAreMeasuredUnderTheGamesTakeOffModeAndNotAtAllWhenItIsUnknown()
+    {
+        var manual = new Sim { Manual = true };
+        var trip = Started(manual, Request(new Vector3(0, 0, 200), mayFly: true), Flight());
+        manual.Run(trip, 60);
+        Assert.NotNull(SampleOf(trip, MoveMeasure.TakeOffStandingManual));
+        Assert.Null(SampleOf(trip, MoveMeasure.TakeOffStandingAuto));
+
+        var unknown = new Sim();
+        var other = Started(unknown, Request(new Vector3(0, 0, 200), mayFly: true), Flight());
+        unknown.Run(other, 60);
+        Assert.Equal(TripPhase.Done, other.Phase);
+        Assert.DoesNotContain(other.Samples, s => s.What is >= MoveMeasure.TakeOffStandingAuto and <= MoveMeasure.TakeOffMovingManualYalms);
+        Assert.NotNull(SampleOf(other, MoveMeasure.Mount));
+    }
+
+    [Fact]
+    public void AMountThatNeededASecondPressGivesNoMountingSample()
+    {
+        var sim = new Sim { MountWorks = false, Manual = false };
+        var trip = Started(sim, Request(new Vector3(0, 0, 200), mayFly: true), Flight());
+        Assert.Equal(TripPress.Mount, sim.Step(trip).Press);
+        sim.MountWorks = true;
+
+        sim.Run(trip, 60);
+
+        Assert.Equal(TripPhase.Done, trip.Phase);
+        Assert.Null(SampleOf(trip, MoveMeasure.Mount));
+        Assert.NotNull(SampleOf(trip, MoveMeasure.TakeOffStandingAuto));
+        Assert.NotNull(SampleOf(trip, MoveMeasure.Land));
+    }
+
+    [Fact]
+    public void FailedStepsGiveNoSamples()
+    {
+        var noTakeOff = new Sim { TakeOffWorks = false, Manual = false };
+        var trip = Started(noTakeOff, Request(new Vector3(0, 0, 200), mayFly: true), Flight());
+        noTakeOff.Run(trip, 60);
+        Assert.Equal(TripPhase.Failed, trip.Phase);
+        Assert.NotNull(SampleOf(trip, MoveMeasure.Mount));
+        Assert.Null(SampleOf(trip, MoveMeasure.TakeOffStandingAuto));
+
+        var noLanding = new Sim { LandWorks = false, Manual = false };
+        var landing = Started(noLanding, Request(new Vector3(0, 0, 200), mayFly: true), Flight());
+        noLanding.Run(landing, 60);
+        Assert.Equal(TripPhase.Failed, landing.Phase);
+        Assert.NotNull(SampleOf(landing, MoveMeasure.TakeOffStandingAuto));
+        Assert.Null(SampleOf(landing, MoveMeasure.Land));
+    }
+
+    [Fact]
+    public void ATalkDuringTheTakeOffSpoilsItsSampleAndCountsAsHeldTime()
+    {
+        var sim = new Sim { Manual = false };
+        var trip = Started(sim, Request(new Vector3(0, 0, 200), mayFly: true), Flight());
+        sim.Run(trip, 10, t => t.Phase == TripPhase.TakeOff);
+        Assert.Equal(TripPress.Jump, sim.Step(trip).Press);
+        for (var i = 0; i < 9; i++)
+        {
+            trip.Wait(sim.Sense(), talking: true);
+            sim.T += Frame;
+        }
+
+        sim.Run(trip, 60);
+
+        Assert.Equal(TripPhase.Done, trip.Phase);
+        Assert.Null(SampleOf(trip, MoveMeasure.TakeOffStandingAuto));
+        Assert.NotNull(SampleOf(trip, MoveMeasure.Mount));
+        Assert.NotNull(SampleOf(trip, MoveMeasure.Land));
+        Assert.InRange(trip.Real[TripTimeKind.Held], 8 * Frame, 10 * Frame);
+    }
+
+    [Fact]
+    public void TheMountsOwnCastCountsAsMountingAndKeepsItsSample()
+    {
+        var sim = new Sim { Manual = false };
+        var trip = Started(sim, Request(new Vector3(0, 0, 200), mayFly: true), Flight());
+        Assert.Equal(TripPress.Mount, sim.Step(trip).Press);
+        // The game reports the mount's summoning as a cast: the driver holds the trip meanwhile.
+        for (var i = 0; i < 15; i++)
+        {
+            trip.Wait(sim.Sense() with { Busy = true });
+            sim.T += Frame;
+        }
+
+        sim.Run(trip, 60);
+
+        Assert.InRange(SampleOf(trip, MoveMeasure.Mount) ?? -1, 1.0f, 1.0f + 3 * (float)Frame);
+        Assert.InRange(trip.Real[TripTimeKind.Mount], 1.0, 1.0 + 5 * Frame);
+        Assert.Equal(0.0, trip.Real[TripTimeKind.Held]);
+    }
+
+    [Fact]
+    public void ALongTalkMidRideIsHeldTimeNotRidingTime()
+    {
+        var sim = new Sim();
+        var goal = new Vector3(0, 0, 60);
+        var trip = Started(sim, Request(goal), Walk(Vector3.Zero, goal) with { MountFirst = true });
+        sim.Run(trip, 3);
+        Assert.Equal(TripPhase.Walk, trip.Phase);
+        for (var end = sim.T + 20; sim.T < end; sim.T += Frame) trip.Wait(sim.Sense(), talking: true);
+
+        sim.Run(trip, 30);
+
+        Assert.Equal(TripPhase.Done, trip.Phase);
+        Assert.InRange(trip.Real[TripTimeKind.Held], 19.9, 20.1);
+        Assert.InRange(trip.Real[TripTimeKind.Ride], 4, 8);
+        Assert.Contains("held -/20.0", trip.TimesLine);
+    }
+
+    [Fact]
+    public void AMountThatClimbsLessSteeplyThanToldGivesItsClimbAngle()
+    {
+        var steep = new TripPlan(new[] { new TripLeg(LegKind.Fly, new[] { Vector3.Zero, new Vector3(0, 40, 40), new Vector3(0, 40, 200) }, AirMode.Fly) },
+            false, "", null);
+        var capped = new Sim { Mounted = true, Manual = false, ClimbCapDegrees = 20 };
+        var trip = Started(capped, Request(new Vector3(0, 40, 200), mayFly: true, mounted: true), steep);
+        capped.Run(trip, 8);
+        Assert.InRange(SampleOf(trip, MoveMeasure.Climb) ?? -1, 18f, 21f);
+
+        // A mount that climbs as steeply as it is told says nothing about how steeply it can climb.
+        var free = new Sim { Mounted = true, Manual = false };
+        var told = Started(free, Request(new Vector3(0, 40, 200), mayFly: true, mounted: true), steep);
+        free.Run(told, 8);
+        Assert.Null(SampleOf(told, MoveMeasure.Climb));
+    }
+
+    [Fact]
+    public void ATakenLinkGivesItsTimeAndAFailedOneNone()
+    {
+        var sim = new Sim();
+        var trip = Started(sim, Request(new Vector3(0, 90, 30)), ByLift());
+        sim.Run(trip, 20, t => t.Phase == TripPhase.Link);
+        Assert.Same(Lift, sim.Step(trip).Take);
+        sim.Run(trip, 8, t => t.Over);
+        trip.LinkTaken(sim.T);
+
+        Assert.InRange(SampleOf(trip, MoveMeasure.LinkLift) ?? -1, 8f, 8f + 2 * (float)Frame);
+
+        var failing = new Sim();
+        var failed = Started(failing, Request(new Vector3(0, 90, 30)), ByLift());
+        failing.Run(failed, 20, t => t.Phase == TripPhase.Link);
+        failing.Run(failed, 3);
+        failed.LinkFailed("The lift's attendant isn't there.", failing.T);
+        Assert.Empty(failed.Samples);
+    }
+
+    [Fact]
+    public void TheTimesLineSaysHowTheTripEndedAndLeavesOutKindsOfNoTime()
+    {
+        var sim = new Sim();
+        var arrived = Started(sim, Request(new Vector3(0, 0, 30)), Walk(Vector3.Zero, new Vector3(0, 0, 30)));
+        sim.Run(arrived, 20);
+        Assert.EndsWith("; arrived", arrived.TimesLine);
+
+        var walking = new Sim();
+        var stopped = Started(walking, Request(new Vector3(0, 0, 30)), Walk(Vector3.Zero, new Vector3(0, 0, 30)));
+        walking.Run(stopped, 1);
+        stopped.Stop("stopped");
+        Assert.EndsWith("; stopped", stopped.TimesLine);
+
+        var failing = new Sim { TakeOffWorks = false };
+        var failed = Started(failing, Request(new Vector3(0, 0, 200), mayFly: true), Flight());
+        failing.Run(failed, 60);
+        Assert.EndsWith("; failed", failed.TimesLine);
+
+        // Under a twentieth of a second on both sides: left out.
+        var estimate = new TripSeconds();
+        estimate.Add(TripTimeKind.Walk, 5);
+        estimate.Add(TripTimeKind.Crossing, 0.04);
+        var real = new TripSeconds();
+        real.Add(TripTimeKind.Walk, 5.2);
+        real.Add(TripTimeKind.Crossing, 0.01);
+        real.Add(TripTimeKind.Replanning, 0.02);
+        var line = TripSeconds.Line(estimate, real, 1, TripEnd.Arrived);
+        Assert.Contains("walk 5.0/5.2", line);
+        Assert.DoesNotContain("crossing", line);
+        Assert.DoesNotContain("re-planning", line);
+    }
+
+    [Fact]
+    public void TheRealTimesHandedOutAreACopy()
+    {
+        var sim = new Sim();
+        var trip = Started(sim, Request(new Vector3(0, 0, 30)), Walk(Vector3.Zero, new Vector3(0, 0, 30)));
+        sim.Run(trip, 2);
+        var early = trip.Real;
+        var walked = early[TripTimeKind.Walk];
+        sim.Run(trip, 2);
+        Assert.Equal(walked, early[TripTimeKind.Walk]);
+        Assert.True(trip.Real[TripTimeKind.Walk] > walked);
     }
 
     [Fact]

@@ -8,9 +8,10 @@ namespace Provenance.Core.Logic.Nav.Move;
 
 /// <summary>
 /// How long the parts of a trip take: the speeds and the fixed times a plan's estimate is made from. Each value starts
-/// as the one below (sources: <c>.scratch/research/route-choice/synthesis.md</c> section 1, mostly the owner's own debug
-/// logs of Provenance 0.33 and 0.34); the values measured on this PC replace them by being handed in, so nothing deep in
-/// the planner reads a fixed number. Speeds in yalms a second, times in seconds.
+/// as the one below (sources: the route-choice research of December 2026, mostly the owner's own debug logs of
+/// Provenance 0.33 and 0.34, each named at its value); the values measured on this PC (<see cref="MoveMeasures"/>)
+/// replace them by being handed in, so nothing deep in the planner reads a fixed number. Speeds in yalms a second,
+/// times in seconds.
 /// </summary>
 public sealed record TripTimeModel
 {
@@ -48,6 +49,11 @@ public sealed record TripTimeModel
     /// to 2.42 yalms measured in game fall in well under a second). What it risks lives in <see cref="RouteRisk.DropSeconds"/>.
     /// </summary>
     public const float StartingDropSeconds = 0.5f;
+    /// <summary>
+    /// A plot's gate, from being at it to open: the trip waits for it (8 s at most). Starting value, to be measured: no log
+    /// times the gate.
+    /// </summary>
+    public const float StartingGateSeconds = 1f;
     /// <summary>A speed handed in below this (or not a number) can't be real: the starting value or this floor is used.</summary>
     public const float SlowestSpeed = 1f;
 
@@ -64,6 +70,7 @@ public sealed record TripTimeModel
     public float TeleportSeconds { get; init; } = StartingTeleportSeconds;
     public float JumpSeconds { get; init; } = StartingJumpSeconds;
     public float DropSeconds { get; init; } = StartingDropSeconds;
+    public float GateSeconds { get; init; } = StartingGateSeconds;
 
     /// <summary>
     /// Measured times of the kinds of link (a lift, a shard …), from the first word with the holder to standing at the
@@ -77,18 +84,20 @@ public sealed record TripTimeModel
             ? measured : NavFilter.InteractionSeconds(kind);
 
     /// <summary>
-    /// How long a jump, a drop or a plot's gate takes: its length at the pace the character crosses it (riding only over
-    /// one that is safe mounted; it gets off for any other), and a jump or a drop at least its time in the air.
+    /// How long a jump, a drop or a plot's gate takes: its length at the pace the character crosses it, and a jump or a
+    /// drop at least its time in the air. A jump or a drop is ridden only when it is safe mounted (the trip gets off for any
+    /// other); a gate is ridden through on the mount, after the wait for it to open.
     /// </summary>
     public float Crossing(GroundLink crossing, bool mounted)
     {
         var m = Sane();
-        var speed = mounted && crossing.MountedSafe ? m.RideSpeed : m.RunSpeed;
-        var along = Vector3.Distance(crossing.From, crossing.To) / speed;
+        var ridden = mounted && (crossing.MountedSafe || crossing.Kind == LinkKind.Door);
+        var along = Vector3.Distance(crossing.From, crossing.To) / (ridden ? m.RideSpeed : m.RunSpeed);
         return crossing.Kind switch
         {
             LinkKind.Jump => MathF.Max(along, m.JumpSeconds),
             LinkKind.Drop => MathF.Max(along, m.DropSeconds),
+            LinkKind.Door => m.GateSeconds + along,
             _ => along,
         };
     }
@@ -114,6 +123,7 @@ public sealed record TripTimeModel
             TeleportSeconds = Time(TeleportSeconds, StartingTeleportSeconds),
             JumpSeconds = Time(JumpSeconds, StartingJumpSeconds),
             DropSeconds = Time(DropSeconds, StartingDropSeconds),
+            GateSeconds = Time(GateSeconds, StartingGateSeconds),
             LinkSeconds = LinkSeconds,
         };
         return sane == this ? this : sane;

@@ -81,6 +81,7 @@ public sealed partial class Trip
             {
                 if (Across(s.Position, link.To) > LandingRadius || MathF.Abs(s.Position.Y - link.To.Y) > LandingLevel)
                     return MissedCrossing(link, s.Time, L($"Came down away from the landing spot at {NavText.Where(link.To)}."));
+                DownFromLedge(link, s.Time);
                 if (mapChangedDuringTransfer) ReplanAfterMapChange(s.Time);
                 else if (replanOnLanding)
                 {
@@ -155,6 +156,7 @@ public sealed partial class Trip
         if (along < -0.101f && !early) return new TripOrder(true, Heading.Of(key - s.Position), 0, TripPress.None, false);
         crossing = CrossingStage.Leaving;
         triedAt = s.Time;
+        LeftLedge(s.Time);
         return new TripOrder(true, heading, 0, link.Kind == LinkKind.Jump ? TripPress.Jump : TripPress.None, false);
     }
 

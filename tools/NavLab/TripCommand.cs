@@ -21,7 +21,7 @@ public sealed class TripCommand : ICommand
         + "Replaying a report: the debug log's \"plan asked\" line ends with these arguments (after \"replay: navlab trip\").\n"
         + "Request options: --seed N (the trip's seed), --exact (exact mode), --precise (an exact end), --floor exact|nearby|flag,\n"
         + "--links none|all|id,id,... (the zone's links from the shipped links.json; default none), --unmounted, --no-mount,\n"
-        + "--no-fly, --dive, --no-walk-off.";
+        + "--no-fly, --dive, --no-walk-off, --times name=value,... (the time model's values measured on the tester's PC, as logged).";
 
     public int Run(string[] args, Bench bench)
     {
@@ -75,9 +75,10 @@ public sealed class TripCommand : ICommand
         var links = Links(asked, zone.Territory);
         Console.WriteLine($"  seed {asked.Variation.Seed}, exact mode {(asked.Variation.Exact ? "on" : "off")}, within {request.Range.ToString(CultureInfo.InvariantCulture)}"
             + $"{(request.PreciseEnd ? ", exact end" : "")}, floor {request.Floor}{(request.WalkOff ? "" : ", no walking off")}, "
-            + $"links: {(links.Count == 0 ? "none" : string.Join(", ", links.Select(l => l.Id)))}");
+            + $"links: {(links.Count == 0 ? "none" : string.Join(", ", links.Select(l => l.Id)))}"
+            + $", times: {(TripReplay.TimesText(asked.Times) is { Length: > 0 } measured ? measured : "the starting values")}");
         var maps = new BenchTripMaps(ground, air, fixes);
-        var plan = TripPlanner.Plan(maps, request, CancellationToken.None, links, asked.Variation).GetAwaiter().GetResult();
+        var plan = TripPlanner.Plan(maps, request, CancellationToken.None, links, asked.Variation, asked.Times).GetAwaiter().GetResult();
         AirProof? proof = null;
         plan = plan.CheckDeparture(request, (a, b) =>
         {
@@ -87,7 +88,7 @@ public sealed class TripCommand : ICommand
         if (walkRequest != null)
         {
             Console.WriteLine("  flight departure crosses solid terrain; checking a ground route");
-            plan = TripPlanner.Plan(maps, walkRequest, CancellationToken.None, links, asked.Variation).GetAwaiter().GetResult();
+            plan = TripPlanner.Plan(maps, walkRequest, CancellationToken.None, links, asked.Variation, asked.Times).GetAwaiter().GetResult();
         }
         // The walks on foot both ways, as the planner first sees them.
         foreach (var (a, b, name) in new[] { (from, to, "on foot"), (to, from, "from the goal") })

@@ -10,10 +10,15 @@ using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Game.Nav;
 
-/// <summary>Local evidence from trips driven by Provenance. Only snapshots of plain numbers go to map workers.</summary>
+/// <summary>
+/// Local evidence from trips driven by Provenance: the learned stuck spots, and the movement values measured on this PC
+/// (<see cref="Measures"/>). Only snapshots of plain numbers go to map workers; both files are written off the framework
+/// thread.
+/// </summary>
 internal sealed class NavigationExperience
 {
     private readonly string path = Path.Combine(Services.PluginInterface.ConfigDirectory.FullName, "learned_stuck.json");
+    private readonly string measuresPath = Path.Combine(Services.PluginInterface.ConfigDirectory.FullName, "movement_values.json");
     private readonly LearnedStuck store;
     private readonly Stopwatch saveClock = Stopwatch.StartNew();
     private readonly object saveSchedule = new();
@@ -22,6 +27,9 @@ internal sealed class NavigationExperience
     private bool reportedSaveError;
     private bool unloading;
     public TripLearning Trips { get; }
+
+    /// <summary>The movement values measured on this PC (per PC, not per character): trips and teleports add samples, plans read the time model.</summary>
+    public MoveMeasures Measures { get; }
 
     public NavigationExperience()
     {
@@ -35,7 +43,13 @@ internal sealed class NavigationExperience
         store = LearnedStuck.Load(path, version, Now, out var warning);
         Trips = new TripLearning(store, () => Now);
         if (warning != null) DebugLog.Write("map", warning);
+        Measures = MoveMeasures.Load(measuresPath, out var measuresWarning);
+        if (measuresWarning != null) DebugLog.Write("nav", measuresWarning);
     }
+
+    /// <summary>A sample taken outside a trip (a teleport's time): blended in at once and said in the debug log.</summary>
+    public void Measured(MeasureSample sample)
+        => DebugLog.Write("nav", $"measured {Measures.Record(new[] { sample })}");
 
     private static long Now => DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 
@@ -67,15 +81,22 @@ internal sealed class NavigationExperience
                 }
                 reportedSaveError = false;
             }
-            if (store.Dirty) saving = Task.Run(Save);
+            if (store.Dirty || Measures.Dirty) saving = Task.Run(Save);
         }
     }
 
-    // A timed-out write may still be cleaning up its private file after unload. The worker only uses the store.
+    // A timed-out write may still be cleaning up its private file after unload. The worker only uses the stores.
     private string? Save()
     {
-        try { store.TrySave(path, out var warning); return warning; }
-        catch (Exception e) { return L($"The learned stuck file could not be saved ({e.GetType().Name})."); }
+        string? warning = null;
+        try { if (store.Dirty) store.TrySave(path, out warning); }
+        catch (Exception e) { warning = L($"The learned stuck file could not be saved ({e.GetType().Name})."); }
+        try
+        {
+            if (Measures.Dirty && !Measures.TrySave(measuresPath, out var measured)) warning ??= measured;
+        }
+        catch (Exception e) { warning ??= $"The measured movement values file couldn't be saved ({e.GetType().Name})."; }
+        return warning;
     }
 
     public void Flush()
@@ -89,9 +110,13 @@ internal sealed class NavigationExperience
             {
                 if (saving is { IsCompleted: false } pending && !pending.Wait(TimeSpan.FromSeconds(1))) return;
                 var left = until - saveClock.Elapsed;
-                if (left > TimeSpan.Zero && store.Dirty) Task.Run(Save).Wait(left);
+                if (left > TimeSpan.Zero && (store.Dirty || Measures.Dirty)) Task.Run(Save).Wait(left);
             }
-            finally { store.Close(); }
+            finally
+            {
+                store.Close();
+                Measures.Close();
+            }
         }
     }
 
@@ -102,6 +127,7 @@ internal sealed class NavigationExperience
         var spots = store.For(territory, now);
         report.Section("Navigation observations");
         report.Line($"Territory {territory}, {spots.Length} learned stuck spots.");
+        report.Line($"Measured movement values: {Measures.Line()}.");
         var ids = maps.Territory == territory ? maps.AppliedFixIds : Array.Empty<string>();
         report.Line(ids.Count == 0 ? "No map corrections applied." : $"Applied map corrections {string.Join(", ", ids)}.");
         foreach (var s in spots)

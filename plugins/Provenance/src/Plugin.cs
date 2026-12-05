@@ -132,6 +132,8 @@ public sealed class Plugin : IDalamudPlugin
         Plans.RunCrafting = () => Runs.Active && Runs.Crafting;
         guard = new Core.Workers.Guard(Context);
         Core.Game.Travel.Landings = () => Config.Landings;
+        // A teleport's time goes into the movement values measured on this PC.
+        Core.Game.Travel.Measured = Context.Navigation.Experience.Measured;
         // Trips go through Vnav: Provenance's own navigation while its switch is on, vnavmesh otherwise.
         Vnav.Own(Context.Mover, () => Config.Navigation.UseOwn);
         // The player took over a trip (moved the character): what it served stops too, with that reason.
@@ -571,6 +573,7 @@ public sealed class Plugin : IDalamudPlugin
         // Last added first. Whatever happens in one, the rest still unloads.
         Activities.Unload((a, e) => Services.Log.Error(e, "Stopping {Activity} on unload failed", a.Name));
         Vnav.Forget();
+        Core.Game.Travel.Measured = null;
         try { Core.Game.Interact.Forget(); }
         catch (Exception e) { Services.Log.Error(e, "Couldn't stop listening for the game's refusals to talk"); }
         // The fishing hooks go once every activity has let go: the order run's fisher and the Cosmic loop fish with them.

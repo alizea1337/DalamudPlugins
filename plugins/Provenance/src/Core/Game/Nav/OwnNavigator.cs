@@ -53,6 +53,7 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
     private readonly NavMaps maps;
     private readonly MoveHooks hooks = new();
     private readonly TripDriver driver;
+    private readonly MoveMeasures measures;
     private readonly Stopwatch clock = Stopwatch.StartNew();
     private readonly Stopwatch sinceLegacy = new();
     private readonly Stopwatch sinceOther = new();
@@ -95,7 +96,8 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
     {
         this.config = config;
         maps = navigation.Maps;
-        driver = new TripDriver(OpenAhead, Environment.TickCount, navigation.Experience.Trips);
+        measures = navigation.Experience.Measures;
+        driver = new TripDriver(OpenAhead, Environment.TickCount, navigation.Experience.Trips, measures);
         try
         {
             running = Services.PluginInterface.GetIpcProvider<bool>(RunningIpc);
@@ -407,6 +409,7 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
     private void NoteTimes()
     {
         if (driver.TakeTimes() is { } times) Note(times);
+        if (driver.TakeMeasured() is { } measured) Note(measured);
     }
 
     private void RejectCrossing(GroundLink link)
@@ -819,24 +822,34 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
         var links = UsableLinks(saidZone, from);
         // Every plan of the trip gets the trip's seed and exact mode, so its choices hold through re-plans.
         var variation = trip.Variation;
-        NoteAsked(request, variation, links);
-        planning = Task.Run(() => TripPlanner.Plan(tripMaps, request, token, links, variation), token);
+        var times = TimeModel();
+        NoteAsked(request, variation, links, times);
+        planning = Task.Run(() => TripPlanner.Plan(tripMaps, request, token, links, variation, times), token);
     }
+
+    /// <summary>
+    /// The time model for a plan asked now, read on the framework thread: the movement values measured on this PC, with
+    /// the take-off time of the game's take-off mode. The riding and flying speeds per character and zone go in here too
+    /// once they are measured (<c>with { RideSpeed = …, FlySpeed = … }</c>).
+    /// </summary>
+    private TripTimeModel TimeModel()
+        => measures.Times(TripSense.ReadManualTakeOff(ControlSetting(UiControlOption.FlyingControlType)));
 
     /// <summary>
     /// Everything the planner is asked, for the debug log: the seed, exact mode, which map it plans on (the ground map's
     /// revision, the zone's tiles built, the flight map's state, and the fingerprints the lab tool prints for the same
-    /// tiles: a seed replays only on the same map) and the request as the lab tool's trip arguments, so a report's trip
-    /// can be planned again offline.
+    /// tiles: a seed replays only on the same map) and the request as the lab tool's trip arguments (with the measured
+    /// times that aren't the starting values: they decide between candidates), so a report's trip can be planned again
+    /// offline.
     /// </summary>
-    private void NoteAsked(TripRequest request, TripVariation variation, IReadOnlyList<NavLink> links)
+    private void NoteAsked(TripRequest request, TripVariation variation, IReadOnlyList<NavLink> links, TripTimeModel times)
     {
         var p = maps.Progress;
         var around = TripReplay.Around(request.From, request.To);
         Note($"plan asked: seed {variation.Seed}, exact mode {(variation.Exact ? "on" : "off")}, map of zone {p.Territory} at revision {planningRevision}"
              + $" ({p.TilesDone}/{p.TilesTotal} tiles, flight {p.Flight}; {maps.MapPrint(s => TripReplay.Box(request.From, request.To, around, s))}), {links.Count} usable link(s)"
              + (request.FloorHint is { } hint ? $", goal moved onto its floor from {Spot(hint)}" : "")
-             + $"; replay: navlab trip {TripReplay.Arguments(saidZone, request, variation, links)}");
+             + $"; replay: navlab trip {TripReplay.Arguments(saidZone, request, variation, links, times)}");
     }
 
     private bool MayPlan(RouteCoverage coverage, double now)

@@ -10,13 +10,15 @@ namespace Provenance.Core.Logic.Nav.Move;
 
 /// <summary>
 /// Everything a plan was asked, written as the lab tool's trip arguments (<c>navlab trip …</c>) and read back from them:
-/// the zone, the request, the trip's seed and exact mode, and the links that were usable. The debug log writes it for
+/// the zone, the request, the trip's seed and exact mode, the links that were usable and the time model's values that
+/// weren't the starting ones (measured on the tester's PC: they decide between candidates). The debug log writes it for
 /// every plan, so a tester's trip can be planned again on the same map (<see cref="TripPlanner.Plan"/> with
-/// <see cref="Request"/>, <see cref="Pick"/> and <see cref="Variation"/>).
+/// <see cref="Request"/>, <see cref="Pick"/>, <see cref="Variation"/> and <see cref="Times"/>).
 /// </summary>
 /// <param name="Zone">The zone as written (a territory number in the log; the lab tool also takes a name).</param>
 /// <param name="Links">The usable links' ids, in the order the planner got them; null: all of the zone's.</param>
-public sealed record TripReplay(string Zone, TripRequest Request, TripVariation Variation, IReadOnlyList<uint>? Links)
+/// <param name="Times">The time model the plan was made with (the starting values with what <c>--times</c> names).</param>
+public sealed record TripReplay(string Zone, TripRequest Request, TripVariation Variation, IReadOnlyList<uint>? Links, TripTimeModel Times)
 {
     /// <summary>The lab tool's range when none is given.</summary>
     public const float DefaultRange = 1.5f;
@@ -45,7 +47,7 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
     public static readonly IReadOnlySet<string> Options = new HashSet<string>
     {
         "--range", "--seed", "--exact", "--air", "--dive", "--unmounted", "--no-mount", "--no-fly", "--precise", "--no-walk-off",
-        "--floor", "--links", "--walk", "--around", "--keep",
+        "--floor", "--links", "--walk", "--around", "--keep", "--times",
     };
 
     /// <summary>
@@ -60,7 +62,7 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
     /// lab tool's defaults (mounted, may fly and mount, may walk off) is written as an option, except the range, the seed,
     /// the floor rule, the links and how much ground to build round the trip (<see cref="Around"/>), which are always there.
     /// </summary>
-    public static string Arguments(uint zone, TripRequest r, TripVariation variation, IReadOnlyList<NavLink>? links)
+    public static string Arguments(uint zone, TripRequest r, TripVariation variation, IReadOnlyList<NavLink>? links, TripTimeModel? times = null)
     {
         var parts = new List<string> { zone.ToString(CultureInfo.InvariantCulture) };
         Point(parts, r.From);
@@ -89,7 +91,64 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
         parts.Add(ids is { Count: > 0 } ? string.Join(",", ids.Select(i => i.ToString(CultureInfo.InvariantCulture))) : "none");
         parts.Add("--around");
         parts.Add(Number(Around(r.From, r.To)));
+        if (times != null && TimesText(times) is { Length: > 0 } measured)
+        {
+            parts.Add("--times");
+            parts.Add(measured);
+        }
         return string.Join(" ", parts);
+    }
+
+    /// <summary>The time model's values, by the name <c>--times</c> gives them (a link's time as <c>link.</c> and its kind).</summary>
+    private static readonly (string Name, Func<TripTimeModel, float> Get, Func<TripTimeModel, float, TripTimeModel> Set)[] TimeValues =
+    [
+        ("run", m => m.RunSpeed, (m, v) => m with { RunSpeed = v }),
+        ("sprint", m => m.SprintSpeed, (m, v) => m with { SprintSpeed = v }),
+        ("ride", m => m.RideSpeed, (m, v) => m with { RideSpeed = v }),
+        ("fly", m => m.FlySpeed, (m, v) => m with { FlySpeed = v }),
+        ("mount", m => m.MountSeconds, (m, v) => m with { MountSeconds = v }),
+        ("takeoff", m => m.TakeOffSeconds, (m, v) => m with { TakeOffSeconds = v }),
+        ("land", m => m.LandSeconds, (m, v) => m with { LandSeconds = v }),
+        ("teleport", m => m.TeleportSeconds, (m, v) => m with { TeleportSeconds = v }),
+        ("jump", m => m.JumpSeconds, (m, v) => m with { JumpSeconds = v }),
+        ("drop", m => m.DropSeconds, (m, v) => m with { DropSeconds = v }),
+        ("gate", m => m.GateSeconds, (m, v) => m with { GateSeconds = v }),
+    ];
+
+    /// <summary>The values that differ from the starting ones, as <c>name=value</c> joined by commas ("" when none do).</summary>
+    internal static string TimesText(TripTimeModel times)
+    {
+        var parts = new List<string>();
+        foreach (var (name, get, _) in TimeValues)
+            if (get(times) is var value && !value.Equals(get(TripTimeModel.Starting))) parts.Add($"{name}={Number(value)}");
+        if (times.LinkSeconds != null)
+            foreach (var (kind, seconds) in times.LinkSeconds.OrderBy(l => l.Key))
+                parts.Add($"link.{kind.ToString().ToLowerInvariant()}={Number(seconds)}");
+        return string.Join(",", parts);
+    }
+
+    private static TripTimeModel ReadTimes(string? text)
+    {
+        var times = TripTimeModel.Starting;
+        if (text == null) return times;
+        Dictionary<LinkKind, float>? links = null;
+        foreach (var part in text.Split(',', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var pair = part.Split('=');
+            if (pair.Length != 2) throw new FormatException($"--times: \"{part}\" is no name=value.");
+            var value = ReadFloat(pair[1], "--times " + pair[0]);
+            if (pair[0].StartsWith("link.", StringComparison.Ordinal))
+            {
+                if (!Enum.TryParse<LinkKind>(pair[0][5..], ignoreCase: true, out var kind) || !Enum.IsDefined(kind))
+                    throw new FormatException($"--times: \"{pair[0]}\" is no kind of link.");
+                (links ??= new())[kind] = value;
+                continue;
+            }
+            var known = Array.FindIndex(TimeValues, t => t.Name == pair[0]);
+            if (known < 0) throw new FormatException($"--times: \"{pair[0]}\" is none of {string.Join(", ", TimeValues.Select(t => t.Name))} or link.<kind>.");
+            times = TimeValues[known].Set(times, value);
+        }
+        return links == null ? times : times with { LinkSeconds = links };
     }
 
     /// <summary>
@@ -133,7 +192,8 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
         RouteKind? keep = Value("--keep") is { } keepText
             ? Enum.TryParse<RouteKind>(keepText, ignoreCase: true, out var k) && Enum.IsDefined(k) ? k : throw new FormatException($"--keep: \"{keepText}\" is none of {string.Join(", ", Enum.GetNames<RouteKind>()).ToLowerInvariant()}.")
             : null;
-        return new TripReplay(args[0], request, new TripVariation(seed, Has("--exact")) { Keep = keep }, ReadLinks(Value("--links")));
+        return new TripReplay(args[0], request, new TripVariation(seed, Has("--exact")) { Keep = keep }, ReadLinks(Value("--links")),
+            ReadTimes(Value("--times")));
     }
 
     /// <summary>The zone's links that were usable, in the zone's order (the order the plugin hands them to the planner).</summary>

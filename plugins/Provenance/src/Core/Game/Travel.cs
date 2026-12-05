@@ -68,6 +68,14 @@ internal sealed unsafe partial class Travel
     /// <summary>The spots saved with /provenance landing (set by the plugin): a trip to one of those NPCs ends at its spot.</summary>
     public static Func<IReadOnlyList<Logic.Run.SavedLanding>>? Landings { get; set; }
     public static TimeSpan StuckAfter { get; set; } = TimeSpan.FromSeconds(6);
+
+    /// <summary>
+    /// A teleport's time from its cast to standing in the new zone (set by the plugin: the measured movement values take
+    /// it). Which teleports count is <see cref="TeleportClock"/>'s decision.
+    /// </summary>
+    public static Action<MeasureSample>? Measured { get; set; }
+    private readonly TeleportClock teleportClock = new();
+    private static double Seconds => Environment.TickCount64 / 1000.0;
     private const uint Jump = 2;
     /// <summary>Further than this, mount up first (where the zone allows mounts).</summary>
     private const float RideFrom = 40f;
@@ -236,6 +244,7 @@ internal sealed unsafe partial class Travel
             withinYalms = Math.Min(withinYalms, 1.5f);
         }
         what = description;
+        teleportClock.CutShort();
         territory = territoryId;
         approx = approximateXz;
         approxHeight = height;
@@ -329,6 +338,7 @@ internal sealed unsafe partial class Travel
 
     public void Cancel()
     {
+        teleportClock.CutShort();
         if (Current is not (State.Idle or State.Arrived or State.Failed)) Note($"{what}: cancelled while {Current}");
         if (Current == State.Walking) Vnav.Stop();
         crystalTrip?.Cancel();
@@ -359,6 +369,7 @@ internal sealed unsafe partial class Travel
                     nextTry = DateTime.UtcNow.AddSeconds(1);
                     return;
                 }
+                teleportClock.Cast(Seconds);
                 Enter(State.Arriving, 45);
                 return;
 
@@ -474,12 +485,14 @@ internal sealed unsafe partial class Travel
                 if (loaded && Services.ClientState.TerritoryType == territory && player != null)
                 {
                     forceTeleport = false;
+                    if (teleportClock.Arrived(Seconds) is { } took) Measured?.Invoke(new MeasureSample(MoveMeasure.Teleport, took));
                     Enter(State.WaitingForMap, 90);
                     return;
                 }
                 if (!loaded && !Services.Condition[ConditionFlag.Casting] && DateTime.UtcNow > deadline - TimeSpan.FromSeconds(30))
                 {
                     // Nothing happened (cast interrupted, window closed); try again.
+                    teleportClock.CutShort();
                     Note($"{what}: no loading screen came (cast interrupted or window closed); trying again");
                     if (viaFoundation && Services.ClientState.TerritoryType == Foundation) { tries = 0; Enter(State.FirmamentMenu, 25); }
                     else if (hopTo != 0) StartAethernet();
@@ -1362,6 +1375,7 @@ internal sealed unsafe partial class Travel
 
     private void Fail(string message)
     {
+        teleportClock.CutShort();
         Note($"[!] {what}: {message}");
         Failure = message;
         Status = message;

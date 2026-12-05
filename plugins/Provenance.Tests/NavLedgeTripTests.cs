@@ -57,6 +57,8 @@ public class NavLedgeTripTests
         Assert.False(trip.Over);
         trip.Tick(Feet(1.07, Jump.To));
         Assert.Equal(TripPhase.Done, trip.Phase);
+        // In the air from the press to the feet's first still frame on the far side.
+        Assert.Equal(new MeasureSample(MoveMeasure.Jump, (float)(1.07 - 0.24)), Assert.Single(trip.Samples));
     }
 
     [Fact]
@@ -86,6 +88,8 @@ public class NavLedgeTripTests
         Assert.Null(replan.Rejected);
         Assert.Null(Step(0.9, wrongFloor).Plan);
         Assert.Equal(1, Assert.Single(store.For(340, 100)).Count);
+        // Down on the wrong floor: the drop's time in the air is no sample.
+        Assert.Empty(driver.Trip!.Samples);
     }
 
     [Theory]

@@ -432,9 +432,10 @@ public class NavMoveTripPlannerTests
 
     /// <summary>
     /// Requests as the debug log writes them, each with a part the lab tool couldn't ask before (links, an exact end, a
-    /// floor rule, an unmounted start, a kind of way a re-plan keeps), and one whose way is drawn from its seed.
+    /// floor rule, an unmounted start, a kind of way a re-plan keeps), one whose way is drawn from its seed, and one whose
+    /// way is chosen by times measured on the tester's PC.
     /// </summary>
-    public static TheoryData<string> LoggedTrips => new() { "lift", "flight", "precise", "air", "keep", "draw" };
+    public static TheoryData<string> LoggedTrips => new() { "lift", "flight", "precise", "air", "keep", "draw", "measured" };
 
     [Theory]
     [MemberData(nameof(LoggedTrips))]
@@ -449,11 +450,13 @@ public class NavMoveTripPlannerTests
             "flight" => (new FakeMaps(), new TripRequest(new(0.1f, 0.2f, -3.3333f), new(12.75f, 0, 301.0625f), 2.8f, MayFly: true, MayMount: true,
                 Mounted: false, Flying: false, Diving: false) { Floor = RouteFloor.Flag }, Array.Empty<NavLink>()),
             "precise" => (new FakeMaps(), Request(new Vector3(7.123f, 0, 9.87f), range: 0.1f, mayMount: false) with { PreciseEnd = true }, zoneLinks),
-            "keep" or "draw" => (TwoFloors(20), Request(new Vector3(20, 90, 0), mayMount: false), new[] { lift }),
+            "keep" or "draw" or "measured" => (TwoFloors(20), Request(new Vector3(20, 90, 0), mayMount: false), new[] { lift }),
             _ => (new FakeMaps(), new TripRequest(new(0, 30.5f, 0), new(0, 0, 250), 1.5f, MayFly: true, MayMount: true, Mounted: true, Flying: true,
                 Diving: false), Array.Empty<NavLink>()),
         };
-        var variation = new TripVariation(-1897345612, Exact: which == "precise") { Keep = which == "keep" ? RouteKind.Ground : null };
+        var variation = new TripVariation(-1897345612, Exact: which is "precise" or "measured") { Keep = which == "keep" ? RouteKind.Ground : null };
+        // A slow lift on the tester's PC: walking round is quicker there, where the starting values take the lift.
+        var times = which == "measured" ? new TripTimeModel { MountSeconds = 1.2345f, LinkSeconds = new Dictionary<LinkKind, float> { [LinkKind.Lift] = 20.5f } } : null;
         if (which == "draw")
         {
             // A seed that draws another way than seed 0 does: a replay that lost the seed would plan seed 0's way.
@@ -466,20 +469,29 @@ public class NavMoveTripPlannerTests
                 }
             Assert.NotEqual(-1897345612, variation.Seed);
         }
-        var planned = await TripPlanner.Plan(maps, request, CancellationToken.None, usable, variation);
+        var planned = await TripPlanner.Plan(maps, request, CancellationToken.None, usable, variation, times);
 
-        var logged = TripReplay.Arguments(128, request, variation, usable);
+        var logged = TripReplay.Arguments(128, request, variation, usable, times);
         var replay = TripReplay.Read(logged.Split(' '));
         Assert.Equal("128", replay.Zone);
         Assert.Equal(request, replay.Request);
         Assert.Equal(variation, replay.Variation);
         Assert.Equal(usable, replay.Pick(zoneLinks));
-        var again = await TripPlanner.Plan(maps, replay.Request, CancellationToken.None, replay.Pick(zoneLinks), replay.Variation);
+        var again = await TripPlanner.Plan(maps, replay.Request, CancellationToken.None, replay.Pick(zoneLinks), replay.Variation, replay.Times);
 
         Assert.Null(planned.Failure);
         Assert.Equal(Describe(planned), Describe(again));
         Assert.Equal(planned.Kind, again.Kind);
+        Assert.Equal(planned.Seconds, again.Seconds);
         if (which == "keep") Assert.Equal(RouteKind.Ground, again.Kind);
+        if (which == "measured")
+        {
+            Assert.Contains("--times mount=1.2345,link.lift=20.5", logged);
+            Assert.Equal(RouteKind.Ground, again.Kind);
+            // A replay that lost the measured times would take the lift.
+            Assert.Equal(RouteKind.Links, (await TripPlanner.Plan(maps, replay.Request, CancellationToken.None, replay.Pick(zoneLinks), replay.Variation)).Kind);
+        }
+        else Assert.DoesNotContain("--times", logged);
     }
 
     [Fact]
@@ -511,6 +523,8 @@ public class NavMoveTripPlannerTests
             var replay = TripReplay.Read(logged.Split(' '));
             Assert.Equal(request, replay.Request);
             Assert.Equal(variation, replay.Variation);
+            var measured = TripReplay.Read(TripReplay.Arguments(132, request, variation, null, new TripTimeModel { TeleportSeconds = 9.25f, RideSpeed = 10.5f }).Split(' '));
+            Assert.Equal(new TripTimeModel { TeleportSeconds = 9.25f, RideSpeed = 10.5f }, measured.Times);
         }
         finally { System.Globalization.CultureInfo.CurrentCulture = before; }
     }
@@ -1446,6 +1460,28 @@ public class NavMoveTripPlannerTests
         Assert.True(plan.MountFirst);
         Assert.Equal(plan.Legs[0].Length / 12f, plan.Estimate![TripTimeKind.Ride], 3);
         Assert.Equal(plan.Legs[2].Length / 6f, plan.Estimate[TripTimeKind.Walk], 3);
+    }
+
+    [Fact]
+    public async Task APlotGateIsRiddenThroughAfterTheWaitForItToOpen()
+    {
+        var maps = new FakeMaps
+        {
+            WalkAnswer = (a, b) => Ready(new GroundPath(PathEnd.Complete, new[] { a, new Vector3(0, 0, 40), new Vector3(0, 0, 43), b }, polygons: 9,
+                links: [new(1, 7u, LinkKind.Door)])),
+        };
+        var riding = Plan(maps, Request(new Vector3(0, 0, 100), mounted: true));
+        var walking = Plan(maps, Request(new Vector3(0, 0, 100), mayMount: false));
+
+        Assert.Equal(new[] { LegKind.Walk, LegKind.Crossing, LegKind.Walk }, riding.Legs.Select(l => l.Kind));
+        // The trip stays on the mount through the gate: the gate's 3 yalms at riding speed, after the wait for it.
+        Assert.Equal(TripTimeModel.StartingGateSeconds + 3f / 12f, riding.Legs[1].Seconds, 3);
+        Assert.Equal(riding.Legs[2].Length / 12f, riding.Legs[2].Seconds, 3);
+        Assert.Equal(TripTimeModel.StartingGateSeconds + 3f / 6f, walking.Legs[1].Seconds, 3);
+        // A measured wait replaces the starting one.
+        var measured = await TripPlanner.Plan(maps, Request(new Vector3(0, 0, 100), mounted: true), CancellationToken.None,
+            times: new TripTimeModel { GateSeconds = 2.5f });
+        Assert.Equal(2.5f + 3f / 12f, measured.Legs[1].Seconds, 3);
     }
 
     [Fact]
