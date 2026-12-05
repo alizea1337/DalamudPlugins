@@ -19,8 +19,8 @@ public enum GatherMode
 /// <summary>A gathering target as the scheduler sees it.</summary>
 /// <param name="Mask">Uptime mask for timed items (see <see cref="Eorzea"/>); 0 for items always up.</param>
 /// <param name="Wait">
-/// Fish with a time or weather window: real time until it bites at the best spot (zero when it bites now,
-/// <see cref="TimeSpan.MaxValue"/> when not within the forecast). Null for anything without a window.
+/// Real time until a fish bites or a reachable node can be gathered again. Zero means available now,
+/// <see cref="TimeSpan.MaxValue"/> means no known opening. Null uses the item's uptime mask.
 /// </param>
 public readonly record struct ScheduledTarget(uint ItemId, Supply Supply, int Left, uint Mask, TimeSpan? Wait = null)
 {

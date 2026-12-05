@@ -46,7 +46,7 @@ internal sealed unsafe class Gatherer
 
     private const uint LandOrDismount = 23;
     /// <summary>A node this close counts as the one at this spot; the last yalms are walked.</summary>
-    private const float NodeHere = 15f;
+    private const float NodeHere = TimedNodeWindows.NodeHere;
     /// <summary>Walks on foot to the node before opening it from wherever the walks ended.</summary>
     private const int ApproachWalks = 2;
     private static readonly TimeSpan Retry = TimeSpan.FromSeconds(5);
@@ -54,6 +54,12 @@ internal sealed unsafe class Gatherer
     private readonly CoreContext core;
     private readonly Action<string, bool> log;
     private readonly Travel travel = new();
+    private readonly TimedNodeGear timedGear = new();
+    public TimedNodeWindows TimedWindows { get; } = new();
+    private DateTimeOffset? rareOpenedAt;
+    private bool lastRareSwing;
+    private readonly HashSet<uint> rareSlotsTried = new();
+    private uint rotationItem;
     private readonly Upkeep upkeep;
     private List<GatherTarget> targets = new();
     private Func<GatherTarget, int> left = _ => 0;
@@ -85,7 +91,7 @@ internal sealed unsafe class Gatherer
     /// <summary>Node groups dropped for the rest of the run: they couldn't be landed at or opened again and again.</summary>
     private readonly HashSet<uint> abandoned = new();
     private GatheringSpot spot;
-    private (ulong Id, Vector3 At)? liveDestination;
+    private (ulong Id, GatheringSpot Spot)? liveDestination;
     private int interactTries;
     private int approachWalks;
     private DateTime walkUntil;
@@ -128,6 +134,8 @@ internal sealed unsafe class Gatherer
     /// it; the order run never does.
     /// </summary>
     public Func<uint, int>? FallbackCollectability { get; set; }
+    /// <summary>Sample the chosen item's yield before working its slot. Zero ends the current observation.</summary>
+    public Action<uint?>? ObserveGatheringSlot { get; set; }
     /// <summary>Why the gatherer gave up (a missing gearset, nothing reachable); the run stops on it.</summary>
     public string? Failure { get; private set; }
     /// <summary>Nothing can be gathered right now (only closed timed nodes, or nothing reachable).</summary>
@@ -164,8 +172,11 @@ internal sealed unsafe class Gatherer
         {
             yield return $"node group (base) {n.BaseId}, territory {n.TerritoryId}, {(n.Timed ? "timed" : "regular")}, level {n.Level}, points {string.Join(",", nodePoints)}";
             if (current is { } c)
-                foreach (var s in BasePositions(c.ItemId, n.BaseId))
-                    yield return $"  spawn spot: point {s.Point} at {s.At.X:0.0}, {s.At.Y:0.0}, {s.At.Z:0.0}{(spotSearch.Visited(s) ? " (visited)" : "")}";
+                foreach (var s in BasePositions(c.ItemId, n))
+                {
+                    var visited = ConfirmEmptySite ? TimedWindows.WasEmpty(n, s, now) : spotSearch.Visited(s);
+                    yield return $"  spawn spot: point {s.Point} at {s.At.X:0.0}, {s.At.Y:0.0}, {s.At.Z:0.0}{(visited ? " (visited)" : "")}";
+                }
             yield return $"spot travelled to: {spot.At.X:0.0}, {spot.At.Y:0.0}, {spot.At.Z:0.0}";
         }
         if (area is { } a)
@@ -193,6 +204,8 @@ internal sealed unsafe class Gatherer
         this.visit = visit;
         visitClick = default;
         targets = gatherTargets.Where(t => t.Supply != Supply.Fish).ToList();
+        if (Services.Objects.LocalPlayer is { } player) TimedWindows.SetCharacter(Services.PlayerState.ContentId, player.CurrentWorld.RowId);
+        ResetRareSwing();
         left = leftOf;
         neededCollectables = collectablesNeeded;
         this.reduceNow = reduceNow ?? (() => new HashSet<uint>());
@@ -222,8 +235,17 @@ internal sealed unsafe class Gatherer
         Go(Step.Choose);
     }
 
+    private void ResetRareSwing()
+    {
+        rareOpenedAt = null;
+        lastRareSwing = false;
+    }
+
     private void NodeClosed()
     {
+        if (lastRareSwing && rareOpenedAt is { } opened && node is { OncePerWindow: true } rare)
+            TimedWindows.Harvested(rare.TerritoryId, rare.BaseId, rare.Mask, opened);
+        ResetRareSwing();
         wasOnNode = false;
         interaction = new();
         OnVisitEnd();
@@ -238,6 +260,7 @@ internal sealed unsafe class Gatherer
     public void Pause()
     {
         if (step == Step.Idle) return;
+        ObserveGatheringSlot?.Invoke(0);
         if (wasOnNode && !OnNode) NodeClosed();
         lastVisitEnd = null;
         EndGpWait();
@@ -254,6 +277,7 @@ internal sealed unsafe class Gatherer
 
     public void Stop()
     {
+        ObserveGatheringSlot?.Invoke(0);
         if (wasOnNode && !OnNode) NodeClosed();
         wasOnNode = false;
         interaction = new();
@@ -287,28 +311,38 @@ internal sealed unsafe class Gatherer
         return action;
     }
 
-    public void Tick()
+    public void Tick(bool finishOnly = false)
     {
         if (step is Step.Idle or Step.Paused) return;
+        if (GameState.AreaLoads.Loading || Services.Objects.LocalPlayer is not { IsDead: false } me)
+        {
+            ObserveGatheringSlot?.Invoke(0);
+            ResetRareSwing();
+            return;
+        }
         var protect = ProtectManualNodes || visit != null;
-        if (!protect && DateTime.UtcNow < waitUntil) return;
-        var me = Services.Objects.LocalPlayer;
-        if (me == null || me.IsDead || Services.Condition[ConditionFlag.BetweenAreas]) return;
+        if (TimedWindows.SetCharacter(Services.PlayerState.ContentId, me.CurrentWorld.RowId))
+        {
+            ResetRareSwing();
+            unreachable.Clear();
+        }
+        if (wasOnNode && !OnNode) ObserveGatheringSlot?.Invoke(0);
 
-        if (protect)
+        if (protect || interaction.PendingUntil.HasValue || interaction.Confirmed)
         {
             // Observe even during an action delay so a closed window cannot lend its receipt to a replacement.
             var open = NodeWindowOpen;
             var target = open || interaction.PendingUntil.HasValue ? Services.Targets.Target?.GameObjectId : null;
             var access = interaction.Observe(DateTimeOffset.UtcNow, open, target);
-            if (access == NodeAccess.Foreign)
+            if (protect && access == NodeAccess.Foreign)
             {
                 NeedsReview = true;
                 Fail(GatheringDeparture.ManualClose);
                 return;
             }
-            if (access == NodeAccess.Pending || (open && !OnNode) || DateTime.UtcNow < waitUntil) return;
+            if (protect && (access == NodeAccess.Pending || open && !OnNode)) return;
         }
+        if (DateTime.UtcNow < waitUntil) return;
         LearnVisibleNodes();
         if (OnNode)
         {
@@ -325,11 +359,32 @@ internal sealed unsafe class Gatherer
             return;
         }
 
-        if (visit != null && step is Step.Approach or Step.Interact)
+        if (finishOnly && step != Step.Upkeep) return;
+        if (node is { Timed: true } timed && step is Step.Gear or Step.Buffs or Step.Travel or Step.Approach or Step.Interact)
         {
-            if (visit.OpensAt > DateTimeOffset.UtcNow) return;
+            if (!OnGatheringWorld(timed))
+            {
+                travel.Cancel();
+                Vnav.Stop();
+                Go(Step.Choose);
+                return;
+            }
             if (WindowClosed) { LeaveClosedWindow(); return; }
+            if (step != Step.Gear && !TimedNodeGear.Ready(timed.ClassJobId, timed.TerritoryId))
+            {
+                if (step == Step.Travel && !travel.Moving && !travel.Done)
+                {
+                    PrepareTimedGear(timed); // keep the teleport or shard transfer in progress
+                    return;
+                }
+                travel.Cancel();
+                Vnav.Stop();
+                Go(Step.Gear);
+                return;
+            }
+            if (step != Step.Gear) timedGear.Reset();
         }
+        if (visit?.OpensAt > DateTimeOffset.UtcNow && step is Step.Approach or Step.Interact) return;
         switch (step)
         {
             case Step.Upkeep:
@@ -359,6 +414,7 @@ internal sealed unsafe class Gatherer
 
         var best = default((GatherTarget Target, GatherPoint Point, int Score)?);
         var skipped = false;
+        var homeWorldNeeded = false;
         // Nodes in view that can be opened, by their point: one right here beats a trip to another spawn spot.
         var me = Services.Objects.LocalPlayer?.Position ?? Vector3.Zero;
         var inView = Services.Objects
@@ -395,15 +451,17 @@ internal sealed unsafe class Gatherer
             if (left(t) <= 0 || areas.ContainsKey(t.ItemId)) continue;
             var any = false;
             var dropped = false;
+            var homeOnly = false;
             foreach (var p in Catalog.GatherPoints(t.ItemId))
             {
                 if (visit is { } v && (p.BaseId != v.BaseId || p.TerritoryId != v.Territory)) continue;
                 if (PlanService.JobLevel(p.ClassJobId) < p.Level) continue;
                 if (p.Tome != 0 && !ItemUnlocks.IsLearned(p.Tome)) continue;
-                if (BasePositions(t.ItemId, p.BaseId).Count == 0 || !CanReach(p.TerritoryId)) continue;
+                if (BasePositions(t.ItemId, p).Count == 0 || !CanReach(p.TerritoryId)) continue;
+                if (!OnGatheringWorld(p)) { homeOnly = true; continue; }
                 if (abandoned.Contains(p.BaseId)) { dropped = true; continue; }
                 any = true;
-                if (p.Timed && !Eorzea.IsUp(p.Mask, now) && !(visit?.OpensAt > now)) continue;
+                if (p.Timed && !WindowAvailable(p, now)) continue;
                 if (givenUp.TryGetValue(p.BaseId, out var until) && DateTime.UtcNow < until) { skipped = true; continue; }
                 // Timed nodes first (short windows), then this zone, then the cheapest teleport.
                 var cost = p.TerritoryId == here ? 0 : unlocked.Where(d => d.TerritoryId == p.TerritoryId).Select(d => (int)d.GilCost).DefaultIfEmpty(5000).Min();
@@ -412,8 +470,10 @@ internal sealed unsafe class Gatherer
                     score -= 100_000 - (int)seen; // timed nodes still come first
                 if (best is not { } b || score < b.Score) best = (t, p, score);
             }
+            homeWorldNeeded |= !any && homeOnly;
             if (!any && unreachable.Add(t.ItemId))
-                log(dropped
+                log(homeOnly ? L($"Return to your Home World to gather {Catalog.ItemName(t.ItemId)} at its timed node.")
+                    : dropped
                     ? L($"Stopped trying to gather {Catalog.ItemName(t.ItemId)}: its node couldn't be landed at or opened {MaxGiveUps} times in a row.")
                     : L($"No node you can reach and gather {Catalog.ItemName(t.ItemId)} at (level, folklore tome, zone, or no known position)."), true);
         }
@@ -422,7 +482,8 @@ internal sealed unsafe class Gatherer
         var stillNeeded = targets.Where(t => left(t) > 0).ToList();
         if (stillNeeded.Count > 0 && stillNeeded.All(t => unreachable.Contains(t.ItemId)))
         {
-            Fail(L($"Can't gather {string.Join(", ", stillNeeded.Select(t => Catalog.ItemName(t.ItemId)))}: no node you can reach (level, folklore tome, zone, no known position, or a node that couldn't be landed at or opened). Get them yourself."));
+            Fail(homeWorldNeeded ? L("Return to your Home World to gather at timed nodes, then resume the order.")
+                : L($"Can't gather {string.Join(", ", stillNeeded.Select(t => Catalog.ItemName(t.ItemId)))}: no node you can reach (level, folklore tome, zone, no known position, or a node that couldn't be landed at or opened). Get them yourself."));
             return;
         }
         if (best is not { } pick)
@@ -439,7 +500,7 @@ internal sealed unsafe class Gatherer
         current = pick.Target;
         area = null;
         node = pick.Point;
-        nodePoints = Catalog.GatherPoints(pick.Target.ItemId).Where(p => p.BaseId == pick.Point.BaseId && (visit == null || p.TerritoryId == visit.Territory)).Select(p => p.PointId).ToHashSet();
+        nodePoints = Catalog.GatherPoints(pick.Target.ItemId).Where(p => SameSite(p, pick.Point)).Select(p => p.PointId).ToHashSet();
         Go(Step.Gear);
     }
 
@@ -448,12 +509,15 @@ internal sealed unsafe class Gatherer
     /// area of its own: where its points were seen before (learned on this PC), then places to look from: the centre,
     /// and around it when the area is wide (point 0).
     /// </summary>
-    private List<GatheringSpot> BasePositions(uint itemId, uint baseId)
+    private List<GatheringSpot> BasePositions(uint itemId, GatherPoint site)
     {
-        if (area is { } a && a.PointBase == baseId) return AreaSpots(a);
-        return Catalog.GatherPoints(itemId).Where(p => p.BaseId == baseId && (visit == null || p.TerritoryId == visit.Territory))
+        if (area is { } a && a.PointBase == site.BaseId && a.Territory == site.TerritoryId) return AreaSpots(a);
+        return Catalog.GatherPoints(itemId).Where(p => SameSite(p, site))
             .SelectMany(p => Catalog.Gather.Positions(p.PointId).Select(pos => new GatheringSpot(p.PointId, pos))).ToList();
     }
+
+    private static bool SameSite(GatherPoint a, GatherPoint b)
+        => a.BaseId == b.BaseId && a.TerritoryId == b.TerritoryId && a.Mask == b.Mask;
 
     /// <summary>A wider area than this is looked over from points around its centre too.</summary>
     private const float WideArea = 30f;
@@ -482,6 +546,11 @@ internal sealed unsafe class Gatherer
     private void Gear()
     {
         var job = node!.ClassJobId;
+        if (node.Timed)
+        {
+            if (PrepareTimedGear(node)) Go(Step.Buffs);
+            return;
+        }
         Status = L($"Changing to {ClassJobs.Abbreviation(job)}");
         if (GameState.CurrentJob == job) { Go(Step.Buffs); return; }
         if (DateTime.UtcNow - stepSince > TimeSpan.FromSeconds(10)) { Fail(L($"Couldn't change to {ClassJobs.Abbreviation(job)}.")); return; }
@@ -491,14 +560,23 @@ internal sealed unsafe class Gatherer
         Wait(1.5);
     }
 
+    private bool PrepareTimedGear(GatherPoint point)
+    {
+        var ready = timedGear.Tick(point.ClassJobId, point.TerritoryId, out var status, out var failure);
+        Status = status;
+        if (failure != null) Fail(failure);
+        else if (!ready) Wait(0.25);
+        return ready;
+    }
+
     /// <summary>Prospect/Triangulate (shows nodes on the minimap), Stealth, and Truth for timed nodes; on foot only.</summary>
     private void Buffs()
     {
         var job = node!.ClassJobId;
         if (!Services.Condition[ConditionFlag.Mounted] && !Services.Condition[ConditionFlag.InCombat])
         {
-            foreach (var (action, status) in new[] { GatherActions.Prospect(job), GatherActions.Sneak(job) }
-                         .Concat(node.Timed ? new[] { GatherActions.Truth(job) } : Array.Empty<(uint, uint)>()))
+            // TimedNodeGear already handles Sneak on arrival in the node's territory.
+            foreach (var (action, status) in new[] { GatherActions.Prospect(job), node.Timed ? GatherActions.Truth(job) : GatherActions.Sneak(job) })
             {
                 if (GatherActions.HasStatus(status)) continue;
                 if (GatherActions.Use(action)) { Wait(1.2); return; }
@@ -508,8 +586,17 @@ internal sealed unsafe class Gatherer
     }
 
     /// <summary>The chosen node is timed and its window has closed: it won't be at any of its spots until the next one.</summary>
-    private bool WindowClosed => node is { Timed: true } n && !Eorzea.IsUp(n.Mask, DateTimeOffset.UtcNow)
-        && !(visit?.OpensAt > DateTimeOffset.UtcNow);
+    private bool WindowClosed => node is { Timed: true } n && !WindowAvailable(n, DateTimeOffset.UtcNow);
+
+    public static bool OnGatheringWorld(GatherPoint site)
+    {
+        var me = Services.Objects.LocalPlayer;
+        return site.CanVisit(me?.HomeWorld.RowId ?? 0, me?.CurrentWorld.RowId ?? 0);
+    }
+
+    private bool WindowAvailable(GatherPoint p, DateTimeOffset now) => visit is { } v
+        ? v.OpensAt > now || Eorzea.IsUp(p.Mask, now)
+        : TimedWindows.Wait(p.TerritoryId, p.BaseId, p.Mask, now) == TimeSpan.Zero;
 
     /// <summary>
     /// Leaves a timed node whose window closed on the way or between its spots, and chooses again: what's up now
@@ -527,20 +614,28 @@ internal sealed unsafe class Gatherer
     private void NextSpot()
     {
         if (WindowClosed) { LeaveClosedWindow(); return; }
+        if (node is { Timed: true } timed && !TimedNodeGear.Ready(timed.ClassJobId, timed.TerritoryId)) { Go(Step.Gear); return; }
         var me = Services.Objects.LocalPlayer!.Position;
         // A node of this group already in view (the one next to the node just gathered): straight there.
         var inZone = Services.ClientState.TerritoryType == node!.TerritoryId;
-        if (inZone && LiveNode() is { } seen && Vector3.Distance(seen.Position, me) < InView)
+        var seen = inZone ? LiveNode() : null;
+        if (seen == null && inZone && ConfirmEmptySite && skipNodes.Count > 0 && LiveNode(includeSkipped: true) != null)
+        {
+            WaitForSkippedNode();
+            return;
+        }
+        if (seen != null && (ConfirmEmptySite || Vector3.Distance(seen.Position, me) < InView))
         {
             spot = new(seen.BaseId, seen.Position);
-            liveDestination = (seen.GameObjectId, seen.Position);
+            liveDestination = (seen.GameObjectId, spot);
         }
         else
         {
             liveDestination = null;
-            var spots = BasePositions(current!.Value.ItemId, node.BaseId);
+            var spots = BasePositions(current!.Value.ItemId, node);
             var from = inZone ? me : visit?.Position;
-            var open = spotSearch.Remaining(spots, from);
+            var now = DateTimeOffset.UtcNow;
+            var open = ConfirmEmptySite ? TimedWindows.Remaining(node, spots, from, now) : spotSearch.Remaining(spots, from);
             if (open.Count == 0)
             {
                 if (area != null && ++areaRounds >= AreaRounds)
@@ -548,7 +643,23 @@ internal sealed unsafe class Gatherer
                     Fail(L($"Couldn't find the node for {Catalog.ItemName(current.Value.ItemId)} around the quest's gathering area; gather it yourself."));
                     return;
                 }
-                // Every spot seen: the group may have respawned.
+                if (ConfirmEmptySite)
+                {
+                    if (TimedWindows.DeferFailedSweep(node, now) is { } why)
+                    {
+                        GiveUpGroup(why, nextOpening: true);
+                        return;
+                    }
+                    if (spots.Count == 0 || node.Mask == Eorzea.AllHours)
+                    {
+                        GiveUpGroup($"Couldn't confirm the spawn spots and next opening for {Catalog.ItemName(current.Value.ItemId)}.");
+                        return;
+                    }
+                    if (TimedWindows.RetryAfterSweep(node.TerritoryId, node.BaseId, node.Mask, now))
+                        log($"No node found at the {Catalog.ItemName(current.Value.ItemId)} spawn spots this window. Trying again at its next opening.", false);
+                    Go(Step.Choose);
+                    return;
+                }
                 spotSearch.Restart(spots);
                 open = spotSearch.Remaining(spots, from);
             }
@@ -564,7 +675,7 @@ internal sealed unsafe class Gatherer
     private Vector3? VisibleStand()
     {
         var live = LiveNode();
-        liveDestination = live == null ? null : (live.GameObjectId, live.Position);
+        liveDestination = live == null ? null : (live.GameObjectId, new GatheringSpot(live.BaseId, live.Position));
         return live == null ? null : Catalog.Gather.StandFor(live.BaseId, live.Position);
     }
 
@@ -572,26 +683,29 @@ internal sealed unsafe class Gatherer
     private const float InView = 100f;
 
     /// <summary>The nearest node of the chosen group that can be opened: not the one just gathered, nor one that wouldn't open.</summary>
-    private IGameObject? LiveNode()
+    private IGameObject? LiveNode(bool includeSkipped = false)
     {
         var me = Services.Objects.LocalPlayer?.Position ?? Vector3.Zero;
         var now = DateTime.UtcNow;
         return Services.Objects
             .Where(o => o.ObjectKind == ObjectKind.GatheringPoint && o.IsTargetable && nodePoints.Contains(o.BaseId)
-                        && !(skipNodes.TryGetValue(o.GameObjectId, out var until) && now < until))
+                        && (!ConfirmEmptySite || !TimedWindows.FailedLiveSpot(node!, new(o.BaseId, o.Position), now))
+                        && (includeSkipped || !skipNodes.TryGetValue(o.GameObjectId, out var until) || now >= until))
             .OrderBy(o => Vector3.DistanceSquared(o.Position, me))
             .FirstOrDefault();
     }
 
+    private bool ConfirmEmptySite => node is { OncePerWindow: true } && visit == null;
+
     private void TravelTick(IGameObject me)
     {
-        // A timed node's window can close while flying to it, or while going round its spots.
-        if (WindowClosed) { LeaveClosedWindow(); return; }
         travel.Tick();
         Status = travel.Status;
         if (travel.Current == Travel.State.Failed)
         {
-            log(L($"Couldn't get to the {Catalog.ItemName(current!.Value.ItemId)} node: {travel.Failure}"), true);
+            var why = L($"Couldn't get to the {Catalog.ItemName(current!.Value.ItemId)} node: {travel.Failure}");
+            if (ConfirmEmptySite) { FailedTimedSpot(liveDestination?.Spot ?? spot, why); return; }
+            log(why, true);
             if (liveDestination is { } failed)
                 skipNodes[failed.Id] = DateTime.UtcNow + GiveUpFor;
             MarkTravelledSpot();
@@ -605,23 +719,61 @@ internal sealed unsafe class Gatherer
             Wait(0.5);
             return;
         }
-        if (LiveNode() is { } live && Across(live.Position, me.Position) < NodeHere)
+        var live = LiveNode();
+        if (ConfirmEmptySite)
         {
-            interactTries = 0;
-            approachWalks = 0;
-            landPresses = landMoves = 0;
-            mustLand = landingForCordial = noCordialThisVisit = false;
-            Go(Step.Approach);
+            // A just-closed object may still be despawning or may still have swings after an interruption.
+            live ??= LiveNode(includeSkipped: true);
+            var stand = Catalog.Gather.StandFor(spot.Point, spot.At);
+            var reached = Services.ClientState.TerritoryType == node!.TerritoryId && Vector3.Distance(me.Position, stand) <= NodeHere;
+            var now = DateTimeOffset.UtcNow;
+            if (!Eorzea.IsUp(node.Mask, now)) { LeaveClosedWindow(); return; }
+            var skippedUntil = live != null && skipNodes.TryGetValue(live.GameObjectId, out var until) ? until : (DateTime?)null;
+            switch (TimedWindows.Arrival(node, spot, now, reached, live == null ? null : Across(live.Position, me.Position), skippedUntil))
+            {
+                case SpotArrival.WaitForNode:
+                    WaitForSkippedNode();
+                    return;
+                case SpotArrival.Unreachable:
+                    if (live != null && liveDestination?.Id != live.GameObjectId) { NextSpot(); return; }
+                    FailedTimedSpot(liveDestination?.Spot ?? spot, $"Couldn't reach the {Catalog.ItemName(current!.Value.ItemId)} spawn spot.");
+                    return;
+                case SpotArrival.Empty:
+                    NextSpot();
+                    return;
+            }
+        }
+        else if (live == null || Across(live.Position, me.Position) >= NodeHere)
+        {
+            MarkTravelledSpot();
+            NextSpot();
             return;
         }
-        // Nothing at this spot right now: try the next one.
-        MarkTravelledSpot();
+
+        interactTries = 0;
+        approachWalks = 0;
+        landPresses = landMoves = 0;
+        mustLand = landingForCordial = noCordialThisVisit = false;
+        Go(Step.Approach);
+    }
+
+    private void WaitForSkippedNode()
+    {
+        Status = "Waiting to check the node again";
+        Go(Step.Buffs, 0.5);
+    }
+
+    private void FailedTimedSpot(GatheringSpot failed, string why)
+    {
+        var now = DateTimeOffset.UtcNow;
+        if (WindowClosed) { LeaveClosedWindow(); return; }
+        TimedWindows.FailedApproach(node!, failed, now, why);
         NextSpot();
     }
 
     private void MarkTravelledSpot()
     {
-        if (liveDestination is { } observed) MarkVisitedAt(observed.At);
+        if (liveDestination is { } observed) MarkVisitedAt(observed.Spot.At);
         else spotSearch.Mark(spot);
     }
 
@@ -773,7 +925,7 @@ internal sealed unsafe class Gatherer
     /// </summary>
     private void MarkVisitedAt(Vector3 position)
     {
-        var nearest = BasePositions(current!.Value.ItemId, node!.BaseId)
+        var nearest = BasePositions(current!.Value.ItemId, node!)
             .Where(s => s.Point != 0 && Across(s.At, position) < 3f).OrderBy(s => Across(s.At, position)).FirstOrDefault();
         if (nearest.Point != 0) spotSearch.Mark(nearest);
     }
@@ -785,17 +937,23 @@ internal sealed unsafe class Gatherer
     private void GiveUp(IGameObject live, string why)
     {
         Vnav.Stop();
+        if (ConfirmEmptySite) { FailedTimedSpot(new(live.BaseId, live.Position), why); return; }
         MarkVisitedAt(live.Position);
         // An unopened quest spawn can be known even when it is still outside the object table.
         skipNodes[live.GameObjectId] = DateTime.UtcNow + GiveUpFor;
         if (LiveNode() is { } other && Vector3.Distance(other.Position, live.Position) < InView
-            || area != null && BasePositions(current!.Value.ItemId, node!.BaseId).Any(s => s.Point != 0 && !spotSearch.Visited(s)))
+            || area != null && BasePositions(current!.Value.ItemId, node!).Any(s => s.Point != 0 && !spotSearch.Visited(s)))
         {
             log(L($"{why} Trying another {Catalog.ItemName(current!.Value.ItemId)} node."), false);
             mustLand = false;
             NextSpot();
             return;
         }
+        GiveUpGroup(why);
+    }
+
+    private void GiveUpGroup(string why, bool nextOpening = false)
+    {
         var group = node!.BaseId;
         var times = giveUps[group] = giveUps.GetValueOrDefault(group) + 1;
         if (times >= MaxGiveUps)
@@ -806,7 +964,7 @@ internal sealed unsafe class Gatherer
         }
         else
         {
-            log(L($"{why} Trying other nodes; this one again in {(int)GiveUpFor.TotalMinutes} min."), false);
+            log(nextOpening ? L($"{why} Trying other nodes; this one again at a later opening.") : L($"{why} Trying other nodes; this one again in {(int)GiveUpFor.TotalMinutes} min."), false);
             givenUp[group] = DateTime.UtcNow + GiveUpFor;
         }
         mustLand = false;
@@ -877,7 +1035,7 @@ internal sealed unsafe class Gatherer
         Status = L("Opening the node");
         lastNodePosition = live.Position;
         lastNodeObject = live.GameObjectId;
-        if (Interact.With(live) && (ProtectManualNodes || visit != null))
+        if (Interact.With(live))
             interaction = new GatheringInteraction(lastNodeObject, DateTimeOffset.UtcNow);
         Wait(1.2);
     }
@@ -908,6 +1066,10 @@ internal sealed unsafe class Gatherer
     private void OnVisitStart()
     {
         visitClick = default;
+        rareOpenedAt = node is { OncePerWindow: true } ? DateTimeOffset.UtcNow : null;
+        lastRareSwing = false;
+        rareSlotsTried.Clear();
+        rotationItem = 0;
         EndGpWait();
         if (node != null) giveUps.Remove(node.BaseId); // it opened: the give-ups weren't in a row
         areaRounds = 0;
@@ -962,6 +1124,8 @@ internal sealed unsafe class Gatherer
         lastIntegrity = window.Integrity;
         var job = GameState.CurrentJob;
         var slots = window.Slots();
+        ObserveGatheringSlot?.Invoke(null);
+        if (window.Integrity > 1) lastRareSwing = false;
         // Luck of the Pioneer reveals hidden items when the wanted one is hidden.
         var wantHidden = current is { } cur && Catalog.GatherPoints(cur.ItemId).Any(p => p.Hidden) && slots.All(s => s.ItemId != cur.ItemId);
         if (wantHidden && !luckUsed && !window.AnyUnhidden() && GatherActions.Learned(GatherAction.Luck, GameState.JobLevel(job)))
@@ -978,10 +1142,23 @@ internal sealed unsafe class Gatherer
             return;
         }
         Status = L($"Gathering {Catalog.ItemName(slot.ItemId)}");
+        ObserveGatheringSlot?.Invoke(slot.ItemId);
+        if (rotationItem != slot.ItemId)
+        {
+            rotationItem = slot.ItemId;
+            plan = null;
+            solving = null;
+        }
+        void TakeSlot()
+        {
+            lastRareSwing = rareOpenedAt.HasValue && interaction.Confirmed && !slot.Collectable && window.Integrity == 1;
+            window.Gather(slot.Index);
+            if (rareOpenedAt.HasValue) rareSlotsTried.Add(slot.ItemId);
+        }
         if (visit != null || !useSkills || slot.Collectable)
         {
             if (visit != null) visitClick = (slot.ItemId, DateTime.UtcNow.AddSeconds(3));
-            window.Gather(slot.Index);
+            TakeSlot();
             Wait(0.5);
             return;
         }
@@ -1005,28 +1182,37 @@ internal sealed unsafe class Gatherer
         {
             // Plan used up (integrity left over, e.g. after a proc): gather, and plan again next time.
             plan = null;
-            window.Gather(slot.Index);
+            TakeSlot();
             Wait(0.5);
             return;
         }
         if (plan.Current == GatherAction.Gather)
         {
-            window.Gather(slot.Index);
+            TakeSlot();
             Wait(0.5);
             return;
         }
-        if (!GatherActions.Use(plan.Current, job)) window.Gather(slot.Index);
+        if (!GatherActions.Use(plan.Current, job)) TakeSlot();
         Wait(0.6);
     }
 
     /// <summary>
-    /// The slot to take: the current item while more is needed, else another wanted item in this node;
+    /// The slot to take: spread a rare node's swings across the order, otherwise prefer the current item;
     /// with nothing needed any more the node is still gathered to the end (the wanted item, crystals,
     /// anything else). UseSkills is false for leftovers.
     /// </summary>
     private (bool UseSkills, GatherSlot? Slot) PickSlot(List<GatherSlot> slots)
     {
         bool Wanted(GatherSlot s) => targets.Any(t => t.ItemId == s.ItemId && left(t) > 0) && GameState.BagCount(s.ItemId) < 9999 - Math.Max(1, s.Yield);
+        if (rareOpenedAt.HasValue && visit == null)
+        {
+            var wanted = from s in slots
+                         join t in targets on s.ItemId equals t.ItemId
+                         where GameState.BagCount(s.ItemId) < 9999 - Math.Max(1, s.Yield)
+                         select (s.ItemId, left(t), s.Yield);
+            var item = TimedNodeWindows.PickItem(wanted, rareSlotsTried, current?.ItemId ?? 0);
+            if (item != 0) return (true, slots.First(s => s.ItemId == item));
+        }
         if (current is { } cur && slots.FirstOrDefault(s => s.ItemId == cur.ItemId && Wanted(s)) is { } mine) return (true, mine);
         if (slots.FirstOrDefault(Wanted) is { } other) return (true, other);
         if (current is { } c2 && slots.FirstOrDefault(s => s.ItemId == c2.ItemId) is { } same) return (false, same);
@@ -1042,12 +1228,14 @@ internal sealed unsafe class Gatherer
 
     private void WorkCollectable(CollectableWindow w)
     {
+        ObserveGatheringSlot?.Invoke(w.ItemId);
         var p = Services.Objects.LocalPlayer!;
         var job = GameState.CurrentJob;
         var level = GameState.JobLevel(job);
         if (w.Integrity <= 0) { Wait(0.2); return; }
         if (!collectableFull) collectableFull = p.CurrentGp >= CollectableRotation.FullRotationGp;
-        var itemsLeft = current is { } cur ? left(cur) : 1;
+        var target = targets.FirstOrDefault(t => t.ItemId == w.ItemId);
+        var itemsLeft = target.ItemId != 0 ? left(target) : 1;
         var (low, mid, high) = (w.Low, w.Mid, w.High);
         if (visit is { MaximumCollectability: true })
         {
@@ -1061,7 +1249,13 @@ internal sealed unsafe class Gatherer
             GatherActions.HasStatus(GatherActions.CollectorsHighStandard), GatherActions.HasStatus(GatherActions.CollectorsStandard), itemsLeft);
         var next = CollectableRotation.Next(state, GatherActions.ForCollectables(), collectableFull);
         Status = L($"Collectable {Catalog.ItemName(w.ItemId)}: {w.Collectability}");
-        if (!GatherActions.Use(next, job)) GatherActions.Use(GatherAction.Collect, job);
+        if (w.Integrity > 1) lastRareSwing = false;
+        if (!GatherActions.Use(next, job))
+        {
+            next = GatherAction.Collect;
+            if (!GatherActions.Use(next, job)) { Wait(0.6); return; }
+        }
+        lastRareSwing = interaction.Confirmed && rareOpenedAt.HasValue && CollectableRotation.CanExhaust(state.Integrity, next);
         Wait(0.6);
     }
 
@@ -1092,6 +1286,7 @@ internal sealed unsafe class Gatherer
 
     private void Go(Step next, double wait = 0)
     {
+        if (next == Step.Gear && node is { Timed: true }) timedGear.Reset();
         if (next != Step.Interact) EndGpWait();
         step = next;
         stepSince = DateTime.UtcNow;

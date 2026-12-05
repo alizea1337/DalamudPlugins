@@ -37,6 +37,9 @@ public static class CollectableRotation
     /// <summary>GP needed to bother with Scrutiny and Solid Reason at all.</summary>
     public const int FullRotationGp = 600;
 
+    public static bool CanExhaust(int integrity, GatherAction action) => integrity == 1
+        && action is GatherAction.Collect or GatherAction.Scour or GatherAction.Brazen or GatherAction.Meticulous;
+
     public static GatherAction Next(CollectableState s, CollectableActions a, bool fullRotation)
     {
         // Wise to the World: free integrity back after Solid Reason's proc.

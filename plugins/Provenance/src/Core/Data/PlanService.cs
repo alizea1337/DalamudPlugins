@@ -363,6 +363,8 @@ internal sealed class PlanService : IDisposable
     private Plan BuildPlan(Logic.Orders.Order order, GameCatalog catalog)
     {
         var options = OptionsFor(catalog);
+        if (temporaryOrder == null && order == config().Order && Services.PlayerState.IsLoaded)
+            options = options with { TimedGatheringCharacter = Services.PlayerState.ContentId };
         return exactRecipe != null && order == temporaryOrder
             ? Planner.CraftOnce(exactRecipe, catalog, owned, options)
             : Planner.Build(order, catalog, owned, options);

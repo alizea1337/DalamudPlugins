@@ -9,6 +9,7 @@ using Provenance.Core.Logic.Combat;
 using Provenance.Core.Logic.Planning;
 using Provenance.Core.Logic.Run;
 using Provenance.Core.Workers;
+using Provenance.Modules.Orders.Logic;
 
 namespace Provenance.Modules.Orders.Run;
 
@@ -103,23 +104,16 @@ internal sealed partial class RunEngine : IDisposable, IActivity
     private bool craftQueueBuilt;
     /// <summary>The crafting place was already gone to (or tried) for this stretch of crafting.</summary>
     private bool placeTried;
-    /// <summary>On the way to a crafting place to craft while the timed nodes are closed.</summary>
+    /// <summary>On the way to a safe place between gathering windows.</summary>
     private bool placeBetween;
+    private int placeBetweenId;
+    private readonly GatheringWait gatheringWait = new();
     /// <summary>Where the trip before crafting goes ("Inn room in Limsa Lominsa", "the Leynode Mnemo aetheryte").</summary>
     private string toPlaceWhat = "the crafting place";
     /// <summary>The place the trip before crafting goes to (a crafting place, or a spot by an aetheryte), to start over after a knock-out.</summary>
     private Core.Logic.SavedPlaces.SavedPlace? toPlace;
-    /// <summary>The crafting place the trip to craft meanwhile goes to (0: a spot by an aetheryte).</summary>
-    private int placeBetweenId;
     /// <summary>Crafting places a trip failed to reach this session: the rules choose without them from then on.</summary>
     private readonly HashSet<int> placesFailed = new();
-    /// <summary>"Too soon to go to a crafting place" was said for this wait.</summary>
-    private bool safeWaitSaid;
-    /// <summary>Long enough until the next window to go to a crafting place, craft, and be back in time.</summary>
-    private static readonly TimeSpan PlaceTripWait = TimeSpan.FromMinutes(10);
-
-    /// <summary>Long enough until the next window to fly to an aetheryte nearby, craft a little, and be back in time.</summary>
-    private static readonly TimeSpan SafeTripWait = TimeSpan.FromMinutes(4);
 
     /// <summary>The label the trip to craft meanwhile goes by ("Inn room in Limsa Lominsa", "the Leynode Mnemo aetheryte").</summary>
     private string placeBetweenWhat = "";
@@ -127,11 +121,10 @@ internal sealed partial class RunEngine : IDisposable, IActivity
     /// <summary>Trip to the next timed node's spawn area while it's still closed.</summary>
     private readonly Travel nodeTrip = new();
     private TimedSpot? tripSpot;
+    private TimedOrderGathering? timedOrderGathering;
     private uint tripItem;
     private DateTime nextTripCheck;
     private readonly HashSet<TimedSpot> tripFailed = new();
-    /// <summary>Closer to the window than this, the gatherer goes on its own.</summary>
-    private static readonly TimeSpan TripCutoff = TimeSpan.FromSeconds(20);
 
     private readonly ExtrasCleanup cleanup;
     private bool cleaning;
@@ -299,6 +292,8 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         // Questionable as it is this moment: StartBlocker goes by the last look (the pages ask it every frame).
         OtherPlugins.Look();
         if (StartBlocker() is { } why) return why;
+        timedOrderGathering = null;
+        Gather.ObserveGatheringSlot = null;
         if (!hosted)
         {
             core.Config.LastLoop = "order";
@@ -338,7 +333,8 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         core.PlaceWatch.CraftCache = null;
         placeTried = false;
         placeBetween = false;
-        safeWaitSaid = false;
+        gatheringWait.Reset();
+        tripGear.Reset();
         if (!hosted) startGil = GameState.BagCount(1);
         Core.Game.Travel.AdvancedUnstuck = core.Config.Security.AdvancedUnstuck;
         Core.Game.Travel.StuckAfter = TimeSpan.FromSeconds(Math.Clamp(core.Config.Security.StuckSeconds, 3, 30));
@@ -386,14 +382,16 @@ internal sealed partial class RunEngine : IDisposable, IActivity
                 Hunt.CheckDeadline(knockedOut ? CalmInterruption.Knockout : pausedForDuty ? CalmInterruption.Duty : null);
             if (Hunt.UnsafeToContinue) { Stop(Hunt.Failure!, true, now: true); return; }
         }
-        var workerTicked = working && Stage == RunStage.Gather && !craftingBetween && tripSpot == null;
+        var workerTicked = working && Stage == RunStage.Gather && !craftingBetween && !placeBetween && tripSpot == null;
         if (workerTicked) TickWorker(worker);
         // Whoever works (the gatherer, the crafter meanwhile, nobody while paused): a fisher with the rod out, a
         // catch, a spearfishing window or a bait trip still under way keeps its ticks until it has reeled in or
         // closed it (and then pauses, as Pause() asked). Never twice in one frame.
         if (Stage == RunStage.Gather && !pausedForDuty && !knockedOut && !(workerTicked && worker == Worker.Fish)
             && (Fish.Busy || Services.Condition[ConditionFlag.Fishing])) TickWorker(Worker.Fish);
-        if ((Stage is RunStage.Return or RunStage.ToPlace || placeBetween) && !pausedForDuty && !knockedOut && !(Stage == RunStage.Return && Phase == RunPhase.Paused)) Home.Tick();
+        if ((Stage is RunStage.Return or RunStage.ToPlace || placeBetween && Phase == RunPhase.Running && !InDuty
+                && (GameState.AreaLoads.Loading || Services.Objects.LocalPlayer is { IsDead: false })) && !pausedForDuty && !knockedOut && !(Stage == RunStage.Return && Phase == RunPhase.Paused))
+            Home.Tick();
         if (working && Stage == RunStage.Learn && buyingBooks) Books.Tick();
         if (DateTime.UtcNow < nextCheck) return;
         nextCheck = DateTime.UtcNow + CheckEvery;
@@ -432,7 +430,7 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         try
         {
             if (which == Worker.Fish) Fish.Tick();
-            else Gather.Tick();
+            else Gather.Tick(finishOnly: Phase == RunPhase.Pausing);
         }
         catch (Exception e)
         {

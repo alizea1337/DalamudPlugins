@@ -12,7 +12,11 @@ namespace Provenance.Core.Logic.Run;
 /// plus what the order still needs. GatherBuddy Reborn counts only the main bags, so anything taken
 /// from the saddlebag is already part of <paramref name="Remaining"/>.
 /// </param>
-public readonly record struct GatherTarget(uint ItemId, Supply Supply, int Remaining, uint Target);
+public readonly record struct GatherTarget(uint ItemId, Supply Supply, int Remaining, uint Target)
+{
+    /// <summary>Included in the displayed order quantity, but already gathered before this run.</summary>
+    public int PreviouslyGathered { get; init; }
+}
 
 public static class GatherTargets
 {
@@ -22,10 +26,11 @@ public static class GatherTargets
     /// <param name="bagCount">Count of the item in the main bags as GatherBuddy Reborn counts it.</param>
     public static List<GatherTarget> Build(Plan plan, Func<uint, int> bagCount)
         => plan.Lines
-            .Where(l => IsGatherSupply(l.Supply) && l.Remaining > 0)
+            .Where(l => IsGatherSupply(l.Supply) && (l.Remaining > 0 || l.TimedProgress > 0))
             .OrderBy(l => l.Supply == Supply.GatherTimed ? 1 : 0)
             .ThenBy(l => l.ItemId)
-            .Select(l => new GatherTarget(l.ItemId, l.Supply, l.Remaining, (uint)Math.Max(0, bagCount(l.ItemId) + l.Remaining)))
+            .Select(l => new GatherTarget(l.ItemId, l.Supply, l.Remaining + l.TimedProgress, (uint)Math.Max(0, bagCount(l.ItemId) + l.Remaining))
+                { PreviouslyGathered = l.TimedProgress })
             .ToList();
 
     /// <summary>Still to gather for one target: GatherBuddy Reborn's own rule, the bags must hold the target.</summary>

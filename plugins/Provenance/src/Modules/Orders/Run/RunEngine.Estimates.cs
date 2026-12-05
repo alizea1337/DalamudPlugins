@@ -21,7 +21,7 @@ internal sealed partial class RunEngine
         var t = core.Config.Timings;
         var changed = false;
         var land = Targets.Where(x => x.Supply != Supply.Fish).ToList();
-        var gathered = land.Sum(x => x.Remaining);
+        var gathered = land.Sum(x => x.Remaining - x.PreviouslyGathered);
         if (landActiveSeconds >= 60 && gathered >= 10 && !land.Any(x => GameState.GatheredAsCollectable(x.ItemId)))
         {
             t.GatheredPerMinute = Math.Clamp(Timings.Blend(t.GatheredPerMinute, gathered / (landActiveSeconds / 60)), 1, 120);

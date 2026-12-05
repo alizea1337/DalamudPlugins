@@ -11,11 +11,14 @@ internal sealed partial class RunEngine
 {
     // ------------------------------------------------------------------ controls
 
+    private bool LandWorkInProgress => Gather.OpeningNode || Gather.NodeWindowOpen || Gather.UpkeepBusy || UpkeepOpen;
+
     /// <summary>Soft pause: finishes the node being gathered, the catch under way or the item being crafted, then stops.</summary>
     public void Pause()
     {
         if (Phase != RunPhase.Running) return;
         Phase = RunPhase.Pausing;
+        if (placeBetween) CancelNodeTrip();
         if (Crafting)
         {
             Crafter.RequestPause();
@@ -39,6 +42,12 @@ internal sealed partial class RunEngine
             // The rod stays out between casts: the fisher lands the catch under way, then reels in.
             Fish.RequestPause();
             Headline = Fish.View is { Spear: true } ? L("Pausing after this node") : L("Pausing after this catch");
+        }
+        else if (Stage == RunStage.Gather && !placeBetween && !LandWorkInProgress)
+        {
+            CancelNodeTrip();
+            Gather.Pause();
+            Headline = L("Pausing");
         }
         else Headline = L("Pausing after this node");
         Add(L("Pause asked for; finishing what's under way first."), false);
@@ -142,6 +151,11 @@ internal sealed partial class RunEngine
         Gather.Stop();
         StopFisher();
         var skipped = Crafter.History.Where(h => h.Skipped != null).ToList();
+        if (skipped.Count == 0 && timedOrderGathering?.Complete() == true)
+        {
+            core.Config.Save();
+            plans.Invalidate();
+        }
         var skippedList = string.Join("; ", skipped.Select(h => $"{core.Plans.Catalog!.ItemName(h.Job.Recipe.ItemId)} ({h.Skipped})"));
         var detail = skipped.Count == 0
             ? L("Everything for this order is gathered and crafted.")

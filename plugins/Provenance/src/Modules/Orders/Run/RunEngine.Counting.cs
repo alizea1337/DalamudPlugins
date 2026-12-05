@@ -25,10 +25,25 @@ internal sealed partial class RunEngine
         return set;
     }
 
-    /// <summary>Still to gather for one target: bags plus what crafting already used, against the target.</summary>
-    public int Left(GatherTarget t) => GatherTargets.Left(t, CountedAsGathered);
+    /// <summary>Timed order lines keep their earned quantity. Other targets count bags plus what crafting used.</summary>
+    public int Left(GatherTarget t) => timedOrderGathering?.Left(t, CountedAsGathered) ?? GatherTargets.Left(t, CountedAsGathered);
 
     private int CountedAsGathered(uint itemId) => BagNq(itemId) + consumed.GetValueOrDefault(itemId);
+
+    private void ObserveTimedSlot(uint? item)
+    {
+        if (timedOrderGathering == null) return;
+        if (!Services.Framework.IsInFrameworkUpdateThread || !Services.ClientState.IsLoggedIn || !Services.PlayerState.IsLoaded
+            || Services.PlayerState.ContentId != timedOrderGathering.Character || GameState.AreaLoads.Loading
+            || Services.Objects.LocalPlayer is not { IsDead: false })
+        {
+            timedOrderGathering.ForgetSlot();
+            return;
+        }
+        if (!timedOrderGathering.ObserveSlot(item, BagNq)) return;
+        core.Config.Save();
+        plans.Invalidate();
+    }
 
     /// <summary>What counts as gathered: normal-quality items in the main bags, and the collectables of items that only come as collectables.</summary>
     private static int BagNq(uint itemId) => GameState.GatheredInBags(itemId);
@@ -79,7 +94,13 @@ internal sealed partial class RunEngine
     private List<(uint ItemId, int Keep)> TargetExtras()
         // Reduction results stay: how many a reduction gives is up to chance, and they're worth keeping.
         => Targets.Where(t => !Items.IsCrystal(t.ItemId) && t.Supply != Supply.Reduce && (Settings.DiscardTimedExtras || !Windowed(t)))
-            .Select(t => (t.ItemId, Math.Max(0, (int)t.Target - consumed.GetValueOrDefault(t.ItemId)))).ToList();
+            .Select(t =>
+            {
+                var keep = Math.Max(0, (int)t.Target - consumed.GetValueOrDefault(t.ItemId));
+                if (timedOrderGathering?.ExtraGathered(t) is { } extra)
+                    keep = Math.Max(keep, BagNq(t.ItemId) - extra);
+                return (t.ItemId, keep);
+            }).ToList();
 
     /// <summary>
     /// Fish caught on the side to throw away (Settings), each with how many to keep, in the same count as

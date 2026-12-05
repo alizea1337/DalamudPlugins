@@ -58,10 +58,12 @@ internal sealed partial class RunEngine
         return false;
     }
 
+    private static bool InDuty => GameState.InDuty;
+
     /// <summary>A duty pop takes over: pause gathering, fishing or crafting, carry on once the duty is over.</summary>
     private bool HandleDuty()
     {
-        var inDuty = GameState.InDuty;
+        var inDuty = InDuty;
         if (inDuty && !pausedForDuty)
         {
             if (Stage == RunStage.Hunt) Hunt.InterruptQuiet(CalmInterruption.Duty);

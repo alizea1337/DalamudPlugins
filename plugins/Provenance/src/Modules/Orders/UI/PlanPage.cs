@@ -777,7 +777,7 @@ internal sealed class PlanPage : Page
         var chipX = tx + ImGui.CalcTextSize(name).X + 10 * s;
 
         // Right: still to get, then have/need with a bar. Laid out first, so the chips know how much room they have.
-        var have = line.FromStock;
+        var have = line.Covered;
         var need = line.Needed;
         var done = line.Remaining == 0;
         var count = $"{have}/{need}";
@@ -965,7 +965,9 @@ internal sealed class PlanPage : Page
     private string RowTooltip(PlanLine line, GameCatalog catalog)
     {
         var hqMaterial = line.Hq && !line.IsTarget;
-        var tip = hqMaterial
+        var tip = line.TimedProgress > 0
+            ? L($"Gathered {line.TimedProgress:N0} of {line.Needed:N0} for this order.")
+            : hqMaterial
             ? L($"The whole order needs {line.Needed:N0} in high quality; you have {line.FromStock:N0} HQ. It goes into an HQ item, and HQ ingredients start that craft with quality, so the run makes these HQ too.")
             : L($"The whole order needs {line.Needed:N0}; you have {line.FromStock:N0}.");
         if (line.Supply == Supply.Craft && line.Recipe != null && line.Crafts > 0)

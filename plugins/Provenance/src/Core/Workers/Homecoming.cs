@@ -38,6 +38,7 @@ internal sealed unsafe class Homecoming
     private GameCatalog.Inn? inn;
     private Teleporter.Destination? home;
     private SavedPlace? spot;
+    private bool allowLocalTeleport = true;
     private bool teleported;
     private int legs;
     /// <summary>Where the last walk ends: somewhere within the place's radius of its point, and how close to get to that.</summary>
@@ -89,6 +90,7 @@ internal sealed unsafe class Homecoming
         inn = null;
         home = null;
         spot = null;
+        allowLocalTeleport = true;
         teleported = false;
         legs = 0;
         tries = 0;
@@ -157,7 +159,7 @@ internal sealed unsafe class Homecoming
     /// </summary>
     /// <param name="ticked">What the place has to stay ticked for ("Craft here", "Go here when a run ends"): removed or
     /// unticked on the way, the trip ends with <see cref="Dropped"/>. Null: only that it stays in the list.</param>
-    public bool BeginSpot(SavedPlace s, Func<SavedPlace, bool>? ticked = null)
+    public bool BeginSpot(SavedPlace s, Func<SavedPlace, bool>? ticked = null, bool allowLocalTeleport = true)
     {
         Reset();
         noted = Step.Idle;
@@ -170,6 +172,7 @@ internal sealed unsafe class Homecoming
         }
         if (PlaceReach.IsAt(core, s)) return false;
         spot = s;
+        this.allowLocalTeleport = allowLocalTeleport;
         stillWanted = p => PlaceChooser.StillWanted(core, p, ticked ?? (_ => true));
         if (s.Id == 0)
         {
@@ -256,8 +259,8 @@ internal sealed unsafe class Homecoming
         var estateWalk = next == Then.Door || (next == Then.Done && spot?.IsHome == true);
         var wardWalk = spot?.InHousingWard == true;
         travel.OnFoot = estateWalk;
-        travel.AllowInZoneTeleport = !estateWalk && !wardWalk;
-        travel.GoTo(what, territory, xz, within, exact, useAethernet: !estateWalk, useSavedLanding: !estateWalk && !wardWalk);
+        travel.AllowInZoneTeleport = allowLocalTeleport && !estateWalk && !wardWalk;
+        travel.GoTo(what, territory, xz, within, exact, useAethernet: allowLocalTeleport && !estateWalk, useSavedLanding: !estateWalk && !wardWalk);
         arrivalLoad = null;
         then = next;
         step = Step.Travel;

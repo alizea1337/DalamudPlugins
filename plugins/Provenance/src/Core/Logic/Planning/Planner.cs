@@ -263,6 +263,16 @@ public static class Planner
             }
             line.Needed = needed;
             line.FromStock = Math.Min(stock, line.Needed);
+            if (ignoreStock && line.Supply == Supply.GatherTimed && options.TimedGatheringCharacter != 0 && exactRecipe == null)
+            {
+                var matching = targets.Where(t => t.ItemId == id);
+                var gathered = matching.Sum(t => (long)(t.TimedGathered?.GetValueOrDefault(options.TimedGatheringCharacter) ?? 0));
+                // A delivered quantity can have left the bags. Materials for a recipe still have to be available.
+                var ordered = matching.Sum(t => t.Quantity);
+                var missingMaterials = Math.Max(0, needed - ordered - Math.Max(0, owned.GetValueOrDefault(id)));
+                line.TimedProgress = (int)Math.Clamp(gathered, 0, needed - missingMaterials);
+                line.FromStock = Math.Max(0, line.TimedProgress - ordered);
+            }
             if (line.IsTarget && options.CountOwnedTargets && options.OwnedForTarget != null)
             {
                 var orderedQuantity = targets.Where(t => t.ItemId == id).Sum(t => t.Quantity);

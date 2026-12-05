@@ -3,6 +3,10 @@ using System.Collections.Generic;
 using System.Linq;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
+using Provenance.Core.Logic.Catalog;
+using Provenance.Core.Logic.Gathering;
+using Provenance.Core.Logic.Timing;
+using Provenance.Core.Workers.Gathering;
 using Provenance.Modules.Orders.Logic;
 using static Provenance.Core.Logic.Text.Loc;
 
@@ -11,27 +15,51 @@ namespace Provenance.Modules.Orders.Run;
 // The order run: going ahead to where the next timed node spawns.
 internal sealed partial class RunEngine
 {
+    private readonly TimedNodeGear tripGear = new();
+    private readonly Dictionary<uint, GatherPoint[]> timedSites = new();
+    private readonly Dictionary<uint, bool> reachableZones = new();
+    private (uint Territory, uint World) sitesLocation;
+    private DateTimeOffset refreshSitesAt;
     /// <summary>
-    /// While only closed timed nodes are left: go to where the next one spawns, so crafting and waiting
-    /// happen there and gathering starts the moment it opens. True while the trip is under way. Only
-    /// while the gatherer is the worker and no fish window comes first (the fisher goes ahead by itself).
+    /// Equip the gatherer for a closed node and set out inside the travel lead. The fisher manages its own lead.
     /// </summary>
     private bool TickNodeTrip(GatherDecision decision, bool busy)
     {
         var catalog = core.Plans.Catalog!;
+        var now = DateTimeOffset.UtcNow;
+        var lead = TimeSpan.FromMinutes(Settings.TimedLeadMinutes);
         if (tripSpot is { } spot)
         {
             var name = catalog.ItemName(tripItem);
-            // The node's own window: other windows (fish) don't end this trip early.
-            if (Core.Logic.Timing.Eorzea.UntilOpen(spot.Mask, DateTimeOffset.UtcNow) is not { } left || left <= TripCutoff
-                || worker != Worker.Land || Fish.HasWorkNow)
+            if (!AvailableSites(tripItem, now).Any(p => p.BaseId == spot.BaseId && p.TerritoryId == spot.TerritoryId && p.Mask == spot.Mask)
+                || Gather.TimedWindows.Wait(spot.TerritoryId, spot.BaseId, spot.Mask, now) is not { } left || left <= TimeSpan.Zero
+                || decision.Mode == GatherMode.Gather && decision.NextWindow.GetValueOrDefault() == TimeSpan.Zero
+                || !Settings.TravelAhead || !TimedNodePreparation.WithinLead(left, lead)
+                || worker != Worker.Land || busy || Fish.Busy || Fish.HasWorkNow)
             {
                 EndNodeTrip();
                 return false;
             }
             if (Gather.Running) Gather.Pause();
-            nodeTrip.Tick();
+            if (GameState.AreaLoads.Loading) return true;
             Headline = L($"Heading to the {name} node (opens in {Short(left)})");
+            if (nodeTrip.Current == Travel.State.Idle || !TimedNodeGear.Ready(spot.ClassJobId, spot.TerritoryId))
+            {
+                if (nodeTrip.Moving) nodeTrip.Cancel();
+                if (!tripGear.Tick(spot.ClassJobId, spot.TerritoryId, out var status, out var failure))
+                {
+                    Detail = status;
+                    if (failure != null) Stop(failure, true, now: true);
+                    return true;
+                }
+            }
+            else tripGear.Reset();
+            if (nodeTrip.Current == Travel.State.Idle)
+            {
+                if (Near(spot)) { EndNodeTrip(); return false; }
+                nodeTrip.GoTo(L($"the {name} node"), spot.TerritoryId, spot.Position, Math.Clamp(spot.Radius * 0.4f, 15f, 40f), null);
+            }
+            nodeTrip.Tick();
             Detail = nodeTrip.Status;
             if (nodeTrip.Current == Travel.State.Failed)
             {
@@ -46,23 +74,21 @@ internal sealed partial class RunEngine
             return false;
         }
 
-        if (busy || worker != Worker.Land || Fish.Busy || Fish.HasWorkNow || !Settings.TravelAhead || DateTime.UtcNow < nextTripCheck) return false;
-        // Crafting meanwhile somewhere safe instead (a crafting place, or an aetheryte in the node's zone): no flight
-        // out to the node first.
-        if (decision.Mode == GatherMode.CraftMeanwhile && WillCraftMeanwhile(decision.NextWindow ?? TimeSpan.Zero)) return false;
-        // Only while nothing but closed windows is left.
-        if (decision.NextWindow is not { } soonest || soonest <= TripCutoff * 3) return false;
+        if (busy || worker != Worker.Land || Fish.Busy || Fish.HasWorkNow || DateTime.UtcNow < nextTripCheck) return false;
+        // The schedule includes all sites. A window on a locked site can appear open while the gatherer is waiting.
+        var scheduledWait = decision.NextWindow.GetValueOrDefault();
+        if (scheduledWait <= TimeSpan.Zero && (!Gather.Waiting || Gather.WaitingToRetry)) return false;
         nextTripCheck = DateTime.UtcNow.AddSeconds(10);
-        if (NextTimedSpot() is not { } next || next.Wait <= TripCutoff * 3) return false;
+        if (NextTimedSpot() is not { } next || next.Wait <= TimeSpan.Zero) return false;
         // A fish window comes first: the fisher goes there in time by itself.
         if (SoonestFishWindow() is { } fish && fish.Wait < next.Wait) return false;
-        if (Near(next.Spot)) return false;
+        if (!TimedNodePreparation.ShouldSetOut(next.Wait, lead, Settings.TravelAhead, Near(next.Spot))
+            || Eorzea.IsUp(next.Spot.Mask, now) || tripFailed.Contains(next.Spot)) return false;
 
         Gather.Pause();
         tripSpot = next.Spot;
         tripItem = next.ItemId;
-        // Aim for the middle of the spawn area; anywhere well inside it is close enough.
-        nodeTrip.GoTo(L($"the {catalog.ItemName(next.ItemId)} node"), next.Spot.TerritoryId, next.Spot.Position, Math.Clamp(next.Spot.Radius * 0.4f, 15f, 40f), null);
+        tripGear.Reset();
         Add(L($"Heading to where {catalog.ItemName(next.ItemId)} spawns while its node is closed."), false);
         return true;
     }
@@ -72,20 +98,46 @@ internal sealed partial class RunEngine
     {
         var catalog = core.Plans.Catalog!;
         var now = DateTimeOffset.UtcNow;
-        var reach = new Dictionary<uint, bool>();
         (uint, TimedSpot, TimeSpan)? best = null;
         var bestWait = TimeSpan.MaxValue;
         foreach (var t in workTargets.Where(t => Timed(t) && WorkLeft(t) > 0 && !Gather.Unreachable.Contains(t.ItemId)))
             foreach (var s in catalog.TimedSpots(t.ItemId))
             {
-                if (tripFailed.Contains(s) || Core.Logic.Timing.Eorzea.UntilOpen(s.Mask, now) is not { } wait) continue;
+                if (tripFailed.Contains(s) && s.TerritoryId != Services.ClientState.TerritoryType) continue;
+                if (!AvailableSites(t.ItemId, now).Any(p => p.BaseId == s.BaseId && p.TerritoryId == s.TerritoryId && p.Mask == s.Mask)) continue;
+                if (Gather.TimedWindows.Wait(s.TerritoryId, s.BaseId, s.Mask, now) is not { } wait) continue;
                 if (wait > bestWait || (wait == bestWait && s.TerritoryId != Services.ClientState.TerritoryType)) continue;
-                if (!(reach.TryGetValue(s.TerritoryId, out var ok) ? ok : reach[s.TerritoryId] = Teleporter.CanReach(s.TerritoryId))) continue;
                 best = (t.ItemId, s, wait);
                 bestWait = wait;
             }
         return best;
     }
+
+    // Level, folklore and teleport access change infrequently. Window times and harvested sites are checked live.
+    private GatherPoint[] AvailableSites(uint item, DateTimeOffset now)
+    {
+        var territory = Services.ClientState.TerritoryType;
+        var world = Services.Objects.LocalPlayer?.CurrentWorld.RowId ?? 0;
+        if ((territory, world) != sitesLocation || now >= refreshSitesAt)
+        {
+            timedSites.Clear();
+            reachableZones.Clear();
+            sitesLocation = (territory, world);
+            refreshSitesAt = now.AddSeconds(30);
+        }
+        if (timedSites.TryGetValue(item, out var sites)) return sites;
+        var catalog = core.Plans.Catalog!;
+        bool CanReach(uint zone) => zone == territory || (reachableZones.TryGetValue(zone, out var ok) ? ok : reachableZones[zone] = Teleporter.CanReach(zone));
+        return timedSites[item] = catalog.GatherPoints(item)
+            .Where(p => p.Timed && Gatherer.OnGatheringWorld(p) && catalog.Gather.Positions(p.PointId).Count > 0)
+            .DistinctBy(p => (p.TerritoryId, p.BaseId, p.Mask))
+            .Where(p => PlanService.JobLevel(p.ClassJobId) >= p.Level && (p.Tome == 0 || ItemUnlocks.IsLearned(p.Tome)) && CanReach(p.TerritoryId))
+            .ToArray();
+    }
+
+    private TimeSpan? LandWait(uint item, DateTimeOffset now, bool closed = false)
+        => AvailableSites(item, now).Select(p => Gather.TimedWindows.Wait(p.TerritoryId, p.BaseId, p.Mask, now))
+            .Where(wait => !closed || wait > TimeSpan.Zero).Min();
 
     private static bool Near(TimedSpot spot)
     {
@@ -102,6 +154,12 @@ internal sealed partial class RunEngine
 
     private void CancelNodeTrip()
     {
+        tripGear.Reset();
+        if (placeBetween)
+        {
+            Home.Cancel();
+            placeBetween = false;
+        }
         if (tripSpot == null) return;
         nodeTrip.Cancel();
         tripSpot = null;

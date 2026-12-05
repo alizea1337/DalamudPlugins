@@ -10,6 +10,7 @@ using Provenance.Core.Game;
 using Provenance.Core.Logic.Catalog;
 using Provenance.Core.Logic.Character;
 using Provenance.Core.Logic.SavedPlaces;
+using Provenance.Core.Workers.Gathering;
 using Provenance.Modules.Logbook.Logic;
 using static Provenance.Core.Logic.Text.Loc;
 
@@ -68,6 +69,7 @@ internal sealed class GatheringSurvey
         uint missingTome = 0;
         var level = int.MaxValue;
         var anyUnlocked = false;
+        var needsHomeWorld = false;
         var options = new List<GatheringSite>();
         foreach (var point in catalog.GatherPoints(discovery.NodeItemId))
         {
@@ -75,6 +77,7 @@ internal sealed class GatheringSurvey
             level = Math.Min(level, point.Level);
             if (job.Level < point.Level) continue;
             if (point.Tome != 0 && !TomeRead(point.Tome)) { missingTome = point.Tome; continue; }
+            if (!Gatherer.OnGatheringWorld(point)) { needsHomeWorld = true; continue; }
             anyUnlocked = true;
             if (Site(point) is { } site) options.Add(site);
         }
@@ -82,6 +85,7 @@ internal sealed class GatheringSurvey
             return (new LogOpportunity(pick.Site.TravelSeconds, pick.OpensAt, DepartsAt: pick.DepartsAt,
                 ArrivesAt: now.AddSeconds(pick.Site.TravelSeconds)), pick.Site);
         if (level != int.MaxValue && job.Level < level) return Block(L($"Requires {ClassJobs.Abbreviation(jobId)} level {level}."));
+        if (!anyUnlocked && needsHomeWorld) return Block(L("Return to your Home World to gather at timed nodes."));
         if (!anyUnlocked && missingTome != 0) return Block(L($"Read {catalog.ItemName(missingTome)}."));
         return Block(L("No reachable gathering point with a known position and opening time."));
     }

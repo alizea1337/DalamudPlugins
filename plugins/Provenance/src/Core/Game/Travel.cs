@@ -169,6 +169,7 @@ internal sealed unsafe partial class Travel
     public string Status { get; private set; } = "";
     public string? Failure { get; private set; }
     public bool Done => Current is State.Arrived or State.Failed;
+    public bool Moving => Current == State.Walking || (Current is State.ToCrystal or State.ToFirmament && crystalTrip?.Moving == true);
 
     /// <summary>Navigation is handling a transport event on this walk or on its approach to a crystal.</summary>
     public LinkEventState TransportEvent => Current switch

@@ -563,7 +563,7 @@ internal sealed unsafe partial class Travel
     }
 
     /// <summary>General action "Dismount", when the game allows it now (from the air the mount comes straight down first).</summary>
-    private static void GetOff()
+    internal static void GetOff()
     {
         var am = ActionManager.Instance();
         if (am != null && am->GetActionStatus(ActionType.GeneralAction, Dismount) == 0) am->UseAction(ActionType.GeneralAction, Dismount);

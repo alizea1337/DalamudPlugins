@@ -1,5 +1,7 @@
 using System;
 using System.Linq;
+using System.Numerics;
+using Provenance.Core.Game;
 using Provenance.Core.Logic.SavedPlaces;
 using Provenance.Core.Workers;
 using Provenance.Modules.Orders.Logic;
@@ -24,9 +26,8 @@ internal sealed partial class RunEngine
     /// The crafting place to go to for crafting while the nodes are closed, when the wait is long enough to go there and
     /// come back: the one the Places page's rules pick, when that's a place and not here already.
     /// </summary>
-    private SavedPlace? MeanwhilePlace(TimeSpan? next)
+    private SavedPlace? MeanwhilePlace()
     {
-        if (!Settings.CraftWhileWaiting || next is not { } n || n < PlaceTripWait || !Crafter.HasReadyWork()) return null;
         var (at, place) = CraftingPlace();
         return at == CraftAt.Place && place != null && !PlaceReach.IsAt(core, place) ? place : null;
     }
@@ -37,41 +38,94 @@ internal sealed partial class RunEngine
     /// </summary>
     private bool SafeHere() => PlaceReach.SafeHere() || core.Config.Places.List.Any(p => p.CraftHere && PlaceReach.IsAt(core, p));
 
-    /// <summary>
-    /// Somewhere safe to craft while waiting: the aetheryte in the zone of the next timed node that's nearest to where
-    /// it spawns (else the one nearest here), as a spot to walk to. Null when the zone has no aetheryte to go to.
-    /// </summary>
-    private SavedPlace? SafePlace()
+    private bool TickBetweenWindows(GatherDecision decision, bool work)
     {
-        var next = NextTimedSpot();
-        var territory = next?.Spot.TerritoryId ?? Services.ClientState.TerritoryType;
-        var near = next is { } n ? n.Spot.Position
-            : Services.Objects.LocalPlayer is { } me ? new System.Numerics.Vector2(me.Position.X, me.Position.Z) : System.Numerics.Vector2.Zero;
-        return PlaceReach.AetheryteSpot(territory, near);
+        var now = DateTimeOffset.UtcNow;
+        var action = gatheringWait.Next(decision, work, placeBetween, now, TimeSpan.FromMinutes(Settings.TimedLeadMinutes), hosted);
+        if (action == WaitAction.Gather)
+        {
+            if (placeBetween) HandBackToGathering(log: false);
+            return false;
+        }
+        var craft = decision.Mode == GatherMode.CraftMeanwhile;
+        var next = decision.NextWindow!.Value;
+        if (action == WaitAction.ContinueTrip)
+        {
+            Headline = (craft ? "Going to craft at " : "Going to wait at ") + placeBetweenWhat;
+            Detail = Home.Status;
+            if (!Home.Finished) return true;
+            if (Home.Failure != null || Home.Dropped || !SafeHere())
+            {
+                var why = Home.Failure ?? (Home.Dropped ? "The place is no longer available." : "This spot is outside the safe area.");
+                NoteFailed(placeBetweenId, placeBetweenWhat);
+                WaitTripFailed($"Couldn't get to {placeBetweenWhat}. {why}");
+            }
+            else if (craft)
+            {
+                placeBetween = false;
+                StartCraftingBetween(next);
+            }
+            else HandBackToGathering(log: false);
+            return true;
+        }
+
+        // A ready recipe can use a preferred crafting place. Every other unsafe wait uses the same trip budget.
+        var safeHere = SafeHere();
+        if (action == WaitAction.Stand)
+        {
+            if (placeBetween) HandBackToGathering(log: false);
+            if (safeHere && craft) { StartCraftingBetween(next); return true; }
+            Headline = WaitingHeadline();
+            Detail = gatheringWait.Status;
+            return true;
+        }
+        if (Services.Objects.LocalPlayer is not { IsDead: false } me || GameState.AreaLoads.Loading || InDuty) return false;
+        var here = new Vector2(me.Position.X, me.Position.Z);
+        var (place, standReason) = GatheringWait.Destination(action, safeHere, () => craft ? MeanwhilePlace() : null,
+            () => PlaceReach.AetheryteSpot(Services.ClientState.TerritoryType, here),
+            () => PlaceChooser.SavedWaitPlace(core, placesFailed) ??
+                (NextTimedSpot() is { } n ? PlaceReach.AetheryteSpot(n.Spot.TerritoryId, n.Spot.Position) : null));
+        if (standReason != null)
+        {
+            Headline = WaitingHeadline();
+            Detail = standReason;
+            return true;
+        }
+        if (place == null && safeHere)
+        {
+            if (craft) StartCraftingBetween(next);
+            return craft;
+        }
+        if (place == null || !Home.BeginSpot(place, p => p.CraftHere, allowLocalTeleport: action != WaitAction.LocalCrystal))
+        {
+            WaitTripFailed("Couldn't find a reachable safe place.");
+            return true;
+        }
+        Gather.Pause();
+        Fish.Pause();
+        placeBetween = true;
+        placeBetweenId = place.Id;
+        placeBetweenWhat = place.Id == 0 ? place.Zone : PlaceWords.Describe(place);
+        Headline = (craft ? "Going to craft at " : "Going to wait at ") + placeBetweenWhat;
+        Detail = Home.Status;
+        Add(Headline + ".", false);
+        return true;
     }
 
-    /// <summary>Crafting meanwhile will happen: at a crafting place, here (safe already), or at an aetheryte with time to go.</summary>
-    private bool WillCraftMeanwhile(TimeSpan next)
-        => Settings.CraftWhileWaiting && Crafter.HasReadyWork()
-           && (MeanwhilePlace(next) != null || SafeHere() || (next >= SafeTripWait && SafePlace() != null));
+    private void WaitTripFailed(string why)
+    {
+        if (placeBetween) HandBackToGathering(log: false);
+        gatheringWait.Failed(DateTimeOffset.UtcNow, why);
+        Headline = WaitingHeadline();
+        Detail = gatheringWait.Status;
+        Add(Detail, true);
+    }
 
     /// <summary>A crafting place a trip couldn't reach: left out of the choice for the rest of the session (a spot by an aetheryte isn't a place).</summary>
     private void NoteFailed(int placeId, string what)
     {
         if (placeId == 0 || !placesFailed.Add(placeId)) return;
         Add(L($"{Capital(what)} is left out for the rest of this session."), false);
-    }
-
-    /// <summary>Sets off to craft somewhere safe while the nodes are closed (the trip is ticked by <see cref="TickPlaceBetween"/>).</summary>
-    private void GoCraftAt(string label, TimeSpan next)
-    {
-        CancelNodeTrip();
-        Gather.Pause();
-        Fish.Pause();
-        placeBetween = true;
-        placeBetweenWhat = label;
-        Headline = L($"Going to craft at {label}");
-        Add(CraftMeanwhileReason(next) + "; " + L($"crafting at {label} in the meantime, away from monsters."), false);
     }
 
     /// <summary>
@@ -85,7 +139,7 @@ internal sealed partial class RunEngine
         Fish.Pause();
         craftingBetween = true;
         yielding = false;
-        safeWaitSaid = false;
+        gatheringWait.Reset();
         Crafter.Resume();
         Headline = CraftingWhile();
         Add(CraftMeanwhileReason(next) + "; " + L("crafting in the meantime."), false);
@@ -97,35 +151,9 @@ internal sealed partial class RunEngine
     /// </summary>
     private void TickPlaceBetween()
     {
+        if (GameState.AreaLoads.Loading && !Home.Finished) { Detail = Home.Status; return; }
         var decision = Decide();
         NextWindow = decision.NextWindow;
-        Detail = Home.Status;
-        if (!Home.Finished)
-        {
-            Headline = L($"Going to craft at {placeBetweenWhat}");
-            if (decision.Mode != GatherMode.CraftMeanwhile)
-            {
-                Add(L($"A window opens soon; back to the nodes instead of crafting at {placeBetweenWhat}."), false);
-                HandBackToGathering(log: false);
-            }
-            return;
-        }
-        placeBetween = false;
-        if (Home.Dropped)
-        {
-            Add(L($"{Capital(placeBetweenWhat)} is no longer a crafting place; back to the nodes."), false);
-            HandBackToGathering(log: false);
-            return;
-        }
-        if (Home.Failure is { } why)
-        {
-            Add(L($"Couldn't get to {placeBetweenWhat}: {why} Waiting for the window instead."), true);
-            NoteFailed(placeBetweenId, placeBetweenWhat);
-            safeWaitSaid = true;
-            HandBackToGathering(log: false);
-            return;
-        }
-        if (decision.Mode != GatherMode.CraftMeanwhile) { HandBackToGathering(log: false); return; }
-        StartCraftingBetween(decision.NextWindow ?? TimeSpan.Zero);
+        TickBetweenWindows(decision, WantedWorker().Work || Fish.Busy || Fish.HasWorkNow);
     }
 }

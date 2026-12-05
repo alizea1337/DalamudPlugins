@@ -28,6 +28,7 @@ internal sealed partial class RunEngine
         onlyUnreachableSince = null;
         fishWaits.Clear();
         fishWindowsEnd = default;
+        refreshSitesAt = default;
         usedAsBait.Clear();
     }
 
@@ -97,15 +98,13 @@ internal sealed partial class RunEngine
     /// <summary>A land target is up now or opens within the lead, going by the targets alone.</summary>
     private bool LandWorkByTargets()
     {
-        var catalog = core.Plans.Catalog!;
         var now = DateTimeOffset.UtcNow;
         var lead = TimeSpan.FromMinutes(Settings.TimedLeadMinutes);
         foreach (var t in workTargets)
         {
             if (t.Supply == Supply.Fish || WorkLeft(t) <= 0 || Gather.Unreachable.Contains(t.ItemId)) continue;
             if (!Timed(t)) return true;
-            var mask = catalog.TimedMask(t.ItemId);
-            if (mask == 0 || Core.Logic.Timing.Eorzea.UntilOpen(mask, now) is { } w && w <= lead) return true;
+            if (LandWait(t.ItemId, now) is { } w && w <= lead) return true;
         }
         return false;
     }
@@ -116,12 +115,10 @@ internal sealed partial class RunEngine
     /// </summary>
     private TimeSpan? LandNextWindow(bool closed = false)
     {
-        var catalog = core.Plans.Catalog!;
         var now = DateTimeOffset.UtcNow;
         TimeSpan? best = null;
         foreach (var t in workTargets.Where(t => Timed(t) && WorkLeft(t) > 0 && !Gather.Unreachable.Contains(t.ItemId)))
-            if (catalog.TimedMask(t.ItemId) is var mask and not 0 && Core.Logic.Timing.Eorzea.UntilOpen(mask, now) is { } w
-                && (!closed || w > TimeSpan.Zero) && (best == null || w < best))
+            if (LandWait(t.ItemId, now, closed) is { } w && (best == null || w < best))
                 best = w;
         return best;
     }

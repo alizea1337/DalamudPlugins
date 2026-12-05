@@ -53,6 +53,17 @@ internal static class PlaceChooser
     }
 
     /// <summary>
+    /// A reachable saved crafting place for a long gathering gap when there is no local crystal.
+    /// </summary>
+    public static SavedPlace? SavedWaitPlace(CoreContext core, IReadOnlySet<int> skip)
+    {
+        var saved = core.Config.Places.List.Where(p => p.CraftHere && !skip.Contains(p.Id)).ToList();
+        if (saved.Count > 0 && PlaceChoice.Pick(Options(PlaceReach.States(core), saved), core.PlaceWatch.Chance) is { } id)
+            return saved.First(p => p.Id == id);
+        return null;
+    }
+
+    /// <summary>
     /// Where a run goes when it ends: the nearest place ticked "Go here when a run ends", this zone's first, picked afresh
     /// each time. Already at one of them: stay (<c>AlreadyThere</c>).
     /// </summary>

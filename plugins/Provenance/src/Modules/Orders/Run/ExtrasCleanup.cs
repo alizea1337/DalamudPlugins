@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Dalamud.Game.ClientState.Conditions;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using Provenance.Core.Game;
+using Provenance.Modules.Orders.Logic;
 using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Orders.Run;
@@ -19,7 +20,7 @@ internal sealed unsafe class ExtrasCleanup
     private static readonly InventoryType[] Bags = { InventoryType.Inventory1, InventoryType.Inventory2, InventoryType.Inventory3, InventoryType.Inventory4 };
     private const int MaxSteps = 12;
 
-    private readonly Queue<(uint ItemId, int Keep, int Start, bool ByCatch)> work = new();
+    private readonly Queue<(uint ItemId, SurplusDiscard Budget, bool ByCatch)> work = new();
     private readonly Action<string, bool> log;
     private readonly Func<uint, string> name;
     private DateTime nextStep;
@@ -49,7 +50,7 @@ internal sealed unsafe class ExtrasCleanup
     private void Enqueue(uint id, int keep, bool byCatch)
     {
         var have = GameState.BagCount(id, false);
-        if (have > keep) work.Enqueue((id, keep, have, byCatch));
+        if (have > keep) work.Enqueue((id, new(have, keep), byCatch));
     }
 
     public void Cancel() => work.Clear();
@@ -61,13 +62,17 @@ internal sealed unsafe class ExtrasCleanup
         // Never with the rod out or a node open: the bags change while fishing or gathering.
         if (c[ConditionFlag.Gathering] || c[ConditionFlag.Fishing] || c[ConditionFlag.Casting] || c[ConditionFlag.BetweenAreas] || c[ConditionFlag.Occupied]) return;
 
-        var (item, keep, start, byCatch) = work.Peek();
-        var have = GameState.BagCount(item, false);
-        var extra = have - keep;
-        Status = byCatch ? L($"Throwing away {Math.Max(0, extra)} {name(item)} caught on the side") : L($"Throwing away {Math.Max(0, extra)} extra {name(item)}");
-        if (extra <= 0)
+        var (item, budget, byCatch) = work.Peek();
+        if (budget.Remaining(GameState.BagCount(item, false)) is not { } extra)
         {
-            log(byCatch ? L($"Threw away {start - have} {name(item)} caught on the side.") : L($"Threw away {start - have} extra {name(item)}."), false);
+            log(L($"The number of {name(item)} in your bags changed. Leaving the remaining stacks alone."), true);
+            Next();
+            return;
+        }
+        Status = byCatch ? L($"Throwing away {extra} {name(item)} caught on the side") : L($"Throwing away {extra} extra {name(item)}");
+        if (extra == 0)
+        {
+            log(byCatch ? L($"Threw away {budget.Discarded} {name(item)} caught on the side.") : L($"Threw away {budget.Discarded} extra {name(item)}."), false);
             Next();
             return;
         }
@@ -79,6 +84,8 @@ internal sealed unsafe class ExtrasCleanup
             return;
         }
 
+        nextStep = DateTime.UtcNow.AddSeconds(1);
+        if (budget.AwaitingDiscard) return;
         var inv = InventoryManager.Instance();
         if (inv == null) return;
         // A stack no bigger than the extra goes whole (the biggest such); otherwise split the extra off the smallest stack.
@@ -97,10 +104,13 @@ internal sealed unsafe class ExtrasCleanup
                 if (smallest == null || qty < smallest.Value.Qty) smallest = (bag, (ushort)i, qty);
             }
         }
-        if (whole is { } w) inv->DiscardItem(w.Bag, w.Slot);
+        if (whole is { } w)
+        {
+            inv->DiscardItem(w.Bag, w.Slot);
+            budget.Sent(w.Qty);
+        }
         else if (smallest is { } sm) inv->SplitItem(sm.Bag, sm.Slot, extra);
         else { Next(); return; }
-        nextStep = DateTime.UtcNow.AddSeconds(1);
     }
 
     /// <summary>

@@ -614,7 +614,7 @@ internal sealed class SettingsPage : Page
         var v = rs.CraftWhileWaiting;
         if (Ui.Checkbox(L("Craft while waiting for timed nodes and fish windows"), ref v)) { rs.CraftWhileWaiting = v; Config.Save(); }
         v = rs.TravelAhead;
-        if (Ui.Checkbox(L("Go to the next timed node while waiting"), ref v, L("Teleports to its zone and rides to where it spawns, then waits there on the mount. When there's crafting to do meanwhile, it's done somewhere safe from monsters instead: a crafting place from the Places page, or an aetheryte in the node's zone."))) { rs.TravelAhead = v; Config.Save(); }
+        if (Ui.Checkbox(L("Go to the next timed node while waiting"), ref v, L("Changes to the gathering job and sets off at the time set under Back to gathering. During longer waits, the run can craft or wait by an aetheryte or at a saved crafting place."))) { rs.TravelAhead = v; Config.Save(); }
         var lead = rs.TimedLeadMinutes;
         if (Ui.SliderSetting(L("Back to gathering"), "##lead", ref lead, 1, 10, L("%d min before"),
                 L("Real minutes before a timed node or fish window opens; enough for the craft under way and the trip there. For fish, \"Be at the fishing hole\" under Fishing counts instead when it is longer.")))

@@ -200,7 +200,7 @@ public sealed class RunSettings
     public bool CraftWhileWaiting { get; set; } = true;
     /// <summary>Real minutes before a timed node opens to hand back to gathering.</summary>
     public int TimedLeadMinutes { get; set; } = 2;
-    /// <summary>While waiting for a timed node, travel to where it spawns (and craft or wait there).</summary>
+    /// <summary>Set out for a timed node within the gathering lead and wait somewhere safe during longer gaps.</summary>
     public bool TravelAhead { get; set; } = true;
     /// <summary>After gathering, throw away what came in over the order's amount (normal quality, main bags).</summary>
     public bool DiscardExtras { get; set; } = true;

@@ -14,6 +14,8 @@ public sealed class OrderLine
     public uint RecipeId { get; set; }
     /// <summary>Craft it in high quality (only matters for crafted items that can be HQ).</summary>
     public bool Hq { get; set; } = true;
+    /// <summary>Progress each character has already made on this timed gathering order.</summary>
+    public Dictionary<ulong, int>? TimedGathered { get; set; }
 
     public OrderLine() { }
 

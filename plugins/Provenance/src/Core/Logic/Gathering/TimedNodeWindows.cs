@@ -1,0 +1,140 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
+using Provenance.Core.Logic.Catalog;
+using Provenance.Core.Logic.Timing;
+
+namespace Provenance.Core.Logic.Gathering;
+
+internal enum SpotArrival { WaitForNode, Approach, Empty, Unreachable }
+
+/// <summary>Availability of individual timed node groups on the current character and world.</summary>
+internal sealed class TimedNodeWindows
+{
+    private readonly Dictionary<(uint Territory, uint Base, uint Mask), DateTimeOffset> resumeAt = new();
+    private sealed class Sweep(DateTimeOffset close)
+    {
+        public readonly DateTimeOffset Close = close;
+        public readonly HashSet<GatheringSpot> Empty = new();
+        public readonly HashSet<GatheringSpot> Failed = new();
+        public string? Failure;
+        public bool Confirming;
+    }
+
+    private readonly Dictionary<(uint Territory, uint Base, uint Mask), Sweep> sweeps = new();
+    private (ulong Character, uint World) owner;
+
+    // Give each wanted slot a turn before repeating one. When swings are scarce, finish the shortest line first.
+    public static uint PickItem(IEnumerable<(uint Item, int Left, int Yield)> wanted, IReadOnlySet<uint> tried, uint current)
+        => wanted.Where(s => s.Left > 0).OrderBy(s => tried.Contains(s.Item))
+            .ThenBy(s => (s.Left - 1) / Math.Max(1, s.Yield)).ThenByDescending(s => s.Item == current)
+            .Select(s => s.Item).FirstOrDefault();
+
+    public bool SetCharacter(ulong character, uint world)
+    {
+        if (owner == (character, world)) return false;
+        owner = (character, world);
+        resumeAt.Clear();
+        sweeps.Clear();
+        return true;
+    }
+
+    public TimeSpan? Wait(uint territory, uint group, uint mask, DateTimeOffset now)
+    {
+        var key = (territory, group, mask);
+        if (!resumeAt.TryGetValue(key, out var resume)) return Eorzea.UntilOpen(mask, now);
+        if (now < resume && Eorzea.UntilOpen(mask, resume) is { } delay) return resume - now + delay;
+        resumeAt.Remove(key);
+        return Eorzea.UntilOpen(mask, now);
+    }
+
+    // At the end of this opening the sheet supplies the next opening, including windows across midnight.
+    public void Harvested(uint territory, uint group, uint mask, DateTimeOffset opened)
+    {
+        if (mask == Eorzea.AllHours || !Eorzea.IsUp(mask, opened)) return;
+        resumeAt[(territory, group, mask)] = Closing(mask, opened);
+        sweeps.Remove((territory, group, mask));
+    }
+
+    private static DateTimeOffset Closing(uint mask, DateTimeOffset opened)
+    {
+        var close = opened.ToUnixTimeMilliseconds() + (long)Math.Round(Eorzea.UpFor(mask, opened).TotalMilliseconds);
+        return DateTimeOffset.FromUnixTimeMilliseconds(close);
+    }
+
+    private Sweep CurrentSweep(uint territory, uint group, uint mask, DateTimeOffset now)
+    {
+        var key = (territory, group, mask);
+        if (!sweeps.TryGetValue(key, out var sweep) || now >= sweep.Close)
+            sweeps[key] = sweep = new(Closing(mask, now));
+        return sweep;
+    }
+
+    // Both kinds of checked spot leave the search, but only empty observations can confirm depletion.
+    public List<GatheringSpot> Remaining(GatherPoint site, IEnumerable<GatheringSpot> spots, Vector3? from, DateTimeOffset now)
+    {
+        var sweep = CurrentSweep(site.TerritoryId, site.BaseId, site.Mask, now);
+        return spots.Where(s => !sweep.Empty.Contains(s) && !AtFailedSpot(sweep, s)).OrderBy(s => from is { } origin ? Vector3.DistanceSquared(origin, s.At) : 0f).ToList();
+    }
+
+    public const float NodeHere = 15f;
+
+    public SpotArrival Arrival(GatherPoint site, GatheringSpot spot, DateTimeOffset now, bool reached, float? liveDistance, DateTimeOffset? skippedUntil)
+    {
+        if (liveDistance.HasValue && skippedUntil > now) return SpotArrival.WaitForNode;
+        if (liveDistance < NodeHere) return SpotArrival.Approach;
+        return ObserveEmpty(site, spot, now, reached, liveDistance.HasValue) ? SpotArrival.Empty : SpotArrival.Unreachable;
+    }
+
+    public void FailedApproach(GatherPoint site, GatheringSpot spot, DateTimeOffset now, string reason)
+    {
+        var sweep = CurrentSweep(site.TerritoryId, site.BaseId, site.Mask, now);
+        sweep.Failed.Add(spot);
+        sweep.Failure = reason;
+    }
+
+    // Called after exhausting the recorded spots. Keep this failure out of the scheduler until a fresh
+    // opening, even if the gatherer's normal group cooldown is shorter than the rest of this window.
+    public string? DeferFailedSweep(GatherPoint site, DateTimeOffset now)
+    {
+        var key = (site.TerritoryId, site.BaseId, site.Mask);
+        if (!sweeps.TryGetValue(key, out var sweep) || now >= sweep.Close || sweep.Failure == null) return null;
+        resumeAt[key] = sweep.Close;
+        return sweep.Failure;
+    }
+
+    // Learned positions merge observations within two yalms. Match a live object to its failed recorded spawn.
+    public bool FailedLiveSpot(GatherPoint site, GatheringSpot live, DateTimeOffset now)
+        => sweeps.TryGetValue((site.TerritoryId, site.BaseId, site.Mask), out var sweep) && now < sweep.Close
+            && AtFailedSpot(sweep, live);
+
+    private static bool AtFailedSpot(Sweep sweep, GatheringSpot spot)
+        => sweep.Failed.Any(s => s.Point == spot.Point && Vector3.DistanceSquared(s.At, spot.At) < 4f);
+
+    public bool ObserveEmpty(GatherPoint site, GatheringSpot spot, DateTimeOffset now, bool reached, bool nodeVisible)
+    {
+        if (!reached || nodeVisible || !Eorzea.IsUp(site.Mask, now)) return false;
+        CurrentSweep(site.TerritoryId, site.BaseId, site.Mask, now).Empty.Add(spot);
+        return true;
+    }
+
+    public bool WasEmpty(GatherPoint site, GatheringSpot spot, DateTimeOffset now)
+        => sweeps.TryGetValue((site.TerritoryId, site.BaseId, site.Mask), out var sweep) && now < sweep.Close && sweep.Empty.Contains(spot);
+
+    public bool RetryAfterSweep(uint territory, uint group, uint mask, DateTimeOffset now)
+    {
+        if (!Eorzea.IsUp(mask, now)) return false;
+        var sweep = CurrentSweep(territory, group, mask, now);
+        if (sweep.Failure != null) return false;
+        if (sweep.Confirming && mask != Eorzea.AllHours)
+        {
+            Harvested(territory, group, mask, now);
+            return true;
+        }
+        sweep.Empty.Clear();
+        sweep.Confirming = true;
+        resumeAt[(territory, group, mask)] = now.AddSeconds(30);
+        return false;
+    }
+}

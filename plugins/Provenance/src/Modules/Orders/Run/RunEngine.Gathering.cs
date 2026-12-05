@@ -16,16 +16,20 @@ internal sealed partial class RunEngine
 {
     private void StartGatherOrCraft()
     {
-        plans.Invalidate();
+        plans.Rebuild();
         var targets = GatherTargets.Build(ActivePlan, BagNq);
-        if (targets.Count > 0) StartGathering(targets);
+        timedOrderGathering = !hosted && !scripPhase && Services.PlayerState.IsLoaded && Services.PlayerState.ContentId != 0
+            ? new(plans.Order, Services.PlayerState.ContentId, core.Config.Stock.CountFinishedItems ? Array.Empty<GatherTarget>() : targets)
+            : null;
+        Gather.ObserveGatheringSlot = timedOrderGathering is { HasTargets: true } ? ObserveTimedSlot : null;
+        Targets = targets;
+        if (targets.Any(t => Left(t) > 0)) StartGathering(targets);
         else StartCrafting();
     }
 
     private void StartGathering(List<GatherTarget> targets)
     {
         Stage = RunStage.Gather;
-        Targets = targets;
         landActiveSeconds = fishActiveSeconds = 0;
         lastGatherTick = DateTime.UtcNow;
         ResetWorkers();
@@ -113,7 +117,7 @@ internal sealed partial class RunEngine
             return;
         }
 
-        if (GatherTargets.AllDone(Targets, CountedAsGathered))
+        if (Targets.All(t => Left(t) == 0))
         {
             if (craftingBetween && Crafter.MidCraft) return; // let the craft finish first
             // The amount is in, but the fish on the line is landed and the rod comes in first.
@@ -186,7 +190,7 @@ internal sealed partial class RunEngine
         WatchStrayNode();
         switch (Phase)
         {
-            case RunPhase.Pausing when busy:
+            case RunPhase.Pausing when busy || worker == Worker.Land && LandWorkInProgress:
                 // The node is gathered to the end; the fisher lands its catch and reels in.
                 if (worker == Worker.Fish) FisherIn();
                 return;
@@ -214,35 +218,8 @@ internal sealed partial class RunEngine
         var (want, work) = WantedWorker();
         if (TickSwitch(want, busy)) return;
         KeepWorkerGoing();
+        if (tripSpot == null && TickBetweenWindows(decision, work || busy || Fish.Busy || Fish.HasWorkNow)) return;
         if (TickNodeTrip(decision, busy)) return;
-        if (decision.Mode == GatherMode.CraftMeanwhile && !work && !busy && !Fish.Busy)
-        {
-            // Crafting meanwhile never happens out in the field, where monsters attack: at a crafting place when there's
-            // time to go there and back, here when it's safe already, else by an aetheryte in the next node's zone.
-            var next = decision.NextWindow ?? TimeSpan.Zero;
-            if (MeanwhilePlace(next) is { } place && Home.BeginSpot(place, p => p.CraftHere))
-            {
-                placeBetweenId = place.Id;
-                GoCraftAt(PlaceWords.Describe(place), next);
-                return;
-            }
-            if (SafeHere())
-            {
-                StartCraftingBetween(next);
-                return;
-            }
-            if (next >= SafeTripWait && SafePlace() is { } safe && Home.BeginSpot(safe))
-            {
-                placeBetweenId = 0;
-                GoCraftAt(safe.Zone, next);
-                return;
-            }
-            if (!safeWaitSaid)
-            {
-                safeWaitSaid = true;
-                Add(L($"The next window opens in {Short(next)}: too soon to go somewhere safe from monsters to craft, so waiting here."), false);
-            }
-        }
 
         if (worker == Worker.Fish)
         {
@@ -290,6 +267,7 @@ internal sealed partial class RunEngine
     private void HandBackToGathering(bool log)
     {
         if (placeBetween) { Home.Cancel(); placeBetween = false; }
+        tripGear.Reset();
         craftingBetween = false;
         yielding = false;
         var (want, _) = WantedWorker();
@@ -302,13 +280,14 @@ internal sealed partial class RunEngine
     private GatherDecision Decide()
     {
         var catalog = core.Plans.Catalog!;
+        var now = DateTimeOffset.UtcNow;
         // Targets neither worker can get don't hold the stage in gathering (their worker reports them).
         var targets = workTargets.Select(t => new ScheduledTarget(t.ItemId,
             t.Supply == Supply.Fish ? Supply.Fish : Timed(t) ? Supply.GatherTimed : Supply.Gather,
             Reachable(t) ? WorkLeft(t) : 0, Timed(t) ? catalog.TimedMask(t.ItemId) : 0,
-            t.Supply == Supply.Fish ? FishWait(t.ItemId) : null));
+            t.Supply == Supply.Fish ? FishWait(t.ItemId) : Timed(t) ? LandWait(t.ItemId, now) ?? TimeSpan.MaxValue : null));
         var allowed = Settings.CraftWhileWaiting && Crafter.HasReadyWork();
-        return Interleave.Decide(targets, DateTimeOffset.UtcNow, TimeSpan.FromMinutes(Settings.TimedLeadMinutes), allowed);
+        return Interleave.Decide(targets, now, TimeSpan.FromMinutes(Settings.TimedLeadMinutes), allowed);
     }
 
     private bool Reachable(GatherTarget t)

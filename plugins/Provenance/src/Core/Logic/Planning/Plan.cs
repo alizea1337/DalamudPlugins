@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Provenance.Core.Logic.Catalog;
@@ -30,6 +31,9 @@ public sealed record PlannerOptions
     /// its full amount on top of what is owned. Materials always count what's owned.
     /// </summary>
     public bool CountOwnedTargets { get; init; }
+
+    /// <summary>Character resuming their saved timed-node order; zero for a separate activity.</summary>
+    public ulong TimedGatheringCharacter { get; init; }
 
     /// <summary>How much stock qualifies towards a finished target. Other stock can still go into a recipe.</summary>
     public System.Func<uint, int>? OwnedForTarget { get; init; }
@@ -143,8 +147,11 @@ public sealed class PlanLine
     public int Needed { get; internal set; }
     /// <summary>Taken from items already owned.</summary>
     public int FromStock { get; internal set; }
+    /// <summary>Amount already gathered for this timed order, including any of it reserved for recipes.</summary>
+    public int TimedProgress { get; internal set; }
+    public int Covered => Math.Max(FromStock, TimedProgress);
     /// <summary>Still to craft or acquire.</summary>
-    public int Remaining => Needed - FromStock;
+    public int Remaining => Needed - Covered;
 
     /// <summary>Synthesis count (craft lines only).</summary>
     public int Crafts { get; internal set; }

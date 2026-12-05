@@ -62,8 +62,8 @@ internal sealed class StartChecks
         if (!Services.ClientState.IsLoggedIn) return L("Log in first.");
         if (Services.Condition[ConditionFlag.Fishing]) return L("Put the fishing rod away first (Quit).");
         if (Stock.FreeSlots() <= MinFreeSlots) return L($"Your inventory has {MinFreeSlots} or fewer free slots.");
-        var gather = GatherTargets.Build(plan, GameState.GatheredInBags).Count > 0;
-        var scripGather = plans.ScripTasks.Count > 0 && GatherTargets.Build(plans.ScripPlan, GameState.GatheredInBags).Count > 0;
+        var gather = plan.Lines.Any(l => l.Remaining > 0 && GatherTargets.IsGatherSupply(l.Supply));
+        var scripGather = plans.ScripTasks.Count > 0 && plans.ScripPlan.Lines.Any(l => l.Remaining > 0 && GatherTargets.IsGatherSupply(l.Supply));
         var craft = plan.CraftSteps.Any(l => l.Crafts > 0);
         if (StartRules.NothingToDo(plan, gather, craft) is { } nothing) return nothing;
 

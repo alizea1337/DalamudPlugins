@@ -1,3 +1,4 @@
+using System.Linq;
 using Provenance.Core.Logic.Planning;
 using static Provenance.Core.Logic.Text.Loc;
 
@@ -34,6 +35,7 @@ public static class StartRules
     /// <param name="craft">The plan has a recipe to craft.</param>
     public static string? NothingToDo(Plan plan, bool gather, bool craft)
         => !gather && !craft && plan.Learn.Count == 0 && plan.Count(Supply.Vendor) == 0 && plan.Count(Supply.Drop) == 0
+            && !plan.Lines.Any(l => l.TimedProgress > 0)
             ? L("Nothing to gather, buy or craft for this order.")
             : null;
 }

@@ -21,15 +21,7 @@ internal readonly record struct RecipeNeeds(int Craftsmanship, int Control, bool
 /// <summary>What gathering or fishing an item takes: the job, the lowest node level, and the Perception the item asks for.</summary>
 internal readonly record struct GatherNeeds(uint ClassJobId, int Level, int Perception);
 
-/// <summary>
-/// One gathering point an item can come from: the GatheringPoint row (exact positions are in
-/// <see cref="GatherData"/>), its base (the node), zone, the gatherer job, node level, whether it is
-/// timed (and when), the folklore tome it needs, and the item's gathering item level.
-/// </summary>
-internal sealed record GatherPoint(uint PointId, uint BaseId, uint TerritoryId, uint ClassJobId, int Level, bool Timed, uint Mask,
-    uint Tome, uint GatheringItemLevel, bool Hidden);
-
-internal sealed record TimedSpot(uint TerritoryId, System.Numerics.Vector2 Position, float Radius, uint Mask);
+internal sealed record TimedSpot(uint TerritoryId, System.Numerics.Vector2 Position, float Radius, uint Mask, uint ClassJobId, int Level, uint Tome, uint BaseId);
 
 /// <summary>
 /// Game data indexed once from the Excel sheets (on a worker thread at load): recipes by result,
@@ -278,7 +270,7 @@ internal sealed class GameCatalog : IGameCatalog
                 Add(itemId, timed ? Obtain.GatherTimed : Obtain.Gather, place);
                 if (!gatherPoints.TryGetValue(itemId, out var pointList)) gatherPoints[itemId] = pointList = new List<GatherPoint>(2);
                 pointList.Add(new GatherPoint(point.RowId, pointBase.RowId, point.TerritoryType.RowId, job, pointBase.GatheringLevel, timed, mask, tome,
-                    gi.GatheringItemLevel.RowId, gi.IsHidden));
+                    gi.GatheringItemLevel.RowId, gi.IsHidden, timed && !ephemeral));
                 if (gi.PerceptionReq > 0)
                     perception[itemId] = perception.TryGetValue(itemId, out var p) ? Math.Min(p, gi.PerceptionReq) : gi.PerceptionReq;
                 if (timed) timedMasks[itemId] = timedMasks.GetValueOrDefault(itemId) | mask;
@@ -286,8 +278,8 @@ internal sealed class GameCatalog : IGameCatalog
                 if (timed && exported.GetRowOrDefault(pointBase.RowId) is { } at)
                 {
                     if (!timedSpots.TryGetValue(itemId, out var spots)) timedSpots[itemId] = spots = new List<TimedSpot>(1);
-                    if (!spots.Any(x => x.TerritoryId == point.TerritoryType.RowId && x.Position == new System.Numerics.Vector2(at.X, at.Y)))
-                        spots.Add(new TimedSpot(point.TerritoryType.RowId, new System.Numerics.Vector2(at.X, at.Y), at.Radius, mask));
+                    var spot = new TimedSpot(point.TerritoryType.RowId, new System.Numerics.Vector2(at.X, at.Y), at.Radius, mask, job, pointBase.GatheringLevel, tome, pointBase.RowId);
+                    if (!spots.Contains(spot)) spots.Add(spot);
                 }
             }
         }
