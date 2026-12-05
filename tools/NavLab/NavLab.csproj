@@ -24,6 +24,8 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="..\..\plugins\Provenance\src\Core\Logic\Nav\**\*.cs" Link="Nav\%(RecursiveDir)%(Filename)%(Extension)" />
+    <!-- The navigation texts go through Loc (English and German); the lab shows the English. -->
+    <Compile Include="..\..\plugins\Provenance\src\Core\Logic\Text\Loc.cs" Link="Text\Loc.cs" />
   </ItemGroup>
   <ItemGroup>
     <!-- The same Lumina the game's plugin loader ships, as the other tools use it: it always matches the installed game. -->
