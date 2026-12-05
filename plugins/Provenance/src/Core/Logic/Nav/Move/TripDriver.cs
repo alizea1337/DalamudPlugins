@@ -2,6 +2,7 @@ using System;
 using System.Numerics;
 using Provenance.Core.Logic.Nav.Ground;
 using Provenance.Core.Logic.Nav.Links;
+using Provenance.Core.Logic.Nav.Maps;
 using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Logic.Nav.Move;
@@ -10,11 +11,17 @@ namespace Provenance.Core.Logic.Nav.Move;
 /// <param name="Text">A plain sentence for the player.</param>
 /// <param name="Retryable">It passes (a zone change, a cutscene, the map still being built, a busy moment): asking again shortly may work.</param>
 /// <param name="ByPlayer">The player stopped it (moved the character, or asked it to stop).</param>
-public sealed record NavFailure(string Text, bool Retryable = false, bool ByPlayer = false);
+public sealed record NavFailure(string Text, bool Retryable = false, bool ByPlayer = false, ulong? MapRequest = null)
+{
+    public bool MapExpiredFor(ulong? request) => Retryable && MapRequest.HasValue && MapRequest == request;
+}
 
 /// <summary>How a trip ended: arrived, or with a failure.</summary>
 /// <param name="ShortBy">Arrived as close as the map gets: the goal itself is this far on, out of reach (0: it got there).</param>
-public sealed record NavEnd(bool Arrived, NavFailure? Failure, float ShortBy = 0);
+public sealed record NavEnd(bool Arrived, NavFailure? Failure, float ShortBy = 0)
+{
+    public string Text => Failure?.Text ?? (ShortBy > 0 ? $"Stopped {ShortBy:0.0} yalms short of the goal." : "Arrived.");
+}
 
 /// <summary>The last trip ended as close as the map gets to <paramref name="Goal"/>: at <paramref name="End"/>, <paramref name="By"/> yalms short of it.</summary>
 public sealed record NavShort(Vector3 Goal, Vector3 End, float By, double At, bool MayFly = false);
@@ -157,7 +164,7 @@ public sealed class TripDriver
     /// A trip to <paramref name="r"/>.To: the one going on when it goes there already (or re-aimed when the goal moved a
     /// little), else a new one. <paramref name="refusal"/>: navigation doesn't move the character now.
     /// </summary>
-    public (GoResult Result, TripRequest? Plan) Go(TripRequest r, uint zone, double now, NavFailure? refusal = null)
+    public (GoResult Result, TripRequest? Plan) Go(TripRequest r, uint zone, double now, NavFailure? refusal = null, bool waitingForMap = false)
     {
         requestNumber++;
         playerWindowRequest = null;
@@ -169,14 +176,40 @@ public sealed class TripDriver
         }
         if (trip is { Over: false } running && zone == territory)
         {
-            var off = Vector3.Distance(running.Request.To, r.To);
-            var sameMode = running.Request.MayFly == r.MayFly && running.Request.PreciseEnd == r.PreciseEnd;
+            var old = running.Request;
+            var off = Vector3.Distance(old.To, r.To);
+            var initial = running.Phase == TripPhase.Planning;
+            var foundTarget = old.Floor == RouteFloor.Nearby && r.Floor == RouteFloor.Exact;
+            var floorChanged = old.Floor != r.Floor;
+            if (old.Floor != RouteFloor.Exact && (!floorChanged || foundTarget && !initial))
+            {
+                var hint = old.FloorHint ?? old.To;
+                var fromMarker = Vector2.Distance(new(hint.X, hint.Z), new(r.To.X, r.To.Z));
+                off = foundTarget ? Math.Min(off, fromMarker) : fromMarker;
+            }
+            var sameMode = old.MayFly == r.MayFly && old.PreciseEnd == r.PreciseEnd && old.MayMount == r.MayMount;
             var sameWithin = r.PreciseEnd ? r.Range : Math.Clamp(r.Range, SameLeast, SameMost);
             var sameRadius = !r.PreciseEnd || running.Request.Range == r.Range;
-            if (sameMode && sameRadius && off <= sameWithin) return (GoResult.Same, null);
+            var canReuse = sameMode && (!initial || off <= RetargetReach);
+            if (canReuse && initial)
+            {
+                var window = running.InitialPlanWindow.WithWaitLimit(now, r.MapWaitSeconds);
+                if (window != running.InitialPlanWindow || off > sameWithin || floorChanged || waitingForMap && (off > 0 || old.Range != r.Range))
+                {
+                    running.UpdatePlanningRequest(r, window);
+                    return (GoResult.Retargeted, running.InitialQueryOwner == null ? r : null);
+                }
+            }
+            if (canReuse && !floorChanged && sameRadius && off <= sameWithin) return (GoResult.Same, null);
             if (running.DeferForLanding(r)) return (GoResult.Retargeted, null);
-            if (sameMode && off <= RetargetReach && running.Retarget(r.To, r.Range))
-                return (GoResult.Retargeted, running.Request with { From = r.From, Mounted = r.Mounted, Flying = r.Flying, Diving = r.Diving });
+            if (sameMode && r.Floor == RouteFloor.Exact && old.Floor is RouteFloor.Exact or RouteFloor.Nearby
+                && off <= RetargetReach && running.Retarget(r.To, r.Range))
+            {
+                var plan = running.Request with { From = r.From, Mounted = r.Mounted, Flying = r.Flying, Diving = r.Diving,
+                    Floor = RouteFloor.Exact, FloorHint = null };
+                if (foundTarget) running.UpdatePlanningRequest(plan);
+                return (GoResult.Retargeted, plan);
+            }
         }
         if (!r.PreciseEnd && trip is not { Over: false } && Short is { } near && near.MayFly == r.MayFly && Vector3.Distance(near.Goal, r.To) <= Math.Clamp(r.Range, SameLeast, SameMost)
             && Vector3.Distance(near.End, r.From) <= ShortStay && now - near.At < ShortHold && zone == territory)
@@ -194,6 +227,95 @@ public sealed class TripDriver
 
     /// <summary>The way worked out for the trip (the first, after a step aside, or for a new goal).</summary>
     public void Planned(TripPlan plan, double now) => trip?.Planned(plan, now);
+
+    /// <summary>A completed worker can publish only to the trip and destination it was started for.</summary>
+    internal bool PlannedFor(TripRequest owner, TripPlan plan, RoutePlanWindow window, double now)
+        => PlannedFor(owner, plan, window, now, out _);
+
+    internal bool PlannedFor(TripRequest owner, TripPlan plan, RoutePlanWindow window, double now, out TripRequest? reaim)
+    {
+        reaim = null;
+        if (trip is not { Over: false } current || !current.OwnsQuery(owner)) return false;
+        current.CancelQuery();
+        if (window.Remaining(now) == TimeSpan.Zero)
+        {
+            PlanningExpired(now, window);
+            return false;
+        }
+        if (!ReferenceEquals(current.Request, owner) && !ReachesLatest(plan, current.Request))
+        {
+            // A failure or an empty route to the previous goal says nothing about the new destination.
+            if (plan.Failure != null || plan.Legs.Count == 0 || owner.PreciseEnd &&
+                !PathFollower.AtStandingPosition(plan.Legs[^1].Points[^1], owner.To, owner.Range))
+            {
+                if (window.CanRetry(now)) reaim = current.Request;
+                else PlanningExpired(now, window);
+                return false;
+            }
+            reaim = current.Request;
+            current.UpdatePlanningRequest(owner);
+            current.Planned(plan, now);
+            current.FollowPreviousRoute(reaim);
+            return true;
+        }
+        var id = ActiveRequest;
+        current.Planned(plan, now);
+        if (current.Phase == TripPhase.Failed && plan is { NeedsTiles: true, Failure: { } reason })
+            End(new NavFailure(reason, Retryable: true, MapRequest: id), now);
+        return true;
+    }
+
+    private static bool ReachesLatest(TripPlan plan, TripRequest latest)
+    {
+        if (latest.Floor != RouteFloor.Exact || plan.Failure != null || plan.Legs.Count == 0) return false;
+        var last = plan.Legs[^1];
+        if (last.Points.Count == 0) return false;
+        var end = last.Points[^1];
+        if (latest.PreciseEnd) return last.Kind == LegKind.Walk && PathFollower.AtStandingPosition(end, latest.To, latest.Range);
+        if (Vector3.Distance(end, latest.To) > latest.Range) return false;
+        return last.Kind == LegKind.Walk && TripPlanner.GetsThere(end, latest.To, latest.Range)
+            || last is { Kind: LegKind.Fly, Land: false };
+    }
+
+    internal void PlanningExpired(double now, RoutePlanWindow window)
+    {
+        var reason = window.MapRetryReason ?? "Working out the way there took too long.";
+        if (Pathfinding) Stop(new NavFailure(reason, Retryable: true, MapRequest: window.MapRetryReason != null ? ActiveRequest : null), now);
+        else trip?.UpdateRetargetWait(reason, needsMap: true);
+    }
+
+    internal RoutePlanStep CheckPlanWindow(ref RoutePlanWindow window, RouteCoverage coverage, double now, string? problem, int percent,
+        out string? waitStatus)
+    {
+        waitStatus = null;
+        var step = window.Decide(coverage, now);
+        switch (step)
+        {
+            case RoutePlanStep.Plan:
+                var missing = coverage == RouteCoverage.MissingTiles;
+                trip?.UpdateRetargetWait(missing ? "The map for the new destination is still being built." : null, missing);
+                break;
+            case RoutePlanStep.Wait:
+                if (Pathfinding)
+                    waitStatus = coverage == RouteCoverage.Unverified ? "Checking the map for this route"
+                        : $"Waiting for the map for this route ({percent}%)";
+                else trip?.UpdateRetargetWait(problem ?? "The map for this route is still being checked.", needsMap: true);
+                break;
+            case RoutePlanStep.Unavailable:
+                Stop(new NavFailure(problem ?? "The map for this zone is unavailable."), now);
+                break;
+            case RoutePlanStep.MapExpired:
+                var reason = problem ?? "The map for this route is still being checked.";
+                if (Pathfinding)
+                    Stop(new NavFailure(reason, Retryable: true, MapRequest: ActiveRequest), now);
+                else trip?.UpdateRetargetWait(reason, needsMap: true);
+                break;
+            case RoutePlanStep.TimedOut:
+                PlanningExpired(now, window);
+                break;
+        }
+        return step;
+    }
 
     /// <summary>The link handed over (<see cref="DriverOrder.Take"/>) was taken, the character now at <paramref name="at"/>: see <see cref="Trip.LinkTaken"/>.</summary>
     public void LinkTaken(double now, Vector3? at = null) => trip?.LinkTaken(now, at);
@@ -272,7 +394,7 @@ public sealed class TripDriver
                     return DriverOrder.Off;
                 }
             }
-            t.Wait(s.Time);
+            t.Wait(s);
             return new DriverOrder(hooks, false, 0, 0, TripPress.None, null, false);
         }
         talkSince = double.NaN;
@@ -304,7 +426,7 @@ public sealed class TripDriver
         }
         else
         {
-            Failure = new NavFailure(t.Failure ?? L("Stopped."), t.FailureRetryable);
+            Failure = new NavFailure(t.Failure ?? L("Stopped."), t.FailureRetryable, MapRequest: t.FailureNeedsMap ? requestNumber : null);
             ended = new NavEnd(false, Failure);
         }
     }

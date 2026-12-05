@@ -28,17 +28,33 @@ public sealed class NavTripMaps : ITripMaps
     private readonly NavMaps maps;
     private readonly NavMaps.TripSnapshot trip;
     private readonly Stopwatch clock = Stopwatch.StartNew();
+    private readonly TimeSpan remaining;
 
     /// <summary>One per plan: its waits share <see cref="Budget"/>.</summary>
-    public NavTripMaps(NavMaps maps)
+    public NavTripMaps(NavMaps maps) : this(maps, Budget) { }
+
+    public NavTripMaps(NavMaps maps, TimeSpan remaining)
     {
         this.maps = maps;
+        this.remaining = remaining < Budget ? remaining : Budget;
         trip = maps.SnapshotTrip();
+    }
+
+    public bool Current => maps.Current(trip);
+    internal bool WaitedForMap => trip.WaitedForMap;
+
+    /// <summary>A pending search needs more tiles. A ready search with no point found has checked the whole area.</summary>
+    internal static NavAnswer<Vector3?> ResolveFloor(NavMaps maps, RouteFloor floor, Vector3 from, Vector3 goal)
+    {
+        if (floor == RouteFloor.Exact) return new(NavStatus.Ready, null);
+        if (floor == RouteFloor.Flag) return maps.NearestJoined(goal, 3f, 400f, from);
+        var near = maps.NearestJoined(goal, 5f, 200f, from);
+        return near.IsReady && near.Value == null ? maps.NearestJoined(goal, 40f, 300f, from) : near;
     }
 
     private TimeSpan Left(TimeSpan most)
     {
-        var left = Budget - clock.Elapsed;
+        var left = remaining - clock.Elapsed;
         return left < TimeSpan.Zero ? TimeSpan.Zero : left < most ? left : most;
     }
 
@@ -66,8 +82,10 @@ public sealed class NavTripMaps : ITripMaps
                 if (p.Flight == FlightState.Failed) return NavStatus.NoFlightMap;
                 if (p.Flight == FlightState.Ready && maps.Air != null) return NavStatus.Ready;
             }
-            if (wait.Elapsed >= most || cancel.IsCancellationRequested) return NavStatus.NotReady;
-            try { await Task.Delay(Poll, cancel).ConfigureAwait(false); }
+            var left = most - wait.Elapsed;
+            if (left <= TimeSpan.Zero || cancel.IsCancellationRequested) return NavStatus.NotReady;
+            trip.WaitedForMap = true;
+            try { await Task.Delay(left < Poll ? left : Poll, cancel).ConfigureAwait(false); }
             catch (OperationCanceledException) { return NavStatus.NotReady; }
         }
     }

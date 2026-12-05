@@ -1,4 +1,7 @@
+using System;
 using System.Numerics;
+using Provenance.Core.Logic.Nav.Maps;
+using Provenance.Core.Logic.Nav.Move;
 using Provenance.Core.Logic.Run;
 using Xunit;
 
@@ -6,6 +9,313 @@ namespace Provenance.Tests;
 
 public class TravelLegTests
 {
+    [Theory]
+    [InlineData("worker", true)]
+    [InlineData("completion", true)]
+    [InlineData("coverage", true)]
+    [InlineData("worker", false)]
+    public void TravelRetriesAMapRevisionRetryThatReachesItsDeadline(string expiry, bool current)
+    {
+        var driver = new TripDriver();
+        var leg = new TravelLeg();
+        var request = new TripRequest(Vector3.Zero, 30 * Vector3.UnitZ, 1, false, false, false, false, false);
+        driver.Go(request, 132, 0);
+        var id = driver.ActiveRequest;
+        var window = driver.Trip!.InitialPlanWindow;
+        leg.Issued(id, null, request.To, request.Floor);
+        Assert.Equal(RoutePlanStep.Wait, driver.CheckPlanWindow(ref window, RouteCoverage.MissingTiles, 19, null, 50, out _));
+        Assert.Equal(RoutePlanStep.Plan, driver.CheckPlanWindow(ref window, RouteCoverage.MissingTiles, 20, null, 51, out _));
+        leg.ObserveRoute(id, false, true, request.From, DateTime.UnixEpoch.AddSeconds(20));
+        var pending = TripPlan.Fail("Still building the ground.", retryable: true) with { NeedsTiles = true };
+        Assert.Equal(MapQueryAction.Retry, window.ReviewMap(current, true, current ? pending : null, 31.5));
+        switch (expiry)
+        {
+            case "worker": driver.PlanningExpired(35, window); break;
+            case "completion": Assert.False(driver.PlannedFor(request, pending, window, 35)); break;
+            case "coverage": Assert.Equal(RoutePlanStep.TimedOut, driver.CheckPlanWindow(ref window, RouteCoverage.Covered, 35, null, 99, out _)); break;
+        }
+        Assert.True(driver.Failure?.MapExpiredFor(id));
+        Assert.Equal(TravelMapStep.Retry, leg.MapStep(driver.ActiveRequest, false, false, driver.Failure!.MapRequest,
+            request.To, request.Floor, TravelLeg.ReissueEvery));
+        Assert.False(leg.Stalled(request.From, DateTime.UnixEpoch.AddSeconds(35), TimeSpan.FromSeconds(8), out _));
+    }
+
+    [Fact]
+    public void VerificationFinishingLateCannotReleaseAZeroBudgetRevisionRetry()
+    {
+        var driver = new TripDriver();
+        var request = new TripRequest(Vector3.Zero, 30 * Vector3.UnitZ, 1, false, false, false, false, false);
+        driver.Go(request, 132, 0);
+        var id = driver.ActiveRequest;
+        var window = driver.Trip!.InitialPlanWindow;
+        Assert.Equal(MapQueryAction.Retry, window.ReviewMap(false, true, null, 31.5));
+        Assert.Equal(RoutePlanStep.TimedOut, driver.CheckPlanWindow(ref window, RouteCoverage.Covered, 34.6, null, 100, out _));
+        Assert.True(driver.Failure?.MapExpiredFor(id));
+    }
+
+    [Fact]
+    public void ARevisionChangeWithLessThanASecondForTheRetryPublishesTheTileFailure()
+    {
+        var driver = new TripDriver();
+        var request = new TripRequest(Vector3.Zero, 30 * Vector3.UnitZ, 1, false, false, false, false, false);
+        driver.Go(request, 132, 0);
+        var id = driver.ActiveRequest;
+        var window = driver.Trip!.InitialPlanWindow;
+        var pending = TripPlan.Fail("Still building the ground.", retryable: true) with { NeedsTiles = true };
+        Assert.Equal(MapQueryAction.Publish, window.ReviewMap(true, true, pending, 34));
+        Assert.True(driver.PlannedFor(request, pending, window, 34));
+        Assert.True(driver.Failure?.MapExpiredFor(id));
+        Assert.Equal(MapQueryAction.Expire, window.ReviewMap(false, true, null, 34));
+    }
+
+    [Theory]
+    [InlineData((int)RouteCoverage.Unverified, false)]
+    [InlineData((int)RouteCoverage.Unverified, true)]
+    [InlineData((int)RouteCoverage.MissingTiles, false)]
+    [InlineData((int)RouteCoverage.Covered, false)]
+    public void ReachingTheMarkerBeforeTheNewRouteLetsTravelAskAgainForTheSeenNpc(int coverageValue, bool expire)
+    {
+        var coverage = (RouteCoverage)coverageValue;
+        var driver = new TripDriver();
+        var leg = new TravelLeg();
+        var marker = 30 * Vector3.UnitZ;
+        var npc = marker + 8 * Vector3.UnitX;
+        var request = new TripRequest(Vector3.Zero, marker, 1, false, false, false, false, false) { Floor = RouteFloor.Nearby };
+        driver.Go(request, 132, 0);
+        leg.Issued(driver.ActiveRequest, null, marker, request.Floor);
+        driver.Planned(new TripPlan([new TripLeg(LegKind.Walk, [Vector3.Zero, marker])], false, "", null), 0);
+        Assert.True(leg.FollowsMarker(driver.ActiveRequest));
+        var seen = request with { From = marker - Vector3.UnitZ, To = npc, Floor = RouteFloor.Exact };
+        Assert.Equal(GoResult.Retargeted, driver.Go(seen, 132, 1).Result);
+        var trip = driver.Trip!;
+        var owner = trip.Request;
+        var id = driver.ActiveRequest;
+        leg.Issued(id, null, npc, seen.Floor);
+        var window = RoutePlanWindow.ForTrip(trip, 1);
+        driver.CheckPlanWindow(ref window, coverage, 1, null, 50, out _);
+        var now = expire ? 21 : 2;
+        if (expire)
+            Assert.Equal(RoutePlanStep.MapExpired, driver.CheckPlanWindow(ref window, coverage, now, null, 50, out _));
+        driver.Tick(new NavWorld(new TripSense { Time = now, Position = marker }, 132));
+
+        var failure = Assert.IsType<NavFailure>(driver.Failure);
+        Assert.True(failure.Retryable);
+        Assert.Null(driver.Short);
+        var mapRetry = coverage != RouteCoverage.Covered;
+        Assert.Equal(mapRetry ? id : null, failure.MapRequest);
+        Assert.Equal(mapRetry ? TravelMapStep.Retry : TravelMapStep.Continue,
+            leg.MapStep(driver.ActiveRequest, false, false, failure.MapRequest, npc, seen.Floor, TravelLeg.ReissueEvery));
+        Assert.Equal(GoResult.Started, driver.Go(seen with { From = marker }, 132, now + 1).Result);
+        Assert.Equal(npc, driver.Trip!.Request.To);
+        Assert.NotEqual(id, driver.ActiveRequest);
+        Assert.False(driver.PlannedFor(owner, new TripPlan([], false, "", null), window, now + 1));
+    }
+
+    [Fact]
+    public void ThePendingEnemyMovesMoreThanAYalmAndWaitsForTheReissueInterval()
+    {
+        var leg = new TravelLeg();
+        var start = 30 * Vector3.UnitZ;
+        leg.Issued(1, null, start, RouteFloor.Exact);
+        TravelMapStep Observe(ulong id, float offset, int millisecondsSinceIssue) =>
+            leg.MapStep(id, true, true, null, start + offset * Vector3.UnitX, RouteFloor.Exact,
+                TimeSpan.FromMilliseconds(millisecondsSinceIssue));
+        Assert.Equal(TravelMapStep.Wait, Observe(1, 0.3f, 260));
+        Assert.Equal(TravelMapStep.Wait, Observe(1, 1, 300));
+        Assert.Equal(TravelMapStep.UpdateGoal, Observe(1, 1.5f, 310));
+        leg.Issued(2, null, start + 1.5f * Vector3.UnitX, RouteFloor.Exact);
+        Assert.Equal(TravelMapStep.Wait, Observe(2, 3, 10));
+        Assert.Equal(TravelMapStep.Wait, Observe(2, 4, 249));
+        Assert.Equal(TravelMapStep.UpdateGoal, Observe(2, 5, 250));
+    }
+
+    [Fact]
+    public void TravelUpdatesTheEnemyOnThePendingRequestUntilItsOriginalDeadline()
+    {
+        var leg = new TravelLeg();
+        var driver = new TripDriver();
+        var request = new TripRequest(Vector3.Zero, 30 * Vector3.UnitZ, 1, false, false, false, false, false);
+        driver.Go(request, 132, 0);
+        leg.Issued(driver.ActiveRequest, null, request.To, RouteFloor.Exact);
+        foreach (var now in new[] { 4, 9, 14, 19 })
+        {
+            var live = request.To + 5 * Vector3.UnitX;
+            Assert.Equal(TravelMapStep.UpdateGoal,
+                leg.MapStep(driver.ActiveRequest, true, true, null, live, RouteFloor.Exact, TravelLeg.ReissueEvery));
+            request = request with { To = live };
+            driver.Go(request, 132, now, waitingForMap: true);
+            leg.Issued(driver.ActiveRequest, null, live, RouteFloor.Exact);
+        }
+        Assert.Equal(RoutePlanStep.Plan, driver.Trip!.InitialPlanWindow.Decide(RouteCoverage.MissingTiles, 20));
+        Assert.Equal(new Vector3(20, 0, 30), driver.Trip.Request.To);
+        Assert.Equal(TravelMapStep.Continue, leg.MapStep(null, false, false, null, request.To, RouteFloor.Exact, TravelLeg.ReissueEvery));
+    }
+
+    [Fact]
+    public void ThePartialMapQueryKeepsItsDeadlineWhenTheEnemyComesIntoView()
+    {
+        var leg = new TravelLeg();
+        var driver = new TripDriver();
+        var guess = new Vector3(15, 0, 40);
+        var request = new TripRequest(Vector3.Zero, guess, 2, false, false, false, false, false) { Floor = RouteFloor.Nearby };
+        driver.Go(request, 132, 0);
+        var trip = driver.Trip!;
+        leg.Issued(driver.ActiveRequest, null, guess, request.Floor);
+        Assert.Equal(RoutePlanStep.Plan, trip.InitialPlanWindow.Decide(RouteCoverage.MissingTiles, 20));
+        var floor = guess + 12 * Vector3.UnitY;
+        trip.UpdatePlanningRequest(request with { To = floor });
+        Assert.Equal(TravelMapStep.Continue, leg.MapStep(driver.ActiveRequest, false, true, null, guess, RouteFloor.Nearby, TravelLeg.ReissueEvery));
+        var enemy = floor + Vector3.UnitX;
+        Assert.Equal(TravelMapStep.UpdateGoal, leg.MapStep(driver.ActiveRequest, false, true, null, enemy, RouteFloor.Exact, TravelLeg.ReissueEvery));
+        request = request with { To = enemy, Floor = RouteFloor.Exact };
+        Assert.Equal(GoResult.Retargeted, driver.Go(request, 132, 21).Result);
+        Assert.Same(trip, driver.Trip);
+        Assert.Equal(RoutePlanStep.Plan, driver.Trip!.InitialPlanWindow.Decide(RouteCoverage.MissingTiles, 21));
+        leg.Issued(driver.ActiveRequest, null, enemy, RouteFloor.Exact);
+        Assert.Equal(TravelMapStep.Continue, leg.MapStep(driver.ActiveRequest, false, true, null, enemy + Vector3.UnitX, RouteFloor.Exact, TravelLeg.ReissueEvery));
+        Assert.Equal(TravelMapStep.UpdateGoal, leg.MapStep(driver.ActiveRequest, false, true, null, enemy + 4 * Vector3.UnitX, RouteFloor.Exact, TravelLeg.ReissueEvery));
+    }
+
+    [Fact]
+    public void ClimbingAboveAnUnresolvedMarkerDoesNotReplaceItsPendingRequest()
+    {
+        var leg = new TravelLeg();
+        var issued = new Vector3(30, 2, 20);
+        var higher = issued + 12 * Vector3.UnitY;
+        leg.Issued(7, null, issued, RouteFloor.Nearby);
+        Assert.Equal(TravelMapStep.Wait, leg.MapStep(7, true, true, null, higher, RouteFloor.Nearby, TravelLeg.ReissueEvery));
+        Assert.Equal(TravelMapStep.Continue, leg.MapStep(7, false, true, null, higher, RouteFloor.Nearby, TravelLeg.ReissueEvery));
+        Assert.Equal(TravelMapStep.UpdateGoal, leg.MapStep(7, true, true, null, higher + 2 * Vector3.UnitX, RouteFloor.Nearby, TravelLeg.ReissueEvery));
+        leg.Issued(8, null, issued, RouteFloor.Exact);
+        Assert.Equal(TravelMapStep.UpdateGoal, leg.MapStep(8, true, true, null, higher, RouteFloor.Exact, TravelLeg.ReissueEvery));
+    }
+
+    [Fact]
+    public void AnUnresolvedLegKeepsItsIssuedHeightWhenTheCharacterTakesOff()
+    {
+        var leg = new TravelLeg();
+        var issued = new Vector3(30, 2, 20);
+        var atCruiseHeight = issued + 18 * Vector3.UnitY;
+        leg.Issued(7, null, issued, RouteFloor.Nearby);
+        Assert.False(leg.GoalMoved(issued, atCruiseHeight, RouteFloor.Nearby, 3));
+        Assert.True(leg.GoalMoved(issued, atCruiseHeight + 4 * Vector3.UnitX, RouteFloor.Nearby, 3));
+        Assert.Equal(issued, leg.MarkerHint(7, atCruiseHeight));
+        Assert.Equal(atCruiseHeight, leg.MarkerHint(8, atCruiseHeight));
+        Assert.Null(leg.GroundFor(7));
+        Assert.Equal(issued, leg.MarkerArrival(7, false, false, atCruiseHeight, null));
+        Assert.Equal(issued, leg.MarkerArrival(null, false, true, atCruiseHeight, null));
+        Assert.Null(leg.MarkerArrival(8, false, false, atCruiseHeight, null));
+        var resolved = issued + 10 * Vector3.UnitY;
+        Assert.Equal(resolved, leg.GroundFor(7, resolved));
+        Assert.Equal(resolved, leg.MarkerArrival(7, false, false, atCruiseHeight, null));
+        Assert.Equal(issued, leg.MarkerHint(7, atCruiseHeight));
+        Assert.True(leg.GoalMoved(resolved, atCruiseHeight, RouteFloor.Exact, 3));
+    }
+
+    [Fact]
+    public void TheFloorOfANodeWithOnlyXZIsPinnedWhenTheDestinationTileArrives()
+    {
+        var leg = new TravelLeg();
+        var guess = new Vector3(12, 0, 40);
+        leg.Issued(1, null, guess, RouteFloor.Nearby);
+        Assert.Null(leg.GroundFor(1));
+        var higher = guess + 12 * Vector3.UnitY;
+        Assert.Equal(higher, leg.GroundFor(1, higher));
+        Assert.Equal(higher, leg.GroundFor(1, guess));
+        Assert.Null(leg.GroundFor(2, guess));
+        Assert.False(TravelLeg.InArrivalRange(guess, higher, 2, 10));
+        Assert.True(TravelLeg.InArrivalRange(higher, higher, 2, 10));
+    }
+
+    [Fact]
+    public void ANearbyMarkerArrivesAtItsVerifiedProjectionOrUsesTheGuessAfterAPartialRoute()
+    {
+        var leg = new TravelLeg();
+        var me = Vector3.Zero;
+        var guess = Vector3.UnitX;
+        var floor = new Vector3(6, 0, 0);
+        Assert.Null(leg.MarkerArrival(null, false, false, guess, null));
+        Assert.Equal(floor, leg.MarkerArrival(null, false, false, guess, floor));
+        Assert.False(TravelLeg.InArrivalRange(me, floor, 2, 10));
+        Assert.True(TravelLeg.InArrivalRange(floor, floor, 2, 10));
+        leg.Issued(7, null, guess, RouteFloor.Nearby);
+        Assert.Null(leg.MarkerArrival(7, true, false, guess, null));
+        Assert.Equal(guess, leg.MarkerArrival(7, false, false, guess, null));
+        Assert.Equal(guess, leg.MarkerArrival(null, false, true, guess, null));
+        Assert.Null(leg.MarkerArrival(8, false, false, guess, null));
+    }
+
+    [Fact]
+    public void ANewlyAcceptedPartialRouteCanRetargetAfterALongQuery()
+    {
+        var leg = new TravelLeg();
+        var driver = new TripDriver();
+        var me = Vector3.Zero;
+        var goal = 30 * Vector3.UnitZ;
+        var start = DateTime.UnixEpoch;
+        var request = new TripRequest(me, goal, 1, false, false, false, false, false);
+        driver.Go(request, 132, 0);
+        leg.Issued(driver.ActiveRequest, null, goal, RouteFloor.Exact);
+        Assert.Equal(TravelMapStep.Wait, leg.MapStep(driver.ActiveRequest, true, true, null, goal, RouteFloor.Exact, TravelLeg.ReissueEvery));
+        leg.ObserveRoute(driver.ActiveRequest, true, true, me, start.AddSeconds(19));
+        leg.ObserveRoute(driver.ActiveRequest, false, driver.Pathfinding, me, start.AddSeconds(20));
+        driver.Planned(new TripPlan([new TripLeg(LegKind.Walk, [me, goal])], false, "", null), 31);
+        Assert.False(driver.Pathfinding);
+        leg.ObserveRoute(driver.ActiveRequest, false, driver.Pathfinding, me, start.AddSeconds(31));
+        var retarget = goal + 5 * Vector3.UnitX;
+        Assert.True(leg.GoalMoved(goal, retarget, RouteFloor.Exact, 3));
+        var allowance = TimeSpan.FromSeconds(8);
+        Assert.False(leg.Stalled(me, start.AddSeconds(31.5), allowance, out var idle));
+        Assert.Equal(TimeSpan.FromSeconds(0.5), idle);
+        leg.ObserveRoute(driver.ActiveRequest, false, false, me, start.AddSeconds(40));
+        Assert.True(leg.Stalled(me, start.AddSeconds(40), allowance, out _));
+    }
+
+    [Fact]
+    public void ShortRetryablePlansWithNoMapExpiryEventuallyCountAsStuck()
+    {
+        var leg = new TravelLeg();
+        var driver = new TripDriver();
+        var me = Vector3.Zero;
+        var goal = 30 * Vector3.UnitZ;
+        var request = new TripRequest(me, goal, 1, false, false, false, false, false);
+        var start = DateTime.UnixEpoch;
+        var allowance = TimeSpan.FromSeconds(8);
+        for (var second = 0; second <= 8; second += 2)
+        {
+            var now = start.AddSeconds(second);
+            Assert.False(leg.Stalled(me, now, allowance, out _));
+            driver.Go(request, 132, second);
+            leg.Issued(driver.ActiveRequest, null, goal, RouteFloor.Exact);
+            Assert.Equal(TravelMapStep.Continue, leg.MapStep(driver.ActiveRequest, false, driver.Pathfinding,
+                null, goal, RouteFloor.Exact, TravelLeg.ReissueEvery));
+            leg.ObserveRoute(driver.ActiveRequest, false, driver.Pathfinding, me, now.AddMilliseconds(50));
+            driver.Stop(new NavFailure("The map is still being built.", Retryable: true), second + 0.1);
+            Assert.Equal(TravelMapStep.Continue, leg.MapStep(driver.ActiveRequest, false, driver.Pathfinding,
+                driver.Failure!.MapRequest, goal, RouteFloor.Exact, TravelLeg.ReissueEvery));
+        }
+        Assert.True(leg.Stalled(me, start.AddSeconds(8.1), allowance, out _));
+    }
+
+    [Fact]
+    public void MapExpiriesRetryTwiceWithoutRunningMovementRecoveryAndThenFailWithTheMapReason()
+    {
+        var leg = new TravelLeg();
+        var goal = 30 * Vector3.UnitZ;
+        for (ulong id = 1; id <= 3; id++)
+        {
+            var now = DateTime.UnixEpoch.AddSeconds(25 * id);
+            Assert.False(leg.Stalled(Vector3.Zero, now, TimeSpan.FromSeconds(8), out _));
+            leg.Issued(id, null, goal, RouteFloor.Exact);
+            Assert.Equal(TravelMapStep.Continue, leg.MapStep(id, false, true, null, goal, RouteFloor.Exact, TravelLeg.ReissueEvery));
+            Assert.Equal(TravelMapStep.Wait, leg.MapStep(id, true, true, null, goal, RouteFloor.Exact, TravelLeg.ReissueEvery));
+            Assert.Equal(TravelMapStep.Continue, leg.MapStep(null, false, false, id + 1, goal, RouteFloor.Exact, TravelLeg.ReissueEvery));
+            var failure = new NavFailure("The changed map is still being checked.", Retryable: true, MapRequest: id);
+            Assert.Equal(id < 3 ? TravelMapStep.Retry : TravelMapStep.Fail,
+                leg.MapStep(null, false, false, failure.MapRequest, goal, RouteFloor.Exact, TravelLeg.ReissueEvery));
+        }
+    }
+
     [Fact]
     public void ASappyEndingKeepsTheGroundChosenBeforeTakeoffOnlyForThatRequest()
     {

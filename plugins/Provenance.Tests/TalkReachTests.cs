@@ -1,5 +1,6 @@
 using System;
 using System.Numerics;
+using Provenance.Core.Logic.Nav.Move;
 using Provenance.Core.Logic.Run;
 using Xunit;
 
@@ -130,7 +131,91 @@ public class TalkTriesTests
         Refused(t, 0, Counter);
         Assert.Equal(TalkMove.Step, t.Next(At(1.5), Antoinaut, Counter, stepRunning: false).Move);
         Assert.Equal(TalkMove.Wait, t.Next(At(3), Antoinaut, Counter, stepRunning: true).Move);
-        Assert.Equal(TalkMove.StopStep, t.Next(At(1.5 + 9), Antoinaut, Counter, stepRunning: true).Move);
+        Assert.Equal(TalkMove.StopStep, t.Next(At(11), Antoinaut, Counter, stepRunning: true).Move);
+    }
+
+    [Fact]
+    public void TheFirstSteeringObservationStillGetsEightSecondsWhenTheCallerMissedPlanning()
+    {
+        var t = new TalkTries();
+        Refused(t, 0, Counter);
+        Assert.Equal(TalkMove.Step, t.Next(At(1), Antoinaut, Counter, stepRunning: false).Move);
+        Assert.Equal(TalkMove.Wait, t.Next(At(20), Antoinaut, Counter, stepRunning: true).Move);
+        Assert.Equal(TalkMove.StopStep, t.Next(At(28), Antoinaut, Counter, stepRunning: true).Move);
+    }
+
+    [Fact]
+    public void AnExpiredMapLetsTheNextRefusalTryTheSameStepAndReachTheTarget()
+    {
+        var guard = new TalkTries();
+        Refused(guard, 0, Counter);
+        var first = guard.Next(At(1), Antoinaut, Counter, stepRunning: false);
+        Assert.Equal(TalkMove.Step, first.Move);
+        Assert.Equal(TalkMove.Wait, guard.Next(At(20), Antoinaut, Counter, stepRunning: true, waitingForMap: true).Move);
+
+        var failure = new NavFailure("The map for this route is still being checked.", Retryable: true, MapRequest: 7);
+        Assert.Equal(TalkMove.Click, guard.Next(At(21), Antoinaut, Counter, stepRunning: false,
+            stepFailure: failure.Text, stepMapExpired: failure.MapExpiredFor(7)).Move);
+        Assert.Null(guard.GivenUp(Antoinaut, Counter, At(21)));
+        guard.Clicked(At(21), Antoinaut, Counter);
+        guard.Seen(At(21.1), TalkTries.UnableFromHere);
+        Assert.Equal(first, guard.Next(At(22), Antoinaut, Counter, stepRunning: false));
+        Assert.Equal(TalkMove.Click, guard.Next(At(24), Antoinaut, Counter + Vector3.UnitX, stepRunning: false).Move);
+    }
+
+    [Fact]
+    public void ASecondMapExpiryAtTheSameTargetGivesUpWithTheMapReason()
+    {
+        var guard = new TalkTries();
+        const string reason = "The map for this route is still being checked.";
+        Refused(guard, 0, Counter);
+        var first = guard.Next(At(1), Antoinaut, Counter, stepRunning: false);
+        Assert.Equal(TalkMove.Step, first.Move);
+        Assert.Equal(TalkMove.Click, guard.Next(At(21), Antoinaut, Counter, false, reason, stepMapExpired: true).Move);
+        Refused(guard, 22, Counter);
+        Assert.Equal(first, guard.Next(At(23), Antoinaut, Counter, stepRunning: false));
+        var second = guard.Next(At(43), Antoinaut, Counter, false, reason, stepMapExpired: true);
+        Assert.Equal(TalkMove.GiveUp, second.Move);
+        Assert.Contains(reason, second.Reason);
+        Assert.Equal(second.Reason, guard.GivenUp(Antoinaut, Counter, At(44)));
+    }
+
+    [Fact]
+    public void TheCorrectiveWalkGetsItsMovementAllowanceAfterItsMapWait()
+    {
+        var t = new TalkTries();
+        Refused(t, 0, Counter);
+        Assert.Equal(TalkMove.Step, t.Next(At(1), Antoinaut, Counter, stepRunning: false).Move);
+        Assert.Equal(TalkMove.Wait, t.Next(At(2), Antoinaut, Counter, stepRunning: true, waitingForMap: true).Move);
+        Assert.Equal(TalkMove.Wait, t.Next(At(20), Antoinaut, Counter, stepRunning: true, waitingForMap: true).Move);
+        Assert.Equal(TalkMove.Wait, t.Next(At(23), Antoinaut, Counter, stepRunning: true).Move);
+        Assert.Equal(TalkMove.Wait, t.Next(At(30), Antoinaut, Counter, stepRunning: true).Move);
+        Assert.Equal(TalkMove.Click, t.Next(At(30.5), Antoinaut, Counter + Vector3.UnitX, stepRunning: false).Move);
+    }
+
+    [Fact]
+    public void TheOwnedStepCanFinishItsPartialMapQueryBeforeItsEightSecondsOfMovement()
+    {
+        var guard = new TalkTries();
+        var driver = new TripDriver();
+        Refused(guard, 0, Counter);
+        Assert.Equal(TalkMove.Step, guard.Next(At(1), Antoinaut, Counter, stepRunning: false).Move);
+        var request = new TripRequest(Counter, Counter + 4 * Vector3.UnitX, 1, false, false, false, false, false);
+        driver.Go(request, 132, 1);
+        var owned = driver.ActiveRequest;
+        TalkMove Observe(double seconds, bool mapWait = false)
+            => guard.Next(At(seconds), Antoinaut, Counter, stepRunning: owned.HasValue && owned == driver.ActiveRequest,
+                waitingForMap: mapWait, pathfinding: driver.Pathfinding).Move;
+
+        Assert.Equal(TalkMove.Wait, Observe(20, mapWait: true));
+        Assert.Equal(TalkMove.Wait, Observe(21));
+        Assert.Equal(TalkMove.Wait, Observe(31)); // Ten seconds into the ground query.
+        Assert.True(driver.PlannedFor(request, new TripPlan([new TripLeg(LegKind.Walk, [request.From, request.To])],
+            false, "", null), driver.Trip!.InitialPlanWindow, 32));
+        Assert.False(driver.Pathfinding);
+        Assert.Equal(TalkMove.Wait, Observe(32));
+        Assert.Equal(TalkMove.Wait, Observe(39.9));
+        Assert.Equal(TalkMove.StopStep, Observe(40));
     }
 
     [Fact]

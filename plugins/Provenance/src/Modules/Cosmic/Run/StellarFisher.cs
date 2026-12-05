@@ -493,7 +493,7 @@ internal sealed unsafe class StellarFisher : IStellarWorker
         }
         if (!SpotStands.At(me.Position, Stand.Position))
         {
-            if (Vnav.Busy && DateTime.UtcNow < walkUntil) { Status = L("Walking onto the place to stand"); return; }
+            if (Vnav.Moving(walkUntil)) { Status = L("Walking onto the place to stand"); return; }
             Vnav.Stop();
             if (++walks > 3) { StandFailed(L("Couldn't step onto a place to stand")); return; }
             Status = L("Walking onto the place to stand");
@@ -566,7 +566,7 @@ internal sealed unsafe class StellarFisher : IStellarWorker
 
     private void JiggleTick()
     {
-        if (Vnav.Busy && DateTime.UtcNow < walkUntil) return;
+        if (Vnav.Moving(walkUntil)) return;
         Vnav.Stop();
         faceTries = 0;
         step = Step.Face;

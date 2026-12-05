@@ -38,9 +38,19 @@ public enum TripPress : byte { None, Mount, Jump, Dismount }
 
 /// <summary>What the game side reads each frame for the trip.</summary>
 /// <param name="Facing">The character's rotation.</param>
-/// <param name="Busy">Mid-way through something (mounting, a cast, a jump): no action is pressed.</param>
+/// <param name="Busy">An action other than jumping (mounting, a cast) blocks input.</param>
 public readonly record struct TripSense(double Time, Vector3 Position, float Facing, bool Mounted, bool Flying, bool Diving, bool Busy,
-    bool MayLearn = true, byte MoveState = 0, bool InCombat = false, bool? DoorOpen = null);
+    bool MayLearn = true, byte MoveState = 0, bool InCombat = false, bool? DoorOpen = null, bool Jumping = false, bool? ManualTakeOff = null)
+{
+    public bool Occupied => Busy || Jumping;
+
+    // The client's FlyingControlType UInt entry (game 2026.11.25) has default 0, minimum 0 and maximum 1.
+    // https://dalamud.dev/api/Dalamud.Game.Config/Enums/UiControlOption/#flyingcontroltype
+    // Square Enix names Auto as the default in the 3.0 patch notes, under Taking Flight.
+    // https://na.finalfantasyxiv.com/lodestone/topics/detail/464263b3ce6026cdf98a49bf8f98c204c6199e5a
+    // The mapping to the take-off menu is unconfirmed in game. Only the delayed ground fallback uses this hint.
+    public static bool? ReadManualTakeOff(uint? value) => value switch { 0 => false, 1 => true, _ => null };
+}
 
 /// <summary>What the trip wants this frame: move along a heading (and pitch, in the air or under water), and maybe an action.</summary>
 /// <param name="Replan">Work the way out again from where the character is, and hand it to <see cref="Trip.Planned"/>.</param>
@@ -82,6 +92,8 @@ public sealed partial class Trip
     private const int Tries = 2;
     /// <summary>A second jump this long into a take-off try (the first may only hop).</summary>
     private const double SecondJump = 1.2;
+    private const double AirborneRetryInterval = 0.12;
+    private const int AirbornePressLimit = 2;
     private const double StepAsideFor = 1.2;
     /// <summary>A corner sharper than this, on foot, earns a short pause.</summary>
     private const float SharpCorner = 100f * MathF.PI / 180f;
@@ -137,14 +149,18 @@ public sealed partial class Trip
     private double deadline = double.MaxValue;
     private int tries;
     private double triedAt;
-    private bool secondJump;
+    private enum Hop { None, Pressed, Crouching, Airborne, FollowUpIssued }
+    private Hop hop;
+    private int airbornePresses;
+    private double nextAirbornePress;
     private double pauseUntil;
     private float asideHeading;
     private Vector3 previous;
     private bool hasPrevious;
     private bool replanAsked;
-    /// <summary>A new goal was given while moving: the new way is being worked out, the old one followed meanwhile.</summary>
-    private bool retargeting;
+    // While the old legs still steer, keep the reason to retry if they end before a new route is accepted.
+    private const string AwaitingRetarget = "The route to the new destination was not ready in time.";
+    private (string Reason, bool NeedsMap)? unfinishedRetarget;
     /// <summary>The time of the last frame seen (ticked or waited).</summary>
     private double lastSeen = double.NaN;
     /// <summary>A link failed and a way without it was asked for: a second failure ends the trip.</summary>
@@ -200,6 +216,7 @@ public sealed partial class Trip
 
     /// <summary>The failure passes (the map round there is still being built): asking again shortly may work.</summary>
     public bool FailureRetryable { get; private set; }
+    internal bool FailureNeedsMap { get; private set; }
 
     /// <summary>A plain word on a choice made on the way (the ground for a failed flight map, on foot for a mount that didn't come).</summary>
     public string Note { get; private set; } = "";
@@ -208,6 +225,25 @@ public sealed partial class Trip
     public double TimeLimit { get; private set; }
 
     public TripRequest Request => request;
+    internal RoutePlanWindow InitialPlanWindow { get; private set; }
+    internal TripRequest? InitialQueryOwner { get; private set; }
+
+    internal TripRequest ReleaseQuery()
+    {
+        InitialQueryOwner = Phase == TripPhase.Planning ? request : null;
+        return request;
+    }
+
+    internal void CancelQuery() => InitialQueryOwner = null;
+    internal bool OwnsQuery(TripRequest owner) => ReferenceEquals(owner, request) || ReferenceEquals(owner, InitialQueryOwner);
+
+    internal void UpdatePlanningRequest(TripRequest updated, RoutePlanWindow? window = null)
+    {
+        if (window.HasValue) InitialPlanWindow = window.Value;
+        var rangeChanged = request.Range != updated.Range || request.PreciseEnd != updated.PreciseEnd;
+        request = updated;
+        if (rangeChanged) finalArrive = Arrival(request.Range);
+    }
 
     /// <summary>
     /// How far the way's end lies from the goal when the goal is out of the trip's reach (by the planner's own rule,
@@ -229,6 +265,7 @@ public sealed partial class Trip
     {
         Phase = TripPhase.Planning;
         planSince = now;
+        InitialPlanWindow = new RoutePlanWindow(now, request.MapWaitSeconds);
     }
 
     /// <summary>The way is worked out (first, or again after a step aside).</summary>
@@ -246,14 +283,19 @@ public sealed partial class Trip
         replanOnLanding = false;
         if (plan.Failure != null)
         {
+            if (unfinishedRetarget.HasValue && plan.Retryable && Phase is not (TripPhase.Planning or TripPhase.Replanning))
+            {
+                unfinishedRetarget = (plan.Failure, plan.NeedsTiles);
+                return;
+            }
             Fail(plan.Failure, plan.Retryable);
             return;
         }
         if (plan.Note.Length > 0) Note = plan.Note;
         var again = Phase == TripPhase.Replanning;
         downElsewhere = false;
-        var swap = retargeting;
-        retargeting = false;
+        var swap = unfinishedRetarget.HasValue;
+        unfinishedRetarget = null;
         legs = plan.Legs;
         if (request.PreciseEnd && !PathFollower.AtStandingPosition(WayEnd ?? request.From, request.To, request.Range))
         {
@@ -272,8 +314,7 @@ public sealed partial class Trip
             deadline = now + TimeLimit;
         }
         ShortBy = WayEnd is { } end && legs[^1] is not { Kind: LegKind.Fly, Land: true } and not { Kind: LegKind.Link }
-                  && !(legs[^1].Kind == LegKind.Fly ? Vector3.Distance(end, request.To) <= MathF.Max(request.Range, TripPlanner.Beside) : TripPlanner.GetsThere(end, request.To, request.Range))
-            ? Vector3.Distance(end, request.To) : 0f;
+            ? DistanceShort(end, legs[^1].Kind == LegKind.Fly) : 0f;
         groundGuard.Recovered(now);
         airGuard.Recovered(now);
         if (legs.Count == 0)
@@ -293,23 +334,43 @@ public sealed partial class Trip
     public bool Retarget(Vector3 to, float range)
     {
         if (Phase is not (TripPhase.Walk or TripPhase.Cruise)) return false;
-        request = request with { To = to, Range = range };
+        FollowPreviousRoute(request with { To = to, Range = range });
+        return true;
+    }
+
+    // The initial worker can also supply a route that mounts or takes off before the new goal's route arrives.
+    internal void FollowPreviousRoute(TripRequest latest)
+    {
+        request = latest;
         observedRecovery = null;
-        finalArrive = Arrival(range);
+        finalArrive = Arrival(latest.Range);
         planPredatesMapChange = false;
-        retargeting = true;
+        unfinishedRetarget = (AwaitingRetarget, false);
         // How short of the new goal the way ends is known once its way is there.
         ShortBy = 0;
-        return true;
+    }
+
+    internal void UpdateRetargetWait(string? reason, bool needsMap)
+    {
+        if (unfinishedRetarget.HasValue) unfinishedRetarget = (reason ?? AwaitingRetarget, needsMap);
     }
 
     /// <summary>
     /// A frame the character can't move (talking to someone, a cast): nothing is steered, the stuck guard is held and
     /// the time limits wait too.
     /// </summary>
-    public TripOrder Wait(double now)
+    public TripOrder Wait(double now) => Wait(new TripSense { Time = now });
+
+    /// <summary>A busy frame with a known footing can still confirm the mount is in the same hop.</summary>
+    public TripOrder Wait(TripSense s)
     {
         if (Over) return TripOrder.Still();
+        if (Phase == TripPhase.TakeOff)
+        {
+            if (s.MoveState == 0) hop = Hop.None;
+            else ObserveHop(s);
+        }
+        var now = s.Time;
         if (Phase == TripPhase.StepAside) observedRecovery = null;
         var dt = double.IsNaN(lastSeen) ? 0 : Math.Max(0, now - lastSeen);
         lastSeen = now;
@@ -466,6 +527,9 @@ public sealed partial class Trip
         return true;
     }
 
+    /// <summary>A refused first press owns no hop. A refused airborne press can retry during the same hop.</summary>
+    public void TakeOffJumpRefused() => hop = hop == Hop.FollowUpIssued ? Hop.Airborne : Hop.None;
+
     private TripOrder TakingOff(TripSense s)
     {
         Hold(s.Time);
@@ -479,20 +543,65 @@ public sealed partial class Trip
             Fail(L("The mount was lost before taking off."));
             return TripOrder.Still();
         }
-        var before = tries;
-        var press = Try(s, TakeOffTry, TripPress.Jump);
+        if (s.MoveState > 5)
+        {
+            // Flight can be reported a few frames after the jump action. Do not send input on unknown footing.
+            hop = Hop.None;
+            if (tries == 0 || s.Time - triedAt >= TakeOffTry)
+                Fail("Could not tell whether the mount was on the ground before taking off.", retryable: true);
+            return TripOrder.Still();
+        }
+        if (tries == 0 && s.Time - phaseSince >= TakeOffTry * Tries)
+        {
+            Fail("The mount could not start taking off in time.", retryable: true);
+            return TripOrder.Still();
+        }
+        // The Auto hint brings the next ground attempt forward. Give the last hop its full time to take off.
+        var interval = s.ManualTakeOff == false && tries < Tries ? SecondJump : TakeOffTry;
+        var press = Try(s with { Busy = s.Busy || s.MoveState != 0 }, interval, TripPress.Jump);
         if (press == null)
         {
             Fail(L($"Couldn't take off at {NavText.Where(s.Position)} (the game didn't let the mount fly)."));
             return TripOrder.Still();
         }
-        if (tries != before) secondJump = false;
-        else if (press == TripPress.None && !secondJump && !s.Busy && s.Time - triedAt >= SecondJump)
+        if (press == TripPress.Jump)
         {
-            secondJump = true;
-            return TripOrder.Still(TripPress.Jump);
+            hop = Hop.Pressed;
+            airbornePresses = 0;
+            nextAirbornePress = s.Time;
         }
+        else if (SecondTakeOffPress(s)) press = TripPress.Jump;
         return TripOrder.Still(press.Value);
+    }
+
+    private bool SecondTakeOffPress(TripSense s)
+    {
+        ObserveHop(s);
+        if (hop == Hop.Airborne && !s.Busy && airbornePresses < AirbornePressLimit && s.Time >= nextAirbornePress)
+        {
+            airbornePresses++;
+            hop = Hop.FollowUpIssued;
+            nextAirbornePress = s.Time + AirborneRetryInterval;
+            return true;
+        }
+        return false;
+    }
+
+    private void ObserveHop(TripSense s)
+    {
+        // A first press has a short window to start its hop. Once aloft, follow the observed hop until landing.
+        if (!s.Mounted || s.Flying || s.Diving || hop is (Hop.Pressed or Hop.Crouching) && s.Time - triedAt >= SecondJump)
+        {
+            hop = Hop.None;
+            return;
+        }
+        hop = s.MoveState switch
+        {
+            0 when hop == Hop.Pressed => Hop.Pressed,
+            1 or 2 when hop is Hop.Pressed or Hop.Crouching => Hop.Crouching,
+            3 or 4 when hop is Hop.Pressed or Hop.Crouching or Hop.Airborne => Hop.Airborne,
+            _ => Hop.None, // Includes state 5 (landing) and a follow-up that the game accepted.
+        };
     }
 
     /// <summary>
@@ -553,7 +662,7 @@ public sealed partial class Trip
     {
         if (tries > 0 && s.Time - triedAt < each) return TripPress.None;
         if (tries >= Tries) return null;
-        if (s.Busy) return TripPress.None;
+        if (s.Occupied) return TripPress.None;
         tries++;
         triedAt = s.Time;
         return press;
@@ -603,8 +712,8 @@ public sealed partial class Trip
                 || moved.LengthSquared() > 16f * 16f) observedRecovery = null;
         }
         var order = SteerToCorner(s, f, to, wanted);
-        if (!s.MayLearn || s.Busy || s.Flying || s.Diving) groundObservableSince = s.Time;
-        if (!f.Flying && (s.Busy || s.Flying || s.Diving))
+        if (!s.MayLearn || s.Occupied || s.Flying || s.Diving) groundObservableSince = s.Time;
+        if (!f.Flying && (s.Occupied || s.Flying || s.Diving))
         {
             // Mid-jump or mounting: keep steering, but the grounded guard has no evidence here.
             guard.Hold(s.Time);
@@ -668,7 +777,7 @@ public sealed partial class Trip
     private TripOrder SteppingAside(TripSense s)
     {
         // The game reports last frame's input. The first step is still to be issued.
-        if (asideIssued && (!s.MayLearn || s.Busy || s.Flying || s.Diving)) observedRecovery = null;
+        if (asideIssued && (!s.MayLearn || s.Occupied || s.Flying || s.Diving)) observedRecovery = null;
         if (s.Time - phaseSince >= StepAsideFor)
         {
             if (!asideIssued) observedRecovery = null;
@@ -716,12 +825,28 @@ public sealed partial class Trip
         else BeginFollow(null, TripPhase.Walk, now);
     }
 
+    private float DistanceShort(Vector3 at, bool flying)
+    {
+        var distance = Vector3.Distance(at, request.To);
+        var reached = flying ? distance <= MathF.Max(request.Range, TripPlanner.Beside)
+            : request.PreciseEnd ? PathFollower.AtStandingPosition(at, request.To, request.Range)
+            : TripPlanner.GetsThere(at, request.To, request.Range);
+        return reached ? 0f : distance;
+    }
+
     private void NextLeg(double now)
     {
         observedRecovery = null;
         leg++;
         if (leg >= legs.Count)
         {
+            if (unfinishedRetarget is { } pending)
+            {
+                unfinishedRetarget = null;
+                FailureNeedsMap = pending.NeedsMap;
+                Fail(pending.Reason, retryable: true);
+                return;
+            }
             Phase = TripPhase.Done;
             return;
         }
@@ -776,7 +901,7 @@ public sealed partial class Trip
         Phase = phase;
         phaseSince = now;
         tries = 0;
-        secondJump = false;
+        hop = Hop.None;
         if (!double.IsNaN(now)) Hold(now);
     }
 

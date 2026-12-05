@@ -1,19 +1,47 @@
 using System;
 using System.Collections.Generic;
 using Provenance.Core.Logic.Fishing;
+using Provenance.Core.Logic.Nav.Move;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Ocean.Logic;
 
 public enum OceanRodStep { Wait, Begin, Fish, ReelIn }
+internal enum RailWalkEnd { RetryStand, WaitUntilSetupEnds, RejectStand, StoppedByPlayer, Unreachable }
 
 /// <summary>One boat preset. The ship chooses the fishing ground and the game still decides what actually bit.</summary>
 internal sealed class OceanAngling(bool collection, bool spectral, Tug scoreTug, bool mission = false) : ICatchStrategy
 {
+    public static readonly TimeSpan RailSetupLimit = TimeSpan.FromSeconds(30);
+    private const int CastClosesBeforeDeparture = 30;
+
+    /// <summary>Time left for the rail tiles after allowing one ground query and eight seconds to walk, turn and cast.</summary>
+    public static double RailMapWait(TimeSpan setupElapsed, int secondsToDeparture)
+    {
+        var left = Math.Min((RailSetupLimit - setupElapsed).TotalSeconds, secondsToDeparture - CastClosesBeforeDeparture);
+        return Math.Max(0, left - NavTripMaps.WalkWait.TotalSeconds - 8);
+    }
+
+    public static RailWalkEnd AfterRailWalk(ulong? request, NavFailure? failure, int relocations, double mapWaitSeconds)
+    {
+        if (failure?.ByPlayer == true) return RailWalkEnd.StoppedByPlayer;
+        if (failure?.MapExpiredFor(request) == true)
+            return mapWaitSeconds > 0 ? RailWalkEnd.RetryStand : RailWalkEnd.WaitUntilSetupEnds;
+        return failure != null && relocations >= 2 ? RailWalkEnd.Unreachable : RailWalkEnd.RejectStand;
+    }
+
+    public static string RailSetupFailure(string? mapReason, bool waitingForNavigation)
+    {
+        if (mapReason != null) return L($"Navigation to the ship's rail could not check its map in time: {mapReason}");
+        return waitingForNavigation ? L("Navigation to the ship's rail did not become ready. Walk to the rail and start again.")
+            : L("Could not reach a place to cast. Stand at the ship's rail and start again.");
+    }
+
     /// <summary>The ship closes new casts 30 seconds before departure. A line already out can still land.</summary>
     public static OceanRodStep AtStop(int secondsLeft, bool active, bool newPreset, RodPhase phase)
     {
         var between = phase is RodPhase.Idle or RodPhase.Ready;
-        if (secondsLeft <= 30) return secondsLeft > 0 && active && !between ? OceanRodStep.Fish : OceanRodStep.Wait;
+        if (secondsLeft <= CastClosesBeforeDeparture) return secondsLeft > 0 && active && !between ? OceanRodStep.Fish : OceanRodStep.Wait;
         if (!active) return OceanRodStep.Begin;
         if (!newPreset || phase is RodPhase.Bite or RodPhase.Busy) return OceanRodStep.Fish;
         return between ? OceanRodStep.Begin : OceanRodStep.ReelIn;

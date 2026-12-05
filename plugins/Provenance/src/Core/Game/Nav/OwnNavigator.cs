@@ -60,7 +60,11 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
     private readonly HashSet<(uint, string)> said = new();
     private readonly ICallGateProvider<bool>? running;
     private Task<TripPlan>? planning;
-    private TripRequest? planningRequest;
+    private TripRequest? planningRequest, planningOwner;
+    private NavTripMaps? planningMaps;
+    private RoutePlanWindow planWindow;
+    private bool retryingPlan;
+    private double nextCoverageCheck;
     private GroundMap? planningGround, routeGround;
     private long planningRevision, routeRevision;
     private CancellationTokenSource? cancel;
@@ -131,6 +135,8 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
     public LinkEventState LinkEventFor(ulong request) => driver.LinkEventFor(request, taker?.InteractedLink);
 
     public bool Pathfinding => driver.Pathfinding;
+    public string? RouteMapStatus { get; private set; }
+    public Vector3? ResolvedFloor => driver.Trip is { Over: false, Request: { FloorHint: not null } request } ? request.To : null;
 
     public bool Landing => driver.Trip is { Landing: true };
 
@@ -147,24 +153,33 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
     /// <summary>One line for the bug report: the movement hooks, the camera setting, the trip now or how the last one ended.</summary>
     public string Report(bool turnCamera)
         => $"Own movement: hooks {(hooks.Ready ? "found" : hooks.Failure != null ? "missing" : "not set up yet")}{(hooks.Ready && !hooks.HasCamera ? ", no camera hook" : "")}, "
-           + $"camera turning {(turnCamera ? "on" : "off")}; trip: {(driver.Trip is { Over: false } t ? t.Phase.ToString() : "none")}; last: {lastOutcome}";
+           + $"camera turning {(turnCamera ? "on" : "off")}; trip: {RouteMapStatus ?? (driver.Trip is { Over: false } t ? t.Phase.ToString() : "none")}; last: {lastOutcome}";
 
-    public bool MoveTo(Vector3 destination, bool fly, bool mayMount = true) => Go(destination, fly, MoveToRange, mayMount, announce: false);
+    public bool MoveTo(Vector3 destination, bool fly, bool mayMount = true, RouteFloor floor = RouteFloor.Exact)
+        => Go(destination, fly, MoveToRange, mayMount, announce: floor == RouteFloor.Flag, floor: floor);
 
-    public bool MoveCloseTo(Vector3 destination, bool fly, float range, bool mayMount = true, bool preciseEnd = false)
-        => Go(destination, fly, MathF.Max(range, preciseEnd ? 0.10f : 0.5f), mayMount, announce: false, preciseEnd: preciseEnd);
+    public bool MoveCloseTo(Vector3 destination, bool fly, float range, bool mayMount = true, bool preciseEnd = false,
+        double? mapWaitSeconds = null, RouteFloor floor = RouteFloor.Exact)
+        => Go(destination, fly, MathF.Max(range, preciseEnd ? 0.10f : 0.5f), mayMount, announce: false, preciseEnd, floor, mapWaitSeconds);
 
     /// <summary>
     /// A trip (the one going on carries on when it goes there already, or takes the new goal when it moved a little).
     /// False when it can't start now, with <see cref="Failure"/>.
     /// </summary>
     /// <param name="mayMount">It may mount up where the zone allows: false for a trip that carries something a mount would drop, or chases an enemy.</param>
-    public bool Go(Vector3 to, bool mayFly, float range, bool mayMount, bool announce, bool preciseEnd = false)
+    public bool Go(Vector3 to, bool mayFly, float range, bool mayMount, bool announce, bool preciseEnd = false,
+        RouteFloor floor = RouteFloor.Exact, double? mapWaitSeconds = null)
     {
         if (disposed) return false;
         if (Services.Objects.LocalPlayer is not { } me)
         {
             End(new NavFailure(L("The character isn't there."), Retryable: true));
+            return false;
+        }
+        var zone = Services.ClientState.TerritoryType;
+        if (maps.RouteProblemFor(zone) is { } problem)
+        {
+            End(new NavFailure(problem));
             return false;
         }
         if (!hooks.Ensure())
@@ -173,17 +188,18 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
             return false;
         }
         var state = State();
-        var zone = Services.ClientState.TerritoryType;
         var row = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.TerritoryType>().GetRowOrDefault(zone);
         var request = new TripRequest(me.Position, to, range,
             MayFly: mayFly && (state.Flying || state.Diving || Travel.MayFlyHere()),
             MayMount: mayMount && (row?.Mount ?? false),
-            Mounted: state.Mounted, Flying: state.Flying, Diving: state.Diving) { PreciseEnd = preciseEnd };
+            Mounted: state.Mounted, Flying: state.Flying, Diving: state.Diving)
+            { PreciseEnd = preciseEnd, Floor = floor, MapWaitSeconds = mapWaitSeconds };
         // A cast refuses only a new trip: the one going on may be casting its own mount.
-        var (result, plan) = driver.Go(request, zone, Now, Refusal(starting: !driver.Busy));
+        var (result, plan) = driver.Go(request, zone, Now, Refusal(starting: !driver.Busy), waitingForMap: RouteMapStatus != null);
         switch (result)
         {
             case GoResult.Refused:
+                CancelPlanning();
                 Release();
                 Note($"[!] not moving to {NavText.Where(to)}: {driver.Failure?.Text}");
                 return false;
@@ -191,9 +207,12 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
             case GoResult.AsCloseAsItGets:
                 return true;
             case GoResult.Retargeted:
+                this.announce = announce;
+                if (driver.Trip?.Phase == TripPhase.Planning) break;
                 Note($"new goal {NavText.Where(to)}; {(plan == null ? "working out the way after landing" : "working out the way while moving")}");
                 break;
             default:
+                Release();
                 routeGround = null;
                 if (zone != saidZone) said.Clear();
                 saidZone = zone;
@@ -204,7 +223,14 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
                      + $"{(request.MayFly ? ", may fly" : "")}{(request.MayMount ? ", may mount" : "")}{(state.Mounted ? ", mounted" : "")}{(request.InAir ? ", in the air" : "")})");
                 break;
         }
-        if (plan != null) StartPlanning(plan);
+        if (plan != null)
+        {
+            // While a target is moving, keep both its advertised wait and the next tile check.
+            var waiting = result == GoResult.Retargeted ? RouteMapStatus : null;
+            var next = nextCoverageCheck;
+            StartPlanning(plan, pendingReplan: result == GoResult.Retargeted && planningRequest != null ? planWindow : null);
+            if (waiting != null) { RouteMapStatus = waiting; nextCoverageCheck = next; }
+        }
         return true;
     }
 
@@ -229,11 +255,21 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
             var flag = agent->FlagMapMarkers[0];
             if (flag.TerritoryId != Services.ClientState.TerritoryType) return null;
             var nearY = Services.Objects.LocalPlayer?.Position.Y ?? 0;
-            return GroundNear(new Vector3(flag.XFloat, nearY, flag.YFloat), 3f, 400f);
+            return new Vector3(flag.XFloat, nearY, flag.YFloat);
         }
     }
 
     public Vector3? NearestPoint(Vector3 near, float halfXz, float halfY) => GroundNear(near, halfXz, halfY);
+
+    public Vector3? CoveredFloor(Vector3 guess)
+    {
+        if (Services.Objects.LocalPlayer is not { } me) return null;
+        var from = me.Position;
+        var zone = Services.ClientState.TerritoryType;
+        if (maps.RouteCoverageFor(zone, from, guess) != RouteCoverage.Covered) return null;
+        var answer = NavTripMaps.ResolveFloor(maps, RouteFloor.Nearby, from, guess);
+        return answer is { IsReady: true, Value: { } floor } && maps.RouteCoverageFor(zone, from, floor) == RouteCoverage.Covered ? floor : null;
+    }
 
     /// <summary>The nearest walkable point of ground joined to where the character stands (a closed pocket is passed over).</summary>
     private Vector3? GroundNear(Vector3 near, float halfXz, float halfY)
@@ -266,6 +302,14 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
 
     private void TickTrip()
     {
+        if (planning is { IsCompleted: false } && planningMaps is { Current: false } && planningRequest is { } stale)
+            ReviewMap(stale, null);
+        if (planning is { IsCompleted: false } && planWindow.Remaining(Now) == TimeSpan.Zero)
+        {
+            driver.PlanningExpired(Now, planWindow);
+            CancelPlanning(keepLink: true);
+        }
+        if (planningRequest != null && planning == null) CheckRouteMap();
         if (planning is { IsCompleted: true } done)
         {
             planning = null;
@@ -282,10 +326,11 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
             {
                 routeGround = null;
                 // An outstanding retarget was also planned against the previous geometry.
-                cancel?.Cancel();
-                planning = null;
+                CancelPlanning();
             }
         }
+        if (planning != null && planningMaps is { WaitedForMap: true })
+            driver.Trip?.UpdateRetargetWait("The map for the new destination was not ready in time.", needsMap: true);
         var order = driver.Tick(World());
         if (order.Rejected is { } rejected) RejectCrossing(rejected);
         if (order.Take is { } link) TakeLink(link);
@@ -312,10 +357,14 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
             hooks.Steer(order.Move, order.Heading, order.Pitch);
         }
         else Release();
-        if (!Press(order.Press) && order.Press == TripPress.Jump && driver.Trip is { Phase: TripPhase.Crossing } crossing)
+        if (!Press(order.Press) && order.Press == TripPress.Jump && driver.Trip is { } jumping)
         {
-            hooks.Steer(false, 0, 0);
-            if (crossing.JumpRefused(Now).Rejected is { } refused) RejectCrossing(refused);
+            if (jumping.Phase == TripPhase.TakeOff) jumping.TakeOffJumpRefused();
+            if (jumping.Phase == TripPhase.Crossing)
+            {
+                hooks.Steer(false, 0, 0);
+                if (jumping.JumpRefused(Now).Rejected is { } refused) RejectCrossing(refused);
+            }
         }
         if (order.ResetIdle) ResetIdleTimers();
 
@@ -323,12 +372,11 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
         {
             routeGround = null;
             CancelPlanning();
-            var shortBy = end.ShortBy > 0 ? $" as close as the map gets; the goal itself is out of reach, {end.ShortBy:0.0} yalms on" : "";
-            lastOutcome = end.Arrived ? "arrived" + shortBy : end.Failure!.Text;
-            Note(end.Arrived ? "arrived" + shortBy : $"[!] {end.Failure!.Text}{(end.Failure.Retryable ? " (passing)" : "")}");
+            lastOutcome = end.Text;
+            Note(end.Arrived ? lastOutcome : $"[!] {lastOutcome}{(end.Failure!.Retryable ? " (passing)" : "")}");
             if (announce)
             {
-                if (end.Arrived) Echo.Print(L("Arrived."));
+                if (end.Arrived) Echo.Print(lastOutcome);
                 else Services.Chat.PrintError("[Provenance] " + end.Failure!.Text);
             }
             announce = false;
@@ -473,6 +521,14 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
         return zoneLinks;
     }
 
+    // Reads the active keyboard or gamepad config on the framework thread.
+    // https://dalamud.dev/api/Dalamud.Game.Config/Enums/UiControlOption/#flyingcontroltype
+    private static uint? ControlSetting(UiControlOption option)
+    {
+        try { return Services.GameConfig.TryGet(option, out uint value) ? value : null; }
+        catch (AggregateException) { return null; } // Dalamud's UiControl section has a faulted initialisation task.
+    }
+
     /// <summary>The game as the driver needs it, read once.</summary>
     private NavWorld World()
     {
@@ -480,13 +536,16 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
         var me = Services.Objects.LocalPlayer;
         var state = State();
         RefreshLegacy();
+        var takingOff = driver.Trip?.Phase == TripPhase.TakeOff;
         var sense = new TripSense(Now, me?.Position ?? Vector3.Zero, me?.Rotation ?? 0, state.Mounted, state.Flying, state.Diving,
             Busy: c[ConditionFlag.Mounting] || c[ConditionFlag.Mounting71] || c[ConditionFlag.MountOrOrnamentTransition]
-                  || c[ConditionFlag.Jumping] || c[ConditionFlag.Jumping61] || c[ConditionFlag.Casting],
+                  || c[ConditionFlag.Casting],
             MayLearn: !c[ConditionFlag.InCombat] && !c[ConditionFlag.BoundByDuty] && !c[ConditionFlag.BoundByDuty56] && !c[ConditionFlag.BoundByDuty95],
-            MoveState: driver.Trip is { NeedsFooting: true } ? JumpLog.ReadMoveState(me?.Address ?? 0) : (byte)0,
+            MoveState: takingOff || driver.Trip is { NeedsFooting: true } ? JumpLog.ReadMoveState(me?.Address ?? 0) : (byte)0,
             InCombat: c[ConditionFlag.InCombat],
-            DoorOpen: driver.Trip?.WaitingDoor is { } door && me != null ? GateReader.IsOpen(door) : null);
+            DoorOpen: driver.Trip?.WaitingDoor is { } door && me != null ? GateReader.IsOpen(door) : null,
+            Jumping: c[ConditionFlag.Jumping] || c[ConditionFlag.Jumping61],
+            ManualTakeOff: takingOff ? TripSense.ReadManualTakeOff(ControlSetting(UiControlOption.FlyingControlType)) : null);
         var frame = MoveHooks.Frame;
         return new NavWorld(sense, Services.ClientState.TerritoryType,
             SwitchOn: config.Navigation.UseOwn,
@@ -542,31 +601,38 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
 
     private void Planned(TripPlan plan)
     {
-        if (driver.Trip is { Over: false } && planningRequest is { } request && Services.Objects.LocalPlayer is { } player)
+        if (driver.Trip is not { Over: false } live || planningOwner == null || !live.OwnsQuery(planningOwner)
+            || planningRequest is not { } original || Services.Objects.LocalPlayer is not { } player || Services.ClientState.TerritoryType != saidZone)
         {
-            var fresh = State();
-            request = request with { From = player.Position, Mounted = fresh.Mounted, Flying = fresh.Flying, Diving = fresh.Diving };
-            if (plan.Failure != null && (planningGround != maps.Ground || planningGround != null && planningRevision != planningGround.Revision))
-            {
-                StartPlanning(request);
-                return;
-            }
-            plan = plan.CheckDeparture(request, FlightStartBlocked, out var walk);
-            if (walk != null)
-            {
-                Note("the start of the flight is obstructed; looking for a ground route");
-                StartPlanning(walk);
-                return;
-            }
-            if (plan.Failure == null && request.WalkOff
-                && plan.Legs.FirstOrDefault(l => l.Drop >= 0 && l.Drop + 1 < l.Points.Count) is { } walkOff
-                && DropShut(walkOff.Points[walkOff.Drop], walkOff.Points[walkOff.Drop + 1], request.To) is { } shut)
-            {
-                Note($"not walking off at {NavText.Where(walkOff.Points[walkOff.Drop])}: {shut}; working the way out again without it");
-                StartPlanning(request with { WalkOff = false });
-                return;
-            }
+            CancelPlanning();
+            return;
         }
+        if (!ReviewMap(original, plan)) return;
+        var state = State();
+        var request = original with { To = planningOwner.FloorHint != null ? planningOwner.To : original.To,
+            From = player.Position, Mounted = state.Mounted, Flying = state.Flying, Diving = state.Diving };
+        plan = plan.CheckDeparture(request, FlightStartBlocked, out var walk);
+        if (walk != null)
+        {
+            Note("the start of the flight is obstructed; looking for a ground route");
+            StartPlanning(RetryDestination(original) with { MayFly = false }, retry: true);
+            return;
+        }
+        if (plan.Failure == null && request.WalkOff
+            && plan.Legs.FirstOrDefault(l => l.Drop >= 0 && l.Drop + 1 < l.Points.Count) is { } walkOff
+            && DropShut(walkOff.Points[walkOff.Drop], walkOff.Points[walkOff.Drop + 1], request.To) is { } shut)
+        {
+            Note($"not walking off at {NavText.Where(walkOff.Points[walkOff.Drop])}: {shut}; working the way out again without it");
+            StartPlanning(RetryDestination(original) with { WalkOff = false }, retry: true);
+            return;
+        }
+        if (!driver.PlannedFor(planningOwner, plan, planWindow, Now, out var reaim))
+        {
+            if (reaim != null) StartPlanning(reaim, retry: true);
+            else CancelPlanning(keepLink: true);
+            return;
+        }
+        planningRequest = null;
         if (plan.Failure == null)
         {
             maps.Show(plan.Legs.Where(l => l.Kind != LegKind.Link).SelectMany(l => l.Points).ToList(), plan.Legs.Any(l => l.Kind == LegKind.Fly));
@@ -575,14 +641,14 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
                  + (plan.MountFirst ? ", mounting first" : "") + (plan.Note.Length > 0 ? $"; {plan.Note}" : ""));
             if (plan.Note.Length > 0) Say(plan.Note);
         }
-        driver.Planned(plan, Now);
         if (plan.Failure == null)
         {
             routeGround = planningGround;
             routeRevision = planningRevision;
         }
         if (driver.Trip is { TimeLimit: > 0 } trip && plan.Failure == null) Note($"time limit {trip.TimeLimit:0} s");
-        if (plan.Failure == null && driver.Trip is { WayEnd: { } end } t && Vector3.Distance(end, t.Request.To) is var off and > 1f)
+        if (reaim != null) StartPlanning(reaim);
+        else if (plan.Failure == null && driver.Trip is { WayEnd: { } end } t && Vector3.Distance(end, t.Request.To) is var off and > 1f)
             Note($"the way ends {off:0.0} yalms from the goal itself, as near as the map's ground reaches");
     }
 
@@ -651,27 +717,101 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
         if (announce || said.Add((saidZone, note))) Echo.Print(note);
     }
 
-    private void StartPlanning(TripRequest request)
+    private bool ReviewMap(TripRequest request, TripPlan? plan)
+    {
+        var now = Now;
+        var action = planWindow.ReviewMap(planningMaps?.Current == true, planningGround?.Revision != planningRevision, plan, now);
+        if (action == MapQueryAction.Retry) StartPlanning(RetryDestination(request), retry: true);
+        else if (action == MapQueryAction.Expire || planWindow.Remaining(now) == TimeSpan.Zero)
+        {
+            driver.PlanningExpired(now, planWindow);
+            CancelPlanning(keepLink: true);
+        }
+        else return true;
+        return false;
+    }
+
+    private TripRequest RetryDestination(TripRequest original)
+        => driver.Trip is { InitialQueryOwner: { } owner, Request: var latest } && !ReferenceEquals(owner, latest)
+            ? latest with { MayFly = latest.MayFly && original.MayFly, WalkOff = latest.WalkOff && original.WalkOff }
+            : original;
+
+    private void StartPlanning(TripRequest request, bool retry = false, RoutePlanWindow? pendingReplan = null)
     {
         CancelPlanning();
-        cancel = new CancellationTokenSource();
-        var token = cancel.Token;
+        if (driver.Trip is not { Over: false } trip) return;
+        if (!retry)
+            planWindow = RoutePlanWindow.ForTrip(trip, Now, pendingReplan);
+        retryingPlan = retry;
         planningRequest = request;
+        nextCoverageCheck = 0;
+    }
+
+    private void CheckRouteMap()
+    {
+        var now = Now;
+        if (now < nextCoverageCheck || driver.Trip is not { Over: false } trip || planningRequest is not { } original
+            || Services.ClientState.TerritoryType != saidZone || Services.Objects.LocalPlayer is not { } player) return;
+        var from = player.Position;
+        var coverage = maps.RouteCoverageFor(saidZone, from, original.To);
+        if (!MayPlan(coverage, now)) return;
+        var state = State();
+        var request = original with { From = from, Mounted = state.Mounted, Flying = state.Flying, Diving = state.Diving };
+        if (original.Floor != RouteFloor.Exact && original.FloorHint == null)
+        {
+            var answer = NavTripMaps.ResolveFloor(maps, original.Floor, from, original.To);
+            if (!answer.IsReady && !MayPlan(RouteCoverage.MissingTiles, now)) return;
+            if (answer.Value is { } floor)
+            {
+                if (!MayPlan(maps.RouteCoverageFor(saidZone, from, floor), now)) return;
+                request = request with { To = floor, FloorHint = original.To };
+            }
+            else if (original.Floor == RouteFloor.Flag)
+            {
+                var pending = !answer.IsReady;
+                driver.Stop(new NavFailure(pending ? "The ground at the flag is still being mapped." : "Couldn't find walkable ground at the flag.",
+                    Retryable: pending, MapRequest: pending ? driver.ActiveRequest : null), now);
+                CancelPlanning();
+                return;
+            }
+        }
+        RouteMapStatus = null;
+        if (trip.Phase == TripPhase.Planning || request.FloorHint != trip.Request.FloorHint)
+            trip.UpdatePlanningRequest(trip.Request with { From = from, To = request.To, FloorHint = request.FloorHint,
+                Mounted = state.Mounted, Flying = state.Flying, Diving = state.Diving });
+        planningOwner = trip.ReleaseQuery();
+        var tripMaps = new NavTripMaps(maps, planWindow.QueryTime(Now, retryingPlan));
+        planningMaps = tripMaps;
         planningGround = maps.Ground;
         planningRevision = planningGround?.Revision ?? 0;
-        var tripMaps = new NavTripMaps(maps);
+        cancel = new CancellationTokenSource();
+        var token = cancel.Token;
         // The links' conditions are read here, on the framework thread; the planner only gets plain data.
-        var links = UsableLinks(Services.ClientState.TerritoryType, request.From);
+        var links = UsableLinks(saidZone, from);
         planning = Task.Run(() => TripPlanner.Plan(tripMaps, request, token, links), token);
     }
 
-    private void CancelPlanning()
+    private bool MayPlan(RouteCoverage coverage, double now)
     {
+        var step = driver.CheckPlanWindow(ref planWindow, coverage, now, maps.ReadinessProblem, maps.Progress.Percent, out var waiting);
+        if (step == RoutePlanStep.Plan) return true;
+        RouteMapStatus = waiting;
+        if (step == RoutePlanStep.Wait) nextCoverageCheck = now + 0.15;
+        else CancelPlanning(keepLink: true);
+        return false;
+    }
+
+    private void CancelPlanning(bool keepLink = false)
+    {
+        driver.Trip?.CancelQuery();
         cancel?.Cancel();
         cancel = null;
         planningRequest = null;
+        planningOwner = null;
+        planningMaps = null;
+        RouteMapStatus = null;
         planning = null;
-        taker = null;
+        if (!keepLink) taker = null;
     }
 
     /// <summary>Whether the map has a straight walk from a to b (a gate it counts as open, when the way is blocked there).</summary>
@@ -720,7 +860,7 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
     {
         if (sinceLegacy.IsRunning && sinceLegacy.Elapsed < LegacyEvery) return;
         sinceLegacy.Restart();
-        hooks.Legacy = Services.GameConfig.TryGet(UiControlOption.MoveMode, out uint mode) && mode == 1;
+        hooks.Legacy = ControlSetting(UiControlOption.MoveMode) == 1;
     }
 
     /// <summary>The trip ends with a reason; the hooks are off.</summary>
@@ -729,7 +869,7 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
         CancelPlanning();
         driver.Stop(why, Now);
         Release();
-        if (driver.TakeEnd() is { } end) lastOutcome = end.Failure?.Text ?? "arrived";
+        if (driver.TakeEnd() is { } end) lastOutcome = end.Text;
     }
 
     private void Release() => hooks.Disable();

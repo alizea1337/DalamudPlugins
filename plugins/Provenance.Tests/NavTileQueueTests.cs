@@ -74,6 +74,20 @@ public class NavTileQueueTests
     }
 
     [Fact]
+    public void RepeatedCorridorPollsDoNotGrowTheUrgentQueue()
+    {
+        var corridor = Square(1, 8).ToArray();
+        var here = new TileCoord(0, 0);
+        var queue = new TileQueue(corridor.Append(here), here);
+        queue.Urgent(corridor);
+        var before = System.GC.GetAllocatedBytesForCurrentThread();
+        for (var poll = 0; poll < 128; poll++) queue.Urgent(corridor);
+        // Allow for enumeration on each poll. Queuing 128 extra copies of the corridor alone needs 64 KiB.
+        Assert.True(System.GC.GetAllocatedBytesForCurrentThread() - before < 32 * 1024);
+        Assert.Equal(corridor.Append(here), Drain(queue));
+    }
+
+    [Fact]
     public void AnUrgentTileThatIsNotPendingIsLeftAlone()
     {
         var queue = new TileQueue(new[] { new TileCoord(0, 0), new TileCoord(1, 0) }, new TileCoord(0, 0));

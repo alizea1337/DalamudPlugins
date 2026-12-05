@@ -110,6 +110,8 @@ internal sealed class MapSession
 
     private ZoneScene? scene;
     private HashSet<TileCoord>? zoneTiles;
+    // A refresh gets a new set because it queues absent tiles for another build.
+    private readonly ConcurrentDictionary<TileCoord, byte> settledAbsent = new();
     private TileQueue? queue;
     private HashSet<TileCoord> near = new();
     private Dictionary<TileCoord, SavedTile> saved = new();
@@ -266,13 +268,41 @@ internal sealed class MapSession
             for (var x = from.X; x <= to.X; x++)
             {
                 var tile = new TileCoord(x, z);
-                if (tiles.Contains(tile) && !Ground.Has(tile)) missing.Add(tile);
+                if (tiles.Contains(tile) && AwaitingGround(tile)) missing.Add(tile);
             }
         return missing.Count == 0;
     }
 
     /// <summary>Whether the tile belongs to the zone and is still to be built.</summary>
-    public bool Pending(TileCoord tile) => zoneTiles is { } tiles && tiles.Contains(tile) && !Ground.Has(tile);
+    public bool Pending(TileCoord tile) => zoneTiles is { } tiles && tiles.Contains(tile) && AwaitingGround(tile);
+
+    private bool AwaitingGround(TileCoord tile) => !Ground.Has(tile) && !settledAbsent.ContainsKey(tile);
+
+    /// <summary>Prioritise unbuilt tiles in a band along the trip, including its endpoints. Only actual zone tiles matter.</summary>
+    public bool RouteBuilt(Vector3 from, Vector3 to)
+    {
+        if (phase == MapPhase.Ready) return true;
+        if (zoneTiles is not { } tiles) return false;
+        var start = new Vector2(from.X, from.Z);
+        var line = new Vector2(to.X, to.Z) - start;
+        var lengthSq = line.LengthSquared();
+        var size = env.Ground.TileSize;
+        // Any tile touched by the line has its centre within half a tile diagonal.
+        // Include another three yalms for snapping the endpoints to walkable ground.
+        var radius = size * MathF.Sqrt(0.5f) + 3;
+        var radiusSq = radius * radius;
+        List<TileCoord>? missing = null;
+        foreach (var tile in tiles)
+        {
+            var centre = new Vector2((tile.X + 0.5f) * size, (tile.Z + 0.5f) * size);
+            var along = lengthSq == 0 ? 0 : Math.Clamp(Vector2.Dot(centre - start, line) / lengthSq, 0, 1);
+            if (Vector2.DistanceSquared(centre, start + along * line) <= radiusSq && AwaitingGround(tile))
+                (missing ??= []).Add(tile);
+        }
+        if (missing == null) return true;
+        Want(missing);
+        return false;
+    }
 
     private void Log(string line) => env.Log($"zone {Layout.Territory}: {line}");
 
@@ -386,7 +416,6 @@ internal sealed class MapSession
                 nearLeft = near.Count;
             }
             zoneTiles = zone;
-            comparedYard = true;
             Interlocked.Exchange(ref loaded, kept);
             total = tiles.Count;
             Volatile.Write(ref done, kept);
@@ -400,6 +429,7 @@ internal sealed class MapSession
             }
             else if (Layout.Flight) flight = FlightState.Waiting;
             phase = queued.Count == 0 && flight is not FlightState.Waiting ? MapPhase.Ready : MapPhase.Building;
+            comparedYard = true; // Publish the phase and coverage of this visit together, after replacing inherited geometry.
             Log(inherit != null
                 ? $"read again: {queued.Count} of {tiles.Count} tiles changed, flight map {(flight == FlightState.Ready ? "unchanged" : "to make again")}; in {clock.ElapsedMilliseconds} ms"
                 : $"{tiles.Count} tiles, {saved.Count} saved; read in {clock.ElapsedMilliseconds} ms");
@@ -644,7 +674,11 @@ internal sealed class MapSession
                 if (gateTile?.Problem != null) tile.FailedGateFingerprint = gateTile.Fingerprint;
                 if (tile.Problem != null) { Interlocked.Increment(ref problems); TileLog(tile.Problem); }
             }
-            if (tile == null) return;
+            if (tile == null)
+            {
+                settledAbsent.TryAdd(coord, 0);
+                return;
+            }
             if (needsBase || liveSettings != null) Interlocked.Increment(ref built);
             else Interlocked.Increment(ref loaded);
             lock (publishGate)
@@ -658,6 +692,7 @@ internal sealed class MapSession
         }
         catch (Exception e)
         {
+            settledAbsent.TryAdd(coord, 0);
             Interlocked.Increment(ref failed);
             TileLog($"tile {coord} failed: {e.GetType().Name}: {e.Message}");
         }

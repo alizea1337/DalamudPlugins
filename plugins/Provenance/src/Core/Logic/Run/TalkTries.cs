@@ -57,7 +57,9 @@ public sealed class TalkTries
     private Vector3 clickedFrom;
     private bool refused;
     private int steps;
+    private bool mapStepRefunded;
     private bool stepping;
+    private bool waitingForStepRoute;
     private DateTime stepSince;
     private Vector3 stepFrom;
     /// <summary>Given up on the current target: why, in plain words; null while not.</summary>
@@ -79,7 +81,12 @@ public sealed class TalkTries
     /// air, the mount comes down wherever it is); <see cref="StepPatience"/> counts from when it is down.
     /// </param>
     /// <param name="otherWalkRunning">Another movement request owns the walk. Leave it to its caller.</param>
-    public TalkDecision Next(DateTime now, ulong id, Vector3 me, bool stepRunning, string? stepFailure = null, bool stepLanding = false, bool otherWalkRunning = false)
+    /// <param name="waitingForMap">The owned step is waiting for its route's map tiles.</param>
+    /// <param name="pathfinding">The navigator is still working out the route.</param>
+    /// <param name="stepMapExpired">The owned step ended because the navigator could not verify its map in time.</param>
+    public TalkDecision Next(DateTime now, ulong id, Vector3 me, bool stepRunning, string? stepFailure = null,
+        bool stepLanding = false, bool otherWalkRunning = false, bool waitingForMap = false, bool pathfinding = false,
+        bool stepMapExpired = false)
     {
         if (id != target) Start(id);
         if (gaveUp != null)
@@ -95,15 +102,28 @@ public sealed class TalkTries
         }
         if (stepping)
         {
-            if (stepRunning && stepLanding)
+            if (stepRunning && (waitingForMap || pathfinding || stepLanding))
             {
+                waitingForStepRoute = waitingForMap || pathfinding;
                 stepSince = now;
                 return new TalkDecision(TalkMove.Wait);
+            }
+            if (waitingForStepRoute)
+            {
+                stepSince = now;
+                waitingForStepRoute = false;
             }
             if (stepRunning)
                 return now - stepSince < StepPatience ? new TalkDecision(TalkMove.Wait) : new TalkDecision(TalkMove.StopStep);
             stepping = false;
-            if (Vector3.Distance(me, stepFrom) <= SameSpot)
+            if (stepMapExpired)
+            {
+                if (mapStepRefunded) return Give(now, me, stepFailure ?? "the map for this route is still being checked");
+                mapStepRefunded = true;
+                steps--;
+                refused = false;
+            }
+            else if (Vector3.Distance(me, stepFrom) <= SameSpot)
                 return Give(now, me, stepFailure is { Length: > 0 } why
                     ? L($"the game doesn't let the character do that from where it stands, and stepping nearer failed: {why}")
                     : L("the game doesn't let the character do that from where it stands, and there's no ground nearer to it"));
@@ -112,6 +132,7 @@ public sealed class TalkTries
         {
             if (steps >= MaxSteps) return Give(now, me, EvenNearer);
             stepping = true;
+            waitingForStepRoute = true;
             stepSince = now;
             stepFrom = me;
             return new TalkDecision(TalkMove.Step, StepWithin[steps++]);
@@ -154,7 +175,9 @@ public sealed class TalkTries
         clickedAt = DateTime.MinValue;
         refused = false;
         steps = 0;
+        mapStepRefunded = false;
         stepping = false;
+        waitingForStepRoute = false;
         gaveUp = null;
     }
 

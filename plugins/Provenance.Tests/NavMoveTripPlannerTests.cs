@@ -10,6 +10,8 @@ using Provenance.Core.Logic.Nav.Ground;
 using Provenance.Core.Logic.Nav.Links;
 using Provenance.Core.Logic.Nav.Maps;
 using Provenance.Core.Logic.Nav.Move;
+using Provenance.Core.Logic.Run;
+using Provenance.Modules.Ocean.Logic;
 using Xunit;
 
 namespace Provenance.Tests;
@@ -24,6 +26,7 @@ public class NavMoveTripPlannerTests
     private sealed class FakeMaps : ITripMaps
     {
         public Func<Vector3, Vector3, NavAnswer<GroundPath?>> WalkAnswer = (a, b) => Ready(Straight(a, b));
+        public Task<NavAnswer<GroundPath?>>? PendingWalk;
         public NavStatus Flight = NavStatus.Ready;
         public Func<Vector3, Vector3?> AirNearAnswer = p => new Vector3(p.X, Math.Max(p.Y, 2f), p.Z);
         public Func<Vector3, Vector3, AirPath> FlyAnswer = (a, b) => AirPaths.Straight(a, b);
@@ -39,7 +42,7 @@ public class NavMoveTripPlannerTests
         public Task<NavAnswer<GroundPath?>> Walk(Vector3 from, Vector3 to, CancellationToken cancel)
         {
             Walks.Add((from, to));
-            return Task.FromResult(WalkAnswer(from, to));
+            return PendingWalk ?? Task.FromResult(WalkAnswer(from, to));
         }
 
         public Task<NavStatus> FlightReady(CancellationToken cancel) => Task.FromResult(Flight);
@@ -62,6 +65,177 @@ public class NavMoveTripPlannerTests
 
     private static TripPlan Plan(FakeMaps maps, TripRequest r, params NavLink[] links)
         => TripPlanner.Plan(maps, r, CancellationToken.None, links).GetAwaiter().GetResult();
+
+    private static NavFailure FinishPendingTileQuery(TripDriver driver, double now)
+    {
+        var trip = driver.Trip!;
+        var maps = new FakeMaps { WalkAnswer = (_, _) => new(NavStatus.NotReady, null), Flight = NavStatus.NotReady };
+        var plan = Plan(maps, trip.Request);
+        Assert.True(driver.PlannedFor(trip.Request, plan, trip.InitialPlanWindow, now));
+        driver.Tick(new NavWorld(new TripSense { Time = now }, 132));
+        return Assert.IsType<NavFailure>(driver.Failure);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MovingEverySecondLetsTheReleasedQueryFinishAndReaimAtTheLatestGoal(bool needsMount)
+    {
+        var driver = new TripDriver();
+        var first = Request(200 * Vector3.UnitZ, mayMount: needsMount);
+        driver.Go(first, 132, 0);
+        var trip = driver.Trip!;
+        var window = trip.InitialPlanWindow;
+        Assert.Equal(RoutePlanStep.Plan, window.Decide(RouteCoverage.MissingTiles, 20));
+        var owner = trip.ReleaseQuery();
+        var answer = new TaskCompletionSource<NavAnswer<GroundPath?>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var maps = new FakeMaps { PendingWalk = answer.Task };
+        var worker = TripPlanner.Plan(maps, first, CancellationToken.None);
+        var latest = first;
+        for (var second = 21; second <= 25; second++)
+        {
+            latest = latest with { To = latest.To + 4 * Vector3.UnitX };
+            var update = driver.Go(latest, 132, second);
+            Assert.Equal(GoResult.Retargeted, update.Result);
+            Assert.Null(update.Plan);
+            Assert.Same(latest, trip.Request);
+            Assert.False(worker.IsCompleted);
+        }
+        answer.SetResult(Ready(Straight(first.From, first.To)));
+        Assert.True(driver.PlannedFor(owner, await worker, window, 26, out var reaim));
+        Assert.Same(latest, reaim);
+        Assert.Equal(first.To, trip.WayEnd);
+        Assert.False(driver.Pathfinding);
+        Assert.Equal(needsMount ? TripPhase.Mount : TripPhase.Walk, trip.Phase);
+        Assert.False(driver.PlannedFor(owner, await worker, window, 27));
+        var background = RoutePlanWindow.ForTrip(trip, 26);
+        var pendingTiles = TripPlan.Fail("Still building the map.", retryable: true) with { NeedsTiles = true };
+        Assert.True(driver.PlannedFor(trip.Request, pendingTiles, background, 27));
+        Assert.Same(trip, driver.Trip);
+        Assert.False(trip.Over);
+        maps.PendingWalk = null;
+        Assert.True(driver.PlannedFor(trip.Request, Plan(maps, reaim!), background, 28));
+        Assert.Equal(latest.To, trip.WayEnd);
+        Assert.Equal(2, maps.Walks.Count);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TravelRetriesPendingTilesAfterTheCorridorAndQueryBudgetWithoutAStuckAttempt(bool diving)
+    {
+        var driver = new TripDriver();
+        var leg = new TravelLeg();
+        var request = Request(30 * Vector3.UnitZ) with { Diving = diving };
+        driver.Go(request, 132, 0);
+        var window = driver.Trip!.InitialPlanWindow;
+        var start = DateTime.UnixEpoch;
+        leg.Issued(driver.ActiveRequest, null, request.To, RouteFloor.Exact);
+        Assert.Equal(RoutePlanStep.Wait, window.Decide(RouteCoverage.MissingTiles, 19));
+        leg.ObserveRoute(driver.ActiveRequest, true, true, request.From, start.AddSeconds(19));
+        Assert.Equal(RoutePlanStep.Plan, window.Decide(RouteCoverage.MissingTiles, 20));
+        Assert.Equal(TimeSpan.FromSeconds(11.5), window.QueryTime(20, retry: false));
+        leg.ObserveRoute(driver.ActiveRequest, false, true, request.From, start.AddSeconds(20));
+        var failure = FinishPendingTileQuery(driver, 31.5);
+        Assert.Equal(TravelMapStep.Retry, leg.MapStep(driver.ActiveRequest, false, driver.Pathfinding,
+            failure.MapRequest, request.To, RouteFloor.Exact, TravelLeg.ReissueEvery));
+        Assert.False(leg.Stalled(request.From, start.AddSeconds(31.5), TimeSpan.FromSeconds(8), out _));
+    }
+
+    [Fact]
+    public void AFlightQueryStillWaitingForTilesCanRetryWhenLandingOffersNoWalk()
+    {
+        var driver = new TripDriver();
+        var request = Request(30 * Vector3.UnitZ, mayFly: true, mounted: true) with { Flying = true };
+        driver.Go(request, 132, 0);
+        var id = driver.ActiveRequest;
+        var trip = driver.Trip!;
+        var maps = new FakeMaps { Flight = NavStatus.NotReady, WalkAnswer = (_, _) => Ready(new GroundPath(PathEnd.GoalOffMesh)) };
+        Assert.True(driver.PlannedFor(trip.Request, Plan(maps, request), trip.InitialPlanWindow, 31.5));
+        driver.Tick(new NavWorld(new TripSense { Time = 31.5 }, 132));
+        Assert.True(driver.Failure?.MapExpiredFor(id));
+    }
+
+    [Fact]
+    public void AnAirborneDepartureFromAPlannedWalkIsStillAnOrdinaryRetry()
+    {
+        var driver = new TripDriver();
+        var request = Request(30 * Vector3.UnitZ);
+        driver.Go(request, 132, 0);
+        var trip = driver.Trip!;
+        var plan = Plan(new FakeMaps(), request).CheckDeparture(request with { Flying = true }, (_, _) => false, out _);
+        Assert.True(driver.PlannedFor(trip.Request, plan, trip.InitialPlanWindow, 2));
+        driver.Tick(new NavWorld(new TripSense { Time = 2 }, 132));
+        var failure = Assert.IsType<NavFailure>(driver.Failure);
+        Assert.True(failure.Retryable);
+        Assert.Null(failure.MapRequest);
+    }
+
+    [Fact]
+    public void PendingTilesRefundTheOwnedInteractionStep()
+    {
+        var guard = new TalkTries();
+        var start = DateTime.UnixEpoch;
+        var request = Request(4 * Vector3.UnitZ);
+        guard.Clicked(start, 7, request.From);
+        guard.Seen(start.AddSeconds(0.1), TalkTries.UnableFromHere);
+        Assert.Equal(TalkMove.Step, guard.Next(start.AddSeconds(1), 7, request.From, false).Move);
+        var driver = new TripDriver();
+        driver.Go(request, 132, 1);
+        var id = driver.ActiveRequest;
+        var failure = FinishPendingTileQuery(driver, 32.5);
+        Assert.Equal(TalkMove.Click, guard.Next(start.AddSeconds(32.5), 7, request.From, false, failure.Text,
+            stepMapExpired: failure.MapExpiredFor(id)).Move);
+    }
+
+    [Theory]
+    [InlineData(6, true)]
+    [InlineData(13, false)]
+    public void PendingTilesPreserveTheRailStandWithinItsSetupBudget(int seconds, bool canRetry)
+    {
+        var driver = new TripDriver();
+        var request = Request(10 * Vector3.UnitZ) with { MapWaitSeconds = 1 };
+        driver.Go(request, 132, 0);
+        var id = driver.ActiveRequest;
+        var failure = FinishPendingTileQuery(driver, seconds);
+        Assert.Equal(canRetry ? RailWalkEnd.RetryStand : RailWalkEnd.WaitUntilSetupEnds,
+            OceanAngling.AfterRailWalk(id, failure, 2, OceanAngling.RailMapWait(TimeSpan.FromSeconds(seconds), 200)));
+    }
+
+    [Fact]
+    public void ALateRetargetOnAPartialMapKeepsWalkingTheAcceptedRoute()
+    {
+        var goal = 300 * Vector3.UnitZ;
+        var maps = new FakeMaps();
+        var driver = new TripDriver();
+        var request = Request(goal, mayMount: false);
+        driver.Go(request, 132, 0);
+        driver.Planned(Plan(maps, request), 0);
+        var trip = driver.Trip!;
+        RoutePlanWindow? pending = null;
+        for (var second = 1; second <= 33; second++)
+        {
+            var from = 5 * second * Vector3.UnitZ;
+            var moved = request with { From = from, To = goal + 4 * second * Vector3.UnitX };
+            Assert.Equal(GoResult.Retargeted, driver.Go(moved, 132, second).Result);
+            pending = RoutePlanWindow.ForTrip(trip, second, pending);
+            var walking = new TripSense(second, from, 0, false, false, false, false);
+            Assert.True(driver.Tick(new NavWorld(walking, 132)).Move);
+        }
+
+        var window = pending!.Value;
+        Assert.Equal(TimeSpan.FromSeconds(3), window.Remaining(33));
+        Assert.Equal(TimeSpan.Zero, window.QueryTime(33, retry: false));
+        maps.WalkAnswer = (_, _) => new(NavStatus.NotReady, null);
+        var partial = Plan(maps, trip.Request);
+        Assert.True(partial.Retryable);
+        driver.PlannedFor(trip.Request, partial, window, 33);
+        var next = new TripSense(34, 170 * Vector3.UnitZ, 0, false, false, false, false);
+        Assert.True(driver.Tick(new NavWorld(next, 132)).Move);
+        Assert.Equal(goal, trip.WayEnd);
+        Assert.Null(driver.Failure);
+        Assert.Equal(TripPhase.Walk, trip.Phase);
+    }
 
     [Fact]
     public void AnOpenWalkingBendTurnsInStagesAndKeepsItsDestination()

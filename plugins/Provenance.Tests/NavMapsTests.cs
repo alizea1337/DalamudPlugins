@@ -440,8 +440,10 @@ public class NavMapsTests
         var to = new Vector3(20, 0, 8);
         const string reason = "The map for this ward is unavailable: a plot gate couldn't be located.";
         Assert.Equal(reason, maps.ReadinessProblem);
+        Assert.Equal(RouteCoverage.Unavailable, maps.RouteCoverageFor(ward.Territory, from, to));
         maps.ObserveWard(reads, null);
         Assert.Equal(NavStatus.NotReady, maps.Nearest(from, 2, 2).Status);
+        Assert.Equal(RouteCoverage.Unverified, maps.RouteCoverageFor(ward.Territory, from, to));
         Assert.Equal(reason, maps.ReadinessProblem);
         maps.ObserveWard(reads, ward);
         var plan = await TripPlanner.Plan(new NavTripMaps(maps), new(from, to, 1, false, false, false, false, false), default);
@@ -538,17 +540,35 @@ public class NavMapsTests
         }
     }
 
-    [Fact]
-    public void AZoneWithNothingToStandOnIsNotMapped()
+    [Theory]
+    [InlineData(false, MapPhase.NotMapped)]
+    [InlineData(true, MapPhase.Failed)]
+    public void AnUnmappedZoneOrFailedMapReadEndsTheTripOnItsFirstCheck(bool readFailed, MapPhase phase)
     {
-        var setup = new Setup();
-        setup.Files.Remove(Folder + "/collision/list.pcb");
-        using var maps = setup.Maps();
+        using var maps = new NavMaps(new MapEnvironment
+        {
+            Files = _ => readFailed ? throw new IOException("Map read failed") : null,
+        }) { Enabled = true };
         maps.Enter(Zone(), new Vector3(8, 0, 8));
         Assert.True(maps.WaitSettled(Long));
-        Assert.Equal(MapPhase.NotMapped, maps.Progress.Phase);
+        Assert.Equal(phase, maps.Progress.Phase);
         Assert.Equal(NavStatus.NotMapped, maps.Nearest(new Vector3(8, 0, 8), 2, 2).Status);
         Assert.Equal("This zone has no map (Provenance's navigation doesn't cover it).", maps.ReadinessProblem);
+        var from = new Vector3(8, 0, 8);
+        var to = from + 10 * Vector3.UnitZ;
+        var driver = new TripDriver();
+        driver.Go(new(from, to, 1, false, false, false, false, false), 500, 0);
+        var window = driver.Trip!.InitialPlanWindow;
+        var coverage = maps.RouteCoverageFor(500, from, to);
+        Assert.Equal(RouteCoverage.Unavailable, coverage);
+        Assert.Equal(RouteCoverage.Unverified, maps.RouteCoverageFor(501, from, to));
+        Assert.Equal(RoutePlanStep.Unavailable, driver.CheckPlanWindow(ref window, coverage, 0, maps.ReadinessProblem, 0, out var waiting));
+        Assert.Null(waiting);
+        Assert.False(driver.Busy);
+        Assert.Equal(new NavFailure(maps.ReadinessProblem!), driver.Failure);
+        maps.Enabled = false;
+        Assert.Equal(RouteCoverage.Unavailable, maps.RouteCoverageFor(501, from, to));
+        Assert.Equal("Provenance's own navigation is switched off.", maps.ReadinessProblem);
     }
 
     [Fact]
@@ -568,6 +588,31 @@ public class NavMapsTests
         var answer = maps.Nearest(far, 1, 2);
         Assert.Equal(NavStatus.Ready, answer.Status);
         Assert.NotNull(answer.Value);
+    }
+
+    [Fact]
+    public async Task OnlyThePlanWhoseQueryWaitedReportsAMapDelay()
+    {
+        using var gate = new ManualResetEventSlim(false);
+        var setup = new Setup { Gate = gate };
+        using var maps = setup.Maps(workers: 1);
+        var from = new Vector3(8, 0, 8);
+        var to = new Vector3(56, 0, 56);
+        maps.Enter(Zone(flight: true), from);
+        var ground = new NavTripMaps(maps);
+        var flight = new NavTripMaps(maps);
+        var path = ground.Walk(from, to, default);
+        var ready = flight.FlightReady(default);
+        try
+        {
+            Assert.True(SpinWait.SpinUntil(() => ground.WaitedForMap && flight.WaitedForMap, Long));
+        }
+        finally { gate.Set(); }
+        Assert.True((await path).IsReady);
+        Assert.Equal(NavStatus.Ready, await ready);
+        var next = new NavTripMaps(maps);
+        Assert.True((await next.Walk(from, to, default)).IsReady);
+        Assert.False(next.WaitedForMap);
     }
 
     [Fact]

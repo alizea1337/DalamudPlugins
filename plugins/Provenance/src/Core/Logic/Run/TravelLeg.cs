@@ -1,14 +1,122 @@
+using System;
 using System.Numerics;
+using Provenance.Core.Logic.Nav.Move;
 
 namespace Provenance.Core.Logic.Run;
 
-/// <summary>A navigation request and, for a fixed map marker, the ground it was sent to.</summary>
-public readonly record struct TravelLeg(ulong? Request, Vector3? FixedGround)
+internal enum TravelMapStep { Continue, Wait, UpdateGoal, Retry, Fail }
+
+/// <summary>Travel's part of a navigation request, including the goal it is following and the floor it has chosen.</summary>
+internal sealed class TravelLeg(ulong? request = null, Vector3? fixedGround = null)
 {
+    public static readonly TimeSpan ReissueEvery = TimeSpan.FromSeconds(0.25);
+    public ulong? Request { get; private set; } = request;
+    private Vector3? ground = fixedGround;
+    private Vector3? followedGoal;
+    private RouteFloor floor;
+    private int mapExpiries;
+    private (Vector3 From, DateTime Since)? movementIdle;
+    private (Vector3 From, DateTime Since)? retryIdle;
+
+    public void ResetIdle() => movementIdle = retryIdle = null;
+
+    private void BeginPlanning()
+    {
+        // Keep the reissue allowance if this query fails. Steering gets a fresh allowance when a route is accepted.
+        retryIdle ??= movementIdle;
+        movementIdle = null;
+    }
+
+    public void ObserveRoute(ulong? active, bool waiting, bool planning, Vector3 me, DateTime now)
+    {
+        if (!Owns(active)) return;
+        if (waiting) ResetIdle();
+        else if (planning)
+        {
+            BeginPlanning();
+            retryIdle ??= (me, now);
+        }
+        else
+        {
+            retryIdle = null;
+            movementIdle ??= (me, now);
+        }
+    }
+
+    public bool Stalled(Vector3 me, DateTime now, TimeSpan allowance, out TimeSpan elapsed)
+    {
+        ref var clock = ref (movementIdle.HasValue ? ref movementIdle : ref retryIdle);
+        if (clock is not { } idle || Vector3.Distance(idle.From, me) > 2f) clock = (me, now);
+        elapsed = now - clock.Value.Since;
+        return elapsed > allowance;
+    }
+
+    public void Issued(ulong? id, Vector3? fixedGround, Vector3? following, RouteFloor requestedFloor, bool planning = false)
+    {
+        if (planning) BeginPlanning();
+        Request = id;
+        ground = fixedGround;
+        followedGoal = following;
+        floor = requestedFloor;
+    }
+
+    public bool Owns(ulong? id) => Request.HasValue && Request == id;
+
+    public bool FollowsMarker(ulong? active) => Owns(active) && floor == RouteFloor.Nearby;
+
+    /// <summary>Keep the original height hint apart from any walkable floor the planner later finds.</summary>
+    public Vector3 MarkerHint(ulong? active, Vector3 guess)
+        => FollowsMarker(active) && followedGoal is { } sent ? guess with { Y = sent.Y } : guess;
+
+    public bool GoalMoved(Vector3 sent, Vector3 goal, RouteFloor targetFloor, float tolerance)
+    {
+        if (floor == RouteFloor.Nearby && targetFloor == RouteFloor.Nearby && ground == null) goal.Y = sent.Y;
+        return Vector3.DistanceSquared(sent, goal) > tolerance * tolerance;
+    }
+
+    public TravelMapStep MapStep(ulong? activeRequest, bool waiting, bool planning, ulong? expiredRequest,
+        Vector3 goal, RouteFloor targetFloor, TimeSpan sinceIssue)
+    {
+        if (Owns(activeRequest))
+        {
+            if (waiting && sinceIssue < ReissueEvery) return TravelMapStep.Wait;
+            if ((waiting || planning) && followedGoal is { } sent)
+            {
+                var moved = GoalMoved(sent, goal, targetFloor, waiting ? 1 : 3);
+                if (moved || targetFloor != floor) return TravelMapStep.UpdateGoal;
+            }
+            if (waiting) return TravelMapStep.Wait;
+            if (!planning) mapExpiries = 0;
+        }
+        else if (Owns(expiredRequest))
+        {
+            ResetIdle();
+            Request = null;
+            return ++mapExpiries <= 2 ? TravelMapStep.Retry : TravelMapStep.Fail;
+        }
+        return TravelMapStep.Continue;
+    }
+
     // The ground joined to the character can change after takeoff. Keep the chosen floor for this trip
     // and sample again after it ends, is replaced, or has to recover.
-    public Vector3? GroundFor(ulong? activeRequest)
-        => Request.HasValue && Request == activeRequest ? FixedGround : null;
+    public Vector3? GroundFor(ulong? activeRequest, Vector3? resolved = null)
+    {
+        if (!Owns(activeRequest)) return null;
+        if (floor == RouteFloor.Nearby) ground ??= resolved;
+        return ground;
+    }
+
+    /// <summary>A floor checked for this marker, or the original guess once an accepted partial route can actually be followed.</summary>
+    public Vector3? MarkerArrival(ulong? activeRequest, bool planning, bool completed, Vector3 guess, Vector3? coveredFloor)
+    {
+        if (coveredFloor.HasValue) return coveredFloor;
+        if (floor != RouteFloor.Nearby || !Request.HasValue) return null;
+        return (Owns(activeRequest) && !planning || completed) ? ground ?? followedGoal ?? guess : null;
+    }
+
+    public static bool InArrivalRange(Vector3 me, Vector3 target, float range, float? maxRise)
+        => Vector2.DistanceSquared(new(me.X, me.Z), new(target.X, target.Z)) <= range * range
+            && (maxRise == null || Math.Abs(me.Y - target.Y) <= maxRise);
 
     public static bool MayTakeOff(bool navigatorCanMount, bool mounted, bool flightUnlocked)
         => flightUnlocked && (mounted || navigatorCanMount);

@@ -28,6 +28,8 @@ internal sealed class OceanAngler(CoreContext core)
     private (Vector3 Point, float Facing)? stand;
     private Vector3? rejectedStand;
     private bool walking;
+    private ulong? walkRequest;
+    private string? railMapReason;
     private int relocations;
 
     public bool ReelingIn { get; private set; }
@@ -102,7 +104,7 @@ internal sealed class OceanAngler(CoreContext core)
             return;
         }
         noBaitSince = null;
-        if (!AtRail(gather, hole, preset.Bait, now)) return;
+        if (!AtRail(gather, hole, preset.Bait, now, duty.SecondsLeft)) return;
         var target = preset.Fish ?? MissionCatch.AnyFishInfo(preset.Bait);
         var settings = core.Config.Fishing;
         var job = new AnglerJob(target, hole, Array.Empty<(uint, int)>(), preset.Bait, gather.Fish,
@@ -148,7 +150,7 @@ internal sealed class OceanAngler(CoreContext core)
         if ((now - noBaitSince.Value).TotalSeconds >= 4) Failure = L("There is no usable bait for this fishing ground.");
     }
 
-    private unsafe bool AtRail(GatherData data, FishingSpotInfo hole, uint bait, DateTime now)
+    private unsafe bool AtRail(GatherData data, FishingSpotInfo hole, uint bait, DateTime now, int secondsToDeparture)
     {
         var me = Services.Objects.LocalPlayer!;
         // An owned rod is already at a castable rail. Changing water or fish is no reason to move it.
@@ -158,11 +160,12 @@ internal sealed class OceanAngler(CoreContext core)
             return true;
         }
         setupSince ??= now;
-        if ((now - setupSince.Value).TotalSeconds >= 30)
+        var elapsed = now - setupSince.Value;
+        if (elapsed >= OceanAngling.RailSetupLimit)
         {
+            if (walking && Vnav.Failure is { } ended && ended.MapExpiredFor(walkRequest)) railMapReason = ended.Text;
             StopWalking();
-            Failure = stand != null && !Vnav.Ready ? L("Navigation to the ship's rail did not become ready. Walk to the rail and start again.")
-                : L("Could not reach a place to cast. Stand at the ship's rail and start again.");
+            Failure = OceanAngling.RailSetupFailure(railMapReason, stand != null && !Vnav.Ready);
             return false;
         }
         if (now < nextPress || Scene.Busy) return false;
@@ -195,18 +198,40 @@ internal sealed class OceanAngler(CoreContext core)
                 return false;
             }
             Status = L("Walking to the ship's rail");
+            var mapWait = OceanAngling.RailMapWait(elapsed, secondsToDeparture);
             if (walking && !Vnav.Busy)
             {
-                if (Vnav.Failure is { ByPlayer: true }) { Failure = L("The walk to the rail was stopped by you."); return false; }
-                if (Vnav.Failure is { } why && relocations >= 2)
+                var failure = Vnav.Failure;
+                switch (OceanAngling.AfterRailWalk(walkRequest, failure, relocations, mapWait))
                 {
-                    Failure = L($"Navigation could not reach the ship's rail. {why.Text}");
-                    return false;
+                    case RailWalkEnd.WaitUntilSetupEnds:
+                        railMapReason = failure!.Text;
+                        walking = false;
+                        walkRequest = null;
+                        nextPress = setupSince.Value + OceanAngling.RailSetupLimit;
+                        Status = L("Waiting for the map to the ship's rail");
+                        return false;
+                    case RailWalkEnd.RetryStand:
+                        walking = false;
+                        walkRequest = null;
+                        break;
+                    case RailWalkEnd.StoppedByPlayer:
+                        Failure = L("The walk to the rail was stopped by you.");
+                        return false;
+                    case RailWalkEnd.Unreachable:
+                        Failure = L($"Navigation could not reach the ship's rail. {failure!.Text}");
+                        return false;
+                    case RailWalkEnd.RejectStand:
+                        RejectStand();
+                        return false;
                 }
-                RejectStand();
-                return false;
             }
-            if (!walking && Vnav.Ready) walking = Vnav.MoveCloseTo(aim.Point, false, 0.45f, mayMount: false);
+            if (!walking && Vnav.Ready)
+            {
+                walking = Vnav.MoveCloseTo(aim.Point, false, 0.45f, mayMount: false,
+                    mapWaitSeconds: mapWait);
+                walkRequest = walking ? Vnav.ActiveRequest : null;
+            }
             else if (!walking) Status = L("Waiting for navigation to the ship's rail");
             return false;
         }
@@ -287,6 +312,7 @@ internal sealed class OceanAngler(CoreContext core)
     {
         if (walking) Vnav.Stop();
         walking = false;
+        walkRequest = null;
     }
 
     private void ResetStand()
@@ -294,6 +320,7 @@ internal sealed class OceanAngler(CoreContext core)
         StopWalking();
         stand = null;
         setupSince = null;
+        railMapReason = null;
         nextPress = default;
     }
 

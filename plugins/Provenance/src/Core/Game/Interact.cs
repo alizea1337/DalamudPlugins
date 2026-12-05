@@ -139,8 +139,10 @@ internal static unsafe class Interact
         // A step that flies is never stopped while it lands: its trip's own limits bound it.
         var activeRequest = Vnav.ActiveRequest;
         var stepRunning = activeRequest.HasValue && activeRequest == stepRequest;
-        var d = Tries.Next(now, o.GameObjectId, me, stepRunning, Vnav.Failure?.Text, stepLanding: stepRunning && Travel.OwnTripLanding,
-            otherWalkRunning: activeRequest.HasValue && !stepRunning);
+        var failure = Vnav.Failure;
+        var d = Tries.Next(now, o.GameObjectId, me, stepRunning, failure?.Text, stepLanding: stepRunning && Travel.OwnTripLanding,
+            otherWalkRunning: activeRequest.HasValue && !stepRunning, waitingForMap: stepRunning && Vnav.WaitingForRouteMap,
+            pathfinding: stepRunning && Vnav.Pathfinding, stepMapExpired: failure?.MapExpiredFor(stepRequest) == true);
         if (d.Move != TalkMove.Wait && d.Move != TalkMove.StopStep) stepRequest = null;
         switch (d.Move)
         {

@@ -15,6 +15,7 @@ public sealed class TileQueue
     private readonly object gate = new();
     private readonly HashSet<TileCoord> pending;
     private readonly Queue<TileCoord> urgent = new();
+    private readonly HashSet<TileCoord> markedUrgent = new();
     private TileCoord[] order;
     private int next;
     private TileCoord focus;
@@ -67,7 +68,7 @@ public sealed class TileQueue
     {
         lock (gate)
             foreach (var tile in tiles)
-                if (pending.Contains(tile)) urgent.Enqueue(tile);
+                if (pending.Contains(tile) && markedUrgent.Add(tile)) urgent.Enqueue(tile);
     }
 
     /// <summary>The next tile to build; false when none is left.</summary>
@@ -75,10 +76,11 @@ public sealed class TileQueue
     {
         lock (gate)
         {
-            while (urgent.Count > 0)
+            if (urgent.TryDequeue(out tile))
             {
-                tile = urgent.Dequeue();
-                if (pending.Remove(tile)) return true;
+                markedUrgent.Remove(tile);
+                pending.Remove(tile);
+                return true;
             }
             while (next < order.Length)
             {

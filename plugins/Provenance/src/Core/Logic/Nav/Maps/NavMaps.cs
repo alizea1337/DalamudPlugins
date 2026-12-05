@@ -10,6 +10,8 @@ using Provenance.Core.Logic.Nav.Ground;
 
 namespace Provenance.Core.Logic.Nav.Maps;
 
+internal enum RouteCoverage { Unverified, MissingTiles, Covered, Unavailable }
+
 /// <summary>
 /// Provenance's own maps of the zone the character is in: the game side tells it when a zone is entered (with what
 /// it places, read from memory) and left, and where the character is; it builds and saves the zone's map in the
@@ -81,6 +83,8 @@ public sealed class NavMaps : INavMaps, IDisposable
     }
 
     internal NavStatus? BlockingStatus => Unanswerable(out _);
+    internal string? RouteProblemFor(uint territory) => !enabled || Territory == territory
+        ? MapReadiness.Reason(BlockingStatus ?? NavStatus.Ready) : null;
     internal string? ReadinessProblem => MapReadiness.Reason(enabled && unmappedWard != 0
         ? NavStatus.WardUnavailable : BlockingStatus ?? NavStatus.Ready);
 
@@ -137,7 +141,13 @@ public sealed class NavMaps : INavMaps, IDisposable
     internal bool QuestGateAhead(Vector3 from, Vector3 to)
         => session is { } s && QuestGates.BlocksExit(s.ClosedQuestGates, from, to);
 
-    internal sealed record TripSnapshot(MapSession? Visit, Lazy<NavRules> Rules);
+    internal sealed class TripSnapshot(MapSession? visit, Lazy<NavRules> rules)
+    {
+        public MapSession? Visit { get; } = visit;
+        public Lazy<NavRules> Rules { get; } = rules;
+        // The query worker records an actual wait for this plan; the movement thread reads it at the old route's end.
+        public volatile bool WaitedForMap;
+    }
 
     internal TripSnapshot SnapshotTrip()
     {
@@ -150,6 +160,19 @@ public sealed class NavMaps : INavMaps, IDisposable
     // YardCompared for every zone after comparing its inherited tiles and reading the active gates.
     private bool TurnReady(MapSession visit) => !yardPending && visit.YardCompared && visit.Phase is MapPhase.Building or MapPhase.Ready
         && Unanswerable(out var current) == null && current == visit;
+
+    internal bool Current(TripSnapshot trip) => trip.Visit is { } visit && TurnReady(visit);
+
+    internal RouteCoverage RouteCoverageFor(uint territory, Vector3 from, Vector3 to)
+    {
+        var visit = session;
+        if (visit != null && visit.Layout.Territory == territory && TurnReady(visit))
+        {
+            var covered = visit.RouteBuilt(from, to);
+            if (TurnReady(visit)) return covered ? RouteCoverage.Covered : RouteCoverage.MissingTiles;
+        }
+        return RouteProblemFor(territory) == null ? RouteCoverage.Unverified : RouteCoverage.Unavailable;
+    }
 
     internal bool GroundTurnClear(TripSnapshot trip, Vector3 from, Vector3 to)
         => trip.Visit is { } visit && TurnReady(visit)
@@ -517,7 +540,7 @@ public sealed class NavMaps : INavMaps, IDisposable
             s.Want(waiting);
             last = path;
             return null;
-        }, () => visited is { Layout.OutdoorWard: true } && (Unanswerable(out var current) != null || current != visited) ? null : last);
+        }, () => visited is { Layout.OutdoorWard: true } && (Unanswerable(out var current) != null || current != visited) ? null : last, trip);
     }
 
     public Task<NavAnswer<AirPath?>> FlyPath(Vector3 from, Vector3 to, AirMode mode, TimeSpan wait, CancellationToken cancel = default)
@@ -536,13 +559,15 @@ public sealed class NavMaps : INavMaps, IDisposable
     /// <see cref="LongestWait"/>) runs out or the asker gives up (then "not ready", with <paramref name="sofar"/>).
     /// Whatever goes wrong is logged and answered "not ready", never thrown at the asker.
     /// </summary>
-    private Task<NavAnswer<T?>> Ask<T>(string what, TimeSpan wait, CancellationToken cancel, Func<MapSession, NavAnswer<T?>?> step, Func<T?> sofar) where T : class
-        => Task.Run(async () =>
+    private Task<NavAnswer<T?>> Ask<T>(string what, TimeSpan wait, CancellationToken cancel, Func<MapSession, NavAnswer<T?>?> step, Func<T?> sofar,
+        TripSnapshot? trip = null) where T : class
+    {
+        var clock = Stopwatch.StartNew();
+        var bound = wait < TimeSpan.Zero ? TimeSpan.Zero : wait > LongestWait ? LongestWait : wait;
+        return Task.Run(async () =>
         {
             try
             {
-                var clock = Stopwatch.StartNew();
-                var bound = wait < TimeSpan.Zero ? TimeSpan.Zero : wait > LongestWait ? LongestWait : wait;
                 while (true)
                 {
                     var why = Unanswerable(out var s);
@@ -553,8 +578,10 @@ public sealed class NavMaps : INavMaps, IDisposable
                             return new NavAnswer<T?>(NavStatus.NotReady, null);
                         return answer;
                     }
-                    if (clock.Elapsed >= bound || cancel.IsCancellationRequested) return new NavAnswer<T?>(NavStatus.NotReady, sofar());
-                    await Task.Delay(Poll, cancel).ConfigureAwait(false);
+                    var left = bound - clock.Elapsed;
+                    if (left <= TimeSpan.Zero || cancel.IsCancellationRequested) return new NavAnswer<T?>(NavStatus.NotReady, sofar());
+                    if (trip != null) trip.WaitedForMap = true;
+                    await Task.Delay(left < Poll ? left : Poll, cancel).ConfigureAwait(false);
                 }
             }
             catch (OperationCanceledException)
@@ -567,6 +594,7 @@ public sealed class NavMaps : INavMaps, IDisposable
                 return new NavAnswer<T?>(NavStatus.NotReady, null);
             }
         });
+    }
 
     private NavAnswer<GroundPath?> Answer(GroundPath path)
     {

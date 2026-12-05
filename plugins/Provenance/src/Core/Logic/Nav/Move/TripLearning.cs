@@ -27,7 +27,7 @@ public sealed class TripLearning(LearnedStuck store, Func<long> unixSeconds)
         var s = world.Character;
         var ours = s.MayLearn && !s.InCombat && !s.Flying && !s.Diving && world.Input == InputSeen.None
             && !world.OtherNavigator && !world.Talking && !world.Casting;
-        var canObserve = phase == TripPhase.Walk && ours && !s.Busy;
+        var canObserve = phase == TripPhase.Walk && ours && !s.Occupied;
         var owned = canObserve && world.InjectedLastFrame && previous.HasValue;
         var now = unixSeconds();
         if (owned && trip.GroundFailure is { } failure) store.Fail(world.Territory, s.Position, failure.Heading, failure.Cause, now);

@@ -53,6 +53,9 @@ public interface ITripMaps
     bool AirTurnClear(Vector3 from, Vector3 to) => false;
 }
 
+/// <summary>How the destination's floor should be found once its tiles are available.</summary>
+public enum RouteFloor { Exact, Nearby, Flag }
+
 /// <summary>Where a trip starts and what the character may do.</summary>
 /// <param name="Range">The trip is done this near the goal.</param>
 /// <param name="MayFly">The caller lets it fly.</param>
@@ -65,6 +68,10 @@ public sealed record TripRequest(Vector3 From, Vector3 To, float Range, bool May
 {
     /// <summary>The final on-foot approach to a measured standing position uses the caller's exact radius.</summary>
     public bool PreciseEnd { get; init; }
+    public RouteFloor Floor { get; init; }
+    /// <summary>The original map point when To has been projected onto its floor.</summary>
+    internal Vector3? FloorHint { get; init; }
+    public double? MapWaitSeconds { get; init; }
 
     /// <summary>Flying or under water now.</summary>
     public bool InAir => Flying || Diving;
@@ -101,6 +108,7 @@ public sealed record TripLeg(LegKind Kind, IReadOnlyList<Vector3> Points, AirMod
 /// <param name="Retryable">The failure passes (the map round there is still being built): asking again shortly may work.</param>
 public sealed record TripPlan(IReadOnlyList<TripLeg> Legs, bool MountFirst, string Note, string? Failure, bool Retryable = false)
 {
+    internal bool NeedsTiles { get; init; }
     public static TripPlan Fail(string why, bool retryable = false) => new(Array.Empty<TripLeg>(), false, "", why, retryable);
 
     /// <summary>A grounded character whose take-off is obstructed can still ask the ground map for a way out.</summary>
@@ -252,8 +260,8 @@ public static class TripPlanner
             passing |= routed.Passing;
         }
 
-        if (failure != null) return TripPlan.Fail(failure, passing);
-        if (!onFoot) return TripPlan.Fail(L($"No way there: {why}."), passing);
+        if (failure != null) return MapFailure(failure, passing);
+        if (!onFoot) return MapFailure(L($"No way there: {why}."), passing);
         var legs = new List<TripLeg>();
         if (drop >= 0) legs.Add(new TripLeg(LegKind.Walk, corners, Drop: drop));
         else AddGround(legs, corners, ground.Links, maps, r);
@@ -432,19 +440,15 @@ public static class TripPlanner
             whyNotFly = flightWhy;
             note = L($"No way through the air was found ({flightWhy}); landing here and going on the ground.");
         }
-        else
-        {
-            var noFlight = NoFlight(flight);
-            note = flight == NavStatus.NoFlightMap ? L("This zone's flight map couldn't be made; landing here and going on the ground.") : L($"Landing here: {noFlight}.");
-        }
+        else note = flight == NavStatus.NoFlightMap ? L("This zone's flight map couldn't be made; landing here and going on the ground.") : L($"Landing here: {NoFlight(flight)}.");
         if (!r.Diving && !below.IsReady) return NotAnswered(below.Status, L("the ground below you"));
-        if (below.Value is not { } floor || r.Diving) return TripPlan.Fail(L($"Can't fly on or land here ({whyNotFly})."), flight == NavStatus.NotReady);
+        if (below.Value is not { } floor || r.Diving) return MapFailure(L($"Can't fly on or land here ({whyNotFly})."), flight == NavStatus.NotReady);
         var landing = new Vector3(r.From.X, floor, r.From.Z);
         var down = new TripLeg(LegKind.Fly, new[] { r.From, landing + new Vector3(0, Hover, 0) }, AirMode.Fly, Land: true);
         var walk = await maps.Walk(landing, r.To, cancel).ConfigureAwait(false);
         if (walk.Status != NavStatus.Ready || walk.Value is not { } path) return NotAnswered(walk.Status, L("the ground"));
         var (onFoot, why, passing) = JudgeLandingWalk(path, r, maps);
-        if (!onFoot) return TripPlan.Fail(L($"No way there: {why}, and it can't be flown ({whyNotFly})."), passing);
+        if (!onFoot) return MapFailure(L($"No way there: {why}, and it can't be flown ({whyNotFly})."), passing || flight == NavStatus.NotReady);
         var legs = new List<TripLeg> { down };
         AddGround(legs, path.Corners, path.Links, maps, r);
         return new TripPlan(legs, false, note, null);
@@ -537,8 +541,7 @@ public static class TripPlanner
         var mount = !r.Mounted;
         var (onFoot, why, passing) = JudgeLandingWalk(path, r, maps);
         if (onFoot && UpOnALedge(maps, path, r.To) is { } ledge) (onFoot, why) = (false, ledge);
-        var landsAway = Vector3.Distance(landing, r.To);
-        if (!onFoot) return TripPlan.Fail(L($"No way there: the flight lands {landsAway:0} yalms from it, and from there {why}."), passing);
+        if (!onFoot) return MapFailure(L($"No way there: the flight lands {Vector3.Distance(landing, r.To):0} yalms from it, and from there {why}."), passing);
         if (Joined(path, maps, r.To) && Near(landing, r.To, r.Range)) return new TripPlan(new[] { flight }, mount, "", null);
         var legs = new List<TripLeg> { flight };
         AddGround(legs, path.Corners, path.Links, maps, r);
@@ -712,10 +715,13 @@ public static class TripPlanner
         _ => L("there's no flight map"),
     };
 
+    private static TripPlan MapFailure(string why, bool needsTiles)
+        => TripPlan.Fail(why, retryable: needsTiles) with { NeedsTiles = needsTiles };
+
     private static TripPlan NotAnswered(NavStatus status, string what) => status switch
     {
-        NavStatus.Off => TripPlan.Fail(L("Provenance's own navigation is switched off.")),
-        NavStatus.NotMapped or NavStatus.WardUnavailable => TripPlan.Fail(MapReadiness.Reason(status)!),
-        _ => TripPlan.Fail(L($"The map of {what} is still being built; try again in a moment."), retryable: true),
+        NavStatus.Off or NavStatus.NotMapped or NavStatus.WardUnavailable => TripPlan.Fail(MapReadiness.Reason(status)!),
+        _ => TripPlan.Fail(L($"The map of {what} is still being built; try again in a moment."), retryable: true)
+            with { NeedsTiles = status == NavStatus.NotReady },
     };
 }

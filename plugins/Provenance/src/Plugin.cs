@@ -395,7 +395,7 @@ public sealed class Plugin : IDalamudPlugin
         {
             if (Context.Mover.FlagPoint is not { } flag)
             {
-                Services.Chat.PrintError("[Provenance] " + L("Place a map flag in this zone first (or wait a moment: the map round it may still be being built)."));
+                Services.Chat.PrintError("[Provenance] " + L("Place a map flag in this zone first."));
                 return;
             }
             to = flag;
@@ -410,7 +410,8 @@ public sealed class Plugin : IDalamudPlugin
         var c = Services.Condition;
         var fly = c[Dalamud.Game.ClientState.Conditions.ConditionFlag.InFlight] || c[Dalamud.Game.ClientState.Conditions.ConditionFlag.Diving]
                   || Core.Game.Travel.MayFlyHere();
-        if (Context.Mover.Go(to, fly, range, mayMount: true, announce: true))
+        if (Context.Mover.Go(to, fly, range, mayMount: true, announce: true,
+            floor: what == "flag" ? Core.Logic.Nav.Move.RouteFloor.Flag : Core.Logic.Nav.Move.RouteFloor.Exact))
         {
             var goal = what == "flag" ? L("the flag") : L("the target");
             Services.Chat.Print("[Provenance] " + (fly ? L($"Working out the way to {goal} (it flies where that's worth it). /prov nav stop stops.") : L($"Working out the way to {goal}. /prov nav stop stops.")));
@@ -422,10 +423,10 @@ public sealed class Plugin : IDalamudPlugin
     private static void FlagCommand()
     {
         if (!Vnav.Available) { Services.Chat.PrintError("[Provenance] " + L($"{Vnav.Name} isn't loaded.")); return; }
-        if (!Vnav.Ready) { Services.Chat.PrintError("[Provenance] " + (Vnav.ReadinessProblem ?? L($"{Vnav.Name} is still building the map for this zone."))); return; }
+        if (!Vnav.IsOwn && !Vnav.Ready) { Services.Chat.PrintError("[Provenance] " + (Vnav.ReadinessProblem ?? L($"{Vnav.Name} is still building the map for this zone."))); return; }
         if (Vnav.FlagPoint is not { } point) { Services.Chat.PrintError("[Provenance] " + L("Place a map flag first.")); return; }
         var fly = Services.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.InFlight];
-        if (Vnav.MoveTo(point, fly)) Services.Chat.Print("[Provenance] " + (fly ? L("Moving to the flag by air. Type /prov stop to stop.") : L("Moving to the flag. Type /prov stop to stop.")));
+        if (Vnav.MoveTo(point, fly, floor: Core.Logic.Nav.Move.RouteFloor.Flag)) Services.Chat.Print("[Provenance] " + (fly ? L("Working out the way to the flag by air. Type /prov stop to stop.") : L("Working out the way to the flag. Type /prov stop to stop.")));
         else Services.Chat.PrintError("[Provenance] " + (Vnav.Failure is { } why ? why.Text + Vnav.SwitchBackHint() : L($"{Vnav.Name} is already busy with another path.")));
     }
 

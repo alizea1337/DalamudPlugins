@@ -112,10 +112,10 @@ public sealed partial class Trip
                 return MissedCrossing(link, s.Time, L("Couldn't get off the mount for the ledge."), observed: false);
             return TripOrder.Still(press.Value);
         }
-        if (s.Time - phaseSince > CrossingLimit) return MissedCrossing(link, s.Time, L("Taking the ledge took too long."), observed: !s.Busy);
+        if (s.Time - phaseSince > CrossingLimit) return MissedCrossing(link, s.Time, L("Taking the ledge took too long."), observed: !s.Occupied);
         if (MathF.Abs(s.Position.Y - key.Y) > LandingLevel)
             return MissedCrossing(link, s.Time, L("The take-off point is on a different level."));
-        if (s.Busy || jumpRefused && s.Time - triedAt < 0.25) return TripOrder.Still();
+        if (s.Occupied || jumpRefused && s.Time - triedAt < 0.25) return TripOrder.Still();
         var side = Across(s.Position, key + direction * along);
         if (crossing == CrossingStage.LineUp)
         {

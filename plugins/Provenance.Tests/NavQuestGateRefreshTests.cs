@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using System.Threading;
+using System.Threading.Tasks;
 using Provenance.Core.Logic.Nav;
 using Provenance.Core.Logic.Nav.Maps;
 using Provenance.Core.Logic.Nav.Move;
@@ -12,6 +13,283 @@ namespace Provenance.Tests;
 [Collection("Map building")]
 public class NavQuestGateRefreshTests
 {
+    [Fact]
+    public void AFailedRouteTileIsSettledWhileOtherTilesAndTheFlightMapArePending()
+    {
+        var wait = TimeSpan.FromSeconds(10);
+        var floor = NavTestFiles.FloorPcb(0, 0, 96, 32, 0);
+        using var firstTile = new ManualResetEventSlim();
+        using var finishFirst = new ManualResetEventSlim();
+        using var otherTile = new ManualResetEventSlim();
+        using var finishOthers = new ManualResetEventSlim();
+        var fail = true;
+        using var maps = new NavMaps(new MapEnvironment
+        {
+            Files = _ => floor,
+            Plan = new WorkerPlan(1, ThreadPriority.Normal, false),
+            BeforeTile = tile =>
+            {
+                if (tile == default)
+                {
+                    firstTile.Set();
+                    finishFirst.Wait(wait);
+                    if (Volatile.Read(ref fail)) throw new InvalidOperationException("Tile build failed");
+                }
+                else { otherTile.Set(); finishOthers.Wait(wait); }
+            },
+        }) { Enabled = true };
+        var here = new Vector3(8, 0, 8);
+        var zone = new ZoneLayout
+        {
+            Territory = 128, Flight = true,
+            Pieces = [new(PieceShape.Mesh, "floor.pcb", Matrix4x4.Identity, 0, 0, ColliderOrigin.Terrain, 1)],
+        };
+        try
+        {
+            maps.Enter(zone, here);
+            Assert.True(firstTile.Wait(wait));
+            Assert.Equal(RouteCoverage.MissingTiles, maps.RouteCoverageFor(128, here, here));
+            finishFirst.Set();
+            Assert.True(otherTile.Wait(wait));
+            Assert.Equal(1, maps.Counts.Failed);
+            Assert.Equal(MapPhase.Building, maps.Progress.Phase);
+            Assert.Equal(RouteCoverage.Covered, maps.RouteCoverageFor(128, here, here));
+            Assert.False(maps.Ground!.Has(default));
+            Assert.Equal(new NavAnswer<Vector3?>(NavStatus.Ready, null), NavTripMaps.ResolveFloor(maps, RouteFloor.Flag, here, here));
+
+            finishOthers.Set();
+            Assert.True(maps.WaitSettled(wait));
+            firstTile.Reset();
+            finishFirst.Reset();
+            Volatile.Write(ref fail, false);
+            maps.Refresh(zone, here);
+            Assert.True(firstTile.Wait(wait));
+            Assert.Equal(RouteCoverage.MissingTiles, maps.RouteCoverageFor(128, here, here));
+            finishFirst.Set();
+            Assert.True(maps.WaitSettled(wait));
+            Assert.True(maps.Ground!.Has(default));
+        }
+        finally { finishFirst.Set(); finishOthers.Set(); }
+    }
+
+    [Fact]
+    public async Task AnActiveWalkWaitsForARefreshToCompareItsRemovedRouteTileThenSteersAgain()
+    {
+        var wait = TimeSpan.FromSeconds(10);
+        var floor = NavTestFiles.FloorPcb(0, 0, 96, 32, 0);
+        using var building = new ManualResetEventSlim();
+        using var build = new ManualResetEventSlim();
+        using var reading = new ManualResetEventSlim();
+        using var compare = new ManualResetEventSlim();
+        var holdBuild = false;
+        var holdRead = false;
+        using var maps = new NavMaps(new MapEnvironment
+        {
+            Files = _ => { if (Volatile.Read(ref holdRead)) { reading.Set(); compare.Wait(wait); } return floor; },
+            BeforeTile = _ => { if (Volatile.Read(ref holdBuild)) { building.Set(); build.Wait(wait); } },
+            Plan = new WorkerPlan(1, ThreadPriority.Normal, false),
+        }) { Enabled = true };
+        var from = new Vector3(8, 0, 8);
+        var goal = new Vector3(88, 0, 8);
+        var zone = new ZoneLayout
+        {
+            Territory = 128, Pieces = [new(PieceShape.Mesh, "floor.pcb", Matrix4x4.Identity, 0, 0, ColliderOrigin.Terrain, 1)],
+        };
+        var changed = zone with
+        {
+            Pieces = [.. zone.Pieces, new(PieceShape.Box, "", Matrix4x4.CreateTranslation(48, 1, 21), 0, 0, ColliderOrigin.Part, 7)],
+        };
+        maps.Enter(zone, from);
+        Assert.True(maps.WaitSettled(wait));
+        var ground = maps.Ground!;
+        var revision = ground.Revision;
+        var request = new TripRequest(from, goal, 1, false, false, false, false, false);
+        var driver = new TripDriver();
+        driver.Go(request, 128, 0);
+        var trip = driver.Trip!;
+        driver.Planned(await TripPlanner.Plan(new NavTripMaps(maps), request, CancellationToken.None), 1);
+        var world = new NavWorld(new TripSense(1.1, from, 0, false, false, false, false), 128);
+        Assert.True(driver.Tick(world).Move);
+        Volatile.Write(ref holdBuild, true);
+        try
+        {
+            maps.Refresh(changed, from);
+            Assert.True(building.Wait(wait));
+            Assert.False(ground.Has(new(1, 0)));
+            // A second refresh is still comparing when the framework observes the changed ground revision.
+            Volatile.Write(ref holdRead, true);
+            maps.Refresh(changed, from);
+            Assert.True(reading.Wait(wait));
+            Assert.True(trip.UsesChangedTile(ground.ChangesSince(ref revision), ground.Settings, from));
+            Assert.True(trip.MapChanged(2));
+            var stopped = driver.Tick(world with { Character = world.Character with { Time = 2 } });
+            Assert.False(stopped.Move);
+            var replan = Assert.IsType<TripRequest>(stopped.Plan);
+            var window = RoutePlanWindow.ForTrip(trip, 2);
+            var checking = maps.RouteCoverageFor(128, from, goal);
+            Assert.Equal(RouteCoverage.Unverified, checking);
+            Assert.Equal(RoutePlanStep.Wait, window.Decide(checking, 2));
+            Assert.Equal(RoutePlanStep.MapExpired, window.Decide(checking, 22));
+            Assert.Equal(RoutePlanStep.TimedOut, window.Decide(RouteCoverage.MissingTiles, 37));
+            Assert.False(driver.Tick(world with { Character = world.Character with { Time = 3 } }).Move);
+
+            compare.Set();
+            build.Set();
+            Assert.True(maps.WaitSettled(wait));
+            var verified = new NavTripMaps(maps, window.QueryTime(4, retry: false));
+            Assert.True(verified.Current);
+            Assert.Equal(RoutePlanStep.Plan, window.Decide(RouteCoverage.MissingTiles, 4));
+            var plan = await TripPlanner.Plan(verified, replan, CancellationToken.None);
+            Assert.Null(plan.Failure);
+            Assert.True(driver.PlannedFor(trip.Request, plan, window, 5));
+            Assert.Equal(TripPhase.Walk, trip.Phase);
+            Assert.True(driver.Tick(world with { Character = world.Character with { Time = 5.1 } }).Move);
+        }
+        finally { compare.Set(); build.Set(); }
+    }
+
+    [Fact]
+    public void FlagsAndApproximateNodesKeepTheirFloorPendingUntilTheDestinationTileIsBuilt()
+    {
+        var wait = TimeSpan.FromSeconds(10);
+        var ramp = NavTestFiles.Pcb(0x7004,
+            (new(0, 0, 0), new(32, 10, 16), new(32, 10, 0)),
+            (new(0, 0, 0), new(0, 0, 16), new(32, 10, 16)),
+            (new(32, 10, 0), new(64, 10, 16), new(64, 10, 0)),
+            (new(32, 10, 0), new(32, 10, 16), new(64, 10, 16)));
+        using var building = new ManualResetEventSlim();
+        using var build = new ManualResetEventSlim();
+        using var maps = new NavMaps(new MapEnvironment
+        {
+            Files = _ => ramp,
+            BeforeTile = tile => { if (tile.X == 1) { building.Set(); build.Wait(wait); } },
+            Plan = new WorkerPlan(1, ThreadPriority.Normal, false),
+        }) { Enabled = true };
+        var from = new Vector3(3, 1, 8);
+        var goal = new Vector3(56, from.Y, 8);
+        var overVoid = goal with { Z = 26 };
+        maps.Enter(new ZoneLayout
+        {
+            Territory = 128, Pieces = [new(PieceShape.Mesh, "ramp.pcb", Matrix4x4.Identity, 0, 0, ColliderOrigin.Terrain, 1)],
+        }, from);
+        try
+        {
+            Assert.True(building.Wait(wait));
+            Assert.Equal(NavStatus.NotReady, NavTripMaps.ResolveFloor(maps, RouteFloor.Nearby, from, goal).Status);
+            Assert.Equal(NavStatus.NotReady, NavTripMaps.ResolveFloor(maps, RouteFloor.Flag, from, overVoid).Status);
+        }
+        finally { build.Set(); }
+        Assert.True(maps.WaitSettled(wait));
+        var node = NavTripMaps.ResolveFloor(maps, RouteFloor.Nearby, from, goal);
+        Assert.True(node.IsReady);
+        var floor = Assert.IsType<Vector3>(node.Value);
+        Assert.InRange(floor.Y, 9.8f, 10.3f);
+        Assert.InRange(Vector2.Distance(new(floor.X, floor.Z), new(goal.X, goal.Z)), 0, 0.1f);
+        Assert.Equal(node, NavTripMaps.ResolveFloor(maps, RouteFloor.Flag, from, goal));
+        Assert.Equal(new NavAnswer<Vector3?>(NavStatus.Ready, null), NavTripMaps.ResolveFloor(maps, RouteFloor.Flag, from, overVoid));
+        Assert.NotNull(NavTripMaps.ResolveFloor(maps, RouteFloor.Nearby, from, overVoid).Value);
+    }
+
+    [Fact]
+    public async Task ATripCanPlanAndWalkOnThePartialMapWhenTheCorridorWaitExpires()
+    {
+        var wait = TimeSpan.FromSeconds(10);
+        var floor = NavTestFiles.FloorPcb(0, 0, 32, 64, 0);
+        using var building = new ManualResetEventSlim();
+        using var build = new ManualResetEventSlim();
+        using var maps = new NavMaps(new MapEnvironment
+        {
+            Files = _ => floor,
+            BeforeTile = tile => { if (tile.Z == 1) { building.Set(); build.Wait(wait); } },
+            Plan = new WorkerPlan(1, ThreadPriority.Normal, false),
+        }) { Enabled = true };
+        var from = new Vector3(8, 0, 29);
+        var goal = new Vector3(24, 0, 29);
+        var request = new TripRequest(from, goal, 1, false, false, false, false, false);
+        maps.Enter(new ZoneLayout
+        {
+            Territory = 128, Pieces = [new(PieceShape.Mesh, "floor.pcb", Matrix4x4.Identity, 0, 0, ColliderOrigin.Terrain, 1)],
+        }, from);
+        try
+        {
+            Assert.True(building.Wait(wait));
+            var window = new RoutePlanWindow(0);
+            var trip = new Trip(request, 5, null);
+            var sense = new TripSense(0, from, 0, false, false, false, false);
+            var coverage = maps.RouteCoverageFor(128, from, goal);
+            Assert.Equal(RouteCoverage.MissingTiles, coverage);
+            Assert.Equal(RoutePlanStep.Wait, window.Decide(coverage, 0));
+            Assert.False(trip.Tick(sense).Move);
+            Assert.Equal(RoutePlanStep.Plan, window.Decide(coverage, 20));
+            Assert.Equal(TimeSpan.FromSeconds(15), window.Remaining(20));
+            var route = new NavTripMaps(maps, window.QueryTime(20, retry: false));
+            var plan = await TripPlanner.Plan(route, request, CancellationToken.None);
+            Assert.Null(plan.Failure);
+            Assert.True(route.Current);
+            trip.Planned(plan, 21);
+            Assert.Equal(TripPhase.Walk, trip.Phase);
+            Assert.True(trip.Tick(sense with { Time = 21.1 }).Move);
+        }
+        finally { build.Set(); }
+    }
+
+    [Fact]
+    public async Task ARouteAcrossAClosingGateWaitsForComparisonAndItsMiddleTile()
+    {
+        var wait = TimeSpan.FromSeconds(10);
+        var floor = NavTestFiles.FloorPcb(0, 0, 96, 16, 0);
+        using var reading = new ManualResetEventSlim();
+        using var compare = new ManualResetEventSlim();
+        using var building = new ManualResetEventSlim();
+        using var build = new ManualResetEventSlim();
+        var holding = false;
+        using var maps = new NavMaps(new MapEnvironment
+        {
+            Files = _ => { if (Volatile.Read(ref holding)) { reading.Set(); compare.Wait(wait); } return floor; },
+            BeforeTile = _ => { if (Volatile.Read(ref holding)) { building.Set(); build.Wait(wait); } },
+            Plan = new WorkerPlan(1, ThreadPriority.Normal, false),
+        }) { Enabled = true };
+        var from = new Vector3(8, 0, 8);
+        var goal = new Vector3(88, 0, 8);
+        var open = new ZoneLayout
+        {
+            Territory = 128, Pieces = [new(PieceShape.Mesh, "floor.pcb", Matrix4x4.Identity, 0, 0, ColliderOrigin.Terrain, 1)],
+        };
+        maps.Enter(open, from);
+        Assert.True(maps.WaitSettled(wait));
+        var original = new NavTripMaps(maps);
+        Assert.Equal(RouteCoverage.Covered, maps.RouteCoverageFor(128, from, goal));
+        Assert.True((await original.Walk(from, goal, CancellationToken.None)).Value!.IsComplete);
+        Volatile.Write(ref holding, true);
+        try
+        {
+            maps.Refresh(open with
+            {
+                QuestGatePieces = new HashSet<ulong> { 7 },
+                Pieces = [.. open.Pieces, new(PieceShape.Box, "", Matrix4x4.CreateScale(1, 4, 20)
+                    * Matrix4x4.CreateTranslation(48, 1, 8), 0, 0, ColliderOrigin.Part, 7)],
+            }, from);
+            Assert.True(reading.Wait(wait));
+            Assert.Equal(RouteCoverage.Unverified, maps.RouteCoverageFor(128, from, goal));
+            Assert.Equal(RoutePlanStep.MapExpired, new RoutePlanWindow(0).Decide(maps.RouteCoverageFor(128, from, goal), 20));
+            Assert.False(original.Current);
+            compare.Set();
+            Assert.True(building.Wait(wait));
+            Assert.Equal(RouteCoverage.Covered, maps.RouteCoverageFor(128, from, from));
+            Assert.Equal(RouteCoverage.Covered, maps.RouteCoverageFor(128, goal, goal));
+            Assert.Equal(RouteCoverage.MissingTiles, maps.RouteCoverageFor(128, from, goal));
+        }
+        finally { compare.Set(); build.Set(); }
+        Assert.True(maps.WaitSettled(wait));
+        Assert.Equal(RouteCoverage.Covered, maps.RouteCoverageFor(128, from, goal));
+        Assert.False(original.Current);
+        var closed = new NavTripMaps(maps);
+        Assert.True(closed.Current);
+        Assert.False((await closed.Walk(from, goal, CancellationToken.None)).Value!.IsComplete);
+        Assert.True(maps.QuestGateAhead(new(46, 0, 8), goal));
+        Assert.Equal(RouteCoverage.Unverified, maps.RouteCoverageFor(999, from, goal));
+    }
+
     [Fact]
     public void AClosedGateStaysKnownWhileTheSameZoneIsReadAgain()
     {

@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Numerics;
 using Provenance.Core.Logic.Nav.Links;
+using Provenance.Core.Logic.Nav.Move;
 using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Game;
@@ -114,11 +115,15 @@ internal interface INavigator
     /// <summary>The request has interacted with a transport holder and is still taking that link.</summary>
     LinkEventState LinkEventFor(ulong request) => LinkEventState.None;
     bool Pathfinding { get; }
+    string? RouteMapStatus => null;
+    Vector3? ResolvedFloor => null;
+    Vector3? CoveredFloor(Vector3 guess) => null;
     /// <summary>The trip is bringing the character down (a flight that lands lies ahead or is under way); vnavmesh: never said.</summary>
     bool Landing { get; }
     /// <param name="mayMount">It may mount up on its own (Provenance's navigation only; vnavmesh never mounts).</param>
-    bool MoveTo(Vector3 destination, bool fly, bool mayMount = true);
-    bool MoveCloseTo(Vector3 destination, bool fly, float range, bool mayMount = true, bool preciseEnd = false);
+    bool MoveTo(Vector3 destination, bool fly, bool mayMount = true, RouteFloor floor = RouteFloor.Exact);
+    bool MoveCloseTo(Vector3 destination, bool fly, float range, bool mayMount = true, bool preciseEnd = false,
+        double? mapWaitSeconds = null, RouteFloor floor = RouteFloor.Exact);
     Vector3? FlagPoint { get; }
     Vector3? NearestPoint(Vector3 near, float halfXz, float halfY);
     void Stop();
@@ -144,12 +149,13 @@ internal sealed class Vnavmesh : INavigator
     public bool Pathfinding => Ipc.Func("vnavmesh.SimpleMove.PathfindInProgress", false);
     public bool Landing => false;
 
-    public bool MoveTo(Vector3 destination, bool fly, bool mayMount = true)
+    public bool MoveTo(Vector3 destination, bool fly, bool mayMount = true, RouteFloor floor = RouteFloor.Exact)
         => Ipc.Func("vnavmesh.SimpleMove.PathfindAndMoveTo", destination, fly, false);
 
     public Vector3? FlagPoint => Ipc.Func<Vector3?>("vnavmesh.Query.Mesh.FlagToPoint");
 
-    public bool MoveCloseTo(Vector3 destination, bool fly, float range, bool mayMount = true, bool preciseEnd = false)
+    public bool MoveCloseTo(Vector3 destination, bool fly, float range, bool mayMount = true, bool preciseEnd = false,
+        double? mapWaitSeconds = null, RouteFloor floor = RouteFloor.Exact)
         => Ipc.Func<Vector3, bool, float, bool>("vnavmesh.SimpleMove.PathfindAndMoveCloseTo", destination, fly, range, false);
 
     public Vector3? NearestPoint(Vector3 near, float halfXz, float halfY)
@@ -223,6 +229,10 @@ internal static class Vnav
 
     /// <summary>True while a path is still being worked out: the character stands still meanwhile (a long flight can take several seconds).</summary>
     public static bool Pathfinding => Current.Pathfinding;
+    public static string? RouteMapStatus => Current.RouteMapStatus;
+    public static bool WaitingForRouteMap => Current.RouteMapStatus != null;
+    public static Vector3? ResolvedFloor => Current.ResolvedFloor;
+    public static Vector3? CoveredFloor(Vector3 guess) => Current.CoveredFloor(guess);
 
     /// <summary>Provenance's own navigation is bringing the character down (<see cref="Logic.Nav.Move.Trip.Landing"/>); never with vnavmesh.</summary>
     public static bool Landing => Current.Landing;
@@ -234,13 +244,15 @@ internal static class Vnav
     public static bool Moving(DateTime until) => Busy && (IsOwn || DateTime.UtcNow < until);
 
     /// <param name="mayMount">Provenance's own navigation may mount up on its own (vnavmesh never does).</param>
-    public static bool MoveTo(Vector3 destination, bool fly, bool mayMount = true) => Current.MoveTo(destination, fly, mayMount);
+    public static bool MoveTo(Vector3 destination, bool fly, bool mayMount = true, RouteFloor floor = RouteFloor.Exact)
+        => Current.MoveTo(destination, fly, mayMount, floor);
 
     public static Vector3? FlagPoint => Current.FlagPoint;
 
     /// <summary>Walks until within <paramref name="range"/> of the destination.</summary>
-    public static bool MoveCloseTo(Vector3 destination, bool fly, float range, bool mayMount = true, bool preciseEnd = false)
-        => Current.MoveCloseTo(destination, fly, range, mayMount, preciseEnd);
+    public static bool MoveCloseTo(Vector3 destination, bool fly, float range, bool mayMount = true, bool preciseEnd = false,
+        double? mapWaitSeconds = null, RouteFloor floor = RouteFloor.Exact)
+        => Current.MoveCloseTo(destination, fly, range, mayMount, preciseEnd, mapWaitSeconds, floor);
 
     /// <summary>Closest point on the walkable mesh to a spot (height guessed from where the player stands).</summary>
     public static Vector3? NearestPoint(Vector3 near, float halfXz, float halfY) => Current.NearestPoint(near, halfXz, halfY);

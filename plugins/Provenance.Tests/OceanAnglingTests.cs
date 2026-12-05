@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Provenance.Core.Logic.Fishing;
+using Provenance.Core.Logic.Nav.Move;
 using Provenance.Modules.Ocean.Logic;
 using Xunit;
 
@@ -36,6 +37,23 @@ public class OceanAnglingTests
         var plan = ocean.Plan(request);
         Assert.Null(plan.Problem);
         Assert.Equal(new RodMove(RodMoveKind.Hook, action, Fish.ItemId), ocean.Next(plan, Bite(Tug.Strong, gp)));
+    }
+
+    [Fact]
+    public void OnlyTheRailWalksOwnMapExpiryRetriesTheSameStandEvenAfterTwoRelocations()
+    {
+        var expired = new NavFailure("The map is still being checked.", Retryable: true, MapRequest: 17);
+        var early = OceanAngling.RailMapWait(TimeSpan.FromSeconds(6), 200);
+        Assert.Equal(RailWalkEnd.RetryStand, OceanAngling.AfterRailWalk(17, expired, 2, early));
+        var late = OceanAngling.RailMapWait(TimeSpan.FromSeconds(26), 200);
+        Assert.Equal(0, late);
+        Assert.Equal(RailWalkEnd.WaitUntilSetupEnds, OceanAngling.AfterRailWalk(17, expired, 2, late));
+        Assert.Equal("Navigation to the ship's rail could not check its map in time: The map is still being checked.",
+            OceanAngling.RailSetupFailure(expired.Text, waitingForNavigation: false));
+        Assert.Equal(RailWalkEnd.RejectStand, OceanAngling.AfterRailWalk(18, expired, 0, late));
+        Assert.Equal(RailWalkEnd.RejectStand, OceanAngling.AfterRailWalk(null, expired with { MapRequest = null }, 0, late));
+        Assert.Equal(RailWalkEnd.Unreachable, OceanAngling.AfterRailWalk(17, expired with { Retryable = false }, 2, late));
+        Assert.Equal(RailWalkEnd.StoppedByPlayer, OceanAngling.AfterRailWalk(17, new NavFailure("Stopped", ByPlayer: true), 2, late));
     }
 
     [Fact]
@@ -91,6 +109,15 @@ public class OceanAnglingTests
         }).Id);
         Assert.Equal(FishingIds.Hook, current.Next(current.Plan(request with { UseBuffs = false }), Bite(Tug.Strong, 900)).Id);
     }
+
+    [Theory]
+    [InlineData(6, 200, 4)]
+    [InlineData(6, 52, 2)]
+    [InlineData(26, 200, 0)]
+    [InlineData(3, 31, 0)]
+    public void Rail_map_wait_after_bait_selection_leaves_time_to_plan_walk_face_and_cast(
+        double setupSeconds, int secondsToDeparture, double mapSeconds)
+        => Assert.Equal(mapSeconds, OceanAngling.RailMapWait(TimeSpan.FromSeconds(setupSeconds), secondsToDeparture));
 
     [Theory]
     [InlineData(0, true, true, RodPhase.Bite, OceanRodStep.Wait)]

@@ -6,6 +6,7 @@ using System.Numerics;
 using Dalamud.Game.ClientState.Conditions;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using Provenance.Core.Logic.Nav.Links;
+using Provenance.Core.Logic.Nav.Move;
 using Provenance.Core.Logic.Run;
 using static Provenance.Core.Logic.Text.Loc;
 
@@ -106,7 +107,7 @@ internal sealed unsafe partial class Travel
     private static readonly TimeSpan PathfindPatience = TimeSpan.FromSeconds(40);
     /// <summary>Areas without an aetheryte: teleport to the city's crystal, then take the aethernet.</summary>
     private Travel? crystalTrip;
-    private TravelLeg walkLeg;
+    private TravelLeg walkLeg = new();
     /// <summary>Aethernet hop under way: the crystal to use and the shard to go to.</summary>
     private uint hopFrom;
     private uint hopTo;
@@ -129,9 +130,6 @@ internal sealed unsafe partial class Travel
     private Vector3? lastPath;
     /// <summary>"No path yet" is written once per walk, not every frame vnavmesh says no.</summary>
     private bool pathFailNoted;
-    /// <summary>Where the character stood when paths started being issued without it moving (null: it's moving), and since when.</summary>
-    private Vector3? idleFrom;
-    private DateTime idleSince;
     /// <summary>Issuing paths without moving counts as stuck after <see cref="StuckAfter"/> and this much more.</summary>
     private static readonly TimeSpan IdleGrace = TimeSpan.FromSeconds(2);
 
@@ -157,8 +155,6 @@ internal sealed unsafe partial class Travel
     /// <summary>Where the character got stuck last: once it has made real headway from there, the count of times stuck starts over.</summary>
     private Vector3 stuckAt;
     private const float HeadwayAfterStuck = 20f;
-    /// <summary>The same walk is asked for again at most this often (the navigator may end it at once, every frame).</summary>
-    private static readonly TimeSpan ReissueEvery = TimeSpan.FromSeconds(0.25);
     private DateTime lastIssue;
     private Vector3? lastIssuedTo;
     private const float ReachCheckFrom = 80f;
@@ -255,7 +251,7 @@ internal sealed unsafe partial class Travel
         hopped = !useAethernet;
         aethernetOnly = false;
         crystalTrip = null;
-        walkLeg = default;
+        walkLeg = new();
         viaFoundation = false;
         firmamentHop = false;
         landingSince = default;
@@ -267,7 +263,6 @@ internal sealed unsafe partial class Travel
         airArrivalMoved = false;
         lastPath = null;
         pathFailNoted = false;
-        idleFrom = null;
         reachPath = null;
         reachChecked = false;
         forceTeleport = false;
@@ -496,7 +491,8 @@ internal sealed unsafe partial class Travel
 
             case State.WaitingForMap:
                 var mapProblem = Vnav.ReadinessProblem;
-                Status = mapProblem ?? L($"Waiting for {Vnav.MapName} of this area");
+                Status = mapProblem ?? (Vnav.IsOwn ? L($"Waiting for {Vnav.MapName} of this area ({Vnav.BuildProgress:P0})")
+                    : L($"Waiting for {Vnav.MapName} of this area"));
                 if (Vnav.Ready)
                 {
                     // A shard much closer to the target than walking: take the aethernet first. Not while carrying
@@ -542,10 +538,14 @@ internal sealed unsafe partial class Travel
     public static bool OwnTripLanding => Vnav.IsOwn && Vnav.Busy && (Vnav.Landing || Services.Condition[ConditionFlag.InFlight]);
 
     /// <summary>Keep the navigator's request ID so a transport event on this walk can run until its own deadline.</summary>
-    private bool MoveTo(Vector3 destination, bool fly, bool mayMount = true, float? within = null, bool fixedGround = false)
+    private bool MoveTo(Vector3 destination, bool fly, bool mayMount = true, float? within = null, bool fixedGround = false,
+        RouteFloor floor = RouteFloor.Exact, bool followTarget = false)
     {
-        var accepted = within is { } range ? Vnav.MoveCloseTo(destination, fly, range, mayMount) : Vnav.MoveTo(destination, fly, mayMount);
-        walkLeg = accepted ? new TravelLeg(Vnav.ActiveRequest, fixedGround ? destination : null) : default;
+        var accepted = within is { } range ? Vnav.MoveCloseTo(destination, fly, range, mayMount, floor: floor)
+            : Vnav.MoveTo(destination, fly, mayMount, floor: floor);
+        var planning = accepted && Vnav.IsOwn && Vnav.Pathfinding;
+        walkLeg.Issued(accepted ? Vnav.ActiveRequest : null, fixedGround ? destination : null, followTarget ? destination : null, floor, planning);
+        if (planning) Status = Vnav.RouteMapStatus ?? "Working out the way to " + what;
         return accepted;
     }
 
@@ -564,7 +564,14 @@ internal sealed unsafe partial class Travel
             return;
         }
         var seen = exact?.Invoke();
-        var target = seen ?? walkLeg.GroundFor(Vnav.ActiveRequest) ?? Approximate(me);
+        var active = Vnav.ActiveRequest;
+        var guess = walkLeg.MarkerHint(active, new Vector3(approx.X, approxHeight ?? me.Y, approx.Y));
+        if (Vnav.IsOwn && AwaitRouteMap(me, seen ?? guess, seen.HasValue ? RouteFloor.Exact : RouteFloor.Nearby, active)) return;
+        // A planner can repeat its search after a layout change. Pin only the floor of the accepted route.
+        var ground = walkLeg.GroundFor(active, Vnav.IsOwn && !Vnav.Pathfinding ? Vnav.ResolvedFloor : null);
+        if (ground.HasValue && walkingTo.HasValue) walkingTo = ground;
+        var marker = seen == null ? MarkerForArrival(me, guess, active, ground) : null;
+        var target = seen ?? marker ?? guess;
         Status = L($"Walking to {what}");
         if (reachPath != null && TickReach(me, target)) return;
 
@@ -580,10 +587,11 @@ internal sealed unsafe partial class Travel
         var maxRise = Services.Condition[ConditionFlag.InFlight] ? MaxRise : Math.Max(MaxRise, range - 1f);
         // A spot whose height is known, not in view: at the foot of its cliff (or above it) isn't there yet; the walk
         // goes on to it (vnavmesh paths up or round).
-        var spotOff = seen == null && approxHeight != null && !KeepMount && Math.Abs(me.Y - target.Y) > Math.Max(SpotRise, range);
+        float? arrivalRise = KeepMount ? null : seen.HasValue ? maxRise
+            : approxHeight.HasValue || Vnav.IsOwn ? Math.Max(SpotRise, range) : null;
         // Provenance's own navigation lands its flight itself: nothing below cuts in while it does (see OwnTripLanding).
         var ownLanding = OwnTripLanding;
-        if (flat <= range && rise <= maxRise && !spotOff && !ownLanding)
+        if ((seen.HasValue || marker.HasValue) && TravelLeg.InArrivalRange(me, target, range, arrivalRise) && !ownLanding)
         {
             // In the air beside it with no floor right below at its height: getting off here would drop the character beside it.
             if (LandFirst(me, target, seen)) return;
@@ -714,8 +722,12 @@ internal sealed unsafe partial class Travel
         var landing = LandingSpot;
         // Walking out of a building: to the open spot nearest to where the walk out started, when one was found.
         var outSpot = walkingOut ? walkOutTo : null;
-        var dest = outSpot ?? landing ?? target;
-        var retarget = walkingTo is { } w && Vector3.Distance(w, dest) > 3;
+        // A ready floor can settle arrival before a trip starts. A route still starts from the original marker.
+        var follow = !walkingOut && landing == null;
+        var routeFloor = Vnav.IsOwn && follow && seen == null ? RouteFloor.Nearby : RouteFloor.Exact;
+        var dest = outSpot ?? landing ?? (routeFloor == RouteFloor.Nearby && ground == null ? guess : target);
+        var foundTarget = follow && seen.HasValue && walkLeg.FollowsMarker(active);
+        var retarget = walkingTo is { } w && (foundTarget || walkLeg.GoalMoved(w, dest, routeFloor, 3));
         if (!Vnav.Busy || retarget)
         {
             // Provenance's own navigation ended the trip it was given with a reason (vnavmesh gives none, so with it nothing
@@ -763,27 +775,22 @@ internal sealed unsafe partial class Travel
             // Paths issued again and again without the character getting anywhere (vnavmesh's path ends where it
             // stands): stuck all the same, though no path ever runs long enough for the watch below. While vnavmesh has
             // no path to give yet, it gets as long as a path being worked out does.
-            if (idleFrom is not { } from || Vector3.Distance(from, me) > 2f)
+            if (!Vnav.Pathfinding && walkLeg.Stalled(me, DateTime.UtcNow, noPath ? PathfindPatience : StuckAfter + IdleGrace, out var idle))
             {
-                idleFrom = me;
-                idleSince = DateTime.UtcNow;
-            }
-            else if (DateTime.UtcNow - idleSince > (noPath ? PathfindPatience : StuckAfter + IdleGrace) && !Vnav.Pathfinding)
-            {
-                idleFrom = null;
                 Note(noPath
-                    ? $"{what}: {Vnav.Name} found no path for {(DateTime.UtcNow - idleSince).TotalSeconds:0} seconds"
-                    : $"{what}: paths issued for {(DateTime.UtcNow - idleSince).TotalSeconds:0} seconds without getting anywhere");
+                    ? $"{what}: {Vnav.Name} found no path for {idle.TotalSeconds:0} seconds"
+                    : $"{what}: paths issued for {idle.TotalSeconds:0} seconds without getting anywhere");
                 GotStuck(me, target);
                 return;
             }
             // Never the same walk more than a few times a second, whatever the navigator says.
-            if (!retarget && lastIssuedTo is { } before && Vector3.Distance(before, dest) <= 1f && DateTime.UtcNow - lastIssue < ReissueEvery) return;
-            if (retarget) Vnav.Stop();
+            if (!retarget && lastIssuedTo is { } before && Vector3.Distance(before, dest) <= 1f && DateTime.UtcNow - lastIssue < TravelLeg.ReissueEvery) return;
+            // The driver can refine a marker while steering or update the initial query within its original deadline.
+            if (retarget && !foundTarget && !(walkLeg.Owns(active) && Vnav.Pathfinding)) Vnav.Stop();
             flying = MayMount && (Services.Condition[ConditionFlag.InFlight] || !NoFly &&
                 TravelLeg.MayTakeOff(Vnav.IsOwn, Services.Condition[ConditionFlag.Mounted] || Services.Condition[ConditionFlag.Diving], MayFlyHere()));
             if (MoveTo(dest, flying, MayMount, outSpot != null ? 1f : landing != null ? LandingSpotWithin : Math.Max(1, range - 1),
-                fixedGround: exact == null && !walkingOut && landing == null))
+                fixedGround: !Vnav.IsOwn && exact == null && follow, floor: routeFloor, followTarget: follow))
             {
                 walkingTo = dest;
                 lastIssue = DateTime.UtcNow;
@@ -824,6 +831,7 @@ internal sealed unsafe partial class Travel
             if (pathfindSince == default) pathfindSince = now;
             if (now - pathfindSince < PathfindPatience)
             {
+                if (walkLeg.Owns(active)) Status = Vnav.RouteMapStatus ?? "Working out the way to " + what;
                 trail.Clear();
                 return;
             }
@@ -836,6 +844,52 @@ internal sealed unsafe partial class Travel
         if (trail.Count < 2 || now - trail.Peek().At < StuckAfter - TimeSpan.FromSeconds(1)) return;
         if (Vector3.Distance(trail.Peek().Pos, me) > 1.0f) return;
         GotStuck(me, target);
+    }
+
+    private Vector3? MarkerForArrival(Vector3 me, Vector3 guess, ulong? active, Vector3? ground)
+    {
+        if (!Vnav.IsOwn) return ground ?? FloorNear(guess);
+        if (ground.HasValue) return ground;
+        // The wider floor search reaches at most forty yalms to either side of the marker.
+        var nearby = Math.Abs(me.X - guess.X) <= range + 40 && Math.Abs(me.Z - guess.Z) <= range + 40;
+        var covered = nearby && !Vnav.Busy ? Vnav.CoveredFloor(guess) : null;
+        return walkLeg.MarkerArrival(active, Vnav.Pathfinding, !Vnav.Busy && Vnav.Failure == null, guess, covered);
+    }
+
+    /// <summary>A pending route can follow its target without cancelling its map deadline. Each expiry belongs to one request.</summary>
+    private bool AwaitRouteMap(Vector3 me, Vector3 goal, RouteFloor floor, ulong? active)
+    {
+        var planning = Vnav.Pathfinding;
+        var failure = Vnav.Failure;
+        var waiting = Vnav.WaitingForRouteMap;
+        var now = DateTime.UtcNow;
+        var step = walkLeg.MapStep(active, waiting, planning, failure?.MapRequest, goal, floor, now - lastIssue);
+        walkLeg.ObserveRoute(active, waiting, planning, me, now);
+        if (step == TravelMapStep.Continue) return false;
+
+        pathfindSince = default;
+        trail.Clear();
+        if (step is TravelMapStep.Retry or TravelMapStep.Fail)
+        {
+            lastNavFailure = failure;
+            if (step == TravelMapStep.Fail) Fail($"Couldn't get to {what}: {failure!.Text}");
+            else
+            {
+                walkingTo = null;
+                lastIssuedTo = null;
+                Status = failure!.Text;
+                Note($"{what}: {failure.Text} Asking again.");
+            }
+            return true;
+        }
+        if (DateTime.UtcNow > walkDeadline) { Vnav.Stop(); Fail($"Took too long to reach {what}."); return true; }
+        if (step == TravelMapStep.UpdateGoal && MoveTo(goal, flying, MayMount, Math.Max(1, range - 1), floor: floor, followTarget: true))
+        {
+            walkingTo = lastIssuedTo = goal;
+            lastIssue = DateTime.UtcNow;
+        }
+        Status = Vnav.RouteMapStatus ?? "Working out the way to " + what;
+        return true;
     }
 
     /// <summary>
@@ -877,7 +931,7 @@ internal sealed unsafe partial class Travel
     /// <summary>No headway on the way: path again, unstick, teleport to the zone's aetheryte, or give up, by how often it happened.</summary>
     private void GotStuck(Vector3 me, Vector3 target)
     {
-        idleFrom = null;
+        walkLeg.ResetIdle();
         stuckAt = me;
         stuckCount++;
         trail.Clear();
@@ -1298,7 +1352,7 @@ internal sealed unsafe partial class Travel
         if (next != Current) Note($"{what}: {Current} -> {next}");
         if (next != State.Walking) pathFailNoted = false;
         if (next == State.Arriving) arrivalLoad = GameState.AreaLoads.Sequence;
-        idleFrom = null;
+        walkLeg.ResetIdle();
         // Each walk starts afresh where the character is now (after a teleport, at the aetheryte).
         if (next == State.Walking) ResetIndoors(trip: false);
         Current = next;

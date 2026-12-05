@@ -406,6 +406,67 @@ public class NavMoveTripTests
     }
 
     [Fact]
+    public void UnknownFootingDuringAnOwnedHopWaitsForFlightWithinTheAttempt()
+    {
+        var sim = new Sim { Mounted = true };
+        var trip = Started(sim, Request(new Vector3(0, 0, 200), mayFly: true, mounted: true), Flight(false));
+        var start = sim.Sense() with { ManualTakeOff = false };
+        Assert.Equal(TripPress.Jump, trip.Tick(start).Press);
+        Assert.Equal(TripPress.Jump, trip.Tick(start with { Time = 0.1, MoveState = 3 }).Press);
+        foreach (var time in new[] { 0.2, 0.25, 1.3 })
+        {
+            Assert.Equal(TripPress.None, trip.Tick(start with { Time = time, MoveState = 6 }).Press);
+            Assert.Equal(TripPhase.TakeOff, trip.Phase);
+        }
+        Assert.Equal(TripPress.None, trip.Tick(start with { Time = 1.35, MoveState = 6, Flying = true }).Press);
+        Assert.Equal(TripPhase.Cruise, trip.Phase);
+    }
+
+    [Fact]
+    public void PersistentlyUnknownFootingAfterAJumpEndsAtTheAttemptDeadline()
+    {
+        var sim = new Sim { Mounted = true };
+        var trip = Started(sim, Request(new Vector3(0, 0, 200), mayFly: true, mounted: true), Flight(false));
+        var start = sim.Sense();
+        Assert.Equal(TripPress.Jump, trip.Tick(start).Press);
+        var unknown = start with { MoveState = 255 };
+        Assert.Equal(TripPress.None, trip.Tick(unknown with { Time = 2.9 }).Press);
+        Assert.Equal(TripPhase.TakeOff, trip.Phase);
+        Assert.Equal(TripPress.None, trip.Tick(unknown with { Time = 3 }).Press);
+        Assert.Equal(TripPhase.Failed, trip.Phase);
+        Assert.True(trip.FailureRetryable);
+    }
+
+    [Fact]
+    public void TakeOffFailsImmediatelyWithUnknownFooting()
+    {
+        var sim = new Sim { Mounted = true };
+        var trip = Started(sim, Request(new Vector3(0, 0, 200), mayFly: true, mounted: true), Flight(false));
+        var unknown = sim.Sense() with { MoveState = 6 };
+        Assert.Equal(TripPress.None, trip.Tick(unknown).Press);
+        Assert.Equal(TripPhase.Failed, trip.Phase);
+        Assert.True(trip.FailureRetryable);
+        Assert.Contains("ground", trip.Failure);
+        Assert.Equal(TripPress.None, trip.Tick(unknown with { Time = 1 }).Press);
+    }
+
+    [Theory]
+    [InlineData(2, false)]
+    [InlineData(0, true)]
+    public void WaitingToStartTheFirstTakeOffAttemptIsBounded(byte moveState, bool busy)
+    {
+        var sim = new Sim { Mounted = true };
+        var trip = Started(sim, Request(new Vector3(0, 0, 200), mayFly: true, mounted: true), Flight(false));
+        var waiting = sim.Sense() with { MoveState = moveState, Busy = busy };
+        Assert.Equal(TripPress.None, trip.Tick(waiting).Press);
+        Assert.Equal(TripPress.None, trip.Tick(waiting with { Time = 5.9 }).Press);
+        Assert.Equal(TripPhase.TakeOff, trip.Phase);
+        Assert.Equal(TripPress.None, trip.Tick(waiting with { Time = 6 }).Press);
+        Assert.Equal(TripPhase.Failed, trip.Phase);
+        Assert.True(trip.FailureRetryable);
+    }
+
+    [Fact]
     public void ATakeOffThatFailsTwiceEndsTheTripWithAReason()
     {
         var sim = new Sim { TakeOffWorks = false };
@@ -414,6 +475,168 @@ public class NavMoveTripTests
         Assert.Equal(TripPhase.Failed, trip.Phase);
         Assert.Contains("take off", trip.Failure);
         Assert.InRange(sim.Presses.Count(p => p == TripPress.Jump), 2, 4);
+    }
+
+    [Theory]
+    [InlineData(0u, false)]
+    [InlineData(1u, true)]
+    [InlineData(2u, null)]
+    [InlineData(null, null)]
+    public void TakeOffReadsTheControlValueAsAHint(uint? value, bool? manual)
+        => Assert.Equal(manual, TripSense.ReadManualTakeOff(value));
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [InlineData(null)]
+    public void TakeOffPressesAgainDuringItsOwnHopWithAnyControlHint(bool? manual)
+    {
+        var sim = new Sim { Mounted = true };
+        var trip = Started(sim, Request(new Vector3(0, 0, 200), mayFly: true, mounted: true), Flight(false));
+        var start = sim.Sense() with { ManualTakeOff = manual };
+        Assert.Equal(TripPress.Jump, trip.Tick(start).Press);
+        var crouch = start with { Time = 0.03, MoveState = 1, Jumping = true };
+        Assert.Equal(TripPress.None, trip.Tick(crouch).Press);
+        var rising = crouch with { Time = 0.09, MoveState = 3 };
+        Assert.Equal(TripPress.None, trip.Tick(rising with { Busy = true }).Press);
+        Assert.Equal(TripPress.Jump, trip.Tick(rising with { Time = 0.12 }).Press);
+        Assert.Equal(TripPress.None, trip.Tick(rising with { Time = 0.15 }).Press);
+        Assert.Equal(TripPress.None, trip.Tick(start with { Time = 0.2, Flying = true }).Press);
+        Assert.Equal(TripPhase.Cruise, trip.Phase);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [InlineData(null)]
+    public void RefusedAirborneFollowUpRetriesDuringTheSameHop(bool? manual)
+    {
+        var sim = new Sim { Mounted = true };
+        var trip = Started(sim, Request(new Vector3(0, 0, 200), mayFly: true, mounted: true), Flight(false));
+        var start = sim.Sense() with { ManualTakeOff = manual };
+        Assert.Equal(TripPress.Jump, trip.Tick(start).Press);
+        var airborne = start with { MoveState = 3, Jumping = true };
+        Assert.Equal(TripPress.Jump, trip.Tick(airborne with { Time = 0.1 }).Press);
+        trip.TakeOffJumpRefused();
+        Assert.Equal(TripPress.None, trip.Tick(airborne with { Time = 0.11 }).Press);
+        Assert.Equal(TripPress.None, trip.Wait(airborne with { Time = 0.3, Busy = true }).Press);
+        Assert.Equal(TripPress.Jump, trip.Tick(airborne with { Time = 0.4, MoveState = 4 }).Press);
+        Assert.Equal(TripPress.None, trip.Tick(airborne with { Time = 0.6, MoveState = 4 }).Press);
+        Assert.Equal(TripPress.None, trip.Tick(start with { Time = 0.65, Flying = true }).Press);
+        Assert.Equal(TripPhase.Cruise, trip.Phase);
+    }
+
+    [Fact]
+    public void RefusedAirbornePressesStopAfterTwoRequestsPerHop()
+    {
+        var sim = new Sim { Mounted = true };
+        var trip = Started(sim, Request(new Vector3(0, 0, 200), mayFly: true, mounted: true), Flight(false));
+        var ground = sim.Sense() with { ManualTakeOff = true };
+        foreach (var start in new[] { 0, 8 })
+        {
+            Assert.Equal(TripPress.Jump, trip.Tick(ground with { Time = start }).Press);
+            var requests = 0;
+            for (var frame = 1; frame < 80; frame++)
+            {
+                var airborne = ground with { Time = start + frame * 0.1, MoveState = 4, Jumping = true };
+                if (trip.Tick(airborne).Press != TripPress.Jump) continue;
+                requests++;
+                trip.TakeOffJumpRefused();
+            }
+            Assert.Equal(2, requests);
+        }
+        Assert.Equal(TripPhase.Failed, trip.Phase);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ARefusedAirborneFollowUpCannotRetryAfterLanding(bool busy)
+    {
+        var sim = new Sim { Mounted = true };
+        var trip = Started(sim, Request(new Vector3(0, 0, 200), mayFly: true, mounted: true), Flight(false));
+        var start = sim.Sense() with { ManualTakeOff = true };
+        Assert.Equal(TripPress.Jump, trip.Tick(start).Press);
+        var airborne = start with { MoveState = 3, Jumping = true };
+        Assert.Equal(TripPress.Jump, trip.Tick(airborne with { Time = 0.1 }).Press);
+        trip.TakeOffJumpRefused();
+        var landing = start with { Time = 0.2, MoveState = 5, Busy = busy };
+        Assert.Equal(TripPress.None, (busy ? trip.Wait(landing) : trip.Tick(landing)).Press);
+        Assert.Equal(TripPress.None, trip.Tick(airborne with { Time = 0.5 }).Press);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(null)]
+    public void LandingDisarmsTheFollowUpAndEachAttemptHasOnlyOneHop(bool? manual)
+    {
+        var sim = new Sim { Mounted = true };
+        var trip = Started(sim, Request(new Vector3(0, 0, 200), mayFly: true, mounted: true), Flight(false));
+        var start = sim.Sense() with { ManualTakeOff = manual };
+        Assert.Equal(TripPress.None, trip.Tick(start with { MoveState = 3, Jumping = true }).Press);
+        foreach (var time in new[] { 0.5, 3.5 })
+        {
+            Assert.Equal(TripPress.Jump, trip.Tick(start with { Time = time }).Press);
+            Assert.Equal(TripPress.None, trip.Tick(start with { Time = time + 0.1, MoveState = 3, Busy = true }).Press);
+            Assert.Equal(TripPress.None, trip.Tick(start with { Time = time + 0.7, MoveState = 5, Jumping = true }).Press);
+            Assert.Equal(TripPress.None, trip.Tick(start with { Time = time + 0.8 }).Press);
+            Assert.Equal(TripPress.None, trip.Tick(start with { Time = time + 1, MoveState = 3, Jumping = true }).Press);
+            Assert.Equal(TripPress.None, trip.Tick(start with { Time = time + 1.3 }).Press);
+        }
+        Assert.Equal(TripPress.None, trip.Tick(start with { Time = 6.5 }).Press);
+        Assert.Contains("take off", trip.Failure);
+    }
+
+    [Fact]
+    public void AnAutoHintWithNoFlightAllowsOneAirbornePressAndTheDelayedGroundFallback()
+    {
+        var sim = new Sim { Mounted = true };
+        var trip = Started(sim, Request(new Vector3(0, 0, 200), mayFly: true, mounted: true), Flight(false));
+        var start = sim.Sense() with { ManualTakeOff = false };
+        Assert.Equal(TripPress.None, trip.Tick(start with { MoveState = 3 }).Press);
+        Assert.Equal(TripPress.Jump, trip.Tick(start with { Time = 0.1 }).Press);
+        Assert.Equal(TripPress.Jump, trip.Tick(start with { Time = 0.2, MoveState = 3 }).Press);
+        Assert.Equal(TripPress.None, trip.Tick(start with { Time = 1.4, MoveState = 4 }).Press);
+        Assert.Equal(TripPress.None, trip.Tick(start with { Time = 1.5, MoveState = 5 }).Press);
+        Assert.Equal(TripPress.Jump, trip.Tick(start with { Time = 1.6 }).Press);
+        Assert.Equal(TripPress.None, trip.Tick(start with { Time = 1.7 }).Press);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [InlineData(null)]
+    public void TheDelayedGroundPressStartsTheLastBudgetedHop(bool? hintAtRise)
+    {
+        var sim = new Sim { Mounted = true };
+        var trip = Started(sim, Request(new Vector3(0, 0, 200), mayFly: true, mounted: true), Flight(false));
+        var start = sim.Sense() with { ManualTakeOff = false };
+        Assert.Equal(TripPress.Jump, trip.Tick(start).Press);
+        trip.TakeOffJumpRefused();
+        Assert.Equal(TripPress.None, trip.Tick(start with { Time = 0.1, MoveState = 3, Jumping = true }).Press);
+        Assert.Equal(TripPress.None, trip.Tick(start with { Time = 1.1 }).Press);
+        Assert.Equal(TripPress.Jump, trip.Tick(start with { Time = 1.21 }).Press);
+        Assert.Equal(TripPress.None, trip.Tick(start with { Time = 1.3 }).Press);
+        var rise = start with { ManualTakeOff = hintAtRise, MoveState = 3, Jumping = true };
+        Assert.Equal(TripPress.Jump, trip.Tick(rise with { Time = 1.4 }).Press);
+        Assert.Equal(TripPress.None, trip.Tick(rise with { Time = 1.6 }).Press);
+        Assert.Equal(TripPress.None, trip.Tick(start with { Time = 2.5 }).Press);
+        Assert.Equal(TripPress.None, trip.Tick(start with { Time = 4.3 }).Press);
+        Assert.Equal(TripPhase.Failed, trip.Phase);
+    }
+
+    [Fact]
+    public void ARefusedTakeOffJumpCannotArmAFollowUpOnAnotherHop()
+    {
+        var sim = new Sim { Mounted = true };
+        var trip = Started(sim, Request(new Vector3(0, 0, 200), mayFly: true, mounted: true), Flight(false));
+        var start = sim.Sense() with { ManualTakeOff = true };
+        Assert.Equal(TripPress.Jump, trip.Tick(start).Press);
+        trip.TakeOffJumpRefused();
+        Assert.Equal(TripPress.None, trip.Tick(start with { Time = 0.2, MoveState = 3, Jumping = true }).Press);
+        Assert.Equal(TripPress.Jump, trip.Tick(start with { Time = 3 }).Press);
+        trip.Stop("Cancelled");
+        Assert.Equal(TripPress.None, trip.Tick(start with { Time = 3.2, MoveState = 3, Jumping = true }).Press);
     }
 
     /// <summary>As the planner makes them: level at cruise height to over the landing spot, then straight down to just above it.</summary>
