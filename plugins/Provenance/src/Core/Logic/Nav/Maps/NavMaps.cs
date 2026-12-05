@@ -192,6 +192,30 @@ public sealed class NavMaps : INavMaps, IDisposable
             && !visit.Fixes.TurnCrossesCost(from, to) && trip.Rules.Value.Learned?.TurnCrossesCost(from, to) != true
             && visit.Ground.GroundTurnClear(from, to) && TurnReady(visit);
 
+    /// <summary>
+    /// A whole line of corners as <see cref="GroundTurnClear"/> answers each piece (closed quest gates, shipped fixes and
+    /// learned stuck spots included), with the ground map asked once for all of them.
+    /// </summary>
+    internal bool GroundPathClear(TripSnapshot trip, IReadOnlyList<Vector3> points)
+    {
+        if (points.Count < 2 || trip.Visit is not { } visit || !TurnReady(visit)) return false;
+        for (var i = 1; i < points.Count; i++)
+        {
+            var (from, to) = (points[i - 1], points[i]);
+            if (QuestGates.BlocksGroundTurn(visit.ClosedQuestGates, from, to, visit.Ground.Settings)
+                || visit.Fixes.TurnCrossesCost(from, to) || trip.Rules.Value.Learned?.TurnCrossesCost(from, to) == true) return false;
+        }
+        return visit.Ground.GroundPathClear(points) && TurnReady(visit);
+    }
+
+    /// <summary>The ground map's <see cref="GroundMap.WallDistance"/> for a trip's plan; null while the map can't be asked.</summary>
+    internal WallRoom? WallDistance(TripSnapshot trip, Vector3 point, float reach)
+        => trip.Visit is { } visit && TurnReady(visit) && visit.Ground.WallDistance(point, reach) is { } room && TurnReady(visit) ? room : null;
+
+    /// <summary>The ground map's <see cref="GroundMap.FreeWidth"/> for a trip's plan; null while the map can't be asked.</summary>
+    internal SideRoom? FreeWidth(TripSnapshot trip, Vector3 from, Vector3 to, float reach)
+        => trip.Visit is { } visit && TurnReady(visit) && visit.Ground.FreeWidth(from, to, reach) is { } room && TurnReady(visit) ? room : null;
+
     internal bool AirTurnClear(TripSnapshot trip, Vector3 from, Vector3 to)
         => trip.Visit is { } visit && TurnReady(visit) && visit.Air is { } air
             && !QuestGates.BlocksAirTurn(visit.ClosedQuestGates, from, to, air.Settings) && air.Clear(from, to) && TurnReady(visit);

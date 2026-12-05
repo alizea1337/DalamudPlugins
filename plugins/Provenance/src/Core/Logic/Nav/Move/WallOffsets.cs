@@ -1,0 +1,108 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
+using Provenance.Core.Logic.Nav.Ground;
+
+namespace Provenance.Core.Logic.Nav.Move;
+
+/// <summary>
+/// Keeps a walk's corners off the walls, the first step of the humanising pass. The ground search pulls a walk tight, so each
+/// corner hugs the edge of walkable ground on the inside of its turn, half a yalm from the real wall. Each corner moves out
+/// along its bisector, away from the wall it wraps, until it is a random <see cref="Least"/> to <see cref="Most"/> yalms off
+/// the real wall: never past the middle of the room on that side, so a passage too narrow for <see cref="Least"/> keeps its
+/// corners. The moved corner must be on the ground that far from every wall, and both pieces of the walk to and from it must
+/// be walkable (<see cref="ITripMaps.GroundPathClear"/>); a move that doesn't fit is halved up to <see cref="Halvings"/>
+/// times while it still keeps <see cref="Least"/>, then the corner stays where it was.
+/// </summary>
+/// <remarks>
+/// Every corner of the plan draws one distance from the trip's <see cref="TripStream.WallOffsets"/> stream, in order, moved or
+/// not, so the same seed always gives the same offsets and one corner's fate never shifts another's. Exact mode makes none
+/// (the planner doesn't run this step then). On the planning thread. A corner costs one look at its wall, two sideways rays
+/// and, per try, one look at the new spot's wall and two rays for the pieces: 6 map questions when the first try fits, at most
+/// 15; at most <see cref="MostCorners"/> corners of a plan are tried.
+/// </remarks>
+internal sealed class WallOffsets(ITripMaps maps, TripRandom random)
+{
+    /// <summary>A moved corner keeps between these many yalms off the real wall (the owner's 0.8 to 2; people keep 0.4 to 1).</summary>
+    public const float Least = 0.8f, Most = 2.0f;
+
+    /// <summary>
+    /// The map's edge lies this far inside the real wall (<see cref="GroundSettings.AgentRadius"/>; in whole cells it is up to
+    /// a few tenths more), and its answers measure to the edge.
+    /// </summary>
+    public static readonly float Margin = GroundSettings.Game.AgentRadius;
+
+    /// <summary>A move that doesn't fit is halved at most this many times.</summary>
+    public const int Halvings = 3;
+
+    /// <summary>At most this many corners of one plan are tried (the rest stay), so a long winding walk can't eat the plan's time.</summary>
+    public const int MostCorners = 64;
+
+    /// <summary>
+    /// A corner whose two directions add up to less than this turns by under about 4 degrees: it has no inside to move away from.
+    /// </summary>
+    private const float Straight = 0.07f;
+
+    /// <summary>The room on the open side is looked for this far: enough to fit <see cref="Most"/> with as much again beyond.</summary>
+    private const float Reach = 4f;
+
+    /// <summary>A probe across a corner is this long (one ray each way from the corner itself).</summary>
+    private const float ProbeHalf = 0.05f;
+
+    /// <summary>Rounding allowed on the far end of the range.</summary>
+    private const float Slack = 0.05f;
+
+    private int tried;
+
+    /// <summary>
+    /// A walk's points with its inner corners moved off the walls where they fit; the first and last point and
+    /// <paramref name="pinned"/> (by index) stay. The same list when nothing moved.
+    /// </summary>
+    public IReadOnlyList<Vector3> Move(IReadOnlyList<Vector3> points, IReadOnlyCollection<int> pinned)
+    {
+        List<Vector3>? moved = null;
+        for (var i = 1; i < points.Count - 1; i++)
+        {
+            // Drawn for every inner corner, moved or not.
+            var keep = random.Between(Least, Most);
+            if (pinned.Contains(i)) continue;
+            var previous = moved?[i - 1] ?? points[i - 1];
+            if (Offset(points[i - 1], points[i], points[i + 1], previous, keep) is not { } at) continue;
+            moved ??= new List<Vector3>(points);
+            moved[i] = at;
+        }
+        return moved ?? points;
+    }
+
+    /// <summary>Where a corner goes to keep <paramref name="keep"/> yalms off the real wall, or null when it stays.</summary>
+    /// <param name="previous">The corner before it as it now is (moved or not): the piece to the new spot starts there.</param>
+    private Vector3? Offset(Vector3 before, Vector3 corner, Vector3 after, Vector3 previous, float keep)
+    {
+        var back = Level(before - corner);
+        var on = Level(after - corner);
+        if (back.Length() < 0.05f || on.Length() < 0.05f) return null;
+        // Pointing into the turn, where the wall the corner wraps stands.
+        var inside = Vector3.Normalize(back) + Vector3.Normalize(on);
+        if (inside.Length() < Straight || tried >= MostCorners) return null;
+        tried++;
+        var open = -Vector3.Normalize(inside);
+        if (maps.WallDistance(corner, Most) is not { } here) return null;
+        var wanted = keep - Margin;
+        if (here.Distance >= wanted) return null;
+        // One ray each way across the corner along its bisector: the left one runs out to the open side.
+        var across = new Vector3(open.Z, 0, -open.X) * ProbeHalf;
+        if (maps.FreeWidth(here.At - across, here.At + across, Reach) is not { } room) return null;
+        var move = MathF.Min(wanted - here.Distance, (room.Left - here.Distance) / 2);
+        for (var k = 0; k <= Halvings && here.Distance + move + Margin >= Least; k++, move /= 2)
+        {
+            if (maps.WallDistance(here.At + open * move, Most) is { } there
+                && there.Distance + Margin >= Least && there.Distance + Margin <= Most + Slack
+                && maps.GroundPathClear([previous, there.At, after]))
+                return there.At;
+        }
+        return null;
+    }
+
+    private static Vector3 Level(Vector3 v) => v with { Y = 0 };
+}

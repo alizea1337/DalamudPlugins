@@ -37,8 +37,8 @@ public class NavMoveTripPlannerTests
         public Func<Vector3, Vector3, bool> ClosedGate = (_, _) => false;
         public Func<Vector3, Vector3, bool> ClearGround = (_, _) => false;
         public Func<Vector3, Vector3, bool> ClearAir = (_, _) => false;
-        /// <summary>Yalms of a walk through narrow passages, and room to take off forward: unknown unless told.</summary>
-        public Func<IReadOnlyList<Vector3>, float?> NarrowAnswer = _ => null;
+        /// <summary>The room to either side of a stretch, and room to take off forward: unknown unless told.</summary>
+        public Func<Vector3, Vector3, SideRoom?> WidthAnswer = (_, _) => null;
         public Func<Vector3, Vector3, bool?> TakeOffRoom = (_, _) => null;
         public TimeSpan TimeLeft = Timeout.InfiniteTimeSpan;
         /// <summary>Walks after this many are never answered (a search the map hasn't finished).</summary>
@@ -52,7 +52,7 @@ public class NavMoveTripPlannerTests
             return PendingWalk ?? Task.FromResult(WalkAnswer(from, to));
         }
 
-        public float? NarrowYalms(IReadOnlyList<Vector3> walk) => NarrowAnswer(walk);
+        public SideRoom? FreeWidth(Vector3 from, Vector3 to, float reach) => WidthAnswer(from, to);
         public bool? ForwardTakeOffRoom(Vector3 from, Vector3 toward) => TakeOffRoom(from, toward);
         public TimeSpan SearchTime => TimeLeft;
 
@@ -1737,10 +1737,15 @@ public class NavMoveTripPlannerTests
     [Fact]
     public void EachRiskIsANamedPenaltyInTheScore()
     {
-        // Narrow passages (as the map tells them) and no room to take off forward.
-        var narrow = Plan(new FakeMaps { NarrowAnswer = _ => 40 }, Request(new Vector3(0, 0, 30), mayMount: false));
-        Assert.Equal(40 / RouteRisk.NarrowStretch * RouteRisk.NarrowSeconds, narrow.Risk.Narrow, 3);
+        // Narrow passages (as the map measures them: 0.2 yalms between the map's edges is 1.2 between the real walls, under
+        // 1.5) and no room to take off forward.
+        var narrow = Plan(new FakeMaps { WidthAnswer = (_, _) => new SideRoom(0.1f, 0.1f) }, Request(new Vector3(0, 0, 30), mayMount: false));
+        Assert.Equal(30 / RouteRisk.NarrowStretch * RouteRisk.NarrowSeconds, narrow.Risk.Narrow, 3);
         Assert.Equal(narrow.Seconds + narrow.Risk.Narrow, narrow.Score, 3);
+        // Only the narrow part counts: the first 12 yalms of 32 between walls 1.2 apart, the rest 2 yalms wide.
+        var partly = Plan(new FakeMaps { WidthAnswer = (a, b) => (a.Z + b.Z) / 2 < 12 ? new SideRoom(0.1f, 0.1f) : new SideRoom(0.5f, 0.5f) },
+            Request(new Vector3(0, 0, 32), mayMount: false));
+        Assert.Equal(12 / RouteRisk.NarrowStretch * RouteRisk.NarrowSeconds, partly.Risk.Narrow, 3);
         var boxedIn = Plan(new FakeMaps { TakeOffRoom = (_, _) => false }, Request(new Vector3(0, 0, 300), mayFly: true));
         Assert.Equal(RouteRisk.TakeOffSeconds, boxedIn.Risk.TakeOff);
         // Unknown answers cost nothing.

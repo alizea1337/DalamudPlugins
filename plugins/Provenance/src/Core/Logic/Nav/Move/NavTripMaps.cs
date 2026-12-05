@@ -123,6 +123,12 @@ public sealed class NavTripMaps : ITripMaps
 
     public bool AirTurnClear(Vector3 from, Vector3 to) => maps.AirTurnClear(trip, from, to);
 
+    public bool GroundPathClear(IReadOnlyList<Vector3> points) => maps.GroundPathClear(trip, points);
+
+    public WallRoom? WallDistance(Vector3 point, float reach) => maps.WallDistance(trip, point, reach);
+
+    public SideRoom? FreeWidth(Vector3 from, Vector3 to, float reach) => maps.FreeWidth(trip, from, to, reach);
+
     public NavAnswer<float?> GroundUnder(Vector3 point, float depth)
     {
         // With a flight map: the floor of the free space the point is in, which is clear straight down by its making.

@@ -53,10 +53,30 @@ public interface ITripMaps
     bool AirTurnClear(Vector3 from, Vector3 to) => false;
 
     /// <summary>
-    /// How many yalms of a walk run through passages freer than <see cref="RouteRisk.NarrowWidth"/> to the sides; null
-    /// while the map can't measure free width (a narrow passage then costs a way nothing).
+    /// Whether a whole line of corners can be walked, each piece as <see cref="GroundTurnClear"/> answers it (every changed
+    /// piece of a route is asked here before it is used).
     /// </summary>
-    float? NarrowYalms(IReadOnlyList<Vector3> walk) => null;
+    bool GroundPathClear(IReadOnlyList<Vector3> points)
+    {
+        if (points.Count < 2) return false;
+        for (var i = 1; i < points.Count; i++)
+            if (!GroundTurnClear(points[i - 1], points[i])) return false;
+        return true;
+    }
+
+    /// <summary>
+    /// The ground at a point and how far, across, the nearest wall is from it, up to <paramref name="reach"/>
+    /// (<see cref="GroundMap.WallDistance"/>). The "wall" is the edge of walkable ground on the map, which keeps
+    /// <see cref="GroundSettings.AgentRadius"/> off the real wall. Null while the map can't tell (nothing then moves).
+    /// </summary>
+    WallRoom? WallDistance(Vector3 point, float reach) => null;
+
+    /// <summary>
+    /// How much room a stretch has to either side, by sideways probes along it, to the edge of walkable ground, up to
+    /// <paramref name="reach"/> (<see cref="GroundMap.FreeWidth"/>). Null while the map can't tell (a narrow passage then
+    /// costs a way nothing, and nothing moves).
+    /// </summary>
+    SideRoom? FreeWidth(Vector3 from, Vector3 to, float reach) => null;
 
     /// <summary>
     /// Whether there is room to take off moving forward from a spot towards a flight's first corner; null while the map
@@ -113,6 +133,18 @@ public sealed record TripLeg(LegKind Kind, IReadOnlyList<Vector3> Points, AirMod
     /// crossed. The plan's mounting, take-off and landing are not in it (<see cref="TripPlan.Estimate"/> has them).
     /// </summary>
     public float Seconds { get; init; }
+
+    /// <summary>
+    /// The radius its bends are rounded to by the humanising pass (<see cref="WaypointTurns"/>, at the speed it is moved at);
+    /// 0: its corners stay corners (a walk with a crossing, an exact end).
+    /// </summary>
+    internal float Turn { get; init; }
+
+    /// <summary>
+    /// Corners (by index) the humanising pass leaves where they are, besides the first and the last: a crossing's ends and the
+    /// corner leading up to it, the last stretch to an exact end.
+    /// </summary>
+    internal IReadOnlyCollection<int> Pinned { get; init; } = Array.Empty<int>();
 
     /// <summary>Along its corners, in yalms (a link: none, nothing is moved along).</summary>
     public float Length
@@ -277,7 +309,42 @@ public static class TripPlanner
         var model = times ?? TripTimeModel.Starting;
         var failure = await Route(maps, r, cancel, links, ways, Turns.Of(model)).ConfigureAwait(false);
         if (failure != null) return failure;
-        return Choose(maps, r, ways, model, variation ?? TripVariation.ExactMode);
+        var trip = variation ?? TripVariation.ExactMode;
+        return Humanise(maps, Choose(maps, r, ways, model, trip), trip);
+    }
+
+    /// <summary>
+    /// The humanising pass over the chosen way, one step after another on each walk, every changed piece checked against the
+    /// map (a step that doesn't fit leaves that piece as it was): corners off the walls (variation, so not in exact mode),
+    /// then corner arcs at the walk's speed on the corners as they now are (behaviour, also in exact mode). A further step
+    /// goes into the list below in its place. The way's time is estimated again when anything changed.
+    /// </summary>
+    /// <remarks>Flight legs are rounded while the flight is put together (<see cref="Along"/>); nothing here changes them yet.</remarks>
+    private static TripPlan Humanise(ITripMaps maps, TripPlan plan, TripVariation variation)
+    {
+        var offsets = variation.Exact ? null : new WallOffsets(maps, variation.Stream(TripStream.WallOffsets));
+        TripLeg[]? changed = null;
+        for (var i = 0; i < plan.Legs.Count; i++)
+        {
+            var leg = plan.Legs[i];
+            if (leg.Kind != LegKind.Walk) continue;
+            var points = leg.Points;
+            // 1. Corners off the walls.
+            if (offsets != null) points = offsets.Move(points, leg.Pinned);
+            // 2. Corner arcs that fit the speed.
+            if (leg.Turn > 0) points = WaypointTurns.Round(points, flying: false, leg.Turn, maps.GroundTurnClear);
+            if (ReferenceEquals(points, leg.Points)) continue;
+            changed ??= [.. plan.Legs];
+            changed[i] = leg with { Points = points };
+        }
+        if (changed == null) return plan;
+        var humanised = plan with { Legs = changed };
+        // The walks' lengths changed: their times and the estimate with them, and the candidate it was chosen as.
+        if (plan.Times == null || plan.EstimatedFor == null) return humanised;
+        var estimated = plan.Times.Estimate(humanised, plan.EstimatedFor);
+        if (plan.Chosen < 0 || plan.Chosen >= plan.Candidates.Count) return estimated;
+        var candidates = new List<RouteCandidate>(plan.Candidates) { [plan.Chosen] = plan.Candidates[plan.Chosen] with { Seconds = estimated.Seconds } };
+        return estimated with { Candidates = candidates };
     }
 
     /// <summary>
@@ -453,8 +520,8 @@ public static class TripPlanner
     {
         var legs = new List<TripLeg>();
         var mountFirst = r.MayMount && !r.Mounted && length >= RideFrom;
-        if (drop >= 0) legs.Add(new TripLeg(LegKind.Walk, corners, Drop: drop));
-        else AddGround(legs, corners, ground.Links, maps, r, turns.Ground(r.Mounted || mountFirst));
+        if (drop >= 0) legs.Add(new TripLeg(LegKind.Walk, corners, Drop: drop) { Pinned = [drop - 1, drop, drop + 1] });
+        else AddGround(legs, corners, ground.Links, r, turns.Ground(r.Mounted || mountFirst));
         return new TripPlan(legs, mountFirst, note, null) { StuckYalms = stuck };
     }
 
@@ -561,34 +628,52 @@ public static class TripPlanner
 
     /// <summary>
     /// The ground between two activities, split exactly where the character must jump or walk off a ledge. A walk with no
-    /// crossing at all and no exact end has its bends rounded into arcs of <paramref name="radius"/> (0: none).
+    /// crossing at all and no exact end has its bends rounded into arcs of <paramref name="radius"/> (0: none) by the
+    /// humanising pass (<see cref="Humanise"/>), which also keeps every crossing's corners and an exact end's last stretch.
     /// </summary>
-    private static void AddGround(List<TripLeg> legs, IReadOnlyList<Vector3> points, IReadOnlyList<GroundCrossing> links, ITripMaps maps, TripRequest request,
-        float radius)
+    private static void AddGround(List<TripLeg> legs, IReadOnlyList<Vector3> points, IReadOnlyList<GroundCrossing> links, TripRequest request, float radius)
     {
         // Even a walk-over has a specific pair of endpoints. Keep those routes and measured standing approaches intact.
-        if (links.Count == 0 && !request.PreciseEnd && radius > 0)
-            points = WaypointTurns.Round(points, flying: false, radius, maps.GroundTurnClear);
+        var turn = links.Count == 0 && !request.PreciseEnd ? radius : 0f;
+        var pinned = Pinned(points.Count, links, request);
         var start = 0;
         foreach (var crossing in links)
         {
             if (crossing.Kind is not (LinkKind.Jump or LinkKind.Drop or LinkKind.Door)) continue;
             var takeOff = crossing.Corner;
-            if (start < takeOff) legs.Add(new TripLeg(LegKind.Walk, Slice(start, takeOff)));
+            if (start < takeOff) legs.Add(Walk(start, takeOff));
             var from = points[takeOff];
             var to = points[takeOff + 1];
             legs.Add(new TripLeg(LegKind.Crossing, [from, to], Crossing: new GroundLink(from, to, crossing.Kind.Value, false, crossing.Link)));
             start = takeOff + 1;
         }
-        if (start == 0) legs.Add(new TripLeg(LegKind.Walk, points));
-        else if (start < points.Count - 1) legs.Add(new TripLeg(LegKind.Walk, Slice(start, points.Count - 1)));
+        if (start == 0) legs.Add(new TripLeg(LegKind.Walk, points) { Turn = turn, Pinned = pinned });
+        else if (start < points.Count - 1) legs.Add(Walk(start, points.Count - 1));
 
-        Vector3[] Slice(int first, int last)
+        TripLeg Walk(int first, int last)
         {
             var slice = new Vector3[last - first + 1];
             for (var i = 0; i < slice.Length; i++) slice[i] = points[first + i];
-            return slice;
+            var kept = new List<int>();
+            foreach (var p in pinned)
+                if (p > first && p < last) kept.Add(p - first);
+            return new TripLeg(LegKind.Walk, slice) { Turn = turn, Pinned = kept };
         }
+    }
+
+    /// <summary>
+    /// The corners of a walk the humanising pass leaves where they are (by index): both ends of each crossing (a jump, a drop,
+    /// a door or gate, a walk-over) and the corner leading up to it, so it is run up to as found; and the corner starting the
+    /// last stretch to an exact end, so a measured stand is approached as before.
+    /// </summary>
+    private static IReadOnlyCollection<int> Pinned(int count, IReadOnlyList<GroundCrossing> links, TripRequest request)
+    {
+        if (links.Count == 0 && !request.PreciseEnd) return Array.Empty<int>();
+        var pinned = new HashSet<int>();
+        foreach (var crossing in links)
+            for (var i = crossing.Corner - 1; i <= crossing.Corner + 1; i++) pinned.Add(i);
+        if (request.PreciseEnd) pinned.Add(count - 2);
+        return pinned;
     }
 
     /// <summary>
@@ -619,7 +704,7 @@ public static class TripPlanner
             for (var i = 0; i < route.Walks.Count; i++)
             {
                 var w = route.Walks[i];
-                if (w.Points.Count >= 2 && (w.Length >= NothingToWalk || w.Crossings.Count > 0)) AddGround(built, w.Points, w.Crossings, maps, r, radius(i));
+                if (w.Points.Count >= 2 && (w.Length >= NothingToWalk || w.Crossings.Count > 0)) AddGround(built, w.Points, w.Crossings, r, radius(i));
                 if (i < route.Links.Count) built.Add(TripLeg.Taking(route.Links[i]));
             }
             return built;
@@ -683,7 +768,7 @@ public static class TripPlanner
         if (!onFoot) return MapFailure(L($"No way there: {why}, and it can't be flown ({whyNotFly})."), passing || flight == NavStatus.NotReady);
         var legs = new List<TripLeg> { down };
         // Brought down, the character is still on its mount.
-        AddGround(legs, path.Corners, path.Links, maps, r, turns.Riding);
+        AddGround(legs, path.Corners, path.Links, r, turns.Riding);
         return new TripPlan(legs, false, note, null);
     }
 
@@ -780,7 +865,7 @@ public static class TripPlanner
         if (Joined(path, maps, r.To) && Near(landing, r.To, r.Range)) return new TripPlan(new[] { flight }, mount, "", null);
         var legs = new List<TripLeg> { flight };
         // Landed, the character is still on its mount.
-        AddGround(legs, path.Corners, path.Links, maps, r, turns.Riding);
+        AddGround(legs, path.Corners, path.Links, r, turns.Riding);
         return new TripPlan(legs, mount, "", null) { StuckYalms = StuckYalms(path.RoutingCost, path.Corners, path.Length, path.Links) };
     }
 

@@ -191,6 +191,17 @@ public sealed class TripCommand : ICommand
 
         public bool AirTurnClear(Vector3 from, Vector3 to) => air?.Clear(from, to) == true;
 
+        public bool GroundPathClear(IReadOnlyList<Vector3> points)
+        {
+            for (var i = 1; i < points.Count; i++)
+                if (fixes.TurnCrossesCost(points[i - 1], points[i])) return false;
+            return ground.GroundPathClear(points);
+        }
+
+        public WallRoom? WallDistance(Vector3 point, float reach) => ground.WallDistance(point, reach);
+
+        public SideRoom? FreeWidth(Vector3 from, Vector3 to, float reach) => ground.FreeWidth(from, to, reach);
+
         public NavAnswer<float?> GroundUnder(Vector3 point, float depth)
         {
             if (air != null)

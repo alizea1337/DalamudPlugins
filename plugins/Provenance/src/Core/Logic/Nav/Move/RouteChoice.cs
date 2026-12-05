@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Numerics;
 using Provenance.Core.Logic.Nav.Ground;
 using Provenance.Core.Logic.Nav.Links;
 
@@ -34,7 +35,7 @@ public readonly record struct RouteRisk(float Jumps = 0, float Drops = 0, float 
     public const float JumpSeconds = 2.5f;
     /// <summary>Each drop off a ledge (a walked-off roof included).</summary>
     public const float DropSeconds = 0.8f;
-    /// <summary>A passage freer than this to the sides is narrow.</summary>
+    /// <summary>A passage narrower than this between its real walls is narrow (a free width the map measures, <see cref="NarrowYalms"/>).</summary>
     public const float NarrowWidth = 1.5f;
     /// <summary>A narrow passage costs this much for every <see cref="NarrowStretch"/> yalms of it.</summary>
     public const float NarrowSeconds = 1f, NarrowStretch = 20f;
@@ -49,8 +50,8 @@ public readonly record struct RouteRisk(float Jumps = 0, float Drops = 0, float 
     public float Seconds => Jumps + Drops + Narrow + Stuck + Unbuilt + TakeOff + Mounted;
 
     /// <summary>
-    /// What a planned way risks: its jumps and drops, its narrow passages and its take-off as the map tells them (each
-    /// unknown answer costs nothing), the shipped and learned stuck spots along it (their routing cost in yalms at running
+    /// What a planned way risks: its jumps and drops, its narrow passages (<see cref="NarrowYalms"/>) and its take-off as the
+    /// map tells them (each unknown answer costs nothing), the shipped and learned stuck spots along it (their routing cost in yalms at running
     /// speed, as the ground search counts it), and whether it runs on into ground not built yet or stays mounted.
     /// </summary>
     internal static RouteRisk Of(TripPlan plan, TripRequest request, ITripMaps maps)
@@ -60,13 +61,44 @@ public readonly record struct RouteRisk(float Jumps = 0, float Drops = 0, float 
         {
             if (leg.Crossing is { Kind: LinkKind.Jump }) jumps += JumpSeconds;
             else if (leg.Crossing is { Kind: LinkKind.Drop } || leg.Kind == LegKind.Walk && leg.Drop >= 0) drops += DropSeconds;
-            if (leg.Kind == LegKind.Walk && maps.NarrowYalms(leg.Points) is { } tight && float.IsFinite(tight) && tight > 0)
-                narrow += tight / NarrowStretch * NarrowSeconds;
+            if (leg.Kind == LegKind.Walk) narrow += NarrowYalms(leg.Points, maps) / NarrowStretch * NarrowSeconds;
         }
         var takeOff = !request.InAir && plan.Legs.Count > 0 && plan.Legs[0] is { Kind: LegKind.Fly, Points.Count: > 1 } flight
             && maps.ForwardTakeOffRoom(flight.Points[0], flight.Points[1]) == false ? TakeOffSeconds : 0f;
         return new RouteRisk(jumps, drops, narrow, MathF.Max(0, plan.StuckYalms) / NavFilter.RunSpeed, plan.Unbuilt ? UnbuiltSeconds : 0f, takeOff,
             StaysMounted(plan, request) ? -StaysMountedSeconds : 0f);
+    }
+
+    /// <summary>
+    /// A walk's passages are probed at most this many times (each probe two short sideways rays): about 600 yalms; the rest
+    /// of a longer walk counts as wide.
+    /// </summary>
+    internal const int MostNarrowProbes = 150;
+
+    /// <summary>
+    /// How many yalms of a walk run through passages narrower than <see cref="NarrowWidth"/> between the real walls (the map's
+    /// edges plus <see cref="WallOffsets.Margin"/> on each side): one probe across the middle of each piece of at most
+    /// <see cref="SideRoom.ProbeStep"/> yalms (<see cref="ITripMaps.FreeWidth"/>). A piece the map can't measure counts as wide.
+    /// </summary>
+    internal static float NarrowYalms(IReadOnlyList<Vector3> walk, ITripMaps maps)
+    {
+        var narrow = 0f;
+        var probes = 0;
+        for (var i = 1; i < walk.Count; i++)
+        {
+            var (a, b) = (walk[i - 1], walk[i]);
+            var length = Vector3.Distance(a, b);
+            if (length < 0.01f) continue;
+            var pieces = SideRoom.Probes(length);
+            for (var k = 0; k < pieces; k++)
+            {
+                if (++probes > MostNarrowProbes) return narrow;
+                if (maps.FreeWidth(Vector3.Lerp(a, b, (float)k / pieces), Vector3.Lerp(a, b, (float)(k + 1) / pieces), NarrowWidth) is { } room
+                    && room.Across + 2 * WallOffsets.Margin < NarrowWidth)
+                    narrow += length / pieces;
+            }
+        }
+        return narrow;
     }
 
     /// <summary>On the mount (at the start, mounting first or for a flight) and not off it again before the end.</summary>

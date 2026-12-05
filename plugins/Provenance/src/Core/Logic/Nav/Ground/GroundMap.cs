@@ -271,19 +271,95 @@ public sealed class GroundMap : IDisposable
 
     /// <summary>A turn the character can walk at the supplied X/Z coordinates and floor heights, without snapping either end.</summary>
     public bool GroundTurnClear(Vector3 from, Vector3 to)
-        => Read((from, to), static (map, s, q) =>
+        => Read((from, to), static (map, s, q) => map.TurnClear(s, q.from, q.to));
+
+    /// <summary>
+    /// Whether a whole line of corners can be walked: each piece as <see cref="GroundTurnClear"/> answers it, all under one
+    /// look at the map. False for fewer than two corners.
+    /// </summary>
+    public bool GroundPathClear(IReadOnlyList<Vector3> points)
+        => points.Count >= 2 && Read(points, static (map, s, q) =>
         {
-            var climb = map.Settings.AgentClimb;
-            if (!map.tiles.ContainsKey(map.Settings.TileOf(q.from)) || !map.tiles.ContainsKey(map.Settings.TileOf(q.to))) return false;
-            if (map.Height(s, q.from.X, q.from.Z, q.from.Y, climb, true, out var first) is not { } floor) return false;
-            var end = Rc(q.to);
-            var status = s.Query.Raycast(first, Rc(q.from with { Y = floor }), end, map.walkFilter,
-                out var t, out _, s.Ray, out var count, MaxRayPolygons);
-            // Detour casts in X/Z. Check the floor it reached, including its exact border at a tile seam.
-            return status.Succeeded() && !status.Has(DtStatus.DT_BUFFER_TOO_SMALL) && t == float.MaxValue && count > 0
-                && s.Query.ClosestPointOnPoly(s.Ray[count - 1], end, out var reached, out _).Succeeded()
-                && reached.X == end.X && reached.Z == end.Z && MathF.Abs(reached.Y - end.Y) <= climb;
+            for (var i = 1; i < q.Count; i++)
+                if (!map.TurnClear(s, q[i - 1], q[i])) return false;
+            return true;
         });
+
+    private bool TurnClear(Searcher s, Vector3 start, Vector3 goal)
+    {
+        var climb = Settings.AgentClimb;
+        if (!tiles.ContainsKey(Settings.TileOf(start)) || !tiles.ContainsKey(Settings.TileOf(goal))) return false;
+        if (Height(s, start.X, start.Z, start.Y, climb, true, out var first) is not { } floor) return false;
+        var end = Rc(goal);
+        var status = s.Query.Raycast(first, Rc(start with { Y = floor }), end, walkFilter,
+            out var t, out _, s.Ray, out var count, MaxRayPolygons);
+        // Detour casts in X/Z. Check the floor it reached, including its exact border at a tile seam.
+        return status.Succeeded() && !status.Has(DtStatus.DT_BUFFER_TOO_SMALL) && t == float.MaxValue && count > 0
+            && s.Query.ClosestPointOnPoly(s.Ray[count - 1], end, out var reached, out _).Succeeded()
+            && reached.X == end.X && reached.Z == end.Z && MathF.Abs(reached.Y - end.Y) <= climb;
+    }
+
+    /// <summary>
+    /// A point's ground for the room questions is looked for this far above or below it, and this far across (a corner of a
+    /// path lies on the map's edge, where the polygon under it can be missed by a rounding error).
+    /// </summary>
+    private const float RoomRise = 1.5f, RoomAcross = 0.1f;
+
+    /// <summary>The ground under, over or (within <see cref="RoomAcross"/>) beside a point, walkable only, and its polygon.</summary>
+    private bool RoomGround(Searcher s, Vector3 point, out long polygon, out Vector3 at)
+    {
+        polygon = 0;
+        at = default;
+        return tiles.ContainsKey(Settings.TileOf(point)) && Locate(s, point, RoomAcross, RoomRise, out polygon, out at, walkOnly: true);
+    }
+
+    /// <summary>
+    /// The ground under, over or right beside <paramref name="point"/> (<see cref="RoomGround"/>) and how far, across, the nearest
+    /// edge of walkable ground is from it, up to <paramref name="reach"/> (Detour's distance to the wall, over the polygons
+    /// joined to the point's within that reach). The edge sits <see cref="GroundSettings.AgentRadius"/> or a little more
+    /// inside the real wall. Water's edge counts as a wall. Null off the map or where its tile isn't built.
+    /// </summary>
+    public WallRoom? WallDistance(Vector3 point, float reach)
+        => Read((point, reach), static (map, s, q) =>
+        {
+            if (!(q.reach > 0) || !map.RoomGround(s, q.point, out var polygon, out var at)) return (WallRoom?)null;
+            var status = s.Query.FindDistanceToWall(polygon, Rc(at), q.reach, map.walkFilter, out var distance, out _, out _);
+            if (status.Failed() || !float.IsFinite(distance)) return null;
+            return new WallRoom(at, Math.Clamp(distance, 0f, q.reach));
+        });
+
+    /// <summary>
+    /// How much room a stretch has to either side: a level ray each way across it (<see cref="SideRoom.LeftOf"/>) from the
+    /// middle of every piece of at most <see cref="SideRoom.ProbeStep"/> yalms, to the edge of walkable ground, each at most
+    /// <paramref name="reach"/>; the least of each side. Detour casts in X/Z, so a ray may run on up a ramp. Null when a
+    /// probe finds no ground under it (or its tile isn't built), or for a stretch with no length across.
+    /// </summary>
+    public SideRoom? FreeWidth(Vector3 from, Vector3 to, float reach)
+        => Read((from, to, reach), static (map, s, q) =>
+        {
+            var flat = new Vector3(q.to.X - q.from.X, 0, q.to.Z - q.from.Z);
+            var left = SideRoom.LeftOf(flat);
+            if (!(q.reach > 0) || left == Vector3.Zero) return (SideRoom?)null;
+            var probes = SideRoom.Probes(flat.Length());
+            float leastLeft = q.reach, leastRight = q.reach;
+            for (var k = 0; k < probes; k++)
+            {
+                var p = Vector3.Lerp(q.from, q.to, (k + 0.5f) / probes);
+                if (!map.RoomGround(s, p, out var polygon, out var at)) return null;
+                if (map.Room(s, polygon, at, left, q.reach) is not { } l || map.Room(s, polygon, at, -left, q.reach) is not { } r) return null;
+                leastLeft = MathF.Min(leastLeft, l);
+                leastRight = MathF.Min(leastRight, r);
+            }
+            return new SideRoom(leastLeft, leastRight);
+        });
+
+    /// <summary>How far a level ray from a point of the ground runs before it leaves walkable ground, up to <paramref name="reach"/>.</summary>
+    private float? Room(Searcher s, long polygon, Vector3 at, Vector3 direction, float reach)
+    {
+        var status = s.Query.Raycast(polygon, Rc(at), Rc(at + direction * reach), walkFilter, out var t, out _, s.Ray, out _, MaxRayPolygons);
+        if (status.Failed()) return null;
+        return t == float.MaxValue ? reach : Math.Clamp(t, 0f, 1f) * reach;
+    }
 
     private bool Straight(Searcher s, Vector3 a, Vector3 b, bool walkOnly = false)
     {
