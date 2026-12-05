@@ -5,6 +5,7 @@ using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Dalamud.Interface.Windowing;
+using Provenance.Core.Logic.Appearance;
 using Provenance.Core.Logic.Run;
 using Provenance.Core.UI.Pages;
 using Provenance.Core.UI.Theme;
@@ -68,6 +69,9 @@ internal sealed class MainWindow : Window
     /// <summary>The search box at the top of the sidebar.</summary>
     private readonly SettingsSearch search;
 
+    /// <summary>The compact card, drawn instead of the full window while it's compact.</summary>
+    private readonly CompactCard compactCard = new();
+
     /// <summary>The first-time tour, drawn instead of everything else while it's showing.</summary>
     private readonly Tour.TourView tour;
     /// <summary>The tour was up last frame: once it's gone, the page comes in.</summary>
@@ -92,7 +96,7 @@ internal sealed class MainWindow : Window
     }
 
     // In design units: the window's own size follows the interface size (Settings, General).
-    private static readonly Vector2 CompactDesign = new(460, 176);
+    private static readonly Vector2 CompactDesign = CompactCard.Design;
     private static readonly Vector2 FullMinimumDesign = new(960, 620);
     private static Vector2 CompactSize => CompactDesign * Ui.Scale;
     private static Vector2 FullMinimum => FullMinimumDesign * Ui.Scale;
@@ -101,6 +105,10 @@ internal sealed class MainWindow : Window
     private Vector2 lastFullSize;
     /// <summary>The interface size the window's size was last set for.</summary>
     private float appliedScale = 1f;
+    /// <summary>Where the window was last frame (screen pixels), measured while drawing; null before the first frame.</summary>
+    private Vector2? lastPos;
+    /// <summary>A position was handed to Dalamud for the switch; it is let go after one frame so the window can be moved.</summary>
+    private bool applyPos;
 
     public bool Compact => core.Config.Window.Compact;
 
@@ -116,11 +124,28 @@ internal sealed class MainWindow : Window
             var size = lastFullSize;
             if (size.X >= FullMinimum.X && size.Y >= FullMinimum.Y) { w.FullWidth = size.X; w.FullHeight = size.Y; }
         }
+        // Each mode keeps its own spot: the full window reopens where it was compacted, the card where it was last.
+        var spots = new WindowSpots(Spot(w.FullX, w.FullY), Spot(w.CompactX, w.CompactY));
+        var (kept, moveTo) = spots.Switch(compact, lastPos);
+        (w.FullX, w.FullY) = (kept.Full?.X, kept.Full?.Y);
+        (w.CompactX, w.CompactY) = (kept.Compact?.X, kept.Compact?.Y);
+        // Without multi-viewports the window lives on the game's screen: a spot off it (another resolution) is dropped.
+        var viewports = (ImGui.GetIO().ConfigFlags & ImGuiConfigFlags.ViewportsEnable) != 0;
+        var screen = ImGui.GetMainViewport();
+        if (moveTo is { } to && (viewports || WindowSpots.OnScreen(to, screen.Pos, screen.Pos + screen.Size, 60 * Ui.S)))
+        {
+            Position = to;
+            PositionCondition = ImGuiCond.Always;
+            applyPos = true;
+        }
         w.Compact = compact;
         core.Config.Save();
         ApplyMode();
         if (!compact) shown = -1; // back in the full window: the page comes in again
+        else compactCard.Enter();
     }
+
+    private static Vector2? Spot(float? x, float? y) => x is { } px && y is { } py ? new Vector2(px, py) : null;
 
     /// <summary>The full window's first size at the interface scale in the settings.</summary>
     private Vector2 DefaultFullSize
@@ -228,6 +253,9 @@ internal sealed class MainWindow : Window
         // Size is forced once after a mode switch, then the user may resize the full window again.
         if (!applySize) SizeCondition = ImGuiCond.FirstUseEver;
         applySize = false;
+        // Likewise the position: set for the frame after a switch, then the player may move the window again.
+        if (!applyPos) Position = null;
+        applyPos = false;
         ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, Vector2.Zero);
         ImGui.PushStyleVar(ImGuiStyleVar.WindowRounding, 16 * Ui.S);
         ImGui.PushStyleVar(ImGuiStyleVar.WindowBorderSize, 0f);
@@ -260,6 +288,7 @@ internal sealed class MainWindow : Window
         var s = Ui.S;
         var pos = ImGui.GetWindowPos();
         var size = ImGui.GetWindowSize();
+        lastPos = pos;
 
         // The first-time tour covers the whole window until it's finished or skipped: nothing behind it is drawn, so
         // nothing there can be clicked and no run started from it. It needs the full window.
@@ -821,83 +850,9 @@ internal sealed class MainWindow : Window
         }
     }
 
-    /// <summary>
-    /// The small strip: what the run is doing, how far along it is, and its buttons. Everything else
-    /// is one click away behind the expand button.
-    /// </summary>
+    /// <summary>The compact card: what the run works on, how far along it is, what comes next, and its buttons.</summary>
     private void DrawCompact(Vector2 pos, Vector2 size, float s)
-    {
-        var dl = ImGui.GetWindowDrawList();
-        var pad = 18 * s;
-        var x0 = pos.X + pad;
-        var inner = size.X - pad * 2;
-
-        // Top row: mark, name, expand and close.
-        var mark = pos + new Vector2(pad + 2 * s, 24 * s);
-        dl.AddBezierCubic(mark + new Vector2(0, -5 * s), mark + new Vector2(0, 3 * s), mark + new Vector2(3 * s, 5 * s), mark + new Vector2(10 * s, 5 * s), Palette.U32(Palette.WithAlpha(Palette.Accent, 0.7f)), 1.8f * s);
-        dl.AddCircleFilled(mark + new Vector2(0, -6 * s), 3 * s, Palette.U32(Palette.SupplyColor(Logic.Planning.Supply.Gather)));
-        dl.AddCircleFilled(mark + new Vector2(12 * s, 5 * s), 3.8f * s, Palette.U32(Palette.Accent));
-        using (Ui.F.Strong.Push())
-            dl.AddText(new Vector2(x0 + 24 * s, pos.Y + 24 * s - ImGui.GetTextLineHeight() / 2), Palette.U32(Palette.Text), "Provenance");
-        ImGui.SetCursorScreenPos(new Vector2(pos.X + size.X - pad - 58 * s, pos.Y + 10 * s));
-        if (Ui.IconButton("##expand", FontAwesomeIcon.ExpandAlt, "Full view", size: 28)) SetCompact(false);
-        ImGui.SameLine(0, 2 * s);
-        if (Ui.IconButton("##closec", FontAwesomeIcon.Times, "Close", size: 28)) IsOpen = false;
-
-        // What's happening: the strip of the module whose turn it is.
-        if (CompactView() is not { } view) return;
-        var (dot, headline, detail, fraction, progress) = view.State;
-        var y = pos.Y + 50 * s;
-        dl.AddCircleFilled(new Vector2(x0 + 4 * s, y + ImGui.GetTextLineHeight() / 2), 4 * s, Palette.U32(dot));
-        float hw;
-        using (Ui.F.Strong.Push())
-        {
-            dl.AddText(new Vector2(x0 + 16 * s, y), Palette.U32(Palette.Text), headline);
-            hw = ImGui.CalcTextSize(headline).X;
-        }
-        if (detail.Length > 0)
-        {
-            var room = inner - 16 * s - hw - 12 * s;
-            var text = detail;
-            while (text.Length > 4 && ImGui.CalcTextSize(text).X > room) text = text[..^2].TrimEnd() + "…";
-            dl.AddText(new Vector2(x0 + 16 * s + hw + 12 * s, y), Palette.U32(Palette.TextMuted), text);
-        }
-
-        // Progress
-        y += 28 * s;
-        if (fraction is { } f)
-        {
-            // The text keeps its width; the bar takes what's left (at least a third of the row).
-            float pw;
-            var text = progress;
-            using (Ui.F.Small.Push())
-            {
-                var maxText = inner * 0.66f - 12 * s;
-                while (text.Length > 4 && ImGui.CalcTextSize(text).X > maxText) text = text[..^2].TrimEnd() + "…";
-                pw = ImGui.CalcTextSize(text).X;
-            }
-            ImGui.SetCursorScreenPos(new Vector2(x0, y + 4 * s));
-            Ui.Bar("##compactbar", f, dot, Math.Max(40 * s, inner - pw - 14 * s), 6);
-            using (Ui.F.Small.Push()) dl.AddText(new Vector2(x0 + inner - pw, y), Palette.U32(Palette.TextMuted), text);
-        }
-        else if (progress.Length > 0)
-        {
-            using (Ui.F.Small.Push()) dl.AddText(new Vector2(x0, y), Palette.U32(Palette.TextMuted), progress);
-        }
-
-        // Buttons: the ones the module's own page offers.
-        var actions = view.Actions;
-        var bx = pos.X + size.X - pad;
-        var by = pos.Y + size.Y - pad - 34 * s;
-        for (var i = actions.Count - 1; i >= 0; i--)
-        {
-            var a = actions[i];
-            bx -= Ui.ButtonWidth(a.Label, a.Icon);
-            ImGui.SetCursorScreenPos(new Vector2(bx, by));
-            if (Ui.Button(a.Label, a.Kind, a.Icon, enabled: a.Enabled, tooltip: a.Tooltip, id: "##compactaction" + i)) a.OnClick();
-            bx -= 8 * s;
-        }
-    }
+        => compactCard.Draw(pos, size, s, CompactView(), () => SetCompact(false), () => IsOpen = false);
 
     /// <summary>The module's strip that shows now: the one under way, else the one that still has something to show (<see cref="CompactStrip.Pick"/>).</summary>
     private ICompactView? CompactView()

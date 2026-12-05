@@ -43,38 +43,39 @@ internal sealed class DiademPage(CoreContext core, DiademModule module) : Page(c
             {
                 startProblem = Run.Start();
                 if (startProblem != null) Services.Chat.PrintError("[Provenance] " + startProblem);
-            }), Enabled: !Context.Activities.AnyActive && Plans.Catalog != null);
+            }), Enabled: !Context.Activities.AnyActive && Plans.Catalog != null,
+                Tooltip: Context.Activities.AnyActive ? "Stop the current expedition first."
+                    : Plans.Catalog == null ? "Wait for the game data to load." : $"Starts the {Goals[(int)Settings.Goal].ToLowerInvariant()} expedition.");
         }
     }
 
     public override void Draw()
     {
-        var width = MathF.Min(ImGui.GetContentRegionAvail().X, 760 * Ui.S);
-        Ui.Heading(Title);
+        var s = Ui.S;
+        var width = MathF.Min(ImGui.GetContentRegionAvail().X, 760 * s);
+        Ui.Heading(Title, "Gathers on the Diadem, takes full batches to inspection, spends Skybuilders' Scrips from your shopping list and plays Kupo of Fortune.");
+        ImGui.Dummy(new Vector2(0, 2 * s));
         if (!Ui.Collecting)
         {
             OtherPluginsNotice.Draw(Context, width);
-            if (!Run.Active && startProblem != null) Ui.Wrapped(startProblem, Palette.Warn, width);
-            if (Run.Status.Length != 0)
+            if (!Run.Active && startProblem != null)
             {
-                Ui.BeginCard(width: width);
-                using (Ui.F.Strong.Push()) Ui.Text(Run.Active ? Run.ActivityName : "Last expedition");
-                Ui.Wrapped(Run.Status, Run.Problem ? Palette.Warn : Palette.Text);
-                Ui.EndCard();
+                Ui.Icon(FontAwesomeIcon.ExclamationTriangle, Palette.Warn, small: true);
+                ImGui.SameLine(0, 8 * s);
+                Ui.Wrapped("Can't start: " + startProblem, Palette.Warn, width);
+                ImGui.Dummy(new Vector2(0, 2 * s));
             }
+            if (Run.Status.Length != 0) DrawRun(width);
         }
-        var goal = (int)Settings.Goal;
-        Ui.BeginCard(width: width);
-        using (Ui.Setting("Expedition goal", string.Join(", ", Goals)))
+        DrawGoal(width);
+        if (Ui.Collecting)
         {
-            using (Ui.F.Strong.Push()) Ui.Text("Expedition goal");
-            if (Ui.Segmented("##diademgoal", Goals, ref goal, MathF.Min(width - 24 * Ui.S, 450 * Ui.S)))
-            { Settings.Goal = (DiademGoal)goal; Config.Save(); }
+            Ui.Found("Gathering target", "Ordinary, clouded and umbral gathering points and fishing holes");
+            Ui.Found("Shopping list", "Skybuilders' Scrips and Enie");
+            Ui.Found("Kupo of Fortune", "Potkin, vouchers and left or right stamp");
+            return;
         }
-        Ui.EndCard();
-        if (Ui.Collecting) { Ui.Found("Gathering target", "Ordinary, clouded and umbral gathering points and fishing holes");
-            Ui.Found("Shopping list", "Skybuilders’ scrips and Enie"); Ui.Found("Kupo of Fortune", "Potkin, vouchers and left or right stamp"); return; }
-        if (Plans.Catalog is not { } catalog) { Ui.Muted("Reading the expedition data…"); return; }
+        if (Plans.Catalog is not { } catalog) { Ui.Wrapped("Reading the expedition data…", Palette.TextMuted, width); return; }
         if (Settings.Goal == DiademGoal.Fortune) DrawFortune(catalog, width);
         else
         {
@@ -83,83 +84,221 @@ internal sealed class DiademPage(CoreContext core, DiademModule module) : Page(c
         }
     }
 
+    // ------------------------------------------------------------------ under way
+
+    private void DrawRun(float width)
+    {
+        var s = Ui.S;
+        var catalog = Plans.Catalog;
+        Ui.BeginCard(width: width);
+        using (Ui.F.Strong.Push()) Ui.Text(Run.Active ? "Under way" : "Last expedition");
+        ImGui.Dummy(new Vector2(0, 2 * s));
+        var dl = ImGui.GetWindowDrawList();
+        var start = ImGui.GetCursorScreenPos();
+        var d = 40 * s;
+        if (Run.Target is { } target && catalog != null) Ui.DrawItemIcon(dl, catalog.ItemIcon(target.ItemId), start, d);
+        else
+        {
+            dl.AddRectFilled(start, start + new Vector2(d, d), Palette.U32(Palette.Raised), 10 * s);
+            using (Ui.F.Icon.Push())
+            {
+                var gs = ImGui.CalcTextSize(Icon.ToIconString());
+                dl.AddText(start + (new Vector2(d, d) - gs) / 2, Palette.U32(Palette.Accent), Icon.ToIconString());
+            }
+        }
+        var room = Ui.CardInnerWidth - d - 12 * s;
+        var title = Run.Target is { } t ? t.Name : Run.Active ? Run.ActivityName : "The Diadem";
+        using (Ui.F.Strong.Push()) dl.AddText(start + new Vector2(d + 12 * s, 2 * s), Palette.U32(Palette.Text), Ui.Fit(title, room));
+        dl.AddText(start + new Vector2(d + 12 * s, 2 * s + ImGui.GetTextLineHeight() + 3 * s), Palette.U32(Run.Problem ? Palette.Warn : Palette.TextMuted), Ui.Fit(Run.Status, room));
+        ImGui.Dummy(new Vector2(Ui.CardInnerWidth, d));
+        ImGui.Dummy(new Vector2(0, 2 * s));
+        if (Run.Active) { Ui.Chip(Run.ActivityName, Palette.Accent, FontAwesomeIcon.Cloud); if (module.Scrips != null) ImGui.SameLine(0, 6 * s); }
+        if (module.Scrips is { } held) Ui.Chip($"{held:N0} Skybuilders' Scrips", Palette.SupplyColor(Core.Logic.Planning.Supply.Exchange), FontAwesomeIcon.Coins);
+        if (Run.Active && Run.Target != null && Run.GoalCount > 0) { ImGui.SameLine(0, 6 * s); Ui.Chip($"{Run.GoalCount:N0} to gather", Palette.TextMuted); }
+        var lines = Run.Lines;
+        if (lines.Count > 0)
+        {
+            ImGui.Dummy(new Vector2(0, 4 * s));
+            foreach (var (at, text, problem) in lines.Reverse().Take(5))
+                using (Ui.F.Small.Push())
+                {
+                    Ui.Text(at.ToLocalTime().ToString("HH:mm"), Palette.TextMuted);
+                    ImGui.SameLine(0, 10 * s);
+                    Ui.Wrapped(text, problem ? Palette.Warn : Palette.TextMuted);
+                }
+        }
+        Ui.EndCard();
+    }
+
+    // ------------------------------------------------------------------ goal
+
+    private void DrawGoal(float width)
+    {
+        var s = Ui.S;
+        var goal = (int)Settings.Goal;
+        Ui.BeginCard(width: width);
+        using (Ui.Setting("Expedition goal", string.Join(", ", Goals)))
+        {
+            using (Ui.F.Strong.Push()) Ui.Text("Expedition goal");
+            ImGui.BeginDisabled(Run.Active);
+            if (Ui.Segmented("##diademgoal", Goals, ref goal, MathF.Min(Ui.CardInnerWidth, 450 * s)))
+            { Settings.Goal = (DiademGoal)goal; Config.Save(); }
+            ImGui.EndDisabled();
+            ImGui.Dummy(new Vector2(0, 2 * s));
+            Ui.Wrapped(Settings.Goal switch
+            {
+                DiademGoal.Gather => "Gathers the material you pick until you have the amount you set, with full batches taken to Flotpassant for inspection if you like.",
+                DiademGoal.Shopping => "Buys your shopping list from Enie. When scrips run short, it gathers a paying material and has it inspected for more.",
+                _ => "Crafts eligible deliveries for Potkin, collects the stamps and plays Lizbeth's Kupo of Fortune with the cards they earn.",
+            }, Palette.TextMuted);
+        }
+        Ui.EndCard();
+    }
+
+    // ------------------------------------------------------------------ gathering
+
     private void DrawTargets(GameCatalog catalog, float width)
     {
+        var s = Ui.S;
         var shop = Settings.Goal == DiademGoal.Shopping;
         var targets = DiademGatherer.Targets(catalog);
         var selected = targets.FirstOrDefault(t => t.ItemId == Settings.GatherItem);
         Ui.BeginCard(width: width);
-        using (Ui.F.Strong.Push()) Ui.Text(shop ? "Earn scrips" : "Gathering target");
-        if (Ui.DropdownField("##diademtarget", selected?.Name, shop ? "Pick a paying item automatically" : "Choose what to gather", Ui.CardInnerWidth, FontAwesomeIcon.Search))
+        using (Ui.F.Strong.Push()) Ui.Text(shop ? "Earning scrips" : "What to gather");
+        if (shop) Ui.Wrapped("When scrips run short, the run gathers this material and takes full inspection batches to Flotpassant.", Palette.TextMuted);
+        ImGui.Dummy(new Vector2(0, 2 * s));
+        ImGui.BeginDisabled(Run.Active);
+        if (Ui.DropdownField("##diademtarget", selected?.Name, shop ? "Pick a paying material automatically" : "Choose a material", Ui.CardInnerWidth, FontAwesomeIcon.Search))
         {
-            shownTargets = targets.OrderBy(t => t.Name).ToArray();
+            shownTargets = targets.OrderBy(t => t.Job).ThenBy(t => t.Level).ThenBy(t => t.Name).ToArray();
             targetOptions = shownTargets.Select(t => new DropdownItem(t.Name, $"{ClassJobs.Abbreviation(t.Job)} Lv. {t.Level}",
-                Tooltip: t.Weather == 0 ? null : "Only available during its umbral weather.")).ToList();
+                Sub: t.Weather == 0 ? null : "Only during its umbral weather", GameIcon: catalog.ItemIcon(t.ItemId), Job: t.Job,
+                Keywords: ClassJobs.Abbreviation(t.Job))).ToList();
         }
         var pick = Ui.DropdownList("##diademtarget", targetOptions, -1, "No gathering targets available.", Ui.CardInnerWidth);
         if (pick >= 0) { Settings.GatherItem = shownTargets[pick].ItemId; Config.Save(); }
         if (shop)
         {
-            Ui.Wrapped("Earn missing scrips by gathering and taking full inspection batches to Flotpassant.", Palette.TextMuted);
-            if (selected != null && Ui.LinkButton("Pick the item automatically", Palette.Accent)) { Settings.GatherItem = 0; Config.Save(); }
+            if (selected != null && Ui.LinkButton("Pick the material automatically", Palette.Accent, FontAwesomeIcon.Undo)) { Settings.GatherItem = 0; Config.Save(); }
         }
         else
         {
+            ImGui.Dummy(new Vector2(0, 4 * s));
             var count = Settings.GatherCount;
-            ImGui.SetNextItemWidth(130 * Ui.S);
-            if (ImGui.InputInt("Items to gather", ref count)) { Settings.GatherCount = Math.Clamp(count, 1, 9999); Config.Save(); }
+            using (Ui.Setting("Items to gather", "How many of the material to gather"))
+            {
+                var row = ImGui.GetCursorScreenPos();
+                float lh;
+                using (Ui.F.Body.Push()) lh = ImGui.GetTextLineHeight();
+                ImGui.GetWindowDrawList().AddText(new Vector2(row.X, row.Y + (34 * s - lh) / 2), Palette.U32(Palette.Text), "Items to gather");
+                ImGui.SetCursorScreenPos(new Vector2(row.X + 150 * s, row.Y));
+                if (Ui.Stepper("##diademcount", ref count, 1, 9999, 150)) { Settings.GatherCount = count; Config.Save(); }
+            }
+            ImGui.Dummy(new Vector2(0, 2 * s));
             var inspect = Settings.InspectAfterGathering;
-            if (Ui.Checkbox("Return for inspection", ref inspect, "Take full batches of the selected material to Flotpassant."))
+            if (Ui.Checkbox("Return for inspection", ref inspect, "Take full batches of the material to Flotpassant."))
             { Settings.InspectAfterGathering = inspect; Config.Save(); }
         }
         if (selected == null || selected.Job is 16 or 17)
         {
             var auger = Settings.UseAuger;
-            if (Ui.Checkbox("Use the Aetheromatic Auger", ref auger, "At level 80, use a charge between nodes when a nearby Diadem creature can drop the selected material."))
+            if (Ui.Checkbox("Use the Aetheromatic Auger", ref auger, "At level 80, use a charge between nodes when a nearby Diadem creature can drop the material."))
             { Settings.UseAuger = auger; Config.Save(); }
         }
+        ImGui.EndDisabled();
         Ui.EndCard();
     }
 
+    // ------------------------------------------------------------------ shopping
+
     private void DrawShopping(GameCatalog catalog, float width)
     {
+        var s = Ui.S;
         var wares = catalog.Part<RestorationShop>().Wares;
-        Ui.BeginCard(width: width);
-        using (Ui.F.Strong.Push()) Ui.Text("Shopping list");
-        if (module.Scrips is { } balance) Ui.Muted($"{balance:N0} Skybuilders’ Scrips available");
+        var known = module.Scrips;
+        var balance = known ?? 0;
         if (Settings.PendingPurchase is { } pending)
         {
-            Ui.Wrapped($"An exchange for {catalog.ItemName(pending.Item)} is awaiting a receipt. Check the last purchase before buying again.", Palette.Warn);
+            Ui.BeginCard(Palette.WithAlpha(Palette.Warn, 0.07f), width: width);
+            Ui.Icon(FontAwesomeIcon.ExclamationTriangle, Palette.Warn, small: true);
+            ImGui.SameLine(0, 8 * s);
+            using (Ui.F.Strong.Push()) Ui.Text("A purchase is waiting for its receipt", Palette.Warn);
+            Ui.Wrapped($"The exchange for {catalog.ItemName(pending.Item)} wasn't confirmed. Check your bags and scrips before buying again.", Palette.Text);
             if (module.CurrentCharacter != Settings.PurchaseOwner)
-                Ui.Muted("Sign in with the character who bought this item to check the receipt.");
-            else if (!Run.Active && Ui.LinkButton("I have checked the exchange", Palette.Accent))
+                Ui.Wrapped("Log in with the character who bought it to check the receipt.", Palette.TextMuted);
+            else if (!Run.Active && Ui.LinkButton("I have checked the exchange", Palette.Accent, FontAwesomeIcon.Check))
                 Services.Framework.RunOnFrameworkThread(() =>
                 {
                     if (Settings.PendingPurchase != pending || !Services.PlayerState.IsLoaded || Settings.PurchaseOwner != Services.PlayerState.ContentId) return;
                     Run.ReviewPurchase();
                 });
+            Ui.EndCard();
         }
+
+        Ui.BeginCard(width: width);
+        var head = ImGui.GetCursorScreenPos();
+        using (Ui.F.Strong.Push()) Ui.Text("Shopping list");
+        var balanceText = known == null ? "Scrips not read yet" : $"{balance:N0} scrips";
+        var bw = Ui.ChipWidth(balanceText, FontAwesomeIcon.Coins);
+        var after = ImGui.GetCursorScreenPos();
+        ImGui.SetCursorScreenPos(new Vector2(head.X + Ui.CardInnerWidth - bw, head.Y));
+        Ui.Chip(balanceText, Palette.SupplyColor(Core.Logic.Planning.Supply.Exchange), FontAwesomeIcon.Coins);
+        ImGui.SetCursorScreenPos(after);
+        ImGui.Dummy(new Vector2(0, 2 * s));
+
+        var locked = Run.Active || Settings.PendingPurchase != null;
         RestorationWish? remove = null;
-        ImGui.BeginDisabled(Run.Active || Settings.PendingPurchase != null);
+        var dl = ImGui.GetWindowDrawList();
+        var inner = Ui.CardInnerWidth;
+        var total = 0;
+        var d = 30 * s;
+        var rowH = 44 * s;
         foreach (var wish in Settings.Shopping)
         {
             var ware = wares.FirstOrDefault(x => x.Offer.ItemId == wish.ItemId);
-            Ui.Text(ware?.Name ?? catalog.ItemName(wish.ItemId));
-            ImGui.SetNextItemWidth(120 * Ui.S);
+            var at = ImGui.GetCursorScreenPos();
+            var mid = at.Y + rowH / 2;
+            if (ware != null) Ui.DrawItemIcon(dl, ware.Icon, new Vector2(at.X, mid - d / 2), d);
+            var cost = ware == null ? 0 : (int)Math.Ceiling(wish.Count / (double)Math.Max(1, ware.Offer.Units)) * ware.Offer.Cost;
+            total += cost;
+            var stepperW = 130f;
+            var rightW = (stepperW + 8 + 30) * s;
+            var room = inner - d - 12 * s - rightW - 12 * s;
+            var lh = ImGui.GetTextLineHeight();
+            using (Ui.F.Strong.Push())
+                dl.AddText(new Vector2(at.X + d + 12 * s, mid - lh), Palette.U32(Palette.Text), Ui.Fit(ware?.Name ?? catalog.ItemName(wish.ItemId), room));
+            using (Ui.F.Small.Push())
+                dl.AddText(new Vector2(at.X + d + 12 * s, mid + 1 * s), Palette.U32(Palette.TextMuted),
+                    Ui.Fit(ware == null ? "No longer in Enie's stock" : $"{cost:N0} scrips · {ware.Offer.Cost:N0} for {ware.Offer.Units}", room));
+            ImGui.BeginDisabled(locked);
+            ImGui.SetCursorScreenPos(new Vector2(at.X + inner - rightW, mid - 17 * s));
             var count = wish.Count;
-            if (ImGui.InputInt($"##diademqty{wish.ItemId}", ref count)) { wish.Count = Math.Clamp(count, 1, 999); Config.Save(); }
-            ImGui.SameLine();
-            if (ware != null) Ui.Muted($"{ware.Offer.Cost:N0} scrips for {ware.Offer.Units}");
-            ImGui.SameLine();
-            if (Ui.IconButton($"##diademremove{wish.ItemId}", FontAwesomeIcon.Times, "Remove this item")) remove = wish;
+            if (Ui.Stepper($"##diademqty{wish.ItemId}", ref count, 1, 999, stepperW)) { wish.Count = count; Config.Save(); }
+            ImGui.SetCursorScreenPos(new Vector2(at.X + inner - 30 * s, mid - 15 * s));
+            if (Ui.IconButton($"##diademremove{wish.ItemId}", FontAwesomeIcon.TrashAlt, "Remove from the list", Ui.Kind.Danger)) remove = wish;
+            ImGui.EndDisabled();
+            ImGui.SetCursorScreenPos(new Vector2(at.X, at.Y + rowH));
         }
+        ImGui.Dummy(new Vector2(inner, 0));
         if (remove != null) { Settings.Shopping.Remove(remove); Config.Save(); }
-        if (Ui.DropdownField("##diademwares", null, "Add an item from Enie", Ui.CardInnerWidth, FontAwesomeIcon.Plus))
+        if (Settings.Shopping.Count == 0) Ui.Wrapped("Nothing on the list yet. Add what you want from Enie below.", Palette.TextMuted);
+        else if (known != null)
+        {
+            ImGui.Dummy(new Vector2(0, 2 * s));
+            var shortBy = total - balance;
+            var summary = shortBy > 0 ? $"{total:N0} scrips in all, {shortBy:N0} more to earn" : $"{total:N0} scrips in all, covered by what you have";
+            using (Ui.F.Small.Push()) Ui.Text(summary, shortBy > 0 ? Palette.Text : Palette.Accent);
+            Ui.Bar("##diademcover", total == 0 ? 1f : Math.Clamp(balance / (float)total, 0f, 1f), shortBy > 0 ? Palette.SupplyColor(Core.Logic.Planning.Supply.Exchange) : Palette.Accent, inner);
+        }
+        ImGui.Dummy(new Vector2(0, 4 * s));
+        ImGui.BeginDisabled(locked);
+        if (Ui.DropdownField("##diademwares", null, "Add an item from Enie", inner, FontAwesomeIcon.Plus))
         {
             shownWares = wares;
-            shopOptions = wares.Select(w => new DropdownItem(w.Name, $"{w.Offer.Cost:N0} scrips", GameIcon: w.Icon)).ToList();
+            shopOptions = wares.Select(w => new DropdownItem(w.Name, $"{w.Offer.Cost:N0} scrips", GameIcon: w.Icon,
+                Badge: Settings.Shopping.Any(x => x.ItemId == w.Offer.ItemId) ? "on the list" : null)).ToList();
         }
-        var pick = Ui.DropdownList("##diademwares", shopOptions, -1, "Enie’s stock is unavailable.", Ui.CardInnerWidth);
+        var pick = Ui.DropdownList("##diademwares", shopOptions, -1, "Enie's stock is unavailable.", inner);
         if (pick >= 0)
         {
             var ware = shownWares[pick];
@@ -172,30 +311,70 @@ internal sealed class DiademPage(CoreContext core, DiademModule module) : Page(c
         Ui.EndCard();
     }
 
+    // ------------------------------------------------------------------ Kupo of Fortune
+
     private void DrawFortune(GameCatalog catalog, float width)
     {
+        var s = Ui.S;
         Ui.BeginCard(width: width);
         using (Ui.F.Strong.Push()) Ui.Text("Kupo of Fortune");
         Ui.Wrapped("Five stamps from eligible crafted deliveries to Potkin earn a card for Lizbeth.", Palette.TextMuted);
-        var side = (int)Settings.Stamp;
-        if (Ui.Segmented("##kupostamp", Sides, ref side, MathF.Min(width - 24 * Ui.S, 470 * Ui.S)))
-        { Settings.Stamp = (FortuneStamp)side; Config.Save(); }
-        Ui.Wrapped("The left stamp offers second to fourth prize. A stamp on the right can win first prize or fifth prize.", Palette.TextMuted);
+        ImGui.Dummy(new Vector2(0, 4 * s));
+        ImGui.BeginDisabled(Run.Active);
+        using (Ui.Setting("Stamp", string.Join(", ", Sides)))
+        {
+            using (Ui.F.Strong.Push()) Ui.Text("Which stamp to scratch");
+            var side = (int)Settings.Stamp;
+            if (Ui.Segmented("##kupostamp", Sides, ref side, MathF.Min(Ui.CardInnerWidth, 470 * s)))
+            { Settings.Stamp = (FortuneStamp)side; Config.Save(); }
+            Ui.Wrapped("The left stamp offers second to fourth prize. The right stamp can win first prize or fifth prize.", Palette.TextMuted);
+        }
+        ImGui.Dummy(new Vector2(0, 6 * s));
+        using (Ui.F.Strong.Push()) Ui.Text("Delivery to craft");
         var rows = catalog.Part<RestorationSupplies>().Rows;
         var picked = rows.FirstOrDefault(r => r.RecipeId == Settings.FortuneRecipe);
-        if (Ui.DropdownField("##kuporecipe", picked?.Name, "Use existing vouchers", Ui.CardInnerWidth, FontAwesomeIcon.TicketAlt))
+        if (Ui.DropdownField("##kuporecipe", picked?.Name, "Use the vouchers you already have", Ui.CardInnerWidth, FontAwesomeIcon.TicketAlt))
         {
             shownSupplies = rows.OrderBy(r => r.JobId).ThenBy(r => r.Level).ToArray();
-            recipeOptions = shownSupplies.Select(r => new DropdownItem(r.Name, $"{ClassJobs.Abbreviation(r.JobId)} Lv. {r.Level}")).ToList();
+            recipeOptions = shownSupplies.Select(r => new DropdownItem(r.Name, $"{ClassJobs.Abbreviation(r.JobId)} Lv. {r.Level}",
+                GameIcon: catalog.ItemIcon(r.ItemId), Job: r.JobId, Keywords: ClassJobs.Abbreviation(r.JobId))).ToList();
         }
         var pick = Ui.DropdownList("##kuporecipe", recipeOptions, -1, "No stamp-eligible recipes available.", Ui.CardInnerWidth);
         if (pick >= 0) { Settings.FortuneRecipe = shownSupplies[pick].RecipeId; Config.Save(); }
-        if (picked != null && Ui.LinkButton("Use existing vouchers only", Palette.Accent)) { Settings.FortuneRecipe = 0; Config.Save(); }
+        if (picked != null && Ui.LinkButton("Use existing vouchers only", Palette.Accent, FontAwesomeIcon.Undo)) { Settings.FortuneRecipe = 0; Config.Save(); }
+        ImGui.EndDisabled();
         Ui.EndCard();
     }
 
+    // ------------------------------------------------------------------ compact card
+
     CompactClaim ICompactView.Claim => new(Run.Active, false, DiademRun.Key, false);
-    CompactState ICompactView.State => new(Run.Problem ? Palette.Warn : Palette.Accent, Title, Run.Status, null,
-        module.Scrips is { } scrips ? $"{scrips:N0} Skybuilders’ Scrips" : "");
+    CompactState ICompactView.State => new(Run.Problem ? Palette.Warn : Palette.Accent, Run.Active ? Run.ActivityName : Title, Run.Status, null,
+        module.Scrips is { } scrips ? $"{scrips:N0} Skybuilders' Scrips" : "");
     IReadOnlyList<FooterAction> ICompactView.Actions => Actions.ToArray();
+
+    /// <summary>The material gathered (or the goal), the shopping list still to buy, and the run's log.</summary>
+    CompactDetails ICompactView.Details
+    {
+        get
+        {
+            if (!Run.Active) return CompactDetails.Empty with { Glyph = Icon };
+            var catalog = Plans.Catalog;
+            var log = CompactText.Latest(Run.Lines, newestFirst: false, 4, l => new CompactLine(l.At, l.Text, l.Problem));
+            CompactNow? current = Run.Target is { } t
+                ? new(t.Name, Run.Status, catalog?.ItemIcon(t.ItemId) ?? 0, catalog == null ? t.Job : 0)
+                : new(Run.ActivityName, Run.Status);
+            IReadOnlyList<CompactStep> next = [];
+            if (Settings.Goal == DiademGoal.Shopping && catalog != null)
+            {
+                var wares = catalog.Part<RestorationShop>().Wares;
+                next = CompactText.First(Settings.Shopping.Select(w =>
+                {
+                    var ware = wares.FirstOrDefault(x => x.Offer.ItemId == w.ItemId);
+                    return new CompactStep(ware?.Name ?? catalog.ItemName(w.ItemId), $"{w.Count} to buy", ware?.Icon ?? 0);
+                }), 3);
+            }
+            return new(Icon, current, next, log, CompactText.Timing(null, Run.Elapsed));
+        }
+    }
 }

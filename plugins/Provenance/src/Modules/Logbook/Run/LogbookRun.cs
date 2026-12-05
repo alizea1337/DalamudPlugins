@@ -29,6 +29,8 @@ internal sealed class LogbookRun(CoreContext core, IReadOnlyDictionary<LogKind, 
     public bool Problem => session?.Problem == true;
     public int Added => session?.Added ?? 0;
     public string Status => session?.Status ?? "";
+    /// <summary>The entry being worked on now, if any.</summary>
+    public LogEntry? Current => session?.Current;
     public string? StatusLine => Active ? $"{Kind} · {Status}" : null;
 
     public string? Start(LogKind kind)
@@ -46,6 +48,11 @@ internal sealed class LogbookRun(CoreContext core, IReadOnlyDictionary<LogKind, 
         if (GearBlocker() is { } occupied) return occupied;
         var entries = discipline.Entries(catalog);
         if (entries.Count == 0) return "The game has supplied no entries for this log.";
+        if (kind == LogKind.Crafting)
+        {
+            entries = LogJobs.Pick(entries, core.Config.LogbookCraftJobs);
+            if (entries.Count == 0) return "The picked jobs have no crafting log entries.";
+        }
         core.Plans.CheckCharacter();
         character = Services.PlayerState.ContentId;
         started = DateTimeOffset.UtcNow;
@@ -62,6 +69,7 @@ internal sealed class LogbookRun(CoreContext core, IReadOnlyDictionary<LogKind, 
         core.Config.LastLoop = Key;
         core.Config.Save();
         DebugLog.BeginSession(Key);
+        lines.Clear();
         Note($"Started the {kind} log.");
         return null;
     }
@@ -160,7 +168,18 @@ internal sealed class LogbookRun(CoreContext core, IReadOnlyDictionary<LogKind, 
         sales = null;
     }
 
-    public void Note(string text) => DebugLog.Write(Key, text);
+    private readonly List<(DateTime At, string Text, bool Problem)> lines = new();
+
+    /// <summary>What the run did, oldest first (the last 50 lines), for the page and the compact card.</summary>
+    public IReadOnlyList<(DateTime At, string Text, bool Problem)> Lines => lines;
+
+    public void Note(string text)
+    {
+        DebugLog.Write(Key, text);
+        if (lines.Count > 0 && lines[^1].Text == text) return;
+        lines.Add((DateTime.UtcNow, text, Problem));
+        if (lines.Count > 50) lines.RemoveAt(0);
+    }
 
     public void Unload()
     {

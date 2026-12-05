@@ -19,14 +19,16 @@ namespace Provenance.Modules.Logbook.UI;
 internal sealed class LogbookPage(CoreContext core, LogbookModule module) : Page(core), ICompactView, IPlanSection
 {
     private static readonly string[] Tabs = ["Crafting", "Gathering", "Fishing"];
-    private const int PageSize = 10;
-    private int tab, page;
+    private const int ListStep = 25;
+    private int tab, shownCount = ListStep;
     private string filter = "";
     private LogProgress? lastSnapshot;
     private IReadOnlyList<LogEntry> filtered = [];
+    private int filteredFor = -1;
     private string? startProblem;
     private LogbookRun Run => module.Run;
     private LogKind Selected => (LogKind)tab;
+    private List<uint> PickedJobs => Config.LogbookCraftJobs;
 
     public override string Title => "Logbook";
     public override FontAwesomeIcon Icon => FontAwesomeIcon.BookOpen;
@@ -41,16 +43,21 @@ internal sealed class LogbookPage(CoreContext core, LogbookModule module) : Page
         if (!Run.Active)
         {
             var progress = module.Preview(kind);
+            var picked = kind == LogKind.Crafting ? PickedJobs : [];
+            var canStart = progress != null && LogJobs.CanStart(progress, picked);
             var hint = !module.LoggedIn ? "Log in to read your log."
                 : progress == null ? "Reading your log."
-                : progress.CanStart ? $"Work on missing {Tabs[(int)kind].ToLowerInvariant()} entries available to Logbook."
-                : progress.MissingElsewhere > 0 ? "The remaining catches require an Ocean Fishing voyage."
+                : canStart ? kind == LogKind.Crafting && picked.Count > 0
+                    ? $"Work through the missing entries of {JobList(picked)}."
+                    : $"Work through the missing {Tabs[(int)kind].ToLowerInvariant()} entries."
+                : kind == LogKind.Crafting && picked.Count > 0 && progress.CanStart ? "The picked jobs have nothing missing. Pick other jobs, or clear the choice for all of them."
+                : progress.MissingElsewhere > 0 ? "The remaining catches need an Ocean Fishing voyage."
                 : progress.Unread > 0 || progress.Total == 0 ? "The game has supplied no missing entries to work on." : "This log is complete.";
             yield return new("Start missing entries", Ui.Kind.Primary, FontAwesomeIcon.Play, () => OnFramework(() =>
             {
                 startProblem = Run.Start(kind);
                 if (startProblem != null) Services.Chat.PrintError("[Provenance] " + startProblem);
-            }), Enabled: progress?.CanStart == true, Tooltip: hint);
+            }), Enabled: canStart, Tooltip: hint);
             yield break;
         }
         yield return new("Stop", Ui.Kind.Danger, FontAwesomeIcon.Stop, () => OnFramework(() => Run.Stop()));
@@ -59,119 +66,290 @@ internal sealed class LogbookPage(CoreContext core, LogbookModule module) : Page
             Enabled: !Run.Pausing, Tooltip: Run.Pausing ? "Finishing the current action." : "Pause after the current action.");
     }
 
+    private static readonly string[] Crafters = ["Carpenter", "Blacksmith", "Armorer", "Goldsmith", "Leatherworker", "Weaver", "Alchemist", "Culinarian"];
+    private static string CrafterName(uint job) => job is >= 8 and <= 15 ? Crafters[job - 8] : ClassJobs.Abbreviation(job);
+
+    private static string JobList(IEnumerable<uint> jobs) => string.Join(", ", jobs.Select(ClassJobs.Abbreviation));
+
     private static void OnFramework(Action action) => Services.Framework.RunOnFrameworkThread(action);
 
     public override void Draw()
     {
-        if (Ui.Collecting) { DrawSaleSetting(); return; }
-        var width = MathF.Min(ImGui.GetContentRegionAvail().X, 760 * Ui.S);
-        Ui.Heading(Title);
-        if (Ui.Segmented("Logbook logs", Tabs, ref tab)) ResetList();
+        var s = Ui.S;
+        var width = MathF.Min(ImGui.GetContentRegionAvail().X, 760 * s);
+        Ui.Heading(Title, "Fills the gaps in your crafting log, gathering log and Fish Guide, one missing entry after another.");
+        ImGui.Dummy(new Vector2(0, 2 * s));
+        if (Ui.Collecting) { DrawOptions(width); return; }
+        if (Ui.Segmented("Logbook logs", Tabs, ref tab, MathF.Min(width, 420 * s))) ResetList();
+        ImGui.Dummy(new Vector2(0, 2 * s));
         module.Watch(Selected);
         OtherPluginsNotice.Draw(Context, width);
-        if (Run.Status.Length > 0)
+        if (startProblem != null && !Run.Active)
         {
-            Ui.BeginCard(width: width);
-            using (Ui.F.Strong.Push()) Ui.Text($"{Run.Kind} · {(Run.Active ? "Expedition" : "Last expedition")}");
-            Ui.Wrapped(Run.Status, Run.Paused || Run.Problem ? Palette.Warn : Palette.Text);
-            if (Run.Added > 0) Ui.Muted($"{Run.Added:N0} recorded this run");
-            Ui.EndCard();
+            Ui.Icon(FontAwesomeIcon.ExclamationTriangle, Palette.Warn, small: true);
+            ImGui.SameLine(0, 8 * s);
+            Ui.Wrapped("Can't start: " + startProblem, Palette.Warn, width);
+            ImGui.Dummy(new Vector2(0, 2 * s));
         }
-        if (startProblem != null && !Run.Active) Ui.Wrapped(startProblem, Palette.Warn, width);
-        Ui.BeginCard(width: width);
-        using (Ui.F.Strong.Push()) Ui.Text(Selected switch
-        {
-            LogKind.Crafting => "Crafting Log",
-            LogKind.Gathering => "Gathering Log · Miner and Botanist",
-            _ => "Fish Guide · Rod and spearfishing",
-        });
+        if (Run.Status.Length > 0) DrawRun(width);
         var snapshot = module.Preview(Selected);
-        if (snapshot == null || snapshot.Total == 0)
-            Ui.Wrapped(!module.LoggedIn ? "Log in to see your progress." : snapshot == null ? "Reading your log…" : "The game has supplied no entries for this log.");
-        else
-        {
-            Ui.Text($"{snapshot.Completed:N0} of {snapshot.Total:N0} complete");
-            if (snapshot.Unread > 0) Ui.Wrapped($"{snapshot.Unread:N0} records could not be read.", Palette.Warn);
-            if (snapshot.MissingElsewhere > 0)
-            {
-                Ui.Wrapped($"{snapshot.MissingElsewhere:N0} missing {(snapshot.MissingElsewhere == 1 ? "catch requires" : "catches require")} an Ocean Fishing voyage.");
-                if (!Context.Activities.AnyActive && Ui.LinkButton("Start a Fish Guide voyage", Palette.Accent, FontAwesomeIcon.Ship,
-                    "Choose a sailing for missing fish and give them priority at each stop."))
-                    OnFramework(() => startProblem = module.StartVoyage());
-            }
-            if (snapshot.Completed == snapshot.Total) Ui.Wrapped("Every entry in this log is complete.");
-        }
-        DrawSaleSetting();
-        Ui.EndCard();
+        DrawProgress(snapshot, width);
+        DrawOptions(width);
         if (snapshot is { Missing.Count: > 0 }) DrawMissing(snapshot, width);
     }
 
-    private void DrawSaleSetting()
+    // ------------------------------------------------------------------ under way
+
+    private void DrawRun(float width)
     {
+        var s = Ui.S;
+        var catalog = Plans.Catalog;
+        Ui.BeginCard(width: width);
+        using (Ui.F.Strong.Push()) Ui.Text(Run.Active ? "Under way" : "Last expedition");
+        ImGui.Dummy(new Vector2(0, 2 * s));
+        if (Run.Active && Run.Current is { } entry && catalog != null)
+        {
+            var start = ImGui.GetCursorScreenPos();
+            var dl = ImGui.GetWindowDrawList();
+            var d = 40 * s;
+            Ui.DrawItemIcon(dl, catalog.ItemIcon(entry.ItemId), start, d);
+            using (Ui.F.Strong.Push())
+                dl.AddText(start + new Vector2(d + 12 * s, 2 * s), Palette.U32(Palette.Text), Ui.Fit(entry.Name, Ui.CardInnerWidth - d - 12 * s));
+            dl.AddText(start + new Vector2(d + 12 * s, 2 * s + ImGui.GetTextLineHeight() + 3 * s), Palette.U32(Run.Paused || Run.Problem ? Palette.Warn : Palette.TextMuted),
+                Ui.Fit(Run.Status, Ui.CardInnerWidth - d - 12 * s));
+            ImGui.Dummy(new Vector2(Ui.CardInnerWidth, d));
+        }
+        else Ui.Wrapped(Run.Status, Run.Paused || Run.Problem ? Palette.Warn : Palette.Text);
+        ImGui.Dummy(new Vector2(0, 2 * s));
+        Ui.Chip(Run.Kind switch { LogKind.Crafting => "Crafting log", LogKind.Gathering => "Gathering log", _ => "Fish Guide" }, Palette.Accent, FontAwesomeIcon.BookOpen);
+        if (Run.Added > 0)
+        {
+            ImGui.SameLine(0, 6 * s);
+            Ui.Chip($"{Run.Added:N0} recorded", Palette.Good, FontAwesomeIcon.Check);
+        }
+        var lines = Run.Lines;
+        if (lines.Count > 0)
+        {
+            ImGui.Dummy(new Vector2(0, 4 * s));
+            foreach (var (at, text, problem) in lines.Reverse().Take(5))
+                using (Ui.F.Small.Push())
+                {
+                    Ui.Text(at.ToLocalTime().ToString("HH:mm"), Palette.TextMuted);
+                    ImGui.SameLine(0, 10 * s);
+                    Ui.Wrapped(text, problem ? Palette.Warn : Palette.TextMuted);
+                }
+        }
+        Ui.EndCard();
+    }
+
+    // ------------------------------------------------------------------ progress and jobs
+
+    private void DrawProgress(LogProgress? snapshot, float width)
+    {
+        var s = Ui.S;
+        Ui.BeginCard(width: width);
+        using (Ui.F.Strong.Push()) Ui.Text(Selected switch
+        {
+            LogKind.Crafting => "Crafting log",
+            LogKind.Gathering => "Gathering log, Miner and Botanist",
+            _ => "Fish Guide, rod and spearfishing",
+        });
+        if (snapshot == null || snapshot.Total == 0)
+        {
+            Ui.Wrapped(!module.LoggedIn ? "Log in to see your progress." : snapshot == null ? "Reading your log…" : "The game has supplied no entries for this log.");
+            Ui.EndCard();
+            return;
+        }
+        ImGui.Dummy(new Vector2(0, 2 * s));
+        var done = snapshot.Completed == snapshot.Total;
+        var fraction = (float)snapshot.Completed / snapshot.Total;
+        string summary = $"{snapshot.Completed:N0} of {snapshot.Total:N0} complete", percent = $"{fraction * 100:0}%";
+        float pw;
+        using (Ui.F.Strong.Push()) pw = ImGui.CalcTextSize(percent).X;
+        var row = ImGui.GetCursorScreenPos();
+        Ui.Text(summary);
+        using (Ui.F.Strong.Push())
+            ImGui.GetWindowDrawList().AddText(new Vector2(row.X + Ui.CardInnerWidth - pw, row.Y), Palette.U32(done ? Palette.Accent : Palette.Text), percent);
+        Ui.Bar("##logbookbar" + tab, fraction, Palette.Accent, Ui.CardInnerWidth, 8);
+        if (snapshot.Unread > 0)
+        {
+            ImGui.Dummy(new Vector2(0, 2 * s));
+            Ui.Wrapped($"{snapshot.Unread:N0} records could not be read.", Palette.Warn);
+        }
+        if (snapshot.MissingElsewhere > 0)
+        {
+            ImGui.Dummy(new Vector2(0, 2 * s));
+            Ui.Wrapped($"{snapshot.MissingElsewhere:N0} missing {(snapshot.MissingElsewhere == 1 ? "catch needs" : "catches need")} an Ocean Fishing voyage.");
+            if (!Context.Activities.AnyActive && Ui.LinkButton("Start a Fish Guide voyage", Palette.Accent, FontAwesomeIcon.Ship,
+                "Choose a sailing for missing fish and give them priority at each stop."))
+                OnFramework(() => startProblem = module.StartVoyage());
+        }
+        if (done) Ui.Wrapped("Every entry in this log is complete.", Palette.TextMuted);
+        if (Selected == LogKind.Crafting) DrawJobs();
+        Ui.EndCard();
+    }
+
+    /// <summary>
+    /// The eight crafters, two columns of a toggle chip, a bar and a count. Picked chips are the logs Start works
+    /// through; with none picked it works through all of them.
+    /// </summary>
+    private void DrawJobs()
+    {
+        var s = Ui.S;
+        var tally = module.CraftTally();
+        if (tally.Count == 0) return;
+        ImGui.Dummy(new Vector2(0, 8 * s));
+        using (Ui.Setting("Jobs to work through", "Pick crafters whose crafting logs Start works through"))
+        {
+            using (Ui.F.Strong.Push()) Ui.Text("Jobs to work through");
+            Ui.Wrapped(PickedJobs.Count == 0 ? "None picked, so Start works through every crafter's log. Pick one or more to work only on theirs."
+                : $"Start works through the logs of {JobList(PickedJobs)}.", Palette.TextMuted);
+        }
+        ImGui.Dummy(new Vector2(0, 4 * s));
+        var inner = Ui.CardInnerWidth;
+        var gap = 24 * s;
+        var colW = (inner - gap) / 2;
+        float chipW;
+        using (Ui.F.Strong.Push()) chipW = LogJobs.Crafters.Max(j => Ui.ToggleChipWidth(ClassJobs.Abbreviation(j), j));
+        var origin = ImGui.GetCursorScreenPos();
+        var rowH = 38 * s;
+        var dl = ImGui.GetWindowDrawList();
+        uint? toggled = null;
+        ImGui.BeginDisabled(Run.Active);
+        for (var i = 0; i < tally.Count; i++)
+        {
+            var t = tally[i];
+            var at = origin + new Vector2(i % 2 * (colW + gap), i / 2 * rowH);
+            var color = Palette.ClassJobColor(t.JobId);
+            var on = PickedJobs.Contains(t.JobId);
+            ImGui.SetCursorScreenPos(at);
+            if (Ui.ToggleChip("##logjob" + t.JobId, ClassJobs.Abbreviation(t.JobId), color, on, t.JobId)) toggled = t.JobId;
+            Ui.Tooltip(on ? $"Picked: Start works through the {CrafterName(t.JobId)} log." : $"Pick to work through the {CrafterName(t.JobId)} log.");
+            var count = t.Total == 0 ? "no entries" : t.Missing == 0 ? "complete" : $"{t.Missing:N0} missing";
+            float cw;
+            using (Ui.F.Small.Push()) cw = ImGui.CalcTextSize(count).X;
+            var barX = at.X + chipW + 10 * s;
+            var barW = MathF.Max(30 * s, colW - chipW - 10 * s - cw - 10 * s);
+            ImGui.SetCursorScreenPos(new Vector2(barX, at.Y + 12 * s));
+            Ui.Bar("##logjobbar" + t.JobId, t.Total == 0 ? 0 : (float)t.Completed / t.Total, t.Missing == 0 && t.Total > 0 ? Palette.Accent : color, barW);
+            using (Ui.F.Small.Push())
+                dl.AddText(new Vector2(at.X + colW - cw, at.Y + 15 * s - ImGui.GetTextLineHeight() / 2), Palette.U32(t.Missing == 0 ? Palette.Accent : Palette.TextMuted), count);
+        }
+        ImGui.EndDisabled();
+        ImGui.SetCursorScreenPos(origin + new Vector2(0, (tally.Count + 1) / 2 * rowH));
+        ImGui.Dummy(new Vector2(inner, 0));
+        if (PickedJobs.Count > 0 && !Run.Active && Ui.LinkButton("Work through every crafter's log", Palette.Accent, FontAwesomeIcon.Undo))
+        {
+            PickedJobs.Clear();
+            Config.Save();
+            filteredFor = -1;
+        }
+        if (toggled is { } job && !Run.Active)
+        {
+            if (!PickedJobs.Remove(job)) PickedJobs.Add(job);
+            PickedJobs.Sort();
+            Config.Save();
+            filteredFor = -1;
+            shownCount = ListStep;
+        }
+    }
+
+    // ------------------------------------------------------------------ options
+
+    private void DrawOptions(float width)
+    {
+        Ui.BeginCard(width: width);
+        using (Ui.F.Strong.Push()) Ui.Text("Options");
         var sell = Config.LogbookSellWhenLow;
         if (Ui.Checkbox("Sell spare Logbook items", ref sell,
-                "With fewer than 10 bag slots free, sell items from this run to a vendor. Keep materials for future crafts."))
+                "With fewer than 10 bag slots free, sell items from this run to a vendor. Materials for future crafts are kept."))
         {
             Config.LogbookSellWhenLow = sell;
             Config.Save();
         }
+        Ui.EndCard();
     }
+
+    // ------------------------------------------------------------------ missing entries
 
     private void ResetList()
     {
         filter = "";
-        page = 0;
+        shownCount = ListStep;
         lastSnapshot = null;
+        filteredFor = -1;
         startProblem = null;
     }
 
     private void DrawMissing(LogProgress progress, float width)
     {
-        Ui.BeginCard(width: width);
-        using (Ui.F.Strong.Push()) Ui.Text($"Missing entries ({progress.Missing.Count:N0})");
-        var changed = false;
-        if (progress.Missing.Count > PageSize || filter.Length != 0)
-        {
-            ImGui.SetNextItemWidth(Ui.CardInnerWidth);
-            using (Ui.F.Body.Push()) changed = ImGui.InputTextWithHint("##logbookFilter", "Find a missing entry", ref filter, 100);
-        }
-        if (changed || !ReferenceEquals(progress, lastSnapshot))
+        var s = Ui.S;
+        var picked = Selected == LogKind.Crafting ? PickedJobs : [];
+        var key = HashCode.Combine(tab, string.Join(",", picked), filter);
+        if (!ReferenceEquals(progress, lastSnapshot) || key != filteredFor)
         {
             lastSnapshot = progress;
-            filtered = filter.Length == 0 ? progress.Missing
-                : progress.Missing.Where(e => e.Name.Contains(filter, StringComparison.OrdinalIgnoreCase)).ToArray();
-            if (changed) page = 0;
+            filteredFor = key;
+            var pool = LogJobs.Pick(progress.Missing, picked);
+            filtered = filter.Length == 0 ? pool : pool.Where(e => e.Name.Contains(filter, StringComparison.OrdinalIgnoreCase)).ToArray();
         }
-        var pages = Math.Max(1, (filtered.Count + PageSize - 1) / PageSize);
-        page = Math.Clamp(page, 0, pages - 1);
-        for (var i = page * PageSize; i < Math.Min(filtered.Count, (page + 1) * PageSize); i++)
+        Ui.BeginCard(width: width);
+        using (Ui.F.Strong.Push()) Ui.Text("Missing entries");
+        ImGui.SameLine(0, 10 * s);
+        Ui.Chip($"{filtered.Count:N0}", Palette.TextMuted);
+        if (picked.Count > 0)
+        {
+            ImGui.SameLine(0, 6 * s);
+            Ui.Chip(JobList(picked), Palette.Accent, FontAwesomeIcon.Filter);
+        }
+        ImGui.Dummy(new Vector2(0, 2 * s));
+        ImGui.SetNextItemWidth(Ui.CardInnerWidth);
+        using (Ui.F.Body.Push())
+            if (ImGui.InputTextWithHint("##logbookFilter", "Find a missing entry by name", ref filter, 100)) shownCount = ListStep;
+        ImGui.Dummy(new Vector2(0, 4 * s));
+        var catalog = Plans.Catalog;
+        var dl = ImGui.GetWindowDrawList();
+        var inner = Ui.CardInnerWidth;
+        var rowH = 40 * s;
+        var d = 30 * s;
+        for (var i = 0; i < Math.Min(shownCount, filtered.Count); i++)
         {
             var entry = filtered[i];
-            var job = ClassJobs.Abbreviation(entry.JobId);
-            if (entry.OtherJobId != 0) job += " / " + ClassJobs.Abbreviation(entry.OtherJobId);
-            var source = entry.Expedition == null ? "" : $"   ·   {entry.Expedition}";
-            Ui.Wrapped($"{entry.Name}   ·   {job} Lv. {entry.Level}{source}", Palette.Text);
+            var at = ImGui.GetCursorScreenPos();
+            ImGui.InvisibleButton("##logrow" + i, new Vector2(inner, rowH - 4 * s));
+            var hovered = ImGui.IsItemHovered();
+            var fade = Ui.Fade(ImGui.GetID("##logrowhover" + i), hovered ? 1f : 0f, 22f);
+            if (fade > 0.01f)
+                dl.AddRectFilled(at - new Vector2(6 * s, 2 * s), at + new Vector2(inner + 6 * s, rowH - 2 * s), Palette.U32(Palette.WithAlpha(Palette.Raised, 0.7f * fade)), 8 * s);
+            var iy = at.Y + (rowH - 4 * s - d) / 2;
+            if (catalog != null) Ui.DrawItemIcon(dl, catalog.ItemIcon(entry.ItemId), new Vector2(at.X, iy), d);
+            var tx = at.X + d + 12 * s;
+            // The job chip(s) at the right, the expedition after the name.
+            var chipText = ClassJobs.Abbreviation(entry.JobId) + (entry.OtherJobId != 0 ? " / " + ClassJobs.Abbreviation(entry.OtherJobId) : "") + $" Lv. {entry.Level}";
+            var chipW = Ui.ChipWidth(chipText, job: entry.JobId);
+            ImGui.SetCursorScreenPos(new Vector2(at.X + inner - chipW, at.Y + (rowH - 4 * s - 20 * s) / 2));
+            Ui.Chip(chipText, Palette.ClassJobColor(entry.JobId), job: entry.JobId);
+            var room = inner - d - 12 * s - chipW - 12 * s;
+            var lh = ImGui.GetTextLineHeight();
+            var twoLines = entry.Expedition != null;
+            var nameY = twoLines ? at.Y + (rowH - 4 * s) / 2 - lh : at.Y + (rowH - 4 * s - lh) / 2;
+            using (Ui.F.Strong.Push()) dl.AddText(new Vector2(tx, nameY), Palette.U32(Palette.Text), Ui.Fit(entry.Name, room));
+            if (twoLines)
+                using (Ui.F.Small.Push())
+                    dl.AddText(new Vector2(tx, nameY + lh + 1 * s), Palette.U32(Palette.TextMuted), Ui.Fit("Needs " + entry.Expedition, room));
+            ImGui.SetCursorScreenPos(new Vector2(at.X, at.Y + rowH));
         }
-        if (filtered.Count == 0) Ui.Wrapped("No missing entries match your search.");
-        if (pages > 1)
+        ImGui.Dummy(new Vector2(inner, 0));
+        if (filtered.Count == 0) Ui.Wrapped(filter.Length > 0 ? "No missing entries match your search. Try a shorter word." : "Nothing missing for the picked jobs.");
+        else if (filtered.Count > shownCount)
         {
-            const float buttonSize = 30;
-            var buttonHeight = buttonSize * Ui.S;
-            var textHeight = ImGui.GetTextLineHeight();
-            var centreY = ImGui.GetCursorPosY() + MathF.Max(buttonHeight, textHeight) / 2;
-            var buttonY = centreY - buttonHeight / 2;
-
-            ImGui.SetCursorPosY(buttonY);
-            if (Ui.IconButton("##logbookPrev", FontAwesomeIcon.ChevronLeft, "Previous page", size: buttonSize, enabled: page > 0)) page--;
-            ImGui.SameLine();
-            ImGui.SetCursorPosY(centreY - textHeight / 2);
-            Ui.Muted($"Page {page + 1:N0} of {pages:N0}");
-            ImGui.SameLine();
-            ImGui.SetCursorPosY(buttonY);
-            if (Ui.IconButton("##logbookNext", FontAwesomeIcon.ChevronRight, "Next page", size: buttonSize, enabled: page + 1 < pages)) page++;
+            var more = Math.Min(ListStep, filtered.Count - shownCount);
+            if (Ui.LinkButton($"Show {more} more ({filtered.Count - shownCount:N0} not shown)", Palette.Accent, FontAwesomeIcon.AngleDown)) shownCount += ListStep;
         }
         Ui.EndCard();
     }
+
+    // ------------------------------------------------------------------ compact card
 
     CompactClaim ICompactView.Claim => new(Run.Active, false, LogbookRun.Key, false);
     private LogKind CompactKind => Run.Status.Length == 0 ? Selected : Run.Kind;
@@ -184,16 +362,40 @@ internal sealed class LogbookPage(CoreContext core, LogbookModule module) : Page
             var progress = module.Preview(kind);
             return new(Run.Paused ? Palette.Warn : Palette.Accent, $"{kind} log", Run.Status,
                 progress is { Total: > 0 } ? (float)progress.Completed / progress.Total : null,
-                progress == null ? "" : $"{progress.Completed:N0} of {progress.Total:N0} complete");
+                progress == null ? "" : $"{progress.Completed:N0} of {progress.Total:N0} complete" + (Run.Added > 0 ? $", {Run.Added:N0} this run" : ""));
         }
     }
     IReadOnlyList<FooterAction> ICompactView.Actions => ActionsFor(CompactKind).ToArray();
+
+    /// <summary>The entry worked on, the next missing entries of the picked jobs, and the run's log.</summary>
+    CompactDetails ICompactView.Details
+    {
+        get
+        {
+            if (!Run.Active) return CompactDetails.Empty with { Glyph = Icon };
+            var catalog = Plans.Catalog;
+            var log = CompactText.Latest(Run.Lines, newestFirst: false, 4, l => new CompactLine(l.At, l.Text, l.Problem));
+            CompactNow? current = null;
+            if (Run.Current is { } entry)
+                current = new(entry.Name, Run.Status, catalog?.ItemIcon(entry.ItemId) ?? 0, catalog == null ? entry.JobId : 0);
+            IReadOnlyList<CompactStep> next = [];
+            if (module.Preview(Run.Kind) is { } progress)
+            {
+                var pool = LogJobs.Pick(progress.Missing, Run.Kind == LogKind.Crafting ? PickedJobs : []);
+                next = CompactText.First(pool.Where(e => e.Expedition == null && e.Id != Run.Current?.Id)
+                    .Select(e => new CompactStep(e.Name, $"{ClassJobs.Abbreviation(e.JobId)} Lv. {e.Level}", catalog?.ItemIcon(e.ItemId) ?? 0, catalog == null ? e.JobId : 0)), 3);
+            }
+            return new(Icon, current, next, log, "");
+        }
+    }
+
+    // ------------------------------------------------------------------ plan page
 
     bool IPlanSection.Shows => Run.Active;
     void IPlanSection.Draw(GameCatalog catalog)
     {
         Ui.BeginCard(width: MathF.Min(ImGui.GetContentRegionAvail().X, 760 * Ui.S));
-        using (Ui.F.Strong.Push()) Ui.Text($"Logbook · {Run.Kind}");
+        using (Ui.F.Strong.Push()) Ui.Text($"Logbook, {Run.Kind.ToString().ToLowerInvariant()} log");
         Ui.Wrapped(Run.Status, Run.Paused ? Palette.Warn : Palette.Text);
         if (Ui.LinkButton("Open Logbook", Palette.Accent, Icon))
         {

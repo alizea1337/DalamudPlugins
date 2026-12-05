@@ -45,6 +45,8 @@ internal sealed class CompanyRun : IActivity
     public string? Problem { get; private set; }
     public int Delivered { get; private set; }
     public int Total => plan?.Requests.Count ?? 0;
+    /// <summary>The supply and provisioning requests the run hands in, in its order.</summary>
+    public IReadOnlyList<CompanyRequest> Requests => plan?.Requests ?? [];
 
     public string? Start()
     {

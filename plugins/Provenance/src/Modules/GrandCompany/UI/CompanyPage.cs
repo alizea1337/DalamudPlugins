@@ -125,6 +125,18 @@ internal sealed class CompanyPage(CoreContext core, GrandCompanyModule module) :
         Run.Total > 0 ? $"{Run.Delivered} handed in this run" : "");
     IReadOnlyList<FooterAction> ICompactView.Actions => Actions.ToArray();
 
+    /// <summary>The requests still to hand in after the ones delivered.</summary>
+    CompactDetails ICompactView.Details
+    {
+        get
+        {
+            if (!Run.Active || Plans.Catalog is not { } catalog) return CompactDetails.Empty with { Glyph = Icon };
+            var next = CompactText.First(Run.Requests.Skip(Run.Delivered).Select(r =>
+                new CompactStep(catalog.ItemName(r.ItemId), $"{r.Quantity} to hand in", catalog.ItemIcon(r.ItemId))), 3);
+            return new(Icon, null, next, [], "");
+        }
+    }
+
     bool IPlanSection.Shows => Run.Active;
     void IPlanSection.Draw(GameCatalog catalog)
     {

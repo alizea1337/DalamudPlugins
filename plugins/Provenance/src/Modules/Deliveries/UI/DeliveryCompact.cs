@@ -15,9 +15,14 @@ namespace Provenance.Modules.Deliveries.UI;
 /// <summary>The compact strip for the custom deliveries. It shows while they're going, or when they were run last and nothing else is going.</summary>
 internal sealed class DeliveryCompact : ICompactView
 {
+    private readonly CoreContext core;
     private readonly DeliveriesModule module;
 
-    public DeliveryCompact(DeliveriesModule module) => this.module = module;
+    public DeliveryCompact(CoreContext core, DeliveriesModule module)
+    {
+        this.core = core;
+        this.module = module;
+    }
 
     public CompactClaim Claim => new(module.Loop.Active, Holds: false, LastLoop: "deliveries", SetUp: false);
 
@@ -33,6 +38,30 @@ internal sealed class DeliveryCompact : ICompactView
             var title = loop.PursuingTitles ? $"Custom Deliveries · {DeliveryRun.GoalName(DeliveryGoal.Achievements)}" : "Custom Deliveries";
             return new(loop.Paused || loop.Pausing ? Palette.Warn : Palette.Accent, title, detail, fraction,
                 $"{loop.Delivered} delivered, {Game.Deliveries.Remaining} left this week");
+        }
+    }
+
+    /// <summary>While handing in: the delivery under way and the clients after it; the run's log throughout.</summary>
+    public CompactDetails Details
+    {
+        get
+        {
+            var loop = module.Loop;
+            if (!loop.Active) return CompactDetails.Empty with { Glyph = FontAwesomeIcon.BoxOpen };
+            var catalog = core.Plans.Catalog;
+            var log = CompactText.Latest(loop.Lines, newestFirst: false, 4, l => new CompactLine(l.At, l.Text, l.Problem));
+            var ahead = loop.TourAhead.ToList();
+            CompactNow? current = null;
+            IReadOnlyList<CompactStep> next = [];
+            if (ahead.Count > 0 && catalog != null)
+            {
+                var (d, count) = ahead[0];
+                var item = d.Request.Item.ItemId;
+                current = new(d.Client.Name, $"{count} × {catalog.ItemName(item)}", catalog.ItemIcon(item));
+                next = CompactText.First(ahead.Skip(1).Select(x => new CompactStep(x.Delivery.Client.Name,
+                    $"{x.Count} × {catalog.ItemName(x.Delivery.Request.Item.ItemId)}", catalog.ItemIcon(x.Delivery.Request.Item.ItemId))), 3);
+            }
+            return new(FontAwesomeIcon.BoxOpen, current, next, log, "");
         }
     }
 

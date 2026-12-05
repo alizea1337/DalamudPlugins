@@ -69,6 +69,18 @@ internal sealed class LogbookModule : IModule, IFrameObserver
 
     public LogProgress? Preview(LogKind kind) => snapshots.GetValueOrDefault(kind);
 
+    private (LogProgress? For, IReadOnlyList<JobTally> Tally) craftTally;
+
+    /// <summary>Each crafter's share of the crafting log (worked out again only when the log has been read again).</summary>
+    public IReadOnlyList<JobTally> CraftTally()
+    {
+        var progress = Preview(LogKind.Crafting);
+        if (progress == null || core.Plans.Catalog is not { } catalog) return [];
+        if (!ReferenceEquals(craftTally.For, progress))
+            craftTally = (progress, LogJobs.Tally(disciplines[LogKind.Crafting].Entries(catalog), progress.Missing, LogJobs.Crafters));
+        return craftTally.Tally;
+    }
+
     public void Observe()
     {
         var loggedIn = Services.ClientState.IsLoggedIn;

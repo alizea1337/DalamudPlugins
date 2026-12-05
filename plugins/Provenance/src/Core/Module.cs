@@ -93,6 +93,31 @@ internal interface ICompactView
 
     /// <summary>The buttons at the bottom right, primary last.</summary>
     IReadOnlyList<FooterAction> Actions { get; }
+
+    /// <summary>
+    /// What the compact card shows beyond the strip: the thing being worked on, the next steps and the latest log
+    /// lines. A module that has none of these leaves it empty and the card shows the strip's headline and detail.
+    /// </summary>
+    CompactDetails Details => CompactDetails.Empty;
+}
+
+/// <summary>The thing being worked on: a title (an item, a quest, a client) and what is being done with it.</summary>
+/// <param name="Icon">The game icon to show (0: the module's glyph instead).</param>
+/// <param name="Job">A job whose glyph and colour go with it (0: none).</param>
+internal readonly record struct CompactNow(string Title, string Action, uint Icon = 0, uint Job = 0, bool Hq = false);
+
+/// <summary>One step still to come, in order.</summary>
+internal readonly record struct CompactStep(string Text, string Detail = "", uint Icon = 0, uint Job = 0);
+
+/// <param name="Glyph">The module's own glyph, for a step or a now without an icon.</param>
+/// <param name="Now">The thing being worked on; null: the strip's headline and detail stand in for it.</param>
+/// <param name="Next">The next steps in order; the card shows the first three.</param>
+/// <param name="Log">The latest log lines, newest first (<see cref="CompactText.Latest{T}"/>).</param>
+/// <param name="Timing">"23 min left", "12 min so far" (<see cref="CompactText.Timing"/>), or "".</param>
+internal sealed record CompactDetails(Dalamud.Interface.FontAwesomeIcon Glyph, CompactNow? Now, IReadOnlyList<CompactStep> Next,
+    IReadOnlyList<CompactLine> Log, string Timing)
+{
+    public static readonly CompactDetails Empty = new(Dalamud.Interface.FontAwesomeIcon.Circle, null, [], [], "");
 }
 
 /// <summary>

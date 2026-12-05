@@ -53,6 +53,8 @@ internal sealed class OceanRun(CoreContext core) : IActivity
     public int StopNumber { get; private set; }
     public IReadOnlyList<string> MissionLines { get; private set; } = [];
     public bool ForGuide => missing != null;
+    /// <summary>The route sailed, once the voyage knows it.</summary>
+    public OceanRoute? Route => progress is { RouteId: > 0 } p ? Catalog?.Route(p.RouteId) : null;
 
     private OceanCatalog? Catalog => core.Plans.Catalog?.Part<OceanCatalog>();
     private static DateTimeOffset Now => DateTimeOffset.FromUnixTimeSeconds(GameState.ServerTime());
@@ -139,6 +141,7 @@ internal sealed class OceanRun(CoreContext core) : IActivity
         missions = guideIds == null && core.Config.Ocean.FocusVoyageMissions;
         character = Services.PlayerState.ContentId;
         registration = opens;
+        lines.Clear();
         var voyage = progress = new VoyageProgress(now, opens, limit, routeId);
         landing = guide == null ? null : new(guide.TrackCatches(() => angler.OwnsCatch(voyage.RouteId)), voyage.Deadline);
         shipTerritory = 0;
@@ -399,7 +402,18 @@ internal sealed class OceanRun(CoreContext core) : IActivity
         Stage(reason);
     }
 
-    public void Note(string text) => DebugLog.Write(Key, text);
+    private readonly List<(DateTime At, string Text, bool Problem)> lines = new();
+
+    /// <summary>What the run did, oldest first (the last 50 lines), for the page and the compact card.</summary>
+    public IReadOnlyList<(DateTime At, string Text, bool Problem)> Lines => lines;
+
+    public void Note(string text)
+    {
+        DebugLog.Write(Key, text);
+        if (lines.Count > 0 && lines[^1].Text == text) return;
+        lines.Add((DateTime.UtcNow, text, Problem));
+        if (lines.Count > 50) lines.RemoveAt(0);
+    }
     public void Unload()
     {
         Stop("Provenance was unloaded.", now: true);

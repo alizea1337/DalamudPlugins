@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Provenance.Core;
+using Provenance.Core.Logic.Catalog;
 using Provenance.Core.Logic.Estimating;
 using Provenance.Core.Logic.Run;
 using Provenance.Core.UI.Pages;
@@ -70,6 +71,51 @@ internal sealed class RunCompact : ICompactView
 
     private string TimeLeftText()
         => module.Runs.TimeLeft() is { } left && left > TimeSpan.Zero ? ", " + Estimator.Describe(left).Replace("about ", "") + " left" : "";
+
+    private (DateTime At, string Text) timing;
+
+    /// <summary>
+    /// The craft under way and the crafts queued after it; while gathering, the material being worked on and the ones
+    /// still short. The run's own log, and its time left (worked out at most once a second: it runs a simulation).
+    /// </summary>
+    public CompactDetails Details
+    {
+        get
+        {
+            var runs = module.Runs;
+            var catalog = core.Plans.Catalog;
+            if (runs.Phase == RunPhase.Idle || catalog == null) return CompactDetails.Empty with { Glyph = Dalamud.Interface.FontAwesomeIcon.Hammer };
+            var log = CompactText.Latest(runs.Log, newestFirst: true, 4, l => new CompactLine(l.Time, l.Text, l.Problem));
+            var now = DateTime.UtcNow;
+            if (now - timing.At >= TimeSpan.FromSeconds(1))
+            {
+                TimeSpan? elapsed = runs.StartedAt is { } at ? (runs.EndedAt ?? now) - at : null;
+                timing = (now, CompactText.Timing(runs.Active ? runs.TimeLeft() : null, elapsed));
+            }
+            CompactNow? current = null;
+            IReadOnlyList<CompactStep> next = [];
+            if (runs.Crafting && runs.Crafter.Current is { } cur)
+            {
+                var c = runs.Crafter;
+                var item = cur.Recipe.ItemId;
+                var action = $"Craft {Math.Min(c.DoneThisRecipe + 1, cur.Crafts)} of {cur.Crafts}" + (c.CurrentAction.Length > 0 ? ", " + c.CurrentAction : "");
+                current = new(catalog.ItemName(item), action, catalog.ItemIcon(item), cur.Recipe.Job.ClassJobId(), cur.Hq);
+                next = CompactText.First(c.Upcoming.Select(j => new CompactStep(catalog.ItemName(j.Recipe.ItemId),
+                    j.Crafts == 1 ? "1 craft" : $"{j.Crafts} crafts", catalog.ItemIcon(j.Recipe.ItemId), j.Recipe.Job.ClassJobId())), 3);
+            }
+            else
+            {
+                var open = runs.Targets.Where(t => runs.Left(t) > 0).ToList();
+                if (open.Count > 0)
+                {
+                    var t = open[0];
+                    current = new(catalog.ItemName(t.ItemId), $"{runs.Left(t)} still to get", catalog.ItemIcon(t.ItemId));
+                    next = CompactText.First(open.Skip(1).Select(o => new CompactStep(catalog.ItemName(o.ItemId), $"{runs.Left(o)} to go", catalog.ItemIcon(o.ItemId))), 3);
+                }
+            }
+            return new(Dalamud.Interface.FontAwesomeIcon.Hammer, current, next, log, timing.Text);
+        }
+    }
 
     /// <summary>The same buttons the Run page offers.</summary>
     public IReadOnlyList<FooterAction> Actions => module.RunPage.Actions.ToList();

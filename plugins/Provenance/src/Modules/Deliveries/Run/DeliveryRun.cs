@@ -136,6 +136,8 @@ internal sealed unsafe class DeliveryRun : IActivity
 
     /// <summary>The client being visited on the tour, when there is one.</summary>
     public DeliveryClient? Visiting => step == Step.Tour && tourIndex < tour.Count ? tour[tourIndex].Delivery.Client : null;
+    /// <summary>While handing in: the hand-in under way and the ones after it this round, in order; empty otherwise.</summary>
+    public IEnumerable<(PlannedDelivery Delivery, int Count)> TourAhead => step == Step.Tour ? tour.Skip(tourIndex) : [];
 
     private DeliverySettings Settings => core.Config.Deliveries;
     private GameCatalog? Catalog => core.Plans.Catalog;

@@ -52,6 +52,26 @@ internal sealed class CosmicCompact : ICompactView
         }
     }
 
+    /// <summary>The mission under way (its first item's icon), the run's log and the time so far. Missions come one at a time, so no list of next steps.</summary>
+    public CompactDetails Details
+    {
+        get
+        {
+            var loop = module.Loop;
+            if (!loop.Active) return CompactDetails.Empty with { Glyph = FontAwesomeIcon.Rocket };
+            var catalog = core.Plans.Catalog;
+            var log = CompactText.Latest(loop.Lines, newestFirst: false, 4, l => new CompactLine(l.At, l.Text, l.Problem));
+            CompactNow? current = null;
+            if (loop.Mission is { } m)
+            {
+                var item = m.Steps.Count > 0 ? m.Steps[0].ItemId : m.SuppliedItem;
+                var action = loop.CraftStatus.Length > 0 ? loop.CraftStatus : loop.Status;
+                current = new(m.Label, action, item != 0 && catalog != null ? catalog.ItemIcon(item) : 0, m.ClassJob);
+            }
+            return new(FontAwesomeIcon.Rocket, current, [], log, CompactText.Timing(null, loop.Elapsed));
+        }
+    }
+
     public IReadOnlyList<FooterAction> Actions
     {
         get

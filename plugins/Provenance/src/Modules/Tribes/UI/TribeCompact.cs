@@ -16,9 +16,14 @@ namespace Provenance.Modules.Tribes.UI;
 /// </summary>
 internal sealed class TribeCompact : ICompactView
 {
+    private readonly CoreContext core;
     private readonly TribesModule module;
 
-    public TribeCompact(TribesModule module) => this.module = module;
+    public TribeCompact(CoreContext core, TribesModule module)
+    {
+        this.core = core;
+        this.module = module;
+    }
 
     public CompactClaim Claim => new(module.Loop.Active, Holds: false, LastLoop: "tribes", SetUp: false);
 
@@ -36,6 +41,33 @@ internal sealed class TribeCompact : ICompactView
             float? fraction = total > 0 ? Math.Clamp(loop.Completed / (float)total, 0f, 1f) : null;
             return new(loop.Paused || loop.Pausing ? Palette.Warn : Palette.Accent, "Tribes", detail, fraction,
                 $"{loop.Completed} of {total} {(total == 1 ? "daily" : "dailies")} done, {left}");
+        }
+    }
+
+    /// <summary>The daily worked on (or the society visited), the dailies after it in the plan, and the run's log.</summary>
+    public CompactDetails Details
+    {
+        get
+        {
+            var loop = module.Loop;
+            if (!loop.Active) return CompactDetails.Empty with { Glyph = FontAwesomeIcon.Handshake };
+            var catalog = core.Plans.Catalog;
+            uint Icon(Logic.Tribe t) => catalog?.ItemIcon(t.CurrencyItem) ?? 0;
+            var log = CompactText.Latest(loop.Lines, newestFirst: false, 4, l => new CompactLine(l.At, l.Text, l.Problem));
+            CompactNow? current = null;
+            var planned = loop.Plan.Visits.SelectMany(v => v.Quests.Select(q => (v.Tribe, q))).ToList();
+            var doing = loop.Doing;
+            if (doing != null)
+            {
+                var tribe = planned.FirstOrDefault(p => p.q.Quest.RowId == doing.RowId).Tribe ?? loop.Visiting;
+                var job = planned.FirstOrDefault(p => p.q.Quest.RowId == doing.RowId).q?.ClassJob ?? 0;
+                current = new(doing.Name, loop.Waiting ?? loop.Status, tribe != null ? Icon(tribe) : 0, tribe == null ? job : 0);
+            }
+            else if (loop.Visiting is { } visiting)
+                current = new(visiting.Name, loop.Waiting ?? loop.Status, Icon(visiting));
+            var next = CompactText.First(planned.Where(p => doing == null || p.q.Quest.RowId != doing.RowId)
+                .Select(p => new CompactStep(p.q.Quest.Name, p.Tribe.Name, 0, p.q.ClassJob)), 3);
+            return new(FontAwesomeIcon.Handshake, current, next, log, "");
         }
     }
 

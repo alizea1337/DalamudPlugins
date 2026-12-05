@@ -23,7 +23,7 @@ internal sealed class DeliveriesModule : IModule, IFrameObserver
         Planning = new DeliveryPlanning(core, Titles.Count);
         Loop = new DeliveryRun(core, this);
         ReportSection = new DeliveriesReport(core, this);
-        CompactView = new DeliveryCompact(this);
+        CompactView = new DeliveryCompact(core, this);
         PlanSection = new DeliveryPlanSection(core, this);
     }
 

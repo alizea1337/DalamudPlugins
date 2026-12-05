@@ -30,6 +30,8 @@ public sealed class Configuration : IPluginConfiguration
     public Modules.Tribes.TribeSettings Tribes { get; set; } = new();
     public Modules.GrandCompany.CompanySettings GrandCompany { get; set; } = new();
     public bool LogbookSellWhenLow { get; set; } = true;
+    /// <summary>The crafter jobs (ClassJob rows) whose crafting logs Logbook works through; empty: all of them.</summary>
+    public List<uint> LogbookCraftJobs { get; set; } = new();
     public Modules.Ocean.OceanSettings Ocean { get; set; } = new();
     public Modules.Diadem.DiademSettings Diadem { get; set; } = new();
     /// <summary>What was started last ("order", "cosmic", "deliveries", "tribes"): the compact strip shows that one when nothing runs.</summary>
@@ -460,6 +462,12 @@ public sealed class WindowSettings
     /// <summary>Size of the full window, restored when leaving the compact strip.</summary>
     public float FullWidth { get; set; } = 1100;
     public float FullHeight { get; set; } = 720;
+    /// <summary>Where the full window was when the compact card took its place (screen pixels); null until known.</summary>
+    public float? FullX { get; set; }
+    public float? FullY { get; set; }
+    /// <summary>Where the compact card was when the full window took its place (screen pixels); null until known.</summary>
+    public float? CompactX { get; set; }
+    public float? CompactY { get; set; }
     /// <summary>Pages, the sidebar and switches change in place instead of sliding; fades stay, shorter.</summary>
     public bool ReduceMotion { get; set; } = false;
     /// <summary>How big the text in tooltips is.</summary>

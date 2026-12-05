@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System;
 using System.Linq;
 using Dalamud.Game.ClientState.Conditions;
@@ -56,6 +57,12 @@ internal sealed class DiademRun : IActivity
     public string ActivityName => goal switch { DiademGoal.Shopping => "Shopping list", DiademGoal.Fortune => "Kupo of Fortune", _ => "Gathering" };
     public bool Problem { get; private set; }
     public int Scrips => GameState.CurrencyCount(RestorationShop.Scrip);
+    /// <summary>What the run gathers, while it gathers.</summary>
+    public DiademTarget? Target => Active ? target : null;
+    /// <summary>How many of the target the run set out to gather.</summary>
+    public int GoalCount => goalCount;
+    /// <summary>How long the run has been going.</summary>
+    public TimeSpan Elapsed => Active ? DateTime.UtcNow - started : TimeSpan.Zero;
 
     public void ReviewPurchase()
     {
@@ -101,6 +108,7 @@ internal sealed class DiademRun : IActivity
         Problem = false;
         loadingBy = default;
         started = DateTime.UtcNow;
+        lines.Clear();
         Travel.AdvancedUnstuck = core.Config.Security.AdvancedUnstuck;
         Travel.StuckAfter = TimeSpan.FromSeconds(Math.Clamp(core.Config.Security.StuckSeconds, 3, 30));
         core.Config.LastLoop = Key;
@@ -290,7 +298,18 @@ internal sealed class DiademRun : IActivity
     }
 
     private void Move(Step next, string status) { step = next; Status = status; Note(status); }
-    public void Note(string text) => DebugLog.Write(Key, text);
+    private readonly List<(DateTime At, string Text, bool Problem)> lines = new();
+
+    /// <summary>What the run did, oldest first (the last 50 lines), for the page and the compact card.</summary>
+    public IReadOnlyList<(DateTime At, string Text, bool Problem)> Lines => lines;
+
+    public void Note(string text)
+    {
+        DebugLog.Write(Key, text);
+        if (lines.Count > 0 && lines[^1].Text == text) return;
+        lines.Add((DateTime.UtcNow, text, Problem));
+        if (lines.Count > 50) lines.RemoveAt(0);
+    }
 
     public void Stop(string reason = "Expedition stopped.", bool problem = false, bool now = false)
     {

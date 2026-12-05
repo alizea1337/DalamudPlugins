@@ -23,7 +23,7 @@ internal sealed class TribesModule : IModule, IFrameObserver
         Planning = new TribePlanning(core, this);
         Loop = new TribeRun(core, this);
         ReportSection = new TribesReport(core, this);
-        CompactView = new TribeCompact(this);
+        CompactView = new TribeCompact(core, this);
         PlanSection = new TribePlanSection(core, this);
     }
 

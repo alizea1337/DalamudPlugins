@@ -327,6 +327,47 @@ internal static partial class Ui
 
     // ------------------------------------------------------------------ inputs
 
+    /// <summary>
+    /// A number in a pill with a minus at the left and a plus at the right (Shift steps ten times as far); the number
+    /// itself can be typed. Kept within <paramref name="min"/> and <paramref name="max"/>. Returns true when it changed.
+    /// </summary>
+    /// <param name="width">How wide the pill is, before scaling.</param>
+    public static bool Stepper(string id, ref int value, int min, int max, float width = 140, int step = 1)
+    {
+        var s = S;
+        var h = 34 * s;
+        var w = width * s;
+        var pos = ImGui.GetCursorScreenPos();
+        var dl = ImGui.GetWindowDrawList();
+        dl.AddRectFilled(pos, pos + new Vector2(w, h), Palette.U32(Palette.Raised), h / 2);
+        var before = value;
+        var by = ImGui.GetIO().KeyShift ? step * 10 : step;
+        ImGui.SetCursorScreenPos(pos + new Vector2(2 * s, 2 * s));
+        if (IconButton(id + "-", FontAwesomeIcon.Minus, by == 1 ? "One fewer (Shift: ten)" : $"{by} fewer", size: 30, enabled: value > min)) value -= by;
+        // The number: typed in place, on the pill's own colour.
+        var fieldW = w - 2 * 34 * s;
+        float lineH;
+        using (F.Strong.Push()) lineH = ImGui.GetTextLineHeight();
+        ImGui.SetCursorScreenPos(pos + new Vector2(34 * s, (h - lineH - 2 * 4 * s) / 2));
+        ImGui.SetNextItemWidth(fieldW);
+        ImGui.PushStyleColor(ImGuiCol.FrameBg, Vector4.Zero);
+        ImGui.PushStyleColor(ImGuiCol.FrameBgHovered, Palette.WithAlpha(Palette.RaisedHover, 0.6f));
+        ImGui.PushStyleColor(ImGuiCol.FrameBgActive, Palette.RaisedHover);
+        ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(8 * s, 4 * s));
+        // Typed: taken (and saved by the caller) once the field is left, not on every keystroke.
+        var typed = value;
+        using (F.Strong.Push()) ImGui.InputInt(id, ref typed, 0, 0);
+        if (ImGui.IsItemDeactivatedAfterEdit()) value = typed;
+        ImGui.PopStyleVar();
+        ImGui.PopStyleColor(3);
+        ImGui.SetCursorScreenPos(pos + new Vector2(w - 32 * s, 2 * s));
+        if (IconButton(id + "+", FontAwesomeIcon.Plus, by == 1 ? "One more (Shift: ten)" : $"{by} more", size: 30, enabled: value < max)) value += by;
+        value = Math.Clamp(value, min, max);
+        ImGui.SetCursorScreenPos(pos);
+        ImGui.Dummy(new Vector2(w, h));
+        return value != before;
+    }
+
     /// <summary>A rounded checkbox with an optional muted description under the label.</summary>
     /// <param name="search">The settings search finds it by its label and description; false for a tick that belongs to
     /// one row of a list (a client, a society) rather than to the page.</param>
