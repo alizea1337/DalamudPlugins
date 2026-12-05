@@ -16,6 +16,14 @@ public sealed class PathFollower
     public const float FloorRise = 2.5f;
     /// <summary>Ran on past a corner and no further than this beside the way to it: it counts as passed.</summary>
     private const float PastBeside = 2.5f;
+    /// <summary>
+    /// In the air an inner corner the way turns at by no more than <see cref="GentleTurn"/> (a corner arc's chords, a nearly
+    /// straight bend) is passed within this: aiming at the next one from this far before it leaves the way by under a third
+    /// of a yalm (well inside the flight map's margin), while closing in on it from slightly beside it would swing the wanted
+    /// heading past what the mount flies on at (it stops to turn).
+    /// </summary>
+    private const float GentleReach = 1.5f;
+    private const float GentleTurn = 12f * MathF.PI / 180f;
 
     private readonly IReadOnlyList<Vector3> points;
     private readonly bool flying;
@@ -106,7 +114,8 @@ public sealed class PathFollower
             return false;
         }
         if (!flying && MathF.Abs(corner.Y - now.Y) > FloorRise) return false;
-        if (Length(ToSegment(corner, previous, now) - corner) <= reach) return true;
+        var within = flying && Next < points.Count - 1 && TurnAt(Next) <= GentleTurn ? MathF.Max(reach, GentleReach) : reach;
+        if (Length(ToSegment(corner, previous, now) - corner) <= within) return true;
         if (Next == 0) return false;
         // Run on past it: beyond the corner along the way to it, and not far beside that way.
         var from = points[Next - 1];

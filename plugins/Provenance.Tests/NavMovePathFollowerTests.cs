@@ -1,3 +1,4 @@
+using System;
 using System.Numerics;
 using Provenance.Core.Logic.Nav.Move;
 using Xunit;
@@ -44,6 +45,29 @@ public class NavMovePathFollowerTests
         // Under the corner, a storey lower (walking under a bridge the path climbs onto later).
         f.Advance(new Vector3(0, 0, 9.5f), new Vector3(0, 0, 10.2f));
         Assert.Equal(1, f.Next);
+    }
+
+    [Fact]
+    public void InTheAirAGentleCornerIsPassedALittleEarlyAndASharpOneOnlyWithinReach()
+    {
+        // An arc's chord turning 8 degrees, then a 90-degree corner, then the end.
+        var gentle = new Vector3(0, 20, 20);
+        var turned = gentle + 10 * new Vector3(MathF.Sin(8 * MathF.PI / 180), 0, MathF.Cos(8 * MathF.PI / 180));
+        var path = new[] { new Vector3(0, 20, 0), gentle, turned, turned + new Vector3(10, 0, 0) };
+        var f = new PathFollower(path, flying: true, arrive: 0.5f);
+        // A yalm beside and short of it: aiming on at the next corner from here stays on the way.
+        f.Advance(new Vector3(-1, 20, 18.5f), new Vector3(-1, 20, 19.3f));
+        Assert.Equal(2, f.Next);
+        // The sharp corner isn't passed a yalm early, nor is the end.
+        f.Advance(turned - new Vector3(1, 0, 0.8f), turned - new Vector3(1, 0, 0.2f));
+        Assert.Equal(2, f.Next);
+        f.Advance(turned, turned + new Vector3(8.8f, 0, 1));
+        Assert.Equal(3, f.Next);
+        Assert.False(f.Arrived);
+        // On the ground the reach stays as it was.
+        var walk = new PathFollower(path, flying: false, arrive: 0.5f);
+        walk.Advance(new Vector3(-1, 20, 18.5f), new Vector3(-1, 20, 19.3f));
+        Assert.Equal(1, walk.Next);
     }
 
     [Fact]

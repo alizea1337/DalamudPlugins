@@ -341,8 +341,10 @@ public class NavMoveTripPlannerTests
             ClearAir = (_, _) => true,
         };
         var points = Assert.Single(Plan(maps, Request(goal, mayFly: true)).Legs).Points;
+        // Each arc takes at most half the shared edge, so both corners are rounded and the two arcs meet in its middle.
         Assert.DoesNotContain(first, points);
-        Assert.Contains(second, points);
+        Assert.DoesNotContain(second, points);
+        Assert.Contains(new Vector3(6, 12, 30), points);
         Assert.All(points.Zip(points.Skip(1)), edge => Assert.True(edge.Second.X >= edge.First.X));
     }
 

@@ -7,15 +7,33 @@ namespace Provenance.Core.Logic.Nav.Move;
 /// <param name="MinTurn">The slowest turn while any is left to make, so the last degree doesn't take forever.</param>
 /// <param name="Gain">A turn runs at this times the angle still to turn, per second, between the two.</param>
 /// <param name="Wobble">How far the heading drifts either side of the wanted one, in radians (a hand isn't a ruler).</param>
-public readonly record struct SteerLimits(float MaxTurn, float MinTurn, float Gain, float Wobble)
+/// <param name="Sustained">
+/// The turn rate it keeps up through a long turn without falling behind the way (radians per second): what the corner arcs
+/// are sized by (<see cref="WaypointTurns.Radius"/>). The fastest turn is for snapping round; in a long turn the rate is
+/// <see cref="Gain"/> times how far the heading lags, so this is the rate at a lag small enough that the character stays on
+/// the arc's chords. Chosen from the steering itself, not measured in game; a starting value to tune.
+/// </param>
+public readonly record struct SteerLimits(float MaxTurn, float MinTurn, float Gain, float Wobble, float Sustained)
 {
     private const float Deg = MathF.PI / 180f;
 
+    /// <summary>
+    /// A long turn on foot or on the ground: 90 degrees a second (a lag of about 13 degrees at the gain of 7): a radius of
+    /// 3.8 yalms running at 6 yalms a second, 7.6 riding at 12.
+    /// </summary>
+    public const float OnFootSustainedDegrees = 90f;
+
+    /// <summary>
+    /// A long turn in the air: 45 degrees a second (a lag of about 11 degrees at the gain of 4, well inside the 25 degrees past
+    /// which the trip stops the mount to turn): a radius of 25 yalms at 20 yalms a second.
+    /// </summary>
+    public const float FlyingSustainedDegrees = 45f;
+
     /// <summary>On foot or riding on the ground: up to 300 degrees a second.</summary>
-    public static SteerLimits OnFoot => new(300 * Deg, 40 * Deg, 7f, 1.5f * Deg);
+    public static SteerLimits OnFoot => new(300 * Deg, 40 * Deg, 7f, 1.5f * Deg, OnFootSustainedDegrees * Deg);
 
     /// <summary>In the air or under water: wider, calmer turns.</summary>
-    public static SteerLimits Flying => new(150 * Deg, 25 * Deg, 4f, 1.5f * Deg);
+    public static SteerLimits Flying => new(150 * Deg, 25 * Deg, 4f, 1.5f * Deg, FlyingSustainedDegrees * Deg);
 }
 
 /// <summary>
