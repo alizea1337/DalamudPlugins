@@ -19,7 +19,9 @@ namespace Provenance.Modules.Cosmic.Run;
 /// <summary>
 /// Upgrades one class's cosmic tool at Researchingway: walk to him, "Report research data" (his first entry, checked
 /// by what comes next: the list of classes), the class by its name, then the confirmation, answered only when it names
-/// the tool. Done when the game's stage for the class goes up. Research comes in whether the tool is worn or not, so the
+/// the tool. Done when the game's stage for the class goes up; his main menu, which the game shows again after the
+/// exchange, is then left through "Nothing." before the gearset changes, and his windows are closed whenever the
+/// upgrade ends, so the loop never takes over with him still holding the character. Research comes in whether the tool is worn or not, so the
 /// new tool goes on (and the gearset is saved with it) only when its item level beats the gearset's main hand. Every
 /// wait is bounded and anything unexpected stops with the reason (and the texts seen, in the debug log). Ticked on the
 /// framework thread.
@@ -37,7 +39,7 @@ namespace Provenance.Modules.Cosmic.Run;
 /// </remarks>
 internal sealed unsafe class ToolUpgrade
 {
-    private enum Step { Idle, Away, Travel, Talk, Report, Class, Confirm, Wait, Gearset, Equip, Done, Failed }
+    private enum Step { Idle, Away, Travel, Talk, Report, Class, Confirm, Wait, Leave, Gearset, Equip, Done, Failed }
 
     private readonly Action<string, bool> log;
     private readonly Travel travel = new() { RoofAware = true };
@@ -58,6 +60,12 @@ internal sealed unsafe class ToolUpgrade
     private DateTime giveUpAt;
     private int tries;
     private CosmicData data = null!;
+    /// <summary>His main menu's entries as the upgrade first saw them: a menu with these is his.</summary>
+    private IReadOnlyList<string> hisMenu = [];
+    /// <summary>This upgrade talked to him, so leaving waits for his event to let the character go.</summary>
+    private bool talked;
+    /// <summary>What comes once his counter is left (<see cref="Step.Leave"/>).</summary>
+    private Action? afterLeave;
 
     public ToolUpgrade(Action<string, bool> log) => this.log = log;
 
@@ -100,6 +108,9 @@ internal sealed unsafe class ToolUpgrade
         gearset = -1;
         tries = 0;
         Failure = null;
+        hisMenu = [];
+        talked = false;
+        afterLeave = null;
         giveUpAt = DateTime.UtcNow.AddMinutes(5);
         DebugLog.Write("tools", $"upgrade {classJob}: stage {heldBefore} -> {heldBefore + 1}, old tool {oldTool} (worn {GameState.Wearing(oldTool)}, "
                                 + $"gearset {(oldGearset < 0 ? "none" : (oldGearset + 1).ToString())}), new tool {newTool}, on {where}, free bag slots {Stock.FreeSlots()}");
@@ -187,7 +198,8 @@ internal sealed unsafe class ToolUpgrade
     public void Tick()
     {
         if (Finished || step == Step.Idle || DateTime.UtcNow < waitUntil) return;
-        if (DateTime.UtcNow > giveUpAt) { Fail(L("The upgrade took far too long.")); return; }
+        // Leaving his counter has a bound of its own (and is where a failure ends up).
+        if (step != Step.Leave && DateTime.UtcNow > giveUpAt) { Fail(L("The upgrade took far too long.")); return; }
         switch (step)
         {
             case Step.Away: TakeOff(); return;
@@ -202,6 +214,7 @@ internal sealed unsafe class ToolUpgrade
             case Step.Class: PickClass(); return;
             case Step.Confirm: Confirm(); return;
             case Step.Wait: WaitForStage(); return;
+            case Step.Leave: LeaveCounter(); return;
             case Step.Gearset: SwitchGearset(); return;
             case Step.Equip: EquipTool(); return;
         }
@@ -216,6 +229,7 @@ internal sealed unsafe class ToolUpgrade
         var npc = Interact.Nearest(ObjectKind.EventNpc, id => data.ResearcherIds.Contains(id));
         if (npc == null) { Fail(L("Couldn't find Researchingway here.")); return; }
         Interact.With(npc);
+        talked = true;
         Status = L("Talking to Researchingway");
         Wait(1.2);
     }
@@ -228,6 +242,7 @@ internal sealed unsafe class ToolUpgrade
         if (menu is { Count: >= 2 } && Interact.Ready("SelectString") != null && !Scene.Busy)
         {
             DebugLog.Write("tools", $"Researchingway's menu: [{string.Join(" | ", menu.Select(e => e.Text.Trim()))}]");
+            hisMenu = menu.Select(e => e.Text).ToList();
             menu[0].Select();
             To(Step.Class, 8);
             Wait(1);
@@ -354,29 +369,15 @@ internal sealed unsafe class ToolUpgrade
         return false;
     }
 
-    /// <summary>His talk clicked through until the class's stage has gone up.</summary>
+    /// <summary>His talk clicked through until the class's stage has gone up; then his counter is left before anything else.</summary>
     private void WaitForStage()
     {
         if (CosmicResearch.Tool(classJob) is { } now && now.Held > heldBefore)
         {
-            if (Interact.SkipTalk()) { Wait(0.3); return; }
             log(L($"Upgraded {CosmicPlanner.JobName(classJob)}'s tool to {ItemName(newTool)}."), false);
-            // An enhancement takes the old tool away: the gearset that held it gets the new one, whatever its item level.
-            var replaced = oldGearset >= 0 && !Holds(oldTool);
-            gearset = replaced ? oldGearset : GameState.BestGearset(classJob);
-            if (gearset < 0 || newTool == 0)
-            {
-                log(gearset < 0 ? L("The new tool isn't in a gearset (no gearset saved for the class); research comes in all the same.") : L("The new tool isn't in a gearset (its item wasn't found); research comes in all the same."), false);
-                Done();
-                return;
-            }
-            // Research comes in whether the tool is worn or not: the new one goes on only when it beats the gearset's main hand
-            // (the early prototypes are far below the tools crafters use, and wearing one would cost golds).
-            if (!replaced && !BeatsGearset(gearset, newTool)) { Done(); return; }
-            if (replaced) DebugLog.Write("tools", $"old tool {oldTool} is gone (enhanced): new tool {newTool} into gearset {gearset + 1}");
-            To(Step.Gearset, 15);
-            switchSent = false;
-            Wait(1);
+            // The game shows his main menu again after the exchange and holds the character in his event while it is
+            // open: no gearset change goes through, and nobody else can be talked to, until it's closed.
+            Leave(AfterUpgrade);
             return;
         }
         if (Interact.SkipTalk()) { Wait(0.3); return; }
@@ -386,6 +387,88 @@ internal sealed unsafe class ToolUpgrade
             return;
         }
         Wait(0.3);
+    }
+
+    /// <summary>The new tool into the gearset, once his counter is left.</summary>
+    private void AfterUpgrade()
+    {
+        // An enhancement takes the old tool away: the gearset that held it gets the new one, whatever its item level.
+        var replaced = oldGearset >= 0 && !Holds(oldTool);
+        gearset = replaced ? oldGearset : GameState.BestGearset(classJob);
+        if (gearset < 0 || newTool == 0)
+        {
+            log(gearset < 0 ? L("The new tool isn't in a gearset (no gearset saved for the class); research comes in all the same.") : L("The new tool isn't in a gearset (its item wasn't found); research comes in all the same."), false);
+            Done();
+            return;
+        }
+        // Research comes in whether the tool is worn or not: the new one goes on only when it beats the gearset's main hand
+        // (the early prototypes are far below the tools crafters use, and wearing one would cost golds).
+        if (!replaced && !BeatsGearset(gearset, newTool)) { Done(); return; }
+        if (replaced) DebugLog.Write("tools", $"old tool {oldTool} is gone (enhanced): new tool {newTool} into gearset {gearset + 1}");
+        To(Step.Gearset, 15);
+        switchSent = false;
+        Wait(0.5);
+    }
+
+    /// <summary>Leaves his counter (bounded), then <paramref name="then"/>.</summary>
+    private void Leave(Action then)
+    {
+        afterLeave = then;
+        To(Step.Leave, 10);
+    }
+
+    /// <summary>
+    /// His talk clicked through, his list of classes closed, his menu left through its last entry, "Nothing."
+    /// (<see cref="CosmicTools.Leaving"/>), until nothing of his is open and the game lets the character go. After the
+    /// bound it goes on all the same; the debug log says what was still open.
+    /// </summary>
+    private void LeaveCounter()
+    {
+        var menuOpen = Interact.IsOpen("SelectString");
+        var classList = Interact.IsOpen("SelectIconString");
+        var entries = menuOpen && !classList ? Interact.Menu() : null;
+        var target = Services.Targets.Target;
+        var targetIsHim = target != null && data.ResearcherIds.Contains(target.BaseId);
+        var view = new CounterView(
+            Talk: Interact.IsOpen("Talk"),
+            Menu: menuOpen,
+            MenuIsHis: entries != null && CosmicTools.IsHisMenu(hisMenu, entries.Select(e => e.Text).ToList(), targetIsHim),
+            MenuEntries: entries?.Count ?? 0,
+            ClassList: classList,
+            Question: Interact.IsOpen("SelectYesno"),
+            SceneBusy: Scene.Busy,
+            Occupied: Services.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.OccupiedInEvent]
+                      || Services.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.OccupiedInQuestEvent],
+            Talked: talked);
+        var action = CosmicTools.Leaving(view);
+        if (action == CounterLeave.Done || DateTime.UtcNow > deadline)
+        {
+            if (action != CounterLeave.Done) DebugLog.Write("tools", $"[!] leaving Researchingway: still {view} after 10 s; going on");
+            var then = afterLeave;
+            afterLeave = null;
+            then?.Invoke();
+            return;
+        }
+        switch (action)
+        {
+            case CounterLeave.SkipTalk:
+                Interact.SkipTalk();
+                Wait(0.3);
+                return;
+            case CounterLeave.CloseClassList:
+                DebugLog.Write("tools", "leaving Researchingway: closing his list of classes");
+                Interact.Close("SelectIconString");
+                Wait(0.5);
+                return;
+            case CounterLeave.PickLast:
+                DebugLog.Write("tools", $"leaving Researchingway: \"{entries![^1].Text.Trim()}\" in his menu");
+                entries[^1].Select();
+                Wait(0.8);
+                return;
+            default:
+                Wait(0.3);
+                return;
+        }
     }
 
     private bool switchSent;
@@ -459,18 +542,20 @@ internal sealed unsafe class ToolUpgrade
         deadline = DateTime.UtcNow.AddSeconds(seconds);
     }
 
+    /// <summary>Finished once his counter is left: nothing of his may be open when the loop takes over again.</summary>
     private void Done()
     {
         Status = L("Tool upgraded");
-        step = Step.Done;
+        Leave(() => step = Step.Done);
     }
 
+    /// <summary>Failed once his counter is left: a declined question or a wrong menu can bring his main menu back.</summary>
     private void Fail(string why)
     {
         DebugLog.Write("tools", "[!] " + why);
         travel.Cancel();
         Failure = why;
-        step = Step.Failed;
+        Leave(() => step = Step.Failed);
     }
 
     private void Wait(double seconds) => waitUntil = DateTime.UtcNow.AddSeconds(seconds);

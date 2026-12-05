@@ -20,6 +20,55 @@ public class CosmicToolsTests
         UpgradeBox box, bool yesReady, ToolConfirmation expected)
         => Assert.Equal(expected, CosmicTools.Confirmation(box, yesReady));
 
+    private static readonly CounterView Quiet = new(Talk: false, Menu: false, MenuIsHis: false, MenuEntries: 0, ClassList: false, Question: false,
+        SceneBusy: false, Occupied: false, Talked: true);
+
+    [Fact]
+    public void AfterTheExchangeHisMainMenuIsLeftThroughItsLastEntry()
+    {
+        // The tester's case: the stage went up and the game showed his main menu again.
+        var menu = Quiet with { Menu = true, MenuIsHis = true, MenuEntries = 4, Occupied = true };
+        Assert.Equal(CounterLeave.PickLast, CosmicTools.Leaving(menu));
+        // While the game still plays the scene, nothing is clicked.
+        Assert.Equal(CounterLeave.Wait, CosmicTools.Leaving(menu with { SceneBusy = true }));
+    }
+
+    [Fact]
+    public void LeavingHimClicksThroughHisTalkAndClosesTheListOfClasses()
+    {
+        Assert.Equal(CounterLeave.SkipTalk, CosmicTools.Leaving(Quiet with { Talk = true, Occupied = true }));
+        Assert.Equal(CounterLeave.CloseClassList, CosmicTools.Leaving(Quiet with { ClassList = true, Occupied = true }));
+        Assert.Equal(CounterLeave.Wait, CosmicTools.Leaving(Quiet with { ClassList = true, SceneBusy = true }));
+    }
+
+    [Fact]
+    public void AMenuThatIsntHisOrAQuestionIsLeftAloneUntilTheWaitRunsOut()
+    {
+        Assert.Equal(CounterLeave.Wait, CosmicTools.Leaving(Quiet with { Menu = true, MenuIsHis = false, MenuEntries = 4 }));
+        Assert.Equal(CounterLeave.Wait, CosmicTools.Leaving(Quiet with { Menu = true, MenuIsHis = true, MenuEntries = 1 }));
+        Assert.Equal(CounterLeave.Wait, CosmicTools.Leaving(Quiet with { Question = true }));
+    }
+
+    [Fact]
+    public void TheCounterIsLeftOnceNothingOfHisIsOpenAndTheCharacterIsFree()
+    {
+        Assert.Equal(CounterLeave.Done, CosmicTools.Leaving(Quiet));
+        // Still held in his event after the last window: wait for the game to let go.
+        Assert.Equal(CounterLeave.Wait, CosmicTools.Leaving(Quiet with { Occupied = true }));
+        // A step that never talked to him (the walk failed) has nothing to wait for.
+        Assert.Equal(CounterLeave.Done, CosmicTools.Leaving(Quiet with { Occupied = true, Talked = false }));
+    }
+
+    [Fact]
+    public void HisMenuIsKnownByTheEntriesSeenWhenHeWasFirstAskedOrByHimBeingTheTarget()
+    {
+        string[] seen = ["Report research data.", "Inquire about cosmic tools.", "Small talk.", "Nothing."];
+        Assert.True(CosmicTools.IsHisMenu(seen, ["Report research data. ", "Inquire about cosmic tools.", "Small talk.", "Nothing."], targetIsHim: false));
+        Assert.False(CosmicTools.IsHisMenu(seen, ["Purchase items.", "Nothing."], targetIsHim: false));
+        Assert.True(CosmicTools.IsHisMenu(seen, ["Report research data.", "Nothing."], targetIsHim: true));
+        Assert.False(CosmicTools.IsHisMenu([], ["Report research data.", "Nothing."], targetIsHim: false));
+    }
+
     /// <summary>The first stages of the game's table (WKSCosmoToolDataAmount row 1), types I to VII.</summary>
     private static readonly ToolTable Table = new(
         new[]

@@ -7,6 +7,19 @@ namespace Provenance.Modules.Cosmic.Logic;
 public enum ToolConfirmation { Tick, Wait, Confirm }
 public enum UpgradeBox { Hidden, Unavailable, Unticked, Ticked }
 
+/// <summary>What leaving Researchingway's counter does next.</summary>
+public enum CounterLeave { Done, Wait, SkipTalk, PickLast, CloseClassList }
+
+/// <summary>What is open at Researchingway's counter when an upgrade ends (gone through or not).</summary>
+/// <param name="Menu">A SelectString menu is open.</param>
+/// <param name="MenuIsHis">That menu is his (<see cref="CosmicTools.IsHisMenu"/>).</param>
+/// <param name="ClassList">His list of classes (SelectIconString) is open.</param>
+/// <param name="Question">A Yes/No question is open.</param>
+/// <param name="Occupied">The game holds the character in an event.</param>
+/// <param name="Talked">This upgrade talked to him (a walk that failed never did).</param>
+public readonly record struct CounterView(bool Talk, bool Menu, bool MenuIsHis, int MenuEntries, bool ClassList, bool Question, bool SceneBusy,
+    bool Occupied, bool Talked);
+
 /// <summary>
 /// The research each cosmic tool stage needs (WKSCosmoToolDataAmount, one table for every class): per stage and
 /// research type, the total needed to get that stage, and the most a class can hold while it has it (research above
@@ -59,6 +72,29 @@ public static class CosmicTools
         UpgradeBox.Hidden or UpgradeBox.Ticked when yesReady => ToolConfirmation.Confirm,
         _ => ToolConfirmation.Wait,
     };
+
+    /// <summary>
+    /// Leaving his counter once an upgrade ends: after the exchange the game shows his main menu again, and while it is
+    /// open the character stays held in his event (no gearset change, no talking to anyone else). His talk is clicked
+    /// through, his list of classes closed, his menu left through its last entry ("Nothing."); nothing is clicked while
+    /// the scene plays. A menu that isn't his and a question are left alone (the caller's wait is bounded).
+    /// </summary>
+    public static CounterLeave Leaving(CounterView v)
+    {
+        if (v.Talk) return CounterLeave.SkipTalk;
+        if (v.SceneBusy) return CounterLeave.Wait;
+        if (v.ClassList) return CounterLeave.CloseClassList;
+        if (v.Menu) return v.MenuIsHis && v.MenuEntries >= 2 ? CounterLeave.PickLast : CounterLeave.Wait;
+        if (v.Question) return CounterLeave.Wait;
+        return v.Talked && v.Occupied ? CounterLeave.Wait : CounterLeave.Done;
+    }
+
+    /// <summary>
+    /// The open menu is his: the same entries as when the upgrade first opened it (spaces round them don't count), or
+    /// he is the character's target.
+    /// </summary>
+    public static bool IsHisMenu(IReadOnlyList<string> seen, IReadOnlyList<string> now, bool targetIsHim)
+        => targetIsHim || (seen.Count > 0 && seen.Select(e => e.Trim()).SequenceEqual(now.Select(e => e.Trim())));
 
     public const int Types = 7;
     /// <summary>Index of the final tool (the 20th stage).</summary>
