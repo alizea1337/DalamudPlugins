@@ -331,7 +331,9 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
         }
         if (planning != null && planningMaps is { WaitedForMap: true })
             driver.Trip?.UpdateRetargetWait(L("The map for the new destination was not ready in time."), needsMap: true);
-        var order = driver.Tick(World());
+        var sense = World();
+        var order = driver.Tick(sense);
+        TraceFlightStart(sense.Character, order);
         if (order.Rejected is { } rejected) RejectCrossing(rejected);
         if (order.Take is { } link) TakeLink(link);
         else taker = null;
@@ -640,6 +642,9 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
                      ? $"{crossing.Kind} {crossing.Id} at {NavText.Where(crossing.From)}" : $"{(l.Kind == LegKind.Fly ? l.Land ? "fly and land" : "fly" : "walk")} {l.Length:0} yalms ({l.Points.Count} corners)"))}"
                  + (plan.MountFirst ? ", mounting first" : "") + (plan.Note.Length > 0 ? $"; {plan.Note}" : ""));
             if (plan.Note.Length > 0) Say(plan.Note);
+            // The first corners, so a report shows how the way starts (a take-off that doubles back, a steep first climb).
+            if (plan.Legs.FirstOrDefault(l => l.Kind != LegKind.Link) is { } first)
+                Note($"starts {(first.Kind == LegKind.Fly ? "in the air" : "on foot")}: {string.Join(" > ", first.Points.Take(6).Select(Spot))}");
         }
         if (plan.Failure == null)
         {
@@ -877,6 +882,35 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
     private double Now => clock.Elapsed.TotalSeconds;
 
     private static void Note(string text) => DebugLog.Write("nav", text);
+
+    private static string Spot(Vector3 p) => FormattableString.Invariant($"({p.X:0.0} {p.Y:0.0} {p.Z:0.0})");
+
+    // The first seconds of a flight, four samples a second, written to the debug log as one line: where the mount was,
+    // which way it faced and what it was told. A report then shows a take-off that wanders before it sets off.
+    private const double FlightTraceFor = 6, FlightTraceEvery = 0.25;
+    private readonly System.Text.StringBuilder flightTrace = new();
+    private double flightTraceFrom = -1, flightTraceNext;
+
+    private void TraceFlightStart(TripSense sense, DriverOrder order)
+    {
+        var trip = driver.Trip;
+        if (flightTraceFrom < 0)
+        {
+            if (trip is not { Over: false, Phase: TripPhase.TakeOff }) return;
+            flightTraceFrom = flightTraceNext = sense.Time;
+            flightTrace.Clear();
+        }
+        if (trip is { Over: false } && sense.Time - flightTraceFrom <= FlightTraceFor)
+        {
+            if (sense.Time < flightTraceNext) return;
+            flightTraceNext += FlightTraceEvery;
+            flightTrace.Append(FormattableString.Invariant(
+                $" | {sense.Time - flightTraceFrom:0.00} {trip.Phase} {Spot(sense.Position)} f{sense.Facing:0.00} m{sense.MoveState}{(sense.Flying ? " fly" : "")} -> {(order.Move ? "go" : "hold")} h{order.Heading:0.00} p{order.Pitch:0.00}{(order.Press != TripPress.None ? " " + order.Press : "")}"));
+            return;
+        }
+        Note("take-off trace (time, phase, place, facing, move state -> order):" + flightTrace);
+        flightTraceFrom = -1;
+    }
 
     public void Dispose()
     {
