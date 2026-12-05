@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.33.0
+
+**A new compact view, reworked pages, steadier combat, and quest and order fixes**
+
+- **Compact view.** The small view is now a card that shows what the run is working on, how far along it is with the time left, the next three steps and the latest log lines. It moves gently as the work moves on; with *Reduce motion* only the fades stay. The full window and the compact card each remember where they were.
+- **Logbook, the Diadem and Ocean Fishing.** These pages now look and work like the rest of the window. In Logbook you can pick one or more crafters, and *Start missing entries* then works only through their crafting logs.
+- **Combat.** Combat jobs follow their whole basic combo in order instead of repeating the first button. Monster-drop farming stops as soon as your bags hold enough, fights monsters near you even outside the saved spawn spot, and after the last fight waits until you have been out of combat for 5 seconds before changing jobs.
+- **Allied societies.** *Belles of the Ball* and *Contents Unknown* follow their workshop steps, the walk out of the hut in East Shroud no longer gets stuck, and Big Sneeze is used only on the goobbues the quest assigns, once each.
+- **Places.** Turn on *Choose a random crafting place for each order* on the Places page to vary where orders craft. The order keeps its choice while that place stays allowed.
+- **Plan.** Each item you need to get yourself has a copy button, and double-clicking an item name copies it. *Save as favourite* keeps the whole order, with its quantities and HQ choices.
+- **Saved progress.** Cosmic Exploration keeps each character's tool stage and research per class, and Custom Deliveries keep each client's achievement count, both marked as saved or live.
+- **Navigation and Ocean Fishing.** A lift or ferry ride that a scene holds up on both ends now counts once it arrives. A Duty Finder registration Provenance can't confirm as its own is left to you within 15 seconds.
+
 ## 0.32.10
 
 **Steadier runs through loading screens and busy moments**
