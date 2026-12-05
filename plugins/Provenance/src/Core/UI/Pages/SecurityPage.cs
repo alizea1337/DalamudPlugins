@@ -64,7 +64,7 @@ internal sealed class SecurityPage : Page
         Ui.Wrapped(L("The game counts only your own keys, clicks and buttons as activity, never what Provenance does for you."));
         ImGui.Dummy(new Vector2(0, 2 * s));
         var active = c.StayActiveDuringRuns;
-        if (Ui.Checkbox(L("Stay active during runs"), ref active, L("While a run is working, Provenance keeps the game from marking you away from keyboard (AFK) or logging you out for inactivity. When you stop the run, the game's own AFK timer applies as normal. Your own /afk is never changed.")))
+        if (Ui.Checkbox(L("Stay active during runs"), ref active, L("While a run is working or Provenance is moving you, it keeps the game from marking you away from keyboard (AFK) or logging you out for inactivity. When you stop the run, the game's own AFK timer applies as normal. Your own /afk is never changed.")))
         { c.StayActiveDuringRuns = active; Save(); }
         Ui.EndCard();
 

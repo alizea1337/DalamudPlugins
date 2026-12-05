@@ -538,18 +538,12 @@ public sealed class Plugin : IDalamudPlugin
         // Provenance's own movement, after the activities asked for their trips this frame, in a try of its own (inside
         // Tick): whatever fails above, a trip under way is still checked every frame, and its input stops with it.
         Context.Mover.Tick();
-        // After the activities' stop checks (a run the guard stopped this frame no longer counts), in a try of its own:
-        // whatever failed above, a working run still keeps the game's inactivity timers fresh.
-        try
-        {
-            var pause = TickPause();
-            stayActive.Tick(DateTime.UtcNow, Config.Security.StayActiveDuringRuns, loggedIn: !pause.LoggedOut, loading: pause.Loading,
-                working: Activities.AnyWorking, movedByUs: Context.Mover.MovedCharacterAt);
-        }
-        catch (Exception e)
-        {
-            Services.Log.Error(e, "Keeping the inactivity timers fresh failed");
-        }
+        // After the activities' stop checks (a run the guard stopped this frame no longer counts), outside the try above:
+        // whatever failed there, a working run still keeps the game's inactivity timers fresh (its own faults are caught
+        // and logged once a minute inside).
+        var settled = TickPause();
+        stayActive.Tick(DateTime.UtcNow, Config.Security.StayActiveDuringRuns, loggedIn: !settled.LoggedOut, loading: settled.Loading,
+            working: Activities.AnyWorking, movedByUs: Context.Mover.MovedCharacterAt);
     }
 
     public void Dispose()

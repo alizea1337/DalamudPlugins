@@ -112,6 +112,7 @@ internal static class SelfCheck
         {
             Collect(items, "Window clicks", Scene.SelfCheck);
             Collect(items, "Game structures", () => GameChecks.Structures(CodeScan.Provenance));
+            Collect(items, "Stay active during runs", StayActiveTimers.SelfCheck);
             Collect(items, "Windows", () => WindowWatch.Check(CodeScan.Provenance.Windows));
         });
         Step(steps, () => Finish(items, watch));

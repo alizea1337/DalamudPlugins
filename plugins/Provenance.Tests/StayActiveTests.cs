@@ -8,7 +8,9 @@ public class StayActiveTests
 {
     private static readonly DateTime Start = new(2026, 12, 6, 12, 0, 0, DateTimeKind.Utc);
 
-    private static StayActiveView Working => new(Enabled: true, LoggedIn: true, Loading: false, Working: true, MovedByUs: null, Away: false);
+    private static StayActiveView Working => new(Enabled: true, LoggedIn: true, Loading: false, Working: true, MovedByUs: null);
+
+    private static bool Present() => false;
 
     [Fact]
     public void WhileARunWorksTheTimersAreResetOnceASecond()
@@ -16,7 +18,7 @@ public class StayActiveTests
         var keeper = new StayActive();
         var resets = 0;
         foreach (var ms in new[] { 0, 16, 32, 990, 1000, 1500, 2001 })
-            if (keeper.Due(Start.AddMilliseconds(ms), Working)) resets++;
+            if (keeper.Due(Start.AddMilliseconds(ms), Working, Present)) resets++;
         Assert.Equal(3, resets);
     }
 
@@ -24,23 +26,23 @@ public class StayActiveTests
     public void NothingIsResetWhenTheSettingIsOff()
     {
         var keeper = new StayActive();
-        for (var i = 0; i < 10; i++) Assert.False(keeper.Due(Start.AddSeconds(i), Working with { Enabled = false }));
+        for (var i = 0; i < 10; i++) Assert.False(keeper.Due(Start.AddSeconds(i), Working with { Enabled = false }, Present));
     }
 
     [Fact]
     public void NothingIsResetWhileLoggedOutOrLoading()
     {
         var keeper = new StayActive();
-        Assert.False(keeper.Due(Start, Working with { LoggedIn = false }));
-        Assert.False(keeper.Due(Start.AddSeconds(1), Working with { Loading = true }));
-        Assert.True(keeper.Due(Start.AddSeconds(2), Working));
+        Assert.False(keeper.Due(Start, Working with { LoggedIn = false }, Present));
+        Assert.False(keeper.Due(Start.AddSeconds(1), Working with { Loading = true }, Present));
+        Assert.True(keeper.Due(Start.AddSeconds(2), Working, Present));
     }
 
     [Fact]
     public void AnIdlePlayerIsLeftToTheGamesOwnTimer()
     {
         var keeper = new StayActive();
-        for (var i = 0; i < 600; i++) Assert.False(keeper.Due(Start.AddSeconds(i), Working with { Working = false }));
+        for (var i = 0; i < 600; i++) Assert.False(keeper.Due(Start.AddSeconds(i), Working with { Working = false }, Present));
     }
 
     [Fact]
@@ -48,17 +50,49 @@ public class StayActiveTests
     {
         var keeper = new StayActive();
         var idle = Working with { Working = false };
-        Assert.True(keeper.Due(Start.AddSeconds(1), idle with { MovedByUs = Start.AddMilliseconds(900) }));
-        Assert.True(keeper.Due(Start.AddSeconds(2), idle with { MovedByUs = Start.AddMilliseconds(900) }));
-        Assert.False(keeper.Due(Start.AddSeconds(5), idle with { MovedByUs = Start.AddMilliseconds(900) }));
+        Assert.True(keeper.Due(Start.AddSeconds(1), idle with { MovedByUs = Start.AddMilliseconds(900) }, Present));
+        Assert.True(keeper.Due(Start.AddSeconds(2), idle with { MovedByUs = Start.AddMilliseconds(900) }, Present));
+        Assert.False(keeper.Due(Start.AddSeconds(5), idle with { MovedByUs = Start.AddMilliseconds(900) }, Present));
     }
 
     [Fact]
     public void ACharacterAlreadyAwayIsNeverTouchedAndWorkResumesOnceTheyAreBack()
     {
         var keeper = new StayActive();
-        for (var i = 0; i < 60; i++) Assert.False(keeper.Due(Start.AddSeconds(i), Working with { Away = true }));
-        Assert.True(keeper.Due(Start.AddSeconds(60), Working));
+        for (var i = 0; i < 60; i++) Assert.False(keeper.Due(Start.AddSeconds(i), Working, () => true));
+        Assert.True(keeper.Due(Start.AddSeconds(60), Working, Present));
+    }
+
+    [Fact]
+    public void WhetherTheCharacterIsAwayIsOnlyAskedWhenAResetIsOtherwiseDue()
+    {
+        var keeper = new StayActive();
+        var asked = 0;
+        bool Away()
+        {
+            asked++;
+            return false;
+        }
+        // Sixty frames in one second of work: asked once. An idle player, the setting off, logged out: never.
+        for (var frame = 0; frame < 60; frame++) keeper.Due(Start.AddMilliseconds(frame * 16), Working, Away);
+        Assert.Equal(1, asked);
+        for (var i = 1; i < 30; i++)
+        {
+            keeper.Due(Start.AddSeconds(i), Working with { Working = false }, Away);
+            keeper.Due(Start.AddSeconds(i), Working with { Enabled = false }, Away);
+            keeper.Due(Start.AddSeconds(i), Working with { LoggedIn = false }, Away);
+        }
+        Assert.Equal(1, asked);
+    }
+
+    [Fact]
+    public void TimersThatReadAsRealCountsOfSecondsLookReal()
+    {
+        Assert.True(StayActive.TimersLookReal(afkTimer: 12.5f, inputTimer: 3f, contentInputTimer: 0f));
+        Assert.True(StayActive.TimersLookReal(afkTimer: -1f, inputTimer: 4000f, contentInputTimer: 0f));
+        Assert.False(StayActive.TimersLookReal(afkTimer: float.NaN, inputTimer: 3f, contentInputTimer: 0f));
+        Assert.False(StayActive.TimersLookReal(afkTimer: 0f, inputTimer: float.PositiveInfinity, contentInputTimer: 0f));
+        Assert.False(StayActive.TimersLookReal(afkTimer: 0f, inputTimer: 0f, contentInputTimer: 3.4e38f));
     }
 
     [Fact]
@@ -87,7 +121,7 @@ public class StayActiveTests
         {
             now = now.AddSeconds(1);
             idleSeconds++;
-            if (keeper.Due(now, Working with { Working = working })) idleSeconds = 0;
+            if (keeper.Due(now, Working with { Working = working }, Present)) idleSeconds = 0;
         }
 
         for (var i = 0; i < 900; i++)

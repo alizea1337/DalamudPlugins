@@ -22,7 +22,9 @@ Ocean Fishing, the Diadem and Cosmic Exploration each have their own expedition 
 The game counts only your own keys, clicks and buttons as activity. With *Stay active during runs* (Security page,
 on by default), Provenance keeps the game's inactivity timers fresh while a run is working or its own movement is
 moving your character, including during stationary crafting and timed waits, so you aren't marked Away or logged out
-for inactivity. Pausing or stopping the run lets the game's own timers run as normal. A character who is already Away, by the game or by your own `/afk`, keeps that status.
+for inactivity. Pausing or stopping the run lets the game's own timers run as normal. A character who is already
+Away, by the game or by your own `/afk`, keeps that status. Typing `/afk` during a run stops this, so the game's
+inactivity log-out can then end the run.
 
 ### Why doesn't Provenance use the market board?
 
