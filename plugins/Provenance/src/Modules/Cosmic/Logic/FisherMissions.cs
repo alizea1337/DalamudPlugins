@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Provenance.Core.Logic.Fishing;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Cosmic.Logic;
 
@@ -68,11 +69,11 @@ public static class FisherMissions
         var firstBait = m.Baits.Count > 0 ? m.Baits[0].ItemId : 0;
 
         string? skip = null;
-        if (!m.IsFisherMission) skip = m.ClassJob == 18 && m.SecondClassJob == 0 ? m.WorkProblem ?? goal.SkipReason() ?? "Not a fisher mission" : "Not a fisher mission";
+        if (!m.IsFisherMission) skip = m.ClassJob == 18 && m.SecondClassJob == 0 ? m.WorkProblem ?? goal.SkipReason() ?? L("Not a fisher mission") : L("Not a fisher mission");
         else if (goal == GatherGoal.FishSpecified && (counting.Count == 0 || known.Count < counting.Count))
-            skip = "The fish it asks for aren't in Provenance's fish data";
+            skip = L("The fish it asks for aren't in Provenance's fish data");
         else if (Named(goal, m) && known.Count == 0)
-            skip = "The fish it scores aren't in Provenance's fish data";
+            skip = L("The fish it scores aren't in Provenance's fish data");
 
         // Hook whatever bites on "so many fish" (every fish counts), and where nothing is named and the hole's fish aren't
         // all known (a variety mission: fewer known than the kinds it asks for).
@@ -81,7 +82,7 @@ public static class FisherMissions
             : known.Count == 0 || known.Count < counting.Count);
         var targets = anyFish ? [] : Tackle(m, known, fishData, pouch);
         if (skip == null && (anyFish ? firstBait == 0 : targets.All(t => t.Bait == 0)))
-            skip = "No bait is known for its fish";
+            skip = L("No bait is known for its fish");
 
         var catchSpec = new MissionCatch
         {
@@ -133,8 +134,8 @@ public static class FisherMissions
     /// </summary>
     public static string? SkipReason(FisherPlan plan, bool holeKnown, bool standsKnown)
         => plan.SkipReason
-           ?? (!holeKnown ? "Its fishing hole isn't in Provenance's fish data"
-               : !standsKnown ? "No place to stand is known for its area" : null);
+           ?? (!holeKnown ? L("Its fishing hole isn't in Provenance's fish data")
+               : !standsKnown ? L("No place to stand is known for its area") : null);
 
     /// <summary>The mission hands out bait that runs out (by its kind, or by the counts it hands out).</summary>
     public static bool HasLimitedBait(CosmicMission m) => m.Goal.LimitedBait() || m.BaitBudget > 0;
@@ -216,9 +217,9 @@ public sealed class FisherTally
     /// <summary>"3 of 4 kinds", "12 of 18 fish", "2 of 3 asked for", "5 caught" for the status line and the log.</summary>
     public string Describe() => mission.Goal switch
     {
-        GatherGoal.FishVariety or GatherGoal.FishVarietyLimitedBait => $"{Kinds} of {mission.FishVariety} kinds",
-        GatherGoal.FishAny => $"{Total} of {mission.FishCount} fish",
-        GatherGoal.FishSpecified => $"{mission.Targets.Sum(t => Math.Min(t.Count, caught.GetValueOrDefault(t.ItemId)))} of {mission.Targets.Sum(t => t.Count)} asked for",
-        _ => $"{Total} caught",
+        GatherGoal.FishVariety or GatherGoal.FishVarietyLimitedBait => L($"{Kinds} of {mission.FishVariety} kinds"),
+        GatherGoal.FishAny => L($"{Total} of {mission.FishCount} fish"),
+        GatherGoal.FishSpecified => L($"{mission.Targets.Sum(t => Math.Min(t.Count, caught.GetValueOrDefault(t.ItemId)))} of {mission.Targets.Sum(t => t.Count)} asked for"),
+        _ => L($"{Total} caught"),
     };
 }

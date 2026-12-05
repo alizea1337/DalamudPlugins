@@ -8,6 +8,7 @@ using FFXIVClientStructs.FFXIV.Client.Game.UI;
 using FFXIVClientStructs.FFXIV.Client.Game.WKS;
 using Provenance.Core.Game;
 using Provenance.Modules.Cosmic.Logic;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Cosmic.Game;
 
@@ -30,7 +31,7 @@ internal static unsafe class Cosmic
 
     /// <summary>The unlock quest's name, for the planet picker: "Go Forth, Brave Explorers".</summary>
     public static string UnlockQuestName(Planet p)
-        => Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Quest>().GetRowOrDefault(65536 + UnlockQuests[(int)p])?.Name.ExtractText() ?? "its quest";
+        => Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Quest>().GetRowOrDefault(65536 + UnlockQuests[(int)p])?.Name.ExtractText() ?? L("its quest");
 
     private static WKSManager* Manager => WKSManager.Instance();
 
@@ -143,9 +144,9 @@ internal static unsafe class Cosmic
     /// <summary>The game or mission condition that presently prevents reporting.</summary>
     public static string? ReportBlocker(bool gatherer, CosmicMission? mission = null)
     {
-        if (mission != null && ActiveMission != mission.Id) return "the active mission changed";
+        if (mission != null && ActiveMission != mission.Id) return L("the active mission changed");
         if (mission is { Mastery: true })
-            return AbandonBlocker(gatherer) ?? (CanReport(mission) ? null : "the first mastery score target has not been reached");
+            return AbandonBlocker(gatherer) ?? (CanReport(mission) ? null : L("the first mastery score target has not been reached"));
         return StellarGathering.ReportBlocker(GatheringWindowOpen, Busy, Scene.Busy, Rank, gatherer);
     }
 

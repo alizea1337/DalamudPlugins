@@ -9,6 +9,7 @@ using Provenance.Core.UI.Pages;
 using Provenance.Core.UI.Theme;
 using Provenance.Modules.Deliveries.Logic;
 using Provenance.Modules.Deliveries.Run;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Deliveries.UI;
 
@@ -32,12 +33,12 @@ internal sealed class DeliveryCompact : ICompactView
         {
             var loop = module.Loop;
             if (!loop.Active)
-                return new(Palette.TextFaint, "Custom Deliveries", "not running", null, $"{Game.Deliveries.Remaining} of {Game.Deliveries.WeeklyAllowance} left this week");
-            var detail = loop.Paused ? "paused" : loop.Pausing ? "pausing after this craft" : loop.Visiting is { } c ? c.Name : loop.Status;
+                return new(Palette.TextFaint, L("Custom Deliveries"), L("not running"), null, L($"{Game.Deliveries.Remaining} of {Game.Deliveries.WeeklyAllowance} left this week"));
+            var detail = loop.Paused ? L("paused") : loop.Pausing ? L("pausing after this craft") : loop.Visiting is { } c ? c.Name : loop.Status;
             float? fraction = loop.Planned > 0 ? Math.Clamp(loop.DeliveredThisRound / (float)loop.Planned, 0f, 1f) : null;
-            var title = loop.PursuingTitles ? $"Custom Deliveries · {DeliveryRun.GoalName(DeliveryGoal.Achievements)}" : "Custom Deliveries";
+            var title = loop.PursuingTitles ? $"{L("Custom Deliveries")} · {DeliveryRun.GoalName(DeliveryGoal.Achievements)}" : L("Custom Deliveries");
             return new(loop.Paused || loop.Pausing ? Palette.Warn : Palette.Accent, title, detail, fraction,
-                $"{loop.Delivered} delivered, {Game.Deliveries.Remaining} left this week");
+                L($"{loop.Delivered} delivered, {Game.Deliveries.Remaining} left this week"));
         }
     }
 
@@ -73,10 +74,10 @@ internal sealed class DeliveryCompact : ICompactView
             if (loop.Active) return DeliveriesPage.DeliveryRunActions(loop).ToList();
             return new List<FooterAction>
             {
-                new("Start", Ui.Kind.Primary, FontAwesomeIcon.Play, () => _ = DeliveriesPage.OnFramework("start custom deliveries", () =>
+                new(L("Start"), Ui.Kind.Primary, FontAwesomeIcon.Play, () => _ = DeliveriesPage.OnFramework(L("start custom deliveries"), () =>
                 {
-                    if (loop.Start() is { } why) Services.Chat.PrintError("[Provenance] Can't start the custom deliveries: " + why);
-                }), Tooltip: "Starts the custom deliveries."),
+                    if (loop.Start() is { } why) Services.Chat.PrintError("[Provenance] " + L($"Can't start the custom deliveries: {why}"));
+                }), Tooltip: L("Starts the custom deliveries.")),
             };
         }
     }

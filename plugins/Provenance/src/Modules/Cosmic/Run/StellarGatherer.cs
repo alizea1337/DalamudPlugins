@@ -16,6 +16,7 @@ using Provenance.Core.Workers.Gathering;
 using Provenance.Modules.Cosmic.Data;
 using Provenance.Modules.Cosmic.Game;
 using Provenance.Modules.Cosmic.Logic;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Cosmic.Run;
 
@@ -151,7 +152,7 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
         Reason = "";
         initialised = false;
         step = Step.Starting;
-        Status = "Waiting for the mission to load";
+        Status = L("Waiting for the mission to load");
     }
 
     private void StartReady()
@@ -187,7 +188,7 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
         if (!exact)
             DebugLog.Write("stellar", $"carried on: visits counted from now (collected counters {Game.Cosmic.Collected.Total}/{Game.Cosmic.Collected.Individual})");
         step = Step.Prepare;
-        Status = "Starting the mission";
+        Status = L("Starting the mission");
     }
 
     /// <summary>
@@ -199,7 +200,7 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
         if (!initialised || mission?.Id != m.Id || Finished) { Begin(m, taken, exact, character); return; }
         readWait = new();
         step = Step.Resuming;
-        Status = "Waiting for the mission to load";
+        Status = L("Waiting for the mission to load");
     }
 
     private void ResumeReady()
@@ -213,7 +214,7 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
         target = -1;
         DebugLog.Write("stellar", $"resumed mission {m.Id}: visits {visits}, round {tour.Rounds}, score {Game.Cosmic.Score}");
         step = Step.Prepare;
-        Status = "Carrying on with the mission";
+        Status = L("Carrying on with the mission");
     }
 
     public void Cancel()
@@ -257,13 +258,13 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
         if (observation == StellarObservation.Wait) return;
         if (step is Step.Starting or Step.Resuming && observation != StellarObservation.Active)
         {
-            Failure = observation == StellarObservation.Unavailable ? "The mission data could not be read in time." : "The active mission or class changed.";
+            Failure = observation == StellarObservation.Unavailable ? L("The mission data could not be read in time.") : L("The active mission or class changed.");
             Finish(observation == StellarObservation.Expired ? StellarResult.Failed : StellarResult.Interrupted, Failure);
             return;
         }
         if (observation != StellarObservation.Active)
         {
-            Failure = observation == StellarObservation.Unavailable ? "The mission data could not be read in time." : "The active gathering mission or class changed.";
+            Failure = observation == StellarObservation.Unavailable ? L("The mission data could not be read in time.") : L("The active gathering mission or class changed.");
             var result = session.Expired(live) ? StellarResult.Failed : StellarResult.Interrupted;
             if (step != Step.Leave) { StartLeaving(result, Failure); return; }
             pending = result;
@@ -279,7 +280,7 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
         if (access == NodeAccess.Pending || DateTime.UtcNow < waitUntil) return;
         if (Services.Condition[ConditionFlag.ExecutingGatheringAction] || Services.Condition[ConditionFlag.Casting]) { Wait(0.1); return; }
         if (Services.Objects.LocalPlayer is not { } me) return;
-        if (Game.Cosmic.Failed) { Fail("The mission failed."); return; }
+        if (Game.Cosmic.Failed) { Fail(L("The mission failed.")); return; }
         var (verdict, why) = StellarGathering.Decide(new StellarState
         {
             Goal = mission.Goal,
@@ -303,7 +304,7 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
         {
             var reducing = reduction.Tick();
             if (reduction.Failure is { } problem) { Fail(problem); return; }
-            if (reducing) { Status = "Reducing the mission's collectables"; return; }
+            if (reducing) { Status = L("Reducing the mission's collectables"); return; }
         }
         if (Scene.Busy) return;
         switch (step)
@@ -380,20 +381,20 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
         DebugLog.Write("stellar", $"next point {target} ({points[target].Id}); order [{string.Join(",", tour.Order(me.Position))}], round {tour.Rounds}");
         var landing = points[target].Landing;
         var dest = landing;
-        travel.GoTo("a gathering point", mission.Planet.Territory(), new Vector2(landing.X, landing.Z), 3f, () => dest, landing.Y);
+        travel.GoTo(L("a gathering point"), mission.Planet.Territory(), new Vector2(landing.X, landing.Z), 3f, () => dest, landing.Y);
         step = Step.Travel;
-        Status = "Going to a gathering point";
+        Status = L("Going to a gathering point");
     }
 
     private void TravelTick()
     {
         travel.Tick();
-        Status = travel.Status.Length > 0 ? travel.Status : "Going to a gathering point";
+        Status = travel.Status.Length > 0 ? travel.Status : L("Going to a gathering point");
         if (travel.Current == Travel.State.Failed)
         {
-            log($"Couldn't get to a gathering point: {travel.Failure}", true);
+            log(L($"Couldn't get to a gathering point: {travel.Failure}"), true);
             if (target >= 0) tour.Done(target);
-            if (++travelFails > 3) { Fail("Couldn't get to the mission's gathering points."); return; }
+            if (++travelFails > 3) { Fail(L("Couldn't get to the mission's gathering points.")); return; }
             step = Step.Choose;
             Wait(1);
             return;
@@ -409,21 +410,21 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
     /// <summary>No route and no point found yet: around the mission area until gathering points show.</summary>
     private void StartSearch()
     {
-        if (mission.Marker is not { } marker) { Fail("The mission's area isn't known, and there's no route for it."); return; }
+        if (mission.Marker is not { } marker) { Fail(L("The mission's area isn't known, and there's no route for it.")); return; }
         if (++searches > 6) { emptyRounds = EmptyRounds; DebugLog.Write("stellar", "searched the area 6 times without a gathering point"); return; }
         var centre = new Vector2(marker.X, marker.Z);
         var to = searches == 1 ? centre : centre + new Vector2(MathF.Cos(searches * 2.1f), MathF.Sin(searches * 2.1f)) * marker.Radius * 0.6f;
-        travel.GoTo("the mission area", mission.Planet.Territory(), to, 15f, null);
+        travel.GoTo(L("the mission area"), mission.Planet.Territory(), to, 15f, null);
         step = Step.Search;
-        Status = "Looking for the mission's gathering points";
+        Status = L("Looking for the mission's gathering points");
     }
 
     private void SearchTick(IGameObject me)
     {
         if (FindInArea(me)) { step = Step.Choose; return; }
         travel.Tick();
-        Status = travel.Status.Length > 0 ? travel.Status : "Looking for the mission's gathering points";
-        if (travel.Current == Travel.State.Failed) { Fail("Couldn't get to the mission area: " + travel.Failure); return; }
+        Status = travel.Status.Length > 0 ? travel.Status : L("Looking for the mission's gathering points");
+        if (travel.Current == Travel.State.Failed) { Fail(L($"Couldn't get to the mission area: {travel.Failure}")); return; }
         if (travel.Current != Travel.State.Arrived) return;
         Prospect();
         if (!FindInArea(me)) StartSearch();
@@ -478,7 +479,7 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
             // The points only show with Prospect / Triangulate, which works on foot.
             if (mounted) ActionManager.Instance()->UseAction(ActionType.GeneralAction, LandOrDismount);
             else Prospect();
-            Status = "Looking for the gathering point";
+            Status = L("Looking for the gathering point");
             Wait(1);
             return;
         }
@@ -491,7 +492,7 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
         }
         if (DateTime.UtcNow > deadline)
         {
-            log("Couldn't open a gathering point in time; on to the next.", false);
+            log(L("Couldn't open a gathering point in time; on to the next."), false);
             tour.Done(target);
             step = Step.Choose;
             return;
@@ -502,14 +503,14 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
             {
                 // Opening didn't land us: land first.
                 ActionManager.Instance()->UseAction(ActionType.GeneralAction, LandOrDismount);
-                Status = "Landing";
+                Status = L("Landing");
                 Wait(1.2);
                 return;
             }
             if (!mounted && !cordialTried && TopUpGp()) return;
             if (!mounted) Prospect();
-            if (++interactTries > 5) { log("A gathering point wouldn't open; on to the next.", false); tour.Done(target); step = Step.Choose; return; }
-            Status = "Opening the gathering point";
+            if (++interactTries > 5) { log(L("A gathering point wouldn't open; on to the next."), false); tour.Done(target); step = Step.Choose; return; }
+            Status = L("Opening the gathering point");
             InteractWith(live);
             Wait(1.2);
             return;
@@ -517,7 +518,7 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
         if (mounted)
         {
             ActionManager.Instance()->UseAction(ActionType.GeneralAction, LandOrDismount);
-            Status = "Landing";
+            Status = L("Landing");
             Wait(1.2);
             return;
         }
@@ -525,7 +526,7 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
         // Provenance's own navigation couldn't make the last walk: said once, and opened from here (no new walk).
         if (approachWalks is > 0 and < 2 && Vnav.Failure is { Retryable: false } navWhy)
         {
-            log($"Walking up to the gathering point: {navWhy.Text}", false);
+            log(L($"Walking up to the gathering point: {navWhy.Text}"), false);
             approachWalks = 2;
         }
         Vnav.Stop();
@@ -538,7 +539,7 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
             return;
         }
         approachWalks++;
-        Status = "Walking up to the gathering point";
+        Status = L("Walking up to the gathering point");
         var goal = Vnav.NearestPoint(live.Position, 3f, 4f) ?? live.Position;
         if (!Vnav.MoveCloseTo(goal, false, 0.8f, mayMount: false)) Vnav.MoveTo(goal, false, mayMount: false);
         walkUntil = DateTime.UtcNow.AddSeconds(8);
@@ -554,7 +555,7 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
         cordialTried = true;
         if (!core.Config.Run.UseCordials || !(mission.WorkGoal.Estimable() || mission.WorkGoal.HasCollectables() || reduction != null) || Services.Objects.LocalPlayer is not { } p) return false;
         if (GpBudget.Pick(Cordials.Ready(), (int)p.CurrentGp, (int)p.MaxGp, (int)p.MaxGp) is not { } cordial || !Cordials.Drink(cordial)) return false;
-        log($"Drank a {Cordials.Name(cordial)} (+{cordial.Gp} GP) before the gathering point.", false);
+        log(L($"Drank a {Cordials.Name(cordial)} (+{cordial.Gp} GP) before the gathering point."), false);
         Wait(1.5);
         return true;
     }
@@ -584,7 +585,7 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
                                   + $"chain so far {chain}, Greater Reach lit {GatherActions.HasStatus(GreaterReachStatus)}, score {nodeScoreAtOpen}, rank {Game.Cosmic.Rank}, "
                                   + $"collected {total}/{single}, time left {SecondsLeft()?.ToString("0") ?? "?"} s");
         step = Step.Node;
-        Status = "Gathering";
+        Status = L("Gathering");
     }
 
     private void OnPointClosed()
@@ -700,7 +701,7 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
         if (slot.Collectable)
         {
             if (reduction != null) reduction.ObserveSource(slot.ItemId, mission.Targets[0].ItemId);
-            Status = "Gathering a collectable";
+            Status = L("Gathering a collectable");
             window.Gather(slot.Index);
             Wait(0.8);
             return;
@@ -756,7 +757,7 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
         }
         DebugLog.Write("stellar", $"point {target}: attempts {state.Integrity}/{state.MaxIntegrity}, GP {state.Gp}/{state.MaxGp}, boon {state.BoonChance}%, chain {nodeHits} "
                                   + $"(mission {chain}), eureka {state.Eureka}, reach lit {reachLit}, gifts [{string.Join(",", active)}], score {Game.Cosmic.Score} -> {action}");
-        Status = $"Gathering (score {Game.Cosmic.Score:N0}, {RankText()})";
+        Status = L($"Gathering (score {Game.Cosmic.Score:N0}, {RankText()})");
         switch (action)
         {
             case GatherAction.Gather:
@@ -798,7 +799,7 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
                 return;
             }
         }
-        Status = mission.Goal == GatherGoal.TimeAttack ? "Gathering against the clock" : $"Gathering (score {Game.Cosmic.Score:N0}, {RankText()})";
+        Status = mission.Goal == GatherGoal.TimeAttack ? L("Gathering against the clock") : L($"Gathering (score {Game.Cosmic.Score:N0}, {RankText()})");
         if (window.Integrity < window.MaxIntegrity && GatherActions.HasStatus(GatherActions.EurekaMoment) && GatherActions.Learned(GatherAction.Wise, GameState.JobLevel(job)))
         {
             plan = null;
@@ -813,7 +814,7 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
                 solving = GatherSolver.SolveAsync(input);
             }
             if (solving == null) { window.Gather(slot.Index); Wait(0.5); return; }
-            if (!solving.IsCompleted) { Status = "Working out the best actions"; Wait(0.05); return; }
+            if (!solving.IsCompleted) { Status = L("Working out the best actions"); Wait(0.05); return; }
             var actions = solving.IsCompletedSuccessfully ? solving.Result : Array.Empty<GatherAction>();
             DebugLog.Write("stellar", $"point {target}, item {slot.ItemId}: plan [{string.Join(",", actions)}] at attempts {window.Integrity}/{window.MaxIntegrity}, GP {Services.Objects.LocalPlayer?.CurrentGp}");
             plan = actions.GetEnumerator();
@@ -861,7 +862,7 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
             highStandard, GatherActions.HasStatus(GatherActions.CollectorsStandard), 99);
         var (aim, _) = CollectableRotation.Scores(state);
         var charges = mission.Action == StellarAction.CollectorsStandard ? DutyActions.Charges(CosmicData.CollectorsStellarStandard) : 0;
-        Status = $"Collectable: {w.Collectability} of {aim} (score {Game.Cosmic.Score:N0}, {RankText()})";
+        Status = L($"Collectable: {w.Collectability} of {aim} (score {Game.Cosmic.Score:N0}, {RankText()})");
         if (DateTime.UtcNow - standardAt > TimeSpan.FromSeconds(2)
             && StellarGathering.UseStellarStandard(charges, highStandard, w.Collectability, aim, w.Integrity, w.MeticulousGain, w.ScourGain))
         {
@@ -877,8 +878,8 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
         Wait(0.6);
     }
 
-    private string RankText() => mission.Mastery ? $"mastery stage {mission.MasteryStage(Game.Cosmic.Score) + 1} of 3"
-        : Game.Cosmic.Rank == Tier.None ? "no medal yet" : Game.Cosmic.Rank.ToString().ToLowerInvariant();
+    private string RankText() => mission.Mastery ? L($"mastery stage {mission.MasteryStage(Game.Cosmic.Score) + 1} of 3")
+        : Game.Cosmic.Rank == Tier.None ? L("no medal yet") : Game.Cosmic.Rank.Word();
 
     // ------------------------------------------------------------------ ending
 
@@ -893,7 +894,7 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
         pendingReason = why;
         gathering.Departure ??= new GatheringDeparture(DateTimeOffset.UtcNow, gathering.Opening);
         step = Step.Leave;
-        Status = result == StellarResult.Report ? "Leaving the gathering point to report" : "Leaving the gathering point";
+        Status = result == StellarResult.Report ? L("Leaving the gathering point to report") : L("Leaving the gathering point");
         Leave();
     }
 
@@ -937,7 +938,7 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
         Outcome = result;
         Reason = why;
         step = Step.Done;
-        Status = result switch { StellarResult.Report => "Reporting", StellarResult.Abandon => "Giving the mission up", _ => why };
+        Status = result switch { StellarResult.Report => L("Reporting"), StellarResult.Abandon => L("Giving the mission up"), _ => why };
     }
 
     private void Wait(double seconds) => waitUntil = DateTime.UtcNow.AddSeconds(seconds);

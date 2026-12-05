@@ -8,6 +8,7 @@ using Provenance.Core.Game;
 using Provenance.Core.Logic.SavedPlaces;
 using Provenance.Core.UI.Theme;
 using Provenance.Core.Workers;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.UI.Pages;
 
@@ -27,7 +28,7 @@ internal sealed class PlacesPage : Page
 {
     private const float LabelColumn = 170f;
     private const float RowIcon = 34f;
-    private static readonly string[] Rules = { "Craft where it's safe", "Go to the nearest place" };
+    private static string[] Rules => new[] { L("Craft where it's safe"), L("Go to the nearest place") };
 
     private string spotName = "";
     private int spotRadius = (int)SavedPlace.DefaultRadius;
@@ -44,7 +45,7 @@ internal sealed class PlacesPage : Page
 
     public PlacesPage(CoreContext core) : base(core) { }
 
-    public override string Title => "Places";
+    public override string Title => L("Places");
     public override FontAwesomeIcon Icon => FontAwesomeIcon.MapMarkedAlt;
 
     private List<SavedPlace> List => Config.Places.List;
@@ -54,10 +55,10 @@ internal sealed class PlacesPage : Page
     {
         get
         {
-            if (Test.Running) return ("Going to a place", Palette.Accent);
-            if (List.Count == 0) return ("No places yet", Palette.TextFaint);
+            if (Test.Running) return (L("Going to a place"), Palette.Accent);
+            if (List.Count == 0) return (L("No places yet"), Palette.TextFaint);
             var craft = List.Count(p => p.CraftHere);
-            return ($"{Logic.Text.Words.Count(List.Count, "place")}, {craft} to craft at", Palette.TextFaint);
+            return (List.Count == 1 ? L($"1 place, {craft} to craft at") : L($"{List.Count} places, {craft} to craft at"), Palette.TextFaint);
         }
     }
 
@@ -67,8 +68,7 @@ internal sealed class PlacesPage : Page
         var w = MathF.Min(ImGui.GetContentRegionAvail().X, 760 * s);
         if (!Ui.Collecting)
         {
-            Ui.Heading("Places", "Choose where the run crafts and where it goes when it ends. By default it picks the nearest ticked place by travel time, "
-                                 + "with places in this zone first. When several are about as near, it picks one at random.");
+            Ui.Heading(L("Places"), L("Choose where the run crafts and where it goes when it ends. By default it picks the nearest ticked place by travel time, with places in this zone first. When several are about as near, it picks one at random."));
             ImGui.Dummy(new Vector2(0, 2 * s));
             DrawOldNote(w);
         }
@@ -101,8 +101,8 @@ internal sealed class PlacesPage : Page
         Ui.BeginCard(width: w);
         Ui.Icon(FontAwesomeIcon.InfoCircle, Palette.TextMuted, small: true);
         ImGui.SameLine(0, 8 * s);
-        Ui.Wrapped("Your earlier crafting spot and end-of-run place weren't moved here: add them again.", Palette.TextMuted);
-        if (Ui.LinkButton("Dismiss", Palette.TextMuted, null, null, "##oldplaces"))
+        Ui.Wrapped(L("Your earlier crafting spot and end-of-run place weren't moved here: add them again."), Palette.TextMuted);
+        if (Ui.LinkButton(L("Dismiss"), Palette.TextMuted, null, null, "##oldplaces"))
         {
             places.OldPlacesNoteDismissed = true;
             Config.Save();
@@ -116,8 +116,7 @@ internal sealed class PlacesPage : Page
     {
         var s = Ui.S;
         Ui.BeginCard(width: w);
-        using (Ui.Section("Your places", "Tick \"Craft here\" where the run may craft and \"Go here when a run ends\" where it may go afterwards. "
-                                         + "Go makes the trip now, the way a run would, so you can watch it.", small: true))
+        using (Ui.Section(L("Your places"), L("Tick \"Craft here\" where the run may craft and \"Go here when a run ends\" where it may go afterwards. Go makes the trip now, the way a run would, so you can watch it."), small: true))
         {
             if (!Ui.Collecting)
             {
@@ -166,8 +165,8 @@ internal sealed class PlacesPage : Page
 
         // The buttons, from the right edge: Remove, then Go.
         var armed = removeArmed is { } r && r.Id == p.Id && DateTime.UtcNow < r.Until;
-        var removeW = armed ? Ui.ButtonWidth("Remove?") : 30 * s;
-        var goLabel = going ? "Stop" : "Go";
+        var removeW = armed ? Ui.ButtonWidth(L("Remove?")) : 30 * s;
+        var goLabel = going ? L("Stop") : L("Go");
         var goIcon = going ? FontAwesomeIcon.Stop : FontAwesomeIcon.Route;
         var goW = Ui.ButtonWidth(goLabel, goIcon);
         var right = start.X + inner;
@@ -175,9 +174,9 @@ internal sealed class PlacesPage : Page
         ImGui.SetCursorScreenPos(new Vector2(right - removeW, armed ? buttonsY : buttonsY + 2 * s));
         if (armed)
         {
-            if (Ui.Button("Remove?", Ui.Kind.Danger, id: "##placeremove" + p.Id)) Remove(p);
+            if (Ui.Button(L("Remove?"), Ui.Kind.Danger, id: "##placeremove" + p.Id)) Remove(p);
         }
-        else if (Ui.IconButton("##placeremove" + p.Id, FontAwesomeIcon.TrashAlt, "Remove this place", Ui.Kind.Danger))
+        else if (Ui.IconButton("##placeremove" + p.Id, FontAwesomeIcon.TrashAlt, L("Remove this place"), Ui.Kind.Danger))
             removeArmed = (p.Id, DateTime.UtcNow.AddSeconds(3));
         ImGui.SetCursorScreenPos(new Vector2(right - removeW - 8 * s - goW, buttonsY));
         if (going)
@@ -186,9 +185,9 @@ internal sealed class PlacesPage : Page
         }
         else
         {
-            var goWhy = inTour ? "Go works on the Places page, once the tour is over." : Test.Blocked ? "A run is going." : Test.Running ? "On the way to another place." : why;
+            var goWhy = inTour ? L("Go works on the Places page, once the tour is over.") : Test.Blocked ? L("A run is going.") : Test.Running ? L("On the way to another place.") : why;
             if (Ui.Button(goLabel, Ui.Kind.Secondary, goIcon, enabled: goWhy == null,
-                    tooltip: goWhy ?? "Travels there now, the way a run would, so you can check that it gets there.", id: "##placego" + p.Id))
+                    tooltip: goWhy ?? L("Travels there now, the way a run would, so you can check that it gets there."), id: "##placego" + p.Id))
                 Go(p);
         }
         var textRight = right - removeW - 8 * s - goW - 14 * s;
@@ -201,7 +200,7 @@ internal sealed class PlacesPage : Page
             using (Ui.F.Strong.Push()) Ui.Text(Ui.Fit(PlaceWords.Title(p), MathF.Max(60 * s, textRight - x)), reachable ? Palette.Text : Palette.TextMuted);
             var chips = new List<string>();
             if (p.Name.Trim().Length > 0) chips.Add(PlaceWords.KindName(p.Kind));
-            if (p.HasPoint) chips.Add($"within {p.Radius:0.#} {(Math.Abs(p.Radius - 1) < 0.01f ? "yalm" : "yalms")}");
+            if (p.HasPoint) chips.Add(Math.Abs(p.Radius - 1) < 0.01f ? L($"within {p.Radius:0.#} yalm") : L($"within {p.Radius:0.#} yalms"));
             foreach (var chip in chips)
             {
                 if (ImGui.GetItemRectMax().X + 8 * s + Ui.ChipWidth(chip) > textRight) break;
@@ -212,7 +211,7 @@ internal sealed class PlacesPage : Page
             using (Ui.F.Small.Push())
             {
                 var zone = PlaceWords.Describe(p);
-                var away = state == null || !reachable ? "" : state.There ? "Here now" : Away(state.Seconds);
+                var away = state == null || !reachable ? "" : state.There ? L("Here now") : Away(state.Seconds);
                 var awayW = away.Length > 0 ? ImGui.CalcTextSize(away).X + 10 * s : 0;
                 Ui.Text(Ui.Fit(zone, MathF.Max(60 * s, textRight - x - awayW)), Palette.TextMuted);
                 if (away.Length > 0)
@@ -239,11 +238,11 @@ internal sealed class PlacesPage : Page
         // What it's for.
         ImGui.PushID(p.Id);
         var craft = p.CraftHere;
-        if (Ui.Checkbox("Craft here", ref craft, search: false, width: 150)) { p.CraftHere = craft; Config.Save(); }
+        if (Ui.Checkbox(L("Craft here"), ref craft, search: false, width: 150)) { p.CraftHere = craft; Config.Save(); }
         ImGui.SameLine(0, 0);
         ImGui.SetCursorScreenPos(new Vector2(x + 150 * s, ImGui.GetCursorScreenPos().Y));
         var after = p.AfterRun;
-        if (Ui.Checkbox("Go here when a run ends", ref after, search: false, width: 240)) { p.AfterRun = after; Config.Save(); }
+        if (Ui.Checkbox(L("Go here when a run ends"), ref after, search: false, width: 240)) { p.AfterRun = after; Config.Save(); }
         ImGui.PopID();
 
         // The trip from Go: what it does, or how it ended.
@@ -272,9 +271,9 @@ internal sealed class PlacesPage : Page
     /// <summary>"about 40 s away", "about 3 min away".</summary>
     private static string Away(double seconds)
     {
-        if (seconds < 5) return "a few steps away";
-        if (seconds < 60) return $"about {Math.Round(seconds / 5) * 5:0} s away";
-        return $"about {Math.Max(1, Math.Round(seconds / 60)):0} min away";
+        if (seconds < 5) return L("a few steps away");
+        if (seconds < 60) return L($"about {Math.Round(seconds / 5) * 5:0} s away");
+        return L($"about {Math.Max(1, Math.Round(seconds / 60)):0} min away");
     }
 
     /// <summary>Sets off for the place, on the framework thread (the trip reads the house and the character).</summary>
@@ -305,36 +304,36 @@ internal sealed class PlacesPage : Page
     {
         var s = Ui.S;
         Ui.BeginCard(width: w);
-        using (Ui.Section("Add a place", List.Count == 0 && !Ui.Collecting
-                   ? "No places yet. Pick an inn room or one of your houses, or stand somewhere and save the spot."
-                   : "An inn room, a house or apartment, or the spot where you stand.", small: true))
+        using (Ui.Section(L("Add a place"), List.Count == 0 && !Ui.Collecting
+                   ? L("No places yet. Pick an inn room or one of your houses, or stand somewhere and save the spot.")
+                   : L("An inn room, a house or apartment, or the spot where you stand."), small: true))
         { }
         ImGui.Dummy(new Vector2(0, 6 * s));
         var fieldW = MathF.Min(380 * s, Ui.CardInnerWidth - LabelColumn * s);
 
-        const string innText = "The cities' inn rooms. The run talks to the innkeeper and takes the room; one the innkeeper doesn't offer yet shows here once that's known.";
-        using (Ui.Setting("Inn room", innText))
+        var innText = L("The cities' inn rooms. The run talks to the innkeeper and takes the room; one the innkeeper doesn't offer yet shows here once that's known.");
+        using (Ui.Setting(L("Inn room"), innText))
         {
-            Label("Inn room");
+            Label(L("Inn room"));
             var catalog = Plans.Catalog;
-            if (Ui.DropdownField("##placeinn", null, "Pick an inn", fieldW, FontAwesomeIcon.Bed))
+            if (Ui.DropdownField("##placeinn", null, L("Pick an inn"), fieldW, FontAwesomeIcon.Bed))
             {
                 inns = (catalog?.Inns ?? Array.Empty<Data.GameCatalog.Inn>())
                     .Select(i => new GameCatalogInns(i, List.Any(p => p.Kind == PlaceKind.InnRoom && !p.HasPoint && p.InnNpc == i.NpcId),
                         Context.PlaceWatch.InnClosed(i.NpcId))).ToList();
                 innItems = inns.Select(i => new DropdownItem(i.Inn.City, i.Inn.NpcName, Disabled: i.Listed || i.Closed,
-                    Tooltip: i.Closed ? "The innkeeper didn't offer this room: it isn't open to you yet." : i.Listed ? "Already in your places." : null)).ToList();
+                    Tooltip: i.Closed ? L("The innkeeper didn't offer this room: it isn't open to you yet.") : i.Listed ? L("Already in your places.") : null)).ToList();
             }
-            var pick = Ui.DropdownList("##placeinn", innItems, -1, "No inns found in the game data.");
-            if (pick >= 0 && inns != null && !inns[pick].Listed && !inns[pick].Closed) Add(PlaceCapture.FromInn(inns[pick].Inn), "Inn room in " + inns[pick].Inn.City);
+            var pick = Ui.DropdownList("##placeinn", innItems, -1, L("No inns found in the game data."));
+            if (pick >= 0 && inns != null && !inns[pick].Listed && !inns[pick].Closed) Add(PlaceCapture.FromInn(inns[pick].Inn), L($"Inn room in {inns[pick].Inn.City}"));
         }
         ImGui.Dummy(new Vector2(0, 6 * s));
 
-        const string homeText = "Your house, your free company's, a shared house or your apartment, from the teleport list. The run teleports there and goes in.";
-        using (Ui.Setting("House or apartment", homeText))
+        var homeText = L("Your house, your free company's, a shared house or your apartment, from the teleport list. The run teleports there and goes in.");
+        using (Ui.Setting(L("House or apartment"), homeText))
         {
-            Label("House or apartment");
-            if (Ui.DropdownField("##placehome", null, "Pick from your teleport list", fieldW, FontAwesomeIcon.Home))
+            Label(L("House or apartment"));
+            if (Ui.DropdownField("##placehome", null, L("Pick from your teleport list"), fieldW, FontAwesomeIcon.Home))
             {
                 homes = Context.PlaceWatch.Homes.ToList();
                 homeItems = homes.Select(h =>
@@ -342,24 +341,23 @@ internal sealed class PlacesPage : Page
                     var listed = List.Any(p => p.IsHome && !p.HasPoint && PlaceCapture.Matches(p, h));
                     var chambers = PlaceCapture.IsChambers(h);
                     return new DropdownItem(h.Estate ?? h.Name, Disabled: listed || chambers,
-                        Tooltip: chambers ? "A run can't open private chambers yet; pick the free company house to craft in its main rooms."
-                            : listed ? "Already in your places." : null);
+                        Tooltip: chambers ? L("A run can't open private chambers yet; pick the free company house to craft in its main rooms.")
+                            : listed ? L("Already in your places.") : null);
                 }).ToList();
             }
-            var pick = Ui.DropdownList("##placehome", homeItems, -1, "No house or apartment in this character's teleport list.");
+            var pick = Ui.DropdownList("##placehome", homeItems, -1, L("No house or apartment in this character's teleport list."));
             if (pick >= 0 && homes != null && homeItems != null && !homeItems[pick].Disabled)
                 Add(PlaceCapture.FromHome(homes[pick], Context.PlaceWatch.World), homes[pick].Estate ?? homes[pick].Name);
         }
         ImGui.Dummy(new Vector2(0, 6 * s));
 
-        const string spotText = "Saves where you stand, inside a house or out in the world. The run stops anywhere within the distance picked, so it doesn't "
-                                + "stand on the same spot every time.";
-        using (Ui.Setting("This spot", spotText))
+        var spotText = L("Saves where you stand, inside a house or out in the world. The run stops anywhere within the distance picked, so it doesn't stand on the same spot every time.");
+        using (Ui.Setting(L("This spot"), spotText))
         {
-            Label("This spot");
+            Label(L("This spot"));
             var nameW = MathF.Max(120 * s, fieldW - 150 * s);
             ImGui.SetNextItemWidth(nameW);
-            using (Ui.F.Body.Push()) ImGui.InputTextWithHint("##placename", "Name it, e.g. Market bench", ref spotName, 40);
+            using (Ui.F.Body.Push()) ImGui.InputTextWithHint("##placename", L("Name it, e.g. Market bench"), ref spotName, 40);
             // The name field is in the body font, so it stands taller than a slider in the default font: give the
             // slider the same height so both sit on one line.
             var nameH = ImGui.GetItemRectSize().Y;
@@ -370,15 +368,15 @@ internal sealed class PlacesPage : Page
             ImGui.SetNextItemWidth(140 * s);
             var pad = ImGui.GetStyle().FramePadding;
             ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(pad.X, pad.Y + MathF.Max(0, (nameH - ImGui.GetFrameHeight()) / 2)));
-            ImGui.SliderInt("##placeradius", ref spotRadius, 1, 10, spotRadius == 1 ? "within 1 yalm" : "within %d yalms");
+            ImGui.SliderInt("##placeradius", ref spotRadius, 1, 10, spotRadius == 1 ? L("within 1 yalm") : L("within %d yalms"));
             ImGui.PopStyleVar();
-            Ui.Tooltip("How far from the exact spot the run may stop.");
+            Ui.Tooltip(L("How far from the exact spot the run may stop."));
             ImGui.Dummy(new Vector2(0, 2 * s));
             ImGui.SetCursorPosX(ImGui.GetCursorPosX() + LabelColumn * s);
             var named = spotName.Trim().Length > 0;
-            var blocked = Test.Running ? "Wait for the trip to end." : !named ? "Give the spot a name first." : null;
-            if (Ui.Button("Save where I'm standing", Ui.Kind.Secondary, FontAwesomeIcon.MapMarkerAlt, enabled: blocked == null,
-                    tooltip: blocked ?? "Saves your position now as a place.", id: "##placesave") && !Ui.Collecting)
+            var blocked = Test.Running ? L("Wait for the trip to end.") : !named ? L("Give the spot a name first.") : null;
+            if (Ui.Button(L("Save where I'm standing"), Ui.Kind.Secondary, FontAwesomeIcon.MapMarkerAlt, enabled: blocked == null,
+                    tooltip: blocked ?? L("Saves your position now as a place."), id: "##placesave") && !Ui.Collecting)
                 SaveSpot();
         }
 
@@ -411,7 +409,7 @@ internal sealed class PlacesPage : Page
         OnFramework(() =>
         {
             var (place, why) = PlaceCapture.Capture(Plans.Catalog, name, radius);
-            if (place == null) { note = (why ?? "Couldn't save it here.", true, DateTime.UtcNow.AddSeconds(10)); return; }
+            if (place == null) { note = (why ?? L("Couldn't save it here."), true, DateTime.UtcNow.AddSeconds(10)); return; }
             AddNow(place, $"\"{name}\"");
             spotName = "";
         });
@@ -425,7 +423,7 @@ internal sealed class PlacesPage : Page
         place.CraftHere = true;
         PlaceList.Add(List, place);
         Config.Save();
-        note = ($"Added {what}, ticked \"Craft here\".", false, DateTime.UtcNow.AddSeconds(8));
+        note = (L($"Added {what}, ticked \"Craft here\"."), false, DateTime.UtcNow.AddSeconds(8));
     }
 
     // ------------------------------------------------------------------ a zone with no crafting place
@@ -436,27 +434,27 @@ internal sealed class PlacesPage : Page
         var places = Config.Places;
         Ui.BeginCard(width: w);
         var randomise = places.RandomOrderCraftingPlace;
-        if (Ui.Checkbox("Choose a random crafting place for each order", ref randomise,
-                "Pick from all reachable places marked Craft here in this zone. If there are none, the travel setting below applies."))
+        if (Ui.Checkbox(L("Choose a random crafting place for each order"), ref randomise,
+                L("Pick from all reachable places marked Craft here in this zone. If there are none, the travel setting below applies.")))
         {
             places.RandomOrderCraftingPlace = randomise;
             Config.Save();
         }
         ImGui.Dummy(new Vector2(0, 6 * s));
-        var a = "Right there when it's safe already: in a city, an inn room, a housing district or a house, or by an aetheryte. Out in the field, at the zone's nearest aetheryte.";
-        var b = randomise ? "Travels to a random reachable place ticked \"Craft here\" in another zone."
-            : "Travels to the nearest reachable place ticked \"Craft here\" in another zone.";
-        b += " With none it can reach, it crafts where it's safe.";
-        using (Ui.Setting("When this zone has no crafting place", $"{Rules[0]}: {a} {Rules[1]}: {b}"))
+        var a = L("Right there when it's safe already: in a city, an inn room, a housing district or a house, or by an aetheryte. Out in the field, at the zone's nearest aetheryte.");
+        var b = randomise ? L("Travels to a random reachable place ticked \"Craft here\" in another zone.")
+            : L("Travels to the nearest reachable place ticked \"Craft here\" in another zone.");
+        b += L(" With none it can reach, it crafts where it's safe.");
+        using (Ui.Setting(L("When this zone has no crafting place"), $"{Rules[0]}: {a} {Rules[1]}: {b}"))
         {
-            using (Ui.F.Strong.Push()) Ui.Text("When this zone has no crafting place");
+            using (Ui.F.Strong.Push()) Ui.Text(L("When this zone has no crafting place"));
             ImGui.Dummy(new Vector2(0, 4 * s));
             var rule = (int)places.WhenNoPlace;
             if (Ui.Segmented("##noplace", Rules, ref rule, 440 * s)) { places.WhenNoPlace = (NoPlaceRule)rule; Config.Save(); }
             ImGui.Dummy(new Vector2(0, 4 * s));
             Ui.Wrapped(places.WhenNoPlace == NoPlaceRule.TravelToNearest ? b : a, Palette.TextMuted);
             using (Ui.F.Small.Push())
-                Ui.Wrapped("Cosmic Exploration always crafts on the planet it's on: at a place there, otherwise where the character stands.", Palette.TextFaint);
+                Ui.Wrapped(L("Cosmic Exploration always crafts on the planet it's on: at a place there, otherwise where the character stands."), Palette.TextFaint);
         }
         Ui.EndCard();
     }
@@ -474,7 +472,7 @@ internal sealed class PlacesPage : Page
         using (Ui.F.Small.Push()) Ui.Text(text, Palette.TextMuted);
         ImGui.SameLine(0, 4 * s);
         ImGui.SetCursorPosY(ImGui.GetCursorPosY() - 4 * s);
-        if (Ui.LinkButton("Places", Palette.TextMuted, null, "Opens the Places page.", id)) core.Main.Select<PlacesPage>();
+        if (Ui.LinkButton(L("Places"), Palette.TextMuted, null, L("Opens the Places page."), id)) core.Main.Select<PlacesPage>();
     }
 
     /// <summary>An inn for the drop-down, whether it's in the list already, and whether the innkeeper refused it this session.</summary>

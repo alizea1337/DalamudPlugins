@@ -10,6 +10,7 @@ using Provenance.Core.Logic.Character;
 using Provenance.Core.Logic.Crafting;
 using Provenance.Modules.Deliveries.Logic;
 using Deliver = Provenance.Modules.Deliveries.Game.Deliveries;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Deliveries.Data;
 
@@ -21,7 +22,7 @@ namespace Provenance.Modules.Deliveries.Data;
 internal sealed class DeliveryPlanning
 {
     private sealed record WeekPreview(List<ClientWeek> Weeks, DeliveryPlan Plan);
-    private static readonly WeekPreview Loading = new(new(), DeliveryPlan.Empty with { EmptyReason = "Waiting for the game to load this week's custom deliveries." });
+    private static WeekPreview Loading => new(new(), DeliveryPlan.Empty with { EmptyReason = L("Waiting for the game to load this week's custom deliveries.") });
     private readonly CoreContext core;
     private readonly Func<DeliveryClient, int?> titleCount;
     private volatile WeekPreview preview = Loading;
@@ -133,18 +134,18 @@ internal sealed class DeliveryPlanning
         return plan;
     }
 
-    private const string StillWorking = "still working out what the gear reaches";
+    private static string StillWorking => L("still working out what the gear reaches");
 
     /// <summary>Null when the client takes deliveries now; otherwise why not.</summary>
     public string? Deliverable(ClientWeek week)
     {
         var c = week.Client;
-        if (!Deliver.QuestDone(c.UnlockQuest)) return $"locked (quest \"{c.UnlockQuestName}\")";
-        if (!Deliver.Known(c.Id) || week.Rank == 0) return "no data from the game";
+        if (!Deliver.QuestDone(c.UnlockQuest)) return L($"locked (quest \"{c.UnlockQuestName}\")");
+        if (!Deliver.Known(c.Id) || week.Rank == 0) return L("no data from the game");
         if (c.Quests.FirstOrDefault(q => q.Gates && q.Level == week.Rank && !Deliver.QuestDone(q.QuestId)) is { } quest)
-            return $"the story quest \"{quest.Name}\" first";
-        if (c.Territory == Travel.Firmament && !OnHomeWorld) return "the Firmament is only open on your home world";
-        if (BestLevel < c.LevelUnlock) return $"needs a crafter or gatherer at level {c.LevelUnlock}";
+            return L($"the story quest \"{quest.Name}\" first");
+        if (c.Territory == Travel.Firmament && !OnHomeWorld) return L("the Firmament is only open on your home world");
+        if (BestLevel < c.LevelUnlock) return L($"needs a crafter or gatherer at level {c.LevelUnlock}");
         return null;
     }
 
@@ -190,7 +191,7 @@ internal sealed class DeliveryPlanning
         {
             DeliveryKind.Craft => Craft(catalog, week, request, goal),
             DeliveryKind.Gather => Gather(catalog, week, request),
-            _ => DeliveryAbility.No("fish come in a later version"),
+            _ => DeliveryAbility.No(L("fish come in a later version")),
         };
 
     /// <summary>The recipe a crafted request is made with: the best-levelled crafter that can make it and deliver it.</summary>
@@ -204,32 +205,32 @@ internal sealed class DeliveryPlanning
     {
         var item = request.Item;
         var recipes = catalog.RecipesFor(item.ItemId);
-        if (recipes.Count == 0) return DeliveryAbility.No("no recipe for the crafted request");
+        if (recipes.Count == 0) return DeliveryAbility.No(L("no recipe for the crafted request"));
         if (Recipe(catalog, week.Client, item.ItemId) is not { } recipe)
         {
             var level = Math.Max(recipes.Min(r => r.Level), week.Client.LevelUnlock);
-            return DeliveryAbility.No($"needs a crafter at level {level} with a saved gearset");
+            return DeliveryAbility.No(L($"needs a crafter at level {level} with a saved gearset"));
         }
         // Crystals come from the bags (the vendor next to the client sells the other component).
         foreach (var ing in recipe.Ingredients.Where(i => Items.IsCrystal(i.ItemId)))
             if (GameState.BagCount(ing.ItemId) < ing.Amount)
-                return DeliveryAbility.No($"needs {ing.Amount}x {catalog.ItemName(ing.ItemId)} a craft");
+                return DeliveryAbility.No(L($"needs {ing.Amount}x {catalog.ItemName(ing.ItemId)} a craft"));
 
         var classJob = recipe.Job.ClassJobId();
         var stats = core.Plans.Profile?.Job(classJob);
         if (stats == null || stats.Source == Core.Logic.Character.StatSource.None || stats.Stats.Length < 3 || stats.Level <= 0)
-            return DeliveryAbility.No($"{recipe.Job.Abbreviation()}'s stats aren't known yet (Character page)");
+            return DeliveryAbility.No(L($"{recipe.Job.Abbreviation()}'s stats aren't known yet (Character page)"));
         var consumables = goal is DeliveryGoal.Scrips or DeliveryGoal.Gil && Settings.UseConsumables ? Consumables() : null;
         var req = new RaphaelRequest(recipe.RecipeId, stats.Level, stats.Stats[0], stats.Stats[1], stats.Stats[2], stats.Manipulation,
             core.Config.Crafting.UseSpecialistActions && stats.Specialist, null, null, 0,
             consumables?.Food ?? 0, consumables?.FoodHq ?? false, consumables?.Potion ?? 0, consumables?.PotionHq ?? false);
         var task = core.Raphael.Solve(req);
         if (!task.IsCompleted) return new DeliveryAbility(false, 0, classJob, StillWorking);
-        if (task.IsFaulted || task.IsCanceled) return DeliveryAbility.No($"no rotation for {catalog.ItemName(item.ItemId)} with {recipe.Job.Abbreviation()}'s gear");
+        if (task.IsFaulted || task.IsCanceled) return DeliveryAbility.No(L($"no rotation for {catalog.ItemName(item.ItemId)} with {recipe.Job.Abbreviation()}'s gear"));
         var solution = task.Result;
         var reached = solution.FinalQuality >= 0 ? solution.FinalQuality / 10 : solution.ReachesMax ? item.High : item.Low;
         var tier = reached >= item.High ? 2 : reached >= item.Mid ? 1 : reached >= item.Low ? 0 : -1;
-        if (tier < 0) return DeliveryAbility.No($"{recipe.Job.Abbreviation()}'s gear reaches collectability {reached}, the client takes {item.Low} or more");
+        if (tier < 0) return DeliveryAbility.No(L($"{recipe.Job.Abbreviation()}'s gear reaches collectability {reached}, the client takes {item.Low} or more"));
         return new DeliveryAbility(true, tier, classJob);
     }
 
@@ -247,14 +248,14 @@ internal sealed class DeliveryPlanning
     private static DeliveryAbility Gather(GameCatalog catalog, ClientWeek week, DeliveryRequest request)
     {
         var points = catalog.GatherPoints(request.Item.ItemId);
-        if (points.Count == 0) return DeliveryAbility.No("no gathering point known for the gathered request");
+        if (points.Count == 0) return DeliveryAbility.No(L("no gathering point known for the gathered request"));
         var usable = points
             .Where(p => PlanService.JobLevel(p.ClassJobId) >= Math.Max(p.Level, week.Client.LevelUnlock)
                         && GameState.BestGearset(p.ClassJobId) >= 0 && Teleporter.CanReach(p.TerritoryId))
             .OrderByDescending(p => PlanService.JobLevel(p.ClassJobId))
             .FirstOrDefault();
         if (usable == null)
-            return DeliveryAbility.No($"needs a miner or botanist at level {Math.Max(points.Min(p => p.Level), week.Client.LevelUnlock)} with a saved gearset");
+            return DeliveryAbility.No(L($"needs a miner or botanist at level {Math.Max(points.Min(p => p.Level), week.Client.LevelUnlock)} with a saved gearset"));
         // The collectable rotation aims for the top tier the window shows.
         return new DeliveryAbility(true, 2, usable.ClassJobId);
     }

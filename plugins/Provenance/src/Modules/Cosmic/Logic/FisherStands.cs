@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using Provenance.Core.Logic.Fishing;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Cosmic.Logic;
 
@@ -91,29 +92,29 @@ public static class FisherStands
     public static (FisherNext Next, string Reason) AfterSession(CatchEnd end, int left, int baitLeft, bool limitedBait, int moves, int restarts, string? failure)
     {
         if (failure != null) return (FisherNext.Fail, failure);
-        const string KeptStopping = "Fishing kept stopping at the same place to stand";
+        var keptStopping = L("Fishing kept stopping at the same place to stand");
         switch (end)
         {
             case CatchEnd.Done:
-                if (left <= 0) return (FisherNext.FishIn, "every fish it asks for is caught");
-                return restarts >= MaxRestarts ? (FisherNext.Fail, KeptStopping) : (FisherNext.Fish, "the session ended early");
+                if (left <= 0) return (FisherNext.FishIn, L("every fish it asks for is caught"));
+                return restarts >= MaxRestarts ? (FisherNext.Fail, keptStopping) : (FisherNext.Fish, L("the session ended early"));
             case CatchEnd.Wary:
             case CatchEnd.Amiss:
             case CatchEnd.CantCast:
-                if (moves >= MaxMoves) return (FisherNext.Fail, "Couldn't keep fishing at the mission's places to stand");
+                if (moves >= MaxMoves) return (FisherNext.Fail, L("Couldn't keep fishing at the mission's places to stand"));
                 return (FisherNext.NextStand, end switch
                 {
-                    CatchEnd.Wary => "the fish became wary",
-                    CatchEnd.Amiss => "the fish sense something amiss",
-                    _ => "the line can't be cast here",
+                    CatchEnd.Wary => L("the fish became wary"),
+                    CatchEnd.Amiss => L("the fish sense something amiss"),
+                    _ => L("the line can't be cast here"),
                 });
             case CatchEnd.NoBait:
-                if (baitLeft > 0) return restarts >= MaxRestarts ? (FisherNext.Fail, KeptStopping) : (FisherNext.Fish, "bait is still in the bags");
-                return limitedBait ? (FisherNext.BaitOut, "the mission's bait ran out") : (FisherNext.Fail, "The mission's bait ran out");
+                if (baitLeft > 0) return restarts >= MaxRestarts ? (FisherNext.Fail, keptStopping) : (FisherNext.Fish, L("bait is still in the bags"));
+                return limitedBait ? (FisherNext.BaitOut, L("the mission's bait ran out")) : (FisherNext.Fail, L("The mission's bait ran out"));
             case CatchEnd.NoTargets:
-                return (FisherNext.NothingLeft, "no fish left at the hole counts for it");
+                return (FisherNext.NothingLeft, L("no fish left at the hole counts for it"));
             default:
-                return (FisherNext.Fail, "Fishing stopped");
+                return (FisherNext.Fail, L("Fishing stopped"));
         }
     }
 }

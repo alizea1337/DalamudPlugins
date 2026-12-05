@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Logic.SavedPlaces;
 
@@ -39,10 +40,10 @@ public static class PlaceChoice
     /// <summary>The Run page describes the rule because the crafting zone may only be known after gathering.</summary>
     public static string OrderCraftRule(NoPlaceRule rule, bool randomise)
     {
-        var choice = randomise ? "one at random" : "the nearest one";
+        var choice = randomise ? L("one at random") : L("the nearest one");
         return rule == NoPlaceRule.CraftWhereSafe
-            ? $"If this zone has a reachable crafting place, the run picks {choice}."
-            : $"If the run can reach a crafting place, it picks {choice}, with places in this zone first.";
+            ? L($"If this zone has a reachable crafting place, the run picks {choice}.")
+            : L($"If the run can reach a crafting place, it picks {choice}, with places in this zone first.");
     }
 
     /// <summary>

@@ -10,6 +10,7 @@ using Provenance.Core.Logic.Nav.Links;
 using Provenance.Core.Logic.Run;
 using Provenance.Modules.Tribes.Game;
 using Provenance.Modules.Tribes.Logic;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Tribes.Run;
 
@@ -300,9 +301,9 @@ internal sealed unsafe class QuestStepper
         Travel.AdvancedUnstuck = core.Config.Security.AdvancedUnstuck;
         Travel.StuckAfter = TimeSpan.FromSeconds(Math.Clamp(core.Config.Security.StuckSeconds, 3, 30));
         script = QuestSteps.Script(questRowId);
-        if (script == null) { Finish(StepperState.Failed, $"Couldn't read quest {questRowId - 65536}'s data."); return; }
+        if (script == null) { Finish(StepperState.Failed, L($"Couldn't read quest {questRowId - 65536}'s data.")); return; }
         State = StepperState.Working;
-        Status = "Starting " + script.Name;
+        Status = L($"Starting {script.Name}");
         Note($"begin {script.Quest - 65536} \"{script.Name}\": giver {script.Giver}, product {script.Product}/{script.Materials}"
              + $"{(script.CraftStatus != 0 ? $" status {script.CraftStatus}" : "")}{(script.CraftEquip != 0 ? $" wear {script.CraftEquip}" : "")}, "
              + $"gather [{string.Join(",", script.GatherItems.Select(kv => $"{kv.Key}:{kv.Value}"))}], "
@@ -325,7 +326,7 @@ internal sealed unsafe class QuestStepper
         if (fighter.Active) Note($"the fight with {fighter.Name} stops for the pause");
         fighter.Stop();
         if (phase == Phase.Fight) phase = Phase.Decide;
-        Status = "Paused";
+        Status = L("Paused");
         Note("paused");
     }
 
@@ -383,7 +384,7 @@ internal sealed unsafe class QuestStepper
             memory.HqMisses++;
             var name = QuestSteps.ItemName(needItem);
             Note($"[!] no high-quality {name} came of this round (miss {memory.HqMisses} of {StepRules.MaxHqMisses}); a normal-quality one doesn't count");
-            Log($"The {name} came out normal quality, and the quest only counts high quality.", true);
+            Log(L($"The {name} came out normal quality, and the quest only counts high quality."), true);
         }
         BackToWork();
     }
@@ -517,8 +518,8 @@ internal sealed unsafe class QuestStepper
             if (blocked.Feed(phase != Phase.Fight && QuestSteps.Busy, QuestSteps.Progress(script.Quest), now, transport != LinkEventState.None))
             {
                 AskUser(QuestSteps.InCombat && !QuestSteps.Occupied
-                    ? $"You've been in combat for over {BlockWatch.Limit.TotalSeconds:0} seconds with nothing changing, and the run couldn't end it; deal with it yourself, then resume."
-                    : $"The game has been busy (an event, a cutscene or a cast) for over {BlockWatch.Limit.TotalSeconds:0} seconds with nothing changing; finish it yourself, then resume.");
+                    ? L($"You've been in combat for over {BlockWatch.Limit.TotalSeconds:0} seconds with nothing changing, and the run couldn't end it; deal with it yourself, then resume.")
+                    : L($"The game has been busy (an event, a cutscene or a cast) for over {BlockWatch.Limit.TotalSeconds:0} seconds with nothing changing; finish it yourself, then resume."));
                 return;
             }
         }
@@ -531,7 +532,7 @@ internal sealed unsafe class QuestStepper
         {
             case StepKind.Wait: return;
             case StepKind.AskUser:
-                AskUser("Finish the open dialogue, then resume.");
+                AskUser(L("Finish the open dialogue, then resume."));
                 return;
         }
         if (HandleWindows(now, inCutscene)) return;
@@ -624,7 +625,7 @@ internal sealed unsafe class QuestStepper
                 return;
             case StepKind.Done:
                 Finish(StepperState.Done, null);
-                Log($"Finished {script!.Name}.", false);
+                Log(L($"Finished {script!.Name}."), false);
                 return;
             case StepKind.Failed:
                 Finish(StepperState.Failed, next.What);
@@ -642,7 +643,7 @@ internal sealed unsafe class QuestStepper
                 needBefore = next.Hq ? snap.CountHq(next.Id) : snap.Count(next.Id);
                 needTarget = needBefore + next.Count;
                 State = StepperState.NeedsCraft;
-                Status = $"Crafting {next.Count}x {QuestSteps.ItemName(next.Id)}{(next.Hq ? " (high quality)" : "")}";
+                Status = next.Hq ? L($"Crafting {next.Count}x {QuestSteps.ItemName(next.Id)} (high quality)") : L($"Crafting {next.Count}x {QuestSteps.ItemName(next.Id)}");
                 Note($"needs craft: {Craft}");
                 return;
             case StepKind.Gather:
@@ -652,7 +653,7 @@ internal sealed unsafe class QuestStepper
                 {
                     // The gathering area is in another zone (Elysion): get there first.
                     var spot = next.Spot ?? (place is { } at ? new Vector3(at.Centre.X, 0, at.Centre.Y) : null);
-                    if (spot == null) { AskUser($"Couldn't tell where to gather {QuestSteps.ItemName(next.Id)}; gather it yourself, then resume."); return; }
+                    if (spot == null) { AskUser(L($"Couldn't tell where to gather {QuestSteps.ItemName(next.Id)}; gather it yourself, then resume.")); return; }
                     Approach(next with { Kind = StepKind.Go, What = "the gathering area", Spot = spot, Within = Math.Max(10f, next.Within), Height = next.Spot != null }, snap);
                     return;
                 }
@@ -662,7 +663,7 @@ internal sealed unsafe class QuestStepper
                 needHq = false;
                 needTarget = snap.Count(next.Id) + next.Count;
                 State = StepperState.NeedsGather;
-                Status = $"Gathering {next.Count}x {QuestSteps.ItemName(next.Id)}";
+                Status = L($"Gathering {next.Count}x {QuestSteps.ItemName(next.Id)}");
                 Note($"needs gather: {Gather}");
                 return;
             }
@@ -815,15 +816,15 @@ internal sealed unsafe class QuestStepper
             // is left for now (the rules wait while it attacks).
             if (p.Enemy != null)
             {
-                if (snap.Hostiles.Any(e => e.Id == p.Enemy.Id && e.AttacksMe)) CantHit(p.Enemy.Id, p.Enemy.Name, $"couldn't get to it ({travel.Failure})", now);
-                else GiveUp(p.Enemy.Id, p.Enemy.Name, $"couldn't get to it ({travel.Failure})");
+                if (snap.Hostiles.Any(e => e.Id == p.Enemy.Id && e.AttacksMe)) CantHit(p.Enemy.Id, p.Enemy.Name, L($"couldn't get to it ({travel.Failure})"), now);
+                else GiveUp(p.Enemy.Id, p.Enemy.Name, L($"couldn't get to it ({travel.Failure})"));
                 phase = Phase.Decide;
                 lastPlan = "";
                 return;
             }
             // The workshop has six possible golem sites. A ledge at one should not end the search.
             if (Vnav.Failure?.ByPlayer != true && NextGolemRange(p, snap, travel.Failure)) return;
-            AskUser($"Couldn't get to {Describe(p)}: {travel.Failure} Go there yourself, then resume.");
+            AskUser(L($"Couldn't get to {Describe(p)}: {travel.Failure} Go there yourself, then resume."));
             return;
         }
         // Going for an enemy that is no more (someone else got to it first): decide again.
@@ -885,10 +886,10 @@ internal sealed unsafe class QuestStepper
             if (script?.Workshop?.IsGolemRange(p) == true && !KoboldWorkshop.AtGolemRange(p, snap.Player))
             {
                 if (!NextGolemRange(p, snap, "outside the trigger after arrival"))
-                    AskUser("Couldn't reach the last golem site. Walk to it near the swaystone, then resume.");
+                    AskUser(L("Couldn't reach the last golem site. Walk to it near the swaystone, then resume."));
                 return;
             }
-            Status = "Looking around " + Describe(p);
+            Status = L($"Looking around {Describe(p)}");
             settleUntil = now + LookAround;
             return;
         }
@@ -923,7 +924,7 @@ internal sealed unsafe class QuestStepper
             getOffSince = now;
             nextGetOff = default;
             getOffPresses = 0;
-            Status = "Getting off the mount";
+            Status = L("Getting off the mount");
             return;
         }
 
@@ -951,7 +952,7 @@ internal sealed unsafe class QuestStepper
         switch (p.Kind)
         {
             case StepKind.Talk:
-                Status = $"Talking to {target!.Name.TextValue}";
+                Status = L($"Talking to {target!.Name.TextValue}");
                 lastTalkedKey = p.Target!.Key;
                 lastTalkedBase = target.BaseId;
                 if (!QuestSteps.Talk(target, travels: script!.Territories.Count > 0, mayRide: !p.OnFoot && !StepRules.RidingQuestMount(script!, snap)))
@@ -964,23 +965,23 @@ internal sealed unsafe class QuestStepper
             {
                 // Counted before it's sent: whatever happens next, it isn't sent twice.
                 var said = memory.Public.Note(p.Key, now).Count;
-                if (!QuestSteps.Say(p.Text!)) { AskUser($"Couldn't say “{p.Text}”; say it yourself, then resume."); return; }
+                if (!QuestSteps.Say(p.Text!)) { AskUser(L($"Couldn't say “{p.Text}”; say it yourself, then resume.")); return; }
                 settleUntil = now + SettlePublic;
-                Status = $"Said “{p.Text}”";
+                Status = L($"Said “{p.Text}”");
                 Note($"say \"{p.Text}\" near {p.Target?.Name ?? "the spot"} ({(target != null ? Interact.Distance(target).ToString("0.0") : "?")} yalms), attempt {said} of {StepRules.PublicTries(StepKind.Say)}, key {p.Key}");
-                Log($"Said “{p.Text}”{(target != null ? $" to {target.Name.TextValue}" : "")}.", false);
+                Log(target != null ? L($"Said “{p.Text}” to {target.Name.TextValue}.") : L($"Said “{p.Text}”."), false);
                 return;
             }
 
             case StepKind.Emote:
             {
-                if (target == null) { AskUser($"Couldn't do {p.Text}; do it yourself at {p.Target?.Name}, then resume."); return; }
+                if (target == null) { AskUser(L($"Couldn't do {p.Text}; do it yourself at {p.Target?.Name}, then resume.")); return; }
                 var emoted = memory.Public.Note(p.Key, now).Count;
-                if (!QuestSteps.Emote(target, p.Text!)) { AskUser($"Couldn't do {p.Text}; do it yourself at {p.Target?.Name}, then resume."); return; }
+                if (!QuestSteps.Emote(target, p.Text!)) { AskUser(L($"Couldn't do {p.Text}; do it yourself at {p.Target?.Name}, then resume.")); return; }
                 settleUntil = now + SettlePublic;
-                Status = $"{p.Text} at {target.Name.TextValue}";
+                Status = L($"{p.Text} at {target.Name.TextValue}");
                 Note($"emote {p.Text} ({p.Id}) at {target.Name.TextValue} ({target.BaseId}) {Interact.Distance(target):0.0} yalms away, attempt {emoted} of {StepRules.PublicTries(StepKind.Emote)}, key {p.Key}");
-                Log($"Did {p.Text} at {target.Name.TextValue}{(emoted > 1 ? " again" : "")}.", false);
+                Log(emoted > 1 ? L($"Did {p.Text} at {target.Name.TextValue} again.") : L($"Did {p.Text} at {target.Name.TextValue}."), false);
                 return;
             }
 
@@ -1000,7 +1001,7 @@ internal sealed unsafe class QuestStepper
                     return;
                 }
                 memory.Note(p.Key, now);
-                Status = $"Using the {QuestSteps.ItemName(p.Id)}";
+                Status = L($"Using the {QuestSteps.ItemName(p.Id)}");
                 settleUntil = now + SettleTalk + TimeSpan.FromSeconds(script!.KeyItems.FirstOrDefault(k => k.Id == p.Id)?.CastSeconds ?? 0);
                 Note($"use item {p.Id} ({p.Use}) on {target?.Name.TextValue ?? "the spot"} {(target != null ? Interact.Distance(target).ToString("0.0") + " yalms" : "")}: {(used ? "sent" : "refused")}, status {why}, try {memory.Count(p.Key)}");
                 return;
@@ -1053,7 +1054,8 @@ internal sealed unsafe class QuestStepper
         firedHp = used && target is IBattleNpc hit ? hit.CurrentHp : 0;
         phase = Phase.Settle;
         settleUntil = now + (used ? SettleTalk : TimeSpan.FromSeconds(1.5));
-        Status = $"Using the mount's action on {target?.Name.TextValue ?? "the spot"}";
+        var spotName = target?.Name.TextValue ?? L("the spot");
+        Status = L($"Using the mount's action on {spotName}");
         Note($"mount action {p.Id} on {target?.Name.TextValue ?? "self"} ({target?.BaseId ?? 0}) {(target != null ? Interact.Distance(target).ToString("0.0") + " yalms" : "")}"
              + $"{(p.Face ? $", facing {(target != null && QuestSteps.Facing(target.Position) ? "yes" : "no")}" : "")}{(p.Use == ItemUse.Ground ? ", at its place on the ground" : "")}: {(used ? "sent" : "refused")}, status {why}, try {memory.Count(p.Key)}");
     }
@@ -1120,7 +1122,7 @@ internal sealed unsafe class QuestStepper
             if (memory.Count(p.Key + ":refused") >= MountRefusals)
             {
                 memory.Attempts.Remove(p.Key + ":refused");
-                if (p.Enemy != null) Leave(p.Enemy.Id, p.Enemy.Name, $"the game refused the quest mount's action on it {MountRefusals} times");
+                if (p.Enemy != null) Leave(p.Enemy.Id, p.Enemy.Name, L($"the game refused the quest mount's action on it {MountRefusals} times"));
                 else if (p.Target != null)
                 {
                     memory.Tried.Add(p.Target.Key);
@@ -1138,7 +1140,7 @@ internal sealed unsafe class QuestStepper
             else if (memory.Count(p.Key) >= StepRules.InteractTries)
             {
                 memory.Attempts.Remove(p.Key);
-                Leave(p.Enemy.Id, p.Enemy.Name, $"the quest mount's action did nothing to it in {StepRules.InteractTries} uses (its health stayed at {mob.CurrentHp * 100 / Math.Max(1, mob.MaxHp)}%)");
+                Leave(p.Enemy.Id, p.Enemy.Name, L($"the quest mount's action did nothing to it in {StepRules.InteractTries} uses (its health stayed at {mob.CurrentHp * 100 / Math.Max(1, mob.MaxHp)}%)"));
             }
         }
         else if (p.Kind == StepKind.Talk && p.Marked && p.Target is { Kind: StepObjectKind.Npc } npc && sawEvent && !answered && !snap.InCombat
@@ -1182,13 +1184,13 @@ internal sealed unsafe class QuestStepper
         if (snap.InCombat) { phase = Phase.Decide; Wait(0.5); return; }
         // Back to the class the quest was accepted as, or (a quest accepted as a crafter or gatherer) onto the combat job for its fight.
         var own = job == snap.AcceptJob;
-        var which = own ? "the class this quest was accepted as" : "the combat job for this quest's fight (Settings, Monster drops)";
-        if (++tries > 3) { AskUser($"Couldn't change {(own ? "back " : "")}to {Abbreviation(job)}, {which}; change yourself, then resume."); return; }
+        var which = own ? L("the class this quest was accepted as") : L("the combat job for this quest's fight (Settings, Monster drops)");
+        if (++tries > 3) { AskUser(own ? L($"Couldn't change back to {Abbreviation(job)}, {which}; change yourself, then resume.") : L($"Couldn't change to {Abbreviation(job)}, {which}; change yourself, then resume.")); return; }
         var set = GameState.BestGearset(job);
-        if (set < 0) { AskUser($"No gearset for {Abbreviation(job)}, {which}; change to it yourself, then resume."); return; }
+        if (set < 0) { AskUser(L($"No gearset for {Abbreviation(job)}, {which}; change to it yourself, then resume.")); return; }
         Note($"changing to gearset {set + 1} ({Abbreviation(job)}), {(own ? "the class the quest was accepted as" : "the combat job for the fight")}");
         GameState.EquipGearset(set);
-        Status = $"Changing to {Abbreviation(job)}";
+        Status = L($"Changing to {Abbreviation(job)}");
         Wait(2);
     }
 
@@ -1209,7 +1211,7 @@ internal sealed unsafe class QuestStepper
         if (now - getOffSince > GetOffPatience)
         {
             Note($"[!] still mounted after {getOffPresses} presses of Dismount ({(snap.Flying ? "in the air" : "on the ground")})");
-            AskUser("Couldn't get off the mount here; get off it yourself, then resume.");
+            AskUser(L("Couldn't get off the mount here; get off it yourself, then resume."));
             return;
         }
         if (now < nextGetOff) return;
@@ -1229,7 +1231,7 @@ internal sealed unsafe class QuestStepper
         {
             Note($"getting off the quest mount (try {tries})");
             QuestSteps.GetOff();
-            Status = "Getting off the quest mount";
+            Status = L("Getting off the quest mount");
             Wait(2);
             return;
         }
@@ -1240,12 +1242,12 @@ internal sealed unsafe class QuestStepper
             memory.DropTeleports++;
             Note($"the quest mount stays; teleporting to {dest.Name} to drop it");
             MoveIntent.Expect(40, "dropping the quest mount");
-            Status = "Teleporting to drop the quest mount";
+            Status = L("Teleporting to drop the quest mount");
             Wait(8);
             return;
         }
         if (QuestSteps.Busy) { Wait(1); return; }
-        AskUser("Couldn't get off the quest mount; get off (or teleport), then resume.");
+        AskUser(L("Couldn't get off the quest mount; get off (or teleport), then resume."));
     }
 
     // ------------------------------------------------------------------ the fight
@@ -1283,9 +1285,9 @@ internal sealed unsafe class QuestStepper
         overtimeTold = false;
         engagedAt = QuestSteps.Progress(script!.Quest);
         engagedKind = enemy.BaseId;
-        Status = $"Fighting {enemy.Name}";
+        Status = L($"Fighting {enemy.Name}");
         Note($"fight {QuestSteps.EnemyLine(script!, snap, enemy, memory)}{(onlyItem ? "; the quest wants only its item used on this kind: no attack unless it attacks" : "")}");
-        Log(onlyItem ? $"Going for {enemy.Name} with the quest's item." : $"Fighting {enemy.Name}.", false);
+        Log(onlyItem ? L($"Going for {enemy.Name} with the quest's item.") : L($"Fighting {enemy.Name}."), false);
     }
 
     // The party can finish this objective while the fighter closes the last few yalms between quest updates.
@@ -1399,7 +1401,7 @@ internal sealed unsafe class QuestStepper
             memory.ItemUses[next.Id] = use;
             Note($"the quest's item {item.Id} ({item.Name}, reach {item.Range}) on {next.Name} ({next.BaseId}): "
                  + $"{(next.Weakened ? "it's subdued" : fighter.Stalled ? "nothing has hurt it for a while" : "before the fight")}, use {use} of {EnemyRules.ItemTries}");
-            Log($"Using the {item.Name} on {next.Name}.", false);
+            Log(L($"Using the {item.Name} on {next.Name}."), false);
             fighter.UseItem(item);
         }
     }
@@ -1454,7 +1456,7 @@ internal sealed unsafe class QuestStepper
     {
         if (overtimeTold || !fighter.Overtime) return;
         overtimeTold = true;
-        var text = $"The fight with {fighter.Name} has gone on for over {QuestFighter.FightFor.TotalMinutes:0} minutes. It still attacks, so the run fights on.";
+        var text = L($"The fight with {fighter.Name} has gone on for over {QuestFighter.FightFor.TotalMinutes:0} minutes. It still attacks, so the run fights on.");
         Note("[!] " + text);
         Log(text, true);
         notice = text;
@@ -1510,7 +1512,7 @@ internal sealed unsafe class QuestStepper
         memory.GivenUp.Add(id);
         memory.GiveUps++;
         Note($"[!] gave up on {name}: {why} (given up on {memory.GiveUps} of {StepRules.MaxGiveUps} before the player is asked)");
-        Log($"Left {name} alone: {why}.", true);
+        Log(L($"Left {name} alone: {why}."), true);
     }
 
     /// <summary>
@@ -1521,7 +1523,7 @@ internal sealed unsafe class QuestStepper
     {
         memory.GivenUp.Add(id);
         Note($"left {name} alone: {why} (not counted among the fights given up)");
-        Log($"Left {name} alone: {why}.", false);
+        Log(L($"Left {name} alone: {why}."), false);
     }
 
     /// <summary>
@@ -1537,7 +1539,7 @@ internal sealed unsafe class QuestStepper
         cantHitUntil[id] = round >= CantHitTries ? DateTime.MaxValue : now + CantHitFor;
         Note($"[!] {name} attacks but couldn't be fought: {why} (try {round} of {CantHitTries}); nothing else is started while it attacks, "
              + (round >= CantHitTries ? "and it's left for good" : $"and it's tried again in {CantHitFor.TotalSeconds:0} seconds"));
-        Log($"Couldn't fight back against {name} ({why}); trying again shortly.", true);
+        Log(L($"Couldn't fight back against {name} ({why}); trying again shortly."), true);
     }
 
     /// <summary>Enemies that attacked but couldn't be fought come up for another try once their time is over.</summary>
@@ -1616,7 +1618,7 @@ internal sealed unsafe class QuestStepper
         Note(quiet
             ? "still in combat, but nothing attacks that the run can fight: the player is asked now"
             : $"still fighting after {AskWaitsFor.TotalMinutes:0} minutes: the player is asked now");
-        AskUser(why + " (You're still in combat.)", now: true);
+        AskUser(L($"{why} (You're still in combat.)"), now: true);
     }
 
     /// <summary>The mobs around and what the filter makes of each, to the debug log when it changed (so a bug report shows what was fought and why).</summary>
@@ -1692,14 +1694,14 @@ internal sealed unsafe class QuestStepper
                 {
                     cutscenePaused = true;
                     travel.Cancel();
-                    AskUser("Paused for the cutscene; resume carries on.", now: true);
+                    AskUser(L("Paused for the cutscene; resume carries on."), now: true);
                 }
                 return true;
             }
             // A choice inside the cutscene: the player's (its entries aren't read).
             if (Interact.IsOpen("CutSceneSelectString"))
             {
-                AskUser("The quest's cutscene asks you to choose; choose yourself, then resume.");
+                AskUser(L("The quest's cutscene asks you to choose; choose yourself, then resume."));
                 return true;
             }
             // An event scene the game counts as a cutscene (the quest mount's action plays one) can't be skipped: its
@@ -1764,7 +1766,7 @@ internal sealed unsafe class QuestStepper
             // An unrecognised prompt may contain a player name. Only record the setting.
             if (question.Split('\n')[0].Trim() is var first && QuestSteps.RewardWarning.Split('\n')[0].Trim() == first)
                 Note($"reward warning not answered: setting {options.TomestonesLost}");
-            AskUser($"Paused because {Questions.NotOursReason}. Resume afterwards.");
+            AskUser(L($"Paused because {Questions.NotOursReason}. Resume afterwards."));
             return true;
         }
 
@@ -1772,7 +1774,7 @@ internal sealed unsafe class QuestStepper
         {
             // Another quest's offer (talking to a giver can bring one up): not the run's to take.
             Note("a quest offer opened; declining it");
-            if (!QuestSteps.Decline()) { AskUser("A quest offer came up that can't be declined now; decline it yourself, then resume."); return true; }
+            if (!QuestSteps.Decline()) { AskUser(L("A quest offer came up that can't be declined now; decline it yourself, then resume.")); return true; }
             Wait(1);
             return true;
         }
@@ -1788,12 +1790,12 @@ internal sealed unsafe class QuestStepper
                 rewardSubmitted = false;
                 rewardListed = false;
             }
-            Status = "Completing " + script!.Name;
+            Status = L($"Completing {script!.Name}");
             var owner = QuestSteps.ResultFor(script, out var shown);
             if (owner == QuestSteps.ResultOwner.Other)
             {
                 resultSince = default;
-                AskUser($"The reward window is for another quest (“{shown}”); complete it yourself, then resume.");
+                AskUser(L($"The reward window is for another quest (“{shown}”); complete it yourself, then resume."));
                 return true;
             }
             if (owner == QuestSteps.ResultOwner.Unknown && QuestSteps.Sequence(script.Quest) == 255)
@@ -1815,7 +1817,7 @@ internal sealed unsafe class QuestStepper
             if (now - resultSince > TimeSpan.FromSeconds(20))
             {
                 resultSince = default;
-                AskUser("The quest's reward window didn't complete; complete it yourself, then resume.");
+                AskUser(L("The quest's reward window didn't complete; complete it yourself, then resume."));
                 return true;
             }
             var offered = QuestSteps.RewardOptions();
@@ -1828,7 +1830,7 @@ internal sealed unsafe class QuestStepper
             {
                 rewardSubmitted = true;
                 Note($"pressed Complete in the reward window{(rewardTaken != null ? $", reward {rewardTaken}" : "")}");
-                Log($"Handing in {script.Name}{(rewardTaken != null ? $" with {Took(rewardTaken)} selected" : "")}.", false);
+                Log(rewardTaken != null ? L($"Handing in {script.Name} with {Took(rewardTaken)} selected.") : L($"Handing in {script.Name}."), false);
                 Wait(1.5);
                 return true;
             }
@@ -1843,7 +1845,7 @@ internal sealed unsafe class QuestStepper
                 if (rewardPicks >= RewardPickTries)
                 {
                     resultSince = default;
-                    AskUser($"Couldn't pick the quest's reward ({Took(pick)}) after {RewardPickTries} tries; pick one yourself and complete the quest, then resume.");
+                    AskUser(L($"Couldn't pick the quest's reward ({Took(pick)}) after {RewardPickTries} tries; pick one yourself and complete the quest, then resume."));
                     return true;
                 }
                 // A click on a reward is the window's own event: never while the game has scene tasks pending.
@@ -1870,7 +1872,7 @@ internal sealed unsafe class QuestStepper
                 tradeOpenSlot = -1;
                 tradeOpened = 0;
             }
-            Status = "Handing over";
+            Status = L("Handing over");
             answered = true;
             // However the window behaves, it gets this long.
             if (now - tradeSince > TradePatience)
@@ -1887,7 +1889,7 @@ internal sealed unsafe class QuestStepper
             {
                 case QuestSteps.TradeStep.HandedOver:
                     Note("handed over");
-                    Log("Handed over the quest's items.", false);
+                    Log(L("Handed over the quest's items."), false);
                     tradeSince = default;
                     Wait(1);
                     return true;
@@ -1928,7 +1930,7 @@ internal sealed unsafe class QuestStepper
             var pick = StepRules.ChooseEntry(menu.Prompt, menu.Entries, script!, memory, QuestSteps.SkipQuestions);
             if (pick < 0)
             {
-                AskUser("Choose from the open menu yourself, then resume.");
+                AskUser(L("Choose from the open menu yourself, then resume."));
                 return true;
             }
             StepRules.Answered(menu.Prompt, menu.Entries, pick, memory);
@@ -1950,7 +1952,7 @@ internal sealed unsafe class QuestStepper
         if (Interact.IsOpen("ContextIconMenu")) Interact.Close("ContextIconMenu");
         if (!QuestSteps.CancelTrade())
         {
-            AskUser("The hand-over window didn't take the quest's items and can't be closed now; close it yourself, then resume.");
+            AskUser(L("The hand-over window didn't take the quest's items and can't be closed now; close it yourself, then resume."));
             return;
         }
         Wait(1);
@@ -2020,24 +2022,28 @@ internal sealed unsafe class QuestStepper
             .FirstOrDefault();
     }
 
-    private static string Describe(StepPlan p) => p.Kind switch
+    private static string Describe(StepPlan p)
     {
-        StepKind.Talk => $"talk to {p.Target?.Name}",
-        StepKind.Say => $"say “{p.Text}” near {p.Target?.Name ?? "the spot"}",
-        StepKind.Emote => $"{p.Text} at {p.Target?.Name}",
-        StepKind.UseItem => $"use the {QuestSteps.ItemName(p.Id)}{(p.Target != null ? $" on {p.Target.Name}" : "")}",
-        StepKind.MountAction => $"the mount's action on {p.Target?.Name ?? p.Enemy?.Name}",
-        StepKind.Fight => $"fight {p.Enemy?.Name}",
-        StepKind.Go => p.What,
-        _ => p.What,
-    };
+        var spot = p.Target?.Name ?? L("the spot");
+        return p.Kind switch
+        {
+            StepKind.Talk => L($"talk to {p.Target?.Name}"),
+            StepKind.Say => L($"say “{p.Text}” near {spot}"),
+            StepKind.Emote => L($"{p.Text} at {p.Target?.Name}"),
+            StepKind.UseItem => p.Target != null ? L($"use the {QuestSteps.ItemName(p.Id)} on {p.Target.Name}") : L($"use the {QuestSteps.ItemName(p.Id)}"),
+            StepKind.MountAction => L($"the mount's action on {p.Target?.Name ?? p.Enemy?.Name}"),
+            StepKind.Fight => L($"fight {p.Enemy?.Name}"),
+            StepKind.Go => p.What,
+            _ => p.What,
+        };
+    }
 
     /// <summary>A reward as the run's log names it ("1,500 gil", "Craftsman's Competence Materia IV").</summary>
     private static string Took(RewardOption r)
-        => r.IsGil ? $"{r.Amount:N0} gil" : r.Amount > 1 ? $"{r.Amount} {r.Name}" : r.Name;
+        => r.IsGil ? L($"{r.Amount:N0} gil") : r.Amount > 1 ? $"{r.Amount} {r.Name}" : r.Name;
 
     private static string Abbreviation(uint job)
-        => Services.Data.GetExcelSheet<Lumina.Excel.Sheets.ClassJob>().GetRowOrDefault(job)?.Abbreviation.ExtractText() is { Length: > 0 } a ? a : $"class {job}";
+        => Services.Data.GetExcelSheet<Lumina.Excel.Sheets.ClassJob>().GetRowOrDefault(job)?.Abbreviation.ExtractText() is { Length: > 0 } a ? a : L($"class {job}");
 
     private static string Capital(string s) => s.Length == 0 ? s : char.ToUpperInvariant(s[0]) + s[1..];
 
@@ -2055,7 +2061,7 @@ internal sealed unsafe class QuestStepper
             pendingAsk = why;
             pendingSince = pendingQuietSince = DateTime.UtcNow;
             travel.Cancel();
-            Status = "In combat; then waiting for you";
+            Status = L("In combat; then waiting for you");
             Note("[!] in combat: the player is asked once the fight is over: " + why);
             return;
         }
@@ -2064,7 +2070,7 @@ internal sealed unsafe class QuestStepper
         fighter.Stop();
         State = StepperState.WaitingForUser;
         Problem = why;
-        Status = "Waiting for you: " + why;
+        Status = L($"Waiting for you: {why}");
         phase = Phase.Decide;
         blocked.Reset();
         Note("[!] waiting for the player: " + why);
@@ -2077,7 +2083,7 @@ internal sealed unsafe class QuestStepper
         fighter.Stop();
         State = state;
         Problem = problem;
-        Status = state switch { StepperState.Done => "Done", StepperState.AtReport => "Only the report is left", _ => problem ?? "Failed" };
+        Status = state switch { StepperState.Done => L("Done"), StepperState.AtReport => L("Only the report is left"), _ => problem ?? L("Failed") };
         Note($"{state}{(problem != null ? ": " + problem : "")}");
         if (problem != null) Log(problem, true);
     }

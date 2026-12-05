@@ -38,7 +38,7 @@ public interface IActivity
     void Tick();
 
     /// <summary>Stops it. <paramref name="now"/>: at once, even where it would otherwise finish something first.</summary>
-    void Stop(string reason = "Stopped.", bool problem = false, bool now = false);
+    void Stop(string? reason = null, bool problem = false, bool now = false);
 
     /// <summary>Provenance is being unloaded: stop and let go of everything.</summary>
     void Unload();
@@ -68,7 +68,7 @@ public sealed class ActivityHost
     /// have none); nothing at all while none is.
     /// </summary>
     public (string? State, string? Line) Status
-        => Current is { } a ? (a.Paused ? "paused" : "running", a.StatusLine) : (null, null);
+        => Current is { } a ? (a.Paused ? L("paused") : L("running"), a.StatusLine) : (null, null);
 
     public bool AnyActive => all.Any(a => a.Active);
 

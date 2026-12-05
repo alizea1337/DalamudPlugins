@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Deliveries.Logic;
 
@@ -83,7 +84,7 @@ public static class DeliveryPlanner
 
     public static bool PickHighestCollectability(DeliveryGoal goal) => goal is DeliveryGoal.Scrips or DeliveryGoal.Gil;
 
-    private const string TitleEarned = "title already earned";
+    private static string TitleEarned => L("title already earned");
     private sealed record Pick(ClientWeek Week, (DeliveryRequest Request, DeliveryAbility Ability)[] Choices, int Count, int ToTitle);
     private sealed record Offer(PlannedDelivery Delivery, int FromBags, bool LosesScrips)
     {
@@ -119,24 +120,24 @@ public static class DeliveryPlanner
             var toTitle = 0;
             if (titles)
             {
-                if (c.TitleGoal is not { Required: > 0 } title) { skipped.Add((c, "no delivery title in the game data")); continue; }
+                if (c.TitleGoal is not { Required: > 0 } title) { skipped.Add((c, L("no delivery title in the game data"))); continue; }
                 if (week.TitleDeliveries >= title.Required) { skipped.Add((c, TitleEarned)); continue; }
-                if (unavailableClients?.Contains(c.Id) == true) { skipped.Add((c, "the visit failed during this run")); continue; }
+                if (unavailableClients?.Contains(c.Id) == true) { skipped.Add((c, L("the visit failed during this run"))); continue; }
                 if (week.TitleDeliveries is int done && done >= 0) toTitle = title.Required - done;
             }
             if (deliverable(week) is { } why) { skipped.Add((c, why)); continue; }
             if (titles && toTitle == 0)
             {
-                skipped.Add((c, "title progress is unavailable"));
+                skipped.Add((c, L("title progress is unavailable")));
                 continue;
             }
-            if (week.LeftThisWeek <= 0) { skipped.Add((c, "done for this week")); continue; }
-            if (titles && remaining <= 0) { skipped.Add((c, "no deliveries left this week")); continue; }
-            if (titles && !week.Maxed && week.ToNextLevel == 0) { skipped.Add((c, "waiting for this client's next satisfaction level")); continue; }
+            if (week.LeftThisWeek <= 0) { skipped.Add((c, L("done for this week"))); continue; }
+            if (titles && remaining <= 0) { skipped.Add((c, L("no deliveries left this week"))); continue; }
+            if (titles && !week.Maxed && week.ToNextLevel == 0) { skipped.Add((c, L("waiting for this client's next satisfaction level"))); continue; }
 
             var possible = week.Requests
                 .Where(r => r != null && options.Kinds.Contains(r.Item.Kind))
-                .Select(r => (Request: r!, Ability: titles && r!.Reward == null ? DeliveryAbility.No("reward data is unavailable") : ability(week, r!)))
+                .Select(r => (Request: r!, Ability: titles && r!.Reward == null ? DeliveryAbility.No(L("reward data is unavailable")) : ability(week, r!)))
                 .ToList();
             var doable = possible.Where(p => p.Ability.Possible).ToList();
             if (!titles && options.PreferCraftGather && doable.Any(p => p.Request.Item.Kind != DeliveryKind.Fish))
@@ -144,7 +145,7 @@ public static class DeliveryPlanner
             if (doable.Count == 0)
             {
                 var reason = possible.Select(p => p.Ability.Why).FirstOrDefault(w => w != null)
-                             ?? "none of this week's requests can be made yet";
+                             ?? L("none of this week's requests can be made yet");
                 skipped.Add((c, reason));
                 continue;
             }
@@ -177,14 +178,14 @@ public static class DeliveryPlanner
         var deliveries = new List<PlannedDelivery>();
         foreach (var (week, choices, count, toTitle) in ordered)
         {
-            if (left <= 0) { skipped.Add((week.Client, "no deliveries left this week")); continue; }
+            if (left <= 0) { skipped.Add((week.Client, L("no deliveries left this week"))); continue; }
             var offers = choices.Select(c => WithinBudget(week, c.Request, c.Ability, Math.Min(count, left), options, held))
                 .Where(o => o.Delivery.Count > 0).ToList();
             if (titles && options.PreferCraftGather && offers.Any(o => o.Delivery.Kind != DeliveryKind.Fish))
                 offers.RemoveAll(o => o.Delivery.Kind == DeliveryKind.Fish);
             if (offers.Count == 0)
             {
-                skipped.Add((week.Client, "its scrips would go over the cap"));
+                skipped.Add((week.Client, L("its scrips would go over the cap")));
                 continue;
             }
             var best = offers.OrderByDescending(o => o.Delivery.Count).ThenByDescending(o => o.FromBags).ThenBy(o => o.Delivery.Kind).First();
@@ -203,10 +204,11 @@ public static class DeliveryPlanner
         }
         var plan = new DeliveryPlan(deliveries, skipped);
         if (!titles || deliveries.Count != 0) return plan;
-        var emptyReason = skipped.Count == 0 ? "Choose a client and tick ‘Include in the run’ to work towards their title."
-            : skipped.All(s => s.Why == TitleEarned) ? "All selected delivery titles are earned."
-            : remaining <= 0 ? "No custom deliveries left this week."
-            : "No title deliveries available. " + string.Join(", ", skipped.Where(s => s.Why != TitleEarned).Take(3).Select(s => $"{s.Client.Name} ({s.Why})")) + ".";
+        var notDone = string.Join(", ", skipped.Where(s => s.Why != TitleEarned).Take(3).Select(s => $"{s.Client.Name} ({s.Why})"));
+        var emptyReason = skipped.Count == 0 ? L("Choose a client and tick ‘Include in the run’ to work towards their title.")
+            : skipped.All(s => s.Why == TitleEarned) ? L("All selected delivery titles are earned.")
+            : remaining <= 0 ? L("No custom deliveries left this week.")
+            : L($"No title deliveries available. {notDone}.");
         return plan with { EmptyReason = emptyReason };
     }
 
@@ -250,7 +252,7 @@ public static class DeliveryPlanner
             perClient[d.Client.Id] = perClient.GetValueOrDefault(d.Client.Id) + 1;
         }
         foreach (var pick in picks.Where(p => !perClient.ContainsKey(p.Week.Client.Id)))
-            skipped.Add((pick.Week.Client, "no deliveries left this week"));
+            skipped.Add((pick.Week.Client, L("no deliveries left this week")));
         return new DeliveryPlan(batches.Values.ToList(), skipped);
     }
 

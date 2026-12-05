@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Cosmic.Logic;
 
@@ -15,9 +16,9 @@ public static class CosmicGoals
     public static string? AdoptionProblem(CosmicMission mission, IReadOnlyCollection<uint> classes, bool kindAllowed, bool advancesGoal)
     {
         if (!classes.Contains(mission.ClassJob) || mission.SecondClassJob != 0 && !classes.Contains(mission.SecondClassJob))
-            return "Its class is outside the classes selected for this run.";
-        if (!kindAllowed) return "Its mission type is disabled for this run.";
-        return advancesGoal ? null : "It cannot advance the selected goal.";
+            return L("Its class is outside the classes selected for this run.");
+        if (!kindAllowed) return L("Its mission type is disabled for this run.");
+        return advancesGoal ? null : L("It cannot advance the selected goal.");
     }
 
     public static bool OwnsMission(uint active, uint approvedAtStart, uint accepted)
@@ -37,7 +38,7 @@ public static class CosmicGoals
 
     public static WeightedClass Level(uint job, int weight, int level, int target)
         => new(job, weight, level, level >= Math.Clamp(target, FirstLevel, LastLevel),
-            level < FirstLevel ? "needs level 10 to take stellar missions" : null);
+            level < FirstLevel ? L("needs level 10 to take stellar missions") : null);
 
     // D, C and B ranks open at 10, 50 and 90. The sheet supplies one EXP modifier for each level band.
     public static int ExperienceWeight(IReadOnlyList<int> modifiers, int level, Tier tier)

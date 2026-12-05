@@ -1,4 +1,5 @@
 namespace Provenance.Modules.Cosmic.Logic;
+using static Provenance.Core.Logic.Text.Loc;
 
 /// <summary>
 /// What a stellar mission's objective scores, from its WKSMissionToDo's WKSMissionText row (the line the mission
@@ -130,8 +131,8 @@ public static class GatherGoals
     /// <summary>Why the loop doesn't take a gatherer's or fisher's own mission of this kind, for the Cosmic Exploration page; null when it does.</summary>
     public static string? SkipReason(this GatherGoal goal) => goal switch
     {
-        GatherGoal.Critical => "Available from the Critical tab during a red alert",
-        GatherGoal.None => "Not a gathering mission",
+        GatherGoal.Critical => L("Available from the Critical tab during a red alert"),
+        GatherGoal.None => L("Not a gathering mission"),
         _ => null,
     };
 }

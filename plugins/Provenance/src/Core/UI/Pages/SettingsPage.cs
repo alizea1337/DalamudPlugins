@@ -6,6 +6,7 @@ using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Provenance.Core.Logic.Appearance;
 using Provenance.Core.UI.Theme;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.UI.Pages;
 
@@ -25,9 +26,9 @@ internal enum SettingsSection
 /// <summary>One of the settings pages; which one is fixed when it's created.</summary>
 internal sealed class SettingsPage : Page
 {
-    private static readonly (string InternalName, string Name, string Role)[] Dependencies =
+    private static (string InternalName, string Name, string Role)[] Dependencies => new[]
     {
-        ("vnavmesh", "vnavmesh", "Walks and flies to vendors, summoning bells, nodes, fishing spots and monsters."),
+        ("vnavmesh", "vnavmesh", L("Walks and flies to vendors, summoning bells, nodes, fishing spots and monsters.")),
     };
 
     private readonly SettingsSection section;
@@ -36,13 +37,13 @@ internal sealed class SettingsPage : Page
 
     public override string Title => section switch
     {
-        SettingsSection.General => "General",
-        SettingsSection.Interface => "Interface",
-        SettingsSection.Crafting => "Crafting",
-        SettingsSection.Gathering => "Gathering",
-        SettingsSection.Fishing => "Fishing",
-        SettingsSection.MonsterDrops => "Monster drops",
-        _ => "After the order",
+        SettingsSection.General => L("General"),
+        SettingsSection.Interface => L("Interface"),
+        SettingsSection.Crafting => L("Crafting"),
+        SettingsSection.Gathering => L("Gathering"),
+        SettingsSection.Fishing => L("Fishing"),
+        SettingsSection.MonsterDrops => L("Monster drops"),
+        _ => L("After the order"),
     };
 
     public override FontAwesomeIcon Icon => section switch
@@ -56,7 +57,7 @@ internal sealed class SettingsPage : Page
         _ => FontAwesomeIcon.Home,
     };
 
-    public override (string Text, Vector4 Color)? Status => ("Changes are saved as you make them", Palette.TextFaint);
+    public override (string Text, Vector4 Color)? Status => (L("Changes are saved as you make them"), Palette.TextFaint);
 
     private List<Game.Teleporter.Destination> aetherytes = new();
     private List<DropdownItem>? aetheryteItems;
@@ -65,21 +66,21 @@ internal sealed class SettingsPage : Page
     {
         var s = Ui.S;
         var id = Config.Run.BellAetheryte;
-        var name = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Aetheryte>().GetRowOrDefault(id)?.PlaceName.ValueNullable?.Name.ExtractText() ?? "Aetheryte " + id;
-        if (Ui.DropdownField("##bell", name, "Pick an aetheryte", 340 * s, FontAwesomeIcon.MapMarkerAlt))
+        var name = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Aetheryte>().GetRowOrDefault(id)?.PlaceName.ValueNullable?.Name.ExtractText() ?? L($"Aetheryte {id}");
+        if (Ui.DropdownField("##bell", name, L("Pick an aetheryte"), 340 * s, FontAwesomeIcon.MapMarkerAlt))
         {
             aetherytes = Game.Teleporter.Unlocked().OrderBy(d => d.Name).ToList();
             // The zone, when the aetheryte's own name doesn't say it (Wineport: Eastern La Noscea).
             aetheryteItems = aetherytes.Select(d => new DropdownItem(d.Name, ZoneName(d.TerritoryId) is { } zone && zone != d.Name ? zone : null)).ToList();
         }
-        var pick = Ui.DropdownList("##bell", aetheryteItems, aetherytes.FindIndex(d => d.AetheryteId == id), "No aetheryte unlocked.");
+        var pick = Ui.DropdownList("##bell", aetheryteItems, aetherytes.FindIndex(d => d.AetheryteId == id), L("No aetheryte unlocked."));
         if (pick >= 0) { Config.Run.BellAetheryte = aetherytes[pick].AetheryteId; Config.Save(); }
     }
 
     private static string? ZoneName(uint territoryId)
         => Services.Data.GetExcelSheet<Lumina.Excel.Sheets.TerritoryType>().GetRowOrDefault(territoryId)?.PlaceName.ValueNullable?.Name.ExtractText() is { Length: > 0 } n ? n : null;
 
-    private static readonly string[] AfterPlaces = { "Stay", "Where it started", "A saved place" };
+    private static string[] AfterPlaces => new[] { L("Stay"), L("Where it started"), L("A saved place") };
     private static readonly AfterOrderPlace[] AfterPlaceValues = { AfterOrderPlace.Stay, AfterOrderPlace.WhereStarted, AfterOrderPlace.SavedPlace };
 
     /// <summary>Where to go once an order is finished: stay, back to the start, or the nearest place ticked on the Places page.</summary>
@@ -87,11 +88,11 @@ internal sealed class SettingsPage : Page
     {
         var s = Ui.S;
         var a = Config.AfterOrder;
-        Ui.Heading("After the order", "Where to go once an order is finished. A stopped run stays where it is.");
+        Ui.Heading(L("After the order"), L("Where to go once an order is finished. A stopped run stays where it is."));
         ImGui.Dummy(new Vector2(0, 2 * s));
         Ui.BeginCard(width: w);
         Ui.SettingRef where;
-        using (var choice = Ui.Setting("Where to go", string.Join(", ", AfterPlaces)))
+        using (var choice = Ui.Setting(L("Where to go"), string.Join(", ", AfterPlaces)))
         {
             where = choice.Ref;
             // The inn, home and crafting spot of before the Places page behave as Stay until "A saved place" is picked.
@@ -102,17 +103,18 @@ internal sealed class SettingsPage : Page
             {
                 case 0:
                     Ui.Wrapped(Workers.PlaceChooser.OldAfterOrder(Config)
-                        ? "The character stays wherever the last step ended. The inn or house picked before the Places page no longer applies: pick \"A saved place\" to go to one."
-                        : "The character stays wherever the last step ended.", Palette.TextMuted);
+                        ? L("The character stays wherever the last step ended. The inn or house picked before the Places page no longer applies: pick \"A saved place\" to go to one.")
+                        : L("The character stays wherever the last step ended."), Palette.TextMuted);
                     break;
                 case 1:
-                    Ui.Wrapped("Teleports and walks back to the spot where you pressed Start. Started in an inn room: back into that inn.", Palette.TextMuted);
+                    Ui.Wrapped(L("Teleports and walks back to the spot where you pressed Start. Started in an inn room: back into that inn."), Palette.TextMuted);
                     break;
                 default:
                     var ticked = Config.Places.List.Count(p => p.AfterRun);
                     Ui.Wrapped(ticked == 0
-                        ? "No place is ticked \"Go here when a run ends\" yet: the run stays where it ends until one is."
-                        : $"Goes to the nearest of the {(ticked == 1 ? "place" : $"{ticked} places")} ticked \"Go here when a run ends\", one in the zone it's in first.",
+                        ? L("No place is ticked \"Go here when a run ends\" yet: the run stays where it ends until one is.")
+                        : ticked == 1 ? L($"Goes to the nearest of the place ticked \"Go here when a run ends\", one in the zone it's in first.")
+                        : L($"Goes to the nearest of the {ticked} places ticked \"Go here when a run ends\", one in the zone it's in first."),
                         ticked == 0 ? Palette.Warn : Palette.TextMuted);
                     PlacesLink("##afterplaces");
                     break;
@@ -123,9 +125,8 @@ internal sealed class SettingsPage : Page
         {
             ImGui.Dummy(new Vector2(0, 4 * s));
             var cosmic = a.AfterCosmic;
-            if (Ui.Checkbox("Also after Cosmic Exploration", ref cosmic,
-                    "When the Cosmic Exploration loop finishes on its own (its goal, its time limit, the shopping list bought), it goes there too, after any "
-                    + "cosmic fortunes it still draws. Stopping it yourself, or a problem, leaves you where you are."))
+            if (Ui.Checkbox(L("Also after Cosmic Exploration"), ref cosmic,
+                    L("When the Cosmic Exploration loop finishes on its own (its goal, its time limit, the shopping list bought), it goes there too, after any cosmic fortunes it still draws. Stopping it yourself, or a problem, leaves you where you are.")))
             {
                 a.AfterCosmic = cosmic;
                 Config.Save();
@@ -137,7 +138,7 @@ internal sealed class SettingsPage : Page
     /// <summary>The way to the Places page from a setting that depends on it.</summary>
     private void PlacesLink(string id)
     {
-        if (Ui.LinkButton("Places are managed on the Places page", Palette.Accent, FontAwesomeIcon.MapMarkerAlt, null, id) && !Ui.Collecting) Go<PlacesPage>();
+        if (Ui.LinkButton(L("Places are managed on the Places page"), Palette.Accent, FontAwesomeIcon.MapMarkerAlt, null, id) && !Ui.Collecting) Go<PlacesPage>();
     }
 
     /// <summary>Where the run crafts: a short line, since the places have a page of their own.</summary>
@@ -145,7 +146,7 @@ internal sealed class SettingsPage : Page
     {
         var s = Ui.S;
         Ui.BeginCard(width: w);
-        using (Ui.Section("Where the run crafts", "By default an order uses the nearest place ticked \"Craft here\", with places in this zone first. Choose crafting places and travel rules on the Places page."))
+        using (Ui.Section(L("Where the run crafts"), L("By default an order uses the nearest place ticked \"Craft here\", with places in this zone first. Choose crafting places and travel rules on the Places page.")))
         {
             ImGui.Dummy(new Vector2(0, 2 * s));
             PlacesLink("##craftplaces");
@@ -153,8 +154,8 @@ internal sealed class SettingsPage : Page
         Ui.EndCard();
     }
     private static readonly int[] Percentages = { 75, 90, 100, 110, 125, 150 };
-    private static readonly List<DropdownItem> PercentageItems = Percentages
-        .Select(p => new DropdownItem($"{p}%", p == 100 ? "default" : null)).ToList();
+    private static List<DropdownItem> PercentageItems => Percentages
+        .Select(p => new DropdownItem($"{p}%", p == 100 ? L("default") : null)).ToList();
 
     /// <summary>A size in percent from a drop-down (interface scale, text size), its name over it and a hint under it.</summary>
     private void PercentPicker(string label, string hint, string id, int value, Action<int> set, FontAwesomeIcon icon)
@@ -163,7 +164,7 @@ internal sealed class SettingsPage : Page
         using var setting = Ui.Setting(label, hint);
         Ui.Text(label);
         var current = Array.IndexOf(Percentages, value);
-        Ui.DropdownField(id, $"{value}%", "Pick a size", 220 * s, icon);
+        Ui.DropdownField(id, $"{value}%", L(L("Pick a size")), 220 * s, icon);
         var pick = Ui.DropdownList(id, PercentageItems, current, "");
         if (pick >= 0) { set(Percentages[pick]); Config.Save(); }
         using (Ui.F.Small.Push()) Ui.Wrapped(hint, Palette.TextMuted);
@@ -174,14 +175,14 @@ internal sealed class SettingsPage : Page
     {
         var s = Ui.S;
         var win = Config.Window;
-        Ui.Heading("Interface", "How big the window and its text are, its colours, the tooltips, and how much moves.");
+        Ui.Heading(L("Interface"), L("How big the window and its text are, its colours, the tooltips, and how much moves."));
         ImGui.Dummy(new Vector2(0, 2 * s));
 
         Ui.BeginCard(width: w);
         // The sharp fonts for a new size are being built meanwhile; the text is stretched to it until then.
-        if (CardHeader("Size", win.Scale != 100 || win.TextScale != 100 || win.TooltipSize != TooltipSize.Normal || !Context.Main.AtDefaultSize,
-                "Interface scale and text size back to 100%, tooltips to Normal, and the window to its first size. Colours and Reduce motion stay as they are.",
-                "##resetinterface", Ui.F.Building ? "sharpening the text…" : null))
+        if (CardHeader(L("Size"), win.Scale != 100 || win.TextScale != 100 || win.TooltipSize != TooltipSize.Normal || !Context.Main.AtDefaultSize,
+                L("Interface scale and text size back to 100%, tooltips to Normal, and the window to its first size. Colours and Reduce motion stay as they are."),
+                "##resetinterface", Ui.F.Building ? L("sharpening the text…") : null))
         {
             win.Scale = 100;
             win.TextScale = 100;
@@ -190,10 +191,10 @@ internal sealed class SettingsPage : Page
             Config.Save();
         }
         ImGui.Dummy(new Vector2(0, 2 * s));
-        PercentPicker("Interface scale", "Spacing, buttons, icons and the window itself, on top of Dalamud's own scale. The text keeps its own size.",
+        PercentPicker(L("Interface scale"), L("Spacing, buttons, icons and the window itself, on top of Dalamud's own scale. The text keeps its own size."),
             "##uiscale", win.Scale, v => win.Scale = v, FontAwesomeIcon.ExpandArrowsAlt);
         ImGui.Dummy(new Vector2(0, 4 * s));
-        PercentPicker("Text size", "All the text in the window: item names, page names, headings and buttons.",
+        PercentPicker(L("Text size"), L("All the text in the window: item names, page names, headings and buttons."),
             "##textscale", win.TextScale, v => win.TextScale = v, FontAwesomeIcon.Font);
         ImGui.Dummy(new Vector2(0, 4 * s));
         SettingRows.TooltipSizePicker(Context);
@@ -206,7 +207,7 @@ internal sealed class SettingsPage : Page
         Ui.EndCard();
 
         Ui.BeginCard(width: w);
-        using (Ui.F.Strong.Push()) Ui.Text("Motion");
+        using (Ui.F.Strong.Push()) Ui.Text(L("Motion"));
         SettingRows.ReduceMotion(Context);
         Ui.EndCard();
     }
@@ -217,7 +218,7 @@ internal sealed class SettingsPage : Page
     private static bool CardHeader(string title, bool canReset, string resetTooltip, string resetId, string? note = null)
     {
         var s = Ui.S;
-        const string resetLabel = "Reset to defaults";
+        var resetLabel = L("Reset to defaults");
         var resetSize = Ui.LinkButtonSize(resetLabel, FontAwesomeIcon.Undo);
         var head = ImGui.GetCursorScreenPos();
         using (Ui.F.Strong.Push())
@@ -243,25 +244,25 @@ internal sealed class SettingsPage : Page
 
     // Swatches under each colour wheel. The accents are the plugin's own pastels (not the amber and coral that
     // mean warnings and problems); the greys come in matching sets, so a background and cards of one name fit.
-    private static readonly ColorSwatch[] AccentSwatches =
+    private static ColorSwatch[] AccentSwatches => new ColorSwatch[]
     {
-        new(ThemeColors.DefaultAccent, "Sea glass, the first colour"), new(0x93C5F0, "Sky"), new(0xB7A6F0, "Lavender"),
-        new(0xE3A9C8, "Orchid"), new(0xE9A3B8, "Rose"), new(0xF2B880, "Peach"), new(0x9FD39A, "Leaf"),
+        new(ThemeColors.DefaultAccent, L("Sea glass, the first colour")), new(0x93C5F0, L("Sky")), new(0xB7A6F0, L("Lavender")),
+        new(0xE3A9C8, L("Orchid")), new(0xE9A3B8, L("Rose")), new(0xF2B880, L("Peach")), new(0x9FD39A, L("Leaf")),
     };
-    private static readonly ColorSwatch[] BackgroundSwatches =
+    private static ColorSwatch[] BackgroundSwatches => new ColorSwatch[]
     {
-        new(ThemeColors.DefaultBackground, "Slate, the first colour"), new(0x18181B, "Graphite"), new(0x11141B, "Ink"),
-        new(0x1B1722, "Plum"), new(0x141B1A, "Pine"), new(0x1C1916, "Mocha"),
+        new(ThemeColors.DefaultBackground, L("Slate, the first colour")), new(0x18181B, L("Graphite")), new(0x11141B, L("Ink")),
+        new(0x1B1722, L("Plum")), new(0x141B1A, L("Pine")), new(0x1C1916, L("Mocha")),
     };
-    private static readonly ColorSwatch[] CardSwatches =
+    private static ColorSwatch[] CardSwatches => new ColorSwatch[]
     {
-        new(ThemeColors.DefaultCards, "Slate, the first colour"), new(0x232327, "Graphite"), new(0x191D27, "Ink"),
-        new(0x25202D, "Plum"), new(0x1C2523, "Pine"), new(0x27221E, "Mocha"),
+        new(ThemeColors.DefaultCards, L("Slate, the first colour")), new(0x232327, L("Graphite")), new(0x191D27, L("Ink")),
+        new(0x25202D, L("Plum")), new(0x1C2523, L("Pine")), new(0x27221E, L("Mocha")),
     };
-    private static readonly ColorSwatch[] TextSwatches =
+    private static ColorSwatch[] TextSwatches => new ColorSwatch[]
     {
-        new(ThemeColors.DefaultText, "Cool white, the first colour"), new(0xF4F5F7, "Bright white"), new(0xEFE8DC, "Warm white"),
-        new(0xD5DCE6, "Soft grey"),
+        new(ThemeColors.DefaultText, L("Cool white, the first colour")), new(0xF4F5F7, L("Bright white")), new(0xEFE8DC, L("Warm white")),
+        new(0xD5DCE6, L("Soft grey")),
     };
 
     /// <summary>The four colours to pick, two by two, and a word when the text or the accent gets hard to see.</summary>
@@ -270,7 +271,7 @@ internal sealed class SettingsPage : Page
         var s = Ui.S;
         var colors = Config.Window.Colors;
         Ui.BeginCard(width: w);
-        if (CardHeader("Colours", !colors.IsDefault, "Accent, background, cards and text back to the first colours. Sizes and Reduce motion stay as they are.", "##resetcolors"))
+        if (CardHeader(L("Colours"), !colors.IsDefault, L("Accent, background, cards and text back to the first colours. Sizes and Reduce motion stay as they are."), "##resetcolors"))
         {
             colors.Reset();
             Config.Save();
@@ -294,13 +295,13 @@ internal sealed class SettingsPage : Page
             using (Ui.Group())
             save = i switch
             {
-                0 => ColorCell("Accent", "Primary buttons, switches, the open page and progress.", "##accent", colors.Accent, v => colors.Accent = v,
+                0 => ColorCell(L("Accent"), L("Primary buttons, switches, the open page and progress."), "##accent", colors.Accent, v => colors.Accent = v,
                     ThemeColors.DefaultAccent, AccentSwatches, fieldW, colW),
-                1 => ColorCell("Background", "The window behind the cards.", "##background", colors.Background, v => colors.Background = v,
+                1 => ColorCell(L("Background"), L("The window behind the cards."), "##background", colors.Background, v => colors.Background = v,
                     ThemeColors.DefaultBackground, BackgroundSwatches, fieldW, colW),
-                2 => ColorCell("Cards", "Cards, the sidebar and the bottom bar. Fields and buttons are a shade of it.", "##cards", colors.Cards, v => colors.Cards = v,
+                2 => ColorCell(L("Cards"), L("Cards, the sidebar and the bottom bar. Fields and buttons are a shade of it."), "##cards", colors.Cards, v => colors.Cards = v,
                     ThemeColors.DefaultCards, CardSwatches, fieldW, colW),
-                _ => ColorCell("Text", "Muted text and hints are shades of it.", "##text", colors.Text, v => colors.Text = v,
+                _ => ColorCell(L("Text"), L("Muted text and hints are shades of it."), "##text", colors.Text, v => colors.Text = v,
                     ThemeColors.DefaultText, TextSwatches, fieldW, colW),
             };
             rowBottom = MathF.Max(rowBottom, ImGui.GetItemRectMax().Y);
@@ -316,10 +317,10 @@ internal sealed class SettingsPage : Page
         string? warning = null;
         if (Math.Min(onCards, onBackground) < ThemeColors.ReadableContrast)
             warning = onCards <= onBackground
-                ? $"The text is hard to read on the cards: contrast {onCards:0.0}:1, where 4.5:1 or more reads well."
-                : $"The text is hard to read on the background: contrast {onBackground:0.0}:1, where 4.5:1 or more reads well.";
+                ? L($"The text is hard to read on the cards: contrast {onCards:0.0}:1, where 4.5:1 or more reads well.")
+                : L($"The text is hard to read on the background: contrast {onBackground:0.0}:1, where 4.5:1 or more reads well.");
         else if (accent < ThemeColors.VisibleContrast)
-            warning = $"The accent is hard to see on the cards: contrast {accent:0.0}:1, where 3:1 or more stands out.";
+            warning = L($"The accent is hard to see on the cards: contrast {accent:0.0}:1, where 3:1 or more stands out.");
         if (warning != null)
         {
             ImGui.Dummy(new Vector2(0, 2 * s));
@@ -334,7 +335,7 @@ internal sealed class SettingsPage : Page
     /// <returns>True when the change is done and worth saving.</returns>
     private static bool ColorCell(string label, string hint, string id, uint value, Action<uint> set, uint fallback, ColorSwatch[] swatches, float fieldW, float colW)
     {
-        using var setting = Ui.Setting(label + " colour", hint);
+        using var setting = Ui.Setting(L($"{label} colour"), hint);
         Ui.Text(label);
         var picked = value;
         var save = Ui.ColorField(id, ref picked, fallback, fieldW, swatches);
@@ -348,7 +349,7 @@ internal sealed class SettingsPage : Page
     {
         var s = Ui.S;
         var c = Config.Combat;
-        Ui.Heading("Monster drops", "Items only monsters drop are farmed with a basic combo on the job picked here, in its highest item level gearset. One monster at a time; whatever attacks you is fought first.");
+        Ui.Heading(L("Monster drops"), L("Items only monsters drop are farmed with a basic combo on the job picked here, in its highest item level gearset. One monster at a time; whatever attacks you is fought first."));
         ImGui.Dummy(new Vector2(0, 2 * s));
         Ui.BeginCard(width: w);
         SettingRows.CombatJob(Context);
@@ -356,8 +357,8 @@ internal sealed class SettingsPage : Page
         SettingRows.Chocobo(Context);
         ImGui.Dummy(new Vector2(0, 2 * s));
         var heal = c.HealBelow;
-        if (Ui.SliderSetting("Heal below", "##healbelow", ref heal, 10, 90, "%d%% health",
-                "The job's own heal (or Second Wind, or Rampart for tanks) when health drops under this."))
+        if (Ui.SliderSetting(L("Heal below"), "##healbelow", ref heal, 10, 90, L("%d%% health"),
+                L("The job's own heal (or Second Wind, or Rampart for tanks) when health drops under this.")))
         { c.HealBelow = heal; Config.Save(); }
         Ui.EndCard();
     }
@@ -367,19 +368,18 @@ internal sealed class SettingsPage : Page
     {
         var s = Ui.S;
         var f = Config.Fishing;
-        Ui.Heading("Fishing", "Fish are caught from recorded places to stand, with the bait each one bites on. Only the fish the order needs, and the ones that lead to them (mooching, Fisher's Intuition), are hooked; anything else is let go.");
+        Ui.Heading(L("Fishing"), L("Fish are caught from recorded places to stand, with the bait each one bites on. Only the fish the order needs, and the ones that lead to them (mooching, Fisher's Intuition), are hooked; anything else is let go."));
         ImGui.Dummy(new Vector2(0, 2 * s));
         Ui.BeginCard(width: w);
         var v = f.BuyBait;
-        if (Ui.Checkbox("Buy bait", ref v, "Buys the bait each fish needs before fishing: from a gil vendor (up to the vendor price cap under General), "
-                + "or at a scrip exchange when only that sells it, with your scrips or ones the run earns first. More from a gil vendor if it runs out during the run.")) { f.BuyBait = v; Changed(); }
+        if (Ui.Checkbox(L("Buy bait"), ref v, L("Buys the bait each fish needs before fishing: from a gil vendor (up to the vendor price cap under General), or at a scrip exchange when only that sells it, with your scrips or ones the run earns first. More from a gil vendor if it runs out during the run."))) { f.BuyBait = v; Changed(); }
         using (var buying = Ui.Reveal(f.BuyBait, Ui.Last))
         {
             if (buying)
             {
                 ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 30 * s);
-                const string spareHint = "per kind, on top of what the catches need";
-                using (Ui.Setting("Spare bait", spareHint, label: true))
+                var spareHint = L("per kind, on top of what the catches need");
+                using (Ui.Setting(L("Spare bait"), spareHint, label: true))
                 {
                     var spare = f.SpareBait;
                     ImGui.SetNextItemWidth(160 * s);
@@ -391,24 +391,19 @@ internal sealed class SettingsPage : Page
             }
         }
         v = f.VersatileLureFallback;
-        if (Ui.Checkbox("Versatile Lure when the bait can't be bought", ref v, "Some bait has to be crafted, or is sold for scrips you don't have and the run won't earn. With this on, those fish are caught with Versatile Lure from Limsa Lominsa Lower Decks instead: every fish there bites on it, so the one you want comes much more slowly. Off: that bait has to be in your bags.")) { f.VersatileLureFallback = v; Changed(); }
+        if (Ui.Checkbox(L("Versatile Lure when the bait can't be bought"), ref v, L("Some bait has to be crafted, or is sold for scrips you don't have and the run won't earn. With this on, those fish are caught with Versatile Lure from Limsa Lominsa Lower Decks instead: every fish there bites on it, so the one you want comes much more slowly. Off: that bait has to be in your bags."))) { f.VersatileLureFallback = v; Changed(); }
         v = f.UseBuffs;
-        if (Ui.Checkbox("Use fishing buffs", ref v, "Patience, Prize Catch, Makeshift Bait, Chum, Surface Slap and Identical Cast, when the catch needs them and there's GP. "
-                + "Lures are always used for fish that only come to a lure, and Mooch II and Thaliak's Favor whenever a catch needs them.")) { f.UseBuffs = v; Config.Save(); }
+        if (Ui.Checkbox(L("Use fishing buffs"), ref v, L("Patience, Prize Catch, Makeshift Bait, Chum, Surface Slap and Identical Cast, when the catch needs them and there's GP. Lures are always used for fish that only come to a lure, and Mooch II and Thaliak's Favor whenever a catch needs them."))) { f.UseBuffs = v; Config.Save(); }
         SettingRows.FishingCordials(Context);
         var lead = f.WindowLeadMinutes;
-        if (Ui.SliderSetting("Be at the fishing hole", "##fishlead", ref lead, 0, 30, "%d min before",
-                "Real minutes before a fish's time or weather window opens. Catching the fish for Fisher's Intuition comes on top. "
-                + "Crafting while waiting stops at the longer of this and \"Back to gathering\" under Gathering."))
+        if (Ui.SliderSetting(L("Be at the fishing hole"), "##fishlead", ref lead, 0, 30, L("%d min before"),
+                L("Real minutes before a fish's time or weather window opens. Catching the fish for Fisher's Intuition comes on top. Crafting while waiting stops at the longer of this and \"Back to gathering\" under Gathering.")))
         { f.WindowLeadMinutes = lead; Config.Save(); }
         ImGui.Dummy(new Vector2(0, 4 * s));
         v = f.DiscardByCatch;
-        if (Ui.Checkbox("Throw away fish caught on the side", ref v, "Fish the order doesn't need are kept while fishing and thrown away once gathering is done: main bags only, never anything the order uses, never what you had before.")) { f.DiscardByCatch = v; Config.Save(); }
+        if (Ui.Checkbox(L("Throw away fish caught on the side"), ref v, L("Fish the order doesn't need are kept while fishing and thrown away once gathering is done: main bags only, never anything the order uses, never what you had before."))) { f.DiscardByCatch = v; Config.Save(); }
         v = f.FishForReduction;
-        if (Ui.Checkbox("Fish for aetherial reduction", ref v, "Many items from aetherial reduction come from a fish as well as from gathered collectables. "
-                + "On: the run also fishes for them, with their bait, while no node of theirs is up; fish that only bite in a time window or weather are left out. "
-                + "Off: only gathered collectables are reduced, and the run waits for their nodes (crafting meanwhile); "
-                + "an item that only comes from fish is then one to get yourself.")) { f.FishForReduction = v; Changed(); }
+        if (Ui.Checkbox(L("Fish for aetherial reduction"), ref v, L("Many items from aetherial reduction come from a fish as well as from gathered collectables. On: the run also fishes for them, with their bait, while no node of theirs is up; fish that only bite in a time window or weather are left out. Off: only gathered collectables are reduced, and the run waits for their nodes (crafting meanwhile); an item that only comes from fish is then one to get yourself."))) { f.FishForReduction = v; Changed(); }
         Ui.EndCard();
     }
 
@@ -431,26 +426,26 @@ internal sealed class SettingsPage : Page
     private void DrawGeneral(float w)
     {
         var s = Ui.S;
-        Ui.Heading("General", "What a run counts as yours, what it may buy, and what it works with.");
+        Ui.Heading(L("General"), L("What a run counts as yours, what it may buy, and what it works with."));
         ImGui.Dummy(new Vector2(0, 2 * s));
 
         // Owned items
         Ui.BeginCard(width: w);
-        using (Ui.F.Strong.Push()) Ui.Text("Items you already have");
-        Ui.Wrapped("Owned items are used before anything is gathered, bought or crafted. The armoury chest is never counted.");
+        using (Ui.F.Strong.Push()) Ui.Text(L("Items you already have"));
+        Ui.Wrapped(L("Owned items are used before anything is gathered, bought or crafted. The armoury chest is never counted."));
         ImGui.Dummy(new Vector2(0, 2 * s));
         var st = Config.Stock;
         var v = st.Inventory;
-        if (Ui.Checkbox("Inventory and crystals", ref v)) { st.Inventory = v; Changed(); }
+        if (Ui.Checkbox(L("Inventory and crystals"), ref v)) { st.Inventory = v; Changed(); }
         SettingRows.Saddlebag(Context);
         SettingRows.Retainers(Context);
         v = st.CountFinishedItems;
-        if (Ui.Checkbox("Count ordered items I already have", ref v, "Off: ordered items are crafted or gathered in full, on top of what's already in your bags. Materials always use what you have.")) { st.CountFinishedItems = v; Changed(); }
+        if (Ui.Checkbox(L("Count ordered items I already have"), ref v, L("Off: ordered items are crafted or gathered in full, on top of what's already in your bags. Materials always use what you have."))) { st.CountFinishedItems = v; Changed(); }
         Ui.EndCard();
 
         // Vendors
         Ui.BeginCard(width: w);
-        using (Ui.Section("Vendors", "Materials sold for gil are bought up to this price per item. Anything more expensive becomes an item to get yourself."))
+        using (Ui.Section(L("Vendors"), L("Materials sold for gil are bought up to this price per item. Anything more expensive becomes an item to get yourself.")))
         {
             ImGui.Dummy(new Vector2(0, 2 * s));
             var price = (int)Config.Buying.VendorMaxPrice;
@@ -458,26 +453,25 @@ internal sealed class SettingsPage : Page
             if (ImGui.InputInt("##vendorcap", ref price, 100, 1000)) { Config.Buying.VendorMaxPrice = (uint)Math.Clamp(price, 0, 9_999_999); Changed(); }
             ImGui.SameLine(0, 10 * s);
             ImGui.SetCursorPosY(ImGui.GetCursorPosY() + 6 * s);
-            Ui.Muted(Config.Buying.VendorMaxPrice == 0 ? "gil per item, no limit" : "gil per item");
+            Ui.Muted(Config.Buying.VendorMaxPrice == 0 ? L("gil per item, no limit") : L("gil per item"));
         }
         v = Config.Buying.PreferVendor;
-        if (Ui.Checkbox("Buy instead of gathering when a vendor sells it", ref v, "Faster for common materials such as shards and basic ores.")) { Config.Buying.PreferVendor = v; Changed(); }
+        if (Ui.Checkbox(L("Buy instead of gathering when a vendor sells it"), ref v, L("Faster for common materials such as shards and basic ores."))) { Config.Buying.PreferVendor = v; Changed(); }
         Ui.EndCard();
 
         // Scrips
         Ui.BeginCard(width: w);
-        using (Ui.F.Strong.Push()) Ui.Text("Scrips");
-        Ui.Wrapped("Master books, folklore tomes and materials the order needs that are sold at a scrip exchange (white, purple or orange scrips) are bought there. "
-                   + "When they cost more scrips than you have, the run can earn them first.");
+        using (Ui.F.Strong.Push()) Ui.Text(L("Scrips"));
+        Ui.Wrapped(L("Master books, folklore tomes and materials the order needs that are sold at a scrip exchange (white, purple or orange scrips) are bought there. When they cost more scrips than you have, the run can earn them first."));
         ImGui.Dummy(new Vector2(0, 2 * s));
         var rs = Config.Run;
         v = rs.EarnScrips;
-        if (Ui.Checkbox("Earn scrips when short", ref v, "Makes or gathers the quickest collectables your jobs can handle (fewest items for the scrips missing), turns them in at a collectable appraiser, buys what the order needs, then runs the order.")) { rs.EarnScrips = v; Config.Save(); Plans.Invalidate(); }
+        if (Ui.Checkbox(L("Earn scrips when short"), ref v, L("Makes or gathers the quickest collectables your jobs can handle (fewest items for the scrips missing), turns them in at a collectable appraiser, buys what the order needs, then runs the order."))) { rs.EarnScrips = v; Config.Save(); Plans.Invalidate(); }
         Ui.EndCard();
 
         // Summoning bell
         Ui.BeginCard(width: w);
-        using (Ui.Section("Summoning bell", "When no summoning bell is nearby, the run teleports to this aetheryte and uses the bell there. Pick one with a bell close by (the Limsa Lominsa Lower Decks plaza has several)."))
+        using (Ui.Section(L("Summoning bell"), L("When no summoning bell is nearby, the run teleports to this aetheryte and uses the bell there. Pick one with a bell close by (the Limsa Lominsa Lower Decks plaza has several).")))
         {
             ImGui.Dummy(new Vector2(0, 2 * s));
             BellPicker();
@@ -486,18 +480,18 @@ internal sealed class SettingsPage : Page
 
         // Plugins
         Ui.BeginCard(width: w);
-        using (Ui.F.Strong.Push()) Ui.Text("Plugins Provenance works with");
+        using (Ui.F.Strong.Push()) Ui.Text(L("Plugins Provenance works with"));
         var ownNav = Config.Navigation.UseOwn;
-        Ui.Wrapped(ownNav ? "Provenance's own navigation moves a run, so vnavmesh is only needed if you switch it off under Settings › Navigation."
-                          : "A run needs these installed and enabled. Planning works without them.");
+        Ui.Wrapped(ownNav ? L("Provenance's own navigation moves a run, so vnavmesh is only needed if you switch it off under Settings › Navigation.")
+                          : L("A run needs these installed and enabled. Planning works without them."));
         ImGui.Dummy(new Vector2(0, 2 * s));
         foreach (var dep in Dependencies)
         {
             var installed = Services.PluginInterface.InstalledPlugins.FirstOrDefault(p => p.InternalName == dep.InternalName);
-            var (label, color) = installed is { IsLoaded: true } ? ($"loaded, {installed.Version}", Palette.Accent)
-                : ownNav ? ("not needed", Palette.TextFaint)
-                : installed == null ? ("not installed", Palette.Danger)
-                : ("installed but disabled", Palette.Warn);
+            var (label, color) = installed is { IsLoaded: true } ? (L($"loaded, {installed.Version}"), Palette.Accent)
+                : ownNav ? (L("not needed"), Palette.TextFaint)
+                : installed == null ? (L("not installed"), Palette.Danger)
+                : (L("installed but disabled"), Palette.Warn);
             using (Ui.Group())
             {
                 using (Ui.F.Strong.Push()) Ui.Text(dep.Name);
@@ -517,12 +511,12 @@ internal sealed class SettingsPage : Page
     {
         var s = Ui.S;
         Ui.BeginCard(width: w);
-        using (Ui.Section("Take the tour again", "A short walk through what Provenance needs and the settings that matter most. Your settings stay as they are until you change them."))
+        using (Ui.Section(L("Take the tour again"), L("A short walk through what Provenance needs and the settings that matter most. Your settings stay as they are until you change them.")))
         {
             ImGui.Dummy(new Vector2(0, 2 * s));
             // Not while a run goes: the tour would cover its page and its Stop button.
             var busy = Ui.Collecting ? null : Tour.TourView.Busy(Context);
-            if (Ui.Button("Take the tour again", Ui.Kind.Secondary, FontAwesomeIcon.Route, enabled: busy == null, tooltip: busy, id: "##tourrestart")
+            if (Ui.Button(L("Take the tour again"), Ui.Kind.Secondary, FontAwesomeIcon.Route, enabled: busy == null, tooltip: busy, id: "##tourrestart")
                 && !Ui.Collecting)
             {
                 Config.Tour!.Restart();
@@ -547,27 +541,23 @@ internal sealed class SettingsPage : Page
     {
         var s = Ui.S;
         Ui.BeginCard(width: w);
-        using (Ui.F.Strong.Push()) Ui.Text("Bug report");
-        Ui.Wrapped("Copies what Provenance knows right now: the settings, the order and its plan, what the run is doing and its log, "
-                   + "the gathering nodes around you and where you stand. Your character's name, world and retainers aren't in it. "
-                   + "It's compressed into one block of letters, about seven times shorter, with nothing left out; paste all of it. "
-                   + "Open on GitHub also opens a new bug report with the plugin and version filled in, to paste it into. "
-                   + "For Discord, copying is enough: a long one becomes a text file.");
+        using (Ui.F.Strong.Push()) Ui.Text(L("Bug report"));
+        Ui.Wrapped(L("Copies what Provenance knows right now: the settings, the order and its plan, what the run is doing and its log, the gathering nodes around you and where you stand. Your character's name, world and retainers aren't in it. It's compressed into one block of letters, about seven times shorter, with nothing left out; paste all of it. Open on GitHub also opens a new bug report with the plugin and version filled in, to paste it into. For Discord, copying is enough: a long one becomes a text file."));
         ImGui.Dummy(new Vector2(0, 2 * s));
         var lineStart = ImGui.GetCursorScreenPos().X;
-        if (Ui.Button("Copy bug report", Ui.Kind.Secondary, FontAwesomeIcon.Bug, id: "##bugreport"))
+        if (Ui.Button(L("Copy bug report"), Ui.Kind.Secondary, FontAwesomeIcon.Bug, id: "##bugreport"))
             CopyBugReport(opened: false);
         ImGui.SameLine(0, 8 * s);
-        if (Ui.Button("Open on GitHub", Ui.Kind.Secondary, FontAwesomeIcon.ExternalLinkAlt, id: "##bugreportgithub",
-                tooltip: "Copies the report and opens a new bug report on GitHub in your browser. Paste it into the \"Provenance bug report\" box there."))
+        if (Ui.Button(L("Open on GitHub"), Ui.Kind.Secondary, FontAwesomeIcon.ExternalLinkAlt, id: "##bugreportgithub",
+                tooltip: L("Copies the report and opens a new bug report on GitHub in your browser. Paste it into the \"Provenance bug report\" box there.")))
         {
             CopyBugReport(opened: true);
             Dalamud.Utility.Util.OpenLink(Data.BugReport.IssueFormUrl());
         }
         if (reportCopied is { } copied && DateTime.UtcNow - copied.At < TimeSpan.FromSeconds(copied.Opened ? 12 : 6))
         {
-            var size = $"{copied.Lines:N0} lines in {Data.BugReport.Size(copied.Length)}";
-            var note = copied.Opened ? $"Copied, {size}. Paste it into the page that just opened." : $"Copied, {size}";
+            var size = L($"{copied.Lines:N0} lines in {Data.BugReport.Size(copied.Length)}");
+            var note = copied.Opened ? L($"Copied, {size}. Paste it into the page that just opened.") : L($"Copied, {size}");
             // Beside the buttons when it fits; on the line below when the card is narrow or the text large.
             var width = 18 * s + ImGui.CalcTextSize(note).X;
             if (ImGui.GetItemRectMax().X - lineStart + 12 * s + width <= Ui.CardInnerWidth)
@@ -581,26 +571,24 @@ internal sealed class SettingsPage : Page
             Ui.Text(note, Palette.Accent);
         }
         using (Ui.F.Small.Push())
-            Ui.Wrapped("Copy it right when something goes wrong, while the run still shows it. In the middle of a run, /prov bugreport does the same without opening this page.", Palette.TextMuted);
+            Ui.Wrapped(L("Copy it right when something goes wrong, while the run still shows it. In the middle of a run, /prov bugreport does the same without opening this page."), Palette.TextMuted);
         Ui.EndCard();
     }
 
     private void DrawCrafting(float w)
     {
         var s = Ui.S;
-        Ui.Heading("Crafting", "Rotations come from Raphael and are worked out for your stats right before each recipe, with the food and medicine from the Character page.");
+        Ui.Heading(L("Crafting"), L("Rotations come from Raphael and are worked out for your stats right before each recipe, with the food and medicine from the Character page."));
         ImGui.Dummy(new Vector2(0, 2 * s));
         Ui.BeginCard(width: w);
         var cr = Config.Crafting;
         var v = cr.AimForHq;
-        if (Ui.Checkbox("High quality by default", ref v, "New items in the order start with HQ on; switch it per item in Browse or on the plan. Crafted materials that go into an HQ item are made HQ too; everything else gets the fastest rotation.")) { cr.AimForHq = v; Config.Save(); }
+        if (Ui.Checkbox(L("High quality by default"), ref v, L("New items in the order start with HQ on; switch it per item in Browse or on the plan. Crafted materials that go into an HQ item are made HQ too; everything else gets the fastest rotation."))) { cr.AimForHq = v; Config.Save(); }
         v = cr.UseSpecialistActions;
-        if (Ui.Checkbox("Use specialist actions", ref v, "Heart and Soul and Quick Innovation, when a specialist soul is equipped.")) { cr.UseSpecialistActions = v; Config.Save(); }
+        if (Ui.Checkbox(L("Use specialist actions"), ref v, L("Heart and Soul and Quick Innovation, when a specialist soul is equipped."))) { cr.UseSpecialistActions = v; Config.Save(); }
         v = cr.ReactToConditions;
-        if (Ui.Checkbox("React to Good and Excellent steps", ref v,
-                "On a Good or Excellent step, Raphael works out the rest of the rotation again from there. When it has no answer within 6 seconds, the rotation "
-                + "swaps in Precise Touch, Tricks of the Trade or Intensive Synthesis, or brings a later action forward, when that ends with more quality and still "
-                + "finishes the item. For HQ crafts and collectables; not for expert recipes or Cosmic Exploration missions.")) { cr.ReactToConditions = v; Config.Save(); }
+        if (Ui.Checkbox(L("React to Good and Excellent steps"), ref v,
+                L("On a Good or Excellent step, Raphael works out the rest of the rotation again from there. When it has no answer within 6 seconds, the rotation swaps in Precise Touch, Tricks of the Trade or Intensive Synthesis, or brings a later action forward, when that ends with more quality and still finishes the item. For HQ crafts and collectables; not for expert recipes or Cosmic Exploration missions."))) { cr.ReactToConditions = v; Config.Save(); }
         SettingRows.RepairBelow(Context);
         Ui.EndCard();
         DrawCraftingPlaces(w);
@@ -610,36 +598,33 @@ internal sealed class SettingsPage : Page
     private void DrawGathering(float w)
     {
         var s = Ui.S;
-        Ui.Heading("Gathering", "When only timed nodes and fish with time or weather windows are left and none is open, the run crafts what it already has materials for "
-                   + "and hands back to gathering or fishing shortly before the next window opens. For a timed node it first goes to where the node spawns.");
+        Ui.Heading(L("Gathering"), L("When only timed nodes and fish with time or weather windows are left and none is open, the run crafts what it already has materials for and hands back to gathering or fishing shortly before the next window opens. For a timed node it first goes to where the node spawns."));
         ImGui.Dummy(new Vector2(0, 2 * s));
         Ui.BeginCard(width: w);
         var rs = Config.Run;
         var v = rs.CraftWhileWaiting;
-        if (Ui.Checkbox("Craft while waiting for timed nodes and fish windows", ref v)) { rs.CraftWhileWaiting = v; Config.Save(); }
+        if (Ui.Checkbox(L("Craft while waiting for timed nodes and fish windows"), ref v)) { rs.CraftWhileWaiting = v; Config.Save(); }
         v = rs.TravelAhead;
-        if (Ui.Checkbox("Go to the next timed node while waiting", ref v, "Teleports to its zone and rides to where it spawns, then waits there on the mount. "
-                + "When there's crafting to do meanwhile, it's done somewhere safe from monsters instead: a crafting place from the Places page, or an aetheryte in the node's zone.")) { rs.TravelAhead = v; Config.Save(); }
+        if (Ui.Checkbox(L("Go to the next timed node while waiting"), ref v, L("Teleports to its zone and rides to where it spawns, then waits there on the mount. When there's crafting to do meanwhile, it's done somewhere safe from monsters instead: a crafting place from the Places page, or an aetheryte in the node's zone."))) { rs.TravelAhead = v; Config.Save(); }
         var lead = rs.TimedLeadMinutes;
-        if (Ui.SliderSetting("Back to gathering", "##lead", ref lead, 1, 10, "%d min before",
-                "Real minutes before a timed node or fish window opens; enough for the craft under way and the trip there. "
-                + "For fish, \"Be at the fishing hole\" under Fishing counts instead when it is longer."))
+        if (Ui.SliderSetting(L("Back to gathering"), "##lead", ref lead, 1, 10, L("%d min before"),
+                L("Real minutes before a timed node or fish window opens; enough for the craft under way and the trip there. For fish, \"Be at the fishing hole\" under Fishing counts instead when it is longer.")))
         { rs.TimedLeadMinutes = lead; Config.Save(); }
         ImGui.Dummy(new Vector2(0, 4 * s));
         v = rs.DiscardExtras;
-        if (Ui.Checkbox("Throw away extra gathered items", ref v, "A node is always gathered to the end, so the last one usually brings in a few more than the order needs. With this on, the run throws those away once gathering is done (normal quality only, never what you had before).")) { rs.DiscardExtras = v; Config.Save(); }
+        if (Ui.Checkbox(L("Throw away extra gathered items"), ref v, L("A node is always gathered to the end, so the last one usually brings in a few more than the order needs. With this on, the run throws those away once gathering is done (normal quality only, never what you had before)."))) { rs.DiscardExtras = v; Config.Save(); }
         using (var discarding = Ui.Reveal(rs.DiscardExtras, Ui.Last))
         if (discarding)
         {
             ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 30 * s);
             v = rs.DiscardTimedExtras;
-            if (Ui.Checkbox("Also from timed nodes and rare fish", ref v, "Unspoiled, legendary and ephemeral nodes often bring in far more than the order needs. Rare fish are the ones that only bite at some hours or in some weather. Off keeps those extras.")) { rs.DiscardTimedExtras = v; Config.Save(); }
+            if (Ui.Checkbox(L("Also from timed nodes and rare fish"), ref v, L("Unspoiled, legendary and ephemeral nodes often bring in far more than the order needs. Rare fish are the ones that only bite at some hours or in some weather. Off keeps those extras."))) { rs.DiscardTimedExtras = v; Config.Save(); }
         }
         SettingRows.CollectableGp(Context);
         v = rs.ExtractMateria;
-        if (Ui.Checkbox("Extract materia", ref v, "Between nodes, extracts materia from gear at 100% spiritbond (needs the materia extraction quest).")) { rs.ExtractMateria = v; Config.Save(); }
+        if (Ui.Checkbox(L("Extract materia"), ref v, L("Between nodes, extracts materia from gear at 100% spiritbond (needs the materia extraction quest)."))) { rs.ExtractMateria = v; Config.Save(); }
         v = rs.ReduceCollectables;
-        if (Ui.Checkbox("Reduce spare collectables", ref v, "When the bags run low on space, aetherially reduces collectables the order doesn't need. Never runs while a reducible collectable the order or the scrip earning needs is in the bags.")) { rs.ReduceCollectables = v; Config.Save(); }
+        if (Ui.Checkbox(L("Reduce spare collectables"), ref v, L("When the bags run low on space, aetherially reduces collectables the order doesn't need. Never runs while a reducible collectable the order or the scrip earning needs is in the bags."))) { rs.ReduceCollectables = v; Config.Save(); }
         Ui.EndCard();
     }
 }

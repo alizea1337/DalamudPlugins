@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Provenance.Core.Logic.Orders;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Orders.Logic;
 
@@ -57,7 +58,7 @@ public static class Favourites
     /// <summary>A name no other favourite has: "Popcorn", then "Popcorn (2)", "Popcorn (3)" (ignoring case).</summary>
     public static string UniqueName(string wanted, IEnumerable<string> taken)
     {
-        var name = string.IsNullOrWhiteSpace(wanted) ? "Favourite order" : wanted.Trim();
+        var name = string.IsNullOrWhiteSpace(wanted) ? L("Favourite order") : wanted.Trim();
         var names = new HashSet<string>(taken, StringComparer.OrdinalIgnoreCase);
         if (!names.Contains(name)) return name;
         for (var i = 2; ; i++)

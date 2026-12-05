@@ -8,6 +8,7 @@ using Provenance.Core.Data;
 using Provenance.Core.UI;
 using Provenance.Core.UI.Theme;
 using Provenance.Modules.Orders.Logic;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Orders.UI;
 
@@ -46,16 +47,16 @@ internal sealed partial class BrowsePage
         // How many on the left; saving the order as it is now on the right.
         var start = ImGui.GetCursorScreenPos();
         var bh = 34 * s;
-        var count = favourites.Count == 1 ? "1 favourite order" : $"{favourites.Count} favourite orders";
-        if (words.Count > 0 && favourites.Count > 0) count = $"{shown.Count} of {count}";
+        var count = favourites.Count == 1 ? L("1 favourite order") : L($"{favourites.Count} favourite orders");
+        if (words.Count > 0 && favourites.Count > 0) count = L($"{shown.Count} of {count}");
         if (favourites.Count > 0)
             ImGui.GetWindowDrawList().AddText(start + new Vector2(0, (bh - ImGui.GetTextLineHeight()) / 2), Palette.U32(Palette.TextMuted), count);
-        const string save = "Save current order";
+        var save = L("Save current order");
         var saveW = Ui.ButtonWidth(save, FontAwesomeIcon.Star);
         ImGui.SetCursorScreenPos(new Vector2(start.X + w - saveW, start.Y));
         var empty = Config.Order.IsEmpty;
         if (Ui.Button(save, favourites.Count == 0 ? Ui.Kind.Primary : Ui.Kind.Secondary, FontAwesomeIcon.Star, enabled: !empty,
-                tooltip: empty ? "The order is empty: add items or import a list first." : $"Keeps \"{Config.Order.Name}\" as it is now, to load again later.", id: "##savefavourite"))
+                tooltip: empty ? L("The order is empty: add items or import a list first.") : L($"Keeps \"{Config.Order.Name}\" as it is now, to load again later."), id: "##savefavourite"))
             SaveCurrentOrder();
         ImGui.SetCursorScreenPos(new Vector2(start.X, start.Y + bh + 10 * s));
 
@@ -64,15 +65,14 @@ internal sealed partial class BrowsePage
             Ui.BeginCard(width: w);
             Ui.Icon(FontAwesomeIcon.Star, Palette.Accent);
             ImGui.SameLine(0, 10 * s);
-            using (Ui.F.Strong.Push()) Ui.Text("No favourite orders yet");
-            Ui.Wrapped("Put an order together, here or with Import list, and save it. It comes back with one click whenever you want to make it again, "
-                       + "and copies out as Teamcraft text.");
+            using (Ui.F.Strong.Push()) Ui.Text(L("No favourite orders yet"));
+            Ui.Wrapped(L("Put an order together, here or with Import list, and save it. It comes back with one click whenever you want to make it again, and copies out as Teamcraft text."));
             Ui.EndCard();
             return;
         }
         if (shown.Count == 0)
         {
-            Ui.Wrapped($"No favourite order is called that or has an item called that. Clear the search to see all {favourites.Count}.", Palette.TextMuted);
+            Ui.Wrapped(L($"No favourite order is called that or has an item called that. Clear the search to see all {favourites.Count}."), Palette.TextMuted);
             return;
         }
         foreach (var f in shown.ToList()) DrawFavourite(f, catalog, w);
@@ -107,13 +107,16 @@ internal sealed partial class BrowsePage
         var replaceAsk = IsArmed(f, "load");
         var updateAsk = IsArmed(f, "update");
         var deleteAsk = IsArmed(f, "delete");
-        var loadLabel = onOrder ? "On the order" : replaceAsk ? "Replace the order?" : "Load";
+        var loadLabel = onOrder ? L("On the order") : replaceAsk ? L("Replace the order?") : L("Load");
         var loadW = Ui.ButtonWidth(loadLabel, onOrder ? FontAwesomeIcon.Check : FontAwesomeIcon.FolderOpen);
-        var addW = Ui.ButtonWidth("Add", FontAwesomeIcon.Plus);
+        var addLabel = L("Add");
+        var overwriteLabel = L("Overwrite?");
+        var deleteLabel = L("Delete?");
+        var addW = Ui.ButtonWidth(addLabel, FontAwesomeIcon.Plus);
         var icon = 30 * s;
         var gap = 8 * s;
-        var updateW = updateAsk ? Ui.ButtonWidth("Overwrite?") : icon;
-        var deleteW = deleteAsk ? Ui.ButtonWidth("Delete?") : icon;
+        var updateW = updateAsk ? Ui.ButtonWidth(overwriteLabel) : icon;
+        var deleteW = deleteAsk ? Ui.ButtonWidth(deleteLabel) : icon;
         var right = pos.X + w - 14 * s;
         var by = pos.Y + (h - 34 * s) / 2;
         var iy = pos.Y + (h - icon) / 2;
@@ -153,18 +156,19 @@ internal sealed partial class BrowsePage
             ImGui.PopStyleVar();
             ImGui.PopStyleColor();
         }
-        Ui.Tooltip("Rename it");
+        Ui.Tooltip(L("Rename it"));
 
         // What's on it, and when it was saved; every item on hover.
         var items = f.Lines.Select(l => l.ItemId).Distinct().Count();
         var total = f.Lines.Sum(l => l.Quantity);
-        var summary = $"{items} {(items == 1 ? "item" : "items")}, {total:N0} in all, saved {Saved(f.SavedUtc)}";
+        var saved = Saved(f.SavedUtc);
+        var summary = items == 1 ? L($"1 item, {total:N0} in all, saved {saved}") : L($"{items} items, {total:N0} in all, saved {saved}");
         using (Ui.F.Small.Push())
         {
             var sy = pos.Y + 44 * s;
             var shown = summary;
             while (shown.Length > 4 && ImGui.CalcTextSize(shown).X > nameW) shown = shown[..^2].TrimEnd() + "…";
-            dl.AddText(new Vector2(tx, sy), Palette.U32(onOrder ? Palette.Accent : Palette.TextMuted), onOrder ? "On the order now. " + shown : shown);
+            dl.AddText(new Vector2(tx, sy), Palette.U32(onOrder ? Palette.Accent : Palette.TextMuted), onOrder ? L("On the order now.") + " " + shown : shown);
         }
         if (ImGui.IsMouseHoveringRect(pos, new Vector2(loadX - 8 * s, pos.Y + h)) && !ImGui.IsItemHovered())
             Ui.ShowTooltip(string.Join("\n", f.Lines.Where(l => l.Quantity > 0).Select(l =>
@@ -174,7 +178,7 @@ internal sealed partial class BrowsePage
         ImGui.SetCursorScreenPos(new Vector2(loadX, by));
         if (onOrder) Ui.Button(loadLabel, Ui.Kind.Ghost, FontAwesomeIcon.Check, enabled: false, id: "##favload" + f.Id);
         else if (Ui.Button(loadLabel, replaceAsk ? Ui.Kind.Danger : Ui.Kind.Secondary, FontAwesomeIcon.FolderOpen,
-                     tooltip: replaceAsk ? null : Config.Order.IsEmpty ? "Makes this the order." : $"Makes this the order instead of \"{Config.Order.Name}\".", id: "##favload" + f.Id))
+                     tooltip: replaceAsk ? null : Config.Order.IsEmpty ? L("Makes this the order.") : L($"Makes this the order instead of \"{Config.Order.Name}\"."), id: "##favload" + f.Id))
         {
             if (replaceAsk || Config.Order.IsEmpty)
             {
@@ -187,7 +191,7 @@ internal sealed partial class BrowsePage
 
         // Add: its items join the order as it is.
         ImGui.SetCursorScreenPos(new Vector2(addX, by));
-        if (Ui.Button("Add", Ui.Kind.Ghost, FontAwesomeIcon.Plus, tooltip: "Adds its items to the order.", id: "##favadd" + f.Id))
+        if (Ui.Button(addLabel, Ui.Kind.Ghost, FontAwesomeIcon.Plus, tooltip: L("Adds its items to the order."), id: "##favadd" + f.Id))
         {
             if (Config.Order.IsEmpty) Config.Order.Name = f.Name;
             Config.Order.Merge(Favourites.CopyLines(f.Lines));
@@ -198,7 +202,7 @@ internal sealed partial class BrowsePage
         ImGui.SetCursorScreenPos(new Vector2(copyX, iy));
         var justCopied = copied is { } c && c.Id == f.Id && DateTime.UtcNow < c.Until;
         if (Ui.IconButton("##favcopy" + f.Id, justCopied ? FontAwesomeIcon.Check : FontAwesomeIcon.Copy,
-                justCopied ? "Copied" : "Copy as Teamcraft text (one \"10x Item\" per line)"))
+                justCopied ? L("Copied") : L("Copy as Teamcraft text (one \"10x Item\" per line)")))
         {
             ImGui.SetClipboardText(Favourites.ToTeamcraftText(f.Lines, catalog.ItemName));
             copied = (f.Id, DateTime.UtcNow.AddSeconds(2));
@@ -209,7 +213,7 @@ internal sealed partial class BrowsePage
         var canUpdate = !Config.Order.IsEmpty && !onOrder;
         if (updateAsk)
         {
-            if (Ui.Button("Overwrite?", Ui.Kind.Danger, id: "##favupdate" + f.Id))
+            if (Ui.Button(overwriteLabel, Ui.Kind.Danger, id: "##favupdate" + f.Id))
             {
                 f.Lines = Favourites.CopyLines(Config.Order.Lines);
                 f.SavedUtc = DateTime.UtcNow;
@@ -218,21 +222,21 @@ internal sealed partial class BrowsePage
             }
         }
         else if (Ui.IconButton("##favupdate" + f.Id, FontAwesomeIcon.Sync,
-                     canUpdate ? "Overwrite it with the current order" : onOrder ? "It's the same as the order now" : "The order is empty", enabled: canUpdate))
+                     canUpdate ? L("Overwrite it with the current order") : onOrder ? L("It's the same as the order now") : L("The order is empty"), enabled: canUpdate))
             Arm(f, "update");
 
         // Delete (asks first).
         ImGui.SetCursorScreenPos(new Vector2(deleteX, deleteAsk ? by : iy));
         if (deleteAsk)
         {
-            if (Ui.Button("Delete?", Ui.Kind.Danger, id: "##favdelete" + f.Id))
+            if (Ui.Button(deleteLabel, Ui.Kind.Danger, id: "##favdelete" + f.Id))
             {
                 Config.Favourites.Remove(f);
                 armed = null;
                 Config.Save();
             }
         }
-        else if (Ui.IconButton("##favdelete" + f.Id, FontAwesomeIcon.TrashAlt, "Delete this favourite")) Arm(f, "delete");
+        else if (Ui.IconButton("##favdelete" + f.Id, FontAwesomeIcon.TrashAlt, L("Delete this favourite"))) Arm(f, "delete");
 
         ImGui.SetCursorScreenPos(new Vector2(pos.X, pos.Y + h + 8 * s));
         ImGui.Dummy(new Vector2(w, 0));
@@ -261,8 +265,8 @@ internal sealed partial class BrowsePage
     {
         var local = utc.ToLocalTime().Date;
         var today = DateTime.Now.Date;
-        if (local == today) return "today";
-        if (local == today.AddDays(-1)) return "yesterday";
-        return local.Year == today.Year ? local.ToString("d MMM") : local.ToString("d MMM yyyy");
+        if (local == today) return L("today");
+        if (local == today.AddDays(-1)) return L("yesterday");
+        return local.Year == today.Year ? local.ToString("d MMM", Culture) : local.ToString("d MMM yyyy", Culture);
     }
 }

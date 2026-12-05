@@ -13,6 +13,7 @@ using Provenance.Core.Workers;
 using Provenance.Modules.Cosmic.Data;
 using Provenance.Modules.Cosmic.Game;
 using Provenance.Modules.Cosmic.Logic;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Cosmic.Run;
 
@@ -72,7 +73,7 @@ internal sealed class ArtifactRun
         {
             if (saved.NeedsReview) return false;
             Listen();
-            Set(Step.Scan, "Checking the previous drone launch and its marked site", 35);
+            Set(Step.Scan, L("Checking the previous drone launch and its marked site"), 35);
             return true;
         }
         var action = CosmicSideRules.Artifact(marker.HasValue, beforeRecords.Sum(), beforeModules, beforeBits, entry.Cost,
@@ -80,24 +81,24 @@ internal sealed class ArtifactRun
         if (saved != null && action is not (ArtifactWork.Retrieve or ArtifactWork.Appraise))
         {
             if (!saved.CanLaunch(Owner, entry.ItemId, beforeModules))
-            { Fail("The drone module count changed after purchase. Check your modules and map before starting another search."); return true; }
+            { Fail(L("The drone module count changed after purchase. Check your modules and map before starting another search.")); return true; }
             action = ArtifactWork.Deploy;
         }
         if (action == ArtifactWork.None) return false;
         if (Stock.FreeSlots() <= core.Config.Security.MinFreeSlots)
-        { Fail("Make room in your bags before starting an artifact search."); return true; }
+        { Fail(L("Make room in your bags before starting an artifact search.")); return true; }
         Listen();
         Game.Cosmic.CloseBoard();
         switch (action)
         {
             case ArtifactWork.Retrieve: Field(marker!.Value); break;
             case ArtifactWork.Appraise: Appraise(records[Array.FindIndex(beforeRecords, n => n > 0)]); break;
-            case ArtifactWork.Deploy: Set(Step.Deploy, "Launching the reconnaissance drone"); break;
+            case ArtifactWork.Deploy: Set(Step.Deploy, L("Launching the reconnaissance drone")); break;
             case ArtifactWork.Buy:
                 var offer = CosmicExchange.Offer(entry, p, catalog);
-                if (offer == null) { Fail("Could not read Kaede's drone module exchange."); break; }
+                if (offer == null) { Fail(L("Could not read Kaede's drone module exchange.")); break; }
                 buyer.Begin([new BookOrder(entry.ItemId, offer, 1)]);
-                Set(Step.Buy, "Buying one drone module from Kaede", 240); break;
+                Set(Step.Buy, L("Buying one drone module from Kaede"), 240); break;
         }
         return true;
     }
@@ -149,9 +150,9 @@ internal sealed class ArtifactRun
     private void Field(Vector3 at)
     {
         mark = at;
-        travel.GoTo("the marked artifact", planet.Territory(), new(at.X, at.Z), 3f,
+        travel.GoTo(L("the marked artifact"), planet.Territory(), new(at.X, at.Z), 3f,
             () => ArtifactSearch.AtMark(mark)?.Position, at.Y == 0 ? null : at.Y);
-        Set(Step.Field, "Travelling to the marked artifact", 240);
+        Set(Step.Field, L("Travelling to the marked artifact"), 240);
     }
 
     private void Appraise(uint identified)
@@ -159,7 +160,7 @@ internal sealed class ArtifactRun
         record = identified; owned = GameState.BagCount(record); spoke = menu = quantity = prize = false;
         allowed = Questions.Raw(ArtifactSearch.Appraisal, 1, 6);
         travel.GoTo("Kaede", planet.Territory(), new(kaede.Position.X, kaede.Position.Z), 3f, () => ArtifactSearch.Npc(kaede.Id)?.Position, kaede.Position.Y);
-        Set(Step.Trader, "Taking the ancient record to Kaede", 240);
+        Set(Step.Trader, L("Taking the ancient record to Kaede"), 240);
     }
 
     public void Tick()
@@ -169,44 +170,44 @@ internal sealed class ArtifactRun
         var unavailable = StellarPlayer.Unavailable(character, planet.Territory(), waitForRevival: false);
         if (readWait.Pending(now, !unavailable)) return;
         if (by != default) by += readWait.ResumedAfter;
-        if (unavailable) { Fail("The character or mission data could not be read in time."); return; }
+        if (unavailable) { Fail(L("The character or mission data could not be read in time.")); return; }
         if (StellarPlayer.LoggedOut || Owner != character || Game.Cosmic.CurrentPlanet != planet || Game.Cosmic.ActiveMission != 0 || MechOperation.PlayerOwns(false, false) != null)
-        { Fail("An active mission, mech operation or planet change interrupted the artifact search."); return; }
+        { Fail(L("An active mission, mech operation or planet change interrupted the artifact search.")); return; }
         if (now >= by)
         {
             if (step == Step.Scan && SavedModule() is { Issued: true } launch)
             {
                 ReplaceModule(launch with { NeedsReview = true });
-                Fail($"The drone launch on {planet.Name()} could not be confirmed. Check your map and modules under Extras.");
+                Fail(L($"The drone launch on {planet.Name()} could not be confirmed. Check your map and modules under Extras."));
             }
-            else Fail($"Timed out while {Status.TrimEnd('.').ToLowerInvariant()}. Check your map and inventory.");
+            else Fail(L($"Timed out while {Status.TrimEnd('.').ToLowerInvariant()}. Check your map and inventory."));
             return;
         }
         if (step == Step.Buy)
         {
             if (GameState.BagCount(module.ItemId) == beforeModules && GameState.CurrencyCount(planet.Dronebit()) == beforeBits &&
                 (long)beforeBits - CosmicPlanner.DronebitCost(core.Config.Cosmic, core.Plans.Catalog!.Cosmic(), planet) < module.Cost)
-            { Fail("The shopping list now needs the dronebits set aside for the artifact search."); return; }
+            { Fail(L("The shopping list now needs the dronebits set aside for the artifact search.")); return; }
             buyer.Tick(); Status = buyer.Status;
             if (!buyer.Finished) return;
             var settings = core.Config.Cosmic;
             if (buyer.Failure != null || settings.PurchaseOwner != Owner || settings.PendingPurchase is not { } receipt ||
                 !receipt.Received(GameState.BagCount(module.ItemId), GameState.CurrencyCount(planet.Dronebit())) || !RecordPurchased(settings, receipt))
-            { Fail(buyer.Failure ?? "Could not confirm the drone module and its dronebit price. Check the last planetary exchange."); return; }
+            { Fail(buyer.Failure ?? L("Could not confirm the drone module and its dronebit price. Check the last planetary exchange.")); return; }
             settings.PendingPurchase = null; settings.PurchaseOwner = 0; settings.PendingArtifactModule = false;
             core.Config.Save();
             beforeModules++;
-            Set(Step.Deploy, "Launching the purchased reconnaissance drone");
+            Set(Step.Deploy, L("Launching the purchased reconnaissance drone"));
             return;
         }
         if (step is Step.Field or Step.Trader)
         {
             travel.Tick(); Status = travel.Status;
-            if (travel.Current == Travel.State.Failed) { Fail(travel.Failure ?? "Could not reach the artifact search destination."); return; }
+            if (travel.Current == Travel.State.Failed) { Fail(travel.Failure ?? L("Could not reach the artifact search destination.")); return; }
             if (travel.Current == Travel.State.Arrived)
             {
-                if (step == Step.Field) Set(Step.Examine, "Examining the marked artifact");
-                else Set(Step.Talk, "Speaking to Kaede about the ancient record", 50);
+                if (step == Step.Field) Set(Step.Examine, L("Examining the marked artifact"));
+                else Set(Step.Talk, L("Speaking to Kaede about the ancient record"), 50);
             }
             return;
         }
@@ -217,14 +218,14 @@ internal sealed class ArtifactRun
             case Step.Deploy:
                 if (ArtifactSearch.Mark(planet) is { } existing) { Field(existing); break; }
                 var saved = SavedModule();
-                if (saved == null && ProtectModules) { Finish("Kept the drone module for the shopping list."); break; }
+                if (saved == null && ProtectModules) { Finish(L("Kept the drone module for the shopping list.")); break; }
                 if (Scene.Busy || ArtifactSearch.Dialogue || beforeModules < 1 || GameState.BagCount(module.ItemId) != beforeModules ||
                     !GameState.CanUse(ActionType.Item, module.ItemId)) break;
                 var permit = saved ?? new ArtifactModule(Owner, module.ItemId, beforeModules - 1);
-                if (!permit.CanLaunch(Owner, module.ItemId, beforeModules)) { Fail("The saved drone module no longer matches your bag."); break; }
+                if (!permit.CanLaunch(Owner, module.ItemId, beforeModules)) { Fail(L("The saved drone module no longer matches your bag.")); break; }
                 ReplaceModule(permit with { Issued = true });
                 if (!GameState.UseItem(module.ItemId, false)) { ReplaceModule(saved); break; }
-                Set(Step.Scan, "Waiting for the drone's marked site", 35);
+                Set(Step.Scan, L("Waiting for the drone's marked site"), 35);
                 break;
             case Step.Scan:
                 var found = ArtifactSearch.Mark(planet);
@@ -239,7 +240,7 @@ internal sealed class ArtifactRun
                 if (Scene.Busy || ArtifactSearch.Dialogue || ArtifactSearch.Mark(planet) is not { } current || Vector3.Distance(current, mark) >= 1 ||
                     ArtifactSearch.AtMark(mark) is not { } target) break;
                 beforeRecords = Counts();
-                if (Interact.With(target)) Set(Step.Find, "Checking the recovered record", 35);
+                if (Interact.With(target)) Set(Step.Find, L("Checking the recovered record"), 35);
                 break;
             case Step.Find:
                 var after = Counts();
@@ -249,31 +250,31 @@ internal sealed class ArtifactRun
                 break;
             case Step.Talk: Talk(); break;
             case Step.List:
-                if (GameState.BagCount(record) != owned) { Fail("Your ancient record count changed before appraisal."); break; }
+                if (GameState.BagCount(record) != owned) { Fail(L("Your ancient record count changed before appraisal.")); break; }
                 if (ArtifactSearch.SelectRecord(record, owned, core.Plans.Catalog!.ItemName(record), out listId))
-                    Set(Step.Confirm, "Checking the record and appraisal quantity");
+                    Set(Step.Confirm, L("Checking the record and appraisal quantity"));
                 break;
             case Step.Confirm:
-                if (GameState.BagCount(record) != owned) { Fail("The selected record changed before appraisal."); break; }
+                if (GameState.BagCount(record) != owned) { Fail(L("The selected record changed before appraisal.")); break; }
                 if (Interact.IsOpen("InputNumeric"))
                 {
                     if (!quantity && ArtifactSearch.One(listId)) quantity = true;
                     break;
                 }
                 if (Interact.IsOpen("SelectYesno") && ArtifactSearch.Confirm(listId, core.Plans.Catalog!.ItemName(record), allowed))
-                    Set(Step.Receipt, "Checking Kaede's appraisal and compensation", 35);
+                    Set(Step.Receipt, L("Checking Kaede's appraisal and compensation"), 35);
                 break;
             case Step.Receipt:
                 if (!prize || GameState.BagCount(record) != owned - 1) break;
                 if (Interact.IsOpen("ItemInspectionResult") && !ArtifactSearch.CloseResult()) break;
-                Set(Step.Close, "Closing the ancient record appraisal");
+                Set(Step.Close, L("Closing the ancient record appraisal"));
                 break;
             case Step.Close:
                 if (Interact.IsOpen("ItemInspectionResult") || Scene.Busy) break;
                 if (Interact.IsOpen("ItemInspectionList")) { Interact.Close("ItemInspectionList"); break; }
                 if (Interact.IsOpen("SelectString")) { ArtifactSearch.Choose(ArtifactSearch.Text(ArtifactSearch.Trader, 14)); break; }
                 if (Interact.SkipTalk() || ArtifactSearch.Dialogue) break;
-                Finish("Kaede appraised the ancient record and awarded compensation.");
+                Finish(L("Kaede appraised the ancient record and awarded compensation."));
                 break;
         }
     }
@@ -285,8 +286,8 @@ internal sealed class ArtifactRun
             if (Scene.Busy || ArtifactSearch.Dialogue || ArtifactSearch.AppraisalOpen || ArtifactSearch.Npc(kaede.Id) is not { } target) return;
             spoke = Interact.With(target); return;
         }
-        if (Services.Targets.Target?.BaseId != kaede.Id) { Fail("Kaede is no longer selected."); return; }
-        if (menu && Interact.IsOpen("ItemInspectionList")) { Set(Step.List, "Selecting the ancient record"); return; }
+        if (Services.Targets.Target?.BaseId != kaede.Id) { Fail(L("Kaede is no longer selected.")); return; }
+        if (menu && Interact.IsOpen("ItemInspectionList")) { Set(Step.List, L("Selecting the ancient record")); return; }
         if (!menu && Interact.IsOpen("SelectString")) menu = ArtifactSearch.Choose(ArtifactSearch.Text(ArtifactSearch.Trader, 11));
         else if (!Interact.IsOpen("SelectYesno")) Interact.SkipTalk();
     }

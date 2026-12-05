@@ -7,6 +7,7 @@ using Provenance.Core.Logic.Run;
 using Provenance.Core.UI;
 using Provenance.Core.UI.Pages;
 using Provenance.Core.UI.Theme;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Cosmic.UI;
 
@@ -36,19 +37,19 @@ internal sealed class CosmicCompact : ICompactView
             var s = core.Config.Cosmic;
             var credits = module.Planner.Currency(Logic.Planets.Cosmocredit);
             float? fraction = s.Goal == CosmicGoal.Cosmocredits && s.CreditsTarget > 0 ? Math.Clamp((float)credits / s.CreditsTarget, 0f, 1f) : null;
-            var goal = s.Goal == CosmicGoal.Cosmocredits ? $"{credits:N0} of {s.CreditsTarget:N0} Cosmocredits" : $"{credits:N0} Cosmocredits";
+            var goal = s.Goal == CosmicGoal.Cosmocredits ? L($"{credits:N0} of {s.CreditsTarget:N0} Cosmocredits") : L($"{credits:N0} Cosmocredits");
             if (s.Goal == CosmicGoal.ClassLevel)
             {
                 var jobs = s.Classes.Where(c => c is >= 8 and <= 18).Distinct().ToList();
                 var complete = jobs.Count(c => module.Planner.LevelOf(c) >= s.LevelTarget);
-                goal = $"{complete} of {jobs.Count} classes at level {s.LevelTarget}";
+                goal = L($"{complete} of {jobs.Count} classes at level {s.LevelTarget}");
                 fraction = jobs.Count == 0 ? null : (float)complete / jobs.Count;
             }
             if (!loop.Active)
-                return new(Palette.TextFaint, "Cosmic Exploration", "not running", fraction, goal);
-            var detail = loop.Paused ? "paused" : loop.Pausing ? "pausing after this craft" : loop.Mission is { } m ? m.Label : loop.Status;
-            var parts = $"{loop.Missions} {(loop.Missions == 1 ? "mission" : "missions")}, +{loop.Earned:N0}";
-            return new(loop.Paused || loop.Pausing ? Palette.Warn : Palette.Accent, "Cosmic Exploration", detail, fraction, $"{goal}, {parts}");
+                return new(Palette.TextFaint, L("Cosmic Exploration"), L("not running"), fraction, goal);
+            var detail = loop.Paused ? L("paused") : loop.Pausing ? L("pausing after this craft") : loop.Mission is { } m ? m.Label : loop.Status;
+            var parts = loop.Missions == 1 ? L($"{loop.Missions} mission, +{loop.Earned:N0}") : L($"{loop.Missions} missions, +{loop.Earned:N0}");
+            return new(loop.Paused || loop.Pausing ? Palette.Warn : Palette.Accent, L("Cosmic Exploration"), detail, fraction, $"{goal}, {parts}");
         }
     }
 
@@ -80,10 +81,10 @@ internal sealed class CosmicCompact : ICompactView
             if (loop.Active) return CosmicPage.CosmicRunActions(loop).ToList();
             return new List<FooterAction>
             {
-                new("Start", Ui.Kind.Primary, FontAwesomeIcon.Play, () => Services.Framework.RunOnFrameworkThread(() =>
+                new(L("Start"), Ui.Kind.Primary, FontAwesomeIcon.Play, () => Services.Framework.RunOnFrameworkThread(() =>
                 {
-                    if (loop.Start() is { } why) Services.Chat.PrintError("[Provenance] Can't start Cosmic Exploration: " + why);
-                }), Tooltip: "Starts the Cosmic Exploration loop."),
+                    if (loop.Start() is { } why) Services.Chat.PrintError("[Provenance] " + L($"Can't start Cosmic Exploration: {why}"));
+                }), Tooltip: L("Starts the Cosmic Exploration loop.")),
             };
         }
     }

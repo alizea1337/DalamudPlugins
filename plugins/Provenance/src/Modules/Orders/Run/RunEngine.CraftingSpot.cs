@@ -3,6 +3,7 @@ using System.Linq;
 using Provenance.Core.Logic.SavedPlaces;
 using Provenance.Core.Workers;
 using Provenance.Modules.Orders.Logic;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Orders.Run;
 
@@ -58,7 +59,7 @@ internal sealed partial class RunEngine
     private void NoteFailed(int placeId, string what)
     {
         if (placeId == 0 || !placesFailed.Add(placeId)) return;
-        Add($"{Capital(what)} is left out for the rest of this session.", false);
+        Add(L($"{Capital(what)} is left out for the rest of this session."), false);
     }
 
     /// <summary>Sets off to craft somewhere safe while the nodes are closed (the trip is ticked by <see cref="TickPlaceBetween"/>).</summary>
@@ -69,8 +70,8 @@ internal sealed partial class RunEngine
         Fish.Pause();
         placeBetween = true;
         placeBetweenWhat = label;
-        Headline = "Going to craft at " + label;
-        Add(CraftMeanwhileReason(next) + $"; crafting at {label} in the meantime, away from monsters.", false);
+        Headline = L($"Going to craft at {label}");
+        Add(CraftMeanwhileReason(next) + "; " + L($"crafting at {label} in the meantime, away from monsters."), false);
     }
 
     /// <summary>
@@ -87,7 +88,7 @@ internal sealed partial class RunEngine
         safeWaitSaid = false;
         Crafter.Resume();
         Headline = CraftingWhile();
-        Add(CraftMeanwhileReason(next) + "; crafting in the meantime.", false);
+        Add(CraftMeanwhileReason(next) + "; " + L("crafting in the meantime."), false);
     }
 
     /// <summary>
@@ -101,10 +102,10 @@ internal sealed partial class RunEngine
         Detail = Home.Status;
         if (!Home.Finished)
         {
-            Headline = "Going to craft at " + placeBetweenWhat;
+            Headline = L($"Going to craft at {placeBetweenWhat}");
             if (decision.Mode != GatherMode.CraftMeanwhile)
             {
-                Add($"A window opens soon; back to the nodes instead of crafting at {placeBetweenWhat}.", false);
+                Add(L($"A window opens soon; back to the nodes instead of crafting at {placeBetweenWhat}."), false);
                 HandBackToGathering(log: false);
             }
             return;
@@ -112,13 +113,13 @@ internal sealed partial class RunEngine
         placeBetween = false;
         if (Home.Dropped)
         {
-            Add($"{Capital(placeBetweenWhat)} is no longer a crafting place; back to the nodes.", false);
+            Add(L($"{Capital(placeBetweenWhat)} is no longer a crafting place; back to the nodes."), false);
             HandBackToGathering(log: false);
             return;
         }
         if (Home.Failure is { } why)
         {
-            Add($"Couldn't get to {placeBetweenWhat}: {why} Waiting for the window instead.", true);
+            Add(L($"Couldn't get to {placeBetweenWhat}: {why} Waiting for the window instead."), true);
             NoteFailed(placeBetweenId, placeBetweenWhat);
             safeWaitSaid = true;
             HandBackToGathering(log: false);

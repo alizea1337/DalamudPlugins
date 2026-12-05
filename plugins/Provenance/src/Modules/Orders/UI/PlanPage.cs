@@ -13,6 +13,7 @@ using Provenance.Core.Logic.Planning;
 using Provenance.Core.UI;
 using Provenance.Core.UI.Pages;
 using Provenance.Core.UI.Theme;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Orders.UI;
 
@@ -38,7 +39,7 @@ internal sealed class PlanPage : Page
 
     public PlanPage(CoreContext core, OrdersModule module) : base(core) => this.module = module;
 
-    public override string Title => "Plan";
+    public override string Title => L("Plan");
     public override FontAwesomeIcon Icon => FontAwesomeIcon.Sitemap;
 
     /// <summary>No settings here: the search finds the page by its title only.</summary>
@@ -59,21 +60,21 @@ internal sealed class PlanPage : Page
         {
             var plan = Plans.Plan;
             if (Takeover is { } lead) return lead.Status;
-            if (Config.Order.IsEmpty) return ("The order is empty", Palette.TextFaint);
-            if (plan.Missing.Count > 0) return (plan.Missing.Count == 1 ? "1 item to get yourself before starting" : $"{plan.Missing.Count} items to get yourself before starting", Palette.Danger);
+            if (Config.Order.IsEmpty) return (L("The order is empty"), Palette.TextFaint);
+            if (plan.Missing.Count > 0) return (plan.Missing.Count == 1 ? L("1 item to get yourself before starting") : L($"{plan.Missing.Count} items to get yourself before starting"), Palette.Danger);
             var blocking = Plans.Readiness.Count(i => i.Blocking);
-            if (blocking > 0) return (blocking == 1 ? "1 thing your character can't do yet" : $"{blocking} things your character can't do yet", Palette.Danger);
+            if (blocking > 0) return (blocking == 1 ? L("1 thing your character can't do yet") : L($"{blocking} things your character can't do yet"), Palette.Danger);
             var crafts = plan.CraftSteps.Sum(l => l.Crafts);
             var total = Plans.Estimate.Total;
             var parts = new List<string>();
             var gather = plan.Count(Supply.Gather) + plan.Count(Supply.GatherTimed);
-            if (gather > 0) parts.Add($"{gather} to gather");
-            if (plan.Count(Supply.Fish) > 0) parts.Add($"{plan.Count(Supply.Fish)} to fish");
-            if (plan.Count(Supply.Vendor) > 0) parts.Add($"{plan.Count(Supply.Vendor)} to buy");
-            if (plan.Count(Supply.Exchange) > 0) parts.Add($"{plan.Count(Supply.Exchange)} to buy with scrips");
-            if (crafts > 0) parts.Add($"{crafts} {(crafts == 1 ? "craft" : "crafts")}");
-            var what = parts.Count > 0 ? string.Join(", ", parts) : "everything is in your bags";
-            return ("Ready: " + what + (total > TimeSpan.Zero ? ", " + Estimator.Describe(total) + " in total" : ""), Palette.Accent);
+            if (gather > 0) parts.Add(L($"{gather} to gather"));
+            if (plan.Count(Supply.Fish) > 0) parts.Add(L($"{plan.Count(Supply.Fish)} to fish"));
+            if (plan.Count(Supply.Vendor) > 0) parts.Add(L($"{plan.Count(Supply.Vendor)} to buy"));
+            if (plan.Count(Supply.Exchange) > 0) parts.Add(L($"{plan.Count(Supply.Exchange)} to buy with scrips"));
+            if (crafts > 0) parts.Add(CraftCount(crafts));
+            var what = parts.Count > 0 ? string.Join(", ", parts) : L("everything is in your bags");
+            return (total > TimeSpan.Zero ? L($"Ready: {what}, {Estimator.Describe(total)} in total") : L($"Ready: {what}"), Palette.Accent);
         }
     }
 
@@ -89,12 +90,12 @@ internal sealed class PlanPage : Page
             }
             if (runs.Active)
             {
-                yield return new FooterAction("Show the run", Ui.Kind.Primary, FontAwesomeIcon.Running, Go<RunPage>);
+                yield return new FooterAction(L("Show the run"), Ui.Kind.Primary, FontAwesomeIcon.Running, Go<RunPage>);
                 yield break;
             }
             var why = runs.StartBlocker();
-            yield return new FooterAction("Start", Ui.Kind.Primary, FontAwesomeIcon.Play, () => { runs.Start(); Go<RunPage>(); },
-                Enabled: why == null, Tooltip: why ?? "Gets everything this order needs (retainers, books, vendors, monsters, gathering) and crafts it.");
+            yield return new FooterAction(L("Start"), Ui.Kind.Primary, FontAwesomeIcon.Play, () => { runs.Start(); Go<RunPage>(); },
+                Enabled: why == null, Tooltip: why ?? L("Gets everything this order needs (retainers, books, vendors, monsters, gathering) and crafts it."));
         }
     }
 
@@ -105,7 +106,7 @@ internal sealed class PlanPage : Page
         var catalog = Plans.Catalog;
         if (catalog == null)
         {
-            Ui.Heading("Plan", Plans.LoadError is { } err ? "Game data couldn't be read: " + err : "Reading recipes from the game data…");
+            Ui.Heading(L("Plan"), Plans.LoadError is { } err ? L($"Game data couldn't be read: {err}") : L("Reading recipes from the game data…"));
             return;
         }
         if (Lead is { } lead)
@@ -133,19 +134,19 @@ internal sealed class PlanPage : Page
         // Ordered items that aren't crafted (gathered, fished, bought) also show up with their progress. A line with
         // nothing to make is only there for bait still missing, which the card above lists.
         var materials = plan.Lines.Where(l => (!l.IsTarget || l.Supply != Supply.Craft) && !Items.IsCrystal(l.ItemId) && (l.IsTarget || l.Needed > 0)).ToList();
-        Section("To gather", FontAwesomeIcon.Leaf, Palette.SupplyColor(Supply.Gather),
+        Section(L("To gather"), FontAwesomeIcon.Leaf, Palette.SupplyColor(Supply.Gather),
             materials.Where(l => l.Supply is Supply.Gather or Supply.GatherTimed), catalog, null);
-        Section("To fish", FontAwesomeIcon.Fish, Palette.SupplyColor(Supply.Fish),
+        Section(L("To fish"), FontAwesomeIcon.Fish, Palette.SupplyColor(Supply.Fish),
             materials.Where(l => l.Supply == Supply.Fish), catalog, null);
-        Section("To reduce", FontAwesomeIcon.Magic, Palette.SupplyColor(Supply.Reduce),
-            materials.Where(l => l.Supply == Supply.Reduce), catalog, "gathered or fished as collectables, then reduced");
-        Section("To buy", FontAwesomeIcon.Store, Palette.SupplyColor(Supply.Vendor),
-            materials.Where(l => l.Supply == Supply.Vendor), catalog, plan.VendorGil > 0 ? $"about {plan.VendorGil:N0} gil" : null);
-        Section("To buy with scrips", FontAwesomeIcon.Coins, Palette.SupplyColor(Supply.Exchange),
+        Section(L("To reduce"), FontAwesomeIcon.Magic, Palette.SupplyColor(Supply.Reduce),
+            materials.Where(l => l.Supply == Supply.Reduce), catalog, L("gathered or fished as collectables, then reduced"));
+        Section(L("To buy"), FontAwesomeIcon.Store, Palette.SupplyColor(Supply.Vendor),
+            materials.Where(l => l.Supply == Supply.Vendor), catalog, plan.VendorGil > 0 ? L($"about {plan.VendorGil:N0} gil") : null);
+        Section(L("To buy with scrips"), FontAwesomeIcon.Coins, Palette.SupplyColor(Supply.Exchange),
             materials.Where(l => l.Supply == Supply.Exchange), catalog, ScripSpend(plan, catalog));
-        Section("Monster drops", FontAwesomeIcon.Paw, Palette.SupplyColor(Supply.Drop),
+        Section(L("Monster drops"), FontAwesomeIcon.Paw, Palette.SupplyColor(Supply.Drop),
             materials.Where(l => l.Supply == Supply.Drop), catalog, null);
-        Section("To craft first", FontAwesomeIcon.Hammer, Palette.Accent,
+        Section(L("To craft first"), FontAwesomeIcon.Hammer, Palette.Accent,
             materials.Where(l => l.Supply == Supply.Craft), catalog, CraftSummary(plan));
         DrawCrystals(plan, catalog);
     }
@@ -175,15 +176,15 @@ internal sealed class PlanPage : Page
     private void DrawEmpty()
     {
         var s = Ui.S;
-        Ui.Heading("Nothing planned yet", "Import a Teamcraft list or pick recipes in Browse. The plan lists every material down to the crystals and where each one comes from.");
+        Ui.Heading(L("Nothing planned yet"), L("Import a Teamcraft list or pick recipes in Browse. The plan lists every material down to the crystals and where each one comes from."));
         ImGui.Dummy(new Vector2(0, 6 * s));
-        if (Ui.Button("Import a list", Ui.Kind.Primary, FontAwesomeIcon.FileImport))
+        if (Ui.Button(L("Import a list"), Ui.Kind.Primary, FontAwesomeIcon.FileImport))
         {
             Go<BrowsePage>();
             Context.Main.Page<BrowsePage>()?.OpenImport();
         }
         ImGui.SameLine(0, 10 * s);
-        if (Ui.Button("Browse recipes", Ui.Kind.Secondary, FontAwesomeIcon.Search)) Go<BrowsePage>();
+        if (Ui.Button(L("Browse recipes"), Ui.Kind.Secondary, FontAwesomeIcon.Search)) Go<BrowsePage>();
     }
 
     /// <summary>One line under the order name: the whole order, split into gathering, fishing and crafting.</summary>
@@ -194,34 +195,50 @@ internal sealed class PlanPage : Page
         var parts = new List<string>();
         // Fishing is part of the gathering stage; a second or two apart is rounding.
         var gathering = e.Gathering - e.Fishing;
-        if (gathering > TimeSpan.FromSeconds(1)) parts.Add(Short(gathering) + " gathering");
-        if (e.Fishing > TimeSpan.Zero) parts.Add(Short(e.Fishing) + " fishing");
-        if (e.Crafting > TimeSpan.Zero) parts.Add(Short(e.Crafting) + " crafting");
-        var text = $"{Capitalize(Estimator.Describe(e.Total))} for the whole order" + (parts.Count > 0 ? $" ({string.Join(", ", parts)})." : ".");
+        if (gathering > TimeSpan.FromSeconds(1)) parts.Add(L($"{Short(gathering)} gathering"));
+        if (e.Fishing > TimeSpan.Zero) parts.Add(L($"{Short(e.Fishing)} fishing"));
+        if (e.Crafting > TimeSpan.Zero) parts.Add(L($"{Short(e.Crafting)} crafting"));
+        var total = Capitalize(Estimator.Describe(e.Total));
+        var joined = string.Join(", ", parts);
+        var text = parts.Count > 0 ? L($"{total} for the whole order ({joined}).") : L($"{total} for the whole order.");
         if (e.GpWait.Wait > TimeSpan.Zero)
-            text += $" Gathering includes {Estimator.Describe(e.GpWait.Wait)} of waiting for GP before collectables"
-                    + (e.GpWait.Cordials > 0 ? $", after {CordialCount(e.GpWait.Cordials)}." : ".");
+        {
+            var wait = Estimator.Describe(e.GpWait.Wait);
+            text += " " + (e.GpWait.Cordials > 0
+                ? L($"Gathering includes {wait} of waiting for GP before collectables, after {CordialCount(e.GpWait.Cordials)}.")
+                : L($"Gathering includes {wait} of waiting for GP before collectables."));
+        }
         else if (e.GpWait.Cordials > 0)
-            text += $" {Capitalize(CordialCount(e.GpWait.Cordials))} {(e.GpWait.Cordials == 1 ? "keeps" : "keep")} the GP up for the collectables.";
+        {
+            var cordials = Capitalize(CordialCount(e.GpWait.Cordials));
+            text += " " + (e.GpWait.Cordials == 1 ? L($"{cordials} keeps the GP up for the collectables.") : L($"{cordials} keep the GP up for the collectables."));
+        }
         if (e.FishWait >= TimeSpan.FromMinutes(1))
-            text += $" Fishing includes {Estimator.Describe(e.FishWait)} of waiting for fish to start biting; the run crafts in the meantime when it can.";
+            text += " " + L($"Fishing includes {Estimator.Describe(e.FishWait)} of waiting for fish to start biting; the run crafts in the meantime when it can.");
         // Fish with no window in the forecast block the start (the readiness card says so); fish whose windows there
         // don't hold all their catches are fished window by window as the forecast moves on.
         var days = PlanService.FishHorizon.TotalDays;
         var catalog = Plans.Catalog;
         if (catalog != null && e.FishBeyondForecast is { Count: > 0 } none)
-            text += $" {Names(none, catalog)} {(none.Count == 1 ? "doesn't" : "don't")} bite in the next {days:0} days of the weather forecast, "
-                    + $"so a run can't catch {(none.Count == 1 ? "it" : "them")} yet.";
+        {
+            var noneNames = Names(none, catalog);
+            text += " " + (none.Count == 1
+                ? L($"{noneNames} doesn't bite in the next {days:0} days of the weather forecast, so a run can't catch it yet.")
+                : L($"{noneNames} don't bite in the next {days:0} days of the weather forecast, so a run can't catch them yet."));
+        }
         if (catalog != null && e.FishShortOfWindows is { Count: > 0 } tight)
-            text += $" {Names(tight, catalog)} {(tight.Count == 1 ? "takes" : "take")} more windows than the next {days:0} days of the forecast hold; "
-                    + "waiting for the later ones comes on top.";
-        if (e.HasTimedNodes) text += " Waiting for timed nodes comes on top.";
-        if (e.Approximate) text += Plans.Profile == null ? " Check your character for closer crafting times." : " Still working out some rotations.";
+        {
+            var tightNames = Names(tight, catalog);
+            text += " " + (tight.Count == 1
+                ? L($"{tightNames} takes more windows than the next {days:0} days of the forecast hold; waiting for the later ones comes on top.")
+                : L($"{tightNames} take more windows than the next {days:0} days of the forecast hold; waiting for the later ones comes on top."));
+        }
+        if (e.HasTimedNodes) text += " " + L("Waiting for timed nodes comes on top.");
+        if (e.Approximate) text += " " + (Plans.Profile == null ? L("Check your character for closer crafting times.") : L("Still working out some rotations."));
         Ui.Icon(FontAwesomeIcon.Clock, Palette.TextMuted, small: true);
         ImGui.SameLine(0, 8 * Ui.S);
         Ui.Wrapped(text, Palette.TextMuted);
-        Ui.Tooltip("Estimates follow your own runs: each craft and gathering session adjusts the timings. Fish go by their bite times, "
-                   + "the casts a catch usually takes and when they bite.");
+        Ui.Tooltip(L("Estimates follow your own runs: each craft and gathering session adjusts the timings. Fish go by their bite times, the casts a catch usually takes and when they bite."));
     }
 
     /// <summary>"12 min", "1 h 05 min", "under a minute".</summary>
@@ -229,7 +246,9 @@ internal sealed class PlanPage : Page
 
     private static string Capitalize(string s) => s.Length == 0 ? s : char.ToUpperInvariant(s[0]) + s[1..];
 
-    private static string CordialCount(int n) => n == 1 ? "one cordial" : $"{n} cordials";
+    private static string CordialCount(int n) => n == 1 ? L("one cordial") : L($"{n} cordials");
+
+    private static string CraftCount(int crafts) => crafts == 1 ? L("1 craft") : L($"{crafts} crafts");
 
     private void DrawOrderHeader()
     {
@@ -245,24 +264,24 @@ internal sealed class PlanPage : Page
             ImGui.PopStyleVar();
             ImGui.PopStyleColor();
         }
-        Ui.Tooltip("Rename the order");
+        Ui.Tooltip(L("Rename the order"));
         DrawEstimateLine();
 
         var actions = ImGui.GetCursorScreenPos();
         var available = ImGui.GetContentRegionAvail().X;
         var saved = DateTime.UtcNow < favouriteSavedUntil;
-        var saveLabel = saved ? "Favourite saved" : "Save as favourite";
+        var saveLabel = saved ? L("Favourite saved") : L("Save as favourite");
         var saveIcon = saved ? FontAwesomeIcon.Check : FontAwesomeIcon.Star;
         var saveWidth = Ui.ButtonWidth(saveLabel, saveIcon);
         if (Ui.Button(saveLabel, Ui.Kind.Secondary, saveIcon, enabled: !saved, id: "##savePlanFavourite",
-                tooltip: "Save every item, quantity and HQ choice together in Browse → Favourites."))
+                tooltip: L("Save every item, quantity and HQ choice together in Browse → Favourites.")))
         {
             module.BrowsePage.SaveCurrentOrder(focusName: false);
             favouriteSavedUntil = DateTime.UtcNow.AddSeconds(2);
         }
 
         var armed = DateTime.UtcNow < clearArmedUntil;
-        var label = armed ? "Click again to clear" : "Clear order";
+        var label = armed ? L("Click again to clear") : L("Clear order");
         var clearWidth = Ui.ButtonWidth(label, FontAwesomeIcon.TrashAlt);
         var y = saveWidth + 8 * s + clearWidth <= available ? actions.Y : ImGui.GetCursorScreenPos().Y;
         ImGui.SetCursorScreenPos(new Vector2(actions.X + MathF.Max(0, available - clearWidth), y));
@@ -287,10 +306,10 @@ internal sealed class PlanPage : Page
         Ui.BeginCard(Palette.WithAlpha(Palette.Warn, 0.07f));
         Ui.Icon(FontAwesomeIcon.Book, Palette.Warn);
         ImGui.SameLine(0, 10 * s);
-        using (Ui.F.Strong.Push()) Ui.Text(onlyOrdered ? "Books to learn" : "Learn first", Palette.Warn);
+        using (Ui.F.Strong.Push()) Ui.Text(onlyOrdered ? L("Books to learn") : L("Learn first"), Palette.Warn);
         Ui.Wrapped(onlyOrdered
-            ? "The run buys these at an exchange, earning the scrips with collectables when you're short, and reads them."
-            : "Some recipes or legendary nodes in this order need a book you haven't learned. The run buys it at an exchange when you have the scrips or tokens, and reads it before anything else.");
+            ? L("The run buys these at an exchange, earning the scrips with collectables when you're short, and reads them.")
+            : L("Some recipes or legendary nodes in this order need a book you haven't learned. The run buys it at an exchange when you have the scrips or tokens, and reads it before anything else."));
         ImGui.Dummy(new Vector2(0, 2 * s));
         foreach (var line in plan.Learn)
         {
@@ -299,19 +318,26 @@ internal sealed class PlanPage : Page
             ImGui.BeginGroup();
             PlanItemName(catalog.ItemName(line.ItemId));
             ImGui.SameLine(0, 8 * s);
-            if (line.Remaining == 0) Ui.Chip("in your bags, read first", Palette.Accent);
-            else if (line.WillBuy && Plans.BuyNow(line.ItemId)) Ui.Chip("bought first", Palette.Accent);
-            else if (line.WillBuy) Ui.Chip("bought once the scrips are in", Palette.Accent);
-            else Ui.Chip("get it first", Palette.Danger);
+            if (line.Remaining == 0) Ui.Chip(L("in your bags, read first"), Palette.Accent);
+            else if (line.WillBuy && Plans.BuyNow(line.ItemId)) Ui.Chip(L("bought first"), Palette.Accent);
+            else if (line.WillBuy) Ui.Chip(L("bought once the scrips are in"), Palette.Accent);
+            else Ui.Chip(L("get it first"), Palette.Danger);
             var forText = line.NeededFor.Count == 0
-                ? "On the order."
-                : "Needed for " + string.Join(", ", line.NeededFor.Take(4).Select(catalog.ItemName)) + (line.NeededFor.Count > 4 ? $" and {line.NeededFor.Count - 4} more" : "") + ".";
+                ? L("On the order.")
+                : NeededFor(line, catalog);
             if (line.Remaining > 0 && line.Purchase is { } purchase) forText += " " + purchase.Text + ".";
-            else if (line.Remaining > 0 && catalog.SoldAt(line.ItemId) is { } shop) forText += $" Sold at the {shop} exchange.";
+            else if (line.Remaining > 0 && catalog.SoldAt(line.ItemId) is { } shop) forText += " " + L($"Sold at the {shop} exchange.");
             using (Ui.F.Small.Push()) Ui.Muted(forText);
             ImGui.EndGroup();
         }
         Ui.EndCard();
+    }
+
+    private static string NeededFor(PlanLine line, GameCatalog catalog)
+    {
+        var list = string.Join(", ", line.NeededFor.Take(4).Select(catalog.ItemName));
+        if (line.NeededFor.Count > 4) list += " " + L($"and {line.NeededFor.Count - 4} more");
+        return L($"Needed for {list}.");
     }
 
     /// <summary>"150 Orange Crafters' Scrips": what the materials from scrip exchanges still cost, per scrip.</summary>
@@ -320,7 +346,7 @@ internal sealed class PlanPage : Page
         var spend = plan.Lines.Where(l => l.Supply == Supply.Exchange && l.Remaining > 0)
             .Select(l => Plans.BookOffer(l.ItemId) is { } o ? (Currency: o.CurrencyItemId, Cost: (long)o.Cost * l.Remaining) : (Currency: 0u, Cost: 0L))
             .Where(x => x.Currency != 0).GroupBy(x => x.Currency).Select(g => $"{g.Sum(x => x.Cost):N0} {catalog.ItemNamePlural(g.Key)}").ToList();
-        return spend.Count > 0 ? string.Join(" and ", spend) : null;
+        return spend.Count > 0 ? string.Join(L(" and "), spend) : null;
     }
 
     /// <summary>Collectables the run makes or gathers for scrips before the order, with what that takes.</summary>
@@ -333,9 +359,9 @@ internal sealed class PlanPage : Page
         Ui.BeginCard(Palette.WithAlpha(Palette.Accent, 0.07f));
         Ui.Icon(FontAwesomeIcon.Coins, Palette.Accent);
         ImGui.SameLine(0, 10 * s);
-        using (Ui.F.Strong.Push()) Ui.Text("Earn scrips first", Palette.Accent);
-        Ui.Wrapped("What the order buys at scrip exchanges (books, materials) costs more scrips than you have. Before the order, the run makes or gathers these collectables, turns them in at a collectable appraiser and buys it all."
-            + (Plans.SeveralScripRounds ? " Scrips stop at 4,000, so it buys what it can, earns more and buys again until everything is in." : ""));
+        using (Ui.F.Strong.Push()) Ui.Text(L("Earn scrips first"), Palette.Accent);
+        Ui.Wrapped(L("What the order buys at scrip exchanges (books, materials) costs more scrips than you have. Before the order, the run makes or gathers these collectables, turns them in at a collectable appraiser and buys it all.")
+            + (Plans.SeveralScripRounds ? " " + L("Scrips stop at 4,000, so it buys what it can, earns more and buys again until everything is in.") : ""));
         ImGui.Dummy(new Vector2(0, 2 * s));
         foreach (var t in tasks)
         {
@@ -348,8 +374,7 @@ internal sealed class PlanPage : Page
             ImGui.SameLine(0, 8 * s);
             Ui.Chip(Core.Logic.Character.ClassJobs.Abbreviation(t.Option.ClassJobId), Palette.ClassJobColor(t.Option.ClassJobId), job: t.Option.ClassJobId);
             using (Ui.F.Small.Push())
-                Ui.Muted($"At least {t.Expected:N0} {catalog.ItemNamePlural(t.Option.Currency)} (collectability {t.Option.LowCollectability}+), " +
-                         $"{t.Option.HighReward * t.Count:N0} at {t.Option.HighCollectability}+. Leftover materials become more collectables.");
+                Ui.Muted(L($"At least {t.Expected:N0} {catalog.ItemNamePlural(t.Option.Currency)} (collectability {t.Option.LowCollectability}+), {t.Option.HighReward * t.Count:N0} at {t.Option.HighCollectability}+. Leftover materials become more collectables."));
             ImGui.EndGroup();
         }
         var gather = scripPlan.Lines.Where(l => l.Supply is Supply.Gather or Supply.GatherTimed && l.Remaining > 0).Sum(l => l.Remaining);
@@ -358,11 +383,11 @@ internal sealed class PlanPage : Page
         var crafts = scripPlan.CraftSteps.Sum(l => l.Crafts);
         var timed = scripPlan.Lines.Count(l => l.Supply == Supply.GatherTimed && l.Remaining > 0);
         var parts = new List<string>();
-        if (gather > 0) parts.Add($"{gather:N0} materials to gather" + (timed > 0 ? $" ({timed} from timed nodes)" : ""));
-        if (fish > 0) parts.Add($"{fish:N0} fish to catch");
-        if (buy > 0) parts.Add($"{buy:N0} to buy");
-        if (crafts > 0) parts.Add($"{crafts} {(crafts == 1 ? "craft" : "crafts")}");
-        if (parts.Count > 0) using (Ui.F.Small.Push()) Ui.Muted("That takes " + string.Join(", ", parts) + ".");
+        if (gather > 0) parts.Add(timed > 0 ? L($"{gather:N0} materials to gather ({timed} from timed nodes)") : L($"{gather:N0} materials to gather"));
+        if (fish > 0) parts.Add(L($"{fish:N0} fish to catch"));
+        if (buy > 0) parts.Add(L($"{buy:N0} to buy"));
+        if (crafts > 0) parts.Add(CraftCount(crafts));
+        if (parts.Count > 0) using (Ui.F.Small.Push()) Ui.Muted(L($"That takes {string.Join(", ", parts)}."));
         foreach (var line in scripPlan.Missing)
         {
             var name = catalog.ItemName(line.ItemId);
@@ -371,7 +396,7 @@ internal sealed class PlanPage : Page
             ImGui.BeginGroup();
             using (Ui.F.Small.Push())
             {
-                Ui.Text($"Get yourself: {ToGet(line)}×", Palette.Danger);
+                Ui.Text(L($"Get yourself: {ToGet(line)}×"), Palette.Danger);
                 ImGui.SameLine(0, 4 * s);
                 PlanItemName(name, Palette.Danger, wrapWidth: ImGui.GetContentRegionAvail().X);
                 Ui.Wrapped(line.ManualReason + ".", Palette.TextMuted);
@@ -387,11 +412,12 @@ internal sealed class PlanPage : Page
         if (missing.Count == 0) return;
         var s = Ui.S;
         Ui.BeginCard(Palette.WithAlpha(Palette.Danger, 0.08f));
-        CardTitle(FontAwesomeIcon.HandPaper, "Get these yourself before starting", Palette.Danger,
+        CardTitle(FontAwesomeIcon.HandPaper, L("Get these yourself before starting"), Palette.Danger,
             missing.SelectMany(l => plan.TargetsNeeding(l.ItemId)).Distinct().ToList(), catalog, "missing");
         // Bait only counts in the main inventory: that's where the game casts it from.
-        Ui.Wrapped("The run can't get these by itself. Put them in your inventory or saddlebag and this list updates on its own"
-                   + (missing.Any(IsBait) ? "; bait only counts in your inventory, where it can be cast." : "."));
+        Ui.Wrapped(missing.Any(IsBait)
+            ? L("The run can't get these by itself. Put them in your inventory or saddlebag and this list updates on its own; bait only counts in your inventory, where it can be cast.")
+            : L("The run can't get these by itself. Put them in your inventory or saddlebag and this list updates on its own."));
         ImGui.Dummy(new Vector2(0, 6 * s));
         foreach (var line in missing)
         {
@@ -408,8 +434,8 @@ internal sealed class PlanPage : Page
                 PlanItemName(name, wrapWidth: width - 74 * s);
                 // Bait says which fish it's for, what of it is elsewhere, and that Versatile Lure could stand in when that's switched off.
                 var text = IsBait(line)
-                    ? $"Need {ToGet(line)} more as bait for {Names(line.NeededFor, catalog)}. {line.ManualReason}." + BaitElsewhere(line) + StandInHint(catalog)
-                    : $"Need {ToGet(line)} more. {line.ManualReason}.";
+                    ? L($"Need {ToGet(line)} more as bait for {Names(line.NeededFor, catalog)}. {line.ManualReason}.") + BaitElsewhere(line) + StandInHint(catalog)
+                    : L($"Need {ToGet(line)} more. {line.ManualReason}.");
                 using (Ui.F.Small.Push()) Ui.Wrapped(text, Palette.TextMuted, width - 74 * s);
                 ImGui.EndGroup();
             });
@@ -424,7 +450,7 @@ internal sealed class PlanPage : Page
         if (!ImGui.IsItemHovered()) return false;
         ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
         if (ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left)) CopyName(name);
-        Ui.ShowTooltip(JustCopied(name) ? "Copied" : "Double-click to copy the name");
+        Ui.ShowTooltip(JustCopied(name) ? L("Copied") : L("Double-click to copy the name"));
         return true;
     }
 
@@ -449,7 +475,7 @@ internal sealed class PlanPage : Page
 
     private void CopyItemName(string id, string name)
     {
-        if (Ui.IconButton(id, FontAwesomeIcon.Copy, JustCopied(name) ? "Copied" : "Copy item name", size: 28))
+        if (Ui.IconButton(id, FontAwesomeIcon.Copy, JustCopied(name) ? L("Copied") : L("Copy item name"), size: 28))
             CopyName(name);
     }
 
@@ -460,7 +486,7 @@ internal sealed class PlanPage : Page
     private string BaitElsewhere(PlanLine line)
     {
         var elsewhere = Plans.Owned.GetValueOrDefault(line.ItemId) - GameState.BagCount(line.ItemId);
-        return elsewhere > 0 ? $" You have {elsewhere:N0} more in your saddlebag or with retainers; move them into your inventory to cast them." : "";
+        return elsewhere > 0 ? " " + L($"You have {elsewhere:N0} more in your saddlebag or with retainers; move them into your inventory to cast them.") : "";
     }
 
     /// <summary>Crafts and gathering the character can't do with its levels and stats, or should double-check.</summary>
@@ -473,17 +499,18 @@ internal sealed class PlanPage : Page
         var blocking = issues.Any(i => i.Blocking);
         var color = blocking ? Palette.Danger : Palette.Warn;
         Ui.BeginCard(Palette.WithAlpha(color, blocking ? 0.08f : 0.07f));
-        CardTitle(blocking ? FontAwesomeIcon.UserTimes : FontAwesomeIcon.UserCheck, blocking ? "Your character can't do this yet" : "Worth a look", color,
+        CardTitle(blocking ? FontAwesomeIcon.UserTimes : FontAwesomeIcon.UserCheck, blocking ? L("Your character can't do this yet") : L("Worth a look"), color,
             issues.Where(i => i.Blocking && i.ItemId != 0).SelectMany(i => plan.TargetsNeeding(i.ItemId)).Distinct().ToList(), catalog, "ready");
         Ui.Wrapped(blocking
-            ? "Levels are live; stats come from your best gearset for each job at the last character check, with the food and medicine you picked. The run starts once these are sorted."
-            : "These won't stop the run, but the numbers might not be the whole story.");
+            ? L("Levels are live; stats come from your best gearset for each job at the last character check, with the food and medicine you picked. The run starts once these are sorted.")
+            : L("These won't stop the run, but the numbers might not be the whole story."));
 
         // When the stats were read, with a quiet way to read them again, on one centred line.
         ImGui.Dummy(new Vector2(0, 2 * s));
         var checkedAt = Plans.Profile?.CheckedAtUtc;
-        var label = checkedAt is { } at && at > DateTime.MinValue ? $"Stats checked {at.ToLocalTime():d MMM, HH:mm}." : "Stats not checked yet.";
-        var linkH = Ui.LinkButtonSize("Check again", FontAwesomeIcon.Sync).Y;
+        var label = checkedAt is { } at && at > DateTime.MinValue ? L($"Stats checked {at.ToLocalTime():d MMM, HH:mm}.") : L("Stats not checked yet.");
+        var checkAgain = L("Check again");
+        var linkH = Ui.LinkButtonSize(checkAgain, FontAwesomeIcon.Sync).Y;
         var lineY = ImGui.GetCursorPosY();
         using (Ui.F.Small.Push())
         {
@@ -492,7 +519,7 @@ internal sealed class PlanPage : Page
         }
         ImGui.SameLine(0, 6 * s);
         ImGui.SetCursorPosY(lineY);
-        if (Ui.LinkButton("Check again", Palette.Accent, FontAwesomeIcon.Sync, "Reads gearsets, stats, books and tomes again.", "##readycheck")) Plans.CheckCharacter();
+        if (Ui.LinkButton(checkAgain, Palette.Accent, FontAwesomeIcon.Sync, L("Reads gearsets, stats, books and tomes again."), "##readycheck")) Plans.CheckCharacter();
         ImGui.Dummy(new Vector2(0, 4 * s));
 
         var first = true;
@@ -543,14 +570,14 @@ internal sealed class PlanPage : Page
         }
         if (removable.Count == 0) return;
         var after = ImGui.GetCursorScreenPos();
-        var label = removable.Count == 1 ? "Remove it" : $"Remove all {removable.Count}";
+        var label = removable.Count == 1 ? L("Remove it") : L($"Remove all {removable.Count}");
         var size = Ui.LinkButtonSize(label, FontAwesomeIcon.TrashAlt);
         // The link's text ends 10 px inside its box; the trash icon sits centred in its round button.
         // Line up what the eye sees: the end of the text with the right edge of the trash icons.
         var iconInset = (RemoveButton * s - Ui.IconSize(FontAwesomeIcon.TrashAlt).X) / 2;
         var right = start.X + avail - iconInset + 10 * s;
         ImGui.SetCursorScreenPos(new Vector2(right - size.X, start.Y + (titleH - size.Y) / 2));
-        if (Ui.LinkButton(label, Palette.Danger, FontAwesomeIcon.TrashAlt, "Takes these out of the order: " + Names(removable, catalog) + ".", "##removeall" + id))
+        if (Ui.LinkButton(label, Palette.Danger, FontAwesomeIcon.TrashAlt, L($"Takes these out of the order: {Names(removable, catalog)}."), "##removeall" + id))
             RemoveFromOrder(removable, catalog);
         ImGui.SetCursorScreenPos(after);
     }
@@ -589,15 +616,15 @@ internal sealed class PlanPage : Page
         {
             ImGui.SetCursorScreenPos(new Vector2(start.X + avail - button, start.Y + (height - button) / 2));
             var tip = targets.Count == 1 && targets[0] == itemId
-                ? $"Remove {catalog.ItemName(itemId)} from the order"
-                : $"Remove {Names(targets, catalog)} from the order (they need {catalog.ItemName(itemId)})";
+                ? L($"Remove {catalog.ItemName(itemId)} from the order")
+                : L($"Remove {Names(targets, catalog)} from the order (they need {catalog.ItemName(itemId)})");
             if (Ui.IconButton("##rm" + id, FontAwesomeIcon.TrashAlt, tip, Ui.Kind.Danger, RemoveButton)) RemoveFromOrder(targets, catalog);
             ImGui.SetCursorScreenPos(end);
         }
     }
 
     private static string Names(IReadOnlyList<uint> items, GameCatalog catalog)
-        => string.Join(", ", items.Take(5).Select(catalog.ItemName)) + (items.Count > 5 ? $" and {items.Count - 5} more" : "");
+        => string.Join(", ", items.Take(5).Select(catalog.ItemName)) + (items.Count > 5 ? " " + L($"and {items.Count - 5} more") : "");
 
     /// <summary>Takes ordered items out of the order and plans again.</summary>
     private void RemoveFromOrder(IReadOnlyList<uint> items, GameCatalog catalog)
@@ -605,7 +632,7 @@ internal sealed class PlanPage : Page
         var removed = Config.Order.Lines.RemoveAll(l => items.Contains(l.ItemId));
         if (removed == 0) return;
         Changed();
-        Services.Chat.Print($"[Provenance] Removed from the order: {Names(items, catalog)}.");
+        Services.Chat.Print("[Provenance] " + L($"Removed from the order: {Names(items, catalog)}."));
     }
 
     // ------------------------------------------------------------------ what is being made
@@ -614,7 +641,7 @@ internal sealed class PlanPage : Page
     {
         var s = Ui.S;
         Ui.BeginCard();
-        SectionHeader("Making", FontAwesomeIcon.Box, Palette.Accent, Config.Order.Lines.Count == 1 ? "1 item" : $"{Config.Order.Lines.Count} items");
+        SectionHeader(L("Making"), FontAwesomeIcon.Box, Palette.Accent, Config.Order.Lines.Count == 1 ? L("1 item") : L($"{Config.Order.Lines.Count} items"));
         var inner = Ui.CardInnerWidth;
 
         foreach (var orderLine in Config.Order.Lines.ToList())
@@ -634,9 +661,9 @@ internal sealed class PlanPage : Page
             ImGui.SetCursorScreenPos(new Vector2(tx, start.Y + 24 * s));
             if (line?.Recipe is { } r)
             {
-                Ui.Chip($"{r.Job.Abbreviation()} level {r.Level}", Palette.JobColor(r.Job));
-                if (line.Crafts == 0) { ImGui.SameLine(0, 6 * s); Ui.Chip("covered by what you own", Palette.Accent); }
-                else if (r.Yield > 1) { ImGui.SameLine(0, 6 * s); Ui.Chip($"{line.Crafts} crafts make {line.Produced}", Palette.TextMuted); }
+                Ui.Chip(L($"{r.Job.Abbreviation()} level {r.Level}"), Palette.JobColor(r.Job));
+                if (line.Crafts == 0) { ImGui.SameLine(0, 6 * s); Ui.Chip(L("covered by what you own"), Palette.Accent); }
+                else if (r.Yield > 1) { ImGui.SameLine(0, 6 * s); Ui.Chip(L($"{line.Crafts} crafts make {line.Produced}"), Palette.TextMuted); }
                 ReadyChip(orderLine.ItemId);
             }
             else if (line != null)
@@ -649,15 +676,15 @@ internal sealed class PlanPage : Page
             {
                 ImGui.SetCursorScreenPos(new Vector2(controlsX, start.Y + (h - 30 * s) / 2));
                 if (Ui.ToggleChip("##hq" + orderLine.ItemId + "_" + orderLine.RecipeId, "HQ", Palette.Accent, orderLine.Hq)) { orderLine.Hq = !orderLine.Hq; Changed(); }
-                Ui.Tooltip(orderLine.Hq ? "Crafted aiming for high quality, with HQ ingredients (the crafted ones are made HQ too)." : "Crafted with the fastest rotation, normal quality.");
+                Ui.Tooltip(orderLine.Hq ? L("Crafted aiming for high quality, with HQ ingredients (the crafted ones are made HQ too).") : L("Crafted with the fastest rotation, normal quality."));
             }
             ImGui.SetCursorScreenPos(new Vector2(start.X + inner - qtyW - 40 * s, start.Y + (h - 30 * s) / 2));
             var qty = orderLine.Quantity;
             ImGui.SetNextItemWidth(qtyW);
             if (ImGui.InputInt("##tq" + orderLine.ItemId + "_" + orderLine.RecipeId, ref qty, 1, 10)) { orderLine.Quantity = Math.Clamp(qty, 1, 9999); Changed(); }
-            Ui.Tooltip("How many to make");
+            Ui.Tooltip(L("How many to make"));
             ImGui.SetCursorScreenPos(new Vector2(start.X + inner - 30 * s, start.Y + (h - 30 * s) / 2));
-            if (Ui.IconButton("##rm" + orderLine.ItemId + "_" + orderLine.RecipeId, FontAwesomeIcon.TrashAlt, "Remove from the order", Ui.Kind.Danger))
+            if (Ui.IconButton("##rm" + orderLine.ItemId + "_" + orderLine.RecipeId, FontAwesomeIcon.TrashAlt, L("Remove from the order"), Ui.Kind.Danger))
             {
                 Config.Order.Lines.Remove(orderLine);
                 Changed();
@@ -680,7 +707,7 @@ internal sealed class PlanPage : Page
         uint? zone = gathersFirst || here == 0 ? null : here;
         if (Core.Workers.PlaceChooser.CraftNote(Context, zone, cosmic: false) is { } note) PlacesPage.DrawCraftNote(Context, note, "##planplaces");
         if (Core.Workers.PlaceChooser.OldAfterOrder(Config))
-            PlacesPage.DrawCraftNote(Context, "After the order the run stays where it ends: pick \"A saved place\" under After the order to go to one.", "##planafter");
+            PlacesPage.DrawCraftNote(Context, L("After the order the run stays where it ends: pick \"A saved place\" under After the order to go to one."), "##planafter");
     }
 
     /// <summary>"ready in about 12 min", counted from the start of the run in the order it works.</summary>
@@ -688,8 +715,8 @@ internal sealed class PlanPage : Page
     {
         if (!Plans.Estimate.ReadyAfter.TryGetValue(itemId, out var after) || after <= TimeSpan.Zero) return;
         ImGui.SameLine(0, 6 * Ui.S);
-        Ui.Chip("ready in " + Estimator.Describe(after), Palette.TextMuted, FontAwesomeIcon.Clock);
-        Ui.Tooltip("From the start of the run: gathering first, then the recipes in order, ingredients before the items that use them.");
+        Ui.Chip(L($"ready in {Estimator.Describe(after)}"), Palette.TextMuted, FontAwesomeIcon.Clock);
+        Ui.Tooltip(L("From the start of the run: gathering first, then the recipes in order, ingredients before the items that use them."));
     }
 
     // ------------------------------------------------------------------ material totals
@@ -697,7 +724,7 @@ internal sealed class PlanPage : Page
     private static string? CraftSummary(Plan plan)
     {
         var crafts = plan.CraftSteps.Where(l => !l.IsTarget).Sum(l => l.Crafts);
-        return crafts > 0 ? $"{crafts} {(crafts == 1 ? "craft" : "crafts")}" : null;
+        return crafts > 0 ? CraftCount(crafts) : null;
     }
 
     private void Section(string title, FontAwesomeIcon icon, Vector4 color, IEnumerable<PlanLine> source, GameCatalog catalog, string? extra)
@@ -710,8 +737,9 @@ internal sealed class PlanPage : Page
         if (lines.Count == 0) return;
 
         var left = lines.Sum(l => l.Remaining);
-        var summary = left == 0 ? "all in your bags" : $"{lines.Count} {(lines.Count == 1 ? "item" : "items")}, {left:N0} still to get";
-        if (title == "To craft first") summary = left == 0 ? "all in your bags" : $"{lines.Count} {(lines.Count == 1 ? "item" : "items")}";
+        var summary = left == 0 ? L("all in your bags")
+            : lines.Count == 1 ? L($"1 item, {left:N0} still to get") : L($"{lines.Count} items, {left:N0} still to get");
+        if (title == L("To craft first")) summary = left == 0 ? L("all in your bags") : lines.Count == 1 ? L("1 item") : L($"{lines.Count} items");
         if (extra != null) summary += ", " + extra;
 
         Ui.BeginCard();
@@ -757,7 +785,7 @@ internal sealed class PlanPage : Page
         var right = start.X + width;
         var barW = 110 * s;
         var barX = right - MathF.Max(cw, 52 * s) - 12 * s - barW;
-        var leftText = done ? "done" : $"{line.Remaining:N0} left";
+        var leftText = done ? L("done") : L($"{line.Remaining:N0} left");
         float lw;
         using (Ui.F.Strong.Push()) lw = ImGui.CalcTextSize(leftText).X;
         var leftX = barX - 14 * s - lw;
@@ -797,8 +825,8 @@ internal sealed class PlanPage : Page
             case Supply.Vendor:
                 // Bait says what it's for first; its price follows like on any vendor row.
                 if (IsBait(line))
-                    chips.Add(new ChipText(new[] { "bait for " + FishList(line.NeededFor, catalog), "bait" }, Palette.SupplyColor(Supply.Fish), FontAwesomeIcon.Worm));
-                var price = $"{line.VendorUnitPrice:N0} gil each";
+                    chips.Add(new ChipText(new[] { L($"bait for {FishList(line.NeededFor, catalog)}"), L("bait") }, Palette.SupplyColor(Supply.Fish), FontAwesomeIcon.Worm));
+                var price = L($"{line.VendorUnitPrice:N0} gil each");
                 chips.Add(new ChipText(VendorPlace(line.ItemId, catalog) is { Length: > 0 } place ? new[] { price + place, price } : new[] { price },
                     Palette.SupplyColor(Supply.Vendor)));
                 break;
@@ -806,13 +834,13 @@ internal sealed class PlanPage : Page
             {
                 // Bait sold for scrips says what it's for first, like bait from a vendor.
                 if (IsBait(line))
-                    chips.Add(new ChipText(new[] { "bait for " + FishList(line.NeededFor, catalog), "bait" }, Palette.SupplyColor(Supply.Fish), FontAwesomeIcon.Worm));
-                var each = $"{offer.Cost:N0} {offer.CurrencyName} each";
-                chips.Add(new ChipText(new[] { $"{each}, {offer.Who} in {offer.PlaceName}", each, $"{offer.Cost:N0} each" },
+                    chips.Add(new ChipText(new[] { L($"bait for {FishList(line.NeededFor, catalog)}"), L("bait") }, Palette.SupplyColor(Supply.Fish), FontAwesomeIcon.Worm));
+                var each = L($"{offer.Cost:N0} {offer.CurrencyName} each");
+                chips.Add(new ChipText(new[] { L($"{each}, {offer.Who} in {offer.PlaceName}"), each, L($"{offer.Cost:N0} each") },
                     Palette.SupplyColor(Supply.Exchange), FontAwesomeIcon.Coins));
                 // Bought with the scrips at hand, or once a round of collectables has earned them.
                 if (line.WillBuy && line.Remaining > 0)
-                    chips.Add(new ChipText(Plans.BuyNowAmount(line.ItemId) >= line.Remaining ? new[] { "bought first" } : new[] { "scrips earned first", "earned first" }, Palette.Accent));
+                    chips.Add(new ChipText(Plans.BuyNowAmount(line.ItemId) >= line.Remaining ? new[] { L("bought first") } : new[] { L("scrips earned first"), L("earned first") }, Palette.Accent));
                 break;
             }
             case Supply.Reduce:
@@ -820,17 +848,19 @@ internal sealed class PlanPage : Page
                 // The collectables the run gathers for it (the gatherer picks the node that suits best).
                 var from = Reduction.Sources(catalog, line.ItemId, Config.Fishing.FishForReduction);
                 var names = from.Take(2).Select(catalog.ItemName).ToList();
-                var full = "from " + string.Join(" or ", names) + (from.Count > 2 ? $" (or {from.Count - 2} more)" : "");
-                chips.Add(new ChipText(new[] { full, "reduce " + names.FirstOrDefault(), "reduce" }, Palette.SupplyColor(Supply.Reduce), FontAwesomeIcon.Magic));
+                var either = string.Join(L(" or "), names);
+                var full = from.Count > 2 ? L($"from {either} (or {from.Count - 2} more)") : L($"from {either}");
+                chips.Add(new ChipText(new[] { full, L($"reduce {names.FirstOrDefault()}"), L("reduce") }, Palette.SupplyColor(Supply.Reduce), FontAwesomeIcon.Magic));
                 break;
             }
             case Supply.Drop:
                 chips.Add(catalog.Mobs.For(line.ItemId).FirstOrDefault() is { } mob
-                    ? new ChipText(new[] { $"{mob.Name}, {mob.PlaceName} (level {mob.Level})", mob.Name }, Palette.SupplyColor(Supply.Drop))
-                    : new ChipText(new[] { "no known spawn" }, Palette.SupplyColor(Supply.Drop)));
+                    ? new ChipText(new[] { L($"{mob.Name}, {mob.PlaceName} (level {mob.Level})"), mob.Name }, Palette.SupplyColor(Supply.Drop))
+                    : new ChipText(new[] { L("no known spawn") }, Palette.SupplyColor(Supply.Drop)));
                 break;
             case Supply.Craft when line.Recipe != null && line.Crafts > 0:
-                var crafts = $"{line.Recipe.Job.Abbreviation()}, {line.Crafts} {(line.Crafts == 1 ? "craft" : "crafts")}";
+                var jobAbbreviation = line.Recipe.Job.Abbreviation();
+                var crafts = line.Crafts == 1 ? L($"{jobAbbreviation}, {line.Crafts} craft") : L($"{jobAbbreviation}, {line.Crafts} crafts");
                 chips.Add(new ChipText(new[] { crafts + CraftTime(line.Recipe), crafts }, Palette.JobColor(line.Recipe.Job)));
                 if (line.Hq && !line.IsTarget) chips.Add(new ChipText(new[] { "HQ" }, Palette.Accent));
                 break;
@@ -850,10 +880,10 @@ internal sealed class PlanPage : Page
         {
             var (status, brief) = WindowStatus(outlook, DateTimeOffset.UtcNow);
             var rule = Rule(fish, outlook.Times.Links);
-            chips.Add(new ChipText(new[] { $"bites {rule.Text}, {status}", brief }, Palette.SupplyColor(Supply.Fish),
+            chips.Add(new ChipText(new[] { L($"bites {rule.Text}, {status}"), brief }, Palette.SupplyColor(Supply.Fish),
                 rule.Hours ? FontAwesomeIcon.Clock : FontAwesomeIcon.CloudSun));
         }
-        if (fish.Spear) chips.Add(new ChipText(new[] { "spearfishing" }, Palette.TextMuted, FontAwesomeIcon.Water));
+        if (fish.Spear) chips.Add(new ChipText(new[] { L("spearfishing") }, Palette.TextMuted, FontAwesomeIcon.Water));
         else if (CastWith(line.ItemId, fish, catalog) is { } bait) chips.Add(new ChipText(new[] { catalog.ItemName(bait) }, Palette.TextMuted, FontAwesomeIcon.Worm));
     }
 
@@ -862,12 +892,16 @@ internal sealed class PlanPage : Page
     {
         if (outlook.OpensIn(now) is not { } wait)
         {
-            var none = $"not in the next {PlanService.FishHorizon.TotalDays:0} days";
+            var none = L($"not in the next {PlanService.FishHorizon.TotalDays:0} days");
             return (none, none);
         }
-        if (wait > TimeSpan.Zero) return ($"opens in {Short(wait)}", $"opens in {Short(wait)}");
+        if (wait > TimeSpan.Zero)
+        {
+            var opens = L($"opens in {Short(wait)}");
+            return (opens, opens);
+        }
         var left = outlook.OpenFor(now);
-        return left >= TimeSpan.FromHours(2) ? ("biting now", "biting now") : ($"{Short(left)} left", $"biting, {Short(left)} left");
+        return left >= TimeSpan.FromHours(2) ? (L("biting now"), L("biting now")) : (L($"{Short(left)} left"), L($"biting, {Short(left)} left"));
     }
 
     /// <summary>
@@ -932,15 +966,15 @@ internal sealed class PlanPage : Page
     {
         var hqMaterial = line.Hq && !line.IsTarget;
         var tip = hqMaterial
-            ? $"The whole order needs {line.Needed:N0} in high quality; you have {line.FromStock:N0} HQ. It goes into an HQ item, and HQ ingredients start that craft with quality, so the run makes these HQ too."
-            : $"The whole order needs {line.Needed:N0}; you have {line.FromStock:N0}.";
+            ? L($"The whole order needs {line.Needed:N0} in high quality; you have {line.FromStock:N0} HQ. It goes into an HQ item, and HQ ingredients start that craft with quality, so the run makes these HQ too.")
+            : L($"The whole order needs {line.Needed:N0}; you have {line.FromStock:N0}.");
         if (line.Supply == Supply.Craft && line.Recipe != null && line.Crafts > 0)
-            tip += $" {line.Crafts} {(line.Crafts == 1 ? "craft makes" : "crafts make")} {line.Produced}.";
-        if (line.Supply == Supply.GatherTimed) tip += " Only on timed nodes; the run crafts while it waits for them.";
+            tip += " " + (line.Crafts == 1 ? L($"{line.Crafts} craft makes {line.Produced}.") : L($"{line.Crafts} crafts make {line.Produced}."));
+        if (line.Supply == Supply.GatherTimed) tip += " " + L("Only on timed nodes; the run crafts while it waits for them.");
         if (line.Supply == Supply.Fish) tip += FishTip(line, catalog);
         if (IsBait(line)) tip += BaitTip(line, catalog);
         if (line.Supply == Supply.Vendor && catalog.Vendors.For(line.ItemId).OrderBy(o => o.Price).FirstOrDefault() is { } offer)
-            tip += $"\nSold by {offer.NpcName}, {offer.PlaceName}.";
+            tip += "\n" + L($"Sold by {offer.NpcName}, {offer.PlaceName}.");
         if (line.Supply == Supply.Exchange && line.Remaining > 0 && line.Purchase is { } purchase)
             tip += $"\n{purchase.Text}.";
         return tip;
@@ -962,26 +996,34 @@ internal sealed class PlanPage : Page
             // A predator that doesn't come leaves it no window; the predator's line below says so.
             var rule = Rule(fish, outlook.Times.Links);
             var when = outlook.Times.PredatorBeyond != null ? "" : ": " + When(outlook.Windows, now);
-            parts.Add($"Bites {rule.Text}{(where != null ? " at " + where : "")}{when}." + MoochedFrom(rule, catalog));
+            parts.Add((where != null ? L($"Bites {rule.Text} at {where}{when}.") : L($"Bites {rule.Text}{when}.")) + MoochedFrom(rule, catalog));
         }
         else if (where != null)
-            parts.Add($"{(fish.Spear ? "Spearfished" : "Fished")} at {where}{(outlook.Times.Predators.Count == 0 ? ", any time" : "")}.");
+        {
+            var anyTime = outlook.Times.Predators.Count == 0;
+            parts.Add(fish.Spear
+                ? (anyTime ? L($"Spearfished at {where}, any time.") : L($"Spearfished at {where}."))
+                : (anyTime ? L($"Fished at {where}, any time.") : L($"Fished at {where}.")));
+        }
         if (!fish.Spear && fish.Bait != 0)
         {
-            var chain = fish.Mooch.Count > 0 ? " Mooch chain: " + string.Join(", then ", fish.Mooch.Select(catalog.ItemName)) + ", then this fish." : "";
-            parts.Add($"Bait: {catalog.ItemName(fish.Bait)}.{chain}");
+            var mooched = string.Join(L(", then "), fish.Mooch.Select(catalog.ItemName));
+            var chain = fish.Mooch.Count > 0 ? " " + L($"Mooch chain: {mooched}, then this fish.") : "";
+            parts.Add(L($"Bait: {catalog.ItemName(fish.Bait)}.") + chain);
             if (CastWith(line.ItemId, fish, catalog) == FishAccess.VersatileLure && fish.Bait != FishAccess.VersatileLure)
-                parts.Add($"{catalog.ItemName(fish.Bait)} can't be bought for gil, so the run casts Versatile Lure instead.");
+                parts.Add(L($"{catalog.ItemName(fish.Bait)} can't be bought for gil, so the run casts Versatile Lure instead."));
         }
         // The fish caught first that keep hours or weather of their own, and when they bite.
         if (fish.NeedsIntuition)
-            parts.Add((fish.Spear ? "Swimming shadows first: " : "Fisher's Intuition first: ")
-                      + string.Join(" and ", fish.Predators.Select(p => $"{p.Count}× {catalog.ItemName(p.ItemId)}")) + "."
-                      + string.Concat(outlook.Times.Predators.Select(p => $" {catalog.ItemName(p.Fish.ItemId)} only bites {Rule(p.Fish, p.Links).Text}: {When(p.Windows, now)}.")));
-        if (fish.Big) parts.Add("A big fish: expect many casts.");
+        {
+            var predators = string.Join(L(" and "), fish.Predators.Select(p => $"{p.Count}× {catalog.ItemName(p.ItemId)}"));
+            parts.Add((fish.Spear ? L($"Swimming shadows first: {predators}.") : L($"Fisher's Intuition first: {predators}."))
+                      + string.Concat(outlook.Times.Predators.Select(p => " " + L($"{catalog.ItemName(p.Fish.ItemId)} only bites {Rule(p.Fish, p.Links).Text}: {When(p.Windows, now)}."))));
+        }
+        if (fish.Big) parts.Add(L("A big fish: expect many casts."));
         var seconds = Plans.CatchSeconds(line.ItemId) * line.Remaining;
-        if (seconds > 0) parts.Add($"About {Short(TimeSpan.FromSeconds(seconds))} of fishing for {line.Remaining:N0}, from its bite time and the casts a catch usually takes.");
-        if (outlook.Blocker is { } why) parts.Add($"Can't be fished yet: {why}.");
+        if (seconds > 0) parts.Add(L($"About {Short(TimeSpan.FromSeconds(seconds))} of fishing for {line.Remaining:N0}, from its bite time and the casts a catch usually takes."));
+        if (outlook.Blocker is { } why) parts.Add(L($"Can't be fished yet: {why}."));
         return parts.Count == 0 ? "" : "\n" + string.Join("\n", parts);
     }
 
@@ -991,25 +1033,26 @@ internal sealed class PlanPage : Page
         var parts = new List<string>();
         var spare = Math.Max(0, Config.Fishing.SpareBait);
         var fish = Names(line.NeededFor, catalog);
-        var they = line.NeededFor.Count == 1 ? "it usually takes" : "they usually take";
+        var they = line.NeededFor.Count == 1 ? L("it usually takes") : L("they usually take");
         var cap = Config.Buying.VendorMaxPrice;
         parts.Add(line.Supply == Supply.Craft
             ? Planner.BuysBait(Plans.Plan, catalog, line.ItemId, cap)
-                ? $"Also bait for {fish}, but the run crafts it only after the fishing, so it casts what's in your bags, then buys more from a vendor when it fishes."
-                : $"Also bait for {fish}, but the run crafts it only after the fishing, so it casts what's in your bags"
-                  + (Plans.Plan[FishAccess.VersatileLure] is { } stand && line.NeededFor.Any(f => stand.NeededFor.Contains(f)) ? ", then Versatile Lure." : ".")
+                ? L($"Also bait for {fish}, but the run crafts it only after the fishing, so it casts what's in your bags, then buys more from a vendor when it fishes.")
+                : Plans.Plan[FishAccess.VersatileLure] is { } stand && line.NeededFor.Any(f => stand.NeededFor.Contains(f))
+                    ? L($"Also bait for {fish}, but the run crafts it only after the fishing, so it casts what's in your bags, then Versatile Lure.")
+                    : L($"Also bait for {fish}, but the run crafts it only after the fishing, so it casts what's in your bags.")
             : line.Supply == Supply.Vendor && !line.IsTarget && line.Needed > spare && spare > 0
-                ? $"Bait for {fish}: about {line.Needed - spare:N0} for the casts {they}, plus {spare:N0} spare (Settings)."
-                : $"Bait for {fish}, for the casts {they}.");
+                ? L($"Bait for {fish}: about {line.Needed - spare:N0} for the casts {they}, plus {spare:N0} spare (Settings).")
+                : L($"Bait for {fish}, for the casts {they}."));
         if (line.ItemId == FishAccess.VersatileLure)
         {
             var plan = Plans.Plan;
             var replaced = line.NeededFor.SelectMany(Plans.BaitPerCatch).Select(b => b.Bait)
                 .Where(b => b != FishAccess.VersatileLure && !Planner.BuysBait(plan, catalog, b, cap)).Distinct().Select(catalog.ItemName).ToList();
-            if (replaced.Count > 0) parts.Add($"Stands in for {string.Join(" and ", replaced)}, which can't be bought for gil.");
+            if (replaced.Count > 0) parts.Add(L($"Stands in for {string.Join(L(" and "), replaced)}, which can't be bought for gil."));
         }
         var elsewhere = Plans.Owned.GetValueOrDefault(line.ItemId) - GameState.BagCount(line.ItemId);
-        if (elsewhere > 0) parts.Add($"{elsewhere:N0} more in your saddlebag or with retainers don't count: only bait in your bags can be cast.");
+        if (elsewhere > 0) parts.Add(L($"{elsewhere:N0} more in your saddlebag or with retainers don't count: only bait in your bags can be cast."));
         return "\n" + string.Join("\n", parts);
     }
 
@@ -1020,16 +1063,16 @@ internal sealed class PlanPage : Page
     private static string FishList(IReadOnlyList<uint> fish, GameCatalog catalog)
         => fish.Count switch
         {
-            0 => "fish",
+            0 => "fish", // never shown: bait lines always name a fish
             1 => catalog.ItemName(fish[0]),
-            _ => $"{catalog.ItemName(fish[0])} and {fish.Count - 1} more",
+            _ => L($"{catalog.ItemName(fish[0])} and {fish.Count - 1} more"),
         };
 
     /// <summary>"Mistbeard Cove, Western La Noscea" (the zone alone when the spot has no name of its own).</summary>
     private static string SpotName(Core.Logic.Fishing.FishingSpotInfo spot)
     {
         var zone = FishAccess.Zone(spot.TerritoryId);
-        if (spot.Name.Length == 0 || spot.Name == zone) return zone.Length > 0 ? zone : "an unnamed spot";
+        if (spot.Name.Length == 0 || spot.Name == zone) return zone.Length > 0 ? zone : L("an unnamed spot");
         return zone.Length > 0 ? $"{spot.Name}, {zone}" : spot.Name;
     }
 
@@ -1050,16 +1093,19 @@ internal sealed class PlanPage : Page
     /// <summary>"next in 12 min", "biting now", "biting now, for 9 min", or not in the forecast: when windows (null: any time) are open.</summary>
     private static string When(IReadOnlyList<(DateTimeOffset Start, DateTimeOffset End)>? windows, DateTimeOffset now)
     {
-        if (FishSchedule.OpensIn(windows, now) is not { } wait) return $"not in the next {PlanService.FishHorizon.TotalDays:0} days of the weather forecast";
-        if (wait > TimeSpan.Zero) return $"next in {Short(wait)}";
+        if (FishSchedule.OpensIn(windows, now) is not { } wait) return L($"not in the next {PlanService.FishHorizon.TotalDays:0} days of the weather forecast");
+        if (wait > TimeSpan.Zero) return L($"next in {Short(wait)}");
         var left = FishSchedule.OpenFor(windows, now);
-        return left >= TimeSpan.FromHours(2) ? "biting now" : $"biting now, for {Short(left)}";
+        return left >= TimeSpan.FromHours(2) ? L("biting now") : L($"biting now, for {Short(left)}");
     }
 
     /// <summary>" Mooched from Fullmoon Sardine, which only bites then." when a rule's hours or weather are a mooch link's; "" otherwise.</summary>
     private static string MoochedFrom(BiteRuleText rule, GameCatalog catalog)
-        => rule.From.Count == 0 ? ""
-            : $" Mooched from {string.Join(" and ", rule.From.Select(l => catalog.ItemName(l.ItemId)))}, which only {(rule.From.Count == 1 ? "bites" : "bite")} then.";
+    {
+        if (rule.From.Count == 0) return "";
+        var from = string.Join(L(" and "), rule.From.Select(l => catalog.ItemName(l.ItemId)));
+        return " " + (rule.From.Count == 1 ? L($"Mooched from {from}, which only bites then.") : L($"Mooched from {from}, which only bite then."));
+    }
 
     /// <summary>" Or let the run cast Versatile Lure instead (Settings)." while that stand-in is off and could be bought.</summary>
     private string StandInHint(GameCatalog catalog)
@@ -1068,29 +1114,29 @@ internal sealed class PlanPage : Page
         var src = catalog.Sources(FishAccess.VersatileLure);
         var cap = Config.Buying.VendorMaxPrice;
         if (!src.Has(Obtain.Vendor) || (cap != 0 && src.VendorPrice > cap)) return "";
-        return " Or let the run cast Versatile Lure instead (turn it on under Fishing in Settings).";
+        return " " + L("Or let the run cast Versatile Lure instead (turn it on under Fishing in Settings).");
     }
 
     /// <summary>" at Material Supplier, Limsa Lominsa Lower Decks" for the cheapest reachable vendor.</summary>
     private static string VendorPlace(uint itemId, GameCatalog catalog)
     {
         var offer = catalog.Vendors.For(itemId).OrderBy(o => o.Price).FirstOrDefault();
-        return offer == null ? "" : $" at {offer.NpcName}, {offer.PlaceName}";
+        return offer == null ? "" : " " + L($"at {offer.NpcName}, {offer.PlaceName}");
     }
 
     /// <summary>"timed node, up for 12 min" / "timed node, opens in 12 min" (and the same without "timed node"), from the node's Eorzea hours.</summary>
     private static string[] TimedChip(uint mask)
     {
         var now = DateTimeOffset.UtcNow;
-        if (mask == 0) return new[] { "timed node" };
+        if (mask == 0) return new[] { L("timed node") };
         if (Core.Logic.Timing.Eorzea.IsUp(mask, now))
         {
-            var up = "up for " + Short(Core.Logic.Timing.Eorzea.UpFor(mask, now));
-            return new[] { "timed node, " + up, up };
+            var up = L($"up for {Short(Core.Logic.Timing.Eorzea.UpFor(mask, now))}");
+            return new[] { L($"timed node, {up}"), up };
         }
-        if (Core.Logic.Timing.Eorzea.UntilOpen(mask, now) is not { } wait) return new[] { "timed node" };
-        var opens = "opens in " + Short(wait);
-        return new[] { "timed node, " + opens, opens };
+        if (Core.Logic.Timing.Eorzea.UntilOpen(mask, now) is not { } wait) return new[] { L("timed node") };
+        var opens = L($"opens in {Short(wait)}");
+        return new[] { L($"timed node, {opens}"), opens };
     }
 
     private static void DrawCrystals(Plan plan, GameCatalog catalog)
@@ -1100,14 +1146,14 @@ internal sealed class PlanPage : Page
         var s = Ui.S;
         Ui.BeginCard();
         var left = crystals.Sum(c => c.Remaining);
-        SectionHeader("Crystals", FontAwesomeIcon.Gem, Palette.SupplyColor(Supply.Gather), left == 0 ? "all in your bags" : $"{left:N0} still to get");
+        SectionHeader(L("Crystals"), FontAwesomeIcon.Gem, Palette.SupplyColor(Supply.Gather), left == 0 ? L("all in your bags") : L($"{left:N0} still to get"));
         var first = true;
         foreach (var c in crystals)
         {
             if (!first) ImGui.SameLine(0, 18 * s);
             first = false;
             Ui.ItemIcon(catalog.ItemIcon(c.ItemId), 24);
-            Ui.Tooltip($"{catalog.ItemName(c.ItemId)}: need {c.Needed}, have {c.FromStock}");
+            Ui.Tooltip(L($"{catalog.ItemName(c.ItemId)}: need {c.Needed}, have {c.FromStock}"));
             ImGui.SameLine(0, 6 * s);
             ImGui.SetCursorPosY(ImGui.GetCursorPosY() + 3 * s);
             Ui.Text($"{c.FromStock}/{c.Needed}", c.Remaining == 0 ? Palette.Accent : Palette.TextMuted);

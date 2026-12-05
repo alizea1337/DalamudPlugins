@@ -26,6 +26,7 @@ using GameObjectStruct = FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject;
 using CsObjectKind = FFXIVClientStructs.FFXIV.Client.Game.Object.ObjectKind;
 using SheetAction = Lumina.Excel.Sheets.Action;
 using GameMap = FFXIVClientStructs.FFXIV.Client.Game.UI.Map;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Tribes.Game;
 
@@ -131,7 +132,7 @@ internal static unsafe class QuestSteps
             var ground = act?.TargetArea ?? false;
             var self = act is { } a && (a.Range == 0 || SelfCentred(a));
             var words = new[] { ei.Name.ExtractText(), ei.Singular.ExtractText(), ei.Plural.ExtractText() }.Where(w => w.Length > 0).Distinct().ToList();
-            keyItems.Add(new KeyItemFact(value, words.FirstOrDefault() ?? $"item {value}", ei.Action.RowId, ground, self, Math.Max(1, (float)(act?.Range ?? 3)), ei.CastTime, words));
+            keyItems.Add(new KeyItemFact(value, words.FirstOrDefault() ?? L($"item {value}"), ei.Action.RowId, ground, self, Math.Max(1, (float)(act?.Range ?? 3)), ei.CastTime, words));
         }
 
         MountFact? mount = null;
@@ -1286,8 +1287,8 @@ internal static unsafe class QuestSteps
 
     public static string ItemName(uint id)
     {
-        if (id >= 2_000_000) return Services.Data.GetExcelSheet<EventItem>().GetRowOrDefault(id)?.Name.ExtractText() ?? $"item {id}";
+        if (id >= 2_000_000) return Services.Data.GetExcelSheet<EventItem>().GetRowOrDefault(id)?.Name.ExtractText() ?? L($"item {id}");
         id %= 1_000_000;
-        return Services.Data.GetExcelSheet<Item>().GetRowOrDefault(id)?.Name.ExtractText() ?? $"item {id}";
+        return Services.Data.GetExcelSheet<Item>().GetRowOrDefault(id)?.Name.ExtractText() ?? L($"item {id}");
     }
 }

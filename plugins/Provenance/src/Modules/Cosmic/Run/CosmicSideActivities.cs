@@ -4,6 +4,7 @@ using Provenance.Core;
 using Provenance.Core.Game;
 using Provenance.Modules.Cosmic.Game;
 using Provenance.Modules.Cosmic.Logic;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Cosmic.Run;
 
@@ -71,8 +72,8 @@ internal sealed class CosmicSideActivities(CoreContext core)
             Game.Cosmic.CurrentPlanet != planet || Services.Objects.LocalPlayer is not { IsDead: false } ||
             Services.Condition[ConditionFlag.InDutyQueue] || Services.Condition[ConditionFlag.BetweenAreas] ||
             Services.Condition[ConditionFlag.BetweenAreas51])
-            return "The character, planet or duty changed during the side activity.";
-        if (Game.Cosmic.ActiveMission != 0) return "A stellar mission started during the side activity.";
+            return L("The character, planet or duty changed during the side activity.");
+        if (Game.Cosmic.ActiveMission != 0) return L("A stellar mission started during the side activity.");
         if (Failure != null && (ArtifactSearch.Dialogue || ArtifactSearch.AppraisalOpen || Interact.IsOpen("ShopExchangeItemDialog") ||
             Interact.IsOpen("ShopExchangeCurrencyDialog"))) return "Check the open game window before continuing.";
         return null;

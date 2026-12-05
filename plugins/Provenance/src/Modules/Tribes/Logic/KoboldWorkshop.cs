@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Tribes.Logic;
 
@@ -13,7 +14,7 @@ public sealed class KoboldWorkshop
 
     public ScriptSpot Keeper { get; }
     private sealed record Target(uint Object, ScriptSpot? Spot);
-    private sealed record Stage(string Place, string Question, uint Item, IReadOnlyList<Target> Targets, bool CountSlots = true);
+    private sealed record Stage(Func<string> Place, string Question, uint Item, IReadOnlyList<Target> Targets, bool CountSlots = true);
     private readonly IReadOnlyDictionary<byte, Stage> stages;
     // EVENTRANGE0 through EVENTRANGE5 keep their original slots even when a Level row is unavailable.
     private readonly IReadOnlyList<ScriptSpot?> golemRanges;
@@ -24,8 +25,8 @@ public sealed class KoboldWorkshop
         IReadOnlyList<ScriptSpot?> golemRanges, string entryQuestion)
         : this(keeper, landing, new Dictionary<byte, Stage>
         {
-            [2] = new("the golem sites", entryQuestion, 0, []),
-            [3] = new("the swaystone", entryQuestion, bomb, [new(stone.Object, stone)], CountSlots: false),
+            [2] = new(() => L("the golem sites"), entryQuestion, 0, []),
+            [3] = new(() => L("the swaystone"), entryQuestion, bomb, [new(stone.Object, stone)], CountSlots: false),
         }, golemRanges) { }
 
     private KoboldWorkshop(ScriptSpot keeper, ScriptSpot landing, IReadOnlyDictionary<byte, Stage> stages,
@@ -51,7 +52,7 @@ public sealed class KoboldWorkshop
 
         // The journal points to a broad circle and Ga Zi. These Level rows place the individual quest objects;
         // verify their identities against the active quest's EOBJECT arguments before using their positions.
-        Stage Work(string place, int scene, uint item, int firstObject, params uint[] levelIds)
+        Stage Work(Func<string> place, int scene, uint item, int firstObject, params uint[] levelIds)
         {
             var targets = levelIds.Select((id, i) =>
             {
@@ -66,11 +67,11 @@ public sealed class KoboldWorkshop
         if (quest == belles)
         {
             if (arg("ITEM0") is not { } coal || coal == 0 || arg("ITEM1") is not { } bombs || bombs == 0) return null;
-            stages[2] = Work("the alchemy wain", 18, coal, 0, 4634819, 4634820, 4634821);
-            stages[3] = Work("the safe spot near the alchemy wain", 30, bombs, 4, 4634822);
-            stages[4] = Work("the smouldering embers", 60, 0, 5, 4634823, 4634824, 4634825, 4634826, 4634827);
+            stages[2] = Work(() => L("the alchemy wain"), 18, coal, 0, 4634819, 4634820, 4634821);
+            stages[3] = Work(() => L("the safe spot near the alchemy wain"), 30, bombs, 4, 4634822);
+            stages[4] = Work(() => L("the smouldering embers"), 60, 0, 5, 4634823, 4634824, 4634825, 4634826, 4634827);
         }
-        else stages[1] = Work("the silverpots", 21, 0, 0, 4627326, 4627327, 4627330, 4627335, 4627337);
+        else stages[1] = Work(() => L("the silverpots"), 21, 0, 0, 4627326, 4627327, 4627330, 4627335, 4627337);
         return new(keeper, landing, stages, []);
     }
 
@@ -121,34 +122,37 @@ public sealed class KoboldWorkshop
         if (!Inside(s.Territory, s.Player))
         {
             if (s.Territory == Keeper.Territory && StepRules.Pick(q, s, memory, o => o.Kind == StepObjectKind.Npc && o.BaseId == Keeper.Object) is { } npc)
-                return StepRules.Talk(npc, "enter the 13th Order workshop");
-            return !memory.Looked.Contains(Keeper.Level) ? Go(Keeper, "the workshop entrance", 3, false)
-                : new(StepKind.AskUser, "Couldn't enter the workshop. Speak to Ga Zi, then resume inside.");
+                return StepRules.Talk(npc, L("enter the 13th Order workshop"));
+            return !memory.Looked.Contains(Keeper.Level) ? Go(Keeper, L("the workshop entrance"), 3, false)
+                : new(StepKind.AskUser, L("Couldn't enter the workshop. Speak to Ga Zi, then resume inside."));
         }
 
         var stage = stages[s.Sequence];
         if (stage.Targets.Count == 0)
         {
             var next = Remaining(s, memory).MinBy(p => Vector3.DistanceSquared(s.Player, p.Position));
-            if (next != null) return Go(next, "look for cobalt golems near the swaystone", 2, true);
-            return now - memory.ProgressAt < TimeSpan.FromSeconds(5) ? new(StepKind.Wait, "waiting for a cobalt golem to appear")
-                : new(StepKind.AskUser, "Couldn't find any more cobalt golems near the swaystone. Defeat the remaining golems, then resume.");
+            if (next != null) return Go(next, L("look for cobalt golems near the swaystone"), 2, true);
+            return now - memory.ProgressAt < TimeSpan.FromSeconds(5) ? new(StepKind.Wait, L("waiting for a cobalt golem to appear"))
+                : new(StepKind.AskUser, L("Couldn't find any more cobalt golems near the swaystone. Defeat the remaining golems, then resume."));
         }
 
         var remaining = stage.Targets.Where((t, i) => t.Object != 0 && (!stage.CountSlots || !s.SlotComplete(i))).ToList();
         if (remaining.Count == 0 && now - memory.ProgressAt < TimeSpan.FromSeconds(5))
-            return new(StepKind.Wait, "waiting for the quest journal to update");
+            return new(StepKind.Wait, L("waiting for the quest journal to update"));
         var item = stage.Item == 0 ? null : q.KeyItems.FirstOrDefault(i => i.Id == stage.Item && i.Usable);
         if (stage.Item != 0 && (item == null || s.Count(stage.Item) == 0))
-            return new(StepKind.AskUser, $"The {item?.Name ?? "quest item"} is missing. Get it back, then resume.");
+        {
+            var itemName = item?.Name ?? L("quest item");
+            return new(StepKind.AskUser, L($"The {itemName} is missing. Get it back, then resume."));
+        }
         var target = StepRules.Pick(q, s, memory, o => o.Kind == StepObjectKind.Object && (!stage.CountSlots || o.Active)
             && remaining.Any(t => t.Object == o.BaseId) && (item == null || !memory.NotForItem(s, item.Id, o.Key)));
         if (target != null) return item != null ? StepRules.UseItemOn(item, target, s.Territory, true)
-            : StepRules.Talk(target, $"inspect {target.Name}") with { OnFoot = true };
+            : StepRules.Talk(target, L($"inspect {target.Name}")) with { OnFoot = true };
         var nextSpot = remaining.Select(t => t.Spot).OfType<ScriptSpot>().Where(p => !memory.Looked.Contains(p.Level))
             .MinBy(p => Vector3.DistanceSquared(s.Player, p.Position));
-        return nextSpot != null ? Go(nextSpot, stage.Place, 3, true)
-            : new(StepKind.AskUser, $"Couldn't find another quest target at {stage.Place}. Finish this step, then resume.");
+        return nextSpot != null ? Go(nextSpot, stage.Place(), 3, true)
+            : new(StepKind.AskUser, L($"Couldn't find another quest target at {stage.Place()}. Finish this step, then resume."));
     }
 
     private static StepPlan Go(ScriptSpot spot, string what, float within, bool onFoot)

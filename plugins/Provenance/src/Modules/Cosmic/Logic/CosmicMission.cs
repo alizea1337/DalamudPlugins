@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Cosmic.Logic;
 
@@ -288,8 +289,8 @@ public sealed record CosmicMission(
         _ => Goal,
     };
 
-    public string? WorkProblem => Mastery && !MasteryStagesKnown ? "Its three Tool Mastery stages are missing or inconsistent"
-        : Goal == GatherGoal.Reduction && Targets.Count != 1 ? "Its reduced item is missing from the mission data" : null;
+    public string? WorkProblem => Mastery && !MasteryStagesKnown ? L("Its three Tool Mastery stages are missing or inconsistent")
+        : Goal == GatherGoal.Reduction && Targets.Count != 1 ? L("Its reduced item is missing from the mission data") : null;
 
     /// <summary>The score for bronze (first objective); 0 where bronze is bringing the items asked for.</summary>
     public int Bronze => Objective?.Bronze ?? 0;

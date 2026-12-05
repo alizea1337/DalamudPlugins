@@ -12,6 +12,7 @@ using Provenance.Core.Game;
 using Provenance.Modules.Cosmic.Data;
 using Provenance.Modules.Cosmic.Game;
 using Provenance.Modules.Cosmic.Logic;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Cosmic.Run;
 
@@ -102,9 +103,9 @@ internal sealed unsafe class ToolUpgrade
         giveUpAt = DateTime.UtcNow.AddMinutes(5);
         DebugLog.Write("tools", $"upgrade {classJob}: stage {heldBefore} -> {heldBefore + 1}, old tool {oldTool} (worn {GameState.Wearing(oldTool)}, "
                                 + $"gearset {(oldGearset < 0 ? "none" : (oldGearset + 1).ToString())}), new tool {newTool}, on {where}, free bag slots {Stock.FreeSlots()}");
-        if (Stock.FreeSlots() < 1) { Fail("There's no free bag slot for the new tool."); return; }
+        if (Stock.FreeSlots() < 1) { Fail(L("There's no free bag slot for the new tool.")); return; }
         // The game won't enhance a tool that's worn: another class's gearset on first (not mounted, so before the walk).
-        if (GameState.Wearing(oldTool)) { To(Step.Away, 15); Status = "Taking the tool off"; return; }
+        if (GameState.Wearing(oldTool)) { To(Step.Away, 15); Status = L("Taking the tool off"); return; }
         StartTravel();
     }
 
@@ -116,7 +117,7 @@ internal sealed unsafe class ToolUpgrade
         var stand = npc.Stand ?? npc.Position;
         travel.GoTo("Researchingway", npc.Territory, new System.Numerics.Vector2(stand.X, stand.Z), 1.5f, () => stand, stand.Y);
         step = Step.Travel;
-        Status = "Going to Researchingway";
+        Status = L("Going to Researchingway");
     }
 
     /// <summary>Another class's gearset on, so the old tool isn't worn when he enhances it.</summary>
@@ -132,7 +133,7 @@ internal sealed unsafe class ToolUpgrade
         if (awayGearset < 0) awayGearset = OtherGearset(classJob, oldTool);
         if (awayGearset < 0)
         {
-            Fail($"{name}'s tool is worn, and Researchingway can't enhance a tool in use: save a gearset for another crafting or gathering class.");
+            Fail(L($"{name}'s tool is worn, and Researchingway can't enhance a tool in use: save a gearset for another crafting or gathering class."));
             return;
         }
         var busy = Scene.Busy || Services.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.OccupiedInEvent]
@@ -142,7 +143,7 @@ internal sealed unsafe class ToolUpgrade
             GameState.EquipGearset(awayGearset);
             awaySent = true;
         }
-        if (DateTime.UtcNow > deadline) { Fail($"Couldn't take {name}'s tool off (Researchingway can't enhance a tool in use)."); return; }
+        if (DateTime.UtcNow > deadline) { Fail(L($"Couldn't take {name}'s tool off (Researchingway can't enhance a tool in use).")); return; }
         Wait(0.5);
     }
 
@@ -186,14 +187,14 @@ internal sealed unsafe class ToolUpgrade
     public void Tick()
     {
         if (Finished || step == Step.Idle || DateTime.UtcNow < waitUntil) return;
-        if (DateTime.UtcNow > giveUpAt) { Fail("The upgrade took far too long."); return; }
+        if (DateTime.UtcNow > giveUpAt) { Fail(L("The upgrade took far too long.")); return; }
         switch (step)
         {
             case Step.Away: TakeOff(); return;
             case Step.Travel:
                 travel.Tick();
                 Status = travel.Status;
-                if (travel.Current == Travel.State.Failed) { Fail(travel.Failure ?? "Couldn't get to Researchingway."); return; }
+                if (travel.Current == Travel.State.Failed) { Fail(travel.Failure ?? L("Couldn't get to Researchingway.")); return; }
                 if (travel.Current == Travel.State.Arrived) To(Step.Talk, 20);
                 return;
             case Step.Talk: Talk(); return;
@@ -211,11 +212,11 @@ internal sealed unsafe class ToolUpgrade
         if (Interact.Ready("SelectString") != null) { To(Step.Report, 8); return; }
         if (Interact.SkipTalk()) { Wait(0.3); return; }
         if (Scene.Busy) { Wait(0.3); return; }
-        if (DateTime.UtcNow > deadline || ++tries > 6) { Fail("Couldn't talk to Researchingway."); return; }
+        if (DateTime.UtcNow > deadline || ++tries > 6) { Fail(L("Couldn't talk to Researchingway.")); return; }
         var npc = Interact.Nearest(ObjectKind.EventNpc, id => data.ResearcherIds.Contains(id));
-        if (npc == null) { Fail("Couldn't find Researchingway here."); return; }
+        if (npc == null) { Fail(L("Couldn't find Researchingway here.")); return; }
         Interact.With(npc);
-        Status = "Talking to Researchingway";
+        Status = L("Talking to Researchingway");
         Wait(1.2);
     }
 
@@ -232,7 +233,7 @@ internal sealed unsafe class ToolUpgrade
             Wait(1);
             return;
         }
-        if (DateTime.UtcNow > deadline) { Fail("Researchingway's menu didn't show."); return; }
+        if (DateTime.UtcNow > deadline) { Fail(L("Researchingway's menu didn't show.")); return; }
         Wait(0.3);
     }
 
@@ -247,10 +248,10 @@ internal sealed unsafe class ToolUpgrade
                 // Still his first menu (or another one): not the list of classes, so the first entry wasn't the report.
                 DebugLog.Write("tools", $"[!] expected the list of classes, got: [{string.Join(" | ", Interact.Menu()?.Select(e => e.Text.Trim()) ?? Array.Empty<string>())}]");
                 Interact.Close("SelectString");
-                Fail("Researchingway's menu wasn't the one expected (see the debug log).");
+                Fail(L("Researchingway's menu wasn't the one expected (see the debug log)."));
                 return;
             }
-            if (DateTime.UtcNow > deadline) { Fail("The list of classes didn't show at Researchingway."); return; }
+            if (DateTime.UtcNow > deadline) { Fail(L("The list of classes didn't show at Researchingway.")); return; }
             Wait(0.3);
             return;
         }
@@ -261,7 +262,7 @@ internal sealed unsafe class ToolUpgrade
         if (at < 0)
         {
             Interact.Close("SelectIconString");
-            Fail($"{name} isn't in Researchingway's list of classes.");
+            Fail(L($"{name} isn't in Researchingway's list of classes."));
             return;
         }
         if (Scene.Busy) { Wait(0.3); return; }
@@ -290,7 +291,7 @@ internal sealed unsafe class ToolUpgrade
             {
                 if (row < 0) DebugLog.Write("tools", "his texts: " + string.Join(" | ", OwnQuestions().Select((q, i) => $"{i}: {string.Join(" ~ ", q.Pieces)}")));
                 Interact.No();
-                Fail("Researchingway asked something unexpected, so it was declined (see the debug log).");
+                Fail(L("Researchingway asked something unexpected, so it was declined (see the debug log)."));
                 return;
             }
             // An enhancement's question has a tick box ("Report research data.") that Yes waits for.
@@ -307,8 +308,8 @@ internal sealed unsafe class ToolUpgrade
             {
                 Interact.No(yn);
                 Fail(action == ToolConfirmation.Tick
-                    ? "The tick box on Researchingway's question wouldn't tick, so the upgrade stopped."
-                    : "Yes wasn't available on Researchingway's question, so the upgrade stopped.");
+                    ? L("The tick box on Researchingway's question wouldn't tick, so the upgrade stopped.")
+                    : L("Yes wasn't available on Researchingway's question, so the upgrade stopped."));
                 return;
             }
             if (action == ToolConfirmation.Tick && ticks < 4)
@@ -322,7 +323,7 @@ internal sealed unsafe class ToolUpgrade
         }
         // Straight to his talk (no confirmation): wait for the stage to change.
         if (Interact.SkipTalk()) { Wait(0.3); To(Step.Wait, 20); return; }
-        if (DateTime.UtcNow > deadline) { Fail("Researchingway didn't ask to confirm the upgrade."); return; }
+        if (DateTime.UtcNow > deadline) { Fail(L("Researchingway didn't ask to confirm the upgrade.")); return; }
         Wait(0.3);
     }
 
@@ -359,13 +360,13 @@ internal sealed unsafe class ToolUpgrade
         if (CosmicResearch.Tool(classJob) is { } now && now.Held > heldBefore)
         {
             if (Interact.SkipTalk()) { Wait(0.3); return; }
-            log($"Upgraded {CosmicPlanner.JobName(classJob)}'s tool to {ItemName(newTool)}.", false);
+            log(L($"Upgraded {CosmicPlanner.JobName(classJob)}'s tool to {ItemName(newTool)}."), false);
             // An enhancement takes the old tool away: the gearset that held it gets the new one, whatever its item level.
             var replaced = oldGearset >= 0 && !Holds(oldTool);
             gearset = replaced ? oldGearset : GameState.BestGearset(classJob);
             if (gearset < 0 || newTool == 0)
             {
-                log($"The new tool isn't in a gearset ({(gearset < 0 ? "no gearset saved for the class" : "its item wasn't found")}); research comes in all the same.", false);
+                log(gearset < 0 ? L("The new tool isn't in a gearset (no gearset saved for the class); research comes in all the same.") : L("The new tool isn't in a gearset (its item wasn't found); research comes in all the same."), false);
                 Done();
                 return;
             }
@@ -381,7 +382,7 @@ internal sealed unsafe class ToolUpgrade
         if (Interact.SkipTalk()) { Wait(0.3); return; }
         if (DateTime.UtcNow > deadline)
         {
-            Fail($"{CosmicPlanner.JobName(classJob)}'s tool didn't change at Researchingway (see the debug log).");
+            Fail(L($"{CosmicPlanner.JobName(classJob)}'s tool didn't change at Researchingway (see the debug log)."));
             return;
         }
         Wait(0.3);
@@ -411,7 +412,7 @@ internal sealed unsafe class ToolUpgrade
         }
         if (DateTime.UtcNow > deadline)
         {
-            log($"Couldn't switch to {CosmicPlanner.JobName(classJob)} to put the new tool on; put it on and save the gearset yourself.", true);
+            log(L($"Couldn't switch to {CosmicPlanner.JobName(classJob)} to put the new tool on; put it on and save the gearset yourself."), true);
             Done();
             return;
         }
@@ -432,7 +433,7 @@ internal sealed unsafe class ToolUpgrade
         if (tries < 100 && GameState.Equip(newTool)) { tries = 100; Wait(0.8); return; }
         if (DateTime.UtcNow > deadline)
         {
-            log($"Couldn't put {ItemName(newTool)} on; put it on and save the gearset yourself (crafting is judged on the gearset).", true);
+            log(L($"Couldn't put {ItemName(newTool)} on; put it on and save the gearset yourself (crafting is judged on the gearset)."), true);
             Done();
             return;
         }
@@ -460,7 +461,7 @@ internal sealed unsafe class ToolUpgrade
 
     private void Done()
     {
-        Status = "Tool upgraded";
+        Status = L("Tool upgraded");
         step = Step.Done;
     }
 

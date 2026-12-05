@@ -21,6 +21,7 @@ using Provenance.Core.Logic.Nav.Ground;
 using Provenance.Core.Logic.Nav.Links;
 using Provenance.Core.Logic.Nav.Maps;
 using Provenance.Core.Logic.Nav.Move;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Game.Nav;
 
@@ -163,12 +164,12 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
         if (disposed) return false;
         if (Services.Objects.LocalPlayer is not { } me)
         {
-            End(new NavFailure("The character isn't there.", Retryable: true));
+            End(new NavFailure(L("The character isn't there."), Retryable: true));
             return false;
         }
         if (!hooks.Ensure())
         {
-            End(new NavFailure(hooks.Failure ?? "Provenance's movement isn't available."));
+            End(new NavFailure(hooks.Failure ?? L("Provenance's movement isn't available.")));
             return false;
         }
         var state = State();
@@ -259,7 +260,7 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
         catch (Exception e)
         {
             Services.Log.Error(e, "Provenance's navigation failed");
-            End(new NavFailure("Provenance's navigation ran into an error (the log has it); stopped."));
+            End(new NavFailure(L("Provenance's navigation ran into an error (the log has it); stopped.")));
         }
     }
 
@@ -268,7 +269,7 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
         if (planning is { IsCompleted: true } done)
         {
             planning = null;
-            var plan = done.IsCompletedSuccessfully ? done.Result : TripPlan.Fail("Working out the way failed (the log has why).");
+            var plan = done.IsCompletedSuccessfully ? done.Result : TripPlan.Fail(L("Working out the way failed (the log has why)."));
             if (!done.IsCompletedSuccessfully) Services.Log.Warning(done.Exception?.InnerException ?? done.Exception, "Planning a trip failed");
             Planned(plan);
         }
@@ -327,7 +328,7 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
             Note(end.Arrived ? "arrived" + shortBy : $"[!] {end.Failure!.Text}{(end.Failure.Retryable ? " (passing)" : "")}");
             if (announce)
             {
-                if (end.Arrived) Services.Chat.Print("[Provenance] Arrived.");
+                if (end.Arrived) Services.Chat.Print("[Provenance] " + L("Arrived."));
                 else Services.Chat.PrintError("[Provenance] " + end.Failure!.Text);
             }
             announce = false;
@@ -355,7 +356,7 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
             taker = null;
             Note($"took {link.What}");
             // Said once it has happened (the fare is taken with the ride).
-            if (link.Gil > 0) Services.Chat.Print($"[Provenance] Took {link.What} ({link.Gil} gil): the quicker way there.");
+            if (link.Gil > 0) Services.Chat.Print("[Provenance] " + L($"Took {link.What} ({link.Gil} gil): the quicker way there."));
             driver.LinkTaken(Now, Services.Objects.LocalPlayer?.Position);
         }
         else if (step.Failure != null)
@@ -513,15 +514,15 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
     private NavFailure? Refusal(bool starting)
     {
         var c = Services.Condition;
-        if (Services.ClientState.IsPvP) return new NavFailure("Provenance's navigation doesn't move the character in PvP.");
+        if (Services.ClientState.IsPvP) return new NavFailure(L("Provenance's navigation doesn't move the character in PvP."));
         if ((c[ConditionFlag.BoundByDuty] || c[ConditionFlag.BoundByDuty56] || c[ConditionFlag.BoundByDuty95]) && maps.Progress.Phase == MapPhase.NotMapped)
-            return new NavFailure("Provenance's navigation doesn't move the character in duties.");
+            return new NavFailure(L("Provenance's navigation doesn't move the character in duties."));
         if (c[ConditionFlag.Crafting] || c[ConditionFlag.ExecutingCraftingAction] || c[ConditionFlag.PreparingToCraft])
-            return new NavFailure("The character is crafting; it moves once that's done.", Retryable: true);
+            return new NavFailure(L("The character is crafting; it moves once that's done."), Retryable: true);
         if (c[ConditionFlag.Gathering] || c[ConditionFlag.ExecutingGatheringAction])
-            return new NavFailure("The character is gathering; it moves once that's done.", Retryable: true);
-        if (c[ConditionFlag.Fishing]) return new NavFailure("The character is fishing; it moves once that's done.", Retryable: true);
-        if (starting && c[ConditionFlag.Casting]) return new NavFailure("The character is casting; it moves once that's done.", Retryable: true);
+            return new NavFailure(L("The character is gathering; it moves once that's done."), Retryable: true);
+        if (c[ConditionFlag.Fishing]) return new NavFailure(L("The character is fishing; it moves once that's done."), Retryable: true);
+        if (starting && c[ConditionFlag.Casting]) return new NavFailure(L("The character is casting; it moves once that's done."), Retryable: true);
         return null;
     }
 

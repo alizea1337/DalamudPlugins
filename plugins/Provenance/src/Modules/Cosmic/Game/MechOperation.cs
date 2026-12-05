@@ -20,6 +20,7 @@ using Provenance.Modules.Cosmic.Data;
 using Provenance.Modules.Cosmic.Logic;
 using Player = FFXIVClientStructs.FFXIV.Client.Game.Character.Character;
 using GameObject = FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Cosmic.Game;
 
@@ -71,7 +72,7 @@ internal static unsafe class MechOperation
             return null;
         var op = Read();
         return CosmicSideRules.PlayerOwns(op, GameState.ServerTime(), enabled, pilot)
-            ? "Your current mech operation or pilot application is waiting in the game." : null;
+            ? L("Your current mech operation or pilot application is waiting in the game.") : null;
     }
 
     internal static bool Piloting(MechSite site) => Services.Objects.LocalPlayer is { Address: not 0 } me &&

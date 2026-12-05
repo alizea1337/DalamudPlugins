@@ -4,6 +4,7 @@ using ECommons;
 using Provenance.Core.Logic.Catalog;
 using Provenance.Core.Logic.SavedPlaces;
 using Provenance.Core.Workers;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Orders.Run;
 
@@ -38,8 +39,8 @@ internal sealed partial class RunEngine
                 Stage = RunStage.ToPlace;
                 toPlace = place;
                 toPlaceWhat = PlaceWords.Describe(place);
-                Headline = "Going to the crafting place";
-                Add($"Going to craft at {toPlaceWhat}.", false);
+                Headline = L("Going to the crafting place");
+                Add(L($"Going to craft at {toPlaceWhat}."), false);
                 return;
             }
             if (at == CraftAt.Aetheryte && place != null && !SafeHere() && Home.BeginSpot(place))
@@ -47,14 +48,14 @@ internal sealed partial class RunEngine
                 Stage = RunStage.ToPlace;
                 toPlace = place;
                 toPlaceWhat = place.Zone;
-                Headline = "Going to craft at " + place.Zone;
-                Add($"No crafting place in {PlaceWords.ZoneName(place.Territory)}: going to {place.Zone} to craft, away from monsters.", false);
+                Headline = L($"Going to craft at {place.Zone}");
+                Add(L($"No crafting place in {PlaceWords.ZoneName(place.Territory)}: going to {place.Zone} to craft, away from monsters."), false);
                 return;
             }
         }
         if (hosted && CraftingLeft() && !SafeHere())
         {
-            Stop("Could not reach a safe crafting place.", problem: true, now: true);
+            Stop(L("Could not reach a safe crafting place."), problem: true, now: true);
             return;
         }
         Stage = RunStage.Craft;
@@ -66,7 +67,8 @@ internal sealed partial class RunEngine
             if (jobs.Count == 0) { Finish(); return; }
             Crafter.Begin(jobs);
             craftQueueBuilt = true;
-            Add($"Crafting {jobs.Sum(j => j.Crafts)} items across {jobs.Count} {(jobs.Count == 1 ? "recipe" : "recipes")}.", false);
+            var craftItems = jobs.Sum(j => j.Crafts);
+            Add(jobs.Count == 1 ? L($"Crafting {craftItems} items across {jobs.Count} recipe.") : L($"Crafting {craftItems} items across {jobs.Count} recipes."), false);
         }
         else if (Crafter.Finished || Crafter.CraftsTotal == 0)
         {
@@ -75,10 +77,10 @@ internal sealed partial class RunEngine
             else Finish();
             return;
         }
-        else Add("Crafting what's left.", false);
+        else Add(L("Crafting what's left."), false);
         Crafter.FinalPass();
         if (Phase == RunPhase.Pausing) Crafter.RequestPause();
-        Headline = "Crafting";
+        Headline = L("Crafting");
     }
 
     /// <summary>Crafts still to do: the queue's rest once it's built, else whether the plan has any.</summary>
@@ -88,12 +90,12 @@ internal sealed partial class RunEngine
     private void TickToPlace()
     {
         Detail = Home.Status;
-        if (Phase == RunPhase.Stopping) { Stop(pendingStop ?? "Stopped.", pendingStopProblem, now: true); return; }
+        if (Phase == RunPhase.Stopping) { Stop(pendingStop ?? L("Stopped."), pendingStopProblem, now: true); return; }
         if (!Home.Finished) return;
         if (Home.Dropped)
         {
             // Removed or unticked on the Places page on the way: the rules choose again.
-            Add($"{Capital(toPlaceWhat)} is no longer a crafting place; choosing again.", false);
+            Add(L($"{Capital(toPlaceWhat)} is no longer a crafting place; choosing again."), false);
             placeTried = false;
             StartCrafting();
             return;
@@ -103,12 +105,12 @@ internal sealed partial class RunEngine
             if (toPlace is { Id: not 0 } failed)
             {
                 // Left out from now on, and the rules choose again without it.
-                Add($"Couldn't get to {toPlaceWhat}: {why} Choosing again.", true);
+                Add(L($"Couldn't get to {toPlaceWhat}: {why} Choosing again."), true);
                 NoteFailed(failed.Id, toPlaceWhat);
                 placeTried = false;
             }
-            else if (hosted && !SafeHere()) { Stop($"Could not reach {toPlaceWhat}: {why}", true, now: true); return; }
-            else Add($"Couldn't get to {toPlaceWhat}: {why} Crafting here instead.", true);
+            else if (hosted && !SafeHere()) { Stop(L($"Could not reach {toPlaceWhat}: {why}"), true, now: true); return; }
+            else Add(L($"Couldn't get to {toPlaceWhat}: {why} Crafting here instead."), true);
         }
         StartCrafting();
     }
@@ -142,13 +144,13 @@ internal sealed partial class RunEngine
         }
         if (Crafter.IsPaused)
         {
-            if (Phase == RunPhase.Stopping) { Stop(pendingStop ?? "Stopped.", pendingStopProblem, now: true); return; }
+            if (Phase == RunPhase.Stopping) { Stop(pendingStop ?? L("Stopped."), pendingStopProblem, now: true); return; }
             if (Phase == RunPhase.Pausing)
             {
                 Phase = RunPhase.Paused;
-                Headline = "Paused";
-                Detail = "Resume to carry on crafting.";
-                Add("Paused.", false);
+                Headline = L("Paused");
+                Detail = L("Resume to carry on crafting.");
+                Add(L("Paused."), false);
             }
         }
     }

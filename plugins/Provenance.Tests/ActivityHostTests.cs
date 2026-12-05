@@ -37,9 +37,9 @@ public class ActivityHostTests
             }
         }
 
-        public void Stop(string reason = "Stopped.", bool problem = false, bool now = false)
+        public void Stop(string? reason = null, bool problem = false, bool now = false)
         {
-            Stopped = (reason, problem, now);
+            Stopped = (reason ?? "Stopped.", problem, now);
             Active = false;
         }
 
@@ -321,9 +321,9 @@ public class ActivityHostTests
             var n = Ticks++;
             if (ThrowsOn(n)) throw new InvalidOperationException("broke");
         }
-        public void Stop(string reason = "Stopped.", bool problem = false, bool now = false)
+        public void Stop(string? reason = null, bool problem = false, bool now = false)
         {
-            Stopped = (reason, problem, now);
+            Stopped = (reason ?? "Stopped.", problem, now);
             Active = false;
         }
         public void Unload() { }

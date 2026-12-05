@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Tribes.Logic;
 
@@ -205,12 +206,12 @@ public static class EnemyRules
     /// <param name="m">What the run remembers (which enemies it fought); null for a look that fights nothing (the watch).</param>
     public static EnemyJudgement Judge(QuestScript q, StepSnapshot s, StepEnemy e, StepMemory? m = null)
     {
-        if (!e.Targetable) return No("can't be targeted");
+        if (!e.Targetable) return No(L("can't be targeted"));
         // 1. It attacks the character or the chocobo: always. One the run is fighting stays in the fight while it's in
         // combat with nobody else (between two attacks a mob can be without a target), unless the run gave it up.
-        if (e.Attacking) return new EnemyJudgement(EnemyVerdict.Attacker, "it attacks you or your chocobo");
+        if (e.Attacking) return new EnemyJudgement(EnemyVerdict.Attacker, L("it attacks you or your chocobo"));
         if (e.InCombat && !e.FightsOther && !e.Weakened && m != null && m.Fought.Contains(e.Id) && !m.GivenUp.Contains(e.Id))
-            return new EnemyJudgement(EnemyVerdict.Attacker, "the run is fighting it");
+            return new EnemyJudgement(EnemyVerdict.Attacker, L("the run is fighting it"));
         return Own(q, s, e, m);
     }
 
@@ -221,19 +222,19 @@ public static class EnemyRules
     /// </summary>
     public static EnemyJudgement Own(QuestScript q, StepSnapshot s, StepEnemy e, StepMemory? m = null)
     {
-        if (!e.Targetable) return No("can't be targeted");
+        if (!e.Targetable) return No(L("can't be targeted"));
         var lines = q.Enemies.Where(x => x.Base == e.BaseId && ActiveIn(x, s.Sequence)).ToList();
-        if (lines.Count == 0) return No(q.Enemies.Any(x => x.Base == e.BaseId) ? "the quest's kind, but not at this step" : "not one of the quest's kinds");
-        if (e.Fate != 0) return No("part of a FATE");
+        if (lines.Count == 0) return No(q.Enemies.Any(x => x.Base == e.BaseId) ? L("the quest's kind, but not at this step") : L("not one of the quest's kinds"));
+        if (e.Fate != 0) return No(L("part of a FATE"));
         if (q.Workshop is { } workshop && workshop.Active(s.Sequence) && !workshop.Inside(s.Territory, s.Player))
-            return No("enter the workshop before looking for its enemies");
-        if (LacovieTortoisesComplete(q, s, e)) return No("the three Bronze Tortoises have already been defeated");
+            return No(L("enter the workshop before looking for its enemies"));
+        if (LacovieTortoisesComplete(q, s, e)) return No(L("the three Bronze Tortoises have already been defeated"));
 
         var item = lines.Any(l => l.Task == EnemyTask.UseItem);
         var defeat = lines.Any(l => l.Task != EnemyTask.UseItem);
         var held = EnemyItem(q, s) != null;
         // Nothing but its item is wanted of it: without the item there's nothing to do with it.
-        if (!defeat && !held) return No("the quest's item for it isn't in the bags");
+        if (!defeat && !held) return No(L("the quest's item for it isn't in the bags"));
 
         // A field line names the mob (0: any name); a mob the quest puts somewhere is known by where it appeared.
         var names = lines.Where(l => l.Field).Select(l => l.Name).ToHashSet();
@@ -246,50 +247,50 @@ public static class EnemyRules
         // holds without giving it an icon (the icon is someone else's then), and for a kind the quest puts somewhere
         // only where it puts it (another quest can mark the same kind elsewhere).
         var placed = lines.Any(l => l.Spawn != null);
-        var mark = e.Icon != 0 ? "the quest's own icon is over it"
-            : QuestIcon(e.Drawn) && named != false && !e.Held && (!placed || atSpawn) ? "a quest icon is drawn over it"
-            : e.Held && atSpawn ? "the quest holds it, where the quest's enemies appear"
+        var mark = e.Icon != 0 ? L("the quest's own icon is over it")
+            : QuestIcon(e.Drawn) && named != false && !e.Held && (!placed || atSpawn) ? L("a quest icon is drawn over it")
+            : e.Held && atSpawn ? L("the quest holds it, where the quest's enemies appear")
             : null;
         // The run's own fight: it began it (the mob attacked, or lost health to the run), or its attack has just gone out.
         var mine = m != null && (m.Fought.Contains(e.Id) || m.Striking == e.Id);
         if (!MayFight(e.InCombat, e.Target, mine))
-            return No(e.FightsOther ? "someone else is fighting it" : "in combat, and not with you");
+            return No(e.FightsOther ? L("someone else is fighting it") : L("in combat, and not with you"));
 
         // Subdued (it attacks no more, takes no damage and waits for the quest's item): the item goes on it when the
         // quest marks it or the run is the one that subdued it. Someone else's, at the same spawn point, is left alone.
         if (e.Weakened && item)
         {
-            if (!held) return No("subdued, but the quest's item isn't in the bags");
+            if (!held) return No(L("subdued, but the quest's item isn't in the bags"));
             return mark != null || e.AttacksMe || m?.Fought.Contains(e.Id) == true
-                ? new EnemyJudgement(EnemyVerdict.Subdued, "subdued, waiting for the quest's item")
-                : No("subdued, but not by the run, and the quest doesn't mark it");
+                ? new EnemyJudgement(EnemyVerdict.Subdued, L("subdued, waiting for the quest's item"))
+                : No(L("subdued, but not by the run, and the quest doesn't mark it"));
         }
-        if (!e.Hostile && (!defeat || e.Weakened)) return No("no defeat target here");
+        if (!e.Hostile && (!defeat || e.Weakened)) return No(L("no defeat target here"));
         var namedDefeat = lines.Any(l => NamesDefeat(l, e));
-        if (!e.Hostile && namedDefeat && !OpenFieldObjective(q, s, e)) return No("its quest objective is complete or cannot be identified");
+        if (!e.Hostile && namedDefeat && !OpenFieldObjective(q, s, e)) return No(L("its quest objective is complete or cannot be identified"));
         if (mark != null && (e.Hostile || e.Icon != 0 || atSpawn))
             return new EnemyJudgement(EnemyVerdict.Marked, mark);
 
         // Field mobs can be passive until the first hit. Match both game IDs against a defeat objective.
         // A shared base, a nameplate from another quest, or an item-use objective alone cannot start a fight.
         if (!e.Hostile && !namedDefeat)
-            return No("the quest doesn't identify this passive mob here");
+            return No(L("the quest doesn't identify this passive mob here"));
 
         // 3. A field-mob line: kind and name match, inside the marked area. Close by, where the game would draw the
         // quest's icon, one without it among others that have it isn't wanted (its line is done).
         if (named == true)
         {
-            if (!InArea(q, s, e)) return No("outside the marked area");
+            if (!InArea(q, s, e)) return No(L("outside the marked area"));
             if (mark != null) return new EnemyJudgement(EnemyVerdict.Marked, mark);
-            if (Flat(e.Position, s.Player) <= IconRange && OthersMarked(q, s, e)) return No("the quest marks others of its kinds nearby, not this one");
+            if (Flat(e.Position, s.Player) <= IconRange && OthersMarked(q, s, e)) return No(L("the quest marks others of its kinds nearby, not this one"));
             // Its last defeats didn't count (where defeats were seen to count) while the quest still wants another
             // kind: this kind's line is done.
             if (m is { DefeatsCount: true } && m.IdleDefeats.GetValueOrDefault(e.BaseId) >= IdleDefeats && lines.All(l => l.Task == EnemyTask.Defeat)
                 && q.Enemies.Any(x => x.Base != e.BaseId && ActiveIn(x, s.Sequence)))
-                return No($"its last {m.IdleDefeats[e.BaseId]} defeats didn't count: the quest wants its other kinds now");
-            return new EnemyJudgement(EnemyVerdict.FieldMob, "a field mob the current quest objective counts");
+                return No(L($"its last {m.IdleDefeats[e.BaseId]} defeats didn't count: the quest wants its other kinds now"));
+            return new EnemyJudgement(EnemyVerdict.FieldMob, L("a field mob the current quest objective counts"));
         }
-        return No(named == false ? "the quest's kind, but not the name it counts" : "the quest's kind, but the quest doesn't mark it");
+        return No(named == false ? L("the quest's kind, but not the name it counts") : L("the quest's kind, but the quest doesn't mark it"));
     }
 
     private static EnemyJudgement No(string why) => new(EnemyVerdict.No, why);
@@ -462,7 +463,7 @@ public static class EnemyRules
             .ThenBy(p => p.Territory == s.Territory ? Vector3.DistanceSquared(p.Position, s.Player) : 0)
             .FirstOrDefault();
         if (spawn != null)
-            return new StepPlan(StepKind.Go, "where the quest's enemies appear") { Spot = spawn.Position, Territory = spawn.Territory, Within = SpawnWithin, Level = spawn.Level };
+            return new StepPlan(StepKind.Go, L("where the quest's enemies appear")) { Spot = spawn.Position, Territory = spawn.Territory, Within = SpawnWithin, Level = spawn.Level };
 
         if (!active.Any(e => e.Field) || FieldArea(q, s) is not { } area) return null;
         for (var i = 0; i < RingPoints * RingRounds; i++)
@@ -471,7 +472,7 @@ public static class EnemyRules
             if (m.Looked.Contains(key)) continue;
             var angle = MathF.Tau * (i % RingPoints) / RingPoints;
             var at = area.Centre + new Vector3(MathF.Cos(angle), 0, MathF.Sin(angle)) * (area.Radius * RingAt);
-            return new StepPlan(StepKind.Go, "around the marked area, looking for the quest's enemies") { Spot = at, Territory = s.Territory, Within = RingWithin, Level = key, Height = false };
+            return new StepPlan(StepKind.Go, L("around the marked area, looking for the quest's enemies")) { Spot = at, Territory = s.Territory, Within = RingWithin, Level = key, Height = false };
         }
         return null;
     }

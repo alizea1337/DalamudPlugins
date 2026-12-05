@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using Provenance.Core.Logic.SavedPlaces;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Workers;
 
@@ -79,20 +80,20 @@ internal static class PlaceChooser
         var last = core.PlaceWatch.Last;
         var reachable = places.List.Where(p => p.CraftHere && last.TryGetValue(p.Id, out var st) && st.Reachable).ToList();
         if (territory is not { } t)
-            return reachable.Count == 0 ? "No crafting place set: the run will craft where it's safe from monsters, at an aetheryte when it's out in the field." : null;
+            return reachable.Count == 0 ? L("No crafting place set: the run will craft where it's safe from monsters, at an aetheryte when it's out in the field.") : null;
         var covered = cosmic
             // On the planet the run will be there: a spot saved on it counts, whatever it says from here.
             ? places.List.Any(p => p.CraftHere && p.Kind == PlaceKind.Spot && p.Territory == t)
             : reachable.Any(p => last[p.Id].Zones.Contains(t));
         if (covered) return null;
         var zone = PlaceWords.ZoneName(t);
-        if (cosmic) return $"No crafting place on {zone}: missions are crafted where the character stands.";
+        if (cosmic) return L($"No crafting place on {zone}: missions are crafted where the character stands.");
         if (places.WhenNoPlace == NoPlaceRule.TravelToNearest && reachable.Count > 0)
-            return places.RandomOrderCraftingPlace ? $"No crafting place in {zone}: the run will travel to a random crafting place in another zone."
-                : $"No crafting place in {zone}: the run will travel to the nearest crafting place in another zone.";
+            return places.RandomOrderCraftingPlace ? L($"No crafting place in {zone}: the run will travel to a random crafting place in another zone.")
+                : L($"No crafting place in {zone}: the run will travel to the nearest crafting place in another zone.");
         return PlaceReach.SafeZone(t)
-            ? $"No crafting place in {zone}: the run will craft right there."
-            : $"No crafting place in {zone}: the run will craft at the aetheryte.";
+            ? L($"No crafting place in {zone}: the run will craft right there.")
+            : L($"No crafting place in {zone}: the run will craft at the aetheryte.");
     }
 
     /// <summary>"After the order" still holds an inn, home or crafting spot from before the Places page: the run stays where it ends.</summary>

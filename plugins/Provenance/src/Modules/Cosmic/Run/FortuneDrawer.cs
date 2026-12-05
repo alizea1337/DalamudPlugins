@@ -9,6 +9,7 @@ using Provenance.Core.Game;
 using Provenance.Core.Logic.Text;
 using Provenance.Modules.Cosmic.Data;
 using Provenance.Modules.Cosmic.Logic;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Cosmic.Run;
 
@@ -61,7 +62,7 @@ internal sealed unsafe class FortuneDrawer
         travel.GoTo("Orbitingway", npc.Territory, new System.Numerics.Vector2(npc.Position.X, npc.Position.Z), 3.5f,
             () => Interact.Nearest(ObjectKind.EventNpc, id => CosmicData.FortuneIds.Contains(id))?.Position);
         step = Step.Travel;
-        Status = "Going to the Cosmic Fortunes counter";
+        Status = L("Going to the Cosmic Fortunes counter");
     }
 
     public void Cancel()
@@ -76,13 +77,13 @@ internal sealed unsafe class FortuneDrawer
     public void Tick()
     {
         if (Finished || step == Step.Idle || DateTime.UtcNow < waitUntil) return;
-        if (DateTime.UtcNow > giveUpAt) { Fail("Drawing took far too long."); return; }
+        if (DateTime.UtcNow > giveUpAt) { Fail(L("Drawing took far too long.")); return; }
         switch (step)
         {
             case Step.Travel:
                 travel.Tick();
                 Status = travel.Status;
-                if (travel.Current == Travel.State.Failed) { Fail(travel.Failure ?? "Couldn't get to Orbitingway."); return; }
+                if (travel.Current == Travel.State.Failed) { Fail(travel.Failure ?? L("Couldn't get to Orbitingway.")); return; }
                 if (travel.Current == Travel.State.Arrived) { step = Step.Talk; deadline = DateTime.UtcNow.AddSeconds(20); }
                 return;
             case Step.Talk: Talk(); return;
@@ -123,17 +124,17 @@ internal sealed unsafe class FortuneDrawer
                 return;
             }
             Interact.Choose(new[] { Text(9), "Nothing" });
-            if (ticket || credits) { Fail("Orbitingway's menu had no fortune to draw."); return; }
+            if (ticket || credits) { Fail(L("Orbitingway's menu had no fortune to draw.")); return; }
             Done();
             return;
         }
         if (Interact.SkipTalk()) { Wait(0.3); return; }
         if (!CanDraw(planet)) { Done(); return; }
-        if (DateTime.UtcNow > deadline || ++talkTries > 6) { Fail("Couldn't talk to Orbitingway."); return; }
+        if (DateTime.UtcNow > deadline || ++talkTries > 6) { Fail(L("Couldn't talk to Orbitingway.")); return; }
         var npc = Interact.Nearest(ObjectKind.EventNpc, id => CosmicData.FortuneIds.Contains(id));
-        if (npc == null) { Fail("Couldn't find Orbitingway here."); return; }
+        if (npc == null) { Fail(L("Couldn't find Orbitingway here.")); return; }
         Interact.With(npc);
-        Status = "Talking to Orbitingway";
+        Status = L("Talking to Orbitingway");
         Wait(1.2);
     }
 
@@ -145,7 +146,7 @@ internal sealed unsafe class FortuneDrawer
         if (Interact.Menu() != null && Interact.Choose(new[] { Text(26), "Yes" })) { DebugLog.Write("fortune", "answered yes to the price"); Wait(0.8); return; }
         if (AnswerPrice()) return;
         if (Interact.SkipTalk()) { Wait(0.3); return; }
-        if (DateTime.UtcNow > deadline) { Fail("The fortune wheels didn't show after paying."); return; }
+        if (DateTime.UtcNow > deadline) { Fail(L("The fortune wheels didn't show after paying.")); return; }
         Wait(0.3);
     }
 
@@ -165,7 +166,7 @@ internal sealed unsafe class FortuneDrawer
         var addon = Interact.Ready("WKSLottery");
         if (addon == null)
         {
-            if (DateTime.UtcNow > deadline) Fail("The fortune wheels didn't show.");
+            if (DateTime.UtcNow > deadline) Fail(L("The fortune wheels didn't show."));
             else Wait(0.3);
             return;
         }
@@ -178,7 +179,7 @@ internal sealed unsafe class FortuneDrawer
         {
             // Nothing to pick (a single wheel, or the window still setting up): spin once Spin comes on.
             if (Usable(lottery.SpinWheelButton)) { DebugLog.Write("fortune", "no wheel to pick; spinning what's there"); ToSpin(); return; }
-            if (DateTime.UtcNow > deadline) Fail("The fortune wheels didn't come on.");
+            if (DateTime.UtcNow > deadline) Fail(L("The fortune wheels didn't come on."));
             else Wait(0.3);
             return;
         }
@@ -186,7 +187,7 @@ internal sealed unsafe class FortuneDrawer
         var rightItems = Prizes(addon, RightPrizes);
         if (leftItems.Count == 0 && rightItems.Count == 0)
         {
-            if (DateTime.UtcNow > deadline) Fail("The fortune wheels showed no prizes.");
+            if (DateTime.UtcNow > deadline) Fail(L("The fortune wheels showed no prizes."));
             else Wait(0.3);
             return;
         }
@@ -209,7 +210,7 @@ internal sealed unsafe class FortuneDrawer
 
     private void ToSpin()
     {
-        Status = "Spinning a cosmic fortune";
+        Status = L("Spinning a cosmic fortune");
         step = Step.Spinning;
         spun = false;
         deadline = DateTime.UtcNow.AddSeconds(10);
@@ -252,7 +253,7 @@ internal sealed unsafe class FortuneDrawer
             var lottery = new AddonMaster.WKSLottery((nint)addon);
             if (!Clickable(lottery.SpinWheelButton))
             {
-                if (DateTime.UtcNow > deadline) Fail("The fortune wheel's Spin button didn't come on.");
+                if (DateTime.UtcNow > deadline) Fail(L("The fortune wheel's Spin button didn't come on."));
                 else Wait(0.3);
                 return;
             }
@@ -269,8 +270,8 @@ internal sealed unsafe class FortuneDrawer
             // that question (and the price question) is answered; any other is left for the player.
             var again = !(spun && !CanDraw(planet));
             var answer = Questions.Answer(again ? DrawQuestions.Value : AgainQuestion.Value, yes: again);
-            if (answer == QuestionAnswer.NotOurs) { Fail($"Stopped at the fortune wheels: {Questions.NotOursReason}."); return; }
-            if (answer == QuestionAnswer.Unclickable) { Fail($"Stopped at the fortune wheels: {Questions.UnclickableReason}."); return; }
+            if (answer == QuestionAnswer.NotOurs) { Fail(L($"Stopped at the fortune wheels: {Questions.NotOursReason}.")); return; }
+            if (answer == QuestionAnswer.Unclickable) { Fail(L($"Stopped at the fortune wheels: {Questions.UnclickableReason}.")); return; }
             if (!again) { DebugLog.Write("fortune", "asked for another draw: no (nothing left to pay with)"); Wait(1); return; }
             DebugLog.Write("fortune", $"yes/no: yes (spun {spun}, credits {GameState.CurrencyCount(planet.CreditItem())})");
             if (spun)
@@ -291,7 +292,7 @@ internal sealed unsafe class FortuneDrawer
         spun = false;
         if (Draws == 0 && GameState.CurrencyCount(planet.CreditItem()) >= creditsBefore && GameState.BagCount(Ticket(planet)) >= ticketsBefore)
         {
-            Fail("The fortune didn't go through.");
+            Fail(L("The fortune didn't go through."));
             return;
         }
         Draws++;
@@ -317,8 +318,8 @@ internal sealed unsafe class FortuneDrawer
 
     private void Done()
     {
-        if (Draws > 0) log($"Drew {Draws} cosmic {(Draws == 1 ? "fortune" : "fortunes")} with {planet.Name()} credits.", false);
-        Status = "Fortunes drawn";
+        if (Draws > 0) log(Draws == 1 ? L($"Drew {Draws} cosmic fortune with {planet.Name()} credits.") : L($"Drew {Draws} cosmic fortunes with {planet.Name()} credits."), false);
+        Status = L("Fortunes drawn");
         step = Step.Done;
     }
 
@@ -349,8 +350,8 @@ internal sealed unsafe class FortuneDrawer
         switch (Questions.Answer(PriceQuestion.Value))
         {
             case QuestionAnswer.Answered: Wait(0.8); return true;
-            case QuestionAnswer.NotOurs: Fail($"Stopped at Orbitingway: {Questions.NotOursReason}."); return true;
-            case QuestionAnswer.Unclickable: Fail($"Stopped at Orbitingway: {Questions.UnclickableReason}."); return true;
+            case QuestionAnswer.NotOurs: Fail(L($"Stopped at Orbitingway: {Questions.NotOursReason}.")); return true;
+            case QuestionAnswer.Unclickable: Fail(L($"Stopped at Orbitingway: {Questions.UnclickableReason}.")); return true;
             default: return false;
         }
     }

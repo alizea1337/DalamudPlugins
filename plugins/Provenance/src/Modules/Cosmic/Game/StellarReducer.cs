@@ -5,6 +5,7 @@ using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using Provenance.Core.Game;
 using Provenance.Modules.Cosmic.Logic;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Cosmic.Game;
 
@@ -23,7 +24,7 @@ internal sealed unsafe class StellarReducer
     public void ObserveSource(uint item, uint product)
     {
         if (source == 0) { source = item; result = product; beforeGathering = GameState.PouchCount(item); }
-        else if (item != source || product != result) Failure = "The mission's reduction material changed.";
+        else if (item != source || product != result) Failure = L("The mission's reduction material changed.");
     }
 
     /// <summary>True while the gathering worker must stay between nodes. The caller already checked the mission, planet and job.</summary>
@@ -37,8 +38,8 @@ internal sealed unsafe class StellarReducer
         if (deadline == default) deadline = now.AddSeconds(15);
         if (deadline != default && now >= deadline)
         {
-            Failure = receipt != null ? "The Cosmopouch did not confirm the reduced item. Check it before continuing."
-                : "Stellar Reduction did not open or finish in time.";
+            Failure = receipt != null ? L("The Cosmopouch did not confirm the reduced item. Check it before continuing.")
+                : L("Stellar Reduction did not open or finish in time.");
             return true;
         }
         if (Scene.Busy || Cosmic.GatheringWindowOpen || Services.Condition[ConditionFlag.Gathering]
@@ -53,7 +54,7 @@ internal sealed unsafe class StellarReducer
         if (resultWindow != null)
         {
             if (!sent || agent == null || agent->ResultAddonId != resultWindow->Id || agent->ResultItemId != source && agent->ResultItemId != result)
-            { Failure = "Another reduction result is open. Close it before continuing."; return true; }
+            { Failure = L("Another reduction result is open. Close it before continuing."); return true; }
             if (receipt != null) return true;
             var window = new AddonMaster.PurifyResult((nint)resultWindow);
             if (Interact.ButtonReady(window.CloseButton)) window.Close();
@@ -81,7 +82,7 @@ internal sealed unsafe class StellarReducer
         if (selector != null)
         {
             if (!requested || selectorId != 0 && selectorId != selector->Id)
-            { Failure = "A different reduction window is open. Close it before continuing."; return true; }
+            { Failure = L("A different reduction window is open. Close it before continuing."); return true; }
             selectorId = selector->Id;
             var inventory = InventoryManager.Instance();
             if (agent == null || inventory == null || agent->ReducibleItemsCount is <= 0 or > 400

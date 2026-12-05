@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Deliveries.Logic;
 
@@ -44,15 +45,15 @@ public sealed record DeliveryTitle(uint Id, string Name, string Reward, int Requ
     internal string ProgressText(DeliveryTitleRecord? live, DeliveryTitleRecord? saved, DeliveryGoal? goal, bool locked, bool included, bool reading)
         => (live?.Count, saved?.Count) switch
         {
-            ({ } known, _) => $"Live · {Math.Min(known, Required)} of {Required} deliveries",
-            (_, { } previous) => $"Saved · {Math.Min(previous, Required)} of {Required} deliveries",
-            _ when locked => $"Unlock to track {Required} deliveries",
-            _ when goal != DeliveryGoal.Achievements => $"Choose the Achievement goal to read progress ({Required} deliveries needed)",
-            _ when !included => $"Include to read progress ({Required} deliveries needed)",
+            ({ } known, _) => L($"Live · {Math.Min(known, Required)} of {Required} deliveries"),
+            (_, { } previous) => L($"Saved · {Math.Min(previous, Required)} of {Required} deliveries"),
+            _ when locked => L($"Unlock to track {Required} deliveries"),
+            _ when goal != DeliveryGoal.Achievements => L($"Choose the Achievement goal to read progress ({Required} deliveries needed)"),
+            _ when !included => L($"Include to read progress ({Required} deliveries needed)"),
             _ when live?.Complete == false || saved?.Complete == false =>
-                $"{(live?.Complete == false ? "Live" : "Saved")} · Title not yet earned ({Required} deliveries needed, count unknown)",
-            _ when reading => $"Reading delivery count… ({Required} deliveries needed)",
-            _ => $"Count not read yet ({Required} deliveries needed)",
+                live?.Complete == false ? L($"Live · Title not yet earned ({Required} deliveries needed, count unknown)") : L($"Saved · Title not yet earned ({Required} deliveries needed, count unknown)"),
+            _ when reading => L($"Reading delivery count… ({Required} deliveries needed)"),
+            _ => L($"Count not read yet ({Required} deliveries needed)"),
         };
 }
 

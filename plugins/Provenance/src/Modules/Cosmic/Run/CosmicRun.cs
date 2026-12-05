@@ -14,6 +14,7 @@ using Provenance.Core.Workers;
 using Provenance.Modules.Cosmic.Data;
 using Provenance.Modules.Cosmic.Game;
 using Provenance.Modules.Cosmic.Logic;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Cosmic.Run;
 
@@ -176,13 +177,13 @@ internal sealed unsafe class CosmicRun : IActivity
     // ------------------------------------------------------------------ as an activity
 
     string IActivity.Name => "cosmic";
-    string IActivity.BusyMessage => "The Cosmic Exploration loop is going; stop it first.";
+    string IActivity.BusyMessage => L("The Cosmic Exploration loop is going; stop it first.");
     string? IActivity.StatusLine => Status;
-    void IActivity.Stop(string reason, bool problem, bool now) => Stop(reason, problem);
+    void IActivity.Stop(string? reason, bool problem, bool now) => Stop(reason, problem);
     void IActivity.Note(string text) => Log(text, true);
     void IActivity.Unload()
     {
-        Stop("Provenance was unloaded.");
+        Stop(L("Provenance was unloaded."));
         // Nothing listens to the angler once the plugin goes, whether or not a rod was still coming in.
         gatherer.Release();
         fisher.Release();
@@ -208,8 +209,8 @@ internal sealed unsafe class CosmicRun : IActivity
         {
             crafter.RequestPause();
             Pausing = true;
-            Status = "Pausing after this craft";
-            Log("Pause asked for; finishing the item being crafted first.", false);
+            Status = L("Pausing after this craft");
+            Log(L("Pause asked for; finishing the item being crafted first."), false);
             return;
         }
         trip.Pause();
@@ -223,8 +224,8 @@ internal sealed unsafe class CosmicRun : IActivity
         fisher.Cancel();
         if (step is Step.Home or Step.ToPlace) home.Cancel();
         Paused = true;
-        Status = "Paused";
-        Log("Paused.", false);
+        Status = L("Paused");
+        Log(L("Paused."), false);
     }
 
     /// <summary>Carries on with the step it paused in. Walking, purchases and gathering rounds start again from where the player is.</summary>
@@ -233,7 +234,7 @@ internal sealed unsafe class CosmicRun : IActivity
         if (!Active || !(Paused || Pausing)) return;
         var was = Paused;
         Paused = Pausing = false;
-        Log("Resumed.", false);
+        Log(L("Resumed."), false);
         if (Crafting) { crafter.Resume(); return; }
         if (!was) return;
         switch (step)
@@ -253,7 +254,7 @@ internal sealed unsafe class CosmicRun : IActivity
                 clearWaitSince = default;
                 break;
             case Step.Home:
-                if (!home.Begin(core.Config.AfterOrder, startedFrom)) { var r = finishAfterHome ?? "Done."; finishAfterHome = null; Finish(r, false); }
+                if (!home.Begin(core.Config.AfterOrder, startedFrom)) { var r = finishAfterHome ?? L("Done."); finishAfterHome = null; Finish(r, false); }
                 break;
             case Step.ToPlace:
                 placeTried = false;
@@ -301,30 +302,30 @@ internal sealed unsafe class CosmicRun : IActivity
         if (Active) return null;
         if (core.Activities.Blocker(this) is { } busy) return busy;
         if (OtherPlugins.StartBlocker(lookFirst: true) is { } inTheWay) return inTheWay;
-        if (!Services.ClientState.IsLoggedIn || !Services.PlayerState.IsLoaded || Services.PlayerState.ContentId == 0 || Services.Objects.LocalPlayer == null) return "Log in first.";
-        if (!Vnav.Available) return "vnavmesh isn't loaded; it walks to the aetheryte, Cruisingway and the trader.";
-        if (Data is not { } data) return "Still reading the game data.";
+        if (!Services.ClientState.IsLoggedIn || !Services.PlayerState.IsLoaded || Services.PlayerState.ContentId == 0 || Services.Objects.LocalPlayer == null) return L("Log in first.");
+        if (!Vnav.Available) return L("vnavmesh isn't loaded; it walks to the aetheryte, Cruisingway and the trader.");
+        if (Data is not { } data) return L("Still reading the game data.");
         if (SettlePurchase() is { } receipt) return receipt;
-        if (!Settings.Classes.Any(c => c is >= 8 and <= 18)) return "Tick at least one class to work with.";
+        if (!Settings.Classes.Any(c => c is >= 8 and <= 18)) return L("Tick at least one class to work with.");
         if (CosmicPlanner.TargetPlanet(Settings) is not { } planet)
-            return $"Cosmic Exploration isn't open yet: it starts with the quest \"{Game.Cosmic.UnlockQuestName(Planet.SinusArdorum)}\".";
-        if (!Game.Cosmic.Unlocked(planet)) return $"{planet.Name()} isn't open yet: it opens with the quest \"{Game.Cosmic.UnlockQuestName(planet)}\".";
-        if (Raphael.ExecutablePath() == null && Settings.Classes.Any(c => c is >= 8 and <= 15)) return "Provenance's crafting solver (raphael-cli.exe) is missing next to it, so missions can't be worked out. Reinstalling Provenance brings it back.";
+            return L($"Cosmic Exploration isn't open yet: it starts with the quest \"{Game.Cosmic.UnlockQuestName(Planet.SinusArdorum)}\".");
+        if (!Game.Cosmic.Unlocked(planet)) return L($"{planet.Name()} isn't open yet: it opens with the quest \"{Game.Cosmic.UnlockQuestName(planet)}\".");
+        if (Raphael.ExecutablePath() == null && Settings.Classes.Any(c => c is >= 8 and <= 15)) return L("Provenance's crafting solver (raphael-cli.exe) is missing next to it, so missions can't be worked out. Reinstalling Provenance brings it back.");
         var existingId = Game.Cosmic.ActiveMission;
         var existingOp = Game.Cosmic.CurrentPlanet.HasValue ? MechOperation.Read() : default;
         var now = GameState.ServerTime();
         if (CosmicSideRules.PlayerOwns(existingOp, now, Settings.Has(CosmicExtra.MechOps), Settings.ApplyAsPilot))
-            return "Your current mech operation or pilot application is waiting in the game.";
+            return L("Your current mech operation or pilot application is waiting in the game.");
         if (existingId != 0)
         {
-            if (data.Mission(existingId) is not { } existing) return "The game has an active mission whose details are unavailable.";
+            if (data.Mission(existingId) is not { } existing) return L("The game has an active mission whose details are unavailable.");
             if (!existing.IsCraft && !existing.IsOwnMission && !existing.Is(MissionKind.Critical))
-                return $"The active mission \"{existing.Name}\" needs to be completed by hand.";
+                return L($"The active mission \"{existing.Name}\" needs to be completed by hand.");
             var enabled = existing.Is(MissionKind.Critical)
                 ? Settings.Has(CosmicExtra.RedAlerts) && Settings.Has(CosmicExtra.CriticalMissions)
                 : Settings.Allows(existing);
             if (CosmicGoals.AdoptionProblem(existing, Settings.Classes, enabled, AdvancesGoal(existing, data)) is { } why)
-                return $"The mission \"{existing.Name}\" is already under way. {why}";
+                return L($"The mission \"{existing.Name}\" is already under way. {why}");
         }
 
         core.Config.LastLoop = "cosmic";
@@ -363,7 +364,7 @@ internal sealed unsafe class CosmicRun : IActivity
             afterExistingMission = planet;
             planet = current;
         }
-        Log($"Started on {planet.Name()}: {GoalText()}.", false);
+        Log(L($"Started on {planet.Name()}: {GoalText()}."), false);
         BeginTrip(planet);
         Go(Step.Travel);
         return null;
@@ -394,8 +395,9 @@ internal sealed unsafe class CosmicRun : IActivity
     }
 
     /// <summary>Stops the loop. A craft under way is finished first; a mission under way stays as it is.</summary>
-    public void Stop(string reason = "Stopped.", bool problem = false)
+    public void Stop(string? reason = null, bool problem = false)
     {
+        reason ??= Provenance.Core.Logic.Text.Loc.L("Stopped.");
         if (!Active) return;
         if (step is Step.Home or Step.ToPlace)
         {
@@ -408,7 +410,7 @@ internal sealed unsafe class CosmicRun : IActivity
         {
             stopAfterCraft = true;
             crafter.RequestPause();
-            Status = "Stopping after this craft";
+            Status = L("Stopping after this craft");
             return;
         }
         Finish(reason, problem);
@@ -435,8 +437,8 @@ internal sealed unsafe class CosmicRun : IActivity
             if (home.Begin(core.Config.AfterOrder, startedFrom))
             {
                 finishAfterHome = reason;
-                Log(reason + " Heading back.", false);
-                Status = "Heading back";
+                Log(L($"{reason} Heading back."), false);
+                Status = L("Heading back");
                 step = Step.Home;
                 return;
             }
@@ -458,10 +460,10 @@ internal sealed unsafe class CosmicRun : IActivity
         }
         if (problem) Problem = reason;
         if (missionLeft && Game.Cosmic.ActiveMission is var m and not 0 && Data?.Mission(m) is { } left)
-            reason += left.Is(MissionKind.Critical) ? $" The critical mission \"{left.Name}\" is still under way."
-                : $" The mission \"{left.Name}\" is still under way: report or abandon it in its window.";
+            reason += left.Is(MissionKind.Critical) ? L($" The critical mission \"{left.Name}\" is still under way.")
+                : L($" The mission \"{left.Name}\" is still under way: report or abandon it in its window.");
         Log(reason, problem);
-        Status = problem ? "Stopped: " + reason : reason;
+        Status = problem ? L($"Stopped: {reason}") : reason;
         step = Step.Finished;
         Mission = null;
         core.Config.Save();
@@ -490,7 +492,7 @@ internal sealed unsafe class CosmicRun : IActivity
         if (Pausing)
         {
             crafter.Tick();
-            if (crafter.IsPaused || crafter.Finished) { Pausing = false; Paused = true; Status = "Paused"; }
+            if (crafter.IsPaused || crafter.Finished) { Pausing = false; Paused = true; Status = L("Paused"); }
             return;
         }
         if (DateTime.UtcNow < waitUntil) return;
@@ -521,7 +523,7 @@ internal sealed unsafe class CosmicRun : IActivity
         catch (Exception e)
         {
             Services.Log.Error(e, "Cosmic loop step {Step} failed", step);
-            Finish("The Cosmic Exploration loop hit an error: " + e.Message, true);
+            Finish(L($"The Cosmic Exploration loop hit an error: {e.Message}"), true);
         }
     }
 
@@ -532,7 +534,7 @@ internal sealed unsafe class CosmicRun : IActivity
         trip.Tick();
         Status = trip.Status;
         if (!trip.Finished) return;
-        if (trip.Failed) { Finish(trip.Failure ?? "Couldn't get to the planet.", true); return; }
+        if (trip.Failed) { Finish(trip.Failure ?? L("Couldn't get to the planet."), true); return; }
         Go(Step.Choose, 1.5);
     }
 
@@ -545,14 +547,14 @@ internal sealed unsafe class CosmicRun : IActivity
         {
             if (!CosmicGoals.OwnsMission(active, missionAtLaunch, Mission?.Id ?? 0))
             {
-                Finish("A different mission started while the run was choosing its next mission.", true, missionLeft: false, closeMissionWindows: false);
+                Finish(L("A different mission started while the run was choosing its next mission."), true, missionLeft: false, closeMissionWindows: false);
                 return;
             }
             missionAtLaunch = 0;
             if (data.Mission(active) is { } criticalMission && criticalMission.Is(MissionKind.Critical))
             {
                 if (!critical.TryStart(data, Settings.Classes, criticalMission))
-                { Finish($"The active critical mission \"{criticalMission.Name}\" has no current collection site. Check its mission window.", true); return; }
+                { Finish(L($"The active critical mission \"{criticalMission.Name}\" has no current collection site. Check its mission window."), true); return; }
                 Mission = criticalMission;
                 Go(Step.Critical);
                 return;
@@ -570,7 +572,7 @@ internal sealed unsafe class CosmicRun : IActivity
                 reportSent = false;
                 ResetMeasure();
                 LendMiracle(tc);
-                Log($"Carrying on with \"{tc.Name}\", already under way.", false);
+                Log(L($"Carrying on with \"{tc.Name}\", already under way."), false);
                 StartRound(tc);
                 return;
             }
@@ -582,7 +584,7 @@ internal sealed unsafe class CosmicRun : IActivity
                 resumed = true;
                 ResetMeasure();
                 LendMiracle(m);
-                Log($"Carrying on with \"{m.Name}\", already under way.", false);
+                Log(L($"Carrying on with \"{m.Name}\", already under way."), false);
                 if (GameState.CurrentJob != classJob) { EquipFor(classJob); return; }
                 BeginCraft(m);
                 return;
@@ -594,12 +596,13 @@ internal sealed unsafe class CosmicRun : IActivity
                 expected = Tier.Bronze;
                 resumed = true;
                 ResetMeasure();
-                Log($"Carrying on with \"{g.Name}\", already under way.", false);
+                Log(L($"Carrying on with \"{g.Name}\", already under way."), false);
                 if (GameState.CurrentJob != classJob) { EquipFor(classJob); return; }
                 BeginStellar(g);
                 return;
             }
-            Finish($"The mission \"{data.Mission(active)?.Name ?? "?"}\" is under way and isn't one the loop does; finish or abandon it first.", true);
+            var activeName = data.Mission(active)?.Name ?? "?";
+            Finish(L($"The mission \"{activeName}\" is under way and isn't one the loop does; finish or abandon it first."), true);
             return;
         }
 
@@ -607,12 +610,12 @@ internal sealed unsafe class CosmicRun : IActivity
         var credits = Game.Cosmic.Credits;
         if (Settings.Shopping.Count > 0)
         {
-            if (data.Shop.Count == 0) { Finish("The Cosmocredit trader's stock couldn't be read from the game data, so the shopping list can't be bought.", true); return; }
+            if (data.Shop.Count == 0) { Finish(L("The Cosmocredit trader's stock couldn't be read from the game data, so the shopping list can't be bought."), true); return; }
             var unknown = Settings.Shopping.Where(w => data.Shop.All(x => x.ItemId != w.ItemId)).ToList();
             foreach (var w in unknown)
             {
                 Settings.Shopping.Remove(w);
-                Log($"Took {core.Plans.Catalog?.ItemName(w.ItemId) ?? "an item"} off the shopping list: the trader doesn't sell it (any more).", true);
+                Log(L($"Took {core.Plans.Catalog?.ItemName(w.ItemId) ?? L("an item")} off the shopping list: the trader doesn't sell it (any more)."), true);
             }
             if (unknown.Count > 0) core.Config.Save();
         }
@@ -622,7 +625,7 @@ internal sealed unsafe class CosmicRun : IActivity
         var now = GameState.ServerTime();
         var occupied = CosmicSideRules.PlayerOwns(op, now, false, false);
         var playerOperation = CosmicSideRules.PlayerOwns(op, now, Settings.Has(CosmicExtra.MechOps), Settings.ApplyAsPilot)
-            ? "Your current mech operation or pilot application is waiting in the game." : null;
+            ? L("Your current mech operation or pilot application is waiting in the game.") : null;
         if (side.WaitingForExit) { Go(Step.SideActivity); return; }
         if (occupied && playerOperation == null)
         {
@@ -630,8 +633,8 @@ internal sealed unsafe class CosmicRun : IActivity
             if (BeginSide(mech: true, search: false)) return;
             if (mechResumeSince == default) mechResumeSince = DateTime.UtcNow;
             if (DateTime.UtcNow - mechResumeSince >= TimeSpan.FromSeconds(15))
-            { Finish("The game has an active mech operation that the expedition could not resume.", true, closeMissionWindows: false); return; }
-            Status = "Waiting to resume the current mech operation";
+            { Finish(L("The game has an active mech operation that the expedition could not resume."), true, closeMissionWindows: false); return; }
+            Status = L("Waiting to resume the current mech operation");
             Wait(0.5);
             return;
         }
@@ -663,13 +666,13 @@ internal sealed unsafe class CosmicRun : IActivity
             var affordable = Affordable();
             if (affordable.Count > 0)
             {
-                StartBuying(affordable, "Buying from the shopping list");
+                StartBuying(affordable, L("Buying from the shopping list"));
                 return;
             }
             if (here.Count == 0)
             {
                 var destination = Settings.Shopping.Select(w => Item(w)?.Planet).FirstOrDefault(p => p.HasValue && Game.Cosmic.Unlocked(p.Value));
-                if (destination is not { } target) { FinishAfterFortunes("The remaining items are sold on planets you have yet to unlock."); return; }
+                if (destination is not { } target) { FinishAfterFortunes(L("The remaining items are sold on planets you have yet to unlock.")); return; }
                 BeginTrip(target);
                 Go(Step.Travel);
                 return;
@@ -684,7 +687,7 @@ internal sealed unsafe class CosmicRun : IActivity
             var outputs = item == null ? 0 : ExchangeBalance.Affordable(next.Count, item.Count, item.Cost, credits - MateriaFloor);
             if (outputs > 0)
             {
-                StartBuying([new CosmicWish { ItemId = next.ItemId, Count = outputs }], "Buying materia with surplus Cosmocredits");
+                StartBuying([new CosmicWish { ItemId = next.ItemId, Count = outputs }], L("Buying materia with surplus Cosmocredits"));
                 return;
             }
             capMateria.Clear();
@@ -692,15 +695,15 @@ internal sealed unsafe class CosmicRun : IActivity
         if (credits >= Planets.CosmocreditCap - CapMargin)
         {
             var affordable = Affordable().Where(w => Item(w)?.Currency == Planets.Cosmocredit).ToList();
-            if (affordable.Count > 0) { StartBuying(affordable, "At the Cosmocredit cap: buying from the shopping list"); return; }
+            if (affordable.Count > 0) { StartBuying(affordable, L("At the Cosmocredit cap: buying from the shopping list")); return; }
             if (Settings.Shopping.Count == 0 && Settings.Has(CosmicExtra.MateriaAtCap) && MateriaOrders(credits) is { Count: > 0 } materia)
             {
                 capMateria = materia;
-                StartBuying(capMateria, "At the Cosmocredit cap: buying materia");
+                StartBuying(capMateria, L("At the Cosmocredit cap: buying materia"));
                 return;
             }
             if (saidOnce.Add("cap"))
-                Log("Cosmocredits are at the cap, so what missions pay beyond it is lost. Put something on the shopping list, or turn on \"Buy materia at the Cosmocredit cap\".", true);
+                Log(L("Cosmocredits are at the cap, so what missions pay beyond it is lost. Put something on the shopping list, or turn on \"Buy materia at the Cosmocredit cap\"."), true);
         }
 
         if (Game.Cosmic.CurrentPlanet is { } planetHere)
@@ -710,18 +713,19 @@ internal sealed unsafe class CosmicRun : IActivity
             {
                 if (Settings.Has(CosmicExtra.CosmicFortunes) && !fortunesBroken && FortuneDrawer.CanDraw(planetHere)) { StartFortunes(planetHere, null); return; }
                 if (saidOnce.Add("planetcap"))
-                    Log($"{planetCredits:N0} of {Planets.PlanetCreditCap:N0} {planetHere.Name()} credits: what missions pay beyond the cap is lost. "
-                        + "Turn on Cosmic Fortunes (extras) to spend them.", true);
+                    Log(L($"{planetCredits:N0} of {Planets.PlanetCreditCap:N0} {planetHere.Name()} credits: what missions pay beyond the cap is lost. Turn on Cosmic Fortunes (extras) to spend them."), true);
             }
             if (planetHere.Dronebit() is var bit and not 0 && GameState.CurrencyCount(bit) >= Planets.DronebitCap - 500)
             {
                 var modules = Affordable().Where(w => Item(w)?.Dronebits == true).ToList();
-                if (modules.Count > 0) { StartBuying(modules, "Near the dronebit cap: buying Drone Modules from the shopping list"); return; }
+                if (modules.Count > 0) { StartBuying(modules, L("Near the dronebit cap: buying Drone Modules from the shopping list")); return; }
                 if (saidOnce.Add("dronecap"))
-                    Log($"{GameState.CurrencyCount(bit):N0} of {Planets.DronebitCap:N0} dronebits: what missions pay beyond the cap is lost. "
-                        + (Settings.Shopping.Any(w => Item(w) is { Dronebits: true } it && it.Planet == planetHere)
-                            ? "The Drone Modules on the shopping list can't be paid for yet."
-                            : $"Put {planetHere.Name()} Drone Modules on the shopping list to spend them."), true);
+                {
+                    var dronebitHint = Settings.Shopping.Any(w => Item(w) is { Dronebits: true } it && it.Planet == planetHere)
+                        ? L("The Drone Modules on the shopping list can't be paid for yet.")
+                        : L($"Put {planetHere.Name()} Drone Modules on the shopping list to spend them.");
+                    Log(L($"{GameState.CurrencyCount(bit):N0} of {Planets.DronebitCap:N0} dronebits: what missions pay beyond the cap is lost. {dronebitHint}"), true);
+                }
             }
         }
 
@@ -734,25 +738,25 @@ internal sealed unsafe class CosmicRun : IActivity
         if (usable.Count > 0) replans = 0;
         if (usable.Count == 0)
         {
-            var why = plan.Problem ?? string.Join(" ", plan.Classes.Select(c => c.Problem ?? $"{CosmicPlanner.JobName(c.ClassJob)}: no mission it can open reaches silver with this gear."));
+            var why = plan.Problem ?? string.Join(" ", plan.Classes.Select(c => c.Problem ?? L($"{CosmicPlanner.JobName(c.ClassJob)}: no mission it can open reaches silver with this gear.")));
             if (plan.Problem == null && plan.Classes.Any(c => c.Pending))
             {
                 if (plan.Settled)
                 {
-                    if (++replans > 4) { Finish("Working out the missions took too long; try again in a while (what was worked out is kept).", true); return; }
+                    if (++replans > 4) { Finish(L("Working out the missions took too long; try again in a while (what was worked out is kept)."), true); return; }
                     module.Planner.Replan();
                 }
-                Status = "Working out rotations";
+                Status = L("Working out rotations");
                 Wait(1);
                 return;
             }
             if (Settings.Goal == CosmicGoal.ShoppingList && plan.Planet is { } shopPlanet &&
                 module.Planner.ShoppingCurrency(Settings, data, shopPlanet) is var currency && currency != Planets.Cosmocredit)
             {
-                var name = core.Plans.Catalog?.ItemNamePlural(currency) ?? "currency";
-                var requirement = currency == shopPlanet.ExplorationToken() ? "Select a class with an open EX+ mission and allow EX missions." :
-                    "Select a class with an open dronebit-paying mission.";
-                Finish($"Your list needs more {name} on {shopPlanet.Name()}. {requirement} Your shopping list is saved.", true);
+                var name = core.Plans.Catalog?.ItemNamePlural(currency) ?? L("currency");
+                var requirement = currency == shopPlanet.ExplorationToken() ? L("Select a class with an open EX+ mission and allow EX missions.") :
+                    L("Select a class with an open dronebit-paying mission.");
+                Finish(L($"Your list needs more {name} on {shopPlanet.Name()}. {requirement} Your shopping list is saved."), true);
                 return;
             }
             // The tool and score goals: this class reaches nothing here with its gear; another planet for it, else another class.
@@ -760,20 +764,21 @@ internal sealed unsafe class CosmicRun : IActivity
             {
                 // The score goal stays on its planet, so that class rests (another class goes on, or the run ends with why).
                 if (Settings.Goal == CosmicGoal.Tools) module.Planner.Avoid.Add((stuck, there));
-                else module.Planner.Resting[stuck] = "none of its missions here reaches silver with its gear; it gets another look after another class's mission";
-                Log($"{CosmicPlanner.JobName(stuck)}: none of the missions that bring what it needs on {there.Name()} reaches silver with its gear; "
-                    + (Settings.Goal == CosmicGoal.Tools ? "looking elsewhere." : "resting it."), false);
+                else module.Planner.Resting[stuck] = L("none of its missions here reaches silver with its gear; it gets another look after another class's mission");
+                Log(Settings.Goal == CosmicGoal.Tools
+                    ? L($"{CosmicPlanner.JobName(stuck)}: none of the missions that bring what it needs on {there.Name()} reaches silver with its gear; looking elsewhere.")
+                    : L($"{CosmicPlanner.JobName(stuck)}: none of the missions that bring what it needs on {there.Name()} reaches silver with its gear; resting it."), false);
                 Go(Step.Choose, 0.5);
                 return;
             }
-            Finish(why.Length > 0 ? why : "None of the ticked classes can take a mission.", true);
+            Finish(why.Length > 0 ? why : L("None of the ticked classes can take a mission."), true);
             return;
         }
         // The best class first; the next one when its board had nothing worth taking.
         var left = usable.Where(c => !emptyBoards.Contains(c)).ToList();
         if (left.Count == 0)
         {
-            Finish("The boards had nothing the ticked classes reliably reach silver on right now. Try again in a while; the basic missions change as missions are done.", true);
+            Finish(L("The boards had nothing the ticked classes reliably reach silver on right now. Try again in a while; the basic missions change as missions are done."), true);
             return;
         }
         classJob = left[Math.Min(classIndex, left.Count - 1)];
@@ -784,10 +789,10 @@ internal sealed unsafe class CosmicRun : IActivity
     private void EquipFor(uint job)
     {
         var gearset = GameState.BestGearset(job);
-        if (gearset < 0) { Finish($"There's no gearset saved for {CosmicPlanner.JobName(job)}.", true); return; }
+        if (gearset < 0) { Finish(L($"There's no gearset saved for {CosmicPlanner.JobName(job)}."), true); return; }
         Game.Cosmic.CloseBoard();
         GameState.EquipGearset(gearset);
-        Status = "Switching to " + CosmicPlanner.JobName(job);
+        Status = L($"Switching to {CosmicPlanner.JobName(job)}");
         deadline = DateTime.UtcNow.AddSeconds(10);
         Go(Step.SwitchJob, 0.8, keepDeadline: true);
     }
@@ -802,7 +807,7 @@ internal sealed unsafe class CosmicRun : IActivity
             if (step == Step.Craft) BeginCraft(Mission!);
             return;
         }
-        if (DateTime.UtcNow > deadline) { Finish($"Couldn't switch to {CosmicPlanner.JobName(classJob)}.", true); return; }
+        if (DateTime.UtcNow > deadline) { Finish(L($"Couldn't switch to {CosmicPlanner.JobName(classJob)}."), true); return; }
         Wait(0.3);
     }
 
@@ -811,8 +816,8 @@ internal sealed unsafe class CosmicRun : IActivity
         if (ToCraftingPlace()) return;
         if (Game.Cosmic.BoardOpen) { tab = 0; offered.Clear(); Go(Step.ReadBoard, 0.6); return; }
         if (deadline == default) deadline = DateTime.UtcNow.AddSeconds(12);
-        if (DateTime.UtcNow > deadline) { Finish("The mission board didn't open. Is the planet's mission panel showing?", true); return; }
-        Status = "Opening the mission board";
+        if (DateTime.UtcNow > deadline) { Finish(L("The mission board didn't open. Is the planet's mission panel showing?"), true); return; }
+        Status = L("Opening the mission board");
         Game.Cosmic.OpenBoard();
         Wait(1.2);
     }
@@ -827,7 +832,7 @@ internal sealed unsafe class CosmicRun : IActivity
             var provisional = tab == 1;
             if (provisional && !wantProvisional) { tab = 2; return; }
             Game.Cosmic.ShowTab(provisional);
-            Status = "Reading the mission board";
+            Status = L("Reading the mission board");
             tab += 10; // read on the next tick, once the tab shows
             Wait(0.7);
             return;
@@ -852,7 +857,7 @@ internal sealed unsafe class CosmicRun : IActivity
 
         var data = Data!;
         var job = core.Plans.Profile?.Job(classJob);
-        if (job == null) { Finish($"{CosmicPlanner.JobName(classJob)}'s stats aren't known. Check your character on the Character page.", true); return; }
+        if (job == null) { Finish(L($"{CosmicPlanner.JobName(classJob)}'s stats aren't known. Check your character on the Character page."), true); return; }
         var candidates = offered.Distinct().Select(data.Mission).OfType<CosmicMission>().Where(m => (m.IsCraft || m.IsOwnMission) && m.ClassJob == classJob && Allowed(m)).ToList();
         var consumables = CosmicPlanner.InUse(core);
         var byClass = CosmicPlanner.ByClass(Settings.Goal);
@@ -873,8 +878,8 @@ internal sealed unsafe class CosmicRun : IActivity
             if (fillers.GetValueOrDefault(classJob) >= MaxFillers)
             {
                 if (localCurrency) emptyBoards.Add(classJob);
-                else module.Planner.Resting[classJob] = "its board has had nothing it needs for a while; it gets another look after another class's mission";
-                Log($"{CosmicPlanner.JobName(classJob)}: the board still has nothing it needs; resting it until another class has done a mission.", false);
+                else module.Planner.Resting[classJob] = L("its board has had nothing it needs for a while; it gets another look after another class's mission");
+                Log(L($"{CosmicPlanner.JobName(classJob)}: the board still has nothing it needs; resting it until another class has done a mission."), false);
                 Go(Step.Choose, 0.5);
                 return;
             }
@@ -893,11 +898,11 @@ internal sealed unsafe class CosmicRun : IActivity
             var waited = DateTime.UtcNow - judgingSince;
             if (waited < TimeSpan.FromSeconds(Raphael.ThinkSeconds) || ranking.Best == null && waited < TimeSpan.FromMinutes(5))
             {
-                Status = $"Working out rotations for the board's missions ({candidates.Count - solving} of {candidates.Count})";
+                Status = L($"Working out rotations for the board's missions ({candidates.Count - solving} of {candidates.Count})");
                 Wait(0.5);
                 return;
             }
-            if (ranking.Best == null) { Finish("Working out the rotations for the board's missions took too long.", true); return; }
+            if (ranking.Best == null) { Finish(L("Working out the rotations for the board's missions took too long."), true); return; }
         }
         if (classJob is 16 or 17 or 18) LogGatherJudgements(candidates.Where(m => m.IsOwnMission));
         DebugLog.Write("cosmic", $"board for {classJob}: [{string.Join(",", offered.Distinct())}]; ranked: "
@@ -907,12 +912,12 @@ internal sealed unsafe class CosmicRun : IActivity
         {
             if (byClass)
             {
-                module.Planner.Resting[classJob] = "nothing on its board reaches silver with its gear right now; it gets another look after another class's mission";
-                Log($"{CosmicPlanner.JobName(classJob)}: nothing on the board it reliably reaches silver on with this gear; resting it for now.", false);
+                module.Planner.Resting[classJob] = L("nothing on its board reaches silver with its gear right now; it gets another look after another class's mission");
+                Log(L($"{CosmicPlanner.JobName(classJob)}: nothing on the board it reliably reaches silver on with this gear; resting it for now."), false);
                 Go(Step.Choose, 0.5);
                 return;
             }
-            Log($"{CosmicPlanner.JobName(classJob)}: nothing on the board it reliably reaches silver on with this gear; trying another class.", false);
+            Log(L($"{CosmicPlanner.JobName(classJob)}: nothing on the board it reliably reaches silver on with this gear; trying another class."), false);
             emptyBoards.Add(classJob);
             classIndex = 0;
             Go(Step.Choose, 0.5);
@@ -921,14 +926,14 @@ internal sealed unsafe class CosmicRun : IActivity
         if (filler)
         {
             fillers[classJob] = fillers.GetValueOrDefault(classJob) + 1;
-            Log($"{CosmicPlanner.JobName(classJob)}: nothing on the board brings what it needs; taking the quickest mission to bring new ones.", false);
+            Log(L($"{CosmicPlanner.JobName(classJob)}: nothing on the board brings what it needs; taking the quickest mission to bring new ones."), false);
         }
         else if (byClass || localCurrency) fillers[classJob] = 0;
         Mission = best.Mission;
         expected = best.Judgement.Tier;
         gpReady = false;
         gpWaitSince = default;
-        Status = $"Taking {best.Mission.Label}";
+        Status = L($"Taking {best.Mission.Label}");
         Go(Step.Accept);
     }
 
@@ -939,7 +944,7 @@ internal sealed unsafe class CosmicRun : IActivity
     {
         var m = Mission!;
         var active = Game.Cosmic.ActiveMission;
-        if (active != 0 && active != m.Id) { Finish("A different mission started before this offer was accepted.", true, missionLeft: false, closeMissionWindows: false); return; }
+        if (active != 0 && active != m.Id) { Finish(L("A different mission started before this offer was accepted."), true, missionLeft: false, closeMissionWindows: false); return; }
         if (active == m.Id)
         {
             Game.Cosmic.CloseBoard();
@@ -948,7 +953,7 @@ internal sealed unsafe class CosmicRun : IActivity
             measureAt = default;
             streakBefore = Game.Cosmic.GoldStreak;
             LendMiracle(m);
-            Log($"Took {m.Label} (expecting {expected.ToString().ToLowerInvariant()}).", false);
+            Log(L($"Took {m.Label} (expecting {expected.Word()})."), false);
             if (m.IsOwnMission)
             {
                 resumed = false;
@@ -971,7 +976,7 @@ internal sealed unsafe class CosmicRun : IActivity
         }
         if (deadline != default && DateTime.UtcNow < deadline) { Wait(0.3); return; }
         if (m.IsGatherMission && m.Goal.Estimable() && !gpReady && !WaitForGp()) return;
-        if (++tries > 3) { Finish($"Couldn't take the mission \"{m.Name}\".", true); return; }
+        if (++tries > 3) { Finish(L($"Couldn't take the mission \"{m.Name}\"."), true); return; }
         Game.Cosmic.Accept(m.Id);
         deadline = DateTime.UtcNow.AddSeconds(4);
         Go(Step.Accept, 0.5, keepDeadline: true);
@@ -990,7 +995,7 @@ internal sealed unsafe class CosmicRun : IActivity
         // Material Miracle: what the mission still lends, for all its crafts together (set when it was taken).
         jobs = jobs.Select(j => j with { MaterialMiracle = miracleLeft }).ToList();
         }
-        if (jobs.Count == 0) { Finish($"The recipes of \"{m.Name}\" weren't found.", true); return; }
+        if (jobs.Count == 0) { Finish(L($"The recipes of \"{m.Name}\" weren't found."), true); return; }
         if (!m.Is(MissionKind.TwoClass))
         {
             extraCrafts = 0;
@@ -1012,8 +1017,8 @@ internal sealed unsafe class CosmicRun : IActivity
     private void TickCraft()
     {
         crafter.Tick();
-        Status = crafter.Status.Length > 0 ? crafter.Status : "Crafting";
-        if (crafter.IsPaused && stopAfterCraft) { Finish("Stopped.", false); return; }
+        Status = crafter.Status.Length > 0 ? crafter.Status : L("Crafting");
+        if (crafter.IsPaused && stopAfterCraft) { Finish(L("Stopped."), false); return; }
         if (!crafter.Finished) return;
         if (crafter.Failure is { } why)
         {
@@ -1022,12 +1027,12 @@ internal sealed unsafe class CosmicRun : IActivity
             // Something to show for it: report that much; otherwise give the mission up.
             if (Game.Cosmic.Rank > Tier.None)
             {
-                Log("Crafting stopped early: " + why + " Reporting what's done.", true);
+                Log(L($"Crafting stopped early: {why} Reporting what's done."), true);
                 craftFailed = true;
                 Go(Step.Report, 1);
                 return;
             }
-            StartAbandon("Crafting stopped: " + why, finish: true);
+            StartAbandon(L($"Crafting stopped: {why}"), finish: true);
             return;
         }
         steadyHandLeft = Math.Max(0, steadyHandLeft - crafter.SteadyHandUsed);
@@ -1043,7 +1048,7 @@ internal sealed unsafe class CosmicRun : IActivity
             if (rose && extraCrafts < MaxExtraCrafts && TimeLeft(more) > 60 && OneMore(more) is { Count: > 0 } jobs)
             {
                 extraCrafts++;
-                Log($"{Game.Cosmic.Rank} so far ({score:N0}); supplies are left, so crafting another for gold.", false);
+                Log(L($"{Game.Cosmic.Rank} so far ({score:N0}); supplies are left, so crafting another for gold."), false);
                 crafter.Begin(jobs);
                 return;
             }
@@ -1056,7 +1061,7 @@ internal sealed unsafe class CosmicRun : IActivity
             roundScore = score;
             if (Game.Cosmic.Rank < Tier.Gold && rose && rounds < MaxRounds && TimeLeft(tc) > RoundSeconds && !TimeUp())
             {
-                Log($"Round {rounds} done: {Game.Cosmic.Rank.ToString().ToLowerInvariant()} so far ({score:N0}), going round again for gold.", false);
+                Log(L($"Round {rounds} done: {Game.Cosmic.Rank.Word()} so far ({score:N0}), going round again for gold."), false);
                 StartRound(tc);
                 return;
             }
@@ -1132,7 +1137,7 @@ internal sealed unsafe class CosmicRun : IActivity
         {
             if (gatherer.Interrupted) { Finish(why, true, missionLeft: false, closeMissionWindows: false); return; }
             if (Game.Cosmic.ActiveMission != Mission!.Id) { Go(Step.Report, 0.5); return; }
-            if (gatherer.FailureKind.AfterTwoClassFailure(Game.Cosmic.Rank > Tier.None) == StellarResult.Report) { Log(why + " Reporting what's done.", true); craftFailed = true; Go(Step.Report, 1); return; }
+            if (gatherer.FailureKind.AfterTwoClassFailure(Game.Cosmic.Rank > Tier.None) == StellarResult.Report) { Log(L($"{why} Reporting what's done."), true); craftFailed = true; Go(Step.Report, 1); return; }
             StartAbandon(why, finish: true);
             return;
         }
@@ -1170,17 +1175,17 @@ internal sealed unsafe class CosmicRun : IActivity
         switch (worker.Outcome)
         {
             case StellarResult.Report:
-                Log($"{m.Label}: {worker.Reason}.", false);
+                Log(L($"{m.Label}: {worker.Reason}."), false);
                 Go(Step.Report, 0.5);
                 return;
             case StellarResult.Abandon:
-                StartAbandon($"{m.Label}: {worker.Reason}.", finish: false, record: true);
+                StartAbandon(L($"{m.Label}: {worker.Reason}."), finish: false, record: true);
                 return;
             default:
                 // The loop's own problem (travel, the route, a stand, a window): not a run of the mission to learn from.
-                var why = worker.Failure ?? (m.IsFisherMission ? "Fishing stopped." : "Gathering stopped.");
+                var why = worker.Failure ?? (m.IsFisherMission ? L("Fishing stopped.") : L("Gathering stopped."));
                 gatherFailed = true;
-                if (Game.Cosmic.CanReport(m)) { Log(why + " Reporting what's done.", true); Go(Step.Report, 1); return; }
+                if (Game.Cosmic.CanReport(m)) { Log(L($"{why} Reporting what's done."), true); Go(Step.Report, 1); return; }
                 StartAbandon(why, finish: true);
                 return;
         }
@@ -1212,8 +1217,8 @@ internal sealed unsafe class CosmicRun : IActivity
             Mission = null;
             resumed = craftFailed = gatherFailed = false;
             ResetMeasure();
-            if (finishAfterAbandon) { Finish(abandonWhy + " The mission was abandoned.", true, missionLeft: false); return; }
-            Log(abandonWhy + " The mission was abandoned.", true);
+            if (finishAfterAbandon) { Finish(L($"{abandonWhy} The mission was abandoned."), true, missionLeft: false); return; }
+            Log(L($"{abandonWhy} The mission was abandoned."), true);
             Go(Step.Choose, 1.5);
             return;
         }
@@ -1221,7 +1226,7 @@ internal sealed unsafe class CosmicRun : IActivity
         // An own mission given up by its stop rules that has a medal by now (it can come a moment late): reported instead.
         if (m.IsOwnMission && recordAbandon && tries == 0 && Game.Cosmic.CanReport(m))
         {
-            Log($"{m.Label} reached its reporting target.", false);
+            Log(L($"{m.Label} reached its reporting target."), false);
             recordAbandon = false;
             Go(Step.Report, 0.5);
             return;
@@ -1231,16 +1236,16 @@ internal sealed unsafe class CosmicRun : IActivity
             if (clearWaitSince == default) clearWaitSince = DateTime.UtcNow;
             if (DateTime.UtcNow - clearWaitSince > TimeSpan.FromSeconds(ClearWaitSeconds))
             {
-                Finish($"{abandonWhy} Couldn't abandon the mission \"{m.Name}\": {blocked}.", true);
+                Finish(L($"{abandonWhy} Couldn't abandon the mission \"{m.Name}\": {blocked}."), true);
                 return;
             }
-            Status = "Waiting to abandon the mission: " + blocked;
+            Status = L($"Waiting to abandon the mission: {blocked}");
             Wait(0.5);
             return;
         }
         clearWaitSince = default;
-        if (++tries > 3) { Finish($"{abandonWhy} Couldn't abandon the mission \"{m.Name}\".", true); return; }
-        Status = "Abandoning the mission";
+        if (++tries > 3) { Finish(L($"{abandonWhy} Couldn't abandon the mission \"{m.Name}\"."), true); return; }
+        Status = L("Abandoning the mission");
         DebugLog.Write("cosmic", $"abandoning {m.Id}: {abandonWhy} (score {Game.Cosmic.Score}, rank {Game.Cosmic.Rank}, noted as a run {recordAbandon})");
         Game.Cosmic.Abandon(m.IsOwnMission);
         deadline = DateTime.UtcNow.AddSeconds(5);
@@ -1281,11 +1286,11 @@ internal sealed unsafe class CosmicRun : IActivity
         if (core.Config.Run.UseCordials && !Services.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.Mounted]
             && Core.Logic.Gathering.GpBudget.Pick(Cordials.Ready(), (int)p.CurrentGp, (int)p.MaxGp, (int)p.MaxGp) is { } cordial && Cordials.Drink(cordial))
         {
-            Log($"Drank a {Cordials.Name(cordial)} (+{cordial.Gp} GP) before the mission.", false);
+            Log(L($"Drank a {Cordials.Name(cordial)} (+{cordial.Gp} GP) before the mission."), false);
             Wait(1.5);
             return false;
         }
-        Status = $"Waiting for full GP before the mission ({p.CurrentGp} of {p.MaxGp})";
+        Status = L($"Waiting for full GP before the mission ({p.CurrentGp} of {p.MaxGp})");
         Wait(1);
         return false;
     }
@@ -1298,7 +1303,7 @@ internal sealed unsafe class CosmicRun : IActivity
             if (!reportSent)
             {
                 // Gone before the loop reported it (its time ran out, or it was ended by hand): nothing to note.
-                Log($"\"{m.Name}\" ended before it was reported.", true);
+                Log(L($"\"{m.Name}\" ended before it was reported."), true);
                 ResetMeasure();
                 Mission = null;
                 resumed = craftFailed = gatherFailed = false;
@@ -1328,10 +1333,11 @@ internal sealed unsafe class CosmicRun : IActivity
             side.ReportedMission();
             if (tier == Tier.Gold) Golds++;
             var below = !m.Mastery && tier < expected;
-            var note = below ? $" (expected {expected.ToString().ToLowerInvariant()}; noted for next time)" : "";
-            var result = m.Mastery ? $"{m.Label}, score {reportedScore:N0} (Tool Mastery)"
-                : $"{tier}: {m.Label}{(m.IsOwnMission ? $" (score {reportedScore:N0})" : "")}";
-            Log($"{result}, +{Math.Max(0, gained):N0} Cosmocredits{research}{(scoreGained is > 0 ? $", +{scoreGained:N0} class score" : "")} in {seconds / 60:0.0} min{note}.", below);
+            var note = below ? L($" (expected {expected.Word()}; noted for next time)") : "";
+            var scoreText = scoreGained is > 0 ? L($", +{scoreGained:N0} class score") : "";
+            var result = m.Mastery ? L($"{m.Label}, score {reportedScore:N0} (Tool Mastery)")
+                : m.IsOwnMission ? L($"{tier.Name()}: {m.Label} (score {reportedScore:N0})") : L($"{tier.Name()}: {m.Label}");
+            Log(L($"{result}, +{Math.Max(0, gained):N0} Cosmocredits{research}{scoreText} in {seconds / 60:0.0} min{note}."), below);
             core.Config.Save();
             emptyBoards.Clear();
             // Another class did a mission: the ones resting get another look, with their boards' fillers counted afresh.
@@ -1342,7 +1348,7 @@ internal sealed unsafe class CosmicRun : IActivity
             }
             measureAt = default;
             Mission = null;
-            if (stopAfterCraft) { Finish("Stopped.", false); return; }
+            if (stopAfterCraft) { Finish(L("Stopped."), false); return; }
             Go(Step.Choose, 1.5);
             return;
         }
@@ -1357,18 +1363,18 @@ internal sealed unsafe class CosmicRun : IActivity
             }
             if (DateTime.UtcNow - clearWaitSince > TimeSpan.FromSeconds(ClearWaitSeconds))
             {
-                Finish($"Couldn't report the mission \"{m.Name}\": {blocked}.", true);
+                Finish(L($"Couldn't report the mission \"{m.Name}\": {blocked}."), true);
                 return;
             }
-            Status = "Waiting to report: " + blocked;
+            Status = L($"Waiting to report: {blocked}");
             Wait(0.5);
             return;
         }
         clearWaitSince = default;
-        if (++tries > 4) { Finish($"Couldn't report the mission \"{m.Name}\".", true); return; }
+        if (++tries > 4) { Finish(L($"Couldn't report the mission \"{m.Name}\"."), true); return; }
         reportedTier = m.Mastery ? Tier.None : Game.Cosmic.Rank;
         reportedScore = (int)Game.Cosmic.Score;
-        Status = "Reporting";
+        Status = L("Reporting");
         Game.Cosmic.Report(m.IsOwnMission, m);
         reportSent = true;
         deadline = DateTime.UtcNow.AddSeconds(5);
@@ -1379,7 +1385,7 @@ internal sealed unsafe class CosmicRun : IActivity
     {
         critical.Tick();
         Status = critical.Status;
-        if (stopAfterCraft && crafter.IsPaused) { Finish("Stopped.", false); return; }
+        if (stopAfterCraft && crafter.IsPaused) { Finish(L("Stopped."), false); return; }
         if (!critical.Done) return;
         if (critical.Failure is { } problem) { Finish(problem, true, closeMissionWindows: false); return; }
         if (critical.Completed) { Missions++; emptyBoards.Clear(); }
@@ -1412,19 +1418,19 @@ internal sealed unsafe class CosmicRun : IActivity
         }
         if (Settings.PendingPurchase != null && Settings.PurchaseOwner != runCharacter)
         {
-            Finish("The character who started the exchange must check its receipt.", true, closeMissionWindows: false);
+            Finish(L("The character who started the exchange must check its receipt."), true, closeMissionWindows: false);
             return;
         }
         var unreadable = side.RecoveryUnreadable;
-        if (sideReadWait.Pending(DateTime.UtcNow, !unreadable)) { Status = "Waiting for the side activity to load"; return; }
-        if (unreadable) { Finish("The side activity could not be read in time.", true, closeMissionWindows: false); return; }
+        if (sideReadWait.Pending(DateTime.UtcNow, !unreadable)) { Status = L("Waiting for the side activity to load"); return; }
+        if (unreadable) { Finish(L("The side activity could not be read in time."), true, closeMissionWindows: false); return; }
         if ((SettlePurchase() ?? side.RecoveryProblem()) is { } problem) { Finish(problem, true, closeMissionWindows: false); return; }
         if (side.WaitingForExit)
         {
-            if (TimeUp()) { Finish($"Stopped after {Settings.TimeLimitMinutes} minutes, as set.", false); return; }
+            if (TimeUp()) { Finish(L($"Stopped after {Settings.TimeLimitMinutes} minutes, as set."), false); return; }
             if (DateTime.UtcNow - sideEndedAt >= TimeSpan.FromMinutes(20))
-            { Finish("The game still shows your mech operation as active. Check its mission window.", true); return; }
-            Status = "Waiting for the current mech operation to end";
+            { Finish(L("The game still shows your mech operation as active. Check its mission window."), true); return; }
+            Status = L("Waiting for the current mech operation to end");
             Wait(1);
             return;
         }
@@ -1492,7 +1498,7 @@ internal sealed unsafe class CosmicRun : IActivity
             buying = item;
             break;
         }
-        if (orders.Count == 0) { Finish("Nothing on the list could be bought from the Cosmocredit trader.", true); return; }
+        if (orders.Count == 0) { Finish(L("Nothing on the list could be bought from the Cosmocredit trader."), true); return; }
         Game.Cosmic.CloseBoard();
         Log(why + ".", false);
         creditsBeforeBuying = Game.Cosmic.Credits;
@@ -1511,7 +1517,7 @@ internal sealed unsafe class CosmicRun : IActivity
         if (receipt != null) { Finish(receipt, true); return; }
         buying = null;
         core.Config.Save();
-        if (Settings.Goal == CosmicGoal.ShoppingList && Settings.Shopping.Count == 0) { FinishAfterFortunes("Bought everything on the shopping list."); return; }
+        if (Settings.Goal == CosmicGoal.ShoppingList && Settings.Shopping.Count == 0) { FinishAfterFortunes(L("Bought everything on the shopping list.")); return; }
         Go(Step.Choose, 1);
     }
 
@@ -1528,9 +1534,9 @@ internal sealed unsafe class CosmicRun : IActivity
     {
         if (Settings.PendingPurchase is not { } receipt) return null;
         if (!Services.PlayerState.IsLoaded || Settings.PurchaseOwner != Services.PlayerState.ContentId)
-            return "The character who started the exchange must check its receipt.";
+            return L("The character who started the exchange must check its receipt.");
         if (!receipt.Received(GameState.BagCount(receipt.Item), GameState.CurrencyCount(receipt.Currency)))
-            return "Check the last planetary exchange in your bags before starting another run.";
+            return L("Check the last planetary exchange in your bags before starting another run.");
         var list = capMateria.Count > 0 ? capMateria : Settings.Shopping;
         if (!ArtifactRun.RecordPurchased(Settings, receipt) && list.FirstOrDefault(w => w.ItemId == receipt.Item) is { } wish)
         {
@@ -1578,7 +1584,7 @@ internal sealed unsafe class CosmicRun : IActivity
     {
         Game.Cosmic.CloseBoard();
         finishAfterFortunes = thenFinish;
-        Log($"Drawing cosmic fortunes with {planet.Name()} credits.", false);
+        Log(L($"Drawing cosmic fortunes with {planet.Name()} credits."), false);
         fortunes.Begin(planet);
         Go(Step.Fortunes);
     }
@@ -1607,8 +1613,8 @@ internal sealed unsafe class CosmicRun : IActivity
         var (at, place) = PlaceChooser.ForCrafting(core, cosmic: true, skip: placesFailed);
         if (at != CraftAt.Place || place == null || !home.BeginSpot(place, p => p.CraftHere)) return false;
         placeGoing = place.Id;
-        Log($"Going to the crafting place ({PlaceWords.Describe(place)}) before taking the mission.", false);
-        Status = "Going to the crafting place";
+        Log(L($"Going to the crafting place ({PlaceWords.Describe(place)}) before taking the mission."), false);
+        Status = L("Going to the crafting place");
         Go(Step.ToPlace);
         return true;
     }
@@ -1616,18 +1622,18 @@ internal sealed unsafe class CosmicRun : IActivity
     private void TickToPlace()
     {
         home.Tick();
-        Status = home.Status.Length > 0 ? home.Status : "Going to the crafting place";
+        Status = home.Status.Length > 0 ? home.Status : L("Going to the crafting place");
         if (!home.Finished) return;
         if (home.Dropped)
         {
             // Removed or unticked on the Places page on the way: the rules choose again.
-            Log("The crafting place was removed or unticked on the way; choosing again.", false);
+            Log(L("The crafting place was removed or unticked on the way; choosing again."), false);
             placeTried = false;
         }
         else if (home.Failure is { } why)
         {
             placesFailed.Add(placeGoing);
-            Log($"Couldn't get to the crafting place: {why} It's skipped for the rest of this session; crafting here instead.", true);
+            Log(L($"Couldn't get to the crafting place: {why} It's skipped for the rest of this session; crafting here instead."), true);
         }
         Go(Step.OpenBoard, 0.5);
     }
@@ -1635,10 +1641,10 @@ internal sealed unsafe class CosmicRun : IActivity
     private void TickHome()
     {
         home.Tick();
-        Status = home.Status.Length > 0 ? home.Status : "Heading back";
+        Status = home.Status.Length > 0 ? home.Status : L("Heading back");
         if (!home.Finished) return;
-        if (home.Failure is { } why) Log("Couldn't get back: " + why, true);
-        var reason = finishAfterHome ?? "Done.";
+        if (home.Failure is { } why) Log(L($"Couldn't get back: {why}"), true);
+        var reason = finishAfterHome ?? L("Done.");
         finishAfterHome = null;
         Finish(reason, false);
     }
@@ -1651,12 +1657,12 @@ internal sealed unsafe class CosmicRun : IActivity
         if (fortunes.Failure == null && fortunes.Draws == 0 && Game.Cosmic.CurrentPlanet is { } p
             && GameState.CurrencyCount(p.CreditItem()) >= Planets.PlanetCreditCap - FortuneDrawer.Price)
         {
-            Log("Cosmic Fortunes: no fortune could be drawn; leaving them for this run.", true);
+            Log(L("Cosmic Fortunes: no fortune could be drawn; leaving them for this run."), true);
             fortunesBroken = true;
         }
         if (fortunes.Failure is { } why)
         {
-            Log("Cosmic Fortunes: " + why, true);
+            Log(L($"Cosmic Fortunes: {why}"), true);
             // Without draws the credits would go over the cap again right away: don't try again this run.
             fortunesBroken = true;
         }
@@ -1670,28 +1676,28 @@ internal sealed unsafe class CosmicRun : IActivity
 
     private string? CompletedGoal(int credits, CosmicPlan? classes)
     {
-        if (TimeUp()) return $"Stopped after {Settings.TimeLimitMinutes} minutes, as set.";
+        if (TimeUp()) return L($"Stopped after {Settings.TimeLimitMinutes} minutes, as set.");
         return Settings.Goal switch
         {
             CosmicGoal.Cosmocredits when credits >= Math.Min(Settings.CreditsTarget, Planets.CosmocreditCap - CapMargin)
-                => $"Goal reached: {credits:N0} Cosmocredits.",
-            CosmicGoal.ShoppingList when Settings.Shopping.Count == 0 => "The shopping list is empty.",
-            CosmicGoal.ClassLevel when classes?.AllDone == true => $"Every selected class has reached level {Settings.LevelTarget}.",
-            CosmicGoal.Tools when classes?.AllDone == true => $"Goal reached: every ticked class's tool is at {ToolName(Settings.ToolTarget)} or past it.",
-            CosmicGoal.ClassScore when classes?.AllDone == true => $"Goal reached: every ticked class has {Settings.ScoreTarget:N0} class score or more.",
+                => L($"Goal reached: {credits:N0} Cosmocredits."),
+            CosmicGoal.ShoppingList when Settings.Shopping.Count == 0 => L("The shopping list is empty."),
+            CosmicGoal.ClassLevel when classes?.AllDone == true => L($"Every selected class has reached level {Settings.LevelTarget}."),
+            CosmicGoal.Tools when classes?.AllDone == true => L($"Goal reached: every ticked class's tool is at {ToolName(Settings.ToolTarget)} or past it."),
+            CosmicGoal.ClassScore when classes?.AllDone == true => L($"Goal reached: every ticked class has {Settings.ScoreTarget:N0} class score or more."),
             _ => null,
         };
     }
 
     private string GoalText() => Settings.Goal switch
     {
-        CosmicGoal.Cosmocredits => $"up to {Settings.CreditsTarget:N0} Cosmocredits",
-        CosmicGoal.ShoppingList => "the shopping list",
-        CosmicGoal.Tools => $"cosmic tools up to {ToolName(Settings.ToolTarget)}",
-        CosmicGoal.ClassScore => $"class score up to {Settings.ScoreTarget:N0}",
-        CosmicGoal.ClassLevel => $"class levels up to {Settings.LevelTarget}",
-        _ => "until stopped",
-    } + (Settings.TimeLimitMinutes > 0 ? $", for at most {Settings.TimeLimitMinutes} minutes" : "");
+        CosmicGoal.Cosmocredits => L($"up to {Settings.CreditsTarget:N0} Cosmocredits"),
+        CosmicGoal.ShoppingList => L("the shopping list"),
+        CosmicGoal.Tools => L($"cosmic tools up to {ToolName(Settings.ToolTarget)}"),
+        CosmicGoal.ClassScore => L($"class score up to {Settings.ScoreTarget:N0}"),
+        CosmicGoal.ClassLevel => L($"class levels up to {Settings.LevelTarget}"),
+        _ => L("until stopped"),
+    } + (Settings.TimeLimitMinutes > 0 ? L($", for at most {Settings.TimeLimitMinutes} minutes") : "");
 
     /// <summary>A stage's name as players know it, the same for every class ("v0.4", "Cosmic v1.2", "Stellar", "of Stars").</summary>
     public static string ToolName(int stage) => stage switch
@@ -1722,11 +1728,11 @@ internal sealed unsafe class CosmicRun : IActivity
             if (DateTime.UtcNow - researchSince > TimeSpan.FromSeconds(20))
             {
                 Finish(tools
-                    ? "The cosmic tools' research didn't show. Open the Cosmic Research window once (on the planet's panel), then start again."
-                    : "The class scores didn't show. Open the Class Tracker once (on the planet's panel), then start again.", true);
+                    ? L("The cosmic tools' research didn't show. Open the Cosmic Research window once (on the planet's panel), then start again.")
+                    : L("The class scores didn't show. Open the Class Tracker once (on the planet's panel), then start again."), true);
                 return true;
             }
-            Status = tools ? "Reading the cosmic tools" : "Reading the class scores";
+            Status = tools ? L("Reading the cosmic tools") : L("Reading the class scores");
             Wait(1);
             return true;
         }
@@ -1741,17 +1747,16 @@ internal sealed unsafe class CosmicRun : IActivity
                 var name = CosmicPlanner.JobName(c);
                 if (!Settings.UpgradeTools)
                 {
-                    FinishAfterFortunes($"{name}'s tool has all the research for its next stage. Upgrade it at Researchingway, then start again.");
+                    FinishAfterFortunes(L($"{name}'s tool has all the research for its next stage. Upgrade it at Researchingway, then start again."));
                     return true;
                 }
                 if (!Settings.UpgradeWithMateria && ToolUpgrade.HasMateria(data, tool))
                 {
-                    Finish($"{name}'s tool has materia melded and is ready to upgrade, which can lose the materia: "
-                           + "take the materia out or upgrade it yourself, or turn on \"Upgrade tools that have materia in them\".", true);
+                    Finish(L($"{name}'s tool has materia melded and is ready to upgrade, which can lose the materia: take the materia out or upgrade it yourself, or turn on \"Upgrade tools that have materia in them\"."), true);
                     return true;
                 }
                 Game.Cosmic.CloseBoard();
-                Log($"{name}'s tool has the research for {ToolName(tool.Held + 1)}: upgrading it at Researchingway.", false);
+                Log(L($"{name}'s tool has the research for {ToolName(tool.Held + 1)}: upgrading it at Researchingway."), false);
                 upgrade.Begin(data, c, Game.Cosmic.CurrentPlanet ?? Planet.SinusArdorum, tool);
                 Go(Step.Upgrade);
                 return true;
@@ -1761,14 +1766,14 @@ internal sealed unsafe class CosmicRun : IActivity
         if (plan.Focus is not { } focus || plan.Planet is not { } where)
         {
             if (plan.Problem != null) { Finish(plan.Problem, true); return true; }
-            Status = "Working out the next class";
+            Status = L("Working out the next class");
             Wait(1);
             return true;
         }
         if (Game.Cosmic.CurrentPlanet != where)
         {
             Game.Cosmic.CloseBoard();
-            Log($"{CosmicPlanner.JobName(focus)}: going to {where.Name()}, where its missions bring the most.", false);
+            Log(L($"{CosmicPlanner.JobName(focus)}: going to {where.Name()}, where its missions bring the most."), false);
             BeginTrip(where);
             Go(Step.Travel);
             return true;
@@ -1784,8 +1789,8 @@ internal sealed unsafe class CosmicRun : IActivity
         if (upgrade.Failure is { } why)
         {
             var name = CosmicPlanner.JobName(upgrade.ClassJob);
-            module.Planner.Barred[upgrade.ClassJob] = "its tool upgrade didn't go through this run: " + why.TrimEnd('.');
-            Log($"{name}'s tool upgrade didn't go through: {why} {name} is left out for the rest of this run.", true);
+            module.Planner.Barred[upgrade.ClassJob] = L($"its tool upgrade didn't go through this run: {why.TrimEnd('.')}");
+            Log(L($"{name}'s tool upgrade didn't go through: {why} {name} is left out for the rest of this run."), true);
             Go(Step.Choose, 1);
             return;
         }
@@ -1825,7 +1830,7 @@ internal sealed unsafe class CosmicRun : IActivity
         {
             var parts = Enumerable.Range(0, CosmicTools.Types).Where(i => after.Have(i) != before.Have(i))
                 .Select(i => $"{CosmicTools.Numeral(i + 1)} {after.Have(i) - before.Have(i):+#;-#}").ToList();
-            if (parts.Count > 0) text = ", research " + string.Join(", ", parts);
+            if (parts.Count > 0) text = L($", research {string.Join(", ", parts)}");
             var expectedResearch = string.Join(", ", m.Reward.Research.Where(g => g.ClassJob == m.ClassJob)
                 .Select(g => $"{CosmicTools.Numeral(g.Type)} {g.Amount}x{CosmicPicker.Multiplier(reportedTier)}"));
             DebugLog.Write("tools", $"{m.Id} {reportedTier}: research expected [{expectedResearch}], got [{string.Join(", ", parts)}]; "

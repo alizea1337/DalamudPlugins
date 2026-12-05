@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using Provenance.Core.Logic.Nav.Links;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Tribes.Logic;
 
@@ -489,9 +490,9 @@ public static class StepRules
     public static StepPlan Decide(QuestScript q, StepSnapshot s, StepMemory m, DateTime now, bool leaveOutSay = false, uint combatJob = 0, bool stopAtReport = false)
     {
         var outcome = JournalOutcome(s.Accepted, s.Completed, now, m.Carryover);
-        if (outcome == StepKind.Done) return new StepPlan(StepKind.Done, "The quest is complete.");
-        if (outcome == StepKind.Wait) return new StepPlan(StepKind.Wait, "Waiting for the game to confirm the hand-in.");
-        if (outcome == StepKind.Failed) return new StepPlan(StepKind.Failed, "The quest isn't in the journal any more.");
+        if (outcome == StepKind.Done) return new StepPlan(StepKind.Done, L("The quest is complete."));
+        if (outcome == StepKind.Wait) return new StepPlan(StepKind.Wait, L("Waiting for the game to confirm the hand-in."));
+        if (outcome == StepKind.Failed) return new StepPlan(StepKind.Failed, L("The quest isn't in the journal any more."));
         var stale = m.ProgressAt != default && now - m.ProgressAt > NoProgressLimit;
         // Before the wait for a busy game: a game that stays busy doesn't stop the clock.
         if (s.Busy) return stale ? Ask(Stale()) : new StepPlan(StepKind.Wait, "busy");
@@ -521,9 +522,9 @@ public static class StepRules
 
         if (stale) return Ask(Stale());
         if (m.GiveUps >= MaxGiveUps)
-            return Ask($"{m.GiveUps} of the quest's fights were given up (too long, or the enemy couldn't be reached or hurt); do this step yourself, then resume.");
+            return Ask(L($"{m.GiveUps} of the quest's fights were given up (too long, or the enemy couldn't be reached or hurt); do this step yourself, then resume."));
         if (m.Kills >= MaxIdleKills)
-            return Ask($"{m.Kills} enemies were defeated without the quest moving on; do this step yourself, then resume.");
+            return Ask(L($"{m.Kills} enemies were defeated without the quest moving on; do this step yourself, then resume."));
 
         // On a combat job, something still attacks that couldn't be reached or hurt just now (the stepper tries it again
         // shortly): no trip is started and no other fight picked while it's on the character. A trip can't mount or
@@ -537,22 +538,22 @@ public static class StepRules
             // One that isn't attacking is the run's choice: not while weak from a knock-out, nor on low health.
             if (riding) return MountAttack(q.Mount!, s, m, enemy);
             if (s.Statuses.Overlaps(KnockOutStatuses))
-                return new StepPlan(StepKind.Wait, "weak from a knock-out: no fight is started until that wears off");
+                return new StepPlan(StepKind.Wait, L("weak from a knock-out: no fight is started until that wears off"));
             return Rest(s, m, now) ?? Fight(s, enemy, why);
         }
         if (s.InCombat)
         {
             // Nothing of the run's to fight (the end of a fight, or someone else's): wait it out. The busy watch bounds it.
-            if (s.Fighter && !riding) return new StepPlan(StepKind.Wait, "in combat");
+            if (s.Fighter && !riding) return new StepPlan(StepKind.Wait, L("in combat"));
             // A class that doesn't fight carries on: by the last calm look when the quest hasn't moved since (below),
             // else on to the next marked place, away from whatever attacks.
             if (!s.ScriptRead)
                 return Where(q, s, m) is { } on
-                    ? on with { What = "carry on while attacked: " + on.What, NoFly = riding && !q.Mount!.CanFly }
-                    : new StepPlan(StepKind.Wait, "in combat");
+                    ? on with { What = L($"carry on while attacked: {on.What}"), NoFly = riding && !q.Mount!.CanFly }
+                    : new StepPlan(StepKind.Wait, L("in combat"));
         }
         if (!s.ScriptRead) return new StepPlan(StepKind.Wait, "busy");
-        if (stopAtReport && ReadyToReport(q, s)) return new StepPlan(StepKind.ReportLater, "only the report is left: it's done with the other dailies' turn-ins");
+        if (stopAtReport && ReadyToReport(q, s)) return new StepPlan(StepKind.ReportLater, L("only the report is left: it's done with the other dailies' turn-ins"));
 
         var fights = EnemyRules.Fights(q, s.Sequence);
         // A quest accepted as a crafter or gatherer with a fight at this sequence (the Ixal's): the fight is done on the
@@ -589,7 +590,7 @@ public static class StepRules
     }
 
     /// <summary>The wait while something attacks that the run couldn't reach or hurt just now.</summary>
-    public const string HeldByAttacker = "in combat: what attacks can't be reached or hurt for now; no trip is started while it's on you";
+    public static string HeldByAttacker => L("in combat: what attacks can't be reached or hurt for now; no trip is started while it's on you");
 
     /// <summary>
     /// A trip under way to anything but the enemy being gone for is held while this is true: on a combat job (not on the
@@ -629,11 +630,11 @@ public static class StepRules
         return true;
     }
 
-    public static readonly string CombatTooLong =
-        $"You've been in combat for over {BlockWatch.Limit.TotalSeconds:0} seconds and the run can't end it; deal with it yourself, then resume.";
+    public static string CombatTooLong =>
+        L($"You've been in combat for over {BlockWatch.Limit.TotalSeconds:0} seconds and the run can't end it; deal with it yourself, then resume.");
 
-    public static readonly string HeldTooLong =
-        $"Something has attacked you for over {BlockWatch.Limit.TotalSeconds:0} seconds that the run can't reach or hurt; deal with it yourself, then resume.";
+    public static string HeldTooLong =>
+        L($"Something has attacked you for over {BlockWatch.Limit.TotalSeconds:0} seconds that the run can't reach or hurt; deal with it yourself, then resume.");
 
     /// <summary>Riding the mount the quest lends (its action is the weapon then, and getting off would lose it).</summary>
     public static bool RidingQuestMount(QuestScript q, StepSnapshot s) => q.Mount is { } qm && s.Mounted && s.Mount == qm.Mount;
@@ -662,12 +663,12 @@ public static class StepRules
         return since == default || now - since <= RideOnFor;
     }
 
-    private const string NoActions = "This step has a fight, and Provenance's basic combat has no actions for the class you're on; do the fight yourself, then resume.";
+    private static string NoActions => L("This step has a fight, and Provenance's basic combat has no actions for the class you're on; do the fight yourself, then resume.");
 
-    private static string Stale() => $"Nothing has changed for {NoProgressLimit.TotalMinutes:0} minutes; do this step yourself, then resume.";
+    private static string Stale() => L($"Nothing has changed for {NoProgressLimit.TotalMinutes:0} minutes; do this step yourself, then resume.");
 
     private static StepPlan Change(uint job, StepSnapshot s)
-        => new(StepKind.SwitchJob, job == s.AcceptJob ? "the quest goes on only as the class it was accepted as" : "the quest's fight is done on your combat job") { Id = job };
+        => new(StepKind.SwitchJob, job == s.AcceptJob ? L("the quest goes on only as the class it was accepted as") : L("the quest's fight is done on your combat job")) { Id = job };
 
     /// <summary>
     /// A sequence with a fight, of a quest accepted as a crafter or gatherer (13 Ixal dailies). Which class does what:
@@ -690,7 +691,7 @@ public static class StepRules
     private static StepPlan Detour(QuestScript q, StepSnapshot s, StepMemory m, DateTime now, bool leaveOutSay, uint combatJob, bool riding)
     {
         if (combatJob == 0 || HandOrLand(combatJob))
-            return Ask("This step has a fight, and no combat job is picked under Settings, Monster drops. Pick one (or do the fight yourself), then resume.");
+            return Ask(L("This step has a fight, and no combat job is picked under Settings, Monster drops. Pick one (or do the fight yourself), then resume."));
         var step = Step(q, s, m, now, leaveOutSay, riding, true);
         // Nothing to do just now (an emote that may still count): no class is changed for a wait.
         if (step.Kind == StepKind.Wait) return step;
@@ -744,8 +745,8 @@ public static class StepRules
     {
         var travels = step.Kind is StepKind.Talk or StepKind.Say or StepKind.Emote or StepKind.UseItem or StepKind.Go && (step.Target != null || step.Spot != null);
         if (step.Kind == StepKind.AskUser) return step;
-        if (!travels || Near(step, s, step.Within)) return new StepPlan(StepKind.Wait, "in combat: the class can't be changed now");
-        return step with { What = "on the way while attacked (the class is changed once that's over): " + step.What };
+        if (!travels || Near(step, s, step.Within)) return new StepPlan(StepKind.Wait, L("in combat: the class can't be changed now"));
+        return step with { What = L($"on the way while attacked (the class is changed once that's over): {step.What}") };
     }
 
     /// <summary>
@@ -759,7 +760,7 @@ public static class StepRules
         if (step.Kind is not (StepKind.Talk or StepKind.Say or StepKind.Emote or StepKind.UseItem or StepKind.MountAction or StepKind.Go)) return step;
         // Weak from a knock-out, with a fight ahead: wait until it wears off (it lasts under two minutes).
         if (s.Statuses.Overlaps(KnockOutStatuses))
-            return new StepPlan(StepKind.Wait, "weak from a knock-out: no fight is started until that wears off");
+            return new StepPlan(StepKind.Wait, L("weak from a knock-out: no fight is started until that wears off"));
         return Near(step, s, RestNear) && Rest(s, m, now) is { } rest ? rest : step;
     }
 
@@ -776,7 +777,7 @@ public static class StepRules
             return null;
         }
         if (m.RestSince == default) m.RestSince = now;
-        return now - m.RestSince > RestFor ? null : new StepPlan(StepKind.Wait, $"getting your health back before the next fight ({s.Hp}%)");
+        return now - m.RestSince > RestFor ? null : new StepPlan(StepKind.Wait, L($"getting your health back before the next fight ({s.Hp}%)"));
     }
 
     /// <summary>
@@ -799,12 +800,12 @@ public static class StepRules
                 if (q.CraftStatus != 0 && (!s.Statuses.Contains(q.CraftStatus) || s.Expiring.Contains(q.CraftStatus)))
                 {
                     if (StatusGiver(q, s, m) is { } giver)
-                        return Talk(giver, s.Statuses.Contains(q.CraftStatus) ? "renew the facility access (it runs out soon) before crafting" : "get the facility access back before crafting");
-                    return Ask("The crafting needs the facility access status; talk to the supervisor for it, then resume.");
+                        return Talk(giver, s.Statuses.Contains(q.CraftStatus) ? L("renew the facility access (it runs out soon) before crafting") : L("get the facility access back before crafting"));
+                    return Ask(L("The crafting needs the facility access status; talk to the supervisor for it, then resume."));
                 }
                 if (craft.Hq && m.HqMisses >= MaxHqMisses)
-                    return Ask($"The quest only counts its item made high quality, and {m.HqMisses} tries came out normal quality; craft it high quality yourself (food, medicine or better gear help), then resume.");
-                if (s.InCombat) return new StepPlan(StepKind.Wait, "in combat: the crafting waits");
+                    return Ask(L($"The quest only counts its item made high quality, and {m.HqMisses} tries came out normal quality; craft it high quality yourself (food, medicine or better gear help), then resume."));
+                if (s.InCombat) return new StepPlan(StepKind.Wait, L("in combat: the crafting waits"));
                 return craft;
             }
             craftShort = true;
@@ -812,7 +813,7 @@ public static class StepRules
 
         // Gathering: the to-do line is about the item for the class the quest was accepted as.
         if (Gather(q, s, m) is { } gather && gather.Count > 0)
-            return s.InCombat ? new StepPlan(StepKind.Wait, "in combat: the gathering waits") : gather;
+            return s.InCombat ? new StepPlan(StepKind.Wait, L("in combat: the gathering waits")) : gather;
 
         if (riding) return Riding(q, s, m);
 
@@ -823,11 +824,11 @@ public static class StepRules
         {
             if (q.Say.TryGetValue(line.Index, out var phrase))
             {
-                if (leaveOutSay) return Ask($"This step says “{phrase}” in public (/say), which is turned off; say it yourself, then resume.");
-                return Public(q, s, m, now, line, StepKind.Say, phrase, 0, $"say “{phrase}”");
+                if (leaveOutSay) return Ask(L($"This step says “{phrase}” in public (/say), which is turned off; say it yourself, then resume."));
+                return Public(q, s, m, now, line, StepKind.Say, phrase, 0, L($"say “{phrase}”"));
             }
             if (q.Emotes.TryGetValue(line.Index, out var emote))
-                return Public(q, s, m, now, line, StepKind.Emote, emote.Command, emote.Emote, $"{emote.Command} at the target");
+                return Public(q, s, m, now, line, StepKind.Emote, emote.Command, emote.Emote, L($"{emote.Command} at the target"));
         }
 
         // A key item to use. The quest's listeners say at which sequences one is used at all: at any other, a key item
@@ -873,10 +874,10 @@ public static class StepRules
         {
             // Getting the quest mount (or what's carried) back again and again: something takes it away; the player's.
             if (!riding && q.Mount != null && s.Sequence != 255 && m.MountGiver != 0 && target.BaseId == m.MountGiver && m.Mounts > MaxRegains)
-                return Ask($"The quest mount was lost {m.Mounts} times; do this step yourself, then resume.");
+                return Ask(L($"The quest mount was lost {m.Mounts} times; do this step yourself, then resume."));
             if (!carrying && m.CarryGiver != 0 && target.BaseId == m.CarryGiver && m.Pickups > MaxRegains)
-                return Ask($"What you carry was dropped {m.Pickups} times; do this step yourself, then resume.");
-            return Talk(target, carrying ? "deliver what you carry" : "the step's marked target") with { OnFoot = carrying, Marked = true };
+                return Ask(L($"What you carry was dropped {m.Pickups} times; do this step yourself, then resume."));
+            return Talk(target, carrying ? L("deliver what you carry") : L("the step's marked target")) with { OnFoot = carrying, Marked = true };
         }
 
         // The quest wants only its item used on its enemies, and the item isn't in the bags (yet, or any more): there's
@@ -895,23 +896,23 @@ public static class StepRules
         if (fights)
         {
             if (EnemyRules.Search(q, s, m) is { } look) return look with { OnFoot = carrying };
-            return Ask("Couldn't find the quest's enemies (none in view that the quest marks, and nowhere left to look); do this step yourself, then resume.");
+            return Ask(L("Couldn't find the quest's enemies (none in view that the quest marks, and nowhere left to look); do this step yourself, then resume."));
         }
         if (craftShort)
-            return Ask("Out of the materials for the quest's item, and nobody marked hands out more; get them from the quest's NPC, then resume.");
+            return Ask(L("Out of the materials for the quest's item, and nobody marked hands out more; get them from the quest's NPC, then resume."));
         // Its target was there but out of reach: that is the reason, not a guess at what the step wants.
         if (s.Objects.FirstOrDefault(o => m.Unreached.ContainsKey(o.Key)) is { } unreached)
-            return Ask($"Couldn't reach {unreached.Name}: {m.Unreached[unreached.Key]} Do it yourself, then resume.");
-        return Ask("Can't tell what this step wants (nothing marked nearby, no map marker); do it yourself, then resume.");
+            return Ask(L($"Couldn't reach {unreached.Name}: {m.Unreached[unreached.Key]} Do it yourself, then resume."));
+        return Ask(L("Can't tell what this step wants (nothing marked nearby, no map marker); do it yourself, then resume."));
     }
 
     /// <summary>A fight with an enemy the filter allows: the trip gets near it, the fight closes in and does the rest.</summary>
     private static StepPlan Fight(StepSnapshot s, StepEnemy enemy, EnemyJudgement why)
         => new(StepKind.Fight, why.Verdict switch
         {
-            EnemyVerdict.Attacker => "fight back: " + why.Why,
-            EnemyVerdict.Subdued => "use the quest's item on it: " + why.Why,
-            _ => "the quest's enemy: " + why.Why,
+            EnemyVerdict.Attacker => L($"fight back: {why.Why}"),
+            EnemyVerdict.Subdued => L($"use the quest's item on it: {why.Why}"),
+            _ => L($"the quest's enemy: {why.Why}"),
         })
         {
             Enemy = enemy, Spot = enemy.Position, Territory = s.Territory, Within = EngageWithin, Key = $"fight:{enemy.Id}",
@@ -930,7 +931,7 @@ public static class StepRules
     private static StepPlan MountAttack(MountFact mount, StepSnapshot s, StepMemory m, StepEnemy enemy)
     {
         var key = $"action:{enemy.Id}";
-        return new StepPlan(StepKind.MountAction, "the quest mount's action on the quest's enemy")
+        return new StepPlan(StepKind.MountAction, L("the quest mount's action on the quest's enemy"))
         {
             Enemy = enemy, Spot = enemy.Position, Territory = s.Territory, Within = ActionWithin(mount), Id = mount.ActionFor(m.Count(key)),
             Face = mount.Line, NoFly = !mount.CanFly, Key = key, Use = mount.Ground ? ItemUse.Ground : ItemUse.Target,
@@ -983,25 +984,25 @@ public static class StepRules
             var t = Nearest(targets, s.Player);
             var key = $"action:{t.Key}";
             // A mount with several actions (a colour of gulal per target): the next one on a target the last did nothing to.
-            return new StepPlan(StepKind.MountAction, "the quest mount's action on the next target")
+            return new StepPlan(StepKind.MountAction, L("the quest mount's action on the next target"))
             {
                 Target = t, Territory = s.Territory, Within = ActionWithin(mount), Id = mount.ActionFor(m.Count(key)), Face = mount.Line, NoFly = noFly, Key = key,
                 Use = mount.Ground ? ItemUse.Ground : ItemUse.Target,
             };
         }
         if (s.Sequence == 255)
-            return new StepPlan(StepKind.Dismount, "the quest mount has nothing more to do (the quest can't be reported while riding it)");
+            return new StepPlan(StepKind.Dismount, L("the quest mount has nothing more to do (the quest can't be reported while riding it)"));
         if (mount.FindGoobbueSite(s, m) is { } site) return site;
         // Nothing to use the action on in view: the marked area (or the spot of the line). Not the places of earlier
         // lines while another is left: whoever put you on the mount stays marked (the line's second place: the mount
         // can be had again there), and riding back there only to look around loses a long way.
         var behind = q.Todos.Where(t => t.Sequence < s.Sequence).SelectMany(t => t.Spots).Select(p => p.Level).ToHashSet();
         if ((Where(q, s, m, behind) ?? Where(q, s, m)) is { } go)
-            return go with { NoFly = noFly, What = mount.Action == 0 ? "ride into the marked area" : go.What };
+            return go with { NoFly = noFly, What = mount.Action == 0 ? L("ride into the marked area") : go.What };
         // The mount's action is for enemies the quest puts somewhere (the marid's ants): ride to where they appear.
         if (EnemyRules.Search(q, s, m) is { } look) return look with { NoFly = noFly };
-        if (s.Remembered && mount.Action != 0) return new(StepKind.Wait, "waiting to check the mount's target");
-        return Ask("On the quest mount with nothing left in view to use it on and nowhere marked; do this step yourself, then resume.");
+        if (s.Remembered && mount.Action != 0) return new(StepKind.Wait, L("waiting to check the mount's target"));
+        return Ask(L("On the quest mount with nothing left in view to use it on and nowhere marked; do this step yourself, then resume."));
     }
 
     /// <summary>The craft step, when the current to-do line is about the quest's product (or, for older quests, the materials wait).</summary>
@@ -1016,7 +1017,7 @@ public static class StepRules
         if (line != null) needed = (int)line.Needed;
         else if (s.Count(q.Materials) > 0 && q.TodosAt(s.Sequence).Any()) needed = have + s.Count(q.Materials);
         else return null;
-        return new StepPlan(StepKind.Craft, hq ? "craft the quest's item, high quality (only that counts)" : "craft the quest's item")
+        return new StepPlan(StepKind.Craft, hq ? L("craft the quest's item, high quality (only that counts)") : L("craft the quest's item"))
         {
             Id = q.Product, Other = q.Materials, Count = Math.Max(0, needed - have), Hq = hq,
         };
@@ -1052,7 +1053,7 @@ public static class StepRules
         if (line == null) return null;
         var needed = line.Needed > 0 ? (int)line.Needed : DefaultGatherCount;
         var have = s.Count(item);
-        var plan = new StepPlan(StepKind.Gather, "gather the quest's item") { Id = item, Other = item, Count = Math.Max(0, needed - have) };
+        var plan = new StepPlan(StepKind.Gather, L("gather the quest's item")) { Id = item, Other = item, Count = Math.Max(0, needed - have) };
         var area = s.Markers.Where(k => k.IsArea).OrderBy(k => k.Territory == s.Territory ? 0 : 1).ThenBy(k => Vector3.DistanceSquared(k.Position, s.Player)).FirstOrDefault();
         if (area != null) return plan with { Spot = area.Position, Territory = area.Territory, Within = Math.Max(5f, area.Radius) };
         var spot = q.Todos.Where(t => t.Index == line.Index).SelectMany(t => t.Spots).Where(p => p.Area)
@@ -1076,11 +1077,11 @@ public static class StepRules
         var target = spots.Count == 0 ? null
             : Pick(q, s, m, o => spots.Contains(o.BaseId) && (kind != StepKind.Emote || o.Kind == StepObjectKind.Npc));
         StepPlan plan;
-        string where;
+        string? near = null;
         if (target != null)
         {
             plan = new StepPlan(kind, what) { Target = target, Territory = s.Territory, Within = PublicWithin, Text = text, Id = id, Key = PublicKey(q, s, line, kind) };
-            where = $"near {target.Name}";
+            near = target.Name;
         }
         else if (kind == StepKind.Say && line.Spots.FirstOrDefault(p => p.Area || p.Object == 0) is { } area)
         {
@@ -1093,13 +1094,13 @@ public static class StepRules
                 Within = marker is { IsArea: true } ? Math.Clamp(marker.Radius * 0.5f, 3f, 15f) : AreaSayWithin,
                 Text = text, Id = id, Key = PublicKey(q, s, line, kind),
             };
-            where = "at the marked place";
+            near = null;
         }
         else
         {
             // Nothing in view yet: go there first (the target comes into view on the way).
             if (Where(q, s, m) is { } go && go.Target == null && go.Spot != null) return go;
-            return Ask($"Can't find where to {what}; do this step yourself, then resume.");
+            return Ask(L($"Can't find where to {what}; do this step yourself, then resume."));
         }
 
         var verdict = PublicVerdict(kind, m.Public.Get(plan.Key, now), m.ProgressAt, now);
@@ -1108,12 +1109,16 @@ public static class StepRules
             // Attacked (a class that doesn't fight carries on): the way there is made, but nothing public is sent in
             // combat. It's sent once only, and the game may not count it then.
             PublicTry.Yes when s.InCombat && Near(plan, s, plan.Within)
-                => new StepPlan(StepKind.Wait, $"in combat: the {(kind == StepKind.Say ? "phrase" : "emote")} waits until that's over (it's sent only once)"),
+                => new StepPlan(StepKind.Wait, kind == StepKind.Say ? L("in combat: the phrase waits until that's over (it's sent only once)") : L("in combat: the emote waits until that's over (it's sent only once)")),
             PublicTry.Yes => plan,
-            PublicTry.NotYet => new StepPlan(StepKind.Wait, $"waiting to see whether the {(kind == StepKind.Say ? "phrase" : "emote")} counted"),
+            PublicTry.NotYet => new StepPlan(StepKind.Wait, kind == StepKind.Say ? L("waiting to see whether the phrase counted") : L("waiting to see whether the emote counted")),
             _ => Ask(kind == StepKind.Say
-                ? $"Saying “{text}” didn't move the quest on; do this step yourself (say it {where}), then resume."
-                : $"{text} didn't move the quest on; do this step yourself ({text} {where.Replace("near", "at")}), then resume."),
+                ? near != null
+                    ? L($"Saying “{text}” didn't move the quest on; do this step yourself (say it near {near}), then resume.")
+                    : L($"Saying “{text}” didn't move the quest on; do this step yourself (say it at the marked place), then resume.")
+                : near != null
+                    ? L($"{text} didn't move the quest on; do this step yourself ({text} at {near}), then resume.")
+                    : L($"{text} didn't move the quest on; do this step yourself ({text} at the marked place), then resume.")),
         };
     }
 
@@ -1168,7 +1173,7 @@ public static class StepRules
         {
             // An area to use it in (no object to aim at): self-use there; otherwise go and look first.
             if (use == ItemUse.Self && go.Spot != null && go.Target == null)
-                return new StepPlan(StepKind.UseItem, $"use the {item.Name} in the marked area") { Spot = go.Spot, Territory = go.Territory, Within = go.Within, Id = item.Id, Use = use, Level = go.Level, Key = $"item:{item.Id}:{go.Level}" };
+                return new StepPlan(StepKind.UseItem, L($"use the {item.Name} in the marked area")) { Spot = go.Spot, Territory = go.Territory, Within = go.Within, Id = item.Id, Use = use, Level = go.Level, Key = $"item:{item.Id}:{go.Level}" };
             return go;
         }
         return null;
@@ -1226,9 +1231,9 @@ public static class StepRules
             .OrderBy(o => o.Icon != 0 ? 0 : 1)
             .ThenBy(o => Vector3.DistanceSquared(o.Position, s.Player))
             .FirstOrDefault();
-        if (npc != null) return Talk(npc, "hand in what was made (the crafting or gathering is done)");
+        if (npc != null) return Talk(npc, L("hand in what was made (the crafting or gathering is done)"));
         if (!m.Looked.Contains(to.Level))
-            return new StepPlan(StepKind.Go, "where the made items go") { Spot = to.Position, Territory = to.Territory, Within = 6f, Level = to.Level };
+            return new StepPlan(StepKind.Go, L("where the made items go")) { Spot = to.Position, Territory = to.Territory, Within = 6f, Level = to.Level };
         return null;
     }
 
@@ -1252,9 +1257,9 @@ public static class StepRules
             .OrderBy(o => o.Icon != 0 ? 0 : 1)
             .ThenBy(o => Vector3.DistanceSquared(o.Position, s.Player))
             .FirstOrDefault();
-        if (npc != null) return Talk(npc, "get the materials for the quest's item");
+        if (npc != null) return Talk(npc, L("get the materials for the quest's item"));
         if (!m.Looked.Contains(from.Level))
-            return new StepPlan(StepKind.Go, "where the materials are handed out") { Spot = from.Position, Territory = from.Territory, Within = 6f, Level = from.Level };
+            return new StepPlan(StepKind.Go, L("where the materials are handed out")) { Spot = from.Position, Territory = from.Territory, Within = 6f, Level = from.Level };
         return null;
     }
 
@@ -1291,17 +1296,17 @@ public static class StepRules
             .OrderBy(o => o.Icon != 0 ? 0 : 1)
             .ThenBy(o => Vector3.DistanceSquared(o.Position, s.Player))
             .FirstOrDefault();
-        if (npc != null) return Talk(npc, "report the quest (the crafting or gathering is done)");
+        if (npc != null) return Talk(npc, L("report the quest (the crafting or gathering is done)"));
         if (TurnInSpot(q) is { } spot && !m.Looked.Contains(spot.Level))
-            return new StepPlan(StepKind.Go, "where the quest is reported")
+            return new StepPlan(StepKind.Go, L("where the quest is reported"))
             {
                 Spot = spot.Position, Territory = spot.Territory, Within = 6f, Level = spot.Level,
             };
-        return Ask("Can't find who this quest is reported to (the crafting or gathering is done); report it yourself, then resume.");
+        return Ask(L("Can't find who this quest is reported to (the crafting or gathering is done); report it yourself, then resume."));
     }
 
     internal static StepPlan UseItemOn(KeyItemFact item, StepObject target, uint territory, bool onFoot)
-        => new(StepKind.UseItem, $"use the {item.Name}")
+        => new(StepKind.UseItem, L($"use the {item.Name}"))
         {
             Target = target, Territory = territory, Within = item.Use == ItemUse.Self ? 2f : Math.Max(1.5f, item.Range - 1f),
             Id = item.Id, Use = item.Use,
@@ -1374,7 +1379,7 @@ public static class StepRules
             .ThenBy(k => k.Territory == s.Territory ? Vector3.DistanceSquared(k.Position, s.Player) : 0)
             .ToList();
         if (markers.FirstOrDefault() is { } marker)
-            return new StepPlan(StepKind.Go, marker.IsArea ? "the marked area" : "the marked spot")
+            return new StepPlan(StepKind.Go, marker.IsArea ? L("the marked area") : L("the marked spot"))
             {
                 Spot = marker.Position, Territory = marker.Territory, Within = marker.IsArea ? Math.Clamp(marker.Radius * 0.5f, 3f, 25f) : 6f,
                 Level = MarkerKey(marker),
@@ -1388,7 +1393,7 @@ public static class StepRules
         // The last sequence reports to the giver: their spot is the place to go.
         spot ??= s.Sequence == 255 && q.GiverSpot is { } g && !m.Looked.Contains(g.Level) ? g : null;
         if (spot == null) return null;
-        return new StepPlan(StepKind.Go, spot.Area ? "the to-do line's area" : "the to-do line's spot")
+        return new StepPlan(StepKind.Go, spot.Area ? L("the to-do line's area") : L("the to-do line's spot"))
         {
             Spot = spot.Position, Territory = spot.Territory, Within = spot.Area ? 10f : 6f, Level = spot.Level,
         };

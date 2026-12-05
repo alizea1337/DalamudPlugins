@@ -15,6 +15,7 @@ using Provenance.Modules.Cosmic.Data;
 using Provenance.Modules.Cosmic.Game;
 using Provenance.Modules.Cosmic.Logic;
 using GameObjectStruct = FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Cosmic.Run;
 
@@ -141,7 +142,7 @@ internal sealed unsafe class StellarFisher : IStellarWorker
         Reason = "";
         initialised = false;
         step = Step.Starting;
-        Status = "Waiting for the mission to load";
+        Status = L("Waiting for the mission to load");
     }
 
     private void StartReady()
@@ -175,10 +176,10 @@ internal sealed unsafe class StellarFisher : IStellarWorker
                                   + $"time left {left?.ToString("0") ?? "?"} s ({timeSource}), score {lastScore}, rank {Game.Cosmic.Rank}, duty actions: {DutyActions.Describe()}, carried on {!exact}");
         if (!exact) DebugLog.Write("stellar", "carried on: the tally counts from now (a time attack takes the game's medal for its fish being in)");
         step = Step.Choose;
-        Status = "Starting the mission";
+        Status = L("Starting the mission");
         // Nothing to fish with or at: stop with the reason rather than guess.
-        if (gather == null || plan == null) { Fail("The fish data isn't read yet."); return; }
-        if (m.FishingSpot == 0) { Fail("Its fishing hole couldn't be told from the game data."); return; }
+        if (gather == null || plan == null) { Fail(L("The fish data isn't read yet.")); return; }
+        if (m.FishingSpot == 0) { Fail(L("Its fishing hole couldn't be told from the game data.")); return; }
         if (FisherMissions.SkipReason(plan, spot != null, area != null) is { } why) Fail(why + ".");
     }
 
@@ -187,7 +188,7 @@ internal sealed unsafe class StellarFisher : IStellarWorker
         if (!initialised || mission?.Id != m.Id || Finished || tally == null) { Begin(m, taken, exact, character); return; }
         readWait = new();
         step = Step.Resuming;
-        Status = "Waiting for the mission to load";
+        Status = L("Waiting for the mission to load");
     }
 
     private void ResumeReady()
@@ -198,7 +199,7 @@ internal sealed unsafe class StellarFisher : IStellarWorker
         restarts = 0;
         DebugLog.Write("stellar", $"resumed fisher mission {m.Id}: {tally!.Describe()}, stand {stand}, moves {moves}, score {Game.Cosmic.Score}");
         step = Step.Choose;
-        Status = "Carrying on with the mission";
+        Status = L("Carrying on with the mission");
     }
 
     public void Cancel()
@@ -257,7 +258,7 @@ internal sealed unsafe class StellarFisher : IStellarWorker
         {
             var stillOut = rod.RodOut;
             Release();
-            if (stillOut) log("The rod is still out. Put it away before starting another run.", true);
+            if (stillOut) log(L("The rod is still out. Put it away before starting another run."), true);
             return stillOut ? Stowing.NeedsReview : Stowing.Done;
         }
         if (now < waitUntil || Scene.Busy || Services.Condition[ConditionFlag.OccupiedInCutSceneEvent] ||
@@ -325,7 +326,7 @@ internal sealed unsafe class StellarFisher : IStellarWorker
         if (observation == StellarObservation.Wait) return;
         if (step is Step.Starting or Step.Resuming && observation != StellarObservation.Active)
         {
-            Failure = observation == StellarObservation.Unavailable ? "The mission data could not be read in time." : "The active mission or class changed.";
+            Failure = observation == StellarObservation.Unavailable ? L("The mission data could not be read in time.") : L("The active mission or class changed.");
             Finish(observation == StellarObservation.Expired ? StellarResult.Failed : StellarResult.Interrupted, Failure);
             return;
         }
@@ -336,8 +337,8 @@ internal sealed unsafe class StellarFisher : IStellarWorker
                 Unsubscribe();
                 travel.Cancel();
                 Vnav.Stop();
-                Failure = observation == StellarObservation.Unavailable ? "The mission data could not be read in time." : "The active fishing mission or class changed.";
-                Status = "Putting the rod away";
+                Failure = observation == StellarObservation.Unavailable ? L("The mission data could not be read in time.") : L("The active fishing mission or class changed.");
+                Status = L("Putting the rod away");
                 waitUntil = default;
                 deadline = DateTime.UtcNow.AddSeconds(10);
                 step = Step.Interrupted;
@@ -352,7 +353,7 @@ internal sealed unsafe class StellarFisher : IStellarWorker
         if (gear.Foreign || rod.Active && !OurRod)
         {
             Release();
-            Failure = "Another fishing or gathering interaction is in progress.";
+            Failure = L("Another fishing or gathering interaction is in progress.");
             Finish(CosmicGatherFailure.ForeignRod.StellarOutcome(), Failure);
             return;
         }
@@ -364,7 +365,7 @@ internal sealed unsafe class StellarFisher : IStellarWorker
         if (DateTime.UtcNow < waitUntil) return;
         var me = Services.Objects.LocalPlayer;
         if (me == null || Services.Condition[ConditionFlag.BetweenAreas]) return;
-        if (Game.Cosmic.Failed) { Fail("The mission failed."); return; }
+        if (Game.Cosmic.Failed) { Fail(L("The mission failed.")); return; }
         NoteScore();
         var fishIn = FishIn;
         if (!fishIn) fishInSince = null;
@@ -399,7 +400,7 @@ internal sealed unsafe class StellarFisher : IStellarWorker
         // Every fish of a time attack in by the tally, and still no medal after the wait: the tally counted something the game didn't.
         if (mission.Goal.ScoresTime() && medalWaitOver)
         {
-            Fail("Every fish the mission asks for is caught by Provenance's count, but the game doesn't count them all.");
+            Fail(L("Every fish the mission asks for is caught by Provenance's count, but the game doesn't count them all."));
             return;
         }
 
@@ -432,11 +433,11 @@ internal sealed unsafe class StellarFisher : IStellarWorker
         if (next < 0)
         {
             // Every stand failed this round: give them another go while moves are left.
-            if (moves >= FisherStands.MaxMoves || failedStands.Count == 0) { Fail("None of the places to stand at the mission's fishing hole worked."); return; }
+            if (moves >= FisherStands.MaxMoves || failedStands.Count == 0) { Fail(L("None of the places to stand at the mission's fishing hole worked.")); return; }
             DebugLog.Write("stellar", $"every stand failed once ({failedStands.Count}); trying them again");
             failedStands.Clear();
             next = FisherStands.Choose(stands, me.Position, failedStands, Remembered());
-            if (next < 0) { Fail("None of the places to stand at the mission's fishing hole worked."); return; }
+            if (next < 0) { Fail(L("None of the places to stand at the mission's fishing hole worked.")); return; }
         }
         stand = next;
         restarts = 0;
@@ -444,18 +445,18 @@ internal sealed unsafe class StellarFisher : IStellarWorker
         DebugLog.Write("stellar", $"stand {stand} of {stands.Count} at {s.Position.X:0.0},{s.Position.Y:0.0},{s.Position.Z:0.0}, facing {FisherStands.Facing(s):0.00}; "
                                   + $"{Vector3.Distance(me.Position, s.Position):0} yalms away, moves {moves}, failed [{string.Join(",", failedStands)}]");
         var target = s.Position;
-        travel.GoTo("the mission's fishing hole", mission.Planet.Territory(), new Vector2(target.X, target.Z), SpotStands.StandRange, () => target);
+        travel.GoTo(L("the mission's fishing hole"), mission.Planet.Territory(), new Vector2(target.X, target.Z), SpotStands.StandRange, () => target);
         step = Step.Travel;
-        Status = "Going to the mission's fishing hole";
+        Status = L("Going to the mission's fishing hole");
     }
 
     private void TravelTick()
     {
         travel.Tick();
-        Status = travel.Status.Length > 0 ? travel.Status : "Going to the mission's fishing hole";
+        Status = travel.Status.Length > 0 ? travel.Status : L("Going to the mission's fishing hole");
         if (travel.Current == Travel.State.Failed)
         {
-            StandFailed($"Couldn't get to a place to stand: {travel.Failure}");
+            StandFailed(L($"Couldn't get to a place to stand: {travel.Failure}"));
             return;
         }
         if (travel.Current != Travel.State.Arrived) return;
@@ -471,8 +472,8 @@ internal sealed unsafe class StellarFisher : IStellarWorker
         Vnav.Stop();
         DebugLog.Write("stellar", $"stand {stand} failed: {why}");
         if (stand >= 0) failedStands.Add(stand);
-        if (++moves > FisherStands.MaxMoves) { Fail("Couldn't fish at the mission's places to stand: " + why.TrimEnd('.') + "."); return; }
-        log(why.TrimEnd('.') + ". Trying another place to stand.", false);
+        if (++moves > FisherStands.MaxMoves) { Fail(L($"Couldn't fish at the mission's places to stand: {why.TrimEnd('.')}.")); return; }
+        log(L($"{why.TrimEnd('.')}. Trying another place to stand."), false);
         step = Step.Choose;
         Wait(0.5);
     }
@@ -483,8 +484,8 @@ internal sealed unsafe class StellarFisher : IStellarWorker
         var c = Services.Condition;
         if (c[ConditionFlag.InFlight] || c[ConditionFlag.Mounted])
         {
-            if (++landPresses > 8) { StandFailed("Couldn't get off the mount at a place to stand"); return; }
-            Status = c[ConditionFlag.InFlight] ? "Landing" : "Getting off the mount";
+            if (++landPresses > 8) { StandFailed(L("Couldn't get off the mount at a place to stand")); return; }
+            Status = c[ConditionFlag.InFlight] ? L("Landing") : L("Getting off the mount");
             var am = ActionManager.Instance();
             if (am != null) am->UseAction(ActionType.GeneralAction, LandOrDismount);
             Wait(1.2);
@@ -492,17 +493,17 @@ internal sealed unsafe class StellarFisher : IStellarWorker
         }
         if (!SpotStands.At(me.Position, Stand.Position))
         {
-            if (Vnav.Busy && DateTime.UtcNow < walkUntil) { Status = "Walking onto the place to stand"; return; }
+            if (Vnav.Busy && DateTime.UtcNow < walkUntil) { Status = L("Walking onto the place to stand"); return; }
             Vnav.Stop();
-            if (++walks > 3) { StandFailed("Couldn't step onto a place to stand"); return; }
-            Status = "Walking onto the place to stand";
+            if (++walks > 3) { StandFailed(L("Couldn't step onto a place to stand")); return; }
+            Status = L("Walking onto the place to stand");
             Vnav.MoveTo(Stand.Position, false, mayMount: false);
             walkUntil = DateTime.UtcNow.AddSeconds(10);
             Wait(0.5);
             return;
         }
         Vnav.Stop();
-        if (c[ConditionFlag.Swimming] || c[ConditionFlag.Diving]) { StandFailed("A place to stand is in the water"); return; }
+        if (c[ConditionFlag.Swimming] || c[ConditionFlag.Diving]) { StandFailed(L("A place to stand is in the water")); return; }
         faceTries = 0;
         step = Step.Face;
     }
@@ -514,13 +515,13 @@ internal sealed unsafe class StellarFisher : IStellarWorker
         if (SpotStands.Faces(me.Rotation, facing) || ++faceTries > 5)
         {
             if (faceTries > 5) DebugLog.Write("stellar", $"facing stayed at {me.Rotation:0.00} instead of {facing:0.00}");
-            Status = "Checking the cast";
+            Status = L("Checking the cast");
             deadline = DateTime.UtcNow.AddSeconds(4);
             step = Step.CastCheck;
             Wait(1);
             return;
         }
-        Status = "Facing the water";
+        Status = L("Facing the water");
         ((GameObjectStruct*)me.Address)->SetRotation(facing);
         Wait(0.2);
     }
@@ -535,28 +536,28 @@ internal sealed unsafe class StellarFisher : IStellarWorker
         if (c[ConditionFlag.InCombat])
         {
             combatSince ??= DateTime.UtcNow;
-            if ((DateTime.UtcNow - combatSince.Value).TotalSeconds > 60) { Fail("A fight kept the character from fishing for a minute."); return; }
-            Status = "In combat; fishing after the fight";
+            if ((DateTime.UtcNow - combatSince.Value).TotalSeconds > 60) { Fail(L("A fight kept the character from fishing for a minute.")); return; }
+            Status = L("In combat; fishing after the fight");
             Wait(1);
             return;
         }
         combatSince = null;
         if (c[ConditionFlag.InFlight] || c[ConditionFlag.Mounted]) { landPresses = walks = 0; step = Step.Land; return; }
-        if (GameState.CurrentJob != FishAccess.Fisher) { Fail("The character isn't a Fisher any more."); return; }
+        if (GameState.CurrentJob != FishAccess.Fisher) { Fail(L("The character isn't a Fisher any more.")); return; }
         RefreshMasteryBait();
         if (FisherMissions.BaitLeft(plan!.Catch, Have) <= 0)
         {
             DebugLog.Write("stellar", $"no mission bait at hand before casting: [{BaitText()}]");
             if (FisherMissions.HasLimitedBait(mission)) { baitOut = true; return; }
-            Fail("The mission's bait is unavailable.");
+            Fail(L("The mission's bait is unavailable."));
             return;
         }
         if (Angler.CanCastHere()) { StartSession(); return; }
-        if (DateTime.UtcNow < deadline) { Status = "Checking the cast"; Wait(0.3); return; }
-        if (jiggles >= 2) { StandFailed("The line can't be cast from a place to stand"); return; }
+        if (DateTime.UtcNow < deadline) { Status = L("Checking the cast"); Wait(0.3); return; }
+        if (jiggles >= 2) { StandFailed(L("The line can't be cast from a place to stand")); return; }
         jiggles++;
         if (Vnav.NearestPoint(SpotStands.Ahead(me.Position, me.Rotation), 0.5f, 1f) is not { } ahead) { deadline = DateTime.UtcNow.AddSeconds(2); return; }
-        Status = "Stepping forward to cast";
+        Status = L("Stepping forward to cast");
         Vnav.MoveTo(ahead, false, mayMount: false);
         walkUntil = DateTime.UtcNow.AddSeconds(4);
         step = Step.Jiggle;
@@ -591,16 +592,16 @@ internal sealed unsafe class StellarFisher : IStellarWorker
                                   + $"duty actions: {DutyActions.Describe()}");
         if (!rod.Active)
         {
-            Fail(rod.Failure ?? "Fishing didn't start.");
+            Fail(rod.Failure ?? L("Fishing didn't start."));
             return;
         }
         step = Step.Fishing;
-        Status = "Fishing";
+        Status = L("Fishing");
     }
 
     private void FishingTick()
     {
-        Status = $"Fishing ({tally!.Describe()}, score {Game.Cosmic.Score:N0}, {RankText()})";
+        Status = L($"Fishing ({tally!.Describe()}, score {Game.Cosmic.Score:N0}, {RankText()})");
         if (rod.Active) return;
         var signal = rod.Signal;
         if (signal == AnglerSignal.NoBait) RefreshMasteryBait();
@@ -621,7 +622,7 @@ internal sealed unsafe class StellarFisher : IStellarWorker
                 moves++;
                 if (signal == AnglerSignal.Wary) waryFrom = Stand.Position;
                 else failedStands.Add(stand);
-                log($"{Capital(why)}; moving to another place to stand.", false);
+                log(L($"{Capital(why)}; moving to another place to stand."), false);
                 step = Step.Choose;
                 Wait(1);
                 return;
@@ -634,7 +635,7 @@ internal sealed unsafe class StellarFisher : IStellarWorker
             case FisherNext.FishIn:
                 fishInSince ??= DateTime.UtcNow;
                 step = Step.AwaitMedal;
-                Status = "Waiting for the mission to count the fish";
+                Status = L("Waiting for the mission to count the fish");
                 return;
             default:
                 Fail(why.TrimEnd('.') + ".");
@@ -718,8 +719,8 @@ internal sealed unsafe class StellarFisher : IStellarWorker
         lastScore = score;
     }
 
-    private string RankText() => mission.Mastery ? $"mastery stage {mission.MasteryStage(Game.Cosmic.Score) + 1} of 3"
-        : Game.Cosmic.Rank == Tier.None ? "no medal yet" : Game.Cosmic.Rank.ToString().ToLowerInvariant();
+    private string RankText() => mission.Mastery ? L($"mastery stage {mission.MasteryStage(Game.Cosmic.Score) + 1} of 3")
+        : Game.Cosmic.Rank == Tier.None ? L("no medal yet") : Game.Cosmic.Rank.Word();
 
     private static string Capital(string text) => text.Length == 0 ? text : char.ToUpperInvariant(text[0]) + text[1..];
 
@@ -740,7 +741,7 @@ internal sealed unsafe class StellarFisher : IStellarWorker
             else rod.RequestStop();
         }
         step = Step.Leave;
-        Status = result == StellarResult.Report ? "Putting the rod away to report" : "Putting the rod away";
+        Status = result == StellarResult.Report ? L("Putting the rod away to report") : L("Putting the rod away");
         Leave();
     }
 
@@ -786,7 +787,7 @@ internal sealed unsafe class StellarFisher : IStellarWorker
         {
             DebugLog.Write("stellar", $"{Game.Cosmic.Rank} by the time the rod was in: reporting instead of giving it up");
             result = StellarResult.Report;
-            why = why.Replace(", below bronze", "") + (mission.Mastery ? ", reporting the mastery score" : $", reporting {Game.Cosmic.Rank.ToString().ToLowerInvariant()}");
+            why = why.Replace(L(", below bronze"), "") + (mission.Mastery ? L(", reporting the mastery score") : L($", reporting {Game.Cosmic.Rank.Word()}"));
         }
         travel.Cancel();
         Vnav.Stop();
@@ -796,7 +797,7 @@ internal sealed unsafe class StellarFisher : IStellarWorker
         step = Step.Done;
         DebugLog.Write("stellar", $"fisher mission {mission?.Id} ends: {result} ({why}); {tally?.Describe()}, sessions {sessions}, catches {catches}, stand moves {moves}, "
                                   + $"signals [{string.Join(",", signals)}], score {Game.Cosmic.Score}, rank {Game.Cosmic.Rank}");
-        Status = result switch { StellarResult.Report => "Reporting", StellarResult.Abandon => "Giving the mission up", _ => why };
+        Status = result switch { StellarResult.Report => L("Reporting"), StellarResult.Abandon => L("Giving the mission up"), _ => why };
     }
 
     private void Wait(double seconds) => waitUntil = DateTime.UtcNow.AddSeconds(seconds);

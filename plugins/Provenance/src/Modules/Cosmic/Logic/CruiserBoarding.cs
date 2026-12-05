@@ -1,4 +1,5 @@
 using System;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Cosmic.Logic;
 
@@ -31,9 +32,9 @@ internal sealed class CruiserBoarding
 
     public string TimeoutReason => stage switch
     {
-        Stage.AwaitPicker => "Cruisingway's planet list didn't open in time.",
-        Stage.Dialogue => "Cruisingway's dialogue didn't finish in time.",
-        _ => "Couldn't open Cruisingway's dialogue in time.",
+        Stage.AwaitPicker => L("Cruisingway's planet list didn't open in time."),
+        Stage.Dialogue => L("Cruisingway's dialogue didn't finish in time."),
+        _ => L("Couldn't open Cruisingway's dialogue in time."),
     };
 
     public void ResumeAfter(TimeSpan pause)

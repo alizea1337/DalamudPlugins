@@ -17,6 +17,7 @@ using Provenance.Modules.Deliveries.Data;
 using Provenance.Modules.Deliveries.Game;
 using Provenance.Modules.Deliveries.Logic;
 using Deliver = Provenance.Modules.Deliveries.Game.Deliveries;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Deliveries.Run;
 
@@ -108,11 +109,11 @@ internal sealed unsafe class DeliveryRun : IActivity
     // ------------------------------------------------------------------ as an activity
 
     string IActivity.Name => "deliveries";
-    string IActivity.BusyMessage => "The custom deliveries are going; stop them first.";
+    string IActivity.BusyMessage => L("The custom deliveries are going; stop them first.");
     string? IActivity.StatusLine => Status;
-    void IActivity.Stop(string reason, bool problem, bool now) => Stop(reason, problem);
+    void IActivity.Stop(string? reason, bool problem, bool now) => Stop(reason, problem);
     void IActivity.Note(string text) => Log(text, true);
-    void IActivity.Unload() => Stop("Provenance was unloaded.", true);
+    void IActivity.Unload() => Stop(L("Provenance was unloaded."), true);
 
     public bool Active => step is not (Step.Idle or Step.Finished);
     public bool PursuingTitles => Active && titleCharacter.HasValue;
@@ -150,18 +151,18 @@ internal sealed unsafe class DeliveryRun : IActivity
         if (Active) return null;
         if (core.Activities.Blocker(this) is { } busy) return busy;
         if (OtherPlugins.StartBlocker(lookFirst: true) is { } inTheWay) return inTheWay;
-        if (!Services.ClientState.IsLoggedIn || Services.Objects.LocalPlayer == null) return "Log in first.";
-        if (!Vnav.Available) return "vnavmesh isn't loaded; it walks to the clients, the vendors and the nodes.";
-        if (Catalog?.Deliveries() is not { Clients.Count: > 0 }) return "Still reading the game data.";
-        if (!Deliver.Loaded) return "The game hasn't sent your delivery data yet: open its client list once (Timers, then Custom Deliveries).";
-        if (Deliver.Remaining == 0) return "No deliveries left this week.";
-        if (Raphael.ExecutablePath() == null) return "Provenance's crafting solver (raphael-cli.exe) is missing next to it. Reinstalling Provenance brings it back.";
+        if (!Services.ClientState.IsLoggedIn || Services.Objects.LocalPlayer == null) return L("Log in first.");
+        if (!Vnav.Available) return L("vnavmesh isn't loaded; it walks to the clients, the vendors and the nodes.");
+        if (Catalog?.Deliveries() is not { Clients.Count: > 0 }) return L("Still reading the game data.");
+        if (!Deliver.Loaded) return L("The game hasn't sent your delivery data yet: open its client list once (Timers, then Custom Deliveries).");
+        if (Deliver.Remaining == 0) return L("No deliveries left this week.");
+        if (Raphael.ExecutablePath() == null) return L("Provenance's crafting solver (raphael-cli.exe) is missing next to it. Reinstalling Provenance brings it back.");
 
         titleCharacter = null;
         cutsceneClock = new();
         if (Settings.Goal == DeliveryGoal.Achievements)
         {
-            if (!Services.PlayerState.IsLoaded || Services.PlayerState.ContentId == 0) return "Waiting for your character data.";
+            if (!Services.PlayerState.IsLoaded || Services.PlayerState.ContentId == 0) return L("Waiting for your character data.");
             titleCharacter = Services.PlayerState.ContentId;
             titleWeek = Deliver.WeekNumber;
             titleRounds = new();
@@ -181,7 +182,7 @@ internal sealed unsafe class DeliveryRun : IActivity
         DebugLog.Write("deliveries", $"goal {GoalName(Settings.Goal)}, left out [{string.Join(",", Settings.LeftOut)}], prefer craft/gather {Settings.PreferCraftGather}, "
                                      + $"allow scrip loss {Settings.HandInLosingScrips}, while ranking {Settings.DeliverAnywayWhileRanking}, pause for cutscenes {Settings.PauseForCutscenes}, consumables {Settings.UseConsumables}, "
                                      + $"{Deliver.Remaining} left, seed {Deliver.Seed}, cutscene skipper hooked {SkipperText()}");
-        Log("Started.", false);
+        Log(L("Started."), false);
         // Gearsets saved or changed since the last character check count from the start.
         core.Plans.CheckCharacter();
         BeginRound();
@@ -189,14 +190,15 @@ internal sealed unsafe class DeliveryRun : IActivity
     }
 
     /// <summary>Stops: right away, except mid-craft, where the item under way is finished first.</summary>
-    public void Stop(string reason = "Stopped.", bool problem = false)
+    public void Stop(string? reason = null, bool problem = false)
     {
+        reason ??= L("Stopped.");
         if (!Active) return;
         if (step == Step.Craft && crafter.MidCraft && !problem && !Paused)
         {
             stopReason = reason;
             crafter.RequestPause();
-            Status = "Stopping after this craft";
+            Status = L("Stopping after this craft");
             return;
         }
         Finish(reason, problem);
@@ -210,15 +212,15 @@ internal sealed unsafe class DeliveryRun : IActivity
         {
             crafter.RequestPause();
             Pausing = true;
-            Status = "Pausing after this craft";
-            Log("Pause asked for; finishing the item being crafted first.", false);
+            Status = L("Pausing after this craft");
+            Log(L("Pause asked for; finishing the item being crafted first."), false);
             return;
         }
         if (step == Step.Tour && visit is Visit.Fill or Visit.After or Visit.Leave)
         {
             Pausing = true;
-            Status = "Pausing after this delivery";
-            Log("Pause asked for; finishing the delivery under way first.", false);
+            Status = L("Pausing after this delivery");
+            Log(L("Pause asked for; finishing the delivery under way first."), false);
             return;
         }
         PauseNow();
@@ -230,8 +232,8 @@ internal sealed unsafe class DeliveryRun : IActivity
         DeliveryWindow.HoldYesAlready(false);
         Pausing = false;
         Paused = true;
-        Status = "Paused";
-        Log("Paused.", false);
+        Status = L("Paused");
+        Log(L("Paused."), false);
     }
 
     /// <summary>Carries on: a craft where it paused; anything else is planned again from what's in the bags now.</summary>
@@ -242,7 +244,7 @@ internal sealed unsafe class DeliveryRun : IActivity
         var afterCutscene = cutsceneClock.Paused;
         cutsceneClock.Resume(DateTime.UtcNow);
         Paused = Pausing = false;
-        Log("Resumed.", false);
+        Log(L("Resumed."), false);
         // After the cutscene pause: carry on with the hand-over's aftermath (rewards, talk), nothing was cancelled.
         if (afterCutscene) return;
         if (step == Step.Craft) { crafter.Resume(); return; }
@@ -274,7 +276,7 @@ internal sealed unsafe class DeliveryRun : IActivity
         DeliveryWindow.HoldYesAlready(false);
         if (problem) Problem = reason;
         Log(reason, problem);
-        Status = problem ? "Stopped: " + reason : reason;
+        Status = problem ? L($"Stopped: {reason}") : reason;
         step = Step.Finished;
     }
 
@@ -288,7 +290,7 @@ internal sealed unsafe class DeliveryRun : IActivity
             if (stopReason is { } reason) { stopReason = null; Finish(reason, false); return; }
             Pausing = false;
             Paused = true;
-            Status = "Paused";
+            Status = L("Paused");
             return;
         }
         // A pause asked for mid-delivery lands once the hand-over is over.
@@ -297,13 +299,13 @@ internal sealed unsafe class DeliveryRun : IActivity
         {
             if (titleCharacter.HasValue != (Settings.Goal == DeliveryGoal.Achievements))
             {
-                Finish("The delivery goal changed. Start again to use the new goal.", false);
+                Finish(L("The delivery goal changed. Start again to use the new goal."), false);
                 return;
             }
             if (titleCharacter is { } character && (!Services.ClientState.IsLoggedIn || Deliver.WeekNumber != titleWeek ||
                                                      (Services.PlayerState.IsLoaded && Services.PlayerState.ContentId != character)))
             {
-                Finish("The character or delivery week changed. Start again for the current allowances.", false);
+                Finish(L("The character or delivery week changed. Start again for the current allowances."), false);
                 return;
             }
             // The crafter and the gatherer need every frame.
@@ -320,7 +322,7 @@ internal sealed unsafe class DeliveryRun : IActivity
         catch (Exception e)
         {
             Services.Log.Error(e, "Custom deliveries tick failed");
-            Finish("Something went wrong: " + e.Message, true);
+            Finish(L($"Something went wrong: {e.Message}"), true);
         }
     }
 
@@ -339,7 +341,7 @@ internal sealed unsafe class DeliveryRun : IActivity
             titleReadBy = RunNow.AddSeconds(50);
         }
         deadline = RunNow.AddSeconds(Raphael.ThinkSeconds);
-        Status = "Working out the week's deliveries";
+        Status = L("Working out the week's deliveries");
     }
 
     private void TickPlanning()
@@ -347,7 +349,7 @@ internal sealed unsafe class DeliveryRun : IActivity
         var planning = module.Planning;
         if (titleCharacter.HasValue && module.Titles.Reading && RunNow < titleReadBy)
         {
-            Status = "Reading achievement progress";
+            Status = L("Reading achievement progress");
             deadline = RunNow.AddSeconds(Raphael.ThinkSeconds);
             Wait(0.5);
             return;
@@ -355,7 +357,7 @@ internal sealed unsafe class DeliveryRun : IActivity
         plan = titleCharacter.HasValue ? planning.Build(titleRounds.Unavailable) : planning.Build();
         if (plan.Pending > 0 && RunNow < deadline)
         {
-            Status = $"Working out what the gear reaches ({plan.Pending} left)";
+            Status = L($"Working out what the gear reaches ({plan.Pending} left)");
             Wait(1);
             return;
         }
@@ -365,16 +367,18 @@ internal sealed unsafe class DeliveryRun : IActivity
         {
             if (plan.EmptyReason is { } reason)
             {
-                Finish(Delivered > 0 ? $"Delivered {Delivered}. {reason}" : reason, false);
+                Finish(Delivered > 0 ? L($"Delivered {Delivered}. {reason}") : reason, false);
                 return;
             }
             var reasons = plan.Skipped.Select(s => $"{s.Client.Name}: {s.Why}").Take(4).ToList();
+            var because = string.Join("; ", reasons);
             Finish(round == 1
-                ? "Nothing to deliver" + (reasons.Count > 0 ? " (" + string.Join("; ", reasons) + ")." : ".")
-                : $"Done: {Delivered} {(Delivered == 1 ? "delivery" : "deliveries")}.", false);
+                ? (reasons.Count > 0 ? L($"Nothing to deliver ({because}).") : L("Nothing to deliver."))
+                : Delivered == 1 ? L($"Done: {Delivered} delivery.") : L($"Done: {Delivered} deliveries."), false);
             return;
         }
-        Log($"Round {round}, goal {GoalName(goal)}: " + string.Join(", ", plan.Deliveries.Select(d => $"{d.Count}x {Catalog!.ItemName(d.Request.Item.ItemId)} for {d.Client.Name}")) + ".", false);
+        var roundText = string.Join(", ", plan.Deliveries.Select(d => L($"{d.Count}x {Catalog!.ItemName(d.Request.Item.ItemId)} for {d.Client.Name}")));
+        Log(L($"Round {round}, goal {GoalName(goal)}: {roundText}."), false);
         PrepareMaking();
     }
 
@@ -397,12 +401,12 @@ internal sealed unsafe class DeliveryRun : IActivity
             if (need == 0) continue;
             if (d.Kind == DeliveryKind.Craft)
             {
-                if (DeliveryPlanning.Recipe(catalog, d.Client, item.ItemId) is not { } recipe) { Log($"No crafter can make {catalog.ItemName(item.ItemId)} now.", true); continue; }
+                if (DeliveryPlanning.Recipe(catalog, d.Client, item.ItemId) is not { } recipe) { Log(L($"No crafter can make {catalog.ItemName(item.ItemId)} now."), true); continue; }
                 // Crystals from the bags limit how many can be made.
                 var possible = need;
                 foreach (var ing in recipe.Ingredients.Where(i => Items.IsCrystal(i.ItemId)))
                     possible = Math.Min(possible, Math.Max(0, GameState.BagCount(ing.ItemId) - crystalsTaken.GetValueOrDefault(ing.ItemId)) / Math.Max(1, ing.Amount));
-                if (possible < need) Log($"Crystals for only {possible} of {need} {catalog.ItemName(item.ItemId)}.", true);
+                if (possible < need) Log(L($"Crystals for only {possible} of {need} {catalog.ItemName(item.ItemId)}."), true);
                 if (possible <= 0) continue;
                 foreach (var ing in recipe.Ingredients.Where(i => Items.IsCrystal(i.ItemId)))
                     crystalsTaken[ing.ItemId] = crystalsTaken.GetValueOrDefault(ing.ItemId) + ing.Amount * possible;
@@ -410,7 +414,7 @@ internal sealed unsafe class DeliveryRun : IActivity
                 {
                     var missing = ing.Amount * possible - GameState.BagCount(ing.ItemId);
                     if (missing > 0 && Offer(catalog, d.Client, ing.ItemId) is { } offer) purchases.Add(new Purchase(ing.ItemId, missing, offer));
-                    else if (missing > 0) Log($"No vendor known for {catalog.ItemName(ing.ItemId)}.", true);
+                    else if (missing > 0) Log(L($"No vendor known for {catalog.ItemName(ing.ItemId)}."), true);
                 }
                 var useFood = (goal is DeliveryGoal.Scrips or DeliveryGoal.Gil) && Settings.UseConsumables;
                 crafts.Add(new CraftJob(recipe, possible, false, d.Collectability * 10, UseConsumables: useFood));
@@ -421,7 +425,7 @@ internal sealed unsafe class DeliveryRun : IActivity
                 gathers.Add(new GatherTarget(item.ItemId, Supply.Gather, need, 0));
             }
         }
-        if (purchases.Count > 0) { shopper.Begin(purchases); Go(Step.Buy); Status = "Buying components"; }
+        if (purchases.Count > 0) { shopper.Begin(purchases); Go(Step.Buy); Status = L("Buying components"); }
         else NextAfterBuying();
     }
 
@@ -431,7 +435,7 @@ internal sealed unsafe class DeliveryRun : IActivity
         var known = catalog.Vendors.For(itemId);
         if (known.FirstOrDefault(o => o.TerritoryId == client.Territory) is { } here) return here;
         if (!DeliveryPlanning.Vendors.TryGetValue(client.Id, out var npc)) return known.FirstOrDefault();
-        var name = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.ENpcResident>().GetRowOrDefault(npc)?.Singular.ExtractText() ?? "the vendor";
+        var name = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.ENpcResident>().GetRowOrDefault(npc)?.Singular.ExtractText() ?? L("the vendor");
         var price = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Item>().GetRowOrDefault(itemId)?.PriceMid ?? 0;
         // The vendor stands next to the client: walk there, then to the vendor once in sight.
         return new VendorOffer(npc, name, 0, client.Territory, new Vector2(client.Position.X, client.Position.Z), price, Array.Empty<string>());
@@ -442,7 +446,7 @@ internal sealed unsafe class DeliveryRun : IActivity
         shopper.Tick();
         Status = shopper.Status;
         if (!shopper.Finished) return;
-        if (shopper.Failure is { } why) Log("Buying: " + why, true);
+        if (shopper.Failure is { } why) Log(L($"Buying: {why}"), true);
         NextAfterBuying();
     }
 
@@ -452,7 +456,7 @@ internal sealed unsafe class DeliveryRun : IActivity
         {
             crafter.Begin(crafts);
             Go(Step.Craft);
-            Status = "Crafting";
+            Status = L("Crafting");
             return;
         }
         NextAfterCrafting();
@@ -466,9 +470,9 @@ internal sealed unsafe class DeliveryRun : IActivity
         if (crafter.Failure is { } why)
         {
             if (crafter.ResultNeedsReview) { Finish(why, true); return; }
-            Log("Crafting: " + why, true);
+            Log(L($"Crafting: {why}"), true);
         }
-        foreach (var h in crafter.History.Where(h => h.Skipped != null)) Log($"Not crafted: {Catalog!.ItemName(h.Job.Recipe.ItemId)} ({h.Skipped}).", true);
+        foreach (var h in crafter.History.Where(h => h.Skipped != null)) Log(L($"Not crafted: {Catalog!.ItemName(h.Job.Recipe.ItemId)} ({h.Skipped})."), true);
         Interact.Close("RecipeNote");
         NextAfterCrafting();
     }
@@ -479,7 +483,7 @@ internal sealed unsafe class DeliveryRun : IActivity
         {
             gatherer.Begin(gathers, t => Math.Max(0, want.GetValueOrDefault(t.ItemId) - UsableById(t.ItemId)), () => deliveryItems);
             Go(Step.Gather);
-            Status = "Gathering";
+            Status = L("Gathering");
             return;
         }
         StartTour();
@@ -491,7 +495,7 @@ internal sealed unsafe class DeliveryRun : IActivity
         Status = gatherer.Status;
         if (gatherer.Failure is { } why)
         {
-            Log("Gathering: " + why, true);
+            Log(L($"Gathering: {why}"), true);
             gatherer.Pause();
             gatherer.Stop();
             StartTour();
@@ -514,7 +518,7 @@ internal sealed unsafe class DeliveryRun : IActivity
             .Where(x =>
             {
                 if (x.Count > 0) return true;
-                Log($"Nothing to hand {x.Delivery.Client.Name}: no {Catalog!.ItemName(x.Delivery.Request.Item.ItemId)} with collectability {x.Delivery.Request.Item.Low} or more.", true);
+                Log(L($"Nothing to hand {x.Delivery.Client.Name}: no {Catalog!.ItemName(x.Delivery.Request.Item.ItemId)} with collectability {x.Delivery.Request.Item.Low} or more."), true);
                 if (goal == DeliveryGoal.Achievements) titleRounds.Failed(x.Delivery.Client.Id);
                 return false;
             });
@@ -540,7 +544,7 @@ internal sealed unsafe class DeliveryRun : IActivity
         rankedUp = false;
         sceneWaitSince = default;
         sceneWaitOver = false;
-        Log($"To {d.Client.Name}: {count}x {Catalog!.ItemName(d.Request.Item.ItemId)}.", false);
+        Log(L($"To {d.Client.Name}: {count}x {Catalog!.ItemName(d.Request.Item.ItemId)}."), false);
         travel.GoTo(d.Client.Name, d.Client.Territory, new Vector2(d.Client.Position.X, d.Client.Position.Z), 3.5f,
             () => Interact.Nearest(ObjectKind.EventNpc, id => id == d.Client.NpcId)?.Position);
         visit = Visit.Travel;
@@ -566,7 +570,7 @@ internal sealed unsafe class DeliveryRun : IActivity
         if (deliveredHere > 0 && !rankedUp && Deliver.Rank(client.Id) != rankBefore)
         {
             rankedUp = true;
-            Log($"{client.Name} reached level {Deliver.Rank(client.Id)}: their requests change, so the run plans again after this round.", false);
+            Log(L($"{client.Name} reached level {Deliver.Rank(client.Id)}: their requests change, so the run plans again after this round."), false);
         }
         // Half a minute past the deadline, whatever is still on screen: on to the next client.
         if (RunNow > leaveBy.AddSeconds(30))
@@ -614,7 +618,8 @@ internal sealed unsafe class DeliveryRun : IActivity
             ? titleRounds.CanReplan(round, deliveredThisRound, Deliver.Remaining, Deliver.WeeklyAllowance)
             : deliveredThisRound > 0 && round < MaxRounds && Deliver.Remaining > 0;
         if (again) { BeginRound(); return; }
-        Finish($"Done: {Delivered} {(Delivered == 1 ? "delivery" : "deliveries")}" + (Deliver.Remaining > 0 ? $", {Deliver.Remaining} left this week." : "."), false);
+        var done = Delivered == 1 ? L($"Done: {Delivered} delivery") : L($"Done: {Delivered} deliveries");
+        Finish(Deliver.Remaining > 0 ? L($"{done}, {Deliver.Remaining} left this week.") : L($"{done}."), false);
     }
 
     private void TickTour()
@@ -626,7 +631,7 @@ internal sealed unsafe class DeliveryRun : IActivity
         if (visit is Visit.Pick or Visit.Fill)
         {
             var job = GameState.CurrentJob;
-            if (!d.CanHandInAs(job, PlanService.JobLevel(job))) { FailVisit("the delivering class changed.", refreshTitle: true); return; }
+            if (!d.CanHandInAs(job, PlanService.JobLevel(job))) { FailVisit(L("the delivering class changed."), refreshTitle: true); return; }
             if (goal == DeliveryGoal.Achievements && !ReadyForTitleHandIn(d)) return;
         }
         switch (visit)
@@ -634,7 +639,7 @@ internal sealed unsafe class DeliveryRun : IActivity
             case Visit.Travel:
                 travel.Tick();
                 Status = travel.Status;
-                if (travel.Current == Travel.State.Failed) { FailVisit("couldn't get there: " + travel.Failure); return; }
+                if (travel.Current == Travel.State.Failed) { FailVisit(L($"couldn't get there: {travel.Failure}")); return; }
                 if (travel.Current != Travel.State.Arrived) return;
                 visit = Visit.SwitchJob;
                 return;
@@ -649,21 +654,21 @@ internal sealed unsafe class DeliveryRun : IActivity
                     return;
                 }
                 var set = GameState.BestGearset(d.ClassJob);
-                if (set < 0 || ++tries > 3) { FailVisit($"no gearset to deliver as {ClassJobs.Abbreviation(d.ClassJob)}."); return; }
+                if (set < 0 || ++tries > 3) { FailVisit(L($"no gearset to deliver as {ClassJobs.Abbreviation(d.ClassJob)}.")); return; }
                 GameState.EquipGearset(set);
                 Wait(1.5);
                 return;
             }
 
             case Visit.Talk:
-                Status = $"Talking to {client.Name}";
+                Status = L($"Talking to {client.Name}");
                 if (DeliveryWindow.SupplyReady(client.Id)) { visit = Visit.Pick; return; }
                 if (Interact.Menu() is { Count: > 0 }) { visit = Visit.Menu; return; }
                 if (Interact.SkipTalk()) { Wait(0.3); return; }
                 if (Scene.Busy) { Wait(0.3); return; }
-                if (Interact.Nearest(ObjectKind.EventNpc, id => id == client.NpcId) is not { } npc) { FailVisit("couldn't find them here."); return; }
-                if (Interact.Refusal(npc) is { } why) { FailVisit($"couldn't talk to them: {why}."); return; }
-                if (++tries > 6) { FailVisit("the delivery window didn't open."); return; }
+                if (Interact.Nearest(ObjectKind.EventNpc, id => id == client.NpcId) is not { } npc) { FailVisit(L("couldn't find them here.")); return; }
+                if (Interact.Refusal(npc) is { } why) { FailVisit(L($"couldn't talk to them: {why}.")); return; }
+                if (++tries > 6) { FailVisit(L("the delivery window didn't open.")); return; }
                 Interact.With(npc);
                 Wait(1.2);
                 return;
@@ -678,7 +683,7 @@ internal sealed unsafe class DeliveryRun : IActivity
                 if (!menu[0].Text.Any(char.IsDigit))
                 {
                     DebugLog.Write("deliveries", $"{client.Name}'s menu: {string.Join(" / ", menu.Select(e => e.Text.Trim()))}");
-                    FailVisit("their menu has no delivery entry (a story quest or the weekly limit?).");
+                    FailVisit(L("their menu has no delivery entry (a story quest or the weekly limit?)."));
                     return;
                 }
                 menu[0].Select();
@@ -693,12 +698,12 @@ internal sealed unsafe class DeliveryRun : IActivity
                 if (DeliveryWindow.RequestDetails(client.Id, slot) is not { } request)
                 {
                     if (Interact.SkipTalk()) { Wait(0.3); return; }
-                    if (++tries > 30) FailVisit("the delivery window closed."); else Wait(0.3);
+                    if (++tries > 30) FailVisit(L("the delivery window closed.")); else Wait(0.3);
                     return;
                 }
                 if (request.Item != d.Request.Item.ItemId)
                 {
-                    FailVisit($"the window asks for item {request.Item} instead of {Catalog!.ItemName(d.Request.Item.ItemId)}.");
+                    FailVisit(L($"the window asks for item {request.Item} instead of {Catalog!.ItemName(d.Request.Item.ItemId)}."));
                     return;
                 }
                 usedBefore = Deliver.Used(client.Id);
@@ -719,7 +724,7 @@ internal sealed unsafe class DeliveryRun : IActivity
             }
 
             case Visit.Fill:
-                Status = $"Handing {Catalog!.ItemName(d.Request.Item.ItemId)} to {client.Name}";
+                Status = L($"Handing {Catalog!.ItemName(d.Request.Item.ItemId)} to {client.Name}");
                 if (ItemRequest.HandOver())
                 {
                     handedAt = RunNow;
@@ -731,10 +736,10 @@ internal sealed unsafe class DeliveryRun : IActivity
                 if (DeliveryWindow.RequestOpen && !DeliveryWindow.Fill(d.Request.Item.ItemId, d.Request.Item.Low,
                         DeliveryPlanner.PickHighestCollectability(goal), out var noneFits) && noneFits)
                 {
-                    FailVisit($"no {Catalog!.ItemName(d.Request.Item.ItemId)} with collectability {d.Request.Item.Low} or more in the bags.");
+                    FailVisit(L($"no {Catalog!.ItemName(d.Request.Item.ItemId)} with collectability {d.Request.Item.Low} or more in the bags."));
                     return;
                 }
-                if (RunNow > deadline) { FailVisit("the hand-over window didn't take the item."); return; }
+                if (RunNow > deadline) { FailVisit(L("the hand-over window didn't take the item.")); return; }
                 Wait(0.4);
                 return;
 
@@ -753,7 +758,7 @@ internal sealed unsafe class DeliveryRun : IActivity
         var client = delivery.Client;
         if (!Services.PlayerState.IsLoaded || Services.PlayerState.ContentId != titleCharacter || !Deliver.Loaded)
         {
-            FailVisit("the game hasn't confirmed this character's delivery data.", refreshTitle: true);
+            FailVisit(L("the game hasn't confirmed this character's delivery data."), refreshTitle: true);
             return false;
         }
         var lifetime = module.Titles.CountBeforeHandIn(client);
@@ -762,7 +767,7 @@ internal sealed unsafe class DeliveryRun : IActivity
             waitingForTitleSince ??= RunNow;
             if (RunNow - waitingForTitleSince.Value < TimeSpan.FromSeconds(22))
             {
-                Status = $"Checking {client.Name}'s achievement progress";
+                Status = L($"Checking {client.Name}'s achievement progress");
                 Wait(0.3);
                 return false;
             }
@@ -789,11 +794,11 @@ internal sealed unsafe class DeliveryRun : IActivity
                 rewardsSeen = RunNow;
                 DebugLog.Write("deliveries", $"{client.Name}'s rewards window ({visit}): accept button ready {DeliveryWindow.RankUpButtonReady}, scene busy {Scene.Busy}");
             }
-            Status = $"Accepting {client.Name}'s rewards";
+            Status = L($"Accepting {client.Name}'s rewards");
             var open = RunNow - rewardsSeen;
             if (open >= TimeSpan.FromMinutes(2))
             {
-                Finish($"Please accept {client.Name}'s level-up rewards, then start again.", true);
+                Finish(L($"Please accept {client.Name}'s level-up rewards, then start again."), true);
                 return true;
             }
             if (open < TimeSpan.FromSeconds(0.8)) { Wait(0.3); return true; }
@@ -801,7 +806,7 @@ internal sealed unsafe class DeliveryRun : IActivity
             if (DeliveryWindow.AcceptRankUp(open > TimeSpan.FromSeconds(4), out var how))
             {
                 DebugLog.Write("deliveries", $"accepted {client.Name}'s rewards ({how})");
-                if (!rewardsAccepted) Log($"Accepted {client.Name}'s level-up rewards.", false);
+                if (!rewardsAccepted) Log(L($"Accepted {client.Name}'s level-up rewards."), false);
                 rewardsAccepted = true;
                 Wait(1.5);
                 return true;
@@ -833,11 +838,11 @@ internal sealed unsafe class DeliveryRun : IActivity
             {
                 cutsceneClock.Pause(DateTime.UtcNow);
                 Paused = true;
-                Status = $"Choose an answer in {client.Name}'s cutscene, then resume.";
+                Status = L($"Choose an answer in {client.Name}'s cutscene, then resume.");
                 Log(Status, false);
                 return true;
             }
-            if (!cutsceneHandled) Log($"Skipped {client.Name}'s cutscene.", false);
+            if (!cutsceneHandled) Log(L($"Skipped {client.Name}'s cutscene."), false);
             cutsceneHandled = true;
             prompt[0].Select();
             Wait(1);
@@ -859,7 +864,7 @@ internal sealed unsafe class DeliveryRun : IActivity
             return false;
         }
         if (visit == Visit.Leave) leaveBy = RunNow.AddSeconds(30);
-        Status = $"{client.Name}'s cutscene";
+        Status = L($"{client.Name}'s cutscene");
         Wait(0.5);
         return true;
     }
@@ -878,7 +883,7 @@ internal sealed unsafe class DeliveryRun : IActivity
     private void TickAfter(PlannedDelivery d, int count)
     {
         var client = d.Client;
-        if (RunNow - handedAt > TimeSpan.FromMinutes(4)) { FailVisit("the delivery's aftermath didn't end."); return; }
+        if (RunNow - handedAt > TimeSpan.FromMinutes(4)) { FailVisit(L("the delivery's aftermath didn't end.")); return; }
         if (Scene.Busy) { Wait(0.2); return; }
         if (Interact.Ready("SelectYesno") != null)
         {
@@ -891,8 +896,8 @@ internal sealed unsafe class DeliveryRun : IActivity
                 case QuestionAnswer.NotOurs: FailVisit(Questions.NotOursReason + "."); return;
                 case QuestionAnswer.Unclickable: FailVisit(Questions.UnclickableReason + "."); return;
             }
-            if (allowLoss) Log($"{client.Name}: accepted the scrip cap warning.", false);
-            else { FailVisit("the scrips would go over the cap, so no more for them."); Wait(1); return; }
+            if (allowLoss) Log(L($"{client.Name}: accepted the scrip cap warning."), false);
+            else { FailVisit(L("the scrips would go over the cap, so no more for them.")); Wait(1); return; }
             Wait(1);
             return;
         }
@@ -908,11 +913,11 @@ internal sealed unsafe class DeliveryRun : IActivity
                 cutsceneHandled = true;
                 cutsceneClock.Pause(DateTime.UtcNow);
                 Paused = true;
-                Status = $"Paused for {client.Name}'s cutscene; Resume carries on";
-                Log($"{client.Name} reached a new level: paused for the cutscene.", false);
+                Status = L($"Paused for {client.Name}'s cutscene; Resume carries on");
+                Log(L($"{client.Name} reached a new level: paused for the cutscene."), false);
                 return;
             }
-            Status = $"{client.Name}'s cutscene";
+            Status = L($"{client.Name}'s cutscene");
             Wait(0.5);
             return;
         }
@@ -939,10 +944,10 @@ internal sealed unsafe class DeliveryRun : IActivity
             Delivered++;
             deliveredThisRound++;
             deliveredHere++;
-            Log($"Delivered {Catalog!.ItemName(d.Request.Item.ItemId)} to {client.Name} ({deliveredHere} of {count}).", false);
+            Log(L($"Delivered {Catalog!.ItemName(d.Request.Item.ItemId)} to {client.Name} ({deliveredHere} of {count})."), false);
             if (Deliver.Rank(client.Id) != rankBefore)
             {
-                Log($"{client.Name} reached level {Deliver.Rank(client.Id)}: their requests change, so the run plans again after this round.", false);
+                Log(L($"{client.Name} reached level {Deliver.Rank(client.Id)}: their requests change, so the run plans again after this round."), false);
                 rankedUp = true;
                 rankedAt = RunNow;
                 calmSince = default;
@@ -960,7 +965,7 @@ internal sealed unsafe class DeliveryRun : IActivity
             NextVisit();
             return;
         }
-        if (RunNow > deadline) { FailVisit("the game didn't count the delivery."); return; }
+        if (RunNow > deadline) { FailVisit(L("the game didn't count the delivery.")); return; }
         Wait(0.3);
     }
 
@@ -977,11 +982,11 @@ internal sealed unsafe class DeliveryRun : IActivity
 
     public static string GoalName(DeliveryGoal? goal) => goal switch
     {
-        null => "automatic",
-        DeliveryGoal.RankUp => "Rank up",
-        DeliveryGoal.Scrips => "Scrips",
-        DeliveryGoal.Achievements => "Achievement",
-        _ => "Gil",
+        null => L("automatic"),
+        DeliveryGoal.RankUp => L("Rank up"),
+        DeliveryGoal.Scrips => L("Scrips"),
+        DeliveryGoal.Achievements => L("Achievement"),
+        _ => L("Gil"),
     };
 
     private void Log(string text, bool problem)

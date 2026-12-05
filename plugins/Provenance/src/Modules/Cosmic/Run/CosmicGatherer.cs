@@ -17,6 +17,7 @@ using Provenance.Modules.Cosmic.Data;
 using Provenance.Modules.Cosmic.Logic;
 using Provenance.Modules.Cosmic.Game;
 using GameObjectStruct = FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Cosmic.Run;
 
@@ -108,10 +109,10 @@ internal sealed unsafe class CosmicGatherer
         stand = 0;
         if (Have >= wanted) { step = Step.Done; return; }
         if (mission.ClassJob == 18) { StartFishing(); return; }
-        if (mission.Marker is not { } marker) { Fail("The mission's map marker wasn't found."); return; }
-        travel.GoTo("the mission area", mission.Planet.Territory(), new Vector2(marker.X, marker.Z), MathF.Max(15, marker.Radius * 0.5f), null);
+        if (mission.Marker is not { } marker) { Fail(L("The mission's map marker wasn't found.")); return; }
+        travel.GoTo(L("the mission area"), mission.Planet.Territory(), new Vector2(marker.X, marker.Z), MathF.Max(15, marker.Radius * 0.5f), null);
         step = Step.ToArea;
-        Status = "Going to the mission area";
+        Status = L("Going to the mission area");
     }
 
     public void Cancel()
@@ -172,14 +173,14 @@ internal sealed unsafe class CosmicGatherer
         if (observation == StellarObservation.Wait) return;
         if (observation != StellarObservation.Active)
         {
-            Fail(observation == StellarObservation.Unavailable ? "The mission data could not be read in time." : "The current planet, class or active mission changed.",
+            Fail(observation == StellarObservation.Unavailable ? L("The mission data could not be read in time.") : L("The current planet, class or active mission changed."),
                 observation is StellarObservation.Changed or StellarObservation.Unavailable ? CosmicGatherFailure.SessionChanged : CosmicGatherFailure.Work);
             return;
         }
         if (mission.ClassJob == 18)
         {
             ObserveGear();
-            if (gear.Foreign || rod.Active && !OurRod) { Fail("Another fishing session took control of the rod.", CosmicGatherFailure.ForeignRod); return; }
+            if (gear.Foreign || rod.Active && !OurRod) { Fail(L("Another fishing session took control of the rod."), CosmicGatherFailure.ForeignRod); return; }
         }
         else
         {
@@ -197,7 +198,7 @@ internal sealed unsafe class CosmicGatherer
             case Step.ToStand:
                 travel.Tick();
                 Status = travel.Status;
-                if (travel.Current == Travel.State.Failed) { Fail(travel.Failure ?? "Couldn't get there."); return; }
+                if (travel.Current == Travel.State.Failed) { Fail(travel.Failure ?? L("Couldn't get there.")); return; }
                 if (travel.Current != Travel.State.Arrived) return;
                 step = step switch { Step.ToArea => Step.Prospect, Step.ToNode => Step.Open, _ => Step.Land };
                 deadline = DateTime.UtcNow.AddSeconds(8);
@@ -237,22 +238,22 @@ internal sealed unsafe class CosmicGatherer
         if (node == null)
         {
             // None in view: try another part of the area (the nodes show within about a hundred yalms).
-            if (++searches > 6) { Fail("No gathering points showed up in the mission area."); return; }
+            if (++searches > 6) { Fail(L("No gathering points showed up in the mission area.")); return; }
             visited.Clear();
             var angle = searches * 2.1f;
             var to = center + new Vector2(MathF.Cos(angle), MathF.Sin(angle)) * marker.Radius * 0.6f;
-            travel.GoTo("the mission area", mission.Planet.Territory(), to, 15, null);
+            travel.GoTo(L("the mission area"), mission.Planet.Territory(), to, 15, null);
             step = Step.ToArea;
-            Status = "Looking for the mission's gathering points";
+            Status = L("Looking for the mission's gathering points");
             return;
         }
         searches = 0;
         nodeId = node.GameObjectId;
         nodeBase = node.BaseId;
         gathering.Opening = new();
-        travel.GoTo("a gathering point", mission.Planet.Territory(), new Vector2(node.Position.X, node.Position.Z), 2.5f, () => Node?.Position);
+        travel.GoTo(L("a gathering point"), mission.Planet.Territory(), new Vector2(node.Position.X, node.Position.Z), 2.5f, () => Node?.Position);
         step = Step.ToNode;
-        Status = "Going to a gathering point";
+        Status = L("Going to a gathering point");
     }
 
     private void Open()
@@ -276,7 +277,7 @@ internal sealed unsafe class CosmicGatherer
         }
         if (Scene.Busy || Interact.IsOpen("Talk") || Interact.IsOpen("SelectYesno")) return;
         if (Interact.With(node)) gathering.Opening = new GatheringInteraction(nodeId, DateTimeOffset.UtcNow);
-        Status = "Opening the gathering point";
+        Status = L("Opening the gathering point");
         Wait(1);
     }
 
@@ -287,7 +288,7 @@ internal sealed unsafe class CosmicGatherer
         // open with no attempts changing for 12 s: close it and move on.
         if (CollectableWindow.Open() is { } masterpiece)
         {
-            if (masterpiece.ItemId != item) { Fail("Another collectable is open."); return; }
+            if (masterpiece.ItemId != item) { Fail(L("Another collectable is open.")); return; }
             noWindowSince = null;
             if (masterpiece.Integrity != collectableAttempts) { collectableAttempts = masterpiece.Integrity; collectableSince = DateTime.UtcNow; }
             if ((DateTime.UtcNow - collectableSince).TotalSeconds > 12)
@@ -340,7 +341,7 @@ internal sealed unsafe class CosmicGatherer
             Wait(0.8);
             return;
         }
-        Status = $"Gathering ({Have} of {wanted})";
+        Status = L($"Gathering ({Have} of {wanted})");
         if (!Scene.Busy) window.Gather(slot.Index);
         Wait(1.2);
     }
@@ -356,11 +357,11 @@ internal sealed unsafe class CosmicGatherer
             area.Territory == mission.Planet.Territory() && fish.Spots.Select(id => gather!.Spot(id)).FirstOrDefault(s => s?.TerritoryId == area.Territory) is { } hole)
             fishingSpot = hole with { Stands = area.Stands.Select(p => (p.Position.X, p.Position.Y, p.Position.Z, FisherStands.Facing(p))).ToArray() };
         var spot = fishingSpot;
-        if (fish == null || spot == null) { Fail("No recorded place to stand is known for this fish."); return; }
+        if (fish == null || spot == null) { Fail(L("No recorded place to stand is known for this fish.")); return; }
         var s = spot.Stands[stand % spot.Stands.Count];
-        travel.GoTo("the fishing hole", spot.TerritoryId, new Vector2(s.X, s.Z), 1.2f, () => new Vector3(s.X, s.Y, s.Z));
+        travel.GoTo(L("the fishing hole"), spot.TerritoryId, new Vector2(s.X, s.Z), 1.2f, () => new Vector3(s.X, s.Y, s.Z));
         step = Step.ToStand;
-        Status = "Going to the fishing hole";
+        Status = L("Going to the fishing hole");
     }
 
     /// <summary>Off the mount and facing the water before the first cast; another stand when the line can't be cast here.</summary>
@@ -369,7 +370,7 @@ internal sealed unsafe class CosmicGatherer
         if (Services.Condition[ConditionFlag.Mounted])
         {
             ActionManager.Instance()->UseAction(ActionType.GeneralAction, 23);
-            Status = "Getting off the mount";
+            Status = L("Getting off the mount");
             Wait(1.2);
             return;
         }
@@ -378,7 +379,7 @@ internal sealed unsafe class CosmicGatherer
         if (!Angler.CanCastHere())
         {
             if (DateTime.UtcNow < deadline) { Wait(0.3); return; }
-            if (++stand > 6) { Fail("The line couldn't be cast at any of the hole's stands."); return; }
+            if (++stand > 6) { Fail(L("The line couldn't be cast at any of the hole's stands.")); return; }
             StartFishing();
             return;
         }
@@ -397,14 +398,14 @@ internal sealed unsafe class CosmicGatherer
         var bait = mission.Bait != 0 ? mission.Bait : fish.Bait;
         angler.Begin(new AnglerJob(fish, spot, gather.WeatherTable(spot.TerritoryId), bait, gather.Fish, () => wanted - Have,
             core.Config.Fishing.UseBuffs, false) { SpotFish = gather.FishAt(spot.Id), FallbackBait = 0, Ownership = gear });
-        Status = "Fishing";
+        Status = L("Fishing");
     }
 
     private void Fishing()
     {
-        if (angler == null) { Fail("Fishing didn't start."); return; }
+        if (angler == null) { Fail(L("Fishing didn't start.")); return; }
         angler.Tick();
-        Status = $"Fishing ({Have} of {wanted})";
+        Status = L($"Fishing ({Have} of {wanted})");
         if (angler.Active) return;
         if (Have >= wanted) { Done(); return; }
         switch (angler.Signal)
@@ -413,21 +414,21 @@ internal sealed unsafe class CosmicGatherer
             case AnglerSignal.Amiss:
             case AnglerSignal.CantCast:
                 // Another stand of the hole.
-                if (++stand > 6) { Fail("Couldn't keep fishing at this hole."); return; }
+                if (++stand > 6) { Fail(L("Couldn't keep fishing at this hole.")); return; }
                 StartFishing();
                 return;
             case AnglerSignal.NoBait:
-                Fail("The mission's bait ran out.");
+                Fail(L("The mission's bait ran out."));
                 return;
             default:
-                Fail(angler.Failure ?? "Fishing stopped.");
+                Fail(angler.Failure ?? L("Fishing stopped."));
                 return;
         }
     }
 
     private void Done()
     {
-        Status = "Putting the tools away";
+        Status = L("Putting the tools away");
         step = Step.Settle;
         deadline = DateTime.UtcNow.AddSeconds(12);
         Wait(0.5);
@@ -442,7 +443,7 @@ internal sealed unsafe class CosmicGatherer
         if (gear.MayRelease(FishingGear.Rod) && c[ConditionFlag.Fishing] && DateTime.UtcNow < deadline && !Scene.Busy)
         { RodGame.Use(FishingIds.Quit); Wait(1); return; }
         if ((c[ConditionFlag.Gathering] || c[ConditionFlag.ExecutingGatheringAction] || c[ConditionFlag.Fishing]) && DateTime.UtcNow < deadline) { Wait(0.3); return; }
-        Status = "Gathered";
+        Status = L("Gathered");
         step = Step.Done;
         Wait(1.5);
     }

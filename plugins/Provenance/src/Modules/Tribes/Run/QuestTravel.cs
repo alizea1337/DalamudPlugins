@@ -10,6 +10,7 @@ using Provenance.Core.Logic.Run;
 using Provenance.Modules.Tribes.Data;
 using Provenance.Modules.Tribes.Game;
 using Provenance.Modules.Tribes.Logic;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Tribes.Run;
 
@@ -152,7 +153,7 @@ internal sealed class QuestTravel
                 Status = travel.Status;
                 if (travel.Current == Travel.State.Failed)
                 {
-                    if (!FollowMovedGiver()) Fail(travel.Failure ?? "the trip failed");
+                    if (!FollowMovedGiver()) Fail(travel.Failure ?? L("the trip failed"));
                     return;
                 }
                 if (travel.Current == Travel.State.Arrived) Plan(afterTrip: true);
@@ -161,7 +162,7 @@ internal sealed class QuestTravel
             case State.ToPortal:
                 travel.Tick();
                 Status = travel.Status;
-                if (travel.Current == Travel.State.Failed) { Fail("couldn't get to the portal: " + travel.Failure); return; }
+                if (travel.Current == Travel.State.Failed) { Fail(L($"couldn't get to the portal: {travel.Failure}")); return; }
                 if (travel.Current != Travel.State.Arrived) return;
                 tries = 0;
                 sawLoading = false;
@@ -200,7 +201,7 @@ internal sealed class QuestTravel
             && !c[ConditionFlag.BetweenAreas] && !c[ConditionFlag.BetweenAreas51] && !c[ConditionFlag.MountOrOrnamentTransition]
             && !c[ConditionFlag.Jumping] && !c[ConditionFlag.Jumping61] && !Scene.Busy;
         if (settled && !c[ConditionFlag.Mounted]) { Plan(); return; }
-        if (now >= deadline) { Fail($"couldn't dismount to reach {what}."); return; }
+        if (now >= deadline) { Fail(L($"couldn't dismount to reach {what}.")); return; }
         if (!settled || now < nextTry) return;
         nextTry = now.AddSeconds(2);
         QuestSteps.GetOff();
@@ -212,7 +213,7 @@ internal sealed class QuestTravel
     {
         var me = Services.Objects.LocalPlayer?.Position;
         var here = Services.ClientState.TerritoryType;
-        if (me == null) { Fail("no character"); return; }
+        if (me == null) { Fail(L("no character")); return; }
         var actor = VisitingGiver ? GiverNpc(territory, giver) : null;
         // A phased or moved NPC has its own live position; the landing next to its old position no longer applies.
         if (giverLanding.HasValue && actor != null && GiverMoved(actor))
@@ -238,7 +239,7 @@ internal sealed class QuestTravel
             if (action == GiverAction.Dismount)
             {
                 Current = State.Dismounting;
-                Status = "Dismounting to reach " + what;
+                Status = L($"Dismounting to reach {what}");
                 nextTry = default;
                 deadline = DateTime.UtcNow.AddSeconds(8);
                 return;
@@ -255,16 +256,16 @@ internal sealed class QuestTravel
             if (action is null or GiverAction.Talk || actor == null && !giverLanding.HasValue && !FlyingToGiver && !Services.Condition[ConditionFlag.Mounted])
             {
                 Current = State.Arrived;
-                Status = "Arrived at " + what;
+                Status = L($"Arrived at {what}");
                 return;
             }
             if (afterTrip)
             {
-                if (triedCloser) { Fail($"couldn't finish the approach to {what} from here."); return; }
+                if (triedCloser) { Fail(L($"couldn't finish the approach to {what} from here.")); return; }
                 triedCloser = true;
             }
         }
-        if (++legs > MaxLegs) { Fail($"couldn't find the way to {what} (too many legs)."); return; }
+        if (++legs > MaxLegs) { Fail(L($"couldn't find the way to {what} (too many legs).")); return; }
 
         leg = PortalRoute.First(here, me.Value, territory, spot, Portals.List, CanTeleport, broken);
         // Reaching the portal itself can need another one first (Elysion's portal stands in A-4 Research).
@@ -284,7 +285,7 @@ internal sealed class QuestTravel
         }
         var p = leg.Portal;
         Note($"{what}: through the portal {p.Holder} in zone {p.Territory} (\"{Portals.Question(p.Warp)}\", to zone {p.To})");
-        travel.GoTo("the portal", p.Territory, new Vector2(p.At.X, p.At.Z), 3f, () => Holder(p)?.Position);
+        travel.GoTo(L("the portal"), p.Territory, new Vector2(p.At.X, p.At.Z), 3f, () => Holder(p)?.Position);
         Current = State.ToPortal;
     }
 
@@ -292,7 +293,7 @@ internal sealed class QuestTravel
     private void TickPortal()
     {
         var p = leg!.Portal;
-        Status = "Taking the portal";
+        Status = L("Taking the portal");
         if (Services.Condition[ConditionFlag.BetweenAreas] || Services.Condition[ConditionFlag.BetweenAreas51]) { sawLoading = true; return; }
         var me = Services.Objects.LocalPlayer?.Position;
         var here = Services.ClientState.TerritoryType;
@@ -330,7 +331,7 @@ internal sealed class QuestTravel
             var at = menu.Entries.FindIndex(e => StepRules.Normal(e) is var n && n.Length > 0
                                                   && (name.Length > 0 && n.Equals(name, StringComparison.CurrentCultureIgnoreCase)
                                                       || question2.Length > 0 && n.TrimEnd('.', '?').Equals(question2, StringComparison.CurrentCultureIgnoreCase)));
-            if (at < 0) { Fail("the portal's menu has no entry for the destination. Go through yourself."); return; }
+            if (at < 0) { Fail(L("the portal's menu has no entry for the destination. Go through yourself.")); return; }
             Note($"{what}: menu \"{StepRules.Normal(menu.Entries[at])}\"");
             menu.Select(at);
             nextTry = DateTime.UtcNow.AddSeconds(1);

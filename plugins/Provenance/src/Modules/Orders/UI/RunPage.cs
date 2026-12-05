@@ -13,6 +13,7 @@ using Provenance.Core.UI;
 using Provenance.Core.UI.Pages;
 using Provenance.Core.UI.Theme;
 using Provenance.Modules.Orders.Run;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Orders.UI;
 
@@ -23,7 +24,7 @@ internal sealed class RunPage : Page
 
     public RunPage(CoreContext core, OrdersModule module) : base(core) => this.module = module;
 
-    public override string Title => "Run";
+    public override string Title => L("Run");
     public override FontAwesomeIcon Icon => FontAwesomeIcon.Running;
 
     /// <summary>No settings here: the search finds the page by its title only.</summary>
@@ -44,11 +45,11 @@ internal sealed class RunPage : Page
     {
         RunPhase.Running => (Runs.Headline, Palette.Accent),
         RunPhase.Pausing => (Runs.Headline, Palette.Warn),
-        RunPhase.Stopping => ("Stopping after this craft", Palette.Warn),
-        RunPhase.Paused => ("Paused", Palette.Warn),
-        RunPhase.Finished => ("Finished " + Ago(Runs.EndedAt), Palette.Accent),
-        RunPhase.Stopped => ("Stopped " + Ago(Runs.EndedAt), Palette.Danger),
-        _ => ("Not running", Palette.TextFaint),
+        RunPhase.Stopping => (L("Stopping after this craft"), Palette.Warn),
+        RunPhase.Paused => (L("Paused"), Palette.Warn),
+        RunPhase.Finished => (L($"Finished {Ago(Runs.EndedAt)}"), Palette.Accent),
+        RunPhase.Stopped => (L($"Stopped {Ago(Runs.EndedAt)}"), Palette.Danger),
+        _ => (L("Not running"), Palette.TextFaint),
     };
 
     public override IEnumerable<FooterAction> Actions
@@ -58,40 +59,40 @@ internal sealed class RunPage : Page
             switch (Runs.Phase)
             {
                 case RunPhase.Running:
-                    yield return new FooterAction("Stop", Ui.Kind.Danger, FontAwesomeIcon.Stop, () => Runs.Stop(),
-                        Tooltip: Runs.Crafting ? "Stops once the item being crafted is finished, so no materials are lost."
-                            : Runs.FishingNow && Runs.Fish.View is not { Spear: true } ? "Reels in and stops." : null);
-                    yield return new FooterAction("Pause", Ui.Kind.Secondary, FontAwesomeIcon.Pause, Runs.Pause, Tooltip: PauseTooltip());
+                    yield return new FooterAction(L("Stop"), Ui.Kind.Danger, FontAwesomeIcon.Stop, () => Runs.Stop(),
+                        Tooltip: Runs.Crafting ? L("Stops once the item being crafted is finished, so no materials are lost.")
+                            : Runs.FishingNow && Runs.Fish.View is not { Spear: true } ? L("Reels in and stops.") : null);
+                    yield return new FooterAction(L("Pause"), Ui.Kind.Secondary, FontAwesomeIcon.Pause, Runs.Pause, Tooltip: PauseTooltip());
                     break;
                 case RunPhase.Stopping:
-                    yield return new FooterAction("Stop now", Ui.Kind.Danger, FontAwesomeIcon.Stop, () => Runs.Stop(now: true),
-                        Tooltip: "Stops immediately. If a synthesis is under way you can quit it yourself, which loses its materials.");
+                    yield return new FooterAction(L("Stop now"), Ui.Kind.Danger, FontAwesomeIcon.Stop, () => Runs.Stop(now: true),
+                        Tooltip: L("Stops immediately. If a synthesis is under way you can quit it yourself, which loses its materials."));
                     break;
                 case RunPhase.Pausing:
-                    yield return new FooterAction("Stop", Ui.Kind.Danger, FontAwesomeIcon.Stop, () => Runs.Stop());
-                    yield return new FooterAction("Keep going", Ui.Kind.Secondary, FontAwesomeIcon.Play, Runs.Resume);
+                    yield return new FooterAction(L("Stop"), Ui.Kind.Danger, FontAwesomeIcon.Stop, () => Runs.Stop());
+                    yield return new FooterAction(L("Keep going"), Ui.Kind.Secondary, FontAwesomeIcon.Play, Runs.Resume);
                     break;
                 case RunPhase.Paused:
-                    yield return new FooterAction("Stop", Ui.Kind.Danger, FontAwesomeIcon.Stop, () => Runs.Stop());
-                    yield return new FooterAction("Resume", Ui.Kind.Primary, FontAwesomeIcon.Play, Runs.Resume);
+                    yield return new FooterAction(L("Stop"), Ui.Kind.Danger, FontAwesomeIcon.Stop, () => Runs.Stop());
+                    yield return new FooterAction(L("Resume"), Ui.Kind.Primary, FontAwesomeIcon.Play, Runs.Resume);
                     break;
                 default:
                     var why = Runs.StartBlocker();
-                    yield return new FooterAction("Start", Ui.Kind.Primary, FontAwesomeIcon.Play, Runs.Start, Enabled: why == null, Tooltip: why);
+                    yield return new FooterAction(L("Start"), Ui.Kind.Primary, FontAwesomeIcon.Play, Runs.Start, Enabled: why == null, Tooltip: why);
                     break;
             }
         }
     }
 
     /// <summary>What a pause waits for, in the words of the step under way.</summary>
-    private string PauseTooltip() => Runs.Crafting ? "Finishes the item being crafted, then pauses."
-        : Runs.FishingNow ? Runs.Fish.View is { Spear: true } ? "Finishes this spearfishing node, then pauses." : "Finishes the catch under way and reels in, then pauses."
+    private string PauseTooltip() => Runs.Crafting ? L("Finishes the item being crafted, then pauses.")
+        : Runs.FishingNow ? Runs.Fish.View is { Spear: true } ? L("Finishes this spearfishing node, then pauses.") : L("Finishes the catch under way and reels in, then pauses.")
         : Runs.Stage switch
         {
-            RunStage.Vendors => "Finishes buying from this vendor, then pauses.",
-            RunStage.Retainers => "Finishes with this retainer, then pauses.",
-            RunStage.Hunt => "Finishes this fight, then pauses.",
-            _ => "Finishes the node being gathered, then pauses.",
+            RunStage.Vendors => L("Finishes buying from this vendor, then pauses."),
+            RunStage.Retainers => L("Finishes with this retainer, then pauses."),
+            RunStage.Hunt => L("Finishes this fight, then pauses."),
+            _ => L("Finishes the node being gathered, then pauses."),
         };
 
     public override void Draw()
@@ -131,16 +132,17 @@ internal sealed class RunPage : Page
             var kindsDone = targets.Count(t => Runs.Left(t) == 0);
             var onlyFish = targets.All(t => t.Supply == Supply.Fish);
             Ui.Bar("##gatherprogress", total > 0 ? got / (float)total : 1f, Palette.SupplyColor(onlyFish ? Supply.Fish : Supply.Gather), barW, 8);
-            Ui.Muted($"{got:N0} of {total:N0} {RunEngine.GotWord(targets)}" + (targets.Count > 1 ? $", {kindsDone} of {targets.Count} materials complete" : ""));
+            var gotWord = RunEngine.GotWord(targets);
+            Ui.Muted(targets.Count > 1 ? L($"{got:N0} of {total:N0} {gotWord}, {kindsDone} of {targets.Count} materials complete") : L($"{got:N0} of {total:N0} {gotWord}"));
         }
         var c = Runs.Crafter;
         if (Runs.Stage != RunStage.Learn && c.CraftsTotal > 0)
         {
             Ui.Bar("##craftprogress", c.CraftsDone / (float)c.CraftsTotal, Palette.Accent, barW, 8);
-            Ui.Muted($"{c.CraftsDone} of {c.CraftsTotal} crafts done");
+            Ui.Muted(L($"{c.CraftsDone} of {c.CraftsTotal} crafts done"));
         }
         var left = Runs.TimeLeft();
-        Ui.Muted(Elapsed().TrimStart(',', ' ') + (left is { } l && l > TimeSpan.Zero ? ", " + Core.Logic.Estimating.Estimator.Describe(l) + " left" : ""));
+        Ui.Muted(Elapsed() + (left is { } l && l > TimeSpan.Zero ? ", " + L($"{Core.Logic.Estimating.Estimator.Describe(l)} left") : ""));
         Ui.EndCard();
         OtherPluginsNotice.Draw(Context);
 
@@ -169,7 +171,7 @@ internal sealed class RunPage : Page
         Ui.BeginCard();
         Ui.Icon(FontAwesomeIcon.Fish, water);
         ImGui.SameLine(0, 10 * s);
-        using (Ui.F.Strong.Push()) Ui.Text(v.Spear ? "Spearfishing" : "Fishing");
+        using (Ui.F.Strong.Push()) Ui.Text(v.Spear ? L("Spearfishing") : L("Fishing"));
         if (Runs.Fish.Status.Length > 0)
         {
             ImGui.SameLine(0, 10 * s);
@@ -198,14 +200,16 @@ internal sealed class RunPage : Page
             using (Ui.F.Strong.Push())
             {
                 dl.AddText(new Vector2(col, y), Palette.U32(Palette.Text), catalog.ItemName(v.Fish));
-                var caught = $"{v.Caught:N0} caught";
+                var caught = L($"{v.Caught:N0} caught");
                 dl.AddText(new Vector2(right - ImGui.CalcTextSize(caught).X, y), Palette.U32(v.Caught > 0 ? Palette.Accent : Palette.TextMuted), caught);
             }
             y += nameH + 2 * s;
             using (Ui.F.Small.Push())
             {
                 if (v.Spot.Length > 0) dl.AddText(new Vector2(col, y), Palette.U32(Palette.TextMuted), v.Spot);
-                var tries = v.Spear ? $"{v.Casts:N0} {(v.Casts == 1 ? "node" : "nodes")}" : $"{v.Casts:N0} {(v.Casts == 1 ? "cast" : "casts")}";
+                var tries = v.Spear
+                    ? (v.Casts == 1 ? L($"{v.Casts:N0} node") : L($"{v.Casts:N0} nodes"))
+                    : (v.Casts == 1 ? L($"{v.Casts:N0} cast") : L($"{v.Casts:N0} casts"));
                 dl.AddText(new Vector2(right - ImGui.CalcTextSize(tries).X, y), Palette.U32(Palette.TextMuted), tries);
             }
             y = MathF.Max(y + spotH, origin.Y + icon);
@@ -223,7 +227,7 @@ internal sealed class RunPage : Page
             if (intuition is { } left)
             {
                 if (v.Window.Length > 0) ImGui.SameLine(0, 6 * s);
-                Ui.Chip($"Fisher's Intuition, {Clock(left)} left", Palette.SupplyColor(Supply.GatherTimed), FontAwesomeIcon.Eye);
+                Ui.Chip(L($"Fisher's Intuition, {Clock(left)} left"), Palette.SupplyColor(Supply.GatherTimed), FontAwesomeIcon.Eye);
             }
             y += 20 * s;
             above = true;
@@ -235,23 +239,24 @@ internal sealed class RunPage : Page
             if (above) y += gap;
             var h = 24 * s;
             float labelW;
+            var baitLabel = L("Bait");
             using (Ui.F.Small.Push())
             {
-                labelW = ImGui.CalcTextSize("Bait").X;
-                dl.AddText(new Vector2(col, y + (h - ImGui.GetTextLineHeight()) / 2), Palette.U32(Palette.TextMuted), "Bait");
+                labelW = ImGui.CalcTextSize(baitLabel).X;
+                dl.AddText(new Vector2(col, y + (h - ImGui.GetTextLineHeight()) / 2), Palette.U32(Palette.TextMuted), baitLabel);
             }
             var bx = col + labelW + 10 * s;
             var bi = 20 * s;
             Ui.DrawItemIcon(dl, catalog.ItemIcon(v.Bait), new Vector2(bx, y + (h - bi) / 2), bi);
             var ty = y + (h - ImGui.GetTextLineHeight()) / 2;
             dl.AddText(new Vector2(bx + bi + 8 * s, ty), Palette.U32(Palette.Text), catalog.ItemName(v.Bait));
-            var left = v.BaitInBags <= 0 ? "none left" : $"{v.BaitInBags:N0} left";
+            var left = v.BaitInBags <= 0 ? L("none left") : L($"{v.BaitInBags:N0} left");
             var color = v.BaitInBags <= 0 ? Palette.Danger : v.BaitInBags < LowBait ? Palette.Warn : Palette.TextMuted;
             using (Ui.F.Strong.Push()) dl.AddText(new Vector2(right - ImGui.CalcTextSize(left).X, ty), Palette.U32(color), left);
             if (ImGui.IsMouseHoveringRect(new Vector2(col, y), new Vector2(right, y + h)) && ImGui.IsWindowHovered())
                 Ui.ShowTooltip(Config.Fishing.BuyBait
-                    ? "The bait the run casts with, counted in your main bags. More is bought from a gil vendor when it runs out."
-                    : "The bait the run casts with, counted in your main bags. Buying bait is off in Settings.");
+                    ? L("The bait the run casts with, counted in your main bags. More is bought from a gil vendor when it runs out.")
+                    : L("The bait the run casts with, counted in your main bags. Buying bait is off in Settings."));
             y += h;
         }
 
@@ -271,17 +276,17 @@ internal sealed class RunPage : Page
     private string FishChip(uint itemId, int remaining)
     {
         var fish = Plans.Catalog?.Gather.Fish(itemId);
-        var label = fish?.Spear == true ? "spearfish" : "fish";
+        var label = fish?.Spear == true ? L("spearfish") : L("fish");
         if (remaining == 0) return label;
-        if (Runs.Fish.Unreachable.Contains(itemId)) return label + ", can't be caught now";
+        if (Runs.Fish.Unreachable.Contains(itemId)) return L($"{label}, can't be caught now");
         return Runs.FishWait(itemId) switch
         {
             null => label,
-            { } w when w == TimeSpan.Zero => label + ", biting now",
+            { } w when w == TimeSpan.Zero => L($"{label}, biting now"),
             // No window to count down to yet (its spot is resting, say): weather only when the fish has a weather rule.
-            { } w when w == TimeSpan.MaxValue => label + (fish is { } f && (f.Weather.Count > 0 || f.PreviousWeather.Count > 0)
-                ? ", waiting for its weather" : ", waiting for its window"),
-            { } w => label + ", bites in " + Core.Logic.Estimating.Estimator.Describe(w).Replace("about ", ""),
+            { } w when w == TimeSpan.MaxValue => fish is { } f && (f.Weather.Count > 0 || f.PreviousWeather.Count > 0)
+                ? L($"{label}, waiting for its weather") : L($"{label}, waiting for its window"),
+            { } w => L($"{label}, bites in {Core.Logic.Estimating.Estimator.Describe(w).Replace("about ", "")}"),
         };
     }
 
@@ -296,7 +301,7 @@ internal sealed class RunPage : Page
         Ui.BeginCard();
         Ui.Icon(onlyFish ? FontAwesomeIcon.Fish : FontAwesomeIcon.Leaf, Palette.SupplyColor(onlyFish ? Supply.Fish : Supply.Gather));
         ImGui.SameLine(0, 10 * s);
-        using (Ui.F.Strong.Push()) Ui.Text(onlyFish ? "Fish to catch" : fish > 0 ? "Gathering and fishing" : "Gathering");
+        using (Ui.F.Strong.Push()) Ui.Text(onlyFish ? L("Fish to catch") : fish > 0 ? L("Gathering and fishing") : L("Gathering"));
         // The fisher's own status is on the Fishing card.
         if (!onlyFish && !Runs.FishingNow)
         {
@@ -322,7 +327,7 @@ internal sealed class RunPage : Page
                 var givenUp = t.Supply == Supply.Fish && remaining > 0 && Runs.Fish.Unreachable.Contains(t.ItemId);
                 Ui.Chip(t.Supply == Supply.Fish ? FishChip(t.ItemId, remaining) : Palette.SupplyLabel(t.Supply), givenUp ? Palette.Warn : Palette.SupplyColor(t.Supply));
             }
-            var label = remaining == 0 ? "done" : $"{remaining:N0} left";
+            var label = remaining == 0 ? L("done") : L($"{remaining:N0} left");
             using (Ui.F.Strong.Push())
             {
                 var lw = ImGui.CalcTextSize(label).X;
@@ -368,18 +373,21 @@ internal sealed class RunPage : Page
             var right = start.X + width;
             if (src.Waiting > 0)
             {
-                var wait = $"{src.Waiting} to reduce";
+                var wait = L($"{src.Waiting} to reduce");
                 var ww = ImGui.CalcTextSize(wait).X;
                 dl.AddText(new Vector2(right - ww, ty), Palette.U32(Palette.SupplyColor(Supply.Reduce)), wait);
                 right -= ww + 14 * s;
             }
             var state = (src.Zone.Length > 0 ? src.Zone + ", " : "") + src.State;
             while (state.Length > 4 && x + ImGui.CalcTextSize(state).X > right) state = state[..^2].TrimEnd() + "…";
-            var live = src.State.StartsWith("node up") || src.State.StartsWith("bites now");
+            var live = src.State.StartsWith(L("node up now")) || src.State.StartsWith(L("bites now"));
             dl.AddText(new Vector2(x, ty), Palette.U32(src.Problem ? Palette.Warn : live ? Palette.Accent : Palette.TextMuted), state);
             if (ImGui.IsMouseHoveringRect(start, new Vector2(start.X + width, start.Y + h)))
-                Ui.ShowTooltip($"{name} ({job}{(src.Zone.Length > 0 ? ", " + src.Zone : "")}): {src.State}."
-                               + (src.Waiting > 0 ? $" {src.Waiting} in the bags, reduced before the run gathers or fishes more." : ""));
+            {
+                var zoneBit = src.Zone.Length > 0 ? ", " + src.Zone : "";
+                Ui.ShowTooltip(L($"{name} ({job}{zoneBit}): {src.State}.")
+                               + (src.Waiting > 0 ? " " + L($"{src.Waiting} in the bags, reduced before the run gathers or fishes more.") : ""));
+            }
             ImGui.SetCursorScreenPos(new Vector2(start.X, start.Y + h));
             ImGui.Dummy(new Vector2(width, 0));
         }
@@ -395,9 +403,9 @@ internal sealed class RunPage : Page
         Ui.BeginCard();
         Ui.Icon(FontAwesomeIcon.Hammer, Palette.Accent);
         ImGui.SameLine(0, 10 * s);
-        using (Ui.F.Strong.Push()) Ui.Text("Crafting");
+        using (Ui.F.Strong.Push()) Ui.Text(L("Crafting"));
         ImGui.SameLine(0, 10 * s);
-        Ui.Muted("rotations by Raphael");
+        Ui.Muted(L("rotations by Raphael"));
         ImGui.Dummy(new Vector2(0, 2 * s));
 
         if (c.Current is { } cur)
@@ -406,11 +414,13 @@ internal sealed class RunPage : Page
             ImGui.SameLine(0, 12 * s);
             ImGui.BeginGroup();
             using (Ui.F.Strong.Push()) Ui.Text(catalog.ItemName(cur.Recipe.ItemId));
-            Ui.Chip($"{cur.Recipe.Job.Abbreviation()}, craft {Math.Min(c.DoneThisRecipe + 1, cur.Crafts)} of {cur.Crafts}", Palette.JobColor(cur.Recipe.Job));
+            var jobAbbreviation = cur.Recipe.Job.Abbreviation();
+            var craftNumber = Math.Min(c.DoneThisRecipe + 1, cur.Crafts);
+            Ui.Chip(L($"{jobAbbreviation}, craft {craftNumber} of {cur.Crafts}"), Palette.JobColor(cur.Recipe.Job));
             if (c.CurrentAction.Length > 0)
             {
                 ImGui.SameLine(0, 6 * s);
-                Ui.Chip($"{c.CurrentAction}, step {c.ActionNumber} of {c.ActionCount}", Palette.TextMuted);
+                Ui.Chip(L($"{c.CurrentAction}, step {c.ActionNumber} of {c.ActionCount}"), Palette.TextMuted);
             }
             ImGui.EndGroup();
             ImGui.Dummy(new Vector2(0, 4 * s));
@@ -434,7 +444,7 @@ internal sealed class RunPage : Page
         var ty = start.Y + (h - ImGui.GetTextLineHeight()) / 2;
         var finished = skipped == null && done >= job.Crafts;
         dl.AddText(new Vector2(start.X + 32 * s, ty), Palette.U32(finished ? Palette.TextMuted : Palette.Text), catalog.ItemName(job.Recipe.ItemId));
-        var label = skipped != null ? "skipped: " + skipped : finished ? $"{done} crafted" : $"{done} of {job.Crafts}";
+        var label = skipped != null ? L($"skipped: {skipped}") : finished ? L($"{done} crafted") : L($"{done} of {job.Crafts}");
         if (duration is { } d && !finished && skipped == null) label += ", " + Core.Logic.Estimating.Estimator.Describe(d);
         var col = skipped != null ? Palette.Warn : finished ? Palette.Accent : Palette.TextMuted;
         using (Ui.F.Small.Push())
@@ -451,7 +461,7 @@ internal sealed class RunPage : Page
         if (Runs.Log.Count == 0) return;
         var s = Ui.S;
         Ui.BeginCard();
-        using (Ui.F.Strong.Push()) Ui.Text("What happened");
+        using (Ui.F.Strong.Push()) Ui.Text(L("What happened"));
         ImGui.Dummy(new Vector2(0, 2 * s));
         foreach (var e in Runs.Log.Take(25))
         {
@@ -466,15 +476,15 @@ internal sealed class RunPage : Page
     {
         if (Runs.StartedAt is not { } start) return "";
         var span = (Runs.EndedAt ?? DateTime.Now) - start;
-        var minutes = span.TotalMinutes < 1 ? "under a minute" : $"{(int)span.TotalMinutes} min";
-        return Runs.EndedAt != null ? ", took " + minutes : ", " + minutes + " so far";
+        var minutes = span.TotalMinutes < 1 ? L("under a minute") : L($"{(int)span.TotalMinutes} min");
+        return Runs.EndedAt != null ? L($"took {minutes}") : L($"{minutes} so far");
     }
 
     private static string Ago(DateTime? at)
     {
         if (at is not { } t) return "";
         var span = DateTime.Now - t;
-        return span.TotalMinutes < 1 ? "just now" : span.TotalHours < 1 ? $"{(int)span.TotalMinutes} min ago" : t.ToString("HH:mm");
+        return span.TotalMinutes < 1 ? L("just now") : span.TotalHours < 1 ? L($"{(int)span.TotalMinutes} min ago") : t.ToString("HH:mm");
     }
 
     // ------------------------------------------------------------------ preview
@@ -482,7 +492,7 @@ internal sealed class RunPage : Page
     private void DrawPreview()
     {
         var s = Ui.S;
-        Ui.Heading("Run", "A run takes the order from start to finish in these steps and stops on its own when the order is done.");
+        Ui.Heading(L("Run"), L("A run takes the order from start to finish in these steps and stops on its own when the order is done."));
         ImGui.Dummy(new Vector2(0, 4 * s));
         OtherPluginsNotice.Draw(Context, startBlockerShown: true);
 
@@ -491,7 +501,7 @@ internal sealed class RunPage : Page
         Ui.Icon(why == null ? FontAwesomeIcon.InfoCircle : FontAwesomeIcon.ExclamationTriangle, why == null ? Palette.Accent : Palette.Warn);
         ImGui.SameLine(0, 10 * s);
         Ui.Wrapped(why == null
-            ? "A run takes items from your retainers, reads any books, buys from vendors, gathers and fishes (crafting while timed nodes and fish windows are closed) and crafts the rest. Monster drops are farmed with the combat job from Settings."
+            ? L("A run takes items from your retainers, reads any books, buys from vendors, gathers and fishes (crafting while timed nodes and fish windows are closed) and crafts the rest. Monster drops are farmed with the combat job from Settings.")
             : why, Palette.Text);
         Ui.EndCard();
 
@@ -499,27 +509,42 @@ internal sealed class RunPage : Page
         var land = plan.Count(Supply.Gather) + plan.Count(Supply.GatherTimed);
         var fish = plan.Count(Supply.Fish);
         var gatherParts = new List<string>();
-        if (land > 0) gatherParts.Add(land == 1 ? "1 material to gather" : $"{land} materials to gather");
-        if (fish > 0) gatherParts.Add(fish == 1 ? "1 kind of fish to catch" : $"{fish} kinds of fish to catch");
+        if (land > 0) gatherParts.Add(land == 1 ? L("1 material to gather") : L($"{land} materials to gather"));
+        if (fish > 0) gatherParts.Add(fish == 1 ? L("1 kind of fish to catch") : L($"{fish} kinds of fish to catch"));
         var reduce = plan.Count(Supply.Reduce);
-        if (reduce > 0) gatherParts.Add(reduce == 1 ? "1 material from aetherial reduction" : $"{reduce} materials from aetherial reduction");
-        var gatherDetail = gatherParts.Count == 0 ? "Nothing to gather." : string.Join(" and ", gatherParts) + ".";
-        if (fish > 0) gatherDetail += " Fish are caught with your Fisher gearset and the bait from the plan.";
+        if (reduce > 0) gatherParts.Add(reduce == 1 ? L("1 material from aetherial reduction") : L($"{reduce} materials from aetherial reduction"));
+        var gatherDetail = gatherParts.Count == 0 ? L("Nothing to gather.") : string.Join(L(" and "), gatherParts) + ".";
+        if (fish > 0) gatherDetail += " " + L("Fish are caught with your Fisher gearset and the bait from the plan.");
         var crafts = plan.CraftSteps.Sum(l => l.Crafts);
+        var learnCount = plan.Learn.Count;
+        var learnBought = plan.Learn.Count(l => l.WillBuy);
+        var learnDetail = learnCount == 0 ? L("No books needed.")
+            : learnBought > 0 ? L($"{learnCount} master books or folklore tomes to read first, {learnBought} bought at an exchange first.")
+            : L($"{learnCount} master books or folklore tomes to read first.");
+        var scripItems = plan.Count(Supply.Exchange);
+        var earnsScrips = Plans.ScripTasks.Count > 0;
+        var scripDetail = scripItems == 0 ? L("Nothing to buy with scrips.")
+            : scripItems == 1 ? earnsScrips ? L("1 item from scrip exchanges, with scrips earned from collectables first.") : L("1 item from scrip exchanges.")
+            : earnsScrips ? L($"{scripItems} items from scrip exchanges, with scrips earned from collectables first.") : L($"{scripItems} items from scrip exchanges.");
+        var vendorItems = plan.Count(Supply.Vendor);
+        var vendorDetail = vendorItems > 0 ? L($"{vendorItems} items for about {plan.VendorGil:N0} gil.") : L("Nothing to buy for this order.");
+        var dropItems = plan.Count(Supply.Drop);
+        var combatJob = Config.Combat.ClassJob == 0 ? L("the combat job picked in Settings") : Core.Logic.Character.ClassJobs.Abbreviation(Config.Combat.ClassJob);
+        var dropDetail = dropItems > 0 ? L($"{dropItems} items from monsters, fought as {combatJob}.") : L("No monster drops needed.");
+        var craftDetail = crafts > 0
+            ? L($"{crafts} crafts with Raphael rotations, ingredients first.")
+              + (Config.Places.List.Any(p => p.CraftHere) ? " " + PlaceChoice.OrderCraftRule(Config.Places.WhenNoPlace, Config.Places.RandomOrderCraftingPlace) : "")
+            : L("Nothing to craft.");
         var steps = new (FontAwesomeIcon Icon, string Title, string Detail, bool Active, bool Available)[]
         {
-            (FontAwesomeIcon.Box, "Take items from retainers", Config.Stock.Retainers ? "Opens your retainers at a summoning bell and takes out what the order can use." : "Off in Settings.", Config.Stock.Retainers, true),
-            (FontAwesomeIcon.Book, "Learn books", plan.Learn.Count > 0 ? $"{plan.Learn.Count} master books or folklore tomes to read first" + (plan.Learn.Count(l => l.WillBuy) is > 0 and var buy ? $", {buy} bought at an exchange first." : ".") : "No books needed.", plan.Learn.Count > 0, true),
-            (FontAwesomeIcon.Coins, "Buy with scrips", plan.Count(Supply.Exchange) is > 0 and var scripItems
-                ? $"{scripItems} {(scripItems == 1 ? "item" : "items")} from scrip exchanges" + (Plans.ScripTasks.Count > 0 ? ", with scrips earned from collectables first." : ".")
-                : "Nothing to buy with scrips.", plan.Count(Supply.Exchange) > 0, true),
-            (FontAwesomeIcon.Store, "Buy from vendors", plan.Count(Supply.Vendor) > 0 ? $"{plan.Count(Supply.Vendor)} items for about {plan.VendorGil:N0} gil." : "Nothing to buy for this order.", plan.Count(Supply.Vendor) > 0, true),
-            (FontAwesomeIcon.Paw, "Farm monster drops", plan.Count(Supply.Drop) > 0 ? $"{plan.Count(Supply.Drop)} items from monsters, fought as {(Config.Combat.ClassJob == 0 ? "the combat job picked in Settings" : Core.Logic.Character.ClassJobs.Abbreviation(Config.Combat.ClassJob))}." : "No monster drops needed.", plan.Count(Supply.Drop) > 0, true),
-            (fish > 0 && land == 0 ? FontAwesomeIcon.Fish : FontAwesomeIcon.Leaf, fish == 0 ? "Gather" : land == 0 ? "Fish" : "Gather and fish",
+            (FontAwesomeIcon.Box, L("Take items from retainers"), Config.Stock.Retainers ? L("Opens your retainers at a summoning bell and takes out what the order can use.") : L("Off in Settings."), Config.Stock.Retainers, true),
+            (FontAwesomeIcon.Book, L("Learn books"), learnDetail, learnCount > 0, true),
+            (FontAwesomeIcon.Coins, L("Buy with scrips"), scripDetail, scripItems > 0, true),
+            (FontAwesomeIcon.Store, L("Buy from vendors"), vendorDetail, vendorItems > 0, true),
+            (FontAwesomeIcon.Paw, L("Farm monster drops"), dropDetail, dropItems > 0, true),
+            (fish > 0 && land == 0 ? FontAwesomeIcon.Fish : FontAwesomeIcon.Leaf, fish == 0 ? L("Gather") : land == 0 ? L("Fish") : L("Gather and fish"),
                 gatherDetail, land + fish > 0, true),
-            (FontAwesomeIcon.Hammer, "Craft", crafts > 0 ? $"{crafts} crafts with Raphael rotations, ingredients first."
-                + (Config.Places.List.Any(p => p.CraftHere) ? " " + PlaceChoice.OrderCraftRule(Config.Places.WhenNoPlace, Config.Places.RandomOrderCraftingPlace) : "")
-                : "Nothing to craft.", crafts > 0, true),
+            (FontAwesomeIcon.Hammer, L("Craft"), craftDetail, crafts > 0, true),
         };
 
         for (var i = 0; i < steps.Length; i++)
@@ -540,7 +565,7 @@ internal sealed class RunPage : Page
             ImGui.SetCursorScreenPos(pos + new Vector2(46 * s, 4 * s));
             ImGui.BeginGroup();
             using (Ui.F.Strong.Push()) Ui.Text(st.Title, st.Active ? Palette.Text : Palette.TextFaint);
-            if (!st.Available && st.Active) { ImGui.SameLine(0, 8 * s); Ui.Chip("coming later", Palette.TextMuted); }
+            if (!st.Available && st.Active) { ImGui.SameLine(0, 8 * s); Ui.Chip(L("coming later"), Palette.TextMuted); }
             Ui.Wrapped(st.Detail, Palette.TextMuted, 520 * s);
             ImGui.EndGroup();
             ImGui.SetCursorScreenPos(new Vector2(pos.X, ImGui.GetItemRectMax().Y + 14 * s));
@@ -548,16 +573,16 @@ internal sealed class RunPage : Page
 
         // Travel tools, so movement and teleport can be tried before they are used in a run.
         ImGui.Dummy(new Vector2(0, 4 * s));
-        using (Ui.F.Strong.Push()) Ui.Text("Travel tools");
-        Ui.Wrapped($"Type /prov tp followed by an aetheryte name to teleport with Provenance's own teleport, or place a map flag and type /prov flag to walk there with {Vnav.Name}.", Palette.TextMuted);
+        using (Ui.F.Strong.Push()) Ui.Text(L("Travel tools"));
+        Ui.Wrapped(L($"Type /prov tp followed by an aetheryte name to teleport with Provenance's own teleport, or place a map flag and type /prov flag to walk there with {Vnav.Name}."), Palette.TextMuted);
         var nav = Vnav.Name;
-        var vnav = !Vnav.Available ? ($"{nav} not loaded", Palette.Danger)
-            : Vnav.Ready ? ($"{nav} ready", Palette.Accent)
-            : Vnav.BuildProgress >= 0 ? ($"{nav} building {Vnav.BuildProgress:P0}", Palette.Warn)
-            : ($"{nav} loading", Palette.Warn);
+        var vnav = !Vnav.Available ? (L($"{nav} not loaded"), Palette.Danger)
+            : Vnav.Ready ? (L($"{nav} ready"), Palette.Accent)
+            : Vnav.BuildProgress >= 0 ? (L($"{nav} building {Vnav.BuildProgress:P0}"), Palette.Warn)
+            : (L($"{nav} loading"), Palette.Warn);
         Ui.Chip(vnav.Item1, vnav.Item2);
         ImGui.SameLine(0, 6 * s);
         var tp = Teleporter.Blocked();
-        Ui.Chip(tp == null ? "teleport available" : "teleport blocked: " + tp, tp == null ? Palette.Accent : Palette.Warn);
+        Ui.Chip(tp == null ? L("teleport available") : L($"teleport blocked: {tp}"), tp == null ? Palette.Accent : Palette.Warn);
     }
 }

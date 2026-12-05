@@ -9,6 +9,7 @@ using Lumina.Excel;
 using Provenance.Core.Game;
 using Provenance.Modules.Cosmic.Data;
 using Provenance.Modules.Cosmic.Logic;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Cosmic.Run;
 
@@ -57,7 +58,7 @@ internal sealed unsafe class PlanetTrip : Core.Data.IExchangeTrip
         travel.GoTo("Bestways Burrow", CosmicData.MareLamentorum, new Vector2(crystal?.X ?? 0, crystal?.Z ?? 0), 7f,
             () => Interact.Crystal(CosmicData.BestwaysBurrow)?.Position);
         step = Step.ToBurrow;
-        Status = "Going to Bestways Burrow";
+        Status = L("Going to Bestways Burrow");
     }
 
     public void Cancel()
@@ -139,7 +140,7 @@ internal sealed unsafe class PlanetTrip : Core.Data.IExchangeTrip
             case Step.ToCruiser:
                 travel.Tick();
                 Status = travel.Status;
-                if (travel.Current == Travel.State.Failed) { Fail(travel.Failure ?? "Couldn't get there."); return; }
+                if (travel.Current == Travel.State.Failed) { Fail(travel.Failure ?? L("Couldn't get there.")); return; }
                 if (travel.Current != Travel.State.Arrived) return;
                 step = step == Step.ToBurrow ? Step.BurrowTalk : Step.CruiserTalk;
                 if (step == Step.CruiserTalk) boarding.Arrive(DateTime.UtcNow);
@@ -163,14 +164,14 @@ internal sealed unsafe class PlanetTrip : Core.Data.IExchangeTrip
             // The target's entry first, then any planet's (that's the newest; Cruisingway takes it from there).
             var labels = new System.Collections.Generic.List<string> { BurrowText(target) };
             foreach (var p in Planets.All) labels.Add(BurrowText(p));
-            if (Interact.Choose(labels)) { Status = "Travelling to the planet"; Wait(1.5); return; }
-            Fail("The aetheryte's menu had no way to the planets (is the quest \"" + Game.Cosmic.UnlockQuestName(Planet.SinusArdorum) + "\" done?).");
+            if (Interact.Choose(labels)) { Status = L("Travelling to the planet"); Wait(1.5); return; }
+            Fail(L($"The aetheryte's menu had no way to the planets (is the quest \"{Game.Cosmic.UnlockQuestName(Planet.SinusArdorum)}\" done?)."));
             return;
         }
         if (Interact.SkipTalk()) { Wait(0.3); return; }
-        if (DateTime.UtcNow > deadline || ++tries > 6) { Fail("Couldn't use the Bestways Burrow aetheryte."); return; }
+        if (DateTime.UtcNow > deadline || ++tries > 6) { Fail(L("Couldn't use the Bestways Burrow aetheryte.")); return; }
         if (Interact.Crystal(CosmicData.BestwaysBurrow) is { } crystal) Interact.With(crystal, travels: true);
-        Status = "Using the aetheryte";
+        Status = L("Using the aetheryte");
         Wait(1.5);
     }
 
@@ -178,12 +179,12 @@ internal sealed unsafe class PlanetTrip : Core.Data.IExchangeTrip
     {
         step = Step.Landing;
         deadline = DateTime.UtcNow.AddSeconds(90);
-        Status = "Landing";
+        Status = L("Landing");
     }
 
     private void Landing()
     {
-        if (DateTime.UtcNow >= deadline) { Fail("Didn't arrive on a planet."); return; }
+        if (DateTime.UtcNow >= deadline) { Fail(L("Didn't arrive on a planet.")); return; }
         if (ChangingArea || Services.Objects.LocalPlayer == null || Game.Cosmic.CurrentPlanet is not { } here) { Wait(0.5); return; }
         if (here == target) { step = Step.Done; Status = "On " + target.Name(); return; }
         Wait(2); // the planet's objects come in a moment after landing
@@ -197,7 +198,7 @@ internal sealed unsafe class PlanetTrip : Core.Data.IExchangeTrip
         travel.GoTo("Cruisingway", npc.Territory, new Vector2(npc.Position.X, npc.Position.Z), CruiserRange,
             () => Interact.Nearest(ObjectKind.EventNpc, id => id == npc.Id)?.Position, npc.Position.Y);
         step = Step.ToCruiser;
-        Status = "Going to Cruisingway";
+        Status = L("Going to Cruisingway");
     }
 
     /// <summary>"Travel to another cosmic exploration area", then the planet in the picker.</summary>
@@ -209,7 +210,7 @@ internal sealed unsafe class PlanetTrip : Core.Data.IExchangeTrip
         if (ChangingArea || Services.Objects.LocalPlayer == null) return;
         var here = Game.Cosmic.CurrentPlanet;
         if (here == target) { StopTravel(); Landed(); return; }
-        if (here != departure) { Fail("Left " + departure.Name() + " before boarding with Cruisingway."); return; }
+        if (here != departure) { Fail(L($"Left {departure.Name()} before boarding with Cruisingway.")); return; }
 
         var window = BoardingWindow();
         var events = EventFramework.Instance();
@@ -222,7 +223,7 @@ internal sealed unsafe class PlanetTrip : Core.Data.IExchangeTrip
         {
             case CruiserAction.Dismount:
                 const uint dismount = 23;
-                Status = "Getting off the mount beside Cruisingway";
+                Status = L("Getting off the mount beside Cruisingway");
                 if (GameState.CanUse(ActionType.GeneralAction, dismount)) GameState.Use(ActionType.GeneralAction, dismount);
                 return;
             case CruiserAction.Interact:
@@ -233,8 +234,8 @@ internal sealed unsafe class PlanetTrip : Core.Data.IExchangeTrip
                 var sent = Interact.With(npc, travels: true);
                 boarding.Attempted(now, actor, sent);
                 DebugLog.Write("travel", $"Cruisingway at {distance:0.0} yalms on foot: interaction {(sent ? "accepted" : "withheld or declined")}");
-                if (!sent && Interact.Refusal(npc) is { } why) { Fail($"Couldn't talk to Cruisingway: {why}."); return; }
-                Status = "Talking to Cruisingway";
+                if (!sent && Interact.Refusal(npc) is { } why) { Fail(L($"Couldn't talk to Cruisingway: {why}.")); return; }
+                Status = L("Talking to Cruisingway");
                 return;
             case CruiserAction.AdvanceTalk:
                 Interact.StopApproach(boarding.Actor);
@@ -243,7 +244,7 @@ internal sealed unsafe class PlanetTrip : Core.Data.IExchangeTrip
                 return;
             case CruiserAction.SelectTravel:
                 Interact.StopApproach(boarding.Actor);
-                if (!Interact.Choose(new[] { CruiserText })) Fail("Cruisingway's menu had no way to another planet.");
+                if (!Interact.Choose(new[] { CruiserText })) Fail(L("Cruisingway's menu had no way to another planet."));
                 else resumeTo = null;
                 return;
             case CruiserAction.SelectPlanet:
@@ -253,7 +254,7 @@ internal sealed unsafe class PlanetTrip : Core.Data.IExchangeTrip
                     Callback.Fire(picker, true, 11, (int)target, 1);
                     step = Step.Warping;
                     deadline = now.AddSeconds(60);
-                    Status = "Flying to " + target.Name();
+                    Status = L($"Flying to {target.Name()}");
                     Wait(1);
                 }
                 return;
@@ -275,7 +276,7 @@ internal sealed unsafe class PlanetTrip : Core.Data.IExchangeTrip
     {
         if (ChangingArea) { Landed(); return; }
         if (Game.Cosmic.CurrentPlanet == target) { step = Step.Done; Status = "On " + target.Name(); return; }
-        if (DateTime.UtcNow >= deadline) { Fail("The flight to " + target.Name() + " didn't start."); return; }
+        if (DateTime.UtcNow >= deadline) { Fail(L($"The flight to {target.Name()} didn't start.")); return; }
         if (!AnswerTravel()) Wait(0.5);
     }
 
@@ -293,8 +294,8 @@ internal sealed unsafe class PlanetTrip : Core.Data.IExchangeTrip
         switch (Questions.Answer(TravelQuestions.Value))
         {
             case QuestionAnswer.Answered: Wait(1); return true;
-            case QuestionAnswer.NotOurs: Fail($"Stopped the trip: {Questions.NotOursReason}."); return true;
-            case QuestionAnswer.Unclickable: Fail($"Stopped the trip: {Questions.UnclickableReason}."); return true;
+            case QuestionAnswer.NotOurs: Fail(L($"Stopped the trip: {Questions.NotOursReason}.")); return true;
+            case QuestionAnswer.Unclickable: Fail(L($"Stopped the trip: {Questions.UnclickableReason}.")); return true;
             default: return false;
         }
     }
@@ -310,10 +311,10 @@ internal sealed unsafe class PlanetTrip : Core.Data.IExchangeTrip
     private void Wait(double seconds) => waitUntil = DateTime.UtcNow.AddSeconds(seconds);
 
     /// <summary>"Travel to Phaenna" (the aetheryte's entry for a planet, in the client language).</summary>
-    private static string BurrowText(Planet p) => Text("transport/AetheryteBestwaysBurrow", 1 + (uint)p) is { Length: > 0 } t ? t : "Travel to " + p.Name();
+    private static string BurrowText(Planet p) => Text("transport/AetheryteBestwaysBurrow", 1 + (uint)p) is { Length: > 0 } t ? t : L($"Travel to {p.Name()}");
 
     /// <summary>Cruisingway's "Travel to another cosmic exploration area".</summary>
-    private static string CruiserText => Text("custom/009/CtsWksEntrance_00921", 18) is { Length: > 0 } t ? t : "another cosmic exploration area";
+    private static string CruiserText => Text("custom/009/CtsWksEntrance_00921", 18) is { Length: > 0 } t ? t : L("another cosmic exploration area");
 
     private static string Text(string sheet, uint row)
     {

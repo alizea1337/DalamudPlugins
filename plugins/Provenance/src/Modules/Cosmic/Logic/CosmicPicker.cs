@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Cosmic.Logic;
 
@@ -227,10 +228,10 @@ public static class CosmicPicker
     /// <summary>"Class B opens at level 90 and after 4 different class C missions".</summary>
     public static string RankRequirement(MissionRank rank) => rank switch
     {
-        MissionRank.D => "Class D opens at level 10",
-        MissionRank.C => "Class C opens at level 50, after 3 different class D missions",
-        MissionRank.B => "Class B opens at level 90, after 4 different class C missions",
-        _ => "Class A opens at level 100, after 5 different class B missions, 3 of them gold",
+        MissionRank.D => L("Class D opens at level 10"),
+        MissionRank.C => L("Class C opens at level 50, after 3 different class D missions"),
+        MissionRank.B => L("Class B opens at level 90, after 4 different class C missions"),
+        _ => L("Class A opens at level 100, after 5 different class B missions, 3 of them gold"),
     };
 
     /// <summary>
@@ -283,7 +284,7 @@ public static class CosmicPicker
         foreach (var m in missions)
         {
             var j = judge(m);
-            if (j == null) { skipped.Add(new SkippedMission(m, "Still working out the best rotation")); continue; }
+            if (j == null) { skipped.Add(new SkippedMission(m, L("Still working out the best rotation"))); continue; }
             if (j.Tier == Tier.None) { skipped.Add(new SkippedMission(m, j.Reason)); continue; }
             var rec = record(m.Id);
             var seconds = rec is { Total: > 0 } ? rec.AverageSeconds : j.Seconds;
@@ -295,10 +296,10 @@ public static class CosmicPicker
         var pool = anyTier ? judged.Where(c => c.Judgement.Tier >= Tier.Bronze && c.Value > 0).ToList()
             : judged.Where(c => c.Mission.Mastery || (gold.Count > 0 ? c.Judgement.Tier == Tier.Gold : c.Judgement.Tier == Tier.Silver)).ToList();
         foreach (var c in judged.Except(pool))
-            skipped.Add(new SkippedMission(c.Mission, anyTier ? "Brings nothing the goal still needs at the tier it reaches: " + c.Judgement.Reason
+            skipped.Add(new SkippedMission(c.Mission, anyTier ? L($"Brings nothing the goal still needs at the tier it reaches: {c.Judgement.Reason}")
                 : c.Judgement.Tier == Tier.Silver
-                ? "Only silver with this gear: " + c.Judgement.Reason
-                : "Only bronze with this gear: " + c.Judgement.Reason));
+                ? L($"Only silver with this gear: {c.Judgement.Reason}")
+                : L($"Only bronze with this gear: {c.Judgement.Reason}")));
         return new MissionRanking(pool.OrderByDescending(c => c.ValuePerHour).ThenByDescending(c => c.Value).ThenByDescending(c => c.CreditsPerHour).ToList(), skipped,
             pool.Count > 0 && pool.All(c => !c.Mission.Mastery && c.Judgement.Tier == Tier.Silver));
     }
@@ -319,9 +320,9 @@ public static class CosmicPicker
         var goal = mission.Goal;
         if (mission.WorkProblem is { } problem) return new Judgement(Tier.None, Basis.Estimated, problem, 0);
         if (mission.Mastery)
-            return new Judgement(Tier.Bronze, Basis.Estimated, "Base rewards after the first mastery score target",
+            return new Judgement(Tier.Bronze, Basis.Estimated, L("Base rewards after the first mastery score target"),
                 record is { Total: > 0 } ? record.AverageSeconds : mission.TimeLimitAt(uint.MaxValue));
-        if (!goal.Supported() && !goal.FisherSupported()) return new Judgement(Tier.None, Basis.Estimated, goal.SkipReason() ?? "Not a gathering mission", 0);
+        if (!goal.Supported() && !goal.FisherSupported()) return new Judgement(Tier.None, Basis.Estimated, goal.SkipReason() ?? L("Not a gathering mission"), 0);
         var seconds = GatherSeconds(mission, record);
         var retry = false;
         if (record is { Recent.Count: > 0 } r)
@@ -329,29 +330,29 @@ public static class CosmicPicker
             if (r.MissesGold)
             {
                 var reached = r.Recent.Where(x => x.Tier < Tier.Gold).Max(x => x.Tier);
-                var why = $"missed gold in {r.RecentGoldMisses} of the last {r.Recent.Count} runs";
+                var why = L($"missed gold in {r.RecentGoldMisses} of the last {r.Recent.Count} runs");
                 if (reached != Tier.None) return new Judgement(reached, Basis.Learned, why, seconds);
                 // Below bronze: left out for a while after the last miss, then tried again.
                 if (r.LastMissUtc is not { } last || (now ?? DateTime.UtcNow) - last < MissionRecord.RetryAfter)
-                    return new Judgement(Tier.None, Basis.Learned, $"Didn't reach bronze in earlier runs: {why}; tried again an hour after the last one", seconds);
+                    return new Judgement(Tier.None, Basis.Learned, L($"Didn't reach bronze in earlier runs: {why}; tried again an hour after the last one"), seconds);
                 retry = true;
             }
-            else if (r.Recent.Any(x => x.Tier == Tier.Gold)) return new Judgement(Tier.Gold, Basis.Learned, "gold in earlier runs", seconds);
+            else if (r.Recent.Any(x => x.Tier == Tier.Gold)) return new Judgement(Tier.Gold, Basis.Learned, L("gold in earlier runs"), seconds);
         }
         if (retry && !goal.Estimable())
-            return new Judgement(Tier.Gold, Basis.Estimated, "didn't reach bronze in earlier runs; trying again an hour on", seconds);
+            return new Judgement(Tier.Gold, Basis.Estimated, L("didn't reach bronze in earlier runs; trying again an hour on"), seconds);
         if (goal.Estimable())
         {
-            if (estimate == null) return new Judgement(Tier.None, Basis.Estimated, "GP and Perception aren't known; check your character on the Character page", 0);
+            if (estimate == null) return new Judgement(Tier.None, Basis.Estimated, L("GP and Perception aren't known; check your character on the Character page"), 0);
             var tier = MissionScore.EstimatedTier(mission, estimate, margin);
-            var reason = string.Create(CultureInfo.InvariantCulture, $"expected score about {estimate.Score:N0}, gold at {mission.Gold:N0}");
+            var reason = L($"expected score about {estimate.Score:N0}, gold at {mission.Gold:N0}");
             return tier == Tier.None
-                ? new Judgement(Tier.None, Basis.Estimated, "Can't reach bronze: " + reason, seconds)
+                ? new Judgement(Tier.None, Basis.Estimated, L($"Can't reach bronze: {reason}"), seconds)
                 : new Judgement(tier, Basis.Estimated, reason, seconds);
         }
         return record is { RecentGoldMisses: 1 }
-            ? new Judgement(Tier.Gold, Basis.Estimated, "missed gold once; trying again", seconds)
-            : new Judgement(Tier.Gold, Basis.Estimated, "not tried yet: one run will tell", seconds);
+            ? new Judgement(Tier.Gold, Basis.Estimated, L("missed gold once; trying again"), seconds)
+            : new Judgement(Tier.Gold, Basis.Estimated, L("not tried yet: one run will tell"), seconds);
     }
 
     /// <summary>

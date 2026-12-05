@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Linq;
 using Provenance.Core.Logic.Run;
 using Provenance.Core.Logic.Text;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Logic.Tour;
 
@@ -70,19 +71,19 @@ public static class TourChecks
     public const string Vnavmesh = "vnavmesh";
 
     /// <summary>Where the tour can be taken again, the same wherever it's said.</summary>
-    public const string Later = "You can take the tour later under Settings › General.";
+    public static string Later => L("You can take the tour later under Settings › General.");
 
     /// <summary>The important things still missing, as short phrases ("a combat job"), in the tour's order.</summary>
     public static IReadOnlyList<string> Missing(SetupFacts f)
     {
         var list = new List<string>();
-        if (!f.OwnNavigation && f.Vnav != PluginPresence.Loaded) list.Add("the vnavmesh plugin");
-        if (NotPaused(f) is { } who) list.Add("pausing " + who);
-        if (!f.CharacterChecked) list.Add("a character check");
+        if (!f.OwnNavigation && f.Vnav != PluginPresence.Loaded) list.Add(L("the vnavmesh plugin"));
+        if (NotPaused(f) is { } who) list.Add(L($"pausing {who}"));
+        if (!f.CharacterChecked) list.Add(L("a character check"));
         else if (f.JobsWithoutGearset is { Count: > 0 } jobs)
-            list.Add(jobs.Count == 1 ? "a gearset for " + jobs[0] : "gearsets for " + Join(jobs));
-        if (f.CombatJob == null) list.Add("a combat job");
-        if (f.CraftPlaces == 0 && !f.KeptSafeCrafting) list.Add("a crafting place");
+            list.Add(jobs.Count == 1 ? L($"a gearset for {jobs[0]}") : L($"gearsets for {Join(jobs)}"));
+        if (f.CombatJob == null) list.Add(L("a combat job"));
+        if (f.CraftPlaces == 0 && !f.KeptSafeCrafting) list.Add(L("a crafting place"));
         return list;
     }
 
@@ -90,9 +91,10 @@ public static class TourChecks
     public static string SkipWarning(SetupFacts f)
     {
         var missing = Missing(f);
+        var list = string.Join(", ", missing);
         return missing.Count == 0
-            ? "Everything important is set. " + Later
-            : $"You haven't set: {string.Join(", ", missing)}. Runs may stop early or not do what you expect. " + Later;
+            ? L($"Everything important is set. {Later}")
+            : L($"You haven't set: {list}. Runs may stop early or not do what you expect. {Later}");
     }
 
     /// <summary>The summary at the end of the tour, one line per part.</summary>
@@ -101,53 +103,61 @@ public static class TourChecks
         var lines = new List<SummaryLine>(6);
 
         var notPaused = NotPaused(f);
+        var both = f.Others.YesAlready && f.Others.TextAdvanceActs;
         lines.Add(f.Vnav switch
         {
-            _ when f.OwnNavigation && notPaused != null => new SummaryLine("Plugins", $"{notPaused} {(notPaused.Contains(" and ") ? "aren't" : "isn't")} paused", SummaryTone.Missing),
-            _ when f.OwnNavigation => new SummaryLine("Plugins", "Provenance's own navigation moves a run", SummaryTone.Set),
-            PluginPresence.NotInstalled => new SummaryLine("Plugins", "vnavmesh isn't installed, so a run can't move", SummaryTone.Missing),
-            PluginPresence.Disabled => new SummaryLine("Plugins", "vnavmesh is installed but disabled", SummaryTone.Missing),
-            _ when notPaused != null => new SummaryLine("Plugins", $"vnavmesh is ready, but {notPaused} {(notPaused.Contains(" and ") ? "aren't" : "isn't")} paused", SummaryTone.Missing),
-            _ => new SummaryLine("Plugins", "vnavmesh is ready", SummaryTone.Set),
+            _ when f.OwnNavigation && notPaused != null => new SummaryLine(L("Plugins"), (both ? L($"{notPaused} aren't paused") : L($"{notPaused} isn't paused")), SummaryTone.Missing),
+            _ when f.OwnNavigation => new SummaryLine(L("Plugins"), L("Provenance's own navigation moves a run"), SummaryTone.Set),
+            PluginPresence.NotInstalled => new SummaryLine(L("Plugins"), L("vnavmesh isn't installed, so a run can't move"), SummaryTone.Missing),
+            PluginPresence.Disabled => new SummaryLine(L("Plugins"), L("vnavmesh is installed but disabled"), SummaryTone.Missing),
+            _ when notPaused != null => new SummaryLine(L("Plugins"), (both ? L($"vnavmesh is ready, but {notPaused} aren't paused") : L($"vnavmesh is ready, but {notPaused} isn't paused")), SummaryTone.Missing),
+            _ => new SummaryLine(L("Plugins"), L("vnavmesh is ready"), SummaryTone.Set),
         });
 
-        if (!f.CharacterChecked) lines.Add(new SummaryLine("Character", "Not checked yet", SummaryTone.Missing));
+        if (!f.CharacterChecked) lines.Add(new SummaryLine(L("Character"), L("Not checked yet"), SummaryTone.Missing));
         else if (f.JobsWithoutGearset is { Count: > 0 } jobs)
-            lines.Add(new SummaryLine("Character", "No gearset for " + string.Join(", ", jobs), SummaryTone.Missing));
-        else lines.Add(new SummaryLine("Character",
-            $"{Words.Count(f.CraftersWithGearset, "crafter")} and {Words.Count(f.GatherersWithGearset, "gatherer")} with a gearset", SummaryTone.Set));
+        {
+            var jobList = string.Join(", ", jobs);
+            lines.Add(new SummaryLine(L("Character"), L($"No gearset for {jobList}"), SummaryTone.Missing));
+        }
+        else
+        {
+            var crafters = f.CraftersWithGearset == 1 ? L("1 crafter") : L($"{f.CraftersWithGearset} crafters");
+            var gatherers = f.GatherersWithGearset == 1 ? L("1 gatherer") : L($"{f.GatherersWithGearset} gatherers");
+            lines.Add(new SummaryLine(L("Character"), L($"{crafters} and {gatherers} with a gearset"), SummaryTone.Set));
+        }
 
         lines.Add(f.CombatJob is { } job
-            ? new SummaryLine("Combat job", job, SummaryTone.Set)
-            : new SummaryLine("Combat job", "None yet: monster drops and battle dailies wait for one", SummaryTone.Missing));
+            ? new SummaryLine(L("Combat job"), job, SummaryTone.Set)
+            : new SummaryLine(L("Combat job"), L("None yet: monster drops and battle dailies wait for one"), SummaryTone.Missing));
 
         lines.Add(f.CraftPlaces switch
         {
-            1 => new SummaryLine("Crafting", "At your crafting place when reachable under your travel rule", SummaryTone.Set),
-            > 1 => new SummaryLine("Crafting", f.RandomOrderCraftingPlace
-                ? $"Random choice from {f.CraftPlaces} places when reachable"
-                : $"Nearest of {f.CraftPlaces} places when reachable", SummaryTone.Set),
-            _ when f.KeptSafeCrafting => new SummaryLine("Crafting", "Where it's safe", SummaryTone.Set),
-            _ => new SummaryLine("Crafting", "No crafting place picked", SummaryTone.Missing),
+            1 => new SummaryLine(L("Crafting"), L("At your crafting place when reachable under your travel rule"), SummaryTone.Set),
+            > 1 => new SummaryLine(L("Crafting"), f.RandomOrderCraftingPlace
+                ? L($"Random choice from {f.CraftPlaces} places when reachable")
+                : L($"Nearest of {f.CraftPlaces} places when reachable"), SummaryTone.Set),
+            _ when f.KeptSafeCrafting => new SummaryLine(L("Crafting"), L("Where it's safe"), SummaryTone.Set),
+            _ => new SummaryLine(L("Crafting"), L("No crafting place picked"), SummaryTone.Missing),
         });
 
         lines.Add((f.CraftFood, f.GatherFood) switch
         {
-            (true, true) => new SummaryLine("Food", "Picked for crafters and gatherers", SummaryTone.Set),
-            (true, false) => new SummaryLine("Food", "Picked for crafters only", SummaryTone.Optional),
-            (false, true) => new SummaryLine("Food", "Picked for gatherers only", SummaryTone.Optional),
-            _ => new SummaryLine("Food", "None picked", SummaryTone.Optional),
+            (true, true) => new SummaryLine(L("Food"), L("Picked for crafters and gatherers"), SummaryTone.Set),
+            (true, false) => new SummaryLine(L("Food"), L("Picked for crafters only"), SummaryTone.Optional),
+            (false, true) => new SummaryLine(L("Food"), L("Picked for gatherers only"), SummaryTone.Optional),
+            _ => new SummaryLine(L("Food"), L("None picked"), SummaryTone.Optional),
         });
 
         var safety = f.Safety;
-        var parts = new List<string> { safety.StopsOn == 0 ? "no stops on" : Words.Count(safety.StopsOn, "stop") + " on" };
-        if (safety.MaxRunMinutes <= 0 && safety.MaxGil <= 0) parts.Add("no time or gil limit");
+        var parts = new List<string> { safety.StopsOn == 0 ? L("no stops on") : safety.StopsOn == 1 ? L("1 stop on") : L($"{safety.StopsOn} stops on") };
+        if (safety.MaxRunMinutes <= 0 && safety.MaxGil <= 0) parts.Add(L("no time or gil limit"));
         else
         {
             parts.Add(TimeLimit(safety.MaxRunMinutes));
-            parts.Add(safety.MaxGil <= 0 ? "no gil limit" : $"at most {Gil(safety.MaxGil)} gil");
+            parts.Add(safety.MaxGil <= 0 ? L("no gil limit") : L($"at most {Gil(safety.MaxGil)} gil"));
         }
-        lines.Add(new SummaryLine("Safety", string.Join(", ", parts), safety.StopsOn > 0 ? SummaryTone.Set : SummaryTone.Optional));
+        lines.Add(new SummaryLine(L("Safety"), string.Join(", ", parts), safety.StopsOn > 0 ? SummaryTone.Set : SummaryTone.Optional));
         return lines;
     }
 
@@ -155,28 +165,32 @@ public static class TourChecks
     public static IReadOnlyList<string> SafetyWords(SafetySnapshot s)
     {
         var stops = new List<string>();
-        if (s.StopWhenMoved) stops.Add("the character is moved");
-        if (s.StopForGameMaster) stops.Add("a game master is around");
-        if (s.StopWhenPlayerAppears) stops.Add("a player appears close by");
-        if (s.StopForHiddenPlayer) stops.Add("a hidden player is close by");
+        if (s.StopWhenMoved) stops.Add(L("the character is moved"));
+        if (s.StopForGameMaster) stops.Add(L("a game master is around"));
+        if (s.StopWhenPlayerAppears) stops.Add(L("a player appears close by"));
+        if (s.StopForHiddenPlayer) stops.Add(L("a hidden player is close by"));
         var on = new List<string>();
         if (stops.Count > 0)
-            on.Add("stop when " + Join(stops, " or ") + (s.StopWhenPlayerAppears || s.StopForHiddenPlayer ? $" (within {s.NearbyYalms} yalms)" : ""));
-        if (s.DeclineTrades) on.Add(s.TradesOnlyDuringRuns ? "refuse trade requests during runs" : "refuse trade requests");
+        {
+            var stopList = Join(stops, L(" or "));
+            var within = s.StopWhenPlayerAppears || s.StopForHiddenPlayer ? L($" (within {s.NearbyYalms} yalms)") : "";
+            on.Add(L($"stop when {stopList}{within}"));
+        }
+        if (s.DeclineTrades) on.Add(s.TradesOnlyDuringRuns ? L("refuse trade requests during runs") : L("refuse trade requests"));
         if (s.MaxRunMinutes > 0) on.Add(TimeLimit(s.MaxRunMinutes));
-        if (s.MaxGil > 0) on.Add($"a {Gil(s.MaxGil)} gil limit");
+        if (s.MaxGil > 0) on.Add(L($"a {Gil(s.MaxGil)} gil limit"));
         return on;
     }
 
     /// <summary>"a 4-hour time limit", "a 90-minute time limit", "no time limit".</summary>
     public static string TimeLimit(int minutes)
-        => minutes <= 0 ? "no time limit" : minutes % 60 == 0 ? $"a {minutes / 60}-hour time limit" : $"a {minutes}-minute time limit";
+        => minutes <= 0 ? L("no time limit") : minutes % 60 == 0 ? L($"a {minutes / 60}-hour time limit") : L($"a {minutes}-minute time limit");
 
-    private static string Gil(int gil) => gil.ToString("N0", CultureInfo.InvariantCulture);
+    private static string Gil(int gil) => gil.ToString("N0", Culture);
 
     /// <summary>"a, b and c" (or "a, b or c").</summary>
-    public static string Join(IReadOnlyList<string> parts, string last = " and ")
-        => parts.Count <= 1 ? string.Join("", parts) : string.Join(", ", parts.Take(parts.Count - 1)) + last + parts[^1];
+    public static string Join(IReadOnlyList<string> parts, string? last = null)
+        => parts.Count <= 1 ? string.Join("", parts) : string.Join(", ", parts.Take(parts.Count - 1)) + (last ?? L(" and ")) + parts[^1];
 
     /// <summary>The plugin step: vnavmesh, then the three that get in a run's way, each with a line whether loaded or not.</summary>
     public static IReadOnlyList<PluginLine> PluginLines(SetupFacts f)
@@ -187,35 +201,34 @@ public static class TourChecks
         {
             f.Vnav switch
             {
-                _ when f.OwnNavigation => new PluginLine(Vnavmesh, true, "not needed", VnavNotNeeded),
-                PluginPresence.Loaded => new PluginLine(Vnavmesh, true, "installed and enabled", VnavRole),
-                PluginPresence.Disabled => new PluginLine(Vnavmesh, false, "installed but disabled", VnavRole),
-                _ => new PluginLine(Vnavmesh, false, "not installed", VnavRole),
+                _ when f.OwnNavigation => new PluginLine(Vnavmesh, true, L("not needed"), VnavNotNeeded),
+                PluginPresence.Loaded => new PluginLine(Vnavmesh, true, L("installed and enabled"), VnavRole),
+                PluginPresence.Disabled => new PluginLine(Vnavmesh, false, L("installed but disabled"), VnavRole),
+                _ => new PluginLine(Vnavmesh, false, L("not installed"), VnavRole),
             },
-            !o.YesAlready ? new PluginLine(PluginConflicts.YesAlready, true, "not loaded", YesAlreadyRole)
-                : pause ? new PluginLine(PluginConflicts.YesAlready, true, "paused while a run is going", YesAlreadyRole)
-                : new PluginLine(PluginConflicts.YesAlready, false, "not paused", YesAlreadyRole),
-            !o.TextAdvance ? new PluginLine(PluginConflicts.TextAdvance, true, "not loaded", TextAdvanceRole)
-                : pause ? new PluginLine(PluginConflicts.TextAdvance, true, "paused while a run is going", TextAdvanceRole)
-                : o.TextAdvanceActs ? new PluginLine(PluginConflicts.TextAdvance, false, "not paused", TextAdvanceRole)
-                : new PluginLine(PluginConflicts.TextAdvance, true, "switched off", TextAdvanceRole),
-            !o.Questionable ? new PluginLine(PluginConflicts.Questionable, true, "not loaded", QuestionableRole)
+            !o.YesAlready ? new PluginLine(PluginConflicts.YesAlready, true, L("not loaded"), YesAlreadyRole)
+                : pause ? new PluginLine(PluginConflicts.YesAlready, true, L("paused while a run is going"), YesAlreadyRole)
+                : new PluginLine(PluginConflicts.YesAlready, false, L("not paused"), YesAlreadyRole),
+            !o.TextAdvance ? new PluginLine(PluginConflicts.TextAdvance, true, L("not loaded"), TextAdvanceRole)
+                : pause ? new PluginLine(PluginConflicts.TextAdvance, true, L("paused while a run is going"), TextAdvanceRole)
+                : o.TextAdvanceActs ? new PluginLine(PluginConflicts.TextAdvance, false, L("not paused"), TextAdvanceRole)
+                : new PluginLine(PluginConflicts.TextAdvance, true, L("switched off"), TextAdvanceRole),
+            !o.Questionable ? new PluginLine(PluginConflicts.Questionable, true, L("not loaded"), QuestionableRole)
                 : o.QuestionableRunning switch
                 {
-                    true => new PluginLine(PluginConflicts.Questionable, false, "running now", "A run won't start until it's stopped."),
-                    false => new PluginLine(PluginConflicts.Questionable, true, "not running", QuestionableRole),
-                    null => new PluginLine(PluginConflicts.Questionable, true, "not answering",
-                        "Provenance can't tell whether it's running, so stop it yourself before a run."),
+                    true => new PluginLine(PluginConflicts.Questionable, false, L("running now"), L("A run won't start until it's stopped.")),
+                    false => new PluginLine(PluginConflicts.Questionable, true, L("not running"), QuestionableRole),
+                    null => new PluginLine(PluginConflicts.Questionable, true, L("not answering"),
+                        L("Provenance can't tell whether it's running, so stop it yourself before a run.")),
                 },
         };
     }
 
-    private const string VnavRole = "Walks and flies to vendors, summoning bells, nodes, fishing spots and monsters. "
-                                    + "A run needs it while Provenance's own navigation is switched off.";
-    private const string VnavNotNeeded = "Provenance's own navigation moves a run. vnavmesh is only needed if you switch it off under Settings › Navigation.";
-    private const string YesAlreadyRole = "Answers the game's windows by itself. Paused, it stands aside while a run works.";
-    private const string TextAdvanceRole = "Clicks through dialogue by itself. Paused, it stands aside while a run works.";
-    private const string QuestionableRole = "Can't be paused from outside: a run won't start while it runs its quests.";
+    private static string VnavRole => L("Walks and flies to vendors, summoning bells, nodes, fishing spots and monsters. A run needs it while Provenance's own navigation is switched off.");
+    private static string VnavNotNeeded => L("Provenance's own navigation moves a run. vnavmesh is only needed if you switch it off under Settings › Navigation.");
+    private static string YesAlreadyRole => L("Answers the game's windows by itself. Paused, it stands aside while a run works.");
+    private static string TextAdvanceRole => L("Clicks through dialogue by itself. Paused, it stands aside while a run works.");
+    private static string QuestionableRole => L("Can't be paused from outside: a run won't start while it runs its quests.");
 
     /// <summary>"YesAlready", "TextAdvance" or both, when loaded (TextAdvance switched on) and pausing them is off; else null.</summary>
     private static string? NotPaused(SetupFacts f)
@@ -223,7 +236,7 @@ public static class TourChecks
         if (f.PauseOthers) return null;
         var yes = f.Others.YesAlready;
         var text = f.Others.TextAdvanceActs;
-        return yes && text ? "YesAlready and TextAdvance" : yes ? "YesAlready" : text ? "TextAdvance" : null;
+        return yes && text ? L("YesAlready and TextAdvance") : yes ? "YesAlready" : text ? "TextAdvance" : null;
     }
 
 }

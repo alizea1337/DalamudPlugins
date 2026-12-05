@@ -7,6 +7,7 @@ using Provenance.Core.Workers;
 using Provenance.Modules.Cosmic.Data;
 using Provenance.Modules.Cosmic.Game;
 using Provenance.Modules.Cosmic.Logic;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Cosmic.Run;
 
@@ -82,7 +83,7 @@ internal sealed class CriticalRun(CoreContext core, Crafter crafter, CosmicGathe
         attempts = 0;
         next = receivedBy = default;
         runUntil = taken ? MissionEnds(mission, now) : frame!.Demand.Ends;
-        Move(Step.Equip, $"Red alert · {mission.Name}", 18);
+        Move(Step.Equip, L($"Red alert · {mission.Name}"), 18);
         return true;
     }
 
@@ -108,25 +109,25 @@ internal sealed class CriticalRun(CoreContext core, Crafter crafter, CosmicGathe
         var now = ready ? GameState.ServerTime() : 0;
         var active = ready ? Game.Cosmic.ActiveMission : 0;
         if (ready && (Services.PlayerState.ContentId != character || Game.Cosmic.CurrentPlanet != m.Planet))
-        { StopForPlayer("The character or planet changed during the red alert."); return; }
+        { StopForPlayer(L("The character or planet changed during the red alert.")); return; }
         var progress = CriticalRecovery.Progress(ready, m.Id, active, step == Step.Receipt);
         if (progress == CriticalProgress.Foreign)
-        { StopForPlayer("A different mission is under way. It is still with the player."); return; }
+        { StopForPlayer(L("A different mission is under way. It is still with the player.")); return; }
         if (ready && !taken && active != 0)
         {
             if (active != m.Id || step != Step.Accept || attempts == 0)
-            { StopForPlayer("A mission was started by hand before this run could take it."); return; }
+            { StopForPlayer(L("A mission was started by hand before this run could take it.")); return; }
             taken = true;
             runUntil = now + m.TimeLimitSeconds;
             Game.Cosmic.CloseBoard();
-            Move(Step.Work, $"Working on {m.Name}", 45);
+            Move(Step.Work, L($"Working on {m.Name}"), 45);
         }
         if (taken && progress == CriticalProgress.Work && step != Step.Equip && GameState.CurrentJob != m.ClassJob)
-        { StopForPlayer("The class changed during the critical mission."); return; }
+        { StopForPlayer(L("The class changed during the critical mission.")); return; }
         if (taken && progress == CriticalProgress.Work && CriticalAlert.Identity(m) is { } live)
         {
             if (working != null && working != live)
-            { StopForPlayer("The active registration changed. Check the current mission before continuing."); return; }
+            { StopForPlayer(L("The active registration changed. Check the current mission before continuing.")); return; }
             if (requestedAt == 0) working ??= live;
             else if (owned == null && live.FromRequest(requester, requestedAt, lastRequest, m.TimeLimitSeconds))
             {
@@ -137,11 +138,11 @@ internal sealed class CriticalRun(CoreContext core, Crafter crafter, CosmicGathe
         }
         if (step == Step.Recover) { Recover(m, ready, active); return; }
         if (taken && progress == CriticalProgress.Ended)
-        { Defer("The critical mission ended before delivery. Continuing with the next mission."); return; }
+        { Defer(L("The critical mission ended before delivery. Continuing with the next mission.")); return; }
         if (DateTime.UtcNow >= deadline || now >= runUntil && step != Step.Receipt)
         {
-            if (!taken) { Defer("The critical mission is no longer available."); return; }
-            Fail($"Timed out while {Status.TrimEnd('.').ToLowerInvariant()}.");
+            if (!taken) { Defer(L("The critical mission is no longer available.")); return; }
+            Fail(L($"Timed out while {Status.TrimEnd('.').ToLowerInvariant()}."));
             return;
         }
         if (!ready) return;
@@ -157,16 +158,16 @@ internal sealed class CriticalRun(CoreContext core, Crafter crafter, CosmicGathe
             if (before.Confirmed(active, readyMessage, Reward(m)))
             {
                 Completed = true;
-                End($"Delivered {m.Name}");
+                End(L($"Delivered {m.Name}"));
             }
             else if (receivedBy == default) receivedBy = DateTime.UtcNow.AddSeconds(6);
-            else if (DateTime.UtcNow >= receivedBy) Fail("The mission ended, but its delivery reward could not be confirmed.");
+            else if (DateTime.UtcNow >= receivedBy) Fail(L("The mission ended, but its delivery reward could not be confirmed."));
             return;
         }
         if (DateTime.UtcNow < next) return;
         next = DateTime.UtcNow.AddMilliseconds(350);
         if (!taken && (!Enabled || !core.Config.Cosmic.Classes.Contains(m.ClassJob) || !StillEligible(m)))
-        { Defer("The red alert no longer has a selected mission to take."); return; }
+        { Defer(L("The red alert no longer has a selected mission to take.")); return; }
         if (taken && checkAlert <= now && !alertEnded)
         {
             checkAlert = now + 3;
@@ -178,12 +179,12 @@ internal sealed class CriticalRun(CoreContext core, Crafter crafter, CosmicGathe
         }
         // A ready consignment still gets its delivery attempt. New work cannot be relied on once the alert's sites go.
         if (alertEnded && step is not (Step.Receipt or Step.Craft) && !WorkReady(m))
-        { Fail("The red alert ended before its supplies were ready."); return; }
+        { Fail(L("The red alert ended before its supplies were ready.")); return; }
         switch (step)
         {
             case Step.Equip:
                 if (GameState.CurrentJob == m.ClassJob)
-                    Move(taken ? Step.Work : Step.Board, taken ? $"Working on {m.Name}" : "Opening the critical missions", taken ? 45 : 12);
+                    Move(taken ? Step.Work : Step.Board, taken ? L($"Working on {m.Name}") : L("Opening the critical missions"), taken ? 45 : 12);
                 else if (!Game.Cosmic.Busy && !Scene.Busy && GameState.BestGearset(m.ClassJob) is >= 0 and var set)
                 {
                     GameState.EquipGearset(set);
@@ -192,7 +193,7 @@ internal sealed class CriticalRun(CoreContext core, Crafter crafter, CosmicGathe
                 break;
             case Step.Board:
                 CriticalAlert.ShowMissions();
-                if (CriticalAlert.Offered(m.Id, m.ClassJob)) Move(Step.Accept, $"Taking {m.Name}", 12);
+                if (CriticalAlert.Offered(m.Id, m.ClassJob)) Move(Step.Accept, L($"Taking {m.Name}"), 12);
                 else next = DateTime.UtcNow.AddSeconds(1);
                 break;
             case Step.Accept:
@@ -211,7 +212,7 @@ internal sealed class CriticalRun(CoreContext core, Crafter crafter, CosmicGathe
                 Status = crafter.Status;
                 if (!crafter.Finished) break;
                 if (crafter.Failure is { } why) { Fail(why); break; }
-                Move(Step.Work, $"Checking the score for {m.Name}", 20);
+                Move(Step.Work, L($"Checking the score for {m.Name}"), 20);
                 next = DateTime.UtcNow.AddSeconds(1);
                 break;
             case Step.Gather:
@@ -219,14 +220,14 @@ internal sealed class CriticalRun(CoreContext core, Crafter crafter, CosmicGathe
                 Status = gatherer.Status;
                 if (!gatherer.Finished) break;
                 if (gatherer.Failure is { } error) { Fail(error); break; }
-                if (!WorkReady(m)) { Fail("The Cosmopouch did not confirm the requested supplies."); break; }
+                if (!WorkReady(m)) { Fail(L("The Cosmopouch did not confirm the requested supplies.")); break; }
                 TravelToPoint(m);
                 break;
             case Step.ToPoint:
                 travel.Tick();
                 Status = travel.Status;
-                if (travel.Current == Travel.State.Failed) { Fail(travel.Failure ?? "Could not reach the collection point."); break; }
-                if (travel.Current == Travel.State.Arrived) Move(Step.HandIn, "Locating the mission’s collection point", 20);
+                if (travel.Current == Travel.State.Failed) { Fail(travel.Failure ?? L("Could not reach the collection point.")); break; }
+                if (travel.Current == Travel.State.Arrived) Move(Step.HandIn, L("Locating the mission’s collection point"), 20);
                 break;
             case Step.HandIn: HandIn(m); break;
             case Step.Receipt: Verify(m); break;
@@ -250,14 +251,14 @@ internal sealed class CriticalRun(CoreContext core, Crafter crafter, CosmicGathe
             var final = m.Final!;
             var recipe = core.Plans.Catalog?.CosmicRecipe(final.RecipeId) ?? core.Plans.Catalog?.Recipe(final.RecipeId);
             if (recipe == null || GameState.PouchCount(final.IngredientId) < final.IngredientAmount)
-            { Fail("The Cosmopouch has insufficient supplies for the critical recipe."); return; }
+            { Fail(L("The Cosmopouch has insufficient supplies for the critical recipe.")); return; }
             crafter.Begin([new CraftJob(recipe, 1, true, Cosmic: true, UseConsumables: core.Config.Cosmic.EatsConsumables)]);
-            Move(Step.Craft, $"Crafting {m.Name}", Math.Max(60, m.TimeLimitSeconds));
+            Move(Step.Craft, L($"Crafting {m.Name}"), Math.Max(60, m.TimeLimitSeconds));
         }
         else
         {
             gatherer.Begin(m, m.Targets[0].ItemId, m.Targets[0].Count, character);
-            Move(Step.Gather, $"Gathering {m.Name}", Math.Max(60, m.TimeLimitSeconds));
+            Move(Step.Gather, L($"Gathering {m.Name}"), Math.Max(60, m.TimeLimitSeconds));
         }
     }
 
@@ -265,15 +266,15 @@ internal sealed class CriticalRun(CoreContext core, Crafter crafter, CosmicGathe
     {
         var site = CriticalAlert.Destination(m)!;
         if (Interact.IsOpen("WKSRecipeNotebook")) Interact.Close("WKSRecipeNotebook");
-        travel.GoTo("the critical mission’s collection point", m.Planet.Territory(), new(site.X, site.Z), 3f,
+        travel.GoTo(L("the critical mission’s collection point"), m.Planet.Territory(), new(site.X, site.Z), 3f,
             () => CriticalAlert.CollectionPoint(site)?.Position, CriticalSites.Ground(m.Objectives![1].MapMarker, site.X, site.Z));
-        Move(Step.ToPoint, "Travelling to the mission’s collection point", 150);
+        Move(Step.ToPoint, L("Travelling to the mission’s collection point"), 150);
     }
 
     private void HandIn(CosmicMission m)
     {
         if (Scene.Busy || Game.Cosmic.Busy || Interact.IsOpen("Talk") || Interact.IsOpen("SelectYesno")) return;
-        if (!WorkReady(m)) { Fail("The supplies for this critical mission changed before delivery."); return; }
+        if (!WorkReady(m)) { Fail(L("The supplies for this critical mission changed before delivery.")); return; }
         var obj = CriticalAlert.CollectionPoint(CriticalAlert.Destination(m)!);
         if (obj == null) return;
         if (Interact.Distance(obj) > 5 || Interact.InReach(obj) == false) { TravelToPoint(m); return; }
@@ -281,7 +282,7 @@ internal sealed class CriticalRun(CoreContext core, Crafter crafter, CosmicGathe
         before = Reward(m);
         if (!Interact.With(obj)) return;
         box = obj.GameObjectId;
-        Move(Step.Receipt, "Checking the critical mission delivery", 30);
+        Move(Step.Receipt, L("Checking the critical mission delivery"), 30);
     }
 
     private static CriticalReward Reward(CosmicMission m) => new(Game.Cosmic.Credits,
@@ -294,7 +295,7 @@ internal sealed class CriticalRun(CoreContext core, Crafter crafter, CosmicGathe
             var line = CriticalAlert.Dialogue(box);
             if (line < 0) return;
             Interact.SkipTalk();
-            if (line != 3) { Fail("The collection point did not accept the supplies for this mission."); return; }
+            if (line != 3) { Fail(L("The collection point did not accept the supplies for this mission.")); return; }
             readyMessage = true;
             return;
         }
@@ -322,7 +323,7 @@ internal sealed class CriticalRun(CoreContext core, Crafter crafter, CosmicGathe
         var left = Math.Clamp(runUntil - GameState.ServerTime(), 0, m.TimeLimitSeconds);
         recovery = new CriticalRecovery(m.Id, owned, DateTimeOffset.UtcNow.AddSeconds(left + 15));
         step = Step.Recover;
-        Status = status + " Waiting for the active mission to clear.";
+        Status = L($"{status} Waiting for the active mission to clear.");
     }
 
     private void Recover(CosmicMission m, bool ready, uint active)
@@ -341,7 +342,7 @@ internal sealed class CriticalRun(CoreContext core, Crafter crafter, CosmicGathe
                 Game.Cosmic.Abandon(m.ClassJob is >= 16 and <= 18);
                 break;
             case CriticalRecoveryAction.NeedsPlayer:
-                StopForPlayer(recoveryReason + " The game could not confirm the end of the mission. Check the mission window before continuing.");
+                StopForPlayer(L($"{recoveryReason} The game could not confirm the end of the mission. Check the mission window before continuing."));
                 break;
         }
     }

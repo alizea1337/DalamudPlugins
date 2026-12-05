@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Tribes.Logic;
 
@@ -90,11 +91,11 @@ public sealed record MountFact(uint Mount, uint Action, float Range, float Effec
     {
         if (s.Sequence != 2 || !s.ScriptRead || s.Remembered || AssignedPair(s) is not { } pair) return null;
         if (s.SlotComplete(pair.First) && s.SlotComplete(pair.Second))
-            return new(StepKind.Wait, "waiting for credit for the mount's action");
+            return new(StepKind.Wait, L("waiting for credit for the mount's action"));
         var next = Targets.Where(t => t.Sequence == s.Sequence && Assigned(t.JournalSlot, pair) && !s.SlotComplete(t.JournalSlot))
             .Select(t => t.Spot).OfType<ScriptSpot>().Where(p => !memory.Looked.Contains(p.Level))
             .MinBy(p => Vector3.DistanceSquared(s.Player, p.Position));
-        return next == null ? null : new(StepKind.Go, "ride to the quest target")
+        return next == null ? null : new(StepKind.Go, L("ride to the quest target"))
         {
             Territory = next.Territory, Spot = next.Position, Level = next.Level, Within = 4, NoFly = !CanFly,
         };

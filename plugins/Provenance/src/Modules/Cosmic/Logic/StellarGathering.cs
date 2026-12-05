@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using Provenance.Core.Logic.Gathering;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Cosmic.Logic;
 
@@ -81,23 +82,23 @@ public static class StellarGathering
     public static (StellarVerdict Verdict, string Reason) Decide(StellarState s)
     {
         var mastery = s.Goal is GatherGoal.ToolMastery or GatherGoal.FishToolMastery;
-        if (!mastery && s.Rank == Tier.Gold) return (StellarVerdict.Report, "gold reached");
-        if (s.TimedReduction && s.Rank >= Tier.Bronze) return (StellarVerdict.Report, "the reduced items are in");
+        if (!mastery && s.Rank == Tier.Gold) return (StellarVerdict.Report, L("gold reached"));
+        if (s.TimedReduction && s.Rank >= Tier.Bronze) return (StellarVerdict.Report, L("the reduced items are in"));
         var fishing = s.Goal.IsFishing();
-        if (s.Goal.ScoresTime() && s.Rank >= Tier.Bronze) return (StellarVerdict.Report, fishing ? "the fish are in" : "the items are in");
+        if (s.Goal.ScoresTime() && s.Rank >= Tier.Bronze) return (StellarVerdict.Report, fishing ? L("the fish are in") : L("the items are in"));
         string? end = null;
-        if (s.SecondsLeft is { } left && left <= ReportMargin(s.Goal)) end = $"only {Math.Max(0, left):0} seconds left";
-        else if (s.MaxVisits > 0 && s.Visits >= s.MaxVisits) end = $"all {s.MaxVisits} gathering points used";
-        else if (s.NoPointsLeft) end = "no gathering point is left to open";
-        else if (fishing && s.BaitOut) end = "the mission's bait ran out";
-        else if (fishing && s.NothingLeft) end = "no fish left at the hole counts for it";
-        else if (fishing && s.FishIn && !s.Goal.ScoresTime() && (s.Rank >= Tier.Bronze || s.MedalWaitOver)) end = "every fish it asks for is caught";
+        if (s.SecondsLeft is { } left && left <= ReportMargin(s.Goal)) end = L($"only {Math.Max(0, left):0} seconds left");
+        else if (s.MaxVisits > 0 && s.Visits >= s.MaxVisits) end = L($"all {s.MaxVisits} gathering points used");
+        else if (s.NoPointsLeft) end = L("no gathering point is left to open");
+        else if (fishing && s.BaitOut) end = L("the mission's bait ran out");
+        else if (fishing && s.NothingLeft) end = L("no fish left at the hole counts for it");
+        else if (fishing && s.FishIn && !s.Goal.ScoresTime() && (s.Rank >= Tier.Bronze || s.MedalWaitOver)) end = L("every fish it asks for is caught");
         if (end == null) return (StellarVerdict.KeepGathering, "");
-        if (mastery) return s.MasteryStage > 0 ? (StellarVerdict.Report, $"{end}, reporting the mastery score")
-            : (StellarVerdict.Abandon, $"{end}, the first mastery target was not reached");
+        if (mastery) return s.MasteryStage > 0 ? (StellarVerdict.Report, L($"{end}, reporting the mastery score"))
+            : (StellarVerdict.Abandon, L($"{end}, the first mastery target was not reached"));
         return s.Rank >= Tier.Bronze
-            ? (StellarVerdict.Report, $"{end}, reporting {s.Rank.ToString().ToLowerInvariant()}")
-            : (StellarVerdict.Abandon, $"{end}, below bronze");
+            ? (StellarVerdict.Report, L($"{end}, reporting {s.Rank.Word()}"))
+            : (StellarVerdict.Abandon, L($"{end}, below bronze"));
     }
 
     /// <summary>
@@ -191,13 +192,13 @@ public static class StellarGathering
     /// <param name="sceneBusy">The game is between event-script steps.</param>
     /// <param name="gatherer">A miner's, botanist's or fisher's own mission.</param>
     public static string? ReportBlocker(bool windowOpen, bool busy, bool sceneBusy, Tier rank, bool gatherer)
-        => AbandonBlocker(windowOpen, busy, sceneBusy, gatherer) ?? (gatherer && rank < Tier.Bronze ? "it's below bronze" : null);
+        => AbandonBlocker(windowOpen, busy, sceneBusy, gatherer) ?? (gatherer && rank < Tier.Bronze ? L("it's below bronze") : null);
 
     /// <summary>Why the mission can't be abandoned right now, or null when it can (the same checks as reporting, without the medal).</summary>
     public static string? AbandonBlocker(bool windowOpen, bool busy, bool sceneBusy, bool gatherer)
-        => windowOpen ? "a gathering window is open"
-            : gatherer && busy ? "the character is busy (gathering, fishing, casting or talking)"
-            : sceneBusy ? "the game is in the middle of something"
+        => windowOpen ? L("a gathering window is open")
+            : gatherer && busy ? L("the character is busy (gathering, fishing, casting or talking)")
+            : sceneBusy ? L("the game is in the middle of something")
             : null;
 
     /// <summary>The game's timer and the local clock may differ by this much before the game's is doubted.</summary>
