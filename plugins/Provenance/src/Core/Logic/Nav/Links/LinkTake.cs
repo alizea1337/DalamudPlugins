@@ -276,9 +276,9 @@ public sealed class LinkTake
 
     private string Holder => link.Holder.Type switch
     {
-        LinkTrigger.Npc => "attendant",
-        LinkTrigger.Aetheryte => "aetheryte",
-        _ => link.Kind is LinkTableKind.Shard or LinkTableKind.HousingShard or LinkTableKind.Cosmoliner ? "shard" : "lever",
+        LinkTrigger.Npc => L("attendant"),
+        LinkTrigger.Aetheryte => L("aetheryte"),
+        _ => link.Kind is LinkTableKind.Shard or LinkTableKind.HousingShard or LinkTableKind.Cosmoliner ? L("shard") : L("lever"),
     };
 
     /// <summary>The link's own failure: not offered again this session.</summary>

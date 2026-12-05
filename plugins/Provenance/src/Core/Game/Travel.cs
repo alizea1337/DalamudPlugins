@@ -545,7 +545,7 @@ internal sealed unsafe partial class Travel
             : Vnav.MoveTo(destination, fly, mayMount, floor: floor);
         var planning = accepted && Vnav.IsOwn && Vnav.Pathfinding;
         walkLeg.Issued(accepted ? Vnav.ActiveRequest : null, fixedGround ? destination : null, followTarget ? destination : null, floor, planning);
-        if (planning) Status = Vnav.RouteMapStatus ?? "Working out the way to " + what;
+        if (planning) Status = Vnav.RouteMapStatus ?? L($"Working out the way to {what}");
         return accepted;
     }
 
@@ -831,7 +831,7 @@ internal sealed unsafe partial class Travel
             if (pathfindSince == default) pathfindSince = now;
             if (now - pathfindSince < PathfindPatience)
             {
-                if (walkLeg.Owns(active)) Status = Vnav.RouteMapStatus ?? "Working out the way to " + what;
+                if (walkLeg.Owns(active)) Status = Vnav.RouteMapStatus ?? L($"Working out the way to {what}");
                 trail.Clear();
                 return;
             }
@@ -872,7 +872,7 @@ internal sealed unsafe partial class Travel
         if (step is TravelMapStep.Retry or TravelMapStep.Fail)
         {
             lastNavFailure = failure;
-            if (step == TravelMapStep.Fail) Fail($"Couldn't get to {what}: {failure!.Text}");
+            if (step == TravelMapStep.Fail) Fail(L($"Couldn't get to {what}: {failure!.Text}"));
             else
             {
                 walkingTo = null;
@@ -882,13 +882,13 @@ internal sealed unsafe partial class Travel
             }
             return true;
         }
-        if (DateTime.UtcNow > walkDeadline) { Vnav.Stop(); Fail($"Took too long to reach {what}."); return true; }
+        if (DateTime.UtcNow > walkDeadline) { Vnav.Stop(); Fail(L($"Took too long to reach {what}.")); return true; }
         if (step == TravelMapStep.UpdateGoal && MoveTo(goal, flying, MayMount, Math.Max(1, range - 1), floor: floor, followTarget: true))
         {
             walkingTo = lastIssuedTo = goal;
             lastIssue = DateTime.UtcNow;
         }
-        Status = Vnav.RouteMapStatus ?? "Working out the way to " + what;
+        Status = Vnav.RouteMapStatus ?? L($"Working out the way to {what}");
         return true;
     }
 
@@ -1376,5 +1376,5 @@ internal sealed unsafe partial class Travel
     private static string Where(Vector3 p) => $"{p.X:0},{p.Y:0},{p.Z:0}";
 
     internal static string Place(uint territoryId)
-        => Services.Data.GetExcelSheet<Lumina.Excel.Sheets.TerritoryType>().GetRowOrDefault(territoryId)?.PlaceName.ValueNullable?.Name.ExtractText() ?? "that area";
+        => Services.Data.GetExcelSheet<Lumina.Excel.Sheets.TerritoryType>().GetRowOrDefault(territoryId)?.PlaceName.ValueNullable?.Name.ExtractText() ?? L("that area");
 }

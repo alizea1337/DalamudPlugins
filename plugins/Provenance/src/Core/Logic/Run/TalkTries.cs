@@ -118,7 +118,7 @@ public sealed class TalkTries
             stepping = false;
             if (stepMapExpired)
             {
-                if (mapStepRefunded) return Give(now, me, stepFailure ?? "the map for this route is still being checked");
+                if (mapStepRefunded) return Give(now, me, stepFailure ?? L("the map for this route is still being checked"));
                 mapStepRefunded = true;
                 steps--;
                 refused = false;

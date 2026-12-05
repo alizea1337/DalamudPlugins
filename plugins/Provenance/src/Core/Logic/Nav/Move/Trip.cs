@@ -159,7 +159,7 @@ public sealed partial class Trip
     private bool hasPrevious;
     private bool replanAsked;
     // While the old legs still steer, keep the reason to retry if they end before a new route is accepted.
-    private const string AwaitingRetarget = "The route to the new destination was not ready in time.";
+    private static string AwaitingRetarget => L("The route to the new destination was not ready in time.");
     private (string Reason, bool NeedsMap)? unfinishedRetarget;
     /// <summary>The time of the last frame seen (ticked or waited).</summary>
     private double lastSeen = double.NaN;
@@ -548,12 +548,12 @@ public sealed partial class Trip
             // Flight can be reported a few frames after the jump action. Do not send input on unknown footing.
             hop = Hop.None;
             if (tries == 0 || s.Time - triedAt >= TakeOffTry)
-                Fail("Could not tell whether the mount was on the ground before taking off.", retryable: true);
+                Fail(L("Could not tell whether the mount was on the ground before taking off."), retryable: true);
             return TripOrder.Still();
         }
         if (tries == 0 && s.Time - phaseSince >= TakeOffTry * Tries)
         {
-            Fail("The mount could not start taking off in time.", retryable: true);
+            Fail(L("The mount could not start taking off in time."), retryable: true);
             return TripOrder.Still();
         }
         // The Auto hint brings the next ground attempt forward. Give the last hop its full time to take off.

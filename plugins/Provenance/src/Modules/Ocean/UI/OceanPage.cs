@@ -25,7 +25,7 @@ internal sealed class OceanPage(CoreContext core, OceanRun run) : Page(core), IC
     private DateTime watchUntil, readAfter;
     private ulong lastCharacter;
     private IReadOnlyList<VoyageAchievement> achievements = [];
-    public override string Title => "Ocean Fishing";
+    public override string Title => L("Ocean Fishing");
     public override FontAwesomeIcon Icon => FontAwesomeIcon.Ship;
     public override (Vector4 Color, bool Pulse)? Live => run.Active ? (Palette.Accent, true) : null;
     public override (string Text, Vector4 Color)? Status

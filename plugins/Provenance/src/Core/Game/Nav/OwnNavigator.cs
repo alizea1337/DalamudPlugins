@@ -110,9 +110,9 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
     /// <summary>The player stopped a trip (moved the character, or asked): the activity it served stops too.</summary>
     public event Action<NavFailure>? StoppedByPlayer;
 
-    public string Name => "Provenance's navigation";
+    public string Name => L("Provenance's navigation");
     public string Owner => "Provenance's";
-    public string MapName => "Provenance's map";
+    public string MapName => L("Provenance's map");
 
     public bool Available => !disposed;
     public string? ReadinessProblem => maps.ReadinessProblem;
@@ -330,7 +330,7 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
             }
         }
         if (planning != null && planningMaps is { WaitedForMap: true })
-            driver.Trip?.UpdateRetargetWait("The map for the new destination was not ready in time.", needsMap: true);
+            driver.Trip?.UpdateRetargetWait(L("The map for the new destination was not ready in time."), needsMap: true);
         var order = driver.Tick(World());
         if (order.Rejected is { } rejected) RejectCrossing(rejected);
         if (order.Take is { } link) TakeLink(link);
@@ -769,7 +769,7 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
             else if (original.Floor == RouteFloor.Flag)
             {
                 var pending = !answer.IsReady;
-                driver.Stop(new NavFailure(pending ? "The ground at the flag is still being mapped." : "Couldn't find walkable ground at the flag.",
+                driver.Stop(new NavFailure(pending ? L("The ground at the flag is still being mapped.") : L("Couldn't find walkable ground at the flag."),
                     Retryable: pending, MapRequest: pending ? driver.ActiveRequest : null), now);
                 CancelPlanning();
                 return;

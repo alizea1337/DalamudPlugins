@@ -1,5 +1,6 @@
 using System;
 using Provenance.Core.Logic.Nav.Maps;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Logic.Nav.Move;
 
@@ -37,7 +38,7 @@ internal record struct RoutePlanWindow
 
     public MapQueryAction ReviewMap(bool current, bool revisionChanged, TripPlan? plan, double now)
     {
-        if (!current) MapRetryReason = "The map for this route is still being checked.";
+        if (!current) MapRetryReason = L("The map for this route is still being checked.");
         else if (plan is { NeedsTiles: true }) MapRetryReason = plan.Failure;
         if (current && (!revisionChanged || plan?.Failure == null)) return MapQueryAction.Publish;
         if (CanRetry(now)) return MapQueryAction.Retry;

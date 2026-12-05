@@ -365,7 +365,7 @@ internal sealed class OceanRun(CoreContext core) : IActivity
             Detail = L("The next fishing ground and changes in weather or current are checked automatically.");
             return;
         }
-        Stage($"{preset.Stop.Name}{(ship.Spectral ? " · Spectral current" : "")}");
+        Stage(ship.Spectral ? L($"{preset.Stop.Name} · Spectral current") : preset.Stop.Name);
         angler.Tick(ship, preset);
         Detail = angler.Status;
         if (guideUnavailable) Detail += L(" · Fish Guide unavailable. Fishing for voyage points until it can be read.");

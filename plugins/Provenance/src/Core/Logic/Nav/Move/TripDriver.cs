@@ -20,7 +20,7 @@ public sealed record NavFailure(string Text, bool Retryable = false, bool ByPlay
 /// <param name="ShortBy">Arrived as close as the map gets: the goal itself is this far on, out of reach (0: it got there).</param>
 public sealed record NavEnd(bool Arrived, NavFailure? Failure, float ShortBy = 0)
 {
-    public string Text => Failure?.Text ?? (ShortBy > 0 ? $"Stopped {ShortBy:0.0} yalms short of the goal." : "Arrived.");
+    public string Text => Failure?.Text ?? (ShortBy > 0 ? L($"Stopped {ShortBy:0.0} yalms short of the goal.") : L("Arrived."));
 }
 
 /// <summary>The last trip ended as close as the map gets to <paramref name="Goal"/>: at <paramref name="End"/>, <paramref name="By"/> yalms short of it.</summary>
@@ -279,7 +279,7 @@ public sealed class TripDriver
 
     internal void PlanningExpired(double now, RoutePlanWindow window)
     {
-        var reason = window.MapRetryReason ?? "Working out the way there took too long.";
+        var reason = window.MapRetryReason ?? L("Working out the way there took too long.");
         if (Pathfinding) Stop(new NavFailure(reason, Retryable: true, MapRequest: window.MapRetryReason != null ? ActiveRequest : null), now);
         else trip?.UpdateRetargetWait(reason, needsMap: true);
     }
@@ -293,19 +293,19 @@ public sealed class TripDriver
         {
             case RoutePlanStep.Plan:
                 var missing = coverage == RouteCoverage.MissingTiles;
-                trip?.UpdateRetargetWait(missing ? "The map for the new destination is still being built." : null, missing);
+                trip?.UpdateRetargetWait(missing ? L("The map for the new destination is still being built.") : null, missing);
                 break;
             case RoutePlanStep.Wait:
                 if (Pathfinding)
-                    waitStatus = coverage == RouteCoverage.Unverified ? "Checking the map for this route"
-                        : $"Waiting for the map for this route ({percent}%)";
-                else trip?.UpdateRetargetWait(problem ?? "The map for this route is still being checked.", needsMap: true);
+                    waitStatus = coverage == RouteCoverage.Unverified ? L("Checking the map for this route")
+                        : L($"Waiting for the map for this route ({percent}%)");
+                else trip?.UpdateRetargetWait(problem ?? L("The map for this route is still being checked."), needsMap: true);
                 break;
             case RoutePlanStep.Unavailable:
-                Stop(new NavFailure(problem ?? "The map for this zone is unavailable."), now);
+                Stop(new NavFailure(problem ?? L("The map for this zone is unavailable.")), now);
                 break;
             case RoutePlanStep.MapExpired:
-                var reason = problem ?? "The map for this route is still being checked.";
+                var reason = problem ?? L("The map for this route is still being checked.");
                 if (Pathfinding)
                     Stop(new NavFailure(reason, Retryable: true, MapRequest: ActiveRequest), now);
                 else trip?.UpdateRetargetWait(reason, needsMap: true);

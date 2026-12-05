@@ -344,8 +344,8 @@ internal sealed unsafe class StellarFisher : IStellarWorker
                 step = Step.Interrupted;
             }
             var stowing = StowAfterChange(live, deadline);
-            if (stowing == Stowing.TakenOver) Finish(StellarResult.Interrupted, "Another fishing or gathering interaction is in progress.");
-            else if (stowing == Stowing.NeedsReview) Finish(StellarResult.Interrupted, "Put the rod away before starting another run.");
+            if (stowing == Stowing.TakenOver) Finish(StellarResult.Interrupted, L("Another fishing or gathering interaction is in progress."));
+            else if (stowing == Stowing.NeedsReview) Finish(StellarResult.Interrupted, L("Put the rod away before starting another run."));
             else if (stowing == Stowing.Done) Finish(session.Expired(live) ? StellarResult.Failed : StellarResult.Interrupted, Failure!);
             return;
         }
