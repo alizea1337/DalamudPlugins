@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.32.10
+
+**Steadier runs through loading screens and busy moments**
+
+- **Ocean Fishing.** A long loading screen while boarding the Endeavor no longer ends the run. Provenance recognises when a different duty starts, and leaves a Duty Finder offer it can't confirm as its own to you.
+- **Cosmic Exploration.** Mech operations, Artifact Search and stellar gathering and fishing missions wait through loading screens instead of stopping. A red alert mission can still be released if the game is slow to show its details.
+- **Housing districts.** If a plot gate's position can't be read, Provenance's own navigation waits a limited time, then says the ward's map is unavailable and checks again later, instead of retrying every second.
+- **Navigation.** A lift, ferry or other link is no longer ruled out for the rest of the session because a cutscene or scene held it up. A refused jump is retried before the ledge is given up.
+- **Grand Company, Logbook and Custom Deliveries.** A board or bag that is briefly unreadable no longer ends a run as "all done" or holds it. Unknown menus during a delivery cutscene pause the run for every goal.
+- **Allied societies and crafting.** Tribes checks the objective again right before each first strike. Stopping during a synthesis allows the full time for the craft to finish.
+- **Fish bite times.** Bite windows show "18:00–06:00 ET" again instead of garbled characters.
+
 ## 0.32.9
 
 **Ga Zi's workshop and custom deliveries at the scrip cap**
