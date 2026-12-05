@@ -78,3 +78,43 @@ public sealed class CombatCalm(TimeSpan calm, TimeSpan limit)
         return now - since >= calm;
     }
 }
+
+/// <summary>A monster of the kind being farmed, as the hunter sees it while searching.</summary>
+/// <param name="Attackable">A hostile combatant, alive and targetable.</param>
+/// <param name="FromSpot">How far it is from the spawn area's centre (on the ground).</param>
+/// <param name="FromMe">How far it is from the character.</param>
+public readonly record struct MobSeen(bool Attackable, bool InCombat, bool GivenUp, float FromSpot, float FromMe);
+
+/// <summary>Which monsters of the farmed kind the hunter goes for, and why it went for none.</summary>
+public static class MobPick
+{
+    /// <summary>How far past the spawn area's edge a monster still counts.</summary>
+    public const float AreaMargin = 60;
+    /// <summary>A monster this close to the character counts wherever the saved spawn area is.</summary>
+    public const float NearMe = 50;
+
+    public static bool Takes(MobSeen m, float radius)
+        => m.Attackable && !m.InCombat && !m.GivenUp && (m.FromSpot <= radius + AreaMargin || m.FromMe <= NearMe);
+
+    /// <summary>"16 seen: 4 fighting someone, 12 too far from the spawn area" (for the debug log); "" when there were none.</summary>
+    public static string Why(IReadOnlyCollection<MobSeen> seen, float radius)
+    {
+        if (seen.Count == 0) return "";
+        int fighting = 0, given = 0, far = 0, not = 0, taken = 0;
+        foreach (var m in seen)
+        {
+            if (Takes(m, radius)) taken++;
+            else if (!m.Attackable) not++;
+            else if (m.InCombat) fighting++;
+            else if (m.GivenUp) given++;
+            else far++;
+        }
+        var parts = new List<string>();
+        if (taken > 0) parts.Add($"{taken} to fight");
+        if (fighting > 0) parts.Add($"{fighting} in a fight");
+        if (given > 0) parts.Add($"{given} given up");
+        if (far > 0) parts.Add($"{far} too far from the spawn area");
+        if (not > 0) parts.Add($"{not} not attackable");
+        return $"{seen.Count} seen: {string.Join(", ", parts)}";
+    }
+}

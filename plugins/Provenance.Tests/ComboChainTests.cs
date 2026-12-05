@@ -94,3 +94,33 @@ public class ComboChainTests
         Assert.True(calm.Settled(true, T0.AddSeconds(60)));
     }
 }
+
+public class MobPickTests
+{
+    [Fact]
+    public void A_monster_near_the_character_counts_even_outside_the_saved_area()
+    {
+        var m = new MobSeen(true, false, false, FromSpot: 200, FromMe: 30);
+        Assert.True(MobPick.Takes(m, radius: 10));
+    }
+
+    [Fact]
+    public void A_monster_in_the_area_counts_even_far_from_the_character()
+        => Assert.True(MobPick.Takes(new MobSeen(true, false, false, FromSpot: 40, FromMe: 90), radius: 10));
+
+    [Fact]
+    public void Busy_given_up_or_unattackable_monsters_dont_count()
+    {
+        Assert.False(MobPick.Takes(new MobSeen(true, true, false, 5, 5), 10));
+        Assert.False(MobPick.Takes(new MobSeen(true, false, true, 5, 5), 10));
+        Assert.False(MobPick.Takes(new MobSeen(false, false, false, 5, 5), 10));
+    }
+
+    [Fact]
+    public void The_reason_counts_every_monster_seen()
+    {
+        MobSeen[] seen = [new(true, true, false, 5, 5), new(true, false, false, 300, 100), new(true, false, false, 300, 100), new(false, false, false, 5, 5)];
+        Assert.Equal("4 seen: 1 in a fight, 2 too far from the spawn area, 1 not attackable", MobPick.Why(seen, 10));
+        Assert.Equal("", MobPick.Why([], 10));
+    }
+}

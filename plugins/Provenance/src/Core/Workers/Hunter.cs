@@ -205,13 +205,21 @@ internal sealed unsafe class Hunter
         Status = $"Looking for {spot.Name} ({Got(Current.ItemId)}/{Current.Amount} {Name(Current.ItemId)})";
         if (Services.ClientState.TerritoryType != spot.TerritoryId) { StartTravel(); return; }
         if (Chocobos()) return;
-        var mob = Services.Objects.OfType<IBattleNpc>()
-            .Where(n => n.NameId == spot.NameId && Fightable(n, me) && !n.StatusFlags.HasFlag(StatusFlags.InCombat))
-            .Where(n => Vector2.Distance(new Vector2(n.Position.X, n.Position.Z), spot.Position) <= spot.Radius + 60)
-            .OrderBy(n => Vector3.Distance(n.Position, me.Position))
-            .FirstOrDefault();
+        // Every monster of the kind within reach: the ones in or near the spawn area, or simply near the character (the
+        // saved area can sit at the edge of where they roam).
+        var kind = Services.Objects.OfType<IBattleNpc>()
+            .Where(n => n.NameId == spot.NameId && Vector3.Distance(n.Position, me.Position) < 120)
+            .Select(n => (Npc: n, Seen: new Logic.Combat.MobSeen(Attackable(n), n.StatusFlags.HasFlag(StatusFlags.InCombat), givenUp.Contains(n.GameObjectId),
+                Vector2.Distance(new Vector2(n.Position.X, n.Position.Z), spot.Position), Vector3.Distance(n.Position, me.Position))))
+            .ToList();
+        var mob = kind.Where(k => Logic.Combat.MobPick.Takes(k.Seen, spot.Radius)).OrderBy(k => k.Seen.FromMe).Select(k => k.Npc).FirstOrDefault();
         if (mob != null) { Engage(mob); return; }
-        if (DateTime.UtcNow - stepSince > SearchFor) NextSpot(me);
+        if (DateTime.UtcNow - stepSince > SearchFor)
+        {
+            DebugLog.Write("hunt", $"no {spot.Name} to fight near the spawn area in zone {spot.TerritoryId}"
+                + (kind.Count == 0 ? " (none in sight)" : $": {Logic.Combat.MobPick.Why(kind.Select(k => k.Seen).ToList(), spot.Radius)}") + "; trying the next spot");
+            NextSpot(me);
+        }
     }
 
     private void Engage(IBattleNpc mob)
@@ -355,8 +363,11 @@ internal sealed unsafe class Hunter
     }
 
     private bool Fightable(IBattleNpc n, IGameObject me)
-        => n.BattleNpcKind == BattleNpcSubKind.Combatant && n.StatusFlags.HasFlag(StatusFlags.Hostile) && !n.IsDead && n.CurrentHp > 0 && n.IsTargetable && !givenUp.Contains(n.GameObjectId)
-           && Vector3.Distance(n.Position, me.Position) < 120;
+        => Attackable(n) && !givenUp.Contains(n.GameObjectId) && Vector3.Distance(n.Position, me.Position) < 120;
+
+    /// <summary>A hostile combatant, alive and targetable.</summary>
+    private static bool Attackable(IBattleNpc n)
+        => n.BattleNpcKind == BattleNpcSubKind.Combatant && n.StatusFlags.HasFlag(StatusFlags.Hostile) && !n.IsDead && n.CurrentHp > 0 && n.IsTargetable;
 
     private IBattleNpc? Target() => Services.Objects.SearchById(targetId) as IBattleNpc;
 
