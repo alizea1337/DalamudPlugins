@@ -1,10 +1,12 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Numerics;
 using System.Threading;
 using System.Threading.Tasks;
 using Provenance.Core.Logic.Nav.Air;
 using Provenance.Core.Logic.Nav.Ground;
+using Provenance.Core.Logic.Nav.Links;
 using Provenance.Core.Logic.Nav.Maps;
 
 namespace Provenance.Core.Logic.Nav.Move;
@@ -60,6 +62,18 @@ public sealed class NavTripMaps : ITripMaps
 
     /// <summary>What is left of this plan's time (extra candidates are dropped when it runs out).</summary>
     public TimeSpan SearchTime => Left(Budget);
+
+    /// <summary>
+    /// A plan made on these maps, and the map it was made on (the fingerprints the lab tool prints for the same tiles), read
+    /// after the plan's waits for tiles, in one look at the ground map, on the plan's own thread.
+    /// </summary>
+    public async Task<(TripPlan Plan, string Map)> PlanOnMap(TripRequest request, CancellationToken cancel, IReadOnlyList<NavLink> links,
+        TripVariation variation, TripTimeModel times)
+    {
+        var plan = await TripPlanner.Plan(this, request, cancel, links, variation, times).ConfigureAwait(false);
+        var around = TripReplay.Around(request.From, request.To);
+        return (plan, maps.MapPrint(s => TripReplay.Box(request.From, request.To, around, s)));
+    }
 
     public Task<NavAnswer<GroundPath?>> Walk(Vector3 from, Vector3 to, CancellationToken cancel)
         => maps.FindTripPath(from, to, Left(WalkWait), cancel, trip);

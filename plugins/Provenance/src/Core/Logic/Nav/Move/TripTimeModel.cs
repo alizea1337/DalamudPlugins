@@ -60,17 +60,23 @@ public sealed record TripTimeModel
     /// <summary>The starting values, before anything has been measured.</summary>
     public static TripTimeModel Starting { get; } = new();
 
-    public float RunSpeed { get; init; } = StartingRunSpeed;
-    public float SprintSpeed { get; init; } = StartingSprintSpeed;
-    public float RideSpeed { get; init; } = StartingRideSpeed;
-    public float FlySpeed { get; init; } = StartingFlySpeed;
-    public float MountSeconds { get; init; } = StartingMountSeconds;
-    public float TakeOffSeconds { get; init; } = StartingTakeOffSeconds;
-    public float LandSeconds { get; init; } = StartingLandSeconds;
-    public float TeleportSeconds { get; init; } = StartingTeleportSeconds;
-    public float JumpSeconds { get; init; } = StartingJumpSeconds;
-    public float DropSeconds { get; init; } = StartingDropSeconds;
-    public float GateSeconds { get; init; } = StartingGateSeconds;
+    // Every value is made usable as it is handed in: a speed that isn't a number, or is infinite, takes its starting value
+    // and one under SlowestSpeed that floor; a time that isn't a number, infinite or below zero its starting value. A broken
+    // measurement must never make a leg last forever or turn a score into NaN.
+    public float RunSpeed { get; init => field = Speed(value, StartingRunSpeed); } = StartingRunSpeed;
+    public float SprintSpeed { get; init => field = Speed(value, StartingSprintSpeed); } = StartingSprintSpeed;
+    public float RideSpeed { get; init => field = Speed(value, StartingRideSpeed); } = StartingRideSpeed;
+    public float FlySpeed { get; init => field = Speed(value, StartingFlySpeed); } = StartingFlySpeed;
+    public float MountSeconds { get; init => field = Time(value, StartingMountSeconds); } = StartingMountSeconds;
+    public float TakeOffSeconds { get; init => field = Time(value, StartingTakeOffSeconds); } = StartingTakeOffSeconds;
+    public float LandSeconds { get; init => field = Time(value, StartingLandSeconds); } = StartingLandSeconds;
+    public float TeleportSeconds { get; init => field = Time(value, StartingTeleportSeconds); } = StartingTeleportSeconds;
+    public float JumpSeconds { get; init => field = Time(value, StartingJumpSeconds); } = StartingJumpSeconds;
+    public float DropSeconds { get; init => field = Time(value, StartingDropSeconds); } = StartingDropSeconds;
+    public float GateSeconds { get; init => field = Time(value, StartingGateSeconds); } = StartingGateSeconds;
+
+    private static float Speed(float value, float starting) => !float.IsFinite(value) ? starting : MathF.Max(value, SlowestSpeed);
+    private static float Time(float value, float starting) => float.IsFinite(value) && value >= 0 ? value : starting;
 
     /// <summary>
     /// Measured times of the kinds of link (a lift, a shard …), from the first word with the holder to standing at the
@@ -90,43 +96,15 @@ public sealed record TripTimeModel
     /// </summary>
     public float Crossing(GroundLink crossing, bool mounted)
     {
-        var m = Sane();
         var ridden = mounted && (crossing.MountedSafe || crossing.Kind == LinkKind.Door);
-        var along = Vector3.Distance(crossing.From, crossing.To) / (ridden ? m.RideSpeed : m.RunSpeed);
+        var along = Vector3.Distance(crossing.From, crossing.To) / (ridden ? RideSpeed : RunSpeed);
         return crossing.Kind switch
         {
-            LinkKind.Jump => MathF.Max(along, m.JumpSeconds),
-            LinkKind.Drop => MathF.Max(along, m.DropSeconds),
-            LinkKind.Door => m.GateSeconds + along,
+            LinkKind.Jump => MathF.Max(along, JumpSeconds),
+            LinkKind.Drop => MathF.Max(along, DropSeconds),
+            LinkKind.Door => GateSeconds + along,
             _ => along,
         };
-    }
-
-    /// <summary>
-    /// The model with every value it was handed made usable: a speed that isn't a number, or is infinite, takes its
-    /// starting value and one under <see cref="SlowestSpeed"/> that floor; a time that isn't a number, infinite or below
-    /// zero its starting value. A broken measurement must never make a leg last forever or turn a score into NaN.
-    /// </summary>
-    private TripTimeModel Sane()
-    {
-        static float Speed(float value, float starting) => !float.IsFinite(value) ? starting : MathF.Max(value, SlowestSpeed);
-        static float Time(float value, float starting) => float.IsFinite(value) && value >= 0 ? value : starting;
-        var sane = new TripTimeModel
-        {
-            RunSpeed = Speed(RunSpeed, StartingRunSpeed),
-            SprintSpeed = Speed(SprintSpeed, StartingSprintSpeed),
-            RideSpeed = Speed(RideSpeed, StartingRideSpeed),
-            FlySpeed = Speed(FlySpeed, StartingFlySpeed),
-            MountSeconds = Time(MountSeconds, StartingMountSeconds),
-            TakeOffSeconds = Time(TakeOffSeconds, StartingTakeOffSeconds),
-            LandSeconds = Time(LandSeconds, StartingLandSeconds),
-            TeleportSeconds = Time(TeleportSeconds, StartingTeleportSeconds),
-            JumpSeconds = Time(JumpSeconds, StartingJumpSeconds),
-            DropSeconds = Time(DropSeconds, StartingDropSeconds),
-            GateSeconds = Time(GateSeconds, StartingGateSeconds),
-            LinkSeconds = LinkSeconds,
-        };
-        return sane == this ? this : sane;
     }
 
     /// <summary>
@@ -139,8 +117,6 @@ public sealed record TripTimeModel
     public TripPlan Estimate(TripPlan plan, TripRequest request)
     {
         if (plan.Failure != null) return plan;
-        var m = Sane();
-        if (m != this) return m.Estimate(plan, request) with { Times = this };
         var times = new TripSeconds();
         var legs = new TripLeg[plan.Legs.Count];
         var mounted = request.Mounted;

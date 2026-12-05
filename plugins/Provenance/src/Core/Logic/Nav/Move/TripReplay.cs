@@ -20,6 +20,12 @@ namespace Provenance.Core.Logic.Nav.Move;
 /// <param name="Times">The time model the plan was made with (the starting values with what <c>--times</c> names).</param>
 public sealed record TripReplay(string Zone, TripRequest Request, TripVariation Variation, IReadOnlyList<uint>? Links, TripTimeModel Times)
 {
+    /// <summary>
+    /// The plan in game dropped its extra candidate's search for time (<c>--drop-extra</c>): the lab tool, with all the time
+    /// it wants, must drop it too to plan the same way.
+    /// </summary>
+    public bool DropExtra { get; init; }
+
     /// <summary>The lab tool's range when none is given.</summary>
     public const float DefaultRange = 1.5f;
 
@@ -47,7 +53,7 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
     public static readonly IReadOnlySet<string> Options = new HashSet<string>
     {
         "--range", "--seed", "--exact", "--air", "--dive", "--unmounted", "--no-mount", "--no-fly", "--precise", "--no-walk-off",
-        "--floor", "--links", "--walk", "--around", "--keep", "--times",
+        "--floor", "--links", "--walk", "--around", "--keep", "--times", "--best", "--drop-extra",
     };
 
     /// <summary>
@@ -62,7 +68,9 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
     /// lab tool's defaults (mounted, may fly and mount, may walk off) is written as an option, except the range, the seed,
     /// the floor rule, the links and how much ground to build round the trip (<see cref="Around"/>), which are always there.
     /// </summary>
-    public static string Arguments(uint zone, TripRequest r, TripVariation variation, IReadOnlyList<NavLink>? links, TripTimeModel? times = null)
+    /// <param name="dropExtra">The plan dropped its extra candidate's search for time (known once it is made).</param>
+    public static string Arguments(uint zone, TripRequest r, TripVariation variation, IReadOnlyList<NavLink>? links, TripTimeModel? times = null,
+        bool dropExtra = false)
     {
         var parts = new List<string> { zone.ToString(CultureInfo.InvariantCulture) };
         Point(parts, r.From);
@@ -77,6 +85,7 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
             parts.Add("--keep");
             parts.Add(keep.ToString().ToLowerInvariant());
         }
+        if (variation.TakeBest) parts.Add("--best");
         if (r.Flying) parts.Add("--air");
         if (r.Diving) parts.Add("--dive");
         if (!r.Mounted) parts.Add("--unmounted");
@@ -96,6 +105,7 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
             parts.Add("--times");
             parts.Add(measured);
         }
+        if (dropExtra) parts.Add("--drop-extra");
         return string.Join(" ", parts);
     }
 
@@ -192,8 +202,8 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
         RouteKind? keep = Value("--keep") is { } keepText
             ? Enum.TryParse<RouteKind>(keepText, ignoreCase: true, out var k) && Enum.IsDefined(k) ? k : throw new FormatException($"--keep: \"{keepText}\" is none of {string.Join(", ", Enum.GetNames<RouteKind>()).ToLowerInvariant()}.")
             : null;
-        return new TripReplay(args[0], request, new TripVariation(seed, Has("--exact")) { Keep = keep }, ReadLinks(Value("--links")),
-            ReadTimes(Value("--times")));
+        return new TripReplay(args[0], request, new TripVariation(seed, Has("--exact")) { Keep = keep, TakeBest = Has("--best") }, ReadLinks(Value("--links")),
+            ReadTimes(Value("--times"))) { DropExtra = Has("--drop-extra") };
     }
 
     /// <summary>The zone's links that were usable, in the zone's order (the order the plugin hands them to the planner).</summary>

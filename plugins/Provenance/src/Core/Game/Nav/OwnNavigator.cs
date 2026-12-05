@@ -60,7 +60,10 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
     /// <summary>Notes already said in the chat, by zone.</summary>
     private readonly HashSet<(uint, string)> said = new();
     private readonly ICallGateProvider<bool>? running;
-    private Task<TripPlan>? planning;
+    /// <summary>The plan being made, and the map it was made on (read in its task, after its waits for tiles).</summary>
+    private Task<(TripPlan Plan, string Map)>? planning;
+    /// <summary>The lab tool's arguments for the plan being made, as logged when it was asked.</summary>
+    private string planningReplay = "";
     private TripRequest? planningRequest, planningOwner;
     private NavTripMaps? planningMaps;
     private RoutePlanWindow planWindow;
@@ -328,9 +331,9 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
         if (planning is { IsCompleted: true } done)
         {
             planning = null;
-            var plan = done.IsCompletedSuccessfully ? done.Result : TripPlan.Fail(L("Working out the way failed (the log has why)."));
+            var (plan, map) = done.IsCompletedSuccessfully ? done.Result : (TripPlan.Fail(L("Working out the way failed (the log has why).")), "");
             if (!done.IsCompletedSuccessfully) Services.Log.Warning(done.Exception?.InnerException ?? done.Exception, "Planning a trip failed");
-            Planned(plan);
+            Planned(plan, map);
         }
 
         WatchHousingAethernet();
@@ -627,7 +630,7 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
         return otherRunning;
     }
 
-    private void Planned(TripPlan plan)
+    private void Planned(TripPlan plan, string map)
     {
         if (driver.Trip is not { Over: false } live || planningOwner == null || !live.OwnsQuery(planningOwner)
             || planningRequest is not { } original || Services.Objects.LocalPlayer is not { } player || Services.ClientState.TerritoryType != saidZone)
@@ -635,6 +638,11 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
             CancelPlanning();
             return;
         }
+        // Said before the checks below, which may still discard the plan (a blocked take-off, an edge that isn't open).
+        if (map.Length > 0) Note($"plan made on the map: {map}");
+        if (RouteChoice.Line(plan) is { Length: > 0 } candidates) Note(candidates);
+        if (plan.Candidates.Any(c => c.Dropped))
+            Note($"the extra candidate's search was dropped for time; to plan it alike: navlab trip {planningReplay} --drop-extra");
         if (!ReviewMap(original, plan)) return;
         var state = State();
         var request = original with { To = planningOwner.FloorHint != null ? planningOwner.To : original.To,
@@ -664,7 +672,6 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
         if (plan.Failure == null)
         {
             maps.Show(plan.Legs.Where(l => l.Kind != LegKind.Link).SelectMany(l => l.Points).ToList(), plan.Legs.Any(l => l.Kind == LegKind.Fly));
-            if (RouteChoice.Line(plan) is { Length: > 0 } candidates) Note(candidates);
             Note($"way (about {plan.Seconds:0} s): {string.Join(", then ", plan.Legs.Select(l => l.Link is { } link ? $"take {link}" : l.Crossing is { } crossing
                      ? $"{crossing.Kind} {crossing.Id} at {NavText.Where(crossing.From)}" : $"{(l.Kind == LegKind.Fly ? l.Land ? "fly and land" : "fly" : "walk")} {l.Length:0} yalms ({l.Points.Count} corners)"))}"
                  + (plan.MountFirst ? ", mounting first" : "") + (plan.Note.Length > 0 ? $"; {plan.Note}" : ""));
@@ -824,7 +831,7 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
         var variation = trip.Variation;
         var times = TimeModel();
         NoteAsked(request, variation, links, times);
-        planning = Task.Run(() => TripPlanner.Plan(tripMaps, request, token, links, variation, times), token);
+        planning = Task.Run(() => tripMaps.PlanOnMap(request, token, links, variation, times), token);
     }
 
     /// <summary>
@@ -837,19 +844,20 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
 
     /// <summary>
     /// Everything the planner is asked, for the debug log: the seed, exact mode, which map it plans on (the ground map's
-    /// revision, the zone's tiles built, the flight map's state, and the fingerprints the lab tool prints for the same
-    /// tiles: a seed replays only on the same map) and the request as the lab tool's trip arguments (with the measured
-    /// times that aren't the starting values: they decide between candidates), so a report's trip can be planned again
-    /// offline.
+    /// revision, the zone's tiles built and the flight map's state; the fingerprints the lab tool prints for the same tiles
+    /// follow with the plan, as "plan made on the map": a seed replays only on the same map) and the request as the lab
+    /// tool's trip arguments (with the measured times that aren't the starting values: they decide between candidates), so
+    /// a report's trip can be planned again offline.
     /// </summary>
     private void NoteAsked(TripRequest request, TripVariation variation, IReadOnlyList<NavLink> links, TripTimeModel times)
     {
         var p = maps.Progress;
-        var around = TripReplay.Around(request.From, request.To);
-        Note($"plan asked: seed {variation.Seed}, exact mode {(variation.Exact ? "on" : "off")}, map of zone {p.Territory} at revision {planningRevision}"
-             + $" ({p.TilesDone}/{p.TilesTotal} tiles, flight {p.Flight}; {maps.MapPrint(s => TripReplay.Box(request.From, request.To, around, s))}), {links.Count} usable link(s)"
+        planningReplay = TripReplay.Arguments(saidZone, request, variation, links, times);
+        Note($"plan asked: seed {variation.Seed}, exact mode {(variation.Exact ? "on" : "off")}"
+             + (variation.TakeBest ? ", the best way (after getting stuck)" : variation.Keep is { } keep ? $", keeps the {keep.ToString().ToLowerInvariant()} way" : "")
+             + $", map of zone {p.Territory} at revision {planningRevision} ({p.TilesDone}/{p.TilesTotal} tiles, flight {p.Flight}), {links.Count} usable link(s)"
              + (request.FloorHint is { } hint ? $", goal moved onto its floor from {Spot(hint)}" : "")
-             + $"; replay: navlab trip {TripReplay.Arguments(saidZone, request, variation, links, times)}");
+             + $"; replay: navlab trip {planningReplay}");
     }
 
     private bool MayPlan(RouteCoverage coverage, double now)

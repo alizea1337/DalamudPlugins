@@ -197,8 +197,12 @@ public sealed record TripPlan(IReadOnlyList<TripLeg> Legs, bool MountFirst, stri
         for (var i = first; i < flight.Points.Count; i++) points.Add(flight.Points[i]);
         var legs = new List<TripLeg>(Legs) { [0] = flight with { Points = points } };
         var moved = this with { Legs = legs };
-        // The first leg's length changed: its time and the estimate with it.
-        return Times != null && EstimatedFor != null ? Times.Estimate(moved, EstimatedFor) : moved;
+        // The first leg's length changed: its time and the estimate with it, and the candidate it was chosen as.
+        if (Times == null || EstimatedFor == null) return moved;
+        var estimated = Times.Estimate(moved, EstimatedFor);
+        if (Chosen < 0 || Chosen >= Candidates.Count) return estimated;
+        var candidates = new List<RouteCandidate>(Candidates) { [Chosen] = Candidates[Chosen] with { Seconds = estimated.Seconds } };
+        return estimated with { Candidates = candidates };
     }
 
     private static bool OnSegment(Vector3 point, Vector3 from, Vector3 to)
@@ -310,18 +314,23 @@ public static class TripPlanner
 
     /// <summary>An extra candidate is looked for only with at least this much of the plan's time left.</summary>
     private static readonly TimeSpan ExtraLeast = TimeSpan.FromSeconds(1);
+    /// <summary>
+    /// An extra candidate gets at most this long, whatever is left: the character stands waiting for its plan, and a way that
+    /// works is there already.
+    /// </summary>
+    internal static readonly TimeSpan ExtraMost = TimeSpan.FromSeconds(3);
 
     /// <summary>
     /// An extra candidate's search, once a way that works is there: run only while the plan's time allows
-    /// (<see cref="ITripMaps.SearchTime"/>) and dropped (null), not waited for, when it runs out. The trip's own
-    /// cancelling still cancels it.
+    /// (<see cref="ITripMaps.SearchTime"/>, at most <see cref="ExtraMost"/>) and dropped (null), not waited for, when it
+    /// runs out. The trip's own cancelling still cancels it.
     /// </summary>
     private static async Task<T?> Extra<T>(ITripMaps maps, Func<CancellationToken, Task<T>> search, CancellationToken cancel) where T : class
     {
         var left = maps.SearchTime;
         if (left != Timeout.InfiniteTimeSpan && left < ExtraLeast) return null;
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancel);
-        if (left != Timeout.InfiniteTimeSpan) budget.CancelAfter(left);
+        if (left != Timeout.InfiniteTimeSpan) budget.CancelAfter(left < ExtraMost ? left : ExtraMost);
         try { return await search(budget.Token).WaitAsync(budget.Token).ConfigureAwait(false); }
         catch (OperationCanceledException) when (!cancel.IsCancellationRequested) { return null; }
     }
@@ -390,17 +399,20 @@ public static class TripPlanner
             else note = flight == NavStatus.NoFlightMap ? L("This zone's flight map couldn't be made; going on the ground.") : "";
         }
 
-        // On the ground: a link may be the only way, or quicker than the walk (a link costs at least its ride's time).
-        // With a walk that works, the way over links is an extra candidate: searched only while the plan's time allows.
+        // On the ground: a link may be the only way, the way round a spot the walk failed at again and again, or nearly as
+        // quick as the walk or quicker (a link costs at least its ride's time). The first two are searched whatever the
+        // time; otherwise the way over links is an extra candidate, searched only while the plan's time allows, and asked
+        // without the walk so its best way with links comes back even when the walk is a little quicker (it may be drawn).
         var viaLinks = false;
-        if (links is { Count: > 0 } && (!onFoot || crossesRepeatedSpot || routingCost > Cheapest(links)))
+        var required = !onFoot || crossesRepeatedSpot;
+        if (links is { Count: > 0 } && (required || Cheapest(links) < routingCost + LeewayYalms(routingCost)))
         {
-            var direct = new LinkWalkAnswer(onFoot ? new LinkWalk(corners, length)
+            var direct = new LinkWalkAnswer(onFoot && required ? new LinkWalk(corners, length)
                 { RoutingCost = routingCost, CrossesRepeatedSpot = crossesRepeatedSpot } : null, passing);
             var walks = new MapWalks(maps, r.To);
-            var routed = onFoot
-                ? await Extra(maps, budget => LinkPlanner.Plan(walks, r.From, r.To, r.Range, links, budget, direct), cancel).ConfigureAwait(false)
-                : await LinkPlanner.Plan(walks, r.From, r.To, r.Range, links, cancel, direct).ConfigureAwait(false);
+            var routed = required
+                ? await LinkPlanner.Plan(walks, r.From, r.To, r.Range, links, cancel, direct).ConfigureAwait(false)
+                : await Extra(maps, budget => LinkPlanner.Plan(walks, r.From, r.To, r.Range, links, budget, direct), cancel).ConfigureAwait(false);
             if (routed == null) ways.Dropped.Add(RouteKind.Links);
             else if (routed.Route is { Links.Count: > 0 } route)
             {
@@ -559,6 +571,12 @@ public static class TripPlanner
         }
     }
 
+    /// <summary>
+    /// The choice's leeway for a walk of this routing cost, in the same yalms on foot: a way over links dearer than the walk
+    /// by more can never be drawn, so it isn't searched for.
+    /// </summary>
+    private static float LeewayYalms(float routingCost) => RouteChoice.Leeway(routingCost / NavFilter.RunSpeed) * NavFilter.RunSpeed;
+
     /// <summary>The least a link costs: a walk no longer than this is never beaten by one.</summary>
     private static float Cheapest(IReadOnlyList<NavLink> links)
     {
@@ -593,8 +611,7 @@ public static class TripPlanner
 
         public async Task<LinkWalkAnswer> Walk(Vector3 from, Vector3 to, float range, CancellationToken cancel)
         {
-            // A search dropped for time must not wait on a map query that doesn't heed its cancelling.
-            var walk = await maps.Walk(from, to, cancel).WaitAsync(cancel).ConfigureAwait(false);
+            var walk = await maps.Walk(from, to, cancel).ConfigureAwait(false);
             if (walk.Status != NavStatus.Ready || walk.Value is not { } ground) return new LinkWalkAnswer(null, walk.Status == NavStatus.NotReady);
             var (onFoot, reason, passing) = Judge(ground, to, range, maps);
             if (!onFoot && to == goal && reason == ClosedGate) GoalBehindGate = true;

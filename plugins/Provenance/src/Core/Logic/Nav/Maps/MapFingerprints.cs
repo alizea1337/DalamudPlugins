@@ -57,17 +57,14 @@ public static class MapFingerprints
     public static (int Tiles, ulong Print) Ground(GroundMap ground, TileCoord low, TileCoord high)
     {
         var hash = Fnv.Start();
-        var tiles = 0;
-        for (var x = low.X; x <= high.X; x++)
-            for (var z = low.Z; z <= high.Z; z++)
-            {
-                if (ground.Tile(new TileCoord(x, z)) is not { } tile) continue;
-                tiles++;
-                hash.Add(x);
-                hash.Add(z);
-                hash.Add(tile.Fingerprint);
-            }
-        return (tiles, hash.Value);
+        var held = ground.TilesIn(low, high);
+        foreach (var (coord, tile) in held)
+        {
+            hash.Add(coord.X);
+            hash.Add(coord.Z);
+            hash.Add(tile.Fingerprint);
+        }
+        return (held.Count, hash.Value);
     }
 
     /// <summary>

@@ -128,6 +128,24 @@ public sealed class GroundMap : IDisposable
         finally { gate.ExitReadLock(); }
     }
 
+    /// <summary>
+    /// The tiles held inside a box of tiles, by rows of x then z, read in one look at the map (one shared lock, so a builder
+    /// changing tiles meanwhile can't make the answer half old and half new, and thousands of tiles don't queue thousands of times).
+    /// </summary>
+    public List<(TileCoord Coord, GroundTile Tile)> TilesIn(TileCoord low, TileCoord high)
+    {
+        var found = new List<(TileCoord, GroundTile)>();
+        gate.EnterReadLock();
+        try
+        {
+            for (var x = low.X; x <= high.X; x++)
+                for (var z = low.Z; z <= high.Z; z++)
+                    if (tiles.TryGetValue(new TileCoord(x, z), out var at)) found.Add((new TileCoord(x, z), at.Tile));
+        }
+        finally { gate.ExitReadLock(); }
+        return found;
+    }
+
     /// <summary>Whether Detour joined both ends of this authored link to walking polygons in the loaded tiles.</summary>
     internal bool LinkJoined(GroundLink link) => JoinedLinkEnds(link).HasValue;
 

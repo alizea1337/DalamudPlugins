@@ -119,6 +119,8 @@ public sealed class TripDriver
     private readonly TripLearning? learning;
     private readonly MoveMeasures? measures;
     private readonly Random seeds;
+    /// <summary>The steps aside taken by this driver's trips so far: in exact mode the next trip steps to the other side.</summary>
+    private int asides;
     private Trip? trip;
     private ulong requestNumber;
     private ulong? playerWindowRequest;
@@ -231,7 +233,7 @@ public sealed class TripDriver
         Short = null;
         territory = zone;
         talkSince = double.NaN;
-        trip = new Trip(r, seeds.Next(), openAhead, Exact);
+        trip = new Trip(r, seeds.Next(), openAhead, Exact, asides);
         trip.Begin(now);
         return (GoResult.Started, r);
     }
@@ -380,6 +382,7 @@ public sealed class TripDriver
     private void Ended(Trip t)
     {
         endedTimes = t.TimesLine;
+        asides = t.Asides;
         if (measures == null) return;
         var used = measures.Line();
         endedMeasures = $"measured values used: {used}; this trip's samples: {measures.Record(t.Samples)}";

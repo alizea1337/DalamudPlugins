@@ -201,8 +201,13 @@ public sealed partial class Trip
     /// </param>
     /// <param name="openAhead">Whether the map says one walks straight from a to b (for naming a closed gate); null: never said.</param>
     /// <param name="exact">Exact mode was on when the trip was asked for (it keeps it to the end).</param>
-    public Trip(TripRequest request, int seed, Func<Vector3, Vector3, bool>? openAhead, bool exact = false)
+    /// <param name="asidesBefore">
+    /// The steps aside earlier trips took (a retry after one got stuck): exact mode goes on taking them left and right by
+    /// turns, so a retry doesn't step into the same wall.
+    /// </param>
+    public Trip(TripRequest request, int seed, Func<Vector3, Vector3, bool>? openAhead, bool exact = false, int asidesBefore = 0)
     {
+        asides = asidesBefore;
         this.request = request;
         variation = new TripVariation(seed, exact);
         rng = new Random(seed);
@@ -247,12 +252,21 @@ public sealed partial class Trip
 
     /// <summary>
     /// The seed and exact mode every plan of this trip is made with (a re-plan or a new goal keeps them), and the kind of
-    /// way its first plan chose, which a re-plan keeps where it can.
+    /// way chosen, which a re-plan for a map change or a new goal keeps where it can. A re-plan after getting stuck chooses
+    /// afresh and takes the best (<see cref="TripVariation.TakeBest"/>): being stuck is evidence against the way taken.
     /// </summary>
-    public TripVariation Variation => variation with { Keep = Chosen };
+    public TripVariation Variation => variation with { Keep = stuckReplan ? null : Chosen, TakeBest = stuckReplan };
     private readonly TripVariation variation;
+    /// <summary>The re-plan under way follows getting stuck (a step aside).</summary>
+    private bool stuckReplan;
+    /// <summary>The steps aside so far (with those of earlier trips handed in): exact mode takes them left and right by turns.</summary>
+    internal int Asides => asides;
+    private int asides;
 
-    /// <summary>The kind of way the trip's first plan took (null until a way is planned).</summary>
+    /// <summary>
+    /// The kind of way the trip took: its first plan's, or the one a re-plan after getting stuck took (null until a way is
+    /// planned).
+    /// </summary>
     public RouteKind? Chosen { get; private set; }
     internal RoutePlanWindow InitialPlanWindow { get; private set; }
     internal TripRequest? InitialQueryOwner { get; private set; }
@@ -350,7 +364,9 @@ public sealed partial class Trip
         legs = plan.Legs;
         Ways++;
         Estimate ??= plan.Estimate;
-        Chosen ??= plan.Kind;
+        if (stuckReplan) Chosen = plan.Kind ?? Chosen;
+        else Chosen ??= plan.Kind;
+        stuckReplan = false;
         if (request.PreciseEnd && !PathFollower.AtStandingPosition(WayEnd ?? request.From, request.To, request.Range))
         {
             Fail(L("The mapped walk ends short of the standing position."));
@@ -818,7 +834,10 @@ public sealed partial class Trip
             case StuckVerdict.StepAside:
                 if (!f.Flying) observedRecovery = observed ? (s.Position, wanted) : null;
                 asideIssued = false;
-                asideHeading = Heading.Wrap(wanted + (Variation.Exact || rng.Next(2) == 0 ? 1 : -1) * MathF.PI / 2);
+                var left = Variation.Exact ? asides % 2 == 0 : rng.Next(2) == 0;
+                asides++;
+                asideHeading = Heading.Wrap(wanted + (left ? 1 : -1) * MathF.PI / 2);
+                stuckReplan = true;
                 Enter(TripPhase.StepAside, s.Time);
                 return TripOrder.Still();
             case StuckVerdict.Fail:

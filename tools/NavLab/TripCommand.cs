@@ -21,7 +21,9 @@ public sealed class TripCommand : ICommand
         + "Replaying a report: the debug log's \"plan asked\" line ends with these arguments (after \"replay: navlab trip\").\n"
         + "Request options: --seed N (the trip's seed), --exact (exact mode), --precise (an exact end), --floor exact|nearby|flag,\n"
         + "--links none|all|id,id,... (the zone's links from the shipped links.json; default none), --unmounted, --no-mount,\n"
-        + "--no-fly, --dive, --no-walk-off, --times name=value,... (the time model's values measured on the tester's PC, as logged).";
+        + "--no-fly, --dive, --no-walk-off, --times name=value,... (the time model's values measured on the tester's PC, as logged),\n"
+        + "--keep ground|flight|links (the kind a re-plan keeps), --best (a re-plan after getting stuck: the best way),\n"
+        + "--drop-extra (the plan in game dropped its extra candidate's search for time; the log's result line says so).";
 
     public int Run(string[] args, Bench bench)
     {
@@ -71,13 +73,14 @@ public sealed class TripCommand : ICommand
 
         var (tiles, groundPrint) = MapFingerprints.Ground(ground, low, high);
         var flightPrint = air == null ? 0UL : MapFingerprints.Flight(scene, AirLab.Settings(args), aetherytes);
-        Console.WriteLine($"  map: {MapFingerprints.Line(tiles, groundPrint, flightPrint)} (the same as the log's \"plan asked\" line: the same map)");
+        Console.WriteLine($"  map: {MapFingerprints.Line(tiles, groundPrint, flightPrint)} (the same as the log's \"plan made on the map\" line: the same map)");
         var links = Links(asked, zone.Territory);
         Console.WriteLine($"  seed {asked.Variation.Seed}, exact mode {(asked.Variation.Exact ? "on" : "off")}, within {request.Range.ToString(CultureInfo.InvariantCulture)}"
             + $"{(request.PreciseEnd ? ", exact end" : "")}, floor {request.Floor}{(request.WalkOff ? "" : ", no walking off")}, "
             + $"links: {(links.Count == 0 ? "none" : string.Join(", ", links.Select(l => l.Id)))}"
-            + $", times: {(TripReplay.TimesText(asked.Times) is { Length: > 0 } measured ? measured : "the starting values")}");
-        var maps = new BenchTripMaps(ground, air, fixes);
+            + $", times: {(TripReplay.TimesText(asked.Times) is { Length: > 0 } measured ? measured : "the starting values")}"
+            + (asked.DropExtra ? ", the extra candidate's search dropped as in game" : ""));
+        var maps = new BenchTripMaps(ground, air, fixes) { DropExtra = asked.DropExtra };
         var plan = TripPlanner.Plan(maps, request, CancellationToken.None, links, asked.Variation, asked.Times).GetAwaiter().GetResult();
         AirProof? proof = null;
         plan = plan.CheckDeparture(request, (a, b) =>
@@ -158,6 +161,11 @@ public sealed class TripCommand : ICommand
     private sealed class BenchTripMaps(GroundMap ground, AirMap? air, ZoneFixes fixes) : ITripMaps
     {
         public NavRules Costs { get; } = fixes.HasCosts ? new NavRules { StepCosts = fixes } : NavRules.None;
+
+        /// <summary>No time for an extra candidate, as the plan in game had none left; otherwise all the time it wants.</summary>
+        public bool DropExtra { get; init; }
+
+        public TimeSpan SearchTime => DropExtra ? TimeSpan.Zero : Timeout.InfiniteTimeSpan;
 
         public Task<NavAnswer<GroundPath?>> Walk(Vector3 from, Vector3 to, CancellationToken cancel)
             => GroundPath(from, to, GroundLinkUse.Movement);

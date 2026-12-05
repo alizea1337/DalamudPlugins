@@ -129,9 +129,10 @@ public static class RouteChoice
     public static float Leeway(float best) => MathF.Max(best * LeewayShare, LeewaySeconds);
 
     /// <summary>
-    /// The candidate taken (its index). Fallbacks and dropped searches are never taken while another is there. A kind the
-    /// trip chose before (<see cref="TripVariation.Keep"/>) is kept while it is within the leeway; otherwise exact mode
-    /// takes the best, and a trip draws from its <see cref="TripStream.Draw"/> stream. Ties go to the earlier candidate.
+    /// The candidate taken (its index). Fallbacks and dropped searches are never taken while another is there. Exact mode
+    /// and a re-plan after getting stuck (<see cref="TripVariation.TakeBest"/>) take the best; otherwise a kind the trip
+    /// chose before (<see cref="TripVariation.Keep"/>) is kept while it is within the leeway, and a trip draws from its
+    /// <see cref="TripStream.Draw"/> stream. Ties go to the earlier candidate.
     /// </summary>
     public static int Choose(IReadOnlyList<RouteCandidate> candidates, TripVariation variation)
     {
@@ -144,13 +145,13 @@ public static class RouteChoice
         var leeway = Leeway(top);
         bool Inside(RouteCandidate c) => Drawable(c) && c.Score <= top + leeway;
 
+        if (variation.Exact || variation.TakeBest) return best;
         if (variation.Keep is { } keep)
         {
             for (var i = 0; i < candidates.Count; i++)
                 if (candidates[i].Kind == keep && Inside(candidates[i])) return i;
             return best;
         }
-        if (variation.Exact) return best;
 
         var weights = new double[candidates.Count];
         var total = 0.0;

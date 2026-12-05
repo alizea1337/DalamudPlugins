@@ -39,6 +39,12 @@ public readonly record struct TripVariation(int Seed, bool Exact = false)
     /// </summary>
     public RouteKind? Keep { get; init; }
 
+    /// <summary>
+    /// A re-plan after getting stuck: the best way by score (the stuck spot's cost in it), no kept kind and no draw, since
+    /// being stuck is evidence against the way taken. The seed stays.
+    /// </summary>
+    public bool TakeBest { get; init; }
+
     /// <summary>The draws for one kind of variation: they depend on the seed and the kind only.</summary>
     public TripRandom Stream(TripStream kind) => new(Seed, kind);
 }

@@ -1241,6 +1241,53 @@ public class NavMoveTripTests
     }
 
     [Fact]
+    public void AReplanAfterGettingStuckChoosesAfreshWhileAMapChangeKeepsTheKind()
+    {
+        static TripPlan As(TripPlan plan, RouteKind kind) => plan with { Candidates = [new RouteCandidate(kind, 10, default)], Chosen = 0 };
+        var sim = new Sim { WallAtZ = 10 };
+        var trip = new Trip(Request(new Vector3(0, 0, 200)), seed: 3, openAhead: null);
+        trip.Planned(As(Walk(Vector3.Zero, new Vector3(0, 0, 200)), RouteKind.Ground), sim.T);
+        Assert.Equal(RouteKind.Ground, trip.Variation.Keep);
+        sim.Run(trip, 20, t => t.Phase == TripPhase.Replanning);
+        Assert.Equal(TripPhase.Replanning, trip.Phase);
+        // Being stuck is evidence against the way taken: the best way now, with the same seed.
+        Assert.Null(trip.Variation.Keep);
+        Assert.True(trip.Variation.TakeBest);
+        Assert.Equal(3, trip.Variation.Seed);
+        trip.Planned(As(Walk(sim.At, new Vector3(5, 0, 200)), RouteKind.Links), sim.T);
+        Assert.Equal(RouteKind.Links, trip.Variation.Keep);
+        Assert.False(trip.Variation.TakeBest);
+        // A re-plan for a map change keeps the kind the trip took.
+        Assert.True(trip.MapChanged(sim.T));
+        Assert.Equal(TripPhase.Replanning, trip.Phase);
+        Assert.Equal(RouteKind.Links, trip.Variation.Keep);
+        Assert.False(trip.Variation.TakeBest);
+    }
+
+    [Fact]
+    public void InExactModeEachRetryStepsAsideToTheOtherSide()
+    {
+        static float Aside(int before, out int after)
+        {
+            var sim = new Sim { WallAtZ = 10 };
+            var trip = new Trip(Request(new Vector3(0, 0, 200)), seed: 3, openAhead: null, exact: true, asidesBefore: before);
+            trip.Planned(Walk(Vector3.Zero, new Vector3(0, 0, 200)), sim.T);
+            sim.Run(trip, 20, t => t.Phase == TripPhase.StepAside);
+            Assert.Equal(TripPhase.StepAside, trip.Phase);
+            var start = sim.At;
+            sim.Run(trip, 0.8);
+            after = trip.Asides;
+            return sim.At.X - start.X;
+        }
+        var first = Aside(0, out var one);
+        var second = Aside(one, out var two);
+        var third = Aside(two, out _);
+        Assert.True(MathF.Abs(first) > 0.5f && MathF.Abs(second) > 0.5f, $"{first}, {second}");
+        Assert.NotEqual(MathF.Sign(first), MathF.Sign(second));
+        Assert.Equal(MathF.Sign(first), MathF.Sign(third));
+    }
+
+    [Fact]
     public void AFailureCanBeMarkedAsOneToTryAgain()
     {
         var trip = new Trip(Request(new Vector3(0, 0, 30)), 1, null);
