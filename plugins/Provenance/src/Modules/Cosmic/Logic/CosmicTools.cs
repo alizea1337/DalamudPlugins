@@ -8,17 +8,18 @@ public enum ToolConfirmation { Tick, Wait, Confirm }
 public enum UpgradeBox { Hidden, Unavailable, Unticked, Ticked }
 
 /// <summary>What leaving Researchingway's counter does next.</summary>
-public enum CounterLeave { Done, Wait, SkipTalk, PickLast, CloseClassList }
+public enum CounterLeave { Done, Wait, SkipTalk, PickLast, CloseClassList, GiveUp }
 
 /// <summary>What is open at Researchingway's counter when an upgrade ends (gone through or not).</summary>
 /// <param name="Menu">A SelectString menu is open.</param>
-/// <param name="MenuIsHis">That menu is his (<see cref="CosmicTools.IsHisMenu"/>).</param>
+/// <param name="MenuLeavable">That menu is his and ends in his "Nothing." (<see cref="CosmicTools.LeavableMenu"/>).</param>
 /// <param name="ClassList">His list of classes (SelectIconString) is open.</param>
 /// <param name="Question">A Yes/No question is open.</param>
 /// <param name="Occupied">The game holds the character in an event.</param>
 /// <param name="Talked">This upgrade talked to him (a walk that failed never did).</param>
-public readonly record struct CounterView(bool Talk, bool Menu, bool MenuIsHis, int MenuEntries, bool ClassList, bool Question, bool SceneBusy,
-    bool Occupied, bool Talked);
+/// <param name="TimedOut">The wait for leaving him has run out.</param>
+public readonly record struct CounterView(bool Talk, bool Menu, bool MenuLeavable, bool ClassList, bool Question, bool SceneBusy,
+    bool Occupied, bool Talked, bool TimedOut);
 
 /// <summary>
 /// The research each cosmic tool stage needs (WKSCosmoToolDataAmount, one table for every class): per stage and
@@ -77,24 +78,30 @@ public static class CosmicTools
     /// Leaving his counter once an upgrade ends: after the exchange the game shows his main menu again, and while it is
     /// open the character stays held in his event (no gearset change, no talking to anyone else). His talk is clicked
     /// through, his list of classes closed, his menu left through its last entry ("Nothing."); nothing is clicked while
-    /// the scene plays. A menu that isn't his and a question are left alone (the caller's wait is bounded).
+    /// the scene plays. A menu that can't be left that way and a question are left alone. Once the wait has run out, a
+    /// window still open stops the upgrade (the loop never takes over with one open); being held without a window goes on.
     /// </summary>
     public static CounterLeave Leaving(CounterView v)
     {
+        if (v.TimedOut) return v.Talk || v.Menu || v.ClassList || v.Question ? CounterLeave.GiveUp : CounterLeave.Done;
         if (v.Talk) return CounterLeave.SkipTalk;
         if (v.SceneBusy) return CounterLeave.Wait;
         if (v.ClassList) return CounterLeave.CloseClassList;
-        if (v.Menu) return v.MenuIsHis && v.MenuEntries >= 2 ? CounterLeave.PickLast : CounterLeave.Wait;
+        if (v.Menu) return v.MenuLeavable ? CounterLeave.PickLast : CounterLeave.Wait;
         if (v.Question) return CounterLeave.Wait;
         return v.Talked && v.Occupied ? CounterLeave.Wait : CounterLeave.Done;
     }
 
     /// <summary>
-    /// The open menu is his: the same entries as when the upgrade first opened it (spaces round them don't count), or
-    /// he is the character's target.
+    /// The open menu is his and can be left through its last entry: it is his (the same entries as when the upgrade first
+    /// opened it, spaces round them not counting; or he is the target once the upgrade has talked to him), and its last
+    /// entry is the last one seen in his menu ("Nothing."), never picked by its position alone.
     /// </summary>
-    public static bool IsHisMenu(IReadOnlyList<string> seen, IReadOnlyList<string> now, bool targetIsHim)
-        => targetIsHim || (seen.Count > 0 && seen.Select(e => e.Trim()).SequenceEqual(now.Select(e => e.Trim())));
+    public static bool LeavableMenu(IReadOnlyList<string> seen, IReadOnlyList<string> now, bool targetIsHim, bool talked)
+    {
+        if (seen.Count == 0 || now.Count < 2 || now[^1].Trim() != seen[^1].Trim()) return false;
+        return (talked && targetIsHim) || seen.Select(e => e.Trim()).SequenceEqual(now.Select(e => e.Trim()));
+    }
 
     public const int Types = 7;
     /// <summary>Index of the final tool (the 20th stage).</summary>

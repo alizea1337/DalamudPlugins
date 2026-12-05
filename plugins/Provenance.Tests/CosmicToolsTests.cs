@@ -20,14 +20,14 @@ public class CosmicToolsTests
         UpgradeBox box, bool yesReady, ToolConfirmation expected)
         => Assert.Equal(expected, CosmicTools.Confirmation(box, yesReady));
 
-    private static readonly CounterView Quiet = new(Talk: false, Menu: false, MenuIsHis: false, MenuEntries: 0, ClassList: false, Question: false,
-        SceneBusy: false, Occupied: false, Talked: true);
+    private static readonly CounterView Quiet = new(Talk: false, Menu: false, MenuLeavable: false, ClassList: false, Question: false,
+        SceneBusy: false, Occupied: false, Talked: true, TimedOut: false);
 
     [Fact]
     public void AfterTheExchangeHisMainMenuIsLeftThroughItsLastEntry()
     {
         // The tester's case: the stage went up and the game showed his main menu again.
-        var menu = Quiet with { Menu = true, MenuIsHis = true, MenuEntries = 4, Occupied = true };
+        var menu = Quiet with { Menu = true, MenuLeavable = true, Occupied = true };
         Assert.Equal(CounterLeave.PickLast, CosmicTools.Leaving(menu));
         // While the game still plays the scene, nothing is clicked.
         Assert.Equal(CounterLeave.Wait, CosmicTools.Leaving(menu with { SceneBusy = true }));
@@ -37,15 +37,16 @@ public class CosmicToolsTests
     public void LeavingHimClicksThroughHisTalkAndClosesTheListOfClasses()
     {
         Assert.Equal(CounterLeave.SkipTalk, CosmicTools.Leaving(Quiet with { Talk = true, Occupied = true }));
+        // His talk is clicked through even while the scene plays, as every talk window in Provenance is.
+        Assert.Equal(CounterLeave.SkipTalk, CosmicTools.Leaving(Quiet with { Talk = true, SceneBusy = true }));
         Assert.Equal(CounterLeave.CloseClassList, CosmicTools.Leaving(Quiet with { ClassList = true, Occupied = true }));
         Assert.Equal(CounterLeave.Wait, CosmicTools.Leaving(Quiet with { ClassList = true, SceneBusy = true }));
     }
 
     [Fact]
-    public void AMenuThatIsntHisOrAQuestionIsLeftAloneUntilTheWaitRunsOut()
+    public void AMenuThatCantBeLeftThroughHisLastEntryOrAQuestionIsLeftAloneUntilTheWaitRunsOut()
     {
-        Assert.Equal(CounterLeave.Wait, CosmicTools.Leaving(Quiet with { Menu = true, MenuIsHis = false, MenuEntries = 4 }));
-        Assert.Equal(CounterLeave.Wait, CosmicTools.Leaving(Quiet with { Menu = true, MenuIsHis = true, MenuEntries = 1 }));
+        Assert.Equal(CounterLeave.Wait, CosmicTools.Leaving(Quiet with { Menu = true, MenuLeavable = false }));
         Assert.Equal(CounterLeave.Wait, CosmicTools.Leaving(Quiet with { Question = true }));
     }
 
@@ -60,13 +61,35 @@ public class CosmicToolsTests
     }
 
     [Fact]
-    public void HisMenuIsKnownByTheEntriesSeenWhenHeWasFirstAskedOrByHimBeingTheTarget()
+    public void WhenTheWaitRunsOutAWindowStillOpenStopsTheUpgradeAndBeingHeldAloneGoesOn()
     {
-        string[] seen = ["Report research data.", "Inquire about cosmic tools.", "Small talk.", "Nothing."];
-        Assert.True(CosmicTools.IsHisMenu(seen, ["Report research data. ", "Inquire about cosmic tools.", "Small talk.", "Nothing."], targetIsHim: false));
-        Assert.False(CosmicTools.IsHisMenu(seen, ["Purchase items.", "Nothing."], targetIsHim: false));
-        Assert.True(CosmicTools.IsHisMenu(seen, ["Report research data.", "Nothing."], targetIsHim: true));
-        Assert.False(CosmicTools.IsHisMenu([], ["Report research data.", "Nothing."], targetIsHim: false));
+        var late = Quiet with { TimedOut = true };
+        Assert.Equal(CounterLeave.GiveUp, CosmicTools.Leaving(late with { Question = true }));
+        Assert.Equal(CounterLeave.GiveUp, CosmicTools.Leaving(late with { Menu = true, MenuLeavable = false }));
+        Assert.Equal(CounterLeave.GiveUp, CosmicTools.Leaving(late with { Menu = true, MenuLeavable = true }));
+        Assert.Equal(CounterLeave.GiveUp, CosmicTools.Leaving(late with { ClassList = true }));
+        Assert.Equal(CounterLeave.GiveUp, CosmicTools.Leaving(late with { Talk = true }));
+        Assert.Equal(CounterLeave.Done, CosmicTools.Leaving(late with { Occupied = true }));
+        Assert.Equal(CounterLeave.Done, CosmicTools.Leaving(late));
+    }
+
+    private static readonly string[] Seen = ["Report research data.", "Inquire about cosmic tools.", "Small talk.", "Nothing."];
+
+    [Fact]
+    public void HisMenuIsLeftOnlyWhenItIsHisAndItsLastEntryIsTheOneSeenBefore()
+    {
+        // The same entries as when the upgrade opened his menu (spaces round them don't count).
+        Assert.True(CosmicTools.LeavableMenu(Seen, ["Report research data. ", "Inquire about cosmic tools.", "Small talk.", "Nothing."], targetIsHim: false, talked: true));
+        // Someone else's menu.
+        Assert.False(CosmicTools.LeavableMenu(Seen, ["Purchase items.", "Nothing."], targetIsHim: false, talked: true));
+        // He is the target and the upgrade talked to him: his menu, even with other entries, when it ends the same way.
+        Assert.True(CosmicTools.LeavableMenu(Seen, ["Report research data.", "Nothing."], targetIsHim: true, talked: true));
+        // ...but never by its position alone: a last entry that isn't his "Nothing." is left alone.
+        Assert.False(CosmicTools.LeavableMenu(Seen, ["Report research data.", "Small talk."], targetIsHim: true, talked: true));
+        // Being the target counts only once the upgrade has talked to him.
+        Assert.False(CosmicTools.LeavableMenu(Seen, ["Report research data.", "Nothing."], targetIsHim: true, talked: false));
+        // Nothing seen before: nothing to compare with.
+        Assert.False(CosmicTools.LeavableMenu([], ["Report research data.", "Nothing."], targetIsHim: true, talked: true));
     }
 
     /// <summary>The first stages of the game's table (WKSCosmoToolDataAmount row 1), types I to VII.</summary>

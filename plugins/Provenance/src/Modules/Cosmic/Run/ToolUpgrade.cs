@@ -21,7 +21,7 @@ namespace Provenance.Modules.Cosmic.Run;
 /// by what comes next: the list of classes), the class by its name, then the confirmation, answered only when it names
 /// the tool. Done when the game's stage for the class goes up; his main menu, which the game shows again after the
 /// exchange, is then left through "Nothing." before the gearset changes, and his windows are closed whenever the
-/// upgrade ends, so the loop never takes over with him still holding the character. Research comes in whether the tool is worn or not, so the
+/// upgrade ends (one that won't close stops it with a plain reason). Research comes in whether the tool is worn or not, so the
 /// new tool goes on (and the gearset is saved with it) only when its item level beats the gearset's main hand. Every
 /// wait is bounded and anything unexpected stops with the reason (and the texts seen, in the debug log). Ticked on the
 /// framework thread.
@@ -419,8 +419,8 @@ internal sealed unsafe class ToolUpgrade
 
     /// <summary>
     /// His talk clicked through, his list of classes closed, his menu left through its last entry, "Nothing."
-    /// (<see cref="CosmicTools.Leaving"/>), until nothing of his is open and the game lets the character go. After the
-    /// bound it goes on all the same; the debug log says what was still open.
+    /// (<see cref="CosmicTools.Leaving"/>), until nothing of his is open and the game lets the character go. When the
+    /// bound runs out with a window still open, the upgrade stops with a plain reason; held without a window, it goes on.
     /// </summary>
     private void LeaveCounter()
     {
@@ -432,21 +432,31 @@ internal sealed unsafe class ToolUpgrade
         var view = new CounterView(
             Talk: Interact.IsOpen("Talk"),
             Menu: menuOpen,
-            MenuIsHis: entries != null && CosmicTools.IsHisMenu(hisMenu, entries.Select(e => e.Text).ToList(), targetIsHim),
-            MenuEntries: entries?.Count ?? 0,
+            MenuLeavable: entries != null && CosmicTools.LeavableMenu(hisMenu, entries.Select(e => e.Text).ToList(), targetIsHim, talked),
             ClassList: classList,
             Question: Interact.IsOpen("SelectYesno"),
             SceneBusy: Scene.Busy,
             Occupied: Services.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.OccupiedInEvent]
                       || Services.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.OccupiedInQuestEvent],
-            Talked: talked);
+            Talked: talked,
+            TimedOut: DateTime.UtcNow > deadline);
         var action = CosmicTools.Leaving(view);
-        if (action == CounterLeave.Done || DateTime.UtcNow > deadline)
+        if (action == CounterLeave.Done)
         {
-            if (action != CounterLeave.Done) DebugLog.Write("tools", $"[!] leaving Researchingway: still {view} after 10 s; going on");
+            if (view.TimedOut) DebugLog.Write("tools", $"[!] leaving Researchingway: still held after 10 s ({view}); going on");
             var then = afterLeave;
             afterLeave = null;
             then?.Invoke();
+            return;
+        }
+        if (action == CounterLeave.GiveUp)
+        {
+            var entriesSeen = entries == null ? "" : $", menu [{string.Join(" | ", entries.Select(e => e.Text.Trim()))}]";
+            DebugLog.Write("tools", $"[!] leaving Researchingway: a window still open after 10 s ({view}{entriesSeen})");
+            afterLeave = null;
+            // An earlier failure keeps its own reason; either way the upgrade ends here, not in another round of leaving.
+            Failure ??= L("A window at Researchingway stayed open and couldn't be closed (see the debug log).");
+            step = Step.Failed;
             return;
         }
         switch (action)

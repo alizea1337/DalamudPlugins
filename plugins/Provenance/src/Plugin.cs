@@ -539,11 +539,14 @@ public sealed class Plugin : IDalamudPlugin
         // Tick): whatever fails above, a trip under way is still checked every frame, and its input stops with it.
         Context.Mover.Tick();
         // After the activities' stop checks (a run the guard stopped this frame no longer counts), outside the try above:
-        // whatever failed there, a working run still keeps the game's inactivity timers fresh (its own faults are caught
-        // and logged once a minute inside).
-        var settled = TickPause();
-        stayActive.Tick(DateTime.UtcNow, Config.Security.StayActiveDuringRuns, loggedIn: !settled.LoggedOut, loading: settled.Loading,
-            working: Activities.AnyWorking, movedByUs: Context.Mover.MovedCharacterAt);
+        // whatever failed there, a working run still keeps the game's inactivity timers fresh. Everything it reads is read
+        // inside its own try (its faults are caught and logged once a minute there).
+        stayActive.Tick(DateTime.UtcNow, () =>
+        {
+            var settled = TickPause();
+            return new Core.Logic.Run.StayActiveView(Config.Security.StayActiveDuringRuns, LoggedIn: !settled.LoggedOut, Loading: settled.Loading,
+                Working: Activities.AnyWorking, MovedByUs: Context.Mover.MovedCharacterAt);
+        });
     }
 
     public void Dispose()

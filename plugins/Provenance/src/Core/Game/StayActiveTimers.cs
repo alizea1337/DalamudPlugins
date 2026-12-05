@@ -27,12 +27,14 @@ internal sealed unsafe class StayActiveTimers
     /// <summary>
     /// Once a frame, after the activities. Resets the timers at most once a second, and only when due. A fault is
     /// logged once a minute, not every frame (a game function gone after an update would throw each time).
+    /// <paramref name="read"/> gathers what the keeper looks at (the setting, being logged in, the activities, our
+    /// movement); it runs inside the same try, so a getter that throws is caught here too.
     /// </summary>
-    public void Tick(DateTime now, bool enabled, bool loggedIn, bool loading, bool working, DateTime? movedByUs)
+    public void Tick(DateTime now, Func<StayActiveView> read)
     {
         try
         {
-            if (decision.Due(now, new StayActiveView(enabled, loggedIn, loading, working, movedByUs), Away)) Reset();
+            if (decision.Due(now, read(), Away)) Reset();
         }
         catch (Exception e)
         {

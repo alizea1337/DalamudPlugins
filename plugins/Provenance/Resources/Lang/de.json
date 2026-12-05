@@ -163,6 +163,7 @@
  "A trade window another player opens is cancelled straight away and noted in the run log and chat, so nothing changes hands while a run moves items around.": "Ein Handelsfenster, das ein anderer Spieler öffnet, wird sofort abgebrochen und im Laufprotokoll und im Chat vermerkt. So wechselt nichts den Besitzer, während ein Lauf Gegenstände bewegt.",
  "A trade window another player opens is cancelled straight away and noted in the run log and chat.": "Ein Handelsfenster, das ein anderer Spieler öffnet, wird sofort abgebrochen und im Laufprotokoll und im Chat vermerkt.",
  "A trip to a place is under way: wait for it to end first.": "Eine Reise zu einem Ort ist unterwegs: Warte zuerst, bis sie endet.",
+ "A window at Researchingway stayed open and couldn't be closed (see the debug log).": "Ein Fenster bei Researchingway blieb offen und ließ sich nicht schließen (siehe Debug-Protokoll).",
  "A window at {0} stayed open (left for you to answer)": "Ein Fenster bei „{0}“ blieb offen (für dich zum Beantworten übrig gelassen)",
  "A window the run didn't open stayed in the way, so the trip stopped.": "Ein Fenster, das der Lauf nicht geöffnet hat, blieb im Weg, daher wurde die Reise gestoppt.",
  "A yes/no Provenance doesn't know is up after a catch; answer it, then start again.": "Nach einem Fang ist ein Ja/Nein-Fenster offen, das Provenance nicht kennt; beantworte es und starte dann neu.",
