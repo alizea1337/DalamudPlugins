@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.34.1
+
+**Bug reports show how a flight starts**
+
+- **Bug reports.** For each trip, the report now holds the first corners of the way and the first six seconds of a take-off: where the mount was, which way it faced and what Provenance told it to do. This is to find out why a mount sometimes goes a short way to the side and back before it flies off. Nothing else changes.
+
 ## 0.34.0
 
 **German, timed nodes done properly, safer combat and manual flying take-off**
