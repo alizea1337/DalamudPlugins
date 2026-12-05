@@ -24,6 +24,7 @@ internal sealed class PlanPage : Page
 {
     private const float RowHeight = 36f;
 
+    private DateTime favouriteSavedUntil;
     private DateTime clearArmedUntil = DateTime.MinValue;
     private static OrderEstimate currentEstimate = OrderEstimate.Empty;
 
@@ -245,9 +246,24 @@ internal sealed class PlanPage : Page
         Ui.Tooltip("Rename the order");
         DrawEstimateLine();
 
+        var actions = ImGui.GetCursorScreenPos();
+        var available = ImGui.GetContentRegionAvail().X;
+        var saved = DateTime.UtcNow < favouriteSavedUntil;
+        var saveLabel = saved ? "Favourite saved" : "Save as favourite";
+        var saveIcon = saved ? FontAwesomeIcon.Check : FontAwesomeIcon.Star;
+        var saveWidth = Ui.ButtonWidth(saveLabel, saveIcon);
+        if (Ui.Button(saveLabel, Ui.Kind.Secondary, saveIcon, enabled: !saved, id: "##savePlanFavourite",
+                tooltip: "Save every item, quantity and HQ choice together in Browse → Favourites."))
+        {
+            module.BrowsePage.SaveCurrentOrder(focusName: false);
+            favouriteSavedUntil = DateTime.UtcNow.AddSeconds(2);
+        }
+
         var armed = DateTime.UtcNow < clearArmedUntil;
         var label = armed ? "Click again to clear" : "Clear order";
-        ImGui.SameLine(ImGui.GetContentRegionMax().X - Ui.ButtonWidth(label, FontAwesomeIcon.TrashAlt));
+        var clearWidth = Ui.ButtonWidth(label, FontAwesomeIcon.TrashAlt);
+        var y = saveWidth + 8 * s + clearWidth <= available ? actions.Y : ImGui.GetCursorScreenPos().Y;
+        ImGui.SetCursorScreenPos(new Vector2(actions.X + MathF.Max(0, available - clearWidth), y));
         if (Ui.Button(label, armed ? Ui.Kind.Danger : Ui.Kind.Ghost, FontAwesomeIcon.TrashAlt, id: "##clear"))
         {
             if (armed)

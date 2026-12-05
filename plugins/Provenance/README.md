@@ -34,7 +34,7 @@ supplies, safety and the interface with the real settings; *Take the tour again*
   recipes to the order. The search takes filters too, such as `job:fsh is:reduction level:50-70` or `is:ready cat:metal`:
   see [Searching in Browse](docs/search.md), or the *?* next to the search.
 - **Favourite orders** (Browse, the *Favourites* chip, or the star on an item to keep just that item): save the order as it is to make it again
-  later. Each favourite loads with one click (replacing the order, or added to it), renames in
+  later. On the Plan page, *Save as favourite* keeps all the items together, with their quantities, recipes and HQ choices. Each favourite loads with one click (replacing the order, or added to it), renames in
   place, takes the current order over it, and copies out as Teamcraft text (one "10x Item" per
   line, which Teamcraft and Provenance's own import read back).
 - **Plan** lists what you're making, then every material once with its total for the whole

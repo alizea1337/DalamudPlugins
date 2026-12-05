@@ -25,6 +25,14 @@ public sealed class FavouriteOrder
 
 public static class Favourites
 {
+    public static FavouriteOrder SaveOrder(List<FavouriteOrder> favourites, Order order, DateTime nowUtc)
+    {
+        var name = UniqueName(order.Name, favourites.Select(f => f.Name));
+        var favourite = FavouriteOrder.From(order, name, nowUtc);
+        favourites.Insert(0, favourite);
+        return favourite;
+    }
+
     public static List<OrderLine> CopyLines(IEnumerable<OrderLine> lines)
         => lines.Where(l => l.Quantity > 0).Select(l => new OrderLine(l.ItemId, l.Quantity, l.RecipeId, l.Hq)).ToList();
 

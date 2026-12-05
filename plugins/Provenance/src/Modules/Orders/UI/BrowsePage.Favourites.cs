@@ -78,14 +78,12 @@ internal sealed partial class BrowsePage
         foreach (var f in shown.ToList()) DrawFavourite(f, catalog, w);
     }
 
-    /// <summary>Keeps the order as it is now as a new favourite at the top, and puts the cursor in its name.</summary>
-    private void SaveCurrentOrder()
+    /// <summary>Saves a whole order from Plan or Browse. In Browse the player can name it immediately.</summary>
+    public void SaveCurrentOrder(bool focusName = true)
     {
-        var name = Favourites.UniqueName(Config.Order.Name, Config.Favourites.Select(f => f.Name));
-        var f = FavouriteOrder.From(Config.Order, name, DateTime.UtcNow);
-        Config.Favourites.Insert(0, f);
+        var favourite = Favourites.SaveOrder(Config.Favourites, Config.Order, DateTime.UtcNow);
         Config.Save();
-        nameFocus = f.Id;
+        if (focusName) nameFocus = favourite.Id;
     }
 
     private void DrawFavourite(FavouriteOrder f, GameCatalog catalog, float w)
