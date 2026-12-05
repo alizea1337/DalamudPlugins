@@ -216,6 +216,14 @@ public sealed class TripCommand : ICommand
 
         public WallRoom? WallDistance(Vector3 point, float reach) => ground.WallDistance(point, reach);
 
+        public IReadOnlyList<Vector3>? GroundCurve(IReadOnlyList<Vector3> points, float clearance)
+        {
+            if (ground.GroundCurve(points, clearance) is not { } placed) return null;
+            for (var i = 1; i < placed.Count; i++)
+                if (fixes.TurnCrossesCost(placed[i - 1], placed[i])) return null;
+            return placed;
+        }
+
         public SideRoom? FreeWidth(Vector3 from, Vector3 to, float reach) => ground.FreeWidth(from, to, reach);
 
         /// <summary>The margin the bench's ground was built with (<c>--radius</c>).</summary>

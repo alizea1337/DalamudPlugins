@@ -342,16 +342,79 @@ public sealed class GroundMap : IDisposable
             if (!(q.reach > 0) || left == Vector3.Zero) return (SideRoom?)null;
             var probes = SideRoom.Probes(flat.Length());
             float leastLeft = q.reach, leastRight = q.reach;
+            // Each probe's ground is followed along the surface from the one before, from the stretch's start: a stretch over a hump
+            // or a hollow has its ground far from the straight line between its ends.
+            if (!map.RoomGround(s, q.from, out var polygon, out var at)) return null;
             for (var k = 0; k < probes; k++)
             {
-                var p = Vector3.Lerp(q.from, q.to, (k + 0.5f) / probes);
-                if (!map.RoomGround(s, p, out var polygon, out var at)) return null;
+                if (!map.Follow(s, ref polygon, ref at, Vector3.Lerp(q.from, q.to, (k + 0.5f) / probes))) return null;
                 if (map.Room(s, polygon, at, left, q.reach) is not { } l || map.Room(s, polygon, at, -left, q.reach) is not { } r) return null;
                 leastLeft = MathF.Min(leastLeft, l);
                 leastRight = MathF.Min(leastRight, r);
             }
             return new SideRoom(leastLeft, leastRight);
         });
+
+    /// <summary>
+    /// A line of points put on the ground and checked as a whole, under one look at the map: every point between the ends
+    /// takes the height of the ground under it, followed along the surface from the point before (from the first point's
+    /// ground), so a line over a hump, through a hollow or under an upper floor stays on its own ground; every such point and
+    /// the middle of every piece between two of them lies at least <paramref name="clearance"/> off the edge of walkable ground; and the line so
+    /// placed can be walked (<see cref="GroundPathClear"/>). The ends are kept as they are. Null where any of it fails.
+    /// </summary>
+    public IReadOnlyList<Vector3>? GroundCurve(IReadOnlyList<Vector3> points, float clearance)
+        => points.Count < 2 ? null : Read((points, clearance), static (map, s, q) =>
+        {
+            var (line, keep) = q;
+            if (!map.RoomGround(s, line[0], out var polygon, out var at)) return (IReadOnlyList<Vector3>?)null;
+            var placed = new Vector3[line.Count];
+            placed[0] = line[0];
+            placed[^1] = line[^1];
+            for (var i = 1; i < line.Count; i++)
+            {
+                // The middle of the piece, then its end. The first and the last piece touch the line's ends, which may lie on
+                // the map's edge (a path's corner): their middles are followed over but not held to the clearance.
+                var inner = i > 1 && i < line.Count - 1;
+                if (!map.Follow(s, ref polygon, ref at, (line[i - 1] + line[i]) / 2) || inner && !map.Keeps(s, polygon, at, keep)) return null;
+                if (i == line.Count - 1) break;
+                if (!map.Follow(s, ref polygon, ref at, line[i]) || !map.Keeps(s, polygon, at, keep)) return null;
+                placed[i] = at;
+            }
+            for (var i = 1; i < placed.Length; i++)
+                if (!map.TurnClear(s, placed[i - 1], placed[i])) return null;
+            return placed;
+        });
+
+    /// <summary>Whether a point of the ground lies at least <paramref name="clearance"/> off the edge of walkable ground.</summary>
+    private bool Keeps(Searcher s, long polygon, Vector3 at, float clearance)
+    {
+        if (!(clearance > 0)) return true;
+        var status = s.Query.FindDistanceToWall(polygon, Rc(at), clearance, walkFilter, out var distance, out _, out _);
+        return status.Succeeded() && float.IsFinite(distance) && distance >= clearance - 0.01f;
+    }
+
+    /// <summary>
+    /// Moves a point of the ground (its polygon and place) along the surface to above or below <paramref name="target"/> across:
+    /// a level ray over the walkable polygons to it, the ground there the polygon it ends on. Where the ray is stopped (a corner
+    /// of a path lies on the map's edge, and a line from it may graze that edge), the target's own ground near the height
+    /// reached is taken. False where neither finds ground.
+    /// </summary>
+    private bool Follow(Searcher s, ref long polygon, ref Vector3 at, Vector3 target)
+    {
+        var end = new Vector3(target.X, at.Y, target.Z);
+        var status = s.Query.Raycast(polygon, Rc(at), Rc(end), walkFilter, out var t, out _, s.Ray, out var count, MaxRayPolygons);
+        if (status.Succeeded() && !status.Has(DtStatus.DT_BUFFER_TOO_SMALL) && t == float.MaxValue && count > 0
+            && s.Query.ClosestPointOnPoly(s.Ray[count - 1], Rc(end), out var reached, out _).Succeeded())
+        {
+            polygon = s.Ray[count - 1];
+            at = V(reached);
+            return true;
+        }
+        if (!RoomGround(s, end, out var near, out var there)) return false;
+        polygon = near;
+        at = there;
+        return true;
+    }
 
     /// <summary>How far a level ray from a point of the ground runs before it leaves walkable ground, up to <paramref name="reach"/>.</summary>
     private float? Room(Searcher s, long polygon, Vector3 at, Vector3 direction, float reach)

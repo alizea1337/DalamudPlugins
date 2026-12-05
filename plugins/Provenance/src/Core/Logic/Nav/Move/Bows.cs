@@ -14,16 +14,18 @@ namespace Provenance.Core.Logic.Nav.Move;
 /// of the room on its side beyond the clearance. The side is the freer one where the trip's first bow is made and stays for the
 /// rest of the trip (a re-plan is handed it: <see cref="TripVariation.BowSide"/>), so bows never alternate into a weave; a
 /// stretch with no room on that side stays straight. The whole curve is
-/// checked against the map (on the ground every point keeps the clearance and the line can be walked; in the air the room
-/// beside it is free and the line is clear); a bow that doesn't fit is halved up to <see cref="Halvings"/> times, then the
-/// stretch stays straight.
+/// checked against the map (on the ground every point is put on the ground under it, keeps the clearance and the line can be
+/// walked; in the air the room beside it is free and the line is clear); a bow that doesn't fit is halved up to
+/// <see cref="Halvings"/> times, then the stretch stays straight (for the trip's first bow, both sides are tried so before
+/// giving up, and the side is set only by a bow actually made).
 /// </summary>
 /// <remarks>
 /// Draws from the trip's <see cref="TripStream.Bows"/> stream: the side to take where both are as free (once, first), then one
 /// share per stretch long enough and free to bow, bowed or not, drawn at the stretch's end (<see cref="TripVariation.At"/>), so
 /// a re-plan from further along gives the stretches still ahead the bows they had. On the planning thread. A ground stretch costs one
-/// room question (two rays every <see cref="SideRoom.ProbeStep"/> yalms), and per try one look at the wall per point and one
-/// whole-line check; a flight stretch per try three short clear-line checks and one whole-line check.
+/// room question (two rays every <see cref="SideRoom.ProbeStep"/> yalms) and one whole-curve question per try
+/// (<see cref="ITripMaps.GroundCurve"/>: one look at the map); a flight stretch per try three short clear-line checks and one
+/// whole-line check.
 /// </remarks>
 internal sealed class Bows
 {
@@ -59,6 +61,12 @@ internal sealed class Bows
     /// </summary>
     private const float GroundChord = 6f, AirChord = 15f;
     private const int FewestChords = 8, MostChords = 24;
+
+    /// <summary>
+    /// On the ground the chords stay <see cref="GroundChord"/> long up to this many (a stretch of 1,500 yalms; a walk's straight
+    /// stretch is far shorter), so the clearance checked where they meet holds along the whole bow.
+    /// </summary>
+    private const int MostGroundChords = 250;
 
     /// <summary>A flight stretch climbing or diving more steeply than this (the share of its length upwards) isn't bowed.</summary>
     private const float Steep = 0.5f;
@@ -136,59 +144,64 @@ internal sealed class Bows
     /// <summary>A bow on the ground from <paramref name="a"/> to <paramref name="b"/> of at most <paramref name="wanted"/>, or null.</summary>
     private List<Vector3>? OnTheGround(Vector3 a, Vector3 b, float wanted)
     {
-        var amplitude = MathF.Min(wanted, GroundCap);
         var clearance = GroundClearance(maps);
         if (maps.FreeWidth(a, b, GroundCap / RoomShare + clearance) is not { } room) return null;
-        if (side == 0)
+        var left = SideRoom.LeftOf(b - a);
+        if (side != 0) return OnTheGround(a, b, left * side, Amplitude(wanted, side > 0 ? room.Left : room.Right, clearance), clearance);
+        // The first bow: the freer side first, the drawn one where both are as free, then the other; the trip's side is the one a
+        // curve was made on (none yet where neither has one).
+        var first = room.Left > room.Right + 0.1f ? 1 : room.Right > room.Left + 0.1f ? -1 : tie;
+        foreach (var tried in new[] { first, -first })
         {
-            // The first bow: the freer side, or the drawn one where both are as free; none yet where neither has room.
-            if (MathF.Max(room.Left, room.Right) - clearance < Smallest / RoomShare) return null;
-            side = room.Left > room.Right + 0.1f ? 1 : room.Right > room.Left + 0.1f ? -1 : tie;
-        }
-        var beside = side > 0 ? room.Left : room.Right;
-        amplitude = MathF.Min(amplitude, RoomShare * (beside - clearance));
-        var normal = SideRoom.LeftOf(b - a) * side;
-        for (var k = 0; k <= Halvings && amplitude >= Smallest; k++, amplitude /= 2)
-        {
-            var curve = Curve(a, b, normal, amplitude, GroundChord);
-            if (OnTheMap(curve, clearance) && maps.GroundPathClear(curve)) return curve;
+            if (OnTheGround(a, b, left * tried, Amplitude(wanted, tried > 0 ? room.Left : room.Right, clearance), clearance) is not { } curve) continue;
+            side = tried;
+            return curve;
         }
         return null;
     }
 
-    /// <summary>
-    /// Every point between a curve's ends put on the ground (its height the map's there) and at least
-    /// <paramref name="clearance"/> off the map's edge; false where one isn't (or the map can't tell).
-    /// </summary>
-    private bool OnTheMap(List<Vector3> curve, float clearance)
+    /// <summary>The amplitude a ground bow may have: the wanted one, the cap, and the share of the room beyond the clearance.</summary>
+    private static float Amplitude(float wanted, float beside, float clearance) => MathF.Min(MathF.Min(wanted, GroundCap), RoomShare * (beside - clearance));
+
+    /// <summary>A bow on the ground out along <paramref name="normal"/> of at most <paramref name="amplitude"/>, halved till it fits; or null.</summary>
+    private List<Vector3>? OnTheGround(Vector3 a, Vector3 b, Vector3 normal, float amplitude, float clearance)
     {
-        for (var i = 1; i < curve.Count - 1; i++)
+        for (var k = 0; k <= Halvings && amplitude >= Smallest; k++, amplitude /= 2)
         {
-            if (maps.WallDistance(curve[i], clearance) is not { } room || room.Distance < clearance - 0.01f) return false;
-            curve[i] = room.At;
+            // One question for the whole curve: its points put on the ground under them, held off the edge, and walked.
+            if (maps.GroundCurve(Curve(a, b, normal, amplitude, flying: false), clearance) is { } placed) return [.. placed];
         }
-        return true;
+        return null;
     }
 
     /// <summary>A bow in the air from <paramref name="a"/> to <paramref name="b"/> of at most <paramref name="wanted"/>, or null.</summary>
     private List<Vector3>? InTheAir(Vector3 a, Vector3 b, float wanted)
     {
-        var amplitude = MathF.Min(wanted, AirCap);
         var left = SideRoom.LeftOf(b - a);
         if (left == Vector3.Zero) return null;
-        if (side == 0)
+        if (side != 0) return InTheAir(a, b, left * side, MathF.Min(wanted, AirCap));
+        // The first bow: each side tried, halving as needed, the freer one (the one whose full bow fits) first, the drawn one
+        // where both or neither do; the trip's side is the one a curve was made on (none yet where neither has one).
+        var full = MathF.Min(wanted, AirCap);
+        var leftFree = Room(a, b, left, full);
+        var rightFree = Room(a, b, -left, full);
+        var first = leftFree == rightFree ? tie : leftFree ? 1 : -1;
+        foreach (var tried in new[] { first, -first })
         {
-            // The first bow: the side whose room the full bow fits, or the drawn one where both do; none yet where neither does.
-            var leftFree = Room(a, b, left, amplitude);
-            var rightFree = Room(a, b, -left, amplitude);
-            if (!leftFree && !rightFree) return null;
-            side = leftFree && rightFree ? tie : leftFree ? 1 : -1;
+            if (InTheAir(a, b, left * tried, full) is not { } curve) continue;
+            side = tried;
+            return curve;
         }
-        var normal = left * side;
+        return null;
+    }
+
+    /// <summary>A bow in the air out along <paramref name="normal"/> of at most <paramref name="amplitude"/>, halved till it fits; or null.</summary>
+    private List<Vector3>? InTheAir(Vector3 a, Vector3 b, Vector3 normal, float amplitude)
+    {
         for (var k = 0; k <= Halvings && amplitude >= Smallest; k++, amplitude /= 2)
         {
             if (!Room(a, b, normal, amplitude)) continue;
-            var curve = Curve(a, b, normal, amplitude, AirChord);
+            var curve = Curve(a, b, normal, amplitude, flying: true);
             if (maps.AirPathClear(curve)) return curve;
         }
         return null;
@@ -215,10 +228,16 @@ internal sealed class Bows
         return sine * sine;
     }
 
-    /// <summary>The bow's points from <paramref name="a"/> to <paramref name="b"/> (both included), out along <paramref name="normal"/>.</summary>
-    private static List<Vector3> Curve(Vector3 a, Vector3 b, Vector3 normal, float amplitude, float chord)
+    /// <summary>
+    /// The bow's points from <paramref name="a"/> to <paramref name="b"/> (both included), out along <paramref name="normal"/>,
+    /// at the straight line's height (on the ground the map then puts them on the ground under them). On the ground the chords
+    /// stay at most <see cref="GroundChord"/> long however long the stretch (the clearance is held where chords meet and at
+    /// their middles); in the air at most <see cref="AirChord"/>, up to <see cref="MostChords"/>.
+    /// </summary>
+    private static List<Vector3> Curve(Vector3 a, Vector3 b, Vector3 normal, float amplitude, bool flying)
     {
-        var chords = Math.Clamp((int)MathF.Ceiling(Vector3.Distance(a, b) / chord), FewestChords, MostChords);
+        var fit = (int)MathF.Ceiling(Vector3.Distance(a, b) / (flying ? AirChord : GroundChord));
+        var chords = Math.Clamp(fit, FewestChords, flying ? MostChords : MostGroundChords);
         var curve = new List<Vector3>(chords + 1) { a };
         for (var i = 1; i < chords; i++)
         {

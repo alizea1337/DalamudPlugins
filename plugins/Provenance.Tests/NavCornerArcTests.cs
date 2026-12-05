@@ -113,6 +113,23 @@ public class NavCornerArcTests
     }
 
     [Fact]
+    public void TheArcStepReportsWhereEveryKeptCornerWentEvenWhenAPointOccursTwice()
+    {
+        // The walk passes the same spot twice (corners 2 and 4); only corner 1 is rounded, its arc adding points, so the first
+        // occurrence moves to where the second one was: found by value, the second corner would be pinned at the first.
+        Vector3 x = new(20, 0, 20);
+        Vector3[] points = [new(0, 0, 0), new(0, 0, 20), x, new(20, 0, 40), x, new(40, 0, 20)];
+        var where = new int[points.Length];
+        var rounded = WaypointTurns.Round(points, flying: false, 3f, (_, _) => true, c => c == 1, where: where);
+        Assert.True(rounded.Count > points.Length, "corner 1 wasn't rounded");
+        Assert.Equal(-1, where[1]);
+        foreach (var i in new[] { 0, 2, 3, 4, 5 }) Assert.Equal(points[i], rounded[where[i]]);
+        Assert.Equal(rounded.Count - 2, where[4]);
+        Assert.Equal(rounded.Count - 1, where[5]);
+        Assert.True(where[2] < where[3] && where[3] < where[4]);
+    }
+
+    [Fact]
     public void TheArcsRadiusIsTheSpeedOverTheSteeringsSustainedTurnRate()
     {
         // The starting values: a run of 6, a ride of 12 and a flight of 20 yalms a second, turning 90 degrees a second on the
@@ -181,7 +198,7 @@ public class NavCornerArcTests
         var (maps, r) = Zigzag(Moving.Flying);
         // Something solid inside the first 90-degree bend, where its arc would pass, well clear of both legs: its arc doesn't fit there.
         var (corner, inward, outward, turn) = CornerOf(AirZigzag, 3);
-        var radius = WaypointTurns.Radius(Speed(Moving.Flying), SteerLimits.Flying);
+        var radius = WaypointTurns.Radius(Speed(Moving.Flying), flying: true);
         var middle = corner + Vector3.Normalize(outward - inward) * radius * (1 / MathF.Cos(turn / 2) - 1);
         var block = new Box3(middle - new Vector3(1.5f, 10, 1.5f), middle + new Vector3(1.5f, 10, 1.5f));
         maps.ClearAir = (a, b) =>
@@ -233,7 +250,7 @@ public class NavCornerArcTests
             Assert.All(points.Zip(points.Skip(1)), chord => Assert.True(ground.GroundTurnClear(chord.First, chord.Second), $"{chord} isn't walkable"));
             // The open bend is an arc; the one with the crate inside keeps its corner.
             Assert.DoesNotContain(way[1], points);
-            Assert.Equal(WaypointTurns.Radius(Speed(how), SteerLimits.OnFoot), ArcRadius(points, way, 1), 2);
+            Assert.Equal(WaypointTurns.Radius(Speed(how), flying: false), ArcRadius(points, way, 1), 2);
             Assert.Contains(way[2], points);
         }
     }
@@ -534,7 +551,7 @@ public class NavCornerArcTests
                 for (var i = 1; i < way.Length - 1; i++)
                 {
                     var (corner, inward, outward, turn) = CornerOf(way, i);
-                    var radius = WaypointTurns.Radius(Speed(how), SteerLimits.OnFoot);
+                    var radius = WaypointTurns.Radius(Speed(how), flying: false);
                     var middle = corner + Vector3.Normalize(outward - inward) * radius * (1 / MathF.Cos(turn / 2) - 1);
                     if (turn > 80 * Deg) crates.Add(new Box3(middle - new Vector3(0.6f, 1, 0.6f), middle + new Vector3(0.6f, 1, 0.6f)));
                 }

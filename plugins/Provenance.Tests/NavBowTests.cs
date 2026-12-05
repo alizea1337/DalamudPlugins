@@ -131,6 +131,46 @@ public class NavBowTests
     }
 
     [Fact]
+    public void ABowThatDoesNotFitIsHalvedAndTheSideIsSetOnlyByABowMade()
+    {
+        // On the ground: a 100-yalm stretch wants 2 to 3 yalms; only a line within 1.6 of it can be walked: halved to 1 to 1.5.
+        var end = new Vector3(0, 0, 100);
+        var maps = Walking(Start, end);
+        maps.GroundLine = line => line.All(p => MathF.Abs(p.X) <= 1.6f);
+        for (var seed = 1; seed <= 10; seed++)
+        {
+            var plan = Plan(maps, OnFoot(Start, end), new TripVariation(seed));
+            Assert.InRange(MathF.Abs(Bow(All(plan), Start, end)), 0.99f * Bows.LeastShare * 100 / 2 - 0.01f, Bows.GroundCap / 2 + 0.01f);
+            Assert.NotEqual(0, plan.BowSide);
+        }
+        // No bow fits anywhere: straight, and the trip has no side yet.
+        maps.GroundLine = line => line.All(p => p.X == 0);
+        for (var seed = 1; seed <= 5; seed++)
+        {
+            var plan = Plan(maps, OnFoot(Start, end), new TripVariation(seed));
+            Assert.Equal(new[] { Start, end }, All(plan));
+            Assert.Equal(0, plan.BowSide);
+        }
+
+        // In the air, the trip's first bow in a canyon: a 300-yalm stretch wants 6 to 8 yalms, the air is free only within 7 of
+        // its line on both sides, so the full bow's room fits neither side; halved (3 to 4) it does.
+        Vector3 a = new(0, 30, 20), b = new(0, 30, 320);
+        var air = Flying(new(0, 30, 0), new(0, 30, 10), a, b);
+        air.ClearAir = (p, q) => MathF.Abs(p.X) <= 7 && MathF.Abs(q.X) <= 7;
+        for (var seed = 1; seed <= 10; seed++)
+        {
+            var plan = Plan(air, InTheAir(new(0, 30, 0), b), new TripVariation(seed));
+            Assert.InRange(MathF.Abs(Bow(All(plan), a, b)), 0.99f * Bows.LeastShare * 300 / 2 - 0.01f, Bows.AirCap / 2 + 0.01f);
+            Assert.NotEqual(0, plan.BowSide);
+        }
+        // Free air only on the line itself: straight, no side.
+        air.ClearAir = (p, q) => p.X == 0 && q.X == 0;
+        var straight = Plan(air, InTheAir(new(0, 30, 0), b), new TripVariation(3));
+        Assert.Equal(0f, Bow(All(straight), a, b), 3);
+        Assert.Equal(0, straight.BowSide);
+    }
+
+    [Fact]
     public void TheBowGoesToTheFreerSideAndAStretchWithNoRoomThereStaysStraight()
     {
         var end = new Vector3(0, 0, 100);
@@ -211,6 +251,16 @@ public class NavBowTests
             Assert.Equal(exact, All(Plan(maps, r, new TripVariation(seed, Exact: true))));
         // Exact mode keeps every stretch straight (the corners still get their arcs).
         Assert.All(Enumerable.Range(1, LongZigzag.Length - 1), i => Assert.Equal(0f, Bow(exact, LongZigzag[i - 1], LongZigzag[i]), 3));
+    }
+
+    [Fact]
+    public void ALongGroundBowKeepsItsChordsShortSoTheClearanceHoldsAllAlong()
+    {
+        // 300 yalms on foot: the bow is made of chords of about 6 yalms (the clearance is checked where they meet and halfway).
+        var end = new Vector3(0, 0, 300);
+        var way = All(Plan(Walking(Start, end), OnFoot(Start, end), new TripVariation(4)));
+        Assert.True(way.Count >= 50, $"{way.Count} points");
+        for (var i = 1; i < way.Count; i++) Assert.True(Vector3.Distance(way[i - 1], way[i]) <= 6.1f, $"a chord of {Vector3.Distance(way[i - 1], way[i]):0.0}");
     }
 
     [Fact]
@@ -394,6 +444,56 @@ public class NavBowTests
         public bool GroundPathClear(IReadOnlyList<Vector3> points) => ground.GroundPathClear(points);
         public WallRoom? WallDistance(Vector3 point, float reach) => ground.WallDistance(point, reach);
         public SideRoom? FreeWidth(Vector3 from, Vector3 to, float reach) => ground.FreeWidth(from, to, reach);
+        public IReadOnlyList<Vector3>? GroundCurve(IReadOnlyList<Vector3> points, float clearance) => ground.GroundCurve(points, clearance);
+    }
+
+    /// <summary>The height of a ridge running across the way at z 50, 5 yalms high, sloping down to 0 at z 0 and z 100.</summary>
+    private static float Ridge(Vector3 p) => 5f * (1f - MathF.Abs(p.Z - 50f) / 50f);
+
+    /// <summary>The ridge as a real map (60 yalms wide), with a deck 2.5 yalms over its top when asked.</summary>
+    private static GroundMap RidgeMap(bool deck)
+    {
+        var builder = new ZoneScene.Builder();
+        var up = builder.Mesh(new[] { new Vector3(-30, 0, 0), new Vector3(30, 0, 0), new Vector3(30, 5, 50), new Vector3(-30, 5, 50) }, new[] { 0, 2, 1, 0, 3, 2 });
+        var down = builder.Mesh(new[] { new Vector3(-30, 5, 50), new Vector3(30, 5, 50), new Vector3(30, 0, 100), new Vector3(-30, 0, 100) }, new[] { 0, 2, 1, 0, 3, 2 });
+        builder.Place(up, Matrix4x4.Identity, origin: ColliderOrigin.Terrain);
+        builder.Place(down, Matrix4x4.Identity, origin: ColliderOrigin.Terrain);
+        if (deck) builder.Block(new Vector3(-30, 7.5f, 30), new Vector3(30, 7.8f, 70));
+        var settings = GroundSettings.Game with { TileCells = 200, MaxEdgeLength = 0 };
+        var ground = new GroundMap(settings);
+        var tiles = new GroundTileBuilder(settings);
+        var scene = builder.Build();
+        foreach (var tile in GroundTileBuilder.TilesToBuild(scene, settings)) ground.Add(tiles.Build(scene, tile));
+        return ground;
+    }
+
+    /// <summary>
+    /// A long stretch over a ridge far higher than the line between its ends (2.5 yalms or more at its middle) bows like one on the flat,
+    /// every point on the ridge's own ground and the way walkable; with a deck over the ridge's top no point goes up onto it.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AStretchOverUnevenGroundBowsOnItsOwnGround(bool deck)
+    {
+        using var ground = RidgeMap(deck);
+        var maps = new RealGround(ground);
+        var from = new Vector3(0, Ridge(new(0, 0, 5)), 5);
+        var to = new Vector3(0, Ridge(new(0, 0, 95)), 95);
+        // The way's first stretch runs over the ridge's top: its middle lies far more than 1.5 yalms under the ground there.
+        var corners = ground.FindPath(from, to).Corners;
+        var (a, b) = (corners[0], corners[1]);
+        var middle = (a + b) / 2;
+        Assert.True(Ridge(middle) - middle.Y > 2.5f && Vector3.Distance(a, b) > 60, string.Join(" ", corners));
+        var bowed = 0;
+        for (var seed = 1; seed <= 8; seed++)
+        {
+            var way = All(Plan(maps, OnFoot(from, to), new TripVariation(seed)));
+            Assert.True(ground.GroundPathClear(way), $"seed {seed}: {string.Join(" ", way)} can't be walked");
+            foreach (var p in way) Assert.True(MathF.Abs(p.Y - Ridge(p)) <= 0.35f, $"seed {seed}: {p} isn't on the ridge ({Ridge(p):0.00})");
+            if (MathF.Abs(Bow(way, a, b)) >= 0.99f * Bows.LeastShare * Vector3.Distance(a, b) - 0.01f) bowed++;
+        }
+        Assert.True(bowed >= 6, $"only {bowed} of 8 ways bowed");
     }
 
     /// <summary>

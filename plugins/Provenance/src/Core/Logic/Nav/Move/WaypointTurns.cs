@@ -42,15 +42,14 @@ internal static class WaypointTurns
     public const float LeastGroundRadius = 2.5f, MostGroundRadius = 10f, LeastAirRadius = 14f, MostAirRadius = 40f;
 
     /// <summary>
-    /// The radius of a turn at <paramref name="speed"/> (yalms a second) with the steering's <paramref name="limits"/>, kept
-    /// inside the band of the ground or the air (by which turn rate the limits have).
+    /// The radius of a turn at <paramref name="speed"/> (yalms a second) with the steering's limits in the air or on the ground
+    /// (<see cref="SteerLimits.Flying"/>, <see cref="SteerLimits.OnFoot"/>), kept inside that band.
     /// </summary>
-    public static float Radius(float speed, SteerLimits limits)
+    public static float Radius(float speed, bool flying)
     {
-        var radius = speed / limits.Sustained;
-        var air = limits.Sustained < SteerLimits.OnFoot.Sustained;
-        if (!float.IsFinite(radius)) return air ? LeastAirRadius : LeastGroundRadius;
-        return air ? Math.Clamp(radius, LeastAirRadius, MostAirRadius) : Math.Clamp(radius, LeastGroundRadius, MostGroundRadius);
+        var radius = speed / (flying ? SteerLimits.Flying : SteerLimits.OnFoot).Sustained;
+        if (!float.IsFinite(radius)) return flying ? LeastAirRadius : LeastGroundRadius;
+        return flying ? Math.Clamp(radius, LeastAirRadius, MostAirRadius) : Math.Clamp(radius, LeastGroundRadius, MostGroundRadius);
     }
 
     /// <param name="radius">The turn's radius for the speed the leg is moved at (<see cref="Radius"/>).</param>
@@ -61,9 +60,15 @@ internal static class WaypointTurns
     /// not have it taken back by its arc); a curve with a point that doesn't is tried once at half the radius, then the corner
     /// stays. Null: no such check. The corners and the legs' points are not asked.
     /// </param>
+    /// <param name="where">
+    /// When given (as long as <paramref name="points"/>): filled with each point's index in the rounded list, -1 for a corner an
+    /// arc replaced, so a caller finds its kept corners again by index (a point may occur twice in a list).
+    /// </param>
     public static IReadOnlyList<Vector3> Round(IReadOnlyList<Vector3> points, bool flying, float radius, Func<Vector3, Vector3, bool> clear,
-        Func<int, bool>? eligible = null, Func<int, Vector3, bool>? keepsOff = null)
+        Func<int, bool>? eligible = null, Func<int, Vector3, bool>? keepsOff = null, int[]? where = null)
     {
+        if (where != null)
+            for (var i = 0; i < points.Count; i++) where[i] = i;
         if (!(radius > 0) || !float.IsFinite(radius)) return points;
         List<Vector3>? rounded = null;
         var arc = new List<Vector3>();
@@ -81,9 +86,14 @@ internal static class WaypointTurns
             }
             if (arc.Count == 0)
             {
-                rounded?.Add(points[i]);
+                if (rounded != null)
+                {
+                    if (where != null) where[i] = rounded.Count;
+                    rounded.Add(points[i]);
+                }
                 continue;
             }
+            if (where != null) where[i] = -1;
             if (rounded == null)
             {
                 rounded = new List<Vector3>(points.Count + arc.Count);
@@ -94,6 +104,7 @@ internal static class WaypointTurns
             for (var k = first; k < arc.Count; k++) rounded.Add(arc[k]);
         }
         if (rounded == null) return points;
+        if (where != null) where[points.Count - 1] = rounded.Count;
         rounded.Add(points[^1]);
         return rounded;
     }

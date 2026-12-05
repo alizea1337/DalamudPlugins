@@ -218,6 +218,32 @@ public class NavWallOffsetTests
         Assert.True(moved >= 7, $"only {moved} of 10 ways moved");
     }
 
+    /// <summary>
+    /// A corner the map gives already well off the wall (here 2.2 yalms from the block's corner, its legs 1.58 off the block's
+    /// sides) isn't moved, but its arc must still keep 0.8 off the real wall: a full arc on foot would cut in to about 0.65
+    /// from the block's corner (walkable on the map, but nearer than 0.8), so the arc is made tighter or the corner stays.
+    /// </summary>
+    [Fact]
+    public void AnUnmovedCornerAlreadyOffTheWallKeepsItsDistanceWithItsArc()
+    {
+        using var ground = Build(OneBlock());
+        const float e = 1.58f;
+        Vector3[] given = [new(20 - e, 0, 10), new(20 - e, 0, -e), new(30 + e, 0, -e), new(30 + e, 0, 10)];
+        var maps = new RealMaps(ground) { Given = new GroundPath(PathEnd.Complete, given, polygons: 9) };
+        Assert.All(given.Skip(1).Take(2), c => Assert.True(ground.WallDistance(c, 5)!.Value.Distance + Radius >= 0.8f));
+        foreach (var variation in new[] { TripVariation.ExactMode, new TripVariation(3), new TripVariation(9) })
+        {
+            var way = Walk(Plan(maps, OnFoot(given[0], given[^1]), variation));
+            Assert.True(ground.GroundPathClear(way), string.Join(" ", way));
+            foreach (var p in way.Where(p => !given.Contains(p)))
+            {
+                var room = ground.WallDistance(p, 5);
+                Assert.NotNull(room);
+                Assert.True(room.Value.Distance + Radius >= 0.8f - 0.01f, $"{p} is {room.Value.Distance + Radius:0.00} off the wall by the map");
+            }
+        }
+    }
+
     [Fact]
     public void TheOtherWayRoundTheCornersMoveOffTheWallAsWell()
     {

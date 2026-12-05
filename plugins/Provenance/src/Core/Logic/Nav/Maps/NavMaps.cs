@@ -209,6 +209,22 @@ public sealed class NavMaps : INavMaps, IDisposable
         return visit.Ground.GroundPathClear(points) && TurnReady(visit);
     }
 
+    /// <summary>
+    /// The ground map's <see cref="GroundMap.GroundCurve"/> for a trip's plan, each piece of the placed line also held to what
+    /// <see cref="GroundTurnClear"/> adds (closed quest gates, shipped fixes, learned stuck spots); null while the map can't be asked.
+    /// </summary>
+    internal IReadOnlyList<Vector3>? GroundCurve(TripSnapshot trip, IReadOnlyList<Vector3> points, float clearance)
+    {
+        if (trip.Visit is not { } visit || !TurnReady(visit) || visit.Ground.GroundCurve(points, clearance) is not { } placed) return null;
+        for (var i = 1; i < placed.Count; i++)
+        {
+            var (from, to) = (placed[i - 1], placed[i]);
+            if (QuestGates.BlocksGroundTurn(visit.ClosedQuestGates, from, to, visit.Ground.Settings)
+                || visit.Fixes.TurnCrossesCost(from, to) || trip.Rules.Value.Learned?.TurnCrossesCost(from, to) == true) return null;
+        }
+        return TurnReady(visit) ? placed : null;
+    }
+
     /// <summary>The ground map's <see cref="GroundMap.WallDistance"/> for a trip's plan; null while the map can't be asked.</summary>
     internal WallRoom? WallDistance(TripSnapshot trip, Vector3 point, float reach)
         => trip.Visit is { } visit && TurnReady(visit) && visit.Ground.WallDistance(point, reach) is { } room && TurnReady(visit) ? room : null;

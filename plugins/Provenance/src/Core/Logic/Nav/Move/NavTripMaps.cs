@@ -131,6 +131,8 @@ public sealed class NavTripMaps : ITripMaps
 
     public WallRoom? WallDistance(Vector3 point, float reach) => maps.WallDistance(trip, point, reach);
 
+    public IReadOnlyList<Vector3>? GroundCurve(IReadOnlyList<Vector3> points, float clearance) => maps.GroundCurve(trip, points, clearance);
+
     public SideRoom? FreeWidth(Vector3 from, Vector3 to, float reach) => maps.FreeWidth(trip, from, to, reach);
 
     /// <summary>The margin the plan's own ground map was built with (its tiles' erosion).</summary>

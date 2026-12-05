@@ -92,6 +92,27 @@ public interface ITripMaps
     SideRoom? FreeWidth(Vector3 from, Vector3 to, float reach) => null;
 
     /// <summary>
+    /// A line of points put on the ground and checked as a whole, in one question (<see cref="GroundMap.GroundCurve"/>): each
+    /// point between the ends at the height of the ground under it (followed along the surface, so a line over a hump or under
+    /// an upper floor stays on its own ground), each at least <paramref name="clearance"/> off the edge of walkable ground, and
+    /// the whole line walkable as <see cref="GroundPathClear"/> answers it. The ends stay as they are. Null where any of it
+    /// fails or the map can't tell (the line is then not used).
+    /// </summary>
+    IReadOnlyList<Vector3>? GroundCurve(IReadOnlyList<Vector3> points, float clearance)
+    {
+        if (points.Count < 2) return null;
+        var placed = new Vector3[points.Count];
+        placed[0] = points[0];
+        placed[^1] = points[^1];
+        for (var i = 1; i < points.Count - 1; i++)
+        {
+            if (WallDistance(points[i], clearance) is not { } room || room.Distance < clearance - 0.01f) return null;
+            placed[i] = room.At;
+        }
+        return GroundPathClear(placed) ? placed : null;
+    }
+
+    /// <summary>
     /// How far the edge of walkable ground on the ground map lies inside the real wall (the radius its tiles were eroded by:
     /// <see cref="GroundSettings.AgentRadius"/>, half a yalm in game and on a garden gate's tiles, the lab tool's
     /// <c>--radius</c>): the answers above measure to the edge, so the real wall is this much further.
@@ -374,8 +395,8 @@ public static class TripPlanner
     /// </summary>
     private readonly record struct Turns(float Running, float Riding, float Flying)
     {
-        public static Turns Of(TripTimeModel m) => new(WaypointTurns.Radius(m.RunSpeed, SteerLimits.OnFoot),
-            WaypointTurns.Radius(m.RideSpeed, SteerLimits.OnFoot), WaypointTurns.Radius(m.FlySpeed, SteerLimits.Flying));
+        public static Turns Of(TripTimeModel m) => new(WaypointTurns.Radius(m.RunSpeed, flying: false),
+            WaypointTurns.Radius(m.RideSpeed, flying: false), WaypointTurns.Radius(m.FlySpeed, flying: true));
 
         /// <summary>On the ground, on the mount or on foot.</summary>
         public float Ground(bool mounted) => mounted ? Riding : Running;

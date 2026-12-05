@@ -13,7 +13,7 @@ namespace Provenance.Core.Logic.Nav.Move;
 /// <list type="number">
 /// <item>Corners off the walls (<see cref="WallOffsets"/>; walks only, variation): the corners move, nothing is added.</item>
 /// <item>Corner arcs that fit the speed (<see cref="WaypointTurns"/>; behaviour, also in exact mode), on the corners as they
-/// now are, so an arc is built where the walk really turns; at a corner moved off a wall the arc keeps that distance.</item>
+/// now are, so an arc is built where the walk really turns; wherever a corner keeps 0.8 off the real wall (moved or as found) its arc does too.</item>
 /// <item>Bows on the long straight stretches left between the arcs (<see cref="Bows"/>; variation): a bow starts and ends where
 /// an arc ends and begins, along the same line, so it never cuts an arc and joins it without a kink.</item>
 /// <item>A higher cruise on long flights (<see cref="CruiseHeight"/>; variation): straight up only, so it lifts every point the
@@ -50,11 +50,12 @@ internal static class HumanisingPass
             if (leg.Turn > 0)
             {
                 var corners = points;
+                var where = new int[corners.Count];
                 var rounded = flying
-                    ? WaypointTurns.Round(corners, flying: true, leg.Turn, maps.AirTurnClear, c => !pinned.Contains(c))
+                    ? WaypointTurns.Round(corners, flying: true, leg.Turn, maps.AirTurnClear, c => !pinned.Contains(c), where: where)
                     : WaypointTurns.Round(corners, flying: false, leg.Turn, maps.GroundTurnClear, c => !pinned.Contains(c),
-                        (c, p) => corners[c] == leg.Points[c] || KeepsOff(maps, p));
-                pinned = Kept(corners, rounded, pinned);
+                        Exempt(maps, corners, leg.Points), where);
+                pinned = Kept(where, pinned);
                 points = rounded;
             }
 
@@ -95,23 +96,26 @@ internal static class HumanisingPass
     }
 
     /// <summary>
-    /// The pinned corners at their indices after the arcs: an arc replaces only the corner it rounds (never a pinned one) and
-    /// adds points of its own, so each kept corner is found again, in order, as the same point.
+    /// The arcs' wall check for a walk's corners: every point of an arc keeps 0.8 off the real wall (<see cref="KeepsOff"/>),
+    /// except at a corner the map gave nearer than that and nothing moved (a corner hugging a wall, in exact mode or where the
+    /// offset didn't fit): its arc is held only to being walkable, as the walk itself is there. Whether a corner is exempt is asked once.
     /// </summary>
-    private static IReadOnlySet<int> Kept(IReadOnlyList<Vector3> corners, IReadOnlyList<Vector3> rounded, IReadOnlySet<int> pinned)
+    private static Func<int, Vector3, bool> Exempt(ITripMaps maps, IReadOnlyList<Vector3> corners, IReadOnlyList<Vector3> given)
     {
-        if (ReferenceEquals(corners, rounded) || pinned.Count == 0) return pinned;
+        var exempt = new bool?[corners.Count];
+        return (c, p) => (exempt[c] ??= corners[c] == given[c] && !KeepsOff(maps, corners[c])) || KeepsOff(maps, p);
+    }
+
+    /// <summary>
+    /// The pinned corners at their indices after the arcs, as the arc step reported them: an arc replaces only the corner it
+    /// rounds (never a pinned one), so every pinned corner has a new index.
+    /// </summary>
+    private static IReadOnlySet<int> Kept(int[] where, IReadOnlySet<int> pinned)
+    {
+        if (pinned.Count == 0) return pinned;
         var kept = new HashSet<int>();
-        var at = 0;
-        for (var c = 0; c < corners.Count; c++)
-        {
-            if (!pinned.Contains(c)) continue;
-            // An arc replaces one corner by two points or more, so a corner is never found before its own index: a flight that
-            // starts where its first corner is (the same point twice) keeps its pin on the second.
-            at = Math.Max(at, c);
-            while (at < rounded.Count && rounded[at] != corners[c]) at++;
-            if (at < rounded.Count) kept.Add(at++);
-        }
+        foreach (var c in pinned)
+            if (c >= 0 && c < where.Length && where[c] >= 0) kept.Add(where[c]);
         return kept;
     }
 }
