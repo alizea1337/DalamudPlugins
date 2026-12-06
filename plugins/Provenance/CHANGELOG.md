@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.35.3
+
+**Housing items left out of the crafting log**
+
+- **Logbook.** The crafting log now leaves out housing items (furnishings, exterior and interior parts, tabletop and wall-mounted items, rugs, company wheels and the like): they no longer show in the missing list, count towards a job's progress, or get crafted by a Logbook run.
+
 ## 0.35.2
 
 **Settings changes reach a paused run, and better ways into cities**
