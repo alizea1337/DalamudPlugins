@@ -17,8 +17,8 @@ public class InclusionSearchTests
     private static readonly InclusionTarget Tomes = new(Shop, GatheringSupplies, 3);
     private static readonly uint[] AllPages = [25, 26, 27, 29, 28, 31, 30, 32, 33, 34, 35, 36];
 
-    private static InclusionShopView View(int page = 0, int tab = 0, uint[]? pages = null, int[]? tabs = null, bool ready = true, uint shop = Shop, int rows = 27, int dropdown = -1)
-        => new(ready, shop, page, tab, pages ?? AllPages, tabs ?? [1, 2, 3, 4], rows, dropdown);
+    private static InclusionShopView View(int page = 0, int tab = 0, uint[]? pages = null, int[]? tabs = null, bool ready = true, uint shop = Shop, int rows = 27, int dropdown = -1, bool listShown = true)
+        => new(ready, shop, page, tab, pages ?? AllPages, tabs ?? [1, 2, 3, 4], rows, dropdown, listShown);
 
     [Fact]
     public void ItPicksThePageAndTheSubpageTheWindowListsForTheTomes()
@@ -182,6 +182,67 @@ public class InclusionSearchTests
         var none = new InclusionSearch(Tomes);
         none.Next(View());
         Assert.Equal(InclusionAction.Fail, none.Next(View(page: 11, tabs: [])).Action);
+    }
+
+    // Tome of Geological Folklore - Coerthas: 125 Purple Gatherers' Scrips (33914), one per purchase, and it doesn't stack.
+    private const uint Tome = 12238, Scrip = 33914;
+    private static InclusionRow Row(int position, uint item = Tome, uint shown = 0, int? entry = null, int? mapped = null, uint? entryItem = null, uint entryUnits = 1, uint costs = 1, uint currency = Scrip, uint price = 125, uint? entryPrice = null)
+        => new(position, entry ?? position, item, shown, costs, currency, price, mapped ?? entry ?? position, entryItem ?? item, entryUnits, entryPrice ?? price);
+
+    [Fact]
+    public void AnItemThatDoesNotStackShowsNoPackSizeAndIsStillFound()
+    {
+        // 0.36.1: the game leaves the pack size at 0 for things that don't stack (the tomes), so no tome row ever matched.
+        Assert.Equal(2, InclusionSearch.PickRow([Row(0, item: 12239), Row(1, item: 12240), Row(2)], Tome, 1, Scrip, 125));
+        Assert.Equal(0, InclusionSearch.PickRow([Row(0, shown: 1)], Tome, 1, Scrip, 125));
+        // A pack of five shows its five.
+        Assert.Equal(0, InclusionSearch.PickRow([Row(0, shown: 5, entryUnits: 5)], Tome, 5, Scrip, 125));
+        Assert.Null(InclusionSearch.PickRow([Row(0, shown: 0, entryUnits: 5)], Tome, 1, Scrip, 125));
+    }
+
+    [Fact]
+    public void ARowIsTakenOnlyWhenTheShopsOwnEntryBehindItIsTheOffer()
+    {
+        // The buy callback picks the shop's entry through its row-to-entry map: the row, the map and the entry must agree.
+        Assert.Null(InclusionSearch.PickRow([Row(0, entryItem: 4545)], Tome, 1, Scrip, 125)); // the list belongs to another page
+        Assert.Null(InclusionSearch.PickRow([Row(0, mapped: 3)], Tome, 1, Scrip, 125));
+        Assert.Null(InclusionSearch.PickRow([Row(2, entry: 3)], Tome, 1, Scrip, 125)); // a row before it was filtered out
+        Assert.Null(InclusionSearch.PickRow([Row(0, entryPrice: 250)], Tome, 1, Scrip, 125));
+        Assert.Null(InclusionSearch.PickRow([Row(0, entryUnits: 2)], Tome, 1, Scrip, 125));
+    }
+
+    [Fact]
+    public void TheRowMustCostExactlyTheOfferAndBeTheOnlyOne()
+    {
+        Assert.Null(InclusionSearch.PickRow([Row(0, price: 250)], Tome, 1, Scrip, 125));
+        Assert.Null(InclusionSearch.PickRow([Row(0, currency: 33913)], Tome, 1, Scrip, 125));
+        Assert.Null(InclusionSearch.PickRow([Row(0, costs: 2)], Tome, 1, Scrip, 125));
+        Assert.Null(InclusionSearch.PickRow([Row(0), Row(1)], Tome, 1, Scrip, 125));
+        Assert.Null(InclusionSearch.PickRow([], Tome, 1, Scrip, 125));
+    }
+
+    [Fact]
+    public void TheWindowsListMustBelongToTheSelectedTabBeforeItsRowsAreRead()
+    {
+        var search = new InclusionSearch(Tomes);
+        search.Next(View());
+        search.Next(View(page: 11));
+        // The tab is selected in the shop but the window still lists another page's rows: wait, don't search them.
+        Assert.Equal(InclusionAction.Wait, search.Next(View(page: 11, tab: 3, listShown: false)).Action);
+        Assert.Equal(InclusionAction.ReadRows, search.Next(View(page: 11, tab: 3)).Action);
+    }
+
+    [Fact]
+    public void TheListAgreesWithTheTabOnlyWhenEveryRowShowsTheEntryBehindIt()
+    {
+        Assert.True(InclusionSearch.ListAgrees([Row(0, item: 12239), Row(1, item: 12240), Row(2)]));
+        Assert.True(InclusionSearch.ListAgrees([]));
+        // Rows left over from "Tank": their items aren't the entries of the selected subpage.
+        Assert.False(InclusionSearch.ListAgrees([Row(0, item: 4545, entryItem: Tome), Row(1)]));
+        Assert.False(InclusionSearch.ListAgrees([Row(0), Row(1, mapped: 5)]));
+        Assert.False(InclusionSearch.ListAgrees([Row(0, entry: -1)]));
+        // An entry with two rewards fills two rows that point at it; it can't be checked by item, the map still holds.
+        Assert.True(InclusionSearch.ListAgrees([Row(0, item: 100, entry: 0, entryItem: 0), Row(1, item: 101, entry: 0, entryItem: 0), Row(2, entry: 1)]));
     }
 
     private static InclusionMove Strip(InclusionMove move) => move with { Why = "" };

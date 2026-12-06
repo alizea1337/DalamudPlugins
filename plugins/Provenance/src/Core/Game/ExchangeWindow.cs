@@ -88,7 +88,7 @@ internal static unsafe class ExchangeWindow
         }
         else selected = -1;
         return new InclusionShopView(data->IsShopReady && !data->NeedsAddonRefresh, data->InclusionShopId, selected, tab, categories, tabs, rows,
-            DropdownEntries(shop));
+            DropdownEntries(shop), tab > 0 && InclusionRows(shop) is { } listRows && InclusionSearch.ListAgrees(listRows));
     }
 
     /// <summary>For /prov selfcheck: whether the page list read from the open scrip exchange holds together; null when none is open.</summary>
@@ -108,20 +108,49 @@ internal static unsafe class ExchangeWindow
     }
 
     private static ExchangeRow? Inclusion(AtkUnitBase* shop, ExchangeOffer offer)
+        => InclusionRows(shop) is { } rows && InclusionSearch.PickRow(rows, offer.ItemId, offer.Units, offer.CurrencyItemId, (uint)offer.Cost) is { } at
+            ? new(ExchangeShop.Inclusion, shop->Id, at, offer.ItemId, offer.Units, offer.CurrencyItemId, (uint)offer.Cost)
+            : null;
+
+    /// <summary>
+    /// The rows the open scrip exchange's window lists, each with the shop entry behind it (the selected tab's subpage);
+    /// null when the list or the selection can't be read. The game's list builder (2026.11.25 client) writes one row per
+    /// reward of each entry, the entry's number in the row's last value and in the shop's row-to-entry map (which the buy
+    /// callback reads), and the pack size only for things that stack (0 otherwise).
+    /// </summary>
+    public static List<InclusionRow>? InclusionRows(AtkUnitBase* shop)
     {
+        var agent = AgentInclusionShop.Instance();
+        if (shop == null || shop->AtkValues == null || agent == null || !agent->IsAgentActive() || agent->Data == null) return null;
+        var data = agent->Data;
         var values = ((AddonInclusionShop*)shop)->TypedAtkValues;
-        if (shop->AtkValuesCount <= 298 || Number(values->ItemCount) is not uint count || count > 60 || shop->AtkValuesCount < 299 + count * 18) return null;
-        ExchangeRow? match = null;
+        if (shop->AtkValuesCount <= 298 || Number(values->ItemCount) is not uint count || count > data->ItemIndexMap.Length
+            || shop->AtkValuesCount < 299 + count * 18) return null;
+        int listed = ListedCategories(data), selected = data->SelectedCategoryIndex, tab = data->SelectedSubCategoryTab, slots = data->VisibleSubCategoryCount;
+        if (listed > data->CategoryCount || selected >= listed || tab < 1 || tab >= slots || slots > data->SubCategoryIndexMap.Length) return null;
+        var categoryIndex = data->CategoryIndexMap[selected];
+        if (categoryIndex >= data->CategoryCount) return null;
+        ref var category = ref data->Categories[categoryIndex];
+        var subIndex = data->SubCategoryIndexMap[tab];
+        if (category.SubCategories == null || subIndex >= category.SubCategoryCount) return null;
+        ref var sub = ref category.SubCategories[subIndex];
+        var entries = Math.Min((int)sub.ItemCount, sub.Items.Length);
+        var rows = new List<InclusionRow>((int)count);
         for (var i = 0; i < count; i++)
         {
-            ref var item = ref values->Items[i];
-            if (Number(item.ItemId) != offer.ItemId || Number(item.GiveCount) != 1 || Number(item.GiveItemId[0]) != offer.CurrencyItemId
-                || Number(item.GiveAmount[0]) != offer.Cost || Number(item.Stacksize) != offer.Units
-                || Number(item.Index) is not (<= 59 and var index)) continue;
-            if (match != null) return null;
-            match = new(ExchangeShop.Inclusion, shop->Id, (int)index, offer.ItemId, offer.Units, offer.CurrencyItemId, (uint)offer.Cost);
+            ref var row = ref values->Items[i];
+            var entry = Number(row.Index) is uint e && e < entries ? (int)e : -1;
+            uint entryItem = 0, entryUnits = 0, entryPrice = 0;
+            if (entry >= 0)
+            {
+                ref var held = ref sub.Items[entry];
+                if (held.GiveItemId[1] == 0) { entryItem = held.GiveItemId[0]; entryUnits = held.GiveAmount[0]; }
+                if (held.CostAmount[1] == 0 && held.CostAmount[2] == 0) entryPrice = held.CostAmount[0];
+            }
+            rows.Add(new InclusionRow(i, entry, Number(row.ItemId) ?? 0, Number(row.Stacksize) ?? uint.MaxValue, Number(row.GiveCount) ?? 0,
+                Number(row.GiveItemId[0]) ?? 0, Number(row.GiveAmount[0]) ?? 0, data->ItemIndexMap[i], entryItem, entryUnits, entryPrice));
         }
-        return match;
+        return rows;
     }
 
     private static ExchangeRow? Items(AtkUnitBase* shop, AgentShop* agent, ExchangeOffer offer)

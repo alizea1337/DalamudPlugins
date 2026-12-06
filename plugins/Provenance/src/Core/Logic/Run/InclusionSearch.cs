@@ -14,8 +14,22 @@ namespace Provenance.Core.Logic.Run;
 /// (1-based, like <c>ExchangeOffer.SubPage</c>). Empty subpages get no tab.</param>
 /// <param name="Rows">How many rows the selected tab shows.</param>
 /// <param name="DropdownEntries">How many entries the window's page dropdown holds; -1 when it can't be read.</param>
+/// <param name="ListShown">The window's list shows the selected tab's entries (see <see cref="InclusionSearch.ListAgrees"/>).</param>
 internal sealed record InclusionShopView(bool Ready, uint ShopId, int SelectedCategory, int SelectedTab,
-    IReadOnlyList<uint> Categories, IReadOnlyList<int> Tabs, int Rows, int DropdownEntries = -1);
+    IReadOnlyList<uint> Categories, IReadOnlyList<int> Tabs, int Rows, int DropdownEntries = -1, bool ListShown = true);
+
+/// <summary>
+/// One row of the scrip exchange's list as the window shows it, with the shop's entry it stands for.
+/// </summary>
+/// <param name="Position">The row's place in the list: what the buy callback takes.</param>
+/// <param name="Entry">The shop entry the row says it shows.</param>
+/// <param name="ShownUnits">The pack size the row shows; the game leaves it at 0 for things that don't stack.</param>
+/// <param name="Costs">How many different things the row costs.</param>
+/// <param name="MappedEntry">The entry the shop's row-to-entry map gives for <paramref name="Position"/>.</param>
+/// <param name="EntryItem">What that entry hands over (0 when it hands over more than one thing).</param>
+/// <param name="EntryPrice">What that entry costs (0 when it costs more than one thing).</param>
+internal readonly record struct InclusionRow(int Position, int Entry, uint Item, uint ShownUnits, uint Costs, uint Currency, uint Price,
+    int MappedEntry, uint EntryItem, uint EntryUnits, uint EntryPrice);
 
 /// <summary>Where the wanted offer sits according to the game data: the shop, the page's category row and the subpage.</summary>
 internal readonly record struct InclusionTarget(uint ShopId, uint CategoryId, int SubPage);
@@ -71,6 +85,7 @@ internal sealed class InclusionSearch(InclusionTarget target)
         for (var t = 1; tab == 0 && t <= view.Tabs.Count; t++)
             if (!searched.Contains(view.Tabs[t - 1])) tab = t;
         if (tab == 0) return Fail($"looked at all {view.Tabs.Count} subpage tabs of category {target.CategoryId}");
+        if (view.SelectedTab == tab && !view.ListShown) return new(InclusionAction.Wait, tab, $"the window doesn't list tab {tab}'s entries yet");
         if (view.SelectedTab == tab) { lastRead = view.Tabs[tab - 1]; return new(InclusionAction.ReadRows, tab, $"tab {tab} shows subpage {view.Tabs[tab - 1]}"); }
         if (tabSent == tab) return Fail($"the window shows tab {view.SelectedTab} after tab {tab} was sent");
         tabSent = tab;
@@ -93,6 +108,47 @@ internal sealed class InclusionSearch(InclusionTarget target)
     /// <summary>A row index may be sent only when the selected tab holds that many rows.</summary>
     public static bool RowListed(InclusionShopView? view, int index)
         => view is { Ready: true, SelectedTab: > 0 } && index >= 0 && index < view.Rows;
+
+    /// <summary>
+    /// The one row that sells exactly the offer, or null. The buy callback picks the shop's entry through its
+    /// row-to-entry map, so the row, the map and the entry must agree; a row whose place differs from its entry (a row
+    /// before it filtered out, or a second reward) is left alone rather than guessed at.
+    /// </summary>
+    public static int? PickRow(IReadOnlyList<InclusionRow> rows, uint item, uint units, uint currency, uint price)
+    {
+        int? match = null;
+        foreach (var r in rows)
+        {
+            if (r.Item != item || r.EntryItem != item || r.EntryUnits != units || (r.ShownUnits != units && r.ShownUnits != 0)
+                || r.Costs != 1 || r.Currency != currency || r.Price != price || r.EntryPrice != price
+                || r.Position != r.Entry || r.MappedEntry != r.Entry) continue;
+            if (match != null) return null;
+            match = r.Position;
+        }
+        return match;
+    }
+
+    /// <summary>
+    /// Whether the window's list shows the shop's selected subpage: every row points (through the shop's own map) at
+    /// an entry of it and shows that entry's item. Rows left over from another page fail this.
+    /// </summary>
+    public static bool ListAgrees(IReadOnlyList<InclusionRow> rows)
+    {
+        foreach (var r in rows)
+            if (r.Entry < 0 || r.MappedEntry != r.Entry || (r.EntryItem != 0 && r.Item != r.EntryItem && r.Item != r.EntryItem + 1_000_000)) return false;
+        return true;
+    }
+
+    /// <summary>For the debug log: the rows that show <paramref name="item"/>, with the entry behind each.</summary>
+    public static string Describe(IReadOnlyList<InclusionRow>? rows, uint item)
+    {
+        if (rows == null) return "the list couldn't be read";
+        var shown = new List<string>();
+        foreach (var r in rows)
+            if (r.Item == item || r.EntryItem == item)
+                shown.Add($"row {r.Position} (entry {r.Entry}, map {r.MappedEntry}): item {r.Item} pack {r.ShownUnits} for {r.Costs} cost(s) {r.Price} of {r.Currency}; entry item {r.EntryItem} x{r.EntryUnits} for {r.EntryPrice}");
+        return shown.Count == 0 ? $"{rows.Count} rows, none for item {item}" : $"{rows.Count} rows; " + string.Join("; ", shown);
+    }
 
     private static InclusionMove Fail(string why) => new(InclusionAction.Fail, Why: why);
 

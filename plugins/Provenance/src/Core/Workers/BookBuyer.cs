@@ -292,7 +292,8 @@ internal sealed unsafe class BookBuyer
             }
             if (ExchangeWindow.Find(ExchangeShop.Inclusion, shop, o, core.Plans.Catalog!) is not { } row || !InclusionSearch.RowListed(view, row.Index))
             {
-                Trace($"InclusionShop {o.InclusionShopId}, item {order.ItemId}: not on tab {move.Value} ({move.Why}, {view?.Rows ?? 0} rows)");
+                Trace($"InclusionShop {o.InclusionShopId}, item {order.ItemId}: not on tab {move.Value} ({move.Why}): "
+                    + InclusionSearch.Describe(ExchangeWindow.InclusionRows(shop), order.ItemId));
                 search.NotOnThisTab();
                 return;
             }
