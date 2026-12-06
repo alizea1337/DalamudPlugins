@@ -93,7 +93,7 @@ internal sealed unsafe class Gatherer
     /// <summary>Give-ups in a row per node group; at <see cref="MaxGiveUps"/> the group is dropped for the run.</summary>
     private readonly Dictionary<uint, int> giveUps = new();
     private const int MaxGiveUps = 3;
-    /// <summary>Node groups dropped for the rest of the run: they couldn't be landed at or opened again and again.</summary>
+    /// <summary>Node groups dropped for the rest of the run: they couldn't be found, landed at or opened again and again.</summary>
     private readonly HashSet<uint> abandoned = new();
     private GatheringSpot spot;
     private (ulong Id, GatheringSpot Spot)? liveDestination;
@@ -451,7 +451,7 @@ internal sealed unsafe class Gatherer
             {
                 if (unreachable.Add(t.ItemId))
                     log(abandoned.Contains(a.PointBase)
-                        ? L($"Stopped trying to gather {Catalog.ItemName(t.ItemId)}: its node couldn't be landed at or opened {MaxGiveUps} times in a row.")
+                        ? L($"Stopped trying to gather {Catalog.ItemName(t.ItemId)}: its node couldn't be found, landed at or opened {MaxGiveUps} times in a row.")
                         : L($"Can't get to where {Catalog.ItemName(t.ItemId)} is gathered."), true);
                 continue;
             }
@@ -493,7 +493,7 @@ internal sealed unsafe class Gatherer
             if (!any && unreachable.Add(t.ItemId))
                 log(homeOnly ? L($"Return to your Home World to gather {Catalog.ItemName(t.ItemId)} at its timed node.")
                     : dropped
-                    ? L($"Stopped trying to gather {Catalog.ItemName(t.ItemId)}: its node couldn't be landed at or opened {MaxGiveUps} times in a row.")
+                    ? L($"Stopped trying to gather {Catalog.ItemName(t.ItemId)}: its node couldn't be found, landed at or opened {MaxGiveUps} times in a row.")
                     : L($"No node you can reach and gather {Catalog.ItemName(t.ItemId)} at (level, folklore tome, zone, or no known position)."), true);
         }
 
@@ -502,7 +502,7 @@ internal sealed unsafe class Gatherer
         if (stillNeeded.Count > 0 && stillNeeded.All(t => unreachable.Contains(t.ItemId)))
         {
             Fail(homeWorldNeeded ? L("Return to your Home World to gather at timed nodes, then resume the order.")
-                : L($"Can't gather {string.Join(", ", stillNeeded.Select(t => Catalog.ItemName(t.ItemId)))}: no node you can reach (level, folklore tome, zone, no known position, or a node that couldn't be landed at or opened). Get them yourself."));
+                : L($"Can't gather {string.Join(", ", stillNeeded.Select(t => Catalog.ItemName(t.ItemId)))}: no node you can reach (level, folklore tome, zone, no known position, or a node that couldn't be found, landed at or opened). Get them yourself."));
             return;
         }
         if (best is not { } pick)
@@ -679,7 +679,18 @@ internal sealed unsafe class Gatherer
                     Go(Step.Choose);
                     return;
                 }
-                spotSearch.Restart(spots);
+                if (area != null) spotSearch.Restart(spots);
+                // Every known spot looked at, no node at any: a bounded number of rounds, then the group waits and the run moves on.
+                else if (!spotSearch.StartAnotherRound(node.BaseId, spots))
+                {
+                    var item = Catalog.ItemName(current.Value.ItemId);
+                    DebugLog.Write("gather", $"no node of group {node.BaseId} for item {current.Value.ItemId} at its {spots.Count} known spot(s) in zone {node.TerritoryId}, "
+                        + $"{GatheringSpotSearch.RoundsWithoutNode} rounds; giving the group up for now");
+                    GiveUpGroup(spots.Count == 1
+                        ? L($"No {item} node at its one known spawn spot.")
+                        : L($"No {item} node at any of its {spots.Count} known spawn spots."));
+                    return;
+                }
                 open = spotSearch.Remaining(spots, from);
             }
             spot = open[0];
@@ -1104,7 +1115,12 @@ internal sealed unsafe class Gatherer
         rareSlotsTried.Clear();
         rotationItem = 0;
         EndGpWait();
-        if (node != null) giveUps.Remove(node.BaseId); // it opened: the give-ups weren't in a row
+        if (node != null)
+        {
+            // It opened: the give-ups and the empty rounds weren't in a row.
+            giveUps.Remove(node.BaseId);
+            spotSearch.NodeFound(node.BaseId);
+        }
         areaRounds = 0;
         visitStart = current is { } cur && GameState.GatheredAsCollectable(cur.ItemId) && Services.Objects.LocalPlayer is { } p
             ? (cur.ItemId, p.CurrentGp, GameState.GatheredInBags(cur.ItemId), DateTime.UtcNow)

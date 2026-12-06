@@ -64,4 +64,67 @@ public sealed class GatheringSpotTests
         Assert.Equal(0f, EggSpots[2].ApproachHeight(Vector3.Zero));
         Assert.Null(EggSpots[^1].ApproachHeight(stand));
     }
+    // 0.36.2 report: Birch Log is linked to one spawn point of its node group in The Sea of Clouds (point 31400). When that
+    // point wasn't up, the gatherer arrived, found no node, started the round again and was sent to the same spot,
+    // where it was already standing: 1,246 trips in a few minutes until the player moved.
+    private const uint BirchGroup = 356;
+    private static readonly GatheringSpot[] BirchSpot = [new(31400, new(310.0f, -117.3f, 530.7f))];
+
+    /// <summary>The gatherer's own loop over a node's spots, none of which has the node: how many looks before it gives up.</summary>
+    private static int LooksBeforeGivingUp(GatheringSpotSearch search, uint group, GatheringSpot[] spots, Vector3 from)
+    {
+        var looks = 0;
+        while (looks < 100)
+        {
+            if (search.Remaining(spots, from).Count == 0 && !search.StartAnotherRound(group, spots)) break;
+            search.Mark(search.Remaining(spots, from)[0]);
+            looks++;
+        }
+        return looks;
+    }
+
+    [Fact]
+    public void A_node_whose_only_known_spot_stays_empty_is_looked_at_twice_then_given_up()
+    {
+        var search = new GatheringSpotSearch();
+
+        Assert.Equal(GatheringSpotSearch.RoundsWithoutNode, LooksBeforeGivingUp(search, BirchGroup, BirchSpot, BirchSpot[0].At));
+    }
+
+    [Fact]
+    public void Every_spot_of_a_node_is_looked_at_twice_before_it_is_given_up()
+    {
+        GatheringSpot[] spots = [new(31402, new(100.7f, -146.3f, 502.2f)), new(31403, new(159.3f, -147.0f, 455.2f)), new(31404, new(78.9f, -145.5f, 580.7f))];
+        var search = new GatheringSpotSearch();
+
+        Assert.Equal(6, LooksBeforeGivingUp(search, BirchGroup, spots, spots[0].At));
+    }
+
+    [Fact]
+    public void A_node_tried_again_later_gets_its_looks_again_and_a_node_found_starts_the_count_over()
+    {
+        var search = new GatheringSpotSearch();
+        LooksBeforeGivingUp(search, BirchGroup, BirchSpot, BirchSpot[0].At);
+
+        // After the give-up's wait: the spot is looked at as on the first try.
+        Assert.Equal(2, LooksBeforeGivingUp(search, BirchGroup, BirchSpot, BirchSpot[0].At));
+
+        // One empty round, then the node was found and opened: the next empty rounds count from nothing.
+        search.Mark(search.Remaining(BirchSpot, BirchSpot[0].At)[0]);
+        Assert.True(search.StartAnotherRound(BirchGroup, BirchSpot));
+        search.NodeFound(BirchGroup);
+        search.Mark(search.Remaining(BirchSpot, BirchSpot[0].At)[0]);
+        Assert.True(search.StartAnotherRound(BirchGroup, BirchSpot));
+    }
+
+    [Fact]
+    public void Empty_rounds_of_one_node_group_dont_count_against_another()
+    {
+        GatheringSpot[] other = [new(31406, new(-501.2f, 118.0f, -443.4f))];
+        var search = new GatheringSpotSearch();
+        search.Mark(BirchSpot[0]);
+        Assert.True(search.StartAnotherRound(BirchGroup, BirchSpot));
+
+        Assert.Equal(2, LooksBeforeGivingUp(search, 357, other, other[0].At));
+    }
 }
