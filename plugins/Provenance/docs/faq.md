@@ -267,15 +267,32 @@ log says when a craft reacted and what quality it reached. Turn it off under Set
 
 ### How does Provenance get scrips?
 
-With *Earn scrips when short* (Settings, General; on to start), a run that is short makes or gathers the
-quickest collectables your jobs can handle, turns them in at a collectable appraiser, then buys what the order
+With *Earn scrips when short* (Settings, General; on to start), a run that is short makes or gathers
+collectables your jobs can handle, turns them in at a collectable appraiser, then buys what the order
 needs: master books, folklore tomes, materials and bait sold for scrips. Anything a run can gather, fish, buy
 for gil or reduce still comes from there first; the scrip exchange is the last resort.
+
+### Which collectables does it use?
+
+For gathered scrips, up to four kinds at once: the least work per scrip, and the others that take at most three
+times as much. When the quickest is on a timed node, the quickest one from a normal node always joins, so the
+run doesn't stand waiting for one window. It gathers whichever it can now, preferring open timed nodes, and the
+round ends as soon as the collectables in your bags pay what is short. Collectables of these kinds you already
+have count too (while *Inventory and crystals* counts as stock). Crafted scrips still use one recipe, and fish
+are not used.
+
+If every node left is closed for a long while and what you have gathered would already buy something, the run
+turns it in early, buys, and starts the next round.
 
 ### Why does it earn and buy in rounds?
 
 Scrips stop at 4,000. When the order needs more, the run buys what the scrips at hand pay for (cheapest
 first), earns up to the cap again, and buys again until everything is in.
+
+Collectables don't stack either: each takes a bag slot. A round plans no more than your bags hold (keeping the
+free slots from Settings and a few more), and ends early when the bags are nearly full of collectables. The run
+turns them in, buys what it can and goes on with the next round. With room for fewer than five, it stops and
+asks you to free some slots.
 
 ### Which scrip exchange does it use?
 
