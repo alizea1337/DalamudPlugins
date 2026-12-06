@@ -386,6 +386,41 @@ public sealed class GroundMap : IDisposable
         });
 
     /// <summary>
+    /// The walking cost from <paramref name="goal"/> to each of <paramref name="points"/>, in yalms, from one flood out over the
+    /// walkable ground joined on foot to the goal's within <paramref name="reach"/> (Detour's <c>FindPolysAroundCircle</c>, under one
+    /// read lock): the walk along the flood's own corridor to the polygon a point lies on, pulled straight (Detour's straight path
+    /// over that corridor, no further search), so the length of a real walk that way; at least the shortest walk, and the same in
+    /// all but odd cases where the flood's portal-to-portal costs took a longer corridor. Null for a point outside the flood or off
+    /// the map; null for all where the goal is off the map or its tile isn't built.
+    /// </summary>
+    public IReadOnlyList<float?>? WalkCosts(Vector3 goal, IReadOnlyList<Vector3> points, float reach)
+        => Read((goal, points, reach), static (map, s, q) =>
+        {
+            if (!(q.reach > 0) || !map.RoomGround(s, q.goal, out var start, out var from)) return (IReadOnlyList<float?>?)null;
+            var (refs, parents) = (s.Flood, s.FloodParents);
+            if (s.Query.FindPolysAroundCircle(start, Rc(from), q.reach, map.walkFilter, refs, parents, s.FloodCosts, out var count, refs.Length).Failed())
+                return null;
+            var parentOf = new Dictionary<long, long>(count);
+            for (var i = 0; i < count; i++) parentOf[refs[i]] = parents[i];
+            var answer = new float?[q.points.Count];
+            for (var i = 0; i < answer.Length; i++)
+            {
+                if (!map.RoomGround(s, q.points[i], out var polygon, out var at) || !parentOf.ContainsKey(polygon)) continue;
+                // The corridor back to the goal's polygon, then from the goal outwards.
+                var length = 0;
+                for (var p = polygon; p != 0 && length < s.Path.Length && parentOf.TryGetValue(p, out var parent); p = parent) s.Path[length++] = p;
+                if (length == 0 || s.Path[length - 1] != start) continue;
+                Array.Reverse(s.Path, 0, length);
+                var corridor = s.Path.AsSpan(0, length);
+                if (s.Query.FindStraightPath(Rc(from), Rc(at), corridor, length, s.Straight, out var n, MaxCorners, 0).Failed() || n == 0) continue;
+                var walked = 0f;
+                for (var k = 1; k < n; k++) walked += Vector3.Distance(V(s.Straight[k - 1].pos), V(s.Straight[k].pos));
+                answer[i] = walked;
+            }
+            return answer;
+        });
+
+    /// <summary>
     /// A random point of walkable ground strictly inside the circle of <paramref name="radius"/> round <paramref name="centre"/>
     /// (across), on the centre's own ground: Detour's <c>FindRandomPointWithinCircle</c>, which takes only polygons joined on foot
     /// to the centre's within the circle and cuts each to the circle (its "around" sibling can land outside), from a generator
@@ -1224,5 +1259,15 @@ public sealed class GroundMap : IDisposable
         public readonly long[] Ray = new long[MaxRayPolygons];
         /// <summary>The polygons a box touches; grows when a box touches more.</summary>
         public long[] Box = new long[256];
+        /// <summary>
+        /// A flood out from a point (<see cref="WalkCosts"/>): its polygons, the one each was reached from, and Detour's cost there
+        /// (portal to portal, too rough on big polygons: the walk along the corridor is measured instead).
+        /// </summary>
+        public readonly long[] Flood = new long[MaxFloodPolygons], FloodParents = new long[MaxFloodPolygons];
+        public readonly float[] FloodCosts = new float[MaxFloodPolygons];
     }
+
+    /// <summary>A flood for walking costs stops after this many polygons (the landings it is for lie a few yalms from the goal).</summary>
+    private const int MaxFloodPolygons = 1024;
+
 }

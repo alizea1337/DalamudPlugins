@@ -1,0 +1,328 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
+using System.Threading;
+using System.Threading.Tasks;
+using Provenance.Core.Logic.Nav;
+using Provenance.Core.Logic.Nav.Air;
+using Provenance.Core.Logic.Nav.Ground;
+using Provenance.Core.Logic.Nav.Maps;
+using Provenance.Core.Logic.Nav.Move;
+using Xunit;
+
+namespace Provenance.Tests;
+
+/// <summary>
+/// A flight's landing drawn among the spots that work: several used over many trips where several work, none adding more than
+/// about 5 yalms of walking over the cheapest, each joined to the goal on foot, within today's number of map searches; exact mode,
+/// an exact end and a saved landing land on the first spot as before; a re-plan keeps the landing; and the simulated mount comes
+/// down on the spot drawn.
+/// </summary>
+public class NavLandingSpotTests
+{
+    /// <summary>
+    /// Open ground at height 0 with free air from a yalm up; a roof (ground 3 up, not joined to the rest) where told. Walks and
+    /// flights are straight; the flood prices a point by its straight walk. Every search is counted.
+    /// </summary>
+    private sealed class Field : ITripMaps
+    {
+        public Func<Vector3, bool> Roof = _ => false;
+        public Func<Vector3, bool> FlightReaches = _ => true;
+        public bool Floods = true;
+        public int Walks, Flights, Flooded;
+
+        private float GroundAt(Vector3 p) => Roof(p) ? 3f : 0f;
+
+        public Task<NavAnswer<GroundPath?>> Walk(Vector3 from, Vector3 to, CancellationToken cancel)
+        {
+            Walks++;
+            // A roof is an island of its own: nothing walks on or off it.
+            var joined = Roof(from) == Roof(to);
+            return Task.FromResult(new NavAnswer<GroundPath?>(NavStatus.Ready,
+                new GroundPath(joined ? PathEnd.Complete : PathEnd.Unreachable, joined ? [from, to] : [from], polygons: 2)));
+        }
+
+        public Task<NavStatus> FlightReady(CancellationToken cancel) => Task.FromResult(NavStatus.Ready);
+        public Vector3? Lift(Vector3 point, AirMode mode) => point with { Y = MathF.Max(point.Y, GroundAt(point) + 1) };
+        public Vector3? AirNear(Vector3 point, AirMode mode, Vector3 from) => point with { Y = MathF.Max(point.Y, GroundAt(point) + 1) };
+
+        public AirPath Fly(Vector3 from, Vector3 to, AirMode mode)
+        {
+            Flights++;
+            return FlightReaches(to)
+                ? new AirPath(AirEnd.Complete, AirReason.None, [new AirPoint(from, AirMedium.Air), new AirPoint(to, AirMedium.Air)], Vector3.Distance(from, to), 2)
+                : new AirPath(AirEnd.NoRoute, AirReason.DifferentRegions, [], 0, 1);
+        }
+
+        public NavAnswer<float?> GroundUnder(Vector3 point, float depth) => new(NavStatus.Ready, GroundAt(point));
+        public bool? SmallIsland(Vector3 point) => Roof(point);
+        public bool GroundTurnClear(Vector3 from, Vector3 to) => Roof(from) == Roof(to);
+        public bool AirTurnClear(Vector3 from, Vector3 to) => FlightReaches(to);
+
+        public IReadOnlyList<float?>? WalkCosts(Vector3 goal, IReadOnlyList<Vector3> points, float reach)
+        {
+            Flooded++;
+            if (!Floods) return null;
+            return points.Select(p => Roof(p) != Roof(goal) || Vector3.Distance(p, goal) > reach ? (float?)null : Vector3.Distance(p, goal)).ToArray();
+        }
+    }
+
+    private static readonly Vector3 Goal = new(0, 0, 0);
+
+    /// <summary>From the ground 150 yalms off, mounting and flying to an NPC (range 1): the flight ends over the goal.</summary>
+    private static TripRequest FromAfar() => new(new Vector3(0, 0, -150), Goal, 1f, MayFly: true, MayMount: true, Mounted: false, Flying: false, Diving: false);
+
+    private static TripPlan Plan(ITripMaps maps, TripRequest r, TripVariation variation)
+        => TripPlanner.Plan(maps, r, CancellationToken.None, variation: variation).GetAwaiter().GetResult();
+
+    /// <summary>Where the plan's flight comes down, and how far the walk on from there is.</summary>
+    private static (Vector3 Landing, float Walk) Landed(TripPlan plan)
+    {
+        Assert.Null(plan.Failure);
+        var flight = plan.Legs[0];
+        Assert.Equal(LegKind.Fly, flight.Kind);
+        Assert.True(flight.Land);
+        var landing = flight.Points[^1] - new Vector3(0, TripPlanner.Hover, 0);
+        var walk = plan.Legs.Skip(1).Sum(l => l.Length);
+        return (landing, walk);
+    }
+
+    [Fact]
+    public void OverManyTripsSeveralLandingsAreUsedNoneAddsMoreThanFiveYalmsAndEachIsJoinedToTheGoal()
+    {
+        var maps = new Field();
+        var r = FromAfar();
+        var landings = new HashSet<(int, int)>();
+        for (var seed = 1; seed <= 60; seed++)
+        {
+            maps.Walks = maps.Flights = maps.Flooded = 0;
+            var plan = Plan(maps, r, new TripVariation(seed));
+            var (landing, walk) = Landed(plan);
+            landings.Add(((int)MathF.Round(landing.X * 2), (int)MathF.Round(landing.Z * 2)));
+            // The cheapest landing is under the flight's end, on the goal: none adds more than the window to the walk.
+            Assert.True(walk <= LandingChoice.Window + 0.01f, $"seed {seed}: landing at {landing} walks {walk:0.00}");
+            Assert.Equal(0f, landing.Y);
+            // Joined to the goal on foot: the way ends at the goal (or the landing is beside it already).
+            Assert.True(TripPlanner.GetsThere(plan.Legs[^1].Points[^1], Goal, r.Range), $"seed {seed}: ends at {plan.Legs[^1].Points[^1]}");
+            // Today's limit: the walk there, the walk from under the flight's end, the walk out from the goal and the landing checks;
+            // the flight and one per landing check; one flood.
+            Assert.True(maps.Walks <= 3 + TripPlanner.LandingChecks, $"seed {seed}: {maps.Walks} walks");
+            Assert.True(maps.Flights <= 1 + TripPlanner.LandingChecks, $"seed {seed}: {maps.Flights} flights");
+            Assert.True(maps.Flooded <= 1);
+            // In the open the flight found is flown on with a straight hop to the spot drawn: no second flight search.
+            Assert.Equal(1, maps.Flights);
+            Assert.Equal(landing, plan.Landing);
+            Assert.Contains(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"lands at a drawn spot {landing.X:0.00} {landing.Y:0.00} {landing.Z:0.00}"),
+                RouteChoice.Line(plan));
+        }
+        Assert.True(landings.Count >= 4, $"only {landings.Count} landings used over 60 trips");
+    }
+
+    [Fact]
+    public void TheCheapestLandingIsDrawnMostAndNoneBeyondTheWindowEver()
+    {
+        float[] costs = [0f, 2.5f, 5f, 5.5f];
+        var open = new[] { true, true, true, true };
+        var counts = new int[4];
+        var draws = new TripRandom(1, TripStream.Landing);
+        for (var i = 0; i < 4000; i++) counts[LandingChoice.Pick(costs, open, 0f, draws.NextDouble())]++;
+        Assert.True(counts[0] > counts[1] && counts[1] > counts[2], string.Join(", ", counts));
+        Assert.Equal(0, counts[3]);
+        // Weights 1, 0.625, 0.25: about 53, 33 and 13 per cent.
+        Assert.InRange(counts[0] / 4000.0, 0.48, 0.58);
+        Assert.Equal(-1, LandingChoice.Pick(costs, [false, false, false, true], 0f, 0.5));
+    }
+
+    [Fact]
+    public void ExactModeAnExactEndAndASavedLandingLandOnTheFirstSpotAsBefore()
+    {
+        var maps = new Field();
+        foreach (var (r, variation) in new[]
+        {
+            (FromAfar(), new TripVariation(4, Exact: true)),
+            (FromAfar() with { ExactLanding = true }, new TripVariation(4)),
+            (FromAfar() with { PreciseEnd = true, Range = 0.3f }, new TripVariation(4)),
+            (FromAfar(), new TripVariation(4) { TakeBest = true }),
+        })
+            for (var seed = 1; seed <= 10; seed++)
+            {
+                maps.Flooded = 0;
+                var plan = Plan(maps, r, variation with { Seed = seed });
+                Assert.Equal(Goal, Landed(plan).Landing);
+                Assert.Null(plan.Landing);
+                Assert.Equal(0, maps.Flooded);
+            }
+
+        // Where the ground under the flight's end isn't joined to the goal (a roof over the goal's spot), the first spot out from the
+        // goal that works, as before: 1.5 yalms along the walk out.
+        var roofed = new Field { Roof = p => MathF.Abs(p.X) < 0.8f && MathF.Abs(p.Z) < 0.8f && p.Y > 0.5f };
+        for (var seed = 1; seed <= 5; seed++)
+            Assert.Equal(new Vector3(0, 0, -1.5f), Landed(Plan(roofed, FromAfar(), new TripVariation(seed, Exact: true))).Landing);
+    }
+
+    [Fact]
+    public void WhereTheGroundUnderTheFlightsEndIsntJoinedTheLandingIsDrawnAmongTheGoalsOwnGround()
+    {
+        // The flight ends over the goal, where the ground is a small roof 3 yalms up, joined to nothing: landings are drawn among
+        // the goal's own ground round it.
+        var maps = new Field { Roof = p => MathF.Abs(p.X) < 0.8f && MathF.Abs(p.Z) < 0.8f && p.Y > 0.5f };
+        var r = FromAfar() with { To = new Vector3(0, 0, 0) };
+        var landings = new HashSet<(int, int)>();
+        for (var seed = 1; seed <= 40; seed++)
+        {
+            var plan = Plan(maps, r, new TripVariation(seed));
+            var (landing, walk) = Landed(plan);
+            Assert.Equal(0f, landing.Y);
+            Assert.True(walk <= 1.5f + LandingChoice.Window + 0.01f, $"seed {seed}: walks {walk:0.00}");
+            landings.Add(((int)MathF.Round(landing.X * 2), (int)MathF.Round(landing.Z * 2)));
+        }
+        Assert.True(landings.Count >= 3, $"only {landings.Count} landings");
+    }
+
+    [Fact]
+    public void ASpotTheFlightDoesntReachIsNeverLandedOnAndWithoutAFloodTheWalkOutStillPricesThem()
+    {
+        // No flight reaches the spots east of the goal; the map can't flood either (prices from the walk out and straight across).
+        var maps = new Field { FlightReaches = p => p.X < 0.5f, Floods = false };
+        var r = FromAfar();
+        var used = new HashSet<(int, int)>();
+        for (var seed = 1; seed <= 40; seed++)
+        {
+            var (landing, walk) = Landed(Plan(maps, r, new TripVariation(seed)));
+            Assert.True(landing.X < 0.5f, $"seed {seed}: landed east at {landing}");
+            Assert.True(walk <= LandingChoice.Window + 0.01f);
+            used.Add(((int)MathF.Round(landing.X * 2), (int)MathF.Round(landing.Z * 2)));
+        }
+        Assert.True(used.Count >= 3, $"only {used.Count} landings");
+    }
+
+    [Fact]
+    public void ARePlanKeepsTheLandingAndTheReplayCarriesIt()
+    {
+        var maps = new Field();
+        var r = FromAfar();
+        var moved = 0;
+        for (var seed = 1; seed <= 20; seed++)
+        {
+            var trip = new Trip(r, seed, openAhead: null);
+            var plan = Plan(maps, r, trip.Variation);
+            var (landing, _) = Landed(plan);
+            trip.Planned(plan, 0);
+            Assert.Equal(landing, trip.Variation.Landing);
+            if (landing != Goal) moved++;
+            // Planned again from the air halfway there (a map change, a new goal close by): the same landing.
+            var again = r with { From = new Vector3(0, 30, -70), Mounted = true, Flying = true };
+            var replanned = Landed(Plan(maps, again, trip.Variation)).Landing;
+            Assert.True(Vector3.Distance(landing, replanned) < 0.01f, $"seed {seed}: landed at {landing}, then at {replanned}");
+            // It is the kept landing that holds, not only the same draws: with other draws it lands there all the same.
+            var otherDraws = Landed(Plan(maps, again, trip.Variation with { Seed = seed + 1000 })).Landing;
+            Assert.True(Vector3.Distance(landing, otherDraws) < 0.01f, $"seed {seed}: landed at {landing}, with other draws at {otherDraws}");
+        }
+        Assert.True(moved > 0, "every trip landed on the goal itself");
+        var kept = new TripVariation(5) { Landing = new Vector3(1.5f, 0, -2.25f) };
+        var logged = TripReplay.Arguments(132, r with { ExactLanding = true }, kept, null);
+        Assert.Contains("--landing 1.5/0/-2.25", logged);
+        Assert.Contains("--exact-landing", logged);
+        var read = TripReplay.Read(logged.Split(' '));
+        Assert.Equal(kept, read.Variation);
+        Assert.True(read.Request.ExactLanding);
+    }
+
+    [Fact]
+    public void TheLandingApproachStaysStraightOverWhicheverSpotIsDrawn()
+    {
+        var maps = new Field();
+        var r = FromAfar();
+        for (var seed = 1; seed <= 30; seed++)
+        {
+            var flight = Plan(maps, r, new TripVariation(seed)).Legs[0];
+            var landing = flight.Points[^1] - new Vector3(0, TripPlanner.Hover, 0);
+            // The corner over the landing is where the flight map's way ends, straight above the spot: the last stretch goes
+            // straight down onto it, and the stretch into that corner is the flight map's own (pinned, never bowed).
+            Assert.Equal(landing with { Y = 1 }, flight.Points[^2]);
+            Assert.Contains(flight.Points.Count - 2, flight.Pinned);
+        }
+    }
+
+    [Fact]
+    public void TheGroundMapFloodsWalkingCostsOutFromTheGoalRoundWallsAndNotOntoAnotherFloor()
+    {
+        // Open ground with a wall 20 yalms wide 5 yalms north of the goal, and a deck 4 yalms up to the east joined to nothing.
+        var scene = new ZoneScene.Builder()
+            .Floor(-40, -40, 40, 40, 0)
+            .Block(new Vector3(-10, 0, 5), new Vector3(10, 3, 5.6f))
+            .Block(new Vector3(15, 4, -5), new Vector3(25, 4.3f, 5))
+            .Build();
+        var settings = GroundSettings.Game with { TileCells = 200, MaxEdgeLength = 0 };
+        using var ground = new GroundMap(settings);
+        var builder = new GroundTileBuilder(settings);
+        foreach (var tile in GroundTileBuilder.TilesToBuild(scene, settings)) ground.Add(builder.Build(scene, tile));
+        var goal = new Vector3(0, 0, 0);
+        Vector3[] points = [new(-3, 0, -2), new(0, 0, 10), new(20, 4.3f, 0), new(300, 0, 300)];
+        var costs = ground.WalkCosts(goal, points, 40f);
+        Assert.NotNull(costs);
+        // In the open: about the straight walk (portal to portal adds a little, never less).
+        Assert.InRange(costs[0]!.Value, Vector3.Distance(goal, points[0]) - 0.05f, Vector3.Distance(goal, points[0]) + 1.5f);
+        // Behind the wall: round its end, at least as long as the real walk round it less a hair, far more than straight across.
+        var round = ground.FindPath(goal, points[1]);
+        Assert.Equal(PathEnd.Complete, round.End);
+        Assert.True(costs[1]!.Value >= round.Length - 0.5f && costs[1]!.Value > 20f, $"behind the wall: {costs[1]} (walk {round.Length:0.0})");
+        // Up on the deck (not joined) and off the map: none.
+        Assert.Null(costs[2]);
+        Assert.Null(costs[3]);
+        // From a goal off the map: no answer at all.
+        Assert.Null(ground.WalkCosts(new Vector3(300, 0, 300), points, 40f));
+    }
+
+    /// <summary>The mounted character in the air: flies along the trip's heading and pitch, comes down where it is when it lands.</summary>
+    private sealed class Pilot(Vector3 at)
+    {
+        public double T;
+        public Vector3 At = at;
+        public float Facing;
+        public bool Flying = true;
+        private double? landAt;
+
+        public void Step(Trip trip, double dt)
+        {
+            var o = trip.Tick(new TripSense(T, At, Facing, Mounted: true, Flying: Flying, Diving: false, Busy: false));
+            if (o.Press == TripPress.Dismount && Flying) landAt ??= T + 0.8;
+            if (landAt is { } down && T >= down)
+            {
+                Flying = false;
+                landAt = null;
+                At.Y = 0;
+            }
+            if (o.Move)
+            {
+                var dir = Heading.Direction(o.Heading);
+                var speed = Flying ? 20f : 12f;
+                At += (Flying ? new Vector3(dir.X * MathF.Cos(o.Pitch), MathF.Sin(o.Pitch), dir.Z * MathF.Cos(o.Pitch)) : dir) * (speed * (float)dt);
+                Facing = o.Heading;
+            }
+            T += dt;
+        }
+    }
+
+    [Fact]
+    public void TheSimulatedMountComesDownOnTheSpotDrawn()
+    {
+        var maps = new Field();
+        var r = new TripRequest(new Vector3(0, 20, -60), Goal, 1f, MayFly: true, MayMount: true, Mounted: true, Flying: true, Diving: false);
+        var away = 0;
+        for (var seed = 1; seed <= 12; seed++)
+        {
+            var trip = new Trip(r, seed, openAhead: null);
+            var plan = Plan(maps, r, trip.Variation);
+            var (landing, _) = Landed(plan);
+            if (landing != Goal) away++;
+            var pilot = new Pilot(r.From);
+            trip.Planned(plan, 0);
+            for (var i = 0; i < 60 * 30 && !trip.Over && pilot.Flying; i++) pilot.Step(trip, 1 / 30.0);
+            Assert.False(pilot.Flying, $"seed {seed}: never came down ({trip.Phase} {trip.Failure})");
+            Assert.True(Vector2.Distance(new(pilot.At.X, pilot.At.Z), new(landing.X, landing.Z)) <= 1.2f, $"seed {seed}: came down at {pilot.At}, drawn {landing}");
+        }
+        Assert.True(away > 0, "every trip landed on the goal itself");
+    }
+}

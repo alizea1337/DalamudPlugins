@@ -75,6 +75,12 @@ public readonly record struct TripVariation(int Seed, bool Exact = false)
     /// </summary>
     public Vector3? EndSpot { get; init; }
 
+    /// <summary>
+    /// The landing the trip's flight came down on, from the last plan that drew one (null: none): a re-plan lands there again
+    /// while it is still one of the spots that work, so the mount doesn't change its mind on the way in (<see cref="LandingChoice"/>).
+    /// </summary>
+    public Vector3? Landing { get; init; }
+
     /// <summary>The draws for one kind of variation: they depend on the seed and the kind only.</summary>
     public TripRandom Stream(TripStream kind) => new(Seed, kind);
 

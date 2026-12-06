@@ -242,7 +242,8 @@ public static class RouteChoice
         var shaped = plan.Chosen >= 0 && plan.Chosen < plan.Candidates.Count && MathF.Abs(plan.Seconds - plan.Candidates[plan.Chosen].Seconds) >= 0.05f
             ? string.Create(CultureInfo.InvariantCulture, $"; taken as shaped: {plan.Seconds:0.0} s") : "";
         var spot = plan.EndSpot is { } at ? string.Create(CultureInfo.InvariantCulture, $"; ends at a varied spot {at.X:0.00} {at.Y:0.00} {at.Z:0.00}") : "";
-        return $"candidates: {string.Join("; ", parts)}{shaped}{spot}";
+        var landing = plan.Landing is { } down ? string.Create(CultureInfo.InvariantCulture, $"; lands at a drawn spot {down.X:0.00} {down.Y:0.00} {down.Z:0.00}") : "";
+        return $"candidates: {string.Join("; ", parts)}{shaped}{landing}{spot}";
     }
 
     private static string Name(RouteKind kind) => kind.ToString().ToLowerInvariant();

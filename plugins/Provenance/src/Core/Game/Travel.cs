@@ -102,6 +102,8 @@ internal sealed unsafe partial class Travel
     private float range;
     /// <summary>The trip's end may vary inside its range (<see cref="GoTo"/>'s <c>variedEnd</c>).</summary>
     private bool variedEnd;
+    /// <summary>The trip goes to a landing the player saved: a flight comes down on it as found, not on a varied spot near it.</summary>
+    private bool exactLanding;
     private Func<Vector3?>? exact;
     private string what = "";
     private DateTime deadline;
@@ -258,6 +260,7 @@ internal sealed unsafe partial class Travel
         range = withinYalms;
         // A saved landing is the player's own spot: the trip ends on it.
         this.variedEnd = variedEnd && saved == null;
+        exactLanding = saved != null;
         exact = exactPosition;
         stuckCount = 0;
         Failure = null;
@@ -563,7 +566,7 @@ internal sealed unsafe partial class Travel
     private bool MoveTo(Vector3 destination, bool fly, bool mayMount = true, float? within = null, bool fixedGround = false,
         RouteFloor floor = RouteFloor.Exact, bool followTarget = false, bool variedEnd = false)
     {
-        var accepted = within is { } range ? Vnav.MoveCloseTo(destination, fly, range, mayMount, floor: floor, variedEnd: variedEnd)
+        var accepted = within is { } range ? Vnav.MoveCloseTo(destination, fly, range, mayMount, floor: floor, variedEnd: variedEnd, exactLanding: exactLanding)
             : Vnav.MoveTo(destination, fly, mayMount, floor: floor);
         var planning = accepted && Vnav.IsOwn && Vnav.Pathfinding;
         walkLeg.Issued(accepted ? Vnav.ActiveRequest : null, fixedGround ? destination : null, followTarget ? destination : null, floor, planning);

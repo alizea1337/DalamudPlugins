@@ -230,7 +230,9 @@ public class NavCruiseHeightTests
     {
         var maps = Flying(Level);
         maps.Floor = _ => 0f;
-        var r = new TripRequest(new Vector3(0, 0, -10), Level[^1] with { Y = 0 }, 1f, MayFly: true, MayMount: true, Mounted: false, Flying: false, Diving: false);
+        var r = new TripRequest(new Vector3(0, 0, -10), Level[^1] with { Y = 0 }, 1f, MayFly: true, MayMount: true, Mounted: false, Flying: false, Diving: false)
+            // The given flight map flies the same way wherever it is asked to: the landing stays the flight's own end.
+            { ExactLanding = true };
         for (var seed = 1; seed <= 10; seed++)
         {
             var flight = Plan(maps, r, new TripVariation(seed)).Legs[0];

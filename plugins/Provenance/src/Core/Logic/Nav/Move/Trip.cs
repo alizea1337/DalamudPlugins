@@ -266,6 +266,7 @@ public sealed partial class Trip
     public TripVariation Variation => variation with
     {
         Keep = stuckReplan ? null : Chosen, TakeBest = stuckReplan, BowSide = bowSide, Raise = raise, RaisedBy = RaisedNow(), EndSpot = endSpot,
+        Landing = landing,
     };
 
     /// <summary>
@@ -284,6 +285,8 @@ public sealed partial class Trip
     }
     /// <summary>The varied spot the trip's way ends at (null: none), kept for re-plans while it lies inside the goal's range.</summary>
     private Vector3? endSpot;
+    /// <summary>The landing a plan drew among several (null: none yet), kept for re-plans while it still works.</summary>
+    private Vector3? landing;
     /// <summary>The request the way to <see cref="endSpot"/> was planned for: a new goal meanwhile stops the way as before.</summary>
     private TripRequest? endSpotFor;
     /// <summary>The side the trip's first bowed plan bowed to (null before): the line doesn't switch sides on a re-plan.</summary>
@@ -406,6 +409,7 @@ public sealed partial class Trip
         // (A spot outside the range now asked, the request having changed while the plan was made, isn't one.)
         endSpot = plan.EndSpot is { } spot && Across(spot, request.To) < request.Range ? spot : null;
         endSpotFor = request;
+        if (plan.Landing is { } drawn) landing = drawn;
         stuckReplan = false;
         if (request.PreciseEnd && !PathFollower.AtStandingPosition(WayEnd ?? request.From, request.To, request.Range))
         {

@@ -354,7 +354,9 @@ public class NavBowTests
         Vector3[] air = [new(0, 30, 0), new(0, 30, 100), new(70.71f, 30, 170.71f), new(70.71f, 30, 270.71f), new(0, 30, 341.42f)];
         var maps = Flying(air);
         maps.Floor = _ => 0f;
-        var r = new TripRequest(new Vector3(0, 0, -10), air[^1] with { Y = 0 }, 1f, MayFly: true, MayMount: true, Mounted: false, Flying: false, Diving: false);
+        var r = new TripRequest(new Vector3(0, 0, -10), air[^1] with { Y = 0 }, 1f, MayFly: true, MayMount: true, Mounted: false, Flying: false, Diving: false)
+            // The given flight map flies the same way wherever it is asked to: the landing stays the flight's own end.
+            { ExactLanding = true };
         var middle = 0;
         for (var seed = 1; seed <= 10; seed++)
         {
