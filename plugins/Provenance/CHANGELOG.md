@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.35.5
+
+**Clearer words about collectables for scrips**
+
+- **Settings and plan page.** *Count ordered items I already have* now says that collectables for scrips, like materials, always use what is in your bags. When a run earns scrips, the plan page says how to gather them all instead (untick *Inventory and crystals*).
+
 ## 0.35.4
 
 **Collectables you already have count towards scrips**
