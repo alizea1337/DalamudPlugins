@@ -214,9 +214,10 @@ public sealed class TripDriver
                 var fromMarker = Vector2.Distance(new(hint.X, hint.Z), new(r.To.X, r.To.Z));
                 off = foundTarget ? Math.Min(off, fromMarker) : fromMarker;
             }
-            // A re-aimed request keeps the old one's end setting, so a different one (varied or not, the caller's reach) is a new trip.
+            // A re-aimed request keeps the old one's end setting, so a different one (varied or not, the caller's reach, how far above or
+            // below counts as there) is a new trip.
             var sameMode = old.MayFly == r.MayFly && old.PreciseEnd == r.PreciseEnd && old.MayMount == r.MayMount && old.VariedEnd == r.VariedEnd
-                && old.EndRange == r.EndRange && old.RideFollows == r.RideFollows;
+                && old.EndRange == r.EndRange && old.RideFollows == r.RideFollows && old.Rise == r.Rise;
             var sameWithin = r.PreciseEnd ? r.Range : Math.Clamp(r.Range, SameLeast, SameMost);
             var sameRadius = !r.PreciseEnd || running.Request.Range == r.Range;
             var canReuse = sameMode && (!initial || off <= RetargetReach);
@@ -232,7 +233,7 @@ public sealed class TripDriver
             if (canReuse && !floorChanged && sameRadius && off <= sameWithin) return (GoResult.Same, null);
             if (running.DeferForLanding(r)) return (GoResult.Retargeted, null);
             if (sameMode && r.Floor == RouteFloor.Exact && old.Floor is RouteFloor.Exact or RouteFloor.Nearby
-                && off <= RetargetReach && running.Retarget(r.To, r.Range))
+                && off <= RetargetReach && running.Retarget(r.To, r.Range, r.Rise))
             {
                 var plan = running.Request with { From = r.From, Mounted = r.Mounted, Flying = r.Flying, Diving = r.Diving,
                     Floor = RouteFloor.Exact, FloorHint = null };
@@ -297,17 +298,19 @@ public sealed class TripDriver
         return true;
     }
 
-    private static bool ReachesLatest(TripPlan plan, TripRequest latest)
+    internal static bool ReachesLatest(TripPlan plan, TripRequest latest)
     {
         if (latest.Floor != RouteFloor.Exact || plan.Failure != null || plan.Legs.Count == 0) return false;
         var last = plan.Legs[^1];
         if (last.Points.Count == 0) return false;
         var end = last.Points[^1];
         if (latest.PreciseEnd) return last.Kind == LegKind.Walk && PathFollower.AtStandingPosition(end, latest.To, latest.Range);
-        // Across the range; the height is the request's own allowance (TripRequest.Rise).
-        if (Vector3.Distance(end, latest.To) > MathF.Sqrt(latest.Range * latest.Range + latest.Rise * latest.Rise)) return false;
-        return last.Kind == LegKind.Walk && TripPlanner.GetsThere(end, latest.To, latest.Range, latest.Rise)
-            || last is { Kind: LegKind.Fly, Land: false };
+        // A walk: within the range across and the request's own allowance up or down (TripRequest.Rise). A flight that doesn't land: within
+        // the range in a straight line, as the planner takes it (at least Beside).
+        if (last.Kind == LegKind.Walk)
+            return Vector2.Distance(new Vector2(end.X, end.Z), new Vector2(latest.To.X, latest.To.Z)) <= latest.Range
+                   && TripPlanner.GetsThere(end, latest.To, latest.Range, latest.Rise);
+        return last is { Kind: LegKind.Fly, Land: false } && Vector3.Distance(end, latest.To) <= MathF.Max(latest.Range, TripPlanner.Beside);
     }
 
     internal void PlanningExpired(double now, RoutePlanWindow window)
@@ -380,6 +383,17 @@ public sealed class TripDriver
     /// The last trip's estimated and real times (<see cref="Move.Trip.TimesLine"/>), once, for the debug log: every trip
     /// that ends has them, arrived, failed, stopped or replaced by a new one. Null when said already.
     /// </summary>
+    private readonly List<string> endedLedges = new();
+
+    /// <summary>The ended trips' ledge lines not yet said (<see cref="Trip.TakeLedgeLine"/>), once, oldest first; null when none is left.</summary>
+    public string? TakeEndedLedge()
+    {
+        if (endedLedges.Count == 0) return null;
+        var line = endedLedges[0];
+        endedLedges.RemoveAt(0);
+        return line;
+    }
+
     public string? TakeTimes()
     {
         var times = endedTimes;
@@ -404,6 +418,8 @@ public sealed class TripDriver
     /// </summary>
     private void Ended(Trip t)
     {
+        // Its ledge lines not yet said (a trip replaced or stopped mid-jump says how the jump ended there): said with the trip's end.
+        while (t.TakeLedgeLine() is { } ledge) endedLedges.Add(ledge);
         endedTimes = t.TimesLine;
         asides = t.Asides;
         var parts = new List<string>();

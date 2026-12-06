@@ -564,10 +564,10 @@ public sealed partial class Trip
     /// A new goal while walking or flying (a moving target): the trip goes on along the way it has until the new way,
     /// worked out meanwhile, is handed to <see cref="Planned"/>. False while there is no way to follow yet.
     /// </summary>
-    public bool Retarget(Vector3 to, float range)
+    public bool Retarget(Vector3 to, float range, float rise = TripPlanner.BesideRise)
     {
         if (Phase is not (TripPhase.Walk or TripPhase.Cruise)) return false;
-        FollowPreviousRoute(request with { To = to, Range = range });
+        FollowPreviousRoute(request with { To = to, Range = range, Rise = rise });
         return true;
     }
 

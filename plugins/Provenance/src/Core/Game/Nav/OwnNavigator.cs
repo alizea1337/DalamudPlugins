@@ -429,7 +429,7 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
                 Say(trip.Note);
             }
             if (trip.TakeCreepLine() is { } creep) Note(creep);
-            if (trip.TakeLedgeLine() is { } ledge) Note(ledge);
+            while (trip.TakeLedgeLine() is { } ledge) Note(ledge);
         }
         if (order.Plan is { } again) StartPlanning(again);
 
@@ -474,6 +474,7 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
     /// </summary>
     private void NoteTimes()
     {
+        while (driver.TakeEndedLedge() is { } ledge) Note(ledge);
         if (driver.TakeTimes() is { } times) Note(times);
         if (driver.TakeMeasured() is { } measured) Note(measured);
     }

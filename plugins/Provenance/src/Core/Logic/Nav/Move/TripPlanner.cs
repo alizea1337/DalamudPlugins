@@ -614,7 +614,12 @@ public static class TripPlanner
             foreach (var aimed in StandIns(maps, asked))
             {
                 ways = new Ways();
-                if (await Route(maps, aimed, cancel, links, ways, Turns.Of(model), trip, model).ConfigureAwait(false) != null) continue;
+                if (await Route(maps, aimed, cancel, links, ways, Turns.Of(model), trip, model).ConfigureAwait(false) is { } missed)
+                {
+                    // The map round it isn't built yet: ask again shortly, not the next stand-in.
+                    if (missed.Retryable) return missed;
+                    continue;
+                }
                 if (await WalkedInside(maps, asked, aimed, ways, Turns.Of(model), cancel).ConfigureAwait(false) is { } shortOf)
                 {
                     // The map round it isn't built yet: ask again shortly, not the next stand-in.
@@ -655,7 +660,8 @@ public static class TripPlanner
         var towards = new Vector2(r.From.X - r.To.X, r.From.Z - r.To.Z);
         var lean = towards.LengthSquared() > 1e-4f ? r.To + new Vector3(towards.X, 0, towards.Y) * (StandInLean / towards.Length()) : r.To;
         foreach (var at in maps.StandIns(r.To, r.Range, r.Rise, r.From, lean, StandInTries))
-            if (Near(at, r.To, r.Range, r.Rise)) yield return r with { To = at, Range = Beside, VariedEnd = false, EndRange = 0 };
+            // The stand-in is ground to stand on: arriving there is judged as usual, not with the caller's allowance for the goal.
+            if (Near(at, r.To, r.Range, r.Rise)) yield return r with { To = at, Range = Beside, VariedEnd = false, EndRange = 0, Rise = BesideRise };
     }
 
     /// <summary>The stand-in is looked for round a point this far from the goal towards the character (yalms).</summary>

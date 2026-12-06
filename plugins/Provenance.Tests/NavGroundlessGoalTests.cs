@@ -82,13 +82,12 @@ public class NavGroundlessGoalTests
     }
 
     [Fact]
-    public void AGoalWithGroundUnderItIsPlannedAsBefore()
+    public async Task AGoalWithGroundUnderItIsPlannedAsBefore()
     {
         using var ground = Ground(Plaza());
         var maps = new LoadedTripMaps(ground, null, ZoneFixes.Empty);
         var beside = new Vector3(-10, 0, 0);
-        var plan = TripPlanner.Plan(maps, OnFoot(new Vector3(-30, 0, 3), 5) with { To = beside }, CancellationToken.None, variation: TripVariation.ExactMode)
-            .GetAwaiter().GetResult();
+        var plan = await TripPlanner.Plan(maps, OnFoot(new Vector3(-30, 0, 3), 5) with { To = beside }, CancellationToken.None, variation: TripVariation.ExactMode);
         Assert.Null(plan.Failure);
         Assert.Null(plan.StandIn);
     }
@@ -202,6 +201,9 @@ public class NavGroundlessGoalTests
         var end = plan.Legs[^1].Points[^1];
         Assert.True(TripPlanner.GetsThere(end, crystal, 6, 5), $"the way ends at {end}");
         Assert.False(TripPlanner.GetsThere(end, crystal, 6), "the usual rise shouldn't take it");
+        // The stand-in itself is ground to stand on: arriving there is judged with the usual rise, not the caller's 5.
+        Assert.NotNull(plan.StandIn);
+        Assert.Equal(TripPlanner.BesideRise, plan.EstimatedFor!.Rise);
         // The replay carries the allowance.
         Assert.Equal(5f, TripReplay.Read(TripReplay.Arguments(418, usual with { Rise = 5 }, TripVariation.ExactMode, null).Split(' ')).Request.Rise);
     }
@@ -236,6 +238,33 @@ public class NavGroundlessGoalTests
         var maps = new LoadedTripMaps(ground, null, ZoneFixes.Empty);
         var standIn = new Vector3(-4.6f, 0.2f, 0);
         var plan = Plan(new EndStillBuilding(maps, standIn, new Vector3(-6, 0.2f, 0)), OnFoot(new Vector3(-30, 0, 3), 5));
+        Assert.NotNull(plan.Failure);
+        Assert.True(plan.Retryable);
+        Assert.Contains("still being built", plan.Failure);
+    }
+
+    /// <summary>The lab's maps with one stand-in, the map round it still being built.</summary>
+    private sealed class StandInStillBuilding(LoadedTripMaps maps, Vector3 standIn) : ITripMaps
+    {
+        public Task<NavAnswer<GroundPath?>> Walk(Vector3 from, Vector3 to, CancellationToken cancel)
+            => to == standIn ? Task.FromResult(new NavAnswer<GroundPath?>(NavStatus.NotReady, null)) : maps.Walk(from, to, cancel);
+        public Task<NavStatus> FlightReady(CancellationToken cancel) => maps.FlightReady(cancel);
+        public Vector3? Lift(Vector3 point, AirMode mode) => maps.Lift(point, mode);
+        public Vector3? AirNear(Vector3 point, AirMode mode, Vector3 from) => maps.AirNear(point, mode, from);
+        public AirPath Fly(Vector3 from, Vector3 to, AirMode mode) => maps.Fly(from, to, mode);
+        public NavAnswer<float?> GroundUnder(Vector3 point, float depth) => maps.GroundUnder(point, depth);
+        public bool? SmallIsland(Vector3 point) => maps.SmallIsland(point);
+        public bool GroundTurnClear(Vector3 from, Vector3 to) => maps.GroundTurnClear(from, to);
+        public Vector3? JoinedGroundNear(Vector3 point, float across, float rise, Vector3 from) => maps.JoinedGroundNear(point, across, rise, from);
+        public IReadOnlyList<Vector3> StandIns(Vector3 goal, float range, float rise, Vector3 from, Vector3 lean, int most) => [standIn];
+    }
+
+    [Fact]
+    public void AStandInWhoseMapIsStillBeingBuiltAsksAgainShortly()
+    {
+        using var ground = Ground(Plaza());
+        var maps = new LoadedTripMaps(ground, null, ZoneFixes.Empty);
+        var plan = Plan(new StandInStillBuilding(maps, new Vector3(-4.6f, 0.2f, 0)), OnFoot(new Vector3(-30, 0, 3), 5));
         Assert.NotNull(plan.Failure);
         Assert.True(plan.Retryable);
         Assert.Contains("still being built", plan.Failure);

@@ -395,4 +395,23 @@ public class NavLedgeTripTests
         Assert.Contains("7.2 y/s across before it", line);
         Assert.EndsWith("landed on the planned floor", line);
     }
+
+    [Fact]
+    public void A_trip_stopped_mid_jump_still_says_how_its_jump_ended()
+    {
+        var driver = new TripDriver();
+        var request = new TripRequest(RunUp, Jump.To, 1, false, true, false, false, false);
+        driver.Go(request, 340, 0);
+        driver.Planned(new TripPlan([new TripLeg(LegKind.Crossing, [Jump.From, Jump.To], Crossing: Jump)], false, "", null), 0);
+        driver.Tick(new NavWorld(Feet(0, RunUp), 340));
+        driver.Tick(new NavWorld(Feet(0.15, new(0, 0, -0.55f)), 340, InjectedLastFrame: true));
+        Assert.Equal(TripPress.Jump, driver.Tick(new NavWorld(Feet(0.24, Vector3.Zero), 340, InjectedLastFrame: true)).Press);
+        // Stopped from outside while in the air (a new goal waits for the landing; the player taking over, a zone change, stop it).
+        driver.Stop(new NavFailure("The player took over."), 0.3);
+        var line = driver.TakeEndedLedge();
+        Assert.NotNull(line);
+        Assert.Contains("jump 37", line);
+        Assert.Contains("the trip stopped", line);
+        Assert.Null(driver.TakeEndedLedge());
+    }
 }

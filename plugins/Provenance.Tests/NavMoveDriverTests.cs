@@ -1108,4 +1108,43 @@ public class NavMoveDriverTests
             Assert.False(d.Busy);
         }
     }
+
+    [Fact]
+    public void AnotherRiseIsANewTripNotTheSameOrAReaim()
+    {
+        // A main crystal's walk counts as there 5 yalms below it; a walk to the same spot with the usual 3 isn't that trip, either way.
+        var world = new World();
+        var goal = 30 * Vector3.UnitZ;
+        var driver = new TripDriver(seed: 1);
+        var crystal = Request(world.At, goal, 6) with { Rise = 5 };
+        driver.Go(crystal, Zone, world.T);
+        driver.Planned(Walk(world.At, goal), world.T);
+        Assert.True(world.Step(driver).Move);
+        var usual = crystal with { From = world.At, Rise = TripPlanner.BesideRise };
+        Assert.Equal(GoResult.Started, driver.Go(usual, Zone, world.T).Result);
+        Assert.Equal(TripPlanner.BesideRise, driver.Trip!.Request.Rise);
+        driver.Planned(Walk(world.At, goal), world.T);
+        Assert.True(world.Step(driver).Move);
+        Assert.Equal(GoResult.Started, driver.Go(usual with { From = world.At, Rise = 5 }, Zone, world.T).Result);
+        Assert.Equal(5f, driver.Trip!.Request.Rise);
+    }
+
+    [Fact]
+    public void APlanForAnOlderGoalReachesTheLatestOnlyAsThePlannerJudgesArrival()
+    {
+        var goal = new Vector3(0, 0, 30);
+        TripPlan WalkTo(Vector3 end) => Walk(Vector3.Zero, end);
+        TripPlan FlyTo(Vector3 end) => new([new TripLeg(LegKind.Fly, [Vector3.Zero, end])], false, "", null);
+        var latest = Request(Vector3.Zero, goal, 5);
+        // A walk: within the range across and 3 yalms up or down (not a straight line of the two together).
+        Assert.True(TripDriver.ReachesLatest(WalkTo(goal + new Vector3(4.8f, 2, 0)), latest));
+        Assert.False(TripDriver.ReachesLatest(WalkTo(goal + new Vector3(5.8f, 0, 0)), latest));
+        Assert.False(TripDriver.ReachesLatest(WalkTo(goal + new Vector3(0, 4, 0)), latest));
+        // With the request's own allowance (a main crystal): 4 below counts.
+        Assert.True(TripDriver.ReachesLatest(WalkTo(goal + new Vector3(4.8f, -4, 0)), latest with { Rise = 5 }));
+        // A flight that doesn't land: within the range in a straight line, at least Beside.
+        var near = Request(Vector3.Zero, goal, 1);
+        Assert.True(TripDriver.ReachesLatest(FlyTo(goal + new Vector3(0, 1.2f, 0)), near));
+        Assert.False(TripDriver.ReachesLatest(FlyTo(goal + new Vector3(0, 2.5f, 0)), near));
+    }
 }

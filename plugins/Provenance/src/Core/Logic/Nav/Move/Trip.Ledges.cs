@@ -25,7 +25,8 @@ public sealed partial class Trip
     private LedgeTaken? ledgeTaken;
     /// <summary>The walk leg (plan, leg) whose walk-off has been taken already.</summary>
     private (int Ways, int Leg) walkOffTaken = (-1, -1);
-    private string? ledgeLine;
+    /// <summary>The ledge lines not yet taken, oldest first (two ledges may come out between two looks).</summary>
+    private readonly Queue<string> ledgeLines = new();
 
     private sealed record LedgeTaken(string What, Vector3 From, Vector3 To, bool Jog, bool Sprint, float Pace, double At, bool WalkOff);
 
@@ -64,7 +65,7 @@ public sealed partial class Trip
     {
         if (ledgeTaken is not { } l) return;
         var pace = float.IsNaN(l.Pace) ? "pace not measured" : FormattableString.Invariant($"{l.Pace:0.0} y/s across before it");
-        ledgeLine = $"{l.What} from {NavText.Where(l.From)} to {NavText.Where(l.To)}: Jog {(l.Jog ? "on" : "off")}, Sprint {(l.Sprint ? "on" : "off")}, {pace}; {outcome}";
+        ledgeLines.Enqueue($"{l.What} from {NavText.Where(l.From)} to {NavText.Where(l.To)}: Jog {(l.Jog ? "on" : "off")}, Sprint {(l.Sprint ? "on" : "off")}, {pace}; {outcome}");
         ledgeTaken = null;
     }
 
@@ -88,11 +89,6 @@ public sealed partial class Trip
             LedgeOutcome(FormattableString.Invariant($"missed: not down on the planned floor after {WalkOffLimit:0} s (at {NavText.Where(s.Position)})"));
     }
 
-    /// <summary>The last ledge's debug-log line, once; null when said already or none has come out.</summary>
-    public string? TakeLedgeLine()
-    {
-        var line = ledgeLine;
-        ledgeLine = null;
-        return line;
-    }
+    /// <summary>The oldest ledge line not yet said, once; null when none is left.</summary>
+    public string? TakeLedgeLine() => ledgeLines.Count > 0 ? ledgeLines.Dequeue() : null;
 }
