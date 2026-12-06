@@ -382,7 +382,7 @@ public sealed class Plugin : IDalamudPlugin
     /// </summary>
     private void StopCommand()
     {
-        var walking = Navigator.Available && Navigator.Busy;
+        var walking = Navigator.Busy;
         if (walking) Navigator.Stop();
         // A trip from the Places page never runs alongside an activity; its own status there says it was stopped.
         var testing = PlaceTest.Running;

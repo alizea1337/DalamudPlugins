@@ -55,7 +55,7 @@ internal sealed class NavigationPage : Page
         // Once the movement hooks were looked for (the first trip, or /prov selfcheck) and not found, the page says so.
         if (Context.Mover.MoveFailure != null)
         {
-            Ui.Wrapped(L("Right now Provenance can't move your character: the game's movement wasn't found (the game may have been updated), so every trip stops at once. Wait for a Provenance update."), Palette.Danger);
+            Ui.Wrapped(L("Right now Provenance can't move your character: the game's movement wasn't found (the game may have been updated), so runs that move don't start and trips stop at once. Wait for a Provenance update."), Palette.Danger);
             ImGui.Dummy(new Vector2(0, 4 * s));
         }
         var show = nav.ShowPathAndMap;

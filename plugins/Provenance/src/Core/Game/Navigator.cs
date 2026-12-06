@@ -32,6 +32,12 @@ internal static class Navigator
     /// <summary>For messages: "Provenance's map".</summary>
     public static string MapName => own?.MapName ?? L("Provenance's map");
     public static bool Available => own?.Available ?? false;
+
+    /// <summary>
+    /// For a run's start check: why no run that moves the character can start (the game's movement wasn't found, after a game
+    /// update), with what to do, or null.
+    /// </summary>
+    public static string? CantMove => own?.CantMove;
     public static bool Ready => own?.Ready ?? false;
     public static string? ReadinessProblem => own?.ReadinessProblem;
     public static float BuildProgress => own?.BuildProgress ?? -1f;

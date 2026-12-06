@@ -61,7 +61,7 @@ internal sealed class CompanyRun : IActivity
         var faction = CompanyMissions.CurrentCompany;
         if (faction is < 1 or > 3) return L("Join a Grand Company before starting its missions.");
         if (core.Plans.Catalog == null) return L("The game data is still loading.");
-        if (!Navigator.Available) return L("Navigation is unavailable. Check the Navigation page.");
+        if (Navigator.CantMove is { } cantMove) return cantMove;
         var options = core.Config.GrandCompany;
         if (!options.Supply && !options.Provisioning) return L("Select Supply missions, Provisioning missions, or both.");
 

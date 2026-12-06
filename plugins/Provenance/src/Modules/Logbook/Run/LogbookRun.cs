@@ -47,7 +47,7 @@ internal sealed class LogbookRun(CoreContext core, IReadOnlyDictionary<LogKind, 
         if (!LogbookCharacter.Ready || Services.Objects.LocalPlayer is not { } player) return L("Wait for your character to finish loading.");
         if (InDuty || player.IsDead) return L("Start Logbook outside a duty, with your character ready to act.");
         if (core.Plans.Catalog is not { } catalog) return L("The game data is still loading.");
-        if (kind != LogKind.Crafting && !Navigator.Available) return L("Navigation is unavailable. Check the Navigation page.");
+        if (kind != LogKind.Crafting && Navigator.CantMove is { } cantMove) return cantMove;
         var discipline = disciplines[kind];
         if (InventoryBlocker() is { } inventory) return inventory;
         if (GearBlocker() is { } occupied) return occupied;

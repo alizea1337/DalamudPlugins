@@ -110,7 +110,6 @@ internal sealed partial class RunEngine
             Stop(L("The fisher couldn't reel in or close the spearfishing window; do that yourself, then start again."), true, now: true);
             return;
         }
-        if (!Navigator.Available) { Stop(L("vnavmesh was unloaded."), true, now: true); return; }
         // Out of bait only a scrip exchange sells: buy more (earning the scrips first when short), then carry on.
         if (Fish.RestockBait is var restock and not 0 && !craftingBetween) { RestockAtExchange(restock); return; }
 

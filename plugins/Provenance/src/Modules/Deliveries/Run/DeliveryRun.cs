@@ -162,7 +162,7 @@ internal sealed unsafe class DeliveryRun : IActivity
         if (core.Activities.Blocker(this) is { } busy) return busy;
         if (OtherPlugins.StartBlocker(lookFirst: true) is { } inTheWay) return inTheWay;
         if (!Services.ClientState.IsLoggedIn || Services.Objects.LocalPlayer == null) return L("Log in first.");
-        if (!Navigator.Available) return L("vnavmesh isn't loaded; it walks to the clients, the vendors and the nodes.");
+        if (Navigator.CantMove is { } cantMove) return cantMove;
         if (Catalog?.Deliveries() is not { Clients.Count: > 0 }) return L("Still reading the game data.");
         if (!Deliver.Loaded) return L("The game hasn't sent your delivery data yet: open its client list once (Timers, then Custom Deliveries).");
         if (Deliver.Remaining == 0) return L("No deliveries left this week.");

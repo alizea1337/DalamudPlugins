@@ -171,6 +171,12 @@ internal sealed unsafe class OwnNavigator : IDisposable
     /// <summary>Why the character can't be moved at all (the movement hooks weren't found), or null: also known before any trip once <c>/prov selfcheck</c> ran.</summary>
     public string? MoveFailure => hooks.Failure;
 
+    /// <summary>
+    /// For a run's start check: why no run that moves the character can start (the movement hooks weren't found), or null. The hooks
+    /// are looked for here the first time, as the first trip would (made disabled; nothing moves). Framework thread.
+    /// </summary>
+    public string? CantMove => hooks.Ensure() ? null : hooks.Failure;
+
     /// <summary>For <c>/prov selfcheck</c>: the movement hooks' patterns and hooks, how Sprint's readiness reads, and the riding speed steps.</summary>
     public IEnumerable<Logic.Diagnostics.CheckItem> SelfCheck()
         => hooks.SelfCheck().Append(SprintCheck()).Concat(RideUnlocks.SelfCheck(Services.ClientState.TerritoryType));

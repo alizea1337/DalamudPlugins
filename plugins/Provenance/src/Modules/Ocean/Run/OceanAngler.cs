@@ -192,11 +192,6 @@ internal sealed class OceanAngler(CoreContext core)
         var aim = stand.Value;
         if (!SpotStands.At(me.Position, aim.Point))
         {
-            if (!Navigator.Available)
-            {
-                Failure = L("Navigation is unavailable. Stand at the ship's rail and start again.");
-                return false;
-            }
             Status = L("Walking to the ship's rail");
             var mapWait = OceanAngling.RailMapWait(elapsed, secondsToDeparture);
             if (walking && !Navigator.Busy)
