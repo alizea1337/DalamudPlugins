@@ -94,7 +94,7 @@ public static class TileFingerprint
     /// the both-ways links its neighbours carry that land in it (it keeps room for their ways back).
     /// </summary>
     internal static ulong Of(ZoneScene scene, List<int> placements, TileCoord tile, GroundSettings settings, List<GroundLink> carried, NavFix[] geometry,
-        List<GroundLink> landing)
+        IReadOnlyList<GroundLink> landing)
     {
         var each = new ulong[placements.Count];
         for (var i = 0; i < placements.Count; i++) each[i] = Placement(scene.Instances[placements[i]], scene.Meshes[scene.Instances[placements[i]].Mesh]);

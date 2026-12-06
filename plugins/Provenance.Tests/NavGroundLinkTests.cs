@@ -185,4 +185,26 @@ public class NavGroundLinkTests
         Assert.Equal(PathEnd.Complete, map.FindPath(new Vector3(4, 0, 4), new Vector3(10, 0, 10)).End);
         Assert.Equal(PathEnd.Unreachable, map.FindPath(new Vector3(19.5f, 0, 6), new Vector3(4, 0, 8)).End);
     }
+
+    [Fact]
+    public void TheLinksAFailedTileTookFromItsNeighbourAreFreeAgain()
+    {
+        // The patch keeps room for the ways back of eight lifts. A floor with sixteen uses that room up and fails halfway:
+        // the floor with the eight joins afterwards only if the links the failed one took from the patch were freed.
+        var scene = new ZoneScene.Builder().Floor(1, 1, 14, 14, 0).Floor(18, 4, 21, 8, 0).Build();
+        GroundLink[] Lifts(int count) => Enumerable.Range(0, count)
+            .Select(i => new GroundLink(new Vector3(12, 0, 1.5f + i * 12f / count), new Vector3(19.5f, 0, 4.6f + i * 3f / count), LinkKind.Lift, true, (uint)(300 + i)))
+            .ToArray();
+        var eight = Lifts(8);
+        TileCoord floor = new(0, 0), patch = new(1, 0);
+        var builder = new GroundTileBuilder(Small);
+        using var map = new GroundMap(Small);
+        map.Add(builder.Build(scene, patch, eight));
+
+        Assert.Throws<InvalidOperationException>(() => map.Add(builder.Build(scene, floor, Lifts(16))));
+        map.Add(builder.Build(scene, floor, eight));
+
+        Assert.All(eight, l => Assert.True(map.LinkJoined(l), $"lift {l.Id} joined at both ends"));
+        Assert.Equal(PathEnd.Complete, map.FindPath(new Vector3(19.5f, 0, 6), new Vector3(4, 0, 8)).End);
+    }
 }

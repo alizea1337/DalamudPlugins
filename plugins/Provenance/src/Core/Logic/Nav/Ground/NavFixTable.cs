@@ -1,8 +1,10 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 
 namespace Provenance.Core.Logic.Nav.Ground;
@@ -61,19 +63,45 @@ public sealed class ZoneFixes : IStepCosts
     /// The both-ways links the tile's neighbours carry that land in the tile, in a fixed order: the way back of each
     /// starts on one of the tile's polygons, so the tile keeps a link free for it (<see cref="GroundTile.MakeRoomForLinks"/>).
     /// </summary>
-    internal List<GroundLink> Landing(IReadOnlyList<GroundLink>? generated, TileCoord tile, GroundSettings settings)
+    /// <remarks>
+    /// Asked twice for every tile of a zone (its fingerprint, its build), so the links are sorted by the tile they land in
+    /// once per list and tile size, and kept while the list lives. A list is not changed once it has been handed in.
+    /// </remarks>
+    internal IReadOnlyList<GroundLink> Landing(IReadOnlyList<GroundLink>? generated, TileCoord tile, GroundSettings settings)
     {
-        var result = new List<GroundLink>();
-        if (generated is not { Count: > 0 } && links.Length == 0) return result;
-        for (var dx = -1; dx <= 1; dx++)
-            for (var dz = -1; dz <= 1; dz++)
-            {
-                if (dx == 0 && dz == 0) continue;
-                foreach (var link in Carried(generated, new TileCoord(tile.X + dx, tile.Z + dz), settings))
-                    if (link.BothWays && settings.TileOf(link.To) == tile) result.Add(link);
-            }
-        result.Sort((a, b) => a.Hash().CompareTo(b.Hash()));
-        return result;
+        if (generated is not { Count: > 0 } && links.Length == 0) return [];
+        var bySize = landingIndex.GetValue(generated ?? (object)NoLinks, static _ => new());
+        var index = bySize.GetOrAdd((settings.TileSize, generated?.Count ?? 0), _ => LandingIndex(generated, settings));
+        return index.TryGetValue(tile, out var landing) ? landing : [];
+    }
+
+    private static readonly GroundLink[] NoLinks = [];
+    private readonly ConditionalWeakTable<object, ConcurrentDictionary<(float TileSize, int Count), Dictionary<TileCoord, GroundLink[]>>> landingIndex = new();
+
+    private Dictionary<TileCoord, GroundLink[]> LandingIndex(IReadOnlyList<GroundLink>? generated, GroundSettings settings)
+    {
+        var lists = new Dictionary<TileCoord, List<GroundLink>>();
+        void Consider(GroundLink link)
+        {
+            if (!link.BothWays) return;
+            var from = settings.TileOf(link.From);
+            var to = settings.TileOf(link.To);
+            // Carried by the tile it starts in (Carried), and landing in another.
+            if (to == from || !link.CarriedBy(from, settings)) return;
+            if (!lists.TryGetValue(to, out var list)) lists[to] = list = new List<GroundLink>();
+            list.Add(link);
+        }
+        if (generated != null)
+            foreach (var link in generated)
+                if (suppressions.Length == 0 || !Suppresses(link)) Consider(link);
+        foreach (var link in links) Consider(link);
+        var index = new Dictionary<TileCoord, GroundLink[]>(lists.Count);
+        foreach (var (tile, list) in lists)
+        {
+            list.Sort((a, b) => a.Hash().CompareTo(b.Hash()));
+            index[tile] = list.ToArray();
+        }
+        return index;
     }
 
     internal bool Suppresses(GroundLink link)

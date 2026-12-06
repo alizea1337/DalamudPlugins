@@ -88,6 +88,8 @@ public class NavMapsTests
         public AirSettings Air = new();
         /// <summary>How long each tile takes at least (to catch a visit half-way).</summary>
         public int TileMs;
+        /// <summary>A tile whose work throws (as when the map can't take it).</summary>
+        public TileCoord? Fail;
 
         public NavMaps Maps(int workers = 2, NavFixTable? fixes = null, Func<uint, StuckRouteCosts?>? learned = null)
         {
@@ -109,6 +111,7 @@ public class NavMapsTests
                     Interlocked.Increment(ref Arrived);
                     Gate?.Wait(Long);
                     if (TileMs > 0) Thread.Sleep(TileMs);
+                    if (tile == Fail) throw new InvalidOperationException("made to fail");
                     Order.Enqueue(tile);
                 },
             });
@@ -930,6 +933,36 @@ public class NavMapsTests
         var warm = await Plan();
         Assert.Null(warm.Failure);
         Assert.Equal(crossing, Assert.Single(warm.Legs, leg => leg.Kind == LegKind.Crossing).Crossing);
+    }
+
+    [Fact]
+    public void ATileThatFailsIsNotKeptInTheSavedMapAndIsBuiltAgainNextVisit()
+    {
+        var setup = new Setup();
+        var at = new Vector3(8, 0, 8);
+        using var maps = setup.Maps();
+        maps.Enter(Zone(), at);
+        Assert.True(maps.WaitSettled(Long));
+        maps.Leave();
+        Assert.True(SpinWait.SpinUntil(() => setup.Store.Saves >= 1, Long));
+        var whole = ZoneArchive.FromBytes(setup.Store.Files[500]).Tiles.Count;
+        var failing = new TileCoord(1, 1);
+        Assert.Contains(failing, ZoneArchive.FromBytes(setup.Store.Files[500]).Tiles.Keys);
+
+        setup.Fail = failing;
+        var saves = setup.Store.Saves;
+        maps.Enter(Zone(), at);
+        Assert.True(maps.WaitSettled(Long));
+        maps.Leave();
+        Assert.True(SpinWait.SpinUntil(() => setup.Store.Saves > saves, Long));
+        var kept = ZoneArchive.FromBytes(setup.Store.Files[500]).Tiles;
+        Assert.DoesNotContain(failing, kept.Keys);
+        Assert.Equal(whole - 1, kept.Count);
+
+        setup.Fail = null;
+        maps.Enter(Zone(), at);
+        Assert.True(maps.WaitSettled(Long));
+        Assert.Equal(1, maps.Counts.Built);
     }
 
     [Fact]

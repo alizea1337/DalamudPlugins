@@ -133,12 +133,21 @@ public sealed class SavedZoneMaps : IDisposable
         AirMap? air = null;
         try
         {
+            var unpacked = new Dictionary<TileCoord, GroundTile>();
             foreach (var tile in archive.Tiles.Values)
             {
                 guard?.Check();
+                try { unpacked[tile.Coord] = MapPacking.Unpack(tile, settings); }
+                catch (Exception e) when (e is InvalidDataException or InvalidOperationException or ArgumentException) { skipped++; }
+            }
+            foreach (var tile in unpacked.Values)
+            {
                 try
                 {
-                    ground.Add(MapPacking.Unpack(tile, settings));
+                    // Tiles here aren't checked against today's fingerprints: one saved before tiles kept room for the ways back
+                    // of both-ways links landing in them gets it from its neighbours' connections, before any of them goes in.
+                    if (tile.Data != null) GroundTile.MakeRoomForLinks(tile.Data, LandingFromNeighbours(unpacked, tile.Coord));
+                    ground.Add(tile);
                 }
                 catch (Exception e) when (e is InvalidDataException or InvalidOperationException or ArgumentException)
                 {
@@ -173,6 +182,16 @@ public sealed class SavedZoneMaps : IDisposable
         log($"zone {territory}: saved map loaded for the teleport choice in {clock.ElapsedMilliseconds} ms: {archive.Tiles.Count - skipped} tiles"
             + $"{(skipped > 0 ? $" ({skipped} left out)" : "")}, flight map {(air != null ? "yes" : "no")}, {size >> 10} KB");
         return zone;
+    }
+
+    private static int LandingFromNeighbours(Dictionary<TileCoord, GroundTile> tiles, TileCoord coord)
+    {
+        var landing = 0;
+        for (var dx = -1; dx <= 1; dx++)
+            for (var dz = -1; dz <= 1; dz++)
+                if ((dx != 0 || dz != 0) && tiles.TryGetValue(new TileCoord(coord.X + dx, coord.Z + dz), out var neighbour))
+                    landing += neighbour.BothWaysLandingIn(coord);
+        return landing;
     }
 
     /// <summary>The zone is let go at the next <see cref="Get"/> (the character has entered it: its live map answers there). Any thread.</summary>

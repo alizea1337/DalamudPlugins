@@ -146,10 +146,11 @@ public class SavedZoneMapsTests
     }
 
     [Fact]
-    public void ASavedTileDetourFailsOnIsLeftOutAndTheRestOfTheZoneIsUsed()
+    public void AnOldSavedTileGetsRoomForTheWaysBackOfTheLinksLandingInIt()
     {
-        // A floor, and a small patch in the next tile saved without room for the eight lifts' ways back (as tiles were
-        // saved before they kept it): one of the two can't be joined to the other.
+        // A floor, and a small patch in the next tile saved without room for the eight lifts' ways back, as tiles were
+        // saved before they kept it. Saved maps of other zones aren't checked against today's fingerprints, so the
+        // loader counts the landings from the neighbours' connections; without that the floor's tile was left out.
         var scene = new ZoneScene.Builder().Floor(1, 1, 38, 38, 0).Floor(42, 4, 45, 8, 0).Build();
         var lifts = Enumerable.Range(0, 8)
             .Select(i => new GroundLink(new Vector3(36, 0, 2 + i * 1.4f), new Vector3(43.5f, 0, 4.8f + i * 0.4f), LinkKind.Lift, true, (uint)(200 + i)))
@@ -164,8 +165,9 @@ public class SavedZoneMapsTests
         var zone = saved.Get(20);
 
         Assert.NotNull(zone);
-        Assert.Equal(1, zone.Ground.Count);
-        Assert.Contains(log, l => l.Contains("zone 20") && l.Contains("1 left out"));
-        Assert.Same(zone, saved.Get(20));
+        Assert.Equal(2, zone.Ground.Count);
+        Assert.DoesNotContain(log, l => l.Contains("left out"));
+        Assert.All(lifts, l => Assert.True(zone.Ground.LinkJoined(l), $"lift {l.Id} joined at both ends"));
+        Assert.Equal(PathEnd.Complete, zone.Ground.FindPath(new Vector3(43.5f, 0, 6), new Vector3(10, 0, 10)).End);
     }
 }

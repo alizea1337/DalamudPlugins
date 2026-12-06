@@ -635,6 +635,15 @@ internal sealed class MapSession
 
     private void Process(GroundTileBuilder builder, TileCoord coord)
     {
+        // Only the fixed ward tile can reach the archive, even on a cold first visit to a furnished plot. It is kept once
+        // the map has taken the tile (or the visit stopped first): one the map turns away would fail again on every visit.
+        SavedTile? packed = null;
+        bool needsBase = false, ready = false;
+        void Keep()
+        {
+            fresh[coord] = packed;
+            if (needsBase) Volatile.Write(ref dirty, 1);
+        }
         try
         {
             env.BeforeTile?.Invoke(coord);
@@ -643,7 +652,6 @@ internal sealed class MapSession
             var fingerprint = wardGround?.Fingerprint(coord, env.Ground, Layout.Doors, Fixes)
                 ?? TileFingerprint.Of(world, coord, env.Ground, Layout.Doors, Fixes);
             GroundTile? tile = null;
-            SavedTile? packed = null;
             if (saved.TryGetValue(coord, out var kept) && kept.Fingerprint == fingerprint)
             {
                 try
@@ -656,7 +664,7 @@ internal sealed class MapSession
                     TileLog($"saved tile {coord} is damaged, building it again: {e.Message}");
                 }
             }
-            var needsBase = tile == null && (wardGround == null || wardGround.Tiles.Contains(coord));
+            needsBase = tile == null && (wardGround == null || wardGround.Tiles.Contains(coord));
             if (needsBase)
             {
                 tile = builder.Build(world, coord, Layout.Doors, Fixes);
@@ -667,9 +675,7 @@ internal sealed class MapSession
                     TileLog(why);
                 }
             }
-            // Only the fixed ward tile can reach the archive, even on a cold first visit to a furnished plot.
-            fresh[coord] = packed;
-            if (needsBase) Volatile.Write(ref dirty, 1);
+            ready = true;
             var liveSettings = furnished.GetValueOrDefault(coord);
             if (liveSettings != null)
             {
@@ -686,6 +692,7 @@ internal sealed class MapSession
             }
             if (tile == null)
             {
+                Keep();
                 settledAbsent.TryAdd(coord, 0);
                 return;
             }
@@ -696,12 +703,17 @@ internal sealed class MapSession
                 stop.Token.ThrowIfCancellationRequested();
                 Ground.Add(tile);
             }
+            Keep();
         }
         catch (OperationCanceledException)
         {
+            if (ready) Keep();
         }
         catch (Exception e)
         {
+            // Not saved, and any saved copy dropped: the next visit builds it again.
+            fresh[coord] = null;
+            Volatile.Write(ref dirty, 1);
             settledAbsent.TryAdd(coord, 0);
             Interlocked.Increment(ref failed);
             TileLog($"tile {coord} failed: {e.GetType().Name}: {e.Message}");

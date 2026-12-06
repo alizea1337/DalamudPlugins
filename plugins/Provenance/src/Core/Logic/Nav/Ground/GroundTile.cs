@@ -126,9 +126,32 @@ public sealed class GroundTile
                 if ((poly.neis[i] & DtDetour.DT_EXT_LINK) != 0) border++;
             }
         }
-        // A connection's start (two), its end (one) and, when it lands in its own tile both ways, the way back (one).
-        var needed = edges + 2 * border + 4 * data.header.offMeshConCount + landing;
+        // A border edge joins as many polygons across as overlap it (DotRecast has no limit; Detour stops at four), so
+        // four for each: many polygons along one edge mustn't use up the room meant for the connections. A connection's
+        // start (two), its end (one) and, when it lands in its own tile both ways, the way back (one).
+        var needed = edges + 4 * border + 4 * data.header.offMeshConCount + landing;
         if (data.header.maxLinkCount < needed) data.header.maxLinkCount = needed;
+    }
+
+    // Detour's sides of a tile, as a connection's far end names them: 0 = +X, 2 = +Z, 4 = -X, 6 = -Z, odd ones between.
+    private static readonly int[] SideX = { 1, 1, 0, -1, -1, -1, 0, 1 };
+    private static readonly int[] SideZ = { 0, 1, 1, 1, 0, -1, -1, -1 };
+
+    /// <summary>
+    /// How many of this tile's both-ways connections land in <paramref name="tile"/> (one of its neighbours): each takes
+    /// a link of that tile for its way back.
+    /// </summary>
+    internal int BothWaysLandingIn(TileCoord tile)
+    {
+        if (Data?.offMeshCons == null) return 0;
+        var count = 0;
+        foreach (var connection in Data.offMeshCons)
+        {
+            var side = connection.side;
+            if ((connection.flags & DtDetour.DT_OFFMESH_CON_BIDIR) == 0 || side is < 0 or > 7) continue;
+            if (Coord.X + SideX[side] == tile.X && Coord.Z + SideZ[side] == tile.Z) count++;
+        }
+        return count;
     }
 
     /// <summary>The original ends carried in this tile (also after saving it and loading it again).</summary>
