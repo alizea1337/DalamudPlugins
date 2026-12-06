@@ -228,7 +228,7 @@ internal sealed unsafe class TribeRun : IActivity
         if (core.Activities.Blocker(this) is { } busy) return busy;
         if (OtherPlugins.StartBlocker(lookFirst: true) is { } inTheWay) return inTheWay;
         if (!Services.ClientState.IsLoggedIn || Services.Objects.LocalPlayer == null) return L("Log in first.");
-        if (!Vnav.Available) return L("vnavmesh isn't loaded; it walks to the givers, the quests' targets and the nodes.");
+        if (!Navigator.Available) return L("vnavmesh isn't loaded; it walks to the givers, the quests' targets and the nodes.");
         if (Catalog?.Tribes() is not { Tribes.Count: > 0 }) return L("Still reading the game data.");
         if (!Game.Tribes.Ready) return L("Your character's quest data isn't readable yet; try again in a moment.");
         var first = module.Planning.Build();
@@ -358,7 +358,7 @@ internal sealed unsafe class TribeRun : IActivity
         stepper.Pause();
         if (gathering || step == Step.Gather) gatherer.Pause();
         defender.Reset();
-        Vnav.Stop();
+        Navigator.Stop();
         Pausing = false;
         Paused = true;
         Status = L("Paused");
@@ -587,7 +587,7 @@ internal sealed unsafe class TribeRun : IActivity
                 travel.Cancel();
                 if (step == Step.Retainers) retainers.Cancel();
                 StopGatherer();
-                Vnav.Stop();
+                Navigator.Stop();
                 crafting = gathering = false;
                 var waiting = WaitingNote();
                 quest = null;

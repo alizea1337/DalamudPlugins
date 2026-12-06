@@ -277,7 +277,7 @@ internal sealed unsafe partial class Fisher
                 if (!StillWorkable() || MoreUrgent() != null)
                 {
                     travel.Cancel();
-                    Vnav.Stop();
+                    Navigator.Stop();
                     Go(Step.Choose);
                 }
             }
@@ -291,7 +291,7 @@ internal sealed unsafe partial class Fisher
     private void StandFailed(string why)
     {
         travel.Cancel();
-        Vnav.Stop();
+        Navigator.Stop();
         if (standKey is { } k) failedStands.Add(k);
         standKey = null;
         log(L($"{why.TrimEnd('.')}. Trying another place to stand."), false);
@@ -305,17 +305,17 @@ internal sealed unsafe partial class Fisher
         if (c[ConditionFlag.InFlight] || c[ConditionFlag.Mounted]) { Land(me); return; }
         if (!SpotStands.At(me.Position, standPos))
         {
-            if (Vnav.Moving(walkUntil)) { Status = L("Walking onto the place to stand"); return; }
-            Vnav.Stop();
-            if (standWalks > 0 && Vnav.Failure is { Retryable: false } navWhy) { StandFailed(L($"Couldn't step onto the place to stand at {SpotName(spot!)}: {navWhy.Text.TrimEnd('.')}")); return; }
+            if (Navigator.Moving(walkUntil)) { Status = L("Walking onto the place to stand"); return; }
+            Navigator.Stop();
+            if (standWalks > 0 && Navigator.Failure is { Retryable: false } navWhy) { StandFailed(L($"Couldn't step onto the place to stand at {SpotName(spot!)}: {navWhy.Text.TrimEnd('.')}")); return; }
             if (++standWalks > 3) { StandFailed(L($"Couldn't step onto the place to stand at {SpotName(spot!)}")); return; }
             Status = L("Walking onto the place to stand");
-            Vnav.MoveTo(standPos, c[ConditionFlag.Diving], mayMount: false);
+            Navigator.MoveTo(standPos, c[ConditionFlag.Diving], mayMount: false);
             walkUntil = DateTime.UtcNow.AddSeconds(10);
             Wait(0.5);
             return;
         }
-        Vnav.Stop();
+        Navigator.Stop();
         // Nobody casts while swimming.
         if (c[ConditionFlag.Swimming] || c[ConditionFlag.Diving]) { StandFailed(L($"The place to stand at {SpotName(spot!)} is in the water")); return; }
         faceTries = 0;
@@ -328,7 +328,7 @@ internal sealed unsafe partial class Fisher
     /// </summary>
     private void Land(IGameObject me)
     {
-        if (Vnav.Moving(walkUntil)) { Status = L("Flying down to the ground"); return; }
+        if (Navigator.Moving(walkUntil)) { Status = L("Flying down to the ground"); return; }
         var inFlight = Services.Condition[ConditionFlag.InFlight];
         if (!inFlight || landPresses < 2)
         {
@@ -340,13 +340,13 @@ internal sealed unsafe partial class Fisher
             return;
         }
         if (landMoves >= 2) { StandFailed(L($"Couldn't land at {SpotName(spot!)}")); return; }
-        Vector3? ground = landMoves == 0 ? Vnav.NearestPoint(standPos, 2f, 5f) ?? standPos : Vnav.NearestPoint(me.Position, 5f, 30f);
+        Vector3? ground = landMoves == 0 ? Navigator.NearestPoint(standPos, 2f, 5f) ?? standPos : Navigator.NearestPoint(me.Position, 5f, 30f);
         landMoves++;
         landPresses = 0;
         if (ground is { } g)
         {
             Status = L("Flying down to the ground");
-            Vnav.MoveTo(g, true);
+            Navigator.MoveTo(g, true);
             walkUntil = DateTime.UtcNow.AddSeconds(6);
         }
         Wait(0.5);
@@ -396,18 +396,18 @@ internal sealed unsafe partial class Fisher
         jiggles++;
         lastJiggle = DateTime.UtcNow;
         // No mesh a yalm ahead counts as a try too.
-        if (Vnav.NearestPoint(SpotStands.Ahead(me.Position, me.Rotation), 0.5f, 1f) is not { } ahead) { Wait(0.5); return; }
+        if (Navigator.NearestPoint(SpotStands.Ahead(me.Position, me.Rotation), 0.5f, 1f) is not { } ahead) { Wait(0.5); return; }
         standPos = ahead;
         Status = L("Stepping forward to cast");
-        Vnav.MoveTo(ahead, false, mayMount: false);
+        Navigator.MoveTo(ahead, false, mayMount: false);
         walkUntil = DateTime.UtcNow.AddSeconds(4);
         Go(Step.Jiggle, 0.3);
     }
 
     private void JiggleTick()
     {
-        if (Vnav.Moving(walkUntil)) return;
-        Vnav.Stop();
+        if (Navigator.Moving(walkUntil)) return;
+        Navigator.Stop();
         faceTries = 0;
         Go(Step.Face);
     }

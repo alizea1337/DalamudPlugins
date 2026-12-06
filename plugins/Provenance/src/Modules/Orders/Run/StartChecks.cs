@@ -70,9 +70,9 @@ internal sealed class StartChecks
         var craft = plan.CraftSteps.Any(l => l.Crafts > 0);
         if (StartRules.NothingToDo(plan, gather, craft) is { } nothing) return nothing;
 
-        if ((gather || scripGather) && !Vnav.Available) return L("vnavmesh isn't loaded.");
+        if ((gather || scripGather) && !Navigator.Available) return L("vnavmesh isn't loaded.");
         if (FishBlocker() is { } fish) return fish;
-        if ((plan.Count(Supply.Vendor) > 0 || plan.Learn.Any(l => l.WillBuy) || (core.Config.Stock.Retainers && retainerStops() > 0)) && !Vnav.Available)
+        if ((plan.Count(Supply.Vendor) > 0 || plan.Learn.Any(l => l.WillBuy) || (core.Config.Stock.Retainers && retainerStops() > 0)) && !Navigator.Available)
             return L("vnavmesh isn't loaded; it walks to vendors, exchanges and summoning bells.");
         if (HuntBlocker() is { } hunt) return hunt;
         if (UnreachableVendorItem() is { } unreachable)
@@ -134,7 +134,7 @@ internal sealed class StartChecks
         if (job == 0) return huntResult = L("This order has monster drops; pick a combat job in Settings.");
         if (Core.Workers.Combat.BasicCombo.For(job) == null) return huntResult = L("Provenance has no combo for the combat job picked in Settings.");
         if (GameState.BestGearset(job) < 0) return huntResult = L($"No gearset saved for {Core.Logic.Character.ClassJobs.Abbreviation(job)}, the combat job picked in Settings.");
-        if (!Vnav.Available) return huntResult = L("vnavmesh isn't loaded; it walks to the monsters.");
+        if (!Navigator.Available) return huntResult = L("vnavmesh isn't loaded; it walks to the monsters.");
         var noMobs = drops.FirstOrDefault(l => catalog.Mobs.For(l.ItemId).Count == 0);
         if (noMobs != null) return huntResult = L($"Provenance doesn't know where monsters that drop {catalog.ItemName(noMobs.ItemId)} spawn; get it yourself.");
         if (dropWithoutSpot() is { } item)

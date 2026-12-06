@@ -286,7 +286,7 @@ internal sealed unsafe class Gatherer
         lastVisitEnd = null;
         EndGpWait();
         travel.Cancel();
-        Vnav.Stop();
+        Navigator.Stop();
         step = Step.Paused;
         Status = L("Paused");
     }
@@ -307,7 +307,7 @@ internal sealed unsafe class Gatherer
         lastVisitEnd = null;
         EndGpWait();
         travel.Cancel();
-        Vnav.Stop();
+        Navigator.Stop();
         step = Step.Idle;
         Status = "";
     }
@@ -387,7 +387,7 @@ internal sealed unsafe class Gatherer
             if (!OnGatheringWorld(timed))
             {
                 travel.Cancel();
-                Vnav.Stop();
+                Navigator.Stop();
                 Go(Step.Choose);
                 return;
             }
@@ -400,7 +400,7 @@ internal sealed unsafe class Gatherer
                     return;
                 }
                 travel.Cancel();
-                Vnav.Stop();
+                Navigator.Stop();
                 Go(Step.Gear);
                 return;
             }
@@ -629,7 +629,7 @@ internal sealed unsafe class Gatherer
     private void LeaveClosedWindow()
     {
         travel.Cancel();
-        Vnav.Stop();
+        Navigator.Stop();
         log(L($"The {Catalog.ItemName(current!.Value.ItemId)} node's time is over; on to what can be gathered now."), false);
         Go(Step.Choose);
     }
@@ -863,7 +863,7 @@ internal sealed unsafe class Gatherer
     private void ApproachTick(IGameObject me)
     {
         var live = LiveNode();
-        if (live == null || Across(live.Position, me.Position) > NodeHere) { Vnav.Stop(); Go(Step.Choose); return; }
+        if (live == null || Across(live.Position, me.Position) > NodeHere) { Navigator.Stop(); Go(Step.Choose); return; }
         var c = Services.Condition;
         var mounted = c[ConditionFlag.InFlight] || c[ConditionFlag.Mounted];
         if (!mounted) mustLand = landingForCordial = false;
@@ -871,7 +871,7 @@ internal sealed unsafe class Gatherer
         if (landingForCordial && NeedsGpFirst() == null) mustLand = landingForCordial = false;
         if (!mustLand && CanOpenHere(live, me.Position))
         {
-            Vnav.Stop();
+            Navigator.Stop();
             Go(Step.Interact);
             return;
         }
@@ -880,14 +880,14 @@ internal sealed unsafe class Gatherer
             Land(me, live);
             return;
         }
-        if (Vnav.Moving(walkUntil)) return;
+        if (Navigator.Moving(walkUntil)) return;
         // Provenance's own navigation couldn't make the last walk: said once, and opened from here (no new walk).
-        if (approachWalks > 0 && approachWalks < ApproachWalks && Vnav.Failure is { Retryable: false } navWhy)
+        if (approachWalks > 0 && approachWalks < ApproachWalks && Navigator.Failure is { Retryable: false } navWhy)
         {
             log(L($"Walking up to the node: {navWhy.Text}"), false);
             approachWalks = ApproachWalks;
         }
-        Vnav.Stop();
+        Navigator.Stop();
         if (approachWalks >= ApproachWalks)
         {
             // As close as the ground gets: try opening it from here.
@@ -899,9 +899,9 @@ internal sealed unsafe class Gatherer
         // A node set in a wall or on a ledge can open from its recorded stand alongside it.
         var stand = Catalog.Gather.StandFor(live.BaseId, live.Position);
         var bank = AntEggLedge.IsNode(live.BaseId, live.Position);
-        var goal = bank ? stand : Vnav.NearestPoint(stand, 3f, 4f) ?? stand;
+        var goal = bank ? stand : Navigator.NearestPoint(stand, 3f, 4f) ?? stand;
         var range = bank ? AntEggLedge.WalkRange : 0.8f;
-        if (!Vnav.MoveCloseTo(goal, false, range, mayMount: false, preciseEnd: bank) && !bank) Vnav.MoveTo(goal, false, mayMount: false);
+        if (!Navigator.MoveCloseTo(goal, false, range, mayMount: false, preciseEnd: bank) && !bank) Navigator.MoveTo(goal, false, mayMount: false);
         walkUntil = DateTime.UtcNow.AddSeconds(10);
         Wait(0.5);
     }
@@ -913,7 +913,7 @@ internal sealed unsafe class Gatherer
     /// </summary>
     private void Land(IGameObject me, IGameObject live)
     {
-        if (Vnav.Moving(walkUntil)) { Status = L("Flying down to the ground"); return; }
+        if (Navigator.Moving(walkUntil)) { Status = L("Flying down to the ground"); return; }
         var inFlight = Services.Condition[ConditionFlag.InFlight];
         // High above the node (came in over a cliff edge): fly down beside it first, or the landing
         // ends up on top of the cliff.
@@ -921,10 +921,10 @@ internal sealed unsafe class Gatherer
         {
             landMoves++;
             landPresses = 0;
-            if (Vnav.NearestPoint(Catalog.Gather.StandFor(live.BaseId, live.Position), 4f, 6f) is { } beside)
+            if (Navigator.NearestPoint(Catalog.Gather.StandFor(live.BaseId, live.Position), 4f, 6f) is { } beside)
             {
                 Status = L("Flying down to the node");
-                Vnav.MoveTo(beside, true);
+                Navigator.MoveTo(beside, true);
                 walkUntil = DateTime.UtcNow.AddSeconds(8);
             }
             Wait(0.5);
@@ -944,14 +944,14 @@ internal sealed unsafe class Gatherer
         var away = new Vector2(me.Position.X - live.Position.X, me.Position.Z - live.Position.Z);
         away = away.LengthSquared() > 0.01f ? Vector2.Normalize(away) : Vector2.UnitX;
         var floor = landMoves == 0
-            ? Vnav.NearestPoint(me.Position, 5f, 30f)
-            : Vnav.NearestPoint(me.Position + new Vector3(away.X, 0, away.Y) * 5f, 5f, 30f);
+            ? Navigator.NearestPoint(me.Position, 5f, 30f)
+            : Navigator.NearestPoint(me.Position + new Vector3(away.X, 0, away.Y) * 5f, 5f, 30f);
         landMoves++;
         landPresses = 0;
         if (floor is { } ground)
         {
             Status = L("Flying down to the ground");
-            Vnav.MoveTo(ground, true);
+            Navigator.MoveTo(ground, true);
             walkUntil = DateTime.UtcNow.AddSeconds(5);
         }
         Wait(0.5);
@@ -965,7 +965,7 @@ internal sealed unsafe class Gatherer
     private void LandingFailed(IGameObject live, string why)
     {
         if (!landingForCordial) { GiveUp(live, why); return; }
-        Vnav.Stop();
+        Navigator.Stop();
         noCordialThisVisit = true;
         mustLand = landingForCordial = false;
         landPresses = landMoves = 0;
@@ -992,7 +992,7 @@ internal sealed unsafe class Gatherer
     /// </summary>
     private void GiveUp(IGameObject live, string why)
     {
-        Vnav.Stop();
+        Navigator.Stop();
         if (ConfirmEmptySite) { FailedTimedSpot(new(live.BaseId, live.Position), why); return; }
         MarkVisitedAt(live.Position);
         // An unopened quest spawn can be known even when it is still outside the object table.
@@ -1065,7 +1065,7 @@ internal sealed unsafe class Gatherer
                     var regenSeconds = (gp.Need - (int)gp.Have) / GpBudget.RegenPerSecond;
                     var readyIn = Cordials.SecondsUntilReady();
                     var gpThen = (int)(gp.Have + readyIn * GpBudget.RegenPerSecond);
-                    var groundInReach = Vnav.NearestPoint(me.Position, 2f, 8f) is { } below && InReach(live.Position, below);
+                    var groundInReach = Navigator.NearestPoint(me.Position, 2f, 8f) is { } below && InReach(live.Position, below);
                     if (readyIn < regenSeconds && gpThen < gp.Need && groundInReach
                         && GpBudget.Pick(Cordials.KindsInBags(), gpThen, gp.Need, gp.Max) != null)
                     {
@@ -1356,7 +1356,7 @@ internal sealed unsafe class Gatherer
         Failure = message;
         Status = message;
         travel.Cancel();
-        Vnav.Stop();
+        Navigator.Stop();
         step = Step.Idle;
     }
 

@@ -208,7 +208,7 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
         var m = mission;
         reduction?.Resume();
         travel.Cancel();
-        Vnav.Stop();
+        Navigator.Stop();
         plan = null;
         solving = null;
         target = -1;
@@ -223,7 +223,7 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
         if (gathering.Opening.Confirmed || gathering.Opening.PendingUntil > DateTimeOffset.UtcNow)
             gathering.Departure ??= new GatheringDeparture(DateTimeOffset.UtcNow, gathering.Opening);
         travel.Cancel();
-        Vnav.Stop();
+        Navigator.Stop();
         if (!Finished) step = Step.Idle;
     }
 
@@ -467,7 +467,7 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
     {
         if (GatheringWindow.Open() != null || CollectableWindow.Open() != null || Services.Condition[ConditionFlag.Gathering])
         {
-            Vnav.Stop();
+            Navigator.Stop();
             OnPointOpened();
             return;
         }
@@ -522,14 +522,14 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
             Wait(1.2);
             return;
         }
-        if (Vnav.Moving(walkUntil)) return;
+        if (Navigator.Moving(walkUntil)) return;
         // Provenance's own navigation couldn't make the last walk: said once, and opened from here (no new walk).
-        if (approachWalks is > 0 and < 2 && Vnav.Failure is { Retryable: false } navWhy)
+        if (approachWalks is > 0 and < 2 && Navigator.Failure is { Retryable: false } navWhy)
         {
             log(L($"Walking up to the gathering point: {navWhy.Text}"), false);
             approachWalks = 2;
         }
-        Vnav.Stop();
+        Navigator.Stop();
         if (approachWalks >= 2)
         {
             // As close as the ground gets: try opening from here.
@@ -540,8 +540,8 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
         }
         approachWalks++;
         Status = L("Walking up to the gathering point");
-        var goal = Vnav.NearestPoint(live.Position, 3f, 4f) ?? live.Position;
-        if (!Vnav.MoveCloseTo(goal, false, 0.8f, mayMount: false)) Vnav.MoveTo(goal, false, mayMount: false);
+        var goal = Navigator.NearestPoint(live.Position, 3f, 4f) ?? live.Position;
+        if (!Navigator.MoveCloseTo(goal, false, 0.8f, mayMount: false)) Navigator.MoveTo(goal, false, mayMount: false);
         walkUntil = DateTime.UtcNow.AddSeconds(8);
         Wait(0.5);
     }
@@ -889,7 +889,7 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
         var live = StellarPlayer.Read();
         if (session.SamePlace(live) && (live.Mission == 0 || live.Mission == session.Mission)) reduction?.Close();
         travel.Cancel();
-        Vnav.Stop();
+        Navigator.Stop();
         pending = result;
         pendingReason = why;
         gathering.Departure ??= new GatheringDeparture(DateTimeOffset.UtcNow, gathering.Opening);
@@ -934,7 +934,7 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
     private void Finish(StellarResult result, string why)
     {
         travel.Cancel();
-        Vnav.Stop();
+        Navigator.Stop();
         Outcome = result;
         Reason = why;
         step = Step.Done;

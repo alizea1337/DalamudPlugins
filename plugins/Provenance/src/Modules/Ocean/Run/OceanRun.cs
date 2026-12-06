@@ -93,7 +93,7 @@ internal sealed class OceanRun(CoreContext core) : IActivity
         var limit = core.Config.Security.MaxRunMinutes;
         if (ship == null)
         {
-            if (!Vnav.Available) return L("Navigation is unavailable. Check the Navigation page.");
+            if (!Navigator.Available) return L("Navigation is unavailable. Check the Navigation page.");
             var available = new Dictionary<uint, bool>();
             var possible = new Dictionary<uint, int>();
             var level = PlanService.JobLevel(FishAccess.Fisher);

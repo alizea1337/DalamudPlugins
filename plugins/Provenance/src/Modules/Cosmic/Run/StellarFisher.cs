@@ -195,7 +195,7 @@ internal sealed unsafe class StellarFisher : IStellarWorker
     {
         var m = mission;
         travel.Cancel();
-        Vnav.Stop();
+        Navigator.Stop();
         restarts = 0;
         DebugLog.Write("stellar", $"resumed fisher mission {m.Id}: {tally!.Describe()}, stand {stand}, moves {moves}, score {Game.Cosmic.Score}");
         step = Step.Choose;
@@ -205,7 +205,7 @@ internal sealed unsafe class StellarFisher : IStellarWorker
     public void Cancel()
     {
         travel.Cancel();
-        Vnav.Stop();
+        Navigator.Stop();
         if (!gear.Foreign && (OurRod || gear.MayRelease(FishingGear.Rod)))
         {
             if (!fishingSession.WindingDown)
@@ -336,7 +336,7 @@ internal sealed unsafe class StellarFisher : IStellarWorker
             {
                 Unsubscribe();
                 travel.Cancel();
-                Vnav.Stop();
+                Navigator.Stop();
                 Failure = observation == StellarObservation.Unavailable ? L("The mission data could not be read in time.") : L("The active fishing mission or class changed.");
                 Status = L("Putting the rod away");
                 waitUntil = default;
@@ -469,7 +469,7 @@ internal sealed unsafe class StellarFisher : IStellarWorker
     private void StandFailed(string why)
     {
         travel.Cancel();
-        Vnav.Stop();
+        Navigator.Stop();
         DebugLog.Write("stellar", $"stand {stand} failed: {why}");
         if (stand >= 0) failedStands.Add(stand);
         if (++moves > FisherStands.MaxMoves) { Fail(L($"Couldn't fish at the mission's places to stand: {why.TrimEnd('.')}.")); return; }
@@ -493,16 +493,16 @@ internal sealed unsafe class StellarFisher : IStellarWorker
         }
         if (!SpotStands.At(me.Position, Stand.Position))
         {
-            if (Vnav.Moving(walkUntil)) { Status = L("Walking onto the place to stand"); return; }
-            Vnav.Stop();
+            if (Navigator.Moving(walkUntil)) { Status = L("Walking onto the place to stand"); return; }
+            Navigator.Stop();
             if (++walks > 3) { StandFailed(L("Couldn't step onto a place to stand")); return; }
             Status = L("Walking onto the place to stand");
-            Vnav.MoveTo(Stand.Position, false, mayMount: false);
+            Navigator.MoveTo(Stand.Position, false, mayMount: false);
             walkUntil = DateTime.UtcNow.AddSeconds(10);
             Wait(0.5);
             return;
         }
-        Vnav.Stop();
+        Navigator.Stop();
         if (c[ConditionFlag.Swimming] || c[ConditionFlag.Diving]) { StandFailed(L("A place to stand is in the water")); return; }
         faceTries = 0;
         step = Step.Face;
@@ -556,9 +556,9 @@ internal sealed unsafe class StellarFisher : IStellarWorker
         if (DateTime.UtcNow < deadline) { Status = L("Checking the cast"); Wait(0.3); return; }
         if (jiggles >= 2) { StandFailed(L("The line can't be cast from a place to stand")); return; }
         jiggles++;
-        if (Vnav.NearestPoint(SpotStands.Ahead(me.Position, me.Rotation), 0.5f, 1f) is not { } ahead) { deadline = DateTime.UtcNow.AddSeconds(2); return; }
+        if (Navigator.NearestPoint(SpotStands.Ahead(me.Position, me.Rotation), 0.5f, 1f) is not { } ahead) { deadline = DateTime.UtcNow.AddSeconds(2); return; }
         Status = L("Stepping forward to cast");
-        Vnav.MoveTo(ahead, false, mayMount: false);
+        Navigator.MoveTo(ahead, false, mayMount: false);
         walkUntil = DateTime.UtcNow.AddSeconds(4);
         step = Step.Jiggle;
         Wait(0.3);
@@ -566,8 +566,8 @@ internal sealed unsafe class StellarFisher : IStellarWorker
 
     private void JiggleTick()
     {
-        if (Vnav.Moving(walkUntil)) return;
-        Vnav.Stop();
+        if (Navigator.Moving(walkUntil)) return;
+        Navigator.Stop();
         faceTries = 0;
         step = Step.Face;
     }
@@ -730,7 +730,7 @@ internal sealed unsafe class StellarFisher : IStellarWorker
     private void StartLeaving(StellarResult result, string why, bool hurry = false)
     {
         travel.Cancel();
-        Vnav.Stop();
+        Navigator.Stop();
         pending = result;
         pendingReason = why;
         deadline = DateTime.UtcNow.AddSeconds(WindDownSeconds);
@@ -790,7 +790,7 @@ internal sealed unsafe class StellarFisher : IStellarWorker
             why = why.Replace(L(", below bronze"), "") + (mission.Mastery ? L(", reporting the mastery score") : L($", reporting {Game.Cosmic.Rank.Word()}"));
         }
         travel.Cancel();
-        Vnav.Stop();
+        Navigator.Stop();
         Unsubscribe();
         Outcome = result;
         Reason = why;

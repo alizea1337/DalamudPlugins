@@ -315,7 +315,7 @@ internal sealed unsafe class Crafter
 
     private void EndLanding()
     {
-        if (descentRequest is { } ours && Game.Vnav.ActiveRequest == ours) Game.Vnav.Stop();
+        if (descentRequest is { } ours && Game.Navigator.ActiveRequest == ours) Game.Navigator.Stop();
         descentRequest = null;
         dismountSince = default;
         dismountPresses = 0;
@@ -343,12 +343,12 @@ internal sealed unsafe class Crafter
             else CannotPrepare(reason);
             return true;
         }
-        if (Game.Vnav.Busy) { Status = L("Flying down to the ground to craft"); return true; }
+        if (Game.Navigator.Busy) { Status = L("Flying down to the ground to craft"); return true; }
         // vnavmesh cannot identify or cancel its pending descent. Keep using the normal dismount there.
-        if (c[ConditionFlag.InFlight] && dismountPresses > 0 && dismountPresses % 3 == 0 && Game.Vnav.IsOwn
-            && Services.Objects.LocalPlayer is { } me && Game.Vnav.NearestPoint(me.Position, 5f, 60f) is { } ground)
+        if (c[ConditionFlag.InFlight] && dismountPresses > 0 && dismountPresses % 3 == 0 && Game.Navigator.IsOwn
+            && Services.Objects.LocalPlayer is { } me && Game.Navigator.NearestPoint(me.Position, 5f, 60f) is { } ground)
         {
-            if (Game.Vnav.MoveTo(ground, true, mayMount: false)) descentRequest = Game.Vnav.ActiveRequest;
+            if (Game.Navigator.MoveTo(ground, true, mayMount: false)) descentRequest = Game.Navigator.ActiveRequest;
             dismountPresses++;
             Wait(1);
             return true;

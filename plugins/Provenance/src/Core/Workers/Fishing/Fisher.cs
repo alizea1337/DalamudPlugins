@@ -389,7 +389,7 @@ internal sealed unsafe partial class Fisher : IDisposable
         if (pausing && step is not (Step.Settle or Step.Ending or Step.Upkeep or Step.Shop or Step.SpearOpen))
         {
             travel.Cancel();
-            Vnav.Stop();
+            Navigator.Stop();
             PauseOnceIn();
             return;
         }
@@ -431,7 +431,7 @@ internal sealed unsafe partial class Fisher : IDisposable
         if (ManualGear) { Fail(L("Finish your current fishing session before resuming.")); return; }
         pausing = true;
         travel.Cancel();
-        Vnav.Stop();
+        Navigator.Stop();
         if (step == Step.Shop) shopper.Cancel();
         if (OurAngler) angler.Stop(ProtectManualGear && gear.Owned != FishingGear.Rod);
         switch (step)
@@ -543,7 +543,7 @@ internal sealed unsafe partial class Fisher : IDisposable
         leaveSince = null;
         travel.Cancel();
         shopper.Cancel();
-        if (wasWorking) Vnav.Stop();
+        if (wasWorking) Navigator.Stop();
         if (spear.Active) spear.Stop();
         if (wasWorking && OurAngler) angler.Stop(now || ProtectManualGear && (manual || gear.Owned != FishingGear.Rod));
         // Quit right away when the game allows it; the ticks that follow finish the rest.

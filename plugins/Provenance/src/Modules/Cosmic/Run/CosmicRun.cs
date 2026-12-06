@@ -329,7 +329,7 @@ internal sealed unsafe class CosmicRun : IActivity
         if (core.Activities.Blocker(this) is { } busy) return busy;
         if (OtherPlugins.StartBlocker(lookFirst: true) is { } inTheWay) return inTheWay;
         if (!Services.ClientState.IsLoggedIn || !Services.PlayerState.IsLoaded || Services.PlayerState.ContentId == 0 || Services.Objects.LocalPlayer == null) return L("Log in first.");
-        if (!Vnav.Available) return L("vnavmesh isn't loaded; it walks to the aetheryte, Cruisingway and the trader.");
+        if (!Navigator.Available) return L("vnavmesh isn't loaded; it walks to the aetheryte, Cruisingway and the trader.");
         if (Data is not { } data) return L("Still reading the game data.");
         if (SettlePurchase() is { } receipt) return receipt;
         if (!Settings.Classes.Any(c => c is >= 8 and <= 18)) return L("Tick at least one class to work with.");

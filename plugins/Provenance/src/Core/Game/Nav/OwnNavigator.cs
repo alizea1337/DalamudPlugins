@@ -26,7 +26,7 @@ using static Provenance.Core.Logic.Text.Loc;
 namespace Provenance.Core.Game.Nav;
 
 /// <summary>
-/// Provenance's own navigation as trips use it (<see cref="Vnav"/>). The decisions are the
+/// Provenance's own navigation as trips use it (<see cref="Navigator"/>). The decisions are the
 /// <see cref="TripDriver"/>'s; this reads the game for it once a frame, works the way out on the thread pool
 /// (<see cref="TripPlanner"/>), presses mount, jump and dismount when the trip asks, hands the heading to the movement
 /// hooks (<see cref="MoveHooks"/>) and resets the idle timers on frames our input really moved the character. With no trip
@@ -35,7 +35,7 @@ namespace Provenance.Core.Game.Nav;
 /// <see cref="LinkTaker"/>; one that fails by its own fault is not used again this session.
 /// Framework thread only. While it runs, other plugins can ask <c>Provenance.Nav.IsRunning</c>.
 /// </summary>
-internal sealed unsafe class OwnNavigator : INavigator, IDisposable
+internal sealed unsafe class OwnNavigator : IDisposable
 {
     public const string RunningIpc = "Provenance.Nav.IsRunning";
     private const uint MountRoulette = 9, Jump = 2, Dismount = 23;

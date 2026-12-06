@@ -294,7 +294,7 @@ internal sealed unsafe partial class Fisher
                 if (!StillWorkable() || MoreUrgent() != null)
                 {
                     travel.Cancel();
-                    Vnav.Stop();
+                    Navigator.Stop();
                     Go(Step.Choose);
                 }
             }
@@ -313,12 +313,12 @@ internal sealed unsafe partial class Fisher
     private void SpearApproachTick(IGameObject me)
     {
         if (SpearGame.WindowOpen) { StartSpear(); return; }
-        if (LiveNode() is not { } live) { Vnav.Stop(); Go(Step.SpearFind, 0.5); return; }
+        if (LiveNode() is not { } live) { Navigator.Stop(); Go(Step.SpearFind, 0.5); return; }
         var c = Services.Condition;
         var mounted = c[ConditionFlag.InFlight] || c[ConditionFlag.Mounted];
         if (SpotNodes.InReach(live.Position, me.Position))
         {
-            Vnav.Stop();
+            Navigator.Stop();
             if (mounted)
             {
                 if (++landPresses > 8) { GiveUpNode(live, L("Couldn't get off the mount next to the spearfishing node")); return; }
@@ -332,8 +332,8 @@ internal sealed unsafe partial class Fisher
             Go(Step.SpearOpen);
             return;
         }
-        if (Vnav.Moving(walkUntil)) return;
-        Vnav.Stop();
+        if (Navigator.Moving(walkUntil)) return;
+        Navigator.Stop();
         if (approachWalks >= 3)
         {
             // As close as it gets: try opening from here.
@@ -343,8 +343,8 @@ internal sealed unsafe partial class Fisher
         }
         approachWalks++;
         var swim = c[ConditionFlag.Diving] || c[ConditionFlag.InFlight];
-        var goal = swim ? live.Position : Vnav.NearestPoint(live.Position, 3f, 4f) ?? live.Position;
-        if (!Vnav.MoveCloseTo(goal, swim, 1.5f, mayMount: false)) Vnav.MoveTo(goal, swim, mayMount: false);
+        var goal = swim ? live.Position : Navigator.NearestPoint(live.Position, 3f, 4f) ?? live.Position;
+        if (!Navigator.MoveCloseTo(goal, swim, 1.5f, mayMount: false)) Navigator.MoveTo(goal, swim, mayMount: false);
         walkUntil = DateTime.UtcNow.AddSeconds(10);
         Status = L("Moving up to the node");
         Wait(0.5);
@@ -370,7 +370,7 @@ internal sealed unsafe partial class Fisher
 
     private void GiveUpNode(IGameObject live, string why)
     {
-        Vnav.Stop();
+        Navigator.Stop();
         skipNodes.Add(live.GameObjectId);
         log(L($"{why}; trying another."), false);
         Go(Step.SpearFind, 1);

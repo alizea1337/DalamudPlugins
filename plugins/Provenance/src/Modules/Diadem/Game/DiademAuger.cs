@@ -33,7 +33,7 @@ internal static unsafe class DiademAuger
     /// <summary>One attempt between nodes. Casting by object ID leaves the player's selected target alone.</summary>
     public static bool TryUse(DiademTarget goal, int reserve)
     {
-        if (!DiademAccess.Inside || Scene.Busy || Vnav.Busy || GameState.CurrentJob != goal.Job || goal.Job is not (16 or 17)
+        if (!DiademAccess.Inside || Scene.Busy || Navigator.Busy || GameState.CurrentJob != goal.Job || goal.Job is not (16 or 17)
             || Services.Objects.LocalPlayer is not { IsCasting: false, IsDead: false } me || me.Address == 0) return false;
         var cond = Services.Condition;
         if (cond[ConditionFlag.Mounted] || cond[ConditionFlag.InFlight] || cond[ConditionFlag.InCombat] || cond[ConditionFlag.Occupied]

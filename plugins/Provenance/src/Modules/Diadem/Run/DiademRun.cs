@@ -87,7 +87,7 @@ internal sealed class DiademRun : IActivity
         if (InOtherDuty) return L("Leave your current duty before starting the Diadem expedition.");
         if (Fisher.GearInUse || core.Angler.Active || core.Activities.All.Any(a => a.ReelingIn)) return L("Put away your fishing gear first.");
         if (core.Plans.Catalog is not { } catalog) return L("The game data is still loading.");
-        if (!Vnav.Available) return L("Navigation is unavailable. Check the Navigation page.");
+        if (!Navigator.Available) return L("Navigation is unavailable. Check the Navigation page.");
         if (Settings.Goal == DiademGoal.Shopping && buyer.Settle() is { } receipt) return receipt;
         if (Settings.Goal == DiademGoal.Shopping && Settings.Shopping.Count == 0) return L("Add an item to your shopping list first.");
         goal = Settings.Goal;

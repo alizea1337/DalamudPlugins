@@ -330,7 +330,7 @@ internal sealed unsafe class QuestFighter
         }
         if (now - stepSince > ReachFor) { EndUndone(mob, L("couldn't reach it")); return; }
         // Provenance's own navigation couldn't make the walk it was given: that is the answer, not another walk.
-        if (walking && !Vnav.Busy && Vnav.Failure is { Retryable: false } navWhy) { EndUndone(mob, L($"couldn't reach it ({navWhy.Text.TrimEnd('.')})")); return; }
+        if (walking && !Navigator.Busy && Navigator.Failure is { Retryable: false } navWhy) { EndUndone(mob, L($"couldn't reach it ({navWhy.Text.TrimEnd('.')})")); return; }
         Walk(mob.Position, Math.Max(1f, reach - 1f), now);
     }
 
@@ -551,9 +551,9 @@ internal sealed unsafe class QuestFighter
     /// </summary>
     private void Walk(Vector3 to, float within, DateTime now)
     {
-        if (walking && Vnav.Busy && Vector3.Distance(walkingTo, to) <= 3f) return;
+        if (walking && Navigator.Busy && Vector3.Distance(walkingTo, to) <= 3f) return;
         if (now < nextMove) return;
-        Vnav.MoveCloseTo(to, false, within, mayMount: false);
+        Navigator.MoveCloseTo(to, false, within, mayMount: false);
         walking = true;
         walkingTo = to;
         nextMove = now.AddSeconds(1);
@@ -563,7 +563,7 @@ internal sealed unsafe class QuestFighter
     {
         if (!walking) return;
         walking = false;
-        Vnav.Stop();
+        Navigator.Stop();
     }
 
     private void Go(Step next)

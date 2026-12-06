@@ -145,8 +145,8 @@ public sealed class Plugin : IDalamudPlugin
         Core.Game.Travel.Measured = Context.Navigation.Experience.Measured;
         // A teleport within the zone that the teleport choice weighs is held to the run's gil limit.
         Core.Game.Travel.GilLeft = () => runGil.Left(Config.Security.MaxGilPerRun, GameState.BagCount(1));
-        // Trips go through Vnav: Provenance's own navigation.
-        Vnav.Own(Context.Mover);
+        // Every trip goes through the Navigator, which is Provenance's own navigation.
+        Navigator.Set(Context.Mover);
         // The player took over a trip (moved the character): what it served stops too, with that reason.
         Context.Mover.StoppedByPlayer += StoppedByPlayer;
         Main = new MainWindow(Context, new NavGroup[]
@@ -382,8 +382,8 @@ public sealed class Plugin : IDalamudPlugin
     /// </summary>
     private void StopCommand()
     {
-        var walking = Vnav.Available && Vnav.Busy;
-        if (walking) Vnav.Stop();
+        var walking = Navigator.Available && Navigator.Busy;
+        if (walking) Navigator.Stop();
         // A trip from the Places page never runs alongside an activity; its own status there says it was stopped.
         var testing = PlaceTest.Running;
         if (testing) PlaceTest.Stop();
@@ -471,10 +471,10 @@ public sealed class Plugin : IDalamudPlugin
     /// <summary>/prov flag: walks (or flies, when airborne) to the map flag.</summary>
     private static void FlagCommand()
     {
-        if (Vnav.FlagPoint is not { } point) { Services.Chat.PrintError("[Provenance] " + L("Place a map flag first.")); return; }
+        if (Navigator.FlagPoint is not { } point) { Services.Chat.PrintError("[Provenance] " + L("Place a map flag first.")); return; }
         var fly = Services.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.InFlight];
-        if (Vnav.MoveTo(point, fly, floor: Core.Logic.Nav.Move.RouteFloor.Flag)) Services.Chat.Print("[Provenance] " + (fly ? L("Working out the way to the flag by air. Type /prov stop to stop.") : L("Working out the way to the flag. Type /prov stop to stop.")));
-        else Services.Chat.PrintError("[Provenance] " + (Vnav.Failure is { } why ? why.Text : L($"{Vnav.Name} is already busy with another path.")));
+        if (Navigator.MoveTo(point, fly, floor: Core.Logic.Nav.Move.RouteFloor.Flag)) Services.Chat.Print("[Provenance] " + (fly ? L("Working out the way to the flag by air. Type /prov stop to stop.") : L("Working out the way to the flag. Type /prov stop to stop.")));
+        else Services.Chat.PrintError("[Provenance] " + (Navigator.Failure is { } why ? why.Text : L($"{Navigator.Name} is already busy with another path.")));
     }
 
     private string? lastNavError;
@@ -607,7 +607,7 @@ public sealed class Plugin : IDalamudPlugin
         catch (Exception e) { Services.Log.Error(e, "Stopping the trip to a place on unload failed"); }
         // Last added first. Whatever happens in one, the rest still unloads.
         Activities.Unload((a, e) => Services.Log.Error(e, "Stopping {Activity} on unload failed", a.Name));
-        Vnav.Forget();
+        Navigator.Forget();
         Core.Game.Travel.Measured = null;
         Core.Game.Travel.GilLeft = null;
         try { Core.Game.Interact.Forget(); }

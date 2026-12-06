@@ -140,7 +140,7 @@ internal sealed unsafe class Guard
         watching = false;
         DebugLog.Write("guard", $"[!] {forLog}; {core.Activities.DescribeWorking()}");
         core.Activities.StopWorking(reason);
-        Vnav.Stop();
+        Navigator.Stop();
         Services.Chat.PrintError("[Provenance] " + (chat ?? reason));
     }
 

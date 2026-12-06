@@ -185,7 +185,7 @@ internal sealed class QuestTravel
 
     private bool FollowMovedGiver()
     {
-        if (!giverLanding.HasValue || Travel.OwnTripLanding || Vnav.Failure?.ByPlayer == true
+        if (!giverLanding.HasValue || Travel.OwnTripLanding || Navigator.Failure?.ByPlayer == true
             || GiverNpc(territory, giver) is not { } actor || !GiverMoved(actor)) return false;
         travel.Cancel();
         giverLanding = null;

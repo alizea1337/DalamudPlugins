@@ -59,7 +59,7 @@ internal sealed class PlaceTest
     {
         if (trip == null) return;
         trip.Cancel();
-        Vnav.Stop();
+        Navigator.Stop();
         Status = trip.CancelNote.Length > 0 ? L($"Stopped. {trip.CancelNote}") : L("Stopped.");
         trip = null;
     }

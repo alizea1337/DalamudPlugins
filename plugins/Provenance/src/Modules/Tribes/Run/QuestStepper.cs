@@ -724,7 +724,7 @@ internal sealed unsafe class QuestStepper
     {
         Status = travel.Status;
         var p = plan!;
-        if (!travel.AtPortal && !(travel.Current == QuestTravel.State.Failed && Vnav.Failure?.ByPlayer == true)
+        if (!travel.AtPortal && !(travel.Current == QuestTravel.State.Failed && Navigator.Failure?.ByPlayer == true)
             && snap.AdvancedFrom(approachSequence))
         {
             travel.Cancel();
@@ -783,7 +783,7 @@ internal sealed unsafe class QuestStepper
                 lastPlan = "";
                 return;
             }
-            if (travel.Current == QuestTravel.State.Failed && Vnav.Failure?.ByPlayer != true && StepRules.RetryFightOnFoot(p, snap))
+            if (travel.Current == QuestTravel.State.Failed && Navigator.Failure?.ByPlayer != true && StepRules.RetryFightOnFoot(p, snap))
             {
                 Note($"couldn't ride to {target.Name}; trying the approach on foot");
                 travel.Cancel();
@@ -825,7 +825,7 @@ internal sealed unsafe class QuestStepper
                 return;
             }
             // The workshop has six possible golem sites. A ledge at one should not end the search.
-            if (Vnav.Failure?.ByPlayer != true && NextGolemRange(p, snap, travel.Failure)) return;
+            if (Navigator.Failure?.ByPlayer != true && NextGolemRange(p, snap, travel.Failure)) return;
             AskUser(L($"Couldn't get to {Describe(p)}: {travel.Failure} Go there yourself, then resume."));
             return;
         }
@@ -1743,7 +1743,7 @@ internal sealed unsafe class QuestStepper
             if (travel.AtPortal || !(Services.Condition[ConditionFlag.OccupiedInQuestEvent] || Interact.IsOpen("Talk"))) return false;
             Note("a quest event started on the way; stopping to let it play out");
             travel.Cancel();
-            Vnav.Stop();
+            Navigator.Stop();
             phase = Phase.Decide;
             lastPlan = "";
         }

@@ -580,11 +580,11 @@ internal sealed class RunPage : Page
         // Travel tools, so movement and teleport can be tried before they are used in a run.
         ImGui.Dummy(new Vector2(0, 4 * s));
         using (Ui.F.Strong.Push()) Ui.Text(L("Travel tools"));
-        Ui.Wrapped(L($"Type /prov tp followed by an aetheryte name to teleport with Provenance's own teleport, or place a map flag and type /prov flag to walk there with {Vnav.Name}."), Palette.TextMuted);
-        var nav = Vnav.Name;
-        var vnav = !Vnav.Available ? (L($"{nav} not loaded"), Palette.Danger)
-            : Vnav.Ready ? (L($"{nav} ready"), Palette.Accent)
-            : Vnav.BuildProgress >= 0 ? (L($"{nav} building {Vnav.BuildProgress:P0}"), Palette.Warn)
+        Ui.Wrapped(L($"Type /prov tp followed by an aetheryte name to teleport with Provenance's own teleport, or place a map flag and type /prov flag to walk there with {Navigator.Name}."), Palette.TextMuted);
+        var nav = Navigator.Name;
+        var vnav = !Navigator.Available ? (L($"{nav} not loaded"), Palette.Danger)
+            : Navigator.Ready ? (L($"{nav} ready"), Palette.Accent)
+            : Navigator.BuildProgress >= 0 ? (L($"{nav} building {Navigator.BuildProgress:P0}"), Palette.Warn)
             : (L($"{nav} loading"), Palette.Warn);
         Ui.Chip(vnav.Item1, vnav.Item2);
         ImGui.SameLine(0, 6 * s);

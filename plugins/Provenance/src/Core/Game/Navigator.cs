@@ -1,0 +1,143 @@
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+using System.Threading;
+using System.Threading.Tasks;
+using Provenance.Core.Game.Nav;
+using Provenance.Core.Logic.Nav.Links;
+using Provenance.Core.Logic.Nav.Move;
+using static Provenance.Core.Logic.Text.Loc;
+
+namespace Provenance.Core.Game;
+
+/// <summary>
+/// What finds paths and moves the character on Provenance's trips: Provenance's own navigation (<see cref="OwnNavigator"/>).
+/// A trip it can't do fails with its reason (<see cref="Failure"/>). Reading it never changes anything. Before the plugin has
+/// set it up, and after it unloads, nothing moves and nothing is busy.
+/// </summary>
+internal static class Navigator
+{
+    private static OwnNavigator? own;
+
+    /// <summary>Plugin.cs, on load.</summary>
+    public static void Set(OwnNavigator navigator) => own = navigator;
+
+    /// <summary>Plugin.cs, on unload.</summary>
+    public static void Forget() => own = null;
+
+    /// <summary>True: Provenance's own navigation moves the character (goes in the next step of the cut).</summary>
+    public static bool IsOwn => true;
+
+    /// <summary>For messages: "Provenance's navigation".</summary>
+    public static string Name => own?.Name ?? L("Provenance's navigation");
+    /// <summary>For messages: "Provenance's".</summary>
+    public static string Owner => own?.Owner ?? "Provenance's";
+    /// <summary>For messages: "Provenance's map".</summary>
+    public static string MapName => own?.MapName ?? L("Provenance's map");
+    public static bool Available => own?.Available ?? false;
+    public static bool Ready => own?.Ready ?? false;
+    public static string? ReadinessProblem => own?.ReadinessProblem;
+    public static float BuildProgress => own?.BuildProgress ?? -1f;
+
+    /// <summary>True while a path is being computed or walked.</summary>
+    public static bool Busy => own?.Busy ?? false;
+
+    /// <summary>The movement request currently running.</summary>
+    public static ulong? ActiveRequest => own?.ActiveRequest;
+
+    /// <summary>The request has interacted with a transport holder and is still taking that link.</summary>
+    public static LinkEventState LinkEventFor(ulong? request)
+        => request is { } id && own != null ? own.LinkEventFor(id) : LinkEventState.None;
+
+    /// <summary>True while a path is still being worked out: the character stands still meanwhile (a long flight can take several seconds).</summary>
+    public static bool Pathfinding => own?.Pathfinding ?? false;
+    public static string? RouteMapStatus => own?.RouteMapStatus;
+    public static bool WaitingForRouteMap => RouteMapStatus != null;
+    public static Vector3? ResolvedFloor => own?.ResolvedFloor;
+    public static Vector3? CoveredFloor(Vector3 guess) => own?.CoveredFloor(guess);
+
+    /// <summary>The trip is bringing the character down: a flight that lands lies ahead or is under way (<see cref="Trip.Landing"/>).</summary>
+    public static bool Landing => own?.Landing ?? false;
+
+    /// <summary>
+    /// The trip is walking to the varied spot it ends at, inside its caller's range (<see cref="Trip.ToEndSpot"/>): the caller lets
+    /// it get there before judging whether it has arrived.
+    /// </summary>
+    public static bool ToEndSpot => own?.ToEndSpot ?? false;
+
+    /// <summary>
+    /// Still moving on a trip given a time to finish: for as long as its trip runs (it lands, and its own limits bound it),
+    /// so a caller never presses dismount over it.
+    /// </summary>
+    public static bool Moving(DateTime until) => Busy;
+
+    /// <param name="mayMount">It may mount up on its own.</param>
+    public static bool MoveTo(Vector3 destination, bool fly, bool mayMount = true, RouteFloor floor = RouteFloor.Exact)
+    {
+        AskToStand();
+        return own?.MoveTo(destination, fly, mayMount, floor) ?? false;
+    }
+
+    /// <summary>
+    /// A trip from a seat: the character is asked to stand up first (the activities wait meanwhile). The trip isn't refused for
+    /// it, so no caller takes a seat for a failed walk.
+    /// </summary>
+    private static void AskToStand() => Seat.StandFirst("a trip");
+
+    public static Vector3? FlagPoint => own?.FlagPoint;
+
+    /// <summary>Walks until within <paramref name="range"/> of the destination.</summary>
+    /// <param name="variedWithin">
+    /// The caller's own range (its reach to talk or gather, wider than <paramref name="range"/>), when the trip may end anywhere inside
+    /// it (an NPC, a vendor, an ordinary node): the trip then ends at a varied spot on the side it arrives from, inside it; 0: the end
+    /// is as asked.
+    /// </param>
+    /// <param name="exactLanding">
+    /// A flight comes down on the first landing that works (a landing the player saved): otherwise it is varied a little
+    /// (<see cref="TripRequest.ExactLanding"/>).
+    /// </param>
+    /// <param name="rideFollows">The caller mounts up straight after this walk: Sprint isn't pressed on it (<see cref="TripRequest.RideFollows"/>).</param>
+    /// <param name="rise">How far above or below the destination the trip counts as there (<see cref="TripRequest.Rise"/>); 0: the usual.</param>
+    public static bool MoveCloseTo(Vector3 destination, bool fly, float range, bool mayMount = true, bool preciseEnd = false,
+        double? mapWaitSeconds = null, RouteFloor floor = RouteFloor.Exact, float variedWithin = 0, bool exactLanding = false, bool rideFollows = false,
+        float rise = 0)
+    {
+        AskToStand();
+        return own?.MoveCloseTo(destination, fly, range, mayMount, preciseEnd, mapWaitSeconds, floor, variedWithin, exactLanding, rideFollows, rise) ?? false;
+    }
+
+    /// <summary>Closest point on the walkable map to a spot (height guessed from where the player stands).</summary>
+    public static Vector3? NearestPoint(Vector3 near, float halfXz, float halfY) => own?.NearestPoint(near, halfXz, halfY);
+
+    public static void Stop() => own?.Stop();
+
+    /// <summary>The walking path (no flying) between two points, worked out in the background; null when it can't be asked.</summary>
+    public static Task<List<Vector3>>? GroundPath(Vector3 from, Vector3 to) => own?.GroundPath(from, to);
+
+    /// <summary>
+    /// Why the last trip ended without arriving, kept until the next trip starts: whether it passes (try again), was the player's
+    /// doing, or is a real "can't get there".
+    /// </summary>
+    public static NavFailure? Failure => own?.Failure;
+
+    /// <summary>
+    /// The last trip ended as close as the map gets to its goal, which is out of reach, kept until the next trip starts: asking
+    /// again from there starts nothing new for a moment.
+    /// </summary>
+    public static NavShort? Short => own?.Short;
+
+    /// <summary>
+    /// For the teleport choice: the planned seconds from each of <paramref name="froms"/> to <paramref name="goal"/> in <paramref name="zone"/>,
+    /// on the zone's live map or its saved one (<see cref="ZoneTravelTimes"/>), worked out on the thread pool; null for all when there is
+    /// no map to plan on.
+    /// </summary>
+    public static Task<IReadOnlyList<float?>?>? TravelTimes(uint zone, Vector3 goal, float range, IReadOnlyList<Vector3> froms, bool mayFly,
+        CancellationToken cancel, bool mayMount = true, TripTimeModel? times = null)
+        => own?.TravelTimes(zone, goal, range, froms, mayFly, cancel, mayMount, times);
+
+    /// <summary>The time model for trips in a zone (the values measured on this PC and the zone's speeds).</summary>
+    public static TripTimeModel TimesIn(uint zone) => own?.TimesIn(zone) ?? TripTimeModel.Starting;
+
+    /// <summary>The time model a trip asked now in a zone is planned with (Sprint, Jog).</summary>
+    public static TripTimeModel TripTimesIn(uint zone) => own?.TripTimesIn(zone) ?? TripTimeModel.Starting;
+}

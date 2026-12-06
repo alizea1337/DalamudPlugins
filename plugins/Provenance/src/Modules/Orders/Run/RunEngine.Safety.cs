@@ -26,7 +26,7 @@ internal sealed partial class RunEngine
                 Gather.Pause();
                 if (Stage == RunStage.Gather) Fish.Pause();
                 CancelNodeTrip();
-                Vnav.Stop();
+                Navigator.Stop();
                 if (knockOuts > MaxKnockOuts)
                 {
                     Stop(L($"Knocked out {knockOuts} times; stopping."), true, now: true);

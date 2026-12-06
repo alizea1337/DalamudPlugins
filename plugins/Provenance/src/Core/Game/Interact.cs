@@ -117,7 +117,7 @@ internal static unsafe class Interact
     {
         // Seated, the game refuses the click: no click goes out, the character stands up first and the caller tries again.
         if (Seat.StandFirst("talking to " + o.Name.TextValue)) return null;
-        var guarded = Vnav.IsOwn && Services.Objects.LocalPlayer is { } me ? me.Position : (Vector3?)null;
+        var guarded = Navigator.IsOwn && Services.Objects.LocalPlayer is { } me ? me.Position : (Vector3?)null;
         if (guarded is { } from && !Guard(o, from, mayRide)) return null;
         if (travels) MoveIntent.Expect(30, "talking to " + o.Name.TextValue);
         var ts = TargetSystem.Instance();
@@ -140,12 +140,12 @@ internal static unsafe class Interact
         var now = DateTime.UtcNow;
         // A step nearer that ended: the navigation's reason when it couldn't make it (each trip starts without one).
         // A step that flies is never stopped while it lands: its trip's own limits bound it.
-        var activeRequest = Vnav.ActiveRequest;
+        var activeRequest = Navigator.ActiveRequest;
         var stepRunning = activeRequest.HasValue && activeRequest == stepRequest;
-        var failure = Vnav.Failure;
+        var failure = Navigator.Failure;
         var d = Tries.Next(now, o.GameObjectId, me, stepRunning, failure?.Text, stepLanding: stepRunning && Travel.OwnTripLanding,
-            otherWalkRunning: activeRequest.HasValue && !stepRunning, waitingForMap: stepRunning && Vnav.WaitingForRouteMap,
-            pathfinding: stepRunning && Vnav.Pathfinding, stepMapExpired: failure?.MapExpiredFor(stepRequest) == true, mounted: OnMount);
+            otherWalkRunning: activeRequest.HasValue && !stepRunning, waitingForMap: stepRunning && Navigator.WaitingForRouteMap,
+            pathfinding: stepRunning && Navigator.Pathfinding, stepMapExpired: failure?.MapExpiredFor(stepRequest) == true, mounted: OnMount);
         if (d.Move != TalkMove.Wait && d.Move != TalkMove.StopStep) stepRequest = null;
         switch (d.Move)
         {
@@ -180,7 +180,7 @@ internal static unsafe class Interact
         var asked = StepSpots.Around(target);
         // The target itself first, asked wide: the nearest ground overall. Then each point round it, asked narrow.
         for (var i = 0; i < asked.Count; i++)
-            if (Vnav.NearestPoint(asked[i], i == 0 ? StepSpots.MostFrom : SpotHalfAcross, SpotHalfHeight) is { } p) ground.Add(p);
+            if (Navigator.NearestPoint(asked[i], i == 0 ? StepSpots.MostFrom : SpotHalfAcross, SpotHalfHeight) is { } p) ground.Add(p);
         var spot = StepSpots.Pick(target, ground, Tries.RefusedFrom, d.OtherSide);
         var heard = Tries.LastRefusal switch
         {
@@ -197,10 +197,10 @@ internal static unsafe class Interact
                 ? $"stepping {(d.OtherSide ? "to another side" : "nearer")}, to {at.X:0.0} {at.Y:0.0} {at.Z:0.0} ({Vector3.Distance(at, target):0.0} yalms from it)"
                 : d.OtherSide ? "no ground on another side" : $"stepping nearer (to within {d.Within:0.0})"));
         bool walking;
-        if (spot is { } stand) walking = Vnav.MoveCloseTo(stand, mayRide, SpotArrive, mayMount: mayRide, preciseEnd: true);
-        else if (!d.OtherSide) walking = Vnav.MoveCloseTo(target, mayRide, d.Within, mayMount: mayRide);
+        if (spot is { } stand) walking = Navigator.MoveCloseTo(stand, mayRide, SpotArrive, mayMount: mayRide, preciseEnd: true);
+        else if (!d.OtherSide) walking = Navigator.MoveCloseTo(target, mayRide, d.Within, mayMount: mayRide);
         else walking = false;
-        if (walking) stepRequest = Vnav.ActiveRequest;
+        if (walking) stepRequest = Navigator.ActiveRequest;
     }
 
     /// <summary>The map's ground for a step is looked for this far round each point asked, across and up or down (yalms).</summary>
@@ -220,7 +220,7 @@ internal static unsafe class Interact
     /// in plain words, for the caller's own failure message. Null when they weren't, and always with vnavmesh.
     /// </summary>
     public static string? Refusal(IGameObject o)
-        => Vnav.IsOwn && Services.Objects.LocalPlayer is { } me ? Tries.GivenUp(o.GameObjectId, me.Position, DateTime.UtcNow, OnMount) : null;
+        => Navigator.IsOwn && Services.Objects.LocalPlayer is { } me ? Tries.GivenUp(o.GameObjectId, me.Position, DateTime.UtcNow, OnMount) : null;
 
     /// <summary>Stops the guarded walk for this interaction when its window opens or the visit ends.</summary>
     public static void StopApproach(ulong actor)
@@ -230,7 +230,7 @@ internal static unsafe class Interact
 
     private static void StopStep()
     {
-        if (stepRequest is { } ours && Vnav.ActiveRequest == ours) Vnav.Stop();
+        if (stepRequest is { } ours && Navigator.ActiveRequest == ours) Navigator.Stop();
         stepRequest = null;
     }
 

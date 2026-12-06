@@ -589,7 +589,7 @@ internal sealed unsafe class Homecoming
     private void TickYard()
     {
         var place = spot!;
-        if (!Vnav.IsOwn)
+        if (!Navigator.IsOwn)
         {
             StopYardWalk();
             NextLeg();

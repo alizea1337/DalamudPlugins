@@ -132,7 +132,7 @@ internal sealed unsafe class Hunter
         if (!Finished && step != Step.Idle && !IsPaused)
         {
             travel.Cancel();
-            Vnav.Stop();
+            Navigator.Stop();
         }
         step = Step.Idle;
         IsPaused = PausedUnderAttack = false;
@@ -218,7 +218,7 @@ internal sealed unsafe class Hunter
         if (step is (Step.Travel or Step.Search or Step.Approach or Step.Fight) && currentJob != classJob)
         {
             travel.Cancel();
-            Vnav.Stop();
+            Navigator.Stop();
             LeaveTarget();
             Go(orders.Count == 0 ? Step.Calm : Step.Gear);
         }
@@ -241,7 +241,7 @@ internal sealed unsafe class Hunter
         if (orders.Count > 0 && Satisfied(Current) && !(active && (engagement.Defending || struck)) && step != Step.Loot)
         {
             travel.Cancel();
-            Vnav.Stop();
+            Navigator.Stop();
             Complete();
             return;
         }
@@ -351,7 +351,7 @@ internal sealed unsafe class Hunter
     /// The highest walkable ground at a spawn area's centre: what a monster flying over it is above, and what a flight there lands
     /// on. The areas are known by X and Z only; a trip otherwise aims at the floor nearest the character's height.
     /// </summary>
-    private static Vector3? TopGround(Vector2 xz) => Vnav.NearestPoint(new Vector3(xz.X, TopSearchY, xz.Y), 5f, TopSearchY * 2);
+    private static Vector3? TopGround(Vector2 xz) => Navigator.NearestPoint(new Vector3(xz.X, TopSearchY, xz.Y), 5f, TopSearchY * 2);
 
     /// <summary>Searched down from this high (zones lie well within a thousand yalms of zero).</summary>
     private const float TopSearchY = 2000f;
@@ -412,7 +412,7 @@ internal sealed unsafe class Hunter
         var defending = engagement.Defending = AttackingParty(mob, me.GameObjectId, CompanionId);
         if (HuntEngagement.MayStrike(orders.Count > 0 && !Satisfied(Current),
                 mob.StatusFlags.HasFlag(StatusFlags.InCombat), defending) && (defending || OffensiveTarget(mob))) return true;
-        Vnav.Stop();
+        Navigator.Stop();
         AfterFight();
         return false;
     }
@@ -420,14 +420,14 @@ internal sealed unsafe class Hunter
     private void Approach(IGameObject me)
     {
         var mob = Target();
-        if (mob == null) { Vnav.Stop(); AfterFight(); return; }
+        if (mob == null) { Navigator.Stop(); AfterFight(); return; }
         if (!ContinueEngagement(mob, me)) return;
         Status = L($"Going for {mob.Name}");
         var distance = Vector3.Distance(me.Position, mob.Position);
         if (!(PostDrop && engagement.Defending) && DateTime.UtcNow - stepSince > TimeSpan.FromSeconds(45)) { GiveUp(mob, me, L("couldn't reach it")); return; }
         if (distance <= Range(mob))
         {
-            Vnav.Stop();
+            Navigator.Stop();
             switch (dismount.Mount(Services.Condition[ConditionFlag.Mounted]))
             {
                 case MountAction.GiveUp: GiveUp(mob, me, L("couldn't dismount")); return;
@@ -440,10 +440,10 @@ internal sealed unsafe class Hunter
             return;
         }
         // Provenance's own navigation couldn't make the walk it was given: that is the answer, not another walk.
-        if (nextMove != default && !Vnav.Busy && Vnav.Failure is { Retryable: false } navWhy) { GiveUp(mob, me, L($"couldn't reach it ({navWhy.Text.TrimEnd('.')})")); return; }
+        if (nextMove != default && !Navigator.Busy && Navigator.Failure is { Retryable: false } navWhy) { GiveUp(mob, me, L($"couldn't reach it ({navWhy.Text.TrimEnd('.')})")); return; }
         if (DateTime.UtcNow >= nextMove)
         {
-            Vnav.MoveCloseTo(mob.Position, false, Math.Max(1f, Range(mob) - 1f), mayMount: false);
+            Navigator.MoveCloseTo(mob.Position, false, Math.Max(1f, Range(mob) - 1f), mayMount: false);
             nextMove = DateTime.UtcNow.AddSeconds(1);
         }
     }
@@ -478,7 +478,7 @@ internal sealed unsafe class Hunter
         {
             if (DateTime.UtcNow >= nextMove)
             {
-                Vnav.MoveCloseTo(mob.Position, false, Math.Max(1f, 2f + mob.HitboxRadius - 0.5f), mayMount: false);
+                Navigator.MoveCloseTo(mob.Position, false, Math.Max(1f, 2f + mob.HitboxRadius - 0.5f), mayMount: false);
                 nextMove = DateTime.UtcNow.AddSeconds(1);
                 closingIn = true;
             }
@@ -489,7 +489,7 @@ internal sealed unsafe class Hunter
         if (closingIn && next != 0 && placement == 0)
         {
             closingIn = false;
-            Vnav.Stop();
+            Navigator.Stop();
             Wait(0.2);
             return;
         }
@@ -565,7 +565,7 @@ internal sealed unsafe class Hunter
         {
             if (pauseRequested && !PostDrop)
             {
-                Vnav.Stop();
+                Navigator.Stop();
                 AfterFight();
                 PauseHere();
                 PausedUnderAttack = true;
@@ -574,7 +574,7 @@ internal sealed unsafe class Hunter
             return;
         }
         givenUp.Add(mob.GameObjectId);
-        Vnav.Stop();
+        Navigator.Stop();
         log(L($"Left {mob.Name} alone: {why}."), true);
         AfterFight();
     }
@@ -622,7 +622,7 @@ internal sealed unsafe class Hunter
         Status = message;
         step = Step.Failed;
         travel.Cancel();
-        Vnav.Stop();
+        Navigator.Stop();
     }
 
     private void Wait(double seconds) => waitUntil = DateTime.UtcNow.AddSeconds(seconds);

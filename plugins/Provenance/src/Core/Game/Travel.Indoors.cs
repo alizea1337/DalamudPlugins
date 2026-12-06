@@ -132,10 +132,10 @@ internal sealed unsafe partial class Travel
             indoorPathAsked = true;
             indoorPathGoal = target;
             indoorPathSince = now;
-            indoorPath = Vnav.GroundPath(me, target);
+            indoorPath = Navigator.GroundPath(me, target);
             if (indoorPath != null && walkingTo != null)
             {
-                Vnav.Stop();
+                Navigator.Stop();
                 walkingTo = null;
             }
         }
@@ -221,12 +221,12 @@ internal sealed unsafe partial class Travel
         }
         if (walkingOut)
         {
-            if (Vnav.IsOwn && targetInView && roofOverTarget == true && !Services.Condition[ConditionFlag.InFlight]
+            if (Navigator.IsOwn && targetInView && roofOverTarget == true && !Services.Condition[ConditionFlag.InFlight]
                 && TryIndoorWalk(me, target, now)) return true;
             // The open spot nearest to here first, a ring per frame (as for the spot near a covered target).
             if (outSearch is { Done: false })
             {
-                outSearch.Step(p => Vnav.NearestPoint(p, 3f, 10f), RoofOver);
+                outSearch.Step(p => Navigator.NearestPoint(p, 3f, 10f), RoofOver);
                 if (!outSearch.Done) return true;
                 walkOutTo = outSearch.Found;
                 outMovedFrom = me;
@@ -247,7 +247,7 @@ internal sealed unsafe partial class Travel
             {
                 walkOutTo = null;
                 Note($"{what}: no headway to the open spot for {WalkOutStill.TotalSeconds:0} seconds at {Where(me)}; walking out towards the target");
-                Vnav.Stop();
+                Navigator.Stop();
                 walkingTo = null;
                 return true;
             }
@@ -263,7 +263,7 @@ internal sealed unsafe partial class Travel
                 ? $"{what}: out in the open at {Where(me)}; on as usual"
                 : $"{what}: still under a roof after {WalkOutLimit.TotalSeconds:0} seconds on foot, at {Where(me)}; on as usual");
             // The walk out stops, so the mount-up (when it's far) comes next.
-            Vnav.Stop();
+            Navigator.Stop();
             walkingTo = null;
             return true;
         }
@@ -292,7 +292,7 @@ internal sealed unsafe partial class Travel
         landingSearch ??= new LandingSearch(roofFor);
         if (!landingSearch.Done)
         {
-            landingSearch.Step(p => Vnav.NearestPoint(p, 3f, 10f), RoofOver);
+            landingSearch.Step(p => Navigator.NearestPoint(p, 3f, 10f), RoofOver);
             if (landingSearch.Done)
                 Note(landingSearch.Found is { } f
                     ? $"{what}: the target is under a roof: landing {Vector3.Distance(f, roofFor):0} yalms away at {Where(f)}, then walking in"
@@ -317,7 +317,7 @@ internal sealed unsafe partial class Travel
         // No open spot near it: fly on as usual and come down where the flight gets close or ends; riding on the ground
         // goes in on the ground.
         if (!Services.Condition[ConditionFlag.InFlight]) return false;
-        var ended = walkingTo != null && !Vnav.Busy;
+        var ended = walkingTo != null && !Navigator.Busy;
         if (Landing.Flat(me, target) > NoSpotLandWithin && !ended) return false;
         if (FloorBelow(me, target) is { } below)
         {
@@ -339,7 +339,7 @@ internal sealed unsafe partial class Travel
         if (FloorAt(target) is { } at && Landing.Flat(me, at) >= 1f) return at;
         Vector3? best = null;
         foreach (var p in Landing.Ring(target, 3f))
-            if (Vnav.NearestPoint(p, 1.5f, 2f) is { } q && MathF.Abs(q.Y - target.Y) <= 2f && Landing.Flat(me, q) >= 1f
+            if (Navigator.NearestPoint(p, 1.5f, 2f) is { } q && MathF.Abs(q.Y - target.Y) <= 2f && Landing.Flat(me, q) >= 1f
                 && (best is not { } b || Landing.Flat(me, q) < Landing.Flat(me, b)))
                 best = q;
         return best;
@@ -370,7 +370,7 @@ internal sealed unsafe partial class Travel
         if (doorPath == null)
         {
             doorSince = now;
-            doorPath = Vnav.GroundPath(spot, roofFor);
+            doorPath = Navigator.GroundPath(spot, roofFor);
             if (doorPath == null)
             {
                 doorDone = true;
@@ -391,7 +391,7 @@ internal sealed unsafe partial class Travel
             Note($"{what}: no walk in from the open spot {Where(spot)}; landing there");
             return;
         }
-        if (Landing.DoorOut(path, RoofOver) is { } outside && Vnav.NearestPoint(outside, 2f, 3f) is { } door
+        if (Landing.DoorOut(path, RoofOver) is { } outside && Navigator.NearestPoint(outside, 2f, 3f) is { } door
             && MathF.Abs(door.Y - roofFor.Y) <= Landing.MaxHeightOff && !RoofOver(door))
         {
             doorSpot = door;
@@ -410,7 +410,7 @@ internal sealed unsafe partial class Travel
     {
         if (seen == null || landFirstLooked || !IndoorsApplies || !InAirBeside(me, target)) return false;
         landFirstLooked = true;
-        if (Vnav.NearestPoint(new Vector3(me.X, target.Y, me.Z), 0.5f, FloorBelowWithin) != null) return false;
+        if (Navigator.NearestPoint(new Vector3(me.X, target.Y, me.Z), 0.5f, FloorBelowWithin) != null) return false;
         if (FloorAt(target) is not { } floor) return false;
         StartDescent(floor, $"arriving in the air {Landing.Flat(me, target):0.0} yalms beside the target with no floor right below at its height; coming down on the floor at it, {Where(floor)}, first");
         return true;
@@ -425,12 +425,12 @@ internal sealed unsafe partial class Travel
         if (floorLooked && Vector3.Distance(floorFor, target) < 1f) return floorAtTarget;
         floorLooked = true;
         floorFor = target;
-        floorAtTarget = Vnav.NearestPoint(target, 2f, 3f);
+        floorAtTarget = Navigator.NearestPoint(target, 2f, 3f);
         if (floorAtTarget == null)
         {
             Vector3? best = null;
             foreach (var p in Landing.Ring(target, Landing.Radii[0]))
-                if (Vnav.NearestPoint(p, 3f, 1.5f) is { } q && MathF.Abs(q.Y - target.Y) <= 1.5f
+                if (Navigator.NearestPoint(p, 3f, 1.5f) is { } q && MathF.Abs(q.Y - target.Y) <= 1.5f
                     && (best is not { } b || Vector3.Distance(q, target) < Vector3.Distance(b, target)))
                     best = q;
             floorAtTarget = best;
@@ -441,7 +441,7 @@ internal sealed unsafe partial class Travel
 
     /// <summary>The floor below the character: at the target's height first (not the roof over it), else whatever is below.</summary>
     private static Vector3? FloorBelow(Vector3 me, Vector3 target)
-        => Vnav.NearestPoint(new Vector3(me.X, target.Y, me.Z), 4f, Landing.MaxHeightOff) ?? Vnav.NearestPoint(me, 4f, 80f);
+        => Navigator.NearestPoint(new Vector3(me.X, target.Y, me.Z), 4f, Landing.MaxHeightOff) ?? Navigator.NearestPoint(me, 4f, 80f);
 
     /// <summary>
     /// Comes down on a floor point and gets off there: flying, the path goes down to it (getting off in the air only
@@ -450,7 +450,7 @@ internal sealed unsafe partial class Travel
     private void StartDescent(Vector3 at, string why)
     {
         Note($"{what}: {why}");
-        Vnav.Stop();
+        Navigator.Stop();
         walkingTo = null;
         trail.Clear();
         landingSince = default;
@@ -483,7 +483,7 @@ internal sealed unsafe partial class Travel
             case Descent.Down:
                 if (!Services.Condition[ConditionFlag.InFlight])
                 {
-                    Vnav.Stop();
+                    Navigator.Stop();
                     if (!Services.Condition[ConditionFlag.Mounted]) { EndDescent(me); return true; }
                     Note($"{what}: down on the ground at {Where(me)}; getting off");
                     descent = Descent.GettingOff;
@@ -497,25 +497,25 @@ internal sealed unsafe partial class Travel
                     Note($"[!] {what}: couldn't come down at {Where(descentTo)} within {DescentPatience.TotalSeconds:0} seconds (still {me.Y - descentTo.Y:0} yalms up); going on as before");
                     descent = Descent.None;
                     indoorsOff = true;
-                    Vnav.Stop();
+                    Navigator.Stop();
                     walkingTo = null;
                     return true;
                 }
                 // Hovering low over the spot: a flight never touches down by itself (vnavmesh keeps hovering), so Dismount
                 // (Provenance's own navigation lands at the end of its flight itself: nothing is pressed over it while it runs)
                 // lands from here, as GatherBuddyReborn does within 3 yalms of the ground.
-                if (Landing.Flat(me, descentTo) <= LandingSpotReach && MathF.Abs(me.Y - descentTo.Y) < Landing.LowHover && !(Vnav.IsOwn && Vnav.Busy))
+                if (Landing.Flat(me, descentTo) <= LandingSpotReach && MathF.Abs(me.Y - descentTo.Y) < Landing.LowHover && !(Navigator.IsOwn && Navigator.Busy))
                 {
                     if (dropAt == default || now - dropAt > LandAgainAfter)
                     {
                         if (dropAt == default) Note($"{what}: hovering {me.Y - descentTo.Y:0.#} yalms above {Where(descentTo)}; landing");
-                        Vnav.Stop();
+                        Navigator.Stop();
                         dropAt = now;
                         GetOff();
                     }
                     return true;
                 }
-                if (Vnav.Busy) return true;
+                if (Navigator.Busy) return true;
                 // vnavmesh stopped short of touching down: right above the spot, getting off brings the mount straight
                 // down onto it.
                 if (Landing.RightAboveIt(me, descentTo))
