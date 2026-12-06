@@ -207,7 +207,6 @@ internal sealed class CosmicPage : Page
             S.NoExMissions = noEx;
             Config.Save();
         }
-        DrawConsumables();
     }
 
     /// <summary>
@@ -408,6 +407,8 @@ internal sealed class CosmicPage : Page
                 }
             }
         }
+        ImGui.Dummy(new Vector2(0, 2 * s));
+        DrawConsumables();
         Ui.EndCard();
     }
 
@@ -479,7 +480,7 @@ internal sealed class CosmicPage : Page
                 Config.Save();
             }
             // The widest badge sets the room the labels leave free, so the checkboxes line up.
-            var chipSlot = missions.Select(m => planner.Standing(m) is var st && MissionSelection.Badge(m, st, BestStage(m)) is { } w
+            var chipSlot = missions.Select(m => planner.Standing(m) is var st && MissionSelection.Badge(m, st, BestStage(m), Unread(m)) is { } w
                 ? Ui.ChipWidth(w, st == MissionStanding.DoneInFull ? FontAwesomeIcon.Star : FontAwesomeIcon.Check) : 0f).DefaultIfEmpty(0f).Max();
             foreach (var m in missions)
             {
@@ -491,7 +492,7 @@ internal sealed class CosmicPage : Page
                 var room = Ui.RemainingWidth();
                 // How far it has got, right-aligned on the label's line: gold or done without it; for a master mission the
                 // mastery score targets a reported run reached (the game keeps nothing finer).
-                if (MissionSelection.Badge(m, standing, BestStage(m)) is { } word)
+                if (MissionSelection.Badge(m, standing, BestStage(m), Unread(m)) is { } word)
                 {
                     var icon = full ? FontAwesomeIcon.Star : FontAwesomeIcon.Check;
                     float labelH;
@@ -502,7 +503,8 @@ internal sealed class CosmicPage : Page
                 }
                 // A tick overrides the extras, not red alerts, "Leave out EX and EX+ missions", a missing second class or a
                 // master mission's tool short of its final stage.
-                var note = full ? m.Mastery ? L("Both mastery score targets reached already. Tick it to do it again; reaching both again unticks it.")
+                var note = full ? m.Mastery && BestStage(m) < CosmicMission.TopMasteryStage ? L("Done, but its mastery score couldn't be read. Tick it to do it again.")
+                        : m.Mastery ? L("Both mastery score targets reached already. Tick it to do it again; reaching both again unticks it.")
                         : L("Done on gold already. Tick it to do it again; the next gold unticks it.")
                     : Loop.TickProblem(m) is { } off ? L($"Not taken even when ticked: {off}.")
                     : m.Mastery && standing == MissionStanding.Done && BestStage(m) == 0 ? L("Done before, but Provenance didn't note which targets it reached, so it stays ticked.")
@@ -518,6 +520,7 @@ internal sealed class CosmicPage : Page
         }
 
         int BestStage(CosmicMission m) => module.Planner.Record(m.Id)?.BestMasteryStage ?? 0;
+        bool Unread(CosmicMission m) => module.Planner.Record(m.Id)?.MasteryScoreUnread == true;
 
         // Whether it's done in full, as far as it's known: gold shows only once the game has the planet's missions loaded,
         // so a tick made before that holds whichever way it turns out.

@@ -206,16 +206,29 @@ public class CosmicSelectionTests
     // ------------------------------------------------------------------ from the 0.37.0 report: ticked weather missions passed over
 
     [Fact]
-    public void A_tick_made_before_the_game_says_which_missions_are_on_gold_holds_once_it_does()
+    public void A_tick_made_before_the_game_says_which_missions_are_on_gold_holds_while_the_mission_is_not_on_gold()
     {
-        // Ticked on the page off the planet (gold unknown), then on the planet the mission turns out golded.
+        // Ticked on the page off the planet (gold unknown): on the planet it holds for a mission not on gold.
         var s = new MissionSelection();
         s.Set(1421, golded: null, on: true);
-        Assert.True(s.IsSelected(1421, golded: true));
         Assert.True(s.IsSelected(1421, golded: false));
         s.Set(1421, golded: null, on: false);
         Assert.False(s.IsSelected(1421, golded: true));
         Assert.False(s.IsSelected(1421, golded: false));
+    }
+
+    [Fact]
+    public void A_tick_made_before_gold_was_known_unticks_itself_once_the_mission_is_on_gold_as_the_page_promises()
+    {
+        var s = new MissionSelection();
+        s.Set(1421, golded: null, on: true);
+        Assert.False(s.IsSelected(1421, golded: true));
+        // Ticked again while the game already said gold: that tick means "do it again".
+        s.Set(1421, golded: true, on: true);
+        Assert.True(s.IsSelected(1421, golded: true));
+        // The next gold clears it either way.
+        s.GoldReached(1421);
+        Assert.False(s.IsSelected(1421, golded: true));
     }
 
     [Fact]
@@ -224,7 +237,7 @@ public class CosmicSelectionTests
         var weather = Craft(1421, classJob: 9, rank: MissionRank.EXPlus, kinds: MissionKind.Weather);
         var s = new MissionSelection();
         s.Set(weather.Id, golded: null, on: true);
-        bool Ticked(CosmicMission m) => MissionSelection.Listable(m) && s.IsSelected(m.Id, golded: true);
+        bool Ticked(CosmicMission m) => MissionSelection.Listable(m) && s.IsSelected(m.Id, golded: false);
 
         var sort = CosmicBoard.Sort(new uint[] { 1421 }, id => id == 1421 ? weather : null, 9,
             m => CosmicBoard.KindProblem(m, MissionKind.Master, noEx: false, new uint[] { 9 }, extrasOverridden: Ticked(m)));
@@ -278,14 +291,25 @@ public class CosmicSelectionTests
     }
 
     [Fact]
+    public void Voyager_Resource_Research_golds_with_food_and_both_Steady_Hand_charges()
+    {
+        // The owner's case, solved offline with the report's CRP stats: 17,201 without, 24,218 of 24,100 with food,
+        // medicine and the mission's two Stellar Steady Hand charges.
+        var judged = MissionSelection.JudgeTicked(J(Tier.Silver, "best rotation reaches 17,201 of 24,100 quality"),
+            () => J(Tier.Gold, "best rotation reaches full quality (24,100)"));
+        Assert.Equal(Tier.Gold, judged!.Judgement.Tier);
+        Assert.True(judged.Eat);
+    }
+
+    [Fact]
     public void Still_short_with_food_it_says_what_food_reaches()
     {
-        var judged = MissionSelection.JudgeTicked(J(Tier.Silver, "best rotation reaches 17,201 of 24,100 quality"),
-            () => J(Tier.Silver, "best rotation reaches 21,522 of 24,100 quality"));
+        var judged = MissionSelection.JudgeTicked(J(Tier.Silver, "best rotation reaches 10,000 of 20,000 quality"),
+            () => J(Tier.Silver, "best rotation reaches 15,000 of 20,000 quality"));
         Assert.Equal(Tier.Silver, judged!.Judgement.Tier);
         Assert.False(judged.Eat);
-        Assert.Contains("17,201", judged.Judgement.Reason);
-        Assert.Contains("21,522", judged.Judgement.Reason);
+        Assert.Contains("10,000", judged.Judgement.Reason);
+        Assert.Contains("15,000", judged.Judgement.Reason);
     }
 
     [Fact]
@@ -417,5 +441,52 @@ public class CosmicSelectionTests
         Assert.Equal(1, record.BestMasteryStage);
         record.NoteMastery(2);
         Assert.Equal(2, record.BestMasteryStage);
+    }
+
+    [Fact]
+    public void A_master_mission_whose_score_wasnt_read_counts_as_done_in_full_once_and_says_so()
+    {
+        var m = MinerMastery(1619);
+        Assert.True(MissionSelection.ReachedInFull(m, Tier.None, 0));
+        var record = new MissionRecord();
+        record.NoteMastery(m, 0);
+        Assert.True(record.MasteryScoreUnread);
+        Assert.Equal(MissionStanding.DoneInFull, MissionSelection.StandingOf(m, true, false, record.BestMasteryStage, record.MasteryScoreUnread));
+        Assert.Equal("Done, score not read", MissionSelection.Badge(m, MissionStanding.DoneInFull, record.BestMasteryStage, record.MasteryScoreUnread));
+        // A later run whose score was read says what it really reached.
+        record.NoteMastery(m, m.Objectives![0].Bronze);
+        Assert.False(record.MasteryScoreUnread);
+        Assert.Equal(MissionStanding.Done, MissionSelection.StandingOf(m, true, false, record.BestMasteryStage, record.MasteryScoreUnread));
+    }
+
+    // ------------------------------------------------------------------ Stellar Steady Hand
+
+    private static CosmicMission WithSteps(int charges, MissionTarget[] targets, params MissionStep[] steps)
+        => new(1394, "Voyager Resource Research", Planet.Auxesia, 8, 0, MissionRank.EXPlus, MissionKind.Weather, 0, 700, 1500,
+            steps, 48233, 5, targets, StellarAction.SteadyHand, charges, new MissionReward(20, 10, 0));
+
+    [Fact]
+    public void A_single_craft_gets_every_Steady_Hand_charge()
+    {
+        var m = WithSteps(2, new[] { new MissionTarget(52504, 1) }, new MissionStep(37987, 52504, 48233, 1, 1));
+        Assert.Equal(new[] { 2 }, CosmicPicker.SteadyHandPerCraft(m, 2));
+    }
+
+    [Fact]
+    public void Parts_made_first_get_no_Steady_Hand_and_the_final_item_keeps_the_charges()
+    {
+        var m = WithSteps(2, new[] { new MissionTarget(300, 1) },
+            new MissionStep(1, 200, 48233, 2, 1), new MissionStep(2, 300, 200, 2, 1));
+        Assert.Equal(new[] { 2, 1 }, CosmicPicker.Crafts(m));
+        Assert.Equal(new[] { 0, 2 }, CosmicPicker.SteadyHandPerCraft(m, 2));
+    }
+
+    [Fact]
+    public void A_final_item_crafted_more_than_once_shares_the_charges_out()
+    {
+        var m = WithSteps(3, new[] { new MissionTarget(300, 2) }, new MissionStep(2, 300, 48233, 1, 1));
+        Assert.Equal(new[] { 1 }, CosmicPicker.SteadyHandPerCraft(m, 3));
+        Assert.Equal(new[] { 0 }, CosmicPicker.SteadyHandPerCraft(m, 1));
+        Assert.Equal(new[] { 0 }, CosmicPicker.SteadyHandPerCraft(m, 0));
     }
 }

@@ -39,7 +39,14 @@ public sealed class MissionSelection
     public HashSet<uint> Ticked { get; set; } = new();
 
     /// <param name="golded">The mission is done in full (the game has it down as gold; Tool Mastery: <see cref="StandingOf"/>).</param>
-    public bool IsSelected(uint mission, bool golded) => golded ? Ticked.Contains(mission) : !Unticked.Contains(mission);
+    public bool IsSelected(uint mission, bool golded)
+        => golded ? Ticked.Contains(mission) && !TickedBeforeKnown.Contains(mission) : !Unticked.Contains(mission);
+
+    /// <summary>
+    /// Missions ticked while it wasn't known whether they were done in full (off the planet). Once the game says they are,
+    /// they untick themselves as the page promises; ticked again while that's known, they're done again.
+    /// </summary>
+    public HashSet<uint> TickedBeforeKnown { get; set; } = new();
 
     /// <param name="golded">
     /// Whether it's done in full; null while that isn't known (the game hasn't said yet): the tick then holds either way, so
@@ -47,6 +54,8 @@ public sealed class MissionSelection
     /// </param>
     public void Set(uint mission, bool? golded, bool on)
     {
+        if (golded == null && on) TickedBeforeKnown.Add(mission);
+        else TickedBeforeKnown.Remove(mission);
         if (golded != false)
         {
             if (on) Ticked.Add(mission);
@@ -64,6 +73,7 @@ public sealed class MissionSelection
     {
         Ticked.Remove(mission);
         Unticked.Remove(mission);
+        TickedBeforeKnown.Remove(mission);
     }
 
     /// <summary>
@@ -78,20 +88,25 @@ public sealed class MissionSelection
     /// <param name="completed">The game has it down as done.</param>
     /// <param name="golded">The game has it down as done on gold (for Tool Mastery only "done": it has no gold).</param>
     /// <param name="bestMasteryStage">Tool Mastery: the highest stage a reported run reached (<see cref="MissionRecord.BestMasteryStage"/>).</param>
-    public static MissionStanding StandingOf(CosmicMission m, bool completed, bool golded, int bestMasteryStage)
+    /// <param name="stageUnread">Tool Mastery: a run was reported whose score couldn't be read; it counts as done in full, so it isn't redone forever.</param>
+    public static MissionStanding StandingOf(CosmicMission m, bool completed, bool golded, int bestMasteryStage, bool stageUnread = false)
         => m.Mastery
-            ? bestMasteryStage >= CosmicMission.TopMasteryStage ? MissionStanding.DoneInFull
+            ? bestMasteryStage >= CosmicMission.TopMasteryStage || stageUnread ? MissionStanding.DoneInFull
                 : bestMasteryStage > 0 || completed || golded ? MissionStanding.Done : MissionStanding.NotDone
             : golded ? MissionStanding.DoneInFull : completed ? MissionStanding.Done : MissionStanding.NotDone;
 
-    /// <summary>A reported run did the mission in full: gold, or both mastery score targets.</summary>
+    /// <summary>
+    /// A reported run did the mission in full: gold, or both mastery score targets. A mastery score of 0 wasn't read (a
+    /// mission can't be reported below the first target): it counts as done, so the mission isn't taken again and again.
+    /// </summary>
     public static bool ReachedInFull(CosmicMission m, Tier tier, int missionScore)
-        => m.Mastery ? m.MasteryStage((uint)Math.Max(0, missionScore)) >= CosmicMission.TopMasteryStage : tier == Tier.Gold;
+        => m.Mastery ? missionScore <= 0 || m.MasteryStage((uint)Math.Max(0, missionScore)) >= CosmicMission.TopMasteryStage : tier == Tier.Gold;
 
     /// <summary>The selector's badge for how far the mission has got, or null when it hasn't been done.</summary>
-    public static string? Badge(CosmicMission m, MissionStanding standing, int bestMasteryStage) => standing switch
+    public static string? Badge(CosmicMission m, MissionStanding standing, int bestMasteryStage, bool stageUnread = false) => standing switch
     {
-        MissionStanding.DoneInFull => m.Mastery ? L("Both targets reached") : L("Gold"),
+        MissionStanding.DoneInFull => !m.Mastery ? L("Gold")
+            : bestMasteryStage < CosmicMission.TopMasteryStage && stageUnread ? L("Done, score not read") : L("Both targets reached"),
         MissionStanding.Done => !m.Mastery ? L("Done, not on gold")
             : bestMasteryStage > 0 ? L("First target reached") : L("Done, score not noted"),
         _ => null,

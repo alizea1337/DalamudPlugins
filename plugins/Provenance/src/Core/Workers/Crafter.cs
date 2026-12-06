@@ -35,8 +35,9 @@ namespace Provenance.Core.Workers;
 /// rotation is worked out for the game's when they differ.
 /// </param>
 /// <param name="MaterialMiracle">Material Miracle uses the Cosmic mission still lends (one per craft whose rotation doesn't reach full quality).</param>
+/// <param name="SteadyHandShare">The most Stellar Steady Hand charges one craft plans with (the final item crafted more than once shares them out); null: all that are left.</param>
 internal sealed record CraftJob(RecipeInfo Recipe, int Crafts, bool Hq, int? Quality = null, bool Cosmic = false, int SteadyHand = 0, bool UseConsumables = true,
-    bool LiveRecipe = false, int MaterialMiracle = 0);
+    bool LiveRecipe = false, int MaterialMiracle = 0, int? SteadyHandShare = null);
 
 /// <summary>
 /// Crafts a queue of recipes, one synthesis at a time: right job and gearset, repair, food and
@@ -728,7 +729,7 @@ internal sealed unsafe class Crafter
             macroStats = stats;
             var request = new RaphaelRequest(r.RecipeId, GameState.JobLevel(r.Job.ClassJobId()), stats[0], stats[1], stats[2],
                 manipulation, specialist,
-                Current.Quality ?? (Current.Hq ? null : 0), hqIn, Math.Max(0, Current.SteadyHand - SteadyHandUsed),
+                Current.Quality ?? (Current.Hq ? null : 0), hqIn, Math.Max(0, Math.Min(Current.SteadyHand - SteadyHandUsed, Current.SteadyHandShare ?? int.MaxValue)),
                 Live: Current.LiveRecipe ? live : null);
             Status = L("Working out the rotation");
             DebugLog.Write("crafter", $"solve recipe {r.RecipeId} ({core.Plans.Catalog!.ItemName(r.ItemId)}), level {request.Level}, stats {request.Craftsmanship}/{request.Control}/{request.Cp}, "

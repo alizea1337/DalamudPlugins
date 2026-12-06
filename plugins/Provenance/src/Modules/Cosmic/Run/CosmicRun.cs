@@ -972,7 +972,10 @@ internal sealed unsafe class CosmicRun : IActivity
             if (m.IsOwnMission) return module.Planner.JudgeGatherer(m);
             if (m.Is(MissionKind.TwoClass)) return module.Planner.JudgeTwoClass(m);
             if (!Ticked(m) || consumables != null) return Craft(m, consumables);
-            var ticked = MissionSelection.JudgeTicked(Craft(m, consumables), held == null ? null : () => Craft(m, held));
+            // Both rotations are asked for at once, so the one with food isn't queued behind the rest of the board's.
+            var plain = Craft(m, consumables);
+            var fed = held == null ? null : Craft(m, held);
+            var ticked = MissionSelection.JudgeTicked(plain, held == null ? null : () => fed);
             if (ticked is { Eat: true }) eatsFor.Add(m.Id);
             return ticked?.Judgement;
         }
@@ -1131,25 +1134,15 @@ internal sealed unsafe class CosmicRun : IActivity
 
     private void BeginCraft(CosmicMission m)
     {
-        var catalog = core.Plans.Catalog!;
-        var crafts = CosmicPicker.Crafts(m);
-        var jobs = new List<CraftJob>();
-        for (var i = 0; i < m.Steps.Count; i++)
-        {
-            if (crafts[i] <= 0 || (catalog.CosmicRecipe(m.Steps[i].RecipeId) ?? catalog.Recipe(m.Steps[i].RecipeId)) is not { } recipe) continue;
-            jobs.Add(new CraftJob(recipe, crafts[i], true, null, Cosmic: true,
-                SteadyHand: m.Action == StellarAction.SteadyHand ? m.ActionCharges : 0, UseConsumables: Settings.EatsConsumables || eatForMission));
-        // Material Miracle: what the mission still lends, for all its crafts together (set when it was taken).
-        jobs = jobs.Select(j => j with { MaterialMiracle = miracleLeft }).ToList();
-        }
-        if (jobs.Count == 0) { Finish(L($"The recipes of \"{m.Name}\" weren't found."), true); return; }
+        var charges = m.Action == StellarAction.SteadyHand ? m.ActionCharges : 0;
         if (!m.Is(MissionKind.TwoClass))
         {
             extraCrafts = 0;
             roundScore = 0;
-            steadyHandLeft = m.Action == StellarAction.SteadyHand ? m.ActionCharges : 0;
-            jobs = jobs.Select(j => j with { SteadyHand = steadyHandLeft }).ToList();
+            steadyHandLeft = charges;
         }
+        var jobs = MissionJobs(m, charges);
+        if (jobs.Count == 0) { Finish(L($"The recipes of \"{m.Name}\" weren't found."), true); return; }
         if (!m.Is(MissionKind.TwoClass))
         {
             missionStarted = DateTime.UtcNow;
@@ -1232,11 +1225,26 @@ internal sealed unsafe class CosmicRun : IActivity
         var have = m.SuppliedItem == 0 ? 0 : GameState.BagCount(m.SuppliedItem);
         DebugLog.Write("cosmic", $"one more {final.ItemId}: {supplies} of {m.SuppliedItem} needed, {have} at hand (pouch {GameState.PouchCount(m.SuppliedItem)})");
         if (m.SuppliedItem == 0 || have < supplies) return new List<CraftJob>();
+        return MissionJobs(single, steadyHandLeft);
+    }
+
+    /// <summary>
+    /// A mission's crafts in order, parts first. Stellar Steady Hand goes to the final item only (its crafts share the
+    /// charges out, <see cref="CosmicPicker.SteadyHandPerCraft"/>), so a part can't use up what the final craft needs;
+    /// Material Miracle is what the mission still lends, for all its crafts together.
+    /// </summary>
+    /// <param name="m">The mission, with the targets to craft (one more of the final item: just that one).</param>
+    private List<CraftJob> MissionJobs(CosmicMission m, int charges)
+    {
+        var catalog = core.Plans.Catalog!;
+        var crafts = CosmicPicker.Crafts(m);
+        var share = CosmicPicker.SteadyHandPerCraft(m, charges);
         var jobs = new List<CraftJob>();
         for (var i = 0; i < m.Steps.Count; i++)
             if (crafts[i] > 0 && (catalog.CosmicRecipe(m.Steps[i].RecipeId) ?? catalog.Recipe(m.Steps[i].RecipeId)) is { } recipe)
-                jobs.Add(new CraftJob(recipe, crafts[i], true, null, Cosmic: true, SteadyHand: steadyHandLeft, UseConsumables: Settings.EatsConsumables || eatForMission,
-                    MaterialMiracle: miracleLeft));
+                jobs.Add(new CraftJob(recipe, crafts[i], true, null, Cosmic: true, SteadyHand: share[i] > 0 ? charges : 0,
+                    UseConsumables: Settings.EatsConsumables || eatForMission, MaterialMiracle: miracleLeft, SteadyHandShare: share[i]));
+        DebugLog.Write("cosmic", $"crafts of {m.Id}: [{string.Join(", ", jobs.Select(j => $"{j.Recipe.RecipeId}x{j.Crafts} Steady Hand {j.SteadyHandShare}/{j.SteadyHand}"))}], Material Miracle {miracleLeft}");
         return jobs;
     }
 
@@ -1479,8 +1487,11 @@ internal sealed unsafe class CosmicRun : IActivity
             if (m.Mastery)
             {
                 if (!Settings.Records.TryGetValue(m.Id, out var mastery)) Settings.Records[m.Id] = mastery = new MissionRecord();
-                mastery.NoteMastery(m.MasteryStage((uint)Math.Max(0, reportedScore)));
-                DebugLog.Write("cosmic", $"Tool Mastery {m.Id}: score {reportedScore}, stage {m.MasteryStage((uint)Math.Max(0, reportedScore))}, best {mastery.BestMasteryStage}");
+                mastery.NoteMastery(m, reportedScore);
+                DebugLog.Write("cosmic", $"Tool Mastery {m.Id}: score {reportedScore}, stage {m.MasteryStage((uint)Math.Max(0, reportedScore))}, best {mastery.BestMasteryStage}, unread {mastery.MasteryScoreUnread}");
+                // Unread, it counts as done (ReachedInFull), so the selection doesn't take it again and again.
+                if (reportedScore <= 0)
+                    Log(L($"{m.Label}: its mastery score couldn't be read, so it counts as done under Selected missions; tick it to do it again."), true);
             }
             resumed = craftFailed = gatherFailed = false;
             Missions++;

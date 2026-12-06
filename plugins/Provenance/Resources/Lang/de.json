@@ -4650,5 +4650,8 @@
  "No crafting food or medicine is picked yet: pick them on the Character page.": "Noch kein Essen und keine Medizin fürs Herstellen gewählt: Wähle sie auf der Seite Charakter.",
  "{0}, {1} in your bags": "{0}, {1} in deinen Taschen",
  "{0}, none in your bags": "{0}, keins in deinen Taschen",
- "Picked on the Character page: {0}.": "Auf der Seite Charakter gewählt: {0}."
+ "Picked on the Character page: {0}.": "Auf der Seite Charakter gewählt: {0}.",
+ "Done, score not read": "Erledigt, Punkte nicht gelesen",
+ "{0}: its mastery score couldn't be read, so it counts as done under Selected missions; tick it to do it again.": "{0}: Die Meisterschaftspunkte ließen sich nicht lesen, deshalb gilt sie bei Ausgewählte Missionen als erledigt; hake sie an, um sie noch einmal zu machen.",
+ "Done, but its mastery score couldn't be read. Tick it to do it again.": "Erledigt, aber die Meisterschaftspunkte ließen sich nicht lesen. Hake sie an, um sie noch einmal zu machen.",
 }

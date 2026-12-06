@@ -735,7 +735,8 @@ internal sealed class CosmicPlanner
 
     /// <summary>How far a mission has got: the game's done and gold flags, and for Tool Mastery the best stage a reported run reached.</summary>
     public MissionStanding Standing(CosmicMission m)
-        => MissionSelection.StandingOf(m, Game.Cosmic.Completed(m.Id), Game.Cosmic.Golded(m.Id), Record(m.Id)?.BestMasteryStage ?? 0);
+        => MissionSelection.StandingOf(m, Game.Cosmic.Completed(m.Id), Game.Cosmic.Golded(m.Id), Record(m.Id)?.BestMasteryStage ?? 0,
+            Record(m.Id)?.MasteryScoreUnread == true);
 
     /// <summary>Done in full, for the "Selected missions" ticks (gold, or both mastery score targets); false for a mission the data lacks.</summary>
     public bool DoneInFull(CosmicMission m) => Standing(m) == MissionStanding.DoneInFull;
@@ -774,16 +775,16 @@ internal sealed class CosmicPlanner
     {
         var steps = new List<int>(m.Steps.Count);
         RaphaelSolution? final = null;
+        // The mission lends Stellar Steady Hand for all its crafts together: parts made first get none, the final item's
+        // crafts share them out, so each is judged with only its own share (reliably, as always).
+        var steadyHand = CosmicPicker.SteadyHandPerCraft(m, m.Action == StellarAction.SteadyHand ? m.ActionCharges : 0);
         for (var i = 0; i < m.Steps.Count; i++)
         {
             var step = m.Steps[i];
             // The steps before the last only need to finish for the judgement (it goes by the last one's quality), so
             // those are worked out for progress only, much faster. The craft itself still aims every step at full quality.
-            var request = Request(m, step, level, stats, manipulation, consumables);
+            var request = Request(m, step, level, stats, manipulation, consumables) with { SteadyHand = steadyHand[i] };
             if (i < m.Steps.Count - 1 && m.Targets.All(t => t.ItemId != step.ItemId)) request = request with { TargetQuality = 0 };
-            // The mission lends Stellar Steady Hand for all its crafts together: with more than one craft, the last ones
-            // may have none left, so they're judged without it (reliably, as always).
-            else if (request.SteadyHand > 0 && CosmicPicker.Crafts(m).Sum() > 1) request = request with { SteadyHand = 0 };
             var task = core.Raphael.Solve(request);
             if (!task.IsCompleted) return null;
             if (!task.IsCompletedSuccessfully)

@@ -68,6 +68,17 @@ public sealed class MissionRecord
 
     public void NoteMastery(int stage) => BestMasteryStage = Math.Max(BestMasteryStage, Math.Clamp(stage, 0, CosmicMission.TopMasteryStage));
 
+    /// <summary>A Tool Mastery run was reported whose score couldn't be read (0); a later read score clears it.</summary>
+    public bool MasteryScoreUnread { get; set; }
+
+    /// <summary>Notes a reported Tool Mastery run by its mission score (0: not read).</summary>
+    public void NoteMastery(CosmicMission mission, int missionScore)
+    {
+        if (missionScore <= 0) { MasteryScoreUnread = true; return; }
+        MasteryScoreUnread = false;
+        NoteMastery(mission.MasteryStage((uint)missionScore));
+    }
+
     /// <summary>Notes what a run with Material Miracle came to, by the quality its rotation alone was planned to reach.</summary>
     public void AddMiracle(Tier tier, int quality)
     {
@@ -398,6 +409,21 @@ public static class CosmicPicker
             need[step.IngredientId] = need.GetValueOrDefault(step.IngredientId) + crafts[i] * step.IngredientAmount;
         }
         return crafts;
+    }
+
+    /// <summary>
+    /// The Stellar Steady Hand charges each craft of each step plans with: parts made first get none (only the final item's
+    /// quality counts), and the final item's crafts share the charges out evenly (a craft can rely only on its own share;
+    /// none when there are more crafts than charges).
+    /// </summary>
+    /// <param name="charges">The charges the mission still lends.</param>
+    public static int[] SteadyHandPerCraft(CosmicMission mission, int charges)
+    {
+        var crafts = Crafts(mission);
+        bool Final(int i) => mission.Targets.Any(t => t.ItemId == mission.Steps[i].ItemId);
+        var finalCrafts = Enumerable.Range(0, crafts.Length).Where(Final).Sum(i => crafts[i]);
+        var share = finalCrafts <= 0 ? 0 : Math.Max(0, charges) / finalCrafts;
+        return Enumerable.Range(0, crafts.Length).Select(i => Final(i) ? share : 0).ToArray();
     }
 
     /// <summary>Rough length of a craft mission: every craft's steps at 3 s, 4 s around each craft, 20 s to take it and report it.</summary>
