@@ -534,6 +534,7 @@ internal sealed unsafe partial class Fisher : IDisposable
     /// </summary>
     public void Stop(bool now = false)
     {
+        upkeep.Cancel();
         var wasWorking = step != Step.Idle;
         var manual = !now && ManualGear;
         // Only what the fisher itself has out is put away (not a rod the player took out while the run was paused).

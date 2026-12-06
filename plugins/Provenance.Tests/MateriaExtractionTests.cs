@@ -1,0 +1,95 @@
+using System;
+using Provenance.Core.Logic.Character;
+using Xunit;
+
+namespace Provenance.Tests;
+
+public class MateriaExtractionTests
+{
+    private static readonly DateTime Start = new(2026, 12, 6, 18, 0, 0, DateTimeKind.Utc);
+
+    private static DateTime At(double seconds) => Start.AddSeconds(seconds);
+
+    [Fact]
+    public void AnExtractionNobodyFinishesStopsCountingAsUnderWayAtItsTimeLimit()
+    {
+        // A run stopped mid-extraction and nothing ticks it any more: the slot stop mustn't stay off for ever.
+        var e = new MateriaExtraction();
+        e.Start(At(0), pieces: 2);
+        Assert.True(e.UnderWay(At(59)));
+        Assert.False(e.UnderWay(At(61)));
+        Assert.True(e.TimedOut(At(61)));
+    }
+
+    [Fact]
+    public void TheTimeLimitGrowsWithThePiecesButIsNeverUnderAMinute()
+    {
+        Assert.Equal(TimeSpan.FromSeconds(60), MateriaExtraction.TimeLimit(1));
+        Assert.Equal(TimeSpan.FromSeconds(60), MateriaExtraction.TimeLimit(5));
+        Assert.Equal(TimeSpan.FromSeconds(124), MateriaExtraction.TimeLimit(13));
+    }
+
+    [Fact]
+    public void ACancelledExtractionIsNotUnderWay()
+    {
+        var e = new MateriaExtraction();
+        e.Start(At(0), pieces: 3);
+        e.End();
+        Assert.False(e.UnderWay(At(1)));
+        Assert.False(e.TimedOut(At(500)));
+    }
+
+    [Fact]
+    public void NothingIsUnderWayBeforeAnExtractionStarts()
+    {
+        Assert.False(new MateriaExtraction().UnderWay(At(0)));
+    }
+
+    [Fact]
+    public void PiecesCountWhenTheirSpiritbondResetsNotOnTheClick()
+    {
+        var e = new MateriaExtraction();
+        e.Start(At(0), pieces: 3);
+        e.Confirmed(At(1), pieces: 3);
+        e.Confirmed(At(3), pieces: 3); // a second click the game didn't act on
+        Assert.Equal(0, e.Extracted);
+        e.Observe(pieces: 2);
+        Assert.Equal(1, e.Extracted);
+        e.Observe(pieces: 2);
+        Assert.Equal(1, e.Extracted);
+        e.Observe(pieces: 0);
+        Assert.Equal(3, e.Extracted);
+    }
+
+    [Fact]
+    public void AfterAClickItWaitsForThatPiecesMateriaBeforeLookingAtTheBagsAgain()
+    {
+        var e = new MateriaExtraction();
+        e.Start(At(0), pieces: 3);
+        Assert.False(e.AwaitingResult(At(0.5), pieces: 3)); // nothing clicked yet
+        e.Confirmed(At(1), pieces: 3);
+        Assert.True(e.AwaitingResult(At(2), pieces: 3));
+        Assert.False(e.AwaitingResult(At(2.5), pieces: 2)); // its spiritbond reset: the materia is in
+    }
+
+    [Fact]
+    public void TheWaitForAPiecesMateriaIsBounded()
+    {
+        var e = new MateriaExtraction();
+        e.Start(At(0), pieces: 3);
+        e.Confirmed(At(1), pieces: 3);
+        Assert.True(e.AwaitingResult(At(5.9), pieces: 3));
+        Assert.False(e.AwaitingResult(At(6.1), pieces: 3));
+    }
+
+    [Fact]
+    public void ClosingItsWindowsIsTriedAgainForAFewSecondsThenGivenUp()
+    {
+        var e = new MateriaExtraction();
+        e.Start(At(0), pieces: 1);
+        e.BeginClosing(At(10));
+        Assert.False(e.UnderWay(At(10)));
+        Assert.True(e.Closing(At(12)));
+        Assert.False(e.Closing(At(13.5)));
+    }
+}

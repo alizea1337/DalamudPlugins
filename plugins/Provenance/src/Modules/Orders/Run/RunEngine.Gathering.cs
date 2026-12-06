@@ -120,7 +120,7 @@ internal sealed partial class RunEngine
 
         if (Targets.All(t => Left(t) == 0))
         {
-            if (craftingBetween && Crafter.MidCraft) return; // let the craft finish first
+            if (craftingBetween && (Crafter.MidCraft || Crafter.ExtractingMateria)) return; // let the craft (or the extraction between crafts) finish first
             // The amount is in, but the fish on the line is landed and the rod comes in first.
             if (!craftingBetween && !FisherIn())
             {

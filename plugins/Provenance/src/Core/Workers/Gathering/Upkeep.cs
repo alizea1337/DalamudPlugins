@@ -33,7 +33,7 @@ internal sealed unsafe class Upkeep
     public string? ReduceBlocked { get; private set; }
     private const int ReduceBelowFreeSlots = 20;
 
-    private enum Step { Idle, Materia, Reduce, Dismount, Done }
+    private enum Step { Idle, Materia, Closing, Reduce, Dismount, Done }
 
     private readonly CoreContext core;
     private readonly Action<string, bool> log;
@@ -41,11 +41,7 @@ internal sealed unsafe class Upkeep
     private Step step = Step.Idle;
     private DateTime waitUntil;
     private DateTime deadline;
-    private int extracted;
-    /// <summary>Pieces at 100% when the last extraction was confirmed, and when: its materia and spiritbond reset arrive a moment later.</summary>
-    private int piecesAtConfirm;
-    private DateTime confirmedAt;
-    private static readonly TimeSpan ConfirmArrives = TimeSpan.FromSeconds(5);
+    private readonly MateriaExtraction extraction = new();
     private readonly MateriaRoom room = new();
     /// <summary>Times "Automatic" was pressed in this reduction (it reduces the rest in one go).</summary>
     private int automatics;
@@ -57,9 +53,12 @@ internal sealed unsafe class Upkeep
         this.automaticReduction = automaticReduction;
     }
 
-    public bool Busy => step is Step.Materia or Step.Reduce or Step.Dismount;
-    /// <summary>Extracting materia right now (its windows may be open).</summary>
-    public bool Extracting => step == Step.Materia;
+    public bool Busy => step is Step.Reduce or Step.Dismount || Extracting || step == Step.Closing && extraction.Closing(DateTime.UtcNow);
+    /// <summary>
+    /// Extracting materia right now (its windows may be open). Never past the extraction's time limit, even when nothing
+    /// ticks it any more: what waits on it (the run's free-slot stop) waits a bounded time.
+    /// </summary>
+    public bool Extracting => step == Step.Materia && extraction.UnderWay(DateTime.UtcNow);
     public string Status { get; private set; } = "";
 
     /// <summary>Equipped pieces at 100% spiritbond.</summary>
@@ -114,6 +113,7 @@ internal sealed unsafe class Upkeep
     public bool Begin(Func<IReadOnlySet<uint>> neededCollectables, IReadOnlySet<uint>? reduceNow = null)
     {
         if (Busy) return true;
+        ForgetStale();
         this.neededCollectables = neededCollectables;
         requested = reduceNow;
         var s = core.Config.Run;
@@ -168,13 +168,14 @@ internal sealed unsafe class Upkeep
     }
 
     /// <summary>
-    /// Between crafts: an extraction is due now ("Extract materia" on, its quest done, gear at 100%, room in the bags, not a
-    /// Cosmic Exploration mission). Says once in the run log when pieces wait for bag space.
+    /// Between crafts: an extraction is due now ("Extract materia" on, its quest done, gear at 100% (three pieces between
+    /// crafts of one recipe), room in the bags, not a Cosmic Exploration mission). Says once in the run log when pieces wait
+    /// for bag space.
     /// </summary>
-    public bool MateriaDueBeforeCraft(bool cosmicMission)
+    public bool MateriaDueBeforeCraft(bool cosmicMission, bool sameRecipe)
     {
         var (next, note) = room.BeforeCraft(core.Config.Run.ExtractMateria && QuestDone(MateriaQuest), cosmicMission,
-            FullySpiritbonded(), Data.Stock.FreeSlots(), core.Config.Security.MinFreeSlots);
+            FullySpiritbonded(), Data.Stock.FreeSlots(), core.Config.Security.MinFreeSlots, sameRecipe);
         if (note != null) log(note, false);
         return next == MateriaStep.Extract;
     }
@@ -183,6 +184,7 @@ internal sealed unsafe class Upkeep
     public bool BeginMateria()
     {
         if (Busy) return Extracting;
+        ForgetStale();
         var c = Services.Condition;
         if (c[ConditionFlag.Gathering] || c[ConditionFlag.Fishing] || c[ConditionFlag.InCombat] || c[ConditionFlag.BetweenAreas]
             || c[ConditionFlag.Mounted] || GameState.InCraftingStance) return false;
@@ -192,13 +194,53 @@ internal sealed unsafe class Upkeep
     private bool TryStartMateria()
     {
         if (!core.Config.Run.ExtractMateria || !QuestDone(MateriaQuest) || !RoomForNextPiece()) return false;
+        var now = DateTime.UtcNow;
+        var pieces = FullySpiritbonded();
         step = Step.Materia;
-        extracted = 0;
-        confirmedAt = default;
-        // A few seconds a piece: a whole set (up to 13 pieces) still fits, and one that hangs ends on its own.
-        deadline = DateTime.UtcNow.AddSeconds(20 + 6 * FullySpiritbonded());
+        extraction.Start(now, pieces);
+        deadline = now + MateriaExtraction.TimeLimit(pieces);
         Status = L("Extracting materia");
         return true;
+    }
+
+    /// <summary>A step nothing ticked to its end (past its time limit): dropped quietly before anything new starts.</summary>
+    private void ForgetStale()
+    {
+        if (step == Step.Idle || Busy) return;
+        extraction.End();
+        step = Step.Idle;
+        Status = "";
+    }
+
+    /// <summary>
+    /// Leaves whatever is under way at once (the run paused, stopped or started again): the extraction's question is
+    /// answered No and its list closed, the reduction's windows closed, as far as the game takes them now.
+    /// </summary>
+    public void Cancel()
+    {
+        if (step == Step.Idle) return;
+        if (step is Step.Materia or Step.Closing) CloseMateriaWindows();
+        if (step == Step.Reduce) CloseReductionWindows();
+        extraction.End();
+        step = Step.Idle;
+        Status = "";
+    }
+
+    /// <summary>Closes the extraction's question (with its No button) and its list (a callback, so never during a scene). True while one is still open.</summary>
+    private static bool CloseMateriaWindows()
+    {
+        var open = false;
+        if (Interact.Ready("MaterializeDialog") is var dialog && dialog != null)
+        {
+            new AddonMaster.MaterializeDialog(dialog).No();
+            open = true;
+        }
+        if (Interact.Ready("Materialize") is var list && list != null)
+        {
+            if (!Scene.Busy) Callback.Fire(list, true, -1);
+            open = true;
+        }
+        return open;
     }
 
     /// <summary>The bags keep more than the run's free-slot limit after the next piece's materia; the run log hears once when pieces wait.</summary>
@@ -211,29 +253,40 @@ internal sealed unsafe class Upkeep
 
     public void Tick()
     {
-        if (!Busy || DateTime.UtcNow < waitUntil) return;
-        if (DateTime.UtcNow > deadline) { Finish(L("took too long; carrying on")); return; }
+        var now = DateTime.UtcNow;
+        if (step == Step.Idle) return;
+        // Checked before the waits: the tick on which the time runs out closes the windows and says so.
+        if (step == Step.Materia && extraction.TimedOut(now)) { Finish(L("took too long; carrying on")); return; }
+        if (now < waitUntil) return;
+        if (step is Step.Reduce or Step.Dismount && now > deadline) { Finish(L("took too long; carrying on")); return; }
         var occupied = Services.Condition[ConditionFlag.Occupied39];
         switch (step)
         {
+            case Step.Closing:
+                // Bounded: a window the game won't close in a few seconds is left to the player.
+                if (!extraction.Closing(now) || !CloseMateriaWindows()) { extraction.End(); step = Step.Idle; return; }
+                Wait(0.5);
+                return;
+
             case Step.Materia:
+            {
+                var pieces = FullySpiritbonded();
                 if (Interact.Ready("MaterializeDialog") is var dialog && dialog != null)
                 {
-                    piecesAtConfirm = FullySpiritbonded();
-                    confirmedAt = DateTime.UtcNow;
+                    extraction.Confirmed(now, pieces);
                     new AddonMaster.MaterializeDialog(dialog).Materialize();
-                    extracted++;
                     Wait(1.5);
                     return;
                 }
                 if (occupied || Scene.Busy) { Wait(0.3); return; }
                 // The free slots only count the last materia once it is in the bags (its piece's spiritbond resets with it).
-                if (confirmedAt != default && FullySpiritbonded() >= piecesAtConfirm && DateTime.UtcNow - confirmedAt < ConfirmArrives) { Wait(0.3); return; }
-                if (FullySpiritbonded() == 0 || !RoomForNextPiece()) { EndExtraction(); return; }
+                if (extraction.AwaitingResult(now, pieces)) { Wait(0.3); return; }
+                if (pieces == 0 || !RoomForNextPiece()) { EndExtraction(); return; }
                 if (Interact.Ready("Materialize") is var list && list != null) { Callback.Fire(list, true, 2, 0); Wait(1); return; }
                 ActionManager.Instance()->UseAction(ActionType.GeneralAction, 14);
                 Wait(1.2);
                 return;
+            }
 
             case Step.Dismount:
                 if (!Services.Condition[ConditionFlag.Mounted])
@@ -296,21 +349,28 @@ internal sealed unsafe class Upkeep
         if (!Scene.Busy && Interact.Ready("PurifyItemSelector") is var s && s != null) Callback.Fire(s, true, -1);
     }
 
-    /// <summary>Says how many pieces gave materia; <see cref="Finish"/> closes the extraction list.</summary>
+    /// <summary>Says how many pieces gave materia; <see cref="Finish"/> closes the extraction's windows.</summary>
     private void EndExtraction()
     {
-        if (extracted > 0) log(extracted == 1 ? L($"Extracted materia from {extracted} piece of gear.") : L($"Extracted materia from {extracted} pieces of gear."), false);
+        extraction.Observe(FullySpiritbonded());
+        var n = extraction.Extracted;
+        if (n > 0) log(n == 1 ? L($"Extracted materia from {n} piece of gear.") : L($"Extracted materia from {n} pieces of gear."), false);
         Finish(null);
     }
 
     private void Finish(string? problem)
     {
-        // Done, waiting for bag space or out of time: no extraction list stays open behind it.
-        if (step == Step.Materia && !Scene.Busy && Interact.Ready("Materialize") is var list && list != null) Callback.Fire(list, true, -1);
+        var wasMateria = step == Step.Materia;
         CloseReductionWindows();
         if (problem != null) log($"{Status}: {problem}.", true);
-        step = Step.Idle;
         Status = "";
+        step = Step.Idle;
+        if (!wasMateria) return;
+        // Done, waiting for bag space or out of time: the question and the list close, tried again for a few seconds
+        // when the game is busy with a scene.
+        extraction.BeginClosing(DateTime.UtcNow);
+        if (CloseMateriaWindows()) { step = Step.Closing; Wait(0.5); }
+        else extraction.End();
     }
 
     private static bool QuestDone(uint quest) => UIState.Instance()->IsUnlockLinkUnlockedOrQuestCompleted(quest);

@@ -168,6 +168,12 @@ internal sealed unsafe class Crafter
     private readonly Gathering.Upkeep extraction;
     /// <summary>An extraction that couldn't start or left gear at 100% isn't tried again before this (no leaving the log every craft).</summary>
     private DateTime materiaRetryAt;
+    /// <summary>The materia step comes between two crafts of one recipe (else before a new recipe, or at the end).</summary>
+    private bool materiaSameRecipe;
+    /// <summary>The materia step comes after the last craft: the crafting ends after it.</summary>
+    private bool materiaThenFinish;
+    /// <summary>The recipe crafted last was a Cosmic Exploration mission's (the end of the crafting goes by it).</summary>
+    private bool lastCosmic;
     private static readonly TimeSpan MateriaRetry = TimeSpan.FromMinutes(5);
 
     /// <summary>Extracting materia between crafts right now: the bags change under it, and it keeps above the free-slot limit itself.</summary>
@@ -226,6 +232,9 @@ internal sealed unsafe class Crafter
     public void Begin(IEnumerable<CraftJob> jobs, bool betweenWindows = false)
     {
         EndLanding();
+        extraction.Cancel();
+        materiaThenFinish = false;
+        lastCosmic = false;
         pending.Clear();
         availability.Begin(betweenWindows);
         History.Clear();
@@ -425,9 +434,9 @@ internal sealed unsafe class Crafter
         {
             if (pending.Count == 0)
             {
-                Status = L("All crafts done");
-                if (InStanceOrLog) { afterLeave = Step.Finished; Go(Step.LeaveStance); }
-                else Go(Step.Finished);
+                // The last craft's spiritbond isn't wasted: gear at 100% gives its materia before the crafting ends.
+                if (MateriaNow(sameRecipe: false, cosmic: lastCosmic)) { materiaSameRecipe = false; materiaThenFinish = true; Go(Step.Materia); return; }
+                EndOfQueue();
                 return;
             }
             // While deferring, take the first recipe that can be crafted now; otherwise strictly in order.
@@ -443,6 +452,7 @@ internal sealed unsafe class Crafter
             }
             pending.Remove(next);
             Current = next;
+            lastCosmic = next.Cosmic;
             doneThisJob = 0;
             preClickReplans = 0;
             macro.Clear();
@@ -533,6 +543,8 @@ internal sealed unsafe class Crafter
         if (threshold <= 0 || GameState.LowestGearCondition() >= threshold)
         {
             CloseIfOpen("Repair");
+            materiaSameRecipe = false;
+            materiaThenFinish = false;
             Go(Step.Materia);
             return;
         }
@@ -568,7 +580,33 @@ internal sealed unsafe class Crafter
     }
 
     /// <summary>Gear at 100% spiritbond would waste the crafts' spiritbond from here on.</summary>
-    private bool MateriaNow() => DateTime.UtcNow >= materiaRetryAt && extraction.MateriaDueBeforeCraft(Current?.Cosmic == true);
+    private bool MateriaNow(bool sameRecipe, bool cosmic)
+        => DateTime.UtcNow >= materiaRetryAt && extraction.MateriaDueBeforeCraft(cosmic, sameRecipe);
+
+    private bool MateriaNow() => MateriaNow(materiaSameRecipe, materiaThenFinish ? lastCosmic : Current?.Cosmic == true);
+
+    /// <summary>After the materia step: on towards the next craft (which opens the log again), or the end of the crafting.</summary>
+    private void AfterMateria()
+    {
+        // A pause or stop asked during the extraction lands here (a resume finds the queue's end, or the next craft, again).
+        if (pauseRequested) { materiaThenFinish = false; Pause(); return; }
+        if (materiaThenFinish) { materiaThenFinish = false; EndOfQueue(); }
+        else Go(Step.Consumables);
+    }
+
+    private Step SameRecipeMateria()
+    {
+        materiaSameRecipe = true;
+        materiaThenFinish = false;
+        return Step.Materia;
+    }
+
+    private void EndOfQueue()
+    {
+        Status = L("All crafts done");
+        if (InStanceOrLog) { afterLeave = Step.Finished; Go(Step.LeaveStance); }
+        else Go(Step.Finished);
+    }
 
     /// <summary>
     /// Between crafts, gear at 100% spiritbond: out of the crafting log as for a repair, materia extracted (never down to the
@@ -581,15 +619,15 @@ internal sealed unsafe class Crafter
             extraction.Tick();
             if (extraction.Busy) { Status = extraction.Status; return; }
             if (Gathering.Upkeep.FullySpiritbonded() > 0) materiaRetryAt = DateTime.UtcNow + MateriaRetry;
-            Go(Step.Consumables);
+            AfterMateria();
             return;
         }
-        if (!MateriaNow()) { Go(Step.Consumables); return; }
+        if (!MateriaNow()) { AfterMateria(); return; }
         if (InStanceOrLog || Visible("Synthesis")) { afterLeave = Step.Materia; Go(Step.LeaveStance); return; }
         if (extraction.BeginMateria()) { Status = extraction.Status; return; }
         DebugLog.Write("crafter", "materia extraction couldn't start (combat, a mount or the crafting stance); trying again later");
         materiaRetryAt = DateTime.UtcNow + MateriaRetry;
-        Go(Step.Consumables);
+        AfterMateria();
     }
 
     private void Consumables()
@@ -1293,7 +1331,7 @@ internal sealed unsafe class Crafter
         Wait(0.6);
         // A dropped rotation (the mission's Steady Hand uses changed) is worked out again before the next craft.
         Go(doneThisJob < Current.Crafts
-            ? MateriaNow() ? Step.Materia : RefreshDue() ? Step.Consumables : macro.Count == 0 ? Step.Solve : Step.Ingredients
+            ? MateriaNow(sameRecipe: true, cosmic: Current.Cosmic) ? SameRecipeMateria() : RefreshDue() ? Step.Consumables : macro.Count == 0 ? Step.Solve : Step.Ingredients
             : Step.NextRecipe, keepWait: true);
     }
 
@@ -1416,6 +1454,7 @@ internal sealed unsafe class Crafter
     public void Release(string why)
     {
         EndLanding();
+        extraction.Cancel();
         EndResultWatch();
         if (replanning is { } waiting)
         {
@@ -1688,6 +1727,7 @@ internal sealed unsafe class Crafter
     private void Fail(string message, bool reviewResult = false)
     {
         EndLanding();
+        extraction.Cancel();
         EndResultWatch();
         ResultNeedsReview = reviewResult;
         Failure = message;

@@ -273,6 +273,8 @@ internal sealed unsafe class Gatherer
 
     public void Pause()
     {
+        // Nothing half-done stays behind (its windows, or the run's slot stop waiting on an extraction).
+        upkeep.Cancel();
         if (step == Step.Idle) return;
         ObserveGatheringSlot?.Invoke(0);
         if (wasOnNode && !OnNode) NodeClosed();
@@ -291,6 +293,7 @@ internal sealed unsafe class Gatherer
 
     public void Stop()
     {
+        upkeep.Cancel();
         ObserveGatheringSlot?.Invoke(0);
         if (wasOnNode && !OnNode) NodeClosed();
         wasOnNode = false;

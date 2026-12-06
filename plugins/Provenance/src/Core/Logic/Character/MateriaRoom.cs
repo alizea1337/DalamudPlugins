@@ -29,8 +29,15 @@ public sealed class MateriaRoom
     /// window, so its crafts are never interrupted for materia.
     /// </summary>
     /// <param name="enabled">"Extract materia" is on and the extraction quest is done.</param>
-    public (MateriaStep Step, string? Note) BeforeCraft(bool enabled, bool cosmicMission, int pieces, int freeSlots, int minFreeSlots)
-        => enabled && !cosmicMission ? Next(pieces, freeSlots, minFreeSlots) : (MateriaStep.Nothing, null);
+    public (MateriaStep Step, string? Note) BeforeCraft(bool enabled, bool cosmicMission, int pieces, int freeSlots, int minFreeSlots,
+        bool sameRecipe = false)
+        => enabled && !cosmicMission && pieces >= (sameRecipe ? SameRecipeMinimum : 1) ? Next(pieces, freeSlots, minFreeSlots) : (MateriaStep.Nothing, null);
+
+    /// <summary>
+    /// Between two crafts of one recipe the crafting log is closed and opened again only for this many pieces at 100%: a
+    /// piece or two wait for the next recipe (or the end of the crafting), which leaves the log anyway.
+    /// </summary>
+    public const int SameRecipeMinimum = 3;
 
     /// <param name="pieces">Equipped pieces at 100% spiritbond.</param>
     /// <param name="freeSlots">Free slots in the bags now.</param>

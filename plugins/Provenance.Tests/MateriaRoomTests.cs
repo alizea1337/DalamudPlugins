@@ -117,4 +117,19 @@ public class MateriaRoomTests
         }
         Assert.Equal(new[] { "Materia from 3 pieces of gear waits for bag space." }, notes);
     }
+
+    [Fact]
+    public void BetweenCraftsOfOneRecipeTheLogIsLeftOnlyForThreePiecesOrMore()
+    {
+        var room = new MateriaRoom();
+        Assert.Equal(MateriaStep.Nothing, room.BeforeCraft(enabled: true, cosmicMission: false, pieces: 2, freeSlots: 20, minFreeSlots: 2, sameRecipe: true).Step);
+        Assert.Equal(MateriaStep.Extract, room.BeforeCraft(enabled: true, cosmicMission: false, pieces: 3, freeSlots: 20, minFreeSlots: 2, sameRecipe: true).Step);
+    }
+
+    [Fact]
+    public void BeforeANewRecipeOrAtTheEndOneFullPieceIsEnough()
+    {
+        var room = new MateriaRoom();
+        Assert.Equal(MateriaStep.Extract, room.BeforeCraft(enabled: true, cosmicMission: false, pieces: 1, freeSlots: 20, minFreeSlots: 2, sameRecipe: false).Step);
+    }
 }
