@@ -84,10 +84,13 @@ public sealed partial class SpeedBook
     public static (float Low, float High) Band(SpeedKind kind) => kind == SpeedKind.Fly ? (10f, 32f) : (6f, 20f);
 
     /// <summary>The speeds measured for this character in this zone (null where none has been).</summary>
+    /// <remarks>The riding speed is the one measured without Jog where there is one, else the one with Jog (<see cref="SpeedKind.RideJogging"/>).</remarks>
     public ZoneSpeeds Measured(ulong character, uint zone)
     {
-        lock (gate) return new ZoneSpeeds(Value(character, zone, SpeedKind.Ride), Value(character, zone, SpeedKind.Fly));
+        lock (gate) return new ZoneSpeeds(RideValue(character, zone), Value(character, zone, SpeedKind.Fly));
     }
+
+    private float? RideValue(ulong character, uint zone) => Value(character, zone, SpeedKind.Ride) ?? Value(character, zone, SpeedKind.RideJogging);
 
     private float? Value(ulong character, uint zone, SpeedKind kind)
         => entries.TryGetValue((character, zone, kind), out var e) && e.Rides > 0 ? e.Value : null;
@@ -97,7 +100,7 @@ public sealed partial class SpeedBook
     {
         lock (gate)
             return entries.Where(e => e.Key.Character == character && e.Value.Rides > 0).Select(e => e.Key.Zone).Distinct().OrderBy(z => z)
-                .Select(z => (z, new ZoneSpeeds(Value(character, z, SpeedKind.Ride), Value(character, z, SpeedKind.Fly)))).ToList();
+                .Select(z => (z, new ZoneSpeeds(RideValue(character, z), Value(character, z, SpeedKind.Fly)))).ToList();
     }
 
     /// <summary>
@@ -122,7 +125,7 @@ public sealed partial class SpeedBook
     {
         if (samples.Count == 0) return "no speed samples";
         var parts = new List<string>();
-        foreach (var kind in new[] { SpeedKind.Ride, SpeedKind.Fly })
+        foreach (var kind in Kinds)
         {
             var mine = samples.Where(s => s.Kind == kind).ToList();
             if (mine.Count == 0) continue;
@@ -142,7 +145,7 @@ public sealed partial class SpeedBook
                 continue;
             }
             var verdict = Add(character, zone, kind, median, MathF.Min(agreeing, RideWeighsAtMost));
-            var now = Measured(character, zone) is var m && (kind == SpeedKind.Fly ? m.Fly : m.Ride) is { } v ? $"{N(v)} y/s" : "not measured";
+            var now = Value(character, zone, kind) is { } v ? $"{N(v)} y/s" : "not measured";
             var (low, high) = Band(kind);
             parts.Add(head + verdict switch
             {
@@ -208,10 +211,15 @@ public sealed partial class SpeedBook
         lock (gate)
         {
             var parts = new List<string>();
-            foreach (var kind in new[] { SpeedKind.Ride, SpeedKind.Fly })
-                parts.Add(entries.TryGetValue((character, zone, kind), out var e) && e.Rides > 0
-                    ? $"{Name(kind)} {N(e.Value)} y/s ({e.Rides} {(e.Rides == 1 ? "ride" : "rides")})"
+            foreach (var kind in Kinds)
+            {
+                var measured = entries.TryGetValue((character, zone, kind), out var e) && e.Rides > 0;
+                // Rides with Jog only where there are some: they are a question for later reports, not a speed in use beside the other.
+                if (!measured && kind == SpeedKind.RideJogging) continue;
+                parts.Add(measured
+                    ? $"{Name(kind)} {N(e!.Value)} y/s ({e.Rides} {(e.Rides == 1 ? "ride" : "rides")})"
                     : $"{Name(kind)} not measured (assumed {N(Assumed(kind))} y/s)");
+            }
             return string.Join(", ", parts);
         }
     }
@@ -223,7 +231,10 @@ public sealed partial class SpeedBook
         return sorted.Length % 2 == 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
     }
 
-    private static string Name(SpeedKind kind) => kind == SpeedKind.Fly ? "fly" : "ride";
+    private static string Name(SpeedKind kind) => kind switch { SpeedKind.Fly => "fly", SpeedKind.RideJogging => "ride with Jog", _ => "ride" };
+
+    /// <summary>Every kind the book keeps, in the order the log lists them.</summary>
+    private static readonly SpeedKind[] Kinds = [SpeedKind.Ride, SpeedKind.RideJogging, SpeedKind.Fly];
 
     private static string N(float value) => value.ToString("0.00", CultureInfo.InvariantCulture);
 }

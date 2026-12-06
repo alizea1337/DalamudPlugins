@@ -64,7 +64,7 @@ public sealed partial class SpeedBook
                         clean = false;
                         continue;
                     }
-                    foreach (var kind in new[] { SpeedKind.Ride, SpeedKind.Fly })
+                    foreach (var kind in Kinds)
                     {
                         if (!zone.Value.TryGetProperty(Key(kind), out var saved)) continue;
                         if (Read(saved, kind, out var entry) is not { } ok) { clean = false; continue; }

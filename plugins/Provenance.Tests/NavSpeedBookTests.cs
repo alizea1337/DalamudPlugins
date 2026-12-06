@@ -296,6 +296,7 @@ public class NavSpeedBookTests
             book.Record(Mine, Lakeland, Ride(9f));
             book.Record(Mine, Lakeland, Ride(18.5f, SpeedKind.Fly));
             book.Record(Alt, Kholusia, Ride(12f));
+            book.Record(Alt, Lakeland, Ride(13f, SpeedKind.RideJogging));
             Assert.True(book.Dirty);
             Assert.True(book.TrySave(path, out warning));
             Assert.Null(warning);
@@ -305,6 +306,9 @@ public class NavSpeedBookTests
             Assert.Null(warning);
             Assert.Equal(book.Measured(Mine, Lakeland), again.Measured(Mine, Lakeland));
             Assert.Equal(book.Measured(Alt, Kholusia), again.Measured(Alt, Kholusia));
+            // Rides with Jog, kept apart, come back as such.
+            Assert.Equal(book.Line(Alt, Lakeland), again.Line(Alt, Lakeland));
+            Assert.Contains("ride with Jog", again.Line(Alt, Lakeland));
             // The ride kept aside came back too: a second ride at 9 takes the value there at once.
             again.Record(Mine, Lakeland, Ride(9f));
             Assert.Equal(9f, again.Measured(Mine, Lakeland).Ride!.Value, 1);
@@ -312,7 +316,7 @@ public class NavSpeedBookTests
             // Numbers only: the characters' ids and the zones' numbers as keys, and the fields' own names; never a name.
             var text = File.ReadAllText(path);
             var words = System.Text.RegularExpressions.Regex.Matches(text, "[a-zA-Z]+").Select(m => m.Value).Distinct();
-            Assert.All(words, w => Assert.Contains(w, new[] { "v", "characters", "ride", "fly", "value", "rides", "weight", "pending", "pendingWeight", "pendingFrom", "E" }));
+            Assert.All(words, w => Assert.Contains(w, new[] { "v", "characters", "ride", "fly", "rideJogging", "value", "rides", "weight", "pending", "pendingWeight", "pendingFrom", "E" }));
             Assert.Contains($"\"{Mine}\"", text);
         }
         finally { if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true); }

@@ -10,6 +10,11 @@ public enum SpeedKind : byte
     Ride,
     /// <summary>Flying.</summary>
     Fly,
+    /// <summary>
+    /// Riding on the ground with Jog's status on. Kept apart from <see cref="Ride"/>: whether Jog lasts onto the mount and speeds it isn't
+    /// known (no session measures it), so the debug log shows both and the book uses this only where no ride without Jog is measured.
+    /// </summary>
+    RideJogging,
 }
 
 /// <summary>One steady stretch: how fast the character went along it, and for how long.</summary>
@@ -81,7 +86,7 @@ public sealed class SpeedWatch
         }
         var step = at - last;
         pieceWay += step.Length();
-        if (kind == SpeedKind.Ride) step.Y = 0;
+        if (kind != SpeedKind.Fly) step.Y = 0;
         if (step.LengthSquared() > 1e-6f)
         {
             step = Vector3.Normalize(step);

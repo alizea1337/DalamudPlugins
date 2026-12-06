@@ -439,14 +439,29 @@ public class NavSprintTests
     }
 
     [Fact]
-    public void TheSpeedBookTakesNoRideWithJogOn()
+    public void ARideWithJogOnIsSampledApartAndTheBookPrefersRidesWithout()
     {
-        // Whether Jog lasts onto the mount, and whether it speeds the mount, isn't known: a ride with its status on gives no sample.
+        // Whether Jog lasts onto the mount, and whether it speeds the mount, isn't known (and no session measures it): a ride with its
+        // status on is still sampled, kept apart, and the debug log shows both kinds, so reports can tell later.
         var goal = new Vector3(0, 0, 150);
         var jogging = new Sim { Mounted = true, SprintReady = false, Jogging = true };
         var ride = Started(OnFoot(goal) with { Mounted = true, MayMount = true }, Walk(Vector3.Zero, goal));
         jogging.Run(ride, 30);
         Assert.Equal(TripPhase.Done, ride.Phase);
-        Assert.Empty(ride.SpeedSamples);
+        Assert.NotEmpty(ride.SpeedSamples);
+        Assert.All(ride.SpeedSamples, s => Assert.Equal(SpeedKind.RideJogging, s.Kind));
+
+        var book = new SpeedBook();
+        var line = book.Record(7, 132, ride.SpeedSamples);
+        Assert.Contains("ride with Jog", line);
+        // Only rides with Jog measured: those stand for the zone's riding speed.
+        Assert.Equal(12f, book.Measured(7, 132).Ride!.Value, 1);
+        // A ride without Jog too: its value is the zone's, whatever the rides with Jog said.
+        book.Add(7, 132, SpeedKind.RideJogging, 14f, 2);
+        book.Add(7, 132, SpeedKind.RideJogging, 14f, 2);
+        book.Add(7, 132, SpeedKind.Ride, 9f, 2);
+        book.Add(7, 132, SpeedKind.Ride, 9f, 2);
+        Assert.Equal(9f, book.Measured(7, 132).Ride!.Value, 1);
+        Assert.Contains("ride with Jog", book.Line(7, 132));
     }
 }
