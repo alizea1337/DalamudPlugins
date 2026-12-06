@@ -383,17 +383,19 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         }
         if (beforeEntry?.Invoke() is { } gear) { Hold(gear); return; }
         var forWindow = choice.Entries.Where(due.Contains).ToList();
-        if (forWindow.Count > 0)
+        DateTimeOffset? opensAt = forWindow.Count > 0 ? forWindow.Min(e => parked[e].Opens) : null;
+        if (opensAt is { } opening)
         {
-            var opens = forWindow.Min(e => parked[e].Opens).LocalDateTime.ToString("g", Provenance.Core.Logic.Text.Loc.Culture);
-            notes.Add(L($"Heading back for {Names(forWindow)}: the node opens at {opens} local time."));
+            var when = opening.LocalDateTime.ToString("g", Provenance.Core.Logic.Text.Loc.Culture);
+            notes.Add(L($"Heading back for {Names(forWindow)}: the node opens at {when} local time."));
         }
         // Every due entry has had its turn now: the ones the batch couldn't take (bags, gil, eight at most) are ordinary
         // candidates again, so they never stop this batch for a window that is already being worked on.
         foreach (var entry in due) parked.Remove(entry);
-        // Handing back only pays when there is other work to turn to meanwhile; a group going back for its window
-        // goes ahead (its run starts within the lead and the margin, and must not hand back again).
-        StartBatch(batcher, choice.Entries, now, handBack: forWindow.Count == 0 && ready.Count > 0);
+        // Handing back only pays when there is other work to turn to meanwhile. A group going back before its node opens
+        // goes ahead (its run starts within the lead and the margin, and must not hand back again); one that only got
+        // there after the opening may have missed the window, and may hand back rather than stand by the node again.
+        StartBatch(batcher, choice.Entries, now, handBack: !(now < opensAt) && ready.Count > 0);
     }
 
     /// <summary>The batch handed back for a closed timed node: its entries wait until shortly before the node opens.</summary>

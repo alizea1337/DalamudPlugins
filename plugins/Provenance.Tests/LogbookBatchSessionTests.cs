@@ -314,6 +314,19 @@ public class LogbookBatchSessionTests
     }
 
     [Fact]
+    public void A_group_that_reaches_its_node_after_the_opening_may_hand_back_again()
+    {
+        var (worker, run) = HandedBackForTheCane();
+        Frames(run, Now.AddMinutes(56));
+        Assert.True(worker.Stopping);
+        worker.Finished = true; // the last craft took until after the node opened (1:01)
+        Frames(run, Now.AddMinutes(62));
+
+        Assert.Equal(Ids(Cane), worker.Batches[2].Ids);
+        Assert.True(worker.Batches[2].HandBack); // the window may be over; standing by it again for an hour helps no one
+    }
+
+    [Fact]
     public void With_nothing_else_to_do_it_waits_and_says_when_the_window_opens()
     {
         var (worker, run) = HandedBackForTheCane();
