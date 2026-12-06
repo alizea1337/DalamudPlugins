@@ -15,7 +15,7 @@ namespace Provenance.Core.Logic.Nav.Move;
 /// stretch is then walked to the spot instead of to the goal, and the trip ends there (<see cref="Trip"/> stops within half a
 /// yalm of it, so the spot keeps <see cref="Inside"/> inside the range and the stop is inside it too). After
 /// <see cref="Tries"/> draws that don't fit, the end is as today. Where the map's ground stops short of the goal
-/// (<see cref="OffGround"/>) and leaves no room for a varied spot, the spot is the way's end itself: the nearest ground. Exact mode, an exact end (<see cref="TripRequest.PreciseEnd"/>),
+/// (<see cref="OffGround"/>) and no varied spot fits (no room, or every draw fails), the spot is the way's end itself: the nearest ground. Exact mode, an exact end (<see cref="TripRequest.PreciseEnd"/>),
 /// a range under <see cref="LeastRange"/> (a stand or a spot to be on) or over <see cref="MostRange"/> (an area to get into)
 /// keep today's end, and so does a re-plan after getting stuck.
 /// </summary>
@@ -142,7 +142,9 @@ internal static class EndSpot
             var placed = await WalkTo(maps, plan, last, from, spot, replaced + radius + LongerMost, cancel).ConfigureAwait(false);
             if (placed != null) return placed;
         }
-        return plan;
+        // No drawn spot fits (a raised node, whose margin leaves no room a yalm across from it): where the ground stops short of the
+        // goal, the trip walks onto its nearest ground rather than stopping on the way at its usual distance, out of the game's reach.
+        return Across(end, target) > OffGround ? plan with { EndSpot = end } : plan;
     }
 
     /// <summary>

@@ -432,6 +432,26 @@ public class NavEndSpotTests
     }
 
     [Fact]
+    public void ARaisedNodeWhereNoDrawnSpotFitsEndsOnTheNearestGround()
+    {
+        // A node 1.8 yalms up against a face (the Darksteel spawn at 310.1/309.9/-81.0 stands 1.5 up): a spot a yalm across from it is
+        // already past the raised margin, so every draw fails. The trip then walks onto the nearest ground rather than stopping on the
+        // way at its usual distance, nearly 3 yalms from the node, where the game refuses the click.
+        using var ground = Build(OpenWithCliff());
+        var maps = new RealMaps(ground);
+        var node = new Vector3(0.1f, 2f, 0);
+        var nearest = Way(Plan(maps, ToAnNpc(new Vector3(-30, 0, 2), node, 1.8f) with { VariedEnd = false }, TripVariation.ExactMode))[^1];
+        Assert.True(Across(nearest, node) > EndSpot.OffGround, "the test's node isn't off the ground");
+        var moved = ToAnNpc(new Vector3(-30, 0, 2), nearest, 1.8f) with { EndRange = 2.8f, FloorHint = node };
+        for (var seed = 1; seed <= 10; seed++)
+        {
+            var plan = Plan(maps, moved, new TripVariation(seed));
+            Assert.True(Vector3.Distance(Way(plan)[^1], nearest) < 0.05f, $"seed {seed}: ends at {Way(plan)[^1]}, not {nearest}");
+            Assert.Equal(Way(plan)[^1], plan.EndSpot);
+        }
+    }
+
+    [Fact]
     public void AfterGettingStuckOnTheWayToASpotNoLaterPlanDrawsASpotNearIt()
     {
         using var ground = Build(OpenWithDeck());
