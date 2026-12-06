@@ -39,6 +39,8 @@ public class NavSecondRouteTests
         public bool AvoidHangs;
         /// <summary>The search round a line comes back with the plain walk (as on a map whose polygons give it nothing else).</summary>
         public bool AvoidIgnoresLine;
+        /// <summary>The search round a line throws (a fault in the map's code).</summary>
+        public bool AvoidThrows;
         public int Avoided;
 
         public Task<NavAnswer<GroundPath?>> Walk(Vector3 from, Vector3 to, CancellationToken cancel)
@@ -48,6 +50,7 @@ public class NavSecondRouteTests
         {
             Avoided++;
             if (AvoidHangs) return new TaskCompletionSource<NavAnswer<GroundPath?>>().Task;
+            if (AvoidThrows) throw new InvalidOperationException("the map's search broke");
             if (AvoidIgnoresLine) return Walk(from, to, cancel);
             return Task.FromResult(new NavAnswer<GroundPath?>(NavStatus.Ready, ground.FindPath(from, to, rules: new NavRules { Avoid = new AvoidLine(avoid) })));
         }
@@ -252,9 +255,9 @@ public class NavSecondRouteTests
     /// Open ground and free air from 1.5 up, with a pillar taller than any flight from the ground up. A flight goes straight where the
     /// line is clear, otherwise round the pillar's nearer side (as the flight map's search would); walks are straight.
     /// </summary>
-    private sealed class Sky : ITripMaps
+    private sealed class Sky(Box3? pillar = null) : ITripMaps
     {
-        public readonly Box3 Pillar = new(new Vector3(-10, -1, 90), new Vector3(10, 200, 110));
+        public readonly Box3 Pillar = pillar ?? new(new Vector3(-10, -1, 90), new Vector3(10, 200, 110));
         private const float Margin = 1.5f;
         public int Flights;
 
@@ -368,5 +371,124 @@ public class NavSecondRouteTests
             var again = Plan(sky, InTheAir(new Vector3(side * 12, 20, 60)), trip.Variation with { Seed = s });
             Assert.Equal(side, Round(again));
         }
+    }
+
+    // Review fixes (ticket 14).
+
+    [Fact]
+    public void ARePlanNearTheGoalOrShortOfTimeStillKeepsTheSecondWaysSide()
+    {
+        // The goal 14 yalms past the pillar: the trip's ways are about 60 yalms; a re-plan 35 yalms out, nudged to the other side of the
+        // middle line (the plain way from there goes round the other side), or one with too little time for extra searches, must still
+        // go round the side the trip took.
+        using var ground = Build(Pillar());
+        var goal = new Vector3(14, 0, 0);
+        var maps = new GroundMaps(ground);
+        var seed = Enumerable.Range(1, 60).First(s => Plan(maps, OnFoot(West, goal), new TripVariation(s)).Kind == RouteKind.SecondGround);
+        var trip = new Trip(OnFoot(West, goal), seed: seed, openAhead: null);
+        var first = Plan(maps, OnFoot(West, goal), trip.Variation);
+        trip.Planned(first, 0);
+        var side = Side(Way(first));
+
+        var near = new Vector3(-14, 0, -side * 0.5f);
+        var plain = ground.FindPath(near, goal);
+        Assert.True(plain.Length < TripPlanner.SecondFrom, $"the plain way from the re-plan is {plain.Length:0.0} yalms");
+        Assert.Equal(-side, Side(plain.Corners));
+        for (var s = 1; s <= 6; s++)
+        {
+            var again = Plan(maps, OnFoot(near, goal), trip.Variation with { Seed = s });
+            Assert.Equal(RouteKind.SecondGround, again.Kind);
+            Assert.Equal(side, Side(Way(again)));
+        }
+
+        // No time left for extra searches: the kept way is searched all the same (two walks), not dropped.
+        var late = new GroundMaps(ground) { TimeLeft = TimeSpan.FromSeconds(0.5) };
+        var hurried = Plan(late, OnFoot(West, goal), trip.Variation);
+        Assert.Equal(RouteKind.SecondGround, hurried.Kind);
+        Assert.Equal(side, Side(Way(hurried)));
+        Assert.DoesNotContain(hurried.Candidates, c => c.Dropped);
+    }
+
+    [Fact]
+    public void ARePlanWhoseWayBendsRoundInAUStillGoesThroughItsPoint()
+    {
+        // A wall between the trip's start and its goal (both 5 yalms from it): either way goes out to an end of the wall and back, so the
+        // second way's point (at the wall's end) lies further from the goal than the trip itself does, though it is still ahead.
+        using var ground = Build(new ZoneScene.Builder()
+            .Floor(-60, -60, 60, 60, 0)
+            .Block(new Vector3(-20, 0, -0.5f), new Vector3(20, 6, 0.5f))
+            .Build());
+        var (start, goal) = (new Vector3(0, 0, -5), new Vector3(0, 0, 5));
+        var maps = new GroundMaps(ground);
+        static int EndSide(IReadOnlyList<Vector3> way) => MathF.Sign(way.OrderBy(p => MathF.Abs(p.Z)).First().X);
+        var seed = Enumerable.Range(1, 60).First(s => Plan(maps, OnFoot(start, goal), new TripVariation(s)).Kind == RouteKind.SecondGround);
+        var trip = new Trip(OnFoot(start, goal), seed: seed, openAhead: null);
+        var first = Plan(maps, OnFoot(start, goal), trip.Variation);
+        trip.Planned(first, 0);
+        var side = EndSide(Way(first));
+        var point = trip.Variation.Through!.Value;
+        Assert.True(Vector2.Distance(new(point.X, point.Z), new(goal.X, goal.Z)) > 10, $"the point {point} isn't out at the wall's end");
+
+        // A re-plan just after setting off, nudged to the other side (the plain way from there goes round the other end).
+        var nudged = start with { X = -side * 0.5f };
+        Assert.Equal(-side, EndSide(ground.FindPath(nudged, goal).Corners));
+        var again = Plan(maps, OnFoot(nudged, goal), trip.Variation);
+        Assert.Equal(RouteKind.SecondGround, again.Kind);
+        Assert.Equal(side, EndSide(Way(again)));
+
+        // Walking the way: the trip keeps the second way until it has gone past its point along the way, then the plain way from there.
+        var at = start;
+        var facing = 0f;
+        Vector3? switchedAt = null;
+        for (var t = 0.0; t < 30 && !trip.Over; t += 1 / 30.0)
+        {
+            var kept = trip.Variation;
+            if (kept.Keep == RouteKind.Ground && kept.Through == null) switchedAt ??= at;
+            else
+            {
+                Assert.Null(switchedAt);
+                Assert.Equal(RouteKind.SecondGround, kept.Keep);
+                Assert.Equal(point, kept.Through);
+            }
+            var order = trip.Tick(new TripSense(t, at, facing, Mounted: false, Flying: false, Diving: false, Busy: false, InCombat: false));
+            if (!order.Move) continue;
+            at += Heading.Direction(order.Heading) * (6f / 30);
+            facing = order.Heading;
+        }
+        Assert.NotNull(switchedAt);
+        Assert.True(Vector2.Distance(new(switchedAt.Value.X, switchedAt.Value.Z), new(point.X, point.Z)) < 8,
+            $"switched to the plain way at {switchedAt}, the point is {point}");
+    }
+
+    [Fact]
+    public void ASecondFlightOnlyWiderOnTheFirstsSideIsNoSecondFlight()
+    {
+        // The pillar reaches far out to the west: the only way round is its east side. A waypoint west lies inside it; one east gives the
+        // same pass as the first, only wider, which is no other flight.
+        var sky = new Sky(new Box3(new Vector3(-200, -1, 90), new Vector3(10, 200, 110)));
+        for (var seed = 1; seed <= 6; seed++)
+        {
+            var plan = Plan(sky, Afar(), new TripVariation(seed));
+            Assert.Equal(RouteKind.Flight, plan.Kind);
+            Assert.DoesNotContain(plan.Candidates, c => c.Kind == RouteKind.SecondFlight);
+            Assert.Contains("second flight: it only passes wider on the first's side", RouteChoice.Line(plan));
+        }
+        // Round the pillar in the middle, the second flight passes the other side.
+        var open = new Sky();
+        for (var seed = 1; seed <= 6; seed++)
+        {
+            var plan = Plan(open, Afar(), new TripVariation(seed));
+            Assert.Contains(plan.Candidates, c => c.Kind == RouteKind.SecondFlight);
+        }
+    }
+
+    [Fact]
+    public void ASecondWaySearchThatFailsLeavesTheWayThatWorks()
+    {
+        using var ground = Build(Pillar());
+        var maps = new GroundMaps(ground) { AvoidThrows = true };
+        var plan = Plan(maps, OnFoot(West, East), new TripVariation(3));
+        Assert.Equal(RouteKind.Ground, plan.Kind);
+        Assert.Contains("second ground: its search failed (InvalidOperationException)", RouteChoice.Line(plan));
     }
 }

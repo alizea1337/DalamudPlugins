@@ -42,6 +42,12 @@ public interface ITripMaps
     AirPath Fly(Vector3 from, Vector3 to, AirMode mode);
 
     /// <summary>
+    /// A flight between two free points that stops when <paramref name="cancel"/> is cancelled (no path then): for an extra search whose
+    /// time ran out, so it doesn't keep a core busy for nothing. A map whose flight search can't stop early answers as <see cref="Fly"/>.
+    /// </summary>
+    AirPath Fly(Vector3 from, Vector3 to, AirMode mode, CancellationToken cancel) => Fly(from, to, mode);
+
+    /// <summary>
     /// The height of walkable ground straight below a free point, when the free space reaches down to it (nothing
     /// solid between) within <paramref name="depth"/>; null otherwise.
     /// </summary>
@@ -643,19 +649,35 @@ public static class TripPlanner
     /// <summary>
     /// An extra candidate's search, once a way that works is there: run only while the plan's time allows
     /// (<see cref="ITripMaps.SearchTime"/>, and what is left of <see cref="ExtraMost"/> after the plan's other extra searches) and
-    /// dropped (null), not waited for, when it runs out. The search is started on the thread pool, so even one that doesn't wait on
-    /// anything (a flight search) is let go when its time is up. The trip's own cancelling still cancels it.
+    /// dropped (null, and <paramref name="kind"/> noted as dropped), not waited for, when it runs out. The search is started on the
+    /// thread pool, so even one that doesn't wait on anything (a flight search) is let go when its time is up. The trip's own
+    /// cancelling still cancels it. A search that fails (throws) is noted for the log and gives no candidate: the plan keeps the way
+    /// that works.
     /// </summary>
-    private static async Task<T?> Extra<T>(ITripMaps maps, Ways ways, Func<CancellationToken, Task<T>> search, CancellationToken cancel) where T : class
+    private static async Task<T?> Extra<T>(ITripMaps maps, Ways ways, RouteKind kind, Func<CancellationToken, Task<T>> search, CancellationToken cancel)
+        where T : class
     {
         var left = maps.SearchTime;
         var share = ExtraMost - ways.ExtraSpent;
-        if (left != Timeout.InfiniteTimeSpan && (left < ExtraLeast || share < ExtraLeast)) return null;
+        if (left != Timeout.InfiniteTimeSpan && (left < ExtraLeast || share < ExtraLeast))
+        {
+            ways.Dropped.Add(kind);
+            return null;
+        }
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancel);
         if (left != Timeout.InfiniteTimeSpan) budget.CancelAfter(left < share ? left : share);
         var clock = System.Diagnostics.Stopwatch.StartNew();
         try { return await Task.Run(() => search(budget.Token), budget.Token).WaitAsync(budget.Token).ConfigureAwait(false); }
-        catch (OperationCanceledException) when (!cancel.IsCancellationRequested) { return null; }
+        catch (OperationCanceledException) when (!cancel.IsCancellationRequested)
+        {
+            ways.Dropped.Add(kind);
+            return null;
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            ways.Passed.Add($"{RouteChoice.Name(kind)}: its search failed ({e.GetType().Name})");
+            return null;
+        }
         finally { ways.ExtraSpent += clock.Elapsed; }
     }
 
@@ -750,14 +772,14 @@ public static class TripPlanner
             var walks = new MapWalks(maps, r.To);
             var routed = required
                 ? await LinkPlanner.Plan(walks, r.From, r.To, r.Range, links, cancel, direct, cost: linkCost).ConfigureAwait(false)
-                : await Extra(maps, ways, budget => LinkPlanner.Plan(walks, r.From, r.To, r.Range, links, budget, direct, ceiling, linkCost), cancel).ConfigureAwait(false);
-            if (routed == null) ways.Dropped.Add(RouteKind.Links);
-            else if (routed.Route is { Links.Count: > 0 } route)
+                : await Extra(maps, ways, RouteKind.Links, budget => LinkPlanner.Plan(walks, r.From, r.To, r.Range, links, budget, direct, ceiling, linkCost), cancel).ConfigureAwait(false);
+            // (Null: the extra search was dropped or failed, noted as such.)
+            if (routed?.Route is { Links.Count: > 0 } route)
             {
                 ways.Add(RouteKind.Links, ViaLinks(maps, r, route, note, turns));
                 viaLinks = true;
             }
-            else
+            else if (routed != null)
             {
                 if (!onFoot && walks.GoalBehindGate) why = ClosedGate;
                 passing |= routed.Passing;
@@ -768,15 +790,19 @@ public static class TripPlanner
         if (onFoot) ways.Add(RouteKind.Ground, Walked(r, corners, drop, downCrossings, ground, length, stuck, note, turns), fallback: viaLinks && crossesRepeatedSpot);
         // A second way on the ground: not for a walk off a ledge or one across a spot it failed at again and again (its way round is
         // the links', or none), and only for a walk long enough to have another that bends (a straight walk crosses open ground: there
-        // is no other way worth taking).
-        if (onFoot && drop < 0 && !crossesRepeatedSpot && length >= SecondFrom && corners.Count > 2 && SecondWanted(variation, RouteKind.SecondGround))
+        // is no other way worth taking). A re-plan of a trip on its second way looks for that way through its point however short or
+        // straight the plain way from here is, and waits for it as for the first way (two walks): dropped, the trip would switch sides.
+        var keptGround = KeptPoint(variation, RouteKind.SecondGround);
+        if (onFoot && drop < 0 && !crossesRepeatedSpot && (keptGround != null || length >= SecondFrom && corners.Count > 2)
+            && SecondWanted(variation, RouteKind.SecondGround))
         {
-            var through = variation.Keep == RouteKind.SecondGround ? variation.Through : null;
-            var second = await Extra(maps, ways, budget => SecondGround(maps, r, corners, through, note, turns, budget), cancel).ConfigureAwait(false);
-            if (second == null) ways.Dropped.Add(RouteKind.SecondGround);
-            else if (second.Plan != null) ways.Add(RouteKind.SecondGround, second.Plan);
-            else if (second.Continues) ways.KeepInstead = RouteKind.Ground;
-            else if (second.Why.Length > 0) ways.Passed.Add($"{RouteChoice.Name(RouteKind.SecondGround)}: {second.Why}");
+            var second = keptGround != null
+                ? await SecondGround(maps, r, corners, keptGround, note, turns, cancel).ConfigureAwait(false)
+                : await Extra(maps, ways, RouteKind.SecondGround, budget => SecondGround(maps, r, corners, null, note, turns, budget), cancel).ConfigureAwait(false);
+            // (Null: the extra search was dropped or failed, noted as such.)
+            if (second?.Plan != null) ways.Add(RouteKind.SecondGround, second.Plan);
+            else if (second?.Continues == true) ways.KeepInstead = RouteKind.Ground;
+            else if (second is { Why.Length: > 0 }) ways.Passed.Add($"{RouteChoice.Name(RouteKind.SecondGround)}: {second.Why}");
         }
         if (ways.Found.Count > 0) return null;
         if (failure != null) return MapFailure(failure, passing);
@@ -820,6 +846,9 @@ public static class TripPlanner
     private static bool SecondWanted(TripVariation variation, RouteKind kind)
         => !variation.Exact && !variation.TakeBest && (variation.Keep == null || variation.Keep == kind);
 
+    /// <summary>The point a re-plan's kept second way of <paramref name="kind"/> goes through (<see cref="TripVariation.Through"/>), or null.</summary>
+    private static Vector3? KeptPoint(TripVariation variation, RouteKind kind) => variation.Keep == kind ? variation.Through : null;
+
     /// <summary>
     /// A second way found, or why there is none in a few words for the log (empty: nothing worth saying); <paramref name="Continues"/>: on a
     /// re-plan keeping the second way, the plain way is now that same way.
@@ -827,13 +856,13 @@ public static class TripPlanner
     private sealed record Second(TripPlan? Plan, string Why, bool Continues = false);
 
     /// <summary>
-    /// On a re-plan keeping the second way, the way through its point (<paramref name="point"/>, <see cref="TripVariation.Through"/>) against
-    /// the plain way from here: the plain way is the same way now (the second's own continuation) where the two run together, or where the
-    /// point lies behind (no nearer the goal across than where the trip is: going through it would double back); otherwise the way through
-    /// the point is the second way still ahead.
+    /// On a re-plan keeping the second way, the way through its point (<see cref="TripVariation.Through"/>) against the plain way from here:
+    /// the plain way is the same way now (the second's own continuation) where the two run together; otherwise the way through the point is
+    /// the second way still ahead. Whether the point is already behind is the trip's to say (it knows how far along the way it has come,
+    /// <see cref="Trip.Variation"/>): measured flat against the goal, a way bending round in a U would count its point passed too early.
     /// </summary>
-    private static bool PlainContinues(IReadOnlyList<Vector3> plain, IReadOnlyList<Vector3> viaPoint, float within, Vector3 here, Vector3 point, Vector3 goal)
-        => RouteOverlap.Shared(plain, viaPoint, within) > RouteOverlap.MostShared || Flat(point, goal) >= Flat(here, goal);
+    private static bool PlainContinues(IReadOnlyList<Vector3> plain, IReadOnlyList<Vector3> viaPoint, float within)
+        => RouteOverlap.Shared(plain, viaPoint, within) > RouteOverlap.MostShared;
 
     /// <summary>
     /// A second way on the ground, really another than the first (<paramref name="first"/>'s corners; <see cref="RouteOverlap"/>): the map's
@@ -852,9 +881,12 @@ public static class TripPlanner
         {
             var (way, stuckThere) = await ViaPoint(kept).ConfigureAwait(false);
             if (way == null) return new(null, "the way through its point no longer works");
-            if (PlainContinues(first, way.Corners, RouteOverlap.Within, r.From, kept, r.To)) return new(null, "", Continues: true);
+            if (PlainContinues(first, way.Corners, RouteOverlap.Within)) return new(null, "", Continues: true);
+            // The same checks as any second way's: it gets there, crosses no spot the trip failed at again and again, and doesn't end
+            // up on a ledge over the goal.
             var (onFoot, _, _) = Judge(way, r.To, r.Range, maps);
-            return onFoot ? new(Walked(r, way.Corners, -1, Array.Empty<GroundCrossing>(), way, way.Length, stuckThere, note, turns) with { Through = kept }, "")
+            return onFoot && !way.CrossesRepeatedSpot && UpOnALedge(maps, way, r.To) == null
+                ? new(Walked(r, way.Corners, -1, Array.Empty<GroundCrossing>(), way, way.Length, stuckThere, note, turns) with { Through = kept }, "")
                 : new(null, "the way through its point no longer works");
         }
         var avoiding = await maps.WalkAvoiding(r.From, r.To, first, cancel).ConfigureAwait(false);
@@ -988,14 +1020,19 @@ public static class TripPlanner
     private static async Task AddSecondFlight(ITripMaps maps, TripRequest r, Ways ways, FlightMade made, TripPlan first, CancellationToken cancel, Turns turns,
         TripVariation variation, TripTimeModel model)
     {
-        // A straight flight found crosses open air: through any waypoint it would be pulled straight again (no other flight).
-        if (made.Mode != AirMode.Fly || made.Path.Length < SecondFrom || made.Path.Points.Count <= 2 || !SecondWanted(variation, RouteKind.SecondFlight)) return;
-        var through = variation.Keep == RouteKind.SecondFlight ? variation.Through : null;
-        var second = await Extra(maps, ways, budget => SecondFlight(maps, r, made, first, through, budget, turns, variation, model), cancel).ConfigureAwait(false);
-        if (second == null) ways.Dropped.Add(RouteKind.SecondFlight);
-        else if (second.Plan != null) ways.Add(RouteKind.SecondFlight, second.Plan);
-        else if (second.Continues) ways.KeepInstead = RouteKind.Flight;
-        else if (second.Why.Length > 0) ways.Passed.Add($"{RouteChoice.Name(RouteKind.SecondFlight)}: {second.Why}");
+        // A straight flight found crosses open air: through any waypoint it would be pulled straight again (no other flight). A re-plan
+        // of a trip on its second flight looks for it through its waypoint however short or straight the plain flight from here is, and
+        // waits for it (two flight searches): dropped, the trip would switch sides.
+        var through = KeptPoint(variation, RouteKind.SecondFlight);
+        if (made.Mode != AirMode.Fly || through == null && (made.Path.Length < SecondFrom || made.Path.Points.Count <= 2) || !SecondWanted(variation, RouteKind.SecondFlight))
+            return;
+        var second = through != null
+            ? await SecondFlight(maps, r, made, first, through, cancel, turns, variation, model).ConfigureAwait(false)
+            : await Extra(maps, ways, RouteKind.SecondFlight, budget => SecondFlight(maps, r, made, first, null, budget, turns, variation, model), cancel).ConfigureAwait(false);
+        // (Null: the extra search was dropped or failed, noted as such.)
+        if (second?.Plan != null) ways.Add(RouteKind.SecondFlight, second.Plan);
+        else if (second?.Continues == true) ways.KeepInstead = RouteKind.Flight;
+        else if (second is { Why.Length: > 0 }) ways.Passed.Add($"{RouteChoice.Name(RouteKind.SecondFlight)}: {second.Why}");
     }
 
     /// <summary>
@@ -1027,20 +1064,27 @@ public static class TripPlanner
             cancel.ThrowIfCancellationRequested();
             if (free is not { } waypoint) continue;
             var (toWaypoint, takeOff) = TakeOffTowards(maps, r, made.Start, waypoint, model, variation);
-            toWaypoint ??= maps.Fly(made.Start, waypoint, AirMode.Fly);
+            toWaypoint ??= maps.Fly(made.Start, waypoint, AirMode.Fly, cancel);
             if (!toWaypoint.Complete) continue;
-            var onward = maps.Fly(toWaypoint.Points[^1].Position, made.End, AirMode.Fly);
+            var onward = maps.Fly(toWaypoint.Points[^1].Position, made.End, AirMode.Fly, cancel);
             if (!onward.Complete || toWaypoint.Points.Any(p => p.Medium != AirMedium.Air) || onward.Points.Any(p => p.Medium != AirMedium.Air)) continue;
             var points = toWaypoint.Points.Select(p => p.Position).ToList();
             points.AddRange(onward.Points.Skip(1).Select(p => p.Position));
             var (pulled, _) = RouteJoin.Straighten(points, new HashSet<int>(), maps.AirTurnClear);
             if (pulled.Count < 2 || !maps.AirPathClear(pulled)) continue;
-            if (through != null && PlainContinues(line, [.. takeOff.Corners, .. pulled], RouteOverlap.AirWithin, r.From, waypoint, r.To))
+            if (through != null && PlainContinues(line, [.. takeOff.Corners, .. pulled], RouteOverlap.AirWithin))
                 return new(null, "", Continues: true);
             var shared = RouteOverlap.Shared(line, [.. takeOff.Corners, .. pulled], RouteOverlap.AirWithin);
             if (shared > RouteOverlap.MostShared)
             {
                 why = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"shares {shared * 100:0} % with the first");
+                continue;
+            }
+            // Round the same side as the first, only wider, is the same pass: a second flight passes the other side of what the first
+            // goes round (or inside it). Not asked of a kept second flight (its side was settled when it was first taken).
+            if (through == null && WiderOnTheSameSide(flown, pulled, made.Start, made.End))
+            {
+                why = "it only passes wider on the first's side";
                 continue;
             }
             var pulledLength = Length(pulled);
@@ -1150,6 +1194,30 @@ public static class TripPlanner
     }
 
     private static float Flat(Vector3 a, Vector3 b) => Vector2.Distance(new Vector2(a.X, a.Z), new Vector2(b.X, b.Z));
+
+    /// <summary>A flight bending less than this far to one side of the straight line at its middle goes straight there (starting value).</summary>
+    internal const float BendsFrom = 1f;
+
+    /// <summary>
+    /// Whether <paramref name="second"/> passes the same side of the straight line from <paramref name="from"/> to <paramref name="to"/> as
+    /// <paramref name="first"/> bends to, and at least as far out, at their middles (flat): the same pass round the same thing, only wider.
+    /// A first flight with no bend at its middle has no side.
+    /// </summary>
+    internal static bool WiderOnTheSameSide(IReadOnlyList<Vector3> first, IReadOnlyList<Vector3> second, Vector3 from, Vector3 to)
+    {
+        var a = Across(first, from, to);
+        var b = Across(second, from, to);
+        return MathF.Abs(a) >= BendsFrom && MathF.Sign(a) == MathF.Sign(b) && MathF.Abs(b) >= MathF.Abs(a);
+
+        // How far the line's middle lies to the left (+) or right (-) of the straight line, flat.
+        static float Across(IReadOnlyList<Vector3> line, Vector3 from, Vector3 to)
+        {
+            var ahead = new Vector2(to.X - from.X, to.Z - from.Z);
+            if (ahead.LengthSquared() < 1e-4f || At(line, Length(line) / 2) is not { } middle) return 0;
+            ahead = Vector2.Normalize(ahead);
+            return Vector2.Dot(new Vector2(middle.X - from.X, middle.Z - from.Z), new Vector2(-ahead.Y, ahead.X));
+        }
+    }
 
     private static float Length(IReadOnlyList<Vector3> points)
     {

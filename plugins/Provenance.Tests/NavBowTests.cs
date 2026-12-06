@@ -682,6 +682,25 @@ public class NavBowTests
         Assert.Contains(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"taken as shaped: {ridden.Seconds:0.0} s"), RouteChoice.Line(ridden));
     }
 
+    [Fact]
+    public void AWalkOffsEdgeFollowsItsCornerWhenBowsAddPointsBeforeIt()
+    {
+        // A long walk to a ledge's edge, then down 2 yalms and on: the edge and the corners either side of it are pinned, the long
+        // stretches before them bow. The walk-off's index must still name the edge (Sprint and the check of the edge read it).
+        Vector3[] corners = [Start, new(0, 0, 100), new(0, 0, 200), new(0, 0, 202), new(0, -2, 204), new(0, -2, 210)];
+        var leg = new TripLeg(LegKind.Walk, corners, Drop: 3) { Pinned = new HashSet<int> { 2, 3, 4 } };
+        var plan = new TripPlan([leg], false, "", null);
+        var bowed = 0;
+        for (var seed = 1; seed <= 20; seed++)
+        {
+            var shaped = Assert.Single(HumanisingPass.Run(new OpenMaps(), plan, new TripVariation(seed)).Legs);
+            if (shaped.Points.Count > corners.Length) bowed++;
+            Assert.Equal(corners[3], shaped.Points[shaped.Drop]);
+            Assert.Equal(corners[4], shaped.Points[shaped.Drop + 1]);
+        }
+        Assert.True(bowed > 0, "no seed bowed the stretches before the edge");
+    }
+
     private static float Length(IReadOnlyList<Vector3> way)
     {
         var sum = 0f;

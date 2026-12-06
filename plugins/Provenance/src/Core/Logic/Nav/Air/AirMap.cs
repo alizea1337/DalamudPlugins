@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Numerics;
+using System.Threading;
 
 namespace Provenance.Core.Logic.Nav.Air;
 
@@ -398,13 +399,14 @@ public sealed class AirMap
     /// A path from one free point to another. The same request always gives the same path. Where there is none the
     /// answer says so and why; it is never a path that stops short.
     /// </summary>
-    public AirPath Find(Vector3 from, Vector3 to, AirMode mode = AirMode.Fly)
+    /// <param name="cancel">A search no longer wanted stops early, with no path (an extra search whose time ran out).</param>
+    public AirPath Find(Vector3 from, Vector3 to, AirMode mode = AirMode.Fly, CancellationToken cancel = default)
     {
         Prepare();
         if (!searches.TryTake(out var search)) search = new AirSearch(this);
         try
         {
-            return search.Find(from, to, mode);
+            return search.Find(from, to, mode, cancel);
         }
         finally
         {

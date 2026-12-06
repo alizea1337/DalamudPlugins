@@ -143,6 +143,23 @@ public class NavFilterTests
     }
 
     [Fact]
+    public void ASecondWayKeepsAwayFromTheFirstsLineOnALinkStepToo()
+    {
+        // The drop across the gap is the first way (20 yalms against about 54 round the U). Looking for a second way that keeps away
+        // from that line, the drop right on it costs as much more as walking along the line would: the way round is taken.
+        using var map = Build(U(20), Over(LinkKind.Drop));
+        var first = map.FindPath(Start, Goal);
+        Assert.True(Took(first, 1));
+
+        var second = map.FindPath(Start, Goal, rules: new NavRules { Avoid = new AvoidLine(first.Corners) });
+
+        Assert.Equal(PathEnd.Complete, second.End);
+        Assert.False(Took(second, 1), $"the drop on the first way's line was taken again: {second.Length:0.0} yalms");
+        // The cost the search added stays out of the way's routing cost (what it costs to walk).
+        Assert.Equal(second.Length, second.RoutingCost, 1);
+    }
+
+    [Fact]
     public void WithNoLinksOrCostsItAnswersAsDetoursDefaultFilterDid()
     {
         // Ground, a pool (swum, half as dear again), a ramp and a block: every polygon, and every step from one to the next.

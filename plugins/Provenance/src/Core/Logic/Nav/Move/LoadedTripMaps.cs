@@ -43,6 +43,8 @@ public sealed class LoadedTripMaps(GroundMap ground, AirMap? air, ZoneFixes fixe
 
     public AirPath Fly(Vector3 from, Vector3 to, AirMode mode) => air?.Find(from, to, mode) ?? AirPath.None(AirReason.StartNotFree);
 
+    public AirPath Fly(Vector3 from, Vector3 to, AirMode mode, CancellationToken cancel) => air?.Find(from, to, mode, cancel) ?? AirPath.None(AirReason.StartNotFree);
+
     public bool? SmallIsland(Vector3 point) => ground.SmallIsland(point);
 
     public bool GroundTurnClear(Vector3 from, Vector3 to)

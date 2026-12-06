@@ -94,6 +94,7 @@ internal static class HumanisingPass
             changed[i] = leg with
             {
                 Points = points, Pinned = pinned, Turn = 0, TurnRoom = room ?? leg.TurnRoom, TurnOut = swing ?? leg.TurnOut, Raised = lifts ?? leg.Raised,
+                Drop = DropAt(leg, points, pinned),
             };
         }
         var side = bows?.Side ?? 0;
@@ -101,6 +102,20 @@ internal static class HumanisingPass
         // The legs' lengths changed: their times and the estimate with them. The candidate keeps the seconds it was scored with,
         // so the log shows the choice as it was made (the shaped way's time is logged beside it).
         return plan.Reestimated(changed, candidateFollows: false) with { BowSide = side, Raise = raise };
+    }
+
+    /// <summary>
+    /// A walk off a ledge's edge corner (<see cref="TripLeg.Drop"/>) at its index in the shaped points: the edge is pinned, so it is the
+    /// same point, only moved along by the points added before it (Sprint and the walk-off read it against the points walked). -1 for none.
+    /// </summary>
+    private static int DropAt(TripLeg leg, IReadOnlyList<Vector3> points, IReadOnlySet<int> pinned)
+    {
+        if (leg.Drop < 0 || leg.Drop >= leg.Points.Count) return leg.Drop;
+        var edge = leg.Points[leg.Drop];
+        foreach (var c in pinned)
+            if (c >= 0 && c < points.Count && points[c] == edge) return c;
+        // Never expected (a pinned corner never moves and keeps its place in the order): as it was.
+        return leg.Drop;
     }
 
     /// <summary>A point of an arc keeps the least distance off the map's edge that a moved corner keeps (0.8 off the real wall).</summary>

@@ -277,6 +277,8 @@ internal sealed unsafe partial class Travel
         }
         what = description;
         teleportClock.CutShort();
+        // A cast running as the trip starts (the clock only sees frames while a trip runs): a teleport waits for it to be over.
+        teleportClock.Frame(Seconds, Services.Condition[ConditionFlag.Casting], GameState.AreaLoads.Loading);
         territory = territoryId;
         approx = approximateXz;
         approxHeight = height;

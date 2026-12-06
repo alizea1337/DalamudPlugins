@@ -285,9 +285,50 @@ public sealed partial class Trip
     /// </summary>
     public TripVariation Variation => variation with
     {
-        Keep = stuckReplan ? null : Chosen, Through = stuckReplan ? null : through, TakeBest = stuckReplan, BowSide = bowSide, Raise = raise,
+        Keep = stuckReplan ? null : PassedThrough() ? Plain(Chosen) : Chosen, Through = stuckReplan || PassedThrough() ? null : through,
+        TakeBest = stuckReplan, BowSide = bowSide, Raise = raise,
         RaisedBy = RaisedNow(), EndSpot = endSpot, Landing = landing, BlockedEnd = blockedEnd, BlockedLanding = blockedLanding,
     };
+
+    /// <summary>
+    /// Whether the second way's point is behind the trip, measured along the way it follows (the corner nearest the point passed, or a later
+    /// leg): from there on its way is the plain way from where it is, and a re-plan keeps the plain kind. Measured along the way, not by how
+    /// far the point lies from the goal, so a way that bends round in a U still goes through its point.
+    /// </summary>
+    private bool PassedThrough()
+    {
+        if (through == null || Chosen is not { } chosen || !RouteChoice.IsSecond(chosen)) return false;
+        if (throughPassed) return true;
+        if (throughAt is not { } at) return false;
+        return leg > at.Leg || leg == at.Leg && follower != null && follower.Next > at.Corner;
+    }
+
+    /// <summary>The plain kind of a second way (the ground for the second ground, the flight for the second flight); any other as it is.</summary>
+    private static RouteKind? Plain(RouteKind? kind) => kind switch
+    {
+        RouteKind.SecondGround => RouteKind.Ground,
+        RouteKind.SecondFlight => RouteKind.Flight,
+        _ => kind,
+    };
+
+    /// <summary>The leg and corner of <paramref name="legs"/> nearest <paramref name="point"/> (walks and flights only), or null.</summary>
+    private static (int Leg, int Corner)? Nearest(IReadOnlyList<TripLeg> legs, Vector3 point)
+    {
+        (int, int)? best = null;
+        var least = float.MaxValue;
+        for (var l = 0; l < legs.Count; l++)
+        {
+            if (legs[l].Kind is not (LegKind.Walk or LegKind.Fly)) continue;
+            for (var c = 0; c < legs[l].Points.Count; c++)
+            {
+                var d = Vector3.DistanceSquared(legs[l].Points[c], point);
+                if (d >= least) continue;
+                least = d;
+                best = (l, c);
+            }
+        }
+        return best;
+    }
 
     /// <summary>
     /// How far the mount cruises above the flight map's line where it is now (the raise of the flight being flown there, null when
@@ -307,6 +348,10 @@ public sealed partial class Trip
     private Vector3? endSpot;
     /// <summary>The point the second way the trip chose passes through (null: none), kept for re-plans that keep it.</summary>
     private Vector3? through;
+    /// <summary>Where on the legs being followed the second way passes its point (the leg, and the corner nearest the point); null: not on them.</summary>
+    private (int Leg, int Corner)? throughAt;
+    /// <summary>The trip has gone past the second way's point (or a re-plan found the plain way from here to be that way): it is behind.</summary>
+    private bool throughPassed;
     /// <summary>The varied spot the trip got stuck on the way to (null: none): no later plan ends near it.</summary>
     private Vector3? blockedEnd;
     /// <summary>The drawn landing the trip had when it got stuck (null: none): no later plan draws a landing near it.</summary>
@@ -430,8 +475,15 @@ public sealed partial class Trip
         Estimate ??= plan.Estimate;
         if (stuckReplan) Chosen = plan.Kind ?? Chosen;
         else Chosen ??= plan.Kind;
-        // The second way's point, from the plan that took it (a later one through the same point says it again).
-        if (plan.Kind == Chosen && plan.Through is { } passes) through = passes;
+        // The second way's point, from the plan that took it (a later one through the same point says it again), and where on the new
+        // legs it is passed. A re-plan that took the plain kind instead found the plain way from here to be the second way's own rest.
+        if (plan.Kind == Chosen && plan.Through is { } passes)
+        {
+            through = passes;
+            throughAt = Nearest(plan.Legs, passes);
+            throughPassed = false;
+        }
+        else if (Chosen is { } kept && RouteChoice.IsSecond(kept) && plan.Kind == Plain(kept)) throughPassed = true;
         if (plan.BowSide != 0) bowSide ??= plan.BowSide;
         raise ??= plan.Raise;
         // Every plan says where it ends: a re-plan keeps the spot while it still fits, a new goal may need another or none.

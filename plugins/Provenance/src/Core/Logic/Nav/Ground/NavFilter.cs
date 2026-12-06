@@ -151,12 +151,14 @@ public sealed class NavFilter : IDtQueryFilter
         if (retryDirections != null && retryDirections.TryGetValue(curRef, out var headings))
             foreach (var direction in headings)
                 if (Vector3.Dot(to - from, direction) > 1e-5f) { retry = 1_000_000f; break; }
+        // A second way keeps away from the first's line on every step, a jump, a drop or a door beside it included (else it would favour
+        // a jump next to the first way's corridor).
+        var avoid = rules.Avoid is { } line ? line.Extra(from, to) + (avoidPolygons?.Contains(curRef) == true ? AvoidLine.Factor * length : 0) : 0;
         if (curPoly.GetPolyType() == DtPolyTypes.DT_POLYTYPE_OFFMESH_CONNECTION && GroundTileBuilder.KindOfArea(curPoly.GetArea()) is { } kind)
         {
-            return retry + LinkCost(kind, length) + rules.Extra(from, to, LinkId(curTile, curPoly), kind == LinkKind.WalkOver);
+            return retry + LinkCost(kind, length) + rules.Extra(from, to, LinkId(curTile, curPoly), kind == LinkKind.WalkOver) + avoid;
         }
         var cost = curPoly.GetArea() == GroundTileBuilder.DetourWater ? length * swimCost : length * 1f;
-        var avoid = rules.Avoid is { } line ? line.Extra(from, to) + (avoidPolygons?.Contains(curRef) == true ? AvoidLine.Factor * length : 0) : 0;
         return retry + cost + rules.Extra(from, to) + avoid;
     }
 

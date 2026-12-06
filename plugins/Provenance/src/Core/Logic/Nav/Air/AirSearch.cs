@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using System.Threading;
 
 namespace Provenance.Core.Logic.Nav.Air;
 
@@ -62,7 +63,8 @@ internal sealed class AirSearch
 
     public AirSearch(AirMap map) => this.map = map;
 
-    public AirPath Find(Vector3 from, Vector3 to, AirMode mode)
+    /// <param name="cancel">Looked at every so many places settled: a search no longer wanted stops there with no path.</param>
+    public AirPath Find(Vector3 from, Vector3 to, AirMode mode, CancellationToken cancel = default)
     {
         int start = map.Locate(from, mode), goal = map.Locate(to, mode);
         if (start < 0) return AirPath.None(AirReason.StartNotFree);
@@ -100,7 +102,7 @@ internal sealed class AirSearch
             state[at] |= Closed;
             settled++;
             if (place[at] == goal) return Finish(at, to, settled);
-            if (settled >= map.Settings.SearchLimit) break;
+            if (settled >= map.Settings.SearchLimit || (settled & 1023) == 0 && cancel.IsCancellationRequested) break;
             Expand(at, goal, to, mode);
         }
         return AirPath.None(AirReason.SearchLimit, settled);
