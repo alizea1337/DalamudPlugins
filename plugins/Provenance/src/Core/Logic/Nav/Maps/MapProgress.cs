@@ -41,7 +41,7 @@ public enum FlightState : byte
 /// </summary>
 public readonly record struct MapProgress(uint Territory, MapPhase Phase, int TilesDone, int TilesTotal, FlightState Flight)
 {
-    /// <summary>Nothing is built: the switch is off.</summary>
+    /// <summary>Nothing is built: the maps aren't switched on (before the first frame, or in the lab tool).</summary>
     public static MapProgress Off => new(0, MapPhase.Off, 0, 0, FlightState.NotHere);
 
     /// <summary>0 to 100.</summary>

@@ -16,7 +16,7 @@ public static class SpotStands
     /// <summary>A stand this far from the old one counts as another position for wary fish (GBR's MinRelocationDistance).</summary>
     public const float MinRelocation = 10f;
 
-    /// <summary>At the stand: this close across the ground (vnavmesh stops within about a yalm).</summary>
+    /// <summary>At the stand: this close across the ground (a trip arrives within a yalm, and a landing may slide a little).</summary>
     public const float StandRange = 1.5f;
 
     /// <summary>At the stand: at most this far above or below (another level, a pier over the water, is further).</summary>

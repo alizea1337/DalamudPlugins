@@ -18,7 +18,7 @@ namespace Provenance.Modules.Tribes.Run;
 /// Gets the character to a spot of an allied-society quest, through the portals the trip needs: into a sub-zone
 /// (Zirgorteh the Open-armed, Elysion) and back out, and across a zone to the parts only a portal reaches (A-4 Research
 /// for the Omicrons, Hoper's Hold for the Loporrits). Each leg is an ordinary <see cref="Travel"/> (teleport, aethernet,
-/// walk or fly with vnavmesh); at a portal it talks to the holder and answers the warp's own question. Ticked on the
+/// walk or fly with Provenance's own navigation); at a portal it talks to the holder and answers the warp's own question. Ticked on the
 /// framework thread.
 /// </summary>
 /// <remarks>

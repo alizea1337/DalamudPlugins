@@ -40,19 +40,12 @@ GatherBuddy Reborn and AutoHook and had to take over their lists and settings du
 Raphael solver) and much of the fishing are ported from those two, as [NOTICE.md](../NOTICE.md) lists;
 Artisan isn't needed either.
 
-### Do I need vnavmesh?
+### Do I need a navigation plugin?
 
-No, not any more. Provenance moves your character with its own navigation, which is on by default: it walks,
-rides and flies, and takes lifts, ferries, aethernet shards and cosmoliners on the way. Teleports are
-Provenance's own too, so no teleport or navigation plugin is needed. vnavmesh is needed only if you switch
-Provenance's navigation off.
-
-### How do I go back to vnavmesh?
-
-Switch off *Use Provenance's own navigation* on the Navigation page (Settings › Navigation). vnavmesh then
-moves your character as in earlier versions, and no maps are built. A trip Provenance's navigation can't make
-stops with the reason rather than handing over to vnavmesh by itself; the first such message in a session says
-where to switch back.
+No. Provenance moves your character with its own navigation: it walks, rides and flies, and takes lifts,
+ferries, aethernet shards and cosmoliners on the way. Teleports are Provenance's own too, so no teleport or
+navigation plugin is needed, and one you still have installed can go. If another plugin steers your character
+during a trip, Provenance notices and stops the trip with the reason.
 
 ### What are the maps, and why is my PC busy after entering a zone?
 

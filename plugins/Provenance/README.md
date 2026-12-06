@@ -65,7 +65,7 @@ supplies, safety and the interface with the real settings; *Take the tour again*
   between nodes and catches. Between nodes it extracts materia (never filling the bags to the free-slot limit) and reduces spare
   collectables. Node positions it sees are remembered on your PC (never uploaded). *Pause*
   finishes the current node (or catch) first. The run stops on its own when you are knocked out, when only a
-  few inventory slots are left, or when vnavmesh is unloaded while it moves the character; a duty pauses it until the duty ends.
+  few inventory slots are left; a duty pauses it until the duty ends.
   Every stop shows a notification and a chat line.
 - **Run (fishing)**: Provenance fishes by itself too, rod fishing and spearfishing, with logic ported
   from AutoHook and GatherBuddy Reborn (neither plugin is needed). It picks the fishing hole by the
@@ -344,16 +344,16 @@ supplies, safety and the interface with the real settings; *Take the tour again*
       carries on. Two contain a minigame and stay "do it yourself": the Kojin's "Under Wraps" and the
       Namazu's "Out of the Frypan". Until then rank quests are yours to do.
     - A shopping list for the society shops.
-- **Navigation**: Provenance moves your character with its own navigation, on by default. It walks, rides
+- **Navigation**: Provenance moves your character with its own navigation. It walks, rides
   and flies, and takes lifts, ferries, aethernet shards and cosmoliners on the way. Each zone you enter is
   mapped in the background and the map is kept on your PC for next time; *Map building speed* sets how much
   of the PC that may take. The *Navigation* page under Settings shows this zone's map, and the server info bar
   has a *Map* entry ("Map: Ready", "Map: 40%" while building) that opens it. *Show the path and map* draws
-  the trip's path and the mapped ground into the game world. A trip it can't make stops with the reason; there
-  is no quiet switch to vnavmesh. To go back to vnavmesh, switch off *Use Provenance's own navigation* on the
-  Navigation page.
+  the trip's path and the mapped ground into the game world. A trip it can't make stops with the reason, and so
+  does a trip another plugin steers at the same time. After a game update that changed the game's movement, a run
+  that moves the character doesn't start until a Provenance update; it says so.
 - **Travel tools**: `/prov tp <aetheryte>` teleports with Provenance's own teleport (no other
-  plugin), `/prov flag` walks or flies to the map flag with the navigation in use. `/prov selfcheck` checks,
+  plugin), `/prov flag` walks or flies to the map flag. `/prov selfcheck` checks,
   only by reading, what a game update can break under Provenance and says what it found.
 
 Something going wrong? *Copy bug report* (Settings, General) or `/prov bugreport` copies what Provenance knows
@@ -371,7 +371,7 @@ targeted NPC or object end (`/prov landing remove` forgets it, `/prov landing li
 
 | Milestone | Scope |
 |---|---|
-| M2 | Gathering, movement with vnavmesh, own teleport (done; own gathering engine since 0.7) |
+| M2 | Gathering, movement, own teleport (done; own gathering engine since 0.7, own navigation since 0.30) |
 | M3 | Crafting: a port of GatherBuddy Reborn's Vulcan with the Raphael solver (done) |
 | M4 | The run: craft while waiting for timed nodes, pause and stop rules (done) |
 | M5 | Retainer withdrawal at a summoning bell, vendor buying (done) |
@@ -390,9 +390,8 @@ Tracked in [Issues](https://github.com/alizea1337/DalamudPlugins/issues), where 
 
 ## Requirements for a run
 
-No other plugin: Provenance moves with its own navigation. vnavmesh is needed only if you switch that off
-(*Use Provenance's own navigation*, Settings › Navigation); the General settings page shows whether it is
-loaded. GatherBuddy Reborn and AutoHook are no longer needed.
+No other plugin: Provenance moves with its own navigation and teleports by itself. GatherBuddy Reborn and
+AutoHook are no longer needed.
 
 Other automation plugins can get in a run's way. Provenance pauses YesAlready and TextAdvance by itself
 while a run is going (*Pause YesAlready and TextAdvance while a run is going*, Settings, Security) and

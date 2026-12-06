@@ -293,7 +293,7 @@ public class AethernetChoiceTests
         Assert.True(map.Cancel.IsCancellationRequested);
         Assert.Equal(TravelSource.Straight, pick.Hop!.Without.Source);
         Assert.Contains("didn't answer", ask.Line);
-        // No navigator with maps (vnavmesh): the straight line at once.
+        // No navigator with maps (none set up yet): the straight line at once.
         Assert.Equal(235u, AethernetAsk.Start(SolutionNine, Arrived, Appraiser, TripTimeModel.Starting, false, null, 0)!.Tick(0)!.Hop!.To.Id);
     }
 

@@ -13,7 +13,7 @@ using static Provenance.Core.Logic.Text.Loc;
 namespace Provenance.Core.Game;
 
 /// <summary>
-/// Gets the character to a spot: teleport to the zone when needed, wait for vnavmesh's map, take the
+/// Gets the character to a spot: teleport to the zone when needed, wait for the zone's map, take the
 /// city's aethernet when a shard is much closer to the target than walking, then walk.
 /// Watches for getting stuck: no progress for a few seconds means retry, then teleport to the zone's
 /// nearest aetheryte and retry, then give up with a clear message. Indoors and raised targets have their own
@@ -122,7 +122,7 @@ internal sealed unsafe partial class Travel
     private int stuckCount;
     private Vector3? walkingTo;
     private readonly Queue<(DateTime At, Vector3 Pos)> trail = new();
-    /// <summary>Since when vnavmesh has been working out the current path (standing still then isn't being stuck), and for how long that holds.</summary>
+    /// <summary>Since when the navigator has been working out the current path (standing still then isn't being stuck), and for how long that holds.</summary>
     private DateTime pathfindSince;
     /// <remarks>Provenance's own navigation works a way out within <see cref="Logic.Nav.Move.Trip.PlanLimit"/> (38 s), inside this.</remarks>
     private static readonly TimeSpan PathfindPatience = TimeSpan.FromSeconds(40);
@@ -179,13 +179,13 @@ internal sealed unsafe partial class Travel
 
     /// <summary>The last walk or flight target written to the debug log (a new line only for a new target).</summary>
     private Vector3? lastPath;
-    /// <summary>"No path yet" is written once per walk, not every frame vnavmesh says no.</summary>
+    /// <summary>"No path yet" is written once per walk, not every frame the navigator says no.</summary>
     private bool pathFailNoted;
     /// <summary>Issuing paths without moving counts as stuck after <see cref="StuckAfter"/> and this much more.</summary>
     private static readonly TimeSpan IdleGrace = TimeSpan.FromSeconds(2);
 
     /// <summary>
-    /// A long walk to an NPC in the same zone: the walking path vnavmesh finds, asked once before the walk. When it
+    /// A long walk to an NPC in the same zone: the walking path the map finds, asked once before the walk. When it
     /// ends far short of the target (an island the quest's ride took the character to, Moonshade Isle), the trip
     /// teleports to the zone's aetheryte nearest the target instead of walking into the shore.
     /// </summary>
@@ -209,7 +209,7 @@ internal sealed unsafe partial class Travel
     private List<Teleporter.Destination> inZoneOptions = new();
     /// <summary>The teleport under way is the choice's within the zone, not the rescue: refused, the trip walks on instead of failing.</summary>
     private bool inZoneChoice;
-    /// <summary>The last paths asked of vnavmesh came back without one (it may still be working it out).</summary>
+    /// <summary>The last paths asked of the navigator came back without one (it may still be working it out).</summary>
     private bool noPath;
     /// <summary>The last reason Provenance's own navigation gave for ending this trip's walk (each is acted on once; it ends the final message).</summary>
     private Logic.Nav.Move.NavFailure? lastNavFailure;
@@ -921,10 +921,10 @@ internal sealed unsafe partial class Travel
         var retarget = walkingTo is { } w && (foundTarget || walkLeg.GoalMoved(w, dest, routeFloor, 3));
         if (!Navigator.Busy || retarget)
         {
-            // Provenance's own navigation ended the trip it was given with a reason (vnavmesh gives none, so with it nothing
-            // changes here). Stopped by the player: so is this trip. Passing (a zone change, the map still being built):
-            // asked again below, bounded by the watch for paths that get nowhere. A real "can't get there": the usual
-            // recoveries (another way, unsticking, the zone's aetheryte), never vnavmesh, with the reason in the end.
+            // Provenance's own navigation ended the trip it was given with a reason. Stopped by the player: so is this trip.
+            // Passing (a zone change, the map still being built): asked again below, bounded by the watch for paths that get
+            // nowhere. A real "can't get there": the usual recoveries (another way, unsticking, the zone's aetheryte), with
+            // the reason in the end.
             if (walkingTo != null && !retarget && Navigator.Failure is { } ended && !ReferenceEquals(ended, lastNavFailure))
             {
                 lastNavFailure = ended;
@@ -974,9 +974,9 @@ internal sealed unsafe partial class Travel
                 FailToReach(L($"Can't get closer to {what} than {flat:0.0} yalms: {Navigator.MapName} has no ground nearer to it, and the game doesn't let the character talk to it from there."));
                 return;
             }
-            // Paths issued again and again without the character getting anywhere (vnavmesh's path ends where it
-            // stands): stuck all the same, though no path ever runs long enough for the watch below. While vnavmesh has
-            // no path to give yet, it gets as long as a path being worked out does.
+            // Paths issued again and again without the character getting anywhere (each way ends where it stands, or is
+            // refused for a passing reason): stuck all the same, though no path ever runs long enough for the watch below.
+            // While the navigator has no path to give yet, it gets as long as a path being worked out does.
             if (!Navigator.Pathfinding && walkLeg.Stalled(me, DateTime.UtcNow, noPath ? PathfindPatience : StuckAfter + IdleGrace, out var idle))
             {
                 Note(noPath
@@ -1050,7 +1050,7 @@ internal sealed unsafe partial class Travel
         }
         if (flying) Status = L($"Flying to {what}");
 
-        // Working out the path isn't being stuck: vnavmesh takes several seconds over a long flight, and the character
+        // Working out the path isn't being stuck: a long flight can take several seconds to plan, and the character
         // stands still meanwhile. The clock starts once the path is there (a path that never comes counts after a while).
         var now = DateTime.UtcNow;
         if (Navigator.Pathfinding)
@@ -1119,10 +1119,9 @@ internal sealed unsafe partial class Travel
     }
 
     /// <summary>
-    /// Within the trip's reach of an NPC or object in view (one talked to or used: not a gathering point, not an enemy),
-    /// with Provenance's own navigation: stop only once the game's
-    /// own check says the character can interact from here, or the way brings it no nearer (an NPC behind a counter is
-    /// within 3.5 yalms well before the way's end). With vnavmesh, or without the check, the trip's reach decides as before.
+    /// Within the trip's reach of an NPC or object in view (one talked to or used: not a gathering point, not an enemy):
+    /// stop only once the game's own check says the character can interact from here, or the way brings it no nearer (an
+    /// NPC behind a counter is within 3.5 yalms well before the way's end). Without the check, the trip's reach decides.
     /// </summary>
     /// <summary>
     /// The character stands where the trip counts as there: in the air with no floor right below it lands first, in the air beside an
@@ -1308,7 +1307,7 @@ internal sealed unsafe partial class Travel
     }
 
     /// <summary>
-    /// Asks vnavmesh for the walking path, once per trip: for a long walk to an NPC (the buildings rules on), when a
+    /// Asks the navigator for the walking path, once per trip: for a long walk to an NPC (the buildings rules on), when a
     /// teleport is allowed and the zone has an aetheryte to teleport to.
     /// </summary>
     private void StartReachCheck(Vector3 me, float walk)
@@ -1323,7 +1322,7 @@ internal sealed unsafe partial class Travel
     }
 
     /// <summary>
-    /// The walking path, once vnavmesh has it: when it ends far short of the target and an aetheryte of the zone stands
+    /// The walking path, once the navigator has it: when it ends far short of the target and an aetheryte of the zone stands
     /// nearer the target than that, teleport there (once per trip). True while it takes the tick.
     /// </summary>
     private bool TickReach(Vector3 me, Vector3 target)
@@ -1562,8 +1561,8 @@ internal sealed unsafe partial class Travel
 
     /// <summary>
     /// Where to walk to reach a target above or below: on foot below a raised one (a hut floor, a platform), the walkable
-    /// floor at its own height, so vnavmesh finds the way round by the stairs or ramp instead of stopping at the nearest
-    /// point it reaches (right under it, against the wall). Otherwise the target itself.
+    /// floor at its own height, so the trip goes round by the stairs or ramp instead of stopping at the nearest point it
+    /// reaches (right under it, against the wall). Otherwise the target itself.
     /// </summary>
     private Vector3 RaisedGoal(Vector3 me, Vector3 target, float maxRise)
     {
@@ -1582,7 +1581,7 @@ internal sealed unsafe partial class Travel
     private Vector3 Approximate(Vector3 me) => FloorNear(new Vector3(approx.X, approxHeight ?? me.Y, approx.Y));
 
     /// <summary>
-    /// The walkable point a trip goes for near a spot (the nearest on vnavmesh's mesh to it, or the spot itself when
+    /// The walkable point a trip goes for near a spot (the nearest on the map's ground to it, or the spot itself when
     /// there's none): a spot whose height is known is arrived at against this point, by every check of it alike.
     /// </summary>
     public static Vector3 FloorNear(Vector3 guess) => Navigator.NearestPoint(guess, 5, 200) ?? Navigator.NearestPoint(guess, 40, 300) ?? guess;

@@ -30,7 +30,7 @@ namespace Provenance.Core.Game.Nav;
 /// </para>
 /// <para>
 /// None of these functions is in FFXIVClientStructs; their signatures and argument lists are facts from the research
-/// (`nav-research-vnavmesh.md` §7, `nav-research-priorart.md` §2.2). Walk and fly input and the two "is input enabled"
+/// (our navigation research notes, `.scratch/own-navigation/research/`, and `nav-research-priorart.md` §2.2). Walk and fly input and the two "is input enabled"
 /// checks were checked against BossMod's <c>Framework/MovementOverride.cs</c> (BSD-3, credited in NOTICE.md), which
 /// carries the same ones: walk input <c>E8 ?? ?? ?? ?? 80 7B 3E 00 48 8D 3D</c>, fly input
 /// <c>E8 ?? ?? ?? ?? 0F B6 0D ?? ?? ?? ?? B8</c> (a 0x18-byte result: Forward, Left, Up = pitch in radians, Turn, ...),

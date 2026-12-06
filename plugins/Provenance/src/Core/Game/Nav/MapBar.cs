@@ -9,7 +9,7 @@ namespace Provenance.Core.Game.Nav;
 
 /// <summary>
 /// The map's entry in the server info bar, next to Provenance's own: "Map: Ready", "Map: 40%" while building, "Map: —"
-/// where there is no map. Shown only while "Use Provenance's own navigation" is on; a click opens the Navigation page.
+/// where there is no map. A click opens the Navigation page.
 /// Dalamud's own settings (Server Info Bar) can hide or move it. Framework thread.
 /// </summary>
 internal sealed class MapBar : IDisposable

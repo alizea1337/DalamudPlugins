@@ -73,7 +73,7 @@ internal sealed class CoreContext
     public Logic.Nav.Maps.NavMaps Maps => Navigation.Maps;
 
     /// <summary>
-    /// Provenance's own movement: trips use it through <see cref="Game.Navigator"/> while "Use Provenance's own navigation" is on.
+    /// Provenance's own movement: every trip uses it through <see cref="Game.Navigator"/>.
     /// <c>Plugin.cs</c> ticks it and ends it.
     /// </summary>
     public Game.Nav.OwnNavigator Mover { get; }

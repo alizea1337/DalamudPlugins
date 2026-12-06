@@ -16,7 +16,7 @@ namespace Provenance.Core.Game;
 /// <list type="bullet">
 /// <item>with own navigation a covered ground route stays on foot. Other trips starting under a roof walk out before mounting;</item>
 /// <item>a target under a roof is never flown at: the character comes down on an open spot of the walkable mesh near it
-/// (<see cref="LandingSearch"/>), gets off on the ground and walks in, and vnavmesh finds the door or the stairs;</item>
+/// (<see cref="LandingSearch"/>), gets off on the ground and walks in, and the trip finds the door or the stairs;</item>
 /// <item>getting off in the air happens only right above the spot; beside the target, the character comes down on the
 /// floor at it first (also when it arrives in the air with no floor right below at the target's height).</item>
 /// </list>
@@ -272,7 +272,7 @@ internal sealed unsafe partial class Travel
         var mounted = Services.Condition[ConditionFlag.Mounted];
         var away = Vector3.Distance(me, target);
 
-        // Close by on the ground at about its level (riding or on foot): straight in on foot; vnavmesh finds the door. Up
+        // Close by on the ground at about its level (riding or on foot): straight in on foot; the trip finds the door. Up
         // on its roof (an earlier leg came down there), mounted, the way in is by the open spot near it.
         if (!Services.Condition[ConditionFlag.InFlight] && away <= RideFrom && me.Y - target.Y <= MaxRise)
         {
@@ -360,7 +360,7 @@ internal sealed unsafe partial class Travel
     }
 
     /// <summary>
-    /// The walking path from the open spot to the target, asked of vnavmesh in the background (once per target), and
+    /// The walking path from the open spot to the target, asked of the navigator in the background (once per target), and
     /// where it comes out into the open: the door. Bounded by <see cref="DoorPatience"/>; without an answer the open spot
     /// as found is used.
     /// </summary>
@@ -374,7 +374,7 @@ internal sealed unsafe partial class Travel
             if (doorPath == null)
             {
                 doorDone = true;
-                Note($"{what}: the walk in from the open spot can't be asked of vnavmesh; landing there");
+                Note($"{what}: the walk in from the open spot can't be asked of the navigator; landing there");
             }
             return;
         }
@@ -501,9 +501,9 @@ internal sealed unsafe partial class Travel
                     walkingTo = null;
                     return true;
                 }
-                // Hovering low over the spot: a flight never touches down by itself (vnavmesh keeps hovering), so Dismount
-                // (Provenance's own navigation lands at the end of its flight itself: nothing is pressed over it while it runs)
-                // lands from here, as GatherBuddyReborn does within 3 yalms of the ground.
+                // Hovering low over the spot (a flight that ended without touching down): Dismount lands from here, as
+                // GatherBuddyReborn does within 3 yalms of the ground. Provenance's own navigation lands at the end of its
+                // flight itself: nothing is pressed over it while it runs.
                 if (Landing.Flat(me, descentTo) <= LandingSpotReach && MathF.Abs(me.Y - descentTo.Y) < Landing.LowHover && !Navigator.Busy)
                 {
                     if (dropAt == default || now - dropAt > LandAgainAfter)
@@ -516,7 +516,7 @@ internal sealed unsafe partial class Travel
                     return true;
                 }
                 if (Navigator.Busy) return true;
-                // vnavmesh stopped short of touching down: right above the spot, getting off brings the mount straight
+                // The flight stopped short of touching down: right above the spot, getting off brings the mount straight
                 // down onto it.
                 if (Landing.RightAboveIt(me, descentTo))
                 {
