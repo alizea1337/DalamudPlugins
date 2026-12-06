@@ -12,30 +12,6 @@ namespace Provenance.Core.Logic.Scrips;
 public static class ScripHold
 {
     /// <summary>
-    /// The scrip tasks after a rebuild.
-    /// </summary>
-    /// <param name="held">The tasks of the round under way (empty when none is).</param>
-    /// <param name="recount">The run asks for its round to be counted again (it resumed after a planning setting changed).</param>
-    /// <param name="earnScrips">"Earn scrips when short" is on.</param>
-    /// <param name="toEarn">Scrips still short, per scrip.</param>
-    /// <param name="pick">The easiest collectable for a scrip and how many are missing, or null.</param>
-    /// <param name="inBags">The collectability of each one of an item in the bags, for a round counted again (<see cref="ScripPlanner.Recount"/>).</param>
-    public static IReadOnlyList<ScripTask> Tasks(IReadOnlyList<ScripTask> held, bool recount, bool earnScrips,
-        IReadOnlyDictionary<uint, int> toEarn, Func<uint, int, ScripTask?> pick, Func<uint, IReadOnlyList<int>>? inBags = null)
-    {
-        if (held.Count > 0 && !recount) return held;
-        if (!earnScrips) return Array.Empty<ScripTask>();
-        var tasks = new List<ScripTask>();
-        foreach (var (currency, missing) in toEarn)
-        {
-            // The same collectable as the round had, so the ones made so far still go to the appraiser.
-            var kept = held.FirstOrDefault(t => t.Option.Currency == currency);
-            if ((kept != null ? ScripPlanner.Recount(kept, missing, inBags) : pick(currency, missing)) is { } task) tasks.Add(task);
-        }
-        return tasks;
-    }
-
-    /// <summary>
     /// The scrip rounds after a rebuild. A round under way keeps its kinds, caps and shortfall: the scrips earned and the
     /// room in the bags are read live as it goes, so nothing about it needs choosing again.
     /// </summary>
@@ -59,21 +35,34 @@ public static class ScripHold
             if (missing <= 0) continue;
             var kept = held.FirstOrDefault(p => p.Currency == currency);
             // A crafted round keeps its recipe, so the materials gathered for it so far still become collectables.
-            if (kept is { Kinds: [{ Option.Crafted: true } craft] } && ScripPlanner.Recount(craft, missing, inBags) is { } recounted)
+            var fresh = kept is { Kinds: [{ Option.Crafted: true }] } ? null : pick(currency, missing);
+            if (fresh == null)
             {
-                var count = Math.Min(recounted.Count, Math.Max(0, slotBudget));
-                pools.Add(new ScripPool(currency, missing, new[] { recounted with { Count = count, Expected = recounted.Expected - (recounted.Count - count) * craft.Option.LowReward } },
-                    count < recounted.Count));
+                // Nothing to choose afresh: the round goes on with its own kinds, counted for the new shortfall.
+                if (kept != null) pools.Add(Recount(kept, missing, inBags, slotBudget));
                 continue;
             }
-            var fresh = pick(currency, missing);
             // Gathered kinds already in the bags stay in the round: they go to the appraiser with it, not gathered any more.
-            var stay = kept?.Kinds.Where(k => fresh?.Has(k.Option.ItemId) != true && inBags(k.Option.ItemId).Count > 0)
+            var stay = kept?.Kinds.Where(k => !fresh.Has(k.Option.ItemId) && inBags(k.Option.ItemId).Count > 0)
                 .Select(k => Stays(k.Option, inBags)).ToList() ?? new List<ScripTask>();
-            if (fresh != null) pools.Add(stay.Count == 0 ? fresh : fresh with { Kinds = fresh.Kinds.Concat(stay).ToList() });
-            else if (stay.Count > 0) pools.Add(new ScripPool(currency, missing, stay, true));
+            pools.Add(stay.Count == 0 ? fresh : fresh with { Kinds = fresh.Kinds.Concat(stay).ToList() });
         }
         return pools;
+    }
+
+    private static ScripPool Recount(ScripPool kept, int missing, Func<uint, IReadOnlyList<int>> inBags, int slotBudget)
+    {
+        var room = Math.Max(0, slotBudget);
+        var kinds = new List<ScripTask>();
+        var cut = true;
+        foreach (var k in kept.Kinds)
+        {
+            var t = ScripPlanner.Recount(k, missing, inBags)!;
+            if (t.Count <= room) cut = false;
+            var count = Math.Min(t.Count, room);
+            kinds.Add(t with { Count = count, Expected = t.Expected - (t.Count - count) * k.Option.LowReward });
+        }
+        return new ScripPool(kept.Currency, missing, kinds, cut);
     }
 
     private static ScripTask Stays(CollectableOption o, Func<uint, IReadOnlyList<int>> inBags)

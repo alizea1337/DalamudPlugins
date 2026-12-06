@@ -82,10 +82,10 @@ public class ScripHeldCollectablesTests
     public void Counted_again_on_resuming_the_ones_in_the_bags_count_too()
     {
         // Paused after gathering 30 on top of the 45: still 3,712 short (nothing turned in yet), 157 left to gather.
-        var held = new[] { new ScripTask(RarefiedOre, 187, 3712, 45) };
-        var tasks = ScripHold.Tasks(held, recount: true, earnScrips: true, new Dictionary<uint, int> { [Purple] = 3712 },
+        var held = new[] { new ScripPool(Purple, 3712, new[] { new ScripTask(RarefiedOre, 187, 3712, 45) }) };
+        var pools = ScripHold.Pools(held, recount: true, earnScrips: true, new Dictionary<uint, int> { [Purple] = 3712 },
             (_, _) => null, Bags(Ore, Many(75, 500)));
-        Assert.Equal(new[] { new ScripTask(RarefiedOre, 157, 3712, 75) }, tasks);
+        Assert.Equal(new[] { new ScripTask(RarefiedOre, 157, 3712, 75) }, Assert.Single(pools).Kinds);
     }
 
     [Theory]

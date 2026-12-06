@@ -4451,5 +4451,16 @@
  "Heading back for {0}: the node opens at {1} local time.": "Es geht zurück für {0}: Der Sammelpunkt öffnet um {1} Uhr Ortszeit.",
  "Only closed timed nodes left for {0}; the next opens at {1} local time. Working on other entries meanwhile.": "Für {0} sind nur noch geschlossene zeitliche Sammelpunkte übrig; der nächste öffnet um {1} Uhr Ortszeit. Bis dahin geht es mit anderen Einträgen weiter.",
  "{0} entries planned together": "{0} Einträge zusammen geplant",
- "Handed back to the expedition": "Zurück an die Expedition übergeben"
+ "Handed back to the expedition": "Zurück an die Expedition übergeben",
+ " over several rounds (each collectable takes a bag slot of its own)": " über mehrere Runden (jedes Sammlerstück braucht einen eigenen Platz in den Taschen)",
+ "Collectables don't stack and each takes a bag slot, so a round ends when the bags are nearly full: it turns them in, buys what it can and goes on.": "Sammlerstücke lassen sich nicht stapeln und jedes braucht einen Platz in den Taschen. Eine Runde endet also, wenn die Taschen fast voll sind: Der Lauf gibt sie ab, kauft, was er kann, und macht weiter.",
+ "About {0:N0} {1} from any of:": "Etwa {0:N0} {1} mit einem dieser Sammlerstücke:",
+ "No room in your bags for collectables: each takes a slot of its own. Free up some slots first.": "Kein Platz in deinen Taschen für Sammlerstücke: Jedes braucht einen eigenen Platz. Mach zuerst ein paar Plätze frei.",
+ "With the first of them alone, that takes {0}.": "Allein mit dem ersten davon braucht es {0}.",
+ "up to {0}×": "bis zu {0}×",
+ "timed": "zeitlich",
+ "{0} {1} each at collectability {2}+, {3} at {4}+.": "{0} {1} pro Stück ab Sammlerwert {2}, {3} ab {4}.",
+ "{0} {1} each at collectability {2}+.": "{0} {1} pro Stück ab Sammlerwert {2}.",
+ "The {0} in your bags are turned in with the round.": "Die {0} in deinen Taschen werden mit der Runde abgegeben.",
+ "Plus the {0} already in your bags.": "Dazu die {0}, die schon in deinen Taschen sind."
 }

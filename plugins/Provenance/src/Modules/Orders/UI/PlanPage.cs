@@ -352,46 +352,48 @@ internal sealed class PlanPage : Page
     /// <summary>Collectables the run makes or gathers for scrips before the order, with what that takes.</summary>
     private void DrawScripsFirst(GameCatalog catalog)
     {
-        var tasks = Plans.ScripTasks;
-        if (tasks.Count == 0) return;
+        var pools = Plans.ScripPools;
+        if (pools.Count == 0) return;
         var s = Ui.S;
-        var scripPlan = Plans.ScripPlan;
         Ui.BeginCard(Palette.WithAlpha(Palette.Accent, 0.07f));
         Ui.Icon(FontAwesomeIcon.Coins, Palette.Accent);
         ImGui.SameLine(0, 10 * s);
         using (Ui.F.Strong.Push()) Ui.Text(L("Earn scrips first"), Palette.Accent);
+        var overCap = Plans.SeveralScripRounds && pools.Any(p => !p.CutByBags);
         Ui.Wrapped(L("What the order buys at scrip exchanges (books, materials) costs more scrips than you have. Before the order, the run makes or gathers these collectables, turns them in at a collectable appraiser and buys it all.")
-            + (Plans.SeveralScripRounds ? " " + L("Scrips stop at 4,000, so it buys what it can, earns more and buys again until everything is in.") : ""));
+            + (overCap ? " " + L("Scrips stop at 4,000, so it buys what it can, earns more and buys again until everything is in.") : "")
+            + (pools.Any(p => p.CutByBags) ? " " + L("Collectables don't stack and each takes a bag slot, so a round ends when the bags are nearly full: it turns them in, buys what it can and goes on.") : ""));
         ImGui.Dummy(new Vector2(0, 2 * s));
-        foreach (var t in tasks)
+        foreach (var pool in pools)
         {
-            Ui.ItemIcon(catalog.ItemIcon(t.Option.ItemId), 28);
-            ImGui.SameLine(0, 10 * s);
-            ImGui.BeginGroup();
-            Ui.Text($"{(t.Count > 0 ? t.Count : t.Held)}×");
-            ImGui.SameLine(0, 4 * s);
-            PlanItemName(catalog.ItemName(t.Option.ItemId));
-            ImGui.SameLine(0, 8 * s);
-            Ui.Chip(Core.Logic.Character.ClassJobs.Abbreviation(t.Option.ClassJobId), Palette.ClassJobColor(t.Option.ClassJobId), job: t.Option.ClassJobId);
-            using (Ui.F.Small.Push())
-                Ui.Muted(L($"At least {t.Expected:N0} {catalog.ItemNamePlural(t.Option.Currency)} (collectability {t.Option.LowCollectability}+), {t.Expected + Math.Max(t.Option.HighReward - t.Option.LowReward, 0) * t.Count:N0} at {t.Option.HighCollectability}+. Leftover materials become more collectables.")
-                         + (t.Held == 0 ? "" : " " + (t.Count == 0
-                             ? L("All of them are already in your bags: the run only turns them in.")
-                             : L($"Plus the {t.Held} already in your bags, turned in with them (to gather them all instead, untick Inventory and crystals)."))));
-            ImGui.EndGroup();
+            if (pool.Kinds.Count > 1)
+            {
+                // Several kinds: the round gathers whichever it can now and ends once the bags pay what's short.
+                Ui.Text(L($"About {pool.Missing:N0} {catalog.ItemNamePlural(pool.Currency)} from any of:"));
+                foreach (var t in pool.Kinds) DrawPoolKind(catalog, t);
+            }
+            else DrawScripTask(catalog, pool.Kinds[0]);
+            if (pool.Kinds.All(k => k.Count == 0 && k.Held == 0))
+                Ui.Wrapped(L("No room in your bags for collectables: each takes a slot of its own. Free up some slots first."), Palette.Danger);
         }
-        var gather = scripPlan.Lines.Where(l => l.Supply is Supply.Gather or Supply.GatherTimed && l.Remaining > 0).Sum(l => l.Remaining);
-        var fish = scripPlan.Lines.Where(l => l.Supply == Supply.Fish && l.Remaining > 0).Sum(l => l.Remaining);
-        var buy = scripPlan.Lines.Where(l => l.Supply == Supply.Vendor && l.Remaining > 0).Sum(l => l.Remaining);
-        var crafts = scripPlan.CraftSteps.Sum(l => l.Crafts);
-        var timed = scripPlan.Lines.Count(l => l.Supply == Supply.GatherTimed && l.Remaining > 0);
+        // The work of the best kind alone: a round with several kinds gathers whichever it can, not all of them.
+        var effort = Plans.ScripEffortPlan;
+        var gather = effort.Lines.Where(l => l.Supply is Supply.Gather or Supply.GatherTimed && l.Remaining > 0).Sum(l => l.Remaining);
+        var fish = effort.Lines.Where(l => l.Supply == Supply.Fish && l.Remaining > 0).Sum(l => l.Remaining);
+        var buy = effort.Lines.Where(l => l.Supply == Supply.Vendor && l.Remaining > 0).Sum(l => l.Remaining);
+        var crafts = effort.CraftSteps.Sum(l => l.Crafts);
+        var timed = effort.Lines.Count(l => l.Supply == Supply.GatherTimed && l.Remaining > 0);
         var parts = new List<string>();
         if (gather > 0) parts.Add(timed > 0 ? L($"{gather:N0} materials to gather ({timed} from timed nodes)") : L($"{gather:N0} materials to gather"));
         if (fish > 0) parts.Add(L($"{fish:N0} fish to catch"));
         if (buy > 0) parts.Add(L($"{buy:N0} to buy"));
         if (crafts > 0) parts.Add(CraftCount(crafts));
-        if (parts.Count > 0) using (Ui.F.Small.Push()) Ui.Muted(L($"That takes {string.Join(", ", parts)}."));
-        foreach (var line in scripPlan.Missing)
+        if (parts.Count > 0)
+            using (Ui.F.Small.Push())
+                Ui.Muted(pools.Any(p => p.Kinds.Count > 1)
+                    ? L($"With the first of them alone, that takes {string.Join(", ", parts)}.")
+                    : L($"That takes {string.Join(", ", parts)}."));
+        foreach (var line in Plans.ScripPlan.Missing)
         {
             var name = catalog.ItemName(line.ItemId);
             CopyItemName("##copyScripMissing" + line.ItemId, name);
@@ -407,6 +409,57 @@ internal sealed class PlanPage : Page
             ImGui.EndGroup();
         }
         Ui.EndCard();
+    }
+
+    /// <summary>A round of one collectable: how many, and what they pay.</summary>
+    private void DrawScripTask(GameCatalog catalog, Core.Logic.Scrips.ScripTask t)
+    {
+        var s = Ui.S;
+        Ui.ItemIcon(catalog.ItemIcon(t.Option.ItemId), 28);
+        ImGui.SameLine(0, 10 * s);
+        ImGui.BeginGroup();
+        Ui.Text($"{(t.Count > 0 ? t.Count : t.Held)}×");
+        ImGui.SameLine(0, 4 * s);
+        PlanItemName(catalog.ItemName(t.Option.ItemId));
+        ImGui.SameLine(0, 8 * s);
+        Ui.Chip(Core.Logic.Character.ClassJobs.Abbreviation(t.Option.ClassJobId), Palette.ClassJobColor(t.Option.ClassJobId), job: t.Option.ClassJobId);
+        using (Ui.F.Small.Push())
+            Ui.Muted(L($"At least {t.Expected:N0} {catalog.ItemNamePlural(t.Option.Currency)} (collectability {t.Option.LowCollectability}+), {t.Expected + Math.Max(t.Option.HighReward - t.Option.LowReward, 0) * t.Count:N0} at {t.Option.HighCollectability}+. Leftover materials become more collectables.")
+                     + (t.Held == 0 ? "" : " " + (t.Count == 0
+                         ? L("All of them are already in your bags: the run only turns them in.")
+                         : L($"Plus the {t.Held} already in your bags, turned in with them (to gather them all instead, untick Inventory and crystals)."))));
+        ImGui.EndGroup();
+    }
+
+    /// <summary>One kind of a round with several: the most it gathers of it, what each pays, and those already in the bags.</summary>
+    private void DrawPoolKind(GameCatalog catalog, Core.Logic.Scrips.ScripTask t)
+    {
+        var s = Ui.S;
+        Ui.ItemIcon(catalog.ItemIcon(t.Option.ItemId), 28);
+        ImGui.SameLine(0, 10 * s);
+        ImGui.BeginGroup();
+        if (t.Count > 0)
+        {
+            Ui.Text(L($"up to {t.Count}×"));
+            ImGui.SameLine(0, 4 * s);
+        }
+        PlanItemName(catalog.ItemName(t.Option.ItemId));
+        ImGui.SameLine(0, 8 * s);
+        Ui.Chip(Core.Logic.Character.ClassJobs.Abbreviation(t.Option.ClassJobId), Palette.ClassJobColor(t.Option.ClassJobId), job: t.Option.ClassJobId);
+        if (Plans.ScripPlan[t.Option.ItemId]?.Supply == Supply.GatherTimed)
+        {
+            ImGui.SameLine(0, 6 * s);
+            Ui.Chip(L("timed"), Palette.SupplyColor(Supply.GatherTimed));
+        }
+        var scrips = catalog.ItemNamePlural(t.Option.Currency);
+        var pays = t.Option.HighReward > t.Option.LowReward && t.Option.HighCollectability > 0
+            ? L($"{t.Option.LowReward} {scrips} each at collectability {t.Option.LowCollectability}+, {t.Option.HighReward} at {t.Option.HighCollectability}+.")
+            : L($"{t.Option.LowReward} {scrips} each at collectability {t.Option.LowCollectability}+.");
+        var held = t.Held == 0 ? "" : " " + (t.Count == 0
+            ? L($"The {t.Held} in your bags are turned in with the round.")
+            : L($"Plus the {t.Held} already in your bags."));
+        using (Ui.F.Small.Push()) Ui.Muted(pays + held);
+        ImGui.EndGroup();
     }
 
     private void DrawMissing(Plan plan, GameCatalog catalog)

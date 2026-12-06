@@ -162,15 +162,22 @@ internal sealed class PlanService : IDisposable
     public GameCatalog? Catalog => loading.IsCompletedSuccessfully ? loading.Result : null;
     public string? LoadError => loading.IsFaulted ? loading.Exception?.GetBaseException().Message : null;
     public Plan Plan { get; private set; } = Plan.Empty;
-    /// <summary>Collectables to make or gather for scrips before the order (empty when none are needed).</summary>
+    /// <summary>Collectables to make or gather for scrips before the order (empty when none are needed): every kind at its cap.</summary>
     public Plan ScripPlan { get; private set; } = Plan.Empty;
-    /// <summary>What the scrip plan earns, per scrip.</summary>
+    /// <summary>
+    /// What earning the scrips takes with the best kind of each round alone: a round gathers whichever kind it can, so
+    /// the work is that of one kind, not of every kind at its cap.
+    /// </summary>
+    public Plan ScripEffortPlan { get; private set; } = Plan.Empty;
+    /// <summary>The scrip rounds: per scrip, the kinds of collectable that earn it and how many are short.</summary>
+    public IReadOnlyList<Logic.Scrips.ScripPool> ScripPools { get; private set; } = Array.Empty<Logic.Scrips.ScripPool>();
+    /// <summary>Every kind of every round, for whatever protects, counts or turns in the round's collectables.</summary>
     public IReadOnlyList<Logic.Scrips.ScripTask> ScripTasks { get; private set; } = Array.Empty<Logic.Scrips.ScripTask>();
 
     /// <summary>
-    /// Asked on every rebuild: true while a run is earning scrips with the current <see cref="ScripTasks"/> (its scrip
-    /// phase). Rebuilds then keep those collectables, still planned from the bags, instead of choosing again: another
-    /// pick halfway through a round would send the run to the appraiser with collectables it never made. Null: always choose.
+    /// Asked on every rebuild: true while a run is earning scrips with the current <see cref="ScripPools"/> (its scrip
+    /// phase). Rebuilds then keep those rounds instead of choosing again: another pick halfway through a round would send
+    /// the run to the appraiser with collectables it never made. Null: always choose.
     /// </summary>
     public Func<bool>? KeepScripTasks { get; set; }
     /// <summary>A run is under way: the HQ crafts' rotations stay as they were planned (the bags, the plan and the food change as it goes).</summary>
@@ -182,7 +189,7 @@ internal sealed class PlanService : IDisposable
     /// <summary>The last HQ note per recipe, kept while a run is crafting.</summary>
     private readonly Dictionary<uint, string?> qualityNotes = new();
     /// <summary>Scrips the scrip plan is expected to bring in, by scrip item.</summary>
-    private readonly Dictionary<uint, Logic.Scrips.ScripTask> earning = new();
+    private readonly Dictionary<uint, Logic.Scrips.ScripPool> earning = new();
     /// <summary>
     /// What the scrips at hand buy now (books, tomes, materials from scrip exchanges), and what the next round of
     /// collectables earns for the rest.
@@ -356,29 +363,42 @@ internal sealed class PlanService : IDisposable
             var now = StockEverywhere(start.Saddlebag);
             runGains = new Logic.Planning.StockGains(start.All, start.Hq, now?.All, now?.Hq, start.Retainers, now?.Retainers);
         }
-        // A run in the middle of earning scrips keeps its collectables (see KeepScripTasks).
-        var held = KeepScripTasks?.Invoke() == true ? ScripTasks : Array.Empty<Logic.Scrips.ScripTask>();
+        // A run in the middle of earning scrips keeps its rounds (see KeepScripTasks).
+        var held = KeepScripTasks?.Invoke() == true ? ScripPools : Array.Empty<Logic.Scrips.ScripPool>();
         Plan = BuildPlan(Order, catalog);
+        ScripPools = Array.Empty<Logic.Scrips.ScripPool>();
         ScripTasks = Array.Empty<Logic.Scrips.ScripTask>();
         ScripPlan = Plan.Empty;
+        ScripEffortPlan = Plan.Empty;
         // The books and materials still to buy, at their best exchange: the scrips at hand go to the cheapest first,
         // and the next round of collectables earns for the rest, up to the scrip cap (a big batch takes several rounds).
         var costs = ScripCosts().ToList();
         scripBudget = Services.ClientState.IsLoggedIn
             ? Logic.Scrips.ScripBudget.Allocate(costs, GameState.CurrencyCount, ScripCap)
             : Logic.Scrips.ScripBudget.None;
-        // A round under way stays as it is unless the run asked for it to be counted again (ScripHold).
-        var tasks = Logic.Scrips.ScripHold.Tasks(held, recountScrips, c.Run.EarnScrips && Services.ClientState.IsLoggedIn,
-            scripBudget.ToEarn, (currency, missing) => EasiestEarning(currency, missing, catalog), CollectablesHeld);
-        foreach (var task in tasks) earning[task.Option.Currency] = task;
-        SeveralScripRounds = earning.Keys.Any(cur => ScripSpend(cur) > ScripCap(cur));
-        if (tasks.Count == 0)
+        // Collectables don't stack: a round gathers no more than the bags take, keeping the run's free slots and a margin.
+        var slots = Services.ClientState.IsLoggedIn
+            ? Stock.FreeSlots() - c.Security.MinFreeSlots - Logic.Scrips.ScripPool.BagMargin
+            : int.MaxValue;
+        // A round under way stays as it is unless the run asked for it to be worked out again (ScripHold).
+        var pools = Logic.Scrips.ScripHold.Pools(held, recountScrips, c.Run.EarnScrips && Services.ClientState.IsLoggedIn,
+            scripBudget.ToEarn, (currency, missing) => Logic.Scrips.ScripPool.Choose(currency, missing, EarningCandidates(currency, missing, catalog),
+                CollectablesHeld, slots), CollectablesHeld, slots);
+        foreach (var pool in pools) earning[pool.Currency] = pool;
+        // Over several rounds: what's bought costs more than the cap, or the bags hold less than one round would gather.
+        SeveralScripRounds = earning.Values.Any(p => ScripSpend(p.Currency) > ScripCap(p.Currency) || p.CutByBags);
+        if (pools.Count == 0)
         {
             Plan = BuildPlan(Order, catalog); // the books now know which the scrips at hand buy
             return;
         }
-        ScripTasks = tasks;
-        ScripPlan = Logic.Scrips.ScripPlanner.PlanRound(tasks, catalog, owned, OptionsFor(catalog));
+        ScripPools = pools;
+        ScripTasks = pools.SelectMany(p => p.Kinds).ToList();
+        var options = OptionsFor(catalog);
+        ScripPlan = Logic.Scrips.ScripPlanner.PlanRound(ScripTasks, catalog, owned, options);
+        ScripEffortPlan = pools.All(p => p.Kinds.Count == 1)
+            ? ScripPlan
+            : Logic.Scrips.ScripPlanner.PlanRound(pools.Select(p => p.Kinds[0]), catalog, owned, options);
         Plan = BuildPlan(Order, catalog); // books now count the scrips the collectables bring in
     }
 
@@ -388,26 +408,26 @@ internal sealed class PlanService : IDisposable
     /// an item the order wants as itself. The saddlebag and retainers don't count: the appraiser takes only what's in
     /// the main bags, and the run doesn't fetch collectables from either.
     /// </summary>
-    private IReadOnlyList<int> CollectablesHeld(uint itemId)
+    public IReadOnlyList<int> CollectablesHeld(uint itemId)
         => config().Stock.Inventory && Services.ClientState.IsLoggedIn && !Order.Lines.Any(l => l.ItemId == itemId && l.Quantity > 0)
             ? GameState.Collectables(itemId)
             : Array.Empty<int>();
 
     /// <summary>
-    /// Among the collectables that earn the scrips, the one whose materials are least work: each
-    /// candidate is planned like an order. Candidates needing monster drops, books, items to get
-    /// yourself or fish this character can't catch are left out; crafts, gathering, timed nodes and
-    /// fishing (by the time a catch takes and the wait for its window) add to the effort.
+    /// Every collectable that could earn the scrips, with the work its materials take: each candidate is planned like an
+    /// order. Candidates needing monster drops, books, items to get yourself or fish this character can't catch are left
+    /// out; crafts, gathering, timed nodes and fishing (by the time a catch takes and the wait for its window) add to the
+    /// effort. <see cref="Logic.Scrips.ScripPool.Choose"/> takes the round's kinds from these.
     /// </summary>
-    private Logic.Scrips.ScripTask? EasiestEarning(uint currency, int missing, GameCatalog catalog)
+    private List<Logic.Scrips.ScripCandidate> EarningCandidates(uint currency, int missing, GameCatalog catalog)
     {
-        Logic.Scrips.ScripTask? best = null;
-        var bestEffort = double.MaxValue;
+        var list = new List<Logic.Scrips.ScripCandidate>();
         var now = DateTimeOffset.UtcNow;
         var trip = config().Timings.SecondsPerFishingTrip;
+        var options = OptionsFor(catalog);
         foreach (var task in Logic.Scrips.ScripPlanner.Candidates(currency, missing, catalog.Collectables, JobLevel, o => CanEarnWith(o, catalog), CollectablesHeld).Take(40))
         {
-            var plan = Logic.Scrips.ScripPlanner.PlanRound(new[] { task }, catalog, owned, OptionsFor(catalog));
+            var plan = Logic.Scrips.ScripPlanner.PlanRound(new[] { task }, catalog, owned, options);
             if (plan.Missing.Count > 0 || plan.Learn.Count > 0) continue;
             if (plan.Lines.Any(l => l.Supply == Supply.Drop && l.Remaining > 0)) continue;
             // Fish the run can't catch for this character would leave the scrip phase waiting for ever.
@@ -420,9 +440,11 @@ internal sealed class PlanService : IDisposable
                          + plan.Lines.Where(l => l.Supply == Supply.Vendor).Sum(l => 2.0)
                          + plan.Lines.Where(l => l.Supply is Supply.Gather && Items.IsCrystal(l.ItemId)).Sum(l => l.Remaining) * 0.1
                          + fish.Sum(l => (trip + l.Remaining * CatchSeconds(l.ItemId) + (Outlook(l.ItemId)?.OpensIn(now)?.TotalSeconds ?? 0)) / 5.0);
-            if (effort < bestEffort) { best = task; bestEffort = effort; }
+            var timed = plan[task.Option.ItemId]?.Supply == Supply.GatherTimed;
+            var zones = catalog.GatherPoints(task.Option.ItemId).Select(p => p.TerritoryId).ToHashSet();
+            list.Add(new Logic.Scrips.ScripCandidate(task, effort, timed, zones));
         }
-        return best;
+        return list;
     }
 
     /// <summary>A collectable the character can make or gather now: level, book, stats and folklore all fine; no fishing.</summary>
@@ -794,12 +816,11 @@ internal sealed class PlanService : IDisposable
         var have = GameState.CurrencyCount(offer.CurrencyItemId);
         if (scripBudget.BuyNow.ContainsKey(itemId))
             return new BookPurchase(true, L($"The run buys it for {offer.Cost:N0} {offer.CurrencyName} from {offer.Who} in {offer.PlaceName} (you have {have:N0})"));
-        if (earning.TryGetValue(offer.CurrencyItemId, out var task))
+        if (earning.TryGetValue(offer.CurrencyItemId, out var pool))
         {
             // Earned in rounds: each round of collectables fills the scrips up to the cap, then books are bought.
-            var cap = ScripCap(offer.CurrencyItemId);
-            var rounds = ScripSpend(offer.CurrencyItemId) > cap ? L($" over several rounds (scrips stop at {cap:N0})") : "";
-            return new BookPurchase(true, L($"Costs {offer.Cost:N0} {offer.CurrencyName} (you have {have:N0}); the run earns them with {catalog.ItemName(task.Option.ItemId)}{rounds}, then buys it from {offer.Who} in {offer.PlaceName}"));
+            var rounds = RoundsNote(pool);
+            return new BookPurchase(true, L($"Costs {offer.Cost:N0} {offer.CurrencyName} (you have {have:N0}); the run earns them with {EarnedWith(pool, catalog)}{rounds}, then buys it from {offer.Who} in {offer.PlaceName}"));
         }
         var why = have >= offer.Cost ? L($"your {have:N0} go to the cheaper purchases first") : L($"you have {have:N0}");
         return new BookPurchase(false, L($"Costs {offer.Cost:N0} {offer.CurrencyName} from {offer.Who} in {offer.PlaceName}; {why}") +
@@ -828,12 +849,11 @@ internal sealed class PlanService : IDisposable
         var now = scripBudget.BuyNow.GetValueOrDefault(itemId);
         if (now >= amount)
             return new BookPurchase(true, L($"The run buys {amount:N0} for {each} from {where} ({total:N0} of your {have:N0})"));
-        if (earning.TryGetValue(offer.CurrencyItemId, out var task))
+        if (earning.TryGetValue(offer.CurrencyItemId, out var pool))
         {
-            var cap = ScripCap(offer.CurrencyItemId);
-            var rounds = ScripSpend(offer.CurrencyItemId) > cap ? L($" over several rounds (scrips stop at {cap:N0})") : "";
+            var rounds = RoundsNote(pool);
             var first = now > 0 ? L($"buys {now:N0} with what you have, ") : "";
-            return new BookPurchase(true, L($"{Capital(each)}, {total:N0} for {amount:N0} (you have {have:N0}): the run {first}earns the rest with {catalog.ItemName(task.Option.ItemId)}{rounds}, then buys them from {where}"));
+            return new BookPurchase(true, L($"{Capital(each)}, {total:N0} for {amount:N0} (you have {have:N0}): the run {first}earns the rest with {EarnedWith(pool, catalog)}{rounds}, then buys them from {where}"));
         }
         if (!catalog.Collectables.Any(c => c.Currency == offer.CurrencyItemId))
             return new BookPurchase(false, L($"Sold for {each} by {where}. You have {have:N0}. Obtain the remaining currency before starting this order."));
@@ -843,6 +863,21 @@ internal sealed class PlanService : IDisposable
     }
 
     private static string Capital(string s) => s.Length == 0 ? s : char.ToUpperInvariant(s[0]) + s[1..];
+
+    /// <summary>"Rarefied Ore, Rarefied Sand or Rarefied Log": the kinds a round gathers or makes (those only in the bags are just turned in).</summary>
+    public static string EarnedWith(Logic.Scrips.ScripPool pool, GameCatalog catalog)
+    {
+        var names = pool.Kinds.Where(k => k.Count > 0 || pool.Kinds.All(x => x.Count == 0)).Select(k => catalog.ItemName(k.Option.ItemId)).ToList();
+        return names.Count <= 1 ? string.Join("", names) : string.Join(", ", names.Take(names.Count - 1)) + L(" or ") + names[^1];
+    }
+
+    /// <summary>Why buying with these scrips takes several rounds, or "" when one round does it.</summary>
+    private string RoundsNote(Logic.Scrips.ScripPool pool)
+    {
+        var cap = ScripCap(pool.Currency);
+        if (ScripSpend(pool.Currency) > cap) return L($" over several rounds (scrips stop at {cap:N0})");
+        return pool.CutByBags ? L(" over several rounds (each collectable takes a bag slot of its own)") : "";
+    }
 
     /// <summary>Everything the order still buys at exchanges, at the exchange the run would use: books and materials.</summary>
     private IEnumerable<Logic.Scrips.ScripCost> ScripCosts()
