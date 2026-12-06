@@ -71,6 +71,8 @@ internal sealed unsafe class ToolUpgrade
 
     public string Status { get; private set; } = "";
     public string? Failure { get; private set; }
+    /// <summary>The class's tool was upgraded at Researchingway: a failure from then on (putting it on, leaving his counter) is no failed upgrade.</summary>
+    public bool Upgraded { get; private set; }
     /// <summary>The class whose tool is being upgraded.</summary>
     public uint ClassJob => classJob;
     public bool Finished => step is Step.Done or Step.Failed;
@@ -108,6 +110,7 @@ internal sealed unsafe class ToolUpgrade
         gearset = -1;
         tries = 0;
         Failure = null;
+        Upgraded = false;
         hisMenu = [];
         talked = false;
         afterLeave = null;
@@ -374,6 +377,7 @@ internal sealed unsafe class ToolUpgrade
     {
         if (CosmicResearch.Tool(classJob) is { } now && now.Held > heldBefore)
         {
+            Upgraded = true;
             log(L($"Upgraded {CosmicPlanner.JobName(classJob)}'s tool to {ItemName(newTool)}."), false);
             // The game shows his main menu again after the exchange and holds the character in his event while it is
             // open: no gearset change goes through, and nobody else can be talked to, until it's closed.

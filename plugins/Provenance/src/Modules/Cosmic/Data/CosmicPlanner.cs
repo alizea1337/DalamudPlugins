@@ -138,7 +138,7 @@ internal sealed class CosmicPlanner
     /// </summary>
     public Dictionary<uint, string> Resting { get; } = new();
 
-    /// <summary>Classes set aside for the rest of the run, with why (their tool upgrade didn't go through).</summary>
+    /// <summary>Classes set aside for the rest of the run, with why (their tool upgrade didn't go through, or went wrong after it).</summary>
     public Dictionary<uint, string> Barred { get; } = new();
 
     /// <summary>Planets a class reached nothing on with its gear this run: the tool goal looks elsewhere for it.</summary>

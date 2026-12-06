@@ -1789,8 +1789,17 @@ internal sealed unsafe class CosmicRun : IActivity
         if (upgrade.Failure is { } why)
         {
             var name = CosmicPlanner.JobName(upgrade.ClassJob);
-            module.Planner.Barred[upgrade.ClassJob] = L($"its tool upgrade didn't go through this run: {why.TrimEnd('.')}");
-            Log(L($"{name}'s tool upgrade didn't go through: {why} {name} is left out for the rest of this run."), true);
+            // A failure after the tool was upgraded (putting it on, leaving his counter) isn't a failed upgrade: say what happened.
+            if (upgrade.Upgraded)
+            {
+                module.Planner.Barred[upgrade.ClassJob] = L($"its tool was upgraded, but then this went wrong: {why.TrimEnd('.')}");
+                Log(L($"{name}'s tool was upgraded, but then this went wrong: {why} {name} is left out for the rest of this run."), true);
+            }
+            else
+            {
+                module.Planner.Barred[upgrade.ClassJob] = L($"its tool upgrade didn't go through this run: {why.TrimEnd('.')}");
+                Log(L($"{name}'s tool upgrade didn't go through: {why} {name} is left out for the rest of this run."), true);
+            }
             Go(Step.Choose, 1);
             return;
         }
