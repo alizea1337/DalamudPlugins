@@ -263,6 +263,8 @@ public sealed partial class MoveMeasures
             {
                 MountSeconds = values[(int)MoveMeasure.Mount],
                 TakeOffSeconds = values[(int)TakeOffTime(false, manualTakeOff)],
+                TakeOffMovingSeconds = values[(int)TakeOffTime(true, manualTakeOff)],
+                TakeOffYalms = values[(int)TakeOffDistance(true, manualTakeOff)],
                 LandSeconds = values[(int)MoveMeasure.Land],
                 TeleportSeconds = values[(int)MoveMeasure.Teleport],
                 InZoneTeleportSeconds = values[(int)MoveMeasure.TeleportInZone],

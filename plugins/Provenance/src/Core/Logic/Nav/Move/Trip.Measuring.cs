@@ -24,6 +24,11 @@ public sealed partial class Trip
     private Vector3 takeOffFrom;
     private bool takeOffMoving;
     private bool? takeOffManual;
+    /// <summary>
+    /// The take-off under way goes as planned: its first jump was taken (not refused), and a forward take-off flew before running out of
+    /// its ramp. Only such a take-off gives its time, distance and climb.
+    /// </summary>
+    private bool takeOffPlanned;
     private double gateWait = double.NaN;
     private ClimbWatch? climb;
     /// <summary>How fast the character crossed the ground between the last two frames, in yalms a second.</summary>
@@ -104,28 +109,34 @@ public sealed partial class Trip
         if (StepTime(now, tries == 1) is { } seconds) Sample(MoveMeasure.Mount, seconds);
     }
 
+    /// <summary>
+    /// The first jump of a take-off: timed from here. It moves when it is a forward take-off (it moves on from the jump, from standing
+    /// or after a ground run: <see cref="ForwardTakeOff"/>) or the character was crossing the ground at the jump anyway.
+    /// </summary>
     private void TakeOffPressed(TripSense s)
     {
         if (tries != 1) return;
         StartStep(s.Time);
         takeOffFrom = s.Position;
-        takeOffMoving = groundSpeed >= MovingFrom;
+        takeOffMoving = legs[leg].Ramp != null || groundSpeed >= MovingFrom;
         takeOffManual = s.ManualTakeOff;
+        takeOffPlanned = true;
     }
 
     /// <summary>
     /// Flying after the first jump: the take-off's time and distance under the game's take-off mode (none when the mode
-    /// couldn't be read: the sample would be filed under a guess), and the climb is watched from here. A flight that
-    /// starts in the air took no take-off and has neither.
+    /// couldn't be read: the sample would be filed under a guess), and the climb is watched from here. Only a take-off that
+    /// went as planned gives them (<see cref="takeOffPlanned"/>). A flight that starts in the air took no take-off and has neither.
     /// </summary>
     private void TookOff(TripSense s)
     {
-        if (StepTime(s.Time, tries == 1) is { } seconds && takeOffManual is { } manual)
+        if (StepTime(s.Time, tries == 1) is { } seconds && takeOffManual is { } manual && takeOffPlanned)
         {
             Sample(MoveMeasures.TakeOffTime(takeOffMoving, manual), seconds);
             Sample(MoveMeasures.TakeOffDistance(takeOffMoving, manual), Across(s.Position, takeOffFrom));
         }
-        climb = tries > 0 ? new ClimbWatch(s.Time) : null;
+        climb = tries > 0 && takeOffPlanned ? new ClimbWatch(s.Time) : null;
+        takeOffPlanned = false;
     }
 
     private void Climbing(TripSense s, TripOrder order)

@@ -50,8 +50,8 @@ public class NavRiddenTurnTests
 
     private static TripRequest Riding(Vector3 from, Vector3 to) => new(from, to, 1f, MayFly: false, MayMount: true, Mounted: true, Flying: false, Diving: false);
 
-    private static TripPlan Plan(ITripMaps maps, TripRequest r, float speed = 12f)
-        => TripPlanner.Plan(maps, r, CancellationToken.None, times: new TripTimeModel { RideSpeed = speed }).GetAwaiter().GetResult();
+    private static TripPlan Plan(ITripMaps maps, TripRequest r, float speed = 12f, TripVariation? variation = null)
+        => TripPlanner.Plan(maps, r, CancellationToken.None, variation: variation, times: new TripTimeModel { RideSpeed = speed }).GetAwaiter().GetResult();
 
     /// <summary>The mounted character as the trip moves it, at its speed; one frame may be long (a hitch).</summary>
     private sealed class Rider(Vector3 at, float facing, float speed)
@@ -532,8 +532,7 @@ public class NavRiddenTurnTests
         var swung = 0;
         foreach (var (seed, exact) in new[] { (1, true), (1, false), (2, false), (3, false), (4, false) })
         {
-            var plan = TripPlanner.Plan(maps, r, CancellationToken.None, variation: new TripVariation(seed, exact), times: new TripTimeModel { RideSpeed = speed })
-                .GetAwaiter().GetResult();
+            var plan = Plan(maps, r, speed, new TripVariation(seed, exact));
             Assert.Null(plan.Failure);
             var leg = Assert.Single(plan.Legs);
             swung += leg.TurnOut.Count;

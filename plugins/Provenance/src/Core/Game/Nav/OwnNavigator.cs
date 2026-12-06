@@ -719,7 +719,8 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
             if (plan.Note.Length > 0) Say(plan.Note);
             // The first corners, so a report shows how the way starts (a take-off that doubles back, a steep first climb).
             if (plan.Legs.FirstOrDefault(l => l.Kind != LegKind.Link) is { } first)
-                Note($"starts {(first.Kind == LegKind.Fly ? "in the air" : "on foot")}: {string.Join(" > ", first.Points.Take(6).Select(Spot))}");
+                Note($"starts {(first.Kind == LegKind.Fly ? "in the air" : "on foot")}: {string.Join(" > ", first.Points.Take(6).Select(Spot))}"
+                     + (first.Kind != LegKind.Fly || request.InAir ? "" : first.Ramp is { } ramp ? $"; {ramp.Line}" : "; takes off straight up"));
         }
         if (plan.Failure == null)
         {

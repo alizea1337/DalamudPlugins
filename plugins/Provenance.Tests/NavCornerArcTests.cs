@@ -482,7 +482,11 @@ public class NavCornerArcTests
         var flight = Plan(maps, r).Legs[0];
         Assert.Equal(LegKind.Fly, flight.Kind);
         Assert.True(flight.Land);
-        Assert.Equal(new[] { start, AirZigzag[0], AirZigzag[1] }, flight.Points.Take(3));
+        // The take-off (the forward one's corners where it fits) and the first flight direction as found.
+        var takeOff = flight.Ramp?.End ?? 1;
+        Assert.Equal(start, flight.Points[0]);
+        Assert.Equal(new[] { AirZigzag[0], AirZigzag[1] }, flight.Points.Skip(takeOff).Take(2));
+        Assert.All(Enumerable.Range(1, takeOff), i => Assert.Contains(i, flight.Pinned));
         Assert.Equal(AirZigzag[^1] with { Y = TripPlanner.Hover }, flight.Points[^1]);
         Assert.Equal(AirZigzag[^1], flight.Points[^2]);
     }

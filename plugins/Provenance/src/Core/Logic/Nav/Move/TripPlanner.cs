@@ -143,12 +143,6 @@ public interface ITripMaps
     float? FreeHeight(Vector3 from, Vector3 to) => null;
 
     /// <summary>
-    /// Whether there is room to take off moving forward from a spot towards a flight's first corner; null while the map
-    /// can't tell (a way then pays nothing for it).
-    /// </summary>
-    bool? ForwardTakeOffRoom(Vector3 from, Vector3 toward) => null;
-
-    /// <summary>
     /// How long this plan may still search. The first way that works is always looked for; further candidates only while
     /// time is left, and they are dropped, not waited for, when it runs out. Infinite: no limit.
     /// </summary>
@@ -246,6 +240,12 @@ public sealed record TripLeg(LegKind Kind, IReadOnlyList<Vector3> Points, AirMod
     /// index; <see cref="RiddenTurn.Swing"/>), as the map shows it. A corner not in it doesn't swing out.
     /// </summary>
     internal IReadOnlyDictionary<int, float> TurnOut { get; init; } = NoRoom;
+
+    /// <summary>
+    /// A flight from the ground that takes off forward: where along its points the take-off spot, the lift-off and the ramp's end lie
+    /// (<see cref="ForwardTakeOff"/>); null: it takes off straight up (or starts in the air).
+    /// </summary>
+    internal TakeOffRamp? Ramp { get; init; }
 
     /// <summary>
     /// How far each point of a raised flight was lifted above the line the flight map found (<see cref="CruiseHeight"/>; null: not
@@ -366,6 +366,7 @@ public sealed record TripPlan(IReadOnlyList<TripLeg> Legs, bool MountFirst, stri
     public TripPlan CheckFlightStart(Vector3 position, Func<Vector3, Vector3, bool> crossesSolid)
     {
         if (Failure != null || Legs.Count == 0 || Legs[0] is not { Kind: LegKind.Fly, Points.Count: > 1 } flight) return this;
+        if (flight.Ramp is { } ramp) return CheckRamp(position, crossesSolid, flight, ramp);
         var first = 1;
         // A moving retarget may already be partway from the snapped start to the first turn.
         if (flight.Points[0] != position && flight.Points.Count > 2 && OnSegment(position, flight.Points[1], flight.Points[2]))
@@ -386,6 +387,48 @@ public sealed record TripPlan(IReadOnlyList<TripLeg> Legs, bool MountFirst, stri
         var legs = new List<TripLeg>(Legs) { [0] = flight with { Points = points, Raised = raised } };
         // The first leg's length changed: its time and the estimate with it, and the candidate it was chosen as.
         return Reestimated(legs, candidateFollows: true);
+    }
+
+    /// <summary>The character this far (across) from where its forward take-off was planned from takes off straight up instead.</summary>
+    private const float RampMoved = 1f;
+
+    /// <summary>
+    /// A forward take-off checked with the game's own collision ray: from the take-off spot (the character's feet, or the ground run's
+    /// end) to the lift-off and on to the ramp's end (the ground run itself is the ground map's to judge: a ray along the ground would
+    /// catch on its own bumps). Where the ray finds it blocked, or the character has moved off where it was planned from, today's
+    /// straight-up start to the same ramp's end (<see cref="TakeOffRamp.Upward"/>), checked alike; where neither is clear, no flight.
+    /// </summary>
+    private TripPlan CheckRamp(Vector3 position, Func<Vector3, Vector3, bool> crossesSolid, TripLeg flight, TakeOffRamp ramp)
+    {
+        var points = flight.Points;
+        var moved = Vector2.Distance(new(position.X, position.Z), new(points[0].X, points[0].Z)) > RampMoved;
+        var open = !moved;
+        for (var i = ramp.Spot; open && i < ramp.End; i++)
+            open = !crossesSolid(i == 0 ? position : points[i], points[i + 1]);
+        if (open)
+        {
+            if (points[0] == position) return this;
+            var here = new List<Vector3>(points) { [0] = position };
+            return Reestimated(new List<TripLeg>(Legs) { [0] = flight with { Points = here } }, candidateFollows: true);
+        }
+        if (ramp.Upward is not { } up || crossesSolid(position, up[1]) || crossesSolid(up[1], up[2]))
+            return Fail(L("There is no clear way from here to the start of the flight."));
+        // Straight up to the ramp's end: the take-off's corners give way to the free point over the character.
+        var shift = 2 - ramp.End;
+        var kept = new List<Vector3>(points.Count + shift) { position, up[1], up[2] };
+        for (var i = ramp.End + 1; i < points.Count; i++) kept.Add(points[i]);
+        var pinned = new HashSet<int> { 1, 2 };
+        foreach (var p in flight.Pinned)
+            if (p > ramp.End) pinned.Add(p + shift);
+        IReadOnlyList<float>? raised = null;
+        if (flight.Raised is { } lifts)
+        {
+            var lifted = new List<float>(kept.Count) { 0f, 0f, 0f };
+            for (var i = ramp.End + 1; i < lifts.Count; i++) lifted.Add(lifts[i]);
+            raised = lifted;
+        }
+        var upward = flight with { Points = kept, Pinned = pinned, Raised = raised, Ramp = null };
+        return Reestimated(new List<TripLeg>(Legs) { [0] = upward }, candidateFollows: true);
     }
 
     private static bool OnSegment(Vector3 point, Vector3 from, Vector3 to)
@@ -459,7 +502,7 @@ public static class TripPlanner
         var ways = new Ways();
         var model = times ?? TripTimeModel.Starting;
         var trip = variation ?? TripVariation.ExactMode;
-        var failure = await Route(maps, r, cancel, links, ways, Turns.Of(model), trip, model.LinkYalms).ConfigureAwait(false);
+        var failure = await Route(maps, r, cancel, links, ways, Turns.Of(model), trip, model).ConfigureAwait(false);
         if (failure != null) return failure;
         // The end spot before the shaping: its walk is shaped like the rest (the spot itself, the leg's end, never moves).
         var placed = await EndSpot.Place(maps, r, Choose(maps, r, ways, model, trip, cancel), trip, cancel).ConfigureAwait(false);
@@ -538,11 +581,12 @@ public static class TripPlanner
     }
 
     /// <summary>The ways there are (into <paramref name="ways"/>, without their times), or why there is none.</summary>
-    /// <param name="linkCost">What taking a link costs in yalms on foot, by the time model (so the search prices links as the estimate does).</param>
+    /// <param name="model">The time model: what taking a link costs (in yalms on foot, so the search prices links as the estimate does), and the take-off's measured distance and climb.</param>
     private static async Task<TripPlan?> Route(ITripMaps maps, TripRequest r, CancellationToken cancel, IReadOnlyList<NavLink>? links, Ways ways, Turns turns,
-        TripVariation variation, Func<NavLink, float> linkCost)
+        TripVariation variation, TripTimeModel model)
     {
-        if (r.InAir) return ways.Add(RouteKind.Flight, await FromTheAir(maps, r, cancel, turns, variation).ConfigureAwait(false));
+        if (r.InAir) return ways.Add(RouteKind.Flight, await FromTheAir(maps, r, cancel, turns, variation, model).ConfigureAwait(false));
+        Func<NavLink, float> linkCost = model.LinkYalms;
 
         var walk = await maps.Walk(r.From, r.To, cancel).ConfigureAwait(false);
         if (walk.Status != NavStatus.Ready || walk.Value is not { } ground) return NotAnswered(walk.Status, L("the ground"));
@@ -580,7 +624,7 @@ public static class TripPlanner
             var flight = await maps.FlightReady(cancel).ConfigureAwait(false);
             if (flight == NavStatus.Ready)
             {
-                var (flown, flightWhy) = await Flown(maps, r, r.From, cancel, turns, variation).ConfigureAwait(false);
+                var (flown, flightWhy) = await Flown(maps, r, r.From, cancel, turns, variation, model).ConfigureAwait(false);
                 if (flown != null)
                 {
                     if (flown.Failure == null)
@@ -885,7 +929,7 @@ public static class TripPlanner
     }
 
     /// <summary>Flying or diving already: fly on, or come down where the character is and walk.</summary>
-    private static async Task<TripPlan> FromTheAir(ITripMaps maps, TripRequest r, CancellationToken cancel, Turns turns, TripVariation variation)
+    private static async Task<TripPlan> FromTheAir(ITripMaps maps, TripRequest r, CancellationToken cancel, Turns turns, TripVariation variation, TripTimeModel model)
     {
         var flight = await maps.FlightReady(cancel).ConfigureAwait(false);
         if (flight == NavStatus.WardUnavailable) return NotAnswered(flight, L("the ward"));
@@ -895,7 +939,7 @@ public static class TripPlanner
         if (flight == NavStatus.Ready)
         {
             var ground = below.Value is { } y ? new Vector3(r.From.X, y, r.From.Z) : r.From;
-            var (flown, flightWhy) = await Flown(maps, r, ground, cancel, turns, variation).ConfigureAwait(false);
+            var (flown, flightWhy) = await Flown(maps, r, ground, cancel, turns, variation, model).ConfigureAwait(false);
             if (flown != null) return flown;
             whyNotFly = flightWhy;
             note = L($"No way through the air was found ({flightWhy}); landing here and going on the ground.");
@@ -917,7 +961,7 @@ public static class TripPlanner
 
     /// <param name="ground">The character's ground (under it, when it is in the air): where a way on foot from the goal heads for.</param>
     private static async Task<(TripPlan? Plan, string Why)> Flown(ITripMaps maps, TripRequest r, Vector3 ground, CancellationToken cancel, Turns turns,
-        TripVariation variation)
+        TripVariation variation, TripTimeModel model)
     {
         var mode = r.Diving ? AirMode.Either : AirMode.Fly;
         var lifted = r.InAir ? r.From : r.From + new Vector3(0, 1, 0);
@@ -939,7 +983,13 @@ public static class TripPlanner
             if (fromGoal.Value is { Corners.Count: > 1 } outward && outward.CanWalkLinks()) goal = Mouth(maps, outward.Corners, mode, start);
         }
         if (goal is not { } end) return (null, L("there's no open air near it that a flight reaches"));
-        var path = maps.Fly(start, end, mode);
+        // From the ground: a forward take-off where its ramp fits, the flight searched from the ramp's end; else straight up.
+        var takeOff = new Departure([r.From], null);
+        AirPath? path = null;
+        if (mode == AirMode.Fly && ForwardTakeOff.Plan(maps, r, start, end, model, variation) is var (corners, rampEnd, ramp)
+            && maps.Fly(rampEnd, end, mode) is { Complete: true } fromRamp && !ForwardTakeOff.DoublesBack(ramp, corners, fromRamp))
+            (path, takeOff) = (fromRamp, new Departure(corners, ramp));
+        path ??= maps.Fly(start, end, mode);
         if (!path.Complete)
             return (null, path.Reason switch
             {
@@ -947,26 +997,38 @@ public static class TripPlanner
                 AirReason.SearchLimit => L("the flight search gave up"),
                 _ => L("the flight map found no route"),
             });
-        return await Finish(maps, r, path, mode, ground, cancel, turns, variation).ConfigureAwait(false);
+        return await Finish(maps, r, path, mode, ground, cancel, turns, variation, takeOff).ConfigureAwait(false);
     }
 
     /// <summary>
-    /// The flight along a path found, landing at <paramref name="landing"/> (null: it ends in the air). Its bends are rounded
-    /// by the humanising pass (<see cref="HumanisingPass"/>), which leaves its pinned corners as they are: the first two (the
-    /// take-off, and the first flight direction, used to join a moving trip), the corner over the landing (its final hover
-    /// is mandatory) and every corner where the flight goes into or out of water.
+    /// How a flight leaves: the corners before the flight map's way (where the character is; with a forward take-off also the ground
+    /// run's end and the lift-off) and the forward take-off's ramp (null: straight up, or from the air).
     /// </summary>
-    private static TripLeg Along(TripRequest r, AirPath path, AirMode mode, Vector3? landing, Turns turns)
+    private sealed record Departure(IReadOnlyList<Vector3> Corners, TakeOffRamp? Ramp);
+
+    /// <summary>
+    /// The flight along a path found, landing at <paramref name="landing"/> (null: it ends in the air), leaving as
+    /// <paramref name="takeOff"/> says. Its bends are rounded by the humanising pass (<see cref="HumanisingPass"/>), which leaves
+    /// its pinned corners as they are: the take-off's (the forward take-off's ground run, lift-off and ramp end, or the free point
+    /// straight above the start) and the first flight direction after them, used to join a moving trip; the corner over the landing
+    /// (its final hover is mandatory) and every corner where the flight goes into or out of water.
+    /// </summary>
+    private static TripLeg Along(AirPath path, AirMode mode, Vector3? landing, Turns turns, Departure takeOff)
     {
-        var points = new List<Vector3>(path.Points.Count + 2) { r.From };
+        var before = takeOff.Corners.Count;
+        var points = new List<Vector3>(path.Points.Count + before + 1);
+        points.AddRange(takeOff.Corners);
         foreach (var p in path.Points) points.Add(p.Position);
         if (landing is { } at) points.Add(at + new Vector3(0, Hover, 0));
-        // points[i] is path.Points[i - 1].
         var pinned = new HashSet<int>();
         for (var i = 1; i < points.Count - 1; i++)
-            if (i < 3 || i >= path.Points.Count || path.Points[i - 2].Medium != path.Points[i - 1].Medium || path.Points[i - 1].Medium != path.Points[i].Medium)
+        {
+            // points[i] is path.Points[j] (j below 0: a take-off corner).
+            var j = i - before;
+            if (j < 2 || j >= path.Points.Count - 1 || path.Points[j - 1].Medium != path.Points[j].Medium || path.Points[j].Medium != path.Points[j + 1].Medium)
                 pinned.Add(i);
-        return new TripLeg(LegKind.Fly, points, mode, Land: landing.HasValue) { Turn = turns.Flying, Pinned = pinned };
+        }
+        return new TripLeg(LegKind.Fly, points, mode, Land: landing.HasValue) { Turn = turns.Flying, Pinned = pinned, Ramp = takeOff.Ramp };
     }
 
     /// <summary>
@@ -980,7 +1042,7 @@ public static class TripPlanner
     /// </summary>
     /// <param name="ground">The character's ground (under it, when it is in the air): a way out from the goal heads for it.</param>
     private static async Task<(TripPlan? Plan, string Why)> Finish(ITripMaps maps, TripRequest r, AirPath air, AirMode mode, Vector3 ground, CancellationToken cancel,
-        Turns turns, TripVariation variation)
+        Turns turns, TripVariation variation, Departure takeOff)
     {
         Landed? joined = null;
         var end = air.Points[^1];
@@ -994,18 +1056,18 @@ public static class TripPlanner
             var landing = new Vector3(end.Position.X, floor, end.Position.Z);
             var walk = await maps.Walk(landing, r.To, cancel).ConfigureAwait(false);
             if (!walk.IsReady || walk.Value is not { } path) return (NotAnswered(walk.Status, L("the ground where the flight lands")), "");
-            direct = AfterLanding(maps, r, Along(r, air, mode, landing, turns), landing, path, turns);
+            direct = AfterLanding(maps, r, Along(air, mode, landing, turns, takeOff), landing, path, turns);
             if (path.End == PathEnd.NeedsTiles) direct = direct with { Unbuilt = true };
             if (path.End == PathEnd.NeedsTiles || JoinedAtGoal(path, r, maps) && (!LandingVaries(r, variation) || direct.Failure != null)) return (direct, "");
             if (JoinedAtGoal(path, r, maps)) joined = new Landed(landing, direct, path.Length);
             else airborneGoal = path.End == PathEnd.GoalOffMesh && r.To.Y - floor > BesideRise;
         }
         if (airborneGoal && miss <= MathF.Max(r.Range, Beside))
-            return (new TripPlan(new[] { Along(r, air, mode, null, turns) }, !r.Mounted, "", null), "");
+            return (new TripPlan(new[] { Along(air, mode, null, turns, takeOff) }, !r.Mounted, "", null), "");
 
         // The nearest free air can be across a floor from the goal. Look for a landing joined to it on foot (and where the landing
         // varies, more of them beside the one under the flight's end).
-        var approach = await OnTheGoalsGround(maps, r, air, mode, ground, cancel, turns, variation, joined).ConfigureAwait(false);
+        var approach = await OnTheGoalsGround(maps, r, air, mode, ground, cancel, turns, variation, joined, takeOff).ConfigureAwait(false);
         if (approach.Value is { } plan) return (plan, "");
         if (!approach.IsReady && (direct == null || direct.Failure != null)) return (NotAnswered(approach.Status, L("the ground near the goal")), "");
         if (direct != null) return (direct, "");
@@ -1071,7 +1133,7 @@ public static class TripPlanner
     /// </summary>
     /// <param name="reached">The flight found to the free air nearest the goal (its first point is where the flight starts).</param>
     private static async Task<NavAnswer<TripPlan?>> OnTheGoalsGround(ITripMaps maps, TripRequest r, AirPath reached, AirMode mode, Vector3 ground, CancellationToken cancel,
-        Turns turns, TripVariation variation, Landed? joined)
+        Turns turns, TripVariation variation, Landed? joined, Departure takeOff)
     {
         var start = reached.Points[0].Position;
         var fromGoal = await maps.WalkOnFloor(r.To, ground, cancel).ConfigureAwait(false);
@@ -1083,7 +1145,7 @@ public static class TripPlanner
         var tried = new List<Vector3>();
         if (LandingVaries(r, variation))
         {
-            var drawn = await Drawn(maps, r, reached, mode, approach, variation, joined, turns, tried, cancel).ConfigureAwait(false);
+            var drawn = await Drawn(maps, r, reached, mode, approach, variation, joined, turns, tried, takeOff, cancel).ConfigureAwait(false);
             if (drawn.Plan != null) return new(NavStatus.Ready, drawn.Plan);
             if (joined != null) return new(NavStatus.Ready, joined.Plan);
             checks = drawn.Checks;
@@ -1106,7 +1168,7 @@ public static class TripPlanner
             if (!JoinedAtGoal(path, r, maps) || Vector3.Distance(path.Corners[0], landing) > GroundLink.Reach) continue;
             var air = maps.Fly(start, free, mode);
             if (!air.Complete || air.Points[^1].Medium != AirMedium.Air) continue;
-            return new(NavStatus.Ready, AfterLanding(maps, r, Along(r, air, mode, landing, turns), landing, path, turns));
+            return new(NavStatus.Ready, AfterLanding(maps, r, Along(air, mode, landing, turns, takeOff), landing, path, turns));
         }
         return new(status, null);
     }
@@ -1124,7 +1186,7 @@ public static class TripPlanner
     /// The walks tried are handed back in <paramref name="tried"/>.
     /// </summary>
     private static async Task<(TripPlan? Plan, int Checks, NavStatus Status)> Drawn(ITripMaps maps, TripRequest r, AirPath reached, AirMode mode,
-        IReadOnlyList<Vector3> approach, TripVariation variation, Landed? joined, Turns turns, List<Vector3> tried, CancellationToken cancel)
+        IReadOnlyList<Vector3> approach, TripVariation variation, Landed? joined, Turns turns, List<Vector3> tried, Departure takeOff, CancellationToken cancel)
     {
         var start = reached.Points[0].Position;
         var status = NavStatus.Ready;
@@ -1198,7 +1260,7 @@ public static class TripPlanner
             if (path.Length > best + LandingChoice.Window + WalkSpare) continue;
             var air = FlightTo(maps, reached, free, mode);
             if (!air.Complete || air.Points[^1].Medium != AirMedium.Air) continue;
-            return (AfterLanding(maps, r, Along(r, air, mode, landing, turns), landing, path, turns) with { Landing = landing }, checks, status);
+            return (AfterLanding(maps, r, Along(air, mode, landing, turns, takeOff), landing, path, turns) with { Landing = landing }, checks, status);
         }
         return (null, checks, status);
     }

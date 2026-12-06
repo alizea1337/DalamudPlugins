@@ -362,8 +362,12 @@ public class NavBowTests
         {
             var flight = Plan(maps, r, new TripVariation(seed)).Legs[0];
             Assert.Equal(LegKind.Fly, flight.Kind);
-            // The take-off and the first flight direction as found; the last stretch to the landing's corner and its hover.
-            Assert.Equal(new[] { r.From, air[0], air[1] }, flight.Points.Take(3));
+            // The take-off (the forward one's corners where it fits) and the first flight direction as found; the last stretch to the
+            // landing's corner and its hover.
+            var takeOff = flight.Ramp?.End ?? 1;
+            Assert.Equal(r.From, flight.Points[0]);
+            Assert.Equal(new[] { air[0], air[1] }, flight.Points.Skip(takeOff).Take(2));
+            Assert.All(Enumerable.Range(1, takeOff), i => Assert.Contains(i, flight.Pinned));
             Assert.Equal(air[^1] with { Y = TripPlanner.Hover }, flight.Points[^1]);
             Assert.Equal(air[^1], flight.Points[^2]);
             // The stretch on from the first flight direction's corner and the final approach stay straight.

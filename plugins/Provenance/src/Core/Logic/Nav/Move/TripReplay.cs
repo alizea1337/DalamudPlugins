@@ -161,6 +161,8 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
         ("fly", m => m.FlySpeed, (m, v) => m with { FlySpeed = v }),
         ("mount", m => m.MountSeconds, (m, v) => m with { MountSeconds = v }),
         ("takeoff", m => m.TakeOffSeconds, (m, v) => m with { TakeOffSeconds = v }),
+        ("takeoff.moving", m => m.TakeOffMovingSeconds, (m, v) => m with { TakeOffMovingSeconds = v }),
+        ("takeoff.yalms", m => m.TakeOffYalms, (m, v) => m with { TakeOffYalms = v }),
         ("land", m => m.LandSeconds, (m, v) => m with { LandSeconds = v }),
         ("teleport", m => m.TeleportSeconds, (m, v) => m with { TeleportSeconds = v }),
         ("teleport.inzone", m => m.InZoneTeleportSeconds, (m, v) => m with { InZoneTeleportSeconds = v }),

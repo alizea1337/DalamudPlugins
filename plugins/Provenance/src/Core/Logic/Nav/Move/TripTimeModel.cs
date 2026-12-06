@@ -86,6 +86,16 @@ public sealed record TripTimeModel
     public float FlySpeed { get; init => field = Speed(value, StartingFlySpeed); } = StartingFlySpeed;
     public float MountSeconds { get; init => field = Time(value, StartingMountSeconds); } = StartingMountSeconds;
     public float TakeOffSeconds { get; init => field = Time(value, StartingTakeOffSeconds); } = StartingTakeOffSeconds;
+    /// <summary>
+    /// Taking off moving forward (<see cref="ForwardTakeOff"/>), from the first jump to flying: the measured value for a moving take-off
+    /// under the game's take-off mode, the standing one's starting value until measured.
+    /// </summary>
+    public float TakeOffMovingSeconds { get; init => field = Time(value, StartingTakeOffSeconds); } = StartingTakeOffSeconds;
+    /// <summary>
+    /// How far across the ground a take-off moving forward carries the mount before it flies (yalms): where the forward take-off's ramp
+    /// starts to climb (<see cref="ForwardTakeOff"/>). The measured value, <see cref="MoveMeasures.ExpectedMovingTakeOffYalms"/> until then.
+    /// </summary>
+    public float TakeOffYalms { get; init => field = Time(value, MoveMeasures.ExpectedMovingTakeOffYalms); } = MoveMeasures.ExpectedMovingTakeOffYalms;
     public float LandSeconds { get; init => field = Time(value, StartingLandSeconds); } = StartingLandSeconds;
     public float TeleportSeconds { get; init => field = Time(value, StartingTeleportSeconds); } = StartingTeleportSeconds;
     public float InZoneTeleportSeconds { get; init => field = Time(value, StartingInZoneTeleportSeconds); } = StartingInZoneTeleportSeconds;
@@ -160,7 +170,8 @@ public sealed record TripTimeModel
     /// <summary>
     /// The plan with each leg's time and the plan's estimate: walked at running speed, ridden at riding speed (while the
     /// character is on its mount: mounted at the start or mounting first, until a link or a crossing that isn't safe
-    /// mounted gets it off), flown at flying speed; plus mounting first, the take-off of a flight from the ground and the
+    /// mounted gets it off), flown at flying speed; plus mounting first, the take-off of a flight from the ground (a forward one: its ground
+    /// run ridden and the moving take-off, which covers the way to the lift-off) and the
     /// landing of a flight that lands. A failed plan takes no time. The plan keeps the model and the request, so a plan whose
     /// legs change afterwards (<see cref="TripPlan.CheckFlightStart"/>) is estimated again alike.
     /// </summary>
@@ -191,8 +202,18 @@ public sealed record TripTimeModel
                         times.Add(TripTimeKind.Mount, MountSeconds);
                         mounted = true;
                     }
-                    if (!inAir) times.Add(TripTimeKind.TakeOff, TakeOffSeconds);
-                    seconds = leg.Length / FlySpeed;
+                    if (!inAir && leg.Ramp is { } ramp)
+                    {
+                        // Taking off forward: the ground run ridden, then the moving take-off, which covers the way to the lift-off.
+                        var hop = Vector3.Distance(leg.Points[ramp.Spot], leg.Points[ramp.Lift]);
+                        times.Add(TripTimeKind.TakeOff, ramp.Run / RideSpeed + TakeOffMovingSeconds);
+                        seconds = MathF.Max(0, leg.Length - ramp.Run - hop) / FlySpeed;
+                    }
+                    else
+                    {
+                        if (!inAir) times.Add(TripTimeKind.TakeOff, TakeOffSeconds);
+                        seconds = leg.Length / FlySpeed;
+                    }
                     times.Add(TripTimeKind.Fly, seconds);
                     // The first press of Dismount brings the mount down; the character stays on it.
                     if (leg.Land) times.Add(TripTimeKind.Land, LandSeconds);

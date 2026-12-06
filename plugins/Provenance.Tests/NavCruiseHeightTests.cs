@@ -250,7 +250,11 @@ public class NavCruiseHeightTests
         {
             var flight = Plan(maps, r, new TripVariation(seed)).Legs[0];
             Assert.True(flight.Land);
-            Assert.Equal(new[] { r.From, Level[0], Level[1] }, flight.Points.Take(3));
+            // The take-off (the forward one's corners where it fits) and the first flight direction as found.
+            var takeOff = flight.Ramp?.End ?? 1;
+            Assert.Equal(r.From, flight.Points[0]);
+            Assert.Equal(new[] { Level[0], Level[1] }, flight.Points.Skip(takeOff).Take(2));
+            Assert.All(Enumerable.Range(1, takeOff), i => Assert.Contains(i, flight.Pinned));
             Assert.Equal(Level[^1], flight.Points[^2]);
             Assert.Equal(Level[^1] with { Y = TripPlanner.Hover }, flight.Points[^1]);
             Assert.True(flight.Points.Max(p => p.Y) > 30 + CruiseHeight.Least - 0.01f);

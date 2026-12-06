@@ -122,6 +122,7 @@ public sealed class TripCommand : ICommand
         {
             var action = leg.Crossing is { } crossing ? $"{crossing.Kind} {crossing.Id}" : leg.Kind.ToString();
             Console.WriteLine($"  {action}{(leg.Land ? " and land" : "")}, {leg.Length:0.0} yalms, {leg.Seconds.ToString("0.0", CultureInfo.InvariantCulture)} s, {leg.Points.Count} corners");
+            if (leg.Ramp is { } ramp) Console.WriteLine($"    {ramp.Line}");
             foreach (var p in leg.Points) Console.WriteLine("    " + Text.Show(p));
             if (leg.Kind == LegKind.Fly)
             {

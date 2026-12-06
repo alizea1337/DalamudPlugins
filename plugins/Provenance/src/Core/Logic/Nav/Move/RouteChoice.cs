@@ -42,7 +42,7 @@ public readonly record struct RouteRisk(float Jumps = 0, float Drops = 0, float 
     public const float NarrowSeconds = 1f, NarrowStretch = 20f;
     /// <summary>A way that runs on into ground whose map isn't built yet (it may not go on there).</summary>
     public const float UnbuiltSeconds = 5f;
-    /// <summary>A flight from a spot with no room to take off forward (it must go straight up first).</summary>
+    /// <summary>A flight from the ground with no room to take off forward (<see cref="ForwardTakeOff"/>: it goes straight up first).</summary>
     public const float TakeOffSeconds = 1f;
     /// <summary>Taken off a way that stays mounted to its end, against one that gets off on the way.</summary>
     public const float StaysMountedSeconds = 2f;
@@ -51,8 +51,8 @@ public readonly record struct RouteRisk(float Jumps = 0, float Drops = 0, float 
     public float Seconds => Jumps + Drops + Narrow + Stuck + Unbuilt + TakeOff + Mounted;
 
     /// <summary>
-    /// What a planned way risks: its jumps and drops, its narrow passages (<see cref="NarrowYalms"/>) and its take-off as the
-    /// map tells them (each unknown answer costs nothing), the shipped and learned stuck spots along it (their routing cost in yalms at running
+    /// What a planned way risks: its jumps and drops, its narrow passages (<see cref="NarrowYalms"/>) as the
+    /// map tells them (each unknown answer costs nothing), a take-off straight up where no forward one fits, the shipped and learned stuck spots along it (their routing cost in yalms at running
     /// speed, as the ground search counts it), and whether it runs on into ground not built yet or stays mounted.
     /// </summary>
     internal static RouteRisk Of(TripPlan plan, TripRequest request, ITripMaps maps, CancellationToken cancel = default)
@@ -71,7 +71,7 @@ public readonly record struct RouteRisk(float Jumps = 0, float Drops = 0, float 
             if (leg.Kind == LegKind.Walk) narrow += NarrowYalms(leg.Points, maps, spacing) / NarrowStretch * NarrowSeconds;
         }
         var takeOff = !request.InAir && plan.Legs.Count > 0 && plan.Legs[0] is { Kind: LegKind.Fly, Points.Count: > 1 } flight
-            && maps.ForwardTakeOffRoom(flight.Points[0], flight.Points[1]) == false ? TakeOffSeconds : 0f;
+            && flight.Ramp == null ? TakeOffSeconds : 0f;
         return new RouteRisk(jumps, drops, narrow, MathF.Max(0, plan.StuckYalms) / NavFilter.RunSpeed, plan.Unbuilt ? UnbuiltSeconds : 0f, takeOff,
             StaysMounted(plan, request) ? -StaysMountedSeconds : 0f);
     }

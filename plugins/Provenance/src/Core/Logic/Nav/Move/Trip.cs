@@ -702,17 +702,30 @@ public sealed partial class Trip
         return true;
     }
 
-    /// <summary>A refused first press owns no hop. A refused airborne press can retry during the same hop.</summary>
-    public void TakeOffJumpRefused() => hop = hop == Hop.FollowUpIssued ? Hop.Airborne : Hop.None;
+    /// <summary>
+    /// A refused first press owns no hop (and the take-off no longer goes as planned: it gives no sample). A refused airborne press can
+    /// retry during the same hop.
+    /// </summary>
+    public void TakeOffJumpRefused()
+    {
+        if (hop != Hop.FollowUpIssued) takeOffPlanned = false;
+        hop = hop == Hop.FollowUpIssued ? Hop.Airborne : Hop.None;
+    }
 
     private TripOrder TakingOff(TripSense s)
     {
         Hold(s.Time);
+        var ramp = legs[leg].Ramp;
         if (s.Flying || s.Diving)
         {
             TookOff(s);
             BeginFollow(s, TripPhase.Cruise);
-            return TripOrder.Still();
+            if (ramp == null) return TripOrder.Still();
+            // Taking off forward: the take-off's corners lie behind or below the mount; it flies on for the ramp's end without a pause,
+            // already climbing as the ramp does (not easing up from level).
+            while (follower!.Next < ramp.End) follower.PassCorner();
+            Steer(s, true).Reset(s.Facing, RampPitch(ramp));
+            return Following(s, s.Position);
         }
         if (!s.Mounted)
         {
@@ -732,6 +745,8 @@ public sealed partial class Trip
             Fail(L("The mount could not start taking off in time."), retryable: true);
             return TripOrder.Still();
         }
+        // Taking off forward after a ground run: ridden to the take-off spot first, no jump before it.
+        if (ramp != null && tries == 0 && ramp.Spot > 0 && !AtTakeOffSpot(s.Position, ramp)) return OnTheRamp(s, ramp, TripPress.None, moving: true);
         // The Auto hint brings the next ground attempt forward. Give the last hop its full time to take off.
         var interval = s.ManualTakeOff == false && tries < Tries ? SecondJump : TakeOffTry;
         var press = Try(s with { Busy = s.Busy || s.MoveState != 0 }, interval, TripPress.Jump);
@@ -748,8 +763,95 @@ public sealed partial class Trip
             TakeOffPressed(s);
         }
         else if (SecondTakeOffPress(s)) press = TripPress.Jump;
-        return TripOrder.Still(press.Value);
+        if (ramp == null) return TripOrder.Still(press.Value);
+        // Forward from the jump on, while it is under way (a refused jump stands until the next one: no riding on along the ground).
+        return OnTheRamp(s, ramp, press.Value, moving: press == TripPress.Jump || hop != Hop.None || s.MoveState != 0);
     }
+
+    /// <summary>A forward take-off's ground run ends this near (along it) the take-off spot.</summary>
+    private const float TakeOffSpotReach = 0.5f;
+
+    /// <summary>The take-off's way is followed by heading for a point this far ahead on it (a gentle pull back where the mount is beside it).</summary>
+    private const float RampPull = 4f;
+
+    /// <summary>The mount is at the ramp's end this near it, or under it within this across (it then climbs straight up to it).</summary>
+    private const float RampDone = 0.6f, RampUnder = 1f;
+
+    /// <summary>The character has ridden its ground run to the forward take-off's spot.</summary>
+    private bool AtTakeOffSpot(Vector3 at, TakeOffRamp ramp)
+    {
+        var (start, spot) = (legs[leg].Points[0], legs[leg].Points[ramp.Spot]);
+        var run = Flat(spot - start);
+        return run.LengthSquared() < 1e-6f || Vector3.Dot(Flat(at - start), Vector3.Normalize(run)) >= run.Length() - TakeOffSpotReach;
+    }
+
+    /// <summary>
+    /// A frame of a forward take-off on the ground (<see cref="ForwardTakeOff"/>): the ground run, or the hop after the jump, heading along
+    /// the take-off's way (for a point a little ahead on it, so it never wanders off sideways and never turns back) and pitched to climb
+    /// a little steeper than the ramp. Moving only while <paramref name="moving"/> and no further than the ramp's end across: past it the
+    /// take-off no longer goes as planned, and the mount stands until it flies or the next jump.
+    /// </summary>
+    private TripOrder OnTheRamp(TripSense s, TakeOffRamp ramp, TripPress press, bool moving)
+    {
+        var points = legs[leg].Points;
+        var (start, end) = (ramp.Spot > 0 && !AtTakeOffSpot(s.Position, ramp) ? points[0] : points[ramp.Spot], points[ramp.End]);
+        var way = Flat(end - start);
+        var d = way.LengthSquared() < 1e-6f ? Heading.Direction(s.Facing) : Vector3.Normalize(way);
+        var along = Vector3.Dot(Flat(s.Position - start), d);
+        if (moving && along > way.Length())
+        {
+            moving = false;
+            takeOffPlanned = false;
+        }
+        var heading = Heading.Of(start + d * (MathF.Max(along, 0) + RampPull) - s.Position);
+        // The ground steering keeps the heading the mount was sent along, so the flight's steering starts from it.
+        Steer(s, false).Reset(heading);
+        return new TripOrder(moving, heading, RampPitch(ramp), press, false);
+    }
+
+    /// <summary>The pitch a forward take-off climbs at: its ramp's, and a little steeper (<see cref="ForwardTakeOff.ClimbExtraDegrees"/>).</summary>
+    private float RampPitch(TakeOffRamp ramp)
+    {
+        var points = legs[leg].Points;
+        return Math.Clamp(Heading.Pitch(points[ramp.End] - points[ramp.Lift]) + ForwardTakeOff.ClimbExtraDegrees * MathF.PI / 180f, 0, SteepestPitch);
+    }
+
+    /// <summary>
+    /// Flying the ramp of a forward take-off to its end (the flight map's way starts there): along the ramp's line, pitched to climb a
+    /// little steeper than the line still needs to its end (<see cref="ForwardTakeOff.ClimbExtraDegrees"/>: a mount that can't climb as
+    /// steeply as told then shows how steeply it can, for the measured climb). A mount that climbed less steeply than expected comes in
+    /// under the ramp's end and climbs straight up to it, still facing along the ramp, never turning back. At the end (or past it, level
+    /// with it), the flight goes on as followed. Null when the trip isn't on a ramp.
+    /// </summary>
+    private TripOrder? RampClimb(PathFollower f, TripSense s)
+    {
+        if (Phase != TripPhase.Cruise || legs[leg].Ramp is not { } ramp || f.Next != ramp.End) return null;
+        var (spot, end) = (f.Points[ramp.Spot], f.Points[ramp.End]);
+        var way = Flat(end - spot);
+        if (way.LengthSquared() < 1e-6f) return null;
+        var d = Vector3.Normalize(way);
+        var left = Vector3.Dot(Flat(end - s.Position), d);
+        var rise = end.Y - s.Position.Y;
+        if (Vector3.Distance(s.Position, end) <= RampDone || left <= RampUnder && rise <= RampDone)
+        {
+            f.PassCorner();
+            return null;
+        }
+        var steering = Steer(s, true);
+        var dt = (float)Frame(s);
+        if (left <= RampUnder)
+        {
+            steering.Reset(s.Facing, MathF.PI / 2);
+            return new TripOrder(true, s.Facing, MathF.PI / 2, TripPress.None, false);
+        }
+        var along = Vector3.Dot(Flat(s.Position - spot), d);
+        var wanted = Heading.Of(spot + d * (along + RampPull) - s.Position);
+        var pitch = Math.Clamp(MathF.Atan2(rise, left) + ForwardTakeOff.ClimbExtraDegrees * MathF.PI / 180f, -SteepestPitch, SteepestPitch);
+        var (heading, steered) = steering.Step(wanted, pitch, dt);
+        return new TripOrder(true, heading, steered, TripPress.None, false);
+    }
+
+    private static Vector3 Flat(Vector3 v) => new(v.X, 0, v.Z);
 
     private bool SecondTakeOffPress(TripSense s)
     {
@@ -898,6 +1000,8 @@ public sealed partial class Trip
             return TripOrder.Still();
         }
 
+        // On a forward take-off's ramp: climbing to its end (first, as reaching it leaves the ramp behind and the corner aimed at moves on).
+        var ramped = RampClimb(f, s);
         var to = f.Target - s.Position;
         var wanted = Heading.Of(to);
         // Along the curve of a ridden turn under way (until it is left along the way out).
@@ -914,7 +1018,7 @@ public sealed partial class Trip
             if (Vector3.Dot(moved, Heading.Direction(previousBlock.Heading)) > 1.5f || MathF.Abs(moved.Y) > 1.5f
                 || moved.LengthSquared() > 16f * 16f) observedRecovery = null;
         }
-        var order = SteerToCorner(s, f, to, wanted);
+        var order = ramped ?? SteerToCorner(s, f, to, wanted);
         if (Phase == TripPhase.Cruise) Climbing(s, order);
         if (!s.MayLearn || s.Occupied || s.Flying || s.Diving) groundObservableSince = s.Time;
         if (!f.Flying && (s.Occupied || s.Flying || s.Diving))
