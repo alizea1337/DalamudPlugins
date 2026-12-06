@@ -253,23 +253,24 @@ internal static unsafe class GameState
 
     /// <summary>
     /// What keeps the character from using an item now (a cast or the lock after one, an event, a scene, a loading
-    /// screen, crafting or gathering), for the debug log; null when nothing does. The game drops a use sent meanwhile
-    /// without a word.
+    /// screen, crafting or gathering); <see cref="ItemBusy.None"/> when nothing does. The game drops a use sent
+    /// meanwhile without a word.
     /// </summary>
-    public static string? ItemUseBlocker()
+    public static ItemBusy ItemUseBlocker()
     {
         var c = Services.Condition;
-        if (Services.Objects.LocalPlayer == null) return "no character";
-        if (c[ConditionFlag.Casting] || c[ConditionFlag.Casting87]) return "casting";
+        if (Services.Objects.LocalPlayer is not { } me) return ItemBusy.Loading;
+        // The condition and the character's own cast bar: either one alone has lagged a frame behind the other.
+        if (c[ConditionFlag.Casting] || c[ConditionFlag.Casting87] || me.IsCasting) return ItemBusy.Casting;
         var am = ActionManager.Instance();
-        if (am != null && am->AnimationLock > 0) return $"action lock {am->AnimationLock:0.00}s";
-        if (Scene.Busy) return "scene busy";
-        if (c[ConditionFlag.BetweenAreas] || c[ConditionFlag.BetweenAreas51]) return "loading";
-        if (c[ConditionFlag.OccupiedInEvent] || c[ConditionFlag.OccupiedInQuestEvent] || c[ConditionFlag.OccupiedInCutSceneEvent]) return "in an event";
-        if (c[ConditionFlag.Occupied] || c[ConditionFlag.Occupied39]) return "occupied";
-        if (InCraftingStance) return "crafting stance";
-        if (c[ConditionFlag.Gathering] || c[ConditionFlag.ExecutingGatheringAction]) return "gathering";
-        return null;
+        if (am != null && am->AnimationLock > 0) return ItemBusy.ActionLock;
+        if (Scene.Busy) return ItemBusy.Scene;
+        if (c[ConditionFlag.BetweenAreas] || c[ConditionFlag.BetweenAreas51]) return ItemBusy.Loading;
+        if (c[ConditionFlag.OccupiedInEvent] || c[ConditionFlag.OccupiedInQuestEvent] || c[ConditionFlag.OccupiedInCutSceneEvent]) return ItemBusy.Event;
+        if (c[ConditionFlag.Occupied] || c[ConditionFlag.Occupied39]) return ItemBusy.Occupied;
+        if (InCraftingStance) return ItemBusy.Crafting;
+        if (c[ConditionFlag.Gathering] || c[ConditionFlag.ExecutingGatheringAction]) return ItemBusy.Gathering;
+        return ItemBusy.None;
     }
 
     /// <summary>The game's own text for a LogMessage id (an action's refusal), in the game's language; null when there's none.</summary>
@@ -293,4 +294,18 @@ internal static unsafe class GameState
     public static uint ActionStatus(ActionType type, uint id) => ActionManager.Instance()->GetActionStatus(type, id);
 
     public static bool Use(ActionType type, uint id) => ActionManager.Instance()->UseAction(type, id);
+}
+
+/// <summary>What keeps the character from using an item (<see cref="GameState.ItemUseBlocker"/>).</summary>
+internal enum ItemBusy
+{
+    None,
+    Casting,
+    ActionLock,
+    Scene,
+    Loading,
+    Event,
+    Occupied,
+    Crafting,
+    Gathering,
 }

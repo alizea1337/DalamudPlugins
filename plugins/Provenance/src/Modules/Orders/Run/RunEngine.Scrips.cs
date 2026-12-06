@@ -4,7 +4,6 @@ using System.Linq;
 using Dalamud.Game.ClientState.Conditions;
 using ECommons;
 using ECommons.UIHelpers.AddonMasterImplementations;
-using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
@@ -36,7 +35,7 @@ internal sealed partial class RunEngine
             Stage = RunStage.Learn;
             Headline = L("Buying at the scrip exchange");
             buyingBooks = true;
-            readingItem = 0;
+            reading.Reset();
             Books.Begin(buy);
             var buyList = string.Join(", ", buy.Select(b => (b.Amount > 1 ? $"{b.Amount:N0}× " : "") + plans.Catalog!.ItemName(b.ItemId)));
             Add(L($"Buying with scrips first: {buyList}."), false);
@@ -53,7 +52,7 @@ internal sealed partial class RunEngine
         if (toLearn.Count == 0) { StartAfterLearning(); return; }
         Stage = RunStage.Learn;
         Headline = L("Learning");
-        readingItem = 0;
+        reading.Reset();
         Add(toLearn.Count == 1 ? L($"Reading {toLearn.Count} book first.") : L($"Reading {toLearn.Count} books first."), false);
     }
 
@@ -408,55 +407,26 @@ internal sealed partial class RunEngine
             return;
         }
         // A pause starts the book afresh afterwards: the time paused doesn't count against its tries.
-        if (Phase is RunPhase.Pausing) { Phase = RunPhase.Paused; Headline = L("Paused"); readingItem = 0; return; }
+        if (Phase is RunPhase.Pausing) { Phase = RunPhase.Paused; Headline = L("Paused"); reading.Reset(); return; }
         if (Phase != RunPhase.Running) return;
         if (!toLearn.TryPeek(out var item)) { plans.Invalidate(); StartAfterLearning(); return; }
         var name = plans.Catalog!.ItemName(item);
         Headline = L("Learning");
         Detail = L($"Reading {name}");
 
-        var now = DateTime.UtcNow;
-        var learned = Learned(item);
-        var blocker = GameState.ItemUseBlocker();
-        if (item != readingItem)
-        {
-            readingItem = item;
-            reading.Start(now);
-            DebugLog.Write("run", $"book {item}: reading starts, learned {learned}, blocked by {blocker ?? "nothing"}, in bags {GameState.BagCount(item)}");
-        }
-        var yesNo = Interact.Ready("SelectYesno") != null;
         // Reading a book asks nothing (the game only says what was learned): a Yes/No that is up is someone else's and is
         // left alone. The next book waits until the character is free: a use sent during the last one's cast or the lock
         // after it is dropped by the game without a word.
-        var d = reading.Next(now, learned, blocker == null, yesNo);
-        switch (d.Move)
+        var read = reading.Tick(item, Learned(item));
+        switch (read.Step)
         {
-            case ReadMove.Learned:
-                DebugLog.Write("run", $"book {item}: learned after {reading.Tries} use(s)");
+            case BookStep.Learned:
                 Add(L($"Learned {name}."), false);
                 toLearn.Dequeue();
-                readingItem = 0;
                 plans.Invalidate();
                 return;
-            case ReadMove.Use:
-                var status = GameState.ActionStatus(ActionType.Item, item);
-                var accepted = GameState.UseItem(item, false);
-                DebugLog.Write("run", $"book {item}: use {d.Attempt} of {BookReading.MaxTries}, {(accepted ? "taken" : "turned down")}, "
-                                      + $"action status {status}, in bags {GameState.BagCount(item)}");
-                reading.Used(now, accepted, accepted ? 0 : status);
-                return;
-            case ReadMove.GiveUp:
-                DebugLog.Write("run", $"book {item}: given up ({d.Failure}) after {d.Attempt} use(s), learned {learned}, "
-                                      + $"blocked by {blocker ?? "nothing"}, Yes/No up {yesNo}, status {d.Status}");
-                var said = d.Failure == ReadFailure.Refused ? GameState.LogMessageText(d.Status)?.TrimEnd('.', '!') : null;
-                var why = d.Failure switch
-                {
-                    ReadFailure.OthersQuestion => Questions.NotOursReason,
-                    ReadFailure.Busy => L("your character stayed busy (a cast, an event or a scene); use it from your bags yourself, then start again"),
-                    ReadFailure.Refused when said != null => L($"the game said \"{said}\"; use it from your bags yourself, then start again"),
-                    _ => null,
-                };
-                Stop(why != null ? L($"Couldn't read {name}: {why}.") : L($"Couldn't read {name}. Use it from your bags yourself, then start again."), true);
+            case BookStep.Failed:
+                Stop(read.ByHand ? L($"Couldn't read {name}: {read.Why}. Use it from your bags yourself, then start again.") : L($"Couldn't read {name}: {read.Why}."), true);
                 return;
         }
     }
