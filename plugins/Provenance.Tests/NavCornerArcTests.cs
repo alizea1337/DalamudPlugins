@@ -162,6 +162,28 @@ public class NavCornerArcTests
         Assert.Equal(9f / (90 * Deg), ArcRadius(leg.Points, GroundZigzag, 2), 2);
     }
 
+    [Theory]
+    [InlineData(9f, 5.73f)]
+    [InlineData(12f, 7.64f)]
+    [InlineData(16f, 10f)]
+    public void TheSpeedBooksRidingSpeedSizesTheArcsInsideTheirBand(float speed, float radius)
+    {
+        // Two rides at this speed teach the book; the plan's model then rides at it.
+        const ulong character = 0x0040_0000_1234_5678;
+        var book = new SpeedBook();
+        var ride = new[] { new SpeedSample(SpeedKind.Ride, speed, 4f), new SpeedSample(SpeedKind.Ride, speed, 3f) };
+        book.Record(character, 813, ride);
+        book.Record(character, 813, ride);
+        var times = book.Apply(TripTimeModel.Starting, character, 813);
+        Assert.Equal(speed, times.RideSpeed, 2);
+
+        var (maps, r) = Zigzag(Moving.Riding);
+        var arc = ArcRadius(Assert.Single(Plan(maps, r, times).Legs).Points, GroundZigzag, 2);
+
+        Assert.Equal(radius, arc, 1);
+        Assert.InRange(arc, WaypointTurns.LeastGroundRadius - 0.05f, WaypointTurns.MostGroundRadius + 0.05f);
+    }
+
     [Fact]
     public void AWrongMeasuredSpeedKeepsTheArcsInsideTheirBand()
     {

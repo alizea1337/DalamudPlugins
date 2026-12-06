@@ -54,6 +54,7 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
     private readonly MoveHooks hooks = new();
     private readonly TripDriver driver;
     private readonly MoveMeasures measures;
+    private readonly SpeedBook speeds;
     private readonly Stopwatch clock = Stopwatch.StartNew();
     private readonly Stopwatch sinceLegacy = new();
     private readonly Stopwatch sinceOther = new();
@@ -100,7 +101,8 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
         this.config = config;
         maps = navigation.Maps;
         measures = navigation.Experience.Measures;
-        driver = new TripDriver(OpenAhead, Environment.TickCount, navigation.Experience.Trips, measures);
+        speeds = navigation.Experience.Speeds;
+        driver = new TripDriver(OpenAhead, Environment.TickCount, navigation.Experience.Trips, measures, speeds);
         try
         {
             running = Services.PluginInterface.GetIpcProvider<bool>(RunningIpc);
@@ -219,7 +221,8 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
             Mounted: state.Mounted, Flying: state.Flying, Diving: state.Diving)
             { PreciseEnd = preciseEnd, VariedEnd = variedEnd && !preciseEnd, ExactLanding = exactLanding, Floor = floor, MapWaitSeconds = mapWaitSeconds };
         // A cast refuses only a new trip: the one going on may be casting its own mount.
-        var (result, plan) = driver.Go(request, zone, Now, Refusal(starting: !driver.Busy), waitingForMap: RouteMapStatus != null);
+        var (result, plan) = driver.Go(request, zone, Now, Refusal(starting: !driver.Busy), waitingForMap: RouteMapStatus != null,
+            character: NavigationExperience.Character);
         // A new trip ends the one going on: its times are written before the new one starts.
         NoteTimes();
         switch (result)
@@ -585,7 +588,8 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
             InCombat: c[ConditionFlag.InCombat],
             DoorOpen: driver.Trip?.WaitingDoor is { } door && me != null ? GateReader.IsOpen(door) : null,
             Jumping: c[ConditionFlag.Jumping] || c[ConditionFlag.Jumping61],
-            ManualTakeOff: takingOff ? TripSense.ReadManualTakeOff(ControlSetting(UiControlOption.FlyingControlType)) : null);
+            ManualTakeOff: takingOff ? TripSense.ReadManualTakeOff(ControlSetting(UiControlOption.FlyingControlType)) : null,
+            Swimming: c[ConditionFlag.Swimming]);
         var frame = MoveHooks.Frame;
         return new NavWorld(sense, Services.ClientState.TerritoryType,
             SwitchOn: config.Navigation.UseOwn,
@@ -845,11 +849,12 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
 
     /// <summary>
     /// The time model for a plan asked now, read on the framework thread: the movement values measured on this PC, with
-    /// the take-off time of the game's take-off mode. The riding and flying speeds per character and zone go in here too
-    /// once they are measured (<c>with { RideSpeed = …, FlySpeed = … }</c>).
+    /// the take-off time of the game's take-off mode, and this character's riding and flying speeds in this zone from the speed
+    /// book (the assumed 12 and 20 before the zone is measured; an estimate from the zone's unlocks would be handed to
+    /// <see cref="SpeedBook.Apply"/> here).
     /// </summary>
     private TripTimeModel TimeModel()
-        => measures.Times(TripSense.ReadManualTakeOff(ControlSetting(UiControlOption.FlyingControlType)));
+        => speeds.Apply(measures.Times(TripSense.ReadManualTakeOff(ControlSetting(UiControlOption.FlyingControlType))), NavigationExperience.Character, saidZone);
 
     /// <summary>
     /// Everything the planner is asked, for the debug log: the seed, exact mode, which map it plans on (the ground map's

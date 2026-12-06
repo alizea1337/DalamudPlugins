@@ -68,7 +68,7 @@ public enum SampleVerdict : byte
 
 /// <summary>
 /// The movement values Provenance measures itself, one store per PC (nothing in it belongs to a character: the speeds per
-/// character and zone are kept elsewhere). Each value has an expected value it starts at, a band
+/// character and zone are kept elsewhere, <see cref="SpeedBook"/>). Each value has an expected value it starts at, a band
 /// round it that it never leaves, and a count of the samples blended in. A sample outside the band is dropped; one just
 /// outside (within <see cref="EdgeMargin"/>) says the value is at the edge but is never blended in either: a hung lift or a
 /// teleport that waited on something else would drag the value to the edge, and a link priced that slow is avoided and

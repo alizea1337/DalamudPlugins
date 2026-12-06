@@ -192,6 +192,9 @@ public class NavRiddenTurnTests
     /// ride never leaves the map's half-yalm margin of the lines the planner checked.
     /// </summary>
     [Theory]
+    [InlineData(20, 9f, false)]
+    [InlineData(60, 9f, false)]
+    [InlineData(30, 9f, true)]
     [InlineData(20, 12f, false)]
     [InlineData(30, 12f, false)]
     [InlineData(60, 12f, false)]
@@ -238,6 +241,29 @@ public class NavRiddenTurnTests
     }
 
     private static Floor ShortLegs() => new() { Way = [new(0, 0, 0), new(0, 0, 30), new(8, 0, 30), new(8, 0, 36), new(8 + 5.196f, 0, 39), new(8 + 5.196f, 0, 70)] };
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void BeforeTheMountHasMovedItsFirstCornerIsJudgedAtTheMeasuredRidingSpeed(bool measured)
+    {
+        // The way turns 90 degrees just inside the lead an eased turn needs at the 9 y/s measured for this character and zone:
+        // turned in at once at 9, too late for the 12 assumed (and too late for 9 a frame on), so turned standing.
+        var turn = 90 * Deg;
+        var lead = RiddenTurn.Lead(turn, RiddenTurn.LeastCut(turn, 9f));
+        var corner = new Vector3(0, 0, lead - 0.05f);
+        var points = new[] { Vector3.Zero, corner, corner + new Vector3(40, 0, 0) };
+        var r = Riding(points[0], points[^1]);
+        var plan = new TripPlan(new[] { new TripLeg(LegKind.Walk, points) { TurnRoom = new Dictionary<int, float> { [1] = 1.55f } } }, false, "", null)
+            { Times = measured ? new TripTimeModel { RideSpeed = 9f } : TripTimeModel.Starting };
+        var trip = new Trip(r, seed: 3, openAhead: null, exact: true);
+
+        var rider = Ride(trip, plan, r, 9f, 30);
+
+        Assert.Equal(TripPhase.Done, trip.Phase);
+        var stood = rider.Frames.Any(f => f.Phase == TripPhase.Walk && !f.Order.Move && Vector3.Distance(f.At, points[^1]) > 1.5f);
+        Assert.Equal(!measured, stood);
+    }
 
     [Theory]
     [InlineData(30)]

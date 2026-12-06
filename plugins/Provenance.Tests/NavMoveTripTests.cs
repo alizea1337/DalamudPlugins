@@ -42,6 +42,12 @@ public class NavMoveTripTests
         public bool? Manual;
         /// <summary>The mount climbs no steeper than this in flight, whatever it is told.</summary>
         public float? ClimbCapDegrees;
+        /// <summary>From standing, full speed is reached only after this long (0: at once).</summary>
+        public double SpeedUpSeconds;
+        /// <summary>While the heading changes, the character goes at this share of its speed.</summary>
+        public float TurnShare = 1f;
+        private double movingFor;
+        private float lastHeading = float.NaN;
 
         public TripSense Sense() => new(T, At, Facing, Mounted, Flying, Diving: false, Busy: PendingMount != null, InCombat: InCombat, ManualTakeOff: Manual);
 
@@ -70,14 +76,19 @@ public class NavMoveTripTests
             if (o.Move)
             {
                 var dir = Heading.Direction(o.Heading);
-                var step = dir * (Speed * (float)Frame);
+                movingFor += Frame;
+                var speed = Speed * (SpeedUpSeconds > 0 ? (float)Math.Min(1, movingFor / SpeedUpSeconds) : 1f);
+                if (!float.IsNaN(lastHeading) && MathF.Abs(Heading.Wrap(o.Heading - lastHeading)) > 0.5f * MathF.PI / 180) speed *= TurnShare;
+                lastHeading = o.Heading;
+                var step = dir * (speed * (float)Frame);
                 var pitch = ClimbCapDegrees is { } cap ? MathF.Min(o.Pitch, cap * MathF.PI / 180) : o.Pitch;
-                if (Flying) step = new Vector3(dir.X * MathF.Cos(pitch), MathF.Sin(pitch), dir.Z * MathF.Cos(pitch)) * (Speed * (float)Frame);
+                if (Flying) step = new Vector3(dir.X * MathF.Cos(pitch), MathF.Sin(pitch), dir.Z * MathF.Cos(pitch)) * (speed * (float)Frame);
                 var next = At + step;
                 if (WallAtZ is { } wall && next.Z > wall) next.Z = wall;
                 At = next;
                 Facing = o.Heading;
             }
+            else (movingFor, lastHeading) = (0, float.NaN);
             HorizontalTravel += Vector2.Distance(new(before.X, before.Z), new(At.X, At.Z));
             T += Frame;
             return o;
@@ -527,6 +538,54 @@ public class NavMoveTripTests
         trip.LinkTaken(sim.T);
 
         Assert.InRange(SampleOf(trip, MoveMeasure.LinkLift) ?? -1, 8f, 8f + 3 * (float)Frame);
+    }
+
+    // The speed book's samples: steady stretches of a ride or a flight, nothing of a start, a turn or a held moment.
+
+    [Fact]
+    public void ARideGivesItsSteadySpeedAndNothingOfItsStartsAndTurns()
+    {
+        // The mount needs a second to reach its 9 y/s and slows to two thirds while turning; the way has two right angles.
+        var sim = new Sim { SpeedUpSeconds = 1, TurnShare = 0.66f };
+        var goal = new Vector3(60, 0, 140);
+        var trip = Started(sim, Request(goal), Walk(Vector3.Zero, new Vector3(0, 0, 70), new Vector3(60, 0, 70), goal) with { MountFirst = true });
+
+        sim.Run(trip, 60);
+
+        Assert.Equal(TripPhase.Done, trip.Phase);
+        var samples = trip.SpeedSamples;
+        Assert.True(samples.Count >= 4, $"{samples.Count} samples");
+        Assert.All(samples, s => Assert.Equal((SpeedKind.Ride, 9f), (s.Kind, MathF.Round(s.Speed, 1))));
+        // Nothing measured on foot.
+        var onFoot = new Sim();
+        var walk = Started(onFoot, Request(new Vector3(0, 0, 60)), Walk(Vector3.Zero, new Vector3(0, 0, 60)));
+        onFoot.Run(walk, 20);
+        Assert.Empty(walk.SpeedSamples);
+    }
+
+    [Fact]
+    public void AFlightGivesItsCruisingSpeedAndATalkMidRideEndsTheStretch()
+    {
+        // Up 20 yalms, 200 yalms level, down to land: the steep climb and descent aren't measured, the level cruise is.
+        var sim = new Sim { Manual = false };
+        var level = new TripPlan(new[] { new TripLeg(LegKind.Fly, new[] { Vector3.Zero, new Vector3(0, 20, 30), new Vector3(0, 20, 230), new Vector3(0, 1, 260) },
+            AirMode.Fly, Land: true) }, true, "", null);
+        var trip = Started(sim, Request(new Vector3(0, 0, 260), mayFly: true), level);
+        sim.Run(trip, 60);
+        Assert.Equal(TripPhase.Done, trip.Phase);
+        Assert.True(trip.SpeedSamples.Count >= 2, $"{trip.SpeedSamples.Count} samples");
+        Assert.All(trip.SpeedSamples, s => Assert.Equal((SpeedKind.Fly, 15f), (s.Kind, MathF.Round(s.Speed, 1))));
+
+        // 3 s of riding, a 5 s talk, 3 s more: two stretches, never one across the talk.
+        var rider = new Sim();
+        var goal = new Vector3(0, 0, 100);
+        var ride = Started(rider, Request(goal), Walk(Vector3.Zero, goal) with { MountFirst = true });
+        rider.Run(ride, 4.5);
+        for (var end = rider.T + 5; rider.T < end; rider.T += Frame) ride.Wait(rider.Sense(), talking: true);
+        rider.Run(ride, 30);
+        Assert.Equal(TripPhase.Done, ride.Phase);
+        Assert.All(ride.SpeedSamples, s => Assert.InRange(s.Seconds, SpeedWatch.Shortest, SpeedWatch.Longest + SpeedWatch.Piece));
+        Assert.All(ride.SpeedSamples, s => Assert.Equal(9f, s.Speed, 1));
     }
 
     [Fact]

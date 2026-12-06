@@ -39,8 +39,10 @@ public enum TripPress : byte { None, Mount, Jump, Dismount }
 /// <summary>What the game side reads each frame for the trip.</summary>
 /// <param name="Facing">The character's rotation.</param>
 /// <param name="Busy">An action other than jumping (mounting, a cast) blocks input.</param>
+/// <param name="Swimming">Swimming (on the mount or not): the speed there isn't the riding speed.</param>
 public readonly record struct TripSense(double Time, Vector3 Position, float Facing, bool Mounted, bool Flying, bool Diving, bool Busy,
-    bool MayLearn = true, byte MoveState = 0, bool InCombat = false, bool? DoorOpen = null, bool Jumping = false, bool? ManualTakeOff = null)
+    bool MayLearn = true, byte MoveState = 0, bool InCombat = false, bool? DoorOpen = null, bool Jumping = false, bool? ManualTakeOff = null,
+    bool Swimming = false)
 {
     public bool Occupied => Busy || Jumping;
 
@@ -159,8 +161,12 @@ public sealed partial class Trip
     private bool turningStanding;
     /// <summary>The eased curve a ridden sharp corner is being turned on (null: none under way).</summary>
     private RiddenCurve? curve;
-    /// <summary>The mount's speed on the ground as the frames show it (the starting value until it has moved).</summary>
+    /// <summary>
+    /// The mount's speed on the ground as the frames show it; until it has moved, the riding speed the plan was made with (the
+    /// speed book's for this character and zone, once measured), else the starting value.
+    /// </summary>
     private float rideSpeed = TripTimeModel.StartingRideSpeed;
+    private bool rideSpeedSeen;
     private float asideHeading;
     private Vector3 previous;
     private bool hasPrevious;
@@ -400,6 +406,7 @@ public sealed partial class Trip
         unfinishedRetarget = null;
         legs = plan.Legs;
         Ways++;
+        if (!rideSpeedSeen && plan.Times is { } model) rideSpeed = model.RideSpeed;
         Estimate ??= plan.Estimate;
         if (stuckReplan) Chosen = plan.Kind ?? Chosen;
         else Chosen ??= plan.Kind;
@@ -503,6 +510,7 @@ public sealed partial class Trip
             else ObserveHop(s);
         }
         var now = s.Time;
+        EndSpeedStretch();
         if (Phase == TripPhase.StepAside) observedRecovery = null;
         var dt = double.IsNaN(lastSeen) ? 0 : Math.Max(0, now - lastSeen);
         lastSeen = now;
@@ -523,6 +531,7 @@ public sealed partial class Trip
     public void Stop(string reason, TripEnd how = TripEnd.Stopped)
     {
         if (Over) return;
+        EndSpeedStretch();
         Fail(reason);
         stoppedAs = how;
     }
@@ -606,7 +615,8 @@ public sealed partial class Trip
             Fail(L("Took too long to get there."));
             return TripOrder.Still();
         }
-        return Phase switch
+        var phase = Phase;
+        var order = Phase switch
         {
             TripPhase.Mount => Mounting(s),
             TripPhase.TakeOff => TakingOff(s),
@@ -619,6 +629,8 @@ public sealed partial class Trip
             TripPhase.Replanning => Replanning(s),
             _ => TripOrder.Still(),
         };
+        WatchSpeed(s, order, phase);
+        return order;
     }
 
     /// <summary>At a link: off the mount first (bounded), then the game side is asked to take it, every frame until it says how it went.</summary>
@@ -917,7 +929,7 @@ public sealed partial class Trip
     private void NoteRideSpeed(TripSense s, Vector3 before)
     {
         var dt = double.IsNaN(lastTime) ? 0 : s.Time - lastTime;
-        if (dt is > 0 and < 0.2 && Across(s.Position, before) / (float)dt is var speed and > 1f) rideSpeed = speed;
+        if (dt is > 0 and < 0.2 && Across(s.Position, before) / (float)dt is var speed and > 1f) (rideSpeed, rideSpeedSeen) = (speed, true);
     }
 
     /// <summary>

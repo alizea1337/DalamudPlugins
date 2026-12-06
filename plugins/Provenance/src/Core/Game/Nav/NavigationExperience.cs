@@ -11,14 +11,15 @@ using static Provenance.Core.Logic.Text.Loc;
 namespace Provenance.Core.Game.Nav;
 
 /// <summary>
-/// Local evidence from trips driven by Provenance: the learned stuck spots, and the movement values measured on this PC
-/// (<see cref="Measures"/>). Only snapshots of plain numbers go to map workers; both files are written off the framework
-/// thread.
+/// Local evidence from trips driven by Provenance: the learned stuck spots, the movement values measured on this PC
+/// (<see cref="Measures"/>) and the riding and flying speeds per character and zone (<see cref="Speeds"/>). Only snapshots of
+/// plain numbers go to map workers; the files are written off the framework thread.
 /// </summary>
 internal sealed class NavigationExperience
 {
     private readonly string path = Path.Combine(Services.PluginInterface.ConfigDirectory.FullName, "learned_stuck.json");
     private readonly string measuresPath = Path.Combine(Services.PluginInterface.ConfigDirectory.FullName, "movement_values.json");
+    private readonly string speedsPath = Path.Combine(Services.PluginInterface.ConfigDirectory.FullName, "movement_speeds.json");
     private readonly LearnedStuck store;
     private readonly Stopwatch saveClock = Stopwatch.StartNew();
     private readonly object saveSchedule = new();
@@ -30,6 +31,12 @@ internal sealed class NavigationExperience
 
     /// <summary>The movement values measured on this PC (per PC, not per character): trips and teleports add samples, plans read the time model.</summary>
     public MoveMeasures Measures { get; }
+
+    /// <summary>The riding and flying speeds per character and zone, measured on trips: trips add their steady stretches, plans read them.</summary>
+    public SpeedBook Speeds { get; }
+
+    /// <summary>The logged-in character's content id (framework thread; 0: none), the speed book's key. Never logged.</summary>
+    public static ulong Character => Services.ClientState.IsLoggedIn && Services.PlayerState.IsLoaded ? Services.PlayerState.ContentId : 0;
 
     public NavigationExperience()
     {
@@ -45,6 +52,8 @@ internal sealed class NavigationExperience
         if (warning != null) DebugLog.Write("map", warning);
         Measures = MoveMeasures.Load(measuresPath, out var measuresWarning);
         if (measuresWarning != null) DebugLog.Write("nav", measuresWarning);
+        Speeds = SpeedBook.Load(speedsPath, out var speedsWarning);
+        if (speedsWarning != null) DebugLog.Write("nav", speedsWarning);
     }
 
     /// <summary>A sample taken outside a trip (a teleport's time): blended in at once and said in the debug log.</summary>
@@ -81,7 +90,7 @@ internal sealed class NavigationExperience
                 }
                 reportedSaveError = false;
             }
-            if (store.Dirty || Measures.Dirty) saving = Task.Run(Save);
+            if (store.Dirty || Measures.Dirty || Speeds.Dirty) saving = Task.Run(Save);
         }
     }
 
@@ -96,6 +105,11 @@ internal sealed class NavigationExperience
             if (Measures.Dirty && !Measures.TrySave(measuresPath, out var measured)) warning ??= measured;
         }
         catch (Exception e) { warning ??= L($"The measured movement values file couldn't be saved ({e.GetType().Name})."); }
+        try
+        {
+            if (Speeds.Dirty && !Speeds.TrySave(speedsPath, out var speeds)) warning ??= speeds;
+        }
+        catch (Exception e) { warning ??= L($"The riding and flying speeds file couldn't be saved ({e.GetType().Name})."); }
         return warning;
     }
 
@@ -110,12 +124,13 @@ internal sealed class NavigationExperience
             {
                 if (saving is { IsCompleted: false } pending && !pending.Wait(TimeSpan.FromSeconds(1))) return;
                 var left = until - saveClock.Elapsed;
-                if (left > TimeSpan.Zero && (store.Dirty || Measures.Dirty)) Task.Run(Save).Wait(left);
+                if (left > TimeSpan.Zero && (store.Dirty || Measures.Dirty || Speeds.Dirty)) Task.Run(Save).Wait(left);
             }
             finally
             {
                 store.Close();
                 Measures.Close();
+                Speeds.Close();
             }
         }
     }
@@ -128,6 +143,7 @@ internal sealed class NavigationExperience
         report.Section("Navigation observations");
         report.Line($"Territory {territory}, {spots.Length} learned stuck spots.");
         report.Line($"Measured movement values: {Measures.Line()}.");
+        report.Line($"Riding and flying speeds here: {Speeds.Line(Character, territory)}.");
         var ids = maps.Territory == territory ? maps.AppliedFixIds : Array.Empty<string>();
         report.Line(ids.Count == 0 ? "No map corrections applied." : $"Applied map corrections {string.Join(", ", ids)}.");
         foreach (var s in spots)

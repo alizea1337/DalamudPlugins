@@ -32,6 +32,34 @@ public sealed partial class Trip
     /// <summary>The samples this trip took so far (a copy), for <see cref="MoveMeasures.Record"/> at its end.</summary>
     public IReadOnlyList<MeasureSample> Samples => samples.ToArray();
 
+    private readonly SpeedWatch speedWatch = new();
+    private readonly List<SpeedSample> speedSamples = new();
+
+    /// <summary>The steady stretches ridden or flown so far (a copy), for the speed book at the trip's end (<see cref="SpeedBook.Record"/>).</summary>
+    public IReadOnlyList<SpeedSample> SpeedSamples => speedSamples.ToArray();
+
+    /// <summary>
+    /// The frame for the speed book (<see cref="SpeedWatch"/>): riding on along a walk (on the mount, not turning a ridden corner or
+    /// standing to turn one) or flying on along a cruise, in neither case held, swimming or diving, and still in the phase the
+    /// frame began in. Any other frame ends the stretch under way.
+    /// </summary>
+    private void WatchSpeed(TripSense s, TripOrder order, TripPhase began)
+    {
+        SpeedKind? kind = null;
+        if (order.Move && Phase == began && !s.Occupied && !s.Diving && !s.Swimming)
+        {
+            if (Phase == TripPhase.Walk && s.Mounted && !s.Flying && curve == null && !turningStanding) kind = SpeedKind.Ride;
+            else if (Phase == TripPhase.Cruise && s.Flying) kind = SpeedKind.Fly;
+        }
+        if (speedWatch.Frame(s.Time, s.Position, kind) is { } sample) speedSamples.Add(sample);
+    }
+
+    /// <summary>A held frame or the trip stopped from outside: the stretch under way ends (kept when it was long enough).</summary>
+    private void EndSpeedStretch()
+    {
+        if (!double.IsNaN(lastSeen) && speedWatch.Frame(lastSeen, previous, null) is { } sample) speedSamples.Add(sample);
+    }
+
     /// <summary>
     /// Frames further apart than this mean the game stalled (a hitch, a model loading): a step timed across one says how long
     /// the stall took, not the step, so it gives no sample. A link is the exception: its loading screen may stall the frames,

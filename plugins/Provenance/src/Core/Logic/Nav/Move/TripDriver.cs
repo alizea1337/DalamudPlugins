@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Numerics;
 using Provenance.Core.Logic.Nav.Ground;
 using Provenance.Core.Logic.Nav.Links;
@@ -118,6 +119,9 @@ public sealed class TripDriver
     private readonly Func<Vector3, Vector3, bool>? openAhead;
     private readonly TripLearning? learning;
     private readonly MoveMeasures? measures;
+    private readonly SpeedBook? speeds;
+    /// <summary>The character the trip under way is for (its content id; 0: unknown): its speeds go into the book under it.</summary>
+    private ulong character;
     private readonly Random seeds;
     /// <summary>
     /// The steps aside taken by this driver's trips to <see cref="asidesGoal"/> so far: in exact mode the next trip there
@@ -138,11 +142,14 @@ public sealed class TripDriver
 
     /// <param name="openAhead">Whether the map says one walks straight from a to b (naming a closed gate).</param>
     /// <param name="measures">The movement values measured on this PC: each trip's samples go into it when it ends.</param>
-    public TripDriver(Func<Vector3, Vector3, bool>? openAhead = null, int seed = 0, TripLearning? learning = null, MoveMeasures? measures = null)
+    /// <param name="speeds">The riding and flying speeds per character and zone: each trip's steady stretches go into it when it ends.</param>
+    public TripDriver(Func<Vector3, Vector3, bool>? openAhead = null, int seed = 0, TripLearning? learning = null, MoveMeasures? measures = null,
+        SpeedBook? speeds = null)
     {
         this.openAhead = openAhead;
         this.learning = learning;
         this.measures = measures;
+        this.speeds = speeds;
         seeds = new Random(seed);
     }
 
@@ -179,9 +186,11 @@ public sealed class TripDriver
 
     /// <summary>
     /// A trip to <paramref name="r"/>.To: the one going on when it goes there already (or re-aimed when the goal moved a
-    /// little), else a new one. <paramref name="refusal"/>: navigation doesn't move the character now.
+    /// little), else a new one. <paramref name="refusal"/>: navigation doesn't move the character now. <paramref name="character"/>:
+    /// the character's content id (0: unknown), the key its speeds are kept under in the speed book.
     /// </summary>
-    public (GoResult Result, TripRequest? Plan) Go(TripRequest r, uint zone, double now, NavFailure? refusal = null, bool waitingForMap = false)
+    public (GoResult Result, TripRequest? Plan) Go(TripRequest r, uint zone, double now, NavFailure? refusal = null, bool waitingForMap = false,
+        ulong character = 0)
     {
         requestNumber++;
         playerWindowRequest = null;
@@ -236,6 +245,7 @@ public sealed class TripDriver
         ended = null;
         Short = null;
         territory = zone;
+        this.character = character;
         talkSince = double.NaN;
         if (asidesGoal is not { } goal || Vector3.Distance(goal, r.To) > SameLeast) asides = 0;
         asidesGoal = r.To;
@@ -374,8 +384,8 @@ public sealed class TripDriver
     }
 
     /// <summary>
-    /// For the debug log, once per ended trip: the measured values its plans used, and what each of its samples did to
-    /// them (blended in when the trip ended). Null when said already, or when there is no store of measured values.
+    /// For the debug log, once per ended trip: the measured values and speeds its plans used, and what each of its samples did
+    /// to them (blended in when the trip ended). Null when said already, or when there is no store of measured values or speeds.
     /// </summary>
     public string? TakeMeasured()
     {
@@ -384,14 +394,18 @@ public sealed class TripDriver
         return said;
     }
 
-    /// <summary>A trip has ended: its times for the log, and its samples into the measured values (the values it used are said first).</summary>
+    /// <summary>
+    /// A trip has ended: its times for the log, its samples into the measured values and its steady stretches into the speed book
+    /// (the values and speeds it used are said first).
+    /// </summary>
     private void Ended(Trip t)
     {
         endedTimes = t.TimesLine;
         asides = t.Asides;
-        if (measures == null) return;
-        var used = measures.Line();
-        endedMeasures = $"measured values used: {used}; this trip's samples: {measures.Record(t.Samples)}";
+        var parts = new List<string>();
+        if (measures != null) parts.Add($"measured values used: {measures.Line()}; this trip's samples: {measures.Record(t.Samples)}");
+        if (speeds != null) parts.Add($"speeds used: {speeds.Line(character, territory)}; this trip's speed samples: {speeds.Record(character, territory, t.SpeedSamples)}");
+        endedMeasures = parts.Count == 0 ? null : string.Join("; ", parts);
     }
 
     public DriverOrder Tick(NavWorld w)

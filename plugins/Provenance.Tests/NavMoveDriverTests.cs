@@ -776,6 +776,42 @@ public class NavMoveDriverTests
     }
 
     [Fact]
+    public void RidesTeachTheSpeedBookTheCharactersSpeedInTheZoneAndTheTimeModelThenUsesIt()
+    {
+        const ulong character = 0x0040_0000_1234_5678;
+        var book = new SpeedBook();
+        var d = new TripDriver(seed: 1, speeds: book);
+        var t = 0.0;
+        var at = Vector3.Zero;
+        var injected = false;
+        string? said = null;
+        // Two rides along a straight road at 10.5 y/s (no riding map here yet: neither the 12 assumed nor the plain 9).
+        for (var ride = 0; ride < 2; ride++)
+        {
+            var goal = at + new Vector3(0, 0, 90);
+            var r = new TripRequest(at, goal, 1f, MayFly: false, MayMount: true, Mounted: true, Flying: false, Diving: false);
+            d.Go(r, Zone, t, character: character);
+            d.Planned(new TripPlan(new[] { new TripLeg(LegKind.Walk, new[] { at, goal }) }, false, "", null), t);
+            for (var i = 0; i < 30 * 15 && (d.Busy || i == 0); i++)
+            {
+                var o = d.Tick(new NavWorld(new TripSense(t, at, 0, Mounted: true, Flying: false, Diving: false, Busy: false), Zone, InjectedLastFrame: injected));
+                injected = o.Hooks && o.Move;
+                if (injected) at += Heading.Direction(o.Heading) * (10.5f * (float)Frame);
+                t += Frame;
+            }
+            d.Tick(new NavWorld(new TripSense(t, at, 0, Mounted: true, Flying: false, Diving: false, Busy: false), Zone));
+            said = d.TakeMeasured();
+        }
+
+        Assert.Equal(10.5f, book.Measured(character, Zone).Ride!.Value, 1);
+        Assert.Equal(10.5f, book.Apply(TripTimeModel.Starting, character, Zone).RideSpeed, 1);
+        Assert.Null(book.Measured(character, Zone).Fly);
+        Assert.Contains("this trip's speed samples: ride 10.50 y/s over", said);
+        Assert.Contains("speeds used: ride 11.", said);
+        Assert.DoesNotContain(character.ToString(), said);
+    }
+
+    [Fact]
     public void TheIdleTimersStartOverOnlyWhenOurInputReallyMovedTheCharacter()
     {
         var w = new World();
