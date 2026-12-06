@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 
@@ -28,7 +29,8 @@ internal static class DebugLog
     /// <summary>Notes a line: "23:21:35.120 [crafter] …".</summary>
     public static void Write(string area, string text)
     {
-        var line = $"{DateTime.Now:HH:mm:ss.fff} [{area}] {text}";
+        var now = DateTime.Now;
+        var line = $"{Logic.Diagnostics.DailyLogTail.Stamp(now)} [{area}] {text}";
         lock (Lock)
         {
             Lines.Enqueue(line);
@@ -37,7 +39,7 @@ internal static class DebugLog
             {
                 Prepare();
                 if (folder == null) return;
-                File.AppendAllText(Path.Combine(folder, $"provenance-{DateTime.Now:yyyy-MM-dd}.log"), line + Environment.NewLine);
+                File.AppendAllText(DayFile(folder, now), line + Environment.NewLine);
                 if (current != null) File.AppendAllText(current, line + Environment.NewLine);
             }
             catch
@@ -57,7 +59,7 @@ internal static class DebugLog
                 Prepare();
                 if (folder == null) return;
                 if (current != null) previous = current;
-                current = Path.Combine(folder, $"session-{DateTime.Now:yyyy-MM-dd_HH-mm-ss}-{what}.log");
+                current = Path.Combine(folder, $"session-{DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss", CultureInfo.InvariantCulture)}-{what}.log");
             }
             catch
             {
@@ -101,9 +103,9 @@ internal static class DebugLog
     }
 
     /// <summary>
-    /// Today's lines that no run's file holds: those written after the newest run file was last written to (all of
-    /// today's when there's none), the last <paramref name="max"/>, oldest first. Trips and actions outside a run only go
-    /// to the day's file.
+    /// The day's lines that no run's file holds: those written after the newest run file was last written to (all of
+    /// them when there's none), the last <paramref name="max"/>, oldest first, yesterday's too while the newest run file
+    /// is from before today (a report just after midnight). Trips and actions outside a run only go to the day's file.
     /// </summary>
     public static IReadOnlyList<string> TodayAfterLastRun(int max)
     {
@@ -113,12 +115,16 @@ internal static class DebugLog
             {
                 Prepare();
                 if (folder == null) return Array.Empty<string>();
-                var today = DateTime.Now;
-                var file = Path.Combine(folder, $"provenance-{today:yyyy-MM-dd}.log");
-                if (!File.Exists(file)) return Array.Empty<string>();
+                var now = DateTime.Now;
                 var newest = new[] { current, previous }.Where(f => f != null && File.Exists(f))
                     .Select(f => (DateTime?)File.GetLastWriteTime(f!)).Max();
-                return Logic.Diagnostics.DailyLogTail.After(DateOnly.FromDateTime(today), File.ReadAllLines(file), newest, max);
+                var days = new List<(DateOnly, IReadOnlyList<string>)>();
+                foreach (var day in newest is { } end && end >= now.Date ? new[] { now } : new[] { now.AddDays(-1), now })
+                {
+                    var file = DayFile(folder, day);
+                    if (File.Exists(file)) days.Add((DateOnly.FromDateTime(day), File.ReadAllLines(file)));
+                }
+                return Logic.Diagnostics.DailyLogTail.Across(days, newest, max);
             }
             catch
             {
@@ -126,6 +132,10 @@ internal static class DebugLog
             }
         }
     }
+
+    /// <summary>The day's log file (the date written the same in every language).</summary>
+    private static string DayFile(string folder, DateTime day)
+        => Path.Combine(folder, $"provenance-{day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}.log");
 
     /// <summary>The log folder; old files cleared out, and the newest run's file from before (a restart, a crash) remembered.</summary>
     private static void Prepare()

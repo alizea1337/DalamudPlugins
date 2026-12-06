@@ -11,6 +11,21 @@ namespace Provenance.Core.Logic.Diagnostics;
 /// </summary>
 public static class DailyLogTail
 {
+    private const string TimeFormat = "HH:mm:ss.fff";
+
+    /// <summary>A log line's time, written the same in every language (the reader expects colons).</summary>
+    public static string Stamp(DateTime at) => at.ToString(TimeFormat, CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// <see cref="After"/> over several days' logs (oldest day first): the last <paramref name="max"/> lines of them all
+    /// written after <paramref name="after"/>, oldest first. Just after midnight the evening before is in yesterday's file.
+    /// </summary>
+    public static IReadOnlyList<string> Across(IEnumerable<(DateOnly Day, IReadOnlyList<string> Lines)> days, DateTime? after, int max)
+    {
+        var all = days.SelectMany(d => After(d.Day, d.Lines, after, int.MaxValue)).ToList();
+        return all.Skip(Math.Max(0, all.Count - max)).ToList();
+    }
+
     /// <summary>
     /// The lines of <paramref name="day"/>'s log ("HH:mm:ss.fff [area] …") written after <paramref name="after"/> (null:
     /// all of them), the last <paramref name="max"/>, oldest first. A line without a time goes with the line before it.
@@ -22,7 +37,7 @@ public static class DailyLogTail
         foreach (var line in lines)
         {
             if (after is { } end && line.Length >= 12
-                && TimeOnly.TryParseExact(line.AsSpan(0, 12), "HH:mm:ss.fff", CultureInfo.InvariantCulture, DateTimeStyles.None, out var time))
+                && TimeOnly.TryParseExact(line.AsSpan(0, 12), TimeFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out var time))
                 newer = day.ToDateTime(time) > end;
             if (newer) kept.Add(line);
         }

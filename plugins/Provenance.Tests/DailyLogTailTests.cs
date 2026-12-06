@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Globalization;
 using Provenance.Core.Logic.Diagnostics;
 using Xunit;
 
@@ -35,6 +37,37 @@ public class DailyLogTailTests
     [Fact]
     public void Without_any_run_the_last_lines_come_and_no_more_than_asked()
         => Assert.Equal(Today[2..], DailyLogTail.After(Day, Today, null, 2));
+
+    [Fact]
+    public void Just_after_midnight_yesterdays_lines_after_the_last_run_come_too()
+    {
+        // A report at 00:10 on a trip at 23:50: the trip is in yesterday's file.
+        string[] yesterday = { "22:00:00.000 [order] run line", "23:50:00.000 [travel] going to a place" };
+        string[] today = { "00:05:00.000 [nav] no path" };
+        var days = new[] { (Day.AddDays(-1), (IReadOnlyList<string>)yesterday), (Day, (IReadOnlyList<string>)today) };
+        Assert.Equal(new[] { yesterday[1], today[0] }, DailyLogTail.Across(days, new DateTime(2026, 12, 5, 22, 30, 0), 300));
+        Assert.Equal(new[] { today[0] }, DailyLogTail.Across(days, new DateTime(2026, 12, 6, 0, 1, 0), 300));
+        Assert.Equal(new[] { today[0] }, DailyLogTail.Across(days, null, 1));
+    }
+
+    [Fact]
+    public void Times_are_written_the_same_in_every_language_and_read_back()
+    {
+        var before = CultureInfo.CurrentCulture;
+        try
+        {
+            // Finnish writes the time with dots ("10.19.02"), which the log reader wouldn't know.
+            CultureInfo.CurrentCulture = new CultureInfo("fi-FI");
+            Assert.NotEqual(":", CultureInfo.CurrentCulture.DateTimeFormat.TimeSeparator);
+            var stamp = DailyLogTail.Stamp(new DateTime(2026, 12, 6, 10, 19, 2, 120));
+            Assert.Equal("10:19:02.120", stamp);
+            Assert.Single(DailyLogTail.After(Day, new[] { stamp + " [travel] trip" }, new DateTime(2026, 12, 6, 10, 0, 0), 300));
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = before;
+        }
+    }
 
     [Fact]
     public void A_line_without_a_time_goes_with_the_line_before_it()
