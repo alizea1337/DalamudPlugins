@@ -263,6 +263,15 @@ simulator's; at the first difference, or when the game refuses an action, it sto
 the rotation as it stands. The run
 log says when a craft reacted and what quality it reached. Turn it off under Settings, Crafting.
 
+### How do I craft one recipe many times without an order?
+
+Use the Crafter page, under Run. Open the recipe in the game's crafting log: the page takes the recipe you pick
+there (there's no recipe list on the page), and keeps it while a run crafts or after a run that leaves the log on
+one of its parts. Choose a number of crafts or *As many as the bags allow*, then *Start crafting*. It only uses
+what's in your bags: parts the recipe needs are crafted first from bag materials, but nothing is gathered, bought
+or fetched from your retainers or saddlebag. When the bags hold too little, the page says what's missing and Start
+stays grey. It crafts where you stand, with repairs, materia extraction, food and medicine as for an order.
+
 ## Scrips
 
 ### How does Provenance get scrips?

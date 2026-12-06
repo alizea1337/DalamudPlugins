@@ -88,6 +88,15 @@ supplies, safety and the interface with the real settings; *Take the tour again*
   no answer within 6 seconds, one action of the rotation changes instead when that ends with more
   quality and still finishes the item (a setting, on by default). Pause and Stop wait for the item
   being crafted. Recipes whose materials aren't in your bags are skipped and listed.
+- **Crafter** (under *Run*): crafts the recipe open in the game's crafting log, a number of times or as many
+  times as your bags allow, from what's in your bags only: parts the recipe needs are crafted first from bag
+  materials, and nothing is gathered, bought or fetched from retainers. The page shows the recipe, what Raphael's
+  rotation reaches (its steps, the quality and how often it comes out HQ), the time it takes, and each material
+  with how many a craft takes, how many are in your bags and how many are crafted first. *Aim for high quality*
+  gives the recipe and its parts quality rotations; off, the fastest. Crafting is the same as an order's (gearset,
+  repair, materia extraction, food and medicine), crafts where you stand, and Pause and Stop wait for the item
+  being crafted. It stops when you log out, a duty starts, you are knocked out, the bags reach the free-slot limit
+  or the run's time limit is up.
 - **Scrips**: master books and folklore tomes the order needs are bought at a scrip or token
   exchange and read before anything else. Materials only sold for scrips (white, purple or orange,
   such as Flint Corn for orange crafters' scrips) are bought there too. With *Earn scrips when short*

@@ -72,6 +72,26 @@ public static class BagCrafts
     private const string OtherRecipe = "another recipe";
 
     /// <summary>
+    /// Every item the recipe's crafts could take from the bags: its materials, and theirs under any recipe for a part, all
+    /// the way down. A change in the bags to anything else can't change what the bags allow.
+    /// </summary>
+    public static IReadOnlySet<uint> TreeItems(RecipeInfo recipe, IGameCatalog catalog)
+    {
+        var items = new HashSet<uint>();
+        var open = new Stack<RecipeInfo>();
+        open.Push(recipe);
+        var visited = new HashSet<uint> { recipe.RecipeId };
+        while (open.Count > 0)
+            foreach (var ingredient in open.Pop().Ingredients)
+            {
+                if (!items.Add(ingredient.ItemId)) continue;
+                foreach (var part in catalog.RecipesFor(ingredient.ItemId))
+                    if (visited.Add(part.RecipeId)) open.Push(part);
+            }
+        return items;
+    }
+
+    /// <summary>
     /// The recipe's own materials in its order: what one craft takes, how many the bags hold, and how many of it the plan
     /// crafts first (an intermediate part, from the bags' materials).
     /// </summary>
@@ -80,18 +100,43 @@ public static class BagCrafts
             plan.Plan[i.ItemId] is { Supply: Supply.Craft } line ? line.Produced : 0)).ToList();
 
     /// <summary>The most crafts of the recipe the bags allow (0: not even one), up to <see cref="Limit"/>.</summary>
-    public static int Most(RecipeInfo recipe, IGameCatalog catalog, IReadOnlyDictionary<uint, int> bags, PlannerOptions options)
+    /// <param name="lastAnswer">
+    /// The answer before the bags last changed (0: none): the search starts there, so a craft or two more or less in the
+    /// bags costs two or three plans instead of a full search.
+    /// </param>
+    public static int Most(RecipeInfo recipe, IGameCatalog catalog, IReadOnlyDictionary<uint, int> bags, PlannerOptions options, int lastAnswer = 0)
     {
         bool Fits(int n) => For(recipe, n, catalog, bags, options).Fits;
-        if (!Fits(1)) return 0;
-        // Doubling until it no longer fits, then halving the gap: more crafts never need fewer materials.
-        var good = 1;
-        var bad = 2;
-        while (bad < Limit && Fits(bad)) { good = bad; bad *= 2; }
-        if (bad >= Limit)
+        // Known: good fits (0 always does), bad doesn't (Limit + 1 never counts). More crafts never need fewer materials.
+        int good, bad;
+        var start = Math.Clamp(lastAnswer, 1, Limit);
+        if (Fits(start))
         {
-            if (Fits(Limit)) return Limit;
-            bad = Limit;
+            if (start == Limit) return Limit;
+            good = start;
+            // Up from there, doubling the step until it no longer fits.
+            var step = 1;
+            while (true)
+            {
+                var next = Math.Min(Limit, good + step);
+                if (!Fits(next)) { bad = next; break; }
+                good = next;
+                if (good == Limit) return Limit;
+                step *= 2;
+            }
+        }
+        else
+        {
+            bad = start;
+            good = 0;
+            // Down from there, halving until it fits (or nothing does).
+            while (bad > 1)
+            {
+                var next = Math.Max(1, bad / 2);
+                if (Fits(next)) { good = next; break; }
+                bad = next;
+            }
+            if (good == 0) return 0;
         }
         while (bad - good > 1)
         {

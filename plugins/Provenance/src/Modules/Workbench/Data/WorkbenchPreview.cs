@@ -30,7 +30,10 @@ internal sealed class WorkbenchPreview(CoreContext core)
     private (uint Recipe, int Crafts, bool Many, bool Hq) shownFor;
     private Dictionary<uint, int>? bags;
     private Dictionary<uint, int> bagsHq = new();
-    private DateTime nextLook;
+    private DateTime nextLook, nextPlan;
+    /// <summary>The items whose count in the bags can change what the recipe's crafts allow, for <see cref="treeOf"/>.</summary>
+    private IReadOnlySet<uint> tree = new HashSet<uint>();
+    private uint treeOf;
     private Task<RaphaelSolution>? solving;
     private RaphaelRequest? request;
 
@@ -72,11 +75,19 @@ internal sealed class WorkbenchPreview(CoreContext core)
         nextLook = now.AddSeconds(1);
         var hq = new Dictionary<uint, int>();
         var fresh = Stock.InBags(hq);
-        var changed = key != shownFor || !Same(fresh, bags) || !Same(hq, bagsHq);
+        if (treeOf != Settings.Recipe && core.Plans.Catalog is { } catalog)
+        {
+            treeOf = Settings.Recipe;
+            tree = catalog.Recipe(treeOf) is { } r ? BagCrafts.TreeItems(r, catalog) : new HashSet<uint>();
+        }
+        // Only the recipe's own materials (all the way down) count; levels, gearsets and food are looked at now and then.
+        var changed = key != shownFor || now >= nextPlan || !Same(fresh, bags, tree) || !Same(hq, bagsHq, tree);
         shownFor = key;
         bags = fresh;
         bagsHq = hq;
-        if (changed) Plan();
+        if (!changed) { UpdateSolver(); return; }
+        nextPlan = now.AddSeconds(10);
+        Plan();
         UpdateSolver();
     }
 
@@ -86,12 +97,14 @@ internal sealed class WorkbenchPreview(CoreContext core)
         Recipe = catalog?.Recipe(Settings.Recipe);
         Wanted = null;
         Materials = [];
+        var last = Most;
         Most = 0;
         Duration = null;
         Blocker = null;
         if (catalog == null || Recipe is not { } recipe || bags == null) return;
         var options = core.Plans.OptionsFor(catalog);
-        Most = BagCrafts.Most(recipe, catalog, bags, options);
+        // From the last answer: a bag change of a craft or two costs a few plans, not a whole search, on the framework thread.
+        Most = BagCrafts.Most(recipe, catalog, bags, options, last);
         var crafts = Settings.AsManyAsPossible ? Math.Max(1, Most) : Settings.Crafts;
         Wanted = BagCrafts.For(recipe, crafts, catalog, bags, options);
         Materials = BagCrafts.Materials(Wanted, bags);
@@ -168,12 +181,12 @@ internal sealed class WorkbenchPreview(CoreContext core)
         Solver = new SolverView(solution.Actions.Count, solution.FinalQuality, solution.MaxQuality, aims, chance, react && core.Raphael.Server.Works);
     }
 
-    private static bool Same(IReadOnlyDictionary<uint, int>? a, IReadOnlyDictionary<uint, int>? b)
+    /// <summary>The two hold the same counts of these items (both unread counts as the same).</summary>
+    private static bool Same(IReadOnlyDictionary<uint, int>? a, IReadOnlyDictionary<uint, int>? b, IReadOnlySet<uint> items)
     {
         if (a == null || b == null) return a == b;
-        if (a.Count != b.Count) return false;
-        foreach (var (id, n) in a)
-            if (b.GetValueOrDefault(id) != n) return false;
+        foreach (var id in items)
+            if (a.GetValueOrDefault(id) != b.GetValueOrDefault(id)) return false;
         return true;
     }
 }

@@ -125,4 +125,83 @@ public sealed class BagCraftsTests
 
         Assert.Equal(BagCrafts.Limit, BagCrafts.Most(LumberRecipe(catalog), catalog, bags, new PlannerOptions()));
     }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(7)]
+    [InlineData(500)]
+    public void The_most_crafts_come_out_the_same_whatever_the_last_answer_was(int lastAnswer)
+    {
+        var catalog = new FakeCatalog();
+        var bags = new Dictionary<uint, int> { [Log] = 10, [WindShard] = 5 };
+
+        Assert.Equal(3, BagCrafts.Most(LumberRecipe(catalog), catalog, bags, new PlannerOptions(), lastAnswer));
+    }
+
+    [Fact]
+    public void A_last_answer_the_bags_no_longer_cover_still_finds_zero()
+    {
+        var catalog = new FakeCatalog();
+        var bags = new Dictionary<uint, int> { [Log] = 2, [WindShard] = 5 };
+
+        Assert.Equal(0, BagCrafts.Most(LumberRecipe(catalog), catalog, bags, new PlannerOptions(), 4));
+    }
+
+    [Fact]
+    public void The_items_that_matter_are_the_recipes_materials_all_the_way_down()
+    {
+        var catalog = new FakeCatalog();
+
+        var items = BagCrafts.TreeItems(catalog.RecipesFor(Bow)[0], catalog);
+
+        Assert.Equal(new[] { WindShard, FireShard, Log, Lumber, Rivets, Ore, Ingot }.Order(), items.Order());
+    }
+}
+
+/// <summary>The Crafter page takes the recipe the player picks in the crafting log, never one a run left it on.</summary>
+public sealed class CraftingLogFollowerTests
+{
+    [Fact]
+    public void A_recipe_open_in_the_log_is_taken()
+    {
+        var follower = new CraftingLogFollower();
+
+        Assert.Equal(12u, follower.Look(12, busy: false));
+        Assert.Null(follower.Look(12, busy: false));
+        Assert.Equal(30u, follower.Look(30, busy: false));
+    }
+
+    [Fact]
+    public void Nothing_is_taken_while_a_run_crafts()
+    {
+        var follower = new CraftingLogFollower();
+
+        Assert.Null(follower.Look(12, busy: true));
+        Assert.Null(follower.Look(13, busy: true));
+    }
+
+    [Fact]
+    public void The_recipe_a_run_left_the_log_on_is_not_taken_but_the_next_pick_is()
+    {
+        var follower = new CraftingLogFollower();
+        follower.Look(50, busy: false);
+        follower.Look(7, busy: true); // the run crafted a part
+
+        Assert.Null(follower.Look(7, busy: false));
+        Assert.Null(follower.Look(7, busy: false));
+        Assert.Equal(50u, follower.Look(50, busy: false));
+    }
+
+    [Fact]
+    public void Closing_and_opening_the_log_on_the_same_recipe_takes_nothing()
+    {
+        var follower = new CraftingLogFollower();
+        follower.Look(7, busy: true);
+        follower.Look(7, busy: false);
+
+        Assert.Null(follower.Look(0, busy: false));
+        Assert.Null(follower.Look(7, busy: false));
+    }
 }

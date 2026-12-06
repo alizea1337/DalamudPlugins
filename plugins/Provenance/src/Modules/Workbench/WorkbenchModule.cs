@@ -3,6 +3,7 @@ using Provenance.Core;
 using Provenance.Core.Logic.Run;
 using Provenance.Modules.Workbench.Data;
 using Provenance.Modules.Workbench.Game;
+using Provenance.Modules.Workbench.Logic;
 using Provenance.Modules.Workbench.Run;
 using Provenance.Modules.Workbench.UI;
 
@@ -16,6 +17,10 @@ internal sealed class WorkbenchModule : IModule, IFrameObserver
 {
     private readonly CoreContext core;
     private DateTime watchedUntil;
+    private readonly CraftingLogFollower follower = new();
+    /// <summary>A recipe taken from the log waits this long before the settings are written, so clicking through the log writes once.</summary>
+    private DateTime saveAt;
+    private static readonly TimeSpan SaveAfter = TimeSpan.FromSeconds(3);
 
     public WorkbenchModule(CoreContext core)
     {
@@ -38,13 +43,21 @@ internal sealed class WorkbenchModule : IModule, IFrameObserver
 
     public void Observe()
     {
-        if (!Services.ClientState.IsLoggedIn) return;
-        // While anything runs, a crafter selects recipes in the log itself (this page's parts, an order's): the page keeps its own.
-        if (!core.Activities.AnyActive && CraftingLog.SelectedRecipe() is var open and not 0 && open != core.Config.Workbench.Recipe)
+        var now = DateTime.UtcNow;
+        if (saveAt != default && now >= saveAt)
         {
-            core.Config.Workbench.Recipe = open;
+            saveAt = default;
             core.Config.Save();
         }
-        if (DateTime.UtcNow < watchedUntil && !core.Activities.AnyActive) Preview.Refresh();
+        if (!Services.ClientState.IsLoggedIn) return;
+        // Only the player's own picks: a crafter selects recipes in the log itself while it runs (this page's parts, an
+        // order's), and may leave the log on one of them when it ends (CraftingLogFollower).
+        var busy = core.Activities.AnyActive;
+        if (follower.Look(CraftingLog.SelectedRecipe(), busy) is { } picked && picked != core.Config.Workbench.Recipe)
+        {
+            core.Config.Workbench.Recipe = picked;
+            saveAt = now + SaveAfter;
+        }
+        if (now < watchedUntil && !busy) Preview.Refresh();
     }
 }

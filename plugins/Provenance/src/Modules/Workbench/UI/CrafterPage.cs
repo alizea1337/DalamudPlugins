@@ -357,7 +357,16 @@ internal sealed class CrafterPage(CoreContext core, WorkbenchModule module) : Pa
     {
         get
         {
-            var name = Run.Target is { } t && Plans.Catalog is { } catalog ? catalog.ItemName(t.ItemId) : L("Crafter");
+            var catalog = Plans.Catalog;
+            if (!Run.Active)
+            {
+                // What Start would craft now (the recipe picked in the crafting log), not the last run's.
+                var next = catalog?.Recipe(Settings.Recipe) is { } recipe ? catalog.ItemName(recipe.ItemId) : L("Crafter");
+                var planned = Settings.AsManyAsPossible ? L("As many as the bags allow")
+                    : Settings.Crafts == 1 ? L("1 craft planned") : L($"{Settings.Crafts} crafts planned");
+                return new(Run.Problem ? Palette.Warn : Palette.TextMuted, next, planned, null, "");
+            }
+            var name = Run.Target is { } t && catalog != null ? catalog.ItemName(t.ItemId) : L("Crafter");
             var fraction = Run.Wanted > 0 ? Math.Clamp(Run.Done / (float)Run.Wanted, 0f, 1f) : (float?)null;
             return new(Run.Problem ? Palette.Warn : Run.Paused ? Palette.Warn : Palette.Accent, name, Run.Status, fraction,
                 Run.Wanted > 0 ? L($"{Run.Done} of {Run.Wanted} crafted") : "");
