@@ -19,8 +19,9 @@ public static class ScripHold
     /// <param name="earnScrips">"Earn scrips when short" is on.</param>
     /// <param name="toEarn">Scrips still short, per scrip.</param>
     /// <param name="pick">The easiest collectable for a scrip and how many are missing, or null.</param>
+    /// <param name="inBags">The collectability of each one of an item in the bags, for a round counted again (<see cref="ScripPlanner.Recount"/>).</param>
     public static IReadOnlyList<ScripTask> Tasks(IReadOnlyList<ScripTask> held, bool recount, bool earnScrips,
-        IReadOnlyDictionary<uint, int> toEarn, Func<uint, int, ScripTask?> pick)
+        IReadOnlyDictionary<uint, int> toEarn, Func<uint, int, ScripTask?> pick, Func<uint, IReadOnlyList<int>>? inBags = null)
     {
         if (held.Count > 0 && !recount) return held;
         if (!earnScrips) return Array.Empty<ScripTask>();
@@ -29,7 +30,7 @@ public static class ScripHold
         {
             // The same collectable as the round had, so the ones made so far still go to the appraiser.
             var kept = held.FirstOrDefault(t => t.Option.Currency == currency);
-            if ((kept != null ? ScripPlanner.Recount(kept, missing) : pick(currency, missing)) is { } task) tasks.Add(task);
+            if ((kept != null ? ScripPlanner.Recount(kept, missing, inBags) : pick(currency, missing)) is { } task) tasks.Add(task);
         }
         return tasks;
     }

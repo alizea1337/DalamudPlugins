@@ -58,7 +58,7 @@ internal sealed class StartChecks
         if (core.Activities.Blocker(run) is { } busy) return busy;
         if (OtherPlugins.StartBlocker() is { } inTheWay) return inTheWay;
         if (StartRules.OrderBlocker(plans.Catalog != null, plans.Order.IsEmpty, plan.CanStart, plans.Ready,
-                plans.ScripPlan.CanStart, plans.ScripTasks.Count) is { } order) return order;
+                plans.ScripPlan.Missing.Count == 0, plans.ScripTasks.Count) is { } order) return order;
         if (!Services.ClientState.IsLoggedIn) return L("Log in first.");
         if (Services.Condition[ConditionFlag.Fishing]) return L("Put the fishing rod away first (Quit).");
         if (Stock.FreeSlots() <= MinFreeSlots) return L($"Your inventory has {MinFreeSlots} or fewer free slots.");

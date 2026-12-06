@@ -4426,5 +4426,9 @@
  "Close the crafting log, then resume to plan again with the new settings.": "Schließe das Handwerksnotizbuch und setze dann fort, damit mit den neuen Einstellungen neu geplant wird.",
  "Settings changed. What the run is doing now keeps its amounts and its next stops use the new settings; pause and resume to plan everything again with them.": "Einstellungen geändert. Was der Lauf gerade macht, behält seine Mengen, und die nächsten Stationen nutzen die neuen Einstellungen; pausiere und setze fort, um alles damit neu zu planen.",
  "The appraiser took none of the leftover collectables; going on without them.": "Der Gutachter hat keines der übrig gebliebenen Sammlerstücke genommen; es geht ohne sie weiter.",
- "Planning again with the new settings, from what you have now.":"Plane mit den neuen Einstellungen neu, ausgehend von dem, was du jetzt hast."
+ "Planning again with the new settings, from what you have now.":"Plane mit den neuen Einstellungen neu, ausgehend von dem, was du jetzt hast.",
+ "{0}× {1} already in your bags for about {2:N0} {3}": "{0}× {1} aus deinen Taschen für etwa {2:N0} {3}",
+ "{0}× {1} (plus the {2} in your bags) for about {3:N0} {4}": "{0}× {1} (dazu die {2} in deinen Taschen) für etwa {3:N0} {4}",
+ "All of them are already in your bags: the run only turns them in.": "Alle sind schon in deinen Taschen: Der Lauf gibt sie nur noch ab.",
+ "Plus the {0} already in your bags, turned in with them.": "Dazu die {0}, die schon in deinen Taschen sind; sie werden mit abgegeben."
 }

@@ -140,7 +140,7 @@ internal static class BugReport
             foreach (var issue in core.Plans.Readiness)
                 Line($"Readiness{(issue.Blocking ? " (blocks the start)" : "")}: {(issue.ItemId != 0 ? Name(issue.ItemId) + ": " : "")}{issue.Text}");
             foreach (var t in core.Plans.ScripTasks)
-                Line($"Scrips to earn: {t.Count}x {Name(t.Option.ItemId)} for about {t.Expected} {Name(t.Option.Currency)}");
+                Line($"Scrips to earn: {t.Count}x {Name(t.Option.ItemId)} (+{t.Held} in the bags) for about {t.Expected} {Name(t.Option.Currency)}");
             Line($"Estimate: {Logic.Estimating.Estimator.Describe(core.Plans.Estimate.Total)}");
         });
 

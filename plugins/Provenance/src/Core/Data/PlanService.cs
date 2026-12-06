@@ -362,7 +362,7 @@ internal sealed class PlanService : IDisposable
             : Logic.Scrips.ScripBudget.None;
         // A round under way stays as it is unless the run asked for it to be counted again (ScripHold).
         var tasks = Logic.Scrips.ScripHold.Tasks(held, recountScrips, c.Run.EarnScrips && Services.ClientState.IsLoggedIn,
-            scripBudget.ToEarn, (currency, missing) => EasiestEarning(currency, missing, catalog));
+            scripBudget.ToEarn, (currency, missing) => EasiestEarning(currency, missing, catalog), CollectablesHeld);
         foreach (var task in tasks) earning[task.Option.Currency] = task;
         SeveralScripRounds = earning.Keys.Any(cur => ScripSpend(cur) > ScripCap(cur));
         if (tasks.Count == 0)
@@ -371,11 +371,20 @@ internal sealed class PlanService : IDisposable
             return;
         }
         ScripTasks = tasks;
-        var scripOrder = new Logic.Orders.Order { Name = "Scrips" };
-        foreach (var t in tasks) scripOrder.Lines.Add(new Logic.Orders.OrderLine(t.Option.ItemId, t.Count, 0, false));
-        ScripPlan = BuildPlan(scripOrder, catalog);
+        ScripPlan = Logic.Scrips.ScripPlanner.PlanRound(tasks, catalog, owned, OptionsFor(catalog));
         Plan = BuildPlan(Order, catalog); // books now count the scrips the collectables bring in
     }
+
+    /// <summary>
+    /// Collectability of each collectable of an item in the main bags that a scrip round can count: turned in at the
+    /// appraiser with the new ones, they pay scrips too. Only while "Inventory and crystals" counts as stock, and never
+    /// an item the order wants as itself. The saddlebag and retainers don't count: the appraiser takes only what's in
+    /// the main bags, and the run doesn't fetch collectables from either.
+    /// </summary>
+    private IReadOnlyList<int> CollectablesHeld(uint itemId)
+        => config().Stock.Inventory && Services.ClientState.IsLoggedIn && !Order.Lines.Any(l => l.ItemId == itemId && l.Quantity > 0)
+            ? GameState.Collectables(itemId)
+            : Array.Empty<int>();
 
     /// <summary>
     /// Among the collectables that earn the scrips, the one whose materials are least work: each
@@ -389,11 +398,9 @@ internal sealed class PlanService : IDisposable
         var bestEffort = double.MaxValue;
         var now = DateTimeOffset.UtcNow;
         var trip = config().Timings.SecondsPerFishingTrip;
-        foreach (var task in Logic.Scrips.ScripPlanner.Candidates(currency, missing, catalog.Collectables, JobLevel, o => CanEarnWith(o, catalog)).Take(40))
+        foreach (var task in Logic.Scrips.ScripPlanner.Candidates(currency, missing, catalog.Collectables, JobLevel, o => CanEarnWith(o, catalog), CollectablesHeld).Take(40))
         {
-            var order = new Logic.Orders.Order { Name = "Scrips" };
-            order.Lines.Add(new Logic.Orders.OrderLine(task.Option.ItemId, task.Count, 0, false));
-            var plan = BuildPlan(order, catalog);
+            var plan = Logic.Scrips.ScripPlanner.PlanRound(new[] { task }, catalog, owned, OptionsFor(catalog));
             if (plan.Missing.Count > 0 || plan.Learn.Count > 0) continue;
             if (plan.Lines.Any(l => l.Supply == Supply.Drop && l.Remaining > 0)) continue;
             // Fish the run can't catch for this character would leave the scrip phase waiting for ever.

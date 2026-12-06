@@ -134,7 +134,14 @@ internal sealed partial class RunEngine
 
     private string ScripTaskList()
         => string.Join(", ", plans.ScripTasks.Select(t =>
-            L($"{t.Count}× {plans.Catalog!.ItemName(t.Option.ItemId)} for about {t.Expected:N0} {plans.Catalog!.ItemNamePlural(t.Option.Currency)}")));
+        {
+            var name = plans.Catalog!.ItemName(t.Option.ItemId);
+            var scrips = plans.Catalog!.ItemNamePlural(t.Option.Currency);
+            // Those already in the bags are turned in with the new ones, so the round makes or gathers only the rest.
+            return t.Held == 0 ? L($"{t.Count}× {name} for about {t.Expected:N0} {scrips}")
+                : t.Count == 0 ? L($"{t.Held}× {name} already in your bags for about {t.Expected:N0} {scrips}")
+                : L($"{t.Count}× {name} (plus the {t.Held} in your bags) for about {t.Expected:N0} {scrips}");
+        }));
 
     /// <summary>More of each scrip collectable the bags still hold every ingredient for (at most 20).</summary>
     private List<CraftJob> ExtraCollectables()

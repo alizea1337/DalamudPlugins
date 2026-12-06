@@ -368,13 +368,16 @@ internal sealed class PlanPage : Page
             Ui.ItemIcon(catalog.ItemIcon(t.Option.ItemId), 28);
             ImGui.SameLine(0, 10 * s);
             ImGui.BeginGroup();
-            Ui.Text($"{t.Count}×");
+            Ui.Text($"{(t.Count > 0 ? t.Count : t.Held)}×");
             ImGui.SameLine(0, 4 * s);
             PlanItemName(catalog.ItemName(t.Option.ItemId));
             ImGui.SameLine(0, 8 * s);
             Ui.Chip(Core.Logic.Character.ClassJobs.Abbreviation(t.Option.ClassJobId), Palette.ClassJobColor(t.Option.ClassJobId), job: t.Option.ClassJobId);
             using (Ui.F.Small.Push())
-                Ui.Muted(L($"At least {t.Expected:N0} {catalog.ItemNamePlural(t.Option.Currency)} (collectability {t.Option.LowCollectability}+), {t.Option.HighReward * t.Count:N0} at {t.Option.HighCollectability}+. Leftover materials become more collectables."));
+                Ui.Muted(L($"At least {t.Expected:N0} {catalog.ItemNamePlural(t.Option.Currency)} (collectability {t.Option.LowCollectability}+), {t.Expected + (t.Option.HighReward - t.Option.LowReward) * t.Count:N0} at {t.Option.HighCollectability}+. Leftover materials become more collectables.")
+                         + (t.Held == 0 ? "" : " " + (t.Count == 0
+                             ? L("All of them are already in your bags: the run only turns them in.")
+                             : L($"Plus the {t.Held} already in your bags, turned in with them."))));
             ImGui.EndGroup();
         }
         var gather = scripPlan.Lines.Where(l => l.Supply is Supply.Gather or Supply.GatherTimed && l.Remaining > 0).Sum(l => l.Remaining);
