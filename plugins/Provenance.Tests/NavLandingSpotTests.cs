@@ -251,6 +251,7 @@ public class NavLandingSpotTests
             var (landing, _) = Landed(plan);
             // Landed, then stuck on the walk on: a step aside, then the way from there is asked for.
             var walk = new TripLeg(LegKind.Walk, [landing, Goal + new Vector3(0, 0, 30)]);
+            trip.Planned(plan with { Legs = [.. plan.Legs.SkipWhile(l => l.Kind != LegKind.Fly)], MountFirst = false }, 0); // on the flight: the trip has been on it
             trip.Planned(plan with { Legs = [walk, new TripLeg(LegKind.Walk, [Goal + new Vector3(0, 0, 30), Goal])] }, 0);
             // Something the map doesn't know of holds the character where it came down.
             for (var t = 0.0; t < 30 && trip.Phase != TripPhase.Replanning && !trip.Over; t += 1 / 30.0)
@@ -278,6 +279,29 @@ public class NavLandingSpotTests
     /// Stuck on foot on the way to the take-off: nothing there says a word against the landing drawn for the flight still ahead, so
     /// the trip keeps it and no later plan is kept away from it.
     /// </summary>
+    /// <summary>
+    /// Stuck on foot before the take-off, then a re-plan that walks instead: getting stuck again on that walk still says nothing about a
+    /// landing the trip never flew to.
+    /// </summary>
+    [Fact]
+    public void AWalkReplannedAfterBeingStuckBeforeTheTakeOffNeverBlocksTheLanding()
+    {
+        var maps = new Field();
+        var r = FromAfar();
+        var trip = new Trip(r, 3, openAhead: null);
+        var plan = Plan(maps, r, trip.Variation);
+        var (landing, _) = Landed(plan);
+        var walk = new TripLeg(LegKind.Walk, [r.From, r.From + new Vector3(0, 0, 30)]);
+        trip.Planned(plan with { Legs = [walk, .. plan.Legs], MountFirst = false }, 0);
+        // Before reaching the take-off, a re-plan (after a step aside, a map change) walks the whole way: no flight leg at all.
+        trip.Planned(plan with { Legs = [new TripLeg(LegKind.Walk, [r.From, r.From + new Vector3(0, 0, 60)])], MountFirst = false }, 0);
+        for (var t = 0.0; t < 30 && trip.Phase != TripPhase.Replanning && !trip.Over; t += 1 / 30.0)
+            trip.Tick(new TripSense(t, r.From, 0, Mounted: false, Flying: false, Diving: false, Busy: false));
+        Assert.Equal(TripPhase.Replanning, trip.Phase);
+        Assert.Equal(landing, trip.Variation.Landing);
+        Assert.Null(trip.Variation.BlockedLanding);
+    }
+
     [Fact]
     public void StuckOnFootBeforeTheTakeOffKeepsTheLanding()
     {

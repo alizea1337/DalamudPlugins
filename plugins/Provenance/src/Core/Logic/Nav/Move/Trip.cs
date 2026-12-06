@@ -1235,9 +1235,10 @@ public sealed partial class Trip
                 stuckReplan = true;
                 // Stuck on the way to the varied spot: what blocks it is likely there, and the draws (keyed on the goal) would give it again.
                 if (ToEndSpot && leg == legs.Count - 1) (blockedEnd, endSpot) = (endSpot, null);
-                // So is the landing drawn for the way, once the trip is on its flight or past it: getting stuck there is evidence against
-                // it, and the draws would give it again. Stuck on foot before the take-off says nothing about where the flight comes down.
-                if (landing != null && !FlightAhead) (blockedLanding, landing) = (landing, null);
+                // So is the landing drawn for the way, once the trip has been on its flight: getting stuck there or after is evidence
+                // against it, and the draws would give it again. Stuck on foot before any take-off (also on a walk re-planned from there)
+                // says nothing about where a flight comes down.
+                if (landing != null && flightReached) (blockedLanding, landing) = (landing, null);
                 Enter(TripPhase.StepAside, s.Time);
                 return TripOrder.Still();
             case StuckVerdict.Fail:
@@ -1551,6 +1552,7 @@ public sealed partial class Trip
     private void StartLeg(double now)
     {
         var current = legs[leg];
+        if (current.Kind == LegKind.Fly) flightReached = true;
         if (current.Kind == LegKind.Fly) Enter(TripPhase.TakeOff, now);
         else if (current.Kind == LegKind.Link) Enter(TripPhase.Link, now);
         else if (current.Crossing is { Kind: LinkKind.Door })
@@ -1597,6 +1599,7 @@ public sealed partial class Trip
         var last = leg == legs.Count - 1;
         var precise = last && current.Kind == LegKind.Walk && request.PreciseEnd;
         var arrive = precise ? request.Range : current.Kind == LegKind.Fly && current.Land ? LandArrive : last ? EndArrive : LegArrive;
+        if (current.Kind == LegKind.Fly) flightReached = true;
         follower = new PathFollower(current.Points, current.Kind == LegKind.Fly, arrive, preciseEnd: precise);
         steering = null;
         turningStanding = standingPinned = afterHitch = false;
@@ -1605,20 +1608,8 @@ public sealed partial class Trip
         Enter(phase, s?.Time ?? now);
     }
 
-    /// <summary>
-    /// The trip is not yet on a flight it has ahead: on a leg before its first flight leg (a walk to the take-off). A re-plan's legs that
-    /// fly no more (the walk on after the landing) have none ahead.
-    /// </summary>
-    private bool FlightAhead
-    {
-        get
-        {
-            if (leg >= legs.Count || legs[leg].Kind == LegKind.Fly) return false;
-            for (var i = leg + 1; i < legs.Count; i++)
-                if (legs[i].Kind == LegKind.Fly) return true;
-            return false;
-        }
-    }
+    /// <summary>The trip has been on a flight leg (taken off, or started in the air): from then on a stuck spot can count against its landing.</summary>
+    private bool flightReached;
 
     /// <summary>A flight that lands, on its way down to its spot (its last corner) and over it.</summary>
     private bool OverTheSpot(PathFollower f, Vector3 at)
