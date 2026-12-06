@@ -1218,7 +1218,7 @@ internal sealed unsafe partial class Travel
     /// <summary>
     /// Where the teleport goes: the aetheryte the teleport choice picked; for the rescue within the zone, the one nearest the goal (as
     /// before); for another zone, the choice (<see cref="TeleportAsk"/>) by the quickest way from each unlocked aetheryte to the goal (the
-    /// zone's saved map, the straight line), asked here and waited for a bounded time. Null while it waits, or where no aetheryte leads there.
+    /// zone's saved map, the shipped table, the straight line), asked here and waited for a bounded time. Null while it waits, or where no aetheryte leads there.
     /// </summary>
     private Teleporter.Destination? TeleportDestination()
     {
@@ -1232,7 +1232,8 @@ internal sealed unsafe partial class Travel
         if (teleportAsk == null)
         {
             var mayFly = !NoFly && !OnFoot && MayFlyIn(territory);
-            teleportAsk = TeleportAsk.ToAnotherZone(Options(unlocked), guess, Vnav.TimesIn(territory), mayFly, MapTimes(guess, mayFly), table: null, Seconds);
+            teleportAsk = TeleportAsk.ToAnotherZone(Options(unlocked), guess, Vnav.TimesIn(territory), mayFly, MapTimes(guess, mayFly),
+                Nav.ShippedTravelTimes.To(territory, guess, mayFly), Seconds);
         }
         if (teleportAsk.Tick(Seconds) is not { } pick) return null;
         Note($"{what}: {teleportAsk.Line}");
@@ -1259,7 +1260,7 @@ internal sealed unsafe partial class Travel
             var goal = new Vector3(approx.X, approxHeight ?? me.Y, approx.Y);
             var mayFly = !NoFly && MayFlyHere();
             teleportAsk = TeleportAsk.InThisZone(Options(inZoneOptions), me, goal, Vnav.TimesIn(territory), mayFly, GilLeft?.Invoke(), MapTimes(goal, mayFly),
-                table: null, Seconds);
+                Nav.ShippedTravelTimes.To(territory, goal, mayFly), Seconds);
         }
         if (teleportAsk == null) return false;
         if (teleportAsk.Tick(Seconds) is not { } pick)

@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
   Checks that the committed HEAD is ready to release: versions agree, the Release build has no
-  warnings, and (for Provenance) every test passes with the real solver.
+  warnings, and (for Provenance) every test passes with the real solver and the shipped travel-time table is whole.
 
 .DESCRIPTION
   Exports exactly the committed HEAD (git archive) into a temporary folder, so uncommitted work in
@@ -86,6 +86,10 @@ try {
     if ($Plugin -eq "Provenance") {
         Invoke-Step "Check jumps and drops in Limsa Lominsa Upper Decks" {
             dotnet run --project (Join-Path $src "tools/NavLab") -c Release -- jumps 128 --require-all-kinds --png (Join-Path $work "jumps-128.png")
+        }
+        # The shipped travel-time table: it reads, covers every zone it was built for, and still matches the game's zones and aetherytes.
+        Invoke-Step "Check the travel-time table" {
+            dotnet run --project (Join-Path $src "tools/NavLab") -c Release -- traveltable check --file (Join-Path $src "plugins/Provenance/Resources/travel-times.bin")
         }
     }
 

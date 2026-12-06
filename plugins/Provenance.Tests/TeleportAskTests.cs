@@ -128,7 +128,7 @@ public class TeleportAskTests
         // No saved map (null for all); the table knows aetheryte 1 is slow (behind the mountain).
         var map = new Estimator(_ => null);
         Func<TeleportOption, TravelTime?> table = o => o.Id == 1 ? new TravelTime(90, TravelSource.Table) : null;
-        var pick = TeleportAsk.ToAnotherZone(options, goal, Times, mayFly: true, map.Ask, table, now: 0).Tick(0)!;
+        var pick = TeleportAsk.ToAnotherZone(options, goal, Times, mayFly: true, map.Ask, Task.FromResult<Func<TeleportOption, TravelTime?>?>(table), now: 0).Tick(0)!;
         Assert.Equal(2u, pick.Chosen!.Id);
         Assert.Equal(TravelSource.Table, pick.Considered.Single(c => c.Option.Id == 1).Time!.Value.Source);
         Assert.Equal(TravelSource.Straight, pick.Considered.Single(c => c.Option.Id == 2).Time!.Value.Source);

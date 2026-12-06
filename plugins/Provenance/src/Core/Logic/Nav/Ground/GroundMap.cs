@@ -22,6 +22,12 @@ namespace Provenance.Core.Logic.Nav.Ground;
 /// </param>
 /// <param name="BrokenLength">The length of the broken edges, in yalms.</param>
 /// <param name="Gaps">The broken edges, for pictures.</param>
+/// <summary>
+/// A polygon a flood out from a point reached (<see cref="GroundMap.CostsFrom(Vector3, float, float)"/>): what getting into it cost
+/// (the search's yalms: length, swimming and links at their costs), where it was entered, and its bounds across.
+/// </summary>
+public readonly record struct FloodPolygon(float Cost, Vector3 Entry, Vector2 Low, Vector2 High);
+
 internal sealed record BorderCheck(int PortalEdges, int Joined, int PartlyJoined, int Unjoined, int Broken, float BrokenLength, IReadOnlyList<(Vector3 A, Vector3 B)> Gaps);
 
 /// <summary>
@@ -1235,6 +1241,177 @@ public sealed class GroundMap : IDisposable
             return new BorderCheck(portals, joined, partly, unjoined, broken, brokenLength, gaps);
         }
     }
+
+    /// <summary>
+    /// The cost of getting from <paramref name="from"/> into every polygon joined to it on the map (links taken as the search takes
+    /// them, swimming at its cost), by one flood out from it (Dijkstra over the polygons, under one read lock): what the search's own
+    /// steps cost, from the middle of one shared edge to the next, as Detour's flood weighs them. For tables of times across a whole
+    /// zone (<see cref="TravelTimeGrid"/>): one flood instead of a search for each place. Null when the point is off the map.
+    /// </summary>
+    /// <param name="halfXz">The point is put on the map within this across</param>
+    /// <param name="halfY">and this up or down.</param>
+    public IReadOnlyList<FloodPolygon>? CostsFrom(Vector3 from, float halfXz, float halfY)
+        => Read((from, halfXz, halfY), static (map, s, q) =>
+        {
+            if (!map.Locate(s, q.from, q.halfXz, q.halfY, out var start, out var at)) return (IReadOnlyList<FloodPolygon>?)null;
+            return map.CostsFrom(start, at);
+        });
+
+    /// <summary>A polygon the flood reached: its cost and entry, the polygon it came from and the edge it came through, and whether it is plain ground.</summary>
+    private readonly record struct FloodNode(float Cost, Vector3 Entry, long Parent, Vector3 A, Vector3 B, bool Plain);
+
+    /// <summary>A step is pulled straight from at most this many polygons back (see <see cref="CostsFrom(long, Vector3)"/>).</summary>
+    private const int PullBack = 8;
+
+    /// <summary>
+    /// The flood itself. Each step goes from where a polygon was entered to the nearest point of the edge into the next; across plain
+    /// ground (no water, no links) it is pulled straight where it can be: from where an earlier polygon (up to <see cref="PullBack"/>
+    /// back) was entered, when the straight line from there passes through every edge between, which stays inside those polygons. Without
+    /// that the steps bend at every edge of the map's tiles, a twelfth or so longer than the walk (the search's own corridors are pulled
+    /// straight afterwards; a flood's can't be).
+    /// </summary>
+    private List<FloodPolygon> CostsFrom(long start, Vector3 at)
+    {
+        mesh.GetTileAndPolyByRefUnsafe(start, out var startTile, out var startPoly);
+        var nodes = new Dictionary<long, FloodNode> { [start] = new(0, at, 0, at, at, IsPlain(startPoly)) };
+        var settled = new HashSet<long>();
+        var queue = new PriorityQueue<long, float>();
+        queue.Enqueue(start, 0);
+        var reached = new List<FloodPolygon>();
+        Span<(Vector3 A, Vector3 B)> crossed = stackalloc (Vector3, Vector3)[PullBack];
+        while (queue.TryDequeue(out var current, out var cost))
+        {
+            if (!settled.Add(current)) continue;
+            var node = nodes[current];
+            mesh.GetTileAndPolyByRefUnsafe(current, out var tile, out var poly);
+            reached.Add(Footprint(tile, poly, cost, node.Entry));
+            for (var k = poly.firstLink; k != DtDetour.DT_NULL_LINK; k = tile.links[k].next)
+            {
+                var link = tile.links[k];
+                var next = link.refs;
+                if (next == 0 || settled.Contains(next)) continue;
+                mesh.GetTileAndPolyByRefUnsafe(next, out var nextTile, out var nextPoly);
+                if (!filter.PassFilter(next, nextTile, nextPoly) || PortalEdge(tile, poly, link, current, nextTile, nextPoly) is not { } edge) continue;
+                var (a, b) = edge;
+                var door = Nearest(a, b, node.Entry);
+                var total = cost + filter.GetCost(Rc(node.Entry), Rc(door), current, tile, poly, current, tile, poly, next, nextTile, nextPoly);
+                if (node.Plain && IsPlain(nextPoly))
+                {
+                    var back = node;
+                    for (var n = 0; n < PullBack && back.Parent != 0; n++)
+                    {
+                        crossed[n] = (back.A, back.B);
+                        back = nodes[back.Parent];
+                        if (!back.Plain) break;
+                        var pulled = Nearest(a, b, back.Entry);
+                        if (!Crosses(back.Entry, pulled, crossed[..(n + 1)])) continue;
+                        var straight = back.Cost + Vector3.Distance(back.Entry, pulled);
+                        if (straight < total) (total, door) = (straight, pulled);
+                    }
+                }
+                if (nodes.TryGetValue(next, out var known) && known.Cost <= total) continue;
+                nodes[next] = new FloodNode(total, door, current, a, b, IsPlain(nextPoly));
+                queue.Enqueue(next, total);
+            }
+        }
+        return reached;
+    }
+
+    private static bool IsPlain(DtPoly poly)
+        => poly.GetPolyType() != DtPolyTypes.DT_POLYTYPE_OFFMESH_CONNECTION && poly.GetArea() == GroundTileBuilder.DetourGround;
+
+    private static Vector3 Nearest(Vector3 a, Vector3 b, Vector3 p)
+    {
+        var ab = b - a;
+        var t = ab.LengthSquared() < 1e-8f ? 0.5f : Math.Clamp(Vector3.Dot(p - a, ab) / ab.LengthSquared(), 0f, 1f);
+        return a + t * ab;
+    }
+
+    /// <summary>Whether the line from <paramref name="from"/> to <paramref name="to"/> passes through every one of the edges (across, a hair's leeway).</summary>
+    private static bool Crosses(Vector3 from, Vector3 to, ReadOnlySpan<(Vector3 A, Vector3 B)> edges)
+    {
+        var p = new Vector2(from.X, from.Z);
+        var r = new Vector2(to.X - from.X, to.Z - from.Z);
+        foreach (var (a, b) in edges)
+        {
+            var q = new Vector2(a.X, a.Z);
+            var s = new Vector2(b.X - a.X, b.Z - a.Z);
+            var across = r.X * s.Y - r.Y * s.X;
+            if (MathF.Abs(across) < 1e-6f) return false;
+            var qp = q - p;
+            var t = (qp.X * s.Y - qp.Y * s.X) / across;
+            var u = (qp.X * r.Y - qp.Y * r.X) / across;
+            const float leeway = 1e-3f;
+            if (t < -leeway || t > 1 + leeway || u < -leeway || u > 1 + leeway) return false;
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// The way from one polygon into the next (Detour's portal): a link's end where either is a link (both ends the same point), else
+    /// the shared edge, cut to the part a link along a tile's border covers. Null where the link names no edge.
+    /// </summary>
+    private static (Vector3 A, Vector3 B)? PortalEdge(DtMeshTile tile, DtPoly poly, DtLink link, long from, DtMeshTile nextTile, DtPoly nextPoly)
+    {
+        if (poly.GetPolyType() == DtPolyTypes.DT_POLYTYPE_OFFMESH_CONNECTION)
+        {
+            if (link.edge >= poly.vertCount) return null;
+            var end = Corner(tile.data, poly.verts[link.edge]);
+            return (end, end);
+        }
+        if (nextPoly.GetPolyType() == DtPolyTypes.DT_POLYTYPE_OFFMESH_CONNECTION)
+        {
+            for (var k = nextPoly.firstLink; k != DtDetour.DT_NULL_LINK; k = nextTile.links[k].next)
+            {
+                if (nextTile.links[k].refs != from) continue;
+                if (nextTile.links[k].edge >= nextPoly.vertCount) return null;
+                var end = Corner(nextTile.data, nextPoly.verts[nextTile.links[k].edge]);
+                return (end, end);
+            }
+            return null;
+        }
+        if (link.edge >= poly.vertCount) return null;
+        var a = Corner(tile.data, poly.verts[link.edge]);
+        var b = Corner(tile.data, poly.verts[(link.edge + 1) % poly.vertCount]);
+        if (link.side != 0xff && (link.bmin != 0 || link.bmax != 255))
+            (a, b) = (Vector3.Lerp(a, b, link.bmin / 255f), Vector3.Lerp(a, b, link.bmax / 255f));
+        return (a, b);
+    }
+
+    /// <summary>A polygon's bounds across, for <see cref="CostsFrom(Vector3, float, float)"/> and <see cref="Footprints"/>.</summary>
+    private static FloodPolygon Footprint(DtMeshTile tile, DtPoly poly, float cost, Vector3 entry)
+    {
+        var low = new Vector2(float.MaxValue);
+        var high = new Vector2(float.MinValue);
+        for (var v = 0; v < poly.vertCount; v++)
+        {
+            var c = Corner(tile.data, poly.verts[v]);
+            low = Vector2.Min(low, new Vector2(c.X, c.Z));
+            high = Vector2.Max(high, new Vector2(c.X, c.Z));
+        }
+        return new FloodPolygon(cost, entry, low, high);
+    }
+
+    /// <summary>
+    /// Every walkable or swimmable polygon the map holds (links left out), with its bounds across and its middle as the entry (cost 0):
+    /// where there is ground at all, joined to anything or not.
+    /// </summary>
+    public IReadOnlyList<FloodPolygon> Footprints() => Read(0, static (map, _, _) =>
+    {
+        var all = new List<FloodPolygon>();
+        foreach (var (_, reference) in map.tiles.Values)
+        {
+            if (reference == 0 || map.mesh.GetTileByRef(reference) is not { data: { } data } tile) continue;
+            var baseRef = map.mesh.GetPolyRefBase(tile);
+            for (var i = 0; i < data.header.polyCount; i++)
+            {
+                var poly = data.polys[i];
+                if (poly.GetPolyType() == DtPolyTypes.DT_POLYTYPE_OFFMESH_CONNECTION || !map.filter.PassFilter(baseRef | (long)i, tile, poly)) continue;
+                all.Add(Footprint(tile, poly, 0, Centre(tile, poly)));
+            }
+        }
+        return (IReadOnlyList<FloodPolygon>)all;
+    });
 
     private static Vector3 Corner(DtMeshData data, int index) => new(data.verts[index * 3], data.verts[index * 3 + 1], data.verts[index * 3 + 2]);
 

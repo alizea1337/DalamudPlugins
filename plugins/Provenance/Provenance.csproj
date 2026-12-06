@@ -40,6 +40,7 @@
     <EmbeddedResource Include="Resources/links.json" LogicalName="Provenance.Resources.links.json" />
     <EmbeddedResource Include="Resources/nav-fixes.json" LogicalName="Provenance.Resources.nav-fixes.json" />
     <EmbeddedResource Include="Resources/yard-colliders.json" LogicalName="Provenance.Resources.yard-colliders.json" />
+    <EmbeddedResource Include="Resources/travel-times.bin" LogicalName="Provenance.Resources.travel-times.bin" />
     <EmbeddedResource Include="Resources/portals.json" LogicalName="Provenance.Resources.portals.json" />
     <EmbeddedResource Include="Resources/cosmicscores.json" LogicalName="Provenance.Resources.cosmicscores.json" />
     <EmbeddedResource Include="Resources/cosmicroutes.json" LogicalName="Provenance.Resources.cosmicroutes.json" />

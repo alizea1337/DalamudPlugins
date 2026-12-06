@@ -92,6 +92,12 @@ public static class TeleportChoice
                 considered.Add(new TeleportConsidered(option, null, null, "no travel time known"));
                 continue;
             }
+            // The shipped table knows there is no way on the ground from this aetheryte to the goal (its ground is another aetheryte's).
+            if (!float.IsFinite(time.Seconds))
+            {
+                considered.Add(new TeleportConsidered(option, time, null, $"no way from there ({TeleportPick.Name(time.Source)})"));
+                continue;
+            }
             var seconds = teleportSeconds + time.Seconds;
             string? leftOut = null;
             if (without is { } w)
