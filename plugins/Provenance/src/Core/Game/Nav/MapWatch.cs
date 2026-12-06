@@ -110,16 +110,6 @@ internal sealed class MapWatch : IDisposable, IReportSection
             speed = nav.BuildSpeed;
             Maps.Plan = CpuCores.Plan(nav.BuildSpeed);
         }
-        if (!nav.UseOwn)
-        {
-            if (Maps.Enabled || zoneKey != null)
-            {
-                Maps.Leave();
-                Maps.Enabled = false;
-                Forget();
-            }
-            return;
-        }
         Maps.Enabled = true;
 
         // Logged out, or on the way to another zone: that zone's build stops. A trip within the zone (the aethernet,

@@ -51,7 +51,7 @@ public sealed class Configuration : IPluginConfiguration
     /// <summary>The Places page: inn rooms, houses and spots to craft at and to go to when a run ends.</summary>
     public PlacesSettings Places { get; set; } = new();
     public SecuritySettings Security { get; set; } = new();
-    /// <summary>Provenance's own navigation (the Navigation page). On by default; switched off, vnavmesh moves the character.</summary>
+    /// <summary>Provenance's navigation (the Navigation page).</summary>
     public NavigationSettings Navigation { get; set; } = new();
     /// <summary>Timing figures for estimates, adjusted by every run.</summary>
     public Core.Logic.Estimating.Timings Timings { get; set; } = new();
@@ -259,14 +259,14 @@ public sealed class FishingSettings
     public bool FishForReduction { get; set; } = true;
 }
 
-/// <summary>
-/// Provenance's own navigation, on the Navigation page. While the switch is on it builds the maps and moves the character
-/// on Provenance's trips instead of vnavmesh.
-/// </summary>
+/// <summary>Provenance's navigation, on the Navigation page: how it builds the maps and what it shows while it moves the character.</summary>
 [Serializable]
 public sealed class NavigationSettings
 {
-    /// <summary>"Use Provenance's own navigation", on by default. Off: no map is built and vnavmesh moves the character.</summary>
+    /// <summary>
+    /// No longer used: the switch between Provenance's own navigation and another plugin's. Provenance's own navigation always
+    /// moves the character now; kept so the saved file still matches.
+    /// </summary>
     public bool UseOwn { get; set; } = true;
     /// <summary>"Map building": how much of the PC building maps may take.</summary>
     public Core.Logic.Nav.Maps.MapBuildSpeed BuildSpeed { get; set; } = Core.Logic.Nav.Maps.MapBuildSpeed.Normal;

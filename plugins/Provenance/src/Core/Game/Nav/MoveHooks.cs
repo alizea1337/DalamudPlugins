@@ -173,7 +173,7 @@ internal sealed unsafe class MoveHooks : IDisposable
     public IEnumerable<CheckItem> SelfCheck()
     {
         const string feature = "Own navigation";
-        const string moves = "own navigation can't move the character until it's fixed (its trips stop with that reason; vnavmesh still works)";
+        const string moves = "own navigation can't move the character until a Provenance update fixes it (its trips stop with that reason)";
         const string turns = "the setting that turns the camera does nothing";
         yield return GameChecks.Signature(feature, "walking input", WalkSignature, moves);
         yield return GameChecks.Signature(feature, "flying input", FlySignature, moves);

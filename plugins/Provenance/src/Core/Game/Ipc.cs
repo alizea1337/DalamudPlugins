@@ -165,84 +165,24 @@ internal interface INavigator
     Logic.Nav.Move.TripTimeModel TripTimesIn(uint zone) => TimesIn(zone);
 }
 
-/// <summary>vnavmesh: pathfinding and movement through its IPC.</summary>
-internal sealed class Vnavmesh : INavigator
-{
-    public const string InternalName = "vnavmesh";
-
-    public string Name => "vnavmesh";
-    public string Owner => "vnavmesh's";
-    public string MapName => L("vnavmesh's map");
-    public bool Available => Ipc.IsLoaded(InternalName);
-    public bool Ready => Ipc.Func("vnavmesh.Nav.IsReady", false);
-    public float BuildProgress => Ipc.Func("vnavmesh.Nav.BuildProgress", -1f);
-    public bool Busy => Ipc.Func("vnavmesh.SimpleMove.PathfindInProgress", false) || Ipc.Func("vnavmesh.Path.IsRunning", false);
-    public bool Pathfinding => Ipc.Func("vnavmesh.SimpleMove.PathfindInProgress", false);
-    public bool Landing => false;
-
-    public bool MoveTo(Vector3 destination, bool fly, bool mayMount = true, RouteFloor floor = RouteFloor.Exact)
-        => Ipc.Func("vnavmesh.SimpleMove.PathfindAndMoveTo", destination, fly, false);
-
-    public Vector3? FlagPoint => Ipc.Func<Vector3?>("vnavmesh.Query.Mesh.FlagToPoint");
-
-    public bool MoveCloseTo(Vector3 destination, bool fly, float range, bool mayMount = true, bool preciseEnd = false,
-        double? mapWaitSeconds = null, RouteFloor floor = RouteFloor.Exact, float variedWithin = 0, bool exactLanding = false, bool rideFollows = false,
-        float rise = 0)
-        => Ipc.Func<Vector3, bool, float, bool>("vnavmesh.SimpleMove.PathfindAndMoveCloseTo", destination, fly, range, false);
-
-    public Vector3? NearestPoint(Vector3 near, float halfXz, float halfY)
-        => Ipc.Func<Vector3, float, float, Vector3?>("vnavmesh.Query.Mesh.NearestPoint", near, halfXz, halfY);
-
-    public void Stop() => Ipc.Action("vnavmesh.Path.Stop");
-
-    public System.Threading.Tasks.Task<System.Collections.Generic.List<Vector3>>? GroundPath(Vector3 from, Vector3 to)
-        => Ipc.Func<Vector3, Vector3, bool, System.Threading.Tasks.Task<System.Collections.Generic.List<Vector3>>>("vnavmesh.Nav.Pathfind", from, to, false);
-
-    public Logic.Nav.Move.NavFailure? Failure => null;
-    public Logic.Nav.Move.NavShort? Short => null;
-}
-
 /// <summary>
-/// The navigator every trip uses: vnavmesh, or Provenance's own while "Use Provenance's own navigation" is on (with no
-/// quiet fallback to vnavmesh: a trip it can't do fails with its reason, <see cref="Failure"/>). Switched off, it is
-/// vnavmesh exactly as before. Reading it never changes anything; the switch itself stops the navigator it leaves
-/// (<see cref="Switched"/>). Kept until vnavmesh is cut.
+/// The navigator every trip uses: Provenance's own (a trip it can't do fails with its reason, <see cref="Failure"/>). Reading
+/// it never changes anything. Before the plugin has set it up, and after it unloads, nothing moves and nothing is busy.
 /// </summary>
 internal static class Vnav
 {
-    public const string InternalName = Vnavmesh.InternalName;
-
-    private static readonly Vnavmesh Mesh = new();
     private static INavigator? own;
-    private static Func<bool> useOwn = () => false;
 
-    /// <summary>Plugin.cs: Provenance's own navigator, used while <paramref name="on"/> says so.</summary>
-    public static void Own(INavigator navigator, Func<bool> on)
-    {
-        own = navigator;
-        useOwn = on;
-    }
+    /// <summary>Plugin.cs: Provenance's own navigator.</summary>
+    public static void Own(INavigator navigator) => own = navigator;
 
     /// <summary>Plugin.cs, on unload.</summary>
-    public static void Forget()
-    {
-        own = null;
-        useOwn = () => false;
-    }
+    public static void Forget() => own = null;
 
-    /// <summary>The switch changed: the navigator left behind stops (a trip it was moving ends there).</summary>
-    public static void Switched(bool toOwn)
-    {
-        INavigator? left = toOwn ? Mesh : own;
-        if (left == null) return;
-        try { if (left.Busy) left.Stop(); }
-        catch (Exception e) { Services.Log.Warning(e, "Stopping the navigator switched away from failed"); }
-    }
+    private static INavigator Current => own ?? Unset.Instance;
 
-    private static INavigator Current => own != null && useOwn() ? own : Mesh;
-
-    /// <summary>True while Provenance's own navigation moves the character.</summary>
-    public static bool IsOwn => own != null && useOwn();
+    /// <summary>True while Provenance's own navigation moves the character (always, since vnavmesh was cut; goes in the next step).</summary>
+    public static bool IsOwn => true;
 
     public static string Name => Current.Name;
     public static string Owner => Current.Owner;
@@ -273,10 +213,10 @@ internal static class Vnav
     public static bool ToEndSpot => Current.ToEndSpot;
 
     /// <summary>
-    /// Still moving on a trip given a time to finish: with vnavmesh until then; with Provenance's own navigation for as
-    /// long as its trip runs (it lands, and its own limits bound it), so a caller never presses dismount over it.
+    /// Still moving on a trip given a time to finish: for as long as its trip runs (it lands, and its own limits bound it),
+    /// so a caller never presses dismount over it.
     /// </summary>
-    public static bool Moving(DateTime until) => Busy && (IsOwn || DateTime.UtcNow < until);
+    public static bool Moving(DateTime until) => Busy;
 
     /// <param name="mayMount">Provenance's own navigation may mount up on its own (vnavmesh never does).</param>
     public static bool MoveTo(Vector3 destination, bool fly, bool mayMount = true, RouteFloor floor = RouteFloor.Exact)
@@ -334,16 +274,28 @@ internal static class Vnav
     /// <summary>The time model a trip asked now in a zone is planned with (<see cref="INavigator.TripTimesIn"/>).</summary>
     public static Logic.Nav.Move.TripTimeModel TripTimesIn(uint zone) => Current.TripTimesIn(zone);
 
-    private static bool hinted;
-
-    /// <summary>
-    /// For the end of a navigation failure message the player sees: " You can switch back to vnavmesh under Settings ›
-    /// Navigation." the first time this session while Provenance's own navigation is on; nothing after that, or with vnavmesh.
-    /// </summary>
-    public static string SwitchBackHint()
+    /// <summary>Stands in before the plugin sets the navigator up and after it unloads: nothing moves, nothing is busy.</summary>
+    private sealed class Unset : INavigator
     {
-        if (!IsOwn || hinted) return "";
-        hinted = true;
-        return L(" You can switch back to vnavmesh under Settings › Navigation.");
+        public static readonly Unset Instance = new();
+        public string Name => L("Provenance's navigation");
+        public string Owner => "Provenance's";
+        public string MapName => L("Provenance's map");
+        public bool Available => false;
+        public bool Ready => false;
+        public float BuildProgress => -1f;
+        public bool Busy => false;
+        public bool Pathfinding => false;
+        public bool Landing => false;
+        public bool MoveTo(Vector3 destination, bool fly, bool mayMount = true, RouteFloor floor = RouteFloor.Exact) => false;
+        public bool MoveCloseTo(Vector3 destination, bool fly, float range, bool mayMount = true, bool preciseEnd = false,
+            double? mapWaitSeconds = null, RouteFloor floor = RouteFloor.Exact, float variedWithin = 0, bool exactLanding = false, bool rideFollows = false,
+            float rise = 0) => false;
+        public Vector3? FlagPoint => null;
+        public Vector3? NearestPoint(Vector3 near, float halfXz, float halfY) => null;
+        public void Stop() { }
+        public System.Threading.Tasks.Task<System.Collections.Generic.List<Vector3>>? GroundPath(Vector3 from, Vector3 to) => null;
+        public Logic.Nav.Move.NavFailure? Failure => null;
+        public Logic.Nav.Move.NavShort? Short => null;
     }
 }

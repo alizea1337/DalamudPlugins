@@ -26,7 +26,7 @@ public sealed class TripLearning(LearnedStuck store, Func<long> unixSeconds)
         if (trip == null) return;
         var s = world.Character;
         var ours = s.MayLearn && !s.InCombat && !s.Flying && !s.Diving && world.Input == InputSeen.None
-            && !world.OtherNavigator && !world.Talking && !world.Casting;
+            && !world.Talking && !world.Casting;
         var canObserve = phase == TripPhase.Walk && ours && !s.Occupied;
         var owned = canObserve && world.InjectedLastFrame && previous.HasValue;
         var now = unixSeconds();

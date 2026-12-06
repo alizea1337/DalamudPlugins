@@ -61,7 +61,7 @@ internal sealed unsafe class MapOverlay
 
     public void Draw()
     {
-        if (!config.Navigation.UseOwn || !config.Navigation.ShowPathAndMap) return;
+        if (!config.Navigation.ShowPathAndMap) return;
         var c = Services.Condition;
         if (c[ConditionFlag.BetweenAreas] || c[ConditionFlag.BetweenAreas51] || c[ConditionFlag.WatchingCutscene] || c[ConditionFlag.OccupiedInCutSceneEvent]) return;
         if (Services.Objects.LocalPlayer is not { } me || maps.Ground is not { } ground) return;

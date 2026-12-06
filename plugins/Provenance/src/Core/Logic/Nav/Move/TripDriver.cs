@@ -44,12 +44,10 @@ public enum InputSeen : byte
 /// <param name="Talking">Busy with an event or someone's talk: the trip waits (a minute at most).</param>
 /// <param name="Casting">Casting: nothing moves (the trip waits).</param>
 /// <param name="Refusal">A state navigation doesn't move the character in (PvP, a duty, crafting, gathering, fishing).</param>
-/// <param name="OtherNavigator">Another navigator's path runs (vnavmesh).</param>
 /// <param name="InjectedLastFrame">The hooks put the trip's input in on the last frame.</param>
 public readonly record struct NavWorld(
     TripSense Character,
     uint Territory,
-    bool SwitchOn = true,
     bool HookFault = false,
     bool Present = true,
     bool Loading = false,
@@ -59,7 +57,6 @@ public readonly record struct NavWorld(
     bool Casting = false,
     NavFailure? Refusal = null,
     InputSeen Input = InputSeen.None,
-    bool OtherNavigator = false,
     bool InjectedLastFrame = false);
 
 /// <summary>What the game side does this frame.</summary>
@@ -451,8 +448,7 @@ public sealed class TripDriver
 
         // A link's own loading screen and scene are part of taking it (the zone stays the same).
         var linking = t.Phase == TripPhase.Link;
-        var stop = !w.SwitchOn ? new NavFailure(L("Provenance's own navigation was switched off."))
-            : w.HookFault ? new NavFailure(L("Provenance's movement stopped after an error in the game's input (the log has it)."))
+        var stop = w.HookFault ? new NavFailure(L("Provenance's movement stopped after an error in the game's input (the log has it)."))
             : !w.Present ? new NavFailure(L("The character isn't there any more."), Retryable: true)
             : linking && w.Territory != territory && !w.Loading ? new NavFailure(L("The zone changed."), Retryable: true)
             : !linking && (w.Loading || w.Territory != territory) ? new NavFailure(L("The zone changed."), Retryable: true)
@@ -460,7 +456,7 @@ public sealed class TripDriver
             : w.KnockedOut ? new NavFailure(L("The character was knocked out."))
             : w.Refusal
               ?? (w.Input == InputSeen.Player ? new NavFailure(L("You moved the character yourself, so the trip stopped."), ByPlayer: true)
-                  : w.Input == InputSeen.Other || w.OtherNavigator ? new NavFailure(L("Stopped: another plugin (vnavmesh, for one) is steering the character at the same time."))
+                  : w.Input == InputSeen.Other ? new NavFailure(L("Stopped: another plugin is steering the character at the same time."))
                   : null);
         if (stop != null)
         {

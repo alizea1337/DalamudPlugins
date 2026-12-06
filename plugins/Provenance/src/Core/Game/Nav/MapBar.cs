@@ -16,16 +16,14 @@ internal sealed class MapBar : IDisposable
 {
     private const string Title = "Provenance map";
 
-    private readonly Configuration config;
     private readonly NavMaps maps;
     private readonly IDtrBarEntry entry;
     private readonly Stopwatch sinceUpdate = Stopwatch.StartNew();
     private string shown = "";
 
     /// <param name="open">Opens the Navigation page.</param>
-    public MapBar(Configuration config, NavMaps maps, Action open)
+    public MapBar(NavMaps maps, Action open)
     {
-        this.config = config;
         this.maps = maps;
         entry = Services.DtrBar.Get(Title);
         entry.Shown = false;
@@ -37,12 +35,6 @@ internal sealed class MapBar : IDisposable
     {
         if (sinceUpdate.ElapsedMilliseconds < 500) return;
         sinceUpdate.Restart();
-        if (!config.Navigation.UseOwn)
-        {
-            if (shown.Length > 0) entry.Shown = false;
-            shown = "";
-            return;
-        }
         var progress = maps.Progress;
         var key = progress.BarText + "|" + progress.Words;
         if (key == shown) return;

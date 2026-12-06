@@ -30,9 +30,9 @@ public class NavMoveDriverTests
         public readonly List<DriverOrder> Orders = new();
 
         public NavWorld See(bool talking = false, bool casting = false, InputSeen input = InputSeen.None, bool cutscene = false, uint zone = Zone,
-            bool otherNavigator = false, NavFailure? refusal = null, bool loading = false, bool knockedOut = false)
+            NavFailure? refusal = null, bool loading = false, bool knockedOut = false)
             => new(new TripSense(T, At, Facing, false, false, false, false), zone, Talking: talking, Casting: casting, Input: input,
-                Cutscene: cutscene, OtherNavigator: otherNavigator, Refusal: refusal, InjectedLastFrame: Injected, Loading: loading, KnockedOut: knockedOut);
+                Cutscene: cutscene, Refusal: refusal, InjectedLastFrame: Injected, Loading: loading, KnockedOut: knockedOut);
 
         public DriverOrder Step(TripDriver d, NavWorld? seen = null, bool moves = true)
         {
@@ -611,11 +611,6 @@ public class NavMoveDriverTests
         w.Step(d, w.See(input: InputSeen.Other));
         Assert.Contains("another plugin", d.Failure!.Text);
         Assert.False(d.Failure.ByPlayer);
-
-        var d2 = Walking(w, new Vector3(0, 0, 30));
-        w.Step(d2);
-        w.Step(d2, w.See(otherNavigator: true));
-        Assert.Contains("another plugin", d2.Failure!.Text);
     }
 
     [Fact]
@@ -903,15 +898,6 @@ public class NavMoveDriverTests
         Assert.NotNull(d.Failure);
     }
 
-    [Fact]
-    public void SwitchingOffEndsTheTrip()
-    {
-        var w = new World();
-        var d = Walking(w, new Vector3(0, 0, 30));
-        w.Step(d);
-        Assert.False(d.Tick(w.See() with { SwitchOn = false }).Hooks);
-        Assert.False(d.Busy);
-    }
     /// <summary>
     /// The innkeeper loop (New Gridania, 2026-11-30): a caller that asks for the same unreachable goal every frame. The
     /// trip walks to the nearest floor and says how far short of the goal it ended; asked again from there straight
@@ -1098,7 +1084,6 @@ public class NavMoveDriverTests
                  {
                      w => w.See(knockedOut: true),
                      w => w.See(refusal: new NavFailure("The character is crafting.", Retryable: true)),
-                     w => w.See(otherNavigator: true),
                      w => w.See(input: InputSeen.Other),
                  })
         {

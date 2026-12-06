@@ -949,7 +949,7 @@ internal sealed unsafe partial class Travel
                         return;
                     case NavEndStep.GiveUp:
                         Note($"{what}: {Vnav.Name}: {ended.Text} (the map's answer from here; giving up without unsticking)");
-                        FailToReach(ended.Text + Vnav.SwitchBackHint());
+                        FailToReach(ended.Text);
                         return;
                 }
                 Note($"{what}: {ended.Text} Asking again.");
@@ -1037,7 +1037,7 @@ internal sealed unsafe partial class Travel
                 // Refused outright (not a passing state such as a cast): that is the answer.
                 if (Vnav.Failure is { Retryable: false } refused)
                 {
-                    FailToReach(L($"Can't get to {what}: {refused.Text}{Vnav.SwitchBackHint()}"));
+                    FailToReach(L($"Can't get to {what}: {refused.Text}"));
                     return;
                 }
                 noPath = true;
@@ -1203,7 +1203,7 @@ internal sealed unsafe partial class Travel
         // A trip that's to fail fast (to an enemy): one more path, then it's over. No teleport, no long unsticking.
         if (FailFast && stuckCount >= 2)
         {
-            FailToReach(L($"Got stuck on the way to {what}{Reason()}.{Vnav.SwitchBackHint()}"));
+            FailToReach(L($"Got stuck on the way to {what}{Reason()}."));
             return;
         }
         // Stuck in the air near a target under a roof (rubbing along its wall): come down right here and walk in.
@@ -1215,7 +1215,7 @@ internal sealed unsafe partial class Travel
             TeleportInZone();
             return;
         }
-        if (stuckCount >= 3) FailToReach(L($"Got stuck on the way to {what}. {Vnav.Name} can't find a way there from here{Reason()}; move a bit and start again.{Vnav.SwitchBackHint()}"));
+        if (stuckCount >= 3) FailToReach(L($"Got stuck on the way to {what}. {Vnav.Name} can't find a way there from here{Reason()}; move a bit and start again."));
     }
 
     /// <summary>
@@ -1303,7 +1303,7 @@ internal sealed unsafe partial class Travel
                 }
                 if (stuckCount >= 4)
                 {
-                    FailToReach(inZoneTeleports > 0 ? L($"Got stuck on the way to {what}, even after jumping, backing off, side-stepping and teleporting{Reason()}. Move a bit and start again.{Vnav.SwitchBackHint()}") : L($"Got stuck on the way to {what}, even after jumping, backing off and side-stepping{Reason()}. Move a bit and start again.{Vnav.SwitchBackHint()}"));
+                    FailToReach(inZoneTeleports > 0 ? L($"Got stuck on the way to {what}, even after jumping, backing off, side-stepping and teleporting{Reason()}. Move a bit and start again.") : L($"Got stuck on the way to {what}, even after jumping, backing off and side-stepping{Reason()}. Move a bit and start again."));
                     return true;
                 }
                 return false;

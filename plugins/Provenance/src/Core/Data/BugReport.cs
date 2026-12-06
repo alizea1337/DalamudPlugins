@@ -75,7 +75,7 @@ internal static class BugReport
             }
             else Line("Not logged in, or changing areas.");
             var nav = core.Config.Navigation;
-            Line(core.Maps.Report(nav.UseOwn, nav.BuildSpeed, nav.ShowPathAndMap));
+            Line(core.Maps.Report(nav.BuildSpeed, nav.ShowPathAndMap));
             Line(core.Mover.Report(nav.TurnCamera));
             var flags = new[]
             {

@@ -11,8 +11,8 @@ using static Provenance.Core.Logic.Text.Loc;
 namespace Provenance.Core.UI.Pages;
 
 /// <summary>
-/// Everything for Provenance's own navigation: the switch (it maps the zones and moves the character instead of vnavmesh),
-/// "Show the path and map", the camera setting, how hard map building may work, the saved maps, and this zone's map.
+/// Everything for Provenance's navigation: "Show the path and map", the camera setting, how hard map building may work, the
+/// saved maps, and this zone's map.
 /// </summary>
 internal sealed class NavigationPage : Page
 {
@@ -34,74 +34,59 @@ internal sealed class NavigationPage : Page
 
     /// <summary>A pulsing dot in the sidebar while this zone is being mapped.</summary>
     public override (Vector4 Color, bool Pulse)? Live
-        => Config.Navigation.UseOwn && Maps.Progress.Phase is MapPhase.Reading or MapPhase.Building ? (Palette.Accent, true) : null;
+        => Maps.Progress.Phase is MapPhase.Reading or MapPhase.Building ? (Palette.Accent, true) : null;
 
     public override void Draw()
     {
         var s = Ui.S;
         var w = MathF.Min(Ui.RemainingWidth(), 720 * s);
-        Ui.Heading(L("Navigation"), L("Provenance's own way of finding paths and moving your character, to replace vnavmesh. Switched off, vnavmesh moves your character as before."));
+        Ui.Heading(L("Navigation"), L("Provenance maps every zone you enter, in the background, keeps the maps for next time, and moves your character on its trips. A trip it can't make stops with the reason."));
         ImGui.Dummy(new Vector2(0, 2 * s));
-        DrawSwitch(w);
+        DrawMovement(w);
         DrawZone(w);
         DrawBuilding(w);
     }
 
-    private void DrawSwitch(float w)
+    private void DrawMovement(float w)
     {
         var s = Ui.S;
         var nav = Config.Navigation;
         Ui.BeginCard(width: w);
-        var on = nav.UseOwn;
-        // Once the movement hooks were looked for (the first trip, or /prov selfcheck) and not found, the switch says so.
-        var description = L("Maps every zone you enter, in the background, keeps the maps for next time, and moves your character on Provenance's trips instead of vnavmesh. A trip it can't make stops with the reason.");
+        // Once the movement hooks were looked for (the first trip, or /prov selfcheck) and not found, the page says so.
         if (Context.Mover.MoveFailure != null)
-            description += L(" Right now it can't move your character: the game's movement wasn't found (the game may have been updated), so every trip stops at once. Switch it off to use vnavmesh until a plugin update.");
-        if (Ui.Checkbox(L("Use Provenance's own navigation"), ref on, description))
         {
-            nav.UseOwn = on;
-            Config.Save();
-            // The navigator left behind stops here, from the switch itself (never from reading which one is in use).
-            Game.Vnav.Switched(on);
+            Ui.Wrapped(L("Right now Provenance can't move your character: the game's movement wasn't found (the game may have been updated), so every trip stops at once. Wait for a Provenance update."), Palette.Danger);
+            ImGui.Dummy(new Vector2(0, 4 * s));
         }
-        using (var shown = Ui.Reveal(nav.UseOwn, Ui.Last))
+        var show = nav.ShowPathAndMap;
+        if (Ui.Checkbox(L("Show the path and map"), ref show,
+                L("Draws the path of the trip under way, and the mapped ground round your character, into the game world. For checking the map; nothing else changes.")))
         {
-            if (shown)
+            nav.ShowPathAndMap = show;
+            Config.Save();
+        }
+        using (var drawn = Ui.Reveal(nav.ShowPathAndMap, Ui.Last))
+        {
+            if (drawn)
             {
                 ImGui.Dummy(new Vector2(0, 2 * s));
                 ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 30 * s);
-                var show = nav.ShowPathAndMap;
-                if (Ui.Checkbox(L("Show the path and map"), ref show,
-                        L("Draws the path of the trip under way, and the mapped ground round your character, into the game world. For checking the map; nothing else changes.")))
+                var ground = nav.ShowMapGround;
+                if (Ui.Checkbox(L("Also draw the mapped ground"), ref ground,
+                        L("The ground Provenance can walk on round your character, as faint shapes. Off: only the path is drawn.")))
                 {
-                    nav.ShowPathAndMap = show;
-                    Config.Save();
-                }
-                using (var drawn = Ui.Reveal(nav.ShowPathAndMap, Ui.Last))
-                {
-                    if (drawn)
-                    {
-                        ImGui.Dummy(new Vector2(0, 2 * s));
-                        ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 60 * s);
-                        var ground = nav.ShowMapGround;
-                        if (Ui.Checkbox(L("Also draw the mapped ground"), ref ground,
-                                L("The ground Provenance can walk on round your character, as faint shapes. Off: only the path is drawn.")))
-                        {
-                            nav.ShowMapGround = ground;
-                            Config.Save();
-                        }
-                    }
-                }
-                ImGui.Dummy(new Vector2(0, 2 * s));
-                ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 30 * s);
-                var camera = nav.TurnCamera;
-                if (Ui.Checkbox(L("Turn the camera the way the character is going"), ref camera,
-                        L("While Provenance moves your character, the camera turns slowly round behind it, unless you turn it yourself. Off, the camera is left alone.")))
-                {
-                    nav.TurnCamera = camera;
+                    nav.ShowMapGround = ground;
                     Config.Save();
                 }
             }
+        }
+        ImGui.Dummy(new Vector2(0, 2 * s));
+        var camera = nav.TurnCamera;
+        if (Ui.Checkbox(L("Turn the camera the way the character is going"), ref camera,
+                L("While Provenance moves your character, the camera turns slowly round behind it, unless you turn it yourself. Off, the camera is left alone.")))
+        {
+            nav.TurnCamera = camera;
+            Config.Save();
         }
         Ui.EndCard();
     }

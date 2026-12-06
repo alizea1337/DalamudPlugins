@@ -60,7 +60,7 @@ public sealed class NavMaps : INavMaps, IDisposable
         }
     }
 
-    /// <summary>"Use Provenance's own navigation": off builds nothing and answers <see cref="NavStatus.Off"/>.</summary>
+    /// <summary>Off builds nothing and answers <see cref="NavStatus.Off"/>; the game side switches it on, the lab tool and tests as they need.</summary>
     public bool Enabled
     {
         get => enabled;
@@ -456,13 +456,13 @@ public sealed class NavMaps : INavMaps, IDisposable
     }
 
     /// <summary>One line on the maps for the bug report: the zone, its state and counts, the threads and the saved maps.</summary>
-    public string Report(bool on, MapBuildSpeed speed, bool shown)
+    public string Report(MapBuildSpeed speed, bool shown)
     {
         var p = Progress;
         var c = Counts;
         var (zones, bytes) = SavedSize();
         var plan = Plan;
-        return $"Own navigation: {(on ? "on" : "off")}, building {speed} ({plan.Workers} threads, {plan.Priority}{(plan.EfficiencyCoresOnly ? ", efficiency cores" : "")}), "
+        return $"Own navigation: building {speed} ({plan.Workers} threads, {plan.Priority}{(plan.EfficiencyCoresOnly ? ", efficiency cores" : "")}), "
                + $"show path and map {(shown ? "on" : "off")}; map of zone {Territory}: {p.Words} ({p.TilesDone}/{p.TilesTotal} tiles, {c.Built} built, "
                + $"{c.Loaded} saved, {c.Problems} problems, {c.Failed} failed, flight {p.Flight}{(c.FlightLoaded ? " saved" : "")}); "
                + $"{Stopping} visit(s) still stopping; saved maps {zones} zones, {bytes / 1024} KB";

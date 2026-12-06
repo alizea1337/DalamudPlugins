@@ -145,8 +145,8 @@ public sealed class Plugin : IDalamudPlugin
         Core.Game.Travel.Measured = Context.Navigation.Experience.Measured;
         // A teleport within the zone that the teleport choice weighs is held to the run's gil limit.
         Core.Game.Travel.GilLeft = () => runGil.Left(Config.Security.MaxGilPerRun, GameState.BagCount(1));
-        // Trips go through Vnav: Provenance's own navigation while its switch is on, vnavmesh otherwise.
-        Vnav.Own(Context.Mover, () => Config.Navigation.UseOwn);
+        // Trips go through Vnav: Provenance's own navigation.
+        Vnav.Own(Context.Mover);
         // The player took over a trip (moved the character): what it served stops too, with that reason.
         Context.Mover.StoppedByPlayer += StoppedByPlayer;
         Main = new MainWindow(Context, new NavGroup[]
@@ -187,7 +187,7 @@ public sealed class Plugin : IDalamudPlugin
         catch (Exception e) { Services.Log.Error(e, "Adding the server info bar entry failed"); }
         try
         {
-            mapBar = new Core.Game.Nav.MapBar(Config, Context.Maps, () =>
+            mapBar = new Core.Game.Nav.MapBar(Context.Maps, () =>
             {
                 Main.IsOpen = true;
                 Main.Select<NavigationPage>();
@@ -412,7 +412,6 @@ public sealed class Plugin : IDalamudPlugin
             Services.Chat.Print("[Provenance] " + L("/prov nav go flag — to the map flag; /prov nav go target — to your target; /prov nav stop — stop."));
             return;
         }
-        if (!Config.Navigation.UseOwn) { var own = L("Use Provenance's own navigation"); Services.Chat.PrintError("[Provenance] " + L($"Switch on \"{own}\" on the Navigation page first.")); return; }
         System.Numerics.Vector3 to;
         float range;
         if (what == "flag")
@@ -469,15 +468,13 @@ public sealed class Plugin : IDalamudPlugin
         }
     }
 
-    /// <summary>/prov flag: walks (or flies, when airborne) to the map flag with the navigation in use (vnavmesh, or Provenance's own when switched on).</summary>
+    /// <summary>/prov flag: walks (or flies, when airborne) to the map flag.</summary>
     private static void FlagCommand()
     {
-        if (!Vnav.Available) { Services.Chat.PrintError("[Provenance] " + L($"{Vnav.Name} isn't loaded.")); return; }
-        if (!Vnav.IsOwn && !Vnav.Ready) { Services.Chat.PrintError("[Provenance] " + (Vnav.ReadinessProblem ?? L($"{Vnav.Name} is still building the map for this zone."))); return; }
         if (Vnav.FlagPoint is not { } point) { Services.Chat.PrintError("[Provenance] " + L("Place a map flag first.")); return; }
         var fly = Services.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.InFlight];
         if (Vnav.MoveTo(point, fly, floor: Core.Logic.Nav.Move.RouteFloor.Flag)) Services.Chat.Print("[Provenance] " + (fly ? L("Working out the way to the flag by air. Type /prov stop to stop.") : L("Working out the way to the flag. Type /prov stop to stop.")));
-        else Services.Chat.PrintError("[Provenance] " + (Vnav.Failure is { } why ? why.Text + Vnav.SwitchBackHint() : L($"{Vnav.Name} is already busy with another path.")));
+        else Services.Chat.PrintError("[Provenance] " + (Vnav.Failure is { } why ? why.Text : L($"{Vnav.Name} is already busy with another path.")));
     }
 
     private string? lastNavError;

@@ -26,7 +26,7 @@ using static Provenance.Core.Logic.Text.Loc;
 namespace Provenance.Core.Game.Nav;
 
 /// <summary>
-/// Provenance's own navigation as trips use it (<see cref="Vnav"/> while the switch is on). The decisions are the
+/// Provenance's own navigation as trips use it (<see cref="Vnav"/>). The decisions are the
 /// <see cref="TripDriver"/>'s; this reads the game for it once a frame, works the way out on the thread pool
 /// (<see cref="TripPlanner"/>), presses mount, jump and dismount when the trip asks, hands the heading to the movement
 /// hooks (<see cref="MoveHooks"/>) and resets the idle timers on frames our input really moved the character. With no trip
@@ -56,8 +56,6 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
     /// <summary>"Ready" when the ground this far round the character is built.</summary>
     private const float ReadyAround = 16f;
     private static readonly TimeSpan LegacyEvery = TimeSpan.FromSeconds(1);
-    /// <summary>Whether vnavmesh moves the character too is asked this often during a trip.</summary>
-    private static readonly TimeSpan OtherEvery = TimeSpan.FromSeconds(0.5);
     /// <summary>A link's holder this near the character must be in the object table, or the link isn't offered (a quest NPC, a Cosmic stage not reached).</summary>
     private const float HolderSeenWithin = 50f;
 
@@ -71,7 +69,6 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
     private readonly ZoneTravelTimes travelTimes;
     private readonly Stopwatch clock = Stopwatch.StartNew();
     private readonly Stopwatch sinceLegacy = new();
-    private readonly Stopwatch sinceOther = new();
     /// <summary>Notes already said in the chat, by zone.</summary>
     private readonly HashSet<(uint, string)> said = new();
     private readonly ICallGateProvider<bool>? running;
@@ -88,7 +85,6 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
     private long planningRevision, routeRevision;
     private CancellationTokenSource? cancel;
     private bool announce;
-    private bool otherRunning;
     private string lastNote = "";
     private TripPhase lastPhase;
     private string lastOutcome = "none yet";
@@ -648,7 +644,6 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
             Jogging: driver.Busy && HasStatus(me, JogStatus));
         var frame = MoveHooks.Frame;
         return new NavWorld(sense, Services.ClientState.TerritoryType,
-            SwitchOn: config.Navigation.UseOwn,
             HookFault: hooks.Fault != null,
             Present: Services.ClientState.IsLoggedIn && me != null,
             Loading: c[ConditionFlag.BetweenAreas] || c[ConditionFlag.BetweenAreas51],
@@ -658,7 +653,6 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
             Casting: c[ConditionFlag.Casting],
             Refusal: Refusal(starting: false),
             Input: hooks.Active ? hooks.Input : InputSeen.None,
-            OtherNavigator: OtherNavigatorRuns(),
             InjectedLastFrame: hooks.Active && frame - hooks.InjectedFrame <= 1);
     }
 
@@ -698,20 +692,6 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
         if (c[ConditionFlag.Fishing]) return new NavFailure(L("The character is fishing; it moves once that's done."), Retryable: true);
         if (starting && c[ConditionFlag.Casting]) return new NavFailure(L("The character is casting; it moves once that's done."), Retryable: true);
         return null;
-    }
-
-    /// <summary>vnavmesh moving the character as well (its IPC, while it is loaded; asked twice a second during a trip).</summary>
-    private bool OtherNavigatorRuns()
-    {
-        if (!driver.Busy)
-        {
-            otherRunning = false;
-            return false;
-        }
-        if (sinceOther.IsRunning && sinceOther.Elapsed < OtherEvery) return otherRunning;
-        sinceOther.Restart();
-        otherRunning = Ipc.IsLoaded(Vnavmesh.InternalName) && Ipc.Func("vnavmesh.Path.IsRunning", false);
-        return otherRunning;
     }
 
     private void Planned(TripPlan plan, string map)
