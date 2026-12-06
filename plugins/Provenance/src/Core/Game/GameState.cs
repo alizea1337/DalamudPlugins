@@ -4,6 +4,7 @@ using System.Linq;
 using Dalamud.Game.ClientState.Conditions;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.UI.Misc;
+using Lumina.Excel.Sheets;
 using Provenance.Core.Logic.Character;
 using Provenance.Core.Logic.Run;
 using GamePlayerState = FFXIVClientStructs.FFXIV.Client.Game.UI.PlayerState;
@@ -249,6 +250,42 @@ internal static unsafe class GameState
     /// <summary>Uses an item from the bags (food, medicine). HQ items are addressed as id + 1,000,000.</summary>
     public static bool UseItem(uint itemId, bool hq)
         => ActionManager.Instance()->UseAction(ActionType.Item, hq ? itemId + 1_000_000 : itemId, 0xE000_0000, 65535);
+
+    /// <summary>
+    /// What keeps the character from using an item now (a cast or the lock after one, an event, a scene, a loading
+    /// screen, crafting or gathering), for the debug log; null when nothing does. The game drops a use sent meanwhile
+    /// without a word.
+    /// </summary>
+    public static string? ItemUseBlocker()
+    {
+        var c = Services.Condition;
+        if (Services.Objects.LocalPlayer == null) return "no character";
+        if (c[ConditionFlag.Casting] || c[ConditionFlag.Casting87]) return "casting";
+        var am = ActionManager.Instance();
+        if (am != null && am->AnimationLock > 0) return $"action lock {am->AnimationLock:0.00}s";
+        if (Scene.Busy) return "scene busy";
+        if (c[ConditionFlag.BetweenAreas] || c[ConditionFlag.BetweenAreas51]) return "loading";
+        if (c[ConditionFlag.OccupiedInEvent] || c[ConditionFlag.OccupiedInQuestEvent] || c[ConditionFlag.OccupiedInCutSceneEvent]) return "in an event";
+        if (c[ConditionFlag.Occupied] || c[ConditionFlag.Occupied39]) return "occupied";
+        if (InCraftingStance) return "crafting stance";
+        if (c[ConditionFlag.Gathering] || c[ConditionFlag.ExecutingGatheringAction]) return "gathering";
+        return null;
+    }
+
+    /// <summary>The game's own text for a LogMessage id (an action's refusal), in the game's language; null when there's none.</summary>
+    public static string? LogMessageText(uint id)
+    {
+        if (id == 0) return null;
+        try
+        {
+            var text = Services.Data.GetExcelSheet<LogMessage>().GetRowOrDefault(id)?.Text.ExtractText();
+            return string.IsNullOrWhiteSpace(text) ? null : text.Trim();
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
 
     public static bool CanUse(ActionType type, uint id) => ActionManager.Instance()->GetActionStatus(type, id) == 0;
 

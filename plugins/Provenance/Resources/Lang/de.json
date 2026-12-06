@@ -405,6 +405,8 @@
  "Your bags hold enough for only {0} crafts.": "Deine Taschen reichen nur für {0} Herstellungen.",
  "Your bags lack {0}× {1} for one craft.": "Deinen Taschen fehlen {0}× {1} für eine Herstellung.",
  "Your character can no longer craft here.": "Dein Charakter kann hier nicht mehr herstellen.",
+ "the game said \"{0}\"; use it from your bags yourself, then start again": "das Spiel meldet „{0}“; benutze es selbst aus deinen Taschen und starte dann neu",
+ "your character stayed busy (a cast, an event or a scene); use it from your bags yourself, then start again": "dein Charakter war die ganze Zeit beschäftigt (ein Zauber, ein Ereignis oder eine Szene); benutze es selbst aus deinen Taschen und starte dann neu",
  "{0:N0} crafted first": "{0:N0} zuerst hergestellt",
  "{0:N0} in your bags": "{0:N0} in deinen Taschen",
  "{0:N0} of {1:N0}: every craft comes out HQ": "{0:N0} von {1:N0}: Jede Herstellung wird HQ",

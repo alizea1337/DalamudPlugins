@@ -100,7 +100,9 @@ internal sealed partial class RunEngine : IDisposable, IActivity
     /// <summary>Time actually spent gathering on land and fishing with the rod, for the learned rates.</summary>
     private double landActiveSeconds, fishActiveSeconds;
     private DateTime lastGatherTick;
-    private DateTime learnDeadline;
+    /// <summary>Paces the uses of the book being read now (<see cref="readingItem"/>; 0: none started).</summary>
+    private readonly BookReading reading = new();
+    private uint readingItem;
 
     /// <summary>Crafting while waiting for timed nodes or fish windows (still in the gather stage).</summary>
     private bool craftingBetween;
