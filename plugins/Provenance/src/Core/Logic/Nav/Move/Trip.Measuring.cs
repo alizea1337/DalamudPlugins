@@ -32,6 +32,18 @@ public sealed partial class Trip
     /// <summary>The samples this trip took so far (a copy), for <see cref="MoveMeasures.Record"/> at its end.</summary>
     public IReadOnlyList<MeasureSample> Samples => samples.ToArray();
 
+    /// <summary>
+    /// Frames further apart than this mean the game stalled (a hitch, a model loading): a step timed across one says how long
+    /// the stall took, not the step, so it gives no sample. A link is the exception: its loading screen may stall the frames,
+    /// and that is part of what taking it costs.
+    /// </summary>
+    internal const double FrameGap = 0.25;
+
+    private void WatchFrameGap(double now)
+    {
+        if (!double.IsNaN(lastSeen) && now - lastSeen > FrameGap && Phase != TripPhase.Link) stepHeld = true;
+    }
+
     private void StartStep(double now)
     {
         stepFrom = now;

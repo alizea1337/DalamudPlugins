@@ -21,6 +21,13 @@ public class NavLedgeTripTests
     private static TripSense Feet(double t, Vector3 at, byte state = 0)
         => new(t, at, 0, false, false, false, state != 0, MoveState: state);
 
+    /// <summary>The frames between two moments (30 a second, neither end included), moving evenly from one point to the other.</summary>
+    private static void Glide(Trip trip, double from, double to, Vector3 a, Vector3 b, byte state)
+    {
+        for (var t = from + 1 / 30.0; t < to - 1e-9; t += 1 / 30.0)
+            trip.Tick(Feet(t, Vector3.Lerp(a, b, (float)((t - from) / (to - from))), state));
+    }
+
     [Fact]
     public void Replanning_on_touchdown_uses_one_of_three_map_changes()
     {
@@ -52,7 +59,10 @@ public class NavLedgeTripTests
         Assert.True(press.Move);
         Assert.Equal(TripPress.Jump, press.Press);
         Assert.Equal(TripPress.None, trip.Tick(Feet(0.31, new(0, 0, 0.42f), 1)).Press);
+        // In the air frame by frame (frames further apart would read as a stall and spoil the sample).
+        Glide(trip, 0.31, 0.64, new(0, 0, 0.42f), new(0, 1.8f, 2.4f), 4);
         Assert.Equal(TripPress.None, trip.Tick(Feet(0.64, new(0, 1.8f, 2.4f), 4)).Press);
+        Glide(trip, 0.64, 1, new(0, 1.8f, 2.4f), Jump.To, 4);
         trip.Tick(Feet(1, Jump.To, 5));
         Assert.False(trip.Over);
         trip.Tick(Feet(1.07, Jump.To));

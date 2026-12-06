@@ -436,6 +436,23 @@ public class NavMoveTripPlannerTests
         Assert.False(plan.MountFirst);
     }
 
+    [Fact]
+    public void ALiftMeasuredSlowIsPricedSoByTheSearchAndAnotherLinkIsFound()
+    {
+        // Two ways up besides the long walk round: a lift beside the start, measured on this PC at a minute (its scene is
+        // slow), and a teleporter a little further away at its starting 15 s.
+        var lift = Lift(new(5, 0, 0), new(5, 90, 5));
+        var pad = new NavLink(131093, 128, LinkTableKind.Teleporter, new LinkHolder(LinkTrigger.Npc, 1003598), new(-40, 0, 0), new(-40, 90, 0),
+            131093, 0, 0, 0, Array.Empty<uint>(), false, 0, false, 0, "");
+        var times = new TripTimeModel { LinkSeconds = new Dictionary<LinkKind, float> { [LinkKind.Lift] = 60f } };
+
+        var plan = TripPlanner.Plan(TwoFloors(400), Request(new Vector3(20, 90, 0)), CancellationToken.None, new[] { lift, pad },
+            TripVariation.ExactMode, times).GetAwaiter().GetResult();
+
+        Assert.Null(plan.Failure);
+        Assert.Equal(131093u, plan.Legs.Single(l => l.Kind == LegKind.Link).Link!.Id);
+    }
+
     /// <summary>
     /// Requests as the debug log writes them, each with a part the lab tool couldn't ask before (links, an exact end, a
     /// floor rule, an unmounted start, a kind of way a re-plan keeps), one whose way is drawn from its seed, and one whose
@@ -547,8 +564,16 @@ public class NavMoveTripPlannerTests
             var replay = TripReplay.Read(logged.Split(' '));
             Assert.Equal(request, replay.Request);
             Assert.Equal(variation, replay.Variation);
-            var measured = TripReplay.Read(TripReplay.Arguments(132, request, variation, null, new TripTimeModel { TeleportSeconds = 9.25f, RideSpeed = 10.5f }).Split(' '));
-            Assert.Equal(new TripTimeModel { TeleportSeconds = 9.25f, RideSpeed = 10.5f }, measured.Times);
+            var times = new TripTimeModel
+            {
+                TeleportSeconds = 9.25f, InZoneTeleportSeconds = 7.75f, RideSpeed = 10.5f,
+                LinkSeconds = new Dictionary<LinkKind, float> { [LinkKind.Lift] = 13.5f, [LinkKind.WardSubdivision] = 21.25f },
+            };
+            var measured = TripReplay.Read(TripReplay.Arguments(132, request, variation, null, times).Split(' ')).Times;
+            Assert.Equal(times with { LinkSeconds = null }, measured with { LinkSeconds = null });
+            Assert.Equal(13.5f, measured.Link(LinkKind.Lift));
+            Assert.Equal(21.25f, measured.Link(LinkKind.WardSubdivision));
+            Assert.Equal(2, measured.LinkSeconds!.Count);
         }
         finally { System.Globalization.CultureInfo.CurrentCulture = before; }
     }

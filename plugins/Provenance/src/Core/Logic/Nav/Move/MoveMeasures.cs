@@ -41,6 +41,8 @@ public enum MoveMeasure : byte
     LinkTransporter,
     LinkCosmoliner,
     LinkWard,
+    /// <summary>Seconds from a teleport's cast to standing elsewhere in the same zone (<see cref="Teleport"/> is to another zone).</summary>
+    TeleportInZone,
 }
 
 /// <summary>One measurement taken on a trip (or a teleport), not yet blended into the stored value.</summary>
@@ -50,20 +52,31 @@ public readonly record struct MeasureSample(MoveMeasure What, float Value);
 public enum SampleVerdict : byte
 {
     Kept,
-    /// <summary>Just outside the band: taken as the band's edge.</summary>
+    /// <summary>
+    /// Just outside the band (within <see cref="MoveMeasures.EdgeMargin"/> of its edge): it says the value is at the edge, but
+    /// isn't blended in.
+    /// </summary>
     Clamped,
-    /// <summary>Far outside the band (or not a number): left out.</summary>
+    /// <summary>Outside the band (or not a number): left out.</summary>
     Dropped,
+    /// <summary>
+    /// Inside the band, but of a value that needs a second agreeing sample (<see cref="MoveMeasures.NeedsAgreement"/>) and the
+    /// sample before it disagreed: kept aside until the next one agrees.
+    /// </summary>
+    Unconfirmed,
 }
 
 /// <summary>
 /// The movement values Provenance measures itself, one store per PC (nothing in it belongs to a character: the speeds per
-/// character and zone are kept elsewhere). Each value has an expected value it starts at, a band round it that it never
-/// leaves, and a count of the samples blended in. A sample far outside the band is dropped, one just outside counts as the
-/// band's edge, and the rest are blended in with a weight that starts high (the expected value counts as one sample) and
-/// never falls under <see cref="LeastWeight"/>, so a changed value (a slower PC, a game patch) is picked up within a few
-/// samples while one odd sample moves it little. Samples come only from steps that finished normally; deciding that is the
-/// trip's (and the teleport clock's) job. Thread-safe: trips and teleports add on the framework thread, plans read the
+/// character and zone are kept elsewhere). Each value has an expected value it starts at, a band
+/// round it that it never leaves, and a count of the samples blended in. A sample outside the band is dropped; one just
+/// outside (within <see cref="EdgeMargin"/>) says the value is at the edge but is never blended in either: a hung lift or a
+/// teleport that waited on something else would drag the value to the edge, and a link priced that slow is avoided and
+/// never corrected. The rest are blended in with a weight that starts low (the expected value counts as
+/// <see cref="ExpectedWeighs"/> samples) and never falls under <see cref="LeastWeight"/>, so one odd sample moves the value
+/// little while a changed value (a slower PC, a game patch) is picked up within a few samples. A value one obstacle can
+/// fake (<see cref="NeedsAgreement"/>) takes a sample only once the one before it agrees. Samples come only from steps that
+/// finished normally; deciding that is the trip's (and the teleport clock's) job. Thread-safe: trips and teleports add on the framework thread, plans read the
 /// time model there, and the file is written from a worker.
 /// </summary>
 public sealed partial class MoveMeasures
@@ -80,13 +93,24 @@ public sealed partial class MoveMeasures
     public const float ExpectedMovingTakeOffYalms = 9f;
     /// <summary>The climb right after take-off, from the owner's design of the forward take-off: 30 degrees until measured.</summary>
     public const float ExpectedClimbDegrees = 30f;
-    /// <summary>The newest sample weighs at least this much; the first weighs a half (the expected value counts as one).</summary>
+    /// <summary>The newest sample weighs at least this much.</summary>
     public const float LeastWeight = 0.2f;
+    /// <summary>The expected value counts as this many samples: the first real one moves the value a fifth of the way.</summary>
+    public const float ExpectedWeighs = 4f;
+    /// <summary>
+    /// A sample at most this share (of the edge's own value) beyond an edge of its band counts as at that edge, and is not
+    /// blended in; further out it is dropped. A band starting at 0 has no margin below.
+    /// </summary>
+    public const float EdgeMargin = 0.15f;
+    /// <summary>Two climbs agree within this many degrees.</summary>
+    public const float ClimbAgrees = 5f;
 
     private static readonly MoveMeasure[] All = Enum.GetValues<MoveMeasure>();
     private readonly object gate = new();
     private readonly float[] values = All.Select(Expected).ToArray();
     private readonly int[] counts = new int[All.Length];
+    /// <summary>The last sample of each value that needs agreement (NaN: none yet this session).</summary>
+    private readonly float[] lastSample = All.Select(_ => float.NaN).ToArray();
     private long revision;
     private long savedRevision;
 
@@ -115,7 +139,22 @@ public sealed partial class MoveMeasures
         };
 
     public static MoveMeasure TakeOffDistance(bool moving, bool? manual)
-        => TakeOffTime(moving, manual) + (MoveMeasure.TakeOffStandingAutoYalms - MoveMeasure.TakeOffStandingAuto);
+        => TakeOffTime(moving, manual) switch
+        {
+            MoveMeasure.TakeOffStandingAuto => MoveMeasure.TakeOffStandingAutoYalms,
+            MoveMeasure.TakeOffStandingManual => MoveMeasure.TakeOffStandingManualYalms,
+            MoveMeasure.TakeOffMovingAuto => MoveMeasure.TakeOffMovingAutoYalms,
+            _ => MoveMeasure.TakeOffMovingManualYalms,
+        };
+
+    /// <summary>The measure for a teleport within the zone or to another one.</summary>
+    public static MoveMeasure TeleportOf(bool inZone) => inZone ? MoveMeasure.TeleportInZone : MoveMeasure.Teleport;
+
+    /// <summary>
+    /// Values a single obstacle can fake take a sample only when the one before it agrees: a climb blocked by the terrain in
+    /// front looks just like the mount's own limit, but the next take-off rarely meets the same slope.
+    /// </summary>
+    public static bool NeedsAgreement(MoveMeasure what) => what == MoveMeasure.Climb;
 
     /// <summary>The measure for taking a link of this kind (null: a kind that isn't taken as a link).</summary>
     public static MoveMeasure? Link(LinkKind kind) => kind switch
@@ -148,6 +187,7 @@ public sealed partial class MoveMeasures
         MoveMeasure.Climb => ExpectedClimbDegrees,
         MoveMeasure.Land => TripTimeModel.StartingLandSeconds,
         MoveMeasure.Teleport => TripTimeModel.StartingTeleportSeconds,
+        MoveMeasure.TeleportInZone => TripTimeModel.StartingInZoneTeleportSeconds,
         MoveMeasure.Gate => TripTimeModel.StartingGateSeconds,
         MoveMeasure.Jump => TripTimeModel.StartingJumpSeconds,
         MoveMeasure.Drop => TripTimeModel.StartingDropSeconds,
@@ -170,7 +210,7 @@ public sealed partial class MoveMeasures
         // The logs: 0.75 to 1.13 s; a try gets 4 s.
         MoveMeasure.Land => (0.4f, 4f),
         // The logs: 7.2 to 10.4 s; a slow disk loads longer.
-        MoveMeasure.Teleport => (5f, 25f),
+        MoveMeasure.Teleport or MoveMeasure.TeleportInZone => (5f, 25f),
         // The trip waits 8 s for a gate.
         MoveMeasure.Gate => (0f, 8f),
         MoveMeasure.Jump => (0.3f, 2.5f),
@@ -179,27 +219,32 @@ public sealed partial class MoveMeasures
     };
 
     /// <summary>
-    /// Blends one sample in: dropped when it is more than half the band's width outside the band (or not a number),
-    /// taken as the band's edge when it is nearer, else blended as it is.
+    /// Blends one sample in: dropped outside the band (or not a number); at the edge but not blended within
+    /// <see cref="EdgeMargin"/> beyond it; kept aside when it needs a second agreeing sample and the one before disagreed;
+    /// else blended in.
     /// </summary>
     public SampleVerdict Add(MeasureSample sample)
     {
         if (!Enum.IsDefined(sample.What)) return SampleVerdict.Dropped;
         var (low, high) = Band(sample.What);
-        var margin = (high - low) / 2;
         var value = sample.Value;
-        if (!float.IsFinite(value) || value < low - margin || value > high + margin) return SampleVerdict.Dropped;
-        var verdict = value < low || value > high ? SampleVerdict.Clamped : SampleVerdict.Kept;
-        value = Math.Clamp(value, low, high);
+        if (!float.IsFinite(value) || value < low * (1 - EdgeMargin) || value > high * (1 + EdgeMargin)) return SampleVerdict.Dropped;
+        if (value < low || value > high) return SampleVerdict.Clamped;
         lock (gate)
         {
             var i = (int)sample.What;
-            var weight = MathF.Max(1f / (counts[i] + 2), LeastWeight);
+            if (NeedsAgreement(sample.What))
+            {
+                var before = lastSample[i];
+                lastSample[i] = value;
+                if (!(MathF.Abs(value - before) <= ClimbAgrees)) return SampleVerdict.Unconfirmed;
+            }
+            var weight = MathF.Max(1f / (counts[i] + 1 + ExpectedWeighs), LeastWeight);
             values[i] = Math.Clamp(values[i] + weight * (value - values[i]), low, high);
             if (counts[i] < int.MaxValue) counts[i]++;
             revision++;
         }
-        return verdict;
+        return SampleVerdict.Kept;
     }
 
     /// <summary>
@@ -220,6 +265,7 @@ public sealed partial class MoveMeasures
                 TakeOffSeconds = values[(int)TakeOffTime(false, manualTakeOff)],
                 LandSeconds = values[(int)MoveMeasure.Land],
                 TeleportSeconds = values[(int)MoveMeasure.Teleport],
+                InZoneTeleportSeconds = values[(int)MoveMeasure.TeleportInZone],
                 GateSeconds = values[(int)MoveMeasure.Gate],
                 JumpSeconds = values[(int)MoveMeasure.Jump],
                 DropSeconds = values[(int)MoveMeasure.Drop],
@@ -249,9 +295,15 @@ public sealed partial class MoveMeasures
         {
             var verdict = Add(sample);
             var (low, high) = Band(sample.What);
-            parts.Add(verdict == SampleVerdict.Dropped
-                ? $"{Name(sample.What)} {Show(sample.What, sample.Value)} dropped (outside {N(low)} to {N(high)})"
-                : $"{Name(sample.What)} {Show(sample.What, sample.Value)} (now {Show(sample.What, this[sample.What])}{(verdict == SampleVerdict.Clamped ? ", taken as the band's edge" : "")})");
+            var said = $"{Name(sample.What)} {Show(sample.What, sample.Value)}";
+            var now = Show(sample.What, this[sample.What]);
+            parts.Add(verdict switch
+            {
+                SampleVerdict.Dropped => $"{said} dropped (outside {N(low)} to {N(high)})",
+                SampleVerdict.Clamped => $"{said} at the band's edge, not blended (still {now})",
+                SampleVerdict.Unconfirmed => $"{said} kept aside until the next one agrees (still {now})",
+                _ => $"{said} (now {now})",
+            });
         }
         return string.Join(", ", parts);
     }
@@ -267,8 +319,12 @@ public sealed partial class MoveMeasures
         MoveMeasure.TakeOffStandingManualYalms => "take-off distance standing, manual",
         MoveMeasure.TakeOffMovingAutoYalms => "take-off distance moving, auto",
         MoveMeasure.TakeOffMovingManualYalms => "take-off distance moving, manual",
+        MoveMeasure.LinkLift => "link lift",
+        MoveMeasure.LinkShard => "link shard",
+        MoveMeasure.LinkTransporter => "link transporter",
+        MoveMeasure.LinkCosmoliner => "link cosmoliner",
         MoveMeasure.LinkWard => "link ward",
-        >= MoveMeasure.LinkLift => "link " + what.ToString()[4..].ToLowerInvariant(),
+        MoveMeasure.TeleportInZone => "teleport within the zone",
         _ => what.ToString().ToLowerInvariant(),
     };
 

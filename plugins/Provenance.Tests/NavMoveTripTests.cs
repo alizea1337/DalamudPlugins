@@ -494,6 +494,42 @@ public class NavMoveTripTests
     }
 
     [Fact]
+    public void AFreezeOfTheGameDuringAStepSpoilsItsSample()
+    {
+        // The game froze for 2 s while the mount was being summoned (a hitch loading the mount's model): the trip sees it
+        // mounted 3 s after the press, which says nothing about how long mounting takes.
+        var sim = new Sim { Manual = false };
+        var trip = Started(sim, Request(new Vector3(0, 0, 200), mayFly: true), Flight());
+        Assert.Equal(TripPress.Mount, sim.Step(trip).Press);
+        sim.Step(trip);
+        sim.T += 2;
+
+        sim.Run(trip, 60);
+
+        Assert.Equal(TripPhase.Done, trip.Phase);
+        Assert.Null(SampleOf(trip, MoveMeasure.Mount));
+        // The steps after it are timed as ever.
+        Assert.NotNull(SampleOf(trip, MoveMeasure.TakeOffStandingAuto));
+        Assert.NotNull(SampleOf(trip, MoveMeasure.Land));
+    }
+
+    [Fact]
+    public void ALinksLoadingScreenMayStallTheFramesWithoutSpoilingItsTime()
+    {
+        var sim = new Sim();
+        var trip = Started(sim, Request(new Vector3(0, 90, 30)), ByLift());
+        sim.Run(trip, 20, t => t.Phase == TripPhase.Link);
+        sim.Step(trip);
+        sim.Run(trip, 3, t => t.Over);
+        // The loading screen holds the frames for a second and a half: part of what taking the link costs.
+        sim.T += 1.5;
+        sim.Run(trip, 3.5, t => t.Over);
+        trip.LinkTaken(sim.T);
+
+        Assert.InRange(SampleOf(trip, MoveMeasure.LinkLift) ?? -1, 8f, 8f + 3 * (float)Frame);
+    }
+
+    [Fact]
     public void ALongTalkMidRideIsHeldTimeNotRidingTime()
     {
         var sim = new Sim();

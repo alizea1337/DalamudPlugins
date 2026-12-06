@@ -125,6 +125,20 @@ public class NavLinkPlannerTests
     }
 
     [Fact]
+    public void ALinkIsPricedByTheTimeHandedInWhenThereIsOne()
+    {
+        static bool Top(Vector3 p) => p.Y > 5;
+        var walks = new FakeWalks { Length = (a, b) => Top(a) != Top(b) ? 600 : Vector3.Distance(a, b) };
+        var lift = Link(131092, new(3, 0, 0), new(3, 8, 2));
+
+        // Measured at two minutes: walking the 600 yalms round is quicker than waiting for it.
+        var slow = LinkPlanner.Plan(walks, new(0, 0, 0), new(10, 8, 0), 1f, new[] { lift }, CancellationToken.None, cost: _ => 120 * 6f)
+            .GetAwaiter().GetResult();
+
+        Assert.Empty(slow.Route!.Links);
+    }
+
+    [Fact]
     public void ALiftIsNotTakenWhenTheWalkRoundIsQuicker()
     {
         // The ride's time, walked, is more than the 70 yalms round.

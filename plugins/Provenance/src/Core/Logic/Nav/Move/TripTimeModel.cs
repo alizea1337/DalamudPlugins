@@ -39,6 +39,11 @@ public sealed record TripTimeModel
     /// </summary>
     public const float StartingTeleportSeconds = 8.5f;
     /// <summary>
+    /// A teleport within the zone, from the cast to standing at the other aetheryte: it has a loading screen too, and no log
+    /// times one apart, so it starts at the same value until measured.
+    /// </summary>
+    public const float StartingInZoneTeleportSeconds = StartingTeleportSeconds;
+    /// <summary>
     /// A jump across or down a ledge, in the air from the take-off to the landing. Starting value, to be measured: the logs'
     /// mounted jump of 10.1 yalms took 0.84 s. What a jump risks lives in the route's score
     /// (<see cref="RouteRisk.JumpSeconds"/>), not here.
@@ -78,6 +83,7 @@ public sealed record TripTimeModel
     public float TakeOffSeconds { get; init => field = Time(value, StartingTakeOffSeconds); } = StartingTakeOffSeconds;
     public float LandSeconds { get; init => field = Time(value, StartingLandSeconds); } = StartingLandSeconds;
     public float TeleportSeconds { get; init => field = Time(value, StartingTeleportSeconds); } = StartingTeleportSeconds;
+    public float InZoneTeleportSeconds { get; init => field = Time(value, StartingInZoneTeleportSeconds); } = StartingInZoneTeleportSeconds;
     public float JumpSeconds { get; init => field = Time(value, StartingJumpSeconds); } = StartingJumpSeconds;
     public float DropSeconds { get; init => field = Time(value, StartingDropSeconds); } = StartingDropSeconds;
     public float GateSeconds { get; init => field = Time(value, StartingGateSeconds); } = StartingGateSeconds;
@@ -96,6 +102,12 @@ public sealed record TripTimeModel
     public float Link(LinkKind kind)
         => LinkSeconds != null && LinkSeconds.TryGetValue(kind, out var measured) && float.IsFinite(measured) && measured >= 0
             ? measured : NavFilter.InteractionSeconds(kind);
+
+    /// <summary>
+    /// What taking this link costs the link search (<see cref="LinkPlanner"/>), in yalms on foot: its time at the ground map's
+    /// running speed, as <see cref="NavLink.Cost"/> prices the starting times, so the search and the estimate agree.
+    /// </summary>
+    public float LinkYalms(NavLink link) => Link(LinkTable.GroundKind(link.Kind)) * NavFilter.RunSpeed;
 
     /// <summary>
     /// How long a jump, a drop or a plot's gate takes: its length at the pace the character crosses it, and a jump or a

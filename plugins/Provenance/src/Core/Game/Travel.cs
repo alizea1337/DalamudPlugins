@@ -70,8 +70,8 @@ internal sealed unsafe partial class Travel
     public static TimeSpan StuckAfter { get; set; } = TimeSpan.FromSeconds(6);
 
     /// <summary>
-    /// A teleport's time from its cast to standing in the new zone (set by the plugin: the measured movement values take
-    /// it). Which teleports count is <see cref="TeleportClock"/>'s decision.
+    /// A teleport's time from its cast to standing at the far aetheryte, within the zone or in another (set by the plugin: the
+    /// measured movement values take it). Which teleports count is <see cref="TeleportClock"/>'s decision.
     /// </summary>
     public static Action<MeasureSample>? Measured { get; set; }
     private readonly TeleportClock teleportClock = new();
@@ -359,7 +359,10 @@ internal sealed unsafe partial class Travel
 
     public void Tick()
     {
-        if (Done || Current == State.Idle || GameState.AreaLoads.Loading) return;
+        if (Done || Current == State.Idle) return;
+        // Before the loading screen's return: the clock needs to see the loading screen come.
+        teleportClock.Frame(Seconds, Services.Condition[ConditionFlag.Casting], GameState.AreaLoads.Loading);
+        if (GameState.AreaLoads.Loading) return;
         var player = Services.Objects.LocalPlayer;
         switch (Current)
         {
@@ -381,7 +384,7 @@ internal sealed unsafe partial class Travel
                     nextTry = DateTime.UtcNow.AddSeconds(1);
                     return;
                 }
-                teleportClock.Cast(Seconds);
+                teleportClock.Cast(Seconds, inZone: Services.ClientState.TerritoryType == territory);
                 Enter(State.Arriving, 45);
                 return;
 
@@ -497,7 +500,7 @@ internal sealed unsafe partial class Travel
                 if (loaded && Services.ClientState.TerritoryType == territory && player != null)
                 {
                     forceTeleport = false;
-                    if (teleportClock.Arrived(Seconds) is { } took) Measured?.Invoke(new MeasureSample(MoveMeasure.Teleport, took));
+                    if (teleportClock.Arrived(Seconds) is { } took) Measured?.Invoke(took);
                     Enter(State.WaitingForMap, 90);
                     return;
                 }

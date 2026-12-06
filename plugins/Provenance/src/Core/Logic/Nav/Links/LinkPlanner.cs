@@ -64,15 +64,21 @@ public static class LinkPlanner
     /// A way dearer than this (in yalms, as <see cref="LinkRoute.Cost"/>) is of no use to the caller: the search stops once
     /// nothing cheaper is left, so a short walk with a town's shards near it asks the ground for next to nothing.
     /// </param>
+    /// <param name="cost">
+    /// What taking each link costs, in yalms on foot (the times measured on this PC, so the search and the plan's estimate
+    /// agree); null: <see cref="NavLink.Cost"/>, from the starting times.
+    /// </param>
     public static async Task<LinkRoutePlan> Plan(ILinkWalks walks, Vector3 from, Vector3 to, float range, IReadOnlyList<NavLink> links, CancellationToken cancel,
-        LinkWalkAnswer? direct = null, float ceiling = float.PositiveInfinity)
+        LinkWalkAnswer? direct = null, float ceiling = float.PositiveInfinity, Func<NavLink, float>? cost = null)
     {
         var queries = new WalkQueries(walks, direct);
-        var soft = await Search(queries, from, to, range, links, cancel, avoidRepeated: false, ceiling).ConfigureAwait(false);
+        var costs = new float[links.Count];
+        for (var i = 0; i < links.Count; i++) costs[i] = cost?.Invoke(links[i]) ?? links[i].Cost;
+        var soft = await Search(queries, from, to, range, links, costs, cancel, avoidRepeated: false, ceiling).ConfigureAwait(false);
         if (soft.Route == null || !soft.Route.Walks.Any(w => w.CrossesRepeatedSpot)) return soft;
         // Another transport can bypass a failure that the ground on its own could not go round.
         // Keep the original reachable way when every alternative needs such a walk.
-        var clear = await Search(queries, from, to, range, links, cancel, avoidRepeated: true, ceiling).ConfigureAwait(false);
+        var clear = await Search(queries, from, to, range, links, costs, cancel, avoidRepeated: true, ceiling).ConfigureAwait(false);
         return clear.Route != null ? clear : soft with { WalksAsked = queries.Count };
     }
 
@@ -94,7 +100,7 @@ public static class LinkPlanner
     }
 
     private static async Task<LinkRoutePlan> Search(WalkQueries walks, Vector3 from, Vector3 to, float range, IReadOnlyList<NavLink> links,
-        CancellationToken cancel, bool avoidRepeated, float ceiling)
+        float[] costs, CancellationToken cancel, bool avoidRepeated, float ceiling)
     {
         // The spots links are taken at: one per holder and place.
         var spots = new List<(Vector3 At, List<int> Links)>();
@@ -138,7 +144,7 @@ public static class LinkPlanner
             {
                 var cheapest = float.MaxValue;
                 foreach (var l in spots[s].Links)
-                    if (May(node, l)) cheapest = MathF.Min(cheapest, links[l].Cost);
+                    if (May(node, l)) cheapest = MathF.Min(cheapest, costs[l]);
                 if (cheapest == float.MaxValue) continue;
                 Push(new Step(node, s, cost[node] + MathF.Max(0, Vector3.Distance(here, spots[s].At) - HolderReach) + cheapest, false, null, -1));
             }
@@ -163,7 +169,7 @@ public static class LinkPlanner
                 if (step.Spot == Goal) Push(new Step(step.Node, Goal, walked, true, way, -1));
                 else
                     foreach (var l in spots[step.Spot].Links)
-                        if (May(step.Node, l)) Push(new Step(step.Node, step.Spot, walked + links[l].Cost, true, way, l));
+                        if (May(step.Node, l)) Push(new Step(step.Node, step.Spot, walked + costs[l], true, way, l));
                 continue;
             }
 

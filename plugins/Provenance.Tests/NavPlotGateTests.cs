@@ -38,8 +38,11 @@ public class NavPlotGateTests
     public void TheWaitForTheGateIsMeasuredOnceTheCharacterIsThrough()
     {
         var trip = AtGate();
-        trip.Tick(Feet(0, Gate.From, false));
+        // Frame by frame (a stall between frames spoils a sample): closed for 1.5 s, then open, then through.
+        var t = 0.0;
+        for (; t < 1.5 - 1e-9; t += 1 / 30.0) trip.Tick(Feet(t, Gate.From, false));
         trip.Tick(Feet(1.5, Gate.From, true));
+        for (t = 1.5 + 1 / 30.0; t < 2 - 1e-9; t += 1 / 30.0) trip.Tick(Feet(t, Gate.From + (Gate.To - Gate.From) * (float)((t - 1.5) / 0.5) * 0.9f, true));
         Assert.Empty(trip.Samples);
         trip.Tick(Feet(2, Gate.To, true));
 

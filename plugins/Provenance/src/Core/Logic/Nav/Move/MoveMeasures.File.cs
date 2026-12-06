@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Logic.Nav.Move;
 
@@ -38,11 +39,11 @@ public sealed partial class MoveMeasures
             if (format != Format)
             {
                 store.preserveFile = true;
-                warning = "The measured movement values file has an unknown format; it was left in place and the expected values are used.";
+                warning = L("The measured movement values file has an unknown format; it was left in place and the expected values are used.");
                 return store;
             }
             if (!root.TryGetProperty("values", out var values) || values.ValueKind != JsonValueKind.Object) throw new InvalidDataException();
-            if (!store.Restore(values)) warning = "Unreadable entries in the measured movement values file were passed over.";
+            if (!store.Restore(values)) warning = L("Unreadable entries in the measured movement values file were passed over.");
         }
         catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { }
         catch (Exception e) when (e is JsonException or InvalidDataException or InvalidOperationException or FormatException)
@@ -52,18 +53,18 @@ public sealed partial class MoveMeasures
                 var backup = path + ".bad";
                 if (File.Exists(backup)) backup += "." + Guid.NewGuid().ToString("N");
                 File.Move(path, backup);
-                warning = "The measured movement values file was unreadable; it was kept with a .bad suffix and the expected values are used.";
+                warning = L("The measured movement values file was unreadable; it was kept with a .bad suffix and the expected values are used.");
             }
             catch (Exception io) when (io is IOException or UnauthorizedAccessException)
             {
                 store.preserveFile = true;
-                warning = "The measured movement values file was unreadable and couldn't be moved aside; it was left in place.";
+                warning = L("The measured movement values file was unreadable and couldn't be moved aside; it was left in place.");
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             store.preserveFile = true;
-            warning = "The measured movement values file couldn't be opened; it was left in place.";
+            warning = L("The measured movement values file couldn't be opened; it was left in place.");
         }
         return store;
     }
@@ -103,7 +104,7 @@ public sealed partial class MoveMeasures
         warning = null;
         if (preserveFile)
         {
-            warning = "The measured movement values file was left in place (see the earlier line), so nothing was saved.";
+            warning = L("The measured movement values file was left in place (see the earlier line), so nothing was saved.");
             return false;
         }
         lock (saveGate)
@@ -126,7 +127,7 @@ public sealed partial class MoveMeasures
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
-                warning = $"The measured movement values file couldn't be saved ({e.GetType().Name}).";
+                warning = L($"The measured movement values file couldn't be saved ({e.GetType().Name}).");
                 return false;
             }
         }

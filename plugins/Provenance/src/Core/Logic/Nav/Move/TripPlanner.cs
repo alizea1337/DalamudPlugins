@@ -446,7 +446,7 @@ public static class TripPlanner
         var ways = new Ways();
         var model = times ?? TripTimeModel.Starting;
         var trip = variation ?? TripVariation.ExactMode;
-        var failure = await Route(maps, r, cancel, links, ways, Turns.Of(model), trip).ConfigureAwait(false);
+        var failure = await Route(maps, r, cancel, links, ways, Turns.Of(model), trip, model.LinkYalms).ConfigureAwait(false);
         if (failure != null) return failure;
         // The end spot before the shaping: its walk is shaped like the rest (the spot itself, the leg's end, never moves).
         var placed = await EndSpot.Place(maps, r, Choose(maps, r, ways, model, trip, cancel), trip, cancel).ConfigureAwait(false);
@@ -525,8 +525,9 @@ public static class TripPlanner
     }
 
     /// <summary>The ways there are (into <paramref name="ways"/>, without their times), or why there is none.</summary>
+    /// <param name="linkCost">What taking a link costs in yalms on foot, by the time model (so the search prices links as the estimate does).</param>
     private static async Task<TripPlan?> Route(ITripMaps maps, TripRequest r, CancellationToken cancel, IReadOnlyList<NavLink>? links, Ways ways, Turns turns,
-        TripVariation variation)
+        TripVariation variation, Func<NavLink, float> linkCost)
     {
         if (r.InAir) return ways.Add(RouteKind.Flight, await FromTheAir(maps, r, cancel, turns, variation).ConfigureAwait(false));
 
@@ -599,14 +600,14 @@ public static class TripPlanner
         var required = !onFoot || crossesRepeatedSpot;
         // A way over links dearer than the walk by more than the leeway can never be drawn: the extra search stops there.
         var ceiling = routingCost + LeewayYalms(routingCost);
-        if (links is { Count: > 0 } && (required || Cheapest(links) < ceiling))
+        if (links is { Count: > 0 } && (required || Cheapest(links, linkCost) < ceiling))
         {
             var direct = new LinkWalkAnswer(onFoot && required ? new LinkWalk(corners, length)
                 { RoutingCost = routingCost, CrossesRepeatedSpot = crossesRepeatedSpot } : null, passing);
             var walks = new MapWalks(maps, r.To);
             var routed = required
-                ? await LinkPlanner.Plan(walks, r.From, r.To, r.Range, links, cancel, direct).ConfigureAwait(false)
-                : await Extra(maps, budget => LinkPlanner.Plan(walks, r.From, r.To, r.Range, links, budget, direct, ceiling), cancel).ConfigureAwait(false);
+                ? await LinkPlanner.Plan(walks, r.From, r.To, r.Range, links, cancel, direct, cost: linkCost).ConfigureAwait(false)
+                : await Extra(maps, budget => LinkPlanner.Plan(walks, r.From, r.To, r.Range, links, budget, direct, ceiling, linkCost), cancel).ConfigureAwait(false);
             if (routed == null) ways.Dropped.Add(RouteKind.Links);
             else if (routed.Route is { Links.Count: > 0 } route)
             {
@@ -811,10 +812,10 @@ public static class TripPlanner
     private static float LeewayYalms(float routingCost) => RouteChoice.Leeway(routingCost / NavFilter.RunSpeed) * NavFilter.RunSpeed;
 
     /// <summary>The least a link costs: a walk no longer than this is never beaten by one.</summary>
-    private static float Cheapest(IReadOnlyList<NavLink> links)
+    private static float Cheapest(IReadOnlyList<NavLink> links, Func<NavLink, float> cost)
     {
         var least = float.MaxValue;
-        foreach (var l in links) least = MathF.Min(least, l.Cost);
+        foreach (var l in links) least = MathF.Min(least, cost(l));
         return least;
     }
 

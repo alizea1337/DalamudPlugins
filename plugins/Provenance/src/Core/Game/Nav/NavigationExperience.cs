@@ -95,7 +95,7 @@ internal sealed class NavigationExperience
         {
             if (Measures.Dirty && !Measures.TrySave(measuresPath, out var measured)) warning ??= measured;
         }
-        catch (Exception e) { warning ??= $"The measured movement values file couldn't be saved ({e.GetType().Name})."; }
+        catch (Exception e) { warning ??= L($"The measured movement values file couldn't be saved ({e.GetType().Name})."); }
         return warning;
     }
 

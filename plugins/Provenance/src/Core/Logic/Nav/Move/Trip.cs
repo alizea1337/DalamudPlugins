@@ -496,6 +496,7 @@ public sealed partial class Trip
     private TripOrder WaitFrame(TripSense s)
     {
         if (Over) return TripOrder.Still();
+        WatchFrameGap(s.Time);
         if (Phase == TripPhase.TakeOff)
         {
             if (s.MoveState == 0) hop = Hop.None;
@@ -581,6 +582,7 @@ public sealed partial class Trip
     {
         if (Over) return TripOrder.Still();
         Clock(s.Time, s.Mounted);
+        WatchFrameGap(s.Time);
         if (!double.IsNaN(lastSeen) && (s.Time < lastSeen || s.Time - lastSeen > TripLearning.LongestSampleGap))
         {
             groundObservableSince = s.Time;
