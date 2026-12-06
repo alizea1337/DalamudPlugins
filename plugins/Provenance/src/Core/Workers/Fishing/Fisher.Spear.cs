@@ -332,7 +332,7 @@ internal sealed unsafe partial class Fisher
             Go(Step.SpearOpen);
             return;
         }
-        if (Navigator.Moving(walkUntil)) return;
+        if (Navigator.Busy) return;
         Navigator.Stop();
         if (approachWalks >= 3)
         {
@@ -344,8 +344,7 @@ internal sealed unsafe partial class Fisher
         approachWalks++;
         var swim = c[ConditionFlag.Diving] || c[ConditionFlag.InFlight];
         var goal = swim ? live.Position : Navigator.NearestPoint(live.Position, 3f, 4f) ?? live.Position;
-        if (!Navigator.MoveCloseTo(goal, swim, 1.5f, mayMount: false)) Navigator.MoveTo(goal, swim, mayMount: false);
-        walkUntil = DateTime.UtcNow.AddSeconds(10);
+        Navigator.MoveCloseTo(goal, swim, 1.5f, mayMount: false);
         Status = L("Moving up to the node");
         Wait(0.5);
     }

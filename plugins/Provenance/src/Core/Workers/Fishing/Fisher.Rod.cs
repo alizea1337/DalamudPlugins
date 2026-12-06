@@ -34,7 +34,6 @@ internal sealed unsafe partial class Fisher
     private readonly HashSet<(uint Spot, int X, int Z)> failedStands = new();
     private int standWalks, landPresses, landMoves, faceTries, jiggles;
     private DateTime lastJiggle;
-    private DateTime walkUntil;
     private DateTime nextCheck;
     private bool standLearned;
     /// <summary>Asked the angler to stop after this catch for a fish whose window needs the fisher now.</summary>
@@ -305,13 +304,12 @@ internal sealed unsafe partial class Fisher
         if (c[ConditionFlag.InFlight] || c[ConditionFlag.Mounted]) { Land(me); return; }
         if (!SpotStands.At(me.Position, standPos))
         {
-            if (Navigator.Moving(walkUntil)) { Status = L("Walking onto the place to stand"); return; }
+            if (Navigator.Busy) { Status = L("Walking onto the place to stand"); return; }
             Navigator.Stop();
             if (standWalks > 0 && Navigator.Failure is { Retryable: false } navWhy) { StandFailed(L($"Couldn't step onto the place to stand at {SpotName(spot!)}: {navWhy.Text.TrimEnd('.')}")); return; }
             if (++standWalks > 3) { StandFailed(L($"Couldn't step onto the place to stand at {SpotName(spot!)}")); return; }
             Status = L("Walking onto the place to stand");
             Navigator.MoveTo(standPos, c[ConditionFlag.Diving], mayMount: false);
-            walkUntil = DateTime.UtcNow.AddSeconds(10);
             Wait(0.5);
             return;
         }
@@ -328,7 +326,7 @@ internal sealed unsafe partial class Fisher
     /// </summary>
     private void Land(IGameObject me)
     {
-        if (Navigator.Moving(walkUntil)) { Status = L("Flying down to the ground"); return; }
+        if (Navigator.Busy) { Status = L("Flying down to the ground"); return; }
         var inFlight = Services.Condition[ConditionFlag.InFlight];
         if (!inFlight || landPresses < 2)
         {
@@ -347,7 +345,6 @@ internal sealed unsafe partial class Fisher
         {
             Status = L("Flying down to the ground");
             Navigator.MoveTo(g, true);
-            walkUntil = DateTime.UtcNow.AddSeconds(6);
         }
         Wait(0.5);
     }
@@ -400,13 +397,12 @@ internal sealed unsafe partial class Fisher
         standPos = ahead;
         Status = L("Stepping forward to cast");
         Navigator.MoveTo(ahead, false, mayMount: false);
-        walkUntil = DateTime.UtcNow.AddSeconds(4);
         Go(Step.Jiggle, 0.3);
     }
 
     private void JiggleTick()
     {
-        if (Navigator.Moving(walkUntil)) return;
+        if (Navigator.Busy) return;
         Navigator.Stop();
         faceTries = 0;
         Go(Step.Face);

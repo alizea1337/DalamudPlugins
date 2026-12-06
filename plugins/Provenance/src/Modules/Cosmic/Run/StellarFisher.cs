@@ -82,7 +82,6 @@ internal sealed unsafe class StellarFisher : IStellarWorker
     private int walks;
     private int faceTries;
     private int jiggles;
-    private DateTime walkUntil;
     private DateTime? combatSince;
 
     // Fishing.
@@ -493,12 +492,11 @@ internal sealed unsafe class StellarFisher : IStellarWorker
         }
         if (!SpotStands.At(me.Position, Stand.Position))
         {
-            if (Navigator.Moving(walkUntil)) { Status = L("Walking onto the place to stand"); return; }
+            if (Navigator.Busy) { Status = L("Walking onto the place to stand"); return; }
             Navigator.Stop();
             if (++walks > 3) { StandFailed(L("Couldn't step onto a place to stand")); return; }
             Status = L("Walking onto the place to stand");
             Navigator.MoveTo(Stand.Position, false, mayMount: false);
-            walkUntil = DateTime.UtcNow.AddSeconds(10);
             Wait(0.5);
             return;
         }
@@ -559,14 +557,13 @@ internal sealed unsafe class StellarFisher : IStellarWorker
         if (Navigator.NearestPoint(SpotStands.Ahead(me.Position, me.Rotation), 0.5f, 1f) is not { } ahead) { deadline = DateTime.UtcNow.AddSeconds(2); return; }
         Status = L("Stepping forward to cast");
         Navigator.MoveTo(ahead, false, mayMount: false);
-        walkUntil = DateTime.UtcNow.AddSeconds(4);
         step = Step.Jiggle;
         Wait(0.3);
     }
 
     private void JiggleTick()
     {
-        if (Navigator.Moving(walkUntil)) return;
+        if (Navigator.Busy) return;
         Navigator.Stop();
         faceTries = 0;
         step = Step.Face;

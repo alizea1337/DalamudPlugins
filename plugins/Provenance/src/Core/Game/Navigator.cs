@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 using System.Numerics;
 using System.Threading;
@@ -67,12 +66,6 @@ internal static class Navigator
     /// it get there before judging whether it has arrived.
     /// </summary>
     public static bool ToEndSpot => own?.ToEndSpot ?? false;
-
-    /// <summary>
-    /// Still moving on a trip given a time to finish: for as long as its trip runs (it lands, and its own limits bound it),
-    /// so a caller never presses dismount over it.
-    /// </summary>
-    public static bool Moving(DateTime until) => Busy;
 
     /// <param name="mayMount">It may mount up on its own.</param>
     public static bool MoveTo(Vector3 destination, bool fly, bool mayMount = true, RouteFloor floor = RouteFloor.Exact)

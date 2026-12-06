@@ -108,7 +108,6 @@ internal sealed unsafe class Gatherer
     /// </summary>
     private static readonly TimeSpan OpenFor = TimeSpan.FromSeconds(30);
     private int approachWalks;
-    private DateTime walkUntil;
     /// <summary>Opening from the mount failed: land before trying again.</summary>
     private bool mustLand;
     /// <summary>The landing is only to drink a cordial (opening from the mount would work).</summary>
@@ -880,7 +879,7 @@ internal sealed unsafe class Gatherer
             Land(me, live);
             return;
         }
-        if (Navigator.Moving(walkUntil)) return;
+        if (Navigator.Busy) return;
         // Provenance's own navigation couldn't make the last walk: said once, and opened from here (no new walk).
         if (approachWalks > 0 && approachWalks < ApproachWalks && Navigator.Failure is { Retryable: false } navWhy)
         {
@@ -901,8 +900,7 @@ internal sealed unsafe class Gatherer
         var bank = AntEggLedge.IsNode(live.BaseId, live.Position);
         var goal = bank ? stand : Navigator.NearestPoint(stand, 3f, 4f) ?? stand;
         var range = bank ? AntEggLedge.WalkRange : 0.8f;
-        if (!Navigator.MoveCloseTo(goal, false, range, mayMount: false, preciseEnd: bank) && !bank) Navigator.MoveTo(goal, false, mayMount: false);
-        walkUntil = DateTime.UtcNow.AddSeconds(10);
+        Navigator.MoveCloseTo(goal, false, range, mayMount: false, preciseEnd: bank);
         Wait(0.5);
     }
 
@@ -913,7 +911,7 @@ internal sealed unsafe class Gatherer
     /// </summary>
     private void Land(IGameObject me, IGameObject live)
     {
-        if (Navigator.Moving(walkUntil)) { Status = L("Flying down to the ground"); return; }
+        if (Navigator.Busy) { Status = L("Flying down to the ground"); return; }
         var inFlight = Services.Condition[ConditionFlag.InFlight];
         // High above the node (came in over a cliff edge): fly down beside it first, or the landing
         // ends up on top of the cliff.
@@ -925,7 +923,6 @@ internal sealed unsafe class Gatherer
             {
                 Status = L("Flying down to the node");
                 Navigator.MoveTo(beside, true);
-                walkUntil = DateTime.UtcNow.AddSeconds(8);
             }
             Wait(0.5);
             return;
@@ -952,7 +949,6 @@ internal sealed unsafe class Gatherer
         {
             Status = L("Flying down to the ground");
             Navigator.MoveTo(ground, true);
-            walkUntil = DateTime.UtcNow.AddSeconds(5);
         }
         Wait(0.5);
     }

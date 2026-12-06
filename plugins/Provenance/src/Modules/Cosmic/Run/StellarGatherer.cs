@@ -77,7 +77,6 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
     private int searches;
     private int interactTries;
     private int approachWalks;
-    private DateTime walkUntil;
     private bool cordialTried;
     private DateTime prospectAt;
 
@@ -522,7 +521,7 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
             Wait(1.2);
             return;
         }
-        if (Navigator.Moving(walkUntil)) return;
+        if (Navigator.Busy) return;
         // Provenance's own navigation couldn't make the last walk: said once, and opened from here (no new walk).
         if (approachWalks is > 0 and < 2 && Navigator.Failure is { Retryable: false } navWhy)
         {
@@ -541,8 +540,7 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
         approachWalks++;
         Status = L("Walking up to the gathering point");
         var goal = Navigator.NearestPoint(live.Position, 3f, 4f) ?? live.Position;
-        if (!Navigator.MoveCloseTo(goal, false, 0.8f, mayMount: false)) Navigator.MoveTo(goal, false, mayMount: false);
-        walkUntil = DateTime.UtcNow.AddSeconds(8);
+        Navigator.MoveCloseTo(goal, false, 0.8f, mayMount: false);
         Wait(0.5);
     }
 
