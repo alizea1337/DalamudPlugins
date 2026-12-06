@@ -739,28 +739,7 @@ internal sealed unsafe partial class Travel
         // Provenance's own trip to a varied spot inside the range walks on to it; then the game is asked whether it can interact.
         if ((seen.HasValue || marker.HasValue) && TravelLeg.Arrives(me, target, range, arrivalRise, Vnav.IsOwn && Vnav.ToEndSpot) && !ownLanding)
         {
-            // In the air beside it with no floor right below at its height: getting off here would drop the character beside it.
-            if (LandFirst(me, target, seen)) return;
-            // Still in the air beside an NPC: the game won't talk from up there ("Target is too far below you"); land first.
-            if (seen != null && !KeepMount && LandOnArrival(me, target, flat)) return;
-            switch (ReachFromHere(seen, flat))
-            {
-                case Logic.Run.ReachStep.Stop:
-                    Vnav.Stop();
-                    Note($"{what}: arrived, {flat:0.0} yalms from the target");
-                    Current = State.Arrived;
-                    Status = L($"Arrived at {what}");
-                    return;
-                case Logic.Run.ReachStep.CloseIn:
-                    // The walk ended within the trip's reach but out of the game's: as near as the ground reaches, once.
-                    closedIn = true;
-                    MoveTo(target, false, mayMount: false, within: CloseInWithin);
-                    walkingTo = target;
-                    lastIssue = DateTime.UtcNow;
-                    lastIssuedTo = target;
-                    Note($"{what}: the walk ended {flat:0.0} yalms from the target, where the game doesn't let the character interact; walking as near as {Vnav.MapName} reaches");
-                    return;
-            }
+            if (ArriveHere(me, target, seen, flat, $"arrived, {flat:0.0} yalms from the target")) return;
             // Walking on: within the trip's reach, not yet the game's (an NPC behind a counter).
         }
         // (Heading for the open spot near a target under a roof: the way in is on foot from there, not down through the roof.)
@@ -938,11 +917,9 @@ internal sealed unsafe partial class Travel
             {
                 switch (standstill.Next(me, dest, target, range, arrivalRise))
                 {
-                    case StandstillStep.Arrive:
-                        Vnav.Stop();
-                        Note($"{what}: arrived as near as {Vnav.MapName} gets, {flat:0.0} yalms from the target (the walk asked for again ends where it starts); trying it from here");
-                        Current = State.Arrived;
-                        Status = L($"Arrived at {what}");
+                    // Through the same checks as any arrival: in the air it lands first, and the game's reach check has its say.
+                    case StandstillStep.Arrive when ArriveHere(me, target, seen, flat,
+                        $"arrived as near as {Vnav.MapName} gets, {flat:0.0} yalms from the target (the walk asked for again ends where it starts); trying it from here"):
                         return;
                     case StandstillStep.Stuck:
                         standstill.Reset();
@@ -1072,6 +1049,38 @@ internal sealed unsafe partial class Travel
     /// own check says the character can interact from here, or the way brings it no nearer (an NPC behind a counter is
     /// within 3.5 yalms well before the way's end). With vnavmesh, or without the check, the trip's reach decides as before.
     /// </summary>
+    /// <summary>
+    /// The character stands where the trip counts as there: in the air with no floor right below it lands first, in the air beside an
+    /// NPC it lands, and the game's own reach check decides between arriving and closing in as near as the ground reaches. True when
+    /// that settled this tick (arrived, landing, closing in); false: walk on. <paramref name="arrived"/> is the debug line on arrival.
+    /// </summary>
+    private bool ArriveHere(Vector3 me, Vector3 target, Vector3? seen, float flat, string arrived)
+    {
+        // In the air beside it with no floor right below at its height: getting off here would drop the character beside it.
+        if (LandFirst(me, target, seen)) return true;
+        // Still in the air beside an NPC: the game won't talk from up there ("Target is too far below you"); land first.
+        if (seen != null && !KeepMount && LandOnArrival(me, target, flat)) return true;
+        switch (ReachFromHere(seen, flat))
+        {
+            case Logic.Run.ReachStep.Stop:
+                Vnav.Stop();
+                Note($"{what}: {arrived}");
+                Current = State.Arrived;
+                Status = L($"Arrived at {what}");
+                return true;
+            case Logic.Run.ReachStep.CloseIn:
+                // The walk ended within the trip's reach but out of the game's: as near as the ground reaches, once.
+                closedIn = true;
+                MoveTo(target, false, mayMount: false, within: CloseInWithin);
+                walkingTo = target;
+                lastIssue = DateTime.UtcNow;
+                lastIssuedTo = target;
+                Note($"{what}: the walk ended {flat:0.0} yalms from the target, where the game doesn't let the character interact; walking as near as {Vnav.MapName} reaches");
+                return true;
+        }
+        return false;
+    }
+
     private Logic.Run.ReachStep ReachFromHere(Vector3? seen, float flat)
     {
         if (!Vnav.IsOwn || walkingOut || LandingSpot != null || seen is not { } spot
