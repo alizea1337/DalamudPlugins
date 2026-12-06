@@ -169,6 +169,9 @@ public sealed record MissionRanking(IReadOnlyList<MissionChoice> Choices, IReadO
 /// <summary>Judging and ranking stellar missions: pure, so it's tested without the game.</summary>
 public static class CosmicPicker
 {
+    /// <summary>The reason a mission is skipped while its rotation is still being worked out.</summary>
+    public static string StillWorking => L("Still working out the best rotation");
+
     /// <summary>
     /// What a tier pays against the mission's base reward until runs of it say otherwise (community figures:
     /// silver four times, gold five times).
@@ -284,7 +287,7 @@ public static class CosmicPicker
         foreach (var m in missions)
         {
             var j = judge(m);
-            if (j == null) { skipped.Add(new SkippedMission(m, L("Still working out the best rotation"))); continue; }
+            if (j == null) { skipped.Add(new SkippedMission(m, StillWorking)); continue; }
             if (j.Tier == Tier.None) { skipped.Add(new SkippedMission(m, j.Reason)); continue; }
             var rec = record(m.Id);
             var seconds = rec is { Total: > 0 } ? rec.AverageSeconds : j.Seconds;

@@ -18,6 +18,8 @@ public enum CosmicGoal
     /// <summary>Raise the ticked classes' cosmic class score to the target.</summary>
     ClassScore,
     ClassLevel,
+    /// <summary>Do the ticked missions on gold (all those not yet on gold start ticked), taking others while none is on the board.</summary>
+    SelectedMissions,
 }
 
 /// <summary>The extras the loop may take on, picked on the Cosmic Exploration page.</summary>
@@ -61,6 +63,8 @@ public sealed class CosmicSettings
     public bool NoExMissions { get; set; }
     public CosmicExtra Extras { get; set; } = CosmicExtra.CriticalMissions | CosmicExtra.RedAlerts | CosmicExtra.ChainedMissions | CosmicExtra.WeatherTimeMissions;
     public CosmicToolHistory ToolHistory { get; set; } = new();
+    /// <summary>The "Selected missions" goal's ticks (only the player's changes; see <see cref="MissionSelection"/>).</summary>
+    public MissionSelection Selection { get; set; } = new();
     public List<CosmicWish> Shopping { get; set; } = new();
     public Core.Logic.Run.ExchangeBalance? PendingPurchase { get; set; }
     public ulong PurchaseOwner { get; set; }

@@ -125,6 +125,9 @@ internal sealed unsafe class CosmicRun : IActivity
     private bool fortunesBroken;
     private readonly List<(DateTime At, string Text, bool Problem)> log = new();
     private readonly HashSet<string> saidOnce = new();
+    /// <summary>The "Selected missions" goal: ticked missions found short of gold this run, and boards in a row per class without a ticked one.</summary>
+    private readonly HashSet<uint> shortOfGold = new();
+    private readonly Dictionary<uint, int> selectionMisses = new();
 
     private Step step = Step.Idle;
     private DateTime waitUntil;
@@ -349,6 +352,8 @@ internal sealed unsafe class CosmicRun : IActivity
         sideEndedAt = mechResumeSince = default;
         emptyBoards.Clear();
         fillers.Clear();
+        shortOfGold.Clear();
+        selectionMisses.Clear();
         module.Planner.ClearRunState();
         researchSince = default;
         ResetMeasure();
@@ -789,12 +794,15 @@ internal sealed unsafe class CosmicRun : IActivity
         }
         // The best class first; the next one when its board had nothing worth taking.
         var left = usable.Where(c => !emptyBoards.Contains(c)).ToList();
+        // Selected missions: only classes with ticked missions left, in turn (a board without one sends its class behind).
+        if (Settings.Goal == CosmicGoal.SelectedMissions)
+            left = MissionSelection.OrderClasses(left, c => SelectedLeft(c).Count, c => selectionMisses.GetValueOrDefault(c));
         if (left.Count == 0)
         {
             Finish(L("The boards had nothing the ticked classes reliably reach silver on right now. Try again in a while; the basic missions change as missions are done."), true);
             return;
         }
-        classJob = left[Math.Min(classIndex, left.Count - 1)];
+        classJob = Settings.Goal == CosmicGoal.SelectedMissions ? left[0] : left[Math.Min(classIndex, left.Count - 1)];
         if (GameState.CurrentJob != classJob) { EquipFor(classJob); return; }
         Go(Step.OpenBoard);
     }
@@ -947,7 +955,18 @@ internal sealed unsafe class CosmicRun : IActivity
                                  + string.Join("; ", ranking.Choices.Take(6).Select(c => $"{c.Mission.Id} {c.Mission.Label} {c.Judgement.Tier} {c.CreditsPerHour:0}/h ({c.Judgement.Reason})"))
                                  + (ranking.Choices.Count > 6 ? $" (+{ranking.Choices.Count - 6} more)" : "")
                                  + "; skipped: " + CosmicBoard.Describe(ranking.Skipped.Concat(board.Skipped), board.Unknown));
-        if (ranking.Best is not { } best)
+        var choice = ranking.Best;
+        if (Settings.Goal == CosmicGoal.SelectedMissions)
+        {
+            var pick = MissionSelection.Pick(ranking, m => Settings.Selection.IsSelected(m.Id, Game.Cosmic.Golded(m.Id)));
+            foreach (var below in pick.BelowGold.Where(b => shortOfGold.Add(b.Mission.Id)))
+                Log(L($"{below.Mission.Label}: {below.Reason} Left out for the rest of this run."), false);
+            selectionMisses[classJob] = pick.Selected ? 0 : selectionMisses.GetValueOrDefault(classJob) + 1;
+            if (pick.Choice != null && !pick.Selected)
+                DebugLog.Write("cosmic", $"no ticked mission on {classJob}'s board that reaches gold; taking {pick.Choice.Mission.Id} meanwhile");
+            choice = pick.Choice;
+        }
+        if (choice is not { } best)
         {
             if (byClass)
             {
@@ -1367,7 +1386,11 @@ internal sealed unsafe class CosmicRun : IActivity
             resumed = craftFailed = gatherFailed = false;
             Missions++;
             side.ReportedMission();
-            if (tier == Tier.Gold) Golds++;
+            if (tier == Tier.Gold)
+            {
+                Golds++;
+                Settings.Selection.GoldReached(m.Id);
+            }
             var below = !m.Mastery && tier < expected;
             var note = below ? L($" (expected {expected.Word()}; noted for next time)") : "";
             var scoreText = scoreGained is > 0 ? L($", +{scoreGained:N0} class score") : "";
@@ -1721,8 +1744,22 @@ internal sealed unsafe class CosmicRun : IActivity
             CosmicGoal.ClassLevel when classes?.AllDone == true => L($"Every selected class has reached level {Settings.LevelTarget}."),
             CosmicGoal.Tools when classes?.AllDone == true => L($"Goal reached: every ticked class's tool is at {ToolName(Settings.ToolTarget)} or past it."),
             CosmicGoal.ClassScore when classes?.AllDone == true => L($"Goal reached: every ticked class has {Settings.ScoreTarget:N0} class score or more."),
+            CosmicGoal.SelectedMissions when Data != null && Settings.Classes.All(c => SelectedLeft(c).Count == 0) => shortOfGold.Count == 0
+                ? L("Every ticked mission is done on gold.")
+                : L($"Every ticked mission is done on gold, except {shortOfGold.Count} that don't reach gold with this gear (see the log)."),
             _ => null,
         };
+    }
+
+    /// <summary>The class's ticked missions still to do on gold, on the planet the loop works on.</summary>
+    private List<CosmicMission> SelectedLeft(uint job)
+    {
+        if (Data is not { } data || CosmicPlanner.TargetPlanet(Settings) is not { } planet) return new List<CosmicMission>();
+        var level = core.Plans.Profile?.Job(job)?.Level ?? 0;
+        module.Planner.Candidates(data, planet, job, level, Game.Cosmic.Loaded, out var closed);
+        var shut = closed.Where(c => c.Reason != CosmicPlanner.ExLeftOut).Select(c => c.Mission.Rank).ToHashSet();
+        return MissionSelection.Remaining(data.For(planet, job).Where(m => m.ClassJob == job), Settings.Selection, Game.Cosmic.Golded, shortOfGold,
+            Settings.KindProblem, rank => !shut.Contains(rank));
     }
 
     private string GoalText() => Settings.Goal switch
@@ -1732,6 +1769,7 @@ internal sealed unsafe class CosmicRun : IActivity
         CosmicGoal.Tools => L($"cosmic tools up to {ToolName(Settings.ToolTarget)}"),
         CosmicGoal.ClassScore => L($"class score up to {Settings.ScoreTarget:N0}"),
         CosmicGoal.ClassLevel => L($"class levels up to {Settings.LevelTarget}"),
+        CosmicGoal.SelectedMissions => L("the ticked missions on gold"),
         _ => L("until stopped"),
     } + (Settings.TimeLimitMinutes > 0 ? L($", for at most {Settings.TimeLimitMinutes} minutes") : "");
 

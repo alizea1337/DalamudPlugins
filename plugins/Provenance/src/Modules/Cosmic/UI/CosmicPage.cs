@@ -263,7 +263,7 @@ internal sealed class CosmicPage : Page
 
     // ------------------------------------------------------------------ goal
 
-    private static string[] Goals => [L("Cosmocredits"), L("Shopping list"), L("Until stopped"), L("Cosmic tools"), L("Class score"), L("Class levels")];
+    private static string[] Goals => [L("Cosmocredits"), L("Shopping list"), L("Until stopped"), L("Cosmic tools"), L("Class score"), L("Class levels"), L("Selected missions")];
 
     private static string Goal => L("Goal");
 
@@ -347,6 +347,8 @@ internal sealed class CosmicPage : Page
             }
         if (S.Goal == CosmicGoal.UntilStopped)
             Ui.Wrapped(L("Keeps going until you stop it (or the time limit below)."), Palette.TextMuted);
+        using (var selected = Ui.Reveal(S.Goal == CosmicGoal.SelectedMissions, GoalRef))
+            if (selected) DrawSelection();
         ImGui.Dummy(new Vector2(0, 2 * s));
         var limited = S.TimeLimitMinutes > 0;
         if (Ui.Checkbox(L("Stop after a set time"), ref limited, L("Whatever the goal, the loop stops once this much time has gone by, after the mission under way.")))
@@ -378,6 +380,98 @@ internal sealed class CosmicPage : Page
     private List<DropdownItem>? stageItems;
 
     /// <summary>The tool goal's target stage and the two upgrade settings.</summary>
+    /// <summary>Classes whose mission list is unfolded under "Selected missions".</summary>
+    private readonly HashSet<uint> openSelection = new();
+
+    /// <summary>
+    /// The "Selected missions" goal: each ticked class's missions on the planet, ticked or not, with how far each has got
+    /// (the game keeps whether a mission was done, and whether on gold). Folded per class: a planet has some thirty each.
+    /// </summary>
+    private void DrawSelection()
+    {
+        var s = Ui.S;
+        var about = L("Takes the ticked missions and aims each at gold. While none of them is on the board, it takes the best other mission, so the board changes. Every mission not yet done on gold starts ticked, and one done on gold unticks itself.");
+        using (Ui.Setting(L("Missions to do on gold"), about))
+            Ui.Wrapped(about, Palette.TextMuted);
+        if (Ui.Collecting) return;
+        var data = Plans.Catalog?.Cosmic();
+        var planet = CosmicPlanner.TargetPlanet(S);
+        if (data == null || planet is not { } where) return;
+        var classes = S.Classes.Where(c => c is >= 8 and <= 18).Distinct().OrderBy(c => c).ToList();
+        if (classes.Count == 0)
+        {
+            Ui.Wrapped(L("Tick a class above to see its missions."), Palette.TextMuted);
+            return;
+        }
+        var known = Game.Cosmic.Loaded;
+        if (!known)
+            using (Ui.F.Small.Push()) Ui.Wrapped(L("Which missions are done on gold shows once you're on a planet; until then every mission counts as not done."), Palette.Warn);
+        foreach (var job in classes)
+        {
+            var missions = data.For(where, job).Where(m => m.ClassJob == job && MissionSelection.Listable(m))
+                .OrderByDescending(m => m.Rank).ThenBy(m => m.Id).ToList();
+            if (missions.Count == 0) continue;
+            var gold = missions.Count(m => Game.Cosmic.Golded(m.Id));
+            var ticked = missions.Count(m => S.Selection.IsSelected(m.Id, Game.Cosmic.Golded(m.Id)));
+            ImGui.Dummy(new Vector2(0, 4 * s));
+            Ui.Chip(CosmicPlanner.JobName(job), Palette.ClassJobColor(job), job: job);
+            ImGui.SameLine(0, 10 * s);
+            using (Ui.F.Small.Push()) Ui.Muted(L($"{ticked} ticked, {gold} of {missions.Count} on gold on {where.Name()}"));
+            var open = openSelection.Contains(job);
+            ImGui.SameLine(0, 10 * s);
+            if (Ui.LinkButton(open ? L("Hide the missions") : L("Show the missions"), Palette.Accent,
+                    open ? FontAwesomeIcon.ChevronUp : FontAwesomeIcon.ChevronDown, null, "##selopen" + job))
+            {
+                if (open) openSelection.Remove(job);
+                else openSelection.Add(job);
+            }
+            if (!open) continue;
+            ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 30 * s);
+            if (Ui.LinkButton(L("Tick all not on gold"), Palette.Accent, FontAwesomeIcon.Check, null, "##seltick" + job))
+            {
+                foreach (var m in missions) if (!Game.Cosmic.Golded(m.Id)) S.Selection.Set(m.Id, false, true);
+                Config.Save();
+            }
+            ImGui.SameLine(0, 14 * s);
+            if (Ui.LinkButton(L("Untick all"), Palette.TextMuted, null, null, "##selnone" + job))
+            {
+                foreach (var m in missions) S.Selection.Set(m.Id, Game.Cosmic.Golded(m.Id), false);
+                Config.Save();
+            }
+            var goldWord = L("Gold");
+            var doneWord = L("Done, not on gold");
+            var chipSlot = Math.Max(Ui.ChipWidth(goldWord, FontAwesomeIcon.Star), Ui.ChipWidth(doneWord, FontAwesomeIcon.Check));
+            foreach (var m in missions)
+            {
+                var golded = Game.Cosmic.Golded(m.Id);
+                var on = S.Selection.IsSelected(m.Id, golded);
+                ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 30 * s);
+                var row = ImGui.GetCursorScreenPos();
+                var room = Ui.RemainingWidth();
+                // How far it has got, right-aligned on the label's line: gold, or done without gold (the game keeps nothing finer).
+                if (golded || Game.Cosmic.Completed(m.Id))
+                {
+                    var word = golded ? goldWord : doneWord;
+                    var icon = golded ? FontAwesomeIcon.Star : FontAwesomeIcon.Check;
+                    float labelH;
+                    using (Ui.F.Body.Push()) labelH = ImGui.GetTextLineHeight();
+                    ImGui.SetCursorScreenPos(new Vector2(row.X + room - Ui.ChipWidth(word, icon), row.Y + (labelH - 20 * s) / 2));
+                    Ui.Chip(word, golded ? Palette.Gold : Palette.TextMuted, icon);
+                    ImGui.SetCursorScreenPos(row);
+                }
+                var note = golded ? L("Done on gold already. Tick it to do it again; the next gold unticks it.")
+                    : S.KindProblem(m) is { } off ? L($"Not taken as things are set: {off}.") : null;
+                ImGui.PushID("selm" + m.Id);
+                if (Ui.Checkbox(m.Label, ref on, note, search: false, width: (room - chipSlot - 12 * s) / s))
+                {
+                    S.Selection.Set(m.Id, golded, on);
+                    Config.Save();
+                }
+                ImGui.PopID();
+            }
+        }
+    }
+
     private void DrawToolGoal()
     {
         var s = Ui.S;

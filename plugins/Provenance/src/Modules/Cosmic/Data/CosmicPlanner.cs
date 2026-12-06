@@ -737,7 +737,7 @@ internal sealed class CosmicPlanner
     public static string ExLeftOut => CosmicBoard.ExLeftOut;
 
     /// <summary>What <see cref="CosmicPicker.Rank"/> says of a mission whose rotation isn't worked out yet.</summary>
-    public static string StillWorking => L("Still working out the best rotation");
+    public static string StillWorking => CosmicPicker.StillWorking;
 
     /// <summary>
     /// The crafting food and medicine the loop uses, when the plan's suggestion was taken and some are still in the
