@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.37.0
+
+**A Crafter page, Cosmic mission picks, and buying at the scrip exchange**
+
+- **Crafter page.** A new page under *Run* crafts the recipe open in the game's crafting log as often as you ask, or as often as your bags allow. It uses only what is in your bags (parts are crafted from them too), shows what the solver will do first, and repairs, eats and extracts materia as runs do.
+- **Scrip exchange.** The exchange's confirmation is now recognised, so buying the folklore tomes (and the like) at a scrip exchange goes through. If a confirmation doesn't check out, the debug log says which check failed.
+- **Cosmic Exploration: master missions.** With *Master missions* ticked, Provenance now reads the board's Tool Mastery tab and takes those missions first when they bring your goal something. Every mission it leaves out is logged with the reason.
+- **Cosmic Exploration: Selected missions.** A new goal for doing missions on gold: tick the missions you want (those not yet on gold are ticked for you); the loop takes a ticked one whenever it is on the board and does other missions meanwhile.
+- **Logbook.** A vendor that can't be reached or talked to no longer stops the whole batch: Provenance buys from another vendor, and only the recipes that need something no other vendor sells are left out. Recipes tried one at a time no longer wait by a closed timed node.
+- **Crafting in your house.** Rooms whose furniture used to hide the floor from Provenance's map are walkable again.
+- **Aethernet at Foundation.** Provenance no longer stands re-planning beside the crystal for seconds before using it.
+
 ## 0.36.2
 
 **Buying at the scrip exchange works again**
