@@ -1,0 +1,78 @@
+using System.Collections.Generic;
+using System.Linq;
+using Provenance.Core.Logic.Catalog;
+using Provenance.Core.Logic.Planning;
+using Xunit;
+using static Provenance.Tests.FakeCatalog;
+
+namespace Provenance.Tests;
+
+public sealed class PlanBlameTests
+{
+    private const uint Charm = 610, Ring = 611;
+
+    // Prepares the way the run does: the planner's plan, and every material it can't get with the reason it gives.
+    private static PlanBlame.Prepare PlanWith(FakeCatalog catalog) => recipes =>
+    {
+        var plan = Planner.CraftEachOnce(recipes, catalog, new Dictionary<uint, int>(), new PlannerOptions());
+        return (plan, plan.Missing.Select(l => (l.ItemId, $"{catalog.ItemName(l.ItemId)}: {l.ManualReason}.")).ToList());
+    };
+
+    [Fact]
+    public void An_entry_whose_material_cannot_be_bought_is_left_out_and_the_others_still_go()
+    {
+        var catalog = new FakeCatalog();
+        var charm = catalog.AddRecipe(Charm, Job.Goldsmith, 5, 1, (Mystery, 1), (Ore, 1));
+        var ingot = catalog.RecipesFor(Ingot)[0];
+        var lumber = catalog.RecipesFor(Lumber)[0];
+
+        var result = PlanBlame.Settle(new[] { ingot, charm, lumber }, PlanWith(catalog));
+
+        Assert.Null(result.Failure);
+        Assert.Equal(new[] { Ingot, Lumber }, result.Kept.Select(r => r.ItemId));
+        Assert.StartsWith("Mystery Thing:", Assert.Single(result.LeftOut, kv => kv.Key == charm.RecipeId).Value);
+        Assert.Single(result.LeftOut);
+        Assert.True(result.Plan!.CanStart);
+    }
+
+    [Fact]
+    public void An_entry_that_uses_a_left_out_entry_is_left_out_with_it()
+    {
+        var catalog = new FakeCatalog();
+        var charm = catalog.AddRecipe(Charm, Job.Goldsmith, 5, 1, (Mystery, 1));
+        var ring = catalog.AddRecipe(Ring, Job.Goldsmith, 6, 1, (Charm, 1), (Ingot, 1));
+        var lumber = catalog.RecipesFor(Lumber)[0];
+
+        var result = PlanBlame.Settle(new[] { ring, charm, lumber }, PlanWith(catalog));
+
+        Assert.Equal(new[] { Lumber }, result.Kept.Select(r => r.ItemId));
+        Assert.Equal(new[] { ring.RecipeId, charm.RecipeId }.OrderBy(i => i), result.LeftOut.Keys.OrderBy(i => i));
+    }
+
+    [Fact]
+    public void A_single_entry_that_cannot_go_fails_with_the_material_and_its_reason()
+    {
+        var catalog = new FakeCatalog();
+        var charm = catalog.AddRecipe(Charm, Job.Goldsmith, 5, 1, (Mystery, 1));
+
+        var result = PlanBlame.Settle(new[] { charm }, PlanWith(catalog));
+
+        Assert.Empty(result.Kept);
+        Assert.StartsWith("Mystery Thing:", result.Failure);
+    }
+
+    [Fact]
+    public void A_problem_no_entry_can_be_blamed_for_fails_the_whole_batch()
+    {
+        var catalog = new FakeCatalog();
+        var ingot = catalog.RecipesFor(Ingot)[0];
+        var lumber = catalog.RecipesFor(Lumber)[0];
+
+        var result = PlanBlame.Settle(new[] { ingot, lumber },
+            recipes => (Planner.CraftEachOnce(recipes, catalog, new Dictionary<uint, int>(), new PlannerOptions()),
+                new List<(uint, string)> { (0, "No gearset saved for FSH.") }));
+
+        Assert.Equal("No gearset saved for FSH.", result.Failure);
+        Assert.Empty(result.LeftOut);
+    }
+}
