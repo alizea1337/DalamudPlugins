@@ -74,11 +74,13 @@ public static class TravelTimeGrid
 
     private static Vector2 Flat(Vector3 v) => new(v.X, v.Z);
 
-    private sealed record Grid(Vector2 Origin, float Size, int Columns, int Rows)
+    internal sealed record Grid(Vector2 Origin, float Size, int Columns, int Rows)
     {
         /// <summary>
-        /// Each cell the polygons' bounds touch gets the least of <paramref name="seconds"/> (from a polygon's cost, its entry and the point
-        /// of its bounds nearest the cell's middle), in the table's steps; cells no polygon touches have none.
+        /// Each cell a polygon reaches into gets the least of <paramref name="seconds"/> (from a polygon's cost, its entry and the polygon's
+        /// point nearest the cell's middle), in the table's steps; cells no polygon reaches have none. A polygon with its corners known
+        /// counts only where it really overlaps the cell, not its bounds: a long diagonal polygon would otherwise lend its time to cells
+        /// across a wall.
         /// </summary>
         public ushort[] Fill(IReadOnlyList<FloodPolygon> polygons, Func<float, Vector3, Vector2, float> seconds)
         {
@@ -88,11 +90,14 @@ public static class TravelTimeGrid
             {
                 int x0 = Cell(p.Low.X, Origin.X, Columns), x1 = Cell(p.High.X, Origin.X, Columns);
                 int z0 = Cell(p.Low.Y, Origin.Y, Rows), z1 = Cell(p.High.Y, Origin.Y, Rows);
+                var corners = p.Corners is { Count: >= 3 } c ? c : null;
                 for (var z = z0; z <= z1; z++)
                     for (var x = x0; x <= x1; x++)
                     {
-                        var middle = Origin + new Vector2(x + 0.5f, z + 0.5f) * Size;
-                        var point = Vector2.Clamp(middle, p.Low, p.High);
+                        var low = Origin + new Vector2(x, z) * Size;
+                        if (corners != null && !Overlaps(corners, low, low + new Vector2(Size))) continue;
+                        var middle = low + new Vector2(Size / 2);
+                        var point = corners != null ? Nearest(corners, middle) : Vector2.Clamp(middle, p.Low, p.High);
                         var steps = ZoneTimeGrid.Steps(seconds(p.Cost, p.Entry, point));
                         var i = z * Columns + x;
                         if (steps < cells[i]) cells[i] = steps;
@@ -102,5 +107,55 @@ public static class TravelTimeGrid
         }
 
         private int Cell(float at, float origin, int count) => Math.Clamp((int)MathF.Floor((at - origin) / Size), 0, count - 1);
+
+        /// <summary>
+        /// Whether a convex polygon and a cell (its corners <paramref name="low"/> and <paramref name="high"/>) overlap by more than a touch:
+        /// no edge of the polygon has the whole cell on its outside (the cell's own sides are the bounds, checked by the caller).
+        /// </summary>
+        private static bool Overlaps(IReadOnlyList<Vector2> corners, Vector2 low, Vector2 high)
+        {
+            var turn = Winding(corners);
+            for (var i = 0; i < corners.Count; i++)
+            {
+                var (a, b) = (corners[i], corners[(i + 1) % corners.Count]);
+                // The edge's inward normal; the cell's corner furthest along it.
+                var inward = new Vector2(-(b.Y - a.Y), b.X - a.X) * turn;
+                var furthest = new Vector2(inward.X >= 0 ? high.X : low.X, inward.Y >= 0 ? high.Y : low.Y);
+                if (Vector2.Dot(furthest - a, inward) <= 0) return false;
+            }
+            return true;
+        }
+
+        /// <summary>+1 for corners counter-clockwise (X right, Z up), -1 for clockwise.</summary>
+        private static float Winding(IReadOnlyList<Vector2> corners)
+        {
+            var area = 0f;
+            for (var i = 0; i < corners.Count; i++)
+            {
+                var (a, b) = (corners[i], corners[(i + 1) % corners.Count]);
+                area += a.X * b.Y - b.X * a.Y;
+            }
+            return area >= 0 ? 1 : -1;
+        }
+
+        /// <summary>The point of a convex polygon nearest <paramref name="to"/>: itself when inside, else the nearest point of an edge.</summary>
+        private static Vector2 Nearest(IReadOnlyList<Vector2> corners, Vector2 to)
+        {
+            var turn = Winding(corners);
+            var inside = true;
+            var best = to;
+            var bestDistance = float.MaxValue;
+            for (var i = 0; i < corners.Count; i++)
+            {
+                var (a, b) = (corners[i], corners[(i + 1) % corners.Count]);
+                var ab = b - a;
+                if ((ab.X * (to.Y - a.Y) - ab.Y * (to.X - a.X)) * turn < 0) inside = false;
+                var t = ab.LengthSquared() < 1e-8f ? 0 : Math.Clamp(Vector2.Dot(to - a, ab) / ab.LengthSquared(), 0f, 1f);
+                var on = a + ab * t;
+                var distance = Vector2.DistanceSquared(on, to);
+                if (distance < bestDistance) (best, bestDistance) = (on, distance);
+            }
+            return inside ? to : best;
+        }
     }
 }

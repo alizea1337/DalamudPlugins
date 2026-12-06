@@ -22,6 +22,8 @@ public sealed class TeleportClock
     private double castAt = double.NaN;
     private bool inZone;
     private bool castSeen, loadSeen;
+    /// <summary>The cast was cut short by what the frames showed (<see cref="Frame"/>), not by the travel code.</summary>
+    private bool cutByFrame;
     private double castEndedAt = double.NaN;
     private double lastCastingAt = double.NegativeInfinity;
 
@@ -30,7 +32,7 @@ public sealed class TeleportClock
     {
         castAt = now;
         this.inZone = inZone;
-        castSeen = loadSeen = false;
+        castSeen = loadSeen = cutByFrame = false;
         castEndedAt = double.NaN;
     }
 
@@ -55,6 +57,7 @@ public sealed class TeleportClock
                 return null;
             }
             CutShort();
+            cutByFrame = true;
             return "casting again after the cast ended with no loading screen between (cast anew, or the casting flag flickered)";
         }
         if (!castSeen) return null;
@@ -62,6 +65,7 @@ public sealed class TeleportClock
         else if (now - castEndedAt > LoadingAfterCast)
         {
             CutShort();
+            cutByFrame = true;
             return $"no loading screen within {LoadingAfterCast:0} s of the cast's end (interrupted, or another cast)";
         }
         return null;
@@ -72,6 +76,13 @@ public sealed class TeleportClock
     /// into its loading screen). The travel code waits for this, within its own deadline, before it asks for a teleport.
     /// </summary>
     public bool Quiet(double now) => now - lastCastingAt >= LoadingAfterCast;
+
+    /// <summary>
+    /// The teleport's cast was cut short by what the frames showed (<see cref="Frame"/> said why) and no cast has run since for
+    /// <see cref="LoadingAfterCast"/>: the teleport isn't coming. A casting flag that flickered mid-cast drops the measurement at once, but
+    /// the cast may still lead into its loading screen, so the travel code walks on only once this says so.
+    /// </summary>
+    public bool CastStopped(double now) => cutByFrame && Quiet(now);
 
     /// <summary>The teleport didn't happen as cast (interrupted, the trip given up or cancelled): no sample from it.</summary>
     public void CutShort() => castAt = double.NaN;

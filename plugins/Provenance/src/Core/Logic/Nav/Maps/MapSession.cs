@@ -119,6 +119,8 @@ internal sealed class MapSession
     private HashSet<TileCoord> near = new();
     private Dictionary<TileCoord, SavedTile> saved = new();
     private SavedFlight? savedFlight, freshFlight;
+    /// <summary>The tile builder the saved map says built it (<see cref="ZoneArchive.Builder"/>; today's when there was none to read).</summary>
+    private int? savedBuilder = TileFingerprint.BuilderVersion;
     private bool flightVisited;
     private volatile AirMap? air;
     private volatile MapPhase phase = MapPhase.Reading;
@@ -495,6 +497,7 @@ internal sealed class MapSession
         fresh.Clear();
         saved = new Dictionary<TileCoord, SavedTile>();
         savedFlight = freshFlight = null;
+        savedBuilder = TileFingerprint.BuilderVersion;
         settled.Set();
         try { onSettled?.Invoke(this); }
         catch (Exception e) { Log($"a map visit's end couldn't be reported: {e.GetType().Name}"); }
@@ -522,7 +525,9 @@ internal sealed class MapSession
             foreach (var (coord, tile) in archive.Tiles)
                 if (tiles.Contains(coord)) saved[coord] = tile;
             savedFlight = archive.Flight;
-            // Saved again with the builder's version, even if nothing changes: the teleport choice reads other zones' maps by it.
+            savedBuilder = archive.Builder;
+            // Saved again, even if nothing changes, with today's builder once every tile was checked: the teleport choice reads
+            // other zones' maps by it.
             if (archive.Builder != TileFingerprint.BuilderVersion) Volatile.Write(ref dirty, 1);
         }
         catch (Exception e) when (e is InvalidDataException or IOException or UnauthorizedAccessException)
@@ -798,7 +803,10 @@ internal sealed class MapSession
                 if (packed == null) all.Remove(coord);
                 else all[coord] = packed;
             }
-            var archive = new ZoneArchive(Layout.Territory, all.Values, flightVisited ? freshFlight : savedFlight);
+            // Today's builder's stamp only once every saved tile was checked on this visit: the teleport choice trusts another zone's map
+            // by the stamp alone, and the tiles not come to yet are kept as the older builder made them.
+            var builder = saved.Keys.All(fresh.ContainsKey) ? TileFingerprint.BuilderVersion : savedBuilder;
+            var archive = new ZoneArchive(Layout.Territory, all.Values, flightVisited ? freshFlight : savedFlight, builder);
             var clock = Stopwatch.StartNew();
             env.Store.Save(Layout.Territory, archive.Write);
             Log($"saved {all.Count} tiles in {clock.ElapsedMilliseconds} ms");

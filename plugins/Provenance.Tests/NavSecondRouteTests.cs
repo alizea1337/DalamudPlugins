@@ -42,9 +42,15 @@ public class NavSecondRouteTests
         /// <summary>The search round a line throws (a fault in the map's code).</summary>
         public bool AvoidThrows;
         public int Avoided;
+        /// <summary>A walk to this point crosses a spot the trip got stuck at again and again (null: none).</summary>
+        public Vector3? RepeatedOnTheWayTo;
 
         public Task<NavAnswer<GroundPath?>> Walk(Vector3 from, Vector3 to, CancellationToken cancel)
-            => Task.FromResult(new NavAnswer<GroundPath?>(NavStatus.Ready, ground.FindPath(from, to)));
+        {
+            var path = ground.FindPath(from, to);
+            if (path != null && RepeatedOnTheWayTo is { } spot && Vector3.Distance(spot, to) < 0.5f) path.CrossesRepeatedSpot = true;
+            return Task.FromResult(new NavAnswer<GroundPath?>(NavStatus.Ready, path));
+        }
 
         public Task<NavAnswer<GroundPath?>> WalkAvoiding(Vector3 from, Vector3 to, IReadOnlyList<Vector3> avoid, CancellationToken cancel)
         {
@@ -290,6 +296,15 @@ public class NavSecondRouteTests
             return new AirPath(AirEnd.Complete, AirReason.None, points, length, 1);
         }
 
+        /// <summary>The tokens the searches that can stop early were handed (an extra search's: its own time's).</summary>
+        public readonly List<CancellationToken> Tokens = new();
+
+        public AirPath Fly(Vector3 from, Vector3 to, AirMode mode, CancellationToken cancel)
+        {
+            lock (Tokens) Tokens.Add(cancel);
+            return Fly(from, to, mode);
+        }
+
         public NavAnswer<float?> GroundUnder(Vector3 point, float depth) => new(NavStatus.Ready, point.Y <= depth + 1.5f ? 0f : null);
         public bool? SmallIsland(Vector3 point) => false;
         public bool AirTurnClear(Vector3 from, Vector3 to) => MathF.Min(from.Y, to.Y) >= 1.5f - 1e-3f && !Blocked(from, to);
@@ -330,6 +345,18 @@ public class NavSecondRouteTests
             kinds.Add(plan.Kind!.Value);
         }
         Assert.Equal(new HashSet<RouteKind> { RouteKind.Flight, RouteKind.SecondFlight }, kinds);
+    }
+
+    [Fact]
+    public void ASecondFlightsSearchesCanBeStoppedByItsOwnTime()
+    {
+        // The second flight is an extra search, dropped when its share of the plan's time runs out: its flight searches get its own
+        // token, so a search still running then stops instead of keeping a core busy for nothing.
+        var sky = new Sky();
+        var plan = Plan(sky, Afar(), new TripVariation(3));
+        Assert.Contains(plan.Candidates, c => c.Kind == RouteKind.SecondFlight);
+        Assert.NotEmpty(sky.Tokens);
+        Assert.All(sky.Tokens, t => Assert.True(t.CanBeCanceled));
     }
 
     [Fact]
@@ -407,6 +434,25 @@ public class NavSecondRouteTests
         Assert.Equal(RouteKind.SecondGround, hurried.Kind);
         Assert.Equal(side, Side(Way(hurried)));
         Assert.DoesNotContain(hurried.Candidates, c => c.Dropped);
+    }
+
+    [Fact]
+    public void ARePlanDropsTheKeptSecondWayWhereItNowCrossesASpotTheTripKeptGettingStuckAt()
+    {
+        // The trip took the second way round the pillar; it has since got stuck again and again on the way to the way's point. A re-plan
+        // keeping that way checks it as any second way is checked: it no longer works, and the plain way is taken.
+        using var ground = Build(Pillar());
+        var maps = new GroundMaps(ground);
+        var seed = Enumerable.Range(1, 60).First(s => Plan(maps, OnFoot(West, East), new TripVariation(s)).Kind == RouteKind.SecondGround);
+        var trip = new Trip(OnFoot(West, East), seed: seed, openAhead: null);
+        trip.Planned(Plan(maps, OnFoot(West, East), trip.Variation), 0);
+        Assert.Equal(RouteKind.SecondGround, trip.Variation.Keep);
+        Assert.Equal(RouteKind.SecondGround, Plan(maps, OnFoot(West, East), trip.Variation).Kind);
+
+        maps.RepeatedOnTheWayTo = trip.Variation.Through;
+        var again = Plan(maps, OnFoot(West, East), trip.Variation);
+        Assert.Equal(RouteKind.Ground, again.Kind);
+        Assert.Contains("the way through its point no longer works", RouteChoice.Line(again));
     }
 
     [Fact]

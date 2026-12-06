@@ -65,6 +65,22 @@ public class TravelTimeTableTests
     }
 
     [Fact]
+    public void ACellTakesItsTimeOnlyFromPolygonsReallyInItFromTheirNearestPoint()
+    {
+        // A triangle of ground (a diagonal edge from (40, 0) to (0, 40)) over cells of 16 yalms: its bounds cover the far corner cell,
+        // the triangle doesn't (a wall's other side would get its time). A cell it reaches is timed from its point nearest the middle.
+        var triangle = new FloodPolygon(0, Vector3.Zero, Vector2.Zero, new Vector2(40, 40), [Vector2.Zero, new Vector2(40, 0), new Vector2(0, 40)]);
+        var cells = new TravelTimeGrid.Grid(Vector2.Zero, 16, 3, 3).Fill([triangle], (_, _, point) => Vector2.Distance(Vector2.Zero, point) / 10);
+        Assert.Equal(ZoneTimeGrid.None, cells[2 * 3 + 2]);
+        Assert.NotEqual(ZoneTimeGrid.None, cells[1 * 3 + 1]);
+        Assert.NotEqual(ZoneTimeGrid.None, cells[0 * 3 + 2]);
+        Assert.Equal(ZoneTimeGrid.Steps(Vector2.Distance(Vector2.Zero, new Vector2(20, 20)) / 10), cells[1 * 3 + 1]);
+        Assert.Equal(ZoneTimeGrid.Steps(Vector2.Distance(Vector2.Zero, new Vector2(36, 4)) / 10), cells[0 * 3 + 2]);
+        // The whole cell inside: timed from its own middle.
+        Assert.Equal(ZoneTimeGrid.Steps(Vector2.Distance(Vector2.Zero, new Vector2(8, 8)) / 10), cells[0]);
+    }
+
+    [Fact]
     public void AnAetheryteOffTheMapIsLeftOutWithItsReason()
     {
         using var ground = Build(Walled());

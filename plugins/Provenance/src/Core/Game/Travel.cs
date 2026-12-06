@@ -393,15 +393,7 @@ internal sealed unsafe partial class Travel
         if (Done || Current == State.Idle) return;
         // Before the loading screen's return: the clock needs to see the loading screen come.
         if (teleportClock.Frame(Seconds, Services.Condition[ConditionFlag.Casting], GameState.AreaLoads.Loading) is { } notTimed)
-        {
             Note($"{what}: teleport not timed: {notTimed}");
-            // The choice's teleport within the zone, its cast cut short: the trip walks on now, not after the arrival's wait.
-            if (inZoneChoice && Current == State.Arriving)
-            {
-                WalkInstead("its cast was cut short");
-                return;
-            }
-        }
         if (GameState.AreaLoads.Loading) return;
         var player = Services.Objects.LocalPlayer;
         switch (Current)
@@ -572,6 +564,14 @@ internal sealed unsafe partial class Travel
                     inZoneChoice = false;
                     if (teleportClock.Arrived(Seconds) is { } took) Measured?.Invoke(took);
                     Enter(State.WaitingForMap, 90);
+                    return;
+                }
+                // The choice's teleport within the zone, its cast cut short: the trip walks on now, not after the arrival's wait. Only once
+                // the clock says no cast runs any more: a casting flag that flickered mid-cast drops the measurement, but the teleport may
+                // still come.
+                if (!loaded && inZoneChoice && teleportClock.CastStopped(Seconds))
+                {
+                    WalkInstead("its cast was cut short");
                     return;
                 }
                 if (!loaded && !Services.Condition[ConditionFlag.Casting] && DateTime.UtcNow > deadline - TimeSpan.FromSeconds(30))

@@ -12,9 +12,10 @@ namespace Provenance.Core.Logic.Nav.Ground;
 
 /// <summary>
 /// A polygon a flood out from a point reached (<see cref="GroundMap.CostsFrom(Vector3, float, float)"/>): what getting into it cost
-/// (the search's yalms: length, swimming and links at their costs), where it was entered, and its bounds across.
+/// (the search's yalms: length, swimming and links at their costs), where it was entered, its bounds across and its corners across, in
+/// order (a Detour polygon is convex; null: only its bounds are known).
 /// </summary>
-public readonly record struct FloodPolygon(float Cost, Vector3 Entry, Vector2 Low, Vector2 High);
+public readonly record struct FloodPolygon(float Cost, Vector3 Entry, Vector2 Low, Vector2 High, IReadOnlyList<Vector2>? Corners = null);
 
 /// <summary>How well the tiles of a map join at their borders (<see cref="GroundMap.CheckBorders"/>).</summary>
 /// <param name="PortalEdges">Polygon edges on a tile border with a built tile that holds ground on the other side.</param>
@@ -1378,18 +1379,20 @@ public sealed class GroundMap : IDisposable
         return (a, b);
     }
 
-    /// <summary>A polygon's bounds across, for <see cref="CostsFrom(Vector3, float, float)"/> and <see cref="Footprints"/>.</summary>
+    /// <summary>A polygon's bounds and corners across, for <see cref="CostsFrom(Vector3, float, float)"/> and <see cref="Footprints"/>.</summary>
     private static FloodPolygon Footprint(DtMeshTile tile, DtPoly poly, float cost, Vector3 entry)
     {
         var low = new Vector2(float.MaxValue);
         var high = new Vector2(float.MinValue);
+        var corners = new Vector2[poly.vertCount];
         for (var v = 0; v < poly.vertCount; v++)
         {
             var c = Corner(tile.data, poly.verts[v]);
-            low = Vector2.Min(low, new Vector2(c.X, c.Z));
-            high = Vector2.Max(high, new Vector2(c.X, c.Z));
+            corners[v] = new Vector2(c.X, c.Z);
+            low = Vector2.Min(low, corners[v]);
+            high = Vector2.Max(high, corners[v]);
         }
-        return new FloodPolygon(cost, entry, low, high);
+        return new FloodPolygon(cost, entry, low, high, corners);
     }
 
     /// <summary>

@@ -738,6 +738,45 @@ public class NavMapsTests
     }
 
     [Fact]
+    public void ASavedMapIsStampedWithTodaysTileBuilderOnlyOnceEveryTileInItWasChecked()
+    {
+        // The teleport choice trusts another zone's saved map by its builder's stamp alone. A short visit to a map an older builder made
+        // checks only the tiles it comes to; the rest are saved as they were, so the old stamp stays until a visit has checked them all.
+        var setup = new Setup();
+        var at = new Vector3(8, 0, 8);
+        using (var first = setup.Maps())
+        {
+            first.Enter(Zone(), at);
+            Assert.True(first.WaitSettled(Long));
+        }
+        var made = ZoneArchive.FromBytes(setup.Store.Files[500]);
+        Assert.True(made.Tiles.Count > 1);
+        setup.Store.Files[500] = new ZoneArchive(500, made.Tiles.Values, made.Flight, TileFingerprint.BuilderVersion - 1).ToBytes();
+
+        setup.Gate = new ManualResetEventSlim(false);
+        setup.Arrived = 0;
+        using (var brief = setup.Maps(workers: 1))
+        {
+            brief.Enter(Zone(), at);
+            Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref setup.Arrived) == 1, Long));
+            brief.Leave();
+            setup.Gate.Set();
+            Assert.True(brief.WaitSettled(Long));
+        }
+        var afterBrief = ZoneArchive.FromBytes(setup.Store.Files[500]);
+        Assert.Equal(made.Tiles.Count, afterBrief.Tiles.Count);
+        Assert.Equal(TileFingerprint.BuilderVersion - 1, afterBrief.Builder);
+
+        setup.Gate = null;
+        using (var whole = setup.Maps())
+        {
+            whole.Enter(Zone(), at);
+            Assert.True(whole.WaitSettled(Long));
+        }
+        Assert.Equal(TileFingerprint.BuilderVersion, ZoneArchive.FromBytes(setup.Store.Files[500]).Builder);
+    }
+
+    [Fact]
     public void SwitchedOffNothingIsBuiltAndQuestionsSaySo()
     {
         var setup = new Setup();

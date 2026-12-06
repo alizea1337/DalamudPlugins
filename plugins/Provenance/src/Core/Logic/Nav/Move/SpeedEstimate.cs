@@ -79,9 +79,18 @@ public static class SpeedEstimate
         var others = book.Zones(character).Where(z => z.Zone != zone).ToList();
         var fly = Median(others.Select(z => z.Speeds.Fly));
         if (Read(unlockOf, zone) is not { } here) return new ZoneSpeeds(null, fly);
-        var ride = Median(others.Where(z => z.Speeds.Ride != null && Read(unlockOf, z.Zone) == here).Select(z => z.Speeds.Ride));
+        var ride = Median(others.Where(z => z.Speeds.Ride is { } speed && Read(unlockOf, z.Zone) == here && Fits(speed, here)).Select(z => z.Speeds.Ride));
         return new ZoneSpeeds(ride ?? (here == RideUnlock.All ? null : WithoutRidingMap), fly);
     }
+
+    /// <summary>
+    /// Every step unlocked rides at least this fast, fewer steps slower (between the assumed 12 and <see cref="WithoutRidingMap"/>; a
+    /// starting value). A zone measured on the wrong side of it for the steps it says (read wrongly, or its rides spoiled by a slow way)
+    /// doesn't count for another zone.
+    /// </summary>
+    public const float AllStepsFrom = 10.5f;
+
+    private static bool Fits(float speed, RideUnlock steps) => steps == RideUnlock.All ? speed >= AllStepsFrom : speed < AllStepsFrom;
 
     private static RideUnlock? Read(Func<uint, RideUnlock?> unlockOf, uint zone)
     {

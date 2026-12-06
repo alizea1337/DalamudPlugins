@@ -419,6 +419,7 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
                 lastNote = trip.Note;
                 Say(trip.Note);
             }
+            if (trip.TakeCreepLine() is { } creep) Note(creep);
         }
         if (order.Plan is { } again) StartPlanning(again);
 

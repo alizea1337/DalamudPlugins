@@ -673,8 +673,8 @@ public class NavCornerArcTests
                 // Once riding it never stops until it is there (but at the shared leg's second corner).
                 var standsHere = kind == Awkward.SharedShortLeg && Vector3.Distance(at with { Y = 0 }, way[2] with { Y = 0 }) < 1.5f;
                 if (phase == TripPhase.Walk && moving && !standsHere && Vector3.Distance(at with { Y = 0 }, way[^1] with { Y = 0 }) > 1.5f)
-                    Assert.True(order.Underway, $"{kind} at {framesPerSecond} fps (exact {exact}): stopped at {at}");
-                moving = phase == TripPhase.Walk && order.Underway;
+                    Assert.True(order.Underway(), $"{kind} at {framesPerSecond} fps (exact {exact}): stopped at {at}");
+                moving = phase == TripPhase.Walk && order.Underway();
             }
         }
     }

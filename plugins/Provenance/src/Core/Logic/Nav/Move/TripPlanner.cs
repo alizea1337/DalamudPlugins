@@ -423,6 +423,9 @@ public sealed record TripPlan(IReadOnlyList<TripLeg> Legs, bool MountFirst, stri
     /// <summary>The character this far (across) from where its forward take-off was planned from takes off straight up instead.</summary>
     private const float RampMoved = 1f;
 
+    /// <summary>The character this far (across) from where its forward take-off was planned from doesn't creep round to face it.</summary>
+    private const float CreepMoved = 0.2f;
+
     /// <summary>
     /// A forward take-off checked with the game's own collision ray: from the take-off spot (the character's feet, or the ground run's
     /// end) to the lift-off and on to the ramp's end (the ground run itself is the ground map's to judge: a ray along the ground would
@@ -440,7 +443,7 @@ public sealed record TripPlan(IReadOnlyList<TripLeg> Legs, bool MountFirst, stri
             var way = new Vector3(end.X - points[ramp.Spot].X, 0, end.Z - points[ramp.Spot].Z);
             var ahead = way.LengthSquared() > 1e-6f && Vector3.Dot(new Vector3(lift.X - position.X, 0, lift.Z - position.Z), Vector3.Normalize(way)) >= 1f;
             if (ahead && !crossesSolid(position, lift) && !crossesSolid(lift, end))
-                return TakingOffFrom(flight, ramp, [position, lift, end], ramp with { Spot = 0, End = 2, Run = 0, Upward = null });
+                return TakingOffFrom(flight, ramp, [position, lift, end], ramp with { Spot = 0, End = 2, Run = 0, Upward = null, CreepGround = 0 });
             if (!crossesSolid(position, end)) return TakingOffFrom(flight, ramp, [position, end], null);
             return Fail(L("There is no clear way from here to the start of the flight."));
         }
@@ -451,7 +454,9 @@ public sealed record TripPlan(IReadOnlyList<TripLeg> Legs, bool MountFirst, stri
         {
             if (points[0] == position) return this;
             var here = new List<Vector3>(points) { [0] = position };
-            return Reestimated(new List<TripLeg>(Legs) { [0] = flight with { Points = here } }, candidateFollows: true);
+            // The ground round the spot was looked at for a creep from where it was planned: moved further, it no longer tells.
+            var kept = Vector2.Distance(new(position.X, position.Z), new(points[0].X, points[0].Z)) > CreepMoved ? ramp with { CreepGround = 0 } : ramp;
+            return Reestimated(new List<TripLeg>(Legs) { [0] = flight with { Points = here, Ramp = kept } }, candidateFollows: true);
         }
         if (ramp.Upward is not { } up || crossesSolid(position, up[1]) || crossesSolid(up[1], up[2]))
             return Fail(L("There is no clear way from here to the start of the flight."));

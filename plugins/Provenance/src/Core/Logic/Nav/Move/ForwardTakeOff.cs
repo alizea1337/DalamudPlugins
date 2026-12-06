@@ -16,10 +16,38 @@ namespace Provenance.Core.Logic.Nav.Move;
 /// (<see cref="TripPlan.CheckFlightStart"/>): the character's spot, the free point over it, the ramp's end. Null where that isn't
 /// clear on the flight map either.
 /// </param>
-internal sealed record TakeOffRamp(int Spot, int End, float Run, float Length, IReadOnlyList<Vector3>? Upward)
+/// <param name="CreepGround">
+/// The ways round the character's spot (one bit for each of <see cref="CreepWays"/>, the first north) along which the map shows ground
+/// as far as a creep round to face the ramp can take it (<see cref="ForwardTakeOff.CreepGround"/>); 0: none, the take-off turns as it sets off.
+/// </param>
+internal sealed record TakeOffRamp(int Spot, int End, float Run, float Length, IReadOnlyList<Vector3>? Upward, uint CreepGround = 0)
 {
     /// <summary>The lift-off point's index: the corner before the ramp's end.</summary>
     public int Lift => End - 1;
+
+    /// <summary>The ways round the character's spot the ground is looked at for a creep (every 15 degrees).</summary>
+    public const int CreepWays = 24;
+
+    /// <summary>The way nearest <paramref name="heading"/> has ground for a creep.</summary>
+    public bool CreepsOn(float heading)
+    {
+        var way = (int)MathF.Round(Heading.Wrap(heading) / (2 * MathF.PI / CreepWays));
+        return (CreepGround >> ((way % CreepWays + CreepWays) % CreepWays) & 1) != 0;
+    }
+
+    /// <summary>
+    /// Every way from <paramref name="from"/> to <paramref name="to"/>, turning to <paramref name="side"/> (+1 or -1), has ground for a
+    /// creep: a character creeping round moves the way it faces as it comes round from one to the other.
+    /// </summary>
+    public bool CreepsRound(float from, float to, int side)
+    {
+        var turn = Heading.Wrap(to - from) * side;
+        if (turn < 0) turn += 2 * MathF.PI;
+        var step = 2 * MathF.PI / CreepWays;
+        for (var a = 0f; a < turn; a += step)
+            if (!CreepsOn(from + side * a)) return false;
+        return CreepsOn(to);
+    }
 
     /// <summary>For the debug log: how the flight starts.</summary>
     public string Line => FormattableString.Invariant($"takes off forward: a {Length:0}-yalm ramp{(Run > 0 ? $" after riding {Run:0.0} yalms" : "")}");
@@ -108,7 +136,7 @@ internal static class ForwardTakeOff
                 || !maps.AirTurnClear(lift, high) || !maps.AirTurnClear(high, end)) continue;
             IReadOnlyList<Vector3> corners = run > 0 ? [r.From, spot, lift] : [r.From, lift];
             IReadOnlyList<Vector3>? upward = maps.AirTurnClear(lifted, end) ? [r.From, lifted, end] : null;
-            return (corners, end, new TakeOffRamp(run > 0 ? 1 : 0, corners.Count, run, length, upward));
+            return (corners, end, new TakeOffRamp(run > 0 ? 1 : 0, corners.Count, run, length, upward, CreepGround(maps, r.From)));
         }
         return null;
     }
@@ -152,6 +180,47 @@ internal static class ForwardTakeOff
             height = under.At.Y;
         }
         return true;
+    }
+
+    /// <summary>
+    /// The ground round where the character stands is looked at this far out along each way for a creep (a creep ends
+    /// <see cref="Trip.CreepFarthest"/> from where it began, and a frame's step more may carry it a little further).
+    /// </summary>
+    private static readonly float[] CreepProbes = [0.45f, Trip.CreepFarthest + 0.1f];
+
+    /// <summary>Each look at the ground for a creep finds it at most this far above or below the one before (a slope, not a drop).</summary>
+    private const float CreepStep = 0.5f;
+
+    /// <summary>A look at the ground for a creep that the map answers further than this away across found no ground there.</summary>
+    private const float CreepAcross = 0.2f;
+
+    /// <summary>
+    /// The ways round <paramref name="from"/> (<see cref="TakeOffRamp.CreepWays"/>) along which the map shows walkable ground as far as a
+    /// creep round to face the ramp reaches, followed out from the spot (<see cref="TakeOffRamp.CreepGround"/>): the ramp's own ground check
+    /// looks along the ramp only, and a creep moves the way the character faces as it comes round, which may be over a ledge beside it.
+    /// </summary>
+    internal static uint CreepGround(ITripMaps maps, Vector3 from)
+    {
+        var ways = 0u;
+        for (var i = 0; i < TakeOffRamp.CreepWays; i++)
+        {
+            var d = Heading.Direction(i * 2 * MathF.PI / TakeOffRamp.CreepWays);
+            var height = from.Y;
+            var ground = true;
+            foreach (var along in CreepProbes)
+            {
+                var at = (from + d * along) with { Y = height };
+                if (maps.WallDistance(at, CreepAcross) is not { } under || Flat(under.At - at).Length() > CreepAcross
+                    || MathF.Abs(under.At.Y - height) > CreepStep)
+                {
+                    ground = false;
+                    break;
+                }
+                height = under.At.Y;
+            }
+            if (ground) ways |= 1u << i;
+        }
+        return ways;
     }
 
     /// <summary>The first yalms (across) of a flight's way from the ramp's end that must keep heading on, not back (<see cref="DoublesBack"/>).</summary>

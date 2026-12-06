@@ -372,6 +372,41 @@ public class MoveMeasuresTests
     }
 
     [Fact]
+    public void ACastCutShortIsSeenAsStoppedOnlyOnceNoCastHasRunForAWhile()
+    {
+        // The casting flag flickers off and on during the cast: the measurement is dropped, but the cast still runs, so the travel code
+        // must not walk on yet (the teleport may still come).
+        var flicker = new TeleportClock();
+        flicker.Cast(0, inZone: true);
+        var stoppedAt = double.NaN;
+        for (var t = 0.0; t < 9; t += 1 / 30.0)
+        {
+            flicker.Frame(t, t is < 2 or (>= 2.1 and < 5), false);
+            if (double.IsNaN(stoppedAt) && flicker.CastStopped(t)) stoppedAt = t;
+        }
+        Assert.InRange(stoppedAt, 7.9, 8.1);
+
+        // The cast ended and nothing loaded: stopped as soon as the clock gives up on it.
+        var interrupted = new TeleportClock();
+        interrupted.Cast(0, inZone: true);
+        stoppedAt = double.NaN;
+        for (var t = 0.0; t < 8; t += 1 / 30.0)
+        {
+            interrupted.Frame(t, t < 2, false);
+            if (double.IsNaN(stoppedAt) && interrupted.CastStopped(t)) stoppedAt = t;
+        }
+        Assert.InRange(stoppedAt, 5, 5.1);
+
+        // A cast that went through, and one cast afresh: never stopped.
+        var through = new TeleportClock();
+        through.Cast(0, inZone: true);
+        Frames(through, 0, 8.5, t => (t < 5, t >= 5.5));
+        Assert.False(through.CastStopped(8.5));
+        interrupted.Cast(10, inZone: true);
+        Assert.False(interrupted.CastStopped(20));
+    }
+
+    [Fact]
     public void ATeleportWhoseCastEndsWithoutALoadingScreenGivesNoSample()
     {
         // The cast was interrupted (moved, attacked) and the player cast again at once: the loading screen that follows

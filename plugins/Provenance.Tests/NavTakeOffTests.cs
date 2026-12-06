@@ -37,12 +37,14 @@ public class NavTakeOffTests
 
         /// <summary>A cliff's edge: no ground north of this (Z); null: ground everywhere.</summary>
         public float? Edge;
+        /// <summary>Ground beside the way that ends: no ground where this says so (a ledge's far side); null: none.</summary>
+        public Func<Vector3, bool>? Off;
         /// <summary>The flight map's way between two points where it isn't the straight one (null: as below).</summary>
         public Func<Vector3, Vector3, AirPath?>? Route;
 
         private bool Solid(Vector3 a, Vector3 b) => Boxes.Any(x => x.IntersectsSegment(a, b));
         private bool OnGround(Box3 box) => box.Min.Y <= 0.5f;
-        private bool PastEdge(Vector3 p) => Edge is { } edge && p.Z > edge;
+        private bool PastEdge(Vector3 p) => Edge is { } edge && p.Z > edge || Off?.Invoke(p) == true;
 
         public Task<NavAnswer<GroundPath?>> Walk(Vector3 from, Vector3 to, CancellationToken cancel)
             => Task.FromResult(new NavAnswer<GroundPath?>(NavStatus.Ready, new GroundPath(PathEnd.Complete, [from, to], polygons: 2)));
@@ -444,6 +446,36 @@ public class NavTakeOffTests
         Assert.True(MathF.Abs(Heading.Wrap(pilot.Frames[jump].Order.Heading - along)) <= 10 * Deg);
         Assert.True(MathF.Abs(Heading.Wrap(pilot.Facings[jump] - along)) <= 35 * Deg + 1e-3f, $"set off facing {pilot.Facings[jump] / Deg:0}");
         Assert.True(pilot.Frames[jump].T <= 1.5, $"turned for {pilot.Frames[jump].T:0.00} s");
+    }
+
+    [Fact]
+    public void TheCreepRoundBeforeATakeOffNeverLeadsOntoGroundTheMapDidntShow()
+    {
+        // The mount faces south of east (150 degrees), the ramp heads north, and the ground ends a little east of it from just south of
+        // it northwards (a ledge's corner). Creeping round the short way, through east, would carry it over that ledge as it comes round:
+        // it creeps round the long way, through south and west, over the ground the map shows.
+        var r = FromTheGround();
+        static bool OverTheLedge(Vector3 p) => p.X > 0.2f && p.Z > -0.15f;
+        var ledge = new Field { Off = OverTheLedge };
+        var plan = Plan(ledge, r, TripVariation.ExactMode);
+        Assert.NotNull(Flight(plan).Ramp);
+        var (trip, pilot) = TakeOff(plan, r, manual: false, facing: 150 * Deg);
+        var jump = pilot.Frames.FindIndex(f => f.Order.Press == TripPress.Jump);
+        Assert.True(jump > 0, "never crept round");
+        Assert.All(pilot.Frames.Take(jump), f => Assert.False(OverTheLedge(f.At), $"crept over the ledge to {f.At}"));
+        Assert.Contains(pilot.Frames.Take(jump), f => f.Order.Creep);
+        // The debug log says how far the creep really turned (to tune its input if the game turns nothing at so little).
+        Assert.Matches(@"^creep \(take-off: .*\): turned -?\d+ degrees in \d+\.\d\d s over \d+\.\d\d y$", trip.TakeCreepLine());
+
+        // A causeway with ledges on both sides, the mount facing over one: no creep at all (the take-off turns as it sets off, as before
+        // the creep).
+        var causeway = new Field { Off = p => MathF.Abs(p.X) > 0.05f };
+        plan = Plan(causeway, r, TripVariation.ExactMode);
+        Assert.NotNull(Flight(plan).Ramp);
+        (trip, pilot) = TakeOff(plan, r, manual: false, facing: 120 * Deg);
+        Assert.DoesNotContain(pilot.Frames, f => f.Order.Creep);
+        Assert.Equal(0, pilot.Frames.FindIndex(f => f.Order.Press == TripPress.Jump));
+        Assert.Equal("creep (take-off: no ground shown round the spot, turning as it sets off)", trip.TakeCreepLine());
     }
 
     [Theory]

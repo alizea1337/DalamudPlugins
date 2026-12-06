@@ -77,6 +77,20 @@ public class NavSpeedEstimateTests
     }
 
     [Fact]
+    public void AnotherZoneCountsOnlyWhenItsMeasuredSpeedFitsItsSteps()
+    {
+        // Zone 134 says every step yet was measured at 8.5 (a speed only fewer steps give: its steps were read wrongly, or a slow way
+        // spoiled its rides); zone 135 says the quest only yet was measured at 13. Neither counts: the other zones of the same steps do.
+        var book = Book((134, 8.5f, null), (138, 13.2f, null), (135, 13f, null), (137, 9.4f, null));
+        var unlock = new Dictionary<uint, RideUnlock?> { [134] = RideUnlock.All, [138] = RideUnlock.All, [135] = RideUnlock.Partly, [137] = RideUnlock.Partly };
+        Assert.Equal(13.2f, SpeedEstimate.Times(book, TripTimeModel.Starting, Me, 141, z => z == 141 ? RideUnlock.All : unlock.GetValueOrDefault(z)).RideSpeed, 3);
+        Assert.Equal(9.4f, SpeedEstimate.Times(book, TripTimeModel.Starting, Me, 140, z => z == 140 ? RideUnlock.Partly : unlock.GetValueOrDefault(z)).RideSpeed, 3);
+        // With only a misfit of the same steps measured: the steps' own speed.
+        var misfit = Book((134, 8.5f, null));
+        Assert.Equal(TripTimeModel.StartingRideSpeed, SpeedEstimate.Times(misfit, TripTimeModel.Starting, Me, 141, _ => RideUnlock.All).RideSpeed);
+    }
+
+    [Fact]
     public void WithNoZoneOfTheSameStepsTheStepsSpeedStands()
     {
         var book = Book((134, 13.5f, null));

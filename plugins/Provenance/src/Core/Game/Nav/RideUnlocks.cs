@@ -82,6 +82,16 @@ internal static unsafe class RideUnlocks
             items.Add(rows == 0 || maps == 0
                 ? CheckItem.Broken(feature, CheckKind.Data, what, rows == 0 ? "no speed row names a quest or unlock link" : "no riding map was found among the item actions", effect)
                 : CheckItem.Ok(feature, CheckKind.Data, what));
+            // Zones whose speed row names a quest but whose riding map wasn't found: their steps read as the quest alone. A long list
+            // after a patch says the riding maps' item actions have changed.
+            var questOnly = Services.Data.GetExcelSheet<TerritoryType>()
+                .Where(t => t.MountSpeed.ValueNullable?.Quest.RowId >= 0x10000 && !MapLinks().ContainsKey(t.PlaceName.RowId))
+                .Select(t => t.RowId).Order().ToList();
+            const int listed = 12;
+            items.Add(CheckItem.Ok(feature, CheckKind.Data, questOnly.Count == 0
+                ? "riding speed steps: every zone whose speed row names a quest has a riding map"
+                : $"riding speed steps: {questOnly.Count} zones whose speed row names a quest have no riding map found, read as the quest's step alone "
+                    + $"({string.Join(", ", questOnly.Take(listed))}{(questOnly.Count > listed ? ", …" : "")})"));
         }
         catch (Exception e)
         {
