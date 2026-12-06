@@ -1,0 +1,179 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+using Provenance.Core;
+using Provenance.Core.Data;
+using Provenance.Core.Game;
+using Provenance.Core.Logic.Catalog;
+using Provenance.Core.Logic.Character;
+using Provenance.Core.Logic.Crafting;
+using Provenance.Core.Logic.Planning;
+using Provenance.Modules.Workbench.Logic;
+using static Provenance.Core.Logic.Text.Loc;
+
+namespace Provenance.Modules.Workbench.Data;
+
+/// <summary>What the solver would do with the open recipe, as Raphael answered (or is still working out).</summary>
+/// <param name="Steps">The rotation's length.</param>
+/// <param name="Quality">The quality it ends at, -1 when Raphael didn't say.</param>
+/// <param name="MaxQuality">The recipe's most quality, -1 when Raphael didn't say.</param>
+/// <param name="HqPercent">How often it comes out HQ with the Good and Excellent steps that come along; null until worked out (or not needed).</param>
+internal sealed record SolverView(int Steps, int Quality, int MaxQuality, bool AimsForQuality, double? HqPercent, bool Reacting);
+
+/// <summary>
+/// The Crafter page's look at the open recipe: what the bags allow, the materials, what's in the way, and what the solver
+/// would do. Worked out on the framework thread, again when the bags, the recipe or the page's choices change.
+/// </summary>
+internal sealed class WorkbenchPreview(CoreContext core)
+{
+    private (uint Recipe, int Crafts, bool Many, bool Hq) shownFor;
+    private Dictionary<uint, int>? bags;
+    private Dictionary<uint, int> bagsHq = new();
+    private DateTime nextLook;
+    private Task<RaphaelSolution>? solving;
+    private RaphaelRequest? request;
+
+    private WorkbenchSettings Settings => core.Config.Workbench;
+
+    /// <summary>The open recipe as the catalogue knows it; null when none was seen, or Provenance can't craft it.</summary>
+    public RecipeInfo? Recipe { get; private set; }
+
+    /// <summary>The most crafts the bags allow.</summary>
+    public int Most { get; private set; }
+
+    /// <summary>The crafts the page asks for (the most the bags allow when that's picked), and what the bags lack for them.</summary>
+    public BagPlan? Wanted { get; private set; }
+
+    /// <summary>The recipe's own materials: per craft, in the bags, crafted first (for the crafts asked for).</summary>
+    public IReadOnlyList<BagMaterial> Materials { get; private set; } = [];
+
+    /// <summary>Why the character can't craft it now (job level, gearset); null when nothing is in the way.</summary>
+    public string? Blocker { get; private set; }
+
+    /// <summary>The rotation's numbers; null while Raphael works it out or when the character's stats aren't known.</summary>
+    public SolverView? Solver { get; private set; }
+
+    /// <summary>Why there's no rotation to show ("Check your character on the Character page", Raphael's answer), or null.</summary>
+    public string? SolverNote { get; private set; }
+
+    /// <summary>About how long the crafts asked for take, intermediate parts included; null when none can be made.</summary>
+    public TimeSpan? Duration { get; private set; }
+
+    /// <summary>The bags couldn't be read (still loading).</summary>
+    public bool BagsUnknown => bags == null;
+
+    /// <summary>Looks again: about once a second, at once when the recipe or the page's choices changed. Framework thread.</summary>
+    public void Refresh()
+    {
+        var now = DateTime.UtcNow;
+        var key = (Settings.Recipe, Settings.Crafts, Settings.AsManyAsPossible, Settings.AimForHq);
+        if (now < nextLook && key == shownFor) { UpdateSolver(); return; }
+        nextLook = now.AddSeconds(1);
+        var hq = new Dictionary<uint, int>();
+        var fresh = Stock.InBags(hq);
+        var changed = key != shownFor || !Same(fresh, bags) || !Same(hq, bagsHq);
+        shownFor = key;
+        bags = fresh;
+        bagsHq = hq;
+        if (changed) Plan();
+        UpdateSolver();
+    }
+
+    private void Plan()
+    {
+        var catalog = core.Plans.Catalog;
+        Recipe = catalog?.Recipe(Settings.Recipe);
+        Wanted = null;
+        Materials = [];
+        Most = 0;
+        Duration = null;
+        Blocker = null;
+        if (catalog == null || Recipe is not { } recipe || bags == null) return;
+        var options = core.Plans.OptionsFor(catalog);
+        Most = BagCrafts.Most(recipe, catalog, bags, options);
+        var crafts = Settings.AsManyAsPossible ? Math.Max(1, Most) : Settings.Crafts;
+        Wanted = BagCrafts.For(recipe, crafts, catalog, bags, options);
+        Materials = BagCrafts.Materials(Wanted, bags);
+        Blocker = JobBlocker(Wanted.Plan.CraftSteps.Select(l => l.Recipe!).Prepend(recipe));
+        if (Wanted.Fits)
+            Duration = Wanted.Plan.CraftSteps.Aggregate(TimeSpan.Zero, (sum, l) => sum + core.Plans.PerCraft(l.Recipe!, Hq(l.Recipe!)) * l.Crafts);
+        request = Request(recipe);
+        solving = request == null ? null : core.Raphael.Solve(request);
+    }
+
+    /// <summary>
+    /// The first of these recipes whose job can't craft it: not unlocked, too low, or no gearset to switch to (a master
+    /// book still to read is one of the plan's shortfalls). Null when every one can.
+    /// </summary>
+    public static string? JobBlocker(IEnumerable<RecipeInfo> recipes)
+    {
+        foreach (var recipe in recipes)
+        {
+            var level = PlanService.JobLevel(recipe.Job);
+            if (level <= 0) return L($"This character hasn't unlocked {recipe.Job}.");
+            if (level < recipe.Level) return L($"Needs {recipe.Job} level {recipe.Level}; yours is {level}.");
+            if (GameState.BestGearset(recipe.Job.ClassJobId()) < 0) return L($"Save a gearset for {recipe.Job} to craft this recipe.");
+        }
+        return null;
+    }
+
+    /// <summary>Aims for quality: the page says so and the recipe can come out HQ.</summary>
+    public bool Hq(RecipeInfo recipe) => Settings.AimForHq && recipe.CanHq;
+
+    /// <summary>
+    /// The rotation request the crafter will make, as near as the page can tell before it starts: the stats of the job's
+    /// gearset from the last character check, the food and medicine picked that are in the bags, the HQ ingredients in the
+    /// bags, specialist actions only with enough Crafter's Delineations.
+    /// </summary>
+    private RaphaelRequest? Request(RecipeInfo recipe)
+    {
+        var job = core.Plans.Profile?.Job(recipe.Job.ClassJobId());
+        if (job == null || job.Source == StatSource.None || job.Stats.Length < 3 || job.Level <= 0) return null;
+        var hq = Hq(recipe);
+        int[]? hqIn = hq
+            ? recipe.Ingredients.Where(i => !Items.IsCrystal(i.ItemId) && GameState.CanBeHq(i.ItemId))
+                .Select(i => Math.Min(i.Amount, bagsHq.GetValueOrDefault(i.ItemId))).ToArray()
+            : null;
+        var specialist = core.Config.Crafting.UseSpecialistActions && job.Specialist && GameState.Delineations >= 2;
+        var (food, medicine) = core.Config.Consumables.For(Discipline.Hand);
+        var foodId = food.ItemId != 0 && GameState.BagCount(food.ItemId) > 0 ? food.ItemId : 0;
+        var potionId = medicine.ItemId != 0 && GameState.BagCount(medicine.ItemId) > 0 ? medicine.ItemId : 0;
+        return new RaphaelRequest(recipe.RecipeId, job.Level, job.Stats[0], job.Stats[1], job.Stats[2], job.Manipulation, specialist,
+            hq ? null : 0, hqIn, 0,
+            foodId, foodId != 0 && food.Hq && GameState.BagCount(foodId, true) > 0,
+            potionId, potionId != 0 && medicine.Hq && GameState.BagCount(potionId, true) > 0);
+    }
+
+    private void UpdateSolver()
+    {
+        Solver = null;
+        if (Recipe == null) { SolverNote = null; return; }
+        if (request == null || solving == null) { SolverNote = L($"Check your character on the Character page so the solver knows {Recipe.Job}'s stats."); return; }
+        if (!solving.IsCompleted) { SolverNote = L("Working out the rotation…"); return; }
+        if (!solving.IsCompletedSuccessfully)
+        {
+            var why = solving.Exception?.GetBaseException().Message ?? "";
+            SolverNote = Hq(Recipe) ? L($"No rotation for this recipe with {Recipe.Job}'s gear: {why}") : L("Raphael found no rotation, so each craft is finished with Basic Synthesis.");
+            return;
+        }
+        SolverNote = null;
+        var solution = solving.Result;
+        var aims = Hq(Recipe);
+        double? chance = null;
+        var react = core.Config.Crafting.ReactToConditions;
+        if (aims && solution is { ReachesMax: false, MaxQuality: > 0 } && CraftActions.NormalConditions(Recipe.RecipeId)
+            && core.Raphael.HqEstimateFor(request, solution, react) is { } estimate)
+            chance = estimate.HqPercent;
+        Solver = new SolverView(solution.Actions.Count, solution.FinalQuality, solution.MaxQuality, aims, chance, react && core.Raphael.Server.Works);
+    }
+
+    private static bool Same(IReadOnlyDictionary<uint, int>? a, IReadOnlyDictionary<uint, int>? b)
+    {
+        if (a == null || b == null) return a == b;
+        if (a.Count != b.Count) return false;
+        foreach (var (id, n) in a)
+            if (b.GetValueOrDefault(id) != n) return false;
+        return true;
+    }
+}

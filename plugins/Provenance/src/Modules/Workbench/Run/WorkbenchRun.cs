@@ -1,0 +1,282 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Dalamud.Game.ClientState.Conditions;
+using Provenance.Core;
+using Provenance.Core.Data;
+using Provenance.Core.Game;
+using Provenance.Core.Logic.Catalog;
+using Provenance.Core.Logic.Run;
+using Provenance.Core.Logic.Scrips;
+using Provenance.Core.Workers;
+using Provenance.Modules.Workbench.Data;
+using Provenance.Modules.Workbench.Logic;
+using static Provenance.Core.Logic.Text.Loc;
+
+namespace Provenance.Modules.Workbench.Run;
+
+/// <summary>
+/// The Crafter page's run: the open recipe crafted a number of times from what's in the bags, intermediate parts first,
+/// with the core's crafter (job and gearset, repair, materia, food and medicine, a Raphael rotation, the synthesis).
+/// Nothing is gathered, bought or fetched. Pause and stop land between crafts. Framework thread.
+/// </summary>
+internal sealed class WorkbenchRun : IActivity
+{
+    public const string Key = "workbench";
+
+    /// <summary>How long a loading screen may last before the run gives up.</summary>
+    private static readonly TimeSpan LoadingLimit = TimeSpan.FromMinutes(2);
+
+    private readonly CoreContext core;
+    private readonly Crafter crafter;
+    private readonly List<(DateTime At, string Text, bool Problem)> lines = new();
+    private bool active;
+    private ulong character;
+    private DateTime started, loadingSince;
+    private string? stopReason;
+    private bool stopProblem;
+
+    public WorkbenchRun(CoreContext core)
+    {
+        this.core = core;
+        crafter = new Crafter(core, Note);
+    }
+
+    public string Name => Key;
+    public string BusyMessage => L("The Crafter page is crafting; stop it first.");
+    public bool Active => active;
+    public bool Paused { get; private set; }
+    public bool Pausing { get; private set; }
+
+    /// <summary>A stop waits for the craft under way to finish.</summary>
+    public bool Stopping => Active && stopReason != null;
+    public bool Working => Active && !Paused;
+    public bool Problem { get; private set; }
+    public string Status { get; private set; } = "";
+    public string? StatusLine => Active ? Status : null;
+
+    /// <summary>The recipe this run crafts (the last run's once it ended); null before the first.</summary>
+    public RecipeInfo? Target { get; private set; }
+
+    /// <summary>Crafts of the recipe asked for.</summary>
+    public int Wanted { get; private set; }
+
+    /// <summary>Crafts of the recipe made so far (intermediate parts not counted).</summary>
+    public int Done
+    {
+        get
+        {
+            if (Target is not { } target) return 0;
+            var done = crafter.History.Where(h => h.Job.Recipe.RecipeId == target.RecipeId).Sum(h => h.Done);
+            return done + (crafter.Current?.Recipe.RecipeId == target.RecipeId ? crafter.DoneThisRecipe : 0);
+        }
+    }
+
+    /// <summary>The crafter, for the craft under way and what's still to come.</summary>
+    public Crafter Crafter => crafter;
+
+    public TimeSpan? Elapsed => Active ? DateTime.UtcNow - started : null;
+
+    /// <summary>What the run did, oldest first (the last 50 lines).</summary>
+    public IReadOnlyList<(DateTime At, string Text, bool Problem)> Lines => lines;
+
+    /// <summary>
+    /// Starts crafting <paramref name="recipe"/> <paramref name="crafts"/> times (null: as many as the bags allow), from the
+    /// bags as they are now. A reason when it can't.
+    /// </summary>
+    public string? Start(RecipeInfo? recipe, int? crafts, bool aimForHq)
+    {
+        if (Active) return BusyMessage;
+        if (core.Activities.Blocker(this) is { } busy) return busy;
+        if (OtherPlugins.StartBlocker(lookFirst: true) is { } conflict) return conflict;
+        if (core.PlaceTest.Running) return L("Finish the trip on the Places page first.");
+        if (!Services.ClientState.IsLoggedIn || !Services.PlayerState.IsLoaded || Services.Objects.LocalPlayer is not { } player) return L("Wait for your character to finish loading.");
+        if (GameState.InDuty || player.IsDead) return L("Craft outside a duty, with your character ready to act.");
+        if (core.Plans.Catalog is not { } catalog) return L("The game data is still loading.");
+        if (recipe == null) return L("Open the recipe in the game's crafting log first.");
+        if (Raphael.ExecutablePath() == null) return L("Provenance's crafting solver (raphael-cli.exe) is missing next to it. Reinstalling Provenance brings it back.");
+        if (Services.Condition[ConditionFlag.ExecutingCraftingAction] || Interact.IsOpen("Synthesis")) return L("Finish your current synthesis first.");
+        if (WorkbenchPreview.JobBlocker([recipe]) is { } job) return job;
+        var min = core.Config.Security.MinFreeSlots;
+        if (FullBags.SlotStop(Stock.FreeSlots(), min, false)) return L($"Only {min} inventory slots left: make some room first.");
+        if (Stock.InBags() is not { } bags) return L("Wait for your bags to finish loading.");
+        var options = core.Plans.OptionsFor(catalog);
+        var most = BagCrafts.Most(recipe, catalog, bags, options);
+        var count = crafts ?? most;
+        var plan = BagCrafts.For(recipe, Math.Max(1, count), catalog, bags, options);
+        if (!plan.Fits)
+        {
+            if (most > 0) return most == 1 ? L("Your bags hold enough for only 1 craft.") : L($"Your bags hold enough for only {most} crafts.");
+            var first = plan.Short[0];
+            return first.Reason is { } why ? L($"{catalog.ItemName(first.ItemId)}: {why}.") : L($"Your bags lack {first.Missing}× {catalog.ItemName(first.ItemId)} for one craft.");
+        }
+        // The parts' jobs too: the planner only asks for their levels, the crafter needs a gearset for each.
+        if (WorkbenchPreview.JobBlocker(plan.Plan.CraftSteps.Select(l => l.Recipe!)) is { } partJob) return partJob;
+
+        var jobs = plan.Plan.CraftSteps.Select(l => new CraftJob(l.Recipe!, l.Crafts, aimForHq && l.Recipe!.CanHq)).ToList();
+        core.Plans.CheckCharacter();
+        character = Services.PlayerState.ContentId;
+        Target = recipe;
+        Wanted = plan.Crafts;
+        active = true;
+        Paused = Pausing = false;
+        Problem = false;
+        stopReason = null;
+        started = DateTime.UtcNow;
+        loadingSince = default;
+        lines.Clear();
+        core.Config.LastLoop = Key;
+        core.Config.Save();
+        DebugLog.BeginSession(Key);
+        DebugLog.Write(Key, $"recipe {recipe.RecipeId} (item {recipe.ItemId}), {plan.Crafts} crafts, HQ {aimForHq}, jobs [{string.Join(", ", jobs.Select(j => $"{j.Recipe.RecipeId}x{j.Crafts}{(j.Hq ? " HQ" : "")}"))}]");
+        var name = catalog.ItemName(recipe.ItemId);
+        var parts = jobs.Count - 1;
+        Note(parts == 0 ? L($"Crafting {plan.Crafts}× {name} from your bags.")
+            : parts == 1 ? L($"Crafting {plan.Crafts}× {name} from your bags, with 1 part made first.")
+            : L($"Crafting {plan.Crafts}× {name} from your bags, with {parts} parts made first."));
+        crafter.Begin(jobs);
+        Status = L("Crafting");
+        return null;
+    }
+
+    public void Tick()
+    {
+        if (!Active) return;
+        if (Paused)
+        {
+            // Nothing acts while paused, but a log-out or another character still ends the run.
+            var who = Services.PlayerState.IsLoaded ? Services.PlayerState.ContentId : 0;
+            if (!Services.ClientState.IsLoggedIn || who != 0 && who != character) Stop(L("The character changed or logged out."), true, true);
+            return;
+        }
+        // The checks come first, so nothing acts in a duty, knocked out or on a loading screen (after a resume too).
+        if (!Check(DateTime.UtcNow) || !Active) return;
+        crafter.Tick();
+        if (!Pausing && stopReason == null && crafter.Status.Length > 0) Status = crafter.Status;
+        if (crafter.Finished) { Finished(); return; }
+        if (crafter.IsPaused)
+        {
+            if (stopReason != null) { Finish(stopReason, stopProblem); return; }
+            if (Pausing) { Pausing = false; Paused = true; Status = L("Paused"); Note(L("Paused.")); }
+        }
+    }
+
+    /// <summary>
+    /// The checks that stop the run: logged out, another character, a loading screen too long, a duty, a knock-out, full
+    /// bags, the time limit. False while the crafter must hold still this frame (a loading screen, or the run ended).
+    /// </summary>
+    private bool Check(DateTime now)
+    {
+        var who = Services.PlayerState.IsLoaded ? Services.PlayerState.ContentId : 0;
+        if (!Services.ClientState.IsLoggedIn || Services.Condition[ConditionFlag.LoggingOut] || who != 0 && who != character)
+        {
+            Stop(L("The character changed or logged out."), true, true);
+            return false;
+        }
+        var player = Services.Objects.LocalPlayer;
+        if (who == 0 || player == null || Services.Condition[ConditionFlag.BetweenAreas] || Services.Condition[ConditionFlag.BetweenAreas51])
+        {
+            if (loadingSince == default) loadingSince = now;
+            if (now - loadingSince > LoadingLimit) Stop(L("The area did not finish loading."), true, true);
+            return false;
+        }
+        loadingSince = default;
+        if (GameState.InDuty || player.IsDead)
+        {
+            Stop(L("Your character can no longer craft here."), true, true);
+            return false;
+        }
+        // These two stop after the craft under way: the crafter goes on until it lands between crafts.
+        var min = core.Config.Security.MinFreeSlots;
+        if (stopReason == null && !crafter.ExtractingMateria && FullBags.SlotStop(Stock.FreeSlots(), min, false))
+            Stop(L($"Only {min} inventory slots left."), true);
+        var minutes = core.Config.Security.MaxRunMinutes;
+        if (stopReason == null && minutes > 0 && now - started > TimeSpan.FromMinutes(minutes))
+            Stop(L($"The run reached its time limit of {minutes} minutes (Security tab)."), true);
+        return true;
+    }
+
+    private void Finished()
+    {
+        var catalog = core.Plans.Catalog;
+        foreach (var (job, _, skipped) in crafter.History.Where(h => h.Skipped != null))
+            Note(L($"Not crafted: {catalog?.ItemName(job.Recipe.ItemId)} ({skipped})."), true);
+        if (crafter.Failure is { } why) { Finish(why, true); return; }
+        if (stopReason != null) { Finish(stopReason, stopProblem); return; }
+        var done = Done;
+        var name = Target is { } t && catalog != null ? catalog.ItemName(t.ItemId) : "";
+        Finish(done == Wanted ? L($"Done: crafted {done}× {name}.") : L($"Crafted {done} of {Wanted}× {name}."), done < Wanted);
+    }
+
+    /// <summary>Pauses after the craft under way (at once between crafts).</summary>
+    public void Pause()
+    {
+        if (!Active || Paused || Pausing || Stopping) return;
+        Pausing = true;
+        Status = L("Pausing after this craft");
+        Note(L("Pause asked for; finishing the craft under way first."));
+        crafter.RequestPause();
+    }
+
+    /// <summary>Paused from outside (the character didn't stand up): as the Pause button, with the reason in the log.</summary>
+    public bool PauseFor(string reason)
+    {
+        if (!Working) return false;
+        Pause();
+        Note(reason, true);
+        return true;
+    }
+
+    public void Resume()
+    {
+        // A stop on its way stays on its way: resuming would let the crafter carry on past it.
+        if (!Active || !(Paused || Pausing) || Stopping) return;
+        if (OtherPlugins.StartBlocker(lookFirst: true) is { } conflict) { Note(conflict, true); Services.Chat.PrintError("[Provenance] " + conflict); return; }
+        Paused = Pausing = false;
+        Note(L("Resumed."));
+        crafter.Resume();
+        Status = L("Crafting");
+    }
+
+    /// <summary>
+    /// Stops: after the craft under way, so no materials are lost; at once with <paramref name="now"/> (the security
+    /// checks), or when nothing is being crafted.
+    /// </summary>
+    public void Stop(string? reason = null, bool problem = false, bool now = false)
+    {
+        if (!Active) return;
+        reason ??= L("Stopped.");
+        if (!now && !Paused && crafter.Started && !crafter.Finished && !crafter.IsPaused)
+        {
+            stopReason = reason;
+            stopProblem = problem;
+            Status = L("Stopping after this craft");
+            crafter.RequestPause();
+            return;
+        }
+        Finish(reason, problem);
+    }
+
+    private void Finish(string reason, bool problem)
+    {
+        crafter.Release("the Crafter page's run ended");
+        active = false;
+        Paused = Pausing = false;
+        stopReason = null;
+        Problem = problem;
+        Status = problem ? L($"Stopped: {reason}") : reason;
+        Note(reason, problem);
+    }
+
+    public void Note(string text) => Note(text, false);
+
+    private void Note(string text, bool problem)
+    {
+        DebugLog.Write(Key, text);
+        if (lines.Count > 0 && lines[^1].Text == text) return;
+        lines.Add((DateTime.UtcNow, text, problem));
+        if (lines.Count > 50) lines.RemoveAt(0);
+    }
+
+    public void Unload() => Stop(L("Provenance was unloaded."), true, true);
+}

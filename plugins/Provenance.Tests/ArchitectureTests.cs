@@ -44,6 +44,7 @@ public class ArchitectureTests
         ("GrandCompany", "GrandCompany"),
         ("Ocean", "Ocean"),
         ("Diadem", "Diadem"),
+        ("Workbench", "Workbench"),
     };
 
     /// <summary>The folders a module may have, each a namespace of its own.</summary>

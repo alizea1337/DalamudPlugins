@@ -36,6 +36,8 @@ public sealed class Configuration : IPluginConfiguration
     public List<uint> LogbookCraftJobs { get; set; } = new();
     public Modules.Ocean.OceanSettings Ocean { get; set; } = new();
     public Modules.Diadem.DiademSettings Diadem { get; set; } = new();
+    /// <summary>The Crafter page: the recipe open in the crafting log, how many, and whether to aim for HQ.</summary>
+    public Modules.Workbench.WorkbenchSettings Workbench { get; set; } = new();
     /// <summary>What was started last ("order", "cosmic", "deliveries", "tribes"): the compact strip shows that one when nothing runs.</summary>
     public string LastLoop { get; set; } = "";
     public ConsumableSettings Consumables { get; set; } = new();
@@ -112,6 +114,8 @@ public sealed class Configuration : IPluginConfiguration
         c.Diadem.Shopping.RemoveAll(w => w == null || w.ItemId == 0 || w.Count <= 0);
         foreach (var wish in c.Diadem.Shopping) wish.Count = Math.Min(999, wish.Count);
         c.Diadem.GatherCount = Math.Clamp(c.Diadem.GatherCount, 1, 9999);
+        c.Workbench ??= new();
+        c.Workbench.Crafts = Math.Clamp(c.Workbench.Crafts, 1, Modules.Workbench.Logic.BagCrafts.Limit);
         c.Tribes.LeftOut ??= new();
         c.GrandCompany ??= new();
         c.Consumables ??= new();

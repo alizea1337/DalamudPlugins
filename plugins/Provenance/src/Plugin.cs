@@ -41,6 +41,7 @@ public sealed class Plugin : IDalamudPlugin
     internal Modules.Deliveries.DeliveriesModule Deliveries { get; }
     internal Modules.Tribes.TribesModule Tribes { get; }
     internal Modules.GrandCompany.GrandCompanyModule GrandCompany { get; }
+    internal Modules.Workbench.WorkbenchModule Workbench { get; }
     /// <summary>The order run (the commands start, pause and stop it).</summary>
     private RunEngine Runs => Orders.Runs;
     /// <summary>
@@ -117,6 +118,7 @@ public sealed class Plugin : IDalamudPlugin
         Deliveries = new Modules.Deliveries.DeliveriesModule(Context);
         Tribes = new Modules.Tribes.TribesModule(Context);
         GrandCompany = new Modules.GrandCompany.GrandCompanyModule(Context);
+        Workbench = new Modules.Workbench.WorkbenchModule(Context);
         // In the order they tick.
         Context.Add(Orders);
         Context.Add(Logbook);
@@ -126,6 +128,7 @@ public sealed class Plugin : IDalamudPlugin
         Context.Add(Deliveries);
         Context.Add(Tribes);
         Context.Add(GrandCompany);
+        Context.Add(Workbench);
         // The Run page shows the order run's log between runs too: a note with nothing under way goes there.
         Activities.NotesWhenIdle = Runs;
         // Cutscenes: the game's own skip, triggered only while the delivery run waits out a hand-over or the allied
@@ -148,7 +151,7 @@ public sealed class Plugin : IDalamudPlugin
         Context.Mover.StoppedByPlayer += StoppedByPlayer;
         Main = new MainWindow(Context, new NavGroup[]
         {
-            new(null, new Page[] { Orders.BrowsePage, Orders.PlanPage, Orders.RunPage }),
+            new(null, new Page[] { Orders.BrowsePage, Orders.PlanPage, Orders.RunPage, Workbench.Page }),
             new("Expeditions", new Page[]
             {
                 Cosmic.Page,
