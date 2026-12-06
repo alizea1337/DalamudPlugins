@@ -275,11 +275,11 @@ for gil or reduce still comes from there first; the scrip exchange is the last r
 ### Which collectables does it use?
 
 For gathered scrips, up to four kinds at once: the least work per scrip, and the others that take at most three
-times as much. When the quickest is on a timed node, the quickest one from a normal node always joins, so the
-run doesn't stand waiting for one window. It gathers whichever it can now, preferring open timed nodes, and the
-round ends as soon as the collectables in your bags pay what is short. Collectables of these kinds you already
-have count too (while *Inventory and crystals* counts as stock). Crafted scrips still use one recipe, and fish
-are not used.
+times as much. When the quickest is on a timed node, the quickest one from a normal node joins (when your jobs
+can gather one), so the run doesn't stand waiting for one window. It gathers whichever it can now, preferring
+open timed nodes, and the round ends as soon as the collectables in your bags pay what is short. Collectables of
+these kinds you already have count too (while *Inventory and crystals* counts as stock). Crafted scrips still use
+one recipe, and fish are not used.
 
 If every node left is closed for a long while and what you have gathered would already buy something, the run
 turns it in early, buys, and starts the next round.
@@ -291,8 +291,9 @@ first), earns up to the cap again, and buys again until everything is in.
 
 Collectables don't stack either: each takes a bag slot. A round plans no more than your bags hold (keeping the
 free slots from Settings and a few more), and ends early when the bags are nearly full of collectables. The run
-turns them in, buys what it can and goes on with the next round. With room for fewer than five, it stops and
-asks you to free some slots.
+turns them in, buys what it can and goes on with the next round. With room for fewer than five, it first turns in
+the collectables for the round already in your bags; with none to turn in, it stops and asks you to free some
+slots.
 
 ### Which scrip exchange does it use?
 

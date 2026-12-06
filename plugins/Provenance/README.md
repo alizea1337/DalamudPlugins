@@ -94,10 +94,10 @@ supplies, safety and the interface with the real settings; *Take the tour again*
   (Settings), a run that is short of scrips first makes or gathers collectables your jobs can handle,
   turns them in at a collectable appraiser, then buys what the order needs; past the 4,000 cap it
   earns and buys in rounds. Gathered scrips are earned with up to four kinds of collectable at once
-  (always one from a normal node when the quickest is a timed one): the run gathers whichever it can
-  now and ends the round as soon as the collectables in your bags pay what is short. Collectables
-  don't stack, so a round ends early when the bags are nearly full, and the next round earns the rest.
-  Crafted scrips still use one recipe. Fish are not used for scrips.
+  (with one from a normal node when the quickest is a timed one and your jobs can gather one): the run
+  gathers whichever it can now and ends the round as soon as the collectables in your bags pay what is
+  short. Collectables don't stack, so a round ends early when the bags are nearly full, and the next
+  round earns the rest. Crafted scrips still use one recipe. Fish are not used for scrips.
 - **Monster drops**: items only monsters drop are farmed with a basic combo on the combat job picked
   in Settings, in its highest item level gearset, one monster at a time. With Gysahl Greens in your
   bags the chocobo is called and put in the stance you pick (attacker by default). Spawn areas
