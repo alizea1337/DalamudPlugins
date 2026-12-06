@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.35.1
+
+**Update notices, and fights finished before a run stops**
+
+- **Update notices.** After Provenance updates, a notice says so once, with *What's new* showing what changed. When a newer version is out, a notice offers *What's new* and *Open installer*. Settings → General → *Tell me about new versions* switches the check off; it only reads Provenance's own version list on GitHub.
+- **Fights finished first.** In Logbook and Grand Company runs, a fight that is under way is now finished before a sale, a pause or the one-hour limit stops the run, instead of the character walking off mid-fight. If the fight goes on for more than two minutes, the run stops with a clear reason.
+
 ## 0.35.0
 
 **Trips that look like a player's, quicker teleports, and staying active during runs**
