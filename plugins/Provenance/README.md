@@ -115,7 +115,8 @@ supplies, safety and the interface with the real settings; *Take the tour again*
 - **Logbook** under *Expeditions* shows the Crafting Log, the combined Miner and Botanist Gathering Log, and
   the Fish Guide. Choose a tab and select *Start missing entries*. Provenance works from your character's
   in-game records. It makes each missing recipe on its own class, gathers nearby discoveries, and uses the
-  target fish's bait, time and weather. It can wait for the next known window within your Security run time
+  target fish's bait, time and weather. On the Crafting Log it plans up to eight missing recipes together, so one
+  trip gathers for all of them, and works on other recipes while a timed node is closed. It can wait for the next known window within your Security run time
   limit. With fewer than 10 bag slots free, it can sell spare items from the current run to an NPC vendor.
   *Sell spare Logbook items* is on by default across all three tabs. *Start a Fish Guide voyage* chooses a
   sailing where you can catch a missing fish.

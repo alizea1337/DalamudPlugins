@@ -394,6 +394,14 @@ item or bringing it out of storage does not earn that record. Logbook can use ma
 If two crafters have recipes for the same item, each recipe earns its own check mark. A shared Miner and
 Botanist discovery counts once.
 
+### Does Logbook craft one recipe at a time?
+
+On the Crafting Log it plans up to eight missing recipes together, so one visit to a gathering point gathers for
+all of them, and counts each recipe as soon as the game records it. Recipes that share materials or a timed node
+go together first, and a batch stays within your free bag slots and the gil limit in Security. A recipe that
+can't be made is left out with the reason, and the rest go on. If a whole batch fails, Logbook tries its recipes
+one at a time.
+
 ### What does Logbook sell when my bags are nearly full?
 
 With fewer than 10 bag slots free, Logbook visits an NPC vendor to sell spare items it crafted, gathered or
@@ -412,7 +420,9 @@ If you reach your free-slot limit at sea, it puts the rod away and waits for any
 
 Logbook works on entries available now before waiting for a known gathering or fishing window. If that
 window opens beyond your run time limit in Security, the expedition pauses and shows its local opening
-time. With no limit set, it waits until the window opens. Fish caught on an Ocean Fishing voyage count in
+time. With no limit set, it waits until the window opens. On the Crafting Log, when only closed timed nodes
+are left for a batch and other missing recipes can be worked on, Logbook turns to those meanwhile and comes back a
+few minutes before the node opens. Fish caught on an Ocean Fishing voyage count in
 the Fishing tab. *Start a Fish Guide voyage* chooses a route with missing, reachable species and hands the trip to Ocean Fishing.
 
 ## Custom Deliveries
