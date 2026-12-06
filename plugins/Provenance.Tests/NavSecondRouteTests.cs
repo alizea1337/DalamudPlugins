@@ -141,6 +141,38 @@ public class NavSecondRouteTests
         Assert.Equal(new HashSet<int> { 1, -1 }, sides);
     }
 
+    /// <summary>
+    /// A main street (z -6 to 6) between blocks, with a kiosk 120 yalms long in its middle (z -3 to 3): two lanes past it, alike. A
+    /// parallel street runs 100 yalms north, joined to the main street only at the blocks' ends (x beyond 125).
+    /// </summary>
+    private static ZoneScene Street() => new ZoneScene.Builder()
+        .Floor(-150, -150, 150, 150, 0)
+        .Block(new Vector3(-125, 0, 6), new Vector3(125, 6, 95))
+        .Block(new Vector3(-150, 0, 105), new Vector3(150, 6, 150))
+        .Block(new Vector3(-150, 0, -150), new Vector3(150, 6, -6))
+        .Block(new Vector3(-60, 0, -3), new Vector3(60, 6, 3))
+        .Build();
+
+    [Fact]
+    public void InAStreetTheSecondWayTakesTheOtherLaneNotTheParallelStreet()
+    {
+        // Real zones (navlab secondroutes, December 2026): with the first line's polygons and surroundings weighed 5 times over, the search
+        // kept clear of the first way's whole length, going a street or more away: 40 to 65 % longer in cities, mostly outside the leeway
+        // (here the street 100 yalms north, 60 % longer). At twice their cost it takes the other lane past the kiosk, sharing the main
+        // street's ends.
+        using var ground = Build(Street());
+        var maps = new GroundMaps(ground);
+        var (from, to) = (new Vector3(-140, 0, 0), new Vector3(140, 0, 0));
+        var first = ground.FindPath(from, to);
+        Assert.Equal(PathEnd.Complete, first.End);
+        var second = ground.FindPath(from, to, rules: new NavRules { Avoid = new AvoidLine(first.Corners) });
+        Assert.Equal(PathEnd.Complete, second.End);
+        Assert.Equal(-Side(first.Corners), Side(second.Corners));
+        Assert.True(second.Corners.Max(p => p.Z) < 10, string.Join(" ", second.Corners));
+        var plan = Plan(maps, OnFoot(from, to), new TripVariation(3));
+        Assert.Contains(plan.Candidates, c => c.Kind == RouteKind.SecondGround);
+    }
+
     [Fact]
     public void WhereTheSearchRoundTheLineFindsNothingElseAViaPointToOneSideDoes()
     {
@@ -175,12 +207,13 @@ public class NavSecondRouteTests
         Assert.Contains("second ground: it only swings wide of the first", RouteChoice.Line(one));
 
         // A wall with a narrow gap at its north end (too narrow to swing wide in) and open ground round its south end: round the south
-        // is another way, but nearly twice as long, far outside the leeway.
+        // is another way, but far outside the leeway. (From 30 yalms out: from 20, with the avoid line's cost as tuned on real zones, the
+        // search keeps to the gap, and the way round the south isn't looked at.)
         using var slow = Build(new ZoneScene.Builder()
             .Floor(-60, -60, 60, 60, 0)
             .Block(new Vector3(-0.5f, 0, 10), new Vector3(0.5f, 6, 52))
             .Build());
-        var far = Plan(new GroundMaps(slow), OnFoot(new Vector3(-20, 0, 45), new Vector3(20, 0, 45)), new TripVariation(3));
+        var far = Plan(new GroundMaps(slow), OnFoot(new Vector3(-30, 0, 50), new Vector3(30, 0, 50)), new TripVariation(3));
         Assert.Equal(RouteKind.Ground, far.Kind);
         Assert.DoesNotContain(far.Candidates, c => c.Kind == RouteKind.SecondGround);
         Assert.Contains("second ground: slower than the leeway", RouteChoice.Line(far));
@@ -307,7 +340,15 @@ public class NavSecondRouteTests
 
         public NavAnswer<float?> GroundUnder(Vector3 point, float depth) => new(NavStatus.Ready, point.Y <= depth + 1.5f ? 0f : null);
         public bool? SmallIsland(Vector3 point) => false;
-        public bool AirTurnClear(Vector3 from, Vector3 to) => MathF.Min(from.Y, to.Y) >= 1.5f - 1e-3f && !Blocked(from, to);
+        /// <summary>
+        /// No straight hop between two points near the goal is clear, except into the goal's own air (a landing drawn beside the goal is then
+        /// flown to with a search, as on a real map where the hop is too steep or crosses something).
+        /// </summary>
+        public bool HopsBlocked;
+
+        public bool AirTurnClear(Vector3 from, Vector3 to)
+            => MathF.Min(from.Y, to.Y) >= 1.5f - 1e-3f && !Blocked(from, to)
+               && !(HopsBlocked && Vector3.Distance(from, Goal) < 30 && Vector3.Distance(to, Goal) < 30 && Vector3.Distance(to, Goal with { Y = 1.5f }) > 0.01f);
         public bool GroundTurnClear(Vector3 from, Vector3 to) => !Blocked(from + Vector3.UnitY * 0.1f, to + Vector3.UnitY * 0.1f);
         public WallRoom? WallDistance(Vector3 point, float reach) => new WallRoom(point with { Y = 0 }, reach);
     }
@@ -345,6 +386,26 @@ public class NavSecondRouteTests
             kinds.Add(plan.Kind!.Value);
         }
         Assert.Equal(new HashSet<RouteKind> { RouteKind.Flight, RouteKind.SecondFlight }, kinds);
+    }
+
+    [Fact]
+    public void ASecondFlightKeepsItsSideWhenItsDrawnLandingIsFlownToWithASearch()
+    {
+        // Real zones (navlab secondroutes, December 2026): a landing drawn off the flight's end that no straight hop reaches was flown to
+        // by a new search from the start, which went the first flight's way: the second flight became the first, point for point.
+        var sky = new Sky { HopsBlocked = true };
+        var searched = 0;
+        for (var seed = 1; seed <= 60; seed++)
+        {
+            var plan = Plan(sky, Afar(exactLanding: false), new TripVariation(seed));
+            if (plan.Kind is not { } kind || kind == RouteKind.Ground) continue;
+            var flight = Flight(plan);
+            if (plan.Landing is { } landing && Vector3.Distance(landing with { Y = 0 }, Goal) > 0.5f) searched++;
+            // The first flight goes round the pillar's east side (the search's nearer side); the second round the west.
+            var round = flight.Points.Where(p => p.Z is > 85 and < 115).Select(p => MathF.Sign(p.X)).Distinct().ToList();
+            Assert.Equal([kind == RouteKind.Flight ? 1 : -1], round);
+        }
+        Assert.True(searched > 0, "no landing was drawn off the flight's end");
     }
 
     [Fact]

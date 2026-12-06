@@ -331,6 +331,12 @@ public sealed record TripPlan(IReadOnlyList<TripLeg> Legs, bool MountFirst, stri
     public IReadOnlyList<string> Passed { get; init; } = Array.Empty<string>();
 
     /// <summary>
+    /// Every way found, as estimated and priced before the choice (those slower than the leeway included), unshaped: for the lab tool's
+    /// look at second ways on real zones (navlab secondroutes). Empty on a failure.
+    /// </summary>
+    internal IReadOnlyList<(RouteKind Kind, TripPlan Plan)> Considered { get; init; } = Array.Empty<(RouteKind, TripPlan)>();
+
+    /// <summary>
     /// The point a second way passes through (its via point or waypoint; null for any other way): a trip that takes it keeps it for its
     /// re-plans (<see cref="TripVariation.Through"/>).
     /// </summary>
@@ -715,6 +721,8 @@ public static class TripPlanner
             plans.Add(risked);
             candidates.Add(new RouteCandidate(kind, risked.Seconds, risked.Risk, fallback));
         }
+        var considered = new (RouteKind, TripPlan)[plans.Count];
+        for (var i = 0; i < plans.Count; i++) considered[i] = (candidates[i].Kind, plans[i]);
         var best = float.PositiveInfinity;
         foreach (var c in candidates)
             if (!c.Fallback) best = MathF.Min(best, c.Score);
@@ -728,7 +736,7 @@ public static class TripPlanner
         }
         var chosen = RouteChoice.Choose(candidates, ways.KeepInstead is { } instead ? variation with { Keep = instead } : variation);
         foreach (var kind in ways.Dropped) candidates.Add(new RouteCandidate(kind, 0, default, Dropped: true));
-        return plans[chosen] with { Candidates = candidates, Chosen = chosen, Passed = ways.Passed.ToArray() };
+        return plans[chosen] with { Candidates = candidates, Chosen = chosen, Passed = ways.Passed.ToArray(), Considered = considered };
     }
 
     /// <summary>An extra candidate is looked for only with at least this much of the plan's time left.</summary>
@@ -1806,8 +1814,9 @@ public static class TripPlanner
 
     /// <summary>
     /// The flight to a landing near where the flight found ends: that flight and one straight hop on through free air from its end,
-    /// where the map shows the hop clear (<see cref="ITripMaps.AirTurnClear"/>, no search: the spots lie a few yalms from it); else
-    /// a flight searched to it, as before.
+    /// where the map shows the hop clear (<see cref="ITripMaps.AirTurnClear"/>, no search: the spots lie a few yalms from it); else the
+    /// flight found up to its last corner before its end and a flight searched on from there, so a second flight keeps the side it went
+    /// round (a search from the start goes the first flight's way: found on real zones); else a flight searched to it from the start.
     /// </summary>
     private static AirPath FlightTo(ITripMaps maps, AirPath reached, Vector3 free, AirMode mode)
     {
@@ -1819,6 +1828,13 @@ public static class TripPlanner
             if (hop.Length() <= StraightHop && MathF.Abs(hop.Y) <= WaypointTurns.MaxVerticalFraction * hop.Length() && maps.AirTurnClear(end.Position, free))
                 return new AirPath(AirEnd.Complete, AirReason.None, [.. reached.Points, new AirPoint(free, AirMedium.Air)],
                     reached.Length + Vector3.Distance(end.Position, free), reached.Settled);
+            if (reached.Points.Count > 2 && reached.Points[^2] is { Medium: AirMedium.Air } corner
+                && maps.Fly(corner.Position, free, mode) is { Complete: true, Points.Count: > 1 } onward && onward.Points.All(p => p.Medium == AirMedium.Air))
+            {
+                var kept = reached.Length - Vector3.Distance(corner.Position, end.Position);
+                return new AirPath(AirEnd.Complete, AirReason.None, [.. reached.Points.Take(reached.Points.Count - 1), .. onward.Points.Skip(1)],
+                    kept + onward.Length, reached.Settled + onward.Settled);
+            }
         }
         return maps.Fly(reached.Points[0].Position, free, mode);
     }

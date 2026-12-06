@@ -18,8 +18,14 @@ public sealed class AvoidLine
 {
     /// <summary>Within this far of the line (across) a step costs more, the most on it (starting value: well past the 3 yalms a second way may share).</summary>
     public const float Width = 8f;
-    /// <summary>On the line a step costs this many times its length on top of its length (starting value: strong enough that a way round costs less).</summary>
-    public const float Factor = 4f;
+    /// <summary>
+    /// On the line a step costs this many times its length on top of its length. Tuned on real zones (navlab secondroutes, December 2026,
+    /// .scratch/route-choice/real-zone-second-routes.md): at the starting value 4 the search kept clear of the first way's whole length,
+    /// a street or more away, its second ways a median 15 to 47 % slower and mostly outside the leeway; at 1 they take the other side of
+    /// what the first went round (a median 7 to 16 % slower, still sharing a median 5 to 22 % with the first), and about twice as many
+    /// are inside the leeway in Tuliyollal and Heritage Found.
+    /// </summary>
+    public const float Factor = 1f;
     /// <summary>Within this far of the line's ends nothing is added, rising to full over as far again; at most this share of the line's length.</summary>
     public const float Fade = 5f, FadeShare = 0.1f;
     /// <summary>A point more than this above or below the line is on another floor: nothing is added.</summary>

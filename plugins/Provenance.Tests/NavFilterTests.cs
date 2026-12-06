@@ -145,9 +145,10 @@ public class NavFilterTests
     [Fact]
     public void ASecondWayKeepsAwayFromTheFirstsLineOnALinkStepToo()
     {
-        // The drop across the gap is the first way (20 yalms against about 54 round the U). Looking for a second way that keeps away
-        // from that line, the drop right on it costs as much more as walking along the line would: the way round is taken.
-        using var map = Build(U(20), Over(LinkKind.Drop));
+        // The drop across the gap is the first way (20 yalms against about 33 round the U). Looking for a second way that keeps away
+        // from that line, the drop right on it costs as much more as walking along the line would: the way round is taken. (A U of 20,
+        // about 54 round, is too far round for the avoid line's cost as tuned on real zones: a way 2.7 times as long is no second way.)
+        using var map = Build(U(10), Over(LinkKind.Drop));
         var first = map.FindPath(Start, Goal);
         Assert.True(Took(first, 1));
 
