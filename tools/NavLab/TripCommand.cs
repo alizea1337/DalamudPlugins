@@ -85,12 +85,12 @@ public sealed class TripCommand : ICommand
             + $"{(request.PreciseEnd ? ", exact end" : "")}{(request.VariedEnd ? ", end may vary" : "")}, floor {request.Floor}{(request.WalkOff ? "" : ", no walking off")}, "
             + $"links: {(links.Count == 0 ? "none" : string.Join(", ", links.Select(l => l.Id)))}"
             + $", times: {(TripReplay.TimesText(asked.Times) is { Length: > 0 } measured ? measured : "the starting values")}"
-            + (asked.DropExtra ? ", the extra candidate's search dropped as in game" : "")
+            + (asked.Dropped.Count > 0 ? $", dropped as in game: {string.Join(", ", asked.Dropped.Select(RouteChoice.Name))}" : "")
             + (asked.Variation.BowSide is { } side ? $", bows kept {(side > 0 ? "left" : "right")}" : "")
             + (asked.Variation.Raise is { } kept ? $", cruise raise kept at {kept.ToString(CultureInfo.InvariantCulture)} yalms" : "")
             + (asked.Variation.EndSpot is { } keptSpot ? $", end spot kept at {Text.Show(keptSpot)}" : "")
             + (asked.Variation.Landing is { } keptLanding ? $", landing kept at {Text.Show(keptLanding)}" : ""));
-        var maps = new LoadedTripMaps(ground, air, fixes) { DropExtra = asked.DropExtra };
+        var maps = new LoadedTripMaps(ground, air, fixes) { Dropped = asked.Dropped };
         var plan = TripPlanner.Plan(maps, request, CancellationToken.None, links, asked.Variation, asked.Times).GetAwaiter().GetResult();
         AirProof? proof = null;
         plan = plan.CheckDeparture(request, (a, b) =>

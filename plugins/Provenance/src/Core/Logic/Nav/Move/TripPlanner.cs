@@ -161,6 +161,12 @@ public interface ITripMaps
     /// time is left, and they are dropped, not waited for, when it runs out. Infinite: no limit.
     /// </summary>
     TimeSpan SearchTime => Timeout.InfiniteTimeSpan;
+
+    /// <summary>
+    /// How long this plan may still spend on an extra search of <paramref name="kind"/>: <see cref="SearchTime"/> in game; the lab tool
+    /// gives none to the kinds the plan in game dropped (<see cref="TripReplay.Dropped"/>) and all the time it wants to the rest.
+    /// </summary>
+    TimeSpan ExtraTime(RouteKind kind) => SearchTime;
 }
 
 /// <summary>How the destination's floor should be found once its tiles are available.</summary>
@@ -653,7 +659,7 @@ public static class TripPlanner
 
     /// <summary>
     /// An extra candidate's search, once a way that works is there: run only while the plan's time allows
-    /// (<see cref="ITripMaps.SearchTime"/>, and what is left of <see cref="ExtraMost"/> after the plan's other extra searches) and
+    /// (<see cref="ITripMaps.ExtraTime"/>, and what is left of <see cref="ExtraMost"/> after the plan's other extra searches) and
     /// dropped (null, and <paramref name="kind"/> noted as dropped), not waited for, when it runs out. The search is started on the
     /// thread pool, so even one that doesn't wait on anything (a flight search) is let go when its time is up. The trip's own
     /// cancelling still cancels it. A search that fails (throws) is noted for the log and gives no candidate: the plan keeps the way
@@ -662,7 +668,7 @@ public static class TripPlanner
     private static async Task<T?> Extra<T>(ITripMaps maps, Ways ways, RouteKind kind, Func<CancellationToken, Task<T>> search, CancellationToken cancel)
         where T : class
     {
-        var left = maps.SearchTime;
+        var left = maps.ExtraTime(kind);
         var share = ExtraMost - ways.ExtraSpent;
         if (left != Timeout.InfiniteTimeSpan && (left < ExtraLeast || share < ExtraLeast))
         {
@@ -762,21 +768,25 @@ public static class TripPlanner
             else note = flight == NavStatus.NoFlightMap ? L("This zone's flight map couldn't be made; going on the ground.") : "";
         }
 
-        // On the ground: a link may be the only way, the way round a spot the walk failed at again and again, or nearly as
-        // quick as the walk or quicker (a link costs at least its ride's time). The first two are searched whatever the
-        // time; otherwise the way over links is an extra candidate, searched only while the plan's time allows, and asked
-        // without the walk so its best way with links comes back even when the walk is a little quicker (it may be drawn).
+        // On the ground: a link may be the only way, the way round a spot the walk failed at again and again, quicker than
+        // the walk, or nearly as quick (a link costs at least its ride's time). The first three are searched whatever the
+        // time, as before the route choice: dropped, the first trip in a zone with cosmoliners or a town's aethernet would
+        // walk the long way. A link only nearly as quick is there for variety: an extra candidate, searched only while the
+        // plan's time allows (in exact mode always, so the plan doesn't depend on the CPU's speed). Beside a walk that works the
+        // search is asked without the walk, so its best way with links comes back even when the walk is a little quicker
+        // (it may be drawn).
         var viaLinks = false;
         var required = !onFoot || crossesRepeatedSpot;
-        // A way over links dearer than the walk by more than the leeway can never be drawn: the extra search stops there.
+        // A way over links dearer than the walk by more than the leeway can never be drawn: the search stops there.
         var ceiling = routingCost + LeewayYalms(routingCost);
-        if (links is { Count: > 0 } && (required || Cheapest(links, linkCost) < ceiling))
+        if (links is { Count: > 0 } && Cheapest(links, linkCost) is var cheapest && (required || cheapest < ceiling))
         {
             var direct = new LinkWalkAnswer(onFoot && required ? new LinkWalk(corners, length)
                 { RoutingCost = routingCost, CrossesRepeatedSpot = crossesRepeatedSpot } : null, passing);
             var walks = new MapWalks(maps, r.To);
-            var routed = required
-                ? await LinkPlanner.Plan(walks, r.From, r.To, r.Range, links, cancel, direct, cost: linkCost).ConfigureAwait(false)
+            var limit = required ? float.PositiveInfinity : ceiling;
+            var routed = required || cheapest < routingCost || variation.Exact
+                ? await LinkPlanner.Plan(walks, r.From, r.To, r.Range, links, cancel, direct, limit, linkCost).ConfigureAwait(false)
                 : await Extra(maps, ways, RouteKind.Links, budget => LinkPlanner.Plan(walks, r.From, r.To, r.Range, links, budget, direct, ceiling, linkCost), cancel).ConfigureAwait(false);
             // (Null: the extra search was dropped or failed, noted as such.)
             if (routed?.Route is { Links.Count: > 0 } route)

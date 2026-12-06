@@ -526,13 +526,48 @@ public class NavMoveTripPlannerTests
     }
 
     [Fact]
-    public void AReplayOfAPlanThatDroppedItsExtraSearchSaysSo()
+    public void AReplayOfAPlanThatDroppedExtraSearchesNamesWhichOnes()
     {
         var r = Request(new Vector3(20, 90, 0), mayMount: false);
-        Assert.False(TripReplay.Read(TripReplay.Arguments(128, r, new TripVariation(3), null).Split(' ')).DropExtra);
-        var logged = TripReplay.Arguments(128, r, new TripVariation(3), null, dropExtra: true);
-        Assert.EndsWith("--drop-extra", logged);
-        Assert.True(TripReplay.Read(logged.Split(' ')).DropExtra);
+        Assert.Empty(TripReplay.Read(TripReplay.Arguments(128, r, new TripVariation(3), null).Split(' ')).Dropped);
+        var logged = TripReplay.Arguments(128, r, new TripVariation(3), null, dropped: [RouteKind.Links, RouteKind.SecondGround]);
+        Assert.EndsWith("--drop-extra links,second-ground", logged);
+        Assert.Equal([RouteKind.Links, RouteKind.SecondGround], TripReplay.Read(logged.Split(' ')).Dropped);
+        // A line from before the list (a bare --drop-extra, here before another option) dropped every extra search.
+        var old = TripReplay.Arguments(128, r, new TripVariation(3), null).Replace("--links", "--drop-extra --links");
+        Assert.Equal([RouteKind.Links, RouteKind.SecondGround, RouteKind.SecondFlight], TripReplay.Read(old.Split(' ')).Dropped);
+        Assert.Equal([RouteKind.SecondFlight], TripReplay.Read((TripReplay.Arguments(128, r, new TripVariation(3), null) + " --drop-extra second-flight").Split(' ')).Dropped);
+        Assert.Throws<FormatException>(() => TripReplay.Read((TripReplay.Arguments(128, r, new TripVariation(3), null) + " --drop-extra ground").Split(' ')));
+    }
+
+    /// <summary>
+    /// The lab tool plans a logged trip on its own maps with all the time it wants, dropping only the extra searches the game dropped: a
+    /// straight 50-yalm walk with a lift beside it (dearer than the walk, inside the leeway) still finds the way over the lift when the
+    /// game dropped another kind of search.
+    /// </summary>
+    [Fact]
+    public void TheLabDropsOnlyTheExtraSearchesTheLogNames()
+    {
+        var settings = GroundSettings.Game with { TileCells = 200, MaxEdgeLength = 0 };
+        var scene = new ZoneScene.Builder().Floor(0, 0, 60, 8, 0).Build();
+        using var ground = new GroundMap(settings);
+        var builder = new GroundTileBuilder(settings);
+        foreach (var tile in GroundTileBuilder.TilesToBuild(scene, settings)) ground.Add(builder.Build(scene, tile));
+        var r = Request(new Vector3(52, 0, 4), mayMount: false) with { From = new Vector3(2, 0, 4) };
+        var lift = Lift(new(4, 0, 4), new(50, 0, 4));
+        TripPlan Replayed(params RouteKind[] dropped)
+        {
+            var replay = TripReplay.Read(TripReplay.Arguments(128, r, new TripVariation(3), [lift], dropped: dropped).Split(' '));
+            var maps = new LoadedTripMaps(ground, null, ZoneFixes.Empty) { Dropped = replay.Dropped };
+            return TripPlanner.Plan(maps, replay.Request, CancellationToken.None, replay.Pick([lift]), replay.Variation).GetAwaiter().GetResult();
+        }
+
+        var all = Replayed();
+        Assert.Contains(all.Candidates, c => c is { Kind: RouteKind.Links, Dropped: false });
+        Assert.Contains(Replayed(RouteKind.SecondGround, RouteKind.SecondFlight).Candidates, c => c is { Kind: RouteKind.Links, Dropped: false });
+        var linksDropped = Replayed(RouteKind.Links);
+        Assert.Equal(RouteKind.Ground, linksDropped.Kind);
+        Assert.Contains(linksDropped.Candidates, c => c is { Kind: RouteKind.Links, Dropped: true });
     }
 
     [Fact]
@@ -1719,12 +1754,25 @@ public class NavMoveTripPlannerTests
         Assert.Equal(first.Kind, trip.Variation.Keep);
     }
 
-    [Fact]
-    public void WithNoTimeLeftTheLinksAreNotSearchedAndTheWalkIsTaken()
+    /// <summary>
+    /// Round the river on foot is 64 yalms (10.7 s); <see cref="Ferry"/> takes 12 s plus its two short walks (14.7 s): a little
+    /// slower, inside the leeway, so the way over it is only there for variety (the droppable extra search).
+    /// </summary>
+    private static FakeMaps River() => new()
     {
-        var maps = TwoFloors(20);
+        WalkAnswer = (a, b) => a == Vector3.Zero && b == RiverGoal
+            ? Ready(new GroundPath(PathEnd.Complete, new[] { a, new Vector3(25, 0, 20), b }, polygons: 3)) : Ready(Straight(a, b)),
+    };
+
+    private static readonly Vector3 RiverGoal = new(0, 0, 40);
+    private static readonly NavLink Ferry = Lift(new(5, 0, 0), new(5, 0, 30));
+
+    [Fact]
+    public void WithNoTimeLeftALinksWayOnlyNearlyAsQuickIsNotSearchedAndTheWalkIsTaken()
+    {
+        var maps = River();
         maps.TimeLeft = TimeSpan.Zero;
-        var plan = Plan(maps, Request(new Vector3(20, 90, 0), mayMount: false), CloseLift);
+        var plan = PlanWith(maps, Request(RiverGoal, mayMount: false), new TripVariation(1), Ferry);
         Assert.Null(plan.Failure);
         Assert.Equal(RouteKind.Ground, plan.Kind);
         Assert.Single(maps.Walks);
@@ -1732,15 +1780,49 @@ public class NavMoveTripPlannerTests
         Assert.Contains("links: dropped", RouteChoice.Line(plan));
     }
 
+    /// <summary>
+    /// A lift that beats the walk is searched for whatever the time left, as before route choice: on the first trip in a zone with
+    /// cosmoliners or a town's aethernet the plan's time may be nearly gone, and the character would walk the long way.
+    /// </summary>
+    [Theory]
+    [InlineData(0.0)]
+    [InlineData(0.5)]
+    public void ALinksWayThatBeatsTheWalkIsFoundEvenWithNoPlanTimeLeft(double secondsLeft)
+    {
+        var maps = TwoFloors(600);
+        maps.TimeLeft = TimeSpan.FromSeconds(secondsLeft);
+        var plan = PlanWith(maps, Request(new Vector3(20, 90, 0), mayMount: false), new TripVariation(1), CloseLift);
+        Assert.Null(plan.Failure);
+        Assert.Equal(RouteKind.Links, plan.Kind);
+        Assert.Contains(plan.Candidates, c => c is { Kind: RouteKind.Links, Dropped: false });
+    }
+
+    [Theory]
+    [InlineData(0.0)]
+    [InlineData(0.5)]
+    [InlineData(30.0)]
+    public void InExactModeNoLinkSearchIsDroppedSoTheChoiceDoesntDependOnTheTimeLeft(double secondsLeft)
+    {
+        var r = Request(RiverGoal, mayMount: false);
+        var unhurried = PlanWith(River(), r, TripVariation.ExactMode, Ferry);
+        var maps = River();
+        maps.TimeLeft = TimeSpan.FromSeconds(secondsLeft);
+        var hurried = PlanWith(maps, r, TripVariation.ExactMode, Ferry);
+        Assert.DoesNotContain(hurried.Candidates, c => c.Dropped);
+        Assert.Single(hurried.Candidates, c => c.Kind == RouteKind.Links);
+        Assert.Equal(unhurried.Kind, hurried.Kind);
+        Assert.Equal(unhurried.Legs.SelectMany(l => l.Points), hurried.Legs.SelectMany(l => l.Points));
+    }
+
     [Fact]
     public async Task AnExtraCandidateStillSearchingWhenTheTimeRunsOutIsDroppedNotWaitedFor()
     {
-        var maps = TwoFloors(20);
+        var maps = River();
         maps.TimeLeft = TimeSpan.FromSeconds(1.2);
         // The walk works; the link search's walks are never answered.
         maps.AnswerOnly = 1;
         var clock = System.Diagnostics.Stopwatch.StartNew();
-        var plan = await TripPlanner.Plan(maps, Request(new Vector3(20, 90, 0), mayMount: false), CancellationToken.None, new[] { CloseLift })
+        var plan = await TripPlanner.Plan(maps, Request(RiverGoal, mayMount: false), CancellationToken.None, new[] { Ferry }, new TripVariation(1))
             .WaitAsync(TimeSpan.FromSeconds(10));
         Assert.InRange(clock.Elapsed.TotalSeconds, 1.0, 5.0);
         Assert.Equal(RouteKind.Ground, plan.Kind);
@@ -1750,11 +1832,11 @@ public class NavMoveTripPlannerTests
     [Fact]
     public async Task AnExtraCandidateGetsAFewSecondsAtMostWhateverTimeIsLeft()
     {
-        var maps = TwoFloors(20);
+        var maps = River();
         maps.TimeLeft = TimeSpan.FromSeconds(30);
         maps.AnswerOnly = 1;
         var clock = System.Diagnostics.Stopwatch.StartNew();
-        var plan = await TripPlanner.Plan(maps, Request(new Vector3(20, 90, 0), mayMount: false), CancellationToken.None, new[] { CloseLift })
+        var plan = await TripPlanner.Plan(maps, Request(RiverGoal, mayMount: false), CancellationToken.None, new[] { Ferry }, new TripVariation(1))
             .WaitAsync(TimeSpan.FromSeconds(20));
         Assert.InRange(clock.Elapsed.TotalSeconds, TripPlanner.ExtraMost.TotalSeconds - 0.2, TripPlanner.ExtraMost.TotalSeconds + 2.5);
         Assert.Contains(plan.Candidates, c => c.Kind == RouteKind.Links && c.Dropped);
@@ -1765,20 +1847,13 @@ public class NavMoveTripPlannerTests
     {
         // Round the river on foot is 64 yalms (10.7 s); the ferry takes 12 s plus its two short walks (14.7 s): a little
         // slower, inside the leeway, so it is a candidate and some trips take it.
-        var goal = new Vector3(0, 0, 40);
-        var ferry = Lift(new(5, 0, 0), new(5, 0, 30));
-        FakeMaps River() => new()
-        {
-            WalkAnswer = (a, b) => a == Vector3.Zero && b == goal
-                ? Ready(new GroundPath(PathEnd.Complete, new[] { a, new Vector3(25, 0, 20), b }, polygons: 3)) : Ready(Straight(a, b)),
-        };
-        var r = Request(goal, mayMount: false);
-        var plan = PlanWith(River(), r, TripVariation.ExactMode, ferry);
+        var r = Request(RiverGoal, mayMount: false);
+        var plan = PlanWith(River(), r, TripVariation.ExactMode, Ferry);
         Assert.Equal(RouteKind.Ground, plan.Kind);
         var links = Assert.Single(plan.Candidates, c => c.Kind == RouteKind.Links);
         Assert.False(links.Dropped);
         Assert.True(links.Score > plan.Score && links.Score <= plan.Score + RouteChoice.Leeway(plan.Score), $"{plan.Score} against {links.Score}");
-        Assert.Contains(Enumerable.Range(0, 200), seed => PlanWith(River(), r, new TripVariation(seed), ferry).Kind == RouteKind.Links);
+        Assert.Contains(Enumerable.Range(0, 200), seed => PlanWith(River(), r, new TripVariation(seed), Ferry).Kind == RouteKind.Links);
     }
 
     /// <summary>

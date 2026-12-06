@@ -21,10 +21,46 @@ namespace Provenance.Core.Logic.Nav.Move;
 public sealed record TripReplay(string Zone, TripRequest Request, TripVariation Variation, IReadOnlyList<uint>? Links, TripTimeModel Times)
 {
     /// <summary>
-    /// The plan in game dropped its extra candidate's search for time (<c>--drop-extra</c>): the lab tool, with all the time
-    /// it wants, must drop it too to plan the same way.
+    /// The extra searches the plan in game dropped for time (<c>--drop-extra links,second-ground</c>; empty: none): the lab tool,
+    /// with all the time it wants, must drop those too, and only those, to plan the same way.
     /// </summary>
-    public bool DropExtra { get; init; }
+    public IReadOnlyList<RouteKind> Dropped { get; init; } = Array.Empty<RouteKind>();
+
+    /// <summary>The searches that are extras (<see cref="TripPlanner"/>), by their names in <c>--drop-extra</c>.</summary>
+    private static readonly (RouteKind Kind, string Name)[] ExtraNames =
+        [(RouteKind.Links, "links"), (RouteKind.SecondGround, "second-ground"), (RouteKind.SecondFlight, "second-flight")];
+
+    /// <summary>
+    /// The option naming the extra searches a plan dropped for time, as the lab tool reads it (<c>--drop-extra links,second-ground</c>;
+    /// "" when none were).
+    /// </summary>
+    public static string DropOption(IEnumerable<RouteKind>? dropped)
+    {
+        var names = ExtraNames.Where(e => dropped?.Contains(e.Kind) == true).Select(e => e.Name).ToList();
+        return names.Count == 0 ? "" : "--drop-extra " + string.Join(",", names);
+    }
+
+    /// <summary>
+    /// The extra searches <c>--drop-extra</c> names. A bare <c>--drop-extra</c> (followed by another option or nothing) is a line from
+    /// before the list was written, when every extra search was dropped together.
+    /// </summary>
+    private static IReadOnlyList<RouteKind> ReadDropped(IReadOnlyList<string> args)
+    {
+        for (var i = 7; i < args.Count; i++)
+        {
+            if (args[i] != "--drop-extra") continue;
+            if (i + 1 >= args.Count || args[i + 1].StartsWith("--", StringComparison.Ordinal)) return ExtraNames.Select(e => e.Kind).ToList();
+            var kinds = new List<RouteKind>();
+            foreach (var part in args[i + 1].Split(',', StringSplitOptions.RemoveEmptyEntries))
+            {
+                var known = Array.FindIndex(ExtraNames, e => e.Name == part);
+                if (known < 0) throw new FormatException($"--drop-extra: \"{part}\" is none of {string.Join(", ", ExtraNames.Select(e => e.Name))}.");
+                if (!kinds.Contains(ExtraNames[known].Kind)) kinds.Add(ExtraNames[known].Kind);
+            }
+            return kinds;
+        }
+        return Array.Empty<RouteKind>();
+    }
 
     /// <summary>The lab tool's range when none is given.</summary>
     public const float DefaultRange = 1.5f;
@@ -70,9 +106,9 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
     /// lab tool's defaults (mounted, may fly and mount, may walk off) is written as an option, except the range, the seed,
     /// the floor rule, the links and how much ground to build round the trip (<see cref="Around"/>), which are always there.
     /// </summary>
-    /// <param name="dropExtra">The plan dropped its extra candidate's search for time (known once it is made).</param>
+    /// <param name="dropped">The extra searches the plan dropped for time (known once it is made; <see cref="DropOption"/>).</param>
     public static string Arguments(uint zone, TripRequest r, TripVariation variation, IReadOnlyList<NavLink>? links, TripTimeModel? times = null,
-        bool dropExtra = false)
+        IReadOnlyCollection<RouteKind>? dropped = null)
     {
         var parts = new List<string> { zone.ToString(CultureInfo.InvariantCulture) };
         Point(parts, r.From);
@@ -155,7 +191,7 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
             parts.Add("--times");
             parts.Add(measured);
         }
-        if (dropExtra) parts.Add("--drop-extra");
+        if (DropOption(dropped) is { Length: > 0 } drop) parts.Add(drop);
         return string.Join(" ", parts);
     }
 
@@ -281,7 +317,7 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
                 BlockedEnd = blockedEnd, BlockedLanding = blockedLanding,
             },
             ReadLinks(Value("--links")),
-            ReadTimes(Value("--times"))) { DropExtra = Has("--drop-extra") };
+            ReadTimes(Value("--times"))) { Dropped = ReadDropped(args) };
     }
 
     /// <summary>The zone's links that were usable, in the zone's order (the order the plugin hands them to the planner).</summary>

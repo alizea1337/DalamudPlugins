@@ -1235,8 +1235,9 @@ public sealed partial class Trip
                 stuckReplan = true;
                 // Stuck on the way to the varied spot: what blocks it is likely there, and the draws (keyed on the goal) would give it again.
                 if (ToEndSpot && leg == legs.Count - 1) (blockedEnd, endSpot) = (endSpot, null);
-                // So is the landing drawn for the way: getting stuck is evidence against it, and the draws would give it again.
-                if (landing != null) (blockedLanding, landing) = (landing, null);
+                // So is the landing drawn for the way, once the trip is on its flight or past it: getting stuck there is evidence against
+                // it, and the draws would give it again. Stuck on foot before the take-off says nothing about where the flight comes down.
+                if (landing != null && !FlightAhead) (blockedLanding, landing) = (landing, null);
                 Enter(TripPhase.StepAside, s.Time);
                 return TripOrder.Still();
             case StuckVerdict.Fail:
@@ -1602,6 +1603,21 @@ public sealed partial class Trip
         creepSince = double.NaN;
         curve = null;
         Enter(phase, s?.Time ?? now);
+    }
+
+    /// <summary>
+    /// The trip is not yet on a flight it has ahead: on a leg before its first flight leg (a walk to the take-off). A re-plan's legs that
+    /// fly no more (the walk on after the landing) have none ahead.
+    /// </summary>
+    private bool FlightAhead
+    {
+        get
+        {
+            if (leg >= legs.Count || legs[leg].Kind == LegKind.Fly) return false;
+            for (var i = leg + 1; i < legs.Count; i++)
+                if (legs[i].Kind == LegKind.Fly) return true;
+            return false;
+        }
     }
 
     /// <summary>A flight that lands, on its way down to its spot (its last corner) and over it.</summary>

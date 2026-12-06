@@ -274,6 +274,32 @@ public class NavLandingSpotTests
         Assert.Equal(kept, TripReplay.Read(logged.Split(' ')).Variation);
     }
 
+    /// <summary>
+    /// Stuck on foot on the way to the take-off: nothing there says a word against the landing drawn for the flight still ahead, so
+    /// the trip keeps it and no later plan is kept away from it.
+    /// </summary>
+    [Fact]
+    public void StuckOnFootBeforeTheTakeOffKeepsTheLanding()
+    {
+        var maps = new Field();
+        var r = FromAfar();
+        for (var seed = 1; seed <= 10; seed++)
+        {
+            var trip = new Trip(r, seed, openAhead: null);
+            var plan = Plan(maps, r, trip.Variation);
+            var (landing, _) = Landed(plan);
+            Assert.Contains(plan.Legs, l => l.Kind == LegKind.Fly);
+            // A walk first (to where the flight starts), then the flight.
+            var walk = new TripLeg(LegKind.Walk, [r.From, r.From + new Vector3(0, 0, 30)]);
+            trip.Planned(plan with { Legs = [walk, .. plan.Legs], MountFirst = false }, 0);
+            for (var t = 0.0; t < 30 && trip.Phase != TripPhase.Replanning && !trip.Over; t += 1 / 30.0)
+                trip.Tick(new TripSense(t, r.From, 0, Mounted: false, Flying: false, Diving: false, Busy: false));
+            Assert.Equal(TripPhase.Replanning, trip.Phase);
+            Assert.Equal(landing, trip.Variation.Landing);
+            Assert.Null(trip.Variation.BlockedLanding);
+        }
+    }
+
     [Fact]
     public void ARePlanKeepsTheLandingAndTheReplayCarriesIt()
     {

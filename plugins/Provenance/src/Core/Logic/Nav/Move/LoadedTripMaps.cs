@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using System.Threading;
 using System.Threading.Tasks;
@@ -17,10 +18,13 @@ public sealed class LoadedTripMaps(GroundMap ground, AirMap? air, ZoneFixes fixe
 {
     public NavRules Costs { get; } = fixes.HasCosts ? new NavRules { StepCosts = fixes } : NavRules.None;
 
-    /// <summary>No time for an extra candidate, as the plan in game had none left; otherwise all the time it wants.</summary>
-    public bool DropExtra { get; init; }
+    /// <summary>
+    /// The extra searches given no time, as the plan in game dropped them (<see cref="TripReplay.Dropped"/>); every other search gets all
+    /// the time it wants.
+    /// </summary>
+    public IReadOnlyCollection<RouteKind> Dropped { get; init; } = Array.Empty<RouteKind>();
 
-    public TimeSpan SearchTime => DropExtra ? TimeSpan.Zero : Timeout.InfiniteTimeSpan;
+    public TimeSpan ExtraTime(RouteKind kind) => Dropped.Contains(kind) ? TimeSpan.Zero : Timeout.InfiniteTimeSpan;
 
     public Task<NavAnswer<GroundPath?>> Walk(Vector3 from, Vector3 to, CancellationToken cancel)
         => GroundPath(from, to, GroundLinkUse.Movement);
