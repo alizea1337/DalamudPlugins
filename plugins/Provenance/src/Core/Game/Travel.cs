@@ -263,13 +263,14 @@ internal sealed unsafe partial class Travel
 
     /// <summary>
     /// A map answer may start the trip over from the zone's aetheryte: as a rescue may, but not for a trip that fails fast (not
-    /// worth a teleport), keeps its mount (a teleport drops a quest mount) or came into the zone by a teleport already (it would
-    /// start from the same place).
+    /// worth a teleport), keeps its mount (a teleport drops a quest mount) or already came by a teleport to the aetheryte the rescue
+    /// would take (the one nearest the goal): it would start from the same place.
     /// </summary>
-    private bool MapAnswerTeleport => CanRecoverByTeleport && !FailFast && !KeepMount && !teleportedThisTrip;
+    private bool MapAnswerTeleport => CanRecoverByTeleport && !FailFast && !KeepMount
+        && teleportedTo != Teleporter.NearestTo(territory, new Vector3(approx.X, 0, approx.Y))?.AetheryteId;
 
-    /// <summary>This trip has teleported (into the zone, or within it).</summary>
-    private bool teleportedThisTrip;
+    /// <summary>The aetheryte this trip last teleported to (into the zone, or within it); null before any.</summary>
+    private uint? teleportedTo;
 
     private bool CanRecoverByTeleport => AllowInZoneTeleport && !OnFoot && !aethernetOnly && inZoneTeleports == 0
         && Teleporter.NearestTo(territory, null) != null;
@@ -357,7 +358,7 @@ internal sealed unsafe partial class Travel
         reachChecked = false;
         forceTeleport = false;
         inZoneTeleports = 0;
-        teleportedThisTrip = false;
+        teleportedTo = null;
         teleportAsk?.Cancel();
         teleportAsk = null;
         teleportTo = null;
@@ -476,6 +477,7 @@ internal sealed unsafe partial class Travel
                     return;
                 }
                 Status = L($"Teleporting to {dest.Name}");
+                teleportedTo = dest.AetheryteId;
                 if (Teleporter.Teleport(dest) is { } why)
                 {
                     switch (TeleportRefusals.After(inZoneChoice, DateTime.UtcNow > deadline))
@@ -880,6 +882,8 @@ internal sealed unsafe partial class Travel
             if (walkingTo != null && !retarget && Vnav.Failure is { } ended && !ReferenceEquals(ended, lastNavFailure))
             {
                 lastNavFailure = ended;
+                // Unsticking has begun while the trip is stuck at least once and hasn't made real headway since (the count starts over
+                // after HeadwayAfterStuck yalms, above); until then a map answer goes on with the unsticking.
                 switch (NavEndRule.After(ended.ByPlayer, ended.Retryable, ended.MapAnswer, GiveUpOnMapAnswer, MapAnswerTeleport, unsticking: stuckCount > 0))
                 {
                     case NavEndStep.StoppedByPlayer:
@@ -1676,7 +1680,6 @@ internal sealed unsafe partial class Travel
         if (next != Current) Note($"{what}: {Current} -> {next}");
         if (next != State.Walking) pathFailNoted = false;
         if (next == State.Arriving) arrivalLoad = GameState.AreaLoads.Sequence;
-        if (next == State.Teleporting) teleportedThisTrip = true;
         walkLeg.ResetIdle();
         standstill.Reset();
         // Each walk starts afresh where the character is now (after a teleport, at the aetheryte).

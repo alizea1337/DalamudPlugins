@@ -2033,6 +2033,36 @@ public class NavMoveTripPlannerTests
     }
 
     [Fact]
+    public void Standing_on_a_small_island_of_its_own_is_no_map_answer_even_when_the_way_ends_short()
+    {
+        // A crate, a prop or a doorway sliver under the character: the way never leaves it and ends short of the goal, far from
+        // any edge the walk-off rule looks at. A step aside fixes it, as for standing off the map.
+        var start = Vector3.Zero;
+        var maps = new FakeMaps
+        {
+            Flight = NavStatus.NoFlightMap,
+            WalkAnswer = (a, _) => Ready(new GroundPath(PathEnd.Unreachable, [a, new Vector3(0.5f, 0, 0.5f)])),
+            SmallIslandAnswer = p => Vector3.Distance(p, start) < 1f,
+        };
+
+        var plan = Plan(maps, Request(new Vector3(0, 0, 100)));
+
+        Assert.Contains("short of it", plan.Failure);
+        Assert.False(plan.MapAnswer);
+    }
+
+    [Fact]
+    public void On_a_roof_beside_the_goal_with_no_way_down_is_no_map_answer()
+    {
+        var maps = StreetBesideARoof(roofHeight: 4f);
+
+        var plan = Plan(maps, FromTheRoof() with { From = new Vector3(0, 4, 303) });
+
+        Assert.Contains("no way down", plan.Failure);
+        Assert.False(plan.MapAnswer);
+    }
+
+    [Fact]
     public void Only_a_trips_first_plan_ends_it_on_a_map_answer_a_re_plan_on_the_way_does_not()
     {
         var request = Request(new Vector3(0, 0, 100));
