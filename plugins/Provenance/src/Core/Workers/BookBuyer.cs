@@ -42,9 +42,8 @@ internal sealed unsafe class BookBuyer
     private int talkTries;
     private int menuTry;
     private ExchangePurchase? purchase;
-    /// <summary>0: pick the page next, 1: the subpage, 2: both picked.</summary>
-    private int pageStep;
-    private int subPage;
+    /// <summary>Finds the page and subpage in a scrip exchange; one per visit to the window.</summary>
+    private InclusionSearch? search;
     private int startCount;
     private long spent;
     /// <summary>The exchange window hands over at most this many in one go.</summary>
@@ -110,8 +109,7 @@ internal sealed unsafe class BookBuyer
         talkTries = 0;
         menuTry = 0;
         purchase = null;
-        pageStep = 0;
-        subPage = o.SubPage;
+        search = null;
         startCount = GameState.BagCount(Current.ItemId);
         spent = 0;
         step = Step.Travel;
@@ -170,7 +168,7 @@ internal sealed unsafe class BookBuyer
     private void Talk()
     {
         var o = Current.Offer;
-        if (WindowOpen) { step = Step.Window; return; }
+        if (WindowOpen) { OpenedWindow(); return; }
         // A menu entry opened something else (a gil shop): close it, the next talk tries the next entry.
         if (Interact.Ready("Shop") != null) { Interact.Close("Shop"); menuTry = Math.Max(menuTry, 1); Wait(0.6); return; }
         if (Interact.Menu() != null) { step = Step.Menu; return; }
@@ -186,7 +184,7 @@ internal sealed unsafe class BookBuyer
     /// <summary>Picks the entry by name; when nothing matches, tries the entries one by one.</summary>
     private void Menu()
     {
-        if (WindowOpen) { step = Step.Window; return; }
+        if (WindowOpen) { OpenedWindow(); return; }
         var menu = Interact.Menu();
         if (menu == null) { step = Step.Talk; Wait(0.3); return; }
         if (ExactMenu || Current.Offer.ExactMenu)
@@ -203,6 +201,13 @@ internal sealed unsafe class BookBuyer
         menu[index].Select();
         menuTry = index + 2;
         Wait(0.6);
+    }
+
+    /// <summary>A fresh window starts on its own page: the search starts again.</summary>
+    private void OpenedWindow()
+    {
+        step = Step.Window;
+        search = null;
     }
 
     private void Window()
@@ -254,21 +259,40 @@ internal sealed unsafe class BookBuyer
 
         if (Interact.Ready("InclusionShop") is var shop && shop != null)
         {
-            if (pageStep < 2)
+            // The game takes page and tab numbers without checking them; only numbers the live window lists are sent.
+            if (o.InclusionShopId == 0 || o.CategoryId == 0 || o.SubPage < 1)
             {
-                if (pageStep == 0) Callback.Fire(shop, true, 12, (uint)Math.Max(0, o.Page));
-                else Callback.Fire(shop, true, 13, (uint)Math.Max(1, subPage));
-                pageStep++;
-                Wait(0.8);
+                Trace($"InclusionShop open, but the offer for item {order.ItemId} has no page in one (shop {o.InclusionShopId}, category {o.CategoryId}, subpage {o.SubPage})");
+                Fail(L($"Couldn't find {name} in the exchange at {o.NpcName}."));
                 return;
             }
-            if (ExchangeWindow.Find(ExchangeShop.Inclusion, shop, o, core.Plans.Catalog!) is not { } row)
+            search ??= new InclusionSearch(new(o.InclusionShopId, o.CategoryId, o.SubPage));
+            var view = ExchangeWindow.InclusionView();
+            var move = search.Next(view);
+            switch (move.Action)
             {
-                // Not on the expected subpage: look through the others of that page.
-                subPage = subPage >= 12 ? 1 : subPage + 1;
-                if (subPage == o.SubPage) { Fail(L($"Couldn't find {name} in the exchange at {o.NpcName}.")); return; }
-                Callback.Fire(shop, true, 13, (uint)subPage);
-                Wait(0.8);
+                case InclusionAction.Wait:
+                    Wait(0.3);
+                    return;
+                case InclusionAction.Fail:
+                    Trace($"InclusionShop {o.InclusionShopId}, item {order.ItemId}: stopped, {move.Why}");
+                    Fail(L($"Couldn't find {name} in the exchange at {o.NpcName}."));
+                    return;
+                case InclusionAction.SelectCategory:
+                    Trace($"InclusionShop {o.InclusionShopId}, item {order.ItemId}: callback 12 (page) {move.Value}: {move.Why}");
+                    Callback.Fire(shop, true, 12, (uint)move.Value);
+                    Wait(0.8);
+                    return;
+                case InclusionAction.SelectTab:
+                    Trace($"InclusionShop {o.InclusionShopId}, item {order.ItemId}: callback 13 (subpage tab) {move.Value}: {move.Why}");
+                    Callback.Fire(shop, true, 13, (uint)move.Value);
+                    Wait(0.8);
+                    return;
+            }
+            if (ExchangeWindow.Find(ExchangeShop.Inclusion, shop, o, core.Plans.Catalog!) is not { } row || !InclusionSearch.RowListed(view, row.Index))
+            {
+                Trace($"InclusionShop {o.InclusionShopId}, item {order.ItemId}: not on tab {move.Value} ({move.Why}, {view?.Rows ?? 0} rows)");
+                search.NotOnThisTab(move.Value);
                 return;
             }
             Submit(row, shop, owned, got, have);
@@ -299,9 +323,20 @@ internal sealed unsafe class BookBuyer
             return;
         }
         purchase = new ExchangePurchase(row, amount, owned, DateTime.UtcNow);
-        if (row.Shop == ExchangeShop.Inclusion) Callback.Fire(shop, true, 14, (uint)row.Index, (uint)amount);
-        else Callback.Fire(shop, true, 0, row.Index, amount, 0);
+        if (row.Shop == ExchangeShop.Inclusion)
+        {
+            Trace($"InclusionShop: callback 14 (buy) row {row.Index}, {amount} time(s), item {row.Item} for {row.Price} of {row.Currency} each");
+            Callback.Fire(shop, true, 14, (uint)row.Index, (uint)amount);
+        }
+        else
+        {
+            Trace($"{ExchangeWindow.Name(row.Shop)}: callback 0 (buy) row {row.Index}, {amount} time(s), item {row.Item} for {row.Price} of {row.Currency} each");
+            Callback.Fire(shop, true, 0, row.Index, amount, 0);
+        }
     }
+
+    /// <summary>Every callback and search decision goes to the debug log, so a report shows what the window was sent.</summary>
+    private static void Trace(string line) => DebugLog.Write("exchange", line);
 
     private bool MatchesDialog(ExchangePurchase ticket, string name, AtkUnitBase* dialog)
         => core.Plans.Catalog is { } catalog && ExchangeWindow.Matches(ticket, dialog, name == "ShopExchangeCurrencyDialog", Current.Offer, catalog);

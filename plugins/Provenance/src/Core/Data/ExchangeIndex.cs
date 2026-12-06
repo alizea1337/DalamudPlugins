@@ -21,6 +21,9 @@ internal sealed record ExchangeOffer(uint ItemId, uint NpcId, string NpcName, ui
     public Func<bool>? DestinationOpen { get; init; }
     public Func<IExchangeTrip>? StartTrip { get; init; }
     public bool ExactMenu { get; init; }
+    /// <summary>The inclusion shop page's InclusionShopCategory row: the live window is searched by it, since the
+    /// game leaves empty pages out of its list and <see cref="Page"/> then points elsewhere.</summary>
+    public uint CategoryId { get; init; }
     public string PlaceName => Services.Data.GetExcelSheet<TerritoryType>().GetRowOrDefault(TerritoryId)?.PlaceName.ValueNullable?.Name.ExtractText() ?? "";
 
     /// <summary>The NPC for use in a sentence: "the scrip exchange" for generic names, "Hodge" for named ones.</summary>
@@ -76,7 +79,7 @@ internal sealed class ExchangeIndex
         if (sales.Count == 0) return index;
 
         // Inclusion shop pages and subpages that show those special shops.
-        var routes = new Dictionary<uint, List<(uint Special, int Page, int SubPage)>>();
+        var routes = new Dictionary<uint, List<(uint Special, int Page, int SubPage, uint Category)>>();
         var categories = Services.Data.GetExcelSheet<InclusionShopCategory>();
         var series = Services.Data.GetSubrowExcelSheet<InclusionShopSeries>();
         foreach (var inclusion in Services.Data.GetExcelSheet<InclusionShop>())
@@ -92,7 +95,7 @@ internal sealed class ExchangeIndex
                     var special = rows[sub].SpecialShop.RowId;
                     if (!sales.ContainsKey(special)) continue;
                     if (!routes.TryGetValue(inclusion.RowId, out var list)) routes[inclusion.RowId] = list = new();
-                    list.Add((special, page, sub + 1));
+                    list.Add((special, page, sub + 1, categoryId));
                 }
             }
 
@@ -116,10 +119,10 @@ internal sealed class ExchangeIndex
                 if (id == 0 || depth > 2) return;
                 if (routes.TryGetValue(id, out var pages))
                 {
-                    foreach (var (special, page, sub) in pages) Add(special, id, page, sub, labels);
+                    foreach (var (special, page, sub, category) in pages) Add(special, id, page, sub, category, labels);
                     return;
                 }
-                if (sales.ContainsKey(id)) { Add(id, 0, -1, 0, labels); return; }
+                if (sales.ContainsKey(id)) { Add(id, 0, -1, 0, 0, labels); return; }
                 if (pre.GetRowOrDefault(id) is { } p) { Collect(p.Target.RowId, labels, depth + 1); return; }
                 if (topics.GetRowOrDefault(id) is { } topic)
                 {
@@ -128,7 +131,7 @@ internal sealed class ExchangeIndex
                 }
             }
 
-            void Add(uint special, uint inclusion, int page, int sub, List<string> labels)
+            void Add(uint special, uint inclusion, int page, int sub, uint category, List<string> labels)
             {
                 foreach (var (item, currency, cost, units) in sales[special])
                 {
@@ -136,7 +139,7 @@ internal sealed class ExchangeIndex
                     if (list.Any(o => o.NpcId == npcId && o.SpecialShopId == special)) continue;
                     var row = items.GetRowOrDefault(currency);
                     var currencyName = row is { } r ? (cost > 1 ? GameCatalog.Plural(r) : r.Name.ExtractText()) : "currency";
-                    list.Add(new ExchangeOffer(item, npcId, npcName, territory, position, currency, currencyName, cost, special, inclusion, page, sub, labels, services, units));
+                    list.Add(new ExchangeOffer(item, npcId, npcName, territory, position, currency, currencyName, cost, special, inclusion, page, sub, labels, services, units) { CategoryId = category });
                 }
             }
         }

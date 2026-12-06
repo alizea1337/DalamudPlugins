@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Dalamud.Memory;
 using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
@@ -29,6 +30,49 @@ internal static unsafe class ExchangeWindow
         var agent = AgentShop.Instance();
         if (agent == null || !agent->IsAgentActive() || agent->ItemReceive == null || agent->ItemReceiveCount is < 1 or > 200) return null;
         return kind == ExchangeShop.Currency ? Currency(shop, agent, offer, catalog) : Items(shop, agent, offer);
+    }
+
+    /// <summary>
+    /// The byte before ClientStructs' <c>CategoryCount</c> (which counts every page loaded) counts the pages the dropdown
+    /// lists; <c>CategoryIndexMap</c> holds that many entries. Found in the game's own list builder (2026.11.25 client).
+    /// </summary>
+    private const int ListedCategoryCountOffset = 4510;
+
+    /// <summary>
+    /// What the open scrip exchange lists, from its agent: null when the agent is not there or a count is outside what
+    /// its arrays hold. The game's subpage list keeps entry 0 empty ("none"), so tab n is entry n.
+    /// </summary>
+    public static InclusionShopView? InclusionView()
+    {
+        var agent = AgentInclusionShop.Instance();
+        if (agent == null || !agent->IsAgentActive() || agent->Data == null) return null;
+        var data = agent->Data;
+        int loaded = data->CategoryCount, listed = ((byte*)data)[ListedCategoryCountOffset];
+        if (loaded > data->Categories.Length || listed > loaded) return null;
+        var categories = new uint[listed];
+        for (var i = 0; i < listed; i++)
+        {
+            var index = data->CategoryIndexMap[i];
+            if (index >= loaded) return null;
+            categories[i] = data->Categories[index].InclusionShopRowId;
+        }
+
+        int selected = data->SelectedCategoryIndex, tab = data->SelectedSubCategoryTab, slots = data->VisibleSubCategoryCount, rows = 0;
+        var tabs = new List<int>();
+        if (selected < listed)
+        {
+            ref var category = ref data->Categories[data->CategoryIndexMap[selected]];
+            if (slots > data->SubCategoryIndexMap.Length || category.SubCategories == null && slots > 1) return null;
+            for (var t = 1; t < slots; t++)
+            {
+                var sub = data->SubCategoryIndexMap[t];
+                if (sub >= category.SubCategoryCount || category.SubCategories[sub].ItemCount is 0 or > 60) return null;
+                tabs.Add(sub + 1);
+            }
+            if (tab > 0 && tab < slots) rows = category.SubCategories[data->SubCategoryIndexMap[tab]].ItemCount;
+        }
+        else selected = -1;
+        return new InclusionShopView(data->IsShopReady && !data->NeedsAddonRefresh, data->InclusionShopId, selected, tab, categories, tabs, rows);
     }
 
     private static ExchangeRow? Inclusion(AtkUnitBase* shop, ExchangeOffer offer)
