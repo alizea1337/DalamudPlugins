@@ -208,6 +208,9 @@ internal sealed unsafe partial class Travel
     public State Current { get; private set; } = State.Idle;
     public string Status { get; private set; } = "";
     public string? Failure { get; private set; }
+
+    /// <summary>The trip failed because the player stopped it (moved the character or stopped the walk themselves).</summary>
+    public bool StoppedByPlayer { get; private set; }
     public bool Done => Current is State.Arrived or State.Failed;
     public bool Moving => Current == State.Walking || (Current is State.ToCrystal or State.ToFirmament && crystalTrip?.Moving == true);
 
@@ -302,6 +305,7 @@ internal sealed unsafe partial class Travel
         exact = exactPosition;
         stuckCount = 0;
         Failure = null;
+        StoppedByPlayer = false;
         walkingTo = null;
         mountUntil = default;
         trail.Clear();
@@ -872,6 +876,7 @@ internal sealed unsafe partial class Travel
                 lastNavFailure = ended;
                 if (ended.ByPlayer)
                 {
+                    StoppedByPlayer = true;
                     Fail(L($"Stopped by you: {ended.Text}"));
                     return;
                 }

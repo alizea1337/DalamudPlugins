@@ -71,6 +71,14 @@ public sealed class SavedPlace
     /// </summary>
     public bool InsideIsEnough => Kind is PlaceKind.House or PlaceKind.Apartment or PlaceKind.InnRoom;
 
+    /// <summary>
+    /// The walk inside to the saved point failed: whether the trip ends where the character stands instead (<see cref="InsideIsEnough"/>).
+    /// Only inside the right place, never when the player stopped the walk themselves, and only for a trip that may settle for inside
+    /// (<paramref name="insideAllowed"/>: the Places page's "Go" checks that the spot itself is reached).
+    /// </summary>
+    public bool StaysInsideAfterFailedWalk(bool inside, bool stoppedByPlayer, bool insideAllowed)
+        => insideAllowed && InsideIsEnough && inside && !stoppedByPlayer;
+
     /// <summary>Out in a housing ward (saved there, reached through an estate's teleport), not inside a house.</summary>
     public bool InHousingWard => Kind == PlaceKind.Spot && Aetheryte != 0;
 

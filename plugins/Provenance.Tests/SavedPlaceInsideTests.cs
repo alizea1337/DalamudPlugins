@@ -22,4 +22,28 @@ public class SavedPlaceInsideTests
     [Fact]
     public void ASpotSavedOutInAHousingWardNeedsItsSpot()
         => Assert.False(new SavedPlace { Kind = PlaceKind.Spot, Aetheryte = 97, HasPoint = true }.InsideIsEnough);
+
+    private static readonly SavedPlace House = new() { Kind = PlaceKind.House, HasPoint = true, Radius = 3 };
+
+    [Fact]
+    public void AFailedWalkInsideTheHouseStaysWhereItStands()
+        => Assert.True(House.StaysInsideAfterFailedWalk(inside: true, stoppedByPlayer: false, insideAllowed: true));
+
+    [Fact]
+    public void NotInsideTheRightHouseIsAFailure()
+        => Assert.False(House.StaysInsideAfterFailedWalk(inside: false, stoppedByPlayer: false, insideAllowed: true));
+
+    [Fact]
+    public void AStopByThePlayerStaysAStop()
+        // The player moved the character or stopped the walk: never turned into crafting where it stands.
+        => Assert.False(House.StaysInsideAfterFailedWalk(inside: true, stoppedByPlayer: true, insideAllowed: true));
+
+    [Fact]
+    public void ATripThatChecksTheSpotItselfDoesNotSettleForInside()
+        // The Places page's "Go" checks that the saved spot is reached: inside is not enough there.
+        => Assert.False(House.StaysInsideAfterFailedWalk(inside: true, stoppedByPlayer: false, insideAllowed: false));
+
+    [Fact]
+    public void ASpotOutsideNeverSettlesForInside()
+        => Assert.False(new SavedPlace { Kind = PlaceKind.Spot, HasPoint = true }.StaysInsideAfterFailedWalk(inside: true, stoppedByPlayer: false, insideAllowed: true));
 }

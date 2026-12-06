@@ -44,7 +44,8 @@ internal sealed class PlaceTest
         PlaceId = place.Id;
         Failed = false;
         trip = new Homecoming(core, (_, _) => { });
-        if (!trip.BeginSpot(place))
+        // "Go" checks the trip to the saved spot itself: being inside the house isn't enough here.
+        if (!trip.BeginSpot(place, insideIsEnough: false))
         {
             trip = null;
             Status = L("Already there.");

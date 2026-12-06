@@ -39,6 +39,8 @@ internal sealed unsafe class Homecoming
     private Teleporter.Destination? home;
     private SavedPlace? spot;
     private bool allowLocalTeleport = true;
+    /// <summary>The trip may end anywhere inside a house, apartment or inn room when the walk to its saved point fails.</summary>
+    private bool insideIsEnough = true;
     private bool teleported;
     private int legs;
     /// <summary>Where the last walk ends: somewhere within the place's radius of its point, and how close to get to that.</summary>
@@ -159,7 +161,11 @@ internal sealed unsafe class Homecoming
     /// </summary>
     /// <param name="ticked">What the place has to stay ticked for ("Craft here", "Go here when a run ends"): removed or
     /// unticked on the way, the trip ends with <see cref="Dropped"/>. Null: only that it stays in the list.</param>
-    public bool BeginSpot(SavedPlace s, Func<SavedPlace, bool>? ticked = null, bool allowLocalTeleport = true)
+    /// <param name="insideIsEnough">
+    /// Inside the right house, apartment or inn room, a failed walk to the saved point ends the trip there (<see cref="SavedPlace.InsideIsEnough"/>);
+    /// false for a trip that checks the spot itself (the Places page's "Go").
+    /// </param>
+    public bool BeginSpot(SavedPlace s, Func<SavedPlace, bool>? ticked = null, bool allowLocalTeleport = true, bool insideIsEnough = true)
     {
         Reset();
         noted = Step.Idle;
@@ -173,6 +179,7 @@ internal sealed unsafe class Homecoming
         if (PlaceReach.IsAt(core, s)) return false;
         spot = s;
         this.allowLocalTeleport = allowLocalTeleport;
+        this.insideIsEnough = insideIsEnough;
         stillWanted = p => PlaceChooser.StillWanted(core, p, ticked ?? (_ => true));
         if (s.Id == 0)
         {
@@ -336,9 +343,11 @@ internal sealed unsafe class Homecoming
                 {
                     // Inside the house, apartment or inn room already: the walk to its saved point failed, but anywhere in it is
                     // safe to craft, so the trip ends here and the place stays usable (0.35.3 report: the house was left out).
-                    if (then == Then.Done && spot is { InsideIsEnough: true } inside && PlaceReach.InPlace(inside))
+                    if (then == Then.Done && spot is { } inside
+                        && inside.StaysInsideAfterFailedWalk(PlaceReach.InPlace(inside), travel.StoppedByPlayer, insideIsEnough))
                     {
                         DebugLog.Write("travel", $"trip back: inside, but the walk to the saved point failed ({travel.Failure}); staying where the character stands");
+                        travel.Cancel();
                         Done(L($"At {PlaceWords.Describe(inside)}; the saved spot couldn't be reached, so the run stays where it stands inside."));
                         return;
                     }
