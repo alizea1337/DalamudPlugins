@@ -758,6 +758,7 @@
  "Couldn't open the appraiser's window at the {0}.": "Das Fenster des Schätzmeisters bei {0} ließ sich nicht öffnen.",
  "Couldn't open the spearfishing node": "Der Speerfischerplatz ließ sich nicht öffnen",
  "Couldn't open the {0} node.": "Der Sammelplatz für {0} ließ sich nicht öffnen.",
+ "Couldn't open the {0} node: {1}.": "Der Sammelplatz für {0} ließ sich nicht öffnen: {1}.",
  "Couldn't pick the quest's reward ({0}) after {1} tries; pick one yourself and complete the quest, then resume.": "Die Belohnung der Quest ({0}) ließ sich nach {1} Versuchen nicht wählen; wähle selbst eine aus, schließe die Quest ab und setze dann fort.",
  "Couldn't put the rod away; reel in and start again.": "Die Angel ließ sich nicht verstauen; hole die Leine ein und starte neu.",
  "Couldn't put {0} on the line.": "{0} ließ sich nicht an die Leine hängen.",

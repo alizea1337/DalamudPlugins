@@ -242,27 +242,92 @@ public class TalkTriesTests
     }
 
     [Fact]
-    public void AStepThatGetsNowhereGivesUpWithTheReason()
+    public void AStepThatGetsNowhereTriesAnotherSideThenGivesUpWithTheReason()
     {
-        // Already at the way's end: the ground reaches no nearer.
+        // Already at the way's end: the ground reaches no nearer on this side (0.35.3 report: a node set in a cliff face, where the
+        // run gave up after the first step went nowhere). Another side is tried before giving up.
         var t = new TalkTries();
         Refused(t, 0, Counter);
-        t.Next(At(1.5), Antoinaut, Counter, stepRunning: false);
-        var d = t.Next(At(3), Antoinaut, Counter, stepRunning: false);
+        var nearer = t.Next(At(1.5), Antoinaut, Counter, stepRunning: false);
+        Assert.Equal(TalkMove.Step, nearer.Move);
+        Assert.False(nearer.OtherSide);
+        var other = t.Next(At(3), Antoinaut, Counter, stepRunning: false);
+        Assert.Equal(TalkMove.Step, other.Move);
+        Assert.True(other.OtherSide);
+        var d = t.Next(At(4.5), Antoinaut, Counter, stepRunning: false);
         Assert.Equal(TalkMove.GiveUp, d.Move);
         Assert.Contains("no ground nearer", d.Reason);
-        Assert.Equal(d.Reason, t.GivenUp(Antoinaut, Counter, At(3.5)));
+        Assert.Equal(d.Reason, t.GivenUp(Antoinaut, Counter, At(5)));
     }
 
     [Fact]
-    public void AStepTheNavigationRefusedGivesUpWithTheNavigationsReason()
+    public void AStepToAnotherSideThatGetsThereClicksAgainFromThere()
     {
-        // On a roof beside the NPC, with no way down: the step nearer can't be walked, and the reason says why.
         var t = new TalkTries();
         Refused(t, 0, Counter);
         t.Next(At(1.5), Antoinaut, Counter, stepRunning: false);
-        var d = t.Next(At(3), Antoinaut, Counter, stepRunning: false,
-            stepFailure: "No way there: the character is on a roof or ledge 2 yalms beside it, not joined on foot to its ground, with no way down.");
+        Assert.True(t.Next(At(3), Antoinaut, Counter, stepRunning: false).OtherSide);
+        var round = Counter + new Vector3(2, 0, 1);
+        Assert.Equal(TalkMove.Click, t.Next(At(5), Antoinaut, round, stepRunning: false).Move);
+        // Refused there too: given up, every step spent.
+        t.Clicked(At(5), Antoinaut, round);
+        t.Seen(At(5.1), TalkTries.UnableFromHere);
+        Assert.Equal(TalkMove.GiveUp, t.Next(At(6.5), Antoinaut, round, stepRunning: false).Move);
+    }
+
+    [Fact]
+    public void TheStepsKnowEverySpotAClickWasRefusedFrom()
+    {
+        var t = new TalkTries();
+        Refused(t, 0, Counter);
+        t.Next(At(1.5), Antoinaut, Counter, stepRunning: false);
+        var nearer = Counter + new Vector3(0, 0, 1.3f);
+        Refused(t, 3, nearer);
+        Assert.Equal(new[] { Counter, nearer }, t.RefusedFrom);
+        // Another target starts with none.
+        t.Next(At(5), 0x4000_9999, Counter, stepRunning: false);
+        Assert.Empty(t.RefusedFrom);
+    }
+
+    [Fact]
+    public void ARefusalOnTheMountDoesNotHoldOnceTheCharacterIsOffIt()
+    {
+        // 0.35.3 report: the click on the node went out from the mount and was refused; the run then got off the mount at the same
+        // spot, but no click went out again from there (the refusal and the give-up held for the spot), and the node was given up.
+        var t = new TalkTries();
+        Assert.Equal(TalkMove.Click, t.Next(At(0), Antoinaut, Counter, stepRunning: false, mounted: true).Move);
+        t.Clicked(At(0), Antoinaut, Counter, mounted: true);
+        t.Seen(At(0.1), TalkTries.UnableFromHere);
+        Assert.Equal(TalkMove.Step, t.Next(At(1.5), Antoinaut, Counter, stepRunning: false, mounted: true).Move);
+        Assert.Equal(TalkMove.Step, t.Next(At(3), Antoinaut, Counter, stepRunning: false, mounted: true).Move);
+        Assert.Equal(TalkMove.GiveUp, t.Next(At(4.5), Antoinaut, Counter, stepRunning: false, mounted: true).Move);
+        // Off the mount, at the same spot: one more click, as from a new spot.
+        Assert.Null(t.GivenUp(Antoinaut, Counter, At(5), mounted: false));
+        Assert.Equal(TalkMove.Click, t.Next(At(5), Antoinaut, Counter, stepRunning: false, mounted: false).Move);
+        // Refused off the mount too: the steps start again from there, and the give-up then holds.
+        t.Clicked(At(5), Antoinaut, Counter, mounted: false);
+        t.Seen(At(5.1), TalkTries.UnableFromHere);
+        Assert.Equal(TalkMove.Step, t.Next(At(6.5), Antoinaut, Counter, stepRunning: false, mounted: false).Move);
+    }
+
+    [Fact]
+    public void ARefusalOffTheMountStillHoldsWhileTheCharacterStaysOffIt()
+    {
+        var t = new TalkTries();
+        Refused(t, 0, Counter);
+        Assert.Equal(TalkMove.Step, t.Next(At(1.5), Antoinaut, Counter, stepRunning: false, mounted: false).Move);
+    }
+
+    [Fact]
+    public void AStepTheNavigationRefusedTriesAnotherSideThenGivesUpWithTheNavigationsReason()
+    {
+        // On a roof beside the NPC, with no way down: the step nearer can't be walked, and the reason says why.
+        const string why = "No way there: the character is on a roof or ledge 2 yalms beside it, not joined on foot to its ground, with no way down.";
+        var t = new TalkTries();
+        Refused(t, 0, Counter);
+        t.Next(At(1.5), Antoinaut, Counter, stepRunning: false);
+        Assert.True(t.Next(At(3), Antoinaut, Counter, stepRunning: false, stepFailure: why).OtherSide);
+        var d = t.Next(At(4.5), Antoinaut, Counter, stepRunning: false, stepFailure: why);
         Assert.Equal(TalkMove.GiveUp, d.Move);
         Assert.Contains("roof or ledge", d.Reason);
         Assert.Contains("no way down", d.Reason);
@@ -291,6 +356,7 @@ public class TalkTriesTests
         var t = new TalkTries();
         Refused(t, 0, Counter);
         t.Next(At(1.5), Antoinaut, Counter, stepRunning: false);
+        t.Next(At(2), Antoinaut, Counter, stepRunning: false);
         t.Next(At(3), Antoinaut, Counter, stepRunning: false);
         Assert.NotNull(t.GivenUp(Antoinaut, Counter, At(4)));
         Assert.Null(t.GivenUp(0x4000_9999, Counter, At(4)));
@@ -306,6 +372,7 @@ public class TalkTriesTests
         var t = new TalkTries();
         Refused(t, 0, Counter);
         t.Next(At(1.5), Antoinaut, Counter, stepRunning: false);
+        t.Next(At(2), Antoinaut, Counter, stepRunning: false);
         t.Next(At(3), Antoinaut, Counter, stepRunning: false);
         var later = 3 + TalkTries.GiveUpFor.TotalSeconds + 1;
         Assert.Null(t.GivenUp(Antoinaut, Counter, At(later)));

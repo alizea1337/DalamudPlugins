@@ -49,6 +49,11 @@ internal sealed unsafe class Gatherer
     private const float NodeHere = TimedNodeWindows.NodeHere;
     /// <summary>Walks on foot to the node before opening it from wherever the walks ended.</summary>
     private const int ApproachWalks = 2;
+    /// <summary>
+    /// Clicks on a node before it is given up: two from the mount (then it lands), and what the steps after a refusal leave (a click
+    /// after each of their two steps, and once more off the mount).
+    /// </summary>
+    private const int OpenClicks = 6;
     private static readonly TimeSpan Retry = TimeSpan.FromSeconds(5);
 
     private readonly CoreContext core;
@@ -1032,11 +1037,17 @@ internal sealed unsafe class Gatherer
             return;
         }
         EndGpWait();
-        if (++interactTries > 4) { GiveUp(live, L($"Couldn't open the {Catalog.ItemName(current!.Value.ItemId)} node.")); return; }
+        // The game kept refusing, from every spot the steps after a refusal reached (nearer, another side): given up, with why.
+        if (Interact.Refusal(live) is { } refused) { GiveUp(live, L($"Couldn't open the {Catalog.ItemName(current!.Value.ItemId)} node: {refused}.")); return; }
+        if (interactTries >= OpenClicks) { GiveUp(live, L($"Couldn't open the {Catalog.ItemName(current!.Value.ItemId)} node.")); return; }
         Status = L("Opening the node");
         lastNodePosition = live.Position;
         lastNodeObject = live.GameObjectId;
-        if (Interact.With(live))
+        // Only a click that went out counts: while the steps after a refusal are walked no click goes out, and counting those looks
+        // used the tries up before the steps were done (0.35.3 report: the node was given up while the character got off its mount).
+        var sent = Interact.TryStart(live);
+        if (sent != null) interactTries++;
+        if (sent == true)
             interaction = new GatheringInteraction(lastNodeObject, DateTimeOffset.UtcNow);
         Wait(1.2);
     }

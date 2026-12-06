@@ -365,6 +365,37 @@ public class NavEndSpotTests
         Assert.True(found >= 20, $"only {found} of 40 trips found a spot");
     }
 
+    /// <summary>Open ground with a cliff rising from x = 0 eastwards (the Darksteel Ore node in Coerthas is set in such a face).</summary>
+    private static ZoneScene OpenWithCliff() => new ZoneScene.Builder()
+        .Floor(-40, -40, 40, 40, 0)
+        .Block(new Vector3(0, 0, -15), new Vector3(15, 20, 15))
+        .Build();
+
+    [Fact]
+    public void AGoalTheGroundDoesNotReachEndsAtTheNearestGroundEveryTime()
+    {
+        // A node set in the cliff face a yalm up: the ground stops short of it (the map keeps off the face), so the way ends at the
+        // foot of the face. Varied spots drawn around that end sat up to the edge of the range from the node, where the game refused to
+        // open it (0.35.3 report: 2.2 yalms, 1.6 below it); the nearest ground is the end instead, on every seed, as in exact mode.
+        using var ground = Build(OpenWithCliff());
+        var maps = new RealMaps(ground);
+        var node = new Vector3(0.1f, 1f, 0);
+        var r = ToAnNpc(new Vector3(-30, 0, 2), node, 1.8f) with { EndRange = 2.8f };
+        var nearest = Way(Plan(maps, r with { VariedEnd = false }, TripVariation.ExactMode))[^1];
+        Assert.True(Across(nearest, node) > EndSpot.OffGround, $"the way ends {Across(nearest, node):0.00} across from the node: the test's cliff is wrong");
+        // The same when the goal was moved onto its floor first (the trip's floor search): the node itself is the hint.
+        var moved = r with { To = nearest, FloorHint = node };
+        foreach (var asked in new[] { r, moved })
+            for (var seed = 1; seed <= 30; seed++)
+            {
+                var plan = Plan(maps, asked, new TripVariation(seed));
+                var way = Way(plan);
+                Assert.True(Vector3.Distance(way[^1], nearest) < 0.05f, $"seed {seed}: ends at {way[^1]}, not at the nearest ground {nearest}");
+                // Walked to the end itself: the trip doesn't stop short of it at its usual distance from the goal.
+                Assert.Equal(way[^1], plan.EndSpot);
+            }
+    }
+
     [Fact]
     public void AfterGettingStuckOnTheWayToASpotNoLaterPlanDrawsASpotNearIt()
     {
@@ -443,5 +474,20 @@ public class NavEndSpotTests
         Assert.True(replay.Request.VariedEnd);
         Assert.False(TripReplay.Read(TripReplay.Arguments(132, r with { VariedEnd = false }, new TripVariation(4), null).Split(' ')).Request.VariedEnd);
         Assert.Empty(TripReplay.Unknown(text.Split(' '), new HashSet<string>()));
+    }
+
+    [Fact]
+    public void TheReplayCarriesTheGoalAsAskedBeforeItWasMovedOntoItsFloor()
+    {
+        // A varied end measures from the goal as asked (a node set in a cliff), so a replay that lost it would vary the end again.
+        var r = ToAnNpc(new Vector3(-30, 0, 0), new Vector3(-0.6f, 0.2f, 0)) with
+        {
+            EndRange = 2.8f, Floor = RouteFloor.Nearby, FloorHint = new Vector3(0.1f, 1f, 0),
+        };
+        var text = TripReplay.Arguments(155, r, new TripVariation(4), null);
+        Assert.Contains("--floor-hint 0.1/1/0", text);
+        Assert.Equal(r, TripReplay.Read(text.Split(' ')).Request);
+        Assert.Empty(TripReplay.Unknown(text.Split(' '), new HashSet<string>()));
+        Assert.DoesNotContain("--floor-hint", TripReplay.Arguments(155, r with { FloorHint = null }, new TripVariation(4), null));
     }
 }

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Numerics;
 using static Provenance.Core.Logic.Text.Loc;
 
@@ -19,14 +20,15 @@ public enum TalkMove
     GiveUp,
 }
 
-public readonly record struct TalkDecision(TalkMove Move, float Within = 0, string Reason = "");
+public readonly record struct TalkDecision(TalkMove Move, float Within = 0, string Reason = "", bool OtherSide = false);
 
 /// <summary>
 /// Guards the clicks on an NPC or an object: at most one a second, and never again from the same spot once the game
 /// said the character can't do it from there ("Unable to execute action from this location.", by its LogMessage id).
-/// After such a refusal the character steps nearer (to the end of the way there, or as near as the ground reaches),
-/// at most <see cref="MaxSteps"/> times, then tries once more; refused again, or a step that got nowhere, it gives up
-/// with the reason. One target at a time: another one starts afresh.
+/// After such a refusal the character steps nearer (to the nearest ground to the target, or as near as the ground reaches),
+/// then to another side of the target (<see cref="StepSpots"/>), at most <see cref="MaxSteps"/> steps, clicking again after each;
+/// refused after the last, or the last step got nowhere, it gives up with the reason. A refusal of a click made on the mount
+/// doesn't hold once the character is off it. One target at a time: another one starts afresh.
 /// </summary>
 public sealed class TalkTries
 {
@@ -53,8 +55,14 @@ public sealed class TalkTries
     private static readonly float[] StepWithin = { 1.2f, 0.6f };
 
     private ulong target;
+    private readonly List<Vector3> refusedFrom = new();
+
+    /// <summary>Every spot a click on the current target was refused from, the latest last.</summary>
+    public IReadOnlyList<Vector3> RefusedFrom => refusedFrom;
     private DateTime clickedAt = DateTime.MinValue;
     private Vector3 clickedFrom;
+    /// <summary>The last click went out with the character on its mount.</summary>
+    private bool clickedMounted;
     private bool refused;
     private int steps;
     private bool mapStepRefunded;
@@ -66,13 +74,18 @@ public sealed class TalkTries
     private string? gaveUp;
     private DateTime gaveUpAt;
     private Vector3 gaveUpFrom;
+    private bool gaveUpMounted;
 
     /// <summary>Given up on a target holds this long, or until the character moves (the player may walk round the counter).</summary>
     public static readonly TimeSpan GiveUpFor = TimeSpan.FromSeconds(20);
 
-    /// <summary>Why the clicks on <paramref name="id"/> were given up on, with the character at <paramref name="me"/>; null when they weren't.</summary>
-    public string? GivenUp(ulong id, Vector3 me, DateTime now)
-        => gaveUp != null && id == target && now - gaveUpAt < GiveUpFor && Vector3.Distance(me, gaveUpFrom) <= SameSpot ? gaveUp : null;
+    /// <summary>
+    /// Why the clicks on <paramref name="id"/> were given up on, with the character at <paramref name="me"/>; null when they weren't.
+    /// A give-up for clicks made on the mount doesn't hold once the character is off it (<paramref name="mounted"/>).
+    /// </summary>
+    public string? GivenUp(ulong id, Vector3 me, DateTime now, bool mounted = false)
+        => gaveUp != null && id == target && now - gaveUpAt < GiveUpFor && Vector3.Distance(me, gaveUpFrom) <= SameSpot
+           && !(gaveUpMounted && !mounted) ? gaveUp : null;
 
     /// <param name="stepRunning">The navigation is still walking the step asked for.</param>
     /// <param name="stepFailure">Why the navigation couldn't make the step (stuck on a roof with no way down), or null.</param>
@@ -84,11 +97,21 @@ public sealed class TalkTries
     /// <param name="waitingForMap">The owned step is waiting for its route's map tiles.</param>
     /// <param name="pathfinding">The navigator is still working out the route.</param>
     /// <param name="stepMapExpired">The owned step ended because the navigator could not verify its map in time.</param>
+    /// <param name="mounted">The character is on its mount now.</param>
     public TalkDecision Next(DateTime now, ulong id, Vector3 me, bool stepRunning, string? stepFailure = null,
         bool stepLanding = false, bool otherWalkRunning = false, bool waitingForMap = false, bool pathfinding = false,
-        bool stepMapExpired = false)
+        bool stepMapExpired = false, bool mounted = false)
     {
         if (id != target) Start(id);
+        // The game refused a click made from the mount, and the character has got off it since (the gatherer lands when opening from
+        // the mount fails): that refusal says nothing about the spot on foot, so the clicks start afresh from here (0.35.3 report: the
+        // click from the mount was refused, and once off it at the same spot no click went out again). The gap between clicks holds.
+        if (clickedMounted && !mounted && !stepRunning && (refused || stepping || gaveUp != null))
+        {
+            var last = clickedAt;
+            Start(id);
+            clickedAt = last;
+        }
         if (gaveUp != null)
         {
             if (GivenUp(id, me, now) is { } why) return new TalkDecision(TalkMove.GiveUp, Reason: why);
@@ -124,29 +147,45 @@ public sealed class TalkTries
                 refused = false;
             }
             else if (Vector3.Distance(me, stepFrom) <= SameSpot)
+            {
+                // Nowhere nearer on this side (the way ends where the character stands: a node set in a cliff face): another side
+                // first, while a step is left.
+                if (steps < MaxSteps) return StepFrom(now, me);
                 return Give(now, me, stepFailure is { Length: > 0 } why
                     ? L($"the game doesn't let the character do that from where it stands, and stepping nearer failed: {why}")
                     : L("the game doesn't let the character do that from where it stands, and there's no ground nearer to it"));
+            }
         }
         if (refused && Vector3.Distance(me, clickedFrom) <= SameSpot)
         {
             if (steps >= MaxSteps) return Give(now, me, EvenNearer);
-            stepping = true;
-            waitingForStepRoute = true;
-            stepSince = now;
-            stepFrom = me;
-            return new TalkDecision(TalkMove.Step, StepWithin[steps++]);
+            return StepFrom(now, me);
         }
         refused = false;
         return now - clickedAt < Gap ? new TalkDecision(TalkMove.Wait) : new TalkDecision(TalkMove.Click);
     }
 
-    /// <summary>A click went out (to <paramref name="id"/>, from <paramref name="me"/>).</summary>
-    public void Clicked(DateTime now, ulong id, Vector3 me)
+    /// <summary>
+    /// The next step, from where the character stands: the first one nearer, the second one to another side of the target
+    /// (<see cref="TalkDecision.OtherSide"/>, <see cref="StepSpots"/>).
+    /// </summary>
+    private TalkDecision StepFrom(DateTime now, Vector3 me)
+    {
+        stepping = true;
+        waitingForStepRoute = true;
+        stepSince = now;
+        stepFrom = me;
+        var otherSide = steps > 0;
+        return new TalkDecision(TalkMove.Step, StepWithin[steps++], OtherSide: otherSide);
+    }
+
+    /// <summary>A click went out (to <paramref name="id"/>, from <paramref name="me"/>, on the mount or not).</summary>
+    public void Clicked(DateTime now, ulong id, Vector3 me, bool mounted = false)
     {
         if (id != target) Start(id);
         clickedAt = now;
         clickedFrom = me;
+        clickedMounted = mounted;
         refused = false;
     }
 
@@ -155,6 +194,8 @@ public sealed class TalkTries
     {
         if (!IsRefusal(logMessage) || target == 0 || now - clickedAt > AnswerWithin) return;
         refused = true;
+        LastRefusal = logMessage;
+        if (refusedFrom.Count == 0 || Vector3.Distance(refusedFrom[^1], clickedFrom) > SameSpot) refusedFrom.Add(clickedFrom);
         // The last try refused: given up now, so the caller can say why before its own count of tries runs out.
         if (steps >= MaxSteps) Give(now, clickedFrom, EvenNearer);
     }
@@ -169,10 +210,15 @@ public sealed class TalkTries
 
     private static string EvenNearer => L("the game doesn't let the character do that from where it stands, even after stepping nearer");
 
+    /// <summary>The game's last refusal heard for a click (its LogMessage id), for the debug log; 0 when none yet.</summary>
+    public uint LastRefusal { get; private set; }
+
     private void Start(ulong id)
     {
         target = id;
         clickedAt = DateTime.MinValue;
+        clickedMounted = false;
+        refusedFrom.Clear();
         refused = false;
         steps = 0;
         mapStepRefunded = false;
@@ -186,6 +232,7 @@ public sealed class TalkTries
         gaveUp = why;
         gaveUpAt = now;
         gaveUpFrom = me;
+        gaveUpMounted = clickedMounted;
         return new TalkDecision(TalkMove.GiveUp, Reason: why);
     }
 }

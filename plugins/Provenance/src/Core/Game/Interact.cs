@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using Dalamud.Game.Chat;
+using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.ClientState.Objects.Types;
 using ECommons;
@@ -120,7 +121,7 @@ internal static unsafe class Interact
         var ts = TargetSystem.Instance();
         if (ts == null) return null;
         ts->Target = (GameObjectStruct*)o.Address;
-        if (guarded is { } at) Tries.Clicked(DateTime.UtcNow, o.GameObjectId, at);
+        if (guarded is { } at) Tries.Clicked(DateTime.UtcNow, o.GameObjectId, at, OnMount);
         return ts->InteractWithObject((GameObjectStruct*)o.Address, true) != 0;
     }
 
@@ -142,16 +143,14 @@ internal static unsafe class Interact
         var failure = Vnav.Failure;
         var d = Tries.Next(now, o.GameObjectId, me, stepRunning, failure?.Text, stepLanding: stepRunning && Travel.OwnTripLanding,
             otherWalkRunning: activeRequest.HasValue && !stepRunning, waitingForMap: stepRunning && Vnav.WaitingForRouteMap,
-            pathfinding: stepRunning && Vnav.Pathfinding, stepMapExpired: failure?.MapExpiredFor(stepRequest) == true);
+            pathfinding: stepRunning && Vnav.Pathfinding, stepMapExpired: failure?.MapExpiredFor(stepRequest) == true, mounted: OnMount);
         if (d.Move != TalkMove.Wait && d.Move != TalkMove.StopStep) stepRequest = null;
         switch (d.Move)
         {
             case TalkMove.Click:
                 return true;
             case TalkMove.Step:
-                DebugLog.Write("travel", $"the game didn't let the character talk to {o.Name.TextValue} from {Distance(o):0.0} yalms; stepping nearer (to within {d.Within:0.0})");
-                // Walked, over a small drop off a roof or ledge beside it; flown only where the walk can't get nearer.
-                if (Vnav.MoveCloseTo(o.Position, mayRide, d.Within, mayMount: mayRide)) stepRequest = Vnav.ActiveRequest;
+                Step(o, me, d, mayRide);
                 return false;
             case TalkMove.StopStep:
                 StopStep();
@@ -166,6 +165,51 @@ internal static unsafe class Interact
         }
     }
 
+    /// <summary>
+    /// Steps after a refusal: to a spot on the map's ground by the target (<see cref="StepSpots"/>), walked to exactly, so a step of
+    /// less than a yalm isn't over before it starts; nearer first, then to another side. Without a spot, the nearer step walks
+    /// towards the target as near as the ground reaches, as it always did; another side without a spot is no step (the next look
+    /// gives up). Walked, over a small drop off a roof or ledge beside it; flown only where the walk can't get nearer.
+    /// </summary>
+    private static void Step(IGameObject o, Vector3 me, TalkDecision d, bool mayRide)
+    {
+        var target = o.Position;
+        var ground = new List<Vector3>();
+        var asked = StepSpots.Around(target);
+        // The target itself first, asked wide: the nearest ground overall. Then each point round it, asked narrow.
+        for (var i = 0; i < asked.Count; i++)
+            if (Vnav.NearestPoint(asked[i], i == 0 ? StepSpots.MostFrom : SpotHalfAcross, SpotHalfHeight) is { } p) ground.Add(p);
+        var spot = StepSpots.Pick(target, ground, Tries.RefusedFrom, d.OtherSide);
+        var heard = Tries.LastRefusal switch
+        {
+            TalkTries.UnableFromHere => "unable from this location",
+            TalkTries.TooFar => "too far away",
+            TalkTries.TooFarAbove => "too far above",
+            TalkTries.TooFarBelow => "too far below",
+            _ => "no refusal heard",
+        };
+        var across = Vector2.Distance(new Vector2(me.X, me.Z), new Vector2(target.X, target.Z));
+        DebugLog.Write("travel", $"the game didn't let the character talk to {o.Name.TextValue} from {Distance(o):0.0} yalms "
+            + $"({across:0.0} across, {target.Y - me.Y:0.0} up; the game said {heard}; its own reach check says {Reach(o)}{(OnMount ? "; on the mount" : "")}); "
+            + (spot is { } at
+                ? $"stepping {(d.OtherSide ? "to another side" : "nearer")}, to {at.X:0.0} {at.Y:0.0} {at.Z:0.0} ({Vector3.Distance(at, target):0.0} yalms from it)"
+                : d.OtherSide ? "no ground on another side" : $"stepping nearer (to within {d.Within:0.0})"));
+        bool walking;
+        if (spot is { } stand) walking = Vnav.MoveCloseTo(stand, mayRide, SpotArrive, mayMount: mayRide, preciseEnd: true);
+        else if (!d.OtherSide) walking = Vnav.MoveCloseTo(target, mayRide, d.Within, mayMount: mayRide);
+        else walking = false;
+        if (walking) stepRequest = Vnav.ActiveRequest;
+    }
+
+    /// <summary>The map's ground for a step is looked for this far round each point asked, across and up or down (yalms).</summary>
+    private const float SpotHalfAcross = 0.4f, SpotHalfHeight = 3f;
+    /// <summary>A step ends this near its spot (an exact end).</summary>
+    private const float SpotArrive = 0.3f;
+
+    private static bool OnMount => Services.Condition[ConditionFlag.Mounted] || Services.Condition[ConditionFlag.InFlight];
+
+    private static string Reach(IGameObject o) => InReach(o) switch { true => "in reach", false => "out of reach", null => "can't tell" };
+
     /// <summary>The give-up last written to the debug log (once per target and reason).</summary>
     private static (ulong, string)? lastGaveUp;
 
@@ -174,7 +218,7 @@ internal static unsafe class Interact
     /// in plain words, for the caller's own failure message. Null when they weren't, and always with vnavmesh.
     /// </summary>
     public static string? Refusal(IGameObject o)
-        => Vnav.IsOwn && Services.Objects.LocalPlayer is { } me ? Tries.GivenUp(o.GameObjectId, me.Position, DateTime.UtcNow) : null;
+        => Vnav.IsOwn && Services.Objects.LocalPlayer is { } me ? Tries.GivenUp(o.GameObjectId, me.Position, DateTime.UtcNow, OnMount) : null;
 
     /// <summary>Stops the guarded walk for this interaction when its window opens or the visit ends.</summary>
     public static void StopApproach(ulong actor)

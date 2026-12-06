@@ -91,7 +91,7 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
         "--range", "--seed", "--exact", "--air", "--dive", "--unmounted", "--no-mount", "--no-fly", "--precise", "--no-walk-off",
         "--floor", "--links", "--walk", "--around", "--keep", "--times", "--best", "--drop-extra", "--bow-side", "--raise",
         "--varied-end", "--end-spot", "--raised-by", "--landing", "--exact-landing", "--end-range", "--blocked-end", "--blocked-landing",
-        "--ride-follows", "--through", "--rise",
+        "--ride-follows", "--through", "--rise", "--floor-hint",
     };
 
     /// <summary>
@@ -186,6 +186,12 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
         if (!r.WalkOff) parts.Add("--no-walk-off");
         parts.Add("--floor");
         parts.Add(r.Floor.ToString().ToLowerInvariant());
+        // The goal as asked, before the floor search moved it onto the ground: a varied end measures from it (EndSpot.OffGround).
+        if (r.FloorHint is { } hint)
+        {
+            parts.Add("--floor-hint");
+            parts.Add(string.Join("/", Number(hint.X), Number(hint.Y), Number(hint.Z)));
+        }
         parts.Add("--links");
         var ids = links?.Select(l => l.Id).Distinct().ToList();
         parts.Add(ids is { Count: > 0 } ? string.Join(",", ids.Select(i => i.ToString(CultureInfo.InvariantCulture))) : "none");
@@ -301,6 +307,7 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
             RideFollows = Has("--ride-follows"),
             Rise = Value("--rise") is { } riseText ? ReadFloat(riseText, "--rise") : TripPlanner.BesideRise,
             Floor = floor,
+            FloorHint = Value("--floor-hint") is { } hintText ? ReadSpot(hintText, "--floor-hint") : null,
         };
         RouteKind? keep = Value("--keep") is { } keepText
             ? Enum.TryParse<RouteKind>(keepText, ignoreCase: true, out var k) && Enum.IsDefined(k) ? k : throw new FormatException($"--keep: \"{keepText}\" is none of {string.Join(", ", Enum.GetNames<RouteKind>()).ToLowerInvariant()}.")

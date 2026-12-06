@@ -1,0 +1,84 @@
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+
+namespace Provenance.Core.Logic.Run;
+
+/// <summary>
+/// Where a step goes after the game refused an interaction from where the character stands (<see cref="TalkTries"/>): a spot on the
+/// map's ground by the target, walked to exactly. The nearer step takes the ground nearest the target, if it is really nearer than
+/// where the click was refused; the step to another side takes the ground nearest the target at another bearing from every spot a
+/// click was refused from (round a rock, along a cliff face, to the other end of a counter). The ground comes from the map, asked
+/// round the target (<see cref="Around"/>): this only chooses among it.
+/// </summary>
+public static class StepSpots
+{
+    /// <summary>The nearer step's spot is at least this much nearer the target than the spot refused from (yalms, straight).</summary>
+    public const float NearerBy = 0.25f;
+
+    /// <summary>A spot keeps at least this far from the target across: the character stops in front of an NPC, not inside it.</summary>
+    public const float LeastAcross = 0.6f;
+
+    /// <summary>No spot further from the target than this, straight (starting value: the game opens nodes from further, NPCs less).</summary>
+    public const float MostFrom = 3f;
+
+    /// <summary>Another side is at least this far round from every spot refused from, seen from the target (degrees).</summary>
+    public const float OtherSideTurn = 45f;
+
+    /// <summary>The ring the map is asked for ground at, round the target (yalms across), and how many points on each.</summary>
+    private static readonly float[] Rings = { 1f, 1.8f, 2.6f };
+    private const int Bearings = 8;
+
+    /// <summary>
+    /// The points to ask the map for its nearest ground at: the target itself first (the nearest ground overall), then rings round it on
+    /// every side, all within <see cref="MostFrom"/> across.
+    /// </summary>
+    public static IReadOnlyList<Vector3> Around(Vector3 target)
+    {
+        var points = new List<Vector3>(1 + Rings.Length * Bearings) { target };
+        foreach (var ring in Rings)
+            for (var k = 0; k < Bearings; k++)
+            {
+                var angle = k * 2 * MathF.PI / Bearings;
+                points.Add(target + new Vector3(MathF.Cos(angle) * ring, 0, MathF.Sin(angle) * ring));
+            }
+        return points;
+    }
+
+    /// <summary>
+    /// The spot the step goes to among the map's <paramref name="ground"/>, or null when none fits (no step: see
+    /// <see cref="TalkTries"/>). <paramref name="refusedFrom"/>: every spot a click on this target was refused from, the latest last.
+    /// </summary>
+    public static Vector3? Pick(Vector3 target, IEnumerable<Vector3> ground, IReadOnlyList<Vector3> refusedFrom, bool otherSide)
+    {
+        Vector3? best = null;
+        var bestDistance = float.MaxValue;
+        var latest = refusedFrom.Count > 0 ? Vector3.Distance(refusedFrom[^1], target) : float.MaxValue;
+        foreach (var spot in ground)
+        {
+            var distance = Vector3.Distance(spot, target);
+            if (distance > MostFrom || Across(spot, target) < LeastAcross || distance >= bestDistance) continue;
+            if (otherSide ? !OtherSide(spot, target, refusedFrom) : distance > latest - NearerBy) continue;
+            best = spot;
+            bestDistance = distance;
+        }
+        return best;
+    }
+
+    private static bool OtherSide(Vector3 spot, Vector3 target, IReadOnlyList<Vector3> refusedFrom)
+    {
+        var bearing = Bearing(spot, target);
+        foreach (var refused in refusedFrom)
+        {
+            if (Across(refused, target) < 1e-3f) continue;
+            var turn = MathF.Abs(bearing - Bearing(refused, target)) * 180f / MathF.PI;
+            if (turn > 180f) turn = 360f - turn;
+            if (turn < OtherSideTurn) return false;
+        }
+        return true;
+    }
+
+    private static float Bearing(Vector3 spot, Vector3 target) => MathF.Atan2(spot.Z - target.Z, spot.X - target.X);
+
+    private static float Across(Vector3 a, Vector3 b) => Vector2.Distance(new Vector2(a.X, a.Z), new Vector2(b.X, b.Z));
+}

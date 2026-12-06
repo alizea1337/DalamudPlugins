@@ -14,7 +14,8 @@ namespace Provenance.Core.Logic.Nav.Move;
 /// <see cref="HalfSector"/> either side of the way's last stretch, seen from the goal (a 120-degree sector). The way's last
 /// stretch is then walked to the spot instead of to the goal, and the trip ends there (<see cref="Trip"/> stops within half a
 /// yalm of it, so the spot keeps <see cref="Inside"/> inside the range and the stop is inside it too). After
-/// <see cref="Tries"/> draws that don't fit, the end is as today. Exact mode, an exact end (<see cref="TripRequest.PreciseEnd"/>),
+/// <see cref="Tries"/> draws that don't fit, the end is as today. Where the map's ground stops short of the goal
+/// (<see cref="OffGround"/>), the spot is the way's end itself: the nearest ground, walked to the end. Exact mode, an exact end (<see cref="TripRequest.PreciseEnd"/>),
 /// a range under <see cref="LeastRange"/> (a stand or a spot to be on) or over <see cref="MostRange"/> (an area to get into)
 /// keep today's end, and so does a re-plan after getting stuck.
 /// </summary>
@@ -72,6 +73,14 @@ internal static class EndSpot
     /// </summary>
     public const float AwayFromGoal = 1f;
 
+    /// <summary>
+    /// A way that ends more than this far across from the goal (starting value) ends where the map's ground stops short of the goal: a node
+    /// set in a cliff face or on a rock, an NPC behind a counter. That end is the nearest ground there is, and the trip ends on it, not at a
+    /// varied spot further off: the game's own reach for such a goal is already partly used up by the gap (0.35.3 report: a node set in
+    /// a cliff refused from a varied spot 2.2 yalms away, 1.6 below it).
+    /// </summary>
+    public const float OffGround = 0.5f;
+
     /// <summary>The way's last stretch is looked for from the first point at least this far from its end, across.</summary>
     private const float ApproachLeast = 1f;
 
@@ -93,8 +102,11 @@ internal static class EndSpot
             return plan;
         var points = last.Points;
         var end = points[^1];
+        if (!TripPlanner.GetsThere(end, r.To, r.Range, r.Rise)) return plan;
+        // The ground stops short of the goal (the goal itself, before a floor search moved it onto the ground): its end is the spot.
+        if (Across(end, r.FloorHint ?? r.To) > OffGround) return plan with { EndSpot = end };
         var radius = range - Inside - Across(end, r.To);
-        if (radius < LeastRadius || !TripPlanner.GetsThere(end, r.To, r.Range, r.Rise)) return plan;
+        if (radius < LeastRadius) return plan;
         var from = points.Count - 2;
         while (from > 0 && Across(points[from], end) < ApproachLeast) from--;
         var back = Flat(points[from] - end);
