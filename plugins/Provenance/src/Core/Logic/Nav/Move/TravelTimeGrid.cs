@@ -1,14 +1,17 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using Provenance.Core.Logic.Nav.Ground;
+using Provenance.Core.Logic.Nav.Links;
 
 namespace Provenance.Core.Logic.Nav.Move;
 
 /// <summary>
 /// Builds one zone's part of the travel-time table (<see cref="ZoneTimeGrid"/>) from its whole ground map: one flood out from each
-/// aetheryte over the ground (<see cref="GroundMap.CostsFrom(Vector3, float, float)"/>, the search's own costs: links and swimming
-/// included), not a path search for each cell. A cell's time is the cheapest of the polygons in it: the cost into the polygon plus the
+/// aetheryte over the ground (<see cref="GroundMap.CostsFrom(Vector3, float, float, IReadOnlyList{FloodLink})"/>, the search's own costs:
+/// the map's links and swimming included, and the zone's lifts, ferries and shards as extra steps where they are handed in, see
+/// <see cref="Build"/>), not a path search for each cell. A cell's time is the cheapest of the polygons in it: the cost into the polygon plus the
 /// way across it to the cell's middle (or the polygon's nearest point to it), turned into seconds by the planner's time model with its
 /// starting values (run under <see cref="TripPlanner.RideFrom"/>, mounted and ridden beyond: <see cref="TravelTimes.Straight"/>).
 /// With flying, a cell's time is the quicker of that and a straight flight from the aetheryte (with mounting, the take-off and the
@@ -33,10 +36,19 @@ public static class TravelTimeGrid
     /// </summary>
     /// <param name="aetherytes">Each aetheryte's id and the ground a teleport puts the character on beside it.</param>
     /// <param name="flying">The zone has flying: a second layer of times with flights.</param>
+    /// <param name="links">
+    /// The zone's links (the shipped table the planner uses, <see cref="ZoneLinks"/>): ground joined to an aetheryte only by a lift, a ferry
+    /// or a shard gets the walk to the holder, the link's time (<see cref="TripTimeModel.Link"/>) and the walk after it, run on foot as the
+    /// planner prices it (the trip doesn't mount again after a link). Only links every character has are taken (<see cref="ForEveryone"/>).
+    /// The flood weighs a link as the link search does (its time at running speed, in yalms), which may rank a link above a quicker ride;
+    /// each cell takes the quicker of that flood and the ground's alone, so a link never makes a cell slower.
+    /// </param>
     public static ZoneTimeGrid? Build(GroundMap map, uint territory, IReadOnlyList<(uint Id, Vector3 From)> aetherytes, bool flying,
-        Action<uint, string>? left = null, float cellSize = CellSize, TripTimeModel? times = null)
+        Action<uint, string>? left = null, float cellSize = CellSize, TripTimeModel? times = null, IReadOnlyList<NavLink>? links = null)
     {
         var model = times ?? TripTimeModel.Starting;
+        var steps = (links ?? Array.Empty<NavLink>()).Where(ForEveryone)
+            .Select(l => new FloodLink(l.From, l.To, model.LinkYalms(l), l.GoalInside)).ToList();
         var ground = map.Footprints();
         if (ground.Count == 0) return null;
         var low = new Vector2(float.MaxValue);
@@ -59,12 +71,17 @@ public static class TravelTimeGrid
                 left?.Invoke(id, "its ground isn't on the map");
                 continue;
             }
-            var walked = grid.Fill(flood, (cost, at, point) => TravelTimes.Straight(cost + Vector2.Distance(Flat(at), point), model, mayFly: false));
+            var walked = grid.Fill(flood, (p, point) => Seconds(p, point, model));
+            if (steps.Count > 0 && map.CostsFrom(from, SnapAcross, SnapRise, steps) is { Count: > 0 } linked)
+            {
+                var withLinks = grid.Fill(linked, (p, point) => Seconds(p, point, model));
+                for (var i = 0; i < walked.Length; i++) walked[i] = Math.Min(walked[i], withLinks[i]);
+            }
             ushort[]? flown = null;
             if (flying)
             {
                 var start = Flat(from);
-                flown = grid.Fill(ground, (_, _, point) => TravelTimes.Straight(Vector2.Distance(start, point), model, mayFly: true));
+                flown = grid.Fill(ground, (_, point) => TravelTimes.Straight(Vector2.Distance(start, point), model, mayFly: true));
                 for (var i = 0; i < flown.Length; i++) flown[i] = Math.Min(flown[i], walked[i]);
             }
             made.Add(new ZoneTimeGrid.AetheryteTimes(id, from, walked, flown));
@@ -74,6 +91,25 @@ public static class TravelTimeGrid
 
     private static Vector2 Flat(Vector3 v) => new(v.X, v.Z);
 
+    /// <summary>
+    /// A link the table may count on for any character: none that needs a quest done or a development grade reached (the planner leaves
+    /// those out for a character who lacks them; the table is the same for everyone).
+    /// </summary>
+    public static bool ForEveryone(NavLink link) => link.Quests.Count == 0 && link.Grade == 0;
+
+    /// <summary>
+    /// The seconds to <paramref name="point"/> of a polygon the flood reached: the walk there (<see cref="TravelTimes.Straight"/>: run, or
+    /// mounted and ridden from <see cref="TripPlanner.RideFrom"/>); with links on the way, the walk to the first link as that, and the rest
+    /// (the links at their time in running yalms, the walks after them on foot) at running speed.
+    /// </summary>
+    private static float Seconds(FloodPolygon p, Vector2 point, TripTimeModel model)
+    {
+        var cost = p.Cost + Vector2.Distance(Flat(p.Entry), point);
+        return p.BeforeLinks is { } before
+            ? TravelTimes.Straight(before, model, mayFly: false) + (cost - before) / model.RunSpeed
+            : TravelTimes.Straight(cost, model, mayFly: false);
+    }
+
     internal sealed record Grid(Vector2 Origin, float Size, int Columns, int Rows)
     {
         /// <summary>
@@ -82,7 +118,7 @@ public static class TravelTimeGrid
         /// counts only where it really overlaps the cell, not its bounds: a long diagonal polygon would otherwise lend its time to cells
         /// across a wall.
         /// </summary>
-        public ushort[] Fill(IReadOnlyList<FloodPolygon> polygons, Func<float, Vector3, Vector2, float> seconds)
+        public ushort[] Fill(IReadOnlyList<FloodPolygon> polygons, Func<FloodPolygon, Vector2, float> seconds)
         {
             var cells = new ushort[Columns * Rows];
             Array.Fill(cells, ZoneTimeGrid.None);
@@ -98,7 +134,7 @@ public static class TravelTimeGrid
                         if (corners != null && !Overlaps(corners, low, low + new Vector2(Size))) continue;
                         var middle = low + new Vector2(Size / 2);
                         var point = corners != null ? Nearest(corners, middle) : Vector2.Clamp(middle, p.Low, p.High);
-                        var steps = ZoneTimeGrid.Steps(seconds(p.Cost, p.Entry, point));
+                        var steps = ZoneTimeGrid.Steps(seconds(p, point));
                         var i = z * Columns + x;
                         if (steps < cells[i]) cells[i] = steps;
                     }

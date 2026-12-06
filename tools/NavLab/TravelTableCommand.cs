@@ -4,6 +4,7 @@ using System.Numerics;
 using Lumina.Excel.Sheets;
 using Provenance.Core.Logic.Nav;
 using Provenance.Core.Logic.Nav.Ground;
+using Provenance.Core.Logic.Nav.Links;
 using Provenance.Core.Logic.Nav.Maps;
 using Provenance.Core.Logic.Nav.Move;
 
@@ -17,8 +18,8 @@ public sealed class TravelTableCommand : ICommand
     public string Help => "traveltable build [all|TERRITORY[,TERRITORY...]] [--out FILE] [--cell YALMS] [--threads N] | check [--file FILE] | zones\n"
         + "  | compare TERRITORY [--file FILE]\n"
         + "build: for every zone with an aetheryte (all, the default) or the zones named, builds the whole ground map and floods it from\n"
-        + "each aetheryte: the seconds to each cell of a grid (16 yalms unless --cell), on the ground and, where the zone has flying, with\n"
-        + "flying (TravelTimeGrid). Zones named alone are put into the existing table, the others kept. Reports what it couldn't do.\n"
+        + "each aetheryte: the seconds to each cell of a grid (16 yalms unless --cell), on the ground (with the zone's lifts, ferries and shards\n"
+        + "from links.json that every character has) and, where the zone has flying, with flying (TravelTimeGrid). Zones named alone are put into the existing table, the others kept. Reports what it couldn't do.\n"
         + "check: the table parses, covers every zone it was built for, and still matches the game's zones and aetherytes (the release\n"
         + "check runs it; after a game patch a mismatch says to rebuild). zones: the zones with aetherytes. compare: the table's times on\n"
         + "the ground against real plans (MapTravelTimes, exact mode, no flying) from the zone's first aetheryte to 24 places on its ground.";
@@ -69,6 +70,8 @@ public sealed class TravelTableCommand : ICommand
         var cell = GroundBench.Number(args, "--cell") ?? TravelTimeGrid.CellSize;
         var threads = GroundBench.Threads(args);
         var fixTable = NavFixTable.Read(File.ReadAllText(Path.Combine(GroundBench.Resources(), "nav-fixes.json")));
+        LinkTable linkTable;
+        using (var linkFile = File.OpenRead(Path.Combine(GroundBench.Resources(), "links.json"))) linkTable = LinkTable.Read(linkFile);
         var territories = bench.Game.GetExcelSheet<TerritoryType>()!;
 
         var built = new List<ZoneTimeGrid>();
@@ -110,13 +113,14 @@ public sealed class TravelTableCommand : ICommand
                 }
                 var row = territories.GetRow(territory);
                 var flying = FlightRule.HasFlightMap(row.TerritoryIntendedUse.RowId, row.AetherCurrentCompFlgSet.RowId);
-                var grid = starts.Count == 0 ? null : TravelTimeGrid.Build(map, territory, starts, flying, Skip, cell);
+                var links = ZoneLinks.Of(linkTable, territory);
+                var grid = starts.Count == 0 ? null : TravelTimeGrid.Build(map, territory, starts, flying, Skip, cell, links: links);
                 if (grid == null) { Skip(0, starts.Count == 0 ? "no aetheryte stands on its ground" : "its map has no ground"); continue; }
                 built.Add(grid);
                 var withGround = WithGround(map, grid);
                 Console.WriteLine($"  {territory} {zone.Name}: {grid.Columns} x {grid.Rows} cells, {withGround} with ground; on the ground "
                     + string.Join(", ", grid.Aetherytes.Select(a => $"aetheryte {a.Id} reaches {a.Ground.Count(v => v != ZoneTimeGrid.None) * 100.0 / Math.Max(1, withGround):0}%"))
-                    + $"{(flying ? "; with flying" : "")}; {(clock.Elapsed - started).TotalSeconds:0.0} s");
+                    + $"{(flying ? "; with flying" : "")}; {links.Count(TravelTimeGrid.ForEveryone)} links; {(clock.Elapsed - started).TotalSeconds:0.0} s");
             }
             catch (Exception e) when (e is not BenchException)
             {

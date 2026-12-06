@@ -11,11 +11,26 @@ using Provenance.Core.Logic.Nav.Move;
 namespace Provenance.Core.Logic.Nav.Ground;
 
 /// <summary>
-/// A polygon a flood out from a point reached (<see cref="GroundMap.CostsFrom(Vector3, float, float)"/>): what getting into it cost
-/// (the search's yalms: length, swimming and links at their costs), where it was entered, its bounds across and its corners across, in
-/// order (a Detour polygon is convex; null: only its bounds are known).
+/// A polygon a flood out from a point reached (<see cref="GroundMap.CostsFrom(Vector3, float, float, IReadOnlyList{FloodLink})"/>): what
+/// getting into it cost (the search's yalms: length, swimming and links at their costs), where it was entered, its bounds across and its
+/// corners across, in order (a Detour polygon is convex; null: only its bounds are known).
 /// </summary>
-public readonly record struct FloodPolygon(float Cost, Vector3 Entry, Vector2 Low, Vector2 High, IReadOnlyList<Vector2>? Corners = null);
+public readonly record struct FloodPolygon(float Cost, Vector3 Entry, Vector2 Low, Vector2 High, IReadOnlyList<Vector2>? Corners = null)
+{
+    /// <summary>
+    /// The way here took a link of the zone (<see cref="FloodLink"/>): the cost of the walk up to the first one, in the search's yalms (the
+    /// rest of <see cref="Cost"/> is the links and the walks after them). Null: no link taken, all of it walked.
+    /// </summary>
+    public float? BeforeLinks { get; init; }
+}
+
+/// <summary>
+/// One of the zone's links (a lift, a ferry, a shard: not part of the ground map) as a flood takes it: from the ground at
+/// <see cref="From"/> (put on the map within <see cref="GroundMap.FloodLinkAcross"/>: the holder often stands off the ground) to the
+/// ground at <see cref="To"/>, for <see cref="Cost"/> in the search's yalms. A link into a building is taken only as the last one, as the
+/// link search takes it (<c>LinkPlanner</c>): no link is taken after it.
+/// </summary>
+public readonly record struct FloodLink(Vector3 From, Vector3 To, float Cost, bool IntoBuilding = false);
 
 /// <summary>How well the tiles of a map join at their borders (<see cref="GroundMap.CheckBorders"/>).</summary>
 /// <param name="PortalEdges">Polygon edges on a tile border with a built tile that holds ground on the other side.</param>
@@ -1272,17 +1287,48 @@ public sealed class GroundMap : IDisposable
     /// </summary>
     /// <param name="halfXz">The point is put on the map within this across</param>
     /// <param name="halfY">and this up or down.</param>
-    public IReadOnlyList<FloodPolygon>? CostsFrom(Vector3 from, float halfXz, float halfY)
-        => Read((from, halfXz, halfY), static (map, s, q) =>
+    /// <param name="links">
+    /// The zone's links, taken as extra steps (<see cref="FloodLink"/>): where the flood settles the ground a link is taken from, the ground
+    /// it lands on costs the way to the holder plus the link's cost, and the flood goes on from there. A link whose ends aren't on the map is
+    /// passed over. Null or empty: the ground alone.
+    /// </param>
+    public IReadOnlyList<FloodPolygon>? CostsFrom(Vector3 from, float halfXz, float halfY, IReadOnlyList<FloodLink>? links = null)
+        => Read((from, halfXz, halfY, links), static (map, s, q) =>
         {
             if (!map.Locate(s, q.from, q.halfXz, q.halfY, out var start, out var at)) return (IReadOnlyList<FloodPolygon>?)null;
-            return map.CostsFrom(start, at);
+            return map.CostsFrom(start, at, q.links is { Count: > 0 } ? map.LinkEnds(s, q.links) : null);
         });
 
-    /// <summary>A polygon the flood reached: its cost and entry, the polygon it came from and the edge it came through, and whether it is plain ground.</summary>
-    private readonly record struct FloodNode(float Cost, Vector3 Entry, long Parent, Vector3 A, Vector3 B, bool Plain);
+    /// <summary>A link's taking-off point is put on the map within this across and this up or down (the holder often stands off the ground).</summary>
+    public const float FloodLinkAcross = 4f, FloodLinkRise = 6f;
+    /// <summary>A link's landing is put on the map within this across and this up or down (it is where the character stands).</summary>
+    private const float FloodLandingAcross = 3f, FloodLandingRise = 4f;
 
-    /// <summary>A step is pulled straight from at most this many polygons back (see <see cref="CostsFrom(long, Vector3)"/>).</summary>
+    /// <summary>A link with both its ends on the map: the point it is taken from, and the polygon and point it lands on.</summary>
+    private readonly record struct LinkEnd(Vector3 From, long ToPolygon, Vector3 To, float Cost, bool IntoBuilding);
+
+    /// <summary>The links with both ends on the map, by the polygon each is taken from.</summary>
+    private Dictionary<long, List<LinkEnd>> LinkEnds(Searcher s, IReadOnlyList<FloodLink> links)
+    {
+        var ends = new Dictionary<long, List<LinkEnd>>();
+        foreach (var link in links)
+        {
+            if (!float.IsFinite(link.Cost) || link.Cost < 0) continue;
+            if (!Locate(s, link.From, FloodLinkAcross, FloodLinkRise, out var fromPolygon, out var from)) continue;
+            if (!Locate(s, link.To, FloodLandingAcross, FloodLandingRise, out var toPolygon, out var to)) continue;
+            if (!ends.TryGetValue(fromPolygon, out var list)) ends[fromPolygon] = list = new List<LinkEnd>();
+            list.Add(new LinkEnd(from, toPolygon, to, link.Cost, link.IntoBuilding));
+        }
+        return ends;
+    }
+
+    /// <summary>
+    /// A polygon the flood reached: its cost and entry, the polygon it came from and the edge it came through, whether it is plain ground,
+    /// the cost of the walk before the first link on the way (null: none taken) and whether the way went into a building by a link.
+    /// </summary>
+    private readonly record struct FloodNode(float Cost, Vector3 Entry, long Parent, Vector3 A, Vector3 B, bool Plain, float? BeforeLinks = null, bool Inside = false);
+
+    /// <summary>A step is pulled straight from at most this many polygons back (see <see cref="CostsFrom(long, Vector3, Dictionary{long, List{LinkEnd}})"/>).</summary>
     private const int PullBack = 8;
 
     /// <summary>
@@ -1292,7 +1338,7 @@ public sealed class GroundMap : IDisposable
     /// that the steps bend at every edge of the map's tiles, a twelfth or so longer than the walk (the search's own corridors are pulled
     /// straight afterwards; a flood's can't be).
     /// </summary>
-    private List<FloodPolygon> CostsFrom(long start, Vector3 at)
+    private List<FloodPolygon> CostsFrom(long start, Vector3 at, Dictionary<long, List<LinkEnd>>? links)
     {
         mesh.GetTileAndPolyByRefUnsafe(start, out var startTile, out var startPoly);
         var nodes = new Dictionary<long, FloodNode> { [start] = new(0, at, 0, at, at, IsPlain(startPoly)) };
@@ -1306,7 +1352,19 @@ public sealed class GroundMap : IDisposable
             if (!settled.Add(current)) continue;
             var node = nodes[current];
             mesh.GetTileAndPolyByRefUnsafe(current, out var tile, out var poly);
-            reached.Add(Footprint(tile, poly, cost, node.Entry));
+            reached.Add(Footprint(tile, poly, cost, node.Entry) with { BeforeLinks = node.BeforeLinks });
+            // The zone's links taken here: the landing is entered at the link's end with no polygon before it, so nothing is pulled
+            // straight across a link. None after going into a building.
+            if (links != null && !node.Inside && links.TryGetValue(current, out var here))
+                foreach (var link in here)
+                {
+                    var walked = cost + Vector3.Distance(node.Entry, link.From);
+                    var landed = walked + link.Cost;
+                    if (settled.Contains(link.ToPolygon) || nodes.TryGetValue(link.ToPolygon, out var was) && was.Cost <= landed) continue;
+                    mesh.GetTileAndPolyByRefUnsafe(link.ToPolygon, out _, out var landingPoly);
+                    nodes[link.ToPolygon] = new FloodNode(landed, link.To, 0, link.To, link.To, IsPlain(landingPoly), node.BeforeLinks ?? walked, link.IntoBuilding);
+                    queue.Enqueue(link.ToPolygon, landed);
+                }
             for (var k = poly.firstLink; k != DtDetour.DT_NULL_LINK; k = tile.links[k].next)
             {
                 var link = tile.links[k];
@@ -1332,7 +1390,7 @@ public sealed class GroundMap : IDisposable
                     }
                 }
                 if (nodes.TryGetValue(next, out var known) && known.Cost <= total) continue;
-                nodes[next] = new FloodNode(total, door, current, a, b, IsPlain(nextPoly));
+                nodes[next] = new FloodNode(total, door, current, a, b, IsPlain(nextPoly), node.BeforeLinks, node.Inside);
                 queue.Enqueue(next, total);
             }
         }
@@ -1400,7 +1458,7 @@ public sealed class GroundMap : IDisposable
         return (a, b);
     }
 
-    /// <summary>A polygon's bounds and corners across, for <see cref="CostsFrom(Vector3, float, float)"/> and <see cref="Footprints"/>.</summary>
+    /// <summary>A polygon's bounds and corners across, for <see cref="CostsFrom(Vector3, float, float, IReadOnlyList{FloodLink})"/> and <see cref="Footprints"/>.</summary>
     private static FloodPolygon Footprint(DtMeshTile tile, DtPoly poly, float cost, Vector3 entry)
     {
         var low = new Vector2(float.MaxValue);

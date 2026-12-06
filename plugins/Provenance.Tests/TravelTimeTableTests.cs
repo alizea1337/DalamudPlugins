@@ -6,6 +6,7 @@ using System.Numerics;
 using System.Threading.Tasks;
 using Provenance.Core.Logic.Nav;
 using Provenance.Core.Logic.Nav.Ground;
+using Provenance.Core.Logic.Nav.Links;
 using Provenance.Core.Logic.Nav.Move;
 using Provenance.Core.Logic.Run;
 using Xunit;
@@ -70,7 +71,7 @@ public class TravelTimeTableTests
         // A triangle of ground (a diagonal edge from (40, 0) to (0, 40)) over cells of 16 yalms: its bounds cover the far corner cell,
         // the triangle doesn't (a wall's other side would get its time). A cell it reaches is timed from its point nearest the middle.
         var triangle = new FloodPolygon(0, Vector3.Zero, Vector2.Zero, new Vector2(40, 40), [Vector2.Zero, new Vector2(40, 0), new Vector2(0, 40)]);
-        var cells = new TravelTimeGrid.Grid(Vector2.Zero, 16, 3, 3).Fill([triangle], (_, _, point) => Vector2.Distance(Vector2.Zero, point) / 10);
+        var cells = new TravelTimeGrid.Grid(Vector2.Zero, 16, 3, 3).Fill([triangle], (_, point) => Vector2.Distance(Vector2.Zero, point) / 10);
         Assert.Equal(ZoneTimeGrid.None, cells[2 * 3 + 2]);
         Assert.NotEqual(ZoneTimeGrid.None, cells[1 * 3 + 1]);
         Assert.NotEqual(ZoneTimeGrid.None, cells[0 * 3 + 2]);
@@ -90,6 +91,83 @@ public class TravelTimeTableTests
         Assert.Null(grid.Aetherytes[0].Flying);
         Assert.Equal(9u, Assert.Single(left).Item1);
         Assert.Null(TravelTimeGrid.Build(ground, 1, [(9u, new Vector3(-40, 60, -80))], flying: false));
+    }
+
+    /// <summary>
+    /// Three islands of ground with nothing between them, west to east: the aetheryte's (x -120 to -10), the middle one (10 to 120) and a
+    /// third far east (140 to 240), each 80 yalms deep.
+    /// </summary>
+    private static ZoneScene Islands() => new ZoneScene.Builder()
+        .Floor(-120, -120, -10, -40, 0)
+        .Floor(10, -120, 120, -40, 0)
+        .Floor(140, -120, 240, -40, 0)
+        .Build();
+
+    private static NavLink Link(Vector3 from, Vector3 to, LinkTableKind kind = LinkTableKind.Lift, bool goalInside = false, uint[]? quests = null, int grade = 0)
+        => new(1, 1, kind, new LinkHolder(LinkTrigger.Npc, 1), from, to, 1, 0, 0, 0, quests ?? Array.Empty<uint>(), goalInside, grade, false, 0, "");
+
+    [Fact]
+    public void GroundBeyondALinkGetsTheWalkToItTheLinksTimeAndTheWalkAfter()
+    {
+        using var ground = Build(Islands());
+        var holder = new Vector3(-20, 0, -80);
+        var landing = new Vector3(20, 0, -80);
+        var across = new Vector3(60, 0, -80);
+        // Without the zone's links the middle island has no way from the aetheryte.
+        Assert.Null(TravelTimeGrid.Build(ground, 1, [(7u, Aetheryte)], flying: false)!.Seconds(7, across, flying: false));
+
+        var grid = TravelTimeGrid.Build(ground, 1, [(7u, Aetheryte)], flying: false, links: [Link(holder, landing)])!;
+        // 20 yalms run to the lift (no mount under 40), the lift's 12 seconds, then 40 yalms on foot: the trip doesn't mount again after a link.
+        var expected = 20f / 6f + NavFilter.InteractionSeconds(LinkKind.Lift) + 40f / 6f;
+        Assert.InRange(grid.Seconds(7, across, flying: false)!.Value, expected - 1, expected + TravelTimeGrid.CellSize / 6f + 1);
+        // The aetheryte's own island keeps its times on the ground.
+        var near = Aetheryte + new Vector3(10, 0, 0);
+        Assert.Equal(TravelTimeGrid.Build(ground, 1, [(7u, Aetheryte)], flying: false)!.Seconds(7, near, flying: false), grid.Seconds(7, near, flying: false));
+        // One way: the third island has no link to it, nor does a link back help.
+        Assert.Null(grid.Seconds(7, new Vector3(200, 0, -80), flying: false));
+    }
+
+    [Fact]
+    public void LinksChainButNoneIsTakenAfterOneIntoABuilding()
+    {
+        using var ground = Build(Islands());
+        var first = Link(new Vector3(-20, 0, -80), new Vector3(20, 0, -80));
+        var second = Link(new Vector3(110, 0, -80), new Vector3(150, 0, -80));
+        var far = new Vector3(200, 0, -80);
+        var chained = TravelTimeGrid.Build(ground, 1, [(7u, Aetheryte)], flying: false, links: [first, second])!;
+        Assert.NotNull(chained.Seconds(7, far, flying: false));
+        // The first goes into a building: the building's ground is reached, nothing beyond it.
+        var inside = TravelTimeGrid.Build(ground, 1, [(7u, Aetheryte)], flying: false, links: [first with { GoalInside = true }, second])!;
+        Assert.NotNull(inside.Seconds(7, new Vector3(60, 0, -80), flying: false));
+        Assert.Null(inside.Seconds(7, far, flying: false));
+    }
+
+    [Fact]
+    public void ALinkNotEveryCharacterHasIsLeftOutOfTheTable()
+    {
+        using var ground = Build(Islands());
+        var across = new Vector3(60, 0, -80);
+        var (holder, landing) = (new Vector3(-20, 0, -80), new Vector3(20, 0, -80));
+        Assert.Null(TravelTimeGrid.Build(ground, 1, [(7u, Aetheryte)], flying: false, links: [Link(holder, landing, quests: [65000u])])!
+            .Seconds(7, across, flying: false));
+        Assert.Null(TravelTimeGrid.Build(ground, 1, [(7u, Aetheryte)], flying: false, links: [Link(holder, landing, kind: LinkTableKind.Cosmoliner, grade: 2)])!
+            .Seconds(7, across, flying: false));
+        // A link whose holder stands on ground the aetheryte can't reach takes nobody anywhere.
+        Assert.Null(TravelTimeGrid.Build(ground, 1, [(7u, Aetheryte)], flying: false, links: [Link(new Vector3(200, 0, -80), landing)])!
+            .Seconds(7, across, flying: false));
+    }
+
+    [Fact]
+    public void ALinkNeverMakesARideSlower()
+    {
+        // A transporter (15 s, 90 yalms at running speed in the search) beside a 150-yalm ride (14.2 s): the flood weighs it cheaper in
+        // yalms, the ride is quicker in seconds; the table keeps the ride's time.
+        using var ground = Build(Walled());
+        var goal = new Vector3(-40, 0, 70);
+        var alone = TravelTimeGrid.Build(ground, 1, [(7u, Aetheryte)], flying: false)!.Seconds(7, goal, flying: false)!.Value;
+        var withTransporter = TravelTimeGrid.Build(ground, 1, [(7u, Aetheryte)], flying: false, links: [Link(Aetheryte + new Vector3(0, 0, 2), goal, LinkTableKind.Teleporter)])!
+            .Seconds(7, goal, flying: false)!.Value;
+        Assert.Equal(alone, withTransporter);
     }
 
     /// <summary>A grid of 3 x 2 cells of 10 yalms from (0, 0): times (in steps) by row, one cell without.</summary>
