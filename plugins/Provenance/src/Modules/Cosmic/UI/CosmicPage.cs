@@ -458,7 +458,9 @@ internal sealed class CosmicPage : Page
                     Ui.Chip(word, golded ? Palette.Gold : Palette.TextMuted, icon);
                     ImGui.SetCursorScreenPos(row);
                 }
-                var note = golded ? L("Done on gold already. Tick it to do it again; the next gold unticks it.") : null;
+                // A tick overrides the extras, not red alerts, "Leave out EX and EX+ missions" or a missing second class.
+                var note = golded ? L("Done on gold already. Tick it to do it again; the next gold unticks it.")
+                    : S.KindProblem(m, extrasOverridden: true) is { } off ? L($"Not taken even when ticked: {off}.") : null;
                 ImGui.PushID("selm" + m.Id);
                 if (Ui.Checkbox(m.Label, ref on, note, search: false, width: (room - chipSlot - 12 * s) / s))
                 {

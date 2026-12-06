@@ -165,10 +165,32 @@ public class CosmicSelectionTests
         var ranking = new MissionRanking(new[]
         {
             new MissionChoice(Craft(2, credits: 50), new Judgement(Tier.Gold, Basis.Estimated, "x", 60), 250, 15000),
-            new MissionChoice(mastery, new Judgement(Tier.Bronze, Basis.Estimated, "x", 60), 1, 60),
+            new MissionChoice(mastery, new Judgement(Tier.Bronze, Basis.Estimated, "x", 60), 1, 60, 1, 60),
         }, Array.Empty<SkippedMission>(), false);
         Assert.Equal(5u, MissionSelection.Pick(ranking, _ => false, isMastery: m => m.Id == 5).Choice!.Mission.Id);
         Assert.Equal(2u, MissionSelection.Pick(ranking, _ => false).Choice!.Mission.Id);
+    }
+
+    [Fact]
+    public void The_meanwhile_pick_passes_over_a_master_mission_worth_nothing_to_the_goal()
+    {
+        var mastery = Craft(5, credits: 1) with { Kinds = MissionKind.Master };
+        var ranking = new MissionRanking(new[]
+        {
+            new MissionChoice(Craft(2, credits: 50), new Judgement(Tier.Gold, Basis.Estimated, "x", 60), 250, 15000, 250, 15000),
+            new MissionChoice(mastery, new Judgement(Tier.Bronze, Basis.Estimated, "x", 60), 1, 60, 0, 0),
+        }, Array.Empty<SkippedMission>(), false);
+        Assert.Equal(2u, MissionSelection.Pick(ranking, _ => false, isMastery: m => m.Id == 5).Choice!.Mission.Id);
+    }
+
+    [Fact]
+    public void Ticked_missions_the_run_still_wont_take_are_counted_apart()
+    {
+        var s = new MissionSelection();
+        var missions = new[] { Craft(1), Craft(2, rank: MissionRank.EX), Craft(3, rank: MissionRank.EX) };
+        s.Set(3, golded: false, on: false);
+        var blocked = MissionSelection.TickedButBlocked(missions, s, _ => false, m => m.Rank > MissionRank.A ? "EX left out" : null);
+        Assert.Equal(new uint[] { 2 }, blocked.Select(m => m.Id));
     }
 
     [Fact]

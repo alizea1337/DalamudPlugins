@@ -182,5 +182,22 @@ public class CosmicBoardTests
         Assert.NotNull(CosmicBoard.KindProblem(Craft(4, kinds: MissionKind.TwoClass, second: Miner), MissionKind.None, false, classes, extrasOverridden: true));
     }
 
+    [Fact]
+    public void A_master_mission_that_brings_nothing_the_goal_values_is_ranked_like_the_rest()
+    {
+        var ex = new MissionChoice(Craft(1390, Miner, MissionRank.EX), new Judgement(Tier.Gold, Basis.Estimated, "x", 60), 110, 6600, 5, 300);
+        var mastery = new MissionChoice(MinerMastery(1619), new Judgement(Tier.Bronze, Basis.Estimated, "x", 160), 60, 1350, 0, 0);
+        Assert.Equal(1390u, CosmicBoard.Preferred(new[] { ex, mastery }, preferMastery: true)!.Mission.Id);
+    }
+
+    [Fact]
+    public void An_unread_tool_stage_says_so_rather_than_that_the_tool_isnt_finished()
+    {
+        var unknown = CosmicBoard.MasteryProblem(MinerMastery(1619), null)!;
+        var early = CosmicBoard.MasteryProblem(MinerMastery(1619), CosmicTools.FinalStage - 1)!;
+        Assert.Contains("isn't known yet", unknown);
+        Assert.NotEqual(unknown, early);
+    }
+
     private static string Reason(BoardSort sort, uint id) => sort.Skipped.Single(s => s.Mission.Id == id).Reason;
 }

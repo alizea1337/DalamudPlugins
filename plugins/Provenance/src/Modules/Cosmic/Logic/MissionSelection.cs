@@ -70,7 +70,7 @@ public sealed class MissionSelection
         if (best != null) return new SelectionPick(best, true, below);
         // Meanwhile: never one just left out short of gold.
         var others = ranking.Choices.Where(c => !below.Any(b => b.Mission.Id == c.Mission.Id)).ToList();
-        var meanwhile = (isMastery != null ? others.FirstOrDefault(c => isMastery(c.Mission)) : null) ?? others.FirstOrDefault();
+        var meanwhile = (isMastery != null ? others.FirstOrDefault(c => isMastery(c.Mission) && c.Value > 0) : null) ?? others.FirstOrDefault();
         return new SelectionPick(meanwhile, false, below);
     }
 
@@ -82,6 +82,14 @@ public sealed class MissionSelection
         IReadOnlySet<uint> shortOfGold, Func<CosmicMission, string?> kindProblem, Func<MissionRank, bool> rankOpen)
         => missions.Where(m => Listable(m) && selection.IsSelected(m.Id, golded(m.Id)) && !shortOfGold.Contains(m.Id)
             && kindProblem(m) == null && rankOpen(m.Rank)).ToList();
+
+    /// <summary>
+    /// Ticked missions not yet on gold that the run still won't take, a tick or not (<paramref name="kindProblem"/> with the
+    /// extras overridden: red alerts, "Leave out EX and EX+ missions", a two-class mission's second class not chosen).
+    /// </summary>
+    public static List<CosmicMission> TickedButBlocked(IEnumerable<CosmicMission> missions, MissionSelection selection, Func<uint, bool> golded,
+        Func<CosmicMission, string?> kindProblem)
+        => missions.Where(m => Listable(m) && !golded(m.Id) && selection.IsSelected(m.Id, false) && kindProblem(m) != null).ToList();
 
     /// <summary>
     /// The classes to work, in turn: only those with ticked missions left; a class whose last boards had none of them

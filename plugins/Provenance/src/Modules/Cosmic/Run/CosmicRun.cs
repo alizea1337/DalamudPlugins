@@ -1812,9 +1812,7 @@ internal sealed unsafe class CosmicRun : IActivity
             CosmicGoal.ClassLevel when classes?.AllDone == true => L($"Every selected class has reached level {Settings.LevelTarget}."),
             CosmicGoal.Tools when classes?.AllDone == true => L($"Goal reached: every ticked class's tool is at {ToolName(Settings.ToolTarget)} or past it."),
             CosmicGoal.ClassScore when classes?.AllDone == true => L($"Goal reached: every ticked class has {Settings.ScoreTarget:N0} class score or more."),
-            CosmicGoal.SelectedMissions when Data != null && Settings.Classes.All(c => SelectedLeft(c).Count == 0) => shortOfGold.Count == 0
-                ? L("Every ticked mission is done on gold.")
-                : L($"Every ticked mission is done on gold, except {shortOfGold.Count} that don't reach gold with this gear (see the log)."),
+            CosmicGoal.SelectedMissions when Data != null && Settings.Classes.All(c => SelectedLeft(c).Count == 0) => SelectionDone(),
             _ => null,
         };
     }
@@ -1828,6 +1826,20 @@ internal sealed unsafe class CosmicRun : IActivity
         var shut = closed.Where(c => c.Reason != CosmicPlanner.ExLeftOut).Select(c => c.Mission.Rank).ToHashSet();
         return MissionSelection.Remaining(data.For(planet, job).Where(m => m.ClassJob == job && !refused.Contains(m.Id)), Settings.Selection,
             Game.Cosmic.Golded, shortOfGold, m => Settings.KindProblem(m, extrasOverridden: true), rank => !shut.Contains(rank));
+    }
+
+    /// <summary>The closing words of "Selected missions": done on gold, and what's ticked but short of gold or still left out.</summary>
+    private string SelectionDone()
+    {
+        var blocked = Data is { } data && CosmicPlanner.TargetPlanet(Settings) is { } planet
+            ? Settings.Classes.SelectMany(c => MissionSelection.TickedButBlocked(data.For(planet, c).Where(m => m.ClassJob == c), Settings.Selection,
+                Game.Cosmic.Golded, m => Settings.KindProblem(m, extrasOverridden: true))).Distinct().ToList()
+            : new List<CosmicMission>();
+        if (shortOfGold.Count == 0 && blocked.Count == 0) return L("Every ticked mission is done on gold.");
+        var parts = new List<string>();
+        if (shortOfGold.Count > 0) parts.Add(L($"{shortOfGold.Count} don't reach gold with this gear (see the log)"));
+        if (blocked.Count > 0) parts.Add(L($"{MissionSelection.Names(blocked)} can't be taken as things are set (see each one's note under Selected missions)"));
+        return L($"Every ticked mission the run can take is done on gold. Still ticked: {string.Join("; ", parts)}.");
     }
 
     /// <summary>The Tool Mastery tab didn't behave like a board tab: it's left alone for the rest of the run.</summary>

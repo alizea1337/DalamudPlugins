@@ -87,14 +87,17 @@ public static class CosmicBoard
     /// <summary>Why a Tool Mastery mission can't be taken yet, or null: it opens once the class's cosmic tool is at its final stage.</summary>
     /// <param name="toolStage">The class's tool stage, or null when it isn't known.</param>
     public static string? MasteryProblem(CosmicMission m, int? toolStage)
-        => m.Is(MissionKind.Master) && toolStage != CosmicTools.FinalStage ? L("Tool Mastery opens once the class's cosmic tool is at its final stage") : null;
+        => !m.Is(MissionKind.Master) || toolStage == CosmicTools.FinalStage ? null
+            : toolStage == null ? L("The class's cosmic tool stage isn't known yet, and Tool Mastery needs the final one")
+            : L("Tool Mastery opens once the class's cosmic tool is at its final stage");
 
     /// <summary>
     /// The choice from a ranked board (best first): with "Master missions" ticked, an available Tool Mastery mission goes
-    /// before the rest (the player's deliberate choice, whatever it pays); otherwise the best one.
+    /// before the rest (the player's deliberate choice, whatever it pays), as long as it brings something the goal
+    /// values; otherwise the best one.
     /// </summary>
     public static MissionChoice? Preferred(IReadOnlyList<MissionChoice> choices, bool preferMastery)
-        => (preferMastery ? choices.FirstOrDefault(c => c.Mission.Mastery) : null) ?? choices.FirstOrDefault();
+        => (preferMastery ? choices.FirstOrDefault(c => c.Mission.Mastery && c.Value > 0) : null) ?? choices.FirstOrDefault();
 
     /// <summary>A mission the game wouldn't start when the run tried (not from the basic tab): left out for the rest of the run.</summary>
     public static string Refused => L("The game wouldn't start it when the run tried; left out for the rest of this run");

@@ -4577,7 +4577,6 @@
  "Done on gold already. Tick it to do it again; the next gold unticks it.": "Schon mit Gold erledigt. Hake sie an, um sie noch einmal zu machen; nach dem nächsten Gold ist der Haken wieder weg.",
  "{0}: {1} Left out for the rest of this run.": "{0}: {1} Für den Rest dieses Laufs ausgelassen.",
  "Every ticked mission is done on gold.": "Jede angehakte Mission ist mit Gold erledigt.",
- "Every ticked mission is done on gold, except {0} that don't reach gold with this gear (see the log).": "Jede angehakte Mission ist mit Gold erledigt, außer {0}, die mit dieser Ausrüstung kein Gold erreichen (siehe Protokoll).",
  "the ticked missions on gold": "die angehakten Missionen mit Gold",
  "Ticked, but it doesn't reach gold with this gear: {0}": "Angehakt, erreicht aber mit dieser Ausrüstung kein Gold: {0}",
  "Tool Mastery opens once the class's cosmic tool is at its final stage": "Werkzeug-Meisterschaft öffnet sich, sobald das kosmische Werkzeug der Klasse seine letzte Stufe hat",
@@ -4588,5 +4587,10 @@
  "its board had nothing it reaches silver on just now": "auf ihrer Tafel war gerade nichts, worauf sie Silber erreicht",
  "no mission it can open reaches silver with this gear": "keine Mission, die sie öffnen kann, erreicht mit dieser Ausrüstung Silber",
  "Still ticked: {0}. None of their classes can go now. {1}.": "Noch angehakt: {0}. Keine ihrer Klassen kann gerade weitermachen. {1}.",
- "The board's Tool Mastery tab didn't show its missions; master missions are left out for the rest of this run.": "Der Reiter für Werkzeug-Meisterschaft auf der Tafel hat seine Missionen nicht gezeigt; Meister-Missionen bleiben für den Rest dieses Laufs außen vor."
+ "The board's Tool Mastery tab didn't show its missions; master missions are left out for the rest of this run.": "Der Reiter für Werkzeug-Meisterschaft auf der Tafel hat seine Missionen nicht gezeigt; Meister-Missionen bleiben für den Rest dieses Laufs außen vor.",
+ "The class's cosmic tool stage isn't known yet, and Tool Mastery needs the final one": "Die Stufe des kosmischen Werkzeugs der Klasse ist noch nicht bekannt, und Werkzeug-Meisterschaft braucht die letzte",
+ "{0} don't reach gold with this gear (see the log)": "{0} erreichen mit dieser Ausrüstung kein Gold (siehe Protokoll)",
+ "{0} can't be taken as things are set (see each one's note under Selected missions)": "{0} können mit den aktuellen Einstellungen nicht genommen werden (siehe den Hinweis bei jeder unter „Ausgewählte Missionen“)",
+ "Every ticked mission the run can take is done on gold. Still ticked: {0}.": "Jede angehakte Mission, die der Lauf nehmen kann, ist mit Gold erledigt. Noch angehakt: {0}.",
+ "Not taken even when ticked: {0}.": "Wird auch angehakt nicht genommen: {0}."
 }
