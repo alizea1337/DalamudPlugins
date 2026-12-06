@@ -46,6 +46,11 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
     private const uint Sprint = 4, SprintStatus = 50;
     /// <summary>Sprint's own row in the Action sheet, whose recast the general action runs on.</summary>
     private const uint SprintAction = 3;
+    /// <summary>
+    /// Jog's status (Status sheet row 4209, "Jog": "Movement speed is increased. Effect ends upon entering battle."), which Sprint grants as
+    /// it runs out (Action 3's text; checked against the game's data in December 2026).
+    /// </summary>
+    private const uint JogStatus = 4209;
     /// <summary>MoveTo arrives this near.</summary>
     private const float MoveToRange = 0.6f;
     /// <summary>"Ready" when the ground this far round the character is built.</summary>
@@ -633,7 +638,8 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
             Swimming: c[ConditionFlag.Swimming],
             // Asked only while the trip walks on foot, the one time it may press Sprint.
             SprintReady: driver.Trip is { Phase: TripPhase.Walk } && !state.Mounted && SprintReady(),
-            Sprinting: driver.Busy && HasStatus(me, SprintStatus));
+            Sprinting: driver.Busy && HasStatus(me, SprintStatus),
+            Jogging: driver.Busy && HasStatus(me, JogStatus));
         var frame = MoveHooks.Frame;
         return new NavWorld(sense, Services.ClientState.TerritoryType,
             SwitchOn: config.Navigation.UseOwn,
@@ -911,11 +917,19 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
     /// The time model for a plan asked now, read on the framework thread: the movement values measured on this PC, with
     /// the take-off time of the game's take-off mode, and this character's riding and flying speeds in this zone from the speed
     /// book (before the zone is measured, the estimate from its speed steps and this character's other zones, <see cref="SpeedEstimate"/>,
-    /// else the assumed 12 and 20), and how long Sprint will last when the game says it is ready (never in a fight, where the
-    /// trip doesn't press it).
+    /// else the assumed 12 and 20), how long Sprint will last when the game says it is ready (never in a fight, where the
+    /// trip doesn't press it), and whether Jog is on (its status, or Sprint's, which Jog follows; never in a fight, where it does nothing).
     /// </summary>
     private TripTimeModel TimeModel()
-        => TimesIn(saidZone) with { SprintSeconds = !Services.Condition[ConditionFlag.InCombat] && SprintReady() ? TripTimeModel.SprintDuration : 0 };
+    {
+        var fighting = Services.Condition[ConditionFlag.InCombat];
+        var me = Services.Objects.LocalPlayer;
+        return TimesIn(saidZone) with
+        {
+            SprintSeconds = !fighting && SprintReady() ? TripTimeModel.SprintDuration : 0,
+            Jogging = !fighting && (HasStatus(me, JogStatus) || HasStatus(me, SprintStatus)),
+        };
+    }
 
     /// <summary>
     /// The time model for trips in <paramref name="zone"/>, read on the framework thread: the movement values measured on this PC (the take-off

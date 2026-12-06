@@ -214,6 +214,8 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
         ("gate", m => m.GateSeconds, (m, v) => m with { GateSeconds = v }),
         ("climb", m => m.ClimbDegrees, (m, v) => m with { ClimbDegrees = v }),
         ("sprint.seconds", m => m.SprintSeconds, (m, v) => m with { SprintSeconds = v }),
+        ("jog", m => m.JogSpeed, (m, v) => m with { JogSpeed = v }),
+        ("jog.on", m => m.Jogging ? 1 : 0, (m, v) => m with { Jogging = v != 0 }),
     ];
 
     /// <summary>The values that differ from the starting ones, as <c>name=value</c> joined by commas ("" when none do).</summary>

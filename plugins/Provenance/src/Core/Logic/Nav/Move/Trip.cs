@@ -42,9 +42,10 @@ public enum TripPress : byte { None, Mount, Jump, Dismount, Sprint }
 /// <param name="Swimming">Swimming (on the mount or not): the speed there isn't the riding speed.</param>
 /// <param name="SprintReady">The game would take a press of Sprint now (off its recast, allowed here); false when it can't tell.</param>
 /// <param name="Sprinting">Sprint's own status is on the character.</param>
+/// <param name="Jogging">Jog's status is on the character (<see cref="TripTimeModel.Jogging"/>).</param>
 public readonly record struct TripSense(double Time, Vector3 Position, float Facing, bool Mounted, bool Flying, bool Diving, bool Busy,
     bool MayLearn = true, byte MoveState = 0, bool InCombat = false, bool? DoorOpen = null, bool Jumping = false, bool? ManualTakeOff = null,
-    bool Swimming = false, bool SprintReady = false, bool Sprinting = false)
+    bool Swimming = false, bool SprintReady = false, bool Sprinting = false, bool Jogging = false)
 {
     public bool Occupied => Busy || Jumping;
 

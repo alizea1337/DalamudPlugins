@@ -45,13 +45,14 @@ public sealed partial class Trip
 
     /// <summary>
     /// The frame for the speed book (<see cref="SpeedWatch"/>): riding on along a walk (on the mount, not turning a ridden corner or
-    /// standing to turn one) or flying on along a cruise, in neither case held, swimming, diving or with Sprint's status on (that
-    /// speed may not be the mount's own), and still in the phase the frame began in. Any other frame ends the stretch under way.
+    /// standing to turn one) or flying on along a cruise, in neither case held, swimming, diving or with Sprint's or Jog's status on
+    /// (that speed may not be the mount's own: whether Jog lasts onto a mount, and whether it speeds one, isn't known, so its frames are
+    /// left out too), and still in the phase the frame began in. Any other frame ends the stretch under way.
     /// </summary>
     private void WatchSpeed(TripSense s, TripOrder order, TripPhase began)
     {
         SpeedKind? kind = null;
-        if (order.Move && Phase == began && !s.Occupied && !s.Diving && !s.Swimming && !s.Sprinting)
+        if (order.Move && Phase == began && !s.Occupied && !s.Diving && !s.Swimming && !s.Sprinting && !s.Jogging)
         {
             if (Phase == TripPhase.Walk && s.Mounted && !s.Flying && curve == null && !turningStanding) kind = SpeedKind.Ride;
             else if (Phase == TripPhase.Cruise && s.Flying) kind = SpeedKind.Fly;

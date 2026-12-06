@@ -25,7 +25,7 @@ public class NavSprintTests
         public double T;
         public Vector3 At;
         public float Facing;
-        public bool Mounted, InCombat, Swimming, SprintReady = true, Sprinting;
+        public bool Mounted, InCombat, Swimming, SprintReady = true, Sprinting, Jogging;
         /// <summary>The game takes the press (false: it says no every time, though it said Sprint was ready).</summary>
         public bool SprintWorks = true;
         public double SprintUntil;
@@ -33,7 +33,7 @@ public class NavSprintTests
         public float Walked;
 
         public TripSense Sense() => new(T, At, Facing, Mounted, Flying: false, Diving: false, Busy: false, InCombat: InCombat,
-            Swimming: Swimming, SprintReady: SprintReady, Sprinting: Sprinting);
+            Swimming: Swimming, SprintReady: SprintReady, Sprinting: Sprinting, Jogging: Jogging);
 
         public void Step(Trip trip)
         {
@@ -307,8 +307,8 @@ public class NavSprintTests
         var goal = new Vector3(0, 0, 200);
         var plan = Walk(Vector3.Zero, goal);
         var ready = new TripTimeModel { SprintSeconds = TripTimeModel.SprintDuration };
-        // 20 s at 7.8 (156 yalms), the 44 left at 6.
-        Assert.Equal(20f + 44f / 6f, ready.Estimate(plan, Asked(goal)).Seconds, 2);
+        // 20 s at 7.8 (156 yalms), the 44 left at Jog's speed, which the game gives as Sprint runs out.
+        Assert.Equal(20f + 44f / TripTimeModel.StartingJogSpeed, ready.Estimate(plan, Asked(goal)).Seconds, 2);
         // Not ready: all of it at 6.
         Assert.Equal(200f / 6f, TripTimeModel.Starting.Estimate(plan, Asked(goal)).Seconds, 2);
         // A walk shorter than Sprint lasts is sprinted all the way.
@@ -356,6 +356,69 @@ public class NavSprintTests
         Assert.Equal(200f / 6f, ready.Estimate(Walk(Vector3.Zero, door), Asked(door) with { RideFollows = true }).Seconds, 2);
     }
 
+    // Jog: the game's own text (Action 3 in ActionTransient, December 2026): Sprint "grants Jog when the effect expires", Jog's status
+    // (4209) "Movement speed is increased. Effect ends upon entering battle.", no timer.
+
+    [Fact]
+    public void TheEstimateJogsAfterSprintOnEveryLaterWalkOnFoot()
+    {
+        var ready = new TripTimeModel { SprintSeconds = TripTimeModel.SprintDuration };
+        var holder = new Vector3(0, 0, 200);
+        var far = new Vector3(500, 0, 0);
+        var goal = new Vector3(500, 0, 60);
+        var lift = new NavLink(131092, 128, LinkTableKind.Lift, new LinkHolder(LinkTrigger.Npc, 1003597), holder, far,
+            131092, 0, 0, 0, Array.Empty<uint>(), false, 0, false, 0, "");
+        var plan = new TripPlan([
+            new TripLeg(LegKind.Walk, [Vector3.Zero, holder]),
+            TripLeg.Taking(lift),
+            new TripLeg(LegKind.Walk, [far, goal]),
+        ], false, "", null);
+        // Sprinted 156 yalms, jogged the 44 to the lift and the 60 after it.
+        Assert.Equal(20f + 104f / TripTimeModel.StartingJogSpeed, ready.Estimate(plan, Asked(goal)).Estimate![TripTimeKind.Walk], 2);
+        // Without Sprint nothing grants Jog: all at running speed.
+        Assert.Equal(260f / 6f, TripTimeModel.Starting.Estimate(plan, Asked(goal)).Estimate![TripTimeKind.Walk], 2);
+    }
+
+    [Fact]
+    public void TheEstimateJogsFromTheStartWhenJogIsAlreadyOn()
+    {
+        var jogging = new TripTimeModel { Jogging = true };
+        var goal = new Vector3(0, 0, 40);
+        // A short walk too: Jog needs no press.
+        Assert.Equal(40f / TripTimeModel.StartingJogSpeed, jogging.Estimate(Walk(Vector3.Zero, goal), Asked(goal)).Seconds, 2);
+        // Sprint ready as well: sprinted while it lasts, jogged after.
+        var both = jogging with { SprintSeconds = TripTimeModel.SprintDuration };
+        var far = new Vector3(0, 0, 200);
+        Assert.Equal(20f + 44f / TripTimeModel.StartingJogSpeed, both.Estimate(Walk(Vector3.Zero, far), Asked(far)).Seconds, 2);
+        // A measured or replayed speed is used instead of the starting one.
+        Assert.Equal(40f / 7.5f, (jogging with { JogSpeed = 7.5f }).Estimate(Walk(Vector3.Zero, goal), Asked(goal)).Seconds, 2);
+    }
+
+    [Fact]
+    public void JogNeverSpeedsARideOrAJumpsRunUp()
+    {
+        var jogging = new TripTimeModel { Jogging = true };
+        var far = new Vector3(0, 0, 200);
+        Assert.Equal(200f / jogging.RideSpeed, jogging.Estimate(Walk(Vector3.Zero, far), Asked(far) with { Mounted = true }).Estimate![TripTimeKind.Ride], 2);
+        var edge = new Vector3(0, 0, 100);
+        var landing = new Vector3(0, 0, 104);
+        var plan = new TripPlan([new TripLeg(LegKind.Walk, [Vector3.Zero, edge]), Leap(edge, landing)], false, "", null);
+        // The crossing keeps its own time: the jump's arc is the same whatever the pace before it.
+        Assert.Equal(TripTimeModel.Starting.Estimate(plan, Asked(landing)).Estimate![TripTimeKind.Crossing],
+            jogging.Estimate(plan, Asked(landing)).Estimate![TripTimeKind.Crossing], 3);
+    }
+
+    [Fact]
+    public void JogsValuesGoIntoTheReplay()
+    {
+        var times = new TripTimeModel { Jogging = true, JogSpeed = 7.4f };
+        var request = OnFoot(new Vector3(0, 0, 80));
+        var read = TripReplay.Read(TripReplay.Arguments(132, request, new TripVariation(3), null, times).Split(' ')).Times;
+        Assert.True(read.Jogging);
+        Assert.Equal(7.4f, read.JogSpeed);
+        Assert.False(TripReplay.Read(TripReplay.Arguments(132, request, new TripVariation(3), null, TripTimeModel.Starting).Split(' ')).Times.Jogging);
+    }
+
     // The speed book.
 
     [Fact]
@@ -373,5 +436,17 @@ public class NavSprintTests
         sprinting.Run(fast, 30);
         Assert.Equal(TripPhase.Done, fast.Phase);
         Assert.Empty(fast.SpeedSamples);
+    }
+
+    [Fact]
+    public void TheSpeedBookTakesNoRideWithJogOn()
+    {
+        // Whether Jog lasts onto the mount, and whether it speeds the mount, isn't known: a ride with its status on gives no sample.
+        var goal = new Vector3(0, 0, 150);
+        var jogging = new Sim { Mounted = true, SprintReady = false, Jogging = true };
+        var ride = Started(OnFoot(goal) with { Mounted = true, MayMount = true }, Walk(Vector3.Zero, goal));
+        jogging.Run(ride, 30);
+        Assert.Equal(TripPhase.Done, ride.Phase);
+        Assert.Empty(ride.SpeedSamples);
     }
 }

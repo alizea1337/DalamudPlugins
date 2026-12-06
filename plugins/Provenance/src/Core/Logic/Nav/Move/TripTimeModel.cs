@@ -25,6 +25,14 @@ public sealed record TripTimeModel
     /// </summary>
     public const float SprintDuration = 20f;
     /// <summary>
+    /// Jogging on foot, the status Jog (Status sheet row 4209). The game's own text (December 2026): Sprint (Action 3) "grants Jog when
+    /// the effect expires", and Jog is "Movement speed is increased. Effect ends upon entering battle." and "has no effect in battle";
+    /// the status has no timer. How much faster isn't in the game's data: starting value +20 % over <see cref="StartingRunSpeed"/>
+    /// (consolegameswiki, the route-choice research; not measured). Jog is taken to last on foot for the rest of a plan once it has
+    /// begun, through a ride or a link too, since the text names only a fight as ending it (not checked in game).
+    /// </summary>
+    public const float StartingJogSpeed = StartingRunSpeed * 1.2f;
+    /// <summary>
     /// Riding on the ground with the zone's riding upgrade. The logs: a mounted jump in the Lavender Beds at "run-up
     /// 12.0 y/s" (10.1 yalms in 0.84 s); <see cref="JumpSettings.MountedRunSpeed"/> agrees. 9 without the upgrade (the
     /// MoveControl base); the real speed per character and zone comes from measuring rides.
@@ -82,6 +90,7 @@ public sealed record TripTimeModel
     // measurement must never make a leg last forever or turn a score into NaN.
     public float RunSpeed { get; init => field = Speed(value, StartingRunSpeed); } = StartingRunSpeed;
     public float SprintSpeed { get; init => field = Speed(value, StartingSprintSpeed); } = StartingSprintSpeed;
+    public float JogSpeed { get; init => field = Speed(value, StartingJogSpeed); } = StartingJogSpeed;
     public float RideSpeed { get; init => field = Speed(value, StartingRideSpeed); } = StartingRideSpeed;
     public float FlySpeed { get; init => field = Speed(value, StartingFlySpeed); } = StartingFlySpeed;
     public float MountSeconds { get; init => field = Time(value, StartingMountSeconds); } = StartingMountSeconds;
@@ -108,6 +117,12 @@ public sealed record TripTimeModel
     /// as the plan is asked for (and the character isn't in a fight), else 0, as it is when nobody says (a plan in the lab, a test).
     /// </summary>
     public float SprintSeconds { get; init => field = Time(value, 0); }
+    /// <summary>
+    /// Jog is on as the plan is asked for (the game side reads its status, or Sprint's, which Jog follows, outside a fight): every walk
+    /// on foot is jogged at <see cref="JogSpeed"/> from the start, short ones and those in towns included. False when nobody says (a plan
+    /// in the lab, a test): then only the walking after a press of Sprint is jogged, once Sprint has run out.
+    /// </summary>
+    public bool Jogging { get; init; }
 
     private static float Speed(float value, float starting) => !float.IsFinite(value) ? starting : MathF.Max(value, SlowestSpeed);
     private static float Time(float value, float starting) => float.IsFinite(value) && value >= 0 ? value : starting;
@@ -168,7 +183,8 @@ public sealed record TripTimeModel
     }
 
     /// <summary>
-    /// The plan with each leg's time and the plan's estimate: walked at running speed, ridden at riding speed (while the
+    /// The plan with each leg's time and the plan's estimate: walked at running speed (sprinted while Sprint lasts, jogged once Jog is on:
+    /// <see cref="Jogging"/>, or after Sprint has run out), ridden at riding speed (while the
     /// character is on its mount: mounted at the start or mounting first, until a link or a crossing that isn't safe
     /// mounted gets it off), flown at flying speed; plus mounting first, the take-off of a flight from the ground (a forward one: its ground
     /// run ridden and the moving take-off, which covers the way to the lift-off) and the
@@ -185,6 +201,8 @@ public sealed record TripTimeModel
         var ridden = MountedOn(plan, request);
         var sprint = SprintStretch(plan, request, ridden);
         var sprintLeft = SprintSeconds;
+        // Jog: on from the start, or from where Sprint runs out (the game grants it then); it has no timer.
+        var jogging = Jogging;
         if (plan.MountFirst && !mounted)
         {
             times.Add(TripTimeKind.Mount, MountSeconds);
@@ -230,20 +248,27 @@ public sealed record TripTimeModel
                     times.Add(TripTimeKind.Crossing, seconds);
                     if (!crossing.MountedSafe && crossing.Kind is LinkKind.Jump or LinkKind.Drop) mounted = false;
                     // Sprint runs on while a ledge is crossed.
-                    if (sprint is { } across && i >= across.From && i <= across.To) sprintLeft = MathF.Max(0, sprintLeft - seconds);
+                    if (sprint is { } across && i >= across.From && i <= across.To)
+                    {
+                        sprintLeft = MathF.Max(0, sprintLeft - seconds);
+                        if (sprintLeft <= 0) jogging = true;
+                    }
                     break;
                 default:
                     if (!ridden[i] && sprint is { } on && i >= on.From && i <= on.To && sprintLeft > 0)
                     {
-                        // Sprinted while it lasts, run for the rest.
+                        // Sprinted while it lasts; Jog follows for the rest.
                         var sprinted = MathF.Min(leg.Length / SprintSpeed, sprintLeft);
-                        seconds = sprinted + (leg.Length - sprinted * SprintSpeed) / RunSpeed;
                         sprintLeft -= sprinted;
+                        if (sprintLeft <= 0) jogging = true;
+                        seconds = sprinted + (leg.Length - sprinted * SprintSpeed) / (jogging ? JogSpeed : RunSpeed);
                     }
-                    else seconds = leg.Length / (ridden[i] ? RideSpeed : RunSpeed);
+                    else seconds = leg.Length / (ridden[i] ? RideSpeed : jogging ? JogSpeed : RunSpeed);
                     times.Add(ridden[i] ? TripTimeKind.Ride : TripTimeKind.Walk, seconds);
                     break;
             }
+            // Sprint pressed on this stretch runs out after it at the latest (the estimate counts none of it beyond): Jog from there.
+            if (sprint is { } pressed && i == pressed.To) jogging = true;
             legs[i] = leg with { Seconds = seconds };
         }
         return plan with { Legs = legs, Estimate = times, Times = this, EstimatedFor = request };
