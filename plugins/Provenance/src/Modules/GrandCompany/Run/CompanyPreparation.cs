@@ -115,7 +115,7 @@ internal sealed partial class CompanyPreparation
                 if (step == Step.Gather) { EndField(timeout); return; }
                 if (step == Step.Fish) { ReelIn(timeout); return; }
             }
-            End(timeout, review: step == Step.Craft && crafter.MidCraft);
+            End(timeout, review: step == Step.Craft && crafter.MidCraft || LeftUnderAttack);
             return;
         }
         if (Scene.Busy) return;
@@ -248,8 +248,16 @@ internal sealed partial class CompanyPreparation
         FinishWorkerPause();
     }
 
+    // The hunter's fight limit ran out under a pause and it stopped beside a monster still attacking: not a plain pause.
+    private bool LeftUnderAttack => CheckingHunt && hunter.IsPaused && hunter.PausedUnderAttack;
+
     private void FinishWorkerPause()
     {
+        if (LeftUnderAttack)
+        {
+            End(stopAfterAction ?? L("Stopped beside a monster that was still attacking you. Check the fight before starting again."), review: true);
+            return;
+        }
         if (stopAfterAction != null) { End(stopAfterAction); return; }
         if (!CheckingHunt || !hunter.PostDrop) ReleaseWorker();
         step = Step.Plan;

@@ -72,10 +72,14 @@ internal sealed unsafe class Hunter
 
     /// <summary>
     /// A fight under way against something attacking us or our chocobo: the engaged target is one, or an attacker is about
-    /// (one the hunter takes on at its next tick). A host stopping the hunter waits for this to end. Framework thread.
+    /// (one the hunter takes on at its next tick). A host stopping the hunter waits for this to end. Never while knocked out
+    /// or between areas (no character). Framework thread.
     /// </summary>
-    public bool Defending => !Finished && !IsPaused && step != Step.Idle
-        && (engagement.Defending || Services.Objects.LocalPlayer is { } me && Attacker(me) != null);
+    public bool Defending => !Finished && !IsPaused && step != Step.Idle && Services.Objects.LocalPlayer is { } me
+        && engagement.UnderWay(!me.IsDead, () => AttackerAbout(me));
+
+    /// <summary>Paused by the fight limit while the monster it left was still attacking.</summary>
+    public bool PausedUnderAttack { get; private set; }
 
     /// <summary>A host waited for a fight that didn't end in time: the same terminal outcome as the hunter's own fight limit.</summary>
     public void GiveUpDefence()
@@ -91,6 +95,7 @@ internal sealed unsafe class Hunter
         kit = BasicCombo.For(combatJob);
         Failure = null;
         IsPaused = false;
+        PausedUnderAttack = false;
         pauseRequested = false;
         givenUp.Clear();
         kills = 0;
@@ -111,7 +116,7 @@ internal sealed unsafe class Hunter
     {
         pauseRequested = false;
         if (!IsPaused) return;
-        IsPaused = false;
+        IsPaused = PausedUnderAttack = false;
         // Paused after the last drop was in: nothing left to farm.
         if (orders.Count == 0) { calm.Begin(DateTime.UtcNow); Go(Step.Calm); return; }
         Go(Step.Gear);
@@ -125,7 +130,7 @@ internal sealed unsafe class Hunter
             Vnav.Stop();
         }
         step = Step.Idle;
-        IsPaused = false;
+        IsPaused = PausedUnderAttack = false;
         calm.Reset();
     }
 
@@ -523,6 +528,7 @@ internal sealed unsafe class Hunter
                 Vnav.Stop();
                 AfterFight();
                 PauseHere();
+                PausedUnderAttack = true;
             }
             else Fail(L($"Could not fight off {mob.Name}: {why}."), FailureKind.CannotDefend);
             return;
@@ -531,6 +537,12 @@ internal sealed unsafe class Hunter
         Vnav.Stop();
         log(L($"Left {mob.Name} alone: {why}."), true);
         AfterFight();
+    }
+
+    private static bool AttackerAbout(IGameObject me)
+    {
+        var buddy = CompanionId;
+        return Services.Objects.OfType<IBattleNpc>().Any(n => AttackingParty(n, me.GameObjectId, buddy));
     }
 
     /// <summary>An enemy fighting us or our chocobo, nearest first.</summary>

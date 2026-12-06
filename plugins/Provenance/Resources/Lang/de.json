@@ -2382,6 +2382,7 @@
  "Stop {0} of 3, {1:N0} points": "Halt {0} von 3, {1:N0} Punkte",
  "Stop {0}, {1}": "Halt {0}, {1}",
  "Stop {0}: {1}, {2}": "Halt {0}: {1}, {2}",
+ "Stopped beside a monster that was still attacking you. Check the fight before starting again.": "Angehalten neben einem Monster, das dich noch angegriffen hat. Sieh dir den Kampf an, bevor du neu startest.",
  "Stopped": "Gestoppt",
  "Stopped after {0} minutes, as set.": "Nach {0} Minuten wie eingestellt gestoppt.",
  "Stopped after {0} visits: something keeps the dailies from getting done (see the log).": "Nach {0} Besuchen gestoppt: Etwas verhindert, dass die Tagesquests erledigt werden (siehe Protokoll).",

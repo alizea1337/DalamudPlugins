@@ -193,4 +193,21 @@ public sealed class HuntEngagementTests
         Assert.Equal(4, actions);
         Assert.Equal(CompanionAction.Continue, attempts.Companion(false, true, false));
     }
+
+    [Fact]
+    public void A_fight_is_under_way_only_for_a_living_character_facing_an_attacker()
+    {
+        var start = new DateTime(2026, 1, 1);
+        var fight = new HuntEngagement();
+        Assert.False(fight.UnderWay(alive: true, attackerAbout: () => false));
+        Assert.True(fight.UnderWay(alive: true, attackerAbout: () => true));
+
+        fight.Select(7, defend: true, start);
+        Assert.True(fight.UnderWay(alive: true, attackerAbout: () => false));
+        // Knocked out: the stop goes ahead at once instead of waiting beside the character.
+        Assert.False(fight.UnderWay(alive: false, attackerAbout: () => true));
+
+        fight.Select(8, defend: false, start);
+        Assert.False(fight.UnderWay(alive: true, attackerAbout: () => false));
+    }
 }

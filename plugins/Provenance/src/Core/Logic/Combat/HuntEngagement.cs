@@ -27,6 +27,12 @@ internal sealed class HuntEngagement
         return true;
     }
 
+    /// <summary>
+    /// A fight against an attacker is under way: the engaged target is one, or another attacker is about. Never for a character
+    /// that is knocked out, whose engagement is left as it was (the hunter doesn't tick then), so a stop waits for nothing.
+    /// </summary>
+    public bool UnderWay(bool alive, Func<bool> attackerAbout) => alive && (Defending || attackerAbout());
+
     public void Clear()
     {
         Target = 0;
