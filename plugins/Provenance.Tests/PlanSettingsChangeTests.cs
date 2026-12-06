@@ -216,38 +216,41 @@ public class PlanSettingsChangeTests
     private static readonly CollectableOption Other = Rarefied with { ItemId = 901, LowReward = 60 };
     private static readonly Dictionary<uint, int> NothingShort = new();
 
+    /// <summary>A round of one collectable, as rounds were before several could earn together.</summary>
+    private static ScripPool Pool(ScripTask task) => new(task.Option.Currency, task.Expected, new[] { task });
+
     [Fact]
     public void A_round_under_way_keeps_its_collectables_whatever_the_settings_until_the_run_asks()
     {
         // Earning switched off and nothing short any more: a running round still finishes what it set out to make.
-        var held = new[] { new ScripTask(Rarefied, 4, 120) };
-        Assert.Equal(held, ScripHold.Tasks(held, recount: false, earnScrips: false, NothingShort, (_, _) => null));
+        var held = new[] { Pool(new ScripTask(Rarefied, 4, 120)) };
+        Assert.Equal(held, ScripHold.Pools(held, recount: false, earnScrips: false, NothingShort, (_, _) => null));
     }
 
     [Fact]
     public void Asked_to_count_again_the_round_keeps_its_collectable_for_the_new_shortfall()
     {
-        var held = new[] { new ScripTask(Rarefied, 4, 120) };
-        var tasks = ScripHold.Tasks(held, recount: true, earnScrips: true, new Dictionary<uint, int> { [1] = 200 },
-            (_, _) => new ScripTask(Other, 1, 60));
-        Assert.Equal(new[] { new ScripTask(Rarefied, 7, 210) }, tasks);
+        var held = new[] { Pool(new ScripTask(Rarefied, 4, 120)) };
+        var pools = ScripHold.Pools(held, recount: true, earnScrips: true, new Dictionary<uint, int> { [1] = 200 },
+            (_, _) => Pool(new ScripTask(Other, 1, 60)));
+        Assert.Equal(new[] { new ScripTask(Rarefied, 7, 210) }, Assert.Single(pools).Kinds);
     }
 
     [Fact]
     public void Asked_to_count_again_with_nothing_short_or_earning_off_the_round_ends()
     {
-        var held = new[] { new ScripTask(Rarefied, 4, 120) };
-        Assert.Empty(ScripHold.Tasks(held, recount: true, earnScrips: true, NothingShort, (_, _) => null));
-        Assert.Empty(ScripHold.Tasks(held, recount: true, earnScrips: false, new Dictionary<uint, int> { [1] = 200 }, (_, _) => null));
+        var held = new[] { Pool(new ScripTask(Rarefied, 4, 120)) };
+        Assert.Empty(ScripHold.Pools(held, recount: true, earnScrips: true, NothingShort, (_, _) => null));
+        Assert.Empty(ScripHold.Pools(held, recount: true, earnScrips: false, new Dictionary<uint, int> { [1] = 200 }, (_, _) => null));
     }
 
     [Fact]
     public void Without_a_round_under_way_the_easiest_collectable_is_picked_while_earning_is_on()
     {
         var short60 = new Dictionary<uint, int> { [1] = 60 };
-        var pick = new ScripTask(Other, 1, 60);
-        Assert.Equal(new[] { pick }, ScripHold.Tasks(Array.Empty<ScripTask>(), false, true, short60, (_, _) => pick));
-        Assert.Empty(ScripHold.Tasks(Array.Empty<ScripTask>(), false, false, short60, (_, _) => pick));
+        var pick = Pool(new ScripTask(Other, 1, 60));
+        Assert.Equal(new[] { pick }, ScripHold.Pools(Array.Empty<ScripPool>(), false, true, short60, (_, _) => pick));
+        Assert.Empty(ScripHold.Pools(Array.Empty<ScripPool>(), false, false, short60, (_, _) => pick));
     }
 
     [Fact]
@@ -275,10 +278,10 @@ public class PlanSettingsChangeTests
     [Fact]
     public void Collectables_of_a_dropped_round_still_in_the_bags_are_turned_in_first()
     {
-        var held = new[] { new ScripTask(Rarefied, 4, 120) };
+        var held = new[] { Pool(new ScripTask(Rarefied, 4, 120)) };
         var inBags = new Dictionary<uint, int> { [900] = 3 };
-        Assert.Equal(new[] { 900u }, ScripHold.TurnInFirst(held, Array.Empty<ScripTask>(), id => inBags.GetValueOrDefault(id)));
-        Assert.Empty(ScripHold.TurnInFirst(held, new[] { new ScripTask(Rarefied, 7, 210) }, id => inBags.GetValueOrDefault(id)));
-        Assert.Empty(ScripHold.TurnInFirst(held, Array.Empty<ScripTask>(), _ => 0));
+        Assert.Equal(new[] { 900u }, ScripHold.TurnInFirst(held, Array.Empty<ScripPool>(), id => inBags.GetValueOrDefault(id)));
+        Assert.Empty(ScripHold.TurnInFirst(held, new[] { Pool(new ScripTask(Rarefied, 7, 210)) }, id => inBags.GetValueOrDefault(id)));
+        Assert.Empty(ScripHold.TurnInFirst(held, Array.Empty<ScripPool>(), _ => 0));
     }
 }

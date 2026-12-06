@@ -27,11 +27,17 @@ public static class ScripRoundEnd
     /// <param name="stillShort">The plan, rebuilt after the turn-in, still earns scrips first.</param>
     /// <param name="rounds">Rounds without buying anything so far.</param>
     /// <param name="buysNow">The scrips at hand buy some books or materials now.</param>
-    public static (ScripRoundStep Step, int Rounds) After(bool turnedInAny, bool leftover, bool stillShort, int rounds, bool buysNow)
+    /// <param name="cutShort">
+    /// The round ended because the bags were nearly full of collectables (they don't stack). It earned scrips, so it is
+    /// progress: a big batch with little bag room takes many such rounds before anything can be bought.
+    /// </param>
+    public static (ScripRoundStep Step, int Rounds) After(bool turnedInAny, bool leftover, bool stillShort, int rounds, bool buysNow,
+        bool cutShort = false)
     {
         if (!turnedInAny && !leftover) return (ScripRoundStep.StopNoneTaken, rounds);
         if (!stillShort) return (ScripRoundStep.OnToOrder, rounds);
-        if (!leftover && ++rounds >= 3) return (ScripRoundStep.StopNoProgress, rounds);
+        if (cutShort && turnedInAny) rounds = 0;
+        else if (!leftover && ++rounds >= 3) return (ScripRoundStep.StopNoProgress, rounds);
         return (buysNow ? ScripRoundStep.BookStop : ScripRoundStep.AnotherRound, rounds);
     }
 }
