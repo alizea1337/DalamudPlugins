@@ -86,11 +86,15 @@ public static class TileFingerprint
         var box = GroundTileBuilder.SourceBox(scene, tile, settings);
         scene.InstancesTouching(box, hits);
         fixes ??= ZoneFixes.Empty;
-        return Of(scene, hits, tile, settings, fixes.Carried(links, tile, settings), fixes.Touching(box));
+        return Of(scene, hits, tile, settings, fixes.Carried(links, tile, settings), fixes.Touching(box), fixes.Landing(links, tile, settings));
     }
 
-    /// <summary>The same for a list of placements already found (what touches the tile and its border) and the links it carries.</summary>
-    internal static ulong Of(ZoneScene scene, List<int> placements, TileCoord tile, GroundSettings settings, List<GroundLink> carried, NavFix[] geometry)
+    /// <summary>
+    /// The same for a list of placements already found (what touches the tile and its border), the links it carries and
+    /// the both-ways links its neighbours carry that land in it (it keeps room for their ways back).
+    /// </summary>
+    internal static ulong Of(ZoneScene scene, List<int> placements, TileCoord tile, GroundSettings settings, List<GroundLink> carried, NavFix[] geometry,
+        List<GroundLink> landing)
     {
         var each = new ulong[placements.Count];
         for (var i = 0; i < placements.Count; i++) each[i] = Placement(scene.Instances[placements[i]], scene.Meshes[scene.Instances[placements[i]].Mesh]);
@@ -110,6 +114,13 @@ public static class TileFingerprint
         {
             hash.Add(carried.Count);
             foreach (var link in carried) hash.Add(link.Hash());
+        }
+        // Only where some land, for the same reason: every other tile keeps the number it had.
+        if (landing.Count > 0)
+        {
+            hash.Add("landing both ways");
+            hash.Add(landing.Count);
+            foreach (var link in landing) hash.Add(link.Hash());
         }
         if (geometry.Length > 0)
         {

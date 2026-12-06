@@ -71,7 +71,8 @@ internal static class WardProbe
                 var hash = TileFingerprint.Placement(part, scene.Meshes[part.Mesh]);
                 (exteriorKeys.Contains(part.Key) ? exterior : others).Add(hash);
             }
-            var actual = TileFingerprint.Of(scene, hits, tile, settings, fixes.Carried(layout.Doors, tile, settings), fixes.Touching(bounds));
+            var actual = TileFingerprint.Of(scene, hits, tile, settings, fixes.Carried(layout.Doors, tile, settings), fixes.Touching(bounds),
+                fixes.Landing(layout.Doors, tile, settings));
             tiles.Add(tile, new WardTile(actual, Combine(exterior), Combine(others)));
         }
         return new WardFingerprint(tiles);

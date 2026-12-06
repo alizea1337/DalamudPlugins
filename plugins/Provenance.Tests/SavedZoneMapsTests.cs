@@ -144,4 +144,28 @@ public class SavedZoneMapsTests
         Assert.NotNull(saved.Get(30));
         Assert.True(collections > 0);
     }
+
+    [Fact]
+    public void ASavedTileDetourFailsOnIsLeftOutAndTheRestOfTheZoneIsUsed()
+    {
+        // A floor, and a small patch in the next tile saved without room for the eight lifts' ways back (as tiles were
+        // saved before they kept it): one of the two can't be joined to the other.
+        var scene = new ZoneScene.Builder().Floor(1, 1, 38, 38, 0).Floor(42, 4, 45, 8, 0).Build();
+        var lifts = Enumerable.Range(0, 8)
+            .Select(i => new GroundLink(new Vector3(36, 0, 2 + i * 1.4f), new Vector3(43.5f, 0, 4.8f + i * 0.4f), LinkKind.Lift, true, (uint)(200 + i)))
+            .ToArray();
+        var builder = new GroundTileBuilder(Settings);
+        var tiles = new[] { builder.Build(scene, new TileCoord(0, 0), lifts), builder.Build(scene, new TileCoord(1, 0)) };
+        var store = new MemoryStore();
+        store.Files[20] = new ZoneArchive(20, MapPacking.PackAll(tiles, Settings, out _), null).ToBytes();
+        var log = new List<string>();
+        using var saved = Maps(store, 64L << 20, log);
+
+        var zone = saved.Get(20);
+
+        Assert.NotNull(zone);
+        Assert.Equal(1, zone.Ground.Count);
+        Assert.Contains(log, l => l.Contains("zone 20") && l.Contains("1 left out"));
+        Assert.Same(zone, saved.Get(20));
+    }
 }

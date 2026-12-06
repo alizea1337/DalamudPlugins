@@ -130,23 +130,34 @@ public sealed class SavedZoneMaps : IDisposable
         MakeRoom(size);
         var ground = new GroundMap(settings);
         var skipped = 0;
-        foreach (var tile in archive.Tiles.Values)
+        AirMap? air = null;
+        try
         {
-            guard?.Check();
-            try
+            foreach (var tile in archive.Tiles.Values)
             {
-                ground.Add(MapPacking.Unpack(tile, settings));
+                guard?.Check();
+                try
+                {
+                    ground.Add(MapPacking.Unpack(tile, settings));
+                }
+                catch (Exception e) when (e is InvalidDataException or InvalidOperationException or ArgumentException)
+                {
+                    // A tile the map can't take is left out of it cleanly (GroundMap.Add); the count is in the line below.
+                    skipped++;
+                }
             }
-            catch (Exception e) when (e is InvalidDataException or InvalidOperationException or ArgumentException)
+            if (archive.Flight is { } flight)
             {
-                skipped++;
+                try { air = MapPacking.Unpack(flight); }
+                catch (Exception e) when (e is InvalidDataException or IOException or InvalidOperationException) { log($"zone {territory}: the saved flight map can't be used for the teleport choice ({e.GetType().Name})"); }
             }
         }
-        AirMap? air = null;
-        if (archive.Flight is { } flight)
+        catch (Exception e)
         {
-            try { air = MapPacking.Unpack(flight); }
-            catch (Exception e) when (e is InvalidDataException or IOException or InvalidOperationException) { log($"zone {territory}: the saved flight map can't be used for the teleport choice ({e.GetType().Name})"); }
+            // Anything else would throw on every trip's teleport choice: give up on this zone's saved map for the session.
+            ground.Dispose();
+            Unusable(territory, $"failed to load ({e.GetType().Name}: {e.Message})");
+            return null;
         }
         var zone = new LoadedZone(territory, ground, air, fixes.For(territory), size);
         if (disposed)

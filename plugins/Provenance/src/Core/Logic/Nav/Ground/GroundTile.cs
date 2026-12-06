@@ -99,6 +99,38 @@ public sealed class GroundTile
     internal int VertexCount => Data?.header.vertCount ?? 0;
     internal int DetailTriangleCount => Data?.header.detailTriCount ?? 0;
 
+    /// <summary>
+    /// Makes sure Detour's tile has room for every link it can need, raising its count where Detour's own falls short.
+    /// Detour's count (one per polygon edge, two more per edge on the tile's border, two per end of a connection inside
+    /// the tile) is short twice over for our connections: one that ends in the next tile uses three links of its own
+    /// tile (its start, both ways, and its end) where two were counted, and a both-ways one landing here from a
+    /// neighbour uses one of this tile's, counted only if that connection was handed to this tile's build too. DotRecast,
+    /// unlike Detour, doesn't check for running out: a tile with many such links threw while it was being added (Outer La
+    /// Noscea's ledge with fifteen drops into the next tile).
+    /// </summary>
+    /// <param name="landing">How many both-ways connections carried by neighbours land in the tile.</param>
+    /// <remarks>
+    /// The builder calls it with the landings it knows of, and the map again before each tile goes into Detour (a tile saved
+    /// before this was here gets room for its own connections then). Never lowers the count, so calling it again changes nothing.
+    /// </remarks>
+    internal static void MakeRoomForLinks(DtMeshData data, int landing = 0)
+    {
+        int edges = 0, border = 0;
+        for (var p = 0; p < data.header.polyCount; p++)
+        {
+            var poly = data.polys[p];
+            if (poly.GetPolyType() != DtPolyTypes.DT_POLYTYPE_GROUND) continue;
+            for (var i = 0; i < poly.vertCount; i++)
+            {
+                edges++;
+                if ((poly.neis[i] & DtDetour.DT_EXT_LINK) != 0) border++;
+            }
+        }
+        // A connection's start (two), its end (one) and, when it lands in its own tile both ways, the way back (one).
+        var needed = edges + 2 * border + 4 * data.header.offMeshConCount + landing;
+        if (data.header.maxLinkCount < needed) data.header.maxLinkCount = needed;
+    }
+
     /// <summary>The original ends carried in this tile (also after saving it and loading it again).</summary>
     public IEnumerable<GroundLink> Links()
     {

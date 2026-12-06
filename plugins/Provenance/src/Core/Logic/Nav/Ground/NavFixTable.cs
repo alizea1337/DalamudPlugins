@@ -57,6 +57,25 @@ public sealed class ZoneFixes : IStepCosts
         return result;
     }
 
+    /// <summary>
+    /// The both-ways links the tile's neighbours carry that land in the tile, in a fixed order: the way back of each
+    /// starts on one of the tile's polygons, so the tile keeps a link free for it (<see cref="GroundTile.MakeRoomForLinks"/>).
+    /// </summary>
+    internal List<GroundLink> Landing(IReadOnlyList<GroundLink>? generated, TileCoord tile, GroundSettings settings)
+    {
+        var result = new List<GroundLink>();
+        if (generated is not { Count: > 0 } && links.Length == 0) return result;
+        for (var dx = -1; dx <= 1; dx++)
+            for (var dz = -1; dz <= 1; dz++)
+            {
+                if (dx == 0 && dz == 0) continue;
+                foreach (var link in Carried(generated, new TileCoord(tile.X + dx, tile.Z + dz), settings))
+                    if (link.BothWays && settings.TileOf(link.To) == tile) result.Add(link);
+            }
+        result.Sort((a, b) => a.Hash().CompareTo(b.Hash()));
+        return result;
+    }
+
     internal bool Suppresses(GroundLink link)
         => suppressions.Any(f => f.Volume!.Contains(link.From) || f.Volume.Contains(link.To) || f.Volume.Fraction(link.From, link.To) > 0);
 

@@ -188,6 +188,10 @@ public sealed class GroundMap : IDisposable
     /// Adds a tile, in place of any tile already at its place. A tile can be in one map at a time (Detour keeps the
     /// links between polygons in the tile itself).
     /// </summary>
+    /// <exception cref="InvalidOperationException">
+    /// Detour wouldn't take the tile or failed while joining it. The map is left without a tile at that place (any old
+    /// one is gone too) and the neighbours as they were, so the place can be filled again later.
+    /// </exception>
     public void Add(GroundTile tile)
     {
         gate.EnterWriteLock();
@@ -204,7 +208,17 @@ public sealed class GroundMap : IDisposable
             long reference = 0;
             if (tile.Data != null)
             {
-                var status = mesh.AddTile(tile.Data, 0, 0, out reference);
+                // A tile saved before tiles kept room for all their links gets it here.
+                GroundTile.MakeRoomForLinks(tile.Data);
+                DtStatus status;
+                try { status = mesh.AddTile(tile.Data, 0, 0, out reference); }
+                catch (Exception e)
+                {
+                    // DotRecast throws halfway through joining: the tile is in its mesh and the neighbours hold links to it.
+                    TakeOutHalfAdded(tile.Data);
+                    if (old.Tile != null) changes[tile.Coord] = Interlocked.Increment(ref revision);
+                    throw new InvalidOperationException($"Detour failed while adding tile {tile.Coord} ({e.GetType().Name}: {e.Message}); it is left out.", e);
+                }
                 if (status.Failed()) throw new InvalidOperationException($"Detour would not take tile {tile.Coord} (status {status.Value:X}).");
             }
             tiles[tile.Coord] = (tile, reference);
@@ -225,6 +239,13 @@ public sealed class GroundMap : IDisposable
             return true;
         }
         finally { gate.ExitWriteLock(); }
+    }
+
+    /// <summary>Removes what Detour kept of a tile it failed on; Detour's removal also frees the neighbours' links into it.</summary>
+    private void TakeOutHalfAdded(DtMeshData data)
+    {
+        var half = mesh.GetTileRefAt(data.header.x, data.header.y, data.header.layer);
+        if (half != 0 && ReferenceEquals(mesh.GetTileByRef(half)?.data, data)) mesh.RemoveTile(half);
     }
 
     private void RemoveLocked(TileCoord coord, (GroundTile Tile, long Ref) old)

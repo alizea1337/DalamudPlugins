@@ -273,7 +273,8 @@ public sealed class GroundTileBuilder
         fixes ??= ZoneFixes.Empty;
         var geometry = fixes.Touching(SourceBox(scene, tile, s));
         var carried = fixes.Carried(links, tile, s);
-        var fingerprint = TileFingerprint.Of(scene, placements, tile, s, carried, geometry);
+        var landing = fixes.Landing(links, tile, s);
+        var fingerprint = TileFingerprint.Of(scene, placements, tile, s, carried, geometry, landing);
         origin = ColliderOrigin.Terrain;
         top = SpanGrid.TopOfGround;
         foreach (var fix in geometry)
@@ -401,6 +402,7 @@ public sealed class GroundTileBuilder
         }
         var data = DtNavMeshBuilder.CreateNavMeshData(create);
         if (data == null) return new GroundTile(tile, fingerprint, null, found, partition, $"too many corners for one Detour tile ({mesh.nverts})");
+        GroundTile.MakeRoomForLinks(data, landing.Count);
         return new GroundTile(tile, fingerprint, data, found, partition, detailDropped: detailDropped);
     }
 
