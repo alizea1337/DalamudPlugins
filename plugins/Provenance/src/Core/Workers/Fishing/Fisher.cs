@@ -218,6 +218,8 @@ internal sealed unsafe partial class Fisher : IDisposable
     public string? ReduceBlocked => upkeep.ReduceBlocked;
     /// <summary>Extracting materia or reducing collectables right now (its windows open).</summary>
     public bool UpkeepBusy => upkeep.Busy;
+    /// <summary>Extracting materia right now: the bags change under it, and it keeps above the free-slot limit itself.</summary>
+    public bool ExtractingMateria => upkeep.Extracting;
     /// <summary>Fish the fisher can't get (no usable spot, no bait, missing actions).</summary>
     public IReadOnlyCollection<uint> Unreachable => unreachable.Keys;
     /// <summary>Fish caught on the side that the order doesn't need (item id → count), for throwing away afterwards.</summary>

@@ -56,6 +56,11 @@ internal sealed partial class RunEngine : IDisposable, IActivity
     private enum Worker { Land, Fish }
 
     private int MinFreeSlots => core.Config.Security.MinFreeSlots;
+    /// <summary>
+    /// A materia extraction is under way. It stops by itself before the bags reach <see cref="MinFreeSlots"/>, so the slot
+    /// stop waits for it to finish (rather than leaving its window open and the rest of the gear at 100%), then applies.
+    /// </summary>
+    private bool ExtractingMateria => Gather.ExtractingMateria || Fish.ExtractingMateria;
     private int MaxKnockOuts => core.Config.Security.MaxKnockOuts;
     /// <summary>Gil in the bags when the run started, for the Security tab's spending limit.</summary>
     private long startGil;
@@ -427,7 +432,7 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         var player = Services.Objects.LocalPlayer;
         if (player == null) return; // zoning
         if (HandleKnockOut(player.IsDead)) return;
-        if (Stock.FreeSlots() <= MinFreeSlots && Phase != RunPhase.Stopping) { Stop(L($"Only {MinFreeSlots} inventory slots left."), true); return; }
+        if (Stock.FreeSlots() <= MinFreeSlots && Phase != RunPhase.Stopping && !ExtractingMateria) { Stop(L($"Only {MinFreeSlots} inventory slots left."), true); return; }
         if (HandleDuty()) return;
         var maxMinutes = core.Config.Security.MaxRunMinutes;
         if (maxMinutes > 0 && StartedAt is { } began && DateTime.Now - began > TimeSpan.FromMinutes(maxMinutes) && Phase == RunPhase.Running)

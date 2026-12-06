@@ -204,6 +204,8 @@ internal sealed unsafe class Gatherer
 
     /// <summary>Extracting materia or reducing collectables right now (its windows open).</summary>
     public bool UpkeepBusy => upkeep.Busy;
+    /// <summary>Extracting materia right now: the bags change under it, and it keeps above the free-slot limit itself.</summary>
+    public bool ExtractingMateria => upkeep.Extracting;
 
     /// <param name="reduceNow">Collectables gathered to be reduced; reduced between nodes as soon as they're in the bags.</param>
     /// <param name="gatherAreas">

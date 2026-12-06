@@ -7,13 +7,14 @@ using ECommons.UIHelpers.AddonMasterImplementations;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.UI;
 using Provenance.Core.Game;
+using Provenance.Core.Logic.Character;
 using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Workers.Gathering;
 
 /// <summary>
-/// Between nodes: extract materia from fully spiritbonded gear, and aetherially reduce spare
-/// collectables when the bags fill up (never collectables the order or the scrip earning still needs).
+/// Between nodes: extract materia from fully spiritbonded gear (never down to the run's free-slot limit), and aetherially
+/// reduce spare collectables when the bags fill up (never collectables the order or the scrip earning still needs).
 /// Window handling follows GatherBuddy Reborn's Spiritbond and Purify parts (Apache-2.0).
 /// </summary>
 internal sealed unsafe class Upkeep
@@ -40,6 +41,11 @@ internal sealed unsafe class Upkeep
     private DateTime waitUntil;
     private DateTime deadline;
     private int extracted;
+    /// <summary>Pieces at 100% when the last extraction was confirmed, and when: its materia and spiritbond reset arrive a moment later.</summary>
+    private int piecesAtConfirm;
+    private DateTime confirmedAt;
+    private static readonly TimeSpan ConfirmArrives = TimeSpan.FromSeconds(5);
+    private readonly MateriaRoom room = new();
     /// <summary>Times "Automatic" was pressed in this reduction (it reduces the rest in one go).</summary>
     private int automatics;
 
@@ -51,6 +57,8 @@ internal sealed unsafe class Upkeep
     }
 
     public bool Busy => step is Step.Materia or Step.Reduce or Step.Dismount;
+    /// <summary>Extracting materia right now (its windows may be open).</summary>
+    public bool Extracting => step == Step.Materia;
     public string Status { get; private set; } = "";
 
     /// <summary>Equipped pieces at 100% spiritbond.</summary>
@@ -121,14 +129,7 @@ internal sealed unsafe class Upkeep
             Status = L("Getting off the mount to reduce collectables");
             return true;
         }
-        if (s.ExtractMateria && FullySpiritbonded() > 0 && QuestDone(MateriaQuest))
-        {
-            step = Step.Materia;
-            extracted = 0;
-            deadline = DateTime.UtcNow.AddSeconds(60);
-            Status = L("Extracting materia");
-            return true;
-        }
+        if (TryStartMateria()) return true;
         ReduceBlocked = null;
         if (reduceNow is { Count: > 0 } && QuestDone(ReductionQuest) && Reducible() is var r && r.Spare.Any(reduceNow.Contains))
         {
@@ -165,6 +166,25 @@ internal sealed unsafe class Upkeep
         return false;
     }
 
+    private bool TryStartMateria()
+    {
+        if (!core.Config.Run.ExtractMateria || !QuestDone(MateriaQuest) || !RoomForNextPiece()) return false;
+        step = Step.Materia;
+        extracted = 0;
+        confirmedAt = default;
+        deadline = DateTime.UtcNow.AddSeconds(60);
+        Status = L("Extracting materia");
+        return true;
+    }
+
+    /// <summary>The bags keep more than the run's free-slot limit after the next piece's materia; the run log hears once when pieces wait.</summary>
+    private bool RoomForNextPiece()
+    {
+        var (next, note) = room.Next(FullySpiritbonded(), Data.Stock.FreeSlots(), core.Config.Security.MinFreeSlots);
+        if (note != null) log(note, false);
+        return next == MateriaStep.Extract;
+    }
+
     public void Tick()
     {
         if (!Busy || DateTime.UtcNow < waitUntil) return;
@@ -173,15 +193,19 @@ internal sealed unsafe class Upkeep
         switch (step)
         {
             case Step.Materia:
-                if (Interact.Ready("MaterializeDialog") is var dialog && dialog != null) { new AddonMaster.MaterializeDialog(dialog).Materialize(); extracted++; Wait(1.5); return; }
-                if (occupied || Scene.Busy) { Wait(0.3); return; }
-                if (FullySpiritbonded() == 0)
+                if (Interact.Ready("MaterializeDialog") is var dialog && dialog != null)
                 {
-                    if (Interact.Ready("Materialize") is var done && done != null) Callback.Fire(done, true, -1);
-                    if (extracted > 0) log(extracted == 1 ? L($"Extracted materia from {extracted} piece of gear.") : L($"Extracted materia from {extracted} pieces of gear."), false);
-                    Finish(null);
+                    piecesAtConfirm = FullySpiritbonded();
+                    confirmedAt = DateTime.UtcNow;
+                    new AddonMaster.MaterializeDialog(dialog).Materialize();
+                    extracted++;
+                    Wait(1.5);
                     return;
                 }
+                if (occupied || Scene.Busy) { Wait(0.3); return; }
+                // The free slots only count the last materia once it is in the bags (its piece's spiritbond resets with it).
+                if (confirmedAt != default && FullySpiritbonded() >= piecesAtConfirm && DateTime.UtcNow - confirmedAt < ConfirmArrives) { Wait(0.3); return; }
+                if (FullySpiritbonded() == 0 || !RoomForNextPiece()) { EndExtraction(); return; }
                 if (Interact.Ready("Materialize") is var list && list != null) { Callback.Fire(list, true, 2, 0); Wait(1); return; }
                 ActionManager.Instance()->UseAction(ActionType.GeneralAction, 14);
                 Wait(1.2);
@@ -248,8 +272,17 @@ internal sealed unsafe class Upkeep
         if (!Scene.Busy && Interact.Ready("PurifyItemSelector") is var s && s != null) Callback.Fire(s, true, -1);
     }
 
+    /// <summary>Says how many pieces gave materia; <see cref="Finish"/> closes the extraction list.</summary>
+    private void EndExtraction()
+    {
+        if (extracted > 0) log(extracted == 1 ? L($"Extracted materia from {extracted} piece of gear.") : L($"Extracted materia from {extracted} pieces of gear."), false);
+        Finish(null);
+    }
+
     private void Finish(string? problem)
     {
+        // Done, waiting for bag space or out of time: no extraction list stays open behind it.
+        if (step == Step.Materia && !Scene.Busy && Interact.Ready("Materialize") is var list && list != null) Callback.Fire(list, true, -1);
         CloseReductionWindows();
         if (problem != null) log($"{Status}: {problem}.", true);
         step = Step.Idle;
