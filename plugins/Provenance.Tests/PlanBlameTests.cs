@@ -62,6 +62,26 @@ public sealed class PlanBlameTests
     }
 
     [Fact]
+    public void A_missing_fishing_gearset_leaves_out_only_the_entries_that_fish()
+    {
+        var catalog = new FakeCatalog();
+        var stew = catalog.RecipesFor(TroutStew)[0];
+        var ingot = catalog.RecipesFor(Ingot)[0];
+        const string noRod = "No gearset saved for FSH; save one so the run can change into it to fish.";
+
+        var result = PlanBlame.Settle(new[] { stew, ingot }, recipes =>
+        {
+            var plan = Planner.CraftEachOnce(recipes, catalog, new Dictionary<uint, int>(), new PlannerOptions());
+            var fishes = plan.Lines.Any(l => l.Supply == Supply.Fish && l.Remaining > 0);
+            return (plan, fishes ? PlanBlame.ForFishing(plan, noRod).ToList() : new List<(uint, string)>());
+        });
+
+        Assert.Null(result.Failure);
+        Assert.Equal(new[] { Ingot }, result.Kept.Select(r => r.ItemId));
+        Assert.Equal(noRod, result.LeftOut[stew.RecipeId]);
+    }
+
+    [Fact]
     public void A_problem_no_entry_can_be_blamed_for_fails_the_whole_batch()
     {
         var catalog = new FakeCatalog();

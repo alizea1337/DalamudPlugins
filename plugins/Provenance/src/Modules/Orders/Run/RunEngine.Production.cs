@@ -128,7 +128,10 @@ internal sealed partial class RunEngine
             var blocks = plans.Plan.Missing
                 .Select(m => (m.ItemId, $"{plans.Catalog!.ItemName(m.ItemId)}: {m.ManualReason ?? L("get this material first")}."))
                 .ToList();
-            blocks.AddRange(plans.Readiness.Where(i => i.Blocking).Select(i => (i.ItemId, i.Text)));
+            // No Fisher gearset names no item: it belongs to the entries that fish, not to the whole batch.
+            foreach (var issue in plans.Readiness.Where(i => i.Blocking))
+                if (issue.ItemId == 0 && issue.ClassJobId == FishAccess.Fisher) blocks.AddRange(PlanBlame.ForFishing(plans.Plan, issue.Text));
+                else blocks.Add((issue.ItemId, issue.Text));
             return blocks;
         }
 

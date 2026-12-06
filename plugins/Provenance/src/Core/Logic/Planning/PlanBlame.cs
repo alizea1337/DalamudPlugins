@@ -35,6 +35,16 @@ public static class PlanBlame
     }
 
     /// <summary>
+    /// A problem with fishing as a whole (no Fisher gearset): it belongs to the fish the plan still catches, so only the
+    /// entries that need them are left out. Without such fish it belongs to no entry (item 0).
+    /// </summary>
+    public static IEnumerable<(uint ItemId, string Reason)> ForFishing(Plan plan, string reason)
+    {
+        var fish = plan.Lines.Where(l => l.Supply == Supply.Fish && l.Remaining > 0).Select(l => l.ItemId).ToList();
+        return fish.Count > 0 ? fish.Select(id => (id, reason)) : [(0u, reason)];
+    }
+
+    /// <summary>
     /// Prepares the batch, leaving out every entry a problem belongs to and preparing the rest again, until the plan
     /// can start. Each pass leaves out at least one entry, so it ends. Fails when every entry is left out or a problem
     /// belongs to no entry (the first problem is the reason).
