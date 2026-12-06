@@ -1699,6 +1699,7 @@
  "No vendor you can reach sells {0} under your price cap; get it yourself, or attune to more aetherytes and aethernet shards.": "Kein erreichbarer Händler verkauft {0} unter deiner Preisgrenze; besorge es selbst oder schalte mehr Aetheryten und Äthernetz-Splitter frei.",
  "No vendor you can reach sells {0}; get it yourself.": "Kein erreichbarer Händler verkauft {0}; besorge es selbst.",
  "No way there: the flight lands {0:0} yalms from it, and from there {1}.": "Kein Weg dorthin: Der Flug landet {0:0} Yalm davon entfernt, und von dort aus gilt: {1}.",
+ "No way there: the goal stands on no ground, and no way ends inside the range round it.": "Kein Weg dorthin: Das Ziel steht auf keinem Boden, und kein Weg endet in Reichweite darum.",
  "No way there: {0}, and it can't be flown ({1}).": "Kein Weg dorthin: {0}, und es lässt sich nicht fliegen ({1}).",
  "No way there: {0}, and {1}.": "Kein Weg dorthin: {0}, und {1}.",
  "No way there: {0}.": "Kein Weg dorthin: {0}.",

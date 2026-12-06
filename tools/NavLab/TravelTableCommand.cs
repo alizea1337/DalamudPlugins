@@ -15,13 +15,14 @@ public sealed class TravelTableCommand : ICommand
 {
     public string Name => "traveltable";
 
-    public string Help => "traveltable build [all|TERRITORY[,TERRITORY...]] [--out FILE] [--cell YALMS] [--threads N] | check [--file FILE] | zones\n"
+    public string Help => "traveltable build [all|TERRITORY[,TERRITORY...]] [--out FILE] [--cell YALMS] [--threads N] | check [--file FILE] | zones [TERRITORY]\n"
         + "  | compare TERRITORY [--file FILE]\n"
         + "build: for every zone with an aetheryte (all, the default) or the zones named, builds the whole ground map and floods it from\n"
         + "each aetheryte: the seconds to each cell of a grid (16 yalms unless --cell), on the ground (with the zone's lifts, ferries and shards\n"
         + "from links.json that every character has) and, where the zone has flying, with flying (TravelTimeGrid). Zones named alone are put into the existing table, the others kept. Reports what it couldn't do.\n"
         + "check: the table parses, covers every zone it was built for, and still matches the game's zones and aetherytes (the release\n"
-        + "check runs it; after a game patch a mismatch says to rebuild). zones: the zones with aetherytes. compare: the table's times on\n"
+        + "check runs it; after a game patch a mismatch says to rebuild). zones: the zones with aetherytes; with a zone, its aetherytes'\n"
+        + "places (Level row, else the map's marker without a height) and the aetheryte crystals its layout places. compare: the table's times on\n"
         + "the ground against real plans (MapTravelTimes, exact mode, no flying) from the zone's first aetheryte to 24 places on its ground.";
 
     public int Run(string[] args, Bench bench)
@@ -32,7 +33,7 @@ public sealed class TravelTableCommand : ICommand
         {
             "build" => Build(bench, args, file),
             "check" => Check(bench, file),
-            "zones" => ListZones(bench),
+            "zones" => args.Length > 1 ? ShowZone(bench, args) : ListZones(bench),
             "compare" => Compare(bench, args, file),
             _ => throw new BenchException(Help.Split('\n')[0]),
         };
@@ -50,6 +51,17 @@ public sealed class TravelTableCommand : ICommand
             list.Add(row.RowId);
         }
         return zones;
+    }
+
+    /// <summary>One zone's aetherytes: where the game's data puts each, and the crystals its layout places (a trip's goal for a hop).</summary>
+    private static int ShowZone(Bench bench, string[] args)
+    {
+        var zone = bench.Need(args[1]);
+        foreach (var t in GroundBench.Aetherytes(bench, zone.Territory))
+            Console.WriteLine($"{t.Kind} {t.Id}: {Text.Show(t.At)}{(t.HasHeight ? " (Level)" : " (map marker, no height)")}");
+        foreach (var at in GroundBench.LoadZone(bench, zone, args).Aetherytes)
+            Console.WriteLine($"layout crystal: {Text.Show(at)}");
+        return 0;
     }
 
     private static int ListZones(Bench bench)

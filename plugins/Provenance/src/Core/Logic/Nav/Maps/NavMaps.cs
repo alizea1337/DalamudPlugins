@@ -555,12 +555,12 @@ public sealed class NavMaps : INavMaps, IDisposable
     /// The walkable point nearest <paramref name="point"/> within the box, of ground joined to where the character stands
     /// at <paramref name="from"/> (a closed pocket, such as the hollow inside a rock, is passed over).
     /// </summary>
-    public NavAnswer<Vector3?> NearestJoined(Vector3 point, float halfXz, float halfY, Vector3 from)
+    public NavAnswer<Vector3?> NearestJoined(Vector3 point, float halfXz, float halfY, Vector3 from, bool noPockets = false)
     {
         if (Unanswerable(out var s) is { } why) return new(why, null);
         var here = Built(s!, Area.Round(point, halfXz));
         if (!Built(s!, Area.Round(from, 1)) || !here) return new(NavStatus.NotReady, null);
-        return new(NavStatus.Ready, s!.Ground.NearestJoined(point, halfXz, halfY, from));
+        return new(NavStatus.Ready, s!.Ground.NearestJoined(point, halfXz, halfY, from, noPockets: noPockets));
     }
 
     /// <summary>Whether the ground round a point is built (those tiles go first when not).</summary>

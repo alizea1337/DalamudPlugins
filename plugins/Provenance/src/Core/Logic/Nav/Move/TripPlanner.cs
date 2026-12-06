@@ -135,6 +135,14 @@ public interface ITripMaps
     Vector3? RandomPointWithin(Vector3 centre, float radius, float rise, ulong seed) => null;
 
     /// <summary>
+    /// The walkable point nearest <paramref name="point"/> within <paramref name="across"/> and <paramref name="rise"/> up or down, on ground
+    /// joined to the character's at <paramref name="from"/> (a closed pocket, such as the top of a crystal's base, is passed over, also for a
+    /// character in the air): <see cref="GroundMap.NearestJoined"/>. Null when there is none, or when the map can't tell yet (the ground round
+    /// either point isn't built).
+    /// </summary>
+    Vector3? JoinedGroundNear(Vector3 point, float across, float rise, Vector3 from) => null;
+
+    /// <summary>
     /// The walking cost from <paramref name="goal"/> to each of <paramref name="points"/>, in yalms, from one flood out over the
     /// ground joined on foot to the goal within <paramref name="reach"/> (<see cref="GroundMap.WalkCosts"/>: the walk along the flood's
     /// corridor, pulled straight; at least the shortest walk). Null for a point the flood doesn't reach; null for all while the map
@@ -360,6 +368,12 @@ public sealed record TripPlan(IReadOnlyList<TripLeg> Legs, bool MountFirst, stri
     public Vector3? EndSpot { get; init; }
 
     /// <summary>
+    /// The goal stood on no ground and the way was planned to this point of the ground inside the trip's range instead (a city aetheryte's
+    /// crystal on its wide base); null: to the goal as asked.
+    /// </summary>
+    public Vector3? StandIn { get; init; }
+
+    /// <summary>
     /// The landing its flight comes down on when it was drawn among several (<see cref="LandingChoice"/>; null: the first that
     /// works, or none): a trip keeps it for its re-plans (<see cref="TripVariation.Landing"/>).
     /// </summary>
@@ -572,10 +586,78 @@ public static class TripPlanner
         var model = times ?? TripTimeModel.Starting;
         var trip = variation ?? TripVariation.ExactMode;
         var failure = await Route(maps, r, cancel, links, ways, Turns.Of(model), trip, model).ConfigureAwait(false);
-        if (failure != null) return failure;
+        Vector3? standIn = null;
+        if (failure != null)
+        {
+            // Asked after the failed plan, whose walks have waited for the ground round the goal to be built.
+            if (StandIn(maps, r) is not { } aimed) return failure;
+            standIn = aimed.To;
+            ways = new Ways();
+            failure = await Route(maps, aimed, cancel, links, ways, Turns.Of(model), trip, model).ConfigureAwait(false);
+            if (failure != null) return failure;
+            if (await WalkedInside(maps, r, aimed, ways, Turns.Of(model), cancel).ConfigureAwait(false) is { } short_) return short_;
+            r = aimed;
+        }
         // The end spot before the shaping: its walk is shaped like the rest (the spot itself, the leg's end, never moves).
         var placed = await EndSpot.Place(maps, r, Choose(maps, r, ways, model, trip, cancel), trip, cancel).ConfigureAwait(false);
-        return HumanisingPass.Run(maps, placed, trip, cancel);
+        return HumanisingPass.Run(maps, placed, trip, cancel) with { StandIn = standIn };
+    }
+
+    /// <summary>
+    /// The ground map puts a goal on the ground within this across and this up or down (<see cref="GroundMap.FindPath"/>'s own reach, which
+    /// the maps' walks use): a goal with no ground of the character's in that box is off the map for a walk.
+    /// </summary>
+    internal const float GoalSnapAcross = 3f, GoalSnapRise = 5f;
+
+    /// <summary>
+    /// For a goal that stands on no ground (a city aetheryte's crystal, its base about 4.5 yalms in radius, wider than
+    /// <see cref="GoalSnapAcross"/>) with a range that reaches further: the request aimed at the nearest ground within the range (and
+    /// <see cref="BesideRise"/> up or down) joined to the character's, closed pockets such as the base's own top left out. The trip keeps the
+    /// caller's request, so it is done where this way ends, inside the range. Null where that doesn't apply: an exact standing spot (stays
+    /// exact), ground of the character's beside the goal already (the plan failed for another reason), none within the range, or a map that
+    /// can't tell yet. A varied end spot is left out (it could fall outside the caller's range round the goal).
+    /// </summary>
+    private static TripRequest? StandIn(ITripMaps maps, TripRequest r)
+    {
+        if (r.PreciseEnd || r.Range <= GoalSnapAcross) return null;
+        if (maps.JoinedGroundNear(r.To, GoalSnapAcross, GoalSnapRise, r.From) != null) return null;
+        // Looked for from a little towards the character, so the ground on its side of the base is nearest, not the far side's.
+        var towards = new Vector2(r.From.X - r.To.X, r.From.Z - r.To.Z);
+        var centre = towards.LengthSquared() > 1e-4f ? r.To + new Vector3(towards.X, 0, towards.Y) * (StandInLean / towards.Length()) : r.To;
+        if (maps.JoinedGroundNear(centre, r.Range, BesideRise, r.From) is not { } at || !Near(at, r.To, r.Range)) return null;
+        return r with { To = at, Range = Beside, VariedEnd = false, EndRange = 0 };
+    }
+
+    /// <summary>The stand-in is looked for round a point this far from the goal towards the character (yalms).</summary>
+    private const float StandInLean = 1f;
+
+    /// <summary>
+    /// The ways planned to a stand-in (<see cref="StandIn"/>) whose end isn't inside the caller's range round the goal (a flight lands up to
+    /// <see cref="Beside"/> from the stand-in, which may lie at the range's edge) get a walk on from where they end to the stand-in itself; a
+    /// way that can't is dropped. Null when ways are left; the failure when none is.
+    /// </summary>
+    private static async Task<TripPlan?> WalkedInside(ITripMaps maps, TripRequest asked, TripRequest aimed, Ways ways, Turns turns, CancellationToken cancel)
+    {
+        for (var i = ways.Found.Count - 1; i >= 0; i--)
+        {
+            var (kind, plan, fallback) = ways.Found[i];
+            if (plan.Legs.Count == 0) continue;
+            var last = plan.Legs[^1];
+            var end = last.Points[^1];
+            var landed = last is { Kind: LegKind.Fly, Land: true };
+            if (landed) end.Y -= Hover;
+            if (GetsThere(end, asked.To, asked.Range)) continue;
+            var walk = await maps.Walk(end, aimed.To, cancel).ConfigureAwait(false);
+            if (walk.Value is { } path && Joined(path, maps, aimed.To) && path.Corners.Count >= 2 && GetsThere(path.Corners[^1], asked.To, asked.Range))
+            {
+                var legs = plan.Legs.ToList();
+                // Landed or walked, the character is on its mount when it was on the way there.
+                AddGround(legs, path.Corners, path.Links, aimed, landed || plan.MountFirst || aimed.Mounted ? turns.Riding : turns.Running);
+                ways.Found[i] = (kind, plan with { Legs = legs }, fallback);
+            }
+            else ways.Found.RemoveAt(i);
+        }
+        return ways.Found.Count > 0 ? null : MapFailure(L("No way there: the goal stands on no ground, and no way ends inside the range round it."), false);
     }
 
     /// <summary>

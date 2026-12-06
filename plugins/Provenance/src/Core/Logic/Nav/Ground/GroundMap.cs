@@ -1088,13 +1088,17 @@ public sealed class GroundMap : IDisposable
     /// The walkable point nearest <paramref name="point"/> within the box, of ground joined to where the character
     /// stands at <paramref name="from"/>: a closed pocket of ground (the hollow inside a rock, which the map keeps as
     /// floor of its own) is passed over unless the character stands on it. Null when there is none; where
-    /// <paramref name="from"/> is off the map, the plain nearest point.
+    /// <paramref name="from"/> is off the map (in the air), the plain nearest point, or with <paramref name="noPockets"/> the nearest
+    /// that isn't on a closed pocket.
     /// </summary>
-    public Vector3? NearestJoined(Vector3 point, float halfXz, float halfY, Vector3 from, bool walkOnly = false)
-        => Read((point, halfXz, halfY, from, walkOnly), static (map, s, q) =>
+    public Vector3? NearestJoined(Vector3 point, float halfXz, float halfY, Vector3 from, bool walkOnly = false, bool noPockets = false)
+        => Read((point, halfXz, halfY, from, walkOnly, noPockets), static (map, s, q) =>
         {
             if (!map.Locate(s, q.from, 1f, map.Settings.AgentHeight, out var startRef, out _))
+            {
+                if (q.noPockets) return map.LocateJoined(s, q.point, q.halfXz, q.halfY, 0, out _, out var open, q.walkOnly) ? open : (Vector3?)null;
                 return map.Locate(s, q.point, q.halfXz, q.halfY, out _, out var plain, q.walkOnly) ? plain : (Vector3?)null;
+            }
             return map.LocateJoined(s, q.point, q.halfXz, q.halfY, startRef, out _, out var at, q.walkOnly) ? at : (Vector3?)null;
         });
 
