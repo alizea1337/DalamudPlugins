@@ -172,7 +172,11 @@ internal sealed partial class RunEngine
     /// unless <paramref name="now"/> is set because the game or a plugin went away. A rod that is out
     /// is reeled in either way (the fisher keeps its ticks for that after the run).
     /// </summary>
-    public void Stop(string? reason = null, bool problem = false, bool now = false)
+    public void Stop(string? reason = null, bool problem = false, bool now = false) => StopRun(reason, problem, now, handBack: false);
+
+    /// <param name="handBack">The run ends to hand the character back to its expedition (see <see cref="HostedWait"/>):
+    /// a neutral headline and no line of its own (the expedition says why).</param>
+    private void StopRun(string? reason, bool problem, bool now, bool handBack)
     {
         if (!Active) return;
         reason ??= L("Stopped.");
@@ -205,7 +209,8 @@ internal sealed partial class RunEngine
         Home.Cancel();
         pendingEnd = null;
         buyingBooks = false;
-        End(RunPhase.Stopped, problem ? L("Stopped") : L("Stopped by you"), reason, problem);
+        if (handBack) End(RunPhase.Stopped, L("Handed back to the expedition"), reason, problem, log: false);
+        else End(RunPhase.Stopped, problem ? L("Stopped") : L("Stopped by you"), reason, problem);
     }
 
     private void Finish()
@@ -260,7 +265,7 @@ internal sealed partial class RunEngine
         End(RunPhase.Finished, end.Headline, end.Detail, end.Problem);
     }
 
-    private void End(RunPhase phase, string headline, string detail, bool problem)
+    private void End(RunPhase phase, string headline, string detail, bool problem, bool log = true)
     {
         // Raphael's serve process (re-planning while crafting) goes with the run, not a few minutes later.
         Crafter.Release("the run ended");
@@ -275,6 +280,7 @@ internal sealed partial class RunEngine
         Headline = headline;
         Detail = detail;
         NextWindow = null;
+        if (!log) return;
         Add(detail, problem);
         Notify(phase == RunPhase.Finished ? L($"{headline} for {plans.Order.Name}. {detail}") : detail, problem);
     }
