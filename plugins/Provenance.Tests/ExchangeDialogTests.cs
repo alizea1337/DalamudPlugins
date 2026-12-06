@@ -59,6 +59,31 @@ public class ExchangeDialogTests
         Assert.Contains("34 values", ExchangeDialog.ItemTerms(Confirmation()[..34], Tome, 1, Scrip, 125));
     }
 
+    [Theory]
+    [InlineData(18)]
+    [InlineData(23)]
+    [InlineData(29)]
+    public void AConfirmationStillFillingInIsRefused(int unset)
+    {
+        var values = Confirmation();
+        values[unset] = DialogValue.Unset;
+        Assert.NotNull(ExchangeDialog.ItemTerms(values, Tome, 1, Scrip, 125));
+    }
+
+    [Theory]
+    [InlineData(9, false)]
+    [InlineData(24, false)]
+    [InlineData(19, true)]
+    [InlineData(30, true)]
+    [InlineData(31, true)]
+    public void AnythingInASlotThatMustBeEmptyIsRefused(int slot, bool number)
+    {
+        var values = Confirmation();
+        // A non-number (text, say) or a number other than 0.
+        values[slot] = number ? DialogValue.Of(3) : new DialogValue(true, null);
+        Assert.NotNull(ExchangeDialog.ItemTerms(values, Tome, 1, Scrip, 125));
+    }
+
     [Fact]
     public void TheLogLineShowsTheValuesTheChecksRead()
     {

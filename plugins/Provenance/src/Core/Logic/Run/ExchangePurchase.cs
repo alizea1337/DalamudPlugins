@@ -38,6 +38,9 @@ internal sealed class ExchangePurchase(ExchangeRow row, int quantity, int owned,
         return observed - firstFailedCheck.Value <= TimeSpan.FromSeconds(1);
     }
 
+    /// <summary>The confirmation checked out: a later failed look (the dialog closing after the click) gets a fresh second.</summary>
+    public void ChecksPassed() => firstFailedCheck = null;
+
     public void DialogClosed() => closed |= firstDialog != 0;
     public bool TryConfirm(DateTime observed, bool sceneBusy, bool buttonReady) => firstDialog != 0 && !closed
         && receipt.TryConfirm(observed, sceneBusy, buttonReady);

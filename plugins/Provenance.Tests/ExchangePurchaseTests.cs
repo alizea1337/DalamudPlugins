@@ -41,6 +41,19 @@ public sealed class ExchangePurchaseTests
     }
 
     [Fact]
+    public void A_check_that_passes_starts_the_grace_again_for_a_later_failed_look()
+    {
+        var now = DateTime.UnixEpoch;
+        var ticket = new ExchangePurchase(new ExchangeRow(ExchangeShop.Inclusion, 77, 0, 12238, 1, 33914, 125), 1, 0, now);
+        Assert.True(ticket.MayRecheck(now));
+        ticket.ChecksPassed();
+        // The dialog closing after the click reads differently: a fresh second, not what was left of the first.
+        Assert.True(ticket.MayRecheck(now.AddSeconds(5)));
+        Assert.True(ticket.MayRecheck(now.AddSeconds(5.9)));
+        Assert.False(ticket.MayRecheck(now.AddSeconds(6.1)));
+    }
+
+    [Fact]
     public void A_saved_receipt_ends_this_visit_even_if_the_balance_paid_for_only_part_of_the_order()
     {
         Assert.False(ExchangePurchase.VisitComplete(8, 0, 0, singleExchange: true));

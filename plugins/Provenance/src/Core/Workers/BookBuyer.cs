@@ -232,6 +232,7 @@ internal sealed unsafe class BookBuyer
                 LeaveConfirmation($"{d}: {mismatch}");
                 return;
             }
+            purchase.ChecksPassed();
             var button = d == "ShopExchangeItemDialog" ? new AddonMaster.ShopExchangeItemDialog(dialog).ExchangeButton
                 : new AddonMaster.ShopExchangeCurrencyDialog(dialog).ExchangeButton;
             if (state == ExchangeState.Waiting && purchase.TryConfirm(DateTime.UtcNow, Scene.Busy, Interact.ButtonReady(button))) button->ClickAddonButton(dialog);
