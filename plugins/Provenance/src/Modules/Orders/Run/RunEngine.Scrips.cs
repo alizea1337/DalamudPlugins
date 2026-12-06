@@ -251,16 +251,20 @@ internal sealed partial class RunEngine
             var state = ScripPool.State(pool, ScripBags, ScripFreeSlots, minFree);
             if (state == ScripRoundState.Covered)
                 Add(L($"Enough for this round: about {ScripPool.Earned(pool, ScripBags):N0} {plans.Catalog!.ItemNamePlural(pool.Currency)} in your bags."), false);
-            else if (ScripPool.EndedForRoom(pool, ScripBags, ScripFreeSlots, minFree))
+            else if (state == ScripRoundState.BagsFull)
             {
                 // Short for want of room, not for want of trying: the next round earns the rest (progress, see ScripRoundEnd).
                 scripCutShort = true;
-                Add(state == ScripRoundState.BagsFull
-                    ? L("The bags are nearly full of collectables; turning these in first.")
-                    : L("The round gathered what your bags have room for; turning these in first."), false);
+                Add(L("The bags are nearly full of collectables; turning these in first."), false);
             }
+            // An unreachable kind is the real reason even in a round the bags limited: say so, and don't call it cut short.
             else if (pool.Kinds.Any(k => Gather.Unreachable.Contains(k.Option.ItemId)))
                 Add(L("The rest of the round can't be gathered; turning in what's in the bags."), false);
+            else if (ScripPool.EndedForRoom(pool, ScripBags, ScripFreeSlots, minFree))
+            {
+                scripCutShort = true;
+                Add(L("The round gathered what your bags have room for; turning these in first."), false);
+            }
         }
     }
 
