@@ -66,6 +66,12 @@ internal static class EndSpot
     /// </summary>
     public const float AwayFromBlocked = 2f;
 
+    /// <summary>
+    /// A spot keeps at least this far from the goal, across, in yalms (starting value): a player stops in front of an NPC or a node,
+    /// never inside it.
+    /// </summary>
+    public const float AwayFromGoal = 1f;
+
     /// <summary>The way's last stretch is looked for from the first point at least this far from its end, across.</summary>
     private const float ApproachLeast = 1f;
 
@@ -120,11 +126,13 @@ internal static class EndSpot
 
     /// <summary>
     /// Whether a spot may be ended at: inside the range with room for the stop, across and also straight to the goal (the game's own
-    /// reach is a distance, so a spot below a raised goal may be out of it), on the goal's floor by the planner's own rule (the way's
-    /// end may itself lie a little off it), and away from a spot the trip got stuck on the way to.
+    /// reach is a distance, so a spot below a raised goal may be out of it), not on top of the goal (<see cref="AwayFromGoal"/>), on
+    /// the goal's floor by the planner's own rule (the way's end may itself lie a little off it), and away from a spot the trip got
+    /// stuck on the way to.
     /// </summary>
     private static bool Fits(Vector3 spot, TripRequest r, float range, TripVariation variation)
         => Across(spot, r.To) < range - Inside + 1e-3f && Vector3.Distance(spot, r.To) < range - Inside + 1e-3f
+           && Across(spot, r.To) >= AwayFromGoal
            && MathF.Abs(spot.Y - r.To.Y) <= TripPlanner.BesideRise
            && !(variation.BlockedEnd is { } blocked && Vector3.Distance(spot, blocked) < AwayFromBlocked);
 

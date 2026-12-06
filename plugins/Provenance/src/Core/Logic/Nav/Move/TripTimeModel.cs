@@ -251,24 +251,48 @@ public sealed record TripTimeModel
 
     /// <summary>
     /// The legs (first to last, by index) of the stretch of walking on foot the trip presses Sprint on, by its own rules
-    /// (<see cref="Trip.SprintFrom"/>): the first run of walks and ledges on foot with at least that much walking, an exact end's last
-    /// <see cref="Trip.SprintNotNear"/> yalms left out, and no flight after it (the mount is coming). Null when Sprint isn't ready
-    /// (<see cref="SprintSeconds"/> 0) or no stretch qualifies. Once a plan: its recast is a minute.
+    /// (<see cref="Trip.SprintFrom"/>): the first run of walks and ledges on foot with at least that much walking, or with
+    /// <see cref="Trip.SprintReach"/> when it ends hard (at a jump or a drop, which end the stretch, or at an exact end, whose last
+    /// <see cref="Trip.SprintNotNear"/> yalms are left out), and no flight after it (the mount is coming). Null when Sprint isn't ready
+    /// (<see cref="SprintSeconds"/> 0), a ride follows the walk (<see cref="TripRequest.RideFollows"/>) or no stretch qualifies. Once a
+    /// plan: its recast is a minute.
     /// </summary>
     private (int From, int To)? SprintStretch(TripPlan plan, TripRequest request, bool[] ridden)
     {
-        if (SprintSeconds <= 0) return null;
+        if (SprintSeconds <= 0 || request.RideFollows) return null;
         var legs = plan.Legs;
         for (var from = 0; from < legs.Count; from++)
         {
-            if (legs[from].Kind is not (LegKind.Walk or LegKind.Crossing) || ridden[from]) continue;
+            if (legs[from].Kind is not (LegKind.Walk or LegKind.Crossing) || ridden[from] || legs[from].Kind == LegKind.Crossing && Trip.EndsSprint(legs[from])) continue;
             var to = from;
             var yalms = 0f;
-            for (; to < legs.Count && legs[to].Kind is LegKind.Walk or LegKind.Crossing && !ridden[to]; to++) yalms += legs[to].Length;
+            var hard = false;
+            for (; to < legs.Count && legs[to].Kind is LegKind.Walk or LegKind.Crossing && !ridden[to]; to++)
+            {
+                var leg = legs[to];
+                if (leg.Kind == LegKind.Crossing && Trip.EndsSprint(leg))
+                {
+                    hard = true;
+                    break;
+                }
+                if (Trip.EndsSprint(leg))
+                {
+                    // Walked off a ledge: the walk up to its edge counts, and the stretch ends with this leg.
+                    yalms += Trip.Along(leg.Points, 0, leg.Drop);
+                    hard = true;
+                    to++;
+                    break;
+                }
+                yalms += leg.Length;
+            }
             for (var k = to; k < legs.Count; k++)
                 if (legs[k].Kind == LegKind.Fly) return null;
-            if (to == legs.Count && request.PreciseEnd) yalms -= Trip.SprintNotNear;
-            if (yalms >= Trip.SprintFrom) return (from, to - 1);
+            if (!hard && to == legs.Count && request.PreciseEnd)
+            {
+                yalms -= Trip.SprintNotNear;
+                hard = true;
+            }
+            if (yalms >= (hard ? Trip.SprintReach : Trip.SprintFrom)) return (from, to - 1);
             from = to - 1;
         }
         return null;

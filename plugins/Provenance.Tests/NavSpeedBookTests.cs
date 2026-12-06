@@ -182,6 +182,51 @@ public class NavSpeedBookTests
     }
 
     [Fact]
+    public void TwoAgreeingRidesASmallStepOffAreBlendedNotTakenOutright()
+    {
+        // Nothing real moves a riding speed by 5 to 15 % (a riding map is a third): two such rides are blended in like any other.
+        var book = new SpeedBook();
+        for (var i = 0; i < 20; i++) book.Record(Mine, Lakeland, Ride(12f));
+
+        book.Record(Mine, Lakeland, Ride(11f));
+        var said = book.Record(Mine, Lakeland, Ride(11f));
+
+        Assert.DoesNotContain("changed", said);
+        Assert.InRange(book.Measured(Mine, Lakeland).Ride!.Value, 11.5f, 11.9f);
+    }
+
+    [Fact]
+    public void OddAndOrdinaryRidesTakenByTurnsKeepTheSpeedNearTheOrdinaryOne()
+    {
+        var book = new SpeedBook();
+        for (var i = 0; i < 20; i++) book.Record(Mine, Lakeland, Ride(12f));
+
+        var said = new List<string>();
+        for (var i = 0; i < 6; i++)
+        {
+            said.Add(book.Record(Mine, Lakeland, Ride(10.8f)));
+            said.Add(book.Record(Mine, Lakeland, Ride(12f)));
+        }
+
+        // Never taken outright: blended towards what the rides say, between the two.
+        Assert.All(said, line => Assert.DoesNotContain("changed", line));
+        Assert.InRange(book.Measured(Mine, Lakeland).Ride!.Value, 11.3f, 12f);
+    }
+
+    [Fact]
+    public void ARideWithNoAgreeingSamplesIsSaidSoAndNotKept()
+    {
+        var book = new SpeedBook();
+
+        // Two stretches far apart: the median lies between them and neither agrees with it.
+        var said = book.Record(Mine, Lakeland, [new SpeedSample(SpeedKind.Ride, 9f, 3f), new SpeedSample(SpeedKind.Ride, 12f, 3f)]);
+
+        Assert.Contains("no agreeing samples", said);
+        Assert.DoesNotContain("outside", said);
+        Assert.Equal(new ZoneSpeeds(null, null), book.Measured(Mine, Lakeland));
+    }
+
+    [Fact]
     public void TheLoggedReplayCarriesTheSpeedsThePlanUsed()
     {
         var book = new SpeedBook();
@@ -267,7 +312,7 @@ public class NavSpeedBookTests
             // Numbers only: the characters' ids and the zones' numbers as keys, and the fields' own names; never a name.
             var text = File.ReadAllText(path);
             var words = System.Text.RegularExpressions.Regex.Matches(text, "[a-zA-Z]+").Select(m => m.Value).Distinct();
-            Assert.All(words, w => Assert.Contains(w, new[] { "v", "characters", "ride", "fly", "value", "rides", "weight", "pending", "pendingWeight", "E" }));
+            Assert.All(words, w => Assert.Contains(w, new[] { "v", "characters", "ride", "fly", "value", "rides", "weight", "pending", "pendingWeight", "pendingFrom", "E" }));
             Assert.Contains($"\"{Mine}\"", text);
         }
         finally { if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true); }
@@ -294,6 +339,18 @@ public class NavSpeedBookTests
             Assert.NotNull(warning);
             Assert.Equal(SpeedBook.Band(SpeedKind.Ride).High, odd.Measured(Mine, Lakeland).Ride);
             Assert.Null(odd.Measured(Mine, Lakeland).Fly);
+
+            // Larger than any real file: left in place and never written over (moving it aside would lose every character's speeds).
+            var huge = "{\"v\":1,\"characters\":{}}" + new string(' ', 2 * 1024 * 1024);
+            File.WriteAllText(path, huge);
+            var backups = Directory.GetFiles(folder, "*.bad*").Length;
+            var large = SpeedBook.Load(path, out warning);
+            Assert.NotNull(warning);
+            Assert.Equal(backups, Directory.GetFiles(folder, "*.bad*").Length);
+            large.Record(Mine, Lakeland, Ride(9f));
+            Assert.False(large.Dirty);
+            Assert.False(large.TrySave(path, out _));
+            Assert.Equal(huge.Length, new FileInfo(path).Length);
 
             File.WriteAllText(path, "{\"v\":2,\"characters\":{}}");
             var later = SpeedBook.Load(path, out warning);

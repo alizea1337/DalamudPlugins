@@ -134,6 +134,8 @@ public class NavEndSpotTests
             Assert.Equal(spot, way[^1]);
             // Strictly inside the range, with room for the stop; on the goal's own floor (under the deck, not on it).
             Assert.True(Across(spot, Goal) < 2.5f - EndSpot.Inside + 1e-3f, $"seed {seed}: {spot} is {Across(spot, Goal):0.00} from the goal");
+            // Never on top of the NPC.
+            Assert.True(Across(spot, Goal) >= EndSpot.AwayFromGoal, $"seed {seed}: {spot} is only {Across(spot, Goal):0.00} from the goal");
             Assert.InRange(spot.Y, -0.35f, 0.35f);
             // On the side the character comes from: within 60 degrees of the way back.
             var bearing = Bearing(spot, Goal, from);
@@ -148,8 +150,8 @@ public class NavEndSpotTests
         // Spread over the sector: both sides of the approach, near the goal and out towards the edge.
         Assert.Contains(bearings, b => b < -25);
         Assert.Contains(bearings, b => b > 25);
-        Assert.Contains(distances, d => d < 0.8f);
-        Assert.Contains(distances, d => d > 1.4f);
+        Assert.Contains(distances, d => d < 1.3f);
+        Assert.Contains(distances, d => d > 1.6f);
     }
 
     [Fact]

@@ -10,65 +10,36 @@ namespace Provenance.Core.Logic.Nav.Move;
 
 /// <summary>
 /// The speeds on the PC: a small JSON file of numbers only, by the character's content id and the territory (each speed's
-/// value, rides, weight and the ride kept aside). A missing file starts from the assumed speeds; a broken one is kept beside
-/// with a <c>.bad</c> suffix and replaced; one of an unknown (later) format is left alone and never written over. Saving writes
-/// a private temporary file and renames it, from a worker, never on the framework thread. Its warnings are for the debug log.
+/// value, rides, weight and the ride kept aside). Reading and writing it is <see cref="StoreFile"/>'s (a broken file kept with a
+/// <c>.bad</c> suffix, a later or oversized one left alone, an atomic write from a worker). Its warnings are for the debug log.
 /// </summary>
 public sealed partial class SpeedBook
 {
     private const int Format = 1;
     /// <summary>Hundreds of zones for dozens of characters fit many times over.</summary>
     private const int MaxFileBytes = 2 * 1024 * 1024;
-    private readonly object saveGate = new();
-    private readonly object publication = new();
-    private volatile bool closed;
-    private bool preserveFile;
+    private readonly StoreFile file = new();
 
     /// <summary>There are changes to save, and the file there may be replaced.</summary>
-    public bool Dirty { get { lock (gate) return !preserveFile && revision != savedRevision; } }
+    public bool Dirty { get { lock (gate) return !file.Preserve && revision != savedRevision; } }
 
     public static SpeedBook Load(string path, out string? warning)
     {
-        warning = null;
         var book = new SpeedBook();
-        try
+        warning = book.file.Load(path, MaxFileBytes, Format, root =>
         {
-            using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
-            if (file.Length > MaxFileBytes) throw new InvalidDataException();
-            using var doc = JsonDocument.Parse(file);
-            var root = doc.RootElement;
-            if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("v", out var v) || !v.TryGetInt32(out var format))
-                throw new InvalidDataException();
-            if (format != Format)
-            {
-                book.preserveFile = true;
-                warning = L("The riding and flying speeds file has an unknown format; it was left in place and the assumed speeds are used.");
-                return book;
-            }
             if (!root.TryGetProperty("characters", out var characters) || characters.ValueKind != JsonValueKind.Object) throw new InvalidDataException();
-            if (!book.Restore(characters)) warning = L("Unreadable entries in the riding and flying speeds file were passed over.");
-        }
-        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { }
-        catch (Exception e) when (e is JsonException or InvalidDataException or InvalidOperationException or FormatException)
+            return book.Restore(characters);
+        }) switch
         {
-            try
-            {
-                var backup = path + ".bad";
-                if (File.Exists(backup)) backup += "." + Guid.NewGuid().ToString("N");
-                File.Move(path, backup);
-                warning = L("The riding and flying speeds file was unreadable; it was kept with a .bad suffix and the assumed speeds are used.");
-            }
-            catch (Exception io) when (io is IOException or UnauthorizedAccessException)
-            {
-                book.preserveFile = true;
-                warning = L("The riding and flying speeds file was unreadable and couldn't be moved aside; it was left in place.");
-            }
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            book.preserveFile = true;
-            warning = L("The riding and flying speeds file couldn't be opened; it was left in place.");
-        }
+            StoreFileRead.Mended => L("Unreadable entries in the riding and flying speeds file were passed over."),
+            StoreFileRead.UnknownFormat => L("The riding and flying speeds file has an unknown format; it was left in place and the assumed speeds are used."),
+            StoreFileRead.TooLarge => L("The riding and flying speeds file is larger than it should be; it was left in place and the assumed speeds are used."),
+            StoreFileRead.MovedAside => L("The riding and flying speeds file was unreadable; it was kept with a .bad suffix and the assumed speeds are used."),
+            StoreFileRead.LeftInPlace => L("The riding and flying speeds file was unreadable and couldn't be moved aside; it was left in place."),
+            StoreFileRead.Unopenable => L("The riding and flying speeds file couldn't be opened; it was left in place."),
+            _ => null,
+        };
         return book;
     }
 
@@ -122,7 +93,11 @@ public sealed partial class SpeedBook
         entry.Weight = MathF.Min(weight, MostWeight);
         entry.Rides = rides;
         if (Number(saved, "pending", out var pending) && pending >= low && pending <= high && Number(saved, "pendingWeight", out var pendingWeight) && pendingWeight > 0)
+        {
             (entry.Pending, entry.PendingWeight) = (pending, MathF.Min(pendingWeight, RideWeighsAtMost));
+            // None saved: the ride kept aside was the first (or the file is from before the value was kept, when the speed kept stands in).
+            entry.PendingFrom = Number(saved, "pendingFrom", out var from) ? Math.Clamp(from, low, high) : rides <= 1 ? float.NaN : entry.Value;
+        }
         return !mended;
     }
 
@@ -135,44 +110,43 @@ public sealed partial class SpeedBook
     public bool TrySave(string path, out string? warning)
     {
         warning = null;
-        if (preserveFile)
+        if (file.Preserve)
         {
             warning = L("The riding and flying speeds file was left in place (see the earlier line), so nothing was saved.");
             return false;
         }
-        lock (saveGate)
+        try
         {
-            if (closed) return false;
-            long captured;
-            var characters = new SortedDictionary<string, SortedDictionary<string, Dictionary<string, Saved>>>(StringComparer.Ordinal);
-            lock (gate)
+            return file.Save(path, () =>
             {
-                captured = revision;
-                foreach (var ((character, zone, kind), e) in entries)
+                long captured;
+                var characters = new SortedDictionary<string, SortedDictionary<string, Dictionary<string, Saved>>>(StringComparer.Ordinal);
+                lock (gate)
                 {
-                    var id = character.ToString(CultureInfo.InvariantCulture);
-                    if (!characters.TryGetValue(id, out var zones)) characters[id] = zones = new(StringComparer.Ordinal);
-                    var key = zone.ToString(CultureInfo.InvariantCulture);
-                    if (!zones.TryGetValue(key, out var speeds)) zones[key] = speeds = new();
-                    speeds[Key(kind)] = new Saved(e.Value, e.Rides, e.Weight, float.IsNaN(e.Pending) ? null : e.Pending, float.IsNaN(e.Pending) ? null : e.PendingWeight);
+                    captured = revision;
+                    foreach (var ((character, zone, kind), e) in entries)
+                    {
+                        var id = character.ToString(CultureInfo.InvariantCulture);
+                        if (!characters.TryGetValue(id, out var zones)) characters[id] = zones = new(StringComparer.Ordinal);
+                        var key = zone.ToString(CultureInfo.InvariantCulture);
+                        if (!zones.TryGetValue(key, out var speeds)) zones[key] = speeds = new();
+                        var aside = !float.IsNaN(e.Pending);
+                        speeds[Key(kind)] = new Saved(e.Value, e.Rides, e.Weight, aside ? e.Pending : null, aside ? e.PendingWeight : null,
+                            aside && !float.IsNaN(e.PendingFrom) ? e.PendingFrom : null);
+                    }
                 }
-            }
-            var data = new FileData(Format, characters);
-            try
-            {
-                if (!WriteAtomically(path, stream => JsonSerializer.Serialize(stream, data, Json))) return false;
-                lock (gate) savedRevision = captured;
-                return true;
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-            {
-                warning = L($"The riding and flying speeds file couldn't be saved ({e.GetType().Name}).");
-                return false;
-            }
+                var data = new FileData(Format, characters);
+                return (stream => JsonSerializer.Serialize(stream, data, Json), () => { lock (gate) savedRevision = captured; });
+            });
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            warning = L($"The riding and flying speeds file couldn't be saved ({e.GetType().Name}).");
+            return false;
         }
     }
 
-    private sealed record Saved(float Value, int Rides, float Weight, float? Pending, float? PendingWeight);
+    private sealed record Saved(float Value, int Rides, float Weight, float? Pending, float? PendingWeight, float? PendingFrom);
     private sealed record FileData(int V, SortedDictionary<string, SortedDictionary<string, Dictionary<string, Saved>>> Characters);
     private static readonly JsonSerializerOptions Json = new()
     {
@@ -182,32 +156,6 @@ public sealed partial class SpeedBook
 
     private static string Key(SpeedKind kind) => JsonNamingPolicy.CamelCase.ConvertName(kind.ToString());
 
-    private bool WriteAtomically(string path, Action<Stream> write)
-    {
-        if (closed) return false;
-        var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        try
-        {
-            if (Path.GetDirectoryName(path) is { Length: > 0 } directory) Directory.CreateDirectory(directory);
-            using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                write(stream);
-            lock (publication)
-            {
-                if (closed) return false;
-                File.Move(temp, path, overwrite: true);
-                return true;
-            }
-        }
-        finally
-        {
-            try { File.Delete(temp); }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-        }
-    }
-
     /// <summary>After this returns, nothing from this book replaces the file (the plugin is unloading).</summary>
-    public void Close()
-    {
-        lock (publication) closed = true;
-    }
+    public void Close() => file.Close();
 }

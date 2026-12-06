@@ -7,7 +7,9 @@ namespace Provenance.Core.Logic.Nav.Move;
 /// decides what counts. Only a cast that leads straight into its loading screen counts: one whose casting ends without a
 /// loading screen soon after (interrupted, or another cast that was running when the request went out), one followed by a
 /// new cast before any loading screen (the player cast again), or a trip given up or cancelled meanwhile gives no sample,
-/// and a cast tried again by the travel code is timed from the new cast.
+/// and a cast tried again by the travel code is timed from the new cast. It also tells the travel code when no cast has run for a
+/// while (<see cref="Quiet"/>): a teleport asked for while another cast runs, or just after one, could be refused by the game or
+/// lead into someone else's loading screen and be timed as ours.
 /// </summary>
 public sealed class TeleportClock
 {
@@ -21,6 +23,7 @@ public sealed class TeleportClock
     private bool inZone;
     private bool castSeen, loadSeen;
     private double castEndedAt = double.NaN;
+    private double lastCastingAt = double.NegativeInfinity;
 
     /// <summary>A teleport's cast was asked for now (a cast tried again starts the time afresh).</summary>
     public void Cast(double now, bool inZone)
@@ -31,26 +34,44 @@ public sealed class TeleportClock
         castEndedAt = double.NaN;
     }
 
-    /// <summary>One frame: whether the character is casting, and whether a loading screen is up.</summary>
-    public void Frame(double now, bool casting, bool loading)
+    /// <summary>
+    /// One frame: whether the character is casting, and whether a loading screen is up. Says why, on the frame it happens, when it
+    /// stops timing the teleport (for the debug log: a flickering casting flag would otherwise drop every teleport silently).
+    /// </summary>
+    public string? Frame(double now, bool casting, bool loading)
     {
-        if (double.IsNaN(castAt) || loadSeen) return;
+        if (casting) lastCastingAt = now;
+        if (double.IsNaN(castAt) || loadSeen) return null;
         if (loading)
         {
             loadSeen = true;
-            return;
+            return null;
         }
         if (casting)
         {
-            // Casting again after the cast ended, with no loading screen between: the player cast anew.
-            if (!double.IsNaN(castEndedAt)) CutShort();
-            else castSeen = true;
-            return;
+            if (double.IsNaN(castEndedAt))
+            {
+                castSeen = true;
+                return null;
+            }
+            CutShort();
+            return "casting again after the cast ended with no loading screen between (cast anew, or the casting flag flickered)";
         }
-        if (!castSeen) return;
+        if (!castSeen) return null;
         if (double.IsNaN(castEndedAt)) castEndedAt = now;
-        else if (now - castEndedAt > LoadingAfterCast) CutShort();
+        else if (now - castEndedAt > LoadingAfterCast)
+        {
+            CutShort();
+            return $"no loading screen within {LoadingAfterCast:0} s of the cast's end (interrupted, or another cast)";
+        }
+        return null;
     }
+
+    /// <summary>
+    /// No cast has run for <see cref="LoadingAfterCast"/>: a teleport asked for now is ours alone (one that just ended may still lead
+    /// into its loading screen). The travel code waits for this, within its own deadline, before it asks for a teleport.
+    /// </summary>
+    public bool Quiet(double now) => now - lastCastingAt >= LoadingAfterCast;
 
     /// <summary>The teleport didn't happen as cast (interrupted, the trip given up or cancelled): no sample from it.</summary>
     public void CutShort() => castAt = double.NaN;

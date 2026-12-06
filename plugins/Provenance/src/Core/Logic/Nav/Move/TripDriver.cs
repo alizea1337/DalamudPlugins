@@ -215,7 +215,7 @@ public sealed class TripDriver
             }
             // A re-aimed request keeps the old one's end setting, so a different one (varied or not, the caller's reach) is a new trip.
             var sameMode = old.MayFly == r.MayFly && old.PreciseEnd == r.PreciseEnd && old.MayMount == r.MayMount && old.VariedEnd == r.VariedEnd
-                && old.EndRange == r.EndRange;
+                && old.EndRange == r.EndRange && old.RideFollows == r.RideFollows;
             var sameWithin = r.PreciseEnd ? r.Range : Math.Clamp(r.Range, SameLeast, SameMost);
             var sameRadius = !r.PreciseEnd || running.Request.Range == r.Range;
             var canReuse = sameMode && (!initial || off <= RetargetReach);

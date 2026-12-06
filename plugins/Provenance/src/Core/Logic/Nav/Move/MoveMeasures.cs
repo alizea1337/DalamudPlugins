@@ -72,9 +72,9 @@ public enum SampleVerdict : byte
 /// round it that it never leaves, and a count of the samples blended in. A sample outside the band is dropped; one just
 /// outside (within <see cref="EdgeMargin"/>) says the value is at the edge but is never blended in either: a hung lift or a
 /// teleport that waited on something else would drag the value to the edge, and a link priced that slow is avoided and
-/// never corrected. The rest are blended in with a weight that starts low (the expected value counts as
-/// <see cref="ExpectedWeighs"/> samples) and never falls under <see cref="LeastWeight"/>, so one odd sample moves the value
-/// little while a changed value (a slower PC, a game patch) is picked up within a few samples. A value one obstacle can
+/// never corrected. The rest are blended in with one weight, <see cref="SampleWeight"/>: the expected value counts as
+/// <see cref="ExpectedWeighs"/> samples against the first, and every later sample weighs as much, so one odd sample moves the
+/// value a fifth of the way while a changed value (a slower PC, a game patch) is picked up within a few samples. A value one obstacle can
 /// fake (<see cref="NeedsAgreement"/>) takes a sample only once the one before it agrees. Samples come only from steps that
 /// finished normally; deciding that is the trip's (and the teleport clock's) job. Thread-safe: trips and teleports add on the framework thread, plans read the
 /// time model there, and the file is written from a worker.
@@ -93,10 +93,13 @@ public sealed partial class MoveMeasures
     public const float ExpectedMovingTakeOffYalms = 9f;
     /// <summary>The climb right after take-off, from the owner's design of the forward take-off: 30 degrees until measured.</summary>
     public const float ExpectedClimbDegrees = 30f;
-    /// <summary>The newest sample weighs at least this much.</summary>
-    public const float LeastWeight = 0.2f;
     /// <summary>The expected value counts as this many samples: the first real one moves the value a fifth of the way.</summary>
     public const float ExpectedWeighs = 4f;
+    /// <summary>
+    /// Each sample moves the value this share of the way: the first against the expected value (1 in 1 + <see cref="ExpectedWeighs"/>),
+    /// and every later one alike, so the value keeps following a changed reality instead of hardening with the count.
+    /// </summary>
+    public const float SampleWeight = 1f / (1f + ExpectedWeighs);
     /// <summary>
     /// A sample at most this share (of the edge's own value) beyond an edge of its band counts as at that edge, and is not
     /// blended in; further out it is dropped. A band starting at 0 has no margin below.
@@ -239,8 +242,7 @@ public sealed partial class MoveMeasures
                 lastSample[i] = value;
                 if (!(MathF.Abs(value - before) <= ClimbAgrees)) return SampleVerdict.Unconfirmed;
             }
-            var weight = MathF.Max(1f / (counts[i] + 1 + ExpectedWeighs), LeastWeight);
-            values[i] = Math.Clamp(values[i] + weight * (value - values[i]), low, high);
+            values[i] = Math.Clamp(values[i] + SampleWeight * (value - values[i]), low, high);
             if (counts[i] < int.MaxValue) counts[i]++;
             revision++;
         }

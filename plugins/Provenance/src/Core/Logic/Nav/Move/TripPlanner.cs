@@ -183,6 +183,11 @@ public sealed record TripRequest(Vector3 From, Vector3 To, float Range, bool May
     /// (<see cref="PreciseEnd"/>) lands exactly too.
     /// </summary>
     public bool ExactLanding { get; init; }
+    /// <summary>
+    /// The caller mounts up straight after this walk (a walk out of a building, with a ride to follow at the door): Sprint isn't
+    /// pressed on it, its minute's recast would be wasted (<see cref="Trip.SprintFrom"/>).
+    /// </summary>
+    public bool RideFollows { get; init; }
     public RouteFloor Floor { get; init; }
     /// <summary>The original map point when To has been projected onto its floor.</summary>
     internal Vector3? FloorHint { get; init; }

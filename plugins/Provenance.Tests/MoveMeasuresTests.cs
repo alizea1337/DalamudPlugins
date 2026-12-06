@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using Provenance.Core.Logic.Nav.Ground;
 using Provenance.Core.Logic.Nav.Move;
@@ -40,6 +41,20 @@ public class MoveMeasuresTests
         Assert.Equal(1, store.Count(MoveMeasure.Mount));
         for (var i = 0; i < 30; i++) store.Add(new MeasureSample(MoveMeasure.Mount, 1.3f));
         Assert.Equal(1.3f, store[MoveMeasure.Mount], 2);
+    }
+
+    [Fact]
+    public void TheTenthSampleMovesTheValueAsFarAsTheFirst()
+    {
+        var store = new MoveMeasures();
+        for (var i = 0; i < 9; i++) store.Add(new MeasureSample(MoveMeasure.Mount, 1.7f));
+        var before = store[MoveMeasure.Mount];
+
+        store.Add(new MeasureSample(MoveMeasure.Mount, 1.2f));
+
+        // A fifth of the way, as the first sample moves it from the expected value.
+        Assert.Equal(before + MoveMeasures.SampleWeight * (1.2f - before), store[MoveMeasure.Mount], 4);
+        Assert.Equal(0.2f, MoveMeasures.SampleWeight, 4);
     }
 
     [Fact]
@@ -316,6 +331,44 @@ public class MoveMeasuresTests
         Assert.Equal(0, store.Count(MoveMeasure.Teleport));
         Assert.Equal(store[MoveMeasure.TeleportInZone], store.Times(null).InZoneTeleportSeconds);
         Assert.Equal(TripTimeModel.StartingTeleportSeconds, store.Times(null).TeleportSeconds);
+    }
+
+    [Fact]
+    public void ATeleportIsAskedForOnlyOnceNoCastHasRunForAWhile()
+    {
+        var clock = new TeleportClock();
+        Assert.True(clock.Quiet(0));
+
+        // Another plugin's teleport is casting: ours waits for it and for its loading screen's moment after it.
+        Frames(clock, 0, 5, t => (true, false));
+        Assert.False(clock.Quiet(5));
+        Frames(clock, 5, 7, t => (false, false));
+        Assert.False(clock.Quiet(7));
+        Frames(clock, 7, 8.2, t => (false, false));
+        Assert.True(clock.Quiet(8.2));
+    }
+
+    [Fact]
+    public void AMeasurementCutShortSaysWhy()
+    {
+        // The casting flag flickers off and on during the cast.
+        var flicker = new TeleportClock();
+        flicker.Cast(0, inZone: false);
+        var said = new List<string>();
+        for (var t = 0.0; t < 6; t += 1 / 30.0)
+            if (flicker.Frame(t, t is < 2 or >= 2.1, false) is { } why) said.Add(why);
+        Assert.Single(said);
+        Assert.Contains("flickered", said[0]);
+        Assert.Null(flicker.Arrived(9));
+
+        // The cast ended and nothing loaded.
+        var interrupted = new TeleportClock();
+        interrupted.Cast(0, inZone: false);
+        said.Clear();
+        for (var t = 0.0; t < 8; t += 1 / 30.0)
+            if (interrupted.Frame(t, t < 2, false) is { } why) said.Add(why);
+        Assert.Single(said);
+        Assert.Contains("no loading screen", said[0]);
     }
 
     [Fact]

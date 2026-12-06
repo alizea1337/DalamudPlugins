@@ -368,7 +368,8 @@ internal sealed unsafe partial class Travel
     {
         if (Done || Current == State.Idle) return;
         // Before the loading screen's return: the clock needs to see the loading screen come.
-        teleportClock.Frame(Seconds, Services.Condition[ConditionFlag.Casting], GameState.AreaLoads.Loading);
+        if (teleportClock.Frame(Seconds, Services.Condition[ConditionFlag.Casting], GameState.AreaLoads.Loading) is { } notTimed)
+            Note($"{what}: teleport not timed: {notTimed}");
         if (GameState.AreaLoads.Loading) return;
         var player = Services.Objects.LocalPlayer;
         switch (Current)
@@ -384,6 +385,14 @@ internal sealed unsafe partial class Travel
                 }
                 var dest = Teleporter.NearestTo(territory, new Vector3(approx.X, 0, approx.Y));
                 if (dest == null) { Fail(L($"No unlocked aetheryte leads to {Place(territory)}.")); return; }
+                // Another cast running, or just ended (its loading screen may still come): asked for now, the teleport would be
+                // refused, or someone else's would be timed as ours. Waited for within the step's deadline.
+                if (!teleportClock.Quiet(Seconds))
+                {
+                    if (DateTime.UtcNow > deadline) { Fail(L($"Couldn't teleport to {dest.Name}: another cast kept running.")); return; }
+                    Status = L("Waiting for the cast to finish");
+                    return;
+                }
                 Status = L($"Teleporting to {dest.Name}");
                 if (Teleporter.Teleport(dest) is { } why)
                 {
@@ -574,12 +583,13 @@ internal sealed unsafe partial class Travel
 
     /// <summary>Keep the navigator's request ID so a transport event on this walk can run until its own deadline.</summary>
     /// <param name="openSpot">The walk heads for the open spot near a target under a roof (or its door), or out of a building: a flight lands on it as found.</param>
+    /// <param name="rideFollows">Travel mounts up straight after this walk (a walk out of a building): no Sprint on it.</param>
     private bool MoveTo(Vector3 destination, bool fly, bool mayMount = true, float? within = null, bool fixedGround = false,
-        RouteFloor floor = RouteFloor.Exact, bool followTarget = false, bool variedEnd = false, bool openSpot = false)
+        RouteFloor floor = RouteFloor.Exact, bool followTarget = false, bool variedEnd = false, bool openSpot = false, bool rideFollows = false)
     {
         // A varied end keeps inside the caller's own reach (this.range), not the yalm less the walk is asked for.
         var accepted = within is { } range ? Vnav.MoveCloseTo(destination, fly, range, mayMount, floor: floor, variedWithin: variedEnd ? this.range : 0,
-                exactLanding: TravelLeg.LandsExactly(exactLanding, openSpot))
+                exactLanding: TravelLeg.LandsExactly(exactLanding, openSpot), rideFollows: rideFollows)
             : Vnav.MoveTo(destination, fly, mayMount, floor: floor);
         var planning = accepted && Vnav.IsOwn && Vnav.Pathfinding;
         walkLeg.Issued(accepted ? Vnav.ActiveRequest : null, fixedGround ? destination : null, followTarget ? destination : null, floor, planning);
@@ -830,7 +840,8 @@ internal sealed unsafe partial class Travel
                 TravelLeg.MayTakeOff(Vnav.IsOwn, Services.Condition[ConditionFlag.Mounted] || Services.Condition[ConditionFlag.Diving], MayFlyHere()));
             if (MoveTo(dest, flying, MayMount, outSpot != null ? 1f : landing != null ? LandingSpotWithin : Math.Max(1, range - 1),
                 fixedGround: !Vnav.IsOwn && exact == null && follow, floor: routeFloor, followTarget: follow,
-                variedEnd: variedEnd && outSpot == null && landing == null, openSpot: outSpot != null || landing != null))
+                variedEnd: variedEnd && outSpot == null && landing == null, openSpot: outSpot != null || landing != null,
+                rideFollows: walkingOut && !OnFoot && !onFootRest && Vector3.Distance(me, target) > RideFrom))
             {
                 walkingTo = dest;
                 lastIssue = DateTime.UtcNow;

@@ -44,6 +44,8 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
     /// December 2026) and its status (Status sheet row 50, "Sprint").
     /// </summary>
     private const uint Sprint = 4, SprintStatus = 50;
+    /// <summary>Sprint's own row in the Action sheet, whose recast the general action runs on.</summary>
+    private const uint SprintAction = 3;
     /// <summary>MoveTo arrives this near.</summary>
     private const float MoveToRange = 0.6f;
     /// <summary>"Ready" when the ground this far round the character is built.</summary>
@@ -165,8 +167,31 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
     /// <summary>Why the character can't be moved at all (the movement hooks weren't found), or null: also known before any trip once <c>/prov selfcheck</c> ran.</summary>
     public string? MoveFailure => hooks.Failure;
 
-    /// <summary>For <c>/prov selfcheck</c>: the movement hooks' patterns and hooks.</summary>
-    public IEnumerable<Logic.Diagnostics.CheckItem> SelfCheck() => hooks.SelfCheck();
+    /// <summary>For <c>/prov selfcheck</c>: the movement hooks' patterns and hooks, and how Sprint's readiness reads.</summary>
+    public IEnumerable<Logic.Diagnostics.CheckItem> SelfCheck() => hooks.SelfCheck().Append(SprintCheck());
+
+    /// <summary>
+    /// Sprint's readiness as the trips read it (the general action's status) beside its recast, so a check in game shows whether the
+    /// read is right: ready while the recast runs is a wrong read (every press would be refused). Framework thread, only reading.
+    /// </summary>
+    private static Logic.Diagnostics.CheckItem SprintCheck()
+    {
+        const string feature = "Own navigation";
+        var am = ActionManager.Instance();
+        if (am == null)
+            return Logic.Diagnostics.CheckItem.Broken(feature, Logic.Diagnostics.CheckKind.Structure, "Sprint's readiness",
+                "the game's action manager wasn't found", "Sprint is never pressed on long walks");
+        var status = am->GetActionStatus(ActionType.GeneralAction, Sprint);
+        var running = am->IsRecastTimerActive(ActionType.Action, SprintAction);
+        var elapsed = am->GetRecastTimeElapsed(ActionType.Action, SprintAction);
+        var total = am->GetRecastTime(ActionType.Action, SprintAction);
+        var read = $"Sprint's readiness (general action {Sprint}: status {status}, read as {(status == 0 ? "ready" : "not ready")}; recast "
+                   + (running ? $"{elapsed:0.0} of {total:0.0} s" : "not running") + ")";
+        return status == 0 && running && total - elapsed > 0.5f
+            ? Logic.Diagnostics.CheckItem.Broken(feature, Logic.Diagnostics.CheckKind.Structure, read, "Sprint reads as ready while its recast runs",
+                "Sprint is pressed and refused on long walks")
+            : Logic.Diagnostics.CheckItem.Ok(feature, Logic.Diagnostics.CheckKind.Structure, read);
+    }
 
     public NavShort? Short => driver.Short;
 
@@ -189,9 +214,9 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
         => Go(destination, fly, MoveToRange, mayMount, announce: floor == RouteFloor.Flag, floor: floor);
 
     public bool MoveCloseTo(Vector3 destination, bool fly, float range, bool mayMount = true, bool preciseEnd = false,
-        double? mapWaitSeconds = null, RouteFloor floor = RouteFloor.Exact, float variedWithin = 0, bool exactLanding = false)
+        double? mapWaitSeconds = null, RouteFloor floor = RouteFloor.Exact, float variedWithin = 0, bool exactLanding = false, bool rideFollows = false)
         => Go(destination, fly, MathF.Max(range, preciseEnd ? 0.10f : 0.5f), mayMount, announce: false, preciseEnd, floor, mapWaitSeconds, variedWithin,
-            exactLanding);
+            exactLanding, rideFollows);
 
     /// <summary>
     /// A trip (the one going on carries on when it goes there already, or takes the new goal when it moved a little).
@@ -203,8 +228,9 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
     /// <see cref="TripRequest.EndRange"/>); 0: the end is as asked.
     /// </param>
     /// <param name="exactLanding">A flight lands on the first spot that works (<see cref="TripRequest.ExactLanding"/>).</param>
+    /// <param name="rideFollows">The caller mounts up straight after this walk (<see cref="TripRequest.RideFollows"/>).</param>
     public bool Go(Vector3 to, bool mayFly, float range, bool mayMount, bool announce, bool preciseEnd = false,
-        RouteFloor floor = RouteFloor.Exact, double? mapWaitSeconds = null, float variedWithin = 0, bool exactLanding = false)
+        RouteFloor floor = RouteFloor.Exact, double? mapWaitSeconds = null, float variedWithin = 0, bool exactLanding = false, bool rideFollows = false)
     {
         if (disposed) return false;
         if (Services.Objects.LocalPlayer is not { } me)
@@ -229,7 +255,7 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
             MayFly: mayFly && (state.Flying || state.Diving || Travel.MayFlyHere()),
             MayMount: mayMount && (row?.Mount ?? false),
             Mounted: state.Mounted, Flying: state.Flying, Diving: state.Diving)
-            { PreciseEnd = preciseEnd, VariedEnd = variedWithin > 0 && !preciseEnd, EndRange = preciseEnd ? 0 : variedWithin, ExactLanding = exactLanding, Floor = floor, MapWaitSeconds = mapWaitSeconds };
+            { PreciseEnd = preciseEnd, VariedEnd = variedWithin > 0 && !preciseEnd, EndRange = preciseEnd ? 0 : variedWithin, ExactLanding = exactLanding, RideFollows = rideFollows && (row?.Mount ?? false), Floor = floor, MapWaitSeconds = mapWaitSeconds };
         // A cast refuses only a new trip: the one going on may be casting its own mount.
         var (result, plan) = driver.Go(request, zone, Now, Refusal(starting: !driver.Busy), waitingForMap: RouteMapStatus != null,
             character: NavigationExperience.Character);

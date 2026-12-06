@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using Provenance.Core.Logic.Nav.Air;
+using Provenance.Core.Logic.Nav.Ground;
 using Provenance.Core.Logic.Nav.Links;
 using Provenance.Core.Logic.Nav.Move;
 using Xunit;
@@ -157,6 +158,73 @@ public class NavSprintTests
         Assert.Equal(0, sim.Sprints);
     }
 
+    private static TripLeg Leap(Vector3 from, Vector3 to, LinkKind kind = LinkKind.Jump)
+    {
+        var link = new GroundLink(from, to, kind, false, 37);
+        return new TripLeg(LegKind.Crossing, [link.From, link.To], Crossing: link);
+    }
+
+    [Fact]
+    public void AJumpWithinSprintsReachIsNeverSprintedInto()
+    {
+        // 100 yalms to a jump: Sprint (156 yalms) would still run at the jump, whose arc is checked at running speed.
+        var edge = new Vector3(0, 0, 100);
+        var far = new Vector3(0, 0, 104);
+        var plan = new TripPlan([new TripLeg(LegKind.Walk, [Vector3.Zero, edge]), Leap(edge, far), new TripLeg(LegKind.Walk, [far, new Vector3(0, 0, 164)])],
+            false, "", null);
+        var sim = new Sim();
+        var trip = Started(OnFoot(new Vector3(0, 0, 164)), plan);
+        sim.Run(trip, 30, s => s.Walked > 95);
+        Assert.Equal(TripPhase.Walk, trip.Phase);
+        Assert.Equal(0, sim.Sprints);
+
+        // 200 yalms to it: Sprint runs out 44 yalms before the jump, so it is pressed.
+        var further = new Vector3(0, 0, 200);
+        var beyond = new Vector3(0, 0, 204);
+        var longWay = new TripPlan([new TripLeg(LegKind.Walk, [Vector3.Zero, further]), Leap(further, beyond), new TripLeg(LegKind.Walk, [beyond, new Vector3(0, 0, 264)])],
+            false, "", null);
+        var early = new Sim();
+        var second = Started(OnFoot(new Vector3(0, 0, 264)), longWay);
+        early.Run(second, 2);
+        Assert.Equal(1, early.Sprints);
+    }
+
+    [Fact]
+    public void AWalkOffALedgeWithinSprintsReachIsNeverSprintedInto()
+    {
+        // A roof's edge 80 yalms on: the drop's corner is the walk's second.
+        var walk = new TripLeg(LegKind.Walk, [Vector3.Zero, new Vector3(0, 0, 80), new Vector3(0, -2, 82), new Vector3(0, -2, 160)], Drop: 1);
+        var sim = new Sim();
+        var trip = Started(OnFoot(new Vector3(0, -2, 160)), new TripPlan([walk], false, "", null));
+        sim.Run(trip, 30, s => s.Walked > 75);
+        Assert.Equal(0, sim.Sprints);
+    }
+
+    [Theory]
+    [InlineData(100f, 0)]
+    [InlineData(200f, 1)]
+    public void AnExactEndIsSprintedTowardsOnlyWhenSprintRunsOutBeforeIt(float yalms, int presses)
+    {
+        // Sprint must have run out before the standing position: its reach and the last 10 yalms.
+        var stand = new Vector3(0, 0, yalms);
+        var sim = new Sim();
+        var trip = Started(OnFoot(stand, 0.3f) with { PreciseEnd = true }, Walk(Vector3.Zero, stand));
+        sim.Run(trip, 60);
+        Assert.Equal(TripPhase.Done, trip.Phase);
+        Assert.Equal(presses, sim.Sprints);
+    }
+
+    [Fact]
+    public void AWalkOutWithARideToFollowIsNotSprinted()
+    {
+        var goal = new Vector3(0, 0, 150);
+        var sim = new Sim();
+        var trip = Started(OnFoot(goal) with { RideFollows = true }, Walk(Vector3.Zero, goal));
+        sim.Run(trip, 40);
+        Assert.Equal(TripPhase.Done, trip.Phase);
+        Assert.Equal(0, sim.Sprints);
+    }
+
     [Theory]
     [InlineData("not ready (its recast is running)")]
     [InlineData("in a fight")]
@@ -268,6 +336,24 @@ public class NavSprintTests
             new TripLeg(LegKind.Fly, [takeOff, new Vector3(0, 20, 120), new Vector3(0, 1, 300)], AirMode.Fly, Land: true),
         ], false, "", null);
         Assert.Equal(80f / 6f, ready.Estimate(flight, Asked(new Vector3(0, 0, 300))).Estimate![TripTimeKind.Walk], 2);
+    }
+
+    [Fact]
+    public void TheEstimateSprintsAfterAJumpNotIntoIt()
+    {
+        var ready = new TripTimeModel { SprintSeconds = TripTimeModel.SprintDuration };
+        var edge = new Vector3(0, 0, 100);
+        var far = new Vector3(0, 0, 104);
+        var goal = new Vector3(0, 0, 164);
+        var plan = new TripPlan([new TripLeg(LegKind.Walk, [Vector3.Zero, edge]), Leap(edge, far), new TripLeg(LegKind.Walk, [far, goal])], false, "", null);
+
+        // Run to the jump, sprint the 60 yalms after it.
+        Assert.Equal(100f / 6f + 60f / 7.8f, ready.Estimate(plan, Asked(goal)).Estimate![TripTimeKind.Walk], 2);
+        // An exact end 100 yalms off, and a walk with a ride to follow: no Sprint.
+        var stand = new Vector3(0, 0, 100);
+        Assert.Equal(100f / 6f, ready.Estimate(Walk(Vector3.Zero, stand), Asked(stand) with { PreciseEnd = true }).Seconds, 2);
+        var door = new Vector3(0, 0, 200);
+        Assert.Equal(200f / 6f, ready.Estimate(Walk(Vector3.Zero, door), Asked(door) with { RideFollows = true }).Seconds, 2);
     }
 
     // The speed book.

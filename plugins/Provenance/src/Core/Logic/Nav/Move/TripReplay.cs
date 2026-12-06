@@ -55,6 +55,7 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
         "--range", "--seed", "--exact", "--air", "--dive", "--unmounted", "--no-mount", "--no-fly", "--precise", "--no-walk-off",
         "--floor", "--links", "--walk", "--around", "--keep", "--times", "--best", "--drop-extra", "--bow-side", "--raise",
         "--varied-end", "--end-spot", "--raised-by", "--landing", "--exact-landing", "--end-range", "--blocked-end", "--blocked-landing",
+        "--ride-follows",
     };
 
     /// <summary>
@@ -135,6 +136,7 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
             parts.Add(Number(r.EndRange));
         }
         if (r.ExactLanding) parts.Add("--exact-landing");
+        if (r.RideFollows) parts.Add("--ride-follows");
         if (!r.WalkOff) parts.Add("--no-walk-off");
         parts.Add("--floor");
         parts.Add(r.Floor.ToString().ToLowerInvariant());
@@ -248,6 +250,7 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
             VariedEnd = Has("--varied-end"),
             EndRange = Value("--end-range") is { } endRangeText ? ReadFloat(endRangeText, "--end-range") : 0,
             ExactLanding = Has("--exact-landing"),
+            RideFollows = Has("--ride-follows"),
             Floor = floor,
         };
         RouteKind? keep = Value("--keep") is { } keepText

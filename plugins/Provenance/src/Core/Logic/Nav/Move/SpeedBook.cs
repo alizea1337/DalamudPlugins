@@ -15,7 +15,10 @@ public enum SpeedVerdict : byte
     Blended,
     /// <summary>It disagreed: blended in as one ride, and kept aside; a second ride agreeing with it takes over.</summary>
     Aside,
-    /// <summary>It agreed with the ride kept aside before it: the speed changed (a riding map bought), and is theirs now.</summary>
+    /// <summary>
+    /// It agreed with the ride kept aside before it, and the two lie at least <see cref="SpeedBook.ChangedFrom"/> from the speed kept
+    /// before them (or nothing was measured before them): the speed changed (a riding map bought), and is theirs now.
+    /// </summary>
     Changed,
     /// <summary>Just outside the band: it says the speed is at the edge, but isn't blended in.</summary>
     Clamped,
@@ -31,10 +34,12 @@ public enum SpeedVerdict : byte
 /// (<see cref="MoveMeasures"/>): outside the band it is dropped, just outside it (<see cref="MoveMeasures.EdgeMargin"/>) never
 /// blended, and before the first ride the assumed speed counts as <see cref="MoveMeasures.ExpectedWeighs"/> samples, so one
 /// odd ride moves the speed a third of the way at most. A ride that disagrees with the speed kept is also kept aside: when the
-/// next ride agrees with it, the speed has changed (a riding map bought, a zone's first rides) and is taken from the two at
-/// once, so a new speed is in use within a ride or two. Before a zone is measured the time model keeps its assumed speeds (12
-/// and 20 yalms a second) or the estimate it is handed (<see cref="Apply"/>). Thread-safe: trips record on the framework
-/// thread, plans read there, and the file is written from a worker.
+/// next ride agrees with it and the two lie at least <see cref="ChangedFrom"/> from the speed kept before them (a riding map
+/// bought), or nothing was measured before them (a zone's first rides: the assumed speed is only a guess), the speed has changed
+/// and is taken from the two at once, so a new speed is in use within a ride or two. A smaller step from a measured speed is
+/// blended like any ride: nothing real moves a riding speed by 5 to 15 %. Before a zone is measured the time model keeps its
+/// assumed speeds (12 and 20 yalms a second) or the estimate it is handed (<see cref="Apply"/>). Thread-safe: trips record on
+/// the framework thread, plans read there, and the file is written from a worker.
 /// </summary>
 public sealed partial class SpeedBook
 {
@@ -44,13 +49,21 @@ public sealed partial class SpeedBook
     public const float RideWeighsAtMost = 2f;
     /// <summary>The speed kept weighs at most this many samples, so a ride always moves it a little.</summary>
     public const float MostWeight = 8f;
+    /// <summary>
+    /// Two agreeing rides replace the speed kept only this far from it (a riding map's step is a third, the plain mount's 9 against the
+    /// assumed 12 a quarter); a smaller gap is blended in.
+    /// </summary>
+    public const float ChangedFrom = 0.15f;
 
     private readonly object gate = new();
     private readonly Dictionary<(ulong Character, uint Zone, SpeedKind Kind), Entry> entries = new();
     private long revision;
     private long savedRevision;
 
-    /// <summary>One speed kept: its value, the rides blended in, its weight, and a ride kept aside (NaN: none).</summary>
+    /// <summary>
+    /// One speed kept: its value, the rides blended in, its weight, and a ride kept aside (NaN: none) with the measured value before it
+    /// (NaN: the ride kept aside was the first).
+    /// </summary>
     private sealed class Entry
     {
         public float Value;
@@ -58,6 +71,7 @@ public sealed partial class SpeedBook
         public float Weight;
         public float Pending = float.NaN;
         public float PendingWeight;
+        public float PendingFrom = float.NaN;
     }
 
     /// <summary>The speed assumed before a zone is measured: the time model's starting values.</summary>
@@ -122,6 +136,11 @@ public sealed partial class SpeedBook
                 parts.Add(head + ", not kept (no character known)");
                 continue;
             }
+            if (agreeing == 0)
+            {
+                parts.Add(head + ", no agreeing samples, not kept");
+                continue;
+            }
             var verdict = Add(character, zone, kind, median, MathF.Min(agreeing, RideWeighsAtMost));
             var now = Measured(character, zone) is var m && (kind == SpeedKind.Fly ? m.Fly : m.Ride) is { } v ? $"{N(v)} y/s" : "not measured";
             var (low, high) = Band(kind);
@@ -152,20 +171,23 @@ public sealed partial class SpeedBook
             if (MathF.Abs(speed - e.Value) <= Agree * e.Value)
             {
                 Blend(e, speed, weight);
-                e.Pending = float.NaN;
+                e.Pending = e.PendingFrom = float.NaN;
                 verdict = SpeedVerdict.Blended;
             }
-            else if (MathF.Abs(speed - e.Pending) <= Agree * e.Pending)
+            else if (MathF.Abs(speed - e.Pending) <= Agree * e.Pending
+                     && (e.Pending * e.PendingWeight + speed * weight) / (e.PendingWeight + weight) is var both
+                     && (float.IsNaN(e.PendingFrom) || MathF.Abs(both - e.PendingFrom) >= ChangedFrom * e.PendingFrom))
             {
-                e.Value = Math.Clamp((e.Pending * e.PendingWeight + speed * weight) / (e.PendingWeight + weight), low, high);
+                e.Value = Math.Clamp(both, low, high);
                 e.Weight = MathF.Min(e.PendingWeight + weight, MostWeight);
-                e.Pending = float.NaN;
+                e.Pending = e.PendingFrom = float.NaN;
                 verdict = SpeedVerdict.Changed;
             }
             else
             {
+                var before = e.Rides == 0 ? float.NaN : e.Value;
                 Blend(e, speed, weight);
-                (e.Pending, e.PendingWeight) = (speed, weight);
+                (e.Pending, e.PendingWeight, e.PendingFrom) = (speed, weight, before);
                 verdict = SpeedVerdict.Aside;
             }
             if (e.Rides < int.MaxValue) e.Rides++;
