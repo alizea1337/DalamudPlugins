@@ -149,6 +149,7 @@ internal sealed partial class RunEngine
         Gather.ObserveGatheringSlot = null;
         plans.StockAtRunStart = stockAtRunStart;
         scripCutShort = false;
+        turnInFirst = false;
         // Rebuilt while still in the scrip phase, so a round under way keeps its collectable, counted again.
         plans.RebuildCountingScripsAgain();
         ResetForNextPlan();

@@ -301,7 +301,8 @@ internal sealed partial class RunEngine
     }
 
     /// <summary>Collectables made: take them (those of the scrip round, or <paramref name="items"/>) to an appraiser.</summary>
-    private void StartTurnIn(IReadOnlyList<uint>? items = null)
+    /// <param name="why">The log line, when it isn't that the collectables are done.</param>
+    private void StartTurnIn(IReadOnlyList<uint>? items = null, string? why = null)
     {
         CancelNodeTrip();
         Gather.Pause();
@@ -311,7 +312,7 @@ internal sealed partial class RunEngine
         placeTried = false; // the next round's crafting goes back to a crafting place
         Headline = L("Turning in collectables");
         TurnIn.Begin(items ?? plans.ScripTasks.Select(t => t.Option.ItemId).ToList());
-        Add(L("Collectables done; turning them in for scrips."), false);
+        Add(why ?? L("Collectables done; turning them in for scrips."), false);
     }
 
     /// <summary>Scrips earned: plan again; earn more if still short (up to three rounds), else on to the order.</summary>
@@ -319,10 +320,18 @@ internal sealed partial class RunEngine
     {
         var leftover = leftoverTurnIn;
         leftoverTurnIn = false;
+        var first = turnInFirst;
+        turnInFirst = false;
         // Another round would end the same way: say why and stop. Leftovers below the appraiser's minimum just stay.
         if (TurnIn.TurnedIn == 0 && !leftover)
         {
             Stop(TurnIn.Problem ?? L("The appraiser took none of the collectables."), true, now: true);
+            return;
+        }
+        // The run started full to turn these in: from here on the free-slot rule holds, before anything takes a slot.
+        if (first && FullBags.AfterTurnIn(Stock.FreeSlots(), MinFreeSlots) is { } stillFull)
+        {
+            Stop(stillFull, true, now: true);
             return;
         }
         if (TurnIn.TurnedIn == 0) Add(L("The appraiser took none of the leftover collectables; going on without them."), false);

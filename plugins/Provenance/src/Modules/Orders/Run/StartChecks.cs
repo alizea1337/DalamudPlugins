@@ -7,6 +7,7 @@ using Provenance.Core.Data;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Planning;
 using Provenance.Core.Logic.Run;
+using Provenance.Core.Logic.Scrips;
 using Provenance.Modules.Orders.Logic;
 using static Provenance.Core.Logic.Text.Loc;
 
@@ -61,7 +62,8 @@ internal sealed class StartChecks
                 plans.ScripPlan.Missing.Count == 0, plans.ScripTasks.Count) is { } order) return order;
         if (!Services.ClientState.IsLoggedIn) return L("Log in first.");
         if (Services.Condition[ConditionFlag.Fishing]) return L("Put the fishing rod away first (Quit).");
-        if (Stock.FreeSlots() <= MinFreeSlots) return L($"Your inventory has {MinFreeSlots} or fewer free slots.");
+        // Bags full of collectables the scrip round turns in are fine: the run turns them in first (see FullBags).
+        if (BagsAtStart() == FullBagsStart.Full) return FullBags.Reason(MinFreeSlots);
         var gather = plan.Lines.Any(l => l.Remaining > 0 && GatherTargets.IsGatherSupply(l.Supply));
         var scripGather = plans.ScripTasks.Count > 0 && plans.ScripPlan.Lines.Any(l => l.Remaining > 0 && GatherTargets.IsGatherSupply(l.Supply));
         var craft = plan.CraftSteps.Any(l => l.Crafts > 0);
@@ -77,6 +79,10 @@ internal sealed class StartChecks
         if (craft && Raphael.ExecutablePath() == null) return L("raphael-cli.exe wasn't found; reinstall Provenance.");
         return null;
     }
+
+    /// <summary>How the bags stand for a run starting now: room, full of collectables to turn in first, or full.</summary>
+    public FullBagsStart BagsAtStart()
+        => FullBags.AtStart(Stock.FreeSlots(), MinFreeSlots, plans.ScripTasks.Count > 0 ? plans.ScripPools : Array.Empty<ScripPool>(), plans.CollectablesHeld);
 
     private DateTime fishCheckedAt;
     private string? fishResult;

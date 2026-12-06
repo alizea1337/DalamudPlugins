@@ -8,6 +8,7 @@ using Provenance.Core.Game;
 using Provenance.Core.Logic.Combat;
 using Provenance.Core.Logic.Planning;
 using Provenance.Core.Logic.Run;
+using Provenance.Core.Logic.Scrips;
 using Provenance.Core.Workers;
 using Provenance.Modules.Orders.Logic;
 using static Provenance.Core.Logic.Text.Loc;
@@ -372,6 +373,16 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         Core.Game.Travel.StuckAfter = TimeSpan.FromSeconds(Math.Clamp(core.Config.Security.StuckSeconds, 3, 30));
         scripPhase = plans.ScripTasks.Count > 0;
         bookStop = false;
+        turnInFirst = scripPhase && startChecks.BagsAtStart() == FullBagsStart.TurnInFirst;
+        if (turnInFirst)
+        {
+            // Bags at the free-slot limit with collectables that pay: the appraiser frees the slots before anything else
+            // takes one (books, retainers, vendors). It earns scrips, so it counts as a round cut short by the bags.
+            scripCutShort = true;
+            StartTurnIn(why: L("Your bags are full; turning in the collectables in them first."));
+            if (Active) Notify(L($"Run started for {plans.Order.Name}."), false);
+            return null;
+        }
         if (scripPhase && ScripBuysNow() > 0)
         {
             // The scrips at hand buy some books or materials now; buying them first leaves room under the cap for the round.
@@ -392,6 +403,12 @@ internal sealed partial class RunEngine : IDisposable, IActivity
     private const int MaxRestocks = 3;
 
     private bool extrasCrafted;
+
+    /// <summary>
+    /// The run started with the bags at the free-slot limit to turn in the collectables in them first (see
+    /// <see cref="FullBags"/>): the free-slot stop holds back until that turn-in is over.
+    /// </summary>
+    private bool turnInFirst;
 
     // ------------------------------------------------------------------ tick
 
@@ -433,7 +450,8 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         var player = Services.Objects.LocalPlayer;
         if (player == null) return; // zoning
         if (HandleKnockOut(player.IsDead)) return;
-        if (Stock.FreeSlots() <= MinFreeSlots && Phase != RunPhase.Stopping && !ExtractingMateria) { Stop(L($"Only {MinFreeSlots} inventory slots left."), true); return; }
+        if (FullBags.SlotStop(Stock.FreeSlots(), MinFreeSlots, turnInFirst && Stage == RunStage.TurnIn) && Phase != RunPhase.Stopping && !ExtractingMateria)
+        { Stop(L($"Only {MinFreeSlots} inventory slots left."), true); return; }
         if (HandleDuty()) return;
         var maxMinutes = core.Config.Security.MaxRunMinutes;
         if (maxMinutes > 0 && StartedAt is { } began && DateTime.Now - began > TimeSpan.FromMinutes(maxMinutes) && Phase == RunPhase.Running)
