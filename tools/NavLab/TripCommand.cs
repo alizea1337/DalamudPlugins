@@ -90,7 +90,7 @@ public sealed class TripCommand : ICommand
             + (asked.Variation.Raise is { } kept ? $", cruise raise kept at {kept.ToString(CultureInfo.InvariantCulture)} yalms" : "")
             + (asked.Variation.EndSpot is { } keptSpot ? $", end spot kept at {Text.Show(keptSpot)}" : "")
             + (asked.Variation.Landing is { } keptLanding ? $", landing kept at {Text.Show(keptLanding)}" : ""));
-        var maps = new BenchTripMaps(ground, air, fixes) { DropExtra = asked.DropExtra };
+        var maps = new LoadedTripMaps(ground, air, fixes) { DropExtra = asked.DropExtra };
         var plan = TripPlanner.Plan(maps, request, CancellationToken.None, links, asked.Variation, asked.Times).GetAwaiter().GetResult();
         AirProof? proof = null;
         plan = plan.CheckDeparture(request, (a, b) =>
@@ -168,96 +168,5 @@ public sealed class TripCommand : ICommand
         if (asked.Links is { } ids && ids.Except(links.Select(l => l.Id)).ToList() is { Count: > 0 } missing)
             Console.WriteLine($"  links not in this zone's table (left out): {string.Join(", ", missing)}");
         return links;
-    }
-
-    /// <summary>The bench's maps as the trip planner asks them (no waits: everything is built).</summary>
-    private sealed class BenchTripMaps(GroundMap ground, AirMap? air, ZoneFixes fixes) : ITripMaps
-    {
-        public NavRules Costs { get; } = fixes.HasCosts ? new NavRules { StepCosts = fixes } : NavRules.None;
-
-        /// <summary>No time for an extra candidate, as the plan in game had none left; otherwise all the time it wants.</summary>
-        public bool DropExtra { get; init; }
-
-        public TimeSpan SearchTime => DropExtra ? TimeSpan.Zero : Timeout.InfiniteTimeSpan;
-
-        public Task<NavAnswer<GroundPath?>> Walk(Vector3 from, Vector3 to, CancellationToken cancel)
-            => GroundPath(from, to, GroundLinkUse.Movement);
-
-        public Task<NavAnswer<GroundPath?>> WalkOnFloor(Vector3 from, Vector3 to, CancellationToken cancel)
-            => GroundPath(from, to, GroundLinkUse.WalkOver);
-
-        public Task<NavAnswer<GroundPath?>> WalkAvoiding(Vector3 from, Vector3 to, IReadOnlyList<Vector3> avoid, CancellationToken cancel)
-            => Task.FromResult(new NavAnswer<GroundPath?>(NavStatus.Ready,
-                ground.FindPath(from, to, rules: Costs with { Links = GroundLinkUse.Movement, Avoid = new AvoidLine(avoid) })));
-
-        private Task<NavAnswer<GroundPath?>> GroundPath(Vector3 from, Vector3 to, GroundLinkUse use)
-            => Task.FromResult(new NavAnswer<GroundPath?>(NavStatus.Ready, ground.FindPath(from, to, rules: Costs with { Links = use })));
-
-        public Task<NavStatus> FlightReady(CancellationToken cancel) => Task.FromResult(air == null ? NavStatus.NoFlightMap : NavStatus.Ready);
-
-        public Vector3? Lift(Vector3 point, AirMode mode) => air != null && air.Snap(point, mode, out var free) ? free : null;
-
-        public Vector3? AirNear(Vector3 point, AirMode mode, Vector3 from) => air != null && air.Snap(point, mode, from, out var free) ? free : null;
-
-        public AirPath Fly(Vector3 from, Vector3 to, AirMode mode) => air?.Find(from, to, mode) ?? AirPath.None(AirReason.StartNotFree);
-
-        public bool? SmallIsland(Vector3 point) => ground.SmallIsland(point);
-
-        public bool GroundTurnClear(Vector3 from, Vector3 to)
-            => !fixes.TurnCrossesCost(from, to) && ground.GroundTurnClear(from, to);
-
-        public bool AirTurnClear(Vector3 from, Vector3 to) => air?.Clear(from, to) == true;
-
-        public float? FreeHeight(Vector3 from, Vector3 to) => air?.FreeAbove(from, to);
-
-        public bool AirPathClear(IReadOnlyList<Vector3> points)
-        {
-            if (air == null || points.Count < 2) return false;
-            for (var i = 1; i < points.Count; i++)
-                if (!air.Clear(points[i - 1], points[i])) return false;
-            return true;
-        }
-
-        public bool GroundPathClear(IReadOnlyList<Vector3> points)
-        {
-            for (var i = 1; i < points.Count; i++)
-                if (fixes.TurnCrossesCost(points[i - 1], points[i])) return false;
-            return ground.GroundPathClear(points);
-        }
-
-        public WallRoom? WallDistance(Vector3 point, float reach) => ground.WallDistance(point, reach);
-
-        public Vector3? RandomPointWithin(Vector3 centre, float radius, float rise, ulong seed) => ground.RandomPointWithin(centre, radius, rise, seed);
-
-        public IReadOnlyList<float?>? WalkCosts(Vector3 goal, IReadOnlyList<Vector3> points, float reach) => ground.WalkCosts(goal, points, reach);
-
-        public IReadOnlyList<Vector3>? GroundCurve(IReadOnlyList<Vector3> points, float clearance)
-        {
-            if (ground.GroundCurve(points, clearance) is not { } placed) return null;
-            for (var i = 1; i < placed.Count; i++)
-                if (fixes.TurnCrossesCost(placed[i - 1], placed[i])) return null;
-            return placed;
-        }
-
-        public SideRoom? FreeWidth(Vector3 from, Vector3 to, float reach) => ground.FreeWidth(from, to, reach);
-
-        /// <summary>The margin the bench's ground was built with (<c>--radius</c>).</summary>
-        public float WallMargin => ground.Settings.AgentRadius;
-
-        public NavAnswer<float?> GroundUnder(Vector3 point, float depth)
-        {
-            if (air != null)
-            {
-                if (air.FloorUnder(point) is not { } floor || point.Y - floor > depth + air.Settings.Margin) return new(NavStatus.Ready, null);
-                var height = ground.HeightAt(point.X, point.Z, floor, 2.5f, walkOnly: true);
-                return new(NavStatus.Ready, height <= point.Y ? height : null);
-            }
-            for (var below = 0f; below <= depth; below += 4f)
-            {
-                var height = ground.HeightAt(point.X, point.Z, point.Y - below - 2f, 2f, walkOnly: true);
-                if (height <= point.Y) return new(NavStatus.Ready, height);
-            }
-            return new(NavStatus.Ready, null);
-        }
     }
 }

@@ -1,0 +1,136 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
+using System.Threading;
+using System.Threading.Tasks;
+using Provenance.Core.Logic.Nav.Move;
+using Provenance.Core.Logic.Run;
+using Xunit;
+
+namespace Provenance.Tests;
+
+/// <summary>
+/// The teleport choice as the travel code asks it (<see cref="TeleportAsk"/>): for a trip into another zone, which aetheryte; for a trip
+/// inside the zone the character is in, whether to teleport at all. The map's times are waited for a bounded time (the frame never
+/// waits), then the choice is made with what has come, the straight line standing in for the rest.
+/// </summary>
+public class TeleportAskTests
+{
+    private static readonly TripTimeModel Times = new() { InZoneTeleportSeconds = 6f, TeleportSeconds = 9f };
+
+    private static TeleportOption At(uint id, float x, float z, long gil = 100) => new(id, $"Aetheryte {id}", new Vector3(x, 0, z), gil);
+
+    /// <summary>Map times as the navigator would hand them: the given seconds per place asked, in the order asked.</summary>
+    private sealed class Estimator(Func<Vector3, float?> seconds, bool hold = false)
+    {
+        public readonly List<IReadOnlyList<Vector3>> Asked = new();
+        public readonly TaskCompletionSource<IReadOnlyList<float?>?> Answer = new();
+        public CancellationToken Cancel;
+
+        public Task<IReadOnlyList<float?>?>? Ask(IReadOnlyList<Vector3> froms, CancellationToken cancel)
+        {
+            Asked.Add(froms);
+            Cancel = cancel;
+            if (!hold) Answer.SetResult(froms.Select(seconds).ToList());
+            return Answer.Task;
+        }
+
+        public void Release(IReadOnlyList<Vector3> froms) => Answer.SetResult(froms.Select(seconds).ToList());
+    }
+
+    [Fact]
+    public void IntoAnotherZoneTheMapsTimesDecideWhenTheyComeInTime()
+    {
+        // The goal 300 yalms east. Aetheryte 1 stands nearest it on the map, but behind a mountain: 90 seconds by the map; aetheryte 2 is
+        // further across, 40 seconds by the map.
+        var goal = new Vector3(300, 0, 0);
+        var options = new[] { At(1, 280, 40), At(2, 100, 0) };
+        var map = new Estimator(p => p.X > 200 ? 90f : 40f);
+        var ask = TeleportAsk.ToAnotherZone(options, goal, Times, mayFly: true, map.Ask, table: null, now: 0);
+        Assert.Equal(new[] { options[0].At!.Value, options[1].At!.Value }, map.Asked.Single());
+        var pick = ask.Tick(0.1)!;
+        Assert.Equal(2u, pick.Chosen!.Id);
+        Assert.Contains("map", pick.Line);
+        // The straight line alone would have taken the nearer one.
+        var straight = TeleportAsk.ToAnotherZone(options, goal, Times, mayFly: true, estimate: null, table: null, now: 0);
+        Assert.Equal(1u, straight.Tick(0)!.Chosen!.Id);
+    }
+
+    [Fact]
+    public void TheMapsTimesAreWaitedForABoundedTimeThenTheStraightLineDecides()
+    {
+        var goal = new Vector3(300, 0, 0);
+        var options = new[] { At(1, 280, 40), At(2, 100, 0) };
+        var map = new Estimator(p => p.X > 200 ? 90f : 40f, hold: true);
+        var ask = TeleportAsk.ToAnotherZone(options, goal, Times, mayFly: true, map.Ask, table: null, now: 10);
+        // Still loading the zone's saved map: no answer yet, the trip waits (the frame doesn't).
+        Assert.Null(ask.Tick(10.5));
+        Assert.Null(ask.Tick(10 + TeleportAsk.MapWait - 0.1));
+        // The wait is over: the straight line decides, the search is let go, and the log says the map didn't answer in time.
+        var pick = ask.Tick(10 + TeleportAsk.MapWait + 0.01)!;
+        Assert.Equal(1u, pick.Chosen!.Id);
+        Assert.True(map.Cancel.IsCancellationRequested);
+        Assert.Contains("straight", ask.Line);
+        Assert.Contains("didn't answer", ask.Line);
+        // The answer coming later changes nothing: the choice stands.
+        map.Release(map.Asked.Single());
+        Assert.Same(pick, ask.Tick(20));
+    }
+
+    [Fact]
+    public void InsideTheZoneATeleportWhenItSavesTwentySecondsAndTheGilAllows()
+    {
+        // Riding 600 yalms there (no flying here); an aetheryte 50 yalms from the goal.
+        var here = new Vector3(0, 0, 0);
+        var goal = new Vector3(600, 0, 0);
+        var options = new[] { At(1, 650, 0, gil: 120) };
+        var map = new Estimator(p => p.X < 1 ? 70f : 8f);
+        var ask = TeleportAsk.InThisZone(options, here, goal, Times, mayFly: false, gilLeft: null, map.Ask, table: null, now: 0)!;
+        // Asked from each aetheryte and from where the character stands (last).
+        Assert.Equal(new[] { options[0].At!.Value, here }, map.Asked.Single());
+        var pick = ask.Tick(0)!;
+        Assert.Equal(1u, pick.Chosen!.Id);
+        Assert.Contains("without a teleport 70 s", pick.Line);
+        // 6 + 8 = 14 against 30 without: saves 16, not enough.
+        var close = TeleportAsk.InThisZone(options, here, goal, Times, mayFly: false, gilLeft: null, new Estimator(p => p.X < 1 ? 30f : 8f).Ask, null, 0)!;
+        Assert.Null(close.Tick(0)!.Chosen);
+        // The run may spend 100 gil more: the aetheryte costs 120, so nothing is asked at all.
+        Assert.Null(TeleportAsk.InThisZone(options, here, goal, Times, mayFly: false, gilLeft: 100, new Estimator(p => p.X < 1 ? 70f : 8f).Ask, null, 0));
+        // Two aetherytes, the nearer one too dear: the other, if it still saves enough.
+        var two = new[] { At(1, 650, 0, gil: 120), At(2, 560, 0, gil: 90) };
+        var cheaper = TeleportAsk.InThisZone(two, here, goal, Times, mayFly: false, gilLeft: 100, new Estimator(p => p.X < 1 ? 70f : p.X > 600 ? 8f : 12f).Ask, null, 0)!;
+        Assert.Equal(2u, cheaper.Tick(0)!.Chosen!.Id);
+    }
+
+    [Fact]
+    public void InsideTheZoneNothingIsAskedWhereNoTeleportCouldHelp()
+    {
+        var options = new[] { At(1, 650, 0) };
+        var map = new Estimator(_ => 1f);
+        // A short trip: its straight line takes less than the saving a teleport must make.
+        Assert.Null(TeleportAsk.InThisZone(options, Vector3.Zero, new Vector3(150, 0, 0), Times, mayFly: false, gilLeft: null, map.Ask, null, 0));
+        // Every aetheryte further from the goal than the character.
+        Assert.Null(TeleportAsk.InThisZone([At(1, -900, 0)], Vector3.Zero, new Vector3(600, 0, 0), Times, mayFly: false, gilLeft: null, map.Ask, null, 0));
+        // No gil left for any of them.
+        Assert.Null(TeleportAsk.InThisZone(options, Vector3.Zero, new Vector3(600, 0, 0), Times, mayFly: false, gilLeft: 0, map.Ask, null, 0));
+        Assert.Empty(map.Asked);
+        // Without the map's times the straight lines decide: 600 yalms ridden against a teleport and 50.
+        var straight = TeleportAsk.InThisZone(options, Vector3.Zero, new Vector3(600, 0, 0), Times, mayFly: false, gilLeft: null, estimate: null, null, 0)!;
+        Assert.Equal(1u, straight.Tick(0)!.Chosen!.Id);
+    }
+
+    [Fact]
+    public void TheTableAnswersWhereTheMapHasNoTimeBeforeTheStraightLine()
+    {
+        var goal = new Vector3(300, 0, 0);
+        var options = new[] { At(1, 280, 40), At(2, 100, 0) };
+        // No saved map (null for all); the table knows aetheryte 1 is slow (behind the mountain).
+        var map = new Estimator(_ => null);
+        Func<TeleportOption, TravelTime?> table = o => o.Id == 1 ? new TravelTime(90, TravelSource.Table) : null;
+        var pick = TeleportAsk.ToAnotherZone(options, goal, Times, mayFly: true, map.Ask, table, now: 0).Tick(0)!;
+        Assert.Equal(2u, pick.Chosen!.Id);
+        Assert.Equal(TravelSource.Table, pick.Considered.Single(c => c.Option.Id == 1).Time!.Value.Source);
+        Assert.Equal(TravelSource.Straight, pick.Considered.Single(c => c.Option.Id == 2).Time!.Value.Source);
+    }
+}

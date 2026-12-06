@@ -74,6 +74,12 @@ internal sealed unsafe partial class Travel
     /// measured movement values take it). Which teleports count is <see cref="TeleportClock"/>'s decision.
     /// </summary>
     public static Action<MeasureSample>? Measured { get; set; }
+
+    /// <summary>
+    /// What the run going now may still spend under the Security tab's gil limit (set by the plugin; null: no run, or no limit). A
+    /// teleport within the zone the teleport choice weighs is held to it.
+    /// </summary>
+    public static Func<long?>? GilLeft { get; set; }
     private readonly TeleportClock teleportClock = new();
     private static double Seconds => Environment.TickCount64 / 1000.0;
     private const uint Jump = 2;
@@ -163,6 +169,16 @@ internal sealed unsafe partial class Travel
     private bool forceTeleport;
     /// <summary>Teleports within the zone this trip (one at most for getting unstuck: real headway after it restarts the count of times stuck).</summary>
     private int inZoneTeleports;
+    /// <summary>The teleport choice under way for this trip (another zone: which aetheryte; this zone: whether to teleport at all).</summary>
+    private TeleportAsk? teleportAsk;
+    /// <summary>The aetheryte the teleport choice picked (null: none yet, or the rescue within the zone, which takes the nearest).</summary>
+    private Teleporter.Destination? teleportTo;
+    /// <summary>A teleport within the zone was weighed for this trip already (once a trip).</summary>
+    private bool inZoneAsked;
+    /// <summary>The aetherytes of the zone the in-zone choice was asked about (to find the one it picked).</summary>
+    private List<Teleporter.Destination> inZoneOptions = new();
+    /// <summary>The teleport under way is the choice's within the zone, not the rescue: refused, the trip walks on instead of failing.</summary>
+    private bool inZoneChoice;
     /// <summary>The last paths asked of vnavmesh came back without one (it may still be working it out).</summary>
     private bool noPath;
     /// <summary>The last reason Provenance's own navigation gave for ending this trip's walk (each is acted on once; it ends the final message).</summary>
@@ -295,6 +311,11 @@ internal sealed unsafe partial class Travel
         reachChecked = false;
         forceTeleport = false;
         inZoneTeleports = 0;
+        teleportAsk?.Cancel();
+        teleportAsk = null;
+        teleportTo = null;
+        inZoneAsked = false;
+        inZoneChoice = false;
         noPath = false;
         lastNavFailure = null;
         lastIssue = default;
@@ -358,6 +379,7 @@ internal sealed unsafe partial class Travel
     public void Cancel()
     {
         teleportClock.CutShort();
+        teleportAsk?.Cancel();
         if (Current is not (State.Idle or State.Arrived or State.Failed)) Note($"{what}: cancelled while {Current}");
         if (Current == State.Walking) Vnav.Stop();
         crystalTrip?.Cancel();
@@ -383,20 +405,36 @@ internal sealed unsafe partial class Travel
                     Enter(State.WaitingForMap, 90);
                     return;
                 }
-                var dest = Teleporter.NearestTo(territory, new Vector3(approx.X, 0, approx.Y));
-                if (dest == null) { Fail(L($"No unlocked aetheryte leads to {Place(territory)}.")); return; }
+                var dest = TeleportDestination();
+                if (dest == null)
+                {
+                    // The teleport choice is waiting for the map's times (a bounded wait, TeleportAsk.MapWait).
+                    if (teleportAsk != null) { Status = L($"Choosing the aetheryte in {Place(territory)}"); return; }
+                    Fail(L($"No unlocked aetheryte leads to {Place(territory)}."));
+                    return;
+                }
                 // Another cast running, or just ended (its loading screen may still come): asked for now, the teleport would be
                 // refused, or someone else's would be timed as ours. Waited for within the step's deadline.
                 if (!teleportClock.Quiet(Seconds))
                 {
-                    if (DateTime.UtcNow > deadline) { Fail(L($"Couldn't teleport to {dest.Name}: another cast kept running.")); return; }
+                    if (DateTime.UtcNow > deadline)
+                    {
+                        if (inZoneChoice) WalkInstead("another cast kept running");
+                        else Fail(L($"Couldn't teleport to {dest.Name}: another cast kept running."));
+                        return;
+                    }
                     Status = L("Waiting for the cast to finish");
                     return;
                 }
                 Status = L($"Teleporting to {dest.Name}");
                 if (Teleporter.Teleport(dest) is { } why)
                 {
-                    if (DateTime.UtcNow > deadline) { Fail(L($"Couldn't teleport to {dest.Name}: {why}.")); return; }
+                    if (DateTime.UtcNow > deadline)
+                    {
+                        if (inZoneChoice) WalkInstead(why);
+                        else Fail(L($"Couldn't teleport to {dest.Name}: {why}."));
+                        return;
+                    }
                     nextTry = DateTime.UtcNow.AddSeconds(1);
                     return;
                 }
@@ -553,6 +591,8 @@ internal sealed unsafe partial class Travel
                         StartFirmamentHop(fh.From, fh.To);
                         return;
                     }
+                    // A teleport within the zone where an aetheryte near the goal saves at least 20 seconds (once a trip).
+                    if (player != null && WeighInZoneTeleport(player.Position)) return;
                     if (player != null)
                     {
                         var walk = Vector2.Distance(new Vector2(player.Position.X, player.Position.Z), approx);
@@ -1167,7 +1207,100 @@ internal sealed unsafe partial class Travel
         walkingTo = null;
         forceTeleport = Services.ClientState.TerritoryType == territory;
         inZoneTeleports++;
+        // The rescue takes the aetheryte nearest the goal, as it always did (not the choice's).
+        teleportTo = null;
+        inZoneChoice = false;
         Enter(State.Teleporting, 20);
+    }
+
+    /// <summary>
+    /// Where the teleport goes: the aetheryte the teleport choice picked; for the rescue within the zone, the one nearest the goal (as
+    /// before); for another zone, the choice (<see cref="TeleportAsk"/>) by the quickest way from each unlocked aetheryte to the goal (the
+    /// zone's saved map, the straight line), asked here and waited for a bounded time. Null while it waits, or where no aetheryte leads there.
+    /// </summary>
+    private Teleporter.Destination? TeleportDestination()
+    {
+        if (teleportTo != null) return teleportTo;
+        // The rescue, and a zone only an estate leads to (no public aetheryte unlocked): the nearest to the goal, exactly as before.
+        var before = new Vector3(approx.X, 0, approx.Y);
+        if (forceTeleport) return Teleporter.NearestTo(territory, before);
+        var unlocked = Aetherytes(territory);
+        if (unlocked.Count == 0) return Teleporter.NearestTo(territory, before);
+        var guess = new Vector3(approx.X, approxHeight ?? 0, approx.Y);
+        if (teleportAsk == null)
+        {
+            var mayFly = !NoFly && !OnFoot && MayFlyIn(territory);
+            teleportAsk = TeleportAsk.ToAnotherZone(Options(unlocked), guess, Vnav.TimesIn(territory), mayFly, MapTimes(guess, mayFly), table: null, Seconds);
+        }
+        if (teleportAsk.Tick(Seconds) is not { } pick) return null;
+        Note($"{what}: {teleportAsk.Line}");
+        teleportAsk = null;
+        teleportTo = pick.Chosen is { } chosen ? unlocked.FirstOrDefault(d => d.AetheryteId == chosen.Id) : null;
+        return teleportTo ??= Teleporter.NearestTo(territory, before);
+    }
+
+    /// <summary>
+    /// Before walking a long way within the zone: whether a teleport to one of its aetherytes saves at least 20 seconds over the trip without
+    /// one, within the run's gil limit (<see cref="TeleportAsk.InThisZone"/>), weighed once a trip. Not for a walk carrying something, on a
+    /// quest mount, to an enemy, in an area only the aethernet reaches, or while the game wouldn't let a teleport start. True while it
+    /// takes the tick (waiting for the map's times, a bounded wait), or once the teleport is chosen.
+    /// </summary>
+    private bool WeighInZoneTeleport(Vector3 me)
+    {
+        if (!inZoneAsked)
+        {
+            inZoneAsked = true;
+            if (!AllowInZoneTeleport || OnFoot || KeepMount || FailFast || aethernetOnly || Services.ClientState.TerritoryType != territory
+                || Teleporter.Blocked() != null || !teleportClock.Quiet(Seconds)) return false;
+            inZoneOptions = Aetherytes(territory);
+            if (inZoneOptions.Count == 0) return false;
+            var goal = new Vector3(approx.X, approxHeight ?? me.Y, approx.Y);
+            var mayFly = !NoFly && MayFlyHere();
+            teleportAsk = TeleportAsk.InThisZone(Options(inZoneOptions), me, goal, Vnav.TimesIn(territory), mayFly, GilLeft?.Invoke(), MapTimes(goal, mayFly),
+                table: null, Seconds);
+        }
+        if (teleportAsk == null) return false;
+        if (teleportAsk.Tick(Seconds) is not { } pick)
+        {
+            Status = L($"Working out the way to {what}");
+            return true;
+        }
+        Note($"{what}: {teleportAsk.Line}");
+        teleportAsk = null;
+        if (pick.Chosen is not { } chosen || inZoneOptions.FirstOrDefault(d => d.AetheryteId == chosen.Id) is not { } dest) return false;
+        Vnav.Stop();
+        walkingTo = null;
+        teleportTo = dest;
+        inZoneChoice = true;
+        forceTeleport = true;
+        Enter(State.Teleporting, 20);
+        return true;
+    }
+
+    /// <summary>The teleport the choice wanted within the zone didn't start: the trip walks on from here instead (it never fails for it).</summary>
+    private void WalkInstead(string why)
+    {
+        Note($"{what}: the teleport within the zone didn't start ({why}); walking instead");
+        teleportTo = null;
+        inZoneChoice = false;
+        forceTeleport = false;
+        Enter(State.WaitingForMap, 90);
+    }
+
+    /// <summary>The zone's unlocked public aetherytes (estates aren't: a house's ward needn't be the goal's).</summary>
+    private static List<Teleporter.Destination> Aetherytes(uint zone)
+        => Teleporter.Unlocked().Where(d => d.TerritoryId == zone && d.Estate == null).ToList();
+
+    /// <summary>The aetherytes as the teleport choice takes them: id, name, where it stands (from the game's data) and the price now.</summary>
+    private static List<TeleportOption> Options(IEnumerable<Teleporter.Destination> aetherytes)
+        => aetherytes.Select(d => new TeleportOption(d.AetheryteId, d.Name, Teleporter.Position(d.AetheryteId), d.GilCost)).ToList();
+
+    /// <summary>The map's times for the teleport choice: asked of the navigator, from each place to <paramref name="goal"/> in the trip's zone.</summary>
+    private Func<IReadOnlyList<Vector3>, System.Threading.CancellationToken, System.Threading.Tasks.Task<IReadOnlyList<float?>?>?> MapTimes(Vector3 goal, bool mayFly)
+    {
+        var zone = territory;
+        var within = Math.Max(range, 1f);
+        return (froms, cancel) => Vnav.TravelTimes(zone, goal, within, froms, mayFly, cancel);
     }
 
     /// <summary>The walkable point near the known X/Z (height from the mesh, near the target's height when known, else near where the player is).</summary>
@@ -1253,7 +1386,13 @@ internal sealed unsafe partial class Travel
     {
         if (Services.Condition[ConditionFlag.InFlight] || Services.Condition[ConditionFlag.Diving]) return true;
         if (Services.Condition[ConditionFlag.Mounted]) return CanFlyHere();
-        var row = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.TerritoryType>().GetRowOrDefault(Services.ClientState.TerritoryType);
+        return MayFlyIn(Services.ClientState.TerritoryType);
+    }
+
+    /// <summary>The character may fly in a zone once there: its flight is unlocked (its aether currents, or the story quest the game counts as such).</summary>
+    internal static bool MayFlyIn(uint zone)
+    {
+        var row = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.TerritoryType>().GetRowOrDefault(zone);
         var set = row?.AetherCurrentCompFlgSet.RowId ?? 0;
         var ps = FFXIVClientStructs.FFXIV.Client.Game.UI.PlayerState.Instance();
         return set != 0 && ps != null && ps->IsAetherCurrentZoneComplete(set);

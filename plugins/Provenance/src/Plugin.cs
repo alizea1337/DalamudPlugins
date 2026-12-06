@@ -135,6 +135,8 @@ public sealed class Plugin : IDalamudPlugin
         Core.Game.Travel.Landings = () => Config.Landings;
         // A teleport's time goes into the movement values measured on this PC.
         Core.Game.Travel.Measured = Context.Navigation.Experience.Measured;
+        // A teleport within the zone that the teleport choice weighs is held to the run's gil limit.
+        Core.Game.Travel.GilLeft = () => runGil.Left(Config.Security.MaxGilPerRun, GameState.BagCount(1));
         // Trips go through Vnav: Provenance's own navigation while its switch is on, vnavmesh otherwise.
         Vnav.Own(Context.Mover, () => Config.Navigation.UseOwn);
         // The player took over a trip (moved the character): what it served stops too, with that reason.
@@ -508,6 +510,9 @@ public sealed class Plugin : IDalamudPlugin
             LoggedOut: !Services.ClientState.IsLoggedIn);
     }
 
+    /// <summary>What the run going now may still spend under the gil limit (the travel code's in-zone teleports are held to it).</summary>
+    private readonly Core.Logic.Run.RunGil runGil = new();
+
     private void OnUpdate(Dalamud.Plugin.Services.IFramework framework)
     {
         try
@@ -524,6 +529,7 @@ public sealed class Plugin : IDalamudPlugin
             // One that throws doesn't skip the rest of the frame (the security checks); one that keeps throwing is stopped.
             var now = DateTime.UtcNow;
             Activities.Tick((a, e) => Services.Log.Error(e, "{Activity} tick failed", a.Name), now, pause);
+            runGil.Watch(Activities.AnyActive, () => GameState.BagCount(1));
             serverBar?.Update();
             TickNavigation();
             TickProbes();
@@ -583,6 +589,7 @@ public sealed class Plugin : IDalamudPlugin
         Activities.Unload((a, e) => Services.Log.Error(e, "Stopping {Activity} on unload failed", a.Name));
         Vnav.Forget();
         Core.Game.Travel.Measured = null;
+        Core.Game.Travel.GilLeft = null;
         try { Core.Game.Interact.Forget(); }
         catch (Exception e) { Services.Log.Error(e, "Couldn't stop listening for the game's refusals to talk"); }
         // The fishing hooks go once every activity has let go: the order run's fisher and the Cosmic loop fish with them.

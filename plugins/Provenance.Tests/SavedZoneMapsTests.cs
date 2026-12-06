@@ -1,0 +1,114 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
+using System.Threading;
+using Provenance.Core.Logic.Nav;
+using Provenance.Core.Logic.Nav.Ground;
+using Provenance.Core.Logic.Nav.Maps;
+using Provenance.Core.Logic.Nav.Move;
+using Xunit;
+
+namespace Provenance.Tests;
+
+/// <summary>
+/// The teleport choice's best source: another zone's saved map, loaded (off the frame) within a memory budget and kept for the session, a
+/// real plan made on it from each aetheryte. A zone too big for the budget, damaged or not saved gives no map (the next source answers),
+/// the oldest loaded zone gives way to a new one, and a zone the character enters is let go (its live map answers there).
+/// </summary>
+public class SavedZoneMapsTests
+{
+    private static readonly GroundSettings Settings = GroundSettings.Game with { TileCells = 200, MaxEdgeLength = 0 };
+
+    /// <summary>A zone's saved map: a floor at height 0 over the given box, with a wall across it when asked (no flight map).</summary>
+    private static byte[] Saved(uint territory, float maxX, float maxZ, bool wall = false)
+    {
+        var builder = new ZoneScene.Builder().Floor(-10, -10, maxX, maxZ, 0);
+        // A wall across the floor from x = -10 to 30 at z = 20: the way from the south to the north goes round its end.
+        if (wall) builder.Block(new Vector3(-10, 0, 20), new Vector3(30, 6, 22));
+        var scene = builder.Build();
+        var tiles = new GroundTileBuilder(Settings);
+        var built = GroundTileBuilder.TilesToBuild(scene, Settings).Select(t => tiles.Build(scene, t)).ToList();
+        return new ZoneArchive(territory, MapPacking.PackAll(built, Settings, out _), null).ToBytes();
+    }
+
+    private static SavedZoneMaps Maps(MemoryStore store, long budget, List<string>? log = null)
+        => new(store, Settings, NavFixTable.Empty, budget, line => log?.Add(line));
+
+    [Fact]
+    public void AZonesSavedMapGivesARealPlanTimeFromEachPointAndNoneWhereThePlanFails()
+    {
+        var store = new MemoryStore();
+        store.Files[132] = Saved(132, 60, 60, wall: true);
+        using var saved = Maps(store, 64L << 20);
+        var zone = saved.Get(132)!;
+        Assert.NotNull(zone);
+        var maps = new LoadedTripMaps(zone.Ground, zone.Air, zone.Fixes);
+        var goal = new Vector3(0, 0, 50);
+        // From the south the way goes round the wall's end (longer than the straight line); from the north it is short; off the map, none.
+        var froms = new[] { new Vector3(0, 0, 0), new Vector3(0, 0, 40), new Vector3(500, 0, 500) };
+        var times = new TripTimeModel();
+        var seconds = MapTravelTimes.Estimate(maps, p => zone.Ground.Nearest(p, 6, 50, walkOnly: true), froms, goal, 2f, mayFly: false, times, CancellationToken.None)
+            .GetAwaiter().GetResult();
+        Assert.Equal(3, seconds.Count);
+        Assert.NotNull(seconds[0]);
+        Assert.NotNull(seconds[1]);
+        Assert.Null(seconds[2]);
+        // Round the wall: more than the 50 yalms straight, ridden.
+        Assert.True(seconds[0] > TravelTimes.Straight(50, times, mayFly: false), $"{seconds[0]:0.0} s round the wall");
+        Assert.True(seconds[1] < seconds[0]);
+        // Asked again: the same zone, kept (not read again).
+        Assert.Same(zone, saved.Get(132));
+    }
+
+    [Fact]
+    public void NoMapForAZoneNotSavedDamagedOrTooBigForTheBudget()
+    {
+        var store = new MemoryStore();
+        var log = new List<string>();
+        using var saved = Maps(store, 64L << 20, log);
+        Assert.Null(saved.Get(1));
+        store.Files[2] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32];
+        Assert.Null(saved.Get(2));
+        Assert.Contains(log, l => l.Contains("zone 2") && l.Contains("can't be used"));
+        // A saved map whose file alone, unpacked, would be more than the budget: not read at all.
+        store.Files[3] = Saved(3, 60, 60);
+        using var tight = Maps(store, store.Files[3].Length);
+        Assert.Null(tight.Get(3));
+        Assert.Equal(0, tight.Bytes);
+        // A zone saved after it was first asked for: found the next time.
+        store.Files[1] = Saved(1, 30, 30);
+        Assert.NotNull(saved.Get(1));
+    }
+
+    [Fact]
+    public void TheOldestLoadedZoneGivesWayWhenTheBudgetIsFullAndAZoneEnteredIsLetGo()
+    {
+        var store = new MemoryStore();
+        store.Files[10] = Saved(10, 60, 60);
+        store.Files[11] = Saved(11, 60, 60);
+        store.Files[12] = Saved(12, 60, 60);
+        long one;
+        using (var probe = Maps(store, 64L << 20))
+        {
+            probe.Get(10);
+            one = probe.Bytes;
+        }
+        Assert.True(one > 0);
+        // Room for two zones' maps (and the files' own guess at them).
+        using var saved = Maps(store, Math.Max(2 * one + one / 2, store.Files[10].Length * SavedZoneMaps.FileExpands + 1));
+        var first = saved.Get(10)!;
+        saved.Get(11);
+        saved.Get(10);
+        saved.Get(12);
+        // 11 was the least lately used: let go (its map closed), 10 and 12 kept.
+        Assert.Equal(new uint[] { 10, 12 }, saved.Loaded.OrderBy(t => t).ToArray());
+        Assert.True(saved.Bytes <= 2 * one + one / 2);
+        Assert.Same(first, saved.Get(10));
+        // The character enters zone 10: let go at the next look (never while a plan may use it).
+        saved.Forget(10);
+        Assert.Contains(10u, saved.Loaded);
+        saved.Get(12);
+        Assert.DoesNotContain(10u, saved.Loaded);
+    }
+}

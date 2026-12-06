@@ -1,0 +1,144 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
+using System.Text;
+
+namespace Provenance.Core.Logic.Nav.Move;
+
+/// <summary>Where a travel time from an aetheryte to a goal came from, best first (the debug log's names: never rename).</summary>
+public enum TravelSource
+{
+    /// <summary>A real plan on the zone's saved map (or its live one), by the planner's time model.</summary>
+    Map,
+    /// <summary>The travel-time table shipped with the plugin, built by the lab tool from the game's files.</summary>
+    Table,
+    /// <summary>The straight line at the speed assumed for the zone.</summary>
+    Straight,
+}
+
+/// <summary>How long a trip from one place to the goal takes (seconds), and where that came from.</summary>
+public readonly record struct TravelTime(float Seconds, TravelSource Source);
+
+/// <summary>An aetheryte a teleport may go to: the game's id, its name (for the log), where it stands (null: not known) and its price now.</summary>
+public sealed record TeleportOption(uint Id, string Name, Vector3? At, long Gil);
+
+/// <summary>
+/// One aetheryte as the choice saw it: the time from it to the goal (null: none known), the whole way by it (the teleport and that time)
+/// and why it was left out (null: it could be taken).
+/// </summary>
+public sealed record TeleportConsidered(TeleportOption Option, TravelTime? Time, float? Seconds, string? LeftOut);
+
+/// <summary>What the teleport choice came to: the aetheryte (null: none), and each one as it was weighed, for the debug log (<see cref="Line"/>).</summary>
+public sealed record TeleportPick(TeleportOption? Chosen, IReadOnlyList<TeleportConsidered> Considered, float TeleportSeconds, TravelTime? Without,
+    long? GilLeft)
+{
+    /// <summary>
+    /// For the debug log: where the choice was made (another zone, or this one with the time without a teleport and the gil left), each
+    /// aetheryte with its time, source and price (and why it was left out), and the choice.
+    /// </summary>
+    public string Line
+    {
+        get
+        {
+            var line = new StringBuilder(Without is { } w
+                ? FormattableString.Invariant($"teleport choice in this zone (without a teleport {w.Seconds:0} s, {Name(w.Source)}; a teleport {TeleportSeconds:0.#} s{(GilLeft is { } g ? $"; {g} gil left" : "")}): ")
+                : FormattableString.Invariant($"teleport choice for another zone (a teleport {TeleportSeconds:0.#} s): "));
+            line.Append(string.Join("; ", Considered.Select(c => c.Seconds is { } s && c.Time is { } t
+                ? FormattableString.Invariant($"{c.Option.Name} {s:0} s ({Name(t.Source)}, {c.Option.Gil} gil){(c.LeftOut != null ? ", " + c.LeftOut : "")}")
+                : FormattableString.Invariant($"{c.Option.Name} ({c.Option.Gil} gil, {c.LeftOut})"))));
+            line.Append(Chosen != null ? $" -> {Chosen.Name}" : Without != null ? " -> none, the trip goes on without a teleport" : " -> none");
+            return line.ToString();
+        }
+    }
+
+    /// <summary>A source's name in the log.</summary>
+    public static string Name(TravelSource source) => source switch
+    {
+        TravelSource.Map => "map",
+        TravelSource.Table => "table",
+        _ => "straight",
+    };
+}
+
+/// <summary>
+/// Which aetheryte a teleport goes to, or none (the owner's design): the quickest way to the goal wins, the teleport's own time and the time
+/// from the aetheryte (<see cref="TravelTimes"/>); within <see cref="CheaperWithin"/> seconds of it the cheaper aetheryte. No draw: a
+/// teleport costs gil. Inside the zone the character is in (the trip's time without a teleport given), an aetheryte is taken only when its
+/// way saves at least <see cref="InZoneSaving"/> seconds and the run's gil limit allows its price. Plain logic: the travel code hands in
+/// the aetherytes, the times and the limit and acts on the answer.
+/// </summary>
+public static class TeleportChoice
+{
+    /// <summary>Within this many seconds of the quickest, the cheaper aetheryte is taken (the owner's 5 seconds).</summary>
+    public const float CheaperWithin = 5f;
+
+    /// <summary>Inside the current zone a teleport must save at least this many seconds over the trip without one (the owner's 20).</summary>
+    public const float InZoneSaving = 20f;
+
+    /// <summary>The aetheryte to teleport to, or none.</summary>
+    /// <param name="timeFrom">The time from an aetheryte to the goal, from the best source that answers; null: none known.</param>
+    /// <param name="teleportSeconds">A teleport's time from its cast to standing at the aetheryte (within the zone or to another, as measured).</param>
+    /// <param name="without">For the zone the character is in: the trip's time without a teleport. Null: the goal is in another zone.</param>
+    /// <param name="gilLeft">What the run may still spend under its gil limit (null: no limit). Only an in-zone teleport is held to it.</param>
+    public static TeleportPick Choose(IReadOnlyList<TeleportOption> options, Func<TeleportOption, TravelTime?> timeFrom, float teleportSeconds,
+        TravelTime? without = null, long? gilLeft = null)
+    {
+        var considered = new List<TeleportConsidered>(options.Count);
+        foreach (var option in options)
+        {
+            if (timeFrom(option) is not { } time)
+            {
+                considered.Add(new TeleportConsidered(option, null, null, "no travel time known"));
+                continue;
+            }
+            var seconds = teleportSeconds + time.Seconds;
+            string? leftOut = null;
+            if (without is { } w)
+            {
+                if (gilLeft is { } left && option.Gil > left) leftOut = FormattableString.Invariant($"costs more than the {left} gil left");
+                else if (seconds > w.Seconds - InZoneSaving) leftOut = FormattableString.Invariant($"saves {w.Seconds - seconds:0} s, under {InZoneSaving:0}");
+            }
+            considered.Add(new TeleportConsidered(option, time, seconds, leftOut));
+        }
+        var open = considered.Where(c => c.Seconds != null && c.LeftOut == null).ToList();
+        TeleportOption? chosen = null;
+        if (open.Count > 0)
+        {
+            var quickest = open.Min(c => c.Seconds!.Value);
+            chosen = open.Where(c => c.Seconds!.Value <= quickest + CheaperWithin).OrderBy(c => c.Option.Gil).ThenBy(c => c.Seconds).First().Option;
+        }
+        // Another zone with no time known for any aetheryte: the cheapest, as before there were times (the trip can't get there otherwise).
+        else if (without == null && options.Count > 0 && considered.All(c => c.Time == null)) chosen = options.MinBy(o => o.Gil);
+        return new TeleportPick(chosen, considered, teleportSeconds, without, without != null ? gilLeft : null);
+    }
+}
+
+/// <summary>The time from an aetheryte to a goal, from its sources in order (<see cref="TravelSource"/>).</summary>
+public static class TravelTimes
+{
+    /// <summary>The first source that answers, in the order given (the saved map, the shipped table, the straight line); null when none does.</summary>
+    public static Func<TeleportOption, TravelTime?> InOrder(params Func<TeleportOption, TravelTime?>?[] sources)
+        => option =>
+        {
+            foreach (var source in sources)
+                if (source?.Invoke(option) is { } time) return time;
+            return null;
+        };
+
+    /// <summary>The straight line from an aetheryte (across: the height of a map marker isn't known) to <paramref name="goal"/>.</summary>
+    public static Func<TeleportOption, TravelTime?> StraightTo(Vector3 goal, TripTimeModel times, bool mayFly)
+        => option => option.At is { } at ? new TravelTime(Straight(Across(at, goal), times, mayFly), TravelSource.Straight) : null;
+
+    /// <summary>
+    /// A trip of <paramref name="yalms"/> in a straight line, by the time model: run under <see cref="TripPlanner.RideFrom"/>, else mounted
+    /// and flown (with the take-off and the landing) where the character may fly in that zone, ridden where not.
+    /// </summary>
+    public static float Straight(float yalms, TripTimeModel times, bool mayFly)
+    {
+        if (yalms < TripPlanner.RideFrom) return yalms / times.RunSpeed;
+        return times.MountSeconds + (mayFly ? times.TakeOffSeconds + times.LandSeconds + yalms / times.FlySpeed : yalms / times.RideSpeed);
+    }
+
+    private static float Across(Vector3 a, Vector3 b) => Vector2.Distance(new Vector2(a.X, a.Z), new Vector2(b.X, b.Z));
+}

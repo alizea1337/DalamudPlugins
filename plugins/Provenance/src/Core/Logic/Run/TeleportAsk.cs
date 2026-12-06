@@ -1,0 +1,121 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
+using System.Threading;
+using System.Threading.Tasks;
+using Provenance.Core.Logic.Nav.Move;
+
+namespace Provenance.Core.Logic.Run;
+
+/// <summary>
+/// The teleport choice as a trip asks it (<see cref="TeleportChoice"/>): for a goal in another zone, which aetheryte to teleport to; for a
+/// goal in the zone the character is in, whether to teleport at all. The time from each aetheryte comes from the best source that answers
+/// (<see cref="TravelTimes"/>): the zone's map (a real plan, asked of the navigator, which may first have to load the zone's saved map),
+/// the shipped table, the straight line. The map's times are waited for at most <see cref="MapWait"/> seconds, polled every frame (the
+/// frame never waits); then the choice is made with what has come and the search still running is let go. Ticked on the framework
+/// thread; the answer stands once given.
+/// </summary>
+public sealed class TeleportAsk
+{
+    /// <summary>The map's times are waited for this long at most (a starting value: a big zone's saved map loads in about a second or two).</summary>
+    public const double MapWait = 3;
+
+    private readonly IReadOnlyList<TeleportOption> options;
+    private readonly Vector3 goal;
+    private readonly Vector3? here;
+    private readonly TripTimeModel times;
+    private readonly bool mayFly;
+    private readonly long? gilLeft;
+    private readonly float teleportSeconds;
+    private readonly Func<TeleportOption, TravelTime?>? table;
+    /// <summary>The places the map was asked about: the aetherytes with a known place, in order, then where the character stands (in the zone).</summary>
+    private readonly List<TeleportOption> asked;
+    private readonly Task<IReadOnlyList<float?>?>? mapTimes;
+    private readonly CancellationTokenSource cancel = new();
+    private readonly double until;
+    private bool late;
+
+    private TeleportAsk(IReadOnlyList<TeleportOption> options, Vector3 goal, Vector3? here, TripTimeModel times, bool mayFly, long? gilLeft,
+        Func<IReadOnlyList<Vector3>, CancellationToken, Task<IReadOnlyList<float?>?>?>? estimate, Func<TeleportOption, TravelTime?>? table, double now)
+    {
+        this.options = options;
+        this.goal = goal;
+        this.here = here;
+        this.times = times;
+        this.mayFly = mayFly;
+        this.gilLeft = gilLeft;
+        this.table = table;
+        teleportSeconds = here == null ? times.TeleportSeconds : times.InZoneTeleportSeconds;
+        asked = options.Where(o => o.At != null).ToList();
+        until = now + MapWait;
+        if (estimate == null) return;
+        var froms = asked.Select(o => o.At!.Value).ToList();
+        if (here is { } me) froms.Add(me);
+        try { mapTimes = estimate(froms, cancel.Token); }
+        catch (Exception e) when (e is InvalidOperationException or ObjectDisposedException) { mapTimes = null; }
+    }
+
+    /// <summary>For a goal in another zone: which of its unlocked aetherytes (<paramref name="options"/>) to teleport to.</summary>
+    /// <param name="mayFly">The character may fly in the goal's zone (its flight is unlocked there): the times go by flight.</param>
+    /// <param name="estimate">Asks the navigator for the map's times from each place, in order (null: no map to ask, or no navigator that has maps).</param>
+    /// <param name="table">The shipped table's time from an aetheryte (null: no table yet).</param>
+    public static TeleportAsk ToAnotherZone(IReadOnlyList<TeleportOption> options, Vector3 goal, TripTimeModel times, bool mayFly,
+        Func<IReadOnlyList<Vector3>, CancellationToken, Task<IReadOnlyList<float?>?>?>? estimate, Func<TeleportOption, TravelTime?>? table, double now)
+        => new(options, goal, null, times, mayFly, null, estimate, table, now);
+
+    /// <summary>
+    /// For a goal in the zone the character is in (standing at <paramref name="here"/>): whether to teleport to one of its aetherytes, held
+    /// to the run's gil limit (<paramref name="gilLeft"/>, null: none). Null where no teleport could save the 20 seconds, so nothing is asked:
+    /// the straight line from here takes less than that and the teleport together (short trips, the gathering hops), no aetheryte stands
+    /// nearer the goal than the character, or none is within the gil left.
+    /// </summary>
+    public static TeleportAsk? InThisZone(IReadOnlyList<TeleportOption> options, Vector3 here, Vector3 goal, TripTimeModel times, bool mayFly, long? gilLeft,
+        Func<IReadOnlyList<Vector3>, CancellationToken, Task<IReadOnlyList<float?>?>?>? estimate, Func<TeleportOption, TravelTime?>? table, double now)
+    {
+        var away = Across(here, goal);
+        if (TravelTimes.Straight(away, times, mayFly) < TeleportChoice.InZoneSaving + times.InZoneTeleportSeconds) return null;
+        if (!options.Any(o => o.At is { } at && Across(at, goal) < away && (gilLeft is not { } left || o.Gil <= left))) return null;
+        return new(options, goal, here, times, mayFly, gilLeft, estimate, table, now);
+    }
+
+    /// <summary>The choice, once made (null while it waits for the map's times).</summary>
+    public TeleportPick? Pick { get; private set; }
+
+    /// <summary>For the debug log: the choice, and whether the map's times came in time.</summary>
+    public string Line => (Pick?.Line ?? "teleport choice not made yet") + (late ? FormattableString.Invariant($" (the map didn't answer within {MapWait:0} s)") : "");
+
+    /// <summary>One frame: the choice once the map's times are in or the wait is over; null while it waits.</summary>
+    public TeleportPick? Tick(double now)
+    {
+        if (Pick != null) return Pick;
+        if (mapTimes is { IsCompleted: false })
+        {
+            if (now < until) return null;
+            late = true;
+            cancel.Cancel();
+        }
+        var map = mapTimes is { IsCompletedSuccessfully: true, Result: { } answered } ? answered : null;
+        Func<TeleportOption, TravelTime?>? fromMap = map == null ? null : o =>
+        {
+            var i = asked.IndexOf(o);
+            return i >= 0 && i < map.Count && map[i] is { } s ? new TravelTime(s, TravelSource.Map) : null;
+        };
+        var timeFrom = TravelTimes.InOrder(fromMap, table, TravelTimes.StraightTo(goal, times, mayFly));
+        TravelTime? without = null;
+        if (here is { } me)
+            without = map is { Count: > 0 } && map.Count == asked.Count + 1 && map[^1] is { } w
+                ? new TravelTime(w, TravelSource.Map)
+                : new TravelTime(TravelTimes.Straight(Across(me, goal), times, mayFly), TravelSource.Straight);
+        Pick = TeleportChoice.Choose(options, timeFrom, teleportSeconds, without, gilLeft);
+        return Pick;
+    }
+
+    /// <summary>The trip no longer needs the choice (cancelled, or a new trip): the map's search still running is let go.</summary>
+    public void Cancel()
+    {
+        if (!cancel.IsCancellationRequested) cancel.Cancel();
+    }
+
+    private static float Across(Vector3 a, Vector3 b) => Vector2.Distance(new Vector2(a.X, a.Z), new Vector2(b.X, b.Z));
+}

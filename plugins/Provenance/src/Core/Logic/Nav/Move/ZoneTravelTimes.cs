@@ -1,0 +1,63 @@
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+using System.Threading;
+using System.Threading.Tasks;
+using Provenance.Core.Logic.Nav.Maps;
+
+namespace Provenance.Core.Logic.Nav.Move;
+
+/// <summary>
+/// The teleport choice's map times (<see cref="MapTravelTimes"/>) in game: on the live map for the zone the character is in (its waits held
+/// short, <see cref="LiveWait"/>), on the zone's saved map for another zone (<see cref="NavMaps.SavedMaps"/>, loaded within its budget and
+/// kept for the session). Everything runs on the thread pool, one question at a time (a saved map loaded for one is never let go under
+/// another); the caller waits for the answer a bounded time and goes on without it.
+/// </summary>
+public sealed class ZoneTravelTimes(NavMaps maps, Action<string> log)
+{
+    /// <summary>On the live map, all the plans of one question wait this long at most for tiles (unbuilt ground far off: no time from there).</summary>
+    public static readonly TimeSpan LiveWait = TimeSpan.FromSeconds(2);
+
+    /// <summary>A place is put on the ground within this across and this up or down (a map marker's height isn't known).</summary>
+    private const float SnapAcross = 6f, SnapRise = 300f;
+
+    private readonly SemaphoreSlim gate = new(1, 1);
+
+    /// <summary>
+    /// The planned seconds from each of <paramref name="froms"/> to <paramref name="goal"/> in <paramref name="zone"/> (null for one with no
+    /// way found), or null for all when the zone has no map to plan on (not saved, too big, damaged).
+    /// </summary>
+    public Task<IReadOnlyList<float?>?> Estimate(uint zone, Vector3 goal, float range, IReadOnlyList<Vector3> froms, bool mayFly, TripTimeModel times,
+        CancellationToken cancel)
+        => Task.Run(async () =>
+        {
+            await gate.WaitAsync(cancel).ConfigureAwait(false);
+            try
+            {
+                if (zone == maps.Territory && maps.Ground != null)
+                {
+                    var live = new NavTripMaps(maps, LiveWait);
+                    return await MapTravelTimes.Estimate(live, p => maps.Nearest(p, SnapAcross, SnapRise, walkOnly: true) is { IsReady: true, Value: { } at } ? at : null,
+                        froms, goal, range, mayFly, times, cancel).ConfigureAwait(false);
+                }
+                if (maps.SavedMaps.Get(zone) is not { } loaded) return null;
+                var saved = new LoadedTripMaps(loaded.Ground, loaded.Air, loaded.Fixes);
+                return await MapTravelTimes.Estimate(saved, p => loaded.Ground.Nearest(p, SnapAcross, SnapRise, walkOnly: true),
+                    froms, goal, range, mayFly, times, cancel).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception e)
+            {
+                // Nothing may escape into the game: the choice goes on with the next source.
+                log($"zone {zone}: the teleport choice's map times failed ({e.GetType().Name})");
+                return null;
+            }
+            finally
+            {
+                gate.Release();
+            }
+        }, cancel);
+}

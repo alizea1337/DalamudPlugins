@@ -62,6 +62,8 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
     private readonly TripDriver driver;
     private readonly MoveMeasures measures;
     private readonly SpeedBook speeds;
+    /// <summary>The teleport choice's map times (another zone's saved map, or this zone's live one).</summary>
+    private readonly ZoneTravelTimes travelTimes;
     private readonly Stopwatch clock = Stopwatch.StartNew();
     private readonly Stopwatch sinceLegacy = new();
     private readonly Stopwatch sinceOther = new();
@@ -109,6 +111,7 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
         maps = navigation.Maps;
         measures = navigation.Experience.Measures;
         speeds = navigation.Experience.Speeds;
+        travelTimes = new ZoneTravelTimes(maps, line => DebugLog.Write("travel", line));
         driver = new TripDriver(OpenAhead, Environment.TickCount, navigation.Experience.Trips, measures, speeds);
         try
         {
@@ -910,8 +913,22 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
     /// trip doesn't press it).
     /// </summary>
     private TripTimeModel TimeModel()
-        => speeds.Apply(measures.Times(TripSense.ReadManualTakeOff(ControlSetting(UiControlOption.FlyingControlType))), NavigationExperience.Character, saidZone)
-            with { SprintSeconds = !Services.Condition[ConditionFlag.InCombat] && SprintReady() ? TripTimeModel.SprintDuration : 0 };
+        => TimesIn(saidZone) with { SprintSeconds = !Services.Condition[ConditionFlag.InCombat] && SprintReady() ? TripTimeModel.SprintDuration : 0 };
+
+    /// <summary>
+    /// The time model for trips in <paramref name="zone"/>, read on the framework thread: the movement values measured on this PC (the take-off
+    /// time of the game's take-off mode) and this character's speeds in that zone from the speed book. No Sprint: whether it will be ready
+    /// isn't known (<see cref="TimeModel"/> adds it for a plan asked now).
+    /// </summary>
+    public TripTimeModel TimesIn(uint zone)
+        => speeds.Apply(measures.Times(TripSense.ReadManualTakeOff(ControlSetting(UiControlOption.FlyingControlType))), NavigationExperience.Character, zone);
+
+    /// <summary>
+    /// For the teleport choice (<see cref="Travel"/>): the planned seconds from each place to a goal in a zone, on its live map or its saved
+    /// one (<see cref="ZoneTravelTimes"/>), on the thread pool. None while the own maps are off.
+    /// </summary>
+    public Task<IReadOnlyList<float?>?>? TravelTimes(uint zone, Vector3 goal, float range, IReadOnlyList<Vector3> froms, bool mayFly, CancellationToken cancel)
+        => maps.Enabled ? travelTimes.Estimate(zone, goal, range, froms, mayFly, TimesIn(zone), cancel) : null;
 
     /// <summary>
     /// Everything the planner is asked, for the debug log: the seed, exact mode, which map it plans on (the ground map's

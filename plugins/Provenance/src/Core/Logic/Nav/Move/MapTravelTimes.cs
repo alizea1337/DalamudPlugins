@@ -1,0 +1,42 @@
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace Provenance.Core.Logic.Nav.Move;
+
+/// <summary>
+/// How long the trip from each of several places (the aetherytes of a zone, the character) to a goal takes on a zone's map: a real plan
+/// by the trip planner (<see cref="TripPlanner"/>, exact mode: the best way, no draw) and its time model, so a mountain in the way or a
+/// cliff the goal sits on counts as it does on the trip itself. The teleport choice's best source (<see cref="TravelSource.Map"/>).
+/// </summary>
+public static class MapTravelTimes
+{
+    /// <summary>
+    /// The planned seconds from each of <paramref name="froms"/> (in order), null where the place has no ground on the map near it, the
+    /// plan fails or it ends short of the goal. Each place and the goal are put on the map's ground first (<paramref name="onGround"/>:
+    /// the height of an aetheryte from its map marker isn't known).
+    /// </summary>
+    /// <param name="mayFly">The character may fly in the zone (its flight is unlocked there): the plan flies where that is quicker.</param>
+    public static async Task<IReadOnlyList<float?>> Estimate(ITripMaps maps, Func<Vector3, Vector3?> onGround, IReadOnlyList<Vector3> froms, Vector3 goal,
+        float range, bool mayFly, TripTimeModel times, CancellationToken cancel)
+    {
+        var seconds = new float?[froms.Count];
+        if (onGround(goal) is not { } to) return seconds;
+        for (var i = 0; i < froms.Count; i++)
+        {
+            cancel.ThrowIfCancellationRequested();
+            if (onGround(froms[i]) is not { } from) continue;
+            var request = new TripRequest(from, to, MathF.Max(range, 1f), MayFly: mayFly, MayMount: true, Mounted: false, Flying: false, Diving: false)
+            {
+                ExactLanding = true,
+            };
+            var plan = await TripPlanner.Plan(maps, request, cancel, variation: TripVariation.ExactMode, times: times).ConfigureAwait(false);
+            if (plan.Failure != null || plan.Legs.Count == 0 || plan.Legs[^1].Points.Count == 0) continue;
+            if (!TripPlanner.GetsThere(plan.Legs[^1].Points[^1], to, request.Range)) continue;
+            seconds[i] = plan.Seconds;
+        }
+        return seconds;
+    }
+}

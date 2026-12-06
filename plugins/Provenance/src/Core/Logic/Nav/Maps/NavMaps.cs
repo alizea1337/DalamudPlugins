@@ -45,6 +45,21 @@ public sealed class NavMaps : INavMaps, IDisposable
 
     public NavMaps(MapEnvironment env) => this.env = env;
 
+    private SavedZoneMaps? saved;
+
+    /// <summary>
+    /// Other zones' saved maps, loaded for the teleport choice (<see cref="Move.ZoneTravelTimes"/>), within a quarter of the map building's
+    /// memory budget (<see cref="MapEnvironment.MemoryBudget"/>): 128 MB, about two big zones' maps. A zone the character enters is let go
+    /// (its live map answers there).
+    /// </summary>
+    public SavedZoneMaps SavedMaps
+    {
+        get
+        {
+            lock (gate) return saved ??= new SavedZoneMaps(env.Store, env.Ground, env.Fixes, env.MemoryBudget / 4, line => env.Log(line));
+        }
+    }
+
     /// <summary>"Use Provenance's own navigation": off builds nothing and answers <see cref="NavStatus.Off"/>.</summary>
     public bool Enabled
     {
@@ -292,6 +307,7 @@ public sealed class NavMaps : INavMaps, IDisposable
         {
             StopCurrent(save: true);
             layout = zone;
+            saved?.Forget(zone.Territory);
             unmappedWard = 0;
             wardIdentityUnknown = false;
             yardPending = zone.OutdoorWard && zone.Yard == null;
@@ -393,6 +409,7 @@ public sealed class NavMaps : INavMaps, IDisposable
             {
                 foreach (var s in ending) s.Settled.WaitOne(TimeSpan.FromSeconds(5));
                 env.Store?.Clear();
+                saved?.ForgetAll();
                 env.Log("saved maps cleared");
             }
             catch (Exception e)
@@ -489,6 +506,7 @@ public sealed class NavMaps : INavMaps, IDisposable
             StopCurrent(save: false);
             all = new List<MapSession>(stopping);
         }
+        saved?.Dispose();
         foreach (var s in all) s.Stop(save: false);
         if (!WaitSettled(UnloadWait)) env.Log("a map thread was still ending when Provenance unloaded");
     }
