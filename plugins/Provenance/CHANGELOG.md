@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.36.2
+
+**Buying at the scrip exchange works again**
+
+- **Scrip exchange.** Items that don't stack (such as the folklore tomes at Rowena's representative) weren't recognised in the exchange list, so the run stopped with "Couldn't find … in the exchange". Each row is now checked against the shop's own entry (item, amount and price) before anything is bought, and the debug log says what the window listed when a purchase doesn't go through.
+
 ## 0.36.1
 
 **Scrip exchange no longer crashes the game, and starting with full bags**
