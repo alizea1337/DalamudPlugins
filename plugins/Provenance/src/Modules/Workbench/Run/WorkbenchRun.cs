@@ -151,7 +151,7 @@ internal sealed class WorkbenchRun : IActivity
         }
         var actions = CraftingLog.ActionsFor(CraftingLog.ActiveMission, recipe.RecipeId);
         Begin(recipe, count, [new CraftJob(recipe, count, true, null, Cosmic: true, UseConsumables: core.Config.Workbench.UseConsumables,
-            SteadyHand: actions.SteadyHand, MaterialMiracle: actions.MaterialMiracle, ShareSteadyHand: true)], $"cosmic, mission {CraftingLog.ActiveMission}, full quality");
+            SteadyHand: actions.SteadyHand, MaterialMiracle: actions.MaterialMiracle, ShareSteadyHand: true, UseLiveCharges: true)], $"cosmic, mission {CraftingLog.ActiveMission}, full quality");
         Note(L($"Crafting {count}× {catalog.ItemName(recipe.ItemId)} in the Cosmic crafting log, for full quality."));
         return null;
     }

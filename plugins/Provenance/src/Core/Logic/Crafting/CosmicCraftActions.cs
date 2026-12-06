@@ -24,8 +24,17 @@ public readonly record struct CosmicCraftActions(int SteadyHand, int MaterialMir
     }
 
     public static int Remaining(int granted, int live) => Math.Max(0, Math.Min(granted, live));
+
+    // The expedition can set a total budget. A standalone batch follows the slot when mastery targets refill it.
+    public static int Allowance(int granted, int spent, bool useLiveCharges)
+        => useLiveCharges ? granted : Math.Max(0, granted - spent);
+
+    public static SteadyHandConfirmation ConfirmSteadyHand(int before, int step, bool effect, bool expired)
+        => before >= 0 && step == before + 1 && effect ? SteadyHandConfirmation.Applied
+            : expired ? SteadyHandConfirmation.Unconfirmed : SteadyHandConfirmation.Wait;
 }
 
+public enum SteadyHandConfirmation { Wait, Applied, Unconfirmed }
 public enum MiracleDecision { Wait, Use, Confirmed, Skip }
 
 /// <summary>A submitted action takes no synthesis step. Wait for the game to acknowledge it before reacting to the new condition.</summary>

@@ -45,4 +45,35 @@ public class CosmicCraftActionTests
         Assert.Equal(MiracleDecision.Wait, MiracleOpening.Decide(null, -1, false, false, false));
         Assert.Equal(MiracleDecision.Skip, MiracleOpening.Decide(null, -1, false, false, true));
     }
+
+    [Fact]
+    public void RefilledDutySlotCanServeTheThirdCraftOfTheSameWorkbenchBatch()
+    {
+        Assert.Equal(0, CosmicCraftActions.Allowance(2, 2, useLiveCharges: false));
+        var allowance = CosmicCraftActions.Allowance(2, 2, useLiveCharges: true);
+        Assert.Equal(0, CosmicCraftActions.Remaining(allowance, 0));
+        Assert.Equal(2, CosmicCraftActions.Remaining(allowance, 2));
+        Assert.Equal(0, CosmicCraftActions.Allowance(0, 0, useLiveCharges: true));
+    }
+
+    [Theory]
+    [InlineData(2, 2, false, false, SteadyHandConfirmation.Wait)]
+    [InlineData(2, 2, true, true, SteadyHandConfirmation.Unconfirmed)]
+    [InlineData(2, 3, false, false, SteadyHandConfirmation.Wait)]
+    [InlineData(2, 3, false, true, SteadyHandConfirmation.Unconfirmed)]
+    [InlineData(2, 3, true, true, SteadyHandConfirmation.Applied)]
+    [InlineData(2, 4, true, true, SteadyHandConfirmation.Unconfirmed)]
+    public void SteadyHandRequiresItsSynthesisStepAndStatus(int before, int step, bool effect, bool expired, SteadyHandConfirmation expected)
+        => Assert.Equal(expected, CosmicCraftActions.ConfirmSteadyHand(before, step, effect, expired));
+
+    [Fact]
+    public void UseASolverAnswerOnlyForTheStepAndReadingItWasRequestedFor()
+    {
+        var start = default(CraftReading) with { Quality = 200, Cp = 540, ConditionCode = 1 };
+        Assert.Equal(ReplanValidity.Current, Replanning.CheckStep(3, start, 3, start));
+        Assert.Equal(ReplanValidity.ReadAgain, Replanning.CheckStep(3, start, 3, start with { ConditionCode = 5 }));
+        Assert.Equal(ReplanValidity.ReadAgain, Replanning.CheckStep(3, start, 3, start with { Cp = 510 }));
+        Assert.Equal(ReplanValidity.StepChanged, Replanning.CheckStep(3, start, 4, start));
+        Assert.Equal(ReplanValidity.StepChanged, Replanning.CheckStep(3, start, -1, default));
+    }
 }

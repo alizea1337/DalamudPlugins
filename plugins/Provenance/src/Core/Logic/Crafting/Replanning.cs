@@ -11,6 +11,7 @@ namespace Provenance.Core.Logic.Crafting;
 public sealed record ServeReady(int Ms, int InitialQuality, int RecipeMaxQuality, SimSettings? Settings);
 
 public enum ServeOutcome { Solved, NoSolution, Error }
+public enum ReplanValidity { Current, ReadAgain, StepChanged }
 
 /// <summary>What raphael-cli's serve mode answered to one <c>solve</c>.</summary>
 /// <param name="Id">The request's id; 0 for an error that names none.</param>
@@ -116,6 +117,10 @@ public static class ServeProtocol
 /// </summary>
 public static class Replanning
 {
+    public static ReplanValidity CheckStep(int requestedStep, CraftReading requested, int step, CraftReading live)
+        => step < 0 || step != requestedStep ? ReplanValidity.StepChanged
+            : live == requested ? ReplanValidity.Current : ReplanValidity.ReadAgain;
+
     /// <summary>How long a step waits for Raphael's answer before the cheap reaction takes it.</summary>
     public static readonly TimeSpan Wait = TimeSpan.FromSeconds(6);
 
