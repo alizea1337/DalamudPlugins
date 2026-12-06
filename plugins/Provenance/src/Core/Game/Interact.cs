@@ -97,11 +97,9 @@ internal static unsafe class Interact
     }
 
     /// <summary>
-    /// Talks to the NPC or uses the object. With Provenance's own navigation, the clicks are guarded
-    /// (<see cref="TalkTries"/>): at most one a second, and after the game's "Unable to execute action from this
-    /// location." none from the same spot; the character steps nearer instead (once or twice), and in the end gives up
-    /// (<see cref="Refusal"/> says why). True when the game starts the interaction. With vnavmesh it clicks every time it's asked,
-    /// as it always did.
+    /// Talks to the NPC or uses the object. The clicks are guarded (<see cref="TalkTries"/>): at most one a second, and after
+    /// the game's "Unable to execute action from this location." none from the same spot; the character steps nearer instead
+    /// (once or twice), and in the end gives up (<see cref="Refusal"/> says why). True when the game starts the interaction.
     /// </summary>
     /// <param name="travels">Talking to it can take the character elsewhere (an aetheryte, a door, an innkeeper, a ferry NPC).</param>
     /// <param name="mayRide">
@@ -117,7 +115,7 @@ internal static unsafe class Interact
     {
         // Seated, the game refuses the click: no click goes out, the character stands up first and the caller tries again.
         if (Seat.StandFirst("talking to " + o.Name.TextValue)) return null;
-        var guarded = Navigator.IsOwn && Services.Objects.LocalPlayer is { } me ? me.Position : (Vector3?)null;
+        var guarded = Services.Objects.LocalPlayer is { } me ? me.Position : (Vector3?)null;
         if (guarded is { } from && !Guard(o, from, mayRide)) return null;
         if (travels) MoveIntent.Expect(30, "talking to " + o.Name.TextValue);
         var ts = TargetSystem.Instance();
@@ -217,10 +215,10 @@ internal static unsafe class Interact
 
     /// <summary>
     /// The clicks on this NPC or object were given up on (the game kept refusing, nowhere nearer to try from): why,
-    /// in plain words, for the caller's own failure message. Null when they weren't, and always with vnavmesh.
+    /// in plain words, for the caller's own failure message. Null when they weren't.
     /// </summary>
     public static string? Refusal(IGameObject o)
-        => Navigator.IsOwn && Services.Objects.LocalPlayer is { } me ? Tries.GivenUp(o.GameObjectId, me.Position, DateTime.UtcNow, OnMount) : null;
+        => Services.Objects.LocalPlayer is { } me ? Tries.GivenUp(o.GameObjectId, me.Position, DateTime.UtcNow, OnMount) : null;
 
     /// <summary>Stops the guarded walk for this interaction when its window opens or the visit ends.</summary>
     public static void StopApproach(ulong actor)

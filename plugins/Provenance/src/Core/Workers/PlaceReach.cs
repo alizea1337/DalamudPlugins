@@ -64,7 +64,7 @@ internal static unsafe class PlaceReach
         return s.Territory != 0 && Services.ClientState.TerritoryType == s.Territory;
     }
 
-    internal static bool Furnished(SavedPlace place) => Navigator.IsOwn && place.InHousingWard && place.HasPoint
+    internal static bool Furnished(SavedPlace place) => place.InHousingWard && place.HasPoint
         && UseOf(place.District) == SafeZones.HousingDistrict;
 
     internal static YardVisit? WardHere()

@@ -22,7 +22,7 @@ public class TravelLegTests
         driver.Go(request, 132, 0);
         var id = driver.ActiveRequest;
         var window = driver.Trip!.InitialPlanWindow;
-        leg.Issued(id, null, request.To, request.Floor);
+        leg.Issued(id, request.To, request.Floor);
         Assert.Equal(RoutePlanStep.Wait, driver.CheckPlanWindow(ref window, RouteCoverage.MissingTiles, 19, null, 50, out _));
         Assert.Equal(RoutePlanStep.Plan, driver.CheckPlanWindow(ref window, RouteCoverage.MissingTiles, 20, null, 51, out _));
         leg.ObserveRoute(id, false, true, request.From, DateTime.UnixEpoch.AddSeconds(20));
@@ -82,7 +82,7 @@ public class TravelLegTests
         var npc = marker + 8 * Vector3.UnitX;
         var request = new TripRequest(Vector3.Zero, marker, 1, false, false, false, false, false) { Floor = RouteFloor.Nearby };
         driver.Go(request, 132, 0);
-        leg.Issued(driver.ActiveRequest, null, marker, request.Floor);
+        leg.Issued(driver.ActiveRequest, marker, request.Floor);
         driver.Planned(new TripPlan([new TripLeg(LegKind.Walk, [Vector3.Zero, marker])], false, "", null), 0);
         Assert.True(leg.FollowsMarker(driver.ActiveRequest));
         var seen = request with { From = marker - Vector3.UnitZ, To = npc, Floor = RouteFloor.Exact };
@@ -90,7 +90,7 @@ public class TravelLegTests
         var trip = driver.Trip!;
         var owner = trip.Request;
         var id = driver.ActiveRequest;
-        leg.Issued(id, null, npc, seen.Floor);
+        leg.Issued(id, npc, seen.Floor);
         var window = RoutePlanWindow.ForTrip(trip, 1);
         driver.CheckPlanWindow(ref window, coverage, 1, null, 50, out _);
         var now = expire ? 21 : 2;
@@ -116,14 +116,14 @@ public class TravelLegTests
     {
         var leg = new TravelLeg();
         var start = 30 * Vector3.UnitZ;
-        leg.Issued(1, null, start, RouteFloor.Exact);
+        leg.Issued(1, start, RouteFloor.Exact);
         TravelMapStep Observe(ulong id, float offset, int millisecondsSinceIssue) =>
             leg.MapStep(id, true, true, null, start + offset * Vector3.UnitX, RouteFloor.Exact,
                 TimeSpan.FromMilliseconds(millisecondsSinceIssue));
         Assert.Equal(TravelMapStep.Wait, Observe(1, 0.3f, 260));
         Assert.Equal(TravelMapStep.Wait, Observe(1, 1, 300));
         Assert.Equal(TravelMapStep.UpdateGoal, Observe(1, 1.5f, 310));
-        leg.Issued(2, null, start + 1.5f * Vector3.UnitX, RouteFloor.Exact);
+        leg.Issued(2, start + 1.5f * Vector3.UnitX, RouteFloor.Exact);
         Assert.Equal(TravelMapStep.Wait, Observe(2, 3, 10));
         Assert.Equal(TravelMapStep.Wait, Observe(2, 4, 249));
         Assert.Equal(TravelMapStep.UpdateGoal, Observe(2, 5, 250));
@@ -136,7 +136,7 @@ public class TravelLegTests
         var driver = new TripDriver();
         var request = new TripRequest(Vector3.Zero, 30 * Vector3.UnitZ, 1, false, false, false, false, false);
         driver.Go(request, 132, 0);
-        leg.Issued(driver.ActiveRequest, null, request.To, RouteFloor.Exact);
+        leg.Issued(driver.ActiveRequest, request.To, RouteFloor.Exact);
         foreach (var now in new[] { 4, 9, 14, 19 })
         {
             var live = request.To + 5 * Vector3.UnitX;
@@ -144,7 +144,7 @@ public class TravelLegTests
                 leg.MapStep(driver.ActiveRequest, true, true, null, live, RouteFloor.Exact, TravelLeg.ReissueEvery));
             request = request with { To = live };
             driver.Go(request, 132, now, waitingForMap: true);
-            leg.Issued(driver.ActiveRequest, null, live, RouteFloor.Exact);
+            leg.Issued(driver.ActiveRequest, live, RouteFloor.Exact);
         }
         Assert.Equal(RoutePlanStep.Plan, driver.Trip!.InitialPlanWindow.Decide(RouteCoverage.MissingTiles, 20));
         Assert.Equal(new Vector3(20, 0, 30), driver.Trip.Request.To);
@@ -160,7 +160,7 @@ public class TravelLegTests
         var request = new TripRequest(Vector3.Zero, guess, 2, false, false, false, false, false) { Floor = RouteFloor.Nearby };
         driver.Go(request, 132, 0);
         var trip = driver.Trip!;
-        leg.Issued(driver.ActiveRequest, null, guess, request.Floor);
+        leg.Issued(driver.ActiveRequest, guess, request.Floor);
         Assert.Equal(RoutePlanStep.Plan, trip.InitialPlanWindow.Decide(RouteCoverage.MissingTiles, 20));
         var floor = guess + 12 * Vector3.UnitY;
         trip.UpdatePlanningRequest(request with { To = floor });
@@ -171,7 +171,7 @@ public class TravelLegTests
         Assert.Equal(GoResult.Retargeted, driver.Go(request, 132, 21).Result);
         Assert.Same(trip, driver.Trip);
         Assert.Equal(RoutePlanStep.Plan, driver.Trip!.InitialPlanWindow.Decide(RouteCoverage.MissingTiles, 21));
-        leg.Issued(driver.ActiveRequest, null, enemy, RouteFloor.Exact);
+        leg.Issued(driver.ActiveRequest, enemy, RouteFloor.Exact);
         Assert.Equal(TravelMapStep.Continue, leg.MapStep(driver.ActiveRequest, false, true, null, enemy + Vector3.UnitX, RouteFloor.Exact, TravelLeg.ReissueEvery));
         Assert.Equal(TravelMapStep.UpdateGoal, leg.MapStep(driver.ActiveRequest, false, true, null, enemy + 4 * Vector3.UnitX, RouteFloor.Exact, TravelLeg.ReissueEvery));
     }
@@ -182,11 +182,11 @@ public class TravelLegTests
         var leg = new TravelLeg();
         var issued = new Vector3(30, 2, 20);
         var higher = issued + 12 * Vector3.UnitY;
-        leg.Issued(7, null, issued, RouteFloor.Nearby);
+        leg.Issued(7, issued, RouteFloor.Nearby);
         Assert.Equal(TravelMapStep.Wait, leg.MapStep(7, true, true, null, higher, RouteFloor.Nearby, TravelLeg.ReissueEvery));
         Assert.Equal(TravelMapStep.Continue, leg.MapStep(7, false, true, null, higher, RouteFloor.Nearby, TravelLeg.ReissueEvery));
         Assert.Equal(TravelMapStep.UpdateGoal, leg.MapStep(7, true, true, null, higher + 2 * Vector3.UnitX, RouteFloor.Nearby, TravelLeg.ReissueEvery));
-        leg.Issued(8, null, issued, RouteFloor.Exact);
+        leg.Issued(8, issued, RouteFloor.Exact);
         Assert.Equal(TravelMapStep.UpdateGoal, leg.MapStep(8, true, true, null, higher, RouteFloor.Exact, TravelLeg.ReissueEvery));
     }
 
@@ -196,7 +196,7 @@ public class TravelLegTests
         var leg = new TravelLeg();
         var issued = new Vector3(30, 2, 20);
         var atCruiseHeight = issued + 18 * Vector3.UnitY;
-        leg.Issued(7, null, issued, RouteFloor.Nearby);
+        leg.Issued(7, issued, RouteFloor.Nearby);
         Assert.False(leg.GoalMoved(issued, atCruiseHeight, RouteFloor.Nearby, 3));
         Assert.True(leg.GoalMoved(issued, atCruiseHeight + 4 * Vector3.UnitX, RouteFloor.Nearby, 3));
         Assert.Equal(issued, leg.MarkerHint(7, atCruiseHeight));
@@ -217,7 +217,7 @@ public class TravelLegTests
     {
         var leg = new TravelLeg();
         var guess = new Vector3(12, 0, 40);
-        leg.Issued(1, null, guess, RouteFloor.Nearby);
+        leg.Issued(1, guess, RouteFloor.Nearby);
         Assert.Null(leg.GroundFor(1));
         var higher = guess + 12 * Vector3.UnitY;
         Assert.Equal(higher, leg.GroundFor(1, higher));
@@ -238,7 +238,7 @@ public class TravelLegTests
         Assert.Equal(floor, leg.MarkerArrival(null, false, false, guess, floor));
         Assert.False(TravelLeg.InArrivalRange(me, floor, 2, 10));
         Assert.True(TravelLeg.InArrivalRange(floor, floor, 2, 10));
-        leg.Issued(7, null, guess, RouteFloor.Nearby);
+        leg.Issued(7, guess, RouteFloor.Nearby);
         Assert.Null(leg.MarkerArrival(7, true, false, guess, null));
         Assert.Equal(guess, leg.MarkerArrival(7, false, false, guess, null));
         Assert.Equal(guess, leg.MarkerArrival(null, false, true, guess, null));
@@ -255,7 +255,7 @@ public class TravelLegTests
         var start = DateTime.UnixEpoch;
         var request = new TripRequest(me, goal, 1, false, false, false, false, false);
         driver.Go(request, 132, 0);
-        leg.Issued(driver.ActiveRequest, null, goal, RouteFloor.Exact);
+        leg.Issued(driver.ActiveRequest, goal, RouteFloor.Exact);
         Assert.Equal(TravelMapStep.Wait, leg.MapStep(driver.ActiveRequest, true, true, null, goal, RouteFloor.Exact, TravelLeg.ReissueEvery));
         leg.ObserveRoute(driver.ActiveRequest, true, true, me, start.AddSeconds(19));
         leg.ObserveRoute(driver.ActiveRequest, false, driver.Pathfinding, me, start.AddSeconds(20));
@@ -286,7 +286,7 @@ public class TravelLegTests
             var now = start.AddSeconds(second);
             Assert.False(leg.Stalled(me, now, allowance, out _));
             driver.Go(request, 132, second);
-            leg.Issued(driver.ActiveRequest, null, goal, RouteFloor.Exact);
+            leg.Issued(driver.ActiveRequest, goal, RouteFloor.Exact);
             Assert.Equal(TravelMapStep.Continue, leg.MapStep(driver.ActiveRequest, false, driver.Pathfinding,
                 null, goal, RouteFloor.Exact, TravelLeg.ReissueEvery));
             leg.ObserveRoute(driver.ActiveRequest, false, driver.Pathfinding, me, now.AddMilliseconds(50));
@@ -306,7 +306,7 @@ public class TravelLegTests
         {
             var now = DateTime.UnixEpoch.AddSeconds(25 * id);
             Assert.False(leg.Stalled(Vector3.Zero, now, TimeSpan.FromSeconds(8), out _));
-            leg.Issued(id, null, goal, RouteFloor.Exact);
+            leg.Issued(id, goal, RouteFloor.Exact);
             Assert.Equal(TravelMapStep.Continue, leg.MapStep(id, false, true, null, goal, RouteFloor.Exact, TravelLeg.ReissueEvery));
             Assert.Equal(TravelMapStep.Wait, leg.MapStep(id, true, true, null, goal, RouteFloor.Exact, TravelLeg.ReissueEvery));
             Assert.Equal(TravelMapStep.Continue, leg.MapStep(null, false, false, id + 1, goal, RouteFloor.Exact, TravelLeg.ReissueEvery));
@@ -321,8 +321,10 @@ public class TravelLegTests
     {
         var ledge = new Vector3(-56, 8, 32);
         var lowerFloor = new Vector3(-61, 0, 36);
-        var leg = new TravelLeg(1, ledge);
-        Assert.Equal(ledge, leg.GroundFor(1) ?? lowerFloor);
+        var leg = new TravelLeg();
+        leg.Issued(1, new Vector3(-56, 0, 32), RouteFloor.Nearby);
+        Assert.Equal(ledge, leg.GroundFor(1, ledge));
+        Assert.Equal(ledge, leg.GroundFor(1, lowerFloor));
         Assert.Null(leg.GroundFor(null));
         Assert.Null(leg.GroundFor(2));
     }
@@ -330,19 +332,11 @@ public class TravelLegTests
     [Fact]
     public void ATargetInViewOrASeparateLandingLegHasNoFixedFloor()
     {
-        Assert.Null(new TravelLeg(1, null).GroundFor(1));
-        Assert.Null(new TravelLeg(null, Vector3.Zero).GroundFor(null));
+        var inView = new TravelLeg();
+        inView.Issued(1, Vector3.Zero, RouteFloor.Exact);
+        Assert.Null(inView.GroundFor(1, Vector3.UnitY));
+        Assert.Null(new TravelLeg().GroundFor(null, Vector3.UnitY));
     }
-
-    [Theory]
-    [InlineData(true, false, true, true)] // Bo Zu, on foot with flight unlocked
-    [InlineData(false, false, true, false)]
-    [InlineData(false, true, true, true)]
-    [InlineData(true, false, false, false)]
-    [InlineData(true, true, false, false)]
-    public void ARouteCanIncludeTakeoffIfTheNavigatorCanMountOrThePlayerIsMounted(
-        bool navigatorCanMount, bool mounted, bool flightUnlocked, bool expected)
-        => Assert.Equal(expected, TravelLeg.MayTakeOff(navigatorCanMount, mounted, flightUnlocked));
 
     /// <summary>
     /// Travel walking to a node it gathers from within 2.8 (the trip asked for 1.8) on foot, frame by frame, as it asks each frame

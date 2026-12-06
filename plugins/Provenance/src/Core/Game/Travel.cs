@@ -701,8 +701,7 @@ internal sealed unsafe partial class Travel
 
             case State.WaitingForMap:
                 var mapProblem = Navigator.ReadinessProblem;
-                Status = mapProblem ?? (Navigator.IsOwn ? L($"Waiting for {Navigator.MapName} of this area ({Navigator.BuildProgress:P0})")
-                    : L($"Waiting for {Navigator.MapName} of this area"));
+                Status = mapProblem ?? L($"Waiting for {Navigator.MapName} of this area ({Navigator.BuildProgress:P0})");
                 if (Navigator.Ready)
                 {
                     // The aethernet first where a hop is quicker than the walk. Not while carrying something on foot, or riding a
@@ -740,15 +739,15 @@ internal sealed unsafe partial class Travel
     /// on ground joined on foot to the goal itself (<see cref="Logic.Nav.Move.TripPlanner"/>), and when it comes down
     /// elsewhere (a roof or a ledge beside the goal) it walks off a small drop or takes off again. Nothing else cuts in
     /// meanwhile: no arriving in the air, no coming down on the floor at the target, no stepping in to talk. Working out
-    /// a way from the ground, or walking, isn't landing. With vnavmesh never.
+    /// a way from the ground, or walking, isn't landing.
     /// </summary>
-    public static bool OwnTripLanding => Navigator.IsOwn && Navigator.Busy && (Navigator.Landing || Services.Condition[ConditionFlag.InFlight]);
+    public static bool OwnTripLanding => Navigator.Busy && (Navigator.Landing || Services.Condition[ConditionFlag.InFlight]);
 
     /// <summary>Keep the navigator's request ID so a transport event on this walk can run until its own deadline.</summary>
     /// <param name="openSpot">The walk heads for the open spot near a target under a roof (or its door), or out of a building: a flight lands on it as found.</param>
     /// <param name="rideFollows">Travel mounts up straight after this walk (a walk out of a building): no Sprint on it.</param>
     /// <param name="rise">How far above or below the destination the walk counts as there (<see cref="WalkRise"/>); 0: the navigator's usual.</param>
-    private bool MoveTo(Vector3 destination, bool fly, bool mayMount = true, float? within = null, bool fixedGround = false,
+    private bool MoveTo(Vector3 destination, bool fly, bool mayMount = true, float? within = null,
         RouteFloor floor = RouteFloor.Exact, bool followTarget = false, bool variedEnd = false, bool openSpot = false, bool rideFollows = false,
         float rise = 0f)
     {
@@ -756,8 +755,8 @@ internal sealed unsafe partial class Travel
         var accepted = within is { } range ? Navigator.MoveCloseTo(destination, fly, range, mayMount, floor: floor, variedWithin: variedEnd ? this.range : 0,
                 exactLanding: TravelLeg.LandsExactly(exactLanding, openSpot), rideFollows: rideFollows, rise: rise)
             : Navigator.MoveTo(destination, fly, mayMount, floor: floor);
-        var planning = accepted && Navigator.IsOwn && Navigator.Pathfinding;
-        walkLeg.Issued(accepted ? Navigator.ActiveRequest : null, fixedGround ? destination : null, followTarget ? destination : null, floor, planning);
+        var planning = accepted && Navigator.Pathfinding;
+        walkLeg.Issued(accepted ? Navigator.ActiveRequest : null, followTarget ? destination : null, floor, planning);
         if (planning) Status = Navigator.RouteMapStatus ?? L($"Working out the way to {what}");
         return accepted;
     }
@@ -779,9 +778,9 @@ internal sealed unsafe partial class Travel
         var seen = exact?.Invoke();
         var active = Navigator.ActiveRequest;
         var guess = walkLeg.MarkerHint(active, new Vector3(approx.X, approxHeight ?? me.Y, approx.Y));
-        if (Navigator.IsOwn && AwaitRouteMap(me, seen ?? guess, seen.HasValue ? RouteFloor.Exact : RouteFloor.Nearby, active)) return;
+        if (AwaitRouteMap(me, seen ?? guess, seen.HasValue ? RouteFloor.Exact : RouteFloor.Nearby, active)) return;
         // A planner can repeat its search after a layout change. Pin only the floor of the accepted route.
-        var ground = walkLeg.GroundFor(active, Navigator.IsOwn && !Navigator.Pathfinding ? Navigator.ResolvedFloor : null);
+        var ground = walkLeg.GroundFor(active, !Navigator.Pathfinding ? Navigator.ResolvedFloor : null);
         if (ground.HasValue && walkingTo.HasValue) walkingTo = ground;
         var marker = seen == null ? MarkerForArrival(me, guess, active, ground) : null;
         var target = seen ?? marker ?? guess;
@@ -798,14 +797,13 @@ internal sealed unsafe partial class Travel
         var rise = seen is { } at && !KeepMount ? Math.Abs(me.Y - at.Y) : 0f;
         // On the ground, a big target (an aetheryte on its plinth, range 6) is reached from lower down than an NPC.
         var maxRise = Services.Condition[ConditionFlag.InFlight] ? MaxRise : Math.Max(MaxRise, range - 1f);
-        // A spot whose height is known, not in view: at the foot of its cliff (or above it) isn't there yet; the walk
-        // goes on to it (vnavmesh paths up or round).
-        float? arrivalRise = KeepMount ? null : seen.HasValue ? maxRise
-            : approxHeight.HasValue || Navigator.IsOwn ? Math.Max(SpotRise, range) : null;
+        // A spot not in view: at the foot of its cliff (or above it) isn't there yet; the walk goes on to it (the trip
+        // paths up or round).
+        float? arrivalRise = KeepMount ? null : seen.HasValue ? maxRise : Math.Max(SpotRise, range);
         // Provenance's own navigation lands its flight itself: nothing below cuts in while it does (see OwnTripLanding).
         var ownLanding = OwnTripLanding;
         // Provenance's own trip to a varied spot inside the range walks on to it; then the game is asked whether it can interact.
-        if ((seen.HasValue || marker.HasValue) && TravelLeg.Arrives(me, target, range, arrivalRise, Navigator.IsOwn && Navigator.ToEndSpot) && !ownLanding)
+        if ((seen.HasValue || marker.HasValue) && TravelLeg.Arrives(me, target, range, arrivalRise, Navigator.ToEndSpot) && !ownLanding)
         {
             if (ArriveHere(me, target, seen, flat, $"arrived, {flat:0.0} yalms from the target")) return;
             // Walking on: within the trip's reach, not yet the game's (an NPC behind a counter).
@@ -917,7 +915,7 @@ internal sealed unsafe partial class Travel
         var outSpot = walkingOut ? walkOutTo : null;
         // A ready floor can settle arrival before a trip starts. A route still starts from the original marker.
         var follow = !walkingOut && landing == null;
-        var routeFloor = Navigator.IsOwn && follow && seen == null ? RouteFloor.Nearby : RouteFloor.Exact;
+        var routeFloor = follow && seen == null ? RouteFloor.Nearby : RouteFloor.Exact;
         var dest = outSpot ?? landing ?? (routeFloor == RouteFloor.Nearby && ground == null ? guess : target);
         var foundTarget = follow && seen.HasValue && walkLeg.FollowsMarker(active);
         var retarget = walkingTo is { } w && (foundTarget || walkLeg.GoalMoved(w, dest, routeFloor, 3));
@@ -991,7 +989,7 @@ internal sealed unsafe partial class Travel
             // Travel's rule says not yet (its way ends at the nearest ground, a step outside the range): after a couple of
             // them, there when the character stands within the range and the navigator's stopping margin (the game decides about
             // the interaction), otherwise stuck. Never asked for on end (0.36.1 report: 16 s of 0-yalm walks at Foundation's aetheryte).
-            if (Navigator.IsOwn && !retarget && walkingTo != null && outSpot == null && landing == null)
+            if (!retarget && walkingTo != null && outSpot == null && landing == null)
             {
                 switch (standstill.Next(me, dest, target, range, arrivalRise))
                 {
@@ -1013,9 +1011,9 @@ internal sealed unsafe partial class Travel
             // The driver can refine a marker while steering or update the initial query within its original deadline.
             if (retarget && !foundTarget && !(walkLeg.Owns(active) && Navigator.Pathfinding)) Navigator.Stop();
             flying = MayMount && (Services.Condition[ConditionFlag.InFlight] || !NoFly &&
-                TravelLeg.MayTakeOff(Navigator.IsOwn, Services.Condition[ConditionFlag.Mounted] || Services.Condition[ConditionFlag.Diving], MayFlyHere()));
+                MayFlyHere());
             if (MoveTo(dest, flying, MayMount, outSpot != null ? 1f : landing != null ? LandingSpotWithin : WalkWithin,
-                fixedGround: !Navigator.IsOwn && exact == null && follow, floor: routeFloor, followTarget: follow,
+                floor: routeFloor, followTarget: follow,
                 variedEnd: variedEnd && outSpot == null && landing == null, openSpot: outSpot != null || landing != null,
                 rise: outSpot == null && landing == null ? WalkRise : 0f,
                 rideFollows: walkingOut && !OnFoot && !onFootRest && Vector3.Distance(me, target) > RideFrom))
@@ -1077,7 +1075,6 @@ internal sealed unsafe partial class Travel
 
     private Vector3? MarkerForArrival(Vector3 me, Vector3 guess, ulong? active, Vector3? ground)
     {
-        if (!Navigator.IsOwn) return ground ?? FloorNear(guess);
         if (ground.HasValue) return ground;
         // The wider floor search reaches at most forty yalms to either side of the marker.
         var nearby = Math.Abs(me.X - guess.X) <= range + 40 && Math.Abs(me.Z - guess.Z) <= range + 40;
@@ -1161,7 +1158,7 @@ internal sealed unsafe partial class Travel
 
     private Logic.Run.ReachStep ReachFromHere(Vector3? seen, float flat)
     {
-        if (!Navigator.IsOwn || walkingOut || LandingSpot != null || seen is not { } spot
+        if (walkingOut || LandingSpot != null || seen is not { } spot
             || Interact.At(spot) is not { ObjectKind: ObjectKind.EventNpc or ObjectKind.EventObj or ObjectKind.Aetheryte } there)
             return Logic.Run.ReachStep.Stop;
         // The game's check, asked at most a few times a second (it reads the character and the object afresh).

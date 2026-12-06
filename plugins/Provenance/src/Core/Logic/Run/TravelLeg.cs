@@ -7,11 +7,11 @@ namespace Provenance.Core.Logic.Run;
 internal enum TravelMapStep { Continue, Wait, UpdateGoal, Retry, Fail }
 
 /// <summary>Travel's part of a navigation request, including the goal it is following and the floor it has chosen.</summary>
-internal sealed class TravelLeg(ulong? request = null, Vector3? fixedGround = null)
+internal sealed class TravelLeg(ulong? request = null)
 {
     public static readonly TimeSpan ReissueEvery = TimeSpan.FromSeconds(0.25);
     public ulong? Request { get; private set; } = request;
-    private Vector3? ground = fixedGround;
+    private Vector3? ground;
     private Vector3? followedGoal;
     private RouteFloor floor;
     private int mapExpiries;
@@ -51,11 +51,11 @@ internal sealed class TravelLeg(ulong? request = null, Vector3? fixedGround = nu
         return elapsed > allowance;
     }
 
-    public void Issued(ulong? id, Vector3? fixedGround, Vector3? following, RouteFloor requestedFloor, bool planning = false)
+    public void Issued(ulong? id, Vector3? following, RouteFloor requestedFloor, bool planning = false)
     {
         if (planning) BeginPlanning();
         Request = id;
-        ground = fixedGround;
+        ground = null;
         followedGoal = following;
         floor = requestedFloor;
     }
@@ -133,7 +133,4 @@ internal sealed class TravelLeg(ulong? request = null, Vector3? fixedGround = nu
     /// open spot beside a target under a roof, or the spot at its door (<paramref name="openSpot"/>).
     /// </summary>
     public static bool LandsExactly(bool ownSpot, bool openSpot) => ownSpot || openSpot;
-
-    public static bool MayTakeOff(bool navigatorCanMount, bool mounted, bool flightUnlocked)
-        => flightUnlocked && (mounted || navigatorCanMount);
 }

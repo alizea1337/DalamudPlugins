@@ -344,8 +344,8 @@ internal sealed unsafe class Crafter
             return true;
         }
         if (Game.Navigator.Busy) { Status = L("Flying down to the ground to craft"); return true; }
-        // vnavmesh cannot identify or cancel its pending descent. Keep using the normal dismount there.
-        if (c[ConditionFlag.InFlight] && dismountPresses > 0 && dismountPresses % 3 == 0 && Game.Navigator.IsOwn
+        // Every third press a descent of its own, which the worker can identify and cancel (descentRequest).
+        if (c[ConditionFlag.InFlight] && dismountPresses > 0 && dismountPresses % 3 == 0
             && Services.Objects.LocalPlayer is { } me && Game.Navigator.NearestPoint(me.Position, 5f, 60f) is { } ground)
         {
             if (Game.Navigator.MoveTo(ground, true, mayMount: false)) descentRequest = Game.Navigator.ActiveRequest;

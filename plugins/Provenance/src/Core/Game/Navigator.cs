@@ -25,9 +25,6 @@ internal static class Navigator
     /// <summary>Plugin.cs, on unload.</summary>
     public static void Forget() => own = null;
 
-    /// <summary>True: Provenance's own navigation moves the character (goes in the next step of the cut).</summary>
-    public static bool IsOwn => true;
-
     /// <summary>For messages: "Provenance's navigation".</summary>
     public static string Name => own?.Name ?? L("Provenance's navigation");
     /// <summary>For messages: "Provenance's".</summary>

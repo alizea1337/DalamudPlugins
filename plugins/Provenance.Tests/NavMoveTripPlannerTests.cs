@@ -144,7 +144,7 @@ public class NavMoveTripPlannerTests
         driver.Go(request, 132, 0);
         var window = driver.Trip!.InitialPlanWindow;
         var start = DateTime.UnixEpoch;
-        leg.Issued(driver.ActiveRequest, null, request.To, RouteFloor.Exact);
+        leg.Issued(driver.ActiveRequest, request.To, RouteFloor.Exact);
         Assert.Equal(RoutePlanStep.Wait, window.Decide(RouteCoverage.MissingTiles, 19));
         leg.ObserveRoute(driver.ActiveRequest, true, true, request.From, start.AddSeconds(19));
         Assert.Equal(RoutePlanStep.Plan, window.Decide(RouteCoverage.MissingTiles, 20));

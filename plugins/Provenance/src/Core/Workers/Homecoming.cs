@@ -589,12 +589,6 @@ internal sealed unsafe class Homecoming
     private void TickYard()
     {
         var place = spot!;
-        if (!Navigator.IsOwn)
-        {
-            StopYardWalk();
-            NextLeg();
-            return;
-        }
         if (step == Step.YardWalk && core.Mover.FinishingCrossing) return;
         if (!PlaceReach.InPlace(place))
         {
