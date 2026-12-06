@@ -431,7 +431,8 @@ internal sealed unsafe class Gatherer
         var reach = new Dictionary<uint, bool>();
         bool CanReach(uint t) => reach.TryGetValue(t, out var r) ? r : reach[t] = Teleporter.CanReach(t);
 
-        var best = default((GatherTarget Target, GatherPoint Point, int Score)?);
+        var best = default((GatherTarget Target, GatherPoint Point, long Score)?);
+        var job = GameState.CurrentJob;
         var skipped = false;
         var homeWorldNeeded = false;
         // Nodes in view that can be opened, by their point: one right here beats a trip to another spawn spot.
@@ -482,11 +483,10 @@ internal sealed unsafe class Gatherer
                 any = true;
                 if (p.Timed && !WindowAvailable(p, now)) continue;
                 if (givenUp.TryGetValue(p.BaseId, out var until) && DateTime.UtcNow < until) { skipped = true; continue; }
-                // Timed nodes first (short windows), then this zone, then the cheapest teleport.
+                // Timed nodes first (short windows), then this zone, then the cheapest teleport; the job already on breaks a tie.
                 var cost = p.TerritoryId == here ? 0 : unlocked.Where(d => d.TerritoryId == p.TerritoryId).Select(d => (int)d.GilCost).DefaultIfEmpty(5000).Min();
-                var score = (p.Timed ? 0 : 1_000_000) + cost;
-                if (p.TerritoryId == here && inView.TryGetValue(p.PointId, out var seen) && seen < InView)
-                    score -= 100_000 - (int)seen; // timed nodes still come first
+                var near = p.TerritoryId == here && inView.TryGetValue(p.PointId, out var seen) && seen < InView ? seen : (float?)null;
+                var score = NodeChoice.Score(p.Timed, cost, near, p.ClassJobId == job);
                 if (best is not { } b || score < b.Score) best = (t, p, score);
             }
             homeWorldNeeded |= !any && homeOnly;
