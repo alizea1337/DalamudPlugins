@@ -429,6 +429,7 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
                 Say(trip.Note);
             }
             if (trip.TakeCreepLine() is { } creep) Note(creep);
+            if (trip.TakeLedgeLine() is { } ledge) Note(ledge);
         }
         if (order.Plan is { } again) StartPlanning(again);
 

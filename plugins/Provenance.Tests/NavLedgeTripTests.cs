@@ -1,3 +1,4 @@
+using System;
 using System.Numerics;
 using Provenance.Core.Logic.Nav.Ground;
 using Provenance.Core.Logic.Nav.Move;
@@ -317,5 +318,81 @@ public class NavLedgeTripTests
         trip.Tick(Feet(1.5, Vector3.UnitY, 4));
         trip.Tick(Feet(2, Jump.To));
         Assert.Equal(TripPhase.Done, trip.Phase);
+    }
+
+    // The debug log's line for every ledge taken: Jog or Sprint, the pace before it, how it came out.
+
+    private static TripSense Jogging(double t, Vector3 at, byte state = 0)
+        => new(t, at, 0, false, false, false, state != 0, MoveState: state, Jogging: true);
+
+    [Fact]
+    public void A_jump_taken_logs_jog_the_pace_before_the_press_and_landing_on_the_planned_floor()
+    {
+        var trip = Started(Jump);
+        trip.Tick(Jogging(0, RunUp));
+        trip.Tick(Jogging(0.15, new(0, 0, -0.55f)));
+        Assert.Equal(TripPress.Jump, trip.Tick(Jogging(0.24, Vector3.Zero)).Press);
+        Assert.Null(trip.TakeLedgeLine());
+        trip.Tick(Jogging(0.31, new(0, 0, 0.42f), 1));
+        Glide(trip, 0.31, 1, new(0, 0, 0.42f), Jump.To, 4);
+        trip.Tick(Jogging(1, Jump.To, 5));
+        trip.Tick(Jogging(1.07, Jump.To));
+        var line = trip.TakeLedgeLine();
+        Assert.NotNull(line);
+        Assert.Contains("jump 37", line);
+        Assert.Contains("Jog on, Sprint off", line);
+        // 1.5 yalms in 0.24 s before the press.
+        Assert.Contains("6.3 y/s across before it", line);
+        Assert.EndsWith("landed on the planned floor", line);
+        Assert.Null(trip.TakeLedgeLine());
+    }
+
+    [Fact]
+    public void A_drop_that_comes_down_elsewhere_logs_a_miss()
+    {
+        var link = new GroundLink(Vector3.Zero, new(0, -2, 2), LinkKind.Drop, false, 83);
+        var trip = Started(link);
+        trip.Tick(Feet(0, RunUp));
+        trip.Tick(Feet(0.23, Vector3.Zero));
+        trip.Tick(Feet(0.43, new(0, -0.1f, 1), 2));
+        trip.Tick(Feet(0.73, new(0, -2, 2), 4));
+        trip.Tick(Feet(0.81, new(0, -3, 2)));
+        var line = trip.TakeLedgeLine();
+        Assert.NotNull(line);
+        Assert.Contains("drop 83", line);
+        Assert.Contains("Jog off", line);
+        Assert.Contains("missed: Came down away from the landing spot", line);
+    }
+
+    [Fact]
+    public void A_walk_off_logs_when_the_walk_passes_its_edge_and_comes_down_on_its_floor()
+    {
+        var edge = new Vector3(0, 0, 10);
+        var below = new Vector3(0, -2, 11.5f);
+        var goal = new Vector3(0, -2, 20);
+        var request = new TripRequest(Vector3.Zero, goal, 1, false, true, false, false, false);
+        var trip = new Trip(request, 7, null);
+        trip.Planned(new TripPlan([new TripLeg(LegKind.Walk, [Vector3.Zero, edge, below, goal], Drop: 1)], false, "", null), 0);
+        var t = 0.0;
+        var at = Vector3.Zero;
+        string? line = null;
+        for (var i = 0; i < 200 && line == null && !trip.Over; i++)
+        {
+            var o = trip.Tick(Jogging(t, at));
+            if (o.Move)
+            {
+                var step = Heading.Direction(o.Heading) * (7.2f / 30);
+                at += new Vector3(step.X, 0, step.Z);
+                // Past the edge the character falls to the floor below.
+                if (at.Z > edge.Z + 0.3f) at.Y = MathF.Max(-2, at.Y - 0.4f);
+            }
+            t += 1 / 30.0;
+            line = trip.TakeLedgeLine();
+        }
+        Assert.NotNull(line);
+        Assert.Contains("walk-off", line);
+        Assert.Contains("Jog on", line);
+        Assert.Contains("7.2 y/s across before it", line);
+        Assert.EndsWith("landed on the planned floor", line);
     }
 }

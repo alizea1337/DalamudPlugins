@@ -485,6 +485,7 @@ public sealed partial class Trip
         }
         mapChangedDuringTransfer = false;
         replanOnLanding = false;
+        if (ledgeTaken is { WalkOff: true }) LedgeOutcome("a new way was worked out before it came down");
         if (plan.Failure != null)
         {
             if (unfinishedRetarget.HasValue && plan.Retryable && Phase is not (TripPhase.Planning or TripPhase.Replanning))
@@ -715,6 +716,7 @@ public sealed partial class Trip
         var before = hasPrevious ? previous : s.Position;
         previous = s.Position;
         hasPrevious = true;
+        WatchPace(s);
         if (Phase == TripPhase.Planning)
         {
             if (double.IsNaN(planSince)) planSince = s.Time;
@@ -1144,6 +1146,7 @@ public sealed partial class Trip
         var f = follower!;
         var cornerBefore = f.Next;
         f.Advance(before, s.Position);
+        if (!f.Flying) WatchWalkOff(s, f);
         if (f.OvershotStandingPosition)
         {
             Fail(L("Moved past the standing position."));
@@ -1684,6 +1687,7 @@ public sealed partial class Trip
 
     private void Enter(TripPhase phase, double now)
     {
+        if (phase is TripPhase.StepAside or TripPhase.Replanning) LedgeOutcome("a new way was worked out before it came down");
         Phase = phase;
         phaseSince = now;
         tries = 0;
@@ -1704,6 +1708,7 @@ public sealed partial class Trip
 
     private void Fail(string why, bool retryable = false)
     {
+        LedgeOutcome($"the trip stopped: {why}");
         Failure = why;
         FailureRetryable = retryable;
         Phase = TripPhase.Failed;

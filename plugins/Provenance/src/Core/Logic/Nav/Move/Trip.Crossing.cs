@@ -82,6 +82,7 @@ public sealed partial class Trip
                 if (Across(s.Position, link.To) > LandingRadius || MathF.Abs(s.Position.Y - link.To.Y) > LandingLevel)
                     return MissedCrossing(link, s.Time, L($"Came down away from the landing spot at {NavText.Where(link.To)}."));
                 DownFromLedge(link, s.Time);
+                LedgeOutcome(mapChangedDuringTransfer || replanOnLanding ? "landed on the planned floor, then a new way from there" : "landed on the planned floor");
                 if (mapChangedDuringTransfer) ReplanAfterMapChange(s.Time);
                 else if (replanOnLanding)
                 {
@@ -157,6 +158,7 @@ public sealed partial class Trip
         crossing = CrossingStage.Leaving;
         triedAt = s.Time;
         LeftLedge(s.Time);
+        TookLedge($"{(link.Kind == LinkKind.Jump ? "jump" : "drop")} {link.Id}", link.From, link.To, s);
         return new TripOrder(true, heading, 0, link.Kind == LinkKind.Jump ? TripPress.Jump : TripPress.None, false);
     }
 
@@ -170,6 +172,7 @@ public sealed partial class Trip
     private TripOrder MissedCrossing(GroundLink link, double now, string why, bool observed = true)
     {
         Note = why;
+        LedgeOutcome($"missed: {why} ({(missedCrossings + 1 >= MostMissedCrossings ? "the trip stops" : "a new way from where it is")})");
         if (++missedCrossings >= MostMissedCrossings) Fail(why);
         else WaitForCrossingGround(now);
         return TripOrder.Still() with { Rejected = link, ObservedCrossingFailure = observed };
