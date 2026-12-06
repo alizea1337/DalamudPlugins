@@ -311,7 +311,11 @@ public class ReplanningTests
         var lines = new List<string>();
         using var server = new RaphaelServer(() => other, l => { lock (lines) lines.Add(l); });
         server.Prepare(Request, s);
-        WaitUntil(() => server.Supported != null, TimeSpan.FromSeconds(10));
+        // The failure is logged after the lock that sets Supported is let go: wait for the line itself, or the count
+        // below could be taken before it arrives.
+        static bool NoServeLine(string l) => l.StartsWith("serve: no re-planning for this recipe: this raphael-cli has no serve mode", StringComparison.Ordinal);
+        WaitUntil(() => { lock (lines) return lines.Any(NoServeLine); }, TimeSpan.FromSeconds(10));
+        lock (lines) Assert.Single(lines, NoServeLine);
         Assert.False(server.Supported);
         Assert.StartsWith("Raphael's re-planning failed (", server.NotReady(Request.CacheKey));
         // Another recipe doesn't try it again, nor log again.
