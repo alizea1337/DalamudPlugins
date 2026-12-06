@@ -34,7 +34,8 @@ jobs:
         shell: pwsh
         env:
           TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
-          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+          # Fail-closed: only a tag push, or a manual run that turns dry_run off, publishes. Anything else is a dry run.
+          PUBLISH: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.dry_run == false) }}
         run: |
           $tag = $env:TAG
           if ($tag -notmatch '^(?<plugin>[A-Za-z0-9]+)-v(?<version>\d+\.\d+\.\d+(\.\d+)?)(?<testing>-testing)?$') {
@@ -44,9 +45,9 @@ jobs:
           "plugin=$($Matches.plugin)" >> $env:GITHUB_OUTPUT
           "version=$($Matches.version)" >> $env:GITHUB_OUTPUT
           "testing=$([bool]$Matches.testing)" >> $env:GITHUB_OUTPUT
-          $dry = $env:DRY_RUN -eq 'true'
-          "dry_run=$dry" >> $env:GITHUB_OUTPUT
-          if ($dry) { Write-Host "Dry run for ${tag}: nothing will be published" }
+          $publish = $env:PUBLISH -eq 'true'
+          "publish=$(if ($publish) { 'true' } else { 'false' })" >> $env:GITHUB_OUTPUT
+          if (-not $publish) { Write-Host "Dry run for ${tag}: nothing will be published" }
 
       - name: Checkout tagged source
         uses: actions/checkout@v7
@@ -136,7 +137,7 @@ jobs:
           Set-Content -Path changelog.txt -Value $changelog -Encoding UTF8
 
       - name: Create GitHub release
-        if: steps.tag.outputs.dry_run != 'True'
+        if: steps.tag.outputs.publish == 'true'
         uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
         with:
           tag_name: ${{ steps.tag.outputs.tag }}
@@ -146,14 +147,14 @@ jobs:
           files: ${{ steps.pkg.outputs.zip }}
 
       - name: Checkout main for the feed
-        if: steps.tag.outputs.dry_run != 'True'
+        if: steps.tag.outputs.publish == 'true'
         uses: actions/checkout@v7
         with:
           ref: main
           path: feed
 
       - name: Update and push repo.json
-        if: steps.tag.outputs.dry_run != 'True'
+        if: steps.tag.outputs.publish == 'true'
         working-directory: feed
         shell: pwsh
         env:
