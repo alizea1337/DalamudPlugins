@@ -60,7 +60,10 @@ internal sealed class AetheryteCollision
 
     /// <summary>
     /// Step sideways out of the crystal, then up or down into the candidate. The step starts at the marker's height,
-    /// or a little above it (<see cref="Rises"/>) after rising out through the crystal's own collider alone.
+    /// or a little above it (<see cref="Rises"/>). Any crystal may rise through free air before it steps: the rise
+    /// is refused only where it would enter something (a ceiling's underside) or pass through a collider other
+    /// than the crystal's own (a roof sheet just over it); faces of the crystal's own collider are passed on the
+    /// way out.
     /// Crystals can have several nested, open-ended shells. Each side passed on exit needs an
     /// opposing side around the start in the same collider. The vertical leg must clear every face.
     /// </summary>

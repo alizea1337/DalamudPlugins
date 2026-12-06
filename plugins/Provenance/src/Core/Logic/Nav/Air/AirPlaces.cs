@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Numerics;
 
 namespace Provenance.Core.Logic.Nav.Air;
@@ -72,7 +73,8 @@ internal static class AirPlaces
         var candidates = new List<(float Distance, int Place, int Column, Vector3 Position)>();
         Span<int> beside = stackalloc int[4];
         var any = false;
-        int nearby = 0, reached = 0;
+        // Free places near the aetherytes and those a crystal reached, each counted once however many aetherytes it is near: for the failure's text.
+        HashSet<int> nearby = new(), reached = new();
         foreach (var point in near)
         {
             candidates.Clear();
@@ -94,11 +96,11 @@ internal static class AirPlaces
                 }
             candidates.Sort(static (a, b) => a.Distance != b.Distance ? a.Distance.CompareTo(b.Distance) : a.Place.CompareTo(b.Place));
             var reachable = reachableFrom?.Invoke(point);
-            nearby += candidates.Count;
+            foreach (var candidate in candidates) nearby.Add(candidate.Place);
             foreach (var (_, seed, seedColumn, position) in candidates)
             {
                 if (reachable != null && !reachable(position)) continue;
-                reached++;
+                reached.Add(seed);
                 if (mark[seed] >= FirstSpace)
                 {
                     votes[mark[seed] - FirstSpace]++;
@@ -144,9 +146,11 @@ internal static class AirPlaces
         if (!any)
         {
             if (reachableFrom != null)
-                throw new InvalidOperationException($"No flight region can be reached from the zone's aetherytes: {near.Count} aetheryte(s), "
-                    + $"{nearby} free place(s) within {settings.SnapReach} yalms of them, {reached} of them reached from a crystal without passing through anything solid"
-                    + (reached > 0 ? $", all in pockets of fewer than {settings.SnapRegion} places." : "."));
+            {
+                var why = reached.Count > 0 ? string.Create(CultureInfo.InvariantCulture, $", all in pockets of fewer than {settings.SnapRegion} places.") : ".";
+                throw new InvalidOperationException(string.Create(CultureInfo.InvariantCulture,
+                    $"No flight region can be reached from the zone's aetherytes: {near.Count} aetheryte(s), {nearby.Count} free place(s) within {settings.SnapReach} yalms of them, {reached.Count} of them reached from a crystal without passing through anything solid{why}"));
+            }
             return all;
         }
         var most = 0;

@@ -343,25 +343,59 @@ public class NavAirMapTests
     [Fact]
     public void ACrystalWhoseMarkerSitsInsideItsOwnPlinthStillSeedsTheAirAroundIt()
     {
-        // As the Dawntrail crystals of Shaaloani are made: one collider holds a plinth whose top lies a tenth of a
-        // yalm above the marker, a raised rim round it that stands higher than the marker, and the crystal floating
-        // two yalms up. Sideways at the marker's own height every way runs into the rim; straight up from beside the
-        // marker crosses the plinth's top.
+        // Sideways at the marker's own height every way runs into the rim; straight up from beside the marker crosses
+        // the plinth's top.
+        var map = AirMapBuilder.Build(PlinthCrystal(rimTop: 0.3f).Build(), null, new[] { new Vector3(30, 0, 30) }, out _, aetheryteSeeds: true);
+        Assert.True(map.RegionAt(new(10, 5, 10)) >= 0);
+    }
+
+    [Fact]
+    public void ARoofSheetJustOverAPlinthCrystalKeepsTheSkyOut()
+    {
+        // The crystal's own plinth may be risen through, the single-sided roof a yalm over the marker may not: under it
+        // there is too little room to fly, so the sky over it is all that is near, and it can't be reached.
+        var world = PlinthCrystal(rimTop: 0.3f);
+        world.Place(world.Mesh(new Vector3[] { new(0, 1, 0), new(60, 1, 0), new(60, 1, 60), new(0, 1, 60) }, new[] { 0, 2, 1, 0, 3, 2 }), Matrix4x4.Identity);
+        var failure = Assert.Throws<InvalidOperationException>(() =>
+            AirMapBuilder.Build(world.Build(), null, new[] { new Vector3(30, 0, 30) }, out _, aetheryteSeeds: true));
+        Assert.Contains(", 0 of them reached", failure.Message);
+    }
+
+    [Fact]
+    public void ACeilingWithinTwoYalmsOfThePlinthIsNotRisenInto()
+    {
+        // The rim stands higher than a yalm, so only a rise of 1.5 or 2 clears it; a ceiling 1.2 yalms over the marker
+        // shuts those rises, be it the underside of the crystal spread over its rim (its own collider is passed only on
+        // the way out, never into) or a slab of its own. Without the ceiling the same crystal reaches the air beside it.
+        var marker = new[] { new Vector3(30, 0, 30) };
+        Assert.True(AirMapBuilder.Build(PlinthCrystal(rimTop: 1.3f).Build(), null, marker, out _, aetheryteSeeds: true).RegionAt(new(10, 5, 10)) >= 0);
+        foreach (var world in new[] { PlinthCrystal(rimTop: 1.3f, bodyBottom: 1.2f, bodyHalf: 4), PlinthCrystal(rimTop: 1.3f).Block(new(20, 1.2f, 20), new(40, 2, 40)) })
+        {
+            var failure = Assert.Throws<InvalidOperationException>(() => AirMapBuilder.Build(world.Build(), null, marker, out _, aetheryteSeeds: true));
+            Assert.Contains(", 0 of them reached", failure.Message);
+        }
+    }
+
+    /// <summary>
+    /// Ground a hair under a crystal whose marker is at (30, 0, 30), as Shaaloani's are made: one collider holds a plinth
+    /// whose top lies 0.11 yalm over the marker, a raised rim from 3.3 to 4 yalms out, and the crystal floating over it
+    /// (2 yalms wide, from 2.05 yalms up, unless told otherwise).
+    /// </summary>
+    private static ZoneScene.Builder PlinthCrystal(float rimTop, float bodyBottom = 2.05f, float bodyHalf = 1)
+    {
         var world = Ground(-0.05f);
         var boxes = new (Vector3 Min, Vector3 Max)[]
         {
             (new(28, -0.5f, 28), new(32, 0.11f, 32)),
-            (new(26, -0.5f, 26), new(34, 0.3f, 26.7f)), (new(26, -0.5f, 33.3f), new(34, 0.3f, 34)),
-            (new(26, -0.5f, 26), new(26.7f, 0.3f, 34)), (new(33.3f, -0.5f, 26), new(34, 0.3f, 34)),
-            (new(29, 2.05f, 29), new(31, 12, 31)),
+            (new(26, -0.5f, 26), new(34, rimTop, 26.7f)), (new(26, -0.5f, 33.3f), new(34, rimTop, 34)),
+            (new(26, -0.5f, 26), new(26.7f, rimTop, 34)), (new(33.3f, -0.5f, 26), new(34, rimTop, 34)),
+            (new(30 - bodyHalf, bodyBottom, 30 - bodyHalf), new(30 + bodyHalf, 12, 30 + bodyHalf)),
         };
         var corners = UnitShapes.Box.Vertices;
         var vertices = boxes.SelectMany(b => corners.Select(c => (b.Min + b.Max) / 2 + (b.Max - b.Min) / 2 * c)).ToArray();
         var indices = boxes.SelectMany((_, i) => UnitShapes.Box.Indices.Select(n => n + i * corners.Length)).ToArray();
         world.Place(world.Mesh(vertices, indices), Matrix4x4.Identity);
-
-        var map = AirMapBuilder.Build(world.Build(), null, new[] { new Vector3(30, 0, 30) }, out _, aetheryteSeeds: true);
-        Assert.True(map.RegionAt(new(10, 5, 10)) >= 0);
+        return world;
     }
 
     [Fact]
