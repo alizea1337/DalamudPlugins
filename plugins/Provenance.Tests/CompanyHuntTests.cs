@@ -52,6 +52,17 @@ public sealed class CompanyHuntTests
         Assert.Equal(CompanyDeadline.CombatTimeout, CompanyHunt.Deadline(true, true, outer, outer, defending: true));
     }
 
+    [Fact]
+    public void A_pause_beside_an_attacker_ends_for_review_only_once_the_deadline_has_passed()
+    {
+        var outer = Start.AddHours(1);
+        Assert.True(CompanyHunt.PauseNeedsReview(pausedUnderAttack: true, outer, outer));
+        Assert.True(CompanyHunt.PauseNeedsReview(pausedUnderAttack: true, outer.AddSeconds(90), outer));
+        // The player's own pause before the deadline stays a pause they can resume.
+        Assert.False(CompanyHunt.PauseNeedsReview(pausedUnderAttack: true, outer.AddSeconds(-1), outer));
+        Assert.False(CompanyHunt.PauseNeedsReview(pausedUnderAttack: false, outer.AddSeconds(90), outer));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

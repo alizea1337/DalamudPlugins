@@ -248,8 +248,9 @@ internal sealed partial class CompanyPreparation
         FinishWorkerPause();
     }
 
-    // The hunter's fight limit ran out under a pause and it stopped beside a monster still attacking: not a plain pause.
-    private bool LeftUnderAttack => CheckingHunt && hunter.IsPaused && hunter.PausedUnderAttack;
+    // The hunter's fight limit ran out under a pause after the deadline, and it stopped beside a monster still attacking.
+    private bool LeftUnderAttack => CompanyHunt.PauseNeedsReview(CheckingHunt && hunter.IsPaused && hunter.PausedUnderAttack,
+        DateTime.UtcNow, deadline);
 
     private void FinishWorkerPause()
     {

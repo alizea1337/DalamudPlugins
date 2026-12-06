@@ -19,6 +19,11 @@ internal static class CompanyHunt
         return now - prepareBy >= HuntEngagement.Limit ? CompanyDeadline.DefenceTimeout : CompanyDeadline.Continue;
     }
 
+    // Past the deadline the preparation was only waiting out a fight, so a stop beside a monster still attacking is no plain pause.
+    // Before it, the pause is the player's own: they asked for it and are there to see it, so it stays one they can resume.
+    public static bool PauseNeedsReview(bool pausedUnderAttack, DateTime now, DateTime prepareBy)
+        => pausedUnderAttack && now >= prepareBy;
+
     public static CompanyHuntAction AfterTick(bool finished, bool paused, bool pauseRequested, bool returningToOfficer)
     {
         if (!finished && !paused) return CompanyHuntAction.Wait;
