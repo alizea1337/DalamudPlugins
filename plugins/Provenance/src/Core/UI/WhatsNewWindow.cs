@@ -103,18 +103,18 @@ internal sealed class WhatsNewWindow : Window
         ImGui.PopStyleVar(2);
         ImGui.PopStyleColor();
 
-        // Buttons at the right: the installer (the one action) when the version isn't installed, then Close.
+        // Buttons at the right, primary last (DESIGN.md): Close, then the installer when the version isn't installed.
         var closeW = Ui.ButtonWidth(L("Close"));
         var installW = notInstalled ? Ui.ButtonWidth(L("Open installer"), FontAwesomeIcon.Download) + 10 * s : 0;
         var row = ImGui.GetCursorScreenPos();
         ImGui.SetCursorScreenPos(new Vector2(right - closeW - installW, row.Y));
+        if (Ui.Button(L("Close"), notInstalled ? Ui.Kind.Secondary : Ui.Kind.Primary, id: "##whatsnewdone")) IsOpen = false;
         if (notInstalled)
         {
+            ImGui.SameLine(0, 10 * s);
             if (Ui.Button(L("Open installer"), Ui.Kind.Primary, FontAwesomeIcon.Download, id: "##whatsnewinstaller"))
                 UpdateNotices.OpenInstaller();
-            ImGui.SameLine(0, 10 * s);
         }
-        if (Ui.Button(L("Close"), notInstalled ? Ui.Kind.Secondary : Ui.Kind.Primary, id: "##whatsnewdone")) IsOpen = false;
     }
 
     /// <summary>Headings, paragraphs and bullets, wrapped by hand so a bold lead and the plain text after it share lines.</summary>

@@ -143,6 +143,8 @@ internal sealed class UpdateNotices : IDisposable
             var version = Releases.Display(entry.Version);
             await Services.Framework.RunOnFrameworkThread(() =>
             {
+                // Unloaded while the download finished: no settings saved, no notice into a window that is gone.
+                if (stop.IsCancellationRequested) return;
                 if (!preview)
                 {
                     // Looked at again here: the setting may have been switched off during the download.
@@ -193,6 +195,7 @@ internal sealed class UpdateNotices : IDisposable
 
     private void ShowUpdated()
     {
+        if (stop.IsCancellationRequested) return;
         var notes = InstalledEntry();
         Show(L($"Provenance updated to {Current}."), Current, notes, installable: false);
     }
@@ -206,6 +209,7 @@ internal sealed class UpdateNotices : IDisposable
     /// </summary>
     private void Show(string text, string version, string? notes, bool installable)
     {
+        if (stop.IsCancellationRequested) return;
         var n = Services.Notifications.AddNotification(new Notification
         {
             Title = "Provenance",
@@ -239,7 +243,8 @@ internal sealed class UpdateNotices : IDisposable
 
     private static HttpClient CreateClient()
     {
-        var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+        // The feed and the changelog are small: anything over a megabyte is not ours and fails into the quiet catch.
+        var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15), MaxResponseContentBufferSize = 1 << 20 };
         // A plain name: nothing about the player or the PC.
         http.DefaultRequestHeaders.UserAgent.ParseAdd("Provenance-UpdateCheck/1.0");
         return http;
