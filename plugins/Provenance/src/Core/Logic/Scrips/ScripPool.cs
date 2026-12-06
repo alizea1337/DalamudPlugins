@@ -59,7 +59,16 @@ public sealed record ScripPool(uint Currency, int Missing, IReadOnlyList<ScripTa
     /// </summary>
     public const int BagMargin = 8;
 
+    /// <summary>
+    /// Fewest collectables a round plans to gather: with less room each round would be a trip to the appraiser for one or
+    /// two, so the round plans none and the run asks for room instead.
+    /// </summary>
+    public const int MinRoom = 5;
+
     public bool Has(uint itemId) => Kinds.Any(k => k.Option.ItemId == itemId);
+
+    /// <summary>How many a round may gather in this much bag room: none below <see cref="MinRoom"/>.</summary>
+    public static int Room(int slotBudget) => slotBudget >= MinRoom ? slotBudget : 0;
 
     /// <summary>
     /// The kinds to earn <paramref name="missing"/> of a scrip with. A crafted best stays one recipe, as before. Otherwise
@@ -107,7 +116,7 @@ public sealed record ScripPool(uint Currency, int Missing, IReadOnlyList<ScripTa
         Func<uint, IReadOnlyList<int>> inBags, int slotBudget, int heldValue)
     {
         var rest = Math.Max(0, missing - heldValue);
-        var room = Math.Max(0, slotBudget);
+        var room = Room(slotBudget);
         var kinds = new List<ScripTask>();
         var cut = rest > 0;
         foreach (var o in gather)

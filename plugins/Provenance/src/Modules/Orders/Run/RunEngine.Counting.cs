@@ -26,7 +26,12 @@ internal sealed partial class RunEngine
     }
 
     /// <summary>Timed order lines keep their earned quantity. Other targets count bags plus what crafting used.</summary>
-    public int Left(GatherTarget t) => timedOrderGathering?.Left(t, CountedAsGathered) ?? GatherTargets.Left(t, CountedAsGathered);
+    /// <remarks>While earning scrips with several kinds, a kind reads what pays the rest of the round on its own (none once
+    /// the bags pay what was short or are nearly full of collectables): see <see cref="Core.Logic.Scrips.ScripPool.Left"/>.</remarks>
+    public int Left(GatherTarget t)
+        => PoolOf(t.ItemId) is { } pool
+            ? Core.Logic.Scrips.ScripPool.Left(pool, t.ItemId, ScripBags, ScripFreeSlots, core.Config.Security.MinFreeSlots)
+            : timedOrderGathering?.Left(t, CountedAsGathered) ?? GatherTargets.Left(t, CountedAsGathered);
 
     private int CountedAsGathered(uint itemId) => BagNq(itemId) + consumed.GetValueOrDefault(itemId);
 

@@ -52,7 +52,7 @@ public static class ScripHold
 
     private static ScripPool Recount(ScripPool kept, int missing, Func<uint, IReadOnlyList<int>> inBags, int slotBudget)
     {
-        var room = Math.Max(0, slotBudget);
+        var room = ScripPool.Room(slotBudget);
         var kinds = new List<ScripTask>();
         var cut = true;
         foreach (var k in kept.Kinds)
@@ -82,7 +82,7 @@ public static class ScripHold
     /// Collectables of the round that was counted again and dropped (no scrip short any more, or earning switched off)
     /// that are already in the bags: turned in once, so they aren't left over.
     /// </summary>
-    public static IReadOnlyList<uint> TurnInFirst(IReadOnlyList<ScripTask> held, IReadOnlyList<ScripTask> now, Func<uint, int> inBags)
+    private static IReadOnlyList<uint> TurnInFirst(IReadOnlyList<ScripTask> held, IReadOnlyList<ScripTask> now, Func<uint, int> inBags)
         => held.Select(t => t.Option.ItemId)
             .Where(id => now.All(t => t.Option.ItemId != id) && inBags(id) > 0)
             .Distinct().ToList();

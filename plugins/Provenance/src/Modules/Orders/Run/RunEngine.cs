@@ -356,6 +356,7 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         Crafter.Begin(Array.Empty<CraftJob>());
         scripRounds = 0;
         leftoverTurnIn = false;
+        scripCutShort = false;
         restocks.Clear();
         extrasCrafted = false;
         pendingEnd = null;

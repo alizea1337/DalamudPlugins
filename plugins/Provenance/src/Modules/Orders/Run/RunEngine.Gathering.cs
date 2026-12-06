@@ -24,8 +24,18 @@ internal sealed partial class RunEngine
             : null;
         Gather.ObserveGatheringSlot = timedOrderGathering is { HasTargets: true } ? ObserveTimedSlot : null;
         Targets = targets;
+        BeginScripGathering();
+        if (NoRoomForScripRound())
+        {
+            Stop(L("No room in your bags for collectables: each takes a slot of its own. Free up some slots, then start again."), true, now: true);
+            return;
+        }
         if (targets.Any(t => Left(t) > 0)) StartGathering(targets);
-        else StartCrafting();
+        else
+        {
+            SayScripRoundEnd();
+            StartCrafting();
+        }
     }
 
     private void StartGathering(List<GatherTarget> targets)
@@ -120,6 +130,7 @@ internal sealed partial class RunEngine
 
         if (Targets.All(t => Left(t) == 0))
         {
+            SayScripRoundEnd();
             if (craftingBetween && (Crafter.MidCraft || Crafter.ExtractingMateria)) return; // let the craft (or the extraction between crafts) finish first
             // The amount is in, but the fish on the line is landed and the rod comes in first.
             if (!craftingBetween && !FisherIn())
@@ -216,6 +227,7 @@ internal sealed partial class RunEngine
         NextWindow = decision.NextWindow;
         if (decision.Mode == GatherMode.Gather) Crafter.AllowDeferredJobs();
         if (StuckOnUnreachable()) return;
+        SayScripKindChange();
         var (want, work) = WantedWorker();
         if (TickSwitch(want, busy)) return;
         KeepWorkerGoing();

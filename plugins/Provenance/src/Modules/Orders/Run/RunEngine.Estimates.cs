@@ -5,6 +5,7 @@ using ECommons;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Estimating;
 using Provenance.Core.Logic.Planning;
+using Provenance.Core.Logic.Run;
 using Provenance.Core.Workers;
 
 namespace Provenance.Modules.Orders.Run;
@@ -52,8 +53,8 @@ internal sealed partial class RunEngine
         var fish = Targets.Where(x => x.Supply == Supply.Fish).Sum(Left);
         // Collectables go by node visits, with the wait for GP before the regular ones.
         var collect = gather.Where(x => GameState.GatheredAsCollectable(x.ItemId)).ToList();
-        var visits = collect.Sum(x => Estimator.Visits(Left(x), t));
-        var gpWait = CollectableGpWait(collect.Where(x => x.Supply == Supply.Gather).Sum(x => Estimator.Visits(Left(x), t)), t);
+        var visits = CollectableVisits(collect, t);
+        var gpWait = CollectableGpWait(CollectableVisits(collect.Where(x => x.Supply == Supply.Gather), t), t);
         // Only closed timed nodes and fish windows left: the wait for the next window comes on top.
         var wait = NextWindow is { } w && w > TimeSpan.Zero ? w : TimeSpan.Zero;
         var gathering = TimeSpan.FromMinutes(left / Math.Max(0.1, t.GatheredPerMinute) + fish / Math.Max(0.05, t.FishPerMinute))
@@ -62,6 +63,23 @@ internal sealed partial class RunEngine
         var windows = fishWindowsEnd - DateTime.UtcNow;
         if (windows > gathering) gathering = windows;
         return gathering + crafting;
+    }
+
+    /// <summary>
+    /// Node visits for collectables still to gather. The kinds of one scrip round each read what pays the whole rest on
+    /// its own, and the round gathers whichever it can: the quickest of them, not all of them added up.
+    /// </summary>
+    private int CollectableVisits(IEnumerable<GatherTarget> collect, Timings t)
+    {
+        var visits = 0;
+        var rounds = new Dictionary<Core.Logic.Scrips.ScripPool, int>(ReferenceEqualityComparer.Instance);
+        foreach (var x in collect)
+        {
+            var v = Estimator.Visits(Left(x), t);
+            if (PoolOf(x.ItemId) is not { } pool) visits += v;
+            else rounds[pool] = rounds.TryGetValue(pool, out var least) ? Math.Min(least, v) : v;
+        }
+        return visits + rounds.Values.Sum();
     }
 
     /// <summary>Waiting for GP before the collectable nodes still to visit, from the GP there is now.</summary>

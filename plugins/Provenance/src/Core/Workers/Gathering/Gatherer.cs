@@ -162,6 +162,8 @@ internal sealed unsafe class Gatherer
     public bool OwnsNode => interaction.Confirmed;
     private (uint Item, DateTime Until) visitClick;
     public uint SelectedVisitItem => OwnsNode && DateTime.UtcNow <= visitClick.Until ? visitClick.Item : 0;
+    /// <summary>The item the gatherer chose last (0 before its first choice), for the run to say why it gathers that one.</summary>
+    public uint CurrentItem => current?.ItemId ?? 0;
     public bool OpeningNode => interaction.PendingUntil > DateTimeOffset.UtcNow || (OwnsNode && !OnNode && NodeWindowOpen);
     private GatheringInteraction interaction = new();
     /// <summary>Items the gatherer can't get anywhere (no known nodes, level, folklore, zone).</summary>

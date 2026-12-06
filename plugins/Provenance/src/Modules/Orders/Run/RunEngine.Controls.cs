@@ -130,7 +130,7 @@ internal sealed partial class RunEngine
     /// </summary>
     private void PlanAgainForNewSettings()
     {
-        var earning = scripPhase ? plans.ScripTasks : Array.Empty<Core.Logic.Scrips.ScripTask>();
+        var earning = scripPhase ? plans.ScripPools : Array.Empty<Core.Logic.Scrips.ScripPool>();
         CancelNodeTrip();
         Gather.Pause();
         Gather.Stop();
@@ -148,6 +148,7 @@ internal sealed partial class RunEngine
         timedOrderGathering = null;
         Gather.ObserveGatheringSlot = null;
         plans.StockAtRunStart = stockAtRunStart;
+        scripCutShort = false;
         // Rebuilt while still in the scrip phase, so a round under way keeps its collectable, counted again.
         plans.RebuildCountingScripsAgain();
         ResetForNextPlan();
@@ -155,7 +156,7 @@ internal sealed partial class RunEngine
         scripPhase = plans.ScripTasks.Count > 0;
         Add(L("Planning again with the new settings, from what you have now."), false);
         // A round no longer needed: what it already made goes to the appraiser once, then on with the plan.
-        var leftOver = Core.Logic.Scrips.ScripHold.TurnInFirst(earning, plans.ScripTasks, id => GameState.Collectables(id).Count);
+        var leftOver = Core.Logic.Scrips.ScripHold.TurnInFirst(earning, plans.ScripPools, id => GameState.Collectables(id).Count);
         if (leftOver.Count > 0)
         {
             leftoverTurnIn = true;

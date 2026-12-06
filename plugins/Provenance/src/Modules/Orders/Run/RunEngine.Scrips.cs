@@ -133,15 +133,134 @@ internal sealed partial class RunEngine
         => Add(lead == "Earning scrips first: " ? L($"Earning scrips first: {ScripTaskList()}.") : $"{lead}{ScripTaskList()}.", false);
 
     private string ScripTaskList()
-        => string.Join(", ", plans.ScripTasks.Select(t =>
+        => string.Join(", ", plans.ScripPools.Select(pool =>
         {
-            var name = plans.Catalog!.ItemName(t.Option.ItemId);
-            var scrips = plans.Catalog!.ItemNamePlural(t.Option.Currency);
+            var catalog = plans.Catalog!;
+            var scrips = catalog.ItemNamePlural(pool.Currency);
+            if (pool.Kinds.Count > 1)
+            {
+                // "A (MIN, timed), B (BTN)": the round gathers whichever it can, so each kind with its job.
+                var kinds = string.Join(", ", pool.Kinds.Select(k =>
+                {
+                    var job = Core.Logic.Character.ClassJobs.Abbreviation(k.Option.ClassJobId);
+                    var timed = plans.ScripPlan[k.Option.ItemId]?.Supply == Supply.GatherTimed;
+                    var name = catalog.ItemName(k.Option.ItemId);
+                    return k.Count == 0 ? L($"{name} ({k.Held} in your bags)") : timed ? L($"{name} ({job}, timed)") : $"{name} ({job})";
+                }));
+                return L($"{pool.Missing:N0} {scrips} with any of: {kinds}");
+            }
+            var t = pool.Kinds[0];
+            var only = catalog.ItemName(t.Option.ItemId);
             // Those already in the bags are turned in with the new ones, so the round makes or gathers only the rest.
-            return t.Held == 0 ? L($"{t.Count}× {name} for about {t.Expected:N0} {scrips}")
-                : t.Count == 0 ? L($"{t.Held}× {name} already in your bags for about {t.Expected:N0} {scrips}")
-                : L($"{t.Count}× {name} (plus the {t.Held} in your bags) for about {t.Expected:N0} {scrips}");
+            return t.Held == 0 ? L($"{t.Count}× {only} for about {t.Expected:N0} {scrips}")
+                : t.Count == 0 ? L($"{t.Held}× {only} already in your bags for about {t.Expected:N0} {scrips}")
+                : L($"{t.Count}× {only} (plus the {t.Held} in your bags) for about {t.Expected:N0} {scrips}");
         }));
+
+    // ------------------------------------------------------------------ rounds of several kinds
+
+    /// <summary>The round an item is one of the kinds of, while the run earns scrips.</summary>
+    private ScripPool? PoolOf(uint itemId) => scripPhase ? plans.ScripPools.FirstOrDefault(p => p.Has(itemId)) : null;
+
+    /// <summary>
+    /// With "Inventory and crystals" off the plan doesn't count the round's collectables already in the bags, so the
+    /// round doesn't either: those there when its gathering began are left out (per kind, by count).
+    /// </summary>
+    private readonly Dictionary<uint, int> scripBaseline = new();
+
+    /// <summary>The round's collectables in the bags and the free slots, read at most four times a second (every target asks).</summary>
+    private (DateTime At, Dictionary<uint, List<int>>? Bags, int Free) scripLook;
+
+    /// <summary>The round ended because the bags were nearly full of collectables (see <see cref="ScripRoundEnd"/>).</summary>
+    private bool scripCutShort;
+
+    /// <summary>The round's end was said in the log (enough scrips, or the bags full).</summary>
+    private bool scripEndSaid;
+
+    /// <summary>The gatherer's item the log last spoke of, so a change of kind is said once.</summary>
+    private uint scripKindSaid;
+
+    private IReadOnlyList<int> ScripBags(uint itemId)
+    {
+        LookAtScripBags();
+        return scripLook.Bags!.TryGetValue(itemId, out var list) ? list : Array.Empty<int>();
+    }
+
+    private int ScripFreeSlots
+    {
+        get
+        {
+            LookAtScripBags();
+            return scripLook.Free;
+        }
+    }
+
+    private void LookAtScripBags()
+    {
+        var now = DateTime.UtcNow;
+        if (scripLook.Bags != null && now - scripLook.At < TimeSpan.FromMilliseconds(250)) return;
+        var bags = new Dictionary<uint, List<int>>();
+        foreach (var id in plans.ScripTasks.Select(k => k.Option.ItemId).Distinct())
+            bags[id] = GameState.Collectables(id).Skip(scripBaseline.GetValueOrDefault(id)).ToList();
+        scripLook = (now, bags, Stock.FreeSlots());
+    }
+
+    /// <summary>A round's gathering begins: what the bags hold now that it must not count, and nothing said yet.</summary>
+    private void BeginScripGathering()
+    {
+        scripBaseline.Clear();
+        scripLook = default;
+        scripEndSaid = false;
+        scripKindSaid = 0;
+        if (!scripPhase || core.Config.Stock.Inventory) return;
+        foreach (var id in plans.ScripTasks.Select(k => k.Option.ItemId).Distinct())
+            scripBaseline[id] = GameState.Collectables(id).Count;
+    }
+
+    /// <summary>
+    /// Nothing for the round to make or gather and nothing in the bags to turn in: collectables don't stack and the bags
+    /// have no room left for any. The run says so instead of going to the appraiser empty-handed.
+    /// </summary>
+    private bool NoRoomForScripRound()
+        => scripPhase && plans.ScripPools.Count > 0
+           && plans.ScripPools.All(p => p.Kinds.All(k => k.Count == 0) && ScripPool.Earned(p, ScripBags) == 0);
+
+    /// <summary>Every target reads none left: says once why the round ends (enough scrips, or the bags full of collectables).</summary>
+    private void SayScripRoundEnd()
+    {
+        if (!scripPhase || scripEndSaid) return;
+        scripEndSaid = true;
+        var minFree = core.Config.Security.MinFreeSlots;
+        foreach (var pool in plans.ScripPools.Where(p => p.Kinds.Any(k => !k.Option.Crafted && k.Count > 0)))
+        {
+            switch (ScripPool.State(pool, ScripBags, ScripFreeSlots, minFree))
+            {
+                case ScripRoundState.Covered:
+                    Add(L($"Enough for this round: about {ScripPool.Earned(pool, ScripBags):N0} {plans.Catalog!.ItemNamePlural(pool.Currency)} in your bags."), false);
+                    break;
+                case ScripRoundState.BagsFull:
+                    scripCutShort = true;
+                    Add(L("The bags are nearly full of collectables; turning these in first."), false);
+                    break;
+            }
+        }
+    }
+
+    /// <summary>The gatherer went for another kind of the round while a timed one is closed: says why, once per change.</summary>
+    private void SayScripKindChange()
+    {
+        if (!scripPhase || worker != Worker.Land || Gather.CurrentItem is var item && (item == 0 || item == scripKindSaid)) return;
+        scripKindSaid = item;
+        if (PoolOf(item) is not { } pool || workTargets.Any(t => t.ItemId == item && t.Supply == Supply.GatherTimed)) return;
+        var now = DateTimeOffset.UtcNow;
+        foreach (var t in workTargets.Where(t => t.Supply == Supply.GatherTimed && pool.Has(t.ItemId) && Left(t) > 0))
+        {
+            if (LandWait(t.ItemId, now) is not { } wait || wait <= TimeSpan.Zero || wait == TimeSpan.MaxValue) continue;
+            var opens = Core.Logic.Estimating.Estimator.Describe(wait);
+            Add(L($"{ItemName(t.ItemId)}'s node is closed (opens in {opens}); gathering {ItemName(item)} meanwhile."), false);
+            return;
+        }
+    }
 
     /// <summary>More of each scrip collectable the bags still hold every ingredient for (at most 20).</summary>
     private List<CraftJob> ExtraCollectables()
@@ -188,8 +307,11 @@ internal sealed partial class RunEngine
         ResetForNextPlan();
         extrasCrafted = false;
         var stillShort = plans.ScripTasks.Count > 0;
-        // Rounds that buy no book in between go nowhere; a batch of books that needs several rounds is fine.
-        var (step, rounds) = ScripRoundEnd.After(TurnIn.TurnedIn > 0, leftover, stillShort, scripRounds, stillShort && ScripBuysNow() > 0);
+        var cutShort = scripCutShort;
+        scripCutShort = false;
+        // Rounds that buy no book in between go nowhere; a batch of books that needs several rounds is fine, and so is
+        // one the bags cut short (each such round still earns scrips).
+        var (step, rounds) = ScripRoundEnd.After(TurnIn.TurnedIn > 0, leftover, stillShort, scripRounds, stillShort && ScripBuysNow() > 0, cutShort);
         scripRounds = rounds;
         switch (step)
         {
@@ -202,6 +324,7 @@ internal sealed partial class RunEngine
             case ScripRoundStep.AnotherRound:
                 scripPhase = true;
                 if (leftover) LogScripRound("Earning scrips first: ");
+                else if (cutShort) Add(L($"Turned in; another round for the rest: {ScripTaskList()}."), false);
                 else Add(L("Still short of scrips; another round of collectables."), true);
                 break;
             default:

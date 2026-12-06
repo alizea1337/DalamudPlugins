@@ -4462,5 +4462,13 @@
  "{0} {1} each at collectability {2}+, {3} at {4}+.": "{0} {1} pro Stück ab Sammlerwert {2}, {3} ab {4}.",
  "{0} {1} each at collectability {2}+.": "{0} {1} pro Stück ab Sammlerwert {2}.",
  "The {0} in your bags are turned in with the round.": "Die {0} in deinen Taschen werden mit der Runde abgegeben.",
- "Plus the {0} already in your bags.": "Dazu die {0}, die schon in deinen Taschen sind."
+ "Plus the {0} already in your bags.": "Dazu die {0}, die schon in deinen Taschen sind.",
+ "No room in your bags for collectables: each takes a slot of its own. Free up some slots, then start again.": "Kein Platz in deinen Taschen für Sammlerstücke: Jedes braucht einen eigenen Platz. Mach ein paar Plätze frei und starte dann neu.",
+ "{0} ({1} in your bags)": "{0} ({1} in deinen Taschen)",
+ "{0} ({1}, timed)": "{0} ({1}, zeitlich)",
+ "{0:N0} {1} with any of: {2}": "{0:N0} {1} mit einem dieser Sammlerstücke: {2}",
+ "Enough for this round: about {0:N0} {1} in your bags.": "Genug für diese Runde: etwa {0:N0} {1} in deinen Taschen.",
+ "The bags are nearly full of collectables; turning these in first.": "Die Taschen sind fast voll mit Sammlerstücken; ich gebe sie zuerst ab.",
+ "{0}'s node is closed (opens in {1}); gathering {2} meanwhile.": "Der Sammelpunkt für {0} ist geschlossen (öffnet in {1}); bis dahin sammle ich {2}.",
+ "Turned in; another round for the rest: {0}.": "Abgegeben; noch eine Runde für den Rest: {0}."
 }

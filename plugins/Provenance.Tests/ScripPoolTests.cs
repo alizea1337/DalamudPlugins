@@ -162,6 +162,15 @@ public class ScripPoolTests
         Assert.False(ScripPool.Choose(Purple, 100, new[] { Candidate(Sand, 100, 10, zones: 10) }, Empty, slotBudget: 9)!.CutByBags);
     }
 
+    [Fact]
+    public void A_round_with_room_for_only_one_or_two_plans_none_rather_than_a_trip_to_the_appraiser_each()
+    {
+        var pool = ScripPool.Choose(Purple, 3712, new[] { Candidate(Sand, 3712, 100, zones: 10) }, Empty, slotBudget: ScripPool.MinRoom - 1)!;
+        Assert.Equal(0, pool.Kinds[0].Count);
+        var enough = ScripPool.Choose(Purple, 3712, new[] { Candidate(Sand, 3712, 100, zones: 10) }, Empty, slotBudget: ScripPool.MinRoom)!;
+        Assert.Equal(ScripPool.MinRoom, enough.Kinds[0].Count);
+    }
+
     private static ScripPool SandAndLog(int missing = 400, int slotBudget = Plenty)
         => ScripPool.Choose(Purple, missing, new[]
         {
