@@ -1,9 +1,20 @@
 name: CI
 
-# Every push to main: Provenance builds in Release with warnings as errors and its tests run with the
-# real solver. Feed commits (repo.json), docs-only and Keystroke-only pushes are skipped.
+# Every push to main and every pull request into it (Dependabot's too): Provenance builds in Release with
+# warnings as errors and its tests run with the real solver. Feed commits (repo.json), docs-only and
+# Keystroke-only changes are skipped. The job uses no secrets and a read-only token, so pull requests from
+# forks run it the same way.
 on:
   push:
+    branches:
+      - main
+    paths-ignore:
+      - repo.json
+      - "**.md"
+      - docs/**
+      - .github/ISSUE_TEMPLATE/**
+      - plugins/Keystroke/**
+  pull_request:
     branches:
       - main
     paths-ignore:
