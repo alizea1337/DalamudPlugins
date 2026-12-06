@@ -16,7 +16,7 @@ namespace Provenance.Core.Logic.Run;
 /// <param name="DropdownEntries">How many entries the window's page dropdown holds; -1 when it can't be read.</param>
 /// <param name="ListShown">The window's list shows the selected tab's entries (see <see cref="InclusionSearch.ListAgrees"/>).</param>
 internal sealed record InclusionShopView(bool Ready, uint ShopId, int SelectedCategory, int SelectedTab,
-    IReadOnlyList<uint> Categories, IReadOnlyList<int> Tabs, int Rows, int DropdownEntries = -1, bool ListShown = true);
+    IReadOnlyList<uint> Categories, IReadOnlyList<int> Tabs, int Rows, int DropdownEntries, bool ListShown);
 
 /// <summary>
 /// One row of the scrip exchange's list as the window shows it, with the shop's entry it stands for.
@@ -28,8 +28,10 @@ internal sealed record InclusionShopView(bool Ready, uint ShopId, int SelectedCa
 /// <param name="MappedEntry">The entry the shop's row-to-entry map gives for <paramref name="Position"/>.</param>
 /// <param name="EntryItem">What that entry hands over (0 when it hands over more than one thing).</param>
 /// <param name="EntryPrice">What that entry costs (0 when it costs more than one thing).</param>
+/// <param name="EntryCurrency">What that entry costs, as the item the game data names (for the debug log only: the shop
+/// stores scrips as a currency number the game resolves at run time).</param>
 internal readonly record struct InclusionRow(int Position, int Entry, uint Item, uint ShownUnits, uint Costs, uint Currency, uint Price,
-    int MappedEntry, uint EntryItem, uint EntryUnits, uint EntryPrice);
+    int MappedEntry, uint EntryItem, uint EntryUnits, uint EntryPrice, uint EntryCurrency = 0);
 
 /// <summary>Where the wanted offer sits according to the game data: the shop, the page's category row and the subpage.</summary>
 internal readonly record struct InclusionTarget(uint ShopId, uint CategoryId, int SubPage);
@@ -56,6 +58,11 @@ internal sealed class InclusionSearch(InclusionTarget target)
     private int lastRead;
     /// <summary>Set by a purchase: the page and tab still shown are taken as they are instead of being sent again.</summary>
     private bool keepShown;
+    /// <summary>Waits per subpage for the window's list to show the selected tab.</summary>
+    private readonly Dictionary<int, int> listWaits = new();
+    private int waitingOn;
+    /// <summary>A tab whose list hasn't agreed after this many looks (0.3 s apart) is given up.</summary>
+    private const int MaxListWaits = 10;
 
     public InclusionTarget Target => target;
 
@@ -85,7 +92,16 @@ internal sealed class InclusionSearch(InclusionTarget target)
         for (var t = 1; tab == 0 && t <= view.Tabs.Count; t++)
             if (!searched.Contains(view.Tabs[t - 1])) tab = t;
         if (tab == 0) return Fail($"looked at all {view.Tabs.Count} subpage tabs of category {target.CategoryId}");
-        if (view.SelectedTab == tab && !view.ListShown) return new(InclusionAction.Wait, tab, $"the window doesn't list tab {tab}'s entries yet");
+        if (view.SelectedTab == tab && !view.ListShown)
+        {
+            var sub = view.Tabs[tab - 1];
+            waitingOn = sub;
+            var waits = listWaits[sub] = listWaits.GetValueOrDefault(sub) + 1;
+            if (waits < MaxListWaits) return new(InclusionAction.Wait, tab, $"the window doesn't list tab {tab}'s entries (subpage {sub}) yet");
+            searched.Add(sub);
+            var next = Next(view);
+            return next with { Why = $"tab {tab} (subpage {sub}) never listed its entries after {waits} looks; {next.Why}" };
+        }
         if (view.SelectedTab == tab) { lastRead = view.Tabs[tab - 1]; return new(InclusionAction.ReadRows, tab, $"tab {tab} shows subpage {view.Tabs[tab - 1]}"); }
         if (tabSent == tab) return Fail($"the window shows tab {view.SelectedTab} after tab {tab} was sent");
         tabSent = tab;
@@ -132,6 +148,9 @@ internal sealed class InclusionSearch(InclusionTarget target)
     /// Whether the window's list shows the shop's selected subpage: every row points (through the shop's own map) at
     /// an entry of it and shows that entry's item. Rows left over from another page fail this.
     /// </summary>
+    /// <summary>How often the search has waited for the list of the subpage it last waited on (1 on the first wait).</summary>
+    public int ListWaits => listWaits.GetValueOrDefault(waitingOn);
+
     public static bool ListAgrees(IReadOnlyList<InclusionRow> rows)
     {
         foreach (var r in rows)
@@ -146,7 +165,7 @@ internal sealed class InclusionSearch(InclusionTarget target)
         var shown = new List<string>();
         foreach (var r in rows)
             if (r.Item == item || r.EntryItem == item)
-                shown.Add($"row {r.Position} (entry {r.Entry}, map {r.MappedEntry}): item {r.Item} pack {r.ShownUnits} for {r.Costs} cost(s) {r.Price} of {r.Currency}; entry item {r.EntryItem} x{r.EntryUnits} for {r.EntryPrice}");
+                shown.Add($"row {r.Position} (entry {r.Entry}, map {r.MappedEntry}): item {r.Item} pack {r.ShownUnits} for {r.Costs} cost(s) {r.Price} of {r.Currency}; entry item {r.EntryItem} x{r.EntryUnits} for {r.EntryPrice} of {r.EntryCurrency}");
         return shown.Count == 0 ? $"{rows.Count} rows, none for item {item}" : $"{rows.Count} rows; " + string.Join("; ", shown);
     }
 

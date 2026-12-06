@@ -273,6 +273,10 @@ internal sealed unsafe class BookBuyer
             switch (move.Action)
             {
                 case InclusionAction.Wait:
+                    // The first wait for a tab's list says what the window lists, so a report shows why it didn't agree.
+                    if (search.ListWaits == 1 && move.Value > 0)
+                        Trace($"InclusionShop {o.InclusionShopId}, item {order.ItemId}: waiting, {move.Why} (shop subpage index {ExchangeWindow.SelectedSubPageIndex()}): "
+                            + InclusionSearch.Describe(ExchangeWindow.InclusionRows(shop), order.ItemId));
                     Wait(0.3);
                     return;
                 case InclusionAction.Fail:
@@ -297,6 +301,10 @@ internal sealed unsafe class BookBuyer
                 search.NotOnThisTab();
                 return;
             }
+            if (ExchangeWindow.InclusionRows(shop) is { } rows)
+                foreach (var r in rows)
+                    if (r.Position == row.Index && r.EntryCurrency != o.CurrencyItemId)
+                        Trace($"InclusionShop {o.InclusionShopId}, item {order.ItemId}: note, the shop entry's cost reads as item {r.EntryCurrency}, the window shows {r.Currency}");
             Submit(row, shop, owned, got, have);
             return;
         }

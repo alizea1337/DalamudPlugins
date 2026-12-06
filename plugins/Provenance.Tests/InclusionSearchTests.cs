@@ -245,5 +245,21 @@ public class InclusionSearchTests
         Assert.True(InclusionSearch.ListAgrees([Row(0, item: 100, entry: 0, entryItem: 0), Row(1, item: 101, entry: 0, entryItem: 0), Row(2, entry: 1)]));
     }
 
+    [Fact]
+    public void ATabWhoseListNeverAgreesIsGivenUpAfterTenWaitsWithAReason()
+    {
+        var search = new InclusionSearch(Tomes);
+        search.Next(View());
+        search.Next(View(page: 11));
+        for (var i = 1; i < 10; i++)
+        {
+            Assert.Equal(InclusionAction.Wait, search.Next(View(page: 11, tab: 3, listShown: false)).Action);
+            Assert.Equal(i, search.ListWaits);
+        }
+        var move = search.Next(View(page: 11, tab: 3, listShown: false));
+        Assert.Equal(new InclusionMove(InclusionAction.SelectTab, 1), Strip(move));
+        Assert.Contains("never listed", move.Why);
+    }
+
     private static InclusionMove Strip(InclusionMove move) => move with { Why = "" };
 }

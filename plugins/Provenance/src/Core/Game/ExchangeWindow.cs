@@ -91,6 +91,13 @@ internal static unsafe class ExchangeWindow
             DropdownEntries(shop), tab > 0 && InclusionRows(shop) is { } listRows && InclusionSearch.ListAgrees(listRows));
     }
 
+    /// <summary>For the debug log: the shop's selected subpage (its index in the page's subpages), or -1.</summary>
+    public static int SelectedSubPageIndex()
+    {
+        var agent = AgentInclusionShop.Instance();
+        return agent == null || !agent->IsAgentActive() || agent->Data == null ? -1 : agent->Data->SelectedSubCategoryIndex;
+    }
+
     /// <summary>For /prov selfcheck: whether the page list read from the open scrip exchange holds together; null when none is open.</summary>
     public static (bool Ok, string Detail)? InclusionListCheck()
     {
@@ -129,7 +136,7 @@ internal static unsafe class ExchangeWindow
         int listed = ListedCategories(data), selected = data->SelectedCategoryIndex, tab = data->SelectedSubCategoryTab, slots = data->VisibleSubCategoryCount;
         if (listed > data->CategoryCount || selected >= listed || tab < 1 || tab >= slots || slots > data->SubCategoryIndexMap.Length) return null;
         var categoryIndex = data->CategoryIndexMap[selected];
-        if (categoryIndex >= data->CategoryCount) return null;
+        if (categoryIndex >= data->CategoryCount || categoryIndex >= data->Categories.Length) return null;
         ref var category = ref data->Categories[categoryIndex];
         var subIndex = data->SubCategoryIndexMap[tab];
         if (category.SubCategories == null || subIndex >= category.SubCategoryCount) return null;
@@ -140,15 +147,17 @@ internal static unsafe class ExchangeWindow
         {
             ref var row = ref values->Items[i];
             var entry = Number(row.Index) is uint e && e < entries ? (int)e : -1;
-            uint entryItem = 0, entryUnits = 0, entryPrice = 0;
+            uint entryItem = 0, entryUnits = 0, entryPrice = 0, entryCurrency = 0;
             if (entry >= 0)
             {
                 ref var held = ref sub.Items[entry];
                 if (held.GiveItemId[1] == 0) { entryItem = held.GiveItemId[0]; entryUnits = held.GiveAmount[0]; }
                 if (held.CostAmount[1] == 0 && held.CostAmount[2] == 0) entryPrice = held.CostAmount[0];
+                // Cost type 3 is a special currency number (scrips); resolved the way the game data maps it, for the log only.
+                entryCurrency = held.CostType[0] == 3 ? ExchangeIndex.ScripItem(held.CostItemId[0]) : held.CostItemId[0];
             }
             rows.Add(new InclusionRow(i, entry, Number(row.ItemId) ?? 0, Number(row.Stacksize) ?? uint.MaxValue, Number(row.GiveCount) ?? 0,
-                Number(row.GiveItemId[0]) ?? 0, Number(row.GiveAmount[0]) ?? 0, data->ItemIndexMap[i], entryItem, entryUnits, entryPrice));
+                Number(row.GiveItemId[0]) ?? 0, Number(row.GiveAmount[0]) ?? 0, data->ItemIndexMap[i], entryItem, entryUnits, entryPrice, entryCurrency));
         }
         return rows;
     }
