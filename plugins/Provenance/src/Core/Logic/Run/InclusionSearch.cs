@@ -12,9 +12,10 @@ namespace Provenance.Core.Logic.Run;
 /// pages with nothing on them, so an entry's place can differ from its place in the sheet.</param>
 /// <param name="Tabs">For each subpage tab (tab n at index n - 1) of the selected page, the sheet's subpage it shows
 /// (1-based, like <c>ExchangeOffer.SubPage</c>). Empty subpages get no tab.</param>
-/// <param name="Rows">How many rows the selected tab holds.</param>
+/// <param name="Rows">How many rows the selected tab shows.</param>
+/// <param name="DropdownEntries">How many entries the window's page dropdown holds; -1 when it can't be read.</param>
 internal sealed record InclusionShopView(bool Ready, uint ShopId, int SelectedCategory, int SelectedTab,
-    IReadOnlyList<uint> Categories, IReadOnlyList<int> Tabs, int Rows);
+    IReadOnlyList<uint> Categories, IReadOnlyList<int> Tabs, int Rows, int DropdownEntries = -1);
 
 /// <summary>Where the wanted offer sits according to the game data: the shop, the page's category row and the subpage.</summary>
 internal readonly record struct InclusionTarget(uint ShopId, uint CategoryId, int SubPage);
@@ -36,7 +37,11 @@ internal sealed class InclusionSearch(InclusionTarget target)
 {
     private int categorySent = -1;
     private int tabSent;
+    /// <summary>Subpages (by number, not tab place: tabs shift when a subpage empties) that didn't hold the offer.</summary>
     private readonly HashSet<int> searched = new();
+    private int lastRead;
+    /// <summary>Set by a purchase: the page and tab still shown are taken as they are instead of being sent again.</summary>
+    private bool keepShown;
 
     public InclusionTarget Target => target;
 
@@ -44,8 +49,14 @@ internal sealed class InclusionSearch(InclusionTarget target)
     {
         if (view is not { Ready: true }) return new(InclusionAction.Wait, Why: "the exchange is still building its lists");
         if (view.ShopId != target.ShopId) return Fail($"exchange {view.ShopId} is open, expected {target.ShopId}");
+        // A wrong count would let old slots of the game's page list through; those repeat (zeros: the first page).
+        if (new HashSet<uint>(view.Categories).Count != view.Categories.Count) return Fail($"the page list repeats an entry ({string.Join(", ", view.Categories)})");
+        if (view.DropdownEntries >= 0 && view.DropdownEntries != view.Categories.Count)
+            return Fail($"the page list has {view.Categories.Count} entries, the dropdown {view.DropdownEntries}");
         var page = IndexOf(view.Categories, target.CategoryId);
         if (page < 0) return Fail($"category {target.CategoryId} is not among the {view.Categories.Count} pages the window lists ({string.Join(", ", view.Categories)})");
+        if (categorySent != page && keepShown && view.SelectedCategory == page) categorySent = page;
+        keepShown = false;
         if (categorySent != page)
         {
             categorySent = page;
@@ -56,11 +67,11 @@ internal sealed class InclusionSearch(InclusionTarget target)
 
         if (view.Tabs.Count == 0) return Fail($"category {target.CategoryId} lists no subpage with anything on it");
         var wanted = IndexOf(view.Tabs, target.SubPage) + 1;
-        var tab = wanted > 0 && !searched.Contains(wanted) ? wanted : 0;
+        var tab = wanted > 0 && !searched.Contains(target.SubPage) ? wanted : 0;
         for (var t = 1; tab == 0 && t <= view.Tabs.Count; t++)
-            if (!searched.Contains(t)) tab = t;
+            if (!searched.Contains(view.Tabs[t - 1])) tab = t;
         if (tab == 0) return Fail($"looked at all {view.Tabs.Count} subpage tabs of category {target.CategoryId}");
-        if (view.SelectedTab == tab) return new(InclusionAction.ReadRows, tab, $"tab {tab} shows subpage {view.Tabs[tab - 1]}");
+        if (view.SelectedTab == tab) { lastRead = view.Tabs[tab - 1]; return new(InclusionAction.ReadRows, tab, $"tab {tab} shows subpage {view.Tabs[tab - 1]}"); }
         if (tabSent == tab) return Fail($"the window shows tab {view.SelectedTab} after tab {tab} was sent");
         tabSent = tab;
         return new(InclusionAction.SelectTab, tab, tab == wanted
@@ -68,8 +79,16 @@ internal sealed class InclusionSearch(InclusionTarget target)
             : $"subpage {target.SubPage} {(wanted > 0 ? "did not hold the offer" : "is not listed")}; looking at tab {tab} of {view.Tabs.Count} (subpage {view.Tabs[tab - 1]})");
     }
 
-    /// <summary>The offer was not among the rows of this tab: the next call moves on to a tab not looked at yet.</summary>
-    public void NotOnThisTab(int tab) => searched.Add(tab);
+    /// <summary>The offer was not among the rows last read: the next call moves on to a subpage not looked at yet.</summary>
+    public void NotOnThisTab() => searched.Add(lastRead);
+
+    /// <summary>A purchase went through; the shop may have started again on its first page, so page and tab are sent anew.</summary>
+    public void Bought()
+    {
+        categorySent = -1;
+        tabSent = 0;
+        keepShown = true;
+    }
 
     /// <summary>A row index may be sent only when the selected tab holds that many rows.</summary>
     public static bool RowListed(InclusionShopView? view, int index)

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Dalamud.Memory;
 using FFXIVClientStructs.FFXIV.Client.UI;
@@ -33,21 +34,32 @@ internal static unsafe class ExchangeWindow
     }
 
     /// <summary>
-    /// The byte before ClientStructs' <c>CategoryCount</c> (which counts every page loaded) counts the pages the dropdown
-    /// lists; <c>CategoryIndexMap</c> holds that many entries. Found in the game's own list builder (2026.11.25 client).
+    /// How many pages the dropdown lists: the byte before ClientStructs' <c>CategoryCount</c> (which counts every page
+    /// loaded); <c>CategoryIndexMap</c> holds that many entries. Found in the game's own list builder (2026.11.25 client);
+    /// read next to <c>CategoryCount</c> so it moves with the struct. <c>/prov selfcheck</c> checks it while a scrip
+    /// exchange is open.
     /// </summary>
-    private const int ListedCategoryCountOffset = 4510;
+    private static int ListedCategories(AgentInclusionShop.AgentData* data) => ((byte*)&data->CategoryCount)[-1];
+
+    /// <summary>The page dropdown's entry count (node 7), or -1 when it can't be read.</summary>
+    private static int DropdownEntries(AtkUnitBase* shop)
+    {
+        var node = shop == null ? null : shop->GetNodeById(7);
+        if (node == null || (int)node->Type != 1015) return -1;
+        var dropdown = (AtkComponentDropDownList*)((AtkComponentNode*)node)->Component;
+        return dropdown == null || dropdown->List == null || dropdown->List->ListLength <= 0 ? -1 : dropdown->List->ListLength;
+    }
 
     /// <summary>
-    /// What the open scrip exchange lists, from its agent: null when the agent is not there or a count is outside what
-    /// its arrays hold. The game's subpage list keeps entry 0 empty ("none"), so tab n is entry n.
+    /// What the open scrip exchange lists, from its agent and window: null when the agent is not there or a count is
+    /// outside what its arrays hold. The game's subpage list keeps entry 0 empty ("none"), so tab n is entry n.
     /// </summary>
-    public static InclusionShopView? InclusionView()
+    public static InclusionShopView? InclusionView(AtkUnitBase* shop)
     {
         var agent = AgentInclusionShop.Instance();
         if (agent == null || !agent->IsAgentActive() || agent->Data == null) return null;
         var data = agent->Data;
-        int loaded = data->CategoryCount, listed = ((byte*)data)[ListedCategoryCountOffset];
+        int loaded = data->CategoryCount, listed = ListedCategories(data);
         if (loaded > data->Categories.Length || listed > loaded) return null;
         var categories = new uint[listed];
         for (var i = 0; i < listed; i++)
@@ -69,10 +81,30 @@ internal static unsafe class ExchangeWindow
                 if (sub >= category.SubCategoryCount || category.SubCategories[sub].ItemCount is 0 or > 60) return null;
                 tabs.Add(sub + 1);
             }
-            if (tab > 0 && tab < slots) rows = category.SubCategories[data->SubCategoryIndexMap[tab]].ItemCount;
+            // A row number picks from the list the window shows, which can be shorter than the subpage (the class filter).
+            if (tab > 0 && tab < slots && shop != null && shop->AtkValues != null && shop->AtkValuesCount > 298
+                && Number(((AddonInclusionShop*)shop)->TypedAtkValues->ItemCount) is uint shown)
+                rows = (int)Math.Min(shown, category.SubCategories[data->SubCategoryIndexMap[tab]].ItemCount);
         }
         else selected = -1;
-        return new InclusionShopView(data->IsShopReady && !data->NeedsAddonRefresh, data->InclusionShopId, selected, tab, categories, tabs, rows);
+        return new InclusionShopView(data->IsShopReady && !data->NeedsAddonRefresh, data->InclusionShopId, selected, tab, categories, tabs, rows,
+            DropdownEntries(shop));
+    }
+
+    /// <summary>For /prov selfcheck: whether the page list read from the open scrip exchange holds together; null when none is open.</summary>
+    public static (bool Ok, string Detail)? InclusionListCheck()
+    {
+        var shop = Interact.Ready(Name(ExchangeShop.Inclusion));
+        var agent = AgentInclusionShop.Instance();
+        if (shop == null || agent == null || !agent->IsAgentActive() || agent->Data == null || !agent->Data->IsShopReady) return null;
+        var data = agent->Data;
+        int loaded = data->CategoryCount, listed = ListedCategories(data), dropdown = DropdownEntries(shop);
+        var detail = $"{listed} listed of {loaded} loaded, dropdown {(dropdown < 0 ? "unreadable" : dropdown.ToString())}";
+        if (loaded > data->Categories.Length || listed > loaded || listed == 0) return (false, detail);
+        var seen = new HashSet<byte>();
+        for (var i = 0; i < listed; i++)
+            if (data->CategoryIndexMap[i] >= loaded || !seen.Add(data->CategoryIndexMap[i])) return (false, detail + ", the page list repeats an entry");
+        return (dropdown < 0 || dropdown == listed, detail);
     }
 
     private static ExchangeRow? Inclusion(AtkUnitBase* shop, ExchangeOffer offer)

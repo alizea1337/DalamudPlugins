@@ -240,6 +240,7 @@ internal sealed unsafe class BookBuyer
         {
             spent += purchase!.Cost;
             purchase = null;
+            search?.Bought();
             deadline = DateTime.UtcNow.AddSeconds(60);
         }
         if (purchase != null || Scene.Busy) return;
@@ -267,7 +268,7 @@ internal sealed unsafe class BookBuyer
                 return;
             }
             search ??= new InclusionSearch(new(o.InclusionShopId, o.CategoryId, o.SubPage));
-            var view = ExchangeWindow.InclusionView();
+            var view = ExchangeWindow.InclusionView(shop);
             var move = search.Next(view);
             switch (move.Action)
             {
@@ -292,7 +293,7 @@ internal sealed unsafe class BookBuyer
             if (ExchangeWindow.Find(ExchangeShop.Inclusion, shop, o, core.Plans.Catalog!) is not { } row || !InclusionSearch.RowListed(view, row.Index))
             {
                 Trace($"InclusionShop {o.InclusionShopId}, item {order.ItemId}: not on tab {move.Value} ({move.Why}, {view?.Rows ?? 0} rows)");
-                search.NotOnThisTab(move.Value);
+                search.NotOnThisTab();
                 return;
             }
             Submit(row, shop, owned, got, have);

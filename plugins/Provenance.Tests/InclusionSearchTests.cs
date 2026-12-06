@@ -17,8 +17,8 @@ public class InclusionSearchTests
     private static readonly InclusionTarget Tomes = new(Shop, GatheringSupplies, 3);
     private static readonly uint[] AllPages = [25, 26, 27, 29, 28, 31, 30, 32, 33, 34, 35, 36];
 
-    private static InclusionShopView View(int page = 0, int tab = 0, uint[]? pages = null, int[]? tabs = null, bool ready = true, uint shop = Shop, int rows = 27)
-        => new(ready, shop, page, tab, pages ?? AllPages, tabs ?? [1, 2, 3, 4], rows);
+    private static InclusionShopView View(int page = 0, int tab = 0, uint[]? pages = null, int[]? tabs = null, bool ready = true, uint shop = Shop, int rows = 27, int dropdown = -1)
+        => new(ready, shop, page, tab, pages ?? AllPages, tabs ?? [1, 2, 3, 4], rows, dropdown);
 
     [Fact]
     public void ItPicksThePageAndTheSubpageTheWindowListsForTheTomes()
@@ -59,7 +59,7 @@ public class InclusionSearchTests
         {
             var move = search.Next(View(page: 11, tab: tab));
             if (move.Action == InclusionAction.SelectTab) { sent.Add(move.Value); tab = move.Value; continue; }
-            if (move.Action == InclusionAction.ReadRows) { search.NotOnThisTab(move.Value); continue; }
+            if (move.Action == InclusionAction.ReadRows) { search.NotOnThisTab(); continue; }
             Assert.Equal(InclusionAction.Fail, move.Action);
             break;
         }
@@ -83,7 +83,7 @@ public class InclusionSearchTests
                 var move = search.Next(View(page: page, tab: tab, pages: pages, tabs: tabs));
                 if (move.Action == InclusionAction.SelectCategory) { Assert.InRange(move.Value, 0, pages.Length - 1); page = move.Value; }
                 else if (move.Action == InclusionAction.SelectTab) { Assert.InRange(move.Value, 1, tabs.Length); tab = move.Value; }
-                else if (move.Action == InclusionAction.ReadRows) search.NotOnThisTab(move.Value);
+                else if (move.Action == InclusionAction.ReadRows) search.NotOnThisTab();
                 else break;
             }
         }
@@ -130,6 +130,58 @@ public class InclusionSearchTests
         Assert.False(InclusionSearch.RowListed(view, -1));
         Assert.False(InclusionSearch.RowListed(View(page: 11, tab: 0), 0));
         Assert.False(InclusionSearch.RowListed(null, 0));
+    }
+
+    [Fact]
+    public void APageListThatRepeatsAnEntryOrDisagreesWithTheDropdownIsNotTrusted()
+    {
+        // A wrong count lets old slots of the game's page list through; they repeat (zeros: the first page).
+        Assert.Equal(InclusionAction.Fail, new InclusionSearch(Tomes).Next(View(pages: [32, 33, 36, 25, 25, 25])).Action);
+        Assert.Equal(InclusionAction.Fail, new InclusionSearch(Tomes).Next(View(dropdown: 10)).Action);
+        Assert.Equal(InclusionAction.SelectCategory, new InclusionSearch(Tomes).Next(View(dropdown: 12)).Action);
+        Assert.Equal(InclusionAction.SelectCategory, new InclusionSearch(Tomes).Next(View(dropdown: -1)).Action);
+    }
+
+    [Fact]
+    public void AfterABuyTheShopMayStartAgainOnItsFirstPageWithoutThatStoppingTheNextRound()
+    {
+        var search = new InclusionSearch(Tomes);
+        search.Next(View());
+        search.Next(View(page: 11));
+        Assert.Equal(InclusionAction.ReadRows, search.Next(View(page: 11, tab: 3)).Action);
+        search.Bought();
+        Assert.Equal(new InclusionMove(InclusionAction.SelectCategory, 11), Strip(search.Next(View(page: 0, tab: 0))));
+        Assert.Equal(new InclusionMove(InclusionAction.SelectTab, 3), Strip(search.Next(View(page: 11, tab: 0))));
+        // Unchanged after the buy: straight back to the rows.
+        search.Next(View(page: 11, tab: 3));
+        search.Bought();
+        Assert.Equal(InclusionAction.ReadRows, search.Next(View(page: 11, tab: 3)).Action);
+    }
+
+    [Fact]
+    public void SubpagesAlreadyLookedAtAreRememberedByWhatTheyShowNotByTheirPlace()
+    {
+        // Subpage 3 didn't hold the offer; then the first two subpages empty out and the tabs shift.
+        var search = new InclusionSearch(Tomes);
+        search.Next(View());
+        search.Next(View(page: 11));
+        Assert.Equal(InclusionAction.ReadRows, search.Next(View(page: 11, tab: 3)).Action);
+        search.NotOnThisTab();
+        Assert.Equal(new InclusionMove(InclusionAction.SelectTab, 2), Strip(search.Next(View(page: 11, tab: 3, tabs: [3, 4]))));
+    }
+
+    [Fact]
+    public void APageWithASingleSubpageStillHasTabOneAndItIsSent()
+    {
+        // The game's list builder (2026.11.25) gives every non-empty subpage a tab and draws nothing while no tab is
+        // selected, so a one-subpage page is tab 1; a page with no tab has nothing on it.
+        var search = new InclusionSearch(Tomes with { SubPage = 1 });
+        search.Next(View());
+        Assert.Equal(new InclusionMove(InclusionAction.SelectTab, 1), Strip(search.Next(View(page: 11, tabs: [1]))));
+        Assert.Equal(InclusionAction.ReadRows, search.Next(View(page: 11, tab: 1, tabs: [1])).Action);
+        var none = new InclusionSearch(Tomes);
+        none.Next(View());
+        Assert.Equal(InclusionAction.Fail, none.Next(View(page: 11, tabs: [])).Action);
     }
 
     private static InclusionMove Strip(InclusionMove move) => move with { Why = "" };

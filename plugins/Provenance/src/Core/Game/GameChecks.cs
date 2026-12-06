@@ -134,6 +134,15 @@ internal static unsafe class GameChecks
                      .OrderBy(i => i.Key.Name, StringComparer.Ordinal))
             items.Add(new CheckItem(CodeScan.Join(features), CheckKind.Structure, type.Name, CheckState.WhenSeen, "checked when used"));
 
+        // The scrip exchange's page count is read from a byte ClientStructs doesn't name (see ExchangeWindow).
+        const string pages = "the scrip exchange's page list";
+        items.Add(ExchangeWindow.InclusionListCheck() switch
+        {
+            null => new CheckItem("Master books", CheckKind.Structure, pages, CheckState.WhenSeen, "open a scrip exchange and run /prov selfcheck again"),
+            { Ok: true } ok => CheckItem.Ok("Master books", CheckKind.Structure, $"{pages} ({ok.Detail})"),
+            var broken => CheckItem.Broken("Master books", CheckKind.Structure, pages, broken.Value.Detail, "buying at scrip exchanges stops before choosing a page"),
+        });
+
         if (!Services.ClientState.IsLoggedIn || Services.Objects.LocalPlayer is not { } me)
         {
             items.Add(new CheckItem("Provenance's core", CheckKind.Structure, "the character and the zone's layout", CheckState.WhenSeen, "log in and run /prov selfcheck again"));
