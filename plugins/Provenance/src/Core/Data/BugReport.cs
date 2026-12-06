@@ -162,7 +162,15 @@ internal static class BugReport
                 Section($"Debug log: {name} ({(lines.Count < total ? $"the last {lines.Count} of {total} lines" : $"{total} lines")}, oldest first)");
                 foreach (var l in lines) Line(l);
             }
-            if (sessions.Count == 0 && Game.DebugLog.Recent(300) is { Count: > 0 } recent)
+            // Trips and actions since the last run (or with no run today) are only in the day's file.
+            if (Game.DebugLog.TodayAfterLastRun(300) is { Count: > 0 } today)
+            {
+                Section(sessions.Count == 0
+                    ? $"Debug log: today, no run yet ({today.Count} lines, oldest first)"
+                    : $"Debug log: today, after the last run's log ({today.Count} lines, oldest first)");
+                foreach (var l in today) Line(l);
+            }
+            else if (sessions.Count == 0 && Game.DebugLog.Recent(300) is { Count: > 0 } recent)
             {
                 Section("Debug log (no run yet; the last lines, oldest first)");
                 foreach (var l in recent) Line(l);

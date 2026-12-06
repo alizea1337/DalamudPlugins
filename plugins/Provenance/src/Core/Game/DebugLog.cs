@@ -100,6 +100,33 @@ internal static class DebugLog
         return result;
     }
 
+    /// <summary>
+    /// Today's lines that no run's file holds: those written after the newest run file was last written to (all of
+    /// today's when there's none), the last <paramref name="max"/>, oldest first. Trips and actions outside a run only go
+    /// to the day's file.
+    /// </summary>
+    public static IReadOnlyList<string> TodayAfterLastRun(int max)
+    {
+        lock (Lock)
+        {
+            try
+            {
+                Prepare();
+                if (folder == null) return Array.Empty<string>();
+                var today = DateTime.Now;
+                var file = Path.Combine(folder, $"provenance-{today:yyyy-MM-dd}.log");
+                if (!File.Exists(file)) return Array.Empty<string>();
+                var newest = new[] { current, previous }.Where(f => f != null && File.Exists(f))
+                    .Select(f => (DateTime?)File.GetLastWriteTime(f!)).Max();
+                return Logic.Diagnostics.DailyLogTail.After(DateOnly.FromDateTime(today), File.ReadAllLines(file), newest, max);
+            }
+            catch
+            {
+                return Array.Empty<string>();
+            }
+        }
+    }
+
     /// <summary>The log folder; old files cleared out, and the newest run's file from before (a restart, a crash) remembered.</summary>
     private static void Prepare()
     {
