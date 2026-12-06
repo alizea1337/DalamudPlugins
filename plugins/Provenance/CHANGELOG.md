@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.35.0
+
+**Trips that look like a player's, quicker teleports, and staying active during runs**
+
+- **Routes that vary.** Provenance now works out several ways to the same place (a walk or ride, a flight, a way over lifts, ferries or the aethernet, and a second ground route and second flight that really go a different way) and picks the quickest, or one of those that are nearly as quick, so the same trip doesn't follow the same line every time. Where you can fly, it flies from 40 yalms on.
+- **Movement that looks natural.** Routes keep some distance from walls, long straight stretches bend gently, corners are taken as curves that fit the speed, and longer flights cruise a little higher. The mount takes off facing where it flies and moving forward instead of rising straight up, and the landing spot and the spot where you stop at an NPC or a gathering node vary from trip to trip, on the side you arrive from. Fishing stands, spots you saved yourself, doors, gates, jumps and lifts stay exact.
+- **Sprint.** On longer walks on foot Provenance uses Sprint when it is ready (not near a jump, a drop or an exact standing spot).
+- **Quicker teleports.** The aetheryte is chosen by how long the way from it really takes (from your saved maps, or a table that ships with Provenance for zones you haven't visited yet), the cheaper one when two are about as quick. Inside the zone you're in, Provenance teleports when that saves at least 20 seconds and your gil limit allows it.
+- **Learns your speeds.** Provenance measures how fast your character rides and flies in each zone, and how long mounting, take-off, landing, teleports and lifts take, and plans with those times. Before your first ride in a zone it estimates the speed from the riding upgrades you have there.
+- **Stay active during runs.** Settings → Security → *Stay active during runs* (on by default) keeps the game from marking you away from keyboard (AFK) or logging you out for inactivity while a run is working or Provenance is moving you. When you stop, the game's own AFK timer applies as normal, and your own /afk is never changed.
+- **Cosmic Exploration.** After a tool upgrade, Provenance closes Researchingway's menu before carrying on, so the run no longer stops after every upgrade.
+- **Outer La Noscea.** Provenance's own map of Outer La Noscea builds whole again: one ledge with many drops made a part of it fail since 0.31.0.
+- **For bug reports.** `/prov nav exact on` switches the variation off until the plugin reloads (`/prov nav exact off` turns it back on); bug reports say whether it was on and carry what's needed to replay a trip.
+
 ## 0.34.1
 
 **Bug reports show how a flight starts**
