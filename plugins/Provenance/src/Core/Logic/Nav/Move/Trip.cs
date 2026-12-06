@@ -299,6 +299,8 @@ public sealed partial class Trip
     /// <summary>The failure passes (the map round there is still being built): asking again shortly may work.</summary>
     public bool FailureRetryable { get; private set; }
     internal bool FailureNeedsMap { get; private set; }
+    /// <summary>The trip failed on the planner's answer from the map (<see cref="TripPlan.MapAnswer"/>).</summary>
+    public bool FailureMapAnswer { get; private set; }
 
     /// <summary>A plain word on a choice made on the way (the ground for a failed flight map, on foot for a mount that didn't come).</summary>
     public string Note { get; private set; } = "";
@@ -493,7 +495,7 @@ public sealed partial class Trip
                 unfinishedRetarget = (plan.Failure, plan.NeedsTiles);
                 return;
             }
-            Fail(plan.Failure, plan.Retryable);
+            Fail(plan.Failure, plan.Retryable, plan.MapAnswer);
             return;
         }
         if (plan.Note.Length > 0) Note = plan.Note;
@@ -1706,11 +1708,12 @@ public sealed partial class Trip
         airGuard.Hold(now);
     }
 
-    private void Fail(string why, bool retryable = false)
+    private void Fail(string why, bool retryable = false, bool mapAnswer = false)
     {
         LedgeOutcome($"the trip stopped: {why}");
         Failure = why;
         FailureRetryable = retryable;
+        FailureMapAnswer = mapAnswer;
         Phase = TripPhase.Failed;
     }
 

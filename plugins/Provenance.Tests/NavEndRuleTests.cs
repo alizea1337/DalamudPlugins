@@ -1,0 +1,36 @@
+using Provenance.Core.Logic.Run;
+using Xunit;
+
+namespace Provenance.Tests;
+
+public sealed class NavEndRuleTests
+{
+    [Fact]
+    public void A_hunt_told_by_the_map_there_is_no_way_to_its_spawn_area_gives_up_at_once()
+    {
+        // 0.37.0 report, Mists biast: "No way there: the flight lands 49 yalms from it ..." walked the whole unsticking ladder
+        // (the same plan again, a jump and 6 yalms back, a 12-yalm side-step, a 100-gil teleport) at every spawn area.
+        Assert.Equal(NavEndStep.GiveUp, NavEndRule.After(byPlayer: false, retryable: false, mapAnswer: true, giveUpOnMapAnswer: true, canTeleport: true));
+    }
+
+    [Fact]
+    public void Another_trip_told_the_same_starts_over_from_the_zones_aetheryte_once_without_walking_to_and_fro()
+    {
+        Assert.Equal(NavEndStep.TeleportAndAskAgain, NavEndRule.After(false, false, mapAnswer: true, giveUpOnMapAnswer: false, canTeleport: true));
+        // The same answer after the teleport (or with no aetheryte to start from): that is the answer.
+        Assert.Equal(NavEndStep.GiveUp, NavEndRule.After(false, false, mapAnswer: true, giveUpOnMapAnswer: false, canTeleport: false));
+    }
+
+    [Fact]
+    public void A_trip_that_stopped_on_the_way_without_a_map_answer_still_gets_the_usual_unsticking()
+    {
+        Assert.Equal(NavEndStep.Unstick, NavEndRule.After(false, retryable: false, mapAnswer: false, giveUpOnMapAnswer: true, canTeleport: true));
+    }
+
+    [Fact]
+    public void A_passing_failure_is_asked_again_and_the_players_stop_ends_the_trip()
+    {
+        Assert.Equal(NavEndStep.AskAgain, NavEndRule.After(false, retryable: true, mapAnswer: false, giveUpOnMapAnswer: true, canTeleport: true));
+        Assert.Equal(NavEndStep.StoppedByPlayer, NavEndRule.After(byPlayer: true, retryable: false, mapAnswer: true, giveUpOnMapAnswer: true, canTeleport: true));
+    }
+}

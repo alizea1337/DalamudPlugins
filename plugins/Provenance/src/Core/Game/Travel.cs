@@ -251,6 +251,13 @@ internal sealed unsafe partial class Travel
     /// </summary>
     public bool FailFast { get; set; }
 
+    /// <summary>
+    /// When Provenance's own navigation finds no way to the goal on its map, the trip fails at once, without unsticking or
+    /// starting over from the zone's aetheryte: for a caller with other places to try (a hunt's other spawn areas). Off for
+    /// every other trip. Set before <see cref="GoTo"/>; it stays until changed.
+    /// </summary>
+    public bool GiveUpOnMapAnswer { get; set; }
+
     /// <summary>Allow a walk to restart from an aetheryte in this zone. Housing districts share a zone across wards.</summary>
     public bool AllowInZoneTeleport { get; set; } = true;
 
@@ -862,17 +869,25 @@ internal sealed unsafe partial class Travel
             if (walkingTo != null && !retarget && Vnav.Failure is { } ended && !ReferenceEquals(ended, lastNavFailure))
             {
                 lastNavFailure = ended;
-                if (ended.ByPlayer)
+                switch (NavEndRule.After(ended.ByPlayer, ended.Retryable, ended.MapAnswer, GiveUpOnMapAnswer, CanRecoverByTeleport))
                 {
-                    StoppedByPlayer = true;
-                    Fail(L($"Stopped by you: {ended.Text}"));
-                    return;
-                }
-                if (!ended.Retryable)
-                {
-                    Note($"{what}: {Vnav.Name}: {ended.Text}");
-                    GotStuck(me, target);
-                    return;
+                    case NavEndStep.StoppedByPlayer:
+                        StoppedByPlayer = true;
+                        Fail(L($"Stopped by you: {ended.Text}"));
+                        return;
+                    case NavEndStep.Unstick:
+                        Note($"{what}: {Vnav.Name}: {ended.Text}");
+                        GotStuck(me, target);
+                        return;
+                    // The map's answer: jumping and side-stepping a few yalms would get the same one.
+                    case NavEndStep.TeleportAndAskAgain:
+                        Note($"{what}: {Vnav.Name}: {ended.Text} (the map's answer from here; starting over from the zone's aetheryte instead of unsticking)");
+                        TeleportInZone();
+                        return;
+                    case NavEndStep.GiveUp:
+                        Note($"{what}: {Vnav.Name}: {ended.Text} (the map's answer from here; giving up without unsticking)");
+                        FailToReach(ended.Text + Vnav.SwitchBackHint());
+                        return;
                 }
                 Note($"{what}: {ended.Text} Asking again.");
             }

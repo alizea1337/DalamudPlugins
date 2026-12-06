@@ -319,6 +319,12 @@ public sealed record TripPlan(IReadOnlyList<TripLeg> Legs, bool MountFirst, stri
 {
     internal bool NeedsTiles { get; init; }
 
+    /// <summary>
+    /// The failure is the map's answer (no way to the goal on the built map), not a passing state: asked again from a few yalms
+    /// away it says the same.
+    /// </summary>
+    internal bool MapAnswer { get; init; }
+
     /// <summary>How long the way should take, per kind (null for a failure, or a plan the time model hasn't seen).</summary>
     public TripSeconds? Estimate { get; init; }
 
@@ -2002,7 +2008,7 @@ public static class TripPlanner
     };
 
     private static TripPlan MapFailure(string why, bool needsTiles)
-        => TripPlan.Fail(why, retryable: needsTiles) with { NeedsTiles = needsTiles };
+        => TripPlan.Fail(why, retryable: needsTiles) with { NeedsTiles = needsTiles, MapAnswer = !needsTiles };
 
     private static TripPlan NotAnswered(NavStatus status, string what) => status switch
     {
