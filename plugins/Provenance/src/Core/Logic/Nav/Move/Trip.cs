@@ -520,7 +520,12 @@ public sealed partial class Trip
         // (A spot outside the range now asked, the request having changed while the plan was made, isn't one.)
         endSpot = plan.EndSpot is { } spot && Across(spot, request.To) < request.SpotRange ? spot : null;
         endSpotFor = request;
-        if (plan.Landing is { } drawn) landing = drawn;
+        if (plan.Landing is { } drawn)
+        {
+            // A new landing belongs to a flight not taken yet: being on an earlier flight says nothing about it.
+            if (drawn != landing) flightReached = false;
+            landing = drawn;
+        }
         stuckReplan = false;
         if (request.PreciseEnd && !PathFollower.AtStandingPosition(WayEnd ?? request.From, request.To, request.Range))
         {

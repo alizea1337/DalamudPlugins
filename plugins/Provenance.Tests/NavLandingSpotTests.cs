@@ -276,13 +276,32 @@ public class NavLandingSpotTests
     }
 
     /// <summary>
-    /// Stuck on foot on the way to the take-off: nothing there says a word against the landing drawn for the flight still ahead, so
-    /// the trip keeps it and no later plan is kept away from it.
-    /// </summary>
-    /// <summary>
     /// Stuck on foot before the take-off, then a re-plan that walks instead: getting stuck again on that walk still says nothing about a
     /// landing the trip never flew to.
     /// </summary>
+    /// <summary>
+    /// A trip that has flown once and is re-planned with a new landing for a second flight: getting stuck on foot before that take-off
+    /// says nothing against the new landing.
+    /// </summary>
+    [Fact]
+    public void ANewLandingForALaterFlightIsNotBlockedByBeingStuckBeforeItsTakeOff()
+    {
+        var maps = new Field();
+        var r = FromAfar();
+        var trip = new Trip(r, 3, openAhead: null);
+        var plan = Plan(maps, r, trip.Variation);
+        trip.Planned(plan with { MountFirst = false }, 0); // on the first flight
+        var (landing, _) = Landed(plan);
+        var second = landing + new Vector3(4, 0, 4);
+        var walk = new TripLeg(LegKind.Walk, [r.From, r.From + new Vector3(0, 0, 30)]);
+        var secondFlight = plan.Legs[0] with { Points = [.. plan.Legs[0].Points.Take(plan.Legs[0].Points.Count - 1), second + new Vector3(0, TripPlanner.Hover, 0)] };
+        trip.Planned(plan with { Legs = [walk, secondFlight], Landing = second, MountFirst = false }, 0);
+        for (var t = 0.0; t < 30 && trip.Phase != TripPhase.Replanning && !trip.Over; t += 1 / 30.0)
+            trip.Tick(new TripSense(t, r.From, 0, Mounted: false, Flying: false, Diving: false, Busy: false));
+        Assert.Equal(TripPhase.Replanning, trip.Phase);
+        Assert.Null(trip.Variation.BlockedLanding);
+    }
+
     [Fact]
     public void AWalkReplannedAfterBeingStuckBeforeTheTakeOffNeverBlocksTheLanding()
     {
@@ -302,6 +321,10 @@ public class NavLandingSpotTests
         Assert.Null(trip.Variation.BlockedLanding);
     }
 
+    /// <summary>
+    /// Stuck on foot on the way to the take-off: nothing there says a word against the landing drawn for the flight still ahead, so
+    /// the trip keeps it and no later plan is kept away from it.
+    /// </summary>
     [Fact]
     public void StuckOnFootBeforeTheTakeOffKeepsTheLanding()
     {
